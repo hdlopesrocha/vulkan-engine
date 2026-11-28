@@ -395,9 +395,11 @@ public:
                 TaperedCapsuleDistanceFunction trail(
                     glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f),
                     0.0f, 1.0f, trailModel, tileSize);
-                // Dedicated pattern materials 44..47 are configured in the
+                // Dedicated pattern materials 44..52 are configured in the
                 // shared scene material table so the secondary SDF stays
-                // GPU-only (never stored in the octree).
+                // GPU-only (never stored in the octree). Those examples use
+                // SecondarySdfOperation::Intersection against the swept-sphere
+                // primary SDF.
                 const int patternMaterial = 44 + patternIndex;
                 opaqueLayer.apply(AddSignedDistanceOperation(), trail,
                                   SimpleBrush(patternMaterial), TriplanarMappingPainter(),

@@ -145,6 +145,9 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount) {
             if (index >= materials.size()) return;
             MaterialProperties& mat = materials[index];
             mat.displacementPattern = type;
+            // Catalogue examples demonstrate the secondary SDF as an
+            // intersection against the primary swept-sphere SDF.
+            mat.displacementPatternOperation = SecondarySdfOperation::Intersection;
             mat.displacementPatternDisplacement = 4.0f;
             mat.displacementPatternRepeat = 48.0f;
             mat.displacementSegmentTime = 0.0f;
@@ -155,7 +158,8 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount) {
             mat.textureIndex = 6; // neutral linoleum: pattern relief is readable
             mat.reflectionStrength = 0.05f;
             std::cout << "[SceneMaterialTable] material " << index
-                      << " secondary SDF: " << label << std::endl;
+                      << " secondary SDF: " << label
+                      << " (intersection)" << std::endl;
         };
         setPattern(44u, 1, "triangular scales");
         setPattern(45u, 2, "hexagonal scales");
