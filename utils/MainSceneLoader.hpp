@@ -311,6 +311,13 @@ public:
             opaqueLayer.apply(PaintSignedDistanceOperation(), function, SimpleBrush(1), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
 
+        // Main Scene keeps the historical catalogue stamp (backward
+        // compatibility). TestScene uses a single selected shape instead.
+        for (int i = 0; i < static_cast<int>(TestShape::Count); ++i) {
+            applyTestObject(static_cast<TestShape>(i), opaqueLayer,
+                            opaqueUpdateHandler, opaqueDeleteHandler,
+                            videoLayer, videoUpdateHandler, videoDeleteHandler);
+        }
     }
 
 
