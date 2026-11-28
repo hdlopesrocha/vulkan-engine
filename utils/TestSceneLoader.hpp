@@ -31,6 +31,21 @@ public:
         if (updateHandlers.size() > 2) videoUpdateHandler = updateHandlers[2];
         if (deleteHandlers.size() > 2) videoDeleteHandler = deleteHandlers[2];
 
+        // The SDF raymarch starts every ray from the layer root cube. An empty
+        // layer starts at the tiny default [0,30] cube and only grows around
+        // the stamp, which can leave the framing camera outside the root;
+        // outside-root rays miss / clip parts of the shape. Rebase the target
+        // trees to a cube that comfortably contains the camera before the
+        // single shape is stamped (the content thread owns the trees here).
+        constexpr float kRootHalfExtent = 512.0f;
+        auto rebase = [](Octree& tree) {
+            tree.setMin(glm::vec3(-kRootHalfExtent));
+            tree.setLength(2.0f * kRootHalfExtent);
+            tree.reset();
+        };
+        rebase(opaqueLayer);
+        if (&videoLayer != &opaqueLayer) rebase(videoLayer);
+
         applySelectedShape(scene_.shape(), opaqueLayer, opaqueUpdateHandler,
                            opaqueDeleteHandler, videoLayer,
                            videoUpdateHandler, videoDeleteHandler);

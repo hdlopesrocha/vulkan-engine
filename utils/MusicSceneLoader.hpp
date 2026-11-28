@@ -29,6 +29,15 @@ public:
         if (!updateHandlers.empty()) update = updateHandlers[0];
         if (!deleteHandlers.empty()) remove = deleteHandlers[0];
 
+        // The raymarch starts from the layer root cube; the framing camera
+        // (z = 950) must be inside it or outside-root rays skip geometry.
+        {
+            constexpr float kRootHalfExtent = 1024.0f;
+            layer.setMin(glm::vec3(-kRootHalfExtent));
+            layer.setLength(2.0f * kRootHalfExtent);
+            layer.reset();
+        }
+
         const int tileSize = 8;
         Simplifier simplifier(0.05f);
         const auto& capsules = MusicScene::capsules();

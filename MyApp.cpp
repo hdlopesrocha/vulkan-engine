@@ -1362,6 +1362,13 @@ public:
             // Camera pose comes from the selected loader in
             // applySceneLoaderCamera() (VULKAN_CAMERA still overrides it).
         }
+        // Clean TestScene capture: isolate the selected shape on the sky.
+        if (std::getenv("VULKAN_TEST_SCENE_CLEAN") != nullptr) {
+            settings.windParticlesEnabled = false;
+            settings.dropletsEnabled = false;
+            settings.vegetationEnabled = false;
+            settings.cloudsEnabled = false;
+        }
         // Headless debug view: VULKAN_DEBUG_MODE=<DebugMode int>. Used by the
         // displacement test sweep for the original/displaced-normal views.
         if (const char* env = std::getenv("VULKAN_DEBUG_MODE"))
@@ -1877,8 +1884,16 @@ public:
         } else if (std::getenv("VULKAN_TEST_SCENE") != nullptr) {
             pendingSceneLoaderKind_ = SceneLoaderKind::TestObjects;
             testShapeSelected_ = true;
+            if (const char* shapeEnv = std::getenv("VULKAN_TEST_SHAPE")) {
+                const int index = std::atoi(shapeEnv);
+                if (index >= 0 && index < static_cast<int>(TestShape::Count)) {
+                    selectedTestShape_ = static_cast<TestShape>(index);
+                }
+            }
             generateMapPending = true;
-            std::cout << "[MyApp::setup] Test Objects scene selected\n";
+            std::cout << "[MyApp::setup] Test Objects scene selected: "
+                      << kTestShapeNames[static_cast<size_t>(selectedTestShape_)]
+                      << "\n";
         } else if (std::getenv("VULKAN_MAIN_SCENE") != nullptr) {
             pendingSceneLoaderKind_ = SceneLoaderKind::Main;
             generateMapPending = true;
