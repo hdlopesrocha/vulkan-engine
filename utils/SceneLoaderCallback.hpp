@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "SceneCameraPose.hpp"
 #include "../space/Octree.hpp"
 
 class SceneLoaderCallback {
@@ -18,4 +19,9 @@ public:
         std::vector<Octree::OctreeNodeDataHandler>& updateHandlers,
         std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers
     ) = 0;
+
+    // Preferred view for the scene this loader produces. Called on the main
+    // thread before the background build starts; an explicit VULKAN_CAMERA
+    // override takes precedence.
+    virtual SceneCameraPose cameraPose() const { return {}; }
 };

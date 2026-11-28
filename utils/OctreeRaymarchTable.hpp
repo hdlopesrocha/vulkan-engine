@@ -3,74 +3,9 @@
 #include <cstdint>
 #include <vector>
 
-#include <glm/glm.hpp>
-
-// One flattened octree node consumed by the SDF raymarch pass
-// (shaders/renderer/octree/OctreeRaymarch.frag). Field-for-field mirror of the
-// shader's `RaymarchNode` struct (shaders/includes/octree/RaymarchNodeRecord.glsl):
-// 8 corner samples, the node cube, plus the material/mapping payload the
-// surface shader needs to shade a hit without any rasterized vertex data.
-// The table stores SURFACE nodes only (plus one root entry per layer). A
-// non-surface child is not stored; its SpaceType is packed into the parent's
-// flags so the shader can skip both Empty and Solid leaf regions (neither can
-// contain an isosurface crossing). Surface children dropped by the node cap
-// are marked in the parent's pruned mask and fall back to the parent's
-// trilinear field, which keeps truncation uniform across the tree instead of
-// failing the whole table.
-//
-// Child header (compact): a node's stored Surface children are appended
-// contiguously by the builder, so the record only needs the first index
-// (meta.y = childBase) plus an 8-bit presence mask (hsv1.w). Slot s resolves
-// to childBase + popcount(mask & ((1 << s) - 1)). A node with no stored child
-// keeps childBase = 0 and mask = 0.
-struct OctreeRaymarchNode {
-    glm::vec4 sdf0;        // sdf[0..3]
-    glm::vec4 sdf1;        // sdf[4..7]
-    glm::vec4 cubeMinSize; // xyz = node cube min, w = edge length
-    glm::ivec4 meta;       // x = lod (host) / resolved material (derived), y = childBase,
-                           // z = brushIndex, w = flags
-    glm::vec4 hsv0;        // hsv.xyz, textureType
-    glm::vec4 hsv1;        // data.xy (mapping/UV scale), z = 1/Lipschitz bound (derived),
-                           // w = childMask (bit s = slot s has a stored child)
-};
-
-static_assert(sizeof(OctreeRaymarchNode) == 96,
-              "OctreeRaymarchNode must stay 96 bytes (6 x vec4) to match the "
-              "std430 RaymarchNode in RaymarchNodeRecord.glsl");
-
-// One rendered layer root: the node index the shader starts from plus the
-// layer's stable id, renderer kind and conservative surface AABB. The id feeds
-// the debug view's per-layer hue; `kind` selects the shading branch at a hit
-// (0 = solid surface shading, 1 = water surface shading) so one march covers
-// every terrain layer. The AABB bounds every surface point the root march can
-// sample (union of the stored surface cells, not the whole layer cube), so the
-// shader can reject a root or clamp the root's ray interval without ever
-// eliding a crossing. `surfaceMin.w`/`surfaceMax.w` are unused padding.
-struct OctreeRaymarchRoot {
-    uint32_t nodeIndex = 0;
-    int32_t layerId = -1;
-    uint32_t kind = 0; // 0 = Solid, 1 = Water (LayerRendererType)
-    uint32_t pad = 0;
-    glm::vec4 surfaceMin = glm::vec4(0.0f); // xyz = surface AABB min
-    glm::vec4 surfaceMax = glm::vec4(0.0f); // xyz = surface AABB max
-};
-
-static_assert(sizeof(OctreeRaymarchRoot) == 48,
-              "OctreeRaymarchRoot must stay 48 bytes (4 x 4 B + 2 x vec4) to "
-              "match the std430 RaymarchRoot in RaymarchTable.glsl");
-
-// Device-only derived payload, one per stored node, written by
-// OctreeDerive.comp and read by the hit ring. The host never fills this struct;
-// it is declared here to keep the GPU stride and field order unambiguous.
-// Must match RaymarchPayload in shaders/includes/octree/RaymarchPayload.glsl.
-struct OctreeRaymarchPayload {
-    glm::vec4 qef;    // xyz = QEF position, w = 1
-    glm::vec4 normal; // xyz = QEF normal, w = 0
-};
-
-static_assert(sizeof(OctreeRaymarchPayload) == 32,
-              "OctreeRaymarchPayload must stay 32 bytes (2 x vec4) to match "
-              "the std430 RaymarchPayload in RaymarchPayload.glsl");
+#include "OctreeRaymarchNode.hpp"
+#include "OctreeRaymarchRoot.hpp"
+#include "OctreeRaymarchPayload.hpp"
 
 // CPU-side owner of one raymarch table revision. The owner (MyApp) rebuilds it
 // on a debounce and hands it to OctreeRaymarchRenderer, which uploads the same

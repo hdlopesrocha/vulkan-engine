@@ -42,7 +42,7 @@ class World;
 #include "octree/OctreeRaymarchRenderer.hpp"
 #include "indirect/IndirectRenderer.hpp"
 #include "../../widgets/CloudSettings.hpp"
-#include "../streaming/UploadManager.hpp"   // TerrainStreamer: async streaming orchestration
+#include "../streaming/TerrainStreamer.hpp"   // TerrainStreamer: async streaming orchestration
 #include "../../world/World.hpp"
 
 #include "CommandBufferState.hpp"
@@ -54,7 +54,7 @@ class World;
 #include "StreamCounters.hpp"
 #include "StaticTextureSignature.hpp"
 #include "Set0DescriptorBuffers.hpp"
-#include "ChunkMeshProfile.hpp"
+#include "ChunkMeshProfileRegistry.hpp"
 
 class SceneRenderer : public Renderer {
 public:
@@ -451,9 +451,9 @@ private:
     std::future<void> initFutureVideo_;
     std::future<void> initFutureSky_;
     std::future<void> initFutureDebug_;
+    std::future<void> initFutureVegetation_;
     bool initStarted_ = false;
-    uint32_t initWidth_ = 0;
-    uint32_t initHeight_ = 0;
+
 };
 
 // ...existing code...

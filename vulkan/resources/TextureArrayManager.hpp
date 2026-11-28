@@ -22,7 +22,7 @@ void convertSRGB8ToLinearInPlace(unsigned char* data, size_t pixelCount);
 #include <vector>
 #include <backends/imgui_impl_vulkan.h>
 
-struct TextureTriple { const char* albedo; const char* normal; const char* bump; const char* roughness = nullptr; const char* ao = nullptr; };
+#include "TextureTriple.hpp"
 
 class TextureArrayManager {
 public:

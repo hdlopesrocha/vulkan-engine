@@ -465,9 +465,16 @@ void SceneRenderer::beginInit(VulkanApp* app, TextureArrayManager* textureArrayM
         if (sdfRenderer) sdfRenderer->createRenderTargets(app, initW, initH);
         if (boundingBoxRenderer) boundingBoxRenderer->createRenderTargets(app, initW, initH);
     });
+    // Vegetation is independent of the four groups above once the texture
+    // arrays are bound. Its pipeline/target creation used to serialize in
+    // finishInit(); overlap it with the other renderer groups instead.
+    initFutureVegetation_ = std::async(std::launch::async, [this, app, initW, initH]() {
+        if (!vegetationRenderer) return;
+        vegetationRenderer->init(app);
+        vegetationRenderer->destroyRenderTargets(app);
+        recreateVegetationTargets(app, initW, initH);
+    });
 
-    initWidth_ = initW;
-    initHeight_ = initH;
     initStarted_ = true;
 }
 
@@ -480,25 +487,16 @@ bool SceneRenderer::pollInit() {
         return f.valid() && f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     };
     return ready(initFutureSolid_) && ready(initFutureVideo_) &&
-           ready(initFutureSky_) && ready(initFutureDebug_);
+           ready(initFutureSky_) && ready(initFutureDebug_) &&
+           ready(initFutureVegetation_);
 }
 
 void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArrayManager, MaterialManager* materialManager, const std::vector<WaterSettings>& waterParams) {
-    const uint32_t initW = initWidth_;
-    const uint32_t initH = initHeight_;
     initFutureSolid_.get();
     initFutureVideo_.get();
     initFutureSky_.get();
     initFutureDebug_.get();
-
-
-    vegetationRenderer->init(app);
-    // Own offscreen framebuffer for vegetation (decoupled from the solid pass so
-    // it can be rendered on a parallel async command buffer).
-    if (vegetationRenderer) {
-        vegetationRenderer->destroyRenderTargets(app);
-        recreateVegetationTargets(app, initW, initH);
-    }
+    initFutureVegetation_.get();
 
     // Wind-trail particles: needs the shared wind-field UBO (created by
     // VegetationRenderer::init above) and the swapchain format for its trail

@@ -1,4 +1,5 @@
 #include "UploadManager.hpp"
+#include "TerrainStreamer.hpp"
 #include "../core/VulkanApp.hpp"
 #include "../sync/SubmissionTracker.hpp"
 #include "../../space/ThreadPool.hpp"
@@ -406,6 +407,8 @@ void UploadManager::destroy() {
 // ----------------------------------------------------------------------------
 // TerrainStreamer
 // ----------------------------------------------------------------------------
+
+TerrainStreamer::~TerrainStreamer() = default;
 
 void TerrainStreamer::init(VulkanApp* app,
                            VkDeviceSize chunkVertexBytes,

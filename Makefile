@@ -622,7 +622,7 @@ cloc:
 	@if command -v cloc >/dev/null 2>&1; then \
 		report=$$(mktemp); \
 		trap 'rm -f "$$report"' EXIT; \
-		cloc --exclude-dir=$(OUT_DIR),third_party,docs,node_modules,dist --exclude-ext=tex . | tee "$$report"; \
+		cloc --exclude-dir=$(OUT_DIR),third_party,docs,node_modules,dist,scripts,.github,.vscode,logs --exclude-ext=tex,log,sh,md,txt,csv,py,svg . | tee "$$report"; \
 		loc=$$(awk '/^SUM:/ {print $$NF}' "$$report"); \
 		if [ -n "$$loc" ]; then \
 			nohup sh "$(SOUND_DIR)/say.sh" "$$loc lines of code" </dev/null >/dev/null 2>&1 & \

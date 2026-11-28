@@ -12,14 +12,7 @@
 #include "../../math/geometry/Transformation.hpp"
 #include "../../math/geometry/BoundingSphere.hpp"
 
-// Triangle soup loaded from a Wavefront OBJ file. Texture coordinates and
-// normals are ignored: the SDF is a pure distance field and the brush paints
-// with triplanar mapping. Faces are triangulated with a fan, and negative
-// (relative) OBJ indices are supported.
-struct ObjMesh {
-    std::vector<glm::vec3> vertices;
-    std::vector<std::array<uint32_t, 3>> triangles;
-};
+#include "ObjMesh.hpp"
 
 // Exact (up to float precision) Euclidean SDF of an arbitrary closed-ish
 // triangle mesh, e.g. models/bunny.obj. The mesh is centred on the origin and

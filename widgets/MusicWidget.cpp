@@ -77,9 +77,13 @@ MusicWidget::~MusicWidget() {
     }
 }
 
-bool MusicWidget::musicReactiveActive() const {
-    return reactiveEnabled_ && trackReady_ && analyzer_.features().valid &&
+bool MusicWidget::musicPlaying() const {
+    return trackReady_ && analyzer_.features().valid &&
            playbackState == PlaybackState::Playing;
+}
+
+bool MusicWidget::musicReactiveActive() const {
+    return reactiveEnabled_ && musicPlaying();
 }
 
 bool MusicWidget::initAudio() {

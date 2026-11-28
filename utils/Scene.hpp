@@ -20,6 +20,8 @@
 
 constexpr Layer::Id LAYER_OPAQUE = 0;
 constexpr Layer::Id LAYER_TRANSPARENT = 1;
+// Third default layer created by LocalScene (video-textured chunks).
+constexpr Layer::Id LAYER_VIDEO = 2;
 
 #include "SceneLoaderCallback.hpp"
 

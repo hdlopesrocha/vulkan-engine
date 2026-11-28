@@ -39,6 +39,10 @@ public:
     // Compact features for the renderer (valid flag tells whether real
     // analysis data is present yet).
     const AudioFeatures& audioFeatures() const { return analyzer_.features(); }
+    // True when a decoded track is actively playing and analysed. Ignore the
+    // MusicScene output toggle: scenes react to any playing track, while the
+    // water path still checks musicReactiveActive().
+    bool musicPlaying() const;
     // True when the widget currently produces live music-reactive output.
     bool musicReactiveActive() const;
 

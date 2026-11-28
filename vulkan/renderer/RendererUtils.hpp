@@ -10,6 +10,9 @@
 #include <array>
 #include <glm/glm.hpp>
 
+#include "FullscreenPipelineOpts.hpp"
+#include "BarrierStats.hpp"
+
 // ─── Shared utility functions used by multiple renderers ──────────────────────
 // All functions are header-only inlines to avoid a separate translation unit.
 
@@ -81,23 +84,6 @@ inline void createImage2DWithVma(
         throw std::runtime_error(std::string("Failed to create image view: ") + name);
     app->resources.addImageView(outView, name);
 }
-
-// Options for buildFullscreenPipeline.  All defaults match a standard
-// fullscreen-triangle pass: fill, no cull, CCW, depth disabled, no blend.
-struct FullscreenPipelineOpts {
-    VkPolygonMode  polygonMode     = VK_POLYGON_MODE_FILL;
-    VkCullModeFlags cullMode       = VK_CULL_MODE_NONE;
-    VkFrontFace    frontFace       = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-    bool           depthTestEnable  = false;
-    bool           depthWriteEnable = false;
-    VkCompareOp    depthCompareOp   = VK_COMPARE_OP_LESS_OR_EQUAL;
-    uint32_t       colorAttachmentCount = 1;
-    bool           blendEnable      = false;
-    // VK_EXT_descriptor_buffer: when true the pipeline is created with
-    // VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT (VUID-vkCmdDraw-None-08117
-    // requires it for vkCmdSetDescriptorBufferOffsetsEXT binds).
-    bool           descriptorBuffer = false;
-};
 
 // Build a simple graphics pipeline with no vertex-input state and dynamic
 // viewport/scissor.  The caller is responsible for providing a pre-created
@@ -192,29 +178,6 @@ inline VkPipeline buildFullscreenPipeline(
     app->resources.addPipeline(pipeline, name);
     return pipeline;
 }
-
-// ─── Barrier statistics: per-frame vkCmdPipelineBarrier2 accounting ─────────
-// Goal: <20 vkCmdPipelineBarrier2 calls per frame (currently 40+). Every
-// barrier emitted through RendererUtils helpers or VulkanApp::
-// recordTransitionBatch is counted here. Call beginFrame() at the start of
-// each frame and endFrameReport() at the end to get a throttled log line.
-struct BarrierStats {
-    inline static std::atomic<uint64_t> frameCalls{0};
-    inline static std::atomic<uint64_t> frameImageBarriers{0};
-    inline static std::atomic<uint64_t> frameIndex{0};
-
-    static void noteBarrier(uint64_t imageBarrierCount) {
-        frameCalls.fetch_add(1, std::memory_order_relaxed);
-        frameImageBarriers.fetch_add(imageBarrierCount, std::memory_order_relaxed);
-    }
-    static void beginFrame() {
-        frameCalls.store(0, std::memory_order_relaxed);
-        frameImageBarriers.store(0, std::memory_order_relaxed);
-    }
-    // Logs one line per frame when `VULKAN_BARRIER_STATS=1` is set. Warns when
-    // the frame exceeds `warnThreshold` barrier calls (default 20).
-    static void endFrameReport(uint64_t warnThreshold = 20);
-};
 
 // Record a single-image layout transition barrier into a command buffer.
 // Wraps VkImageMemoryBarrier2 + vkCmdPipelineBarrier2 for the common case

@@ -74,6 +74,10 @@
 #include <string>
 #include <vector>
 
+#include "ChunkRecord.hpp"
+#include "SceneMetaLayer.hpp"
+#include "MeshData.hpp"
+
 namespace chunkproto {
 
 constexpr uint8_t MSG_REQUEST_ALL   = 0x01;
@@ -92,21 +96,6 @@ constexpr uint8_t LAYER_OPAQUE      = 0;
 constexpr uint8_t LAYER_TRANSPARENT = 1;
 
 constexpr size_t CHUNK_RECORD_SIZE = 76;
-
-struct ChunkRecord {
-    uint64_t id = 0;
-    float minX = 0.0f, minY = 0.0f, minZ = 0.0f;
-    float size = 0.0f;
-    uint32_t level = 0;
-    uint8_t lod = 0;
-    uint8_t chunkLod = 0;
-    uint8_t isLeaf = 0;
-    uint8_t spaceType = 1;
-    uint8_t layer = 0;
-    uint32_t version = 0;
-    int32_t brushIndex = 0;
-    float sdf[8] = {0,0,0,0,0,0,0,0};
-};
 
 // ---- gzip (zlib gzip wrapper) ----
 std::vector<uint8_t> gzipCompress(const uint8_t* data, size_t len);
@@ -130,28 +119,11 @@ std::vector<uint8_t> buildDeleteBatch(const uint64_t* ids, size_t count);
 // Scene-level metadata for render clients (LoD rung gate setup + layer
 // directory). One entry per layer; rootChunkLod uses the stored
 // +1-shifted representation; renderer is 0 (Solid) / 1 (Water).
-struct SceneMetaLayer {
-    uint8_t layer = 0;
-    float rootMinX = 0.0f, rootMinY = 0.0f, rootMinZ = 0.0f;
-    float rootLen = 0.0f;
-    float chunkSize = 0.0f;
-    uint8_t rootChunkLod = 0;
-    uint8_t renderer = 0;
-    std::string name;
-};
 std::vector<uint8_t> buildSceneMeta(const SceneMetaLayer* layers, size_t count);
 
 // On-demand tessellated chunk geometry (positions are xyz triplets, brush
 // holds one brushIndex per vertex for per-vertex debug coloring; it may be
 // shorter than vertCount when the sender has no per-vertex data).
-struct MeshData {
-    uint64_t id = 0;
-    uint32_t version = 0;
-    uint8_t layer = 0;
-    std::vector<float> positions;   // vertCount * 3
-    std::vector<uint32_t> indices;
-    std::vector<int32_t> brush;     // vertCount entries (may be empty)
-};
 std::vector<uint8_t> buildMeshData(const MeshData& mesh);
 // One MESH_BATCH frame: count entries back-to-back (same per-entry layout
 // as buildMeshData's payload). Callers chunk large sets into several frames
