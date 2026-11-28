@@ -12,8 +12,15 @@ public:
     TestShape shape() const { return shape_; }
     void setShape(TestShape shape) { shape_ = shape; }
 
-    static SceneCameraPose cameraPose() {
-        // 128-unit object: a ~150-unit eye distance fills the 60-degree view.
+    static SceneCameraPose cameraPose(TestShape shape) {
+        // Most shapes fit the 128-unit catalogue box: a ~150-unit eye
+        // distance fills the 60-degree view with a small margin. The swept
+        // octahedron stacks a second copy above the centre (y in [-64,192]),
+        // so it needs a taller frame.
+        if (shape == TestShape::SweptOctrahedron) {
+            return makeSceneCameraPose(glm::vec3(0.0f, 64.0f, 290.0f),
+                                       0.0f, -4.0f, 0.0f);
+        }
         return makeSceneCameraPose(glm::vec3(0.0f, 14.0f, 150.0f),
                                    0.0f, -5.0f, 0.0f);
     }

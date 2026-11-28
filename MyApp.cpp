@@ -1924,6 +1924,7 @@ public:
     void activateSceneTab(size_t index);
     void requestSceneTabClose(size_t index);
     void commitActiveTabCamera();
+    static std::string sceneTabName(SceneLoaderKind kind, TestShape shape);
     void configureSecondaryPatternMaterials(bool musicScene);
     // Re-apply only the selected TestShape without rebuilding unrelated tabs.
     // MusicScene: push the current analysis frame into the nine secondary-SDF
@@ -6147,6 +6148,20 @@ void MyApp::commitActiveTabCamera() {
         sceneTabs_[activeSceneTab_]->camera = camera;
 }
 
+std::string MyApp::sceneTabName(SceneLoaderKind kind, TestShape shape) {
+    switch (kind) {
+        case SceneLoaderKind::Main: return "Main";
+        case SceneLoaderKind::TestObjects:
+            return std::string("Test: ") +
+                   kTestShapeNames[static_cast<size_t>(shape)];
+        case SceneLoaderKind::MusicScene: return "Music";
+        case SceneLoaderKind::PatternTest: return "Pattern Test";
+        case SceneLoaderKind::DisplacementTest: return "Displacement Test";
+        case SceneLoaderKind::Empty:
+        default: return "Empty";
+    }
+}
+
 void MyApp::configureSecondaryPatternMaterials(bool musicScene) {
     if (!sceneRenderer || materials.empty()) return;
     if (patternMaterialBase_ + 9 > materials.size()) return;
@@ -6228,7 +6243,9 @@ void MyApp::createSceneTab(SceneLoaderKind kind) {
     }
     commitActiveTabCamera();
     auto tab = std::make_unique<SceneTab>();
-    tab->name = "Scene " + std::to_string(sceneTabs_.size() + 1);
+    tab->name = (kind == SceneLoaderKind::Empty)
+        ? "Scene " + std::to_string(sceneTabs_.size() + 1)
+        : sceneTabName(kind, selectedTestShape_);
     tab->camera = camera;
     tab->kind = kind;
     tab->testShape = selectedTestShape_;
@@ -6441,6 +6458,16 @@ void MyApp::startLocalContentLoad(bool fromFile, std::string path,
                                        loaderKind == SceneLoaderKind::MusicScene);
     contentIsFile_ = fromFile;
     contentPath_ = std::move(path);
+    if (activeSceneTab_ < sceneTabs_.size() && sceneTabs_[activeSceneTab_]) {
+        if (fromFile) {
+            const std::string stem =
+                std::filesystem::path(contentPath_).stem().string();
+            if (!stem.empty()) sceneTabs_[activeSceneTab_]->name = stem;
+        } else {
+            sceneTabs_[activeSceneTab_]->name =
+                sceneTabName(loaderKind, selectedTestShape_);
+        }
+    }
     contentStart_ = std::chrono::steady_clock::now();
     contentError_.clear();
     contentBuildFailed_.store(false);

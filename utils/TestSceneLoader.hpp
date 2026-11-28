@@ -37,7 +37,7 @@ public:
     }
 
     SceneCameraPose cameraPose() const override {
-        return TestScene::cameraPose();
+        return TestScene::cameraPose(scene_.shape());
     }
 
 private:
