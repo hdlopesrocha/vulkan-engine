@@ -298,16 +298,30 @@ void Brush3dWidget::renderEntry(int index) {
                 "How the secondary SDF combines with the primary brush SDF:\n"
                 "Displace folds the pattern into the surface; Union/Intersection/\n"
                 "Subtraction evaluate the pattern as a CSG solid.");
-            if (ImGui::DragFloat("Displacement Scale", &e.secondarySdfDisplacement,
-                                 0.1f, -1000.0f, 1000.0f, "%.3f")) dirty = true;
-            ImGuiHelpers::SetTooltipIfHovered(
-                "World-unit secondary-SDF scale. In Displace mode it is the peak "
-                "surface offset (negative recesses); in CSG modes it sets the "
-                "secondary feature size.");
-            if (ImGui::DragFloat("Repeat Scale", &e.secondarySdfRepeat,
-                                 1.0f, 0.01f, 10000.0f, "%.3f")) dirty = true;
-            ImGuiHelpers::SetTooltipIfHovered(
-                "World-unit size of one pattern cell. Larger values make fewer, larger scales.");
+            const bool voronoi = (e.secondarySdfType == 4);
+            if (voronoi) {
+                if (ImGui::DragFloat("Voronoi Border Width", &e.secondarySdfDisplacement,
+                                     0.05f, 0.0f, 1000.0f, "%.3f")) dirty = true;
+                ImGuiHelpers::SetTooltipIfHovered(
+                    "World-unit gap between sharp 3D Voronoi fragments. The cut is baked "
+                    "into the raymarch SDF table when the brush material is applied.");
+                if (ImGui::DragFloat("Voronoi Cell Size", &e.secondarySdfRepeat,
+                                     1.0f, 0.01f, 10000.0f, "%.3f")) dirty = true;
+                ImGuiHelpers::SetTooltipIfHovered(
+                    "World-unit size of one 3D Voronoi cell. Larger values create "
+                    "fewer, larger fragments.");
+            } else {
+                if (ImGui::DragFloat("Displacement Scale", &e.secondarySdfDisplacement,
+                                     0.1f, -1000.0f, 1000.0f, "%.3f")) dirty = true;
+                ImGuiHelpers::SetTooltipIfHovered(
+                    "World-unit secondary-SDF scale. In Displace mode it is the peak "
+                    "surface offset (negative recesses); in CSG modes it sets the "
+                    "secondary feature size.");
+                if (ImGui::DragFloat("Repeat Scale", &e.secondarySdfRepeat,
+                                     1.0f, 0.01f, 10000.0f, "%.3f")) dirty = true;
+                ImGuiHelpers::SetTooltipIfHovered(
+                    "World-unit size of one pattern cell. Larger values make fewer, larger scales.");
+            }
 
             ImGui::Text("Drag Segment");
             ImGui::TextDisabled("time %.3f s  |v| %.3f m/s  intensity %.3f",

@@ -145,10 +145,13 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount) {
             if (index >= materials.size()) return;
             MaterialProperties& mat = materials[index];
             mat.displacementPattern = type;
+            // Pattern 4 is baked into the raymarch table as sharp 3D cells.
+            mat.voronoiGeometric = (type == 4);
             // Catalogue examples demonstrate the secondary SDF as an
-            // intersection against the primary swept-sphere SDF.
+            // intersection against the primary swept-sphere SDF. Voronoi uses a
+            // wider border so the baked cell fragments read clearly.
             mat.displacementPatternOperation = SecondarySdfOperation::Intersection;
-            mat.displacementPatternDisplacement = 4.0f;
+            mat.displacementPatternDisplacement = (type == 4) ? 8.0f : 4.0f;
             mat.displacementPatternRepeat = 48.0f;
             mat.displacementSegmentTime = 0.0f;
             mat.displacementSegmentVelocity = glm::vec3(0.0f, 48.0f, 0.0f);

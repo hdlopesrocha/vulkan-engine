@@ -117,4 +117,10 @@ struct MaterialProperties {
     float displacementSegmentTime = 0.0f;
     glm::vec3 displacementSegmentVelocity{0.0f, 1.0f, 0.0f};
     float displacementSegmentIntensity = 1.0f;
+    // Pattern 4 (Voronoi) can be baked into the raymarch SDF table as real,
+    // sharp 3D cell fragments. The CPU fields above remain the authoring
+    // parameters; the GPU receives a disabled pattern so the fragment shader
+    // does not apply the legacy smooth 2D Voronoi on top. Other patterns keep
+    // their live GPU evaluation.
+    bool voronoiGeometric = false;
 };

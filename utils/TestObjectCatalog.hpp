@@ -290,16 +290,19 @@ public:
                           << patternLabels[patternIndex] << ")" << std::endl;
 
                 Transformation trailModel(objectSize * 0.5f, center, 0.0f, 0.0f, 0.0f);
-                SphereDistanceFunction trail(trailModel, tileSize);
+                // The Voronoi example is baked into the raymarch SDF table, so
+                // its cell walls can resolve at half the usual voxel size.
+                const int sphereTile =
+                    (shape == TestShape::DirectionalSphereVoronoi) ? 4 : tileSize;
+                SphereDistanceFunction trail(trailModel, static_cast<float>(sphereTile));
                 // Dedicated pattern materials 44..52 are configured in the
-                // shared scene material table so the secondary SDF stays
-                // GPU-only (never stored in the octree). Those examples use
-                // SecondarySdfOperation::Intersection against the sphere
-                // primary SDF.
+                // shared scene material table. Pattern 4 (Voronoi) is baked
+                // into the raymarch node SDFs; the others stay GPU-evaluated.
                 const int patternMaterial = 44 + patternIndex;
                 opaqueLayer.apply(AddSignedDistanceOperation(), trail,
                                   SimpleBrush(patternMaterial), TriplanarMappingPainter(),
-                                  tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                                  static_cast<float>(sphereTile), simplifier,
+                                  opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::CubeProjectionX: {

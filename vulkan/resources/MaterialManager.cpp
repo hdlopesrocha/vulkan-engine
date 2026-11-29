@@ -22,10 +22,14 @@ static Material toGPU(const MaterialProperties &m) {
     out.mappingOrigin = m.mappingOrigin;
     out.displacementParams = glm::vec4(m.displacementAmplitude, m.displacementFrequency,
                                        m.displacementOffset, m.displacementStrength);
-    out.patternParams = glm::vec4(static_cast<float>(m.displacementPattern),
-                                  m.displacementPatternDisplacement,
-                                  m.displacementPatternRepeat,
-                                  m.displacementSegmentTime);
+    // Geometric Voronoi is baked into the raymarch node SDFs on the CPU; send
+    // a zero pattern displacement so the shader leaves the baked cells alone.
+    const bool bakedVoronoi =
+        m.voronoiGeometric && m.displacementPattern == 4;
+    out.patternParams = glm::vec4(
+        static_cast<float>(m.displacementPattern),
+        bakedVoronoi ? 0.0f : m.displacementPatternDisplacement,
+        m.displacementPatternRepeat, m.displacementSegmentTime);
     out.segmentParams = glm::vec4(m.displacementSegmentVelocity,
                                   m.displacementSegmentIntensity);
     // The reserved tessLevelParams.w carries the displacement clamp bound.

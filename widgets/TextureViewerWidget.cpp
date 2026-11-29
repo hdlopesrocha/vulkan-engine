@@ -335,6 +335,7 @@ void TextureViewer::render() {
                 if (ImGui::Combo("Displacement Source", &source, patternNames,
                                  IM_ARRAYSIZE(patternNames))) {
                     mat.displacementPattern = source;
+                    mat.voronoiGeometric = (source == 4);
                     if (source > 0 && mat.displacementPatternDisplacement == 0.0f)
                         mat.displacementPatternDisplacement = 8.0f;
                     materialDirty = true;
@@ -376,15 +377,30 @@ void TextureViewer::render() {
                         "How the secondary SDF combines with the primary octree SDF:\n"
                         "Displace folds the pattern into the surface; Union/Intersection/\n"
                         "Subtraction evaluate the pattern as a CSG solid.");
-                    if (SliderFloatField("SDF Displacement Scale", &mat.displacementPatternDisplacement,
-                            -64.0f, 64.0f, "%.3f",
-                            "World-unit secondary-SDF scale. In Displace mode it is the peak "
-                            "surface offset (negative recesses); in CSG modes it sets the "
-                            "secondary feature size.")) materialDirty = true;
-                    if (SliderFloatField("SDF Repeat Scale", &mat.displacementPatternRepeat,
-                            0.01f, 1000.0f, "%.3f",
-                            "World-unit size of one scale cell. Larger values create fewer, larger scales.",
-                            ImGuiSliderFlags_Logarithmic)) materialDirty = true;
+                    const bool voronoi = (mat.displacementPattern == 4);
+                    if (voronoi) {
+                        if (SliderFloatField("Voronoi Border Width", &mat.displacementPatternDisplacement,
+                                0.0f, 64.0f, "%.3f",
+                                "World-unit gap between 3D Voronoi fragments. The cut is baked "
+                                "into the raymarch SDF table, so cell walls are flat and sharp."))
+                            materialDirty = true;
+                        if (SliderFloatField("Voronoi Cell Size", &mat.displacementPatternRepeat,
+                                0.01f, 1000.0f, "%.3f",
+                                "World-unit size of one 3D Voronoi cell. Larger values create "
+                                "fewer, larger fragments.",
+                                ImGuiSliderFlags_Logarithmic)) materialDirty = true;
+                        ImGui::TextDisabled("Baked into the SDF table: sharp cell edges.");
+                    } else {
+                        if (SliderFloatField("SDF Displacement Scale", &mat.displacementPatternDisplacement,
+                                -64.0f, 64.0f, "%.3f",
+                                "World-unit secondary-SDF scale. In Displace mode it is the peak "
+                                "surface offset (negative recesses); in CSG modes it sets the "
+                                "secondary feature size.")) materialDirty = true;
+                        if (SliderFloatField("SDF Repeat Scale", &mat.displacementPatternRepeat,
+                                0.01f, 1000.0f, "%.3f",
+                                "World-unit size of one scale cell. Larger values create fewer, larger scales.",
+                                ImGuiSliderFlags_Logarithmic)) materialDirty = true;
+                    }
                     ImGui::TextDisabled("Segment: t %.3f s  |v| %.2f m/s  intensity %.2f",
                                         mat.displacementSegmentTime,
                                         glm::length(mat.displacementSegmentVelocity),
