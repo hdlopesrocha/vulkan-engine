@@ -94,6 +94,7 @@
 #include "app/BenchCameraController.hpp"
 #include "app/BlenderExportController.hpp"
 #include "app/DropletController.hpp"
+#include "scene/SceneDebugOverlayController.hpp"
 #include "scene/SceneManager.hpp"
 #include "scene/SceneMaterialController.hpp"
 #include "utils/MainSceneLoader.hpp"
@@ -543,6 +544,7 @@ public:
     // loader; MyApp implements scene::SceneHost for the GPU/renderer side.
     scene::SceneTypeRegistry sceneTypes_ = scene::SceneTypeRegistry::builtins();
     std::unique_ptr<scene::SceneManager> sceneManager_;
+    scene::SceneDebugOverlayController debugOverlay_;
     size_t uiActiveTab_ = 0;
     // Headless tab-switch validation (VULKAN_TAB_TEST): create a second tab
     // after the first scene is ready, load it, switch back and close it.
@@ -1919,7 +1921,6 @@ public:
 
     // One-shot re-collection of both debug overlays for every live chunk
     // (no re-tessellation, no upload). See applyDebugOverlaySettings().
-    void recollectDebugOverlays();
 
     // ── Octree SDF raymarch (only terrain path) ───────────────────────────
     // CPU signature of the solid-layer list (ids/enabled/renderer/octree
@@ -5789,67 +5790,10 @@ void MyApp::repopulateLayer(Layer::Id layer) {
 }
 
 void MyApp::applyDebugOverlaySettings() {
-    if (!sceneRenderer) return;
-    // S2: a toggle-on runs a tree walk (recollectDebugOverlays); never walk the
-    // octree while the content worker holds its write lock.
-    if (sceneContentLoading()) return;
-    const bool sdfOn = settings.showSDFDebug;
-    const bool bboxOn = settings.showBoundingBoxes;
-    const bool sdfWas = sceneRenderer->debugSDFRenderer && sceneRenderer->debugSDFRenderer->isEnabled();
-    const bool bboxWas = sceneRenderer->boundingBoxRenderer && sceneRenderer->boundingBoxRenderer->isEnabled();
-    // Steady state: four relaxed atomic loads, nothing else.
-    if (sdfOn == sdfWas && bboxOn == bboxWas) return;
-
-    // Off clears the retained per-chunk records inside setEnabled(false).
-    if (sceneRenderer->debugSDFRenderer) sceneRenderer->debugSDFRenderer->setEnabled(sdfOn);
-    if (sceneRenderer->boundingBoxRenderer) sceneRenderer->boundingBoxRenderer->setEnabled(bboxOn);
-
-    // On: repopulate every live chunk once. Without this, an overlay switched
-    // on mid-session would stay empty until each chunk happened to rebuild.
-    if ((sdfOn && !sdfWas) || (bboxOn && !bboxWas)) recollectDebugOverlays();
-}
-
-// One-shot re-collection for every live chunk. reemitLayer() walks the octree
-// and hands us each chunk node (the same nodes loadScene/repopulateLayer see)
-// without re-tessellating or uploading anything; collectDebugForChunk() then
-// runs the enabled debug walks for the chunks that currently own a published
-// mesh — exactly the set processNodeLayer collected for, so the overlay matches
-// a build-time collection. Runs on the main thread, which is also where every
-// octree mutation happens (brush apply / scene load), so no node can be freed
-// while the walks run. Cost: the two walks over the live chunks, once, on the
-// toggle that enables an overlay.
-void MyApp::recollectDebugOverlays() {
     if (!world || !sceneRenderer) return;
-    Scene& scene = world->activeScene();
-    const size_t layerCount = scene.layerCount();
-    for (size_t i = 0; i < layerCount; ++i) {
-        Layer* layerPtr = scene.layerAt(i);
-        if (!layerPtr || !layerPtr->enabled()) continue;
-        const Layer::Id layer = layerPtr->id();
-
-        // Snapshot the live chunk ids (published chunks and their ancestor
-        // cells) under the layer's map lock.
-        std::unordered_set<NodeID> live;
-        {
-            std::lock_guard<std::recursive_mutex> lock(sceneRenderer->layerMutex(layer));
-            const auto& chunks = sceneRenderer->layerChunks(layer);
-            live.reserve(chunks.size());
-            for (const auto& kv : chunks) live.insert(kv.first);
-        }
-        if (live.empty()) continue;
-
-        // reemitLayer invokes the handler under the octree's shared lock, so
-        // only copy the descriptors here; the debug walks run afterwards and
-        // take that lock themselves.
-        std::vector<OctreeNodeData> nodes;
-        scene.reemitLayer(*layerPtr, [&nodes](const OctreeNodeData& nd) { nodes.push_back(nd); });
-        for (OctreeNodeData& nd : nodes) {
-            if (!nd.node) continue;
-            const NodeID nid = reinterpret_cast<NodeID>(nd.node);
-            if (live.find(nid) == live.end()) continue;
-            sceneRenderer->collectDebugForChunk(scene, layer, nid, nd, &sceneRenderer->layerGenPool(layer));
-        }
-    }
+    // The controller suppresses the octree walk while the content worker owns
+    // the trees.
+    debugOverlay_.update(*world, *sceneRenderer, settings, sceneContentLoading());
 }
 
 // Builds (once) the GPU droplet simulation + renderer for the active scene.
