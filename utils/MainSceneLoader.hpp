@@ -53,7 +53,6 @@ public:
         if (deleteHandlers.size() > 1) transparentDeleteHandler = deleteHandlers[1];
         const bool hasTransparent = (transparentPtr != nullptr);
         Octree& transparentLayer = hasTransparent ? *transparentPtr : opaqueLayer;
-        Octree& videoLayer = octrees.size() > 2 && octrees[2] ? *octrees[2] : opaqueLayer;
 
         Octree::OctreeNodeDataHandler videoUpdateHandler = opaqueUpdateHandler;
         Octree::OctreeNodeDataHandler videoDeleteHandler = opaqueDeleteHandler;
@@ -63,8 +62,6 @@ public:
         int tileSize = 32;
         int tiles= 256;
         int height = 2048;
-        glm::vec4 translate(0.0f);
-        glm::vec4 scale(1.0f);
 
         BoundingBox mapBox = BoundingBox(glm::vec3(-tileSize*tiles*0.5,-height*0.5,-tileSize*tiles*0.5), glm::vec3(tileSize*tiles*0.5,height*0.5,tileSize*tiles*0.5));
 
@@ -309,14 +306,6 @@ public:
             Transformation model = Transformation(box.getLength()*0.5f, box.getCenter(), 0, 0, 0);
             BoxDistanceFunction function = BoxDistanceFunction(model, tileSize);
             opaqueLayer.apply(PaintSignedDistanceOperation(), function, SimpleBrush(1), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
-        }
-
-        // Main Scene keeps the historical catalogue stamp (backward
-        // compatibility). TestScene uses a single selected shape instead.
-        for (int i = 0; i < static_cast<int>(TestShape::Count); ++i) {
-            applyTestObject(static_cast<TestShape>(i), opaqueLayer,
-                            opaqueUpdateHandler, opaqueDeleteHandler,
-                            videoLayer, videoUpdateHandler, videoDeleteHandler);
         }
     }
 
