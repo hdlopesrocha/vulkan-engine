@@ -1323,6 +1323,7 @@ public:
         // forces the matching Settings toggle off/on before the first frame.
         if (std::getenv("VULKAN_NO_SOLID") != nullptr) settings.renderSolid = false;
         if (std::getenv("VULKAN_NO_VEG") != nullptr) settings.vegetationEnabled = false;
+        if (std::getenv("VULKAN_NO_DROPLETS") != nullptr) settings.dropletsEnabled = false;
         if (std::getenv("VULKAN_NO_SHADOWS") != nullptr) settings.enableShadows = false;
         // True-displacement A/B switches for headless runs.
         if (const char* env = std::getenv("VULKAN_DISPLACEMENT")) {
@@ -5655,6 +5656,22 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         settings = loaded;
     }
     selectedTestShape_ = tab.testShape();
+
+    // The TestScene is the single-object material/shape showcase. Keep the
+    // deterministic view the headless captures use (VULKAN_TEST_SCENE_CLEAN):
+    // the droplet rain and wind trails are world effects that cost far more
+    // than the twenty-node test object itself, and a perforated CSG pattern
+    // (the directional swept-sphere examples) exposes the droplets that the
+    // solid sphere would otherwise occlude, roughly doubling a full-screen
+    // frame. That could push the first rendered frame past the amdgpu watchdog
+    // (device lost) even though the pattern itself now marches cheaply.
+    // The widgets can re-enable any of these after the load.
+    if (tab.typeId() == scene::kTestType) {
+        settings.dropletsEnabled = false;
+        settings.windParticlesEnabled = false;
+        settings.vegetationEnabled = false;
+        settings.cloudsEnabled = false;
+    }
 
     // New octree content is the ONE geometry source now (terrain does not
     // mesh), so skip the debounce: the first post-load update rebuilds and
