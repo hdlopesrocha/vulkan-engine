@@ -1,6 +1,5 @@
 # Ignore the built executable(s)
-app
-*/app
+./app
 *.out
 
 # Object files and temporary build files
@@ -25,7 +24,7 @@ app
 /build/
 /bin/
 /dist/
-/scenes/
+*.scene
 # Video sources: videos/base (committed) and videos/extra (local, can be very
 # large). Converted clips are written by `make videos` into bin/videos/
 # (already ignored with bin/); see videos/README.md and docs/videos.md.
