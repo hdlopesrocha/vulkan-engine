@@ -159,6 +159,19 @@ bool rmSecondaryCsgActive(int material) {
            d.operation != RM_SECONDARY_DISPLACE;
 }
 
+// True when the CSG surface is confined to the primary isosurface, i.e. the
+// combined field is max(base, secondary) (intersection) or
+// max(base, -secondary) (subtraction). Outside the primary (base > 0) both
+// stay positive, so the march can take a full primary-distance step instead
+// of crawling through empty space at the pattern's feature scale. Union (min)
+// is not confined: its secondary shape may extend past the primary.
+bool rmCsgConfinedToBase(int material) {
+    RmDisplacement d = rmDisplacementParams(material);
+    return d.enabled && !d.legacy && d.pattern > 0 &&
+           d.operation != RM_SECONDARY_DISPLACE &&
+           d.operation != RM_SECONDARY_UNION;
+}
+
 float rmDisplacementBound(int material) {
     return rmDisplacementParams(material).maxAbs;
 }

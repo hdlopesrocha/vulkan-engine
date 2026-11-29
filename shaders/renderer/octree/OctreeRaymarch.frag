@@ -1457,6 +1457,19 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
             float feature = clamp(wavelength, nodeSize * 1.0e-4,
                                   nodeSize * 0.5);
             stepLen = clamp(abs(d) * 0.5, eps, max(feature * 0.5, eps));
+            // Outside the primary isosurface (base > 0) an intersection or
+            // subtraction zero set cannot exist: max(base, secondary) and
+            // max(base, -secondary) are both >= base, and base is the
+            // conservative distance to the primary isosurface. Stepping by
+            // base/L there is exact and skips the long empty-space approach
+            // every camera ray makes before reaching a CSG object. The
+            // feature-clamped rate advanced only ~2.4 world units per step;
+            // on a full-screen object that crawl could exceed the GPU
+            // watchdog (the amdgpu "context is lost" reset seen from the
+            // swept-sphere test scenes). Union keeps the feature step.
+            if (baseD > 0.0 && rmCsgConfinedToBase(material)) {
+                stepLen = max(baseD * invLip, eps);
+            }
         } else if (maxDisp > 0.0) {
             float safe = abs(baseD) - maxDisp;
             if (safe > eps) {
@@ -2079,6 +2092,13 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
             float feature = clamp(wavelength, nodeSize * 1.0e-4,
                                   nodeSize * 0.5);
             stepLen = clamp(abs(d) * 0.5, eps, max(feature * 0.5, eps));
+            // Same primary-distance shortcut as the camera march: outside the
+            // base isosurface an intersection/subtraction cannot occlude, so
+            // advance by the (safe) base distance instead of the pattern's
+            // feature scale.
+            if (baseD > 0.0 && rmCsgConfinedToBase(material)) {
+                stepLen = max(baseD * invLip, eps);
+            }
         } else if (maxDisp > 0.0) {
             float safe = abs(baseD) - maxDisp;
             if (safe > eps) {
