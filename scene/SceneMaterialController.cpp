@@ -20,9 +20,10 @@ void SceneMaterialController::configurePatterns(bool musicScene) {
         mat.mappingMode = true;
         mat.textureIndex = 6; // neutral linoleum: the pattern relief is readable
         mat.displacementPattern = i + 1;
-        // Slot 3 is Voronoi: bake it into the raymarch SDF table (sharp 3D
-        // fragments) instead of the legacy smooth 2D shader pattern.
-        mat.voronoiGeometric = (i == 3);
+        // Catalogue scenes bake slot 3 (Voronoi) into the raymarch SDF table
+        // for sharp 3D fragments. MusicScene keeps the live GPU pattern so the
+        // audio can modulate that capsule like the other eight slots.
+        mat.voronoiGeometric = (i == 3) && !musicScene;
         mat.displacementPatternRepeat = 48.0f;
         mat.displacementSegmentTime = 0.0f;
         mat.reflectionStrength = 0.05f;
