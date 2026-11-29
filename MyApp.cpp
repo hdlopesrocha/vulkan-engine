@@ -295,8 +295,13 @@ static void playSetupAlert(const char* name) {
     std::string cmd = "sh '" + script.string() + "' --enqueue '" + sound.string() + "'";
     cmd += " </dev/null >/dev/null 2>&1; nohup sh '" + script.string()
          + "' --drain </dev/null >/dev/null 2>&1 &";
-    // Best-effort: a failed spawn must not affect startup.
-    (void)std::system(cmd.c_str());
+    // Best-effort: a failed spawn must not affect startup, but keep the result
+    // checked so a broken sounds/ script is at least visible in the log.
+    const int spawnResult = std::system(cmd.c_str());
+    if (spawnResult != 0) {
+        std::cerr << "[Alert] failed to enqueue sound '" << name
+                  << "' (system returned " << spawnResult << ")\n";
+    }
 }
 
 class MyApp : public VulkanApp, public IEventHandler, public scene::SceneHost {
