@@ -47,6 +47,7 @@
 #include "../sdf/effects/PerlinCarveDistanceEffect.hpp"
 #include "../sdf/effects/SineDistortDistanceEffect.hpp"
 #include "../sdf/effects/VoronoiCarveDistanceEffect.hpp"
+#include "../sdf/effects/RockChopDistanceEffect.hpp"
 #include "../sdf/primitives/SvgShape.hpp"
 #include "../sdf/primitives/SvgPolygonDistanceFunction.hpp"
 #include "../sdf/primitives/ObjDistanceFunction.hpp"
@@ -132,6 +133,12 @@ public:
         // its own cell size (~4 cells across the object) so the cell walls
         // and the inverse pits are actually visible.
         const float voronoiCellSize = tileSize*4.0f;
+        // Rock test shape: a cube chopped by a position-seeded set of planes.
+        const float rockNoiseAmp = tileSize*0.5f;
+        const float rockNoiseFreq = 1.0f/(tileSize*2.5f);
+        const float rockSmoothRadius = tileSize*0.3f;
+        const float rockCutInset = 0.22f;
+        const int rockCutCount = 12;
 
         Transformation model = Transformation(objectSize*0.5f, center, 0,0,0);
 
@@ -413,6 +420,23 @@ public:
                 RevolveDistanceFunction function(profile, revolveModel, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
                                   SimpleBrush(11), TriplanarMappingPainter(),
+                                  tileSize, simplifier, opaqueUpdateHandler,
+                                  opaqueDeleteHandler);
+                break;
+            }
+            case TestShape::Rock: {
+                std::cout << "\topaqueLayer.add(rock)" << std::endl;
+                // Any base SDF can be chopped; the catalogue uses a cube so
+                // the cuts are easy to read. The effect seeds its plane set
+                // and noise offset from the stamp position, so a catalogue
+                // grid produces a different rock in every cell.
+                BoxDistanceFunction function(model, tileSize);
+                RockChopDistanceEffect rock(function, rockNoiseAmp,
+                                            rockNoiseFreq, rockSmoothRadius,
+                                            rockCutCount, rockCutInset, model,
+                                            tileSize);
+                opaqueLayer.apply(AddSignedDistanceOperation(), rock,
+                                  SimpleBrush(7), TriplanarMappingPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
                 break;

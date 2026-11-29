@@ -21,6 +21,12 @@ public:
             return makeSceneCameraPose(glm::vec3(0.0f, 64.0f, 290.0f),
                                        0.0f, -4.0f, 0.0f);
         }
+        // A chopped cube's corner spans the cube diagonal (~1.7x the face
+        // size), so the 128-unit frame is too tight for the rock.
+        if (shape == TestShape::Rock) {
+            return makeSceneCameraPose(glm::vec3(0.0f, 24.0f, 220.0f),
+                                       0.0f, -6.0f, 0.0f);
+        }
         return makeSceneCameraPose(glm::vec3(0.0f, 14.0f, 150.0f),
                                    0.0f, -5.0f, 0.0f);
     }
