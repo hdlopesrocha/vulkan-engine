@@ -167,6 +167,11 @@ class VulkanApp {
     // (e.g., after shadow pass) to reduce stalls on queue bubbles.
     VkSemaphore frameTimeline = VK_NULL_HANDLE;
     std::atomic<uint64_t> frameTimelineValue{0};
+    // Stall attribution for the timeline wait: a slow frame can time out
+    // once without the GPU being stuck. Only warn after the observed GPU
+    // value has not moved for a full stall window.
+    uint64_t lastObservedFrameTimeline_ = 0;
+    double lastFrameTimelineProgressTime_ = 0.0;
 
 public:
     uint32_t getCurrentFrame() const { return currentFrame; }

@@ -91,6 +91,9 @@
 #include "sdf/operations/PaintSignedDistanceOperation.hpp"
 #include "sdf/operations/SweepSignedDistanceFunction.hpp"
 #include "sdf/operations/InterpolatedDistanceFunction.hpp"
+#include "app/BenchCameraController.hpp"
+#include "app/BlenderExportController.hpp"
+#include "app/DropletController.hpp"
 #include "scene/SceneManager.hpp"
 #include "scene/SceneMaterialController.hpp"
 #include "utils/MainSceneLoader.hpp"
@@ -473,17 +476,12 @@ public:
     FilePicker scenePicker_{"Scene File Picker", ".scene"};
     FilePicker blenderPicker_{"Blender Export Picker", ".blend"};
     char blenderExportBuf_[512] = "scenes/octree.blend";
+    // Snapshot shown by the result modal (the controller clears its pending
+    // status once transferred).
+    blender_export::Stats blenderExportStatsCopy_;
     // Background Blender export (utils/BlenderExport). The worker walks the
     // octree under shared locks; brush edits (unique lock) wait for it.
-    std::atomic<bool> blenderExportRunning_{false};
-    std::atomic<bool> blenderExportFinished_{false};
-    std::atomic<bool> blenderExportCancel_{false};
-    std::atomic<float> blenderExportProgress_{0.0f};
-    std::mutex blenderExportMutex_;
-    std::string blenderExportPhase_;
-    blender_export::Stats blenderExportStats_;
-    std::thread blenderExportThread_;
-    bool blenderExportStatusPending_ = false;
+    app::BlenderExportController blenderExport_;
     uint32_t loadedTextureLayers = 0;
     // The startup texture triple list, retained so a resolution-tier change
     // can re-upload the same content (perf report 23 C1).
@@ -511,23 +509,13 @@ public:
     // The simulation owns device-local state buffers and collides against the
     // cropped octree SDF table (same node layout as the topology pass), so the
     // physics never needs a triangle mesh and never depends on the render mode.
-    std::shared_ptr<ParticlePhysicsSim> particleSim;
-    std::unique_ptr<DropletRenderer> dropletRenderer;
     std::shared_ptr<class PhysicsWidget> physicsWidget;
-    double dropletSeconds = 0.0;    // time since the last re-seed (s)
-    double dropletStatsClock = 0.0; // throttles the diagnostics readback
-    float dropletShapeRadius = -1.0f; // last uploaded particle radius
-    float dropletForcedDt = 0.0f;     // VULKAN_DROPLET_DT override (0 = frame dt)
-    // Spawn centre: (0, terrainHeight + dropletSpawnHeight, 0) — a ball of
-    // droplets hovering above the height map that then falls onto it.
-    glm::vec3 dropletSpawnCenter_{0.0f};
+    app::DropletController droplets_;
+    float dropletForcedDt = 0.0f; // VULKAN_DROPLET_DT override (0 = frame dt)
     // Serves THIS application's live scene (Settings::serveScene): the bundled
     // web viewer and --remote engine clients get the chunk ladder plus every
     // live octree edit, same protocol as bin/server.
     std::unique_ptr<SceneServer> sceneServer;
-    glm::vec3 dropletRegionMin{0.0f};
-    glm::vec3 dropletRegionMax{0.0f};
-    uint32_t dropletDrawCount = 0;
     std::vector<MixerParameters> mixerParams;
     std::vector<MaterialProperties> materials;
     // First of the nine secondary-SDF pattern materials (materialCount - 9).
@@ -565,14 +553,10 @@ public:
 
     // Camera and input
     Camera camera = Camera(glm::vec3(-512.0f, 2048.0f, 0.0f), Math::eulerToQuat(-90.0f, 0.0f, 0.0f));
-    // Phase 0 deterministic benchmark path (VULKAN_CAMERA_PATH). The pose is
+    // Phase 0 deterministic benchmark path (VULKAN_CAMERA_PATH): the pose is
     // derived from the start pose and a frame counter, so two runs with the
     // same frame count see exactly the same cameras regardless of input/fps.
-    enum class BenchCameraPath { None, Static, Pan5, Pan60, Dolly, Strafe };
-    BenchCameraPath benchCameraPath_ = BenchCameraPath::None;
-    glm::vec3 benchCameraBasePos_{0.0f};
-    glm::quat benchCameraBaseOri_{1.0f, 0.0f, 0.0f, 0.0f};
-    uint64_t benchCameraFrame_ = 0;
+    app::BenchCameraController benchCamera_;
     // Optional headless A/B capture: close after N ready frames so the exit
     // screenshot is taken at the same post-load frame in each run.
     uint64_t benchReadyFrames_ = 0;
@@ -611,8 +595,7 @@ public:
     ~MyApp() {
         // Cooperative cancel: the exporter checks this between chunks/layers,
         // so closing the app cannot hang on a full-scene export.
-        blenderExportCancel_.store(true);
-        if (blenderExportThread_.joinable()) blenderExportThread_.join();
+        blenderExport_.cancelAndJoin();
     }
 
     // Rebuild the five material arrays at a new resolution: device idle, drop
@@ -1382,25 +1365,7 @@ public:
         // benchmark camera derived from VULKAN_CAMERA (or the default pose).
         // The path advances once per update; dolly/strafe use 1 m and 0.5 m
         // per frame at the nominal 60 fps benchmark cadence.
-        if (const char* path = std::getenv("VULKAN_CAMERA_PATH")) {
-            const std::string s(path);
-            if (s == "static") benchCameraPath_ = BenchCameraPath::Static;
-            else if (s == "pan5") benchCameraPath_ = BenchCameraPath::Pan5;
-            else if (s == "pan60") benchCameraPath_ = BenchCameraPath::Pan60;
-            else if (s == "dolly") benchCameraPath_ = BenchCameraPath::Dolly;
-            else if (s == "strafe") benchCameraPath_ = BenchCameraPath::Strafe;
-            else if (!s.empty())
-                std::cerr << "[Camera] unknown VULKAN_CAMERA_PATH '" << s
-                          << "'; expected static|pan5|pan60|dolly|strafe" << std::endl;
-            if (benchCameraPath_ != BenchCameraPath::None) {
-                benchCameraBasePos_ = camera.getPosition();
-                benchCameraBaseOri_ = camera.getOrientation();
-                benchCameraFrame_ = 0;
-                std::cout << "[Camera] deterministic path '" << s << "' from ("
-                          << benchCameraBasePos_.x << ", " << benchCameraBasePos_.y
-                          << ", " << benchCameraBasePos_.z << ")" << std::endl;
-            }
-        }
+        benchCamera_.configureFromEnvironment(camera);
 
         // VULKAN_DROPLET_DT forces a fixed per-frame simulation delta (headless
         // validation on slow software rasterizers, where the real frame delta
@@ -3051,48 +3016,16 @@ public:
                 // buffer before the color pass so the droplet draw below reads
                 // the freshly integrated state (the sim ends with a
                 // compute -> vertex/fragment barrier).
-                dropletDrawCount = 0;
-                if (settings.dropletsEnabled && particleSim && particleSim->ready()) {
-                    if (settings.dropletResetSeconds > 0.0f) {
-                        dropletSeconds += std::max(lastFrameDelta, 0.0f);
-                        if (dropletSeconds >= settings.dropletResetSeconds) {
-                            particleSim->requestReset();
-                            dropletSeconds = 0.0;
-                        }
-                    }
-                    if (physicsWidget && physicsWidget->resetRequested) {
-                        physicsWidget->resetRequested = false;
-                        particleSim->requestReset();
-                        dropletSeconds = 0.0;
-                    }
-                    if (dropletShapeRadius != settings.dropletRadius) {
-                        particleSim->setParticleShape(settings.dropletRadius, 1.0f);
-                        dropletShapeRadius = settings.dropletRadius;
-                    }
-                    ParticlePhysicsSim::Config simCfg;
-                    simCfg.particleCount = static_cast<uint32_t>(std::clamp(
-                        settings.dropletCount, 1, static_cast<int>(ParticlePhysicsSim::kMaxParticles)));
-                    simCfg.spawnRadius = settings.dropletSpawnRadius;
-                    simCfg.spawnCenter = dropletSpawnCenter_;
-                    simCfg.gravity = settings.dropletGravity;
-                    simCfg.restitution = settings.dropletRestitution;
-                    simCfg.friction = settings.dropletFriction;
-                    simCfg.damping = settings.dropletDamping;
-                    simCfg.waterLevel = 0.0f; // MainSceneLoader water box top
-                    simCfg.particleRadius = settings.dropletRadius;
-                    simCfg.solverIterations = settings.dropletSolverIterations;
-                    simCfg.substeps = settings.dropletSubsteps;
-                    simCfg.regionMin = dropletRegionMin;
-                    simCfg.regionMax = dropletRegionMax;
-                    // Fixed substep: the frame delta is split into `substeps`
-                    // equal slices, clamped so a hitch can never tunnel a
-                    // droplet through the SDF in one step.
-                    const float frameDt = (dropletForcedDt > 0.0f)
-                        ? dropletForcedDt
-                        : std::clamp(lastFrameDelta, 0.0f, 0.1f);
-                    const float substep = frameDt / static_cast<float>(std::max(1, simCfg.substeps));
-                    particleSim->dispatch(solidCmd, substep, simCfg);
-                    dropletDrawCount = simCfg.particleCount;
+                // GPU droplet simulation: recorded into this same command
+                // buffer before the color pass so the droplet draw below reads
+                // the freshly integrated state (the sim ends with a
+                // compute -> vertex/fragment barrier).
+                {
+                    const bool resetDroplets =
+                        physicsWidget && physicsWidget->resetRequested;
+                    if (physicsWidget) physicsWidget->resetRequested = false;
+                    droplets_.dispatch(this, solidCmd, settings, lastFrameDelta,
+                                       dropletForcedDt, resetDroplets);
                 }
 
                 // ── Terrain color pass: SDF raymarch only ──
@@ -3145,14 +3078,12 @@ public:
                         // after the opaque geometry (depth test against the
                         // solid depth, no depth write, premultiplied coverage
                         // blend). Reads the state the dispatches above wrote.
-                        if (settings.dropletsEnabled && dropletRenderer && particleSim &&
-                            particleSim->ready() && dropletDrawCount > 0u) {
+                        {
                             VkImageView skyView = this->sceneRenderer->skyRenderer
                                 ? this->sceneRenderer->skyRenderer->getSkyView(frameIdx)
                                 : VK_NULL_HANDLE;
-                            dropletRenderer->draw(solidCmd, frameIdx, getMainDescriptorSet(),
-                                                  particleSim->stateBuffer(), dropletDrawCount,
-                                                  1.0f, settings.dropletIor, 0.0f, skyView);
+                            droplets_.draw(this, solidCmd, frameIdx,
+                                           getMainDescriptorSet(), skyView, settings);
                         }
                     }
 
@@ -3604,20 +3535,14 @@ public:
             std::cout << "[MyApp] Blender export ignored while content is loading\n";
             return;
         }
-        if (blenderExportRunning_.exchange(true)) {
-            std::cout << "[MyApp] Blender export already running\n";
-            return;
-        }
         if (!world || useRemote) {
             // Same guard as Save Scene: exporting the empty local scene while
             // rendering a remote one would write the wrong data.
             std::cerr << "[MyApp] Blender export ignored in remote mode\n";
-            blenderExportRunning_.store(false);
             return;
         }
         blender_export::Options options;
         options.outputPath = path;
-        options.cancel = &blenderExportCancel_;
         if (sceneRenderer && sceneRenderer->vegetationRenderer) {
             options.billboardCount = sceneRenderer->vegetationRenderer->billboardCount;
             options.billboardScale = sceneRenderer->vegetationRenderer->billboardScale;
@@ -3630,50 +3555,11 @@ public:
         options.cameraTarget = camera.getPosition() + camera.getForward() * 2048.0f;
         options.cameraFovYDegrees = camera.getFovYDegrees();
         const blender_export::Extras extras = collectBlenderExportExtras();
-
-        blenderExportCancel_.store(false);
-        blenderExportFinished_.store(false);
-        blenderExportProgress_.store(0.0f);
-        {
-            std::lock_guard<std::mutex> lock(blenderExportMutex_);
-            blenderExportPhase_ = "starting";
-            blenderExportStats_ = blender_export::Stats{};
-        }
-        std::cout << "[MyApp] Blender export -> " << path << " (background)\n";
-        blenderExportThread_ = std::thread([this, options, extras]() {
-            const blender_export::Stats stats = blender_export::exportSceneToBlender(
-                world->scene(), options, extras,
-                [this](float fraction, const std::string& phase) {
-                    blenderExportProgress_.store(fraction);
-                    std::lock_guard<std::mutex> lock(blenderExportMutex_);
-                    blenderExportPhase_ = phase;
-                });
-            {
-                std::lock_guard<std::mutex> lock(blenderExportMutex_);
-                blenderExportStats_ = stats;
-            }
-            blenderExportRunning_.store(false);
-            blenderExportFinished_.store(true);
-        });
+        blenderExport_.start(world->scene(), std::move(options), extras);
     }
 
     void pollBlenderExport() {
-        if (!blenderExportFinished_.exchange(false)) return;
-        if (blenderExportThread_.joinable()) blenderExportThread_.join();
-        blenderExportStatusPending_ = true;
-        std::lock_guard<std::mutex> lock(blenderExportMutex_);
-        if (blenderExportStats_.ok) {
-            const std::string& wrote = blenderExportStats_.blendWritten
-                                            ? blenderExportStats_.blendPath
-                                            : blenderExportStats_.outputPath;
-            std::cout << "[MyApp] Blender export ok: " << wrote << std::endl;
-            if (!blenderExportStats_.warning.empty()) {
-                std::cerr << "[MyApp] warning: " << blenderExportStats_.warning << std::endl;
-            }
-        } else {
-            std::cerr << "[MyApp] Blender export failed: " << blenderExportStats_.error
-                      << std::endl;
-        }
+        blenderExport_.poll();
     }
 
     void renderImGui() override {
@@ -4113,31 +3999,23 @@ public:
         }
 
         // Blender export: progress while running, result modal when finished.
-        if (blenderExportRunning_.load()) {
-            std::string phase;
-            {
-                std::lock_guard<std::mutex> lock(blenderExportMutex_);
-                phase = blenderExportPhase_;
-            }
+        if (blenderExport_.running()) {
+            const std::string phase = blenderExport_.phase();
             if (ImGui::Begin("Blender Export", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
                 ImGui::TextUnformatted("Tessellating the octree and writing the .glb...");
-                ImGui::ProgressBar(blenderExportProgress_.load(), ImVec2(360.0f, 0.0f));
+                ImGui::ProgressBar(blenderExport_.progress(), ImVec2(360.0f, 0.0f));
                 ImGui::TextDisabled("%s", phase.c_str());
-                if (ImGui::Button("Cancel")) blenderExportCancel_.store(true);
+                if (ImGui::Button("Cancel")) blenderExport_.requestCancel();
             }
             ImGui::End();
         }
-        if (blenderExportStatusPending_) {
+        if (blenderExport_.statusPending()) {
+            blenderExport_.takeStatus(blenderExportStatsCopy_);
             ImGui::OpenPopup("Blender Export Result");
-            blenderExportStatusPending_ = false;
         }
         if (ImGui::BeginPopupModal("Blender Export Result", nullptr,
                                    ImGuiWindowFlags_AlwaysAutoResize)) {
-            blender_export::Stats stats;
-            {
-                std::lock_guard<std::mutex> lock(blenderExportMutex_);
-                stats = blenderExportStats_;
-            }
+            const blender_export::Stats& stats = blenderExportStatsCopy_;
             if (stats.ok) {
                 ImGui::TextColored(ImVec4(0.2f, 0.9f, 0.2f, 1.0f),
                                    stats.blendWritten ? "Blender scene exported"
@@ -4375,8 +4253,7 @@ public:
     void clean() override {
     // Stop the Blender export worker before any scene/resource teardown: it
     // holds the scene alive through world->scene().
-    blenderExportCancel_.store(true);
-    if (blenderExportThread_.joinable()) blenderExportThread_.join();
+    blenderExport_.cancelAndJoin();
     // The scene manager joins its content builder in stopPools() before the
     // octrees/GPU resources are destroyed (CPU-only work).
     // Exit viewpoint, logged next to the saved exit screenshot so a report
@@ -4431,14 +4308,7 @@ public:
 
         // Droplet sim/renderer own device-local buffers created through the
         // app; destroy them before the scene renderer drains its own resources.
-        if (particleSim) {
-            particleSim->destroy(this);
-            particleSim.reset();
-        }
-        if (dropletRenderer) {
-            dropletRenderer->destroy(this);
-            dropletRenderer.reset();
-        }
+        droplets_.shutdown(this);
 
         // Stop ALL thread pools BEFORE sceneRenderer->cleanup() drains the
         // upload queues. Workers may push new upload jobs via tessellation
@@ -4486,8 +4356,7 @@ public:
         stopRemoteStreaming();
         // Cancel the Blender export and join the content builder before the
         // scene/allocators are torn down.
-        blenderExportCancel_.store(true);
-        if (blenderExportThread_.joinable()) blenderExportThread_.join();
+        blenderExport_.cancelAndJoin();
         if (sceneProcessThread.joinable()) sceneProcessThread.join();
         asyncThreadPool.stop();
         if (sceneManager_) sceneManager_->stopPools();
@@ -5231,48 +5100,11 @@ static void computeBrushBounds(const BrushEntry& entry, const glm::vec3& sweepSt
 // raymarcher and by the solid shader's PAINT/REMOVE intersection test). No
 // octree and no tessellation: moving/scaling the brush is just a UBO rewrite.
 void MyApp::applyBenchCameraPath() {
-    if (benchCameraPath_ == BenchCameraPath::None) return;
-
     // Hold the start pose while content is building, then advance from frame
     // zero of the ready period. This keeps two A/B runs aligned even when
     // their load times differ.
-    if (!sceneContentReady() ||
-        sceneContentLoading()) {
-        camera.setPose(benchCameraBasePos_, benchCameraBaseOri_);
-        return;
-    }
-
-    // Frame-indexed so an A/B pair sees the same pose at the same frame,
-    // independent of wall-clock timing. Nominal cadence: 60 fps.
-    const float frame = static_cast<float>(benchCameraFrame_++);
-    glm::vec3 pos = benchCameraBasePos_;
-    glm::quat ori = benchCameraBaseOri_;
-    const glm::vec3 forward = glm::normalize(glm::rotate(
-        benchCameraBaseOri_, glm::vec3(0.0f, 0.0f, -1.0f)));
-    glm::vec3 right = glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f));
-    right = (glm::dot(right, right) > 1e-8f) ? glm::normalize(right)
-                                             : glm::vec3(1.0f, 0.0f, 0.0f);
-    switch (benchCameraPath_) {
-        case BenchCameraPath::Static:
-            break;
-        case BenchCameraPath::Pan5:
-        case BenchCameraPath::Pan60: {
-            const float rate = (benchCameraPath_ == BenchCameraPath::Pan5) ? 5.0f : 60.0f;
-            const float yaw = glm::radians(rate) * (frame / 60.0f);
-            ori = glm::normalize(glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)) *
-                                 benchCameraBaseOri_);
-            break;
-        }
-        case BenchCameraPath::Dolly:
-            pos += forward * frame;           // 1 m/frame
-            break;
-        case BenchCameraPath::Strafe:
-            pos += right * (0.5f * frame);    // 0.5 m/frame
-            break;
-        case BenchCameraPath::None:
-            break;
-    }
-    camera.setPose(pos, ori);
+    const bool frozen = !sceneContentReady() || sceneContentLoading();
+    benchCamera_.update(camera, frozen);
 }
 
 void MyApp::updateBrushPreview(uint32_t frameIndex) {
@@ -5744,12 +5576,7 @@ void MyApp::resetSceneState(bool clearOctreeContent) {
     contentStreaming_.store(false);
     contentChunksExpected_.store(0);
     // The Blender export walks the octree: stop it before resetting the tree.
-    if (blenderExportRunning_.load()) {
-        blenderExportCancel_.store(true);
-        if (blenderExportThread_.joinable()) blenderExportThread_.join();
-        blenderExportRunning_.store(false);
-        blenderExportFinished_.store(false);
-    }
+    blenderExport_.cancelAndJoin();
     // The scene server holds references into the live scene.
     if (sceneServer) {
         sceneServer->stop();
@@ -5784,11 +5611,7 @@ void MyApp::resetSceneState(bool clearOctreeContent) {
 
     // The content tree is about to change: its droplet collision table can no
     // longer be valid. Rebuild it in finalizeContentLoad() after the build.
-    if (particleSim) {
-        particleSim->destroy(this);
-        particleSim.reset();
-        dropletDrawCount = 0;
-    }
+    droplets_.destroy(this);
 
     // Remote mode has no local octree content; the GPU/collector clearing
     // above is the whole reset (all callers that rebuild octrees are guarded
@@ -6038,46 +5861,8 @@ void MyApp::recollectDebugOverlays() {
 // physics are independent: this table is never rebuilt because the render LoD
 // or the droplet's render settings change, only when the scene changes.
 void MyApp::ensureDroplets() {
-    if (useRemote || sceneRenderer == nullptr || !world) return;
-    if (!dropletRenderer) dropletRenderer = std::make_unique<DropletRenderer>();
-    if (!dropletRenderer->ready()) dropletRenderer->init(this);
-    if (!particleSim) particleSim = std::make_shared<ParticlePhysicsSim>();
-    if (particleSim->ready()) return;
-
-    // Region: a vertical column around the spawn XZ wide enough for the spawn
-    // ball plus its spread, spanning the whole octree height so the terrain
-    // surface is inside the table at every spawn position. Droplets that leave
-    // it are retired by the finalize pass, so it never has to cover the map.
-    const float lateral = std::max(16.0f, settings.dropletSpawnRadius) * 2.5f;
-    Layer* dropletLayer = world->scene().findLayer(LAYER_OPAQUE);
-    if (!dropletLayer) {
-        std::cerr << "[MyApp] droplet simulation disabled: no opaque layer\n";
-        return;
-    }
-    const glm::vec3 rootMin = world->scene().lodRootMin(*dropletLayer);
-    const glm::vec3 rootMax = rootMin + glm::vec3(world->scene().lodRootSize(*dropletLayer));
-    dropletRegionMin = glm::vec3(-lateral, rootMin.y, -lateral);
-    dropletRegionMax = glm::vec3(lateral, rootMax.y, lateral);
-
-    std::vector<OctreeGpuNode> nodes;
-    if (!world->scene().buildSdfRegionTable(*dropletLayer, dropletRegionMin, dropletRegionMax, nodes,
-                                            ParticlePhysicsSim::kMaxRegionNodes) ||
-        nodes.empty()) {
-        std::cerr << "[MyApp] droplet simulation disabled: no SDF region table for layer 0\n";
-        return;
-    }
-    particleSim->init(this);
-    particleSim->uploadRegion(nodes);
-    particleSim->setParticleShape(settings.dropletRadius, 1.0f);
-    // Spawn on top of the height map: the table is uploaded, so the terrain
-    // height at the spawn XZ can be queried on the host.
-    const float terrainY = particleSim->terrainHeightAt(0.0f, 0.0f);
-    dropletSpawnCenter_ = glm::vec3(0.0f, terrainY + std::max(5.0f, settings.dropletSpawnHeight), 0.0f);
-    particleSim->requestReset();
-    dropletShapeRadius = settings.dropletRadius;
-    std::cout << "[MyApp] droplet simulation ready: " << nodes.size() << " SDF nodes, "
-              << settings.dropletCount << " particles, terrain Y=" << terrainY
-              << ", spawn centre Y=" << dropletSpawnCenter_.y << "\n";
+    if (!world) return;
+    droplets_.ensure(this, *world, settings);
 }
 
 bool MyApp::gpuBusy() const {
@@ -6092,6 +5877,9 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
     }
     world = &tab.world();
     if (sceneRenderer) sceneRenderer->setWorld(world);
+    // The loader camera pose was applied before this hook; re-anchor an
+    // active deterministic benchmark path to the new scene.
+    benchCamera_.rebaseIfActive(camera);
 
     const scene::SceneType* type = sceneManager_
         ? sceneManager_->typeFor(tab) : nullptr;
@@ -6167,11 +5955,7 @@ void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
         if (sceneRenderer->sdfRenderer) sceneRenderer->sdfRenderer->clearLava();
     }
     from.world().chunkManager().removeAll();
-    if (particleSim) {
-        particleSim->destroy(this);
-        particleSim.reset();
-        dropletDrawCount = 0;
-    }
+    droplets_.destroy(this);
 }
 
 void MyApp::finishTabSwitch(scene::SceneTab& to) {
@@ -6421,35 +6205,13 @@ void MyApp::postSubmit() {
     if (!sceneContentLoading()) applyDebugOverlaySettings();
     pollBlenderExport();
     // Droplet diagnostics: throttled counter readback (never in the hot path).
-    if (settings.dropletsEnabled && settings.dropletStats && particleSim && particleSim->ready()) {
-        dropletStatsClock += std::max(lastFrameDelta, 0.0f);
-        if (dropletStatsClock >= 1.0) {
-            dropletStatsClock = 0.0;
-            const ParticlePhysicsSim::Stats ds = particleSim->readStats();
-            const ParticlePhysicsSim::Probe probe = particleSim->probeParticles();
-            std::cout << "[droplets] pairContacts=" << ds.pairContacts
-                      << " terrain+escaped=" << ds.terrainAndEscaped
-                      << " gridOverflow=" << ds.gridOverflow
-                      << " maxContactsPerParticle=" << ds.maxContactsPerParticle
-                      << " | active=" << probe.activeCount
-                      << " y[min=" << probe.minY << " mean=" << probe.meanY
-                      << " max=" << probe.maxY << "]";
-            if (probe.probed > 0u) {
-                const glm::vec4& p0 = probe.positions[0];
-                const glm::vec4& v0 = probe.velocities[0];
-                std::cout << " | p0=(" << p0.x << "," << p0.y << "," << p0.z << ")"
-                          << " r=" << p0.w << " |v0|=" << v0.w;
-            }
-            std::cout << std::endl;
-        }
-    }
+    droplets_.updateStats(settings, lastFrameDelta);
     // Lazy bring-up: toggling the master gate on after startup builds the sim.
     // S2: never build it before the octree content exists (the old ordering
     // built a one-node table against an empty tree and never refreshed it).
     if (sceneContentReady() &&
         !sceneContentLoading() &&
-        settings.dropletsEnabled && sceneRenderer &&
-        (!particleSim || !particleSim->ready())) {
+        settings.dropletsEnabled && sceneRenderer && !droplets_.ready()) {
         ensureDroplets();
     }
 

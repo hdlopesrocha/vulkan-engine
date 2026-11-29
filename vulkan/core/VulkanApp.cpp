@@ -4056,20 +4056,34 @@ void VulkanApp::drawFrame() {
             // below. On some drivers (RADV) the frame timeline can report stale
             // values, so an infinite wait deadlocks the whole app. Cap it and
             // proceed on timeout instead of blocking forever.
+            const double waitStart = glfwGetTime();
             VkResult r = vkWaitSemaphores(device, &waitInfo, 250'000'000ULL);
             if (r == VK_ERROR_DEVICE_LOST) return;
-            if (r == VK_TIMEOUT) {
+            if (r == VK_SUCCESS) {
+                lastObservedFrameTimeline_ =
+                    std::max(lastObservedFrameTimeline_, targetValue);
+                lastFrameTimelineProgressTime_ = glfwGetTime();
+            } else if (r == VK_TIMEOUT) {
                 uint64_t observedAfter = observedBefore;
-                const bool progressing = counterResult == VK_SUCCESS &&
-                    vkGetSemaphoreCounterValue(device, frameTimeline, &observedAfter) == VK_SUCCESS &&
-                    observedAfter > observedBefore;
-                if (!progressing) {
-                    // No GPU progress in 250 ms: the timeline is genuinely stale
-                    // or the ring is stuck. Dump recent submissions and (via the
-                    // stall hook) partial query timestamps to attribute it. Rate
-                    // limit the dump so a persistent stall cannot flood the log.
+                const bool haveCounter = counterResult == VK_SUCCESS &&
+                    vkGetSemaphoreCounterValue(device, frameTimeline, &observedAfter) == VK_SUCCESS;
+                // A 250 ms timeout is normal on a heavy frame. Treat the
+                // timeline as stalled only when the GPU value has not moved
+                // for a full 2 s window across frames; the binary frame-slot
+                // fence below remains the authoritative CPU throttle.
+                const double now = glfwGetTime();
+                if (haveCounter && observedAfter != lastObservedFrameTimeline_) {
+                    lastObservedFrameTimeline_ = observedAfter;
+                    lastFrameTimelineProgressTime_ = now;
+                } else if (lastFrameTimelineProgressTime_ == 0.0) {
+                    lastFrameTimelineProgressTime_ = now;
+                }
+                if (haveCounter &&
+                    now - lastFrameTimelineProgressTime_ >= 2.0) {
+                    // Genuinely stale ring: dump recent submissions and (via
+                    // the stall hook) partial query timestamps. Rate limit so
+                    // a persistent stall cannot flood the log.
                     static double lastStallDumpTime = -1.0e9;
-                    const double now = glfwGetTime();
                     if (now - lastStallDumpTime >= 5.0) {
                         lastStallDumpTime = now;
                         std::cerr << "[" << wallClockNow()
@@ -4080,9 +4094,7 @@ void VulkanApp::drawFrame() {
                         if (onFrameStall) onFrameStall(currentFrame);
                     }
                 }
-                // Otherwise the GPU is advancing toward the target: this is a
-                // slow frame, not a stall. The binary frame-slot fence below is
-                // the authoritative throttle, so proceed silently.
+                (void)waitStart;
             } else if (r != VK_SUCCESS) {
                 std::cerr << "vkWaitSemaphores (frameTimeline) failed: " << r << std::endl;
                 return;
