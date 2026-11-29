@@ -95,6 +95,7 @@
 #include "app/BenchCameraController.hpp"
 #include "app/BlenderExportController.hpp"
 #include "app/DropletController.hpp"
+#include "app/GpuProfiler.hpp"
 #include "scene/SceneDebugOverlayController.hpp"
 #include "scene/SceneManager.hpp"
 #include "scene/SceneMaterialController.hpp"
@@ -402,27 +403,11 @@ public:
     //   12/13 vegetation [veg]      14/15 water [water]
     //   16/17 postprocess [main]    18/19 imgui [main]
     //   20/21 RT dispatch [water]   22/23 SDF engine [sdf]
-    static constexpr uint32_t QUERY_COUNT = 24;
-    std::array<VkQueryPool, MAX_FRAMES_IN_FLIGHT> queryPools = {};
-    bool queryPoolReady[MAX_FRAMES_IN_FLIGHT] = {};
-    float timestampPeriod = 0.0f;
+    app::GpuProfiler profiler_;
     bool profilingEnabled = true;
-    float profileDepthPrepass = 0.0f;
-    float profileSky = 0.0f;
-    float profileSolidDraw = 0.0f;
-    float profileVegetationImpostor = 0.0f;
-    float profileWater = 0.0f;
-    float profilePostProcess = 0.0f;
-    float profileImGui = 0.0f;
-    float profileSdf = 0.0f;        // SDF engine ray-march pass (slots 22-23)
-    float profileOctreeMarch = 0.0f; // octree SDF raymarch draw (slots 0-1)
     // SDF march counters (opt-in, set=1 binding 10): fragment atomics gated by
     // SdfRenderer::setProfileCounters; read back with a 3-frame slot latency.
     bool sdfProfilingEnabled_ = false;
-    float profileSdfCpu = 0.0f; // CPU record time of the async SDF task
-    float profileCpuUpdate = 0.0f;
-    float profileCpuRecord = 0.0f;
-    float profileFps = 0.0f;
 #ifdef DEBUG
     uint32_t vramWatchdogCounter_ = 0;
 #endif
@@ -1729,66 +1714,7 @@ public:
     }
 
     void createProfilingResources() {
-        // Create per-frame timestamp query pools for GPU profiling
-        {
-            VkPhysicalDeviceProperties physProps{};
-            vkGetPhysicalDeviceProperties(getPhysicalDevice(), &physProps);
-            timestampPeriod = physProps.limits.timestampPeriod;
-            if (timestampPeriod > 0.0f) {
-                VkQueryPoolCreateInfo qpci{};
-                qpci.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
-                qpci.queryType = VK_QUERY_TYPE_TIMESTAMP;
-                qpci.queryCount = QUERY_COUNT;
-                for (uint32_t f = 0; f < 3; ++f) {
-                    if (vkCreateQueryPool(getDevice(), &qpci, nullptr, &queryPools[f]) != VK_SUCCESS)
-                        throw std::runtime_error("Failed to create timestamp query pool");
-                }
-                // Pre-reset every slot once (setup path may block): a discarded
-                // async task (exception before its in-CB reset records) would
-                // otherwise leave pristine queries behind, tripping
-                // "query not reset" on the first readback. Steady-state resets
-                // stay in their owning command buffers (no cross-queue races).
-                runSingleTimeCommands([&](VkCommandBuffer cmd) {
-                    for (uint32_t f = 0; f < 3; ++f)
-                        if (queryPools[f] != VK_NULL_HANDLE)
-                            vkCmdResetQueryPool(cmd, queryPools[f], 0, QUERY_COUNT);
-                });
-            }
-            // Stall hook: when drawFrame detects a GPU ring hang (frame-slot
-            // fence wait >0.5s or stale frame timeline), read every pool with
-            // PARTIAL_BIT (no wait) — the pool of the stuck frame has start
-            // timestamps written but its end timestamp missing, which names the
-            // exact pass the GPU is stuck in. Also dump the submission ring.
-            onFrameStall = [this](uint32_t) {
-                // One name per timestamp interval (2 slots each): interval 3 is
-                // slots 6/7 (depth) ... interval 11 is slots 22/23 (SDF).
-                static const char* intervalNames[9] = {
-                    "depth", "sky", "solid", "veg", "water", "post", "imgui", "rt", "sdf"
-                };
-                for (uint32_t f = 0; f < 3; ++f) {
-                    if (queryPools[f] == VK_NULL_HANDLE) continue;
-                    // Timestamp query pools may NOT be read with VK_QUERY_RESULT_PARTIAL_BIT
-                    // (VUID-vkGetQueryPoolResults-queryType-09439). Use WITH_AVAILABILITY_BIT
-                    // instead: each query result is a (value, availability) pair, so the stride
-                    // is two uint64_t per query and we test availability to detect a stuck pass.
-                    std::array<uint64_t, QUERY_COUNT * 2> ts{};
-                    if (vkGetQueryPoolResults(getDevice(), queryPools[f], 0, QUERY_COUNT,
-                            sizeof(ts), ts.data(), sizeof(uint64_t) * 2,
-                            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) != VK_SUCCESS)
-                        continue;
-                    std::cerr << "[stall] pool " << f << " timestamps:\n";
-                    for (uint32_t i = 3; i < 12; ++i) {
-                        const uint64_t startVal = ts[4 * i], startAvail = ts[4 * i + 1];
-                        const uint64_t endVal = ts[4 * i + 2], endAvail = ts[4 * i + 3];
-                        const bool haveStart = startAvail != 0 && startVal != 0;
-                        const bool haveEnd = endAvail != 0 && endVal != 0;
-                        std::cerr << "[stall]   " << intervalNames[i - 3]
-                                  << (haveEnd ? " DONE " : (haveStart ? " STUCK " : "  idle "))
-                                  << " start=" << startVal << " end=" << endVal << "\n";
-                    }
-                }
-            };
-        }
+        profiler_.create(this);
     }
 
     void scheduleInitialSceneLoad() {
@@ -2012,7 +1938,7 @@ public:
 
     void update(float deltaTime) override {
 
-        if (deltaTime > 0.0f) profileFps = 1.0f / deltaTime;
+        if (deltaTime > 0.0f) profiler_.times().fps = 1.0f / deltaTime;
         auto cpuUpdateT0 = std::chrono::high_resolution_clock::now();
 
         // Suppress all normal input when radial menu is visible
@@ -2248,7 +2174,7 @@ public:
             }
         }
 
-        profileCpuUpdate = std::chrono::duration<float, std::milli>(
+        profiler_.times().cpuUpdate = std::chrono::duration<float, std::milli>(
             std::chrono::high_resolution_clock::now() - cpuUpdateT0).count();
     }
 
@@ -2313,92 +2239,14 @@ public:
             sceneRenderer->boundingBoxRenderer->setIndirectRenderer(&sceneRenderer->solidRenderer->getIndirectRenderer());
         }
 
-        // Profiling: read previous frame's query results (with availability flag to
-        // avoid even partial driver stalls), then reset for this frame.
-        if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE) {
-            if (queryPoolReady[frameIdx]) {
-                auto msDiff = [&](uint64_t endTs, uint64_t startTs) -> float {
-                    return static_cast<float>(endTs - startTs) * timestampPeriod * 1e-6f;
-                };
-                // Group A: indices 6-9 (depth prepass, sky). Slots 0-5
-                // (legacy shadow/cull/brush slots) are written by no pass.
-                struct { uint64_t value; uint64_t availability; } tsA[4] = {};
-                if (vkGetQueryPoolResults(getDevice(), queryPools[frameIdx], 6, 4,
-                        sizeof(tsA), tsA, sizeof(tsA[0]),
-                        VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) == VK_SUCCESS
-                        && timestampPeriod > 0.0f) {
-                    if (tsA[0].availability) profileDepthPrepass = msDiff(tsA[1].value, tsA[0].value);
-                    if (tsA[2].availability) profileSky          = msDiff(tsA[3].value, tsA[2].value);
-                }
-                // Group B: indices 10-19 (solid draw, vegetation, water, postprocess, imgui)
-                struct { uint64_t value; uint64_t availability; } tsB[10] = {};
-                if (vkGetQueryPoolResults(getDevice(), queryPools[frameIdx], 10, 10,
-                        sizeof(tsB), tsB, sizeof(tsB[0]),
-                        VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) == VK_SUCCESS
-                        && timestampPeriod > 0.0f) {
-                    if (tsB[0].availability) profileSolidDraw          = msDiff(tsB[1].value, tsB[0].value);
-                    if (tsB[2].availability) profileVegetationImpostor = msDiff(tsB[3].value, tsB[2].value);
-                    if (tsB[4].availability) profileWater              = msDiff(tsB[5].value, tsB[4].value);
-                    if (tsB[6].availability) profilePostProcess        = msDiff(tsB[7].value, tsB[6].value);
-                    if (tsB[8].availability) profileImGui              = msDiff(tsB[9].value, tsB[8].value);
-                }
-                // Group D: indices 22-23 (SDF engine ray-march pass, own CB slots)
-                struct { uint64_t value; uint64_t availability; } tsD[2] = {};
-                if (vkGetQueryPoolResults(getDevice(), queryPools[frameIdx], 22, 2,
-                        sizeof(tsD), tsD, sizeof(tsD[0]),
-                        VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) == VK_SUCCESS
-                        && timestampPeriod > 0.0f) {
-                    if (tsD[0].availability) profileSdf = msDiff(tsD[1].value, tsD[0].value);
-                }
-                // Dedicated octree raymarch interval (slots 0/1).
-                struct { uint64_t value; uint64_t availability; } tsO[2] = {};
-                if (vkGetQueryPoolResults(getDevice(), queryPools[frameIdx], 0, 2,
-                        sizeof(tsO), tsO, sizeof(tsO[0]),
-                        VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) == VK_SUCCESS
-                        && timestampPeriod > 0.0f) {
-                    if (tsO[0].availability) profileOctreeMarch = msDiff(tsO[1].value, tsO[0].value);
-                }
-                // SDF march counters (set=1 binding 10): snapshot the slot's
-                // last completed values (3-frame latency) for the panel.
-                if (sceneRenderer && sceneRenderer->sdfRenderer) {
-                    sceneRenderer->sdfRenderer->readProfile(frameIdx);
-                }
-            }
-            // Throttled console dump of the previous frame's GPU passes so slow
-            // frames are attributable from run.log without the ImGui panel.
-            {
-                static uint32_t profilePrintTick = 0;
-                if ((++profilePrintTick & 0x1F) == 0) {
-                    const float gpuTotal = profileDepthPrepass + profileSky +
-                        profileSolidDraw + profileVegetationImpostor + profileWater +
-                        profileSdf + profilePostProcess + profileImGui;
-                    if (gpuTotal > 40.0f) {
-                        std::cout << "[gpu] total=" << gpuTotal
-                                  << " depth=" << profileDepthPrepass
-                                  << " sky=" << profileSky
-                                  << " solid=" << profileSolidDraw
-                                  << " veg=" << profileVegetationImpostor
-                                  << " water=" << profileWater
-                                  << " sdf=" << profileSdf
-                                  << " octree=" << profileOctreeMarch
-                                  << " post=" << profilePostProcess
-                                  << " imgui=" << profileImGui
-                                  << " fps=" << profileFps << std::endl;
-                    }
-                }
-            }
-            // Reset only the slots owned by THIS command buffer. The solid pass
-            // records on its own command buffer (solidQueue) and resets its own
-            // slots 6-11 there; the vegetation pass owns 12-13 (vegQueue), the
-            // water pass 14-15 and the SDF pass 22-23 (their own CBs); the
-            // postprocess/ImGui passes own 16-19. Splitting the reset across
-            // command buffers avoids a cross-queue reset/write race. Slots 0-5
-            // (shadow/cull/brush) are written by no pass at all, so they are no
-            // longer reset: an unwritten slot already reads back unavailable and
-            // the readback skips it.
-            vkCmdResetQueryPool(commandBuffer, queryPools[frameIdx], 16, 4);  // 16-19: postprocess/imgui
-            queryPoolReady[frameIdx] = true;
+        // Profiling: consume the completed frame's timestamps, then reset the
+        // slots owned by this (main) command buffer.
+        profiler_.setEnabled(profilingEnabled);
+        profiler_.readback(this, frameIdx);
+        if (sceneRenderer && sceneRenderer->sdfRenderer) {
+            sceneRenderer->sdfRenderer->readProfile(frameIdx);
         }
+        profiler_.resetSlot(commandBuffer, frameIdx, 16, 4);
 
         auto cpuRecordT0 = std::chrono::high_resolution_clock::now();
 
@@ -2965,11 +2813,9 @@ public:
                 // below start from a clean state. Slots 12-13 belong to the
                 // vegetation CB and 14-15/20-23 to the water/SDF CBs; the main
                 // CB resets 16-19.
-                if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE) {
-                    // Slots 0/1: dedicated octree raymarch draw interval.
-                    vkCmdResetQueryPool(solidCmd, queryPools[frameIdx], 0, 2);
-                    vkCmdResetQueryPool(solidCmd, queryPools[frameIdx], 6, 6);
-                }
+                // Slots 0/1: dedicated octree raymarch draw interval.
+                profiler_.resetSlot(solidCmd, frameIdx, 0, 2);
+                profiler_.resetSlot(solidCmd, frameIdx, 6, 6);
 
                 // ── Sky offscreen moved to its own queue (asyncSkyFuture) so the
                 //    equirectangular sky image is produced in parallel with the
@@ -3049,17 +2895,14 @@ public:
                     RendererUtils::beginColorDepthPass(solidCmd, solidColorView, solidDepthView,
                                                        solidW, solidH, colorClear, depthClear);
 
-                    if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE)
-                        vkCmdWriteTimestamp(solidCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, queryPools[frameIdx], 8);
+                    profiler_.markTop(solidCmd, frameIdx, 8);
                     if (this->sceneRenderer->skyRenderer) {
                         SkySettings::Mode skyMode = this->sceneRenderer->getSkySettings().mode;
                         this->sceneRenderer->skyRenderer->render(this, solidCmd, getMainDescriptorSet(), skyMode);
                     }
-                    if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE)
-                        vkCmdWriteTimestamp(solidCmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queryPools[frameIdx], 9);
+                    profiler_.markBottom(solidCmd, frameIdx, 9);
 
-                    if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE)
-                        vkCmdWriteTimestamp(solidCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, queryPools[frameIdx], 10);
+                    profiler_.markTop(solidCmd, frameIdx, 10);
 
                     if (settings.renderSolid) {
                         // Set=1 brush SDF params: PAINT/REMOVE evaluates the
@@ -3067,15 +2910,11 @@ public:
                         VkDescriptorSet brushParamsSet = this->sceneRenderer->brushRenderer
                             ? this->sceneRenderer->brushRenderer->getParamsDescriptorSet(frameIdx)
                             : VK_NULL_HANDLE;
-                        if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE)
-                            vkCmdWriteTimestamp(solidCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                                                queryPools[frameIdx], 0);
+                        profiler_.markTop(solidCmd, frameIdx, 0);
                         this->sceneRenderer->octreeRaymarchRenderer->draw(
                             solidCmd, this, frameIdx, solidW, solidH,
                             getMainDescriptorSet(), brushParamsSet);
-                        if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE)
-                            vkCmdWriteTimestamp(solidCmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-                                                queryPools[frameIdx], 1);
+                        profiler_.markBottom(solidCmd, frameIdx, 1);
 
                         // Droplets: direct SDF ray marching in the same pass
                         // after the opaque geometry (depth test against the
@@ -3090,8 +2929,7 @@ public:
                         }
                     }
 
-                    if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE)
-                        vkCmdWriteTimestamp(solidCmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queryPools[frameIdx], 11);
+                    profiler_.markBottom(solidCmd, frameIdx, 11);
 
                     // Debug overlays on top
                     const bool showOctreeDebug = octreeExplorerWidget && octreeExplorerWidget->getShowDebugCubes();
@@ -3235,8 +3073,7 @@ public:
                 // Reset the query slots owned by this command buffer (12-13) so
                 // the vegetation GPU timestamps start clean. The solid CB owns
                 // 6-11, water 14-15/20-21, SDF 22-23 and the main CB 16-19.
-                if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE)
-                    vkCmdResetQueryPool(vegCmd, queryPools[frameIdx], 12, 2);
+                profiler_.resetSlot(vegCmd, frameIdx, 12, 2);
                 CommandBufferState taskState;
                 this->sceneRenderer->setCmdState(&taskState);
                 VkImageView vegColorView = sceneRenderer->vegetationRenderer ? sceneRenderer->vegetationRenderer->getVegColorView(frameIdx) : VK_NULL_HANDLE;
@@ -3272,8 +3109,7 @@ public:
                 const bool drawBillboards = vegetationEnabled;
                 const bool drawImpostors = vegImpostorDist > 0.0f &&
                                            (vegetationEnabled || grassImpostorsEnabled);
-                if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE)
-                    vkCmdWriteTimestamp(vegCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, queryPools[frameIdx], 12);
+                profiler_.markTop(vegCmd, frameIdx, 12);
                 if ((drawBillboards || drawImpostors) && sceneRenderer->vegetationRenderer) {
                     sceneRenderer->vegetationRenderer->recordReadBarriers(vegCmd);
                     if (drawBillboards) {
@@ -3323,8 +3159,7 @@ public:
                 sceneRenderer->vegetationRenderer->setVegColorLayout(frameIdx, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
                 sceneRenderer->vegetationRenderer->setVegDepthLayout(frameIdx, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-                if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE)
-                    vkCmdWriteTimestamp(vegCmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queryPools[frameIdx], 13);
+                profiler_.markBottom(vegCmd, frameIdx, 13);
 
                 // Run on the dedicated vegetation queue (separate from graphicsQueue) so it
                 // parallelizes with the solid pass. Wait on the cull task's GPU-written
@@ -3417,8 +3252,7 @@ public:
                 // Reset the query slots owned by this command buffer (22-23) so
                 // the SDF engine GPU timestamps start clean. The solid CB owns
                 // 6-11, vegetation 12-13, water 14-15/20-21 and the main CB 16-19.
-                if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE)
-                    vkCmdResetQueryPool(sdfCmd, queryPools[frameIdx], 22, 2);
+                profiler_.resetSlot(sdfCmd, frameIdx, 22, 2);
                 CommandBufferState taskState;
                 this->sceneRenderer->setCmdState(&taskState);
                 if (this->sceneRenderer->debugSDFRenderer) {
@@ -3435,12 +3269,10 @@ public:
                     this->sceneRenderer->sdfRenderer->updateParams(t, frameIdx);
                     // SDF engine GPU interval (slots 22-23): the host->shader
                     // barriers + the ray-march pass.
-                    if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE)
-                        vkCmdWriteTimestamp(sdfCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, queryPools[frameIdx], 22);
+                    profiler_.markTop(sdfCmd, frameIdx, 22);
                     this->sceneRenderer->sdfRenderer->prepareCull(sdfCmd);
                     this->sceneRenderer->sdfRenderer->render(this, sdfCmd, app->getMainDescriptorSet(), frameIdx, true);
-                    if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE)
-                        vkCmdWriteTimestamp(sdfCmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queryPools[frameIdx], 23);
+                    profiler_.markBottom(sdfCmd, frameIdx, 23);
                 }
                 // Wait on tlCull (cull buffers) and tlSolid (solid depth);
                 // signal tlSdf for the composite. There is no raster water
@@ -3449,7 +3281,7 @@ public:
                 std::vector<uint64_t> sdfWaitValues = {v, v};
                 app->submitCommandBufferAsyncToQueue(sdfCmd, app->getSdfQueue(), &tlSdf,
                     sdfWaitSemaphores, true, {}, sdfWaitValues, v, {}, true);
-                this->profileSdfCpu = std::chrono::duration<float, std::milli>(
+                this->profiler_.times().sdfCpu = std::chrono::duration<float, std::milli>(
                     std::chrono::high_resolution_clock::now() - tSdf).count();
             });
             } // !sdfSkipSubmit (M11 elision: no CB, no tlSdf signal)
@@ -3501,7 +3333,7 @@ public:
                                                settings.maxTargetLod);
         }
 
-        profileCpuRecord = std::chrono::duration<float, std::milli>(
+        profiler_.times().cpuRecord = std::chrono::duration<float, std::milli>(
             std::chrono::high_resolution_clock::now() - cpuRecordT0).count();
     }
 
@@ -3739,19 +3571,20 @@ public:
                 stats.sceneTabBarHeight = sceneTabBarHeight;
                 stats.profiling = profilingEnabled;
                 stats.sdfProfiling = &sdfProfilingEnabled_;
-                stats.depthPrepass = profileDepthPrepass;
-                stats.sky = profileSky;
-                stats.solidDraw = profileSolidDraw;
-                stats.vegetation = profileVegetationImpostor;
-                stats.water = profileWater;
-                stats.postProcess = profilePostProcess;
-                stats.imgui = profileImGui;
-                stats.sdf = profileSdf;
-                stats.sdfCpu = profileSdfCpu;
-                stats.octreeMarch = profileOctreeMarch;
-                stats.fps = profileFps;
-                stats.cpuUpdate = profileCpuUpdate;
-                stats.cpuRecord = profileCpuRecord;
+                const app::GpuProfiler::Times& times = profiler_.times();
+                stats.depthPrepass = times.depthPrepass;
+                stats.sky = times.sky;
+                stats.solidDraw = times.solidDraw;
+                stats.vegetation = times.vegetation;
+                stats.water = times.water;
+                stats.postProcess = times.postProcess;
+                stats.imgui = times.imgui;
+                stats.sdf = times.sdf;
+                stats.sdfCpu = times.sdfCpu;
+                stats.octreeMarch = times.octreeMarch;
+                stats.fps = times.fps;
+                stats.cpuUpdate = times.cpuUpdate;
+                stats.cpuRecord = times.cpuRecord;
                 stats.totalSubmitted = getTotalSubmitted();
                 stats.memoryBudgets.reserve(4);
                 for (const MemoryHeapBudget& b : getMemoryBudgets()) {
@@ -3972,8 +3805,7 @@ public:
                 brushAlpha = brushEntry->opacity;
                 brushMode = static_cast<float>(brushEntry->brushMode);
             }
-            if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE)
-                vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, queryPools[frameIdx], 16);
+            profiler_.markTop(commandBuffer, frameIdx, 16);
             sceneRenderer->postProcessRenderer->render(
                 this,
                 commandBuffer,
@@ -4015,8 +3847,7 @@ public:
                 // VegetationRenderer; mainTime matches the vegetation clock.
                 sceneRenderer->vegetationRenderer->getWindFieldBuffer().buffer,
                 mainTime);
-            if (profilingEnabled && queryPools[frameIdx] != VK_NULL_HANDLE)
-                vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queryPools[frameIdx], 17);
+            profiler_.markBottom(commandBuffer, frameIdx, 17);
         }
 
         // Brush overlay is composited inside the PostProcess pass using the
@@ -4053,9 +3884,7 @@ public:
         } else if (commandBuffer == VK_NULL_HANDLE) {
             std::cerr << "[MyApp::draw] Error: commandBuffer is VK_NULL_HANDLE before ImGui rendering, skipping ImGui." << std::endl;
         } else {
-            VkQueryPool qp = queryPools[getCurrentFrame()];
-            if (profilingEnabled && qp != VK_NULL_HANDLE)
-                vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, qp, 18);
+            profiler_.markTop(commandBuffer, getCurrentFrame(), 18);
             {
                 // ImGui's dynamic texture uploads (font atlas created on the
                 // first frame, widget textures) issue their own vkQueueSubmit /
@@ -4064,8 +3893,7 @@ public:
                 std::lock_guard<std::mutex> qlock(getQueueSubmitMutex(getGraphicsQueue()));
                 ImGui_ImplVulkan_RenderDrawData(draw_data, commandBuffer);
             }
-            if (profilingEnabled && qp != VK_NULL_HANDLE)
-                vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, qp, 19);
+            profiler_.markBottom(commandBuffer, getCurrentFrame(), 19);
         }
     }
 
@@ -4146,13 +3974,7 @@ public:
             sceneRenderer->cleanup(this);
         }
 
-        // Destroy timestamp query pools
-        for (uint32_t f = 0; f < 3; ++f) {
-            if (queryPools[f] != VK_NULL_HANDLE) {
-                vkDestroyQueryPool(getDevice(), queryPools[f], nullptr);
-                queryPools[f] = VK_NULL_HANDLE;
-            }
-        }
+        profiler_.destroy(this);
         // NOTE: Vulkan-owned objects for global managers are now cleaned up by
         // `VulkanResourceManager::cleanup(device)`. Avoid calling manager-level
         // destroy/cleanup routines here that perform Vulkan destroys to prevent
