@@ -1,3 +1,4 @@
+#include "vulkan/core/PipelineCompileLock.hpp"
 #include "WindRenderer.hpp"
 
 #include <algorithm>
@@ -173,8 +174,7 @@ void WindRenderer::createComputePipeline(VulkanApp* app) {
     pipelineInfo.stage.module = module;
     pipelineInfo.stage.pName = "main";
     pipelineInfo.layout = computePipelineLayout_;
-    if (vkCreateComputePipelines(device, app->getPipelineCache(), 1, &pipelineInfo, nullptr,
-                                 &computePipeline_) != VK_SUCCESS) {
+    if (withPipelineCompileLock([&] { return vkCreateComputePipelines(device, app->getPipelineCache(), 1, &pipelineInfo, nullptr, &computePipeline_); }) != VK_SUCCESS) {
         std::cerr << "[WindRenderer] failed to create compute pipeline" << std::endl;
         computePipeline_ = VK_NULL_HANDLE;
         return;

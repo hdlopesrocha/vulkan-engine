@@ -91,6 +91,8 @@
 #include "sdf/operations/PaintSignedDistanceOperation.hpp"
 #include "sdf/operations/SweepSignedDistanceFunction.hpp"
 #include "sdf/operations/InterpolatedDistanceFunction.hpp"
+#include "scene/SceneManager.hpp"
+#include "scene/SceneMaterialController.hpp"
 #include "utils/MainSceneLoader.hpp"
 #include "utils/TestSceneLoader.hpp"
 #include "utils/MusicSceneLoader.hpp"
@@ -290,7 +292,7 @@ static void playSetupAlert(const char* name) {
     (void)std::system(cmd.c_str());
 }
 
-class MyApp : public VulkanApp, public IEventHandler {
+class MyApp : public VulkanApp, public IEventHandler, public scene::SceneHost {
 public:
     // ── S1 staged bring-up ────────────────────────────────────────────────
     // setupStep() advances exactly one entry per frame. Long steps start
@@ -310,24 +312,14 @@ public:
     // decode batches/uploads; the worker returns the layers completed so far.
     std::atomic<bool> textureLoadCancel_{false};
 
-    // ── S2: background content build ─────────────────────────────────────
-    // The octree build/load runs on its own CPU-only thread. The main thread
-    // keeps rendering; postSubmit() polls contentBuildDone_ and finalizes
-    // (start tessellation, droplets, settings) after present.
-    std::thread contentThread;
-    std::atomic<bool> contentLoading_{false};
-    std::atomic<bool> contentBuildDone_{false};
-    std::atomic<bool> contentBuildFailed_{false};
-    std::atomic<bool> contentReady_{false};
+    // ── Scene documents/content build ────────────────────────────────────
+    // SceneManager owns the tabs, their worlds/cameras and the background
+    // content thread. The app keeps only the GPU-side streaming counters and
+    // mirrors the active tab into `world`/`camera` for the existing render
+    // path.
     std::atomic<bool> contentStreaming_{false};
     std::atomic<bool> sceneDispatchRunning_{false};
     std::atomic<uint32_t> contentChunksExpected_{0};
-    std::chrono::steady_clock::time_point contentStart_{};
-    bool contentIsFile_ = false;
-    std::string contentPath_;
-    std::string contentError_;
-    Settings contentSettingsCopy_;
-    bool contentHasSettings_ = false;
     Settings settings;
     // Last grass mode applied to the renderers; the mode selector only
     // pushes on change so the Grass/Impostors widget toggles are not
@@ -541,6 +533,7 @@ public:
     // First of the nine secondary-SDF pattern materials (materialCount - 9).
     // MusicScene reconfigures this range; other loads restore the defaults.
     size_t patternMaterialBase_ = 0;
+    std::unique_ptr<scene::SceneMaterialController> sceneMaterials_;
     // Per-brush image source table (types/ImageType.hpp): brush i -> source
     // (base image / TextureMixer / video). Edited by the Brush widget's mapper.
     BrushMap brushMap;
@@ -554,47 +547,21 @@ public:
     // the frame is being recorded (causes deadlock). Set by UI, consumed in
     // `postSubmit()`. (The preview itself streams per frame — no rebuild flag.)
     bool brushApplyToScenePending = false;
-    bool generateMapPending = false;
-    bool loadScenePending = false;
     bool remoteLoadPending = false;
-    // Which procedural loader a pending "Generate Scene" request uses. The
-    // File menu selects it; headless env tests set it in the initial schedule.
-    enum class SceneLoaderKind {
-        Empty = 0,
-        Main,
-        TestObjects,
-        MusicScene,
-        PatternTest,
-        DisplacementTest
-    };
-    SceneLoaderKind pendingSceneLoaderKind_ = SceneLoaderKind::Empty;
-    std::string pendingLoadPath;
 
-    // ── Scene tabs ────────────────────────────────────────────────────────
-    // Each tab owns its own World (CPU octrees + chunk manager) and camera.
-    // Only the active tab is ever wired into `world`, `sceneRenderer` and the
-    // render path; inactive tabs stay dormant.
-    struct SceneTab {
-        std::string name;
-        std::unique_ptr<World> world;
-        Camera camera{glm::vec3(-512.0f, 2048.0f, 0.0f),
-                      Math::eulerToQuat(-90.0f, 0.0f, 0.0f)};
-        SceneLoaderKind kind = SceneLoaderKind::Empty;
-        TestShape testShape = TestShape::Octrahedron;
-    };
-    std::vector<std::unique_ptr<SceneTab>> sceneTabs_;
-    size_t activeSceneTab_ = 0;
-    std::optional<size_t> pendingSceneTabSwitch_;
-    std::optional<size_t> pendingSceneTabClose_;
-    std::optional<size_t> pendingSceneTabErase_;
+    // ── Scene documents ──────────────────────────────────────────────────
+    // The registry describes every procedural scene type (factory + camera +
+    // presentation flags). SceneManager owns the dynamic tabs and the content
+    // loader; MyApp implements scene::SceneHost for the GPU/renderer side.
+    scene::SceneTypeRegistry sceneTypes_ = scene::SceneTypeRegistry::builtins();
+    std::unique_ptr<scene::SceneManager> sceneManager_;
     size_t uiActiveTab_ = 0;
     // Headless tab-switch validation (VULKAN_TAB_TEST): create a second tab
     // after the first scene is ready, load it, switch back and close it.
     int tabTestPhase_ = -1;
-    SceneLoaderKind activeSceneLoaderKind_ = SceneLoaderKind::Empty;
+    // UI preference for the next generated Test tab. The active tab's own
+    // shape is the source of truth once it exists.
     TestShape selectedTestShape_ = TestShape::Octrahedron;
-    bool testShapeSelected_ = false;
-    bool testShapeReloadPending_ = false;
 
     // Camera and input
     Camera camera = Camera(glm::vec3(-512.0f, 2048.0f, 0.0f), Math::eulerToQuat(-90.0f, 0.0f, 0.0f));
@@ -953,6 +920,11 @@ public:
         patternMaterialBase_ = materialCount - kPatternMaterialCount;
         materialManager.allocate(materialCount, this);
         for (size_t i = 0; i < materialCount; ++i) materialManager.update(i, materials[i], this);
+        sceneMaterials_ = std::make_unique<scene::SceneMaterialController>(
+            materials, [this](size_t index, const MaterialProperties& material) {
+                materialManager.update(index, material, this);
+            });
+        sceneMaterials_->setPatternBase(patternMaterialBase_);
 
         // Per-brush image map. Default: brush i samples base image layer i. The
         // TextureMixer outputs and the video slots get their own entries so the
@@ -1259,7 +1231,7 @@ public:
     // the UI remain fully interactive.
     void drawContentPanel() {
         const ImGuiIO& io = ImGui::GetIO();
-        const bool building = contentLoading_.load(std::memory_order_acquire);
+        const bool building = sceneContentLoading();
         ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration |
                                  ImGuiWindowFlags_AlwaysAutoResize |
                                  ImGuiWindowFlags_NoFocusOnAppearing |
@@ -1271,12 +1243,13 @@ public:
         ImGui::Begin("##content_progress", nullptr, flags);
 
         if (building) {
-            const double elapsed = contentStart_.time_since_epoch().count() != 0
-                ? std::chrono::duration<double>(std::chrono::steady_clock::now() - contentStart_).count()
-                : 0.0;
-            ImGui::TextUnformatted(contentIsFile_ ? "Loading scene..." : "Building world...");
-            if (contentIsFile_) {
-                ImGui::TextDisabled("%.72s", contentPath_.c_str());
+            const float elapsed = sceneManager_
+                ? sceneManager_->contentElapsedSeconds() : 0.0f;
+            const bool isFile = sceneManager_ && sceneManager_->contentIsFile();
+            ImGui::TextUnformatted(isFile ? "Loading scene..." : "Building world...");
+            if (isFile) {
+                ImGui::TextDisabled("%.72s",
+                                    sceneManager_->contentPath().c_str());
             }
             // Negative fraction: ImGui draws its indeterminate animation.
             ImGui::ProgressBar(-1.0f, ImVec2(260.0f, 0.0f));
@@ -1521,16 +1494,19 @@ public:
 
         // Scene tabs: tab 0 owns its own World (octrees + ChunkManager) and
         // camera. Only the active tab is wired into `world` and the renderer.
-        if (sceneTabs_.empty()) {
-            auto tab = std::make_unique<SceneTab>();
-            tab->name = "Scene 1";
-            tab->camera = camera;
-            tab->kind = SceneLoaderKind::Empty;
-            tab->world = std::make_unique<World>();
-            sceneTabs_.push_back(std::move(tab));
-            activeSceneTab_ = 0;
+        // Scene documents: the manager owns every tab (world + camera) and
+        // mirrors the active one into `world`/`camera` through the references
+        // captured at construction.
+        if (!sceneManager_) {
+            sceneManager_ = std::make_unique<scene::SceneManager>(
+                sceneTypes_, camera, world);
+            sceneManager_->setHost(this);
+            sceneManager_->setCameraPoseOverride(
+                std::getenv("VULKAN_CAMERA") != nullptr);
+            sceneManager_->createInitialTab();
         }
-        world = sceneTabs_[activeSceneTab_]->world.get();
+        world = &sceneManager_->activeWorld();
+        camera = sceneManager_->activeCamera();
         sceneRenderer->setWorld(world);
 
         // Try the remote chunk server first; on any failure the local octrees
@@ -1697,14 +1673,7 @@ public:
         testSceneWidget = std::make_shared<TestSceneWidget>(
             [this](TestShape shape) {
                 selectedTestShape_ = shape;
-                testShapeSelected_ = true;
-                if (contentLoading_.load(std::memory_order_acquire) ||
-                    contentStreaming_.load(std::memory_order_acquire)) {
-                    testShapeReloadPending_ = true;
-                    return;
-                }
-                pendingSceneLoaderKind_ = SceneLoaderKind::TestObjects;
-                generateMapPending = true;
+                if (sceneManager_) sceneManager_->requestTestShape(shape);
             });
         // Generic SDF fire volume (spec §19) is the fire path; flame
         // anchors stream in from brush-4 lava chunks as they publish (see
@@ -1868,40 +1837,36 @@ public:
         if (std::getenv("VULKAN_TAB_TEST") != nullptr) tabTestPhase_ = 0;
 
         // Headless deterministic tests keep their explicit loaders without
-        // changing the interactive default (which stays empty).
+        // changing the interactive default (which stays empty). Requests flow
+        // through SceneManager exactly like the File menu.
         if (std::getenv("VULKAN_PATTERN_TEST") != nullptr) {
-            pendingSceneLoaderKind_ = SceneLoaderKind::PatternTest;
-            generateMapPending = true;
+            sceneManager_->requestGenerate(scene::kPatternTestType, {});
             std::cout << "[MyApp::setup] Pattern test scene selected\n";
         } else if (std::getenv("VULKAN_DISPLACEMENT_TEST") != nullptr) {
-            pendingSceneLoaderKind_ = SceneLoaderKind::DisplacementTest;
-            generateMapPending = true;
+            sceneManager_->requestGenerate(scene::kDisplacementTestType, {});
             std::cout << "[MyApp::setup] Displacement test scene selected\n";
         } else if (std::getenv("VULKAN_MUSIC_SCENE") != nullptr) {
-            pendingSceneLoaderKind_ = SceneLoaderKind::MusicScene;
-            generateMapPending = true;
+            sceneManager_->requestGenerate(scene::kMusicType, {});
             std::cout << "[MyApp::setup] Music scene selected\n";
         } else if (std::getenv("VULKAN_TEST_SCENE") != nullptr) {
-            pendingSceneLoaderKind_ = SceneLoaderKind::TestObjects;
-            testShapeSelected_ = true;
             if (const char* shapeEnv = std::getenv("VULKAN_TEST_SHAPE")) {
                 const int index = std::atoi(shapeEnv);
                 if (index >= 0 && index < static_cast<int>(TestShape::Count)) {
                     selectedTestShape_ = static_cast<TestShape>(index);
                 }
             }
-            generateMapPending = true;
+            scene::LoadOptions options;
+            options.testShape = selectedTestShape_;
+            sceneManager_->requestGenerate(scene::kTestType, options);
             std::cout << "[MyApp::setup] Test Objects scene selected: "
                       << kTestShapeNames[static_cast<size_t>(selectedTestShape_)]
                       << "\n";
         } else if (std::getenv("VULKAN_MAIN_SCENE") != nullptr) {
-            pendingSceneLoaderKind_ = SceneLoaderKind::Main;
-            generateMapPending = true;
+            sceneManager_->requestGenerate(scene::kMainType, {});
             std::cout << "[MyApp::setup] Main scene selected\n";
         } else {
-            // Empty scene is a valid ready state: no content worker runs, so
-            // mark it ready and let the renderer present an empty world.
-            contentReady_.store(true, std::memory_order_release);
+            // Empty scene is a valid ready state; the manager's initial tab
+            // is already marked ready and the renderer presents an empty world.
             std::cout << "[MyApp::setup] Empty scene: use File > Generate Scene "
                          "or File > Load Scene...\n";
         }
@@ -1926,26 +1891,30 @@ public:
     void undoBrushLayer(Layer::Id layer, bool group);
     void clearBrushHistory();
     void pollBrushUndo();
-    // S2: CPU-only background build. startLocalContentLoad() resets the scene,
-    // snapshots the collectors and launches the build thread; the render loop
-    // polls contentBuildDone_ and calls finalizeContentLoad() after present.
-    void startLocalContentLoad(bool fromFile, std::string path,
-                               SceneLoaderKind loaderKind);
-    // Apply the selected loader's preferred camera pose on the main thread.
-    // VULKAN_CAMERA is an explicit override and always wins.
-    void applySceneLoaderCamera(SceneLoaderKind loaderKind);
-    // Scene tabs: create/activate/close and per-tab camera persistence.
-    void createSceneTab(SceneLoaderKind kind);
-    void activateSceneTab(size_t index);
-    void requestSceneTabClose(size_t index);
-    void commitActiveTabCamera();
-    static std::string sceneTabName(SceneLoaderKind kind, TestShape shape);
+    // scene::SceneHost: GPU/renderer half of the scene lifecycle. SceneManager
+    // owns tabs, cameras and the content thread; these hooks bind a tab to the
+    // single shared render stack.
+    void prepareContentLoad(scene::SceneTab& tab) override;
+    void prepareLoadOptions(scene::LoadOptions& options) override;
+    scene::LoadContext makeLoadContext(scene::SceneTab& tab) override;
+    void contentLoadFinished(scene::SceneTab& tab, bool ok) override;
+    void prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) override;
+    void finishTabSwitch(scene::SceneTab& to) override;
+    bool gpuBusy() const override;
     void configureSecondaryPatternMaterials(bool musicScene);
-    // Re-apply only the selected TestShape without rebuilding unrelated tabs.
     // MusicScene: push the current analysis frame into the nine secondary-SDF
     // pattern materials (CPU-side; the shader only reads the material fields).
     void applyMusicSceneAudio();
-    void finalizeContentLoad();
+    // Content predicates forwarded to the manager (single source of truth).
+    bool sceneContentLoading() const {
+        return sceneManager_ && sceneManager_->contentLoading();
+    }
+    bool sceneContentReady() const {
+        return sceneManager_ && sceneManager_->contentReady();
+    }
+    bool sceneContentBusy() const {
+        return sceneManager_ && sceneManager_->contentBusy();
+    }
     // Start the scene server if settings.serveScene is set and it is not
     // running. Called before tessellation dispatch so the server sees every
     // chunk event of a fresh content build.
@@ -2087,7 +2056,7 @@ public:
             nunchukPublisher.update();
             nunchukPublisher.applyControls(&eventManager, camera, deltaTime,
                                            &controllerManager, &brushManager,
-                                            (world && !useRemote && !contentLoading_.load() &&
+                                            (world && !useRemote && !sceneContentLoading() &&
                                              world->scene().findLayer(LAYER_OPAQUE))
                                                 ? world->scene().findLayer(LAYER_OPAQUE)->octree() : nullptr);
         } else {
@@ -2130,8 +2099,8 @@ public:
         // Phase 3 capture helper: count only post-load frames, then request
         // the normal clean exit so the existing exit-screenshot path saves the
         // final swapchain image.
-        if (benchExitAfterFrames_ > 0 && contentReady_.load(std::memory_order_acquire) &&
-            !contentLoading_.load(std::memory_order_acquire)) {
+        if (benchExitAfterFrames_ > 0 && sceneContentReady() &&
+            !sceneContentLoading()) {
             if (++benchReadyFrames_ >= benchExitAfterFrames_) {
                 std::cout << "[Bench] capture frame reached (" << benchExitAfterFrames_
                           << " ready frames); requesting exit" << std::endl;
@@ -2150,7 +2119,7 @@ public:
         // S2: while the content worker owns the octrees, skip every scene
         // reader (syncLayers, maxChunkLod, drain/publish). There are no new
         // chunks during the build, and the tree must not be read concurrently.
-        if (sceneRenderer && !isLoading && !contentLoading_.load(std::memory_order_acquire)) {
+        if (sceneRenderer && !isLoading && !sceneContentLoading()) {
             // Dynamic layers: pick up LayersWidget add/remove without restart.
             syncLayers();
             // Video-layer mesh uploads stage their indirect commands into the
@@ -2170,8 +2139,8 @@ public:
         // frame-slot fence for getCurrentFrame() was waited before update().
         // S2: the table reads the octree; build it only once content is final.
         if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer &&
-            contentReady_.load(std::memory_order_acquire) &&
-            !contentLoading_.load(std::memory_order_acquire)) {
+            sceneContentReady() &&
+            !sceneContentLoading()) {
             refreshRaymarchTable(deltaTime);
             sceneRenderer->octreeRaymarchRenderer->upload(getCurrentFrame(), raymarchTable_);
         }
@@ -2851,7 +2820,7 @@ public:
             // geometry one full frame behind the brush preview. Rebuild
             // the raymarch table now so the solid raymarch recorded below
             // already contains the stroke.
-            if (brushApplyToScenePending && !contentLoading_.load(std::memory_order_acquire)) {
+            if (brushApplyToScenePending && !sceneContentLoading()) {
                 brushApplyToScenePending = false;
                 applyBrushToScene();
             }
@@ -2860,8 +2829,8 @@ public:
             // has already run, so publish the dirtied table again here:
             // the solid raymarch recorded below then contains this frame's
             // stroke/undo instead of the previous frame's SDF.
-            if (raymarchDirty_ && contentReady_.load(std::memory_order_acquire) &&
-                !contentLoading_.load(std::memory_order_acquire) &&
+            if (raymarchDirty_ && sceneContentReady() &&
+                !sceneContentLoading() &&
                 sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
                 refreshRaymarchTable(0.0f);
                 sceneRenderer->octreeRaymarchRenderer->upload(
@@ -3630,7 +3599,7 @@ public:
         // S2: the export walks the octree without a long-held tree lock; do not
         // start it while the content worker is mutating the tree or while the
         // chunk dispatch is still reading it.
-        if (contentLoading_.load(std::memory_order_acquire) ||
+        if (sceneContentLoading() ||
             contentStreaming_.load(std::memory_order_acquire)) {
             std::cout << "[MyApp] Blender export ignored while content is loading\n";
             return;
@@ -3720,41 +3689,45 @@ public:
         // are still streaming, structural commands stay disabled too (a new
         // build would have to join the dispatch threads on the main thread).
         // The rest of the UI (camera, settings, textures) stays interactive.
-        const bool contentTreeLocked = contentLoading_.load(std::memory_order_acquire);
-        const bool contentBusy = contentTreeLocked ||
-            contentStreaming_.load(std::memory_order_acquire);
+        const bool contentTreeLocked = sceneContentLoading();
+        const bool contentBusy = sceneContentBusy();
 
         // VULKAN_HIDE_UI also hides the menu bar for clean scene captures.
         static const bool hideUiMenu = std::getenv("VULKAN_HIDE_UI") != nullptr;
         if (!hideUiMenu && ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("File")) {
-                if (ImGui::BeginMenu("Generate Scene", !contentBusy)) {
+                if (ImGui::BeginMenu("Generate Scene",
+                                     !contentBusy && !useRemote)) {
                     if (ImGui::MenuItem("Main Scene")) {
-                        pendingSceneLoaderKind_ = SceneLoaderKind::Main;
-                        testShapeSelected_ = false;
-                        generateMapPending = true;
+                        sceneManager_->requestGenerate(scene::kMainType, {});
                     }
                     if (ImGui::MenuItem("Test Shape")) {
-                        pendingSceneLoaderKind_ = SceneLoaderKind::TestObjects;
-                        testShapeSelected_ = true;
-                        generateMapPending = true;
+                        scene::LoadOptions options;
+                        options.testShape = selectedTestShape_;
+                        sceneManager_->requestGenerate(scene::kTestType, options);
                     }
                     if (ImGui::MenuItem("Music Scene")) {
-                        pendingSceneLoaderKind_ = SceneLoaderKind::MusicScene;
-                        testShapeSelected_ = false;
-                        generateMapPending = true;
+                        sceneManager_->requestGenerate(scene::kMusicType, {});
                     }
                     ImGui::EndMenu();
                 }
-                if (ImGui::BeginMenu("Scene Tabs", !contentBusy)) {
-                    if (ImGui::MenuItem("New Empty Tab")) createSceneTab(SceneLoaderKind::Empty);
-                    if (ImGui::MenuItem("New Main Tab")) createSceneTab(SceneLoaderKind::Main);
-                    if (ImGui::MenuItem("New Test Shape Tab")) createSceneTab(SceneLoaderKind::TestObjects);
-                    if (ImGui::MenuItem("New Music Tab")) createSceneTab(SceneLoaderKind::MusicScene);
+                if (ImGui::BeginMenu("Scene Tabs",
+                                     !contentBusy && !useRemote)) {
+                    if (ImGui::MenuItem("New Empty Tab"))
+                        sceneManager_->requestNewTab(scene::kEmptyType, {}, false);
+                    if (ImGui::MenuItem("New Main Tab"))
+                        sceneManager_->requestNewTab(scene::kMainType, {}, true);
+                    if (ImGui::MenuItem("New Test Shape Tab")) {
+                        scene::LoadOptions options;
+                        options.testShape = selectedTestShape_;
+                        sceneManager_->requestNewTab(scene::kTestType, options, true);
+                    }
+                    if (ImGui::MenuItem("New Music Tab"))
+                        sceneManager_->requestNewTab(scene::kMusicType, {}, true);
                     ImGui::Separator();
                     if (ImGui::MenuItem("Close Current Tab", nullptr, false,
-                                        sceneTabs_.size() > 1))
-                        requestSceneTabClose(activeSceneTab_);
+                                        sceneManager_->tabCount() > 1))
+                        sceneManager_->requestClose(sceneManager_->activeIndex());
                     ImGui::EndMenu();
                 }
                 if (ImGui::MenuItem("Action", nullptr, false, !contentBusy)) action();
@@ -3783,8 +3756,8 @@ public:
             ImGui::EndMainMenuBar();
 
             // Scene tab bar: a compact strip directly under the main menu.
-            // Selecting a tab only records a request; the actual switch runs
-            // in postSubmit() after present.
+            // Selecting a tab only records a request; SceneManager performs
+            // the actual switch after present.
             static float sceneTabBarHeight = 0.0f;
             {
                 const ImGuiWindowFlags tabFlags =
@@ -3795,34 +3768,46 @@ public:
                 ImGui::SetNextWindowPos(ImVec2(0.0f, ImGui::GetFrameHeight()));
                 ImGui::SetNextWindowSize(ImVec2(ImGui::GetIO().DisplaySize.x, 0.0f));
                 ImGui::Begin("##SceneTabBar", nullptr, tabFlags);
+                const size_t tabCount = sceneManager_ ? sceneManager_->tabCount() : 0;
+                const size_t activeTab =
+                    sceneManager_ ? sceneManager_->activeIndex() : 0;
                 if (ImGui::BeginTabBar("##SceneTabs",
                                        ImGuiTabBarFlags_Reorderable |
                                        ImGuiTabBarFlags_AutoSelectNewTabs)) {
-                    for (size_t i = 0; i < sceneTabs_.size(); ++i) {
-                        char label[96];
+                    for (size_t i = 0; i < tabCount; ++i) {
+                        const scene::SceneTab* tab = sceneManager_->tabAt(i);
+                        if (!tab) continue;
+                        char label[128];
                         std::snprintf(label, sizeof(label), "%s###sceneTab%zu",
-                                      sceneTabs_[i]->name.c_str(), i);
-                        const bool forceSelect = (i == activeSceneTab_ &&
+                                      tab->name().c_str(), i);
+                        const bool forceSelect = (i == activeTab &&
                                                   i != uiActiveTab_);
                         bool open = true;
                         const ImGuiTabItemFlags itemFlags =
                             forceSelect ? ImGuiTabItemFlags_SetSelected : 0;
                         if (ImGui::BeginTabItem(label, &open, itemFlags)) {
                             uiActiveTab_ = i;
-                            if (i != activeSceneTab_) pendingSceneTabSwitch_ = i;
+                            if (i != activeTab) sceneManager_->requestSwitch(i);
                             ImGui::EndTabItem();
                         }
-                        if (!open) requestSceneTabClose(i);
+                        if (!open) sceneManager_->requestClose(i);
                     }
                     if (ImGui::TabItemButton("+", ImGuiTabItemFlags_Trailing))
                         ImGui::OpenPopup("NewSceneTabPopup");
                     ImGui::EndTabBar();
                 }
                 if (ImGui::BeginPopup("NewSceneTabPopup")) {
-                    if (ImGui::MenuItem("Empty Tab")) createSceneTab(SceneLoaderKind::Empty);
-                    if (ImGui::MenuItem("Main Scene")) createSceneTab(SceneLoaderKind::Main);
-                    if (ImGui::MenuItem("Test Shape")) createSceneTab(SceneLoaderKind::TestObjects);
-                    if (ImGui::MenuItem("Music Scene")) createSceneTab(SceneLoaderKind::MusicScene);
+                    if (ImGui::MenuItem("Empty Tab"))
+                        sceneManager_->requestNewTab(scene::kEmptyType, {}, false);
+                    if (ImGui::MenuItem("Main Scene"))
+                        sceneManager_->requestNewTab(scene::kMainType, {}, true);
+                    if (ImGui::MenuItem("Test Shape")) {
+                        scene::LoadOptions options;
+                        options.testShape = selectedTestShape_;
+                        sceneManager_->requestNewTab(scene::kTestType, options, true);
+                    }
+                    if (ImGui::MenuItem("Music Scene"))
+                        sceneManager_->requestNewTab(scene::kMusicType, {}, true);
                     ImGui::EndPopup();
                 }
                 sceneTabBarHeight = ImGui::GetWindowSize().y;
@@ -3842,8 +3827,7 @@ public:
                     if (world && !useRemote) world->scene().save(sceneFolderBuf, &settings);
                     else std::cout << "[MyApp] save ignored in remote mode\n";
                 } else {
-                    pendingLoadPath = sceneFolderBuf;
-                    loadScenePending = true;
+                    sceneManager_->requestLoadFile(sceneFolderBuf);
                 }
             }
 
@@ -4223,7 +4207,7 @@ public:
         // S2: content build / chunk-streaming readout, independent of the boot
         // stage. It is the visible sign that the world is being built while
         // the camera and the rest of the UI stay live.
-        if (contentLoading_.load(std::memory_order_acquire) ||
+        if (sceneContentLoading() ||
             contentStreaming_.load(std::memory_order_acquire)) {
             drawContentPanel();
         }
@@ -4393,11 +4377,8 @@ public:
     // holds the scene alive through world->scene().
     blenderExportCancel_.store(true);
     if (blenderExportThread_.joinable()) blenderExportThread_.join();
-    // S2: join the background content builder before the octrees/GPU resources
-    // are destroyed. It is CPU-only, so no Vulkan call happens on the worker.
-    if (contentThread.joinable()) contentThread.join();
-    contentLoading_.store(false);
-    contentBuildDone_.store(false);
+    // The scene manager joins its content builder in stopPools() before the
+    // octrees/GPU resources are destroyed (CPU-only work).
     // Exit viewpoint, logged next to the saved exit screenshot so a report
     // of "X is not visible" can be reproduced pixel-exact in the CPU probe
     // (same format as the startup [Camera Setup] line).
@@ -4465,9 +4446,7 @@ public:
         // drains the MPSCQueues, new jobs pushed after the drain will be
         // left as orphans and crash during ~MPSCQueue().
         asyncThreadPool.stop();
-        for (auto& tab : sceneTabs_) {
-            if (tab && tab->world) tab->world->stopPools();
-        }
+        if (sceneManager_) sceneManager_->stopPools();
         if (world) world->stopPools();
         if (sceneRenderer) sceneRenderer->stopGenPools();
 
@@ -4495,7 +4474,7 @@ public:
         // destructors (TerrainStreamer → UploadManager → MPSCQueue) must not
         // run after vkDestroyDevice().
         delete sceneRenderer; sceneRenderer = nullptr;
-        sceneTabs_.clear();
+        sceneManager_.reset();
         world = nullptr;
     }
 
@@ -4509,12 +4488,9 @@ public:
         // scene/allocators are torn down.
         blenderExportCancel_.store(true);
         if (blenderExportThread_.joinable()) blenderExportThread_.join();
-        if (contentThread.joinable()) contentThread.join();
         if (sceneProcessThread.joinable()) sceneProcessThread.join();
         asyncThreadPool.stop();
-        for (auto& tab : sceneTabs_) {
-            if (tab && tab->world) tab->world->stopPools();
-        }
+        if (sceneManager_) sceneManager_->stopPools();
         if (world) world->stopPools();
         if (sceneRenderer) sceneRenderer->stopGenPools();
     }
@@ -4746,8 +4722,8 @@ uint64_t MyApp::raymarchLayerSignature() const {
 void MyApp::refreshRaymarchTable(float deltaTime) {
     // S2: the table is walked from the octree. Never read it while the content
     // worker owns the tree; contentReady gates the empty pre-content state.
-    if (contentLoading_.load(std::memory_order_acquire) ||
-        !contentReady_.load(std::memory_order_acquire)) {
+    if (sceneContentLoading() ||
+        !sceneContentReady()) {
         return;
     }
     if (!sceneRenderer || !sceneRenderer->octreeRaymarchRenderer) return;
@@ -5260,8 +5236,8 @@ void MyApp::applyBenchCameraPath() {
     // Hold the start pose while content is building, then advance from frame
     // zero of the ready period. This keeps two A/B runs aligned even when
     // their load times differ.
-    if (!contentReady_.load(std::memory_order_acquire) ||
-        contentLoading_.load(std::memory_order_acquire)) {
+    if (!sceneContentReady() ||
+        sceneContentLoading()) {
         camera.setPose(benchCameraBasePos_, benchCameraBaseOri_);
         return;
     }
@@ -5655,7 +5631,7 @@ void MyApp::clearBrushHistory() {
 
 void MyApp::pollBrushUndo() {
     // S2: undo replays brush events into the octree; defer while content builds.
-    if (contentLoading_.load(std::memory_order_acquire)) return;
+    if (sceneContentLoading()) return;
     GLFWwindow* glfwWindow = getWindow();
     if (!glfwWindow) return;
     const bool ctrl = glfwGetKey(glfwWindow, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS ||
@@ -5678,7 +5654,7 @@ void MyApp::pollBrushUndo() {
 void MyApp::applyBrushToScene() {
     if (!world || !sceneRenderer) return;
     // S2: never mutate the tree while the content worker owns it.
-    if (contentLoading_.load(std::memory_order_acquire)) return;
+    if (sceneContentLoading()) return;
     // Brush edits target the LOCAL octrees; in remote mode there is nothing
     // local to edit (the server owns the SDF), so refuse instead of silently
     // building invisible local content.
@@ -5737,7 +5713,7 @@ void MyApp::applyBrushToScene() {
 
 void MyApp::action() {
     // S2: the content worker owns the octree; a re-tessellation must wait.
-    if (contentLoading_.load(std::memory_order_acquire)) {
+    if (sceneContentLoading()) {
         std::cout << "[MyApp::action] ignored while content is loading\n";
         return;
     }
@@ -5763,15 +5739,10 @@ void MyApp::action() {
 
 void MyApp::resetSceneState(bool clearOctreeContent) {
     clearBrushHistory();
-    // S2: the content worker owns the octrees while it builds. Join it before
-    // any GPU/CPU scene teardown so it can never touch recycled nodes.
-    if (contentThread.joinable()) contentThread.join();
-    contentLoading_.store(false);
-    contentBuildDone_.store(false);
+    // The manager owns the content thread and joins/finalizes it before this
+    // hook runs; only GPU-side streaming counters reset here.
     contentStreaming_.store(false);
-    contentReady_.store(false);
     contentChunksExpected_.store(0);
-    contentError_.clear();
     // The Blender export walks the octree: stop it before resetting the tree.
     if (blenderExportRunning_.load()) {
         blenderExportCancel_.store(true);
@@ -5945,7 +5916,7 @@ void MyApp::ensureLayerHandlers() {
 void MyApp::syncLayers() {
     // S2: the content worker owns the trees and the file path can replace the
     // layer list. Do not rebuild handlers or re-point widgets until it is done.
-    if (contentLoading_.load(std::memory_order_acquire)) return;
+    if (sceneContentLoading()) return;
     if (!world) return;
     Scene* active = &world->activeScene();
     {
@@ -5969,7 +5940,7 @@ void MyApp::syncLayers() {
 void MyApp::repopulateLayer(Layer::Id layer) {
     if (!world || !sceneRenderer) return;
     // S2: re-emitting walks the octree; wait for the content build to finish.
-    if (contentLoading_.load(std::memory_order_acquire)) return;
+    if (sceneContentLoading()) return;
     ensureLayerHandlers();
     Scene& scene = world->activeScene();
     Layer* layerPtr = scene.findLayer(layer);
@@ -5998,7 +5969,7 @@ void MyApp::applyDebugOverlaySettings() {
     if (!sceneRenderer) return;
     // S2: a toggle-on runs a tree walk (recollectDebugOverlays); never walk the
     // octree while the content worker holds its write lock.
-    if (contentLoading_.load(std::memory_order_acquire)) return;
+    if (sceneContentLoading()) return;
     const bool sdfOn = settings.showSDFDebug;
     const bool bboxOn = settings.showBoundingBoxes;
     const bool sdfWas = sceneRenderer->debugSDFRenderer && sceneRenderer->debugSDFRenderer->isEnabled();
@@ -6109,183 +6080,63 @@ void MyApp::ensureDroplets() {
               << ", spawn centre Y=" << dropletSpawnCenter_.y << "\n";
 }
 
-void MyApp::applySceneLoaderCamera(SceneLoaderKind loaderKind) {
-    if (std::getenv("VULKAN_CAMERA") != nullptr) return;
-
-    SceneCameraPose pose;
-    switch (loaderKind) {
-        case SceneLoaderKind::Empty:
-            return;
-        case SceneLoaderKind::Main: {
-            MainSceneLoader loader;
-            pose = loader.cameraPose();
-            break;
-        }
-        case SceneLoaderKind::TestObjects: {
-            TestSceneLoader loader;
-            loader.setSelectedShape(selectedTestShape_);
-            pose = loader.cameraPose();
-            break;
-        }
-        case SceneLoaderKind::MusicScene: {
-            MusicSceneLoader loader;
-            pose = loader.cameraPose();
-            break;
-        }
-        case SceneLoaderKind::PatternTest: {
-            PatternTestLoader loader;
-            pose = loader.cameraPose();
-            break;
-        }
-        case SceneLoaderKind::DisplacementTest: {
-            DisplacementTestLoader loader;
-            pose = loader.cameraPose();
-            break;
-        }
-    }
-    if (!pose.valid) return;
-
-    camera.setPose(pose.position, pose.orientation);
-    if (activeSceneTab_ < sceneTabs_.size() && sceneTabs_[activeSceneTab_])
-        sceneTabs_[activeSceneTab_]->camera = camera;
-    if (benchCameraPath_ != BenchCameraPath::None) {
-        benchCameraBasePos_ = pose.position;
-        benchCameraBaseOri_ = pose.orientation;
-        benchCameraFrame_ = 0;
-    }
-    std::cout << "[MyApp] scene loader camera: ("
-              << pose.position.x << ", " << pose.position.y << ", "
-              << pose.position.z << ")" << std::endl;
+bool MyApp::gpuBusy() const {
+    return contentStreaming_.load(std::memory_order_acquire) ||
+           sceneDispatchRunning_.load(std::memory_order_acquire);
 }
 
-void MyApp::commitActiveTabCamera() {
-    if (activeSceneTab_ < sceneTabs_.size() && sceneTabs_[activeSceneTab_])
-        sceneTabs_[activeSceneTab_]->camera = camera;
-}
-
-std::string MyApp::sceneTabName(SceneLoaderKind kind, TestShape shape) {
-    switch (kind) {
-        case SceneLoaderKind::Main: return "Main";
-        case SceneLoaderKind::TestObjects:
-            return std::string("Test: ") +
-                   kTestShapeNames[static_cast<size_t>(shape)];
-        case SceneLoaderKind::MusicScene: return "Music";
-        case SceneLoaderKind::PatternTest: return "Pattern Test";
-        case SceneLoaderKind::DisplacementTest: return "Displacement Test";
-        case SceneLoaderKind::Empty:
-        default: return "Empty";
+void MyApp::prepareContentLoad(scene::SceneTab& tab) {
+    if (useRemote) {
+        std::cout << "[MyApp] local content load ignored in remote mode\n";
+        return;
     }
+    world = &tab.world();
+    if (sceneRenderer) sceneRenderer->setWorld(world);
+
+    const scene::SceneType* type = sceneManager_
+        ? sceneManager_->typeFor(tab) : nullptr;
+    configureSecondaryPatternMaterials(type != nullptr && type->musicReactive);
+    selectedTestShape_ = tab.testShape();
+
+    // Main-thread reset: joins old workers, waits the GPU, clears meshes and
+    // resets the CPU trees. Nothing below this point touches Vulkan.
+    resetSceneState();
+    ensureLayerHandlers();
+    if (layersWidget) layersWidget->setAllowStructureEdit(false);
 }
 
-void MyApp::configureSecondaryPatternMaterials(bool musicScene) {
-    if (!sceneRenderer || materials.empty()) return;
-    if (patternMaterialBase_ + 9 > materials.size()) return;
-    for (int i = 0; i < 9; ++i) {
-        const size_t index = patternMaterialBase_ + static_cast<size_t>(i);
-        MaterialProperties& mat = materials[index];
-        mat.mappingMode = true;
-        mat.textureIndex = 6;
-        mat.displacementPattern = i + 1;
-        mat.displacementPatternRepeat = 48.0f;
-        mat.displacementSegmentTime = 0.0f;
-        mat.reflectionStrength = 0.05f;
-        if (musicScene) {
-            // Horizontal capsules: the secondary SDF axis follows the capsule
-            // length. Slots 4 and 8 paint the two Z-aligned capsules; the
-            // rest are X-aligned.
-            mat.displacementPatternOperation = SecondarySdfOperation::Displace;
-            mat.displacementPatternDisplacement = 10.0f;
-            mat.displacementSegmentVelocity =
-                (i == 4 || i == 8) ? glm::vec3(0.0f, 0.0f, 48.0f)
-                                   : glm::vec3(48.0f, 0.0f, 0.0f);
-            mat.displacementSegmentIntensity = 1.0f;
-            mat.displacementStrength = 1.0f;
-        } else {
-            // Authored catalogue defaults (SceneMaterialTable pattern block).
-            mat.displacementPatternOperation = SecondarySdfOperation::Intersection;
-            mat.displacementPatternDisplacement = 4.0f;
-            mat.displacementSegmentVelocity = glm::vec3(0.0f, 48.0f, 0.0f);
-            mat.displacementSegmentIntensity = 1.0f;
-            mat.displacementStrength = 1.0f;
+void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
+    options.videoBrushIndex = videoCubeMaterialIndex;
+    options.sdfGivenBrushIndex = sdfGivenMaterialIndex;
+    options.patternMaterialBase = patternMaterialBase_;
+}
+
+scene::LoadContext MyApp::makeLoadContext(scene::SceneTab& tab) {
+    (void)tab;
+    scene::LoadContext context;
+    {
+        std::lock_guard<std::mutex> lock(layersSyncMutex_);
+        context.updateHandlers.reserve(collectors.size());
+        context.deleteHandlers.reserve(collectors.size());
+        for (auto& collector : collectors) {
+            if (!collector) continue;
+            context.updateHandlers.push_back(collector->updateHandler);
+            context.deleteHandlers.push_back(collector->deleteHandler);
         }
-        materialManager.update(index, mat, this);
     }
-    std::cout << "[MyApp] secondary-SDF pattern materials: "
-              << (musicScene ? "music scene" : "catalogue defaults") << "\n";
+    context.videoBrushIndex = videoCubeMaterialIndex;
+    context.sdfGivenBrushIndex = sdfGivenMaterialIndex;
+    context.patternMaterialBase = patternMaterialBase_;
+    context.settings = &settings;
+    return context;
 }
 
-void MyApp::applyMusicSceneAudio() {
-    if (activeSceneLoaderKind_ != SceneLoaderKind::MusicScene) return;
-    if (!mp3Widget || patternMaterialBase_ + 9 > materials.size()) return;
-
-    const AudioFeatures& af = mp3Widget->audioFeatures();
-    const bool playing = mp3Widget->musicPlaying() && af.valid;
-    const float energies[3] = {af.bassEnergy, af.midEnergy, af.highEnergy};
-    const float beat = playing ? std::clamp(af.beatIntensity, 0.0f, 1.0f) : 0.0f;
-    const float loudness = playing ? std::clamp(af.amplitude, 0.0f, 1.0f) : 0.0f;
-
-    for (int i = 0; i < 9; ++i) {
-        const size_t index = patternMaterialBase_ + static_cast<size_t>(i);
-        MaterialProperties& mat = materials[index];
-        // Rotate bass/mid/high across the nine slots; the capsules painted
-        // with each slot react to its own band.
-        const float band = std::clamp(energies[i % 3] * (0.35f + 0.65f * loudness),
-                                      0.0f, 1.0f);
-        const float drive = playing ? std::clamp(band * 1.25f + 0.35f * beat,
-                                                 0.0f, 1.0f)
-                                    : 0.0f;
-        const float displacement = 2.0f + 8.0f * drive;
-        const float intensity = playing ? (0.2f + 0.8f * drive) : 0.0f;
-        if (std::abs(mat.displacementPatternDisplacement - displacement) < 0.01f &&
-            std::abs(mat.displacementSegmentIntensity - intensity) < 0.005f) {
-            continue;
-        }
-        mat.displacementPatternDisplacement = displacement;
-        mat.displacementSegmentIntensity = intensity;
-        materialManager.update(index, mat, this);
-    }
-}
-
-void MyApp::createSceneTab(SceneLoaderKind kind) {
+void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
+    (void)to;
     if (useRemote) {
         std::cout << "[MyApp] scene tabs are local-only in remote mode\n";
         return;
     }
-    if (contentLoading_.load(std::memory_order_acquire) ||
-        contentStreaming_.load(std::memory_order_acquire)) {
-        std::cout << "[MyApp] scene tab request ignored while content is busy\n";
-        return;
-    }
-    commitActiveTabCamera();
-    auto tab = std::make_unique<SceneTab>();
-    tab->name = (kind == SceneLoaderKind::Empty)
-        ? "Scene " + std::to_string(sceneTabs_.size() + 1)
-        : sceneTabName(kind, selectedTestShape_);
-    tab->camera = camera;
-    tab->kind = kind;
-    tab->testShape = selectedTestShape_;
-    tab->world = std::make_unique<World>();
-    sceneTabs_.push_back(std::move(tab));
-    pendingSceneTabSwitch_ = sceneTabs_.size() - 1;
-    pendingSceneLoaderKind_ = kind;
-    if (kind != SceneLoaderKind::Empty) generateMapPending = true;
-    std::cout << "[MyApp] created scene tab '" << sceneTabs_.back()->name
-              << "' (" << (kind == SceneLoaderKind::Empty ? "empty" : "generated")
-              << ")\n";
-}
-
-void MyApp::activateSceneTab(size_t index) {
-    if (index >= sceneTabs_.size() || index == activeSceneTab_) return;
-    if (useRemote) {
-        std::cout << "[MyApp] scene tabs are local-only in remote mode\n";
-        return;
-    }
-    if (contentLoading_.load(std::memory_order_acquire) ||
-        contentStreaming_.load(std::memory_order_acquire)) return;
-
-    // Quiesce every consumer of the outgoing tab before its GPU state is
-    // evicted (same ordering as resetSceneState, minus the CPU tree reset).
-    if (contentThread.joinable()) contentThread.join();
     if (sceneProcessThread.joinable()) sceneProcessThread.join();
     sceneDispatchRunning_.store(false);
     stopRemoteDispatch();
@@ -6295,8 +6146,6 @@ void MyApp::activateSceneTab(size_t index) {
     }
     deviceWaitIdle();
     processPendingCommandBuffers();
-
-    commitActiveTabCamera();
 
     if (sceneRenderer) {
         {
@@ -6317,33 +6166,26 @@ void MyApp::activateSceneTab(size_t index) {
         if (sceneRenderer->vegetationRenderer) sceneRenderer->vegetationRenderer->clearAllInstances();
         if (sceneRenderer->sdfRenderer) sceneRenderer->sdfRenderer->clearLava();
     }
-    if (world) world->chunkManager().removeAll();
+    from.world().chunkManager().removeAll();
     if (particleSim) {
         particleSim->destroy(this);
         particleSim.reset();
         dropletDrawCount = 0;
     }
+}
 
-    // Wire the new tab into the single shared render stack. Inactive tabs are
-    // unreachable from world/camera/renderer by construction.
-    activeSceneTab_ = index;
-    SceneTab& tab = *sceneTabs_[index];
-    world = tab.world.get();
+void MyApp::finishTabSwitch(scene::SceneTab& to) {
+    world = &to.world();
     sceneRenderer->setWorld(world);
     world->setActiveScene(nullptr);
     useRemote = false;
-    camera = tab.camera;
-    activeSceneLoaderKind_ = tab.kind;
-    // Material slots are app-global: re-point the pattern range at the tab's
-    // scene type so MusicScene / catalogue scenes never inherit each other's
-    // secondary-SDF setup.
-    configureSecondaryPatternMaterials(activeSceneLoaderKind_ ==
-                                       SceneLoaderKind::MusicScene);
-    selectedTestShape_ = tab.testShape;
-    testShapeSelected_ = (tab.kind == SceneLoaderKind::TestObjects);
-    contentIsFile_ = false;
-    contentPath_.clear();
-    contentReady_.store(true, std::memory_order_release);
+
+    // The manager already swapped the shared camera value; the material slots
+    // are app-global, so re-point them at this tab's scene type.
+    const scene::SceneType* type = sceneManager_
+        ? sceneManager_->typeFor(to) : nullptr;
+    configureSecondaryPatternMaterials(type != nullptr && type->musicReactive);
+    selectedTestShape_ = to.testShape();
     contentChunksExpected_.store(0);
     contentStreaming_.store(false);
 
@@ -6364,202 +6206,35 @@ void MyApp::activateSceneTab(size_t index) {
     ensureLayerHandlers();
     syncLayers();
     if (testSceneWidget) {
-        const bool testScene = (activeSceneLoaderKind_ ==
-                                SceneLoaderKind::TestObjects);
+        const bool testScene = type != nullptr && type->testShapePicker;
         testSceneWidget->setSelected(selectedTestShape_);
         testSceneWidget->setSceneActive(testScene);
         if (testScene && !testSceneWidget->isVisible()) testSceneWidget->show();
     }
 
     // Re-publish the tab's CPU scene into the newly freed GPU slots. Dispatch
-    // synchronously (unlike repopulateLayer's detached replay) so no worker
-    // can still be reading `world` if the user immediately switches again.
-    Scene& scene = world->activeScene();
-    for (size_t i = 0; i < scene.layerCount(); ++i) {
-        Layer* layer = scene.layerAt(i);
-        if (!layer || !layer->enabled()) continue;
-        const Layer::Id id = layer->id();
-        Octree::OctreeNodeDataHandler updateHandler;
-        {
-            std::lock_guard<std::mutex> lock(layersSyncMutex_);
-            if (id < 0 || static_cast<size_t>(id) >= collectors.size() ||
-                !collectors[static_cast<size_t>(id)])
-                continue;
-            updateHandler = collectors[static_cast<size_t>(id)]->updateHandler;
-        }
-        scene.invalidateTessellationCache(*layer);
-        scene.reemitLayer(*layer, updateHandler);
-        dispatchLayerEvents(id);
-    }
-    ensureDroplets();
-    startSceneServerIfEnabled();
-    std::cout << "[MyApp] activated scene tab '" << tab.name << "'\n";
-}
-
-void MyApp::requestSceneTabClose(size_t index) {
-    if (index >= sceneTabs_.size()) return;
-    if (sceneTabs_.size() <= 1) {
-        std::cout << "[MyApp] refusing to close the last scene tab\n";
-        return;
-    }
-    if (index == activeSceneTab_) {
-        // Activate a neighbour first; the erase is deferred until the switch
-        // has completed (indices shift on erase).
-        const size_t next = (index == 0) ? 1 : index - 1;
-        pendingSceneTabSwitch_ = next;
-        pendingSceneTabErase_ = index;
-    } else {
-        pendingSceneTabErase_ = index;
-    }
-}
-
-// S2: start the CPU-only content build on its own thread. The main thread has
-// already reset the scene/GPU state; from here on frames keep presenting while
-// the octree is built or loaded. postSubmit() polls contentBuildDone_ and
-// calls finalizeContentLoad().
-void MyApp::startLocalContentLoad(bool fromFile, std::string path,
-                                  SceneLoaderKind loaderKind) {    if (useRemote) {
-        std::cout << "[MyApp] local content load ignored in remote mode\n";
-        return;
-    }
-    if (contentLoading_.load()) {
-        std::cout << "[MyApp] content load already running; request ignored\n";
-        return;
-    }
-    if (contentStreaming_.load(std::memory_order_acquire)) {
-        std::cout << "[MyApp] content still streaming; new load ignored\n";
-        return;
-    }
-    if (fromFile) {
-        std::error_code ec;
-        if (!std::filesystem::exists(path, ec) || ec) {
-            std::cerr << "[MyApp] loadSceneFromFile: cannot open '" << path << "'\n";
-            contentError_ = "cannot open " + path;
-            contentBuildFailed_.store(true);
-            contentReady_.store(false);
-            return;
-        }
-    }
-
-    if (!fromFile) applySceneLoaderCamera(loaderKind);
-
-    // Main-thread reset: joins old workers, waits the GPU, clears meshes and
-    // resets the CPU trees. Nothing below this point touches Vulkan.
-    resetSceneState();
-    ensureLayerHandlers();
-    if (layersWidget) layersWidget->setAllowStructureEdit(false);
-
-    std::vector<Octree::OctreeNodeDataHandler> ups, dels;
-    {
-        std::lock_guard<std::mutex> lock(layersSyncMutex_);
-        ups.reserve(collectors.size());
-        dels.reserve(collectors.size());
-        for (auto& c : collectors) {
-            ups.push_back(c->updateHandler);
-            dels.push_back(c->deleteHandler);
-        }
-    }
-
-    const int videoIdx = videoCubeMaterialIndex;
-    const int sdfIdx = sdfGivenMaterialIndex;
-    activeSceneLoaderKind_ = fromFile ? SceneLoaderKind::Empty : loaderKind;
-    if (activeSceneTab_ < sceneTabs_.size() && sceneTabs_[activeSceneTab_]) {
-        sceneTabs_[activeSceneTab_]->kind = activeSceneLoaderKind_;
-        sceneTabs_[activeSceneTab_]->testShape = selectedTestShape_;
-    }
-    // MusicScene needs the pattern materials re-pointed along the capsule axes;
-    // every other loader restores the authored catalogue defaults.
-    configureSecondaryPatternMaterials(!fromFile &&
-                                       loaderKind == SceneLoaderKind::MusicScene);
-    contentIsFile_ = fromFile;
-    contentPath_ = std::move(path);
-    if (activeSceneTab_ < sceneTabs_.size() && sceneTabs_[activeSceneTab_]) {
-        if (fromFile) {
-            const std::string stem =
-                std::filesystem::path(contentPath_).stem().string();
-            if (!stem.empty()) sceneTabs_[activeSceneTab_]->name = stem;
-        } else {
-            sceneTabs_[activeSceneTab_]->name =
-                sceneTabName(loaderKind, selectedTestShape_);
-        }
-    }
-    contentStart_ = std::chrono::steady_clock::now();
-    contentError_.clear();
-    contentBuildFailed_.store(false);
-    contentBuildDone_.store(false);
-    contentChunksExpected_.store(0);
-    contentStreaming_.store(false);
-    contentHasSettings_ = false;
-    if (fromFile) contentSettingsCopy_ = settings;
-    contentLoading_.store(true, std::memory_order_release);
-
-    // Snapshot the single-shape selection on the main thread; the worker must
-    // not read mutable UI state.
-    const bool singleTestShape = !fromFile &&
-                                 loaderKind == SceneLoaderKind::TestObjects;
-    const TestShape testShape = selectedTestShape_;
-    const size_t patternBase = patternMaterialBase_;
-
-    try {
-        contentThread = std::thread(
-        [this, fromFile, path = contentPath_, ups = std::move(ups),
-         dels = std::move(dels), videoIdx, sdfIdx, loaderKind,
-         singleTestShape, testShape, patternBase]() mutable {
-            bool ok = true;
-            try {
-                if (fromFile) {
-                    Settings loaded = contentSettingsCopy_;
-                    world->scene().load(path, ups, dels, &loaded);
-                    contentSettingsCopy_ = loaded;
-                    contentHasSettings_ = true;
-                    std::cout << "[MyApp::loadSceneFromFile] Octree loaded from '"
-                              << path << "'\n";
-                } else if (loaderKind == SceneLoaderKind::TestObjects) {
-                    TestSceneLoader loader;
-                    loader.setVideoBrushIndex(videoIdx);
-                    loader.setSdfGivenBrushIndex(sdfIdx);
-                    if (singleTestShape) loader.setSelectedShape(testShape);
-                    world->scene().loadScene(loader, ups, dels);
-                    std::cout << "[MyApp::generateMap] Test Objects scene constructed"
-                              << (singleTestShape ? " (single shape)" : "") << "\n";
-                } else if (loaderKind == SceneLoaderKind::MusicScene) {
-                    MusicSceneLoader loader;
-                    loader.setPatternMaterialBase(patternMaterialBase_);
-                    world->scene().loadScene(loader, ups, dels);
-                    std::cout << "[MyApp::generateMap] music scene constructed\n";
-                } else if (loaderKind == SceneLoaderKind::PatternTest) {
-                    PatternTestLoader loader;
-                    world->scene().loadScene(loader, ups, dels);
-                    std::cout << "[MyApp::generateMap] pattern test scene constructed\n";
-                } else if (loaderKind == SceneLoaderKind::DisplacementTest) {
-                    DisplacementTestLoader loader;
-                    world->scene().loadScene(loader, ups, dels);
-                    std::cout << "[MyApp::generateMap] displacement test scene constructed\n";
-                } else {
-                    MainSceneLoader loader;
-                    loader.setVideoBrushIndex(videoIdx);
-                    loader.setSdfGivenBrushIndex(sdfIdx);
-                    world->scene().loadScene(loader, ups, dels);
-                    std::cout << "[MyApp::generateMap] Octree construction complete\n";
-                }
-            } catch (const std::exception& e) {
-                ok = false;
-                contentError_ = e.what();
-                std::cerr << "[MyApp] content build failed: " << contentError_ << "\n";
-            } catch (...) {
-                ok = false;
-                contentError_ = "unknown exception";
-                std::cerr << "[MyApp] content build failed (unknown exception)\n";
+    // synchronously so no worker can still be reading the old world.
+    if (to.contentReady()) {
+        Scene& scene = world->activeScene();
+        for (size_t i = 0; i < scene.layerCount(); ++i) {
+            Layer* layer = scene.layerAt(i);
+            if (!layer || !layer->enabled()) continue;
+            const Layer::Id id = layer->id();
+            Octree::OctreeNodeDataHandler updateHandler;
+            {
+                std::lock_guard<std::mutex> lock(layersSyncMutex_);
+                if (id < 0 || static_cast<size_t>(id) >= collectors.size() ||
+                    !collectors[static_cast<size_t>(id)])
+                    continue;
+                updateHandler = collectors[static_cast<size_t>(id)]->updateHandler;
             }
-            contentBuildFailed_.store(!ok, std::memory_order_relaxed);
-            contentBuildDone_.store(true, std::memory_order_release);
-        });
-    } catch (const std::exception& e) {
-        contentLoading_.store(false);
-        contentBuildFailed_.store(true);
-        contentError_ = std::string("thread creation failed: ") + e.what();
-        std::cerr << "[MyApp] " << contentError_ << "\n";
+            scene.invalidateTessellationCache(*layer);
+            scene.reemitLayer(*layer, updateHandler);
+            dispatchLayerEvents(id);
+        }
+        ensureDroplets();
     }
+    startSceneServerIfEnabled();
 }
 
 void MyApp::startSceneServerIfEnabled() {
@@ -6580,34 +6255,28 @@ void MyApp::startSceneServerIfEnabled() {
     }
 }
 
-// Main thread, after present: join the builder, apply any loaded settings,
-// start tessellation and build the content-dependent GPU state (droplets).
-void MyApp::finalizeContentLoad() {
-    if (!contentBuildDone_.exchange(false, std::memory_order_acquire)) return;
-    if (contentThread.joinable()) contentThread.join();
-    contentLoading_.store(false);
-
-    if (contentBuildFailed_.load(std::memory_order_relaxed)) {
-        std::cerr << "[MyApp] content load failed: " << contentError_ << "\n";
-        contentReady_.store(false);
+void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
+    if (!ok) {
         contentStreaming_.store(false);
+        std::cerr << "[MyApp] content load failed: "
+                  << (sceneManager_ ? sceneManager_->contentError() : std::string())
+                  << "\n";
         if (layersWidget) layersWidget->setAllowStructureEdit(!useRemote);
         return;
     }
 
-    if (contentHasSettings_) {
-        settings = contentSettingsCopy_;
-        contentHasSettings_ = false;
+    Settings loaded;
+    if (sceneManager_ && sceneManager_->takeLoadedSettings(loaded)) {
+        settings = loaded;
     }
+    selectedTestShape_ = tab.testShape();
 
-    contentReady_.store(true, std::memory_order_release);
     // New octree content is the ONE geometry source now (terrain does not
     // mesh), so skip the debounce: the first post-load update rebuilds and
     // uploads the raymarch table immediately.
     raymarchDirty_ = true;
     raymarchDirtyTime_ = 1.0f;
 
-    // Expected chunk events are known before dispatch consumes the collectors.
     size_t expected = 0;
     {
         std::lock_guard<std::mutex> lock(layersSyncMutex_);
@@ -6619,26 +6288,24 @@ void MyApp::finalizeContentLoad() {
         static_cast<uint32_t>(std::min<size_t>(expected, UINT32_MAX)),
         std::memory_order_relaxed);
 
-    // Start the server before dispatch so it observes the first chunk events.
+    const bool fromFile = sceneManager_ && sceneManager_->contentIsFile();
     startSceneServerIfEnabled();
-
-    // Every layer tessellates on its own thread.
-    startTessellationThreads(contentIsFile_
+    startTessellationThreads(fromFile
         ? "[MyApp::loadSceneFromFile] Scene tessellation complete\n"
         : "[MyApp::generateMap] Scene chunk tessellation complete\n");
 
-    // Content-dependent GPU state now has a valid octree to read.
     ensureDroplets();
     contentStreaming_.store(contentChunksExpected_.load(std::memory_order_relaxed) > 0,
                             std::memory_order_relaxed);
-
-    // Keep structural editing disabled until the stream finishes; adding or
-    // removing layers while the dispatch threads read the trees is unsafe.
-    if (layersWidget) layersWidget->setAllowStructureEdit(!useRemote && !contentStreaming_.load());
+    if (layersWidget) {
+        layersWidget->setAllowStructureEdit(!useRemote &&
+                                            !contentStreaming_.load());
+    }
 
     if (testSceneWidget) {
-        const bool testScene = (activeSceneLoaderKind_ ==
-                                SceneLoaderKind::TestObjects);
+        const scene::SceneType* type = sceneManager_
+            ? sceneManager_->activeType() : nullptr;
+        const bool testScene = type != nullptr && type->testShapePicker;
         testSceneWidget->setSelected(selectedTestShape_);
         testSceneWidget->setSceneActive(testScene);
         if (testScene && !testSceneWidget->isVisible()) testSceneWidget->show();
@@ -6647,7 +6314,29 @@ void MyApp::finalizeContentLoad() {
     if (sceneRenderer) sceneRenderer->logMemoryUtilization();
     std::cout << "[MyApp] content ready: expected chunk events="
               << contentChunksExpected_.load(std::memory_order_relaxed)
-              << (contentIsFile_ ? " (file)" : " (generated)") << "\n";
+              << (fromFile ? " (file)" : " (generated)") << "\n";
+}
+
+void MyApp::configureSecondaryPatternMaterials(bool musicScene) {
+    if (sceneMaterials_) sceneMaterials_->configurePatterns(musicScene);
+}
+
+void MyApp::applyMusicSceneAudio() {
+    const scene::SceneType* type = sceneManager_
+        ? sceneManager_->activeType() : nullptr;
+    if (!type || !type->musicReactive || !mp3Widget || !sceneMaterials_) return;
+
+    const AudioFeatures& af = mp3Widget->audioFeatures();
+    scene::MusicAudioFrame frame;
+    frame.playing = mp3Widget->musicPlaying() && af.valid;
+    if (frame.playing) {
+        frame.amplitude = af.amplitude;
+        frame.bass = af.bassEnergy;
+        frame.mid = af.midEnergy;
+        frame.high = af.highEnergy;
+        frame.beat = af.beatIntensity;
+    }
+    sceneMaterials_->updateMusic(frame);
 }
 
 void MyApp::loadRemoteScene() {
@@ -6677,76 +6366,49 @@ void MyApp::loadRemoteScene() {
         remoteScene.reset();
         useRemote = false;
         if (world) world->setActiveScene(nullptr);
-        contentReady_.store(false, std::memory_order_relaxed);
-        pendingSceneLoaderKind_ = SceneLoaderKind::Main;
-        generateMapPending = true;
+        if (sceneManager_) sceneManager_->requestGenerate(scene::kMainType, {});
         return;
     }
     std::cout << "[MyApp::loadRemoteScene] snapshot replayed; starting live dispatch\n";
-    contentReady_.store(true, std::memory_order_relaxed);
     startRemoteDispatchLoop();
 }
 
 void MyApp::postSubmit() {
-    // ── S2: content build first ─────────────────────────────────────────
-    // The octree build/load runs on contentThread. A completed build is
-    // finalized here (after present) so its one-time wiring (tessellation
-    // start, droplets, settings) never splits a frame. New requests start
-    // only when no build is in flight.
-    if (contentLoading_.load(std::memory_order_acquire) &&
-        contentBuildDone_.load(std::memory_order_acquire)) {
-        finalizeContentLoad();
-    }
-    if (!contentLoading_.load(std::memory_order_acquire) &&
-        !contentStreaming_.load(std::memory_order_acquire)) {
-        // Headless multi-tab validation (VULKAN_TAB_TEST): exercise create,
-        // switch, load, switch back and close before the bench exits.
+    // ── Scene manager pump ───────────────────────────────────────────────
+    // The manager finalizes finished builds, then consumes tab/content
+    // requests. It never runs during frame recording: postSubmit is after
+    // present, so the GPU state changes it triggers cannot split a frame.
+    if (sceneManager_) {
+        // Headless multi-tab validation (VULKAN_TAB_TEST): create, switch,
+        // load, switch back and close before the bench exits.
         if (tabTestPhase_ >= 0) {
-            if (tabTestPhase_ == 0 && activeSceneTab_ == 0 &&
-                contentReady_.load(std::memory_order_acquire)) {
+            if (tabTestPhase_ == 0 && sceneManager_->activeIndex() == 0 &&
+                sceneManager_->contentReady()) {
                 tabTestPhase_ = 1;
-                createSceneTab(SceneLoaderKind::TestObjects);
-            } else if (tabTestPhase_ == 1 && activeSceneTab_ == 1 &&
-                       contentReady_.load(std::memory_order_acquire) &&
-                       activeSceneLoaderKind_ == SceneLoaderKind::TestObjects) {
+                sceneManager_->requestNewTab(
+                    scene::kTestType,
+                    scene::LoadOptions{selectedTestShape_}, true);
+            } else if (tabTestPhase_ == 1 &&
+                       sceneManager_->activeIndex() == 1 &&
+                       sceneManager_->contentReady() &&
+                       sceneManager_->activeType() != nullptr &&
+                       sceneManager_->activeType()->id == scene::kTestType) {
                 tabTestPhase_ = 2;
-                requestSceneTabClose(1);
-            } else if (tabTestPhase_ == 2 && activeSceneTab_ == 0 &&
-                       sceneTabs_.size() == 1) {
+                sceneManager_->requestClose(1);
+            } else if (tabTestPhase_ == 2 &&
+                       sceneManager_->activeIndex() == 0 &&
+                       sceneManager_->tabCount() == 1) {
                 tabTestPhase_ = 3;
                 benchReadyFrames_ = 0;
                 std::cout << "[MyApp] tab test complete: second tab loaded, "
                              "switched back and closed\n";
             }
         }
-        if (pendingSceneTabSwitch_) {
-            const size_t index = *pendingSceneTabSwitch_;
-            pendingSceneTabSwitch_.reset();
-            activateSceneTab(index);
-        }
-        if (pendingSceneTabErase_) {
-            const size_t index = *pendingSceneTabErase_;
-            pendingSceneTabErase_.reset();
-            if (index < sceneTabs_.size() && index != activeSceneTab_ &&
-                sceneTabs_.size() > 1) {
-                sceneTabs_[index]->world->stopPools();
-                sceneTabs_.erase(sceneTabs_.begin() + static_cast<std::ptrdiff_t>(index));
-                if (index < activeSceneTab_) --activeSceneTab_;
-                if (index < uiActiveTab_) --uiActiveTab_;
-                std::cout << "[MyApp] closed scene tab " << index << "\n";
-            }
-        }
-        if (testShapeReloadPending_) {
-            testShapeReloadPending_ = false;
-            pendingSceneLoaderKind_ = SceneLoaderKind::TestObjects;
-            generateMapPending = true;
-        }
-        if (generateMapPending) {
-            generateMapPending = false;
-            startLocalContentLoad(false, std::string(), pendingSceneLoaderKind_);
-        } else if (loadScenePending) {
-            loadScenePending = false;
-            startLocalContentLoad(true, pendingLoadPath, pendingSceneLoaderKind_);
+        sceneManager_->poll();
+        if (sceneManager_->tabCount() == 0) {
+            uiActiveTab_ = 0;
+        } else if (uiActiveTab_ >= sceneManager_->tabCount()) {
+            uiActiveTab_ = sceneManager_->tabCount() - 1;
         }
     }
 
@@ -6756,7 +6418,7 @@ void MyApp::postSubmit() {
     // the one-shot re-collection). Steady state is four relaxed atomic loads.
     // S2: the recollect walk reads the octree; do not run it while the content
     // worker holds the tree's write lock.
-    if (!contentLoading_.load(std::memory_order_acquire)) applyDebugOverlaySettings();
+    if (!sceneContentLoading()) applyDebugOverlaySettings();
     pollBlenderExport();
     // Droplet diagnostics: throttled counter readback (never in the hot path).
     if (settings.dropletsEnabled && settings.dropletStats && particleSim && particleSim->ready()) {
@@ -6784,8 +6446,8 @@ void MyApp::postSubmit() {
     // Lazy bring-up: toggling the master gate on after startup builds the sim.
     // S2: never build it before the octree content exists (the old ordering
     // built a one-node table against an empty tree and never refreshed it).
-    if (contentReady_.load(std::memory_order_acquire) &&
-        !contentLoading_.load(std::memory_order_acquire) &&
+    if (sceneContentReady() &&
+        !sceneContentLoading() &&
         settings.dropletsEnabled && sceneRenderer &&
         (!particleSim || !particleSim->ready())) {
         ensureDroplets();
@@ -6794,8 +6456,8 @@ void MyApp::postSubmit() {
     // Scene server: start/stop with the settings toggle (or VULKAN_SERVE=1).
     // Only a LocalScene can be served; a remote scene already has a server.
     // S2: start it only after the content tree is final.
-    if (contentReady_.load(std::memory_order_acquire) &&
-        !contentLoading_.load(std::memory_order_acquire) &&
+    if (sceneContentReady() &&
+        !sceneContentLoading() &&
         settings.serveScene && !sceneServer && world) {
         startSceneServerIfEnabled();
     } else if (!settings.serveScene && sceneServer) {
@@ -6844,7 +6506,7 @@ void MyApp::postSubmit() {
         videoTextureService->update(std::clamp(lastFrameDelta, 0.0f, 0.25f));
     }
 
-    if (brushApplyToScenePending && !contentLoading_.load(std::memory_order_acquire)) {
+    if (brushApplyToScenePending && !sceneContentLoading()) {
         brushApplyToScenePending = false;
         applyBrushToScene();
         // The raymarch table was refreshed earlier in update(), before this
@@ -6857,7 +6519,7 @@ void MyApp::postSubmit() {
         }
     }
 
-    if (remoteLoadPending && !contentLoading_.load(std::memory_order_acquire)) {
+    if (remoteLoadPending && !sceneContentLoading()) {
         remoteLoadPending = false;
         loadRemoteScene();
         if (sceneRenderer) sceneRenderer->logMemoryUtilization();

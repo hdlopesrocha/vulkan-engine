@@ -1,3 +1,4 @@
+#include "vulkan/core/PipelineCompileLock.hpp"
 #include "VideoTextureService.hpp"
 
 #include "../vulkan/core/VulkanApp.hpp"
@@ -1074,7 +1075,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
         pipelineInfo.stage = stage;
         pipelineInfo.layout = pipelineLayout;
-        if (vkCreateComputePipelines(app->getDevice(), app->getPipelineCache(), 1, &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS) {
+        if (withPipelineCompileLock([&] { return vkCreateComputePipelines(app->getDevice(), app->getPipelineCache(), 1, &pipelineInfo, nullptr, &pipeline); }) != VK_SUCCESS) {
             warn("failed to create compute pipeline");
             return false;
         }

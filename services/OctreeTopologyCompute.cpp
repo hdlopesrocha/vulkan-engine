@@ -1,3 +1,4 @@
+#include "vulkan/core/PipelineCompileLock.hpp"
 #include "OctreeTopologyCompute.hpp"
 #include "OctreeTopologyCapacity.hpp"
 #include "../vulkan/core/VulkanApp.hpp"
@@ -213,7 +214,7 @@ void OctreeTopologyCompute::init(VulkanApp* vkApp) {
     cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
     cpi.stage = ssi;
     cpi.layout = layout;
-    if (vkCreateComputePipelines(device, vkApp->getPipelineCache(), 1, &cpi, nullptr, &pipeline) != VK_SUCCESS)
+    if (withPipelineCompileLock([&] { return vkCreateComputePipelines(device, vkApp->getPipelineCache(), 1, &cpi, nullptr, &pipeline); }) != VK_SUCCESS)
         throw std::runtime_error("OctreeTopologyCompute: pipeline");
     vkApp->resources.addPipeline(pipeline, "OctreeTopologyCompute: pipeline");
 
@@ -298,7 +299,7 @@ void OctreeTopologyCompute::initRefinePipeline(VkDevice device, const char* modu
     cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
     cpi.stage = ssi;
     cpi.layout = refineLayout;
-    if (vkCreateComputePipelines(device, app->getPipelineCache(), 1, &cpi, nullptr, &refinePipeline) != VK_SUCCESS)
+    if (withPipelineCompileLock([&] { return vkCreateComputePipelines(device, app->getPipelineCache(), 1, &cpi, nullptr, &refinePipeline); }) != VK_SUCCESS)
         throw std::runtime_error("OctreeTopologyCompute: refine pipeline");
     app->resources.addPipeline(refinePipeline, "OctreeTopologyCompute: refinePipeline");
 }

@@ -1,0 +1,133 @@
+#include "SceneType.hpp"
+
+#include <stdexcept>
+
+#include "utils/DisplacementTestLoader.hpp"
+#include "utils/MainSceneLoader.hpp"
+#include "utils/MusicSceneLoader.hpp"
+#include "utils/PatternTestLoader.hpp"
+#include "utils/TestSceneLoader.hpp"
+
+namespace scene {
+
+void SceneTypeRegistry::add(SceneType type) {
+    if (type.id.empty()) {
+        throw std::invalid_argument("SceneType::id must not be empty");
+    }
+    for (const SceneType& existing : types_) {
+        if (existing.id == type.id) {
+            throw std::invalid_argument("duplicate scene type id: " + type.id);
+        }
+    }
+    types_.push_back(std::move(type));
+}
+
+const SceneType* SceneTypeRegistry::find(const std::string& id) const {
+    for (const SceneType& type : types_) {
+        if (type.id == id) return &type;
+    }
+    return nullptr;
+}
+
+SceneTypeRegistry SceneTypeRegistry::builtins() {
+    SceneTypeRegistry registry;
+
+    registry.add(SceneType{
+        kEmptyType,
+        "Empty",
+        nullptr,
+        nullptr,
+        false,
+        false,
+        true,
+    });
+
+    registry.add(SceneType{
+        kMainType,
+        "Main",
+        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
+            auto loader = std::make_unique<MainSceneLoader>();
+            loader->setVideoBrushIndex(options.videoBrushIndex);
+            loader->setSdfGivenBrushIndex(options.sdfGivenBrushIndex);
+            return loader;
+        },
+        [](const LoadOptions&) {
+            MainSceneLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+    });
+
+    registry.add(SceneType{
+        kTestType,
+        "Test",
+        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
+            auto loader = std::make_unique<TestSceneLoader>();
+            loader->setVideoBrushIndex(options.videoBrushIndex);
+            loader->setSdfGivenBrushIndex(options.sdfGivenBrushIndex);
+            loader->setSelectedShape(options.testShape);
+            return loader;
+        },
+        [](const LoadOptions& options) {
+            TestSceneLoader loader;
+            loader.setSelectedShape(options.testShape);
+            return loader.cameraPose();
+        },
+        true,
+        false,
+        true,
+    });
+
+    registry.add(SceneType{
+        kMusicType,
+        "Music",
+        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
+            auto loader = std::make_unique<MusicSceneLoader>();
+            loader->setPatternMaterialBase(options.patternMaterialBase);
+            return loader;
+        },
+        [](const LoadOptions&) {
+            MusicSceneLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        true,
+        true,
+    });
+
+    registry.add(SceneType{
+        kPatternTestType,
+        "Pattern Test",
+        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<PatternTestLoader>();
+        },
+        [](const LoadOptions&) {
+            PatternTestLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+    });
+
+    registry.add(SceneType{
+        kDisplacementTestType,
+        "Displacement Test",
+        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<DisplacementTestLoader>();
+        },
+        [](const LoadOptions&) {
+            DisplacementTestLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+    });
+
+    return registry;
+}
+
+} // namespace scene

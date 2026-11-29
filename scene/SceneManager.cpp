@@ -1,0 +1,375 @@
+#include "SceneManager.hpp"
+
+#include <algorithm>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+#include <utility>
+
+namespace scene {
+
+SceneManager::SceneManager(SceneTypeRegistry& registry, Camera& liveCamera,
+                           World*& liveWorld)
+    : registry_(registry), liveCamera_(liveCamera), liveWorld_(liveWorld) {}
+
+SceneManager::~SceneManager() {
+    if (buildThread_.joinable()) buildThread_.join();
+    for (auto& tab : tabs_) {
+        if (tab) tab->world().stopPools();
+    }
+}
+
+void SceneManager::createInitialTab() {
+    if (!tabs_.empty()) return;
+    tabs_.push_back(std::make_unique<SceneTab>(
+        kEmptyType, "Scene 1", std::make_unique<World>(), liveCamera_));
+    tabs_.front()->setContentReady(true);
+    activeIndex_ = 0;
+    liveWorld_ = &tabs_.front()->world();
+    liveCamera_ = tabs_.front()->camera();
+}
+
+void SceneManager::stopPools() {
+    if (buildThread_.joinable()) buildThread_.join();
+    loading_.store(false, std::memory_order_release);
+    for (auto& tab : tabs_) {
+        if (tab) tab->world().stopPools();
+    }
+}
+
+SceneTab* SceneManager::tabAt(size_t index) {
+    return index < tabs_.size() ? tabs_[index].get() : nullptr;
+}
+
+const SceneTab* SceneManager::tabAt(size_t index) const {
+    return index < tabs_.size() ? tabs_[index].get() : nullptr;
+}
+
+SceneTab& SceneManager::activeTab() {
+    if (tabs_.empty()) {
+        throw std::runtime_error("SceneManager has no active tab");
+    }
+    return *tabs_[activeIndex_];
+}
+
+const SceneTab& SceneManager::activeTab() const {
+    if (tabs_.empty()) {
+        throw std::runtime_error("SceneManager has no active tab");
+    }
+    return *tabs_[activeIndex_];
+}
+
+World& SceneManager::activeWorld() { return activeTab().world(); }
+Camera& SceneManager::activeCamera() { return liveCamera_; }
+
+const SceneType* SceneManager::typeFor(const SceneTab& tab) const {
+    return registry_.find(tab.typeId());
+}
+
+bool SceneManager::contentBusy() const {
+    return loading_.load(std::memory_order_acquire) ||
+           (host_ != nullptr && host_->gpuBusy());
+}
+
+float SceneManager::contentElapsedSeconds() const {
+    if (contentStart_.time_since_epoch().count() == 0) return 0.0f;
+    const auto now = std::chrono::steady_clock::now();
+    return static_cast<float>(
+        std::chrono::duration<double>(now - contentStart_).count());
+}
+
+bool SceneManager::takeLoadedSettings(Settings& out) {
+    if (!hasLoadedSettings_) return false;
+    out = loadedSettings_;
+    hasLoadedSettings_ = false;
+    return true;
+}
+
+void SceneManager::requestSwitch(size_t index) {
+    if (index < tabs_.size()) pendingSwitch_ = index;
+}
+
+void SceneManager::requestClose(size_t index) {
+    if (index >= tabs_.size() || tabs_.size() <= 1) return;
+    if (index == activeIndex_) {
+        // Activate a neighbour first; erase the old slot afterwards.
+        pendingSwitch_ = (index == 0) ? 1 : index - 1;
+        pendingErase_ = index;
+    } else {
+        pendingErase_ = index;
+    }
+}
+
+void SceneManager::requestNewTab(const std::string& typeId,
+                                 const LoadOptions& options, bool generate) {
+    pendingNewTab_ = PendingTab{typeId, options, generate};
+}
+
+void SceneManager::requestGenerate(const std::string& typeId,
+                                   const LoadOptions& options) {
+    // The active view is about to be replaced; do not report it ready while
+    // the request waits behind a streaming tab.
+    activeTab().setContentReady(false);
+    pendingLoad_ = PendingLoad{activeIndex_, typeId, std::string(), options};
+}
+
+void SceneManager::requestLoadFile(std::string path) {
+    activeTab().setContentReady(false);
+    pendingLoad_ = PendingLoad{activeIndex_, std::string(), std::move(path),
+                               LoadOptions{}};
+}
+
+void SceneManager::requestTestShape(TestShape shape) {
+    const SceneType* type = activeType();
+    if (!type || !type->testShapePicker) return;
+    activeTab().setTestShape(shape);
+    activeTab().setContentReady(false);
+    if (contentBusy()) {
+        pendingTestReload_ = true;
+    } else {
+        queueTestShapeReload();
+    }
+}
+
+void SceneManager::queueTestShapeReload() {
+    const SceneType* type = activeType();
+    if (!type || !type->testShapePicker) return;
+    LoadOptions options;
+    options.testShape = activeTab().testShape();
+    pendingLoad_ = PendingLoad{activeIndex_, activeTab().typeId(), std::string(),
+                               options};
+}
+
+void SceneManager::poll() {
+    // A finished build must be finalized before any tab/content request: the
+    // host starts tessellation there and may raise gpuBusy().
+    if (loading_.load(std::memory_order_acquire) &&
+        buildDone_.load(std::memory_order_acquire)) {
+        finalizeBuild();
+    }
+
+    if (contentBusy()) return;
+
+    if (pendingSwitch_) {
+        const size_t index = *pendingSwitch_;
+        pendingSwitch_.reset();
+        if (index < tabs_.size() && index != activeIndex_) switchTo(index);
+    }
+    if (pendingErase_) {
+        const size_t index = *pendingErase_;
+        pendingErase_.reset();
+        eraseTab(index);
+    }
+    if (pendingNewTab_) {
+        const PendingTab pending = std::move(*pendingNewTab_);
+        pendingNewTab_.reset();
+        createTab(pending.typeId, pending.options);
+        if (pending.generate && pendingLoad_) {
+            // createTab already queued the load for the new active tab.
+        }
+    }
+    if (pendingTestReload_) {
+        pendingTestReload_ = false;
+        if (!loading_.load(std::memory_order_acquire)) queueTestShapeReload();
+    }
+    if (pendingLoad_) {
+        const PendingLoad load = std::move(*pendingLoad_);
+        pendingLoad_.reset();
+        startLoad(load);
+    }
+}
+
+void SceneManager::switchTo(size_t index) {
+    if (index >= tabs_.size() || index == activeIndex_) return;
+
+    SceneTab& from = *tabs_[activeIndex_];
+    SceneTab& to = *tabs_[index];
+    // Persist the live camera before anything on the GPU is torn down.
+    from.camera() = liveCamera_;
+
+    if (host_) host_->prepareTabSwitch(from, to);
+
+    activeIndex_ = index;
+    liveWorld_ = &to.world();
+    liveCamera_ = to.camera();
+    pendingTestReload_ = false;
+
+    if (host_) host_->finishTabSwitch(to);
+    std::cout << "[SceneManager] activated tab '" << to.name() << "'\n";
+}
+
+void SceneManager::eraseTab(size_t index) {
+    if (index >= tabs_.size() || tabs_.size() <= 1) return;
+    if (index == activeIndex_) return; // switch away first
+
+    SceneTab& tab = *tabs_[index];
+    if (host_) host_->tabAboutToClose(tab);
+    tab.world().stopPools();
+    tabs_.erase(tabs_.begin() + static_cast<std::ptrdiff_t>(index));
+    if (index < activeIndex_) --activeIndex_;
+    std::cout << "[SceneManager] closed scene tab\n";
+}
+
+void SceneManager::createTab(const std::string& typeId,
+                             const LoadOptions& options) {
+    const SceneType* type = registry_.find(typeId);
+    std::string name = type ? type->displayName
+                            : "Scene " + std::to_string(tabs_.size() + 1);
+    if (typeId == kEmptyType) {
+        name = "Scene " + std::to_string(tabs_.size() + 1);
+    } else if (type && type->testShapePicker) {
+        name += ": " +
+                std::string(kTestShapeNames[static_cast<size_t>(options.testShape)]);
+    }
+
+    auto tab = std::make_unique<SceneTab>(typeId, name,
+                                          std::make_unique<World>(), liveCamera_);
+    tab->setTestShape(options.testShape);
+    if (host_) host_->tabCreated(*tab);
+
+    tabs_.push_back(std::move(tab));
+    const size_t index = tabs_.size() - 1;
+    std::cout << "[SceneManager] created scene tab '" << name << "'\n";
+
+    switchTo(index);
+    if (typeId != kEmptyType) {
+        pendingLoad_ = PendingLoad{index, typeId, std::string(), options};
+    }
+}
+
+void SceneManager::startLoad(const PendingLoad& load) {
+    if (load.tabIndex >= tabs_.size()) return;
+    SceneTab& tab = *tabs_[load.tabIndex];
+    const bool fromFile = !load.filePath.empty();
+
+    if (fromFile) {
+        std::error_code ec;
+        if (!std::filesystem::exists(load.filePath, ec) || ec) {
+            contentError_ = "cannot open " + load.filePath;
+            tab.setContentReady(false);
+            std::cerr << "[SceneManager] " << contentError_ << "\n";
+            return;
+        }
+    }
+
+    LoadOptions options = load.options;
+    const SceneType* type = fromFile ? nullptr : registry_.find(load.typeId);
+    if (type && type->testShapePicker) {
+        tab.setTestShape(options.testShape);
+    } else {
+        options.testShape = tab.testShape();
+    }
+    if (!fromFile && (!type || !type->makeLoader)) {
+        contentError_ = "unknown scene type " + load.typeId;
+        tab.setContentReady(false);
+        std::cerr << "[SceneManager] " << contentError_ << "\n";
+        return;
+    }
+
+    // Apply the loader's camera pose before the GPU reset. An explicit
+    // VULKAN_CAMERA override always wins.
+    if (!fromFile && !cameraPoseOverride_ && type->cameraPose) {
+        const SceneCameraPose pose = type->cameraPose(options);
+        if (pose.valid) {
+            liveCamera_.setPose(pose.position, pose.orientation);
+            tab.camera() = liveCamera_;
+            std::cout << "[SceneManager] scene camera: (" << pose.position.x
+                      << ", " << pose.position.y << ", " << pose.position.z
+                      << ")\n";
+        }
+    }
+
+    // Names are updated when a tab is regenerated in place (e.g. TestShape
+    // dropdown) or a file is loaded into the current tab.
+    if (fromFile) {
+        const std::string stem =
+            std::filesystem::path(load.filePath).stem().string();
+        tab.setName(stem.empty() ? load.filePath : stem);
+        tab.setTypeId(kEmptyType);
+        tab.setSourcePath(load.filePath);
+    } else {
+        std::string name = type->displayName;
+        if (type->testShapePicker) {
+            name += ": " + std::string(kTestShapeNames[
+                static_cast<size_t>(options.testShape)]);
+        }
+        tab.setName(name);
+        tab.setTypeId(load.typeId);
+        tab.setSourcePath(std::string());
+    }
+
+    if (host_) host_->prepareContentLoad(tab);
+    if (host_) host_->prepareLoadOptions(options);
+    LoadContext context = host_ ? host_->makeLoadContext(tab) : LoadContext{};
+
+    contentIsFile_ = fromFile;
+    contentPath_ = load.filePath;
+    contentError_.clear();
+    contentStart_ = std::chrono::steady_clock::now();
+    hasLoadedSettings_ = false;
+    buildFailed_.store(false, std::memory_order_relaxed);
+    buildDone_.store(false, std::memory_order_relaxed);
+    tab.setContentReady(false);
+    loading_.store(true, std::memory_order_release);
+
+    const std::string typeId = load.typeId;
+    try {
+        buildThread_ = std::thread(
+            [this, tabIndex = load.tabIndex, fromFile, typeId, options,
+             context = std::move(context)]() mutable {
+                bool ok = true;
+                try {
+                    LocalScene& scene = tabs_[tabIndex]->world().scene();
+                    if (fromFile) {
+                        Settings loaded =
+                            context.settings ? *context.settings : Settings{};
+                        scene.load(contentPath_, std::move(context.updateHandlers),
+                                   std::move(context.deleteHandlers), &loaded);
+                        loadedSettings_ = loaded;
+                        hasLoadedSettings_ = true;
+                    } else {
+                        const SceneType* sceneType = registry_.find(typeId);
+                        if (!sceneType || !sceneType->makeLoader) {
+                            throw std::runtime_error("unknown scene type " + typeId);
+                        }
+                        auto loader = sceneType->makeLoader(options);
+                        if (!loader) {
+                            throw std::runtime_error(
+                                "scene type produced no loader: " + typeId);
+                        }
+                        scene.loadScene(*loader, std::move(context.updateHandlers),
+                                        std::move(context.deleteHandlers));
+                    }
+                } catch (const std::exception& e) {
+                    ok = false;
+                    contentError_ = e.what();
+                    std::cerr << "[SceneManager] content build failed: "
+                              << contentError_ << "\n";
+                } catch (...) {
+                    ok = false;
+                    contentError_ = "unknown exception";
+                    std::cerr << "[SceneManager] content build failed (unknown exception)\n";
+                }
+                buildFailed_.store(!ok, std::memory_order_relaxed);
+                buildDone_.store(true, std::memory_order_release);
+            });
+    } catch (const std::exception& e) {
+        loading_.store(false, std::memory_order_release);
+        contentError_ = std::string("thread creation failed: ") + e.what();
+        tab.setContentReady(false);
+        std::cerr << "[SceneManager] " << contentError_ << "\n";
+    }
+}
+
+void SceneManager::finalizeBuild() {
+    if (buildThread_.joinable()) buildThread_.join();
+    loading_.store(false, std::memory_order_release);
+    buildDone_.store(false, std::memory_order_relaxed);
+
+    const bool ok = !buildFailed_.load(std::memory_order_relaxed);
+    SceneTab& tab = activeTab();
+    tab.setContentReady(ok);
+    if (host_) host_->contentLoadFinished(tab, ok);
+}
+
+} // namespace scene

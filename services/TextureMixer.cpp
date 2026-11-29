@@ -1,3 +1,4 @@
+#include "vulkan/core/PipelineCompileLock.hpp"
 #include "TextureMixer.hpp"
 
 #include "../vulkan/core/VulkanApp.hpp"
@@ -218,7 +219,7 @@ void TextureMixer::createComputePipeline(VulkanApp* app) {
 	pipelineInfo.stage = computeShaderStageInfo;
 	pipelineInfo.layout = computePipelineLayout;
 
-	if (vkCreateComputePipelines(app->getDevice(), app->getPipelineCache(), 1, &pipelineInfo, nullptr, &computePipeline) != VK_SUCCESS) {
+	if (withPipelineCompileLock([&] { return vkCreateComputePipelines(app->getDevice(), app->getPipelineCache(), 1, &pipelineInfo, nullptr, &computePipeline); }) != VK_SUCCESS) {
 		throw std::runtime_error("failed to create compute pipeline!");
 	}
 	app->resources.addPipeline(computePipeline, "TextureMixer: computePipeline");

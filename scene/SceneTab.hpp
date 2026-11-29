@@ -1,0 +1,60 @@
+#pragma once
+
+#include <atomic>
+#include <memory>
+#include <string>
+
+#include "../math/Camera.hpp"
+#include "../world/World.hpp"
+#include "SceneType.hpp"
+
+namespace scene {
+
+// One independently owned scene document: its CPU octrees/chunk state, its
+// persisted camera and the procedural type that produced it. SceneManager owns
+// the tab list; only the active tab is ever bound to the renderer.
+class SceneTab {
+public:
+    SceneTab(std::string typeId, std::string name,
+             std::unique_ptr<World> world, const Camera& camera);
+
+    SceneTab(const SceneTab&) = delete;
+    SceneTab& operator=(const SceneTab&) = delete;
+
+    World& world() { return *world_; }
+    const World& world() const { return *world_; }
+
+    Camera& camera() { return camera_; }
+    const Camera& camera() const { return camera_; }
+
+    const std::string& typeId() const { return typeId_; }
+    void setTypeId(std::string typeId) { typeId_ = std::move(typeId); }
+
+    const std::string& name() const { return name_; }
+    void setName(std::string name) { name_ = std::move(name); }
+
+    TestShape testShape() const { return testShape_; }
+    void setTestShape(TestShape shape) { testShape_ = shape; }
+
+    bool contentReady() const {
+        return contentReady_.load(std::memory_order_acquire);
+    }
+    void setContentReady(bool ready) {
+        contentReady_.store(ready, std::memory_order_release);
+    }
+
+    // File this tab was loaded from, empty for procedural tabs.
+    const std::string& sourcePath() const { return sourcePath_; }
+    void setSourcePath(std::string path) { sourcePath_ = std::move(path); }
+
+private:
+    std::string typeId_;
+    std::string name_;
+    std::string sourcePath_;
+    std::unique_ptr<World> world_;
+    Camera camera_;
+    TestShape testShape_ = TestShape::Octrahedron;
+    std::atomic<bool> contentReady_{false};
+};
+
+} // namespace scene

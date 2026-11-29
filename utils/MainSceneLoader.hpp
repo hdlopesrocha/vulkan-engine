@@ -53,8 +53,8 @@ public:
         if (deleteHandlers.size() > 1) transparentDeleteHandler = deleteHandlers[1];
         const bool hasTransparent = (transparentPtr != nullptr);
         Octree& transparentLayer = hasTransparent ? *transparentPtr : opaqueLayer;
-
         Octree& videoLayer = octrees.size() > 2 && octrees[2] ? *octrees[2] : opaqueLayer;
+
         Octree::OctreeNodeDataHandler videoUpdateHandler = opaqueUpdateHandler;
         Octree::OctreeNodeDataHandler videoDeleteHandler = opaqueDeleteHandler;
         if (updateHandlers.size() > 2) videoUpdateHandler = updateHandlers[2];

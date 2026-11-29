@@ -47,7 +47,9 @@ inline bool validationLayersRequested() {
 #ifdef NDEBUG
 const bool enableValidationLayers = validationLayersRequested();
 #else
-const bool enableValidationLayers = true;
+// Debug default: validation on. VULKAN_NO_VALIDATION=1 gives a way to run
+// without the layer when a driver shader-compiler path needs isolating.
+const bool enableValidationLayers = std::getenv("VULKAN_NO_VALIDATION") == nullptr;
 #endif
 
 // Forward declarations for types defined in implementation headers

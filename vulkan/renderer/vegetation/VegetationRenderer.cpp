@@ -1,3 +1,4 @@
+#include "vulkan/core/PipelineCompileLock.hpp"
 #include "VegetationRenderer.hpp"
 #include "../indirect/IndirectRenderer.hpp"
 #include "../DescriptorAllocator.hpp"
@@ -272,7 +273,7 @@ void VegetationRenderer::preallocate(VulkanApp* app, uint32_t maxChunks,
         pipeInfo.stage.module = bakeModule;
         pipeInfo.stage.pName = "main";
         pipeInfo.layout = vegBakePipelineLayout;
-        if (vkCreateComputePipelines(device, app->getPipelineCache(), 1, &pipeInfo, nullptr, &vegBakePipeline) != VK_SUCCESS)
+        if (withPipelineCompileLock([&] { return vkCreateComputePipelines(device, app->getPipelineCache(), 1, &pipeInfo, nullptr, &vegBakePipeline); }) != VK_SUCCESS)
             throw std::runtime_error("VegetationRenderer: failed to create bake pipeline");
         app->resources.addPipeline(vegBakePipeline, "VegetationRenderer: bakePipeline");
 
@@ -1963,7 +1964,7 @@ void VegetationRenderer::ensurePlacementPipeline(VulkanApp* app) {
     cpi.stage.module = module;
     cpi.stage.pName = "main";
     cpi.layout = vegPlacementPipelineLayout;
-    if (vkCreateComputePipelines(device, app->getPipelineCache(), 1, &cpi, nullptr, &vegPlacementPipeline) != VK_SUCCESS)
+    if (withPipelineCompileLock([&] { return vkCreateComputePipelines(device, app->getPipelineCache(), 1, &cpi, nullptr, &vegPlacementPipeline); }) != VK_SUCCESS)
         throw std::runtime_error("VegetationRenderer: placement pipeline");
     app->resources.addPipeline(vegPlacementPipeline, "VegetationRenderer: vegPlacementPipeline");
 

@@ -1,3 +1,4 @@
+#include "vulkan/core/PipelineCompileLock.hpp"
 #include "IndirectRenderer.hpp"
 #include "../DescriptorAllocator.hpp"
 #include "../DescriptorWriter.hpp"
@@ -2020,7 +2021,7 @@ void IndirectRenderer::initSlots(VulkanApp* app,
         pipelineInfo.stage = stage;
         pipelineInfo.layout = computePipelineLayout;
 
-        if (vkCreateComputePipelines(app->getDevice(), app->getPipelineCache(), 1, &pipelineInfo, nullptr, &computePipeline) != VK_SUCCESS) {
+        if (withPipelineCompileLock([&] { return vkCreateComputePipelines(app->getDevice(), app->getPipelineCache(), 1, &pipelineInfo, nullptr, &computePipeline); }) != VK_SUCCESS) {
             throw std::runtime_error("failed to create compute pipeline!");
         }
         app->resources.addPipeline(computePipeline, "IndirectRenderer: computePipeline");

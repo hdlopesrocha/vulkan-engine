@@ -1,3 +1,4 @@
+#include "../vulkan/core/PipelineCompileLock.hpp"
 #include "RenderTargetsWidget.hpp"
 
 #include "../vulkan/core/VulkanApp.hpp"
@@ -154,7 +155,12 @@ void RenderTargetsWidget::init(VulkanApp* app_, int width, int height) {
             pri.depthAttachmentFormat = VK_FORMAT_UNDEFINED;
             pi.pNext = &pri;
 
-            if (vkCreateGraphicsPipelines(device, app->getPipelineCache(), 1, &pi, nullptr, &linearizePipeline) == VK_SUCCESS) {
+            bool created = false;
+            {
+                std::lock_guard<std::mutex> compileLock(pipelineCompileMutex());
+                created = vkCreateGraphicsPipelines(device, app->getPipelineCache(), 1, &pi, nullptr, &linearizePipeline) == VK_SUCCESS;
+            }
+            if (created) {
                 app->resources.addPipeline(linearizePipeline, "RenderTargetsWidget: linearizePipeline");
                 std::cout << "[RenderTargetsWidget] Created linearizePipeline=" << (void*)linearizePipeline << " layout=" << (void*)linearizePipelineLayout << std::endl;
             } else linearizePipeline = VK_NULL_HANDLE;

@@ -1,3 +1,4 @@
+#include "vulkan/core/PipelineCompileLock.hpp"
 #include "ParticlePhysicsSim.hpp"
 
 #include <algorithm>
@@ -119,7 +120,7 @@ void ParticlePhysicsSim::createPipeline() {
     cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
     cpi.stage = ssi;
     cpi.layout = layout_;
-    if (vkCreateComputePipelines(device, app_->getPipelineCache(), 1, &cpi, nullptr, &pipeline_) != VK_SUCCESS)
+    if (withPipelineCompileLock([&] { return vkCreateComputePipelines(device, app_->getPipelineCache(), 1, &cpi, nullptr, &pipeline_); }) != VK_SUCCESS)
         throw std::runtime_error("ParticlePhysicsSim: compute pipeline");
     app_->resources.addPipeline(pipeline_, "ParticlePhysicsSim: pipeline");
 

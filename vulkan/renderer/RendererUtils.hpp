@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../core/PipelineCompileLock.hpp"
+
 #include "../core/VulkanApp.hpp"
 #include <vulkan/vulkan.h>
 #include <atomic>
@@ -173,8 +175,11 @@ inline VkPipeline buildFullscreenPipeline(
     pi.renderPass = VK_NULL_HANDLE;
 
     VkPipeline pipeline = VK_NULL_HANDLE;
-    if (vkCreateGraphicsPipelines(device, app->getPipelineCache(), 1, &pi, nullptr, &pipeline) != VK_SUCCESS)
-        throw std::runtime_error(std::string("Failed to create pipeline: ") + name);
+    {
+        std::lock_guard<std::mutex> compileLock(pipelineCompileMutex());
+        if (vkCreateGraphicsPipelines(device, app->getPipelineCache(), 1, &pi, nullptr, &pipeline) != VK_SUCCESS)
+            throw std::runtime_error(std::string("Failed to create pipeline: ") + name);
+    }
     app->resources.addPipeline(pipeline, name);
     return pipeline;
 }

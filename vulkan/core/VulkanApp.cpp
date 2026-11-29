@@ -1,3 +1,4 @@
+#include "PipelineCompileLock.hpp"
 #include "../resources/Buffer.hpp"
 #include "VulkanApp.hpp"
 #include "../renderer/RendererUtils.hpp"
@@ -3743,8 +3744,12 @@ std::pair<VkPipeline, VkPipelineLayout> VulkanApp::createGraphicsPipeline(
     pipelineInfo.pNext = &pipelineRenderingInfo;
     pipelineInfo.renderPass = VK_NULL_HANDLE;
     VkPipeline graphicsPipeline;
-    if (vkCreateGraphicsPipelines(device, pipelineCache, 1, &pipelineInfo, nullptr, &graphicsPipeline) != VK_SUCCESS) {
-        throw std::runtime_error("failed to create graphics pipeline!");
+    {
+        // Serialize vendor shader compilation: see PipelineCompileLock.hpp.
+        std::lock_guard<std::mutex> compileLock(pipelineCompileMutex());
+        if (vkCreateGraphicsPipelines(device, pipelineCache, 1, &pipelineInfo, nullptr, &graphicsPipeline) != VK_SUCCESS) {
+            throw std::runtime_error("failed to create graphics pipeline!");
+        }
     }
     // Track pipeline for cleanup
     resources.addPipeline(graphicsPipeline, "VulkanApp: graphicsPipeline");

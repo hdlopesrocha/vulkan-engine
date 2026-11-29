@@ -1,3 +1,4 @@
+#include "../../core/PipelineCompileLock.hpp"
 #include "ImpostorCapture.hpp"
 #include "../DescriptorAllocator.hpp"
 #include "../DescriptorWriter.hpp"
@@ -846,8 +847,11 @@ void ImpostorCapture::createPipeline(VulkanApp* app) {
     pipelineInfo.renderPass = VK_NULL_HANDLE;
 
     pipelineInfo.subpass             = 0;
-    if (vkCreateGraphicsPipelines(device, app->getPipelineCache(), 1, &pipelineInfo, nullptr, &capturePipeline) != VK_SUCCESS)
-        throw std::runtime_error("ImpostorCapture: pipeline creation failed");
+    {
+        std::lock_guard<std::mutex> compileLock(pipelineCompileMutex());
+        if (vkCreateGraphicsPipelines(device, app->getPipelineCache(), 1, &pipelineInfo, nullptr, &capturePipeline) != VK_SUCCESS)
+            throw std::runtime_error("ImpostorCapture: pipeline creation failed");
+    }
     app->resources.addPipeline(capturePipeline, "ImpostorCapture: capturePipeline");
 
     // Shader modules are cached by VulkanApp — kept alive for app lifetime.
