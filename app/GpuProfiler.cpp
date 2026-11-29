@@ -86,22 +86,35 @@ void GpuProfiler::readback(VulkanApp* app, uint32_t frame) {
         uint64_t availability;
     };
 
+    // vkGetQueryPoolResults may return VK_NOT_READY when a query in the range
+    // is still pending (VK_QUERY_RESULT_WAIT_BIT is deliberately not set so the
+    // profiler never stalls a frame). With WITH_AVAILABILITY the per-query bits
+    // are still written, so accept both codes and let the availability checks
+    // below decide which timestamps are usable.
+    auto queryReady = [](VkResult r) {
+        return r == VK_SUCCESS || r == VK_NOT_READY;
+    };
+
     // Group A: depth prepass + sky (slots 6-9).
     QueryResult a[4] = {};
-    if (vkGetQueryPoolResults(app->getDevice(), pools_[frame], 6, 4, sizeof(a), a,
+    const VkResult rA =
+        vkGetQueryPoolResults(app->getDevice(), pools_[frame], 6, 4, sizeof(a), a,
                               sizeof(a[0]),
                               VK_QUERY_RESULT_64_BIT |
-                                  VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) == VK_SUCCESS) {
+                                  VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+    if (queryReady(rA)) {
         if (a[0].availability) times_.depthPrepass = msDiff(a[1].value, a[0].value);
         if (a[2].availability) times_.sky = msDiff(a[3].value, a[2].value);
     }
 
     // Group B: solid draw, vegetation, water, postprocess, imgui (slots 10-19).
     QueryResult b[10] = {};
-    if (vkGetQueryPoolResults(app->getDevice(), pools_[frame], 10, 10, sizeof(b), b,
+    const VkResult rB =
+        vkGetQueryPoolResults(app->getDevice(), pools_[frame], 10, 10, sizeof(b), b,
                               sizeof(b[0]),
                               VK_QUERY_RESULT_64_BIT |
-                                  VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) == VK_SUCCESS) {
+                                  VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+    if (queryReady(rB)) {
         if (b[0].availability) times_.solidDraw = msDiff(b[1].value, b[0].value);
         if (b[2].availability) times_.vegetation = msDiff(b[3].value, b[2].value);
         if (b[4].availability) times_.water = msDiff(b[5].value, b[4].value);
@@ -111,19 +124,23 @@ void GpuProfiler::readback(VulkanApp* app, uint32_t frame) {
 
     // Group D: SDF engine (slots 22-23).
     QueryResult d[2] = {};
-    if (vkGetQueryPoolResults(app->getDevice(), pools_[frame], 22, 2, sizeof(d), d,
+    const VkResult rD =
+        vkGetQueryPoolResults(app->getDevice(), pools_[frame], 22, 2, sizeof(d), d,
                               sizeof(d[0]),
                               VK_QUERY_RESULT_64_BIT |
-                                  VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) == VK_SUCCESS) {
+                                  VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+    if (queryReady(rD)) {
         if (d[0].availability) times_.sdf = msDiff(d[1].value, d[0].value);
     }
 
     // Dedicated octree raymarch interval (slots 0-1).
     QueryResult o[2] = {};
-    if (vkGetQueryPoolResults(app->getDevice(), pools_[frame], 0, 2, sizeof(o), o,
+    const VkResult rO =
+        vkGetQueryPoolResults(app->getDevice(), pools_[frame], 0, 2, sizeof(o), o,
                               sizeof(o[0]),
                               VK_QUERY_RESULT_64_BIT |
-                                  VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) == VK_SUCCESS) {
+                                  VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+    if (queryReady(rO)) {
         if (o[0].availability) times_.octreeMarch = msDiff(o[1].value, o[0].value);
     }
 
@@ -151,12 +168,15 @@ void GpuProfiler::dumpStall(VulkanApp* app) {
         // Timestamp pools cannot use PARTIAL_BIT (VUID ...-09439); the
         // availability bit marks the missing end timestamp of the stuck pass.
         std::array<uint64_t, kQueryCount * 2> ts{};
-        if (vkGetQueryPoolResults(app->getDevice(), pools_[frame], 0, kQueryCount,
-                                  sizeof(ts), ts.data(), sizeof(uint64_t) * 2,
-                                  VK_QUERY_RESULT_64_BIT |
-                                      VK_QUERY_RESULT_WITH_AVAILABILITY_BIT) != VK_SUCCESS) {
-            continue;
-        }
+        const VkResult r = vkGetQueryPoolResults(app->getDevice(), pools_[frame], 0,
+                                                 kQueryCount, sizeof(ts), ts.data(),
+                                                 sizeof(uint64_t) * 2,
+                                                 VK_QUERY_RESULT_64_BIT |
+                                                     VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+        // A stalled pool necessarily contains unfinished queries, so
+        // VK_NOT_READY is the expected result, not an error: the availability
+        // bits still identify the missing end timestamp (the stuck pass).
+        if (r != VK_SUCCESS && r != VK_NOT_READY) continue;
         std::cerr << "[stall] pool " << frame << " timestamps:\n";
         for (uint32_t i = 3; i < 12; ++i) {
             const uint64_t startVal = ts[4 * i], startAvail = ts[4 * i + 1];
