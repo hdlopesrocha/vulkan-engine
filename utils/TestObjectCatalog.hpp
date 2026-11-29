@@ -124,6 +124,14 @@ public:
         const float noisePeriod = 10.0f*tileSize;
         const float noiseFreq = 1.0f/noisePeriod;
         const float noiseAmp = tileSize*2.0f;
+        // The Voronoi carve evaluates the nearest-cell-feature distance (F1)
+        // in units of its cell size. The shared noisePeriod is a Perlin
+        // period (10 * tileSize = 80): on the 128-unit test object it spans
+        // barely one cell, so the carve collapsed into a single smooth bulge
+        // and the shapes read as an ordinary sphere. Give the Voronoi effect
+        // its own cell size (~4 cells across the object) so the cell walls
+        // and the inverse pits are actually visible.
+        const float voronoiCellSize = tileSize*4.0f;
 
         Transformation model = Transformation(objectSize*0.5f, center, 0,0,0);
 
@@ -211,14 +219,14 @@ public:
             case TestShape::VoronoiDistort: {
                 std::cout << "\topaqueLayer.add(voronoiDistort)"<< std::endl;
                 SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
-                VoronoiCarveDistanceEffect distortFunction = VoronoiCarveDistanceEffect(function, noiseAmp, noisePeriod, kEffectOffset, kEffectBrightness, kEffectContrast, model, tileSize);
+                VoronoiCarveDistanceEffect distortFunction = VoronoiCarveDistanceEffect(function, noiseAmp, voronoiCellSize, kEffectOffset, kEffectBrightness, kEffectContrast, model, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), distortFunction, SimpleBrush(15), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
             case TestShape::VoronoiDistortInverse: {
                 std::cout << "\topaqueLayer.add(voronoiDistortInverse)"<< std::endl;
                 SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
-                VoronoiCarveDistanceEffect distortFunction = VoronoiCarveDistanceEffect(function, noiseAmp, noisePeriod, kEffectOffset, kEffectBrightness, -kEffectContrast, model, tileSize);
+                VoronoiCarveDistanceEffect distortFunction = VoronoiCarveDistanceEffect(function, noiseAmp, voronoiCellSize, kEffectOffset, kEffectBrightness, -kEffectContrast, model, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), distortFunction, SimpleBrush(15), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
