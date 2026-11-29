@@ -40,7 +40,7 @@ public:
     // toggle it off here or in the Wind Trails widget. Trail duration/color/
     // width and the particle count live in `windParticles`
     // (WindParticlesWidget); the wind itself is the shared Wind widget field.
-    bool windParticlesEnabled = true;
+    bool windParticlesEnabled = false;
     WindParticlesSettings windParticles;
     // WindRaymarchRenderer: renders |wind| == targetSpeed as a raymarched
     // isosurface shape. Off by default (a diagnostic/visualization mode).
@@ -89,7 +89,7 @@ public:
     // with the terrain SDF and with each other.
     // Physics and rendering are independent: the values below never change the
     // terrain's rendering LOD and the render LOD never changes the collision.
-    bool dropletsEnabled = true;       // master gate (sim + draw)
+    bool dropletsEnabled = false;       // master gate (sim + draw)
     int dropletCount = 2048;           // simulated particles (<= capacity 8192)
     float dropletSpawnRadius = 128.0f; // spawn volume radius (m)
     float dropletSpawnHeight = 600.0f; // spawn centre height ABOVE the terrain (m)
