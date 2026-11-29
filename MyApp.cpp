@@ -78,6 +78,7 @@
 #include "widgets/WindParticlesWidget.hpp"
 #include "widgets/RaymarchWidget.hpp"
 #include "widgets/GrassWidget.hpp"
+#include "widgets/StatsOverlay.hpp"
 #include "widgets/TestSceneWidget.hpp"
 #include "sdf/types/SdfScene.hpp"
 #include "widgets/OctreeExplorerWidget.hpp"
@@ -468,6 +469,7 @@ public:
     std::shared_ptr<RaymarchWidget> raymarchWidget;
     std::shared_ptr<GrassWidget> grassWidget;
     std::shared_ptr<TestSceneWidget> testSceneWidget;
+    app::StatsOverlay statsOverlay_;
     std::shared_ptr<MusicWidget> mp3Widget;
     std::shared_ptr<OctreeExplorerWidget> octreeExplorerWidget;
     std::shared_ptr<class LayersWidget> layersWidget;
@@ -3728,219 +3730,35 @@ public:
                 startBlenderExport(s);
             }
 
-            // Small top-left overlay under the main menu bar showing FPS and visible count
+            // Small top-left overlay under the main menu bar. The widget only
+            // draws a plain snapshot; no MyApp pointer crosses the boundary.
             {
-                ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
-                ImGui::SetNextWindowBgAlpha(0.35f);
-                float padding = 10.0f;
-                float y = ImGui::GetFrameHeight() + sceneTabBarHeight + 6.0f; // menu bar + scene tabs
-                ImGui::SetNextWindowPos(ImVec2(padding, y), ImGuiCond_Always);
-
-                ImGui::Begin("StatsOverlay", nullptr, flags);
-
-                // Statistics: loaded/visible counts
-                ImGui::Text("Textures Loaded (CPU): %u", loadedTextureLayers);
-
-                // Opaque (solid) — async snapshot taken in processPendingMeshes
-                // (1-frame latency, never touches GPU memory on the UI path).
-                size_t opaqueLoaded = sceneRenderer->solidRenderer->getIndirectRenderer().getMeshCount();
-                uint32_t opaqueVisible = sceneRenderer ? sceneRenderer->getLastOpaqueVisible() : 0;
-                ImGui::Text("Opaque - Loaded (GPU): %zu  Visible (GPU cull): %u", opaqueLoaded, opaqueVisible);
-                size_t opaqueTracked = sceneRenderer ? sceneRenderer->getRegisteredModelCount() : 0;
-                ImGui::Text("Opaque Models Tracked: %zu", opaqueTracked);
-
-                // Transparent / water (SDF-raymarched: no chunk meshes)
-                size_t transparentLoaded = 0;
-                uint32_t transparentVisible = 0;
-                ImGui::Text("Transparent - Loaded (GPU): %zu  Visible (GPU cull): %u", transparentLoaded, transparentVisible);
-                size_t transparentTracked = sceneRenderer ? sceneRenderer->getTransparentModelCount() : 0;
-                ImGui::Text("Transparent Models Tracked: %zu", transparentTracked);
-
-                // Vegetation
-                size_t vegChunks = sceneRenderer && sceneRenderer->vegetationRenderer ? sceneRenderer->vegetationRenderer->getChunkCount() : 0;
-                size_t vegInstances = sceneRenderer && sceneRenderer->vegetationRenderer ? sceneRenderer->vegetationRenderer->getInstanceTotal() : 0;
-                ImGui::Text("Vegetation Chunks: %zu", vegChunks);
-                ImGui::Text("Vegetation Instances: %zu", vegInstances);
-
-                // ── Per-chunk GPU mesh utilization (cross-edge capacity plan) ──
-                // The snapshot is versioned/cached inside SceneRenderer: ask for
-                // it only while the section is expanded, and hold one shared_ptr
-                // for the whole table. Re-sorting happens only after a build.
-                if (sceneRenderer && ImGui::CollapsingHeader("Chunk Mesh Utilization")) {
-                    const auto meshProfiles = sceneRenderer->chunkMeshProfileSnapshot();
-                    if (!meshProfiles || meshProfiles->chunks.empty()) {
-                        ImGui::Text("No chunk builds recorded yet.");
-                    } else {
-                        const ChunkMeshProfileAggregate& a = meshProfiles->aggregate;
-                        ImGui::Text("Chunks %zu  built %zu  empty %zu  failed %zu",
-                                    a.chunks, a.built, a.empty, a.failed);
-                        ImGui::Text("Cross edges %llu  low-util %zu  overflow %zu",
-                                    static_cast<unsigned long long>(a.crossEdges),
-                                    a.lowUtilizationChunks, a.overflowChunks);
-                        ImGui::Text("Vertex  %llu/%llu (%.1f%%)  per-chunk %.1f/%.1f/%.1f/%.1f",
-                                    static_cast<unsigned long long>(a.vertexCount),
-                                    static_cast<unsigned long long>(a.vertexCapacity),
-                                    a.vertexUtilization,
-                                    a.vertexStats.min, a.vertexStats.mean,
-                                    a.vertexStats.median, a.vertexStats.max);
-                        ImGui::Text("Index   %llu/%llu (%.1f%%)  per-chunk %.1f/%.1f/%.1f/%.1f",
-                                    static_cast<unsigned long long>(a.indexCount),
-                                    static_cast<unsigned long long>(a.indexCapacity),
-                                    a.indexUtilization,
-                                    a.indexStats.min, a.indexStats.mean,
-                                    a.indexStats.median, a.indexStats.max);
-                        ImGui::Text("Combined byte-weighted %.1f%%  per-chunk %.1f/%.1f/%.1f/%.1f",
-                                    a.combinedUtilization,
-                                    a.combinedStats.min, a.combinedStats.mean,
-                                    a.combinedStats.median, a.combinedStats.max);
-                        if (ImGui::BeginChild("##chunk-mesh-profile", ImVec2(0.0f, 220.0f), true)) {
-                            constexpr ImGuiTableFlags tableFlags =
-                                ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                                ImGuiTableFlags_SizingStretchProp;
-                            if (ImGui::BeginTable("##chunk-mesh-profile-table", 10, tableFlags)) {
-                                ImGui::TableSetupColumn("Layer");
-                                ImGui::TableSetupColumn("Chunk");
-                                ImGui::TableSetupColumn("LoD");
-                                ImGui::TableSetupColumn("Status");
-                                ImGui::TableSetupColumn("CrossE");
-                                ImGui::TableSetupColumn("V used/cap");
-                                ImGui::TableSetupColumn("V %");
-                                ImGui::TableSetupColumn("I used/cap");
-                                ImGui::TableSetupColumn("I %");
-                                ImGui::TableSetupColumn("Comb %");
-                                ImGui::TableHeadersRow();
-                                // Clip the row loop: scenes can hold thousands of
-                                // chunks and the table is rebuilt every frame.
-                                ImGuiListClipper clipper;
-                                clipper.Begin(static_cast<int>(meshProfiles->chunks.size()));
-                                while (clipper.Step()) {
-                                    for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
-                                        const ChunkMeshProfile& p =
-                                            meshProfiles->chunks[static_cast<size_t>(row)];
-                                        ImGui::TableNextRow();
-                                        ImGui::TableNextColumn(); ImGui::Text("%d", p.layer);
-                                        ImGui::TableNextColumn(); ImGui::Text("%u", p.chunkId);
-                                        ImGui::TableNextColumn(); ImGui::Text("%u", static_cast<unsigned>(p.lod));
-                                        ImGui::TableNextColumn();
-                                        ImGui::Text("%s", p.statusName());
-                                        ImGui::TableNextColumn(); ImGui::Text("%u", p.crossEdgeCount);
-                                        ImGui::TableNextColumn(); ImGui::Text("%u/%u", p.vertexCount, p.vertexCapacity);
-                                        ImGui::TableNextColumn(); ImGui::Text("%.1f", p.vertexUtilization());
-                                        ImGui::TableNextColumn(); ImGui::Text("%u/%u", p.indexCount, p.indexCapacity);
-                                        ImGui::TableNextColumn(); ImGui::Text("%.1f", p.indexUtilization());
-                                        ImGui::TableNextColumn();
-                                        if (p.overflowed())
-                                            ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f), "%.1f", p.combinedUtilization());
-                                        else
-                                            ImGui::Text("%.1f", p.combinedUtilization());
-                                    }
-                                }
-                                ImGui::EndTable();
-                            }
-                        }
-                        ImGui::EndChild();
-                    }
+                app::StatsOverlayData stats;
+                stats.renderer = sceneRenderer;
+                stats.loadedTextureLayers = loadedTextureLayers;
+                stats.sceneTabBarHeight = sceneTabBarHeight;
+                stats.profiling = profilingEnabled;
+                stats.sdfProfiling = &sdfProfilingEnabled_;
+                stats.depthPrepass = profileDepthPrepass;
+                stats.sky = profileSky;
+                stats.solidDraw = profileSolidDraw;
+                stats.vegetation = profileVegetationImpostor;
+                stats.water = profileWater;
+                stats.postProcess = profilePostProcess;
+                stats.imgui = profileImGui;
+                stats.sdf = profileSdf;
+                stats.sdfCpu = profileSdfCpu;
+                stats.octreeMarch = profileOctreeMarch;
+                stats.fps = profileFps;
+                stats.cpuUpdate = profileCpuUpdate;
+                stats.cpuRecord = profileCpuRecord;
+                stats.totalSubmitted = getTotalSubmitted();
+                stats.memoryBudgets.reserve(4);
+                for (const MemoryHeapBudget& b : getMemoryBudgets()) {
+                    stats.memoryBudgets.push_back(
+                        {static_cast<uint64_t>(b.flags), b.usage, b.budget, b.size});
                 }
-
-              
-                if (profilingEnabled) {
-                    ImGui::Separator();
-                    ImGui::Text("--- GPU Timing (ms) ---");
-                    float gpuTotal = profileDepthPrepass + profileSky + profileSolidDraw +
-                                     profileVegetationImpostor + profileWater +
-                                     profileSdf + profilePostProcess + profileImGui;
-                    ImGui::Text("Depth Prepass: %.2f", profileDepthPrepass);
-                    ImGui::Text("Sky:           %.2f", profileSky);
-                    ImGui::Text("Solid Draw:    %.2f", profileSolidDraw);
-                    ImGui::Text("Vegetation:    %.2f", profileVegetationImpostor);
-                    ImGui::Text("Water:         %.2f", profileWater);
-                    ImGui::Text("SDF Engine:    %.2f", profileSdf);
-                    if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
-                        ImGui::Text("Octree March:  %.2f", profileOctreeMarch);
-                    }
-                    ImGui::Text("PostProcess:   %.2f", profilePostProcess);
-                    ImGui::Text("ImGui:         %.2f", profileImGui);
-                    ImGui::Text("--- GPU Total:  %.2f ---", gpuTotal);
-                    // ── SDF engine (generic raymarch: fire/smoke) ──
-                    ImGui::Separator();
-                    ImGui::Text("--- SDF Engine ---");
-                    if (sceneRenderer && sceneRenderer->sdfRenderer) {
-                        auto* sdf = sceneRenderer->sdfRenderer.get();
-                        const SdfStats& st = sdf->getStats();
-                        ImGui::Text("GPU pass: %.2f ms   CPU task*: %.2f ms", profileSdf, profileSdfCpu);
-                        ImGui::Text("containers: %u  defs: %u  mats: %u  cells: %u",
-                            st.containerCount, st.definitionCount, st.materialCount, st.gridCellCount);
-                        ImGui::Text("draw instances: %u (proxy cubes)", st.lastDrawInstances);
-                        // March counters (opt-in fragment atomics; gated by the
-                        // CPU-written enabled word so the off path stays free).
-                        if (sdf->profileCountersSupported()) {
-                            if (ImGui::Checkbox("SDF march counters", &sdfProfilingEnabled_)) {
-                                sdf->setProfileCounters(sdfProfilingEnabled_);
-                            }
-                        } else {
-                            ImGui::TextDisabled("march counters unsupported (fragmentStoresAndAtomics)");
-                        }
-                        if (sdfProfilingEnabled_) {
-                            const double rays = static_cast<double>(st.lastFragments);
-                            const double cells = static_cast<double>(st.lastCellVisits);
-                            ImGui::Text("rays: %llu  steps: %llu  cells: %llu",
-                                (unsigned long long)st.lastFragments,
-                                (unsigned long long)st.lastMarchSteps,
-                                (unsigned long long)st.lastCellVisits);
-                            ImGui::Text("candidates: %llu  hits: %llu",
-                                (unsigned long long)st.lastCandidateEvals,
-                                (unsigned long long)st.lastHits);
-                            ImGui::Text("avg steps/ray: %.1f  candidates/cell: %.1f  hit rate: %.1f%%",
-                                rays > 0.0 ? static_cast<double>(st.lastMarchSteps) / rays : 0.0,
-                                cells > 0.0 ? static_cast<double>(st.lastCandidateEvals) / cells : 0.0,
-                                rays > 0.0 ? 100.0 * static_cast<double>(st.lastHits) / rays : 0.0);
-                        }
-                        ImGui::Text("lava: %u/%u chunks",
-                            st.lavaAnchors, st.lavaChunks);
-                    } else {
-                        ImGui::Text("no SDF renderer");
-                    }
-                    ImGui::Separator();
-                    ImGui::Text("--- CPU Timing (ms) ---");
-                    ImGui::Text("* = CPU-timed (async)");
-                    ImGui::Separator();
-                    ImGui::Text("FPS:           %.1f", profileFps);
-                    ImGui::Text("Update:        %.2f", profileCpuUpdate);
-                    ImGui::Text("Record:        %.2f", profileCpuRecord);
-                    // Queue submits/frame (perf report 22 C3): diffed cumulative
-                    // counter; approximate under worker lag, exact enough to
-                    // prove consolidation deltas.
-                    {
-                        static uint64_t lastSubmits = 0;
-                        const uint64_t total = getTotalSubmitted();
-                        const uint64_t perFrame = (total >= lastSubmits) ? (total - lastSubmits) : total;
-                        lastSubmits = total;
-                        ImGui::Text("Submits:       %llu", (unsigned long long)perFrame);
-                    }
-                }
-
-                // GPU memory usage (VK_EXT_memory_budget)
-                {
-                    auto budgets = getMemoryBudgets();
-                    if (!budgets.empty()) {
-                        ImGui::Separator();
-                        ImGui::Text("--- GPU Memory (MB) ---");
-                        for (size_t h = 0; h < budgets.size(); ++h) {
-                            const auto& b = budgets[h];
-                            const char* heapName = (b.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) ? "Device Local" : "Host Visible";
-                            float usageMB  = static_cast<float>(b.usage)  / (1024.0f * 1024.0f);
-                            float budgetMB = static_cast<float>(b.budget) / (1024.0f * 1024.0f);
-                            float totalMB  = static_cast<float>(b.size)   / (1024.0f * 1024.0f);
-                            if (b.budget > 0) {
-                                ImGui::Text("%s:  %.0f / %.0f MB", heapName, usageMB, budgetMB);
-                            } else {
-                                ImGui::Text("%s:  %.0f / %.0f MB (total)", heapName, usageMB, totalMB);
-                            }
-                        }
-                    }
-                }
-
-                ImGui::End();
+                statsOverlay_.render(stats);
             }
 
             // Small top-right overlay under the main menu bar showing gamepad connection
