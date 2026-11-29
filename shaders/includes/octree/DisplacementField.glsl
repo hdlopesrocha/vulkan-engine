@@ -384,7 +384,14 @@ float rmNoisePatternShape(RmDisplacement d, vec3 p) {
         // the noise travels along the brush trail as it animates.
         vec3 q = p / repeat + d.patternVelocity * (motion / repeat)
                  + vec3(age * 0.035);
-        float n = fbm(q, 4, 0.5, 2.0);
+        // Two octaves, not four. Every sample of this field runs through the
+        // camera march, the LOD-locked shadow march and the AO probes; at the
+        // authored repeat the finest four-octave cells are 6 world units,
+        // which is finer than the CSG step band (repeat * 0.1 = 4.8 units,
+        // stepped at 1/8..1/2 of that) can resolve anyway. The extra octaves
+        // only aliased and roughly doubled the cost of the directional-Perlin
+        // test scene (full-screen frames crossed the amdgpu watchdog).
+        float n = fbm(q, 2, 0.5, 2.0);
         // Boost the low-contrast normalized FBM into a full 0..1 relief.
         return smoothstep(-0.35, 0.35, n);
     }

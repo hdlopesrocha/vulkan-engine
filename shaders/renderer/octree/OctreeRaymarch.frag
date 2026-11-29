@@ -442,6 +442,19 @@ float rmDisplacementWavelengthForNode(uint id, int material) {
     return rmDisplacementWavelength(d, rmNodes[id].hsv1.xy, rmNodeSize(id), legacyLevels);
 }
 
+// Advance applied after a rejected (back-facing or discarded) sample. The raw
+// hit epsilon is far below the pattern's declared feature resolution, so a
+// smooth secondary-SDF surface (e.g. 3D Perlin) would otherwise be crawled
+// along one epsilon at a time for the rest of the step budget: that rejection
+// crawl dominated the Perlin test scene's full-screen frames. Use the same
+// 1/8-feature floor the in-band march already treats as unresolvable detail.
+float rmRejectStep(bool csgField, int material, float nodeSize, float eps) {
+    if (!csgField || material < 0) return eps;
+    float repeat = max(materials[material].patternParams.z, 1.0e-4);
+    float feature = clamp(repeat * 0.10, nodeSize * 1.0e-4, nodeSize * 0.5);
+    return max(eps, feature * 0.125);
+}
+
 // Gradient of the combined field for a CSG secondary hit. The primary normal
 // (trilinear gradient) is not valid once min/max selects the secondary field,
 // so use a regular-tetrahedron finite difference of rmFieldEx itself. The
@@ -1423,7 +1436,7 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 return true;
             }
             rmCount(RM_COUNTER_DISCARD_SKIPS);
-            t += eps;
+            t += rmRejectStep(csgD, material, nodeSize, eps);
             prevNode = 0xFFFFFFFFu;
             continue;
         }
@@ -1456,7 +1469,14 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 wavelength = nodeSize * 0.5;
             float feature = clamp(wavelength, nodeSize * 1.0e-4,
                                   nodeSize * 0.5);
-            stepLen = clamp(abs(d) * 0.5, eps, max(feature * 0.5, eps));
+            // The declared feature is the band limit: step at no less than
+            // 1/8 of it, exactly like the displacement path below. Flooring
+            // at `eps` instead made shallow secondary fields (e.g. the smooth
+            // 3D-Perlin CSG example, whose |d| can sit just above eps over a
+            // wide area) crawl the whole step budget a fraction of a pixel at
+            // a time. Detail below this floor is filtered, not resolved.
+            stepLen = clamp(abs(d) * 0.5, max(eps, feature * 0.125),
+                            max(feature * 0.5, eps));
             // Outside the primary isosurface (base > 0) an intersection or
             // subtraction zero set cannot exist: max(base, secondary) and
             // max(base, -secondary) are both >= base, and base is the
@@ -1572,7 +1592,7 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 return true;
             }
             rmCount(RM_COUNTER_DISCARD_SKIPS);
-            t = tHit + eps;
+            t = tHit + rmRejectStep(csgD, material, nodeSize, eps);
             prevNode = 0xFFFFFFFFu;
             continue;
         }
@@ -2091,7 +2111,9 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                 wavelength = nodeSize * 0.5;
             float feature = clamp(wavelength, nodeSize * 1.0e-4,
                                   nodeSize * 0.5);
-            stepLen = clamp(abs(d) * 0.5, eps, max(feature * 0.5, eps));
+            // Same 1/8-feature band floor as the camera march.
+            stepLen = clamp(abs(d) * 0.5, max(eps, feature * 0.125),
+                            max(feature * 0.5, eps));
             // Same primary-distance shortcut as the camera march: outside the
             // base isosurface an intersection/subtraction cannot occlude, so
             // advance by the (safe) base distance instead of the pattern's
