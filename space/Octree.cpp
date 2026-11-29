@@ -100,8 +100,20 @@ bool Octree::intersect(const Ray& ray, glm::vec3& outPos) const {
             }
         }
 
-        std::sort(children, children + childCount,
-                  [](const ChildE& a, const ChildE& b) { return a.tNear < b.tNear; });
+        // Std::sort's inlined introsort emits a final insertion-sort step that
+        // assumes a block of 16 elements; GCC cannot prove this 8-slot stack
+        // array is smaller and warns (-Warray-bounds) on the unreachable path.
+        // An insertion sort over at most eight entries is both warning-free and
+        // cheaper for this hot pick path.
+        for (int i = 1; i < childCount; ++i) {
+            ChildE key = children[i];
+            int j = i - 1;
+            while (j >= 0 && children[j].tNear > key.tNear) {
+                children[j + 1] = children[j];
+                --j;
+            }
+            children[j + 1] = key;
+        }
         for (int i = childCount - 1; i >= 0; --i) {
             stack.push_back({children[i].node, e.cube.getChild(children[i].idx), children[i].tNear});
         }
