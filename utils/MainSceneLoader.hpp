@@ -263,15 +263,14 @@ public:
         float fireTileSize = tileSize * 0.125f;
 
         if (hasTransparent) {
-            int numSegs = 24;
+            int numSegs = 12;
             float angleStep = 2.0f * glm::pi<float>() / numSegs;
             float overlap = 0.05f;
-            float unitInner = 1.00f - 512.0f / 1024.0f;
+            float unitInner = 0.5f;
             float unitOuter = 1.00f;
-            float unitHalfThick = 64.0f / 1024.0f;
-            float worldScale = 1024.0f;
+            float unitHalfThick = 0.125f;
 
-            Transformation tsModel = Transformation(glm::vec3(worldScale),
+            Transformation tsModel = Transformation(ringSize,
                 ringPosition, 0, 0, 0);
             for (int i = 0; i < numSegs; ++i) {
                 std::cout << "\ttransparentLayer.add(triangleStrip " << i << ")" << std::endl;
@@ -285,7 +284,7 @@ public:
 
                 float aMin = a0 - overlap * angleStep;
                 float aMax = a1 + overlap * angleStep;
-                float hh = unitHalfThick * worldScale;
+                float hh = unitHalfThick * ringSize.y;
                 float y = ringPosition.y;
                 BoundingBox aabb;
                 aabb.setMin(glm::vec3(std::numeric_limits<float>::max()));
@@ -293,8 +292,8 @@ public:
                 int samples = 4;
                 for (int j = 0; j <= samples; ++j) {
                     float a = aMin + (aMax - aMin) * ((float)j / (float)samples);
-                    float rInner = unitInner * worldScale;
-                    float rOuter = unitOuter * worldScale;
+                    float rInner = unitInner * ringSize.x;
+                    float rOuter = unitOuter * ringSize.x;
                     glm::vec3 inner(rInner * glm::cos(a), y - hh, rInner * glm::sin(a));
                     glm::vec3 outer(rOuter * glm::cos(a), y + hh, rOuter * glm::sin(a));
                     aabb.setMin(glm::min(aabb.getMin(), inner));
