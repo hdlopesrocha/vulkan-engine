@@ -22,18 +22,21 @@ struct TreeParameters {
     float influenceRadius = 0.42f; // attractors farther than this are ignored
     float killRadius      = 0.16f; // attractors this close to a new branch die
     float segmentLength   = 0.15f; // length of one new branch segment
+    float upwardBias      = 0.06f; // added to each growth direction (+Y pull)
     int   maxIterations   = 300;
     int   maxNodes        = 1200;  // hard safety cap for live regeneration
 
     // ── Branch thickness ────────────────────────────────────────────────
-    float rootRadius = 0.075f; // radius of the first segment (normalized)
-    float taper      = 0.96f;  // child radius = parent radius * taper
-    float minRadius  = 0.026f; // branches never get thinner than this
+    float rootRadius = 0.045f; // radius of the first segment (normalized)
+    float taper      = 0.965f; // child radius = parent radius * taper
+    float minRadius  = 0.020f; // branches never get thinner than this
 
     // ── Scene stamping ──────────────────────────────────────────────────
     // Octree leaf size in world units. Smaller resolves thin branches, at a
     // steep cost in nodes/mesh work; 2.0 is the visual sweet spot.
     float meshMinSize = 2.0f;
+
+    bool operator==(const TreeParameters&) const = default;
 };
 
 } // namespace tree

@@ -151,7 +151,7 @@ private:
             glm::vec3 dir = directions_[i] / std::sqrt(len2);
             // A touch of upward bias keeps low, sideways branches from
             // drooping below the trunk once the crown pulls them outward.
-            dir = glm::normalize(dir + glm::vec3(0.0f, 0.06f, 0.0f));
+            dir = glm::normalize(dir + glm::vec3(0.0f, params.upwardBias, 0.0f));
             const glm::vec3 pos = nodes[i].position + dir * params.segmentLength;
             const float radius = std::max(
                 params.minRadius, nodes[i].radius * params.taper);

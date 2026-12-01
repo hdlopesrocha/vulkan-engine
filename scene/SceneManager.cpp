@@ -134,7 +134,10 @@ void SceneManager::requestTestShape(TestShape shape,
     pendingTestKeepCamera_ = activeTab().testShape() == shape;
     activeTab().setTestShape(shape);
     activeTab().setTreeParams(treeParams);
-    activeTab().setContentReady(false);
+    // Do not clear contentReady here: the request can sit behind a streaming
+    // tab and a tab switch drops it. startLoad() marks the tab unready when the
+    // rebuild actually begins, so an abandoned request leaves the old tree
+    // intact and displayable.
     if (contentBusy()) {
         pendingTestReload_ = true;
     } else {

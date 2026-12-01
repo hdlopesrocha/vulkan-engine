@@ -1,8 +1,12 @@
 #pragma once
 
 #include <functional>
+#include <vector>
+
+#include <glm/glm.hpp>
 
 #include "Widget.hpp"
+#include "tree/TreeGenerator.hpp"
 #include "tree/TreeParameters.hpp"
 #include "utils/TestShape.hpp"
 
@@ -11,6 +15,10 @@
 // snapshots them into the scene tab and asks SceneManager for an in-place
 // rebuild. The rebuild itself is deferred/coalesced by SceneManager, so rapid
 // slider edits can never overlap a content build.
+//
+// A small 2D skeleton preview is regenerated locally, so the tree shape
+// responds as soon as an edit settles even while the (slower) octree restamp
+// and tessellation are still running.
 class TreeWidget : public Widget {
 public:
     using ApplyCallback = std::function<void(const tree::TreeParameters&)>;
@@ -31,12 +39,26 @@ public:
     void setBusy(bool busy) { busy_ = busy; }
 
 private:
+    struct PreviewSegment {
+        glm::vec2 a{0.0f};
+        glm::vec2 b{0.0f};
+        float r1 = 0.0f;
+        int depth = 0;
+    };
+
     void applyNow();
     void markDirty();
+    void rebuildPreview();
+    void renderPreview();
 
     ApplyCallback onApply_;
     ShapeCallback onSelectShape_;
     tree::TreeParameters params_;
+    tree::TreeParameters previewParams_;
+    tree::TreeGenerator::Stats stats_;
+    std::vector<PreviewSegment> preview_;
+    bool previewValid_ = false;
+
     bool sceneActive_ = false;
     bool treeActive_ = false;
     bool busy_ = false;

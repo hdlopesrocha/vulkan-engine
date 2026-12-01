@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <vector>
 
@@ -73,10 +74,18 @@ public:
                        int materialIndex,
                        const Simplifier& simplifier) const {
         const float minSize = std::max(0.01f, params.meshMinSize);
+        // Keep knife-thin tips representable at coarse leaf sizes: a branch
+        // thinner than ~half a leaf can fall between SDF corner samples and
+        // visually disconnect. This only raises radii, never lowers them.
+        const float maxScale = std::max(
+            {std::abs(model.scale.x), std::abs(model.scale.y),
+             std::abs(model.scale.z), 1e-4f});
+        const float radiusFloor = (minSize * 0.5f) / maxScale;
         for (const Segment& seg : segments()) {
             if (glm::dot(seg.end - seg.start, seg.end - seg.start) <= 1e-10f) continue;
-            TaperedCapsuleDistanceFunction function(seg.start, seg.end,
-                                                    seg.r1, seg.r2, model, 0.0f);
+            TaperedCapsuleDistanceFunction function(
+                seg.start, seg.end, std::max(seg.r1, radiusFloor),
+                std::max(seg.r2, radiusFloor), model, 0.0f);
             octree.apply(AddSignedDistanceOperation(), function,
                          SimpleBrush(materialIndex), TriplanarMappingPainter(),
                          minSize, simplifier, updateHandler, deleteHandler);
