@@ -130,7 +130,7 @@ bool Octree::intersect(const Ray& ray, glm::vec3& outPos) const {
 
 
 
-float Octree::getSdfAt(const glm::vec3 &pos) {
+float Octree::getSdfAt(const glm::vec3 &pos) const {
     OctreeNode * candidate = root;
     OctreeNode * node = candidate;
     BoundingCube candidateCube = *this;

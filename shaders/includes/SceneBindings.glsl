@@ -62,6 +62,13 @@ MaterialNamed materialNamed(Material m) {
     n.displacementSegmentTime = m.patternParams.w;
     n.displacementSegmentVelocity = m.segmentParams.xyz;
     n.displacementSegmentIntensity = m.segmentParams.w;
+    n.displacementPatternRadius = m.patternShapeParams.x;
+    n.displacementPatternHeight = m.patternShapeParams.y;
+    n.displacementPatternTopRadius = m.patternShapeParams.z;
+    n.displacementPatternVariation = m.patternShapeParams.w;
+    n.displacementPatternAxis = m.patternOrientationParams.xyz;
+    n.displacementPatternAxisMode = int(m.patternOrientationParams.w + 0.5);
+    n.displacementPatternCaps = m.patternOptionsParams.x > 0.5;
     return n;
 }
 

@@ -12,7 +12,9 @@
 #include <memory>
 #include <string>
 #include "components/ImGuiHelpers.hpp"
+#include "components/SecondarySdfControls.hpp"
 #include "../sdf/primitives/SvgShape.hpp"
+#include "../types/SecondarySdfPattern.hpp"
 
 // Static label arrays for combo boxes
 const char* Brush3dWidget::sdfTypeNames[] = {
@@ -267,14 +269,10 @@ void Brush3dWidget::renderEntry(int index) {
     // the last drag segment's velocity.
     ImGui::SeparatorText("Secondary SDF Displacement");
     {
-        static const char* patternNames[] = {
-            "Texture", "Triangular Scales", "Hexagonal Scales",
-            "Perlin Noise", "Voronoi Cells", "Tetrahedron",
-            "Cube", "Octahedron", "Dodecahedron", "Icosahedron"
-        };
-        int source = e.useSecondarySdf ? std::clamp(e.secondarySdfType, 0, 9) : 0;
-        if (ImGui::Combo("Displacement Source", &source, patternNames,
-                         IM_ARRAYSIZE(patternNames))) {
+        int source = e.useSecondarySdf
+            ? std::clamp(e.secondarySdfType, 0, secondary_sdf::kCount - 1) : 0;
+        if (ImGui::Combo("Displacement Source", &source, secondary_sdf::kNames,
+                         secondary_sdf::kCount)) {
             e.useSecondarySdf = source != 0;
             e.secondarySdfType = source != 0 ? source : 1;
             dirty = true;
@@ -322,6 +320,13 @@ void Brush3dWidget::renderEntry(int index) {
                 ImGuiHelpers::SetTooltipIfHovered(
                     "World-unit size of one pattern cell. Larger values make fewer, larger scales.");
             }
+
+            dirty |= SecondarySdfControls::drawPrimitiveGeometry(
+                e.secondarySdfType, "brushPrimitive",
+                &e.secondarySdfRadius, &e.secondarySdfHeight,
+                &e.secondarySdfTopRadius, &e.secondarySdfVariation,
+                &e.secondarySdfCaps, &e.secondarySdfAxis,
+                &e.secondarySdfAxisMode, /*allowBrushAxis=*/true);
 
             ImGui::Text("Drag Segment");
             ImGui::TextDisabled("time %.3f s  |v| %.3f m/s  intensity %.3f",

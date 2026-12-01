@@ -26,13 +26,20 @@ struct Material {
     // (mappingEnabled + tessHeightScale) and the global tessellation toggle.
     glm::vec4 displacementParams;
     // Secondary SDF pattern: x = type (0 texture, 1 triangles, 2 hexagons,
-    // 3 Perlin, 4 Voronoi, 5..9 platonic solids),
+    // 3 Perlin, 4 Voronoi, 5..9 platonic solids, 10..12 sphere/cone/cylinder),
     // y = peak displacement, z = world-unit pattern repeat, w = segment time.
     glm::vec4 patternParams;
     // Dragged segment: xyz = world-space velocity (m/s), w = intensity [0..1].
     glm::vec4 segmentParams;
+    // Shared primitive shape: x = radius, y = height, z = top radius,
+    // w = per-cell variation [0..1]. World units for x..z.
+    glm::vec4 patternShapeParams;
+    // Fixed orientation: xyz = axis, w = mode (0 = stroke velocity, 1 = fixed).
+    glm::vec4 patternOrientationParams;
+    // x = capped-cylinder flag (0/1), yzw reserved.
+    glm::vec4 patternOptionsParams;
 };
-static_assert(sizeof(Material) == 176, "Material must be 176 bytes");
+static_assert(sizeof(Material) == 224, "Material must be 224 bytes");
 static_assert(offsetof(Material, materialFlags) == 0, "materialFlags offset");
 static_assert(offsetof(Material, mappingParams) == 16, "mappingParams offset");
 static_assert(offsetof(Material, specularParams) == 32, "specularParams offset");
@@ -44,3 +51,6 @@ static_assert(offsetof(Material, mappingOrigin) == 112, "mappingOrigin offset");
 static_assert(offsetof(Material, displacementParams) == 128, "displacementParams offset");
 static_assert(offsetof(Material, patternParams) == 144, "patternParams offset");
 static_assert(offsetof(Material, segmentParams) == 160, "segmentParams offset");
+static_assert(offsetof(Material, patternShapeParams) == 176, "patternShapeParams offset");
+static_assert(offsetof(Material, patternOrientationParams) == 192, "patternOrientationParams offset");
+static_assert(offsetof(Material, patternOptionsParams) == 208, "patternOptionsParams offset");

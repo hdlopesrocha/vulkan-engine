@@ -9,6 +9,7 @@
 #include "../sdf/operations/AddSignedDistanceOperation.hpp"
 #include "../brushPainters/SimpleBrush.hpp"
 #include "../textureCoordPainters/TriplanarMappingPainter.hpp"
+#include "../types/SecondarySdfPattern.hpp"
 
 // Focused deterministic scene for secondary-SDF displacement: a neutral slab
 // and two swept directional spheres (triangular and hexagonal patterns). The
@@ -16,6 +17,8 @@
 // the patterns themselves are GPU-only material state.
 class PatternTestLoader : public SceneLoaderCallback {
 public:
+    void setPatternMaterialBase(size_t base) { patternMaterialBase_ = base; }
+
     void loadScene(std::vector<Octree*>& octrees,
                    std::vector<Octree::OctreeNodeDataHandler>& updateHandlers,
                    std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override {
@@ -40,12 +43,12 @@ public:
         static const char* labels[] = {
             "triangles", "hexagons", "perlin", "voronoi",
             "tetrahedron", "cube", "octahedron", "dodecahedron",
-            "icosahedron"
+            "icosahedron", "sphere", "cone", "cylinder"
         };
-        // Nine swept spheres in a 3x3 grid, ordered like the pattern enum.
-        for (int i = 0; i < 9; ++i) {
+        // Twelve swept spheres in a 3x4 grid, ordered like the pattern enum.
+        for (int i = 0; i < secondary_sdf::kCount - 1; ++i) {
             const float x = static_cast<float>(i % 3 - 1) * 150.0f;
-            const float z = static_cast<float>(i / 3 - 1) * 150.0f;
+            const float z = static_cast<float>(i / 3 - 2) * 150.0f;
             Transformation model(glm::vec3(64.0f),
                                  glm::vec3(x, 64.0f, z),
                                  0.0f, 0.0f, 0.0f);
@@ -53,14 +56,18 @@ public:
                 glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f),
                 0.0f, 1.0f, model, tileSize);
             layer.apply(AddSignedDistanceOperation(), trail,
-                        SimpleBrush(44 + i), TriplanarMappingPainter(),
-                        tileSize, simplifier, update, remove);
+                        SimpleBrush(static_cast<int>(patternMaterialBase_) + i),
+                        TriplanarMappingPainter(), tileSize, simplifier,
+                        update, remove);
             std::cout << "\tpattern test: swept sphere " << labels[i] << std::endl;
         }
     }
 
     SceneCameraPose cameraPose() const override {
-        return makeSceneCameraPose(glm::vec3(0.0f, 220.0f, 520.0f),
+        return makeSceneCameraPose(glm::vec3(0.0f, 240.0f, 700.0f),
                                    0.0f, -15.0f, 0.0f);
     }
+
+private:
+    size_t patternMaterialBase_ = 0;
 };

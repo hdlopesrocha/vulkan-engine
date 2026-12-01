@@ -698,6 +698,19 @@ void NunchukPublisher::applyControls(EventManager* em, const Camera& cam, float 
                 glm::vec3 hitPos;
                 if (octree->intersect(ray, hitPos)) {
                     be->translate = hitPos + be->snapTranslation;
+                    // Surface-aligned secondary-SDF orientation: central
+                    // differences of the trilinear field at the aim hit.
+                    const float e = 1.0f;
+                    const glm::vec3 n(
+                        octree->getSdfAt(hitPos + glm::vec3(e, 0, 0)) -
+                            octree->getSdfAt(hitPos - glm::vec3(e, 0, 0)),
+                        octree->getSdfAt(hitPos + glm::vec3(0, e, 0)) -
+                            octree->getSdfAt(hitPos - glm::vec3(0, e, 0)),
+                        octree->getSdfAt(hitPos + glm::vec3(0, 0, e)) -
+                            octree->getSdfAt(hitPos - glm::vec3(0, 0, e)));
+                    if (glm::dot(n, n) > 1.0e-8f) {
+                        be->surfaceNormal = glm::normalize(n);
+                    }
                 }
             }
         }

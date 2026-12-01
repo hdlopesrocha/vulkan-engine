@@ -73,9 +73,22 @@ run_case debug_normals VULKAN_DISPLACEMENT_TEST=1 VULKAN_DISPLACEMENT=1 \
     VULKAN_DISPLACEMENT_AMP=1 VULKAN_DISPLACEMENT_FREQ=2 \
     VULKAN_DEBUG_MODE=54 VULKAN_HIDE_UI=1
 
-# 7c. Secondary SDF displacement: swept directional spheres with triangular
-# and hexagonal scale patterns (GPU-only, no octree storage).
+# 7c. Secondary SDF displacement: the full pattern matrix, including the
+# shared sphere/cone/cylinder primitives (GPU-only, no octree storage).
 run_case secondary_sdf VULKAN_PATTERN_TEST=1
+
+# 7c1. Primitive A/B: larger, truncated, jittered geometry and a fixed world
+# axis. Exercises the shared shape parameters and the fixed-orientation frame.
+run_case secondary_sdf_primitives \
+    VULKAN_PATTERN_TEST=1 VULKAN_PATTERN_RADIUS=24 \
+    VULKAN_PATTERN_HEIGHT=24 VULKAN_PATTERN_TOP_RADIUS=8 \
+    VULKAN_PATTERN_VARIATION=0.5
+run_case secondary_sdf_fixed_axis \
+    VULKAN_PATTERN_TEST=1 VULKAN_PATTERN_AXIS=1,0,0
+# Primitive CSG is sized by radius/height, not the Displace amplitude. This
+# case proves the pattern stays active when the amplitude is zero.
+run_case secondary_sdf_zero_scale \
+    VULKAN_PATTERN_TEST=1 VULKAN_PATTERN_SCALE=0
 
 # 7c2. Secondary SDF CSG modes: union, intersection and subtraction against
 # the primary octree field. All three must remain validation-clean and keep
@@ -102,6 +115,25 @@ for n in positive negative highfreq offset_bounds procedural hard_shadow ao_off 
         exit 1
     fi
 done
+
+# The primitive materials must be present in every pattern scene. The
+# primitive A/B case must also prove that the override path ran.
+for n in secondary_sdf secondary_sdf_primitives secondary_sdf_fixed_axis \
+         secondary_sdf_zero_scale secondary_sdf_union \
+         secondary_sdf_intersection secondary_sdf_subtract; do
+    for primitive in sphere cone cylinder; do
+        if ! grep -q "pattern test: swept sphere ${primitive}" \
+            "logs/run-displacement-${n}.log"; then
+            echo "FAIL: ${primitive} pattern object missing in ${n}" >&2
+            exit 1
+        fi
+    done
+done
+if ! grep -q '\[MyApp\] pattern test overrides applied' \
+    logs/run-displacement-secondary_sdf_primitives.log; then
+    echo "FAIL: primitive override path did not run" >&2
+    exit 1
+fi
 
 echo
 echo "All displacement cases passed (validation-clean)."

@@ -38,6 +38,22 @@ const int RM_SECONDARY_UNION = 1;
 const int RM_SECONDARY_INTERSECTION = 2;
 const int RM_SECONDARY_SUBTRACT = 3;
 
+// Secondary-SDF pattern ids (mirror types/SecondarySdfPattern.hpp).
+const int RM_PATTERN_TEXTURE = 0;
+const int RM_PATTERN_TRIANGLES = 1;
+const int RM_PATTERN_HEXAGONS = 2;
+const int RM_PATTERN_PERLIN = 3;
+const int RM_PATTERN_VORONOI = 4;
+const int RM_PATTERN_TETRAHEDRON = 5;
+const int RM_PATTERN_CUBE = 6;
+const int RM_PATTERN_OCTAHEDRON = 7;
+const int RM_PATTERN_DODECAHEDRON = 8;
+const int RM_PATTERN_ICOSAHEDRON = 9;
+const int RM_PATTERN_SPHERE = 10;
+const int RM_PATTERN_CONE = 11;
+const int RM_PATTERN_CYLINDER = 12;
+const int RM_PATTERN_COUNT = 13;
+
 // Resolved displacement configuration for one material.
 struct RmDisplacement {
     bool enabled;       // a non-zero offset can be produced
@@ -58,6 +74,14 @@ struct RmDisplacement {
     float patternTime;
     vec3 patternVelocity;
     float patternIntensity;
+    // Shared geometric-primitive parameters.
+    float patternRadius;
+    float patternHeight;
+    float patternTopRadius;
+    float patternVariation;
+    vec3 patternAxis;
+    int patternAxisMode; // 0 = stroke velocity, 1 = fixed axis
+    bool patternCaps;
 };
 
 // Resolve the material settings. The legacy branch reproduces the previous
@@ -83,6 +107,13 @@ RmDisplacement rmDisplacementParams(int material) {
     d.patternTime = 0.0;
     d.patternVelocity = vec3(0.0, 1.0, 0.0);
     d.patternIntensity = 1.0;
+    d.patternRadius = 8.0;
+    d.patternHeight = 16.0;
+    d.patternTopRadius = 0.0;
+    d.patternVariation = 0.0;
+    d.patternAxis = vec3(0.0, 1.0, 0.0);
+    d.patternAxisMode = 0;
+    d.patternCaps = true;
     if (material < 0) return d;
 
     MaterialNamed m = materialNamed(materials[material]);
@@ -92,9 +123,16 @@ RmDisplacement rmDisplacementParams(int material) {
     // an independent source (it does not need a height texture amplitude).
     const bool textureConfigured = m.displacementStrength > 0.0 &&
                                    m.displacementAmplitude != 0.0;
+    // Primitive CSG is sized by radius/height, so it can be configured even
+    // when the displacement scale (used only by the Displace mode) is zero.
+    const bool primitiveConfigured =
+        m.displacementPattern >= RM_PATTERN_SPHERE &&
+        m.displacementPattern < RM_PATTERN_COUNT &&
+        (m.displacementPatternRadius > 0.0 || m.displacementPatternHeight > 0.0);
     const bool patternConfigured = m.displacementStrength > 0.0 &&
                                    m.displacementPattern > 0 &&
-                                   m.displacementPatternDisplacement != 0.0;
+                                   (m.displacementPatternDisplacement != 0.0 ||
+                                    primitiveConfigured);
     const bool newConfigured = ubo.displacementEnabled != 0u &&
                                (textureConfigured || patternConfigured);
     if (!newConfigured) {
@@ -114,7 +152,7 @@ RmDisplacement rmDisplacementParams(int material) {
     }
 
     d.strength = clamp(m.displacementStrength, 0.0, 1.0);
-    d.pattern = clamp(m.displacementPattern, 0, 9);
+    d.pattern = clamp(m.displacementPattern, 0, RM_PATTERN_COUNT - 1);
     d.operation = clamp(m.displacementPatternOperation, 0, 3);
     // Pattern 4 in the CSG modes is the animated 3D cell solid; the Displace
     // mode keeps the 2D cellular mask used by the audio-driven capsules.
@@ -125,8 +163,21 @@ RmDisplacement rmDisplacementParams(int material) {
     d.patternTime = m.displacementSegmentTime;
     d.patternVelocity = m.displacementSegmentVelocity;
     d.patternIntensity = clamp(m.displacementSegmentIntensity, 0.0, 1.0);
+    d.patternRadius = max(m.displacementPatternRadius, 0.0);
+    d.patternHeight = max(m.displacementPatternHeight, 0.0);
+    d.patternTopRadius = max(m.displacementPatternTopRadius, 0.0);
+    d.patternVariation = clamp(m.displacementPatternVariation, 0.0, 1.0);
+    d.patternAxis = m.displacementPatternAxis;
+    d.patternAxisMode = m.displacementPatternAxisMode;
+    d.patternCaps = m.displacementPatternCaps;
     if (d.pattern > 0) {
-        d.enabled = abs(d.patternDisplacement) * d.strength * d.patternIntensity > 0.0;
+        // Primitive CSG is sized by radius/height, not the displacement scale;
+        // keep the pattern active even when the latter is zero.
+        const bool primitive = d.pattern >= RM_PATTERN_SPHERE;
+        const bool hasPrimitiveExtent = primitive &&
+            (d.patternRadius > 0.0 || d.patternHeight > 0.0);
+        d.enabled = (abs(d.patternDisplacement) * d.strength * d.patternIntensity > 0.0 ||
+                     (hasPrimitiveExtent && d.strength * d.patternIntensity > 0.0));
         d.amplitude = d.patternDisplacement;
         d.frequency = 1.0;
         d.offset = 0.0;
@@ -134,9 +185,15 @@ RmDisplacement rmDisplacementParams(int material) {
         d.textureIndex = -1;
         // CSG secondary shapes can extend beyond the surface offset. The root
         // AABB / bias use this bound; keep it conservative for both modes.
-        d.maxAbs = (d.operation == RM_SECONDARY_DISPLACE)
-            ? d.bounds
-            : max(d.bounds * 2.0, d.patternRepeat * 0.5);
+        if (d.operation == RM_SECONDARY_DISPLACE) {
+            d.maxAbs = d.bounds;
+        } else if (primitive) {
+            d.maxAbs = max(d.bounds * 2.0,
+                           max(d.patternRepeat * 0.5,
+                               max(d.patternRadius, d.patternHeight * 0.5)));
+        } else {
+            d.maxAbs = max(d.bounds * 2.0, d.patternRepeat * 0.5);
+        }
         return d;
     }
 
@@ -318,40 +375,152 @@ float rmPlatonicSdf(int type, vec3 p) {
     return d - 0.18;
 }
 
+// ── Shared geometric-pattern frame ────────────────────────────────────────
+// Every solid pattern (Platonic and primitive) uses this same cell lattice and
+// orientation frame. The local +Y axis follows the selected stroke/fixed axis;
+// the per-cell spin and variation keep the repeated solids from looking rigid.
+struct RmPatternFrame {
+    vec3 axis;
+    vec3 bitangent;
+    vec3 normal;
+    vec3 cell;
+    vec3 local;
+    float repeat;
+    float age;
+    float intensity;
+};
+
+float rmPatternHash01(vec3 cell, int salt) {
+    ivec3 i = ivec3(cell) + ivec3(salt * 17, salt * 31, salt * 47);
+    return float(sdfHashU(uvec3(i))) * (1.0 / 4294967295.0);
+}
+
+vec3 rmPatternHash3(vec3 cell) {
+    return vec3(rmPatternHash01(cell, 0),
+                rmPatternHash01(cell, 1),
+                rmPatternHash01(cell, 2));
+}
+
+RmPatternFrame rmPatternFrame(RmDisplacement d, vec3 p) {
+    RmPatternFrame f;
+    f.repeat = max(d.patternRepeat, 1.0e-4);
+    f.age = max(ubo.brushPhase - d.patternTime, 0.0);
+    f.intensity = clamp(d.patternIntensity, 0.0, 1.0);
+
+    // Movement-based orientation keeps the historical velocity axis; the fixed
+    // mode lets a cone/cylinder keep a stable axis while the lattice still
+    // animates along the stroke.
+    f.axis = d.patternAxisMode > 0 ? d.patternAxis : d.patternVelocity;
+    if (dot(f.axis, f.axis) < 1.0e-8) f.axis = vec3(0.0, 1.0, 0.0);
+    f.axis = normalize(f.axis);
+    vec3 helper = abs(f.axis.y) < 0.9 ? vec3(0.0, 1.0, 0.0)
+                                      : vec3(1.0, 0.0, 0.0);
+    f.bitangent = normalize(cross(helper, f.axis));
+    f.normal = normalize(cross(f.axis, f.bitangent));
+
+    vec3 q = p / f.repeat +
+             d.patternVelocity *
+                 (f.age * (0.25 + 0.75 * f.intensity) / f.repeat) +
+             vec3(f.age * 0.025);
+    f.cell = floor(q);
+    vec3 local = transpose(mat3(f.bitangent, f.axis, f.normal)) *
+                 (fract(q) - 0.5);
+
+    float phase = float(sdfHashU(uvec3(ivec3(f.cell)))) *
+                  (6.28318530718 / 4294967295.0);
+    float spin = f.age * (0.35 + 0.65 * f.intensity) + phase;
+    float cs = cos(spin), sn = sin(spin);
+    local.xz = mat2(cs, -sn, sn, cs) * local.xz;
+
+    // Primitive-only jitter. The margin keeps the jittered shape inside its
+    // cell, so the single-cell CSG evaluation cannot clip a neighbour.
+    if (d.pattern >= RM_PATTERN_SPHERE && d.patternVariation > 0.001) {
+        float radiusLocal = min(d.patternRadius, f.repeat * 0.49) / f.repeat;
+        float heightLocal = min(d.patternHeight, f.repeat * 0.98) / f.repeat;
+        float extent = max(radiusLocal, heightLocal * 0.5);
+        float margin = max(0.0, 0.5 - extent);
+        vec3 jitter = rmPatternHash3(f.cell) - 0.5;
+        local -= jitter * (2.0 * margin * d.patternVariation * 0.85);
+    }
+
+    f.local = local;
+    return f;
+}
+
 // Platonic pattern field in local cell space. `sd` is negative inside the
 // solid and has a local-cell-unit scale, so multiplying by the world repeat
 // gives a distance-like world field for CSG.
 float rmPlatonicPatternShape(RmDisplacement d, vec3 p, out float sd) {
-    float repeat = max(d.patternRepeat, 1.0e-4);
-    float intensity = clamp(d.patternIntensity, 0.0, 1.0);
-    float age = max(ubo.brushPhase - d.patternTime, 0.0);
-
-    vec3 axis = d.patternVelocity;
-    if (dot(axis, axis) < 1.0e-8) axis = vec3(0.0, 1.0, 0.0);
-    axis = normalize(axis);
-    vec3 helper = abs(axis.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    vec3 bitangent = normalize(cross(helper, axis));
-    vec3 normal = normalize(cross(axis, bitangent));
-
-    // The lattice is advected with the full 3D velocity; intensity also
-    // controls how fast the solids spin.
-    vec3 q = p / repeat + d.patternVelocity * (age * (0.25 + 0.75 * intensity) / repeat)
-             + vec3(age * 0.025);
-    vec3 cell = floor(q);
-    vec3 f = fract(q) - 0.5;
-
-    // Orientation: local +Y follows velocity, then each cell spins around that
-    // axis with a cell-specific phase so the surface has a coherent but varied
-    // rotation field.
-    mat3 frame = mat3(bitangent, axis, normal);
-    vec3 local = transpose(frame) * f;
-    float phase = float(sdfHashU(uvec3(ivec3(cell)))) * (6.28318530718 / 4294967295.0);
-    float spin = (age * (0.35 + 0.65 * intensity) + phase);
-    float cs = cos(spin), sn = sin(spin);
-    local.xz = mat2(cs, -sn, sn, cs) * local.xz;
-
-    sd = rmPlatonicSdf(d.pattern, local);
+    RmPatternFrame f = rmPatternFrame(d, p);
+    sd = rmPlatonicSdf(d.pattern, f.local);
     return smoothstep(0.055, 0.0, sd);
+}
+
+// ── Shared primitive SDFs (sphere / cone / cylinder) ──────────────────────
+// The cone and cylinder share a finite frustum profile. `r0` is the bottom
+// radius, `r1` the top radius (0 = pointed cone), and `h` the height; all are
+// in local cell units and the axis is local +Y. The profile distance is
+// evaluated in the (radial, y) meridional plane, which is exact for a solid of
+// revolution, and the sign comes from the radial/axial inside test.
+float rmSdSegment2(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a;
+    vec2 ba = b - a;
+    float t = clamp(dot(pa, ba) / max(dot(ba, ba), 1.0e-12), 0.0, 1.0);
+    return length(pa - ba * t);
+}
+
+float rmSdFrustumLocal(vec3 p, float r0, float r1, float h) {
+    float halfH = h * 0.5;
+    float radial = length(p.xz);
+    float t = clamp((p.y + halfH) / max(h, 1.0e-6), 0.0, 1.0);
+    float rAt = mix(r0, r1, t);
+    bool inside = p.y >= -halfH && p.y <= halfH && radial <= rAt;
+
+    vec2 w = vec2(radial, p.y);
+    float dLat = rmSdSegment2(w, vec2(r0, -halfH), vec2(r1, halfH));
+    float dBot = rmSdSegment2(w, vec2(0.0, -halfH), vec2(r0, -halfH));
+    float dTop = r1 > 1.0e-5
+        ? rmSdSegment2(w, vec2(0.0, halfH), vec2(r1, halfH))
+        : 1.0e9;
+    float d = min(dLat, min(dBot, dTop));
+    return inside ? -d : d;
+}
+
+// Shared primitive field in local cell units. `openShell` is only used by the
+// displacement mask for an uncapped cylinder; CSG always uses the closed solid
+// because an open boundary has no well-defined signed interior.
+float rmPrimitiveLocalSdf(int type, RmPatternFrame f, RmDisplacement d,
+                          bool openShell) {
+    float scale = 1.0 -
+        0.35 * d.patternVariation * rmPatternHash01(f.cell, 5);
+    float r = clamp(d.patternRadius, 1.0e-4, f.repeat * 0.49) /
+              f.repeat * scale;
+    float h = clamp(d.patternHeight, 1.0e-4, f.repeat * 0.98) /
+              f.repeat * scale;
+    if (type == RM_PATTERN_SPHERE) {
+        return length(f.local) - r;
+    }
+    if (type == RM_PATTERN_CYLINDER && openShell) {
+        // Thin open wall: zero on the lateral surface, no cap disks.
+        float radial = length(f.local.xz);
+        return max(abs(radial - r), max(abs(f.local.y) - h * 0.5, 0.0));
+    }
+    float top = clamp(d.patternTopRadius, 0.0, d.patternRadius) /
+                f.repeat * scale;
+    top = min(top, r);
+    if (type == RM_PATTERN_CONE) {
+        return rmSdFrustumLocal(f.local, r, top, h);
+    }
+    return rmSdFrustumLocal(f.local, r, r, h);
+}
+
+float rmPrimitivePatternShape(RmDisplacement d, vec3 p) {
+    RmPatternFrame f = rmPatternFrame(d, p);
+    const bool openShell = d.pattern == RM_PATTERN_CYLINDER && !d.patternCaps;
+    float sd = rmPrimitiveLocalSdf(d.pattern, f, d, openShell) * f.repeat;
+    // A small world-space edge keeps the relief continuous at octree scale and
+    // avoids a hard step when the primitive is smaller than the raymarch band.
+    return 1.0 - smoothstep(0.0, max(0.35, f.repeat * 0.02), sd);
 }
 
 float rmPlatonicPatternDisplacement(RmDisplacement d, vec3 p) {
@@ -461,19 +630,24 @@ float rmScalePatternShape(RmDisplacement d, vec3 p) {
     return shape * pulse;
 }
 
-// Shape mask [0,1] for any secondary pattern. Platonic solids use their local
-// signed field through rmPlatonicPatternShape instead.
+// Shape mask [0,1] for any secondary pattern. Solid patterns use their local
+// signed field through the shared frame.
 float rmPatternShape(RmDisplacement d, vec3 p) {
-    if (d.pattern >= 5) {
+    if (d.pattern >= RM_PATTERN_SPHERE) return rmPrimitivePatternShape(d, p);
+    if (d.pattern >= RM_PATTERN_TETRAHEDRON) {
         float sd;
         return rmPlatonicPatternShape(d, p, sd);
     }
-    if (d.pattern >= 3) return rmNoisePatternShape(d, p);
+    if (d.pattern >= RM_PATTERN_PERLIN) return rmNoisePatternShape(d, p);
     return rmScalePatternShape(d, p);
 }
 
 float rmPatternDisplacement(RmDisplacement d, vec3 p) {
-    if (d.pattern >= 5) {
+    if (d.pattern >= RM_PATTERN_SPHERE) {
+        return rmPrimitivePatternShape(d, p) * d.patternDisplacement *
+               d.strength * d.patternIntensity;
+    }
+    if (d.pattern >= RM_PATTERN_TETRAHEDRON) {
         return rmPlatonicPatternDisplacement(d, p);
     }
     return rmPatternShape(d, p) * d.patternDisplacement * d.strength *
@@ -547,15 +721,22 @@ float rmSecondarySdf(RmDisplacement d, vec3 p) {
     if (d.voronoiCells) return rmGeometricVoronoiSdf(d, p);
     float scale = max(abs(d.patternDisplacement), 1.0e-4) *
                   max(d.strength, 0.0) * max(d.patternIntensity, 0.0);
-    if (d.pattern >= 5) {
+    if (d.pattern >= RM_PATTERN_SPHERE) {
+        // Radius/height are world units, so the local field is already a
+        // distance once multiplied by the repeat. CSG always uses the closed
+        // solid; the open-shell variant is a displacement relief only.
+        RmPatternFrame f = rmPatternFrame(d, p);
+        return rmPrimitiveLocalSdf(d.pattern, f, d, false) * f.repeat;
+    }
+    if (d.pattern >= RM_PATTERN_TETRAHEDRON) {
         float sd;
         rmPlatonicPatternShape(d, p, sd);
         // Local sd is in cell units; patternDisplacement is the user-facing
         // feature scale (2x maps the largest solid to roughly its diameter).
         return sd * scale * 2.0;
     }
-    float shape = (d.pattern >= 3) ? rmNoisePatternShape(d, p)
-                                   : rmScalePatternShape(d, p);
+    float shape = (d.pattern >= RM_PATTERN_PERLIN) ? rmNoisePatternShape(d, p)
+                                                   : rmScalePatternShape(d, p);
     return (0.5 - shape) * scale;
 }
 
@@ -606,6 +787,15 @@ float rmDisplacementWavelength(RmDisplacement d, vec2 uvScale,
     if (!d.enabled) return 0.0;
     if (d.legacy) {
         return nodeSize / clamp(legacyTessLevels, 1.0, 64.0);
+    }
+    if (d.pattern >= RM_PATTERN_SPHERE) {
+        float feature = max(d.patternRadius, 1.0e-3);
+        if (d.pattern == RM_PATTERN_CONE || d.pattern == RM_PATTERN_CYLINDER) {
+            feature = min(feature, max(d.patternHeight * 0.5, 1.0e-3));
+        }
+        // Variation can shrink the per-cell solid by up to 35%.
+        feature *= (1.0 - 0.35 * d.patternVariation);
+        return max(min(feature * 0.5, d.patternRepeat * 0.10), 1.0e-4);
     }
     if (d.pattern > 0) return max(d.patternRepeat * 0.10, 1.0e-4);
 

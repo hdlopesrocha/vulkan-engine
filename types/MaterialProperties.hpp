@@ -100,8 +100,9 @@ struct MaterialProperties {
     // Alternative to the height texture: a GPU-evaluated scale pattern oriented
     // by the brush segment velocity. 0 = texture path, 1 = triangular scales,
     // 2 = hexagonal scales, 3 = animated Perlin, 4 = animated Voronoi,
-    // 5..9 = tetrahedron/cube/octahedron/dodecahedron/icosahedron reliefs.
-    // The pattern is never stored in the octree.
+    // 5..9 = tetrahedron/cube/octahedron/dodecahedron/icosahedron reliefs,
+    // 10..12 = sphere/cone/cylinder primitives. The pattern is never stored in
+    // the octree.
     int displacementPattern = 0;
     // How the pattern combines with the primary octree SDF. Displace keeps the
     // signed-height behavior; Union/Intersection/Subtraction evaluate the
@@ -117,6 +118,21 @@ struct MaterialProperties {
     float displacementSegmentTime = 0.0f;
     glm::vec3 displacementSegmentVelocity{0.0f, 1.0f, 0.0f};
     float displacementSegmentIntensity = 1.0f;
+    // Shared geometry for the primitive patterns (sphere/cone/cylinder). The
+    // radius/height/topRadius are world units; variation randomises per-cell
+    // position and scale without growing the shape outside its repeat cell.
+    // Old patterns ignore these fields.
+    float displacementPatternRadius = 8.0f;
+    float displacementPatternHeight = 16.0f;
+    float displacementPatternTopRadius = 0.0f; // 0 = pointed cone; cylinder ignores
+    float displacementPatternVariation = 0.0f;
+    // Fixed orientation for axis-aligned primitives. AxisMode 0 follows the
+    // drag velocity (the historical directional behaviour); 1 uses `axis`.
+    glm::vec3 displacementPatternAxis{0.0f, 1.0f, 0.0f};
+    int displacementPatternAxisMode = 0;
+    // Capped finite cylinder ends. The displacement mask and CSG field share
+    // the same lateral distance; capped cylinders are closed solids.
+    bool displacementPatternCaps = true;
     // Pattern 4 (Voronoi) in the CSG modes (Union/Intersection/Subtraction)
     // selects the live 3D cell field: the shader evaluates animated jittered
     // cells, the cells are solid and the borders are the carved gaps. The

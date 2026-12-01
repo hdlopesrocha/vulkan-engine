@@ -32,6 +32,14 @@ static Material toGPU(const MaterialProperties &m) {
         m.displacementPatternRepeat, m.displacementSegmentTime);
     out.segmentParams = glm::vec4(m.displacementSegmentVelocity,
                                   m.displacementSegmentIntensity);
+    out.patternShapeParams = glm::vec4(
+        m.displacementPatternRadius, m.displacementPatternHeight,
+        m.displacementPatternTopRadius, m.displacementPatternVariation);
+    out.patternOrientationParams = glm::vec4(
+        m.displacementPatternAxis,
+        static_cast<float>(m.displacementPatternAxisMode));
+    out.patternOptionsParams = glm::vec4(
+        m.displacementPatternCaps ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
     // The reserved tessLevelParams.w carries the displacement clamp bound.
     out.tessLevelParams.w = m.displacementBounds;
     return out;

@@ -5,6 +5,8 @@
 #include <iostream>
 #include <utility>
 
+#include "../types/SecondarySdfPattern.hpp"
+
 namespace scene {
 
 SceneMaterialController::SceneMaterialController(
@@ -13,8 +15,8 @@ SceneMaterialController::SceneMaterialController(
 
 void SceneMaterialController::configurePatterns(bool musicScene) {
     if (materials_.empty()) return;
-    if (patternBase_ + 9 > materials_.size()) return;
-    for (int i = 0; i < 9; ++i) {
+    if (patternBase_ + secondary_sdf::kCount - 1 > materials_.size()) return;
+    for (int i = 0; i < secondary_sdf::kCount - 1; ++i) {
         const size_t index = patternBase_ + static_cast<size_t>(i);
         MaterialProperties& mat = materials_[index];
         mat.mappingMode = true;
@@ -27,6 +29,13 @@ void SceneMaterialController::configurePatterns(bool musicScene) {
         mat.voronoiGeometric = (i == 3) && !musicScene;
         mat.displacementPatternRepeat = 48.0f;
         mat.displacementSegmentTime = 0.0f;
+        mat.displacementPatternRadius = 16.0f;
+        mat.displacementPatternHeight = 36.0f;
+        mat.displacementPatternTopRadius = 0.0f;
+        mat.displacementPatternVariation = 0.15f;
+        mat.displacementPatternAxis = glm::vec3(0.0f, 1.0f, 0.0f);
+        mat.displacementPatternAxisMode = 0;
+        mat.displacementPatternCaps = true;
         mat.reflectionStrength = 0.05f;
         if (musicScene) {
             // Horizontal capsules: the secondary SDF axis follows the capsule

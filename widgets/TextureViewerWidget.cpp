@@ -7,7 +7,9 @@
 #include "components/ColumnLayout.hpp"
 #include "components/MaterialEditor.hpp"
 #include "components/ScrollablePicker.hpp"
+#include "components/SecondarySdfControls.hpp"
 #include "../services/VideoTextureService.hpp"
+#include "../types/SecondarySdfPattern.hpp"
 
 namespace {
 constexpr float kPreviewSize = 256.0f;
@@ -326,14 +328,10 @@ void TextureViewer::render() {
                 materialDirty = true;
             }
             if (mat.displacementStrength > 0.0f) {
-                static const char* patternNames[] = {
-                    "Texture", "Triangular Scales", "Hexagonal Scales",
-                    "Perlin Noise", "Voronoi Cells", "Tetrahedron",
-                    "Cube", "Octahedron", "Dodecahedron", "Icosahedron"
-                };
-                int source = std::clamp(mat.displacementPattern, 0, 9);
-                if (ImGui::Combo("Displacement Source", &source, patternNames,
-                                 IM_ARRAYSIZE(patternNames))) {
+                int source = std::clamp(mat.displacementPattern, 0,
+                                        secondary_sdf::kCount - 1);
+                if (ImGui::Combo("Displacement Source", &source,
+                                 secondary_sdf::kNames, secondary_sdf::kCount)) {
                     mat.displacementPattern = source;
                     mat.voronoiGeometric = (source == 4);
                     if (source > 0 && mat.displacementPatternDisplacement == 0.0f)
@@ -401,6 +399,16 @@ void TextureViewer::render() {
                                 "World-unit size of one scale cell. Larger values create fewer, larger scales.",
                                 ImGuiSliderFlags_Logarithmic)) materialDirty = true;
                     }
+                    materialDirty |= SecondarySdfControls::drawPrimitiveGeometry(
+                        mat.displacementPattern, "materialPrimitive",
+                        &mat.displacementPatternRadius,
+                        &mat.displacementPatternHeight,
+                        &mat.displacementPatternTopRadius,
+                        &mat.displacementPatternVariation,
+                        &mat.displacementPatternCaps,
+                        &mat.displacementPatternAxis,
+                        &mat.displacementPatternAxisMode,
+                        /*allowBrushAxis=*/false);
                     ImGui::TextDisabled("Segment: t %.3f s  |v| %.2f m/s  intensity %.2f",
                                         mat.displacementSegmentTime,
                                         glm::length(mat.displacementSegmentVelocity),

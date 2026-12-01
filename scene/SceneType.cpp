@@ -117,8 +117,10 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
     registry.add(SceneType{
         kPatternTestType,
         "Pattern Test",
-        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<PatternTestLoader>();
+        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
+            auto loader = std::make_unique<PatternTestLoader>();
+            loader->setPatternMaterialBase(options.patternMaterialBase);
+            return loader;
         },
         [](const LoadOptions&) {
             PatternTestLoader loader;

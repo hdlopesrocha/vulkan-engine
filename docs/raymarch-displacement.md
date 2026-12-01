@@ -62,16 +62,23 @@ is enabled independently per material by a non-zero
 | Offset | `displacementOffset` | Normalized height bias (+0.5 raises the neutral surface by half the amplitude) |
 | Bounds | `displacementBounds` | Optional clamp on `|h|` in world units (0 = `|amplitude| * strength`) |
 | Texture | `displacementTexture` | Height layer used for displacement (-1 = the material's own layer, otherwise resolved through the brush map) |
-| Pattern | `displacementPattern` | 0 = texture, 1 = triangles, 2 = hexagons, 3 = Perlin, 4 = Voronoi, 5..9 = platonic solids |
+| Pattern | `displacementPattern` | 0 = texture, 1 = triangles, 2 = hexagons, 3 = Perlin, 4 = Voronoi, 5..9 = Platonic solids, 10 = sphere, 11 = cone, 12 = cylinder |
 | Pattern operation | `displacementPatternOperation` | `Displace` (surface offset) or `Union` / `Intersection` / `Subtraction` against the primary octree SDF |
-| Pattern scale | `displacementPatternDisplacement` | Peak world-unit scale displacement / secondary-SDF feature scale (Voronoi: the carved border gap) |
-| Pattern repeat | `displacementPatternRepeat` | World-unit size of one scale cell |
+| Pattern scale | `displacementPatternDisplacement` | Peak world-unit scale displacement / secondary-SDF feature scale (Voronoi: the carved border gap); in Displace mode it is the peak surface offset |
+| Pattern repeat | `displacementPatternRepeat` | World-unit size of one pattern cell |
+| Primitive radius | `displacementPatternRadius` | Sphere radius, or cone/cylinder base radius (world units) |
+| Primitive height | `displacementPatternHeight` | Finite cone/cylinder height along the pattern axis (world units) |
+| Primitive top radius | `displacementPatternTopRadius` | 0 = pointed cone; positive = truncated cone; ignored by cylinder/sphere |
+| Primitive variation | `displacementPatternVariation` | Per-cell jitter and size variation [0..1] |
+| Primitive axis | `displacementPatternAxis`, `displacementPatternAxisMode` | Fixed world axis, or mode 0 = follow the segment velocity |
+| Primitive caps | `displacementPatternCaps` | Open lateral wall for the Displace cylinder mask; CSG keeps a closed solid |
 | Segment | `displacementSegmentTime/Velocity/Intensity` | Last dragged brush segment; orientation, animation phase and intensity |
 
-The packed `Material` carries `displacementParams`, `patternParams` and
-`segmentParams` and is 176 bytes. Two previously reserved floats carry the
-texture bounds clamp and texture index. A material with
-`displacementStrength == 0` (the default) behaves exactly as before.
+The packed `Material` carries `displacementParams`, `patternParams`,
+`segmentParams` and the three primitive parameter vectors, and is 224 bytes.
+Two previously reserved floats carry the texture bounds clamp and texture
+index. A material with `displacementStrength == 0` (the default) behaves
+exactly as before.
 
 ## 2. Conservative marching
 
@@ -208,11 +215,17 @@ octree. A material selects it with `displacementPattern`:
   same cylindrical frame, advected by velocity and time.
 * **Platonic solids** — tetrahedron, cube, octahedron, dodecahedron and
   icosahedron reliefs, one per pattern cell. Each cell spins around the
-  velocity axis with a cell-specific phase while the lattice itself is
+  pattern axis with a cell-specific phase while the lattice itself is
   advected by velocity and time.
+* **Sphere / cone / cylinder** — the shared geometric-primitive path. A
+  sphere is one radius; a cone/cylinder is a finite frustum with radius,
+  height, optional truncated top radius and optional cylinder caps. Per-cell
+  variation jitters the position and shrinks the size while keeping the solid
+  inside its repeat cell. The primitive axis is either the stroke velocity, a
+  fixed world axis, or the Aim surface normal (resolved on the CPU).
 
-The pattern is evaluated in a cylindrical frame around the brush segment
-velocity:
+The mask patterns (triangles, hexagons, Perlin, Voronoi) use a cylindrical
+frame around the brush segment velocity:
 `u = dot(p, axis)`, `v = angle(p - axis * dot(p, axis)) * radius`. Using a
 stable world-frame cylinder instead of a per-sample tangent frame is what
 keeps the scalar field continuous across octree cells. `u` animates from
@@ -220,6 +233,16 @@ keeps the scalar field continuous across octree cells. `u` animates from
 stay cell-sized around the trail. The pattern height is multiplied by
 `displacementPatternDisplacement`, `displacementStrength` and the segment
 intensity, then clamped to the same conservative bound used by the march.
+
+The solid patterns (Platonic and the new primitives) share one world-space
+cell lattice and orientation frame. Local `+Y` follows the selected axis, the
+lattice is advected by velocity/time, and each cell has a stable hash phase.
+Sphere/cone/cylinder evaluate a true local signed distance and multiply it by
+the repeat to obtain a world-space field, so the CSG step remains
+mathematically consistent. The radius/height are clamped to fit inside one
+cell (0.49/0.98 of the repeat); variation only shrinks the solid and its
+jitter is bounded by the remaining cell margin, so no neighbour-cell search is
+required.
 
 `displacementPatternOperation` selects how the secondary field combines with
 the primary octree SDF:
@@ -230,27 +253,30 @@ the primary octree SDF:
 - **Intersection** — `F = max(d_primary, d_secondary)`.
 - **Subtraction** — `F = max(d_primary, -d_secondary)`.
 
-The CSG modes use the pattern's signed field (platonic solids use their local
-cell distance; mask patterns become a signed relief scaled by the pattern
-displacement). Both the raymarch and its inherited-LOD shadow ray evaluate the
-same combined field, so the visible surface and its shadow agree. CSG hits use
-a finite-difference gradient of the combined field for the shading normal.
+The CSG modes use the pattern's signed field (Platonic solids use their local
+cell distance; primitives use their world-space distance; mask patterns become
+a signed relief scaled by the pattern displacement). Both the raymarch and its
+inherited-LOD shadow ray evaluate the same combined field, so the visible
+surface and its shadow agree. CSG hits use a finite-difference gradient of the
+combined field for the shading normal.
 
 `BrushEntry` carries the authoring fields and the last segment
-`(secondarySdfSegmentTime, secondarySdfVelocity, secondarySdfIntensity)`.
-Keyboard and gamepad brush translation compute velocity as
-`worldDelta / deltaTime`; gamepad intensity is the normalized stick/trigger
-magnitude, keyboard intensity is 1. Defaults are `(0, +Y, 1)` and can be edited
-in the Brush 3D widget. Applying the brush synchronizes the fields into the
-material's packed GPU block; selecting a different brush does not retroactively
-change an already-painted material until it is applied.
+`(secondarySdfSegmentTime, secondarySdfVelocity, secondarySdfIntensity)`, plus
+the shared primitive radius/height/top radius/variation/axis/caps. Keyboard and
+gamepad brush translation compute velocity as `worldDelta / deltaTime`;
+gamepad intensity is the normalized stick/trigger magnitude, keyboard
+intensity is 1. Defaults are `(0, +Y, 1)` and can be edited in the Brush 3D
+widget. Applying the brush synchronizes the fields into the material's packed
+GPU block; selecting a different brush does not retroactively change an
+already-painted material until it is applied.
 
 The catalogue contains `SweptDirectionalSphereTriangles` and
 `SweptDirectionalSphereHexagons`: a tapered capsule from zero radius to the
-usual test-object radius, painted with dedicated pattern materials 38/39. The focused
-`VULKAN_PATTERN_TEST=1` scene uses the same two swept spheres over a slab and
-shows the patterns clearly in debug view 52. All nine patterns, including the
-animated Voronoi cells, are GPU-only: the octree stores just the swept sphere.
+usual test-object radius, painted with dedicated pattern materials 38/39. The
+focused `VULKAN_PATTERN_TEST=1` scene uses twelve swept spheres over a slab,
+covering all patterns including sphere, cone and cylinder, and the live
+animated Voronoi cells, and shows the patterns clearly in debug view 52. All
+patterns are GPU-only: the octree stores just the swept-sphere primary.
 
 ## 4. Normals
 

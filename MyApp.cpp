@@ -111,6 +111,7 @@
 #include "space/UniqueChangeCollector.hpp"
 #include "space/OctreeFile.hpp"
 #include "types/BootStage.hpp"
+#include "types/SecondarySdfPattern.hpp"
 #include "types/Settings.hpp"
 #include "types/WaterSettings.hpp"
 #include "utils/GraphicsSettingsCommand.hpp"
@@ -819,11 +820,12 @@ public:
         // material arrays. MainSceneLoader's cubes paint with these slots.
         const size_t kVideoMaterialCount = 4;
         const size_t kExtraMaterialCount = kVideoMaterialCount + 1;
-        // Nine dedicated secondary-SDF pattern materials (two scale patterns,
-        // Perlin, Voronoi and five platonic solids) for the catalogue/test
-        // scenes. They are real Texture materials whose brush-map entry points
-        // them at a valid base layer.
-        const size_t kPatternMaterialCount = 9;
+        // Twelve dedicated secondary-SDF pattern materials (two scale
+        // patterns, Perlin, Voronoi, five Platonic solids and the shared
+        // sphere/cone/cylinder primitives) for the catalogue/test scenes. They
+        // are real Texture materials whose brush-map entry points them at a
+        // valid base layer.
+        const size_t kPatternMaterialCount = secondary_sdf::kCount - 1;
         size_t materialCount = static_cast<size_t>(loadedTextureLayers) + 1 +
                                kExtraMaterialCount + kPatternMaterialCount;
         // Same per-layer overrides the Blender exporter publishes.
@@ -845,6 +847,41 @@ public:
             const float v = std::clamp(static_cast<float>(std::atof(env)), 0.0f, 1.0f);
             for (MaterialProperties& m : materials)
                 if (m.displacementPattern > 0) m.displacementSegmentIntensity = v;
+        }
+        if (const char* env = std::getenv("VULKAN_PATTERN_RADIUS")) {
+            const float v = std::max(0.01f, static_cast<float>(std::atof(env)));
+            for (MaterialProperties& m : materials)
+                if (secondary_sdf::isPrimitive(m.displacementPattern))
+                    m.displacementPatternRadius = v;
+        }
+        if (const char* env = std::getenv("VULKAN_PATTERN_HEIGHT")) {
+            const float v = std::max(0.01f, static_cast<float>(std::atof(env)));
+            for (MaterialProperties& m : materials)
+                if (secondary_sdf::isPrimitive(m.displacementPattern))
+                    m.displacementPatternHeight = v;
+        }
+        if (const char* env = std::getenv("VULKAN_PATTERN_TOP_RADIUS")) {
+            const float v = std::max(0.0f, static_cast<float>(std::atof(env)));
+            for (MaterialProperties& m : materials)
+                if (secondary_sdf::isPrimitive(m.displacementPattern))
+                    m.displacementPatternTopRadius = v;
+        }
+        if (const char* env = std::getenv("VULKAN_PATTERN_VARIATION")) {
+            const float v = std::clamp(static_cast<float>(std::atof(env)), 0.0f, 1.0f);
+            for (MaterialProperties& m : materials)
+                if (secondary_sdf::isPrimitive(m.displacementPattern))
+                    m.displacementPatternVariation = v;
+        }
+        if (const char* env = std::getenv("VULKAN_PATTERN_AXIS")) {
+            float x = 0.0f, y = 1.0f, z = 0.0f;
+            if (std::sscanf(env, "%f,%f,%f", &x, &y, &z) == 3 &&
+                (x * x + y * y + z * z) > 1.0e-8f) {
+                for (MaterialProperties& m : materials) {
+                    if (!secondary_sdf::isPrimitive(m.displacementPattern)) continue;
+                    m.displacementPatternAxis = glm::normalize(glm::vec3(x, y, z));
+                    m.displacementPatternAxisMode = 1;
+                }
+            }
         }
 
         for (size_t i = static_cast<size_t>(loadedTextureLayers) + 1;
@@ -1916,6 +1953,10 @@ public:
     void selectTestShape(TestShape shape);
     bool gpuBusy() const override;
     void configureSecondaryPatternMaterials(bool musicScene);
+    // Headless-only A/B overrides for the secondary-SDF pattern materials.
+    // Applied after configurePatterns so the scripted scene defaults cannot
+    // overwrite the environment's geometry/operation choices.
+    void applyPatternTestOverrides();
     // MusicScene: push the current analysis frame into the nine secondary-SDF
     // pattern materials (CPU-side; the shader only reads the material fields).
     void applyMusicSceneAudio();
@@ -2460,7 +2501,14 @@ public:
             const bool pattern = m.displacementPattern > 0;
             const float amplitude = pattern ? m.displacementPatternDisplacement
                                             : m.displacementAmplitude;
-            if (m.displacementStrength > 0.0f && amplitude != 0.0f) {
+            // Primitive CSG is sized by radius/height, so it is configured even
+            // when the Displace-mode amplitude is zero.
+            const bool primitive = secondary_sdf::isPrimitive(m.displacementPattern);
+            const bool primitiveConfigured =
+                primitive && (m.displacementPatternRadius > 0.0f ||
+                              m.displacementPatternHeight > 0.0f);
+            if (m.displacementStrength > 0.0f &&
+                (amplitude != 0.0f || primitiveConfigured)) {
                 anyMaterialDisplacement = true;
                 float bound;
                 if (pattern) {
@@ -2472,6 +2520,12 @@ public:
                         // offset; keep the root rejection box conservative.
                         bound = std::max(bound * 2.0f,
                                          m.displacementPatternRepeat * 0.5f);
+                        if (primitive) {
+                            bound = std::max(
+                                bound,
+                                std::max(m.displacementPatternRadius,
+                                         m.displacementPatternHeight * 0.5f));
+                        }
                     }
                 } else {
                     float nmax = std::max(std::abs(-0.5f + m.displacementOffset),
@@ -5191,13 +5245,22 @@ void MyApp::syncBrushMaterialDisplacement(const BrushEntry& entry) {
 
     MaterialProperties& mat = materials[idx];
     const int pattern = entry.useSecondarySdf
-        ? std::clamp(entry.secondarySdfType, 0, 9) : 0;
+        ? std::clamp(entry.secondarySdfType, 0, secondary_sdf::kCount - 1) : 0;
     const float displacement = pattern > 0 ? entry.secondarySdfDisplacement : 0.0f;
     const float repeat = std::max(entry.secondarySdfRepeat, 1.0e-3f);
     const float intensity = std::clamp(entry.secondarySdfIntensity, 0.0f, 1.0f);
     const glm::vec3 velocity = entry.secondarySdfVelocity;
     const SecondarySdfOperation operation = entry.useSecondarySdf
         ? entry.secondarySdfOperation : SecondarySdfOperation::Displace;
+    glm::vec3 patternAxis = entry.secondarySdfAxis;
+    if (entry.secondarySdfAxisMode == 2) {
+        patternAxis = entry.surfaceNormal;
+    }
+    if (glm::dot(patternAxis, patternAxis) <= 1.0e-8f) {
+        patternAxis = glm::vec3(0.0f, 1.0f, 0.0f);
+    }
+    patternAxis = glm::normalize(patternAxis);
+    const int patternAxisMode = entry.secondarySdfAxisMode == 0 ? 0 : 1;
 
     const bool changed =
         mat.displacementPattern != pattern ||
@@ -5207,7 +5270,14 @@ void MyApp::syncBrushMaterialDisplacement(const BrushEntry& entry) {
         mat.displacementPatternRepeat != repeat ||
         mat.displacementSegmentTime != entry.secondarySdfSegmentTime ||
         mat.displacementSegmentVelocity != velocity ||
-        mat.displacementSegmentIntensity != intensity;
+        mat.displacementSegmentIntensity != intensity ||
+        mat.displacementPatternRadius != entry.secondarySdfRadius ||
+        mat.displacementPatternHeight != entry.secondarySdfHeight ||
+        mat.displacementPatternTopRadius != entry.secondarySdfTopRadius ||
+        mat.displacementPatternVariation != entry.secondarySdfVariation ||
+        mat.displacementPatternAxis != patternAxis ||
+        mat.displacementPatternAxisMode != patternAxisMode ||
+        mat.displacementPatternCaps != entry.secondarySdfCaps;
     if (!changed) return;
 
     mat.displacementPattern = pattern;
@@ -5218,6 +5288,13 @@ void MyApp::syncBrushMaterialDisplacement(const BrushEntry& entry) {
     mat.displacementSegmentTime = entry.secondarySdfSegmentTime;
     mat.displacementSegmentVelocity = velocity;
     mat.displacementSegmentIntensity = intensity;
+    mat.displacementPatternRadius = entry.secondarySdfRadius;
+    mat.displacementPatternHeight = entry.secondarySdfHeight;
+    mat.displacementPatternTopRadius = entry.secondarySdfTopRadius;
+    mat.displacementPatternVariation = entry.secondarySdfVariation;
+    mat.displacementPatternAxis = patternAxis;
+    mat.displacementPatternAxisMode = patternAxisMode;
+    mat.displacementPatternCaps = entry.secondarySdfCaps;
     if (pattern > 0 && mat.displacementStrength <= 0.0f)
         mat.displacementStrength = 1.0f;
     materialManager.update(idx, mat, this);
@@ -6583,6 +6660,90 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
 
 void MyApp::configureSecondaryPatternMaterials(bool musicScene) {
     if (sceneMaterials_) sceneMaterials_->configurePatterns(musicScene);
+    applyPatternTestOverrides();
+}
+
+void MyApp::applyPatternTestOverrides() {
+    const size_t count = static_cast<size_t>(secondary_sdf::kCount - 1);
+    if (patternMaterialBase_ + count > materials.size()) return;
+
+    auto envFloat = [](const char* name, float fallback) {
+        if (const char* v = std::getenv(name))
+            return static_cast<float>(std::atof(v));
+        return fallback;
+    };
+    const bool hasScale = std::getenv("VULKAN_PATTERN_SCALE") != nullptr;
+    const bool hasRepeat = std::getenv("VULKAN_PATTERN_REPEAT") != nullptr;
+    const bool hasIntensity = std::getenv("VULKAN_PATTERN_INTENSITY") != nullptr;
+    const bool hasRadius = std::getenv("VULKAN_PATTERN_RADIUS") != nullptr;
+    const bool hasHeight = std::getenv("VULKAN_PATTERN_HEIGHT") != nullptr;
+    const bool hasTop = std::getenv("VULKAN_PATTERN_TOP_RADIUS") != nullptr;
+    const bool hasVariation = std::getenv("VULKAN_PATTERN_VARIATION") != nullptr;
+    const char* axisEnv = std::getenv("VULKAN_PATTERN_AXIS");
+    const char* opEnv = std::getenv("VULKAN_SECONDARY_SDF_OP");
+    const bool disableNewPrimitives =
+        std::getenv("VULKAN_PATTERN_DISABLE_NEW") != nullptr;
+    if (!hasScale && !hasRepeat && !hasIntensity && !hasRadius && !hasHeight &&
+        !hasTop && !hasVariation && axisEnv == nullptr && opEnv == nullptr &&
+        !disableNewPrimitives) {
+        return;
+    }
+
+    glm::vec3 axis(0.0f, 1.0f, 0.0f);
+    bool axisValid = false;
+    if (axisEnv) {
+        float x = 0.0f, y = 1.0f, z = 0.0f;
+        if (std::sscanf(axisEnv, "%f,%f,%f", &x, &y, &z) == 3 &&
+            (x * x + y * y + z * z) > 1.0e-8f) {
+            axis = glm::normalize(glm::vec3(x, y, z));
+            axisValid = true;
+        }
+    }
+    const int operation = opEnv ? std::clamp(std::atoi(opEnv), 0, 3) : -1;
+
+    for (size_t i = 0; i < count; ++i) {
+        const size_t index = patternMaterialBase_ + i;
+        MaterialProperties& m = materials[index];
+        if (disableNewPrimitives &&
+            i >= static_cast<size_t>(secondary_sdf::kSphere - 1)) {
+            m.displacementPattern = secondary_sdf::kTexture;
+            m.displacementStrength = 0.0f;
+        }
+        if (hasScale)
+            m.displacementPatternDisplacement =
+                std::max(0.0f, envFloat("VULKAN_PATTERN_SCALE", 4.0f));
+        if (hasRepeat)
+            m.displacementPatternRepeat =
+                std::max(0.01f, envFloat("VULKAN_PATTERN_REPEAT", 48.0f));
+        if (hasIntensity)
+            m.displacementSegmentIntensity = std::clamp(
+                envFloat("VULKAN_PATTERN_INTENSITY", 1.0f), 0.0f, 1.0f);
+        if (secondary_sdf::isPrimitive(m.displacementPattern)) {
+            if (hasRadius)
+                m.displacementPatternRadius =
+                    std::max(0.01f, envFloat("VULKAN_PATTERN_RADIUS", 16.0f));
+            if (hasHeight)
+                m.displacementPatternHeight =
+                    std::max(0.01f, envFloat("VULKAN_PATTERN_HEIGHT", 36.0f));
+            if (hasTop)
+                m.displacementPatternTopRadius =
+                    std::max(0.0f, envFloat("VULKAN_PATTERN_TOP_RADIUS", 0.0f));
+            if (hasVariation)
+                m.displacementPatternVariation = std::clamp(
+                    envFloat("VULKAN_PATTERN_VARIATION", 0.15f), 0.0f, 1.0f);
+            if (axisValid) {
+                m.displacementPatternAxis = axis;
+                m.displacementPatternAxisMode = 1;
+            }
+        }
+        if (operation >= 0) {
+            m.displacementPatternOperation =
+                static_cast<SecondarySdfOperation>(operation);
+        }
+        materialManager.update(index, m, this);
+    }
+    std::cout << "[MyApp] pattern test overrides applied to " << count
+              << " materials\n";
 }
 
 void MyApp::applyMusicSceneAudio() {

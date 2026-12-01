@@ -19,11 +19,18 @@ struct Material {
     // z = normalized height offset, w = strength [0..1].
     vec4 displacementParams;
     // Secondary SDF pattern: x = type (0 texture, 1 triangles, 2 hexagons,
-    // 3 Perlin, 4 Voronoi, 5..9 platonic solids),
+    // 3 Perlin, 4 Voronoi, 5..9 platonic solids, 10..12 sphere/cone/cylinder),
     // y = peak displacement, z = world-unit repeat, w = segment time.
     vec4 patternParams;
     // Dragged segment: xyz = world-space velocity (m/s), w = intensity [0..1].
     vec4 segmentParams;
+    // Shared primitive shape: x = radius, y = height, z = top radius,
+    // w = per-cell variation [0..1]. World units for x..z.
+    vec4 patternShapeParams;
+    // Fixed orientation: xyz = axis, w = mode (0 = stroke velocity, 1 = fixed).
+    vec4 patternOrientationParams;
+    // x = capped-cylinder flag (0/1), yzw reserved.
+    vec4 patternOptionsParams;
 };
 
 #endif // MATERIAL_GLSL

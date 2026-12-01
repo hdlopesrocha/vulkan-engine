@@ -54,6 +54,14 @@ struct MaterialNamed {
     float displacementSegmentTime;
     vec3 displacementSegmentVelocity;
     float displacementSegmentIntensity;
+    // Shared geometric-primitive parameters (sphere/cone/cylinder).
+    float displacementPatternRadius;
+    float displacementPatternHeight;
+    float displacementPatternTopRadius;
+    float displacementPatternVariation;
+    vec3 displacementPatternAxis;
+    int displacementPatternAxisMode;
+    bool displacementPatternCaps;
 };
 
 #endif // MATERIAL_NAMED_GLSL

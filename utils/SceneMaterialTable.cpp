@@ -2,6 +2,8 @@
 
 #include <iostream>
 
+#include "../types/SecondarySdfPattern.hpp"
+
 std::vector<SceneTextureTriple> sceneTextureTriples() {
     return {
         { "textures/Wall_Stone_010/COLOR.jpg", "textures/Wall_Stone_010/NORMAL.jpg", "textures/Wall_Stone_010/HEIGHT.jpg", "textures/Wall_Stone_010/ROUGH.jpg", "textures/Wall_Stone_010/OCC.jpg" },
@@ -152,11 +154,19 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount) {
             // intersection against the primary swept-sphere SDF. Voronoi uses a
             // wider border gap so the carved cell gaps read clearly.
             mat.displacementPatternOperation = SecondarySdfOperation::Intersection;
-            mat.displacementPatternDisplacement = (type == 4) ? 8.0f : 4.0f;
+            mat.displacementPatternDisplacement =
+                (type == secondary_sdf::kVoronoi) ? 8.0f : 4.0f;
             mat.displacementPatternRepeat = 48.0f;
             mat.displacementSegmentTime = 0.0f;
             mat.displacementSegmentVelocity = glm::vec3(0.0f, 48.0f, 0.0f);
             mat.displacementSegmentIntensity = 1.0f;
+            mat.displacementPatternRadius = 16.0f;
+            mat.displacementPatternHeight = 36.0f;
+            mat.displacementPatternTopRadius = type == secondary_sdf::kCone ? 0.0f : 16.0f;
+            mat.displacementPatternVariation = 0.15f;
+            mat.displacementPatternAxis = glm::vec3(0.0f, 1.0f, 0.0f);
+            mat.displacementPatternAxisMode = 0;
+            mat.displacementPatternCaps = true;
             mat.displacementStrength = 1.0f;
             mat.mappingMode = true;
             mat.textureIndex = 6; // neutral linoleum: pattern relief is readable
@@ -165,15 +175,18 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount) {
                       << " secondary SDF: " << label
                       << " (intersection)" << std::endl;
         };
-        setPattern(44u, 1, "triangular scales");
-        setPattern(45u, 2, "hexagonal scales");
-        setPattern(46u, 3, "perlin noise");
-        setPattern(47u, 4, "voronoi cells");
-        setPattern(48u, 5, "tetrahedron");
-        setPattern(49u, 6, "cube");
-        setPattern(50u, 7, "octahedron");
-        setPattern(51u, 8, "dodecahedron");
-        setPattern(52u, 9, "icosahedron");
+        setPattern(44u, secondary_sdf::kTriangles, "triangular scales");
+        setPattern(45u, secondary_sdf::kHexagons, "hexagonal scales");
+        setPattern(46u, secondary_sdf::kPerlin, "perlin noise");
+        setPattern(47u, secondary_sdf::kVoronoi, "voronoi cells");
+        setPattern(48u, secondary_sdf::kTetrahedron, "tetrahedron");
+        setPattern(49u, secondary_sdf::kCube, "cube");
+        setPattern(50u, secondary_sdf::kOctahedron, "octahedron");
+        setPattern(51u, secondary_sdf::kDodecahedron, "dodecahedron");
+        setPattern(52u, secondary_sdf::kIcosahedron, "icosahedron");
+        setPattern(53u, secondary_sdf::kSphere, "sphere");
+        setPattern(54u, secondary_sdf::kCone, "cone");
+        setPattern(55u, secondary_sdf::kCylinder, "cylinder");
     }
 
     // The rock biome seam layers must displace like the rock sources they

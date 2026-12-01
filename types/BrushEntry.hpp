@@ -30,6 +30,9 @@ struct BrushEntry {
     glm::quat rot = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
     // Offset accumulated by nunchuk in Aim (snap-to-geometry) mode
     glm::vec3 snapTranslation = glm::vec3(0.0f);
+    // Surface normal captured by the Aim raycast. Secondary-SDF primitives can
+    // use it as a surface-aligned axis.
+    glm::vec3 surfaceNormal = glm::vec3(0.0f, 1.0f, 0.0f);
     // Octree min size
     float minSize = 30.0f;
     // Optional SDF effect
@@ -64,7 +67,8 @@ struct BrushEntry {
     // surface. The secondary SDF is never stored in the octree: it is
     // evaluated in the raymarcher (and its shadow/AO traces) from the packed
     // material state.
-    // 0 = texture, 1 = triangles, 2 = hexagons, 3 = Perlin, 4 = Voronoi, 5..9 = platonic solids.
+    // 0 = texture, 1 = triangles, 2 = hexagons, 3 = Perlin, 4 = Voronoi,
+    // 5..9 = platonic solids, 10..12 = sphere/cone/cylinder primitives.
     bool useSecondarySdf = false;
     int secondarySdfType = 1;
     // Displace folds the pattern into the surface; Union/Intersection/
@@ -80,6 +84,18 @@ struct BrushEntry {
     float secondarySdfSegmentTime = 0.0f;
     glm::vec3 secondarySdfVelocity = glm::vec3(0.0f, 1.0f, 0.0f);
     float secondarySdfIntensity = 1.0f;
+
+    // Shared geometry for the sphere/cone/cylinder patterns. Radii and height
+    // are world units; `axisMode` is 0 = stroke velocity, 1 = fixed axis,
+    // 2 = Aim surface normal. The CPU resolves mode 2 when syncing the
+    // material.
+    float secondarySdfRadius = 8.0f;
+    float secondarySdfHeight = 16.0f;
+    float secondarySdfTopRadius = 0.0f;
+    float secondarySdfVariation = 0.0f;
+    glm::vec3 secondarySdfAxis = glm::vec3(0.0f, 1.0f, 0.0f);
+    int secondarySdfAxisMode = 0;
+    bool secondarySdfCaps = true;
 
     // Rendering opacity (0 = fully transparent, 1 = fully opaque)
     float opacity = 0.5f;
