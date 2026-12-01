@@ -64,7 +64,7 @@ is enabled independently per material by a non-zero
 | Texture | `displacementTexture` | Height layer used for displacement (-1 = the material's own layer, otherwise resolved through the brush map) |
 | Pattern | `displacementPattern` | 0 = texture, 1 = triangles, 2 = hexagons, 3 = Perlin, 4 = Voronoi, 5..9 = platonic solids |
 | Pattern operation | `displacementPatternOperation` | `Displace` (surface offset) or `Union` / `Intersection` / `Subtraction` against the primary octree SDF |
-| Pattern scale | `displacementPatternDisplacement` | Peak world-unit scale displacement / secondary-SDF feature scale |
+| Pattern scale | `displacementPatternDisplacement` | Peak world-unit scale displacement / secondary-SDF feature scale (Voronoi: the carved border gap) |
 | Pattern repeat | `displacementPatternRepeat` | World-unit size of one scale cell |
 | Segment | `displacementSegmentTime/Velocity/Intensity` | Last dragged brush segment; orientation, animation phase and intensity |
 
@@ -199,8 +199,13 @@ octree. A material selects it with `displacementPattern`:
   `-velocity` orientation.
 * **Perlin noise** — animated 4-octave 3D FBM, advected by the full segment
   velocity vector.
-* **Voronoi cells** — animated 2D cellular F1 field in the same cylindrical
-  frame, advected by velocity and time.
+* **Voronoi cells** — animated cellular field. In the CSG modes it is a true
+  3D jittered lattice evaluated live on the GPU: the sign is inverted relative
+  to a wall Voronoi, so the cell interiors are solid and the border gap is
+  carved away (an intersection keeps the cells, not the walls). The lattice is
+  advected by the segment velocity and each seed orbits its cell centre, so the
+  cells keep animating. The Displace mode keeps the 2D cellular mask in the
+  same cylindrical frame, advected by velocity and time.
 * **Platonic solids** — tetrahedron, cube, octahedron, dodecahedron and
   icosahedron reliefs, one per pattern cell. Each cell spins around the
   velocity axis with a cell-specific phase while the lattice itself is
@@ -244,7 +249,8 @@ The catalogue contains `SweptDirectionalSphereTriangles` and
 `SweptDirectionalSphereHexagons`: a tapered capsule from zero radius to the
 usual test-object radius, painted with dedicated pattern materials 38/39. The focused
 `VULKAN_PATTERN_TEST=1` scene uses the same two swept spheres over a slab and
-shows the patterns clearly in debug view 52.
+shows the patterns clearly in debug view 52. All nine patterns, including the
+animated Voronoi cells, are GPU-only: the octree stores just the swept sphere.
 
 ## 4. Normals
 

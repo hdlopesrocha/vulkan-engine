@@ -7,7 +7,8 @@ static Material toGPU(const MaterialProperties &m) {
     Material out;
     // .w = secondary SDF operation (SecondarySdfOperation). The shader reads
     // it through MaterialNamed::displacementPatternOperation.
-    out.materialFlags = glm::vec4(0.0f, 0.0f, m.ambientFactor,
+    out.materialFlags = glm::vec4(0.0f, m.voronoiGeometric ? 1.0f : 0.0f,
+                                  m.ambientFactor,
                                   static_cast<float>(m.displacementPatternOperation));
     out.mappingParams = glm::vec4(m.mappingMode ? 1.0f : 0.0f, m.tessLevel, m.invertHeight ? 1.0f : 0.0f, m.tessHeightScale);
     out.specularParams = glm::vec4(m.specularStrength, m.shininess, 0.0f, 0.0f);
@@ -22,13 +23,12 @@ static Material toGPU(const MaterialProperties &m) {
     out.mappingOrigin = m.mappingOrigin;
     out.displacementParams = glm::vec4(m.displacementAmplitude, m.displacementFrequency,
                                        m.displacementOffset, m.displacementStrength);
-    // Geometric Voronoi is baked into the raymarch node SDFs on the CPU; send
-    // a zero pattern displacement so the shader leaves the baked cells alone.
-    const bool bakedVoronoi =
-        m.voronoiGeometric && m.displacementPattern == 4;
+    // The pattern is evaluated live on the GPU (including the animated
+    // geometric Voronoi cells), so the authored pattern scale is uploaded
+    // verbatim.
     out.patternParams = glm::vec4(
         static_cast<float>(m.displacementPattern),
-        bakedVoronoi ? 0.0f : m.displacementPatternDisplacement,
+        m.displacementPatternDisplacement,
         m.displacementPatternRepeat, m.displacementSegmentTime);
     out.segmentParams = glm::vec4(m.displacementSegmentVelocity,
                                   m.displacementSegmentIntensity);

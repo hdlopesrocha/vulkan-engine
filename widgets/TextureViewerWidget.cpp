@@ -381,15 +381,15 @@ void TextureViewer::render() {
                     if (voronoi) {
                         if (SliderFloatField("Voronoi Border Width", &mat.displacementPatternDisplacement,
                                 0.0f, 64.0f, "%.3f",
-                                "World-unit gap between 3D Voronoi fragments. The cut is baked "
-                                "into the raymarch SDF table, so cell walls are flat and sharp."))
+                                "World-unit gap carved between the animated 3D cells. "
+                                "The cells are solid; the borders are the gaps."))
                             materialDirty = true;
                         if (SliderFloatField("Voronoi Cell Size", &mat.displacementPatternRepeat,
                                 0.01f, 1000.0f, "%.3f",
-                                "World-unit size of one 3D Voronoi cell. Larger values create "
+                                "World-unit size of one animated 3D cell. Larger values create "
                                 "fewer, larger fragments.",
                                 ImGuiSliderFlags_Logarithmic)) materialDirty = true;
-                        ImGui::TextDisabled("Baked into the SDF table: sharp cell edges.");
+                        ImGui::TextDisabled("GPU-evaluated cells: animated by segment time/velocity.");
                     } else {
                         if (SliderFloatField("SDF Displacement Scale", &mat.displacementPatternDisplacement,
                                 -64.0f, 64.0f, "%.3f",

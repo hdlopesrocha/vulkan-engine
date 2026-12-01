@@ -98,7 +98,6 @@
 #include "app/BlenderExportController.hpp"
 #include "app/DropletController.hpp"
 #include "app/GpuProfiler.hpp"
-#include "scene/GeometricVoronoiCut.hpp"
 #include "scene/SceneDebugOverlayController.hpp"
 #include "scene/SceneManager.hpp"
 #include "scene/SceneMaterialController.hpp"
@@ -1598,13 +1597,6 @@ public:
         });
         textureViewer->setOnMaterialChanged([this](size_t idx) {
             materialManager.update(idx, materials[idx], this);
-            if (idx < materials.size() && materials[idx].voronoiGeometric &&
-                materials[idx].displacementPattern == 4) {
-                // The cut is baked into the raymarch table; refresh it so the
-                // new cell size/border is visible without reloading the scene.
-                raymarchDirty_ = true;
-                raymarchDirtyTime_ = 1.0f;
-            }
         });
     }
 
@@ -4341,9 +4333,9 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
 
     OctreeRaymarchTable rebuilt;
     world->activeScene().buildRaymarchTable(rebuilt, renderer.maxNodes());
-    // Pattern-4 Voronoi is baked into the node SDFs: the GPU evaluates the
-    // primary field only, so the cell walls stay sharp without a shader change.
-    scene::applyGeometricVoronoiCuts(rebuilt, materials);
+    // Secondary-SDF patterns (including the animated geometric Voronoi cells)
+    // are evaluated live by the raymarch shader, so only the primary octree
+    // field is baked into the node corners.
     // Every rebuild gets a new revision, including an empty result, so stale
     // per-frame slots are overwritten on their next use.
     rebuilt.version = ++raymarchTableVersion_;
@@ -4937,10 +4929,6 @@ void MyApp::syncBrushMaterialDisplacement(const BrushEntry& entry) {
     if (pattern > 0 && mat.displacementStrength <= 0.0f)
         mat.displacementStrength = 1.0f;
     materialManager.update(idx, mat, this);
-    if (mat.voronoiGeometric) {
-        raymarchDirty_ = true;
-        raymarchDirtyTime_ = 1.0f;
-    }
 }
 
 void MyApp::applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& sweepStart, Layer::Id targetLayer) {

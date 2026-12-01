@@ -51,6 +51,7 @@ struct RmDisplacement {
     float bounds;      // |offset| clamp, 0 = |amplitude| * strength
     float maxAbs;      // conservative |h| bound for this material
     int pattern;       // 0 = texture, 1 = triangular scales, 2 = hexagons
+    bool voronoiCells; // pattern 4 CSG: live animated 3D cells
     int operation;     // 0 = displace, 1 = union, 2 = intersection, 3 = subtract
     float patternDisplacement;
     float patternRepeat;
@@ -75,6 +76,7 @@ RmDisplacement rmDisplacementParams(int material) {
     d.bounds = 0.0;
     d.maxAbs = 0.0;
     d.pattern = 0;
+    d.voronoiCells = false;
     d.operation = RM_SECONDARY_DISPLACE;
     d.patternDisplacement = 0.0;
     d.patternRepeat = 1.0;
@@ -114,6 +116,10 @@ RmDisplacement rmDisplacementParams(int material) {
     d.strength = clamp(m.displacementStrength, 0.0, 1.0);
     d.pattern = clamp(m.displacementPattern, 0, 9);
     d.operation = clamp(m.displacementPatternOperation, 0, 3);
+    // Pattern 4 in the CSG modes is the animated 3D cell solid; the Displace
+    // mode keeps the 2D cellular mask used by the audio-driven capsules.
+    d.voronoiCells = m.voronoiGeometric && d.pattern == 4 &&
+                     d.operation != RM_SECONDARY_DISPLACE;
     d.patternDisplacement = m.displacementPatternDisplacement;
     d.patternRepeat = max(m.displacementPatternRepeat, 1.0e-4);
     d.patternTime = m.displacementSegmentTime;
@@ -474,6 +480,63 @@ float rmPatternDisplacement(RmDisplacement d, vec3 p) {
            d.patternIntensity;
 }
 
+// ── Animated 3D Voronoi cells (pattern 4, CSG modes) ─────────────────────
+// True jittered-lattice field for Union/Intersection/Subtraction. The sign is
+// inverted relative to the classic wall Voronoi: the field is negative inside
+// a cell interior (the solid) and positive in the border gap. An intersection
+// with the primary surface therefore keeps the cells and carves the borders.
+//
+// The lattice is advected by the segment velocity and every seed slowly
+// orbits its central jitter point, so the cells keep animating even when the
+// segment is stationary. The orbit stays inside the cell, which keeps the
+// 3x3x3 seed search exact for any jittered lattice.
+float rmGeometricVoronoiSdf(RmDisplacement d, vec3 p) {
+    float repeat = max(d.patternRepeat, 1.0e-4);
+    float age = max(ubo.brushPhase - d.patternTime, 0.0);
+    float intensity = clamp(d.patternIntensity, 0.0, 1.0);
+    float motion = age * (0.25 + 0.75 * intensity);
+
+    vec3 q = p / repeat + d.patternVelocity * (motion / repeat);
+    vec3 baseCell = floor(q);
+
+    float f1 = 1.0e10;
+    float f2 = 1.0e10;
+    for (int z = -1; z <= 1; ++z) {
+        for (int y = -1; y <= 1; ++y) {
+            for (int x = -1; x <= 1; ++x) {
+                ivec3 cell = ivec3(baseCell) + ivec3(x, y, z);
+                // One hash per seed: three 10-bit jitter components plus the
+                // orbit phase.
+                uint h = sdfHashU(uvec3(cell));
+                vec3 jitter = vec3(float(h & 1023u),
+                                   float((h >> 10u) & 1023u),
+                                   float((h >> 20u) & 1023u)) *
+                              (1.0 / 1023.0);
+                float phase = float(h) * (6.28318530718 / 4294967295.0);
+                // Central-region seed (0.12..0.88) with a small orbit
+                // (+-0.055), so it never leaves its own lattice cell.
+                vec3 seed = 0.12 + 0.76 * jitter;
+                seed += 0.11 * sin(age * 1.9 + phase) * (jitter - 0.5);
+                vec3 r = vec3(cell) + seed - q;
+                float distSq = dot(r, r);
+                if (distSq < f1) {
+                    f2 = f1;
+                    f1 = distSq;
+                } else if (distSq < f2) {
+                    f2 = distSq;
+                }
+            }
+        }
+    }
+
+    // 0.5 * (F2 - F1) is a lower bound on the distance to the nearest cell
+    // wall; scaled by the repeat it is in world units. Negating it makes the
+    // cell interior solid and the border gap empty.
+    float wallDistance = 0.5 * (sqrt(f2) - sqrt(f1)) * repeat;
+    float gap = abs(d.patternDisplacement) * d.strength * d.patternIntensity;
+    return gap - wallDistance;
+}
+
 // Signed world-space secondary SDF used by the Union/Intersection/Subtraction
 // modes. Negative = inside the secondary shape. Platonic solids use their
 // local-cell distance scaled to world units; the mask patterns are converted
@@ -481,6 +544,7 @@ float rmPatternDisplacement(RmDisplacement d, vec3 p) {
 // scale. The returned field is kept conservative enough for the raymarch's
 // feature-clamped CSG step.
 float rmSecondarySdf(RmDisplacement d, vec3 p) {
+    if (d.voronoiCells) return rmGeometricVoronoiSdf(d, p);
     float scale = max(abs(d.patternDisplacement), 1.0e-4) *
                   max(d.strength, 0.0) * max(d.patternIntensity, 0.0);
     if (d.pattern >= 5) {

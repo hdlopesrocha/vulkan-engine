@@ -44,6 +44,9 @@ struct MaterialNamed {
     // 3 = Perlin, 4 = Voronoi, 5..9 = platonic solids),
     // peak displacement, world-unit repeat, segment time/velocity/intensity.
     int displacementPattern;
+    // Pattern 4 in the CSG modes evaluates the live animated 3D Voronoi cell
+    // field instead of the 2D wall noise.
+    bool voronoiGeometric;
     // 0 = displace, 1 = union, 2 = intersection, 3 = subtraction.
     int displacementPatternOperation;
     float displacementPatternDisplacement;

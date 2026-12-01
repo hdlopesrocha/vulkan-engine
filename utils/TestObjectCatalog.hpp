@@ -315,18 +315,15 @@ public:
                           << patternLabels[patternIndex] << ")" << std::endl;
 
                 Transformation trailModel(objectSize * 0.5f, center, 0.0f, 0.0f, 0.0f);
-                // The Voronoi example is baked into the raymarch SDF table, so
-                // its cell walls can resolve at half the usual voxel size.
-                const int sphereTile =
-                    (shape == TestShape::DirectionalSphereVoronoi) ? 4 : tileSize;
-                SphereDistanceFunction trail(trailModel, static_cast<float>(sphereTile));
+                SphereDistanceFunction trail(trailModel, static_cast<float>(tileSize));
                 // Dedicated pattern materials 44..52 are configured in the
-                // shared scene material table. Pattern 4 (Voronoi) is baked
-                // into the raymarch node SDFs; the others stay GPU-evaluated.
+                // shared scene material table. Every pattern, including the
+                // animated Voronoi cells, is evaluated live on the GPU; the
+                // octree stores only the base swept sphere.
                 const int patternMaterial = 44 + patternIndex;
                 opaqueLayer.apply(AddSignedDistanceOperation(), trail,
                                   SimpleBrush(patternMaterial), TriplanarMappingPainter(),
-                                  static_cast<float>(sphereTile), simplifier,
+                                  static_cast<float>(tileSize), simplifier,
                                   opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
