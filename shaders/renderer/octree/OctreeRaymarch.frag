@@ -1705,13 +1705,12 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
         h.normal = (dot(acceptedNormal, acceptedNormal) > 1e-12)
             ? normalize(acceptedNormal) : baseNormal;
     } else if (rmDisplacementActive(material)) {
-        float hitDist = length(hitPos - ubo.viewPosition);
-        float normalEps = clamp(rmPixelWorldSize(hitDist) * 0.5,
-                                rmNodeSize(node) * 2.0e-4,
-                                rmNodeSize(node) * 0.05);
-        float dispAtHit;
-        h.normal = rmDisplacedNormal(node, material, hitPos, baseNormal,
-                                     normalEps, dispAtHit);
+        // rmHitAllowed already evaluated normal(grad(base - disp)) at this
+        // exact hit (same base normal and epsilon) and used it for the
+        // visibility test. Re-running the four-tap displacement gradient here
+        // duplicated that work. Reuse the accepted normal.
+        h.normal = (dot(acceptedNormal, acceptedNormal) > 1.0e-12)
+            ? normalize(acceptedNormal) : baseNormal;
     } else {
         vec3 fallbackNormal = baseNormal;
         if (dot(fallbackNormal, fallbackNormal) <= 1e-12) {
