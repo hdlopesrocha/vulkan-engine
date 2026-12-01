@@ -36,6 +36,9 @@ public:
     TestShape testShape() const { return testShape_; }
     void setTestShape(TestShape shape) { testShape_ = shape; }
 
+    const tree::TreeParameters& treeParams() const { return treeParams_; }
+    void setTreeParams(const tree::TreeParameters& params) { treeParams_ = params; }
+
     bool contentReady() const {
         return contentReady_.load(std::memory_order_acquire);
     }
@@ -54,6 +57,7 @@ private:
     std::unique_ptr<World> world_;
     Camera camera_;
     TestShape testShape_ = TestShape::Octrahedron;
+    tree::TreeParameters treeParams_;
     std::atomic<bool> contentReady_{false};
 };
 

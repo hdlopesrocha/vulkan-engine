@@ -68,6 +68,7 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
             loader->setVideoBrushIndex(options.videoBrushIndex);
             loader->setSdfGivenBrushIndex(options.sdfGivenBrushIndex);
             loader->setSelectedShape(options.testShape);
+            loader->setTreeParams(options.treeParams);
             return loader;
         },
         [](const LoadOptions& options) {

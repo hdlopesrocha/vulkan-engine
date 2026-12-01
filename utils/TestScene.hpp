@@ -27,6 +27,12 @@ public:
             return makeSceneCameraPose(glm::vec3(0.0f, 24.0f, 220.0f),
                                        0.0f, -6.0f, 0.0f);
         }
+        // The generated tree fills the box vertically (root on the bottom
+        // face, crown up to +59) and reaches ~46 units sideways.
+        if (shape == TestShape::GeneratedTree) {
+            return makeSceneCameraPose(glm::vec3(0.0f, 10.0f, 205.0f),
+                                       0.0f, -3.0f, 0.0f);
+        }
         return makeSceneCameraPose(glm::vec3(0.0f, 14.0f, 150.0f),
                                    0.0f, -5.0f, 0.0f);
     }

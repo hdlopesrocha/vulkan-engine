@@ -104,6 +104,11 @@ public:
     // Rebuilds the active Test tab with the selected shape. Ignored for other
     // scene types; deferred while content is busy.
     void requestTestShape(TestShape shape);
+    // Same, but snapshots the tree inputs for the rebuild (live tree editor).
+    void requestTestShape(TestShape shape, const tree::TreeParameters& treeParams);
+    // Stores the live tree inputs on the active Test tab without rebuilding;
+    // a later shape selection or Regenerate then uses them.
+    void setActiveTreeParams(const tree::TreeParameters& treeParams);
 
     // An explicit VULKAN_CAMERA pose wins over loader-provided poses.
     void setCameraPoseOverride(bool enabled) { cameraPoseOverride_ = enabled; }
@@ -159,6 +164,7 @@ private:
     std::optional<PendingTab> pendingNewTab_;
     std::optional<PendingLoad> pendingLoad_;
     bool pendingTestReload_ = false;
+    bool pendingTestKeepCamera_ = false;
     bool cameraPoseOverride_ = false;
 
     std::thread buildThread_;

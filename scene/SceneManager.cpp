@@ -122,7 +122,18 @@ void SceneManager::requestLoadFile(std::string path) {
 void SceneManager::requestTestShape(TestShape shape) {
     const SceneType* type = activeType();
     if (!type || !type->testShapePicker) return;
+    requestTestShape(shape, activeTab().treeParams());
+}
+
+void SceneManager::requestTestShape(TestShape shape,
+                                    const tree::TreeParameters& treeParams) {
+    const SceneType* type = activeType();
+    if (!type || !type->testShapePicker) return;
+    // A parameter-only edit of the shape already on screen should not yank the
+    // camera back to the loader's framing pose on every rebuild.
+    pendingTestKeepCamera_ = activeTab().testShape() == shape;
     activeTab().setTestShape(shape);
+    activeTab().setTreeParams(treeParams);
     activeTab().setContentReady(false);
     if (contentBusy()) {
         pendingTestReload_ = true;
@@ -131,11 +142,20 @@ void SceneManager::requestTestShape(TestShape shape) {
     }
 }
 
+void SceneManager::setActiveTreeParams(const tree::TreeParameters& treeParams) {
+    const SceneType* type = activeType();
+    if (!type || !type->testShapePicker) return;
+    activeTab().setTreeParams(treeParams);
+}
+
 void SceneManager::queueTestShapeReload() {
     const SceneType* type = activeType();
     if (!type || !type->testShapePicker) return;
     LoadOptions options;
     options.testShape = activeTab().testShape();
+    options.treeParams = activeTab().treeParams();
+    options.keepCamera = pendingTestKeepCamera_;
+    pendingTestKeepCamera_ = false;
     pendingLoad_ = PendingLoad{activeIndex_, activeTab().typeId(), std::string(),
                                options};
 }
@@ -225,6 +245,7 @@ void SceneManager::createTab(const std::string& typeId,
     auto tab = std::make_unique<SceneTab>(typeId, name,
                                           std::make_unique<World>(), liveCamera_);
     tab->setTestShape(options.testShape);
+    tab->setTreeParams(options.treeParams);
     if (host_) host_->tabCreated(*tab);
 
     tabs_.push_back(std::move(tab));
@@ -256,6 +277,7 @@ void SceneManager::startLoad(const PendingLoad& load) {
     const SceneType* type = fromFile ? nullptr : registry_.find(load.typeId);
     if (type && type->testShapePicker) {
         tab.setTestShape(options.testShape);
+        tab.setTreeParams(options.treeParams);
     } else {
         options.testShape = tab.testShape();
     }
@@ -267,8 +289,9 @@ void SceneManager::startLoad(const PendingLoad& load) {
     }
 
     // Apply the loader's camera pose before the GPU reset. An explicit
-    // VULKAN_CAMERA override always wins.
-    if (!fromFile && !cameraPoseOverride_ && type->cameraPose) {
+    // VULKAN_CAMERA override always wins. Live in-place edits keep the user's
+    // current camera.
+    if (!fromFile && !cameraPoseOverride_ && !options.keepCamera && type->cameraPose) {
         const SceneCameraPose pose = type->cameraPose(options);
         if (pose.valid) {
             liveCamera_.setPose(pose.position, pose.orientation);

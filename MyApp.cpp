@@ -80,6 +80,7 @@
 #include "widgets/GrassWidget.hpp"
 #include "widgets/StatsOverlay.hpp"
 #include "widgets/TestSceneWidget.hpp"
+#include "widgets/TreeWidget.hpp"
 #include "sdf/types/SdfScene.hpp"
 #include "widgets/OctreeExplorerWidget.hpp"
 #include "widgets/Brush3dWidget.hpp"
@@ -460,6 +461,9 @@ public:
     std::shared_ptr<RaymarchWidget> raymarchWidget;
     std::shared_ptr<GrassWidget> grassWidget;
     std::shared_ptr<TestSceneWidget> testSceneWidget;
+    // Generated-tree editor: live space-colonization parameters, applied as an
+    // in-place TestScene rebuild with the camera kept where the user put it.
+    std::shared_ptr<TreeWidget> treeWidget;
     app::StatsOverlay statsOverlay_;
     std::shared_ptr<MusicWidget> mp3Widget;
     std::shared_ptr<OctreeExplorerWidget> octreeExplorerWidget;
@@ -545,6 +549,9 @@ public:
     // UI preference for the next generated Test tab. The active tab's own
     // shape is the source of truth once it exists.
     TestShape selectedTestShape_ = TestShape::Octrahedron;
+    // UI snapshot for the next test scene load; the active tab keeps its own
+    // copy so tabs remember their tree.
+    tree::TreeParameters treeParams_;
 
     // Camera and input
     Camera camera = Camera(glm::vec3(-512.0f, 2048.0f, 0.0f), Math::eulerToQuat(-90.0f, 0.0f, 0.0f));
@@ -1639,10 +1646,21 @@ public:
         // TestScene shape selector: only drawn while a TestObjects tab is
         // active; the callback defers the rebuild to postSubmit.
         testSceneWidget = std::make_shared<TestSceneWidget>(
-            [this](TestShape shape) {
-                selectedTestShape_ = shape;
-                if (sceneManager_) sceneManager_->requestTestShape(shape);
-            });
+            [this](TestShape shape) { selectTestShape(shape); });
+        // Live tree editor. The apply callback stores the snapshot on the active
+        // tab and asks for a rebuild only while the tree itself is on screen;
+        // parameter edits made under another shape are kept for later.
+        treeWidget = std::make_shared<TreeWidget>(
+            [this](const tree::TreeParameters& params) {
+                treeParams_ = params;
+                if (!sceneManager_) return;
+                sceneManager_->setActiveTreeParams(params);
+                if (selectedTestShape_ == TestShape::GeneratedTree) {
+                    sceneManager_->requestTestShape(TestShape::GeneratedTree,
+                                                    params);
+                }
+            },
+            [this](TestShape shape) { selectTestShape(shape); });
         // Generic SDF fire volume (spec §19) is the fire path; flame
         // anchors stream in from brush-4 lava chunks as they publish (see
         // SceneRenderer::processPendingMeshes ingest hook).
@@ -1680,6 +1698,7 @@ public:
         widgetManager.addWidget(raymarchWidget);
         widgetManager.addWidget(grassWidget);
         widgetManager.addWidget(testSceneWidget);
+        widgetManager.addWidget(treeWidget);
         widgetManager.addWidget(mp3Widget);
         widgetManager.addWidget(impostorWidget);
     }
@@ -1809,6 +1828,9 @@ public:
     void contentLoadFinished(scene::SceneTab& tab, bool ok) override;
     void prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) override;
     void finishTabSwitch(scene::SceneTab& to) override;
+    // Applies a TestShape selection: records the UI preference and asks the
+    // manager for a rebuild using the current tree snapshot.
+    void selectTestShape(TestShape shape);
     bool gpuBusy() const override;
     void configureSecondaryPatternMaterials(bool musicScene);
     // MusicScene: push the current analysis frame into the nine secondary-SDF
@@ -3426,6 +3448,21 @@ public:
         // The rest of the UI (camera, settings, textures) stays interactive.
         const bool contentTreeLocked = sceneContentLoading();
         const bool contentBusy = sceneContentBusy();
+
+        // Keep the tree editor in sync with the active tab every frame. The
+        // editor only fires a build after the user stops editing, and
+        // SceneManager coalesces requests that arrive while one is running.
+        if (treeWidget && sceneManager_) {
+            const scene::SceneType* activeType = sceneManager_->activeType();
+            const bool testScene = activeType != nullptr &&
+                                   activeType->testShapePicker;
+            const bool treeActive = testScene &&
+                sceneManager_->activeTab().testShape() ==
+                    TestShape::GeneratedTree;
+            treeWidget->setSceneActive(testScene);
+            treeWidget->setTreeActive(treeActive);
+            treeWidget->setBusy(sceneContentLoading());
+        }
 
         // VULKAN_HIDE_UI also hides the menu bar for clean scene captures.
         static const bool hideUiMenu = std::getenv("VULKAN_HIDE_UI") != nullptr;
@@ -5504,6 +5541,9 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
     options.videoBrushIndex = videoCubeMaterialIndex;
     options.sdfGivenBrushIndex = sdfGivenMaterialIndex;
     options.patternMaterialBase = patternMaterialBase_;
+    // The tree editor snapshot is the UI source of truth for a Test build
+    // (the tab's copy is restored on tab switches, which keeps this in sync).
+    options.treeParams = treeParams_;
 }
 
 scene::LoadContext MyApp::makeLoadContext(scene::SceneTab& tab) {
@@ -5565,6 +5605,20 @@ void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
     droplets_.destroy(this);
 }
 
+void MyApp::selectTestShape(TestShape shape) {
+    selectedTestShape_ = shape;
+    if (treeWidget) {
+        // The tree editor's local snapshot is the freshest source for a Test
+        // build (the tab copy is only written when an edit is applied).
+        treeParams_ = treeWidget->params();
+    }
+    if (testSceneWidget) testSceneWidget->setSelected(shape);
+    if (sceneManager_) sceneManager_->requestTestShape(shape, treeParams_);
+    if (shape == TestShape::GeneratedTree && treeWidget && !treeWidget->isVisible()) {
+        treeWidget->show();
+    }
+}
+
 void MyApp::finishTabSwitch(scene::SceneTab& to) {
     world = &to.world();
     sceneRenderer->setWorld(world);
@@ -5577,6 +5631,8 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
         ? sceneManager_->typeFor(to) : nullptr;
     configureSecondaryPatternMaterials(type != nullptr && type->musicReactive);
     selectedTestShape_ = to.testShape();
+    treeParams_ = to.treeParams();
+    const bool testScene = type != nullptr && type->testShapePicker;
     contentChunksExpected_.store(0);
     contentStreaming_.store(false);
 
@@ -5597,10 +5653,19 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
     ensureLayerHandlers();
     syncLayers();
     if (testSceneWidget) {
-        const bool testScene = type != nullptr && type->testShapePicker;
         testSceneWidget->setSelected(selectedTestShape_);
         testSceneWidget->setSceneActive(testScene);
         if (testScene && !testSceneWidget->isVisible()) testSceneWidget->show();
+    }
+    if (treeWidget) {
+        treeWidget->setParams(treeParams_);
+        treeWidget->setSceneActive(testScene);
+        treeWidget->setTreeActive(testScene &&
+                                   selectedTestShape_ == TestShape::GeneratedTree);
+        if (testScene && selectedTestShape_ == TestShape::GeneratedTree &&
+            !treeWidget->isVisible()) {
+            treeWidget->show();
+        }
     }
 
     // Re-publish the tab's CPU scene into the newly freed GPU slots. Dispatch
@@ -5661,6 +5726,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         settings = loaded;
     }
     selectedTestShape_ = tab.testShape();
+    treeParams_ = tab.treeParams();
 
     // The TestScene is the single-object material/shape showcase. Keep the
     // deterministic view the headless captures use (VULKAN_TEST_SCENE_CLEAN):
@@ -5716,6 +5782,19 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         testSceneWidget->setSelected(selectedTestShape_);
         testSceneWidget->setSceneActive(testScene);
         if (testScene && !testSceneWidget->isVisible()) testSceneWidget->show();
+    }
+    if (treeWidget) {
+        const scene::SceneType* type = sceneManager_
+            ? sceneManager_->activeType() : nullptr;
+        const bool testScene = type != nullptr && type->testShapePicker;
+        treeWidget->setParams(treeParams_);
+        treeWidget->setSceneActive(testScene);
+        treeWidget->setTreeActive(testScene &&
+                                   selectedTestShape_ == TestShape::GeneratedTree);
+        if (testScene && selectedTestShape_ == TestShape::GeneratedTree &&
+            !treeWidget->isVisible()) {
+            treeWidget->show();
+        }
     }
 
     if (sceneRenderer) sceneRenderer->logMemoryUtilization();

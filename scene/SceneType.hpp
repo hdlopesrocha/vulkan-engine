@@ -7,6 +7,7 @@
 
 #include "utils/SceneCameraPose.hpp"
 #include "utils/TestShape.hpp"
+#include "tree/TreeParameters.hpp"
 
 class SceneLoaderCallback;
 
@@ -29,6 +30,12 @@ struct LoadOptions {
     int videoBrushIndex = -1;
     int sdfGivenBrushIndex = -1;
     size_t patternMaterialBase = 0;
+    // Procedural-tree inputs, copied from the tab/UI before the build thread
+    // starts. Ignored unless the Test scene stamps TestShape::GeneratedTree.
+    tree::TreeParameters treeParams;
+    // Keep the live camera instead of applying the loader's framing pose.
+    // Used by live TestShape edits (the user may already have orbited).
+    bool keepCamera = false;
 };
 
 // One registered procedural scene type. A type is a factory + presentation

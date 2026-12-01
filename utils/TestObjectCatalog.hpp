@@ -52,6 +52,10 @@
 #include "../sdf/primitives/SvgPolygonDistanceFunction.hpp"
 #include "../sdf/primitives/ObjDistanceFunction.hpp"
 
+// Procedural tree (space colonization -> tapered-capsule branches).
+#include "../tree/TreeHandler.hpp"
+#include "../tree/TreeParameters.hpp"
+
 #include "../brushPainters/SimpleBrush.hpp"
 #include "../brushPainters/SvgBrush.hpp"
 #include "../textureCoordPainters/TriplanarMappingPainter.hpp"
@@ -82,6 +86,10 @@ public:
     // Brush index of the solid-layer cube demonstrating SdfGiven coordinates.
     int sdfGivenBrushIndex = -1;
     void setSdfGivenBrushIndex(int index) { sdfGivenBrushIndex = index; }
+    // Live tree-generation inputs, snapshotted from the UI before the content
+    // build (test scene only; ignored by the other catalogue entries).
+    tree::TreeParameters treeParams;
+    void setTreeParams(const tree::TreeParameters& params) { treeParams = params; }
     TestObjectCatalog() = default;
     ~TestObjectCatalog() = default;
 
@@ -439,6 +447,29 @@ public:
                                   SimpleBrush(7), TriplanarMappingPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
+                break;
+            }
+            case TestShape::GeneratedTree: {
+                // The skeleton is generated in normalized space (root at the
+                // origin, ~2 units tall). Anchor the root at the bottom face
+                // of the 128-unit test box so the crown grows through the
+                // whole object and the default framing shows the full tree.
+                std::cout << "\topaqueLayer.add(generated tree)" << std::endl;
+                tree::TreeHandler handler;
+                handler.params = treeParams;
+                handler.generate();
+                const glm::vec3 treeRoot =
+                    center - glm::vec3(0.0f, objectSize.y * 0.5f, 0.0f);
+                Transformation treeModel(objectSize * 0.5f, treeRoot, 0, 0, 0);
+                handler.applyToOctree(opaqueLayer, opaqueUpdateHandler,
+                                      opaqueDeleteHandler, treeModel,
+                                      /*materialIndex=*/11, simplifier);
+                std::cout << "\t\tseed " << treeParams.seed << ": "
+                          << handler.stats.nodes << " nodes, "
+                          << handler.stats.segments << " segments, "
+                          << handler.stats.iterations << " iterations"
+                          << (handler.stats.capped ? " (node cap reached)" : "")
+                          << std::endl;
                 break;
             }
             case TestShape::Dodecahedron: {

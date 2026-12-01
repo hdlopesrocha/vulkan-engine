@@ -49,6 +49,7 @@ enum class TestShape {
     Extrude,
     Revolve,
     Rock,
+    GeneratedTree,
     Count
 };
 // Dropdown labels for TestShape, in enum order.
@@ -66,7 +67,7 @@ inline constexpr const char* kTestShapeNames[] = {
     "Directional Sphere: Dodecahedron", "Directional Sphere: Icosahedron",
     "Cube Projection X", "Cube Projection Y", "Cube Projection Z",
     "Cube Angular", "Interpolation", "OBJ Mesh", "Twist", "Bend",
-    "Extrude", "Revolve", "Rock"
+    "Extrude", "Revolve", "Rock", "Generated Tree"
 };
 static_assert(sizeof(kTestShapeNames) / sizeof(kTestShapeNames[0]) ==
               static_cast<size_t>(TestShape::Count),
