@@ -68,8 +68,8 @@ snapshot.
 
 `FoliageShape` selects the radial profile of the leaf body:
 
-- **Round**: ellipsoidal volume; children of the `lengthScale`/`widthScale`
-  controls give a spherical or flattened cluster.
+- **Round**: ellipsoidal volume; the `lengthScale`/`widthScale` controls give
+  a spherical or flattened cluster.
 - **Elliptic**: broad middle with a faster taper over the outer third.
 - **Lanceolate**: narrow, linearly tapered to pointed ends.
 - **Lobed**: elliptic base with six angular marginal notches plus longitudinal

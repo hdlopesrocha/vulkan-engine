@@ -93,7 +93,7 @@ of the leaf plane):
 | Shape | Profile | Intent |
 | --- | --- | --- |
 | Round | `sqrt(1 - ux²)` | rounded ellipsoidal volume |
-| Elliptic | `sqrt(1 - ux²) * (1 - 0.45*ux⁶)` | broad body, faster taper over the outer third |
+| Elliptic | `(1 - ux²) * (1 + 0.35*ux²)` | broad body, linear taper to a pointed tip |
 | Lanceolate | `0.72 * (1 - |ux|)` | narrow, linearly tapered to points |
 | Lobed | elliptic base x angular notch x longitudinal scallop | six marginal indentations plus three scallops per side |
 | Needle | `0.34 * (1 - |ux|)` | very narrow, elongated and pointed |
@@ -285,7 +285,7 @@ reported "center width" is the maximum `|y|` of a negative sample at
 | Shape | Negative samples | Negative extents (x,y,z) | Center width | Tip width |
 | --- | --- | --- | --- | --- |
 | Round | 40131 | 0.0975, 0.0475, 0.0275 | 0.0475 | 0.0275 |
-| Elliptic | 38567 | 0.0975, 0.0475, 0.0275 | 0.0475 | 0.0250 |
+| Elliptic | 35459 | 0.0975, 0.0475, 0.0275 | 0.0475 | 0.0200 |
 | Lanceolate | 10423 | 0.0975, 0.0350, 0.0200 | 0.0350 | 0.0050 |
 | Lobed | 33131 | 0.0975, 0.0450, 0.0275 | 0.0300 | 0.0200 |
 | Needle | 2323 | 0.0975, 0.0150, 0.0100 | 0.0150 | 0.0025 |
@@ -324,21 +324,21 @@ root, 32-unit chunks, model scale 64 and 2-unit leaves.
 
 | Preset | Branch nodes | Foliage clusters | Octree nodes | Surface nodes | Foliage-material nodes | CPU time |
 | --- | --- | --- | --- | --- | --- | --- |
-| Custom / Generic | 208 | 118 | 26969 | 14236 | 8807 | 0.34 s |
-| Paper 3a - Dense | 413 | 182 | 17721 | 8429 | 5230 | 0.33 s |
-| Paper 3b - Open | 278 | 78 | 18873 | 9320 | 6081 | 0.21 s |
-| Paper 3c - Smooth Sparse | 116 | 26 | 7969 | 3706 | 943 | 0.11 s |
-| Paper 3d - Very Sparse | 70 | 16 | 6697 | 3124 | 1363 | 0.07 s |
-| Paper 4a - Fan Shrub | 317 | 150 | 10897 | 5760 | 4683 | 0.38 s |
-| Paper 4b - Fan, Wiggly | 317 | 116 | 11697 | 6337 | 4870 | 0.38 s |
-| Paper 5a - Spreading | 597 | 200 | 34241 | 17212 | 10198 | 0.58 s |
-| Paper 5b - Spreading, Wiggly | 293 | 111 | 20081 | 10178 | 6916 | 0.26 s |
-| Paper 6a - Columnar | 389 | 161 | 15449 | 7478 | 3482 | 0.37 s |
-| Paper 6b - Conical | 472 | 220 | 21489 | 10838 | 4007 | 0.43 s |
+| Custom / Generic | 208 | 118 | 26569 | 14000 | 8356 | 0.34 s |
+| Paper 3a - Dense | 413 | 182 | 17721 | 8429 | 5230 | 0.25 s |
+| Paper 3b - Open | 278 | 78 | 18489 | 9081 | 5774 | 0.25 s |
+| Paper 3c - Smooth Sparse | 116 | 26 | 7969 | 3706 | 943 | 0.12 s |
+| Paper 3d - Very Sparse | 70 | 16 | 6577 | 3075 | 1289 | 0.06 s |
+| Paper 4a - Fan Shrub | 317 | 150 | 10897 | 5760 | 4683 | 0.43 s |
+| Paper 4b - Fan, Wiggly | 317 | 116 | 11481 | 6189 | 4646 | 0.32 s |
+| Paper 5a - Spreading | 597 | 200 | 34241 | 17212 | 10198 | 0.56 s |
+| Paper 5b - Spreading, Wiggly | 293 | 111 | 19817 | 9954 | 6605 | 0.31 s |
+| Paper 6a - Columnar | 389 | 161 | 15449 | 7478 | 3482 | 0.39 s |
+| Paper 6b - Conical | 472 | 220 | 21489 | 10838 | 4007 | 0.58 s |
 | Paper 7 - Envelope Shrub | 323 | 124 | 17937 | 8442 | 5559 | 0.21 s |
-| Paper 8 - Mature Tree | 803 | 240 | 34337 | 17323 | 12922 | 0.51 s |
-| Paper 9 - Pendulous | 537 | 200 | 25377 | 12021 | 6827 | 0.46 s |
-| Paper 12 - Leafy Tree | 375 | 168 | 24321 | 12418 | 9744 | 0.55 s |
+| Paper 8 - Mature Tree | 803 | 240 | 33681 | 16866 | 12315 | 0.52 s |
+| Paper 9 - Pendulous | 537 | 200 | 25377 | 12021 | 6827 | 0.53 s |
+| Paper 12 - Leafy Tree | 375 | 168 | 23769 | 12094 | 9319 | 0.47 s |
 
 Every preset produced surface nodes with the foliage material index (3), so
 each preset's foliage is actually present in the octree, not only in the

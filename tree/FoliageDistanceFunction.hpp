@@ -139,11 +139,11 @@ private:
 
         switch (shape_) {
             case FoliageShape::Elliptic: {
-                // Broad body with a quicker taper over the outer third: the
-                // silhouette reads as a leaf rather than a plain ellipsoid.
+                // Broad body with a linear taper to the ends: (1-u^2) is
+                // quadratic near the centre but becomes pointed at the tips,
+                // unlike the round sqrt(1-u^2) cap.
                 const float ax2 = ax * ax;
-                const float taper = 1.0f - 0.45f * ax2 * ax2 * ax2;
-                return cap * taper;
+                return (1.0f - ax2) * (1.0f + 0.35f * ax2);
             }
             case FoliageShape::Lanceolate:
                 // Narrow and linearly tapered to pointed ends.
