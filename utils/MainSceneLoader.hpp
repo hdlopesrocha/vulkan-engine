@@ -87,9 +87,9 @@ public:
                 opaqueLayer.apply(AddSignedDistanceOperation(), function, landBrush, painter, tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
             }
 
-            // Four corner islands: the same heightmap clipped to a 128 m
+            // Four corner islands: the same heightmap clipped to a 512 m
             // sphere centered on each map corner at y = 0.
-            const float cornerRadius = 128.0f;
+            const float cornerRadius = 512.0f;
             const glm::vec3 corners[4] = {
                 glm::vec3(mapBox.getMinX(), 0.0f, mapBox.getMinZ()),
                 glm::vec3(mapBox.getMaxX(), 0.0f, mapBox.getMinZ()),
