@@ -1801,6 +1801,9 @@ public:
             std::cout << "[MyApp::setup] Test Objects scene selected: "
                       << kTestShapeNames[static_cast<size_t>(selectedTestShape_)]
                       << "\n";
+        } else if (std::getenv("VULKAN_OPEN_WORLD") != nullptr) {
+            sceneManager_->requestGenerate(scene::kOpenWorldType, {});
+            std::cout << "[MyApp::setup] Open World scene selected\n";
         } else if (std::getenv("VULKAN_MAIN_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kMainType, {});
             std::cout << "[MyApp::setup] Main scene selected\n";
@@ -3488,6 +3491,9 @@ public:
                     if (ImGui::MenuItem("Main Scene")) {
                         sceneManager_->requestGenerate(scene::kMainType, {});
                     }
+                    if (ImGui::MenuItem("Open World")) {
+                        sceneManager_->requestGenerate(scene::kOpenWorldType, {});
+                    }
                     if (ImGui::MenuItem("Test Shape")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;
@@ -3504,6 +3510,8 @@ public:
                         sceneManager_->requestNewTab(scene::kEmptyType, {}, false);
                     if (ImGui::MenuItem("New Main Tab"))
                         sceneManager_->requestNewTab(scene::kMainType, {}, true);
+                    if (ImGui::MenuItem("New Open World Tab"))
+                        sceneManager_->requestNewTab(scene::kOpenWorldType, {}, true);
                     if (ImGui::MenuItem("New Test Shape Tab")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;
@@ -3588,6 +3596,8 @@ public:
                         sceneManager_->requestNewTab(scene::kEmptyType, {}, false);
                     if (ImGui::MenuItem("Main Scene"))
                         sceneManager_->requestNewTab(scene::kMainType, {}, true);
+                    if (ImGui::MenuItem("Open World"))
+                        sceneManager_->requestNewTab(scene::kOpenWorldType, {}, true);
                     if (ImGui::MenuItem("Test Shape")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;

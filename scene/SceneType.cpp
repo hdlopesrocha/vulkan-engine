@@ -5,6 +5,7 @@
 #include "utils/DisplacementTestLoader.hpp"
 #include "utils/MainSceneLoader.hpp"
 #include "utils/MusicSceneLoader.hpp"
+#include "utils/OpenWorldLoader.hpp"
 #include "utils/PatternTestLoader.hpp"
 #include "utils/TestSceneLoader.hpp"
 
@@ -53,6 +54,21 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         },
         [](const LoadOptions&) {
             MainSceneLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+    });
+
+    registry.add(SceneType{
+        kOpenWorldType,
+        "Open World",
+        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<OpenWorldLoader>();
+        },
+        [](const LoadOptions&) {
+            OpenWorldLoader loader;
             return loader.cameraPose();
         },
         false,

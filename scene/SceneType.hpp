@@ -17,6 +17,7 @@ namespace scene {
 // can be added to SceneTypeRegistry without touching SceneManager.
 inline constexpr const char* kEmptyType = "empty";
 inline constexpr const char* kMainType = "main";
+inline constexpr const char* kOpenWorldType = "open-world";
 inline constexpr const char* kTestType = "test";
 inline constexpr const char* kMusicType = "music";
 inline constexpr const char* kPatternTestType = "pattern-test";
@@ -59,8 +60,9 @@ public:
     const std::vector<SceneType>& all() const { return types_; }
     bool empty() const { return types_.empty(); }
 
-    // The engine's built-in procedural scenes (empty, main, test, music,
-    // pattern/displacement test). Registration is deterministic and cheap.
+    // The engine's built-in procedural scenes (empty, main, open world, test,
+    // music, pattern/displacement test). Registration is deterministic and
+    // cheap.
     static SceneTypeRegistry builtins();
 
 private:

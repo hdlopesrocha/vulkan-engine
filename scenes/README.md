@@ -11,7 +11,7 @@ scenes are generated in code).
 |--------|------|
 | Save the active local scene | **File → Save Scene…** |
 | Load a bundle into the active tab | **File → Load Scene…** |
-| Generate a procedural scene | **File → Generate Scene → Main / Test Shape / Music** |
+| Generate a procedural scene | **File → Generate Scene → Main / Open World / Test Shape / Music** |
 | Create an additional scene tab | **File → Scene Tabs → New … Tab** |
 
 The file pickers open at `scenes/default.scene`. Loads are performed by
@@ -23,6 +23,12 @@ Saving is refused while rendering a remote scene. Loading a bundle also
 replaces the active tab's layer list (names, renderer types, enabled flags),
 so procedural scene tabs are not preserved as procedural types once a file is
 loaded into them.
+
+The `Open World` procedural scene (`OpenWorldLoader`) is a finite island built
+from Inigo Quilez-style domain-warped fBm with ridged mountains
+(`math/OpenWorldSurface`), sampled into the engine's heightmap SDF
+(`HeightMapDistanceFunction`), plus a water layer built like `MainSceneLoader`'s.
+Start it from the menu or headless with `VULKAN_OPEN_WORLD=1`.
 
 ## Bundle format
 
