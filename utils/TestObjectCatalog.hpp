@@ -55,6 +55,8 @@
 // Procedural tree (space colonization -> tapered-capsule branches).
 #include "../tree/TreeHandler.hpp"
 #include "../tree/TreeParameters.hpp"
+#include "../tree/TreePresets.hpp"
+#include "TreeShapeCatalog.hpp"
 
 #include "../brushPainters/SimpleBrush.hpp"
 #include "../brushPainters/SvgBrush.hpp"
@@ -449,14 +451,38 @@ public:
                                   opaqueDeleteHandler);
                 break;
             }
-            case TestShape::GeneratedTree: {
+            case TestShape::GeneratedTree:
+            case TestShape::TreePaper3a:
+            case TestShape::TreePaper3b:
+            case TestShape::TreePaper3c:
+            case TestShape::TreePaper3d:
+            case TestShape::ShrubPaper4a:
+            case TestShape::ShrubPaper4b:
+            case TestShape::TreePaper5a:
+            case TestShape::TreePaper5b:
+            case TestShape::TreePaper6a:
+            case TestShape::TreePaper6b:
+            case TestShape::ShrubPaper7:
+            case TestShape::TreePaper8:
+            case TestShape::TreePaper9:
+            case TestShape::TreePaper12: {
                 // The skeleton is generated in normalized space (root at the
                 // origin, ~2 units tall). Anchor the root at the bottom face
                 // of the 128-unit test box so the crown grows through the
                 // whole object and the default framing shows the full tree.
-                std::cout << "\topaqueLayer.add(generated tree)" << std::endl;
+                const tree::TreePreset preset = treePresetForShape(shape);
+                tree::TreeParameters params = treeParams;
+                if (preset != tree::TreePreset::Count &&
+                    params == tree::TreeParameters{}) {
+                    // Catalogue used outside the app (or a tab without a
+                    // snapshot): fall back to the archetype's parameters.
+                    params = tree::treePresetParameters(preset);
+                }
+                std::cout << "\topaqueLayer.add(generated tree: "
+                          << kTestShapeNames[static_cast<size_t>(shape)] << ")"
+                          << std::endl;
                 tree::TreeHandler handler;
-                handler.params = treeParams;
+                handler.params = params;
                 handler.generate();
                 const glm::vec3 treeRoot =
                     center - glm::vec3(0.0f, objectSize.y * 0.5f, 0.0f);
@@ -464,11 +490,12 @@ public:
                 handler.applyToOctree(opaqueLayer, opaqueUpdateHandler,
                                       opaqueDeleteHandler, treeModel,
                                       /*materialIndex=*/11, simplifier);
-                std::cout << "\t\tseed " << treeParams.seed << ": "
+                std::cout << "\t\tseed " << params.seed << ": "
                           << handler.stats.nodes << " nodes, "
                           << handler.stats.segments << " segments, "
-                          << handler.stats.iterations << " iterations"
-                          << (handler.stats.capped ? " (node cap reached)" : "")
+                          << handler.stats.iterations << " iterations, "
+                          << handler.stats.foliageClusters << " foliage"
+                          << (handler.stats.capped ? ", node cap reached" : "")
                           << std::endl;
                 break;
             }

@@ -326,6 +326,14 @@ void SceneManager::startLoad(const PendingLoad& load) {
 
     if (host_) host_->prepareContentLoad(tab);
     if (host_) host_->prepareLoadOptions(options);
+    // prepareLoadOptions may have filled the app-owned tree snapshot (menu /
+    // environment requests arrive with default options). Keep the tab's copy
+    // identical to what the loader is about to use, so the editor and the
+    // in-place rebuilds see the same parameters.
+    if (type && type->testShapePicker) {
+        tab.setTestShape(options.testShape);
+        tab.setTreeParams(options.treeParams);
+    }
     LoadContext context = host_ ? host_->makeLoadContext(tab) : LoadContext{};
 
     contentIsFile_ = fromFile;

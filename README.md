@@ -306,7 +306,7 @@ The octree in `space/` is the central data structure for scene management. Each 
 | `math/` | Camera, Light, BoundingBox, Frustum, Plane, Ray, HeightMap, PerlinSurface |
 | `services/` | TextureMixer, BillboardService, ImpostorService |
 | `widgets/` | ImGui debug/editor UI (release builds only): settings, water, texture mixer/viewer, render targets, queue timeline |
-| `tree/` | AttractorField, TreeGenerator, TreeHandler |
+| `tree/` | AttractorField, TreeGenerator, TreeHandler (branches + foliage SDFs), TreePresets (paper archetypes), TreeParameters (crown/taper/foliage) |
 | `utils/` | LocalScene, MainSceneLoader, FileReader, SettingsFile, AtlasManager, brush system, parameter structs |
 | `shaders/` | GLSL sources: per-renderer shaders under `shaders/renderer/<subsystem>/` (mirrors `vulkan/renderer/`), shared code in `shaders/{includes,ubo,ssbo,types}/` |
 | `textures/` | Texture assets |

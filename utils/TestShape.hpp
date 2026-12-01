@@ -50,6 +50,20 @@ enum class TestShape {
     Revolve,
     Rock,
     GeneratedTree,
+    TreePaper3a,
+    TreePaper3b,
+    TreePaper3c,
+    TreePaper3d,
+    ShrubPaper4a,
+    ShrubPaper4b,
+    TreePaper5a,
+    TreePaper5b,
+    TreePaper6a,
+    TreePaper6b,
+    ShrubPaper7,
+    TreePaper8,
+    TreePaper9,
+    TreePaper12,
     Count
 };
 // Dropdown labels for TestShape, in enum order.
@@ -67,7 +81,12 @@ inline constexpr const char* kTestShapeNames[] = {
     "Directional Sphere: Dodecahedron", "Directional Sphere: Icosahedron",
     "Cube Projection X", "Cube Projection Y", "Cube Projection Z",
     "Cube Angular", "Interpolation", "OBJ Mesh", "Twist", "Bend",
-    "Extrude", "Revolve", "Rock", "Generated Tree"
+    "Extrude", "Revolve", "Rock", "Generated Tree",
+    "Tree 3a: Dense", "Tree 3b: Open", "Tree 3c: Smooth Sparse",
+    "Tree 3d: Very Sparse", "Shrub 4a: Fan", "Shrub 4b: Fan Wiggly",
+    "Tree 5a: Spreading", "Tree 5b: Spreading Wiggly", "Tree 6a: Columnar",
+    "Tree 6b: Conical", "Shrub 7: Envelope (flowers)", "Tree 8: Mature",
+    "Tree 9: Pendulous", "Tree 12: Leafy"
 };
 static_assert(sizeof(kTestShapeNames) / sizeof(kTestShapeNames[0]) ==
               static_cast<size_t>(TestShape::Count),

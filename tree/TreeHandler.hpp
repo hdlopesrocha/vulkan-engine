@@ -14,6 +14,7 @@
 #include "../space/Simplifier.hpp"
 #include "../textureCoordPainters/TriplanarMappingPainter.hpp"
 #include "AttractorField.hpp"
+#include "FoliageDistanceFunction.hpp"
 #include "TreeGenerator.hpp"
 #include "TreeParameters.hpp"
 #include "TreeNode.hpp"
@@ -42,10 +43,6 @@ public:
         // Rebuild the crown from scratch: the seed and crown sliders must
         // produce a fresh attractor cloud on every regeneration.
         generator.field.clear();
-        generator.field.populateCrown(
-            glm::vec3(0.0f, params.crownCenterY, 0.0f),
-            params.crownRadiusXZ, params.crownRadiusY,
-            params.attractorCount, static_cast<unsigned>(params.seed));
         stats = generator.generate();
     }
 
@@ -64,9 +61,10 @@ public:
         return out;
     }
 
-    // Stamp every branch as a tapered capsule. One octree apply per segment
-    // keeps each query local to that branch's bounding sphere; a single union
-    // of all segments would evaluate the whole skeleton at every voxel.
+    // Stamp every branch as a tapered capsule, then add the foliage volumes.
+    // One octree apply per primitive keeps each query local to that branch's
+    // bounding sphere; a single union would evaluate the whole tree at every
+    // voxel.
     void applyToOctree(Octree& octree,
                        Octree::OctreeNodeDataHandler& updateHandler,
                        Octree::OctreeNodeDataHandler& deleteHandler,
@@ -90,6 +88,56 @@ public:
                          SimpleBrush(materialIndex), TriplanarMappingPainter(),
                          minSize, simplifier, updateHandler, deleteHandler);
         }
+
+        if (!params.foliage.enabled) return;
+        for (const FoliageCluster& cluster : generator.foliage) {
+            FoliageDistanceFunction function(
+                cluster.center, cluster.axisX, cluster.axisY, cluster.axisZ,
+                cluster.halfX, cluster.halfY, cluster.halfZ,
+                params.foliage, model, 0.0f);
+            SimpleBrush foliageBrush(
+                params.foliage.materialIndex,
+                foliageTint(params.foliage, cluster.tint));
+            octree.apply(AddSignedDistanceOperation(), function, foliageBrush,
+                         TriplanarMappingPainter(), minSize, simplifier,
+                         updateHandler, deleteHandler);
+        }
+    }
+
+private:
+    // The engine applies a per-node HSV tint to the shaded material color
+    // (hue rotation in degrees, saturation and value multipliers around
+    // 0.5 = identity). Convert the requested foliage RGB into that delta
+    // relative to the average color of the green grass material.
+    static glm::vec3 foliageTint(const FoliageParameters& f, float noiseT) {
+        const float blend = glm::clamp(
+            0.5f + (noiseT - 0.5f) * f.colorVariation, 0.0f, 1.0f);
+        const glm::vec3 rgb = glm::mix(f.primaryColor, f.secondaryColor, blend);
+        const glm::vec3 hsv = rgbToHsv(rgb);
+        // Grass_001's average albedo is a yellow-green (H≈72, S≈0.59,
+        // V≈0.41). Tint relative to that so a green primary becomes a
+        // saturated green instead of an olive brown.
+        float hueDelta = hsv.x - 72.0f;
+        if (hueDelta > 180.0f) hueDelta -= 360.0f;
+        if (hueDelta < -180.0f) hueDelta += 360.0f;
+        const float sat = glm::clamp(0.5f * (hsv.y / 0.59f), 0.15f, 1.5f);
+        const float val = glm::clamp(0.5f * (hsv.z / 0.41f), 0.15f, 1.5f);
+        return glm::vec3(hueDelta, sat, val);
+    }
+
+    static glm::vec3 rgbToHsv(const glm::vec3& rgb) {
+        const float cmax = std::max({rgb.r, rgb.g, rgb.b});
+        const float cmin = std::min({rgb.r, rgb.g, rgb.b});
+        const float delta = cmax - cmin;
+        float h = 0.0f;
+        if (delta > 1e-4f) {
+            if (cmax == rgb.r) h = 60.0f * std::fmod((rgb.g - rgb.b) / delta, 6.0f);
+            else if (cmax == rgb.g) h = 60.0f * ((rgb.b - rgb.r) / delta + 2.0f);
+            else h = 60.0f * ((rgb.r - rgb.g) / delta + 4.0f);
+            if (h < 0.0f) h += 360.0f;
+        }
+        const float s = cmax <= 0.0f ? 0.0f : delta / cmax;
+        return glm::vec3(h, s, cmax);
     }
 };
 

@@ -59,7 +59,7 @@ Two entry points: `MyApp.cpp` (class `MyApp` extends `VulkanApp`) and `server.cp
 - `services/` — TextureMixer (compute texture blending), VideoTextureService (on-demand video decode → dedicated video texture array + video layer materials, see `docs/videos.md`), BillboardService, ImpostorService
 - `scripts/` — helper scripts, including `convert_videos.sh` (the only video conversion/staging path; the engine loads converted clips only)
 - `widgets/` — ImGui debug/editor UI (compiled only with `-DUSE_IMGUI`, i.e. release builds)
-- `tree/` — AttractorField, TreeGenerator, TreeHandler
+- `tree/` — AttractorField, TreeGenerator, TreeHandler (branches + foliage SDFs), TreePresets (paper archetypes), TreeParameters (crown/taper/foliage)
 - `brushPainters/` — brush painter classes (LandBrush, SimpleBrush, NormalBrush, SvgBrush, WaterBrush)
 - `textureCoordPainters/` — TextureCoordPainter implementations (Triplanar, ProjectionX/Y/Z, Angular, Custom)
 - `utils/` — LocalScene, MainSceneLoader, FileReader, SettingsFile, Brush3dManager

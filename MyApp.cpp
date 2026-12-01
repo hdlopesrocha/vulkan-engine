@@ -81,6 +81,7 @@
 #include "widgets/StatsOverlay.hpp"
 #include "widgets/TestSceneWidget.hpp"
 #include "widgets/TreeWidget.hpp"
+#include "utils/TreeShapeCatalog.hpp"
 #include "sdf/types/SdfScene.hpp"
 #include "widgets/OctreeExplorerWidget.hpp"
 #include "widgets/Brush3dWidget.hpp"
@@ -1655,12 +1656,16 @@ public:
                 treeParams_ = params;
                 if (!sceneManager_) return;
                 sceneManager_->setActiveTreeParams(params);
-                if (selectedTestShape_ == TestShape::GeneratedTree) {
-                    sceneManager_->requestTestShape(TestShape::GeneratedTree,
+                if (isTreeShape(selectedTestShape_)) {
+                    sceneManager_->requestTestShape(selectedTestShape_,
                                                     params);
                 }
             },
-            [this](TestShape shape) { selectTestShape(shape); });
+            [this](TestShape shape) { selectTestShape(shape); },
+            [this](tree::TreePreset preset) {
+                if (preset == tree::TreePreset::Count) return;
+                selectTestShape(testShapeForTreePreset(preset));
+            });
         // Generic SDF fire volume (spec §19) is the fire path; flame
         // anchors stream in from brush-4 lava chunks as they publish (see
         // SceneRenderer::processPendingMeshes ingest hook).
@@ -1781,6 +1786,13 @@ public:
                 const int index = std::atoi(shapeEnv);
                 if (index >= 0 && index < static_cast<int>(TestShape::Count)) {
                     selectedTestShape_ = static_cast<TestShape>(index);
+                }
+            }
+            {
+                const tree::TreePreset preset =
+                    treePresetForShape(selectedTestShape_);
+                if (preset != tree::TreePreset::Count) {
+                    treeParams_ = tree::treePresetParameters(preset);
                 }
             }
             scene::LoadOptions options;
@@ -3462,6 +3474,10 @@ public:
             treeWidget->setSceneActive(testScene);
             treeWidget->setTreeActive(treeActive);
             treeWidget->setBusy(sceneContentLoading());
+            if (testScene) {
+                treeWidget->setPreset(treePresetForShape(
+                    sceneManager_->activeTab().testShape()));
+            }
         }
 
         // VULKAN_HIDE_UI also hides the menu bar for clean scene captures.
@@ -5606,16 +5622,31 @@ void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
 }
 
 void MyApp::selectTestShape(TestShape shape) {
+    const TestShape previous = sceneManager_
+        ? sceneManager_->activeTab().testShape() : selectedTestShape_;
     selectedTestShape_ = shape;
-    if (treeWidget) {
+    const tree::TreePreset preset = treePresetForShape(shape);
+    const bool treeShape = isTreeShape(shape);
+
+    if (treeShape && preset != tree::TreePreset::Generic &&
+        preset != tree::TreePreset::Count && shape != previous) {
+        // Entering a paper archetype seeds its tuned parameters. The widget
+        // then owns those values and can be edited freely.
+        treeParams_ = tree::treePresetParameters(preset);
+        if (treeWidget) treeWidget->setParams(treeParams_);
+    } else if (treeWidget) {
         // The tree editor's local snapshot is the freshest source for a Test
         // build (the tab copy is only written when an edit is applied).
         treeParams_ = treeWidget->params();
     }
     if (testSceneWidget) testSceneWidget->setSelected(shape);
     if (sceneManager_) sceneManager_->requestTestShape(shape, treeParams_);
-    if (shape == TestShape::GeneratedTree && treeWidget && !treeWidget->isVisible()) {
-        treeWidget->show();
+    if (treeWidget) {
+        treeWidget->setPreset(preset);
+        treeWidget->setDefaults(treeShape && preset != tree::TreePreset::Count
+                                    ? tree::treePresetParameters(preset)
+                                    : tree::TreeParameters{});
+        if (treeShape && !treeWidget->isVisible()) treeWidget->show();
     }
 }
 
@@ -5658,11 +5689,16 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
         if (testScene && !testSceneWidget->isVisible()) testSceneWidget->show();
     }
     if (treeWidget) {
+        const tree::TreePreset preset =
+            treePresetForShape(selectedTestShape_);
         treeWidget->setParams(treeParams_);
+        treeWidget->setPreset(preset);
+        treeWidget->setDefaults(preset != tree::TreePreset::Count
+                                    ? tree::treePresetParameters(preset)
+                                    : tree::TreeParameters{});
         treeWidget->setSceneActive(testScene);
-        treeWidget->setTreeActive(testScene &&
-                                   selectedTestShape_ == TestShape::GeneratedTree);
-        if (testScene && selectedTestShape_ == TestShape::GeneratedTree &&
+        treeWidget->setTreeActive(testScene && isTreeShape(selectedTestShape_));
+        if (testScene && isTreeShape(selectedTestShape_) &&
             !treeWidget->isVisible()) {
             treeWidget->show();
         }
@@ -5787,11 +5823,16 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         const scene::SceneType* type = sceneManager_
             ? sceneManager_->activeType() : nullptr;
         const bool testScene = type != nullptr && type->testShapePicker;
+        const tree::TreePreset preset =
+            treePresetForShape(selectedTestShape_);
         treeWidget->setParams(treeParams_);
+        treeWidget->setPreset(preset);
+        treeWidget->setDefaults(preset != tree::TreePreset::Count
+                                    ? tree::treePresetParameters(preset)
+                                    : tree::TreeParameters{});
         treeWidget->setSceneActive(testScene);
-        treeWidget->setTreeActive(testScene &&
-                                   selectedTestShape_ == TestShape::GeneratedTree);
-        if (testScene && selectedTestShape_ == TestShape::GeneratedTree &&
+        treeWidget->setTreeActive(testScene && isTreeShape(selectedTestShape_));
+        if (testScene && isTreeShape(selectedTestShape_) &&
             !treeWidget->isVisible()) {
             treeWidget->show();
         }
