@@ -675,7 +675,7 @@ $0.015\ms$.
 
 \begin{table}[H]
 \centering
-\caption{Median GPU time per interval over the last 180 steady-state frames of
+\caption{Median GPU time per interval over the last 170 steady-state frames of
 each run, analysed pose, 1280$\times$720. ``Frame'' is the CPU loop period, not
 a GPU sum. \evM}
 \label{tab:passes}
@@ -703,7 +703,7 @@ March-only view (2 runs) & 110.11 & --- & --- & --- & --- & --- \\
   xbar, bar width=5pt,
   xmin=0, xmax=280,
   xlabel={GPU time (ms)},
-  symbolic y coords={No shadow+disp,Displacement off,Hard shadows,Shadow dist 256,Shadow steps 32,Shadows off,Baseline},
+  symbolic y coords={Shadow dist 256,Shadow steps 32,Shadows off,Baseline},
   ytick=data,
   y tick label style={font=\scriptsize},
   x tick label style={font=\scriptsize},
@@ -713,9 +713,6 @@ March-only view (2 runs) & 110.11 & --- & --- & --- & --- & --- \\
   enlarge y limits=0.09,
 ]
 \addplot[fill=evC!55,draw=evC!80] coordinates {
- (163.68,No shadow+disp) [163.7]
- (241.59,Displacement off) [241.6]
- (238.24,Hard shadows) [238.2]
  (225.21,Shadow dist 256) [225.2]
  (205.26,Shadow steps 32) [205.3]
  (167.54,Shadows off) [167.5]
@@ -723,9 +720,12 @@ March-only view (2 runs) & 110.11 & --- & --- & --- & --- & --- \\
 };
 \end{axis}
 \end{tikzpicture}
-\caption{Octree pass time for each measured configuration. The shadow march is
-the only large, isolatable component: $-77.0\ms$ when disabled, and the two
-shadow knobs recover $-39.3\ms$ and $-19.3\ms$. \evM}
+\caption{Octree pass time for the four configurations that were repeated and
+interleaved. The shadow march is the only large, isolatable component:
+$-77.0\ms$ when disabled, and the two shadow knobs recover $-39.3\ms$ and
+$-19.3\ms$. The single-run configurations of \cref{tab:passes} are omitted here
+because they were measured in a different session and their differences are
+within the run-to-run spread. \evM}
 \label{fig:passes}
 \end{figure}
 
@@ -747,7 +747,7 @@ them:
 \begin{itemize}[leftmargin=1.4em]
 \item The shipped march-only view (\code{DEBUG_MODE_OCTREE_SDF_RAYMARCH}, which
       returns before shading and before any shadow ray) measures
-      $110.3\ms$ --- $42.7\%$ of the baseline pass. It still includes the hit
+      $110.1\ms$ --- $45.0\%$ of the baseline pass. It still includes the hit
       resolution.
 \item Disabling shadows measures $167.5\ms$, i.e.\ $57.4\ms$ above the
       march-only view: that is the cost of the solid shading body and the water
@@ -1557,7 +1557,7 @@ $\approx 99\%$ in the demanding one.
 and the sky ($0.34\ms$).
 
 \paragraph{What is the actual cost of octree traversal?} The traversal plus hit
-resolution measures $110.3\ms$ (the march-only debug view). The loop executes
+resolution measures $110.1\ms$ (the march-only debug view). The loop executes
 about $19$ million iterations ($53.4$ per hit pixel, median $50$). At the
 effective LOD the march samples $\approx 30\,$m cells over most of the screen, so
 node count per ray is modest; the cost is per-iteration latency, not node
