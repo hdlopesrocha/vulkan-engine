@@ -1,0 +1,1580 @@
+[
+ {
+  "eventId": 16,
+  "actionId": 1,
+  "name": "=> vkQueueSubmit2(1)[0]: vkBeginCommandBuffer(ResourceId::16123)",
+  "flags": "ActionFlags.CommandBufferBoundary|BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 21,
+  "actionId": 1,
+  "name": "vkCmdFillBuffer()",
+  "flags": "ActionFlags.Clear",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 22,
+  "actionId": 2,
+  "name": "vkCmdFillBuffer()",
+  "flags": "ActionFlags.Clear",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 23,
+  "actionId": 3,
+  "name": "vkCmdFillBuffer()",
+  "flags": "ActionFlags.Clear",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 25,
+  "actionId": 4,
+  "name": "vkCmdFillBuffer()",
+  "flags": "ActionFlags.Clear",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 26,
+  "actionId": 5,
+  "name": "vkCmdFillBuffer()",
+  "flags": "ActionFlags.Clear",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 27,
+  "actionId": 6,
+  "name": "vkCmdFillBuffer()",
+  "flags": "ActionFlags.Clear",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 28,
+  "actionId": 7,
+  "name": "vkCmdFillBuffer()",
+  "flags": "ActionFlags.Clear",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 33,
+  "actionId": 8,
+  "name": "vkCmdDispatch()",
+  "flags": "ActionFlags.Dispatch",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   3,
+   1,
+   1
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 36,
+  "actionId": 9,
+  "name": "vkCmdCopyBuffer()",
+  "flags": "ActionFlags.Copy",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 38,
+  "actionId": 10,
+  "name": "=> vkQueueSubmit2(1)[0]: vkEndCommandBuffer(ResourceId::16123)",
+  "flags": "ActionFlags.CommandBufferBoundary|EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 40,
+  "actionId": 10,
+  "name": "=> vkQueueSubmit2(0): No Command Buffers",
+  "flags": "ActionFlags.CommandBufferBoundary|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 44,
+  "actionId": 10,
+  "name": "=> vkQueueSubmit2(1)[0]: vkBeginCommandBuffer(ResourceId::16125)",
+  "flags": "ActionFlags.CommandBufferBoundary|BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 48,
+  "actionId": 10,
+  "name": "vkCmdBeginRendering(C=Clear, D=Clear)",
+  "flags": "ActionFlags.BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4713"
+  ],
+  "depthOut": "ResourceId::4715",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 53,
+  "actionId": 10,
+  "name": "vkCmdDraw()",
+  "flags": "ActionFlags.Instanced|Drawcall",
+  "numIndices": 3,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4713"
+  ],
+  "depthOut": "ResourceId::4715",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 54,
+  "actionId": 11,
+  "name": "vkCmdEndRendering(C=Store, D=Store)",
+  "flags": "ActionFlags.EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4713"
+  ],
+  "depthOut": "ResourceId::4715",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 57,
+  "actionId": 11,
+  "name": "=> vkQueueSubmit2(1)[0]: vkEndCommandBuffer(ResourceId::16125)",
+  "flags": "ActionFlags.CommandBufferBoundary|EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 59,
+  "actionId": 11,
+  "name": "=> vkQueueSubmit2(0): No Command Buffers",
+  "flags": "ActionFlags.CommandBufferBoundary|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 63,
+  "actionId": 11,
+  "name": "=> vkQueueSubmit2(1)[0]: vkBeginCommandBuffer(ResourceId::16127)",
+  "flags": "ActionFlags.CommandBufferBoundary|BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 64,
+  "actionId": 11,
+  "name": "=> vkQueueSubmit2(1)[0]: vkEndCommandBuffer(ResourceId::16127)",
+  "flags": "ActionFlags.CommandBufferBoundary|EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 66,
+  "actionId": 11,
+  "name": "=> vkQueueSubmit2(0): No Command Buffers",
+  "flags": "ActionFlags.CommandBufferBoundary|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 70,
+  "actionId": 11,
+  "name": "=> vkQueueSubmit2(1)[0]: vkBeginCommandBuffer(ResourceId::16129)",
+  "flags": "ActionFlags.CommandBufferBoundary|BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 77,
+  "actionId": 11,
+  "name": "vkCmdBeginRendering(C=Clear, D=Clear)",
+  "flags": "ActionFlags.BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4378"
+  ],
+  "depthOut": "ResourceId::4386",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 85,
+  "actionId": 11,
+  "name": "vkCmdDraw()",
+  "flags": "ActionFlags.Instanced|Drawcall",
+  "numIndices": 3,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4378"
+  ],
+  "depthOut": "ResourceId::4386",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 94,
+  "actionId": 12,
+  "name": "vkCmdDraw()",
+  "flags": "ActionFlags.Instanced|Drawcall",
+  "numIndices": 3,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4378"
+  ],
+  "depthOut": "ResourceId::4386",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 97,
+  "actionId": 13,
+  "name": "vkCmdEndRendering(C=Store, D=Store)",
+  "flags": "ActionFlags.EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4378"
+  ],
+  "depthOut": "ResourceId::4386",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 99,
+  "actionId": 13,
+  "name": "=> vkQueueSubmit2(1)[0]: vkEndCommandBuffer(ResourceId::16129)",
+  "flags": "ActionFlags.CommandBufferBoundary|EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 101,
+  "actionId": 13,
+  "name": "=> vkQueueSubmit2(0): No Command Buffers",
+  "flags": "ActionFlags.CommandBufferBoundary|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 105,
+  "actionId": 13,
+  "name": "=> vkQueueSubmit2(1)[0]: vkBeginCommandBuffer(ResourceId::16131)",
+  "flags": "ActionFlags.CommandBufferBoundary|BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 110,
+  "actionId": 13,
+  "name": "vkCmdBeginRendering(D=Clear)",
+  "flags": "ActionFlags.BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::4446",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 119,
+  "actionId": 13,
+  "name": "vkCmdDrawIndexedIndirectCount(<0>)",
+  "flags": "ActionFlags.MultiAction|PushMarker",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::4446",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 120,
+  "actionId": 13,
+  "name": "vkCmdDrawIndexedIndirectCount end",
+  "flags": "ActionFlags.PopMarker",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::4446",
+  "parentEvent": 119
+ },
+ {
+  "eventId": 121,
+  "actionId": 13,
+  "name": "vkCmdEndRendering(D=Store)",
+  "flags": "ActionFlags.EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::4446",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 122,
+  "actionId": 13,
+  "name": "vkCmdBeginRendering(C=Clear, D=Load)",
+  "flags": "ActionFlags.BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4436"
+  ],
+  "depthOut": "ResourceId::4446",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 131,
+  "actionId": 13,
+  "name": "vkCmdDrawIndexedIndirectCount(<0>)",
+  "flags": "ActionFlags.MultiAction|PushMarker",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4436"
+  ],
+  "depthOut": "ResourceId::4446",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 132,
+  "actionId": 13,
+  "name": "vkCmdDrawIndexedIndirectCount end",
+  "flags": "ActionFlags.PopMarker",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4436"
+  ],
+  "depthOut": "ResourceId::4446",
+  "parentEvent": 131
+ },
+ {
+  "eventId": 138,
+  "actionId": 13,
+  "name": "vkCmdDrawIndexedIndirectCount(<0>)",
+  "flags": "ActionFlags.MultiAction|PushMarker",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4436"
+  ],
+  "depthOut": "ResourceId::4446",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 139,
+  "actionId": 13,
+  "name": "vkCmdDrawIndexedIndirectCount end",
+  "flags": "ActionFlags.PopMarker",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4436"
+  ],
+  "depthOut": "ResourceId::4446",
+  "parentEvent": 138
+ },
+ {
+  "eventId": 140,
+  "actionId": 13,
+  "name": "vkCmdEndRendering(C=Store, D=Store)",
+  "flags": "ActionFlags.EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4436"
+  ],
+  "depthOut": "ResourceId::4446",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 144,
+  "actionId": 13,
+  "name": "=> vkQueueSubmit2(1)[0]: vkEndCommandBuffer(ResourceId::16131)",
+  "flags": "ActionFlags.CommandBufferBoundary|EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 146,
+  "actionId": 13,
+  "name": "=> vkQueueSubmit2(0): No Command Buffers",
+  "flags": "ActionFlags.CommandBufferBoundary|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 151,
+  "actionId": 13,
+  "name": "=> vkQueueSubmit2(1)[0]: vkBeginCommandBuffer(ResourceId::16133)",
+  "flags": "ActionFlags.CommandBufferBoundary|BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 155,
+  "actionId": 13,
+  "name": "vkCmdBeginRendering(C=Clear, D=Clear)",
+  "flags": "ActionFlags.BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4586"
+  ],
+  "depthOut": "ResourceId::4590",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 158,
+  "actionId": 13,
+  "name": "vkCmdEndRendering(C=Store, D=Store)",
+  "flags": "ActionFlags.EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4586"
+  ],
+  "depthOut": "ResourceId::4590",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 165,
+  "actionId": 13,
+  "name": "vkCmdBeginRendering(C=Clear, D=Clear)",
+  "flags": "ActionFlags.BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4614"
+  ],
+  "depthOut": "ResourceId::4618",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 168,
+  "actionId": 13,
+  "name": "vkCmdEndRendering(C=Store, D=Store)",
+  "flags": "ActionFlags.EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4614"
+  ],
+  "depthOut": "ResourceId::4618",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 172,
+  "actionId": 13,
+  "name": "=> vkQueueSubmit2(1)[0]: vkEndCommandBuffer(ResourceId::16133)",
+  "flags": "ActionFlags.CommandBufferBoundary|EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 174,
+  "actionId": 13,
+  "name": "=> vkQueueSubmit2(0): No Command Buffers",
+  "flags": "ActionFlags.CommandBufferBoundary|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 181,
+  "actionId": 13,
+  "name": "=> vkQueueSubmit2(1)[0]: vkBeginCommandBuffer(ResourceId::16122)",
+  "flags": "ActionFlags.CommandBufferBoundary|BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 186,
+  "actionId": 13,
+  "name": "vkCmdFillBuffer()",
+  "flags": "ActionFlags.Clear",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 187,
+  "actionId": 14,
+  "name": "vkCmdFillBuffer()",
+  "flags": "ActionFlags.Clear",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 188,
+  "actionId": 15,
+  "name": "vkCmdFillBuffer()",
+  "flags": "ActionFlags.Clear",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 193,
+  "actionId": 16,
+  "name": "vkCmdDispatch()",
+  "flags": "ActionFlags.Dispatch",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   2,
+   1,
+   1
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 196,
+  "actionId": 17,
+  "name": "vkCmdCopyBuffer()",
+  "flags": "ActionFlags.Copy",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 200,
+  "actionId": 18,
+  "name": "vkCmdBeginRendering(C=Clear, D=Clear)",
+  "flags": "ActionFlags.BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4426"
+  ],
+  "depthOut": "ResourceId::4435",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 205,
+  "actionId": 18,
+  "name": "vkCmdEndRendering(C=Store, D=Store)",
+  "flags": "ActionFlags.EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::4426"
+  ],
+  "depthOut": "ResourceId::4435",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 209,
+  "actionId": 18,
+  "name": "vkCmdBeginRendering(C=Clear, D=Clear)",
+  "flags": "ActionFlags.BeginPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::128"
+  ],
+  "depthOut": "ResourceId::434",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 217,
+  "actionId": 18,
+  "name": "vkCmdDraw()",
+  "flags": "ActionFlags.Instanced|Drawcall",
+  "numIndices": 3,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::128"
+  ],
+  "depthOut": "ResourceId::434",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 228,
+  "actionId": 19,
+  "name": "vkCmdDrawIndexed()",
+  "flags": "ActionFlags.Instanced|Indexed|Drawcall",
+  "numIndices": 36,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::128"
+  ],
+  "depthOut": "ResourceId::434",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 230,
+  "actionId": 20,
+  "name": "vkCmdDrawIndexed()",
+  "flags": "ActionFlags.Instanced|Indexed|Drawcall",
+  "numIndices": 90,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::128"
+  ],
+  "depthOut": "ResourceId::434",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 232,
+  "actionId": 21,
+  "name": "vkCmdDrawIndexed()",
+  "flags": "ActionFlags.Instanced|Indexed|Drawcall",
+  "numIndices": 138,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::128"
+  ],
+  "depthOut": "ResourceId::434",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 234,
+  "actionId": 22,
+  "name": "vkCmdDrawIndexed()",
+  "flags": "ActionFlags.Instanced|Indexed|Drawcall",
+  "numIndices": 30,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::128"
+  ],
+  "depthOut": "ResourceId::434",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 236,
+  "actionId": 23,
+  "name": "vkCmdDrawIndexed()",
+  "flags": "ActionFlags.Instanced|Indexed|Drawcall",
+  "numIndices": 3987,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::128"
+  ],
+  "depthOut": "ResourceId::434",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 238,
+  "actionId": 24,
+  "name": "vkCmdDrawIndexed()",
+  "flags": "ActionFlags.Instanced|Indexed|Drawcall",
+  "numIndices": 30,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::128"
+  ],
+  "depthOut": "ResourceId::434",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 240,
+  "actionId": 25,
+  "name": "vkCmdDrawIndexed()",
+  "flags": "ActionFlags.Instanced|Indexed|Drawcall",
+  "numIndices": 120,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::128"
+  ],
+  "depthOut": "ResourceId::434",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 242,
+  "actionId": 26,
+  "name": "vkCmdDrawIndexed()",
+  "flags": "ActionFlags.Instanced|Indexed|Drawcall",
+  "numIndices": 30,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::128"
+  ],
+  "depthOut": "ResourceId::434",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 244,
+  "actionId": 27,
+  "name": "vkCmdDrawIndexed()",
+  "flags": "ActionFlags.Instanced|Indexed|Drawcall",
+  "numIndices": 144,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::128"
+  ],
+  "depthOut": "ResourceId::434",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 246,
+  "actionId": 28,
+  "name": "vkCmdDrawIndexed()",
+  "flags": "ActionFlags.Instanced|Indexed|Drawcall",
+  "numIndices": 144,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::128"
+  ],
+  "depthOut": "ResourceId::434",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 248,
+  "actionId": 29,
+  "name": "vkCmdDrawIndexed()",
+  "flags": "ActionFlags.Instanced|Indexed|Drawcall",
+  "numIndices": 4713,
+  "numInstances": 1,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::128"
+  ],
+  "depthOut": "ResourceId::434",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 251,
+  "actionId": 30,
+  "name": "vkCmdEndRendering(C=Store, D=Don't Care)",
+  "flags": "ActionFlags.EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [
+   "ResourceId::128"
+  ],
+  "depthOut": "ResourceId::434",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 253,
+  "actionId": 30,
+  "name": "=> vkQueueSubmit2(1)[0]: vkEndCommandBuffer(ResourceId::16122)",
+  "flags": "ActionFlags.CommandBufferBoundary|EndPass|PassBoundary",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ },
+ {
+  "eventId": 254,
+  "actionId": 30,
+  "name": "vkQueuePresentKHR(ResourceId::128)",
+  "flags": "ActionFlags.Present",
+  "numIndices": 0,
+  "numInstances": 0,
+  "dispatch": [
+   0,
+   0,
+   0
+  ],
+  "dispatchThreads": [
+   0,
+   0,
+   0
+  ],
+  "outputs": [],
+  "depthOut": "ResourceId::0",
+  "parentEvent": 0
+ }
+]

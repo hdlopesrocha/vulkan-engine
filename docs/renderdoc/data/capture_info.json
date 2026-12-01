@@ -1,0 +1,11 @@
+{
+ "driverName": "Vulkan",
+ "recordedMachine": "Linux x86 64-bit ",
+ "pipelineType": "GraphicsAPI.Vulkan",
+ "vendor": "GPUVendor.AMD",
+ "localReplaySupport": "ReplaySupport.Supported",
+ "shaderDebugging": true,
+ "degraded": false,
+ "timestampFrequency": "<built-in method TimestampFrequency of renderdoc.CaptureFile object at 0x76bf7a76bf70>",
+ "timestampBase": "<built-in method TimestampBase of renderdoc.CaptureFile object at 0x76bf7a76bf70>"
+}

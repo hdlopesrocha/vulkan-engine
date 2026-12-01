@@ -1,0 +1,506 @@
+[
+ {
+  "e": 16,
+  "n": "=> vkQueueSubmit2(1)[0]: vkBeginCommandBuffer(ResourceId::17594)",
+  "f": "ActionFlags.CommandBufferBoundary|BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 21,
+  "n": "vkCmdFillBuffer()",
+  "f": "ActionFlags.Clear",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 22,
+  "n": "vkCmdFillBuffer()",
+  "f": "ActionFlags.Clear",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 23,
+  "n": "vkCmdFillBuffer()",
+  "f": "ActionFlags.Clear",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 25,
+  "n": "vkCmdFillBuffer()",
+  "f": "ActionFlags.Clear",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 26,
+  "n": "vkCmdFillBuffer()",
+  "f": "ActionFlags.Clear",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 27,
+  "n": "vkCmdFillBuffer()",
+  "f": "ActionFlags.Clear",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 28,
+  "n": "vkCmdFillBuffer()",
+  "f": "ActionFlags.Clear",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 33,
+  "n": "vkCmdDispatch()",
+  "f": "ActionFlags.Dispatch",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 36,
+  "n": "vkCmdCopyBuffer()",
+  "f": "ActionFlags.Copy",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 38,
+  "n": "=> vkQueueSubmit2(1)[0]: vkEndCommandBuffer(ResourceId::17594)",
+  "f": "ActionFlags.CommandBufferBoundary|EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 40,
+  "n": "=> vkQueueSubmit2(0): No Command Buffers",
+  "f": "ActionFlags.CommandBufferBoundary|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 44,
+  "n": "=> vkQueueSubmit2(1)[0]: vkBeginCommandBuffer(ResourceId::17596)",
+  "f": "ActionFlags.CommandBufferBoundary|BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 48,
+  "n": "vkCmdBeginRendering(C=Clear, D=Clear)",
+  "f": "ActionFlags.BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 53,
+  "n": "vkCmdDraw()",
+  "f": "ActionFlags.Instanced|Drawcall",
+  "idx": 3,
+  "d": 0
+ },
+ {
+  "e": 54,
+  "n": "vkCmdEndRendering(C=Store, D=Store)",
+  "f": "ActionFlags.EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 57,
+  "n": "=> vkQueueSubmit2(1)[0]: vkEndCommandBuffer(ResourceId::17596)",
+  "f": "ActionFlags.CommandBufferBoundary|EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 59,
+  "n": "=> vkQueueSubmit2(0): No Command Buffers",
+  "f": "ActionFlags.CommandBufferBoundary|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 63,
+  "n": "=> vkQueueSubmit2(1)[0]: vkBeginCommandBuffer(ResourceId::17598)",
+  "f": "ActionFlags.CommandBufferBoundary|BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 64,
+  "n": "=> vkQueueSubmit2(1)[0]: vkEndCommandBuffer(ResourceId::17598)",
+  "f": "ActionFlags.CommandBufferBoundary|EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 66,
+  "n": "=> vkQueueSubmit2(0): No Command Buffers",
+  "f": "ActionFlags.CommandBufferBoundary|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 70,
+  "n": "=> vkQueueSubmit2(1)[0]: vkBeginCommandBuffer(ResourceId::17600)",
+  "f": "ActionFlags.CommandBufferBoundary|BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 77,
+  "n": "vkCmdBeginRendering(C=Clear, D=Clear)",
+  "f": "ActionFlags.BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 85,
+  "n": "vkCmdDraw()",
+  "f": "ActionFlags.Instanced|Drawcall",
+  "idx": 3,
+  "d": 0
+ },
+ {
+  "e": 94,
+  "n": "vkCmdDraw()",
+  "f": "ActionFlags.Instanced|Drawcall",
+  "idx": 3,
+  "d": 0
+ },
+ {
+  "e": 97,
+  "n": "vkCmdEndRendering(C=Store, D=Store)",
+  "f": "ActionFlags.EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 99,
+  "n": "=> vkQueueSubmit2(1)[0]: vkEndCommandBuffer(ResourceId::17600)",
+  "f": "ActionFlags.CommandBufferBoundary|EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 101,
+  "n": "=> vkQueueSubmit2(0): No Command Buffers",
+  "f": "ActionFlags.CommandBufferBoundary|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 105,
+  "n": "=> vkQueueSubmit2(1)[0]: vkBeginCommandBuffer(ResourceId::17602)",
+  "f": "ActionFlags.CommandBufferBoundary|BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 110,
+  "n": "vkCmdBeginRendering(D=Clear)",
+  "f": "ActionFlags.BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 119,
+  "n": "vkCmdDrawIndexedIndirectCount(<0>)",
+  "f": "ActionFlags.MultiAction|PushMarker",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 120,
+  "n": "vkCmdDrawIndexedIndirectCount end",
+  "f": "ActionFlags.PopMarker",
+  "idx": 0,
+  "d": 1
+ },
+ {
+  "e": 121,
+  "n": "vkCmdEndRendering(D=Store)",
+  "f": "ActionFlags.EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 122,
+  "n": "vkCmdBeginRendering(C=Clear, D=Load)",
+  "f": "ActionFlags.BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 131,
+  "n": "vkCmdDrawIndexedIndirectCount(<0>)",
+  "f": "ActionFlags.MultiAction|PushMarker",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 132,
+  "n": "vkCmdDrawIndexedIndirectCount end",
+  "f": "ActionFlags.PopMarker",
+  "idx": 0,
+  "d": 1
+ },
+ {
+  "e": 138,
+  "n": "vkCmdDrawIndexedIndirectCount(<0>)",
+  "f": "ActionFlags.MultiAction|PushMarker",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 139,
+  "n": "vkCmdDrawIndexedIndirectCount end",
+  "f": "ActionFlags.PopMarker",
+  "idx": 0,
+  "d": 1
+ },
+ {
+  "e": 140,
+  "n": "vkCmdEndRendering(C=Store, D=Store)",
+  "f": "ActionFlags.EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 144,
+  "n": "=> vkQueueSubmit2(1)[0]: vkEndCommandBuffer(ResourceId::17602)",
+  "f": "ActionFlags.CommandBufferBoundary|EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 146,
+  "n": "=> vkQueueSubmit2(0): No Command Buffers",
+  "f": "ActionFlags.CommandBufferBoundary|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 151,
+  "n": "=> vkQueueSubmit2(1)[0]: vkBeginCommandBuffer(ResourceId::17604)",
+  "f": "ActionFlags.CommandBufferBoundary|BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 155,
+  "n": "vkCmdBeginRendering(C=Clear, D=Clear)",
+  "f": "ActionFlags.BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 158,
+  "n": "vkCmdEndRendering(C=Store, D=Store)",
+  "f": "ActionFlags.EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 165,
+  "n": "vkCmdBeginRendering(C=Clear, D=Clear)",
+  "f": "ActionFlags.BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 168,
+  "n": "vkCmdEndRendering(C=Store, D=Store)",
+  "f": "ActionFlags.EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 172,
+  "n": "=> vkQueueSubmit2(1)[0]: vkEndCommandBuffer(ResourceId::17604)",
+  "f": "ActionFlags.CommandBufferBoundary|EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 174,
+  "n": "=> vkQueueSubmit2(0): No Command Buffers",
+  "f": "ActionFlags.CommandBufferBoundary|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 181,
+  "n": "=> vkQueueSubmit2(1)[0]: vkBeginCommandBuffer(ResourceId::17593)",
+  "f": "ActionFlags.CommandBufferBoundary|BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 186,
+  "n": "vkCmdFillBuffer()",
+  "f": "ActionFlags.Clear",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 187,
+  "n": "vkCmdFillBuffer()",
+  "f": "ActionFlags.Clear",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 188,
+  "n": "vkCmdFillBuffer()",
+  "f": "ActionFlags.Clear",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 193,
+  "n": "vkCmdDispatch()",
+  "f": "ActionFlags.Dispatch",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 196,
+  "n": "vkCmdCopyBuffer()",
+  "f": "ActionFlags.Copy",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 200,
+  "n": "vkCmdBeginRendering(C=Clear, D=Clear)",
+  "f": "ActionFlags.BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 205,
+  "n": "vkCmdEndRendering(C=Store, D=Store)",
+  "f": "ActionFlags.EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 209,
+  "n": "vkCmdBeginRendering(C=Clear, D=Clear)",
+  "f": "ActionFlags.BeginPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 217,
+  "n": "vkCmdDraw()",
+  "f": "ActionFlags.Instanced|Drawcall",
+  "idx": 3,
+  "d": 0
+ },
+ {
+  "e": 228,
+  "n": "vkCmdDrawIndexed()",
+  "f": "ActionFlags.Instanced|Indexed|Drawcall",
+  "idx": 36,
+  "d": 0
+ },
+ {
+  "e": 230,
+  "n": "vkCmdDrawIndexed()",
+  "f": "ActionFlags.Instanced|Indexed|Drawcall",
+  "idx": 90,
+  "d": 0
+ },
+ {
+  "e": 232,
+  "n": "vkCmdDrawIndexed()",
+  "f": "ActionFlags.Instanced|Indexed|Drawcall",
+  "idx": 138,
+  "d": 0
+ },
+ {
+  "e": 234,
+  "n": "vkCmdDrawIndexed()",
+  "f": "ActionFlags.Instanced|Indexed|Drawcall",
+  "idx": 30,
+  "d": 0
+ },
+ {
+  "e": 236,
+  "n": "vkCmdDrawIndexed()",
+  "f": "ActionFlags.Instanced|Indexed|Drawcall",
+  "idx": 3981,
+  "d": 0
+ },
+ {
+  "e": 238,
+  "n": "vkCmdDrawIndexed()",
+  "f": "ActionFlags.Instanced|Indexed|Drawcall",
+  "idx": 30,
+  "d": 0
+ },
+ {
+  "e": 240,
+  "n": "vkCmdDrawIndexed()",
+  "f": "ActionFlags.Instanced|Indexed|Drawcall",
+  "idx": 120,
+  "d": 0
+ },
+ {
+  "e": 242,
+  "n": "vkCmdDrawIndexed()",
+  "f": "ActionFlags.Instanced|Indexed|Drawcall",
+  "idx": 30,
+  "d": 0
+ },
+ {
+  "e": 244,
+  "n": "vkCmdDrawIndexed()",
+  "f": "ActionFlags.Instanced|Indexed|Drawcall",
+  "idx": 144,
+  "d": 0
+ },
+ {
+  "e": 246,
+  "n": "vkCmdDrawIndexed()",
+  "f": "ActionFlags.Instanced|Indexed|Drawcall",
+  "idx": 144,
+  "d": 0
+ },
+ {
+  "e": 248,
+  "n": "vkCmdDrawIndexed()",
+  "f": "ActionFlags.Instanced|Indexed|Drawcall",
+  "idx": 4713,
+  "d": 0
+ },
+ {
+  "e": 251,
+  "n": "vkCmdEndRendering(C=Store, D=Don't Care)",
+  "f": "ActionFlags.EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 253,
+  "n": "=> vkQueueSubmit2(1)[0]: vkEndCommandBuffer(ResourceId::17593)",
+  "f": "ActionFlags.CommandBufferBoundary|EndPass|PassBoundary",
+  "idx": 0,
+  "d": 0
+ },
+ {
+  "e": 254,
+  "n": "vkQueuePresentKHR(ResourceId::131)",
+  "f": "ActionFlags.Present",
+  "idx": 0,
+  "d": 0
+ }
+]

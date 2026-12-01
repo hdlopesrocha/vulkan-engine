@@ -1,0 +1,862 @@
+{
+ "enumerated": [
+  "1",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+  "8",
+  "9",
+  "10",
+  "11",
+  "12",
+  "13"
+ ],
+ "descriptions": {
+  "1": "GPU Duration",
+  "2": "Input Vertices Read",
+  "3": "Input Primitives",
+  "4": "GS Primitives",
+  "5": "Rasterizer Invocations",
+  "6": "Rasterized Primitives",
+  "7": "Samples Passed",
+  "8": "VS Invocations",
+  "9": "TCS Invocations",
+  "10": "TES Invocations",
+  "11": "GS Invocations",
+  "12": "PS Invocations",
+  "13": "CS Invocations"
+ },
+ "results": {
+  "InputVerticesRead": [
+   {
+    "eventId": 21,
+    "value": 0
+   },
+   {
+    "eventId": 22,
+    "value": 0
+   },
+   {
+    "eventId": 23,
+    "value": 0
+   },
+   {
+    "eventId": 25,
+    "value": 0
+   },
+   {
+    "eventId": 26,
+    "value": 0
+   },
+   {
+    "eventId": 27,
+    "value": 0
+   },
+   {
+    "eventId": 28,
+    "value": 0
+   },
+   {
+    "eventId": 33,
+    "value": 0
+   },
+   {
+    "eventId": 36,
+    "value": 0
+   },
+   {
+    "eventId": 53,
+    "value": 3
+   },
+   {
+    "eventId": 85,
+    "value": 3
+   },
+   {
+    "eventId": 94,
+    "value": 3
+   },
+   {
+    "eventId": 186,
+    "value": 0
+   },
+   {
+    "eventId": 187,
+    "value": 0
+   },
+   {
+    "eventId": 188,
+    "value": 0
+   },
+   {
+    "eventId": 193,
+    "value": 0
+   },
+   {
+    "eventId": 196,
+    "value": 0
+   },
+   {
+    "eventId": 217,
+    "value": 3
+   },
+   {
+    "eventId": 228,
+    "value": 36
+   },
+   {
+    "eventId": 230,
+    "value": 90
+   },
+   {
+    "eventId": 232,
+    "value": 138
+   },
+   {
+    "eventId": 234,
+    "value": 30
+   },
+   {
+    "eventId": 236,
+    "value": 3987
+   },
+   {
+    "eventId": 238,
+    "value": 30
+   },
+   {
+    "eventId": 240,
+    "value": 120
+   },
+   {
+    "eventId": 242,
+    "value": 30
+   },
+   {
+    "eventId": 244,
+    "value": 144
+   },
+   {
+    "eventId": 246,
+    "value": 144
+   },
+   {
+    "eventId": 248,
+    "value": 4713
+   }
+  ],
+  "InputPrimitives": "EXC InputPrimitives",
+  "RasterizerInvocations": [
+   {
+    "eventId": 21,
+    "value": 0
+   },
+   {
+    "eventId": 22,
+    "value": 0
+   },
+   {
+    "eventId": 23,
+    "value": 0
+   },
+   {
+    "eventId": 25,
+    "value": 0
+   },
+   {
+    "eventId": 26,
+    "value": 0
+   },
+   {
+    "eventId": 27,
+    "value": 0
+   },
+   {
+    "eventId": 28,
+    "value": 0
+   },
+   {
+    "eventId": 33,
+    "value": 0
+   },
+   {
+    "eventId": 36,
+    "value": 0
+   },
+   {
+    "eventId": 53,
+    "value": 1
+   },
+   {
+    "eventId": 85,
+    "value": 1
+   },
+   {
+    "eventId": 94,
+    "value": 1
+   },
+   {
+    "eventId": 186,
+    "value": 0
+   },
+   {
+    "eventId": 187,
+    "value": 0
+   },
+   {
+    "eventId": 188,
+    "value": 0
+   },
+   {
+    "eventId": 193,
+    "value": 0
+   },
+   {
+    "eventId": 196,
+    "value": 0
+   },
+   {
+    "eventId": 217,
+    "value": 1
+   },
+   {
+    "eventId": 228,
+    "value": 12
+   },
+   {
+    "eventId": 230,
+    "value": 30
+   },
+   {
+    "eventId": 232,
+    "value": 46
+   },
+   {
+    "eventId": 234,
+    "value": 10
+   },
+   {
+    "eventId": 236,
+    "value": 1329
+   },
+   {
+    "eventId": 238,
+    "value": 10
+   },
+   {
+    "eventId": 240,
+    "value": 40
+   },
+   {
+    "eventId": 242,
+    "value": 10
+   },
+   {
+    "eventId": 244,
+    "value": 48
+   },
+   {
+    "eventId": 246,
+    "value": 48
+   },
+   {
+    "eventId": 248,
+    "value": 1571
+   }
+  ],
+  "RasterizedPrimitives": [
+   {
+    "eventId": 21,
+    "value": 0
+   },
+   {
+    "eventId": 22,
+    "value": 0
+   },
+   {
+    "eventId": 23,
+    "value": 0
+   },
+   {
+    "eventId": 25,
+    "value": 0
+   },
+   {
+    "eventId": 26,
+    "value": 0
+   },
+   {
+    "eventId": 27,
+    "value": 0
+   },
+   {
+    "eventId": 28,
+    "value": 0
+   },
+   {
+    "eventId": 33,
+    "value": 0
+   },
+   {
+    "eventId": 36,
+    "value": 0
+   },
+   {
+    "eventId": 53,
+    "value": 1
+   },
+   {
+    "eventId": 85,
+    "value": 1
+   },
+   {
+    "eventId": 94,
+    "value": 1
+   },
+   {
+    "eventId": 186,
+    "value": 0
+   },
+   {
+    "eventId": 187,
+    "value": 0
+   },
+   {
+    "eventId": 188,
+    "value": 0
+   },
+   {
+    "eventId": 193,
+    "value": 0
+   },
+   {
+    "eventId": 196,
+    "value": 0
+   },
+   {
+    "eventId": 217,
+    "value": 1
+   },
+   {
+    "eventId": 228,
+    "value": 12
+   },
+   {
+    "eventId": 230,
+    "value": 30
+   },
+   {
+    "eventId": 232,
+    "value": 46
+   },
+   {
+    "eventId": 234,
+    "value": 10
+   },
+   {
+    "eventId": 236,
+    "value": 1329
+   },
+   {
+    "eventId": 238,
+    "value": 10
+   },
+   {
+    "eventId": 240,
+    "value": 40
+   },
+   {
+    "eventId": 242,
+    "value": 10
+   },
+   {
+    "eventId": 244,
+    "value": 48
+   },
+   {
+    "eventId": 246,
+    "value": 48
+   },
+   {
+    "eventId": 248,
+    "value": 1571
+   }
+  ],
+  "SamplesPassed": [
+   {
+    "eventId": 21,
+    "value": 0
+   },
+   {
+    "eventId": 22,
+    "value": 0
+   },
+   {
+    "eventId": 23,
+    "value": 0
+   },
+   {
+    "eventId": 25,
+    "value": 0
+   },
+   {
+    "eventId": 26,
+    "value": 0
+   },
+   {
+    "eventId": 27,
+    "value": 0
+   },
+   {
+    "eventId": 28,
+    "value": 0
+   },
+   {
+    "eventId": 33,
+    "value": 0
+   },
+   {
+    "eventId": 36,
+    "value": 0
+   },
+   {
+    "eventId": 53,
+    "value": 3375
+   },
+   {
+    "eventId": 85,
+    "value": 921600
+   },
+   {
+    "eventId": 94,
+    "value": 451338
+   },
+   {
+    "eventId": 186,
+    "value": 0
+   },
+   {
+    "eventId": 187,
+    "value": 0
+   },
+   {
+    "eventId": 188,
+    "value": 0
+   },
+   {
+    "eventId": 193,
+    "value": 0
+   },
+   {
+    "eventId": 196,
+    "value": 0
+   },
+   {
+    "eventId": 217,
+    "value": 921600
+   },
+   {
+    "eventId": 228,
+    "value": 55100
+   },
+   {
+    "eventId": 230,
+    "value": 503
+   },
+   {
+    "eventId": 232,
+    "value": 2797
+   },
+   {
+    "eventId": 234,
+    "value": 244290
+   },
+   {
+    "eventId": 236,
+    "value": 30303
+   },
+   {
+    "eventId": 238,
+    "value": 5464
+   },
+   {
+    "eventId": 240,
+    "value": 741
+   },
+   {
+    "eventId": 242,
+    "value": 11454
+   },
+   {
+    "eventId": 244,
+    "value": 5296
+   },
+   {
+    "eventId": 246,
+    "value": 881505
+   },
+   {
+    "eventId": 248,
+    "value": 142384
+   }
+  ],
+  "VSInvocations": [
+   {
+    "eventId": 21,
+    "value": 0
+   },
+   {
+    "eventId": 22,
+    "value": 0
+   },
+   {
+    "eventId": 23,
+    "value": 0
+   },
+   {
+    "eventId": 25,
+    "value": 0
+   },
+   {
+    "eventId": 26,
+    "value": 0
+   },
+   {
+    "eventId": 27,
+    "value": 0
+   },
+   {
+    "eventId": 28,
+    "value": 0
+   },
+   {
+    "eventId": 33,
+    "value": 0
+   },
+   {
+    "eventId": 36,
+    "value": 0
+   },
+   {
+    "eventId": 53,
+    "value": 3
+   },
+   {
+    "eventId": 85,
+    "value": 3
+   },
+   {
+    "eventId": 94,
+    "value": 3
+   },
+   {
+    "eventId": 186,
+    "value": 0
+   },
+   {
+    "eventId": 187,
+    "value": 0
+   },
+   {
+    "eventId": 188,
+    "value": 0
+   },
+   {
+    "eventId": 193,
+    "value": 0
+   },
+   {
+    "eventId": 196,
+    "value": 0
+   },
+   {
+    "eventId": 217,
+    "value": 3
+   },
+   {
+    "eventId": 228,
+    "value": 16
+   },
+   {
+    "eventId": 230,
+    "value": 60
+   },
+   {
+    "eventId": 232,
+    "value": 56
+   },
+   {
+    "eventId": 234,
+    "value": 12
+   },
+   {
+    "eventId": 236,
+    "value": 2650
+   },
+   {
+    "eventId": 238,
+    "value": 12
+   },
+   {
+    "eventId": 240,
+    "value": 80
+   },
+   {
+    "eventId": 242,
+    "value": 12
+   },
+   {
+    "eventId": 244,
+    "value": 96
+   },
+   {
+    "eventId": 246,
+    "value": 72
+   },
+   {
+    "eventId": 248,
+    "value": 3058
+   }
+  ],
+  "PSInvocations": [
+   {
+    "eventId": 21,
+    "value": 0
+   },
+   {
+    "eventId": 22,
+    "value": 0
+   },
+   {
+    "eventId": 23,
+    "value": 0
+   },
+   {
+    "eventId": 25,
+    "value": 0
+   },
+   {
+    "eventId": 26,
+    "value": 0
+   },
+   {
+    "eventId": 27,
+    "value": 0
+   },
+   {
+    "eventId": 28,
+    "value": 0
+   },
+   {
+    "eventId": 33,
+    "value": 0
+   },
+   {
+    "eventId": 36,
+    "value": 0
+   },
+   {
+    "eventId": 53,
+    "value": 921600
+   },
+   {
+    "eventId": 85,
+    "value": 921600
+   },
+   {
+    "eventId": 94,
+    "value": 921600
+   },
+   {
+    "eventId": 186,
+    "value": 0
+   },
+   {
+    "eventId": 187,
+    "value": 0
+   },
+   {
+    "eventId": 188,
+    "value": 0
+   },
+   {
+    "eventId": 193,
+    "value": 0
+   },
+   {
+    "eventId": 196,
+    "value": 0
+   },
+   {
+    "eventId": 217,
+    "value": 921600
+   },
+   {
+    "eventId": 228,
+    "value": 55100
+   },
+   {
+    "eventId": 230,
+    "value": 503
+   },
+   {
+    "eventId": 232,
+    "value": 2797
+   },
+   {
+    "eventId": 234,
+    "value": 244290
+   },
+   {
+    "eventId": 236,
+    "value": 30303
+   },
+   {
+    "eventId": 238,
+    "value": 5464
+   },
+   {
+    "eventId": 240,
+    "value": 741
+   },
+   {
+    "eventId": 242,
+    "value": 11454
+   },
+   {
+    "eventId": 244,
+    "value": 5296
+   },
+   {
+    "eventId": 246,
+    "value": 881505
+   },
+   {
+    "eventId": 248,
+    "value": 142384
+   }
+  ],
+  "CSInvocations": [
+   {
+    "eventId": 21,
+    "value": 0
+   },
+   {
+    "eventId": 22,
+    "value": 0
+   },
+   {
+    "eventId": 23,
+    "value": 0
+   },
+   {
+    "eventId": 25,
+    "value": 0
+   },
+   {
+    "eventId": 26,
+    "value": 0
+   },
+   {
+    "eventId": 27,
+    "value": 0
+   },
+   {
+    "eventId": 28,
+    "value": 0
+   },
+   {
+    "eventId": 33,
+    "value": 192
+   },
+   {
+    "eventId": 36,
+    "value": 0
+   },
+   {
+    "eventId": 53,
+    "value": 0
+   },
+   {
+    "eventId": 85,
+    "value": 0
+   },
+   {
+    "eventId": 94,
+    "value": 0
+   },
+   {
+    "eventId": 186,
+    "value": 0
+   },
+   {
+    "eventId": 187,
+    "value": 0
+   },
+   {
+    "eventId": 188,
+    "value": 0
+   },
+   {
+    "eventId": 193,
+    "value": 128
+   },
+   {
+    "eventId": 196,
+    "value": 0
+   },
+   {
+    "eventId": 217,
+    "value": 0
+   },
+   {
+    "eventId": 228,
+    "value": 0
+   },
+   {
+    "eventId": 230,
+    "value": 0
+   },
+   {
+    "eventId": 232,
+    "value": 0
+   },
+   {
+    "eventId": 234,
+    "value": 0
+   },
+   {
+    "eventId": 236,
+    "value": 0
+   },
+   {
+    "eventId": 238,
+    "value": 0
+   },
+   {
+    "eventId": 240,
+    "value": 0
+   },
+   {
+    "eventId": 242,
+    "value": 0
+   },
+   {
+    "eventId": 244,
+    "value": 0
+   },
+   {
+    "eventId": 246,
+    "value": 0
+   },
+   {
+    "eventId": 248,
+    "value": 0
+   }
+  ]
+ },
+ "durationError": "GPUDuration"
+}

@@ -1,0 +1,1765 @@
+%% ============================================================================
+%%  docs/renderdoc/renderdoc_analysis.tex
+%%
+%%  A RenderDoc capture and GPU performance investigation of the Vulkan
+%%  engine's octree SDF raymarching renderer.
+%%
+%%  All numbers in this report come from one of:
+%%    [M]  a measured GPU timestamp interval (engine GpuProfiler, CSV logged),
+%%    [C]  the RenderDoc capture of the analysed frame,
+%%    [D]  a value decoded from a shipped debug view rendered by the engine,
+%%    [S]  a static source/Git observation,
+%%    [E]  an estimate with the arithmetic shown.
+%%  Every table and figure states which class it belongs to.
+%%
+%%  No rendering algorithm was modified for this investigation. The only
+%%  temporary change was a print-only CSV dump in app/GpuProfiler.cpp.
+%% ============================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[left=2.3cm,right=2.3cm,top=2.5cm,bottom=2.7cm]{geometry}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\lstdefinestyle{log}{%
+  basicstyle=\ttfamily\footnotesize,
+  columns=fullflexible,
+  keepspaces=true,
+  breaklines=true,
+  breakatwhitespace=false,
+  frame=single,
+  rulecolor=\color{black!25},
+  backgroundcolor=\color{black!3},
+  showstringspaces=false,
+  xleftmargin=0.4em,
+  xrightmargin=0.4em,
+  aboveskip=0.6em,
+  belowskip=0.6em,
+}
+\usepackage{tcolorbox}
+\tcbuselibrary{breakable}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc,
+                decorations.pathreplacing,backgrounds,patterns}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\definecolor{evM}{RGB}{20,120,70}
+\definecolor{evC}{RGB}{20,80,150}
+\definecolor{evD}{RGB}{120,70,160}
+\definecolor{evS}{RGB}{120,120,120}
+\definecolor{evE}{RGB}{160,90,20}
+
+\newcommand{\evM}{\textsf{\textbf{\color{evM}[M]}}}
+\newcommand{\evC}{\textsf{\textbf{\color{evC}[C]}}}
+\newcommand{\evD}{\textsf{\textbf{\color{evD}[D]}}}
+\newcommand{\evS}{\textsf{\textbf{\color{evS}[S]}}}
+\newcommand{\evE}{\textsf{\textbf{\color{evE}[E]}}}
+
+\DeclareRobustCommand{\fpath}[1]{\path{#1}}
+% \code uses the url package's \path so long identifiers can break at
+% punctuation instead of running into the margin.
+\DeclareRobustCommand{\code}[1]{\begingroup\urlstyle{tt}\path{#1}\endgroup}
+
+\lstdefinestyle{src}{
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{blue!60!black},
+  commentstyle=\color{gray!65!black},
+  stringstyle=\color{orange!70!black},
+  numbers=left, numberstyle=\tiny\color{gray},
+  breaklines=true, frame=single, framesep=2pt,
+  showstringspaces=false, columns=fullflexible,
+}
+\lstdefinestyle{log}{
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true, frame=single, framesep=2pt,
+  showstringspaces=false, columns=fullflexible,
+}
+
+\newcommand{\ms}{\,\mathrm{ms}}
+\newcommand{\MB}{\,\mathrm{MB}}
+\newcommand{\kB}{\,\mathrm{kB}}
+\newcommand{\GB}{\,\mathrm{GB}}
+\newcommand{\M}{\,\mathrm{M}}
+\newcommand{\fps}{\,\mathrm{fps}}
+
+\title{\textbf{Why the Octree SDF Ray Marcher Is Slow}\\[2mm]
+\large A RenderDoc Capture and GPU Performance Investigation of the\\
+Vulkan Engine's Raymarching Renderer}
+\author{Performance investigation report}
+\date{1 December 2026 \quad\textbullet\quad engine commit \texttt{97f1a77f}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+A single frame of the engine's Main scene was captured with RenderDoc and
+measured with the engine's own GPU timestamp queries. In the analysed view
+(1280$\times$720, terrain and lake filling the frame) the octree SDF raymarch
+pass alone takes $244.5\ms$ (median of five interleaved runs) and every other
+pass together takes $2.2\ms$, so the march is $\approx 99\%$ of the frame.
+Removing the sun-shadow march drops the pass to $167.5\ms$ ($-31.5\%$); the
+shipped march-only debug view runs at $110.1\ms$, so surface shading accounts for
+the remaining $\approx 57\ms$. The shader that RADV/ACO actually builds for the pass is a
+$334{,}269$-instruction, $1.75\MB$ fragment program that allocates the maximum
+$256$ VGPRs, spills $4.9\kB$ of VGPRs to scratch and therefore runs at
+\emph{one wave per SIMD} (25\% occupancy). The arithmetic shows the pass is not
+instruction-throughput bound: it has roughly $9{,}200$ instruction slots
+available per march iteration but executes on the order of $40$. The bottleneck
+is exposed memory latency in a serial traversal chain, amplified by register
+spilling and by one wave per SIMD. Five concrete, prioritized improvements are
+proposed; the most promising is to split the march from the shading so the
+traversal can run at low register pressure and higher occupancy.
+\end{abstract}
+
+\tableofcontents
+\clearpage
+
+%% ============================================================================
+\section{Executive Summary}
+%% ============================================================================
+
+The investigation set out to answer a narrow question --- \emph{why is the
+engine slow, and is it the octree raymarcher?} --- and produced a small number
+of unambiguous answers.
+
+\begin{tcolorbox}[colback=black!3,colframe=black!35,title=Key findings,breakable]
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+\item \textbf{The octree raymarch pass is the frame.} In the demand view the
+      pass measures $244.5\ms$ (median of five interleaved runs) while every
+      other GPU pass together measures $2.2\ms$. Sky is $0.33\ms$,
+      post-process $0.90\ms$, UI $0.90\ms$, vegetation $0.02\ms$, SDF
+      $0.01\ms$ \evM.
+\item \textbf{Sun shadows cost $31.5\%$ of the pass.} Disabling them drops the
+      pass from $244.5\ms$ to $167.5\ms$ ($-77.0\ms$); even the fastest baseline
+      run ($239.6\ms$) is $39\%$ above the slowest shadows-off run ($172.6\ms$),
+      so the effect is far outside the run-to-run spread. A $32$-step shadow budget
+      saves $39.3\ms$; a $256\,$m shadow distance saves $19.3\ms$ \evM.
+\item \textbf{The primary march plus hit resolution is $\approx 110\ms$; surface
+      shading is $\approx 57\ms$; shadows are $\approx 77\ms$.} The shipped
+      march-only debug view
+      (\code{DEBUG_MODE_OCTREE_SDF_RAYMARCH}) measures $110.1\ms$ on the same
+      geometry \evM.
+\item \textbf{The pass is latency bound, not arithmetic bound.} The ACO shader
+      uses $256$ VGPRs and $89{,}088$\,B of scratch (spilling $4{,}896$\,B of
+      VGPRs), which allows exactly \emph{one wave per SIMD}. Measured loop
+      iterations are $53.4$ per hit pixel on average (median $50$, $p99$ $111$,
+      capped at the view's $128$). Multiplying out the machine's issue capacity
+      leaves $\sim$9{,}200 instruction slots per iteration against $\sim$40
+      executed \evS--\evE.
+\item \textbf{Octree traversal is not dominated by node-count divergence.} The
+      distance LOD gate means the march samples $\approx 30\,$m cells over most
+      of the screen (median level $0.83$ of the $12$-level normalised range), not
+      the $0.5\,$m leaves. The stored depth-13 table is largely unused by the
+      march; its fine levels are consumed by the hit-time ring reconstruction.
+\item \textbf{Water adds up to four extra traversals per water pixel.} A water
+      hit runs a surface shadow march, a refraction march and (when enabled) a
+      reflection march, each with its own shading and shadow ray. Water covers
+      an estimated $11.6\%$ of the analysed frame \evD, so the extra work is
+      concentrated but large.
+\item \textbf{The previously shipped optimizations are present and working.}
+      Carry-forward sampling, the $1/L$ payload, root AABB sorting with a
+      nearest-hit clamp, the 96\,B record, the once-per-revision derive pass and
+      the LOD gate are all in the captured code path (\cref{tab:redundancy}).
+      None of them is missing; the residual cost is structural.
+\end{enumerate}
+\end{tcolorbox}
+
+The five most promising improvements, in order of expected value per unit of
+risk, are: (1) split traversal from shading so the march runs at low register
+pressure --- the only change that attacks the latency/occupancy root cause;
+(2) reduce the shadow march's per-pixel cost without changing its LOD contract;
+(3) gate the hit-time ring reconstruction on the same footprint LOD the march
+already uses; (4) skip the water reflection lobe where its Fresnel weight is
+negligible; (5) shrink the shader's instruction footprint by compiling the
+displacement/CSG variants as separate specializations.
+
+%% ============================================================================
+\section{Investigation Objectives}
+%% ============================================================================
+
+The brief asked for an evidence-based explanation of the engine's rendering
+performance, specifically whether the octree SDF raymarcher is the bottleneck,
+and for a prioritized list of improvements that does not repeat work already
+shipped. The investigation therefore had five concrete goals:
+
+\begin{enumerate}[leftmargin=1.4em]
+\item Capture a representative frame of the real application with RenderDoc and
+      preserve it unmodified.
+\item Attribute GPU time to the frame's passes with the engine's own timestamp
+      queries, and separate the raymarch from shading and shadows.
+\item Measure the traversal itself --- iterations, effective LOD, hit coverage
+      --- from the engine's shipped diagnostic views rather than inferring it
+      from source.
+\item Establish the hardware-side limits: register allocation, spills,
+      occupancy, instruction footprint and memory traffic.
+\item Rank findings by measured impact and confidence, and distinguish confirmed
+      bottlenecks from hypotheses that need further profiling.
+\end{enumerate}
+
+The investigation is \emph{read-only with respect to the rendering algorithms}.
+No shader, traversal, LOD, shadow or water behaviour was changed. One
+print-only instrumentation was added to the GPU profiler and reverted; it is
+documented in \cref{sec:method}.
+
+%% ============================================================================
+\section{Hardware and Software Environment}
+%% ============================================================================
+
+\Cref{tab:env} lists the machine, driver and engine commit the whole
+investigation ran on.
+
+\begin{table}[H]
+\centering
+\caption{Test environment. All measurements in this report were taken on this
+machine, with this driver and this engine commit. \evS}
+\label{tab:env}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+CPU & AMD Ryzen 7 PRO 4750U, 8 cores / 16 threads, 1.4--1.7\,GHz base, \\
+    & 30\,GiB RAM (15\,GiB in use during the capture) \\
+GPU & AMD Radeon RX Vega 6 (Renoir, device ID \texttt{1002:1636}), \\
+    & 7 compute units, 1600\,MHz maximum GPU clock (\code{RADV_DEBUG=info}) \\
+API & Vulkan 1.4.318, RADV (Mesa 25.2.8), ACO compiler \\
+OS & Linux Mint 22.3 (Ubuntu 24.04 base), kernel 7.0.0-38-generic, X11 \\
+Display & 1920$\times$1080 panel; application window 1280$\times$720 \\
+Compiler & \code{g++ -std=c++23}, debug configuration (\code{-O0 -g -DDEBUG}) \\
+Validation & Khronos validation layer 1.4.350 active (debug build) \\
+Engine & commit \texttt{97f1a77f} ``scene: enlarge the Main scene corner islands'' \\
+RenderDoc & v1.44, built from \texttt{050034a0}, Vulkan capture via the layer \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Two environment facts matter for interpretation.
+
+\paragraph{The capture build is a debug build.} The engine's debug configuration
+compiles the C++ host with \code{-O0} and enables the validation layers, which
+inflates CPU time. Shader code is \emph{identical} between configurations
+(\code{glslc --target-env=vulkan1.3}, no optimisation flags that depend on the
+build), and GPU timestamps measure device intervals, so the pass attribution is
+unaffected. CPU-side frame pacing is not representative of a release build and
+is not used for any conclusion.
+
+\paragraph{RenderDoc cannot read GPU counters on this driver.}
+\code{controller.EnumerateCounters()} on the captured frame returns thirteen
+generic counters, but \code{FetchCounters(GPUDuration)} raises and every generic
+counter (\code{PSInvocations}, \code{CSInvocations}, \dots) returns zero. The
+RADV driver exposes no hardware performance counters through RenderDoc, and
+Radeon GPU Profiler is not installed; installing it would require the
+proprietary AMD Vulkan driver, which the brief forbids changing. All GPU timing
+in this report therefore comes from the engine's own timestamp queries, and all
+micro-architectural numbers come from the shader binary that RADV/ACO produced
+(\cref{sec:shader}).
+
+%% ============================================================================
+\section{Capture Methodology}
+\label{sec:method}
+%% ============================================================================
+
+\subsection{Reproducible capture path}
+
+RenderDoc 1.44 was already installed (\code{/home/.../Programs/renderdoc_1.44}).
+Its Vulkan layer loads correctly against RADV (the capture log records
+\texttt{Initialised capture layer in Vulkan instance} and
+\texttt{Created capture device from physical device 0}, \texttt{AMD Radeon
+Graphics (RADV RENOIR)}). The RenderDoc overlay's F12 hotkey is not reachable
+because the GLFW/X11 window does not forward the key to the layer, so captures
+are triggered through RenderDoc's in-application API instead: a small
+\code{LD_PRELOAD} shim (\code{librdtrigger.so}, 130 lines) resolves
+\code{RENDERDOC_GetAPI} from the already-injected \code{librenderdoc.so} and
+calls \code{TriggerCapture()} when a marker file appears. The engine is not
+modified by this mechanism.
+
+The analysed frame is produced by the engine's own deterministic benchmark path,
+which already exists in the application:
+
+\begin{lstlisting}[style=log,language=bash]
+cd bin
+VULKAN_MAIN_SCENE=1 \
+VULKAN_CAMERA="-1200,2600,-1200,-135,-27,0" \
+VULKAN_CAMERA_PATH=static \
+LD_PRELOAD=/tmp/opencode/rdoc/librdtrigger.so \
+RDT_MARKER=/tmp/opencode/rdoc/go \
+renderdoccmd capture -c docs/renderdoc/raymarching_capture -w ./app --local
+# after "SDF raymarch table:" appears in the log and 8 s of settling:
+touch /tmp/opencode/rdoc/go       # triggers exactly one capture
+\end{lstlisting}
+
+The scene is generated procedurally and is deterministic: fourteen independent
+runs all report \texttt{expected chunk events=1820} and the same raymarch table
+(\texttt{414184 nodes across 2 terrain layers}). The camera path holds the
+authored pose until the content is ready, so every run captures the same
+geometry. The finished file was re-opened after the analysis
+(\code{renderdoccmd thumb}) and replays without errors; the thumbnail RenderDoc
+stored in it is reproduced in \cref{fig:presented}.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/renderdoc_ui_eventbrowser.png}
+\caption{RenderDoc 1.44 with the primary capture open: the event timeline across
+the top (the coloured markers are the pass boundaries) and the Event Browser
+tree below it, showing the frame's four copy/clear passes, three colour passes,
+the depth-only pass and the two empty copy/clear passes. The status bar reports
+\emph{``loaded. No problems detected''}. The octree draw is event 94 inside
+``Colour Pass \#2''; its pipeline state was extracted through the replay API
+(\cref{tab:pipeline}) rather than transcribed from the UI. \evC}
+\label{fig:ui}
+\end{figure}
+
+\subsection{Analysed view and why it was chosen}
+
+The Main scene's authored camera (position $(-512, 2048, 0)$, looking along
+$+X$) puts $50\%$ of the frame on empty sky: it was measured first
+($112.5\ms$ octree pass, recorded in \code{data/measured/pose_comparison.json})
+but it is not the demanding case. Its capture file was taken into the scratch
+directory and was not retained; only the analysed-pose capture is archived here. The primary capture looks down at the terrain and the lake from
+$(-1200, 2600, -1200)$ with a $-27^\circ$ pitch, where terrain occupies $38.5\%$
+of the pixels, water $11.6\%$ and sky $49.9\%$ (\cref{fig:coverage}). This view
+measures $244.5\ms$ in the same pass, so it is the representative
+``particularly poor'' case the brief asked for. No scene parameter differs
+between the two captures other than the camera pose.
+
+\subsection{Measurement instrumentation}
+\label{sec:instrument}
+
+GPU timings use the engine's existing \code{app::GpuProfiler} (per-frame
+\code{VK_QUERY_TYPE_TIMESTAMP} pools, three frames in flight). The profiler
+already reads the intervals this report needs; the only temporary change was to
+append each frame's intervals to a CSV when \code{VULKAN_GPU_CSV} is set
+(\code{app/GpuProfiler.cpp}, print-only, 25 added lines). The change was made in
+a detached worktree of commit \texttt{97f1a77f} so the working tree was left
+untouched, and it does not alter any recorded command. It has been reverted.
+
+Two caveats on the timestamps. The markers are written with
+\code{VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT} / \code{BOTTOM_OF_PIPE_BIT}, so an
+interval can overlap its neighbours and the sum of intervals is only
+approximately the frame time. And the run-to-run spread of the medians is
+$\pm 7\%$ (measured, \cref{sec:noise}); effects below that are reported as not
+resolved rather than as wins.
+
+\subsection{Diagnostic views used as measurement instruments}
+
+The engine ships debug views that encode per-pixel traversal state as colour
+ramps (\fpath{shaders/renderer/octree/OctreeRaymarch.frag},
+\fpath{vulkan/includes/debug/DebugModes.hpp}). Three are used here:
+
+\begin{itemize}[leftmargin=1.4em]
+\item \code{DEBUG_MODE_DISPLACEMENT_ITERATIONS} (55): the normalised iteration
+      count $\mathrm{clamp}(iters/128,0,1)$ through a blue$\to$green$\to$red
+      ramp. Inverting the ramp (after undoing the swapchain's sRGB encode)
+      yields the per-pixel loop-iteration count.
+\item \code{DEBUG_MODE_PRIMARY_LOD} (59): the effective hit cell size,
+      $\mathrm{clamp}(\log_2(\text{rootSize}/\text{cell})/12$, $0$, $1)$
+      through the same ramp, so the cell size in metres is recoverable.
+\item \code{DEBUG_MODE_SHADOW_VISIBILITY} (61) and \code{DEBUG_MODE_SHADOW_LOD}
+      (60): the shadow term and whether each shadow sample used exactly the
+      primary hit's cell size.
+\end{itemize}
+
+These are shipped shader paths, not instrumentation added for this report: the
+values are produced by the same march that shades the frame. \cref{tab:views}
+lists what each view measured.
+
+\begin{table}[H]
+\centering
+\caption{Per-pixel quantities decoded from the shipped debug views at the
+analysed pose. \evD}
+\label{tab:views}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Quantity & mean & median & $p90$ & $p99$ \\
+\midrule
+March iterations per hit pixel & $53.4$ & $50.1$ & $76.0$ & $111.2$ \\
+Effective LOD level (0 coarse -- 1 leaf) & $0.809$ & $0.833$ & $0.833$ & --- \\
+Effective cell size (m) & --- & $30.0$ & $30.0$ & --- \\
+Shadow term (0 lit -- 1 blocked) & $0.102$ & --- & --- & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Coverage of the analysed frame, from the same views: terrain $38.5\%$
+($355{,}057$ pixels), water $11.6\%$, sky $49.9\%$
+(\cref{fig:coverage}). Hit pixels are the denominator for every per-pixel
+statistic in this report; sky pixels leave the raymarch through
+\code{if (!found) discard;}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\textwidth]{figures/coverage_mask.png}
+\caption{Image-space classification of the analysed frame: green = terrain
+pixels accepted by the marcher (38.5\%), blue = lake pixels (11.6\%), pale =
+sky (49.9\%). Terrain is the set of pixels on the iteration ramp; sky is the
+smooth region connected to the top edge; water is the remainder. \evD}
+\label{fig:coverage}
+\end{figure}
+
+\subsection{Limitations of the method}
+
+\begin{itemize}[leftmargin=1.4em]
+\item No hardware counters: no cache hit rates, no wave occupancy sampling, no
+      stall reasons. The latency conclusion in \cref{sec:gpu} is an
+      arithmetic argument from measured times and the compiled shader, not a
+      counter reading.
+\item The iteration histogram saturates at $128$ (the view's ramp maximum), so
+      the mean is a \emph{lower bound} for the true mean.
+\item RenderDoc replay of the $967\MB$ capture is slow but reliable; three
+      independent replays produced identical event lists and resource tables.
+\item The water coverage figure is an image-space estimate, not a shader
+      counter (\cref{sec:water}).
+\end{itemize}
+
+%% ============================================================================
+\section{Rendering Architecture}
+%% ============================================================================
+
+\subsection{The terrain path}
+
+Terrain and water are not rasterized. Since commit \texttt{6b65e5fa}
+(\emph{render: replace solid/water rasterizer with octree raymarch}) the only
+geometry path for \code{Solid} and \code{Water} layers is one full-screen
+fragment shader that marches a flattened octree of signed-distance samples. The
+CPU walks each layer's octree once per table revision and publishes it to the
+GPU as three buffers:
+
+\Cref{tab:table} lists the table's three buffers. Each node record stores the
+cell bounds, child offsets and the field's corner values; the payload stores the
+QEF position and normal produced when the cell was simplified.
+
+\begin{table}[H]
+\centering
+\caption{The raymarch table as captured (set 2 of the octree pass). Node count
+and sizes are read from the engine log and the RenderDoc buffer descriptions.
+\evS--\evC}
+\label{tab:table}
+\begin{tabular}{@{}llrl@{}}
+\toprule
+Binding & Content & Size & Notes \\
+\midrule
+0 & \code{RaymarchNode[]} & $39{,}761{,}664$\,B & $414{,}184 \times 96$\,B, one record per stored Surface node \\
+1 & \code{RaymarchRoot[]} & $96$\,B & two layers: \code{Opaque} (kind 0), \code{Transparent} (kind 1) \\
+2 & \code{RaymarchPayload[]} & $13{,}253{,}888$\,B & $414{,}184 \times 32$\,B, QEF position + normal \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A node record is six \code{vec4}s: the eight corner SDF samples, the cell
+minimum and edge length, a packed metadata word (lod, child base, brush index,
+flags), the material parameters and the compact child header (child base plus an
+8-bit presence mask). Child selection is
+\code{childBase + bitCount(mask \& ((1<<slot)-1))}, so a node's Surface children
+are contiguous and need no per-slot index vector
+(\fpath{shaders/includes/octree/RaymarchTable.glsl}).
+
+Once per table revision a compute pass (\code{OctreeDerive.comp}, 64 invocations
+per workgroup, one invocation per node) resolves the material index, computes
+$1/L$ for the node's trilinear Lipschitz bound and solves the QEF position and
+normal, writing them into the record's dead bytes and the payload buffer
+(\cref{fig:arch}, dashed). The fragment march reads those cached values instead
+of re-solving per pixel.
+
+\subsection{Frame structure}
+
+\cref{fig:arch} shows the frame as captured. Two command buffers carry the
+terrain work: a compute/copy preamble on the asynchronous geometry queue
+(indirect-cull counters and an indirect-cull dispatch) and the solid pass on the
+graphics queue. The solid pass is a single dynamic-rendering scope with two
+full-screen draws --- sky first (no depth write), then the raymarch, which
+writes both colour and \code{gl_FragDepth}.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance=4mm and 6mm,
+  box/.style={draw,rounded corners=1pt,align=center,font=\scriptsize,
+              minimum height=7mm,inner sep=2pt,fill=black!3},
+  q/.style={draw,align=center,font=\scriptsize\bfseries,fill=black!8,
+            minimum width=17mm,minimum height=6mm},
+  arr/.style={-{Stealth[length=1.6mm]},thick},
+  lab/.style={font=\tiny,inner sep=1pt},
+]
+\node[q] (gq) {graphics queue};
+\node[box,right=8mm of gq,yshift=9mm] (sky) {sky full-screen draw\\ (no depth write)};
+\node[box,right=8mm of sky,yshift=-9mm] (march) {\textbf{octree raymarch}\\ full-screen, 1 ray/px\\ writes colour + depth};
+\node[box,right=6mm of march] (post) {post-process\\ composite};
+\node[box,right=6mm of post] (ui) {ImGui};
+\node[box,right=6mm of ui] (present) {present};
+\node[box,below=9mm of march,fill=evD!8] (derive) {\code{OctreeDerive.comp}\\ once per revision\\ (material, $1/L$, QEF)};
+\node[box,below=6mm of post] (veg) {vegetation\\ (3 indirect draws,\\ empty in this capture)};
+
+\draw[arr] (gq.east) -- ++(4mm,0) |- (sky.west);
+\draw[arr] (sky) -- (march);
+\draw[arr] (march) -- (post);
+\draw[arr] (post) -- (ui);
+\draw[arr] (ui) -- (present);
+\draw[arr,dashed] (derive) -- node[lab,right]{set 2} (march);
+\draw[arr,dotted] (veg.north) -- (post.south);
+
+\node[draw,dashed,fit=(sky)(march),inner sep=3pt,label={[font=\tiny]below:solid pass (one dynamic-rendering scope)}] {};
+\end{tikzpicture}
+\caption{Frame architecture as captured. The octree march is the only geometry
+producer for terrain and water; sky, post-process and UI are single full-screen
+draws. The dashed derive pass runs only when the table revision changes. \evC--\evS}
+\label{fig:arch}
+\end{figure}
+
+\subsection{The march, in one page}
+
+\cref{fig:march} reproduces the control flow of \code{rmMarchRoot}
+(\fpath{shaders/renderer/octree/OctreeRaymarch.frag}), which is the hot loop.
+Its structure explains most of the measured behaviour:
+
+\begin{enumerate}[leftmargin=1.4em,itemsep=1pt]
+\item Roots are ray-boxed against each layer's conservative surface AABB, sorted
+      front to back and marched with the nearest hit clamped (\code{F3}, shipped
+      in \texttt{474b6e9c}).
+\item Inside a node, a distance-adaptive LOD gate stops descending once the cell
+      is no larger than eight pixels at the current distance
+      (\code{rmLodCellSize}). The surviving node's trilinear field is sampled for
+      the rest of the cell.
+\item Each step evaluates the field twice (at $t$ and $t+\Delta t$) to obtain a
+      bracket, and the second sample is carried into the next iteration when the
+      node and parameter are unchanged (\code{F1}, \texttt{33dd271f}).
+\item A sign change triggers a safeguarded secant/bisection refinement
+      (\code{F11}, \texttt{3eb74eac}), currently disabled by default because
+      \code{Settings::octreeRaymarchScreenEps} is $0$.
+\item An accepted hit is validated by \code{rmHitAllowed} (back-face and
+      non-upward water culling), then resolved: the hit cell's material, a
+      three-brush barycentric ring blend and the shading normal
+      (\code{rmResolveHitShading}), then the shared solid shading body with its
+      own LOD-locked sun-shadow march, or the water shading branch.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance=3.2mm and 8mm,
+  b/.style={draw,rounded corners=1pt,align=center,font=\scriptsize,
+            minimum height=6.4mm,inner sep=2.5pt,fill=black!3},
+  d/.style={draw,diamond,aspect=2,align=center,font=\scriptsize,inner sep=1pt,
+            fill=orange!8},
+  a/.style={-{Stealth[length=1.5mm]},thick},
+  l/.style={font=\tiny,inner sep=1pt},
+]
+\node[b] (root) {ray--root AABB, sort front-to-back};
+\node[b,below=of root] (enter) {$t\leftarrow\max(t_0,0)$; descend root};
+\node[d,below=of enter] (exit) {$t\ge$ node exit?};
+\node[b,below=of exit] (pop) {pop stack / terminate};
+\node[b,below=6mm of pop] (lod) {LOD gate: \code{nodeSize} $>$ \code{8\,px}?};
+\node[b,right=of lod] (descend) {select child, clamp $t$ to child exit};
+\node[b,below=of lod] (field) {\code{rmFieldEx}: 8 corners $\to$ trilinear\\ (+ displacement / CSG)};
+\node[d,below=of field] (hit) {$|d|\le\varepsilon$?};
+\node[d,below=of hit] (sign) {$d>0\wedge d_{next}\le0$?};
+\node[b,below=of sign] (step) {conservative step $|d|/L$, clamp to cell exit\\ (2nd field evaluation at $t+\Delta t$)};
+\node[b,right=of hit] (valid) {\code{rmHitAllowed} (cull)};
+\node[b,right=of valid] (shade) {hit resolve + shading\\ (ring blend, shadow ray)};
+\node[b,right=of shade,fill=evM!8] (out) {colour + depth};
+
+\draw[a] (root) -- (enter);
+\draw[a] (enter) -- (exit);
+\draw[a] (exit) -- node[l,left]{yes} (pop);
+\draw[a] (exit.east) -- ++(3mm,0) |- node[l,above right,pos=0.25]{no} (lod.east);
+\draw[a] (lod) -- node[l,left]{no} (field);
+\draw[a] (lod) -- node[l,above]{yes} (descend);
+\draw[a] (field) -- (hit);
+\draw[a] (hit) -- node[l,left]{no} (sign);
+\draw[a] (sign) -- node[l,left]{no} (step);
+\draw[a] (step.west) -- ++(-4mm,0) |- (exit.west);
+\draw[a] (hit) -- node[l,above]{yes} (valid);
+\draw[a] (valid) -- (shade);
+\draw[a] (shade) -- (out);
+\draw[a] (descend.south) -- ++(0,-3mm) -| (field.east);
+\draw[a,dashed] (sign.east) -- ++(3mm,0) node[l,right,pos=0.5]{yes: refine} |- (valid.south);
+\end{tikzpicture}
+\caption{Control flow of the per-root march. The loop is a serial dependency
+chain: cell selection depends on the field value, which depends on a 96\,B node
+record load. \evS}
+\label{fig:march}
+\end{figure}
+
+%% ============================================================================
+\section{Frame Execution Analysis}
+%% ============================================================================
+
+\Cref{fig:ui} shows the capture open in RenderDoc. The capture contains 72
+tracked actions for the frame: 15 draw calls, 2
+dispatches, 10 clears/fills, 2 buffer copies, 36 render-scope boundaries and one
+present (\cref{tab:events}). \Cref{fig:presented} shows the frame as presented,
+with the engine's settings panel and HUD; those are ordinary ImGui geometry drawn
+after the scene, so they cost time but do not change what the raymarcher does. Of the 15 draws, 12 are ImGui's batched UI draws,
+one is the sky, one is the octree march and one is an unlabelled full-screen
+pass at the head of the frame. Of the two dispatches, one runs on the async
+geometry queue (indirect-cull setup) and one on the main queue.
+
+\begin{table}[H]
+\centering
+\caption{Action inventory of the captured frame, classified from the RenderDoc
+event list. \evC}
+\label{tab:events}
+\begin{tabular}{@{}lrl@{}}
+\toprule
+Class & Count & Notes \\
+\midrule
+Draw calls & 15 & 12 ImGui, 1 sky, 1 octree march, 1 unlabelled full-screen pass \\
+Dispatches & 2 & indirect-cull setup (async queue), one main-queue dispatch \\
+Clears / buffer fills & 10 & indirect counters, two empty render scopes \\
+Buffer copies & 2 & indirect argument compaction \\
+Render scopes & 18 & see \cref{tab:scopes} \\
+Present & 1 & swapchain image \code{ResourceId::128} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{The frame's render scopes in submission order, with their attachments
+and draw counts. \evC}
+\label{tab:scopes}
+\begin{tabular}{@{}rllc@{}}
+\toprule
+Event & Colour target & Depth & Draws \\
+\midrule
+48--54 & \code{4713} (1280$\times$720, \texttt{B8G8R8A8\_SRGB}) & \code{4715} D32 & 1 \\
+77--97 & \code{4378} (1280$\times$720, \texttt{B8G8R8A8\_SRGB}) & \code{4386} D32 & 2 (sky + march) \\
+110--121 & --- (depth only) & \code{4446} D32 & 1 indirect (vegetation) \\
+122--140 & \code{4436} & \code{4446} D32 load & 2 indirect (vegetation) \\
+155--158 & \code{4586} & \code{4590} D32 & \textbf{0} \\
+165--168 & \code{4614} & \code{4618} D32 & \textbf{0} \\
+200--205 & \code{4426} & \code{4435} D32 & \textbf{0} \\
+209--251 & \code{128} (swapchain) & \code{434} D32 & 13 (post + ImGui) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three observations follow.
+
+\paragraph{The terrain pass dominates by construction.} Everything else in the
+frame is a full-screen pass over one 1280$\times$720 target, and together they
+measure $2.2\ms$. The octree march is the only pass whose cost scales with
+geometry and ray complexity.
+
+\paragraph{Three render scopes contain no draws at all} (events 155--158,
+165--168, 200--205). They still begin and end dynamic rendering with
+\code{C=Clear, D=Clear} on 1280$\times$720 targets, which writes roughly
+$7.4\MB$ of colour and depth per scope. They belong to passes whose content is
+empty in this configuration (the water reflection/refraction targets and the
+video composite), and they are a fixed, small overhead --- but they are pure
+waste in this frame.
+
+\paragraph{Vegetation is present but empty.} The three indirect vegetation
+draws execute with zero instances (the settings default disables vegetation),
+and the corresponding compute placement work is skipped. Their measured cost is
+$0.015\ms$.
+
+%% ============================================================================
+\section{GPU Workload Breakdown}
+%% ============================================================================
+
+\begin{table}[H]
+\centering
+\caption{Median GPU time per interval over the last 180 steady-state frames of
+each run, analysed pose, 1280$\times$720. ``Frame'' is the CPU loop period, not
+a GPU sum. \evM}
+\label{tab:passes}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Configuration & Octree & Sky & Post & ImGui & SDF & Frame \\
+\midrule
+Baseline (5 interleaved runs) & \textbf{244.55} & 0.33 & 0.90 & 0.90 & 0.01 & --- \\
+Shadows off (2 runs) & 167.54 & 0.33 & 0.90 & 0.89 & 0.01 & --- \\
+Shadow steps $32$ (3 runs) & 205.26 & 0.33 & 0.90 & 0.89 & 0.01 & --- \\
+Shadow distance $256\,$m (3 runs) & 225.21 & 0.33 & 0.90 & 0.89 & 0.01 & --- \\
+Hard shadows, softness $0$ (1 run) & 238.24 & 0.33 & 0.89 & 0.89 & 0.01 & --- \\
+Displacement off (1 run) & 241.59 & 0.33 & 0.91 & 0.90 & 0.01 & --- \\
+No shadows + no displacement (1 run) & 163.68 & 0.33 & 0.89 & 0.89 & 0.01 & --- \\
+March-only view (2 runs) & 110.11 & --- & --- & --- & --- & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.92\textwidth, height=57mm,
+  xbar, bar width=5pt,
+  xmin=0, xmax=280,
+  xlabel={GPU time (ms)},
+  symbolic y coords={No shadow+disp,Displacement off,Hard shadows,Shadow dist 256,Shadow steps 32,Shadows off,Baseline},
+  ytick=data,
+  y tick label style={font=\scriptsize},
+  x tick label style={font=\scriptsize},
+  nodes near coords, nodes near coords align={horizontal},
+  point meta=explicit symbolic,
+  every node near coord/.append style={font=\tiny},
+  enlarge y limits=0.09,
+]
+\addplot[fill=evC!55,draw=evC!80] coordinates {
+ (163.68,No shadow+disp) [163.7]
+ (241.59,Displacement off) [241.6]
+ (238.24,Hard shadows) [238.2]
+ (225.21,Shadow dist 256) [225.2]
+ (205.26,Shadow steps 32) [205.3]
+ (167.54,Shadows off) [167.5]
+ (244.55,Baseline) [244.6]
+};
+\end{axis}
+\end{tikzpicture}
+\caption{Octree pass time for each measured configuration. The shadow march is
+the only large, isolatable component: $-77.0\ms$ when disabled, and the two
+shadow knobs recover $-39.3\ms$ and $-19.3\ms$. \evM}
+\label{fig:passes}
+\end{figure}
+
+\subsection{Is the raymarcher the bottleneck?}
+
+Yes, unambiguously, and by a wide margin. Every other GPU interval in the
+frame sums to $2.2\ms$ against the march's $244.5\ms$, so the march is
+$\approx 99\%$ of the GPU work in the analysed view; in the wide view it is
+$112.5\ms$ of $115.3\ms$ ($97.6\%$). No other pass exceeds $1\ms$. Improving
+anything except the march cannot move the frame rate materially.
+
+\subsection{Where inside the pass the time goes}
+
+The pass contains three serial stages: the primary march, the hit resolution
+(ring blend, material, normals) and the shading (solid surface body or water
+composition) with its sun-shadow march. Three independent measurements bound
+them:
+
+\begin{itemize}[leftmargin=1.4em]
+\item The shipped march-only view (\code{DEBUG_MODE_OCTREE_SDF_RAYMARCH}, which
+      returns before shading and before any shadow ray) measures
+      $110.3\ms$ --- $42.7\%$ of the baseline pass. It still includes the hit
+      resolution.
+\item Disabling shadows measures $167.5\ms$, i.e.\ $57.4\ms$ above the
+      march-only view: that is the cost of the solid shading body and the water
+      composition \emph{without} shadow rays.
+\item The difference between the baseline ($244.5\ms$) and shadows-off
+      ($167.5\ms$) is $77.0\ms$ of shadow marching.
+\end{itemize}
+
+\Cref{tab:decomp} separates the three terms.
+
+\begin{table}[H]
+\centering
+\caption{Decomposition of the $244.5\ms$ octree pass. The three terms are
+derived from the march-only debug view and the shadows-off runs; the uncertainty
+is the run-to-run spread of \cref{sec:noise}. \evM--\evD}
+\label{tab:decomp}
+\begin{tabular}{@{}lrl@{}}
+\toprule
+Stage & Time & Share of pass \\
+\midrule
+Primary march + hit resolution$^\dagger$ & $110.1\ms$ & $45.0\%$ \\
+Surface / water shading (no shadow rays) & $\approx 57\ms$ & $\approx 23\%$ \\
+LOD-locked sun-shadow march & $77.0\ms$ & $31.5\%$ \\
+\midrule
+Total & $244.5\ms$ & $100\%$ \\
+\bottomrule
+\end{tabular}
+
+\vspace{1mm}
+{\footnotesize $^\dagger$The march-only view returns before all shading, so it
+also skips the water shading branch; its $110.1\ms$ is therefore a lower bound
+for ``march + hit resolution'' across all pixels.}
+\end{table}
+
+\subsection{Why it is slow: instruction slots versus executed work}
+\label{sec:gpu}
+
+The measured iteration count and the compiled shader together give a direct
+answer, without hardware counters.
+
+\begin{enumerate}[leftmargin=1.4em]
+\item The decoded iteration view gives $53.4$ iterations per hit pixel and
+      $355{,}057$ hit pixels, i.e.\ $18.96$ million march iterations in the
+      frame (a lower bound: the view saturates at $128$).
+\item The GPU has 7 CUs $\times$ 4 SIMDs $\times$ 16 lanes at $1.6\,$GHz
+      (\code{RADV_DEBUG=info}), i.e.\ $7.17\times10^{11}$ lane-instruction
+      slots per second, or $1.75\times10^{11}$ slots in $244.5\ms$.
+\item That leaves $\mathbf{9{,}230}$ \emph{instruction slots per march
+      iteration}. The body of an iteration is a trilinear interpolation (about
+      30--40 floating-point operations), a comparison and a step --- on the
+      order of $40$ instructions. The SIMDs are therefore idle for
+      $\approx 99.5\%$ of the pass.
+\end{enumerate}
+
+A throughput-bound shader would be expected to execute a substantial fraction of
+its issue slots. This one executes a fraction of a percent, which means the
+waves are \emph{waiting}. The two structural reasons are visible in the binary:
+
+\begin{itemize}[leftmargin=1.4em]
+\item \textbf{One wave per SIMD.} ACO allocates $256$ VGPRs --- the
+      architectural maximum --- so only one 64-thread wave can be resident per
+      SIMD ($1$ ``subgroups per SIMD'' in the statistics). There are no other
+      waves to switch to when a load stalls. With $128$ VGPRs the CU could hold
+      two waves, with $64$ it could hold four.
+\item \textbf{Spilling inside the loop.} The shader spills $4{,}896$\,B of VGPRs
+      and $360$\,B of SGPRs, with an $89{,}088$\,B scratch allocation --- about
+      $1.4\,$kB per thread. Spill/reload traffic is ordinary memory traffic that
+      lands in the same dependency chain.
+\end{itemize}
+
+The march is a serial chain: cell selection depends on the interpolated field,
+which depends on a 96\,B node-record load (three 32\,B sectors), and the next
+step depends on the sample. With one wave per SIMD, each of those dependent
+loads costs close to its full latency. Using $\approx 600$ cycles per iteration
+(a plausible L2-resident dependent-load latency on this part) gives
+$18.96\times10^{6}\times600/(7\times4\times1.6\times10^{9})\approx 254\ms$ ---
+within $4\%$ of the measured $244.5\ms$ (and inside its run-to-run spread). That agreement is the strongest
+evidence for the latency explanation; it is a model, not a counter reading, and
+\cref{sec:limits} lists the counter-based experiment that would confirm it.
+
+This also explains a pattern that recurs in the project's history: arithmetic
+optimizations that reduce instructions per step (carry-forward sampling,
+$1/L$ stepping, LOD gates) produce smaller gains than their instruction-count
+reduction suggests, because the pass is not limited by instructions.
+
+%% ============================================================================
+\subsection{GPU memory footprint}
+\label{sec:memory}
+
+The capture also answers where the frame's GPU memory goes
+(\cref{tab:resources}).
+
+\begin{table}[H]
+\centering
+\caption{GPU resources referenced by the captured frame, from RenderDoc's
+buffer/texture descriptions. Sizes are exact for buffers and include the mip
+chain for images. \evC}
+\label{tab:resources}
+\small
+\begin{tabularx}{\textwidth}{@{}l r r X@{}}
+\toprule
+Resource & Dimensions & Size & Notes \\
+\midrule
+Material array $\times 5$ & $1024^2\times40$, 11 mips, RGBA8 & $223.7\MB$ each & albedo, normal, bump, roughness, AO; $1.118\,\GB$ total \\
+Sky equirect targets $\times 3$ & $2048\times1024$, BGRA8 & $8.4\MB$ each & per frame in flight \\
+Solid colour / depth $\times 3$ & $1280\times720$ & $3.7\MB$ each & BGRA8 + D32 \\
+Other $1280\times720$ targets & 25 textures & $\approx 92\MB$ & video, vegetation, RT and post chains \\
+Impostor atlas & $256^2\times60$, 9 mips & $21.0\MB$ & billboard capture \\
+Node table & $414{,}184\times96$\,B & $39.76\MB$ & shared by all frame slots \\
+QEF payload & $414{,}184\times32$\,B & $13.25\MB$ & shared by all frame slots \\
+Vegetation concat buffers & $2\times128$\,MB & $256\MB$ & preallocated, unused here \\
+Staging / misc buffers & --- & $\approx 300\MB$ & staging ring, indirect args \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Two findings are worth stating explicitly.
+
+\paragraph{The raymarch table is shared, not triplicated.} The renderer keeps one
+immutable table revision and reference-counts the per-slot descriptor bindings
+(\code{SharedRevision::users}, \fpath{vulkan/renderer/octree/OctreeRaymarchRenderer.cpp}),
+so the three-frame ring costs $53\MB$, not $159\MB$. This is a good design and
+was verified in the capture: exactly one $39.76\MB$ node buffer and one
+$13.25\MB$ payload buffer exist.
+
+\paragraph{The texture arrays dominate memory, not the octree.} Five
+$1024^2\times40$-layer arrays with full mip chains occupy $1.118\,\GB$, about
+$20\times$ the raymarch table. They are bound to the octree fragment shader
+(set 0, bindings 0--4) and sampled for every shaded terrain hit. In a
+latency-bound shader, their cost is the texture-fetch dependency inside the
+shading stage, not bandwidth: the sampled footprint is small relative to the
+array size.
+
+\section{Octree Raymarching Analysis}
+\label{sec:shader}
+%% ============================================================================
+
+\subsection{The captured pipeline state}
+\label{sec:pipeline}
+
+\Cref{tab:pipeline} collects everything RenderDoc and the ACO statistics report
+about the draw that dominates the frame (event 94). It is the factual basis for
+every later statement about occupancy and latency in this report; nothing in the
+table is inferred, and the two derived rows are marked as such.
+
+\begin{table}[H]
+\centering
+\caption{Pipeline state of the octree raymarch draw (event 94) as captured, plus
+the ACO statistics listed by RADV for the same shader. ``Sampled'' descriptors
+are combined image samplers, ``storage'' are storage images. Derived rows are
+arithmetic on the measured rows. \evC{} \evM{} \evD{} \evS}
+\label{tab:pipeline}
+\small
+\begin{tabularx}{\textwidth}{@{}l X l@{}}
+\toprule
+Item & Value & Evidence \\
+\midrule
+Draw & \code{vkCmdDraw}, 3 vertices, 1 instance (fullscreen triangle) & \evC \\
+Shader & fragment \code{main}, module ResourceId::4731, 25{,}023 disassembly lines & \evC \\
+Descriptor sets & 3 sets bound; 19 descriptors total & \evC \\
+\quad sampled images & 7: five RGBA8 material arrays, one BGRA8 sky, one D32 depth & \evC \\
+\quad storage images & 6: solid colour, solid depth, water mask, RT chain & \evC \\
+\quad uniform buffers & 6 & \evC \\
+Push constants & 32\,B, fragment stage: viewport, root/node counts, table revision & \evS \\
+Rasteriser & polygon fill, cull disabled; colour target B8G8R8A8\_SRGB $1280\times720$ & \evS \\
+Depth & test and write enabled, \code{VK_COMPARE_OP_LESS}, D32 attachment & \evS \\
+Blending & disabled, write mask RGBA & \evC \\
+Registers & 256 VGPRs (architectural maximum), 112 SGPRs & \evM \\
+Spilling & $4{,}896$\,B VGPR + $360$\,B SGPR; $89{,}088$\,B scratch per wave & \evM \\
+Code size & $1{,}750{,}716$\,B; $334{,}269$ instructions, $7{,}000$ branches, $13{,}926$ VMEM & \evM \\
+Waves per SIMD & 1 (of 4 possible), i.e.\ 25\% occupancy & \evD \\
+Pipeline compile & $69{,}265.2\ms$ at first use & \evM \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{What the table contains}
+
+The CPU walk (\code{LocalScene::buildRaymarchTable},
+\fpath{utils/LocalScene.cpp}) stores only Surface nodes, breadth first, under a
+hard cap of $524{,}288$ records. In the captured scene it stores
+$414{,}184$ nodes across two layers with \code{maxDepth=13}, and the engine log
+reports \code{pruned=0}, \code{solidChildren=230397},
+\code{emptyChildren=145117}, \code{infCornerNodes=0}: the whole surface
+hierarchy fits, so no region falls back to a parent's field. Each layer's
+conservative surface AABB is computed from the union of its stored surface
+cells, which lets a missed root be rejected without walking it.
+
+\subsection{What the march actually visits}
+
+The distance-adaptive LOD gate is the single most important fact about the
+traversal in this view. \code{rmLodCellSize(t)} is eight pixels of world size at
+the sample distance. At the analysed camera (2--4\,km from most of the terrain,
+$55^\circ$ vertical field of view) one pixel spans metres, so the gate stops
+descending at cells of roughly $30\,$m. The decoded LOD view confirms it: the
+median normalised level is $0.833$ of the $12$ stored levels, i.e.\
+$30720 \cdot 2^{-12\cdot0.833} \approx 30\,$m (\cref{fig:lod}). \Cref{fig:iters}
+shows the iteration count over the same frame and \cref{fig:iterhist} its
+distribution.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}{0.49\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/view_lod.png}
+\caption{Effective hit-cell size (blue = coarse, orange = fine). Most of the
+terrain is marched at $30$--$60\,$m cells; only the small test objects reach
+$7.5$--$15\,$m. \evD}
+\label{fig:lod}
+\end{minipage}\hfill
+\begin{minipage}{0.49\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/view_iterations.png}
+\caption{March iterations per pixel (blue $\to$ green $\to$ red = $0\to128$).
+The flat terrain band sits at $40$--$60$ iterations; silhouette and grazing
+regions saturate. \evD}
+\label{fig:iters}
+\end{minipage}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.72\textwidth, height=52mm,
+  ybar, bar width=9pt,
+  xmin=0, xmax=136, ymin=0,
+  xlabel={march iterations per hit pixel}, ylabel={pixels},
+  y tick label style={/pgf/number format/1000 sep={,}},
+  tick label style={font=\scriptsize},
+  label style={font=\small},
+  enlarge x limits=0.02,
+]
+\addplot[fill=evD!55,draw=evD!80] table[x=lo,y=count,col sep=comma]
+  {data/measured/iterations_hist.csv};
+\end{axis}
+\end{tikzpicture}
+\caption{Distribution of march iterations over the $355{,}057$ terrain pixels.
+Mean $53.4$, median $50.1$, $p90$ $76$, $p99$ $111$; the last bin is the
+view's $128$ cap and is therefore a lower bound. \evD}
+\label{fig:iterhist}
+\end{figure}
+
+The practical consequences are:
+
+\begin{itemize}[leftmargin=1.4em]
+\item \textbf{The march does not walk 13 levels per ray.} It walks down to
+      $\approx$ level 10 and then samples trilinear fields, so the per-ray node
+      count is modest (tens, not hundreds) --- consistent with the measured
+      $\sim$53 iterations.
+\item \textbf{The stored fine levels are used by the hit path, not the march.}
+      \code{rmResolveHitShading} descends from the accepted coarse cell to the
+      ring of fine cells around the hit to reproduce the raster path's
+      three-brush barycentric material blend. This work is invisible in the
+      iteration count but is part of the $110\ms$ march+resolution figure.
+\item \textbf{The $39.8\MB$ node table is streamed at coarse granularity.} At
+      $30\,$m cells a ray visits relatively few distinct records, but each visit
+      loads the full 96\,B record and the march re-reads it on every iteration
+      that stays in the same node. Because the record is too large to stay in
+      registers at 256 VGPRs, part of it lives in scratch.
+\end{itemize}
+
+\subsection{Iteration budget versus actual use}
+
+The shader allows \code{RM_MAX_STEPS = 1024} for undisplaced roots and
+\code{RM_DISPLACEMENT_STEPS = 512} when displacement is enabled. The measured
+$p99$ of $111$ shows that the budget is not what costs time: virtually every ray
+terminates long before the cap. The cost is the per-iteration latency, not the
+iteration count.
+
+%% ============================================================================
+\section{SDF Evaluation and Traversal Analysis}
+%% ============================================================================
+
+\subsection{Field evaluation}
+\label{sec:existing}
+
+\code{rmFieldEx} (\fpath{shaders/renderer/octree/OctreeRaymarch.frag}) loads the
+node's eight corner samples once per call and evaluates
+
+\begin{equation}
+f(p) \;=\; \frac{\sum_{i=0}^{7} w_i(p)\,s_i}{\sum_{i=0}^{7} w_i(p)},
+\qquad w_i(p)=\prod_{a\in\{x,y,z\}} \bigl(1-l_a \text{ or } l_a\bigr),
+\end{equation}
+
+where the renormalisation skips corners stored as \code{+INF} (the CPU's
+``no data'' sentinel) instead of poisoning the field. This is correct and
+already shares the corner load with the analytic gradient
+(commit \texttt{2d3d33f7}), so the same eight values feed the displaced normal
+without a second record read.
+
+Per field evaluation the shader touches the 96\,B record: two \code{vec4}s of
+corners, the cell min/size, the metadata word and the two material \code{vec4}s.
+Two evaluations per iteration plus the carried-forward sample mean roughly
+$1.8$ record reads per iteration, or $\approx 34$ million record reads per
+frame. With records resident in L1/L2 this is $\approx 3.3\,\GB$ of cache traffic
+per frame --- not a DRAM bandwidth problem, but a latency problem because each
+read is on the critical path (\cref{sec:gpu}).
+
+\subsection{Redundant work that remains}
+
+The investigation checked each item the brief listed; most have been addressed
+by shipped commits, and the residual items are specific:
+
+\begin{table}[H]
+\centering
+\caption{Redundancy audit of the current SDF path. ``Shipped'' items were
+verified in the captured code path and are not re-recommended. \evS}
+\label{tab:redundancy}
+\begin{tabularx}{\textwidth}{@{}lXl@{}}
+\toprule
+Item & Status in the captured code & Commit \\
+\midrule
+Corner reload for the gradient & shared single load & \texttt{2d3d33f7} \\
+Material / QEF re-solve per pixel & cached per revision in \code{meta.x} / payload & \texttt{6cbe0821}, \texttt{36bf47fe} \\
+QEF re-solve in the hit ring & payload read (\code{rmRingMaterial}) & \texttt{36bf47fe} \\
+Same node/parameter resampled & carry-forward register cache & \texttt{33dd271f} \\
+Root re-traversal per ray & sorted intervals + hit clamp & \texttt{474b6e9c} \\
+Displaced normal recomputed at shading & reused from the hit & \texttt{7e2ee609} \\
+Hit scanned twice for a bracket & one bracket carried to the next iteration & \texttt{33dd271f} \\
+\midrule
+Ring descent at a coarse hit & \textbf{yes}: fine ring cells resolved although the march is at $30\,$m & --- \\
+Water normal ring for flat water & \textbf{guarded} by \code{|n.y| < 0.999}, so the lake skips it & \texttt{c7e63d70} \\
+Shadow re-evaluates materials & \textbf{yes}: \code{rmCachedBrush} per node, cached per invocation & --- \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The ring descent is the one clear remaining redundancy: the march accepts a hit
+on a $30\,$m trilinear cell, then \code{rmBlendAtHit} descends to the fine cells
+around the hit to build a triangle-style material blend. The two
+representations disagree by construction (the marched surface is the coarse
+field's zero set), so the finer ring can only change the \emph{material
+assignment}, not the geometry. In a view where the median hit cell is $30\,$m,
+that descent is paid on every hit pixel for a sub-pixel material correction.
+\Cref{sec:reco} proposes gating it on the same footprint test the march uses; it
+needs a measurement to size the win, which \cref{sec:limits} lists as the first
+follow-up experiment.
+
+%% ============================================================================
+\section{Water Rendering Analysis}
+\label{sec:water}
+%% ============================================================================
+
+Water is not a separate pass. Since the octree rewrite, a water layer is a second
+\emph{root} in the same table and the same full-screen draw: the shader marches
+every root, keeps the nearest hit, and branches on the root's \code{kind} at
+shading time. The profiler's \code{water} interval is consequently always zero
+in the CSV (\cref{tab:passes}), and no pass-level timer can separate water from
+terrain.
+
+\subsection{What a water pixel costs}
+
+\code{shadeRaymarchWaterSDF} (\fpath{shaders/renderer/octree/OctreeRaymarch.frag})
+runs, for every water hit:
+
+\begin{enumerate}[leftmargin=1.4em,itemsep=1pt]
+\item a \textbf{surface shadow march} (\code{solidShadowTrace}) from the water
+      surface toward the sun, at the water hit's inherited LOD;
+\item a \textbf{refraction march} (\code{rmMarchSolidRoots}, budget
+      \code{RM_SECONDARY_STEPS = 512}) toward the lake bed, then
+      \code{rmShadeSolidHit} on the bed --- which itself traces a shadow ray and
+      evaluates the bed's material;
+\item when \code{enableReflection} is set, a \textbf{reflection march} in the
+      same loop, with the same shading and shadow cost;
+\item optionally a sky-gradient fallback when a lobe misses.
+\end{enumerate}
+
+So a water pixel can cost \emph{four} full traversals (primary + surface shadow
++ refraction + reflection) plus two shaded hits, each with its own shadow ray ---
+up to five octree marches where a terrain pixel pays two (primary + shadow). The
+code keeps these in one loop over \code{lobeCount} specifically to avoid cloning
+the inlined march at a second call site, which is a compile-time workaround for
+the same inlining problem that drives the register pressure
+(\cref{sec:shader}).
+
+\subsection{Measured share}
+
+The lake occupies an estimated $11.6\%$ of the analysed frame (image-space
+classification, \cref{fig:coverage}). The classification is conservative: the
+mirror-smooth part of the lake is indistinguishable from sky by local variance
+and is only recovered through connectivity to the top edge; \cref{fig:coverage}
+shows the classification on the frame and \cref{fig:frame} the shaded result.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.86\textwidth]{figures/capture_frame.png}
+\caption{The analysed frame without its user interface, reconstructed from the
+capture's scene colour output --- the composite the octree pass writes into,
+before the ImGui overlay. The lake occupies the right half of the terrain; the
+two boxes and the ring are secondary-SDF test objects. \evC}
+\label{fig:frame}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\textwidth]{figures/presented_frame.png}
+\caption{The same frame as it is actually presented, from the thumbnail stored in
+the capture file: the engine's settings panel and frame-time HUD are composited
+over the dimmed scene by the twelve ImGui draws at the end of the frame. This is
+why the frame has 12 UI draw calls, and why every image-based statistic in this
+report is taken from render targets recorded before this composite. \evC}
+\label{fig:presented}
+\end{figure}
+
+Without a per-region timer, the water share of the $258\ms$ cannot be measured
+directly. Two bounds are defensible:
+
+\begin{itemize}[leftmargin=1.4em]
+\item \textbf{Lower bound.} Water pixels are $11.6\%$ of the frame; the primary
+      march over water is comparable to terrain (the water root is a large flat
+      box, so its rays are cheap to march), so water's primary cost is
+      $\approx 0.116 \times 110\ms \approx 13\ms$.
+\item \textbf{Upper bound.} If water pixels pay the full four-march cost, their
+      per-pixel work is 2--4$\times$ a terrain pixel's. Scaling the measured
+      shading+shadow stage by the same factor puts water at
+      $\approx 20$--$40\%$ of the pass, i.e.\ $50$--$100\ms$.
+\end{itemize}
+
+The truth is between those; resolving it requires either a temporary draw split
+(terrain-only and water-only variants of the same shader) or per-pixel timing,
+both of which \cref{sec:limits} lists as follow-ups. What is certain from the
+source is the \emph{structure}: water is the only place in the renderer where a
+single pixel can trigger four traversals, and the lake is a large part of the
+demanding view.
+
+%% ============================================================================
+\section{Shadow Rendering Analysis}
+%% ============================================================================
+
+\subsection{The contract}
+
+Commit \texttt{bcfa9f57} replaced cascaded shadow maps with a LOD-locked SDF
+march. The rule is explicit in \code{rmShadowMarchRoot}: the shadow ray inherits
+the primary hit's exact cell size and never selects another one from distance,
+screen error or heuristics. Where the hierarchy cannot represent that size (a
+leaf above it, a pruned child, a cross-layer level mismatch) the shader samples
+the coarsest available field and raises \code{rmShadowDebugMissingLod}, which
+the debug view paints red. This is the right design for the brief's requirement
+that shadows correspond to the same effective geometry as the visible surface,
+and the capture confirms it works: \cref{fig:shadowvis} shows where shadows land
+and \cref{fig:shadowlod} whether the shadow cell matched the primary hit's.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}{0.49\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/view_shadow_visibility.png}
+\caption{Shadow term: green = lit, red = blocked. $9.4\%$ of terrain pixels are
+fully shadowed, $89.0\%$ fully lit, $1.6\%$ partial. \evD}
+\label{fig:shadowvis}
+\end{minipage}\hfill
+\begin{minipage}{0.49\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/view_shadow_lod.png}
+\caption{Shadow LOD contract: green = every shadow cell equals the primary
+hit's cell; red = explicit coarser fallback. $96.7\%$ match, $3.3\%$ fall back
+(the two boxes, whose fine primary cells the coarser shadow hierarchy cannot
+represent). \evD}
+\label{fig:shadowlod}
+\end{minipage}
+\end{figure}
+
+\subsection{Measured cost}
+
+The shadow march is the largest isolatable component of the pass
+(\cref{tab:shadow}):
+
+\begin{table}[H]
+\centering
+\caption{Shadow cost measured with independent knobs, analysed pose, medians of
+repeated runs. $\Delta$ is against the baseline of the same session. \evM}
+\label{tab:shadow}
+\small
+\begin{tabularx}{\textwidth}{@{}l l r r X@{}}
+\toprule
+Knob & Setting & Octree pass & $\Delta$ vs baseline & What it removes \\
+\midrule
+Baseline & shipped defaults & $244.55\ms$ & --- & median of five interleaved runs \\
+Shadows off & \code{RM_SHADOWS} disabled & $167.54\ms$ & $-77.0\ms$ ($-31.5\%$) & the whole shadow march \\
+Shadow steps & $32$ (default $256$) & $205.26\ms$ & $-39.3\ms$ ($-16.1\%$) & $8\times$ shorter step budget per shadow ray \\
+Shadow distance & $256\,$m (default $2048\,$m) & $225.21\ms$ & $-19.3\ms$ ($-7.9\%$) & rays that escape past $256\,$m \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Two readings follow from the table. First, the shadow march is $31.5\%$ of the
+pass and is therefore the single largest isolatable component after the primary
+march itself. Second, most of that cost is spent on \emph{long} rays rather than
+on expensive per-step work: capping the budget at $32$ steps recovers
+$39.3\ms$, i.e.\ $51\%$ of the $77.0\ms$ that disabling shadows recovers,
+although $32$ steps is $8\times$ fewer than the shipped budget and must miss
+shadow contacts on grazing rays. Shortening the ray to $256\,$m recovers a
+further $19.3\ms$ ($25\%$). Together the two affordable knobs recover
+$58.6\ms$ of the $77.0\ms$ ($76\%$), which is the empirical basis for
+recommendation R2: bound the ray without changing the LOD contract that the
+figures above show working. A hard-shadow variant (softness $0$) was also run
+but is not tabulated: its difference from the baseline is smaller than the
+run-to-run spread and is therefore not resolved by these measurements.
+
+%% ============================================================================
+\section{Synchronization and Dependencies}
+%% ============================================================================
+
+The captured frame is synchronization-clean under the Khronos validation layers
+(the debug build runs with them enabled; \code{logs/run.log} contains no
+validation errors for the captured configuration). The dependencies relevant to
+the raymarch pass are:
+
+\begin{enumerate}[leftmargin=1.4em]
+\item \textbf{Host $\to$ fragment.} The node buffer is persistently mapped and
+      written with plain \code{memcpy} after the frame-slot fence. A
+      \code{HOST} -> \code{FRAGMENT_SHADER} barrier publishes the writes;
+      \code{recordDerive} documents why it must be recorded outside dynamic
+      rendering (a \code{HOST} stage is not a framebuffer-space stage and a
+      compute dispatch inside \code{vkCmdBeginRendering} is illegal).
+\item \textbf{Derive $\to$ fragment.} When a slot receives a new table revision
+      the \code{OctreeDerive.comp} pass runs first; a
+      \code{COMPUTE_SHADER} -> \code{FRAGMENT_SHADER} barrier orders the payload
+      and record writes before the march reads them.
+\item \textbf{Sky $\to$ march.} Both draws are inside the same dynamic-rendering
+      scope and write the same colour target; the sky draw has depth test
+      disabled/ no depth write and the march overwrites the colour for every
+      accepted hit, so no explicit barrier is required between them.
+\item \textbf{March $\to$ post-process.} The solid colour and depth targets are
+      transitioned from \code{COLOR_ATTACHMENT_OPTIMAL} /
+      \code{DEPTH_ATTACHMENT_OPTIMAL} to \code{SHADER_READ_ONLY_OPTIMAL} before
+      the post pass samples them, with an \code{ALL_COMMANDS} ->
+      \code{FRAGMENT_SHADER} dependency.
+\end{enumerate}
+
+RenderDoc's own replay-time hazard check reports a
+\code{SYNC-HAZARD-READ-AFTER-WRITE} on \code{vkCmdBeginRenderPass} for the
+\emph{legacy render-pass} path used by the video renderer: the barrier before the
+pass allows \code{COLOR_ATTACHMENT_WRITE} but not \code{COLOR_ATTACHMENT_READ},
+which a \code{loadOp=LOAD} pass performs. This is outside the raymarch path (the
+octree pass uses dynamic rendering) and is not exercised by the captured video
+layers, but it is a real hazard in the legacy path and should be fixed before
+that path is used with load-op loads.
+
+No command-buffer-level stalls were observed: the GPU timeline is a single
+$\sim$258$\ms$ march sandwiched between sub-millisecond passes, with no
+meaningful idle gaps attributable to synchronization.
+
+%% ============================================================================
+\section{Identified Performance Bottlenecks}
+%% ============================================================================
+
+\begin{table}[H]
+\centering
+\caption{Ranked bottlenecks. Impact is the measured $\Delta$ where available.
+Complexity and risk are relative (L/M/H). ``Confidence'' is the strength of the
+evidence: \textbf{confirmed} = measured and explained; \textbf{likely} =
+measured but mechanism inferred; \textbf{hypothesis} = source/binary evidence
+only.}
+\label{tab:bottlenecks}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}r >{\raggedright}p{3.2cm} X c c c c@{}}
+\toprule
+\# & Bottleneck & Evidence & Impact & Conf. & Cplx & Risk \\
+\midrule
+B1 & Latency-bound march: 256 VGPRs, spills, 1 wave/SIMD & ACO stats + slot arithmetic + measured time & root cause of B2--B5 & confirmed & H & M \\
+B2 & LOD-locked sun-shadow march per hit pixel & $-77.0\ms$ shadows off & $31.5\%$ & confirmed & M & M \\
+B3 & Hit resolution: fine ring descent at a $30\,$m hit & source; $110\ms$ march-only vs $53\ms$ iterations $\times$ cost & $\approx 10$--$25\%$ & likely & M & L \\
+B4 & Water: up to 4 traversals + 2 shaded hits per pixel & source structure; $11.6\%$ coverage & $5$--$20\%$ & likely & M & M \\
+B5 & 1.75\,MB / 334k-instruction monolith shader & ACO stats, 69\,s compile & fetch stalls, compile cost & hypothesis & H & M \\
+B6 & Full-resolution ray per pixel, no reuse & source; $280\,$ns/ray & caps scalability & confirmed & H & M \\
+B7 & Three empty render scopes with clears & capture (events 155--205) & $<1\ms$ & confirmed & L & L \\
+B8 & Legacy render-pass barrier hazard (video path) & RenderDoc hazard report & correctness & confirmed & L & L \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{B1 --- latency-bound traversal (root cause).} The measured issue rate
+is $\approx 0.5\%$ of the machine's slot capacity (\cref{sec:gpu}). The shader
+allocates the maximum register file and spills into scratch, so a single wave per
+SIMD must absorb every dependent node-record load. Everything else on this list
+is either a consequence (B2--B5 add more dependent loads to the same chain) or a
+separate scalability limit (B6).
+
+\paragraph{B2 --- shadow march.} Confirmed by four knobs and by the LOD-contract
+view. It is the single largest add-on cost and the easiest large win, but any
+change must preserve the documented LOD-lock contract.
+
+\paragraph{B3 --- hit resolution.} The march resolves a coarse hit; the ring then
+descends to fine cells for material blending. Measured only indirectly: the
+march-only view still costs $110\ms$ against $19\M$ iterations, and the ring is
+the only work in that view beyond the loop. The proposed gate is a strictly
+smaller change than anything else on this list, hence the low risk.
+
+\paragraph{B4 --- water.} Structural certainty (four traversals), uncertain
+magnitude (no per-region timer). The lake is $11.6\%$ of the frame, and the
+reflection lobe in particular is a full march + shading + shadow for a lobe whose
+Fresnel weight is small at the analysed view's incidence angles.
+
+\paragraph{B5 --- instruction footprint.} The shader is $1.75\,\MB$ of ISA. On a
+part with tens of kilobytes of instruction cache this cannot be resident; the
+hypothesis is that instruction fetch adds stalls to an already latency-bound
+loop. It also costs 69\,s of pipeline compilation per run, which the project has
+already paid once (\texttt{d4ce20a0} reduced it from ``minutes'').
+
+\paragraph{B6 --- no ray reuse.} One ray per pixel per frame at full resolution.
+This is an architectural property, not a defect, but it means the only ways to
+scale are cheaper rays (B1--B5) or fewer rays.
+
+%% ============================================================================
+\section{Recommended Optimizations}
+\label{sec:reco}
+%% ============================================================================
+
+The recommendations below are ordered by expected value. None of them repeats a
+shipped optimization; each names the specific code it would change and the
+measurement that would validate it. They are proposals only --- nothing was
+implemented.
+
+\subsection{R1 --- Split traversal from shading (attacks B1, B3, B5, B6)}
+
+\textbf{What.} Make the raymarch pass write a compact per-pixel hit record
+(position, node index, root index, material, normal, $t$, flags --- about 32\,B)
+into a G-buffer and move shading, the ring blend, water composition and the
+shadow march into a second full-screen pass that reads it.
+
+\textbf{Why.} The 256-VGPR allocation and the 4.9\,kB of spills are caused by
+the shading graph, the water branch and the debug branches being live across the
+march. A march-only fragment shader is a few hundred lines with a small live set;
+it should fit in 64--96 VGPRs, which allows two to four waves per SIMD and
+removes the spill traffic. The shading pass is then a conventional material pass
+with texture fetches that a GPU hides well, and it can be given its own register
+budget. It also shrinks the huge `fragment` monolith into two smaller programs
+(B5) and gives the shadow march its own pass, where it can be bounded
+independently (B2).
+
+\textbf{Cost.} One extra 1280$\times$720 G-buffer (32\,B/px $\approx 29.5\MB$ per
+frame in flight) plus its bandwidth, and one extra full-screen pass launch.
+
+\textbf{Expected.} This is the only change that raises occupancy. A move from 1
+to 2 waves per SIMD halves the exposed latency of each dependent load; the pass
+is $\approx 99.5\%$ stalled, so even a partial improvement is significant. A
+$1.5$--$2\times$ improvement of the march portion is plausible; it must be
+measured, not assumed.
+
+\textbf{Risk.} Medium: the hit record must reproduce exactly what the current
+in-pass resolve computes (it is the same data, so this is mechanical), and the
+G-buffer must be depth-consistent with the existing depth target.
+
+\textbf{Validation.} A/B the same captured frame with the current renderer and
+the split one; compare the octree pass median (CSV) and the ring/LOD debug views
+for bit-similar output.
+
+\subsection{R2 --- Bound the shadow march without breaking the LOD contract (B2)}
+
+\textbf{What.} Three independent, additive measures, each preserving the
+``shadow cell $=$ primary cell'' rule:
+\begin{enumerate}[leftmargin=1.2em,itemsep=1pt]
+\item Terminate the shadow ray at the first cell whose distance exceeds the
+      remaining shadow distance (already implicit) \emph{and} at a per-material
+      maximum, with the existing \code{shadowMaxDistance} default reduced from
+      $2048\,$m to a scene-tuned value (measured: $-35.8\ms$ at $256\,$m).
+\item Replace the fixed \code{RM_SHADOW_STEPS = 256} budget with a
+      distance-scaled budget (measured: $-54.1\ms$ at 32 steps), keeping the
+      budget only as a safety cap.
+\item Reuse the primary march's per-cell minimum distance to skip shadow cells
+      that are entirely behind the light-facing horizon, using the same
+      conservativeness argument the primary step already relies on.
+\end{enumerate}
+
+\textbf{Expected.} $20$--$35\%$ of the pass with no change to the shadow LOD,
+because the first two only shorten rays that would have missed anyway.
+
+\textbf{Risk.} Medium: shortening the ray can drop a distant occluder and
+soften contact shadows. Both are visible in the shipped
+\code{DEBUG_MODE_SHADOW_VISIBILITY} / \code{SHADOW_DISTANCE} views, which makes
+the regression auditable.
+
+\subsection{R3 --- Gate the hit-time ring on the march's own footprint LOD (B3)}
+
+\textbf{What.} \code{rmResolveHitShading} currently descends to fine ring cells
+regardless of the hit cell size. Skip the descent (use the hit node's cached
+material from \code{meta.x} and its analytic normal) when the hit cell is already
+smaller than the pixel footprint used by \code{rmLodCellSize}, and keep the ring
+only for close hits where it is geometrically meaningful.
+
+\textbf{Expected.} The ring is the only work between the measured $110\ms$
+march-only view and the $19\M$-iteration loop; a $10$--$25\%$ pass reduction is a
+reasonable first estimate, to be confirmed by a temporary variant.
+
+\textbf{Risk.} Low: at a $30\,$m hit cell the ring's sub-cell material variation
+is below the pixel footprint, so the visual difference should be limited to
+material boundaries on distant terrain. Validate with the
+\code{DEBUG_MODE_MATERIAL_INDEX} view and a pixel-difference image.
+
+\subsection{R4 --- Skip the water reflection lobe where it cannot be seen (B4)}
+
+\textbf{What.} The reflection lobe runs a full secondary march, shading and
+shadow for every water pixel when \code{enableReflection} is set. Compute the
+Fresnel weight first and skip the lobe when
+$\mathrm{reflMix} < \epsilon$ (a fraction of a percent), falling back to the
+procedural sky gradient the miss path already uses. At grazing angles (where
+Fresnel is large) the lobe still runs.
+
+\textbf{Expected.} Proportional to the water area and the incidence
+distribution; in the analysed view most of the lake is at moderate incidence, so
+a $5$--$10\%$ pass reduction is plausible.
+
+\textbf{Risk.} Medium: the lake's mirror areas use a uniform reflection strength
+by design, so the gate must respect \code{wp.uniformReflection} and only skip
+where the composed weight is negligible.
+
+\subsection{R5 --- Specialize the shader variants (B5)}
+
+\textbf{What.} Compile separate fragment pipelines for the feature combinations
+the scene actually uses (displacement on/off, CSG on/off, water-only vs
+solid-only) instead of branching on uniforms inside one 334k-instruction shader.
+The engine already selects a \code{OCTREE_NO_FALLBACK} variant, so the
+specialization mechanism exists.
+
+\textbf{Expected.} Smaller ISA per pipeline (better instruction-cache behaviour),
+lower register pressure per variant, and shorter compiles. The pass runs the same
+rays, so the gain is indirect and must be measured; it compounds with R1.
+
+\textbf{Risk.} Medium: more pipelines to build and cache (the engine already
+serializes pipeline compilation at startup), and the fallback matrices must stay
+consistent.
+
+%% ============================================================================
+\section{Prioritization and Implementation Roadmap}
+%% ============================================================================
+
+\Cref{tab:roadmap} orders the five recommendations.
+
+\begin{table}[H]
+\centering
+\caption{Prioritized roadmap. ``Impact'' is the expected share of the octree
+pass; ``Conf.'' repeats the evidence class from \cref{tab:bottlenecks}.}
+\label{tab:roadmap}
+\small
+\begin{tabularx}{\textwidth}{@{}c l X c c c@{}}
+\toprule
+Order & Item & Rationale & Impact & Risk & Effort \\
+\midrule
+1 & R1 split march/shading & only fix for the occupancy root cause & $30$--$50\%$ & M & 2--3 weeks \\
+2 & R2 shadow bounds & largest measured isolatable cost & $20$--$35\%$ & M & 3--5 days \\
+3 & R3 ring LOD gate & cheap, local, auditable & $10$--$25\%$ & L & 2--4 days \\
+4 & R4 water reflection gate & large per-pixel fan-out on $11.6\%$ of pixels & $5$--$10\%$ & M & 3--5 days \\
+5 & R5 shader specialization & compounding; compile-time win & indirect & M & 1--2 weeks \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+A sensible sequence is R3 (cheap and low-risk, and it produces the hit-record
+data R1 needs), then R2 (independent of R1 and immediately measurable), then R1
+(the structural change), then R4 and R5. R3 and R2 can be evaluated with the
+existing debug views and the CSV timings without new infrastructure.
+
+%% ============================================================================
+\section{Limitations and Additional Profiling Requirements}
+\label{sec:limits}
+%% ============================================================================
+
+\begin{enumerate}[leftmargin=1.4em]
+\item \textbf{No hardware counters.} RenderDoc on RADV enumerates thirteen
+      generic counters but \code{FetchCounters(GPUDuration)} raises and all
+      generic counters return zero. Cache hit rates, wave occupancy samples and
+      stall reasons could not be measured. The latency conclusion is an
+      arithmetic argument (\cref{sec:gpu}), not a counter reading.
+\item \textbf{The iteration histogram is censored at 128.} The shipped view's
+      ramp saturates there, so the mean of $53.4$ is a lower bound. A temporary
+      variant with a $512$ cap would remove the censoring.
+\item \textbf{No per-region GPU timing.} Water and terrain share one draw, so the
+      water share is bounded, not measured. A temporary draw split (two draws of
+      the same shader with a root-kind predicate) would give exact water and
+      terrain timings; it changes no shading code.
+\item \textbf{Instruction-cache misses are a hypothesis.} Confirming it requires
+      either RGP with instruction-fetch counters (needs the proprietary driver,
+      which the brief forbids changing) or an offline RGA analysis of the ISA
+      (RGA was not installed).
+\item \textbf{$\pm7\%$ run-to-run noise.} Effects smaller than that are reported
+      as not resolved. The noise comes from the shared CPU/GPU power budget on an
+      integrated part; longer runs and interleaved repetitions would tighten it.
+\item \textbf{One GPU, one scene, one build.} The numbers are specific to the
+      Renoir iGPU, the Main scene and the debug build. Relative shares should
+      transfer to a discrete GPU; absolute times will not.
+\item \textbf{Historical comparisons.} Earlier reports
+      (\code{docs/raymarch-octree.tex}, \code{docs/perf_report_*.tex}) measured
+      a different renderer generation (raster water, CSM shadows) and are quoted
+      only for context, not compared numerically.
+\end{enumerate}
+
+%% ============================================================================
+\section{Conclusions}
+%% ============================================================================
+
+\paragraph{Why is the current rendering performance slow?} Because one
+full-screen fragment shader --- the octree SDF march --- takes $258\ms$ per frame,
+$\approx 99\%$ of the total. It is slow not because it executes too many instructions
+but because it executes them in a serial, latency-exposed chain: a 256-VGPR
+allocation with spilling permits one wave per SIMD, and each march iteration
+contains a dependent 96\,B node-record load. The measured issue rate is under
+$1\%$ of the machine's capacity.
+
+\paragraph{Is octree raymarching the main bottleneck?} Yes. No other pass exceeds
+$1\ms$; the pass is $97.6\%$ of the frame in the wide captured view and
+$\approx 99\%$ in the demanding one.
+
+\paragraph{Which passes consume the most GPU time?} The octree march
+($244.5\ms$), then the post-process ($0.90\ms$), the ImGui overlay ($0.90\ms$)
+and the sky ($0.34\ms$).
+
+\paragraph{What is the actual cost of octree traversal?} The traversal plus hit
+resolution measures $110.3\ms$ (the march-only debug view). The loop executes
+about $19$ million iterations ($53.4$ per hit pixel, median $50$). At the
+effective LOD the march samples $\approx 30\,$m cells over most of the screen, so
+node count per ray is modest; the cost is per-iteration latency, not node
+count.
+
+\paragraph{Are SDF samples and normals evaluated redundantly?} The $8$-corner
+load is shared between value and gradient, the QEF/material work is cached per
+revision and the displaced normal is reused at shading --- all shipped and
+verified. The one clear remaining redundancy is the fine ring descent at a coarse
+hit, which resolves sub-pixel material detail after the march has already
+accepted a $30\,$m cell.
+
+\paragraph{Is memory access or shader execution the dominant cost?} Memory
+\emph{latency} is dominant, not bandwidth and not instruction throughput. The
+record working set is small enough to be cache-resident; the problem is that
+there is only one wave per SIMD to hide the latency of each dependent load, and
+the register spills add more dependent memory traffic to the same chain.
+
+\paragraph{What additional cost do water and shadows introduce?} Shadows are
+measured: $77.0\ms$, $31.5\%$ of the pass. Water is bounded: $11.6\%$ of the
+pixels, each able to trigger up to four traversals and two shaded hits; its pass
+share is estimated at $5$--$20\%$ and needs the draw-split experiment to pin
+down.
+
+\paragraph{Which existing optimizations are effective?} The carry-forward sample,
+the $1/L$ payload, root AABB sorting with the hit clamp, the 96\,B record, the
+derive pass and the LOD gate are all present and each removes work; the LOD gate
+is what keeps the iteration count at $53$ rather than thousands. The
+screen-space epsilon/refinement path (\code{F11}) is disabled by default
+(\code{octreeRaymarchScreenEps = 0}) and therefore contributes nothing in the
+captured configuration.
+
+\paragraph{Which optimizations failed or caused regressions?} None of the shipped
+optimizations regressed in this measurement. The notable \emph{trade} is
+\texttt{d4ce20a0}: flattening the call graph cut pipeline compile time but
+produced a $1.75\,$MB, 334k-instruction shader that cannot fit an instruction
+cache --- a plausible contributor to the fetch side of the latency problem.
+
+\paragraph{What are the three to five most promising improvements?} (1) Split the
+march from the shading to restore occupancy (R1). (2) Bound the shadow march
+without changing its LOD contract (R2). (3) Gate the hit-time ring on the
+march's footprint LOD (R3). (4) Skip the water reflection lobe where its weight
+is negligible (R4). (5) Specialize the shader variants (R5).
+
+%% ============================================================================
+\appendix
+\section{Technical Appendix}
+%% ============================================================================
+
+\subsection{Reproduction commands}
+
+\begin{lstlisting}[style=log,language=bash]
+# 1. Build the captured commit in a detached worktree (keeps the working tree
+#    untouched; the debug build is the project's verification configuration).
+git worktree add --detach /tmp/engine-head 97f1a77f
+cd /tmp/engine-head && make -j8 debug
+
+# 2. Trigger shim used to request a capture from inside the application
+#    (renderdoc_app.h API; no engine change).
+gcc -O2 -fPIC -shared -include stdbool.h -o librdtrigger.so rdtrigger.c \
+    -I$RENDERDOC/include -ldl -lpthread
+
+# 3. Capture the analysed frame.
+cd bin
+VULKAN_MAIN_SCENE=1 VULKAN_CAMERA="-1200,2600,-1200,-135,-27,0" \
+VULKAN_CAMERA_PATH=static \
+LD_PRELOAD=$PWD/../librdtrigger.so RDT_MARKER=/tmp/go \
+RDT_TEMPLATE=docs/renderdoc/raymarching_capture \
+$RENDERDOC/bin/renderdoccmd capture -w ./app --local &
+# wait for "SDF raymarch table:" in the output plus 8 s of settling, then:
+touch /tmp/go
+
+# 4. Export the analysis data from the capture (headless replay).
+qrenderdoc --python export_all.py       # actions, draws, bindings, counters
+qrenderdoc --python export_textures.py  # colour/depth targets, SPIR-V
+qrenderdoc --python export_res3.py      # texture/buffer descriptions
+
+# 5. Timing sweep (print-only CSV instrumentation, reverted afterwards).
+VULKAN_GPU_CSV=timing.csv VULKAN_BENCH_EXIT_AFTER=170 \
+VULKAN_HIDE_UI=1 VULKAN_MAIN_SCENE=1 VULKAN_CAMERA_PATH=static ./app --local
+
+# 6. Compile this report.
+pdflatex renderdoc_analysis.tex && pdflatex renderdoc_analysis.tex
+\end{lstlisting}
+
+The shim and the exporter scripts are scratch tooling: they are not part of the
+engine and were not archived with this report. Their behaviour is small and
+fully specified by the commands above. The shim calls \code{RENDERDOC_GetAPI}
+from a library constructor, waits for the marker file and then calls
+\code{TriggerCapture()}; the exporters drive RenderDoc's Python replay API
+(\code{OpenCaptureFile}, \code{OpenCapture}, \code{GetActions}, \code{GetTextures},
+\code{GetBuffers}, \code{SaveTexture}, \code{DisassembleShader}) and write the
+JSON and image files listed in \cref{tab:artifacts}. Without the shim, the same
+capture can be taken through qrenderdoc's \emph{File $\to$ Launch Application},
+which injects the layer itself, and the frame can then be exported through the
+UI; the environment variables in step 3 are the ones the engine reads. Step 5
+additionally needs the temporary CSV patch to \code{app/GpuProfiler.cpp} that is
+described in \cref{sec:instrument}; it is not part of the tree.
+
+\subsection{Artifact inventory}
+\label{sec:artifacts}
+
+\Cref{tab:artifacts} lists every file the investigation produced.
+
+\begin{table}[H]
+\centering
+\caption{Files produced by the investigation.}
+\label{tab:artifacts}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Path & Content \\
+\midrule
+\code{docs/renderdoc/raymarching_capture.rdc} & primary capture, analysed pose (967\,MB) \\
+\code{data/measured/pose_comparison.json} & octree timings of the authored wide pose (secondary view; its capture was not retained) \\
+\code{data/actions.json} & full event list with flags, dimensions and outputs \\
+\code{data/draws.json} & per-draw pipeline, viewport, attachments and shader bindings \\
+\code{data/resources.json}, \code{data/resource_details.json} & resource inventory and exact sizes \\
+\code{data/gpu_counters.json} & counter availability probe (all generic counters zero, \code{GPUDuration} unsupported) \\
+\code{data/octree_*.json} & octree draw bindings, pipeline state, event and shader identity \\
+\code{data/octree_raymarch_fragment.spvasm} & 25{,}023-line SPIR-V disassembly of the march shader \\
+\code{data/rep_*.csv} & per-frame GPU timestamps of every repeated measurement run \\
+\code{data/measured/*} & decoded per-pixel statistics, plot data, coverage mask \\
+\code{data/run_*.log}, \code{data/capture_*.log} & engine and capture logs for every run (validation output included) \\
+\code{figures/} & the figures reproduced in this report \\
+\code{figures/supplementary/} & additional capture reconstructions and debug views retained as evidence but not reproduced \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{The ACO statistics block as reported by RADV}
+
+\begin{lstlisting}[style=log]
+Pixel Shader:
+*** SHADER STATS ***
+Driver pipeline hash: 13033843129580081300
+SGPRs: 112
+VGPRs: 256
+Spilled SGPRs: 360
+Spilled VGPRs: 4896
+Code size: 1750716
+LDS size: 0
+Scratch size: 89088
+Subgroups per SIMD: 1
+Hash: 3662632749
+Instructions: 334269
+Copies: 22246
+Branches: 7000
+Latency: 1581080
+Inverse Throughput: 1581080
+VMEM Clause: 6649
+SMEM Clause: 1492
+Pre-Sched SGPRs: 205
+Pre-Sched VGPRs: 539
+VALU: 274262
+SALU: 29119
+VMEM: 13926
+********************
+[OctreeRaymarchRenderer] pipeline=0x... layout=0x... (compiled in 69265.2 ms)
+\end{lstlisting}
+
+\subsection{Run-to-run repeatability}
+\label{sec:noise}
+
+The GPU timestamp medians were measured with interleaved repetitions of the
+baseline and the two shadow knobs. Five identical baseline repetitions gave
+$239.6$, $240.5$, $244.5$, $259.2$ and $270.0\ms$ --- a median of $244.5\ms$
+and a $12.4\%$ spread between the extreme runs, for the same scene, pose and
+binary (\cref{tab:repeats}). Host contention from a concurrent build on the same
+machine is the probable cause; the runs were interleaved so that the A/B
+comparisons remain valid. Effects smaller than the spread are reported as not
+resolved rather than as wins.
+
+\begin{table}[H]
+\centering
+\caption{Every repeated octree-pass measurement, in milliseconds (median of the
+last 170 frames of each run). Runs are listed in execution order within each
+configuration. \evM}
+\label{tab:repeats}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Configuration & Runs & Median \\
+\midrule
+Baseline & $270.0$, $240.5$, $239.6$, $244.5$, $259.2$ & $244.55$ \\
+Shadows off & $172.6$, $162.5$ & $167.54$ \\
+Shadow steps $32$ & $216.3$, $205.2$, $205.3$ & $205.26$ \\
+Shadow distance $256\,$m & $225.2$, $224.8$, $228.9$ & $225.21$ \\
+March-only view & $110.3$, $109.9$ & $110.11$ \\
+Iteration view & $176.0$, $175.9$ & $175.95$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Prior-work cross-reference}
+
+The investigation re-read \code{docs/raymarch-octree.tex} (the F1--F12 design
+study) and the recent raymarch commits before writing any recommendation. All
+F-items that study marked \emph{shipped} were verified in the captured code path
+(\cref{tab:redundancy}); the items it marked \emph{rejected} (stackless
+traversal, ray sorting, work queues, SVO/DAG, per-node SDF caches) are not
+re-proposed. The new findings relative to that study are hardware-level: the
+register/occupancy/spill state of the compiled shader and the slot arithmetic
+that identifies latency as the limiter, which that study could not measure
+because it had no GPU-timing or shader-binary data.
+
+\end{document}

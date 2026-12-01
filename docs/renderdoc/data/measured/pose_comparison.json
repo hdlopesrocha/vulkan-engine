@@ -1,0 +1,20 @@
+{
+ "wide": {
+  "baseline": {
+   "octree": 112.4904,
+   "fps": 8.676
+  },
+  "no_shadows": {
+   "octree": 88.80000000000001,
+   "fps": 10.9351
+  },
+  "bare": {
+   "octree": 89.6663,
+   "fps": 10.68685
+  },
+  "no_displacement": {
+   "octree": 113.0549,
+   "fps": 8.6283
+  }
+ }
+}
