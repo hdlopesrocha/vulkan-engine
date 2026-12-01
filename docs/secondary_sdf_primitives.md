@@ -100,7 +100,12 @@ float rmSdFrustumLocal(vec3 p, float r0, float r1, float h);
   well-defined signed interior.
 
 The top radius is clamped to the base radius. Radius is clamped to
-`0.49 * repeat`, height to `0.98 * repeat`, so the solid fits inside its cell.
+`0.49 * repeat`, height to `0.98 * repeat`. For an oblique axis the world-space
+support of the rotated cylinder can exceed the axis-aligned cell, so the GPU
+also applies a uniform orientation-aware fit (`0.49 / max_i support_i`) to
+radius, height and top radius. This keeps the solid inside one cell without a
+neighbour search; the requested size is therefore an upper bound for strongly
+tilted axes.
 
 ### Variation
 
@@ -246,8 +251,9 @@ per-frame CPU allocations. The material block grows from 176 to 224 bytes.
 
 ## Remaining limitations
 
-- Radius/height are clamped to one repeat cell. Larger shapes require a larger
-  repeat; there is no 3x3x3 neighbour-cell search.
+- Radius/height are clamped to one repeat cell. Oblique axes additionally
+  shrink the solid so its rotated support fits the axis-aligned cell; larger
+  shapes require a larger repeat. There is no 3x3x3 neighbour-cell search.
 - Open-ended cylinders are a Displace-only lateral-wall mask. CSG uses a
   closed solid to keep a well-defined signed field.
 - Cones are upright frusta along the selected axis; inverted or oblique

@@ -375,6 +375,27 @@ float rmPlatonicSdf(int type, vec3 p) {
     return d - 0.18;
 }
 
+// A primitive must stay inside its axis-aligned world repeat cell even when
+// its local +Y axis is oblique. For a cylinder of local radius r and height h
+// the support along world axis i is r*sqrt(1-a_i^2) + (h/2)*|a_i|; a sphere is
+// isotropic. Shrink both dimensions uniformly when that support exceeds the
+// cell half-extent. This keeps the single-cell CSG evaluation conservative
+// without a 3x3x3 neighbour search.
+float rmPrimitiveWorldExtent(vec3 axis, float rLocal, float hLocal,
+                             bool sphere) {
+    if (sphere) return rLocal;
+    vec3 a = abs(axis);
+    vec3 e = rLocal * sqrt(max(vec3(0.0), vec3(1.0) - a * a)) +
+             (hLocal * 0.5) * a;
+    return max(max(e.x, e.y), e.z);
+}
+
+float rmPrimitiveFitScale(vec3 axis, float rLocal, float hLocal,
+                          bool sphere) {
+    float extent = rmPrimitiveWorldExtent(axis, rLocal, hLocal, sphere);
+    return extent > 0.49 ? 0.49 / extent : 1.0;
+}
+
 // ── Shared geometric-pattern frame ────────────────────────────────────────
 // Every solid pattern (Platonic and primitive) uses this same cell lattice and
 // orientation frame. The local +Y axis follows the selected stroke/fixed axis;
@@ -435,12 +456,21 @@ RmPatternFrame rmPatternFrame(RmDisplacement d, vec3 p) {
     // Primitive-only jitter. The margin keeps the jittered shape inside its
     // cell, so the single-cell CSG evaluation cannot clip a neighbour.
     if (d.pattern >= RM_PATTERN_SPHERE && d.patternVariation > 0.001) {
-        float radiusLocal = min(d.patternRadius, f.repeat * 0.49) / f.repeat;
-        float heightLocal = min(d.patternHeight, f.repeat * 0.98) / f.repeat;
-        float extent = max(radiusLocal, heightLocal * 0.5);
+        const bool sphere = d.pattern == RM_PATTERN_SPHERE;
+        float radiusLocal = min(max(d.patternRadius, 0.0), f.repeat * 0.49) /
+                            f.repeat;
+        float heightLocal = sphere ? 0.0
+            : min(max(d.patternHeight, 0.0), f.repeat * 0.98) / f.repeat;
+        float fit = rmPrimitiveFitScale(f.axis, radiusLocal, heightLocal, sphere);
+        float extent = rmPrimitiveWorldExtent(f.axis, radiusLocal * fit,
+                                              heightLocal * fit, sphere);
         float margin = max(0.0, 0.5 - extent);
         vec3 jitter = rmPatternHash3(f.cell) - 0.5;
-        local -= jitter * (2.0 * margin * d.patternVariation * 0.85);
+        float jitterLen = length(jitter);
+        if (jitterLen > 1.0e-6) {
+            local -= jitter * (min(1.0, margin / jitterLen) *
+                               d.patternVariation * 0.85);
+        }
     }
 
     f.local = local;
@@ -491,13 +521,15 @@ float rmSdFrustumLocal(vec3 p, float r0, float r1, float h) {
 // because an open boundary has no well-defined signed interior.
 float rmPrimitiveLocalSdf(int type, RmPatternFrame f, RmDisplacement d,
                           bool openShell) {
+    const bool sphere = type == RM_PATTERN_SPHERE;
     float scale = 1.0 -
         0.35 * d.patternVariation * rmPatternHash01(f.cell, 5);
-    float r = clamp(d.patternRadius, 1.0e-4, f.repeat * 0.49) /
-              f.repeat * scale;
-    float h = clamp(d.patternHeight, 1.0e-4, f.repeat * 0.98) /
-              f.repeat * scale;
-    if (type == RM_PATTERN_SPHERE) {
+    float r = clamp(d.patternRadius, 1.0e-4, f.repeat * 0.49) / f.repeat;
+    float h = clamp(d.patternHeight, 1.0e-4, f.repeat * 0.98) / f.repeat;
+    float fit = rmPrimitiveFitScale(f.axis, r, sphere ? 0.0 : h, sphere);
+    r *= scale * fit;
+    h *= scale * fit;
+    if (sphere) {
         return length(f.local) - r;
     }
     if (type == RM_PATTERN_CYLINDER && openShell) {
@@ -506,7 +538,7 @@ float rmPrimitiveLocalSdf(int type, RmPatternFrame f, RmDisplacement d,
         return max(abs(radial - r), max(abs(f.local.y) - h * 0.5, 0.0));
     }
     float top = clamp(d.patternTopRadius, 0.0, d.patternRadius) /
-                f.repeat * scale;
+                f.repeat * scale * fit;
     top = min(top, r);
     if (type == RM_PATTERN_CONE) {
         return rmSdFrustumLocal(f.local, r, top, h);
@@ -789,13 +821,22 @@ float rmDisplacementWavelength(RmDisplacement d, vec2 uvScale,
         return nodeSize / clamp(legacyTessLevels, 1.0, 64.0);
     }
     if (d.pattern >= RM_PATTERN_SPHERE) {
-        float feature = max(d.patternRadius, 1.0e-3);
+        const bool sphere = d.pattern == RM_PATTERN_SPHERE;
+        float repeat = max(d.patternRepeat, 1.0e-4);
+        vec3 axis = d.patternAxisMode > 0 ? d.patternAxis : d.patternVelocity;
+        if (dot(axis, axis) < 1.0e-8) axis = vec3(0.0, 1.0, 0.0);
+        axis = normalize(axis);
+        float rLocal = clamp(d.patternRadius, 1.0e-4, repeat * 0.49) / repeat;
+        float hLocal = sphere ? 0.0
+            : clamp(d.patternHeight, 1.0e-4, repeat * 0.98) / repeat;
+        float fit = rmPrimitiveFitScale(axis, rLocal, hLocal, sphere);
+        float feature = max(d.patternRadius * fit, 1.0e-3);
         if (d.pattern == RM_PATTERN_CONE || d.pattern == RM_PATTERN_CYLINDER) {
-            feature = min(feature, max(d.patternHeight * 0.5, 1.0e-3));
+            feature = min(feature, max(d.patternHeight * fit * 0.5, 1.0e-3));
         }
         // Variation can shrink the per-cell solid by up to 35%.
         feature *= (1.0 - 0.35 * d.patternVariation);
-        return max(min(feature * 0.5, d.patternRepeat * 0.10), 1.0e-4);
+        return max(min(feature * 0.5, repeat * 0.10), 1.0e-4);
     }
     if (d.pattern > 0) return max(d.patternRepeat * 0.10, 1.0e-4);
 

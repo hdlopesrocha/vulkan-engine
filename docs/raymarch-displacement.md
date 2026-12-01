@@ -240,9 +240,10 @@ lattice is advected by velocity/time, and each cell has a stable hash phase.
 Sphere/cone/cylinder evaluate a true local signed distance and multiply it by
 the repeat to obtain a world-space field, so the CSG step remains
 mathematically consistent. The radius/height are clamped to fit inside one
-cell (0.49/0.98 of the repeat); variation only shrinks the solid and its
-jitter is bounded by the remaining cell margin, so no neighbour-cell search is
-required.
+cell (0.49/0.98 of the repeat); an oblique axis applies an additional uniform
+fit so the rotated solid's world support still fits the cell. Variation only
+shrinks the solid and its jitter is bounded by the remaining cell margin, so
+no neighbour-cell search is required.
 
 `displacementPatternOperation` selects how the secondary field combines with
 the primary octree SDF:
