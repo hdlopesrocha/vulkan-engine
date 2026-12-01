@@ -38,8 +38,10 @@ float InterpolatedDistanceFunction::distance(const glm::vec3 &p) const {
 }
 
 ContainmentType InterpolatedDistanceFunction::check(const BoundingCube &cube) const {
-    const ContainmentType a = source_.check(cube);
-    const ContainmentType b = target_.check(cube);
+    // An infinite operand can cross any cube: it never proves disjoint and it
+    // never contains a finite cube on its own.
+    const ContainmentType a = source_.isInfinite() ? ContainmentType::Intersects : source_.check(cube);
+    const ContainmentType b = target_.isInfinite() ? ContainmentType::Intersects : target_.check(cube);
     if (a == ContainmentType::Disjoint && b == ContainmentType::Disjoint) {
         return ContainmentType::Disjoint;
     }
@@ -52,7 +54,8 @@ ContainmentType InterpolatedDistanceFunction::check(const BoundingCube &cube) co
 }
 
 bool InterpolatedDistanceFunction::isContained(const BoundingCube &cube) const {
-    return source_.isContained(cube) && target_.isContained(cube);
+    return (source_.isInfinite() || source_.isContained(cube))
+        && (target_.isInfinite() || target_.isContained(cube));
 }
 
 BoundingSphere InterpolatedDistanceFunction::getSphere(const Transformation &model, float bias) const {

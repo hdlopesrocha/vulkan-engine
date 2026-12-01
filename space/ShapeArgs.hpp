@@ -13,6 +13,7 @@
 #include <mutex>
 #include <memory>
 
+class HeightFieldSurface;
 
 struct ShapeArgs {
     const SignedDistanceOperation * operation;
@@ -31,6 +32,12 @@ struct ShapeArgs {
     glm::vec3 cacheOrigin{0.0f};
     float cacheSpacing{0.0f};
     uint32_t cacheGeneration{0};
+
+    // Non-null when `function` exposes a per-(x,z) heightfield sample (an
+    // infinite heightmap, possibly clipped by a composed intersection). The
+    // octree then caches the surface column instead of the full 3D point; see
+    // ShapeSdfCache.
+    const HeightFieldSurface * heightField = nullptr;
 
     ShapeArgs(
         const SignedDistanceOperation &operation,

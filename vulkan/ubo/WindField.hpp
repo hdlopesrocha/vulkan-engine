@@ -10,11 +10,11 @@
 //
 // Grounding note: there is NO runtime CPU height query reachable from the
 // updater (HeightFunction::getHeightAt implementations are build-time only:
-// PerlinSurface, CachedHeightMapSurface, GradientPerlinSurface; SDF HeightMap
-// is GDAL-backed build data). Each tornado therefore carries its own groundY
-// (default 0.0 = sea level). GPU heightfield grounding (sampling the live
-// terrain height texture in wind_field.glsl) is explicit future work — the
-// groundY field is the seam where it plugs in.
+// PerlinSurface, GradientPerlinSurface; SDF HeightMap is GDAL-backed build
+// data). Each tornado therefore carries its own groundY (default 0.0 = sea
+// level). GPU heightfield grounding (sampling the live terrain height texture
+// in wind_field.glsl) is explicit future work — the groundY field is the seam
+// where it plugs in.
 #include <glm/glm.hpp>
 
 #include "WindFieldConstants.hpp"

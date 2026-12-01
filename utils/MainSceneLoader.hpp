@@ -7,7 +7,6 @@
 
 // Additional content used by the full procedural loader's terrain/water/fire/
 // road sections (the shared catalogue lives in TestObjectCatalog.hpp).
-#include "../math/CachedHeightMapSurface.hpp"
 #include "../math/HeightMap.hpp"
 #include "../math/GradientPerlinSurface.hpp"
 #include "../sdf/primitives/HeightMapDistanceFunction.hpp"
@@ -17,6 +16,7 @@
 #include "../sdf/primitives/TriangleStripDistanceFunction.hpp"
 #include "../sdf/operations/DeleteSignedDistanceOperation.hpp"
 #include "../sdf/operations/PaintSignedDistanceOperation.hpp"
+#include "../sdf/operations/IntersectedDistanceFunction.hpp"
 #include "../brushPainters/LandBrush.hpp"
 #include "../brushPainters/NormalBrush.hpp"
 
@@ -68,15 +68,41 @@ public:
         {
             std::cout << "\tGradientPerlinSurface"<< std::endl;
             GradientPerlinSurface heightFunction = GradientPerlinSurface(height, 1.0/(256.0f*tileSize), -64);
-            std::cout << "\tCachedHeightMapSurface"<< std::endl;
-            CachedHeightMapSurface cache = CachedHeightMapSurface(heightFunction, mapBox, tileSize);
             std::cout << "\tHeightMap"<< std::endl;
-            HeightMap heightMap = HeightMap(cache, mapBox, tileSize);
+            HeightMap heightMap = HeightMap(heightFunction, mapBox, tileSize);
             std::cout << "\tHeightMapDistanceFunction"<< std::endl;
-            HeightMapDistanceFunction function = HeightMapDistanceFunction(&heightMap, tileSize);
-            
-            std::cout << "\topaqueLayer.add(heightmap)"<< std::endl;
-            opaqueLayer.apply(AddSignedDistanceOperation(), function, LandBrush(), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+            // The heightmap SDF is infinite. Finite landscapes are expressed
+            // as intersections with clip shapes below, all sharing this
+            // heightmap and the land material.
+            HeightMapDistanceFunction heightMapFunction = HeightMapDistanceFunction(&heightMap);
+            LandBrush landBrush;
+            TriplanarMappingPainter painter;
+
+            // Main terrain: the infinite heightmap limited to the map box.
+            {
+                std::cout << "\topaqueLayer.add(heightmap ^ mapBox)"<< std::endl;
+                Transformation model = Transformation(mapBox.getLength()*0.5f, mapBox.getCenter(), 0, 0, 0);
+                BoxDistanceFunction mapBoundary = BoxDistanceFunction(model, tileSize);
+                IntersectedDistanceFunction function = IntersectedDistanceFunction(heightMapFunction, mapBoundary);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, landBrush, painter, tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+            }
+
+            // Four corner islands: the same heightmap clipped to a 128 m
+            // sphere centered on each map corner at y = 0.
+            const float cornerRadius = 128.0f;
+            const glm::vec3 corners[4] = {
+                glm::vec3(mapBox.getMinX(), 0.0f, mapBox.getMinZ()),
+                glm::vec3(mapBox.getMaxX(), 0.0f, mapBox.getMinZ()),
+                glm::vec3(mapBox.getMinX(), 0.0f, mapBox.getMaxZ()),
+                glm::vec3(mapBox.getMaxX(), 0.0f, mapBox.getMaxZ()),
+            };
+            for (int i = 0; i < 4; ++i) {
+                std::cout << "\topaqueLayer.add(heightmap ^ cornerSphere " << i << ")"<< std::endl;
+                Transformation model = Transformation(glm::vec3(cornerRadius), corners[i], 0, 0, 0);
+                SphereDistanceFunction cornerSphere = SphereDistanceFunction(model, tileSize);
+                IntersectedDistanceFunction function = IntersectedDistanceFunction(heightMapFunction, cornerSphere);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function, landBrush, painter, tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+            }
         }
         {
             std::cout << "\topaqueLayer.add(box)"<< std::endl;

@@ -20,6 +20,7 @@
 #include "OctreeNode.hpp"
 #include "OctreeNodeData.hpp"
 #include "../sdf/core/SDF.hpp"
+#include "../sdf/core/HeightFieldSurface.hpp"
 #include "../math/geometry/Ray.hpp"
 
 
@@ -159,6 +160,11 @@ float Octree::getSdfAt(const glm::vec3 &pos) {
 
 
 void Octree::expand(const ShapeArgs &args) {
+    // Infinite fields have no finite root box to grow to: the current root is
+    // their domain, and finite clips (boxes/spheres) arrive as composed
+    // shapes. Expanding an infinite field would loop forever because no finite
+    // cube ever contains it.
+    if (args.function.isInfinite()) return;
     while (!args.function.isContained(*this)) {
         glm::vec3 point = args.function.getCenter();
         unsigned int i = getNodeIndex(point, *this) ^ 0x7;
@@ -216,6 +222,21 @@ static uint32_t nextShapeCacheGeneration() {
 float Octree::evaluateSDF(const ShapeArgs &args, OctreeThreadContext * threadContext, glm::vec3 p) const {
     ShapeSdfCache &cache = threadContext->shapeSdfCache;
     cache.beginGeneration(args.cacheGeneration);
+
+    // Heightfield-backed shapes (an infinite heightmap, possibly clipped by a
+    // composed intersection): the terrain sample (height + normal) is the
+    // expensive part and depends only on (x, z), so every y along a column
+    // shares it. Cache one column per (x, z) per apply; the remaining signed
+    // distance is a cheap per-query y term plus any clip distance.
+    if (args.heightField) {
+        const glm::vec2 columnKey(p.x, p.z);
+        HeightFieldColumn column;
+        if (!cache.findColumn(columnKey, column)) {
+            column = args.heightField->sampleColumn(p.x, p.z);
+            cache.insertColumn(columnKey, column);
+        }
+        return args.heightField->distanceFromColumn(p, column);
+    }
 
     // Fast path: canonical lattice points. The rounded index is accepted only
     // when it reconstructs p bit-for-bit, which makes the packed key injective

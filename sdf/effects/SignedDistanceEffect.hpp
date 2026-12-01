@@ -13,4 +13,7 @@ class SignedDistanceEffect : public SignedDistanceFunction {
     ContainmentType check(const BoundingCube &cube) const override;
     bool isContained(const BoundingCube &cube) const override;
     glm::vec3 getCenter() const override;
+    // A displaced infinite field is still unbounded: Octree::expand must not
+    // try to contain it in a finite root.
+    bool isInfinite() const override { return function.isInfinite(); }
 };

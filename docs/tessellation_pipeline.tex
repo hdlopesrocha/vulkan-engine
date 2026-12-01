@@ -421,7 +421,7 @@ for corner i in 0..7:
     resultSDF[i] = args.operation(frame.sdf[i], shapeSDF[i])
 \end{lstlisting}
 
-\code{evaluateSDF} uses \code{OctreeThreadContext::shapeSdfCache} keyed by world-space position. That avoids repeated shape-distance evaluations at shared corners.
+\code{evaluateSDF} uses \code{OctreeThreadContext::shapeSdfCache} keyed by world-space position for general shapes. Heightfield-backed shapes (the \code{HeightFieldSurface} capability, including an infinite heightmap clipped by \code{IntersectedDistanceFunction} with a box or sphere) instead cache one surface column (height and normal) per $(x,z)$ per apply: the column is the expensive part and every $y$ along it reuses it, so the terrain is sampled once per column rather than once per 3D query. Either way, repeated shape-distance evaluations at shared corners are avoided.
 
 \subsection{Parent Classification}
 

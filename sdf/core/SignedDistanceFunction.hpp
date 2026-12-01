@@ -6,6 +6,8 @@
 #include "../../math/geometry/BoundingSphere.hpp"
 #include "../../math/geometry/BoundingBox.hpp"
 
+class HeightFieldSurface;
+
 class SignedDistanceFunction {
 protected:
     // Bounding sphere used by the shared check()/isContained() implementations.
@@ -30,6 +32,17 @@ public:
     virtual glm::vec3 getCenter() const { return m_center; }
     glm::quat getRotation() const { return m_model.quaternion; }
     glm::vec3 getScale() const { return m_model.scale; }
+
+    // Unbounded fields (an infinite heightfield) have no finite root box to
+    // grow to: Octree::expand keeps the current root and finite clips arrive
+    // as composed shapes (see IntersectedDistanceFunction).
+    virtual bool isInfinite() const { return false; }
+
+    // Non-null when the octree may cache this shape's expensive heightfield
+    // sample per (x, z) (see HeightFieldSurface/ShapeSdfCache). Heightmap-only
+    // shapes return this; a composed clip forwards the capability while still
+    // applying the clip's y-dependent distance per query.
+    virtual const HeightFieldSurface * heightFieldSurface() const { return nullptr; }
 
     virtual ContainmentType check(const BoundingCube &cube) const { return m_sphere.test(cube); }
     virtual bool isContained(const BoundingCube &cube) const { return cube.contains(m_sphere); }

@@ -284,7 +284,7 @@ The octree in `space/` is the central data structure for scene management. Each 
 - **Visibility** — `OctreeVisibilityChecker` maintains the visible node set with frustum and view-direction culling and sorted octant traversal.
 - **Serialization** — `OctreeFile` and `OctreeSerialized` / `OctreeNodeData` save and restore trees (also JSON/BSON export).
 - **Custom allocator** — `OctreeAllocator` handles node memory to avoid per-node heap allocations.
-- **Height map integration** — `CachedHeightMapSurface` / `ChunkedHeightMapSurface` cache terrain height queries used during tree population.
+- **Height map integration** — `HeightMap` / `HeightMapDistanceFunction` are an infinite terrain field; finite landscapes are composed as explicit intersections with clip shapes (`IntersectedDistanceFunction`). The octree's per-thread SDF cache memoizes the surface column per (x, z) so each column is evaluated once per apply.
 
 ---
 

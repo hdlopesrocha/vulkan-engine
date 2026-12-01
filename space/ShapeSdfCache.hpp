@@ -4,9 +4,11 @@
 #include <cstdint>
 #include <vector>
 #include <glm/glm.hpp>
-// Provides the std::hash<glm::vec3> specialization used by the fallback map;
-// it must precede the robin_map instantiation.
+// Provides the std::hash<glm::vec3>/<glm::vec2> specializations used by the
+// fallback and heightfield-column maps; it must precede the robin_map
+// instantiations.
 #include "../math/geometry/Vertex.hpp"
+#include "../math/HeightFieldColumn.hpp"
 #if __has_include(<tsl/robin_map.h>)
 #include <tsl/robin_map.h>
 #else
@@ -18,6 +20,15 @@ namespace tsl {
 #endif
 
 // Per-thread cache for shape SDF values (perf report 29, C1).
+//
+// The cache has two independent parts, both scoped to one apply generation:
+//
+// - Full 3D shape-SDF values for general shapes.
+// - Heightfield surface columns for heightfield-backed shapes (a terrain
+//   sheet, optionally clipped by a composed intersection): the expensive
+//   height/normal sample is a function of (x, z) only, so it is cached once
+//   per column and the cheap y-dependent distance is rebuilt from it (see
+//   HeightFieldSurface / Octree::evaluateSDF).
 //
 // Shape queries are corners or centers of the cubes the recursion visits.
 // For this apply's own leaf cubes those points lie on its lattice:
@@ -68,6 +79,13 @@ public:
     // Slow path for positions that are not canonical lattice points.
     tsl::robin_map<glm::vec3, float> &fallback() { return fallback_; }
 
+    // Heightmap-only shapes: one surface column per distinct (x, z) per
+    // generation. The height and normal are the expensive part and are the
+    // same for every y, so they are cached bit-exactly by the queried float
+    // pair; the caller rebuilds the cheap y-dependent distance from it.
+    bool findColumn(const glm::vec2 &key, HeightFieldColumn &out) const;
+    void insertColumn(const glm::vec2 &key, const HeightFieldColumn &value);
+
 private:
     struct Entry {
         uint64_t key;
@@ -82,6 +100,7 @@ private:
     size_t live_ = 0;
     uint32_t generation_ = 0;
     tsl::robin_map<glm::vec3, float> fallback_;
+    tsl::robin_map<glm::vec2, HeightFieldColumn> columns_;
 };
 
 inline void ShapeSdfCache::beginGeneration(uint32_t generation) {
@@ -89,9 +108,10 @@ inline void ShapeSdfCache::beginGeneration(uint32_t generation) {
     generation_ = generation;
     live_ = 0;
     fallback_.clear();
-    // The table is deliberately not cleared: every existing entry now has a
-    // stale generation and reads as empty. Capacity is retained, so the table
-    // is already reserved to the previous apply's peak.
+    columns_.clear();
+    // The flat 3D table is deliberately not cleared: every existing entry now
+    // has a stale generation and reads as empty. Capacity is retained, so the
+    // table is already reserved to the previous apply's peak.
 }
 
 inline bool ShapeSdfCache::find(uint64_t key, float &out) const {
@@ -115,6 +135,19 @@ inline void ShapeSdfCache::insert(uint64_t key, float value) {
     // Grow at 70% load so a probe always finds an empty (stale) slot.
     if ((live_ + 1) * 10 > entries_.size() * 7) grow();
     place(key, value);
+}
+
+inline bool ShapeSdfCache::findColumn(const glm::vec2 &key, HeightFieldColumn &out) const {
+    if (generation_ == 0) return false;
+    auto it = columns_.find(key);
+    if (it == columns_.end()) return false;
+    out = it->second;
+    return true;
+}
+
+inline void ShapeSdfCache::insertColumn(const glm::vec2 &key, const HeightFieldColumn &value) {
+    if (generation_ == 0) return;
+    columns_.insert_or_assign(key, value);
 }
 
 inline void ShapeSdfCache::place(uint64_t key, float value) {

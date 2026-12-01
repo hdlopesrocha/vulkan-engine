@@ -1,12 +1,16 @@
 #include "GradientPerlinSurface.hpp"
 #include "PerlinSurface.hpp"
 #include "Math.hpp"
+#include <atomic>
 
 
 GradientPerlinSurface::GradientPerlinSurface(float amplitude_, float frequency_, float offset_) : PerlinSurface(amplitude_, frequency_, offset_){
 
 }
-long callsToGradientPerlinSurfaceGetHeight = 0;
+// Octree workers sample the terrain in parallel now that the per-apply
+// heightmap cache lives in the thread context, so the diagnostic counter must
+// be atomic.
+static std::atomic<long> callsToGradientPerlinSurfaceGetHeight{0};
 float GradientPerlinSurface::getHeightAt(float x,float z) const   {
     float noise = 0;
     float weight = 1.0;
@@ -40,8 +44,9 @@ float GradientPerlinSurface::getHeightAt(float x,float z) const   {
     }
 
     noise = offset + amplitude * noise;
-    if(++callsToGradientPerlinSurfaceGetHeight%1000000 == 0 ){
-        std::cout << "cg[" + std::to_string(callsToGradientPerlinSurfaceGetHeight) << "] = " << std::to_string(noise) << std::endl;
+    long calls = callsToGradientPerlinSurfaceGetHeight.fetch_add(1, std::memory_order_relaxed) + 1;
+    if(calls%1000000 == 0 ){
+        std::cout << "cg[" + std::to_string(calls) << "] = " << std::to_string(noise) << std::endl;
     }
 
 
