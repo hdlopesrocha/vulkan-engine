@@ -98,9 +98,7 @@ bool rmIsFinite(float v) { return !(isnan(v) || isinf(v)); }
 // renormalize their trilinear weights. All-finite cells are unchanged (the
 // weights already sum to 1); cells dominated by unknown corners return INF
 // (no usable field) and the descent continues in a sibling / parent.
-float rmTrilinear(uint id, vec3 p) {
-    vec3 mn = rmNodeMin(id);
-    float sz = rmNodeSize(id);
+float rmTrilinearSdf(float sdf[8], vec3 mn, float sz, vec3 p) {
     vec3 l = clamp((p - mn) / max(sz, 1e-8), 0.0, 1.0);
 
     float wx0 = 1.0 - l.x, wy0 = 1.0 - l.y, wz0 = 1.0 - l.z;
@@ -117,13 +115,19 @@ float rmTrilinear(uint id, vec3 p) {
     float acc = 0.0;
     float wsum = 0.0;
     for (int i = 0; i < 8; ++i) {
-        float v = rmNodeSdf(id, i);
+        float v = sdf[i];
         if (!rmIsFinite(v)) continue;
         acc += w[i] * v;
         wsum += w[i];
     }
     if (wsum <= 1e-8) return RM_INF;
     return acc / wsum;
+}
+
+float rmTrilinear(uint id, vec3 p) {
+    float sdf[8];
+    for (int i = 0; i < 8; ++i) sdf[i] = rmNodeSdf(id, i);
+    return rmTrilinearSdf(sdf, rmNodeMin(id), rmNodeSize(id), p);
 }
 
 // Guarded reciprocal: a component of exactly zero must not turn a slab

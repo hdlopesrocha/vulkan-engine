@@ -382,7 +382,14 @@ float rmDisplacement(uint id, int material, vec3 p, vec3 n) {
 // march uses it to pick a conservative feature-clamped step.
 float rmFieldEx(uint id, vec3 p, int material, bool waterRoot,
                 out float base, out float maxDisp, out bool csgField) {
-    base = rmTrilinear(id, p);
+    // Load the node's eight corner samples once. The displaced in-band branch
+    // needs both the trilinear value and the analytic gradient; the gradient
+    // used to reload the same record through rmNodeNormal().
+    vec3 mn = rmNodeMin(id);
+    float sz = rmNodeSize(id);
+    float sdf[8];
+    for (int i = 0; i < 8; ++i) sdf[i] = rmNodeSdf(id, i);
+    base = rmTrilinearSdf(sdf, mn, sz, p);
     maxDisp = 0.0;
     csgField = false;
     if (waterRoot || material < 0 || !rmIsFinite(base)) return base;
@@ -410,13 +417,13 @@ float rmFieldEx(uint id, vec3 p, int material, bool waterRoot,
     // base and |F| >= |base| - maxDisp. Returning the base value is enough for
     // the caller's sign/step logic and skips the height taps entirely on the
     // long outside-band segments. Inside the band the full field is sampled.
-    if (maxDisp > 0.0 && abs(base) > maxDisp + max(rmNodeSize(id) * 2.0e-3, 1.0e-4))
+    if (maxDisp > 0.0 && abs(base) > maxDisp + max(sz * 2.0e-3, 1.0e-4))
         return base;
     MaterialNamed m = materialNamed(materials[material]);
     int texType = int(rmNodes[id].hsv0.w + 0.5);
     vec2 uvScale = rmNodes[id].hsv1.xy;
     float disp = rmDisplacementValue(d, m, material, texType, uvScale, p,
-                                     rmNodeNormal(id, p), 0.0);
+                                     sdfCellNormal(sdf, mn, sz, p), 0.0);
     return base - disp;
 }
 
