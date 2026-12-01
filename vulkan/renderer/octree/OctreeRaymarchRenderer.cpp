@@ -7,6 +7,7 @@
 #include "../../pipeline/ShaderStage.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <iostream>
 
@@ -96,17 +97,27 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         cfg.colorFormats = { app->getSwapchainImageFormat() };
         cfg.depthFormat = VK_FORMAT_D32_SFLOAT;
 
+        // This fragment is the engine's largest module (octree march + SDF
+        // shadows + water lobes + solid shading). The driver inlines every
+        // call site, so duplicate march/shade helpers multiply the compiled
+        // size; keep helper call sites single (see the shader's loop comments).
+        // The first pipeline build after a shader edit can take tens of
+        // seconds on RADV, so report it instead of appearing to hang.
+        const auto compileStart = std::chrono::steady_clock::now();
         auto [pipe, layout] = app->createGraphicsPipeline(
             { vertStage.info, fragStage.info },
             std::vector<VkVertexInputBindingDescription>{},
             std::vector<VkVertexInputAttributeDescription>{},
             setLayouts, &pushRange, cfg);
+        const double compileMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - compileStart).count();
 
         pipeline_ = pipe;
         pipelineLayout_ = layout;
 
         std::cout << "[OctreeRaymarchRenderer] pipeline=" << pipeline_
-                  << " layout=" << pipelineLayout_ << std::endl;
+                  << " layout=" << pipelineLayout_
+                  << " (compiled in " << compileMs << " ms)" << std::endl;
 
         // The app owns the modules; do not destroy them with the stage holder.
         vertStage.info.module = VK_NULL_HANDLE;

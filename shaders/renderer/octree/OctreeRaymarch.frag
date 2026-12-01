@@ -1854,40 +1854,32 @@ bool rmMarchSolidRoots(vec3 ro, vec3 rd, out uint hitRoot, out uint hitNode,
     }
 
     // Front to back: the first root whose entry is at or behind the nearest
-    // hit cannot contribute, and every march stops at that hit.
-    for (int k = 0; k < ivCount; ++k) {
-        if (iv[k].t0 >= hitT) {
-            rmCount(RM_COUNTER_EARLY_ROOTS);
-            break;
-        }
-        const uint i = iv[k].root;
-        uint node;
-        float t;
-        int brush;
-        vec3 normal;
-        if (rmMarchRoot(rmRoots[i].node, ro, rd, invRd, hitT,
-                        rmRootBoxIsCube(), iv[k].t0, iv[k].t1,
-                        node, t, brush, normal, false, RM_SECONDARY_STEPS) && t < hitT) {
-            hitT = t;
-            hitNode = node;
-            hitRoot = i;
-            hitBrush = brush;
-            hitNormal = normal;
-            found = true;
-        }
-    }
-
-    // Roots past the sorting budget keep the old unsorted order (still with
-    // the surface-AABB rejection and the nearest-hit clamp).
-    for (uint i = sortedRoots; i < pc.rootCount; ++i) {
-        if (rmRoots[i].kind != 0u) continue;
-        vec3 testMin, testMax;
-        rmRootTestBox(i, testMin, testMax);
+    // hit cannot contribute, and every march stops at that hit. Roots past the
+    // sorting budget follow in table order (same as the old unsorted fallback
+    // loop); both lists share ONE rmMarchRoot call site to keep the driver's
+    // inlined fragment footprint down (see the comment in main()).
+    const int marchCount = ivCount + int(pc.rootCount - sortedRoots);
+    for (int k = 0; k < marchCount; ++k) {
+        uint i;
         float t0, t1;
-        rmCount(RM_COUNTER_ROOT_TESTS);
-        if (!rmRayBoxInv(testMin, testMax - testMin, ro, invRd, t0, t1)) {
-            rmCount(RM_COUNTER_EARLY_ROOTS);
-            continue;
+        if (k < ivCount) {
+            i = iv[k].root;
+            t0 = iv[k].t0;
+            t1 = iv[k].t1;
+            if (t0 >= hitT) {
+                rmCount(RM_COUNTER_EARLY_ROOTS);
+                continue;
+            }
+        } else {
+            i = uint(k - ivCount) + sortedRoots;
+            if (rmRoots[i].kind != 0u) continue;
+            vec3 testMin, testMax;
+            rmRootTestBox(i, testMin, testMax);
+            rmCount(RM_COUNTER_ROOT_TESTS);
+            if (!rmRayBoxInv(testMin, testMax - testMin, ro, invRd, t0, t1)) {
+                rmCount(RM_COUNTER_EARLY_ROOTS);
+                continue;
+            }
         }
         uint node;
         float t;
@@ -2221,26 +2213,30 @@ float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint) {
     }
 
     float visibility = 1.0;
-    for (int k = 0; k < ivCount; ++k) {
-        if (iv[k].t0 >= maxT) break;
-        float occlT;
-        if (rmShadowMarchRoot(iv[k].root, ro, rd, invRd, maxT, lodCell,
-                              bias, stepBudget, occlT, visibility)) {
-            rmDebugShadowT = occlT;
-            return 1.0;
-        }
-    }
-    // Roots beyond the sorting budget: unsorted fallback, same LOD lock.
-    for (uint i = sortedRoots; i < pc.rootCount; ++i) {
-        if (rmRoots[i].kind != 0u) continue;
-        vec3 testMin, testMax;
-        rmRootTestBox(i, testMin, testMax);
+    // Sorted intervals first, then the roots past the sorting budget in table
+    // order: one rmShadowMarchRoot call site for both lists (the driver clones
+    // each call site, and the shadow march body is one of the largest blocks in
+    // the shader).
+    const int shadowCount = ivCount + int(pc.rootCount - sortedRoots);
+    for (int k = 0; k < shadowCount; ++k) {
+        uint root;
         float t0, t1;
-        if (!rmRayBoxInv(testMin, testMax - testMin, ro, invRd, t0, t1)) continue;
-        if (t1 <= 0.0 || t0 >= maxT) continue;
+        if (k < ivCount) {
+            root = iv[k].root;
+            t0 = iv[k].t0;
+            t1 = iv[k].t1;
+            if (t0 >= maxT) continue;
+        } else {
+            root = uint(k - ivCount) + sortedRoots;
+            if (rmRoots[root].kind != 0u) continue;
+            vec3 testMin, testMax;
+            rmRootTestBox(root, testMin, testMax);
+            if (!rmRayBoxInv(testMin, testMax - testMin, ro, invRd, t0, t1)) continue;
+            if (t1 <= 0.0 || t0 >= maxT) continue;
+        }
         float occlT;
-        if (rmShadowMarchRoot(i, ro, rd, invRd, maxT, lodCell, bias,
-                              stepBudget, occlT, visibility)) {
+        if (rmShadowMarchRoot(root, ro, rd, invRd, maxT, lodCell,
+                              bias, stepBudget, occlT, visibility)) {
             rmDebugShadowT = occlT;
             return 1.0;
         }
@@ -2364,7 +2360,14 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
         surfaceShadow = solidShadowTrace(hitPos, Nw, toSun, shadowHint);
     }
 
-    // ── Refraction: Snell-bent ray traced through the SDF to the bed ──
+    // ── Secondary lobes: refraction (bed) and reflection ──
+    // Both lobes march the SOLID roots and shade the hit with the shared solid
+    // shading body. They run through ONE loop so this function keeps a single
+    // rmMarchSolidRoots / rmShadeSolidHit call site: every extra site is a full
+    // clone of the secondary march + shading graph once the driver inlines,
+    // and those clones dominated the cold pipeline compile. The bound is read
+    // from the water params (runtime value), so the driver keeps the loop
+    // instead of unrolling it back into two copies.
     vec3 snellDir = refract(rd, Nw, 1.0 / max(wp.waterIor, 1.0));
     if (dot(snellDir, snellDir) < 1e-6) snellDir = reflect(rd, Nw); // total internal
     snellDir = normalize(snellDir);
@@ -2374,71 +2377,73 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     if (!wp.enableRefraction) refrDir = rd;
 
     float thickness = max(wp.maxThickness, 0.0);
-    vec3 refrCol;
     // The refracted ray starts just below the flat SDF surface: the swell is a
     // shading/rotational deformation here, not a geometric displacement of the
     // marched plane, so the origin must stay on the real interface.
     vec3 refrOrigin = hitPos - N * 0.02; // just inside the water volume
-    uint bedRoot, bedNode;
-    float bedT;
-    int bedBrush;
-    vec3 bedNormal;
-    if (rmMarchSolidRoots(refrOrigin, refrDir, bedRoot, bedNode, bedT, bedBrush,
-                          bedNormal)) {
-        thickness = min(bedT, max(wp.maxThickness, 0.0));
-        vec3 bedPos = refrOrigin + refrDir * bedT;
-        // Shade the bed with the shared solid shading body (materials,
-        // triplanar mapping, displacement parity, SDF shadows). It writes
-        // outColor; the water composition below replaces it.
-        vec3 bedColor = rmShadeSolidHit(bedRoot, bedNode, bedBrush, bedPos, refrDir,
-                                        bedNormal);
-        // Beer-Lambert absorption over the water column, then the same tint
-        // ramp the raster surface uses (shore fade + transparency cap).
-        vec3 transmittance = exp(-min(
-            wp.absorption * max(thickness * wp.absorptionScale, 0.0),
-            vec3(2.5)));
-        float depthFade = 1.0 - exp(-thickness * max(wp.depthFalloff, 1e-4));
-        if (wp.tintShoreFadeDepth > 0.0 && thickness > 1e-4) {
-            depthFade *= smoothstep(0.0, max(wp.tintShoreFadeDepth, 1e-4), thickness);
-        }
-        float tintBlend = clamp(depthFade * wp.waterTint, 0.0,
-                                clamp(1.0 - wp.transparency, 0.0, 1.0));
-        refrCol = mix(bedColor * transmittance, wp.waterColor, tintBlend);
-    } else {
-        // No bed within the layer: deep water, sky along the refracted ray
-        // saturated to the deep tint (raster deep-water continuity).
-        vec3 deep = proceduralSkyGradient(refrDir, sky.horizonColor,
-                                    sky.zenithColor, sky.exponent);
-        refrCol = mix(deep, wp.waterColor, 0.85);
-    }
 
-    // ── Reflection: ray march the SDF scene along the mirror direction ──
+    vec3 reflDir = normalize(reflect(rd, Nw));
+    // Water is a height field: a microfacet never mirrors below the horizon,
+    // and a downward secondary ray would re-hit the lake bed.
+    reflDir = (length(reflDir.xz) > 1e-6 || reflDir.y > 1e-6)
+        ? normalize(vec3(reflDir.x, max(reflDir.y, 0.0), reflDir.z))
+        : Nw;
+    vec3 reflOrigin = shadePos + Nw * 0.05;
+
+    vec3 refrCol = vec3(0.0);
     vec3 reflCol = vec3(0.0);
-    if (wp.enableReflection) {
-        vec3 reflDir = normalize(reflect(rd, Nw));
-        // Water is a height field: a microfacet never mirrors below the
-        // horizon, and a downward secondary ray would re-hit the lake bed.
-        reflDir = (length(reflDir.xz) > 1e-6 || reflDir.y > 1e-6)
-            ? normalize(vec3(reflDir.x, max(reflDir.y, 0.0), reflDir.z))
-            : Nw;
-        uint rRoot, rNode;
-        float rT;
-        int rBrush;
-        vec3 reflNormal;
-        vec3 reflOrigin = shadePos + Nw * 0.05;
-        if (rmMarchSolidRoots(reflOrigin, reflDir, rRoot, rNode, rT, rBrush,
-                              reflNormal)) {
-            vec3 rPos = reflOrigin + reflDir * rT;
-            reflCol = rmShadeSolidHit(rRoot, rNode, rBrush, rPos, reflDir,
-                                      reflNormal);
+    const int lobeCount = wp.enableReflection ? 2 : 1;
+    for (int lobe = 0; lobe < lobeCount; ++lobe) {
+        const bool isReflection = (lobe != 0);
+        vec3 lobeOrigin = isReflection ? reflOrigin : refrOrigin;
+        vec3 lobeDir = isReflection ? reflDir : refrDir;
+        uint hitRoot;
+        uint hitNode;
+        float hitT;
+        int hitBrush;
+        vec3 hitNormal;
+        vec3 lobeCol;
+        if (rmMarchSolidRoots(lobeOrigin, lobeDir, hitRoot, hitNode, hitT,
+                              hitBrush, hitNormal)) {
+            vec3 lobePos = lobeOrigin + lobeDir * hitT;
+            // Shade the hit with the shared solid shading body (materials,
+            // triplanar mapping, displacement parity, SDF shadows). It writes
+            // outColor; the water composition below replaces it.
+            vec3 hitColor = rmShadeSolidHit(hitRoot, hitNode, hitBrush, lobePos,
+                                            lobeDir, hitNormal);
+            if (!isReflection) {
+                thickness = min(hitT, max(wp.maxThickness, 0.0));
+                // Beer-Lambert absorption over the water column, then the same
+                // tint ramp the raster surface uses (shore fade + transparency
+                // cap).
+                vec3 transmittance = exp(-min(
+                    wp.absorption * max(thickness * wp.absorptionScale, 0.0),
+                    vec3(2.5)));
+                float depthFade = 1.0 - exp(-thickness * max(wp.depthFalloff, 1e-4));
+                if (wp.tintShoreFadeDepth > 0.0 && thickness > 1e-4) {
+                    depthFade *= smoothstep(0.0, max(wp.tintShoreFadeDepth, 1e-4), thickness);
+                }
+                float tintBlend = clamp(depthFade * wp.waterTint, 0.0,
+                                        clamp(1.0 - wp.transparency, 0.0, 1.0));
+                lobeCol = mix(hitColor * transmittance, wp.waterColor, tintBlend);
+            } else {
+                lobeCol = hitColor;
+            }
+        } else if (!isReflection) {
+            // No bed within the layer: deep water, sky along the refracted ray
+            // saturated to the deep tint (raster deep-water continuity).
+            vec3 deep = proceduralSkyGradient(lobeDir, sky.horizonColor,
+                                              sky.zenithColor, sky.exponent);
+            lobeCol = mix(deep, wp.waterColor, 0.85);
         } else {
-            reflCol = proceduralSkyGradient(reflDir, sky.horizonColor,
-                                      sky.zenithColor, sky.exponent);
+            lobeCol = proceduralSkyGradient(lobeDir, sky.horizonColor,
+                                            sky.zenithColor, sky.exponent);
             if (sky.cloudsEnabled != 0u) {
                 float day = smoothstep(-0.2, 0.2, -ubo.lightElevation);
-                reflCol += cloudApproxForReflection(reflDir, toSun, day);
+                lobeCol += cloudApproxForReflection(lobeDir, toSun, day);
             }
         }
+        if (isReflection) reflCol = lobeCol; else refrCol = lobeCol;
     }
 
     // ── Compose exactly like the raster water surface ──
@@ -2495,41 +2500,33 @@ void main() {
         rmInsertRootInterval(iv, ivCount, i, t0, t1);
     }
 
-    for (int k = 0; k < ivCount; ++k) {
-        if (iv[k].t0 >= nearestT) {
-            rmCount(RM_COUNTER_EARLY_ROOTS);
-            break;
-        }
-        const uint i = iv[k].root;
-        uint node;
-        float t;
-        int brush;
-        vec3 normal;
-        if (rmMarchRoot(rmRoots[i].node, ro, rd, invRd, nearestT,
-                        rmRootBoxIsCube(), iv[k].t0, iv[k].t1,
-                        node, t, brush, normal, rmRoots[i].kind == 1u,
-                        (ubo.displacementEnabled != 0u && rmRoots[i].kind != 1u)
-                            ? RM_DISPLACEMENT_STEPS : RM_MAX_STEPS) &&
-            t < nearestT) {
-            nearestT = t;
-            nearestNode = node;
-            nearestRoot = i;
-            nearestBrush = brush;
-            nearestNormal = normal;
-            found = true;
-        }
-    }
-
-    // Roots past the sorting budget keep the old unsorted order (still with
-    // the surface-AABB rejection and the nearest-hit clamp).
-    for (uint i = sortedRoots; i < pc.rootCount; ++i) {
-        vec3 testMin, testMax;
-        rmRootTestBox(i, testMin, testMax);
+    // One traversal over the sorted intervals followed by the roots past the
+    // sorting budget (which keep their table order, exactly like the old
+    // unsorted fallback loop). The two lists share ONE rmMarchRoot call site:
+    // a second call site makes the driver's inliner clone the whole per-root
+    // march (field, displacement, hit validation) into the fragment, which is
+    // what made the startup pipeline compile take minutes on RADV.
+    const int marchCount = ivCount + int(pc.rootCount - sortedRoots);
+    for (int k = 0; k < marchCount; ++k) {
+        uint i;
         float t0, t1;
-        rmCount(RM_COUNTER_ROOT_TESTS);
-        if (!rmRayBoxInv(testMin, testMax - testMin, ro, invRd, t0, t1)) {
-            rmCount(RM_COUNTER_EARLY_ROOTS);
-            continue;
+        if (k < ivCount) {
+            i = iv[k].root;
+            t0 = iv[k].t0;
+            t1 = iv[k].t1;
+            if (t0 >= nearestT) {
+                rmCount(RM_COUNTER_EARLY_ROOTS);
+                continue;
+            }
+        } else {
+            i = uint(k - ivCount) + sortedRoots;
+            vec3 testMin, testMax;
+            rmRootTestBox(i, testMin, testMax);
+            rmCount(RM_COUNTER_ROOT_TESTS);
+            if (!rmRayBoxInv(testMin, testMax - testMin, ro, invRd, t0, t1)) {
+                rmCount(RM_COUNTER_EARLY_ROOTS);
+                continue;
+            }
         }
         uint node;
         float t;
@@ -2670,19 +2667,28 @@ void main() {
             outColor = vec4(heat, 1.0);
             return;
         }
+        // Both SDF-shadow debug views trace the same ray from the hit (the
+        // only difference is which value is displayed). ONE call site keeps
+        // the inlined shadow march to a single copy — each extra site is a
+        // full clone in the compiled fragment.
+        const bool wantsShadowDebug =
+            (mode == DEBUG_MODE_DISPLACEMENT_SHADOW) ||
+            (mode >= DEBUG_MODE_PRIMARY_LOD && mode <= DEBUG_MODE_SHADOW_LOD_MISSING);
+        float debugShadow = 0.0;
+        if (wantsShadowDebug) {
+            int shadowHint;
+            debugShadow = solidShadowTrace(hitPos, normalize(normal),
+                                           normalize(-ubo.lightDirection),
+                                           shadowHint);
+        }
         if (mode == DEBUG_MODE_DISPLACEMENT_SHADOW) {
-            int hint;
-            float shadow = solidShadowTrace(hitPos, normalize(normal),
-                                            normalize(-ubo.lightDirection), hint);
             float steps = clamp(float(rmDebugShadowSteps) / 128.0, 0.0, 1.0);
-            outColor = vec4(steps, shadow, 0.0, 1.0);
+            outColor = vec4(steps, debugShadow, 0.0, 1.0);
             return;
         }
         if (mode >= DEBUG_MODE_PRIMARY_LOD && mode <= DEBUG_MODE_SHADOW_LOD_MISSING) {
-            vec3 toSun = normalize(-ubo.lightDirection);
-            int hint;
             // The shadow trace fills the inherited-LOD / missing-LOD telemetry.
-            float shadow = solidShadowTrace(hitPos, normalize(normal), toSun, hint);
+            float shadow = debugShadow;
             float visibility = clamp(1.0 - shadow, 0.0, 1.0);
             float rootSize = max(rmNodeSize(rmRoots[nearestRoot].node), 1.0e-6);
             float primaryLevel = clamp(log2(rootSize /

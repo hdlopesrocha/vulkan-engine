@@ -291,24 +291,31 @@ float brushPrimitiveAt(vec3 p, vec3 xlate, vec3 scale, vec4 rot,
 // Sweep trail (CPU SweepSignedDistanceFunction): the start/end transforms
 // share scale and rotation, so the inverse-mix collapses to evaluating the
 // START placement at the point offset from the start center.
+// The three placements (no sweep / degenerate sweep / swept) resolve the
+// sample point first and share ONE brushPrimitiveAt() call site. The primitive
+// dispatch is the largest block in this file, and every extra call site is
+// cloned again by the driver's inliner in every shader that shades with the
+// brush (SolidSurface.glsl's PAINT/REMOVE test, the brush preview, the octree
+// raymarch's shading body). One call site keeps the compiled fragment small.
 float brushRawDistanceShape(vec3 p, vec3 translate, vec3 sweepStart,
                            vec3 scale, vec4 rot, uint type,
                            vec4 params0, vec4 params1, bool sweep, float bevel)
 {
-    if (!sweep) {
-        return brushPrimitiveAt(p, translate, scale, rot, type, params0, params1, bevel);
+    vec3 sampleP = p;
+    vec3 sampleXlate = translate;
+    if (sweep) {
+        vec3 posA = sweepStart;
+        vec3 posB = translate;
+        vec3 seg = posB - posA;
+        float segLenSq = dot(seg, seg);
+        if (segLenSq >= 1e-8) {
+            float t = clamp(dot(p - posA, seg) / segLenSq, 0.0, 1.0);
+            vec3 closest = posA + t * seg;
+            sampleP = posA + brushRotate(brushRotateInv(p - closest, rot), rot);
+            sampleXlate = posA;
+        }
     }
-    vec3 posA = sweepStart;
-    vec3 posB = translate;
-    vec3 seg = posB - posA;
-    float segLenSq = dot(seg, seg);
-    if (segLenSq < 1e-8) {
-        return brushPrimitiveAt(p, posB, scale, rot, type, params0, params1, bevel);
-    }
-    float t = clamp(dot(p - posA, seg) / segLenSq, 0.0, 1.0);
-    vec3 closest = posA + t * seg;
-    vec3 q = posA + brushRotate(brushRotateInv(p - closest, rot), rot);
-    return brushPrimitiveAt(q, posA, scale, rot, type, params0, params1, bevel);
+    return brushPrimitiveAt(sampleP, sampleXlate, scale, rot, type, params0, params1, bevel);
 }
 
 float brushRawDistance(vec3 p) {
@@ -342,9 +349,14 @@ float brushRawDistanceMixed(vec3 p) {
 // ── Public field evaluation ─────────────────────────────────────────────────
 // World-space signed distance of the brush volume. Effects wrap the primitive
 // (or its sweep) exactly like applyBrushWithEffect does on the CPU.
+//
+// Every effect arm selects only the sample point and an affine correction
+// (bias, divisor) for the raw field; the field itself is evaluated at ONE call
+// site at the end. Written as per-arm calls, the driver's inliner clones the
+// whole brush primitive dispatch once per arm, which dominated the compiled
+// size of every fragment shader that includes this file.
 float brushDistance(vec3 p) {
     uint effect = brush.xFlags.y;
-    if (effect == 0u) return brushRawDistanceMixed(p);
 
     vec3 translate = brush.xTranslate.xyz;
     vec3 localP = p - translate;
@@ -353,29 +365,38 @@ float brushDistance(vec3 p) {
     float brightness = brush.xEffect1.x;
     float contrast = brush.xEffect1.y;
 
+    vec3 sampleP = p;
+    float bias = 0.0;   // added to the raw field before scaling
+    float divisor = 1.0; // Lipschitz bound of the warped field
+
     if (effect == 1u) {  // PerlinDistort
         vec3 n = sdfEffectPerlinDistort(localP, freq, brightness, contrast);
-        vec3 np = localP + amp * n;
-        return brushRawDistanceMixed(np + translate) / (1.0 + 18.0 * amp * freq);
+        sampleP = localP + amp * n + translate;
+        divisor = 1.0 + 18.0 * amp * freq;
     } else if (effect == 2u) {  // PerlinCarve
-        float d = brushRawDistanceMixed(p);
         float noise = sdfEffectBc(sdfEffectCarveFractal(localP, brush.xEffect0.z, freq), brightness, contrast);
-        return (d + noise * amp) / (1.0 + amp * freq * 6.0);
+        bias = noise * amp;
+        divisor = 1.0 + amp * freq * 6.0;
     } else if (effect == 3u) {  // SineDistort
         vec3 np = localP + (amp * 0.5) * sdfEffectSineDisplacement(localP, freq);
-        return brushRawDistanceMixed(np + translate) / (1.0 + 1.5 * amp * freq);
+        sampleP = np + translate;
+        divisor = 1.0 + 1.5 * amp * freq;
+    } else if (effect != 0u && brush.xEffect0.w > 1e-6) {
+        // VoronoiCarve: conservative world-space SDF (matches the CPU
+        // VoronoiCarveDistanceEffect). The 1/sqrt(3) Voronoi value gradient and
+        // the 0.3 Perlin domain warp (bounded by 2x) both scale the carve; the
+        // contrast also scales the noise, so it must be part of the Lipschitz
+        // bound. Brightness is only an offset.
+        float cell = brush.xEffect0.w;
+        float noise = sdfEffectBc(sdfEffectVoronoi3D(localP, cell), brightness, contrast);
+        float maxGrad = abs(amp * contrast) * 2.0 / (sqrt(3.0) * cell);
+        bias = -amp * noise;
+        divisor = 1.0 + maxGrad;
     }
-    // VoronoiCarve: conservative world-space SDF (matches the CPU
-    // VoronoiCarveDistanceEffect). The 1/sqrt(3) Voronoi value gradient and
-    // the 0.3 Perlin domain warp (bounded by 2x) both scale the carve; the
-    // contrast also scales the noise, so it must be part of the Lipschitz
-    // bound. Brightness is only an offset.
-    if (!(brush.xEffect0.w > 1e-6)) return brushRawDistanceMixed(p);
-    float cell = brush.xEffect0.w;
-    float d = brushRawDistanceMixed(p);
-    float noise = sdfEffectBc(sdfEffectVoronoi3D(localP, cell), brightness, contrast);
-    float maxGrad = abs(amp * contrast) * 2.0 / (sqrt(3.0) * cell);
-    return (d - amp * noise) / (1.0 + maxGrad);
+    // effect == 0 (off) and a zero-cell VoronoiCarve fall through with no
+    // distortion: sampleP = p, bias = 0, divisor = 1 (the old early returns).
+
+    return (brushRawDistanceMixed(sampleP) + bias) / divisor;
 }
 
 // Bounding-sphere early-out shared by the preview, the solid PAINT/REMOVE
