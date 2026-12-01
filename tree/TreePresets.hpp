@@ -71,15 +71,394 @@ inline const char* treePresetSourceParams(TreePreset preset) {
     }
 }
 
+// Foliage configuration of one paper archetype. Every preset carries its own
+// complete FoliageParameters: shape, deformation, placement and palette are
+// tuned to the branch architecture rather than copied from a single default.
+// The Generic entry intentionally returns the historical defaults unchanged.
+inline FoliageParameters treePresetFoliage(TreePreset preset) {
+    FoliageParameters f;
+    f.enabled = true;
+    f.materialIndex = 3;
+
+    switch (preset) {
+        case TreePreset::Generic:
+            break;
+
+        case TreePreset::Paper3a:
+            // Dense, fine-branched crown: small rounded clusters, kept in the
+            // outer shell so the branch structure still reads through them.
+            f.density = 0.55f;
+            f.minDepthFraction = 0.45f;
+            f.minBranchOrder = 1;
+            f.size = 0.042f;
+            f.sizeJitter = 0.30f;
+            f.lengthScale = 1.15f;
+            f.widthScale = 1.05f;
+            f.thickness = 0.58f;
+            f.outwardOffset = 0.030f;
+            f.surfaceOnly = true;
+            f.surfaceThreshold = 0.48f;
+            f.maxClusters = 200;
+            f.shape = FoliageShape::Round;
+            f.bump = FoliageBump::Perlin;
+            f.bumpFrequency = 6.0f;
+            f.bumpAmplitude = 0.30f;
+            f.bumpRotationDeg = 0.0f;
+            f.primaryColor = glm::vec3(0.09f, 0.30f, 0.05f);
+            f.secondaryColor = glm::vec3(0.30f, 0.55f, 0.09f);
+            f.colorNoiseFrequency = 2.5f;
+            f.colorVariation = 0.55f;
+            break;
+
+        case TreePreset::Paper3b:
+            // Open irregular crown: fewer, larger elliptical clusters with a
+            // sine ripple so the canopy is broken into distinct masses.
+            f.density = 0.40f;
+            f.minDepthFraction = 0.50f;
+            f.minBranchOrder = 1;
+            f.size = 0.058f;
+            f.sizeJitter = 0.50f;
+            f.lengthScale = 1.45f;
+            f.widthScale = 1.10f;
+            f.thickness = 0.55f;
+            f.outwardOffset = 0.050f;
+            f.surfaceOnly = true;
+            f.surfaceThreshold = 0.50f;
+            f.maxClusters = 120;
+            f.shape = FoliageShape::Elliptic;
+            f.bump = FoliageBump::Sine;
+            f.bumpFrequency = 3.0f;
+            f.bumpAmplitude = 0.34f;
+            f.bumpRotationDeg = 25.0f;
+            f.primaryColor = glm::vec3(0.18f, 0.44f, 0.08f);
+            f.secondaryColor = glm::vec3(0.50f, 0.72f, 0.16f);
+            f.colorNoiseFrequency = 1.8f;
+            f.colorVariation = 0.65f;
+            break;
+
+        case TreePreset::Paper3c:
+            // Long smooth limbs, sparse canopy: long lanceolate leaves follow
+            // the limbs and leave the inner crown open.
+            f.density = 0.35f;
+            f.minDepthFraction = 0.52f;
+            f.minBranchOrder = 1;
+            f.size = 0.055f;
+            f.sizeJitter = 0.55f;
+            f.lengthScale = 1.85f;
+            f.widthScale = 1.20f;
+            f.thickness = 0.55f;
+            f.outwardOffset = 0.060f;
+            f.surfaceOnly = true;
+            f.surfaceThreshold = 0.52f;
+            f.maxClusters = 110;
+            f.shape = FoliageShape::Lanceolate;
+            f.bump = FoliageBump::Sine;
+            f.bumpFrequency = 2.2f;
+            f.bumpAmplitude = 0.28f;
+            f.bumpRotationDeg = 90.0f;
+            f.primaryColor = glm::vec3(0.22f, 0.48f, 0.12f);
+            f.secondaryColor = glm::vec3(0.58f, 0.76f, 0.22f);
+            f.colorNoiseFrequency = 2.2f;
+            f.colorVariation = 0.60f;
+            break;
+
+        case TreePreset::Paper3d:
+            // Very sparse: a handful of large, soft clusters; no deformation
+            // so the few leaves keep a clean silhouette.
+            f.density = 0.28f;
+            f.minDepthFraction = 0.50f;
+            f.minBranchOrder = 1;
+            f.size = 0.065f;
+            f.sizeJitter = 0.45f;
+            f.lengthScale = 1.30f;
+            f.widthScale = 1.15f;
+            f.thickness = 0.60f;
+            f.outwardOffset = 0.070f;
+            f.surfaceOnly = false;
+            f.surfaceThreshold = 0.55f;
+            f.maxClusters = 70;
+            f.shape = FoliageShape::Elliptic;
+            f.bump = FoliageBump::None;
+            f.bumpFrequency = 4.0f;
+            f.bumpAmplitude = 0.0f;
+            f.primaryColor = glm::vec3(0.26f, 0.48f, 0.14f);
+            f.secondaryColor = glm::vec3(0.62f, 0.72f, 0.24f);
+            f.colorNoiseFrequency = 2.8f;
+            f.colorVariation = 0.65f;
+            break;
+
+        case TreePreset::Paper4a:
+            // Fan shrub: broad lobed leaves fill the flat fan; spikes break up
+            // the wide silhouette without hiding the radial stems.
+            f.density = 0.62f;
+            f.minDepthFraction = 0.35f;
+            f.minBranchOrder = 1;
+            f.size = 0.050f;
+            f.sizeJitter = 0.35f;
+            f.lengthScale = 1.10f;
+            f.widthScale = 1.10f;
+            f.thickness = 0.60f;
+            f.outwardOffset = 0.020f;
+            f.surfaceOnly = false;
+            f.surfaceThreshold = 0.55f;
+            f.maxClusters = 150;
+            f.shape = FoliageShape::Lobed;
+            f.bump = FoliageBump::Spikes;
+            f.bumpFrequency = 6.0f;
+            f.bumpAmplitude = 0.30f;
+            f.bumpRotationDeg = 0.0f;
+            f.primaryColor = glm::vec3(0.14f, 0.40f, 0.06f);
+            f.secondaryColor = glm::vec3(0.55f, 0.76f, 0.14f);
+            f.colorNoiseFrequency = 3.5f;
+            f.colorVariation = 0.70f;
+            break;
+
+        case TreePreset::Paper4b:
+            // Same fan, meandering tips: a regular saw ripple makes the
+            // clusters read as wind-rumpled.
+            f.density = 0.50f;
+            f.minDepthFraction = 0.40f;
+            f.minBranchOrder = 1;
+            f.size = 0.052f;
+            f.sizeJitter = 0.55f;
+            f.lengthScale = 1.30f;
+            f.widthScale = 1.05f;
+            f.thickness = 0.55f;
+            f.outwardOffset = 0.030f;
+            f.surfaceOnly = true;
+            f.surfaceThreshold = 0.45f;
+            f.maxClusters = 130;
+            f.shape = FoliageShape::Elliptic;
+            f.bump = FoliageBump::Saw;
+            f.bumpFrequency = 8.0f;
+            f.bumpAmplitude = 0.20f;
+            f.bumpRotationDeg = 45.0f;
+            f.primaryColor = glm::vec3(0.17f, 0.38f, 0.07f);
+            f.secondaryColor = glm::vec3(0.48f, 0.68f, 0.11f);
+            f.colorNoiseFrequency = 3.0f;
+            f.colorVariation = 0.65f;
+            break;
+
+        case TreePreset::Paper5a:
+            // Wide spreading crown: rounded clusters concentrated in the outer
+            // canopy; the perlin amplitude is low to avoid inflating it.
+            f.density = 0.55f;
+            f.minDepthFraction = 0.45f;
+            f.minBranchOrder = 1;
+            f.size = 0.052f;
+            f.sizeJitter = 0.40f;
+            f.lengthScale = 1.20f;
+            f.widthScale = 1.10f;
+            f.thickness = 0.55f;
+            f.outwardOffset = 0.040f;
+            f.surfaceOnly = true;
+            f.surfaceThreshold = 0.48f;
+            f.maxClusters = 200;
+            f.shape = FoliageShape::Round;
+            f.bump = FoliageBump::Perlin;
+            f.bumpFrequency = 5.0f;
+            f.bumpAmplitude = 0.26f;
+            f.bumpRotationDeg = 0.0f;
+            f.primaryColor = glm::vec3(0.12f, 0.36f, 0.06f);
+            f.secondaryColor = glm::vec3(0.40f, 0.62f, 0.10f);
+            f.colorNoiseFrequency = 2.4f;
+            f.colorVariation = 0.60f;
+            break;
+
+        case TreePreset::Paper5b:
+            // Spreading with gnarly tips: elliptical leaves and a sine ripple
+            // follow the irregular outer branches.
+            f.density = 0.48f;
+            f.minDepthFraction = 0.48f;
+            f.minBranchOrder = 1;
+            f.size = 0.054f;
+            f.sizeJitter = 0.50f;
+            f.lengthScale = 1.35f;
+            f.widthScale = 1.10f;
+            f.thickness = 0.55f;
+            f.outwardOffset = 0.050f;
+            f.surfaceOnly = true;
+            f.surfaceThreshold = 0.50f;
+            f.maxClusters = 170;
+            f.shape = FoliageShape::Elliptic;
+            f.bump = FoliageBump::Sine;
+            f.bumpFrequency = 3.6f;
+            f.bumpAmplitude = 0.30f;
+            f.bumpRotationDeg = 20.0f;
+            f.primaryColor = glm::vec3(0.15f, 0.40f, 0.08f);
+            f.secondaryColor = glm::vec3(0.52f, 0.70f, 0.14f);
+            f.colorNoiseFrequency = 2.8f;
+            f.colorVariation = 0.68f;
+            break;
+
+        case TreePreset::Paper6a:
+            // Columnar crown: narrow needle volumes packed along the upright
+            // laterals, keeping the vertical silhouette continuous.
+            f.density = 0.58f;
+            f.minDepthFraction = 0.38f;
+            f.minBranchOrder = 1;
+            f.size = 0.060f;
+            f.sizeJitter = 0.30f;
+            f.lengthScale = 2.20f;
+            f.widthScale = 1.50f;
+            f.thickness = 0.80f;
+            f.outwardOffset = 0.020f;
+            f.surfaceOnly = false;
+            f.surfaceThreshold = 0.55f;
+            f.maxClusters = 200;
+            f.shape = FoliageShape::Needle;
+            f.bump = FoliageBump::None;
+            f.bumpFrequency = 6.0f;
+            f.bumpAmplitude = 0.0f;
+            f.primaryColor = glm::vec3(0.10f, 0.33f, 0.07f);
+            f.secondaryColor = glm::vec3(0.28f, 0.52f, 0.10f);
+            f.colorNoiseFrequency = 3.5f;
+            f.colorVariation = 0.58f;
+            break;
+
+        case TreePreset::Paper6b:
+            // Conical crown: long needles with a fine perlin jitter, filling
+            // the cone from the lower skirt to the leader.
+            f.density = 0.62f;
+            f.minDepthFraction = 0.35f;
+            f.minBranchOrder = 1;
+            f.size = 0.058f;
+            f.sizeJitter = 0.30f;
+            f.lengthScale = 2.00f;
+            f.widthScale = 1.35f;
+            f.thickness = 0.75f;
+            f.outwardOffset = 0.030f;
+            f.surfaceOnly = false;
+            f.surfaceThreshold = 0.55f;
+            f.maxClusters = 220;
+            f.shape = FoliageShape::Needle;
+            f.bump = FoliageBump::Perlin;
+            f.bumpFrequency = 9.0f;
+            f.bumpAmplitude = 0.35f;
+            f.bumpRotationDeg = 90.0f;
+            f.primaryColor = glm::vec3(0.08f, 0.30f, 0.06f);
+            f.secondaryColor = glm::vec3(0.22f, 0.46f, 0.08f);
+            f.colorNoiseFrequency = 3.2f;
+            f.colorVariation = 0.55f;
+            break;
+
+        case TreePreset::Paper7:
+            // Envelope shrub / flowers: the existing purple round clusters,
+            // spread along the shell only.
+            f.density = 0.55f;
+            f.minDepthFraction = 0.55f;
+            f.minBranchOrder = 1;
+            f.size = 0.050f;
+            f.sizeJitter = 0.45f;
+            f.lengthScale = 1.25f;
+            f.widthScale = 1.00f;
+            f.thickness = 0.55f;
+            f.outwardOffset = 0.050f;
+            f.surfaceOnly = true;
+            f.surfaceThreshold = 0.42f;
+            f.maxClusters = 140;
+            f.shape = FoliageShape::Round;
+            f.bump = FoliageBump::Perlin;
+            f.bumpFrequency = 4.5f;
+            f.bumpAmplitude = 0.14f;
+            f.bumpRotationDeg = 0.0f;
+            f.primaryColor = glm::vec3(0.52f, 0.10f, 0.62f);
+            f.secondaryColor = glm::vec3(0.82f, 0.34f, 0.78f);
+            f.colorNoiseFrequency = 4.0f;
+            f.colorVariation = 0.70f;
+            break;
+
+        case TreePreset::Paper8:
+            // Mature tree: many fine twigs, full elliptical canopy. The bell
+            // bump gives a soft directional swell to otherwise small leaves.
+            f.density = 0.55f;
+            f.minDepthFraction = 0.46f;
+            f.minBranchOrder = 1;
+            f.size = 0.050f;
+            f.sizeJitter = 0.38f;
+            f.lengthScale = 1.35f;
+            f.widthScale = 1.10f;
+            f.thickness = 0.55f;
+            f.outwardOffset = 0.035f;
+            f.surfaceOnly = false;
+            f.surfaceThreshold = 0.55f;
+            f.maxClusters = 240;
+            f.shape = FoliageShape::Elliptic;
+            f.bump = FoliageBump::Bell;
+            f.bumpFrequency = 1.6f;
+            f.bumpAmplitude = 0.24f;
+            f.bumpRotationDeg = 0.0f;
+            f.primaryColor = glm::vec3(0.13f, 0.38f, 0.07f);
+            f.secondaryColor = glm::vec3(0.44f, 0.66f, 0.12f);
+            f.colorNoiseFrequency = 2.0f;
+            f.colorVariation = 0.62f;
+            break;
+
+        case TreePreset::Paper9:
+            // Pendulous crown: long lanceolate leaves hang along the weeping
+            // branches; the decay bump biases the surface toward the tips.
+            f.density = 0.50f;
+            f.minDepthFraction = 0.35f;
+            f.minBranchOrder = 1;
+            f.size = 0.055f;
+            f.sizeJitter = 0.45f;
+            f.lengthScale = 2.00f;
+            f.widthScale = 1.25f;
+            f.thickness = 0.50f;
+            f.outwardOffset = 0.050f;
+            f.surfaceOnly = false;
+            f.surfaceThreshold = 0.55f;
+            f.maxClusters = 200;
+            f.shape = FoliageShape::Lanceolate;
+            f.bump = FoliageBump::Decay;
+            f.bumpFrequency = 2.0f;
+            f.bumpAmplitude = 0.32f;
+            f.bumpRotationDeg = 90.0f;
+            f.primaryColor = glm::vec3(0.24f, 0.50f, 0.10f);
+            f.secondaryColor = glm::vec3(0.62f, 0.78f, 0.20f);
+            f.colorNoiseFrequency = 2.2f;
+            f.colorVariation = 0.70f;
+            break;
+
+        case TreePreset::Paper12:
+            // Leafy tree: the established green elliptic canopy.
+            f.density = 0.55f;
+            f.minDepthFraction = 0.50f;
+            f.minBranchOrder = 1;
+            f.size = 0.060f;
+            f.sizeJitter = 0.45f;
+            f.lengthScale = 1.60f;
+            f.widthScale = 1.00f;
+            f.thickness = 0.45f;
+            f.outwardOffset = 0.050f;
+            f.surfaceOnly = true;
+            f.surfaceThreshold = 0.45f;
+            f.maxClusters = 170;
+            f.shape = FoliageShape::Elliptic;
+            f.bump = FoliageBump::Perlin;
+            f.bumpFrequency = 5.0f;
+            f.bumpAmplitude = 0.50f;
+            f.bumpRotationDeg = 0.0f;
+            f.primaryColor = glm::vec3(0.10f, 0.35f, 0.06f);
+            f.secondaryColor = glm::vec3(0.38f, 0.62f, 0.10f);
+            f.colorNoiseFrequency = 3.0f;
+            f.colorVariation = 0.70f;
+            break;
+
+        default:
+            break;
+    }
+    return f;
+}
+
 inline TreeParameters treePresetParameters(TreePreset preset) {
     TreeParameters p;
-    p.foliage.enabled = false; // bare-skeleton presets by default
+    p.foliage = treePresetFoliage(preset);
 
     switch (preset) {
         case TreePreset::Generic:
             // The interactive default from the previous iteration: a compact
             // tree with green leaf clusters.
-            p.foliage.enabled = true;
             break;
 
         case TreePreset::Paper3a:
@@ -239,23 +618,6 @@ inline TreeParameters treePresetParameters(TreePreset preset) {
             p.rootRadius = 0.035f;
             p.taper = 0.975f;
             p.minRadius = 0.014f;
-
-            p.foliage.enabled = true;
-            p.foliage.density = 0.50f;
-            p.foliage.minDepthFraction = 0.55f;
-            p.foliage.size = 0.050f;
-            p.foliage.lengthScale = 1.25f;
-            p.foliage.widthScale = 1.0f;
-            p.foliage.thickness = 0.55f;
-            p.foliage.maxClusters = 140;
-            p.foliage.shape = FoliageShape::Round;
-            p.foliage.bump = FoliageBump::Perlin;
-            p.foliage.bumpFrequency = 4.5f;
-            p.foliage.bumpAmplitude = 0.14f;
-            p.foliage.primaryColor = glm::vec3(0.52f, 0.10f, 0.62f);
-            p.foliage.secondaryColor = glm::vec3(0.82f, 0.34f, 0.78f);
-            p.foliage.colorNoiseFrequency = 4.0f;
-            p.foliage.colorVariation = 0.7f;
             break;
 
         case TreePreset::Paper8:
@@ -308,23 +670,6 @@ inline TreeParameters treePresetParameters(TreePreset preset) {
             p.rootRadius = 0.060f;
             p.taper = 0.972f;
             p.minRadius = 0.016f;
-
-            p.foliage.enabled = true;
-            p.foliage.density = 0.50f;
-            p.foliage.minDepthFraction = 0.50f;
-            p.foliage.size = 0.060f;
-            p.foliage.lengthScale = 1.6f;
-            p.foliage.widthScale = 1.0f;
-            p.foliage.thickness = 0.45f;
-            p.foliage.maxClusters = 150;
-            p.foliage.shape = FoliageShape::Elliptic;
-            p.foliage.bump = FoliageBump::Perlin;
-            p.foliage.bumpFrequency = 5.0f;
-            p.foliage.bumpAmplitude = 0.50f;
-            p.foliage.primaryColor = glm::vec3(0.10f, 0.35f, 0.06f);
-            p.foliage.secondaryColor = glm::vec3(0.38f, 0.62f, 0.10f);
-            p.foliage.colorNoiseFrequency = 3.0f;
-            p.foliage.colorVariation = 0.7f;
             break;
 
         default:

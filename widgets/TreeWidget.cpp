@@ -18,6 +18,20 @@ namespace {
 // only churn the queue.
 constexpr double kLiveDebounceSeconds = 0.18;
 
+// Visual aspect of each silhouette in the 2D preview. The 3D SDF owns the
+// exact profile; this only makes the five shapes distinguishable in the small
+// skeleton canvas.
+float previewShapeAspect(tree::FoliageShape shape) {
+    switch (shape) {
+        case tree::FoliageShape::Round:      return 0.90f;
+        case tree::FoliageShape::Elliptic:   return 0.58f;
+        case tree::FoliageShape::Lanceolate: return 0.32f;
+        case tree::FoliageShape::Lobed:      return 0.70f;
+        case tree::FoliageShape::Needle:     return 0.14f;
+        default:                             return 0.60f;
+    }
+}
+
 } // namespace
 
 TreeWidget::TreeWidget(ApplyCallback onApply, ShapeCallback onSelectShape,
@@ -83,12 +97,21 @@ void TreeWidget::rebuildPreview() {
         const float ey = std::abs(c.axisX.y) * c.halfX +
                          std::abs(c.axisY.y) * c.halfY +
                          std::abs(c.axisZ.y) * c.halfZ;
+        const float halfLong = std::max(ex, ey);
+        glm::vec2 axis(1.0f, 0.0f);
+        const glm::vec2 projected(c.axisX.x, c.axisX.y);
+        if (glm::dot(projected, projected) > 0.04f) {
+            axis = glm::normalize(projected);
+        }
         const float blend = glm::clamp(
-            0.5f + (c.tint - 0.5f) * f.colorVariation, 0.0f, 1.0f);
+            c.tint * f.colorVariation, 0.0f, 1.0f);
         previewFoliage_.push_back({
             glm::vec2(c.center.x, c.center.y),
-            std::max(ex, ey),
-            glm::mix(f.primaryColor, f.secondaryColor, blend)});
+            axis,
+            halfLong,
+            halfLong * previewShapeAspect(f.shape),
+            glm::mix(f.primaryColor, f.secondaryColor, blend),
+            f.shape});
     }
     previewValid_ = true;
 }
@@ -116,9 +139,9 @@ void TreeWidget::renderPreview() {
         maxY = std::max({maxY, seg.a.y, seg.b.y});
     }
     for (const PreviewLeaf& leaf : previewFoliage_) {
-        minX = std::min(minX, leaf.center.x - leaf.radius);
-        maxX = std::max(maxX, leaf.center.x + leaf.radius);
-        maxY = std::max(maxY, leaf.center.y + leaf.radius);
+        minX = std::min(minX, leaf.center.x - leaf.halfLong);
+        maxX = std::max(maxX, leaf.center.x + leaf.halfLong);
+        maxY = std::max(maxY, leaf.center.y + leaf.halfLong);
     }
     constexpr float pad = 14.0f;
     const float spanX = std::max(maxX - minX, 1e-3f);
@@ -132,12 +155,34 @@ void TreeWidget::renderPreview() {
         return ImVec2(offsetX + p.x * scale, offsetY - p.y * scale);
     };
 
-    // Foliage first (translucent), then the branch skeleton on top.
+    // Foliage first (translucent), then the branch skeleton on top. The glyph
+    // keeps the five silhouettes distinguishable even though the 3D SDF is
+    // what actually defines the geometry.
     for (const PreviewLeaf& leaf : previewFoliage_) {
         const ImVec2 c = toScreen(leaf.center);
         const ImU32 color = ImGui::GetColorU32(
             ImVec4(leaf.color.r, leaf.color.g, leaf.color.b, 0.42f));
-        draw->AddCircleFilled(c, std::max(leaf.radius * scale, 1.5f), color);
+        const float longR = std::max(leaf.halfLong * scale, 1.5f);
+        const float shortR = std::max(leaf.halfShort * scale, 1.0f);
+        const float rot = std::atan2(leaf.axis.y, leaf.axis.x);
+
+        if (leaf.shape == tree::FoliageShape::Lobed) {
+            constexpr int kPoints = 24;
+            ImVec2 points[kPoints];
+            for (int k = 0; k < kPoints; ++k) {
+                const float t = 6.28318530718f * static_cast<float>(k) /
+                                static_cast<float>(kPoints);
+                const float radial = 0.78f + 0.22f * std::cos(5.0f * t);
+                const float px = std::cos(t) * longR * radial;
+                const float py = std::sin(t) * shortR * radial;
+                points[k] = ImVec2(
+                    c.x + px * std::cos(rot) - py * std::sin(rot),
+                    c.y + px * std::sin(rot) + py * std::cos(rot));
+            }
+            draw->AddConcavePolyFilled(points, kPoints, color);
+        } else {
+            draw->AddEllipseFilled(c, ImVec2(longR, shortR), color, rot, 20);
+        }
     }
 
     const ImVec2 groundL = toScreen(glm::vec2(minX, 0.0f));
@@ -233,42 +278,7 @@ void TreeWidget::drawFoliageControls(bool& changed) {
         "same octree SDF path as the branches, so they self-shadow and shade.");
     if (!f.enabled) return;
 
-    changed |= ImGuiComponents::SliderFloatField(
-        "Density", &f.density, 0.05f, 1.0f, "%.2f",
-        "Fraction of eligible outer branch segments that receive a cluster.");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Min depth", &f.minDepthFraction, 0.0f, 0.9f, "%.2f",
-        "Only the outer fraction of the skeleton gets foliage.");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Cluster size", &f.size, 0.015f, 0.18f, "%.3f",
-        "Base half-width of one foliage volume, normalized units.");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Size jitter", &f.sizeJitter, 0.0f, 0.8f, "%.2f",
-        "Random size variation per cluster.");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Length", &f.lengthScale, 0.4f, 3.0f, "%.2f",
-        "Leaf extent along the supporting branch.");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Width", &f.widthScale, 0.3f, 2.0f, "%.2f",
-        "Leaf extent across the branch.");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Thickness", &f.thickness, 0.15f, 1.2f, "%.2f",
-        "Leaf extent out of its plane.");
-    changed |= ImGuiComponents::SliderFloatField(
-        "Outward offset", &f.outwardOffset, 0.0f, 0.5f, "%.2f",
-        "Pushes clusters away from the trunk axis, out of the branch.");
-    changed |= ImGuiComponents::SliderIntField(
-        "Max clusters", &f.maxClusters, 20, 600, "%d",
-        "Hard cap for live regeneration.");
-    changed |= ImGuiComponents::CheckboxField(
-        "Outer crown only", &f.surfaceOnly,
-        "Place clusters only near the crown envelope (the paper's outer "
-        "foliage effect).");
-    if (f.surfaceOnly) {
-        changed |= ImGuiComponents::SliderFloatField(
-            "Surface threshold", &f.surfaceThreshold, 0.2f, 0.95f, "%.2f",
-            "0.55 keeps the outer ~45% of the crown radius.");
-    }
+    ImGui::SeparatorText("Shape");
 
     std::array<const char*, static_cast<size_t>(FoliageShape::Count)> shapes;
     for (size_t i = 0; i < shapes.size(); ++i) {
@@ -276,8 +286,9 @@ void TreeWidget::drawFoliageControls(bool& changed) {
     }
     int shape = static_cast<int>(f.shape);
     ImGuiComponents::FieldLabel(
-        "Leaf shape", "Silhouette of a foliage volume. At this octree scale "
-        "one volume reads as a leaf cluster.");
+        "Foliage shape",
+        "Volume silhouette: round cluster, broad elliptic leaf, pointed "
+        "lanceolate, lobed leaf, or a narrow needle.");
     ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
     if (ImGui::Combo("##treeLeafShape", &shape, shapes.data(),
                      static_cast<int>(shapes.size()))) {
@@ -285,13 +296,63 @@ void TreeWidget::drawFoliageControls(bool& changed) {
         changed = true;
     }
 
-    ImGui::Spacing();
-    ImGui::TextDisabled("Surface bumps");
+    ImGui::SeparatorText("Placement");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Density", &f.density, 0.05f, 1.0f, "%.2f",
+        "Fraction of eligible outer branch segments that receive a cluster. "
+        "The weighted sampler favours fine twigs over thick limbs.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Min depth fraction", &f.minDepthFraction, 0.0f, 0.9f, "%.2f",
+        "Only the outer fraction of the skeleton gets foliage.");
+    changed |= ImGuiComponents::SliderIntField(
+        "Min branch order", &f.minBranchOrder, 0, 8, "%d",
+        "0 allows the trunk, 1 skips the trunk (default), and higher values "
+        "keep foliage on progressively finer lateral branches.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Base size", &f.size, 0.015f, 0.18f, "%.3f",
+        "Base half-width of one foliage volume, normalized units.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Size variation", &f.sizeJitter, 0.0f, 0.8f, "%.2f",
+        "Random size variation per cluster.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Length scale", &f.lengthScale, 0.4f, 3.0f, "%.2f",
+        "Leaf extent along the supporting branch.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Width scale", &f.widthScale, 0.3f, 2.0f, "%.2f",
+        "Leaf extent across the branch.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Thickness", &f.thickness, 0.15f, 1.2f, "%.2f",
+        "Leaf extent out of its plane.");
+    changed |= ImGuiComponents::SliderFloatField(
+        "Outward offset", &f.outwardOffset, 0.0f, 0.5f, "%.2f",
+        "Pushes clusters along the crown envelope normal, away from the "
+        "supporting branch.");
+    changed |= ImGuiComponents::SliderIntField(
+        "Max clusters", &f.maxClusters, 20, 600, "%d",
+        "Hard cap for live regeneration.");
+    changed |= ImGuiComponents::CheckboxField(
+        "Surface-only placement", &f.surfaceOnly,
+        "Place clusters only near the crown envelope. Off distributes them "
+        "through the outer crown volume.");
+    if (f.surfaceOnly) {
+        changed |= ImGuiComponents::SliderFloatField(
+            "Surface threshold", &f.surfaceThreshold, 0.2f, 0.95f, "%.2f",
+            "0.55 keeps the outer ~45% of the crown radius.");
+    }
+    changed |= ImGuiComponents::SliderIntField(
+        "Foliage seed", &f.seed, 0, 9999, "%d",
+        "Deterministic placement seed; changing it reshuffles the clusters "
+        "without touching the branch topology.");
+
+    ImGui::SeparatorText("Surface deformation");
     std::array<const char*, static_cast<size_t>(FoliageBump::Count)> bumps;
     for (size_t i = 0; i < bumps.size(); ++i) {
         bumps[i] = tree::foliageBumpName(static_cast<FoliageBump>(i));
     }
     int bump = static_cast<int>(f.bump);
+    ImGuiComponents::FieldLabel(
+        "Deformation mode", "Independent of the foliage shape; any mode can "
+        "be combined with any shape.");
     ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
     if (ImGui::Combo("##treeFoliageBump", &bump, bumps.data(),
                      static_cast<int>(bumps.size()))) {
@@ -299,33 +360,35 @@ void TreeWidget::drawFoliageControls(bool& changed) {
         changed = true;
     }
     changed |= ImGuiComponents::SliderFloatField(
-        "Bump frequency", &f.bumpFrequency, 0.5f, 20.0f, "%.2f",
+        "Frequency", &f.bumpFrequency, 0.5f, 20.0f, "%.2f",
         "Spatial frequency of the selected displacement function.");
     changed |= ImGuiComponents::SliderFloatField(
-        "Bump amplitude", &f.bumpAmplitude, 0.0f, 0.8f, "%.2f",
-        "Displacement depth as a fraction of the leaf half-thickness. High "
-        "values with a high frequency make spikes.");
+        "Amplitude", &f.bumpAmplitude, 0.0f, 0.8f, "%.2f",
+        "Displacement depth as a fraction of the leaf half-thickness. The "
+        "volume and its bounding sphere stay conservative at this range.");
     changed |= ImGuiComponents::SliderFloatField(
-        "Bump rotation", &f.bumpRotationDeg, 0.0f, 360.0f, "%.0f deg",
+        "Rotation", &f.bumpRotationDeg, 0.0f, 360.0f, "%.0f deg",
         "Rotates the bump direction around the supporting branch. 0 bumps "
         "out of the leaf face, 90 out of the leaf edge.");
 
-    ImGui::Spacing();
-    ImGui::TextDisabled("Color (HSV-tinted green material)");
+    ImGui::SeparatorText("Appearance");
     changed |= ImGuiComponents::ColorEdit3Field(
-        "Primary", &f.primaryColor.x,
+        "Primary color", &f.primaryColor.x,
         "Base foliage color; blended with the secondary color by position "
         "noise.");
     changed |= ImGuiComponents::ColorEdit3Field(
-        "Secondary", &f.secondaryColor.x,
+        "Secondary color", &f.secondaryColor.x,
         "Second foliage color for the organic per-cluster variation.");
     changed |= ImGuiComponents::SliderFloatField(
-        "Color noise freq", &f.colorNoiseFrequency, 0.2f, 20.0f, "%.2f",
+        "Color noise frequency", &f.colorNoiseFrequency, 0.2f, 20.0f, "%.2f",
         "Frequency of the position noise that blends the two colors.");
     changed |= ImGuiComponents::SliderFloatField(
         "Color variation", &f.colorVariation, 0.0f, 1.0f, "%.2f",
         "Amount of primary/secondary blending. 0 uses only the primary.");
-    ImGui::TextDisabled("Material: Grass_001 (green), tinted per cluster.");
+    changed |= ImGuiComponents::SliderIntField(
+        "Material index", &f.materialIndex, 0, 63, "%d",
+        "Scene material/brush index for the foliage volumes. 3 is the green "
+        "Grass_001 material; the per-cluster HSV tint is applied on top.");
 }
 
 void TreeWidget::render() {
@@ -335,7 +398,7 @@ void TreeWidget::render() {
 
     // Open next to the Test Scene shape dropdown instead of on top of it.
     ImGui::SetNextWindowPos(ImVec2(348.0f, 48.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(430.0f, 680.0f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(440.0f, 780.0f), ImGuiCond_FirstUseEver);
     ImGuiHelpers::WindowGuard wg(displayTitle().c_str(), &isOpen);
     if (!wg.visible()) return;
 
@@ -412,6 +475,10 @@ void TreeWidget::render() {
     if (ImGui::Button("Reset")) {
         params_ = defaults_;
         changed = true;
+    }
+    if (!(params_ == defaults_)) {
+        ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.28f, 1.0f),
+                           "Tree modified from the preset defaults.");
     }
 
     if (ImGui::CollapsingHeader("Crown (growth volume)",

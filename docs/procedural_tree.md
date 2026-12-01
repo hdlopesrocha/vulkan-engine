@@ -12,22 +12,22 @@ Prusinkiewicz, *Modeling Trees with a Space Colonization Algorithm*
 (NPH 2007). They are exposed as separate TestShape entries and as the
 **Paper preset** dropdown in the Generated Tree widget:
 
-| Preset | Source | Character |
-| --- | --- | --- |
-| Dense | Fig. 3a (N=12000, dk=2D) | tall, dense crown with fine branching |
-| Open | Fig. 3b (N=1500, dk=2D) | sparser, irregular crown |
-| Smooth Sparse | Fig. 3c (N=12000, dk=20D) | long, smoothly curved limbs, open crown |
-| Very Sparse | Fig. 3d (N=375, dk=20D) | very few, long branches |
-| Fan Shrub | Fig. 4a (di=inf, fan envelope) | flat, fan-shaped shrub |
-| Fan, Wiggly | Fig. 4b (di=17D) | same envelope, meandering tips |
-| Spreading | Fig. 5a (di=inf) | wide, decurrent crown |
-| Spreading, Wiggly | Fig. 5b (di=8D) | wide crown with gnarly tips |
-| Columnar | Fig. 6a | cylindrical envelope, narrow crown |
-| Conical | Fig. 6b | conical envelope |
-| Envelope Shrub | Fig. 7 (shell attractors) | open shrub with flowers (purple foliage) |
-| Mature Tree | Fig. 8 | thick trunk, many fine twigs |
-| Pendulous | Fig. 9 | downward tropism / weeping branches |
-| Leafy Tree | Fig. 12 | spreading tree with green foliage volumes |
+| Preset | Source | Character | Foliage |
+| --- | --- | --- | --- |
+| Dense | Fig. 3a (N=12000, dk=2D) | tall, dense crown with fine branching | small round clusters in the outer shell |
+| Open | Fig. 3b (N=1500, dk=2D) | sparser, irregular crown | larger elliptic clusters, sine ripple |
+| Smooth Sparse | Fig. 3c (N=12000, dk=20D) | long, smoothly curved limbs, open crown | long pointed lanceolate leaves |
+| Very Sparse | Fig. 3d (N=375, dk=20D) | very few, long branches | a few clean elliptic clusters |
+| Fan Shrub | Fig. 4a (di=inf, fan envelope) | flat, fan-shaped shrub | broad lobed leaves, spike deformation |
+| Fan, Wiggly | Fig. 4b (di=17D) | same envelope, meandering tips | elliptical leaves, saw ripple |
+| Spreading | Fig. 5a (di=inf) | wide, decurrent crown | round clusters in the outer canopy |
+| Spreading, Wiggly | Fig. 5b (di=8D) | wide crown with gnarly tips | elliptic leaves, sine ripple |
+| Columnar | Fig. 6a | cylindrical envelope, narrow crown | narrow needle volumes |
+| Conical | Fig. 6b | conical envelope | long needles with fine Perlin jitter |
+| Envelope Shrub | Fig. 7 (shell attractors) | open shrub with flowers | purple round flower clusters |
+| Mature Tree | Fig. 8 | thick trunk, many fine twigs | full elliptic canopy, bell deformation |
+| Pendulous | Fig. 9 | downward tropism / weeping branches | long lanceolate leaves, decay deformation |
+| Leafy Tree | Fig. 12 | spreading tree with green foliage volumes | green elliptic canopy |
 
 The paper's N/dk/di proportions are adapted to this engine's normalized tree
 space (crown roughly 1.5 units across, 2-unit octree leaves). The values are
@@ -58,32 +58,96 @@ shape of the curve.
 
 ## Foliage
 
-Foliage is a set of oriented SDF volumes placed on outer branch segments. Each
-volume is a tapered, optionally lobed leaf cluster:
+Foliage is a set of oriented SDF volumes placed on outer branch segments. Every
+tree owns a complete `FoliageParameters` block in its `TreeParameters`; the
+editor never reads a global foliage default. The paper presets seed that block
+from `treePresetFoliage()`, and a per-tree edit only changes the active tree's
+snapshot.
 
-- **Placement**: density, minimum depth fraction, outward offset, surface-only
-  mode, size + jitter, and a hard cluster cap.
-- **Shape**: round, elliptic, lanceolate, lobed, or needle; length/width/
-  thickness separately control the leaf aspect.
-- **Surface function**: none, Perlin, sine, saw, decay, bell, or spikes.
-  Frequency and amplitude are exposed; `bumpRotationDeg` rotates the bump
-  direction around the supporting branch (0 = leaf face, 90 = leaf edge).
-- **Color**: primary and secondary colors blended by 3D position noise. The
-  engine's per-vertex HSV tint applies these to the green `Grass_001`
-  material, giving organic variation without a second texture.
-- **Shading**: because foliage is part of the solid SDF layer, it uses the
-  normal PBR/raymarch shading, sun shadows and ambient occlusion.
+### Shapes
 
-The widget's 2D preview draws the skeleton and the foliage volumes (tinted),
-so parameter changes are visible immediately while the octree restamp and
-tessellation run on the content thread.
+`FoliageShape` selects the radial profile of the leaf body:
+
+- **Round**: ellipsoidal volume; children of the `lengthScale`/`widthScale`
+  controls give a spherical or flattened cluster.
+- **Elliptic**: broad middle with a faster taper over the outer third.
+- **Lanceolate**: narrow, linearly tapered to pointed ends.
+- **Lobed**: elliptic base with six angular marginal notches plus longitudinal
+  scallops, giving the visibly ribbed/indented silhouette.
+- **Needle**: 0.34x cross-section with a linear pointed profile; presets pair
+  it with a long `lengthScale`.
+
+The profile is evaluated in the leaf's local frame (X along the branch, Y
+across the leaf, Z out of the leaf plane). The SDF returns conservative lower
+bounds: an axial gap and an under-scaled radial gap are combined with `max()`,
+so the octree may subdivide more than necessary but cannot miss the surface.
+The bounding sphere uses the local half-extent diagonal and the operator norm
+of the model scale, so it covers the whole rotated/deformed volume.
+
+### Surface deformation
+
+`FoliageBump` is independent of the shape and can be combined with every shape:
+none, Perlin, sine, saw, decay, bell, or spikes. Frequency and amplitude are
+exposed, and `bumpRotationDeg` rotates the bump direction around the supporting
+branch (0 = leaf face, 90 = leaf edge). Amplitude is clamped to the thinnest
+half extent and scaled by the local shape profile, which keeps pointed/needle
+leaves from being inflated into a different silhouette. Perlin noise is
+isotropic, so rotation only affects the other modes.
+
+### Placement
+
+`placeFoliage()` builds a candidate list of branches that pass the minimum
+depth fraction and `minBranchOrder` (0 allows the trunk, 1 skips it, higher
+values keep foliage on finer laterals). Candidates are ranked by a deterministic
+weight that favours deep, thin, high-order twigs, then sampled without
+replacement using an Efraimidis-Spirakis key. This avoids the old growth-order
+bias that spent the whole cluster budget on the first few limbs. A small
+minimum spacing suppresses duplicate volumes at forks.
+
+The leaf's long axis follows the branch. Its face is biased along the crown
+envelope normal with a moderate random spin, and the outward offset moves it
+along that normal rather than a purely radial XZ direction, which also works
+for fan/umbrella crowns. `surfaceOnly` keeps clusters near the envelope using
+the same metric as `AttractorField`; several presets leave it off so the canopy
+fills the outer crown volume instead of a single shell.
+
+### Appearance
+
+Primary and secondary colors are blended by 3D position noise; variation 0 uses
+only the primary color. The blend is converted to the engine's per-node HSV
+tint and applied to `materialIndex` (3 = `Grass_001` by default). A user can
+select any other scene material index. Because foliage is part of the solid SDF
+layer it uses the normal PBR/raymarch shading, sun shadows and ambient
+occlusion.
+
+### Editor
+
+The Tree Editor groups the controls into **Shape**, **Placement**, **Surface
+deformation**, and **Appearance** sections. The preset dropdown loads the
+complete paper configuration (skeleton + foliage) and the Reset button restores
+the same values. The 2D preview draws oriented elliptical/lobed glyphs so the
+selected silhouette is visible even before the octree restamp completes.
+
+### Scene files
+
+The current `.scene` format stores octree nodes only; it does not serialize
+`TreeParameters`. A saved tree therefore keeps its baked foliage SDF geometry
+and per-node material/tint, but re-opening the file does not reconstruct the
+procedural foliage controls. Session and per-tab state (including effects of
+the editor) are preserved while the tab exists.
 
 ## Performance
 
 The tree is stamped one primitive at a time (branch capsules, then foliage
-volumes) into a 1024-unit test root with 2-unit leaves. A 200-branch tree with
-~120 foliage volumes takes a few seconds to build/restamp on the current
-hardware. The live editor debounces edits by 0.18 s and `SceneManager`
-coalesces rebuild requests, so dragging a slider never queues overlapping
-builds. The skeleton/foliage preview is the immediate feedback; the 3D scene
-catches up.
+volumes) into the scene octree; each foliage cluster is its own SDF, so the
+octree never evaluates the union of the whole tree. The paper caps range from
+70 to 240 clusters. Placement is O(N log N) in the number of eligible
+segments and the per-cluster SDF is cheap except for the Perlin and lobed
+paths. The live editor debounces edits by 0.18 s and `SceneManager` coalesces
+rebuild requests, so dragging a slider never queues overlapping builds. The
+skeleton/foliage preview is the immediate feedback; the 3D scene catches up.
+
+Measured on the development machine with the verification harness in
+`docs/foliage_variations.md`: full generation plus octree stamp of a paper
+preset (70-803 branch nodes, 16-240 foliage clusters) took roughly 0.1-0.6 s
+on the CPU, excluding GPU tessellation/upload.

@@ -110,8 +110,9 @@ private:
     // 0.5 = identity). Convert the requested foliage RGB into that delta
     // relative to the average color of the green grass material.
     static glm::vec3 foliageTint(const FoliageParameters& f, float noiseT) {
-        const float blend = glm::clamp(
-            0.5f + (noiseT - 0.5f) * f.colorVariation, 0.0f, 1.0f);
+        // noiseT is 0..1 from the placement noise. Variation 0 must use the
+        // primary color only (the editor documents it that way).
+        const float blend = glm::clamp(noiseT * f.colorVariation, 0.0f, 1.0f);
         const glm::vec3 rgb = glm::mix(f.primaryColor, f.secondaryColor, blend);
         const glm::vec3 hsv = rgbToHsv(rgb);
         // Grass_001's average albedo is a yellow-green (H≈72, S≈0.59,

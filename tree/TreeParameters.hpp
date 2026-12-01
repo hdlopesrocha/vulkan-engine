@@ -140,6 +140,7 @@ struct FoliageParameters {
     // Placement
     float density = 0.60f;        // fraction of eligible segments that get a volume
     float minDepthFraction = 0.45f; // outer fraction of the skeleton only
+    int   minBranchOrder = 1;     // 0 keeps the trunk bare; 1+ skips thick limbs
     float size = 0.06f;           // base radius, normalized units
     float sizeJitter = 0.45f;     // ± fraction
     float lengthScale = 1.3f;     // along the branch

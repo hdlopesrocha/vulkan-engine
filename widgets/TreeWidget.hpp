@@ -57,8 +57,11 @@ private:
     };
     struct PreviewLeaf {
         glm::vec2 center{0.0f};
-        float radius = 0.0f;
+        glm::vec2 axis{1.0f, 0.0f}; // long axis in the X/Y preview plane
+        float halfLong = 0.0f;
+        float halfShort = 0.0f;
         glm::vec3 color{0.0f};
+        tree::FoliageShape shape = tree::FoliageShape::Round;
     };
 
     void applyNow();

@@ -3469,8 +3469,7 @@ public:
             const bool testScene = activeType != nullptr &&
                                    activeType->testShapePicker;
             const bool treeActive = testScene &&
-                sceneManager_->activeTab().testShape() ==
-                    TestShape::GeneratedTree;
+                isTreeShape(sceneManager_->activeTab().testShape());
             treeWidget->setSceneActive(testScene);
             treeWidget->setTreeActive(treeActive);
             treeWidget->setBusy(sceneContentLoading());

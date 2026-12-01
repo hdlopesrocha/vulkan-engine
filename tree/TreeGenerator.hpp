@@ -335,28 +335,110 @@ private:
         }
     }
 
-    // Place foliage volumes on the outer branches. Placement is driven by the
-    // tree parameters (depth, density, envelope) and is deterministic for a
-    // given seed.
+    // Place foliage volumes on the outer branches. Candidates are ranked by a
+    // depth/order/thickness weight, so the cluster budget spreads over the fine
+    // outer twigs instead of following the growth order (which would fill the
+    // first few limbs and stop). Placement is deterministic for a given seed.
     void placeFoliage() {
         const FoliageParameters& f = params.foliage;
-        if (!f.enabled || f.maxClusters <= 0 || nodes.size() < 2) return;
+        if (!f.enabled || f.maxClusters <= 0 || f.density <= 0.0f ||
+            nodes.size() < 2) {
+            return;
+        }
 
         int maxDepth = 0;
-        for (const TreeNode& n : nodes) maxDepth = std::max(maxDepth, n.depth);
-        const float minDepth = f.minDepthFraction * static_cast<float>(maxDepth);
+        int maxOrder = 0;
+        for (const TreeNode& n : nodes) {
+            maxDepth = std::max(maxDepth, n.depth);
+            maxOrder = std::max(maxOrder, n.branchOrder);
+        }
+        const float minDepth = glm::clamp(f.minDepthFraction, 0.0f, 1.0f) *
+                               static_cast<float>(maxDepth);
+        const float rootRadius = std::max(params.rootRadius, 1e-4f);
+        const float minRadius = std::max(params.minRadius, 1e-5f);
+        const float radiusSpan = std::max(rootRadius - minRadius, 1e-5f);
 
         std::mt19937 rng(static_cast<unsigned>(f.seed) * 747796405u ^
                          static_cast<unsigned>(params.seed));
         std::uniform_real_distribution<float> unit(0.0f, 1.0f);
 
+        struct Candidate {
+            size_t node = 0;
+            float  key = 0.0f;
+        };
+
+        // Collect first: the weighted key (Efraimidis-Spirakis sampling)
+        // gives a stable random permutation in which peripheral twigs sort
+        // first, without ever consuming the cluster budget in node order.
+        std::vector<Candidate> candidates;
+        candidates.reserve(nodes.size());
         for (size_t i = 1; i < nodes.size(); ++i) {
-            if (static_cast<int>(foliage.size()) >= f.maxClusters) break;
             const TreeNode& child = nodes[i];
             if (child.parent < 0) continue;
             if (static_cast<float>(child.depth) < minDepth) continue;
-            if (unit(rng) > f.density) continue;
+            if (child.branchOrder < f.minBranchOrder) continue;
 
+            const TreeNode& parent = nodes[static_cast<size_t>(child.parent)];
+            const glm::vec3 dir = child.position - parent.position;
+            if (glm::dot(dir, dir) <= 1e-10f) continue;
+
+            // Even when branch order 0 is explicitly allowed, keep foliage off
+            // the thickest part of the trunk. Later order-0 leader segments are
+            // fine; this only rejects near-root radii.
+            const float radiusT = glm::clamp(
+                (child.radius - minRadius) / radiusSpan, 0.0f, 1.0f);
+            if (f.minBranchOrder == 0 && child.branchOrder == 0 &&
+                radiusT > 0.65f) {
+                continue;
+            }
+
+            // Cheap surface pre-filter: the exact test runs again around the
+            // final cluster centre (the outward offset moves it slightly).
+            if (f.surfaceOnly) {
+                const glm::vec3 mid = parent.position + dir * 0.5f;
+                if (crownSurfaceMetric(mid) < f.surfaceThreshold - 0.08f) {
+                    continue;
+                }
+            }
+
+            float depthT = maxDepth > 0
+                               ? static_cast<float>(child.depth) /
+                                     static_cast<float>(maxDepth)
+                               : 1.0f;
+            depthT = glm::clamp(depthT, 0.0f, 1.0f);
+            const float orderT = maxOrder > 0
+                                     ? static_cast<float>(child.branchOrder) /
+                                           static_cast<float>(maxOrder)
+                                     : 1.0f;
+            const float thin = 1.0f - radiusT;
+            const float weight = (0.45f + 0.55f * depthT) *
+                                 (0.60f + 0.40f * thin) *
+                                 (0.80f + 0.20f * orderT);
+            const float u = std::max(unit(rng), 1e-6f);
+            const float key = std::pow(u, 1.0f / std::max(weight, 1e-3f));
+            candidates.push_back({i, key});
+        }
+        if (candidates.empty()) return;
+
+        std::sort(candidates.begin(), candidates.end(),
+                  [](const Candidate& a, const Candidate& b) {
+                      if (a.key != b.key) return a.key > b.key;
+                      return a.node < b.node;
+                  });
+
+        const int target = std::min(
+            f.maxClusters,
+            std::max(1, static_cast<int>(std::lround(
+                            f.density * static_cast<float>(candidates.size())))));
+        const float spacing = f.size * 0.5f;
+        const float spacing2 = spacing * spacing;
+        std::vector<glm::vec3> accepted;
+        accepted.reserve(static_cast<size_t>(target));
+
+        for (const Candidate& candidate : candidates) {
+            if (static_cast<int>(foliage.size()) >= target) break;
+
+            const TreeNode& child = nodes[candidate.node];
             const TreeNode& parent = nodes[static_cast<size_t>(child.parent)];
             const glm::vec3 dir = child.position - parent.position;
             const float len2 = glm::dot(dir, dir);
@@ -365,28 +447,48 @@ private:
 
             const float t = 0.15f + 0.8f * unit(rng);
             glm::vec3 center = parent.position + dir * t;
+
+            // Face the cluster away from the crown centre: this keeps the
+            // normal on the outside of the canopy in fan/umbrella crowns too,
+            // where a purely radial XZ offset would push foliage out of the
+            // supporting plane.
+            const glm::vec3 outward = crownOutwardDirection(center);
+            center += outward * (f.size * f.outwardOffset);
+
+            // Stable frame around the branch. The long axis follows the
+            // branch; the leaf face is biased outward with a moderate random
+            // spin so the clusters do not look like a regular shell.
+            glm::vec3 faceNormal =
+                outward - axisX * glm::dot(outward, axisX);
+            if (glm::dot(faceNormal, faceNormal) <= 1e-6f) {
+                const glm::vec3 reference =
+                    std::abs(axisX.y) > 0.9f ? glm::vec3(1, 0, 0)
+                                             : glm::vec3(0, 1, 0);
+                faceNormal = reference - axisX * glm::dot(reference, axisX);
+            }
+            faceNormal = glm::normalize(faceNormal);
+            const glm::vec3 side0 = glm::normalize(glm::cross(faceNormal, axisX));
+            const float spin = (unit(rng) * 2.0f - 1.0f) * 0.65f;
+            const glm::vec3 axisY =
+                side0 * std::cos(spin) + faceNormal * std::sin(spin);
+            const glm::vec3 axisZ = glm::normalize(glm::cross(axisX, axisY));
+
+            center += axisY * ((unit(rng) * 2.0f - 1.0f) * f.size * 0.25f);
+            center += axisZ * ((unit(rng) * 2.0f - 1.0f) * f.size * 0.25f);
+
             if (f.surfaceOnly &&
                 crownSurfaceMetric(center) < f.surfaceThreshold) {
                 continue;
             }
 
-            // Stable frame around the branch. The leaf's long axis follows
-            // the branch; the other two axes are rotated randomly around it.
-            const glm::vec3 reference =
-                std::abs(axisX.y) > 0.9f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0);
-            const glm::vec3 side0 = glm::normalize(glm::cross(axisX, reference));
-            const glm::vec3 normal0 = glm::normalize(glm::cross(side0, axisX));
-            const float spin = unit(rng) * 6.28318530718f;
-            const glm::vec3 axisY = side0 * std::cos(spin) + normal0 * std::sin(spin);
-            const glm::vec3 axisZ = glm::normalize(glm::cross(axisX, axisY));
-
-            const glm::vec3 radial = glm::vec3(center.x, 0.0f, center.z);
-            const float radialLen = glm::length(radial);
-            if (radialLen > 1e-5f) {
-                center += (radial / radialLen) * (f.size * f.outwardOffset);
+            bool tooClose = false;
+            for (const glm::vec3& other : accepted) {
+                if (glm::dot(center - other, center - other) < spacing2) {
+                    tooClose = true;
+                    break;
+                }
             }
-            center += axisY * ((unit(rng) * 2.0f - 1.0f) * f.size * 0.25f);
-            center += axisZ * ((unit(rng) * 2.0f - 1.0f) * f.size * 0.25f);
+            if (tooClose) continue;
 
             const float scale = f.size *
                 (1.0f + (unit(rng) * 2.0f - 1.0f) * f.sizeJitter);
@@ -404,8 +506,30 @@ private:
                 center.y * f.colorNoiseFrequency,
                 center.z * f.colorNoiseFrequency, 0, 0, 0);
             cluster.tint = glm::clamp(0.5f + 0.5f * n, 0.0f, 1.0f);
+            accepted.push_back(center);
             foliage.push_back(cluster);
         }
+    }
+
+    // Outward normal of the crown envelope at p, used to offset and orient the
+    // foliage. The ellipsoid gradient is exact for ellipsoid-like crowns and a
+    // useful approximation for the profile shapes; the radial XZ/up fallbacks
+    // keep it finite at the crown centre.
+    glm::vec3 crownOutwardDirection(const glm::vec3& p) const {
+        const glm::vec3 d =
+            p - glm::vec3(0.0f, params.crownCenterY, 0.0f);
+        const float rxz = std::max(params.crownRadiusXZ, 1e-4f);
+        const float ry = std::max(params.crownRadiusY, 1e-4f);
+        const float rz = std::max(
+            rxz * glm::clamp(params.crownFlattenZ, 0.02f, 1.0f), 1e-4f);
+        glm::vec3 n(d.x / (rxz * rxz), d.y / (ry * ry), d.z / (rz * rz));
+        float len2 = glm::dot(n, n);
+        if (len2 <= 1e-8f) {
+            n = glm::vec3(p.x, 0.0f, p.z);
+            len2 = glm::dot(n, n);
+        }
+        if (len2 <= 1e-8f) return glm::vec3(0.0f, 1.0f, 0.0f);
+        return n / std::sqrt(len2);
     }
 
     // Cheap 0..1 proximity to the crown envelope, used by the "surface only"
