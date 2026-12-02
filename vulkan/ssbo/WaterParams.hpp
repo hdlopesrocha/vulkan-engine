@@ -13,7 +13,7 @@ struct WaterParams {
     glm::vec4 blurParams; // x=enableBlur, y=max radius (pixels), z=radius per meter (px/m), w=unused
     glm::vec4 waveParams; // x=tessNoiseInfluence, y=unused, z=waveAmplitude, w=depthFalloff
     glm::vec4 reserved1;  // x=enableReflection, y=enableRefraction, zw=unused
-    glm::vec4 reserved2;  // w=uniformReflection, xyz=unused
+    glm::vec4 reserved2;  // x=reflection skip weight (R4 gate), w=uniformReflection, yz=unused
     glm::vec4 reserved3;  // unused (legacy cubemap-available flag removed with Solid360)
     glm::vec4 tessParams; // x=tessNearDist, y=tessFarDist, z=tessMinLevel, w=tessMaxLevel
     glm::vec4 causticColor; // xyz = color of the focused sunlight, w = unused

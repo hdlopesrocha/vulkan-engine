@@ -135,12 +135,26 @@ inline VkPipeline buildFullscreenPipeline(
     ca.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                         VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     ca.blendEnable    = opts.blendEnable ? VK_TRUE : VK_FALSE;
-    std::vector<VkPipelineColorBlendAttachmentState> colorAtts(opts.colorAttachmentCount, ca);
+
+    // Effective colour formats: an explicit per-attachment list wins, else the
+    // caller's single format is replicated colorAttachmentCount times. Both the
+    // blend-state array and the dynamic-rendering format array must have one
+    // entry per attachment, so the count is derived from this list.
+    std::vector<VkFormat> effectiveColorFormats;
+    if (!opts.colorFormats.empty()) {
+        effectiveColorFormats = opts.colorFormats;
+    } else if (opts.colorAttachmentCount > 0) {
+        effectiveColorFormats.assign(opts.colorAttachmentCount, colorFormat);
+    }
+    const uint32_t effectiveColorCount =
+        static_cast<uint32_t>(effectiveColorFormats.size());
+
+    std::vector<VkPipelineColorBlendAttachmentState> colorAtts(effectiveColorCount, ca);
 
     VkPipelineColorBlendStateCreateInfo cb{};
     cb.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    cb.attachmentCount = static_cast<uint32_t>(colorAtts.size());
-    cb.pAttachments    = colorAtts.data();
+    cb.attachmentCount = effectiveColorCount;
+    cb.pAttachments    = colorAtts.empty() ? nullptr : colorAtts.data();
 
     std::array<VkDynamicState, 2> dynStates = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dyn{};
@@ -166,8 +180,9 @@ inline VkPipeline buildFullscreenPipeline(
 
     VkPipelineRenderingCreateInfo renderingInfo{};
     renderingInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    renderingInfo.colorAttachmentCount = opts.colorAttachmentCount;
-    renderingInfo.pColorAttachmentFormats = (opts.colorAttachmentCount > 0) ? &colorFormat : nullptr;
+    renderingInfo.colorAttachmentCount = effectiveColorCount;
+    renderingInfo.pColorAttachmentFormats = effectiveColorFormats.empty()
+        ? nullptr : effectiveColorFormats.data();
     renderingInfo.depthAttachmentFormat = depthFormat;
     renderingInfo.stencilAttachmentFormat = VK_FORMAT_UNDEFINED;
 

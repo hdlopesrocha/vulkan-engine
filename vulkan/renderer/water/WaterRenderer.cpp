@@ -42,7 +42,8 @@ WaterParams makeWaterParams(const WaterSettings& p) {
     gpu.waveParams = glm::vec4(p.tessNoiseInfluence, 0.0f, p.waveAmplitude, p.depthFalloff);
     gpu.reserved1 = glm::vec4(p.enableReflection ? 1.0f : 0.0f,
                               p.enableRefraction ? 1.0f : 0.0f, 0.0f, 0.0f);
-    gpu.reserved2 = glm::vec4(0.0f, 0.0f, 0.0f, p.uniformReflection ? 1.0f : 0.0f);
+    gpu.reserved2 = glm::vec4(std::clamp(p.reflectionSkipWeight, 0.0f, 1.0f), 0.0f, 0.0f,
+                              p.uniformReflection ? 1.0f : 0.0f);
     gpu.reserved3 = glm::vec4(0.0f);
     gpu.tessParams = glm::vec4(p.tessNearDist, p.tessFarDist, p.tessMinLevel, p.tessMaxLevel);
     gpu.causticColor = glm::vec4(p.causticColor, 0.0f);

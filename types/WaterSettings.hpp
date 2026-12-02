@@ -37,6 +37,16 @@ struct WaterSettings {
 
     // Reflection / specular controls
     float reflectionStrength = 0.3f;  // How much reflection mixes into the surface [0..1]
+    // SDF water reflection gate (R4): skip the mirror lobe's secondary march
+    // (and its shadow) when its composed mirror weight -- the Fresnel/strength
+    // mix this layer actually applies -- is below this value. The skipped lobe
+    // keeps the procedural sky fallback the miss path uses, so the pixel moves
+    // by at most `weight * |marched reflection - sky|`. 0.002 (0.2 %) keeps
+    // that below the 1/255 step of the final 8-bit target; 0 always traces the
+    // lobe. Only layers with a small authored Reflection Strength (or a small
+    // uniform mirror weight) ever fall under it, because the strength term is
+    // a floor on the mix.
+    float reflectionSkipWeight = 0.002f;
 
     float specularIntensity = 2.0f;   // Brightness of specular highlight
     float specularPower = 128.0f;     // Sharpness of specular highlight

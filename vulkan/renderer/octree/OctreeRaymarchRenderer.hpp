@@ -15,9 +15,27 @@
 // Octree SDF raymarch terrain path (the ONLY solid/water renderer).
 //
 // Owns the set-2 descriptor layout (node table + layer roots + derived QEF
-// payload), the revision-shared node/root/payload buffers and the fullscreen
-// raymarch pipeline. The
-// table covers EVERY terrain layer (Solid + Water): the shader marches all
+// payload), the revision-shared node/root/payload buffers, the fullscreen
+// raymarch pipeline and the R1 split pair (traversal + shading).
+//
+// R1 split: the shipped path is two fullscreen passes.
+//   1. OctreeRaymarchTrace.frag marches the octree (rmTraversePrimary), writes
+//      gl_FragDepth and a per-pixel hit record into three RGBA32F colour
+//      attachments (48 B/px: world position + t, geometric normal + node index,
+//      root index + material + flags). No shading, no shadow ray, no water
+//      composition runs there.
+//   2. OctreeRaymarchShade.frag samples that record (set 3), reconstructs the
+//      same solid/water shading the single-pass shader runs
+//      (RaymarchShadeBody.glsl) and writes the final colour. It has depth test
+//      and depth write disabled: pass 1 already wrote the depth.
+// The two passes are separate dynamic-rendering scopes because a pipeline
+// barrier (needed for the record layout transition) is illegal inside a
+// dynamic-rendering instance (VUID-vkCmdPipelineBarrier2-None-09554). The
+// single-pass OctreeRaymarch.frag pipeline is kept for the debug views that
+// read march-local telemetry which is deliberately not part of the record
+// (needsMarchTelemetry()).
+//
+// The table covers EVERY terrain layer (Solid + Water): the shader marches all
 // layer roots and keeps the nearest hit, so solid and water surfaces occlude
 // each other in one pass. Solid hits shade through the shared solid surface
 // body (raster-style three-brush barycentric blending, tessellation
@@ -40,6 +58,12 @@
 class OctreeRaymarchRenderer : public Renderer {
 public:
     static constexpr uint32_t RAYMARCH_FRAMES = VulkanApp::MAX_FRAMES_IN_FLIGHT;
+
+    // Hit-record attachments (R1). Fixed at 3 x RGBA32F; must stay in sync with
+    // the output locations in OctreeRaymarchTrace.frag and the set-3 sampler
+    // bindings in OctreeRaymarchShade.frag.
+    static constexpr uint32_t HIT_RECORD_ATTACHMENTS = 3;
+    static constexpr VkFormat HIT_RECORD_FORMAT = VK_FORMAT_R32G32B32A32_SFLOAT;
 
     // Hard CPU-side cap: 524288 nodes * 96 B = 48 MiB per frame slot, plus
     // 16 MiB of derived QEF payload (64 MiB per slot, 192 MiB for the three
@@ -105,7 +129,49 @@ public:
               uint32_t width, uint32_t height,
               VkDescriptorSet mainSet, VkDescriptorSet brushSet);
 
+    // ── R1 split pair ───────────────────────────────────────────────────────
+    // Debug views whose pixels read march-local telemetry (rmDebugIterations /
+    // rmDebugStep / rmDebugResidual / rmDebugDisplacement) which is not part of
+    // the hit record. Those frames keep the single-pass pipeline; every other
+    // view - including water, DEBUG_MODE_OCTREE_SDF_RAYMARCH, DISPLACED_NORMALS
+    // and the shadow/LOD contract views - runs the split pair.
+    static bool needsMarchTelemetry(int debugMode);
+
+    // Pass 1: records the hit-record + depth dynamic-rendering scope, the
+    // traversal draw and the record->shading barrier, and leaves this slot's
+    // hit-record images in SHADER_READ_ONLY_OPTIMAL. MUST be called OUTSIDE
+    // any dynamic-rendering scope, before the solid colour+depth scope.
+    // Returns true when the split path was recorded; the caller must then open
+    // the solid colour scope with beginColorDepthPassLoadDepth() (the depth was
+    // cleared here) and call drawShading() instead of draw().
+    bool recordTraversalPass(VkCommandBuffer cmd, VulkanApp* app,
+                             uint32_t frameIndex, uint32_t width, uint32_t height,
+                             VkImageView depthView, VkDescriptorSet mainSet,
+                             VkDescriptorSet brushSet, int debugMode);
+
+    // Pass 2: hit record -> final colour. Records only the fullscreen draw into
+    // the caller's already-begun solid colour+depth scope; it never touches the
+    // depth attachment (the pipeline has depth test and write disabled).
+    void drawShading(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
+                     uint32_t width, uint32_t height,
+                     VkDescriptorSet mainSet, VkDescriptorSet brushSet);
+
+    // Destroys and recreates the per-frame hit-record images for the new solid
+    // target size. Called from SceneRenderer::onSwapchainResized, which is
+    // idle-safe, so in-flight frames never reference a destroyed image.
+    void onSwapchainResized(VulkanApp* app, uint32_t width, uint32_t height);
+
 private:
+    // One per-frame-in-flight hit-record attachment. everTransitioned tracks
+    // whether the image has left VK_IMAGE_LAYOUT_UNDEFINED (the barrier before
+    // the traversal pass needs the real old layout).
+    struct HitRecordTarget {
+        VkImage image = VK_NULL_HANDLE;
+        VmaAllocation allocation = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        bool everTransitioned = false;
+    };
     // One immutable table revision shared by every frame slot that displays
     // it. users counts the slot descriptors currently pointing here; when it
     // reaches zero the buffers are destroyed (the last user has passed its
@@ -125,6 +191,24 @@ private:
     int acquireRevision();
     void destroyRevisionBuffers(SharedRevision& revision);
 
+    // Creates/destroys the per-slot hit-record images and (re)writes the set-3
+    // sampling descriptors. createHitRecordTargets is a no-op when the size is
+    // already correct; it must only be called while the GPU is idle (init /
+    // swapchain resize).
+    bool createHitRecordTargets(VulkanApp* app, uint32_t width, uint32_t height);
+    void destroyHitRecordTargets(VulkanApp* app);
+    // True when the split pair can run for this slot/size this frame (pipelines,
+    // descriptors, images, a bound table revision and a non-telemetry view).
+    bool splitPathReady(uint32_t fi, uint32_t width, uint32_t height,
+                        int debugMode) const;
+    // Shared draw body for the three fullscreen pipelines: binds the pipeline,
+    // pins the viewport/scissor to the solid extent, binds `setCount` sets and
+    // pushes `pc`.
+    void recordFullscreenDraw(VkCommandBuffer cmd, uint32_t width, uint32_t height,
+                              VkPipeline pipeline, VkPipelineLayout layout,
+                              uint32_t setCount, const VkDescriptorSet* sets,
+                              const PushConstants& pc);
+
     VulkanApp* app_ = nullptr;
     VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
     std::array<VkDescriptorSet, RAYMARCH_FRAMES> sets_{};
@@ -132,6 +216,30 @@ private:
     std::array<int, RAYMARCH_FRAMES> slotRevision_{-1, -1, -1};
 
     VkPipeline pipeline_ = VK_NULL_HANDLE;
+    VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
+
+    // R1 split pair: pass 1 (march -> record + depth) and pass 2 (record ->
+    // colour). Both are fullscreen pipelines with no vertex input; pass 1 writes
+    // the three record attachments + depth, pass 2 writes only the solid colour.
+    VkPipeline tracePipeline_ = VK_NULL_HANDLE;
+    VkPipeline shadingPipeline_ = VK_NULL_HANDLE;
+    // Set 3: the hit record samplers. Separate from sets 0/1/2 so the existing
+    // main/brush/octree layouts are untouched.
+    VkDescriptorSetLayout hitRecordSetLayout_ = VK_NULL_HANDLE;
+    std::array<VkDescriptorSet, RAYMARCH_FRAMES> hitRecordSets_{};
+    VkSampler hitRecordSampler_ = VK_NULL_HANDLE;
+    VkPipelineLayout shadingLayout_ = VK_NULL_HANDLE;
+    std::array<std::array<HitRecordTarget, HIT_RECORD_ATTACHMENTS>, RAYMARCH_FRAMES>
+        hitRecordTargets_{};
+    uint32_t hitRecordWidth_ = 0;
+    uint32_t hitRecordHeight_ = 0;
+    // VULKAN_OCTREE_SINGLE_PASS=1 escape hatch (A/B and driver workaround); see
+    // init(). Forces every frame through pipeline_ regardless of the view.
+    bool forceSinglePass_ = false;
+    // One-shot diagnostic so a size mismatch (resize hook not reached) does not
+    // spam the log every frame; the frame falls back to the single-pass path.
+    bool loggedHitRecordSizeMismatch_ = false;
+
     // Once-per-revision payload derive pass (OctreeDerive.comp): writes the
     // resolved material, 1/Lipschitz bound and the payload flag into the
     // record's dead bytes, and the QEF position/normal into the shared
@@ -140,6 +248,5 @@ private:
     VkPipeline derivePipeline_ = VK_NULL_HANDLE;
     VkPipelineLayout deriveLayout_ = VK_NULL_HANDLE;
 
-    VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
     size_t maxNodes_ = 0;
 };

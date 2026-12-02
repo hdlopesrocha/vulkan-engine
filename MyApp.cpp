@@ -3187,8 +3187,12 @@ public:
                         this->sceneRenderer->solidRenderer->getColorView(frameIdx);
                     const VkImageView solidDepthView =
                         this->sceneRenderer->solidRenderer->getDepthView(frameIdx);
-                    // CLEAR + STORE: the raymarch writes color and gl_FragDepth
-                    // and later passes sample the depth target.
+                    // Set=1 brush SDF params: PAINT/REMOVE evaluates the brush
+                    // field at each fragment directly. Both the single-pass
+                    // path and the R1 shading pass bind it.
+                    VkDescriptorSet brushParamsSet = this->sceneRenderer->brushRenderer
+                        ? this->sceneRenderer->brushRenderer->getParamsDescriptorSet(frameIdx)
+                        : VK_NULL_HANDLE;
                     // Publish this frame's host-side table upload and run the
                     // node payload derive pass when the slot got a new
                     // revision. Must happen before vkCmdBeginRendering: HOST
@@ -3196,8 +3200,36 @@ public:
                     // dispatch is illegal inside a dynamic rendering scope.
                     this->sceneRenderer->octreeRaymarchRenderer->recordDerive(solidCmd, frameIdx);
 
-                    RendererUtils::beginColorDepthPass(solidCmd, solidColorView, solidDepthView,
-                                                       solidW, solidH, colorClear, depthClear);
+                    // ── R1 pass 1: traversal (march -> hit record + depth) ──
+                    // Its own dynamic-rendering scope (three record attachments
+                    // + the depth clear) because the record layout transition
+                    // needs a pipeline barrier, which is illegal inside a
+                    // rendering instance. Profiler interval 0/1 spans both
+                    // split passes (plus the <1 ms sky draw between the
+                    // scopes) so the CSV's octree column measures the whole
+                    // split, which is what R1 has to be judged on. The start
+                    // mark is skipped when the terrain is disabled: an
+                    // unwritten end query would read back as a bogus interval.
+                    if (settings.renderSolid)
+                        profiler_.markTop(solidCmd, frameIdx, 0);
+                    const bool octreeSplit = settings.renderSolid &&
+                        this->sceneRenderer->octreeRaymarchRenderer &&
+                        this->sceneRenderer->octreeRaymarchRenderer->recordTraversalPass(
+                            solidCmd, this, frameIdx, solidW, solidH, solidDepthView,
+                            getMainDescriptorSet(), brushParamsSet, settings.debugMode);
+
+                    // CLEAR + STORE colour; pass 1 already cleared and wrote the
+                    // depth, so the shading scope LOADs it (the single-pass
+                    // fallback still clears both here, unchanged).
+                    if (octreeSplit) {
+                        RendererUtils::beginColorDepthPassLoadDepth(
+                            solidCmd, solidColorView, solidDepthView, solidW, solidH,
+                            colorClear);
+                    } else {
+                        RendererUtils::beginColorDepthPass(
+                            solidCmd, solidColorView, solidDepthView, solidW, solidH,
+                            colorClear, depthClear);
+                    }
 
                     profiler_.markTop(solidCmd, frameIdx, 8);
                     if (this->sceneRenderer->skyRenderer) {
@@ -3209,15 +3241,18 @@ public:
                     profiler_.markTop(solidCmd, frameIdx, 10);
 
                     if (settings.renderSolid) {
-                        // Set=1 brush SDF params: PAINT/REMOVE evaluates the
-                        // brush field at each fragment directly.
-                        VkDescriptorSet brushParamsSet = this->sceneRenderer->brushRenderer
-                            ? this->sceneRenderer->brushRenderer->getParamsDescriptorSet(frameIdx)
-                            : VK_NULL_HANDLE;
-                        profiler_.markTop(solidCmd, frameIdx, 0);
-                        this->sceneRenderer->octreeRaymarchRenderer->draw(
-                            solidCmd, this, frameIdx, solidW, solidH,
-                            getMainDescriptorSet(), brushParamsSet);
+                        // R1 pass 2 reads the hit record and writes the final
+                        // colour; the single-pass fallback marches and shades
+                        // in one draw (march-telemetry debug views only).
+                        if (octreeSplit) {
+                            this->sceneRenderer->octreeRaymarchRenderer->drawShading(
+                                solidCmd, this, frameIdx, solidW, solidH,
+                                getMainDescriptorSet(), brushParamsSet);
+                        } else {
+                            this->sceneRenderer->octreeRaymarchRenderer->draw(
+                                solidCmd, this, frameIdx, solidW, solidH,
+                                getMainDescriptorSet(), brushParamsSet);
+                        }
                         profiler_.markBottom(solidCmd, frameIdx, 1);
 
                         // Droplets: direct SDF ray marching in the same pass

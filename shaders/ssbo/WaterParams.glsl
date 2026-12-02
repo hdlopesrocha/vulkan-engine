@@ -11,7 +11,7 @@ struct WaterParams {
     vec4 blurParams; // x=enableBlur, y=max radius (pixels), z=radius per meter (px/m), w=unused
     vec4 waveParams; // x=tessNoiseInfluence, y=unused, z=waveAmplitude, w=depthFalloff
     vec4 reserved1;  // x=enableReflection, y=enableRefraction, zw=unused
-    vec4 reserved2;  // w=uniformReflection, xyz=unused
+    vec4 reserved2;  // x=reflection skip weight (R4 gate), w=uniformReflection, yz=unused
     vec4 reserved3;  // x=cube360Available, yzw=unused
     vec4 tessParams; // x=tessNearDist, y=tessFarDist, z=tessMinLevel, w=tessMaxLevel
     vec4 causticColor; // rgb = caustic tint, w = unused

@@ -36,6 +36,9 @@ struct WaterParamsNamed {
     bool enableReflection;
     bool enableRefraction;
     bool uniformReflection;
+    // R4 gate: the reflection lobe is skipped when its composed mirror weight
+    // (Fresnel/strength mix) is below this value.
+    float reflectionSkipWeight;
     float tessNearDist;
     float tessFarDist;
     float tessMinLevel;

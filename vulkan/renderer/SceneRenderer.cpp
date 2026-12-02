@@ -330,6 +330,12 @@ void SceneRenderer::onSwapchainResized(VulkanApp* app, uint32_t width, uint32_t 
     if (solidRenderer) {
         solidRenderer->createRenderTargets(app, width, height);
     }
+    // R1 hit-record attachments follow the solid target size (the traversal
+    // pass writes them at solid-render resolution). Resize is idle-safe, so
+    // the per-frame-in-flight images are replaced before the next frame.
+    if (octreeRaymarchRenderer) {
+        octreeRaymarchRenderer->onSwapchainResized(app, width, height);
+    }
     if (videoRenderer) {
         videoRenderer->onSwapchainResized(app, width, height);
     }

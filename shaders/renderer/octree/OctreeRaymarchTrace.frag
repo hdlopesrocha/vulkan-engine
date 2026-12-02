@@ -1,0 +1,68 @@
+#version 460
+
+// ── Octree SDF raymarcher: traversal pass (R1 pass 1) ───────────────────────
+// Marches the octree exactly like the original single-pass shader (the same
+// rmTraversePrimary in RaymarchPrelude.glsl) and writes:
+//
+//   * gl_FragDepth for the accepted hit (unchanged depth contract: the water
+//     pass, the composite and the droplet pass keep their solid-depth input;
+//     a miss discards, so it writes neither depth nor colour), and
+//   * a compact per-pixel hit record into three RGBA32F colour attachments
+//     (48 B/px for the seven fields the report lists at full precision):
+//
+//       location 0  hitPos.xyz, t            (float)
+//       location 1  normal.xyz, node index   (float; node < 2^24 is exact)
+//       location 2  root index, material, flags, spare
+//
+//     flags bit 0 = HIT. The attachment set is CLEARed to 0 by the pass
+//     loadOp, so a discarded (miss) pixel reads back flags = 0 in pass 2 and
+//     also discards there. No shading, no ring blend, no shadow ray and no
+//     water work runs here: everything except the march, the hit acceptance
+//     and the depth write is in OctreeRaymarchShade.frag.
+//
+// The record's `normal` is the accepted geometric normal that rmHitAllowed()
+// returned for this exact hit (the displaced/CSG normal for solids, the
+// trilinear interface normal for water), so pass 2 does not recompute it.
+
+#include "../../includes/octree/RaymarchPrelude.glsl"
+
+layout(location = 0) out vec4 outHitPosT;      // xyz = world position, w = t
+layout(location = 1) out vec4 outHitNormalNode; // xyz = geometric normal, w = node index
+layout(location = 2) out vec4 outHitMeta;      // x = root, y = material, z = flags, w = spare
+
+const float RM_HIT_RECORD_FLAG_HIT = 1.0;
+
+void main() {
+    vec2 extent = max(pc.viewport.xy, vec2(1.0));
+    vec2 ndc = gl_FragCoord.xy / extent * 2.0 - 1.0;
+
+    vec4 farPoint = ubo.invViewProjection * vec4(ndc, 1.0, 1.0);
+    if (abs(farPoint.w) < 1e-8) discard;
+
+    vec3 ro = ubo.viewPosition;
+    vec3 rd = normalize(farPoint.xyz / farPoint.w - ro);
+
+    float nearestT;
+    uint nearestNode;
+    uint nearestRoot;
+    int nearestBrush;
+    vec3 nearestNormal;
+    if (!rmTraversePrimary(ro, rd, nearestT, nearestNode, nearestRoot,
+                           nearestBrush, nearestNormal))
+        discard;
+
+    vec3 hitPos = ro + rd * nearestT;
+    // Same depth expression and clamp as the single-pass shader: pass 2 must
+    // not touch the depth attachment, so this is the only depth write.
+    vec4 clip = ubo.viewProjection * vec4(hitPos, 1.0);
+    gl_FragDepth = (clip.w > 1e-6) ? clamp(clip.z / clip.w, 0.0, 1.0) : 1.0;
+
+    // float(node) is exact for every storable node index (NODE_CAP = 524288,
+    // well below 2^24); root/material/flags are small integers. Storing them as
+    // floats keeps all three attachments the same RGBA32F format and avoids
+    // NaN payload round-trips through a uint attachment.
+    outHitPosT = vec4(hitPos, nearestT);
+    outHitNormalNode = vec4(nearestNormal, float(nearestNode));
+    outHitMeta = vec4(float(nearestRoot), float(nearestBrush),
+                      RM_HIT_RECORD_FLAG_HIT, 0.0);
+}

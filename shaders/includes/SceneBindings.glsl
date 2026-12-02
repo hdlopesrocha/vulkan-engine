@@ -110,6 +110,7 @@ WaterParamsNamed waterParamsNamed(WaterParams p) {
     n.enableReflection = p.reserved1.x > 0.5;
     n.enableRefraction = p.reserved1.y > 0.5;
     n.uniformReflection = p.reserved2.w > 0.5;
+    n.reflectionSkipWeight = max(p.reserved2.x, 0.0);
     n.enableBlur = p.blurParams.x > 0.5;
     n.enableWaves = p.waveToggles.x > 0.5;
     n.enableFoam = p.waveToggles.y > 0.5;
