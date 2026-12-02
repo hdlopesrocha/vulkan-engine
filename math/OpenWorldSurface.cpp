@@ -23,6 +23,17 @@ inline float noise2(const glm::vec2& p) {
 constexpr float kOctaveCos = 0.8775825618903728f;  // cos(0.5)
 constexpr float kOctaveSin = 0.4794255386042030f;  // sin(0.5)
 
+// Highest value of the composed elevation (`elevation * land` at the end of
+// getHeightAt) for the default octave/gain/warp/ridge parameters. Dividing by
+// it gives the normalised 0..1 elevation used by the summit remap, so
+// `peakHeight` is the actual summit altitude in metres instead of a scale
+// factor. This was measured by sampling the default field (the global maximum
+// is on the ridge at the normalised coordinates that correspond to
+// ~(2151, 559) in the original 4096 m island). If the octave counts, gain,
+// warpStrength or ridgeFrequency change, re-measure this constant; the terrain
+// still works, but the summit moves off peakHeight.
+constexpr float kCompositionPeak = 1.33853f;
+
 // Small per-octave domain offset, same purpose as the rotation.
 inline glm::vec2 octaveOffset(int octave) {
     const float f = static_cast<float>(octave);
@@ -77,7 +88,9 @@ float ridgedFbm(glm::vec2 p, int octaves, float gain) {
 
 float OpenWorldSurface::getHeightAt(float x, float z) const {
     const Parameters& parameters = params_;
-    const glm::vec2 p(x * parameters.frequency, z * parameters.frequency);
+    const float inverseFeatureSize =
+        1.0f / std::max(parameters.featureSize, 1.0f);
+    const glm::vec2 p(x * inverseFeatureSize, z * inverseFeatureSize);
 
     // ── IQ domain warping (iquilezles.org/articles/warp) ──
     // q = fbm(p), r = fbm(p + warp*q), then the terrain is fbm(p + warp*r).
@@ -136,7 +149,19 @@ float OpenWorldSurface::getHeightAt(float x, float z) const {
         0.26f + 0.50f * plains + 0.80f * mountainMask * ridges;
 
     // The sea floor is flat; elevation is measured above it. Multiplying by
-    // `land` keeps the field continuous across the waterline.
+    // `land` keeps the field continuous across the waterline. The base term
+    // keeps the original IQ relief (and therefore the LandBrush height bands);
+    // the smoothstep adds the extra climb that turns only the ridged high
+    // ground into a real 2048 m summit instead of lifting the whole island.
+    const float shape = elevation * land;
+    const float normalized =
+        glm::clamp(shape / kCompositionPeak, 0.0f, 1.0f);
+    const float summitBase = parameters.waterLevel + parameters.seaFloor +
+                             kCompositionPeak * parameters.baseAmplitude;
+    const float boostStart =
+        glm::clamp(parameters.peakBoostStart, 0.0f, 0.999f);
+    const float boost = (parameters.peakHeight - summitBase) *
+                        glm::smoothstep(boostStart, 1.0f, normalized);
     return parameters.waterLevel + parameters.seaFloor +
-           elevation * land * parameters.amplitude;
+           shape * parameters.baseAmplitude + boost;
 }

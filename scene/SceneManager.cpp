@@ -294,11 +294,13 @@ void SceneManager::startLoad(const PendingLoad& load) {
     // Apply the loader's camera pose before the GPU reset. An explicit
     // VULKAN_CAMERA override always wins. Live in-place edits keep the user's
     // current camera.
+    float requestedFarPlane = 0.0f;
     if (!fromFile && !cameraPoseOverride_ && !options.keepCamera && type->cameraPose) {
         const SceneCameraPose pose = type->cameraPose(options);
         if (pose.valid) {
             liveCamera_.setPose(pose.position, pose.orientation);
             tab.camera() = liveCamera_;
+            requestedFarPlane = pose.farPlane;
             std::cout << "[SceneManager] scene camera: (" << pose.position.x
                       << ", " << pose.position.y << ", " << pose.position.z
                       << ")\n";
@@ -335,6 +337,14 @@ void SceneManager::startLoad(const PendingLoad& load) {
         tab.setTreeParams(options.treeParams);
     }
     LoadContext context = host_ ? host_->makeLoadContext(tab) : LoadContext{};
+
+    // Scenes that span more than the default view distance request their own
+    // far plane alongside the camera pose. Keep the user's setting otherwise.
+    if (requestedFarPlane > 0.0f && context.settings) {
+        context.settings->farPlane = requestedFarPlane;
+        std::cout << "[SceneManager] scene far plane: " << requestedFarPlane
+                  << "\n";
+    }
 
     contentIsFile_ = fromFile;
     contentPath_ = load.filePath;

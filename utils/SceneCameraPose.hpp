@@ -5,11 +5,13 @@
 
 // Optional camera pose supplied by a scene loader. valid == false keeps the
 // application's current camera (and an explicit VULKAN_CAMERA override always
-// wins).
+// wins). farPlane > 0 also applies a scene-specific camera far plane, which a
+// large-scale scene needs so its own geometry is not clipped.
 struct SceneCameraPose {
     bool valid = false;
     glm::vec3 position{0.0f};
     glm::quat orientation{1.0f, 0.0f, 0.0f, 0.0f};
+    float farPlane = 0.0f;
 };
 
 // Euler helper matching math/Math::eulerToQuat (yaw -> pitch -> roll).

@@ -28,7 +28,9 @@ The `Open World` procedural scene (`OpenWorldLoader`) is a finite island built
 from Inigo Quilez-style domain-warped fBm with ridged mountains
 (`math/OpenWorldSurface`), sampled into the engine's heightmap SDF
 (`HeightMapDistanceFunction`), plus a water layer built like `MainSceneLoader`'s.
-Start it from the menu or headless with `VULKAN_OPEN_WORLD=1`.
+It is generated at real-world scale: a 30.7 km square map with a 2048 m
+summit, coastal lowlands and a 120 m tessellation frontier. Start it from the
+menu or headless with `VULKAN_OPEN_WORLD=1`.
 
 ## Bundle format
 

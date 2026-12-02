@@ -37,15 +37,23 @@
 // water renderer compute depth from the terrain SDF.
 class OpenWorldLoader : public SceneLoaderCallback {
 public:
-    // Tessellation frontier (world units), matching MainSceneLoader's terrain
-    // resolution. The map is 256 tiles across: 8192 x 8192 world units.
-    static constexpr int kTileSize = 32;
+    // Real-world scale (world units are metres): a 120 m tessellation
+    // frontier and 256 tiles across give a 30,720 m (30.7 km) square map.
+    // The octree subdivision lands exactly on 120 m leaves, so the tree is
+    // not oversampled; the frontier is 3.75x MainSceneLoader's 32 m and the
+    // map is 3.75x wider, keeping the node count unchanged.
+    static constexpr float kTileSize = 120.0f;
     static constexpr int kTiles = 256;
-    static constexpr float kHalfExtent = 0.5f * kTileSize * kTiles;
-    // Vertical clip of the landscape. The sea floor sits near the bottom; the
-    // top leaves room for the tallest ridged peaks.
+    static constexpr float kHalfExtent = 0.5f * kTileSize * kTiles; // 15,360 m
+    // Base noise features stay 32 tiles wide, matching the old field's
+    // 1024 m features at 32 m tiles.
+    static constexpr float kFeatureSize = 32.0f * kTileSize; // 3,840 m
+    // Real summit altitude and open-ocean floor.
+    static constexpr float kPeakHeight = 2048.0f;
+    static constexpr float kSeaFloor = -300.0f;
+    // Vertical clip: 724 m below the sea floor and 2 km above the summit.
     static constexpr float kMinY = -1024.0f;
-    static constexpr float kMaxY = 1536.0f;
+    static constexpr float kMaxY = 4096.0f;
     static constexpr float kWaterLevel = 0.0f;
 
     void loadScene(
@@ -85,6 +93,9 @@ public:
 
             OpenWorldSurface::Parameters surfaceParameters;
             surfaceParameters.extent = kHalfExtent;
+            surfaceParameters.featureSize = kFeatureSize;
+            surfaceParameters.peakHeight = kPeakHeight;
+            surfaceParameters.seaFloor = kSeaFloor;
             surfaceParameters.waterLevel = kWaterLevel;
             OpenWorldSurface surface(surfaceParameters);
 
@@ -131,10 +142,14 @@ public:
     }
 
     SceneCameraPose cameraPose() const override {
-        // Ocean foreground inside the map, looking across the island at the
-        // mountain range. The camera stays inside the octree root so the
-        // raymarch paths start from a valid domain.
-        return makeSceneCameraPose(glm::vec3(0.0f, 1000.0f, 3800.0f),
-                                   0.0f, -10.0f, 0.0f);
+        // Ocean foreground outside the coast, looking across the island at the
+        // mountain range. The pose is expressed in summit heights / island
+        // half-extents so it tracks the world scale; the 40 km far plane keeps
+        // the whole 30.7 km map visible from that distance.
+        SceneCameraPose pose = makeSceneCameraPose(
+            glm::vec3(0.0f, 1.2f * kPeakHeight, 0.93f * kHalfExtent),
+            0.0f, -10.0f, 0.0f);
+        pose.farPlane = 40960.0f;
+        return pose;
     }
 };

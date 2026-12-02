@@ -20,26 +20,40 @@
 // heightmap path: HeightMap samples this function into per-column height +
 // normal, and HeightMapDistanceFunction turns that column sample into a signed
 // distance (the same construction MainSceneLoader uses for its heightmap).
+//
+// The parameters are in metres, matching the engine's world unit. The default
+// map is ~30.7 km across with a 2048 m summit, so the field reads as a real
+// coastal mountain range rather than a table-top miniature.
 class OpenWorldSurface : public HeightFunction {
 public:
     struct Parameters {
-        // World-space frequency of the base fBm. One noise feature every
-        // ~1/frequency world units before octaves/warping.
-        float frequency = 1.0f / 1024.0f;
-        // Half extent of the square island (world units, centred at origin).
-        // The coastline mask falls off radially so the ocean stays inside the
+        // World-space size of one base fBm feature (metres), before octaves
+        // and domain warping. Four features fit between the island centre and
+        // its coast (extent / featureSize).
+        float featureSize = 3840.0f;
+        // Half extent of the square island (metres, centred at origin). The
+        // coastline mask falls off radially so the ocean stays inside the
         // finite map box instead of running into the clip walls.
-        float extent = 4096.0f;
-        // Height of the open-ocean floor, relative to waterLevel.
+        float extent = 15360.0f;
+        // Depth of the open-ocean floor below waterLevel (metres).
         float seaFloor = -300.0f;
-        // Vertical scale of the land above the sea floor. The default keeps
-        // the plains low enough to stay inside the LandBrush grass/sand bands
-        // and leaves snow for the ridged peaks.
-        float amplitude = 700.0f;
+        // Vertical scale of the lowlands above the sea floor (metres). This
+        // is the original IQ field's relief; the land material bands (grass
+        // up to ~256 m, snow above ~288 m) are authored against it.
+        float baseAmplitude = 700.0f;
+        // Summit altitude above waterLevel (metres). The ridged component is
+        // remapped so the highest peak actually reaches this altitude; it is
+        // not an upper bound.
+        float peakHeight = 2048.0f;
+        // Normalised elevation where the summit remap starts. Below this the
+        // terrain keeps the base amplitude (coastal lowlands stay low); above
+        // it the ridged high ground climbs to peakHeight. Expressed as a
+        // fraction of the composition's measured peak.
+        float peakBoostStart = 0.62f;
         // World y of the coastline (also the water plane height).
         float waterLevel = 0.0f;
         // Domain-warp displacement in noise units. IQ's warp article uses 4.0;
-        // the default is slightly tamer so the 32 m tessellation frontier can
+        // the default is slightly tamer so the tessellation frontier can
         // follow the cliffs without excessive octree subdivision.
         float warpStrength = 3.0f;
         // Ridged mountain frequency relative to the warped terrain field.
