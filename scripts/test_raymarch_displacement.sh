@@ -92,10 +92,36 @@ run_case secondary_sdf_zero_scale \
 
 # 7c2. Secondary SDF CSG modes: union, intersection and subtraction against
 # the primary octree field. All three must remain validation-clean and keep
-# the inherited-LOD shadow path.
-run_case secondary_sdf_union VULKAN_PATTERN_TEST=1 VULKAN_SECONDARY_SDF_OP=1
+# the inherited-LOD shadow path. Union uses a larger repeat: the union of all
+# thirteen periodic solids fills the full-screen test view, and the default
+# 48-unit repeat can cross the integrated GPU watchdog. The larger repeat is
+# the stable coverage case; the primitive/Platonic union path is unchanged.
+run_case secondary_sdf_union VULKAN_PATTERN_TEST=1 VULKAN_SECONDARY_SDF_OP=1 \
+    VULKAN_PATTERN_REPEAT=96
 run_case secondary_sdf_intersection VULKAN_PATTERN_TEST=1 VULKAN_SECONDARY_SDF_OP=2
 run_case secondary_sdf_subtract VULKAN_PATTERN_TEST=1 VULKAN_SECONDARY_SDF_OP=3
+
+# 7c3. Smooth solid-to-solid blending. The dedicated blend scene stamps five
+# large primary spheres with blend 0, 0.25, 0.5, 0.75 and 1.0; the primary is
+# larger than every blended shape, so Intersection shows the pure transformed
+# geometry. The mandatory pairings are exercised as separate headless cases.
+run_case secondary_sdf_blend_sphere_cylinder \
+    VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_TARGET=12
+run_case secondary_sdf_blend_cylinder_cone \
+    VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_SOURCE=12 VULKAN_BLEND_TEST_TARGET=11
+run_case secondary_sdf_blend_sphere_star \
+    VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_TARGET=13
+run_case secondary_sdf_blend_sphere_cube \
+    VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_TARGET=6
+run_case secondary_sdf_blend_fixed_axis \
+    VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_TARGET=12 \
+    VULKAN_BLEND_TEST_AXIS=1,0,0
+run_case secondary_sdf_blend_ramp \
+    VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_TARGET=13 \
+    VULKAN_BLEND_TEST_RAMP=1 VULKAN_BLEND_TEST_AXIS=1,0,0 \
+    VULKAN_BLEND_TEST_RAMP_LENGTH=800
+run_case secondary_sdf_blend_subtract \
+    VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_TARGET=12 VULKAN_BLEND_TEST_OP=3
 
 # 7d. Displacement-magnitude debug view (52) with both procedural patterns
 # enabled; covers the pattern contribution to the signed h / bound view.
@@ -128,12 +154,35 @@ for n in secondary_sdf secondary_sdf_primitives secondary_sdf_fixed_axis \
             exit 1
         fi
     done
+    if ! grep -q "pattern test: swept sphere stellated icosahedron" \
+        "logs/run-displacement-${n}.log"; then
+        echo "FAIL: stellated icosahedron pattern object missing in ${n}" >&2
+        exit 1
+    fi
 done
 if ! grep -q '\[MyApp\] pattern test overrides applied' \
     logs/run-displacement-secondary_sdf_primitives.log; then
     echo "FAIL: primitive override path did not run" >&2
     exit 1
 fi
+
+# The blend scene must stamp all five values and run the override path.
+for n in secondary_sdf_blend_sphere_cylinder \
+         secondary_sdf_blend_cylinder_cone secondary_sdf_blend_sphere_star \
+         secondary_sdf_blend_sphere_cube secondary_sdf_blend_fixed_axis \
+         secondary_sdf_blend_ramp secondary_sdf_blend_subtract; do
+    log="logs/run-displacement-${n}.log"
+    if ! grep -q '\[MyApp\] blend test overrides:' "$log"; then
+        echo "FAIL: blend override path did not run in ${n}" >&2
+        exit 1
+    fi
+    for value in 0.00 0.25 0.50 0.75 1.00; do
+        if ! grep -q "blend test: sphere blend ${value}" "$log"; then
+            echo "FAIL: blend ${value} object missing in ${n}" >&2
+            exit 1
+        fi
+    done
+done
 
 echo
 echo "All displacement cases passed (validation-clean)."
