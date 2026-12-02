@@ -409,6 +409,20 @@ void TextureViewer::render() {
                         &mat.displacementPatternAxis,
                         &mat.displacementPatternAxisMode,
                         /*allowBrushAxis=*/false);
+                    materialDirty |= SecondarySdfControls::drawBlendControls(
+                        mat.displacementPattern, "materialBlend",
+                        &mat.displacementPatternTarget,
+                        &mat.displacementPatternBlend,
+                        &mat.displacementPatternBlendEasing,
+                        &mat.displacementPatternBlendRamp,
+                        &mat.displacementPatternBlendRampOffset,
+                        &mat.displacementPatternBlendRampLength,
+                        &mat.displacementPatternTargetRadius,
+                        &mat.displacementPatternTargetHeight,
+                        &mat.displacementPatternTargetTopRadius,
+                        mat.displacementPatternRadius,
+                        mat.displacementPatternHeight,
+                        mat.displacementPatternTopRadius);
                     ImGui::TextDisabled("Segment: t %.3f s  |v| %.2f m/s  intensity %.2f",
                                         mat.displacementSegmentTime,
                                         glm::length(mat.displacementSegmentVelocity),

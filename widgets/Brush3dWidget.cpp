@@ -328,6 +328,17 @@ void Brush3dWidget::renderEntry(int index) {
                 &e.secondarySdfCaps, &e.secondarySdfAxis,
                 &e.secondarySdfAxisMode, /*allowBrushAxis=*/true);
 
+            dirty |= SecondarySdfControls::drawBlendControls(
+                e.secondarySdfType, "brushBlend",
+                &e.secondarySdfTargetType, &e.secondarySdfBlend,
+                &e.secondarySdfBlendEasing, &e.secondarySdfBlendRamp,
+                &e.secondarySdfBlendRampOffset,
+                &e.secondarySdfBlendRampLength,
+                &e.secondarySdfTargetRadius, &e.secondarySdfTargetHeight,
+                &e.secondarySdfTargetTopRadius,
+                e.secondarySdfRadius, e.secondarySdfHeight,
+                e.secondarySdfTopRadius);
+
             ImGui::Text("Drag Segment");
             ImGui::TextDisabled("time %.3f s  |v| %.3f m/s  intensity %.3f",
                                 e.secondarySdfSegmentTime,
