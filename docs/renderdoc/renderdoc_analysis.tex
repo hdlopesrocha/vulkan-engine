@@ -1355,6 +1355,7 @@ scale are cheaper rays (B1--B5) or fewer rays.
 
 %% ============================================================================
 \section{Recommended Optimizations}
+\label{sec:recs}
 \label{sec:reco}
 %% ============================================================================
 
@@ -1471,6 +1472,69 @@ rays, so the gain is indirect and must be measured; it compounds with R1.
 \textbf{Risk.} Medium: more pipelines to build and cache (the engine already
 serializes pipeline compilation at startup), and the fallback matrices must stay
 consistent.
+
+\subsection{Measured outcomes (postscript)}
+\label{sec:outcomes}
+
+After this report was written, R1--R5 were implemented on the
+\code{perf/raymarch-recs} branch and measured on the same pose, binary type
+and camera, with the baseline and the patched build interleaved in the same
+session (medians of the steady 120 frames of 160-frame runs). \Cref{tab:outcomes}
+summarises the result; the numbers are run-to-run reproducible to about
+$\pm0.5\%$ once the machine is otherwise idle, unlike the $\pm12\%$ spread of
+\cref{sec:noise}, which was caused by a concurrent build.
+
+\begin{table}[H]
+\centering
+\caption{Measured effect of the implemented recommendations on the analysed
+pose. ``Image'' is the mean absolute pixel difference and the fraction of
+pixels differing by more than $8/255$ between the baseline and the new build at
+the same camera; the run-to-run noise floor measured from two baseline runs is
+$0.28$ mean and $1.3\%$. \evM}
+\label{tab:outcomes}
+\small
+\begin{tabularx}{\textwidth}{@{}l >{\raggedright\arraybackslash}X r r@{}}
+\toprule
+Item & Implementation & Time & Image \\
+\midrule
+Baseline & single pass, as captured & $262.7\ms$ & --- \\
+R1 & split traversal (48\,B/px hit record) + shading pass & $223.4\ms$ & $1.12$ / $3.6\%$ \\
+R2 & shadow budget, per-ray bound, horizon test (monolith) & $-26.3\ms$ & $0.24$ / $0.7\%$ \\
+R3 & ring gate, factor $0.5$, on top of R1 & $-9.4\ms$ & $+0.06$ / $+0.2\%$ \\
+R4 & reflection lobe below the skip weight & inert & --- \\
+R5 & specialised modules, selected per frame & $\approx1\%$ & $3\%$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Three findings from the implementation contradict the expectations in
+\cref{sec:recs} and are worth recording:
+
+\begin{enumerate}[leftmargin=1.4em]
+\item \textbf{R1 is a $15\%$ win, not the predicted $1.5$--$2\times$.} Splitting
+      the pass lowers the traversal shader's register pressure, but the shading
+      pass still runs the full solid/water body and the LOD-locked shadow march
+      over every hit pixel, and those dominate once the march is cheaper. The
+      split is nevertheless kept: it is the only change that raises occupancy,
+      and it makes the remaining march cost visible per pass.
+\item \textbf{R3 is a much smaller win in the split than in the monolith.}
+      With the ring work already moved out of the traversal, the monolith's
+      $15.7\%$ ring-gate win shrinks to $4.2\%$, and the gate at factor $1.0$
+      changes $21\%$ of pixels by more than $8/255$ --- the ring's QEF move can
+      exceed the pixel footprint even when the cell size does not. The shipped
+      default is factor $0.5$, which keeps the change at the noise floor.
+\item \textbf{R5 does not pay for its compile time here.} The scene selects the
+      no-CSG variant, whose module is $2.4\%$ smaller, and the pass time moves
+      by about $1\%$ --- inside noise --- while a cold start pays an extra
+      pipeline compile ($\sim51\,$s on this machine). Its selection also moved
+      $3\%$ of pixels, so the ``CSG is actually used'' test needs to be
+      stricter before it can be enabled by default.
+\end{enumerate}
+
+The combined branch measures $216.3\ms$ against the $262.7\ms$ baseline, a
+$17.7\%$ reduction, with no validation errors and with the sky and terrain
+pixels matching the baseline (the lake differs only by wave-animation phase
+between runs of different frame rates).
 
 %% ============================================================================
 \section{Prioritization and Implementation Roadmap}
