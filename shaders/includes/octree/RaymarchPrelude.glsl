@@ -2259,20 +2259,17 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
             occlT = t;
             return true;
         }
-        if (abs(d) <= eps && !csgD) {
-            // Epsilon contact test: only meaningful when the field is close to
-            // a unit-distance field, so |d| can be interpreted as world units.
-            // A secondary-SDF CSG field can have a gradient well below 1
-            // (Perlin value ~0.2, platonic faces ~1/repeat, Voronoi walls
-            // ~0.5), and |d| <= eps then covers a wide band OUTSIDE the actual
-            // surface. Reporting that band as an occluder lifted the shadow
-            // ray into false self-shadowing on every such surface (the
-            // pixel-scale stipple on the directional Perlin/Voronoi scenes).
-            // For CSG only the sign (above) or a sign change (below) proves
-            // occlusion.
-            occlT = t;
-            return true;
-        }
+        // Occlusion is proven only by the field sign: an inside sample above,
+        // or a sign change at the next sample below. A positive |d| <= eps
+        // sample is NOT contact here. The trilinear terrain reconstruction is
+        // not a unit-gradient distance field: its interpolated gradient can
+        // dip below 1 inside a cell (and jump at cell seams), so the same
+        // positive field band means different world distances from one cell
+        // to the next. Treating that band as an occluder made every coarse
+        // terrain cell shadow itself while the seams (where the gradient
+        // jumps above 1) stayed lit -- the cell-shaped self-shadow pattern.
+        // This is the same reason the secondary-SDF CSG path already ignores
+        // the magnitude test (its shallow fields cover a wide outside band).
 
         // Soft-shadow penumbra estimate (IQ-style): the closest approach of the
         // ray to the field bounds the visibility. Skipped when softness is 0
@@ -2419,8 +2416,15 @@ float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint) {
     // Bias in world units: a fraction of the inherited cell size (local SDF
     // sampling resolution) plus the material's displacement amplitude. This
     // scales with the actual representation instead of a fixed world offset.
+    // The primary hit can be accepted up to rmHitEpsilon() OUTSIDE the
+    // trilinear zero set (and marginally inside it after refinement), so the
+    // origin must clear that residual band: one cell epsilon is exactly the
+    // band the camera march accepts, and a single-epsilon lift could still
+    // sample inside. Four hit-epsilons is a small fraction of a cell (0.8%)
+    // while safely clearing the accepted residual without visible peter-panning.
     float eps = max(lodCell * 2.0e-3, 1.0e-4);
-    float bias = max(eps, max(fragDisplacementBound * 0.05, fragShadowBias));
+    float bias = max(eps * 4.0,
+                     max(fragDisplacementBound * 0.05, fragShadowBias));
     vec3 ro = p + n * bias + toSun * (bias * 0.05);
     vec3 rd = toSun;
     vec3 invRd = vec3(rmInvComp(rd.x), rmInvComp(rd.y), rmInvComp(rd.z));

@@ -389,20 +389,27 @@ stipple on the directional Perlin/Voronoi test scenes).
 The ray starts at the displaced hit, lifted along the displaced normal by
 
 ```
-bias = max(lodCell * 2e-3, 1e-4, displacementBound * 0.05,
+bias = max(4 * lodCell * 2e-3, 1e-4, displacementBound * 0.05,
            csg ? patternRepeat * 0.10 * 0.025 : 0)
         + 0.05 * bias * lightDir
 ```
 
 so a peak cannot shadow its own surface, while the bias scales with the
 inherited cell size and material amplitude instead of a fixed world constant.
+The factor 4 clears the camera march's accepted hit band: `rmHitEpsilon()`
+can accept a hit up to one cell-epsilon OUTSIDE the trilinear zero set (or
+marginally inside it after refinement), so a one-epsilon lift left the shadow
+origin in the same residual band.
 The CSG term is needed because a secondary-SDF field is not a distance field:
 its hit-epsilon shell can be several node-epsilon widths wide in world units,
 and without the pattern-feature bias the shadow ray starts inside that shell
 and false-self-shadows pixel by pixel (shallow Perlin/Voronoi/platonic fields).
-The CSG march tests occlusion by sign (or a sign change), not by a
-field-magnitude epsilon, for the same reason: `|d| <= eps` is only a
-world-space contact test when the field has unit gradient.
+The shadow march tests occlusion by sign (or a sign change), not by a
+field-magnitude epsilon. `|d| <= eps` is only a world-space contact test when
+the field has unit gradient; the trilinear terrain reconstruction does not
+(the interpolated gradient varies cell by cell), so treating a positive
+epsilon band as an occluder made coarse terrain cells shadow themselves while
+their cell seams stayed lit.
 
 Soft shadows use the standard SDF penumbra estimate
 `visibility = min(visibility, k * fieldDistance / rayDistance)`; the shader
