@@ -12,8 +12,11 @@
 %%    [E]  an estimate with the arithmetic shown.
 %%  Every table and figure states which class it belongs to.
 %%
-%%  No rendering algorithm was modified for this investigation. The only
-%%  temporary change was a print-only CSV dump in app/GpuProfiler.cpp.
+%%  The capture investigation itself is read-only: no rendering algorithm was
+%%  modified. The only temporary change was a print-only CSV dump in
+%%  app/GpuProfiler.cpp. The R1--R5 outcomes in \cref{sec:outcomes} come from a
+%%  separate implementation branch, are labelled as such, and are not part of
+%%  the captured frame.
 %% ============================================================================
 \documentclass[11pt,a4paper]{article}
 
@@ -104,7 +107,8 @@
 \large A RenderDoc Capture and GPU Performance Investigation of the\\
 Vulkan Engine's Raymarching Renderer}
 \author{Performance investigation report}
-\date{1 December 2026 \quad\textbullet\quad engine commit \texttt{97f1a77f}}
+\date{2 December 2026 \quad\textbullet\quad measurement commit \texttt{97f1a77f}\\[1mm]
+      \small R1--R5 implemented and measured on \texttt{perf/raymarch-recs}}
 
 \begin{document}
 \maketitle
@@ -125,9 +129,14 @@ $256$ VGPRs, spills $4.9\kB$ of VGPRs to scratch and therefore runs at
 instruction-throughput bound: it has roughly $9{,}200$ instruction slots
 available per march iteration but executes on the order of $40$. The bottleneck
 is exposed memory latency in a serial traversal chain, amplified by register
-spilling and by one wave per SIMD. Five concrete, prioritized improvements are
-proposed; the most promising is to split the march from the shading so the
-traversal can run at low register pressure and higher occupancy.
+spilling and by one wave per SIMD. Five concrete improvements were proposed,
+then implemented and measured on the same pose. In the later, idle-machine
+session their baseline was $262.7\ms$ and the combined branch measures
+$216.3\ms$ ($-17.7\%$). Splitting the march from the shading --- the change that
+attacks occupancy directly --- bought $15.0\%$, not the predicted
+$1.5$--$2\times$: once the march is cheaper, shading and the LOD-locked shadow
+march dominate. \Cref{sec:outcomes} records the prediction-versus-outcome gap
+for all five.
 \end{abstract}
 
 \tableofcontents
@@ -143,7 +152,7 @@ of unambiguous answers.
 
 \begin{tcolorbox}[colback=black!3,colframe=black!35,title=Key findings,breakable]
 \begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
-\item \textbf{The octree raymarch pass is the frame.} In the demand view the
+\item \textbf{The octree raymarch pass is the frame.} In the demanding view the
       pass measures $244.5\ms$ (median of five interleaved runs) while every
       other GPU pass together measures $2.2\ms$. Sky is $0.33\ms$,
       post-process $0.90\ms$, UI $0.90\ms$, vegetation $0.02\ms$, SDF
@@ -170,27 +179,35 @@ of unambiguous answers.
       of the screen (median level $0.83$ of the $12$-level normalised range), not
       the $0.5\,$m leaves. The stored depth-13 table is largely unused by the
       march; its fine levels are consumed by the hit-time ring reconstruction.
-\item \textbf{Water adds up to four extra traversals per water pixel.} A water
-      hit runs a surface shadow march, a refraction march and (when enabled) a
-      reflection march, each with its own shading and shadow ray. Water covers
-      an estimated $11.6\%$ of the analysed frame \evD, so the extra work is
-      concentrated but large.
+\item \textbf{Water adds up to five shadow or secondary marches per water pixel.}
+      A water hit runs a surface shadow march, a refraction march and (when
+      enabled) a reflection march; the refraction and reflection hits each shade
+      with their own shadow ray, for up to six octree marches where a terrain
+      pixel pays two. Water covers an estimated $11.6\%$ of the analysed frame
+      \evD, so the extra work is concentrated but large.
 \item \textbf{The previously shipped optimizations are present and working.}
       Carry-forward sampling, the $1/L$ payload, root AABB sorting with a
       nearest-hit clamp, the 96\,B record, the once-per-revision derive pass and
       the LOD gate are all in the captured code path (\cref{tab:redundancy}).
       None of them is missing; the residual cost is structural.
+\item \textbf{The five implemented recommendations bought much less than
+      predicted.} On an idle machine the pass falls from $262.7\ms$ to
+      $216.3\ms$ ($-17.7\%$). R1 delivered $15.0\%$, R2 $10.0\%$, R3 $4.2\%$ on
+      top of R1, R4 is inert in this view and R5 about $1\%$
+      (\cref{tab:outcomes}). Much of the remaining headroom is in the shading
+      and shadow pass, not in traversal.
 \end{enumerate}
 \end{tcolorbox}
 
-The five most promising improvements, in order of expected value per unit of
-risk, are: (1) split traversal from shading so the march runs at low register
-pressure --- the only change that attacks the latency/occupancy root cause;
-(2) reduce the shadow march's per-pixel cost without changing its LOD contract;
-(3) gate the hit-time ring reconstruction on the same footprint LOD the march
-already uses; (4) skip the water reflection lobe where its Fresnel weight is
-negligible; (5) shrink the shader's instruction footprint by compiling the
-displacement/CSG variants as separate specializations.
+The five recommendations, in order of expected value per unit of risk, were:
+(1) split traversal from shading so the march runs at low register pressure ---
+the only change that attacks the latency/occupancy root cause; (2) reduce the
+shadow march's per-pixel cost without changing its LOD contract; (3) gate the
+hit-time ring reconstruction on the same footprint LOD the march already uses;
+(4) skip the water reflection lobe where its Fresnel weight is negligible;
+(5) shrink the shader's instruction footprint by compiling the displacement/CSG
+variants as separate specializations. All five were implemented and measured;
+the prediction-versus-outcome comparison is in \cref{sec:outcomes}.
 
 %% ============================================================================
 \section{Investigation Objectives}
@@ -218,7 +235,9 @@ shipped. The investigation therefore had five concrete goals:
 The investigation is \emph{read-only with respect to the rendering algorithms}.
 No shader, traversal, LOD, shadow or water behaviour was changed. One
 print-only instrumentation was added to the GPU profiler and reverted; it is
-documented in \cref{sec:method}.
+documented in \cref{sec:method}. The R1--R5 implementation outcomes in
+\cref{sec:outcomes} are a separate follow-up on a branch, not part of the
+read-only capture work.
 
 %% ============================================================================
 \section{Hardware and Software Environment}
@@ -299,7 +318,7 @@ VULKAN_CAMERA="-1200,2600,-1200,-135,-27,0" \
 VULKAN_CAMERA_PATH=static \
 LD_PRELOAD=/tmp/opencode/rdoc/librdtrigger.so \
 RDT_MARKER=/tmp/opencode/rdoc/go \
-renderdoccmd capture -c docs/renderdoc/raymarching_capture -w ./app --local
+renderdoccmd capture -c ../docs/renderdoc/raymarching_capture -w ./app --local
 # after "SDF raymarch table:" appears in the log and 8 s of settling:
 touch /tmp/opencode/rdoc/go       # triggers exactly one capture
 \end{lstlisting}
@@ -317,8 +336,8 @@ stored in it is reproduced in \cref{fig:presented}.
 \includegraphics[width=0.95\textwidth]{figures/renderdoc_ui_eventbrowser.png}
 \caption{RenderDoc 1.44 with the primary capture open: the event timeline across
 the top (the coloured markers are the pass boundaries) and the Event Browser
-tree below it, showing the frame's four copy/clear passes, three colour passes,
-the depth-only pass and the two empty copy/clear passes. The status bar reports
+tree below it, showing the frame's ten buffer fills, two buffer copies, eight
+render scopes and the present. The status bar reports
 \emph{``loaded. No problems detected''}. The octree draw is event 94 inside
 ``Colour Pass \#2''; its pipeline state was extracted through the replay API
 (\cref{tab:pipeline}) rather than transcribed from the UI. \evC}
@@ -331,7 +350,10 @@ The Main scene's authored camera (position $(-512, 2048, 0)$, looking along
 $+X$) puts $50\%$ of the frame on empty sky: it was measured first
 ($112.5\ms$ octree pass, recorded in \code{data/measured/pose_comparison.json})
 but it is not the demanding case. Its capture file was taken into the scratch
-directory and was not retained; only the analysed-pose capture is archived here. The primary capture looks down at the terrain and the lake from
+directory and was not retained; only the analysed-pose capture was kept. That
+capture is $967\MB$ and is not committed to this repository, but it can be
+re-created with the commands above. The primary capture looks down at the
+terrain and the lake from
 $(-1200, 2600, -1200)$ with a $-27^\circ$ pitch, where terrain occupies $38.5\%$
 of the pixels, water $11.6\%$ and sky $49.9\%$ (\cref{fig:coverage}). This view
 measures $244.5\ms$ in the same pass, so it is the representative
@@ -353,7 +375,8 @@ Two caveats on the timestamps. The markers are written with
 \code{VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT} / \code{BOTTOM_OF_PIPE_BIT}, so an
 interval can overlap its neighbours and the sum of intervals is only
 approximately the frame time. And the run-to-run spread of the medians is
-$\pm 7\%$ (measured, \cref{sec:noise}); effects below that are reported as not
+$12.4\%$ peak to peak, about $\pm6\%$ around the median (measured,
+\cref{sec:noise}); effects below that are reported as not
 resolved rather than as wins.
 
 \subsection{Diagnostic views used as measurement instruments}
@@ -600,30 +623,36 @@ record load. \evS}
 %% ============================================================================
 
 \Cref{fig:ui} shows the capture open in RenderDoc. The capture contains 72
-tracked actions for the frame: 15 draw calls, 2
-dispatches, 10 clears/fills, 2 buffer copies, 36 render-scope boundaries and one
-present (\cref{tab:events}). \Cref{fig:presented} shows the frame as presented,
+tracked actions for the frame: 15 direct draws, 3 indirect vegetation draws
+(recorded as six push/pop marker actions), 2 dispatches, 10 clears/fills, 2
+buffer copies, 36 pass-boundary actions and one present (\cref{tab:events}).
+\Cref{fig:presented} shows the frame as presented,
 with the engine's settings panel and HUD; those are ordinary ImGui geometry drawn
-after the scene, so they cost time but do not change what the raymarcher does. Of the 15 draws, 12 are ImGui's batched UI draws,
-one is the sky, one is the octree march and one is an unlabelled full-screen
-pass at the head of the frame. Of the two dispatches, one runs on the async
-geometry queue (indirect-cull setup) and one on the main queue.
+after the scene, so they cost time but do not change what the raymarcher does.
+Of the 15 direct draws, 11 are ImGui's batched UI draws,
+one is the sky, one is the octree march, one is the post-process composite and
+one is an unlabelled full-screen pass at the head of the frame. Of the two
+dispatches, one runs on the async geometry queue (indirect-cull setup) and one
+on the main queue.
 
 \begin{table}[H]
 \centering
 \caption{Action inventory of the captured frame, classified from the RenderDoc
-event list. \evC}
+event list. The rows sum to the 72 tracked actions. \evC}
 \label{tab:events}
 \begin{tabular}{@{}lrl@{}}
 \toprule
 Class & Count & Notes \\
 \midrule
-Draw calls & 15 & 12 ImGui, 1 sky, 1 octree march, 1 unlabelled full-screen pass \\
+Direct draws & 15 & 11 ImGui, 1 sky, 1 octree march, 1 post, 1 unlabelled pass \\
+Indirect draw markers & 6 & three zero-instance vegetation draws (push/pop pairs) \\
 Dispatches & 2 & indirect-cull setup (async queue), one main-queue dispatch \\
-Clears / buffer fills & 10 & indirect counters, two empty render scopes \\
+Clears / buffer fills & 10 & indirect counters and empty-scope clears \\
 Buffer copies & 2 & indirect argument compaction \\
-Render scopes & 18 & see \cref{tab:scopes} \\
+Pass boundaries & 36 & eight render scopes, see \cref{tab:scopes} \\
 Present & 1 & swapchain image \code{ResourceId::128} \\
+\midrule
+Total & 72 & all tracked actions \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -631,7 +660,7 @@ Present & 1 & swapchain image \code{ResourceId::128} \\
 \begin{table}[H]
 \centering
 \caption{The frame's render scopes in submission order, with their attachments
-and draw counts. \evC}
+and draw counts. The three empty scopes still clear colour and depth. \evC}
 \label{tab:scopes}
 \begin{tabular}{@{}rllc@{}}
 \toprule
@@ -644,7 +673,7 @@ Event & Colour target & Depth & Draws \\
 155--158 & \code{4586} & \code{4590} D32 & \textbf{0} \\
 165--168 & \code{4614} & \code{4618} D32 & \textbf{0} \\
 200--205 & \code{4426} & \code{4435} D32 & \textbf{0} \\
-209--251 & \code{128} (swapchain) & \code{434} D32 & 13 (post + ImGui) \\
+209--251 & \code{128} (swapchain) & \code{434} D32 & 12 (1 post + 11 ImGui) \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -673,27 +702,51 @@ $0.015\ms$.
 \section{GPU Workload Breakdown}
 %% ============================================================================
 
+Three measurement sessions are used below. Only comparisons \emph{within} a
+session are valid: the absolute median depends on what else the machine was
+doing, and the capture session (A) shared the machine with a build.
+
+\begin{table}[H]
+\centering
+\caption{Measurement sessions. The baseline column is the octree pass median in
+that session; absolute values are not compared across sessions. \evM}
+\label{tab:sessions}
+\begin{tabularx}{\textwidth}{@{}l r X@{}}
+\toprule
+Session & Baseline & Runs and use \\
+\midrule
+A & $244.5\ms$ & 5 baseline + 2--3 per knob, 170-frame medians; capture decomposition and shadow knobs (\cref{tab:passes,tab:shadow,tab:repeats}) \\
+B & $258.3\ms$ & one run per configuration, 170-frame medians; hard shadows, displacement and bare sweeps (\cref{tab:passes}) \\
+C & $262.7\ms$ & interleaved baseline/patched, 120 steady frames of 160; implementation outcomes (\cref{tab:outcomes}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
 \begin{table}[H]
 \centering
 \caption{Median GPU time per interval over the last 170 steady-state frames of
-each run, analysed pose, 1280$\times$720. ``Frame'' is the CPU loop period, not
-a GPU sum. \evM}
+each run, analysed pose, 1280$\times$720. The session column refers to
+\cref{tab:sessions}; only within-session differences are used. \evM}
 \label{tab:passes}
-\begin{tabular}{@{}lrrrrrr@{}}
+\begin{tabular}{@{}lrrrrrc@{}}
 \toprule
-Configuration & Octree & Sky & Post & ImGui & SDF & Frame \\
+Configuration & Octree & Sky & Post & ImGui & SDF & Session \\
 \midrule
-Baseline (5 interleaved runs) & \textbf{244.55} & 0.33 & 0.90 & 0.90 & 0.01 & --- \\
-Shadows off (2 runs) & 167.54 & 0.33 & 0.90 & 0.89 & 0.01 & --- \\
-Shadow steps $32$ (3 runs) & 205.26 & 0.33 & 0.90 & 0.89 & 0.01 & --- \\
-Shadow distance $256\,$m (3 runs) & 225.21 & 0.33 & 0.90 & 0.89 & 0.01 & --- \\
-Hard shadows, softness $0$ (1 run) & 238.24 & 0.33 & 0.89 & 0.89 & 0.01 & --- \\
-Displacement off (1 run) & 241.59 & 0.33 & 0.91 & 0.90 & 0.01 & --- \\
-No shadows + no displacement (1 run) & 163.68 & 0.33 & 0.89 & 0.89 & 0.01 & --- \\
-March-only view (2 runs) & 110.11 & --- & --- & --- & --- & --- \\
+Baseline (5 interleaved runs) & \textbf{244.55} & 0.33 & 0.90 & 0.90 & 0.01 & A \\
+Shadows off (2 runs) & 167.54 & 0.33 & 0.90 & 0.89 & 0.01 & A \\
+Shadow steps $32$ (3 runs) & 205.26 & 0.33 & 0.90 & 0.89 & 0.01 & A \\
+Shadow distance $256\,$m (3 runs) & 225.21 & 0.33 & 0.90 & 0.89 & 0.01 & A \\
+Hard shadows, softness $0$ (1 run) & 238.24 & 0.33 & 0.89 & 0.89 & 0.01 & B \\
+Displacement off (1 run) & 241.59 & 0.33 & 0.91 & 0.90 & 0.01 & B \\
+No shadows + no displacement (1 run) & 163.68 & 0.33 & 0.89 & 0.89 & 0.01 & B \\
+March-only view (2 runs) & 110.11 & --- & --- & --- & --- & A \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+Session B's baseline is $258.3\ms$ rather than session A's $244.5\ms$, so its
+absolute columns are not comparable with A's; B supplies the only runs for the
+hard-shadow and displacement knobs.
 
 \begin{figure}[H]
 \centering
@@ -723,7 +776,7 @@ March-only view (2 runs) & 110.11 & --- & --- & --- & --- & --- \\
 \caption{Octree pass time for the four configurations that were repeated and
 interleaved. The shadow march is the only large, isolatable component:
 $-77.0\ms$ when disabled, and the two shadow knobs recover $-39.3\ms$ and
-$-19.3\ms$. The single-run configurations of \cref{tab:passes} are omitted here
+$-19.3\ms$. The session-B configurations of \cref{tab:passes} are omitted here
 because they were measured in a different session and their differences are
 within the run-to-run spread. \evM}
 \label{fig:passes}
@@ -734,8 +787,8 @@ within the run-to-run spread. \evM}
 Yes, unambiguously, and by a wide margin. Every other GPU interval in the
 frame sums to $2.2\ms$ against the march's $244.5\ms$, so the march is
 $\approx 99\%$ of the GPU work in the analysed view; in the wide view it is
-$112.5\ms$ of $115.3\ms$ ($97.6\%$). No other pass exceeds $1\ms$. Improving
-anything except the march cannot move the frame rate materially.
+$112.5\ms$ of a $115.3\ms$ frame period ($97.6\%$). No other pass exceeds $1\ms$.
+Improving anything except the march cannot move the frame rate materially.
 
 \subsection{Where inside the pass the time goes}
 
@@ -955,7 +1008,7 @@ distribution.
 \includegraphics[width=\textwidth]{figures/view_lod.png}
 \caption{Effective hit-cell size (blue = coarse, orange = fine). Most of the
 terrain is marched at $30$--$60\,$m cells; only the small test objects reach
-$7.5$--$15\,$m. \evD}
+$5$--$7.5\,$m. \evD}
 \label{fig:lod}
 \end{minipage}\hfill
 \begin{minipage}{0.49\textwidth}
@@ -1030,7 +1083,11 @@ node's eight corner samples once per call and evaluates
 
 \begin{equation}
 f(p) \;=\; \frac{\sum_{i=0}^{7} w_i(p)\,s_i}{\sum_{i=0}^{7} w_i(p)},
-\qquad w_i(p)=\prod_{a\in\{x,y,z\}} \bigl(1-l_a \text{ or } l_a\bigr),
+\qquad w_i(p)=\prod_{a\in\{x,y,z\}}
+\begin{cases}
+l_a, & \text{corner } i \text{ is high on } a,\\
+1-l_a, & \text{otherwise},
+\end{cases}
 \end{equation}
 
 where the renormalisation skips corners stored as \code{+INF} (the CPU's
@@ -1083,9 +1140,10 @@ representations disagree by construction (the marched surface is the coarse
 field's zero set), so the finer ring can only change the \emph{material
 assignment}, not the geometry. In a view where the median hit cell is $30\,$m,
 that descent is paid on every hit pixel for a sub-pixel material correction.
-\Cref{sec:reco} proposes gating it on the same footprint test the march uses; it
-needs a measurement to size the win, which \cref{sec:limits} lists as the first
-follow-up experiment.
+\Cref{sec:reco} proposed gating it on the same footprint test the march uses; the
+implemented gate saved $15.7\%$ in the monolith but only $4.2\%$ after the R1
+split (\cref{sec:outcomes}), which is itself evidence that most of the ring cost
+was overlapping the traversal rather than adding to it.
 
 %% ============================================================================
 \section{Water Rendering Analysis}
@@ -1116,13 +1174,16 @@ runs, for every water hit:
 \item optionally a sky-gradient fallback when a lobe misses.
 \end{enumerate}
 
-So a water pixel can cost \emph{four} full traversals (primary + surface shadow
-+ refraction + reflection) plus two shaded hits, each with its own shadow ray ---
-up to five octree marches where a terrain pixel pays two (primary + shadow). The
-code keeps these in one loop over \code{lobeCount} specifically to avoid cloning
+So a water pixel can cost \emph{five} shadow/secondary marches beyond the
+primary march: the surface shadow, the refraction march, the bed hit's shadow,
+the reflection march and the reflection hit's shadow --- up to six octree marches
+in total, where a terrain pixel pays two (primary + shadow). The
+code keeps the two lobes in one loop over \code{lobeCount} specifically to avoid cloning
 the inlined march at a second call site, which is a compile-time workaround for
 the same inlining problem that drives the register pressure
-(\cref{sec:shader}).
+(\cref{sec:shader}). The shipped R4 gate (\cref{sec:outcomes}) can skip the
+reflection pair when the composed reflection weight is negligible; it is inert
+at this view's water strengths.
 
 \subsection{Measured share}
 
@@ -1147,13 +1208,13 @@ two boxes and the ring are secondary-SDF test objects. \evC}
 \includegraphics[width=0.86\textwidth]{figures/presented_frame.png}
 \caption{The same frame as it is actually presented, from the thumbnail stored in
 the capture file: the engine's settings panel and frame-time HUD are composited
-over the dimmed scene by the twelve ImGui draws at the end of the frame. This is
-why the frame has 12 UI draw calls, and why every image-based statistic in this
+over the dimmed scene by the eleven ImGui draws at the end of the frame. This is
+why the frame has 11 UI draw calls, and why every image-based statistic in this
 report is taken from render targets recorded before this composite. \evC}
 \label{fig:presented}
 \end{figure}
 
-Without a per-region timer, the water share of the $258\ms$ cannot be measured
+Without a per-region timer, the water share of the $244.5\ms$ pass cannot be measured
 directly. Two bounds are defensible:
 
 \begin{itemize}[leftmargin=1.4em]
@@ -1161,7 +1222,7 @@ directly. Two bounds are defensible:
       march over water is comparable to terrain (the water root is a large flat
       box, so its rays are cheap to march), so water's primary cost is
       $\approx 0.116 \times 110\ms \approx 13\ms$.
-\item \textbf{Upper bound.} If water pixels pay the full four-march cost, their
+\item \textbf{Upper bound.} If water pixels pay the full six-march cost, their
       per-pixel work is 2--4$\times$ a terrain pixel's. Scaling the measured
       shading+shadow stage by the same factor puts water at
       $\approx 20$--$40\%$ of the pass, i.e.\ $50$--$100\ms$.
@@ -1171,7 +1232,7 @@ The truth is between those; resolving it requires either a temporary draw split
 (terrain-only and water-only variants of the same shader) or per-pixel timing,
 both of which \cref{sec:limits} lists as follow-ups. What is certain from the
 source is the \emph{structure}: water is the only place in the renderer where a
-single pixel can trigger four traversals, and the lake is a large part of the
+single pixel can trigger six octree marches, and the lake is a large part of the
 demanding view.
 
 %% ============================================================================
@@ -1219,7 +1280,7 @@ The shadow march is the largest isolatable component of the pass
 \begin{table}[H]
 \centering
 \caption{Shadow cost measured with independent knobs, analysed pose, medians of
-repeated runs. $\Delta$ is against the baseline of the same session. \evM}
+repeated session-A runs. $\Delta$ is against the session-A baseline. \evM}
 \label{tab:shadow}
 \small
 \begin{tabularx}{\textwidth}{@{}l l r r X@{}}
@@ -1241,8 +1302,9 @@ on expensive per-step work: capping the budget at $32$ steps recovers
 $39.3\ms$, i.e.\ $51\%$ of the $77.0\ms$ that disabling shadows recovers,
 although $32$ steps is $8\times$ fewer than the shipped budget and must miss
 shadow contacts on grazing rays. Shortening the ray to $256\,$m recovers a
-further $19.3\ms$ ($25\%$). Together the two affordable knobs recover
-$58.6\ms$ of the $77.0\ms$ ($76\%$), which is the empirical basis for
+further $19.3\ms$ ($25\%$). The two knobs were measured independently, so their
+deltas sum to $58.6\ms$ of the $77.0\ms$ ($76\%$) only as an upper bound on
+what combining them recovers; that sum is the empirical basis for
 recommendation R2: bound the ray without changing the LOD contract that the
 figures above show working. A hard-shadow variant (softness $0$) was also run
 but is not tabulated: its difference from the baseline is smaller than the
@@ -1289,7 +1351,7 @@ layers, but it is a real hazard in the legacy path and should be fixed before
 that path is used with load-op loads.
 
 No command-buffer-level stalls were observed: the GPU timeline is a single
-$\sim$258$\ms$ march sandwiched between sub-millisecond passes, with no
+$\sim$245$\ms$ march sandwiched between sub-millisecond passes, with no
 meaningful idle gaps attributable to synchronization.
 
 %% ============================================================================
@@ -1298,7 +1360,9 @@ meaningful idle gaps attributable to synchronization.
 
 \begin{table}[H]
 \centering
-\caption{Ranked bottlenecks. Impact is the measured $\Delta$ where available.
+\caption{Ranked bottlenecks. Impact is the measured $\Delta$ where available
+(B2) and the predicted share otherwise; \cref{sec:outcomes} gives the measured
+result for each recommendation.
 Complexity and risk are relative (L/M/H). ``Confidence'' is the strength of the
 evidence: \textbf{confirmed} = measured and explained; \textbf{likely} =
 measured but mechanism inferred; \textbf{hypothesis} = source/binary evidence
@@ -1311,10 +1375,10 @@ only.}
 \midrule
 B1 & Latency-bound march: 256 VGPRs, spills, 1 wave/SIMD & ACO stats + slot arithmetic + measured time & root cause of B2--B5 & confirmed & H & M \\
 B2 & LOD-locked sun-shadow march per hit pixel & $-77.0\ms$ shadows off & $31.5\%$ & confirmed & M & M \\
-B3 & Hit resolution: fine ring descent at a $30\,$m hit & source; $110\ms$ march-only vs $53\ms$ iterations $\times$ cost & $\approx 10$--$25\%$ & likely & M & L \\
-B4 & Water: up to 4 traversals + 2 shaded hits per pixel & source structure; $11.6\%$ coverage & $5$--$20\%$ & likely & M & M \\
+B3 & Hit resolution: fine ring descent at a $30\,$m hit & source; $110\ms$ march-only vs $53\ms$ iterations $\times$ cost & $4$--$16\%$ (measured) & likely & M & L \\
+B4 & Water: up to six octree marches per pixel & source structure; $11.6\%$ coverage & $5$--$20\%$ (predicted) & likely & M & M \\
 B5 & 1.75\,MB / 334k-instruction monolith shader & ACO stats, 69\,s compile & fetch stalls, compile cost & hypothesis & H & M \\
-B6 & Full-resolution ray per pixel, no reuse & source; $280\,$ns/ray & caps scalability & confirmed & H & M \\
+B6 & Full-resolution ray per pixel, no reuse & source; $265\,$ns/ray & caps scalability & confirmed & H & M \\
 B7 & Three empty render scopes with clears & capture (events 155--205) & $<1\ms$ & confirmed & L & L \\
 B8 & Legacy render-pass barrier hazard (video path) & RenderDoc hazard report & correctness & confirmed & L & L \\
 \bottomrule
@@ -1328,20 +1392,27 @@ SIMD must absorb every dependent node-record load. Everything else on this list
 is either a consequence (B2--B5 add more dependent loads to the same chain) or a
 separate scalability limit (B6).
 
-\paragraph{B2 --- shadow march.} Confirmed by four knobs and by the LOD-contract
-view. It is the single largest add-on cost and the easiest large win, but any
+\paragraph{B2 --- shadow march.} Confirmed by the independent knobs and by the
+LOD-contract view. It is the single largest add-on cost, but the implemented
+version delivered $10\%$ rather than the predicted $20$--$35\%$
+(\cref{sec:outcomes}), so it is a substantial rather than a large win; any
 change must preserve the documented LOD-lock contract.
 
 \paragraph{B3 --- hit resolution.} The march resolves a coarse hit; the ring then
 descends to fine cells for material blending. Measured only indirectly: the
 march-only view still costs $110\ms$ against $19\M$ iterations, and the ring is
-the only work in that view beyond the loop. The proposed gate is a strictly
-smaller change than anything else on this list, hence the low risk.
+the only work in that view beyond the loop. The implemented gate (R3) saved
+$15.7\%$ in the monolith and $4.2\%$ once R1 moved the ring out of the traversal
+(\cref{sec:outcomes}). The gate is a strictly smaller change than anything else
+on this list, hence the low risk.
 
-\paragraph{B4 --- water.} Structural certainty (four traversals), uncertain
-magnitude (no per-region timer). The lake is $11.6\%$ of the frame, and the
-reflection lobe in particular is a full march + shading + shadow for a lobe whose
-Fresnel weight is small at the analysed view's incidence angles.
+\paragraph{B4 --- water.} Structural certainty (up to six octree marches),
+uncertain magnitude (no per-region timer). The lake is $11.6\%$ of the frame, and
+the reflection lobe in particular is a full march + shading + shadow. The
+implemented R4 gate was inert here: the lake is a full mirror
+(\code{reflectionStrength = 1.0}), and the $0.002$ threshold sits below
+Schlick's $0.02$ Fresnel floor, so a Fresnel-composed layer can never skip. The
+water share therefore remains an open question.
 
 \paragraph{B5 --- instruction footprint.} The shader is $1.75\,\MB$ of ISA. On a
 part with tens of kilobytes of instruction cache this cannot be resident; the
@@ -1361,8 +1432,9 @@ scale are cheaper rays (B1--B5) or fewer rays.
 
 The recommendations below are ordered by expected value. None of them repeats a
 shipped optimization; each names the specific code it would change and the
-measurement that would validate it. They are proposals only --- nothing was
-implemented.
+measurement that would validate it. They were written as proposals; all five
+were subsequently implemented and measured, and each subsection now ends with
+the outcome.
 
 \subsection{R1 --- Split traversal from shading (attacks B1, B3, B5, B6)}
 
@@ -1381,14 +1453,21 @@ budget. It also shrinks the huge `fragment` monolith into two smaller programs
 (B5) and gives the shadow march its own pass, where it can be bounded
 independently (B2).
 
-\textbf{Cost.} One extra 1280$\times$720 G-buffer (32\,B/px $\approx 29.5\MB$ per
-frame in flight) plus its bandwidth, and one extra full-screen pass launch.
+\textbf{Cost.} One extra 1280$\times$720 G-buffer (the implementation used
+48\,B/px, about $44\MB$ per frame in flight) plus its bandwidth, and one extra
+full-screen pass launch.
 
 \textbf{Expected.} This is the only change that raises occupancy. A move from 1
 to 2 waves per SIMD halves the exposed latency of each dependent load; the pass
 is $\approx 99.5\%$ stalled, so even a partial improvement is significant. A
 $1.5$--$2\times$ improvement of the march portion is plausible; it must be
 measured, not assumed.
+
+\textbf{Measured.} $-39.3\ms$, i.e.\ $-15.0\%$ of the pass, not
+$1.5$--$2\times$. The split does raise the traversal occupancy, but the shading
+pass still runs the full solid/water body and the LOD-locked shadow march over
+every hit pixel, and those dominate once the march is cheaper
+(\cref{sec:outcomes}).
 
 \textbf{Risk.} Medium: the hit record must reproduce exactly what the current
 in-pass resolve computes (it is the same data, so this is mechanical), and the
@@ -1400,16 +1479,17 @@ for bit-similar output.
 
 \subsection{R2 --- Bound the shadow march without breaking the LOD contract (B2)}
 
-\textbf{What.} Three independent, additive measures, each preserving the
+\textbf{What.} Three independent measures, each preserving the
 ``shadow cell $=$ primary cell'' rule:
 \begin{enumerate}[leftmargin=1.2em,itemsep=1pt]
 \item Terminate the shadow ray at the first cell whose distance exceeds the
       remaining shadow distance (already implicit) \emph{and} at a per-material
       maximum, with the existing \code{shadowMaxDistance} default reduced from
-      $2048\,$m to a scene-tuned value (measured: $-35.8\ms$ at $256\,$m).
+      $2048\,$m to a scene-tuned value (measured: $-19.3\ms$ at $256\,$m,
+      \cref{tab:shadow}).
 \item Replace the fixed \code{RM_SHADOW_STEPS = 256} budget with a
-      distance-scaled budget (measured: $-54.1\ms$ at 32 steps), keeping the
-      budget only as a safety cap.
+      distance-scaled budget (measured: $-39.3\ms$ at 32 steps,
+      \cref{tab:shadow}), keeping the budget only as a safety cap.
 \item Reuse the primary march's per-cell minimum distance to skip shadow cells
       that are entirely behind the light-facing horizon, using the same
       conservativeness argument the primary step already relies on.
@@ -1417,6 +1497,10 @@ for bit-similar output.
 
 \textbf{Expected.} $20$--$35\%$ of the pass with no change to the shadow LOD,
 because the first two only shorten rays that would have missed anyway.
+
+\textbf{Measured.} $-26.3\ms$ ($-10.0\%$) on the monolith, below the predicted
+range but with a $0.24$ mean absolute image difference, i.e.\ a
+LOD-contract-preserving change (\cref{sec:outcomes}).
 
 \textbf{Risk.} Medium: shortening the ray can drop a distant occluder and
 soften contact shadows. Both are visible in the shipped
@@ -1434,6 +1518,11 @@ only for close hits where it is geometrically meaningful.
 \textbf{Expected.} The ring is the only work between the measured $110\ms$
 march-only view and the $19\M$-iteration loop; a $10$--$25\%$ pass reduction is a
 reasonable first estimate, to be confirmed by a temporary variant.
+
+\textbf{Measured.} $15.7\%$ in the monolith, but only $4.2\%$ once R1 has moved
+the ring into the shading pass. At factor $1.0$ the gate moved $21\%$ of pixels
+by more than $8/255$, so the shipped constant is $0.5$, which keeps the change
+at the noise floor (\cref{sec:outcomes}).
 
 \textbf{Risk.} Low: at a $30\,$m hit cell the ring's sub-cell material variation
 is below the pixel footprint, so the visual difference should be limited to
@@ -1453,6 +1542,14 @@ Fresnel is large) the lobe still runs.
 distribution; in the analysed view most of the lake is at moderate incidence, so
 a $5$--$10\%$ pass reduction is plausible.
 
+\textbf{Measured.} Inert in the analysed view, and structurally unable to fire
+on the default path: the lake uses a non-uniform mirror with
+\code{reflectionStrength = 1.0}, so its composed weight is $1.0$; more generally,
+Schlick's Fresnel has a $0.02$ floor while the default skip weight is $0.002$, so
+a Fresnel-composed layer never falls below the gate. Only a
+\code{uniformReflection} layer with strength below $0.002$ would skip
+(\cref{sec:outcomes}).
+
 \textbf{Risk.} Medium: the lake's mirror areas use a uniform reflection strength
 by design, so the gate must respect \code{wp.uniformReflection} and only skip
 where the composed weight is negligible.
@@ -1469,45 +1566,58 @@ specialization mechanism exists.
 lower register pressure per variant, and shorter compiles. The pass runs the same
 rays, so the gain is indirect and must be measured; it compounds with R1.
 
+\textbf{Measured.} The scene selects the no-CSG variant, whose module is
+$2.4\%$ smaller; the pass time moves by about $1\%$ (inside noise), selection
+moves $3\%$ of pixels, and a cold start pays an extra $\sim51\,$s compile. R5 was
+therefore not merged (\cref{sec:outcomes}).
+
 \textbf{Risk.} Medium: more pipelines to build and cache (the engine already
 serializes pipeline compilation at startup), and the fallback matrices must stay
 consistent.
 
-\subsection{Measured outcomes (postscript)}
+\subsection{Measured outcomes of R1--R5}
 \label{sec:outcomes}
 
 After this report was written, R1--R5 were implemented on the
 \code{perf/raymarch-recs} branch and measured on the same pose, binary type
 and camera, with the baseline and the patched build interleaved in the same
-session (medians of the steady 120 frames of 160-frame runs). \Cref{tab:outcomes}
-summarises the result; the numbers are run-to-run reproducible to about
-$\pm0.5\%$ once the machine is otherwise idle, unlike the $\pm12\%$ spread of
-\cref{sec:noise}, which was caused by a concurrent build.
+session (medians of the steady 120 frames of 160-frame runs). This is session C
+of \cref{tab:sessions}; its baseline is $262.7\ms$, not the capture session's
+$244.5\ms$. R1--R4 are in commit \texttt{672fd8af}; R5 stayed branch-only
+because it did not pay for itself. \Cref{tab:outcomes} summarises the result;
+the numbers are run-to-run reproducible to about $\pm0.5\%$ once the machine is
+otherwise idle, unlike the $12.4\%$ peak-to-peak spread of \cref{sec:noise},
+which was caused by a concurrent build.
 
 \begin{table}[H]
 \centering
 \caption{Measured effect of the implemented recommendations on the analysed
-pose. ``Image'' is the mean absolute pixel difference and the fraction of
-pixels differing by more than $8/255$ between the baseline and the new build at
-the same camera; the run-to-run noise floor measured from two baseline runs is
-$0.28$ mean and $1.3\%$. \evM}
+pose. ``Time'' is the octree pass median and ``$\Delta$'' the isolated A/B
+difference against the $262.7\ms$ baseline (R3 is measured against the
+$223.4\ms$ split pass). The deltas are not additive; the combined row is the
+end-to-end result. ``Image'' is the mean absolute pixel difference and the
+fraction of pixels differing by more than $8/255$ between the baseline and the
+new build at the same camera; the run-to-run noise floor measured from two
+baseline runs is $0.28$ mean and $1.3\%$. \evM}
 \label{tab:outcomes}
 \small
-\begin{tabularx}{\textwidth}{@{}l >{\raggedright\arraybackslash}X r r@{}}
+\begin{tabularx}{\textwidth}{@{}l >{\raggedright\arraybackslash}X r r r@{}}
 \toprule
-Item & Implementation & Time & Image \\
+Item & Implementation & Time & $\Delta$ & Image \\
 \midrule
-Baseline & single pass, as captured & $262.7\ms$ & --- \\
-R1 & split traversal (48\,B/px hit record) + shading pass & $223.4\ms$ & $1.12$ / $3.6\%$ \\
-R2 & shadow budget, per-ray bound, horizon test (monolith) & $-26.3\ms$ & $0.24$ / $0.7\%$ \\
-R3 & ring gate, factor $0.5$, on top of R1 & $-9.4\ms$ & $+0.06$ / $+0.2\%$ \\
-R4 & reflection lobe below the skip weight & inert & --- \\
-R5 & specialised modules, selected per frame & $\approx1\%$ & $3\%$ \\
+Baseline & single pass, as captured & $262.7\ms$ & --- & --- \\
+R1 & split traversal (48\,B/px hit record) + shading pass & $223.4\ms$ & $-39.3\ms$ ($-15.0\%$) & $1.12$ / $3.6\%$ \\
+R2 & shadow budget, per-ray bound, horizon test (monolith) & --- & $-26.3\ms$ ($-10.0\%$) & $0.24$ / $0.7\%$ \\
+R3 & ring gate, factor $0.5$, on top of R1 & --- & $-9.4\ms$ ($-4.2\%$) & $+0.06$ / $+0.2\%$ \\
+R4 & reflection lobe below the skip weight & --- & inert & --- \\
+R5 & specialised modules, selected per frame & --- & $\approx1\%$ & $3\%$ \\
+\midrule
+Combined & R1--R5 branch & $216.3\ms$ & $-46.4\ms$ ($-17.7\%$) & --- \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-Three findings from the implementation contradict the expectations in
+Five findings from the implementation contradict or qualify the expectations in
 \cref{sec:recs} and are worth recording:
 
 \begin{enumerate}[leftmargin=1.4em]
@@ -1517,12 +1627,24 @@ Three findings from the implementation contradict the expectations in
       over every hit pixel, and those dominate once the march is cheaper. The
       split is nevertheless kept: it is the only change that raises occupancy,
       and it makes the remaining march cost visible per pass.
+\item \textbf{R2 is a $10\%$ win on the monolith, not the predicted
+      $20$--$35\%$.} The shadow budget, per-ray bound and horizon test together
+      save $26.3\ms$ on the monolith, with a $0.24$ mean image difference. The
+      two shadow knobs' own deltas ($19.3\ms$ and $39.3\ms$) do not combine
+      additively, and the monolith A/B is the only measured R2 number.
 \item \textbf{R3 is a much smaller win in the split than in the monolith.}
       With the ring work already moved out of the traversal, the monolith's
       $15.7\%$ ring-gate win shrinks to $4.2\%$, and the gate at factor $1.0$
       changes $21\%$ of pixels by more than $8/255$ --- the ring's QEF move can
       exceed the pixel footprint even when the cell size does not. The shipped
       default is factor $0.5$, which keeps the change at the noise floor.
+\item \textbf{R4 is inert at this view and on the default path.} The lake sets
+      \code{reflectionStrength} to $1.0$, so its composed weight is $1.0$.
+      Beyond that, Schlick's Fresnel has a $0.02$ floor while the default skip
+      weight is $0.002$, so a Fresnel-composed layer can never drop below the
+      gate; only a \code{uniformReflection} layer with strength below $0.002$
+      would skip. The gate is still correct for that case, but it does not help
+      the demanding view.
 \item \textbf{R5 does not pay for its compile time here.} The scene selects the
       no-CSG variant, whose module is $2.4\%$ smaller, and the pass time moves
       by about $1\%$ --- inside noise --- while a cold start pays an extra
@@ -1534,37 +1656,45 @@ Three findings from the implementation contradict the expectations in
 The combined branch measures $216.3\ms$ against the $262.7\ms$ baseline, a
 $17.7\%$ reduction, with no validation errors and with the sky and terrain
 pixels matching the baseline (the lake differs only by wave-animation phase
-between runs of different frame rates).
+between runs of different frame rates). The per-item deltas are isolated A/B
+results from different builds and do not sum; the combined branch is the only
+end-to-end number. It is also only $7.1\ms$ better than R1 alone, less than R3's
+isolated $9.4\ms$ and far less than R2's monolith delta, so the later items
+overlap heavily with the split.
 
 %% ============================================================================
 \section{Prioritization and Implementation Roadmap}
 %% ============================================================================
 
-\Cref{tab:roadmap} orders the five recommendations.
+\Cref{tab:roadmap} repeats the five items with their pre-implementation
+predictions and measured results.
 
 \begin{table}[H]
 \centering
-\caption{Prioritized roadmap. ``Impact'' is the expected share of the octree
-pass; ``Conf.'' repeats the evidence class from \cref{tab:bottlenecks}.}
+\caption{Roadmap as executed. ``Predicted'' is the pre-implementation estimate
+of the share of the octree pass; ``Measured'' is the isolated result from
+\cref{sec:outcomes}. Status refers to the current engine tree.}
 \label{tab:roadmap}
 \small
-\begin{tabularx}{\textwidth}{@{}c l X c c c@{}}
+\begin{tabularx}{\textwidth}{@{}c l X c c l@{}}
 \toprule
-Order & Item & Rationale & Impact & Risk & Effort \\
+Order & Item & Rationale & Predicted & Measured & Status \\
 \midrule
-1 & R1 split march/shading & only fix for the occupancy root cause & $30$--$50\%$ & M & 2--3 weeks \\
-2 & R2 shadow bounds & largest measured isolatable cost & $20$--$35\%$ & M & 3--5 days \\
-3 & R3 ring LOD gate & cheap, local, auditable & $10$--$25\%$ & L & 2--4 days \\
-4 & R4 water reflection gate & large per-pixel fan-out on $11.6\%$ of pixels & $5$--$10\%$ & M & 3--5 days \\
-5 & R5 shader specialization & compounding; compile-time win & indirect & M & 1--2 weeks \\
+1 & R1 split march/shading & occupancy root cause & $30$--$50\%$ & $-15.0\%$ & merged \\
+2 & R2 shadow bounds & largest isolatable cost & $20$--$35\%$ & $-10.0\%$ & merged \\
+3 & R3 ring LOD gate & cheap, local, auditable & $10$--$25\%$ & $-4.2\%$ & merged, factor $0.5$ \\
+4 & R4 water reflection gate & water reflection fan-out & $5$--$10\%$ & inert & merged, opt-in \\
+5 & R5 shader specialization & compile-time win & indirect & $\approx1\%$ & branch only \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-A sensible sequence is R3 (cheap and low-risk, and it produces the hit-record
-data R1 needs), then R2 (independent of R1 and immediately measurable), then R1
-(the structural change), then R4 and R5. R3 and R2 can be evaluated with the
-existing debug views and the CSV timings without new infrastructure.
+The branch followed the sequence R3, R2, R1, R4, R5; the measured interactions
+argue against reading that order as an additivity claim. R3's win shrinks from
+$15.7\%$ to $4.2\%$ once R1 moves the ring out of the traversal, and R4 is inert
+on this view. R1--R4 are in commit \texttt{672fd8af}; R5 was not merged. R3 and
+R2 could be evaluated with the existing debug views and the CSV timings without
+new infrastructure.
 
 %% ============================================================================
 \section{Limitations and Additional Profiling Requirements}
@@ -1588,9 +1718,11 @@ existing debug views and the CSV timings without new infrastructure.
       either RGP with instruction-fetch counters (needs the proprietary driver,
       which the brief forbids changing) or an offline RGA analysis of the ISA
       (RGA was not installed).
-\item \textbf{$\pm7\%$ run-to-run noise.} Effects smaller than that are reported
-      as not resolved. The noise comes from the shared CPU/GPU power budget on an
-      integrated part; longer runs and interleaved repetitions would tighten it.
+\item \textbf{$12.4\%$ peak-to-peak run-to-run noise in session A.} That is about
+      $\pm6\%$ around the median; effects smaller than that are reported as not
+      resolved. The capture session shared the machine with a build, so host
+      contention on this integrated part is the probable cause; the idle-machine
+      implementation session (C) held to about $\pm0.5\%$.
 \item \textbf{One GPU, one scene, one build.} The numbers are specific to the
       Renoir iGPU, the Main scene and the debug build. Relative shares should
       transfer to a discrete GPU; absolute times will not.
@@ -1605,7 +1737,7 @@ existing debug views and the CSV timings without new infrastructure.
 %% ============================================================================
 
 \paragraph{Why is the current rendering performance slow?} Because one
-full-screen fragment shader --- the octree SDF march --- takes $258\ms$ per frame,
+full-screen fragment shader --- the octree SDF march --- takes $244.5\ms$ per frame,
 $\approx 99\%$ of the total. It is slow not because it executes too many instructions
 but because it executes them in a serial, latency-exposed chain: a 256-VGPR
 allocation with spilling permits one wave per SIMD, and each march iteration
@@ -1618,7 +1750,7 @@ $\approx 99\%$ in the demanding one.
 
 \paragraph{Which passes consume the most GPU time?} The octree march
 ($244.5\ms$), then the post-process ($0.90\ms$), the ImGui overlay ($0.90\ms$)
-and the sky ($0.34\ms$).
+and the sky ($0.33\ms$).
 
 \paragraph{What is the actual cost of octree traversal?} The traversal plus hit
 resolution measures $110.1\ms$ (the march-only debug view). The loop executes
@@ -1630,9 +1762,10 @@ count.
 \paragraph{Are SDF samples and normals evaluated redundantly?} The $8$-corner
 load is shared between value and gradient, the QEF/material work is cached per
 revision and the displaced normal is reused at shading --- all shipped and
-verified. The one clear remaining redundancy is the fine ring descent at a coarse
-hit, which resolves sub-pixel material detail after the march has already
-accepted a $30\,$m cell.
+verified. The one clear remaining redundancy was the fine ring descent at a
+coarse hit, which resolves sub-pixel material detail after the march has already
+accepted a $30\,$m cell; R3 gates it and saves $4$--$16\%$ depending on whether
+the ring is still in the traversal (\cref{sec:outcomes}).
 
 \paragraph{Is memory access or shader execution the dominant cost?} Memory
 \emph{latency} is dominant, not bandwidth and not instruction throughput. The
@@ -1642,7 +1775,8 @@ the register spills add more dependent memory traffic to the same chain.
 
 \paragraph{What additional cost do water and shadows introduce?} Shadows are
 measured: $77.0\ms$, $31.5\%$ of the pass. Water is bounded: $11.6\%$ of the
-pixels, each able to trigger up to four traversals and two shaded hits; its pass
+pixels, each able to trigger up to six octree marches (primary, surface shadow,
+refraction, bed shadow, reflection, reflection shadow); its pass
 share is estimated at $5$--$20\%$ and needs the draw-split experiment to pin
 down.
 
@@ -1660,11 +1794,15 @@ optimizations regressed in this measurement. The notable \emph{trade} is
 produced a $1.75\,$MB, 334k-instruction shader that cannot fit an instruction
 cache --- a plausible contributor to the fetch side of the latency problem.
 
-\paragraph{What are the three to five most promising improvements?} (1) Split the
-march from the shading to restore occupancy (R1). (2) Bound the shadow march
-without changing its LOD contract (R2). (3) Gate the hit-time ring on the
-march's footprint LOD (R3). (4) Skip the water reflection lobe where its weight
-is negligible (R4). (5) Specialize the shader variants (R5).
+\paragraph{What are the three to five most promising improvements?} They were
+implemented, not just proposed: (1) split the march from the shading to restore
+occupancy (R1, $-15.0\%$); (2) bound the shadow march without changing its LOD
+contract (R2, $-10.0\%$); (3) gate the hit-time ring on the march's footprint LOD
+(R3, $-4.2\%$ on top of R1); (4) skip the water reflection lobe where its weight
+is negligible (R4, inert in this view); (5) specialize the shader variants (R5,
+$\approx1\%$). The combined branch measures $216.3\ms$ against $262.7\ms$
+($-17.7\%$, \cref{sec:outcomes}). The per-item deltas are isolated A/B results
+and do not add; the combined number is the end-to-end outcome.
 
 %% ============================================================================
 \appendix
@@ -1689,8 +1827,9 @@ cd bin
 VULKAN_MAIN_SCENE=1 VULKAN_CAMERA="-1200,2600,-1200,-135,-27,0" \
 VULKAN_CAMERA_PATH=static \
 LD_PRELOAD=$PWD/../librdtrigger.so RDT_MARKER=/tmp/go \
-RDT_TEMPLATE=docs/renderdoc/raymarching_capture \
-$RENDERDOC/bin/renderdoccmd capture -w ./app --local &
+RDT_TEMPLATE=../docs/renderdoc/raymarching_capture \
+$RENDERDOC/bin/renderdoccmd capture \
+    -c ../docs/renderdoc/raymarching_capture -w ./app --local &
 # wait for "SDF raymarch table:" in the output plus 8 s of settling, then:
 touch /tmp/go
 
@@ -1734,7 +1873,7 @@ described in \cref{sec:instrument}; it is not part of the tree.
 \toprule
 Path & Content \\
 \midrule
-\code{docs/renderdoc/raymarching_capture.rdc} & primary capture, analysed pose (967\,MB) \\
+\code{docs/renderdoc/raymarching_capture.rdc} & primary capture, analysed pose (967\,MB); not committed because of its size, recreate with step 3 \\
 \code{data/measured/pose_comparison.json} & octree timings of the authored wide pose (secondary view; its capture was not retained) \\
 \code{data/actions.json} & full event list with flags, dimensions and outputs \\
 \code{data/draws.json} & per-draw pipeline, viewport, attachments and shader bindings \\
@@ -1742,14 +1881,18 @@ Path & Content \\
 \code{data/gpu_counters.json} & counter availability probe (all generic counters zero, \code{GPUDuration} unsupported) \\
 \code{data/octree_*.json} & octree draw bindings, pipeline state, event and shader identity \\
 \code{data/octree_raymarch_fragment.spvasm} & 25{,}023-line SPIR-V disassembly of the march shader \\
-\code{data/rep_*.csv} & per-frame GPU timestamps of every repeated measurement run \\
+\code{data/timing_*.csv} & per-frame GPU timestamp dumps of every session-A/B configuration \\
+\code{data/rep_*.csv} & per-frame GPU timestamps of the repeated session-A runs \\
+\code{data/view_*.png}, \code{data/shot_*.png} & raw debug-view and capture-reconstruction images \\
 \code{data/measured/*} & decoded per-pixel statistics, plot data, coverage mask \\
-\code{data/run_*.log}, \code{data/capture_*.log} & engine and capture logs for every run (validation output included) \\
 \code{figures/} & the figures reproduced in this report \\
 \code{figures/supplementary/} & additional capture reconstructions and debug views retained as evidence but not reproduced \\
 \bottomrule
 \end{tabularx}
 \end{table}
+
+The session-C raw logs from the R1--R5 branch are not archived; only the
+medians quoted in \cref{tab:outcomes} are retained in this report.
 
 \subsection{The ACO statistics block as reported by RADV}
 
