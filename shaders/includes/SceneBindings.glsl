@@ -69,6 +69,15 @@ MaterialNamed materialNamed(Material m) {
     n.displacementPatternAxis = m.patternOrientationParams.xyz;
     n.displacementPatternAxisMode = int(m.patternOrientationParams.w + 0.5);
     n.displacementPatternCaps = m.patternOptionsParams.x > 0.5;
+    n.displacementPatternTarget = int(m.patternBlendParams.x + 0.5);
+    n.displacementPatternBlend = m.patternBlendParams.y;
+    n.displacementPatternBlendEasing = m.patternBlendParams.z;
+    n.displacementPatternBlendRamp = m.patternBlendParams.w;
+    n.displacementPatternBlendRampOffset = m.patternOptionsParams.y;
+    n.displacementPatternBlendRampLength = m.patternOptionsParams.z;
+    n.displacementPatternTargetRadius = m.patternTargetShapeParams.x;
+    n.displacementPatternTargetHeight = m.patternTargetShapeParams.y;
+    n.displacementPatternTargetTopRadius = m.patternTargetShapeParams.z;
     return n;
 }
 

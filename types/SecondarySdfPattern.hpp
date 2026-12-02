@@ -5,8 +5,9 @@
 // shaders/includes/octree/DisplacementField.glsl; keep the two lists in sync.
 //
 // Types 1..4 are mask patterns (scales / noise), 5..9 are the five Platonic
-// solids, and 10..12 are the shared geometric-primitive patterns introduced
-// with the sphere/cone/cylinder extension.
+// solids, 10..12 are the shared geometric-primitive patterns introduced with
+// the sphere/cone/cylinder extension, and 13 is the stellated icosahedron
+// reused from StarIcosahedronDistanceFunction.
 namespace secondary_sdf {
 
 inline constexpr int kTexture = 0;
@@ -22,7 +23,8 @@ inline constexpr int kIcosahedron = 9;
 inline constexpr int kSphere = 10;
 inline constexpr int kCone = 11;
 inline constexpr int kCylinder = 12;
-inline constexpr int kCount = 13;
+inline constexpr int kStarIcosahedron = 13;
+inline constexpr int kCount = 14;
 
 inline constexpr const char* kNames[kCount] = {
     "Texture",
@@ -35,6 +37,27 @@ inline constexpr const char* kNames[kCount] = {
     "Octahedron",
     "Dodecahedron",
     "Icosahedron",
+    "Sphere",
+    "Cone",
+    "Cylinder",
+    "Stellated Icosahedron"};
+
+// Destination choices for the smooth primitive-to-primitive blend. Index 0 is
+// "no blend"; the remaining entries are the solid shapes that share the local
+// frame and signed-field path. Masks cannot be blend destinations.
+inline constexpr int kBlendTargetIds[] = {
+    0, kTetrahedron, kCube, kOctahedron, kDodecahedron,
+    kIcosahedron, kStarIcosahedron, kSphere, kCone, kCylinder};
+inline constexpr int kBlendTargetCount =
+    static_cast<int>(sizeof(kBlendTargetIds) / sizeof(kBlendTargetIds[0]));
+inline constexpr const char* kBlendTargetNames[kBlendTargetCount] = {
+    "None",
+    "Tetrahedron",
+    "Cube",
+    "Octahedron",
+    "Dodecahedron",
+    "Icosahedron",
+    "Stellated Icosahedron",
     "Sphere",
     "Cone",
     "Cylinder"};
@@ -52,8 +75,31 @@ inline bool isPrimitive(int type) {
     return type >= kSphere && type <= kCylinder;
 }
 
+inline bool isStar(int type) {
+    return type == kStarIcosahedron;
+}
+
+// Any shape with a signed solid field in the shared local frame. This is the
+// set that can participate in smooth primitive-to-primitive blending.
+inline bool isSolid(int type) {
+    return type >= kTetrahedron && type <= kStarIcosahedron;
+}
+
 inline bool isGeometric(int type) {
     return type >= kTetrahedron && type < kCount;
+}
+
+// Map a blend-destination combo index (0 = None) to a pattern id.
+inline int blendTargetFromIndex(int index) {
+    return (index >= 0 && index < kBlendTargetCount)
+        ? kBlendTargetIds[index] : 0;
+}
+
+inline int blendTargetIndex(int type) {
+    for (int i = 0; i < kBlendTargetCount; ++i) {
+        if (kBlendTargetIds[i] == type) return i;
+    }
+    return 0;
 }
 
 } // namespace secondary_sdf

@@ -97,6 +97,21 @@ struct BrushEntry {
     int secondarySdfAxisMode = 0;
     bool secondarySdfCaps = true;
 
+    // Smooth solid-to-solid blend. `secondarySdfType` is the source; the
+    // target is another solid shape id (0 = disabled). Blend 0 = source,
+    // 1 = target. Target dimensions follow the same world-unit convention as
+    // the source primitive controls; Platonic/stellated targets use the
+    // target radius as their circumradius.
+    int secondarySdfTargetType = 0;
+    float secondarySdfBlend = 0.0f;
+    float secondarySdfBlendEasing = 1.0f;
+    float secondarySdfBlendRamp = 0.0f;
+    float secondarySdfBlendRampOffset = 0.0f;
+    float secondarySdfBlendRampLength = 0.0f;
+    float secondarySdfTargetRadius = 8.0f;
+    float secondarySdfTargetHeight = 16.0f;
+    float secondarySdfTargetTopRadius = 0.0f;
+
     // Rendering opacity (0 = fully transparent, 1 = fully opaque)
     float opacity = 0.5f;
     // Per-vertex HSV tint (H=0..360, S=0..1, V=0..1)

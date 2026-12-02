@@ -62,6 +62,16 @@ struct MaterialNamed {
     vec3 displacementPatternAxis;
     int displacementPatternAxisMode;
     bool displacementPatternCaps;
+    // Smooth solid-to-solid blend (source = displacementPattern).
+    int displacementPatternTarget;
+    float displacementPatternBlend;
+    float displacementPatternBlendEasing;
+    float displacementPatternBlendRamp;
+    float displacementPatternBlendRampOffset;
+    float displacementPatternBlendRampLength;
+    float displacementPatternTargetRadius;
+    float displacementPatternTargetHeight;
+    float displacementPatternTargetTopRadius;
 };
 
 #endif // MATERIAL_NAMED_GLSL

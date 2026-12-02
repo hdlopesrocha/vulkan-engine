@@ -101,8 +101,8 @@ struct MaterialProperties {
     // by the brush segment velocity. 0 = texture path, 1 = triangular scales,
     // 2 = hexagonal scales, 3 = animated Perlin, 4 = animated Voronoi,
     // 5..9 = tetrahedron/cube/octahedron/dodecahedron/icosahedron reliefs,
-    // 10..12 = sphere/cone/cylinder primitives. The pattern is never stored in
-    // the octree.
+    // 10..12 = sphere/cone/cylinder primitives, 13 = stellated icosahedron.
+    // The pattern is never stored in the octree.
     int displacementPattern = 0;
     // How the pattern combines with the primary octree SDF. Displace keeps the
     // signed-height behavior; Union/Intersection/Subtraction evaluate the
@@ -133,6 +133,29 @@ struct MaterialProperties {
     // Capped finite cylinder ends. The displacement mask and CSG field share
     // the same lateral distance; capped cylinders are closed solids.
     bool displacementPatternCaps = true;
+    // ── Smooth solid-to-solid blending ────────────────────────────────────
+    // The source is `displacementPattern`; the destination is a solid shape
+    // id (0 = no blend, 5..13 = Platonic/stellated/primitives). Both shapes
+    // are evaluated in the same local cell frame and their conservative
+    // world-space signed fields are mixed. `blend` 0 = source, 1 = target.
+    int displacementPatternTarget = 0;
+    float displacementPatternBlend = 0.0f;
+    // 0 = linear blend; 1 = smoothstep ease. Intermediate values interpolate
+    // between the two curves, so the 0/0.25/0.5/0.75/1 endpoints stay fixed.
+    float displacementPatternBlendEasing = 1.0f;
+    // Optional spatial ramp along the pattern axis. The ramp is added to the
+    // base blend over `rampLength` world units starting at `rampOffset`.
+    float displacementPatternBlendRamp = 0.0f;
+    float displacementPatternBlendRampOffset = 0.0f;
+    float displacementPatternBlendRampLength = 0.0f; // 0 = one repeat cell
+    // Destination dimensions. For primitives these are world radius/height/
+    // top radius. For Platonic/stellated shapes the radius is the world-space
+    // circumradius; height/top are ignored. The GPU clamps the target to fit
+    // one repeat cell without a neighbour search.
+    float displacementPatternTargetRadius = 8.0f;
+    float displacementPatternTargetHeight = 16.0f;
+    float displacementPatternTargetTopRadius = 0.0f;
+
     // Pattern 4 (Voronoi) in the CSG modes (Union/Intersection/Subtraction)
     // selects the live 3D cell field: the shader evaluates animated jittered
     // cells, the cells are solid and the borders are the carved gaps. The

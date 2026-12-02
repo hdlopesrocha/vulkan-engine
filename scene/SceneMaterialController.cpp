@@ -36,6 +36,15 @@ void SceneMaterialController::configurePatterns(bool musicScene) {
         mat.displacementPatternAxis = glm::vec3(0.0f, 1.0f, 0.0f);
         mat.displacementPatternAxisMode = 0;
         mat.displacementPatternCaps = true;
+        mat.displacementPatternTarget = 0;
+        mat.displacementPatternBlend = 0.0f;
+        mat.displacementPatternBlendEasing = 1.0f;
+        mat.displacementPatternBlendRamp = 0.0f;
+        mat.displacementPatternBlendRampOffset = 0.0f;
+        mat.displacementPatternBlendRampLength = 0.0f;
+        mat.displacementPatternTargetRadius = mat.displacementPatternRadius;
+        mat.displacementPatternTargetHeight = mat.displacementPatternHeight;
+        mat.displacementPatternTargetTopRadius = mat.displacementPatternTopRadius;
         mat.reflectionStrength = 0.05f;
         if (musicScene) {
             // Horizontal capsules: the secondary SDF axis follows the capsule

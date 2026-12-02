@@ -187,6 +187,8 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount) {
         setPattern(53u, secondary_sdf::kSphere, "sphere");
         setPattern(54u, secondary_sdf::kCone, "cone");
         setPattern(55u, secondary_sdf::kCylinder, "cylinder");
+        setPattern(56u, secondary_sdf::kStarIcosahedron,
+                   "stellated icosahedron");
     }
 
     // The rock biome seam layers must displace like the rock sources they
