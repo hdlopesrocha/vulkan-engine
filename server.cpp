@@ -1,10 +1,15 @@
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <string>
 #include <thread>
+#include <unistd.h>
+#include <vector>
 
 #include "server/ChunkIds.hpp"
 #include "server/ChunkMesh.hpp"
@@ -43,6 +48,55 @@ bool parseGenerateArg(int argc, char** argv) {
         if (a == "--generate") return true;
     }
     return false;
+}
+
+// --vulkan: delegate to the full Vulkan engine (bin/app) in agent-server mode.
+// The CPU-only server keeps working for export/chunk streaming; this mode is
+// for when the server must also render frames (GET /render) and drive the
+// camera/brush/layers. The app owns the GPU and the render thread, so it is
+// the only process that can provide those endpoints.
+bool parseVulkanArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--vulkan" || a == "--render" || a == "--gpu") return true;
+    }
+    return false;
+}
+
+int runVulkanServer(uint16_t port, const std::string& scenePath, bool forceGenerate) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path self = fs::read_symlink("/proc/self/exe", ec);
+    fs::path app = ec ? fs::path() : self.parent_path() / "app";
+    if (app.empty() || !fs::exists(app, ec)) {
+        std::cerr << "server: --vulkan requires the Vulkan app next to this binary ("
+                  << app.string() << "); build it with `make` or `make debug` first\n";
+        return 1;
+    }
+    // --generate maps to the app's procedural Main scene; an explicit --scene
+    // takes precedence (the app applies VULKAN_SCENE before its env defaults).
+    if (forceGenerate && scenePath.empty() && !std::getenv("VULKAN_MAIN_SCENE"))
+        setenv("VULKAN_MAIN_SCENE", "1", 0);
+
+    std::vector<std::string> args;
+    args.push_back(app.string());
+    args.push_back("--serve=" + std::to_string(port));
+    args.push_back("--headless");
+    args.push_back("--local");
+    if (!scenePath.empty()) {
+        args.push_back("--scene");
+        args.push_back(scenePath);
+    }
+    std::vector<char*> execArgs;
+    execArgs.reserve(args.size() + 1);
+    for (std::string& arg : args) execArgs.push_back(arg.data());
+    execArgs.push_back(nullptr);
+
+    std::cout << "server: --vulkan: handing over to " << app.string()
+              << " (agent API on http://localhost:" << port << "/, /render)" << std::endl;
+    execv(app.c_str(), execArgs.data());
+    std::cerr << "server: execv failed: " << std::strerror(errno) << "\n";
+    return 1;
 }
 
 // --export-glb <path> / --export-blend <path>: same exporter, the extension
@@ -92,6 +146,15 @@ int main(int argc, char** argv) {
     const std::string exportGlb = parseExportArg(argc, argv);
     const bool exportMode = !exportGlb.empty();
     const bool forceGenerate = parseGenerateArg(argc, argv);
+    const bool vulkanMode = parseVulkanArg(argc, argv);
+
+    if (vulkanMode) {
+        if (exportMode) {
+            std::cerr << "server: --vulkan cannot be combined with --export-glb/--export-blend\n";
+            return 1;
+        }
+        return runVulkanServer(port, sceneArg, forceGenerate);
+    }
 
     LocalScene mainScene;
     // The server class owns the transport + providers; the handlers below feed

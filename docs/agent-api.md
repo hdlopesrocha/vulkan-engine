@@ -1,0 +1,247 @@
+# Agent control API
+
+The engine can run as a headless **Vulkan** host and be driven by an external
+agent (an LLM tool, a script, or any WebSocket client). The same web server
+that streams the octree chunk ladder to the bundled viewer exposes:
+
+| Transport | Endpoint | Purpose |
+|-----------|----------|---------|
+| HTTP GET | `/health` | liveness + chunk/agent counters |
+| HTTP GET | `/state` | JSON snapshot of the scene, camera, layers and brush |
+| HTTP GET | `/render` | one captured Vulkan frame as PNG/JPEG |
+| WebSocket | `/ws` | binary chunk protocol **and** JSON text commands |
+| HTTP GET | `/textures/...` | the scene texture tree |
+
+The agent API is hosted by the **application** process (`bin/app`), because that
+is the process that owns Vulkan, the scene and the render thread. `bin/server`
+stays the CPU-only chunk/export server; its `/render` reports `503` because it
+has no GPU path. For the server workflow that needs rendering, use its handover
+flag:
+
+```bash
+# CPU-only chunk/export server (no GPU):
+./bin/server --generate
+
+# Hand over to bin/app (the full Vulkan engine) and serve /render + JSON:
+./bin/server --vulkan --port 8090 [--scene scenes/foo.scene] [--generate]
+```
+
+`--vulkan` is a thin `execv` handover to `bin/app --serve=<port> --headless
+--local`; the app must be next to `bin/server` (built by `make`, `make debug`,
+or `make serve-debug`).
+
+## Starting the Vulkan server
+
+```bash
+# Debug build + hidden window/UI + scene server on :8090
+make serve-debug
+
+# Release build (user-facing; same behavior)
+make serve
+
+# Pick a port:
+VULKAN_SERVE_PORT=8091 make serve-debug
+```
+
+Equivalent manual invocation (from the repository root, CWD matters for
+`bin/` resources):
+
+```bash
+cd bin
+VULKAN_HIDE_WINDOW=1 VULKAN_HIDE_UI=1 VULKAN_SERVE=1 \
+  ./app --serve --headless --local
+```
+
+`--serve[=PORT]` enables the scene server and the agent API;
+`--headless` sets `VULKAN_HIDE_WINDOW=1` + `VULKAN_HIDE_UI=1`. Start with a
+scene to avoid an empty world:
+
+```bash
+./app --serve --headless --local --scene scenes/my-world.scene
+# or the procedural demo scenes:
+VULKAN_MAIN_SCENE=1 ./app --serve --headless --local
+VULKAN_TEST_SCENE=1 ./app --serve --headless --local
+```
+
+The app still needs a working display server (GLFW creates a hidden window and
+a real swapchain). The CPU-only `bin/server` is the option for machines without
+a GPU/display.
+
+## Capture a frame
+
+```bash
+# wget/curl can consume it directly:
+wget -O frame.png http://localhost:8090/render
+curl -s 'http://localhost:8090/render?format=jpg' -o frame.jpg
+
+# Optional camera override + JPEG (smaller, good for vision models):
+curl -s 'http://localhost:8090/render?format=jpg&pos=900,1200,1800&target=0,0,0&fov=55' \
+     -o frame.jpg
+```
+
+Query parameters:
+
+| Key | Meaning |
+|-----|---------|
+| `format=png\|jpg\|jpeg` | output encoding (default `png`) |
+| `pos=x,y,z` | camera position override |
+| `quat=x,y,z,w` | camera orientation override |
+| `target=x,y,z` | look-at target (overrides `quat`; camera stays at `pos`) |
+| `up=x,y,z` | up hint for `target` (default `0,1,0`) |
+| `fov=<degrees>` | vertical FOV, clamped to 10–150 |
+| `ui=0\|1` | include ImGui in the capture; default `0` gives a clean scene |
+| `width`,`height` | accepted as hints; captures are at the native swapchain size |
+
+The response carries `X-Render-Width` and `X-Render-Height`. Captures are
+synchronous: the HTTP request completes when the rendered frame has been read
+back and encoded. The render thread is blocked only for that readback and
+encoding step.
+
+## WebSocket JSON
+
+Connect to `ws://localhost:8090/ws`, send **text** frames containing one JSON
+object per command, and read one JSON object per command. `id` is echoed if
+present, so a client can pipeline requests.
+
+```json
+{"id": 7, "cmd": "camera.lookAt", "position": [900, 1200, 1800], "target": [0, 0, 0], "fov": 55}
+```
+
+Every response has `ok`. Errors look like:
+
+```json
+{"ok": false, "error": "target layer does not exist"}
+```
+
+All scene mutations are queued onto the render thread, so a command's response
+means the edit has been applied. Brush applies are deferred to the end of the
+current frame (after present); the response is sent once the octree edit is
+complete and the next frame can render it.
+
+### Camera
+
+| Command | Fields |
+|---------|--------|
+| `camera.get` | — |
+| `camera.set` | `position`/`pos`, `orientation`/`quat`, or `yaw`,`pitch`,`roll`; optional `fov` |
+| `camera.lookAt` | `target`, optional `position`, `up`, `fov` |
+| `camera.translate` | `delta:[x,y,z]` (world units) |
+| `camera.rotate` | `yaw`,`pitch`,`roll` (degrees) |
+| `camera.fov` | `fov` (vertical degrees) |
+
+Positions are world units. Orientations are `[x,y,z,w]` quaternions whose local
+`-Z` axis is the view forward direction. The default scene camera is usually
+hundreds of units above the terrain looking down.
+
+```json
+{"cmd": "camera.set", "position": [0, 300, 900], "target": [0, 0, 0]}
+```
+
+### Scene documents
+
+| Command | Fields | Notes |
+|---------|--------|-------|
+| `scene.info`, `state` | — | full state snapshot |
+| `scene.list` | — | open tabs |
+| `scene.types` | — | registered procedural types (`main`, `open-world`, `test`, `music`, …) |
+| `scene.switch` | `index` | deferred tab switch |
+| `scene.close` | `index` | closes a tab (never the last one) |
+| `scene.load` | `path` | loads a `.scene` file; content builds asynchronously |
+| `scene.generate` | `type`, optional `shape`, `keepCamera` | regenerates the active tab |
+| `scene.new` | `type`, optional `shape` | opens a new tab |
+| `scene.save` | `path` | saves the active local scene |
+
+`contentReady` / `contentLoading` in `/state` or `scene.info` report build
+progress. In-place `scene.load`/`scene.generate` rebuilds keep the transport and
+the WebSocket connection alive (only the chunk-id stream is reset); poll
+`scene.info` until `contentReady` is true. **Switching or closing a scene tab
+changes the `LocalScene` object and restarts the scene server**, so an agent
+must reconnect `/ws` and wait for `contentReady` before sending more commands.
+The server toggle and port belong to the running process (not to the scene
+document), so a loaded file can never move the agent API off the port it was
+started on; an explicit `--serve=PORT` / `VULKAN_SERVE_PORT` always wins.
+
+### Layers
+
+| Command | Fields |
+|---------|--------|
+| `layers.list` | — |
+| `layer.add` | `name`, `renderer` (`solid`, `water`, `video`) |
+| `layer.remove` | `id` |
+| `layer.setEnabled` | `id`, `enabled` |
+| `layer.rename` | `id`, `name` |
+| `layer.setRenderer` | `id`, `renderer` |
+
+Layer ids are stable for the lifetime of the scene and are what the commands
+take; `index` is the positional order. Disabling a layer frees its GPU meshes
+immediately; re-enabling or changing the renderer repopulates it progressively.
+
+### Brush
+
+| Command | Fields |
+|---------|--------|
+| `brush.list` | — |
+| `brush.add` | any brush fields; appends a new entry and selects it |
+| `brush.select` | `index` |
+| `brush.set` | any brush fields on the selected entry |
+| `brush.apply` | — (stamps the selected entry at its current transform) |
+| `brush.stroke` | `from`, `to`, plus brush fields (swept stamp) |
+| `brush.undo` | `layer`, optional `group` |
+| `brush.clearHistory` | — |
+
+Brush fields accepted by `brush.add`/`brush.set`/`brush.stroke`:
+
+- `sdfType`: `0` sphere, `1` box, `2` capsule, `3` octahedron, `4` pyramid,
+  `5` torus, `6` cone, `7` cylinder, `8` tapered cylinder, `9` tapered
+  capsule, `10` SVG extrusion, `11` tetrahedron
+- `mode`: `add`, `remove`, `paint` (or `brushMode`: `0/1/2`)
+- `layer`: target layer id (default `0`)
+- `material` / `materialIndex`
+- `position` / `translate` `[x,y,z]`
+- `scale`: number or `[x,y,z]`; `radius` sets a uniform sphere radius
+- `minSize` (octree sampling size), `opacity`, `hsv:[h,s,v]`
+- `sweepMode` for `brush.apply` (uses `previousPosition`)
+- `yaw`, `pitch`, `roll` or a quaternion in `orientation`
+- `useInterpolation` + `interpolationFactor`
+- `useEffect`, `effectType` (`0..3` Perlin/Voronoi/Sine variants),
+  `effectAmplitude`, `effectFrequency`, `effectThreshold`, `effectCellSize`
+- `useSecondarySdf`, `secondarySdfType`, `secondarySdfDisplacement`,
+  `secondarySdfRepeat`
+
+Example — stamp a yellow swept sphere across the opaque layer:
+
+```json
+{"cmd": "brush.stroke", "from": [-90, 0, 0], "to": [90, 0, 0],
+ "radius": 26, "minSize": 8, "mode": "add", "layer": 0,
+ "material": 0, "hsv": [30, 0.6, 0.8]}
+```
+
+Use the scene's world coordinates: camera positions and brush stamps share the
+same space, so the easiest way to place a stroke is to query `state`, look at a
+captured frame, and then aim the camera/brush at visible terrain.
+
+### Render over WebSocket
+
+```json
+{"cmd": "render", "format": "png", "ui": false,
+ "camera": {"position": [0, 300, 900], "target": [0, 0, 0], "fov": 55}}
+```
+
+The response contains `width`, `height`, `mime`, and `image_base64`. For large
+frames `/render` over HTTP is usually cheaper (no base64 expansion).
+
+## Minimal client
+
+`scripts/agent_client.py` is a dependency-free example:
+
+```bash
+python3 scripts/agent_client.py state
+python3 scripts/agent_client.py render /tmp/frame.png --pos 900,1200,1800 --target 0,0,0
+python3 scripts/agent_client.py cmd '{"cmd":"layer.setEnabled","id":1,"enabled":false}'
+```
+
+## Security
+
+The server binds all interfaces (`0.0.0.0`) and has **no authentication**:
+anyone who can reach the port can edit the scene and write files via
+`scene.save`. Run it on a trusted network or behind a firewall/tunnel.

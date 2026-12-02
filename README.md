@@ -30,8 +30,10 @@ make debug
 # Release build (O3 optimizations, ImGui enabled)
 make -j8 all
 
-# Headless server (no Vulkan/UI linkage)
+# Headless CPU-only server (chunk streaming / Blender export, no Vulkan/UI linkage)
 make server
+# Same launcher, but hands over to bin/app for Vulkan rendering + the agent API:
+bin/server --vulkan --port 8090 [--scene scenes/foo.scene]
 ```
 
 Compiled shaders are placed in `bin/shaders/`, the application binary in `bin/app`, and resources are expected relative to `bin/`.
@@ -42,6 +44,33 @@ Compiled shaders are placed in `bin/shaders/`, the application binary in `bin/ap
 make run        # Release build + run
 make run-debug  # Debug build + run
 ```
+
+### Agent / remote-control server
+
+The engine can run as a headless Vulkan host and expose its live scene to an
+external agent over HTTP + WebSockets:
+
+```sh
+make serve-debug                 # debug build; :8090 by default
+make serve                       # release build
+VULKAN_SERVE_PORT=8091 make serve-debug
+```
+
+An agent can then download rendered frames and drive the camera, brush, layers
+and scene documents without any UI:
+
+```sh
+wget -O frame.png http://localhost:8090/render
+curl -s 'http://localhost:8090/render?format=jpg&pos=900,1200,1800&target=0,0,0' -o frame.jpg
+python3 scripts/agent_client.py state
+python3 scripts/agent_client.py cmd '{"cmd":"camera.lookAt","target":[0,0,0]}'
+python3 scripts/agent_client.py cmd '{"cmd":"brush.stroke","from":[-90,0,0],"to":[90,0,0],"radius":26}'
+```
+
+`/state` returns the scene/camera/layers/brush snapshot, `/render` captures the
+real Vulkan frame on demand (PNG or JPEG, optional camera override), and the
+`/ws` WebSocket accepts JSON text commands alongside the existing binary chunk
+stream. See [docs/agent-api.md](docs/agent-api.md) for the full protocol.
 
 ### Validation
 
@@ -292,8 +321,9 @@ The octree in `space/` is the central data structure for scene management. Each 
 
 | Path | Description |
 |------|-------------|
-| `MyApp.cpp` | Entry point (`MyApp` extends `VulkanApp`) |
-| `server.cpp` | Headless server entry point |
+| `MyApp.cpp` | Entry point (`MyApp` extends `VulkanApp`), agent API wiring |
+| `server.cpp` | Headless server entry point (`--vulkan` hands over to `bin/app` for rendering + agent control) |
+| `server/` | HTTP/WebSocket transport, chunk streaming, binary chunk protocol, JSON agent API (`AgentApi`) — see `docs/agent-api.md` |
 | `vulkan/` | Vulkan setup, resource management, renderers |
 | `vulkan/renderer/` | Renderers grouped by subsystem (`water/`, `solid/`, `sdf/`, `rt/`, `sky/`, `vegetation/`, `octree/`, `debug/`, `post/`, `indirect/`, `brush/`) plus scene infrastructure (SceneRenderer, descriptors, allocators, queues) at the root |
 | `vulkan/{core,resources,pipeline,sync,streaming}/` | Device/app core, GPU resources (buffers/textures/materials), pipeline helpers, submission tracking, streaming/uploads |

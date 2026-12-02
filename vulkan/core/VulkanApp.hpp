@@ -16,6 +16,7 @@
 #include <vulkan/vulkan.h>
 #include <array>
 #include <mutex>
+#include <condition_variable>
 #include <cstdint>
 #include <unordered_map>
 #include <unordered_set>
@@ -398,6 +399,29 @@ public:
         // screenshot.png (CWD-relative, i.e. bin/). Called from cleanup() after
         // deviceWaitIdle() guarantees the copy completed.
         void writeExitScreenshot();
+
+        // ── On-demand frame capture (agent GET /render) ───────────────────
+        // Queues a readback of the next rendered swapchain frame and blocks the
+        // caller until it is ready (or `timeoutMs` elapses). Safe from any
+        // non-render thread; concurrent callers serialize. The returned bytes
+        // are PNG or JPEG encoded at the swapchain's native size.
+        struct FrameCaptureParams {
+            std::string format = "png"; // "png" or "jpeg"
+            bool includeUi = false;     // record ImGui into the captured frame
+        };
+        bool captureFrameImage(const FrameCaptureParams& params,
+                               std::vector<uint8_t>& out,
+                               std::string& contentType,
+                               uint32_t& width, uint32_t& height,
+                               std::string& error,
+                               int timeoutMs = 15000);
+        // Render-thread queries used by the application's draw hook to hide
+        // the UI on an agent capture frame.
+        bool frameCaptureActive() const { return frameCaptureActive_; }
+        bool frameCaptureIncludesUi() const { return frameCaptureIncludeUi_; }
+        // Whether the swapchain can be copied to a host buffer (queried in
+        // createSwapchain). /render reports this in state.
+        bool supportsFrameCapture() const { return screenshotSupportsTransferSrc; }
         // Diagnostic hook invoked when a frame-slot fence wait or the frame
         // timeline wait exceeds a stall threshold (GPU ring hang signature).
         // MyApp uses it to dump partial per-pass query timestamps. Set before
@@ -835,7 +859,8 @@ public:
         // as screenshot.png. screenshotSupportsTransferSrc is queried from the
         // surface capabilities in createSwapchain().
         bool screenshotRequested = false;
-        bool screenshotSupportsTransferSrc = false;
+        // Queried once in createSwapchain; read by /state on a transport thread.
+        std::atomic<bool> screenshotSupportsTransferSrc{false};
         // Set once the capture frame's submission succeeded, so cleanup() never
         // reads an unfilled buffer from an aborted frame.
         bool screenshotCopySubmitted = false;
@@ -846,6 +871,44 @@ public:
         // different size than the buffer was allocated for.
         VkExtent2D screenshotExtent{};
         VkFormat screenshotFormat = VK_FORMAT_UNDEFINED;
+
+        // ── Agent frame capture ──────────────────────────────────────────────
+        // A web thread queues a capture (frameCapturePending_ + generation)
+        // and waits on frameCaptureCv_; the render thread picks it up right
+        // after update(), records the swapchain→buffer copy, and after present
+        // waits for that frame's fence and encodes the image. All mutable
+        // cross-thread state is guarded by frameCaptureMutex_.
+        void beginFrameCapture();
+        void finishFrameCapture(VkFence frameFence);
+        void failFrameCapture(uint64_t generation, const std::string& error);
+        void failFrameCaptureForCurrentFrame(const std::string& error);
+        void cancelFrameCapture(const std::string& error);
+
+        std::mutex frameCaptureRequestMutex_; // serializes captureFrameImage callers
+        std::mutex frameCaptureMutex_;
+        std::condition_variable frameCaptureCv_;
+        bool frameCapturePending_ = false;
+        uint64_t frameCaptureGeneration_ = 0;
+        uint64_t frameCaptureCompletedGeneration_ = 0;
+        std::string frameCaptureRequestedFormat_ = "png";
+        bool frameCaptureRequestedIncludeUi_ = false;
+        bool frameCaptureResultOk_ = false;
+        std::vector<uint8_t> frameCaptureResultBytes_;
+        std::string frameCaptureResultContentType_;
+        std::string frameCaptureResultError_;
+        uint32_t frameCaptureResultWidth_ = 0;
+        uint32_t frameCaptureResultHeight_ = 0;
+
+        // Render-thread-only state for the frame currently being recorded.
+        bool frameCaptureActive_ = false;
+        bool frameCaptureIncludeUi_ = false;
+        bool frameCaptureSubmitted_ = false;
+        uint64_t frameCaptureActiveGeneration_ = 0;
+        std::string frameCaptureFormat_ = "png";
+        Buffer frameCaptureBuffer_;
+        VkDeviceSize frameCaptureBufferSize_ = 0;
+        VkExtent2D frameCaptureExtent_{};
+        VkFormat frameCaptureSwapchainFormat_ = VK_FORMAT_UNDEFINED;
 
         // Exact VkBufferCreateInfo sizes (see getClampedWholeSizeRange).
         mutable std::mutex bufferSizeMutex_;

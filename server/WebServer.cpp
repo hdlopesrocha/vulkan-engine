@@ -10,7 +10,9 @@
 #include <cerrno>
 #include <chrono>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -55,6 +57,97 @@ std::string trim(const std::string& s) {
     while (a < b && (s[a]==' '||s[a]=='\t')) ++a;
     while (b > a && (s[b-1]==' '||s[b-1]=='\t'||s[b-1]=='\r')) --b;
     return s.substr(a, b - a);
+}
+
+std::string jsonEscape(const std::string& text) {
+    std::string out;
+    out.reserve(text.size() + 8);
+    for (const char c : text) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x",
+                                  static_cast<unsigned char>(c));
+                    out += buf;
+                } else {
+                    out.push_back(c);
+                }
+                break;
+        }
+    }
+    return out;
+}
+
+int hexValue(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+std::string percentDecode(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '%' && i + 2 < s.size()) {
+            const int hi = hexValue(s[i + 1]);
+            const int lo = hexValue(s[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                out.push_back(static_cast<char>((hi << 4) | lo));
+                i += 2;
+                continue;
+            }
+        }
+        out.push_back(s[i] == '+' ? ' ' : s[i]);
+    }
+    return out;
+}
+
+std::map<std::string, std::string> parseQueryString(const std::string& query) {
+    std::map<std::string, std::string> out;
+    size_t pos = 0;
+    while (pos <= query.size()) {
+        size_t amp = query.find('&', pos);
+        const std::string pair = query.substr(pos, amp == std::string::npos ? std::string::npos : amp - pos);
+        if (!pair.empty()) {
+            const size_t eq = pair.find('=');
+            const std::string key = percentDecode(eq == std::string::npos ? pair : pair.substr(0, eq));
+            const std::string value = eq == std::string::npos ? std::string() : percentDecode(pair.substr(eq + 1));
+            if (!key.empty()) out[key] = value;
+        }
+        if (amp == std::string::npos) break;
+        pos = amp + 1;
+    }
+    return out;
+}
+
+// Parses "x,y,z" (whitespace and extra separators tolerated) into `values`.
+bool parseFloatList(const std::string& text, float* values, size_t count) {
+    size_t start = std::string::npos;
+    size_t found = 0;
+    for (size_t i = 0; i <= text.size(); ++i) {
+        const char c = i < text.size() ? text[i] : ',';
+        if (c == ',' || c == ' ' || c == '\t') {
+            if (start != std::string::npos) {
+                if (found >= count) return false;
+                const std::string token = text.substr(start, i - start);
+                char* end = nullptr;
+                const double v = std::strtod(token.c_str(), &end);
+                if (!end || *end != '\0') return false;
+                values[found++] = static_cast<float>(v);
+                start = std::string::npos;
+            }
+        } else if (start == std::string::npos) {
+            start = i;
+        }
+    }
+    return found == count;
 }
 } // namespace
 
@@ -308,18 +401,22 @@ void WebServer::start() {
 }
 
 void WebServer::stop() {
-    if (!running_) return;
-    running_ = false;
+    if (!running_.exchange(false)) return;
     if (listenFd_ >= 0) {
         ::shutdown(listenFd_, SHUT_RDWR);
         ::close(listenFd_);
         listenFd_ = -1;
     }
+    // Wake blocked WebSocket readers. The client threads close their own fds
+    // and remove themselves from clients_; closing here would race with those
+    // closes (and a recycled fd could be closed twice).
+    {
+        std::lock_guard<std::mutex> l(clientsMutex_);
+        for (int fd : clients_) ::shutdown(fd, SHUT_RDWR);
+        clients_.clear();
+    }
     if (acceptThread_.joinable()) acceptThread_.join();
     if (flusherThread_.joinable()) flusherThread_.join();
-    std::lock_guard<std::mutex> l(clientsMutex_);
-    for (int fd : clients_) ::close(fd);
-    clients_.clear();
 }
 
 void WebServer::acceptLoop() {
@@ -331,7 +428,14 @@ void WebServer::acceptLoop() {
             if (running_) std::this_thread::sleep_for(std::chrono::milliseconds(50));
             continue;
         }
-        std::thread(&WebServer::clientThread, this, fd).detach();
+        if (!running_) {
+            ::close(fd);
+            break;
+        }
+        // The client thread owns a reference to the transport; SceneServer may
+        // be reset (scene reload) while the request is still being served.
+        auto self = shared_from_this();
+        std::thread([self, fd]() { self->clientThread(fd); }).detach();
     }
 }
 
@@ -447,9 +551,10 @@ bool WebServer::handleHttpOrWs(int fd) {
             headers[toLower(trim(line.substr(0, c)))] = trim(line.substr(c + 1));
         pos = nl + 2;
     }
-    // Strip query string.
-    size_t q = target.find('?');
-    std::string path = (q == std::string::npos) ? target : target.substr(0, q);
+    // Separate path from query string.
+    const size_t q = target.find('?');
+    const std::string path = (q == std::string::npos) ? target : target.substr(0, q);
+    const std::string query = (q == std::string::npos) ? std::string() : target.substr(q + 1);
 
     auto itUp = headers.find("upgrade");
     bool wantsWs = (itUp != headers.end() && toLower(itUp->second) == "websocket") &&
@@ -478,13 +583,31 @@ bool WebServer::handleHttpOrWs(int fd) {
         return true;
     }
 
+    if (method != "GET") {
+        std::string body = "method not allowed\n";
+        std::ostringstream rs;
+        rs << "HTTP/1.1 405 Method Not Allowed\r\n"
+           << "Content-Type: text/plain\r\n"
+           << "Content-Length: " << body.size() << "\r\n"
+           << "Connection: close\r\n\r\n";
+        sendAll(fd, rs.str());
+        sendAll(fd, body);
+        ::close(fd);
+        return true;
+    }
+    if (path == "/state") {
+        sendAgentState(fd);
+        return true;
+    }
+    if (path == "/render") {
+        sendAgentRender(fd, query);
+        return true;
+    }
+
     std::string body, ctype = "text/plain";
     int code = 200;
     std::string codeText = "OK";
-    if (method != "GET") {
-        code = 405; codeText = "Method Not Allowed";
-        body = "method not allowed\n";
-    } else if (path == "/" || path == "/index.html") {
+    if (path == "/" || path == "/index.html") {
         body = loadIndexHtml();
         ctype = "text/html; charset=utf-8";
         if (body.empty()) {
@@ -496,7 +619,9 @@ bool WebServer::handleHttpOrWs(int fd) {
         std::ostringstream ss;
         ss << "{\"status\":\"ok\",\"clients\":" << clientCount()
            << ",\"upserts\":" << upsertsSent() << ",\"deletes\":" << deletesSent()
-           << ",\"meshes\":" << meshesSent() << "}\n";
+           << ",\"meshes\":" << meshesSent()
+           << ",\"agent\":" << (hasAgentApi() ? "true" : "false")
+           << ",\"render\":" << (renderHandler_ ? "true" : "false") << "}\n";
         body = ss.str();
         ctype = "application/json";
     } else if (path == "/textures" || path == "/textures/") {
@@ -521,6 +646,8 @@ bool WebServer::handleHttpOrWs(int fd) {
     rs << "HTTP/1.1 " << code << " " << codeText << "\r\n"
        << "Content-Type: " << ctype << "\r\n"
        << "Content-Length: " << body.size() << "\r\n"
+       << "Cache-Control: no-store\r\n"
+       << "Access-Control-Allow-Origin: *\r\n"
        << "Connection: close\r\n\r\n";
     sendAll(fd, rs.str());
     sendAll(fd, body);
@@ -560,6 +687,191 @@ void WebServer::broadcastRaw(const std::vector<uint8_t>& gzipped, uint8_t opcode
         fds = clients_;
     }
     for (int fd : fds) sendRaw(fd, gzipped, opcode);
+}
+
+void WebServer::sendText(int fd, const std::string& text) {
+    std::lock_guard<std::mutex> l(sendMutex_);
+    uint8_t h[10];
+    size_t hlen = 0;
+    const size_t n = text.size();
+    h[0] = static_cast<uint8_t>(0x80 | 0x1); // FIN + text opcode
+    if (n < 126) {
+        h[1] = static_cast<uint8_t>(n);
+        hlen = 2;
+    } else if (n < 65536) {
+        h[1] = 126;
+        h[2] = static_cast<uint8_t>((n >> 8) & 0xFF);
+        h[3] = static_cast<uint8_t>(n & 0xFF);
+        hlen = 4;
+    } else {
+        h[1] = 127;
+        for (int i = 0; i < 8; ++i)
+            h[2 + i] = static_cast<uint8_t>((n >> (56 - 8 * i)) & 0xFF);
+        hlen = 10;
+    }
+    sendAll(fd, h, hlen);
+    if (n) sendAll(fd, text);
+}
+
+void WebServer::broadcastText(const std::string& json) {
+    std::vector<int> fds;
+    {
+        std::lock_guard<std::mutex> l(clientsMutex_);
+        fds = clients_;
+    }
+    for (int fd : fds) sendText(fd, json);
+}
+
+void WebServer::sendAgentState(int fd) {
+    std::string body;
+    int code = 200;
+    std::string codeText = "OK";
+    if (!textHandler_) {
+        code = 503;
+        codeText = "Service Unavailable";
+        body = "{\"ok\":false,\"error\":\"agent API unavailable (start the app with --serve or VULKAN_SERVE=1)\"}\n";
+    } else {
+        try {
+            body = textHandler_(std::string("{\"cmd\":\"state\"}"));
+        } catch (const std::exception& e) {
+            code = 500;
+            codeText = "Internal Server Error";
+            body = std::string("{\"ok\":false,\"error\":\"") + jsonEscape(e.what()) + "\"}\n";
+        }
+        if (body.empty()) body = "{\"ok\":false,\"error\":\"empty state\"}\n";
+    }
+    std::ostringstream rs;
+    rs << "HTTP/1.1 " << code << " " << codeText << "\r\n"
+       << "Content-Type: application/json\r\n"
+       << "Content-Length: " << body.size() << "\r\n"
+       << "Cache-Control: no-store\r\n"
+       << "Access-Control-Allow-Origin: *\r\n"
+       << "Connection: close\r\n\r\n";
+    sendAll(fd, rs.str());
+    sendAll(fd, body);
+    ::close(fd);
+}
+
+void WebServer::sendAgentRender(int fd, const std::string& query) {
+    auto sendError = [&](int code, const char* codeText, const std::string& message) {
+        const std::string body =
+            std::string("{\"ok\":false,\"error\":\"") + jsonEscape(message) + "\"}\n";
+        std::ostringstream rs;
+        rs << "HTTP/1.1 " << code << " " << codeText << "\r\n"
+           << "Content-Type: application/json\r\n"
+           << "Content-Length: " << body.size() << "\r\n"
+           << "Cache-Control: no-store\r\n"
+           << "Access-Control-Allow-Origin: *\r\n"
+           << "Connection: close\r\n\r\n";
+        sendAll(fd, rs.str());
+        sendAll(fd, body);
+        ::close(fd);
+    };
+
+    if (!renderHandler_) {
+        sendError(503, "Service Unavailable",
+                  "Vulkan frame capture unavailable on this server (bin/server is CPU-only; "
+                  "run bin/app with --serve or VULKAN_SERVE=1)");
+        return;
+    }
+
+    const std::map<std::string, std::string> q = parseQueryString(query);
+    AgentRenderRequest request;
+    auto get = [&](const char* key) -> const std::string* {
+        auto it = q.find(key);
+        return it == q.end() ? nullptr : &it->second;
+    };
+    if (const std::string* format = get("format")) {
+        std::string f = toLower(*format);
+        if (f == "jpg" || f == "jpeg") request.format = "jpeg";
+        else if (f == "png" || f.empty()) request.format = "png";
+        else {
+            sendError(400, "Bad Request", "format must be png, jpg or jpeg");
+            return;
+        }
+    }
+    if (const std::string* ui = get("ui")) {
+        request.includeUi = (*ui == "1" || *ui == "true" || *ui == "yes");
+    }
+    if (const std::string* pos = get("pos")) {
+        if (!parseFloatList(*pos, request.position, 3)) {
+            sendError(400, "Bad Request", "pos must be x,y,z");
+            return;
+        }
+        request.hasPosition = true;
+    }
+    if (const std::string* quat = get("quat")) {
+        if (!parseFloatList(*quat, request.orientation, 4)) {
+            sendError(400, "Bad Request", "quat must be x,y,z,w");
+            return;
+        }
+        request.hasOrientation = true;
+    }
+    if (const std::string* target = get("target")) {
+        if (!parseFloatList(*target, request.target, 3)) {
+            sendError(400, "Bad Request", "target must be x,y,z");
+            return;
+        }
+        request.hasTarget = true;
+    }
+    if (const std::string* up = get("up")) {
+        if (!parseFloatList(*up, request.up, 3)) {
+            sendError(400, "Bad Request", "up must be x,y,z");
+            return;
+        }
+        request.hasUp = true;
+    }
+    if (const std::string* fov = get("fov")) {
+        char* end = nullptr;
+        const double v = std::strtod(fov->c_str(), &end);
+        if (!end || *end != '\0') {
+            sendError(400, "Bad Request", "fov must be a number");
+            return;
+        }
+        request.fov = static_cast<float>(v);
+        request.hasFov = true;
+    }
+    if (const std::string* width = get("width")) {
+        request.width = static_cast<uint32_t>(std::strtoul(width->c_str(), nullptr, 10));
+    }
+    if (const std::string* height = get("height")) {
+        request.height = static_cast<uint32_t>(std::strtoul(height->c_str(), nullptr, 10));
+    }
+
+    AgentRenderResult result;
+    std::string error;
+    bool ok = false;
+    try {
+        ok = renderHandler_(request, result, error);
+    } catch (const std::exception& e) {
+        error = e.what();
+    } catch (...) {
+        error = "unknown render error";
+    }
+    if (!ok) {
+        sendError(500, "Internal Server Error", error.empty() ? "render failed" : error);
+        return;
+    }
+    if (result.bytes.empty()) {
+        sendError(500, "Internal Server Error", "render produced no bytes");
+        return;
+    }
+    if (result.contentType.empty()) {
+        result.contentType = request.format == "jpeg" ? "image/jpeg" : "image/png";
+    }
+    std::ostringstream rs;
+    rs << "HTTP/1.1 200 OK\r\n"
+       << "Content-Type: " << result.contentType << "\r\n"
+       << "Content-Length: " << result.bytes.size() << "\r\n"
+       << "Cache-Control: no-store\r\n"
+       << "X-Render-Width: " << result.width << "\r\n"
+       << "X-Render-Height: " << result.height << "\r\n"
+       << "Access-Control-Allow-Origin: *\r\n"
+       << "Connection: close\r\n\r\n";
+    sendAll(fd, rs.str());
+    if (!result.bytes.empty())
+        sendAll(fd, result.bytes.data(), result.bytes.size());
+    ::close(fd);
 }
 
 void WebServer::sendSnapshotTo(int fd) {
@@ -734,8 +1046,26 @@ void WebServer::wsLoop(int fd) {
             fragOpcode = opcode;
             continue;
         }
-        if (opcode == 0x1 || opcode == 0x2) {
-            // All client frames are gzip blobs carrying the binary protocol.
+        if (opcode == 0x1) {
+            // UTF-8 JSON agent command. Handled on this client thread; the
+            // host marshals scene mutations onto its render thread itself.
+            std::string response;
+            if (textHandler_) {
+                try {
+                    response = textHandler_(std::string(payload.begin(), payload.end()));
+                } catch (const std::exception& e) {
+                    response = std::string("{\"ok\":false,\"error\":\"") + e.what() + "\"}";
+                } catch (...) {
+                    response = "{\"ok\":false,\"error\":\"unknown agent error\"}";
+                }
+            } else {
+                response = "{\"ok\":false,\"error\":\"agent API unavailable\"}";
+            }
+            if (!response.empty()) sendText(fd, response);
+            continue;
+        }
+        if (opcode == 0x2) {
+            // Binary client frames are gzip blobs carrying the chunk protocol.
             std::vector<uint8_t> raw;
             try {
                 raw = chunkproto::gzipDecompress(payload.data(), payload.size());

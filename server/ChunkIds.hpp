@@ -55,6 +55,16 @@ public:
         return id;
     }
 
+    // Forget every node<->id mapping. Used when the octree is rebuilt in place
+    // (scene reload/regenerate) while the transport stays up: old ids must not
+    // resolve to freed/recycled nodes. nextId_ stays monotonic so an id is
+    // never reused across rebuilds.
+    void reset() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        nodeToId_.clear();
+        idToNode_.clear();
+    }
+
     OctreeNode* lookup(uint64_t id) {
         if (id == kInvalid) return nullptr;
         std::lock_guard<std::mutex> lock(mutex_);

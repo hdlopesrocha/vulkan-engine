@@ -30,6 +30,8 @@ agent verification.
 | `make` / `make -j8 all` | Release build (app + server + shaders, ImGui enabled, `-O3 -march=native`, user's own runs); output is teed to `logs/build.log` |
 | `make run` | Release build + run `bin/app` (CWD is `bin/`, never close the app or use timeouts, the program is always closed by the user); app output is teed to `logs/run.log` |
 | `make run-debug` | Debug build + run (same logging as `make run`) | (Never close the app or use timeouts, the program is always closed by the user)
+| `make serve` / `make serve-debug` | Vulkan **agent server**: release/debug build + run `bin/app --serve --headless --local` (hidden window/UI). Serves `/render`, `/state` and the JSON WebSocket API on `:8090` (override with `VULKAN_SERVE_PORT`) |
+| `bin/server --vulkan --port 8090 [--scene path]` | Hand the CPU-only server over to the full Vulkan app in agent-server mode (`execv`); use this for the server workflow that needs `/render` |
 | `MSG="scope: subject" make commit` | Commit staged changes (`git add` first), archive the full message to `logs/<commit_hash>.log` and speak the commit subject aloud; **all agents must commit through this target, never bare `git commit`**. MSG must be an environment prefix, not a make variable |
 | `make shaders` | Compile `shaders/**/*.{vert,frag,geom,comp,tesc,tese}` → `bin/shaders/**/*.spv` via `glslc` (fallback `glslangValidator`) |
 | `make videos` | Convert raw masters in `videos/raw/base/` (and any unconverted clip in `videos/base/`) → square, short-GOP `videos/base/*.mp4` (1024², `-crf 26`) via `scripts/convert_videos.sh`, then stage to `bin/videos/`. `make videos-extra` also handles the optional `videos/raw/extra/`. Every normal build runs `videos-stage` automatically (copy only, no ffmpeg) |
@@ -57,7 +59,8 @@ Two entry points: `MyApp.cpp` (class `MyApp` extends `VulkanApp`) and `server.cp
 - `events/` — Input system (keyboard, gamepad, nunchuk), EventManager, IEventHandler
 - `math/` — Camera, Light, HeightMap, HeightMapTif, PerlinSurface, and the math utilities; `math/geometry/` holds the geometry types (BoundingBox/BoundingCube/BoundingSphere/BoundingVolume, AbstractBoundingBox, ContainmentType, Geometry, BoxLineGeometry, Frustum, Ray, Transformation, Vertex, VertexHasher)
 - `services/` — TextureMixer (compute texture blending), VideoTextureService (on-demand video decode → dedicated video texture array + video layer materials, see `docs/videos.md`), BillboardService, ImpostorService
-- `scripts/` — helper scripts, including `convert_videos.sh` (the only video conversion/staging path; the engine loads converted clips only)
+- `server/` — POSIX HTTP/WebSocket transport (`WebServer`), the chunk-streaming scene binding (`SceneServer`), the binary chunk protocol, and the dependency-free JSON/base64 agent API helpers (`AgentApi`); see `docs/agent-api.md`
+- `scripts/` — helper scripts, including `convert_videos.sh` (the only video conversion/staging path; the engine loads converted clips only) and `agent_client.py` (dependency-free HTTP/WS client for the agent API)
 - `widgets/` — ImGui debug/editor UI (compiled only with `-DUSE_IMGUI`, i.e. release builds)
 - `tree/` — AttractorField, TreeGenerator, TreeHandler (branches + foliage SDFs), TreePresets (paper archetypes), TreeParameters (crown/taper/foliage)
 - `brushPainters/` — brush painter classes (LandBrush, SimpleBrush, NormalBrush, SvgBrush, WaterBrush)

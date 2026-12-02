@@ -472,6 +472,22 @@ run-debug:
 		&& $(call PLAY_SOUND,run-success) \
 		|| $(call PLAY_SOUND,run-error);
 
+# Vulkan agent server: the full engine (Vulkan, scene, brush, layers) with a
+# hidden window/UI and the web control API. An agent can then:
+#   wget http://localhost:8090/render -O frame.png
+#   websocat ws://localhost:8090/ws   (JSON text commands)
+# Override the port with VULKAN_SERVE_PORT (or `make serve VULKAN_SERVE_PORT=…`).
+.PHONY: serve serve-debug
+serve: all
+	@echo "Starting Vulkan agent server from $(OUT_DIR)/ (HTTP /render + /state, WS /ws)"
+	@mkdir -p logs
+	@cd $(OUT_DIR) && bash -c 'VULKAN_SERVE_PORT=$(or $(VULKAN_SERVE_PORT),8090) ./app --serve --headless --local 2>&1 | tee ../logs/run.log; exit $${PIPESTATUS[0]}'
+
+serve-debug: debug
+	@echo "Starting debug Vulkan agent server from $(OUT_DIR)/ (HTTP /render + /state, WS /ws)"
+	@mkdir -p logs
+	@cd $(OUT_DIR) && bash -c 'VULKAN_SERVE_PORT=$(or $(VULKAN_SERVE_PORT),8090) ./app --serve --headless --local 2>&1 | tee ../logs/run.log; exit $${PIPESTATUS[0]}'
+
 valgrind: debug
 	@echo "Running valgrind with suppressions..."
 	@mkdir -p logs

@@ -378,6 +378,10 @@ void VulkanApp::mainLoop() {
 
 void VulkanApp::cleanup() {
     printf("[VulkanApp] cleanup start - device=%p\n", (void*)device);
+    // Wake any web thread blocked on /render; the render loop has stopped, so
+    // no further frame can fill a pending readback buffer.
+    cancelFrameCapture("engine is shutting down");
+    if (frameCaptureActive_) failFrameCaptureForCurrentFrame("engine is shutting down");
     // Stop CPU workers before the first device-wide wait/teardown. They can
     // still submit topology/upload/placement command buffers, which races
     // vkDeviceWaitIdle and then the destroy calls below. stopBackgroundThreads
@@ -4248,6 +4252,14 @@ void VulkanApp::drawFrame() {
         requestExitScreenshot();
     }
 
+    // Agent frame capture (GET /render): a web thread queued the request and
+    // waits on frameCaptureCv_. Pick it up for THIS frame, after update(), so
+    // a camera/fov command applied in the same tick is what gets captured.
+    // The exit screenshot owns the final frame; never run both.
+    if (!glfwWindowShouldClose(window)) {
+        beginFrameCapture();
+    }
+
     // Wait on the semaphore used for this acquire (indexed by semaphoreIndex).
     // Reused across frames (drawFrame runs on the main thread only); clear()
     // retains capacity so the per-frame push_backs below stop allocating after
@@ -4372,6 +4384,10 @@ void VulkanApp::drawFrame() {
         // and is released by its own deferred callback; clearing the slot only
         // drops the (never-submitted) fence handle and the stale reference.
         inFlightFences[currentFrame] = VK_NULL_HANDLE;
+
+        // A failed frame never fills the readback buffer: release it and wake
+        // the waiting web thread instead of letting it time out.
+        failFrameCaptureForCurrentFrame("frame submission aborted");
     };
 
     // GPU-side timeline wait: if a previous frame is still using this swapchain
@@ -4527,11 +4543,15 @@ void VulkanApp::drawFrame() {
     vkCmdBeginRendering(commandBuffer, &renderingInfo);
 
     ImGui::Render();
+    // Agent captures are scene-only by default: skip recording the ImGui draw
+    // list on the capture frame (the UI is still built, so widget state is not
+    // disturbed).
+    const bool captureHidesUi = frameCaptureActive_ && !frameCaptureIncludeUi_;
     if (!isLoading) {
         draw(commandBuffer);
     } else {
         ImDrawData* drawData = ImGui::GetDrawData();
-        if (drawData) {
+        if (drawData && !captureHidesUi) {
             // Same dynamic-texture submit as the app path: serialize it.
             std::lock_guard<std::mutex> qlock(getQueueSubmitMutex(graphicsQueue));
             ImGui_ImplVulkan_RenderDrawData(drawData, commandBuffer);
@@ -4540,12 +4560,15 @@ void VulkanApp::drawFrame() {
 
     vkCmdEndRendering(commandBuffer);
 
-    // Exit screenshot readback: copy the just-rendered swapchain image into the
-    // host-visible buffer. The image is in COLOR_ATTACHMENT_OPTIMAL here, so
-    // transition to TRANSFER_SRC_OPTIMAL first; the barrier makes the render
-    // pass writes visible to the copy (COLOR_ATTACHMENT_OUTPUT → TRANSFER).
-    // The present transition below starts from TRANSFER_SRC_OPTIMAL in this case.
-    if (screenshotRequested) {
+    // Readback copies: the just-rendered swapchain image is in
+    // COLOR_ATTACHMENT_OPTIMAL here. Transition it to TRANSFER_SRC_OPTIMAL
+    // once (a barrier makes the render-pass writes visible to the copies), then
+    // copy into the exit-screenshot buffer and/or the agent capture buffer.
+    // The present transition below starts from TRANSFER_SRC_OPTIMAL when any
+    // readback happened.
+    const bool captureReadback = frameCaptureActive_;
+    const bool anyReadback = screenshotRequested || captureReadback;
+    if (anyReadback) {
         VkImageMemoryBarrier2 copyBarrier{};
         copyBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
         copyBarrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -4572,24 +4595,31 @@ void VulkanApp::drawFrame() {
         copyRegion.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
         copyRegion.imageOffset = { 0, 0, 0 };
         copyRegion.imageExtent = { swapchainExtent.width, swapchainExtent.height, 1 };
-        vkCmdCopyImageToBuffer(commandBuffer, swapchainImages[imageIndex],
-                               VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                               screenshotBuffer.buffer, 1, &copyRegion);
+        if (screenshotRequested) {
+            vkCmdCopyImageToBuffer(commandBuffer, swapchainImages[imageIndex],
+                                   VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                   screenshotBuffer.buffer, 1, &copyRegion);
+        }
+        if (captureReadback) {
+            vkCmdCopyImageToBuffer(commandBuffer, swapchainImages[imageIndex],
+                                   VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                   frameCaptureBuffer_.buffer, 1, &copyRegion);
+        }
     }
 
     // Transition swapchain image: COLOR_ATTACHMENT_OPTIMAL → PRESENT_SRC_KHR
-    // (or TRANSFER_SRC_OPTIMAL → PRESENT_SRC_KHR when the screenshot copy above
+    // (or TRANSFER_SRC_OPTIMAL → PRESENT_SRC_KHR when a readback copy above
     // read the image).
     {
         VkImageMemoryBarrier2 presentBarrier{};
         presentBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-        presentBarrier.oldLayout = screenshotRequested ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
-                                                       : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        presentBarrier.oldLayout = anyReadback ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+                                               : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         presentBarrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-        presentBarrier.srcStageMask = screenshotRequested ? VK_PIPELINE_STAGE_2_TRANSFER_BIT
-                                                          : VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-        presentBarrier.srcAccessMask = screenshotRequested ? VK_ACCESS_2_TRANSFER_READ_BIT
-                                                           : VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+        presentBarrier.srcStageMask = anyReadback ? VK_PIPELINE_STAGE_2_TRANSFER_BIT
+                                                  : VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+        presentBarrier.srcAccessMask = anyReadback ? VK_ACCESS_2_TRANSFER_READ_BIT
+                                                   : VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
         presentBarrier.dstStageMask = VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT;
         presentBarrier.dstAccessMask = 0;
         presentBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -4647,9 +4677,10 @@ void VulkanApp::drawFrame() {
         r = submitWithFence(graphicsQueue, 1, &submitInfo, frameFence);
         if (r == VK_SUCCESS) {
             frameTimelineValue.store(nextTimelineValue);
-            // The exit-screenshot copy rides in this command buffer, so a
-            // successful submit means the readback buffer will be filled.
+            // The readback copies ride in this command buffer, so a successful
+            // submit means the buffers will be filled.
             if (screenshotRequested) screenshotCopySubmitted = true;
+            if (frameCaptureActive_) frameCaptureSubmitted_ = true;
         }
         // Track the live fence for this slot so the deferred-destroy gate and
         // waitForFrameFences() observe the correct in-flight state. Guarded by
@@ -4709,6 +4740,12 @@ void VulkanApp::drawFrame() {
     // Record a (zero-duration) timeline segment for the present queue so the
     // queue-usage slotted view can show present as a distinct row/event.
     recordQueueSegment(presentQueue, VK_NULL_HANDLE);
+
+    // The readback copy is part of the frame submission. Wait for its fence
+    // and hand the encoded image to the waiting web thread before any swapchain
+    // recreation below (the copy buffer itself is independent of the swapchain).
+    finishFrameCapture(frameFence);
+
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR || framebufferResized) {
         framebufferResized = false;
         // Defer resize processing until setup completes (see the acquire path).
@@ -4832,6 +4869,255 @@ void VulkanApp::writeExitScreenshot() {
     }
     destroyBuffer(screenshotBuffer);
     screenshotBufferSize = 0;
+}
+
+namespace {
+// stbi write callback: append the encoded chunks to a byte vector.
+void frameCaptureWriteCallback(void* context, void* data, int size) {
+    if (!context || !data || size <= 0) return;
+    auto* out = static_cast<std::vector<uint8_t>*>(context);
+    const auto* bytes = static_cast<const uint8_t*>(data);
+    out->insert(out->end(), bytes, bytes + size);
+}
+} // namespace
+
+void VulkanApp::failFrameCapture(uint64_t generation, const std::string& error) {
+    {
+        std::lock_guard<std::mutex> lk(frameCaptureMutex_);
+        frameCaptureResultOk_ = false;
+        frameCaptureResultError_ = error;
+        frameCaptureResultBytes_.clear();
+        frameCaptureResultContentType_.clear();
+        frameCaptureCompletedGeneration_ = std::max(frameCaptureCompletedGeneration_, generation);
+        frameCapturePending_ = false;
+    }
+    frameCaptureCv_.notify_all();
+}
+
+void VulkanApp::failFrameCaptureForCurrentFrame(const std::string& error) {
+    if (!frameCaptureActive_) return;
+    const uint64_t gen = frameCaptureActiveGeneration_;
+    frameCaptureActive_ = false;
+    frameCaptureSubmitted_ = false;
+    if (frameCaptureBuffer_.buffer != VK_NULL_HANDLE) {
+        destroyBuffer(frameCaptureBuffer_);
+        frameCaptureBufferSize_ = 0;
+    }
+    failFrameCapture(gen, error);
+}
+
+void VulkanApp::cancelFrameCapture(const std::string& error) {
+    uint64_t gen = 0;
+    {
+        std::lock_guard<std::mutex> lk(frameCaptureMutex_);
+        if (frameCaptureCompletedGeneration_ >= frameCaptureGeneration_) return;
+        gen = frameCaptureGeneration_;
+        frameCapturePending_ = false;
+    }
+    failFrameCapture(gen, error);
+}
+
+bool VulkanApp::captureFrameImage(const FrameCaptureParams& params,
+                                  std::vector<uint8_t>& out,
+                                  std::string& contentType,
+                                  uint32_t& width, uint32_t& height,
+                                  std::string& error,
+                                  int timeoutMs) {
+    // One capture at a time: the WebServer handlers may run on several client
+    // threads (HTTP /render plus a WS render command).
+    std::lock_guard<std::mutex> serial(frameCaptureRequestMutex_);
+
+    uint64_t generation = 0;
+    {
+        std::lock_guard<std::mutex> lk(frameCaptureMutex_);
+        if (!screenshotSupportsTransferSrc) {
+            error = "swapchain images do not support TRANSFER_SRC (cannot read back)";
+            return false;
+        }
+        generation = ++frameCaptureGeneration_;
+        frameCapturePending_ = true;
+        frameCaptureRequestedFormat_ = params.format == "jpeg" ? "jpeg" : "png";
+        frameCaptureRequestedIncludeUi_ = params.includeUi;
+        frameCaptureResultBytes_.clear();
+        frameCaptureResultContentType_.clear();
+        frameCaptureResultError_.clear();
+        frameCaptureResultOk_ = false;
+    }
+
+    std::unique_lock<std::mutex> lk(frameCaptureMutex_);
+    const bool done = frameCaptureCv_.wait_for(
+        lk, std::chrono::milliseconds(std::max(0, timeoutMs)), [&]() {
+            return frameCaptureCompletedGeneration_ >= generation;
+        });
+    if (!done) {
+        // The render thread never picked it up (loading, shut down, stalled).
+        if (frameCaptureCompletedGeneration_ < generation) {
+            frameCapturePending_ = false;
+            error = "timed out waiting for the render thread to capture a frame";
+        } else {
+            error = "timed out waiting for the capture";
+        }
+        return false;
+    }
+    if (!frameCaptureResultOk_) {
+        error = frameCaptureResultError_.empty() ? "frame capture failed" : frameCaptureResultError_;
+        return false;
+    }
+    out = frameCaptureResultBytes_;
+    contentType = frameCaptureResultContentType_;
+    width = frameCaptureResultWidth_;
+    height = frameCaptureResultHeight_;
+    return true;
+}
+
+void VulkanApp::beginFrameCapture() {
+    std::string format;
+    bool includeUi = false;
+    uint64_t generation = 0;
+    {
+        std::lock_guard<std::mutex> lk(frameCaptureMutex_);
+        if (!frameCapturePending_) return;
+        generation = frameCaptureGeneration_;
+        format = frameCaptureRequestedFormat_;
+        includeUi = frameCaptureRequestedIncludeUi_;
+        frameCapturePending_ = false;
+    }
+
+    if (screenshotRequested) {
+        failFrameCapture(generation, "engine is shutting down");
+        return;
+    }
+    if (!screenshotSupportsTransferSrc) {
+        failFrameCapture(generation, "swapchain images do not support TRANSFER_SRC");
+        return;
+    }
+
+    const VkDeviceSize size = static_cast<VkDeviceSize>(swapchainExtent.width) *
+                              static_cast<VkDeviceSize>(swapchainExtent.height) * 4;
+    if (size == 0) {
+        failFrameCapture(generation, "swapchain has zero extent");
+        return;
+    }
+    try {
+        frameCaptureBuffer_ = createBuffer(size, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, false);
+    } catch (const std::exception& e) {
+        failFrameCapture(generation, std::string("readback buffer creation failed: ") + e.what());
+        return;
+    }
+    frameCaptureBufferSize_ = size;
+    frameCaptureExtent_ = swapchainExtent;
+    frameCaptureSwapchainFormat_ = swapchainImageFormat;
+    frameCaptureFormat_ = format == "jpeg" ? "jpeg" : "png";
+    frameCaptureIncludeUi_ = includeUi;
+    frameCaptureActive_ = true;
+    frameCaptureSubmitted_ = false;
+    frameCaptureActiveGeneration_ = generation;
+}
+
+void VulkanApp::finishFrameCapture(VkFence frameFence) {
+    if (!frameCaptureActive_) return;
+    const uint64_t generation = frameCaptureActiveGeneration_;
+    const std::string format = frameCaptureFormat_;
+    const VkExtent2D extent = frameCaptureExtent_;
+    const VkFormat swapchainFormat = frameCaptureSwapchainFormat_;
+
+    if (!frameCaptureSubmitted_) {
+        failFrameCaptureForCurrentFrame("capture frame was not submitted");
+        return;
+    }
+
+    const VkResult waitRes = waitTrackedFence(frameFence);
+    if (waitRes != VK_SUCCESS) {
+        failFrameCaptureForCurrentFrame(
+            std::string("waiting for the capture frame failed: ") + std::to_string(waitRes));
+        return;
+    }
+
+    const uint8_t* src = static_cast<const uint8_t*>(frameCaptureBuffer_.mappedData);
+    if (!src) {
+        failFrameCaptureForCurrentFrame("readback buffer is not mapped");
+        return;
+    }
+    const VkResult invalidateRes = vmaInvalidateAllocation(
+        vma.allocator, frameCaptureBuffer_.allocation, 0, frameCaptureBufferSize_);
+    if (invalidateRes != VK_SUCCESS) {
+        failFrameCaptureForCurrentFrame(
+            std::string("vmaInvalidateAllocation failed: ") + std::to_string(invalidateRes));
+        return;
+    }
+
+    const uint32_t width = extent.width;
+    const uint32_t height = extent.height;
+    const bool bgra = (swapchainFormat == VK_FORMAT_B8G8R8A8_SRGB ||
+                       swapchainFormat == VK_FORMAT_B8G8R8A8_UNORM);
+    const bool rgba8 = (swapchainFormat == VK_FORMAT_R8G8B8A8_SRGB ||
+                        swapchainFormat == VK_FORMAT_R8G8B8A8_UNORM);
+    if (!bgra && !rgba8) {
+        failFrameCaptureForCurrentFrame(
+            std::string("unsupported swapchain format ") + std::to_string(swapchainFormat));
+        return;
+    }
+
+    const size_t pixelCount = static_cast<size_t>(width) * height;
+    std::vector<uint8_t> rgba(pixelCount * 4);
+    if (bgra) {
+        for (size_t i = 0; i < rgba.size(); i += 4) {
+            rgba[i + 0] = src[i + 2];
+            rgba[i + 1] = src[i + 1];
+            rgba[i + 2] = src[i + 0];
+            rgba[i + 3] = src[i + 3];
+        }
+    } else {
+        std::memcpy(rgba.data(), src, rgba.size());
+    }
+
+    std::vector<uint8_t> encoded;
+    encoded.reserve(pixelCount / 2 + 1024);
+    bool encodeOk = false;
+    std::string contentType;
+    if (format == "jpeg") {
+        std::vector<uint8_t> rgb(pixelCount * 3);
+        for (size_t i = 0, j = 0; i < rgba.size(); i += 4, j += 3) {
+            rgb[j + 0] = rgba[i + 0];
+            rgb[j + 1] = rgba[i + 1];
+            rgb[j + 2] = rgba[i + 2];
+        }
+        encodeOk = stbi_write_jpg_to_func(frameCaptureWriteCallback, &encoded,
+                                          static_cast<int>(width), static_cast<int>(height),
+                                          3, rgb.data(), 92) != 0;
+        contentType = "image/jpeg";
+    } else {
+        encodeOk = stbi_write_png_to_func(frameCaptureWriteCallback, &encoded,
+                                          static_cast<int>(width), static_cast<int>(height),
+                                          4, rgba.data(), static_cast<int>(width) * 4) != 0;
+        contentType = "image/png";
+    }
+
+    if (!encodeOk || encoded.empty()) {
+        failFrameCaptureForCurrentFrame("image encoding failed");
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(frameCaptureMutex_);
+        frameCaptureResultOk_ = true;
+        frameCaptureResultBytes_ = std::move(encoded);
+        frameCaptureResultContentType_ = std::move(contentType);
+        frameCaptureResultWidth_ = width;
+        frameCaptureResultHeight_ = height;
+        frameCaptureResultError_.clear();
+        frameCaptureCompletedGeneration_ =
+            std::max(frameCaptureCompletedGeneration_, generation);
+    }
+    frameCaptureCv_.notify_all();
+
+    frameCaptureActive_ = false;
+    frameCaptureSubmitted_ = false;
+    if (frameCaptureBuffer_.buffer != VK_NULL_HANDLE) {
+        destroyBuffer(frameCaptureBuffer_);
+        frameCaptureBufferSize_ = 0;
+    }
 }
 
 void VulkanApp::cleanupSwapchain() {
