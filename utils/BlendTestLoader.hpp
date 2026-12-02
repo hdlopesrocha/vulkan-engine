@@ -40,7 +40,7 @@ public:
         constexpr float kRepeat = 200.0f;
         constexpr float kPrimaryRadius = 49.5f;
         constexpr float kPatternRadius = 50.0f;
-        constexpr float kPatternHeight = 70.0f;
+        constexpr float kPatternHeight = 60.0f;
         constexpr int kTileSize = 8;
         Simplifier simplifier(0.05f);
 

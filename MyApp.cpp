@@ -6945,11 +6945,11 @@ void MyApp::applyBlendTestOverrides() {
     const float sourceRadius = std::max(
         envFloat("VULKAN_BLEND_TEST_SOURCE_RADIUS", 50.0f), 0.01f);
     const float sourceHeight = std::max(
-        envFloat("VULKAN_BLEND_TEST_SOURCE_HEIGHT", 70.0f), 0.01f);
+        envFloat("VULKAN_BLEND_TEST_SOURCE_HEIGHT", 60.0f), 0.01f);
     const float targetRadius = std::max(
         envFloat("VULKAN_BLEND_TEST_TARGET_RADIUS", 35.0f), 0.01f);
     const float targetHeight = std::max(
-        envFloat("VULKAN_BLEND_TEST_TARGET_HEIGHT", 70.0f), 0.01f);
+        envFloat("VULKAN_BLEND_TEST_TARGET_HEIGHT", 60.0f), 0.01f);
     const float solidRadius = std::max(
         envFloat("VULKAN_BLEND_TEST_SOLID_RADIUS", 49.5f), 0.01f);
     const float ramp = std::clamp(envFloat("VULKAN_BLEND_TEST_RAMP", 0.0f),
