@@ -43,12 +43,13 @@ public:
         static const char* labels[] = {
             "triangles", "hexagons", "perlin", "voronoi",
             "tetrahedron", "cube", "octahedron", "dodecahedron",
-            "icosahedron", "sphere", "cone", "cylinder"
+            "icosahedron", "sphere", "cone", "cylinder",
+            "stellated icosahedron"
         };
-        // Twelve swept spheres in a 3x4 grid, ordered like the pattern enum.
+        // Thirteen swept spheres in a 3x5 grid, ordered like the pattern enum.
         for (int i = 0; i < secondary_sdf::kCount - 1; ++i) {
             const float x = static_cast<float>(i % 3 - 1) * 150.0f;
-            const float z = static_cast<float>(i / 3 - 2) * 150.0f;
+            const float z = static_cast<float>(i / 3 - 2) * 140.0f;
             Transformation model(glm::vec3(64.0f),
                                  glm::vec3(x, 64.0f, z),
                                  0.0f, 0.0f, 0.0f);

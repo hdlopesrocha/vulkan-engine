@@ -107,6 +107,7 @@
 #include "utils/TestSceneLoader.hpp"
 #include "utils/MusicSceneLoader.hpp"
 #include "utils/PatternTestLoader.hpp"
+#include "utils/BlendTestLoader.hpp"
 #include "utils/DisplacementTestLoader.hpp"
 #include "space/UniqueChangeCollector.hpp"
 #include "space/OctreeFile.hpp"
@@ -1388,7 +1389,10 @@ public:
         // sphere unless the caller supplied VULKAN_CAMERA.
         const bool patternTest =
             std::getenv("VULKAN_PATTERN_TEST") != nullptr;
-        if (std::getenv("VULKAN_DISPLACEMENT_TEST") != nullptr || patternTest) {
+        const bool blendTest =
+            std::getenv("VULKAN_BLEND_TEST") != nullptr;
+        if (std::getenv("VULKAN_DISPLACEMENT_TEST") != nullptr ||
+            patternTest || blendTest) {
             // Clean deterministic capture: no particles/droplets/vegetation
             // layered over the displaced test geometry.
             settings.windParticlesEnabled = false;
@@ -1857,7 +1861,10 @@ public:
         // Headless deterministic tests keep their explicit loaders without
         // changing the interactive default (which stays empty). Requests flow
         // through SceneManager exactly like the File menu.
-        if (std::getenv("VULKAN_PATTERN_TEST") != nullptr) {
+        if (std::getenv("VULKAN_BLEND_TEST") != nullptr) {
+            sceneManager_->requestGenerate(scene::kBlendTestType, {});
+            std::cout << "[MyApp::setup] Blend test scene selected\n";
+        } else if (std::getenv("VULKAN_PATTERN_TEST") != nullptr) {
             sceneManager_->requestGenerate(scene::kPatternTestType, {});
             std::cout << "[MyApp::setup] Pattern test scene selected\n";
         } else if (std::getenv("VULKAN_DISPLACEMENT_TEST") != nullptr) {
@@ -1957,6 +1964,9 @@ public:
     // Applied after configurePatterns so the scripted scene defaults cannot
     // overwrite the environment's geometry/operation choices.
     void applyPatternTestOverrides();
+    // Headless visual acceptance preset for the blend test scene. Applied
+    // after the catalogue pattern defaults, like applyPatternTestOverrides.
+    void applyBlendTestOverrides();
     // MusicScene: push the current analysis frame into the nine secondary-SDF
     // pattern materials (CPU-side; the shader only reads the material fields).
     void applyMusicSceneAudio();
@@ -2507,8 +2517,13 @@ public:
             const bool primitiveConfigured =
                 primitive && (m.displacementPatternRadius > 0.0f ||
                               m.displacementPatternHeight > 0.0f);
+            const bool targetPrimitiveConfigured =
+                secondary_sdf::isPrimitive(m.displacementPatternTarget) &&
+                (m.displacementPatternTargetRadius > 0.0f ||
+                 m.displacementPatternTargetHeight > 0.0f);
             if (m.displacementStrength > 0.0f &&
-                (amplitude != 0.0f || primitiveConfigured)) {
+                (amplitude != 0.0f || primitiveConfigured ||
+                 targetPrimitiveConfigured)) {
                 anyMaterialDisplacement = true;
                 float bound;
                 if (pattern) {
@@ -2525,6 +2540,17 @@ public:
                                 bound,
                                 std::max(m.displacementPatternRadius,
                                          m.displacementPatternHeight * 0.5f));
+                        }
+                        if (secondary_sdf::isPrimitive(m.displacementPatternTarget)) {
+                            bound = std::max(
+                                bound,
+                                std::max(m.displacementPatternTargetRadius,
+                                         m.displacementPatternTargetHeight * 0.5f));
+                        } else if (secondary_sdf::isSolid(m.displacementPatternTarget)) {
+                            bound = std::max(
+                                bound,
+                                std::min(m.displacementPatternTargetRadius,
+                                         m.displacementPatternRepeat * 0.49f));
                         }
                     }
                 } else {
@@ -5246,6 +5272,10 @@ void MyApp::syncBrushMaterialDisplacement(const BrushEntry& entry) {
     MaterialProperties& mat = materials[idx];
     const int pattern = entry.useSecondarySdf
         ? std::clamp(entry.secondarySdfType, 0, secondary_sdf::kCount - 1) : 0;
+    const int target = (entry.useSecondarySdf &&
+                        secondary_sdf::isSolid(pattern) &&
+                        secondary_sdf::isSolid(entry.secondarySdfTargetType))
+        ? entry.secondarySdfTargetType : 0;
     const float displacement = pattern > 0 ? entry.secondarySdfDisplacement : 0.0f;
     const float repeat = std::max(entry.secondarySdfRepeat, 1.0e-3f);
     const float intensity = std::clamp(entry.secondarySdfIntensity, 0.0f, 1.0f);
@@ -5277,7 +5307,16 @@ void MyApp::syncBrushMaterialDisplacement(const BrushEntry& entry) {
         mat.displacementPatternVariation != entry.secondarySdfVariation ||
         mat.displacementPatternAxis != patternAxis ||
         mat.displacementPatternAxisMode != patternAxisMode ||
-        mat.displacementPatternCaps != entry.secondarySdfCaps;
+        mat.displacementPatternCaps != entry.secondarySdfCaps ||
+        mat.displacementPatternTarget != target ||
+        mat.displacementPatternBlend != entry.secondarySdfBlend ||
+        mat.displacementPatternBlendEasing != entry.secondarySdfBlendEasing ||
+        mat.displacementPatternBlendRamp != entry.secondarySdfBlendRamp ||
+        mat.displacementPatternBlendRampOffset != entry.secondarySdfBlendRampOffset ||
+        mat.displacementPatternBlendRampLength != entry.secondarySdfBlendRampLength ||
+        mat.displacementPatternTargetRadius != entry.secondarySdfTargetRadius ||
+        mat.displacementPatternTargetHeight != entry.secondarySdfTargetHeight ||
+        mat.displacementPatternTargetTopRadius != entry.secondarySdfTargetTopRadius;
     if (!changed) return;
 
     mat.displacementPattern = pattern;
@@ -5295,6 +5334,21 @@ void MyApp::syncBrushMaterialDisplacement(const BrushEntry& entry) {
     mat.displacementPatternAxis = patternAxis;
     mat.displacementPatternAxisMode = patternAxisMode;
     mat.displacementPatternCaps = entry.secondarySdfCaps;
+    mat.displacementPatternTarget = target;
+    mat.displacementPatternBlend = std::clamp(entry.secondarySdfBlend, 0.0f, 1.0f);
+    mat.displacementPatternBlendEasing =
+        std::clamp(entry.secondarySdfBlendEasing, 0.0f, 1.0f);
+    mat.displacementPatternBlendRamp =
+        std::clamp(entry.secondarySdfBlendRamp, 0.0f, 1.0f);
+    mat.displacementPatternBlendRampOffset = entry.secondarySdfBlendRampOffset;
+    mat.displacementPatternBlendRampLength =
+        std::max(entry.secondarySdfBlendRampLength, 0.0f);
+    mat.displacementPatternTargetRadius =
+        std::max(entry.secondarySdfTargetRadius, 0.0f);
+    mat.displacementPatternTargetHeight =
+        std::max(entry.secondarySdfTargetHeight, 0.0f);
+    mat.displacementPatternTargetTopRadius =
+        std::max(entry.secondarySdfTargetTopRadius, 0.0f);
     if (pattern > 0 && mat.displacementStrength <= 0.0f)
         mat.displacementStrength = 1.0f;
     materialManager.update(idx, mat, this);
@@ -6661,6 +6715,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
 void MyApp::configureSecondaryPatternMaterials(bool musicScene) {
     if (sceneMaterials_) sceneMaterials_->configurePatterns(musicScene);
     applyPatternTestOverrides();
+    applyBlendTestOverrides();
 }
 
 void MyApp::applyPatternTestOverrides() {
@@ -6681,11 +6736,32 @@ void MyApp::applyPatternTestOverrides() {
     const bool hasVariation = std::getenv("VULKAN_PATTERN_VARIATION") != nullptr;
     const char* axisEnv = std::getenv("VULKAN_PATTERN_AXIS");
     const char* opEnv = std::getenv("VULKAN_SECONDARY_SDF_OP");
+    const char* blendTargetEnv = std::getenv("VULKAN_PATTERN_BLEND_TARGET");
+    const bool hasBlend = std::getenv("VULKAN_PATTERN_BLEND") != nullptr;
+    const bool hasBlendEasing =
+        std::getenv("VULKAN_PATTERN_BLEND_EASING") != nullptr;
+    const bool hasBlendRamp =
+        std::getenv("VULKAN_PATTERN_BLEND_RAMP") != nullptr;
+    const bool hasBlendRampOffset =
+        std::getenv("VULKAN_PATTERN_BLEND_RAMP_OFFSET") != nullptr;
+    const bool hasBlendRampLength =
+        std::getenv("VULKAN_PATTERN_BLEND_RAMP_LENGTH") != nullptr;
+    const bool hasTargetRadius =
+        std::getenv("VULKAN_PATTERN_TARGET_RADIUS") != nullptr;
+    const bool hasTargetHeight =
+        std::getenv("VULKAN_PATTERN_TARGET_HEIGHT") != nullptr;
+    const bool hasTargetTop =
+        std::getenv("VULKAN_PATTERN_TARGET_TOP_RADIUS") != nullptr;
     const bool disableNewPrimitives =
         std::getenv("VULKAN_PATTERN_DISABLE_NEW") != nullptr;
+    const bool disableStar =
+        std::getenv("VULKAN_PATTERN_DISABLE_STAR") != nullptr;
     if (!hasScale && !hasRepeat && !hasIntensity && !hasRadius && !hasHeight &&
         !hasTop && !hasVariation && axisEnv == nullptr && opEnv == nullptr &&
-        !disableNewPrimitives) {
+        blendTargetEnv == nullptr && !hasBlend && !hasBlendEasing &&
+        !hasBlendRamp && !hasBlendRampOffset && !hasBlendRampLength &&
+        !hasTargetRadius && !hasTargetHeight && !hasTargetTop &&
+        !disableNewPrimitives && !disableStar) {
         return;
     }
 
@@ -6700,12 +6776,20 @@ void MyApp::applyPatternTestOverrides() {
         }
     }
     const int operation = opEnv ? std::clamp(std::atoi(opEnv), 0, 3) : -1;
+    const int blendTarget = blendTargetEnv
+        ? std::clamp(std::atoi(blendTargetEnv), 0, secondary_sdf::kCount - 1)
+        : -1;
 
     for (size_t i = 0; i < count; ++i) {
         const size_t index = patternMaterialBase_ + i;
         MaterialProperties& m = materials[index];
         if (disableNewPrimitives &&
             i >= static_cast<size_t>(secondary_sdf::kSphere - 1)) {
+            m.displacementPattern = secondary_sdf::kTexture;
+            m.displacementStrength = 0.0f;
+        }
+        if (disableStar &&
+            m.displacementPattern == secondary_sdf::kStarIcosahedron) {
             m.displacementPattern = secondary_sdf::kTexture;
             m.displacementStrength = 0.0f;
         }
@@ -6736,6 +6820,54 @@ void MyApp::applyPatternTestOverrides() {
                 m.displacementPatternAxisMode = 1;
             }
         }
+        if (blendTarget >= 0 && secondary_sdf::isSolid(m.displacementPattern)) {
+            if (secondary_sdf::isSolid(blendTarget)) {
+                m.displacementPatternTarget = blendTarget;
+                m.displacementPatternBlend = hasBlend
+                    ? std::clamp(envFloat("VULKAN_PATTERN_BLEND", 0.5f),
+                                 0.0f, 1.0f)
+                    : 0.5f;
+                if (hasBlendEasing)
+                    m.displacementPatternBlendEasing = std::clamp(
+                        envFloat("VULKAN_PATTERN_BLEND_EASING", 1.0f),
+                        0.0f, 1.0f);
+                if (hasBlendRamp)
+                    m.displacementPatternBlendRamp = std::clamp(
+                        envFloat("VULKAN_PATTERN_BLEND_RAMP", 0.0f),
+                        0.0f, 1.0f);
+                if (hasBlendRampOffset)
+                    m.displacementPatternBlendRampOffset =
+                        envFloat("VULKAN_PATTERN_BLEND_RAMP_OFFSET", 0.0f);
+                if (hasBlendRampLength)
+                    m.displacementPatternBlendRampLength = std::max(
+                        envFloat("VULKAN_PATTERN_BLEND_RAMP_LENGTH", 0.0f),
+                        0.0f);
+                if (secondary_sdf::isPrimitive(blendTarget)) {
+                    m.displacementPatternTargetRadius = hasTargetRadius
+                        ? std::max(envFloat("VULKAN_PATTERN_TARGET_RADIUS",
+                                            m.displacementPatternRadius), 0.01f)
+                        : m.displacementPatternRadius;
+                    m.displacementPatternTargetHeight = hasTargetHeight
+                        ? std::max(envFloat("VULKAN_PATTERN_TARGET_HEIGHT",
+                                            m.displacementPatternHeight), 0.01f)
+                        : m.displacementPatternHeight;
+                    m.displacementPatternTargetTopRadius = hasTargetTop
+                        ? std::max(envFloat("VULKAN_PATTERN_TARGET_TOP_RADIUS",
+                                            0.0f), 0.0f)
+                        : m.displacementPatternTopRadius;
+                } else {
+                    m.displacementPatternTargetRadius = hasTargetRadius
+                        ? std::max(envFloat("VULKAN_PATTERN_TARGET_RADIUS",
+                                            m.displacementPatternRadius), 0.01f)
+                        : m.displacementPatternRadius;
+                    m.displacementPatternTargetHeight = m.displacementPatternHeight;
+                    m.displacementPatternTargetTopRadius = 0.0f;
+                }
+            } else {
+                m.displacementPatternTarget = 0;
+                m.displacementPatternBlend = 0.0f;
+            }
+        }
         if (operation >= 0) {
             m.displacementPatternOperation =
                 static_cast<SecondarySdfOperation>(operation);
@@ -6744,6 +6876,95 @@ void MyApp::applyPatternTestOverrides() {
     }
     std::cout << "[MyApp] pattern test overrides applied to " << count
               << " materials\n";
+}
+
+void MyApp::applyBlendTestOverrides() {
+    if (std::getenv("VULKAN_BLEND_TEST") == nullptr) return;
+    const size_t count = 5;
+    if (patternMaterialBase_ + 8 + count > materials.size()) return;
+
+    auto envFloat = [](const char* name, float fallback) {
+        if (const char* v = std::getenv(name)) return static_cast<float>(std::atof(v));
+        return fallback;
+    };
+    auto envInt = [](const char* name, int fallback) {
+        if (const char* v = std::getenv(name)) return std::atoi(v);
+        return fallback;
+    };
+
+    const int source = std::clamp(envInt("VULKAN_BLEND_TEST_SOURCE",
+                                         secondary_sdf::kSphere),
+                                  secondary_sdf::kTetrahedron,
+                                  secondary_sdf::kCylinder);
+    const int target = std::clamp(envInt("VULKAN_BLEND_TEST_TARGET",
+                                         secondary_sdf::kCylinder),
+                                  secondary_sdf::kTetrahedron,
+                                  secondary_sdf::kStarIcosahedron);
+    const int operation = std::clamp(envInt("VULKAN_BLEND_TEST_OP", 1), 0, 3);
+    const float repeat = std::max(envFloat("VULKAN_BLEND_TEST_REPEAT", 200.0f),
+                                  1.0f);
+    const float radius = std::max(envFloat("VULKAN_BLEND_TEST_RADIUS", 50.0f),
+                                  0.01f);
+    const float height = std::max(envFloat("VULKAN_BLEND_TEST_HEIGHT", 100.0f),
+                                  0.01f);
+    const float ramp = std::clamp(envFloat("VULKAN_BLEND_TEST_RAMP", 0.0f),
+                                  0.0f, 1.0f);
+    const float rampLength = std::max(
+        envFloat("VULKAN_BLEND_TEST_RAMP_LENGTH", repeat * 2.0f), 0.0f);
+    const bool hasBlendValue =
+        std::getenv("VULKAN_BLEND_TEST_BLEND") != nullptr;
+    const float blendValue = std::clamp(
+        envFloat("VULKAN_BLEND_TEST_BLEND", 0.5f), 0.0f, 1.0f);
+    glm::vec3 axis(0.0f, 1.0f, 0.0f);
+    if (const char* a = std::getenv("VULKAN_BLEND_TEST_AXIS")) {
+        float x = 0.0f, y = 1.0f, z = 0.0f;
+        if (std::sscanf(a, "%f,%f,%f", &x, &y, &z) == 3 &&
+            (x * x + y * y + z * z) > 1.0e-8f) {
+            axis = glm::normalize(glm::vec3(x, y, z));
+        }
+    }
+
+    for (size_t i = 0; i < count; ++i) {
+        const size_t index = patternMaterialBase_ + 8 + i;
+        MaterialProperties& m = materials[index];
+        m.mappingMode = true;
+        m.textureIndex = 6;
+        m.voronoiGeometric = false;
+        m.displacementPattern = source;
+        m.displacementPatternTarget = target;
+        m.displacementPatternBlend = hasBlendValue
+            ? blendValue : static_cast<float>(i) * 0.25f;
+        m.displacementPatternBlendEasing = 1.0f;
+        m.displacementPatternBlendRamp = ramp;
+        m.displacementPatternBlendRampOffset = 0.0f;
+        m.displacementPatternBlendRampLength = rampLength;
+        m.displacementPatternOperation =
+            static_cast<SecondarySdfOperation>(operation);
+        m.displacementPatternDisplacement = 4.0f;
+        m.displacementPatternRepeat = repeat;
+        m.displacementPatternRadius = radius;
+        m.displacementPatternHeight = height;
+        m.displacementPatternTopRadius = 0.0f;
+        m.displacementPatternVariation = 0.0f;
+        m.displacementPatternAxis = axis;
+        m.displacementPatternAxisMode = 1;
+        m.displacementPatternCaps = true;
+        m.displacementPatternTargetRadius = radius;
+        m.displacementPatternTargetHeight = height;
+        m.displacementPatternTargetTopRadius = 0.0f;
+        // Freeze the pattern lattice: age = max(brushPhase - segmentTime, 0)
+        // is zero for any realistic application clock, so the five objects
+        // sample exactly the same cell phase every frame.
+        m.displacementSegmentTime = 1.0e9f;
+        m.displacementSegmentVelocity = glm::vec3(0.0f);
+        m.displacementSegmentIntensity = 1.0f;
+        m.displacementStrength = 1.0f;
+        materialManager.update(index, m, this);
+    }
+    std::cout << "[MyApp] blend test overrides: source="
+              << secondary_sdf::name(source) << " target="
+              << secondary_sdf::name(target) << " op=" << operation
+              << " repeat=" << repeat << "\n";
 }
 
 void MyApp::applyMusicSceneAudio() {

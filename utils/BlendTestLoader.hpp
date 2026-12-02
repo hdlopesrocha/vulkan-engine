@@ -1,0 +1,92 @@
+#pragma once
+
+#include "SceneLoaderCallback.hpp"
+#include "../space/Octree.hpp"
+#include "../math/geometry/BoundingBox.hpp"
+#include "../math/geometry/Transformation.hpp"
+#include "../sdf/primitives/BoxDistanceFunction.hpp"
+#include "../sdf/primitives/SphereDistanceFunction.hpp"
+#include "../sdf/operations/AddSignedDistanceOperation.hpp"
+#include "../brushPainters/SimpleBrush.hpp"
+#include "../textureCoordPainters/TriplanarMappingPainter.hpp"
+#include "../types/SecondarySdfPattern.hpp"
+
+// Focused visual acceptance scene for smooth secondary-SDF blending. Five
+// large primary spheres are centred on five adjacent pattern cells; each is
+// painted with a dedicated 0/0.25/0.5/0.75/1 blend material. The primary sphere
+// is deliberately larger than every blended shape, so Intersection shows the
+// pure source/destination geometry instead of a sphere-with-pattern union.
+//
+// The loader uses pattern material slots 8..12 (icosahedron..stellated
+// icosahedron) because those are the last five of the reserved pattern range.
+// MyApp::applyBlendTestOverrides() overwrites their source/target/dimensions
+// after the normal catalogue defaults; this class only owns geometry and the
+// material indices.
+class BlendTestLoader : public SceneLoaderCallback {
+public:
+    void setPatternMaterialBase(size_t base) { patternMaterialBase_ = base; }
+
+    void loadScene(std::vector<Octree*>& octrees,
+                   std::vector<Octree::OctreeNodeDataHandler>& updateHandlers,
+                   std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override {
+        if (octrees.empty() || !octrees[0]) return;
+        Octree& layer = *octrees[0];
+        Octree::OctreeNodeDataHandler update;
+        Octree::OctreeNodeDataHandler remove;
+        if (!updateHandlers.empty()) update = updateHandlers[0];
+        if (!deleteHandlers.empty()) remove = deleteHandlers[0];
+
+        constexpr float kRepeat = 200.0f;
+        constexpr float kPrimaryRadius = 20.0f;
+        constexpr float kPatternRadius = 50.0f;
+        constexpr float kPatternHeight = 100.0f;
+        constexpr int kTileSize = 8;
+        Simplifier simplifier(0.05f);
+
+        // A simple ground plane anchors the five spheres for shadows and
+        // orientation. It is not a pattern material.
+        {
+            BoundingBox box(glm::vec3(-1100.0f, -40.0f, -300.0f),
+                            glm::vec3( 1100.0f,   0.0f,  500.0f));
+            Transformation model(box.getLength() * 0.5f, box.getCenter(), 0, 0, 0);
+            BoxDistanceFunction function(model, 16);
+            layer.apply(AddSignedDistanceOperation(), function, SimpleBrush(7),
+                        TriplanarMappingPainter(), 16, simplifier, update, remove);
+            std::cout << "\tblend test: slab" << std::endl;
+        }
+
+        static const char* labels[] = {
+            "blend 0.00", "blend 0.25", "blend 0.50",
+            "blend 0.75", "blend 1.00"
+        };
+        for (int i = 0; i < 5; ++i) {
+            // Pattern cell centres for q = p / repeat: local zero is at
+            // (n + 0.5) * repeat. The primary is a small sphere inside every
+            // source/target shape, so the Union of primary and pattern is the
+            // pure blended solid. Using Union (not Intersection) keeps the
+            // evaluated shape outside the coarse primary solid, avoiding
+            // cell-boundary misses for surfaces hidden inside a larger base.
+            const glm::vec3 center((static_cast<float>(i) + 0.5f) * kRepeat,
+                                   kRepeat * 0.5f,
+                                   kRepeat * 0.5f);
+            Transformation model(glm::vec3(kPrimaryRadius), center, 0, 0, 0);
+            SphereDistanceFunction sphere(model, static_cast<float>(kTileSize));
+            layer.apply(AddSignedDistanceOperation(), sphere,
+                        SimpleBrush(static_cast<int>(patternMaterialBase_) + 8 + i),
+                        TriplanarMappingPainter(), kTileSize, simplifier,
+                        update, remove);
+            std::cout << "\tblend test: sphere " << labels[i] << std::endl;
+        }
+
+        (void)kPatternRadius;
+        (void)kPatternHeight;
+    }
+
+    SceneCameraPose cameraPose() const override {
+        return makeSceneCameraPose(glm::vec3(500.0f, 300.0f, 1000.0f),
+                                   0.0f, -12.0f, 0.0f);
+    }
+
+private:
+    size_t patternMaterialBase_ = 0;
+};

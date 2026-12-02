@@ -21,6 +21,7 @@ inline constexpr const char* kOpenWorldType = "open-world";
 inline constexpr const char* kTestType = "test";
 inline constexpr const char* kMusicType = "music";
 inline constexpr const char* kPatternTestType = "pattern-test";
+inline constexpr const char* kBlendTestType = "blend-test";
 inline constexpr const char* kDisplacementTestType = "displacement-test";
 
 // Parameters a scene loader may need from the app (material slots resolved on

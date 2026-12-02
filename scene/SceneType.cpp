@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 
+#include "utils/BlendTestLoader.hpp"
 #include "utils/DisplacementTestLoader.hpp"
 #include "utils/MainSceneLoader.hpp"
 #include "utils/MusicSceneLoader.hpp"
@@ -124,6 +125,23 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         },
         [](const LoadOptions&) {
             PatternTestLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+    });
+
+    registry.add(SceneType{
+        kBlendTestType,
+        "Blend Test",
+        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
+            auto loader = std::make_unique<BlendTestLoader>();
+            loader->setPatternMaterialBase(options.patternMaterialBase);
+            return loader;
+        },
+        [](const LoadOptions&) {
+            BlendTestLoader loader;
             return loader.cameraPose();
         },
         false,
