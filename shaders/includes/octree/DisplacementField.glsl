@@ -220,8 +220,12 @@ RmDisplacement rmDisplacementParams(int material) {
         const bool primitive = rmIsPrimitivePattern(d.pattern);
         const bool hasPrimitiveExtent = primitive &&
             (d.patternRadius > 0.0 || d.patternHeight > 0.0);
+        const bool hasTargetPrimitiveExtent =
+            rmIsPrimitivePattern(d.patternTarget) &&
+            (d.patternTargetRadius > 0.0 || d.patternTargetHeight > 0.0);
         d.enabled = (abs(d.patternDisplacement) * d.strength * d.patternIntensity > 0.0 ||
-                     (hasPrimitiveExtent && d.strength * d.patternIntensity > 0.0));
+                     ((hasPrimitiveExtent || hasTargetPrimitiveExtent) &&
+                      d.strength * d.patternIntensity > 0.0));
         d.amplitude = d.patternDisplacement;
         d.frequency = 1.0;
         d.offset = 0.0;
