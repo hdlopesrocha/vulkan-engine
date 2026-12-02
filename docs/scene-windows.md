@@ -13,13 +13,16 @@ main single-scene stack remains the fallback when no pane is open.
 | Maximize the focused scene | Pane header `[]` / View > Maximize Focused Scene |
 | Restore the tiled layout | Pane header `[]` again / View > Restore Window Layout |
 | Minimize a scene back to the tab bar | Pane header `_` / View > Minimize Focused Scene |
+| Close a scene (and its tab) | Pane header `x` |
+| Reopen a minimized scene | View > Scenes (the tab strip is hidden while tiling) |
 | Close every scene window (return to the tabbed renderer) | View > Close All Scene Windows |
 | Resize two neighbouring panes | Drag the divider between them |
 | Focus/control a pane | Click inside the pane (focuses its scene and camera) |
 
-Minimized scenes stay in the tab bar. Selecting a minimized tab from the tab
-bar reopens its pane; selecting an already-open tab only focuses the workspace.
-The tab bar's close button closes the scene entirely.
+While any pane is open the tab strip is hidden: the pane headers are the scene
+titles, and the tiles start directly under the menu bar. Minimized scenes stay
+alive in the scene manager; use **View > Scenes** to reopen them. When every
+pane is minimized/closed, the normal tab strip returns.
 
 ## Rendering
 
@@ -61,7 +64,7 @@ its octree again.
 |---|---|
 | `VULKAN_SCENE_WINDOW=1` | Open the active scene in a tiled window when content is ready |
 | `VULKAN_SCENE_WINDOW_TEST=1` | Build a second Test tab and tile both scenes |
-| `VULKAN_SCENE_WINDOW_ACTION=maximize\|minimize\|restore\|closeall` | Apply the action four ready frames after tiling |
+| `VULKAN_SCENE_WINDOW_ACTION=maximize\|minimize\|close\|restore\|closeall` | Apply the action four ready frames after tiling |
 | `VULKAN_HIDE_WIDGETS=1` | Hide floating editor panels/profiling but keep the tab bar and scene panes |
 
 Example:

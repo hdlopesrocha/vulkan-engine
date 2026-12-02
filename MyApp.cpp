@@ -2145,6 +2145,11 @@ public:
                     sceneWindowLayout_.maximize(focused);
                 } else if (sceneWindowAction_ == "minimize") {
                     minimizeSceneWindow(focused);
+                } else if (sceneWindowAction_ == "close") {
+                    const int closeIndex = sceneTabIndex(focused);
+                    minimizeSceneWindow(focused);
+                    if (closeIndex >= 0 && sceneManager_->tabCount() > 1)
+                        sceneManager_->requestClose(static_cast<size_t>(closeIndex));
                 } else if (sceneWindowAction_ == "closeall") {
                     closeAllSceneWindows();
                 } else if (sceneWindowAction_ == "restore") {
@@ -3738,6 +3743,30 @@ public:
                 if (ImGui::MenuItem("Close All Scene Windows", nullptr, false, windowsOpen)) {
                     closeAllSceneWindows();
                 }
+                ImGui::Separator();
+                if (ImGui::BeginMenu("Scenes", sceneManager_ != nullptr)) {
+                    // The tab strip is hidden while tiling; this list is the
+                    // fallback switcher for scenes minimized out of the layout
+                    // and for opening another scene as a tiled window.
+                    for (size_t i = 0; i < sceneManager_->tabCount(); ++i) {
+                        const scene::SceneTab* tab = sceneManager_->tabAt(i);
+                        if (!tab) continue;
+                        char label[160];
+                        std::snprintf(label, sizeof(label), "%s##sceneMenu%zu",
+                                      tab->name().c_str(), i);
+                        const bool open = sceneWindowLayout_.contains(tab);
+                        if (ImGui::MenuItem(label, nullptr, open)) {
+                            if (open) {
+                                sceneWindowLayout_.focus(tab);
+                                if (i != sceneManager_->activeIndex())
+                                    sceneManager_->requestSwitch(i);
+                            } else {
+                                openSceneWindow(tab);
+                            }
+                        }
+                    }
+                    ImGui::EndMenu();
+                }
                 ImGui::EndMenu();
             }
             // Widget menu
@@ -3746,9 +3775,11 @@ public:
 
             // Scene tab bar: a compact strip directly under the main menu.
             // Selecting a tab only records a request; SceneManager performs
-            // the actual switch after present.
+            // the actual switch after present. In tiled window mode the scene
+            // titles already live in the pane headers, so the strip is hidden
+            // and the tiles take the space under the menu bar.
             static float sceneTabBarHeight = 0.0f;
-            {
+            if (sceneWindowLayout_.empty()) {
                 const ImGuiWindowFlags tabFlags =
                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav |
@@ -3822,6 +3853,9 @@ public:
                 }
                 sceneTabBarHeight = ImGui::GetWindowSize().y;
                 ImGui::End();
+            } else {
+                // No tab strip while tiling: the pane headers are the titles.
+                sceneTabBarHeight = 0.0f;
             }
 
             // Tiled scene windows: lay out leaves first (the desired target
@@ -6223,11 +6257,13 @@ void MyApp::renderSceneWindowsUi() {
 
         const float buttonWidth = 24.0f;
         ImGui::SameLine(std::max(ImGui::GetCursorPosX(),
-                                 ImGui::GetWindowWidth() - buttonWidth * 2.0f - 10.0f));
+                                 ImGui::GetWindowWidth() - buttonWidth * 3.0f - 10.0f));
         char minimizeId[48];
         char maximizeId[48];
+        char closeId[48];
         std::snprintf(minimizeId, sizeof(minimizeId), "_##min%d", index);
         std::snprintf(maximizeId, sizeof(maximizeId), "[]##max%d", index);
+        std::snprintf(closeId, sizeof(closeId), "x##close%d", index);
         if (ImGui::SmallButton(minimizeId)) {
             ImGui::EndChild();
             ImGui::End();
@@ -6247,6 +6283,19 @@ void MyApp::renderSceneWindowsUi() {
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(maximized ? "Restore the tiled layout"
                                         : "Maximize this scene");
+        ImGui::SameLine();
+        if (ImGui::SmallButton(closeId)) {
+            ImGui::EndChild();
+            ImGui::End();
+            const int closeIndex = sceneTabIndex(tab);
+            minimizeSceneWindow(tab);
+            if (closeIndex >= 0 && sceneManager_ && sceneManager_->tabCount() > 1)
+                sceneManager_->requestClose(static_cast<size_t>(closeIndex));
+            ImGui::PopStyleVar(3);
+            return;
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Close this scene");
         ImGui::EndChild();
 
         SceneViewState* view = findSceneView(tab);
