@@ -12,10 +12,11 @@
 #include "../types/SecondarySdfPattern.hpp"
 
 // Focused visual acceptance scene for smooth secondary-SDF blending. Five
-// large primary spheres are centred on five adjacent pattern cells; each is
-// painted with a dedicated 0/0.25/0.5/0.75/1 blend material. The primary sphere
-// is deliberately larger than every blended shape, so Intersection shows the
-// pure source/destination geometry instead of a sphere-with-pattern union.
+// primary spheres are centred on five adjacent pattern cells; each is painted
+// with a dedicated 0/0.25/0.5/0.75/1 blend material. The primary sphere sits at
+// the blended shape envelope (the source sphere radius and the cone/cylinder
+// corner radius both touch it), so Intersection shows the pure source and
+// destination geometry instead of a sphere-clipped or a periodic union.
 //
 // The loader uses pattern material slots 8..12 (icosahedron..stellated
 // icosahedron) because those are the last five of the reserved pattern range.
@@ -37,9 +38,9 @@ public:
         if (!deleteHandlers.empty()) remove = deleteHandlers[0];
 
         constexpr float kRepeat = 200.0f;
-        constexpr float kPrimaryRadius = 20.0f;
+        constexpr float kPrimaryRadius = 49.5f;
         constexpr float kPatternRadius = 50.0f;
-        constexpr float kPatternHeight = 100.0f;
+        constexpr float kPatternHeight = 70.0f;
         constexpr int kTileSize = 8;
         Simplifier simplifier(0.05f);
 
