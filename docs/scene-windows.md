@@ -1,0 +1,73 @@
+# Tiled scene windows
+
+The scene tab bar can also act as a **tab switcher for a tiled multi-scene
+workspace**. Every open pane renders its own scene live in the same frame; the
+main single-scene stack remains the fallback when no pane is open.
+
+## Controls
+
+| Action | Where |
+|---|---|
+| Open the active scene in a tiled window | View > Open Active Scene in Window |
+| Open every scene tab in a balanced tiling | View > Tile All Scenes in Windows |
+| Maximize the focused scene | Pane header `[]` / View > Maximize Focused Scene |
+| Restore the tiled layout | Pane header `[]` again / View > Restore Window Layout |
+| Minimize a scene back to the tab bar | Pane header `_` / View > Minimize Focused Scene |
+| Close every scene window (return to the tabbed renderer) | View > Close All Scene Windows |
+| Resize two neighbouring panes | Drag the divider between them |
+| Focus/control a pane | Click inside the pane (focuses its scene and camera) |
+
+Minimized scenes stay in the tab bar. Selecting a minimized tab from the tab
+bar reopens its pane; selecting an already-open tab only focuses the workspace.
+The tab bar's close button closes the scene entirely.
+
+## Rendering
+
+The engine's `SceneRenderer` is a single-scene stack: one world, one octree
+table, one set of offscreen targets. The window workspace therefore gives each
+pane its own `SceneViewRenderer`:
+
+* a private `OctreeRaymarchRenderer` (node-table revisions + SDF terrain pass),
+* a per-view main uniform buffer (camera / projection / view position) and a
+  copy of the static scene descriptor set with bindings 0, 19 and 20 redirected,
+* three frame-in-flight colour/depth/final targets,
+* a tiny fullscreen composite that fills misses with the shared sky equirect.
+
+All visible panes are recorded into one async command buffer per frame into a
+timeline semaphore (`tlViews`); the main command buffer waits on it before
+ImGui samples the final images. The shared sky offscreen, materials, textures,
+wind field and the SDF raymarch shader are reused.
+
+The window path renders the SDF terrain (solid + water), material shading,
+displacement/CSG and the SDF sun shadows. The single-scene path is still the
+one that owns raster extras: vegetation, video layers, fire/SDF effects, brush
+overlays and the full post-process chain. When every scene window is minimized,
+the normal single-scene renderer takes over again with those effects.
+
+## Resource lifetime
+
+Pane size changes are debounced (0.18 s) while a divider is dragged. On a real
+resize the old targets are destroyed after `vkDeviceWaitIdle`, and their ImGui
+descriptor sets are removed first; the new images are seeded into
+`SHADER_READ_ONLY_OPTIMAL` before the first SSR sample. Closing a pane waits for
+the device and destroys the private renderer, its images and its ImGui
+descriptors. Opening a pane builds its CPU raymarch table on the main thread;
+the active scene reuses the already-built `raymarchTable_` instead of walking
+its octree again.
+
+## Headless validation
+
+| Variable | Effect |
+|---|---|
+| `VULKAN_SCENE_WINDOW=1` | Open the active scene in a tiled window when content is ready |
+| `VULKAN_SCENE_WINDOW_TEST=1` | Build a second Test tab and tile both scenes |
+| `VULKAN_SCENE_WINDOW_ACTION=maximize\|minimize\|restore\|closeall` | Apply the action four ready frames after tiling |
+| `VULKAN_HIDE_WIDGETS=1` | Hide floating editor panels/profiling but keep the tab bar and scene panes |
+
+Example:
+
+```
+VULKAN_TEST_SCENE=1 VULKAN_TEST_SHAPE=28 VULKAN_TEST_SCENE_CLEAN=1 \
+VULKAN_SCENE_WINDOW_TEST=1 VULKAN_HIDE_WIDGETS=1 VULKAN_BENCH_EXIT_AFTER=14 \
+make run-debug
+```

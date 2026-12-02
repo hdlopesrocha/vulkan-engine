@@ -100,7 +100,9 @@
 #include "app/GpuProfiler.hpp"
 #include "scene/SceneDebugOverlayController.hpp"
 #include "scene/SceneManager.hpp"
+#include "scene/SceneWindowLayout.hpp"
 #include "scene/SceneMaterialController.hpp"
+#include "vulkan/renderer/sceneview/SceneViewRenderer.hpp"
 #include "utils/MainSceneLoader.hpp"
 #include "utils/TestSceneLoader.hpp"
 #include "utils/MusicSceneLoader.hpp"
@@ -543,6 +545,36 @@ public:
     std::unique_ptr<scene::SceneManager> sceneManager_;
     scene::SceneDebugOverlayController debugOverlay_;
     size_t uiActiveTab_ = 0;
+    // ── Multi-scene window workspace ─────────────────────────────────────
+    // The tab bar is the scene switcher; open panes are the tiled scene
+    // windows. Each pane owns an independent SceneViewRenderer (its own table,
+    // per-view UBO and offscreen targets), so every visible window marches its
+    // own scene in the same frame.
+    scene::SceneWindowLayout sceneWindowLayout_;
+    struct SceneViewState {
+        const scene::SceneTab* tab = nullptr;
+        std::unique_ptr<SceneViewRenderer> renderer;
+        std::array<ImTextureID, SceneViewRenderer::FRAMES> textures{};
+        uint32_t targetW = 0;
+        uint32_t targetH = 0;
+        uint32_t desiredW = 0;
+        uint32_t desiredH = 0;
+        double desiredSince = 0.0;
+        bool tableReady = false;
+        uint64_t sourceTableVersion = 0;
+    };
+    std::vector<std::unique_ptr<SceneViewState>> sceneViewStates_;
+    std::vector<std::pair<const scene::SceneTab*, scene::SceneWindowLayout::Rect>>
+        sceneWindowLeaves_;
+    std::vector<scene::SceneWindowLayout::SplitHandle> sceneWindowHandles_;
+    std::vector<SceneViewRenderer*> frameSceneViews_;
+    float sceneWorkspaceTop_ = 0.0f;
+    uint64_t sceneViewTableVersion_ = 0;
+    uint32_t sceneViewTextureVersion_ = 0;
+    // True while the mouse hovers a scene pane's image area (set during UI
+    // build, consumed by the next frame's mouse-input gate). Lets camera look
+    // work over the pane window without stealing mouse input from real widgets.
+    bool scenePaneCameraHover_ = false;
     // Headless tab-switch validation (VULKAN_TAB_TEST): create a second tab
     // after the first scene is ready, load it, switch back and close it.
     int tabTestPhase_ = -1;
@@ -563,6 +595,15 @@ public:
     // screenshot is taken at the same post-load frame in each run.
     uint64_t benchReadyFrames_ = 0;
     uint64_t benchExitAfterFrames_ = 0;
+    // Headless window-workspace validation: open the active scene in a tiled
+    // window once its content is ready.
+    bool sceneWindowAutoOpen_ = false;
+    bool sceneWindowAutoOpened_ = false;
+    // Headless two-scene split-screen validation: build a second Test tab and
+    // tile both scenes once their content is ready.
+    int sceneWindowTestPhase_ = -1;
+    int sceneWindowActionFrame_ = 0;
+    std::string sceneWindowAction_;
     void applyBenchCameraPath();
     Light light = Light(glm::vec3(-1.0f, -1.0f, -1.0f));
     EventManager eventManager;
@@ -1364,6 +1405,16 @@ public:
             const long frames = std::atol(env);
             benchExitAfterFrames_ = frames > 0 ? static_cast<uint64_t>(frames) : 0;
         }
+        // VULKAN_SCENE_WINDOW=1: open the active scene in a tiled scene window
+        // once content is ready (headless window-workspace validation).
+        if (std::getenv("VULKAN_SCENE_WINDOW") != nullptr)
+            sceneWindowAutoOpen_ = true;
+        // VULKAN_SCENE_WINDOW_TEST=1: create a second Test scene and tile both,
+        // validating the split-screen workspace headlessly.
+        if (std::getenv("VULKAN_SCENE_WINDOW_TEST") != nullptr)
+            sceneWindowTestPhase_ = 0;
+        if (const char* action = std::getenv("VULKAN_SCENE_WINDOW_ACTION"))
+            sceneWindowAction_ = action;
         // VULKAN_CAMERA_PATH=static|pan5|pan60|dolly|strafe: deterministic
         // benchmark camera derived from VULKAN_CAMERA (or the default pose).
         // The path advances once per update; dolly/strafe use 1 m and 0.5 m
@@ -1831,6 +1882,26 @@ public:
     void undoBrushLayer(Layer::Id layer, bool group);
     void clearBrushHistory();
     void pollBrushUndo();
+    // ── Multi-scene window workspace ─────────────────────────────────────
+    // Opens/focuses/closes tiled scene windows and owns their GPU views. The
+    // tab bar remains the scene switcher for minimized scenes.
+    void openSceneWindow(const scene::SceneTab* tab);
+    void minimizeSceneWindow(const scene::SceneTab* tab);
+    void closeAllSceneWindows();
+    void tileAllSceneWindows();
+    void pruneSceneWindows();
+    void layoutSceneWindows();
+    void updateSceneViewRenderers();
+    void prepareSceneViewFrame(uint32_t frameIdx);
+    void renderSceneWindowsUi();
+    void recreateSceneViewTextures(SceneViewState& view);
+    void destroySceneView(SceneViewState& view);
+    void destroyAllSceneViews();
+    SceneViewState* findSceneView(const scene::SceneTab* tab);
+    SceneViewState* ensureSceneView(const scene::SceneTab* tab);
+    int sceneTabIndex(const scene::SceneTab* tab) const;
+    scene::SceneTab* activeSceneTab();
+
     // scene::SceneHost: GPU/renderer half of the scene lifecycle. SceneManager
     // owns tabs, cameras and the content thread; these hooks bind a tab to the
     // single shared render stack.
@@ -2008,8 +2079,11 @@ public:
             gamepadPublisher.pollLeftStick();
         }
 
-        // Mouse: suppress when radial menu is visible or ImGui captures mouse
-        bool mouseSuppressed = ImGui::GetIO().WantCaptureMouse || radialMenuVisible;
+        // Mouse: suppress when radial menu is visible or ImGui captures mouse.
+        // A tiled scene pane is an ImGui window, but its image area is the 3D
+        // viewport: allow look/drag there while real widgets still win.
+        bool mouseSuppressed = (ImGui::GetIO().WantCaptureMouse && !scenePaneCameraHover_)
+            || radialMenuVisible;
         mousePublisher.update(&eventManager, camera, &controllerManager,
                              &brushManager, mouseSuppressed);
         eventManager.processQueued();
@@ -2037,6 +2111,50 @@ public:
         // Phase 0: deterministic benchmark camera overrides any input motion
         // after the event queue has been processed.
         applyBenchCameraPath();
+
+        // Headless window-workspace validation: open the active scene in a
+        // tiled window as soon as its content is displayable.
+        if (sceneWindowAutoOpen_ && !sceneWindowAutoOpened_ &&
+            sceneManager_ && sceneContentReady() && !sceneContentLoading()) {
+            openSceneWindow(activeSceneTab());
+            sceneWindowAutoOpened_ = true;
+        }
+
+        // Headless split-screen validation: one extra Test tab, then tile both.
+        if (sceneWindowTestPhase_ >= 0 && sceneManager_ &&
+            sceneContentReady() && !sceneContentLoading()) {
+            if (sceneWindowTestPhase_ == 0 && sceneManager_->tabCount() == 1) {
+                sceneWindowTestPhase_ = 1;
+                scene::LoadOptions options;
+                options.testShape = selectedTestShape_ == TestShape::DirectionalSphereVoronoi
+                    ? TestShape::DirectionalSpherePerlin
+                    : TestShape::DirectionalSphereVoronoi;
+                sceneManager_->requestNewTab(scene::kTestType, options, true);
+                std::cout << "[SceneWindows] second Test tab requested\n";
+            } else if (sceneWindowTestPhase_ == 1 &&
+                       sceneManager_->tabCount() >= 2) {
+                sceneWindowTestPhase_ = 2;
+                tileAllSceneWindows();
+                std::cout << "[SceneWindows] tiled " << sceneManager_->tabCount()
+                          << " scenes\n";
+            } else if (sceneWindowTestPhase_ == 2 &&
+                       !sceneWindowAction_.empty() &&
+                       ++sceneWindowActionFrame_ == 4) {
+                const scene::SceneTab* focused = sceneWindowLayout_.focused();
+                if (sceneWindowAction_ == "maximize") {
+                    sceneWindowLayout_.maximize(focused);
+                } else if (sceneWindowAction_ == "minimize") {
+                    minimizeSceneWindow(focused);
+                } else if (sceneWindowAction_ == "closeall") {
+                    closeAllSceneWindows();
+                } else if (sceneWindowAction_ == "restore") {
+                    sceneWindowLayout_.maximize(focused);
+                    sceneWindowLayout_.maximize(nullptr);
+                }
+                std::cout << "[SceneWindows] action: " << sceneWindowAction_
+                          << std::endl;
+            }
+        }
 
         // Phase 3 capture helper: count only post-load frames, then request
         // the normal clean exit so the existing exit-screenshot path saves the
@@ -2421,6 +2539,11 @@ public:
             std::cerr << "[MyApp::preRenderPass] sceneRenderer is null, skipping UBO upload\n";
         }
 
+        // Per-window cameras/tables. Each visible tiled scene gets its own
+        // view-projection and node-table slot; the shared scene settings are
+        // copied from uboStatic.
+        prepareSceneViewFrame(frameIdx);
+
         // Grass mode selector (Settings widget): bladed grass (triangle tufts
         // + captured impostors) or none. vegetationEnabled derives from it.
         if (settings.grassMode != appliedGrassMode) {
@@ -2549,6 +2672,7 @@ public:
         static VkSemaphore tlCull = VK_NULL_HANDLE, tlSky = VK_NULL_HANDLE;
         static VkSemaphore tlSolid = VK_NULL_HANDLE, tlBrush = VK_NULL_HANDLE;
         static VkSemaphore tlVeg = VK_NULL_HANDLE, tlSdf = VK_NULL_HANDLE, tlBbox = VK_NULL_HANDLE;
+        static VkSemaphore tlViews = VK_NULL_HANDLE;
         static uint64_t tlFrameValue = 0;
         // Last frame value signaled on tlVeg (0 = none yet). The vegetation
         // consolidation copy waits on it so its overwrite of the inactive
@@ -2566,12 +2690,13 @@ public:
             tlVeg       = createTimelineSemaphore();
             tlSdf       = createTimelineSemaphore();
             tlBbox      = createTimelineSemaphore();
+            tlViews     = createTimelineSemaphore();
             tlInit = true;
         }
         const uint64_t v = ++tlFrameValue;
         std::future<void> asyncCullFuture;
         std::future<void> asyncVegFuture, asyncSdfFuture, asyncBboxFuture;
-        std::future<void> asyncSolidFuture, asyncSkyFuture;
+        std::future<void> asyncSolidFuture, asyncSkyFuture, asyncViewsFuture;
 
         // --- Cull + early brush pass on its own command buffer (signals semMainCull) ---
         if (sceneRenderer) {
@@ -2847,11 +2972,57 @@ public:
             }
         }
 
+        // Tiled scene windows: one command buffer records every visible
+        // window's terrain march + sky composite into its own offscreen image.
+        // Waits for the shared sky equirect (tlSky) and registers tlViews as a
+        // producer of the main command buffer, which samples the final images
+        // from ImGui.
+        if (!frameSceneViews_.empty() && sceneRenderer &&
+            sceneRenderer->skyRenderer && sceneRenderer->brushRenderer) {
+            std::vector<SceneViewRenderer*> views = frameSceneViews_;
+            VkImageView skyView = sceneRenderer->skyRenderer->getSkyView(frameIdx);
+            VkDescriptorSet brushSet =
+                sceneRenderer->brushRenderer->getParamsDescriptorSet(frameIdx);
+            if (skyView != VK_NULL_HANDLE && brushSet != VK_NULL_HANDLE) {
+                asyncViewsFuture = asyncThreadPool.enqueue(
+                    [this, views, skyView, brushSet, frameIdx, v]() {
+                        MyApp* app = this;
+                        VkCommandBuffer viewCmd = app->beginAsyncTask("scene views");
+                        if (viewCmd == VK_NULL_HANDLE) return;
+                        for (SceneViewRenderer* view : views) {
+                            if (view) view->record(viewCmd, app, frameIdx,
+                                                   skyView, brushSet);
+                        }
+                        app->submitCommandBufferAsyncToQueue(
+                            viewCmd, app->getGraphicsQueue(), &tlViews, {tlSky},
+                            true, {}, {v}, v, {}, true);
+                    });
+                asyncViewsFuture.get();
+            }
+        }
+
         if (sceneRenderer && sceneRenderer->solidRenderer) {
-            asyncSolidFuture = asyncThreadPool.enqueue([this, viewProj, frameIdx, v, octreeRaymarchActive]() {
+            const bool windowsActive = !sceneWindowLayout_.empty();
+            asyncSolidFuture = asyncThreadPool.enqueue([this, viewProj, frameIdx, v, octreeRaymarchActive, windowsActive]() {
                 MyApp* app = this;
                 VkCommandBuffer solidCmd = app->beginAsyncTask("solid");
                 if (solidCmd == VK_NULL_HANDLE) return;
+                // Multi-scene window mode owns the visible output through the
+                // per-window renderers. Keep the frame-graph signal valid but
+                // skip the single-scene sky/terrain pass (the sky offscreen is
+                // still produced by its own task and consumed by the windows).
+                if (windowsActive) {
+                    std::vector<VkSemaphore> waits = {tlCull};
+                    std::vector<uint64_t> values = {v};
+                    if (v > 0) {
+                        waits.push_back(tlSolid);
+                        values.push_back(v - 1);
+                    }
+                    app->submitCommandBufferAsyncToQueue(
+                        solidCmd, app->getSolidQueue(), &tlSolid, waits,
+                        false, {}, values, v, {}, false);
+                    return;
+                }
                 // Own command-buffer state (see cull task).
                 CommandBufferState taskState;
                 this->sceneRenderer->setCmdState(&taskState);
@@ -3452,6 +3623,11 @@ public:
         // for diagnostics: the ImGui windows otherwise cover the 3D view).
         static const bool hideUi = std::getenv("VULKAN_HIDE_UI") != nullptr;
         if (hideUi) return;
+        // VULKAN_HIDE_WIDGETS=1 keeps the menu/tab bar and tiled scene windows
+        // but hides the floating editor panels and profiling overlay
+        // (window-workspace captures).
+        static const bool hideWidgets =
+            std::getenv("VULKAN_HIDE_WIDGETS") != nullptr;
 
         // S2: while the content worker owns the octree, structural scene
         // commands are disabled and the explorer is suppressed. While chunks
@@ -3541,6 +3717,27 @@ public:
                 if (ImGui::MenuItem("Fullscreen", "F11", isFullscreen)) {
                     toggleFullscreen();
                 }
+                ImGui::Separator();
+                if (ImGui::MenuItem("Open Active Scene in Window")) {
+                    openSceneWindow(activeSceneTab());
+                }
+                if (ImGui::MenuItem("Tile All Scenes in Windows")) {
+                    tileAllSceneWindows();
+                }
+                const bool windowsOpen = !sceneWindowLayout_.empty();
+                const bool hasMaximized = sceneWindowLayout_.maximized() != nullptr;
+                if (ImGui::MenuItem("Maximize Focused Scene", nullptr, false, windowsOpen)) {
+                    sceneWindowLayout_.maximize(sceneWindowLayout_.focused());
+                }
+                if (ImGui::MenuItem("Restore Window Layout", nullptr, false, hasMaximized)) {
+                    sceneWindowLayout_.maximize(nullptr);
+                }
+                if (ImGui::MenuItem("Minimize Focused Scene", nullptr, false, windowsOpen)) {
+                    minimizeSceneWindow(sceneWindowLayout_.focused());
+                }
+                if (ImGui::MenuItem("Close All Scene Windows", nullptr, false, windowsOpen)) {
+                    closeAllSceneWindows();
+                }
                 ImGui::EndMenu();
             }
             // Widget menu
@@ -3579,10 +3776,29 @@ public:
                             forceSelect ? ImGuiTabItemFlags_SetSelected : 0;
                         if (ImGui::BeginTabItem(label, &open, itemFlags)) {
                             uiActiveTab_ = i;
-                            if (i != activeTab) sceneManager_->requestSwitch(i);
+                            // In window mode the tab bar is the scene switcher:
+                            // selecting a minimized scene reopens its tiled pane.
+                            // Selecting an already-open pane only focuses the
+                            // layout; the active scene follows clicks inside the
+                            // pane, so the tab bar cannot fight the workspace.
+                            if (!sceneWindowLayout_.empty()) {
+                                if (sceneWindowLayout_.contains(tab)) {
+                                    sceneWindowLayout_.focus(tab);
+                                    if (ImGui::IsItemClicked() && i != activeTab)
+                                        sceneManager_->requestSwitch(i);
+                                } else if (ImGui::IsItemClicked()) {
+                                    openSceneWindow(tab);
+                                }
+                            } else if (i != activeTab) {
+                                sceneManager_->requestSwitch(i);
+                            }
                             ImGui::EndTabItem();
                         }
-                        if (!open) sceneManager_->requestClose(i);
+                        if (!open) {
+                            if (sceneWindowLayout_.contains(tab))
+                                minimizeSceneWindow(tab);
+                            sceneManager_->requestClose(i);
+                        }
                     }
                     if (ImGui::TabItemButton("+", ImGuiTabItemFlags_Trailing))
                         ImGui::OpenPopup("NewSceneTabPopup");
@@ -3607,6 +3823,14 @@ public:
                 sceneTabBarHeight = ImGui::GetWindowSize().y;
                 ImGui::End();
             }
+
+            // Tiled scene windows: lay out leaves first (the desired target
+            // sizes drive this frame's offscreen renders), then draw the pane
+            // chrome and its last completed image.
+            sceneWorkspaceTop_ = ImGui::GetFrameHeight() + sceneTabBarHeight;
+            layoutSceneWindows();
+            updateSceneViewRenderers();
+            renderSceneWindowsUi();
 
             std::filesystem::path chosenScene;
             if (scenePicker_.render(chosenScene) && !contentBusy) {
@@ -3664,7 +3888,7 @@ public:
                     stats.memoryBudgets.push_back(
                         {static_cast<uint64_t>(b.flags), b.usage, b.budget, b.size});
                 }
-                statsOverlay_.render(stats);
+                if (!hideWidgets) statsOverlay_.render(stats);
             }
 
             // Small top-right overlay under the main menu bar showing gamepad connection
@@ -3780,7 +4004,7 @@ public:
         // the tree lock; skip it while the content worker is building.
         // VULKAN_HIDE_UI=1 keeps the 3D scene only (headless capture/A-B).
         static const bool hideUiForCapture = std::getenv("VULKAN_HIDE_UI") != nullptr;
-        if (!hideUiForCapture) {
+        if (!hideUiForCapture && !hideWidgets) {
             if (contentTreeLocked) {
                 std::vector<Widget*> skip;
                 if (octreeExplorerWidget) skip.push_back(octreeExplorerWidget.get());
@@ -3834,6 +4058,19 @@ public:
     
 
         uint32_t frameIdx = getCurrentFrame();
+
+        // Multi-scene window mode: the scene images were rendered into their
+        // own targets before this command buffer. The tiled ImGui windows sample
+        // those images; the single-scene composite chain is bypassed.
+        if (!sceneWindowLayout_.empty()) {
+            ImDrawData* drawData = ImGui::GetDrawData();
+            if (drawData) {
+                std::lock_guard<std::mutex> qlock(
+                    getQueueSubmitMutex(getGraphicsQueue()));
+                ImGui_ImplVulkan_RenderDrawData(drawData, commandBuffer);
+            }
+            return;
+        }
 
         glm::mat4 viewProj = camera.getViewProjectionMatrix();
         glm::mat4 invViewProj = glm::inverse(viewProj);
@@ -3987,6 +4224,10 @@ public:
     // may have left work in flight.
     deviceWaitIdle();
 
+    // Scene windows own independent offscreen targets/descriptors and ImGui
+    // texture handles. Remove them while ImGui and the device are still alive.
+    destroyAllSceneViews();
+
     // Video decoding workers must stop before the device (and the array layers
     // they upload into) go away. Deferred upload callbacks hold a weak reference
     // to the service internals, so they become no-ops after shutdown().
@@ -4076,11 +4317,23 @@ public:
         if (sceneManager_) sceneManager_->stopPools();
         if (world) world->stopPools();
         if (sceneRenderer) sceneRenderer->stopGenPools();
+        // Device lost: skip Vulkan cleanup (handles are gone with the device);
+        // just drop the CPU-side view objects.
+        sceneViewStates_.clear();
+        frameSceneViews_.clear();
     }
 
     void onSwapchainResized(uint32_t width, uint32_t height) override {
         if (sceneRenderer) {
             sceneRenderer->onSwapchainResized(this, width, height);
+        }
+        // Per-window targets are independent of the swapchain size, but their
+        // colour format may have changed. Force a recreate on the next update.
+        for (auto& state : sceneViewStates_) {
+            if (state) {
+                state->targetW = 0;
+                state->targetH = 0;
+            }
         }
         // H8: the sky offscreen targets were recreated with undefined contents
         // (and possibly new handles); force re-rendering until the cache is
@@ -5623,6 +5876,439 @@ void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
     droplets_.destroy(this);
 }
 
+// ── Multi-scene tiled window workspace ────────────────────────────────────
+// Each open pane has its own SceneViewRenderer so terrain and sky for every
+// visible scene are marched in the same frame. The tab bar stays the switcher:
+// minimizing a pane removes it from the tiled layout but keeps its SceneTab.
+
+int MyApp::sceneTabIndex(const scene::SceneTab* tab) const {
+    if (!sceneManager_ || !tab) return -1;
+    for (size_t i = 0; i < sceneManager_->tabCount(); ++i) {
+        if (sceneManager_->tabAt(i) == tab) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+scene::SceneTab* MyApp::activeSceneTab() {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return nullptr;
+    return sceneManager_->tabAt(sceneManager_->activeIndex());
+}
+
+MyApp::SceneViewState* MyApp::findSceneView(const scene::SceneTab* tab) {
+    for (auto& state : sceneViewStates_) {
+        if (state && state->tab == tab) return state.get();
+    }
+    return nullptr;
+}
+
+MyApp::SceneViewState* MyApp::ensureSceneView(const scene::SceneTab* tab) {
+    if (!tab) return nullptr;
+    if (SceneViewState* existing = findSceneView(tab)) return existing;
+    auto state = std::make_unique<SceneViewState>();
+    state->tab = tab;
+    sceneViewStates_.push_back(std::move(state));
+    return sceneViewStates_.back().get();
+}
+
+void MyApp::recreateSceneViewTextures(SceneViewState& view) {
+    if (!view.renderer || !ImGui::GetCurrentContext()) return;
+    std::array<ImTextureID, SceneViewRenderer::FRAMES> textures{};
+    for (uint32_t fi = 0; fi < SceneViewRenderer::FRAMES; ++fi) {
+        VkImageView image = view.renderer->finalView(fi);
+        if (image == VK_NULL_HANDLE) continue;
+        textures[fi] = reinterpret_cast<ImTextureID>(ImGui_ImplVulkan_AddTexture(
+            view.renderer->sampler(), image,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+    }
+    view.textures = textures;
+}
+
+void MyApp::destroySceneView(SceneViewState& view) {
+    if (view.renderer) deviceWaitIdle();
+    if (ImGui::GetCurrentContext()) {
+        for (ImTextureID& tex : view.textures) {
+            if (tex != 0) {
+                ImGui_ImplVulkan_RemoveTexture(
+                    reinterpret_cast<VkDescriptorSet>(tex));
+                tex = 0;
+            }
+        }
+    }
+    if (view.renderer) {
+        view.renderer->cleanup(this);
+        view.renderer.reset();
+    }
+    view.targetW = view.targetH = 0;
+    view.tableReady = false;
+}
+
+void MyApp::destroyAllSceneViews() {
+    for (auto& state : sceneViewStates_) {
+        if (state) destroySceneView(*state);
+    }
+    sceneViewStates_.clear();
+    frameSceneViews_.clear();
+    sceneWindowLeaves_.clear();
+    sceneWindowHandles_.clear();
+    sceneWindowLayout_ = scene::SceneWindowLayout{};
+}
+
+void MyApp::openSceneWindow(const scene::SceneTab* tab) {
+    if (!tab) return;
+    sceneWindowLayout_.open(tab);
+    ensureSceneView(tab);
+    sceneWindowLayout_.focus(tab);
+    const int index = sceneTabIndex(tab);
+    if (index >= 0 && static_cast<size_t>(index) != sceneManager_->activeIndex())
+        sceneManager_->requestSwitch(static_cast<size_t>(index));
+}
+
+void MyApp::minimizeSceneWindow(const scene::SceneTab* tab) {
+    if (!tab) return;
+    sceneWindowLayout_.close(tab);
+    for (auto it = sceneViewStates_.begin(); it != sceneViewStates_.end(); ++it) {
+        if (*it && (*it)->tab == tab) {
+            SceneViewRenderer* renderer = (*it)->renderer.get();
+            destroySceneView(**it);
+            sceneViewStates_.erase(it);
+            if (renderer) {
+                frameSceneViews_.erase(
+                    std::remove(frameSceneViews_.begin(), frameSceneViews_.end(),
+                                renderer),
+                    frameSceneViews_.end());
+            }
+            break;
+        }
+    }
+    if (sceneWindowLayout_.empty()) {
+        frameSceneViews_.clear();
+        return;
+    }
+    const scene::SceneTab* focused = sceneWindowLayout_.focused();
+    const int index = sceneTabIndex(focused);
+    if (index >= 0 && static_cast<size_t>(index) != sceneManager_->activeIndex())
+        sceneManager_->requestSwitch(static_cast<size_t>(index));
+}
+
+void MyApp::closeAllSceneWindows() {
+    const std::vector<const scene::SceneTab*> open = sceneWindowLayout_.tabs();
+    for (const scene::SceneTab* tab : open) minimizeSceneWindow(tab);
+}
+
+void MyApp::tileAllSceneWindows() {
+    if (!sceneManager_) return;
+    std::vector<const scene::SceneTab*> tabs;
+    tabs.reserve(sceneManager_->tabCount());
+    for (size_t i = 0; i < sceneManager_->tabCount(); ++i) {
+        if (const scene::SceneTab* tab = sceneManager_->tabAt(i)) tabs.push_back(tab);
+    }
+    if (tabs.empty()) return;
+    sceneWindowLayout_.openAll(tabs);
+    for (const scene::SceneTab* tab : tabs) ensureSceneView(tab);
+    const scene::SceneTab* focused = activeSceneTab();
+    if (focused && sceneWindowLayout_.contains(focused))
+        sceneWindowLayout_.focus(focused);
+}
+
+void MyApp::pruneSceneWindows() {
+    if (!sceneManager_) {
+        destroyAllSceneViews();
+        return;
+    }
+    const auto valid = [this](const scene::SceneTab* tab) {
+        return sceneTabIndex(tab) >= 0;
+    };
+    sceneWindowLayout_.prune(valid);
+    bool removed = false;
+    for (auto it = sceneViewStates_.begin(); it != sceneViewStates_.end();) {
+        if (!*it || !valid((*it)->tab)) {
+            if (*it) destroySceneView(**it);
+            it = sceneViewStates_.erase(it);
+            removed = true;
+        } else {
+            ++it;
+        }
+    }
+    if (removed) frameSceneViews_.clear();
+    if (sceneWindowLayout_.empty()) frameSceneViews_.clear();
+}
+
+void MyApp::layoutSceneWindows() {
+    sceneWindowLeaves_.clear();
+    sceneWindowHandles_.clear();
+    if (sceneWindowLayout_.empty()) return;
+
+    const ImGuiIO& io = ImGui::GetIO();
+    scene::SceneWindowLayout::Rect area;
+    area.x = 0.0f;
+    area.y = sceneWorkspaceTop_;
+    area.w = io.DisplaySize.x;
+    area.h = std::max(0.0f, io.DisplaySize.y - sceneWorkspaceTop_);
+    if (area.w < 32.0f || area.h < 32.0f) return;
+
+    sceneWindowLayout_.layout(area, sceneWindowLeaves_, sceneWindowHandles_);
+
+    const float scaleX = static_cast<float>(getWidth()) /
+                         std::max(io.DisplaySize.x, 1.0f);
+    const float scaleY = static_cast<float>(getHeight()) /
+                         std::max(io.DisplaySize.y, 1.0f);
+    constexpr float kHeader = 24.0f;
+    const double now = glfwGetTime();
+    for (auto& [tab, rect] : sceneWindowLeaves_) {
+        SceneViewState* view = ensureSceneView(tab);
+        if (!view) continue;
+        const float contentH = std::max(0.0f, rect.h - kHeader);
+        const uint32_t wantW = static_cast<uint32_t>(std::clamp(
+            std::lround(rect.w * scaleX), 64L, 4096L));
+        const uint32_t wantH = static_cast<uint32_t>(std::clamp(
+            std::lround(contentH * scaleY), 64L, 4096L));
+        if (wantW != view->desiredW || wantH != view->desiredH) {
+            view->desiredW = wantW;
+            view->desiredH = wantH;
+            view->desiredSince = now;
+        }
+    }
+}
+
+void MyApp::updateSceneViewRenderers() {
+    if (!sceneRenderer || !sceneDescriptorLayout) return;
+
+    const uint32_t textureVersion = textureArrayManager.getVersion();
+    if (textureVersion != sceneViewTextureVersion_) {
+        sceneViewTextureVersion_ = textureVersion;
+        bool anyRenderer = false;
+        for (auto& state : sceneViewStates_)
+            anyRenderer = anyRenderer || (state && state->renderer);
+        if (anyRenderer) deviceWaitIdle();
+        for (auto& state : sceneViewStates_) {
+            if (state && state->renderer)
+                state->renderer->refreshSceneBindings(this);
+        }
+    }
+
+    frameSceneViews_.clear();
+    const scene::SceneTab* active = activeSceneTab();
+    const double now = glfwGetTime();
+    for (auto& statePtr : sceneViewStates_) {
+        SceneViewState& state = *statePtr;
+        if (!state.tab) continue;
+        if (!state.renderer) {
+            state.renderer = std::make_unique<SceneViewRenderer>();
+            state.renderer->init(this, sceneDescriptorLayout.get());
+        }
+        if (!state.renderer) continue;
+        const int writableIndex = sceneTabIndex(state.tab);
+        scene::SceneTab* writableTab = writableIndex >= 0
+            ? sceneManager_->tabAt(static_cast<size_t>(writableIndex)) : nullptr;
+
+        // ---- CPU node table ------------------------------------------------
+        if (writableTab && writableTab->contentReady() && !sceneContentLoading()) {
+            if (state.tab == active && raymarchTable_.version != 0 &&
+                raymarchTable_.version != state.sourceTableVersion) {
+                if (!raymarchTable_.nodes.empty() && !raymarchTable_.layerRoots.empty()) {
+                    OctreeRaymarchTable copy = raymarchTable_;
+                    copy.version = ++sceneViewTableVersion_;
+                    state.renderer->setTable(std::move(copy), copy.version);
+                    state.tableReady = true;
+                    state.sourceTableVersion = raymarchTable_.version;
+                }
+            } else if (!state.tableReady) {
+                OctreeRaymarchTable built;
+                if (writableTab->world().activeScene().buildRaymarchTable(
+                        built, state.renderer->maxNodes())) {
+                    if (!built.nodes.empty() && !built.layerRoots.empty()) {
+                        built.version = ++sceneViewTableVersion_;
+                        state.renderer->setTable(std::move(built), built.version);
+                    }
+                    // Empty/remote scenes are final too: stop retrying the
+                    // build every frame. The view composites sky only.
+                    state.tableReady = true;
+                    state.sourceTableVersion = 0;
+                }
+            }
+        }
+
+        // ---- Target size (debounced while a splitter is dragged) -----------
+        if (state.renderer && state.desiredW >= 16 && state.desiredH >= 16) {
+            const bool initial = state.targetW == 0 || state.targetH == 0;
+            const bool changed = state.desiredW != state.targetW ||
+                                 state.desiredH != state.targetH;
+            if (changed && (initial || now - state.desiredSince >= 0.18)) {
+                // Remove ImGui descriptors while the old images still exist;
+                // resize() waits for the device before destroying them.
+                deviceWaitIdle();
+                if (ImGui::GetCurrentContext()) {
+                    for (ImTextureID& tex : state.textures) {
+                        if (tex != 0) {
+                            ImGui_ImplVulkan_RemoveTexture(
+                                reinterpret_cast<VkDescriptorSet>(tex));
+                            tex = 0;
+                        }
+                    }
+                }
+                state.renderer->resize(this, state.desiredW, state.desiredH);
+                state.targetW = state.renderer->width();
+                state.targetH = state.renderer->height();
+                recreateSceneViewTextures(state);
+            }
+        }
+
+        if (state.renderer && state.renderer->ready() && state.tableReady &&
+            state.textures[0] != 0)
+            frameSceneViews_.push_back(state.renderer.get());
+    }
+}
+
+void MyApp::prepareSceneViewFrame(uint32_t frameIdx) {
+    if (frameSceneViews_.empty()) return;
+    const scene::SceneTab* active = activeSceneTab();
+    for (auto& statePtr : sceneViewStates_) {
+        SceneViewState& state = *statePtr;
+        if (!state.renderer || !state.tableReady) continue;
+        if (std::find(frameSceneViews_.begin(), frameSceneViews_.end(),
+                      state.renderer.get()) == frameSceneViews_.end())
+            continue;
+        const bool isActive = state.tab == active;
+        const Camera& viewCamera = isActive ? camera : state.tab->camera();
+        const float aspect = static_cast<float>(state.renderer->width()) /
+                             std::max(1u, state.renderer->height());
+        glm::mat4 projection = glm::perspective(
+            glm::radians(60.0f), aspect, settings.nearPlane, settings.farPlane);
+        projection[1][1] *= -1.0f;
+        const glm::mat4 viewProj = projection * viewCamera.getViewMatrix();
+        state.renderer->writeFrameUbo(frameIdx, uboStatic, viewProj,
+                                      viewCamera.getPosition());
+        state.renderer->uploadTable(frameIdx);
+    }
+}
+
+void MyApp::renderSceneWindowsUi() {
+    scenePaneCameraHover_ = false;
+    if (sceneWindowLeaves_.empty()) return;
+    const uint32_t frameIdx = getCurrentFrame() % SceneViewRenderer::FRAMES;
+    constexpr float kHeader = 24.0f;
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+    for (const auto& [tab, rect] : sceneWindowLeaves_) {
+        const int index = sceneTabIndex(tab);
+        if (index < 0) continue;
+        char windowId[64];
+        std::snprintf(windowId, sizeof(windowId), "###sceneWindow%d", index);
+        const ImGuiWindowFlags flags =
+            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoScrollWithMouse |
+            ImGuiWindowFlags_NoBringToFrontOnFocus;
+        ImGui::SetNextWindowPos(ImVec2(rect.x, rect.y));
+        ImGui::SetNextWindowSize(ImVec2(rect.w, rect.h));
+        ImGui::Begin(windowId, nullptr, flags);
+
+        if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
+            ImGui::IsMouseClicked(0)) {
+            sceneWindowLayout_.focus(tab);
+            if (static_cast<size_t>(index) != sceneManager_->activeIndex())
+                sceneManager_->requestSwitch(static_cast<size_t>(index));
+        }
+
+        char headerId[80];
+        std::snprintf(headerId, sizeof(headerId), "###sceneWindowHeader%d", index);
+        ImGui::BeginChild(headerId, ImVec2(0.0f, kHeader), false,
+                          ImGuiWindowFlags_NoScrollbar |
+                          ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(tab->name().c_str());
+
+        const float buttonWidth = 24.0f;
+        ImGui::SameLine(std::max(ImGui::GetCursorPosX(),
+                                 ImGui::GetWindowWidth() - buttonWidth * 2.0f - 10.0f));
+        char minimizeId[48];
+        char maximizeId[48];
+        std::snprintf(minimizeId, sizeof(minimizeId), "_##min%d", index);
+        std::snprintf(maximizeId, sizeof(maximizeId), "[]##max%d", index);
+        if (ImGui::SmallButton(minimizeId)) {
+            ImGui::EndChild();
+            ImGui::End();
+            minimizeSceneWindow(tab);
+            ImGui::PopStyleVar(3);
+            return;
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Minimize to the tab switcher");
+        ImGui::SameLine();
+        const bool maximized = sceneWindowLayout_.isMaximized(tab);
+        if (ImGui::SmallButton(maximized ? "[]##restore" : maximizeId)) {
+            sceneWindowLayout_.maximize(maximized ? nullptr : tab);
+            if (!maximized && static_cast<size_t>(index) != sceneManager_->activeIndex())
+                sceneManager_->requestSwitch(static_cast<size_t>(index));
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(maximized ? "Restore the tiled layout"
+                                        : "Maximize this scene");
+        ImGui::EndChild();
+
+        SceneViewState* view = findSceneView(tab);
+        const ImVec2 avail = ImGui::GetContentRegionAvail();
+        const ImVec2 imageMin = ImGui::GetCursorScreenPos();
+        const ImVec2 imageMax(imageMin.x + avail.x, imageMin.y + avail.y);
+        const ImVec2 mouse = ImGui::GetIO().MousePos;
+        if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
+            mouse.x >= imageMin.x && mouse.x < imageMax.x &&
+            mouse.y >= imageMin.y && mouse.y < imageMax.y &&
+            !ImGui::IsAnyItemActive()) {
+            scenePaneCameraHover_ = true;
+        }
+        if (view && view->textures[frameIdx] != 0 && avail.x > 0.0f && avail.y > 0.0f) {
+            ImGui::Image(view->textures[frameIdx], avail);
+        } else {
+            ImGui::Dummy(avail);
+            if (avail.x > 20.0f && avail.y > 20.0f) {
+                ImGui::GetWindowDrawList()->AddText(
+                    ImGui::GetCursorScreenPos(), IM_COL32(180, 180, 180, 255),
+                    "scene view loading...");
+            }
+        }
+
+        if (sceneWindowLayout_.focused() == tab) {
+            ImGui::GetWindowDrawList()->AddRect(
+                ImVec2(rect.x, rect.y),
+                ImVec2(rect.x + rect.w, rect.y + rect.h),
+                IM_COL32(90, 170, 255, 220), 0.0f, 0, 1.5f);
+        }
+        ImGui::End();
+    }
+    ImGui::PopStyleVar(3);
+
+    // Splitter handles: tiny input-only windows, one per divider, so the rest
+    // of the pane area keeps receiving scene focuses.
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
+    for (const scene::SceneWindowLayout::SplitHandle& handle : sceneWindowHandles_) {
+        char id[48];
+        std::snprintf(id, sizeof(id), "###sceneSplit%d", handle.id);
+        const ImGuiWindowFlags flags =
+            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoFocusOnAppearing;
+        ImGui::SetNextWindowPos(ImVec2(handle.rect.x, handle.rect.y));
+        ImGui::SetNextWindowSize(ImVec2(handle.rect.w, handle.rect.h));
+        ImGui::Begin(id, nullptr, flags);
+        ImGui::InvisibleButton("##grab", ImVec2(handle.rect.w, handle.rect.h));
+        if (ImGui::IsItemHovered())
+            ImGui::SetMouseCursor(handle.vertical ? ImGuiMouseCursor_ResizeEW
+                                                  : ImGuiMouseCursor_ResizeNS);
+        if (ImGui::IsItemActive() && ImGui::IsMouseDown(0)) {
+            const ImVec2 mouse = ImGui::GetIO().MousePos;
+            sceneWindowLayout_.dragHandle(handle.id, mouse.x, mouse.y);
+        }
+        ImGui::End();
+    }
+    ImGui::PopStyleVar(2);
+}
+
 void MyApp::selectTestShape(TestShape shape) {
     const TestShape previous = sceneManager_
         ? sceneManager_->activeTab().testShape() : selectedTestShape_;
@@ -5939,6 +6625,7 @@ void MyApp::postSubmit() {
         } else if (uiActiveTab_ >= sceneManager_->tabCount()) {
             uiActiveTab_ = sceneManager_->tabCount() - 1;
         }
+        pruneSceneWindows();
     }
 
     // H3 (perf report 29): follow the overlay settings every frame. The widget
