@@ -313,15 +313,31 @@ not stored in a region (leaf above it, pruned/non-surface child, cross-layer
 level mismatch), the explicit fallback samples the only existing
 representation and sets the `ShadowLodMissing` diagnostic.
 
+One exact skip stays enabled for secondary-SDF CSG: an all-outside (Empty)
+child of a confined mode (intersection/subtraction) cannot contain the combined
+zero set because `max(base, secondary)` and `max(base, -secondary)` keep the
+positive sign of `base > 0`. The shadow march and the camera march both skip
+those children instead of sampling the parent's coarse trilinear field (which
+otherwise dips negative just outside the fine surface and caused false shadow
+stipple on the directional Perlin/Voronoi test scenes).
+
 The ray starts at the displaced hit, lifted along the displaced normal by
 
 ```
-bias = max(lodCell * 2e-3, 1e-4, displacementBound * 0.05)
+bias = max(lodCell * 2e-3, 1e-4, displacementBound * 0.05,
+           csg ? patternRepeat * 0.10 * 0.025 : 0)
         + 0.05 * bias * lightDir
 ```
 
 so a peak cannot shadow its own surface, while the bias scales with the
 inherited cell size and material amplitude instead of a fixed world constant.
+The CSG term is needed because a secondary-SDF field is not a distance field:
+its hit-epsilon shell can be several node-epsilon widths wide in world units,
+and without the pattern-feature bias the shadow ray starts inside that shell
+and false-self-shadows pixel by pixel (shallow Perlin/Voronoi/platonic fields).
+The CSG march tests occlusion by sign (or a sign change), not by a
+field-magnitude epsilon, for the same reason: `|d| <= eps` is only a
+world-space contact test when the field has unit gradient.
 
 Soft shadows use the standard SDF penumbra estimate
 `visibility = min(visibility, k * fieldDistance / rayDistance)`; the shader

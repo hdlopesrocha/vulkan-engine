@@ -122,6 +122,10 @@ float fragSdfAO = 1.0;
 // Conservative |displacement| bound of the shaded hit (world units), used by
 // the shadow-ray bias and debug views.
 float fragDisplacementBound = 0.0;
+// Additional world-space SDF shadow-origin bias for a secondary-SDF CSG hit.
+// The CSG field is not a unit-distance field, so its hit-epsilon shell is
+// wider than the node-scaled bias in world units; this clears it.
+float fragShadowBias = 0.0;
 
 // Global toggles (same as SolidRenderer.frag).
 bool roughnessEnabled = (ubo.roughnessEnabled != 0u);
@@ -1379,7 +1383,15 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 int bumpBrush = rmCachedBrush(node);
                 bool bumpActive = !waterRoot && bumpBrush >= 0 &&
                     rmDisplacementActive(bumpBrush);
-                if (!bumpActive) {
+                // A confined secondary-SDF CSG (intersection/subtraction)
+                // cannot cross the primary isosurface from outside, so an
+                // all-outside child can never contain its zero set even though
+                // the material reports displacement active. The shadow path
+                // uses the same rule; both then skip empty space exactly.
+                bool emptySkip = !waterRoot && bumpBrush >= 0 &&
+                    rmCsgConfinedToBase(bumpBrush) &&
+                    rmNodeChildType(node, slot) == RM_TYPE_EMPTY;
+                if (!bumpActive || emptySkip) {
                     t = max(cellExit, t + nudge); // nudge guards a zero-length skip
                     continue;
                 }
@@ -1630,6 +1642,7 @@ struct RmHitShading {
     uint blendCell;
     float ao;        // SDF occlusion of the displaced surface (1 = open)
     float dispBound; // |displacement| bound (shadow bias / debug)
+    float shadowBias; // extra world-space SDF shadow-origin bias (CSG)
 };
 
 // SDF ambient occlusion of the displaced surface. Four hemisphere probes on a
@@ -1736,6 +1749,14 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     // CSG hits are not a surface offset; the shadow bias must follow the
     // inherited cell size, not the (potentially huge) secondary bounds.
     h.dispBound = csg ? 0.0 : d.maxAbs;
+    // CSG hits need their own world-space shadow bias. The combined field is
+    // not a unit-distance field: an accepted hit can sit a visible fraction of
+    // a feature inside the zero set in world units, and a unit-SDF-style
+    // bias (node epsilon) leaves the shadow origin within that shell, where
+    // a shallow Perlin/platonic field still reads as inside and self-shadows
+    // pixel by pixel. Use a small fraction of the pattern's declared feature
+    // wavelength (`repeat * 0.10`, the same band the march resolves).
+    h.shadowBias = csg ? max(d.patternRepeat, 1.0e-4) * 0.10 * 0.025 : 0.0;
     h.ao = 1.0;
     if (d.enabled) {
         float wavelength = rmDisplacementWavelengthForNode(node, material);
@@ -1767,6 +1788,7 @@ void rmWriteFragGlobals(vec3 hitPos, RmHitShading h) {
     fragTessLevel = vec3(rmTessLevel(h.blendCell, rmCachedBrush(h.blendCell), h.basePos));
     fragSdfAO = h.ao;
     fragDisplacementBound = h.dispBound;
+    fragShadowBias = h.shadowBias;
 }
 
 // Front-to-back root scheduling shared by the primary march and the water
@@ -2024,7 +2046,21 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                     if (childType != RM_TYPE_SURFACE) {
                         int brush = rmCachedBrush(node);
                         bool displaced = brush >= 0 && rmDisplacementActive(brush);
-                        if (!displaced) {
+                        // A confined secondary-SDF CSG (intersection or
+                        // subtraction) cannot cross the primary isosurface from
+                        // outside: max(base, secondary) and max(base, -secondary)
+                        // both keep base's positive sign when base > 0. An
+                        // all-outside (Empty) child therefore holds no caster
+                        // even though the material is "displaced", and it may be
+                        // skipped exactly. Without this, every shadow ray leaving
+                        // the surface fell back to the parent's coarse trilinear
+                        // field, whose interpolation error could dip negative
+                        // just outside the visible surface and produce
+                        // pixel-scale false self-shadowing on the noise-pattern
+                        // CSG scenes.
+                        bool emptySkip = childType == RM_TYPE_EMPTY &&
+                            brush >= 0 && rmCsgConfinedToBase(brush);
+                        if (!displaced || emptySkip) {
                             if (childType == RM_TYPE_SOLID) {
                                 // The unbumped field is entirely inside this
                                 // child (the primary march skips it because no
@@ -2084,7 +2120,17 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
             occlT = t;
             return true;
         }
-        if (abs(d) <= eps) {
+        if (abs(d) <= eps && !csgD) {
+            // Epsilon contact test: only meaningful when the field is close to
+            // a unit-distance field, so |d| can be interpreted as world units.
+            // A secondary-SDF CSG field can have a gradient well below 1
+            // (Perlin value ~0.2, platonic faces ~1/repeat, Voronoi walls
+            // ~0.5), and |d| <= eps then covers a wide band OUTSIDE the actual
+            // surface. Reporting that band as an occluder lifted the shadow
+            // ray into false self-shadowing on every such surface (the
+            // pixel-scale stipple on the directional Perlin/Voronoi scenes).
+            // For CSG only the sign (above) or a sign change (below) proves
+            // occlusion.
             occlT = t;
             return true;
         }
@@ -2194,7 +2240,7 @@ float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint) {
     // sampling resolution) plus the material's displacement amplitude. This
     // scales with the actual representation instead of a fixed world offset.
     float eps = max(lodCell * 2.0e-3, 1.0e-4);
-    float bias = max(eps, fragDisplacementBound * 0.05);
+    float bias = max(eps, max(fragDisplacementBound * 0.05, fragShadowBias));
     vec3 ro = p + n * bias + toSun * (bias * 0.05);
     vec3 rd = toSun;
     vec3 invRd = vec3(rmInvComp(rd.x), rmInvComp(rd.y), rmInvComp(rd.z));
