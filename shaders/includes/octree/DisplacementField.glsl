@@ -52,7 +52,18 @@ const int RM_PATTERN_ICOSAHEDRON = 9;
 const int RM_PATTERN_SPHERE = 10;
 const int RM_PATTERN_CONE = 11;
 const int RM_PATTERN_CYLINDER = 12;
-const int RM_PATTERN_COUNT = 13;
+const int RM_PATTERN_STAR_ICOSAHEDRON = 13;
+const int RM_PATTERN_COUNT = 14;
+
+// Solid shapes that can participate in the smooth blend. Masks are excluded:
+// they are 2D/relief fields without a well-defined signed interior.
+bool rmIsSolidPattern(int type) {
+    return type >= RM_PATTERN_TETRAHEDRON &&
+           type <= RM_PATTERN_STAR_ICOSAHEDRON;
+}
+bool rmIsPrimitivePattern(int type) {
+    return type >= RM_PATTERN_SPHERE && type <= RM_PATTERN_CYLINDER;
+}
 
 // Resolved displacement configuration for one material.
 struct RmDisplacement {
@@ -82,6 +93,16 @@ struct RmDisplacement {
     vec3 patternAxis;
     int patternAxisMode; // 0 = stroke velocity, 1 = fixed axis
     bool patternCaps;
+    // Smooth solid-to-solid blend (source = pattern).
+    int patternTarget;
+    float patternBlend;
+    float patternBlendEasing;
+    float patternBlendRamp;
+    float patternBlendRampOffset;
+    float patternBlendRampLength;
+    float patternTargetRadius;
+    float patternTargetHeight;
+    float patternTargetTopRadius;
 };
 
 // Resolve the material settings. The legacy branch reproduces the previous
@@ -114,6 +135,15 @@ RmDisplacement rmDisplacementParams(int material) {
     d.patternAxis = vec3(0.0, 1.0, 0.0);
     d.patternAxisMode = 0;
     d.patternCaps = true;
+    d.patternTarget = 0;
+    d.patternBlend = 0.0;
+    d.patternBlendEasing = 1.0;
+    d.patternBlendRamp = 0.0;
+    d.patternBlendRampOffset = 0.0;
+    d.patternBlendRampLength = 0.0;
+    d.patternTargetRadius = 8.0;
+    d.patternTargetHeight = 16.0;
+    d.patternTargetTopRadius = 0.0;
     if (material < 0) return d;
 
     MaterialNamed m = materialNamed(materials[material]);
@@ -126,13 +156,17 @@ RmDisplacement rmDisplacementParams(int material) {
     // Primitive CSG is sized by radius/height, so it can be configured even
     // when the displacement scale (used only by the Displace mode) is zero.
     const bool primitiveConfigured =
-        m.displacementPattern >= RM_PATTERN_SPHERE &&
-        m.displacementPattern < RM_PATTERN_COUNT &&
+        rmIsPrimitivePattern(m.displacementPattern) &&
         (m.displacementPatternRadius > 0.0 || m.displacementPatternHeight > 0.0);
+    const bool targetPrimitiveConfigured =
+        rmIsPrimitivePattern(m.displacementPatternTarget) &&
+        (m.displacementPatternTargetRadius > 0.0 ||
+         m.displacementPatternTargetHeight > 0.0);
     const bool patternConfigured = m.displacementStrength > 0.0 &&
                                    m.displacementPattern > 0 &&
                                    (m.displacementPatternDisplacement != 0.0 ||
-                                    primitiveConfigured);
+                                    primitiveConfigured ||
+                                    targetPrimitiveConfigured);
     const bool newConfigured = ubo.displacementEnabled != 0u &&
                                (textureConfigured || patternConfigured);
     if (!newConfigured) {
@@ -170,10 +204,20 @@ RmDisplacement rmDisplacementParams(int material) {
     d.patternAxis = m.displacementPatternAxis;
     d.patternAxisMode = m.displacementPatternAxisMode;
     d.patternCaps = m.displacementPatternCaps;
+    d.patternTarget = clamp(m.displacementPatternTarget, 0, RM_PATTERN_COUNT - 1);
+    if (!rmIsSolidPattern(d.patternTarget)) d.patternTarget = 0;
+    d.patternBlend = clamp(m.displacementPatternBlend, 0.0, 1.0);
+    d.patternBlendEasing = clamp(m.displacementPatternBlendEasing, 0.0, 1.0);
+    d.patternBlendRamp = clamp(m.displacementPatternBlendRamp, 0.0, 1.0);
+    d.patternBlendRampOffset = m.displacementPatternBlendRampOffset;
+    d.patternBlendRampLength = max(m.displacementPatternBlendRampLength, 0.0);
+    d.patternTargetRadius = max(m.displacementPatternTargetRadius, 0.0);
+    d.patternTargetHeight = max(m.displacementPatternTargetHeight, 0.0);
+    d.patternTargetTopRadius = max(m.displacementPatternTargetTopRadius, 0.0);
     if (d.pattern > 0) {
         // Primitive CSG is sized by radius/height, not the displacement scale;
         // keep the pattern active even when the latter is zero.
-        const bool primitive = d.pattern >= RM_PATTERN_SPHERE;
+        const bool primitive = rmIsPrimitivePattern(d.pattern);
         const bool hasPrimitiveExtent = primitive &&
             (d.patternRadius > 0.0 || d.patternHeight > 0.0);
         d.enabled = (abs(d.patternDisplacement) * d.strength * d.patternIntensity > 0.0 ||
@@ -187,12 +231,25 @@ RmDisplacement rmDisplacementParams(int material) {
         // AABB / bias use this bound; keep it conservative for both modes.
         if (d.operation == RM_SECONDARY_DISPLACE) {
             d.maxAbs = d.bounds;
-        } else if (primitive) {
-            d.maxAbs = max(d.bounds * 2.0,
-                           max(d.patternRepeat * 0.5,
-                               max(d.patternRadius, d.patternHeight * 0.5)));
         } else {
-            d.maxAbs = max(d.bounds * 2.0, d.patternRepeat * 0.5);
+            // Solid patterns live inside one repeat cell, including an
+            // optional target shape. Primitive dimensions are world units;
+            // Platonic/stellated target radii are clamped to the cell.
+            float extent = d.patternRepeat * 0.5;
+            if (primitive) {
+                extent = max(extent,
+                             max(d.patternRadius, d.patternHeight * 0.5));
+            }
+            if (rmIsPrimitivePattern(d.patternTarget)) {
+                extent = max(extent,
+                             max(d.patternTargetRadius,
+                                 d.patternTargetHeight * 0.5));
+            } else if (rmIsSolidPattern(d.patternTarget)) {
+                extent = max(extent,
+                             min(d.patternTargetRadius,
+                                 d.patternRepeat * 0.49));
+            }
+            d.maxAbs = max(d.bounds * 2.0, extent);
         }
         return d;
     }
@@ -352,6 +409,177 @@ const vec3 RM_ICOSA_N[20] = vec3[20](
     vec3(0.850650808, 0.0, 0.525731112), vec3(0.850650808, 0.0, -0.525731112),
     vec3(-0.850650808, 0.0, 0.525731112), vec3(-0.850650808, 0.0, -0.525731112));
 
+// ── Stellated icosahedron (reuses the existing star primitive) ────────────
+// The CPU primitive StarPolyhedronDistanceFunction builds one triangular
+// pyramid over every face of RegularPolyhedronMeshes::icosahedron() with the
+// existing spikeHeight = 0.8, then normalizes the furthest apex to unit
+// circumradius. These constants are the same 20 base face planes and their 60
+// lateral pyramid planes. A convex piece uses max(plane distances); the star
+// is the union (min) of the base and the twenty pyramids. The max-plane value
+// is a conservative lower bound with the exact same zero set, which keeps the
+// secondary CSG march safe without a 400-triangle loop per sample.
+// Verification: apex |field| < 1.2e-16; outside samples satisfy
+// gpuField <= exactTriangleDistance.
+const vec4 RM_STAR_BASE[20] = vec4[20](
+    vec4(-0.356822090f, 0.000000000f, -0.934172359f, 0.498323923f),
+    vec4(0.356822090f, 0.000000000f, -0.934172359f, 0.498323923f),
+    vec4(-0.000000000f, -0.934172359f, -0.356822090f, 0.498323923f),
+    vec4(-0.577350269f, -0.577350269f, -0.577350269f, 0.498323923f),
+    vec4(0.577350269f, -0.577350269f, -0.577350269f, 0.498323923f),
+    vec4(-0.356822090f, 0.000000000f, 0.934172359f, 0.498323923f),
+    vec4(0.356822090f, -0.000000000f, 0.934172359f, 0.498323923f),
+    vec4(0.000000000f, -0.934172359f, 0.356822090f, 0.498323923f),
+    vec4(-0.577350269f, -0.577350269f, 0.577350269f, 0.498323923f),
+    vec4(0.577350269f, -0.577350269f, 0.577350269f, 0.498323923f),
+    vec4(0.000000000f, 0.934172359f, -0.356822090f, 0.498323923f),
+    vec4(-0.577350269f, 0.577350269f, -0.577350269f, 0.498323923f),
+    vec4(0.577350269f, 0.577350269f, -0.577350269f, 0.498323923f),
+    vec4(-0.000000000f, 0.934172359f, 0.356822090f, 0.498323923f),
+    vec4(-0.577350269f, 0.577350269f, 0.577350269f, 0.498323923f),
+    vec4(0.577350269f, 0.577350269f, 0.577350269f, 0.498323923f),
+    vec4(-0.934172359f, -0.356822090f, -0.000000000f, 0.498323923f),
+    vec4(-0.934172359f, 0.356822090f, 0.000000000f, 0.498323923f),
+    vec4(0.934172359f, -0.356822090f, 0.000000000f, 0.498323923f),
+    vec4(0.934172359f, 0.356822090f, -0.000000000f, 0.498323923f)
+);
+const vec4 RM_STAR_LATERAL[60] = vec4[60](
+    vec4(0.746840270f, 0.000000000f, -0.665003467f, -0.354738752f),
+    vec4(-0.563288069f, -0.809703843f, -0.164578971f, -0.354738752f),
+    vec4(-0.563288069f, 0.809703843f, -0.164578971f, -0.354738752f),
+    vec4(0.563288069f, -0.809703843f, -0.164578971f, -0.354738752f),
+    vec4(-0.746840270f, 0.000000000f, -0.665003467f, -0.354738752f),
+    vec4(0.563288069f, 0.809703843f, -0.164578971f, -0.354738752f),
+    vec4(-0.809703843f, -0.164578971f, -0.563288069f, -0.354738752f),
+    vec4(0.809703843f, -0.164578971f, -0.563288069f, -0.354738752f),
+    vec4(0.000000000f, -0.665003467f, 0.746840270f, -0.354738752f),
+    vec4(-0.101715398f, 0.398709098f, -0.911419241f, -0.354738752f),
+    vec4(0.398709098f, -0.911419241f, -0.101715398f, -0.354738752f),
+    vec4(-0.911419241f, -0.101715398f, 0.398709098f, -0.354738752f),
+    vec4(-0.398709098f, -0.911419241f, -0.101715398f, -0.354738752f),
+    vec4(0.101715398f, 0.398709098f, -0.911419241f, -0.354738752f),
+    vec4(0.911419241f, -0.101715398f, 0.398709098f, -0.354738752f),
+    vec4(-0.563288069f, -0.809703843f, 0.164578971f, -0.354738752f),
+    vec4(0.746840270f, -0.000000000f, 0.665003467f, -0.354738752f),
+    vec4(-0.563288069f, 0.809703843f, 0.164578971f, -0.354738752f),
+    vec4(-0.746840270f, 0.000000000f, 0.665003467f, -0.354738752f),
+    vec4(0.563288069f, -0.809703843f, 0.164578971f, -0.354738752f),
+    vec4(0.563288069f, 0.809703843f, 0.164578971f, -0.354738752f),
+    vec4(0.809703843f, -0.164578971f, 0.563288069f, -0.354738752f),
+    vec4(-0.809703843f, -0.164578971f, 0.563288069f, -0.354738752f),
+    vec4(0.000000000f, -0.665003467f, -0.746840270f, -0.354738752f),
+    vec4(0.398709098f, -0.911419241f, 0.101715398f, -0.354738752f),
+    vec4(-0.101715398f, 0.398709098f, 0.911419241f, -0.354738752f),
+    vec4(-0.911419241f, -0.101715398f, -0.398709098f, -0.354738752f),
+    vec4(0.101715398f, 0.398709098f, 0.911419241f, -0.354738752f),
+    vec4(-0.398709098f, -0.911419241f, 0.101715398f, -0.354738752f),
+    vec4(0.911419241f, -0.101715398f, -0.398709098f, -0.354738752f),
+    vec4(0.809703843f, 0.164578971f, -0.563288069f, -0.354738752f),
+    vec4(-0.809703843f, 0.164578971f, -0.563288069f, -0.354738752f),
+    vec4(-0.000000000f, 0.665003467f, 0.746840270f, -0.354738752f),
+    vec4(0.398709098f, 0.911419241f, -0.101715398f, -0.354738752f),
+    vec4(-0.101715398f, -0.398709098f, -0.911419241f, -0.354738752f),
+    vec4(-0.911419241f, 0.101715398f, 0.398709098f, -0.354738752f),
+    vec4(0.101715398f, -0.398709098f, -0.911419241f, -0.354738752f),
+    vec4(-0.398709098f, 0.911419241f, -0.101715398f, -0.354738752f),
+    vec4(0.911419241f, 0.101715398f, 0.398709098f, -0.354738752f),
+    vec4(-0.809703843f, 0.164578971f, 0.563288069f, -0.354738752f),
+    vec4(0.809703843f, 0.164578971f, 0.563288069f, -0.354738752f),
+    vec4(0.000000000f, 0.665003467f, -0.746840270f, -0.354738752f),
+    vec4(-0.101715398f, -0.398709098f, 0.911419241f, -0.354738752f),
+    vec4(0.398709098f, 0.911419241f, 0.101715398f, -0.354738752f),
+    vec4(-0.911419241f, 0.101715398f, -0.398709098f, -0.354738752f),
+    vec4(-0.398709098f, 0.911419241f, 0.101715398f, -0.354738752f),
+    vec4(0.101715398f, -0.398709098f, 0.911419241f, -0.354738752f),
+    vec4(0.911419241f, 0.101715398f, -0.398709098f, -0.354738752f),
+    vec4(-0.164578971f, -0.563288069f, -0.809703843f, -0.354738752f),
+    vec4(-0.164578971f, -0.563288069f, 0.809703843f, -0.354738752f),
+    vec4(-0.665003467f, 0.746840270f, 0.000000000f, -0.354738752f),
+    vec4(-0.164578971f, 0.563288069f, 0.809703843f, -0.354738752f),
+    vec4(-0.164578971f, 0.563288069f, -0.809703843f, -0.354738752f),
+    vec4(-0.665003467f, -0.746840270f, 0.000000000f, -0.354738752f),
+    vec4(0.164578971f, -0.563288069f, 0.809703843f, -0.354738752f),
+    vec4(0.164578971f, -0.563288069f, -0.809703843f, -0.354738752f),
+    vec4(0.665003467f, 0.746840270f, -0.000000000f, -0.354738752f),
+    vec4(0.164578971f, 0.563288069f, -0.809703843f, -0.354738752f),
+    vec4(0.164578971f, 0.563288069f, 0.809703843f, -0.354738752f),
+    vec4(0.665003467f, -0.746840270f, 0.000000000f, -0.354738752f)
+);
+
+// Bounding spheres of the twenty pyramids (xyz = centre, w = radius) and of
+// the base icosahedron. They are only used to raise the conservative plane
+// field near edges/vertices: max(planeField, sphereBound) keeps the exact
+// zero set (the sphere touches the piece at its vertices) while avoiding the
+// near-zero shell a pure max-plane bound produces around sharp spikes.
+const vec4 RM_STAR_PYRAMID[20] = vec4[20](
+    vec4(-0.222565260f, 0.000000000f, -0.582683416f, 0.400813496f),
+    vec4(0.222565260f, 0.000000000f, -0.582683416f, 0.400813496f),
+    vec4(0.000000000f, -0.582683416f, -0.222565260f, 0.400813496f),
+    vec4(-0.360118156f, -0.360118156f, -0.360118156f, 0.400813496f),
+    vec4(0.360118156f, -0.360118156f, -0.360118156f, 0.400813496f),
+    vec4(-0.222565260f, 0.000000000f, 0.582683416f, 0.400813496f),
+    vec4(0.222565260f, 0.000000000f, 0.582683416f, 0.400813496f),
+    vec4(0.000000000f, -0.582683416f, 0.222565260f, 0.400813496f),
+    vec4(-0.360118156f, -0.360118156f, 0.360118156f, 0.400813496f),
+    vec4(0.360118156f, -0.360118156f, 0.360118156f, 0.400813496f),
+    vec4(0.000000000f, 0.582683416f, -0.222565260f, 0.400813496f),
+    vec4(-0.360118156f, 0.360118156f, -0.360118156f, 0.400813496f),
+    vec4(0.360118156f, 0.360118156f, -0.360118156f, 0.400813496f),
+    vec4(0.000000000f, 0.582683416f, 0.222565260f, 0.400813496f),
+    vec4(-0.360118156f, 0.360118156f, 0.360118156f, 0.400813496f),
+    vec4(0.360118156f, 0.360118156f, 0.360118156f, 0.400813496f),
+    vec4(-0.582683416f, -0.222565260f, 0.000000000f, 0.400813496f),
+    vec4(-0.582683416f, 0.222565260f, 0.000000000f, 0.400813496f),
+    vec4(0.582683416f, -0.222565260f, 0.000000000f, 0.400813496f),
+    vec4(0.582683416f, 0.222565260f, 0.000000000f, 0.400813496f)
+);
+const float RM_STAR_BASE_RADIUS = 0.627095096;
+
+float rmStarIcosahedronSdf(vec3 p) {
+    // Every star point lies on/inside the unit circumsphere. For far samples,
+    // return r - 1: it is a conservative lower bound (distance to the unit
+    // sphere) and is safely positive at the 1.10 cutoff. Evaluating the thin
+    // 1.0..1.10 shell avoids a near-zero constant shell that the march's hit
+    // epsilon could mistake for a surface.
+    float r = length(p);
+    if (r > 1.10) return r - 1.0;
+
+    // RM_STAR_BASE.w is the positive inradius of the base icosahedron, so the
+    // inside test is dot(n,p) - w <= 0. The pyramid base plane is the same
+    // plane with the opposite outward normal: w - dot(n,p) <= 0.
+    float basePlane = dot(p, RM_STAR_BASE[0].xyz) - RM_STAR_BASE[0].w;
+    for (int i = 1; i < 20; ++i) {
+        basePlane = max(basePlane,
+                        dot(p, RM_STAR_BASE[i].xyz) - RM_STAR_BASE[i].w);
+    }
+    float base = max(basePlane, r - RM_STAR_BASE_RADIUS);
+    float star = base;
+    for (int i = 0; i < 20; ++i) {
+        float pyr = RM_STAR_BASE[i].w - dot(p, RM_STAR_BASE[i].xyz);
+        for (int e = 0; e < 3; ++e) {
+            vec4 lp = RM_STAR_LATERAL[3 * i + e];
+            pyr = max(pyr, dot(p, lp.xyz) + lp.w);
+        }
+        vec4 sphere = RM_STAR_PYRAMID[i];
+        pyr = max(pyr, length(p - sphere.xyz) - sphere.w);
+        star = min(star, pyr);
+    }
+    return star;
+}
+
+// Circumradius of each Platonic pattern at its current local scale. The
+// shader fields use these inradii: tetra 0.14, cube 0.27, octa 0.20, dodeca
+// 0.20, icosa 0.18. Star is already normalized to unit circumradius. These
+// constants let a target radius be specified as a world-space circumradius
+// without changing the existing solid definitions.
+float rmSolidReferenceRadius(int type) {
+    if (type == RM_PATTERN_TETRAHEDRON) return 0.420000000;
+    if (type == RM_PATTERN_CUBE) return 0.467653718;
+    if (type == RM_PATTERN_OCTAHEDRON) return 0.346410162;
+    if (type == RM_PATTERN_DODECAHEDRON) return 0.251681714;
+    if (type == RM_PATTERN_ICOSAHEDRON) return 0.226513543;
+    return 1.0; // stellated icosahedron
+}
+
 float rmPlatonicSdf(int type, vec3 p) {
     if (type == 5) { // tetrahedron
         float d = dot(p, RM_TETRA_N[0]);
@@ -375,6 +603,11 @@ float rmPlatonicSdf(int type, vec3 p) {
     return d - 0.18;
 }
 
+float rmSolidLocalSdf(int type, vec3 p) {
+    if (type == RM_PATTERN_STAR_ICOSAHEDRON) return rmStarIcosahedronSdf(p);
+    return rmPlatonicSdf(type, p);
+}
+
 // A primitive must stay inside its axis-aligned world repeat cell even when
 // its local +Y axis is oblique. For a cylinder of local radius r and height h
 // the support along world axis i is r*sqrt(1-a_i^2) + (h/2)*|a_i|; a sphere is
@@ -394,6 +627,70 @@ float rmPrimitiveFitScale(vec3 axis, float rLocal, float hLocal,
                           bool sphere) {
     float extent = rmPrimitiveWorldExtent(axis, rLocal, hLocal, sphere);
     return extent > 0.49 ? 0.49 / extent : 1.0;
+}
+
+// ── Shared shape description for smooth blending ──────────────────────────
+// One descriptor works for every solid. Primitives use radius/height/top in
+// world units. Platonic/stellated shapes use `size` as their world-space
+// circumradius; the local field is evaluated at local/k and multiplied by k,
+// which preserves a 1-Lipschitz world-space field at any target size.
+struct RmShape {
+    int type;
+    float radius;
+    float height;
+    float topRadius;
+    float size;
+    bool openShell;
+};
+
+RmShape rmSourceShape(RmDisplacement d) {
+    RmShape s;
+    s.type = d.pattern;
+    s.radius = d.patternRadius;
+    s.height = d.patternHeight;
+    s.topRadius = d.patternTopRadius;
+    s.size = 0.0;
+    s.openShell = d.pattern == RM_PATTERN_CYLINDER && !d.patternCaps;
+    if (rmIsSolidPattern(d.pattern) && !rmIsPrimitivePattern(d.pattern)) {
+        // Preserve the existing Platonic cell-relative size. The stellated
+        // shape is normalized to unit circumradius; use the icosahedron's
+        // reference radius so the star keeps the same footprint as the
+        // existing Platonic relief instead of filling the whole cell.
+        s.size = (d.pattern == RM_PATTERN_STAR_ICOSAHEDRON)
+            ? d.patternRepeat * 0.226513543
+            : rmSolidReferenceRadius(d.pattern) * d.patternRepeat;
+    }
+    return s;
+}
+
+RmShape rmTargetShape(RmDisplacement d) {
+    RmShape s;
+    s.type = d.patternTarget;
+    s.radius = d.patternTargetRadius;
+    s.height = d.patternTargetHeight;
+    s.topRadius = d.patternTargetTopRadius;
+    s.size = d.patternTargetRadius;
+    s.openShell = d.patternTarget == RM_PATTERN_CYLINDER && !d.patternCaps;
+    return s;
+}
+
+bool rmBlendActive(RmDisplacement d) {
+    return rmIsSolidPattern(d.pattern) && rmIsSolidPattern(d.patternTarget) &&
+           d.patternTarget > 0;
+}
+
+// Full local extent of one shape before the per-cell variation shrink. Used
+// only to keep the jitter inside the cell; variation can only reduce it.
+float rmShapeLocalExtent(RmShape s, vec3 axis, float repeat) {
+    if (rmIsPrimitivePattern(s.type)) {
+        const bool sphere = s.type == RM_PATTERN_SPHERE;
+        float rLocal = clamp(s.radius, 1.0e-4, repeat * 0.49) / repeat;
+        float hLocal = sphere ? 0.0
+            : clamp(s.height, 1.0e-4, repeat * 0.98) / repeat;
+        float fit = rmPrimitiveFitScale(axis, rLocal, hLocal, sphere);
+        return rmPrimitiveWorldExtent(axis, rLocal * fit, hLocal * fit, sphere);
+    }
+    return clamp(s.size / repeat, 1.0e-4, 0.49);
 }
 
 // ── Shared geometric-pattern frame ────────────────────────────────────────
@@ -453,17 +750,16 @@ RmPatternFrame rmPatternFrame(RmDisplacement d, vec3 p) {
     float cs = cos(spin), sn = sin(spin);
     local.xz = mat2(cs, -sn, sn, cs) * local.xz;
 
-    // Primitive-only jitter. The margin keeps the jittered shape inside its
-    // cell, so the single-cell CSG evaluation cannot clip a neighbour.
-    if (d.pattern >= RM_PATTERN_SPHERE && d.patternVariation > 0.001) {
-        const bool sphere = d.pattern == RM_PATTERN_SPHERE;
-        float radiusLocal = min(max(d.patternRadius, 0.0), f.repeat * 0.49) /
-                            f.repeat;
-        float heightLocal = sphere ? 0.0
-            : min(max(d.patternHeight, 0.0), f.repeat * 0.98) / f.repeat;
-        float fit = rmPrimitiveFitScale(f.axis, radiusLocal, heightLocal, sphere);
-        float extent = rmPrimitiveWorldExtent(f.axis, radiusLocal * fit,
-                                              heightLocal * fit, sphere);
+    // Primitive-source jitter. The margin keeps the jittered shape inside its
+    // cell even when a blend target is larger, so the single-cell CSG
+    // evaluation cannot clip a neighbour. Platonic-only sources keep their
+    // existing (unjittered) frame, preserving the original pattern endpoints.
+    if (rmIsPrimitivePattern(d.pattern) && d.patternVariation > 0.001) {
+        float extent = rmShapeLocalExtent(rmSourceShape(d), f.axis, f.repeat);
+        if (rmBlendActive(d)) {
+            extent = max(extent,
+                         rmShapeLocalExtent(rmTargetShape(d), f.axis, f.repeat));
+        }
         float margin = max(0.0, 0.5 - extent);
         vec3 jitter = rmPatternHash3(f.cell) - 0.5;
         float jitterLen = length(jitter);
@@ -477,13 +773,26 @@ RmPatternFrame rmPatternFrame(RmDisplacement d, vec3 p) {
     return f;
 }
 
-// Platonic pattern field in local cell space. `sd` is negative inside the
-// solid and has a local-cell-unit scale, so multiplying by the world repeat
-// gives a distance-like world field for CSG.
-float rmPlatonicPatternShape(RmDisplacement d, vec3 p, out float sd) {
+// Solid pattern field in local cell space. `sd` is negative inside the solid
+// and has a local-cell-unit scale, so multiplying by the world repeat gives a
+// conservative world field for CSG. Platonic solids keep their existing
+// 0.055-local relief edge; the stellated icosahedron uses a narrower edge so
+// its spike tips stay sharp.
+float rmSolidPatternShape(RmDisplacement d, vec3 p, out float sd) {
     RmPatternFrame f = rmPatternFrame(d, p);
-    sd = rmPlatonicSdf(d.pattern, f.local);
-    return smoothstep(0.055, 0.0, sd);
+    sd = rmSolidLocalSdf(d.pattern, f.local);
+    float edge = d.pattern == RM_PATTERN_STAR_ICOSAHEDRON ? 0.02 : 0.055;
+    return smoothstep(edge, 0.0, sd);
+}
+
+// World-space edge used by the displacement mask. It matches the standalone
+// path at the blend endpoints so 0/1 reproduce the source/target geometry.
+float rmShapeMaskEdge(RmShape s, float repeat) {
+    if (s.type == RM_PATTERN_STAR_ICOSAHEDRON) {
+        return max(0.35, repeat * 0.02);
+    }
+    if (rmIsPrimitivePattern(s.type)) return max(0.35, repeat * 0.02);
+    return repeat * 0.055;
 }
 
 // ── Shared primitive SDFs (sphere / cone / cylinder) ──────────────────────
@@ -519,13 +828,13 @@ float rmSdFrustumLocal(vec3 p, float r0, float r1, float h) {
 // Shared primitive field in local cell units. `openShell` is only used by the
 // displacement mask for an uncapped cylinder; CSG always uses the closed solid
 // because an open boundary has no well-defined signed interior.
-float rmPrimitiveLocalSdf(int type, RmPatternFrame f, RmDisplacement d,
+float rmPrimitiveLocalSdf(int type, RmPatternFrame f, float radius,
+                          float height, float topRadius, float variation,
                           bool openShell) {
     const bool sphere = type == RM_PATTERN_SPHERE;
-    float scale = 1.0 -
-        0.35 * d.patternVariation * rmPatternHash01(f.cell, 5);
-    float r = clamp(d.patternRadius, 1.0e-4, f.repeat * 0.49) / f.repeat;
-    float h = clamp(d.patternHeight, 1.0e-4, f.repeat * 0.98) / f.repeat;
+    float scale = 1.0 - 0.35 * variation * rmPatternHash01(f.cell, 5);
+    float r = clamp(radius, 1.0e-4, f.repeat * 0.49) / f.repeat;
+    float h = clamp(height, 1.0e-4, f.repeat * 0.98) / f.repeat;
     float fit = rmPrimitiveFitScale(f.axis, r, sphere ? 0.0 : h, sphere);
     r *= scale * fit;
     h *= scale * fit;
@@ -537,8 +846,7 @@ float rmPrimitiveLocalSdf(int type, RmPatternFrame f, RmDisplacement d,
         float radial = length(f.local.xz);
         return max(abs(radial - r), max(abs(f.local.y) - h * 0.5, 0.0));
     }
-    float top = clamp(d.patternTopRadius, 0.0, d.patternRadius) /
-                f.repeat * scale * fit;
+    float top = clamp(topRadius, 0.0, radius) / f.repeat * scale * fit;
     top = min(top, r);
     if (type == RM_PATTERN_CONE) {
         return rmSdFrustumLocal(f.local, r, top, h);
@@ -546,18 +854,83 @@ float rmPrimitiveLocalSdf(int type, RmPatternFrame f, RmDisplacement d,
     return rmSdFrustumLocal(f.local, r, r, h);
 }
 
+// Signed local field for any blend participant. For Platonic/stellated
+// shapes, f(local/k)*k scales the unit-relative field to the requested
+// world-space circumradius while preserving its Lipschitz constant.
+float rmShapeLocalSdf(RmShape s, RmPatternFrame f, float variation) {
+    if (rmIsPrimitivePattern(s.type)) {
+        return rmPrimitiveLocalSdf(s.type, f, s.radius, s.height, s.topRadius,
+                                   variation, s.openShell);
+    }
+    float desired = clamp(s.size / f.repeat, 1.0e-4, 0.49);
+    float reference = max(rmSolidReferenceRadius(s.type), 1.0e-5);
+    float k = max(desired / reference, 1.0e-5);
+    return rmSolidLocalSdf(s.type, f.local / k) * k;
+}
+
+float rmShapeWorldSdf(RmShape s, RmPatternFrame f, float variation) {
+    return rmShapeLocalSdf(s, f, variation) * f.repeat;
+}
+
 float rmPrimitivePatternShape(RmDisplacement d, vec3 p) {
     RmPatternFrame f = rmPatternFrame(d, p);
     const bool openShell = d.pattern == RM_PATTERN_CYLINDER && !d.patternCaps;
-    float sd = rmPrimitiveLocalSdf(d.pattern, f, d, openShell) * f.repeat;
+    float sd = rmPrimitiveLocalSdf(d.pattern, f, d.patternRadius,
+                                   d.patternHeight, d.patternTopRadius,
+                                   d.patternVariation, openShell) * f.repeat;
     // A small world-space edge keeps the relief continuous at octree scale and
     // avoids a hard step when the primitive is smaller than the raymarch band.
     return 1.0 - smoothstep(0.0, max(0.35, f.repeat * 0.02), sd);
 }
 
-float rmPlatonicPatternDisplacement(RmDisplacement d, vec3 p) {
+// Blend parameter after the optional spatial ramp and easing curve. The ramp
+// is evaluated along the pattern axis in world units; it is continuous across
+// octree cells and is independent of the per-cell spin.
+float rmBlendAmount(RmDisplacement d, vec3 p, RmPatternFrame f) {
+    float t = d.patternBlend;
+    if (d.patternBlendRamp > 0.001) {
+        float len = d.patternBlendRampLength > 1.0e-4
+            ? d.patternBlendRampLength : f.repeat;
+        float u = clamp((dot(p, f.axis) - d.patternBlendRampOffset) / len,
+                        0.0, 1.0);
+        t = clamp(t + d.patternBlendRamp * u, 0.0, 1.0);
+    }
+    float eased = smoothstep(0.0, 1.0, t);
+    return mix(t, eased, d.patternBlendEasing);
+}
+
+// Blended mask and world-space field. Both source and target are conservative
+// 1-Lipschitz world fields; their linear mix is therefore safe for the
+// half-distance CSG step and gives a continuous geometric transformation.
+float rmBlendPatternShape(RmDisplacement d, vec3 p, out float sd) {
+    RmPatternFrame f = rmPatternFrame(d, p);
+    RmShape source = rmSourceShape(d);
+    RmShape target = rmTargetShape(d);
+    float sdSource = rmShapeWorldSdf(source, f, d.patternVariation);
+    float sdTarget = rmShapeWorldSdf(target, f, d.patternVariation);
+    float t = rmBlendAmount(d, p, f);
+    // Exact endpoint branches: avoid evaluating the other shape's field for
+    // the geometry that is actually displayed at 0/1, and guarantee that the
+    // original source/target zero set is reproduced without a mix rounding
+    // term.
+    sd = (t <= 0.0) ? sdSource : ((t >= 1.0) ? sdTarget
+                                             : mix(sdSource, sdTarget, t));
+    float edge = (t <= 0.0) ? rmShapeMaskEdge(source, f.repeat)
+               : (t >= 1.0) ? rmShapeMaskEdge(target, f.repeat)
+               : mix(rmShapeMaskEdge(source, f.repeat),
+                     rmShapeMaskEdge(target, f.repeat), t);
+    return 1.0 - smoothstep(0.0, max(0.35, edge), sd);
+}
+
+float rmBlendPatternDisplacement(RmDisplacement d, vec3 p) {
     float sd;
-    float shape = rmPlatonicPatternShape(d, p, sd);
+    float shape = rmBlendPatternShape(d, p, sd);
+    return shape * d.patternDisplacement * d.strength * d.patternIntensity;
+}
+
+float rmSolidPatternDisplacement(RmDisplacement d, vec3 p) {
+    float sd;
+    float shape = rmSolidPatternShape(d, p, sd);
     return shape * d.patternDisplacement * d.strength * d.patternIntensity;
 }
 
@@ -663,25 +1036,29 @@ float rmScalePatternShape(RmDisplacement d, vec3 p) {
 }
 
 // Shape mask [0,1] for any secondary pattern. Solid patterns use their local
-// signed field through the shared frame.
+// signed field through the shared frame; blends mix the two world-space
+// fields before the relief mask is formed.
 float rmPatternShape(RmDisplacement d, vec3 p) {
-    if (d.pattern >= RM_PATTERN_SPHERE) return rmPrimitivePatternShape(d, p);
-    if (d.pattern >= RM_PATTERN_TETRAHEDRON) {
+    if (rmBlendActive(d)) {
         float sd;
-        return rmPlatonicPatternShape(d, p, sd);
+        return rmBlendPatternShape(d, p, sd);
+    }
+    if (rmIsPrimitivePattern(d.pattern)) return rmPrimitivePatternShape(d, p);
+    if (rmIsSolidPattern(d.pattern)) {
+        float sd;
+        return rmSolidPatternShape(d, p, sd);
     }
     if (d.pattern >= RM_PATTERN_PERLIN) return rmNoisePatternShape(d, p);
     return rmScalePatternShape(d, p);
 }
 
 float rmPatternDisplacement(RmDisplacement d, vec3 p) {
-    if (d.pattern >= RM_PATTERN_SPHERE) {
+    if (rmBlendActive(d)) return rmBlendPatternDisplacement(d, p);
+    if (rmIsPrimitivePattern(d.pattern)) {
         return rmPrimitivePatternShape(d, p) * d.patternDisplacement *
                d.strength * d.patternIntensity;
     }
-    if (d.pattern >= RM_PATTERN_TETRAHEDRON) {
-        return rmPlatonicPatternDisplacement(d, p);
-    }
+    if (rmIsSolidPattern(d.pattern)) return rmSolidPatternDisplacement(d, p);
     return rmPatternShape(d, p) * d.patternDisplacement * d.strength *
            d.patternIntensity;
 }
@@ -744,27 +1121,41 @@ float rmGeometricVoronoiSdf(RmDisplacement d, vec3 p) {
 }
 
 // Signed world-space secondary SDF used by the Union/Intersection/Subtraction
-// modes. Negative = inside the secondary shape. Platonic solids use their
-// local-cell distance scaled to world units; the mask patterns are converted
-// to a signed relief whose magnitude follows the material's SDF displacement
-// scale. The returned field is kept conservative enough for the raymarch's
-// feature-clamped CSG step.
+// modes. Negative = inside the secondary shape. Primitive fields are exact
+// world distances; Platonic/stellated fields are conservative plane fields
+// multiplied by the repeat. The blended field is a linear mix of two
+// 1-Lipschitz fields, so it remains suitable for the half-distance CSG step.
 float rmSecondarySdf(RmDisplacement d, vec3 p) {
     if (d.voronoiCells) return rmGeometricVoronoiSdf(d, p);
     float scale = max(abs(d.patternDisplacement), 1.0e-4) *
                   max(d.strength, 0.0) * max(d.patternIntensity, 0.0);
-    if (d.pattern >= RM_PATTERN_SPHERE) {
+    if (rmBlendActive(d)) {
+        RmPatternFrame f = rmPatternFrame(d, p);
+        RmShape source = rmSourceShape(d);
+        RmShape target = rmTargetShape(d);
+        float sdSource = rmShapeWorldSdf(source, f, d.patternVariation);
+        float sdTarget = rmShapeWorldSdf(target, f, d.patternVariation);
+        float t = rmBlendAmount(d, p, f);
+        return (t <= 0.0) ? sdSource
+             : (t >= 1.0) ? sdTarget
+             : mix(sdSource, sdTarget, t);
+    }
+    if (rmIsPrimitivePattern(d.pattern)) {
         // Radius/height are world units, so the local field is already a
         // distance once multiplied by the repeat. CSG always uses the closed
         // solid; the open-shell variant is a displacement relief only.
         RmPatternFrame f = rmPatternFrame(d, p);
-        return rmPrimitiveLocalSdf(d.pattern, f, d, false) * f.repeat;
+        return rmPrimitiveLocalSdf(d.pattern, f, d.patternRadius,
+                                   d.patternHeight, d.patternTopRadius,
+                                   d.patternVariation, false) * f.repeat;
     }
-    if (d.pattern >= RM_PATTERN_TETRAHEDRON) {
-        float sd;
-        rmPlatonicPatternShape(d, p, sd);
-        // Local sd is in cell units; patternDisplacement is the user-facing
-        // feature scale (2x maps the largest solid to roughly its diameter).
+    if (rmIsSolidPattern(d.pattern)) {
+        RmPatternFrame f = rmPatternFrame(d, p);
+        float sd = rmSolidLocalSdf(d.pattern, f.local);
+        // Preserve the existing Platonic CSG magnitude (the zero set is
+        // unchanged either way). The new stellated pattern has no legacy
+        // scaling, so use the conservative world-space field for it.
+        if (d.pattern == RM_PATTERN_STAR_ICOSAHEDRON) return sd * f.repeat;
         return sd * scale * 2.0;
     }
     float shape = (d.pattern >= RM_PATTERN_PERLIN) ? rmNoisePatternShape(d, p)
@@ -810,6 +1201,30 @@ float rmDisplacementValue(RmDisplacement d, MaterialNamed m, int material,
     return clamp(disp, -bound, bound);
 }
 
+float rmShapeWavelength(RmShape s, RmDisplacement d, vec3 axis,
+                        float repeat) {
+    if (rmIsPrimitivePattern(s.type)) {
+        const bool sphere = s.type == RM_PATTERN_SPHERE;
+        float rLocal = clamp(s.radius, 1.0e-4, repeat * 0.49) / repeat;
+        float hLocal = sphere ? 0.0
+            : clamp(s.height, 1.0e-4, repeat * 0.98) / repeat;
+        float fit = rmPrimitiveFitScale(axis, rLocal, hLocal, sphere);
+        float feature = max(s.radius * fit, 1.0e-3);
+        if (s.type == RM_PATTERN_CONE || s.type == RM_PATTERN_CYLINDER) {
+            feature = min(feature, max(s.height * fit * 0.5, 1.0e-3));
+        }
+        // Variation can shrink the per-cell solid by up to 35%.
+        feature *= (1.0 - 0.35 * d.patternVariation);
+        return max(min(feature * 0.5, repeat * 0.10), 1.0e-4);
+    }
+    if (s.type == RM_PATTERN_STAR_ICOSAHEDRON) {
+        // The spike tips are the finest feature; stay below half the
+        // circumradius even when the requested star is large.
+        return max(min(repeat * 0.10, s.size * 0.175), 1.0e-4);
+    }
+    return max(repeat * 0.10, 1.0e-4);
+}
+
 // World-space feature wavelength used by the conservative step. For the new
 // path this is the inverse of the effective UV scale (the material frequency
 // is the declared band limit). For legacy it is the raster tessellation
@@ -820,29 +1235,54 @@ float rmDisplacementWavelength(RmDisplacement d, vec2 uvScale,
     if (d.legacy) {
         return nodeSize / clamp(legacyTessLevels, 1.0, 64.0);
     }
-    if (d.pattern >= RM_PATTERN_SPHERE) {
-        const bool sphere = d.pattern == RM_PATTERN_SPHERE;
+    if (rmBlendActive(d)) {
         float repeat = max(d.patternRepeat, 1.0e-4);
         vec3 axis = d.patternAxisMode > 0 ? d.patternAxis : d.patternVelocity;
         if (dot(axis, axis) < 1.0e-8) axis = vec3(0.0, 1.0, 0.0);
         axis = normalize(axis);
-        float rLocal = clamp(d.patternRadius, 1.0e-4, repeat * 0.49) / repeat;
-        float hLocal = sphere ? 0.0
-            : clamp(d.patternHeight, 1.0e-4, repeat * 0.98) / repeat;
-        float fit = rmPrimitiveFitScale(axis, rLocal, hLocal, sphere);
-        float feature = max(d.patternRadius * fit, 1.0e-3);
-        if (d.pattern == RM_PATTERN_CONE || d.pattern == RM_PATTERN_CYLINDER) {
-            feature = min(feature, max(d.patternHeight * fit * 0.5, 1.0e-3));
+        float feature = min(
+            rmShapeWavelength(rmSourceShape(d), d, axis, repeat),
+            rmShapeWavelength(rmTargetShape(d), d, axis, repeat));
+        // The optional stroke ramp adds a spatial derivative. Clamp the band
+        // to a fraction of the ramp length so the transition itself is
+        // sampled; the CSG step also applies rmSecondaryStepScale().
+        if (d.patternBlendRamp > 0.001) {
+            float len = max(d.patternBlendRampLength, repeat);
+            feature = min(feature, max(len * 0.25, 1.0e-4));
         }
-        // Variation can shrink the per-cell solid by up to 35%.
-        feature *= (1.0 - 0.35 * d.patternVariation);
-        return max(min(feature * 0.5, repeat * 0.10), 1.0e-4);
+        return max(feature, 1.0e-4);
+    }
+    if (rmIsPrimitivePattern(d.pattern)) {
+        float repeat = max(d.patternRepeat, 1.0e-4);
+        vec3 axis = d.patternAxisMode > 0 ? d.patternAxis : d.patternVelocity;
+        if (dot(axis, axis) < 1.0e-8) axis = vec3(0.0, 1.0, 0.0);
+        axis = normalize(axis);
+        return rmShapeWavelength(rmSourceShape(d), d, axis, repeat);
+    }
+    if (rmIsSolidPattern(d.pattern)) {
+        float repeat = max(d.patternRepeat, 1.0e-4);
+        vec3 axis = d.patternAxisMode > 0 ? d.patternAxis : d.patternVelocity;
+        if (dot(axis, axis) < 1.0e-8) axis = vec3(0.0, 1.0, 0.0);
+        axis = normalize(axis);
+        return rmShapeWavelength(rmSourceShape(d), d, axis, repeat);
     }
     if (d.pattern > 0) return max(d.patternRepeat * 0.10, 1.0e-4);
 
     vec2 s = abs(uvScale) * d.frequency;
     float scale = max(max(s.x, s.y), 1e-6);
     return 1.0 / scale;
+}
+
+// Extra step correction for the spatial blend ramp. A constant blend is a
+// convex combination of two 1-Lipschitz fields, but a ramp adds
+// |B-A| * dt/ds. Clamp the ramp length to at least one repeat and divide the
+// CSG step by the resulting conservative Lipschitz estimate.
+float rmSecondaryStepScale(RmDisplacement d) {
+    if (!rmBlendActive(d) || d.patternBlendRamp <= 0.001) return 1.0;
+    float repeat = max(d.patternRepeat, 1.0e-4);
+    float len = max(d.patternBlendRampLength, repeat);
+    float lip = 1.0 + 1.75 * repeat * d.patternBlendRamp / len;
+    return 1.0 / max(1.0, 0.5 * lip);
 }
 
 #endif // OCTREE_DISPLACEMENT_FIELD_GLSL
