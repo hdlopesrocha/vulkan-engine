@@ -111,6 +111,8 @@ run_case secondary_sdf_blend_cylinder_cone \
     VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_SOURCE=12 VULKAN_BLEND_TEST_TARGET=11
 run_case secondary_sdf_blend_sphere_star \
     VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_TARGET=13
+run_case secondary_sdf_blend_sphere_icosahedron \
+    VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_TARGET=9
 run_case secondary_sdf_blend_sphere_cube \
     VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_TARGET=6
 run_case secondary_sdf_blend_fixed_axis \
@@ -118,10 +120,25 @@ run_case secondary_sdf_blend_fixed_axis \
     VULKAN_BLEND_TEST_AXIS=1,0,0
 run_case secondary_sdf_blend_ramp \
     VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_TARGET=13 \
-    VULKAN_BLEND_TEST_RAMP=1 VULKAN_BLEND_TEST_AXIS=1,0,0 \
-    VULKAN_BLEND_TEST_RAMP_LENGTH=800
+    VULKAN_BLEND_TEST_BLEND=0 VULKAN_BLEND_TEST_RAMP=1 \
+    VULKAN_BLEND_TEST_AXIS=1,0,0 VULKAN_BLEND_TEST_RAMP_LENGTH=800
 run_case secondary_sdf_blend_subtract \
     VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_TARGET=12 VULKAN_BLEND_TEST_OP=3
+run_case secondary_sdf_blend_shadow \
+    VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_TARGET=13 \
+    VULKAN_SHADOW_SOFTNESS=0
+run_case secondary_sdf_blend_normals \
+    VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_TARGET=13 \
+    VULKAN_DEBUG_MODE=54 VULKAN_HIDE_UI=1
+run_case secondary_sdf_blend_lod \
+    VULKAN_BLEND_TEST=1 VULKAN_BLEND_TEST_TARGET=13 \
+    VULKAN_CAMERA="500,700,3000,0,-12,0"
+# Directional/capsule stroke scene with a blended destination. The pattern
+# axis follows the swept velocity, so this exercises a moving frame rather
+# than the fixed blend-test framing.
+run_case secondary_sdf_pattern_blend VULKAN_PATTERN_TEST=1 \
+    VULKAN_PATTERN_BLEND_TARGET=13 VULKAN_PATTERN_BLEND=0.5 \
+    VULKAN_PATTERN_REPEAT=96
 
 # 7d. Displacement-magnitude debug view (52) with both procedural patterns
 # enabled; covers the pattern contribution to the signed h / bound view.
@@ -146,7 +163,8 @@ done
 # primitive A/B case must also prove that the override path ran.
 for n in secondary_sdf secondary_sdf_primitives secondary_sdf_fixed_axis \
          secondary_sdf_zero_scale secondary_sdf_union \
-         secondary_sdf_intersection secondary_sdf_subtract; do
+         secondary_sdf_intersection secondary_sdf_subtract \
+         secondary_sdf_pattern_blend; do
     for primitive in sphere cone cylinder; do
         if ! grep -q "pattern test: swept sphere ${primitive}" \
             "logs/run-displacement-${n}.log"; then
@@ -169,8 +187,10 @@ fi
 # The blend scene must stamp all five values and run the override path.
 for n in secondary_sdf_blend_sphere_cylinder \
          secondary_sdf_blend_cylinder_cone secondary_sdf_blend_sphere_star \
-         secondary_sdf_blend_sphere_cube secondary_sdf_blend_fixed_axis \
-         secondary_sdf_blend_ramp secondary_sdf_blend_subtract; do
+         secondary_sdf_blend_sphere_icosahedron secondary_sdf_blend_sphere_cube \
+         secondary_sdf_blend_fixed_axis secondary_sdf_blend_ramp \
+         secondary_sdf_blend_subtract secondary_sdf_blend_shadow \
+         secondary_sdf_blend_normals secondary_sdf_blend_lod; do
     log="logs/run-displacement-${n}.log"
     if ! grep -q '\[MyApp\] blend test overrides:' "$log"; then
         echo "FAIL: blend override path did not run in ${n}" >&2

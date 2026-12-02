@@ -6933,8 +6933,7 @@ void MyApp::applyBlendTestOverrides() {
                                   secondary_sdf::kCylinder);
     const int target = std::clamp(envInt("VULKAN_BLEND_TEST_TARGET",
                                          secondary_sdf::kCylinder),
-                                  secondary_sdf::kTetrahedron,
-                                  secondary_sdf::kStarIcosahedron);
+                                  0, secondary_sdf::kStarIcosahedron);
     const int operation = std::clamp(envInt("VULKAN_BLEND_TEST_OP", 2), 0, 3);
     const float repeat = std::max(envFloat("VULKAN_BLEND_TEST_REPEAT", 200.0f),
                                   1.0f);

@@ -68,7 +68,8 @@ struct BrushEntry {
     // evaluated in the raymarcher (and its shadow/AO traces) from the packed
     // material state.
     // 0 = texture, 1 = triangles, 2 = hexagons, 3 = Perlin, 4 = Voronoi,
-    // 5..9 = platonic solids, 10..12 = sphere/cone/cylinder primitives.
+    // 5..9 = platonic solids, 10..12 = sphere/cone/cylinder primitives,
+    // 13 = stellated icosahedron.
     bool useSecondarySdf = false;
     int secondarySdfType = 1;
     // Displace folds the pattern into the surface; Union/Intersection/

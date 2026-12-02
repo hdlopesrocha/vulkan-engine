@@ -889,8 +889,9 @@ float rmPrimitivePatternShape(RmDisplacement d, vec3 p) {
 float rmBlendAmount(RmDisplacement d, vec3 p, RmPatternFrame f) {
     float t = d.patternBlend;
     if (d.patternBlendRamp > 0.001) {
-        float len = d.patternBlendRampLength > 1.0e-4
-            ? d.patternBlendRampLength : f.repeat;
+        // Clamp to one repeat so the spatial derivative stays bounded and
+        // rmSecondaryStepScale()'s conservative estimate matches this ramp.
+        float len = max(d.patternBlendRampLength, f.repeat);
         float u = clamp((dot(p, f.axis) - d.patternBlendRampOffset) / len,
                         0.0, 1.0);
         t = clamp(t + d.patternBlendRamp * u, 0.0, 1.0);

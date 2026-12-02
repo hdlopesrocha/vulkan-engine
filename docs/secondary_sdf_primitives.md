@@ -6,7 +6,9 @@ The secondary SDF pattern system previously supported two scale masks
 (triangles, hexagons), two noise fields (Perlin, Voronoi) and the five Platonic
 solids. This change adds **sphere**, **cone** and **cylinder** primitives to
 the same GPU-only secondary field. They share one cell lattice, one orientation
-frame, one variation mechanism and one CSG path with the existing solids.
+frame, one variation mechanism and one CSG path with the existing solids. A
+later extension adds the existing **stellated icosahedron** and smooth
+solid-to-solid blending; see `docs/secondary_sdf_blending.md`.
 
 The primary octree SDF is unchanged. The new shapes are never stored in the
 octree and do not add per-primitive nodes: the raymarcher evaluates them from
@@ -169,7 +171,8 @@ material panel shows the resolved fixed axis.
 - `types/SecondarySdfPattern.hpp` — pattern ids, names and category helpers.
 - `types/MaterialProperties.hpp`, `types/BrushEntry.hpp` — authoring fields.
 - `vulkan/ssbo/Material.hpp`, `shaders/ssbo/Material.glsl` — packed material
-  layout, now 224 bytes (three new `vec4` parameter blocks).
+  layout, now 256 bytes (three primitive `vec4` blocks plus two blend
+  blocks).
 - `shaders/types/MaterialNamed.glsl`,
   `shaders/includes/SceneBindings.glsl` — named material view.
 - `vulkan/resources/MaterialManager.cpp` — CPU-to-GPU packing.
@@ -178,16 +181,20 @@ material panel shows the resolved fixed axis.
 - `widgets/components/SecondarySdfControls.hpp` — shared editor block.
 - `widgets/Brush3dWidget.cpp`, `widgets/TextureViewerWidget.cpp` — UI.
 - `MyApp.cpp` — brush/material sync, pattern count, headless overrides.
-- `scene/SceneMaterialController.cpp`, `utils/SceneMaterialTable.cpp` — twelve
-  pattern materials for the catalogue/test scenes.
-- `utils/PatternTestLoader.hpp` — 3x4 test grid with sphere/cone/cylinder.
+- `scene/SceneMaterialController.cpp`, `utils/SceneMaterialTable.cpp` — the
+  pattern materials for the catalogue/test scenes (including the stellated
+  icosahedron).
+- `utils/PatternTestLoader.hpp` — 3x5 test grid with sphere/cone/cylinder and
+  the stellated icosahedron.
+- `utils/BlendTestLoader.hpp` — five-value smooth-blend scene.
 - `events/NunchukPublisher.cpp`, `space/Octree.*` — Aim surface-normal capture
   for surface-aligned orientation.
 
 ## Test scene and headless controls
 
-`VULKAN_PATTERN_TEST=1` now stamps twelve swept directional spheres over the
-slab: the original nine patterns plus sphere, cone and cylinder. The pattern
+`VULKAN_PATTERN_TEST=1` now stamps thirteen swept directional spheres over the
+slab: the original nine patterns plus sphere, cone, cylinder and the stellated
+icosahedron. The pattern
 materials are configured at the runtime pattern base, so the test scene follows
 texture-load changes instead of relying on hard-coded indices.
 
@@ -247,7 +254,9 @@ objects removes their patterned silhouettes and the extra raymarch work. It is
 not a measurement of the primitive SDF alone. The per-sample primitive path
 adds the shared frame (a few hashes/trig operations) plus one sphere or frustum
 distance; it adds no octree nodes, no draw calls, no descriptor updates and no
-per-frame CPU allocations. The material block grows from 176 to 224 bytes.
+per-frame CPU allocations. The material block grew from 176 to 224 bytes for
+the primitives and is now 256 bytes with the blend vectors; the star/blend
+performance is covered in `docs/secondary_sdf_blending.md`.
 
 ## Remaining limitations
 

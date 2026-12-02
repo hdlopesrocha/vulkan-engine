@@ -1465,6 +1465,41 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
         if (isnan(d)) d = 1.0; // defensive: never let a bad sample freeze the march
         float eps = rmHitEpsilon(nodeSize, t);
 
+        // Cross-node CSG crossing. A cell boundary can fall between the last
+        // outside sample and the first sample in the next node; the within-node
+        // d>0 -> dNext<=0 path never sees that pair. For a secondary CSG field
+        // the secondary part is world-global and the finite-difference hit is
+        // safe, so accept the node-entry sample as a front crossing instead of
+        // silently skipping the front face and later hitting the back face.
+        // The same-material check avoids treating a material seam as a field
+        // crossing.
+        if (prevNode != 0xFFFFFFFFu && prevNode != node &&
+            prevD > 0.0 && d <= 0.0 && csgD &&
+            rmCachedBrush(prevNode) == material) {
+            float tHit = t;
+            float normalEps = clamp(rmPixelWorldSize(tHit) * 0.5,
+                                    nodeSize * 2.0e-4, nodeSize * 0.05);
+            vec3 candidateBase, candidateNormal;
+            float candidateDisp;
+            if (rmHitAllowed(node, ro + rd * tHit, rd, material, waterRoot,
+                             true, normalEps, candidateBase, candidateNormal,
+                             candidateDisp)) {
+                hitNode = node;
+                hitT = tHit;
+                hitBrush = material;
+                hitNormal = candidateNormal;
+                rmDebugIterations = iter;
+                rmDebugStep = abs(t - prevT);
+                rmDebugResidual = abs(d);
+                rmDebugRefineIters = 0;
+                rmDebugDisplacement = candidateDisp;
+                rmDebugBound = maxDisp;
+                rmHitStackDepth = depth;
+                for (int i = 0; i < depth; ++i) rmHitStackNode[i] = stackNode[i];
+                return true;
+            }
+        }
+
         if (abs(d) <= eps) {
             // Screen-space tolerance: the accepted sample can sit up to `eps`
             // (a few pixels at distance) before the true crossing. Refine with

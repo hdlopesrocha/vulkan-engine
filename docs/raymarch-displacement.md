@@ -62,7 +62,7 @@ is enabled independently per material by a non-zero
 | Offset | `displacementOffset` | Normalized height bias (+0.5 raises the neutral surface by half the amplitude) |
 | Bounds | `displacementBounds` | Optional clamp on `|h|` in world units (0 = `|amplitude| * strength`) |
 | Texture | `displacementTexture` | Height layer used for displacement (-1 = the material's own layer, otherwise resolved through the brush map) |
-| Pattern | `displacementPattern` | 0 = texture, 1 = triangles, 2 = hexagons, 3 = Perlin, 4 = Voronoi, 5..9 = Platonic solids, 10 = sphere, 11 = cone, 12 = cylinder |
+| Pattern | `displacementPattern` | 0 = texture, 1 = triangles, 2 = hexagons, 3 = Perlin, 4 = Voronoi, 5..9 = Platonic solids, 10 = sphere, 11 = cone, 12 = cylinder, 13 = stellated icosahedron |
 | Pattern operation | `displacementPatternOperation` | `Displace` (surface offset) or `Union` / `Intersection` / `Subtraction` against the primary octree SDF |
 | Pattern scale | `displacementPatternDisplacement` | Peak world-unit scale displacement / secondary-SDF feature scale (Voronoi: the carved border gap); in Displace mode it is the peak surface offset |
 | Pattern repeat | `displacementPatternRepeat` | World-unit size of one pattern cell |
@@ -72,13 +72,24 @@ is enabled independently per material by a non-zero
 | Primitive variation | `displacementPatternVariation` | Per-cell jitter and size variation [0..1] |
 | Primitive axis | `displacementPatternAxis`, `displacementPatternAxisMode` | Fixed world axis, or mode 0 = follow the segment velocity |
 | Primitive caps | `displacementPatternCaps` | Open lateral wall for the Displace cylinder mask; CSG keeps a closed solid |
+| Blend target | `displacementPatternTarget` | 0 = disabled; 5..13 = destination solid |
+| Blend amount | `displacementPatternBlend` | 0 = source, 1 = destination |
+| Blend easing | `displacementPatternBlendEasing` | 0 = linear, 1 = smoothstep, intermediate = curve mix |
+| Stroke ramp | `displacementPatternBlendRamp/Offset/Length` | Spatial blend along the pattern axis |
+| Target dimensions | `displacementPatternTargetRadius/Height/TopRadius` | Primitive world dimensions; radius is a circumradius for Platonic/star targets |
 | Segment | `displacementSegmentTime/Velocity/Intensity` | Last dragged brush segment; orientation, animation phase and intensity |
 
 The packed `Material` carries `displacementParams`, `patternParams`,
-`segmentParams` and the three primitive parameter vectors, and is 224 bytes.
-Two previously reserved floats carry the texture bounds clamp and texture
-index. A material with `displacementStrength == 0` (the default) behaves
-exactly as before.
+`segmentParams`, the three primitive parameter vectors and two blend vectors,
+and is 256 bytes. Two previously reserved floats carry the texture bounds clamp
+and texture index. A material with `displacementStrength == 0` (the default)
+behaves exactly as before.
+
+Smooth blending is documented in `docs/secondary_sdf_blending.md`. The source
+is `displacementPattern`, the destination is `displacementPatternTarget`, and
+the shader mixes the two conservative world-space signed fields. The endpoints
+are exact; the intermediate field remains 1-Lipschitz, so the CSG half-distance
+step stays safe.
 
 ## 2. Conservative marching
 
@@ -223,6 +234,21 @@ octree. A material selects it with `displacementPattern`:
   variation jitters the position and shrinks the size while keeping the solid
   inside its repeat cell. The primitive axis is either the stroke velocity, a
   fixed world axis, or the Aim surface normal (resolved on the CPU).
+* **Stellated icosahedron** — the existing star primitive reused as a GPU
+  field: one pyramid per icosahedron face (`spikeHeight = 0.8`), normalized to
+  unit circumradius. The 20 base planes and 60 lateral planes are unioned
+  conservatively; bounding-sphere lower bounds keep the sharp spikes stable
+  under raymarching. The field is never stored in the octree.
+
+The solid patterns can transform into one another. `displacementPatternTarget`
+selects a destination and `displacementPatternBlend` moves the zero set from
+the source to the destination. Both shapes use the shared cell frame; source
+and target dimensions are carried independently. The shader mixes conservative
+world-space fields, optionally eases the transition and can ramp the blend
+along the pattern axis. At `0` and `1` it takes explicit endpoint branches so
+the original source and destination geometry is reproduced exactly. The star,
+Platonic reference circumradii and the blend math are detailed in
+`docs/secondary_sdf_blending.md`.
 
 The mask patterns (triangles, hexagons, Perlin, Voronoi) use a cylindrical
 frame around the brush segment velocity:
@@ -256,10 +282,19 @@ the primary octree SDF:
 
 The CSG modes use the pattern's signed field (Platonic solids use their local
 cell distance; primitives use their world-space distance; mask patterns become
-a signed relief scaled by the pattern displacement). Both the raymarch and its
-inherited-LOD shadow ray evaluate the same combined field, so the visible
-surface and its shadow agree. CSG hits use a finite-difference gradient of the
-combined field for the shading normal.
+a signed relief scaled by the pattern displacement; blends use a mix of two
+conservative world fields). Both the raymarch and its inherited-LOD shadow ray
+evaluate the same combined field, so the visible surface and its shadow agree.
+CSG hits use a finite-difference gradient of the combined field for the shading
+normal.
+
+A same-material CSG crossing can straddle an octree cell boundary. The march
+now detects the cross-node case (`prevD > 0`, first sample in the new node
+`<= 0`) and accepts the node-entry sample as a front crossing. This keeps flat
+destination faces and cylinder caps from being skipped when their plane lies
+near a cell face. The cross-node hit uses the same secondary field and the
+continuous trilinear primary field, so the camera, shadow, normal and depth
+paths still agree.
 
 `BrushEntry` carries the authoring fields and the last segment
 `(secondarySdfSegmentTime, secondarySdfVelocity, secondarySdfIntensity)`, plus
@@ -274,10 +309,13 @@ already-painted material until it is applied.
 The catalogue contains `SweptDirectionalSphereTriangles` and
 `SweptDirectionalSphereHexagons`: a tapered capsule from zero radius to the
 usual test-object radius, painted with dedicated pattern materials 38/39. The
-focused `VULKAN_PATTERN_TEST=1` scene uses twelve swept spheres over a slab,
-covering all patterns including sphere, cone and cylinder, and the live
-animated Voronoi cells, and shows the patterns clearly in debug view 52. All
-patterns are GPU-only: the octree stores just the swept-sphere primary.
+focused `VULKAN_PATTERN_TEST=1` scene uses thirteen swept spheres over a slab,
+covering all patterns including sphere, cone, cylinder, the stellated
+icosahedron and the live animated Voronoi cells. The `VULKAN_BLEND_TEST=1`
+scene stamps five primary envelopes with blend values `0/0.25/0.5/0.75/1` for
+the mandatory pairings. Both scenes show the pattern/field clearly in debug
+view 52. All patterns are GPU-only: the octree stores just the swept-sphere
+primary.
 
 ## 4. Normals
 
@@ -449,6 +487,17 @@ sphere test scene, geometry filling the view):
 | amp 0.4, freq 16 | avg 105 ms (100–117) |
 | amp 8.0, freq 2, AO + SDF shadows | ~700–1000 ms |
 | Full 15 km procedural map, amp 0.5 | ~650–750 ms for the first ready frames (debug build) |
+| Blend scene, 5 envelopes, target disabled | ~271 ms |
+| Blend scene, sphere -> cylinder | ~294 ms |
+| Blend scene, sphere -> star | ~354 ms |
+| Pattern test, 13 objects, star disabled | ~333 ms |
+| Pattern test, 13 objects, star enabled | ~525 ms |
+
+The star field evaluates 80 planes plus 20 bounding-sphere lower bounds per
+sample; the one star object adds roughly 190 ms to the crowded 13-object test
+scene. It adds no octree nodes or draw calls. The blend scene's cylinder
+transition adds about 8% over the no-target baseline, while the star target
+adds about 31%.
 
 The full procedural map is already close to the Radeon 680M's watchdog budget
 even **without** displacement (the latest baseline `logs/run.log` shows
@@ -465,9 +514,11 @@ VULKAN_TEST_FRAMES=24 ./scripts/test_raymarch_displacement.sh
 ```
 
 It covers baseline, positive/negative amplitude, high frequency, offset/bounds,
-procedural source, AO off, the displaced-normal debug view and the
-full-map smoke case, and fails on any validation error or device loss.
-`VULKAN_DEBUG_MODE=<id>` selects any debug view headlessly.
+procedural source, AO off, the displaced-normal debug view, the 13-pattern
+scene, CSG modes, the five blend values, the mandatory blend pairings, fixed
+axis, stroke ramp, subtraction and the full-map smoke case. It fails on any
+validation error or device loss. `VULKAN_DEBUG_MODE=<id>` selects any debug
+view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
 
 ## 10. Known limitations
 
@@ -494,7 +545,20 @@ full-map smoke case, and fails on any validation error or device loss.
 * CSG operations evaluate the secondary pattern as a global signed field.
   `Intersection` can remove most of the primary shape and `Union` adds the
   periodic pattern volumes around it; use a large repeat and a localized
-  platonic pattern when only a surface-scale relief is desired.
+  platonic pattern when only a surface-scale relief is desired. A destination
+  surface buried inside a much larger, coarse primary solid depends on the
+  traversal reaching it; the cross-node fix covers shared cell faces, but a
+  low-LOD interior target can still be under-sampled. The blend test scene
+  places the primary at the blended envelope.
+* The stellated icosahedron is a conservative plane/union field, not an exact
+  triangle-distance SDF. Its spike tips remain sharp; a CSG field containing
+  the star uses a smaller hit tolerance to avoid its near-zero circumsphere.
+  It costs more than the 20-plane Platonic fields.
+* A spatial blend ramp adds `|dB-dA| * dt/ds` to the gradient. The ramp length
+  is clamped to at least one repeat and the CSG step is reduced conservatively;
+  extremely short ramps are filtered detail. A three-stage
+  sphere -> cylinder -> cone chain is authored with separate materials/strokes,
+  not one two-target control.
 * Water is never displaced by the solid material height map (the Gerstner
   swell is a shading normal/height offset, not a change of the lake's SDF
   interface); this preserves the existing water/terrain contract.
@@ -523,12 +587,18 @@ full-map smoke case, and fails on any validation error or device loss.
 | `types/MaterialProperties.hpp` | CPU material controls |
 | `vulkan/ssbo/Material.hpp` | Packed GPU material (+3 vec4: displacement/pattern/segment) |
 | `vulkan/resources/MaterialManager.cpp` | CPU -> GPU packing |
-| `shaders/includes/octree/DisplacementField.glsl` | Shared field/material sampling/wavelength |
-| `shaders/renderer/octree/OctreeRaymarch.frag` | Camera march, LOD-locked SDF shadow ray, normals, AO, depth, debug views |
+| `shaders/includes/octree/DisplacementField.glsl` | Shared field/material sampling/wavelength, blend math, star field |
+| `shaders/includes/octree/RaymarchPrelude.glsl` | Camera march, LOD-locked SDF shadow ray, CSG step, cross-node hit |
+| `shaders/includes/octree/RaymarchShadeBody.glsl` | Hit shading and debug views |
+| `shaders/renderer/octree/OctreeRaymarchTrace.frag`, `OctreeRaymarchShade.frag` | Split march + shade path |
+| `shaders/renderer/octree/OctreeRaymarch.frag` | Single-pass fallback for march-telemetry debug views |
 | `vulkan/renderer/octree/OctreeRaymarchRenderer.*` | Node-table pipeline + record path |
 | `widgets/TextureViewerWidget.cpp` | Material/texture and pattern displacement editor |
 | `widgets/Brush3dWidget.cpp` | Secondary-SDF authoring and segment defaults |
+| `widgets/components/SecondarySdfControls.hpp` | Shared primitive/blend editor |
 | `widgets/RaymarchWidget.cpp` | Global path / AO switches |
 | `widgets/SettingsWidget.cpp` | Shadow softness / max distance / max steps |
-| `scripts/test_raymarch_displacement.sh` | Headless A/B + secondary-SDF validation test |
+| `utils/BlendTestLoader.hpp`, `scene/SceneType.*` | Five-value blend-test scene |
+| `docs/secondary_sdf_blending.md` | Blend/star technical report |
+| `scripts/test_raymarch_displacement.sh` | Headless A/B + secondary-SDF/blend validation test |
 | `scripts/bench_raymarch_displacement.sh` | Timing A/B |
