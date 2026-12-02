@@ -1219,8 +1219,8 @@ float rmRefineCrossing(uint node, vec3 ro, vec3 rd, int material, bool waterRoot
 // `normal` is normal(grad(base - displacement)) and is what visibility,
 // lighting, AO, shadow bias and secondary rays consume.
 bool rmHitAllowed(uint node, vec3 p, vec3 rd, int material, bool waterRoot,
-                  float normalEps, out vec3 baseNormal, out vec3 normal,
-                  out float displacement) {
+                  bool frontCrossing, float normalEps, out vec3 baseNormal,
+                  out vec3 normal, out float displacement) {
     baseNormal = rmNodeNormal(node, p);
     normal = baseNormal;
     displacement = 0.0;
@@ -1233,9 +1233,15 @@ bool rmHitAllowed(uint node, vec3 p, vec3 rd, int material, bool waterRoot,
         return dot(normalize(baseNormal), rd) < 0.0;
     }
     if (rmSecondaryCsgActive(material)) {
-        // The combined field's gradient is the true surface normal.
+        // The combined field's gradient is the true surface normal. A CSG
+        // field can have a discontinuous gradient at a sharp seam (cube
+        // corners, star spikes); if the march arrived from outside, this is
+        // still a front crossing and must not be culled just because the
+        // finite-difference normal flipped. The shading normal is corrected
+        // to face the ray later, so accepting the front crossing preserves
+        // closed solids.
         normal = rmCsgNormal(node, p, material, normalEps);
-        return dot(normalize(normal), rd) < 0.0;
+        return frontCrossing || dot(normalize(normal), rd) < 0.0;
     }
     normal = rmDisplacedNormal(node, material, p, baseNormal, normalEps,
                                displacement);
@@ -1464,6 +1470,16 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
         }
         if (isnan(d)) d = 1.0; // defensive: never let a bad sample freeze the march
         float eps = rmHitEpsilon(nodeSize, t);
+        // The stellated icosahedron is deliberately sharp: its conservative
+        // plane field approaches zero on the circumsphere between spikes. A
+        // screen-pixel epsilon can accept that near-zero shell as a surface.
+        // Cap the tolerance for a CSG field that includes the star; the real
+        // spike surface is still resolved by the bracket refinement.
+        if (csgD && material >= 0 &&
+            (materials[material].patternParams.x > 12.5 ||
+             materials[material].patternBlendParams.x > 12.5)) {
+            eps = min(eps, max(nodeSize * 5.0e-4, 1.0e-4));
+        }
 
         // Cross-node CSG crossing. A cell boundary can fall between the last
         // outside sample and the first sample in the next node; the within-node
@@ -1516,9 +1532,10 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                                     nodeSize * 2.0e-4, nodeSize * 0.05);
             vec3 candidateBase, candidateNormal;
             float candidateDisp;
+            const bool frontCrossing = (prevNode == node && prevD > 0.0);
             if (rmHitAllowed(node, ro + rd * tHit, rd, material, waterRoot,
-                             normalEps, candidateBase, candidateNormal,
-                             candidateDisp)) {
+                             frontCrossing, normalEps, candidateBase,
+                             candidateNormal, candidateDisp)) {
                 hitNode = node;
                 hitT = tHit;
                 hitBrush = material;
@@ -1575,8 +1592,16 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
             // 3D-Perlin CSG example, whose |d| can sit just above eps over a
             // wide area) crawl the whole step budget a fraction of a pixel at
             // a time. Detail below this floor is filtered, not resolved.
-            stepLen = clamp(abs(d) * 0.5, max(eps, feature * 0.125),
-                            max(feature * 0.5, eps));
+            // A spatial blend ramp adds |B-A| * dt/ds to the field gradient.
+            // Keep the half-distance step conservative for that case; a
+            // constant blend leaves the scale at 1 and is unchanged.
+            float blendScale = 1.0;
+            if (material >= 0 && materials[material].patternBlendParams.x > 0.5) {
+                blendScale = rmSecondaryStepScale(rmDisplacementParams(material));
+            }
+            stepLen = clamp(abs(d) * 0.5 * blendScale,
+                            max(eps, feature * 0.125 * blendScale),
+                            max(feature * 0.5 * blendScale, eps));
             // Outside the primary isosurface (base > 0) an intersection or
             // subtraction zero set cannot exist: max(base, secondary) and
             // max(base, -secondary) are both >= base, and base is the
@@ -1675,8 +1700,8 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
             vec3 candidateBase, candidateNormal;
             float candidateDisp;
             if (rmHitAllowed(node, ro + rd * tHit, rd, material, waterRoot,
-                             normalEps, candidateBase, candidateNormal,
-                             candidateDisp)) {
+                             d > 0.0, normalEps, candidateBase,
+                             candidateNormal, candidateDisp)) {
                 hitNode = node;
                 hitT = tHit;
                 hitBrush = material;
@@ -2269,9 +2294,15 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                 wavelength = nodeSize * 0.5;
             float feature = clamp(wavelength, nodeSize * 1.0e-4,
                                   nodeSize * 0.5);
-            // Same 1/8-feature band floor as the camera march.
-            stepLen = clamp(abs(d) * 0.5, max(eps, feature * 0.125),
-                            max(feature * 0.5, eps));
+            // Same 1/8-feature band floor and blend-ramp correction as the
+            // camera march.
+            float blendScale = 1.0;
+            if (material >= 0 && materials[material].patternBlendParams.x > 0.5) {
+                blendScale = rmSecondaryStepScale(rmDisplacementParams(material));
+            }
+            stepLen = clamp(abs(d) * 0.5 * blendScale,
+                            max(eps, feature * 0.125 * blendScale),
+                            max(feature * 0.5 * blendScale, eps));
             // Same primary-distance shortcut as the camera march: outside the
             // base isosurface an intersection/subtraction cannot occlude, so
             // advance by the (safe) base distance instead of the pattern's
