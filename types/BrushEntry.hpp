@@ -25,7 +25,7 @@ struct BrushEntry {
     int materialIndex = 0;
     // Transform
     glm::vec3 scale = glm::vec3(64.0f);
-    glm::vec3 translate = glm::vec3(64.0f, 64.0f, 64.0f);
+    glm::vec3 translate = glm::vec3(0.0f, 0.0f, 0.0f);
     float yaw = 0.0f, pitch = 0.0f, roll = 0.0f;
     glm::quat rot = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
     // Offset accumulated by nunchuk in Aim (snap-to-geometry) mode
@@ -98,6 +98,8 @@ struct BrushEntry {
     bool useInterpolation = false;
     float interpolationFactor = 0.5f;
     BrushSdfTarget interpolationTarget{};
+
+    BrushEntry() = default;
 };
 
 // Apply a controller-driven translation and refresh the directional segment

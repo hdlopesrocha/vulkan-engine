@@ -1504,23 +1504,28 @@ public:
 
         octreeExplorerWidget = std::make_shared<OctreeExplorerWidget>(&world->scene(), &camera);
         widgetManager.addWidget(octreeExplorerWidget);
-        brushManager.getEntries().clear();
-        brushManager.getEntries().resize(3);
-        brushManager.getEntries()[0].sdfType = 1;
-        brushManager.getEntries()[0].materialIndex = 0;
-        brushManager.getEntries()[0].translate = glm::vec3(0.0f, 0.0f, 0.0f);
-        brushManager.getEntries()[0].scale = glm::vec3(128.0f);
-        brushManager.getEntries()[0].hsv = glm::vec3(0.0f, 0.5f, 0.5f);
-        brushManager.getEntries()[1].sdfType = 1;
-        brushManager.getEntries()[1].materialIndex = 1;
-        brushManager.getEntries()[1].translate = glm::vec3(512.0f, 0.0f, 0.0f);
-        brushManager.getEntries()[1].scale = glm::vec3(128.0f);
-        brushManager.getEntries()[1].hsv = glm::vec3(120.0f, 0.8f, 1.0f);
-        brushManager.getEntries()[2].sdfType = 3;
-        brushManager.getEntries()[2].materialIndex = 2;
-        brushManager.getEntries()[2].translate = glm::vec3(-512.0f, 0.0f, 0.0f);
-        brushManager.getEntries()[2].scale = glm::vec3(128.0f);
-        brushManager.getEntries()[2].hsv = glm::vec3(240.0f, 0.7f, 1.0f);
+        std::vector<BrushEntry>& entries =  brushManager.getEntries();
+        entries.clear();
+        entries.resize(3);
+
+        entries[0] = BrushEntry();
+        entries[0].sdfType = 1;
+        entries[0].materialIndex = 0;
+        entries[0].translate = glm::vec3(0.0f, 128.0f, 0.0f);
+        entries[0].scale = glm::vec3(64.0f);
+        entries[0].hsv = glm::vec3(0.0f, 0.5f, 0.5f);
+        entries[1] = BrushEntry();
+        entries[1].sdfType = 1;
+        entries[1].materialIndex = 1;
+        entries[1].translate = glm::vec3(512.0f, 0.0f, 0.0f);
+        entries[1].scale = glm::vec3(128.0f);
+        entries[1].hsv = glm::vec3(120.0f, 0.8f, 1.0f);
+        entries[2] = BrushEntry();
+        entries[2].sdfType = 3;
+        entries[2].materialIndex = 2;
+        entries[2].translate = glm::vec3(-512.0f, 0.0f, 0.0f);
+        entries[2].scale = glm::vec3(128.0f);
+        entries[2].hsv = glm::vec3(240.0f, 0.7f, 1.0f);
         // minSize = tessellation frontier (MainSceneLoader default 30); the
         // octree walk emits cells at every ladder level (chunkLod 1..5) and
         // the GPU cull keeps the level matching the camera distance.
