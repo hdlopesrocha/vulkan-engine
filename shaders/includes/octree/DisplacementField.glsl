@@ -907,18 +907,24 @@ float rmBlendPatternShape(RmDisplacement d, vec3 p, out float sd) {
     RmPatternFrame f = rmPatternFrame(d, p);
     RmShape source = rmSourceShape(d);
     RmShape target = rmTargetShape(d);
+    float t = rmBlendAmount(d, p, f);
+    // Exact endpoint branches: evaluate only the displayed shape at 0/1 and
+    // reproduce the original source/target zero set without a mix rounding
+    // term. Intermediate values need both fields.
+    if (t <= 0.0) {
+        sd = rmShapeWorldSdf(source, f, d.patternVariation);
+        float edge = rmShapeMaskEdge(source, f.repeat);
+        return 1.0 - smoothstep(0.0, max(0.35, edge), sd);
+    }
+    if (t >= 1.0) {
+        sd = rmShapeWorldSdf(target, f, d.patternVariation);
+        float edge = rmShapeMaskEdge(target, f.repeat);
+        return 1.0 - smoothstep(0.0, max(0.35, edge), sd);
+    }
     float sdSource = rmShapeWorldSdf(source, f, d.patternVariation);
     float sdTarget = rmShapeWorldSdf(target, f, d.patternVariation);
-    float t = rmBlendAmount(d, p, f);
-    // Exact endpoint branches: avoid evaluating the other shape's field for
-    // the geometry that is actually displayed at 0/1, and guarantee that the
-    // original source/target zero set is reproduced without a mix rounding
-    // term.
-    sd = (t <= 0.0) ? sdSource : ((t >= 1.0) ? sdTarget
-                                             : mix(sdSource, sdTarget, t));
-    float edge = (t <= 0.0) ? rmShapeMaskEdge(source, f.repeat)
-               : (t >= 1.0) ? rmShapeMaskEdge(target, f.repeat)
-               : mix(rmShapeMaskEdge(source, f.repeat),
+    sd = mix(sdSource, sdTarget, t);
+    float edge = mix(rmShapeMaskEdge(source, f.repeat),
                      rmShapeMaskEdge(target, f.repeat), t);
     return 1.0 - smoothstep(0.0, max(0.35, edge), sd);
 }
@@ -1134,12 +1140,11 @@ float rmSecondarySdf(RmDisplacement d, vec3 p) {
         RmPatternFrame f = rmPatternFrame(d, p);
         RmShape source = rmSourceShape(d);
         RmShape target = rmTargetShape(d);
-        float sdSource = rmShapeWorldSdf(source, f, d.patternVariation);
-        float sdTarget = rmShapeWorldSdf(target, f, d.patternVariation);
         float t = rmBlendAmount(d, p, f);
-        return (t <= 0.0) ? sdSource
-             : (t >= 1.0) ? sdTarget
-             : mix(sdSource, sdTarget, t);
+        if (t <= 0.0) return rmShapeWorldSdf(source, f, d.patternVariation);
+        if (t >= 1.0) return rmShapeWorldSdf(target, f, d.patternVariation);
+        return mix(rmShapeWorldSdf(source, f, d.patternVariation),
+                   rmShapeWorldSdf(target, f, d.patternVariation), t);
     }
     if (rmIsPrimitivePattern(d.pattern)) {
         // Radius/height are world units, so the local field is already a
