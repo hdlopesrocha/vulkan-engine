@@ -6900,13 +6900,23 @@ void MyApp::applyBlendTestOverrides() {
                                          secondary_sdf::kCylinder),
                                   secondary_sdf::kTetrahedron,
                                   secondary_sdf::kStarIcosahedron);
-    const int operation = std::clamp(envInt("VULKAN_BLEND_TEST_OP", 1), 0, 3);
+    const int operation = std::clamp(envInt("VULKAN_BLEND_TEST_OP", 2), 0, 3);
     const float repeat = std::max(envFloat("VULKAN_BLEND_TEST_REPEAT", 200.0f),
                                   1.0f);
-    const float radius = std::max(envFloat("VULKAN_BLEND_TEST_RADIUS", 50.0f),
-                                  0.01f);
-    const float height = std::max(envFloat("VULKAN_BLEND_TEST_HEIGHT", 100.0f),
-                                  0.01f);
+    // The primary acceptance scene is a sphere at the blended envelope. The
+    // source sphere can use its full radius; cone/cylinder targets use a
+    // radius/height whose corners also sit on that envelope, so Intersection
+    // displays the pure finite shape instead of a sphere-clipped version.
+    const float sourceRadius = std::max(
+        envFloat("VULKAN_BLEND_TEST_SOURCE_RADIUS", 50.0f), 0.01f);
+    const float sourceHeight = std::max(
+        envFloat("VULKAN_BLEND_TEST_SOURCE_HEIGHT", 70.0f), 0.01f);
+    const float targetRadius = std::max(
+        envFloat("VULKAN_BLEND_TEST_TARGET_RADIUS", 35.0f), 0.01f);
+    const float targetHeight = std::max(
+        envFloat("VULKAN_BLEND_TEST_TARGET_HEIGHT", 70.0f), 0.01f);
+    const float solidRadius = std::max(
+        envFloat("VULKAN_BLEND_TEST_SOLID_RADIUS", 49.5f), 0.01f);
     const float ramp = std::clamp(envFloat("VULKAN_BLEND_TEST_RAMP", 0.0f),
                                   0.0f, 1.0f);
     const float rampLength = std::max(
@@ -6942,15 +6952,19 @@ void MyApp::applyBlendTestOverrides() {
             static_cast<SecondarySdfOperation>(operation);
         m.displacementPatternDisplacement = 4.0f;
         m.displacementPatternRepeat = repeat;
-        m.displacementPatternRadius = radius;
-        m.displacementPatternHeight = height;
+        const bool sourceAxial =
+            source == secondary_sdf::kCone ||
+            source == secondary_sdf::kCylinder;
+        m.displacementPatternRadius = sourceAxial ? targetRadius : sourceRadius;
+        m.displacementPatternHeight = sourceAxial ? targetHeight : sourceHeight;
         m.displacementPatternTopRadius = 0.0f;
         m.displacementPatternVariation = 0.0f;
         m.displacementPatternAxis = axis;
         m.displacementPatternAxisMode = 1;
         m.displacementPatternCaps = true;
-        m.displacementPatternTargetRadius = radius;
-        m.displacementPatternTargetHeight = height;
+        m.displacementPatternTargetRadius =
+            secondary_sdf::isPrimitive(target) ? targetRadius : solidRadius;
+        m.displacementPatternTargetHeight = targetHeight;
         m.displacementPatternTargetTopRadius = 0.0f;
         // Freeze the pattern lattice: age = max(brushPhase - segmentTime, 0)
         // is zero for any realistic application clock, so the five objects
