@@ -324,7 +324,8 @@ the generation and the atlas bake are \emph{not} the problem; the repeated
 \texttt{applyToOctree} is. At 108 instances that is \textbf{423\,ms per
 instance} and \textbf{4.96\,s per generation unit} on average, with a spread
 from 3.46\,s (Eucalyptus Young) to 8.71\,s (Eucalyptus Old) that tracks the
-source-node count (126--220) and, more weakly, the instance count (always 12).
+source-node count (126--220) and the tree's geometry; the instance count is
+always 12.
 
 The nine units are independent by every definition that matters:
 \begin{itemize}[leftmargin=1.4em,itemsep=2pt]
@@ -492,7 +493,7 @@ clearing the table and uploading an empty revision to all three slots
 (\texttt{:6398--6437}); \texttt{prepareTabSwitch} idles (\texttt{:6795--6815});
 scene-view destruction and resize idle (\texttt{:6888}, \texttt{:7043},
 \texttt{:7100}); the texture-array rebuild idles by design
-(\texttt{:4858}). The texture rebuild is a legitimate
+(\texttt{:5565}). The texture rebuild is a legitimate
 ``major resource rebuild'' exception under the project rules; the others are
 not. None of them was exercised in the recorded run, so the cost is an
 estimate: one frame's GPU work (95.8\,ms in the recorded \texttt{[gpu]} line)
@@ -502,12 +503,14 @@ pays it repeatedly.
 \subsection{Measurement Noise at Boot}
 
 During setup, the recorded log shows frames of 988.6, 1000.7, 1000.1 and
-1000.4\,ms. These are not render stalls: \texttt{vkAcquireNextImageKHR} is
-called with a 1\,s timeout and \texttt{drawFrame} returns on
-\texttt{VK\_TIMEOUT} (\texttt{vulkan/core/VulkanApp.cpp:4142--4146}), and the
-\texttt{[frame]} probe wraps the whole function
-(\texttt{:3998--4008}). Any audit that greps \texttt{[frame]} will mistake the
-boot window for a 1\,s renderer. L2 keeps the values but labels them.
+1000.4\,ms. The exact 1\,s quantization points at the acquire timeout rather
+than render work: \texttt{vkAcquireNextImageKHR} is called with a 1\,s timeout
+and \texttt{drawFrame} returns on \texttt{VK\_TIMEOUT}
+(\texttt{vulkan/core/VulkanApp.cpp:4142--4146}), while the \texttt{[frame]}
+probe wraps the whole function (\texttt{:3998--4008}). The probe prints no
+reason, so the attribution is inferred from the 1\,s values; L2 asks for it
+to be logged separately so the boot window is not mistaken for a 1\,s
+renderer.
 
 % =====================================================================
 \section{Parallel Ray Marches While the Octree Is Updated}
@@ -733,8 +736,8 @@ its cost is proportional to the entire terrain, not to the edit.
 \end{enumerate}
 A fourth, optional step makes the brush interactive again: rebuild only the
 edited layer's slice. The table stores each layer as a contiguous BFS slice
-and the root holds its base index, so a new slice can be appended and the root
-entry swapped; the shader's child indices are slice-relative. Until that
+and every child link is an absolute table index, so a new slice can be
+appended and the layer's root entry swapped to address it. Until that
 exists, C2's worker build is the minimum.
 
 \textbf{Expected effect.} The 3.45\,s first-frame excess moves off the render
@@ -776,7 +779,9 @@ one-frame latency at the edit.
 (\texttt{OctreeRaymarchRenderer.hpp:78}); the effective
 cap is \texttt{min(NODE\_CAP, byRange)} with
 \texttt{byRange} $=$ storage range $/$ 96\,B
-(\texttt{OctreeRaymarchRenderer.cpp:26--29}). The clean run stores 777{,}530
+(\texttt{OctreeRaymarchRenderer.cpp:26--29}). The node table is 75.5\,MB at the
+constant, below the 128\,MB Vulkan floor for \texttt{maxStorageBufferRange}, so
+on a conformant device the constant is the ceiling. The clean run stores 777{,}530
 nodes across 11 roots with \texttt{pruned=0}: \textbf{8{,}902 nodes
 (1.13\%)} of headroom. The layer loop breaks out entirely when the cap is
 reached (\texttt{LocalScene.cpp:592}); the child loop prunes in place
@@ -828,7 +833,7 @@ copy: the fragment march walks the \emph{same} host-visible buffer on every
 ray, every frame. If the allocation lands in the GTT/host-visible heap on a
 discrete GPU, the hottest random-access structure in the renderer is on the
 wrong side of the bus. On a unified-memory iGPU there is no penalty; the
-recorded device has a separate 9.6\,GB device-local heap but this report did
+recorded device reports a 9.6\,GB device-local budget but this report did
 not log the chosen memory type, so the placement is a hypothesis, not a
 measurement.
 
@@ -877,8 +882,8 @@ is wrong by roughly a factor of two and can exceed the frame total.
 The slot map is also decayed: slots 6/7 (\texttt{depthPrepass}), 14/15
 (\texttt{water}) and 20/21 are reset or read but never marked by any
 \texttt{markTop}/\texttt{markBottom} call in the tree, so \texttt{depth} and
-\texttt{water} always read 0; the stall dump calls slots 20/21 ``rt'' and
-prints them as a live interval.
+\texttt{water} always read 0; the stall dump labels slots 20/21 ``rt'' even
+though nothing writes them (they print as idle).
 
 \textbf{Fix.} (1) Split the interval: traversal in slots 0/1, shading in
 2/3, and move the sky draw out of the span. (2) Use
@@ -905,9 +910,9 @@ before starting tessellation (\texttt{MyApp.cpp:6390}, plus the remote branch
 at \texttt{:6382}); \texttt{resetSceneState} (\texttt{:6426}) idles before it
 clears the table and uploads an empty revision to all slots
 (\texttt{:6429--6437}); \texttt{prepareTabSwitch} (\texttt{:6811});
-\texttt{destroySceneView} (\texttt{:6888}); the texture-version refresh
-(\texttt{:7043}); pane resize (\texttt{:7100}). The texture-array rebuild
-(\texttt{:4858}) is the documented major-rebuild exception and is not part of
+\texttt{destroySceneView} (\texttt{:6888}); pane resize (\texttt{:7100}). The
+texture-array rebuild (\texttt{:5565}) and the pane binding refresh it triggers
+(\texttt{:7043}) are the documented major-rebuild exception and are not part of
 this item.
 
 \textbf{Mechanism.} \texttt{vkDeviceWaitIdle} drains every queue and every
@@ -965,8 +970,8 @@ local (\texttt{MyApp.cpp:5254}) and replaces the old vector by move
 (\texttt{:5261--5262}), so the previous 74.64\,MB capacity is freed after the new one
 is built. Doubling from 32k to 777k copies
 $32+64+128+256+512 = 992$k records, \textbf{95.2\,MB of memcpy} inside the
-build, and the transient peak is old table + new growth + new table
-($\approx$300\,MB). Estimate 20--60\,ms per rebuild at the recorded debug
+build, and the transient peak is the old table plus the last growth pair
+($\approx$220\,MB). Estimate 20--60\,ms per rebuild at the recorded debug
 build, plus page faults for 74.6\,MB each time.
 
 Reserve once from the previous table size $\times 1.1$ (or the cap) and
@@ -1040,8 +1045,8 @@ first frame can show sky).
 \texttt{VK\_TIMEOUT} (\texttt{vulkan/core/VulkanApp.cpp:4142--4146}); the
 \texttt{[frame]} probe wraps the whole function and logs anything over 100\,ms
 (\texttt{:3998--4008}). The boot log records 988.586, 1000.72, 1000.11 and
-1000.36\,ms. These are the 1\,s swapchain timeout, not render work. Log the
-timeout separately or exclude it from the probe.
+1000.36\,ms. The 1\,s values are consistent with the swapchain timeout, not
+render work. Log the timeout separately or exclude it from the probe.
 
 % =====================================================================
 \section{Deliberately Unchanged}
@@ -1097,7 +1102,7 @@ M1 & Per-phase timers for build/upload/vegetation/first frame &
 H2 & Device-local node/root + staging upload; keep a host shadow &
      memcpy off the render thread; march reads device-local \\
 M2 & Reserve from the previous size; ping-pong CPU tables &
-     $-$95\,MB growth copies, $-$300\,MB transient peak per rebuild \\
+     $-$95\,MB growth copies, $-$220\,MB transient peak per rebuild \\
 H3 & Split traversal/shading intervals; real stall slot map &
      measurement only; makes the march cost defensible \\
 M3 & Share the table across panes; one GPU revision per version &
