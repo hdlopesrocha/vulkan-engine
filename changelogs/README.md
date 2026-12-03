@@ -4,11 +4,11 @@ One file per release tag, named `vX.Y.Z.md` after the tag it documents. Files
 are written when the tag is cut and are not edited afterwards, except to correct
 factual mistakes.
 
-Releases `v0.1.0` through `v0.1.9` belong to the predecessor repository
+Releases `v0.0.1` through `v0.1.9` belong to the predecessor repository
 [`hdlopesrocha/lithos-engine`](https://github.com/hdlopesrocha/lithos-engine).
 Their files live here for continuity, but their compare links point to that
 repository. `v0.2.0` starts a new repository history and continues after
-lithos-engine `v0.1.9`. The earlier `v0.0.x` tags are not documented here.
+lithos-engine `v0.1.9`.
 
 ## File structure
 
@@ -48,9 +48,15 @@ For `v0.1.x` releases, the footer points at the lithos-engine compare URL:
 [Full diff](https://github.com/hdlopesrocha/lithos-engine/compare/vPREV...vX.Y.Z)
 ```
 
-`v0.1.0` is the earliest documented release. Its previous tag is `v0.0.9`
-(there is no changelog for the `v0.0.x` line), so it opens with
-`Changes since \`v0.0.9\` (N commits)`.
+`v0.0.1` is the first tagged release. It opens with
+`Initial release (N commits)` and its footer links to the tree at the tag,
+because there is no previous tag:
+
+```markdown
+[Full tree](https://github.com/hdlopesrocha/lithos-engine/tree/vX.Y.Z)
+```
+
+`v0.1.0` follows `v0.0.9` and opens with `Changes since \`v0.0.9\` (N commits)`.
 
 `v0.2.0` crosses the repository boundary, and the two histories cannot be
 compared. It opens with `Changes since \`v0.1.9\` (N commits)` and ends with:
@@ -77,7 +83,8 @@ compared. It opens with `Changes since \`v0.1.9\` (N commits)` and ends with:
   harnesses.
 - Omit any section, including its heading, when it has no entries.
 - End every file with the compare link from the previous tag to this tag, using
-  the repository that owns the range (see the boundary notes above).
+  the repository that owns the range (see the boundary notes above); the first
+  release links to the tree at its tag instead.
 
 ### Writing rules
 
@@ -106,10 +113,16 @@ compared. It opens with `Changes since \`v0.1.9\` (N commits)` and ends with:
    git log -1 --format=%ad --date=short vX.Y.Z
    ```
 
-   For `v0.1.x`, run the same commands in the lithos-engine clone
+   For `v0.0.x` and `v0.1.x`, run the same commands in the lithos-engine clone
    (`git -C ~/lithos-engine ...`). For `v0.2.0`, the previous tag is
    lithos-engine `v0.1.9`; the commit count is the new history from the initial
    commit through `v0.2.0`.
+
+   `git describe` follows ancestry and can pick the wrong predecessor when a
+   release line was rebased: `v0.0.9` follows `v0.0.8` in release order even
+   though `v0.0.8` is not one of its ancestors. Take the previous tag from the
+   release list above and use `git rev-list --count v0.0.8..v0.0.9` for the
+   count.
 
 2. Read the commit bodies for substantial changes (`git log -1 <hash>`) and
    check the diffstat for the release (`git diff --stat "$prev..vX.Y.Z"`).
@@ -153,3 +166,12 @@ compared. It opens with `Changes since \`v0.1.9\` (N commits)` and ends with:
 | [v0.1.2](v0.1.2.md) | 2025-07-11 | lithos-engine |
 | [v0.1.1](v0.1.1.md) | 2025-06-27 | lithos-engine |
 | [v0.1.0](v0.1.0.md) | 2025-03-14 | lithos-engine |
+| [v0.0.9](v0.0.9.md) | 2025-03-13 | lithos-engine |
+| [v0.0.8](v0.0.8.md) | 2025-03-09 | lithos-engine |
+| [v0.0.7](v0.0.7.md) | 2025-03-06 | lithos-engine |
+| [v0.0.6](v0.0.6.md) | 2025-03-04 | lithos-engine |
+| [v0.0.5](v0.0.5.md) | 2025-02-28 | lithos-engine |
+| [v0.0.4](v0.0.4.md) | 2025-02-26 | lithos-engine |
+| [v0.0.3](v0.0.3.md) | 2025-02-08 | lithos-engine |
+| [v0.0.2](v0.0.2.md) | 2025-01-30 | lithos-engine |
+| [v0.0.1](v0.0.1.md) | 2025-01-26 | lithos-engine |
