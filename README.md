@@ -120,7 +120,7 @@ top-level API index are in [API.md](API.md).
 | Saved scene bundles | [scenes/README.md](scenes/README.md) |
 | Release notes | [changelogs/README.md](changelogs/README.md) |
 | Build/run logs and capture convention | [logs/README.md](logs/README.md) |
-| Agent/contributor instructions | [AGENTS.md](AGENTS.md), [.github/README.md](.github/README.md) |
+| Agent/contributor instructions | [AGENTS.md](AGENTS.md) |
 
 ### Keeping documentation current
 
