@@ -11,7 +11,7 @@
 #include "TreeBiomeCatalog.hpp"
 
 class HeightMap;
-class BoundingBox;
+class BoundingSphere;
 
 namespace tree {
 class TreeHandler;
@@ -63,8 +63,12 @@ using ForestLayout = std::array<FamilyForest, treebiome::kFamilyCount>;
 // are cycled so all three variants are mixed. `treesPerFamily` is the instance
 // budget for each family; returns empty family entries when the terrain has no
 // matching material band (e.g. a test scene).
+//
+// `mapVolume` is the map's finite clip volume: placement is restricted to its
+// XZ footprint and both the sampled cell and the final trunk position must be
+// inside the sphere, so no tree is planted on terrain the map clip removed.
 ForestLayout findBiomeForests(const HeightMap& heightMap,
-                              const BoundingBox& mapBox,
+                              const BoundingSphere& mapVolume,
                               size_t treesPerFamily);
 
 // Rasterizes the generated tree into a view atlas and records one impostor

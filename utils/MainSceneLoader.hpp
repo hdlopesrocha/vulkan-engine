@@ -122,16 +122,21 @@ public:
         if (deleteHandlers.size() > 2) videoDeleteHandler = deleteHandlers[2];
 
         int tileSize = 32;
-        int tiles= 256;
         int height = 2048;
 
-        BoundingBox mapBox = BoundingBox(glm::vec3(-tileSize*tiles*0.5,-height*0.5,-tileSize*tiles*0.5), glm::vec3(tileSize*tiles*0.5,height*0.5,tileSize*tiles*0.5));
+        // The map is a ball. Using the old square map's half-width as the
+        // radius keeps the same 8 km span and terrain-node budget while the
+        // island itself becomes round.
+        const float mapRadius = 4096.0f;
+        BoundingSphere mapBoundingVolume = BoundingSphere(glm::vec3(0.0f), mapRadius);
 
         {
             std::cout << "\tGradientPerlinSurface"<< std::endl;
             GradientPerlinSurface heightFunction = GradientPerlinSurface(height, 1.0/(256.0f*tileSize), -64);
             std::cout << "\tHeightMap"<< std::endl;
-            HeightMap heightMap = HeightMap(heightFunction, mapBox, tileSize);
+            // HeightMap is still a BoundingBox: the sphere only contributes
+            // the sampling domain, the terrain clip below is the sphere.
+            HeightMap heightMap = HeightMap(heightFunction, BoundingBox(mapBoundingVolume), tileSize);
             std::cout << "\tHeightMapDistanceFunction"<< std::endl;
             // The heightmap SDF is infinite. Finite landscapes are expressed
             // as intersections with clip shapes below, all sharing this
@@ -140,31 +145,15 @@ public:
             LandBrush landBrush;
             TriplanarMappingPainter painter;
 
-            // Main terrain: the infinite heightmap limited to the map box.
+            // Main terrain: the infinite heightmap limited to the map ball.
             {
-                std::cout << "\topaqueLayer.add(heightmap ^ mapBox)"<< std::endl;
-                Transformation model = Transformation(mapBox.getLength()*0.5f, mapBox.getCenter(), 0, 0, 0);
-                BoxDistanceFunction mapBoundary = BoxDistanceFunction(model, tileSize);
-                IntersectedDistanceFunction function = IntersectedDistanceFunction(heightMapFunction, mapBoundary);
+                std::cout << "\topaqueLayer.add(heightmap ^ mapBoundingVolume)"<< std::endl;
+                Transformation model = Transformation(glm::vec3(mapBoundingVolume.radius), mapBoundingVolume.center, 0, 0, 0);
+                SphereDistanceFunction sphere = SphereDistanceFunction(model, tileSize);
+                IntersectedDistanceFunction function = IntersectedDistanceFunction(heightMapFunction, sphere);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function, landBrush, painter, tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
             }
 
-            // Four corner islands: the same heightmap clipped to a 512 m
-            // sphere centered on each map corner at y = 0.
-            const float cornerRadius = 512.0f;
-            const glm::vec3 corners[4] = {
-                glm::vec3(mapBox.getMinX(), 0.0f, mapBox.getMinZ()),
-                glm::vec3(mapBox.getMaxX(), 0.0f, mapBox.getMinZ()),
-                glm::vec3(mapBox.getMinX(), 0.0f, mapBox.getMaxZ()),
-                glm::vec3(mapBox.getMaxX(), 0.0f, mapBox.getMaxZ()),
-            };
-            for (int i = 0; i < 4; ++i) {
-                std::cout << "\topaqueLayer.add(heightmap ^ cornerSphere " << i << ")"<< std::endl;
-                Transformation model = Transformation(glm::vec3(cornerRadius), corners[i], 0, 0, 0);
-                SphereDistanceFunction cornerSphere = SphereDistanceFunction(model, tileSize);
-                IntersectedDistanceFunction function = IntersectedDistanceFunction(heightMapFunction, cornerSphere);
-                opaqueLayer.apply(AddSignedDistanceOperation(), function, landBrush, painter, tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
-            }
 
             // ── Tree forests: 3 families x 3 generations, each on its own
             // hidden SDF layer with a baked impostor atlas. Placement is
@@ -207,7 +196,7 @@ public:
             }
 
             const treeimpostor::ForestLayout forest =
-                treeimpostor::findBiomeForests(heightMap, mapBox, treesPerFamily);
+                treeimpostor::findBiomeForests(heightMap, mapBoundingVolume, treesPerFamily);
             size_t totalInstances = 0;
             for (const auto& familyForest : forest)
                 totalInstances += familyForest.spots.size();
@@ -420,17 +409,30 @@ public:
     
         if (hasTransparent) {
             std::cout << "\ttransparentLayer.add(water)"<< std::endl;
-            BoundingBox waterBox = mapBox;
-            float bias = tileSize*2.0;
-            waterBox.setMax(mapBox.getMax() - glm::vec3(bias));
-            waterBox.setMin(mapBox.getMin() + glm::vec3(bias));
-            waterBox.setMaxY(0);
-            waterBox.setMinY(mapBox.getMinY()*0.5f);
+            const float waterLevel = 0.0f;
+            const float bias = tileSize*2.0;
+            // Sea = map ball clipped to the water plane, minus the opaque
+            // terrain. The sphere keeps the shoreline round; the flat-topped
+            // box stops the difference from wrapping a water dome over the
+            // island (the ball's upper half is air, not sea).
+            const BoundingSphere waterVolume(mapBoundingVolume.center,
+                                             mapBoundingVolume.radius - bias);
+            const glm::vec3 mapMin =
+                mapBoundingVolume.center - glm::vec3(mapBoundingVolume.radius);
+            const BoundingBox seaLevelBox(
+                glm::vec3(mapMin.x, mapMin.y, mapMin.z),
+                glm::vec3(mapBoundingVolume.center.x + mapBoundingVolume.radius,
+                          waterLevel,
+                          mapBoundingVolume.center.z + mapBoundingVolume.radius));
+            Transformation seaModel(seaLevelBox.getLength()*0.5f,
+                                    seaLevelBox.getCenter(), 0, 0, 0);
+            BoxDistanceFunction seaLevel(seaModel, tileSize);
+            OctreeDifferenceFunction belowTerrain(&opaqueLayer, waterVolume, bias);
+            IntersectedDistanceFunction function(belowTerrain, seaLevel);
             NormalBrush waterBrush = NormalBrush(
                 0, 
                 glm::vec3(0.5f, 0.5f, 0.5f)
             );
-            OctreeDifferenceFunction function(&opaqueLayer, waterBox, bias);
             transparentLayer.apply(AddSignedDistanceOperation(), function, waterBrush, TriplanarMappingPainter(), tileSize, simplifier, transparentUpdateHandler, transparentDeleteHandler);
         }
     
@@ -566,7 +568,7 @@ public:
         if (settings_) {
             infiniteTerrainListener_ = std::make_shared<InfiniteTerrainListener>(
                 opaqueLayer, opaqueUpdateHandler, opaqueDeleteHandler,
-                *settings_, mapBox, static_cast<float>(tileSize),
+                *settings_, mapBoundingVolume, static_cast<float>(tileSize),
                 static_cast<float>(height));
             std::cout << "\tinfinite terrain: camera listener attached"
                       << std::endl;

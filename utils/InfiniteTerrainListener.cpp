@@ -30,17 +30,17 @@ InfiniteTerrainListener::InfiniteTerrainListener(
         Octree::OctreeNodeDataHandler updateHandler,
         Octree::OctreeNodeDataHandler deleteHandler,
         Settings& settings,
-        const BoundingBox& mapBox,
+        const BoundingSphere& mapBoundingVolume,
         float tileSize,
         float height)
     : opaqueLayer_(opaqueLayer),
       updateHandler_(std::move(updateHandler)),
       deleteHandler_(std::move(deleteHandler)),
       settings_(settings),
-      mapBox_(mapBox),
+      mapBoundingVolume_(mapBoundingVolume),
       tileSize_(tileSize),
       heightSurface_(height, 1.0f / (256.0f * tileSize), -64.0f),
-      heightMap_(heightSurface_, mapBox, tileSize),
+      heightMap_(heightSurface_, BoundingBox(mapBoundingVolume), tileSize),
       heightMapFunction_(&heightMap_) {}
 
 void InfiniteTerrainListener::onEvent(const EventPtr& event) {
@@ -69,9 +69,12 @@ void InfiniteTerrainListener::onEvent(const EventPtr& event) {
 }
 
 bool InfiniteTerrainListener::isTerrainLoadedAt(float x, float z) const {
-    // Downward ray from above the map. A surface hit means this world column
-    // was already generated; a miss means the octree has no terrain there.
-    const glm::vec3 origin(x, mapBox_.getMaxY() + tileSize_ * 8.0f, z);
+    // Downward ray from above the map volume. A surface hit means this world
+    // column was already generated; a miss means the octree has no terrain.
+    const glm::vec3 origin(
+        x,
+        mapBoundingVolume_.center.y + mapBoundingVolume_.radius + tileSize_ * 8.0f,
+        z);
     glm::vec3 hitPosition;
     return opaqueLayer_.intersect(Ray(origin, glm::vec3(0.0f, -1.0f, 0.0f)),
                                   hitPosition);
@@ -112,11 +115,15 @@ bool InfiniteTerrainListener::applyPending() {
     hasLastCheckCenter_ = true;
     if (occupied) return false;
 
-    // One smooth sphere around the camera's XZ column, centred on the map
-    // plane so an elevated camera still generates the ground beneath it.
-    const glm::vec3 sphereCenter(pendingCenter_.x, mapBox_.getCenter().y,
+    // One smooth volume around the camera's XZ column, centred on the map
+    // plane so an elevated camera still generates the ground beneath it. The
+    // vertical radius is the map ball's, not the horizontal coverage radius:
+    // the spherical map exposes peaks well above the old +-1024 m box, and a
+    // short stamp would shear them at the streaming frontier.
+    const glm::vec3 sphereCenter(pendingCenter_.x, mapBoundingVolume_.center.y,
                                  pendingCenter_.z);
-    const Transformation model(glm::vec3(radius), sphereCenter, 0.0f, 0.0f, 0.0f);
+    const Transformation model(glm::vec3(radius, mapBoundingVolume_.radius, radius),
+                               sphereCenter, 0.0f, 0.0f, 0.0f);
     SphereDistanceFunction sphere(model, tileSize_);
     IntersectedDistanceFunction terrain(heightMapFunction_, sphere);
 
@@ -129,7 +136,7 @@ bool InfiniteTerrainListener::applyPending() {
         AddSignedDistanceOperation(), terrain, landBrush, painter,
         tileSize_, Simplifier(0.05f), updateHandler_, deleteHandler_);
 
-    std::cout << "\tinfinite terrain: stamped sphere r=" << radius
+    std::cout << "\tinfinite terrain: stamped volume r=" << radius
               << " around (" << pendingCenter_.x << ", "
               << pendingCenter_.z << ")" << std::endl;
     return true;

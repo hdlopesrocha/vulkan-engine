@@ -1,21 +1,36 @@
 #pragma once
 #include "../core/SignedDistanceFunction.hpp"
 #include "../../math/geometry/BoundingBox.hpp"
+#include "../../math/geometry/BoundingSphere.hpp"
 #include "../../math/geometry/Transformation.hpp"
 #include "../../space/Octree.hpp"
 
+// Outer finite volume (box or sphere) minus an existing octree field:
+//   distance(p) = max(volume(p), -(treeSdf(p) + bias))
+// The volume and the octree are referenced, not owned.
+//
+// The box constructor keeps the legacy model transform; the sphere overload
+// defines a world-space sphere and therefore takes no model.
 class OctreeDifferenceFunction : public SignedDistanceFunction {
-    public:
-    Octree * tree;
-    BoundingBox box;
-	float bias;
-    OctreeDifferenceFunction(Octree * tree_, BoundingBox box_, float bias_, const Transformation &model = Transformation());
+public:
+    OctreeDifferenceFunction(Octree * tree_, const BoundingBox &box_, float bias_,
+                             const Transformation &model = Transformation());
+    OctreeDifferenceFunction(Octree * tree_, const BoundingSphere &sphere_, float bias_);
     float distance(const glm::vec3 &p) const override;
     glm::vec3 getCenter() const override;
     BoundingBox getBox(float bias) const;
+    BoundingSphere getSphere(const Transformation &model, float bias) const override;
     ContainmentType check(const BoundingCube &cube) const override;
     bool isContained(const BoundingCube &cube) const override;
 
+    Octree * tree;
+    float bias;
+
 private:
+    bool sphereVolume_ = false;
+    BoundingBox clipBox_{};
+    BoundingSphere clipSphere_{};
+    // Conservative bounds already expanded by `bias`.
     BoundingBox m_box;
+    BoundingSphere m_bound;
 };

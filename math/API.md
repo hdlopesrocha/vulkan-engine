@@ -50,6 +50,7 @@ Pure `y = f(x, z)` height interface.
 Finite `BoundingBox` plus a referenced `HeightFunction`; inherits `BoundingBox`.
 - Inherited constructors via `using BoundingBox::BoundingBox`.
 - `HeightMap(const HeightFunction &func_, BoundingBox box, float step_)`
+- A spherical map domain is passed as `BoundingBox(sphere)`: the height field only needs the sampling box, while the sphere stays the caller's terrain clip volume.
 - `HeightFieldColumn sampleColumn(float x, float z) const` — expensive height plus central-difference unit normal.
 - `float distance(const glm::vec3 p, const HeightFieldColumn &column) const` — cheap signed distance using a column sample.
 - `float distance(const glm::vec3 p) const` — samples the column first.

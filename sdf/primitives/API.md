@@ -178,13 +178,15 @@ Infinite heightfield SDF and `HeightFieldSurface` implementation; inherits `Sign
 - `bool isContained(const BoundingCube &cube) const override` → always `false`
 
 ### `OctreeDifferenceFunction` (`OctreeDifferenceFunction.hpp`)
-Box minus an existing octree field (`max(box, -(treeSdf + bias))`); inherits `SignedDistanceFunction`.
-- Public fields: `Octree * tree`, `BoundingBox box`, `float bias`.
-- `OctreeDifferenceFunction(Octree * tree_, BoundingBox box_, float bias_, const Transformation &model = Transformation())`
+Box or sphere minus an existing octree field (`max(volume, -(treeSdf + bias))`); inherits `SignedDistanceFunction`.
+- Public fields: `Octree * tree`, `float bias`.
+- `OctreeDifferenceFunction(Octree * tree_, const BoundingBox &box_, float bias_, const Transformation &model = Transformation())` — box volume with the legacy model transform.
+- `OctreeDifferenceFunction(Octree * tree_, const BoundingSphere &sphere_, float bias_)` — world-space sphere volume; takes no model.
 - `float distance(const glm::vec3 &p) const override`
 - `glm::vec3 getCenter() const override`
-- `BoundingBox getBox(float bias) const` — the box expanded by `bias` on every side.
-- `ContainmentType check(const BoundingCube &cube) const override`, `bool isContained(const BoundingCube &cube) const override`
+- `BoundingBox getBox(float bias) const` — the active volume's AABB expanded by `bias` on every side.
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override` — conservative bound expanded by `bias`.
+- `ContainmentType check(const BoundingCube &cube) const override`, `bool isContained(const BoundingCube &cube) const override` — exact volume test for pruning; containment uses the expanded AABB.
 
 ### `RoadDistanceFunction` (`RoadDistanceFunction.hpp`)
 Width/height road ribbon along a `RoadSpline` with optional caps; inherits `SignedDistanceFunction`.

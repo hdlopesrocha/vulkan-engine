@@ -9,7 +9,7 @@ bounding volumes, rays, model transforms and the vertex/geometry containers.
 
 | File / folder | Purpose |
 | --- | --- |
-| `BoundingVolume.hpp`, `AbstractBoundingBox.hpp`, `BoundingBox.hpp` / `.cpp`, `BoundingCube.hpp` / `.cpp`, `BoundingSphere.hpp` / `.cpp`, `ContainmentType.hpp` | Bounding primitives with `Contains`/`Intersects`/`Disjoint` tests, cube subdivision (`getChild`) and point/index helpers. |
+| `BoundingVolume.hpp`, `AbstractBoundingBox.hpp`, `BoundingBox.hpp` / `.cpp`, `BoundingCube.hpp` / `.cpp`, `BoundingSphere.hpp` / `.cpp`, `ContainmentType.hpp` | Bounding primitives with `Contains`/`Intersects`/`Disjoint` tests, cube subdivision (`getChild`), point/index helpers and sphere-to-AABB conversion (`BoundingBox(const BoundingSphere&)`). |
 | `Ray.hpp` / `Ray.cpp` | Origin/direction ray with AABB and `BoundingCube` intersection returning near/far parameters. |
 | `Transformation.hpp` / `Transformation.cpp` | Scale, translation and quaternion model transform, constructible from a box plus Euler angles. |
 | `Vertex.hpp`, `VertexHasher.hpp` | 64-byte vertex (position, color, texCoord, normal, brush index, texture type, HSV), bit-exact equality for deduplication, and the matching hasher plus `std::hash` specializations for GLM vectors. |

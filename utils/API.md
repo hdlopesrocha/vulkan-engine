@@ -93,7 +93,7 @@ Loader contract implemented by every procedural/file scene loader; stored/destro
 
 ### `MainSceneLoader` (`MainSceneLoader.hpp`)
 
-Full Main scene loader: heightmap terrain, islands, trees, water, fire, roads and the shared `TestObjectCatalog`; derives from `SceneLoaderCallback` and `TestObjectCatalog`.
+Full Main scene loader: heightmap terrain clipped to a spherical map volume, trees, water, fire, roads and the shared `TestObjectCatalog`; derives from `SceneLoaderCallback` and `TestObjectCatalog`.
 - `MainSceneLoader() = default` / `explicit MainSceneLoader(Settings* settings)` — construction, optionally with live settings.
 - `void setSettings(Settings* settings)` — live settings used by the infinite-terrain listener.
 - `IEventHandler* eventHandler() override` — the infinite-terrain camera listener.
@@ -102,7 +102,7 @@ Full Main scene loader: heightmap terrain, islands, trees, water, fire, roads an
 - `bool hasPendingEvents() const override` / `std::vector<size_t> processPendingEvents() override` — deferred infinite-terrain work; reports layer 0 when terrain was added.
 - `std::vector<LayerImpostorBinding> layerImpostors() const override` — baked tree impostors for the nine hidden tree layers.
 - `SceneCameraPose cameraPose() const override` — wide procedural-map view.
-- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — builds terrain/water/trees/catalogue content; layer 0 is opaque, layer 1 transparent, and layer 2 provides the video handlers used by catalogue entries.
+- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — builds terrain/water/trees/catalogue content; layer 0 is opaque, layer 1 transparent, and layer 2 provides the video handlers used by catalogue entries. The map radius is half the old square map's width; terrain is the heightmap intersected with that ball, and the sea is the ball's lower half (sphere minus opaque terrain, clipped at the `y = 0` water plane) so the shoreline is round and the water surface stays flat.
 
 ### `OpenWorldLoader` (`OpenWorldLoader.hpp`)
 
@@ -223,13 +223,13 @@ Applies a `GraphicsQuality` preset to global `Settings`; per-layer `WaterSetting
 
 ### `InfiniteTerrainListener` (`InfiniteTerrainListener.hpp`)
 
-Camera-following terrain for the procedural Main scene; derives from `IEventHandler`. Records a pending camera position in `onEvent()` and stamps one heightmap sphere in `applyPending()` after submission.
-- `InfiniteTerrainListener(Octree& opaqueLayer, Octree::OctreeNodeDataHandler updateHandler, Octree::OctreeNodeDataHandler deleteHandler, Settings& settings, const BoundingBox& mapBox, float tileSize, float height)` — binds the opaque octree, handlers, settings and initial-map parameters.
+Camera-following terrain for the procedural Main scene; derives from `IEventHandler`. Records a pending camera position in `onEvent()` and stamps one heightmap volume in `applyPending()` after submission (coverage radius horizontally, the map ball's radius vertically, so peaks are not clipped at the streaming frontier).
+- `InfiniteTerrainListener(Octree& opaqueLayer, Octree::OctreeNodeDataHandler updateHandler, Octree::OctreeNodeDataHandler deleteHandler, Settings& settings, const BoundingSphere& mapBoundingVolume, float tileSize, float height)` — binds the opaque octree, handlers, settings and the initial spherical map volume (its top supplies the occupancy-probe ray origin, its radius the live volume's vertical extent, and its centre the plane the live volume is centred on).
 - `void onEvent(const EventPtr& event) override` — records the camera-move request.
 - `void setLayerHandlers(Octree::OctreeNodeDataHandler updateHandler, Octree::OctreeNodeDataHandler deleteHandler)` — rebinds the captured collectors after a tab switch.
 - `bool hasPending() const` / `glm::vec3 pendingCenter() const` — pending request state.
 - `Octree& opaqueLayer() const` — target octree.
-- `bool applyPending()` — generates one heightmap sphere around the pending camera position when the frontier is empty; true when octree content was applied.
+- `bool applyPending()` — generates one heightmap volume around the pending camera position when the frontier is empty; true when octree content was applied.
 - `HeightMapDistanceFunction& heightMapFunction()` / `const HeightMapDistanceFunction& heightMapFunction() const` — the exact height field shared with the initial Main map.
 
 ### `OctreeRaymarchTable` (`OctreeRaymarchTable.hpp`)
@@ -317,7 +317,7 @@ Static whole-file loader.
 - `int treebiome::trunkMaterial(Family family)` — scene texture-array layer painted on a family's branch capsules (`Bark_006_Grey`, `Bark_005` and `Bark_Pine_003` for cork, eucalyptus and pine; `Bark_006` for the fallback).
 - `glm::vec3 treebiome::trunkBarkColor(Family family)` — average albedo of the assigned bark color map, used to tint baked billboard trunks.
 - `tree::TreeParameters treebiome::parameters(Family family, size_t generation)` — forest-LOD parameters for one family/generation asset.
-- `treeimpostor::ForestLayout treeimpostor::findBiomeForests(const HeightMap& heightMap, const BoundingBox& mapBox, size_t treesPerFamily)` — deterministic forest placement for all three families.
+- `treeimpostor::ForestLayout treeimpostor::findBiomeForests(const HeightMap& heightMap, const BoundingSphere& mapVolume, size_t treesPerFamily)` — deterministic forest placement for all three families; grid cells and final trunk positions outside the map sphere are rejected.
 - `std::shared_ptr<LayerImpostor> treeimpostor::bake(const tree::TreeHandler& handler, const std::vector<Spot>& spots, float worldHeight, uint32_t seed, const glm::vec3& barkColor = glm::vec3(0.30f, 0.21f, 0.13f))` — rasterizes the generated tree into a view atlas, tinting branch pixels with `barkColor`; null when the handler produced no geometry.
 - `std::string wssha1::base64Encode(const uint8_t* data, size_t len)` — Base64 encoder.
 - `std::string wssha1::wsAcceptKey(const std::string& clientKey)` — RFC 6455 accept key for a client `Sec-WebSocket-Key`.

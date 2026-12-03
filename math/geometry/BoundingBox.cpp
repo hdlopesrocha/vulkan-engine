@@ -1,4 +1,5 @@
 #include "BoundingBox.hpp"
+#include "BoundingSphere.hpp"
 #include "../Math.hpp"
 
 BoundingBox::BoundingBox(glm::vec3 min_, glm::vec3 max_) : AbstractBoundingBox(min_) {
@@ -7,6 +8,11 @@ BoundingBox::BoundingBox(glm::vec3 min_, glm::vec3 max_) : AbstractBoundingBox(m
 
 BoundingBox::BoundingBox() : AbstractBoundingBox(glm::vec3(0.0)){
     this->max = glm::vec3(0,0,0);
+}
+
+BoundingBox::BoundingBox(const BoundingSphere &sphere)
+    : AbstractBoundingBox(sphere.center - glm::vec3(sphere.radius)) {
+    this->max = sphere.center + glm::vec3(sphere.radius);
 }
 
 glm::vec3 BoundingBox::getMax() const {

@@ -121,5 +121,5 @@ particles dropped from a full hash bucket.
   `materialLodBias` configuration of the wider design is not implemented: the
   adaptive-mesh path for these particles would mean generating 2048 sphere
   meshes per frame, which the ray-marched path exists to avoid.
-* **Water-plane contact** uses the flat level (y = 0, the water box top from
-  `MainSceneLoader`); the water layer's own SDF is not queried.
+* **Water-plane contact** uses the flat level (y = 0, the sea-level clip top
+  from `MainSceneLoader`); the water layer's own SDF is not queried.

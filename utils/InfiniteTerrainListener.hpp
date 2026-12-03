@@ -7,6 +7,7 @@
 #include "../events/IEventHandler.hpp"
 #include "../math/GradientPerlinSurface.hpp"
 #include "../math/HeightMap.hpp"
+#include "../math/geometry/BoundingSphere.hpp"
 #include "../sdf/primitives/HeightMapDistanceFunction.hpp"
 #include "../space/Octree.hpp"
 
@@ -14,13 +15,14 @@ class Settings;
 
 // Camera-following terrain for the procedural Main scene.
 //
-// The initial Main scene is a finite heightmap clipped to its map box. This
+// The initial Main scene is a finite heightmap clipped to its map sphere. This
 // listener keeps that same height field populated in a horizontal radius
 // around the camera (Settings::infiniteTerrainRadius, default 1024 m), so the
 // map keeps extending as the camera travels.
 //
-// One update stamps a single smooth sphere (heightmap ∩ sphere), never a grid
-// of cells. Before stamping, a downward ray probes the octree at the leading
+// One update stamps a single smooth volume (heightmap ∩ ellipsoid: the coverage
+// radius horizontally, the map ball's radius vertically), never a grid of
+// cells. Before stamping, a downward ray probes the octree at the leading
 // edge of the movement: if that frontier already has a terrain surface, the
 // loaded area already covers it and no work is done. New terrain is combined
 // with Octree::apply(AddSignedDistanceOperation), i.e. a boolean union: it can
@@ -36,7 +38,7 @@ public:
                             Octree::OctreeNodeDataHandler updateHandler,
                             Octree::OctreeNodeDataHandler deleteHandler,
                             Settings& settings,
-                            const BoundingBox& mapBox,
+                            const BoundingSphere& mapBoundingVolume,
                             float tileSize,
                             float height);
 
@@ -57,7 +59,7 @@ public:
     glm::vec3 pendingCenter() const { return pendingCenter_; }
     Octree& opaqueLayer() const { return opaqueLayer_; }
 
-    // Generates one heightmap sphere around the pending camera position when
+    // Generates one heightmap volume around the pending camera position when
     // the octree frontier there is still empty. Returns true when octree
     // content was applied (the host must then dispatch that layer's change
     // collector).
@@ -79,9 +81,9 @@ private:
     Octree::OctreeNodeDataHandler deleteHandler_;
     Settings& settings_;
 
-    // Initial-map domain: the horizontal extent supplies the ray origin; the
-    // Y centre is where the live sphere is centred.
-    BoundingBox mapBox_;
+    // Initial-map domain: the sphere top supplies the ray origin and its Y
+    // centre is where each live terrain sphere is centred.
+    BoundingSphere mapBoundingVolume_;
     float tileSize_;
 
     // Same terrain function/parameters as MainSceneLoader's initial map.
@@ -92,7 +94,7 @@ private:
     HeightMapDistanceFunction heightMapFunction_;
 
     // Last occupancy-check centre (the movement threshold). A skipped check
-    // never makes an unstamped sphere look "loaded".
+    // never makes an unstamped volume look "loaded".
     glm::vec3 lastCheckCenter_{0.0f};
     bool hasLastCheckCenter_ = false;
 

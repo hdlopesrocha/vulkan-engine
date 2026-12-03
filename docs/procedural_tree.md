@@ -176,9 +176,13 @@ generated trees (different presets/age parameters and seeds), and their
 instances are mixed inside the family's groves so a cork stand, a eucalyptus
 stand or a pine stand never looks like clones of a single silhouette.
 
-`treeimpostor::findBiomeForests` chooses the placement. A coarse 64 m grid
-keeps the candidate scan cheap; each family has its own grass-material gate and
-forest-potential offset, so the families stay grouped in their own biomes:
+`treeimpostor::findBiomeForests` chooses the placement inside the Main map's
+spherical clip volume: cells are scanned over the sphere's XZ footprint and
+both the coarse grid cells and the jittered final trunk positions are rejected
+when they fall outside the ball, so no tree is planted on terrain the clip
+removed. A coarse 64 m grid keeps the candidate scan cheap; each family has its
+own grass-material gate and forest-potential offset, so the families stay
+grouped in their own biomes:
 cork oak prefers `Grass_001`/`Ground_Grass_001`, eucalyptus prefers
 `Dead_leaves_001`/`Ground_Dirt_007`, and pine prefers
 `Ground_Dirt_008`/`Dead_leaves_001`. A 460 m minimum separation between family

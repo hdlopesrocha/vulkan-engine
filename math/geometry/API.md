@@ -28,6 +28,7 @@ Axis-aligned box contract with min-corner storage; inherits `BoundingVolume`.
 Arbitrary AABB with an explicit max corner; inherits `AbstractBoundingBox`.
 - Inherited constructors via `using AbstractBoundingBox::AbstractBoundingBox`.
 - `BoundingBox(glm::vec3 min_, glm::vec3 max_)`, `BoundingBox()`
+- `explicit BoundingBox(const BoundingSphere &sphere)` — axis-aligned box enclosing the sphere (`center -/+ radius` on every axis).
 - `void setMax(glm::vec3 v)`, `void setMaxY(float v)`, `void setMinY(float v)`
 - Overrides all `getLength*`, `getMax*` accessors.
 

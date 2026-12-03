@@ -16,7 +16,7 @@ paths need.
 | `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. |
 | `RemoteScene.hpp/.cpp` | `Scene` backed by the chunk-streaming server; downloads the snapshot, replays records through stub nodes and receives live batches on a receiver thread. |
 | `SceneLoaderCallback.hpp`, `SceneCameraPose.hpp` | Loader contract (layer octrees/handlers, impostor bindings, persistent event listener) and the optional framing pose/far plane a loader supplies. |
-| `MainSceneLoader.hpp` | Full Main scene: heightmap terrain, water, fire, roads and the shared `TestObjectCatalog`; owns the camera-following `InfiniteTerrainListener`. |
+| `MainSceneLoader.hpp` | Full Main scene: a round heightmap island clipped to a ball, with a flat-topped sea, fire, roads and the shared `TestObjectCatalog`; owns the camera-following `InfiniteTerrainListener`. |
 | `OpenWorldLoader.hpp` | Inigo Quilez-style open world: a 30.7 km square island height field with ridged mountains and an exact shoreline water clip. |
 | `TestSceneLoader.hpp`, `TestScene.hpp`, `TestShape.hpp` | Test-object loader: single-shape mode stamps the selected `TestShape` at the origin, with per-shape camera framing and the enum used by the UI. |
 | `TestObjectCatalog.hpp`, `TreeShapeCatalog.hpp` | Shared catalogue that stamps every test shape (including generated trees) plus the `TestShape` -> `tree::TreePreset` mapping. |
@@ -25,14 +25,14 @@ paths need.
 | `BlenderExport.hpp/.cpp` | Offline `.glb`/`.blend` export of the tessellated octree, including materials, grass, water and SDF effect proxies. |
 | `Layer.hpp`, `LayerImpostor.hpp`, `LayerRendererType.hpp` | One scene layer (octree + renderer kind + enabled/impostor gates) and the CPU billboard atlas/instances attached to it. |
 | `SceneMaterialTable.hpp/.cpp`, `SceneTextureTriple.hpp`, `SceneMixerDesc.hpp` | Built-in 35 texture triples, 12 generated mixer layers, stable `kSceneLayerBark*` indices and the default `MaterialProperties` table shared with the headless paths. |
-| `TreeBiomeCatalog.hpp`, `TreeImpostor.hpp/.cpp` | Three tree families x three generations: biome gates/placement profiles and CPU baking/placement of their 8x2-view billboard atlases. |
+| `TreeBiomeCatalog.hpp`, `TreeImpostor.hpp/.cpp` | Three tree families x three generations: biome gates/placement profiles, sphere-limited map placement, and CPU baking/placement of their 8x2-view billboard atlases. |
 | `GltfWriter.hpp/.cpp` | Minimal self-contained glTF 2.0 binary writer: aligned buffer views, triangle/point primitives, embedded images, PBR materials and float custom attributes. |
 | `WsClient.hpp/.cpp`, `WsSha1.hpp` | Blocking masked WebSocket client with fragmentation, ping/pong and gzip payloads; shared RFC 6455 SHA-1/Base64 handshake helper. |
 | `GraphicsSettingsCommand.hpp` | Applies the `Maximum`/`Minimal` graphics presets to global `Settings`; per-layer water values and `textureArraySize` are left untouched. |
 | `Brush3dManager.hpp`, `BrushControlMode.hpp`, `BrushPaintMode.hpp`, `BrushDragMode.hpp` | Brush entry list, selection and the shared control/paint/drag modes used by the radial menu and brush panels. |
 | `GrassPlacement.hpp/.cpp` | Deterministic CPU grass placement and biome gate, the offline twin of `VegetationPlacement.comp`. |
 | `LandBrush.hpp/.cpp` | CPU terrain material classification for the LandBrush sentinel and normal brushes, the twin of `LandBrush.glsl`. |
-| `InfiniteTerrainListener.hpp/.cpp` | Extends the Main height field around the camera: one smooth sphere per update after an occupancy probe, deferred until after submission. |
+| `InfiniteTerrainListener.hpp/.cpp` | Extends the Main height field around the camera: one smooth heightmap volume per update after an occupancy probe (coverage radius horizontally, map-ball radius vertically), using the initial map sphere for the probe height and plane, deferred until after submission. |
 | `OctreeRaymarchTable.hpp/.cpp`, `OctreeRaymarchNode.hpp`, `OctreeRaymarchRoot.hpp`, `OctreeRaymarchPayload.hpp` | CPU-side flattened SDF raymarch table and its shader-mirrored node/root/payload layouts. |
 | `FileReader.hpp/.cpp` | Static whole-file loader returning `std::vector<char>`. |
 

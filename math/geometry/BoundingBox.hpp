@@ -1,6 +1,8 @@
 #pragma once
 #include "AbstractBoundingBox.hpp"
 
+class BoundingSphere;
+
 class BoundingBox : public AbstractBoundingBox {
 public:
     using AbstractBoundingBox::AbstractBoundingBox;
@@ -9,6 +11,8 @@ private:
 public:
     BoundingBox(glm::vec3 min_, glm::vec3 max_);
     BoundingBox();
+    // Axis-aligned box enclosing `sphere` (center -/+ radius on every axis).
+    explicit BoundingBox(const BoundingSphere &sphere);
     void setMax(glm::vec3 v);
     void setMaxY(float v);
     void setMinY(float v);

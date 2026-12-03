@@ -11,7 +11,7 @@
 #include "GrassPlacement.hpp"
 #include "SceneMaterialTable.hpp"
 #include "../math/HeightMap.hpp"
-#include "../math/geometry/BoundingBox.hpp"
+#include "../math/geometry/BoundingSphere.hpp"
 #include "../tree/TreeHandler.hpp"
 
 namespace treeimpostor {
@@ -175,7 +175,7 @@ float random01(uint32_t& state) {
 } // namespace
 
 FamilyForest findFamilyForest(const HeightMap& heightMap,
-                              const BoundingBox& mapBox,
+                              const BoundingSphere& mapVolume,
                               treebiome::Family family,
                               size_t maxTrees,
                               std::vector<glm::vec2>& occupiedCenters) {
@@ -196,12 +196,12 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
     const treebiome::PlacementProfile profile =
         treebiome::placementProfile(family);
 
-    const glm::vec3 mapMin = mapBox.getMin();
-    const glm::vec3 mapMax = mapBox.getMax();
-    const float innerMinX = mapMin.x + kMargin;
-    const float innerMinZ = mapMin.z + kMargin;
-    const float innerMaxX = mapMax.x - kMargin;
-    const float innerMaxZ = mapMax.z - kMargin;
+    const float innerRadius = std::max(0.0f, mapVolume.radius - kMargin);
+    const glm::vec2 mapCenterXZ(mapVolume.center.x, mapVolume.center.z);
+    const float innerMinX = mapVolume.center.x - innerRadius;
+    const float innerMinZ = mapVolume.center.z - innerRadius;
+    const float innerMaxX = mapVolume.center.x + innerRadius;
+    const float innerMaxZ = mapVolume.center.z + innerRadius;
     if (innerMaxX <= innerMinX || innerMaxZ <= innerMinZ) return layout;
 
     const int nx = std::max(1, static_cast<int>((innerMaxX - innerMinX) / kCellSize));
@@ -219,12 +219,15 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
         for (int ix = 0; ix < nx; ++ix) {
             const float x = innerMinX + (static_cast<float>(ix) + 0.5f) * kCellSize;
             const float z = innerMinZ + (static_cast<float>(iz) + 0.5f) * kCellSize;
+            const glm::vec2 offset(x - mapCenterXZ.x, z - mapCenterXZ.y);
+            if (glm::dot(offset, offset) > innerRadius * innerRadius) continue;
             const HeightFieldColumn column = heightMap.sampleColumn(x, z);
             // Reject steep slopes and rock/snow bands; materialIndex already
             // resolves the grass-band height range for us.
             if (column.normal.y < 0.985f) continue;
 
             const glm::vec3 position(x, column.height, z);
+            if (!mapVolume.contains(position)) continue;
             const int material = landbrush::materialIndex(position, column.normal);
             if (!grass::isGrassMaterial(grassMask, material)) continue;
             if (!treebiome::allowsMaterial(profile, material)) continue;
@@ -435,6 +438,7 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             const HeightFieldColumn column = heightMap.sampleColumn(x, z);
             if (column.normal.y < 0.985f) continue;
             const glm::vec3 position(x, column.height, z);
+            if (!mapVolume.contains(position)) continue;
             const int material = landbrush::materialIndex(position, column.normal);
             if (!grass::isGrassMaterial(grassMask, material)) continue;
             if (!treebiome::allowsMaterial(profile, material)) continue;
@@ -487,14 +491,14 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
 }
 
 ForestLayout findBiomeForests(const HeightMap& heightMap,
-                              const BoundingBox& mapBox,
+                              const BoundingSphere& mapVolume,
                               size_t treesPerFamily) {
     ForestLayout layout{};
     std::vector<glm::vec2> occupiedCenters;
     occupiedCenters.reserve(treebiome::kFamilyCount * 4);
     for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
         layout[family] = findFamilyForest(
-            heightMap, mapBox, static_cast<treebiome::Family>(family),
+            heightMap, mapVolume, static_cast<treebiome::Family>(family),
             treesPerFamily, occupiedCenters);
     }
     return layout;

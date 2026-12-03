@@ -19,7 +19,7 @@ sampling them.
 | `ObjDistanceFunction.*`, `ObjMesh.hpp` | Wavefront OBJ import, BVH-accelerated closest-triangle distance and angle-weighted pseudo-normal sign; keeps non-closed meshes stable. |
 | `TriangleDistanceFunction.hpp`, `TriangleStripDistanceFunction.*` | Shared segment/triangle distance math and a thick four-vertex triangle-strip slab brush. |
 | `HeightMapDistanceFunction.*` | Infinite heightfield field and `HeightFieldSurface` implementation; callers clip it with a finite `IntersectedDistanceFunction`. |
-| `OctreeDifferenceFunction.*` | Box minus an existing octree field (`max(box, -(treeSdf + bias))`), used to fill water volumes around already-built terrain. |
+| `OctreeDifferenceFunction.*` | Box or sphere minus an existing octree field (`max(volume, -(treeSdf + bias))`), used to fill water volumes around already-built terrain. |
 | `RoadDistanceFunction.*`, `RoadSpline.*` | Catmull-Rom road spline with closest-point range queries and a width/height ribbon field, including optional end caps. |
 | `SvgPolygonDistanceFunction.*`, `SvgShape.*`, `SvgContour.hpp` | Dependency-free SVG parser (paths, primitives, transforms, fills) and its extruded, box-clipped polygon brush. |
 
@@ -28,4 +28,4 @@ sampling them.
 - `bias` is the octree leaf size: sharp polyhedra bevel their edges by roughly one cell so the trilinear lattice can reproduce the silhouette.
 - Sphere and capsule fields multiply their local distance by the minimum model scale under non-uniform scaling; the box field evaluates `boxDistance` in scaled local space. Cached world-space polyhedra stay exact for affine transforms.
 - `ObjDistanceFunction` and `SvgShape` load from disk and leave the field empty on failure, making the apply a no-op; the SVG loader also tries `bin/<path>` and `../<path>`.
-- `BoxDistanceFunction::boxDistance` is shared by the heightmap and octree-difference clamps.
+- `BoxDistanceFunction::boxDistance` is shared by the heightmap and the box-volume octree-difference clamp; the sphere-volume `OctreeDifferenceFunction` uses `length(p - center) - radius`.
