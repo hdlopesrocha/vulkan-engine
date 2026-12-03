@@ -375,6 +375,15 @@ When modifying Vulkan code:
 
 ---
 
+## Changelogs
+
+Release notes live in `changelogs/`, one `vX.Y.Z.md` file per tag. The format,
+section order, writing rules and per-release workflow are documented in
+`changelogs/README.md`. Never list WIP, disabled experiments or unreleased work
+in a release file.
+
+---
+
 ## Before Finishing Any Task
 
 Verify that:

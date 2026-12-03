@@ -341,6 +341,7 @@ The octree in `space/` is the central data structure for scene management. Each 
 | `shaders/` | GLSL sources: per-renderer shaders under `shaders/renderer/<subsystem>/` (mirrors `vulkan/renderer/`), shared code in `shaders/{includes,ubo,ssbo,types}/` |
 | `textures/` | Texture assets |
 | `docs/` | Documentation |
+| `changelogs/` | Per-release changelogs (`vX.Y.Z.md`); format and workflow in `changelogs/README.md` |
 | `third_party/` | Vendored libraries (ImGui, miniaudio, wiiuse, Vulkan headers) |
 
 ## License
