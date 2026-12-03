@@ -56,6 +56,11 @@ SpaceType childToParent(bool childSolid, bool childEmpty) {
 }
 
 bool Octree::intersect(const Ray& ray, glm::vec3& outPos) const {
+    // Also used as a live terrain-occupancy probe by the infinite-terrain
+    // listener. Hold the shared tree lock so a concurrent apply cannot mutate
+    // child links while this walk follows them.
+    std::shared_lock<std::shared_mutex> treeLock(treeMutex);
+
     float tNear, tFar;
     if (!ray.intersects(*this, &tNear, &tFar))
         return false;

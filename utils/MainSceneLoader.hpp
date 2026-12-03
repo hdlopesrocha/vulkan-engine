@@ -516,9 +516,6 @@ public:
                 opaqueLayer, opaqueUpdateHandler, opaqueDeleteHandler,
                 *settings_, mapBox, static_cast<float>(tileSize),
                 static_cast<float>(height));
-            // The whole finite map box was generated above; only terrain
-            // outside this footprint is eligible for live generation.
-            infiniteTerrainListener_->markLoadedRegion(mapBox);
             std::cout << "\tinfinite terrain: camera listener attached"
                       << std::endl;
         }

@@ -1,82 +1,25 @@
 #include "InfiniteTerrainListener.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <iostream>
-#include <limits>
 #include <utility>
-#include <vector>
+
+#include <glm/glm.hpp>
 
 #include "../brushPainters/LandBrush.hpp"
 #include "../events/CameraMovedEvent.hpp"
+#include "../math/geometry/Ray.hpp"
 #include "../sdf/operations/AddSignedDistanceOperation.hpp"
 #include "../sdf/operations/IntersectedDistanceFunction.hpp"
+#include "../sdf/primitives/SphereDistanceFunction.hpp"
 #include "../textureCoordPainters/TriplanarMappingPainter.hpp"
 #include "../types/Settings.hpp"
 
 namespace {
 
-// Finite union of axis-aligned cell boxes, used as the clip of
-// heightmap ∩ unloadedCells. It is deliberately a plain finite SDF: the
-// IntersectedDistanceFunction then keeps the heightfield's per-(x,z) column
-// cache and only adds this clip's distance per query.
-class CellUnionDistanceFunction final : public SignedDistanceFunction {
-public:
-    struct Cell {
-        glm::vec3 center;
-        glm::vec3 half;
-    };
-
-    explicit CellUnionDistanceFunction(std::vector<Cell> cells)
-        : cells_(std::move(cells)) {
-        glm::vec3 lo(std::numeric_limits<float>::max());
-        glm::vec3 hi(std::numeric_limits<float>::lowest());
-        for (const Cell& cell : cells_) {
-            lo = glm::min(lo, cell.center - cell.half);
-            hi = glm::max(hi, cell.center + cell.half);
-        }
-        bounds_ = BoundingBox(lo, hi);
-        m_center = bounds_.getCenter();
-        m_sphere = BoundingSphere(m_center, glm::length(hi - lo) * 0.5f);
-    }
-
-    float distance(const glm::vec3& p) const override {
-        float best = std::numeric_limits<float>::max();
-        for (const Cell& cell : cells_) {
-            const glm::vec3 q = glm::abs(p - cell.center) - cell.half;
-            const float outside = glm::length(glm::max(q, glm::vec3(0.0f)));
-            const float inside = std::min(std::max(q.x, std::max(q.y, q.z)), 0.0f);
-            best = std::min(best, outside + inside);
-        }
-        return best;
-    }
-
-    // The bounding box is only a coarse prune. Report Contains as Intersects:
-    // a cube inside the box may still sit in a hole between cells, so the
-    // octree must not take its "shape covers this cube" fast path.
-    ContainmentType check(const BoundingCube& cube) const override {
-        return bounds_.intersects(cube) ? ContainmentType::Intersects
-                                        : ContainmentType::Disjoint;
-    }
-
-    bool isContained(const BoundingCube& cube) const override {
-        // Octree::expand asks whether this shape fits inside the candidate
-        // root cube. All cell boxes lie inside bounds_, so the clip fits when
-        // the cube contains the bounds (not the other way around).
-        return cube.contains(bounds_);
-    }
-
-    size_t cellCount() const { return cells_.size(); }
-    const std::vector<Cell>& cells() const { return cells_; }
-
-private:
-    std::vector<Cell> cells_;
-    BoundingBox bounds_;
-};
-
 float clampedRadius(const Settings& settings) {
-    // Minimum one coverage cell, so the movement step can never outrun the
-    // generated footprint.
+    // Minimum one ray-probe-sized area. The exact minimum is not important as
+    // long as the camera cannot outrun the generated footprint.
     return std::clamp(settings.infiniteTerrainRadius, 128.0f, 32768.0f);
 }
 
@@ -109,15 +52,15 @@ void InfiniteTerrainListener::onEvent(const EventPtr& event) {
         return;
     }
 
-    // Re-scan only after a meaningful move. Re-applying the whole radius every
-    // frame would take the octree write lock continuously; half a radius keeps
-    // the generated footprint ahead of the camera without stepping on loaded
-    // cells (the coverage grid makes the actual stamp a thin new ring).
+    // Stamp a fresh sphere before the camera reaches the edge of the previous
+    // one. Because the sphere radius is larger than this step, the camera is
+    // always inside generated terrain; a large step keeps the octree apply and
+    // raymarch-table rebuild infrequent.
     const float radius = clampedRadius(settings_);
-    const float step = std::max(kCellSize, radius * 0.5f);
-    if (hasLastLoadCenter_) {
-        const float dx = moved->position.x - lastLoadCenter_.x;
-        const float dz = moved->position.z - lastLoadCenter_.z;
+    const float step = radius * 0.9f;
+    if (hasLastCheckCenter_) {
+        const float dx = moved->position.x - lastCheckCenter_.x;
+        const float dz = moved->position.z - lastCheckCenter_.z;
         if (dx * dx + dz * dz < step * step) return;
     }
 
@@ -125,20 +68,13 @@ void InfiniteTerrainListener::onEvent(const EventPtr& event) {
     pendingCenter_ = moved->position;
 }
 
-void InfiniteTerrainListener::markLoadedRegion(const BoundingBox& box) {
-    const int minIx = static_cast<int>(std::floor(box.getMinX() / kCellSize));
-    const int maxIx = static_cast<int>(std::floor(box.getMaxX() / kCellSize));
-    const int minIz = static_cast<int>(std::floor(box.getMinZ() / kCellSize));
-    const int maxIz = static_cast<int>(std::floor(box.getMaxZ() / kCellSize));
-    for (int ix = minIx; ix <= maxIx; ++ix) {
-        const float cx = (static_cast<float>(ix) + 0.5f) * kCellSize;
-        if (cx < box.getMinX() || cx > box.getMaxX()) continue;
-        for (int iz = minIz; iz <= maxIz; ++iz) {
-            const float cz = (static_cast<float>(iz) + 0.5f) * kCellSize;
-            if (cz < box.getMinZ() || cz > box.getMaxZ()) continue;
-            setLoaded(ix, iz);
-        }
-    }
+bool InfiniteTerrainListener::isTerrainLoadedAt(float x, float z) const {
+    // Downward ray from above the map. A surface hit means this world column
+    // was already generated; a miss means the octree has no terrain there.
+    const glm::vec3 origin(x, mapBox_.getMaxY() + tileSize_ * 8.0f, z);
+    glm::vec3 hitPosition;
+    return opaqueLayer_.intersect(Ray(origin, glm::vec3(0.0f, -1.0f, 0.0f)),
+                                  hitPosition);
 }
 
 bool InfiniteTerrainListener::applyPending() {
@@ -147,41 +83,43 @@ bool InfiniteTerrainListener::applyPending() {
     if (!settings_.infiniteTerrainEnabled) return false;
 
     const float radius = clampedRadius(settings_);
-    const float radius2 = radius * radius;
-    const float halfY = (mapBox_.getMaxY() - mapBox_.getMinY()) * 0.5f;
-    const float centerY = (mapBox_.getMaxY() + mapBox_.getMinY()) * 0.5f;
-    const float cellHalf = kCellSize * 0.5f;
 
-    // Cells whose centres lie inside the horizontal camera radius and that
-    // have never been generated. Existing cells are omitted from the clip, so
-    // the apply cannot touch any prior shape or brush edit there.
-    std::vector<CellUnionDistanceFunction::Cell> cells;
-    const int minIx = static_cast<int>(std::floor((pendingCenter_.x - radius) / kCellSize));
-    const int maxIx = static_cast<int>(std::floor((pendingCenter_.x + radius) / kCellSize));
-    const int minIz = static_cast<int>(std::floor((pendingCenter_.z - radius) / kCellSize));
-    const int maxIz = static_cast<int>(std::floor((pendingCenter_.z + radius) / kCellSize));
-
-    cells.reserve(static_cast<size_t>(
-        std::max(0, maxIx - minIx + 1) * std::max(0, maxIz - minIz + 1)));
-    for (int ix = minIx; ix <= maxIx; ++ix) {
-        const float cx = (static_cast<float>(ix) + 0.5f) * kCellSize;
-        const float dx = cx - pendingCenter_.x;
-        for (int iz = minIz; iz <= maxIz; ++iz) {
-            const float cz = (static_cast<float>(iz) + 0.5f) * kCellSize;
-            const float dz = cz - pendingCenter_.z;
-            if (dx * dx + dz * dz > radius2) continue;
-            if (isLoaded(ix, iz)) continue;
-            cells.push_back({{cx, centerY, cz}, {cellHalf, halfY, cellHalf}});
+    // Occupancy test at the leading edge of the movement (plus the camera's
+    // own column). If the frontier is already built, this step adds nothing.
+    // The leading probe is what lets a sphere overlapping old terrain still
+    // fill the new crescent instead of being skipped as "partly occupied".
+    bool occupied = false;
+    if (hasLastCheckCenter_) {
+        glm::vec2 delta(pendingCenter_.x - lastCheckCenter_.x,
+                        pendingCenter_.z - lastCheckCenter_.z);
+        const float distance = glm::length(delta);
+        if (distance > 1.0e-4f) {
+            const glm::vec2 direction = delta / distance;
+            const float leadX = pendingCenter_.x + direction.x * radius;
+            const float leadZ = pendingCenter_.z + direction.y * radius;
+            occupied = isTerrainLoadedAt(pendingCenter_.x, pendingCenter_.z) &&
+                       isTerrainLoadedAt(leadX, leadZ);
+        } else {
+            occupied = true; // no horizontal movement: nothing new to stamp
         }
+    } else {
+        occupied = isTerrainLoadedAt(pendingCenter_.x, pendingCenter_.z);
     }
 
-    lastLoadCenter_ = pendingCenter_;
-    hasLastLoadCenter_ = true;
+    // This sphere has been checked even when the probe says it is already
+    // covered.
+    lastCheckCenter_ = pendingCenter_;
+    hasLastCheckCenter_ = true;
+    if (occupied) return false;
 
-    if (cells.empty()) return false;
+    // One smooth sphere around the camera's XZ column, centred on the map
+    // plane so an elevated camera still generates the ground beneath it.
+    const glm::vec3 sphereCenter(pendingCenter_.x, mapBox_.getCenter().y,
+                                 pendingCenter_.z);
+    const Transformation model(glm::vec3(radius), sphereCenter, 0.0f, 0.0f, 0.0f);
+    SphereDistanceFunction sphere(model, tileSize_);
+    IntersectedDistanceFunction terrain(heightMapFunction_, sphere);
 
-    CellUnionDistanceFunction clip(std::move(cells));
-    IntersectedDistanceFunction terrain(heightMapFunction_, clip);
     LandBrush landBrush;
     TriplanarMappingPainter painter;
 
@@ -191,14 +129,8 @@ bool InfiniteTerrainListener::applyPending() {
         AddSignedDistanceOperation(), terrain, landBrush, painter,
         tileSize_, Simplifier(0.05f), updateHandler_, deleteHandler_);
 
-    for (const CellUnionDistanceFunction::Cell& cell : clip.cells()) {
-        setLoaded(static_cast<int>(std::floor(cell.center.x / kCellSize)),
-                  static_cast<int>(std::floor(cell.center.z / kCellSize)));
-    }
-
-    std::cout << "\tinfinite terrain: stamped " << clip.cellCount()
-              << " cells around (" << pendingCenter_.x << ", "
-              << pendingCenter_.z << "), radius " << radius << " m"
-              << std::endl;
+    std::cout << "\tinfinite terrain: stamped sphere r=" << radius
+              << " around (" << pendingCenter_.x << ", "
+              << pendingCenter_.z << ")" << std::endl;
     return true;
 }
