@@ -1,0 +1,1265 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{tcolorbox}
+\tcbuselibrary{breakable}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,
+    urlcolor=cyan,
+}
+
+\tcbset{
+    promptbox/.style={
+        colback=blue!5!white,
+        colframe=blue!75!black,
+        title={#1},
+        fonttitle=\bfseries,
+        before skip=6pt,
+        after skip=6pt,
+        breakable,
+    }
+}
+
+% Long unbreakable \texttt{} paths are the main source of overfull boxes in
+% this report; a generous emergencystretch plus sloppy paragraph breaking lets
+% TeX loosen those lines instead of running into the margin.
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Performance Audit: Vulkan Engine \\
+\large Octree Population, Table Revisions and Render-Loop Stalls}
+\author{}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+The previous audit of this folder asked what happens \emph{before} the first
+frame. This one asks what the octree costs \emph{while} the engine is supposed
+to be interactive. In the clean recording made for this report,
+\texttt{LocalScene::loadScene} took \textbf{55.35\,s} and
+\texttt{trees: baked and stamped} accounted for \textbf{45.66\,s} of it ---
+\textbf{82.5\%} of the load, produced by nine independent tree layers stamped
+one after another on the content thread. The first frame after content became
+ready took \textbf{3561.86\,ms} against \textbf{111.32\,ms} for the next frame;
+inside that frame the engine built a \textbf{777{,}530}-node raymarch table
+(\textbf{74.64\,MB} of node records), uploaded it with a full host
+\texttt{memcpy}, and regenerated \textbf{404{,}179} grass samples. The table is
+\textbf{98.87\%} of its \textbf{786{,}432}-node cap. The GPU interval the
+engine calls \texttt{octree} spans traversal, the sky draw and shading; in the
+recorded run it read \textbf{189.8\,ms} against a \textbf{95.8\,ms} sum of all
+other passes, which is the whole frame, not the march. The audit finds
+\textbf{12 issues} (2 critical, 4 high, 4 medium, 2 low): a serial forest, a
+synchronous whole-world rebuild on the render thread, a table one percent from
+silently dropping layers, a host-visible table copied in full per revision, a
+misleading march timer, and device idles on interactive paths. Scope score
+\textbf{3.4/10}; folded into the combined estimate at 15\% weight,
+\textbf{5.4/10}.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Executive Summary}
+% =====================================================================
+
+\subsection{Scope and Method}
+
+Scope is the octree as a runtime cost, in two halves. \emph{Population}: the
+procedural scene build from \texttt{LocalScene::loadScene}
+(\texttt{utils/LocalScene.cpp:858}) through the forest stamping loop
+(\texttt{utils/MainSceneLoader.hpp:209--320}) to the flattened raymarch table
+(\texttt{LocalScene::buildRaymarchTable}, \texttt{utils/LocalScene.cpp:517})
+and its first publish (\texttt{OctreeRaymarchRenderer::upload},
+\texttt{vulkan/renderer/octree/OctreeRaymarchRenderer.cpp:459}).
+\emph{Stalls}: every place the render thread waits while that octree is
+rebuilt, re-uploaded or re-read: the frame-slot fence and
+\texttt{update()} ordering (\texttt{vulkan/core/VulkanApp.cpp:3998--4206}),
+the debounced table refresh in \texttt{MyApp::update}
+(\texttt{MyApp.cpp:2636--2637}, \texttt{:5220}), the brush path that forces a
+rebuild inside \texttt{drawFrame} (\texttt{MyApp.cpp:3320--3335}), the
+vegetation regeneration (\texttt{MyApp.cpp:5404}), the device idles on scene
+paths, and the parallel marches that consume the table.
+
+Out of scope, deliberately: texture decode and the GDAL heightmap, shader and
+pipeline compilation, the weather/sky model, ImGui, and the raster/ray-tracing
+items of the earlier rendering audits.
+
+Method: one full read of the current source with file:line evidence, plus a
+clean fresh recording of the existing debug binary. The command was run from
+\texttt{bin/} (the binary resolves resources relative to the working
+directory):
+\begin{verbatim}
+VULKAN_SETUP_DIAG=1 VULKAN_REMOTE=off VULKAN_GENERATE_SCENE=main \
+  VULKAN_BENCH_EXIT_AFTER=8 ./app
+\end{verbatim}
+The recorded binary was built at 22:24; a repeat recording of the same content
+taken while the host was also compiling measured \textbf{61.74\,s} and
+\textbf{49.89\,s} with byte-identical table counts (\textbf{777{,}530} nodes,
+\textbf{404{,}179} samples). Wall times move with host load; the phase
+\emph{shares} do not. All numbers are from an \texttt{-O0 -g -DDEBUG} build, so
+absolute times overstate a release build; the shares and the counts are the
+portable result. The older \texttt{logs/run.log} recording is used only where
+this report needs a second sample (the GPU interval anomaly and the previous
+first-frame cost); its numbers are marked as such.
+
+\subsection{Headline Numbers}
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+\item \texttt{LocalScene::loadScene}: \textbf{55.35\,s}; forest stamping
+      \textbf{45.66\,s} (82.5\%); nine generation units, 108 tree instances.
+\item First post-load frame: \textbf{3561.86\,ms} vs \textbf{111.32\,ms} for
+      the next (32$\times$); the previous recording showed 2783.72 vs
+      146.72\,ms (19$\times$).
+\item Raymarch table: \textbf{777{,}530} nodes, 11 roots, 0 pruned,
+      max depth 13, \textbf{98.87\%} of the 786{,}432-node cap.
+\item Per-revision traffic: \textbf{74.64\,MB} node records (96\,B each) plus
+      \textbf{24.88\,MB} derived payload (32\,B each); 12{,}149 derive
+      workgroups.
+\item Vegetation rebuild: \textbf{404{,}179} samples in \textbf{112} buckets,
+      14{,}777 surface patches, in the same frame as the table build.
+\item GPU \texttt{octree} interval: \textbf{189.8\,ms} vs \textbf{95.8\,ms}
+      for the sum of every other pass and \textbf{193\,ms} wall frame --- it is
+      the frame, not the march.
+\item The scene queues alias on the recorded device
+      (\texttt{solidQueue=aliased}), so the ``parallel'' marches share one
+      queue.
+\end{itemize}
+
+\subsection{Issue Register}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}llp{7.4cm}@{}}
+\toprule
+\textbf{ID} & \textbf{Severity} & \textbf{Item and measured cost} \\
+\midrule
+C1 & Critical & Serial forest stamping: 45.66\,s of a 55.35\,s load (82.5\%) \\
+C2 & Critical & Whole-table rebuild + vegetation on the render thread: 3561.86\,ms frame \\
+H1 & High & Table at 98.87\% of its cap; overflow silently drops whole layers \\
+H2 & High & Host-visible node table, full 74.64\,MB memcpy per revision, no staging \\
+H3 & High & \texttt{octree} GPU interval spans traversal+sky+shading; 189.8 vs 95.8\,ms \\
+H4 & High & \texttt{vkDeviceWaitIdle} on action/reset/tab-switch/pane paths \\
+M1 & Medium & No timers for build/upload/vegetation/first frame \\
+M2 & Medium & Fresh 74.6\,MB vector and 32k reserve on every rebuild ($\sim$95\,MB of growth copies) \\
+M3 & Medium & Each tiled pane deep-copies the table per revision (74.64\,MB per pane) \\
+M4 & Medium & Marches are a serial dependency chain; queues alias on this device \\
+L1 & Low & Initial \texttt{UploadManager::flush()} blocks the first ready frame \\
+L2 & Low & Boot \texttt{[frame]} values are the 1\,s acquire timeout, not render work \\
+\bottomrule
+\end{tabular}
+\caption{The register. Counts: 2 critical, 4 high, 4 medium, 2 low.}
+\end{table}
+
+\subsection{Recommended Order}
+
+C1 $\rightarrow$ C2 $\rightarrow$ H4 $\rightarrow$ H1 $\rightarrow$ M1
+$\rightarrow$ H2 $\rightarrow$ M2 $\rightarrow$ H3 $\rightarrow$ M3
+$\rightarrow$ M4 $\rightarrow$ L1 $\rightarrow$ L2. C1 is the largest single
+wall-clock item and has no visual risk. C2 is the largest interactive item and
+is the one the user can feel. H4 is a small diff with a known upper bound.
+M1 comes before H2/M2 only because it makes their deltas measurable. H3 is
+last among the correctness items because it changes a number, not a frame.
+
+% =====================================================================
+\section{The Gate}
+\label{sec:gate}
+% =====================================================================
+
+The earlier audits used a mesh-identical gate because they changed raster work.
+This scope needs two gates, one per half.
+
+\paragraph{Population gate.} Same three qualifying classes as before,
+translated to the load:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+\item The \emph{same pure SDF evaluation} --- same function, same point, same
+      float arithmetic --- executed fewer times or on a different thread.
+      Independent pure evaluations may be reordered; no surviving evaluation
+      may change its inputs or its result.
+\item \emph{Provably dead work} removed: a copy never read, an upload already
+      in the destination, a frame recorded while nothing can consume it.
+\item \emph{Identical bytes through a cheaper path}: the same node records and
+      roots, the same per-layer order, moved through a staging arena or a
+      device-local buffer instead of a mapped memcpy.
+\end{enumerate}
+The A/B is a canonical table hash (FNV-1a over \texttt{OctreeRaymarchNode}
+bytes plus the root list and table version) for the fixed scene, and the same
+triangle set after canonical sort where meshing is involved. No change to
+\texttt{minSize}, tree parameters, instance counts or scene content is admitted.
+
+\paragraph{Runtime gate.} A stall fix must be \emph{frame-identical}: the table
+hash above must match, and a fixed-camera capture must be pixel-identical after
+the same input sequence. For scheduling changes (worker build, deferred
+publish), the only permitted difference is \emph{which frame} shows a given
+table revision, and only by one frame at the edit point; a persistent
+one-frame lag in the steady state fails the gate. Every fix is validated with
+\texttt{VULKAN\_GPU\_ASSISTED=1} plus synchronization validation, because a
+deferred publish moves a host write across a fence.
+
+% =====================================================================
+\section{Measured Budgets}
+% =====================================================================
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}p{5.9cm}rp{5.0cm}@{}}
+\toprule
+\textbf{Measurement} & \textbf{Value} & \textbf{Evidence} \\
+\midrule
+\texttt{LocalScene::loadScene}, clean run & 55.35\,s & recording, \texttt{loadScene Ok!} \\
+Forest stamping (9 units) & 45.66\,s & recording, \texttt{trees: baked and stamped} \\
+Forest share of load & 82.5\% & 45.66 / 55.35 \\
+Per-generation stamping & 3.46--8.71\,s & recording, nine \texttt{stamped in} lines \\
+Sum of nine stamps & 44.64\,s & $\Sigma$ of those lines \\
+Tree instances & 108 (9 layers $\times$ 12) & recording, \texttt{trees: 108 instances} \\
+Raymarch table in the clean run & 777{,}530 nodes / 11 roots & recording, \texttt{SDF raymarch table} \\
+Table pruned at that size & 0 & same line, \texttt{pruned=0} \\
+Table max depth & 13 & same line \\
+Node record size & 96\,B & \texttt{OctreeRaymarchNode.hpp} \\
+Node payload size & 32\,B & \texttt{OctreeRaymarchPayload.hpp} \\
+Node-table bytes per revision & 74.64\,MB & 777{,}530 $\times$ 96\,B \\
+Payload bytes per revision & 24.88\,MB & 777{,}530 $\times$ 32\,B \\
+Table headroom at that size & 8{,}902 nodes (1.13\%) & 786{,}432 $-$ 777{,}530 \\
+Derive dispatches per revision & 12{,}149 groups & $\lceil 777{,}530/64 \rceil$ \\
+Grass samples rebuilt & 404{,}179 in 112 chunks & recording, \texttt{[veg] raymarch placement} \\
+First post-load frame & 3561.86\,ms & recording, \texttt{[frame]} \\
+Next frame & 111.32\,ms & recording, \texttt{[frame]} \\
+First frame, previous recording & 2783.72\,ms & \texttt{logs/run.log:529} \\
+Next frame, previous recording & 146.72\,ms & \texttt{logs/run.log:531} \\
+\texttt{octree} GPU interval & 189.8\,ms & \texttt{logs/run.log:542} \\
+Sum of other GPU passes & 95.8\,ms & same line, \texttt{total=95.7558} \\
+Solid pass & 93.6\,ms & same line, \texttt{solid=93.6008} \\
+Load, previous recording & 61.63\,s & \texttt{logs/run.log:478} \\
+Forest, previous recording & 52.59\,s & \texttt{logs/run.log:441} \\
+Table, previous recording & 723{,}262 nodes & \texttt{logs/run.log:525} \\
+Load, preceding setup audit & 81.31\,s & retired setup audit \\
+First frame, preceding setup audit & 81.92\,s & retired setup audit \\
+\bottomrule
+\end{tabular}
+\caption{The clean recording is the primary source; the older
+\texttt{logs/run.log} numbers are the second sample used for the GPU interval
+and the historical trend. ``Retired setup audit'' is the earlier report in
+this folder that has since been replaced by this one.}
+\end{table}
+
+\subsection{Reading the Budgets}
+
+Three numbers carry the report. First, \textbf{45.66 of 55.35\,s} is forest
+stamping: the octree population is not dominated by the heightmap, the roads
+or the SDF table; it is dominated by nine tree layers that never touch each
+other. Second, the first frame after content is \textbf{32$\times$} a steady
+frame, and the work that scales with the octree --- table build, 74.64\,MB
+copy, 404{,}179 grass samples --- all happens inside it on the render thread.
+Third, the table is \textbf{1.13\%} from its cap: the system has no capacity
+margin and no loud failure when the margin is gone.
+
+% =====================================================================
+\section{Octree Population Anatomy}
+% =====================================================================
+
+\subsection{Where the 55.35\,s Goes}
+
+\texttt{LocalScene::loadScene} starts a timer, calls the loader, attaches the
+baked impostors and prints the total
+(\texttt{utils/LocalScene.cpp:858--886}). It runs on the content thread
+(\texttt{scene/SceneManager.cpp:364--397}), not on the render thread, so it
+does not freeze the window; it freezes \emph{content}. While it runs,
+\texttt{sceneContentLoading()} gates every scene reader on the render thread:
+the pending-mesh drain and the table refresh are skipped
+(\texttt{MyApp.cpp:2608--2637}), and the terrain march keeps the previous (or
+empty) table. The 55.35\,s is therefore not a frozen UI; it is 55.35\,s of
+empty or stale terrain with a responsive shell.
+
+The loader's own log splits into three pieces:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+\item \textbf{Forest: 45.66\,s, 82.5\%.} Nine generation units, each generating
+      one tree, baking one impostor atlas and stamping that tree at twelve
+      spots. The nine \texttt{stamped in} lines sum to 44.64\,s; the remaining
+      1.02\,s is generation, baking, placement and the per-unit prints.
+\item \textbf{Terrain and props: the unattributed remainder, $\approx$9.7\,s.}
+      The heightmap apply, the water difference, the twelve triangle strips,
+      the road segments, fire and the two paint boxes all run after the
+      forest. There is no phase timer (M1), so this split is inferred from the
+      loader's print order and the 44.64\,s sum, not measured.
+\item \textbf{Table build and publish: outside the timer.} They happen after
+      content is ready, on the render thread, inside the first post-load
+      frame (C2). They are not part of the 55.35\,s; they are part of the
+      3561.86\,ms frame that follows.
+\end{enumerate}
+
+\subsection{The Forest Is Serial by Construction}
+
+The forest loop is a nested \texttt{family} $\times$ \texttt{generation} pair
+with no parallel primitive anywhere in it
+(\texttt{utils/MainSceneLoader.hpp:209--320}). For each of the nine units it:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+\item groups the family's spots by generation (\texttt{:213--223});
+\item calls \texttt{treeHandler.generate()} (\texttt{:256});
+\item bakes the impostor atlas with \texttt{treeimpostor::bake}
+      (\texttt{:262--267});
+\item loops the twelve instances and calls \texttt{treeHandler.applyToOctree}
+      (\texttt{:288--301}), which is a full SDF \texttt{apply} per instance;
+\item times the stamp loop (\texttt{:285}, \texttt{:304--313}) and, after the
+      nine units, the whole forest (\texttt{:315--320}).
+\end{enumerate}
+The measured split is 44.64\,s of stamping and 1.02\,s of everything else, so
+the generation and the atlas bake are \emph{not} the problem; the repeated
+\texttt{applyToOctree} is. At 108 instances that is \textbf{423\,ms per
+instance} and \textbf{4.96\,s per generation unit} on average, with a spread
+from 3.46\,s (Eucalyptus Young) to 8.71\,s (Eucalyptus Old) that tracks the
+source-node count (126--220) and, more weakly, the instance count (always 12).
+
+The nine units are independent by every definition that matters:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+\item each unit stamps \emph{its own} layer (IDs 3--11,
+      \texttt{treeLayerId(family, generation)}), with its own
+      \texttt{Octree}, node allocator, thread pool and
+      \texttt{OctreeNodeDataHandler};
+\item the only shared containers are the pre-sized
+      \texttt{treeImpostors\_} array (one slot per unit) and \texttt{stdout};
+\item no unit reads another unit's tree; \texttt{applyToOctree} takes the
+      layer's own write lock and the tree is disjoint from its siblings.
+\end{itemize}
+That is the whole argument for C1: nine independent \texttt{apply} streams on
+nine independent trees, serialized only because the loop is a \texttt{for}.
+
+\subsection{The Flattened Table}
+
+\texttt{LocalScene::buildRaymarchTable} is a breadth-first walk over every
+enabled Solid and Water layer (\texttt{utils/LocalScene.cpp:517--750}). It
+reserves 32{,}768 records up front
+(\texttt{:549}), then for each layer takes a shared lock on the tree
+(\texttt{:594}) and walks a queue (\texttt{:647--723}). For every node it:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+\item reads its eight children through the allocator
+      (\texttt{:654});
+\item classifies each child: Surface is appended, Empty/Solid is packed into
+      the parent's two-bit type field, an absent slot is probed for an
+      interpolated crossing (\texttt{:658--705});
+\item copies the eight corner distances and the material payload into a
+      96-byte record (\texttt{:552--570}).
+\end{itemize}
+The clean run stored 777{,}530 nodes and classified 1{,}486{,}814 child slots
+(777{,}519 Surface, 222{,}623 Solid, 486{,}672 Empty), with \texttt{pruned=0}
+and \texttt{maxDepth=13}. The table is the entire terrain surface, not a mesh:
+it is the only geometry path, so a missing layer is missing terrain, water or
+trees.
+
+The cap is a hard constant: \texttt{NODE\_CAP = 786{,}432}
+(\texttt{vulkan/renderer/octree/OctreeRaymarchRenderer.hpp:78}), further
+clamped by the device storage-buffer range
+(\texttt{OctreeRaymarchRenderer.cpp:26--29}). At 777{,}530 nodes the table is
+\textbf{98.87\%} full. The BFS checks the cap in two places: between layers it
+\texttt{break}s out of the whole layer loop
+(\texttt{LocalScene.cpp:592}), and inside a layer it marks the child pruned
+and keeps the parent's trilinear field (\texttt{:695--697}). The first
+behaviour is the dangerous one: it does not degrade the last layer, it omits
+\emph{every later layer}. Layer order is Opaque (0), Water (1), then the nine
+tree layers (3--11), so if the cap is hit after Opaque, the water layer is
+omitted first and the tree layers follow (their billboards remain, so the loss
+is easy to miss).
+
+\subsection{Cost Model}
+
+\begin{equation}
+\begin{aligned}
+T_{\mathrm{load}} = &\underbrace{\sum_{u=1}^{9}\bigl(G_u + B_u + 12\,A_u\bigr)}_{\text{forest, serial}}
++ \underbrace{T_{\mathrm{terrain}} + T_{\mathrm{props}}}_{\text{unattributed}}
+\\
+T_{\mathrm{revision}} = &\underbrace{N\,c_{\mathrm{visit}} + \frac{N\,96\,\mathrm{B}}{W_{\mathrm{host}}}
++ G_{\mathrm{vec}}(N)}_{\text{build and copy}}
++ \underbrace{S\,\bigl(12\,c_{\mathrm{tri}} + c_{\mathrm{normal}}\bigr)}_{\text{vegetation}}
++ \underbrace{\frac{N}{64}\,c_{\mathrm{derive}}}_{\text{GPU payload}}
++ T_{\mathrm{idle}}
+\end{aligned}
+\end{equation}
+
+Measured inputs: $u=9$ units, $A_u=12$ applies per unit,
+$N=777{,}530$ nodes, $S=404{,}179$ samples, $G_{\mathrm{vec}}\approx 95$\,MB of
+doubling copies from the 32k reserve, $W_{\mathrm{host}}$ the host-to-mapped
+bandwidth, and $T_{\mathrm{idle}}$ the time the GPU has no frame to run while
+the render thread builds. C1 attacks the first sum; C2 attacks $N c_{\mathrm{visit}}$,
+$S(\cdot)$ and $T_{\mathrm{idle}}$; H2 attacks the memcpy term; M2 attacks
+$G_{\mathrm{vec}}$.
+
+% =====================================================================
+\section{Render-Stall Anatomy}
+% =====================================================================
+
+\subsection{The Order of Operations in a Frame}
+
+\texttt{VulkanApp::drawFrame} waits for the oldest in-flight frame on the
+frame timeline (\texttt{vulkan/core/VulkanApp.cpp:4020--4090}), then for the
+previous fence of the current slot (\texttt{:4120--4135}), acquires an image,
+and only then calls \texttt{update(deltaTime)} (\texttt{:4206}). The table
+refresh is in \texttt{update()} (\texttt{MyApp.cpp:2636--2637}), so it runs
+\emph{after} the current slot's fence has signalled and \emph{before} any
+command buffer is recorded. That ordering is deliberate and is correct for the
+mapped write: the slot that will read the buffer is idle. It is also the
+reason a slow rebuild stalls the whole device: the other two slots may still be
+queued, but no new work is submitted until \texttt{update()} returns, so a
+rebuild longer than two frames drains the ring and idles the GPU.
+
+The path is:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+\item \texttt{refreshRaymarchTable(deltaTime)} --- signature check, 0.4\,s
+      debounce (\texttt{MyApp.cpp:5220--5251});
+\item fresh \texttt{OctreeRaymarchTable rebuilt} (\texttt{:5254});
+\item \texttt{buildRaymarchTable} BFS on the render thread
+      (\texttt{:5255}, \texttt{LocalScene.cpp:517--750});
+\item \texttt{renderer.upload(getCurrentFrame(), table)} --- allocate a
+      revision, memcpy 74.64\,MB, rebind this slot's descriptors
+      (\texttt{MyApp.cpp:5266}, \texttt{OctreeRaymarchRenderer.cpp:459--530});
+\item \texttt{generateVegetationFromRaymarchTable()} --- clear the previous
+      set and place 404{,}179 samples (\texttt{MyApp.cpp:5270}, \texttt{:5404--5546}).
+\end{enumerate}
+Only then does the frame record the cull, sky, brush, solid, vegetation, SDF
+and composite passes. The derived payload pass is recorded later, in the solid
+buffer, before the traversal (\texttt{MyApp.cpp:3650--3656}).
+
+\subsection{The First Frame After Content: 3561.86\,ms}
+
+The clean recording's first post-load frame is 3561.86\,ms; the next is
+111.32\,ms. The same frame prints the 777{,}530-node table, the first
+revision, and the 404{,}179-sample vegetation placement, in that order. The
+previous recording shows the same shape: 2783.72\,ms then 146.72\,ms, with
+553{,}582 samples and 723{,}262 nodes. The one-time excess is 3.45\,s (clean)
+and 2.64\,s (previous).
+
+That excess is not all table work, and this report will not pretend it is. The
+same frame also first-initializes the tree-impostor atlases (nine
+\texttt{2048$\times$512} arrays), the droplet simulation buffers, the raymarch
+split pipelines and the SDF region table. There is no timer between them
+(M1), so the table-plus-vegetation share cannot be separated from the
+pipeline/atlas share by measurement. What can be said exactly:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+\item the frame is 32$\times$ a steady frame, and the work that scales with
+      octree content (BFS over 777k nodes, 74.64\,MB copy, 404k samples with
+      twelve bisection steps each) is inside it;
+\item the same three operations run on every brush stroke with the renderer
+      already warm (C2), which is why the audit treats them as the recurring
+      cost and the atlas/pipeline work as a one-time cost that C2 does not
+      claim;
+\item the work count supports a multi-second estimate: 404{,}179 samples at
+      twelve bisections plus one normal solve is 4.85M trilinear
+      interpolations, before the bucket insert, material resolve and vertex
+      generation.
+\end{itemize}
+
+\subsection{Brush Strokes Force the Rebuild Inside the Frame}
+
+The debounce is 0.4\,s (\texttt{MyApp.cpp:5249}), but a brush edit sets
+\texttt{raymarchDirtyTime\_ = 1.0} at the single funnel every paint and undo
+passes through (\texttt{MyApp.cpp:6131--6132}), so the next refresh rebuilds
+immediately. More importantly, the apply itself is deferred to the middle of
+\texttt{drawFrame} so the visible geometry matches the preview
+(\texttt{MyApp.cpp:3314--3326}), and the table is then rebuilt and published
+right there (\texttt{:3326--3335}) before the solid pass is recorded. The
+render thread therefore runs the full build and the full vegetation placement
+\emph{after} the cull and sky tasks have already been submitted; those tasks
+run ahead and then wait, and the solid pass starts seconds later. The first
+stroke after a table revision pays the whole 74.64\,MB upload and the whole
+404k-sample regeneration.
+
+This is the interactive stall the user feels: not the load, but every paint
+stroke on a large scene. A region-limited update is the correct shape (C2):
+one brush affects one layer and a bounded region, yet the current code
+rebuilds every layer and every grass sample.
+
+\subsection{Device Idles on Interactive Paths}
+
+\texttt{MyApp::action} joins the tessellation thread and calls
+\texttt{deviceWaitIdle()} before starting it again
+(\texttt{MyApp.cpp:6372--6396}); \texttt{resetSceneState} idles before
+clearing the table and uploading an empty revision to all three slots
+(\texttt{:6398--6437}); \texttt{prepareTabSwitch} idles (\texttt{:6795--6815});
+scene-view destruction and resize idle (\texttt{:6888}, \texttt{:7043},
+\texttt{:7100}); the texture-array rebuild idles by design
+(\texttt{:4858}). The texture rebuild is a legitimate
+``major resource rebuild'' exception under the project rules; the others are
+not. None of them was exercised in the recorded run, so the cost is an
+estimate: one frame's GPU work (95.8\,ms in the recorded \texttt{[gpu]} line)
+plus the ring drain, per event. A user dragging a splitter or switching tabs
+pays it repeatedly.
+
+\subsection{Measurement Noise at Boot}
+
+During setup, the recorded log shows frames of 988.6, 1000.7, 1000.1 and
+1000.4\,ms. These are not render stalls: \texttt{vkAcquireNextImageKHR} is
+called with a 1\,s timeout and \texttt{drawFrame} returns on
+\texttt{VK\_TIMEOUT} (\texttt{vulkan/core/VulkanApp.cpp:4142--4146}), and the
+\texttt{[frame]} probe wraps the whole function
+(\texttt{:3998--4008}). Any audit that greps \texttt{[frame]} will mistake the
+boot window for a 1\,s renderer. L2 keeps the values but labels them.
+
+% =====================================================================
+\section{Parallel Ray Marches While the Octree Is Updated}
+% =====================================================================
+
+\subsection{What Actually Marches}
+
+The engine has seven ray-marching paths; three of them consume the raymarch
+table (terrain traversal/shading, its water shading branch and each scene-view
+pane):
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+\item \textbf{Octree terrain traversal and shading.} Two passes in the solid
+      command buffer: \texttt{recordTraversalPass} writes a hit record and
+      depth, \texttt{drawShading} resolves the colour
+      (\texttt{MyApp.cpp:3650--3698}). It reads the node table every frame and
+      is the reason the table exists.
+\item \textbf{Water.} Not a separate pass: a water layer is a root with
+      \texttt{kind = 1} and a shading branch inside the same march
+      (\texttt{utils/OctreeRaymarchRoot.hpp}); the raster water renderer is a
+      parameter holder only (\texttt{MyApp.cpp:4065--4067} comments that
+      \texttt{tlWater} is never signalled).
+\item \textbf{Sky equirect and clouds.} A separate command buffer on the sky
+      queue (\texttt{MyApp.cpp:3460--3496}), independent of the table.
+\item \textbf{Generic SDF volumes (fire, smoke, grass).} The
+      \texttt{SdfRenderer} on the sdf queue (\texttt{MyApp.cpp:4001--4085});
+      it waits for the solid pass because it samples solid depth.
+\item \textbf{Brush preview.} An SDF march on the brush queue, waiting only on
+      the cull (\texttt{MyApp.cpp:3345--3360}), independent of the table.
+\item \textbf{Scene-view panes.} Each pane owns a \texttt{SceneViewRenderer}
+      with its own \texttt{OctreeRaymarchRenderer} and clears/marches its own
+      copy of the table (\texttt{vulkan/renderer/sceneview/SceneViewRenderer.cpp:391--421}).
+\item \textbf{Wind raymarch} runs in the main composite buffer after
+      post-process, clipped by solid depth (\texttt{MyApp.cpp:4788--4800}).
+\end{enumerate}
+Only items 1, 2 and 6 consume the table. Items 3, 4, 5 and 7 could, in
+principle, run while it is rebuilt. They do not, because the rebuild happens
+before \emph{any} command buffer is recorded (C2).
+
+\subsection{Queue Topology and the Aliasing}
+
+\texttt{SceneQueues::configure} assigns roles from the device's parallel
+graphics-queue pool, falling back to the single graphics queue when the pool is
+too small: the solid queue needs more than five entries, the sky queue more
+than seven, the SDF queue more than two
+(\texttt{vulkan/renderer/SceneQueues.hpp:36--47}). The recorded device reports
+\texttt{solidQueue=aliased} (\texttt{logs/run.log:8}, emitted by
+\texttt{vulkan/core/VulkanApp.cpp:5997}), so on this machine the solid, sky,
+SDF, brush and vegetation submissions all land on one \texttt{VkQueue}. There
+is no hardware parallelism between the marches here, and the async command
+buffers buy CPU recording overlap only.
+
+Even on a device with enough queues, the dependency graph is mostly serial:
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+\item solid waits \texttt{tlCull} and its own previous frame
+      \texttt{tlSolid@(v-1)} because the shading pass samples the previous
+      frame's colour/depth (\texttt{MyApp.cpp:3795--3802});
+\item the SDF volumes wait \texttt{tlSolid@v} (\texttt{MyApp.cpp:4065--4071})
+      because they sample solid depth;
+\item the brush preview waits \texttt{tlCull} (\texttt{:3357--3358});
+\item the scene views wait \texttt{tlSky} (\texttt{:3519--3521});
+\item only the sky equirect waits on nothing (\texttt{:3466--3468}).
+\end{itemize}
+So the honest description is not ``parallel ray marches''. It is ``one terrain
+march, one sky equirect that can overlap it, and a chain of passes that need
+its depth''. The measured frame agrees: solid 93.6\,ms of a 95.8\,ms pass sum,
+sky 0.2\,ms, SDF 0.006\,ms, water 0 (\texttt{logs/run.log:542}).
+
+\subsection{Why a Table Revision Serialises Everything}
+
+Three mechanisms stack:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+\item \textbf{The recorder is the builder.} There is one render thread, and it
+      is the thread that runs the BFS, the memcpy and the vegetation
+      generation. While it does, no command buffer for this frame exists, so
+      even the passes that do not read the table (sky, SDF volumes, brush)
+      cannot be submitted. The GPU drains the two other frames and idles.
+\item \textbf{The table lock crosses threads.} \texttt{buildRaymarchTable}
+      takes a \texttt{shared\_lock} per layer for the whole BFS
+      (\texttt{LocalScene.cpp:594}). If a tessellation worker holds the
+      unique lock for a chunk of that layer --- which is exactly what happens
+      after a brush --- the render thread blocks behind the worker. The stall
+      becomes the worker's chunk time, not the table time.
+\item \textbf{The revision changes the buffers every consumer reads.} A new
+      revision is a new set of VkBuffers; every slot must rebind descriptors,
+      and the derive pass must run once on the new revision
+      (\texttt{OctreeRaymarchRenderer.cpp:553--612}) before the traversal reads
+      the payload. That derive pass is a serial pre-pass in the solid buffer:
+      12{,}149 workgroups reading 74.64\,MB and writing 24.88\,MB, on the
+      critical path of the first frame after the revision.
+\end{enumerate}
+The fix follows directly: build on a worker into an immutable table, keep two
+CPU tables and two GPU revisions, publish at the frame boundary, and let the
+vegetation placement follow the table on the same worker with a per-bucket
+publish. The default path then has no frame in which the render thread is the
+builder. The one-frame lag at an edit is the accepted cost, and the gate in
+Section~\ref{sec:gate} bounds it.
+
+% =====================================================================
+\section{Critical Issues}
+% =====================================================================
+
+\subsection{C1: The Forest Is Stamped One Layer at a Time}
+\label{sec:c1}
+
+\textbf{Severity: Critical.}
+
+\textbf{Evidence.} \texttt{utils/MainSceneLoader.hpp:209--320}: the
+\texttt{family} loop (\texttt{:210}) contains the \texttt{generation} loop
+(\texttt{:226}); each iteration generates one tree (\texttt{:256}), bakes one
+impostor (\texttt{:262--267}), and stamps twelve instances through
+\texttt{applyToOctree} (\texttt{:288--301}). There is no thread, task, future
+or pool anywhere in the loop. The per-unit timer is \texttt{:285--313}, the
+forest total \texttt{:315--320}.
+
+\textbf{Measured cost.} 45.66\,s of the 55.35\,s load (82.5\%); 44.64\,s in
+the nine stamp loops and 1.02\,s in generation/bake/placement. Per unit:
+3.45883\,s (Eucalyptus Young) to 8.70944\,s (Eucalyptus Old); per instance
+423\,ms on average. The previous recording: 52.59\,s of 61.63\,s (85.3\%).
+The repeat recording under host load: 49.89\,s of 61.74\,s (80.8\%). The share
+is stable across a 25\% wall-time swing.
+
+\textbf{Mechanism.} Nine independent \texttt{apply} streams on nine
+independent octrees are serialized by a plain loop. Each unit also performs
+its own \texttt{treeHandler.generate()} and atlas bake, but the measurements
+show those are 2\% of the phase; the repeated \texttt{applyToOctree} is the
+cost. \texttt{apply} walks and subdivides the layer's tree under its write
+lock; the work is pure SDF evaluation and node allocation, which is exactly
+the class the gate allows to move between threads.
+
+\textbf{Fix.} Fan the nine units out over a fixed pool sized to the content
+machine (8--9 workers), with the per-unit body unchanged. Each worker owns its
+layer, its handler copies and its impostor slot; the only join is before the
+terrain/water section, because the water difference function reads the Opaque
+tree, and before \texttt{layerImpostors()} is consumed. Keep each unit's
+twelve instances sequential: instance $i+1$ in the same layer may overwrite
+what instance $i$ wrote, and that order is part of the content. Do not
+parallelize within a layer.
+
+\textbf{Expected effect.} Wall time becomes
+$\max_u(G_u+B_u+12A_u) + \text{join} \approx 9$--$11$\,s on an idle host,
+bounded by the slowest unit (8.71\,s in the clean run) and by memory
+bandwidth. Load becomes $\approx$19--25\,s (from 55.35\,s), a 2.2--2.9$\times$
+load win and a 4--5$\times$ forest win. If the allocator serializes, the floor
+is the 44.64\,s sum divided by the achieved parallelism; the estimate is a
+range for that reason.
+
+\textbf{Validation.} Per-layer canonical node-array hash for the fixed scene
+must match the serial build byte for byte; impostor atlas must match with the
+fixed seed; table hash must match; no change to \texttt{minSize}, spot
+placement, generation mixing or instance count.
+
+\begin{tcolorbox}[promptbox={Prompt --- C1: parallel forest, same layer content}]
+Goal: stamp the nine tree generations concurrently without changing a single
+node. Steps: (1) extract the body of the \texttt{generation} loop
+(\texttt{utils/MainSceneLoader.hpp:226--314}) into a callable that takes
+\texttt{(family, generation, spots, layerId, handlers)} and owns its
+\texttt{TreeHandler}, impostor slot and timing; (2) dispatch the nine units on
+a fixed \texttt{ThreadPool} (or nine \texttt{std::thread}s) and join before the
+terrain/water section and before \texttt{layerImpostors()} is read;
+(3) keep the instance loop sequential and in the same order; (4) keep the
+per-unit and forest timers, and add a per-unit node count so the A/B can prove
+the same content. Files: \texttt{utils/MainSceneLoader.hpp},
+\texttt{utils/TreeImpostor.cpp} (only if \texttt{bake} touches shared state),
+\texttt{utils/MainSceneLoader} callers. Validation: per-layer node hash,
+impostor atlas hash, full table hash; validation-clean; 108 instances and
+9 layers unchanged.
+\end{tcolorbox}
+
+\subsection{C2: A Table Revision Rebuilds the World on the Render Thread}
+\label{sec:c2}
+
+\textbf{Severity: Critical.}
+
+\textbf{Evidence.} \texttt{MyApp::refreshRaymarchTable}
+(\texttt{MyApp.cpp:5220--5272}) allocates a fresh table (\texttt{:5254}),
+builds it (\texttt{:5255}), uploads it (\texttt{:5266}) and regenerates the
+vegetation (\texttt{:5270}) on the caller's thread. The caller is
+\texttt{update()} (\texttt{MyApp.cpp:2636--2637}), which
+\texttt{VulkanApp::drawFrame} invokes after the frame-slot fence wait and
+before any recording (\texttt{vulkan/core/VulkanApp.cpp:4120--4206}). The
+brush path forces the same sequence inside \texttt{drawFrame} to keep the
+stroke in the current frame (\texttt{MyApp.cpp:3320--3335}). The build itself is
+\texttt{LocalScene::buildRaymarchTable} (\texttt{utils/LocalScene.cpp:517--750});
+the upload is \texttt{OctreeRaymarchRenderer::upload}
+(\texttt{OctreeRaymarchRenderer.cpp:459--530}); the vegetation is
+\texttt{generateVegetationFromRaymarchTable} (\texttt{MyApp.cpp:5404--5546}).
+
+\textbf{Measured cost.} First post-load frame 3561.86\,ms vs 111.32\,ms for
+the next (32$\times$); the one-time excess is 3.45\,s. The previous recording:
+2783.72 vs 146.72\,ms (19$\times$), 2.64\,s. The frame prints the 777{,}530-node
+table, the first 74.64\,MB revision and the 404{,}179-sample placement in
+sequence. There is no per-phase timer (M1), so the split among table build,
+upload, vegetation, impostor atlases and pipeline creation is an estimate.
+The recurring brush cost is the same three operations on a warm renderer:
+$\approx$1.5--3\,s per stroke from the work counts (777k BFS visits, 74.64\,MB
+copy, 404k samples at 12 bisections each), which is why the frame can exceed
+one second even after the first-frame initialization is excluded.
+
+\textbf{Mechanism.} The render thread is the only recorder. While it is in
+the BFS or the memcpy, no command buffer for the current frame exists; the two
+other frames in the ring finish and the GPU idles. The table build also takes
+per-layer \texttt{shared\_lock}s for the whole walk
+(\texttt{LocalScene.cpp:594}); a tessellation worker holding the unique lock
+for an edited layer blocks the render thread inside the build. The vegetation
+regeneration clears the previous instance set and re-places every sample, so
+its cost is proportional to the entire terrain, not to the edit.
+
+\textbf{Fix.} Three independent changes, in order:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+\item \textbf{Build off-thread.} Move build + vegetation to a worker that owns
+      a second CPU table; publish it at the frame boundary by swapping
+      \texttt{raymarchTable\_} and bumping the version. The worker takes the
+      same per-layer shared locks, so it needs no new locking, only a rule
+      that at most one rebuild is in flight.
+\item \textbf{Defer the publish, not the frame.} With a worker build, the
+      current frame keeps the previous revision; the edit appears one frame
+      later. For brush, that is the accepted trade (the preview is already
+      separate); for a full scene rebuild, one frame is invisible.
+\item \textbf{Overlap the non-consumers.} Move the refresh after the sky,
+      brush and SDF submissions in \texttt{drawFrame} (or record those first),
+      so a rebuild that still happens on the main thread no longer blocks
+      passes that do not read the table.
+\end{enumerate}
+A fourth, optional step makes the brush interactive again: rebuild only the
+edited layer's slice. The table stores each layer as a contiguous BFS slice
+and the root holds its base index, so a new slice can be appended and the root
+entry swapped; the shader's child indices are slice-relative. Until that
+exists, C2's worker build is the minimum.
+
+\textbf{Expected effect.} The 3.45\,s first-frame excess moves off the render
+thread; the steady-state publish is a swap plus a version check. The brush
+stall drops from seconds to the upload/publish cost (target $\le$200\,ms) with
+one frame of latency. Table bytes are unchanged.
+
+\textbf{Validation.} Table hash identical; fixed-camera capture identical for a
+fixed edit sequence with a one-frame allowance; synchronization validation plus
+GPU-assisted validation on the deferred publish (a host write must be fenced
+against the slot that reads it).
+
+\begin{tcolorbox}[promptbox={Prompt --- C2: build the table off the render thread}]
+Goal: no table BFS, memcpy or vegetation placement on the render thread.
+Steps: (1) add a second \texttt{OctreeRaymarchTable} and a worker-owned
+rebuild job guarded by an atomic ``in flight'' bit; (2) on a dirty flag, the
+worker calls \texttt{buildRaymarchTable} and \texttt{generateVegetation} into
+its own table/instance set; (3) at the top of \texttt{update()}, if the job
+finished, swap the tables, bump the version, and let the existing
+\texttt{upload(currentFrame)} publish; (4) for brush, keep the current-frame
+path behind a debug flag for A/B, default to the deferred path; (5) record the
+sky/brush/SDF submissions before the refresh in the same frame so they always
+run. Files: \texttt{MyApp.cpp}, \texttt{utils/LocalScene.cpp} (no format
+change), \texttt{vulkan/renderer/octree/OctreeRaymarchRenderer.cpp} (publish
+only). Validation: table hash, fixed-camera capture, syncval + GPU-assisted,
+one-frame latency at the edit.
+\end{tcolorbox}
+
+% =====================================================================
+\section{High-Severity Issues}
+% =====================================================================
+
+\subsection{H1: The Table Is One Percent From Dropping Layers}
+\label{sec:h1}
+
+\textbf{Severity: High.}
+
+\textbf{Evidence.} \texttt{NODE\_CAP = 786{,}432}
+(\texttt{OctreeRaymarchRenderer.hpp:78}); the effective
+cap is \texttt{min(NODE\_CAP, byRange)} with
+\texttt{byRange} $=$ storage range $/$ 96\,B
+(\texttt{OctreeRaymarchRenderer.cpp:26--29}). The clean run stores 777{,}530
+nodes across 11 roots with \texttt{pruned=0}: \textbf{8{,}902 nodes
+(1.13\%)} of headroom. The layer loop breaks out entirely when the cap is
+reached (\texttt{LocalScene.cpp:592}); the child loop prunes in place
+(\texttt{:695--697}). The summary line prints \texttt{pruned=} but does not
+treat a skipped layer as an error (\texttt{:735--745}).
+
+\textbf{Mechanism.} The table is a single global array filled in layer order
+(Opaque, Water, then the nine tree layers). When it is full, later layers get
+no root at all; the shader cannot march what has no root. The failure is
+silent: no validation error, no warning, just missing water and missing real
+trees (their billboards remain, so the scene still looks populated at
+distance). A single added road, a denser terrain LOD, or a wider map consumes
+the remaining 1\%.
+
+\textbf{Measured/estimated cost.} Latent in the clean run (no loss at
+777{,}530). The margin is 8{,}902 nodes = 0.85\,MB. Once crossed, the loss is
+whole layers, not a quality reduction.
+
+\textbf{Fix.} Reserve a per-layer budget (a root slice) and prune uniformly
+inside each layer instead of dropping the tail; make capacity failure an
+error-level log naming the skipped layers, and surface it in the UI; keep the
+cap but compute it from the device range and the scene's root count. Longer
+term, remove the single-bind range limit with buffer device address or
+descriptor indexing and a per-layer buffer, or shrink the record below 96\,B.
+
+\textbf{Validation.} Build a scene at 100.1\% of the cap and assert the
+renderer logs and still renders every layer (uniformly pruned); table hash for
+the normal scene unchanged.
+
+\subsection{H2: The Table Is Host-Visible and Copied in Full Per Revision}
+\label{sec:h2}
+
+\textbf{Severity: High (placement-dependent).}
+
+\textbf{Evidence.} \texttt{OctreeRaymarchRenderer::upload} creates the node
+and root buffers with \texttt{HOST\_VISIBLE | HOST\_COHERENT}
+(\texttt{OctreeRaymarchRenderer.cpp:490--499}), copies the whole node array
+with \texttt{memcpy} (\texttt{:513--515}), and creates only the derived
+payload as device-local (\texttt{:501--504}). \texttt{recordDerive} publishes
+the host writes with a HOST$\rightarrow$compute/fragment barrier
+(\texttt{:533--612}).
+
+\textbf{Measured cost.} 777{,}530 $\times$ 96\,B = \textbf{74.64\,MB} copied
+per revision, plus 24.88\,MB of device-local payload written by the derive
+pass (12{,}149 workgroups reading the 74.64\,MB node table and rewriting the
+touched records). The copy alone is 9--19\,ms at 4--8\,GB/s, 40--80\,ms if the
+mapped heap is write-combined VRAM. The per-frame cost is larger than the
+copy: the fragment march walks the \emph{same} host-visible buffer on every
+ray, every frame. If the allocation lands in the GTT/host-visible heap on a
+discrete GPU, the hottest random-access structure in the renderer is on the
+wrong side of the bus. On a unified-memory iGPU there is no penalty; the
+recorded device has a separate 9.6\,GB device-local heap but this report did
+not log the chosen memory type, so the placement is a hypothesis, not a
+measurement.
+
+\textbf{Mechanism.} The design chose mapped memory to avoid a staging copy on
+revision. That trade is defensible only if the buffer is device-local and
+host-visible (ReBAR) or if the device is unified. Otherwise it converts an
+upload problem into a per-frame bandwidth problem.
+
+\textbf{Fix.} Keep a host-side shadow table for rebuilds; allocate the GPU
+node/root buffers as \texttt{DEVICE\_LOCAL | TRANSFER\_DST}, stage through the
+existing \texttt{UploadManager} ring (one 74.64\,MB transfer per revision on
+the transfer queue), and replace the HOST barrier with a
+transfer$\rightarrow$compute/fragment barrier plus the existing timeline wait.
+Log the selected memory type and heap once at init. Keep the payload path as
+it is.
+
+\textbf{Validation.} Table hash identical; fixed-camera capture identical;
+GPU-assisted validation for the new transfer barriers; log confirms
+\texttt{DEVICE\_LOCAL} placement.
+
+\subsection{H3: The \texttt{octree} Interval Is the Frame, Not the March}
+\label{sec:h3}
+
+\textbf{Severity: High (for every decision that uses the number).}
+
+\textbf{Evidence.} \texttt{markTop(solidCmd, frameIdx, 0)} is recorded before
+the traversal (\texttt{MyApp.cpp:3652}); the fullscreen sky draw is recorded at
+\texttt{:3672--3677} (slots 8/9); \texttt{markBottom(solidCmd, frameIdx, 1)} is
+recorded after the shading pass (\texttt{:3694}). The readback maps slots 0/1
+to \texttt{times\_.octreeMarch} (\texttt{app/GpuProfiler.cpp:136--145}). The
+stall dump names nine intervals and starts at slot pair 3
+(\texttt{app/GpuProfiler.cpp:162--190}), so interval 0/1 is \emph{never printed};
+the labels come from an older slot map.
+
+\textbf{Measured cost.} \texttt{logs/run.log:542}:
+\texttt{[gpu] total=95.7558 ... solid=93.6008 ... octree=189.777 fps=5.17115}.
+The wall frame at 5.17\,fps is 193.4\,ms; the octree interval is 189.8\,ms and
+the sum of every other pass is 95.8\,ms. The interval is therefore the
+frame-to-frame GPU span (a TOP\_OF\_PIPE start waits for the previous queue
+work; a BOTTOM\_OF\_PIPE end waits for all writes), inflated by queue idle and
+including the sky draw. A second sample, \texttt{run.log:826}, reads
+\texttt{octree=443.282} against \texttt{solid=343.978},
+\texttt{total=499.198}. Any statement of the form ``the octree costs 190\,ms''
+is wrong by roughly a factor of two and can exceed the frame total.
+
+The slot map is also decayed: slots 6/7 (\texttt{depthPrepass}), 14/15
+(\texttt{water}) and 20/21 are reset or read but never marked by any
+\texttt{markTop}/\texttt{markBottom} call in the tree, so \texttt{depth} and
+\texttt{water} always read 0; the stall dump calls slots 20/21 ``rt'' and
+prints them as a live interval.
+
+\textbf{Fix.} (1) Split the interval: traversal in slots 0/1, shading in
+2/3, and move the sky draw out of the span. (2) Use
+\texttt{ALL\_COMMANDS} or \texttt{COLOR\_ATTACHMENT\_OUTPUT} for the start
+timestamp instead of \texttt{TOP\_OF\_PIPE}, and
+\texttt{COLOR\_ATTACHMENT\_OUTPUT} or \texttt{ALL\_COMMANDS} for the end, so
+the measurement is the pass and not the queue drain. (3) Rewrite
+\texttt{dumpStall} against the real slot map and print intervals 0/1 first.
+(4) Under DEBUG, assert that the sum of the intervals does not exceed the
+frame's wall time. Then the first-frame stall has a GPU counterpart to compare
+against.
+
+\textbf{Validation.} A scene with one known pass (e.g. solids disabled) must
+report $\le$ its wall time; the interval sum must stay within 100--110\% of
+the \texttt{[gpu]} total.
+
+\subsection{H4: Interactive Rebuilds Idle the Device}
+\label{sec:h4}
+
+\textbf{Severity: High.}
+
+\textbf{Evidence.} \texttt{MyApp::action} calls \texttt{deviceWaitIdle()}
+before starting tessellation (\texttt{MyApp.cpp:6390}, plus the remote branch
+at \texttt{:6382}); \texttt{resetSceneState} (\texttt{:6426}) idles before it
+clears the table and uploads an empty revision to all slots
+(\texttt{:6429--6437}); \texttt{prepareTabSwitch} (\texttt{:6811});
+\texttt{destroySceneView} (\texttt{:6888}); the texture-version refresh
+(\texttt{:7043}); pane resize (\texttt{:7100}). The texture-array rebuild
+(\texttt{:4858}) is the documented major-rebuild exception and is not part of
+this item.
+
+\textbf{Mechanism.} \texttt{vkDeviceWaitIdle} drains every queue and every
+in-flight frame. The table clear then walks all three slots with an empty
+table and releases their revisions. Everything after the idle starts from an
+empty GPU, so the next frame pays full pipeline warm-up and cannot overlap
+with the previous one.
+
+\textbf{Measured/estimated cost.} Not exercised in the clean run; the upper
+bound is one frame of GPU work plus the ring drain, i.e. $\approx$96\,ms plus
+the longest in-flight submission, per event (solid 93.6\,ms of 95.8\,ms in the
+recorded frame). A splitter drag can trigger the pane path repeatedly at the
+0.18\,s debounce.
+
+\textbf{Fix.} Use the existing deferred-destroy and timeline mechanisms
+instead of a device idle: the frame-slot fence wait in \texttt{drawFrame}
+already guarantees the slot is free; destroy or rebind resources after that
+wait, or with \texttt{deferDestroyUntilFence}. For the table clear, bind an
+empty revision rather than clearing all slots under idle. Keep the device idle
+for swapchain and device teardown only.
+
+\textbf{Validation.} Synchronization validation on each converted path; a
+manually triggered rebuild must not produce a frame with zero submitted work.
+
+% =====================================================================
+\section{Medium-Severity Issues}
+% =====================================================================
+
+\subsection{M1: No Timers Where the Time Is}
+
+\textbf{Severity: Medium (blocking for attribution).}
+
+\texttt{VULKAN\_SETUP\_DIAG} times boot stages only
+(\texttt{MyApp.cpp:1105--1230}); \texttt{LocalScene::loadScene} times its
+total (\texttt{LocalScene.cpp:860--886}); the forest times each stamp loop and
+its total (\texttt{MainSceneLoader.hpp:285--320}). There is no timer for
+\texttt{buildRaymarchTable}, \texttt{upload}, \texttt{generateVegetationFromRaymarchTable},
+the first-frame atlas/pipeline initialization, or the gap between the
+content-ready print and the first submitted frame. This report's 3.56\,s
+breakdown is therefore a work-count estimate, and the reviewer cannot check it
+from the log.
+
+Add scoped timers, printed once per event: per-layer BFS nodes/microseconds,
+table allocation vs memcpy vs descriptor bind, vegetation clear vs placement
+vs bucket count, first-frame init by renderer, and a \texttt{[stall]} line when
+\texttt{update()} exceeds 50\,ms. Instrumentation only.
+
+\subsection{M2: Every Rebuild Reallocates 74.6\,MB and Regrows From 32k}
+
+\textbf{Severity: Medium.}
+
+\texttt{out.nodes.reserve(std::min(maxNodes, 1u << 15))}
+(\texttt{LocalScene.cpp:549}) reserves 32{,}768 records; the table is a fresh
+local (\texttt{MyApp.cpp:5254}) and replaces the old vector by move
+(\texttt{:5261--5262}), so the previous 74.64\,MB capacity is freed after the new one
+is built. Doubling from 32k to 777k copies
+$32+64+128+256+512 = 992$k records, \textbf{95.2\,MB of memcpy} inside the
+build, and the transient peak is old table + new growth + new table
+($\approx$300\,MB). Estimate 20--60\,ms per rebuild at the recorded debug
+build, plus page faults for 74.6\,MB each time.
+
+Reserve once from the previous table size $\times 1.1$ (or the cap) and
+ping-pong two CPU tables, keeping capacity across swaps. Expected: remove the
+growth copies and most of the page-fault cost; table hash unchanged.
+
+\subsection{M3: Tiled Panes Copy the Table Per Revision}
+
+\textbf{Severity: Medium.}
+
+\texttt{updateSceneViewRenderers} makes a full
+\texttt{OctreeRaymarchTable copy = raymarchTable\_}
+(\texttt{MyApp.cpp:7070}) whenever the active table version changes, then
+hands it to the pane's own renderer (\texttt{:7071--7073}); each pane's
+\texttt{SceneViewRenderer} owns an \texttt{OctreeRaymarchRenderer}, uploads
+its own revision (\texttt{SceneViewRenderer.cpp:340--343}) and derives its own
+payload (\texttt{:401--403}). With $P$ panes that is $P \times 74.64$\,MB of
+host copy in the render loop, $P \times 74.64$\,MB of node buffers and
+$P \times 24.88$\,MB of payload; four panes are $\approx$298\,MB of copy and
+$\approx$398\,MB of VRAM per revision.
+
+Share an immutable CPU table through a reference-counted handle and, where
+the descriptor sets allow it, a single GPU revision across panes (each pane
+needs its own descriptor set, not its own buffer). At minimum copy only for
+visible panes and reuse the previous vector capacity.
+
+\subsection{M4: The Marches Are Serial and the Queues Alias Here}
+
+\textbf{Severity: Medium.}
+
+\texttt{SceneQueues::configure} aliases the solid queue unless the device
+exposes more than five parallel graphics queues, the sky queue above seven,
+the SDF queue above two (\texttt{SceneQueues.hpp:36--47}). The recorded device
+prints \texttt{solidQueue=aliased} (\texttt{logs/run.log:8}), so the terrain,
+sky, SDF, brush and vegetation submissions share one queue. Even with
+dedicated queues, the SDF volumes wait for solid depth
+(\texttt{MyApp.cpp:4065--4071}) and the solid pass waits its own previous
+frame for SSR (\texttt{:3795--3802}); only the sky equirect is independent
+(\texttt{:3466--3468}). The measured frame confirms it: solid 93.6\,ms of a
+95.8\,ms pass sum.
+
+Do not add queues to fix this. On aliased devices, collapse the async tasks
+into fewer command buffers to cut CPU submits and semaphores; log the queue
+capability once so the labels match the hardware; move the sky equirect to the
+front of the frame so it can fill the recording gap. The real overlap win is
+moving the table build off-thread (C2), not adding a queue.
+
+% =====================================================================
+\section{Low-Severity / Hygiene Issues}
+% =====================================================================
+
+\subsection{L1: The Initial Upload Flush Can Block the First Ready Frame}
+
+\texttt{MyApp.cpp:2679--2681} calls
+\texttt{sceneRenderer->streamer.uploadManager().flush()} once, on the first
+\texttt{update()}; \texttt{UploadManager::flush} loops
+\texttt{processUploads} and waits each busy staging fence
+(\texttt{vulkan/streaming/UploadManager.cpp:338--359}). In this scene the
+terrain VBO/IBO path is disabled (the raymarch owns the terrain), so the
+queues are likely empty and the flush is a no-op; no >100\,ms frame appears
+between content-ready and the table frame. It remains a latent block for any
+scene that queues jobs: the first ready frame waits for every transfer.
+
+Remove the flush for the raymarch path, or time-box it (flush only when the
+queues are non-empty and at most 2\,ms, leaving the rest asynchronous; the
+first frame can show sky).
+
+\subsection{L2: Boot \texttt{[frame]} Values Are the Acquire Timeout}
+
+\texttt{kAcquireTimeoutNs = 1'000'000'000} and \texttt{drawFrame} returns on
+\texttt{VK\_TIMEOUT} (\texttt{vulkan/core/VulkanApp.cpp:4142--4146}); the
+\texttt{[frame]} probe wraps the whole function and logs anything over 100\,ms
+(\texttt{:3998--4008}). The boot log records 988.586, 1000.72, 1000.11 and
+1000.36\,ms. These are the 1\,s swapchain timeout, not render work. Log the
+timeout separately or exclude it from the probe.
+
+% =====================================================================
+\section{Deliberately Unchanged}
+\label{sec:unchanged}
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+\item \textbf{The 96-byte node record and the shader ABI.} H2 changes where
+      the bytes live, not their layout; the payload stays 32\,B.
+\item \textbf{The 786{,}432-node constant.} H1 changes the accounting and the
+      failure mode, not the budget, and no scene content is reduced.
+\item \textbf{\texttt{minSize}, the LOD ladder and the root-doubling
+      lattice.} C1 and C2 move work; they do not change what is built.
+\item \textbf{The 108 tree instances and the 3$\times$3 archetypes.} C1 keeps
+      every spot, generation and transform.
+\item \textbf{The 4M vegetation sample cap and the 0.04 density.} C2 changes
+      \emph{when} placement runs, not how many blades exist.
+\item \textbf{The 0.4\,s debounce.} C2 changes the thread and the publish
+      point, not the delay.
+\item \textbf{The traversal/shading split.} H3 fixes its timestamps; the two
+      passes and the hit record stay.
+\item \textbf{The impostor handoff.} It is already a visibility bit with no
+      table rebuild; it is not part of the stall.
+\item \textbf{The queue role map.} M4 documents the aliasing; it does not add
+      queues.
+\item \textbf{Validation configuration.} GPU-assisted and synchronization
+      validation stay mandatory for every item above.
+\item \textbf{Texture decode, GDAL, pipeline cache and the weather model.}
+      Out of scope, as in the preceding audits.
+\end{itemize}
+
+% =====================================================================
+\section{Implementation Roadmap and Expected Deltas}
+% =====================================================================
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lp{5.2cm}p{6.2cm}@{}}
+\toprule
+\textbf{Item} & \textbf{Change} & \textbf{Est.\ effect} \\
+\midrule
+C1 & Nine forest units on a fixed pool, per-layer content unchanged &
+     forest 45.7 $\rightarrow$ 9--11\,s; load 55.3 $\rightarrow$ 19--25\,s \\
+C2 & Worker build + deferred publish; vegetation on the same worker &
+     first-frame excess 3.45\,s $\rightarrow$ $\le$0.2\,s; brush stall
+     seconds $\rightarrow$ $\le$200\,ms, +1 frame \\
+H4 & Replace device idles with fence-scoped destroys/rebinds &
+     $\approx$96\,ms + ring drain removed per event \\
+H1 & Per-layer budget, uniform pruning, loud failure &
+     no perf; prevents whole-layer loss at 98.9\% \\
+M1 & Per-phase timers for build/upload/vegetation/first frame &
+     attribution; makes every other delta measurable \\
+H2 & Device-local node/root + staging upload; keep a host shadow &
+     memcpy off the render thread; march reads device-local \\
+M2 & Reserve from the previous size; ping-pong CPU tables &
+     $-$95\,MB growth copies, $-$300\,MB transient peak per rebuild \\
+H3 & Split traversal/shading intervals; real stall slot map &
+     measurement only; makes the march cost defensible \\
+M3 & Share the table across panes; one GPU revision per version &
+     $-$74.6\,MB host copy and $-$99.5\,MB VRAM per pane \\
+M4 & Collapse async submits when queues alias; log the capability &
+     CPU submit/semaphore overhead only \\
+L1 & Remove or time-box the initial upload flush &
+     removes a latent first-frame block \\
+L2 & Label the acquire timeout separately &
+     removes 1\,s phantom stalls from the log \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+C1 and C2 are the two items that change the felt experience: one shortens the
+wait for content, the other shortens the stall when content changes. H1 and H2
+are the correctness and bandwidth items; H1 is cheap and should not wait,
+because the scene is already at 98.9\% of a hard cap. H4 is a small diff with
+a known bound. M1 is listed early in execution because every other number in
+this table is currently an estimate; the timers turn them into measurements.
+Nothing in the roadmap changes a node value, a table byte, the scene content or
+a rendered pixel; the gate in Section~\ref{sec:gate} is the contract.
+
+% =====================================================================
+% Keep the final score section on one page and in source order: the rubric
+% table is set as a non-float so it cannot be flushed above its heading.
+\clearpage
+\section{Overall Score}
+\label{sec:score}
+% =====================================================================
+
+\subsection{Rubric (This Audit's Scope)}
+
+\begin{center}
+\small
+\begin{tabular}{@{}lcp{7.4cm}@{}}
+\toprule
+\textbf{Category} & \textbf{Wt.} & \textbf{Score and justification} \\
+\midrule
+Octree population & 30\% & \textbf{3.5} --- the GPU-resident march and the
+table format are good; the forest is 82.5\% of the load and is stamped
+serially on nine independent layers. \\
+Table build, upload and publish & 25\% & \textbf{3.5} --- the BFS is exact and
+the shader payload is derived once per revision; the table is 98.9\% full,
+rebuilt in full per revision, and copied through a host-visible buffer. \\
+Render-loop stall avoidance & 25\% & \textbf{3.0} --- a 32$\times$ first frame,
+a synchronous rebuild inside \texttt{drawFrame} for brush, and device idles on
+interactive paths. \\
+Instrumentation and evidence & 20\% & \textbf{3.5} --- setup-diag,
+per-generation forest timers and GPU intervals exist; there is no timer for
+the build, upload or vegetation, and the \texttt{octree} interval is
+misleading. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Overall: 3.4/10 Scope, 5.4/10 Combined}
+
+\begin{equation}
+0.30(3.5) + 0.25(3.5) + 0.25(3.0) + 0.20(3.5) = \mathbf{3.4}
+\end{equation}
+
+The preceding setup audit scored the combined engine 5.8/10. This scope is
+runtime behaviour and deserves more than the 10\% setup weight, so it is folded
+in at 15\%:
+
+\begin{equation}
+0.85(5.8) + 0.15(3.4) = \mathbf{5.4}
+\end{equation}
+
+The octree design is not the problem. A single flattened table that the march
+reads directly, with the payload derived once per revision and the impostors
+reduced to a visibility bit, is the right architecture for a meshless terrain.
+The cost is in the seams: the population loop never learned that its nine
+layers are independent, the revision path never learned that it can run on
+another thread, and the table has no capacity margin. Those are three
+localized changes (C1, C2, H1), not a redesign. The score reflects the
+measured cost today, not the distance to a good design.
+
+\appendix
+
+% =====================================================================
+\section{Measurement Commands}
+% =====================================================================
+
+All commands run from \texttt{bin/}; the binary resolves textures, shaders and
+scenes relative to the working directory. Capture outside the repository so
+the repository logs stay untouched.
+
+\begin{verbatim}
+cd bin
+VULKAN_SETUP_DIAG=1 VULKAN_REMOTE=off VULKAN_GENERATE_SCENE=main \
+  VULKAN_BENCH_EXIT_AFTER=8 ./app    # clean recording used here
+\end{verbatim}
+
+\texttt{VULKAN\_SETUP\_DIAG=1} prints the boot stages;
+\texttt{VULKAN\_GENERATE\_SCENE=main} builds the procedural Main scene;
+\texttt{VULKAN\_BENCH\_EXIT\_AFTER=8} waits for content-ready, counts eight
+ready frames and exits. The run is $\approx$70\,s on an idle host and
+$\approx$76\,s when the host is also compiling. Validation can be enabled with
+\texttt{VULKAN\_GPU\_ASSISTED=1} for the A/B of any item.
+
+The recorded lines used in this report, in order:
+\begin{verbatim}
+LocalScene::loadScene() layers=12
+trees: 108 instances across 3 families x 3 generations
+<unit>: 12 instances, <n> source nodes, ... stamped in <s> s   (x9)
+trees: baked and stamped in 45.6644 s
+LocalScene::loadScene Ok! 55.348560s
+[LocalScene] SDF raymarch table: 777530 nodes across 11 terrain layer(s);
+  surfaceSeen=777519 pruned=0 solidChildren=222623 emptyChildren=486672
+  maxDepth=13 infCornerNodes=47
+[OctreeRaymarchRenderer] revision 1 shared: 777530 nodes, 11 roots,
+  1 pool entries
+[veg] raymarch placement: samples=404179 chunks=112 grassPatches=14777
+  sampledPatches=14777 queued=112
+[frame] 3561.86 ms
+[frame] 111.315 ms
+\end{verbatim}
+
+The GPU interval sample is from the previous recording
+(\texttt{logs/run.log:542}):
+\begin{verbatim}
+[gpu] total=95.7558 depth=0 sky=0.21612 solid=93.6008 veg=0.00728
+  water=0 sdf=0.00656 octree=189.777 post=0.9222 imgui=1.00288 fps=5.17115
+\end{verbatim}
+
+% =====================================================================
+\section{Profiler Slot Map}
+% =====================================================================
+
+\texttt{GpuProfiler} owns 24 timestamp queries per frame in three frames in
+flight (\texttt{app/GpuProfiler.hpp:16--17}) and an interval is a pair of
+queries (start at $2i$, end at $2i+1$). The table lists what each pair is
+actually written by, and whether the readback or stall dump uses it.
+
+\begin{center}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Slots} & \textbf{Writer} & \textbf{Field} & \textbf{Status} \\
+\midrule
+0/1 & \texttt{MyApp.cpp:3652}, \texttt{:3694} & \texttt{octreeMarch} & traversal + sky + shading; mislabeled \\
+2/3 & none & --- & never written \\
+4/5 & none & --- & never written \\
+6/7 & none & \texttt{depthPrepass} & never written; always 0 \\
+8/9 & \texttt{MyApp.cpp:3672}, \texttt{:3677} & \texttt{sky} & fullscreen sky draw only \\
+10/11 & \texttt{MyApp.cpp:3679}, \texttt{:3720} & \texttt{solidDraw} & shading + impostors + droplets + debug \\
+12/13 & \texttt{MyApp.cpp:3900}, \texttt{:3950} & \texttt{vegetation} & vegetation buffer \\
+14/15 & none & \texttt{water} & never written; always 0 \\
+16/17 & \texttt{MyApp.cpp:4730}, \texttt{:4781} & \texttt{postProcess} & composite/post \\
+18/19 & \texttt{MyApp.cpp:4823}, \texttt{:4832} & \texttt{imgui} & ImGui \\
+20/21 & none & --- & stall dump calls it ``rt'' \\
+22/23 & \texttt{MyApp.cpp:4060}, \texttt{:4063} & \texttt{sdf} & generic SDF volumes \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The stall dump (\texttt{app/GpuProfiler.cpp:162--192}) prints pairs 3--11 with
+the names \texttt{depth}, \texttt{sky}, \texttt{solid}, \texttt{veg},
+\texttt{water}, \texttt{post}, \texttt{imgui}, \texttt{rt}, \texttt{sdf}. That
+is the old layout: it never prints 0/1 (the \texttt{octree} interval) and it
+prints three pairs that no code writes. H3 fixes both.
+
+\end{document}

@@ -25,8 +25,8 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `atmosphere.tex` | Fog, aerial perspective, Rayleigh/Mie scattering and cloud-shadow transmittance report. |
 | `parallel_setup.tex` | Startup parallelism and the sequential bring-up path. |
 | `dead_code_01.tex`, `dead_code_02.tex` | Linker-level dead-code audits at two commits. |
-| `perf_report_15.tex`, `perf_report_17.tex` … `perf_report_29.tex` | Performance audit series covering raster, ray tracing, water, vegetation, textures, post-processing, SDF marching, startup and more. |
-| `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `perf_report_19/29`, `hydraulic-erosion`); ignored build artifacts. |
+| `performance.tex` | Performance audit of octree population and render-loop stalls: serial forest stamping, raymarch-table build/upload at the 786k node cap, parallel ray marches and device waits. |
+| `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `performance`, `hydraulic-erosion`); ignored build artifacts. |
 | `*.aux`, `*.log`, `*.out`, `*.toc` | LaTeX intermediates from local report builds; ignored. |
 | `pass_dependency_chart.svg` | Chart of per-frame render pass parallelism and dependencies. |
 | `parts/` | Chapter sources included by `gpu_octree_meshing.tex` (see `parts/README.md`). |
