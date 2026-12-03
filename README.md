@@ -34,8 +34,8 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
   sized orbiting moon with real lunar maps and one Weather panel with Light,
   Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind, Wind Trails and
   Snow tabs.
-- **Editor theme** — default futuristic navy/cyan ImGui style with a lossless
-  switch back to the classic ImGui dark theme.
+- **Editor theme** — default futuristic navy/cyan ImGui style set in Rajdhani,
+  with a lossless switch back to the classic ImGui dark theme and stock font.
 - **Vegetation** — bladed grass, Fibonacci-captured impostors and procedural
   trees with baked impostor atlases.
 - **Editor and tools** — ImGui panels (release builds), Blender export,
