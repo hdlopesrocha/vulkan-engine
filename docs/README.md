@@ -26,6 +26,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `parallel_setup.tex` | Startup parallelism and the sequential bring-up path. |
 | `dead_code_01.tex`, `dead_code_02.tex` | Linker-level dead-code audits at two commits. |
 | `performance.tex` | Performance audit of octree population and render-loop stalls: serial forest stamping, raymarch-table build/upload at the 786k node cap, parallel ray marches and device waits. |
+| `performance.md` | Reusable `performance.tex` template, evidence rules and the phased remediation plan for every issue in the current audit. |
 | `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `performance`, `hydraulic-erosion`); ignored build artifacts. |
 | `*.aux`, `*.log`, `*.out`, `*.toc` | LaTeX intermediates from local report builds; ignored. |
 | `pass_dependency_chart.svg` | Chart of per-frame render pass parallelism and dependencies. |
