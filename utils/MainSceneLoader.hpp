@@ -271,7 +271,8 @@ public:
                     treeImpostors_[assetIndex] = treeimpostor::bake(
                         treeHandler, spots, worldHeight,
                         static_cast<uint32_t>(treeSettings.seed) *
-                            2654435761u);
+                            2654435761u,
+                        treebiome::trunkBarkColor(familyId));
                     if (!treeImpostors_[assetIndex]) {
                         std::cout << "\t\t"
                                   << treebiome::layerName(familyId, generation)
@@ -303,7 +304,8 @@ public:
                                                  0.0f, 0.0f);
                         treeHandler.applyToOctree(
                             *treeLayerPtr, treeUpdateHandler, treeDeleteHandler,
-                            treeModel, /*materialIndex=*/11, simplifier);
+                            treeModel, treebiome::trunkMaterial(familyId),
+                            simplifier);
                     }
                     const double stampSeconds =
                         std::chrono::duration<double>(

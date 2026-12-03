@@ -45,13 +45,21 @@ textures/
 
 ## Layer model and material selection
 
-- `utils/SceneMaterialTable.cpp` lists the 26 source packs in
+- `utils/SceneMaterialTable.cpp` lists the 35 source packs in
   `sceneTextureTriples()`; the vector position is both the texture-array layer
-  (0–25) and the default material index.
-- The arrays are allocated with 40 layers: 26 source packs, 12 generated
-  TextureMixer blend layers (26–37), one editable paint layer (38) and one
-  spare (39). `sceneMixerDescs()` names the source pairs blended into the
-  generated layers.
+  (0–34) and the default material index. New packs are appended, never
+  inserted, so the terrain biome indices and the stable `kSceneLayerBark*`
+  constants in `utils/SceneMaterialTable.hpp` do not move.
+- The arrays are allocated with 49 layers: 35 source packs, 12 generated
+  TextureMixer blend layers (35–46), one editable paint layer (47) and one
+  spare (48). `sceneMixerDescs()` names the source pairs blended into the
+  generated layers. The app material list adds the video/demo slots and the
+  secondary-SDF pattern materials after the loaded source/mixer layers; both
+  ranges derive from `loadedTextureLayers`, so a future import cannot make
+  them overlap the mixers.
+- The main scene's tree families sample the imported bark packs: cork oak uses
+  `Bark_006_Grey` (layer 30), eucalyptus `Bark_005` (layer 28) and pine
+  `Bark_Pine_003` (layer 31) through `treebiome::trunkMaterial()`.
 - The five arrays are bound to the scene descriptor set at bindings 1
   (albedo), 2 (normal), 3 (height/bump), 12 (roughness) and 13 (AO).
 - A vertex stores a brush/material index. The per-brush image source table
@@ -106,6 +114,15 @@ Layers follow the order in `sceneTextureTriples()`.
 | `Terracotta_Floor_Tiles_005` | 23 | Red terracotta floor tiles |
 | `Rough_rock_018` | 24 | Pale tan rough rock |
 | `Rough_rock_001` | 25 | Grey rough rock |
+| `Bark_003` | 26 | Weathered grey-green bark with moss |
+| `Bark_004` | 27 | Pale brown fibrous bark |
+| `Bark_005` | 28 | Red peeling eucalyptus bark |
+| `Bark_006` | 29 | Brown fissured oak bark with moss |
+| `Bark_006_Grey` | 30 | Grey cork-oak bark |
+| `Bark_Pine_003` | 31 | Pine bark with layered plates |
+| `Wood_015` | 32 | Weathered grey-brown wood |
+| `Bark_Pine_002` | 33 | Red-brown scaly pine bark |
+| `Bark_Pine_001` | 34 | Grey flaky pine bark |
 | `grid` | — | Debug checker texture, not a material |
 | `sky` | — | Equirectangular Milky Way panorama, not a material |
 

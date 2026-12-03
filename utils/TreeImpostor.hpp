@@ -73,6 +73,8 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
 std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
                                     const std::vector<Spot>& spots,
                                     float worldHeight,
-                                    uint32_t seed);
+                                    uint32_t seed,
+                                    const glm::vec3& barkColor =
+                                        glm::vec3(0.30f, 0.21f, 0.13f));
 
 } // namespace treeimpostor

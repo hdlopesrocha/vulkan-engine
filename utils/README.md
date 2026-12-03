@@ -24,7 +24,7 @@ paths need.
 | `PatternTestLoader.hpp`, `BlendTestLoader.hpp`, `DisplacementTestLoader.hpp` | Focused deterministic test scenes for pattern displacement, smooth blending and true displacement without the full catalogue build. |
 | `BlenderExport.hpp/.cpp` | Offline `.glb`/`.blend` export of the tessellated octree, including materials, grass, water and SDF effect proxies. |
 | `Layer.hpp`, `LayerImpostor.hpp`, `LayerRendererType.hpp` | One scene layer (octree + renderer kind + enabled/impostor gates) and the CPU billboard atlas/instances attached to it. |
-| `SceneMaterialTable.hpp/.cpp`, `SceneTextureTriple.hpp`, `SceneMixerDesc.hpp` | Built-in 26 texture triples, 12 generated mixer layers and the default `MaterialProperties` table shared with the headless paths. |
+| `SceneMaterialTable.hpp/.cpp`, `SceneTextureTriple.hpp`, `SceneMixerDesc.hpp` | Built-in 35 texture triples, 12 generated mixer layers, stable `kSceneLayerBark*` indices and the default `MaterialProperties` table shared with the headless paths. |
 | `TreeBiomeCatalog.hpp`, `TreeImpostor.hpp/.cpp` | Three tree families x three generations: biome gates/placement profiles and CPU baking/placement of their 8x2-view billboard atlases. |
 | `GltfWriter.hpp/.cpp` | Minimal self-contained glTF 2.0 binary writer: aligned buffer views, triangle/point primitives, embedded images, PBR materials and float custom attributes. |
 | `WsClient.hpp/.cpp`, `WsSha1.hpp` | Blocking masked WebSocket client with fragmentation, ping/pong and gzip payloads; shared RFC 6455 SHA-1/Base64 handshake helper. |

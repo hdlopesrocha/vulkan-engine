@@ -263,6 +263,7 @@ Static whole-file loader.
 | `LayerRendererType` | `LayerRendererType.hpp` | `Solid = 0`, `Water = 1`, `Video = 2` | Selects the GPU pipeline a layer's chunks are published into. |
 | `SceneTextureTriple` | `SceneTextureTriple.hpp` | `std::string albedo`, `normal`, `height`, `rough`, `ao` | One source texture set in fixed layer order. |
 | `SceneMixerDesc` | `SceneMixerDesc.hpp` | `uint32_t target = 0`, `primary = 0`, `secondary = 0`; `float perlinScale = 8.0f`, `perlinOctaves = 4.0f`, `perlinPersistence = 0.5f`, `perlinLacunarity = 2.0f`, `perlinBrightness = 0.0f`, `perlinContrast = 5.0f`; `uint32_t perlinSeed = 12345`; `float perlinTime = 0.0f` | One generated `TextureMixer` layer. |
+| `kSceneLayerBark*` constants | `SceneMaterialTable.hpp` | `kSceneLayerBark005 = 28`, `kSceneLayerBark006 = 29`, `kSceneLayerBark006Grey = 30`, `kSceneLayerBarkPine003 = 31`; also `kSceneVideoMaterialCount = 4`, `kSceneExtraMaterialCount = 5` | Stable appended bark layers plus the app-only material slot counts. |
 | `RemoteScene::Endpoint` | `RemoteScene.hpp` | `std::string host = "127.0.0.1"`; `uint16_t port = 8080` | Server address. |
 | `BrushControlMode` | `BrushControlMode.hpp` | `TRANSLATE`, `AIM`, `SCALE`, `TEXTURE`, `ATTRIBUTE`, `COLOR`, `MODE_COUNT` | Shared brush control mode. |
 | `BrushPaintMode` | `BrushPaintMode.hpp` | `ADD`, `REMOVE`, `PAINT`, `MODE_COUNT` | Shared brush paint mode. |
@@ -287,10 +288,11 @@ Static whole-file loader.
 
 ## Free functions
 
-- `std::vector<SceneTextureTriple> sceneTextureTriples()` — the 26 hard-coded texture triples in layer order.
+- `std::vector<SceneTextureTriple> sceneTextureTriples()` — the 35 hard-coded texture triples in layer order (new packs append; existing layer indices stay stable).
 - `std::vector<SceneMixerDesc> sceneMixerDescs()` — the twelve generated blend layers; targets continue after the source triples.
+- `size_t scenePatternMaterialBase()` — first secondary-SDF pattern material for the full app material list (source triples + mixers + paint margin + `kSceneExtraMaterialCount`); content that paints catalogue patterns must use it instead of a literal.
 - `uint64_t sceneGrassBrushMask()` — bit `i` set means material `i` seeds grass-blade placement; material indices must stay below 64.
-- `std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount)` — default material properties for `materialCount` layers.
+- `std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount, size_t patternMaterialBase = 0)` — default material properties for `materialCount` layers; `patternMaterialBase` configures the pattern block, and 0 skips it for export tables without the app-only extra materials.
 - `SceneCameraPose makeSceneCameraPose(const glm::vec3& position, float yawDeg, float pitchDeg, float rollDeg = 0.0f)` — builds a valid pose with `R = yaw * pitch * roll`.
 - `bool grass::isGrassMaterial(uint64_t mask, int brush)` — true when the brush material is in the grass mask.
 - `uint32_t grass::xorshift32(uint32_t& state)` — deterministic PRNG step.
@@ -312,9 +314,11 @@ Static whole-file loader.
 - `bool treebiome::allowsMaterial(const PlacementProfile& profile, int material)` — biome membership test.
 - `float treebiome::materialBias(const PlacementProfile& profile, int material)` — placement bias for a material.
 - `float treebiome::worldHeight(Family family, size_t generation)` — young/mature/old world height in metres.
+- `int treebiome::trunkMaterial(Family family)` — scene texture-array layer painted on a family's branch capsules (`Bark_006_Grey`, `Bark_005` and `Bark_Pine_003` for cork, eucalyptus and pine; `Bark_006` for the fallback).
+- `glm::vec3 treebiome::trunkBarkColor(Family family)` — average albedo of the assigned bark color map, used to tint baked billboard trunks.
 - `tree::TreeParameters treebiome::parameters(Family family, size_t generation)` — forest-LOD parameters for one family/generation asset.
 - `treeimpostor::ForestLayout treeimpostor::findBiomeForests(const HeightMap& heightMap, const BoundingBox& mapBox, size_t treesPerFamily)` — deterministic forest placement for all three families.
-- `std::shared_ptr<LayerImpostor> treeimpostor::bake(const tree::TreeHandler& handler, const std::vector<Spot>& spots, float worldHeight, uint32_t seed)` — rasterizes the generated tree into a view atlas; null when the handler produced no geometry.
+- `std::shared_ptr<LayerImpostor> treeimpostor::bake(const tree::TreeHandler& handler, const std::vector<Spot>& spots, float worldHeight, uint32_t seed, const glm::vec3& barkColor = glm::vec3(0.30f, 0.21f, 0.13f))` — rasterizes the generated tree into a view atlas, tinting branch pixels with `barkColor`; null when the handler produced no geometry.
 - `std::string wssha1::base64Encode(const uint8_t* data, size_t len)` — Base64 encoder.
 - `std::string wssha1::wsAcceptKey(const std::string& clientKey)` — RFC 6455 accept key for a client `Sec-WebSocket-Key`.
 - `bool isTreeShape(TestShape shape)` — true for the `GeneratedTree`, paper and cork-oak shape entries.

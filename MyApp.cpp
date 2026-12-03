@@ -876,18 +876,24 @@ public:
         // material: video materials sample the video array through textureIndex
         // instead of a material texture layer, so they need no layer in the five
         // material arrays. MainSceneLoader's cubes paint with these slots.
-        const size_t kVideoMaterialCount = 4;
-        const size_t kExtraMaterialCount = kVideoMaterialCount + 1;
-        // Twelve dedicated secondary-SDF pattern materials (two scale
+        const size_t kVideoMaterialCount = kSceneVideoMaterialCount;
+        const size_t kExtraMaterialCount = kSceneExtraMaterialCount;
+        // Thirteen dedicated secondary-SDF pattern materials (two scale
         // patterns, Perlin, Voronoi, five Platonic solids and the shared
-        // sphere/cone/cylinder primitives) for the catalogue/test scenes. They
-        // are real Texture materials whose brush-map entry points them at a
-        // valid base layer.
+        // sphere/cone/cylinder/stellated primitives) for the catalogue/test
+        // scenes. They are real Texture materials whose brush-map entry points
+        // them at a valid base layer.
         const size_t kPatternMaterialCount = secondary_sdf::kCount - 1;
         size_t materialCount = static_cast<size_t>(loadedTextureLayers) + 1 +
                                kExtraMaterialCount + kPatternMaterialCount;
+        // Pattern slots follow the loaded source/mixer layers, the editable
+        // paint layer and the app-only extra materials. Deriving the base from
+        // the loaded count keeps the range intact when a texture import adds
+        // layers (a literal base would slide into the mixer range).
+        patternMaterialBase_ = static_cast<size_t>(loadedTextureLayers) + 1 +
+                               kExtraMaterialCount;
         // Same per-layer overrides the Blender exporter publishes.
-        materials = sceneMaterialProperties(materialCount);
+        materials = sceneMaterialProperties(materialCount, patternMaterialBase_);
         // Headless pattern A/B (used by the secondary-SDF validation scene):
         // override the two pattern materials' displacement/repeat/intensity
         // without touching the authored defaults.
@@ -1038,7 +1044,6 @@ public:
         }
 
         // Allocate GPU-side material storage via MaterialManager
-        patternMaterialBase_ = materialCount - kPatternMaterialCount;
         materialManager.allocate(materialCount, this);
         for (size_t i = 0; i < materialCount; ++i) materialManager.update(i, materials[i], this);
         sceneMaterials_ = std::make_unique<scene::SceneMaterialController>(
@@ -1059,7 +1064,7 @@ public:
             brushMap[i] = BrushImage{ImageType::Image, static_cast<uint32_t>(i)};
         // Pattern materials use a valid rock layer for albedo/normal quality;
         // their displacement source is the secondary SDF, not that layer.
-        for (size_t i = materialCount - kPatternMaterialCount; i < materialCount; ++i)
+        for (size_t i = patternMaterialBase_; i < materialCount; ++i)
             brushMap[i] = BrushImage{ImageType::Image, 7u};
         const size_t imageCount = textureTriples_.size();  // base image layers
         for (size_t k = 0; k < mixerParams.size(); ++k) {

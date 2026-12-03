@@ -10,7 +10,9 @@ namespace landbrush {
 namespace {
 
 // Palette / mixer indices (mirror SceneMaterialTable.cpp and LandBrush.glsl).
-constexpr int kSourceCount = 26;
+// New material packs are appended after the original 26, so the generated
+// mixer layers start at the current source-pack count.
+constexpr int kSourceCount = 35;
 constexpr int kMixerFirst = kSourceCount;
 
 constexpr int kGrassMixSand = kMixerFirst + 0;

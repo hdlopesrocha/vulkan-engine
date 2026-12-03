@@ -5,6 +5,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include "Scene.hpp"
+#include "SceneMaterialTable.hpp"
 #include "TestShape.hpp"
 #include "../space/Octree.hpp"
 
@@ -316,11 +317,13 @@ public:
 
                 Transformation trailModel(objectSize * 0.5f, center, 0.0f, 0.0f, 0.0f);
                 SphereDistanceFunction trail(trailModel, static_cast<float>(tileSize));
-                // Dedicated pattern materials 44..52 are configured in the
+                // Dedicated pattern materials (the first thirteen slots after
+                // the app-only video/demo materials) are configured in the
                 // shared scene material table. Every pattern, including the
                 // animated Voronoi cells, is evaluated live on the GPU; the
                 // octree stores only the base swept sphere.
-                const int patternMaterial = 44 + patternIndex;
+                const int patternMaterial =
+                    static_cast<int>(scenePatternMaterialBase()) + patternIndex;
                 opaqueLayer.apply(AddSignedDistanceOperation(), trail,
                                   SimpleBrush(patternMaterial), TriplanarMappingPainter(),
                                   static_cast<float>(tileSize), simplifier,
@@ -489,7 +492,7 @@ public:
                 Transformation treeModel(objectSize * 0.5f, treeRoot, 0, 0, 0);
                 handler.applyToOctree(opaqueLayer, opaqueUpdateHandler,
                                       opaqueDeleteHandler, treeModel,
-                                      /*materialIndex=*/11, simplifier);
+                                      kSceneLayerBark006, simplifier);
                 std::cout << "\t\tseed " << params.seed << ": "
                           << handler.stats.nodes << " nodes, "
                           << handler.stats.segments << " segments, "

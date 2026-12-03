@@ -32,7 +32,25 @@ std::vector<SceneTextureTriple> sceneTextureTriples() {
         { "textures/Terracotta_Floor_Tiles_005/COLOR.jpg", "textures/Terracotta_Floor_Tiles_005/NORMAL.jpg", "textures/Terracotta_Floor_Tiles_005/HEIGHT.jpg", "textures/Terracotta_Floor_Tiles_005/ROUGH.jpg", "textures/Terracotta_Floor_Tiles_005/OCC.jpg" },
         { "textures/Rough_rock_018/COLOR.jpg", "textures/Rough_rock_018/NORMAL.jpg", "textures/Rough_rock_018/HEIGHT.jpg", "textures/Rough_rock_018/ROUGH.jpg", "textures/Rough_rock_018/OCC.jpg" },
         { "textures/Rough_rock_001/COLOR.jpg", "textures/Rough_rock_001/NORMAL.jpg", "textures/Rough_rock_001/HEIGHT.jpg", "textures/Rough_rock_001/ROUGH.jpg", "textures/Rough_rock_001/OCC.jpg" },
+        // Bark imports. Existing layer indices (terrain biomes, mixers, tree
+        // test objects) are part of the scene contract, so new packs append.
+        { "textures/Bark_003/COLOR.jpg", "textures/Bark_003/NORMAL.jpg", "textures/Bark_003/HEIGHT.jpg", "textures/Bark_003/ROUGH.jpg", "textures/Bark_003/OCC.jpg" },
+        { "textures/Bark_004/COLOR.jpg", "textures/Bark_004/NORMAL.jpg", "textures/Bark_004/HEIGHT.jpg", "textures/Bark_004/ROUGH.jpg", "textures/Bark_004/OCC.jpg" },
+        { "textures/Bark_005/COLOR.jpg", "textures/Bark_005/NORMAL.jpg", "textures/Bark_005/HEIGHT.jpg", "textures/Bark_005/ROUGH.jpg", "textures/Bark_005/OCC.jpg" },
+        { "textures/Bark_006/COLOR.jpg", "textures/Bark_006/NORMAL.jpg", "textures/Bark_006/HEIGHT.jpg", "textures/Bark_006/ROUGH.jpg", "textures/Bark_006/OCC.jpg" },
+        { "textures/Bark_006_Grey/COLOR.jpg", "textures/Bark_006_Grey/NORMAL.jpg", "textures/Bark_006_Grey/HEIGHT.jpg", "textures/Bark_006_Grey/ROUGH.jpg", "textures/Bark_006_Grey/OCC.jpg" },
+        { "textures/Bark_Pine_003/COLOR.jpg", "textures/Bark_Pine_003/NORMAL.jpg", "textures/Bark_Pine_003/HEIGHT.jpg", "textures/Bark_Pine_003/ROUGH.jpg", "textures/Bark_Pine_003/OCC.jpg" },
+        { "textures/Wood_015/COLOR.jpg", "textures/Wood_015/NORMAL.jpg", "textures/Wood_015/HEIGHT.jpg", "textures/Wood_015/ROUGH.jpg", "textures/Wood_015/OCC.jpg" },
+        { "textures/Bark_Pine_002/COLOR.jpg", "textures/Bark_Pine_002/NORMAL.jpg", "textures/Bark_Pine_002/HEIGHT.jpg", "textures/Bark_Pine_002/ROUGH.jpg", "textures/Bark_Pine_002/OCC.jpg" },
+        { "textures/Bark_Pine_001/COLOR.jpg", "textures/Bark_Pine_001/NORMAL.jpg", "textures/Bark_Pine_001/HEIGHT.jpg", "textures/Bark_Pine_001/ROUGH.jpg", "textures/Bark_Pine_001/OCC.jpg" },
     };
+}
+
+size_t scenePatternMaterialBase() {
+    // Source + generated mixers, then the editable paint layer, the spare and
+    // the app-only video/demo slots. Mirrors MyApp::setupTexturesFinish().
+    return sceneTextureTriples().size() + kSceneMixerCount + 1 +
+           kSceneExtraMaterialCount;
 }
 
 std::vector<SceneMixerDesc> sceneMixerDescs() {
@@ -99,7 +117,8 @@ uint64_t sceneGrassBrushMask() {
     return mask;
 }
 
-std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount) {
+std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount,
+                                                       size_t patternMaterialBase) {
     std::vector<MaterialProperties> materials(materialCount, MaterialProperties{});
 
     // Table-driven overrides: every entry shares the same mapping/invert
@@ -142,8 +161,11 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount) {
     // GPU-only secondary SDF patterns for the swept directional sphere test
     // objects. The primary SDF and its material index are stored in the octree;
     // these scale patterns are re-evaluated by the raymarcher every frame.
-    {
-        auto setPattern = [&](size_t index, int type, const char* label) {
+    // The block is skipped for export tables that do not allocate the app-only
+    // video/pattern materials (patternMaterialBase == 0).
+    if (patternMaterialBase > 0) {
+        auto setPattern = [&](size_t offset, int type, const char* label) {
+            const size_t index = patternMaterialBase + offset;
             if (index >= materials.size()) return;
             MaterialProperties& mat = materials[index];
             mat.displacementPattern = type;
@@ -175,19 +197,19 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount) {
                       << " secondary SDF: " << label
                       << " (intersection)" << std::endl;
         };
-        setPattern(44u, secondary_sdf::kTriangles, "triangular scales");
-        setPattern(45u, secondary_sdf::kHexagons, "hexagonal scales");
-        setPattern(46u, secondary_sdf::kPerlin, "perlin noise");
-        setPattern(47u, secondary_sdf::kVoronoi, "voronoi cells");
-        setPattern(48u, secondary_sdf::kTetrahedron, "tetrahedron");
-        setPattern(49u, secondary_sdf::kCube, "cube");
-        setPattern(50u, secondary_sdf::kOctahedron, "octahedron");
-        setPattern(51u, secondary_sdf::kDodecahedron, "dodecahedron");
-        setPattern(52u, secondary_sdf::kIcosahedron, "icosahedron");
-        setPattern(53u, secondary_sdf::kSphere, "sphere");
-        setPattern(54u, secondary_sdf::kCone, "cone");
-        setPattern(55u, secondary_sdf::kCylinder, "cylinder");
-        setPattern(56u, secondary_sdf::kStarIcosahedron,
+        setPattern( 0u, secondary_sdf::kTriangles, "triangular scales");
+        setPattern( 1u, secondary_sdf::kHexagons, "hexagonal scales");
+        setPattern( 2u, secondary_sdf::kPerlin, "perlin noise");
+        setPattern( 3u, secondary_sdf::kVoronoi, "voronoi cells");
+        setPattern( 4u, secondary_sdf::kTetrahedron, "tetrahedron");
+        setPattern( 5u, secondary_sdf::kCube, "cube");
+        setPattern( 6u, secondary_sdf::kOctahedron, "octahedron");
+        setPattern( 7u, secondary_sdf::kDodecahedron, "dodecahedron");
+        setPattern( 8u, secondary_sdf::kIcosahedron, "icosahedron");
+        setPattern( 9u, secondary_sdf::kSphere, "sphere");
+        setPattern(10u, secondary_sdf::kCone, "cone");
+        setPattern(11u, secondary_sdf::kCylinder, "cylinder");
+        setPattern(12u, secondary_sdf::kStarIcosahedron,
                    "stellated icosahedron");
     }
 

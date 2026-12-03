@@ -503,7 +503,8 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
 std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
                                     const std::vector<Spot>& spots,
                                     float worldHeight,
-                                    uint32_t seed) {
+                                    uint32_t seed,
+                                    const glm::vec3& barkColor) {
     const auto segments = handler.segments();
     const auto& foliage = handler.generator.foliage;
     if (segments.empty() && foliage.empty()) return nullptr;
@@ -541,8 +542,6 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
     const int tile = static_cast<int>(LayerImpostor::kTileSize);
     const float fitExtent = std::max(canonicalHeight, canonicalWidth);
     const float pxPerUnit = static_cast<float>(tile) * 0.78f / std::max(0.01f, fitExtent);
-
-    const glm::vec3 barkColor(0.30f, 0.21f, 0.13f);
 
     std::vector<uint8_t> cell(static_cast<size_t>(tile) * tile * 4u);
     std::vector<float> depth(static_cast<size_t>(tile) * tile);

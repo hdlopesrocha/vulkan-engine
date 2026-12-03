@@ -23,12 +23,31 @@
 constexpr uint32_t kSceneMixerCount = 12;
 constexpr uint32_t kScenePaintMargin = 2;  // editable placeholder + spare
 
-// The 26 hard-coded texture triples, in layer order (index = vector position).
+// Extra material slots the app appends after the editable paint layer: four
+// video materials plus one demo material. The secondary-SDF pattern materials
+// follow them, so both ranges must stay outside the source/mixer layers.
+constexpr uint32_t kSceneVideoMaterialCount = 4;
+constexpr uint32_t kSceneExtraMaterialCount = kSceneVideoMaterialCount + 1;
+
+// Stable source-pack layers used by scene content. New packs are appended to
+// sceneTextureTriples(), never inserted, so these indices stay valid.
+inline constexpr int kSceneLayerBark005 = 28;      // textures/Bark_005
+inline constexpr int kSceneLayerBark006 = 29;      // textures/Bark_006
+inline constexpr int kSceneLayerBark006Grey = 30;  // textures/Bark_006_Grey
+inline constexpr int kSceneLayerBarkPine003 = 31;  // textures/Bark_Pine_003
+
+// The 35 hard-coded texture triples, in layer order (index = vector position).
 std::vector<SceneTextureTriple> sceneTextureTriples();
 
 // The twelve generated blend layers; targets continue after the source
 // triples.
 std::vector<SceneMixerDesc> sceneMixerDescs();
+
+// First secondary-SDF pattern material when the full app material list is
+// built (source triples + mixers + paint margin + extra slots). Scene content
+// that paints the catalogue patterns must derive its index from this instead
+// of a literal, or a texture import shifts the pattern range.
+size_t scenePatternMaterialBase();
 
 // Bit i set = material i seeds grass-blade placement. Covers the LandBrush
 // grass-band biomes (shaders/includes/octree/LandBrush.glsl palette) and the
@@ -37,5 +56,8 @@ std::vector<SceneMixerDesc> sceneMixerDescs();
 uint64_t sceneGrassBrushMask();
 
 // Default MaterialProperties for `materialCount` layers, with the same
-// per-layer overrides MyApp::setupTextures installs.
-std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount);
+// per-layer overrides MyApp::setupTextures installs. `patternMaterialBase` is
+// the first secondary-SDF pattern slot; 0 skips the pattern block (export
+// paths that do not allocate the app-only extra materials).
+std::vector<MaterialProperties> sceneMaterialProperties(
+    size_t materialCount, size_t patternMaterialBase = 0);

@@ -8,6 +8,7 @@
 
 #include "../tree/TreeParameters.hpp"
 #include "../tree/TreePresets.hpp"
+#include "SceneMaterialTable.hpp"
 
 // Scene-level tree biome catalogue: three families (cork oak, eucalyptus,
 // pine), each with three generations. Every (family, generation) pair owns one
@@ -108,6 +109,32 @@ inline PlacementProfile placementProfile(Family family) {
             break;
     }
     return profile;
+}
+
+// Trunk bark layer painted on every branch capsule of a family. The imported
+// bark packs are appended after the original source table, so the indices come
+// from SceneMaterialTable.hpp rather than literals: cork oak gets the grey
+// fissured cork bark, eucalyptus the red peeling bark and pine the dedicated
+// pine bark.
+inline int trunkMaterial(Family family) {
+    switch (family) {
+        case Family::Cork: return kSceneLayerBark006Grey;
+        case Family::Eucalyptus: return kSceneLayerBark005;
+        case Family::Pine: return kSceneLayerBarkPine003;
+        default: return kSceneLayerBark006;
+    }
+}
+
+// Average albedo of each family's assigned bark color map, used when baking
+// the billboard atlas so distant trees keep the same trunk tone as the textured
+// SDF trunks. Keep in sync with trunkMaterial().
+inline glm::vec3 trunkBarkColor(Family family) {
+    switch (family) {
+        case Family::Cork: return glm::vec3(0.376f, 0.345f, 0.310f);
+        case Family::Eucalyptus: return glm::vec3(0.578f, 0.306f, 0.301f);
+        case Family::Pine: return glm::vec3(0.409f, 0.358f, 0.310f);
+        default: return glm::vec3(0.284f, 0.215f, 0.133f);
+    }
 }
 
 inline bool allowsMaterial(const PlacementProfile& profile, int material) {

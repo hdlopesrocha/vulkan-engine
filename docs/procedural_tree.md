@@ -167,7 +167,11 @@ generations:
 
 Each layer generates exactly **one** tree (`tree::TreeHandler`) and reuses that
 same skeleton/foliage at every one of its instances; only the translation, yaw
-and uniform scale change. The three generations of a family are different
+and uniform scale change. `treebiome::trunkMaterial` picks the bark layer per
+family: cork oak uses `Bark_006_Grey`, eucalyptus the red peeling `Bark_005`
+and pine `Bark_Pine_003`; the shared tree test shapes use `Bark_006`. The
+baked billboard trunks use `treebiome::trunkBarkColor`, the average albedo of
+the same bark map, so the far LOD keeps the family's trunk tone. The three generations of a family are different
 generated trees (different presets/age parameters and seeds), and their
 instances are mixed inside the family's groves so a cork stand, a eucalyptus
 stand or a pine stand never looks like clones of a single silhouette.
