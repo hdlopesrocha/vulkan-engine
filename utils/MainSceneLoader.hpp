@@ -1,7 +1,12 @@
 #pragma once
 
+#include <chrono>
+#include <cstdlib>
 #include <limits>
+#include <memory>
+#include <utility>
 
+#include "InfiniteTerrainListener.hpp"
 #include "SceneLoaderCallback.hpp"
 #include "TestObjectCatalog.hpp"
 #include "TreeImpostor.hpp"
@@ -21,11 +26,44 @@
 #include "../brushPainters/LandBrush.hpp"
 #include "../brushPainters/NormalBrush.hpp"
 
+class Settings;
+
 // Full procedural scene loader: terrain/water/fire/road content plus the
 // shared TestShape catalogue. The catalogue itself lives in
 // TestObjectCatalog.hpp so TestSceneLoader can use it independently.
 class MainSceneLoader : public SceneLoaderCallback, public TestObjectCatalog {
 public:
+    MainSceneLoader() = default;
+    explicit MainSceneLoader(Settings* settings) : settings_(settings) {}
+    void setSettings(Settings* settings) { settings_ = settings; }
+
+    // Live camera-following terrain. The host keeps this loader alive for the
+    // tab and subscribes the handler while the tab is active, so camera-move
+    // events can extend the finite Main map without bounds.
+    IEventHandler* eventHandler() override {
+        return infiniteTerrainListener_.get();
+    }
+    void rebindEventHandlers(
+        const std::vector<Octree::OctreeNodeDataHandler>& updateHandlers,
+        const std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override {
+        if (!infiniteTerrainListener_) return;
+        Octree::OctreeNodeDataHandler updateHandler =
+            updateHandlers.empty() ? Octree::OctreeNodeDataHandler{} : updateHandlers[0];
+        Octree::OctreeNodeDataHandler deleteHandler =
+            deleteHandlers.empty() ? Octree::OctreeNodeDataHandler{} : deleteHandlers[0];
+        infiniteTerrainListener_->setLayerHandlers(std::move(updateHandler),
+                                                   std::move(deleteHandler));
+    }
+    bool hasPendingEvents() const override {
+        return infiniteTerrainListener_ && infiniteTerrainListener_->hasPending();
+    }
+    std::vector<size_t> processPendingEvents() override {
+        if (!infiniteTerrainListener_ || !infiniteTerrainListener_->applyPending())
+            return {};
+        // MainSceneLoader only adds terrain to the opaque layer (0).
+        return {0};
+    }
+
     // The hidden tree layer's baked far-distance asset. LocalScene applies
     // this to layer LAYER_TREES after loadScene() (see layerImpostors()).
     std::vector<LayerImpostorBinding> layerImpostors() const override {
@@ -121,23 +159,61 @@ public:
             Octree* treeLayerPtr = octrees.size() > static_cast<size_t>(LAYER_TREES)
                 ? octrees[static_cast<size_t>(LAYER_TREES)] : nullptr;
             if (treeLayerPtr) {
-                std::cout << "\ttrees: generating biome instances" << std::endl;
-                const std::vector<treeimpostor::Spot> spots =
-                    treeimpostor::findBiomeSpots(heightMap, mapBox, 7);
-                for (size_t i = 0; i < spots.size(); ++i) {
-                    std::cout << "\t\ttree spot " << i << ": ("
-                              << spots[i].position.x << ", "
-                              << spots[i].position.y << ", "
-                              << spots[i].position.z << ") biome="
-                              << spots[i].material << std::endl;
+                std::cout << "\ttrees: generating forest layout" << std::endl;
+                // One cohesive tree asset, many forest instances: the tree is
+                // generated exactly once below and the same skeleton/foliage
+                // is stamped at every spot. Only the transform changes.
+                // The forest uses a lightweight LOD of that one tree because
+                // the raymarch node table is shared with the terrain (~414k of
+                // its 524k nodes before any tree). A full-detail Paper 12 is
+                // ~12k table nodes, so only ~8 instances would fit; the LOD
+                // keeps 96 instances of the SAME generated tree within reach.
+                // Headless diagnostics can override the budget and LOD.
+                size_t forestBudget = 96;
+                if (const char* env = std::getenv("VULKAN_FOREST_TREES")) {
+                    const long value = std::atol(env);
+                    if (value >= 0) forestBudget = static_cast<size_t>(value);
                 }
-                if (!spots.empty()) {
+                float treeLeafSize = 6.0f;
+                if (const char* env = std::getenv("VULKAN_TREE_MIN_SIZE")) {
+                    const float value = static_cast<float>(std::atof(env));
+                    if (value > 0.0f) treeLeafSize = value;
+                }
+                int treeNodeCap = 180;
+                if (const char* env = std::getenv("VULKAN_TREE_NODES")) {
+                    const long value = std::atol(env);
+                    if (value > 0) treeNodeCap = static_cast<int>(value);
+                }
+                int treeClusterCap = 50;
+                if (const char* env = std::getenv("VULKAN_TREE_CLUSTERS")) {
+                    const long value = std::atol(env);
+                    if (value > 0) treeClusterCap = static_cast<int>(value);
+                }
+                float treeFoliageSize = 0.10f;
+                if (const char* env = std::getenv("VULKAN_TREE_FOLIAGE_SIZE")) {
+                    const float value = static_cast<float>(std::atof(env));
+                    if (value > 0.0f) treeFoliageSize = value;
+                }
+                const treeimpostor::ForestLayout forest =
+                    treeimpostor::findForests(heightMap, mapBox, forestBudget);
+                std::cout << "\tforests: " << forest.patches.size()
+                          << " patches, " << forest.spots.size()
+                          << " tree instances (one generated tree reused for all)"
+                          << std::endl;
+                if (!forest.spots.empty()) {
                     tree::TreeParameters treeSettings =
                         tree::treePresetParameters(tree::TreePreset::Paper12);
-                    // The scene layer is coarser than the editor preview; a
-                    // 3 m leaf resolves the trunk/limbs and the ~4 m foliage
-                    // volumes without exploding the raymarch node table.
-                    treeSettings.meshMinSize = 3.0f;
+                    // Forest LOD: 6 m leaves keep the enlarged foliage volumes
+                    // and the major limbs representable while the shared
+                    // raymarch table also carries the terrain. The editor tree
+                    // keeps its full 3 m detail; this is the same generated
+                    // tree with the forest LOD caps applied once.
+                    treeSettings.meshMinSize = treeLeafSize;
+                    if (treeNodeCap > 0) treeSettings.maxNodes = treeNodeCap;
+                    if (treeClusterCap > 0)
+                        treeSettings.foliage.maxClusters = treeClusterCap;
+                    if (treeFoliageSize > 0.0f)
+                        treeSettings.foliage.size = treeFoliageSize;
 
                     tree::TreeHandler treeHandler;
                     treeHandler.params = treeSettings;
@@ -145,7 +221,7 @@ public:
 
                     constexpr float kTreeWorldHeight = 120.0f;
                     treeImpostor_ = treeimpostor::bake(
-                        treeHandler, spots, kTreeWorldHeight,
+                        treeHandler, forest.spots, kTreeWorldHeight,
                         static_cast<uint32_t>(treeSettings.seed) * 2654435761u);
                     if (treeImpostor_) {
                         Octree::OctreeNodeDataHandler treeUpdateHandler;
@@ -155,8 +231,13 @@ public:
                         if (deleteHandlers.size() > static_cast<size_t>(LAYER_TREES))
                             treeDeleteHandler = deleteHandlers[static_cast<size_t>(LAYER_TREES)];
 
-                        for (size_t i = 0;
-                             i < treeImpostor_->instances.size() && i < spots.size(); ++i) {
+                        // Stamp the SAME tree handler at every forest spot.
+                        // applyToOctree reads treeHandler's generated skeleton
+                        // and foliage; it never regenerates a per-instance tree.
+                        const auto stampStart = std::chrono::steady_clock::now();
+                        const size_t instanceCount =
+                            std::min(treeImpostor_->instances.size(), forest.spots.size());
+                        for (size_t i = 0; i < instanceCount; ++i) {
                             const LayerImpostorInstance& inst = treeImpostor_->instances[i];
                             const glm::vec3 treeScale(inst.scale);
                             Transformation treeModel(treeScale, inst.position,
@@ -166,11 +247,26 @@ public:
                                                       treeDeleteHandler,
                                                       treeModel,
                                                       /*materialIndex=*/11, simplifier);
+                            if ((i + 1) % 10 == 0 || i + 1 == instanceCount) {
+                                const double elapsed =
+                                    std::chrono::duration<double>(
+                                        std::chrono::steady_clock::now() - stampStart)
+                                        .count();
+                                std::cout << "\t\ttrees stamped " << (i + 1)
+                                          << "/" << instanceCount << " ("
+                                          << elapsed << " s)" << std::endl;
+                            }
                         }
-                        std::cout << "\t\ttrees: " << spots.size()
-                                  << " instances, " << treeHandler.stats.nodes
+                        const double stampSeconds =
+                            std::chrono::duration<double>(
+                                std::chrono::steady_clock::now() - stampStart)
+                                .count();
+                        std::cout << "\t\ttrees: " << instanceCount
+                                  << " instances from one generated tree (leaf "
+                                  << treeLeafSize << " m, " << treeHandler.stats.nodes
                                   << " source nodes, " << treeHandler.stats.foliageClusters
-                                  << " foliage clusters, impostor atlas "
+                                  << " foliage clusters), stamped in "
+                                  << stampSeconds << " s, impostor atlas "
                                   << LayerImpostor::kAtlasWidth << "x"
                                   << LayerImpostor::kAtlasHeight << std::endl;
                     }
@@ -405,8 +501,27 @@ public:
             BoxDistanceFunction function = BoxDistanceFunction(model, tileSize);
             opaqueLayer.apply(PaintSignedDistanceOperation(), function, SimpleBrush(1), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
+
+        // ── Infinite terrain camera listener ─────────────────────────────
+        // The finite map above is the starting island. This listener keeps
+        // stamping the same infinite heightmap around the camera as it moves.
+        // It only ever adds never-generated cells (union), so every shape
+        // built above and every later brush edit stays intact.
+        if (settings_) {
+            infiniteTerrainListener_ = std::make_shared<InfiniteTerrainListener>(
+                opaqueLayer, opaqueUpdateHandler, opaqueDeleteHandler,
+                *settings_, mapBox, static_cast<float>(tileSize),
+                static_cast<float>(height));
+            // The whole finite map box was generated above; only terrain
+            // outside this footprint is eligible for live generation.
+            infiniteTerrainListener_->markLoadedRegion(mapBox);
+            std::cout << "\tinfinite terrain: camera listener attached"
+                      << std::endl;
+        }
     }
 
 private:
+    Settings* settings_ = nullptr;
+    std::shared_ptr<InfiniteTerrainListener> infiniteTerrainListener_;
     std::shared_ptr<const LayerImpostor> treeImpostor_;
 };

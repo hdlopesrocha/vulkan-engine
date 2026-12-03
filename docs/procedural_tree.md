@@ -153,19 +153,46 @@ and per-node material/tint, but re-opening the file does not reconstruct the
 procedural foliage controls. Session and per-tab state (including effects of
 the editor) are preserved while the tab exists.
 
-## Main scene biome instances
+## Main scene biome forests
 
 `MainSceneLoader` also owns a hidden **Trees** layer (`LAYER_TREES`, id 3,
-created disabled by `LocalScene`). It generates one `Paper 12` tree and stamps
-that skeleton/foliage at seven deterministic positions chosen from the flat,
-grass-bearing terrain materials (`Grass_001`, `Ground_Grass_001`,
-`Dead_leaves_001`, `Ground_Dirt_007`, `Ground_Dirt_008` and their generated
-biome seams). Placement uses farthest-point sampling over the height field, so
-the instances spread across the map instead of clustering in one biome patch.
+created disabled by `LocalScene`). It generates **one** `Paper 12` tree and
+stamps that same skeleton/foliage at every forest instance: only the
+translation, yaw and uniform scale change, so the whole forest shares one
+procedural asset.
 
-The same tree is baked into a `LayerImpostor` asset: a 2048x512 RGBA atlas with
-8 yaw columns x 2 pitch rows and one `LayerImpostorInstance` per placement.
-`LocalScene::loadScene` attaches that asset to the layer through
+`treeimpostor::findForests` chooses the placement. A coarse 64 m grid keeps the
+candidate scan cheap; a low-frequency forest-potential field (broad, mid and
+edge noise) turns it into several separated groves, and the grass-bearing land
+materials (`Grass_001`, `Ground_Grass_001`, `Dead_leaves_001`,
+`Ground_Dirt_007`, `Ground_Dirt_008` and their biome seams) gate every cell.
+Accepted cells are flood-filled into patches, with up to two patches per
+dominant grass biome selected first so the forests spread across the map's
+biome bands instead of clustering in one corner. Each patch then keeps only a
+compact 220 m core around its centroid (a large connected biome blob would
+otherwise spread the same quota into isolated trees) and scatters its equal
+tree share with deterministic jitter and a 26 m minimum trunk spacing; a
+softened potential threshold gives the grove a ragged edge.
+
+The default budget is 96 trees over up to six patches. The forest is a
+lightweight LOD of the same one `Paper 12` tree: 180 branch-node cap, 50
+foliage clusters, enlarged ~10-20 m foliage volumes and a 6 m octree leaf. The
+terrain alone already occupies about 414k of the raymarch table's 524k nodes,
+and a full-detail Paper 12 stamp is roughly 12k table nodes, so only about
+eight full-detail trees fit. The LOD keeps 96 instances of the same generated
+tree inside the table budget; the headless `VULKAN_FOREST_TREES`,
+`VULKAN_TREE_MIN_SIZE`, `VULKAN_TREE_NODES`, `VULKAN_TREE_CLUSTERS` and
+`VULKAN_TREE_FOLIAGE_SIZE` knobs override the budget/LOD for cost and quality
+measurements. Even at 96 instances the table prunes some of the deepest tree
+children, but the parent's trilinear field keeps every grove continuous and the
+impostor asset covers the far range. `scripts/test_forests.sh` renders patch 0
+and patch 1 repeatedly, A/Bs patch 0 against a no-tree baseline, and checks the
+forest coverage, green dominance, deterministic repeatability and validation
+cleanliness.
+
+The same one-tree asset is baked into a `LayerImpostor`: a 2048x512 RGBA atlas
+with 8 yaw columns x 2 pitch rows and one `LayerImpostorInstance` per forest
+spot. `LocalScene::loadScene` attaches that asset to the layer through
 `SceneLoaderCallback::layerImpostors`, so the layer owns both the real SDF
 geometry and its far-distance representation.
 
@@ -185,7 +212,7 @@ only sets a per-root visibility bit in the raymarch push constants
 no shadow and no water-bed occlusion, so switching representations costs no
 table rebuild, no re-upload and no vegetation regeneration. The Layers widget
 exposes the per-layer impostor gate: disabling it (or enabling the layer
-manually) leaves the real SDF tree rendering at all distances.
+manually) leaves the real SDF forest rendering at all distances.
 
 ## Performance
 

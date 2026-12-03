@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iostream>
+#include <iterator>
 #include <limits>
 
 #include "LandBrush.hpp"
@@ -137,96 +139,332 @@ glm::vec3 foliageColor(const tree::FoliageParameters& f, float tint, uint32_t se
 
 } // namespace
 
-std::vector<Spot> findBiomeSpots(const HeightMap& heightMap,
-                                 const BoundingBox& mapBox,
-                                 size_t maxSpots) {
-    std::vector<Spot> out;
-    if (maxSpots == 0) return out;
+namespace {
 
-    constexpr float kMinSpacing = 320.0f;
-    const uint64_t grassMask = sceneGrassBrushMask();
+struct ForestCell {
+    int ix = 0;
+    int iz = 0;
+    glm::vec2 xz{0.0f};
+    float score = 0.0f;
+    int material = -1;
+};
+
+// Low-frequency forest potential: broad grove regions with smaller clearings
+// and a little edge detail. The map is 8 km wide, so the dominant wavelength
+// gives patches roughly 200-400 m across instead of one tree per hill.
+float forestNoise(const glm::vec2& xz) {
+    const float broad = grass::perlin2(xz * 0.0032f + glm::vec2(3.1f, -8.7f));
+    const float mid = grass::perlin2(xz * 0.0105f + glm::vec2(-11.3f, 5.9f));
+    const float fine = grass::perlin2(xz * 0.0310f + glm::vec2(7.7f, 21.4f));
+    return 0.58f * broad + 0.30f * mid + 0.12f * fine;
+}
+
+// Prefer the lush grass biomes and thin the dirt/leaf-litter bands, while
+// still allowing trees on every material that seeds grass.
+float forestAffinity(int material) {
+    switch (material) {
+        case 3:  return 0.10f;  // Grass_001
+        case 22: return 0.08f;  // Ground_Grass_001
+        case 2:  return 0.04f;  // Dead_leaves_001
+        case 1:  return 0.01f;  // Ground_Dirt_007
+        case 21: return -0.02f; // Ground_Dirt_008
+        default: return 0.00f;
+    }
+}
+
+uint32_t nextRandom(uint32_t& state) {
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return state;
+}
+
+float random01(uint32_t& state) {
+    return static_cast<float>(nextRandom(state) & 0x00ffffffu) / 16777216.0f;
+}
+
+} // namespace
+
+ForestLayout findForests(const HeightMap& heightMap,
+                         const BoundingBox& mapBox,
+                         size_t maxTrees) {
+    ForestLayout layout;
+    if (maxTrees == 0) return layout;
+
+    constexpr float kMargin = 384.0f;
+    constexpr float kCellSize = 64.0f;
+    constexpr float kPatchThreshold = 0.10f;
+    constexpr float kForestCoreRadius = 220.0f;
+    constexpr size_t kMaxPatches = 10;
+    constexpr size_t kMinPatchCells = 3;
+    constexpr size_t kMaxTreesPerPatch = 48;
+    constexpr float kMinTreeSpacing = 26.0f;
 
     const glm::vec3 mapMin = mapBox.getMin();
     const glm::vec3 mapMax = mapBox.getMax();
-    const float margin = 384.0f;
-    const float step = 192.0f;
+    const float innerMinX = mapMin.x + kMargin;
+    const float innerMinZ = mapMin.z + kMargin;
+    const float innerMaxX = mapMax.x - kMargin;
+    const float innerMaxZ = mapMax.z - kMargin;
+    if (innerMaxX <= innerMinX || innerMaxZ <= innerMinZ) return layout;
 
-    std::vector<Spot> all;
-    all.reserve(512);
+    const int nx = std::max(1, static_cast<int>((innerMaxX - innerMinX) / kCellSize));
+    const int nz = std::max(1, static_cast<int>((innerMaxZ - innerMinZ) / kCellSize));
+    const size_t gridSize = static_cast<size_t>(nx) * static_cast<size_t>(nz);
+    const uint64_t grassMask = sceneGrassBrushMask();
 
-    const int nx = std::max(1, static_cast<int>((mapMax.x - mapMin.x - 2.0f * margin) / step));
-    const int nz = std::max(1, static_cast<int>((mapMax.z - mapMin.z - 2.0f * margin) / step));
+    std::vector<ForestCell> cells;
+    cells.reserve(gridSize / 4);
+    std::vector<int> gridToCell(gridSize, -1);
+
+    // Coarse pass: find the grass-bearing grove cells. The coarse grid keeps
+    // patch discovery cheap; the actual tree positions are jittered afterwards.
+    for (int iz = 0; iz < nz; ++iz) {
+        for (int ix = 0; ix < nx; ++ix) {
+            const float x = innerMinX + (static_cast<float>(ix) + 0.5f) * kCellSize;
+            const float z = innerMinZ + (static_cast<float>(iz) + 0.5f) * kCellSize;
+            const HeightFieldColumn column = heightMap.sampleColumn(x, z);
+            // Reject steep slopes and rock/snow bands; materialIndex already
+            // resolves the grass-band height range for us.
+            if (column.normal.y < 0.985f) continue;
+
+            const glm::vec3 position(x, column.height, z);
+            const int material = landbrush::materialIndex(position, column.normal);
+            if (!grass::isGrassMaterial(grassMask, material)) continue;
+
+            const float score =
+                forestNoise(glm::vec2(x, z)) + forestAffinity(material);
+            if (score < kPatchThreshold) continue;
+
+            const int cellIndex = static_cast<int>(cells.size());
+            cells.push_back(ForestCell{ix, iz, glm::vec2(x, z), score, material});
+            gridToCell[static_cast<size_t>(iz) * nx + ix] = cellIndex;
+        }
+    }
+
+    if (cells.empty()) return layout;
+
+    // Flood-fill the accepted cells into cohesive patches. Eight-neighbour
+    // connectivity keeps diagonal grove rims attached instead of splitting a
+    // single forest into chessboard fragments.
+    struct PatchCandidate {
+        std::vector<size_t> cellIndices;
+        std::vector<size_t> coreCellIndices;
+        glm::vec2 center{0.0f};
+        float radius = 0.0f;
+        float coreRadius = 0.0f;
+        int material = -1;
+        float meanScore = 0.0f;
+        float weight = 0.0f;
+    };
+
+    std::vector<uint8_t> visited(gridSize, 0);
+    std::vector<PatchCandidate> candidates;
+    std::vector<glm::ivec2> queue;
+    queue.reserve(gridSize / 4);
 
     for (int iz = 0; iz < nz; ++iz) {
         for (int ix = 0; ix < nx; ++ix) {
-            const uint32_t h = hashU32(static_cast<uint32_t>(ix) * 73856093u ^
-                                       static_cast<uint32_t>(iz) * 19349663u);
-            const float jx = hash01(h ^ 0x68bc21ebu);
-            const float jz = hash01(h ^ 0x02e5be93u);
-            const float x = mapMin.x + margin + (static_cast<float>(ix) + jx) * step;
-            const float z = mapMin.z + margin + (static_cast<float>(iz) + jz) * step;
-            if (x > mapMax.x - margin || z > mapMax.z - margin) continue;
+            const size_t start = static_cast<size_t>(iz) * nx + ix;
+            if (visited[start] || gridToCell[start] < 0) continue;
+
+            PatchCandidate patch;
+            visited[start] = 1;
+            queue.clear();
+            queue.push_back(glm::ivec2(ix, iz));
+            size_t cursor = 0;
+            while (cursor < queue.size()) {
+                const glm::ivec2 q = queue[cursor++];
+                patch.cellIndices.push_back(
+                    static_cast<size_t>(gridToCell[static_cast<size_t>(q.y) * nx + q.x]));
+                for (int dz = -1; dz <= 1; ++dz) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        if (dx == 0 && dz == 0) continue;
+                        const int nix = q.x + dx;
+                        const int niz = q.y + dz;
+                        if (nix < 0 || niz < 0 || nix >= nx || niz >= nz) continue;
+                        const size_t nid = static_cast<size_t>(niz) * nx + nix;
+                        if (visited[nid] || gridToCell[nid] < 0) continue;
+                        visited[nid] = 1;
+                        queue.push_back(glm::ivec2(nix, niz));
+                    }
+                }
+            }
+            if (patch.cellIndices.size() < kMinPatchCells) continue;
+
+            // Centroid, radius, dominant material and mean potential.
+            glm::vec2 centroid(0.0f);
+            float scoreSum = 0.0f;
+            int materialCounts[64] = {};
+            for (size_t idx : patch.cellIndices) {
+                const ForestCell& cell = cells[idx];
+                centroid += cell.xz;
+                scoreSum += cell.score;
+                if (cell.material >= 0 && cell.material < 64)
+                    ++materialCounts[cell.material];
+            }
+            const float inv = 1.0f / static_cast<float>(patch.cellIndices.size());
+            patch.center = centroid * inv;
+            patch.meanScore = scoreSum * inv;
+            patch.material =
+                static_cast<int>(std::max_element(std::begin(materialCounts),
+                                                  std::end(materialCounts)) -
+                                 std::begin(materialCounts));
+            patch.radius = 0.0f;
+            for (size_t idx : patch.cellIndices) {
+                patch.radius = std::max(
+                    patch.radius, glm::distance(patch.center, cells[idx].xz));
+            }
+            patch.radius += kCellSize * 0.75f;
+
+            // Keep the stamped trees in a compact core instead of spreading
+            // them over the whole connected component: a large biome blob can
+            // be hundreds of metres across, and scattering the quota over all
+            // of it produces isolated trees, not a forest.
+            patch.coreRadius = std::min(patch.radius, kForestCoreRadius);
+            patch.coreCellIndices.reserve(patch.cellIndices.size());
+            for (size_t idx : patch.cellIndices) {
+                if (glm::distance(patch.center, cells[idx].xz) <=
+                    patch.coreRadius) {
+                    patch.coreCellIndices.push_back(idx);
+                }
+            }
+            if (patch.coreCellIndices.size() < kMinPatchCells) {
+                patch.coreCellIndices = patch.cellIndices;
+                patch.coreRadius = patch.radius;
+            }
+
+            // Bigger groves with a stronger potential are selected first.
+            patch.weight = static_cast<float>(patch.cellIndices.size()) *
+                           (0.5f + std::max(0.0f, patch.meanScore));
+            candidates.push_back(std::move(patch));
+        }
+    }
+
+    if (candidates.empty()) return layout;
+
+    std::sort(candidates.begin(), candidates.end(),
+              [](const PatchCandidate& a, const PatchCandidate& b) {
+                  return a.weight > b.weight;
+              });
+
+    // Concentrate the budget into a few compact groves. A 16-24-tree stand is
+    // dense at the 120 m tree height; splitting the same budget over ten large
+    // patches would make every stand read as isolated trees.
+    const size_t maxPatchCount = std::min(
+        kMaxPatches, std::max<size_t>(1, maxTrees / 16));
+
+    // Pick up to two groves per dominant grass material first so the forests
+    // are distributed across the biome bands, then fill the remaining slots by
+    // potential. This is what makes the result read as biome forests rather
+    // than one noisy cluster in a single corner.
+    std::vector<size_t> selected;
+    selected.reserve(maxPatchCount);
+    int perMaterial[64] = {};
+    for (size_t i = 0; i < candidates.size() && selected.size() < maxPatchCount; ++i) {
+        const int material = candidates[i].material;
+        if (material < 0 || material >= 64 || perMaterial[material] >= 2) continue;
+        ++perMaterial[material];
+        selected.push_back(i);
+    }
+    for (size_t i = 0; i < candidates.size() && selected.size() < maxPatchCount; ++i) {
+        if (std::find(selected.begin(), selected.end(), i) != selected.end())
+            continue;
+        selected.push_back(i);
+    }
+
+    // Equal tree budget per selected grove. Selecting patches by potential
+    // already spreads them across the map; weighting the quota again would
+    // starve the smaller groves and make them read as isolated trees.
+    std::vector<size_t> quotas(selected.size(), 0);
+    {
+        const size_t base = maxTrees / selected.size();
+        size_t remainder = maxTrees % selected.size();
+        for (size_t i = 0; i < selected.size(); ++i) {
+            size_t quota = base + (remainder > 0 ? 1u : 0u);
+            if (remainder > 0) --remainder;
+            quotas[i] = std::min(quota, kMaxTreesPerPatch);
+        }
+    }
+
+    // Fine pass: scatter the tree instances inside each grove. The same
+    // generated tree is stamped at every spot; only the transform changes.
+    layout.spots.reserve(maxTrees);
+    layout.patches.reserve(selected.size());
+    std::vector<glm::vec3> accepted;
+    accepted.reserve(maxTrees);
+
+    for (size_t i = 0; i < selected.size(); ++i) {
+        const PatchCandidate& candidate = candidates[selected[i]];
+        ForestPatch summary;
+        summary.center = candidate.center;
+        summary.radius = candidate.coreRadius;
+        summary.material = candidate.material;
+        summary.cells = candidate.coreCellIndices.size();
+        summary.meanScore = candidate.meanScore;
+
+        uint32_t rng = hashU32(static_cast<uint32_t>(
+                                   glm::round(candidate.center.x * 16.0f)) *
+                                   73856093u ^
+                               static_cast<uint32_t>(
+                                   glm::round(candidate.center.y * 16.0f)) *
+                                   19349663u ^
+                               0x9e3779b9u);
+        if (rng == 0u) rng = 1u;
+
+        size_t placed = 0;
+        const size_t maxAttempts = quotas[i] * 96u + 256u;
+        for (size_t attempt = 0;
+             attempt < maxAttempts && placed < quotas[i]; ++attempt) {
+            const size_t pick =
+                static_cast<size_t>(nextRandom(rng)) % candidate.coreCellIndices.size();
+            const ForestCell& cell = cells[candidate.coreCellIndices[pick]];
+            const float x = cell.xz.x + (random01(rng) - 0.5f) * kCellSize;
+            const float z = cell.xz.y + (random01(rng) - 0.5f) * kCellSize;
 
             const HeightFieldColumn column = heightMap.sampleColumn(x, z);
             if (column.normal.y < 0.985f) continue;
             const glm::vec3 position(x, column.height, z);
             const int material = landbrush::materialIndex(position, column.normal);
             if (!grass::isGrassMaterial(grassMask, material)) continue;
+            // Stay inside the grove envelope; the softened threshold keeps a
+            // natural ragged edge instead of a hard noise contour.
+            if (forestNoise(glm::vec2(x, z)) + forestAffinity(material) <
+                kPatchThreshold * 0.65f) {
+                continue;
+            }
+
+            bool tooClose = false;
+            for (const glm::vec3& other : accepted) {
+                const glm::vec2 delta(other.x - x, other.z - z);
+                if (glm::dot(delta, delta) < kMinTreeSpacing * kMinTreeSpacing) {
+                    tooClose = true;
+                    break;
+                }
+            }
+            if (tooClose) continue;
 
             Spot spot;
             spot.position = position;
             spot.normal = column.normal;
             spot.material = material;
-            spot.yaw = hash01(h ^ 0x5bd1e995u) * kTwoPi;
-            spot.scale = 0.80f + 0.40f * hash01(h ^ 0x1b873593u);
-
-            all.push_back(spot);
+            spot.yaw = random01(rng) * kTwoPi;
+            spot.scale = 0.80f + 0.40f * random01(rng);
+            layout.spots.push_back(spot);
+            accepted.push_back(spot.position);
+            ++placed;
         }
+
+        summary.trees = placed;
+        layout.patches.push_back(summary);
+        std::cout << "\t\tforest patch " << layout.patches.size() - 1
+                  << ": center=(" << summary.center.x << ", " << summary.center.y
+                  << ") radius=" << summary.radius << " cells=" << summary.cells
+                  << " material=" << summary.material
+                  << " trees=" << summary.trees << std::endl;
     }
 
-    if (all.empty()) return out;
-
-    // Farthest-point sampling: start near the map centre and repeatedly add
-    // the grass-bearing candidate whose nearest selected tree is farthest
-    // away. This spreads the instances across the map and across biome bands
-    // instead of taking the first scan-row candidates (which all sit in one
-    // corner of the height field).
-    const glm::vec3 mapCenter = mapBox.getCenter();
-    size_t first = 0;
-    float bestCenterDist = std::numeric_limits<float>::infinity();
-    for (size_t i = 0; i < all.size(); ++i) {
-        const float d = glm::distance(all[i].position, mapCenter);
-        if (d < bestCenterDist) {
-            bestCenterDist = d;
-            first = i;
-        }
-    }
-    std::vector<bool> selected(all.size(), false);
-    selected[first] = true;
-    out.push_back(all[first]);
-
-    while (out.size() < maxSpots) {
-        size_t bestIndex = all.size();
-        float bestScore = -1.0f;
-        for (size_t i = 0; i < all.size(); ++i) {
-            if (selected[i]) continue;
-            float nearest = std::numeric_limits<float>::infinity();
-            for (const Spot& chosen : out) {
-                nearest = std::min(nearest,
-                                   glm::distance(chosen.position, all[i].position));
-            }
-            // Tie-break deterministically by candidate order.
-            if (nearest > bestScore) {
-                bestScore = nearest;
-                bestIndex = i;
-            }
-        }
-        if (bestIndex >= all.size() || bestScore < kMinSpacing) break;
-        selected[bestIndex] = true;
-        out.push_back(all[bestIndex]);
-    }
-
-    return out;
+    return layout;
 }
 
 std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,

@@ -31,13 +31,30 @@ struct Spot {
     int material = -1;    // classified ground material at the spot
 };
 
-// Deterministic placement over the flat, grass-bearing terrain biomes. Returns
-// at most `maxSpots` positions, at least one per grass biome band when the map
-// exposes one, with a minimum spacing between trees. Returns an empty vector
-// when the terrain has no grass band (e.g. a test scene).
-std::vector<Spot> findBiomeSpots(const HeightMap& heightMap,
-                                 const BoundingBox& mapBox,
-                                 size_t maxSpots);
+// One cohesive forest patch: a cluster of spots inside a grass-biome region.
+struct ForestPatch {
+    glm::vec2 center{0.0f};   // world XZ centroid
+    float radius = 0.0f;      // world-space radius of the patch
+    int material = -1;        // dominant grass material of the patch
+    size_t cells = 0;         // coarse placement cells in the compact core
+    size_t trees = 0;         // stamped instances assigned to the patch
+    float meanScore = 0.0f;   // mean placement potential (diagnostics)
+};
+
+struct ForestLayout {
+    std::vector<Spot> spots;
+    std::vector<ForestPatch> patches;
+};
+
+// Deterministic forest placement over the flat, grass-bearing terrain biomes.
+// A low-frequency noise field selects several separated groves; within each
+// grove the spots are scattered with a minimum trunk spacing. `maxTrees` is the
+// total instance budget. The same generated tree is intended to be stamped at
+// every returned spot. Returns an empty layout when the terrain has no grass
+// band (e.g. a test scene).
+ForestLayout findForests(const HeightMap& heightMap,
+                         const BoundingBox& mapBox,
+                         size_t maxTrees);
 
 // Rasterizes the generated tree into a view atlas and records one impostor
 // instance per spot. `worldHeight` is the nominal world height of a spot with
