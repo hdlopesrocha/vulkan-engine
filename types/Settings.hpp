@@ -15,8 +15,23 @@ public:
         *this = Settings{};
     }
 
-    // Global toggles
+    // ── Global ray-marched lighting gates ──────────────────────────────────
+    // Each toggle suppresses the matching secondary ray entirely (not just
+    // its contribution), so turning an effect off also removes its GPU cost.
+    // The per-layer WaterSettings toggles/strengths still apply on top.
     bool enableShadows = true;
+    bool enableReflections = true; // water mirror lobe + solid env reflection
+    bool enableRefractions = true; // water Snell/bed lobe
+    // One-bounce diffuse GI: cosine-weighted hemisphere rays march the same
+    // solid octree and pick up the albedo of the surfaces they hit. The
+    // secondary hit is shaded cheaply (albedo x sun/ambient, no shadow ray),
+    // so bounce rays never recurse. Off by default: it is the most expensive
+    // secondary effect (samples x march per shaded pixel).
+    bool diffuseGIEnabled = false;
+    int diffuseGISamples = 4;              // hemisphere rays (clamped 1..16)
+    int diffuseGISteps = 48;               // trace steps per ray (clamped 8..128)
+    float diffuseGIDistance = 128.0f;      // max bounce-ray length (m)
+    float diffuseGIIntensity = 1.0f;       // bounce light multiplier
     // SDF shadow raymarch (octree path). The ray always inherits the primary
     // hit's effective LOD; these controls only bound cost and penumbra.
     // softness: 0 = hard, otherwise k in visibility = min(v, k * distance / t).

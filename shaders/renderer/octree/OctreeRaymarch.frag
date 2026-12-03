@@ -22,6 +22,12 @@
 // Depth contract (unchanged): a hit writes gl_FragDepth, a miss discards (no
 // colour, no depth).
 
+// This fallback exists only for the march-telemetry debug views, and those
+// return before the normal shading path. Diffuse GI is not used here, so skip
+// its code entirely: the single-pass module is the largest pipeline build and
+// every omitted inlined helper cuts cold compile time.
+#define OCTREE_NO_DIFFUSE_GI 1
+
 #include "../../includes/octree/RaymarchPrelude.glsl"
 #include "../../includes/octree/RaymarchShadeBody.glsl"
 

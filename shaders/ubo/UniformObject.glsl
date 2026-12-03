@@ -1,7 +1,7 @@
 #ifndef UNIFORM_OBJECT_GLSL
 #define UNIFORM_OBJECT_GLSL
 
-// Canonical scene UBO (std140, 288 B). Single definition shared with the CPU:
+// Canonical scene UBO (std140, 320 B). Single definition shared with the CPU:
 // vulkan/ubo/UniformObject.hpp — same names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
 //   viewProjection 0, invViewProjection 64, viewPosition 128,
@@ -14,8 +14,10 @@
 //   brushPhase 232, brushHsv 240, raymarchScreenEps 252,
 //   displacementEnabled 256, displacementAOEnabled 260,
 //   displacementMaxBound 264, shadowSoftness 268,
-//   shadowMaxDistance 272, shadowMaxSteps 276, shadowReserved 280.
-// Block size 288.
+//   shadowMaxDistance 272, shadowMaxSteps 276, reflectionsEnabled 280,
+//   refractionsEnabled 284, diffuseGIEnabled 288, diffuseGISamples 292,
+//   diffuseGIDistance 296, diffuseGIIntensity 300, diffuseGISteps 304.
+// Block size 320.
 // Flags are uint (compare with == 0u / != 0u); debugMode is int.
 struct UniformObject {
     mat4 viewProjection;        // offset   0
@@ -49,7 +51,14 @@ struct UniformObject {
     float shadowSoftness;          // offset 268  0 = hard, else penumbra k
     float shadowMaxDistance;       // offset 272  0 = far plane
     uint shadowMaxSteps;           // offset 276  shadow-ray step budget
-    uint shadowReserved;           // offset 280
+    // Global secondary-ray gates (see the C++ twin for the full contract).
+    uint reflectionsEnabled;       // offset 280  1 = water mirror + solid env reflection
+    uint refractionsEnabled;       // offset 284  1 = water Snell/bed lobe
+    uint diffuseGIEnabled;         // offset 288  1 = trace diffuse bounce rays
+    uint diffuseGISamples;         // offset 292  hemisphere rays per pixel (1..16)
+    float diffuseGIDistance;       // offset 296  max bounce-ray length (m)
+    float diffuseGIIntensity;      // offset 300  bounce light multiplier
+    uint diffuseGISteps;           // offset 304  trace steps per bounce ray (8..128)
 };
 
 #endif // UNIFORM_OBJECT_GLSL

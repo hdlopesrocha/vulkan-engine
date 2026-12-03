@@ -53,7 +53,9 @@ struct WaterSettings {
     float glitterIntensity = 1.5f;    // Brightness of sun glitter sparkles
 
 
-    // Feature toggles
+    // Feature toggles (per layer). The global Settings::enableReflections /
+    // enableRefractions master gates still apply: when a global gate is off,
+    // the corresponding lobe is not ray marched at all even if enabled here.
     bool enableReflection = true;
     bool enableRefraction = true;
     // ── Refraction/tint blur (final-pass, per material) ──

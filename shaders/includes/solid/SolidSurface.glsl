@@ -218,6 +218,16 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     vec3 ambient = albedoColor * blendedMatFlags.z * aoBlend;
     vec3 diffuse = albedoColor * ubo.lightColor * NdotL * (1.0 - totalShadow);
 
+    // Publish the inputs of the one-bounce diffuse GI term. The octree entry
+    // point adds the bounce once after this function returns (see
+    // RaymarchShadeBody), so the GI march is not cloned into every
+    // shadeSolidSurface() call site. The raster path compiles this out.
+#ifdef SOLID_INDIRECT_DIFFUSE
+    fragIndirectAlbedo = albedoColor;
+    fragIndirectNormal = normalize(worldNormal);
+    fragIndirectAO = aoBlend;
+#endif
+
     // Specular
     vec3 viewDir = normalize(ubo.viewPosition - fragPosWorld);
     vec3 reflectDir = reflect(-toLight, worldNormal);
@@ -242,7 +252,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     vec3 envReflection = vec3(0.0);
     float blendedRefStrength = 0.0;
     float envFresnelFactor = 0.0;
-    if (ubo.cubemapCapture == 0u) {
+    if (ubo.cubemapCapture == 0u && ubo.reflectionsEnabled != 0u) {
         float refStrength0 = materialNamed(materials[texIndices.x]).reflectionStrength;
         float refStrength1 = materialNamed(materials[texIndices.y]).reflectionStrength;
         float refStrength2 = materialNamed(materials[texIndices.z]).reflectionStrength;

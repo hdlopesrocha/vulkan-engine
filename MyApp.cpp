@@ -1456,6 +1456,11 @@ public:
         if (std::getenv("VULKAN_NO_VEG") != nullptr) settings.vegetationEnabled = false;
         if (std::getenv("VULKAN_NO_DROPLETS") != nullptr) settings.dropletsEnabled = false;
         if (std::getenv("VULKAN_NO_SHADOWS") != nullptr) settings.enableShadows = false;
+        if (std::getenv("VULKAN_NO_REFLECTIONS") != nullptr) settings.enableReflections = false;
+        if (std::getenv("VULKAN_NO_REFRACTIONS") != nullptr) settings.enableRefractions = false;
+        // VULKAN_DIFFUSE_GI=0|1: headless A/B for the bounce-light march.
+        if (const char* env = std::getenv("VULKAN_DIFFUSE_GI"))
+            settings.diffuseGIEnabled = env[0] != '0';
         // True-displacement A/B switches for headless runs.
         if (const char* env = std::getenv("VULKAN_DISPLACEMENT")) {
             if (env[0] == '0') settings.displacementEnabled = false;
@@ -2651,6 +2656,17 @@ public:
         uboStatic.shadowMaxDistance = std::max(settings.shadowMaxDistance, 0.0f);
         uboStatic.shadowMaxSteps = static_cast<uint32_t>(std::clamp(
             settings.shadowMaxSteps, 1, 256));
+        // Global secondary-ray gates: off means the shader skips the march
+        // entirely (water mirror / water refraction / diffuse GI).
+        uboStatic.reflectionsEnabled = settings.enableReflections ? 1u : 0u;
+        uboStatic.refractionsEnabled = settings.enableRefractions ? 1u : 0u;
+        uboStatic.diffuseGIEnabled = settings.diffuseGIEnabled ? 1u : 0u;
+        uboStatic.diffuseGISamples = static_cast<uint32_t>(std::clamp(
+            settings.diffuseGISamples, 1, 16));
+        uboStatic.diffuseGIDistance = std::max(settings.diffuseGIDistance, 0.0f);
+        uboStatic.diffuseGIIntensity = std::max(settings.diffuseGIIntensity, 0.0f);
+        uboStatic.diffuseGISteps = static_cast<uint32_t>(std::clamp(
+            settings.diffuseGISteps, 8, 128));
 
         // Music-reactive secondary SDFs are driven through the pattern
         // material fields in applyMusicSceneAudio() (see update()) instead of a

@@ -4,7 +4,7 @@
 
 #include <glm/glm.hpp>
 
-// Canonical scene UBO (std140, 288 B). Single definition shared with the GLSL
+// Canonical scene UBO (std140, 320 B). Single definition shared with the GLSL
 // twin shaders/ubo/UniformObject.glsl — same names, fields and offsets;
 // uploaded verbatim (memcpy) by MyApp/ImpostorCapture.
 // Matrices and position/light/colour vectors keep their conceptual grouping;
@@ -58,9 +58,27 @@ struct alignas(16) UniformObject {
     float shadowSoftness = 0.0f;          // offset 268  0 = hard, k in min(v, k*d/t)
     float shadowMaxDistance = 0.0f;       // offset 272  0 = far plane / scene default
     uint32_t shadowMaxSteps = 256u;       // offset 276  early-out budget (<= shader cap)
-    uint32_t shadowReserved = 0u;         // offset 280
+    // Global secondary-ray gates. Shadows are controlled by shadowsEnabled
+    // above (SolidSurface.solidShadowTrace / water surface shadow). These
+    // master switches suppress the matching ray-marched effect entirely:
+    //   reflectionsEnabled: water mirror lobe + solid environment reflection
+    //   refractionsEnabled: water Snell/bed lobe
+    uint32_t reflectionsEnabled = 1u;     // offset 280  1 = trace/mix reflections
+    uint32_t refractionsEnabled = 1u;     // offset 284  1 = trace water refraction
+    // One-bounce diffuse GI (light bounced from other surfaces), evaluated by
+    // tracing cosine-weighted hemisphere rays through the same octree. The
+    // secondary hit is shaded cheaply (albedo x sun/ambient, no shadow ray) so
+    // a GI ray never recurses. samples is clamped 1..16 and steps 8..128 in
+    // the shader. `steps` is a UBO value (not a shader constant) on purpose:
+    // the driver must keep the trace loop dynamic instead of unrolling the
+    // nested samples x steps body into the already-large octree fragment.
+    uint32_t diffuseGIEnabled = 0u;       // offset 288  1 = trace bounce rays
+    uint32_t diffuseGISamples = 4u;       // offset 292  hemisphere rays per pixel
+    float diffuseGIDistance = 128.0f;     // offset 296  max bounce-ray length (m)
+    float diffuseGIIntensity = 1.0f;      // offset 300  bounce light multiplier
+    uint32_t diffuseGISteps = 48u;        // offset 304  steps per bounce ray
 };
-static_assert(sizeof(UniformObject) == 288, "UniformObject must be 288 bytes (std140)");
+static_assert(sizeof(UniformObject) == 320, "UniformObject must be 320 bytes (std140)");
 static_assert(offsetof(UniformObject, viewProjection) == 0, "viewProjection offset");
 static_assert(offsetof(UniformObject, invViewProjection) == 64, "invViewProjection offset");
 static_assert(offsetof(UniformObject, viewPosition) == 128, "viewPosition offset");
@@ -92,3 +110,10 @@ static_assert(offsetof(UniformObject, displacementMaxBound) == 264, "displacemen
 static_assert(offsetof(UniformObject, shadowSoftness) == 268, "shadowSoftness offset");
 static_assert(offsetof(UniformObject, shadowMaxDistance) == 272, "shadowMaxDistance offset");
 static_assert(offsetof(UniformObject, shadowMaxSteps) == 276, "shadowMaxSteps offset");
+static_assert(offsetof(UniformObject, reflectionsEnabled) == 280, "reflectionsEnabled offset");
+static_assert(offsetof(UniformObject, refractionsEnabled) == 284, "refractionsEnabled offset");
+static_assert(offsetof(UniformObject, diffuseGIEnabled) == 288, "diffuseGIEnabled offset");
+static_assert(offsetof(UniformObject, diffuseGISamples) == 292, "diffuseGISamples offset");
+static_assert(offsetof(UniformObject, diffuseGIDistance) == 296, "diffuseGIDistance offset");
+static_assert(offsetof(UniformObject, diffuseGIIntensity) == 300, "diffuseGIIntensity offset");
+static_assert(offsetof(UniformObject, diffuseGISteps) == 304, "diffuseGISteps offset");

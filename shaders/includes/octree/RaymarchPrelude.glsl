@@ -124,6 +124,22 @@ layout(push_constant) uniform OctreeRaymarchPush {
 #define SOLID_SHADOW_TRACE 1
 float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint);
 
+// One-bounce diffuse GI. shadeSolidSurface() publishes the albedo / shading
+// normal / ambient occlusion it actually used; the octree entry point applies
+// the bounce term once, outside the shared shading body, so the large GI
+// helper is not inlined into every shadeSolidSurface() call site (primary,
+// water bed and water reflection) — that duplication dominated the octree
+// pipeline's cold compile memory. The raster solid shader does not define the
+// macro and has no scene march. The traversal-only and telemetry fallback
+// shaders define OCTREE_NO_DIFFUSE_GI and compile the whole feature out.
+#ifndef OCTREE_NO_DIFFUSE_GI
+#define SOLID_INDIRECT_DIFFUSE 1
+vec3 solidIndirectDiffuse(vec3 p, vec3 n, vec3 albedo, float ao);
+vec3 fragIndirectAlbedo = vec3(0.0);
+vec3 fragIndirectNormal = vec3(0.0, 1.0, 0.0);
+float fragIndirectAO = 1.0;
+#endif
+
 // ── Fragment globals consumed by shadeSolidSurface() ───────────────────────
 // The raster path fills these from tessellation varyings; a raymarched hit has
 // no vertex stage, so the march result fills them instead. Same names/types as
@@ -2048,6 +2064,159 @@ bool rmMarchSolidRoots(vec3 ro, vec3 rd, out uint hitRoot, out uint hitNode,
     }
     return found;
 }
+
+// ── One-bounce diffuse GI ──────────────────────────────────────────────────
+// The bounce rays deliberately do NOT reuse rmMarchRoot: that block is the
+// engine's largest shader function and every extra call site is a full inlined
+// clone (the octree pipeline's compile time and memory are dominated by those
+// clones). GI needs only a short, approximate ray, so it gets a compact
+// trilinear-only trace: base SDF surface, no displacement/CSG, one node
+// descent per sample. The result is indistinguishable at bounce-light scale
+// and keeps the module size bounded.
+#ifndef OCTREE_NO_DIFFUSE_GI
+const int RM_GI_MAX_STEPS = 128;
+const int RM_GI_MAX_SAMPLES = 16;
+
+// Trilinear distance of the node containing p.
+float rmIndirectDistance(uint node, vec3 p) {
+    float sdf[8];
+    for (int i = 0; i < 8; ++i) sdf[i] = rmNodeSdf(node, i);
+    return rmTrilinearSdf(sdf, rmNodeMin(node), rmNodeSize(node), p);
+}
+
+// Short nearest-hit trace across the solid layer roots. Returns the hit in
+// `hitPos`/`hitNode`/`hitNormal`; `maxDistance` bounds every step.
+bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
+                        out vec3 hitPos, out uint hitNode, out vec3 hitNormal) {
+    hitPos = ro;
+    hitNode = RM_INVALID_NODE;
+    hitNormal = vec3(0.0);
+    vec3 invRd = vec3(rmInvComp(rd.x), rmInvComp(rd.y), rmInvComp(rd.z));
+    float bestT = maxDistance;
+    bool found = false;
+    const uint rootCount = min(pc.rootCount, uint(RM_MAX_ROOTS));
+    for (uint r = 0u; r < rootCount; ++r) {
+        if (rmRoots[r].kind != 0u) continue;
+        vec3 mn, mx;
+        rmRootTestBox(r, mn, mx);
+        float t0, t1;
+        if (!rmRayBoxInv(mn, mx - mn, ro, invRd, t0, t1)) continue;
+        float t = max(t0, 0.0);
+        float tEnd = min(t1, bestT);
+        for (int i = 0; i < steps && t < tEnd; ++i) {
+            vec3 p = ro + rd * t;
+            bool nonSurface;
+            uint node = rmFindNodeAtImpl(rmRoots[r].node, p, nonSurface);
+            if (node == RM_INVALID_NODE) break;
+            float d = rmIndirectDistance(node, p);
+            if (isnan(d)) d = 1.0;
+            float cell = max(rmNodeSize(node), 1.0e-4);
+            float eps = max(cell * 2.0e-3, maxDistance * 1.0e-4);
+            if (d <= eps) {
+                hitPos = p;
+                hitNode = node;
+                hitNormal = rmNodeNormal(node, p);
+                bestT = t;
+                found = true;
+                break;
+            }
+            t += max(d, cell * 1.0e-3);
+        }
+    }
+    return found;
+}
+
+// Cheap albedo fetch for a bounce hit. GI is indirect light: it does not need
+// the hit ring / displacement reconstruction the primary path performs, but
+// it does need the same mapping mode and per-node UV scale so the bounce
+// colour follows the authored texture instead of a flat material colour.
+vec3 rmIndirectAlbedo(uint node, int material, vec3 p, vec3 n) {
+    if (material < 0) return vec3(0.0);
+    int texType = int(rmNodes[node].hsv0.w + 0.5);
+    vec2 uvScale = rmNodes[node].hsv1.xy;
+    vec2 uvX, uvY, uvZ;
+    vec3 weights;
+    computeMaterialUVs(texType, material, p, n, uvScale,
+                       ubo.triplanarThreshold, ubo.triplanarExponent,
+                       uvX, uvY, uvZ, weights);
+    // computeTriplanarAlbedoUVs also consumes the one-hot weights of the
+    // single-projection / Angular / Custom mapping modes.
+    return computeTriplanarAlbedoUVs(weights, material, uvX, uvY, uvZ);
+}
+
+// Cosine-weighted hemisphere marching: the estimator for
+//   L_o = (albedo / pi) * integral L_i * cos(theta) dOmega
+// reduces to albedo * mean(L_i) because the sample pdf is cos(theta)/pi.
+// A bounced surface is shaded with its albedo, the direct sun term (no shadow
+// ray: a GI ray must not recurse into another secondary march) and its
+// ambient factor. Misses return no bounce: the sky ambient is already part of
+// the primary shading, so adding it here would double count it.
+vec3 solidIndirectDiffuse(vec3 p, vec3 n, vec3 albedo, float ao) {
+    if (ubo.diffuseGIEnabled == 0u) return vec3(0.0);
+    if (max(max(albedo.r, albedo.g), albedo.b) <= 1.0e-4) return vec3(0.0);
+
+    const int samples = clamp(int(ubo.diffuseGISamples), 1, RM_GI_MAX_SAMPLES);
+    const int steps = clamp(int(ubo.diffuseGISteps), 8, RM_GI_MAX_STEPS);
+    const float distance = max(ubo.diffuseGIDistance, 0.0);
+    const float intensity = max(ubo.diffuseGIIntensity, 0.0);
+    if (intensity <= 0.0 || distance <= 0.0) return vec3(0.0);
+
+    vec3 nn = normalize(n);
+    vec3 up = abs(nn.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 tangent = normalize(cross(up, nn));
+    vec3 bitangent = cross(nn, tangent);
+
+    // Bias scaled like the shadow origin (and with the same 4x epsilon lift):
+    // the primary hit can be accepted up to rmHitEpsilon() outside the
+    // trilinear zero set, so a single-epsilon lift could still sample inside
+    // and self-hit. Four hit-epsilons clear the accepted residual band.
+    float hitEps = max(rmInheritedLodSize * 2.0e-3, 1.0e-4);
+    float bias = max(hitEps * 4.0, fragDisplacementBound * 0.05);
+
+    // Per-pixel rotation hides the low sample count as noise instead of bands.
+    float rotation = fract(52.9829189 * fract(dot(gl_FragCoord.xy,
+                                                  vec2(0.06711056, 0.00583715))));
+    vec3 toSun = normalize(-ubo.lightDirection);
+    vec3 sum = vec3(0.0);
+    // Both loop bounds are runtime values: the driver must not unroll the
+    // samples x steps body into the already-large octree fragment.
+    for (int i = 0; i < samples; ++i) {
+        // Cosine-weighted direction: stratified sqrt(u1) radius, golden-angle
+        // azimuth plus the per-pixel rotation.
+        float u1 = (float(i) + 0.5) / float(samples);
+        float u2 = fract(float(i) * 0.61803398875 + rotation);
+        float r = sqrt(u1);
+        float phi = 6.28318530718 * u2;
+        vec3 dir = normalize(tangent * (r * cos(phi)) +
+                             bitangent * (r * sin(phi)) +
+                             nn * sqrt(max(1.0 - u1, 0.0)));
+
+        vec3 origin = p + nn * bias + dir * (bias * 0.5);
+        vec3 hitPos;
+        uint hitNode;
+        vec3 hitNormal;
+        if (!rmMarchIndirectRay(origin, dir, distance, steps, hitPos, hitNode,
+                                hitNormal)) {
+            continue;
+        }
+        int hitBrush = rmCachedBrush(hitNode);
+        if (hitBrush == RAYMARCH_DISCARD_BRUSH || hitBrush < 0) continue;
+
+        vec3 hn = (dot(hitNormal, hitNormal) > 1.0e-12)
+            ? normalize(hitNormal) : vec3(0.0, 1.0, 0.0);
+        if (dot(hn, dir) > 0.0) hn = -hn;
+
+        vec3 hitAlbedo = rmIndirectAlbedo(hitNode, hitBrush, hitPos, hn);
+        MaterialNamed hitMat = materialNamed(materials[hitBrush]);
+        float ndl = max(dot(hn, toSun), 0.0);
+        // Outgoing radiance of the bounced surface: sun diffuse + ambient.
+        sum += hitAlbedo * (ubo.lightColor * ndl + vec3(hitMat.ambientFactor));
+    }
+
+    vec3 indirect = albedo * (sum / float(samples)) * intensity * clamp(ao, 0.0, 1.0);
+    return min(indirect, vec3(4.0));
+}
+#endif // OCTREE_NO_DIFFUSE_GI
 
 // ── LOD-locked SDF shadow march ───────────────────────────────────────────
 // The primary march's effective LOD is the node whose trilinear field produced

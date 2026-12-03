@@ -24,6 +24,9 @@
 // returned for this exact hit (the displaced/CSG normal for solids, the
 // trilinear interface normal for water), so pass 2 does not recompute it.
 
+// Pass 1 only marches; it never shades, so it never launches bounce rays.
+#define OCTREE_NO_DIFFUSE_GI 1
+
 #include "../../includes/octree/RaymarchPrelude.glsl"
 
 layout(location = 0) out vec4 outHitPosT;      // xyz = world position, w = t

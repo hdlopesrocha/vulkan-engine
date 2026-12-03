@@ -27,6 +27,9 @@ vec3 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
     RmHitShading h = rmResolveHitShading(rmRoots[root].node, node,
                                          max(brush, 0), pos, rd, acceptedNormal);
     rmWriteFragGlobals(pos, h);
+    // Secondary water lobes deliberately do not add diffuse GI: only the
+    // camera-visible primary hit spawns bounce rays, so the cost stays
+    // samples-per-pixel instead of samples-per-secondary-hit.
     shadeSolidSurface(vec3(0.0));
     return outColor.rgb;
 }
@@ -67,6 +70,14 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
         ? clamp(wp.reflectionStrength, 0.0, 1.0)
         : mix(fresnel, 1.0, clamp(wp.reflectionStrength, 0.0, 1.0));
 
+    // Global settings gates: when off, the matching lobe is not ray marched at
+    // all (the point of the toggle is to remove the secondary cost), not just
+    // mixed out. The per-layer WaterSettings toggles still apply on top.
+    const bool reflectionAllowed =
+        wp.enableReflection && ubo.reflectionsEnabled != 0u;
+    const bool refractionAllowed =
+        wp.enableRefraction && ubo.refractionsEnabled != 0u;
+
     // R4: the reflection lobe is mixed into the pixel with reflMix, so a lobe
     // below the layer's skip weight can only move the result by
     // reflMix * |marched reflection - sky fallback|. Skip its full secondary
@@ -74,7 +85,7 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     // procedural sky gradient the miss path already falls back to. A zero
     // weight disables the gate (reflMix >= 0 always holds).
     const bool traceReflection =
-        wp.enableReflection && reflMix >= max(wp.reflectionSkipWeight, 0.0);
+        reflectionAllowed && reflMix >= max(wp.reflectionSkipWeight, 0.0);
 
     // SDF sun shadow on the water surface (the refracted bed carries its own).
     // The ray inherits the water hit's effective LOD; no CSM/map is sampled.
@@ -98,7 +109,7 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     // Refraction Strength = amount of bending (0 = straight through).
     vec3 refrDir = normalize(mix(rd, snellDir,
                                  clamp(wp.refractionStrength, 0.0, 1.0)));
-    if (!wp.enableRefraction) refrDir = rd;
+    if (!refractionAllowed) refrDir = rd;
 
     float thickness = max(wp.maxThickness, 0.0);
     // The refracted ray starts just below the flat SDF surface: the swell is a
@@ -114,9 +125,12 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
         : Nw;
     vec3 reflOrigin = shadePos + Nw * 0.05;
 
-    vec3 refrCol = vec3(0.0);
+    // The refraction lobe is lobe 0 and reflection is lobe 1 below, so the
+    // count must keep the reflection slot when refraction is disabled.
+    // Baseline: if every lobe is disabled, the water keeps its authored tint.
+    vec3 refrCol = wp.waterColor;
     vec3 reflCol = vec3(0.0);
-    const int lobeCount = wp.enableReflection ? 2 : 1;
+    const int lobeCount = reflectionAllowed ? 2 : (refractionAllowed ? 1 : 0);
     for (int lobe = 0; lobe < lobeCount; ++lobe) {
         const bool isReflection = (lobe != 0);
         vec3 lobeOrigin = isReflection ? reflOrigin : refrOrigin;
@@ -133,7 +147,7 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
         // (instead of the whole iteration) keeps the single
         // rmMarchSolidRoots/rmShadeSolidHit call site this loop exists for.
         bool lobeHit = false;
-        if (!isReflection || traceReflection) {
+        if (isReflection ? traceReflection : refractionAllowed) {
             lobeHit = rmMarchSolidRoots(lobeOrigin, lobeDir, hitRoot, hitNode,
                                         hitT, hitBrush, hitNormal);
         }
@@ -184,7 +198,7 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     // matching WaterSurface.glsl. A gated lobe contributes the procedural sky
     // fallback it just took instead of a marched hit.
     vec3 color = refrCol;
-    if (wp.enableReflection) color = mix(refrCol, reflCol, reflMix);
+    if (reflectionAllowed) color = mix(refrCol, reflCol, reflMix);
     return color * mix(1.0, 0.55, surfaceShadow);
 }
 
@@ -465,6 +479,17 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
     // marched hit positions, exactly like the raster path derives it from the
     // displaced triangle positions (triplanar sign/weights match).
     shadeSolidSurface(vec3(0.0));
+
+    // One-bounce diffuse GI is applied AFTER the shared shading body: this is
+    // the single GI call site, so the bounce march is not duplicated into the
+    // primary / water-bed / water-reflection inlines of shadeSolidSurface.
+    // Only the normal view gets it (every debug view returns its own colour).
+#ifndef OCTREE_NO_DIFFUSE_GI
+    if (ubo.debugMode == 0 && ubo.diffuseGIEnabled != 0u) {
+        outColor.rgb += solidIndirectDiffuse(fragPosWorld, fragIndirectNormal,
+                                             fragIndirectAlbedo, fragIndirectAO);
+    }
+#endif
 }
 
 #endif // OCTREE_RAYMARCH_SHADE_BODY_GLSL

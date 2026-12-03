@@ -5,10 +5,13 @@
 
 // Command that applies a graphics-quality preset to the runtime settings:
 //   Maximum — water blur on, geometry/wave tessellation on, shadows on,
-//             volumetric clouds on, ray marching on.
-//   Minimal — all of the above off (blur, tessellation, shadows, clouds and
-//             ray marching included), so the renderer falls back to the
-//             cheapest paths.
+//             reflections/refractions on, volumetric clouds on, ray marching
+//             on. Diffuse GI is deliberately NOT part of the preset: it is the
+//             most expensive secondary effect and stays an explicit opt-in
+//             checkbox in Settings.
+//   Minimal — all of the above off (blur, tessellation, shadows, reflections,
+//             refractions, diffuse GI, clouds and ray marching included), so
+//             the renderer falls back to the cheapest paths.
 //
 // Global-only and renderer-agnostic: the preset edits Settings fields that
 // gate the per-material water features (blurEnabled, etc.) without holding
@@ -40,6 +43,10 @@ private:
     static void applyMaximum(Settings& settings) {
         settings.tessellationEnabled = true;
         settings.enableShadows = true;
+        // Secondary ray gates on: water mirror/refraction lobes. Diffuse GI
+        // stays a separate opt-in (see the header comment).
+        settings.enableReflections = true;
+        settings.enableRefractions = true;
         // Volumetric clouds on (sky + shadows + reflections).
         settings.cloudsEnabled = true;
         // Ray marching on (generic SDF renderer: fire/smoke).
@@ -69,6 +76,12 @@ private:
         // SDF shadow rays off (the solid pass then uses the unshadowed
         // direct-lighting path).
         settings.enableShadows = false;
+        // Secondary water lobes and diffuse GI off: no mirror/bed march and
+        // no hemisphere rays (each toggle removes its march, not just its
+        // contribution).
+        settings.enableReflections = false;
+        settings.enableRefractions = false;
+        settings.diffuseGIEnabled = false;
         // Volumetric clouds off (no sky raymarch, no cloud shadows).
         settings.cloudsEnabled = false;
         // Ray marching off: the generic SDF pass (fire/smoke)

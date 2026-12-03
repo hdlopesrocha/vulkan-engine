@@ -136,9 +136,9 @@ void SettingsWidget::render() {
         }
     });
 
-    // 5: Shadow Effects
+    // 5: Lighting & Shadows (direct shadow + the global secondary-ray gates)
     sections.emplace_back([this]() {
-        ImGui::Text("Shadow Effects");
+        ImGui::Text("Lighting & Shadows");
         ImGuiComponents::ColSeparator();
         // Applied by MyApp on the next frame (start/stop the server there).
         ImGuiComponents::CheckboxField("Serve This Scene", &settings.serveScene,
@@ -172,6 +172,54 @@ void SettingsWidget::render() {
                          1, 256, "%d");
         ImGuiComponents::TooltipOnHover(
             "Hard early-out step budget per shadow ray (shader cap 256).");
+
+        // ── Global secondary-ray gates ────────────────────────────────────
+        // Off suppresses the ray march itself, not just the visual result.
+        ImGui::Checkbox("Enable Reflections", &settings.enableReflections);
+        ImGuiComponents::TooltipOnHover(
+            "Global reflection gate. Off: the water mirror lobe is not ray "
+            "marched and the solid environment reflection is skipped, so the "
+            "secondary reflection cost disappears. Per-layer Reflection "
+            "Strength/Enable still apply when this is on.");
+        ImGui::Checkbox("Enable Refractions", &settings.enableRefractions);
+        ImGuiComponents::TooltipOnHover(
+            "Global refraction gate. Off: the water refraction/bed lobe is not "
+            "ray marched; the surface keeps its authored tint plus whatever "
+            "reflection is enabled. Per-layer refraction settings still apply "
+            "when this is on.");
+
+        ImGui::Checkbox("Diffuse GI (bounced light)", &settings.diffuseGIEnabled);
+        ImGuiComponents::TooltipOnHover(
+            "One-bounce diffuse global illumination: cosine-weighted hemisphere "
+            "rays march the solid octree and pick up the colour of the surfaces "
+            "they hit, adding the light those surfaces would bounce back. The "
+            "secondary hit is shaded cheaply (albedo x sun/ambient, no shadow "
+            "ray), so bounce rays never recurse. This is the most expensive "
+            "secondary effect; lower Samples or Distance to reduce its cost.");
+        ImGui::BeginDisabled(!settings.diffuseGIEnabled);
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderInt("##GI Samples", &settings.diffuseGISamples, 1, 16, "%d rays");
+        ImGuiComponents::TooltipOnHover(
+            "Hemisphere rays per shaded pixel (1..16). More rays = smoother "
+            "bounce light and more cost.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderFloat("##GI Distance", &settings.diffuseGIDistance,
+                           4.0f, 1024.0f, "%.0f m", ImGuiSliderFlags_Logarithmic);
+        ImGuiComponents::TooltipOnHover(
+            "Maximum bounce-ray length. Shorter rays only gather light from "
+            "nearby surfaces and retire faster.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderFloat("##GI Intensity", &settings.diffuseGIIntensity,
+                           0.0f, 4.0f, "%.2f");
+        ImGuiComponents::TooltipOnHover(
+            "Multiplier applied to the gathered bounce light.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderInt("##GI Steps", &settings.diffuseGISteps, 8, 128, "%d steps");
+        ImGuiComponents::TooltipOnHover(
+            "Maximum trace steps per bounce ray (8..128). The loop stays "
+            "dynamic in the shader (never unrolled), so this only changes run "
+            "cost; lower values may miss thin/steep surfaces.");
+        ImGui::EndDisabled();
     });
 
     // 6: Camera
@@ -304,7 +352,7 @@ void SettingsWidget::render() {
     // ---- Packing: best-fit over the last frame's measured section heights.
     static std::vector<float> cachedH;
     static const std::vector<float> estimates = {
-        230.0f, 230.0f, 300.0f, 240.0f, 210.0f, 190.0f,
+        230.0f, 230.0f, 540.0f, 240.0f, 210.0f, 190.0f,
         0.0f,   0.0f,   180.0f, 260.0f, 0.0f,   230.0f,
     };
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
