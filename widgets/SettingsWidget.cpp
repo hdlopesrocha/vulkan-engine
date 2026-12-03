@@ -1,10 +1,21 @@
 #include "SettingsWidget.hpp"
+#include "AtmosphereSettings.hpp"
+#include "CloudSettings.hpp"
+#include "SkySettings.hpp"
 #include "components/ColumnLayout.hpp"
 #include "vulkan/includes/debug/DebugModes.hpp"
 #include <algorithm>
 #include <vector>
 
-SettingsWidget::SettingsWidget(Settings& settingsRef) : Widget("Settings", u8"\uf013"), settings(settingsRef) {
+SettingsWidget::SettingsWidget(Settings& settingsRef,
+                               AtmosphereSettings* atmosphereRef,
+                               CloudSettings* cloudsRef,
+                               SkySettings* skyRef)
+    : Widget("Settings", u8"\uf013"),
+      settings(settingsRef),
+      atmosphere(atmosphereRef),
+      clouds(cloudsRef),
+      sky(skyRef) {
     isOpen = false;
 }
 
@@ -31,7 +42,7 @@ void SettingsWidget::render() {
     // ---- so every block stays similarly sized and columns pack without big
     // ---- empty gaps.
     std::vector<ImGuiComponents::ColumnSection> sections;
-    sections.reserve(12);
+    sections.reserve(14);
 
     // 0: Rendering (core toggles — most used)
     sections.emplace_back([this]() {
@@ -78,8 +89,6 @@ void SettingsWidget::render() {
                        "(fire, smoke) and its grass shadows.\n"
                        "Off = cleared SDF targets (Minimal preset disables it).\n"
                        "The sky cloud raymarch has its own Volumetric Clouds toggle.");
-        ImGui::Checkbox("Volumetric Clouds", &settings.cloudsEnabled);
-        ImGuiComponents::TooltipOnHover("Master toggle for volumetric clouds (sky raymarch + ground shadows + reflections).\nMinimal preset disables; per-tier controls live in the Clouds widget.");
         // Wind-trail particles (WindRenderer): GPU particles advected by the
         // shared wind field, drawing fading 2 s trails. Trail duration/color/
         // width and the wind parameters live in the Wind Trails widget.
@@ -374,11 +383,68 @@ void SettingsWidget::render() {
         ImGuiComponents::TooltipOnHover("Render leaf-node cube faces colored by SDF sign; frustum-culled on the GPU via IndirectRenderer.comp (only visible cubes are drawn)");
     });
 
+    // 10: Tree forests
+    sections.emplace_back([this]() {
+        ImGui::Text("Trees");
+        ImGuiComponents::ColSeparator();
+        ImGui::Checkbox("Cork Oak forests", &settings.corkTreesEnabled);
+        ImGuiComponents::TooltipOnHover(
+            "Show/hide the three cork-oak generation layers (young,\n"
+            "middle-aged, old) and their impostor billboards. Cork groves\n"
+            "prefer the lush grass biomes.");
+        ImGui::Checkbox("Eucalyptus forests", &settings.eucalyptusTreesEnabled);
+        ImGuiComponents::TooltipOnHover(
+            "Show/hide the three eucalyptus generation layers and their\n"
+            "impostor billboards. Eucalyptus groves prefer the leaf-litter\n"
+            "and dirt biomes.");
+        ImGui::Checkbox("Pine forests", &settings.pineTreesEnabled);
+        ImGuiComponents::TooltipOnHover(
+            "Show/hide the three pine generation layers and their impostor\n"
+            "billboards. Pine groves prefer the drier bare-dirt band.");
+        ImGui::TextDisabled("Each family has 3 mixed generations.");
+    });
+
+    // 11: Atmosphere & Sky
+    sections.emplace_back([this]() {
+        ImGui::Text("Atmosphere & Sky");
+        ImGuiComponents::ColSeparator();
+        if (atmosphere) {
+            ImGui::Checkbox("Atmosphere", &atmosphere->enabled);
+            ImGuiComponents::TooltipOnHover(
+                "Master gate for depth fog, exponential height fog, aerial\n"
+                "perspective and Rayleigh/Mie scattering. Off = the exact\n"
+                "pre-atmosphere render path.");
+        } else {
+            ImGui::TextDisabled("Atmosphere settings unavailable");
+        }
+        ImGui::Checkbox("Volumetric Clouds", &settings.cloudsEnabled);
+        ImGuiComponents::TooltipOnHover(
+            "Master toggle for volumetric clouds (sky raymarch + ground\n"
+            "shadows + reflections). Per-tier controls live in the Clouds\n"
+            "widget; the three checkboxes below gate the layers from Settings.");
+        if (clouds) {
+            ImGui::Checkbox("Low clouds", &clouds->lowEnabled);
+            ImGui::Checkbox("Mid clouds", &clouds->midEnabled);
+            ImGui::Checkbox("High clouds", &clouds->highEnabled);
+        }
+        if (sky) {
+            ImGui::Checkbox("Moon", &sky->moonEnabled);
+            ImGuiComponents::TooltipOnHover(
+                "Show/hide the lit moon sphere. Its phase follows the current\n"
+                "sun direction and its colour is attenuated through the\n"
+                "atmosphere.");
+            ImGui::Checkbox("Milky Way", &sky->starMapEnabled);
+            ImGuiComponents::TooltipOnHover(
+                "Show/hide the photographic all-sky Milky Way texture. Off\n"
+                "leaves the procedural star lattice.");
+        }
+    });
+
     // ---- Packing: best-fit over the last frame's measured section heights.
     static std::vector<float> cachedH;
     static const std::vector<float> estimates = {
         230.0f, 230.0f, 540.0f, 240.0f, 210.0f, 190.0f,
-        0.0f,   0.0f,   180.0f, 260.0f, 0.0f,   230.0f,
+        0.0f,   0.0f,   180.0f, 210.0f, 300.0f,
     };
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
 }

@@ -7,6 +7,7 @@
 #include <functional>
 #include <string>
 #include <cstdint>
+#include <cstddef>
 #include "../math/geometry/Geometry.hpp"
 #include "../space/Octree.hpp"
 #include "../space/OctreeNodeData.hpp"
@@ -22,10 +23,33 @@ constexpr Layer::Id LAYER_OPAQUE = 0;
 constexpr Layer::Id LAYER_TRANSPARENT = 1;
 // Third default layer created by LocalScene (video-textured chunks).
 constexpr Layer::Id LAYER_VIDEO = 2;
-// Hidden-by-default procedural tree layer. Its real SDF geometry is revealed
-// when the camera is close; beyond the impostor distance the baked billboard
-// instances are drawn instead. MainSceneLoader populates it.
-constexpr Layer::Id LAYER_TREES = 3;
+
+// Hidden tree layers: three families x three generations, each with its own
+// generated tree and baked impostor atlas. LAYER_TREES is kept as the first
+// cork layer for saved-scene compatibility and existing callers.
+constexpr size_t kTreeFamilyCount = 3;
+constexpr size_t kTreeGenerations = 3;
+constexpr Layer::Id LAYER_TREES = 3;              // Cork Oak - Young
+constexpr Layer::Id LAYER_CORK_YOUNG = 3;
+constexpr Layer::Id LAYER_CORK_MIDDLE_AGED = 4;
+constexpr Layer::Id LAYER_CORK_OLD = 5;
+constexpr Layer::Id LAYER_EUCALYPTUS_YOUNG = 6;
+constexpr Layer::Id LAYER_EUCALYPTUS_MATURE = 7;
+constexpr Layer::Id LAYER_EUCALYPTUS_OLD = 8;
+constexpr Layer::Id LAYER_PINE_YOUNG = 9;
+constexpr Layer::Id LAYER_PINE_MATURE = 10;
+constexpr Layer::Id LAYER_PINE_OLD = 11;
+constexpr Layer::Id LAYER_TREES_LAST = LAYER_PINE_OLD;
+
+constexpr Layer::Id treeLayerId(size_t family, size_t generation) {
+    return LAYER_TREES + static_cast<Layer::Id>(family * kTreeGenerations + generation);
+}
+constexpr bool isTreeLayer(Layer::Id id) {
+    return id >= LAYER_TREES && id <= LAYER_TREES_LAST;
+}
+constexpr size_t treeFamilyOfLayer(Layer::Id id) {
+    return static_cast<size_t>(id - LAYER_TREES) / kTreeGenerations;
+}
 
 #include "SceneLoaderCallback.hpp"
 

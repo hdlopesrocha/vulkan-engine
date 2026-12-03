@@ -155,45 +155,56 @@ the editor) are preserved while the tab exists.
 
 ## Main scene biome forests
 
-`MainSceneLoader` also owns a hidden **Trees** layer (`LAYER_TREES`, id 3,
-created disabled by `LocalScene`). It generates **one** `Paper 12` tree and
-stamps that same skeleton/foliage at every forest instance: only the
-translation, yaw and uniform scale change, so the whole forest shares one
-procedural asset.
+`MainSceneLoader` also owns **nine hidden tree layers** under `LAYER_TREES`
+(id 3) through `LAYER_PINE_OLD` (id 11). They are three families × three
+generations:
 
-`treeimpostor::findForests` chooses the placement. A coarse 64 m grid keeps the
-candidate scan cheap; a low-frequency forest-potential field (broad, mid and
-edge noise) turns it into several separated groves, and the grass-bearing land
-materials (`Grass_001`, `Ground_Grass_001`, `Dead_leaves_001`,
-`Ground_Dirt_007`, `Ground_Dirt_008` and their biome seams) gate every cell.
-Accepted cells are flood-filled into patches, with up to two patches per
-dominant grass biome selected first so the forests spread across the map's
-biome bands instead of clustering in one corner. Each patch then keeps only a
-compact 220 m core around its centroid (a large connected biome blob would
-otherwise spread the same quota into isolated trees) and scatters its equal
-tree share with deterministic jitter and a 26 m minimum trunk spacing; a
-softened potential threshold gives the grove a ragged edge.
+| Family | Young | Mature | Old |
+| --- | --- | --- | --- |
+| Cork oak | `LAYER_CORK_YOUNG` | `LAYER_CORK_MIDDLE_AGED` | `LAYER_CORK_OLD` |
+| Eucalyptus | `LAYER_EUCALYPTUS_YOUNG` | `LAYER_EUCALYPTUS_MATURE` | `LAYER_EUCALYPTUS_OLD` |
+| Pine | `LAYER_PINE_YOUNG` | `LAYER_PINE_MATURE` | `LAYER_PINE_OLD` |
 
-The default budget is 96 trees over up to six patches. The forest is a
-lightweight LOD of the same one `Paper 12` tree: 180 branch-node cap, 50
-foliage clusters, enlarged ~10-20 m foliage volumes and a 6 m octree leaf. The
-terrain alone already occupies about 414k of the raymarch table's 524k nodes,
-and a full-detail Paper 12 stamp is roughly 12k table nodes, so only about
-eight full-detail trees fit. The LOD keeps 96 instances of the same generated
-tree inside the table budget; the headless `VULKAN_FOREST_TREES`,
-`VULKAN_TREE_MIN_SIZE`, `VULKAN_TREE_NODES`, `VULKAN_TREE_CLUSTERS` and
-`VULKAN_TREE_FOLIAGE_SIZE` knobs override the budget/LOD for cost and quality
-measurements. Even at 96 instances the table prunes some of the deepest tree
-children, but the parent's trilinear field keeps every grove continuous and the
-impostor asset covers the far range. `scripts/test_forests.sh` renders patch 0
-and patch 1 repeatedly, A/Bs patch 0 against a no-tree baseline, and checks the
-forest coverage, green dominance, deterministic repeatability and validation
-cleanliness.
+Each layer generates exactly **one** tree (`tree::TreeHandler`) and reuses that
+same skeleton/foliage at every one of its instances; only the translation, yaw
+and uniform scale change. The three generations of a family are different
+generated trees (different presets/age parameters and seeds), and their
+instances are mixed inside the family's groves so a cork stand, a eucalyptus
+stand or a pine stand never looks like clones of a single silhouette.
 
-The same one-tree asset is baked into a `LayerImpostor`: a 2048x512 RGBA atlas
-with 8 yaw columns x 2 pitch rows and one `LayerImpostorInstance` per forest
-spot. `LocalScene::loadScene` attaches that asset to the layer through
-`SceneLoaderCallback::layerImpostors`, so the layer owns both the real SDF
+`treeimpostor::findBiomeForests` chooses the placement. A coarse 64 m grid
+keeps the candidate scan cheap; each family has its own grass-material gate and
+forest-potential offset, so the families stay grouped in their own biomes:
+cork oak prefers `Grass_001`/`Ground_Grass_001`, eucalyptus prefers
+`Dead_leaves_001`/`Ground_Dirt_007`, and pine prefers
+`Ground_Dirt_008`/`Dead_leaves_001`. A 460 m minimum separation between family
+centroids keeps the three groups from overlapping. Accepted cells are
+flood-filled into patches; each patch keeps a compact 220 m core around its
+centroid and scatters its equal tree share with deterministic jitter and a
+26 m minimum trunk spacing, then cycles the generations so all three appear in
+every grove.
+
+The default budget is **36 trees per family** (108 total) over three groves
+per family. Every generation layer uses a lightweight forest LOD: 6 m octree
+leaf, 180 branch-node cap / 48 foliage clusters for cork, and 210 nodes /
+46-50 clusters for eucalyptus/pine, with enlarged foliage volumes. The terrain
+alone occupies about 414k raymarch-table nodes; the nine tree layers add about
+360k, so the table cap was raised from 524k to 786k to keep all eleven roots
+and their surface nodes (the nine tree layers previously starved eucalyptus
+and pine when the cork layers filled the old cap). If a build still exceeds
+the cap, the breadth-first walk prunes the deepest children and the parent's
+trilinear field keeps those regions continuous. The headless
+`VULKAN_TREES_PER_FAMILY`, `VULKAN_NO_TREES`, `VULKAN_TREE_MIN_SIZE`,
+`VULKAN_TREE_NODES`, `VULKAN_TREE_CLUSTERS` and `VULKAN_TREE_FOLIAGE_SIZE`
+knobs override the budget/LOD for measurements. `scripts/test_trees.sh`
+renders the cork/eucalyptus/pine groves, A/Bs them against a no-tree baseline,
+checks the three generations and all nine layers, verifies the Settings cork
+toggle, and checks deterministic repeatability plus validation cleanliness.
+
+Each layer owns its own baked `LayerImpostor`: a 2048x512 RGBA atlas with
+8 yaw columns x 2 pitch rows and one `LayerImpostorInstance` per spot in that
+generation. `LocalScene::loadScene` attaches the nine assets through
+`SceneLoaderCallback::layerImpostors`, so every layer owns both its real SDF
 geometry and its far-distance representation.
 
 `TreeImpostorRenderer` draws the atlas instances inside the solid color/depth
@@ -204,15 +215,18 @@ billboards own the far range. Reveal happens at 110% of the impostor distance
 and hide at 130% (hysteresis); the reveal threshold sits just outside the
 billboard cull radius, so an approaching camera never sees a gap.
 
-The octree is populated once and never rebuilt during the hand-off: a layer
-that owns an impostor asset stays resident in the raymarch table even while
-`Layer::enabled()` is false (`LocalScene::buildRaymarchTable`), and the switch
-only sets a per-root visibility bit in the raymarch push constants
+The octree is populated once and never rebuilt during the hand-off: a tree
+layer that owns an impostor asset stays resident in the raymarch table even
+while `Layer::enabled()` is false (`LocalScene::buildRaymarchTable`), and the
+switch only sets a per-root visibility bit in the raymarch push constants
 (`OctreeRaymarchRenderer::setHiddenRootMask`). Hidden roots contribute no hit,
 no shadow and no water-bed occlusion, so switching representations costs no
 table rebuild, no re-upload and no vegetation regeneration. The Layers widget
-exposes the per-layer impostor gate: disabling it (or enabling the layer
-manually) leaves the real SDF forest rendering at all distances.
+exposes the per-layer impostor gate, and the Settings widget adds one
+family-level toggle per tree group (cork/eucalyptus/pine). Disabling a family
+hides both its real roots and its billboard assets while leaving the other
+families unchanged; the per-layer impostor gate still overrides the automatic
+near/far split for one generation layer at a time.
 
 ## Performance
 

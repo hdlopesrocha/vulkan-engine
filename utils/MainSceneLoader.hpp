@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <limits>
@@ -7,8 +9,10 @@
 #include <utility>
 
 #include "InfiniteTerrainListener.hpp"
+#include "Scene.hpp"
 #include "SceneLoaderCallback.hpp"
 #include "TestObjectCatalog.hpp"
+#include "TreeBiomeCatalog.hpp"
 #include "TreeImpostor.hpp"
 
 // Additional content used by the full procedural loader's terrain/water/fire/
@@ -68,11 +72,19 @@ public:
         return {0};
     }
 
-    // The hidden tree layer's baked far-distance asset. LocalScene applies
-    // this to layer LAYER_TREES after loadScene() (see layerImpostors()).
+    // The hidden tree layers' baked far-distance assets. LocalScene applies
+    // each binding to its generation layer after loadScene().
     std::vector<LayerImpostorBinding> layerImpostors() const override {
-        if (!treeImpostor_) return {};
-        return {{LAYER_TREES, treeImpostor_}};
+        std::vector<LayerImpostorBinding> bindings;
+        bindings.reserve(treeImpostors_.size());
+        for (size_t i = 0; i < treeImpostors_.size(); ++i) {
+            if (!treeImpostors_[i]) continue;
+            bindings.push_back(
+                {static_cast<size_t>(LAYER_TREES +
+                                     static_cast<Layer::Id>(i)),
+                 treeImpostors_[i]});
+        }
+        return bindings;
     }
 
     SceneCameraPose cameraPose() const override {
@@ -154,65 +166,94 @@ public:
                 opaqueLayer.apply(AddSignedDistanceOperation(), function, landBrush, painter, tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
             }
 
-            // ── Trees: hidden SDF layer + baked impostor ──────────────────
-            // The layer is disabled by default (LocalScene creates it hidden),
-            // so the far view is covered by the impostor billboards. MyApp
-            // reveals the real layer when the camera is within the impostor
-            // distance of the nearest instance, which gives a per-camera
-            // real/impostor hand-off without rebuilding the octree.
-            Octree* treeLayerPtr = octrees.size() > static_cast<size_t>(LAYER_TREES)
-                ? octrees[static_cast<size_t>(LAYER_TREES)] : nullptr;
-            if (treeLayerPtr) {
-                std::cout << "\ttrees: generating forest layout" << std::endl;
-                // One cohesive tree asset, many forest instances: the tree is
-                // generated exactly once below and the same skeleton/foliage
-                // is stamped at every spot. Only the transform changes.
-                // The forest uses a lightweight LOD of that one tree because
-                // the raymarch node table is shared with the terrain (~414k of
-                // its 524k nodes before any tree). A full-detail Paper 12 is
-                // ~12k table nodes, so only ~8 instances would fit; the LOD
-                // keeps 96 instances of the SAME generated tree within reach.
-                // Headless diagnostics can override the budget and LOD.
-                size_t forestBudget = 96;
-                if (const char* env = std::getenv("VULKAN_FOREST_TREES")) {
-                    const long value = std::atol(env);
-                    if (value >= 0) forestBudget = static_cast<size_t>(value);
+            // ── Tree forests: 3 families x 3 generations, each on its own
+            // hidden SDF layer with a baked impostor atlas. Placement is
+            // family-aware (cork/eucalyptus/pine have separate material gates
+            // and grove fields), and the three generations of a family are
+            // mixed inside every grove.
+            //
+            // The forest LOD keeps the shared raymarch node table usable:
+            // terrain alone is ~414k of the raised 786k node cap, and the nine
+            // tree layers fill the rest. Each generation layer generates
+            // exactly one tree and reuses it for all its instances.
+            for (auto& impostor : treeImpostors_) impostor.reset();
+
+            size_t treesPerFamily = 36;
+            if (std::getenv("VULKAN_NO_TREES") != nullptr) {
+                treesPerFamily = 0;
+            } else if (const char* env = std::getenv("VULKAN_TREES_PER_FAMILY")) {
+                const long value = std::atol(env);
+                if (value >= 0) treesPerFamily = static_cast<size_t>(value);
+            }
+            float treeLeafSize = 0.0f;
+            if (const char* env = std::getenv("VULKAN_TREE_MIN_SIZE")) {
+                const float value = static_cast<float>(std::atof(env));
+                if (value > 0.0f) treeLeafSize = value;
+            }
+            int treeNodeCap = 0;
+            if (const char* env = std::getenv("VULKAN_TREE_NODES")) {
+                const long value = std::atol(env);
+                if (value > 0) treeNodeCap = static_cast<int>(value);
+            }
+            int treeClusterCap = 0;
+            if (const char* env = std::getenv("VULKAN_TREE_CLUSTERS")) {
+                const long value = std::atol(env);
+                if (value > 0) treeClusterCap = static_cast<int>(value);
+            }
+            float treeFoliageSize = 0.0f;
+            if (const char* env = std::getenv("VULKAN_TREE_FOLIAGE_SIZE")) {
+                const float value = static_cast<float>(std::atof(env));
+                if (value > 0.0f) treeFoliageSize = value;
+            }
+
+            const treeimpostor::ForestLayout forest =
+                treeimpostor::findBiomeForests(heightMap, mapBox, treesPerFamily);
+            size_t totalInstances = 0;
+            for (const auto& familyForest : forest)
+                totalInstances += familyForest.spots.size();
+            std::cout << "\ttrees: " << totalInstances << " instances across "
+                      << treebiome::kFamilyCount << " families x "
+                      << treebiome::kGenerations << " generations" << std::endl;
+
+            const auto forestStart = std::chrono::steady_clock::now();
+            for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
+                const auto familyId = static_cast<treebiome::Family>(family);
+                const auto& familyForest = forest[family];
+
+                // Group this family's mixed-generation spots by generation so
+                // each layer gets exactly one generated tree + one impostor.
+                std::array<std::vector<treeimpostor::Spot>,
+                           treebiome::kGenerations>
+                    generationSpots;
+                for (const auto& spot : familyForest.spots) {
+                    const int generation = std::clamp(
+                        spot.generation, 0,
+                        static_cast<int>(treebiome::kGenerations) - 1);
+                    generationSpots[static_cast<size_t>(generation)].push_back(spot);
                 }
-                float treeLeafSize = 6.0f;
-                if (const char* env = std::getenv("VULKAN_TREE_MIN_SIZE")) {
-                    const float value = static_cast<float>(std::atof(env));
-                    if (value > 0.0f) treeLeafSize = value;
-                }
-                int treeNodeCap = 180;
-                if (const char* env = std::getenv("VULKAN_TREE_NODES")) {
-                    const long value = std::atol(env);
-                    if (value > 0) treeNodeCap = static_cast<int>(value);
-                }
-                int treeClusterCap = 50;
-                if (const char* env = std::getenv("VULKAN_TREE_CLUSTERS")) {
-                    const long value = std::atol(env);
-                    if (value > 0) treeClusterCap = static_cast<int>(value);
-                }
-                float treeFoliageSize = 0.10f;
-                if (const char* env = std::getenv("VULKAN_TREE_FOLIAGE_SIZE")) {
-                    const float value = static_cast<float>(std::atof(env));
-                    if (value > 0.0f) treeFoliageSize = value;
-                }
-                const treeimpostor::ForestLayout forest =
-                    treeimpostor::findForests(heightMap, mapBox, forestBudget);
-                std::cout << "\tforests: " << forest.patches.size()
-                          << " patches, " << forest.spots.size()
-                          << " tree instances (one generated tree reused for all)"
-                          << std::endl;
-                if (!forest.spots.empty()) {
+
+                for (size_t generation = 0;
+                     generation < treebiome::kGenerations; ++generation) {
+                    const std::vector<treeimpostor::Spot>& spots =
+                        generationSpots[generation];
+                    const Layer::Id layerId = treeLayerId(family, generation);
+                    Octree* treeLayerPtr =
+                        octrees.size() > static_cast<size_t>(layerId)
+                            ? octrees[static_cast<size_t>(layerId)]
+                            : nullptr;
+                    if (spots.empty() || !treeLayerPtr) {
+                        std::cout << "\t\t"
+                                  << treebiome::layerName(familyId, generation)
+                                  << ": skipped (no instances)";
+                        if (!treeLayerPtr) std::cout << " [layer missing]";
+                        std::cout << std::endl;
+                        continue;
+                    }
+
                     tree::TreeParameters treeSettings =
-                        tree::treePresetParameters(tree::TreePreset::Paper12);
-                    // Forest LOD: 6 m leaves keep the enlarged foliage volumes
-                    // and the major limbs representable while the shared
-                    // raymarch table also carries the terrain. The editor tree
-                    // keeps its full 3 m detail; this is the same generated
-                    // tree with the forest LOD caps applied once.
-                    treeSettings.meshMinSize = treeLeafSize;
+                        treebiome::parameters(familyId, generation);
+                    if (treeLeafSize > 0.0f)
+                        treeSettings.meshMinSize = treeLeafSize;
                     if (treeNodeCap > 0) treeSettings.maxNodes = treeNodeCap;
                     if (treeClusterCap > 0)
                         treeSettings.foliage.maxClusters = treeClusterCap;
@@ -223,59 +264,68 @@ public:
                     treeHandler.params = treeSettings;
                     treeHandler.generate();
 
-                    constexpr float kTreeWorldHeight = 120.0f;
-                    treeImpostor_ = treeimpostor::bake(
-                        treeHandler, forest.spots, kTreeWorldHeight,
-                        static_cast<uint32_t>(treeSettings.seed) * 2654435761u);
-                    if (treeImpostor_) {
-                        Octree::OctreeNodeDataHandler treeUpdateHandler;
-                        Octree::OctreeNodeDataHandler treeDeleteHandler;
-                        if (updateHandlers.size() > static_cast<size_t>(LAYER_TREES))
-                            treeUpdateHandler = updateHandlers[static_cast<size_t>(LAYER_TREES)];
-                        if (deleteHandlers.size() > static_cast<size_t>(LAYER_TREES))
-                            treeDeleteHandler = deleteHandlers[static_cast<size_t>(LAYER_TREES)];
-
-                        // Stamp the SAME tree handler at every forest spot.
-                        // applyToOctree reads treeHandler's generated skeleton
-                        // and foliage; it never regenerates a per-instance tree.
-                        const auto stampStart = std::chrono::steady_clock::now();
-                        const size_t instanceCount =
-                            std::min(treeImpostor_->instances.size(), forest.spots.size());
-                        for (size_t i = 0; i < instanceCount; ++i) {
-                            const LayerImpostorInstance& inst = treeImpostor_->instances[i];
-                            const glm::vec3 treeScale(inst.scale);
-                            Transformation treeModel(treeScale, inst.position,
-                                                     glm::degrees(inst.yaw), 0.0f, 0.0f);
-                            treeHandler.applyToOctree(*treeLayerPtr,
-                                                      treeUpdateHandler,
-                                                      treeDeleteHandler,
-                                                      treeModel,
-                                                      /*materialIndex=*/11, simplifier);
-                            if ((i + 1) % 10 == 0 || i + 1 == instanceCount) {
-                                const double elapsed =
-                                    std::chrono::duration<double>(
-                                        std::chrono::steady_clock::now() - stampStart)
-                                        .count();
-                                std::cout << "\t\ttrees stamped " << (i + 1)
-                                          << "/" << instanceCount << " ("
-                                          << elapsed << " s)" << std::endl;
-                            }
-                        }
-                        const double stampSeconds =
-                            std::chrono::duration<double>(
-                                std::chrono::steady_clock::now() - stampStart)
-                                .count();
-                        std::cout << "\t\ttrees: " << instanceCount
-                                  << " instances from one generated tree (leaf "
-                                  << treeLeafSize << " m, " << treeHandler.stats.nodes
-                                  << " source nodes, " << treeHandler.stats.foliageClusters
-                                  << " foliage clusters), stamped in "
-                                  << stampSeconds << " s, impostor atlas "
-                                  << LayerImpostor::kAtlasWidth << "x"
-                                  << LayerImpostor::kAtlasHeight << std::endl;
+                    const float worldHeight =
+                        treebiome::worldHeight(familyId, generation);
+                    const size_t assetIndex =
+                        family * treebiome::kGenerations + generation;
+                    treeImpostors_[assetIndex] = treeimpostor::bake(
+                        treeHandler, spots, worldHeight,
+                        static_cast<uint32_t>(treeSettings.seed) *
+                            2654435761u);
+                    if (!treeImpostors_[assetIndex]) {
+                        std::cout << "\t\t"
+                                  << treebiome::layerName(familyId, generation)
+                                  << ": no geometry" << std::endl;
+                        continue;
                     }
+
+                    Octree::OctreeNodeDataHandler treeUpdateHandler;
+                    Octree::OctreeNodeDataHandler treeDeleteHandler;
+                    if (updateHandlers.size() > static_cast<size_t>(layerId))
+                        treeUpdateHandler =
+                            updateHandlers[static_cast<size_t>(layerId)];
+                    if (deleteHandlers.size() > static_cast<size_t>(layerId))
+                        treeDeleteHandler =
+                            deleteHandlers[static_cast<size_t>(layerId)];
+
+                    // Stamp the SAME generated tree at every instance of this
+                    // layer. The impostor instances and the SDF transforms use
+                    // the same world position/yaw/scale pair.
+                    const auto stampStart = std::chrono::steady_clock::now();
+                    const auto& impostor = treeImpostors_[assetIndex];
+                    const size_t instanceCount =
+                        std::min(impostor->instances.size(), spots.size());
+                    for (size_t i = 0; i < instanceCount; ++i) {
+                        const LayerImpostorInstance& inst = impostor->instances[i];
+                        Transformation treeModel(glm::vec3(inst.scale),
+                                                 inst.position,
+                                                 glm::degrees(inst.yaw),
+                                                 0.0f, 0.0f);
+                        treeHandler.applyToOctree(
+                            *treeLayerPtr, treeUpdateHandler, treeDeleteHandler,
+                            treeModel, /*materialIndex=*/11, simplifier);
+                    }
+                    const double stampSeconds =
+                        std::chrono::duration<double>(
+                            std::chrono::steady_clock::now() - stampStart)
+                            .count();
+                    std::cout << "\t\t"
+                              << treebiome::layerName(familyId, generation) << ": "
+                              << instanceCount << " instances, "
+                              << treeHandler.stats.nodes << " source nodes, "
+                              << treeHandler.stats.foliageClusters
+                              << " foliage clusters, height " << worldHeight
+                              << " m, leaf " << treeSettings.meshMinSize
+                              << " m, stamped in " << stampSeconds << " s"
+                              << std::endl;
                 }
             }
+            const double forestSeconds =
+                std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - forestStart)
+                    .count();
+            std::cout << "\ttrees: baked and stamped in " << forestSeconds
+                      << " s" << std::endl;
         }
         {
             std::cout << "\topaqueLayer.add(box)"<< std::endl;
@@ -509,8 +559,8 @@ public:
         // ── Infinite terrain camera listener ─────────────────────────────
         // The finite map above is the starting island. This listener keeps
         // stamping the same infinite heightmap around the camera as it moves.
-        // It only ever adds never-generated cells (union), so every shape
-        // built above and every later brush edit stays intact.
+        // It only ever unions new terrain (never replaces existing geometry),
+        // so every shape built above and every later brush edit stays intact.
         if (settings_) {
             infiniteTerrainListener_ = std::make_shared<InfiniteTerrainListener>(
                 opaqueLayer, opaqueUpdateHandler, opaqueDeleteHandler,
@@ -524,5 +574,8 @@ public:
 private:
     Settings* settings_ = nullptr;
     std::shared_ptr<InfiniteTerrainListener> infiniteTerrainListener_;
-    std::shared_ptr<const LayerImpostor> treeImpostor_;
+    // Index = family * kGenerations + generation; layer id is LAYER_TREES + i.
+    std::array<std::shared_ptr<const LayerImpostor>,
+               treebiome::kFamilyCount * treebiome::kGenerations>
+        treeImpostors_{};
 };

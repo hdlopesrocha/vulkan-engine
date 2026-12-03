@@ -65,15 +65,17 @@ public:
     static constexpr uint32_t HIT_RECORD_ATTACHMENTS = 3;
     static constexpr VkFormat HIT_RECORD_FORMAT = VK_FORMAT_R32G32B32A32_SFLOAT;
 
-    // Hard CPU-side cap: 524288 nodes * 96 B = 48 MiB per frame slot, plus
-    // 16 MiB of derived QEF payload (64 MiB per slot, 192 MiB for the three
-    // slots, allocated only once a table is published). The
-    // default procedural scene's terrain tree (solid + water) is larger than
-    // this, so the breadth-first walk stores the shallow levels whole and
-    // prunes the deepest surface children; the parent's trilinear field keeps
-    // those regions continuous instead of leaving holes. Larger scenes
-    // degrade the same way.
-    static constexpr size_t NODE_CAP = 524288;
+    // Hard CPU-side cap: 786432 nodes * 96 B = 72 MiB per frame slot, plus
+    // 24 MiB of derived QEF payload (96 MiB per slot, 288 MiB for the three
+    // slots, allocated only once a table is published). The nine tree layers
+    // (3 families x 3 generations) plus the procedural terrain need more than
+    // the old 524288 cap: terrain alone is ~414k nodes, the cork layers fill
+    // another ~110k, and eucalyptus/pine still need their own roots and
+    // surface nodes. The breadth-first walk stores the shallow levels whole and
+    // prunes the deepest surface children when a scene exceeds the cap; the
+    // parent's trilinear field keeps those regions continuous instead of
+    // leaving holes. Larger scenes degrade the same way.
+    static constexpr size_t NODE_CAP = 786432;
     // One root per visible terrain layer (Solid + Water). Generous for a
     // dynamic layer list; extra layers beyond this are ignored.
     static constexpr size_t ROOT_CAP = 256;

@@ -108,6 +108,7 @@
 #include "scene/SceneMaterialController.hpp"
 #include "vulkan/renderer/sceneview/SceneViewRenderer.hpp"
 #include "utils/MainSceneLoader.hpp"
+#include "utils/TreeBiomeCatalog.hpp"
 #include "utils/TestSceneLoader.hpp"
 #include "utils/MusicSceneLoader.hpp"
 #include "utils/PatternTestLoader.hpp"
@@ -1644,6 +1645,13 @@ public:
         if (std::getenv("VULKAN_NO_DROPLETS") != nullptr) settings.dropletsEnabled = false;
         if (std::getenv("VULKAN_NO_SHADOWS") != nullptr) settings.enableShadows = false;
         if (std::getenv("VULKAN_NO_REFLECTIONS") != nullptr) settings.enableReflections = false;
+        // Headless tree-family gates (same toggles as the Settings widget).
+        if (const char* env = std::getenv("VULKAN_CORK_TREES"))
+            settings.corkTreesEnabled = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_EUCALYPTUS_TREES"))
+            settings.eucalyptusTreesEnabled = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_PINE_TREES"))
+            settings.pineTreesEnabled = env[0] != '0';
         if (std::getenv("VULKAN_NO_REFRACTIONS") != nullptr) settings.enableRefractions = false;
         // VULKAN_DIFFUSE_GI=0|1: headless A/B for the bounce-light march.
         if (const char* env = std::getenv("VULKAN_DIFFUSE_GI"))
@@ -1957,7 +1965,9 @@ public:
         physicsWidget = std::make_shared<PhysicsWidget>(settings);
         widgetManager.addWidget(physicsWidget);
         // Create settings widget (was missing previously)
-        settingsWidget = std::make_shared<SettingsWidget>(settings);
+        settingsWidget = std::make_shared<SettingsWidget>(
+            settings, &sceneRenderer->getAtmosphereSettings(),
+            &sceneRenderer->getCloudSettings(), &sceneRenderer->getSkySettings());
         // Water UI uses the application-owned water params vector and updates GPU state explicitly.
         waterWidget = std::make_shared<WaterWidget>(sceneRenderer->waterRenderer.get(), &waterParams);
 
@@ -2331,6 +2341,7 @@ public:
     // reveals/hides the hidden tree layer from the nearest instance distance.
     void refreshTreeImpostorAssets();
     void updateTreeRealLayer();
+    bool treeFamilyEnabled(treebiome::Family family) const;
 
     // Start the background tessellation thread for the current scene. Every
     // layer dispatches on its own thread so all layers tessellate truly in
@@ -5170,6 +5181,15 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
     generateVegetationFromRaymarchTable();
 }
 
+bool MyApp::treeFamilyEnabled(treebiome::Family family) const {
+    switch (family) {
+        case treebiome::Family::Cork: return settings.corkTreesEnabled;
+        case treebiome::Family::Eucalyptus: return settings.eucalyptusTreesEnabled;
+        case treebiome::Family::Pine: return settings.pineTreesEnabled;
+        default: return true;
+    }
+}
+
 void MyApp::refreshTreeImpostorAssets() {
     if (!world || !sceneRenderer || !sceneRenderer->treeImpostorRenderer) return;
     Scene& scene = world->activeScene();
@@ -5179,9 +5199,15 @@ void MyApp::refreshTreeImpostorAssets() {
         Layer* layer = scene.layerAt(i);
         if (!layer) continue;
         live.push_back(layer->id());
+        bool enabled = layer->impostorEnabled();
+        if (isTreeLayer(layer->id())) {
+            const auto family = static_cast<treebiome::Family>(
+                treeFamilyOfLayer(layer->id()));
+            enabled = enabled && treeFamilyEnabled(family);
+        }
         std::shared_ptr<const LayerImpostor> asset = layer->impostor();
         sceneRenderer->treeImpostorRenderer->setLayerImpostor(
-            this, layer->id(), std::move(asset), layer->impostorEnabled());
+            this, layer->id(), std::move(asset), enabled);
     }
     sceneRenderer->treeImpostorRenderer->retainLayers(this, live);
 }
@@ -5216,6 +5242,22 @@ void MyApp::updateTreeRealLayer() {
             std::shared_ptr<const LayerImpostor> asset = layer->impostor();
             if (!asset || asset->instances.empty()) continue;
             live.push_back(layer->id());
+
+            // A settings-disabled family keeps its baked asset uploaded but
+            // draws neither representation: hide the real raymarch root here
+            // and let refreshTreeImpostorAssets() disable the billboards.
+            if (isTreeLayer(layer->id()) &&
+                !treeFamilyEnabled(static_cast<treebiome::Family>(
+                    treeFamilyOfLayer(layer->id())))) {
+                for (size_t r = 0; r < raymarchTable_.layerRoots.size() &&
+                                   r < 32u; ++r) {
+                    if (raymarchTable_.layerRoots[r].layerId == layer->id()) {
+                        hiddenMask |= 1u << r;
+                        break;
+                    }
+                }
+                continue;
+            }
 
             float nearest = std::numeric_limits<float>::infinity();
             for (const LayerImpostorInstance& inst : asset->instances) {
@@ -5307,9 +5349,9 @@ void MyApp::generateVegetationFromRaymarchTable() {
     for (size_t r = 0; r < table.layerRoots.size(); ++r) {
         const OctreeRaymarchRoot& root = table.layerRoots[r];
         if (root.kind != 0) continue; // 0 = Solid
-        // Tree surfaces are not a grass substrate: the hidden tree layer's
+        // Tree surfaces are not a grass substrate: the hidden tree layers'
         // impostor instances own that vegetation.
-        if (root.layerId == LAYER_TREES) continue;
+        if (isTreeLayer(root.layerId)) continue;
         const uint32_t begin = root.nodeIndex;
         const uint32_t end = (r + 1 < table.layerRoots.size())
             ? table.layerRoots[r + 1].nodeIndex

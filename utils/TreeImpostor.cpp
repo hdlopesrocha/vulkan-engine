@@ -151,25 +151,14 @@ struct ForestCell {
 
 // Low-frequency forest potential: broad grove regions with smaller clearings
 // and a little edge detail. The map is 8 km wide, so the dominant wavelength
-// gives patches roughly 200-400 m across instead of one tree per hill.
-float forestNoise(const glm::vec2& xz) {
-    const float broad = grass::perlin2(xz * 0.0032f + glm::vec2(3.1f, -8.7f));
-    const float mid = grass::perlin2(xz * 0.0105f + glm::vec2(-11.3f, 5.9f));
-    const float fine = grass::perlin2(xz * 0.0310f + glm::vec2(7.7f, 21.4f));
+// gives patches roughly 200-400 m across instead of one tree per hill. Each
+// family passes its own offset so the three grove fields are independent.
+float forestNoise(const glm::vec2& xz, const glm::vec2& offset) {
+    const glm::vec2 p = xz + offset;
+    const float broad = grass::perlin2(p * 0.0032f + glm::vec2(3.1f, -8.7f));
+    const float mid = grass::perlin2(p * 0.0105f + glm::vec2(-11.3f, 5.9f));
+    const float fine = grass::perlin2(p * 0.0310f + glm::vec2(7.7f, 21.4f));
     return 0.58f * broad + 0.30f * mid + 0.12f * fine;
-}
-
-// Prefer the lush grass biomes and thin the dirt/leaf-litter bands, while
-// still allowing trees on every material that seeds grass.
-float forestAffinity(int material) {
-    switch (material) {
-        case 3:  return 0.10f;  // Grass_001
-        case 22: return 0.08f;  // Ground_Grass_001
-        case 2:  return 0.04f;  // Dead_leaves_001
-        case 1:  return 0.01f;  // Ground_Dirt_007
-        case 21: return -0.02f; // Ground_Dirt_008
-        default: return 0.00f;
-    }
 }
 
 uint32_t nextRandom(uint32_t& state) {
@@ -185,10 +174,13 @@ float random01(uint32_t& state) {
 
 } // namespace
 
-ForestLayout findForests(const HeightMap& heightMap,
-                         const BoundingBox& mapBox,
-                         size_t maxTrees) {
-    ForestLayout layout;
+FamilyForest findFamilyForest(const HeightMap& heightMap,
+                              const BoundingBox& mapBox,
+                              treebiome::Family family,
+                              size_t maxTrees,
+                              std::vector<glm::vec2>& occupiedCenters) {
+    FamilyForest layout;
+    layout.family = family;
     if (maxTrees == 0) return layout;
 
     constexpr float kMargin = 384.0f;
@@ -197,8 +189,12 @@ ForestLayout findForests(const HeightMap& heightMap,
     constexpr float kForestCoreRadius = 220.0f;
     constexpr size_t kMaxPatches = 10;
     constexpr size_t kMinPatchCells = 3;
-    constexpr size_t kMaxTreesPerPatch = 48;
+    constexpr size_t kMaxTreesPerPatch = 24;
     constexpr float kMinTreeSpacing = 26.0f;
+    constexpr float kFamilySeparation = 460.0f;
+
+    const treebiome::PlacementProfile profile =
+        treebiome::placementProfile(family);
 
     const glm::vec3 mapMin = mapBox.getMin();
     const glm::vec3 mapMax = mapBox.getMax();
@@ -231,9 +227,11 @@ ForestLayout findForests(const HeightMap& heightMap,
             const glm::vec3 position(x, column.height, z);
             const int material = landbrush::materialIndex(position, column.normal);
             if (!grass::isGrassMaterial(grassMask, material)) continue;
+            if (!treebiome::allowsMaterial(profile, material)) continue;
 
             const float score =
-                forestNoise(glm::vec2(x, z)) + forestAffinity(material);
+                forestNoise(glm::vec2(x, z), profile.noiseOffset) +
+                treebiome::materialBias(profile, material);
             if (score < kPatchThreshold) continue;
 
             const int cellIndex = static_cast<int>(cells.size());
@@ -348,11 +346,19 @@ ForestLayout findForests(const HeightMap& heightMap,
                   return a.weight > b.weight;
               });
 
-    // Concentrate the budget into a few compact groves. A 16-24-tree stand is
-    // dense at the 120 m tree height; splitting the same budget over ten large
-    // patches would make every stand read as isolated trees.
+    // Concentrate the budget into a few compact groves. A 12-tree stand is
+    // dense at the 90-155 m family heights; splitting the same budget over many
+    // large patches would make every stand read as isolated trees.
     const size_t maxPatchCount = std::min(
-        kMaxPatches, std::max<size_t>(1, maxTrees / 16));
+        kMaxPatches, std::max<size_t>(1, maxTrees / 12));
+
+    auto separatedFromOtherFamilies = [&](const glm::vec2& center) {
+        for (const glm::vec2& occupied : occupiedCenters) {
+            if (glm::distance(center, occupied) < kFamilySeparation)
+                return false;
+        }
+        return true;
+    };
 
     // Pick up to two groves per dominant grass material first so the forests
     // are distributed across the biome bands, then fill the remaining slots by
@@ -364,12 +370,14 @@ ForestLayout findForests(const HeightMap& heightMap,
     for (size_t i = 0; i < candidates.size() && selected.size() < maxPatchCount; ++i) {
         const int material = candidates[i].material;
         if (material < 0 || material >= 64 || perMaterial[material] >= 2) continue;
+        if (!separatedFromOtherFamilies(candidates[i].center)) continue;
         ++perMaterial[material];
         selected.push_back(i);
     }
     for (size_t i = 0; i < candidates.size() && selected.size() < maxPatchCount; ++i) {
         if (std::find(selected.begin(), selected.end(), i) != selected.end())
             continue;
+        if (!separatedFromOtherFamilies(candidates[i].center)) continue;
         selected.push_back(i);
     }
 
@@ -398,6 +406,8 @@ ForestLayout findForests(const HeightMap& heightMap,
         const PatchCandidate& candidate = candidates[selected[i]];
         ForestPatch summary;
         summary.center = candidate.center;
+        summary.centerHeight =
+            heightMap.sampleColumn(candidate.center.x, candidate.center.y).height;
         summary.radius = candidate.coreRadius;
         summary.material = candidate.material;
         summary.cells = candidate.coreCellIndices.size();
@@ -427,9 +437,11 @@ ForestLayout findForests(const HeightMap& heightMap,
             const glm::vec3 position(x, column.height, z);
             const int material = landbrush::materialIndex(position, column.normal);
             if (!grass::isGrassMaterial(grassMask, material)) continue;
+            if (!treebiome::allowsMaterial(profile, material)) continue;
             // Stay inside the grove envelope; the softened threshold keeps a
             // natural ragged edge instead of a hard noise contour.
-            if (forestNoise(glm::vec2(x, z)) + forestAffinity(material) <
+            if (forestNoise(glm::vec2(x, z), profile.noiseOffset) +
+                    treebiome::materialBias(profile, material) <
                 kPatchThreshold * 0.65f) {
                 continue;
             }
@@ -450,6 +462,10 @@ ForestLayout findForests(const HeightMap& heightMap,
             spot.material = material;
             spot.yaw = random01(rng) * kTwoPi;
             spot.scale = 0.80f + 0.40f * random01(rng);
+            // Mix the three generations inside every grove. The patch-index
+            // phase keeps the first tree from always being generation 0.
+            spot.generation = static_cast<int>(
+                (placed + layout.patches.size() * 2u) % treebiome::kGenerations);
             layout.spots.push_back(spot);
             accepted.push_back(spot.position);
             ++placed;
@@ -457,13 +473,30 @@ ForestLayout findForests(const HeightMap& heightMap,
 
         summary.trees = placed;
         layout.patches.push_back(summary);
-        std::cout << "\t\tforest patch " << layout.patches.size() - 1
+        occupiedCenters.push_back(candidate.center);
+        std::cout << "\t\t" << treebiome::familyName(family) << " patch "
+                  << layout.patches.size() - 1
                   << ": center=(" << summary.center.x << ", " << summary.center.y
-                  << ") radius=" << summary.radius << " cells=" << summary.cells
+                  << ") height=" << summary.centerHeight
+                  << " radius=" << summary.radius << " cells=" << summary.cells
                   << " material=" << summary.material
                   << " trees=" << summary.trees << std::endl;
     }
 
+    return layout;
+}
+
+ForestLayout findBiomeForests(const HeightMap& heightMap,
+                              const BoundingBox& mapBox,
+                              size_t treesPerFamily) {
+    ForestLayout layout{};
+    std::vector<glm::vec2> occupiedCenters;
+    occupiedCenters.reserve(treebiome::kFamilyCount * 4);
+    for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
+        layout[family] = findFamilyForest(
+            heightMap, mapBox, static_cast<treebiome::Family>(family),
+            treesPerFamily, occupiedCenters);
+    }
     return layout;
 }
 

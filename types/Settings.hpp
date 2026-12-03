@@ -49,6 +49,13 @@ public:
     // Bladed grass (triangle tufts + impostors). Derived from grassMode every
     // frame (MyApp): true unless GrassMode::None.
     bool vegetationEnabled = false;
+    // ── Procedural tree families (Main scene) ─────────────────────────────
+    // Each family owns three hidden SDF layers (young/mature/old), each with
+    // its own baked impostor atlas. Disabling a family hides both its real
+    // geometry and its billboards; the other families are unaffected.
+    bool corkTreesEnabled = true;
+    bool eucalyptusTreesEnabled = true;
+    bool pineTreesEnabled = true;
     // ── Wind-trail particles (WindRenderer) ────────────────────────────────
     // GPU-advected particles that follow the shared wind field and draw fading
     // world-space trails. On by default (it is the wind-field visualization);

@@ -1,5 +1,6 @@
 #include "LocalScene.hpp"
 #include "OctreeRaymarchTable.hpp"
+#include "TreeBiomeCatalog.hpp"
 #include "../space/OctreeFile.hpp"
 #include "../space/OctreeNode.hpp"
 #include "../space/OctreeAllocator.hpp"
@@ -278,15 +279,27 @@ bool buildGpuTopologyInput(const Octree& tree, OctreeNode* chunk, const Bounding
 
 LocalScene::LocalScene()
     : threadPool(std::thread::hardware_concurrency()) {
-    layers_.reserve(4);
+    static_assert(treebiome::kFamilyCount == kTreeFamilyCount,
+                  "tree family catalogue and layer id constants diverged");
+    static_assert(treebiome::kGenerations == kTreeGenerations,
+                  "tree generation catalogue and layer id constants diverged");
+    layers_.reserve(4 + treebiome::kFamilyCount * treebiome::kGenerations);
     addLayer("Opaque", LayerRendererType::Solid);
     addLayer("Transparent", LayerRendererType::Water);
     addLayer("Video", LayerRendererType::Video);
-    // Tree assets live in a layer that is hidden by default: the content is
-    // still built (loaders stamp it), and an impostor baked from it covers the
-    // far view. MyApp reveals the real SDF tree layer when the camera is close.
-    if (Layer* trees = addLayer("Trees", LayerRendererType::Solid)) {
-        trees->setEnabled(false);
+    // Tree assets live in hidden layers: the content is still built (loaders
+    // stamp it), and one impostor atlas per layer covers the far view. MyApp
+    // reveals a real layer when the camera is within the impostor distance of
+    // its nearest instance. Nine layers = three families x three generations.
+    for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
+        for (size_t generation = 0; generation < treebiome::kGenerations;
+             ++generation) {
+            const auto f = static_cast<treebiome::Family>(family);
+            if (Layer* trees = addLayer(treebiome::layerName(f, generation),
+                                        LayerRendererType::Solid)) {
+                trees->setEnabled(false);
+            }
+        }
     }
 }
 

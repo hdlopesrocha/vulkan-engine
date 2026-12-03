@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -7,6 +8,7 @@
 #include <glm/glm.hpp>
 
 #include "LayerImpostor.hpp"
+#include "TreeBiomeCatalog.hpp"
 
 class HeightMap;
 class BoundingBox;
@@ -15,12 +17,13 @@ namespace tree {
 class TreeHandler;
 }
 
-// CPU baking and biome placement for the procedural-tree impostor.
+// CPU baking and biome placement for the procedural-tree impostors.
 //
-// The tree asset is generated once (tree::TreeHandler) and stamped at several
-// terrain positions. The same generated skeleton/foliage is rasterized into
-// the LayerImpostor atlas, so the billboard shown past Settings::impostorDistance
-// matches the SDF geometry shown up close without a GPU readback.
+// Each (family, generation) pair owns one generated tree and one LayerImpostor
+// atlas. The same generated skeleton/foliage is stamped at every instance of
+// that layer and rasterized into its atlas, so the billboard shown past
+// Settings::impostorDistance matches the SDF geometry shown up close without a
+// GPU readback.
 namespace treeimpostor {
 
 struct Spot {
@@ -29,11 +32,13 @@ struct Spot {
     float yaw = 0.0f;     // radians
     float scale = 1.0f;   // relative size variation (0.8..1.2)
     int material = -1;    // classified ground material at the spot
+    int generation = 0;   // treebiome generation index (0..2)
 };
 
 // One cohesive forest patch: a cluster of spots inside a grass-biome region.
 struct ForestPatch {
     glm::vec2 center{0.0f};   // world XZ centroid
+    float centerHeight = 0.0f; // terrain height at the centroid
     float radius = 0.0f;      // world-space radius of the patch
     int material = -1;        // dominant grass material of the patch
     size_t cells = 0;         // coarse placement cells in the compact core
@@ -41,20 +46,26 @@ struct ForestPatch {
     float meanScore = 0.0f;   // mean placement potential (diagnostics)
 };
 
-struct ForestLayout {
+// Spots and patches for one tree family. Each spot carries its generation so
+// the three generation layers can share one family placement pass and mix
+// their variants inside each grove.
+struct FamilyForest {
+    treebiome::Family family = treebiome::Family::Cork;
     std::vector<Spot> spots;
     std::vector<ForestPatch> patches;
 };
 
-// Deterministic forest placement over the flat, grass-bearing terrain biomes.
-// A low-frequency noise field selects several separated groves; within each
-// grove the spots are scattered with a minimum trunk spacing. `maxTrees` is the
-// total instance budget. The same generated tree is intended to be stamped at
-// every returned spot. Returns an empty layout when the terrain has no grass
-// band (e.g. a test scene).
-ForestLayout findForests(const HeightMap& heightMap,
-                         const BoundingBox& mapBox,
-                         size_t maxTrees);
+using ForestLayout = std::array<FamilyForest, treebiome::kFamilyCount>;
+
+// Deterministic forest placement for all three families. Each family has its
+// own grass-biome material gate and forest-potential offset, so cork, eucalyptus
+// and pine groves stay grouped and separated. Within a grove, generation slots
+// are cycled so all three variants are mixed. `treesPerFamily` is the instance
+// budget for each family; returns empty family entries when the terrain has no
+// matching material band (e.g. a test scene).
+ForestLayout findBiomeForests(const HeightMap& heightMap,
+                              const BoundingBox& mapBox,
+                              size_t treesPerFamily);
 
 // Rasterizes the generated tree into a view atlas and records one impostor
 // instance per spot. `worldHeight` is the nominal world height of a spot with
