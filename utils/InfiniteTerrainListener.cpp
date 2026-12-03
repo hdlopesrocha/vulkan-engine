@@ -60,9 +60,10 @@ public:
     }
 
     bool isContained(const BoundingCube& cube) const override {
-        // All cell boxes lie inside bounds_, so a cube containing the bounds
-        // contains the whole clip.
-        return bounds_.contains(cube);
+        // Octree::expand asks whether this shape fits inside the candidate
+        // root cube. All cell boxes lie inside bounds_, so the clip fits when
+        // the cube contains the bounds (not the other way around).
+        return cube.contains(bounds_);
     }
 
     size_t cellCount() const { return cells_.size(); }
