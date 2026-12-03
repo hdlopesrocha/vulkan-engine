@@ -33,12 +33,16 @@ air-mass model as the moon.
 ## Moon
 
 The moon is a sphere at the authored azimuth/elevation, with the real mean
-apparent diameter (0.52°). It has no separate phase uniform: the phase is
+apparent diameter (0.52°) at the real mean distance. It has no separate phase
+uniform: the phase is
 computed per pixel from the scene light direction.
 
-* **Direction** — `moonDirection` in the Sky UBO, built from
-  `SkySettings::moonAzimuthDeg/moonElevationDeg` using the same spherical
-  convention as `Light::setFromSpherical`.
+* **Direction** — `moonDirection` in the Sky UBO, built from the authored
+  `SkySettings::moonAzimuthDeg/moonElevationDeg` base position plus the live
+  orbit phase (`moonOrbitPhaseDeg`) and inclination wobble. `WeatherSystem`
+  advances the phase at the real sidereal rate scaled by `moonOrbitSpeed`, so
+  the moon moves across the sky as the clock runs; the SDF weather system also
+  owns the season's moon distance/eccentricity and brightness.
 * **Phase** — a local tangent basis across the disc gives the visible near-side
   normal `n` (pointing back at the observer). The lit fraction is
   `max(dot(n, sunDir), 0)`, so a full moon has the sun opposite the moon and a
@@ -74,8 +78,13 @@ elevation comes from the atmosphere on top of the authored surface tint.
 | `starMapYawDeg` | 0 | spin around the zenith |
 | `moonEnabled` | true | draw the moon |
 | `moonAzimuthDeg` | 135 | same azimuth convention as Light |
-| `moonElevationDeg` | 22 | degrees above the horizon |
-| `moonAngularDiameterDeg` | 0.52 | real mean apparent diameter |
+| `moonElevationDeg` | 22 | base elevation above the horizon |
+| `moonDistanceKm` | 384400 | mean distance; angular size = 2·asin(R/d) |
+| `moonDistanceVariationKm` | 0 | orbital eccentricity (0..30000) |
+| `moonAutoOrbit` | true | advance the orbit phase with the sidereal month |
+| `moonOrbitPhaseDeg` | 0 | live orbital phase (base azimuth + phase) |
+| `moonOrbitInclinationDeg` | 5.145 | elevation wobble of the orbit |
+| `moonOrbitSpeed` | 1.0 | real-time multiplier (1 = real rate) |
 | `moonBrightness` | 1.1 | lit-surface multiplier |
 | `moonEarthshine` | 0.02 | dark-side glow |
 | `moonTint` | (0.97, 0.94, 0.89) | surface albedo tint |
@@ -88,13 +97,14 @@ VULKAN_SKY_MAP_INTENSITY=<x>
 VULKAN_SKY_MAP_TILT=<deg>
 VULKAN_SKY_MAP_YAW=<deg>
 VULKAN_MOON="azimuth,elevation"
-VULKAN_MOON_DIAMETER=<deg>
+VULKAN_MOON_DIAMETER=<deg>   (maps to the physical distance R/sin(d/2))
+VULKAN_MOON_DISTANCE=<km>    (direct physical distance override)
 VULKAN_MOON_BRIGHTNESS=<x>
 VULKAN_MOON_EARTHSHINE=<x>
 VULKAN_MOON_OFF=1
 ```
 
-The equirect probe is cached by a 72-float input signature that includes the
+The equirect probe is cached by a 96-float input signature that includes the
 night colours, star-photo orientation/intensity, moon position/phase inputs,
 sun colour/intensity and cloud parameters, so changing any of them re-renders
 the environment map.

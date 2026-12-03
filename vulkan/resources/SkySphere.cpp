@@ -1,4 +1,5 @@
 #include "SkySphere.hpp"
+#include "../../weather/SnowSettings.hpp"
 #include "../../widgets/SkySettings.hpp"
 #include "../../widgets/CloudSettings.hpp"
 #include "../../widgets/AtmosphereSettings.hpp"
@@ -82,12 +83,30 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
 
         // Same spherical convention as Light::setFromSpherical, so the moon
         // azimuth is directly comparable to the sun azimuth in the widget.
-        const float moonAz = glm::radians(skySettings->moonAzimuthDeg);
-        const float moonEl = glm::radians(skySettings->moonElevationDeg);
+        // The authored azimuth/elevation is the BASE position; with auto orbit
+        // the live phase rotates the moon around the sky and its inclination
+        // wobbles the elevation. The phase is live state (not a palette value),
+        // so weather transitions never reset the orbit.
+        const float phase = glm::radians(skySettings->moonOrbitPhaseDeg);
+        const float orbitAz = skySettings->moonAutoOrbit ? phase : 0.0f;
+        const float orbitEl = skySettings->moonAutoOrbit
+            ? glm::radians(skySettings->moonOrbitInclinationDeg) * std::sin(phase)
+            : 0.0f;
+        const float moonAz = glm::radians(skySettings->moonAzimuthDeg) + orbitAz;
+        const float moonEl = glm::radians(skySettings->moonElevationDeg) + orbitEl;
         out.moonDirection = glm::vec3(std::cos(moonEl) * std::sin(moonAz),
                                       std::sin(moonEl),
                                       std::cos(moonEl) * std::cos(moonAz));
-        out.moonAngularRadius = glm::radians(std::clamp(skySettings->moonAngularDiameterDeg, 0.05f, 5.0f)) * 0.5f;
+        // Real physical apparent size: asin(R_moon / distance). A mean
+        // distance of 384400 km gives the familiar ~0.52 degree diameter;
+        // eccentricity moves it between ~0.49 and ~0.56 degrees.
+        const float minDistance = kMoonRadiusKm * 1.01f;
+        const float meanDistance = std::max(skySettings->moonDistanceKm, minDistance);
+        const float variation = std::max(skySettings->moonDistanceVariationKm, 0.0f);
+        const float distance = std::max(meanDistance - variation * std::cos(phase),
+                                        minDistance);
+        out.moonAngularRadius =
+            std::clamp(std::asin(kMoonRadiusKm / distance), 0.0005f, 0.1f);
         out.moonTint = skySettings->moonTint;
         out.moonBrightness = std::max(skySettings->moonBrightness, 0.0f);
         out.moonEarthshine = std::max(skySettings->moonEarthshine, 0.0f);
@@ -197,6 +216,28 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
                               : std::max(atmosphereSettings->volumetricSteps, 1);
         out.volumetricShadowSteps = static_cast<float>(std::min(steps, 8));
         out.cloudShadowSoftness = std::max(atmosphereSettings->cloudShadowSoftness, 0.0f);
+    }
+
+    // ── Dynamic ground snow (weather/SnowSettings) ──
+    // Defaults are zero/disabled so a scene without a weather system keeps the
+    // exact pre-snow shading.
+    out.snowEnabled = 0u;
+    if (snowSettings) {
+        out.snowEnabled = (snowSettings->enabled && snowSettings->amount > 0.0f)
+                              ? 1u : 0u;
+        out.snowAmount = std::max(snowSettings->amount, 0.0f);
+        out.snowTemperatureC = snowSettings->temperatureC;
+        out.snowLapseRateCPerKm = std::max(snowSettings->lapseRateCPerKm, 0.0f);
+        out.snowMaxHeight = std::max(snowSettings->maxHeight, 0.0f);
+        out.snowMeltTempC = snowSettings->meltTempC;
+        out.snowFreezeTempC = snowSettings->freezeTempC;
+        out.snowSlopeStart = std::clamp(snowSettings->slopeStart, 0.0f, 1.0f);
+        out.snowSlopeFull = std::clamp(snowSettings->slopeFull, 0.0f, 1.0f);
+        out.snowNoiseScale = std::max(snowSettings->noiseScale, 1.0e-5f);
+        out.snowTemperatureJitterC = std::max(snowSettings->temperatureJitterC, 0.0f);
+        out.snowReferenceAltitude = snowSettings->referenceAltitude;
+        out.snowColor = glm::max(snowSettings->color, glm::vec3(0.0f));
+        out.snowRoughness = std::clamp(snowSettings->roughness, 0.0f, 1.0f);
     }
 }
 

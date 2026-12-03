@@ -75,6 +75,11 @@ public:
     void setPreset(Preset value);
     void setTimeOfDay(TimeOfDay value);
 
+    // Headless validation overrides: VULKAN_SEASON / VULKAN_WEATHER /
+    // VULKAN_TIME select a look, and VULKAN_SNOW* tunes the live snow block.
+    // Applies the selection immediately (no transition) and logs one line.
+    void applyEnvOverrides();
+
     void setTransitionSeconds(float seconds);
     float transitionSeconds() const { return transitionSeconds_; }
 
@@ -97,6 +102,12 @@ public:
     void notifySeasonEdited();
     void resetSeason(Season value);
 
+    // Live snow block uploaded to the sky UBO. Always owned here; the sky
+    // renderer keeps a pointer, so the address must stay stable (it is a
+    // member, not a vector element).
+    SnowSettings& snowSettings() { return snow_; }
+    const SnowSettings& snowSettings() const { return snow_; }
+
 private:
     void capture(State& out) const;
     void write(const State& state);
@@ -115,6 +126,8 @@ private:
     Targets targets_{};
     std::array<State, kSeasonCount> seasons_{};
     std::vector<WaterBase> waterBase_;
+    // Current ground-snow block (State::snow is the authored palette value).
+    SnowSettings snow_{};
 
     Season season_ = Season::Summer;
     Preset preset_ = Preset::PartlyCloudy;

@@ -1,7 +1,11 @@
 #include "WeatherSystem.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <string>
 #include <utility>
 
 namespace weather {
@@ -42,21 +46,22 @@ struct TimeOfDayProfile {
     float sunScale;      // multiplier on the season sun intensity
     glm::vec3 sunTint;   // multiplier on the season sun colour
     float starVisibility;
+    float temperatureDelta; // air temperature offset (C)
 };
 
 constexpr TimeOfDayProfile kTimeOfDay[kTimeOfDayCount] = {
     // Dawn: low east sun, strong horizon warmth, stars still faintly visible.
-    {90.0f, 3.0f, 0.55f, 0.85f, {1.00f, 0.72f, 0.48f}, 0.35f},
+    {90.0f, 3.0f, 0.55f, 0.85f, {1.00f, 0.72f, 0.48f}, 0.35f, -2.0f},
     // Morning: climbing east-southeast sun, almost neutral.
-    {120.0f, 25.0f, 0.08f, 1.00f, {1.00f, 0.96f, 0.90f}, 0.0f},
-    // Noon: high southern sun, maximum intensity.
-    {180.0f, 72.0f, 0.00f, 1.05f, {1.00f, 1.00f, 1.00f}, 0.0f},
+    {120.0f, 25.0f, 0.08f, 1.00f, {1.00f, 0.96f, 0.90f}, 0.0f, 0.0f},
+    // Noon: high southern sun, maximum intensity and warmth.
+    {180.0f, 72.0f, 0.00f, 1.05f, {1.00f, 1.00f, 1.00f}, 0.0f, 3.0f},
     // Afternoon: the engine's original default direction (225 deg, 35 deg).
-    {225.0f, 35.0f, 0.00f, 1.00f, {1.00f, 1.00f, 1.00f}, 0.0f},
+    {225.0f, 35.0f, 0.00f, 1.00f, {1.00f, 1.00f, 1.00f}, 0.0f, 1.0f},
     // Sunset: low west sun, strongest warmth, twilight stars.
-    {270.0f, 3.0f, 0.75f, 0.80f, {1.00f, 0.55f, 0.32f}, 0.40f},
+    {270.0f, 3.0f, 0.75f, 0.80f, {1.00f, 0.55f, 0.32f}, 0.40f, -1.0f},
     // Night: sun well below the horizon, cool moonlight, full star field.
-    {300.0f, -35.0f, 0.00f, 0.08f, {0.55f, 0.68f, 1.00f}, 1.0f},
+    {300.0f, -35.0f, 0.00f, 0.08f, {0.55f, 0.68f, 1.00f}, 1.0f, -4.0f},
 };
 
 // Weather modifiers are applied on top of the season palette. They only
@@ -74,30 +79,35 @@ struct PresetProfile {
     float starVisibility; // multiplier on star/Milky-Way radiance
     float waterDim;       // multiplier on the water tint + caustics
     glm::vec3 cloudTintMul;
+    float snowAmountMul;        // multiplier on the season snow amount
+    float snowTemperatureDelta; // air temperature offset (C)
+    bool snowEnable;            // weather forces snow on even in a warm season
 };
 
 constexpr PresetProfile kPresets[kPresetCount] = {
     // Clear - fewer clouds, brighter sun, drier air.
     {0.35f, 0.90f, 1.02f, 1.05f, 0.00f, 1.00f, 0.85f, 0.85f, 1.05f, 1.02f,
-     {1.02f, 1.02f, 1.03f}},
+     {1.02f, 1.02f, 1.03f}, 1.00f, 1.0f, false},
     // Partly Cloudy - the authored baseline.
     {1.00f, 1.00f, 1.00f, 1.00f, 0.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f,
-     {1.00f, 1.00f, 1.00f}},
+     {1.00f, 1.00f, 1.00f}, 1.00f, 0.0f, false},
     // Overcast - a closed grey deck, flat light, slightly breezy.
     {1.25f, 1.15f, 0.82f, 0.72f, 0.35f, 0.90f, 1.15f, 1.10f, 0.70f, 0.90f,
-     {0.93f, 0.95f, 0.98f}},
-    // Rain - thick low cloud, dark grey-blue, stronger wind and fog.
+     {0.93f, 0.95f, 0.98f}, 1.00f, -1.0f, false},
+    // Rain - thick low cloud, dark grey-blue, stronger wind and fog. Warm rain
+    // melts most of the ground snow.
     {1.45f, 1.35f, 0.65f, 0.52f, 0.60f, 0.76f, 1.60f, 1.50f, 0.30f, 0.82f,
-     {0.78f, 0.82f, 0.88f}},
+     {0.78f, 0.82f, 0.88f}, 0.30f, 8.0f, false},
     // Storm - the darkest deck, strongest wind, heavy haze.
     {1.60f, 1.60f, 0.48f, 0.35f, 0.75f, 0.62f, 2.00f, 2.40f, 0.15f, 0.72f,
-     {0.62f, 0.67f, 0.75f}},
+     {0.62f, 0.67f, 0.75f}, 0.60f, 2.0f, false},
     // Fog - clouds largely irrelevant, the height fog does the work.
     {1.10f, 1.00f, 0.92f, 0.82f, 0.55f, 0.94f, 6.00f, 0.40f, 0.50f, 0.95f,
-     {0.92f, 0.94f, 0.97f}},
-    // Snow - bright cold cloud, pale sky, crisp but hazy air.
+     {0.92f, 0.94f, 0.97f}, 1.00f, 0.0f, false},
+    // Snow - bright cold cloud, pale sky, crisp but hazy air. The large
+    // negative temperature offset makes the preset snow even in a warm season.
     {1.35f, 1.10f, 1.05f, 0.62f, 0.45f, 0.97f, 1.80f, 1.30f, 0.60f, 0.90f,
-     {1.04f, 1.06f, 1.09f}},
+     {1.04f, 1.06f, 1.09f}, 1.50f, -25.0f, true},
 };
 
 static_assert(sizeof(kTimeOfDay) / sizeof(kTimeOfDay[0]) == kTimeOfDayCount,
@@ -106,6 +116,27 @@ static_assert(sizeof(kPresets) / sizeof(kPresets[0]) == kPresetCount,
               "preset table must match Preset::Count");
 
 } // namespace
+
+SnowSettings lerpSnow(const SnowSettings& from, const SnowSettings& to, float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    SnowSettings out;
+    out.enabled = pick(from.enabled, to.enabled, t);
+    out.amount = mixf(from.amount, to.amount, t);
+    out.temperatureC = mixf(from.temperatureC, to.temperatureC, t);
+    out.lapseRateCPerKm = mixf(from.lapseRateCPerKm, to.lapseRateCPerKm, t);
+    out.referenceAltitude = mixf(from.referenceAltitude, to.referenceAltitude, t);
+    out.maxHeight = mixf(from.maxHeight, to.maxHeight, t);
+    out.meltTempC = mixf(from.meltTempC, to.meltTempC, t);
+    out.freezeTempC = mixf(from.freezeTempC, to.freezeTempC, t);
+    out.slopeStart = mixf(from.slopeStart, to.slopeStart, t);
+    out.slopeFull = mixf(from.slopeFull, to.slopeFull, t);
+    out.temperatureJitterC =
+        mixf(from.temperatureJitterC, to.temperatureJitterC, t);
+    out.noiseScale = mixf(from.noiseScale, to.noiseScale, t);
+    out.color = mixv(from.color, to.color, t);
+    out.roughness = mixf(from.roughness, to.roughness, t);
+    return out;
+}
 
 State lerpState(const State& from, const State& to, float t) {
     t = std::clamp(t, 0.0f, 1.0f);
@@ -133,8 +164,13 @@ State lerpState(const State& from, const State& to, float t) {
     out.moonEnabled = pick(from.moonEnabled, to.moonEnabled, t);
     out.moonAzimuthDeg = lerpAngle(from.moonAzimuthDeg, to.moonAzimuthDeg, t);
     out.moonElevationDeg = mixf(from.moonElevationDeg, to.moonElevationDeg, t);
-    out.moonAngularDiameterDeg =
-        mixf(from.moonAngularDiameterDeg, to.moonAngularDiameterDeg, t);
+    out.moonDistanceKm = mixf(from.moonDistanceKm, to.moonDistanceKm, t);
+    out.moonDistanceVariationKm =
+        mixf(from.moonDistanceVariationKm, to.moonDistanceVariationKm, t);
+    out.moonAutoOrbit = pick(from.moonAutoOrbit, to.moonAutoOrbit, t);
+    out.moonOrbitInclinationDeg =
+        mixf(from.moonOrbitInclinationDeg, to.moonOrbitInclinationDeg, t);
+    out.moonOrbitSpeed = mixf(from.moonOrbitSpeed, to.moonOrbitSpeed, t);
     out.moonBrightness = mixf(from.moonBrightness, to.moonBrightness, t);
     out.moonEarthshine = mixf(from.moonEarthshine, to.moonEarthshine, t);
     out.moonTint = mixv(from.moonTint, to.moonTint, t);
@@ -168,6 +204,7 @@ State lerpState(const State& from, const State& to, float t) {
 
     out.windAmplitude = mixf(from.windAmplitude, to.windAmplitude, t);
     out.windSpeed = mixf(from.windSpeed, to.windSpeed, t);
+    out.snow = lerpSnow(from.snow, to.snow, t);
     return out;
 }
 
@@ -178,6 +215,9 @@ void WeatherSystem::configure(Targets targets) {
     for (int i = 0; i < kSeasonCount; ++i) {
         seasons_[static_cast<size_t>(i)] = builtInSeason(static_cast<Season>(i));
     }
+    snow_ = seasons_[static_cast<size_t>(std::clamp(static_cast<int>(season_), 0,
+                                                    kSeasonCount - 1))]
+                .snow;
     // Remember each layer's authored water look. Weather drives a tint
     // relative to it, so extra demo/special water materials keep their
     // colour identity instead of being flattened to one global colour.
@@ -217,6 +257,11 @@ State WeatherSystem::builtInSeason(Season value) {
         s.waterReflectionScale = 1.00f;
         s.windAmplitude = 14.0f;
         s.windSpeed = 0.80f;
+        // Spring: valley rain, residual snow only on the highest/coldest faces.
+        s.snow.enabled = true;
+        s.snow.amount = 0.25f;
+        s.snow.temperatureC = 8.0f;
+        s.snow.maxHeight = 0.8f;
         break;
     case Season::Summer:
         // The engine's original defaults, kept bit-identical so enabling the
@@ -241,6 +286,11 @@ State WeatherSystem::builtInSeason(Season value) {
         s.waterReflectionScale = 1.0f;
         s.windAmplitude = 16.0f;
         s.windSpeed = 0.75f;
+        // Summer: the original snow-free look (the Snow preset can override).
+        s.snow.enabled = false;
+        s.snow.amount = 0.0f;
+        s.snow.temperatureC = 22.0f;
+        s.snow.maxHeight = 1.2f;
         break;
     case Season::Autumn:
         s.sunColor = glm::vec3(1.00f, 0.82f, 0.58f);
@@ -266,6 +316,11 @@ State WeatherSystem::builtInSeason(Season value) {
         s.waterReflectionScale = 0.95f;
         s.windAmplitude = 18.0f;
         s.windSpeed = 0.90f;
+        // Autumn: patchy snow on high/cold ground and north faces.
+        s.snow.enabled = true;
+        s.snow.amount = 0.50f;
+        s.snow.temperatureC = 5.0f;
+        s.snow.maxHeight = 1.2f;
         break;
     case Season::Winter:
         s.sunColor = glm::vec3(0.82f, 0.90f, 1.00f);
@@ -292,6 +347,11 @@ State WeatherSystem::builtInSeason(Season value) {
         s.waterReflectionScale = 1.10f;
         s.windAmplitude = 20.0f;
         s.windSpeed = 1.00f;
+        // Winter: full snow cover down to the valleys, deepest accumulation.
+        s.snow.enabled = true;
+        s.snow.amount = 1.00f;
+        s.snow.temperatureC = -8.0f;
+        s.snow.maxHeight = 2.0f;
         break;
     case Season::Count:
         break;
@@ -312,7 +372,10 @@ State WeatherSystem::computeTarget() const {
     s.sunIntensity = std::max(s.sunIntensity * tod.sunScale, 0.0f);
     s.skyWarmth = std::clamp(s.skyWarmth + tod.warmth, 0.0f, 1.0f);
     s.starIntensity = std::max(s.starIntensity * tod.starVisibility, 0.0f);
-    s.starMapIntensity = std::max(s.starMapIntensity * tod.starVisibility, 0.0f);
+    // The Milky Way photo is already gated by the day factor in the shader,
+    // so time of day must not zero its authored radiance (the Stars tab would
+    // otherwise show 0 after selecting a daytime look). Weather still dims it.
+    s.starMapIntensity = std::max(s.starMapIntensity, 0.0f);
 
     // ── Weather: modulate cloud, fog, light and wind. ──
     const PresetProfile& p =
@@ -338,6 +401,13 @@ State WeatherSystem::computeTarget() const {
 
     s.waterTint = glm::max(s.waterTint * p.waterDim, glm::vec3(0.0f));
     s.causticTint = glm::max(s.causticTint * p.sunDim, glm::vec3(0.0f));
+
+    s.snow.enabled = s.snow.enabled || p.snowEnable;
+    s.snow.amount = std::max(s.snow.amount * p.snowAmountMul, 0.0f);
+    // The Snow preset must work even in a season whose base amount fades to
+    // zero (Summer); give it a real accumulation.
+    if (p.snowEnable) s.snow.amount = std::max(s.snow.amount, 1.0f);
+    s.snow.temperatureC += p.snowTemperatureDelta + tod.temperatureDelta;
 
     s.windAmplitude = std::max(s.windAmplitude * p.windScale, 0.0f);
     return s;
@@ -373,7 +443,11 @@ void WeatherSystem::capture(State& out) const {
         out.moonEnabled = sky.moonEnabled;
         out.moonAzimuthDeg = sky.moonAzimuthDeg;
         out.moonElevationDeg = sky.moonElevationDeg;
-        out.moonAngularDiameterDeg = sky.moonAngularDiameterDeg;
+        out.moonDistanceKm = sky.moonDistanceKm;
+        out.moonDistanceVariationKm = sky.moonDistanceVariationKm;
+        out.moonAutoOrbit = sky.moonAutoOrbit;
+        out.moonOrbitInclinationDeg = sky.moonOrbitInclinationDeg;
+        out.moonOrbitSpeed = sky.moonOrbitSpeed;
         out.moonBrightness = sky.moonBrightness;
         out.moonEarthshine = sky.moonEarthshine;
         out.moonTint = sky.moonTint;
@@ -417,6 +491,7 @@ void WeatherSystem::capture(State& out) const {
     }
     if (targets_.windAmplitude) out.windAmplitude = *targets_.windAmplitude;
     if (targets_.windSpeed) out.windSpeed = *targets_.windSpeed;
+    out.snow = snow_;
 }
 
 void WeatherSystem::write(const State& state) {
@@ -445,7 +520,11 @@ void WeatherSystem::write(const State& state) {
         sky.moonEnabled = state.moonEnabled;
         sky.moonAzimuthDeg = state.moonAzimuthDeg;
         sky.moonElevationDeg = state.moonElevationDeg;
-        sky.moonAngularDiameterDeg = state.moonAngularDiameterDeg;
+        sky.moonDistanceKm = state.moonDistanceKm;
+        sky.moonDistanceVariationKm = state.moonDistanceVariationKm;
+        sky.moonAutoOrbit = state.moonAutoOrbit;
+        sky.moonOrbitInclinationDeg = state.moonOrbitInclinationDeg;
+        sky.moonOrbitSpeed = state.moonOrbitSpeed;
         sky.moonBrightness = state.moonBrightness;
         sky.moonEarthshine = state.moonEarthshine;
         sky.moonTint = state.moonTint;
@@ -498,6 +577,20 @@ void WeatherSystem::write(const State& state) {
     }
     if (targets_.windAmplitude) *targets_.windAmplitude = state.windAmplitude;
     if (targets_.windSpeed) *targets_.windSpeed = state.windSpeed;
+    snow_ = state.snow;
+    // Keep the temperature ramp well-formed even if the UI edits the two
+    // thresholds past each other.
+    if (snow_.meltTempC <= snow_.freezeTempC + 0.01f) {
+        snow_.meltTempC = snow_.freezeTempC + 0.01f;
+    }
+    if (snow_.slopeStart >= snow_.slopeFull) {
+        if (snow_.slopeStart < 1.0f) {
+            snow_.slopeFull = snow_.slopeStart + 0.01f;
+        } else {
+            snow_.slopeStart = 0.99f;
+            snow_.slopeFull = 1.0f;
+        }
+    }
 }
 
 void WeatherSystem::setEnabled(bool value) {
@@ -532,6 +625,77 @@ void WeatherSystem::setTransitionSeconds(float seconds) {
     transitionSeconds_ = std::clamp(seconds, 0.0f, 30.0f);
 }
 
+void WeatherSystem::applyEnvOverrides() {
+    auto equals = [](const char* a, const char* b) {
+        if (!a || !b) return false;
+        while (*a && *b) {
+            const char ca = static_cast<char>(std::tolower(static_cast<unsigned char>(*a)));
+            const char cb = static_cast<char>(std::tolower(static_cast<unsigned char>(*b)));
+            if (ca != cb) return false;
+            ++a;
+            ++b;
+        }
+        return *a == '\0' && *b == '\0';
+    };
+    auto contains = [](const char* text, const char* part) {
+        if (!text || !part) return false;
+        const std::string t(text);
+        const std::string p(part);
+        return t.find(p) != std::string::npos;
+    };
+
+    bool selectionChanged = false;
+    if (const char* v = std::getenv("VULKAN_SEASON")) {
+        for (int i = 0; i < kSeasonCount; ++i) {
+            if (equals(v, kSeasonNames[i])) {
+                season_ = static_cast<Season>(i);
+                selectionChanged = true;
+                break;
+            }
+        }
+    }
+    if (const char* v = std::getenv("VULKAN_WEATHER")) {
+        for (int i = 0; i < kPresetCount; ++i) {
+            if (equals(v, kPresetNames[i]) ||
+                contains(kPresetNames[i], v) ||
+                (i == static_cast<int>(Preset::PartlyCloudy) && equals(v, "partly"))) {
+                preset_ = static_cast<Preset>(i);
+                selectionChanged = true;
+                break;
+            }
+        }
+    }
+    if (const char* v = std::getenv("VULKAN_TIME")) {
+        for (int i = 0; i < kTimeOfDayCount; ++i) {
+            if (equals(v, kTimeOfDayNames[i])) {
+                timeOfDay_ = static_cast<TimeOfDay>(i);
+                selectionChanged = true;
+                break;
+            }
+        }
+    }
+    if (selectionChanged) applyImmediately();
+
+    if (const char* v = std::getenv("VULKAN_SNOW")) {
+        snow_.enabled = v[0] != '0';
+        if (snow_.enabled && snow_.amount <= 0.0f) snow_.amount = 1.0f;
+    }
+    if (const char* v = std::getenv("VULKAN_SNOW_AMOUNT"))
+        snow_.amount = std::max(0.0f, static_cast<float>(std::atof(v)));
+    if (const char* v = std::getenv("VULKAN_SNOW_TEMP"))
+        snow_.temperatureC = static_cast<float>(std::atof(v));
+    if (const char* v = std::getenv("VULKAN_SNOW_HEIGHT"))
+        snow_.maxHeight = std::max(0.0f, static_cast<float>(std::atof(v)));
+
+    std::cout << "[Weather] season=" << kSeasonNames[static_cast<int>(season_)]
+              << " weather=" << kPresetNames[static_cast<int>(preset_)]
+              << " time=" << kTimeOfDayNames[static_cast<int>(timeOfDay_)]
+              << " snow=" << (snow_.enabled ? 1 : 0)
+              << " amount=" << snow_.amount
+              << " tempC=" << snow_.temperatureC
+              << " height=" << snow_.maxHeight << std::endl;
+}
+
 void WeatherSystem::apply() {
     if (!enabled_) return;
     if (transitionSeconds_ <= 0.001f) {
@@ -553,7 +717,22 @@ void WeatherSystem::applyImmediately() {
 }
 
 void WeatherSystem::update(float deltaTime) {
-    if (!enabled_ || !transitioning_) return;
+    if (!enabled_) return;
+
+    // Continuous moon orbit. The phase is live state on SkySettings (not a
+    // palette value), so transitions never reset it; the period is the real
+    // 27.3217-day sidereal month scaled by moonOrbitSpeed.
+    if (targets_.sky && targets_.sky->moonAutoOrbit) {
+        constexpr float kSiderealMonthSeconds = 27.321661f * 86400.0f;
+        const float speed = std::max(targets_.sky->moonOrbitSpeed, 0.0f);
+        const float degPerSecond = 360.0f / kSiderealMonthSeconds * speed;
+        targets_.sky->moonOrbitPhaseDeg =
+            std::fmod(targets_.sky->moonOrbitPhaseDeg +
+                          std::max(deltaTime, 0.0f) * degPerSecond,
+                      360.0f);
+    }
+
+    if (!transitioning_) return;
     transitionT_ += std::max(deltaTime, 0.0f) / transitionSeconds_;
     transitionT_ = std::clamp(transitionT_, 0.0f, 1.0f);
     // Smoothstep: no visible velocity discontinuity at either end.

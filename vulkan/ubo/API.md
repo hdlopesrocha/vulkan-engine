@@ -13,7 +13,7 @@ Block overview:
 | Type | Header | Size | Binding | GLSL twin |
 |---|---|---|---|---|
 | `UniformObject` | `UniformObject.hpp` | 320 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
-| `SkyUniform` | `SkyUniform.hpp` | 416 B | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
+| `SkyUniform` | `SkyUniform.hpp` | 480 B | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
 | `WaterUBO` | `WaterUBO.hpp` | 176 B | post-process set 0, binding 5 | `../../shaders/ubo/WaterUBO.glsl` |
 | `WaterRenderUBO` | `WaterRenderUBO.hpp` | 32 B | set 0, binding 10 | `../../shaders/ubo/WaterRenderUBO.glsl` |
 | `BrushSdfUBO` | `BrushSdfUBO.hpp` | 336 B (21 x `vec4`) | set 1, binding 0 | `../../shaders/includes/brush/BrushSdf.glsl` |
@@ -44,7 +44,7 @@ Block overview:
 
 `static_assert` pins the size to 320 bytes and every listed offset.
 
-### `SkyUniform` (416 B)
+### `SkyUniform` (480 B)
 
 | Group | Fields / offsets |
 |---|---|
@@ -57,8 +57,9 @@ Block overview:
 | Atmosphere | `glm::vec3 fogColor` @240; `float fogDensity` @252; `glm::vec3 scatterRayleigh` @256; `float fogDistanceDensity` @268; `glm::vec3 scatterMie` @272; `float fogHeightFalloff` @284; `fogReferenceAltitude` @288; `scatterMieG` @292; `atmosphereHeight` @296; `scatterStrength` @300; `fogMaxDistance` @304; `sunScatterIntensity` @308; `sunScatterAmbient` @312; `fogNoiseStrength` @316; `volumetricShadowSteps` @320; `uint32_t atmosphereEnabled` @324; `atmosphereQuality` @328; `float cloudShadowSoftness` @332 |
 | Celestial | `glm::vec3 moonDirection` @336; `float moonAngularRadius` @348; `glm::vec3 moonTint` @352; `float moonBrightness` @364; `moonEarthshine` @368; `starMapIntensity` @372; `starMapTilt` @376; `starMapYaw` @380; `uint32_t moonEnabled` @384; `starMapEnabled` @388 |
 | Cloud colour | `glm::vec3 cloudTint` @400 (final cloud radiance multiplier); `float cloudTintPadding` @412 |
+| Dynamic snow | `uint32_t snowEnabled` @416; `float snowAmount` @420; `snowTemperatureC` @424; `snowLapseRateCPerKm` @428; `snowMaxHeight` @432; `snowMeltTempC` @436; `snowFreezeTempC` @440; `snowSlopeStart` @444; `snowSlopeFull` @448; `snowNoiseScale` @452; `snowTemperatureJitterC` @456; `snowReferenceAltitude` @460; `glm::vec3 snowColor` @464; `snowRoughness` @476 |
 
-`static_assert` pins the size to 416 bytes and every listed offset.
+`static_assert` pins the size to 480 bytes and every listed offset.
 
 ### `WaterUBO` (176 B)
 

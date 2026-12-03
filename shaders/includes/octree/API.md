@@ -18,7 +18,7 @@ Bindings declared here:
 | `RaymarchPrelude.glsl` | set 1 binding 0 | brush block, via [`../brush/BrushSdf.glsl`](../brush/BrushSdf.glsl) |
 | `RaymarchPrelude.glsl` | push constant `OctreeRaymarchPush` | `vec4 viewport` (xy target extent), `uint rootCount`, `uint tableVersion`, `uint nodeCount`, `uint flags` (bit 1 = cheap child-exit test), `uint hiddenRootMask` |
 
-Include order: `RaymarchTable.glsl` first; `RaymarchPrelude.glsl` then pulls `Locations.glsl`, `SceneBindings.glsl`, `water/Gerstner.glsl`, `DebugModes.glsl`, `Textures.glsl`, `brush/BrushSdf.glsl`, `Common.glsl`, the solid helpers, `DisplacementField.glsl`, `Hsv.glsl`, `Perlin.glsl` and `vegetation/WindField.glsl`. `RaymarchShadeBody.glsl` must come after the prelude (it declares `outColor` and includes `SolidSurface.glsl`).
+Include order: `RaymarchTable.glsl` first; `RaymarchPrelude.glsl` then pulls `Locations.glsl`, `SceneBindings.glsl`, `water/Gerstner.glsl`, `DebugModes.glsl`, `Textures.glsl`, `brush/BrushSdf.glsl`, `Common.glsl`, the solid helpers, `DisplacementField.glsl`, `weather/Snow.glsl`, `Hsv.glsl`, `Perlin.glsl` and `vegetation/WindField.glsl`. `RaymarchShadeBody.glsl` must come after the prelude (it declares `outColor` and includes `SolidSurface.glsl`).
 
 ## Functions
 
@@ -74,6 +74,13 @@ Include order: `RaymarchTable.glsl` first; `RaymarchPrelude.glsl` then pulls `Lo
 
 Internal pattern helpers (not consumer-facing): `rmSdHexagon2`, `rmTriangleScale`, `rmHexagonScale`, `rmStarIcosahedronSdf`, `rmSolidReferenceRadius`, `rmPlatonicSdf`, `rmSolidLocalSdf`, `rmPrimitiveWorldExtent`, `rmPrimitiveFitScale`, `rmSourceShape`, `rmTargetShape`, `rmBlendActive`, `rmShapeLocalExtent`, `rmPatternHash01`, `rmPatternHash3`, `rmPatternFrame`, `rmSolidPatternShape`, `rmShapeMaskEdge`, `rmSdSegment2`, `rmSdFrustumLocal`, `rmPrimitiveLocalSdf`, `rmShapeLocalSdf`, `rmShapeWorldSdf`, `rmPrimitivePatternShape`, `rmBlendAmount`, `rmBlendPatternShape`, `rmBlendPatternDisplacement`, `rmSolidPatternDisplacement`, `rmVoronoi2D`, `rmNoisePatternShape`, `rmNoisePatternDisplacement`, `rmScalePatternHeight`, `rmScalePatternShape`, `rmGeometricVoronoiSdf`.
 
+### Snow field (`RaymarchPrelude.glsl` + `../weather/Snow.glsl`)
+
+- `float rmBaseFieldEx(uint id, vec3 p, int material, bool waterRoot, out float base, out float maxDisp, out bool csgField)` — the material displacement/CSG field only.
+- `float rmFieldEx(uint id, vec3 p, int material, bool waterRoot, out float base, out float maxDisp, out bool csgField)` — `rmBaseFieldEx` minus the dynamic snow height; widens `maxDisp` by the snow bound.
+- `float rmField(...)` / `bool rmFieldDisplacementActive(int material)` — shadow/AO field access and the conservative offset gate.
+- `float rmRootTestBox` expands the stored surface AABB by the snow bound when snow is active.
+
 ### Primary march and helpers (`RaymarchPrelude.glsl`)
 
 - `bool rmRootVisible(uint root)` — `hiddenRootMask` gate for the impostor hand-off.
@@ -118,7 +125,7 @@ Internal march helpers: `rmResolveMaterialAt`, `rmQefCached`, `rmCellQef`, `rmRe
 | `RmShape` | `int type`, `float radius`, `height`, `topRadius`, `size`, `bool openShell` | Pattern shape description. |
 | `RmPatternFrame` | `vec3 axis`, `bitangent`, `normal`, `cell`, `local`; `float repeat`, `age`, `intensity` | Per-cell pattern frame. |
 | `RmSurfaceBlend` | `ivec3 indices`, `ivec3 types`; `vec3 weights`, `vec2 uv`, `vec3 hsv`, `vec3 normal` | Reconstructed three-brush hit blend. |
-| `RmHitShading` | `vec3 basePos`, `vec3 normal`, `RmSurfaceBlend blend`, `uint blendCell`, `float ao`, `dispBound`, `shadowBias` | Resolved hit shading payload. |
+| `RmHitShading` | `vec3 basePos`, `vec3 baseNormal`, `vec3 normal`, `RmSurfaceBlend blend`, `uint blendCell`, `float ao`, `dispBound`, `shadowBias`, `float snowCoverage` | Resolved hit shading payload. |
 | `RmRootInterval` | `uint root`, `float t0`, `float t1` | Root sort entry. |
 | `RmWaterSurface` | `vec3 normal`, `float height` | SDF water interface sample. |
 
@@ -129,8 +136,8 @@ Constants: `RM_FLAG_LEAF 1u`, `RM_FLAG_PAYLOAD 2u`, `RM_FLAG_QEF 4u`; `RM_TYPE_E
 - The node table stores surface cells only, flattened breadth-first per layer; absent non-surface children are encoded in the parent (`meta.w` bits 16..31) and are skipped. Pruned surface children fall back to the parent trilinear field.
 - `meta.w` packing is shared with `utils/OctreeRaymarchTable.hpp`: bit 0 leaf, bit 1 derived payload, bit 2 QEF payload, bits 8..15 pruned mask, bits 16..31 two-bit child SpaceType. Do not reuse bits.
 - `SdfCell.glsl` is the runtime's only Cartesian cell solver; sensitive expressions are marked `precise` and spelled out to stay bit-identical to the CPU walker.
-- The displaced surface is `F(p) = d_original(p) - h(p)`, the zero level set. Camera and shadow rays include the same `DisplacementField.glsl`, so they cannot drift.
+- The displaced surface is `F(p) = d_original(p) - h(p)`, the zero level set. Camera and shadow rays include the same `DisplacementField.glsl`, so they cannot drift. Dynamic snow adds `- snowHeight(p, baseNormal)` on top of that field.
 - Every shadow ray inherits the hit's `rmInheritedLodSize`; the primary and shadow LOD must match for every shaded pixel (`DEBUG_MODE_PRIMARY_LOD`/`SHADOW_LOD`).
-- `RaymarchPrelude.glsl` defines the fragment globals `fragUV`, `fragNormal`, `fragPosWorld`, `fragTexIndices`, `fragTextureTypes`, `fragPosWorldNotDisplaced`, `fragTexWeights`, `fragHSV`, `fragSharpNormal`, `fragTessLevel`, `fragSdfAO`, `fragDisplacementBound`, `fragShadowBias`; `RaymarchShadeBody.glsl` declares `outColor` and must be included after them.
+- `RaymarchPrelude.glsl` defines the fragment globals `fragUV`, `fragNormal`, `fragPosWorld`, `fragTexIndices`, `fragTextureTypes`, `fragPosWorldNotDisplaced`, `fragTexWeights`, `fragHSV`, `fragSharpNormal`, `fragTessLevel`, `fragSdfAO`, `fragDisplacementBound`, `fragShadowBias`, `fragSnowCoverage`; `RaymarchShadeBody.glsl` declares `outColor` and must be included after them.
 - `rmRootVisible()` must gate every root loop (camera, shadow, water bed); hidden roots contribute no hit and no occlusion.
 - Related API: [`../brush/API.md`](../brush/API.md), [`../solid/API.md`](../solid/API.md), [`../water/API.md`](../water/API.md), [`../physics/API.md`](../physics/API.md), [`../../types/API.md`](../../types/API.md), [`../../../docs/raymarch-octree.tex`](../../../docs/raymarch-octree.tex), [`../../../docs/raymarch-displacement.md`](../../../docs/raymarch-displacement.md), [`../../../docs/qef_gpu.tex`](../../../docs/qef_gpu.tex).

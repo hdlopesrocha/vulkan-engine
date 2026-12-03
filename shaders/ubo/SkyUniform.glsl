@@ -1,7 +1,7 @@
 #ifndef SKY_UNIFORM_GLSL
 #define SKY_UNIFORM_GLSL
 
-// Canonical sky + volumetric-cloud UBO (std140, 400 B), set=0 binding=6.
+// Canonical sky + volumetric-cloud + snow UBO (std140, 480 B), set=0 binding=6.
 // Single definition shared with the CPU: vulkan/ubo/SkyUniform.hpp — same
 // names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
@@ -27,7 +27,13 @@
 //   moonDirection 336, moonAngularRadius 348, moonTint 352, moonBrightness 364,
 //   moonEarthshine 368, starMapIntensity 372, starMapTilt 376, starMapYaw 380,
 //   moonEnabled 384, starMapEnabled 388.
-// 400 is the std140 block size (multiple of 16).
+//   cloudTint 400, cloudTintPadding 412, then the dynamic-snow block:
+//   snowEnabled 416, snowAmount 420, snowTemperatureC 424,
+//   snowLapseRateCPerKm 428, snowMaxHeight 432, snowMeltTempC 436,
+//   snowFreezeTempC 440, snowSlopeStart 444, snowSlopeFull 448,
+//   snowNoiseScale 452, snowTemperatureJitterC 456,
+//   snowReferenceAltitude 460, snowColor 464, snowRoughness 476.
+// 480 is the std140 block size (multiple of 16).
 // Flags are uint (compare with == 0u / != 0u).
 struct SkyUniform {
     vec3 horizonColor;      // offset   0
@@ -154,6 +160,22 @@ struct SkyUniform {
     // Final cloud radiance multiplier driven by the weather/season system.
     vec3 cloudTint;              // offset 400
     float cloudTintPadding;      // offset 412
+
+    // ── Dynamic ground snow (weather/SnowSettings) ──
+    uint snowEnabled;            // offset 416
+    float snowAmount;            // offset 420
+    float snowTemperatureC;      // offset 424
+    float snowLapseRateCPerKm;   // offset 428
+    float snowMaxHeight;         // offset 432
+    float snowMeltTempC;         // offset 436
+    float snowFreezeTempC;       // offset 440
+    float snowSlopeStart;        // offset 444
+    float snowSlopeFull;         // offset 448
+    float snowNoiseScale;        // offset 452
+    float snowTemperatureJitterC; // offset 456
+    float snowReferenceAltitude; // offset 460
+    vec3 snowColor;              // offset 464
+    float snowRoughness;         // offset 476
 };
 
 #endif // SKY_UNIFORM_GLSL

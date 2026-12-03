@@ -19,6 +19,7 @@ Fullscreen sky pass with procedural gradient/grid modes, clouds, atmosphere and 
 - `void destroyOffscreenTargets(VulkanApp* app)` — destroys the offscreen targets, resets their tracked layouts and drops the equirect pipeline handles.
 - `void setCloudSettings(CloudSettings* clouds)` — attaches cloud settings (shared sky UBO); forwarded to `SkySphere` when it exists.
 - `void setAtmosphereSettings(AtmosphereSettings* atmosphere)` — attaches depth/height fog and scattering settings; the atmosphere block shares the sky UBO.
+- `void setSnowSettings(weather::SnowSettings* snow)` — attaches the dynamic ground-snow block; shares the sky UBO (no extra binding).
 - `void setCloudTime(float t)` — sets the cloud animation clock.
 - `void setCloudWindDrift(const glm::vec2& drift)` — sets the host-integrated cloud wind drift in world metres.
 - `void setCloudsEnabled(bool e)` — toggles cloud ray marching.

@@ -23,6 +23,7 @@ Shared GLSL include library used by both entry-point families. Files here declar
 | `physics/` | Generic GPU particle physics and the flattened-octree world SDF query. |
 | `sdf/` | Generic SDF primitive/operation/effect libraries, model transforms, material shading and smoke. |
 | `sky/` | Atmosphere, volumetric clouds, stars, celestial sphere and the sky block accessor. |
+| `weather/` | Dynamic ground snow: altitude/lapse temperature, organic coverage, slope gate, SDF height and normal correction. |
 | `solid/` | Terrain tessellation stage bodies, surface shading, displacement and triplanar helpers. |
 | `vegetation/` | Blade tufts, shared grass shading, impostor view/placement and the shared wind-field sampling contract. |
 | `water/` | Gerstner wave train geometry and the shared ripple shading normal. |

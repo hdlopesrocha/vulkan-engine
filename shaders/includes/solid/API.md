@@ -14,7 +14,7 @@ Required before inclusion:
 |------|--------------|
 | `SolidTesc.glsl` | `ubo`, `Locations.glsl`, `materials[]` / `materialNamed()` |
 | `SolidTese.glsl` | `ubo`, `Locations.glsl`, `Textures.glsl`, `Common.glsl`, `Displacement.glsl`; `SHADOW_PASS` selects the depth-only interface |
-| `SolidSurface.glsl` | `ubo`, textures, the solid varyings (`fragUV`, `fragNormal`, `fragPosWorld`, `fragTexIndices`, `fragTextureTypes`, `fragTexWeights`, `fragHSV`), `solidShadowTrace()`, triplanar helpers, `brush` (set 1 binding 0), `outColor`, `fragSdfAO` |
+| `SolidSurface.glsl` | `ubo`, textures, the solid varyings (`fragUV`, `fragNormal`, `fragPosWorld`, `fragTexIndices`, `fragTextureTypes`, `fragTexWeights`, `fragHSV`), `solidShadowTrace()`, triplanar helpers, `brush` (set 1 binding 0), `outColor`, `fragSdfAO`, optional `fragSnowCoverage` |
 | `Displacement.glsl` | `materials[]`, `TextureMapping.glsl`, `ubo` |
 | `Triplanar.glsl` | `materials[]`, `Textures.glsl`, `ubo` |
 | `TangentBasis.glsl` | none |
@@ -29,7 +29,7 @@ Required before inclusion:
 
 ### Surface shading
 
-- `void shadeSolidSurface(vec3 geomNormalOverride)` — full terrain shading into `outColor`: material blend, triplanar/projection sampling, direct light, SDF/cloud shadows, debug views. A zero `geomNormalOverride` derives the geometric normal by screen-space derivatives (raymarch parity).
+- `void shadeSolidSurface(vec3 geomNormalOverride)` — full terrain shading into `outColor`: material blend, triplanar/projection sampling, dynamic snow albedo/roughness/normal, direct light, SDF/cloud shadows, debug views. A zero `geomNormalOverride` derives the geometric normal by screen-space derivatives (raymarch parity).
 - `vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worldNormal, vec2 uv, ivec3 texIndices, ivec3 texTypes, vec3 weights)` — height-map displacement for the three patch corners, returns the displaced position.
 - `float materialDisplacementLod(int texIndex, int texType, vec2 uv, vec3 worldPos, vec3 worldNormal)` — explicit-LOD displacement height used outside the raster stage.
 

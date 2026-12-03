@@ -31,6 +31,9 @@ public:
     // atmosphere block is appended to the same SkyUBO (binding 6), so the
     // scene set and the post-process set read one upload.
     void setAtmosphereSettings(AtmosphereSettings* atmosphere);
+    // Attach the dynamic ground-snow block (weather/SnowSettings); shares the
+    // sky UBO, no extra binding.
+    void setSnowSettings(weather::SnowSettings* snow);
     void setCloudTime(float t);
     // Accumulated cloud wind drift (world metres): host-integrated from the
     // shared wind field's ambient velocity so the cloud pattern travels with
@@ -111,6 +114,7 @@ private:
     // Cloud attachment staged before SkySphere exists (init order).
     CloudSettings* pendingClouds = nullptr;
     AtmosphereSettings* pendingAtmosphere = nullptr;
+    weather::SnowSettings* pendingSnow = nullptr;
     float pendingCloudTime = 0.0f;
     glm::vec2 pendingCloudWindDrift{0.0f};
     bool pendingCloudsEnabled = true;

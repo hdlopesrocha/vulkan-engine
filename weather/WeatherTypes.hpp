@@ -2,6 +2,8 @@
 
 #include <glm/glm.hpp>
 
+#include "SnowSettings.hpp"
+
 // Weather, season and time-of-day authoring model.
 //
 // `State` is the flat, GPU-independent set of atmosphere parameters a weather
@@ -55,9 +57,15 @@ struct State {
 
     // ── Moon (SkySettings) ───────────────────────────────────────────────
     bool moonEnabled = true;
-    float moonAzimuthDeg = 135.0f;
-    float moonElevationDeg = 22.0f;
-    float moonAngularDiameterDeg = 0.52f;
+    float moonAzimuthDeg = 135.0f;   // base position; orbit phase is added
+    float moonElevationDeg = 22.0f;  // base position; orbit inclination wobbles it
+    // Physical apparent size: the shader radius is derived from the real
+    // lunar radius (1737.4 km) and this distance, so 384400 km gives ~0.52°.
+    float moonDistanceKm = 384400.0f;
+    float moonDistanceVariationKm = 0.0f; // eccentricity (real max ~21000)
+    bool moonAutoOrbit = true;
+    float moonOrbitInclinationDeg = 5.145f;
+    float moonOrbitSpeed = 1.0f;     // x real time (27.32 day period)
     float moonBrightness = 1.1f;
     float moonEarthshine = 0.02f;
     glm::vec3 moonTint = glm::vec3(0.97f, 0.94f, 0.89f);
@@ -101,6 +109,9 @@ struct State {
     // ── Wind (shared fBm field) ──────────────────────────────────────────
     float windAmplitude = 16.0f;  // peak wind speed (m/s), 0 = calm
     float windSpeed = 0.75f;      // temporal evolution multiplier
+
+    // ── Ground snow ──────────────────────────────────────────────────────
+    SnowSettings snow;
 };
 
 // Component-wise linear blend used by WeatherSystem transitions. Enumerated

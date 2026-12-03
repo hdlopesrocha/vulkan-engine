@@ -17,4 +17,5 @@ public:
     // SkySettings block.
     void renderContent();
     void renderStarsContent();
+    const SkySettings& getSettings() const { return settings; }
 };

@@ -19,3 +19,4 @@ Ray-marches the octree SDF terrain and water for the main scene view. The shippe
 - The single-pass shader defines `OCTREE_NO_DIFFUSE_GI`; the split pair are separate dynamic-rendering scopes because the hit-record layout barrier cannot sit inside one.
 - CPU owner: [`OctreeRaymarchRenderer`](../../../vulkan/renderer/octree/OctreeRaymarchRenderer.hpp); tiled scene windows reuse it through [`SceneViewRenderer`](../../../vulkan/renderer/sceneview/SceneViewRenderer.hpp).
 - Displacement details: [`docs/raymarch-displacement.md`](../../../docs/raymarch-displacement.md).
+- Dynamic ground snow is a weather field offset on top of the material displacement/CSG; it is documented in [`../../includes/weather/README.md`](../../includes/weather/README.md).

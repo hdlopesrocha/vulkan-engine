@@ -1,19 +1,19 @@
 # Weather, seasons and time of day
 
 The weather system (`weather/`) turns a single authored look into every sky,
-light, cloud, fog, water and wind parameter. It never renders anything itself:
-it writes the `Light`, `SkySettings`, `CloudSettings`, `AtmosphereSettings`,
-per-layer `WaterSettings` and the shared wind scalars that the existing
-renderers already consume. This keeps the weather path validation-identical to
-the hand-authored path.
+light, cloud, fog, water, wind and ground-snow parameter. It never renders
+anything itself: it writes the `Light`, `SkySettings`, `CloudSettings`,
+`AtmosphereSettings`, per-layer `WaterSettings`, the shared wind scalars and
+the live `SnowSettings` block that the existing renderers consume. This keeps
+the weather path validation-identical to the hand-authored path.
 
 ## Look = season × time of day × weather
 
 | Layer | What it changes |
 |---|---|
-| **Season** | The colour identity: sun tint/intensity, horizon/zenith day and night colours, star and Milky-Way radiance, moon brightness, cloud tint, fog tint/density, water tint/caustics, wind strength. |
-| **Time of day** | Sun azimuth/elevation, sun tint and intensity multiplier, additive sky warmth, star visibility. |
-| **Weather** | Cloud coverage/density/exposure/tint, sunlight dimming, sky desaturation/darkening, fog scale, wind scale, star visibility, water/caustic dimming. |
+| **Season** | The colour identity: sun tint/intensity, horizon/zenith day and night colours, star and Milky-Way radiance, moon brightness/distance, cloud tint, fog tint/density, water tint/caustics, wind strength, base snow temperature/amount. |
+| **Time of day** | Sun azimuth/elevation, sun tint and intensity multiplier, additive sky warmth, star visibility, air-temperature offset. |
+| **Weather** | Cloud coverage/density/exposure/tint, sunlight dimming, sky desaturation/darkening, fog scale, wind scale, star visibility, water/caustic dimming, snow accumulation/temperature. |
 
 The default selection (Summer / Partly Cloudy / Afternoon) reproduces the
 engine's original values exactly, so a scene does not change until the user
@@ -27,7 +27,9 @@ Changing season, weather or time of day captures the current live values,
 computes the new `State`, and blends every field with smoothstep over
 `transitionSeconds` (default 1.5 s, 0 = instant). Once the transition ends the
 system stops writing, so hand edits in the Light/Sky/Stars/Clouds/Atmosphere/
-Water/Wind tabs persist until the next weather selection.
+Water/Wind/Snow tabs persist until the next weather selection. Water and snow
+are the exceptions that remain live: the moon phase advances continuously, and
+the snow field reads the live `SnowSettings` block every frame.
 
 `State` is a flat POD independent of the settings headers. `capture()` samples
 the live values, `lerpState()` blends two states and `write()` pushes the result
@@ -69,24 +71,60 @@ time of day:
   `warmth`, `exponent`, `sunFlare`).
 - The real Milky Way panorama: enable, radiance multiplier, galactic tilt and
   yaw.
-- The physically lit moon: enable, azimuth, elevation, angular diameter,
-  brightness and earthshine. Its phase still follows the light direction, so
-  moving the sun through time of day changes the phase.
+- The physically lit moon: enable, base azimuth/elevation, distance,
+  eccentricity, orbit speed/phase/inclination, brightness, earthshine and tint.
+  Its phase still follows the light direction, so moving the sun through time
+  of day changes the phase.
 
 Weather desaturates/darkens the day gradient, dims stars and the moon and can
 hide the night sky behind an overcast deck.
 
+The moon's apparent radius is `asin(1737.4 km / distance)`: the default
+384400 km mean gives the real 0.52° diameter, and the optional eccentricity
+moves it between ~0.49° and ~0.56°. Auto orbit advances the live phase at the
+real 27.32-day sidereal rate scaled by `moonOrbitSpeed`; the phase is added to
+the authored base azimuth and the 5.145° inclination wobbles the elevation, so
+the moon actually crosses the sky instead of staying pinned.
+
+## Ground snow
+
+Snow is a **procedural weather layer**, never an octree texture. The terrain
+raymarch adds a signed field offset on top of the rendered shape:
+
+```
+F(p) = F_terrain(p) - snowHeight(p, baseNormal)
+```
+
+so depth, silhouette, shadows and SDF occlusion all sit on the snow surface.
+The shared solid shading (`SolidSurface.glsl`) mixes the same coverage into the
+albedo/roughness and bends the normal by the snow-height gradient; the raster
+fallback gets the albedo/normal treatment without the geometric offset.
+
+- Air temperature is `temperatureC - lapseRateCPerKm * altitude`; the real
+  troposphere is ~6.5 °C/km, so high peaks are cold even in a warm season.
+- A 3D Perlin sample jitters the temperature and the accumulation depth, which
+  gives the organic snow line around 0 °C.
+- Coverage fades from 1 at `freezeTempC` to 0 at `meltTempC` and is gated by
+  the upward base normal (`slopeStart`..`slopeFull`), so steep mountain faces
+  stay bare.
+- Depth is `maxHeight * amount * coverage * noise * flatness`; the user can
+  author up to 10 m in the Snow tab.
+
+The Snow weather preset forces the layer on and lowers the air temperature, so
+snow works even in a warm season; Rain warms the air and melts most of it.
+
 ## Editor
 
-`widgets/WeatherWidget` is one window with tabs:
+`widgets/weather/WeatherWidget` is one window with tabs:
 
 | Tab | Contents |
 |---|---|
 | Weather | enabled toggle, season / time-of-day / weather buttons, transition time, progress, re-apply, summary. |
-| Season | editable palette for the selected season (sun, day/night sky, Milky Way, moon, clouds, fog, water, wind) with live preview and reset. |
+| Season | editable palette for the selected season (sun, day/night sky, Milky Way, moon, clouds, fog, water, wind, snow). |
+| Snow | dynamic snow: enable/amount, temperature/lapse/reference, melt/freeze, max SDF height, slope thresholds, organic noise, colour/roughness and altitude preview. |
 | Light | sun direction (elevation above the horizon), colour, intensity and presets. |
 | Sky | day gradient, warmth/exponent/flare, night colours and star intensity. |
-| Stars | Milky Way photo controls and moon. |
+| Stars | Milky Way photo controls, moon distance/eccentricity/orbit/brightness/tint. |
 | Clouds | all three tiers, wind response, detail, cloud tint and lighting. |
 | Atmosphere | fog, scattering and cloud-shadow quality. |
 | Water | per-layer water look, waves, foam, refraction, reflection and caustics. |
@@ -102,3 +140,19 @@ re-asserts the `VULKAN_SUN`, `VULKAN_CLOUDS`/`VULKAN_CLOUD_*`,
 `VULKAN_ATMOSPHERE`/`VULKAN_FOG_*` and `VULKAN_SKY_MAP`/`VULKAN_MOON` overrides
 afterwards, so existing capture scripts keep their exact framing and time of
 day.
+
+The weather selection itself has headless controls:
+
+```
+VULKAN_SEASON=spring|summer|autumn|winter
+VULKAN_WEATHER=clear|partly|overcast|rain|storm|fog|snow
+VULKAN_TIME=dawn|morning|noon|afternoon|sunset|night
+VULKAN_SNOW=0|1
+VULKAN_SNOW_AMOUNT=<x>
+VULKAN_SNOW_TEMP=<C>
+VULKAN_SNOW_HEIGHT=<m>
+```
+
+`WeatherSystem::applyEnvOverrides()` applies them once at boot; the snow
+overrides write the live block directly, so a capture can exercise the SDF
+snow layer without opening the UI.

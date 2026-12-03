@@ -1,13 +1,14 @@
-#include "WeatherWidget.hpp"
+#include "WeatherTabs.hpp"
 
-#include "LightWidget.hpp"
-#include "SkyWidget.hpp"
-#include "CloudWidget.hpp"
-#include "AtmosphereWidget.hpp"
-#include "WaterWidget.hpp"
-#include "WindWidget.hpp"
-#include "components/ColumnLayout.hpp"
-#include "components/ImGuiHelpers.hpp"
+#include "../../weather/WeatherSystem.hpp"
+#include "../LightWidget.hpp"
+#include "../SkyWidget.hpp"
+#include "../CloudWidget.hpp"
+#include "../AtmosphereWidget.hpp"
+#include "../WaterWidget.hpp"
+#include "../WindWidget.hpp"
+#include "../components/ColumnLayout.hpp"
+#include "../components/ImGuiHelpers.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -32,80 +33,27 @@ bool ToggleButton(const char* label, bool active) {
     return pressed;
 }
 
+float apparentMoonDiameterDeg(const SkySettings& sky) {
+    const float phase = glm::radians(sky.moonOrbitPhaseDeg);
+    const float minDistance = kMoonRadiusKm * 1.01f;
+    const float meanDistance = std::max(sky.moonDistanceKm, minDistance);
+    const float variation = std::max(sky.moonDistanceVariationKm, 0.0f);
+    const float distance = std::max(meanDistance - variation * std::cos(phase),
+                                    minDistance);
+    return glm::degrees(2.0f * std::asin(kMoonRadiusKm / distance));
+}
+
 } // namespace
 
-WeatherWidget::WeatherWidget(weather::WeatherSystem& weatherSystem,
-                             Light& light,
-                             SkySettings& sky,
-                             CloudSettings& clouds,
-                             AtmosphereSettings& atmosphere,
-                             WaterRenderer* waterRenderer,
-                             std::vector<WaterSettings>* waterParams,
-                             VegetationRenderer* vegetationRenderer,
-                             Settings* settings)
-    : Widget("Weather", u8"\uf185"), weather(weatherSystem) {
-    lightWidget = std::make_unique<LightWidget>(&light);
-    skyWidget = std::make_unique<SkyWidget>(sky);
-    cloudWidget = std::make_unique<CloudWidget>(clouds);
-    atmosphereWidget = std::make_unique<AtmosphereWidget>(atmosphere);
-    waterWidget = std::make_unique<WaterWidget>(waterRenderer, waterParams);
-    windWidget = std::make_unique<WindWidget>(vegetationRenderer, settings);
-}
+namespace weather_ui {
 
-WeatherWidget::~WeatherWidget() = default;
-
-void WeatherWidget::render() {
-    auto wg = ImGuiComponents::BeginColumnWindow(displayTitle().c_str(), &isOpen,
-                                                 ImVec2(1360.0f, 760.0f));
-    if (!wg.visible()) return;
-
-    if (ImGui::BeginTabBar("##WeatherTabs", ImGuiTabBarFlags_Reorderable)) {
-        if (ImGui::BeginTabItem("Weather")) {
-            renderWeatherTab();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Season")) {
-            renderSeasonTab();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Light")) {
-            lightWidget->renderContent();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Sky")) {
-            skyWidget->renderContent();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Stars")) {
-            skyWidget->renderStarsContent();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Clouds")) {
-            cloudWidget->renderContent();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Atmosphere")) {
-            atmosphereWidget->renderContent();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Water")) {
-            waterWidget->renderContent();
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Wind")) {
-            windWidget->renderContent();
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
-    }
-}
-
-void WeatherWidget::renderWeatherTab() {
+void drawWeatherTab(Context& ctx) {
+    weather::WeatherSystem& weather = ctx.weather;
     ImGui::TextWrapped(
         "One look drives the whole environment: sun direction/colour/intensity, "
         "day and night sky, the Milky Way and moon, cloud colour/coverage, fog, "
-        "water tint and the shared wind field. The other tabs edit the same "
-        "values directly for hand tuning.");
+        "water tint, the shared wind field and the dynamic ground snow. The "
+        "other tabs edit the same values directly for hand tuning.");
     ImGui::Separator();
 
     bool enabled = weather.enabled();
@@ -114,7 +62,7 @@ void WeatherWidget::renderWeatherTab() {
     }
     ImGuiHelpers::SetTooltipIfHovered(
         "Off = the weather system stops writing to the settings blocks.\n"
-        "The Light/Sky/Clouds/Atmosphere/Water/Wind tabs keep full manual control.");
+        "The Light/Sky/Clouds/Atmosphere/Water/Wind/Snow tabs keep full manual control.");
 
     ImGui::Spacing();
     ImGui::TextUnformatted("Season");
@@ -181,12 +129,22 @@ void WeatherWidget::renderWeatherTab() {
                 target.cloudTint.b, target.cloudExposure);
     ImGui::Text("Air: fog %.2e/m, scattering %.2fx, wind peak %.1f m/s",
                 target.fogDensity, target.scatteringScale, target.windAmplitude);
+    ImGui::Text("Snow: %s, amount %.2f, air %.1f°C, depth %.2f m, temp jitter %.1f°C",
+                target.snow.enabled ? "on" : "off", target.snow.amount,
+                target.snow.temperatureC, target.snow.maxHeight,
+                target.snow.temperatureJitterC);
+    ImGui::Text("Moon: %.0f km, %.3f° apparent diameter, orbit %s",
+                target.moonDistanceKm,
+                apparentMoonDiameterDeg(ctx.sky.getSettings()),
+                target.moonAutoOrbit ? "on" : "off");
     ImGui::TextDisabled(
         "Season owns the colour identity; Time of Day positions/tints the sun; "
-        "Weather modulates cloud/fog/wind. Edit the bases in the Season tab.");
+        "Weather modulates cloud/fog/wind/snow. Edit the bases in the Season "
+        "and Snow tabs.");
 }
 
-void WeatherWidget::renderSeasonTab() {
+void drawSeasonTab(Context& ctx) {
+    weather::WeatherSystem& weather = ctx.weather;
     int seasonIndex = static_cast<int>(weather.season());
     ImGui::SetNextItemWidth(220.0f);
     if (ImGui::Combo("Season", &seasonIndex, weather::kSeasonNames,
@@ -194,7 +152,7 @@ void WeatherWidget::renderSeasonTab() {
         weather.setSeason(static_cast<weather::Season>(seasonIndex));
     }
     ImGui::SameLine();
-    ImGui::Checkbox("Live Preview", &livePreview);
+    ImGui::Checkbox("Live Preview", &ctx.livePreview);
     ImGuiHelpers::SetTooltipIfHovered(
         "Apply palette edits to the scene immediately.\n"
         "Off = tweak values, then press Apply Now.");
@@ -205,7 +163,7 @@ void WeatherWidget::renderSeasonTab() {
 
     ImGui::TextDisabled(
         "Base values for %s. Time of Day adds warmth/sun tint and Weather "
-        "modulates clouds, fog, water and wind on top.",
+        "modulates clouds, fog, water, wind and snow on top.",
         weather::kSeasonNames[static_cast<int>(weather.season())]);
     ImGui::Separator();
 
@@ -216,8 +174,10 @@ void WeatherWidget::renderSeasonTab() {
         edited |= ImGuiComponents::ColorEdit3Field(label, &value.x, tip);
     };
     auto floatField = [&](const char* label, float* value, float min, float max,
-                          const char* format, const char* tip = nullptr) {
-        edited |= ImGuiComponents::SliderFloatField(label, value, min, max, format, tip);
+                          const char* format, const char* tip = nullptr,
+                          ImGuiSliderFlags flags = 0) {
+        edited |= ImGuiComponents::SliderFloatField(label, value, min, max, format,
+                                                    tip, flags);
     };
     auto boolField = [&](const char* label, bool* value, const char* tip = nullptr) {
         edited |= ImGuiComponents::CheckboxField(label, value, tip);
@@ -286,9 +246,26 @@ void WeatherWidget::renderSeasonTab() {
         ImGui::Text("Moon");
         ImGuiComponents::ColSeparator();
         boolField("Moon Enabled", &s.moonEnabled);
-        floatField("Moon Azimuth", &s.moonAzimuthDeg, 0.0f, 360.0f, "%.1f deg");
-        floatField("Moon Elevation", &s.moonElevationDeg, -10.0f, 90.0f, "%.1f deg");
-        floatField("Moon Diameter", &s.moonAngularDiameterDeg, 0.1f, 2.0f, "%.2f deg");
+        floatField("Moon Azimuth", &s.moonAzimuthDeg, 0.0f, 360.0f, "%.1f deg",
+                   "Base position. The live orbit phase is added on top.");
+        floatField("Moon Elevation", &s.moonElevationDeg, -10.0f, 90.0f, "%.1f deg",
+                   "Base position; the orbit inclination wobbles it.");
+        floatField("Distance", &s.moonDistanceKm, 350000.0f, 450000.0f, "%.0f km",
+                   "Real mean distance 384400 km -> ~0.52° apparent diameter.\n"
+                   "Apparent size is derived from the lunar radius / distance.");
+        floatField("Distance Variation", &s.moonDistanceVariationKm, 0.0f,
+                   30000.0f, "%.0f km",
+                   "Orbital eccentricity: the moon is larger at perigee.\n"
+                   "Real perigee/apogee span is ~42000 km.");
+        boolField("Auto Orbit", &s.moonAutoOrbit,
+                  "Advance the live orbital phase with the real sidereal month\n"
+                  "(scaled by Orbit Speed). The phase itself is in the Stars tab.");
+        floatField("Orbit Speed", &s.moonOrbitSpeed, 0.0f, 1000.0f, "%.2fx",
+                   "Time multiplier on the 27.32-day sidereal month.\n"
+                   "1 = real time; raise it to watch the moon move.");
+        floatField("Orbit Inclination", &s.moonOrbitInclinationDeg, 0.0f, 20.0f,
+                   "%.2f deg",
+                   "Vertical wobble of the orbit; the real lunar inclination is 5.145°.");
         floatField("Moon Brightness", &s.moonBrightness, 0.0f, 4.0f, "%.2f");
         floatField("Moon Earthshine", &s.moonEarthshine, 0.0f, 0.2f, "%.3f");
         colorField("Moon Tint", s.moonTint,
@@ -367,15 +344,149 @@ void WeatherWidget::renderSeasonTab() {
         floatField("Evolution", &s.windSpeed, 0.0f, 10.0f, "%.2f",
                    "Temporal evolution multiplier of the shared field.");
         ImGui::TextDisabled("The full field is in the Wind tab.");
+        ImGui::TextDisabled("Ground snow is in the Snow tab.");
     });
 
     static std::vector<float> cachedH;
     static const std::vector<float> estimates = {
-        190.0f, 290.0f, 230.0f, 250.0f, 300.0f,
-        620.0f, 430.0f, 210.0f, 190.0f};
+        190.0f, 290.0f, 230.0f, 360.0f, 300.0f,
+        620.0f, 430.0f, 210.0f, 210.0f};
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
 
-    if (edited && livePreview && weather.enabled()) {
+    if (edited && ctx.livePreview && weather.enabled()) {
         weather.notifySeasonEdited();
     }
 }
+
+void drawSnowTab(Context& ctx) {
+    weather::WeatherSystem& weather = ctx.weather;
+    weather::State& s = weather.activeSeasonState();
+    weather::SnowSettings& snow = s.snow;
+    bool edited = false;
+
+    ImGui::TextWrapped(
+        "Dynamic snow is a procedural SDF layer on top of the rendered "
+        "surface, never a texture in the octree. Air temperature falls with "
+        "altitude; snow appears around 0°C, is complete below the freeze "
+        "point, and is gone above the melt point. A noise field makes the "
+        "snow line organic, the surface normal keeps steep faces bare, and "
+        "the height offset is what the raymarch/shadow field sees.");
+    ImGui::Separator();
+
+    int seasonIndex = static_cast<int>(weather.season());
+    ImGui::SetNextItemWidth(200.0f);
+    if (ImGui::Combo("Season", &seasonIndex, weather::kSeasonNames,
+                     weather::kSeasonCount)) {
+        weather.setSeason(static_cast<weather::Season>(seasonIndex));
+    }
+    ImGui::SameLine();
+    ImGui::Checkbox("Live Preview", &ctx.livePreview);
+    ImGui::SameLine();
+    if (ImGui::Button("Apply Now")) weather.applyImmediately();
+    ImGui::TextDisabled(
+        "Editing the %s snow palette. Weather presets multiply the amount "
+        "and shift the temperature (Snow forces the layer on).",
+        weather::kSeasonNames[static_cast<int>(weather.season())]);
+    ImGui::Separator();
+
+    auto floatField = [&](const char* label, float* value, float min, float max,
+                          const char* format, const char* tip = nullptr,
+                          ImGuiSliderFlags flags = 0) {
+        edited |= ImGuiComponents::SliderFloatField(label, value, min, max, format,
+                                                    tip, flags);
+    };
+    auto boolField = [&](const char* label, bool* value, const char* tip = nullptr) {
+        edited |= ImGuiComponents::CheckboxField(label, value, tip);
+    };
+
+    std::vector<ImGuiComponents::ColumnSection> sections;
+    sections.reserve(4);
+
+    // 0: Coverage / temperature
+    sections.emplace_back([&]() {
+        ImGui::Text("Coverage & Temperature");
+        ImGuiComponents::ColSeparator();
+        boolField("Snow Enabled", &snow.enabled,
+                  "Master gate for the dynamic snow field.");
+        floatField("Amount", &snow.amount, 0.0f, 2.0f, "%.2f",
+                   "Accumulation multiplier: coverage and SDF depth.");
+        floatField("Air Temperature", &snow.temperatureC, -40.0f, 40.0f, "%.1f °C",
+                   "Air temperature at the reference altitude.\n"
+                   "Around 0°C the organic snow line appears.");
+        floatField("Lapse Rate", &snow.lapseRateCPerKm, 0.0f, 12.0f, "%.2f °C/km",
+                   "Temperature drop with altitude (real troposphere ~6.5°C/km).");
+        floatField("Reference Altitude", &snow.referenceAltitude, -500.0f, 6000.0f,
+                   "%.0f m", "World height where Air Temperature applies.");
+        floatField("Melt Temp", &snow.meltTempC, -10.0f, 10.0f, "%.1f °C",
+                   "No snow at or above this temperature.");
+        floatField("Freeze Temp", &snow.freezeTempC, -20.0f, 0.0f, "%.1f °C",
+                   "Complete temperature coverage at or below this point.");
+        floatField("Temp Jitter", &snow.temperatureJitterC, 0.0f, 10.0f, "%.1f °C",
+                   "Organic temperature variation; makes the snow line wavy.");
+    });
+
+    // 1: Shape / slope / SDF height
+    sections.emplace_back([&]() {
+        ImGui::Text("Shape & SDF Height");
+        ImGuiComponents::ColSeparator();
+        floatField("Max Height", &snow.maxHeight, 0.0f, 10.0f, "%.2f m",
+                   "Maximum outward SDF offset of the snow surface.");
+        floatField("Slope Start", &snow.slopeStart, 0.0f, 1.0f, "%.2f",
+                   "cos(angle) where snow begins to stick. 0.55 ≈ 57°.");
+        floatField("Slope Full", &snow.slopeFull, 0.0f, 1.0f, "%.2f",
+                   "cos(angle) for full snow cover. 0.78 ≈ 39°.");
+        floatField("Noise Scale", &snow.noiseScale, 0.0002f, 0.2f, "%.5f 1/m",
+                   "Organic feature scale. 0.008 ≈ 125 m; smaller = larger\n"
+                   "snow patches. Also sets the SDF march feature band.",
+                   ImGuiSliderFlags_Logarithmic);
+        ImGui::TextDisabled("Snow height is folded into the SDF as");
+        ImGui::TextDisabled("F = terrain - snowHeight(normal), so it has");
+        ImGui::TextDisabled("real depth, shadows and occlusion.");
+    });
+
+    // 2: Appearance
+    sections.emplace_back([&]() {
+        ImGui::Text("Appearance");
+        ImGuiComponents::ColSeparator();
+        edited |= ImGuiComponents::ColorEdit3Field(
+            "Snow Color", &snow.color.x,
+            "Albedo of the snow surface. Slightly blue-white reads as colder.");
+        floatField("Roughness", &snow.roughness, 0.0f, 1.0f, "%.2f",
+                   "Snow roughness; high values remove sharp highlights.");
+        ImGui::TextDisabled("The base material tints through as coverage");
+        ImGui::TextDisabled("drops, so patch edges stay organic.");
+    });
+
+    // 3: Live preview at altitude
+    sections.emplace_back([&]() {
+        ImGui::Text("Altitude Preview");
+        ImGuiComponents::ColSeparator();
+        ImGui::TextDisabled("Temperature at this altitude:");
+        const float altitudes[4] = {0.0f, 1000.0f, 2000.0f, 3000.0f};
+        for (int i = 0; i < 4; ++i) {
+            const float t = snow.temperatureC -
+                snow.lapseRateCPerKm * (altitudes[i] - snow.referenceAltitude) * 0.001f;
+            ImGui::Text("  %4.0f m: %6.1f °C", altitudes[i], t);
+        }
+        ImGui::TextDisabled("Snow line moves as the season air");
+        ImGui::TextDisabled("temperature or the lapse rate changes.");
+    });
+
+    static std::vector<float> cachedH;
+    static const std::vector<float> estimates = {440.0f, 300.0f, 180.0f, 180.0f};
+    ImGuiComponents::LayoutSections(sections, cachedH, estimates);
+
+    if (edited && ctx.livePreview && weather.enabled()) {
+        weather.notifySeasonEdited();
+    }
+}
+
+void drawLightTab(Context& ctx) { ctx.light.renderContent(); }
+void drawSkyTab(Context& ctx) { ctx.sky.renderContent(); }
+void drawStarsTab(Context& ctx) { ctx.sky.renderStarsContent(); }
+void drawCloudsTab(Context& ctx) { ctx.clouds.renderContent(); }
+void drawAtmosphereTab(Context& ctx) { ctx.atmosphere.renderContent(); }
+void drawWaterTab(Context& ctx) { ctx.water.renderContent(); }
+void drawWindTab(Context& ctx) { ctx.wind.renderContent(); }
+
+} // namespace weather_ui

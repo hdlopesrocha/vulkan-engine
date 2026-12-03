@@ -149,6 +149,7 @@ void SkyRenderer::init(VulkanApp* app, SkySettings &settings, VkDescriptorSet de
         skySphere->setStarMapAvailable(starMapAvailable());
         if (pendingClouds) skySphere->setCloudSettings(pendingClouds);
         if (pendingAtmosphere) skySphere->setAtmosphereSettings(pendingAtmosphere);
+        if (pendingSnow) skySphere->setSnowSettings(pendingSnow);
         skySphere->setCloudTime(pendingCloudTime);
         skySphere->setCloudWindDrift(pendingCloudWindDrift);
         if (hasPendingCloudsEnabled) skySphere->setCloudsEnabled(pendingCloudsEnabled);
@@ -167,6 +168,11 @@ void SkyRenderer::setCloudSettings(CloudSettings* clouds) {
 void SkyRenderer::setAtmosphereSettings(AtmosphereSettings* atmosphere) {
     pendingAtmosphere = atmosphere;
     if (skySphere) skySphere->setAtmosphereSettings(atmosphere);
+}
+
+void SkyRenderer::setSnowSettings(weather::SnowSettings* snow) {
+    pendingSnow = snow;
+    if (skySphere) skySphere->setSnowSettings(snow);
 }
 
 void SkyRenderer::setCloudTime(float t) {

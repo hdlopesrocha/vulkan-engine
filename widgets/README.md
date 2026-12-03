@@ -17,8 +17,8 @@ service pointers where noted).
 | `CameraWidget.hpp/.cpp`, `LightWidget.hpp/.cpp` | Camera position/orientation readout and light azimuth/elevation, colour and intensity; `LightWidget::renderContent()` is reused in the Weather panel's Light tab. |
 | `ControllerParametersWidget.hpp/.cpp`, `GamepadWidget.hpp/.cpp` | Per-controller page/subpage navigation, brush apply mode, and live gamepad/joystick plus Wiimote/Nunchuk state. |
 | `GraphicsQualityWidget.hpp/.cpp` | Right-edge preset buttons; only queues `SetGraphicsQualityEvent` so `MyApp` runs `GraphicsSettingsCommand`. |
-| `WeatherWidget.hpp/.cpp` | Single weather editor: Weather/Season/Light/Sky/Stars/Clouds/Atmosphere/Water/Wind tabs over `weather::WeatherSystem` and the live settings blocks. Replaces the former standalone Light/Sky/Clouds/Atmosphere/Water/Wind windows. |
-| `SkyWidget.hpp/.cpp`, `SkySettings.hpp` | Sky mode/colors, celestial star map, moon parameters and sun flare; `renderContent()` / `renderStarsContent()` feed the Sky and Stars tabs. |
+| `weather/` | Weather editor window and all weather-specific tabs; see [weather/README.md](weather/README.md). |
+| `SkyWidget.hpp/.cpp`, `SkySettings.hpp` | Sky mode/colors, celestial star map, moon distance/orbit/brightness and sun flare; `renderContent()` / `renderStarsContent()` feed the Sky and Stars tabs. |
 | `CloudWidget.hpp/.cpp`, `CloudSettings.hpp` | Three altitude cloud tiers, global wind response, detail, cloud tint and lighting. |
 | `AtmosphereWidget.hpp/.cpp`, `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow quality tier and volumetric budget. |
 | `PhysicsWidget.hpp/.cpp` | GPU droplet simulation settings from `Settings` plus the one-shot `resetRequested` flag. |
@@ -49,7 +49,8 @@ service pointers where noted).
   server.
 - `WeatherWidget` is the single entry point for environment editing: the
   former Light/Sky/Clouds/Atmosphere/Water/Wind windows are composed as tabs
-  and are no longer registered with `WidgetManager`.
+  and are no longer registered with `WidgetManager`. The weather-specific tabs
+  and window live in [weather/](weather/README.md).
 - `WidgetManager` does not own the edited state, and nothing here owns a
   renderer, `Scene`, `Settings` or `Camera`; those lifetimes stay with `MyApp`.
   `ImpostorWidget` and `VideoTextureWidget` hold `shared_ptr` services.

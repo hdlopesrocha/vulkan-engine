@@ -29,8 +29,10 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
 - **Sky and atmosphere** — Rayleigh/Mie scattering, height fog, volumetric
   clouds, a real Milky Way panorama, and a physically lit moon.
 - **Weather and seasons** — spring/summer/autumn/winter palettes, time-of-day
-  lighting, clear/overcast/rain/storm/fog/snow presets and one Weather panel
-  with Light, Sky, Stars, Clouds, Atmosphere, Water and Wind tabs.
+  lighting, clear/overcast/rain/storm/fog/snow presets, dynamic altitude-
+  temperature ground snow (a procedural SDF layer with slope/organic
+  coverage), a physically-sized orbiting moon and one Weather panel with
+  Light, Sky, Stars, Clouds, Atmosphere, Water, Wind and Snow tabs.
 - **Vegetation** — bladed grass, Fibonacci-captured impostors and procedural
   trees with baked impostor atlases.
 - **Editor and tools** — ImGui panels (release builds), Blender export,

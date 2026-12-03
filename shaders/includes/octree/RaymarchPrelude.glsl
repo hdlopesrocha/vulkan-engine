@@ -92,6 +92,8 @@
 // Shared true-displacement field definition: camera and shadow rays evaluate
 // the identical displaced field/materials.
 #include "../../includes/octree/DisplacementField.glsl"
+// Dynamic weather snow: field offset + coverage shared with SolidSurface.
+#include "../../includes/weather/Snow.glsl"
 #include "../../includes/Hsv.glsl"
 // rmWaterSurface (below) samples the shared wind field. The raster path gets
 // windSVF() transitively through SolidSurface -> Clouds; the shading body now
@@ -177,6 +179,11 @@ float fragDisplacementBound = 0.0;
 // The CSG field is not a unit-distance field, so its hit-epsilon shell is
 // wider than the node-scaled bias in world units; this clears it.
 float fragShadowBias = 0.0;
+// Dynamic snow albedo coverage computed from the base normal at the hit.
+// The raster path has no SDF snow; it leaves this at -1 and SolidSurface
+// computes the coverage from the geometry normal instead.
+float fragSnowCoverage = -1.0;
+#define FRAG_SNOW_COVERAGE_DECLARED 1
 
 // Global toggles (same as SolidRenderer.frag).
 bool roughnessEnabled = (ubo.roughnessEnabled != 0u);
@@ -444,6 +451,13 @@ float rmDisplacement(uint id, int material, vec3 p, vec3 n) {
     return rmDisplacementN(id, material, p, n);
 }
 
+// True when the marched field has a surface offset from either the material
+// displacement/CSG or the dynamic snow layer. Used by the skip/normal paths
+// that must stay conservative while any offset can move the isosurface.
+bool rmFieldDisplacementActive(int material) {
+    return snowActive() || (material >= 0 && rmDisplacementActive(material));
+}
+
 // Bumped trilinear field. `base` receives the unbumped value (used for the
 // conservative advance outside the displacement bound); `maxDisp` is the
 // maximum |offset| this material can produce (0 = no displacement).
@@ -459,8 +473,8 @@ float rmDisplacement(uint id, int material, vec3 p, vec3 n) {
 // `csgField` reports that the returned value is a CSG combination of the
 // primary and secondary fields rather than a displaced primary surface. The
 // march uses it to pick a conservative feature-clamped step.
-float rmFieldEx(uint id, vec3 p, int material, bool waterRoot,
-                out float base, out float maxDisp, out bool csgField) {
+float rmBaseFieldEx(uint id, vec3 p, int material, bool waterRoot,
+                    out float base, out float maxDisp, out bool csgField) {
     // Load the node's eight corner samples once. The displaced in-band branch
     // needs both the trilinear value and the analytic gradient; the gradient
     // used to reload the same record through rmNodeNormal().
@@ -506,6 +520,30 @@ float rmFieldEx(uint id, vec3 p, int material, bool waterRoot,
     return base - disp;
 }
 
+// Public field: base material displacement/CSG plus the dynamic snow layer.
+// Snow is a global field offset on top of whatever shape the material/CSG
+// produced, so it also covers secondary-SDF relief. Water roots never carry
+// snow.
+float rmFieldEx(uint id, vec3 p, int material, bool waterRoot,
+                out float base, out float maxDisp, out bool csgField) {
+    float field = rmBaseFieldEx(id, p, material, waterRoot, base, maxDisp, csgField);
+    if (waterRoot || material < 0 || !snowActive() ||
+        ubo.debugMode == DEBUG_MODE_ORIGINAL_SDF_SURFACE) {
+        return field;
+    }
+
+    const float snowBound = snowHeightBound();
+    // The snow surface is F_base - snowHeight, so the conservative band is the
+    // material band widened by the maximum snow offset.
+    maxDisp += snowBound;
+    if (abs(field) > snowBound + max(rmNodeSize(id) * 2.0e-3, 1.0e-3)) {
+        return field;
+    }
+    vec3 baseN = rmNodeNormal(id, p);
+    if (dot(baseN, baseN) <= 1.0e-12) baseN = vec3(0.0, 1.0, 0.0);
+    return field - snowHeight(p, baseN);
+}
+
 float rmField(uint id, vec3 p, int material, bool waterRoot,
               out float base, out float maxDisp) {
     bool csgField;
@@ -519,13 +557,17 @@ float rmTessLevel(uint id, int material, vec3 p);
 // World-space feature wavelength for the conservative in-band step. Uses the
 // same settings object as rmField and the legacy tessellation spacing.
 float rmDisplacementWavelengthForNode(uint id, int material) {
+    const float snowW = snowActive() ? snowFeatureWavelength() : 0.0;
     RmDisplacement d = rmDisplacementParams(material);
-    if (!d.enabled) return 0.0;
+    if (!d.enabled) return snowW;
     float legacyLevels = 1.0;
     if (d.legacy) {
         legacyLevels = clamp(rmTessLevel(id, material, rmNodeMin(id)) * 16.0, 1.0, 64.0);
     }
-    return rmDisplacementWavelength(d, rmNodes[id].hsv1.xy, rmNodeSize(id), legacyLevels);
+    const float materialW =
+        rmDisplacementWavelength(d, rmNodes[id].hsv1.xy, rmNodeSize(id), legacyLevels);
+    if (snowW > 0.0 && (materialW <= 0.0 || snowW < materialW)) return snowW;
+    return materialW;
 }
 
 // Advance applied after a rejected (back-facing or discarded) sample. The raw
@@ -561,14 +603,14 @@ vec3 rmCsgNormal(uint id, vec3 p, int material, float eps) {
 
     float b0, m0;
     bool c0;
-    float f0 = rmFieldEx(id, p, material, false, b0, m0, c0);
+    float f0 = rmBaseFieldEx(id, p, material, false, b0, m0, c0);
     if (!rmIsFinite(f0)) return rmNodeNormal(id, p);
 
     vec3 grad = vec3(0.0);
     for (int i = 0; i < 4; ++i) {
         float b, m;
         bool c;
-        float fi = rmFieldEx(id, p + kTetra[i] * h, material, false, b, m, c);
+        float fi = rmBaseFieldEx(id, p + kTetra[i] * h, material, false, b, m, c);
         if (!rmIsFinite(fi)) continue;
         grad += (fi - f0) * kTetra[i];
     }
@@ -1270,10 +1312,16 @@ bool rmHitAllowed(uint node, vec3 p, vec3 rd, int material, bool waterRoot,
         // to face the ray later, so accepting the front crossing preserves
         // closed solids.
         normal = rmCsgNormal(node, p, material, normalEps);
+        if (snowActive()) normal = snowAdjustNormal(p, baseNormal, normal);
         return frontCrossing || dot(normalize(normal), rd) < 0.0;
     }
     normal = rmDisplacedNormal(node, material, p, baseNormal, normalEps,
                                displacement);
+    if (snowActive()) {
+        const float terrainDisplacement = displacement;
+        normal = snowAdjustNormal(p, baseNormal, normal);
+        displacement = terrainDisplacement + snowHeight(p, baseNormal);
+    }
     return dot(normalize(normal), rd) < 0.0;
 }
 
@@ -1462,8 +1510,9 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 // rmField), so their Empty/Solid children keep the exact skip
                 // and must not fall back to the parent field.
                 int bumpBrush = rmCachedBrush(node);
-                bool bumpActive = !waterRoot && bumpBrush >= 0 &&
-                    rmDisplacementActive(bumpBrush);
+                bool bumpActive = !waterRoot &&
+                    (snowActive() || (bumpBrush >= 0 &&
+                                      rmDisplacementActive(bumpBrush)));
                 // A confined secondary-SDF CSG (intersection/subtraction)
                 // cannot cross the primary isosurface from outside, so an
                 // all-outside child can never contain its zero set even though
@@ -1772,12 +1821,14 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
 // primary hit and by the lake bed traced for water refraction.
 struct RmHitShading {
     vec3 basePos;
+    vec3 baseNormal;
     vec3 normal;
     RmSurfaceBlend blend;
     uint blendCell;
     float ao;        // SDF occlusion of the displaced surface (1 = open)
     float dispBound; // |displacement| bound (shadow bias / debug)
     float shadowBias; // extra world-space SDF shadow-origin bias (CSG)
+    float snowCoverage; // snow albedo coverage at the hit (0 = bare)
 };
 
 // SDF ambient occlusion of the displaced surface. Four hemisphere probes on a
@@ -1790,7 +1841,7 @@ struct RmHitShading {
 float rmSdfAO(uint rootNode, uint hitNode, vec3 p, vec3 n, int material,
               float radius) {
     if (ubo.ambientOcclusionEnabled == 0u || ubo.displacementAOEnabled == 0u ||
-        !rmDisplacementActive(material) || !(radius > 0.0)) return 1.0;
+        !rmFieldDisplacementActive(material) || !(radius > 0.0)) return 1.0;
 
     vec3 up = abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
     vec3 t = normalize(cross(up, n));
@@ -1831,17 +1882,25 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
         baseNormal = (dot(acceptedNormal, acceptedNormal) > 1e-12)
             ? normalize(acceptedNormal) : vec3(0.0, 1.0, 0.0);
     }
-    float hitDisplacement = csg ? 0.0
-                                : rmDisplacement(node, material, hitPos, baseNormal);
+    float snowDisplacement = snowActive() ? snowHeight(hitPos, baseNormal) : 0.0;
+    float hitDisplacement = (csg ? 0.0
+                                 : rmDisplacement(node, material, hitPos, baseNormal)) +
+                            snowDisplacement;
     h.basePos = hitPos;
     if (hitDisplacement != 0.0) {
         h.basePos = hitPos - baseNormal * hitDisplacement;
         for (int i = 0; i < 2 && hitDisplacement != 0.0; ++i) {
             baseNormal = rmNodeNormal(node, h.basePos);
-            hitDisplacement = rmDisplacement(node, material, h.basePos, baseNormal);
+            const float terrainDisp = csg ? 0.0
+                : rmDisplacement(node, material, h.basePos, baseNormal);
+            const float snowDisp = snowActive()
+                ? snowHeight(h.basePos, baseNormal) : 0.0;
+            hitDisplacement = terrainDisp + snowDisp;
             h.basePos = hitPos - baseNormal * hitDisplacement;
         }
     }
+    h.baseNormal = baseNormal;
+    h.snowCoverage = snowActive() ? snowPresence(hitPos, baseNormal) : 0.0;
 
     // R3: skip the ring when the hit cell is already at the LOD target. The
     // footprint is measured from the camera to the hit point: for the primary
@@ -1874,7 +1933,7 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
         // rmHitAllowed already solved the combined-field gradient.
         h.normal = (dot(acceptedNormal, acceptedNormal) > 1e-12)
             ? normalize(acceptedNormal) : baseNormal;
-    } else if (rmDisplacementActive(material)) {
+    } else if (rmFieldDisplacementActive(material)) {
         // rmHitAllowed already evaluated normal(grad(base - disp)) at this
         // exact hit (same base normal and epsilon) and used it for the
         // visibility test. Re-running the four-tap displacement gradient here
@@ -1898,7 +1957,9 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     RmDisplacement d = rmDisplacementParams(material);
     // CSG hits are not a surface offset; the shadow bias must follow the
     // inherited cell size, not the (potentially huge) secondary bounds.
-    h.dispBound = csg ? 0.0 : d.maxAbs;
+    // Snow adds a smooth positive offset on top of every solid shape.
+    h.dispBound = csg ? 0.0
+                      : d.maxAbs + (snowActive() ? snowHeightBound() : 0.0);
     // CSG hits need their own world-space shadow bias. The combined field is
     // not a unit-distance field: an accepted hit can sit a visible fraction of
     // a feature inside the zero set in world units, and a unit-SDF-style
@@ -1908,12 +1969,19 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     // wavelength (`repeat * 0.10`, the same band the march resolves).
     h.shadowBias = csg ? max(d.patternRepeat, 1.0e-4) * 0.10 * 0.025 : 0.0;
     h.ao = 1.0;
+    float aoRadius = 0.0;
     if (d.enabled) {
         float wavelength = rmDisplacementWavelengthForNode(node, material);
-        float radius = max(d.maxAbs * 2.0, wavelength * 0.5);
-        radius = clamp(radius, rmNodeSize(node) * 5.0e-4,
-                       rmNodeSize(node) * 0.5);
-        h.ao = rmSdfAO(rootNode, node, hitPos, h.normal, material, radius);
+        aoRadius = max(d.maxAbs * 2.0, wavelength * 0.5);
+    }
+    if (snowActive()) {
+        aoRadius = max(aoRadius, max(snowHeightBound() * 2.0,
+                                     snowFeatureWavelength() * 0.25));
+    }
+    if (aoRadius > 0.0) {
+        aoRadius = clamp(aoRadius, rmNodeSize(node) * 5.0e-4,
+                         rmNodeSize(node) * 0.5);
+        h.ao = rmSdfAO(rootNode, node, hitPos, h.normal, material, aoRadius);
     }
     return h;
 }
@@ -1939,6 +2007,7 @@ void rmWriteFragGlobals(vec3 hitPos, RmHitShading h) {
     fragSdfAO = h.ao;
     fragDisplacementBound = h.dispBound;
     fragShadowBias = h.shadowBias;
+    fragSnowCoverage = h.snowCoverage;
 }
 
 // Front-to-back root scheduling shared by the primary march and the water
@@ -1994,8 +2063,12 @@ void rmRootTestBox(uint root, out vec3 mn, out vec3 mx) {
         rmRoots[root].kind != 1u;
     mn = rmRoots[root].surfaceMin.xyz;
     mx = rmRoots[root].surfaceMax.xyz;
-    if (displacedSolid) {
-        vec3 b = vec3(max(ubo.displacementMaxBound, 0.0));
+    float bound = 0.0;
+    if (displacedSolid) bound += max(ubo.displacementMaxBound, 0.0);
+    // Snow can push the solid isosurface outside the stored surface AABB.
+    if (rmRoots[root].kind != 1u && snowActive()) bound += snowHeightBound();
+    if (bound > 0.0) {
+        vec3 b = vec3(bound);
         mn -= b;
         mx += b;
     }
@@ -2366,7 +2439,8 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                     int childType = rmNodeChildType(node, slot);
                     if (childType != RM_TYPE_SURFACE) {
                         int brush = rmCachedBrush(node);
-                        bool displaced = brush >= 0 && rmDisplacementActive(brush);
+                        bool displaced = snowActive() ||
+                            (brush >= 0 && rmDisplacementActive(brush));
                         // A confined secondary-SDF CSG (intersection or
                         // subtraction) cannot cross the primary isosurface from
                         // outside: max(base, secondary) and max(base, -secondary)

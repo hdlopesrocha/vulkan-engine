@@ -10,7 +10,7 @@ GLSL sources for the engine. `make shaders` compiles every `.vert`, `.frag`, `.g
 |---------------|---------|
 | `renderer/` | Per-renderer shader stages, mirrored subsystem for subsystem by [`vulkan/renderer/`](../vulkan/renderer/); includes the shared fullscreen triangle in `renderer/Fullscreen.vert`. |
 | `computation/` | Compute passes: top-level `TextureMixer.comp` plus groups for indirect culling, octree topology, particle physics, vegetation, video and wind. |
-| `includes/` | Shared GLSL helpers: scene bindings, noise, SDF library, sky, solid/vegetation shading and octree raymarch bodies. |
+| `includes/` | Shared GLSL helpers: scene bindings, noise, SDF library, sky, solid/vegetation shading, weather snow and octree raymarch bodies. |
 | `ubo/` | std140 uniform-block structs, mirroring [`vulkan/ubo/`](../vulkan/ubo/). |
 | `ssbo/` | std430 storage-buffer element structs (`DrawCmd`, `Material`, `WaterParams`) used by the indirect culling pass and the scene bindings. |
 | `types/` | Shared structs and enum ids for SDF scenes, smoke/bullets, water, materials and debug instances. |

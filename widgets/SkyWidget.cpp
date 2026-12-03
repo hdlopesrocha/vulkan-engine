@@ -1,6 +1,9 @@
 #include "SkyWidget.hpp"
 #include "components/ImGuiHelpers.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 SkyWidget::SkyWidget(SkySettings &settingsRef) : Widget("Sky", u8"\uf0c2"), settings(settingsRef) {}
 
 void SkyWidget::render() {
@@ -67,7 +70,27 @@ void SkyWidget::renderStarsContent() {
     ImGui::Checkbox("Moon Enabled", &settings.moonEnabled);
     ImGui::SliderFloat("Moon Azimuth", &settings.moonAzimuthDeg, 0.0f, 360.0f, "%.1f deg");
     ImGui::SliderFloat("Moon Elevation", &settings.moonElevationDeg, -10.0f, 90.0f, "%.1f deg");
-    ImGui::SliderFloat("Moon Diameter", &settings.moonAngularDiameterDeg, 0.1f, 2.0f, "%.2f deg");
+    ImGui::SliderFloat("Moon Distance", &settings.moonDistanceKm, 350000.0f, 450000.0f, "%.0f km");
+    ImGuiHelpers::SetTooltipIfHovered("Mean Earth-Moon distance. 384400 km gives the real\n~0.52 degree apparent diameter (size = 2*asin(R_moon/d)).");
+    ImGui::SliderFloat("Distance Variation", &settings.moonDistanceVariationKm, 0.0f, 30000.0f, "%.0f km");
+    ImGuiHelpers::SetTooltipIfHovered("Orbital eccentricity. The moon grows at perigee and\nshrinks at apogee; the real span is ~42000 km.");
+    ImGui::Checkbox("Auto Orbit", &settings.moonAutoOrbit);
+    ImGuiHelpers::SetTooltipIfHovered("Advance the live orbital phase with the real 27.32-day\nsidereal month, scaled by Orbit Speed.");
+    ImGui::SliderFloat("Orbit Phase", &settings.moonOrbitPhaseDeg, 0.0f, 360.0f, "%.2f deg");
+    ImGuiHelpers::SetTooltipIfHovered("Live orbital position around the base azimuth.\nAuto Orbit advances this every frame.");
+    ImGui::SliderFloat("Orbit Speed", &settings.moonOrbitSpeed, 0.0f, 1000.0f, "%.2fx");
+    ImGuiHelpers::SetTooltipIfHovered("Time multiplier on the sidereal month. 1 = real time;\nraise it to watch the moon move.");
+    ImGui::SliderFloat("Orbit Inclination", &settings.moonOrbitInclinationDeg, 0.0f, 20.0f, "%.2f deg");
+    ImGuiHelpers::SetTooltipIfHovered("Vertical wobble of the orbit (real lunar inclination 5.145°).");
+    {
+        const float phase = glm::radians(settings.moonOrbitPhaseDeg);
+        const float minDistance = kMoonRadiusKm * 1.01f;
+        const float mean = std::max(settings.moonDistanceKm, minDistance);
+        const float variation = std::max(settings.moonDistanceVariationKm, 0.0f);
+        const float distance = std::max(mean - variation * std::cos(phase), minDistance);
+        const float diameter = glm::degrees(2.0f * std::asin(kMoonRadiusKm / distance));
+        ImGui::TextDisabled("Apparent diameter: %.3f deg", diameter);
+    }
     ImGui::SliderFloat("Moon Brightness", &settings.moonBrightness, 0.0f, 4.0f, "%.2f");
     ImGui::SliderFloat("Moon Earthshine", &settings.moonEarthshine, 0.0f, 0.2f, "%.3f");
     float mt[3] = { settings.moonTint.r, settings.moonTint.g, settings.moonTint.b };

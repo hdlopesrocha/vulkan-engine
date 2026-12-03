@@ -37,11 +37,24 @@ colours, so extra demo/special water layers keep their identity.
 | Sun | `sunColor` (`glm::vec3`), `sunIntensity` (`float`), `sunAzimuthDeg`, `sunElevationDeg` (`float`, elevation **above** the horizon) |
 | Day sky | `skyHorizon`, `skyZenith` (`glm::vec3`), `skyWarmth`, `skyExponent`, `sunFlare` (`float`) |
 | Night sky / stars | `nightHorizon`, `nightZenith` (`glm::vec3`), `nightIntensity`, `starIntensity`, `starMapEnabled` (`bool`), `starMapIntensity`, `starMapTiltDeg`, `starMapYawDeg` |
-| Moon | `moonEnabled` (`bool`), `moonAzimuthDeg`, `moonElevationDeg`, `moonAngularDiameterDeg`, `moonBrightness`, `moonEarthshine`, `moonTint` (`glm::vec3`) |
+| Moon | `moonEnabled` (`bool`), `moonAzimuthDeg`, `moonElevationDeg` (base position), `moonDistanceKm`, `moonDistanceVariationKm`, `moonAutoOrbit` (`bool`), `moonOrbitInclinationDeg`, `moonOrbitSpeed`, `moonBrightness`, `moonEarthshine`, `moonTint` (`glm::vec3`) |
 | Clouds | `cloudTint` (`glm::vec3`), `cloudExposure`, `cloudDensityScale`, `lowCoverage`, `midCoverage`, `highCoverage`, `lowDensity`, `midDensity`, `highDensity`, `cloudShadowStrength`, `cloudSilverLining`, `cloudAmbientBoost`, `cloudSunForwardG` |
 | Atmosphere | `fogColor` (`glm::vec3`), `fogDensity`, `fogDistanceDensity`, `scatteringScale`, `sunScattering`, `ambientTinting` |
 | Water | `waterTint`, `causticTint` (`glm::vec3`), `waterReflectionScale` |
 | Wind | `windAmplitude` (peak m/s), `windSpeed` (evolution) |
+| Snow | `snow` (`weather::SnowSettings`) |
+
+### `weather::SnowSettings` (`SnowSettings.hpp`)
+
+Dynamic ground-snow block. Snow is never stored in the octree: the raymarch
+adds a procedural SDF offset on top of the surface and the solid shader blends
+the albedo. `lerpSnow()` provides the transition blend.
+
+| Group | Fields (types) |
+|---|---|
+| Temperature | `enabled` (`bool`), `amount`, `temperatureC`, `lapseRateCPerKm`, `referenceAltitude`, `meltTempC`, `freezeTempC`, `temperatureJitterC` |
+| Shape | `maxHeight` (m), `slopeStart`, `slopeFull` (cos-angle thresholds), `noiseScale` (1/m) |
+| Appearance | `color` (`glm::vec3`), `roughness` |
 
 ### `weather::WeatherSystem::Targets`
 
@@ -68,7 +81,8 @@ weather::State weather::lerpState(const State& from, const State& to, float t);
 ```
 
 Field-wise blend in `[0,1]`. Enum-like flags (`starMapEnabled`,
-`moonEnabled`) switch at `t >= 0.5`.
+`moonEnabled`, `snow.enabled`) switch at `t >= 0.5`; the snow amount fades
+continuously so the layer shrinks/expands instead of popping.
 
 ## `WeatherSystem`
 
@@ -96,9 +110,11 @@ public:
     void setTransitionSeconds(float seconds); // clamped to [0,30]
     float transitionSeconds() const;
 
+    void applyEnvOverrides(); // VULKAN_SEASON/WEATHER/TIME/SNOW* at boot
+
     void apply();             // capture current -> compute target -> blend
     void applyImmediately();  // write the target now, no blend
-    void update(float deltaTime); // advances an active transition
+    void update(float deltaTime); // advances transitions + the moon orbit
 
     State computeTarget() const; // active Season + Preset + TimeOfDay product
 
@@ -107,6 +123,9 @@ public:
     State& activeSeasonState();
     void notifySeasonEdited(); // write the active season palette now
     void resetSeason(Season value); // restore the built-in palette
+
+    SnowSettings& snowSettings();
+    const SnowSettings& snowSettings() const;
 };
 ```
 
@@ -118,7 +137,12 @@ public:
   blends with smoothstep over `transitionSeconds`; a value of 0 goes straight
   to `applyImmediately()`.
 - `update()` writes every driven field while a transition is active and then
-  stops; manual edits in the individual tabs are preserved afterwards.
+  stops; manual edits in the individual tabs are preserved afterwards. It also
+  advances the live moon orbital phase while enabled.
+- `update()` advances an active transition and, while enabled, the live moon
+  orbital phase (real sidereal month scaled by `moonOrbitSpeed`). Snow is
+  uploaded as the live `snowSettings()` block; `write()` copies `State::snow`
+  into it and sanitises the melt/freeze and slope thresholds.
 - Water tint/caustic/reflection are multipliers over every layer's authored
   look (captured by `configure()`), so a weather change keeps per-layer
   identities; `onWaterChanged` is called after the write.

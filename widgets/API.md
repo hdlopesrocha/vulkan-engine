@@ -221,6 +221,7 @@ Sky mode, colours, celestial star map, moon and sun-flare editor.
 - `void render() override` — draws the full panel (gradient + celestial sections).
 - `void renderContent()` — day/night gradient, warmth, exponent, sun flare and star intensity (Weather panel's Sky tab).
 - `void renderStarsContent()` — Milky Way photo and moon controls (Weather panel's Stars tab).
+- `const SkySettings& getSettings() const` — live settings accessor used by the Weather look summary (apparent moon diameter).
 
 ### `StatsOverlay` (`StatsOverlay.hpp`)
 
@@ -304,13 +305,9 @@ Instance/device/swapchain/queue/descriptor/pipeline views plus per-queue in-flig
 - `void render() override` — draws the global controls and the selected layer.
 - `void renderContent()` — draws the per-layer sections without opening a window (Weather panel's Water tab) and re-uploads the edited layer.
 
-### `WeatherWidget` (`WeatherWidget.hpp`)
+### Weather editor
 
-Single weather editor composing the former Light/Sky/Clouds/Atmosphere/Water/Wind panels as tabs over `weather::WeatherSystem` and the live settings blocks.
-
-- `WeatherWidget(weather::WeatherSystem& weather, Light& light, SkySettings& sky, CloudSettings& clouds, AtmosphereSettings& atmosphere, WaterRenderer* waterRenderer, std::vector<WaterSettings>* waterParams, VegetationRenderer* vegetationRenderer, Settings* settings)` — binds the system and every live target (none owned; `waterRenderer`/`vegetationRenderer`/`settings` are stored by the child tabs).
-- `~WeatherWidget() override` — destroys the composed sub-panels.
-- `void render() override` — draws the tabbed window: Weather, Season, Light, Sky, Stars, Clouds, Atmosphere, Water, Wind.
+The weather window and its tabs live in [`weather/`](weather/API.md) (`WeatherWidget`, `weather_ui::Context` and the per-tab draw functions). The shared panels it composes keep their standalone `render()` entry points here.
 
 ### `WindParticlesWidget` (`WindParticlesWidget.hpp`)
 
@@ -332,7 +329,7 @@ Shared wind field and tornado slot editor with an optional raymarched wind-surfa
 | Type | Header | Fields/values | Notes |
 |---|---|---|---|
 | `SkySettings::Mode` | `SkySettings.hpp` | `Gradient = 0`, `Grid = 1` | Sky dome mode. |
-| `SkySettings` | `SkySettings.hpp` | `mode`, `horizonColor`, `zenithColor`, `warmth`, `exponent`, `sunFlare`, `nightHorizon`, `nightZenith`, `nightIntensity`, `starIntensity`, `starMapEnabled`, `starMapIntensity`, `starMapTiltDeg`, `starMapYawDeg`, `moonEnabled`, `moonAzimuthDeg`, `moonElevationDeg`, `moonAngularDiameterDeg`, `moonBrightness`, `moonEarthshine`, `moonTint` | Public POD for UI binding; star-map, moon and tint parameters are physical/art controls. |
+| `SkySettings` | `SkySettings.hpp` | `mode`, `horizonColor`, `zenithColor`, `warmth`, `exponent`, `sunFlare`, `nightHorizon`, `nightZenith`, `nightIntensity`, `starIntensity`, `starMapEnabled`, `starMapIntensity`, `starMapTiltDeg`, `starMapYawDeg`, `moonEnabled`, `moonAzimuthDeg`, `moonElevationDeg`, `moonDistanceKm`, `moonDistanceVariationKm`, `moonAutoOrbit`, `moonOrbitPhaseDeg`, `moonOrbitInclinationDeg`, `moonOrbitSpeed`, `moonBrightness`, `moonEarthshine`, `moonTint` | Public POD for UI binding; star-map, moon distance/orbit and tint parameters are physical/art controls. |
 | `CloudSettings` | `CloudSettings.hpp` | `enabled`, `lowEnabled`, `lowBaseHeight`, `lowThickness`, `lowCoverage`, `lowDensity`, `lowScale`, `lowWindSpeedMul`, `midEnabled`, `midBaseHeight`, `midThickness`, `midCoverage`, `midDensity`, `midScale`, `midWindSpeedMul`, `highEnabled`, `highBaseHeight`, `highThickness`, `highCoverage`, `highDensity`, `highScale`, `highWindSpeedMul`, `windResponse`, `timeScale`, `detailStrength`, `densityScale`, `shadowStrength`, `ambientBoost`, `silverLining`, `sunForwardG`, `exposure`, `cloudTint`, `raymarchSteps`, `lightSteps` | Three altitude tiers plus global wind, look and quality; master gate is also `Settings::cloudsEnabled`. `cloudTint` multiplies the final cloud radiance (weather/season cloud colour). |
 | `AtmosphereQuality` | `AtmosphereSettings.hpp` | `Low = 0`, `Medium = 1`, `High = 2` | Mirrored into `SkyUniform.atmosphereQuality`. |
 | `AtmosphereSettings` | `AtmosphereSettings.hpp` | `enabled`, `density`, `distanceDensity`, `heightFalloff`, `referenceAltitude`, `color`, `noiseStrength`, `rayleigh`, `mie`, `mieAnisotropy`, `scatteringScale`, `atmosphereHeight`, `scatteringStrength`, `sunScattering`, `ambientTinting`, `maxDistance`, `cloudShadowSoftness`, `quality`, `volumetricSteps` | Single authored source for `SkySphere::fillSkyUniform`. |
@@ -352,7 +349,7 @@ None; every public entry point is a class or struct member listed above.
 
 - **Build gating:** the folder is compiled only with `-DUSE_IMGUI`; the standalone `bin/server` object set excludes `widgets/*.o`.
 - **Ownership:** widgets never own the state they edit. `Settings`, `Camera`, `Light`, `Scene`, renderers, managers and callbacks are borrowed; only `TextureMixerWidget`, `VideoTextureWidget` and `ImpostorWidget` share services through `std::shared_ptr`.
-- **Weather composition:** `WeatherWidget` owns its `LightWidget`/`SkyWidget`/`CloudWidget`/`AtmosphereWidget`/`WaterWidget`/`WindWidget` children as `std::unique_ptr` and calls their `renderContent()` entry points inside tabs; those child windows are not registered separately.
+- **Weather composition:** [`weather/WeatherWidget`](weather/API.md) owns its `LightWidget`/`SkyWidget`/`CloudWidget`/`AtmosphereWidget`/`WaterWidget`/`WindWidget` children as `std::unique_ptr` and calls their `renderContent()` entry points inside tabs; those child windows are not registered separately.
 - **Registry lifetime:** `WidgetManager::addWidget` takes `shared_ptr` and is the owner of the panel objects; it still does not own the edited application state.
 - **Initial visibility:** `Widget` starts hidden; panels that must be visible on startup (e.g. `GraphicsQualityWidget`) set `isOpen` themselves.
 - **Deferred rebuilds:** `TreeWidget` coalesces edits and publishes through `ApplyCallback`; `SceneManager` owns the in-place rebuild.

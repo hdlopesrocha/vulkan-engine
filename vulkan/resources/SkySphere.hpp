@@ -7,6 +7,7 @@
 struct SkySettings;
 struct CloudSettings;
 struct AtmosphereSettings;
+namespace weather { struct SnowSettings; }
 
 class SkySphere {
 public:
@@ -21,6 +22,9 @@ public:
     // Attach the atmosphere settings (depth/height fog + scattering). The
     // atmosphere block is appended to the SAME SkyUBO: no new binding.
     void setAtmosphereSettings(AtmosphereSettings* atmosphere) { atmosphereSettings = atmosphere; }
+    // Dynamic ground snow block (weather/SnowSettings). Shares the sky UBO;
+    // null disables snow.
+    void setSnowSettings(weather::SnowSettings* snow) { snowSettings = snow; }
     void setCloudTime(float t) { cloudTime = t; }
     // Accumulated cloud wind displacement (world metres), integrated on the
     // host from the shared wind field; drives the cloud pattern drift.
@@ -54,6 +58,7 @@ private:
     SkySettings* skySettings = nullptr;
     CloudSettings* cloudSettings = nullptr;
     AtmosphereSettings* atmosphereSettings = nullptr;
+    weather::SnowSettings* snowSettings = nullptr;
     float cloudTime = 0.0f;
     // Host-integrated cloud drift (world metres) from the shared wind field.
     glm::vec2 cloudWindDrift{0.0f};

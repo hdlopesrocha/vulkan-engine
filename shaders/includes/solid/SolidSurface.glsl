@@ -3,7 +3,14 @@
 #include "../sky/SkyView.glsl"
 #include "../noise/Perlin.glsl"
 #include "../sky/Clouds.glsl"
+#include "../weather/Snow.glsl"
 #include "../TextureMapping.glsl"
+// Snow coverage computed by the raymarch hit (base-normal driven). The raster
+// path leaves this at -1 and computes it from the geometry normal below.
+#ifndef FRAG_SNOW_COVERAGE_DECLARED
+#define FRAG_SNOW_COVERAGE_DECLARED
+float fragSnowCoverage = -1.0;
+#endif
 // Solid (terrain) surface shading — extracted from SolidRenderer.frag so the
 // fragment entry point stays a thin dispatcher (see Phase-1 water-in-main
 // migration). Writes the global outColor; early returns (debug views,
@@ -163,6 +170,25 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // at 1). It only affects the ambient term through the material AO gate
     // below, exactly like the texture channel.
     ambientOcclusion *= clamp(fragSdfAO, 0.0, 1.0);
+
+    // ── Dynamic snow layer ──
+    // The raymarch already evaluated the exact snow coverage from the base
+    // normal; the raster path derives it from the geometry normal and bends
+    // the shading normal by the same snow-height gradient.
+    float snowCoverage = fragSnowCoverage;
+    if (snowCoverage < 0.0) {
+        snowCoverage = snowPresence(fragPosWorld, geomN);
+        if (snowCoverage > 0.001) {
+            worldNormal = snowAdjustNormal(fragPosWorld, geomN, worldNormal);
+        }
+    }
+    if (snowCoverage > 0.001) {
+        albedoColor = mix(albedoColor, sky.snowColor, snowCoverage);
+        roughnessValue = mix(roughnessValue, sky.snowRoughness, snowCoverage);
+        // Snow bridges fine crevices/AO detail, so lift the ambient floor.
+        ambientOcclusion =
+            mix(ambientOcclusion, max(ambientOcclusion, 0.85), snowCoverage);
+    }
 
     // Lighting calculation
     vec3 toLight = -normalize(ubo.lightDirection);

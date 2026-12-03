@@ -1,7 +1,8 @@
 #pragma once
 
-#include "Widget.hpp"
-#include "../weather/WeatherSystem.hpp"
+#include "../Widget.hpp"
+#include "../../weather/WeatherSystem.hpp"
+#include "WeatherTabs.hpp"
 
 #include <memory>
 #include <vector>
@@ -17,9 +18,10 @@ class VegetationRenderer;
 class Settings;
 
 // Single weather editor: one window with tabs for the look presets/season,
-// the light, sky, stars (Milky Way + moon), clouds, atmosphere, water and the
-// shared wind field. The sub-panels still edit the same live settings blocks;
-// their own windows are no longer registered, they are composed here.
+// the light, sky, stars (Milky Way + moon), clouds, atmosphere, water, wind
+// and snow. Tab content lives in WeatherTabs.cpp; the shared Light/Sky/Clouds/
+// Atmosphere/Water/Wind panels are composed here so their standalone windows
+// never need to be registered.
 class WeatherWidget : public Widget {
 public:
     WeatherWidget(weather::WeatherSystem& weather,
@@ -36,9 +38,6 @@ public:
     void render() override;
 
 private:
-    void renderWeatherTab();
-    void renderSeasonTab();
-
     weather::WeatherSystem& weather;
 
     std::unique_ptr<LightWidget> lightWidget;
@@ -48,6 +47,6 @@ private:
     std::unique_ptr<WaterWidget> waterWidget;
     std::unique_ptr<WindWidget> windWidget;
 
-    // Season palette edits preview on the live scene unless disabled.
+    // Season/Snow palette edits preview on the live scene unless disabled.
     bool livePreview = true;
 };

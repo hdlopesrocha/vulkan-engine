@@ -59,7 +59,7 @@
 #include "widgets/SkySettings.hpp"
 #include "widgets/CloudSettings.hpp"
 #include "weather/WeatherSystem.hpp"
-#include "widgets/WeatherWidget.hpp"
+#include "widgets/weather/WeatherWidget.hpp"
 #include "widgets/PhysicsWidget.hpp"
 #include "widgets/GraphicsQualityWidget.hpp"
 #include "widgets/RenderTargetsWidget.hpp"
@@ -439,9 +439,9 @@ public:
     static constexpr uint32_t SKY_CACHE_WARMUP = 3; // frames in flight
     // The signature covers every SkySettings / CloudSettings input the
     // equirect probe reads (incl. night colours, the star photo, the moon and
-    // the sun colour/intensity) plus the quantised cloud clock. 72 floats with
+    // the sun colour/intensity) plus the quantised cloud clock. 96 floats with
     // the unused tail zeroed.
-    static constexpr size_t SKY_SIG_SIZE = 72;
+    static constexpr size_t SKY_SIG_SIZE = 96;
     uint32_t skyRenderRuns = 0;          // frames actually rendered so far
     float skySig[SKY_SIG_SIZE] = {};     // last rendered input signature (sky + clouds + quantized time)
     bool skySigValid = false;            // skySig holds a rendered frame's values
@@ -1448,8 +1448,17 @@ public:
                 s.moonElevationDeg = el;
             }
         }
-        if (const char* env = std::getenv("VULKAN_MOON_DIAMETER"))
-            s.moonAngularDiameterDeg = std::max(0.02f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_MOON_DIAMETER")) {
+            // Physical size override: distance = R_moon / sin(diameter/2).
+            const float diameterDeg =
+                std::max(0.02f, static_cast<float>(std::atof(env)));
+            s.moonDistanceKm = kMoonRadiusKm /
+                std::sin(glm::radians(diameterDeg) * 0.5f);
+            s.moonDistanceVariationKm = 0.0f;
+        }
+        if (const char* env = std::getenv("VULKAN_MOON_DISTANCE"))
+            s.moonDistanceKm = std::max(
+                kMoonRadiusKm * 1.01f, static_cast<float>(std::atof(env)));
         if (const char* env = std::getenv("VULKAN_MOON_BRIGHTNESS"))
             s.moonBrightness = std::max(0.0f, static_cast<float>(std::atof(env)));
         if (const char* env = std::getenv("VULKAN_MOON_EARTHSHINE"))
@@ -1463,7 +1472,7 @@ public:
                   << " moon=" << (s.moonEnabled ? 1 : 0)
                   << " az=" << s.moonAzimuthDeg
                   << " el=" << s.moonElevationDeg
-                  << " diameter=" << s.moonAngularDiameterDeg
+                  << " distanceKm=" << s.moonDistanceKm
                   << " brightness=" << s.moonBrightness
                   << std::endl;
     }
@@ -1992,7 +2001,16 @@ public:
             }
         };
         weatherSystem.configure(weatherTargets);
+        // The sky UBO owns the snow block; give SkySphere a stable pointer to
+        // the weather system's live SnowSettings before the first upload.
+        if (sceneRenderer->skyRenderer) {
+            sceneRenderer->skyRenderer->setSnowSettings(&weatherSystem.snowSettings());
+        }
         weatherSystem.applyImmediately();
+        // Headless look selection (VULKAN_SEASON / VULKAN_WEATHER /
+        // VULKAN_TIME / VULKAN_SNOW*); must run after the default look so an
+        // explicit request wins.
+        weatherSystem.applyEnvOverrides();
         // Headless overrides were parsed before this boot stage; re-assert
         // them so the weather defaults never mask an explicit env request.
         applyAtmosphereEnvOverrides();
@@ -3370,7 +3388,11 @@ public:
                 sky.starMapEnabled ? 1.0f : 0.0f, sky.starMapIntensity,
                 sky.starMapTiltDeg, sky.starMapYawDeg,
                 sky.moonEnabled ? 1.0f : 0.0f, sky.moonAzimuthDeg, sky.moonElevationDeg,
-                sky.moonAngularDiameterDeg, sky.moonBrightness, sky.moonEarthshine,
+                sky.moonDistanceKm, sky.moonDistanceVariationKm,
+                sky.moonAutoOrbit ? 1.0f : 0.0f,
+                std::floor(sky.moonOrbitPhaseDeg * 100.0f) * 0.01f,
+                sky.moonOrbitInclinationDeg, sky.moonOrbitSpeed,
+                sky.moonBrightness, sky.moonEarthshine,
                 skyLightDir.x, skyLightDir.y, skyLightDir.z,
                 light.getColor().r * light.getIntensity(),
                 light.getColor().g * light.getIntensity(),

@@ -43,10 +43,22 @@ struct SkySettings {
     // is in reality (low contrast against the bright sky, high contrast at
     // night).
     bool moonEnabled = true;
-    float moonAzimuthDeg = 135.0f;      // same azimuth convention as Light
-    float moonElevationDeg = 22.0f;     // degrees above the horizon
-    float moonAngularDiameterDeg = 0.52f; // real mean apparent diameter
+    float moonAzimuthDeg = 135.0f;      // base position; orbit phase is added
+    float moonElevationDeg = 22.0f;     // base position; inclination wobble added
+    // Real mean distance and eccentricity. The shader-side angular radius is
+    // derived from kMoonRadiusKm / distance, so 384400 km gives the real
+    // ~0.52 degree apparent diameter.
+    float moonDistanceKm = 384400.0f;
+    float moonDistanceVariationKm = 0.0f; // 0..~21000 (perigee/apogee)
+    bool moonAutoOrbit = true;
+    float moonOrbitPhaseDeg = 0.0f;       // live orbital phase (0 = base position)
+    float moonOrbitInclinationDeg = 5.145f;
+    float moonOrbitSpeed = 1.0f;          // x real time (sidereal month)
     float moonBrightness = 1.1f;        // art multiplier on the lit surface
     float moonEarthshine = 0.02f;       // faint blue earth-shine on the dark side
     glm::vec3 moonTint = glm::vec3(0.97f, 0.94f, 0.89f); // surface albedo tint
 };
+
+// Mean lunar radius (km). The apparent angular radius is asin(radius/distance),
+// so the moon's on-screen size always follows the authored distance.
+inline constexpr float kMoonRadiusKm = 1737.4f;

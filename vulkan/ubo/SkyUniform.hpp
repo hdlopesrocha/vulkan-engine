@@ -4,7 +4,7 @@
 
 #include <glm/glm.hpp>
 
-// Canonical sky + volumetric-cloud UBO (std140, 400 B), set=0 binding=6.
+// Canonical sky + volumetric-cloud UBO (std140, 480 B), set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -113,8 +113,28 @@ struct alignas(16) SkyUniform {
     // aligned and every byte explicitly authored.
     alignas(16) glm::vec3 cloudTint{1.0f};          // offset 400
     float cloudTintPadding = 0.0f;                  // offset 412
+
+    // ── Dynamic ground snow (weather/SnowSettings) ──
+    // Procedural snow SDF + shading layer. Not stored in the octree; the
+    // terrain raymarch folds it into the field and the solid shader blends its
+    // albedo. Temperature drops with altitude; coverage fades between
+    // meltTempC and freezeTempC and is gated by the upward surface normal.
+    uint32_t snowEnabled = 0u;                     // offset 416
+    float snowAmount = 0.0f;                       // offset 420
+    float snowTemperatureC = 20.0f;                // offset 424
+    float snowLapseRateCPerKm = 6.5f;              // offset 428
+    float snowMaxHeight = 1.5f;                    // offset 432
+    float snowMeltTempC = 2.0f;                    // offset 436
+    float snowFreezeTempC = -2.0f;                 // offset 440
+    float snowSlopeStart = 0.55f;                  // offset 444
+    float snowSlopeFull = 0.78f;                   // offset 448
+    float snowNoiseScale = 0.008f;                 // offset 452
+    float snowTemperatureJitterC = 3.0f;           // offset 456
+    float snowReferenceAltitude = 0.0f;            // offset 460
+    alignas(16) glm::vec3 snowColor{0.93f, 0.95f, 1.0f}; // offset 464
+    float snowRoughness = 0.90f;                   // offset 476
 };
-static_assert(sizeof(SkyUniform) == 416, "SkyUniform must be 416 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 480, "SkyUniform must be 480 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -193,3 +213,17 @@ static_assert(offsetof(SkyUniform, moonEnabled) == 384, "moonEnabled offset");
 static_assert(offsetof(SkyUniform, starMapEnabled) == 388, "starMapEnabled offset");
 static_assert(offsetof(SkyUniform, cloudTint) == 400, "cloudTint offset");
 static_assert(offsetof(SkyUniform, cloudTintPadding) == 412, "cloudTintPadding offset");
+static_assert(offsetof(SkyUniform, snowEnabled) == 416, "snowEnabled offset");
+static_assert(offsetof(SkyUniform, snowAmount) == 420, "snowAmount offset");
+static_assert(offsetof(SkyUniform, snowTemperatureC) == 424, "snowTemperatureC offset");
+static_assert(offsetof(SkyUniform, snowLapseRateCPerKm) == 428, "snowLapseRateCPerKm offset");
+static_assert(offsetof(SkyUniform, snowMaxHeight) == 432, "snowMaxHeight offset");
+static_assert(offsetof(SkyUniform, snowMeltTempC) == 436, "snowMeltTempC offset");
+static_assert(offsetof(SkyUniform, snowFreezeTempC) == 440, "snowFreezeTempC offset");
+static_assert(offsetof(SkyUniform, snowSlopeStart) == 444, "snowSlopeStart offset");
+static_assert(offsetof(SkyUniform, snowSlopeFull) == 448, "snowSlopeFull offset");
+static_assert(offsetof(SkyUniform, snowNoiseScale) == 452, "snowNoiseScale offset");
+static_assert(offsetof(SkyUniform, snowTemperatureJitterC) == 456, "snowTemperatureJitterC offset");
+static_assert(offsetof(SkyUniform, snowReferenceAltitude) == 460, "snowReferenceAltitude offset");
+static_assert(offsetof(SkyUniform, snowColor) == 464, "snowColor offset");
+static_assert(offsetof(SkyUniform, snowRoughness) == 476, "snowRoughness offset");
