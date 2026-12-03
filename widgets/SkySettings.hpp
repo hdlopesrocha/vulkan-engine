@@ -56,7 +56,7 @@ struct SkySettings {
     float moonOrbitSpeed = 1.0f;          // x real time (sidereal month)
     float moonBrightness = 1.1f;        // art multiplier on the lit surface
     float moonEarthshine = 0.02f;       // faint blue earth-shine on the dark side
-    glm::vec3 moonTint = glm::vec3(0.97f, 0.94f, 0.89f); // surface albedo tint
+    glm::vec3 moonTint = glm::vec3(1.0f); // surface albedo tint (neutral by default)
 };
 
 // Mean lunar radius (km). The apparent angular radius is asin(radius/distance),

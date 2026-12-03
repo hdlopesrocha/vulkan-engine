@@ -13,7 +13,7 @@ Block overview:
 | Type | Header | Size | Binding | GLSL twin |
 |---|---|---|---|---|
 | `UniformObject` | `UniformObject.hpp` | 320 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
-| `SkyUniform` | `SkyUniform.hpp` | 480 B | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
+| `SkyUniform` | `SkyUniform.hpp` | 496 B | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
 | `WaterUBO` | `WaterUBO.hpp` | 176 B | post-process set 0, binding 5 | `../../shaders/ubo/WaterUBO.glsl` |
 | `WaterRenderUBO` | `WaterRenderUBO.hpp` | 32 B | set 0, binding 10 | `../../shaders/ubo/WaterRenderUBO.glsl` |
 | `BrushSdfUBO` | `BrushSdfUBO.hpp` | 336 B (21 x `vec4`) | set 1, binding 0 | `../../shaders/includes/brush/BrushSdf.glsl` |
@@ -44,7 +44,7 @@ Block overview:
 
 `static_assert` pins the size to 320 bytes and every listed offset.
 
-### `SkyUniform` (480 B)
+### `SkyUniform` (496 B)
 
 | Group | Fields / offsets |
 |---|---|
@@ -58,8 +58,9 @@ Block overview:
 | Celestial | `glm::vec3 moonDirection` @336; `float moonAngularRadius` @348; `glm::vec3 moonTint` @352; `float moonBrightness` @364; `moonEarthshine` @368; `starMapIntensity` @372; `starMapTilt` @376; `starMapYaw` @380; `uint32_t moonEnabled` @384; `starMapEnabled` @388 |
 | Cloud colour | `glm::vec3 cloudTint` @400 (final cloud radiance multiplier); `float cloudTintPadding` @412 |
 | Dynamic snow | `uint32_t snowEnabled` @416; `float snowAmount` @420; `snowTemperatureC` @424; `snowLapseRateCPerKm` @428; `snowMaxHeight` @432; `snowMeltTempC` @436; `snowFreezeTempC` @440; `snowSlopeStart` @444; `snowSlopeFull` @448; `snowNoiseScale` @452; `snowTemperatureJitterC` @456; `snowReferenceAltitude` @460; `glm::vec3 snowColor` @464; `snowRoughness` @476 |
+| Lunar maps | `uint32_t moonTexturesEnabled` @480 (real albedo/normal/surface bound at 30/31/32) |
 
-`static_assert` pins the size to 480 bytes and every listed offset.
+`static_assert` pins the size to 496 bytes and every listed offset.
 
 ### `WaterUBO` (176 B)
 

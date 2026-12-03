@@ -9,7 +9,7 @@ CPU mirrors of the engine's `std140` uniform blocks. The GPU block structs here 
 | File | Purpose |
 |---|---|
 | `UniformObject.hpp` | Canonical scene UBO (320 B, set 0 binding 0): view/projection, camera, light, triplanar, tessellation, brush, displacement and debug flags. |
-| `SkyUniform.hpp` | Sky, volumetric cloud, atmosphere, celestial and dynamic snow parameters (480 B, set 0 binding 6); `SkySphere` packs it. |
+| `SkyUniform.hpp` | Sky, volumetric cloud, atmosphere, celestial and dynamic snow parameters (496 B, set 0 binding 6); `SkySphere` packs it. |
 | `WaterUBO.hpp` | Post-process composite block (176 B): view data, screen size, brush mode, water blur and vegetation-scale flags. |
 | `WaterRenderUBO.hpp` | Water shading parameters (32 B): time, refraction/reflection/blur gates and depth freshness. |
 | `BrushSdfUBO.hpp` | Per-frame brush SDF description (set 1 binding 0) shared by the brush preview and the solid PAINT/REMOVE test. |

@@ -78,12 +78,47 @@ public:
     VkSampler getStarMapSampler() const { return starMapSampler; }
     bool starMapAvailable() const { return starMapView != VK_NULL_HANDLE && !starMapPlaceholder; }
 
+    // Real lunar maps (bindings 30/31/32): albedo, tangent-space normal and a
+    // packed surface map (R roughness, G ambient occlusion, B height). Always
+    // valid: a 1x1 fallback keeps the bindings alive when the assets are
+    // missing; moonTexturesAvailable() then selects the procedural disc.
+    VkImageView getMoonAlbedoView() const { return moonAlbedo.view; }
+    VkSampler getMoonAlbedoSampler() const { return moonAlbedo.sampler; }
+    VkImageView getMoonNormalView() const { return moonNormal.view; }
+    VkSampler getMoonNormalSampler() const { return moonNormal.sampler; }
+    VkImageView getMoonSurfaceView() const { return moonSurface.view; }
+    VkSampler getMoonSurfaceSampler() const { return moonSurface.sampler; }
+    bool moonTexturesAvailable() const {
+        return moonAlbedo.view != VK_NULL_HANDLE && !moonAlbedo.placeholder &&
+               moonNormal.view != VK_NULL_HANDLE && !moonNormal.placeholder &&
+               moonSurface.view != VK_NULL_HANDLE && !moonSurface.placeholder;
+    }
+
 private:
     // Load the equirectangular all-sky photo (textures/sky/milkyway.jpg) into
     // a mipmapped device-local image + clap/repeat sampler. Called once from
     // init(app); a missing file logs and leaves the procedural fallback active.
     void loadStarMap(VulkanApp* app);
     void destroyStarMap(VulkanApp* app);
+
+    // One 2D sky texture (albedo / normal / packed surface). The helper loads
+    // RGBA8, builds a full mip chain and falls back to a 1x1 pixel so the
+    // statically-used binding is always valid.
+    struct SkyTexture {
+        VkImage image = VK_NULL_HANDLE;
+        VmaAllocation allocation = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        VkSampler sampler = VK_NULL_HANDLE;
+        bool placeholder = true;
+    };
+    void loadMoonMaps(VulkanApp* app);
+    void destroyMoonMaps(VulkanApp* app);
+    bool loadSkyTexture(VulkanApp* app, const char* path, VkFormat format,
+                        const uint32_t fallbackRGBA[4], const char* debugName,
+                        SkyTexture& out);
+    void destroySkyTexture(VulkanApp* app, SkyTexture& texture,
+                           const char* debugName);
 
     TrackedHandle<VkShaderModule> skyFragModule;
     TrackedHandle<VkShaderModule> skyGridFragModule;
@@ -111,6 +146,13 @@ private:
     // True when starMapView is the 1x1 black fallback (asset missing); the
     // shader then uses the procedural star field.
     bool starMapPlaceholder = false;
+
+    // Real lunar maps. The fallback pixels keep all three bindings valid when
+    // the assets are missing; moonTexturesAvailable() then selects the
+    // procedural disc.
+    SkyTexture moonAlbedo;
+    SkyTexture moonNormal;
+    SkyTexture moonSurface;
     // Cloud attachment staged before SkySphere exists (init order).
     CloudSettings* pendingClouds = nullptr;
     AtmosphereSettings* pendingAtmosphere = nullptr;

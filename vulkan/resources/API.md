@@ -45,6 +45,7 @@ Packs and uploads the `SkyUniform` buffer (sky gradient, clouds incl. `cloudTint
 - `explicit SkySphere()`; `~SkySphere()`.
 - `void init(VulkanApp* app, SkySettings& settings, VkDescriptorSet descriptorSet)` — creates the sky buffer and writes it at binding 6 when `descriptorSet` is valid.
 - `void setCloudSettings(CloudSettings* clouds)`; `void setAtmosphereSettings(AtmosphereSettings* atmosphere)`; `void setSnowSettings(weather::SnowSettings* snow)`.
+- `void setStarMapAvailable(bool available)`; `void setMoonTexturesAvailable(bool available)` — fallback gates for the star photo and real lunar maps.
 - `void setCloudTime(float t)`; `void setCloudWindDrift(const glm::vec2& d)`; `void setCloudsEnabled(bool e)`; `void setRaycastPixelSize(int px)` (clamped to `[1, 8]`); `void setStarMapAvailable(bool available)`.
 - `void writeDescriptorSet(VulkanApp* app, VkDescriptorSet descriptorSet)` — writes the buffer at binding 6 of another set.
 - `void update(VulkanApp* app)` — repacks the UBO from the attached settings; no-op before `init()`.

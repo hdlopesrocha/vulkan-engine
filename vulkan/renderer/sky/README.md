@@ -30,4 +30,5 @@ Sky, cloud and atmosphere pass. `SkyRenderer` draws a procedural sky with volume
 - The on-screen sky is a fullscreen draw inside the solid color pass; the probe
   is recorded on the sky queue in parallel with the solid pass.
 - Sky, cloud and atmosphere parameters share the `SkyUniform` block at set 0
-  binding 6; the all-sky photograph is binding 29.
+  binding 6; the all-sky photograph is binding 29 and the lunar
+  albedo/normal/packed-surface maps are bindings 30/31/32.

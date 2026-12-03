@@ -163,14 +163,29 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
     starMapBinding.pImmutableSamplers = nullptr;
     starMapBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
+    // bindings 30/31/32: real lunar maps sampled by
+    // shaders/includes/weather/CelestialSphere.glsl. 30 = sRGB albedo,
+    // 31 = linear normal, 32 = packed roughness/AO/height. A 1x1 fallback keeps
+    // every binding valid; moonTexturesEnabled then selects the procedural
+    // moon. The images are loaded by SkyRenderer and bound by SceneRenderer.
+    std::array<VkDescriptorSetLayoutBinding, 3> moonMapBindings{};
+    for (uint32_t i = 0; i < moonMapBindings.size(); ++i) {
+        moonMapBindings[i].binding = 30u + i;
+        moonMapBindings[i].descriptorCount = 1;
+        moonMapBindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        moonMapBindings[i].pImmutableSamplers = nullptr;
+        moonMapBindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+
     // Binding numbers are sparse by design: 11 (legacy 360 cubemap) is
     // intentionally absent.
-    std::array<VkDescriptorSetLayoutBinding, 15> bindings = {
+    std::array<VkDescriptorSetLayoutBinding, 18> bindings = {
         uboLayoutBinding, samplerLayoutBinding, normalSamplerBinding, heightSamplerBinding,
         materialBinding, skyBinding, waterParamsBinding, waterRenderUBOBinding,
         roughnessSamplerBinding, aoSamplerBinding,
         ssrColorBinding, ssrDepthBinding,
-        windFieldBinding, brushMapBinding, starMapBinding
+        windFieldBinding, brushMapBinding, starMapBinding,
+        moonMapBindings[0], moonMapBindings[1], moonMapBindings[2]
     };
 
     const uint32_t layoutBindingCount = static_cast<uint32_t>(bindings.size());

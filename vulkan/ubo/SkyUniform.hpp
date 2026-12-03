@@ -133,8 +133,12 @@ struct alignas(16) SkyUniform {
     float snowReferenceAltitude = 0.0f;            // offset 460
     alignas(16) glm::vec3 snowColor{0.93f, 0.95f, 1.0f}; // offset 464
     float snowRoughness = 0.90f;                   // offset 476
+
+    // 1 when the real lunar albedo/normal/surface maps are loaded and bound
+    // at 30/31/32; 0 uses the procedural moon disc.
+    uint32_t moonTexturesEnabled = 0u;             // offset 480
 };
-static_assert(sizeof(SkyUniform) == 480, "SkyUniform must be 480 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 496, "SkyUniform must be 496 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -227,3 +231,4 @@ static_assert(offsetof(SkyUniform, snowTemperatureJitterC) == 456, "snowTemperat
 static_assert(offsetof(SkyUniform, snowReferenceAltitude) == 460, "snowReferenceAltitude offset");
 static_assert(offsetof(SkyUniform, snowColor) == 464, "snowColor offset");
 static_assert(offsetof(SkyUniform, snowRoughness) == 476, "snowRoughness offset");
+static_assert(offsetof(SkyUniform, moonTexturesEnabled) == 480, "moonTexturesEnabled offset");

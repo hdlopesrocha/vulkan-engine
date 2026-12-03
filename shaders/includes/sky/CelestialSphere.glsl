@@ -41,6 +41,13 @@
 #include "Stars.glsl"
 
 layout(set = 0, binding = 29) uniform sampler2D skyStarMap;
+// Real lunar maps (bindings 30/31/32). Albedo is sRGB, normal is linear, and
+// the packed surface map stores R = roughness, G = AO, B = height. The
+// upstream 1x1 fallbacks keep every binding valid when the assets are absent;
+// moonTexturesEnabled then selects the procedural disc.
+layout(set = 0, binding = 30) uniform sampler2D moonAlbedoMap;
+layout(set = 0, binding = 31) uniform sampler2D moonNormalMap;
+layout(set = 0, binding = 32) uniform sampler2D moonSurfaceMap;
 
 const float CELESTIAL_PI = 3.14159265358979323846;
 
@@ -129,23 +136,78 @@ vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir) {
     float ang = acos(clamp(mu, -1.0, 1.0));
     float edge = 1.0 - smoothstep(sky.moonAngularRadius * 0.90, sky.moonAngularRadius, ang);
 
-    // Lambertian lunar surface. A full moon (sun opposite the moon) lands on
-    // n ~ sunDir and a new moon on n ~ -sunDir.
-    float ndl = dot(n, sunDir);
-    float lit = max(ndl, 0.0);
+    // Albedo and relief first, then light the normal-mapped surface.
+    vec3 albedo;
+    float roughness = 1.0;
+    float ao = 1.0;
+    if (sky.moonTexturesEnabled != 0u) {
+        // Map the visible near-side normal into the lunar equirectangular
+        // frame (u = longitude, v = latitude; v=0 is the north pole). The
+        // sub-Earth point is u=0.5, v=0.5, matching the LROC map centre.
+        vec3 front = -moonDir;
+        vec3 worldUp = vec3(0.0, 1.0, 0.0);
+        vec3 north = worldUp - front * dot(worldUp, front);
+        if (dot(north, north) < 1.0e-5) {
+            vec3 alt = vec3(0.0, 0.0, 1.0);
+            north = alt - front * dot(alt, front);
+        }
+        north = normalize(north);
+        vec3 east = normalize(cross(north, front));
+        float lon = atan(dot(n, east), dot(n, front));
+        float lat = asin(clamp(dot(n, north), -1.0, 1.0));
+        vec2 uv = vec2(0.5 + lon / (2.0 * CELESTIAL_PI),
+                       0.5 - lat / CELESTIAL_PI);
 
-    // Albedo: bright highlands with darker maria and a fine regolith speckle.
-    // Evaluated in the moon's local frame so the pattern is pinned to its face.
-    float maria = smoothstep(-0.08, 0.22, fbm(n * 2.4 + vec3(11.3), 4, 0.55));
-    vec3 albedo = mix(vec3(0.88, 0.87, 0.84), vec3(0.50, 0.50, 0.53), maria);
-    float speckle = fbm(n * 17.0, 3, 0.5);
-    albedo *= 0.90 + 0.10 * smoothstep(-0.25, 0.35, speckle);
-    albedo *= sky.moonTint;
+        vec3 surfaceMap = texture(moonSurfaceMap, uv).rgb;
+        roughness = clamp(surfaceMap.r, 0.15, 1.0);
+        ao = clamp(surfaceMap.g, 0.0, 1.0);
+        // Height is used for a very subtle albedo variation; the normal map
+        // carries the actual crater relief.
+        albedo = texture(moonAlbedoMap, uv).rgb * (0.94 + 0.06 * surfaceMap.b);
+
+        // Tangent-space normal map. The local sphere normal n is the base;
+        // T=east, B=north; the map was generated with x=-dh/du, y=+dh/dv.
+        vec3 T = cross(north, n);
+        T = (dot(T, T) > 1.0e-8) ? normalize(T) : east;
+        vec3 Bn = cross(n, T);
+        vec3 nt = texture(moonNormalMap, uv).rgb * 2.0 - 1.0;
+        n = normalize(n * nt.z + T * nt.x + Bn * nt.y);
+
+        albedo *= sky.moonTint;
+        // The LROC mosaic is natural-colour but reads warm/tan under the
+        // engine's white sun; the lunar regolith is nearly neutral grey.
+        float luma = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+        albedo = mix(vec3(luma), albedo, 0.42);
+        albedo *= mix(1.0, ao, 0.65);
+        albedo *= 1.55; // LROC mosaic is calibrated for display, not HDR.
+    } else {
+        // Procedural fallback: bright highlands with darker maria and a fine
+        // regolith speckle, pinned to the moon's local frame.
+        float maria = smoothstep(-0.08, 0.22, fbm(n * 2.4 + vec3(11.3), 4, 0.55));
+        albedo = mix(vec3(0.88, 0.87, 0.84), vec3(0.50, 0.50, 0.53), maria);
+        float speckle = fbm(n * 17.0, 3, 0.5);
+        albedo *= 0.90 + 0.10 * smoothstep(-0.25, 0.35, speckle);
+        albedo *= sky.moonTint;
+    }
+
+    // Lambertian + Lommel-Seeliger lighting on the final (normal-mapped)
+    // normal. A full moon (sun opposite the moon) lands on n ~ sunDir and a
+    // new moon on n ~ -sunDir.
+    float ndl = max(dot(n, sunDir), 0.0);
+    float muView = max(dot(n, -dir), 0.0);
+    float ls = ndl / max(ndl + muView, 1.0e-4);
+    float lit = clamp(mix(ndl, 2.0 * ls, 0.65), 0.0, 1.0);
 
     // Earthshine: the Earth's disc (as seen from the Moon) lights the night
     // side blue-grey at a few percent of the sunlit surface.
     vec3 earthshine = albedo * sky.moonEarthshine * vec3(0.55, 0.70, 1.0);
-    vec3 surface = albedo * lit + earthshine * (1.0 - lit);
+    vec3 surface = albedo * lit + earthshine * (1.0 - clamp(ndl, 0.0, 1.0));
+    // A tiny broad regolith sheen; rough lunar material has almost no specular.
+    vec3 h = normalize(sunDir - dir);
+    float gloss = 1.0 - clamp(roughness, 0.15, 1.0);
+    float spec = pow(max(dot(n, h), 0.0), mix(96.0, 4.0, roughness)) *
+                 gloss * 0.03 * ao;
+    surface += vec3(spec);
 
     // Extinction along the observer's path reddens and dims the disc near the
     // horizon; overhead it is essentially white.

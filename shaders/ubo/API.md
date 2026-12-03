@@ -47,7 +47,7 @@ None.
 
 Flags are `uint` compared with `== 0u` / `!= 0u`; `debugMode` is `int`.
 
-### `SkyUniform` — 480 B, CPU twin `vulkan/ubo/SkyUniform.hpp`
+### `SkyUniform` — 496 B, CPU twin `vulkan/ubo/SkyUniform.hpp`
 
 Field groups and offsets, in declaration order:
 
@@ -56,7 +56,7 @@ Field groups and offsets, in declaration order:
 - Atmosphere: `vec3 fogColor` 240, `fogDensity` 252, `vec3 scatterRayleigh` 256, `fogDistanceDensity` 268, `vec3 scatterMie` 272, `fogHeightFalloff` 284, `fogReferenceAltitude` 288, `scatterMieG` 292, `atmosphereHeight` 296, `scatterStrength` 300, `fogMaxDistance` 304, `sunScatterIntensity` 308, `sunScatterAmbient` 312, `fogNoiseStrength` 316, `volumetricShadowSteps` 320, `uint atmosphereEnabled` 324, `uint atmosphereQuality` 328, `cloudShadowSoftness` 332.
 - Celestial: `vec3 moonDirection` 336, `moonAngularRadius` 348, `vec3 moonTint` 352, `moonBrightness` 364, `moonEarthshine` 368, `starMapIntensity` 372, `starMapTilt` 376, `starMapYaw` 380, `uint moonEnabled` 384, `uint starMapEnabled` 388.
 - Cloud colour: `vec3 cloudTint` 400 (final cloud radiance multiplier), `cloudTintPadding` 412.
-- Dynamic snow: `uint snowEnabled` 416, `snowAmount` 420, `snowTemperatureC` 424, `snowLapseRateCPerKm` 428, `snowMaxHeight` 432, `snowMeltTempC` 436, `snowFreezeTempC` 440, `snowSlopeStart` 444, `snowSlopeFull` 448, `snowNoiseScale` 452, `snowTemperatureJitterC` 456, `snowReferenceAltitude` 460, `vec3 snowColor` 464, `snowRoughness` 476.
+- Dynamic snow: `uint snowEnabled` 416, `snowAmount` 420, `snowTemperatureC` 424, `snowLapseRateCPerKm` 428, `snowMaxHeight` 432, `snowMeltTempC` 436, `snowFreezeTempC` 440, `snowSlopeStart` 444, `snowSlopeFull` 448, `snowNoiseScale` 452, `snowTemperatureJitterC` 456, `snowReferenceAltitude` 460, `vec3 snowColor` 464, `snowRoughness` 476, `uint moonTexturesEnabled` 480.
 
 ### `SdfParamsUBO` — 80 B, CPU twin `vulkan/ubo/SdfParamsUBO.hpp`
 

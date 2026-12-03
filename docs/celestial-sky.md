@@ -48,10 +48,14 @@ computed per pixel from the scene light direction.
   `max(dot(n, sunDir), 0)`, so a full moon has the sun opposite the moon and a
   new moon has it behind. Moving the sun through the Light widget therefore
   walks through the correct waxing/waning shapes.
-* **Surface** — bright highlands, darker procedural maria and a fine regolith
-  speckle, plus faint blue earth-shine on the night side. The surface albedo
-  tint is `SkySettings::moonTint` (neutral-warm by default; the weather/season
-  palette can cool it in winter or warm it in autumn).
+* **Surface** — real lunar maps: LROC albedo, a tangent-space normal map
+  generated from the LOLA elevation, and a packed roughness/AO/height map.
+  The shader maps the visible near-side normal to the lunar equirectangular
+  frame and samples all three (bindings 30/31/32), then lights the
+  normal-mapped surface with a Lambert + Lommel-Seeliger blend. The fallback
+  path keeps the procedural highlands/maria. A faint blue earth-shine lights
+  the dark side; `SkySettings::moonTint` (neutral by default) is an optional
+  art tint.
 * **Atmospheric colour** — moonlight is attenuated per channel along the
   observer's path: Kasten & Young relative airmass × the authored Rayleigh/Mie
   coefficients and scale height. At 22° the moon is only slightly warm; at 2°
@@ -63,8 +67,11 @@ computed per pixel from the scene light direction.
 * **Clouds and terrain** — the moon is added before the cloud raymarch (clouds
   occlude it) and the sky pass depth-tests against the terrain depth.
 
-The `moonTint` is neutral-warm by default; the visible colour change with
-elevation comes from the atmosphere on top of the authored surface tint.
+The `moonTint` defaults to neutral white; the visible colour comes from the
+LROC albedo and atmospheric extinction on top of it. The real-map assets and
+their licences are documented in [`textures/sky/README.md`](../textures/sky/README.md);
+the normal/surface maps are regenerated from the LOLA elevation with
+`scripts/generate_moon_maps.py`.
 
 ## Settings and headless overrides
 
@@ -87,7 +94,7 @@ elevation comes from the atmosphere on top of the authored surface tint.
 | `moonOrbitSpeed` | 1.0 | real-time multiplier (1 = real rate) |
 | `moonBrightness` | 1.1 | lit-surface multiplier |
 | `moonEarthshine` | 0.02 | dark-side glow |
-| `moonTint` | (0.97, 0.94, 0.89) | surface albedo tint |
+| `moonTint` | (1.0, 1.0, 1.0) | surface albedo tint |
 
 Headless capture overrides (`MyApp::applySkyEnvOverrides`):
 

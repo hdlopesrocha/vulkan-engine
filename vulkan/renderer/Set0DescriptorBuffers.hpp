@@ -13,6 +13,6 @@ struct Set0DescriptorBuffers {
     std::vector<Buffer> buffers;                 // one per frame
     std::vector<VkDeviceAddress> addresses;      // device address per frame
     VkDeviceSize setSize = 0;                    // aligned set-0 byte size
-    std::array<VkDeviceSize, 30> bindingOffsets{}; // driver binding offsets
+    std::array<VkDeviceSize, 33> bindingOffsets{}; // driver binding offsets
     bool ready = false;
 };

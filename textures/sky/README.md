@@ -21,3 +21,26 @@
 The file is copied to `bin/textures/sky/` by the normal build (the Makefile
 stages the whole `textures/` tree). Do not rename or re-encode it without
 updating the credit above.
+
+## `moon/` — real lunar albedo, normal and surface maps
+
+* **Source:** NASA Scientific Visualization Studio, *CGI Moon Kit* (SVS 4720),
+  <https://svs.gsfc.nasa.gov/4720>. Albedo: `lroc_color_2k.jpg` (LROC WAC
+  natural-colour mosaic). Displacement: `ldem_3_8bit.jpg` (LOLA elevation).
+* **Credit:** NASA's Scientific Visualization Studio / LRO LROC and LOLA teams.
+  NASA media is generally not copyrighted; see the NASA media usage
+  guidelines. The maps are redistributed here for the engine's celestial moon.
+* **Files:**
+  * `lroc_color_2k.jpg` — sRGB equirectangular albedo, 2048×1024.
+  * `ldem_3_8bit.jpg` — source elevation preview, 1024×512.
+  * `moon_normal.png` — tangent-space normal map generated from the elevation
+    (x = −dh/du, y = +dh/dv), 2048×1024.
+  * `moon_surface.png` — packed linear map: R roughness, G ambient occlusion,
+    B height, 2048×1024.
+* **Usage:** sampled by the moon path in
+  `shaders/includes/sky/CelestialSphere.glsl` through scene descriptor
+  bindings 30 (albedo), 31 (normal) and 32 (packed surface). Missing files fall
+  back to a 1×1 neutral pixel and the procedural moon.
+* **Regeneration:** the normal/surface maps are derived from
+  `ldem_3_8bit.jpg`; the generator is documented in
+  `scripts/README.md` (weather/moon asset notes).

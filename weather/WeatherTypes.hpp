@@ -68,7 +68,7 @@ struct State {
     float moonOrbitSpeed = 1.0f;     // x real time (27.32 day period)
     float moonBrightness = 1.1f;
     float moonEarthshine = 0.02f;
-    glm::vec3 moonTint = glm::vec3(0.97f, 0.94f, 0.89f);
+    glm::vec3 moonTint = glm::vec3(1.0f);
 
     // ── Clouds (CloudSettings) ───────────────────────────────────────────
     // `cloudTint` multiplies the final cloud radiance: the single artist

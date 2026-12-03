@@ -16,6 +16,7 @@ textures/
 ├── <Pack>/ROUGH.jpg     roughness
 ├── grid/COLOR.png       debug checker texture
 └── sky/milkyway.jpg     all-sky panorama (own README)
+    sky/moon/            real lunar albedo/normal/surface maps
 ```
 
 ## Map roles
@@ -79,7 +80,9 @@ textures/
   `vulkan/renderer/debug/DebugCubeRenderer.cpp` for debug cubes. It is not part
   of the material arrays.
 - `sky/` holds `milkyway.jpg`, the ESO/S. Brunier all-sky panorama sampled at
-  descriptor binding 29. Its source, credit and licence are documented in
+  descriptor binding 29, and `sky/moon/` with the NASA LROC albedo, generated
+  normal and packed roughness/AO/height maps sampled at bindings 30/31/32. Their
+  source, credit, licences and generation steps are documented in
   `textures/sky/README.md`.
 
 ## Pack index

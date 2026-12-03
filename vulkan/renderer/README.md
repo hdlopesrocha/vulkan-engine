@@ -110,6 +110,7 @@ The main scene set is a fixed layout (no descriptor arrays). Bound resources:
 | 27 | Shared wind-field UBO |
 | 28 | Per-brush image-source table |
 | 29 | Equirectangular all-sky photograph |
+| 30, 31, 32 | Lunar albedo, normal and packed surface maps |
 
 Set 0 is written through `VK_EXT_descriptor_buffer` when available (three
 host-visible buffers, one per frame) and falls back to classic descriptor sets

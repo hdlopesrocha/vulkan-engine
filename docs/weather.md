@@ -73,8 +73,9 @@ time of day:
   yaw.
 - The physically lit moon: enable, base azimuth/elevation, distance,
   eccentricity, orbit speed/phase/inclination, brightness, earthshine and tint.
-  Its phase still follows the light direction, so moving the sun through time
-  of day changes the phase.
+  Real LROC albedo, normal and packed surface maps drive the disc (bindings
+  30/31/32); the phase still follows the light direction, so moving the sun
+  through time of day changes the phase.
 
 Weather desaturates/darkens the day gradient, dims stars and the moon and can
 hide the night sky behind an overcast deck.

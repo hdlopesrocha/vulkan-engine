@@ -64,7 +64,7 @@ Include order: `SkyView.glsl` after the block declaration; `Clouds.glsl` needs `
 - `vec3 celestialTransmittance(vec3 dir)` — per-channel extinction for a celestial direction.
 - `vec3 celestialMapDirection(vec3 dir)` — world direction → galactic photo frame (`sky.starMapTilt`, `sky.starMapYaw`).
 - `vec3 celestialStarMap(vec3 dir, float mask)` — equirectangular star photo, falling back to `starField()`.
-- `vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir)` — lit moon disc with phase from the scene sun. `moonDir` is the CPU-composed base position plus the live orbit phase/inclination from `SkySphere::fillSkyUniform`; `moonAngularRadius` is derived from the physical distance.
+- `vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir)` — lit moon disc with phase from the scene sun. `moonDir` is the CPU-composed base position plus the live orbit phase/inclination from `SkySphere::fillSkyUniform`; `moonAngularRadius` is derived from the physical distance. When `sky.moonTexturesEnabled != 0`, it samples the lunar albedo at binding 30, the tangent-space normal at 31 and the packed roughness/AO/height at 32, mapping the near-side normal to the lunar equirectangular frame; otherwise it uses the procedural surface.
 
 ## Types
 
@@ -86,5 +86,5 @@ No structs. Shared constants:
 - All sky parameters arrive in `SkyUniform sky`; the type is canonical and mirrored by `vulkan/ubo/SkyUniform.hpp`. Do not redeclare the block in more than one include of a module.
 - `Atmosphere.glsl` deliberately does not depend on `ubo`; it takes the sun direction and ray origin explicitly. It clamps optical depth so transmittance stays finite in [0,1].
 - Cloud functions read `sky`; the tier order is 0 low, 1 mid, 2 high. `Clouds.glsl` owns the shared wind sampling (`windSVF`) and the SDF puff field.
-- Stars and the celestial map are functions of the **view direction**, never screen-space positions, so the sky dome and the equirectangular probe agree. `CelestialSphere.glsl` needs `skyStarMap` at binding 29.
+- Stars and the celestial map are functions of the **view direction**, never screen-space positions, so the sky dome and the equirectangular probe agree. `CelestialSphere.glsl` needs `skyStarMap` at binding 29 and the lunar albedo/normal/packed-surface maps at bindings 30/31/32.
 - Related API: [`../../ubo/API.md`](../../ubo/API.md), [`../vegetation/API.md`](../vegetation/API.md), [`../sdf/API.md`](../sdf/API.md), [`../../../docs/atmosphere.tex`](../../../docs/atmosphere.tex), [`../../../docs/celestial-sky.md`](../../../docs/celestial-sky.md), [`../../../docs/foliage_variations.md`](../../../docs/foliage_variations.md).

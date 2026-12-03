@@ -176,6 +176,9 @@ struct SkyUniform {
     float snowReferenceAltitude; // offset 460
     vec3 snowColor;              // offset 464
     float snowRoughness;         // offset 476
+
+    // 1 when the lunar albedo/normal/surface maps are bound at 30/31/32.
+    uint moonTexturesEnabled;    // offset 480
 };
 
 #endif // SKY_UNIFORM_GLSL

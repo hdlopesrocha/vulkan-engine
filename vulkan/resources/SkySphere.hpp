@@ -38,6 +38,9 @@ public:
     // texture falls back to the procedural star field instead of sampling a
     // 1x1 placeholder.
     void setStarMapAvailable(bool available) { starMapAvailable_ = available; }
+    // Whether the real lunar albedo/normal/surface maps were loaded and bound
+    // (bindings 30/31/32). False keeps the procedural moon path.
+    void setMoonTexturesAvailable(bool available) { moonTexturesAvailable_ = available; }
 
     // Write sky UBO buffer to an additional descriptor set (for multi-frame setups)
     void writeDescriptorSet(VulkanApp* app, VkDescriptorSet descriptorSet);
@@ -68,5 +71,7 @@ private:
     int raycastPixelSize_ = 2;
     // True when the equirectangular star photo is loaded and bound at 29.
     bool starMapAvailable_ = false;
+    // True when the real lunar maps are loaded and bound at 30/31/32.
+    bool moonTexturesAvailable_ = false;
     // Note: no stored VulkanApp*; callers must pass VulkanApp* to init/update as needed
 };

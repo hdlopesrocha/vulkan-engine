@@ -27,6 +27,8 @@ void SkyRenderer::init(VulkanApp* app) {
     // the texture next to the sky pipelines that sample it; SceneRenderer
     // writes the descriptor after this init group has joined.
     loadStarMap(app);
+    // Real lunar maps (bindings 30/31/32): albedo, normal and packed surface.
+    loadMoonMaps(app);
 
     // --- Fullscreen sky pipelines (no vertex input, 3-vertex triangle) ---
     // These are used for on-screen rendering. The vertex shader reconstructs
@@ -132,6 +134,7 @@ void SkyRenderer::render(VulkanApp* app, VkCommandBuffer &cmd, VkDescriptorSet d
 
 void SkyRenderer::cleanup(VulkanApp* app) {
     destroyStarMap(app);
+    destroyMoonMaps(app);
     if (skySphere) {
         skySphere->cleanup();
         skySphere.reset();
@@ -147,6 +150,7 @@ void SkyRenderer::init(VulkanApp* app, SkySettings &settings, VkDescriptorSet de
     if (descriptorSet != VK_NULL_HANDLE && !skySphere) {
         skySphere = std::make_unique<SkySphere>();
         skySphere->setStarMapAvailable(starMapAvailable());
+        skySphere->setMoonTexturesAvailable(moonTexturesAvailable());
         if (pendingClouds) skySphere->setCloudSettings(pendingClouds);
         if (pendingAtmosphere) skySphere->setAtmosphereSettings(pendingAtmosphere);
         if (pendingSnow) skySphere->setSnowSettings(pendingSnow);
@@ -382,6 +386,204 @@ void SkyRenderer::destroyStarMap(VulkanApp* app) {
         starMapMemory = VK_NULL_HANDLE;
     }
     starMapPlaceholder = false;
+}
+
+// ---------- Real lunar maps (bindings 30/31/32) ----------
+
+bool SkyRenderer::loadSkyTexture(VulkanApp* app, const char* path, VkFormat format,
+                                 const uint32_t fallbackRGBA[4],
+                                 const char* debugName, SkyTexture& out) {
+    if (!app) return false;
+    if (out.view != VK_NULL_HANDLE) return !out.placeholder;
+
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    stbi_uc* loaded = stbi_load(path, &width, &height, &channels, STBI_rgb_alpha);
+    const bool fallback = (loaded == nullptr || width <= 0 || height <= 0);
+    stbi_uc fallbackPixels[4] = {
+        static_cast<stbi_uc>(fallbackRGBA[0] & 0xFFu),
+        static_cast<stbi_uc>(fallbackRGBA[1] & 0xFFu),
+        static_cast<stbi_uc>(fallbackRGBA[2] & 0xFFu),
+        static_cast<stbi_uc>(fallbackRGBA[3] & 0xFFu)
+    };
+    stbi_uc* pixels = fallback ? fallbackPixels : loaded;
+    if (fallback) {
+        std::cerr << "[SkyRenderer] " << path << " not found — using the 1x1 "
+                     "fallback for " << debugName << std::endl;
+        width = 1;
+        height = 1;
+    }
+
+    const VkDeviceSize imageSize =
+        static_cast<VkDeviceSize>(width) * static_cast<VkDeviceSize>(height) * 4ull;
+    Buffer staging = app->createBuffer(imageSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (staging.buffer == VK_NULL_HANDLE || staging.mappedData == nullptr) {
+        std::cerr << "[SkyRenderer] " << debugName << " staging allocation failed" << std::endl;
+        if (!fallback) stbi_image_free(loaded);
+        return false;
+    }
+    std::memcpy(staging.mappedData, pixels, static_cast<size_t>(imageSize));
+    if (!fallback) stbi_image_free(loaded);
+
+    const uint32_t mipLevels = fallback ? 1u : static_cast<uint32_t>(
+        std::floor(std::log2(static_cast<float>(std::max(width, height))))) + 1u;
+
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.extent.width = static_cast<uint32_t>(width);
+    imageInfo.extent.height = static_cast<uint32_t>(height);
+    imageInfo.extent.depth = 1;
+    imageInfo.mipLevels = mipLevels;
+    imageInfo.arrayLayers = 1;
+    imageInfo.format = format;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    imageInfo.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                      VK_IMAGE_USAGE_SAMPLED_BIT;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    app->createImageWithVma(imageInfo, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                            out.image, out.allocation, out.memory, debugName);
+    if (out.image == VK_NULL_HANDLE) {
+        std::cerr << "[SkyRenderer] " << debugName << " image allocation failed" << std::endl;
+        app->destroyBuffer(staging);
+        return false;
+    }
+
+    app->transitionImageLayout(out.image, format, VK_IMAGE_LAYOUT_UNDEFINED,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, mipLevels);
+    app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
+        VkBufferImageCopy region{};
+        region.bufferOffset = 0;
+        region.bufferRowLength = 0;
+        region.bufferImageHeight = 0;
+        region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        region.imageSubresource.mipLevel = 0;
+        region.imageSubresource.baseArrayLayer = 0;
+        region.imageSubresource.layerCount = 1;
+        region.imageOffset = { 0, 0, 0 };
+        region.imageExtent = { static_cast<uint32_t>(width), static_cast<uint32_t>(height), 1 };
+        vkCmdCopyBufferToImage(cmd, staging.buffer, out.image,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        app->recordGenerateMipmaps(cmd, out.image, format, width, height, mipLevels);
+    });
+    app->destroyBuffer(staging);
+
+    VkImageViewCreateInfo viewInfo{};
+    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    viewInfo.image = out.image;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = format;
+    viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    viewInfo.subresourceRange.baseMipLevel = 0;
+    viewInfo.subresourceRange.levelCount = mipLevels;
+    viewInfo.subresourceRange.baseArrayLayer = 0;
+    viewInfo.subresourceRange.layerCount = 1;
+    if (vkCreateImageView(app->getDevice(), &viewInfo, nullptr, &out.view) != VK_SUCCESS) {
+        std::cerr << "[SkyRenderer] " << debugName << " image view failed" << std::endl;
+        out.view = VK_NULL_HANDLE;
+        app->destroyImageWithVma(out.image, out.allocation, out.memory);
+        out.image = VK_NULL_HANDLE;
+        out.allocation = VK_NULL_HANDLE;
+        out.memory = VK_NULL_HANDLE;
+        return false;
+    }
+    app->resources.addImageView(out.view, debugName);
+
+    VkSamplerCreateInfo samplerInfo{};
+    samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    samplerInfo.magFilter = VK_FILTER_LINEAR;
+    samplerInfo.minFilter = VK_FILTER_LINEAR;
+    // Lunar longitude wraps; latitude clamps at the poles.
+    samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    VkPhysicalDeviceProperties deviceProps{};
+    vkGetPhysicalDeviceProperties(app->getPhysicalDevice(), &deviceProps);
+    const float maxAniso = deviceProps.limits.maxSamplerAnisotropy;
+    samplerInfo.anisotropyEnable = (maxAniso > 1.0f) ? VK_TRUE : VK_FALSE;
+    samplerInfo.maxAnisotropy = (maxAniso > 1.0f) ? std::min(16.0f, maxAniso) : 1.0f;
+    samplerInfo.unnormalizedCoordinates = VK_FALSE;
+    samplerInfo.compareEnable = VK_FALSE;
+    samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
+    samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    samplerInfo.minLod = 0.0f;
+    samplerInfo.maxLod = static_cast<float>(mipLevels);
+    out.sampler = app->createSampler(samplerInfo, debugName);
+
+    out.placeholder = fallback;
+    if (!fallback) {
+        std::cout << "[SkyRenderer] " << debugName << " " << width << "x" << height
+                  << " (" << mipLevels << " mips) loaded from " << path << std::endl;
+    }
+    return !fallback;
+}
+
+void SkyRenderer::loadMoonMaps(VulkanApp* app) {
+    if (!app) return;
+    const uint32_t white[4] = {255u, 255u, 255u, 255u};
+    const uint32_t flatNormal[4] = {128u, 128u, 255u, 255u};
+    const uint32_t neutralSurface[4] = {230u, 255u, 128u, 255u};
+    loadSkyTexture(app, "textures/sky/moon/lroc_color_2k.jpg",
+                   VK_FORMAT_R8G8B8A8_SRGB, white,
+                   "SkyRenderer: moonAlbedo", moonAlbedo);
+    loadSkyTexture(app, "textures/sky/moon/moon_normal.png",
+                   VK_FORMAT_R8G8B8A8_UNORM, flatNormal,
+                   "SkyRenderer: moonNormal", moonNormal);
+    loadSkyTexture(app, "textures/sky/moon/moon_surface.png",
+                   VK_FORMAT_R8G8B8A8_UNORM, neutralSurface,
+                   "SkyRenderer: moonSurface", moonSurface);
+}
+
+void SkyRenderer::destroySkyTexture(VulkanApp* app, SkyTexture& texture,
+                                    const char* debugName) {
+    (void)debugName;
+    if (!app) {
+        texture.sampler = VK_NULL_HANDLE;
+        texture.view = VK_NULL_HANDLE;
+        texture.image = VK_NULL_HANDLE;
+        texture.allocation = VK_NULL_HANDLE;
+        texture.memory = VK_NULL_HANDLE;
+        texture.placeholder = true;
+        return;
+    }
+    VkDevice device = app->getDevice();
+    if (texture.sampler != VK_NULL_HANDLE) {
+        VkSampler s = texture.sampler;
+        app->deferDestroyUntilAllPending([device, s, app]() {
+            if (app->resources.removeSampler(s)) vkDestroySampler(device, s, nullptr);
+        });
+        texture.sampler = VK_NULL_HANDLE;
+    }
+    if (texture.view != VK_NULL_HANDLE) {
+        VkImageView v = texture.view;
+        app->deferDestroyUntilAllPending([device, v, app]() {
+            if (app->resources.removeImageView(v)) vkDestroyImageView(device, v, nullptr);
+        });
+        texture.view = VK_NULL_HANDLE;
+    }
+    if (texture.image != VK_NULL_HANDLE) {
+        VkImage img = texture.image;
+        VmaAllocation alloc = texture.allocation;
+        VkDeviceMemory mem = texture.memory;
+        app->deferDestroyUntilAllPending([img, alloc, mem, app]() {
+            app->destroyImageWithVma(img, alloc, mem);
+        });
+        texture.image = VK_NULL_HANDLE;
+        texture.allocation = VK_NULL_HANDLE;
+        texture.memory = VK_NULL_HANDLE;
+    }
+    texture.placeholder = true;
+}
+
+void SkyRenderer::destroyMoonMaps(VulkanApp* app) {
+    destroySkyTexture(app, moonAlbedo, "SkyRenderer: moonAlbedo");
+    destroySkyTexture(app, moonNormal, "SkyRenderer: moonNormal");
+    destroySkyTexture(app, moonSurface, "SkyRenderer: moonSurface");
 }
 
 // ---------- Offscreen equirectangular sky rendering ----------

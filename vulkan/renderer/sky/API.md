@@ -9,7 +9,7 @@ Public surface of the sky renderer: fullscreen sky pipelines, the shared sky uni
 Fullscreen sky pass with procedural gradient/grid modes, clouds, atmosphere and the all-sky photograph; derives from `Renderer`.
 - `explicit SkyRenderer()` — constructs an empty renderer; call `init()` before use.
 - `~SkyRenderer()` — calls `cleanup(nullptr)`; GPU objects are released by the app's resource registry.
-- `void init(VulkanApp* app)` — creates the fullscreen gradient and grid pipelines and loads the star map (`textures/sky/milkyway.jpg`, procedural fallback when missing).
+- `void init(VulkanApp* app)` — creates the fullscreen gradient and grid pipelines, loads the star map (`textures/sky/milkyway.jpg`) and the lunar albedo/normal/surface maps (`textures/sky/moon/`), with procedural/neutral fallbacks when missing.
 - `void init(VulkanApp* app, SkySettings& skySettings, VkDescriptorSet descriptorSet)` — creates (or rewires) the internal `SkySphere` uniform owner for the given descriptor set; no sky-sphere geometry is built.
 - `void render(VulkanApp* app, VkCommandBuffer &cmd, VkDescriptorSet descriptorSet, SkySettings::Mode skyMode)` — draws the sky into the active rendering scope with the gradient or grid pipeline.
 - `void renderOffscreen(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex, VkDescriptorSet descriptorSet, Buffer &uniformBuffer, const UniformObject &ubo)` — records the equirectangular sky probe into the target for `frameIndex`, updating `uniformBuffer` with a sky-specific `UniformObject` copy.
@@ -28,6 +28,10 @@ Fullscreen sky pass with procedural gradient/grid modes, clouds, atmosphere and 
 - `Buffer getSkyUniformBuffer() const` — returns the sky uniform buffer (set 0 binding 6), or an empty `Buffer` before `SkySphere` exists.
 - `VkImageView getStarMapView() const` — all-sky photo view bound at set 0 binding 29.
 - `VkSampler getStarMapSampler() const` — sampler for the all-sky photo.
+- `VkImageView getMoonAlbedoView() const` / `VkSampler getMoonAlbedoSampler() const` — lunar albedo map at binding 30.
+- `VkImageView getMoonNormalView() const` / `VkSampler getMoonNormalSampler() const` — lunar normal map at binding 31.
+- `VkImageView getMoonSurfaceView() const` / `VkSampler getMoonSurfaceSampler() const` — packed lunar surface (roughness/AO/height) at binding 32.
+- `bool moonTexturesAvailable() const` — true when all three lunar maps loaded (not 1x1 fallbacks).
 - `bool starMapAvailable() const` — true when a real photo (not the 1x1 fallback) is loaded.
 
 ## Structs and enums
@@ -44,5 +48,5 @@ None declared in this folder.
 
 - `cleanup()` must run while the device is valid and exactly once during teardown; `init()` must have created the on-screen pipelines, and `createOffscreenTargets()` the equirect pipeline, before the matching draw call.
 - Sky color targets are indexed by frame in flight; `renderOffscreen()` returns without recording when the slot image or equirect pipeline is missing.
-- Sky and cloud parameters share `SkyUniform` at set 0 binding 6; the all-sky photograph is binding 29. See [`../../ubo/SkyUniform.hpp`](../../ubo/SkyUniform.hpp) and [`../../resources/SkySphere.hpp`](../../resources/SkySphere.hpp).
+- Sky and cloud parameters share `SkyUniform` at set 0 binding 6; the all-sky photograph is binding 29 and the lunar albedo/normal/packed-surface maps are bindings 30/31/32. See [`../../ubo/SkyUniform.hpp`](../../ubo/SkyUniform.hpp) and [`../../resources/SkySphere.hpp`](../../resources/SkySphere.hpp).
 - The offscreen probe is recorded on the sky queue and sampled by the composite and water/solid environment fallbacks; see [`README.md`](README.md), [`../solid/API.md`](../solid/API.md) and [`../../../docs/celestial-sky.md`](../../../docs/celestial-sky.md).

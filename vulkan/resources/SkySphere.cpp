@@ -111,6 +111,7 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         out.moonBrightness = std::max(skySettings->moonBrightness, 0.0f);
         out.moonEarthshine = std::max(skySettings->moonEarthshine, 0.0f);
         out.moonEnabled = skySettings->moonEnabled ? 1u : 0u;
+        out.moonTexturesEnabled = moonTexturesAvailable_ ? 1u : 0u;
     }
     // Clouds share the same UBO. When no CloudSettings are attached the
     // toggles stay zero (= disabled), keeping old sky-only behavior.
