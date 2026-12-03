@@ -102,6 +102,24 @@ compared. It opens with `Changes since \`v0.1.9\` (N commits)` and ends with:
   committed docs, and quote it as measured (resolution, device, build type).
 - Keep bullets to one or two sentences. Full sentences, no emoji.
 
+## Release descriptions
+
+Every release also has a `vX.Y.Z-description.md` file containing the GitHub
+release description verbatim. Images, bullet markers, blank lines and trailing
+whitespace are preserved; only line endings are normalized to LF, and no
+heading is added because the tag is already in the file name.
+
+- `v0.0.1`–`v0.1.9` come from the lithos-engine releases.
+- `v0.2.0` onward come from the vulkan-engine releases.
+
+Treat these as immutable snapshots. To correct one, update the GitHub release
+and re-fetch the body:
+
+```sh
+curl -sL "https://api.github.com/repos/hdlopesrocha/lithos-engine/releases?per_page=100"
+curl -sL "https://api.github.com/repos/hdlopesrocha/vulkan-engine/releases?per_page=100"
+```
+
 ## Writing a new release
 
 1. Find the previous tag and the commits in the release:
@@ -140,38 +158,38 @@ compared. It opens with `Changes since \`v0.1.9\` (N commits)` and ends with:
 
 ## Releases
 
-| Release | Date | Repository |
-|---------|------|------------|
-| [v0.3.6](v0.3.6.md) | 2026-12-03 | vulkan-engine |
-| [v0.3.5](v0.3.5.md) | 2026-11-22 | vulkan-engine |
-| [v0.3.4](v0.3.4.md) | 2026-11-10 | vulkan-engine |
-| [v0.3.3](v0.3.3.md) | 2026-10-24 | vulkan-engine |
-| [v0.3.2](v0.3.2.md) | 2026-10-04 | vulkan-engine |
-| [v0.3.1](v0.3.1.md) | 2026-10-03 | vulkan-engine |
-| [v0.3.0](v0.3.0.md) | 2026-09-18 | vulkan-engine |
-| [v0.2.6](v0.2.6.md) | 2026-07-29 | vulkan-engine |
-| [v0.2.5](v0.2.5.md) | 2026-07-28 | vulkan-engine |
-| [v0.2.4](v0.2.4.md) | 2026-07-22 | vulkan-engine |
-| [v0.2.3](v0.2.3.md) | 2026-07-07 | vulkan-engine |
-| [v0.2.2](v0.2.2.md) | 2026-06-26 | vulkan-engine |
-| [v0.2.1](v0.2.1.md) | 2026-05-06 | vulkan-engine |
-| [v0.2.0](v0.2.0.md) | 2026-05-05 | vulkan-engine |
-| [v0.1.9](v0.1.9.md) | 2025-12-06 | lithos-engine |
-| [v0.1.8](v0.1.8.md) | 2025-09-21 | lithos-engine |
-| [v0.1.7](v0.1.7.md) | 2025-09-17 | lithos-engine |
-| [v0.1.6](v0.1.6.md) | 2025-09-11 | lithos-engine |
-| [v0.1.5](v0.1.5.md) | 2025-09-11 | lithos-engine |
-| [v0.1.4](v0.1.4.md) | 2025-08-25 | lithos-engine |
-| [v0.1.3](v0.1.3.md) | 2025-07-15 | lithos-engine |
-| [v0.1.2](v0.1.2.md) | 2025-07-11 | lithos-engine |
-| [v0.1.1](v0.1.1.md) | 2025-06-27 | lithos-engine |
-| [v0.1.0](v0.1.0.md) | 2025-03-14 | lithos-engine |
-| [v0.0.9](v0.0.9.md) | 2025-03-13 | lithos-engine |
-| [v0.0.8](v0.0.8.md) | 2025-03-09 | lithos-engine |
-| [v0.0.7](v0.0.7.md) | 2025-03-06 | lithos-engine |
-| [v0.0.6](v0.0.6.md) | 2025-03-04 | lithos-engine |
-| [v0.0.5](v0.0.5.md) | 2025-02-28 | lithos-engine |
-| [v0.0.4](v0.0.4.md) | 2025-02-26 | lithos-engine |
-| [v0.0.3](v0.0.3.md) | 2025-02-08 | lithos-engine |
-| [v0.0.2](v0.0.2.md) | 2025-01-30 | lithos-engine |
-| [v0.0.1](v0.0.1.md) | 2025-01-26 | lithos-engine |
+| Release | Date | Repository | Description |
+|---------|------|------------|-------------|
+| [v0.3.6](v0.3.6.md) | 2026-12-03 | vulkan-engine | [description](v0.3.6-description.md) |
+| [v0.3.5](v0.3.5.md) | 2026-11-22 | vulkan-engine | [description](v0.3.5-description.md) |
+| [v0.3.4](v0.3.4.md) | 2026-11-10 | vulkan-engine | [description](v0.3.4-description.md) |
+| [v0.3.3](v0.3.3.md) | 2026-10-24 | vulkan-engine | [description](v0.3.3-description.md) |
+| [v0.3.2](v0.3.2.md) | 2026-10-04 | vulkan-engine | [description](v0.3.2-description.md) |
+| [v0.3.1](v0.3.1.md) | 2026-10-03 | vulkan-engine | [description](v0.3.1-description.md) |
+| [v0.3.0](v0.3.0.md) | 2026-09-18 | vulkan-engine | [description](v0.3.0-description.md) |
+| [v0.2.6](v0.2.6.md) | 2026-07-29 | vulkan-engine | [description](v0.2.6-description.md) |
+| [v0.2.5](v0.2.5.md) | 2026-07-28 | vulkan-engine | [description](v0.2.5-description.md) |
+| [v0.2.4](v0.2.4.md) | 2026-07-22 | vulkan-engine | [description](v0.2.4-description.md) |
+| [v0.2.3](v0.2.3.md) | 2026-07-07 | vulkan-engine | [description](v0.2.3-description.md) |
+| [v0.2.2](v0.2.2.md) | 2026-06-26 | vulkan-engine | [description](v0.2.2-description.md) |
+| [v0.2.1](v0.2.1.md) | 2026-05-06 | vulkan-engine | [description](v0.2.1-description.md) |
+| [v0.2.0](v0.2.0.md) | 2026-05-05 | vulkan-engine | [description](v0.2.0-description.md) |
+| [v0.1.9](v0.1.9.md) | 2025-12-06 | lithos-engine | [description](v0.1.9-description.md) |
+| [v0.1.8](v0.1.8.md) | 2025-09-21 | lithos-engine | [description](v0.1.8-description.md) |
+| [v0.1.7](v0.1.7.md) | 2025-09-17 | lithos-engine | [description](v0.1.7-description.md) |
+| [v0.1.6](v0.1.6.md) | 2025-09-11 | lithos-engine | [description](v0.1.6-description.md) |
+| [v0.1.5](v0.1.5.md) | 2025-09-11 | lithos-engine | [description](v0.1.5-description.md) |
+| [v0.1.4](v0.1.4.md) | 2025-08-25 | lithos-engine | [description](v0.1.4-description.md) |
+| [v0.1.3](v0.1.3.md) | 2025-07-15 | lithos-engine | [description](v0.1.3-description.md) |
+| [v0.1.2](v0.1.2.md) | 2025-07-11 | lithos-engine | [description](v0.1.2-description.md) |
+| [v0.1.1](v0.1.1.md) | 2025-06-27 | lithos-engine | [description](v0.1.1-description.md) |
+| [v0.1.0](v0.1.0.md) | 2025-03-14 | lithos-engine | [description](v0.1.0-description.md) |
+| [v0.0.9](v0.0.9.md) | 2025-03-13 | lithos-engine | [description](v0.0.9-description.md) |
+| [v0.0.8](v0.0.8.md) | 2025-03-09 | lithos-engine | [description](v0.0.8-description.md) |
+| [v0.0.7](v0.0.7.md) | 2025-03-06 | lithos-engine | [description](v0.0.7-description.md) |
+| [v0.0.6](v0.0.6.md) | 2025-03-04 | lithos-engine | [description](v0.0.6-description.md) |
+| [v0.0.5](v0.0.5.md) | 2025-02-28 | lithos-engine | [description](v0.0.5-description.md) |
+| [v0.0.4](v0.0.4.md) | 2025-02-26 | lithos-engine | [description](v0.0.4-description.md) |
+| [v0.0.3](v0.0.3.md) | 2025-02-08 | lithos-engine | [description](v0.0.3-description.md) |
+| [v0.0.2](v0.0.2.md) | 2025-01-30 | lithos-engine | [description](v0.0.2-description.md) |
+| [v0.0.1](v0.0.1.md) | 2025-01-26 | lithos-engine | [description](v0.0.1-description.md) |
