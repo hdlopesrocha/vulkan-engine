@@ -12,6 +12,26 @@ here can be deleted safely; the build/run targets recreate the directory.
 | `run.log` | `make run`, `make run-debug` | Complete stdout + stderr of the last application run (CWD is `bin/`). Overwritten on every run. |
 | `<commit-hash>.log` | `MSG="scope: subject" make commit` | Full commit message of that commit, archived after the commit completes. Only the subject is spoken by the alert voice. |
 | `final-*.log`, `refactor-*.log` | manual/agent validation runs | Ad-hoc captures from scene/refactor validation. Safe to delete. |
+| `<area>/<case>.png` | test scripts, agent runs | Per-feature captures (see below). Ignored by `/logs/**/*.png`. |
+| `<area>/summary.csv` | test scripts, agent runs | Machine-readable result tables. Ignored by `/logs/**/*.csv`. |
+
+## Per-feature captures
+
+Agents and the test scripts keep their visual evidence here, one folder per
+feature area (`logs/atmosphere/`, `logs/stars/`, `logs/atmosphere-reference/`,
+`logs/cloud-shadow-consistency/`, ...). These directories are ignored by git
+(`/logs/**/*.png`, `/logs/**/*.csv`), so captures and result tables are never
+committed: they are per-run artifacts.
+
+Rules, in short:
+
+- one folder per area, one file per case: `<case>.png` next to `<case>.log`, so a
+  capture always has the run that produced it;
+- keep the names stable so a re-run overwrites instead of accumulating;
+- reference captures from documentation by relative path
+  (`../logs/atmosphere/report_noon.png`) instead of copying them into `docs/`;
+- the full convention and a copy-paste capture loop live in the root README,
+  section "Agent workflow: logs and captures".
 
 ## Typical checks
 
