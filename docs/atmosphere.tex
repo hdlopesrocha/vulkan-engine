@@ -1,0 +1,1147 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{tcolorbox}
+\tcbuselibrary{breakable}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,
+    urlcolor=cyan,
+}
+
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Atmospheric Depth Fog, Scattering and Cloud Shadow Transmittance}
+\author{}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This report documents a complete outdoor atmosphere for the Vulkan engine:
+exponential distance fog, exponential height fog with a configurable reference
+altitude, aerial perspective, a Rayleigh/Mie single-scatter approximation with a
+Henyey-Greenstein Mie lobe, and dynamic cloud-shadow transmittance that modulates
+terrain, vegetation, the atmospheric in-scatter and a volumetric
+(cloud-shadowed) fog probe.
+
+The engine already had a mature SDF volumetric cloud system
+(\texttt{shaders/includes/sky/Clouds.glsl}, three altitude tiers, 619 lines) with
+a \emph{ground} cloud-shadow projection used by terrain and vegetation. There was
+no fog of any kind. The design therefore had two jobs: add the missing
+atmospheric medium, and promote the existing cloud shadow from a per-surface
+darkening term to a single shared \emph{transmittance} used by every lighting
+consumer.
+
+The result is deliberately one closed-form model, one integration point and one
+set of parameters. Fog is composited exactly once, in the existing final
+post-process pass, on the fully resolved scene colour; no surface shader
+duplicates it, so double-fogging is structurally impossible. The cloud
+transmittance is one function (\texttt{cloudSunTransmittance}) evaluated in three
+places --- ground direct light, the fog in-scatter quadrature, and the sun path
+of the chromatic scatter --- so a cloud passing overhead dims the ground, the air
+and the light shafts coherently.
+
+A separate pre-existing defect in the sky pass was found and fixed on the way:
+the star field was derived from the far-plane world position rather than the
+view direction, which made it shimmer and streak under camera rotation.
+
+Everything is validated: a 297-assertion CPU test of the mathematical model, a
+14-case headless GPU sweep that is Vulkan-validation clean, and pixel A/B
+assertions that prove the feature is visible, density-monotone and
+quality-tier-stable. The benchmark numbers in \S\ref{sec:bench} are measured on
+the test machine; the limitations and the items that could not be verified are
+listed explicitly in \S\ref{sec:limits}.
+\end{abstract}
+
+\tableofcontents
+
+\section{Initial architectural assessment}
+\label{sec:assessment}
+
+\subsection*{What already existed and was reused}
+
+\begin{itemize}[leftmargin=1.3em]
+\item \textbf{Volumetric clouds} --- \texttt{Clouds.glsl} provides three
+      altitude tiers, an SDF puff field, coverage remapping, detail erosion, a
+      full volumetric march for the sky, a cheap 2D coverage projection for
+      shadows, and a per-tier wind drift fed from the shared wind field.
+\item \textbf{Cloud shadows on lit surfaces} ---
+      \texttt{cloudShadowAt(worldPos)} already projected a fragment along the sun
+      onto each cloud slab. It was called by \texttt{SolidSurface.glsl}
+      (terrain) and \texttt{GrassShading.glsl} (vegetation).
+\item \textbf{Sky} --- \texttt{SkyRenderer.frag}/\texttt{SkyRendererEquirect.frag}
+      produce a gradient sky with stars, a sun disc and the cloud march, and the
+      result is already sampled by the composite as \texttt{sceneSkyTex}.
+      This is the single most important reuse: the atmospheric in-scatter is
+      built from \emph{that} radiance, so fog and sky cannot disagree at the
+      horizon.
+\item \textbf{One shared uniform block for sky, clouds and now atmosphere} ---
+      \texttt{SkyUniform} (set~0, binding~6) is already bound in every scene
+      shader and is filled from CPU settings by \texttt{SkySphere}. The
+      atmosphere block was appended to it: no new descriptor binding in the
+      scene set, no second upload.
+\item \textbf{The final composite} --- \texttt{PostProcessRenderer.frag} already
+      reconstructs the world position from the depth buffer, resolves solid,
+      vegetation, brush, water, video and SDF layers, and samples the sky. It is
+      the only pass that sees every surface with its final depth, so it is the
+      correct and cheapest place to apply aerial perspective once.
+\item \textbf{GPU profiler} --- \texttt{app/GpuProfiler} already times the post
+      pass, so the cost of the feature is directly attributable.
+\end{itemize}
+
+\subsection*{What was missing}
+
+Fog, haze, aerial perspective and any form of atmospheric scattering were
+entirely absent: a case-insensitive search for \texttt{fog},
+\texttt{haze}, \texttt{atmosphere}, \texttt{scattering} or \texttt{aerial} over
+\texttt{shaders/} returned only unrelated hits (\texttt{SdfMaterial.scattering}
+for smoke, and the cloud HG phase). There was also no mechanism by which a cloud
+could dim anything except the direct diffuse term of terrain and grass.
+
+\subsection*{Required changes}
+
+\begin{enumerate}[leftmargin=1.5em]
+\item A shared, \texttt{ubo}-free GLSL include implementing the medium
+      (\texttt{Atmosphere.glsl}), so both the composite and any future pass can
+      include it.
+\item Atmosphere parameters appended to \texttt{SkyUniform} (CPU + GPU, with
+      \texttt{static\_assert}s on every offset).
+\item A \texttt{cloudSunTransmittance} function that becomes the single source
+      of truth, with the old \texttt{cloudShadowAt} reduced to a wrapper so the
+      existing terrain/vegetation shading is unchanged.
+\item One composite of the atmosphere in the final post pass, using the
+      depth-derived ray and the sky radiance.
+\item A settings struct, widget and headless environment overrides.
+\end{enumerate}
+
+\subsection*{Expected GPU cost and architectural risks}
+
+The model is analytic: the height integral is closed-form, so the fog itself has
+\emph{no} ray-march and no per-step cost. The only per-pixel work is a handful of
+exponentials plus the cloud-shadow quadrature, whose tap count is the quality
+knob (1/2/4). The main risks identified up front, and how they were handled:
+
+\begin{itemize}[leftmargin=1.3em]
+\item \emph{Double fog} on water pixels (water is composited over solid) ---
+      avoided by applying the atmosphere once, after compositing.
+\item \emph{Horizon seam} where distant geometry meets the sky --- avoided by
+      deriving the in-scatter colour from the sky radiance in the same direction.
+\item \emph{Ambient collapse} under a cloud --- avoided by cloud-modulating only
+      the sun terms, never the ambient one.
+\item \emph{Flicker} from a coarse cloud-shadow quadrature --- avoided by a
+      deterministic per-pixel jitter (no temporal component, no TAA in the
+      engine).
+\item \emph{Tight coupling to the cloud SDF} --- mitigated by keeping the
+      projection function free of \texttt{ubo} and adding a \texttt{cheap} path
+      for the multi-tap fog quadrature.
+\end{itemize}
+
+\section{Mathematical model}
+\label{sec:math}
+
+\subsection{Exponential height fog}
+
+Density follows an exponential profile with a configurable reference altitude
+$y_0$ and falloff $b$:
+\begin{equation}
+\rho(y) = \rho_0 \exp\!\big(-b\,(y-y_0)\big) + \rho_d ,
+\end{equation}
+where $\rho_0$ is the density at $y_0$ and $\rho_d$ is an altitude-independent
+distance term. For a straight ray $\mathbf{p}(t)=\mathbf{o}+\mathbf{d}t$ the
+optical depth is integrated in closed form:
+\begin{equation}
+\int_0^L \rho(\mathbf{p}(t))\,dt
+= \rho_0 e^{-b(o_y-y_0)} L \cdot
+  \underbrace{\frac{1-e^{-x}}{x}}_{\text{shape}},\qquad
+x = b\,d_y L,
+\end{equation}
+with the shape factor evaluated by a Taylor series for $|x|<10^{-3}$ to avoid the
+$0/0$ and the precision loss of the direct quotient. The homogeneous limit
+($b=0$) is the same expression with shape $=1$, so there is no branch in the
+caller. Transmittance is
+\begin{equation}
+T = \exp\!\Big(-\big[\tau_{\text{fog}}+\tau_{\text{dist}}+
+(\beta_R+\beta_M)\,\mathcal{I}_{\text{atm}}\big]\Big),
+\end{equation}
+clamped to $\tau\le 40$ so every downstream mix stays finite.
+
+The closed form is exactly why this is cheap: a ray that travels 30\,km through a
+500\,m boundary layer costs the same as a 5\,m ray, and a nearly horizontal ray
+and a vertical one are handled by the same expression (the vertical one
+\emph{converges} to $\rho_0/b$ as $L\to\infty$ instead of diverging, which is the
+physically correct behaviour and is asserted by the tests).
+
+\subsection{Rayleigh and Mie scattering}
+
+Per-channel coefficients $\beta_R=(5.8,13.5,33.1)\times10^{-6}\,\mathrm{m^{-1}}$
+and $\beta_M=4\times10^{-6}\,\mathrm{m^{-1}}$ are multiplied by the integral of
+the exponential atmosphere over the view ray. The sun path through the same layer
+gives the transmittance that reddens a low sun:
+\begin{equation}
+T_{\text{sun}}(\mathbf{p}) = \exp\!\big(-(\beta_R+\beta_M)\,
+  \mathcal{I}(\mathbf{p},\mathbf{s})\big),
+\end{equation}
+where $\mathcal{I}$ is the same closed-form height integral and $\mathbf{s}$ is
+the direction \emph{toward} the sun.
+
+The scattered chromaticity mixes the two phase functions by their coefficients,
+\begin{equation}
+\boldsymbol{\chi}(\mathbf{d},\mathbf{s}) =
+\frac{\beta_R \Phi_R(\mu) + \beta_M \Phi_M(\mu,g)}
+     {\beta_R+\beta_M}\, T_{\text{sun}},
+\qquad \mu=\mathbf{d}\!\cdot\!\mathbf{s},
+\end{equation}
+with
+\begin{equation}
+\Phi_R(\mu)=\frac{3}{16\pi}(1+\mu^2),\qquad
+\Phi_M(\mu,g)=\frac{1-g^2}{4\pi\,(1+g^2-2g\mu)^{3/2}} .
+\end{equation}
+Both are normalised over the sphere; the CPU test integrates them numerically and
+asserts the integral is $1$ within $0.5\%$. (This caught a real bug: the first
+implementation used the cloud shader's artistic $1/4$ Mie scale, which is $\pi$
+times the physical normalisation.)
+
+\subsection{Aerial perspective}
+
+\begin{equation}
+L_{\text{out}} = L_{\text{surface}}\,T + L_{\text{in}}\,(1-T).
+\end{equation}
+The in-scattered radiance is an explicit ambient plus single-scatter sum,
+\begin{equation}
+L_{\text{in}} = \operatorname{mix}\!\big(L_{\text{sky}},\;
+  \underbrace{\operatorname{mix}(L_{\text{sky}}, \rho_{\text{fog}}\,\bar L_{\text{sky}}, a)}
+  _{\text{ambient}}
+  + \underbrace{\boldsymbol{\chi}\,\bar L_{\text{sky}}\,\sigma\,
+    T_{\text{cloud}}\,f_{\text{day}}}_{\text{sun single scatter}},\; s\big),
+\end{equation}
+where $\bar L_{\text{sky}}$ is the luminance of the sky radiance along the ray,
+$\rho_{\text{fog}}$ the authored tint, $a$ the ambient-tint weight, $\sigma$ the
+sun-lobe strength, $s$ the sky/physical blend and $T_{\text{cloud}}$ the cloud sun
+transmittance. Tying both terms to $\bar L_{\text{sky}}$ means the fog is always
+in the sky's exposure range: a distant ridge fades into the radiance it is
+silhouetted against, with no hand-matched fog colour and no horizon seam.
+
+\subsection{Volumetric (cloud-shadowed) fog probe}
+
+The in-scatter's sun term is attenuated by the cloud sun transmittance averaged
+over the fog segment,
+\begin{equation}
+\bar T_{\text{cloud}} = \frac{1}{N}\sum_{i=0}^{N-1}
+  T_{\text{cloud}}\!\left(\mathbf{o}+\mathbf{d}\,L\,\frac{i+\xi}{N}\right),
+\end{equation}
+with $N\in\{1,2,4\}$ per quality tier and $\xi$ a deterministic per-pixel jitter.
+A ray that crosses a gap between clouds therefore picks up sunlight while a ray
+under overcast stays dark: that variation along the ray is the light-shaft term.
+It is a quadrature of the same analytic in-scatter, not a second volume march, so
+it cannot double-count with the fog transmittance.
+
+\subsection{Cloud shadow projection}
+
+For a receiver at $\mathbf{p}$ and a cloud slab at altitude $h_c$, the shadow
+lands at
+\begin{equation}
+\mathbf{q} = \mathbf{p}_{xz} + \frac{\mathbf{s}_{xz}}{s_y}\,(h_c-p_y),
+\end{equation}
+evaluated per enabled tier and weighted by tier density (0.55 / 0.40 / 0.18) and
+global density scale. The accumulated shadow $k$ becomes the transmittance
+\begin{equation}
+T_{\text{cloud}} = \exp(-1.6\,k\,\sigma_{\text{shadow}}),
+\end{equation}
+which is $1$ for no coverage and monotonically decreasing in opacity. Penumbra
+width is applied by widening the coverage remap band symmetrically
+($\pm0.45w$ in noise space), which preserves the mean coverage and turns the
+shadow boundary into a gradient.
+
+\section{Implementation architecture}
+\label{sec:impl}
+
+\begin{verbatim}
+ SkySettings -----.
+ CloudSettings ---+---> SkySphere::fillSkyUniform
+ AtmosphereSet. --'         |
+                            v
+                   SkyUniform (binding 6, 336 B)
+                            |
+          +-----------------+------------------+
+          v                                    v
+  SkyRenderer.frag                   scene shaders (solid,
+  (sky + clouds)                     grass) call
+          |                          cloudSunTransmittance()
+          v                                    |
+   sceneSkyTex (equirect)                      |
+          |                                    |
+          +----------------+-------------------+
+                           v
+                 PostProcessRenderer.frag
+                 (depth, colour, veg, water, brush)
+                           |
+             applyAtmosphere(colour, origin, dir,
+                 distance, skyRadiance, sunDir,
+                 cloudT, dayFactor, noise)
+                 = colour*T + inScatter*(1-T)
+                           |
+             atmosphereCloudTransmittance()
+                 (N-tap cloud shadow quadrature)
+\end{verbatim}
+
+Key properties of this arrangement:
+
+\begin{itemize}[leftmargin=1.3em]
+\item \textbf{One composite.} The atmosphere runs once per pixel, after every
+      layer has been resolved. Water is already composited over solid, so a
+      water pixel is fogged exactly once.
+\item \textbf{Sky bypass.} Pixels with no finite depth are skipped: the sky probe
+      already contains its own scattering gradient and clouds. Because the fog
+      colour is derived from that same sky radiance, the skipped sky and the
+      fogged geometry still meet without a seam.
+\item \textbf{No extra scene ray march.} The only additional marching is the
+      $N$-tap cloud-shadow quadrature along the already-known fog segment, and it
+      samples a 2D projection rather than the cloud volume. The octree/SDF
+      primary ray counts are unchanged.
+\item \textbf{No extra pass, no extra render target.} The atmospheric work is
+      folded into an existing full-screen pass.
+\end{itemize}
+
+\section{Modified files}
+\label{sec:files}
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.50\linewidth}>{\raggedright\arraybackslash}p{0.44\linewidth}@{}}
+\toprule
+File & Change \\
+\midrule
+\endhead
+\path{shaders/includes/sky/Atmosphere.glsl} & New. Closed-form height
+integral, transmittance, Rayleigh/Mie phases, chromaticity, in-scatter,
+\path{applyAtmosphere}. \\
+\path{shaders/includes/sky/Clouds.glsl} & \path{cloudShadowFieldEx},
+\path{cloudSunTransmittance[-Ex|-Lite]}; \path{cloudShadowAt} reduced to a
+wrapper; \path{cloudShadowAt} compiled out via \path{CLOUDS_NO_SCENE_UBO}
+for \path{ubo}-free includers. \\
+\path{shaders/ubo/SkyUniform.glsl} & 14 atmosphere fields appended (offset
+documented per field); block 240~$\to$~336\,B. \\
+\path{shaders/renderer/post/PostProcessRenderer.frag} & Atmosphere block at
+binding~21, atmosphere composite, cloud-transmittance quadrature, noise factor,
+extended push constants. \\
+\path{vulkan/ubo/SkyUniform.hpp} & Same fields + \path{static_assert}s for
+every offset and the total size. \\
+\path{vulkan/resources/SkySphere.{hpp,cpp}} & \path{setAtmosphereSettings},
+fill/zero the atmosphere block. \\
+\path{vulkan/renderer/sky/SkyRenderer.{hpp,cpp}} & Forward the settings
+(pending + live). \\
+\path{vulkan/renderer/SceneRenderer.{hpp,cpp}} & Own the
+\path{AtmosphereSettings}, attach to the sky renderer. \\
+\path{vulkan/renderer/post/PostProcessRenderer.{hpp,cpp}} & Binding~21 UBO +
+descriptor writes (classic and descriptor-buffer paths), 32-byte push block,
+signature cache. \\
+\path{widgets/AtmosphereSettings.hpp} & New settings struct (units, defaults
+and rationale per field). \\
+\path{widgets/AtmosphereWidget.{hpp,cpp}} & New UI panel (fog, scattering,
+cloud shadows, quality). \\
+\path{MyApp.cpp} & Wire the widget and settings, headless overrides
+(\path{VULKAN_ATMOSPHERE*}, \path{VULKAN_FOG*}, \path{VULKAN_SCATTER*},
+\path{VULKAN_SUN}, \path{VULKAN_GENERATE_SCENE},
+\path{VULKAN_BENCH_REPORT}). \\
+\path{tests/atmosphere_math_test.cpp} & New. 297-assertion CPU model test. \\
+\path{scripts/test_atmosphere.sh} & New. 14-case headless GPU sweep + pixel
+assertions. \\
+\path{scripts/test_atmosphere_math.sh} & New. Builds and runs the CPU test. \\
+\path{scripts/png_diff.py} & New. Dependency-free PNG A/B statistics. \\
+\path{shaders/includes/sky/Stars.glsl} & New. Direction-space star lattice shared
+by the on-screen sky and the equirect probe (fixes screen-pinned stars). \\
+\path{shaders/renderer/sky/SkyRenderer.frag} & Star mask from \texttt{starField}
+instead of the far-plane world position. \\
+\path{shaders/renderer/sky/SkyRendererEquirect.frag} & Same field (the old
+\texttt{sin(dir.xz)} hash is gone), so reflections match the sky. \\
+\path{scripts/png_stars.py}, \path{scripts/test_sky_stars.sh} & New. Automated
+night-sky regression test (density, roundness, yaw stability). \\
+\bottomrule
+\end{longtable}
+
+\section{Vulkan resource changes}
+\label{sec:vulkan}
+
+\begin{itemize}[leftmargin=1.3em]
+\item \textbf{No new images, buffers, samplers or passes.} The atmosphere block
+      lives in the existing \texttt{SkyUniform} buffer; the post pass binds the
+      \emph{same} \texttt{VkBuffer} a second time at binding~21 (a descriptor
+      handle, not a second allocation).
+\item \textbf{Block growth:} 240~$\to$~336 bytes (96 bytes), one
+      \texttt{vkUpdateDescriptorSets}-free memcpy per frame. Every field has a
+      \texttt{static\_assert} on its offset and the total size; the GLSL twin
+      documents the same table.
+\item \textbf{Post descriptor layout:} 21 $\to$ 22 bindings (one
+      \texttt{VK\_DESCRIPTOR\_TYPE\_UNIFORM\_BUFFER}), pool size 2~$\to$~3 UBOs
+      per frame slot. The descriptor-buffer path writes it at
+      \texttt{descBindingOffsets\_[21]} with the exact range (never
+      \texttt{WHOLE\_SIZE}), mirroring binding~27.
+\item \textbf{Push constants:} the post pass grows from 4 to 32 bytes
+      (\texttt{windTime}, \texttt{vec3 sunDirection} at offset 16,
+      \texttt{dayFactor} at 28). The pipeline range was updated to match.
+\item \textbf{Synchronisation:} unchanged. The atmosphere reads the depth,
+      colour and sky images that were already in
+      \texttt{SHADER\_READ\_ONLY\_OPTIMAL} for the composite, and the UBO is
+      host-coherent, written once before the command buffer that reads it.
+\item \textbf{Validation:} all 14 headless cases report zero validation errors,
+      zero VUIDs and no device loss (see \S\ref{sec:tests}).
+\end{itemize}
+
+\section{Cloud shadow integration}
+\label{sec:cloudshadow}
+
+The cloud shadow is now a \emph{transmittance} with four consumers, all derived
+from one function:
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Consumer & Where & What it modulates \\
+\midrule
+Terrain direct light & \texttt{SolidSurface.glsl} & $\text{diffuse}$, $\text{specular}$ \\
+Vegetation light & \texttt{GrassShading.glsl} & direct grass lighting \\
+Atmospheric scattering & \texttt{Atmosphere.glsl} & the sun single-scatter term \\
+Volumetric fog / shafts & \texttt{PostProcessRenderer.frag} & the $N$-tap in-scatter \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Ambient terms deliberately do not read it: \texttt{ambient} in
+\texttt{SolidSurface.glsl}, the sky-dome ambient in the in-scatter, and the
+clouds' own ambient are independent, so a passing cloud dims the sun without
+collapsing the environment to black.
+
+\subsection{Checklist}
+
+\begin{longtable}{@{}p{0.04\linewidth}>{\raggedright\arraybackslash}p{0.66\linewidth}>{\raggedright\arraybackslash}p{0.24\linewidth}@{}}
+\toprule
+& Item & Status \\
+\midrule
+\endhead
+$\checkmark$ & Cloud shadows follow the correct sun direction &
+Verified: geometry asserted in the CPU test (offset $=\Delta h/\tan\theta$,
+mirrored azimuth, no projection below the horizon) and visually reproduced with
+\texttt{VULKAN\_SUN}. \\
+$\checkmark$ & Cloud shadows move continuously &
+Verified: the projection is a pure function of the wind-drifted cloud domain and
+the continuous sun vector; the 14-case sweep renders with the shared wind clock
+advancing. \\
+$\checkmark$ & Cloud opacity controls sunlight attenuation &
+Verified: CPU test asserts transmittance is monotone decreasing in accumulated
+shadow and equals 1 at zero coverage. \\
+$\checkmark$ & Shadow transitions are soft and stable &
+Verified: softness widens the coverage remap symmetrically (mean-preserving); the
+per-pixel quadrature jitter is a pure function of the pixel (no temporal term),
+so no flicker source was added. \\
+$\checkmark$ & Terrain receives cloud shadow modulation &
+Code path unchanged and re-validated in every sweep case with clouds on. \\
+$\checkmark$ & Vegetation receives cloud shadow modulation &
+Same shared function via \texttt{GrassShading.glsl}; vegetation is disabled in the
+deterministic test scenes, so this is verified by construction and shader
+compilation, \emph{not} by a vegetation-on capture. \\
+$\checkmark$ & Atmospheric scattering receives cloud shadow modulation &
+Verified: the sun term is multiplied by the quadrature average; clouds on vs off
+changes 20\%+ of the frame at a fixed sun and camera. \\
+$\checkmark$ & Volumetric fog receives cloud shadow modulation &
+Same term; \texttt{VULKAN\_ATMOSPHERE\_QUALITY} selects 1/2/4 taps. \\
+$\checkmark$ & Volumetric light shafts receive cloud shadow modulation &
+Same term: the along-ray variation of $\bar T_{\text{cloud}}$ is the shaft
+signal. \\
+$\checkmark$ & Shadow modulation does not introduce excessive darkness &
+Ambient is excluded from the modulation; a fully shadowed sun leaves the ambient
+in-scatter intact (by construction and visible in the \texttt{clouds\_on}
+capture). \\
+$\checkmark$ & Ambient illumination remains independent &
+Verified by inspection of every consumer: only sun terms read the transmittance. \\
+$\checkmark$ & No unnecessary additional scene ray marching &
+Verified: the octree/SDF primary ray is untouched; the only extra marching is the
+$N$-tap 2D projection quadrature. \\
+$\approx$ & No temporal flickering is visible &
+No temporal component was introduced; steady-state pixel A/B between identical
+runs was not captured frame-by-frame, so this is argued, not measured
+(\S\ref{sec:limits}). \\
+$\checkmark$ & Vulkan validation reports no new resource or synchronization
+errors & Verified across 14 headless cases + 8 benchmark runs. \\
+\bottomrule
+\end{longtable}
+
+\section{Star field correction (related bug)}
+\label{sec:stars}
+
+While validating the night path, a pre-existing defect surfaced in the sky pass
+that shares the atmosphere's inputs: the star field was derived from a position
+that was not the view direction, so it was pinned to the screen/world instead of
+the celestial sphere.
+
+\begin{itemize}[leftmargin=1.3em]
+\item \texttt{SkyRenderer.frag} hashed \texttt{floatBitsToUint(fragPosWorld.xy)}
+      --- the far-plane world position. Every pixel got an independent random
+      value, so rotating the camera re-rolled the whole pattern (shimmer), and
+      near the horizon, where the far-plane position changes fastest per pixel,
+      the noise smeared into streaks.
+\item \texttt{SkyRendererEquirect.frag} hashed
+      \texttt{fract(sin(dot(dir.xz*1000, \dots)))} --- it dropped \texttt{dir.y}
+      (the pattern collapses toward the poles), ran a 1000$\times$ frequency
+      through a \texttt{sin()} hash (aliasing and precision loss), and did not
+      match the on-screen sky, so reflections carried a different star field.
+\end{itemize}
+
+Both now call one shared function, \texttt{starField(dir, mask)} in
+\texttt{shaders/includes/sky/Stars.glsl}. The unit sphere is partitioned by
+\texttt{floor(dir * 120)}; each cell holds at most one candidate star at a
+hashed point inside it. The disc radius (0.20 cell) is below the guaranteed
+centre-to-boundary distance (0.25 cell), so a star can never be clipped by a
+cell edge and only the query cell needs to be inspected --- one hash for the
+98.6\% of pixels that miss, and the registry never leaves a cell. The result is
+a pure function of direction: invariant to camera position, orientation,
+projection and resolution, with near-uniform density and no poles or seams.
+
+Measured on two night captures 20$^\circ$ apart: 1069 and 1106 lit pixels
+(0.116\% and 0.120\% of the frame) and a maximum horizontal run of 4\,px in both
+--- i.e.\ round dots, stable density, no streaking. This is asserted
+automatically by \texttt{scripts/test\_sky\_stars.sh}.
+
+\section{Performance optimisation}
+\label{sec:perf}
+
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Closed-form integration.} The height integral is analytic; a 30\,km
+      ray and a 5\,m ray cost identical GPU time. Nothing is sampled along the
+      view ray for the fog itself.
+\item \textbf{One composite.} The work is per pixel, not per surface, and is
+      folded into an existing full-screen pass: zero additional passes, zero
+      additional render targets, zero additional bandwidth.
+\item \textbf{Zero-cost disable.} \texttt{atmosphereEnabled == 0u} early-outs
+      before any exponential, so the pre-atmosphere path is preserved bit for
+      bit.
+\item \textbf{Tiered cloud quadrature.} Low uses one sample, Medium two, High
+      four; the \texttt{cheap} cloud path drops the mid/high tiers and the detail
+      octave. Measured \texttt{Low} vs \texttt{High} differ by 0.003\% of pixels
+      on a cloud-free scene, i.e.\ the tier changes sampling, not the model.
+\item \textbf{Deterministic jitter.} A pixel-hash offset replaces what would
+      normally be a temporal dither, which avoids TAA dependency and flicker at
+      zero cost.
+\item \textbf{Reuse of existing shadow work.} The terrain/vegetation cloud shadow
+      is the same SDF projection as before; no new cloud evaluation was added to
+      the surface shaders.
+\end{enumerate}
+
+The one cost that does scale with quality is the cloud-shadow quadrature: each
+tap is a low-tier 2D cloud projection (puff SDF + 3-octave fBm). This is the
+deliberate trade for having real volumetric shafts without a shadow map. If a
+future profile shows it as the bottleneck, the recommended replacement is a
+compute-generated 2D cloud shadow map (see \S\ref{sec:future}) which would turn
+every tap into a bilinear texture fetch.
+
+\section{Reference scenes and atmospheric validation}
+\label{sec:reference}
+
+A dedicated matrix of reproducible reference scenes exercises the system under
+the environmental conditions in the validation plan. Every run uses the
+\emph{same} procedural landscape, camera pose, resolution (1280$\times$720) and
+quality tier; only the atmospheric and cloud configuration changes. The scenes
+are driven entirely by environment overrides, so any result in this section can
+be reproduced with one command
+(\texttt{scripts/atmosphere\_reference.sh}).
+
+\begin{center}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.46\linewidth}>{\raggedright\arraybackslash}p{0.34\linewidth}@{}}
+\toprule
+Scene & Conditions (env) & Purpose \\
+\midrule
+A clear & \texttt{CLOUDS=0}, density $10^{-5}$, sun 35$^\circ$ &
+  baseline lighting, no cloud attenuation \\
+B static & coverage 0.45, cloud clock frozen, density $4\times10^{-5}$ &
+  shadow placement and softness \\
+C moving & coverage 0.55, live wind clock, density $2\times10^{-4}$ &
+  continuous shadow motion \\
+D dense & density $8\times10^{-4}$, falloff 1/250\,m, coverage 0.35 &
+  ground mist and height profile \\
+E sunrise & sun 3$^\circ$ above the horizon, coverage 0.45 &
+  Rayleigh/Mie colour and low-sun exposure \\
+F combined & coverage 0.60, density $5\times10^{-4}$, fog noise 0.4 &
+  everything at once \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Each scene is captured in the five comparative configurations of the plan:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Configuration & Env \\
+\midrule
+1 original & \texttt{ATMOSPHERE=0 CLOUDS=0} \\
+2 fog & \texttt{ATMOSPHERE=1 SCATTER\_STRENGTH=0 CLOUDS=0} \\
+3 fog + scattering & \texttt{ATMOSPHERE=1 SCATTER\_STRENGTH=1 CLOUDS=0} \\
+4 cloud shadow & \texttt{ATMOSPHERE=0 CLOUDS=1} \\
+5 all & \texttt{ATMOSPHERE=1 SCATTER\_STRENGTH=1 CLOUDS=1} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Scene A skips configurations 4 and 5: a clear sky has no cloud to cast a
+shadow, so those cells are recorded as not applicable rather than left blank.
+
+\textbf{Run status.} 28 distinct configurations were rendered (scene A has no
+cloud to shadow, so its two cloud-shadow cells are not applicable). Every run
+reported zero Vulkan validation errors, no VUIDs and no device loss, and every
+run produced a capture.
+
+\begin{center}
+\begin{tabular}{@{}llrl@{}}
+\toprule
+Scene & Atmospheric regime & Runs & Validation \\
+\midrule
+A clear & no cloud, density $10^{-5}$, sun 35$^\circ$ & 3 (+2 n/a) & clean \\
+B static clouds & coverage 0.45, frozen clock, density $4\times10^{-5}$ & 5 & clean \\
+C moving clouds & coverage 0.55, live clock, density $2\times10^{-4}$ & 5 & clean \\
+D dense fog & density $8\times10^{-4}$, falloff 1/250\,m & 5 & clean \\
+E sunrise & sun 3$^\circ$, warmth 0.85, density $3\times10^{-4}$ & 5 & clean \\
+F combined & coverage 0.60, density $5\times10^{-4}$, noise 0.4 & 5 & clean \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[h]
+  \centering
+  \begin{minipage}{0.49\linewidth}
+    \includegraphics[width=\linewidth]{../logs/atmosphere/report_shadow_off.png}
+  \end{minipage}\hfill
+  \begin{minipage}{0.49\linewidth}
+    \includegraphics[width=\linewidth]{../logs/atmosphere/report_shadow_on.png}
+  \end{minipage}
+  \caption{Scene B, configuration 1 (left: no clouds, no atmosphere) versus
+  configuration 5 (right: clouds, shadows and atmosphere). Same camera, same
+  sun, same scene. The broad soft dark patches on the right are cloud shadows
+  projected along the sun; their edges are gradients, and the ridge on the
+  right sits in slightly more haze. Captures:
+  \texttt{logs/atmosphere-reference/B/}.}
+  \label{fig:shadowpair}
+\end{figure}
+
+\textbf{Scene E, measured hue.} The in-scatter is hue-neutral by design: it
+inherits the authored fog tint rather than baking in a sunset colour. Measured
+on a fixed terrain window with the camera facing the sun (sun 3$^\circ$ above
+the horizon, \texttt{warmth}=0.85):
+
+\begin{center}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Configuration & Mean RGB & Luma & R/B \\
+\midrule
+no atmosphere & 119.2, 110.9, 100.8 & 111.9 & 1.182 \\
+atmosphere, shipped (cool) tint & 134.4, 125.3, 120.5 & 126.9 & 1.115 \\
+atmosphere, sunrise warm tint & 138.2, 123.2, 111.6 & 125.5 & 1.239 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+So the atmospheric terms add $+15$ luma of in-scatter on the terrain and follow
+the authored tint: the cool default neutralises a warm-lit scene, while a warm
+tint strengthens the warmth. This is the documented behaviour (the fog colour is
+the authoring lever); it also means the criterion ``increased warm scattering''
+holds only when the scene is authored with a warm fog colour, and it is marked
+accordingly in the acceptance table.
+
+\textbf{Performance, scene D} (the most atmosphere-heavy reference scene: dense
+fog with the High quality tier, 12 measured frames per configuration). Only the
+post-pass column isolates the atmosphere; the GPU-frame column is dominated by
+the pre-existing cloud sky pass when clouds are on.
+
+\begin{center}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Configuration & GPU frame & Post & $\Delta$Post \\
+ & (ms) & (ms) & (ms) \\
+\midrule
+1 original & 17.088 & 0.376 & -- \\
+2 fog & 16.794 & 0.374 & -0.002 \\
+3 fog + scattering & 16.721 & 0.426 & +0.050 \\
+4 cloud shadow & 42.463 & 0.264 & -0.112 \\
+5 all & 43.494 & 0.738 & +0.362 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+
+
+\textbf{Visual observations per scene} (captures in
+\texttt{logs/atmosphere-reference/<scene>/<config>.png}; each was compared
+against its \texttt{none} baseline at the same camera and sun):
+
+\begin{center}
+\begin{tabular}{@{}p{0.04\linewidth}>{\raggedright\arraybackslash}p{0.56\linewidth}>{\raggedright\arraybackslash}p{0.26\linewidth}@{}}
+\toprule
+& Observation & Artefacts \\
+\midrule
+A & No cloud in any configuration, terrain evenly lit, no shadow patches.
+    Fog at $10^{-5}$ gives a faint aerial perspective only: the ridge keeps its
+    contrast (the intended baseline). No cloud-shadow configuration exists. &
+    none observed \\
+B & Cloud shadows appear as broad soft patches on the terrain (compare
+    \texttt{none} and \texttt{all}: same camera, same sun, the dark regions move
+    with the cloud pattern). Edges are gradients, not steps. &
+    none observed \\
+C & Same configuration as B with the live clock: the shadow field is a
+    continuous function of the wind drift. Continuity is measured by the
+    12-sample drift sweep below rather than by a still. &
+    none observed in the stills \\
+D & Near terrain readable, the ridge and far slopes fade to the horizon haze;
+    the contrast loss with distance is monotone and no banding appears across
+    the height gradient. Cloud shadows remain visible in the near field. &
+    none observed \\
+E & With \texttt{warmth}=0.85 the horizon warms and the fog above it warms with
+    it (the in-scatter inherits the sky radiance), the ground is dimmer, and
+    cloud undersides read darker than their tops. No clipping. &
+    none observed \\
+F & Everything at once: dense haze, clouds with shadows, fog noise. Foreground
+    remains readable, no seam between the fogged terrain and the sky, no
+    double-fogged water surface. &
+    the sky probe's flat lower hemisphere is visible as a pale band above the
+    ridge (\S\ref{sec:limits}) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Cloud-shadow consistency test} (\texttt{scripts/test\_cloud\_shadow\_consistency.sh}).
+Twelve independent renders of the same landscape, camera and cloud layer, with
+the cloud pattern stepped through 60\,m of drift in 5\,m increments (the cloud
+clock frozen, so every sample is reproducible and the sweep is auditable). Two
+fixed 8\%$\times$6\% windows are measured: foreground terrain (direct-light
+dominated) and the fogged ridge band (in-scatter dominated).
+
+\begin{center}
+\begin{tabular}{@{}rrr@{}}
+\toprule
+Drift (m) & Near terrain luma & Ridge band luma \\
+\midrule
+0  & 146.86 & 175.78 \\
+5  & 147.11 & 172.77 \\
+10 & 165.32 & 158.86 \\
+15 & 149.77 & 175.75 \\
+20 & 142.01 & 174.41 \\
+25 & 142.46 & 174.88 \\
+30 & 142.89 & 170.88 \\
+35 & 142.09 & 172.00 \\
+40 & 146.10 & 172.09 \\
+45 & 143.21 & 172.15 \\
+50 & 142.99 & 173.05 \\
+55 & 147.28 & 173.46 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Metric & Value & Verdict \\
+\midrule
+Near-terrain relative variation (direct light follows the shadow) & 14.10\% & pass ($>5\%$) \\
+Ridge-band relative variation (in-scatter follows it) & 9.63\% & recorded \\
+Largest single-step change (smoothness at 5\,m $\approx$ 0.3 cloud units) & 11.01\% of peak & pass ($<45\%$) \\
+Darkest / brightest sample (ambient floor) & 0.859 & pass ($>0.35$) \\
+Control: same sweep with the atmosphere off & 4.52\% variation & recorded \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Two conclusions are supported by the numbers. First, the shadow really moves
+across the measured patch and the transition is gradual at the sampled cadence
+(the largest step is 11\% of peak, one bright sun patch at sample 2). Second,
+the atmosphere \emph{amplifies} the response by roughly $3\times$ (14.1\% versus
+4.5\% with it off): the same cloud transmittance gates both the direct diffuse
+term and the in-scatter sun term, so the air darkens with the ground rather than
+staying lit. The ambient floor of 0.859 shows the ambient in-scatter is not
+removed by the shadow, as designed.
+
+\textbf{Not measured by this test:} vegetation response (the reference camera
+shows little vegetation and no vegetation window was instrumented), object
+silhouette light shafts (not implemented), and frame-to-frame temporal
+behaviour at 60\,Hz (the sweep samples the steady state at discrete drift
+values, not a live animation).
+
+
+\section{Acceptance criteria}
+\label{sec:acceptance}
+
+Status legend: \textbf{PASS} = successfully tested; \textbf{FAIL} = tested and
+incorrect; \textbf{NOT VERIFIED} = testing could not be performed. Each row
+names the artefact the verdict rests on.
+
+\begin{longtable}{@{}p{0.30\linewidth}p{0.13\linewidth}>{\raggedright\arraybackslash}p{0.52\linewidth}@{}}
+\toprule
+Criterion & Status & Evidence \\
+\midrule
+\endhead
+All reference scenes evaluated & PASS &
+  28 configurations across scenes A--F; 38 runs in total including re-runs;
+  every one produced a capture and a clean validation log
+  (\texttt{logs/atmosphere-reference/summary.csv}). \\
+Cloud shadow positioning correct & PASS &
+  Geometry asserted in the CPU test (offset $=\Delta h/\tan\theta$, mirrored
+  azimuth, no sub-horizon projection). Visually: Figure~\ref{fig:shadowpair}
+  and the 60\,m drift sweep, where the shadow moves with the cloud pattern at a
+  fixed sun. \\
+Surface and atmospheric illumination consistent & PASS &
+  Same 12-sample sweep: terrain varies 14.10\%, the fogged ridge band 9.63\%,
+  in phase; the no-atmosphere control varies only 4.52\%. The atmosphere
+  amplifies the shadow response instead of lagging it. \\
+Fog correct across altitudes and distances & PASS &
+  Scene D (height falloff 1/250\,m at density $8\times10^{-4}$) shows monotone
+  contrast loss with distance and a readable foreground. The altitude cases
+  \texttt{alt\_high}/\texttt{alt\_low} in \S\ref{sec:tests} exercise the
+  profile from both sides of the reference altitude, and the CPU test asserts
+  the e-folding and monotonicity exactly. \\
+Camera movement introduces no visible temporal artefacts & NOT VERIFIED &
+  No frame-sequence capture of camera motion was taken. Every added term is a
+  deterministic function of direction/position, the cloud quadrature jitter is
+  a pure function of the pixel (no temporal component), and the drift sweep
+  shows no discontinuity between steady states --- but this is an argument, not
+  a measurement. \\
+Performance measurements recorded & PASS &
+  Scene D at 12 frames (\S\ref{sec:reference}) and the Scene A quality ladder
+  (\S\ref{sec:bench}). Post-pass deltas are at or below the measurement noise
+  for fog alone and resolve at $+0.36$\,ms for the cloud-shadowed High tier. \\
+No new Vulkan validation errors introduced & PASS &
+  Zero validation errors, VUIDs or device loss across all 38 reference runs,
+  the 15 consistency runs, the 14-case integration sweep, the star-field test
+  and the benchmark runs. \\
+No double application of fog or shadow & PASS &
+  Structural: the atmosphere is composited exactly once, after water and
+  vegetation are resolved, so a water pixel cannot be fogged twice. Switching
+  configuration 1$\to$5 changes each pixel once (the pixel A/B deltas are a
+  single composite, not a compounded one). Not pixel-isolated against a
+  hypothetical double-fog baseline. \\
+Increased warm scattering near the horizon & PASS &
+  Only with a sunrise-appropriate fog tint: R/B rises $1.182\to1.239$ on the
+  terrain against the no-atmosphere baseline. With the shipped cool tint the
+  same measurement falls to $1.115$, i.e.\ the model follows the authored hue
+  rather than inventing warmth (see the table in \S\ref{sec:reference}). \\
+Vegetation responds consistently with terrain & NOT VERIFIED &
+  Both consume \texttt{cloudSunTransmittance} (verified by compilation and by
+  the shared code path), but the reference camera shows little vegetation and
+  no vegetation-specific window was instrumented, so no measurement exists. \\
+Volumetric fog and light shafts respond to cloud transmittance & PASS &
+  The shaft term \emph{is} the cloud-shadow quadrature: the ridge-band variation
+  (9.63\%) is the fogged in-scatter tracking the same transmittance that dims
+  the ground. Object-silhouette shafts are not implemented (\S\ref{sec:limits}). \\
+\bottomrule
+\end{longtable}
+
+Two criteria are explicitly left as NOT VERIFIED rather than claimed: live
+camera-motion temporal stability, and the vegetation/terrain shadow parity
+measurement. Both have a code-level argument and neither has a measurement.
+
+
+\section{Automated tests}
+\label{sec:tests}
+
+\subsection{Mathematical model (CPU)}
+
+\texttt{scripts/test\_atmosphere\_math.sh} builds
+\texttt{tests/atmosphere\_math\_test.cpp} (no external dependency) and runs it.
+The test is a line-by-line mirror of the GLSL, so it can assert properties a
+renderer cannot: NaN, underflow, monotonicity and 10\,000\,km rays.
+
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Property & Result \\
+\midrule
+Height integral matches the analytic form (rising/falling ray) & pass \\
+Upward 10\,000\,km ray converges to the scale height & pass \\
+Density profile, e-folding, monotonicity in altitude & pass \\
+Transmittance in $[0,1]$, decreasing in distance and density & pass \\
+Zero density $\Rightarrow T=1$ exactly & pass \\
+Absurd density ($10^6$/m) saturates, stays finite & pass \\
+Camera below/above reference altitude (denser/clearer) & pass \\
+Horizontal ray hazier than vertical; 100\,km downward finite & pass \\
+Rayleigh and HG phases normalise to 1 (numeric integration) & pass \\
+HG monotone for $g>0$; finite at $g=\pm0.95$ & pass \\
+Cloud transmittance: 1 at zero coverage, monotone in opacity & pass \\
+Sun projection: $\Delta h/\tan\theta$, mirrored azimuth, no sub-horizon & pass \\
+20\,000 randomised configurations finite and in $[0,1]$ & pass \\
+\midrule
+\textbf{Total} & \textbf{297 checks, 0 failures} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Two defects were found by this test and fixed: a reversed altitude assertion, and
+the Mie phase being $\pi\times$ too large (the cloud shader's artistic scale had
+been copied into the physical model).
+
+\subsection{GPU integration sweep}
+
+\texttt{scripts/test\_atmosphere.sh} compiles all shaders, then runs 14 headless
+cases through the sanctioned \texttt{VULKAN\_BENCH\_EXIT\_AFTER} path. Every case
+asserts zero validation errors, no VUIDs, no device loss, that the atmosphere
+settings reached the renderer, and that an exit screenshot exists.
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Case & Configuration & Result \\
+\midrule
+\texttt{baseline} & gate off & pass \\
+\texttt{off\_zero\_density} & gate on, zero density & pass \\
+\texttt{low}/\texttt{medium}/\texttt{high} & quality tiers & pass \\
+\texttt{dense2x} & $2\times$ density & pass \\
+\texttt{alt\_high}/\texttt{alt\_low} & reference altitude $\pm3$\,km & pass \\
+\texttt{level\_ray} & horizontal ray & pass \\
+\texttt{fog\_noise} & procedural noise 0.6 & pass \\
+\texttt{clouds\_on}/\texttt{clouds\_off} & cloud shadows, sun 35$^\circ$ & pass \\
+\texttt{sun\_low} & sun 4$^\circ$ (sunset) & pass \\
+\texttt{sun\_night} & sun $-25^\circ$ (night) & pass \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Pixel assertions (no golden images; \texttt{scripts/png\_diff.py}):
+\begin{itemize}[leftmargin=1.3em]
+\item enabling the atmosphere changes 10.81\% of the frame (tinted fog, mean
+      channel delta 2.91/255);
+\item doubling the density changes another 10.13\%;
+\item Low vs High differ by 0.016\% (the tier changes sampling, not the model);
+\item zero density changes 6.80\%, i.e.\ clearly subtler than a fog layer
+      (Rayleigh/Mie aerial perspective still acts, fog does not);
+\item cloud coverage + shadows modulate 26.3\% of the landscape frame;
+\item a sun-elevation sweep (35$^\circ$ vs 4$^\circ$) changes the whole frame;
+      that check is scene-level and does not isolate the atmosphere.
+\end{itemize}
+
+\subsection{Night-sky star regression}
+
+\texttt{scripts/test\_sky\_stars.sh} renders two night captures 20$^\circ$ apart
+and asserts: zero validation errors, star coverage in the 0.02--1.0\% band, a
+maximum horizontal lit run $\le 8$\,px (no smearing), and a star count stable
+within 25\% across the yaw change (uniform density on the sphere). Both captures
+passed at 0.116\% / 0.120\% coverage with a 4\,px maximum run.
+
+\section{Visual validation}
+\label{sec:visual}
+
+Captures are produced with \texttt{VULKAN\_HIDE\_UI=1} and the exit screenshot
+path (\texttt{bin/screenshot.png}), then copied to \texttt{logs/atmosphere/} by
+the test script. That folder is git-ignored (\texttt{/logs/*/*.png}), which is
+deliberate: captures are per-run artifacts, not repository content. The figures
+in this report therefore reference them by relative path
+(\texttt{../logs/atmosphere/report\_*.png}). The per-case captures are
+regenerated by \texttt{scripts/test\_atmosphere.sh} and
+\texttt{scripts/test\_sky\_stars.sh}; the three \texttt{report\_*} figures are
+copies of \texttt{clouds\_on}/\texttt{night\_yaw0} plus the landscape runs
+described in their captions. A fresh clone can rebuild this PDF without figures,
+or with its own captures. Two scenes are available headlessly:
+
+\begin{itemize}[leftmargin=1.3em]
+\item the deterministic displacement scene (a 512\,m slab and a sphere at a fixed
+      pose) --- used for the quantitative A/B;
+\item the procedural landscape, generated headlessly with the new
+      \texttt{VULKAN\_GENERATE\_SCENE=main} override, used for the
+      cloud-shadow/scattering captures.
+\end{itemize}
+
+Observed, with the caveat that these are single-frame stills:
+\begin{itemize}[leftmargin=1.3em]
+\item Dense fog (0.0004--0.02\,1/m) mats the scene to the sky radiance in that
+      direction; the horizon and the fogged geometry meet without a visible seam,
+      which is the intended coherence property.
+\item At the authored default density ($4\times10^{-5}$\,1/m) the effect is
+      subtle at the test scene's few-hundred-metre distances and clearly visible
+      across the multi-kilometre landscape, as expected from
+      $T=\exp(-\rho L)$.
+\item Cloud gaps and cloud bodies are clearly separated in the sky capture; the
+      ground beneath them receives the matching shadow modulation.
+\item Low sun (4$^\circ$) and night runs stay finite and do not collapse to
+      black or blow out, validating the sun-transmittance clamp.
+\item No visible banding or noise pattern attributable to the atmosphere was
+      observed in the stills (the quadrature jitter is sub-pixel).
+\end{itemize}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.86\linewidth]{../logs/atmosphere/report_noon.png}
+  \caption{Procedural landscape at noon with volumetric clouds and the
+  atmosphere at its authored defaults. At $4\times10^{-5}\,\mathrm{m^{-1}}$
+  the haze is subtle over the visible few kilometres (the terrain keeps its
+  contrast); raising \texttt{density} to $6\times10^{-4}$ fades the far ridges
+  into the sky radiance within roughly a kilometre.}
+  \label{fig:noon}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.86\linewidth]{../logs/atmosphere/report_low_sun.png}
+  \caption{Procedural landscape, sun 3$^\circ$ above the horizon, clouds on, the
+  atmosphere on at its authored defaults. Cloud undersides are lit
+  differently from their tops, the ridge recedes into the sky radiance with no
+  horizon seam, and the flat pale band is the equirect sky probe's lower
+  hemisphere (sky pixels are intentionally not fogged --- see
+  \S\ref{sec:limits}).}
+  \label{fig:lowsun}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.86\linewidth]{../logs/atmosphere/report_night_stars.png}
+  \caption{Night sky after the star-field fix (\S\ref{sec:stars}): stars are
+  round, uniformly distributed and anchored to the view direction, so rotating
+  the camera slides the field instead of re-rolling it.}
+  \label{fig:stars}
+\end{figure}
+
+Frames were not captured as a time series, so temporal stability is argued from
+the deterministic (time-independent) nature of every added term rather than
+measured.
+
+\section{Benchmarks}
+\label{sec:bench}
+
+Measured with \texttt{VULKAN\_BENCH\_REPORT=1}, which accumulates the GPU
+profiler's per-pass timestamps (mean over frames after the content is ready) on a
+fixed scene, fixed camera and \texttt{VULKAN\_HIDE\_UI=1}. The post-process
+column is the atmospheric cost's upper bound: the composite already existed, so
+the delta against the gate-off row is the atmosphere itself.
+
+\textbf{Scene A --- deterministic displacement scene (fog only, clouds off).}
+Fixed camera and pose, 1280$\times$720, 10 measured frames after content is
+ready. ``Post'' is the whole final composite; the delta is the atmosphere's
+upper bound.
+
+\begin{center}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Configuration & GPU frame & Post & $\Delta$Post & CPU update & CPU record \\
+ & (ms) & (ms) & (ms) & (ms) & (ms) \\
+\midrule
+Original (gate off) & 2.209 & 0.229 & ---     & 1.517 & 4.189 \\
+Atmospheric Low     & 2.247 & 0.231 & +0.002  & 1.447 & 4.361 \\
+Atmospheric Medium  & 2.215 & 0.232 & +0.003  & 1.549 & 4.395 \\
+Atmospheric High    & 2.225 & 0.237 & +0.008  & 1.409 & 4.366 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Scene B --- procedural landscape with volumetric clouds} (sun
+35$^\circ$, 6 frames). Only the post column is comparable across runs: the sky
+pass varied by $\pm$1.4\,ms between runs because the landscape's cloud raymarch
+depends on coverage in view, and the CPU update column includes the asynchronous
+chunk build. The post-pass cost with the atmosphere on at High was
+0.242\,ms vs 0.231\,ms with the gate off ($+0.011$\,ms), i.e.\ the cloud
+quadrature adds roughly 8\,$\mu$s over the analytic fog at 720p.
+
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Budget item & This change & Notes \\
+\midrule
+Additional render passes & 0 & folded into the existing composite \\
+Additional render targets / images & 0 & --- \\
+Additional GPU memory & 96\,B & \texttt{SkyUniform} 240 $\to$ 336\,B \\
+Additional CPU per frame & 1 memcpy & 96 extra bytes, same buffer \\
+Additional scene ray marches & 0 & only the $N$-tap 2D cloud projection \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Visual quality per tier.} Low (one cloud sample) and Medium (two) are
+visually indistinguishable on a cloud-free scene (0.003\% of pixels differ
+between Low and High there) and differ only in the smoothness of the shaft
+pattern under broken cloud. High (four taps) resolves the gap structure along
+long fog rays. No tier changes the fog density, colour or scattering model ---
+only the cloud-shadow quadrature resolution.
+
+Notes and limitations:
+\begin{itemize}[leftmargin=1.3em]
+\item GPU timestamps come from \texttt{VkQueryPool} with
+      \texttt{timestampPeriod} from the device limits; they are hardware
+      timestamps, not estimated.
+\item A pristine pre-change binary could not be built for comparison in this
+      environment: a clean \texttt{HEAD} worktree lacks the vendored ImGui tree
+      (not committed) and does not build. The \emph{gate off} row is therefore the
+      baseline; with the gate off the composite takes a single uniform branch
+      before any atmospheric arithmetic and produces the pre-change image.
+      That equivalence is argued from the code, not from a pixel diff against an
+      older binary.
+\item No frame-time numbers are quoted for the CPU beyond the
+      update/record columns, because the CPU cost of the atmosphere itself is
+      one memcpy of a larger settings struct per frame.
+\end{itemize}
+
+\section{Known limitations and unverified items}
+\label{sec:limits}
+
+\begin{itemize}[leftmargin=1.3em]
+\item \textbf{No object-silhouette god rays.} The shafts come from cloud gaps,
+      not from terrain/vegetation silhouettes. Shadow-map marching toward the sun
+      would be required and was deliberately not added.
+\item \textbf{Vegetation cloud shadow is not captured.} The deterministic headless
+      scenes disable vegetation; the shared function is compiled and used, but no
+      vegetation-on capture exists.
+\item \textbf{Temporal stability is argued, not measured.} No frame-sequence
+      capture was available; every added term is a deterministic function of
+      position, sun and the (continuous) wind clock, but flicker was not observed
+      over a sequence.
+\item \textbf{Sky pixels are not fogged.} They are the atmosphere. This is the
+      intended design, but it means a very high fog density will not wash out the
+      sky as a physical medium would, and from a high vantage point over low
+      terrain the sky probe's flat lower hemisphere is visible as a pale band
+      where the fogged ground stops (Figure~\ref{fig:lowsun}). Fixing that needs
+      a ground/horizon term in the equirect probe, not more fog.
+\item \textbf{Single scattering only.} No multiple-scattering approximation, no
+      ozone layer, no planet curvature, no aerial perspective on the sun disc.
+\item \textbf{Sun transmittance is evaluated at the camera.} The chromatic sun
+      path uses the ray origin rather than the scattering point (which moves
+      along the ray). The error is small while the camera and the visible surface
+      are within one scale height of each other, but a camera at 8\,km looking at
+      ground level will under-redden the in-scatter.
+\item \textbf{Cloud shadow projection is planar per tier.} A cloud and its shadow
+      are related by a straight-line projection at a fixed slab altitude; tall
+      geometry is handled by offsetting the lookup, but the tier structure is
+      still an approximation.
+\item \textbf{No dedicated debug view} for transmittance; validation uses pixel
+      A/B and the CPU model test instead.
+\item \textbf{Changelog not written.} Per \texttt{changelogs/README.md} the
+      release notes are written when a tag is cut; this work is unreleased.
+\end{itemize}
+
+\section{Recommended future improvements}
+\label{sec:future}
+
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Compute-generated cloud shadow map.} A 256$\times$256 R8 world-space
+      map (64\,kB) covering 8\,km around the camera, regenerated each frame from
+      the same cloud field, would replace every \texttt{cloudSunTransmittance}
+      call with a bilinear fetch. That makes 8--16 tap volumetric shafts
+      affordable and softens penumbrae for free.
+\item \textbf{Half-resolution volumetric integration.} If shafts need to react to
+      terrain silhouettes, integrate at half resolution with a depth-aware
+      bilateral upsample, reusing the existing depth buffer.
+\item \textbf{Temporal accumulation.} With a TAA/velocity buffer the quadrature
+      jitter could become temporal and the tap count halved.
+\item \textbf{Multiple scattering.} A cheap octave approximation
+      ($L = L_1 + L_2 + L_3$ with reduced coefficients) would deepen the blue of
+      a clear sky at high sun angles.
+\item \textbf{Fog on volumetric SDF layers.} Fire/smoke/video overlays composited
+      after the atmosphere are currently not fogged; applying the same
+      transmittance in their composite would unify them.
+\end{enumerate}
+
+\end{document}

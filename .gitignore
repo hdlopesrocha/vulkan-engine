@@ -31,7 +31,10 @@
 /videos/extra/*
 !/videos/extra/.gitkeep
 
-# Logs and runtime files
+# Logs and runtime files (captures and machine-readable summaries are
+# per-run artifacts; see README "Agent workflow: logs and captures")
+/logs/**/*.png
+/logs/**/*.csv
 *.log
 *.tmp
 *.cache
@@ -103,3 +106,6 @@ server/web/dist/
 /sounds/.queue.lock
 # Runtime-synthesized alert phrases (sounds/say.sh cache)
 /sounds/.dynamic/
+
+# Python bytecode (scripts/*.py helpers imported by the test scripts)
+__pycache__/

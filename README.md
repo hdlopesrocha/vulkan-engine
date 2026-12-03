@@ -77,10 +77,81 @@ stream. See [docs/agent-api.md](docs/agent-api.md) for the full protocol.
 Debug builds enable Khronos validation and synchronization validation. GPU-assisted validation can be enabled per run:
 
 ```sh
-VULKAN_GPU_ASSISTED=1 make run-debug > logs/run.log 2>&1
+VULKAN_GPU_ASSISTED=1 make run-debug   # output is already teed to logs/run.log
 ```
 
+`make run` / `make run-debug` tee the app's stdout and stderr to
+`logs/run.log`, and `make` / `make -j8 debug` tee the build to
+`logs/build.log`. Never add your own `> logs/... 2>&1`: it duplicates or
+truncates those files. See [Agent workflow: logs and captures](#agent-workflow-logs-and-captures).
+
 ---
+
+## Agent workflow: logs and captures
+
+Agents (and the test scripts) produce a lot of logs and screenshots. They are
+per-run artifacts, not repository content, so they all live in a **git-ignored
+folder** and are never committed. This is the standard behaviour for any
+agent-generated output:
+
+| What | Where | Ignored by |
+|------|-------|-----------|
+| Build output | `logs/build.log` | `*.log` |
+| Run output | `logs/run.log` | `*.log` |
+| Per-feature captures + logs | `logs/<area>/` | `*.log`, `/logs/**/*.png` |
+| Machine-readable result tables | `logs/<area>/summary.csv` | `/logs/**/*.csv` |
+| Report builds | `docs/*.pdf`, `*.aux`, `*.toc` | `*.pdf`, `*.aux`, `*.toc` |
+
+Rules:
+
+- **Never write an image outside a `logs/<area>/` folder.** No new PNGs in the
+  repository root, in `docs/`, or next to sources. (The pre-existing
+  `docs/renderdoc/data/` dataset is committed report *input*, not agent output;
+  it predates this rule.) The ignore rule is exactly `/logs/*/*.png`, so
+  captures must sit **one level deep**: `logs/atmosphere/x.png` is ignored,
+  `logs/atmosphere/deep/x.png` is not.
+- **One folder per feature area** (`logs/atmosphere/`, `logs/stars/`,
+  `logs/displacement/`, ...). Keep the file names stable (`<case>.png`) so a
+  re-run overwrites instead of accumulating.
+- **Keep the log next to the image.** A capture without its `run.log` cannot be
+  explained later; the test scripts write `<case>.log` and `<case>.png` as a
+  pair.
+- **Do not copy captures into `docs/`.** Documentation references them by
+  relative path (`\includegraphics{../logs/atmosphere/report_noon.png}` in a
+  LaTeX report, `![](../logs/stars/night.png)` in Markdown). The rendered PDF is
+  itself a local, ignored build artifact (`*.pdf`), so a fresh clone rebuilds it
+  from sources.
+- **Do not redirect `make` output yourself.** `make -j8 debug` writes
+  `logs/build.log`, and `make run` / `make run-debug` write `logs/run.log`.
+- **Prefer the sanctioned headless exit over killing the app.**
+  `VULKAN_BENCH_EXIT_AFTER=<frames>` renders N ready frames, writes
+  `bin/screenshot.png` (inside the ignored `bin/`) and exits cleanly, so a
+  capture is reproducible; copy that file into `logs/<area>/` afterwards.
+
+A minimal capture loop looks like this (the pattern used by
+`scripts/test_atmosphere.sh` and `scripts/test_sky_stars.sh`):
+
+```sh
+OUT=logs/my-feature
+mkdir -p "$OUT"
+for case in baseline variant; do
+    ( cd bin && rm -f screenshot.png
+      # ./app does not tee; redirect the BINARY, never `make`.
+      env SOME_VULKAN_FLAG=1 VULKAN_HIDE_UI=1 VULKAN_BENCH_EXIT_AFTER=4 \
+          timeout 900 ./app > "../$OUT/$case.log" 2>&1 )
+    grep -qE 'Validation Error|VUID-' "$OUT/$case.log" && { echo "FAIL: $case"; exit 1; }
+    cp bin/screenshot.png "$OUT/$case.png"
+done
+```
+
+Verify the convention held before finishing:
+
+```sh
+# No images staged or untracked outside the ignored capture folders:
+git status --porcelain | grep -E '\.(png|jpe?g)$'    # must print nothing
+# A capture path really is ignored:
+git check-ignore -v logs/atmosphere/report_noon.png
+```
 
 ## Blender Export
 
