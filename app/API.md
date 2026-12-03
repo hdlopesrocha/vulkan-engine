@@ -27,6 +27,14 @@ Owns the background Blender export worker and its progress/status snapshot; copy
 - `void requestCancel()` — sets the cooperative cancel flag.
 - `bool takeStatus(blender_export::Stats& out)` — transfers the finished job's stats to the UI once.
 
+### `ImGuiTheme` (`ImGuiTheme.hpp`)
+
+Applies the editor visual style. `Futuristic` is the project default (dark
+navy shell, cyan accents, sharp corners); `Classic` restores the stock ImGui
+dark style captured from `VulkanApp::initImGui`.
+- `void applyImGuiTheme(Settings::UiTheme theme)` — applies the style immediately to the current ImGui context; no-op without a context.
+- `Settings::UiTheme currentImGuiTheme()` — the last applied theme.
+
 ### `DropletController` (`DropletController.hpp`)
 
 Owns the GPU droplet simulation/renderer and the per-scene SDF collision region; copy-disabled.

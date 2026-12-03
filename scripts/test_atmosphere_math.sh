@@ -3,7 +3,7 @@
 #
 # Compiles tests/atmosphere_math_test.cpp with the same standard/flags the
 # engine uses for its own translation units and runs it. No dependencies
-# beyond g++: the test mirrors shaders/includes/sky/Atmosphere.glsl line by
+# beyond g++: the test mirrors shaders/includes/weather/Atmosphere.glsl line by
 # line, so it can assert NaN/underflow/monotonicity properties that a GPU
 # render pass cannot.
 #

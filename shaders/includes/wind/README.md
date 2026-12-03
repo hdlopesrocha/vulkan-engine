@@ -14,4 +14,4 @@ Shared record layout for the wind-trail system. The particle simulation writes t
 
 - Consumers: [`computation/wind/WindParticles.comp`](../../computation/wind/WindParticles.comp) (writes) and [`renderer/wind/WindTrail.vert`](../../renderer/wind/WindTrail.vert) (reads).
 - `WIND_TRAIL_CAPACITY` must stay in sync with `WindRenderer::kTrailCapacity` in `vulkan/renderer/wind/WindRenderer.hpp` and with `WindParticlesUBO.trail.z`, which repeats it at dispatch time.
-- Timing, spawn range and trail duration live in [`../../ubo/WindParticlesUBO.glsl`](../../ubo/WindParticlesUBO.glsl); the wind field itself is sampled through [`../vegetation/WindField.glsl`](../vegetation/WindField.glsl).
+- Timing, spawn range and trail duration live in [`../../ubo/WindParticlesUBO.glsl`](../../ubo/WindParticlesUBO.glsl); the wind field itself is sampled through [`../weather/WindField.glsl`](../weather/WindField.glsl).

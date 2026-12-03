@@ -1,7 +1,8 @@
 #include "SettingsWidget.hpp"
-#include "AtmosphereSettings.hpp"
-#include "CloudSettings.hpp"
-#include "SkySettings.hpp"
+#include "../app/ImGuiTheme.hpp"
+#include "../weather/AtmosphereSettings.hpp"
+#include "../weather/CloudSettings.hpp"
+#include "../weather/SkySettings.hpp"
 #include "components/ColumnLayout.hpp"
 #include "vulkan/includes/debug/DebugModes.hpp"
 #include <algorithm>
@@ -21,6 +22,7 @@ SettingsWidget::SettingsWidget(Settings& settingsRef,
 
 void SettingsWidget::resetToDefaults() {
     settings.resetToDefaults();
+    app::applyImGuiTheme(settings.uiTheme);
 }
 
 namespace {
@@ -440,11 +442,33 @@ void SettingsWidget::render() {
         }
     });
 
+    // 12: Editor appearance
+    sections.emplace_back([this]() {
+        ImGui::Text("Editor Appearance");
+        ImGuiComponents::ColSeparator();
+        const char* themes[] = { "Classic", "Futuristic" };
+        int theme = static_cast<int>(settings.uiTheme);
+        ImGuiComponents::FieldLabel("UI Theme",
+            "Classic: stock ImGui dark style.\n"
+            "Futuristic: minimal navy/cyan project theme (default).");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::PushID("UI Theme");
+        if (ImGui::Combo("##v", &theme, themes, 2)) {
+            settings.uiTheme = static_cast<Settings::UiTheme>(theme);
+            app::applyImGuiTheme(settings.uiTheme);
+        }
+        ImGui::PopID();
+        ImGuiComponents::TooltipOnHover(
+            "Classic: stock ImGui dark style.\n"
+            "Futuristic: minimal navy/cyan project theme (default).");
+        ImGui::TextDisabled("Applied immediately to every panel.");
+    });
+
     // ---- Packing: best-fit over the last frame's measured section heights.
     static std::vector<float> cachedH;
     static const std::vector<float> estimates = {
         230.0f, 230.0f, 540.0f, 240.0f, 210.0f, 190.0f,
-        0.0f,   0.0f,   180.0f, 210.0f, 300.0f,
+        0.0f,   0.0f,   180.0f, 210.0f, 300.0f, 150.0f,
     };
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
 }

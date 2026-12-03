@@ -213,6 +213,22 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount,
                    "stellated icosahedron");
     }
 
+    // Grass/foliage biome layers receive the weather/season foliage tint in
+    // addition to their authored texture. Mark the two grass sources and the
+    // grass-grass biome seam so SolidSurface can blend the tint by material
+    // weight (the tree foliage uses Grass_001 as well).
+    for (uint32_t index : {3u, 22u}) {
+        if (index < materials.size()) materials[index].kind = MaterialKind::Foliage;
+    }
+    for (const SceneMixerDesc& mixer : sceneMixerDescs()) {
+        if (mixer.target >= materials.size()) continue;
+        const bool primaryGrass = (mixer.primary == 3u || mixer.primary == 22u);
+        const bool secondaryGrass = (mixer.secondary == 3u || mixer.secondary == 22u);
+        if (primaryGrass && secondaryGrass) {
+            materials[mixer.target].kind = MaterialKind::Foliage;
+        }
+    }
+
     // The rock biome seam layers must displace like the rock sources they
     // blend, otherwise the tessellation/bump detail drops out exactly at the
     // biome boundaries. Derive their layer indices from the mixer table so a

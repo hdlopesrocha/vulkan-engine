@@ -22,7 +22,7 @@
 layout(local_size_x = 64) in;
 
 #include "../../includes/noise/Perlin.glsl"
-#include "../../includes/vegetation/WindField.glsl"
+#include "../../includes/weather/WindField.glsl"
 #include "../../includes/wind/WindParticle.glsl"
 #include "../../ubo/WindParticlesUBO.glsl"
 

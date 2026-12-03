@@ -1,9 +1,10 @@
 
 #include "../../types/WaterParamsNamed.glsl"
-#include "../sky/SkyView.glsl"
+#include "../weather/SkyView.glsl"
 #include "../noise/Perlin.glsl"
-#include "../sky/Clouds.glsl"
+#include "../weather/Clouds.glsl"
 #include "../weather/Snow.glsl"
+#include "../weather/Foliage.glsl"
 #include "../TextureMapping.glsl"
 // Snow coverage computed by the raymarch hit (base-normal driven). The raster
 // path leaves this at -1 and computes it from the geometry normal below.
@@ -170,6 +171,19 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // at 1). It only affects the ambient term through the material AO gate
     // below, exactly like the texture channel.
     ambientOcclusion *= clamp(fragSdfAO, 0.0, 1.0);
+
+    // ── Seasonal foliage tint (weather) ──
+    // Only Foliage-kind materials (grass biome layers/tree leaves) receive the
+    // season colour; rock/soil/snow keep their authored albedo.
+    {
+        float foliageWeight =
+            (matA.kind == 3 ? w.x : 0.0) +
+            (matB.kind == 3 ? w.y : 0.0) +
+            (matC.kind == 3 ? w.z : 0.0);
+        if (foliageWeight > 0.0) {
+            albedoColor = applyFoliageTint(albedoColor, foliageWeight);
+        }
+    }
 
     // ── Dynamic snow layer ──
     // The raymarch already evaluated the exact snow coverage from the base

@@ -13,15 +13,17 @@ class CloudWidget;
 class AtmosphereWidget;
 class WaterWidget;
 class WindWidget;
+class WindParticlesWidget;
 class WaterRenderer;
 class VegetationRenderer;
 class Settings;
 
 // Single weather editor: one window with tabs for the look presets/season,
-// the light, sky, stars (Milky Way + moon), clouds, atmosphere, water, wind
-// and snow. Tab content lives in WeatherTabs.cpp; the shared Light/Sky/Clouds/
-// Atmosphere/Water/Wind panels are composed here so their standalone windows
-// never need to be registered.
+// the light, sky, stars (Milky Way + moon), clouds, atmosphere, water, wind,
+// wind trails and snow. Tab content lives in WeatherTabs.cpp; the shared
+// Light/Sky/Clouds/Atmosphere/Water/Wind/WindParticles components
+// (weather/components/) are composed here so their standalone windows never
+// need to be registered.
 class WeatherWidget : public Widget {
 public:
     WeatherWidget(weather::WeatherSystem& weather,
@@ -46,6 +48,7 @@ private:
     std::unique_ptr<AtmosphereWidget> atmosphereWidget;
     std::unique_ptr<WaterWidget> waterWidget;
     std::unique_ptr<WindWidget> windWidget;
+    std::unique_ptr<WindParticlesWidget> windParticlesWidget;
 
     // Season/Snow palette edits preview on the live scene unless disabled.
     bool livePreview = true;

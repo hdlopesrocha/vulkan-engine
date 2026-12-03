@@ -24,9 +24,9 @@ struct MaterialNamed {
     float roughnessFactor;
     float aoFactor;
     bool useAO;
-    // Material kind (0 = texture, 1 = video, 2 = water), texture layer/slot
-    // (-1 = the material's own layer) and blend mode (0 = normal, 1..19 =
-    // shader blend modes). The coordinate technique is per vertex
+    // Material kind (0 = texture, 1 = video, 2 = water, 3 = foliage), texture
+    // layer/slot (-1 = the material's own layer) and blend mode (0 = normal,
+    // 1..19 = shader blend modes). The coordinate technique is per vertex
     // (Vertex::textureType).
     int kind;
     int textureIndex;

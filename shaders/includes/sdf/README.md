@@ -22,5 +22,5 @@ Generic SDF framework shared by the SDF raymarcher, the procedural cloud shader 
 
 - Primitives never transform points themselves: `SdfModel` maps world to local and the evaluator passes local coordinates down; `SdfInstance` carries position, euler rotation and scale.
 - Operator, primitive, deform and material ids come from [`../../types/SdfOpType.glsl`](../../types/SdfOpType.glsl), [`SdfPrimitiveType.glsl`](../../types/SdfPrimitiveType.glsl), [`SdfDeformFlags.glsl`](../../types/SdfDeformFlags.glsl) and [`SdfMaterialType.glsl`](../../types/SdfMaterialType.glsl).
-- Consumers: [`renderer/sdf/SdfRenderer.frag`](../../renderer/sdf/SdfRenderer.frag), [`includes/sky/Clouds.glsl`](../sky/Clouds.glsl) and [`includes/brush/BrushSdf.glsl`](../brush/BrushSdf.glsl).
+- Consumers: [`renderer/sdf/SdfRenderer.frag`](../../renderer/sdf/SdfRenderer.frag), [`includes/weather/Clouds.glsl`](../weather/Clouds.glsl) and [`includes/brush/BrushSdf.glsl`](../brush/BrushSdf.glsl).
 - Descriptor layout for the generic renderer is declared by its own shaders: set 0 camera UBO, set 1 scene SSBOs, params UBO, scene depth and the smoke block.

@@ -20,6 +20,6 @@ Renders the bladed-grass layer through paired depth and colour passes, and the f
 ## Notes
 
 - The blade colour and depth pipelines share `VegetationRenderer.vert`; the impostor colour and depth passes use the separate `VegetationRendererImpostor.vert` and `VegetationRendererImpostorDepth.vert`. The colour pipelines test `LESS_OR_EQUAL` against the prepass depth and do not write depth.
-- Wind, blade palette and tilt code live in [`WindField.glsl`](../../includes/vegetation/WindField.glsl), [`BladeGrass.glsl`](../../includes/vegetation/BladeGrass.glsl), [`GrassShading.glsl`](../../includes/vegetation/GrassShading.glsl), [`ImpostorViews.glsl`](../../includes/vegetation/ImpostorViews.glsl) and [`NormalTilt.glsl`](../../includes/vegetation/NormalTilt.glsl).
+- Wind, blade palette and tilt code live in [`weather/WindField.glsl`](../../includes/weather/WindField.glsl), [`BladeGrass.glsl`](../../includes/vegetation/BladeGrass.glsl), [`GrassShading.glsl`](../../includes/vegetation/GrassShading.glsl), [`ImpostorViews.glsl`](../../includes/vegetation/ImpostorViews.glsl) and [`NormalTilt.glsl`](../../includes/vegetation/NormalTilt.glsl).
 - `ImpostorCapture.vert` is not a source file: the Makefile builds it from `VegetationRenderer.vert` with `-DVEG_CAPTURE=1`.
 - CPU owners: [`VegetationRenderer`](../../../vulkan/renderer/vegetation/VegetationRenderer.hpp) and [`ImpostorCapture`](../../../vulkan/renderer/vegetation/ImpostorCapture.hpp).

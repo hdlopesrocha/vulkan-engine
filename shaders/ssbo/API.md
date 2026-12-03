@@ -107,5 +107,5 @@ Decoded field names and booleans are in `MaterialNamed` ([`../types/API.md`](../
 - `Material` and `WaterParams` must not change without updating the CPU header, the decoder and the C++ `static_assert` offset/size checks. The arrays are read-only in shaders.
 - `Material` stays at a 256 B/16-float stride and `WaterParams` at a 672 B/42-vec4 stride; packing fields tighter would break the std430 array stride.
 - `DrawCmd` must keep the exact `VkDrawIndexedIndirectCommand` layout; the indirect cull pass and every indirect draw stream share this one 20 B record.
-- `MaterialKind` is 0 texture, 1 video, 2 water; `MaterialBlendMode` indices are 0 normal and 1..19 for the shader blend modes in [`../includes/BlendModes.glsl`](../includes/BlendModes.glsl).
+- `MaterialKind` is 0 texture, 1 video, 2 water, 3 foliage; `MaterialBlendMode` indices are 0 normal and 1..19 for the shader blend modes in [`../includes/BlendModes.glsl`](../includes/BlendModes.glsl).
 - Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../includes/API.md`](../includes/API.md).

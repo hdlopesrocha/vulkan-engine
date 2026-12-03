@@ -3,8 +3,8 @@
 #include <cstdio>
 #include <imgui.h>
 #include <string>
-#include "components/ImGuiHelpers.hpp"
-#include "../types/Settings.hpp"
+#include "../../components/ImGuiHelpers.hpp"
+#include "../../../types/Settings.hpp"
 
 WindWidget::WindWidget(VegetationRenderer* vegetationRenderer_, Settings* settings_)
     : Widget("Vegetation Wind", u8"\uf72e"), vegetationRenderer(vegetationRenderer_), settings(settings_) {

@@ -4,7 +4,7 @@
 
 #include <glm/glm.hpp>
 
-// Canonical scene UBO (std140, 320 B). Single definition shared with the GLSL
+// Canonical scene UBO (std140, 336 B). Single definition shared with the GLSL
 // twin shaders/ubo/UniformObject.glsl — same names, fields and offsets;
 // uploaded verbatim (memcpy) by MyApp/ImpostorCapture.
 // Matrices and position/light/colour vectors keep their conceptual grouping;
@@ -77,8 +77,14 @@ struct alignas(16) UniformObject {
     float diffuseGIDistance = 128.0f;     // offset 296  max bounce-ray length (m)
     float diffuseGIIntensity = 1.0f;      // offset 300  bounce light multiplier
     uint32_t diffuseGISteps = 48u;        // offset 304  steps per bounce ray
+    // Seasonal foliage tint (weather/). Applied by the shared Foliage.glsl to
+    // grass blades, grass/foliage material-kind surfaces and tree impostors.
+    // The target colour replaces the albedo hue by `strength`; 0 leaves the
+    // authored vegetation colour untouched.
+    alignas(16) glm::vec3 foliageTint{1.0f}; // offset 320
+    float foliageTintStrength = 0.0f;        // offset 332
 };
-static_assert(sizeof(UniformObject) == 320, "UniformObject must be 320 bytes (std140)");
+static_assert(sizeof(UniformObject) == 336, "UniformObject must be 336 bytes (std140)");
 static_assert(offsetof(UniformObject, viewProjection) == 0, "viewProjection offset");
 static_assert(offsetof(UniformObject, invViewProjection) == 64, "invViewProjection offset");
 static_assert(offsetof(UniformObject, viewPosition) == 128, "viewPosition offset");
@@ -117,3 +123,5 @@ static_assert(offsetof(UniformObject, diffuseGISamples) == 292, "diffuseGISample
 static_assert(offsetof(UniformObject, diffuseGIDistance) == 296, "diffuseGIDistance offset");
 static_assert(offsetof(UniformObject, diffuseGIIntensity) == 300, "diffuseGIIntensity offset");
 static_assert(offsetof(UniformObject, diffuseGISteps) == 304, "diffuseGISteps offset");
+static_assert(offsetof(UniformObject, foliageTint) == 320, "foliageTint offset");
+static_assert(offsetof(UniformObject, foliageTintStrength) == 332, "foliageTintStrength offset");

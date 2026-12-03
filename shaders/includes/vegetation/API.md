@@ -1,36 +1,22 @@
 # `shaders/includes/vegetation/` API
 
-Bladed-grass and impostor helpers: the shared wind-field sampling contract, blade placement/palette, grass shading, impostor view selection and the shared impostor placement block.
+Bladed-grass and impostor helpers: blade placement/palette, grass shading, impostor view selection and the shared impostor placement block. The wind-field sampling contract now lives in [`../weather/WindField.glsl`](../weather/WindField.glsl).
 
 ## Entry points / bindings
 
-No stage entry point. `WindField.glsl` declares the shared wind block:
-
-```glsl
-layout(set = 0, binding = 27) uniform WindFieldBlock {
-    WindField windField;
-};
-```
+No stage entry point. The shared wind block (set 0 binding 27) is declared by [`../weather/WindField.glsl`](../weather/WindField.glsl); include that file for `windSVF()`.
 
 `WindParamsUBO` (`windParams`) is bound separately at set 2 binding 0 by the vegetation/impostor shaders; it is not declared in this folder.
 
 Include order:
 
-- `Perlin.glsl` before `WindField.glsl` (`perlinNoise3D`).
+- `Perlin.glsl` before `VegetationCommon.glsl` (`perlin2d`).
 - `NormalTilt.glsl` is dependency-free.
 - `VegetationCommon.glsl` includes `NormalTilt.glsl` and requires `perlin2d()` plus `windParams` first.
-- `GrassShading.glsl` requires `SceneBindings.glsl` (`ubo`), `SkyView.glsl` (`sky`) and `Clouds.glsl` (`cloudShadowAt`) first.
+- `GrassShading.glsl` requires `SceneBindings.glsl` (`ubo`), `weather/SkyView.glsl` (`sky`) and `weather/Clouds.glsl` (`cloudShadowAt`) first.
 - `BladeGrass.glsl` requires nothing.
 
 ## Functions
-
-### Wind field (`WindField.glsl`)
-
-- `vec3 windFbm3(vec3 p, float time)` — raw vector-valued fBm velocity; `|v| ≤ 1`.
-- `vec3 windAmbient(vec3 p, float time)` — fBm gust velocity in m/s.
-- `vec2 windTornadoCenter(WindTornado t, float time)` — world XZ funnel center including wander/drift.
-- `vec3 tornadoVelocity(WindTornado t, vec3 p, float time)` — one Rankine funnel's velocity.
-- `vec3 windSVF(vec3 p, float time)` — ambient + all active tornadoes, the shared space-velocity field.
 
 ### Vegetation (`VegetationCommon.glsl`)
 
@@ -69,8 +55,6 @@ No function. It is a code block with a fixed inclusion contract:
 
 | Type | Definition | Contract |
 |------|------------|----------|
-| `WindTornado` | `vec4 a` baseX/baseZ/groundY/radius; `vec4 b` height/strength/direction/phase; `vec4 c` delta_time/active/wander radius/wander speed; `vec4 d` driftVelX/driftVelZ/swing amplitude/swing frequency | From [`../../ubo/WindField.glsl`](../../ubo/WindField.glsl); std140, 64 B stride. |
-| `WindField` | `ambientA`, `ambientB`, `ambientC`, `tornadoes[4]`, `counts` | Canonical block at set 0 binding 27; 320 B. |
 | `BLADE_COUNT` | `12` | Blades per tuft (36 vertices / 12 triangles); must match `RendererUtils::kBladeCount`. |
 | `kGrassAmbient` | `0.32` | Grass ambient gain. |
 | `kGrassSpecular` | `0.06` | Grass specular gain. |
@@ -79,9 +63,8 @@ No function. It is a code block with a fixed inclusion contract:
 
 ## Contracts
 
-- The wind field is a pure function of position and the caller's clock; there is no authored direction. Vegetation, sky/clouds, SDF smoke, water and the wind passes must sample `windSVF()` rather than inventing a wind vector.
-- `windFbm3()` clamps frequencies and octave count (`WIND_FBM_MAX_OCTAVES`); keep the caller's octaves within the compile-time bound.
+- The shared wind block and `windSVF()` live in [`../weather/WindField.glsl`](../weather/WindField.glsl); vegetation, clouds, SDF smoke, water and the wind passes sample that one field rather than inventing a wind vector.
 - `bladeHash()` must depend only on the blade index: impostor capture bakes the canonical tuft, so any instance-position dependence would make the impostor differ from the blades.
 - `ImpostorViews.glsl` and `ImpostorPlacement.glsl` carry bit-identical contracts: the same inputs must produce the same layer/position as the inline code they replaced.
 - `GrassShading.grassShade()` must produce the same brightness for blades and captured tufts; do not add height-dependent terms.
-- Related API: [`../API.md`](../API.md), [`../../ubo/API.md`](../../ubo/API.md), [`../sky/API.md`](../sky/API.md), [`../noise/API.md`](../noise/API.md), [`../../../docs/foliage_variations.md`](../../../docs/foliage_variations.md).
+- Related API: [`../API.md`](../API.md), [`../../ubo/API.md`](../../ubo/API.md), [`../weather/API.md`](../weather/API.md), [`../noise/API.md`](../noise/API.md), [`../../../docs/foliage_variations.md`](../../../docs/foliage_variations.md).

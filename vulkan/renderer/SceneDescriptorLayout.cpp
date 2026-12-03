@@ -122,7 +122,7 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
     ssrDepthBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
     // binding 27: shared wind-field UBO (ambient + up to 4 tornadoes, packed
-    // by VegetationRenderer). Read via shaders/includes/vegetation/WindField.glsl by
+    // by VegetationRenderer). Read via shaders/includes/weather/WindField.glsl by
     // every consumer (vegetation vertex, fire, SDF, volumetric clouds) so all
     // sample the identical field. Appended after 26: binding 11 stays intentionally
     // absent (legacy 360 cubemap; load-bearing hole — descriptor-buffer
@@ -153,7 +153,7 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
         | VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
 
     // binding 29: equirectangular all-sky photograph (Milky Way + real stars)
-    // sampled by the sky shaders (shaders/includes/sky/CelestialSphere.glsl).
+    // sampled by the sky shaders (shaders/includes/weather/CelestialSphere.glsl).
     // Loaded by SkyRenderer; a 1x1 black fallback keeps the binding valid when
     // the asset is missing (starMapEnabled then selects the procedural field).
     VkDescriptorSetLayoutBinding starMapBinding{};

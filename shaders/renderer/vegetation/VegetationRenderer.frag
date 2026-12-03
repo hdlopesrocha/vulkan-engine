@@ -17,9 +17,9 @@ layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 
 #include "../../includes/SceneBindings.glsl"
 #include "../../includes/DebugModes.glsl"
-#include "../../includes/sky/SkyView.glsl"
+#include "../../includes/weather/SkyView.glsl"
 #include "../../includes/noise/Perlin.glsl"
-#include "../../includes/sky/Clouds.glsl"
+#include "../../includes/weather/Clouds.glsl"
 #include "../../includes/vegetation/BladeGrass.glsl"
 
 // Legacy billboard texture set (set=1) is retained in the pipeline layout for

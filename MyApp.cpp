@@ -56,8 +56,8 @@
 #include "utils/SceneMaterialTable.hpp"
 #include "utils/RemoteScene.hpp"
 #include "widgets/SettingsWidget.hpp"
-#include "widgets/SkySettings.hpp"
-#include "widgets/CloudSettings.hpp"
+#include "weather/CloudSettings.hpp"
+#include "weather/SkySettings.hpp"
 #include "weather/WeatherSystem.hpp"
 #include "widgets/weather/WeatherWidget.hpp"
 #include "widgets/PhysicsWidget.hpp"
@@ -75,7 +75,6 @@
 #include "widgets/GamepadWidget.hpp"
 #include "widgets/VulkanResourcesManagerWidget.hpp"
 #include "widgets/QueueTimelineWidget.hpp"
-#include "widgets/WindParticlesWidget.hpp"
 #include "widgets/RaymarchWidget.hpp"
 #include "widgets/GrassWidget.hpp"
 #include "widgets/StatsOverlay.hpp"
@@ -98,6 +97,7 @@
 #include "app/BlenderExportController.hpp"
 #include "app/DropletController.hpp"
 #include "app/GpuProfiler.hpp"
+#include "app/ImGuiTheme.hpp"
 #include "scene/SceneDebugOverlayController.hpp"
 #include "scene/SceneManager.hpp"
 #include "scene/SceneWindowLayout.hpp"
@@ -462,9 +462,6 @@ public:
     std::shared_ptr<GamepadWidget> gamepadWidget;
     std::shared_ptr<VulkanResourcesManagerWidget> vulkanResourcesManagerWidget;
     std::shared_ptr<QueueTimelineWidget> queueTimelineWidget;
-    // Wind-trail particle visualization editor (WindRenderer): trail duration/
-    // color/width + the shared wind parameters.
-    std::shared_ptr<WindParticlesWidget> windParticlesWidget;
     // Generic SDF volumes UI (SDF fire is always on; anchors stream in
     // from lava chunks, so no CPU scene mirror lives here). The ray
     // marching widget covers the generic traversal plus the fire and
@@ -1113,6 +1110,10 @@ public:
             bootStart_ = setupDiagLast_;
             applySetupEnvOverrides();
             setupDiagStep("environment overrides");
+            // ImGui is already initialised by VulkanApp; apply the project
+            // default (futuristic) as early as possible so the boot panel uses
+            // the same style as the full editor.
+            app::applyImGuiTheme(settings.uiTheme);
             advanceBoot();
             return false;
         }
@@ -1988,9 +1989,8 @@ public:
         weatherTargets.atmosphere = &sceneRenderer->getAtmosphereSettings();
         weatherTargets.water = &waterParams;
         if (sceneRenderer->vegetationRenderer) {
-            auto& wind = sceneRenderer->vegetationRenderer->getWindSettings();
-            weatherTargets.windAmplitude = &wind.fbmAmplitude;
-            weatherTargets.windSpeed = &wind.speed;
+            weatherTargets.wind =
+                &sceneRenderer->vegetationRenderer->getWindSettings();
         }
         // Water layer params live on the app; the renderer only mirrors them.
         weatherTargets.onWaterChanged = [this]() {
@@ -2050,8 +2050,6 @@ public:
         vulkanResourcesManagerWidget->updateWithApp(this);
         queueTimelineWidget = std::make_shared<QueueTimelineWidget>(this);
         queueTimelineWidget->updateWithApp(this);
-        windParticlesWidget = std::make_shared<WindParticlesWidget>(
-            &settings, sceneRenderer->vegetationRenderer.get());
         raymarchWidget = std::make_shared<RaymarchWidget>(
             sceneRenderer->sdfRenderer.get(), &camera,
             sceneRenderer->vegetationRenderer.get(), &settings);
@@ -2108,7 +2106,6 @@ public:
         widgetManager.addWidget(renderTargetsWidget);
         widgetManager.addWidget(vulkanResourcesManagerWidget);
         widgetManager.addWidget(queueTimelineWidget);
-        widgetManager.addWidget(windParticlesWidget);
         widgetManager.addWidget(raymarchWidget);
         widgetManager.addWidget(grassWidget);
         widgetManager.addWidget(testSceneWidget);
@@ -2893,6 +2890,10 @@ public:
         // Sun colour * intensity drives every lit surface (and the sky disc);
         // the WeatherSystem authors both, the Light tab edits them directly.
         uboStatic.lightColor = light.getColor() * light.getIntensity();
+        // Seasonal foliage target shared by grass, solid foliage materials and
+        // tree impostors (weather/Foliage.glsl).
+        uboStatic.foliageTint = weatherSystem.foliageTint();
+        uboStatic.foliageTintStrength = weatherSystem.foliageTintStrength();
         // Canonical scene UBO fields (see vulkan/ubo/UniformObject.hpp)
         uboStatic.debugMode = settings.debugMode;
         uboStatic.roughnessEnabled = settings.roughnessEnabled ? 1u : 0u;

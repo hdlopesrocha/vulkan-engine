@@ -21,4 +21,4 @@ Shared GLSL value types: the canonical SDF scene structs, smoke/bullet state, wa
 - Every canonical header documents its byte offsets and names the CPU twin; the C++ side verifies the layout with `static_assert`. Examples: `SdfInstance` 96 B, `SdfContainer` 48 B, `SdfDefinition` 48 B, `SdfGridCell` 8 B, `SmokeFragBullet` 656 B.
 - The `*Named` views are built once at the point where the packed value is obtained and passed by value; the compiler keeps them in registers and drops unread fields, so the SSBO layout is untouched.
 - Primitive and operation ids are stable: retired values (for example the old rock primitive) stay as gaps so the remaining ids do not shift.
-- Consumers: [`shaders/renderer/sdf/`](../renderer/sdf/), [`includes/sdf/`](../includes/sdf/), [`includes/water/`](../includes/water/) and the debug renderers.
+- Consumers: [`shaders/renderer/sdf/`](../renderer/sdf/), [`includes/sdf/`](../includes/sdf/), [`includes/weather/`](../includes/weather/) and the debug renderers.

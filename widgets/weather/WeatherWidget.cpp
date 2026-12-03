@@ -1,11 +1,12 @@
 #include "WeatherWidget.hpp"
 
-#include "../LightWidget.hpp"
-#include "../SkyWidget.hpp"
-#include "../CloudWidget.hpp"
-#include "../AtmosphereWidget.hpp"
-#include "../WaterWidget.hpp"
-#include "../WindWidget.hpp"
+#include "components/LightWidget.hpp"
+#include "components/SkyWidget.hpp"
+#include "components/CloudWidget.hpp"
+#include "components/AtmosphereWidget.hpp"
+#include "components/WaterWidget.hpp"
+#include "components/WindWidget.hpp"
+#include "components/WindParticlesWidget.hpp"
 #include "../components/ColumnLayout.hpp"
 #include "../components/ImGuiHelpers.hpp"
 
@@ -25,6 +26,8 @@ WeatherWidget::WeatherWidget(weather::WeatherSystem& weatherSystem,
     atmosphereWidget = std::make_unique<AtmosphereWidget>(atmosphere);
     waterWidget = std::make_unique<WaterWidget>(waterRenderer, waterParams);
     windWidget = std::make_unique<WindWidget>(vegetationRenderer, settings);
+    windParticlesWidget =
+        std::make_unique<WindParticlesWidget>(settings, vegetationRenderer);
 }
 
 WeatherWidget::~WeatherWidget() = default;
@@ -34,9 +37,9 @@ void WeatherWidget::render() {
                                                  ImVec2(1360.0f, 760.0f));
     if (!wg.visible()) return;
 
-    weather_ui::Context ctx{weather,       *lightWidget, *skyWidget,
-                            *cloudWidget,  *atmosphereWidget,
-                            *waterWidget,  *windWidget,   livePreview};
+    weather_ui::Context ctx{weather,      *lightWidget,         *skyWidget,
+                            *cloudWidget, *atmosphereWidget,   *waterWidget,
+                            *windWidget,  *windParticlesWidget, livePreview};
 
     if (ImGui::BeginTabBar("##WeatherTabs", ImGuiTabBarFlags_Reorderable)) {
         if (ImGui::BeginTabItem("Weather")) {
@@ -77,6 +80,10 @@ void WeatherWidget::render() {
         }
         if (ImGui::BeginTabItem("Wind")) {
             weather_ui::drawWindTab(ctx);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Wind Trails")) {
+            weather_ui::drawWindParticlesTab(ctx);
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

@@ -6,11 +6,11 @@ layout(location = VARY_POSWORLD) in vec3 fragPosWorld;
 layout(location = VARY_NORMAL) in vec3 fragNormal;
 
 #include "../../includes/SceneBindings.glsl"
-#include "../../includes/sky/SkyView.glsl"
+#include "../../includes/weather/SkyView.glsl"
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/DebugModes.glsl"
-#include "../../includes/sky/Clouds.glsl"
-#include "../../includes/sky/CelestialSphere.glsl"
+#include "../../includes/weather/Clouds.glsl"
+#include "../../includes/weather/CelestialSphere.glsl"
 
 layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 
@@ -58,7 +58,7 @@ void main() {
     // Blend final color between night and day based on dayFactor
     vec3 baseColor = mix(nightColor * (1.0 - nightIntensity), dayColor, dayFactor);
 
-    // Star field: a direction-space lattice (includes/sky/Stars.glsl), so the
+    // Star field: a direction-space lattice (includes/weather/Stars.glsl), so the
     // pattern is anchored to the celestial sphere instead of the far-plane
     // world position. The old world-position hash re-rolled every pixel on
     // camera rotation and streaked at the horizon.

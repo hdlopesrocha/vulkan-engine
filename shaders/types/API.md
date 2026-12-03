@@ -70,4 +70,4 @@ None. This folder defines types and enum constants only; the decoders (`material
 - Primitive and operation ids are append-only/stable; retired ids remain gaps.
 - `SdfModel` maps local SDF space to world (`translate * rotate * scale`); primitives never transform points themselves. Rotation is intrinsic XYZ (`sdfEulerMat`).
 - `SmokeFragBullet` owns the only declaration of the smoke state block (set 1 binding 8) when included by the SDF renderer.
-- Related API: [`../ubo/API.md`](../ubo/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`../includes/sdf/API.md`](../includes/sdf/API.md), [`../includes/water/API.md`](../includes/water/API.md). Design notes: [`../../docs/`](../../docs/).
+- Related API: [`../ubo/API.md`](../ubo/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`../includes/sdf/API.md`](../includes/sdf/API.md), [`../includes/weather/API.md`](../includes/weather/API.md). Design notes: [`../../docs/`](../../docs/).

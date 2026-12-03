@@ -8,13 +8,13 @@ Canonical std140 uniform-block structs. Each file mirrors one CPU struct in [`vu
 
 | File / folder | Purpose |
 |---------------|---------|
-| `UniformObject.glsl` | Shared scene UBO (320 B): view/projection matrices, camera and light, triplanar and normal-mapping settings, debug mode, tessellation distance/factor, brushes and raymarch screen epsilon. |
+| `UniformObject.glsl` | Shared scene UBO (336 B): view/projection matrices, camera and light, triplanar and normal-mapping settings, debug mode, tessellation distance/factor, brushes, raymarch screen epsilon and the seasonal foliage tint. |
 | `SkyUniform.glsl` | Sky, volumetric-cloud, atmosphere, celestial and dynamic-snow UBO (496 B, set 0 binding 6): horizon/zenith/night colours, star and sun flare, cloud coverage/density/wind per tier, cloud tint, moon/orbit fields, lunar-map enable, snow temperature/height/slope fields and raymarch step counts. |
 | `SdfParamsUBO.glsl` | Global raymarch/debug parameters (80 B): time, step limits, epsilon, render mode, debug flags, water depth, screen size, impostor distances and SDF LoD bounds. |
 | `CaptureUBO.glsl` | Impostor capture camera block (112 B): view-projection, eye position, light direction and colour; used by `ImpostorCapture.frag`. |
 | `WaterUBO.glsl` | Water composite/frame block (176 B): matrices, view position, brush alpha/mode, screen size, blur toggle and vegetation scale; used by `PostProcessRenderer.frag`. |
 | `WaterRenderUBO.glsl` | Water render flags (32 B, set 0 binding 10): time, refraction/reflection/blur allowed and whether the solid depth is current. |
-| `WindField.glsl` | std140 member mirroring `WindField.hpp` (320 B): three ambient parameter vectors, four Rankine tornadoes and counts; embedded in the binding-27 block by `includes/vegetation/WindField.glsl`. |
+| `WindField.glsl` | std140 member mirroring `WindField.hpp` (320 B): three ambient parameter vectors, four Rankine tornadoes and counts; embedded in the binding-27 block by `includes/weather/WindField.glsl`. |
 | `WindParamsUBO.glsl` | Vegetation/impostor wind block (80 B): strength, frequencies, gust, skew, stiffness, flutter, density LOD and camera position. |
 | `WindParticlesUBO.glsl` | Wind-trail block (224 B): view/inverse view-projection, timing, trail duration/interval, colour, spawn range and camera. |
 | `WindRaymarchUBO.glsl` | Wind isosurface block (112 B): inverse view-projection, target speed/max distance/steps/opacity, viewport and camera position. |

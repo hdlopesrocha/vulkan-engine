@@ -14,7 +14,7 @@ No stage entry points or functions. Each file declares one struct; the block dec
 | `WaterUBO` | `WaterFrameBlock`, set 0 binding 5 | [`../renderer/post/PostProcessRenderer.frag`](../renderer/post/PostProcessRenderer.frag) as `ubo` |
 | `SdfParamsUBO` | `SdfParamsBlock`, set 1 binding 6 | [`../renderer/sdf/SdfRenderer.frag`](../renderer/sdf/SdfRenderer.frag) |
 | `CaptureUBO` | `CaptureUBOBlock`, set 0 binding 0 | [`../renderer/vegetation/ImpostorCapture.frag`](../renderer/vegetation/ImpostorCapture.frag) as `ubo`; consumed through a dynamic-offset descriptor |
-| `WindField` | `WindFieldBlock` member at set 0 binding 27 | [`../includes/vegetation/WindField.glsl`](../includes/vegetation/WindField.glsl) as `windField` |
+| `WindField` | `WindFieldBlock` member at set 0 binding 27 | [`../includes/weather/WindField.glsl`](../includes/weather/WindField.glsl) as `windField` |
 | `WindParamsUBO` | set 2 binding 0 | vegetation shaders, as `windParams` |
 | `WindParticlesUBO` | `WindParticlesBlock`, set 0 binding 0 | wind particle/trail shaders, as `wp` |
 | `WindRaymarchUBO` | `WindRaymarchBlock`, set 0 binding 0 | [`../renderer/wind/WindRaymarchRenderer.frag`](../renderer/wind/WindRaymarchRenderer.frag) as `wr` |
@@ -27,7 +27,7 @@ None.
 
 ## Types
 
-### `UniformObject` — 320 B, CPU twin `vulkan/ubo/UniformObject.hpp`
+### `UniformObject` — 336 B, CPU twin `vulkan/ubo/UniformObject.hpp`
 
 | Field (offset) | | |
 |---|---|---|
@@ -44,6 +44,7 @@ None.
 | `uint shadowMaxSteps` (276) | `uint reflectionsEnabled` (280) | `uint refractionsEnabled` (284) |
 | `uint diffuseGIEnabled` (288) | `uint diffuseGISamples` (292) | `float diffuseGIDistance` (296) |
 | `float diffuseGIIntensity` (300) | `uint diffuseGISteps` (304) | |
+| `vec3 foliageTint` (320) | `float foliageTintStrength` (332) | |
 
 Flags are `uint` compared with `== 0u` / `!= 0u`; `debugMode` is `int`.
 

@@ -5,7 +5,7 @@
 #include "../../includes/Locations.glsl"
 #include "../../includes/BlendModes.glsl"
 #include "../../includes/noise/Perlin.glsl"
-#include "../../includes/vegetation/WindField.glsl"
+#include "../../includes/weather/WindField.glsl"
 #include "../../ubo/SkyUniform.glsl"
 
 // Wind debug clock (mainTime, seconds) + the atmosphere inputs that the
@@ -76,13 +76,13 @@ layout(std140, set = 0, binding = 21) uniform AtmosphereBlock {
     SkyUniform sky;
 };
 
-#include "../../includes/sky/Atmosphere.glsl"
+#include "../../includes/weather/Atmosphere.glsl"
 // Cloud sun transmittance (the same function terrain/vegetation use) for the
 // fog in-scatter quadrature. Pulls the shared SDF/Perlin/WindField framework;
 // binding 27 (wind field) is already part of this layout. The scene-UBO-based
 // cloudShadowAt() wrapper is compiled out (this pass has no UniformObject).
 #define CLOUDS_NO_SCENE_UBO
-#include "../../includes/sky/Clouds.glsl"
+#include "../../includes/weather/Clouds.glsl"
 
 layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 

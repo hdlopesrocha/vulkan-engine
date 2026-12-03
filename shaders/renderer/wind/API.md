@@ -15,7 +15,7 @@ Wind visualization interface: speed-coloured trail ribbons generated from the pa
 - `WindParticlesUBO` (224 B): `viewProjection`, `invViewProjection`, `timing` (x = wind clock, y = dt, z = particle count, w = spawn seed), `trail` (x = duration, y = sample interval, z = ring capacity, w = width px), `style` (x = speed for full red, y = peak opacity), `spawn` (x = spawn near, y = spawn far, z = viewport width, w = height), `cameraPosition`, `extra` (x = frustum margin, y = fade-in time, z = wind-enabled flag). Canonical layout: [`../../ubo/WindParticlesUBO.glsl`](../../ubo/WindParticlesUBO.glsl).
 - Wind particle/trail type: [`../../includes/wind/WindParticle.glsl`](../../includes/wind/WindParticle.glsl) (`WindParticle` std430 48 B; `WIND_TRAIL_CAPACITY = 192`).
 - `WindRaymarchUBO` (112 B): `invViewProjection`, `surface` (x = target speed m/s, y = max distance m, z = steps, w = opacity), `viewport` (x = width px, y = height px, z = wind clock, w = unused), `cameraPosition`. Canonical layout: [`../../ubo/WindRaymarchUBO.glsl`](../../ubo/WindRaymarchUBO.glsl).
-- Shared field block (set 0 binding 27) and sampling helpers: [`../../includes/vegetation/WindField.glsl`](../../includes/vegetation/WindField.glsl); `Perlin.glsl` is included first by the raymarch stage.
+- Shared field block (set 0 binding 27) and sampling helpers: [`../../includes/weather/WindField.glsl`](../../includes/weather/WindField.glsl); `Perlin.glsl` is included first by the raymarch stage.
 - No push constants in this folder.
 
 ## Contracts

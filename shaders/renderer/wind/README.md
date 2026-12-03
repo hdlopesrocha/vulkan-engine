@@ -16,5 +16,5 @@ Two wind visualizations over the shared 3D fBm wind field: speed-coloured trail 
 
 - `WindTrail.vert` reads the particle buffer and trail ring written by `shaders/computation/wind/WindParticles.comp`, plus [`WindParticle.glsl`](../../includes/wind/WindParticle.glsl); the trails are blended over the composited frame with depth test and depth write disabled.
 - `WindRaymarchRenderer.frag` uses the shared [`../Fullscreen.vert`](../Fullscreen.vert), declares the parameter block from [`WindRaymarchUBO.glsl`](../../ubo/WindRaymarchUBO.glsl) and samples the solid pass depth (binding 1) only to clip the march.
-- Both field consumers sample the same [`WindField.glsl`](../../includes/vegetation/WindField.glsl) binding 27 used by vegetation, fire and clouds.
+- Both field consumers sample the same [`WindField.glsl`](../../includes/weather/WindField.glsl) binding 27 used by vegetation, fire and clouds.
 - CPU owners: [`WindRenderer`](../../../vulkan/renderer/wind/WindRenderer.hpp) for trails and [`WindRaymarchRenderer`](../../../vulkan/renderer/wind/WindRaymarchRenderer.hpp) for the isosurface. Both record after the post-process composite.

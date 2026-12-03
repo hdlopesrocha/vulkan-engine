@@ -15,7 +15,7 @@ Ray-marches the octree SDF terrain and water for the main scene view. The shippe
 ## Notes
 
 - All three pipelines use the shared [`../Fullscreen.vert`](../Fullscreen.vert); each fragment reconstructs its primary ray from the inverse view-projection.
-- Traversal and shading share [`RaymarchPrelude.glsl`](../../includes/octree/RaymarchPrelude.glsl) and [`RaymarchShadeBody.glsl`](../../includes/octree/RaymarchShadeBody.glsl); the water branch uses [`Gerstner.glsl`](../../includes/water/Gerstner.glsl).
+- Traversal and shading share [`RaymarchPrelude.glsl`](../../includes/octree/RaymarchPrelude.glsl) and [`RaymarchShadeBody.glsl`](../../includes/octree/RaymarchShadeBody.glsl); the water branch uses [`Gerstner.glsl`](../../includes/weather/Gerstner.glsl).
 - The single-pass shader defines `OCTREE_NO_DIFFUSE_GI`; the split pair are separate dynamic-rendering scopes because the hit-record layout barrier cannot sit inside one.
 - CPU owner: [`OctreeRaymarchRenderer`](../../../vulkan/renderer/octree/OctreeRaymarchRenderer.hpp); tiled scene windows reuse it through [`SceneViewRenderer`](../../../vulkan/renderer/sceneview/SceneViewRenderer.hpp).
 - Displacement details: [`docs/raymarch-displacement.md`](../../../docs/raymarch-displacement.md).

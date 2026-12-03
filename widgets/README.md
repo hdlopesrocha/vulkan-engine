@@ -13,16 +13,13 @@ service pointers where noted).
 | File / folder | Purpose |
 |---|---|
 | `Widget.hpp/.cpp`, `WidgetManager.hpp/.cpp` | Panel base (title, icon, visibility, `render()`) and the registry that renders visible panels and fills the `Windows` menu sorted by title. |
-| `SettingsWidget.hpp/.cpp` | Global `Settings` editor plus pointers to the atmosphere/cloud/sky blocks; `resetToDefaults()` restores the application defaults. |
-| `CameraWidget.hpp/.cpp`, `LightWidget.hpp/.cpp` | Camera position/orientation readout and light azimuth/elevation, colour and intensity; `LightWidget::renderContent()` is reused in the Weather panel's Light tab. |
+| `SettingsWidget.hpp/.cpp` | Global `Settings` editor plus pointers to the atmosphere/cloud/sky blocks and the Classic/Futuristic editor-theme selector; `resetToDefaults()` restores the application defaults. |
+| `CameraWidget.hpp/.cpp` | Camera move/angular-speed editor with a live position and Euler readout. |
 | `ControllerParametersWidget.hpp/.cpp`, `GamepadWidget.hpp/.cpp` | Per-controller page/subpage navigation, brush apply mode, and live gamepad/joystick plus Wiimote/Nunchuk state. |
 | `GraphicsQualityWidget.hpp/.cpp` | Right-edge preset buttons; only queues `SetGraphicsQualityEvent` so `MyApp` runs `GraphicsSettingsCommand`. |
 | `weather/` | Weather editor window and all weather-specific tabs; see [weather/README.md](weather/README.md). |
-| `SkyWidget.hpp/.cpp`, `SkySettings.hpp` | Sky mode/colors, celestial star map, moon distance/orbit/brightness and sun flare; `renderContent()` / `renderStarsContent()` feed the Sky and Stars tabs. |
-| `CloudWidget.hpp/.cpp`, `CloudSettings.hpp` | Three altitude cloud tiers, global wind response, detail, cloud tint and lighting. |
-| `AtmosphereWidget.hpp/.cpp`, `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow quality tier and volumetric budget. |
+| `weather/components/` | The seven weather component panels (Light, Sky, Clouds, Atmosphere, Water, Wind, Wind Trails); each keeps a standalone `render()` and exposes `renderContent()` for the Weather tabs. See [weather/components/README.md](weather/components/README.md). |
 | `PhysicsWidget.hpp/.cpp` | GPU droplet simulation settings from `Settings` plus the one-shot `resetRequested` flag. |
-| `WaterWidget.hpp/.cpp` | `WaterRenderer` controls and the authored per-layer `WaterSettings` vector. |
 | `LayersWidget.hpp/.cpp` | Active `Scene` layer list: enable/disable, renderer kind, impostor gate, add/remove; notifies the app to repopulate and rebuild handlers. |
 | `Brush3dWidget.hpp/.cpp` | Brush entry editor: target layer, SDF type, material/brush map, file-backed SVG/extrusion inputs and secondary-SDF controls. |
 | `BrushInterpolationWidget.hpp/.cpp` | Edits the embedded `BrushSdfTarget` of the selected brush for two-SDF interpolation. |
@@ -31,7 +28,6 @@ service pointers where noted).
 | `VideoTextureWidget.hpp/.cpp` | Clip list, load/unload, transport/seek/loop, live previews and the material bound to each video slot. |
 | `ImpostorWidget.hpp/.cpp` | `ImpostorService` capture and inspection of Fibonacci-sphere grass billboard views. |
 | `GrassWidget.hpp/.cpp` | `VegetationRenderer` grass tufts (scale, colour, impostor hand-off). |
-| `WindWidget.hpp/.cpp`, `WindParticlesWidget.hpp/.cpp` | Shared wind field and tornado slots; trail presentation from `Settings::windParticles` and optional raymarched wind surface. |
 | `RaymarchWidget.hpp/.cpp` | SDF effect controls (surface/volume/emissive/transparent, fire and smoke) bound directly to `SdfEffectConfig`. |
 | `TreeWidget.hpp/.cpp`, `TestSceneWidget.hpp/.cpp` | Generated-tree parameters with a local skeleton preview and deferred rebuild; Test tab shape dropdown. |
 | `MusicWidget.hpp/.cpp` | Music loading/decoding, transport, FFT/waveform display and compact audio features for music-reactive water. |
@@ -47,10 +43,10 @@ service pointers where noted).
 - ImGui is a release-build feature (`-DUSE_IMGUI`); the standalone `bin/server`
   object set filters out `widgets/*.o`, so no panel is linked into the headless
   server.
-- `WeatherWidget` is the single entry point for environment editing: the
-  former Light/Sky/Clouds/Atmosphere/Water/Wind windows are composed as tabs
-  and are no longer registered with `WidgetManager`. The weather-specific tabs
-  and window live in [weather/](weather/README.md).
+- `WeatherWidget` is the single entry point for environment editing: the seven
+  panels under [weather/components/](weather/components/README.md) are composed
+  as tabs and are no longer registered with `WidgetManager`. The
+  weather-specific tabs and window live in [weather/](weather/README.md).
 - `WidgetManager` does not own the edited state, and nothing here owns a
   renderer, `Scene`, `Settings` or `Camera`; those lifetimes stay with `MyApp`.
   `ImpostorWidget` and `VideoTextureWidget` hold `shared_ptr` services.

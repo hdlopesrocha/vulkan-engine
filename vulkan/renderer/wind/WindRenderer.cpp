@@ -16,7 +16,7 @@ namespace {
 
 // Descriptor bindings of the wind renderer's own set (set 0 of its pipelines).
 // The shared wind field deliberately keeps the SCENE binding number (27) so the
-// GLSL include (shaders/includes/vegetation/WindField.glsl) is reused verbatim.
+// GLSL include (shaders/includes/weather/WindField.glsl) is reused verbatim.
 constexpr uint32_t kParamsBinding = 0;
 constexpr uint32_t kParticleBinding = 1;
 constexpr uint32_t kTrailBinding = 2;

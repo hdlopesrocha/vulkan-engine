@@ -41,7 +41,7 @@ None. Both files are pure function libraries with no descriptor bindings and are
 ## Contracts
 
 - `Perlin.glsl` uses bit-mixing instead of `fract(sin(dot(...)))`; it is exact at large coordinates and has no vendor-specific behaviour.
-- Include `Perlin.glsl` before [`../vegetation/WindField.glsl`](../vegetation/WindField.glsl) and [`../sky/Clouds.glsl`](../sky/Clouds.glsl), which require `perlinNoise3D`. `Perlin2D.glsl` can be included first.
+- Include `Perlin.glsl` before [`../weather/WindField.glsl`](../weather/WindField.glsl) and [`../weather/Clouds.glsl`](../weather/Clouds.glsl), which require `perlinNoise3D`. `Perlin2D.glsl` can be included first.
 - `pcgHash()` / `uintToUnitFloat()` are the shared PCG helpers used by other libraries (for example stars and SDF hash noise); they are guarded separately from the rest of `Perlin.glsl`.
 - `fbm()` divides by the accumulated amplitude, so its output stays bounded for any octave count. Octaves are a runtime loop bound; keep it small (≤ 6 in the shared wind field).
-- Related API: [`../API.md`](../API.md), [`../vegetation/API.md`](../vegetation/API.md), [`../sky/API.md`](../sky/API.md), [`../sdf/API.md`](../sdf/API.md).
+- Related API: [`../API.md`](../API.md), [`../vegetation/API.md`](../vegetation/API.md), [`../weather/API.md`](../weather/API.md), [`../sdf/API.md`](../sdf/API.md).

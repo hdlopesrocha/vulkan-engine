@@ -12,6 +12,8 @@ layout(std140, set = 0, binding = 0) uniform SolidParamsBlock {
     UniformObject ubo;
 };
 
+#include "../../includes/weather/Foliage.glsl"
+
 layout(set = 1, binding = 0) uniform sampler2D impostorAtlas;
 
 void main() {
@@ -21,6 +23,7 @@ void main() {
     if (texel.a < 0.45) discard;
 
     vec3 color = texel.rgb * inTint;
+    color = applyFoliageTint(color, 1.0);
     float sun = max(dot(vec3(0.0, 1.0, 0.0), normalize(-ubo.lightDirection)), 0.0);
     color *= mix(0.68, 1.0, sun);
     outColor = vec4(color, 1.0);

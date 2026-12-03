@@ -153,7 +153,11 @@ vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir) {
         }
         north = normalize(north);
         vec3 east = normalize(cross(north, front));
-        float lon = atan(dot(n, east), dot(n, front));
+        float x = dot(n, east);
+        float z = dot(n, front);
+        // atan(0,0) is undefined exactly at the poles; choose 0 longitude
+        // there (the map seam is not visible on the near side).
+        float lon = (abs(x) + abs(z) > 1.0e-6) ? atan(x, z) : 0.0;
         float lat = asin(clamp(dot(n, north), -1.0, 1.0));
         vec2 uv = vec2(0.5 + lon / (2.0 * CELESTIAL_PI),
                        0.5 - lat / CELESTIAL_PI);
@@ -202,11 +206,18 @@ vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir) {
     // side blue-grey at a few percent of the sunlit surface.
     vec3 earthshine = albedo * sky.moonEarthshine * vec3(0.55, 0.70, 1.0);
     vec3 surface = albedo * lit + earthshine * (1.0 - clamp(ndl, 0.0, 1.0));
-    // A tiny broad regolith sheen; rough lunar material has almost no specular.
-    vec3 h = normalize(sunDir - dir);
-    float gloss = 1.0 - clamp(roughness, 0.15, 1.0);
-    float spec = pow(max(dot(n, h), 0.0), mix(96.0, 4.0, roughness)) *
-                 gloss * 0.03 * ao;
+    // A tiny broad regolith sheen; rough lunar material has almost no
+    // specular. Guard the half-vector: at new moon sunDir ~ dir and
+    // normalize(0) would inject NaNs into the sky.
+    vec3 hv = sunDir - dir;
+    float hlen2 = dot(hv, hv);
+    float spec = 0.0;
+    if (hlen2 > 1.0e-6 && ndl > 1.0e-4) {
+        vec3 h = hv * inversesqrt(hlen2);
+        float gloss = 1.0 - clamp(roughness, 0.15, 1.0);
+        spec = pow(max(dot(n, h), 0.0), mix(96.0, 4.0, roughness)) *
+               gloss * 0.03 * ao;
+    }
     surface += vec3(spec);
 
     // Extinction along the observer's path reddens and dims the disc near the

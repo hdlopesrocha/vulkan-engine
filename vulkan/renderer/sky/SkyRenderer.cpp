@@ -234,11 +234,11 @@ void SkyRenderer::loadStarMap(VulkanApp* app) {
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     if (staging.buffer == VK_NULL_HANDLE || staging.mappedData == nullptr) {
         std::cerr << "[SkyRenderer] star map staging buffer allocation failed" << std::endl;
-        if (!fallback) stbi_image_free(loaded);
+        if (loaded) stbi_image_free(loaded);
         return;
     }
     std::memcpy(staging.mappedData, pixels, static_cast<size_t>(imageSize));
-    if (!fallback) stbi_image_free(loaded);
+    if (loaded) stbi_image_free(loaded);
 
     const uint32_t mipLevels = fallback ? 1u : static_cast<uint32_t>(
         std::floor(std::log2(static_cast<float>(std::max(width, height))))) + 1u;
@@ -337,7 +337,7 @@ void SkyRenderer::loadStarMap(VulkanApp* app) {
     samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
     samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     samplerInfo.minLod = 0.0f;
-    samplerInfo.maxLod = static_cast<float>(mipLevels);
+    samplerInfo.maxLod = static_cast<float>(mipLevels - 1u);
     starMapSampler = app->createSampler(samplerInfo, "SkyRenderer: starMapSampler");
 
     starMapPlaceholder = fallback;
@@ -421,11 +421,11 @@ bool SkyRenderer::loadSkyTexture(VulkanApp* app, const char* path, VkFormat form
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     if (staging.buffer == VK_NULL_HANDLE || staging.mappedData == nullptr) {
         std::cerr << "[SkyRenderer] " << debugName << " staging allocation failed" << std::endl;
-        if (!fallback) stbi_image_free(loaded);
+        if (loaded) stbi_image_free(loaded);
         return false;
     }
     std::memcpy(staging.mappedData, pixels, static_cast<size_t>(imageSize));
-    if (!fallback) stbi_image_free(loaded);
+    if (loaded) stbi_image_free(loaded);
 
     const uint32_t mipLevels = fallback ? 1u : static_cast<uint32_t>(
         std::floor(std::log2(static_cast<float>(std::max(width, height))))) + 1u;
@@ -512,7 +512,7 @@ bool SkyRenderer::loadSkyTexture(VulkanApp* app, const char* path, VkFormat form
     samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
     samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     samplerInfo.minLod = 0.0f;
-    samplerInfo.maxLod = static_cast<float>(mipLevels);
+    samplerInfo.maxLod = static_cast<float>(mipLevels - 1u);
     out.sampler = app->createSampler(samplerInfo, debugName);
 
     out.placeholder = fallback;
@@ -525,6 +525,11 @@ bool SkyRenderer::loadSkyTexture(VulkanApp* app, const char* path, VkFormat form
 
 void SkyRenderer::loadMoonMaps(VulkanApp* app) {
     if (!app) return;
+    // Three 2048x1024 RGBA8 maps with full mip chains are ~32 MB of
+    // device-local memory. They are load-once: the moon is a tiny disc, but
+    // the same maps are sampled by the equirect probe and stay resident for
+    // the session. Missing assets fall back to 1x1 neutral pixels and the
+    // procedural disc.
     const uint32_t white[4] = {255u, 255u, 255u, 255u};
     const uint32_t flatNormal[4] = {128u, 128u, 255u, 255u};
     const uint32_t neutralSurface[4] = {230u, 255u, 128u, 255u};

@@ -27,7 +27,7 @@ inline bool render(MaterialProperties& mat,
     ImGui::PushID(idPrefix);
     bool changed = false;
 
-    constexpr int kMaterialKindCount = static_cast<int>(MaterialKind::Water) + 1;
+    constexpr int kMaterialKindCount = static_cast<int>(MaterialKind::Foliage) + 1;
     const char* kindItems[kMaterialKindCount];
     for (int i = 0; i < kMaterialKindCount; ++i)
         kindItems[i] = materialKindName(static_cast<MaterialKind>(i));

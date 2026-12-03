@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Widget.hpp"
-#include "SkySettings.hpp"
+#include "../../Widget.hpp"
+#include "../../../weather/SkySettings.hpp"
 
 class SkyWidget : public Widget {
 private:

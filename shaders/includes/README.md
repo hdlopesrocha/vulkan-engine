@@ -22,15 +22,13 @@ Shared GLSL include library used by both entry-point families. Files here declar
 | `octree/` | Octree raymarch table, traversal, displacement field, land classification and bit-exact cell math. |
 | `physics/` | Generic GPU particle physics and the flattened-octree world SDF query. |
 | `sdf/` | Generic SDF primitive/operation/effect libraries, model transforms, material shading and smoke. |
-| `sky/` | Atmosphere, volumetric clouds, stars, celestial sphere and the sky block accessor. |
-| `weather/` | Dynamic ground snow: altitude/lapse temperature, organic coverage, slope gate, SDF height and normal correction. |
+| `weather/` | Weather and environment library: atmosphere/fog, volumetric clouds, stars, celestial sphere and sky block accessor, shared wind field (binding 27), Gerstner water surface and dynamic ground snow. |
 | `solid/` | Terrain tessellation stage bodies, surface shading, displacement and triplanar helpers. |
-| `vegetation/` | Blade tufts, shared grass shading, impostor view/placement and the shared wind-field sampling contract. |
-| `water/` | Gerstner wave train geometry and the shared ripple shading normal. |
+| `vegetation/` | Blade tufts, shared grass shading and impostor view/placement. |
 | `wind/` | Wind particle and trail-ring record layout. |
 
 ## Notes
 
-- Include order matters: `SceneBindings.glsl` must precede files that use `materials[]`; `Perlin.glsl` must precede `vegetation/WindField.glsl`; the tessellation stage bodies (`solid/SolidTesc.glsl`, `solid/SolidTese.glsl`) require the bindings and varyings to be declared first.
+- Include order matters: `SceneBindings.glsl` must precede files that use `materials[]`; `Perlin.glsl` must precede `weather/WindField.glsl`; the tessellation stage bodies (`solid/SolidTesc.glsl`, `solid/SolidTese.glsl`) require the bindings and varyings to be declared first.
 - Prefer the canonical structs in [`../ubo/`](../ubo/), [`../ssbo/`](../ssbo/) and [`../types/`](../types/) over local declarations; several helpers are shared bit-for-bit between passes.
 - `DebugModes.glsl` and `Locations.glsl` are the GLSL halves of C++ headers in [`vulkan/includes/`](../../vulkan/includes/); keep both sides identical.

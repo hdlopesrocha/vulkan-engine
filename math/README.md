@@ -23,5 +23,5 @@ small numeric utilities shared by the octree, tessellator and renderers.
 
 - `BrushPainter` and `TextureCoordPainter` receive an `OctreeNode`, not a `Vertex`; the octree build never calls `SDF::getPosition`. Land and normal brushes store sentinels that `OctreeTriangles.comp` resolves from the solved surface position/normal.
 - `TextureType` and the brush sentinel values must stay in sync with `shaders/includes/TextureMapping.glsl` and `shaders/includes/octree/LandBrush.glsl`.
-- `WindFieldCpu` constants and hashes must match `shaders/includes/vegetation/WindField.glsl`; drift diverges visibly if either side changes alone.
+- `WindFieldCpu` constants and hashes must match `shaders/includes/weather/WindField.glsl`; drift diverges visibly if either side changes alone.
 - `OpenWorldSurface::Parameters` are in metres and feed `HeightMap`, which `HeightMapDistanceFunction` turns into a terrain SDF.

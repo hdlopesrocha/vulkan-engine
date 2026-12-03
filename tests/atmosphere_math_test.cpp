@@ -1,5 +1,5 @@
 // Mathematical validation for the atmospheric model in
-// shaders/includes/sky/Atmosphere.glsl.
+// shaders/includes/weather/Atmosphere.glsl.
 //
 // The functions below are a line-by-line C++ mirror of the GLSL entry points
 // (same closed forms, same clamps, same float precision). GLSL has no

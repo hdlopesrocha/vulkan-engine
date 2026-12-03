@@ -31,7 +31,7 @@
 //     domain, coverage the density remap threshold, density the extinction
 //     multiplier, windMul the per-tier shear.
 //   windResponse: cloud gain on the shared wind field (set=0 binding 27,
-//     shaders/includes/vegetation/WindField.glsl). The ambient base flow
+//     shaders/includes/weather/WindField.glsl). The ambient base flow
 //     (Wind widget direction x strength) drives the bulk domain drift; the
 //     gust + tornado deviation adds a bounded noise-domain shear sampled on
 //     the real shared-wind clock (windTime). 0 = clouds ignore wind.
@@ -58,7 +58,7 @@
 //     reflective surfaces still show clouds.
 
 #include "../noise/Perlin.glsl"
-#include "../vegetation/WindField.glsl"
+#include "WindField.glsl"
 #include "../sdf/SdfPrimitives.glsl"
 #include "../sdf/SdfOps.glsl"
 #include "../sdf/SdfNoise.glsl"

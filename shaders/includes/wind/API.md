@@ -23,5 +23,5 @@ None.
 - The 48 B record is shared by the writer and reader; do not reorder or repack it.
 - `WIND_TRAIL_CAPACITY` must stay in sync with `WindRenderer::kTrailCapacity` (`vulkan/renderer/wind/WindRenderer.hpp`) and with `WindParticlesUBO.trail.z`, which repeats it at dispatch time.
 - The trail samples themselves live in the consumer's ring buffers (`trailSamples`, `trailSpeeds`), not in this struct.
-- Timing, spawn range and trail duration live in [`../../ubo/WindParticlesUBO.glsl`](../../ubo/WindParticlesUBO.glsl); the wind velocity comes from [`../vegetation/WindField.glsl`](../vegetation/WindField.glsl).
-- Related API: [`../API.md`](../API.md), [`../../ubo/API.md`](../../ubo/API.md), [`../vegetation/API.md`](../vegetation/API.md).
+- Timing, spawn range and trail duration live in [`../../ubo/WindParticlesUBO.glsl`](../../ubo/WindParticlesUBO.glsl); the wind velocity comes from [`../weather/WindField.glsl`](../weather/WindField.glsl).
+- Related API: [`../API.md`](../API.md), [`../../ubo/API.md`](../../ubo/API.md), [`../weather/API.md`](../weather/API.md), [`../vegetation/API.md`](../vegetation/API.md).

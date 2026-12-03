@@ -6,6 +6,12 @@ states and writes them into the live settings blocks the renderers already
 read. There is no parallel rendering path: the weather system only authors
 values.
 
+The authored settings blocks it drives are plain POD structs that live here
+(`SkySettings`, `CloudSettings`, `AtmosphereSettings`, `WindSettings`,
+`SnowSettings`). The renderers keep pointers to the single live instances that
+the app owns; the editor tabs under `widgets/weather/` bind to the same
+objects.
+
 **API reference:** [API.md](API.md)
 
 ## Contents
@@ -14,6 +20,10 @@ values.
 |---|---|
 | `WeatherTypes.hpp` | `Season`, `Preset`, `TimeOfDay`, their display names, the flat `State` POD and `lerpState()`. |
 | `SnowSettings.hpp` | Dynamic ground-snow block: temperature/lapse, melt/freeze, slope, organic noise, SDF height, colour and roughness; `lerpSnow()`. |
+| `SkySettings.hpp` | Sky dome authoring block: gradient/night colours, star map/Milky Way photo, moon position/orbit/tint. Read by the Sky renderer and the Sky/Stars tabs. |
+| `CloudSettings.hpp` | Three altitude cloud tiers, global wind response, detail, tint and lighting. Read by the sky/cloud passes and the Clouds tab. |
+| `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier and volumetric step budget. Read by the sky UBO fill and the Atmosphere tab. |
+| `WindSettings.hpp` | Shared ambient wind block: fBm velocity field terms plus the per-blade sway detail. Owned here, instanced by `VegetationRenderer` and driven by weather. |
 | `WeatherSystem.hpp/.cpp` | Built-in season palettes, weather/time-of-day modifiers, transition blend, dynamic snow block and capture/write of the live settings. |
 
 ## Model
@@ -22,7 +32,7 @@ A look is the product of three independent selections:
 
 | Layer | Values | Drives |
 |---|---|---|
-| **Season** | Spring, Summer, Autumn, Winter | Base sun colour/intensity, day/night sky gradients, star/Milky-Way radiance, moon, cloud tint/coverage, fog colour/density, water tint/caustics, wind peak/evolution, ground-snow temperature/amount. |
+| **Season** | Spring, Summer, Autumn, Winter | Base sun colour/intensity, day/night sky gradients, star/Milky-Way radiance, moon, cloud tint/coverage, fog colour/density, water tint/caustics, wind peak/evolution, ground-snow temperature/amount, foliage tint/strength. |
 | **Time of Day** | Dawn, Morning, Noon, Afternoon, Sunset, Night | Sun azimuth/elevation, sun tint and intensity multiplier, additive sky warmth, star visibility, air-temperature offset. |
 | **Weather** | Clear, Partly Cloudy, Overcast, Rain, Storm, Fog, Snow | Cloud coverage/density/exposure/tint, sunlight dimming, sky desaturation/darkening, fog scale, wind scale, star visibility, water/caustic dimming, snow amount/temperature. |
 
@@ -34,10 +44,11 @@ system on a fresh scene changes nothing until another selection is made.
 `State` is deliberately flat and independent of the UI-facing settings
 structs. `WeatherSystem::capture()` samples the current `Light`,
 `SkySettings`, `CloudSettings`, `AtmosphereSettings`, water layer 0 and the
-shared wind into a `State`; `write()` pushes a `State` back. A selection change
-captures the current look, computes the target, and blends every field with
-smoothstep over `transitionSeconds` (0 = instant). Once a transition finishes
-the system stops writing, so manual edits in the editor tabs stick.
+shared `WindSettings` into a `State`; `write()` pushes a `State` back. A
+selection change captures the current look, computes the target, and blends
+every field with smoothstep over `transitionSeconds` (0 = instant). Once a
+transition finishes the system stops writing, so manual edits in the editor
+tabs stick.
 
 ## What it writes
 
@@ -49,7 +60,8 @@ the system stops writing, so manual edits in the editor tabs stick.
 | `AtmosphereSettings` | Fog colour, height/distance density, Rayleigh/Mie scale, sun scattering and ambient tinting. Quality/step budget stay user-owned. |
 | `WaterSettings` | A tint relative to each layer's authored look: `waterColor *= waterTint`, `causticColor *= causticTint`, `reflectionStrength *= waterReflectionScale`, then the app re-uploads every layer's GPU parameters through the configured callback. |
 | Snow (`SnowSettings`) | Live block uploaded in the sky UBO: temperature/lapse/melt/freeze, amount, SDF height, slope thresholds, organic noise, colour/roughness. The raymarch folds it into the field and the solid shader blends the albedo. |
-| Wind | `VegetationRenderer::WindSettings::fbmAmplitude` (peak m/s) and `speed` (evolution), the shared fBm field sampled by vegetation, clouds, water and fire. |
+| Foliage | `foliageTint` and `foliageTintStrength` are uploaded in the scene UBO. `shaders/includes/weather/Foliage.glsl` applies them to grass blades/impostors, `MaterialKind::Foliage` solid materials (grass biome layers + tree leaves) and tree impostors, preserving the albedo luminance. |
+| Wind (`WindSettings`) | `fbmAmplitude` (peak m/s) and `speed` (evolution) only; the rest of the block (fBm shape, per-blade sway) stays authored in the Wind tab. The single live instance is `VegetationRenderer::getWindSettings()` and feeds vegetation, clouds, water and fire. |
 
 Per-tier cloud enable flags, atmosphere quality, water refraction/blur and the
 wind field shape are intentionally *not* driven by weather; those are local
@@ -58,11 +70,12 @@ quality/look choices authored in their tabs.
 ## Editing
 
 `widgets/weather/WeatherWidget` is a single window with tabs for Weather,
-Season, Snow, Light, Sky, Stars (Milky Way + moon), Clouds, Atmosphere, Water
-and Wind. The former standalone Light/Sky/Clouds/Atmosphere/Water/Wind windows
-are no longer registered; their content is reused inside the weather tabs.
-Season palette edits preview live through `notifySeasonEdited()` and can be
-reset per season.
+Season, Snow, Light, Sky, Stars (Milky Way + moon), Clouds, Atmosphere, Water,
+Wind and Wind Trails. The former standalone Light/Sky/Clouds/Atmosphere/Water/
+Wind windows are no longer registered; their content lives in
+`widgets/weather/components/` and is reused inside the weather tabs. Season
+palette edits preview live through `notifySeasonEdited()` and can be reset per
+season.
 
 ## Moon
 
@@ -84,8 +97,8 @@ ground-snow block for captures.
 ## Related documentation
 
 - [../widgets/weather/README.md](../widgets/weather/README.md) — the Weather widget tabs.
-- [../shaders/includes/weather/README.md](../shaders/includes/weather/README.md) — the snow shader model.
-- [../widgets/README.md](../widgets/README.md) — the shared Light/Sky/Clouds/Atmosphere/Water/Wind panels.
+- [../shaders/includes/weather/README.md](../shaders/includes/weather/README.md) — the sky/cloud/snow/wind/water shader modules.
+- [../widgets/README.md](../widgets/README.md) — widget index, including the shared Light/Sky/Clouds/Atmosphere/Water/Wind components.
 - [../vulkan/renderer/sky/README.md](../vulkan/renderer/sky/README.md) — sky renderer and the `SkyUniform` inputs.
 - [../docs/weather.md](../docs/weather.md) — design notes and tuning guide.
 - [../docs/celestial-sky.md](../docs/celestial-sky.md) — Milky Way photograph and moon model.

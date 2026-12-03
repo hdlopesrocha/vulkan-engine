@@ -9,10 +9,10 @@
 // a 3D direction converted to equirect UV coordinates.
 
 #include "../../includes/SceneBindings.glsl"
-#include "../../includes/sky/SkyView.glsl"
+#include "../../includes/weather/SkyView.glsl"
 #include "../../includes/noise/Perlin.glsl"
-#include "../../includes/sky/Clouds.glsl"
-#include "../../includes/sky/CelestialSphere.glsl"
+#include "../../includes/weather/Clouds.glsl"
+#include "../../includes/weather/CelestialSphere.glsl"
 
 // Push constant with equirect target resolution
 layout(push_constant) uniform PushConstants {

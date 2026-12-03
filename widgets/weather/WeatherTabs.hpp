@@ -9,6 +9,7 @@ class CloudWidget;
 class AtmosphereWidget;
 class WaterWidget;
 class WindWidget;
+class WindParticlesWidget;
 
 namespace weather_ui {
 
@@ -20,6 +21,7 @@ struct Context {
     AtmosphereWidget& atmosphere;
     WaterWidget& water;
     WindWidget& wind;
+    WindParticlesWidget& windParticles;
     bool& livePreview;
 };
 
@@ -35,5 +37,6 @@ void drawCloudsTab(Context& ctx);
 void drawAtmosphereTab(Context& ctx);
 void drawWaterTab(Context& ctx);
 void drawWindTab(Context& ctx);
+void drawWindParticlesTab(Context& ctx);
 
 } // namespace weather_ui

@@ -30,9 +30,11 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
   clouds, a real Milky Way panorama, and a physically lit moon.
 - **Weather and seasons** — spring/summer/autumn/winter palettes, time-of-day
   lighting, clear/overcast/rain/storm/fog/snow presets, dynamic altitude-
-  temperature ground snow (a procedural SDF layer with slope/organic
-  coverage), a physically-sized orbiting moon and one Weather panel with
-  Light, Sky, Stars, Clouds, Atmosphere, Water, Wind and Snow tabs.
+  temperature ground snow, seasonal grass/foliage/tree colour, a physically-
+  sized orbiting moon with real lunar maps and one Weather panel with Light,
+  Sky, Stars, Clouds, Atmosphere, Water, Wind, Wind Trails and Snow tabs.
+- **Editor theme** — default futuristic navy/cyan ImGui style with a lossless
+  switch back to the classic ImGui dark theme.
 - **Vegetation** — bladed grass, Fibonacci-captured impostors and procedural
   trees with baked impostor atlases.
 - **Editor and tools** — ImGui panels (release builds), Blender export,

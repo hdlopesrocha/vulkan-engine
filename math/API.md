@@ -89,7 +89,7 @@ Paints a node's texture-coordinate technique and UV state; every `Octree::apply`
 | --- | --- | --- | --- |
 | `HeightFieldColumn` | `HeightFieldColumn.hpp` | `float height; glm::vec3 normal;` | Per-column heightfield sample reused by all 3D queries at that column. |
 | `OpenWorldSurface::Parameters` | `OpenWorldSurface.hpp` | `featureSize=3840`, `extent=15360`, `seaFloor=-300`, `baseAmplitude=700`, `peakHeight=2048`, `peakBoostStart=0.62f`, `waterLevel=0`, `warpStrength=3`, `ridgeFrequency=1.25`, `warpOctaves=5`, `terrainOctaves=6`, `ridgeOctaves=6`, `gain=0.5` | Metres and normalized fractions; defaults form a ~30.7 km island with a 2048 m summit. |
-| `WindFieldCpu::FbmParams` | `WindFieldCpu.hpp` | `frequency=0.002`, `lacunarity=2`, `gain=0.5`, `amplitude=16`, `vertical=1`, `seed=0`, `speed=0.75`, `octaves=3` | Mirrors the subset of `VegetationRenderer::WindSettings` read by the ambient wind. |
+| `WindFieldCpu::FbmParams` | `WindFieldCpu.hpp` | `frequency=0.002`, `lacunarity=2`, `gain=0.5`, `amplitude=16`, `vertical=1`, `seed=0`, `speed=0.75`, `octaves=3` | Mirrors the subset of `weather::WindSettings` (re-exported as `VegetationRenderer::WindSettings`) read by the ambient wind. |
 | `TextureType` | `TextureType.hpp` | `Triplanar=0`, `ProjectionX=1`, `ProjectionY=2`, `ProjectionZ=3`, `Angular=4`, `Custom=5` | Per-vertex mapping technique; values mirror `shaders/includes/TextureMapping.glsl`. |
 | Brush sentinels | `BrushMode.hpp` | `DISCARD_BRUSH_INDEX=-1`, `LAND_BRUSH_INDEX=255`, `NORMAL_BRUSH_INDEX=254` | Resolved by `OctreeTriangles.comp`; must stay in sync with `shaders/includes/octree/LandBrush.glsl`. |
 | `CUBE_CORNERS` | `Common.hpp` | Eight `glm::ivec3` corner offsets `(0,0,0)` … `(1,1,1)` | Canonical child/corner order shared with `BoundingCube` and the lattice. |
@@ -112,5 +112,5 @@ Paints a node's texture-coordinate technique and UV state; every `Octree::apply`
 - `HeightMap` references the `HeightFunction`; the function must outlive the map. `HeightMapDistanceFunction` uses `sampleColumn`/`distance` so the octree can cache one column per `(x, z)`.
 - `BrushPainter` and `TextureCoordPainter` receive `OctreeNode`, not `Vertex`; they must not compute a surface position. `TextureCoordPainter.hpp` also includes the concrete painters in `../textureCoordPainters/`.
 - `TextureType` values and the brush sentinels are wire/ABI constants shared with GLSL; change both sides together.
-- `WindFieldCpu` must reproduce the shared GPU wind field exactly (`shaders/includes/noise/Perlin.glsl`, `shaders/includes/vegetation/WindField.glsl`).
+- `WindFieldCpu` must reproduce the shared GPU wind field exactly (`shaders/includes/noise/Perlin.glsl`, `shaders/includes/weather/WindField.glsl`).
 - Geometry types and transforms are documented in [geometry/API.md](geometry/API.md); the consumer contracts are in [../sdf/core/API.md](../sdf/core/API.md) and [../space/API.md](../space/API.md).

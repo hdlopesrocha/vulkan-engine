@@ -86,5 +86,5 @@ No structs are declared here; the API consumes `SdfDefinition`, `SdfInstance`, `
 - Include order: `SdfOps.glsl` before `SdfModel.glsl` (`sdfEulerMat`); `SdfNoise.glsl` before `SdfSmoke.glsl`; `SdfPrimitives.glsl` / `SdfOps.glsl` before any evaluator.
 - `SdfSmoke.glsl` requires the exact `SmokeBlock` layout and ownership (set 1 binding 8, declared once). Its functions read `smokeGpu` implicitly.
 - `SdfMaterial`/`SdfDefinition`/`SdfInstance` layouts are canonical std430 records with CPU twins; do not reorder fields.
-- Consumers: [`../../renderer/sdf/SdfRenderer.frag`](../../renderer/sdf/SdfRenderer.frag), [`../sky/Clouds.glsl`](../sky/Clouds.glsl), [`../brush/BrushSdf.glsl`](../brush/BrushSdf.glsl).
+- Consumers: [`../../renderer/sdf/SdfRenderer.frag`](../../renderer/sdf/SdfRenderer.frag), [`../weather/Clouds.glsl`](../weather/Clouds.glsl), [`../brush/BrushSdf.glsl`](../brush/BrushSdf.glsl).
 - Related API: [`primitives/API.md`](primitives/API.md), [`operations/API.md`](operations/API.md), [`effects/API.md`](effects/API.md), [`../../types/API.md`](../../types/API.md), [`../noise/API.md`](../noise/API.md).

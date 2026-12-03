@@ -4,7 +4,7 @@
 
 #include <glm/glm.hpp>
 
-// Canonical sky + volumetric-cloud UBO (std140, 480 B), set=0 binding=6.
+// Canonical sky + volumetric-cloud UBO (std140, 496 B), set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -68,8 +68,8 @@ struct alignas(16) SkyUniform {
     alignas(8) glm::vec2 cloudWindDrift{0.0f};     // offset 224
 
     // ── Atmosphere: depth fog, height fog, scattering ──
-    // Consumed by shaders/includes/sky/Atmosphere.glsl. See
-    // widgets/AtmosphereSettings.hpp for the authored defaults and units.
+    // Consumed by shaders/includes/weather/Atmosphere.glsl. See
+    // weather/AtmosphereSettings.hpp for the authored defaults and units.
     alignas(16) glm::vec3 fogColor{0.0f};          // offset 240
     float fogDensity = 0.0f;                       // offset 252  1/m at ref altitude
     alignas(16) glm::vec3 scatterRayleigh{0.0f};   // offset 256  1/m
@@ -92,7 +92,7 @@ struct alignas(16) SkyUniform {
     float cloudShadowSoftness = 0.0f;              // offset 332
 
     // ── Celestial sphere: real star photo + moon ──
-    // Consumed by shaders/includes/sky/CelestialSphere.glsl. The moon is a
+    // Consumed by shaders/includes/weather/CelestialSphere.glsl. The moon is a
     // lit sphere whose direction is authored here; its phase follows the
     // scene light direction, and its colour is extinguished per channel by
     // the atmosphere block above (Rayleigh/Mie + airmass).

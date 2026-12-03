@@ -18,7 +18,7 @@ Bindings declared here:
 | `RaymarchPrelude.glsl` | set 1 binding 0 | brush block, via [`../brush/BrushSdf.glsl`](../brush/BrushSdf.glsl) |
 | `RaymarchPrelude.glsl` | push constant `OctreeRaymarchPush` | `vec4 viewport` (xy target extent), `uint rootCount`, `uint tableVersion`, `uint nodeCount`, `uint flags` (bit 1 = cheap child-exit test), `uint hiddenRootMask` |
 
-Include order: `RaymarchTable.glsl` first; `RaymarchPrelude.glsl` then pulls `Locations.glsl`, `SceneBindings.glsl`, `water/Gerstner.glsl`, `DebugModes.glsl`, `Textures.glsl`, `brush/BrushSdf.glsl`, `Common.glsl`, the solid helpers, `DisplacementField.glsl`, `weather/Snow.glsl`, `Hsv.glsl`, `Perlin.glsl` and `vegetation/WindField.glsl`. `RaymarchShadeBody.glsl` must come after the prelude (it declares `outColor` and includes `SolidSurface.glsl`).
+Include order: `RaymarchTable.glsl` first; `RaymarchPrelude.glsl` then pulls `Locations.glsl`, `SceneBindings.glsl`, `weather/Gerstner.glsl`, `DebugModes.glsl`, `Textures.glsl`, `brush/BrushSdf.glsl`, `Common.glsl`, the solid helpers, `DisplacementField.glsl`, `weather/Snow.glsl`, `Hsv.glsl`, `Perlin.glsl` and `weather/WindField.glsl`. `RaymarchShadeBody.glsl` must come after the prelude (it declares `outColor` and includes `SolidSurface.glsl`).
 
 ## Functions
 
@@ -140,4 +140,4 @@ Constants: `RM_FLAG_LEAF 1u`, `RM_FLAG_PAYLOAD 2u`, `RM_FLAG_QEF 4u`; `RM_TYPE_E
 - Every shadow ray inherits the hit's `rmInheritedLodSize`; the primary and shadow LOD must match for every shaded pixel (`DEBUG_MODE_PRIMARY_LOD`/`SHADOW_LOD`).
 - `RaymarchPrelude.glsl` defines the fragment globals `fragUV`, `fragNormal`, `fragPosWorld`, `fragTexIndices`, `fragTextureTypes`, `fragPosWorldNotDisplaced`, `fragTexWeights`, `fragHSV`, `fragSharpNormal`, `fragTessLevel`, `fragSdfAO`, `fragDisplacementBound`, `fragShadowBias`, `fragSnowCoverage`; `RaymarchShadeBody.glsl` declares `outColor` and must be included after them.
 - `rmRootVisible()` must gate every root loop (camera, shadow, water bed); hidden roots contribute no hit and no occlusion.
-- Related API: [`../brush/API.md`](../brush/API.md), [`../solid/API.md`](../solid/API.md), [`../water/API.md`](../water/API.md), [`../physics/API.md`](../physics/API.md), [`../../types/API.md`](../../types/API.md), [`../../../docs/raymarch-octree.tex`](../../../docs/raymarch-octree.tex), [`../../../docs/raymarch-displacement.md`](../../../docs/raymarch-displacement.md), [`../../../docs/qef_gpu.tex`](../../../docs/qef_gpu.tex).
+- Related API: [`../brush/API.md`](../brush/API.md), [`../solid/API.md`](../solid/API.md), [`../weather/API.md`](../weather/API.md), [`../physics/API.md`](../physics/API.md), [`../../types/API.md`](../../types/API.md), [`../../../docs/raymarch-octree.tex`](../../../docs/raymarch-octree.tex), [`../../../docs/raymarch-displacement.md`](../../../docs/raymarch-displacement.md), [`../../../docs/qef_gpu.tex`](../../../docs/qef_gpu.tex).

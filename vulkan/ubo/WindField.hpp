@@ -28,7 +28,7 @@ struct WindField {
                         //     direction is the fBm vector itself. w = fBm/sway
                         //     advection speed (time multiplier)
     // Vector fBm gust field (see windAmbient in
-    // shaders/includes/vegetation/WindField.glsl): x = base frequency (1/m),
+    // shaders/includes/weather/WindField.glsl): x = base frequency (1/m),
     // y = octaves (1..kWindFbmMaxOctaves), z = lacunarity (frequency gain per
     // octave), w = gain (amplitude gain per octave, a.k.a. persistence).
     glm::vec4 ambientB;

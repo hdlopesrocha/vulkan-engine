@@ -1,9 +1,11 @@
 # `shaders/includes/weather/`
 
-Weather-driven shader layers shared by the terrain raymarch and the solid
-shading path. The CPU authoring block lives in
-[`weather/SnowSettings.hpp`](../../../weather/SnowSettings.hpp) and is uploaded
-through the canonical `SkyUniform` block (set 0 binding 6).
+The complete weather and environment shader library: the shared sky/atmosphere
+model, clouds, stars and celestial sphere, the wind field that drives clouds,
+vegetation and water, the Gerstner water surface, and the dynamic ground-snow
+layer. The CPU authoring blocks live in [`weather/`](../../../weather/) and are
+uploaded through the canonical `SkyUniform` block (set 0 binding 6) and the
+shared `WindFieldBlock` (set 0 binding 27).
 
 **API reference:** [API.md](API.md)
 
@@ -11,9 +13,60 @@ through the canonical `SkyUniform` block (set 0 binding 6).
 
 | File | Purpose |
 |---|---|
+| `SkyView.glsl` | Pulls the canonical `SkyUniform` type for stages that read the sky block (set 0 binding 6). Include `SceneBindings.glsl` (and the matching `shaders/ubo/` block) first. |
+| `Atmosphere.glsl` | Exponential height fog, aerial perspective, Rayleigh/Mie in-scatter, sun transmittance and the `applyAtmosphere()` entry used by the composite and shading paths. |
+| `Clouds.glsl` | Three-tier SDF volumetric clouds (low stratus/cumulus, mid altocumulus, high cirrus): tier parameters, puff SDF, slab density, cheap shadow field and the `cloudShadowAt()` query used by grass and terrain. The final cloud radiance is multiplied by `sky.cloudTint` (weather/season cloud colour). |
+| `Stars.glsl` | Direction-space star field (`starField`), so stars stay pinned to the celestial sphere while the camera moves. |
+| `CelestialSphere.glsl` | Real Milky Way panorama plus a physically lit moon: galactic-to-world rotation, airmass and transmittance helpers shared by both sky passes, and the real lunar albedo/normal/packed-surface maps (bindings 30/31/32) with a procedural fallback. |
 | `Snow.glsl` | Dynamic ground snow: altitude/lapse temperature, organic temperature noise, slope gating, SDF height, base/field normal correction, coverage for albedo. |
+| `Foliage.glsl` | Seasonal foliage tint shared by grass blades/impostors, solid `MaterialKind::Foliage` surfaces and tree impostors. |
+| `WindField.glsl` | Shared wind-field sampling contract (set 0 binding 27): `windFbm3`, `windAmbient`, `tornadoVelocity`, `windSVF`. Declares the `WindFieldBlock`; requires `Perlin.glsl` first. Consumed by the vegetation vertex shader, clouds, SDF smoke, octree water composition, post-process and the wind particle/isosurface passes. |
+| `Gerstner.glsl` | Gerstner sum returning a `WaterWaveField` (height, exact gradient, horizontal displacement, swell profile/slope, calm mask) plus `waterRippleNormal()` for the sub-tessellation shading normal. Wave direction and amplitude are caller-supplied, already wind-blended. |
 
-## Model
+## Sky and atmosphere model
+
+The same analytic functions drive the on-screen sky, the equirectangular
+reflection probe, the post-process composite and the fog/scattering applied by
+terrain, vegetation and water, so the horizon always agrees between geometry,
+sky and reflections.
+
+Consumers: [`renderer/sky/SkyRenderer.frag`](../../renderer/sky/SkyRenderer.frag),
+[`renderer/sky/SkyRendererEquirect.frag`](../../renderer/sky/SkyRendererEquirect.frag),
+[`renderer/post/PostProcessRenderer.frag`](../../renderer/post/PostProcessRenderer.frag)
+and the solid/vegetation/octree shading paths.
+
+`Stars.glsl` and `CelestialSphere.glsl` exist so the sky dome and the reflection
+probe place a star at the same direction; do not hash screen-space positions for
+celestial features. All sky parameters arrive in the shared `SkyUniform` block;
+the type is declared in [`../../ubo/SkyUniform.glsl`](../../ubo/SkyUniform.glsl)
+and mirrored by `vulkan/ubo/SkyUniform.hpp`. Model and parameter details:
+[`docs/atmosphere.tex`](../../../docs/atmosphere.tex) and
+[`docs/celestial-sky.md`](../../../docs/celestial-sky.md).
+
+## Wind field
+
+The wind field is the single wind source for clouds, vegetation, SDF smoke,
+water and the wind passes. It is a pure function of position and the caller's
+clock; nothing authors a separate direction. `Clouds.glsl` includes
+`WindField.glsl` itself and samples `windSVF()` for its drift, and `Gerstner.glsl`
+evaluates caller-supplied, wind-blended wave direction/amplitude. The block
+layout is documented in [`../../ubo/WindField.glsl`](../../ubo/WindField.glsl)
+and mirrored by `vulkan/ubo/WindField.hpp`.
+
+## Water surface
+
+`Gerstner.glsl` is the pure wave train used by the water surface: the
+wind-driven directional swell with crest sharpening, the horizontal pinch, the
+exact analytic normal of the displaced surface, the shore swell profile and a
+per-pixel fBm ripple normal. The shared wind field supplies direction and
+amplitude; this file evaluates the resulting geometry only.
+
+- Consumer: [`octree/RaymarchPrelude.glsl`](../octree/RaymarchPrelude.glsl) for the water surface composed by the octree raymarcher; the result type is [`../../types/WaterWaveField.glsl`](../../types/WaterWaveField.glsl).
+- The train generates no foam: `foam` and `contact` are returned as 0 and the comment states that wind/pressure growth is the caller's responsibility. Do not document or use them as produced here.
+- Parameters are read through the named view of the packed water material ([`../../types/WaterParamsNamed.glsl`](../../types/WaterParamsNamed.glsl), CPU twin `vulkan/ssbo/WaterParams.hpp`); fields ending in `Scale` are 1/period and are converted at the upload boundary.
+- The normal comes from the inverse-transpose Jacobian of the Gerstner sum, not finite differences, and `waterRippleNormal()` builds its tangent frame from the undisplaced base normal so the raster and raymarched water paths match.
+
+## Snow model
 
 Snow is **not** stored in the octree and is not a material texture. The
 raymarch folds a procedural offset into the field:
@@ -37,7 +90,10 @@ uses the snow-height gradient for the surface normal.
 
 ## Related documentation
 
-- [../../../weather/README.md](../../../weather/README.md) — season/weather authors and the live snow block.
+- [../../../weather/README.md](../../../weather/README.md) — season/weather authors, the live sky block and the wind field data.
 - [../../../docs/weather.md](../../../docs/weather.md) — design notes.
-- [../octree/README.md](../octree/README.md) — the raymarch field it offsets.
+- [../../../docs/atmosphere.tex](../../../docs/atmosphere.tex) and [../../../docs/celestial-sky.md](../../../docs/celestial-sky.md) — sky model details.
+- [../octree/README.md](../octree/README.md) — the raymarch field snow offsets and the water surface composition.
 - [../solid/README.md](../solid/README.md) — the shared surface shading.
+- [../vegetation/README.md](../vegetation/README.md) — blade/grass helpers that consume the wind field and cloud shadows.
+- [../../ubo/README.md](../../ubo/README.md) — `SkyUniform` and `WindField` block layouts.

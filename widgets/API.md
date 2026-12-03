@@ -26,14 +26,6 @@ Registry that owns registered panels and renders the visible ones (or fills the 
 - `void renderAllExcept(const std::vector<Widget*>& skip)` — renders visible widgets except the listed instances (used while the background content build owns the octree).
 - `void renderMenu()` — draws the `Windows` menu toggles.
 
-### `AtmosphereWidget` (`AtmosphereWidget.hpp`)
-
-Atmosphere panel bound to caller-owned settings: height/distance fog, scattering and the volumetric quality tier.
-
-- `explicit AtmosphereWidget(AtmosphereSettings& settings)` — binds the settings block.
-- `void render() override` — draws the panel.
-- `void renderContent()` — draws the sections without opening a window (Weather panel's Atmosphere tab).
-
 ### `Brush3dWidget` (`Brush3dWidget.hpp`)
 
 Brush-entry editor: target layer, SDF type, material/brush map and file-backed SVG inputs.
@@ -60,14 +52,6 @@ Camera move/angular-speed editor with a live position and Euler readout.
 
 - `CameraWidget(Camera* cam)` — binds the camera (not owned).
 - `void render() override` — draws the panel; `Reset Orientation` replaces the camera with a default-constructed one at the current pose.
-
-### `CloudWidget` (`CloudWidget.hpp`)
-
-Three-tier volumetric cloud editor bound to caller-owned settings.
-
-- `explicit CloudWidget(CloudSettings& settings)` — binds the settings block.
-- `void render() override` — draws the panel.
-- `void renderContent()` — draws the sections without opening a window (Weather panel's Clouds tab).
 
 ### `ControllerParametersWidget` (`ControllerParametersWidget.hpp`)
 
@@ -113,14 +97,6 @@ Active `Scene` layer list: enable/disable, renderer kind, impostor gate and add/
 - `void render() override` — draws the layer rows.
 - `void setScene(Scene* scene)` — re-points the edited scene.
 - `void setAllowStructureEdit(bool allow)` — gates add/remove edits (disabled for the remote stream).
-
-### `LightWidget` (`LightWidget.hpp`)
-
-Sun azimuth/elevation, direction, colour and intensity editor.
-
-- `LightWidget(Light* light)` — binds the light (not owned) and reads its current direction/colour.
-- `void render() override` — draws the panel.
-- `void renderContent()` — draws the controls without opening a window (Weather panel's Light tab) and refreshes the cached azimuth/elevation/colour/intensity from the live light each frame. Elevation is authored **above the horizon** (`+90` = zenith); `Light::setFromSpherical` stores the direction from the light toward the scene, so the boundary negates it.
 
 ### `MusicWidget` (`MusicWidget.hpp`)
 
@@ -208,20 +184,10 @@ Thumbnail viewer for sky/solid/water/brush/SDF/vegetation targets with a depth-l
 
 ### `SettingsWidget` (`SettingsWidget.hpp`)
 
-Global `Settings` editor with optional pointers to the atmosphere/cloud/sky blocks.
+Global `Settings` editor with optional pointers to the atmosphere/cloud/sky blocks and the editor-theme selector.
 
 - `explicit SettingsWidget(Settings& settings, AtmosphereSettings* atmosphere = nullptr, CloudSettings* clouds = nullptr, SkySettings* sky = nullptr)` — binds the global settings and optional sub-blocks (none owned).
-- `void render() override` — draws the editor; the reset control restores application defaults.
-
-### `SkyWidget` (`SkyWidget.hpp`)
-
-Sky mode, colours, celestial star map, moon and sun-flare editor.
-
-- `explicit SkyWidget(SkySettings& settings)` — binds the settings block.
-- `void render() override` — draws the full panel (gradient + celestial sections).
-- `void renderContent()` — day/night gradient, warmth, exponent, sun flare and star intensity (Weather panel's Sky tab).
-- `void renderStarsContent()` — Milky Way photo and moon controls (Weather panel's Stars tab).
-- `const SkySettings& getSettings() const` — live settings accessor used by the Weather look summary (apparent moon diameter).
+- `void render() override` — draws the editor; the reset control restores application defaults, including the futuristic editor theme.
 
 ### `StatsOverlay` (`StatsOverlay.hpp`)
 
@@ -297,42 +263,19 @@ Instance/device/swapchain/queue/descriptor/pipeline views plus per-queue in-flig
 - `void updateWithApp(VulkanApp* app)` — per-frame cached value refresh; the app pointer is not stored.
 - `void render() override` — draws the panels.
 
-### `WaterWidget` (`WaterWidget.hpp`)
+### Weather editor and components
 
-`WaterRenderer` controls and the authored per-layer `WaterSettings` vector.
-
-- `WaterWidget(WaterRenderer* renderer_, std::vector<WaterSettings>* params_)` — binds the renderer and parameter vector (none owned).
-- `void render() override` — draws the global controls and the selected layer.
-- `void renderContent()` — draws the per-layer sections without opening a window (Weather panel's Water tab) and re-uploads the edited layer.
-
-### Weather editor
-
-The weather window and its tabs live in [`weather/`](weather/API.md) (`WeatherWidget`, `weather_ui::Context` and the per-tab draw functions). The shared panels it composes keep their standalone `render()` entry points here.
-
-### `WindParticlesWidget` (`WindParticlesWidget.hpp`)
-
-Wind-trail particle editor; presentation comes from `Settings::windParticles`, wind from the shared field.
-
-- `WindParticlesWidget(Settings* settings_, VegetationRenderer* vegetationRenderer_)` — binds settings and the renderer owning the wind field (none owned).
-- `void render() override` — draws the panel.
-
-### `WindWidget` (`WindWidget.hpp`)
-
-Shared wind field and tornado slot editor with an optional raymarched wind-surface mode.
-
-- `explicit WindWidget(VegetationRenderer* vegetationRenderer_, Settings* settings_ = nullptr)` — binds the renderer and optional settings (none owned).
-- `void render() override` — draws the wind/tornado sections.
-- `void renderContent()` — draws the sections without opening a window (Weather panel's Wind tab).
+The weather window and its tabs live in [`weather/`](weather/API.md)
+(`WeatherWidget`, `weather_ui::Context` and the per-tab draw functions). The
+seven panels it composes — `LightWidget`, `SkyWidget`, `CloudWidget`,
+`AtmosphereWidget`, `WaterWidget`, `WindWidget` and `WindParticlesWidget` — live
+in [`weather/components/`](weather/components/API.md); each keeps a standalone
+`render()` and exposes its `renderContent()` entry points for the tabs.
 
 ## Structs and enums
 
 | Type | Header | Fields/values | Notes |
 |---|---|---|---|
-| `SkySettings::Mode` | `SkySettings.hpp` | `Gradient = 0`, `Grid = 1` | Sky dome mode. |
-| `SkySettings` | `SkySettings.hpp` | `mode`, `horizonColor`, `zenithColor`, `warmth`, `exponent`, `sunFlare`, `nightHorizon`, `nightZenith`, `nightIntensity`, `starIntensity`, `starMapEnabled`, `starMapIntensity`, `starMapTiltDeg`, `starMapYawDeg`, `moonEnabled`, `moonAzimuthDeg`, `moonElevationDeg`, `moonDistanceKm`, `moonDistanceVariationKm`, `moonAutoOrbit`, `moonOrbitPhaseDeg`, `moonOrbitInclinationDeg`, `moonOrbitSpeed`, `moonBrightness`, `moonEarthshine`, `moonTint` | Public POD for UI binding; star-map, moon distance/orbit and tint parameters are physical/art controls. |
-| `CloudSettings` | `CloudSettings.hpp` | `enabled`, `lowEnabled`, `lowBaseHeight`, `lowThickness`, `lowCoverage`, `lowDensity`, `lowScale`, `lowWindSpeedMul`, `midEnabled`, `midBaseHeight`, `midThickness`, `midCoverage`, `midDensity`, `midScale`, `midWindSpeedMul`, `highEnabled`, `highBaseHeight`, `highThickness`, `highCoverage`, `highDensity`, `highScale`, `highWindSpeedMul`, `windResponse`, `timeScale`, `detailStrength`, `densityScale`, `shadowStrength`, `ambientBoost`, `silverLining`, `sunForwardG`, `exposure`, `cloudTint`, `raymarchSteps`, `lightSteps` | Three altitude tiers plus global wind, look and quality; master gate is also `Settings::cloudsEnabled`. `cloudTint` multiplies the final cloud radiance (weather/season cloud colour). |
-| `AtmosphereQuality` | `AtmosphereSettings.hpp` | `Low = 0`, `Medium = 1`, `High = 2` | Mirrored into `SkyUniform.atmosphereQuality`. |
-| `AtmosphereSettings` | `AtmosphereSettings.hpp` | `enabled`, `density`, `distanceDensity`, `heightFalloff`, `referenceAltitude`, `color`, `noiseStrength`, `rayleigh`, `mie`, `mieAnisotropy`, `scatteringScale`, `atmosphereHeight`, `scatteringStrength`, `sunScattering`, `ambientTinting`, `maxDistance`, `cloudShadowSoftness`, `quality`, `volumetricSteps` | Single authored source for `SkySphere::fillSkyUniform`. |
 | `Page` | `Page.hpp` | `label`, `textLabel`, `subPages` | Radial-menu page: icon label, centre text and subpages. |
 | `SubPage` | `SubPage.hpp` | `label`, `textLabel` | Radial-menu subpage. |
 | `RingType` | `RingType.hpp` | `NONE`, `SUBPAGE`, `TEXTURE`, `LABEL`, `HSV_SLIDER` | Kind of the active radial ring. |
@@ -340,6 +283,10 @@ Shared wind field and tornado slot editor with an optional raymarched wind-surfa
 | `app::StatsMemoryBudget` | `StatsOverlay.hpp` | `uint64_t flags`, `uint64_t usage`, `uint64_t budget`, `uint64_t size` | Memory-budget row drawn by the overlay. |
 | `app::StatsOverlayData` | `StatsOverlay.hpp` | `SceneRenderer* renderer`, `uint32_t loadedTextureLayers`, `float sceneTabBarHeight`, `bool profiling`, `bool* sdfProfiling`, `float depthPrepass`, `sky`, `solidDraw`, `vegetation`, `water`, `postProcess`, `imgui`, `sdf`, `sdfCpu`, `octreeMarch`, `fps`, `cpuUpdate`, `cpuRecord`, `uint64_t totalSubmitted`, `std::vector<StatsMemoryBudget> memoryBudgets` | App-filled plain snapshot; the overlay holds no back-pointer. |
 | `ICON_FA_*` macros | `RadialMenuIcons.hpp` | Font Awesome 6 Solid UTF-8 labels, codepoints `U+F005`–`U+F3ED` | Page, subpage, navigation, control, paint-mode and light icons; see the header for the per-icon codepoint. |
+
+The weather settings blocks (`SkySettings`, `CloudSettings`, `AtmosphereQuality`
+and `AtmosphereSettings`) now live in `weather/`; see
+[weather/API.md](weather/API.md) for their fields.
 
 ## Free functions
 
@@ -349,7 +296,7 @@ None; every public entry point is a class or struct member listed above.
 
 - **Build gating:** the folder is compiled only with `-DUSE_IMGUI`; the standalone `bin/server` object set excludes `widgets/*.o`.
 - **Ownership:** widgets never own the state they edit. `Settings`, `Camera`, `Light`, `Scene`, renderers, managers and callbacks are borrowed; only `TextureMixerWidget`, `VideoTextureWidget` and `ImpostorWidget` share services through `std::shared_ptr`.
-- **Weather composition:** [`weather/WeatherWidget`](weather/API.md) owns its `LightWidget`/`SkyWidget`/`CloudWidget`/`AtmosphereWidget`/`WaterWidget`/`WindWidget` children as `std::unique_ptr` and calls their `renderContent()` entry points inside tabs; those child windows are not registered separately.
+- **Weather composition:** [`weather/WeatherWidget`](weather/API.md) owns its `LightWidget`/`SkyWidget`/`CloudWidget`/`AtmosphereWidget`/`WaterWidget`/`WindWidget`/`WindParticlesWidget` children ([`weather/components/`](weather/components/API.md)) as `std::unique_ptr` and calls their `renderContent()` entry points inside tabs; those child windows are not registered separately.
 - **Registry lifetime:** `WidgetManager::addWidget` takes `shared_ptr` and is the owner of the panel objects; it still does not own the edited application state.
 - **Initial visibility:** `Widget` starts hidden; panels that must be visible on startup (e.g. `GraphicsQualityWidget`) set `isOpen` themselves.
 - **Deferred rebuilds:** `TreeWidget` coalesces edits and publishes through `ApplyCallback`; `SceneManager` owns the in-place rebuild.

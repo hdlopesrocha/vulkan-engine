@@ -1,5 +1,5 @@
 #include "CloudWidget.hpp"
-#include "components/ColumnLayout.hpp"
+#include "../../components/ColumnLayout.hpp"
 #include <vector>
 
 CloudWidget::CloudWidget(CloudSettings& settingsRef)

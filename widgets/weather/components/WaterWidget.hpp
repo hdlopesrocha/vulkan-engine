@@ -1,8 +1,8 @@
 #pragma once
 
-#include "Widget.hpp"
-#include "../vulkan/renderer/water/WaterRenderer.hpp"
-#include "types/WaterSettings.hpp"
+#include "../../Widget.hpp"
+#include "../../../vulkan/renderer/water/WaterRenderer.hpp"
+#include "../../../types/WaterSettings.hpp"
 #include <vector>
 
 class WaterWidget : public Widget {

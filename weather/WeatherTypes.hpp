@@ -110,6 +110,12 @@ struct State {
     float windAmplitude = 16.0f;  // peak wind speed (m/s), 0 = calm
     float windSpeed = 0.75f;      // temporal evolution multiplier
 
+    // ── Seasonal foliage ─────────────────────────────────────────────────
+    // Target colour for grass blades, grass-materials and tree foliage, and
+    // how strongly it replaces the authored albedo. 0 strength = untouched.
+    glm::vec3 foliageTint = glm::vec3(0.25f, 0.48f, 0.14f);
+    float foliageTintStrength = 0.0f;
+
     // ── Ground snow ──────────────────────────────────────────────────────
     SnowSettings snow;
 };

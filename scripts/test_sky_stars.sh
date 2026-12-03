@@ -8,7 +8,7 @@
 # pixel (shimmer) and grazing rays at the horizon stretched it into long streaks,
 # while the equirect pattern collapsed toward the poles.
 #
-# The field is now a lattice in direction space (includes/sky/Stars.glsl), so a
+# The field is now a lattice in direction space (includes/weather/Stars.glsl), so a
 # correct frame has:
 #   * a stable star COUNT across camera yaws (uniform density on the sphere),
 #   * short horizontal runs (round dots, nothing smeared),

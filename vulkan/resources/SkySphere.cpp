@@ -1,8 +1,8 @@
 #include "SkySphere.hpp"
 #include "../../weather/SnowSettings.hpp"
-#include "../../widgets/SkySettings.hpp"
-#include "../../widgets/CloudSettings.hpp"
-#include "../../widgets/AtmosphereSettings.hpp"
+#include "../../weather/SkySettings.hpp"
+#include "../../weather/CloudSettings.hpp"
+#include "../../weather/AtmosphereSettings.hpp"
 #include "../ubo/SkyUniform.hpp"
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>

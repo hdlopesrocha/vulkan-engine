@@ -1,7 +1,7 @@
 #ifndef SKY_UNIFORM_GLSL
 #define SKY_UNIFORM_GLSL
 
-// Canonical sky + volumetric-cloud + snow UBO (std140, 480 B), set=0 binding=6.
+// Canonical sky + volumetric-cloud + snow UBO (std140, 496 B), set=0 binding=6.
 // Single definition shared with the CPU: vulkan/ubo/SkyUniform.hpp — same
 // names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
@@ -32,8 +32,9 @@
 //   snowLapseRateCPerKm 428, snowMaxHeight 432, snowMeltTempC 436,
 //   snowFreezeTempC 440, snowSlopeStart 444, snowSlopeFull 448,
 //   snowNoiseScale 452, snowTemperatureJitterC 456,
-//   snowReferenceAltitude 460, snowColor 464, snowRoughness 476.
-// 480 is the std140 block size (multiple of 16).
+//   snowReferenceAltitude 460, snowColor 464, snowRoughness 476,
+//   moonTexturesEnabled 480.
+// 496 is the std140 block size (multiple of 16).
 // Flags are uint (compare with == 0u / != 0u).
 struct SkyUniform {
     vec3 horizonColor;      // offset   0

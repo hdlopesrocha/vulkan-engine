@@ -78,7 +78,7 @@
 #include "../../includes/Locations.glsl"
 #include "../../includes/SceneBindings.glsl"
 
-#include "../../includes/water/Gerstner.glsl"
+#include "../../includes/weather/Gerstner.glsl"
 #include "../../includes/DebugModes.glsl"
 #include "../../includes/Textures.glsl"
 // Set=1 binding 0: brush SDF description. shadeSolidSurface() evaluates it for
@@ -100,7 +100,7 @@
 // owns that include, so the shared prelude pulls the wind field in directly.
 // Perlin must precede it (perlinNoise3D) exactly as Clouds.glsl does.
 #include "../../includes/noise/Perlin.glsl"
-#include "../../includes/vegetation/WindField.glsl"
+#include "../../includes/weather/WindField.glsl"
 
 // Screen-space reflection refinement (set 0, bindings 19/20) required by
 // shadeSolidSurface(); reflections fall back to the procedural sky.

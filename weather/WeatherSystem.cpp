@@ -204,6 +204,9 @@ State lerpState(const State& from, const State& to, float t) {
 
     out.windAmplitude = mixf(from.windAmplitude, to.windAmplitude, t);
     out.windSpeed = mixf(from.windSpeed, to.windSpeed, t);
+    out.foliageTint = mixv(from.foliageTint, to.foliageTint, t);
+    out.foliageTintStrength =
+        mixf(from.foliageTintStrength, to.foliageTintStrength, t);
     out.snow = lerpSnow(from.snow, to.snow, t);
     return out;
 }
@@ -218,6 +221,10 @@ void WeatherSystem::configure(Targets targets) {
     snow_ = seasons_[static_cast<size_t>(std::clamp(static_cast<int>(season_), 0,
                                                     kSeasonCount - 1))]
                 .snow;
+    foliageTint_ = seasons_[static_cast<size_t>(std::clamp(
+        static_cast<int>(season_), 0, kSeasonCount - 1))].foliageTint;
+    foliageTintStrength_ = seasons_[static_cast<size_t>(std::clamp(
+        static_cast<int>(season_), 0, kSeasonCount - 1))].foliageTintStrength;
     // Remember each layer's authored water look. Weather drives a tint
     // relative to it, so extra demo/special water materials keep their
     // colour identity instead of being flattened to one global colour.
@@ -262,6 +269,8 @@ State WeatherSystem::builtInSeason(Season value) {
         s.snow.amount = 0.25f;
         s.snow.temperatureC = 8.0f;
         s.snow.maxHeight = 0.8f;
+        s.foliageTint = glm::vec3(0.32f, 0.62f, 0.20f);
+        s.foliageTintStrength = 0.30f;
         break;
     case Season::Summer:
         // The engine's original defaults, kept bit-identical so enabling the
@@ -291,6 +300,8 @@ State WeatherSystem::builtInSeason(Season value) {
         s.snow.amount = 0.0f;
         s.snow.temperatureC = 22.0f;
         s.snow.maxHeight = 1.2f;
+        s.foliageTint = glm::vec3(0.25f, 0.48f, 0.14f);
+        s.foliageTintStrength = 0.0f;
         break;
     case Season::Autumn:
         s.sunColor = glm::vec3(1.00f, 0.82f, 0.58f);
@@ -321,6 +332,8 @@ State WeatherSystem::builtInSeason(Season value) {
         s.snow.amount = 0.50f;
         s.snow.temperatureC = 5.0f;
         s.snow.maxHeight = 1.2f;
+        s.foliageTint = glm::vec3(0.62f, 0.27f, 0.06f);
+        s.foliageTintStrength = 0.85f;
         break;
     case Season::Winter:
         s.sunColor = glm::vec3(0.82f, 0.90f, 1.00f);
@@ -352,6 +365,8 @@ State WeatherSystem::builtInSeason(Season value) {
         s.snow.amount = 1.00f;
         s.snow.temperatureC = -8.0f;
         s.snow.maxHeight = 2.0f;
+        s.foliageTint = glm::vec3(0.34f, 0.33f, 0.27f);
+        s.foliageTintStrength = 0.60f;
         break;
     case Season::Count:
         break;
@@ -489,9 +504,13 @@ void WeatherSystem::capture(State& out) const {
         out.waterReflectionScale =
             safeRatio(water.reflectionStrength, base.reflection);
     }
-    if (targets_.windAmplitude) out.windAmplitude = *targets_.windAmplitude;
-    if (targets_.windSpeed) out.windSpeed = *targets_.windSpeed;
+    if (targets_.wind) {
+        out.windAmplitude = targets_.wind->fbmAmplitude;
+        out.windSpeed = targets_.wind->speed;
+    }
     out.snow = snow_;
+    out.foliageTint = foliageTint_;
+    out.foliageTintStrength = foliageTintStrength_;
 }
 
 void WeatherSystem::write(const State& state) {
@@ -575,8 +594,12 @@ void WeatherSystem::write(const State& state) {
         }
         if (targets_.onWaterChanged) targets_.onWaterChanged();
     }
-    if (targets_.windAmplitude) *targets_.windAmplitude = state.windAmplitude;
-    if (targets_.windSpeed) *targets_.windSpeed = state.windSpeed;
+    if (targets_.wind) {
+        targets_.wind->fbmAmplitude = state.windAmplitude;
+        targets_.wind->speed = state.windSpeed;
+    }
+    foliageTint_ = state.foliageTint;
+    foliageTintStrength_ = std::clamp(state.foliageTintStrength, 0.0f, 1.0f);
     snow_ = state.snow;
     // Keep the temperature ramp well-formed even if the UI edits the two
     // thresholds past each other.

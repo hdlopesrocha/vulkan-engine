@@ -58,7 +58,7 @@ layout(push_constant) uniform PushConstants {
 #include "../../includes/noise/Perlin2D.glsl"
 #ifndef VEG_CAPTURE
 #include "../../includes/noise/Perlin.glsl"
-#include "../../includes/vegetation/WindField.glsl"
+#include "../../includes/weather/WindField.glsl"
 #endif
 #include "../../includes/vegetation/VegetationCommon.glsl"
 #include "../../includes/vegetation/BladeGrass.glsl"

@@ -10,12 +10,18 @@ enum class MaterialKind : uint32_t {
     Texture = 0,
     Video = 1,
     Water = 2,
+    // Grass/foliage surfaces: the shader applies the weather/season
+    // `foliageTint` on top of the authored material colour (grass biome
+    // layers and tree leaf clusters). Rendering is otherwise identical to
+    // Texture.
+    Foliage = 3,
 };
 
 inline const char* materialKindName(MaterialKind kind) {
     switch (kind) {
         case MaterialKind::Video: return "Video";
         case MaterialKind::Water: return "Water";
+        case MaterialKind::Foliage: return "Foliage";
         default: return "Textures";
     }
 }

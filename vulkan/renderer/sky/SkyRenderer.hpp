@@ -6,9 +6,9 @@
 #include "../../resources/SkySphere.hpp"
 #include "../../pipeline/ShaderStage.hpp"
 #include "../../ubo/UniformObject.hpp"
-#include "../../../widgets/SkySettings.hpp"
-#include "../../../widgets/CloudSettings.hpp"
-#include "../../../widgets/AtmosphereSettings.hpp"
+#include "../../../weather/SkySettings.hpp"
+#include "../../../weather/CloudSettings.hpp"
+#include "../../../weather/AtmosphereSettings.hpp"
 #include <array>
 #include "../CommandBufferState.hpp"
 

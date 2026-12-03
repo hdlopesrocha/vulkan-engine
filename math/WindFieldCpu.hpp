@@ -8,7 +8,7 @@
 
 // ── CPU mirror of the shared wind field's ambient fBm ─────────────────────
 // Reproduces shaders/includes/noise/Perlin.glsl (pcgHash / hash33 /
-// perlinNoise3D) and shaders/includes/vegetation/WindField.glsl (windFbm3 +
+// perlinNoise3D) and shaders/includes/weather/WindField.glsl (windFbm3 +
 // windAmbient) exactly, so the host can evaluate the SAME wind velocity the
 // GPU consumers sample.
 //
@@ -20,8 +20,9 @@
 // Keep every constant/offset in sync with WindField.glsl.
 namespace WindFieldCpu {
 
-// FBM parameters (the subset of VegetationRenderer::WindSettings the ambient
-// field reads; mirrors WindField.ambientA.w / ambientB / ambientC).
+// FBM parameters (the subset of weather::WindSettings -- the block
+// VegetationRenderer re-exports as VegetationRenderer::WindSettings -- the
+// ambient field reads; mirrors WindField.ambientA.w / ambientB / ambientC).
 struct FbmParams {
     float frequency = 0.002f;   // ambientB.x  first-octave spatial frequency (1/m)
     float lacunarity = 2.0f;    // ambientB.z  frequency gain per octave

@@ -4,7 +4,7 @@ The sky renderer (`vulkan/renderer/sky/`) draws the night sky from a real
 equirectangular photograph and a physically lit moon. Both the on-screen sky
 (`shaders/renderer/sky/SkyRenderer.frag`) and the 2048×1024 reflection probe
 (`SkyRendererEquirect.frag`) include the same
-`shaders/includes/sky/CelestialSphere.glsl`, so reflections and the image behind
+`shaders/includes/weather/CelestialSphere.glsl`, so reflections and the image behind
 the geometry agree.
 
 ## Star photograph
@@ -25,7 +25,7 @@ pole is at the bottom edge.
   hardware linearises the values and minification does not sparkle.
 * If the file is missing, a 1×1 black fallback is bound (the descriptor is
   statically used, so it must stay valid) and the shader falls back to the
-  procedural direction-space star lattice in `shaders/includes/sky/Stars.glsl`.
+  procedural direction-space star lattice in `shaders/includes/weather/Stars.glsl`.
 
 Stars fade out below the horizon and are extinguished near it by the same
 air-mass model as the moon.
@@ -44,10 +44,11 @@ computed per pixel from the scene light direction.
   the moon moves across the sky as the clock runs; the SDF weather system also
   owns the season's moon distance/eccentricity and brightness.
 * **Phase** — a local tangent basis across the disc gives the visible near-side
-  normal `n` (pointing back at the observer). The lit fraction is
-  `max(dot(n, sunDir), 0)`, so a full moon has the sun opposite the moon and a
-  new moon has it behind. Moving the sun through the Light widget therefore
-  walks through the correct waxing/waning shapes.
+  normal `n` (pointing back at the observer), perturbed by the lunar normal
+  map. The shading blends Lambert with a Lommel-Seeliger term
+  `mu0/(mu0+mu)`; a full moon has the sun opposite the moon and a new moon has
+  it behind. Moving the sun through the Light widget therefore walks through
+  the correct waxing/waning shapes.
 * **Surface** — real lunar maps: LROC albedo, a tangent-space normal map
   generated from the LOLA elevation, and a packed roughness/AO/height map.
   The shader maps the visible near-side normal to the lunar equirectangular
@@ -75,7 +76,7 @@ the normal/surface maps are regenerated from the LOLA elevation with
 
 ## Settings and headless overrides
 
-`widgets/SkySettings.hpp` exposes the supported knobs (Sky widget):
+`weather/SkySettings.hpp` exposes the supported knobs (Sky widget):
 
 | Field | Default | Meaning |
 |-------|---------|---------|

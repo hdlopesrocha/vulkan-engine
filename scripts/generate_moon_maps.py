@@ -25,6 +25,10 @@ SRC = ROOT / "textures/sky/moon/ldem_3_8bit.jpg"
 OUT_NORMAL = ROOT / "textures/sky/moon/moon_normal.png"
 OUT_SURFACE = ROOT / "textures/sky/moon/moon_surface.png"
 W, H = 2048, 1024
+# Stylistic gain: the 8-bit LDEM preview has no physical vertical scale, so
+# this controls how pronounced the crater relief appears. The equirectangular
+# east-west derivative is divided by cos(latitude) below so the relief does
+# not fade toward the poles.
 NORMAL_STRENGTH = 12.0
 
 
@@ -48,6 +52,11 @@ def main() -> None:
         dhdv[1:-1, :] = (height[2:, :] - height[:-2, :]) * 0.5
         dhdv[0, :] = height[1, :] - height[0, :]
         dhdv[-1, :] = height[-1, :] - height[-2, :]
+        # Equirectangular east-west texel spacing shrinks with cos(latitude);
+        # divide the u derivative so crater slopes keep a consistent ground
+        # scale instead of flattening toward the poles.
+        lat = (0.5 - (np.arange(H, dtype=np.float32) + 0.5) / H) * np.pi
+        dhdu /= np.maximum(np.cos(lat)[:, None], 0.15)
 
         nx = -dhdu * NORMAL_STRENGTH
         ny = dhdv * NORMAL_STRENGTH
@@ -65,12 +74,15 @@ def main() -> None:
         normal_u8.tofile(normal_rgba)
         subprocess.run(
             ["convert", "-size", f"{W}x{H}", "-depth", "8", f"rgba:{normal_rgba}",
-             "-strip", str(OUT_NORMAL)],
+             "-set", "colorspace", "RGB", "-strip", str(OUT_NORMAL)],
             check=True,
         )
 
-        roughness = np.clip(0.88 + 0.08 * (1.0 - height), 0.0, 1.0)
-        ao = np.clip(0.65 + 0.35 * height, 0.0, 1.0)
+        # Low ground/crater floors are slightly darker; highlands catch more
+        # ambient light. This is a stylised elevation AO, not a ray-traced one.
+        ao = np.clip(0.55 + 0.45 * np.clip((height - 0.15) / 0.70, 0.0, 1.0),
+                     0.0, 1.0)
+        roughness = np.clip(0.90 + 0.05 * (1.0 - height), 0.0, 1.0)
         surface = np.stack(
             [roughness, ao, height, np.ones_like(height)], axis=-1
         )
@@ -79,7 +91,7 @@ def main() -> None:
         surface_u8.tofile(surface_rgba)
         subprocess.run(
             ["convert", "-size", f"{W}x{H}", "-depth", "8", f"rgba:{surface_rgba}",
-             "-strip", str(OUT_SURFACE)],
+             "-set", "colorspace", "RGB", "-strip", str(OUT_SURFACE)],
             check=True,
         )
 

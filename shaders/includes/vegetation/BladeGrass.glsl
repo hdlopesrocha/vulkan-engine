@@ -1,6 +1,6 @@
 // Bladed-grass shared helpers (triangle tufts, no billboards, no SDF).
 // Requires nothing except a hash; wind/tilt helpers come from
-// VegetationCommon.glsl / WindField.glsl included separately.
+// VegetationCommon.glsl / weather/WindField.glsl included separately.
 #ifndef BLADE_GRASS_GLSL
 #define BLADE_GRASS_GLSL
 

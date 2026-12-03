@@ -75,7 +75,7 @@ Captures 20 Fibonacci viewpoints for each of 3 billboard types into 60-layer alb
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
-| `VegetationRenderer::WindSettings` | `VegetationRenderer.hpp` | `bool enabled`; `float speed`; `float fbmFrequency`; `int fbmOctaves`; `float fbmLacunarity`, `fbmGain`, `fbmAmplitude`, `fbmVertical`, `fbmSeed`; `float strength`, `leanVelocity`, `swirlVelocity`, `baseFrequency`, `gustFrequency`, `gustStrength`, `skewAmount`, `trunkStiffness`, `noiseScale`, `verticalFlutter`, `turbulence` | Shared vector-fBm field plus per-blade sway tuning. |
+| `VegetationRenderer::WindSettings` | `../../../weather/WindSettings.hpp` (aliased in `VegetationRenderer.hpp`) | `bool enabled`; `float speed`; `float fbmFrequency`; `int fbmOctaves`; `float fbmLacunarity`, `fbmGain`, `fbmAmplitude`, `fbmVertical`, `fbmSeed`; `float strength`, `leanVelocity`, `swirlVelocity`, `baseFrequency`, `gustFrequency`, `gustStrength`, `skewAmount`, `trunkStiffness`, `noiseScale`, `verticalFlutter`, `turbulence` | Shared vector-fBm field plus per-blade sway tuning. Declared in `weather/` (weather-owned block) and re-exported here as `using WindSettings = weather::WindSettings;`. |
 | `VegetationRenderer::WindPushConstants` | `VegetationRenderer.hpp` | `float billboardScale = 1.0f`, `windEnabled = 1.0f`, `windTime = 0.0f`, `impostorDistance = 0.0f` | 16-byte push constant block shared by blade and impostor passes. |
 | `VegetationRenderer::DistanceDensitySettings` | `VegetationRenderer.hpp` | `bool enabled`; `float fullDensityDistance = 1200.0f`, `minDensityDistance = 4096.0f`, `minDensityFactor = 0.50f` | Impostor-only distance thinning; blades never thin. |
 

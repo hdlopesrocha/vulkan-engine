@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Widget.hpp"
-#include "../vulkan/renderer/vegetation/VegetationRenderer.hpp"
+#include "../../Widget.hpp"
+#include "../../../vulkan/renderer/vegetation/VegetationRenderer.hpp"
 
 class Settings;
 

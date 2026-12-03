@@ -11,6 +11,11 @@ public:
     // The legacy billboard quads and SDF raymarched grass are retired.
     enum class GrassMode { Bladed = 0, None = 1 };
 
+    // Editor visual theme. Futuristic is the project default; Classic restores
+    // the stock ImGui dark style.
+    enum class UiTheme { Classic = 0, Futuristic = 1 };
+    UiTheme uiTheme = UiTheme::Futuristic;
+
     void resetToDefaults() {
         *this = Settings{};
     }

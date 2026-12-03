@@ -1,12 +1,13 @@
 #include "WeatherTabs.hpp"
 
 #include "../../weather/WeatherSystem.hpp"
-#include "../LightWidget.hpp"
-#include "../SkyWidget.hpp"
-#include "../CloudWidget.hpp"
-#include "../AtmosphereWidget.hpp"
-#include "../WaterWidget.hpp"
-#include "../WindWidget.hpp"
+#include "components/LightWidget.hpp"
+#include "components/SkyWidget.hpp"
+#include "components/CloudWidget.hpp"
+#include "components/AtmosphereWidget.hpp"
+#include "components/WaterWidget.hpp"
+#include "components/WindWidget.hpp"
+#include "components/WindParticlesWidget.hpp"
 #include "../components/ColumnLayout.hpp"
 #include "../components/ImGuiHelpers.hpp"
 
@@ -184,7 +185,7 @@ void drawSeasonTab(Context& ctx) {
     };
 
     std::vector<ImGuiComponents::ColumnSection> sections;
-    sections.reserve(9);
+    sections.reserve(10);
 
     // 0: Sun
     sections.emplace_back([&]() {
@@ -347,10 +348,23 @@ void drawSeasonTab(Context& ctx) {
         ImGui::TextDisabled("Ground snow is in the Snow tab.");
     });
 
+    // 9: Foliage
+    sections.emplace_back([&]() {
+        ImGui::Text("Foliage");
+        ImGuiComponents::ColSeparator();
+        colorField("Foliage Tint", s.foliageTint,
+                   "Season colour for grass blades, grass-kind materials and\n"
+                   "tree foliage. It replaces the albedo hue while keeping\n"
+                   "the texture's luminance detail.");
+        floatField("Tint Strength", &s.foliageTintStrength, 0.0f, 1.0f, "%.2f",
+                   "0 = authored vegetation colour, 1 = full seasonal colour.");
+        ImGui::TextDisabled("Tree trunks and rocks keep their own colour.");
+    });
+
     static std::vector<float> cachedH;
     static const std::vector<float> estimates = {
         190.0f, 290.0f, 230.0f, 360.0f, 300.0f,
-        620.0f, 430.0f, 210.0f, 210.0f};
+        620.0f, 430.0f, 210.0f, 210.0f, 150.0f};
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
 
     if (edited && ctx.livePreview && weather.enabled()) {
@@ -488,5 +502,6 @@ void drawCloudsTab(Context& ctx) { ctx.clouds.renderContent(); }
 void drawAtmosphereTab(Context& ctx) { ctx.atmosphere.renderContent(); }
 void drawWaterTab(Context& ctx) { ctx.water.renderContent(); }
 void drawWindTab(Context& ctx) { ctx.wind.renderContent(); }
+void drawWindParticlesTab(Context& ctx) { ctx.windParticles.renderContent(); }
 
 } // namespace weather_ui

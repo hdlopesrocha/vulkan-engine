@@ -1,8 +1,8 @@
 // Unified grass shading shared by VegetationRenderer.frag (blades) and
 // VegetationRendererImpostor.frag (captured tufts), so the LOD hand-off has
 // no brightness edge. Requires before inclusion: SceneBindings.glsl (ubo),
-// SkyView.glsl (sky) and Clouds.glsl (cloudShadowAt). Callers supply the
-// albedo, the two-sided
+// weather/SkyView.glsl (sky) and weather/Clouds.glsl (cloudShadowAt). Callers
+// supply the albedo, the two-sided
 // world normal, the (flat, pre-normalized) light direction, the true surface
 // world position and the shadowPass gate.
 #ifndef GRASS_SHADING_GLSL
@@ -19,6 +19,7 @@ const float kGrassTransl   = 0.25;
 // (moved to NormalTilt.glsl so texture-free fragment shaders can include it
 // without pulling in perlin/windParams).
 #include "NormalTilt.glsl"
+#include "../weather/Foliage.glsl"
 
 // Per-tuft albedo variation. Blades call it with the fragment world pos,
 // impostors with the depth-reconstructed blade pos: same 3 m cells, same
@@ -33,6 +34,9 @@ float grassVariation(vec3 worldPos) {
 // so it cannot evaluate the SDF shadow ray without inventing a different LOD;
 // direct sun visibility on terrain is evaluated by the octree raymarcher.
 vec3 grassShade(vec3 albedo, vec3 N, vec3 L, vec3 worldPos, bool shadowPass) {
+    // Grass blades/impostors are all foliage: apply the seasonal tint before
+    // lighting so the root->tip gradient keeps its shape.
+    albedo = applyFoliageTint(albedo, 1.0);
     float NdotL = max(dot(N, L), 0.0);
     vec3 V = normalize(ubo.viewPosition - worldPos);
     vec3 H = normalize(L + V);

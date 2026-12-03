@@ -12,7 +12,7 @@ Block overview:
 
 | Type | Header | Size | Binding | GLSL twin |
 |---|---|---|---|---|
-| `UniformObject` | `UniformObject.hpp` | 320 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
+| `UniformObject` | `UniformObject.hpp` | 336 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
 | `SkyUniform` | `SkyUniform.hpp` | 496 B | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
 | `WaterUBO` | `WaterUBO.hpp` | 176 B | post-process set 0, binding 5 | `../../shaders/ubo/WaterUBO.glsl` |
 | `WaterRenderUBO` | `WaterRenderUBO.hpp` | 32 B | set 0, binding 10 | `../../shaders/ubo/WaterRenderUBO.glsl` |
@@ -27,7 +27,7 @@ Block overview:
 | `TornadoSettings` | `TornadoSettings.hpp` | CPU-only | none | none (packed into `WindTornado`) |
 | `WindFieldSettings` | `WindFieldSettings.hpp` | CPU-only | none | none (packed into `WindField`) |
 
-### `UniformObject` (320 B)
+### `UniformObject` (336 B)
 
 | Group | Fields / offsets |
 |---|---|
@@ -41,8 +41,9 @@ Block overview:
 | SDF shadow | `float shadowSoftness` @268; `float shadowMaxDistance` @272; `uint32_t shadowMaxSteps = 256u` @276 |
 | Secondary rays | `uint32_t reflectionsEnabled = 1u` @280; `uint32_t refractionsEnabled = 1u` @284 |
 | Diffuse GI | `uint32_t diffuseGIEnabled` @288; `uint32_t diffuseGISamples = 4u` @292; `float diffuseGIDistance = 128.0f` @296; `float diffuseGIIntensity = 1.0f` @300; `uint32_t diffuseGISteps = 48u` @304 |
+| Foliage | `glm::vec3 foliageTint` @320; `float foliageTintStrength` @332 (0 = authored vegetation colour) |
 
-`static_assert` pins the size to 320 bytes and every listed offset.
+`static_assert` pins the size to 336 bytes and every listed offset.
 
 ### `SkyUniform` (496 B)
 

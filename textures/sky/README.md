@@ -13,10 +13,10 @@
   full 360° (longitude) and the vertical axis is 180° (latitude). The Milky Way
   is the bright band across the middle; the south celestial pole is at the
   bottom edge.
-* **Usage:** sampled by `shaders/includes/sky/CelestialSphere.glsl` through
+* **Usage:** sampled by `shaders/includes/weather/CelestialSphere.glsl` through
   scene descriptor binding 29. If the file is missing the engine falls back to
   the procedural direction-space star field
-  (`shaders/includes/sky/Stars.glsl`).
+  (`shaders/includes/weather/Stars.glsl`).
 
 The file is copied to `bin/textures/sky/` by the normal build (the Makefile
 stages the whole `textures/` tree). Do not rename or re-encode it without
@@ -38,7 +38,7 @@ updating the credit above.
   * `moon_surface.png` — packed linear map: R roughness, G ambient occlusion,
     B height, 2048×1024.
 * **Usage:** sampled by the moon path in
-  `shaders/includes/sky/CelestialSphere.glsl` through scene descriptor
+  `shaders/includes/weather/CelestialSphere.glsl` through scene descriptor
   bindings 30 (albedo), 31 (normal) and 32 (packed surface). Missing files fall
   back to a 1×1 neutral pixel and the procedural moon.
 * **Regeneration:** the normal/surface maps are derived from

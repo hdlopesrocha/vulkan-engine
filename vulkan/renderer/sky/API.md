@@ -38,7 +38,7 @@ Fullscreen sky pass with procedural gradient/grid modes, clouds, atmosphere and 
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
-| `SkySettings::Mode` | `../../../widgets/SkySettings.hpp` | `Gradient = 0`, `Grid = 1` | Selects the on-screen sky pipeline in `render()`. |
+| `SkySettings::Mode` | `../../../weather/SkySettings.hpp` | `Gradient = 0`, `Grid = 1` | Selects the on-screen sky pipeline in `render()`. |
 
 ## Free functions
 

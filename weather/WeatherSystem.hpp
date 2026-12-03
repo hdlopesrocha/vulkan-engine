@@ -4,9 +4,10 @@
 
 #include "../math/Light.hpp"
 #include "../types/WaterSettings.hpp"
-#include "../widgets/AtmosphereSettings.hpp"
-#include "../widgets/CloudSettings.hpp"
-#include "../widgets/SkySettings.hpp"
+#include "AtmosphereSettings.hpp"
+#include "CloudSettings.hpp"
+#include "SkySettings.hpp"
+#include "WindSettings.hpp"
 
 #include <array>
 #include <functional>
@@ -26,7 +27,7 @@ namespace weather {
 //   CloudSettings      per-tier coverage/density, tint, exposure, lighting
 //   AtmosphereSettings fog colour/density, scattering terms
 //   WaterSettings      tint/caustic/reflection multipliers over every layer
-//   wind fBm           peak speed and temporal evolution
+//   WindSettings       peak fBm speed and temporal evolution
 //
 // A change to the selection blends every driven field over
 // `transitionSeconds`; manual edits made through the individual weather tabs
@@ -43,11 +44,11 @@ public:
         // Every water layer receives the colour/caustic/reflection of the
         // active look. Null/empty is allowed (headless or no water layer).
         std::vector<WaterSettings>* water = nullptr;
-        // Shared vegetation/cloud wind field (VegetationRenderer::WindSettings
-        // members), split into the two scalars weather drives so this folder
-        // does not depend on the Vulkan renderer.
-        float* windAmplitude = nullptr;
-        float* windSpeed = nullptr;
+        // Shared vegetation/cloud/particle wind field. Weather drives the
+        // peak fBm speed and the temporal evolution; every other wind term
+        // stays authored by the Wind widget. Null is allowed (headless or no
+        // vegetation renderer).
+        WindSettings* wind = nullptr;
         // Called after the water vector was modified, so the app re-uploads
         // the per-layer GPU parameters (WaterRenderer::updateGPUParamsForLayer).
         std::function<void()> onWaterChanged;
@@ -108,6 +109,10 @@ public:
     SnowSettings& snowSettings() { return snow_; }
     const SnowSettings& snowSettings() const { return snow_; }
 
+    // Live seasonal foliage target/strength for the scene UBO.
+    glm::vec3 foliageTint() const { return foliageTint_; }
+    float foliageTintStrength() const { return foliageTintStrength_; }
+
 private:
     void capture(State& out) const;
     void write(const State& state);
@@ -128,6 +133,8 @@ private:
     std::vector<WaterBase> waterBase_;
     // Current ground-snow block (State::snow is the authored palette value).
     SnowSettings snow_{};
+    glm::vec3 foliageTint_{0.25f, 0.48f, 0.14f};
+    float foliageTintStrength_ = 0.0f;
 
     Season season_ = Season::Summer;
     Preset preset_ = Preset::PartlyCloudy;

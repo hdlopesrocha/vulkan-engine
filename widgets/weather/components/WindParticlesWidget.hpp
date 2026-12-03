@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Widget.hpp"
+#include "../../Widget.hpp"
 
 class Settings;
 class VegetationRenderer;
@@ -15,6 +15,9 @@ class WindParticlesWidget : public Widget {
 public:
     WindParticlesWidget(Settings* settings_, VegetationRenderer* vegetationRenderer_);
     void render() override;
+    // Draws the trail/spawn/wind sections without opening a window (Weather
+    // widget's Wind Trails tab).
+    void renderContent();
 
 private:
     Settings* settings;

@@ -1,5 +1,5 @@
 #include "LightWidget.hpp"
-#include "components/ImGuiHelpers.hpp"
+#include "../../components/ImGuiHelpers.hpp"
 
 LightWidget::LightWidget(Light* l)
 	: Widget("Light Control", u8"\uf0eb"), light(l) {

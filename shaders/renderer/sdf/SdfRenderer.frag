@@ -59,7 +59,7 @@ layout(location = VARY_BRUSHPATCH) flat in int fragContainerIndex;
 // scene set, already first in this pipeline's layout (SdfRenderer), whose
 // binding 27 carries VERTEX|FRAGMENT|COMPUTE stage flags — no C++ change.
 #include "../../includes/noise/Perlin.glsl"
-#include "../../includes/vegetation/WindField.glsl"
+#include "../../includes/weather/WindField.glsl"
 
 layout(std430, set = 1, binding = 0) readonly buffer SdfInstanceBuffer {
     SdfInstance sdfInstances[];

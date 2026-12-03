@@ -4,7 +4,7 @@
 #include "SceneDescriptorLayout.hpp"
 #include "../ubo/SkyUniform.hpp"
 #include "types/Settings.hpp"
-#include "../../widgets/CloudSettings.hpp"
+#include "../../weather/CloudSettings.hpp"
 
 
 #include <stdexcept>
@@ -610,16 +610,26 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
         addImageWrite(29, skyRenderer->getStarMapSampler(), skyRenderer->getStarMapView(),
                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
-    // Bindings 30/31/32: real lunar albedo/normal/packed-surface maps. The
-    // SkyRenderer 1x1 fallbacks keep these bindings valid; the
-    // moonTexturesEnabled UBO flag selects the procedural disc if missing.
+    // Bindings 30/31/32: real lunar albedo/normal/packed-surface maps. If a
+    // lunar map failed to allocate, fall back to the always-valid star-map
+    // image/sampler so the statically-used bindings are never unset; the
+    // moonTexturesEnabled UBO flag then selects the procedural disc.
     if (skyRenderer) {
-        addImageWrite(30, skyRenderer->getMoonAlbedoSampler(), skyRenderer->getMoonAlbedoView(),
-                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        addImageWrite(31, skyRenderer->getMoonNormalSampler(), skyRenderer->getMoonNormalView(),
-                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        addImageWrite(32, skyRenderer->getMoonSurfaceSampler(), skyRenderer->getMoonSurfaceView(),
-                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        VkImageView fallbackView = skyRenderer->getStarMapView();
+        VkSampler fallbackSampler = skyRenderer->getStarMapSampler();
+        auto moonImage = [&](uint32_t binding, VkSampler sampler, VkImageView view) {
+            if (view == VK_NULL_HANDLE) {
+                view = fallbackView;
+                sampler = fallbackSampler;
+            }
+            if (view != VK_NULL_HANDLE && sampler != VK_NULL_HANDLE) {
+                addImageWrite(binding, sampler, view,
+                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
+        };
+        moonImage(30, skyRenderer->getMoonAlbedoSampler(), skyRenderer->getMoonAlbedoView());
+        moonImage(31, skyRenderer->getMoonNormalSampler(), skyRenderer->getMoonNormalView());
+        moonImage(32, skyRenderer->getMoonSurfaceSampler(), skyRenderer->getMoonSurfaceView());
     }
     // Create and bind Materials SSBO at binding 5. Require an external MaterialManager.
     materialManagerPtr = materialManager;
@@ -913,11 +923,15 @@ void SceneRenderer::initDescriptorBuffers(VulkanApp* app) {
         descBuffers_.buffers.push_back(b);
         descBuffers_.addresses.push_back(addr);
     }
-    for (uint32_t binding = 0; binding <= 32; ++binding) {
-        // Binding 11 was removed (legacy cubemap); the query layout carries no
-        // entry for it — skip so the offset query never touches a missing
-        // binding (VUID-vkGetDescriptorSetLayoutBindingOffsetEXT-binding-08021).
-        if (binding == 11) { descBuffers_.bindingOffsets[binding] = 0; continue; }
+    // Query only the bindings that actually exist in the set-0 layout.
+    // Bindings 4, 8, 9 and 11 are deliberately absent (retired CSM/legacy
+    // cubemap); querying them violates
+    // VUID-vkGetDescriptorSetLayoutBindingOffsetEXT-binding-08021.
+    static constexpr uint32_t kSet0Bindings[] = {
+        0u, 1u, 2u, 3u, 5u, 6u, 7u, 10u, 12u, 13u, 19u, 20u,
+        27u, 28u, 29u, 30u, 31u, 32u
+    };
+    for (uint32_t binding : kSet0Bindings) {
         VkDeviceSize off = 0;
         app->fpGetDescriptorSetLayoutBindingOffsetEXT(app->getDevice(), query, binding, &off);
         descBuffers_.bindingOffsets[binding] = off;
@@ -1005,12 +1019,18 @@ void SceneRenderer::writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArray
         if (skyRenderer) {
             wImg(29, skyRenderer->getStarMapSampler(), skyRenderer->getStarMapView(),
                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            wImg(30, skyRenderer->getMoonAlbedoSampler(), skyRenderer->getMoonAlbedoView(),
-                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            wImg(31, skyRenderer->getMoonNormalSampler(), skyRenderer->getMoonNormalView(),
-                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            wImg(32, skyRenderer->getMoonSurfaceSampler(), skyRenderer->getMoonSurfaceView(),
-                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            VkImageView fallbackView = skyRenderer->getStarMapView();
+            VkSampler fallbackSampler = skyRenderer->getStarMapSampler();
+            auto moonImage = [&](uint32_t binding, VkSampler sampler, VkImageView imageView) {
+                if (imageView == VK_NULL_HANDLE) {
+                    imageView = fallbackView;
+                    sampler = fallbackSampler;
+                }
+                wImg(binding, sampler, imageView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            };
+            moonImage(30, skyRenderer->getMoonAlbedoSampler(), skyRenderer->getMoonAlbedoView());
+            moonImage(31, skyRenderer->getMoonNormalSampler(), skyRenderer->getMoonNormalView());
+            moonImage(32, skyRenderer->getMoonSurfaceSampler(), skyRenderer->getMoonSurfaceView());
         }
         // Binding 5: materials SSBO. Binding 7: water params SSBO.
         // NOTE: vkGetDescriptorEXT forbids VK_WHOLE_SIZE ranges
@@ -1090,6 +1110,9 @@ bool SceneRenderer::descriptorBufferBindActive(VulkanApp* app) const {
 }
 
 StaticTextureSignature SceneRenderer::currentStaticSignature(TextureArrayManager* textureArrayManager) const {
+    // Sky UBO binding 6 and image bindings 29-32 (star photo + lunar maps) are
+    // init-only: they are written once during SceneRenderer::init() and never
+    // rebound by the texture-array refresh path.
     StaticTextureSignature sig{};
     if (textureArrayManager) {
         sig.textureVersion = textureArrayManager->getVersion();

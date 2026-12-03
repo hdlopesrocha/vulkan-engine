@@ -2,10 +2,10 @@
 
 #include <algorithm>
 #include <imgui.h>
-#include "components/ImGuiHelpers.hpp"
-#include "../types/Settings.hpp"
-#include "../vulkan/renderer/vegetation/VegetationRenderer.hpp"
-#include "../vulkan/renderer/wind/WindRenderer.hpp"
+#include "../../components/ImGuiHelpers.hpp"
+#include "../../../types/Settings.hpp"
+#include "../../../vulkan/renderer/vegetation/VegetationRenderer.hpp"
+#include "../../../vulkan/renderer/wind/WindRenderer.hpp"
 
 WindParticlesWidget::WindParticlesWidget(Settings* settings_, VegetationRenderer* vegetationRenderer_)
     : Widget("Wind Trails", u8"\uf72e"), settings(settings_), vegetationRenderer(vegetationRenderer_) {
@@ -17,6 +17,12 @@ void WindParticlesWidget::render() {
 
     ImGuiHelpers::WindowGuard wg(displayTitle().c_str(), &isOpen);
     if (!wg.visible()) return;
+
+    renderContent();
+}
+
+void WindParticlesWidget::renderContent() {
+    if (!settings) return;
 
     // Master gate (also exposed in the Settings widget).
     ImGui::Checkbox("Enable Wind Trails", &settings->windParticlesEnabled);

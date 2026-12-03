@@ -17,7 +17,7 @@
 // Requires Fullscreen.vert (no vertex input, fullscreen triangle).
 
 #include "../../includes/noise/Perlin.glsl"
-#include "../../includes/vegetation/WindField.glsl"
+#include "../../includes/weather/WindField.glsl"
 #include "../../ubo/WindRaymarchUBO.glsl"
 
 layout(set = 0, binding = 0, std140) uniform WindRaymarchBlock {

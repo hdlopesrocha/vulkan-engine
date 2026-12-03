@@ -2,8 +2,8 @@
 
 The single Weather editor window and all weather-specific tab content. The
 window shell only builds the tab bar; `WeatherTabs.*` owns the Weather, Season
-and Snow layouts and wraps the shared Light/Sky/Clouds/Atmosphere/Water/Wind
-panels for the remaining tabs.
+and Snow layouts and wraps the seven shared panels in
+[`components/`](components/README.md) for the remaining tabs.
 
 **API reference:** [API.md](API.md)
 
@@ -13,6 +13,7 @@ panels for the remaining tabs.
 |---|---|
 | `WeatherWidget.hpp/.cpp` | Window shell: owns the shared sub-panels, builds the `weather_ui::Context` and draws the tab bar. |
 | `WeatherTabs.hpp/.cpp` | Tab content: look selection, editable season palette, dynamic-snow editor and the thin wrappers that call each shared panel's `renderContent()`. |
+| `components/` | The seven weather component panels owned by the window: Light, Sky, Clouds, Atmosphere, Water, Wind and Wind Trails. See [components/README.md](components/README.md). |
 
 ## Tabs
 
@@ -28,6 +29,7 @@ panels for the remaining tabs.
 | Atmosphere | `AtmosphereWidget::renderContent()` |
 | Water | `WaterWidget::renderContent()` |
 | Wind | `WindWidget::renderContent()` |
+| Wind Trails | `WindParticlesWidget::renderContent()` — trail presentation from `Settings::windParticles` plus the shared wind field. |
 
 Season and Snow edits call `WeatherSystem::notifySeasonEdited()` while Live
 Preview is on; otherwise they wait for Apply Now.
@@ -36,5 +38,6 @@ Preview is on; otherwise they wait for Apply Now.
 
 - [../../weather/README.md](../../weather/README.md) — weather/season/snow model and the live settings it drives.
 - [../../shaders/includes/weather/README.md](../../shaders/includes/weather/README.md) — the shader snow layer.
-- [../README.md](../README.md) — the shared panels composed here.
+- [../README.md](../README.md) — the `widgets/` folder overview.
+- [components/README.md](components/README.md) — the shared panels composed as tabs.
 - [../../docs/weather.md](../../docs/weather.md) — design notes.

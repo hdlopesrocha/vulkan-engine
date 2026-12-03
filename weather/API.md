@@ -42,7 +42,36 @@ colours, so extra demo/special water layers keep their identity.
 | Atmosphere | `fogColor` (`glm::vec3`), `fogDensity`, `fogDistanceDensity`, `scatteringScale`, `sunScattering`, `ambientTinting` |
 | Water | `waterTint`, `causticTint` (`glm::vec3`), `waterReflectionScale` |
 | Wind | `windAmplitude` (peak m/s), `windSpeed` (evolution) |
+| Foliage | `foliageTint` (`glm::vec3`), `foliageTintStrength` |
 | Snow | `snow` (`weather::SnowSettings`) |
+
+### Settings blocks
+
+The authored settings blocks are declared in this folder and included by the
+renderers and editor tabs by path (`weather/SkySettings.hpp`, ...):
+
+| Type | Header | Summary |
+|---|---|---|
+| `SkySettings` | `SkySettings.hpp` | Sky mode, day/night gradients, sun flare, star map (Milky Way photo), moon enable/position/distance/orbit/brightness/tint. |
+| `CloudSettings` | `CloudSettings.hpp` | Three altitude tiers (height/thickness/coverage/density/scale/wind speed multiplier), global wind response, time scale, detail/lighting terms, tint, exposure and step budgets. |
+| `AtmosphereQuality` | `AtmosphereSettings.hpp` | `Low = 0`, `Medium = 1`, `High = 2`; mirrored into `SkyUniform.atmosphereQuality`. |
+| `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms, cloud-shadow softness, quality tier and volumetric budget. Single authored source for `SkySphere::fillSkyUniform`. |
+| `WindSettings` | `WindSettings.hpp` | Shared ambient wind block; see below. |
+
+### `weather::WindSettings` (`WindSettings.hpp`)
+
+Single source for the ambient wind look. `VegetationRenderer` owns the live
+instance (`getWindSettings()`) and re-exports the name with a class-scope
+`using WindSettings = weather::WindSettings;`, so `VegetationRenderer::WindSettings`
+keeps working.
+
+| Group | Fields (types) |
+|---|---|
+| Field | `enabled` (`bool`), `speed` (clock multiplier), `fbmFrequency` (1/m), `fbmOctaves` (`int`, 1..`kWindFbmMaxOctaves`), `fbmLacunarity`, `fbmGain`, `fbmAmplitude` (peak m/s), `fbmVertical`, `fbmSeed` |
+| Blade sway | `strength` (m), `leanVelocity` (m/s), `swirlVelocity` (m/s), `baseFrequency`, `gustFrequency`, `gustStrength`, `skewAmount`, `trunkStiffness`, `noiseScale`, `verticalFlutter`, `turbulence` |
+
+Weather only drives `fbmAmplitude` and `speed`; everything else stays authored
+in the Wind tab.
 
 ### `weather::SnowSettings` (`SnowSettings.hpp`)
 
@@ -68,8 +97,7 @@ struct Targets {
     CloudSettings* clouds;
     AtmosphereSettings* atmosphere;
     std::vector<WaterSettings>* water;
-    float* windAmplitude;
-    float* windSpeed;
+    WindSettings* wind;                  // peak fBm speed + evolution only
     std::function<void()> onWaterChanged; // re-upload water layer params
 };
 ```
@@ -146,5 +174,6 @@ public:
 - Water tint/caustic/reflection are multipliers over every layer's authored
   look (captured by `configure()`), so a weather change keeps per-layer
   identities; `onWaterChanged` is called after the write.
-- The wind targets are the two scalars, not the whole `WindSettings`, so the
-  weather system does not depend on the Vulkan renderer.
+- Wind targets the shared `WindSettings` block but only reads/writes
+  `fbmAmplitude` and `speed`; a null pointer leaves the look untouched, so the
+  system still has no dependency on the Vulkan renderer.

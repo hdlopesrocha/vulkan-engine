@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Widget.hpp"
-#include "../math/Light.hpp"
+#include "../../Widget.hpp"
+#include "../../../math/Light.hpp"
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
 #include <imgui.h>

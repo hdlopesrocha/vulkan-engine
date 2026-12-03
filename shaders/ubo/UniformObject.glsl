@@ -1,7 +1,7 @@
 #ifndef UNIFORM_OBJECT_GLSL
 #define UNIFORM_OBJECT_GLSL
 
-// Canonical scene UBO (std140, 320 B). Single definition shared with the CPU:
+// Canonical scene UBO (std140, 336 B). Single definition shared with the CPU:
 // vulkan/ubo/UniformObject.hpp — same names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
 //   viewProjection 0, invViewProjection 64, viewPosition 128,
@@ -59,6 +59,9 @@ struct UniformObject {
     float diffuseGIDistance;       // offset 296  max bounce-ray length (m)
     float diffuseGIIntensity;      // offset 300  bounce light multiplier
     uint diffuseGISteps;           // offset 304  trace steps per bounce ray (8..128)
+    // Seasonal foliage tint (weather/Foliage.glsl).
+    vec3 foliageTint;              // offset 320  target seasonal colour
+    float foliageTintStrength;     // offset 332  0 = authored vegetation colour
 };
 
 #endif // UNIFORM_OBJECT_GLSL

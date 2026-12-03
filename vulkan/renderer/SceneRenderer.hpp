@@ -42,8 +42,8 @@ class World;
 #include "octree/OctreeRaymarchRenderer.hpp"
 #include "tree/TreeImpostorRenderer.hpp"
 #include "indirect/IndirectRenderer.hpp"
-#include "../../widgets/CloudSettings.hpp"
-#include "../../widgets/AtmosphereSettings.hpp"
+#include "../../weather/CloudSettings.hpp"
+#include "../../weather/AtmosphereSettings.hpp"
 #include "../streaming/TerrainStreamer.hpp"   // TerrainStreamer: async streaming orchestration
 #include "../../world/World.hpp"
 

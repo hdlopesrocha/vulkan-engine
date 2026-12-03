@@ -3,9 +3,12 @@
 The weather system (`weather/`) turns a single authored look into every sky,
 light, cloud, fog, water, wind and ground-snow parameter. It never renders
 anything itself: it writes the `Light`, `SkySettings`, `CloudSettings`,
-`AtmosphereSettings`, per-layer `WaterSettings`, the shared wind scalars and
-the live `SnowSettings` block that the existing renderers consume. This keeps
-the weather path validation-identical to the hand-authored path.
+`AtmosphereSettings`, per-layer `WaterSettings`, the shared `WindSettings`
+block and the live `SnowSettings` block that the existing renderers consume.
+This keeps the weather path validation-identical to the hand-authored path.
+All of those settings structs are declared in `weather/`
+(`SkySettings.hpp`, `CloudSettings.hpp`, `AtmosphereSettings.hpp`,
+`WindSettings.hpp`, `SnowSettings.hpp`).
 
 ## Look = season × time of day × weather
 
@@ -114,6 +117,24 @@ fallback gets the albedo/normal treatment without the geometric offset.
 The Snow weather preset forces the layer on and lowers the air temperature, so
 snow works even in a warm season; Rain warms the air and melts most of it.
 
+## Foliage seasons
+
+Grass blades, grass/leaf solid materials and tree impostors share one
+seasonal foliage tint, uploaded in the scene UBO:
+
+- `foliageTint` is a target colour (spring green, autumn amber, winter
+  brown-grey) and `foliageTintStrength` controls how strongly it replaces the
+  authored albedo hue.
+- `shaders/includes/weather/Foliage.glsl` preserves the source texture's
+  luminance so the grass/leaf detail survives the hue change.
+- Grass blades and impostors always receive it; solid surfaces use the blended
+  `MaterialKind::Foliage` weight (the two grass biome layers and their seam);
+  tree impostors apply it to the captured atlas tint. Tree trunks and rocks are
+  untouched.
+- The Summer palette uses strength 0, so the default look is unchanged. Spring
+  is a subtle fresh green, Autumn a strong amber, Winter a muted brown-grey.
+  Edit the target/strength in the Season tab's Foliage section.
+
 ## Editor
 
 `widgets/weather/WeatherWidget` is one window with tabs:
@@ -121,7 +142,7 @@ snow works even in a warm season; Rain warms the air and melts most of it.
 | Tab | Contents |
 |---|---|
 | Weather | enabled toggle, season / time-of-day / weather buttons, transition time, progress, re-apply, summary. |
-| Season | editable palette for the selected season (sun, day/night sky, Milky Way, moon, clouds, fog, water, wind, snow). |
+| Season | editable palette for the selected season (sun, day/night sky, Milky Way, moon, clouds, fog, water, wind, foliage, snow). |
 | Snow | dynamic snow: enable/amount, temperature/lapse/reference, melt/freeze, max SDF height, slope thresholds, organic noise, colour/roughness and altitude preview. |
 | Light | sun direction (elevation above the horizon), colour, intensity and presets. |
 | Sky | day gradient, warmth/exponent/flare, night colours and star intensity. |
