@@ -12,6 +12,7 @@
 #include "../../includes/sky/SkyView.glsl"
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/sky/Clouds.glsl"
+#include "../../includes/sky/Stars.glsl"
 
 // Push constant with equirect target resolution
 layout(push_constant) uniform PushConstants {
@@ -78,10 +79,12 @@ void main() {
 
     vec3 baseColor = mix(nightColor * (1.0 - nightIntensity), dayColor, dayFactor);
 
-    // Star effect — use direction-based hash for stable positions
+    // Star field: the SAME direction-space lattice as SkyRenderer.frag, so the
+    // reflection probe and the on-screen sky put every star at the same
+    // direction. (The old sin(dir.xz) hash dropped dir.y, collapsing the
+    // pattern at the poles, and was aliased at a 1000x frequency.)
     float starMask = (1.0 - dayFactor) * starIntensity;
-    float starSeed = fract(sin(dot(dir.xz * 1000.0, vec2(12.9898, 78.233))) * 43758.5453);
-    float stars = smoothstep(0.995, 0.9995, starSeed) * starMask;
+    vec3 stars = starField(dir, starMask);
 
     // --- Sun flare/glow ---
     vec3 sunDir = -normalize(ubo.lightDirection);
@@ -90,7 +93,7 @@ void main() {
     float flare = pow(max(sunDot, 0.0), 800.0 * (1.0 - sunElev * 0.5)) * sunFlare * dayFactor;
     vec3 sunColor = mix(vec3(1.0, 0.95, 0.8), warmTint, sunFactor * 0.5);
 
-    vec3 color = baseColor + vec3(stars) + sunColor * flare;
+    vec3 color = baseColor + stars + sunColor * flare;
     // Volumetric clouds in the reflection probe, marched from the camera like
     // the on-screen sky (camera-dependent: MyApp bypasses the H8 cache and
     // re-renders every frame while clouds are active). No direction guard:

@@ -10,6 +10,7 @@ layout(location = VARY_NORMAL) in vec3 fragNormal;
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/DebugModes.glsl"
 #include "../../includes/sky/Clouds.glsl"
+#include "../../includes/sky/Stars.glsl"
 
 layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 
@@ -57,15 +58,12 @@ void main() {
     // Blend final color between night and day based on dayFactor
     vec3 baseColor = mix(nightColor * (1.0 - nightIntensity), dayColor, dayFactor);
 
-    // Optional simple star effect: use small bright speckles when near full night
+    // Star field: a direction-space lattice (includes/sky/Stars.glsl), so the
+    // pattern is anchored to the celestial sphere instead of the far-plane
+    // world position. The old world-position hash re-rolled every pixel on
+    // camera rotation and streaked at the horizon.
     float starMask = (1.0 - dayFactor) * starIntensity;
-    // Cheap pseudo-random seed from fragment position via the PCG bit-mix
-    // (avoids the sin-based hash used elsewhere; matches perlin.glsl).
-    uvec2 ip = floatBitsToUint(fragPosWorld.xy);
-    uint starH = pcgHash(ip.x);
-    starH = pcgHash(starH ^ ip.y);
-    float starSeed = uintToUnitFloat(starH);
-    float stars = smoothstep(0.995, 0.9995, starSeed) * starMask;
+    vec3 stars = starField(viewDir, starMask);
     // --- Sun flare/glow ---
     // Sun direction in world space (normalized)
     vec3 sunDir = -normalize(ubo.lightDirection); // flip sun direction in all axes
@@ -77,7 +75,7 @@ void main() {
     // Sun color: warm white, modulated by sun elevation
     vec3 sunColor = mix(vec3(1.0, 0.95, 0.8), warmTint, sunFactor * 0.5);
     // Sky background before clouds (gradient + stars + sun disc).
-    vec3 color = baseColor + vec3(stars) + sunColor * flare;
+    vec3 color = baseColor + stars + sunColor * flare;
     // Volumetric clouds: raymarched through the three altitude tiers from the
     // camera position. Slab intersection decides visibility, so this covers
     // every direction: from below, from above (cloud tops), from inside, and
