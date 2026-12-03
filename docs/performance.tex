@@ -108,9 +108,10 @@ directory):
 VULKAN_SETUP_DIAG=1 VULKAN_REMOTE=off VULKAN_GENERATE_SCENE=main \
   VULKAN_BENCH_EXIT_AFTER=8 ./app
 \end{verbatim}
-The recorded binary was built at 22:24; a repeat recording of the same content
-taken while the host was also compiling measured \textbf{61.74\,s} and
-\textbf{49.89\,s} with byte-identical table counts (\textbf{777{,}530} nodes,
+The recorded binary is the debug build present in \texttt{bin/} when the run
+started; a repeat recording of the same content taken while the host was also
+compiling measured \textbf{61.74\,s} and \textbf{49.89\,s} with
+byte-identical table counts (\textbf{777{,}530} nodes,
 \textbf{404{,}179} samples). Wall times move with host load; the phase
 \emph{shares} do not. All numbers are from an \texttt{-O0 -g -DDEBUG} build, so
 absolute times overstate a release build; the shares and the counts are the
@@ -294,10 +295,10 @@ The loader's own log splits into three pieces:
       spots. The nine \texttt{stamped in} lines sum to 44.64\,s; the remaining
       1.02\,s is generation, baking, placement and the per-unit prints.
 \item \textbf{Terrain and props: the unattributed remainder, $\approx$9.7\,s.}
-      The heightmap apply, the water difference, the twelve triangle strips,
-      the road segments, fire and the two paint boxes all run after the
-      forest. There is no phase timer (M1), so this split is inferred from the
-      loader's print order and the 44.64\,s sum, not measured.
+      The heightmap apply runs before the forest; the water difference, the
+      twelve triangle strips, the road segments, fire and the two paint boxes
+      run after it. There is no phase timer (M1), so this split is inferred
+      from the loader's print order and the 44.64\,s sum, not measured.
 \item \textbf{Table build and publish: outside the timer.} They happen after
       content is ready, on the render thread, inside the first post-load
       frame (C2). They are not part of the 55.35\,s; they are part of the
@@ -332,7 +333,8 @@ The nine units are independent by every definition that matters:
 \item each unit stamps \emph{its own} layer (IDs 3--11,
       \texttt{treeLayerId(family, generation)}), with its own
       \texttt{Octree}, node allocator, thread pool and
-      \texttt{OctreeNodeDataHandler};
+      \texttt{OctreeNodeDataHandler}; \texttt{apply} takes that tree's write
+      lock (\texttt{space/Octree.cpp:363});
 \item the only shared containers are the pre-sized
       \texttt{treeImpostors\_} array (one slot per unit) and \texttt{stdout};
 \item no unit reads another unit's tree; \texttt{applyToOctree} takes the
@@ -642,9 +644,11 @@ the class the gate allows to move between threads.
 
 \textbf{Fix.} Fan the nine units out over a fixed pool sized to the content
 machine (8--9 workers), with the per-unit body unchanged. Each worker owns its
-layer, its handler copies and its impostor slot; the only join is before the
-terrain/water section, because the water difference function reads the Opaque
-tree, and before \texttt{layerImpostors()} is consumed. Keep each unit's
+layer, its handler copies and its impostor slot; the only join is at the end
+of the forest block, before \texttt{layerImpostors()} is consumed by
+\texttt{LocalScene::loadScene} (\texttt{utils/LocalScene.cpp:870--884}). The
+terrain/water section is independent of the forest (water reads the Opaque
+terrain, not the tree layers), so it does not have to wait. Keep each unit's
 twelve instances sequential: instance $i+1$ in the same layer may overwrite
 what instance $i$ wrote, and that order is part of the content. Do not
 parallelize within a layer.
@@ -668,11 +672,12 @@ node. Steps: (1) extract the body of the \texttt{generation} loop
 (\texttt{utils/MainSceneLoader.hpp:226--314}) into a callable that takes
 \texttt{(family, generation, spots, layerId, handlers)} and owns its
 \texttt{TreeHandler}, impostor slot and timing; (2) dispatch the nine units on
-a fixed \texttt{ThreadPool} (or nine \texttt{std::thread}s) and join before the
-terrain/water section and before \texttt{layerImpostors()} is read;
-(3) keep the instance loop sequential and in the same order; (4) keep the
-per-unit and forest timers, and add a per-unit node count so the A/B can prove
-the same content. Files: \texttt{utils/MainSceneLoader.hpp},
+a fixed \texttt{ThreadPool} (or nine \texttt{std::thread}s) and join at the end
+of the forest block, before \texttt{layerImpostors()} is read; the
+terrain/water section does not depend on the forest; (3) keep the instance loop
+sequential and in the same order; (4) keep the per-unit and forest timers, and
+add a per-unit node count so the A/B can prove the same content. Files:
+\texttt{utils/MainSceneLoader.hpp},
 \texttt{utils/TreeImpostor.cpp} (only if \texttt{bake} touches shared state),
 \texttt{utils/MainSceneLoader} callers. Validation: per-layer node hash,
 impostor atlas hash, full table hash; validation-clean; 108 instances and
