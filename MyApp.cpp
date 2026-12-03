@@ -130,6 +130,7 @@
 #include "events/GamepadPublisher.hpp"
 #include "events/NunchukPublisher.hpp"
 #include "events/MousePublisher.hpp"
+#include "events/CameraMovedEvent.hpp"
 #include "events/CloseWindowEvent.hpp"
 #include "events/ToggleFullscreenEvent.hpp"
 #include "events/ApplyBrushToSceneEvent.hpp"
@@ -662,6 +663,12 @@ public:
     void applyBenchCameraPath();
     Light light = Light(glm::vec3(-1.0f, -1.0f, -1.0f));
     EventManager eventManager;
+    // Loader-owned listener for the active procedural tab (Main's infinite
+    // terrain). Subscribed only while that tab is active and its content is
+    // ready; the loader itself is kept alive by SceneTab.
+    IEventHandler* terrainEventHandler_ = nullptr;
+    glm::vec3 lastPublishedCameraPosition_{0.0f};
+    bool hasPublishedCameraPosition_ = false;
     KeyboardPublisher keyboardPublisher;
     GamepadPublisher gamepadPublisher;
     NunchukPublisher nunchukPublisher;
@@ -2167,6 +2174,17 @@ public:
     void updateBrushPreview(uint32_t frameIndex);
     // Apply the selected brush SDF to the main scene's octree on the selected layer
     void applyBrushToScene();
+    // ── Loader event listeners (Main scene infinite terrain) ─────────────
+    // Attach/detach the active tab's loader-owned handler. Detaching before a
+    // loader is replaced or destroyed keeps EventManager free of dangling
+    // pointers; attaching resets the camera baseline so the new tab gets an
+    // initial CameraMovedEvent on the next update.
+    void attachTerrainListener(scene::SceneTab* tab);
+    void detachTerrainListener();
+    void publishCameraMovedEvent();
+    // Runs deferred listener work after present and dispatches the returned
+    // layer change collectors (never inside frame recording).
+    void processTerrainListenerWork();
     // Apply one brush event to a layer's octree (shared by live apply and undo
     // replay); does not record history or advance previousTranslate.
     void applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& sweepStart, Layer::Id layer);
@@ -2446,6 +2464,11 @@ public:
         // Phase 0: deterministic benchmark camera overrides any input motion
         // after the event queue has been processed.
         applyBenchCameraPath();
+
+        // Every camera path above has now run (input, agent commands, bench
+        // path). Publish the resulting pose once so camera-following systems
+        // see all of them through one event instead of polling.
+        publishCameraMovedEvent();
 
         // Headless window-workspace validation: open the active scene in a
         // tiled window as soon as its content is displayable.
@@ -4787,6 +4810,9 @@ public:
         // drains the MPSCQueues, new jobs pushed after the drain will be
         // left as orphans and crash during ~MPSCQueue().
         asyncThreadPool.stop();
+        // Loader-owned listeners must be unsubscribed before their SceneTab
+        // (and loader) is destroyed.
+        detachTerrainListener();
         if (sceneManager_) sceneManager_->stopPools();
         if (world) world->stopPools();
         if (sceneRenderer) sceneRenderer->stopGenPools();
@@ -4824,6 +4850,7 @@ public:
         blenderExport_.cancelAndJoin();
         if (sceneProcessThread.joinable()) sceneProcessThread.join();
         asyncThreadPool.stop();
+        detachTerrainListener();
         if (sceneManager_) sceneManager_->stopPools();
         if (world) world->stopPools();
         if (sceneRenderer) sceneRenderer->stopGenPools();
@@ -6497,7 +6524,91 @@ bool MyApp::gpuBusy() const {
            sceneDispatchRunning_.load(std::memory_order_acquire);
 }
 
+void MyApp::attachTerrainListener(scene::SceneTab* tab) {
+    detachTerrainListener();
+    if (!tab || useRemote) return;
+    SceneLoaderCallback* loader = tab->loader();
+    IEventHandler* handler = loader ? loader->eventHandler() : nullptr;
+    if (!handler) return;
+
+    // The host may have rebuilt its change collectors since the loader was
+    // built (tab switch). Rebinding keeps the listener's stamped terrain
+    // feeding the live collector instead of a destroyed one.
+    std::vector<Octree::OctreeNodeDataHandler> updateHandlers;
+    std::vector<Octree::OctreeNodeDataHandler> deleteHandlers;
+    {
+        std::lock_guard<std::mutex> lock(layersSyncMutex_);
+        updateHandlers.reserve(collectors.size());
+        deleteHandlers.reserve(collectors.size());
+        for (const auto& collector : collectors) {
+            if (!collector) continue;
+            updateHandlers.push_back(collector->updateHandler);
+            deleteHandlers.push_back(collector->deleteHandler);
+        }
+    }
+    loader->rebindEventHandlers(updateHandlers, deleteHandlers);
+
+    terrainEventHandler_ = handler;
+    eventManager.subscribe(handler);
+    // The listener should see the current pose even if the camera has not
+    // moved since the tab was activated.
+    hasPublishedCameraPosition_ = false;
+}
+
+void MyApp::detachTerrainListener() {
+    if (terrainEventHandler_) {
+        eventManager.unsubscribe(terrainEventHandler_);
+        terrainEventHandler_ = nullptr;
+    }
+    hasPublishedCameraPosition_ = false;
+}
+
+void MyApp::publishCameraMovedEvent() {
+    if (!terrainEventHandler_) return;
+    const glm::vec3 position = camera.getPosition();
+    if (hasPublishedCameraPosition_) {
+        const glm::vec3 delta = position - lastPublishedCameraPosition_;
+        if (glm::dot(delta, delta) < 1.0e-6f) return;
+    }
+    lastPublishedCameraPosition_ = position;
+    hasPublishedCameraPosition_ = true;
+    eventManager.publish(std::make_shared<CameraMovedEvent>(position));
+}
+
+void MyApp::processTerrainListenerWork() {
+    if (!world || useRemote || sceneContentLoading()) return;
+    if (!terrainEventHandler_) return;
+    scene::SceneTab* tab = activeSceneTab();
+    SceneLoaderCallback* loader = tab ? tab->loader() : nullptr;
+    if (!loader || !loader->hasPendingEvents()) return;
+
+    // The layer list is editable. If the opaque layer the loader built into was
+    // removed, its octree is retired: never apply live terrain to it.
+    Octree* targetOctree = loader->eventLayerOctree();
+    Layer* targetLayer = world->activeScene().layerAt(0);
+    if (!targetOctree || !targetLayer || targetLayer->octree() != targetOctree) {
+        detachTerrainListener();
+        return;
+    }
+
+    const std::vector<size_t> layers = loader->processPendingEvents();
+    for (size_t index : layers) {
+        if (Layer* layer = world->activeScene().layerAt(index)) {
+            dispatchLayerEvents(layer->id());
+        }
+    }
+    if (!layers.empty()) {
+        // The SDF raymarch table walks the octree; rebuild it on the next
+        // update so the newly generated surface appears in the same frame
+        // slot that is safe to update (postSubmit runs after present).
+        raymarchDirty_ = true;
+        raymarchDirtyTime_ = 1.0f;
+    }
+}
+
 void MyApp::prepareContentLoad(scene::SceneTab& tab) {
+    // The loader that owns the outgoing listener is about to be replaced.
+    detachTerrainListener();
     if (useRemote) {
         std::cout << "[MyApp] local content load ignored in remote mode\n";
         return;
@@ -6551,6 +6662,9 @@ scene::LoadContext MyApp::makeLoadContext(scene::SceneTab& tab) {
 
 void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
     (void)to;
+    // The outgoing tab's loader-owned listener must not observe events while
+    // the renderer is being rebound to another scene.
+    detachTerrainListener();
     if (useRemote) {
         std::cout << "[MyApp] scene tabs are local-only in remote mode\n";
         return;
@@ -7101,6 +7215,11 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
     raymarchDirtyTime_ = 1.0f;
     ensureLayerHandlers();
     syncLayers();
+    // Re-subscribe the incoming tab's loader listener only after the new
+    // collectors exist; attachTerrainListener rebinds its handler lambdas. A
+    // tab whose content is still building is attached by contentLoadFinished.
+    if (to.contentReady()) attachTerrainListener(&to);
+    else detachTerrainListener();
     refreshTreeImpostorAssets();
     if (testSceneWidget) {
         testSceneWidget->setSelected(selectedTestShape_);
@@ -7196,6 +7315,14 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
             settings.serveScenePort = std::clamp(std::atoi(env), 1024, 65535);
         }
     }
+    // Subscribe the loader's live listener only for the tab the renderer is
+    // actually displaying. The loader is kept alive by SceneTab.
+    if (sceneManager_ && sceneManager_->tabAt(sceneManager_->activeIndex()) == &tab) {
+        attachTerrainListener(&tab);
+    } else {
+        detachTerrainListener();
+    }
+
     selectedTestShape_ = tab.testShape();
     treeParams_ = tab.treeParams();
 
@@ -7727,6 +7854,11 @@ void MyApp::postSubmit() {
         raymarchDirty_ = true;
         raymarchDirtyTime_ = 1.0f;
     }
+
+    // Loader-owned live work (Main's infinite terrain). The listener only set
+    // a pending flag during CameraMovedEvent dispatch; the octree apply happens
+    // here, after present, so its exclusive tree lock cannot split a frame.
+    processTerrainListenerWork();
 
     // Agent brush tasks are likewise applied after present; each one replies to
     // its waiting WebSocket/HTTP client once the octree edit has completed. The

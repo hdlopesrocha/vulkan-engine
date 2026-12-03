@@ -8,6 +8,8 @@
 #include "../world/World.hpp"
 #include "SceneType.hpp"
 
+class SceneLoaderCallback;
+
 namespace scene {
 
 // One independently owned scene document: its CPU octrees/chunk state, its
@@ -17,6 +19,7 @@ class SceneTab {
 public:
     SceneTab(std::string typeId, std::string name,
              std::unique_ptr<World> world, const Camera& camera);
+    ~SceneTab();
 
     SceneTab(const SceneTab&) = delete;
     SceneTab& operator=(const SceneTab&) = delete;
@@ -50,6 +53,13 @@ public:
     const std::string& sourcePath() const { return sourcePath_; }
     void setSourcePath(std::string path) { sourcePath_ = std::move(path); }
 
+    // Procedural loaders can own live event listeners that outlive the content
+    // build (e.g. the Main scene's infinite-terrain camera listener). The tab
+    // keeps the loader alive so that handler stays valid while the tab exists.
+    // File/empty tabs have no loader.
+    SceneLoaderCallback* loader() const { return loader_.get(); }
+    void setLoader(std::unique_ptr<SceneLoaderCallback> loader);
+
 private:
     std::string typeId_;
     std::string name_;
@@ -58,6 +68,7 @@ private:
     Camera camera_;
     TestShape testShape_ = TestShape::Octrahedron;
     tree::TreeParameters treeParams_;
+    std::unique_ptr<SceneLoaderCallback> loader_;
     std::atomic<bool> contentReady_{false};
 };
 

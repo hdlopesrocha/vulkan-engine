@@ -1,5 +1,7 @@
 #include "SceneTab.hpp"
 
+#include "utils/SceneLoaderCallback.hpp"
+
 namespace scene {
 
 SceneTab::SceneTab(std::string typeId, std::string name,
@@ -11,6 +13,12 @@ SceneTab::SceneTab(std::string typeId, std::string name,
     if (!world_) {
         world_ = std::make_unique<World>();
     }
+}
+
+SceneTab::~SceneTab() = default;
+
+void SceneTab::setLoader(std::unique_ptr<SceneLoaderCallback> loader) {
+    loader_ = std::move(loader);
 }
 
 } // namespace scene

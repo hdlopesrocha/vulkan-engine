@@ -21,6 +21,11 @@ public:
     // Register a handler to receive events. Duplicate registrations are ignored.
     void subscribe(HandlerPtr handler);
 
+    // Remove a handler registration. Safe when the handler was never (or is no
+    // longer) subscribed. The caller must ensure it stops publishing to the
+    // handler before destroying it.
+    void unsubscribe(HandlerPtr handler);
+
     // Publish an event immediately to all subscribed handlers.
     void publish(const EventPtr &event);
 

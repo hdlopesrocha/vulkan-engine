@@ -48,7 +48,7 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         kMainType,
         "Main",
         [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            auto loader = std::make_unique<MainSceneLoader>();
+            auto loader = std::make_unique<MainSceneLoader>(options.settings);
             loader->setVideoBrushIndex(options.videoBrushIndex);
             loader->setSdfGivenBrushIndex(options.sdfGivenBrushIndex);
             return loader;

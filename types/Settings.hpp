@@ -182,6 +182,18 @@ public:
     float nearPlane = 0.1f;
     float farPlane = 8092.0f;
 
+    // ── Infinite terrain (Main scene) ──────────────────────────────────────
+    // MainSceneLoader installs a camera listener that keeps the procedural
+    // heightmap populated in a horizontal radius around the camera. Only
+    // never-generated cells are stamped, and every stamp is a boolean union
+    // with the existing octree, so props and brush edits are never replaced.
+    // The initial finite Main map is always built; this extends it without
+    // bounds as the camera moves.
+    bool infiniteTerrainEnabled = true;
+    // Horizontal coverage radius in metres (clamped to 128..32768 by the
+    // listener). Adjustable live: the next coverage scan uses the new value.
+    float infiniteTerrainRadius = 1024.0f;
+
     // Impostor rendering hand-off distance (m): beyond this distance bladed
     // grass tufts are drawn as pre-captured camera-facing impostor quads.
     // 0 = disabled (every tuft stays geometric).

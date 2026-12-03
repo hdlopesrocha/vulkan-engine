@@ -10,6 +10,7 @@
 #include "tree/TreeParameters.hpp"
 
 class SceneLoaderCallback;
+class Settings;
 
 namespace scene {
 
@@ -32,6 +33,10 @@ struct LoadOptions {
     int videoBrushIndex = -1;
     int sdfGivenBrushIndex = -1;
     size_t patternMaterialBase = 0;
+    // Live application settings. Loaders that install persistent listeners
+    // keep this pointer and read it on the main thread (never from the build
+    // thread); the host owns the Settings object for the app lifetime.
+    Settings* settings = nullptr;
     // Procedural-tree inputs, copied from the tab/UI before the build thread
     // starts. Ignored unless the Test scene stamps TestShape::GeneratedTree.
     tree::TreeParameters treeParams;

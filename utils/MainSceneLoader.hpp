@@ -54,6 +54,10 @@ public:
         infiniteTerrainListener_->setLayerHandlers(std::move(updateHandler),
                                                    std::move(deleteHandler));
     }
+    Octree* eventLayerOctree() const override {
+        return infiniteTerrainListener_ ? &infiniteTerrainListener_->opaqueLayer()
+                                        : nullptr;
+    }
     bool hasPendingEvents() const override {
         return infiniteTerrainListener_ && infiniteTerrainListener_->hasPending();
     }

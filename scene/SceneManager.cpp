@@ -337,6 +337,9 @@ void SceneManager::startLoad(const PendingLoad& load) {
         tab.setTreeParams(options.treeParams);
     }
     LoadContext context = host_ ? host_->makeLoadContext(tab) : LoadContext{};
+    // Loaders that install persistent listeners (Main's infinite terrain) keep
+    // the app-owned settings pointer and read it on the main thread.
+    options.settings = context.settings;
 
     // Scenes that span more than the default view distance request their own
     // far plane alongside the camera pose. Keep the user's setting otherwise.
@@ -369,6 +372,9 @@ void SceneManager::startLoad(const PendingLoad& load) {
                             context.settings ? *context.settings : Settings{};
                         scene.load(contentPath_, std::move(context.updateHandlers),
                                    std::move(context.deleteHandlers), &loaded);
+                        // A file replaces the procedural document, so no
+                        // procedural event listener may survive it.
+                        tabs_[tabIndex]->setLoader(nullptr);
                         loadedSettings_ = loaded;
                         hasLoadedSettings_ = true;
                     } else {
@@ -383,6 +389,9 @@ void SceneManager::startLoad(const PendingLoad& load) {
                         }
                         scene.loadScene(*loader, std::move(context.updateHandlers),
                                         std::move(context.deleteHandlers));
+                        // Keep the loader alive: its camera listener and the
+                        // height-field objects it owns must outlive the build.
+                        tabs_[tabIndex]->setLoader(std::move(loader));
                     }
                 } catch (const std::exception& e) {
                     ok = false;

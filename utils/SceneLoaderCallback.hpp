@@ -8,6 +8,8 @@
 #include "SceneCameraPose.hpp"
 #include "../space/Octree.hpp"
 
+class IEventHandler;
+
 class SceneLoaderCallback {
 public:
     // One baked impostor asset to attach to an existing scene layer after the
@@ -18,7 +20,8 @@ public:
     };
 
     SceneLoaderCallback() = default;
-    ~SceneLoaderCallback() = default;
+    // Stored/destroyed polymorphically by SceneTab (unique_ptr base).
+    virtual ~SceneLoaderCallback() = default;
 
     // Dynamic layers: octrees[i] is scene layer i, with its update/delete
     // handlers at the same index. Implementations should tolerate any size
@@ -41,4 +44,36 @@ public:
     // thread before the background build starts; an explicit VULKAN_CAMERA
     // override takes precedence.
     virtual SceneCameraPose cameraPose() const { return {}; }
+
+    // Optional persistent event listener owned by this loader (for example
+    // the infinite-terrain camera listener). The loader is kept alive by the
+    // scene tab, and the host subscribes this handler only while the tab is
+    // active and the content is ready. The loader must outlive the handler.
+    virtual IEventHandler* eventHandler() { return nullptr; }
+
+    // Refreshes the change handlers captured by a persistent listener. The
+    // host rebuilds its per-layer change collectors on a tab switch, so the
+    // loader must rebind before its listener is re-subscribed (the old
+    // collector lambdas would otherwise dangle).
+    virtual void rebindEventHandlers(
+        const std::vector<Octree::OctreeNodeDataHandler>& updateHandlers,
+        const std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) {
+        (void)updateHandlers;
+        (void)deleteHandlers;
+    }
+
+    // Octree the pending event work targets, or null. The host validates it
+    // against the live layer at processPendingEvents()'s returned index before
+    // applying, so a removed/replaced layer cannot be edited behind the scene.
+    virtual Octree* eventLayerOctree() const { return nullptr; }
+
+    // True when the event listener has deferred work waiting. The host calls
+    // processPendingEvents() after a frame is submitted (heavy octree work
+    // must not split frame recording).
+    virtual bool hasPendingEvents() const { return false; }
+
+    // Runs the deferred listener work and returns the scene layer indices
+    // whose change collectors the host must dispatch. Empty when nothing
+    // changed.
+    virtual std::vector<size_t> processPendingEvents() { return {}; }
 };
