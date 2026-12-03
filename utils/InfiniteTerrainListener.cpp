@@ -87,7 +87,7 @@ bool InfiniteTerrainListener::applyPending() {
     // Occupancy test at the leading edge of the movement (plus the camera's
     // own column). If the frontier is already built, this step adds nothing.
     // The leading probe is what lets a sphere overlapping old terrain still
-    // fill the new crescent instead of being skipped as "partly occupied".
+    // fill the unbuilt frontier instead of being skipped as "partly occupied".
     bool occupied = false;
     if (hasLastCheckCenter_) {
         glm::vec2 delta(pendingCenter_.x - lastCheckCenter_.x,
