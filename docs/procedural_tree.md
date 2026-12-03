@@ -136,6 +136,40 @@ and per-node material/tint, but re-opening the file does not reconstruct the
 procedural foliage controls. Session and per-tab state (including effects of
 the editor) are preserved while the tab exists.
 
+## Main scene biome instances
+
+`MainSceneLoader` also owns a hidden **Trees** layer (`LAYER_TREES`, id 3,
+created disabled by `LocalScene`). It generates one `Paper 12` tree and stamps
+that skeleton/foliage at seven deterministic positions chosen from the flat,
+grass-bearing terrain materials (`Grass_001`, `Ground_Grass_001`,
+`Dead_leaves_001`, `Ground_Dirt_007`, `Ground_Dirt_008` and their generated
+biome seams). Placement uses farthest-point sampling over the height field, so
+the instances spread across the map instead of clustering in one biome patch.
+
+The same tree is baked into a `LayerImpostor` asset: a 2048x512 RGBA atlas with
+8 yaw columns x 2 pitch rows and one `LayerImpostorInstance` per placement.
+`LocalScene::loadScene` attaches that asset to the layer through
+`SceneLoaderCallback::layerImpostors`, so the layer owns both the real SDF
+geometry and its far-distance representation.
+
+`TreeImpostorRenderer` draws the atlas instances inside the solid color/depth
+pass. The vertex shader culls every instance closer than
+`Settings::impostorDistance`, and `MyApp::updateTreeRealLayer` gates the real
+octree root with the same distance: the real SDF owns the near range, the
+billboards own the far range. Reveal happens at 110% of the impostor distance
+and hide at 130% (hysteresis); the reveal threshold sits just outside the
+billboard cull radius, so an approaching camera never sees a gap.
+
+The octree is populated once and never rebuilt during the hand-off: a layer
+that owns an impostor asset stays resident in the raymarch table even while
+`Layer::enabled()` is false (`LocalScene::buildRaymarchTable`), and the switch
+only sets a per-root visibility bit in the raymarch push constants
+(`OctreeRaymarchRenderer::setHiddenRootMask`). Hidden roots contribute no hit,
+no shadow and no water-bed occlusion, so switching representations costs no
+table rebuild, no re-upload and no vegetation regeneration. The Layers widget
+exposes the per-layer impostor gate: disabling it (or enabling the layer
+manually) leaves the real SDF tree rendering at all distances.
+
 ## Performance
 
 The tree is stamped one primitive at a time (branch capsules, then foliage

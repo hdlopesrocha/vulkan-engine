@@ -113,6 +113,9 @@ void SceneRenderer::cleanup(VulkanApp* app) {
     if (octreeRaymarchRenderer && app) {
         octreeRaymarchRenderer->cleanup(app);
     }
+    if (treeImpostorRenderer && app) {
+        treeImpostorRenderer->cleanup(app);
+    }
     if (solidRenderer && app) {
         solidRenderer->cleanup(app);
     }
@@ -169,6 +172,7 @@ void SceneRenderer::setCmdState(CommandBufferState* state) {
     if (videoRenderer) videoRenderer->setCmdState(state);
     if (brushRenderer) brushRenderer->setCmdState(state);
     if (octreeRaymarchRenderer) octreeRaymarchRenderer->setCmdState(state);
+    if (treeImpostorRenderer) treeImpostorRenderer->setCmdState(state);
 }
 
 void SceneRenderer::stopGenPools() {
@@ -371,6 +375,7 @@ SceneRenderer::SceneRenderer() :
     vegetationRenderer(std::make_unique<VegetationRenderer>()),
     brushRenderer(std::make_unique<BrushSdfRenderer>()),
     octreeRaymarchRenderer(std::make_unique<OctreeRaymarchRenderer>()),
+    treeImpostorRenderer(std::make_unique<TreeImpostorRenderer>()),
     debugCubeRenderer(std::make_unique<DebugCubeRenderer>()),
     boundingBoxRenderer(std::make_unique<DebugCubeRenderer>()),
     debugSDFRenderer(std::make_unique<DebugSDFRenderer>()),

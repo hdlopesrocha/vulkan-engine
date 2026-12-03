@@ -22,6 +22,10 @@ constexpr Layer::Id LAYER_OPAQUE = 0;
 constexpr Layer::Id LAYER_TRANSPARENT = 1;
 // Third default layer created by LocalScene (video-textured chunks).
 constexpr Layer::Id LAYER_VIDEO = 2;
+// Hidden-by-default procedural tree layer. Its real SDF geometry is revealed
+// when the camera is close; beyond the impostor distance the baked billboard
+// instances are drawn instead. MainSceneLoader populates it.
+constexpr Layer::Id LAYER_TREES = 3;
 
 #include "SceneLoaderCallback.hpp"
 

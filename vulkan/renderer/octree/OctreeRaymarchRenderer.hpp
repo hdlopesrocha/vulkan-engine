@@ -83,9 +83,12 @@ public:
         uint32_t rootCount = 0;     // roots uploaded for this frame slot
         uint32_t tableVersion = 0;  // low 32 bits of the table revision
         uint32_t nodeCount = 0;     // records uploaded for this frame slot
-        uint32_t flags = 0;         // reserved
+        uint32_t flags = 0;         // bit1 = cheap child-exit test
+        // Per-frame root visibility gate (see setHiddenRootMask). Bit i hides
+        // table root i in every march (camera, shadow, water-bed).
+        uint32_t hiddenRootMask = 0;
     };
-    static_assert(sizeof(PushConstants) == 32,
+    static_assert(offsetof(PushConstants, hiddenRootMask) == 32,
                   "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
 
     OctreeRaymarchRenderer() = default;
@@ -101,6 +104,15 @@ public:
     // range. MyApp passes this to Scene::buildRaymarchTable so every child
     // index in the table is addressable.
     size_t maxNodes() const { return maxNodes_; }
+
+    // Per-frame root visibility bits: bit i silences table root i. The
+    // impostor hand-off keeps a static layer's SDF resident in the table (built
+    // once) and hides the root here while the billboards own the distance, so
+    // the switch costs no rebuild and no upload. Bits must be recomputed from
+    // the current root list whenever the table revision changes, because root
+    // indices are only stable within one revision.
+    void setHiddenRootMask(uint32_t mask) { hiddenRootMask_ = mask; }
+    uint32_t hiddenRootMask() const { return hiddenRootMask_; }
 
     // Publish `table` into the frame slot's buffers. Cheap when the slot
     // already holds this revision (the common case: rebuilds are debounced).
@@ -217,6 +229,8 @@ private:
 
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
+    // See setHiddenRootMask(). Re-pushed with every fullscreen march draw.
+    uint32_t hiddenRootMask_ = 0;
 
     // R1 split pair: pass 1 (march -> record + depth) and pass 2 (record ->
     // colour). Both are fullscreen pipelines with no vertex input; pass 1 writes

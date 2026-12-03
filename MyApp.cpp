@@ -360,6 +360,9 @@ public:
     bool raymarchSignaturePrimed_ = false;
     bool raymarchDirty_ = false;
     float raymarchDirtyTime_ = 0.0f;
+    // Per-layer real/impostor hand-off state (myApp::updateTreeRealLayer).
+    // Keyed by Layer::Id; only layers carrying a baked impostor have an entry.
+    std::unordered_map<Layer::Id, bool> impostorRealVisible_;
     // Scene render queues are owned by the generic VulkanApp framework via its
     // SceneQueues member (forward-declared, created and configured below in
     // setup()). MyApp no longer duplicates them; the getXxxQueue() forwarders on
@@ -2103,6 +2106,10 @@ public:
     // terrain has no Cartesian mesh). Runs on the main thread after a table
     // rebuild and replaces the previous vegetation set.
     void generateVegetationFromRaymarchTable();
+    // Copies every live Layer::impostor() into the GPU impostor renderer and
+    // reveals/hides the hidden tree layer from the nearest instance distance.
+    void refreshTreeImpostorAssets();
+    void updateTreeRealLayer();
 
     // Start the background tessellation thread for the current scene. Every
     // layer dispatches on its own thread so all layers tessellate truly in
@@ -2469,6 +2476,10 @@ public:
                 brushApplyToScenePending = true;
             }
         }
+
+        // Camera-distance hand-off between the real tree octree and its baked
+        // billboard instances. Runs late so it sees this frame's camera.
+        updateTreeRealLayer();
 
         profiler_.times().cpuUpdate = std::chrono::duration<float, std::milli>(
             std::chrono::high_resolution_clock::now() - cpuUpdateT0).count();
@@ -3340,6 +3351,17 @@ public:
                                 getMainDescriptorSet(), brushParamsSet);
                         }
                         profiler_.markBottom(solidCmd, frameIdx, 1);
+
+                        // Far tree billboards: opaque cutout quads in the same
+                        // color+depth scope. The vertex shader culls instances
+                        // inside the impostor distance, where the SDF tree root
+                        // is unhidden by updateTreeRealLayer() (same frame,
+                        // visibility bit only - no table rebuild).
+                        if (this->sceneRenderer->treeImpostorRenderer) {
+                            this->sceneRenderer->treeImpostorRenderer->draw(
+                                this, solidCmd, frameIdx, getMainDescriptorSet(),
+                                settings.impostorDistance);
+                        }
 
                         // Droplets: direct SDF ray marching in the same pass
                         // after the opaque geometry (depth test against the
@@ -4873,6 +4895,106 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
     generateVegetationFromRaymarchTable();
 }
 
+void MyApp::refreshTreeImpostorAssets() {
+    if (!world || !sceneRenderer || !sceneRenderer->treeImpostorRenderer) return;
+    Scene& scene = world->activeScene();
+    std::vector<Layer::Id> live;
+    live.reserve(scene.layerCount());
+    for (size_t i = 0; i < scene.layerCount(); ++i) {
+        Layer* layer = scene.layerAt(i);
+        if (!layer) continue;
+        live.push_back(layer->id());
+        std::shared_ptr<const LayerImpostor> asset = layer->impostor();
+        sceneRenderer->treeImpostorRenderer->setLayerImpostor(
+            this, layer->id(), std::move(asset), layer->impostorEnabled());
+    }
+    sceneRenderer->treeImpostorRenderer->retainLayers(this, live);
+}
+
+void MyApp::updateTreeRealLayer() {
+    // The real octree is populated once at content build time and never
+    // changes; the impostor only replaces its far view. Switching between the
+    // two therefore costs NOTHING here: the layer's SDF stays resident in the
+    // raymarch table (LocalScene::buildRaymarchTable keeps impostor layers)
+    // and this function only recomputes one visibility bit per frame. Do not
+    // toggle Layer::enabled() or dirty the table: that rebuilt the whole scene
+    // table and regenerated 550k grass samples on every hand-off (seconds).
+    if (!sceneRenderer || !sceneRenderer->octreeRaymarchRenderer) return;
+    OctreeRaymarchRenderer& raymarch = *sceneRenderer->octreeRaymarchRenderer;
+
+    // Always recompute from scratch: root indices are only stable within one
+    // table revision, so a stale bit could hide an unrelated layer.
+    uint32_t hiddenMask = 0;
+    if (world && !useRemote && !sceneContentLoading() && sceneContentReady()) {
+        // Cheap idempotent sync: picks up the Layers widget's impostor gate and
+        // any asset replaced by a content rebuild.
+        refreshTreeImpostorAssets();
+
+        Scene& scene = world->activeScene();
+        const glm::vec3 cameraPos = camera.getPosition();
+        const float handoff = std::max(0.0f, settings.impostorDistance);
+        std::vector<Layer::Id> live;
+        live.reserve(scene.layerCount());
+        for (size_t i = 0; i < scene.layerCount(); ++i) {
+            Layer* layer = scene.layerAt(i);
+            if (!layer) continue;
+            std::shared_ptr<const LayerImpostor> asset = layer->impostor();
+            if (!asset || asset->instances.empty()) continue;
+            live.push_back(layer->id());
+
+            float nearest = std::numeric_limits<float>::infinity();
+            for (const LayerImpostorInstance& inst : asset->instances) {
+                nearest = std::min(nearest, glm::distance(cameraPos, inst.position));
+            }
+            if (!std::isfinite(nearest)) continue;
+
+            // Hysteresis state is per layer. Real geometry owns everything
+            // within the impostor distance; the billboards own the rest. The
+            // reveal threshold sits just OUTSIDE the billboard cull distance
+            // (1.10x > 1.0x) so an approaching camera never sees a gap where
+            // the billboard is already culled but the SDF is still hidden.
+            // The manual layer toggle and the impostor gate both override the
+            // automatic split: an explicitly enabled layer keeps its real
+            // geometry everywhere, and disabling the billboards leaves the
+            // real SDF covering all distances.
+            const bool autoHandoff =
+                !layer->enabled() && layer->impostorEnabled() && handoff > 0.0f;
+            bool& realVisible = impostorRealVisible_[layer->id()];
+            if (!autoHandoff) {
+                realVisible = true;
+            } else if (!realVisible && nearest < handoff * 1.10f) {
+                realVisible = true;
+                std::cout << "[MyApp] real geometry shown (layer " << layer->id()
+                          << " '" << layer->name() << "', nearest instance "
+                          << nearest << " m)\n";
+            } else if (realVisible && nearest > handoff * 1.30f) {
+                realVisible = false;
+                std::cout << "[MyApp] real geometry hidden (layer " << layer->id()
+                          << " '" << layer->name() << "', nearest instance "
+                          << nearest << " m)\n";
+            }
+            if (realVisible) continue;
+
+            for (size_t r = 0; r < raymarchTable_.layerRoots.size() &&
+                               r < 32u; ++r) {
+                if (raymarchTable_.layerRoots[r].layerId == layer->id()) {
+                    hiddenMask |= 1u << r;
+                    break;
+                }
+            }
+        }
+        // Drop hysteresis state for layers that no longer carry an impostor.
+        for (auto it = impostorRealVisible_.begin();
+             it != impostorRealVisible_.end();) {
+            if (std::find(live.begin(), live.end(), it->first) == live.end())
+                it = impostorRealVisible_.erase(it);
+            else
+                ++it;
+        }
+    }
+    raymarch.setHiddenRootMask(hiddenMask);
+}
+
 void MyApp::generateVegetationFromRaymarchTable() {
     if (!sceneRenderer || !sceneRenderer->vegetationRenderer) return;
     VegetationRenderer* veg = sceneRenderer->vegetationRenderer.get();
@@ -4910,6 +5032,9 @@ void MyApp::generateVegetationFromRaymarchTable() {
     for (size_t r = 0; r < table.layerRoots.size(); ++r) {
         const OctreeRaymarchRoot& root = table.layerRoots[r];
         if (root.kind != 0) continue; // 0 = Solid
+        // Tree surfaces are not a grass substrate: the hidden tree layer's
+        // impostor instances own that vegetation.
+        if (root.layerId == LAYER_TREES) continue;
         const uint32_t begin = root.nodeIndex;
         const uint32_t end = (r + 1 < table.layerRoots.size())
             ? table.layerRoots[r + 1].nodeIndex
@@ -5899,10 +6024,15 @@ void MyApp::resetSceneState(bool clearOctreeContent) {
     // linger while the new content builds.
     if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
         raymarchTable_.clear();
+        // Hand-off state belongs to the old scene: its Layer::Ids may be
+        // reused by the next one.
+        impostorRealVisible_.clear();
         for (uint32_t f = 0; f < MAX_FRAMES_IN_FLIGHT; ++f)
             sceneRenderer->octreeRaymarchRenderer->upload(f, raymarchTable_);
     }
     if (sceneRenderer) {
+        if (sceneRenderer->treeImpostorRenderer)
+            sceneRenderer->treeImpostorRenderer->clearAll(this);
         sceneRenderer->removeAllMeshes();
         world->chunkManager().removeAll();
         if (sceneRenderer->debugCubeRenderer) sceneRenderer->debugCubeRenderer->clearCubes();
@@ -6197,9 +6327,12 @@ void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
         }
         if (sceneRenderer->octreeRaymarchRenderer) {
             raymarchTable_.clear();
+            impostorRealVisible_.clear();
             for (uint32_t f = 0; f < MAX_FRAMES_IN_FLIGHT; ++f)
                 sceneRenderer->octreeRaymarchRenderer->upload(f, raymarchTable_);
         }
+        if (sceneRenderer->treeImpostorRenderer)
+            sceneRenderer->treeImpostorRenderer->clearAll(this);
         sceneRenderer->removeAllMeshes();
         if (sceneRenderer->debugCubeRenderer) sceneRenderer->debugCubeRenderer->clearCubes();
         if (sceneRenderer->debugSDFRenderer) sceneRenderer->debugSDFRenderer->clearCubes();
@@ -6720,6 +6853,7 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
     raymarchDirtyTime_ = 1.0f;
     ensureLayerHandlers();
     syncLayers();
+    refreshTreeImpostorAssets();
     if (testSceneWidget) {
         testSceneWidget->setSelected(selectedTestShape_);
         testSceneWidget->setSceneActive(testScene);
@@ -6851,6 +6985,9 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         std::memory_order_relaxed);
 
     const bool fromFile = sceneManager_ && sceneManager_->contentIsFile();
+    // The loader attached any baked layer impostors during the background
+    // build; mirror them on the GPU before the first frame that can draw.
+    refreshTreeImpostorAssets();
     startSceneServerIfEnabled();
     startTessellationThreads(fromFile
         ? "[MyApp::loadSceneFromFile] Scene tessellation complete\n"
@@ -7501,6 +7638,12 @@ agentjson::Value agentLayerJson(const Layer& layer, size_t index, const SceneRen
     out["id"] = agentjson::Value(static_cast<double>(layer.id()));
     out["name"] = agentjson::Value(layer.name());
     out["enabled"] = agentjson::Value(layer.enabled());
+    {
+        const std::shared_ptr<const LayerImpostor> impostor = layer.impostor();
+        out["impostor"] = agentjson::Value(
+            impostor ? static_cast<double>(impostor->instances.size()) : 0.0);
+        out["impostorEnabled"] = agentjson::Value(layer.impostorEnabled());
+    }
     const LayerRendererType rendererType = layer.renderer();
     out["renderer"] = agentjson::Value(rendererType == LayerRendererType::Water ? "water"
                                        : rendererType == LayerRendererType::Video ? "video"
@@ -8099,7 +8242,7 @@ std::string MyApp::executeAgentCommand(const std::string& payload,
             "scene.info", "scene.list", "scene.types", "scene.switch", "scene.close",
             "scene.load", "scene.generate", "scene.new", "scene.save",
             "layers.list", "layer.add", "layer.remove", "layer.setEnabled",
-            "layer.rename", "layer.setRenderer",
+            "layer.rename", "layer.setRenderer", "layer.setImpostorEnabled",
             "brush.list", "brush.add", "brush.select", "brush.set", "brush.apply",
             "brush.stroke", "brush.undo", "brush.clearHistory",
             "render",
@@ -8332,6 +8475,18 @@ std::string MyApp::executeAgentCommand(const std::string& payload,
         }
         out["id"] = agentjson::Value(static_cast<double>(layer->id()));
         out["enabled"] = agentjson::Value(enabled);
+        return agentjson::dump(out);
+    }
+    if (name == "layer.setImpostorEnabled") {
+        const int id = command.getInt("id", -1);
+        Layer* layer = layerById(id);
+        if (!layer) return error("unknown layer id");
+        if (!layer->impostor()) return error("layer has no impostor asset");
+        const bool enabled = agentBoolish(command.find("enabled"), true);
+        layer->setImpostorEnabled(enabled);
+        refreshTreeImpostorAssets();
+        out["id"] = agentjson::Value(static_cast<double>(layer->id()));
+        out["impostorEnabled"] = agentjson::Value(enabled);
         return agentjson::dump(out);
     }
     if (name == "layer.rename") {

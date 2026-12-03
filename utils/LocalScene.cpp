@@ -278,10 +278,16 @@ bool buildGpuTopologyInput(const Octree& tree, OctreeNode* chunk, const Bounding
 
 LocalScene::LocalScene()
     : threadPool(std::thread::hardware_concurrency()) {
-    layers_.reserve(3);
+    layers_.reserve(4);
     addLayer("Opaque", LayerRendererType::Solid);
     addLayer("Transparent", LayerRendererType::Water);
     addLayer("Video", LayerRendererType::Video);
+    // Tree assets live in a layer that is hidden by default: the content is
+    // still built (loaders stamp it), and an impostor baked from it covers the
+    // far view. MyApp reveals the real SDF tree layer when the camera is close.
+    if (Layer* trees = addLayer("Trees", LayerRendererType::Solid)) {
+        trees->setEnabled(false);
+    }
 }
 
 LocalScene::~LocalScene() = default;
@@ -511,10 +517,17 @@ bool LocalScene::buildRaymarchTable(OctreeRaymarchTable& out, size_t maxNodes) {
         std::lock_guard<std::mutex> lock(layersMutex_);
         layers.reserve(layers_.size());
         for (const auto& layer : layers_) {
-            if (!layer || !layer->enabled()) continue;
+            if (!layer) continue;
             const LayerRendererType rt = layer->renderer();
             if (rt != LayerRendererType::Solid && rt != LayerRendererType::Water) continue;
             if (!layer->hasOctree()) continue;
+            // A layer with a baked impostor stays resident in the table even
+            // while hidden: its octree is static (populated once) and the
+            // real/impostor switch only hides the root for that frame
+            // (OctreeRaymarchRenderer::setHiddenRootMask). Dropping it here
+            // would force a full table rebuild + vegetation regeneration
+            // every time the camera crosses the hand-off distance.
+            if (!layer->enabled() && !layer->impostor()) continue;
             layers.push_back(layer);
         }
     }
@@ -842,6 +855,19 @@ void LocalScene::loadScene(SceneLoaderCallback& callback, std::vector<Octree::Oc
     if (updateHandlers.size() < octrees.size()) updateHandlers.resize(octrees.size());
     if (deleteHandlers.size() < octrees.size()) deleteHandlers.resize(octrees.size());
     callback.loadScene(octrees, updateHandlers, deleteHandlers);
+    // Attach the loader-baked impostor assets once the layer list is final.
+    // The layer's octree is already built; the asset only feeds the far LOD
+    // billboards and the nearest-instance distance used to reveal real trees.
+    for (const auto& binding : callback.layerImpostors()) {
+        if (!binding.impostor) continue;
+        std::shared_ptr<Layer> layer;
+        {
+            std::lock_guard<std::mutex> lock(layersMutex_);
+            if (binding.layerIndex < layers_.size())
+                layer = layers_[binding.layerIndex];
+        }
+        if (layer) layer->setImpostor(binding.impostor);
+    }
     auto endTime = std::chrono::steady_clock::now();
     double elapsed = std::chrono::duration<double>(endTime - startTime).count();
     std::cout << "LocalScene::loadScene Ok! " << std::to_string(elapsed) << "s"  << std::endl;

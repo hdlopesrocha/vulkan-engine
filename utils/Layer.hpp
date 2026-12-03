@@ -4,6 +4,7 @@
 #include <mutex>
 #include <string>
 
+#include "LayerImpostor.hpp"
 #include "LayerRendererType.hpp"
 
 class Octree;
@@ -43,11 +44,25 @@ public:
     std::shared_ptr<Octree> octreeRef() const;
     bool hasOctree() const;
 
+    // ── Far-distance impostor ──────────────────────────────────────────────
+    // A loader that can represent its layer as billboards attaches the baked
+    // CPU asset here (via SceneLoaderCallback::layerImpostors). The layer's
+    // real octree keeps rendering; the renderer culls real geometry past the
+    // impostor distance and streams these instances instead.
+    std::shared_ptr<const LayerImpostor> impostor() const;
+    void setImpostor(std::shared_ptr<const LayerImpostor> impostor);
+    // Per-layer gate for the impostor draw (editable in the Layers widget).
+    // The real geometry is unaffected.
+    bool impostorEnabled() const;
+    void setImpostorEnabled(bool enabled);
+
 private:
     Id id_;
     std::string name_;
     LayerRendererType renderer_;
     bool enabled_ = true;
+    bool impostorEnabled_ = true;
     std::shared_ptr<Octree> octree_;
+    std::shared_ptr<const LayerImpostor> impostor_;
     mutable std::mutex mutex_;
 };

@@ -108,12 +108,25 @@ layout(set = 0, binding = 20) uniform sampler2D ssrDepthTex;
 // Set=2: octree node table (bindings declared in RaymarchTable.glsl).
 
 layout(push_constant) uniform OctreeRaymarchPush {
-    vec4 viewport;     // xy = solid pass target extent in pixels
-    uint rootCount;    // number of layer roots in the set-2 root buffer
-    uint tableVersion; // low 32 bits of the table revision (future caches)
-    uint nodeCount;    // records uploaded for this frame slot
-    uint flags;        // reserved
+    vec4 viewport;       // xy = solid pass target extent in pixels
+    uint rootCount;      // number of layer roots in the set-2 root buffer
+    uint tableVersion;   // low 32 bits of the table revision (future caches)
+    uint nodeCount;      // records uploaded for this frame slot
+    uint flags;          // bit1 = cheap child-exit test (phase 4 F5)
+    uint hiddenRootMask; // bit per root entry, see rmRootVisible()
 } pc;
+
+// Per-frame root visibility gate for the impostor hand-off. A layer that owns
+// a baked billboard asset keeps its (static) SDF resident in the node table:
+// the octree is populated once, so switching between the real geometry and the
+// impostor must not rebuild or re-upload the table. The CPU silences the root
+// here while the billboards own the distance; every root loop below (camera,
+// shadow, water-bed) consults this, so a hidden root contributes no hit and no
+// occlusion. Root indices are bounded by RM_MAX_ROOTS (16), so one 32-bit
+// word covers the whole root list.
+bool rmRootVisible(uint root) {
+    return (pc.hiddenRootMask & (1u << root)) == 0u;
+}
 
 // Instrumentation was removed with the profile shader variants; the march
 // keeps the call sites as no-ops so the traversal code stays readable.
@@ -2007,7 +2020,7 @@ bool rmMarchSolidRoots(vec3 ro, vec3 rd, out uint hitRoot, out uint hitNode,
     int ivCount = 0;
     const uint sortedRoots = min(pc.rootCount, uint(RM_MAX_ROOTS));
     for (uint i = 0u; i < sortedRoots; ++i) {
-        if (rmRoots[i].kind != 0u) continue;
+        if (rmRoots[i].kind != 0u || !rmRootVisible(i)) continue;
         vec3 testMin, testMax;
         rmRootTestBox(i, testMin, testMax);
         float t0, t1;
@@ -2038,7 +2051,7 @@ bool rmMarchSolidRoots(vec3 ro, vec3 rd, out uint hitRoot, out uint hitNode,
             }
         } else {
             i = uint(k - ivCount) + sortedRoots;
-            if (rmRoots[i].kind != 0u) continue;
+            if (rmRoots[i].kind != 0u || !rmRootVisible(i)) continue;
             vec3 testMin, testMax;
             rmRootTestBox(i, testMin, testMax);
             rmCount(RM_COUNTER_ROOT_TESTS);
@@ -2616,7 +2629,7 @@ float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint) {
     float rayEnd = 0.0;
     const uint sortedRoots = min(pc.rootCount, uint(RM_MAX_ROOTS));
     for (uint i = 0u; i < sortedRoots; ++i) {
-        if (rmRoots[i].kind != 0u) continue;
+        if (rmRoots[i].kind != 0u || !rmRootVisible(i)) continue;
         vec3 testMin, testMax;
         rmRootTestBox(i, testMin, testMax);
         float t0, t1;
@@ -2665,7 +2678,7 @@ float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint) {
             if (t0 >= rayLimit) continue;
         } else {
             root = uint(k - ivCount) + sortedRoots;
-            if (rmRoots[root].kind != 0u) continue;
+            if (rmRoots[root].kind != 0u || !rmRootVisible(root)) continue;
             vec3 testMin, testMax;
             rmRootTestBox(root, testMin, testMax);
             if (!rmRayBoxInv(testMin, testMax - testMin, ro, invRd, t0, t1)) continue;
@@ -2780,6 +2793,7 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
     int ivCount = 0;
     const uint sortedRoots = min(pc.rootCount, uint(RM_MAX_ROOTS));
     for (uint i = 0u; i < sortedRoots; ++i) {
+        if (!rmRootVisible(i)) continue;
         vec3 testMin, testMax;
         rmRootTestBox(i, testMin, testMax);
         float t0, t1;
@@ -2811,6 +2825,7 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
             }
         } else {
             i = uint(k - ivCount) + sortedRoots;
+            if (!rmRootVisible(i)) continue;
             vec3 testMin, testMax;
             rmRootTestBox(i, testMin, testMax);
             rmCount(RM_COUNTER_ROOT_TESTS);

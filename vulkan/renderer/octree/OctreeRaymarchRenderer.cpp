@@ -656,6 +656,7 @@ void OctreeRaymarchRenderer::draw(VkCommandBuffer cmd, VulkanApp* app,
     pc.tableVersion = static_cast<uint32_t>(rev.version);
     pc.nodeCount = rev.nodeCount;
     pc.flags = 0u;
+    pc.hiddenRootMask = hiddenRootMask_;
 
     recordFullscreenDraw(cmd, width, height, pipeline_, pipelineLayout_,
                          3, bindSets, pc);
@@ -943,6 +944,7 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
     pc.tableVersion = static_cast<uint32_t>(rev.version);
     pc.nodeCount = rev.nodeCount;
     pc.flags = 0u;
+    pc.hiddenRootMask = hiddenRootMask_;
     recordFullscreenDraw(cmd, width, height, tracePipeline_, pipelineLayout_,
                          3, bindSets, pc);
 
@@ -1016,6 +1018,7 @@ void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
     pc.tableVersion = static_cast<uint32_t>(rev.version);
     pc.nodeCount = rev.nodeCount;
     pc.flags = 0u;
+    pc.hiddenRootMask = hiddenRootMask_;
     recordFullscreenDraw(cmd, width, height, shadingPipeline_, shadingLayout_,
                          4, bindSets, pc);
 }

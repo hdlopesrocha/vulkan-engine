@@ -169,12 +169,16 @@ started on; an explicit `--serve=PORT` / `VULKAN_SERVE_PORT` always wins.
 | `layer.add` | `name`, `renderer` (`solid`, `water`, `video`) |
 | `layer.remove` | `id` |
 | `layer.setEnabled` | `id`, `enabled` |
+| `layer.setImpostorEnabled` | `id`, `enabled` |
 | `layer.rename` | `id`, `name` |
 | `layer.setRenderer` | `id`, `renderer` |
 
 Layer ids are stable for the lifetime of the scene and are what the commands
 take; `index` is the positional order. Disabling a layer frees its GPU meshes
 immediately; re-enabling or changing the renderer repopulates it progressively.
+`layers.list` also reports `impostor` (instance count, 0 when the layer has no
+baked far-distance asset) and `impostorEnabled`. The Main scene's hidden
+`Trees` layer is the first producer of that asset.
 
 ### Brush
 

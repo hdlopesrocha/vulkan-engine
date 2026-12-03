@@ -24,12 +24,13 @@ void LayersWidget::render() {
 
     // Header
     ImGui::Separator();
-    ImGui::Columns(6, "layers_cols", false);
+    ImGui::Columns(7, "layers_cols", false);
     ImGui::TextDisabled("#"); ImGui::NextColumn();
     ImGui::TextDisabled("Enabled"); ImGui::NextColumn();
     ImGui::TextDisabled("Name"); ImGui::NextColumn();
     ImGui::TextDisabled("SDF Hue"); ImGui::NextColumn();
     ImGui::TextDisabled("Renderer"); ImGui::NextColumn();
+    ImGui::TextDisabled("Impostor"); ImGui::NextColumn();
     ImGui::TextDisabled("Chunks"); ImGui::NextColumn();
     ImGui::Separator();
 
@@ -90,6 +91,29 @@ void LayersWidget::render() {
             if (renderer_) renderer_->removeAllLayerMeshes(layerId);
             layer->setRenderer(next);
             if (onLayerRepopulate_) onLayerRepopulate_(layerId);
+        }
+        ImGui::NextColumn();
+
+        // Impostor: a loader can attach a baked far-distance asset to any
+        // layer (the Main scene's hidden Trees layer does). The checkbox gates
+        // only the billboard draw; the layer's real geometry is unaffected.
+        {
+            const std::shared_ptr<const LayerImpostor> impostor = layer->impostor();
+            if (impostor && !impostor->instances.empty()) {
+                bool impEnabled = layer->impostorEnabled();
+                if (ImGui::Checkbox("##imp", &impEnabled)) {
+                    layer->setImpostorEnabled(impEnabled);
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Draw the baked impostor billboards for "
+                                      "this layer (%zu instances).",
+                                      impostor->instances.size());
+                }
+                ImGui::SameLine();
+                ImGui::TextDisabled("%zu", impostor->instances.size());
+            } else {
+                ImGui::TextDisabled("-");
+            }
         }
         ImGui::NextColumn();
 

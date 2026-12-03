@@ -56,3 +56,23 @@ std::shared_ptr<Octree> Layer::octreeRef() const {
 bool Layer::hasOctree() const {
     return octree_ != nullptr;
 }
+
+std::shared_ptr<const LayerImpostor> Layer::impostor() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return impostor_;
+}
+
+void Layer::setImpostor(std::shared_ptr<const LayerImpostor> impostor) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    impostor_ = std::move(impostor);
+}
+
+bool Layer::impostorEnabled() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return impostorEnabled_;
+}
+
+void Layer::setImpostorEnabled(bool enabled) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    impostorEnabled_ = enabled;
+}

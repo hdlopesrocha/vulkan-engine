@@ -40,6 +40,7 @@ class World;
 #include "wind/WindRaymarchRenderer.hpp"
 #include "brush/BrushSdfRenderer.hpp"
 #include "octree/OctreeRaymarchRenderer.hpp"
+#include "tree/TreeImpostorRenderer.hpp"
 #include "indirect/IndirectRenderer.hpp"
 #include "../../widgets/CloudSettings.hpp"
 #include "../streaming/TerrainStreamer.hpp"   // TerrainStreamer: async streaming orchestration
@@ -85,6 +86,10 @@ public:
     // terrain layer (Solid + Water). Owns the set-2 node-table descriptors and
     // the fullscreen raymarch pipeline.
     std::unique_ptr<OctreeRaymarchRenderer> octreeRaymarchRenderer;
+    // Far-distance billboards baked from a Layer's impostor asset (the
+    // procedural tree layer currently). Drawn inside the solid pass after the
+    // terrain march, so it shares the scene depth buffer.
+    std::unique_ptr<TreeImpostorRenderer> treeImpostorRenderer;
     std::unique_ptr<DebugCubeRenderer> debugCubeRenderer;
     std::unique_ptr<DebugCubeRenderer> boundingBoxRenderer;
     std::unique_ptr<DebugSDFRenderer> debugSDFRenderer;

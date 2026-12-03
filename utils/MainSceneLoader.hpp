@@ -4,6 +4,7 @@
 
 #include "SceneLoaderCallback.hpp"
 #include "TestObjectCatalog.hpp"
+#include "TreeImpostor.hpp"
 
 // Additional content used by the full procedural loader's terrain/water/fire/
 // road sections (the shared catalogue lives in TestObjectCatalog.hpp).
@@ -25,6 +26,13 @@
 // TestObjectCatalog.hpp so TestSceneLoader can use it independently.
 class MainSceneLoader : public SceneLoaderCallback, public TestObjectCatalog {
 public:
+    // The hidden tree layer's baked far-distance asset. LocalScene applies
+    // this to layer LAYER_TREES after loadScene() (see layerImpostors()).
+    std::vector<LayerImpostorBinding> layerImpostors() const override {
+        if (!treeImpostor_) return {};
+        return {{LAYER_TREES, treeImpostor_}};
+    }
+
     SceneCameraPose cameraPose() const override {
         // Wide procedural-map view: same start pose the app used before the
         // scene loaders owned camera selection.
@@ -102,6 +110,71 @@ public:
                 SphereDistanceFunction cornerSphere = SphereDistanceFunction(model, tileSize);
                 IntersectedDistanceFunction function = IntersectedDistanceFunction(heightMapFunction, cornerSphere);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function, landBrush, painter, tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+            }
+
+            // ── Trees: hidden SDF layer + baked impostor ──────────────────
+            // The layer is disabled by default (LocalScene creates it hidden),
+            // so the far view is covered by the impostor billboards. MyApp
+            // reveals the real layer when the camera is within the impostor
+            // distance of the nearest instance, which gives a per-camera
+            // real/impostor hand-off without rebuilding the octree.
+            Octree* treeLayerPtr = octrees.size() > static_cast<size_t>(LAYER_TREES)
+                ? octrees[static_cast<size_t>(LAYER_TREES)] : nullptr;
+            if (treeLayerPtr) {
+                std::cout << "\ttrees: generating biome instances" << std::endl;
+                const std::vector<treeimpostor::Spot> spots =
+                    treeimpostor::findBiomeSpots(heightMap, mapBox, 7);
+                for (size_t i = 0; i < spots.size(); ++i) {
+                    std::cout << "\t\ttree spot " << i << ": ("
+                              << spots[i].position.x << ", "
+                              << spots[i].position.y << ", "
+                              << spots[i].position.z << ") biome="
+                              << spots[i].material << std::endl;
+                }
+                if (!spots.empty()) {
+                    tree::TreeParameters treeSettings =
+                        tree::treePresetParameters(tree::TreePreset::Paper12);
+                    // The scene layer is coarser than the editor preview; a
+                    // 3 m leaf resolves the trunk/limbs and the ~4 m foliage
+                    // volumes without exploding the raymarch node table.
+                    treeSettings.meshMinSize = 3.0f;
+
+                    tree::TreeHandler treeHandler;
+                    treeHandler.params = treeSettings;
+                    treeHandler.generate();
+
+                    constexpr float kTreeWorldHeight = 120.0f;
+                    treeImpostor_ = treeimpostor::bake(
+                        treeHandler, spots, kTreeWorldHeight,
+                        static_cast<uint32_t>(treeSettings.seed) * 2654435761u);
+                    if (treeImpostor_) {
+                        Octree::OctreeNodeDataHandler treeUpdateHandler;
+                        Octree::OctreeNodeDataHandler treeDeleteHandler;
+                        if (updateHandlers.size() > static_cast<size_t>(LAYER_TREES))
+                            treeUpdateHandler = updateHandlers[static_cast<size_t>(LAYER_TREES)];
+                        if (deleteHandlers.size() > static_cast<size_t>(LAYER_TREES))
+                            treeDeleteHandler = deleteHandlers[static_cast<size_t>(LAYER_TREES)];
+
+                        for (size_t i = 0;
+                             i < treeImpostor_->instances.size() && i < spots.size(); ++i) {
+                            const LayerImpostorInstance& inst = treeImpostor_->instances[i];
+                            const glm::vec3 treeScale(inst.scale);
+                            Transformation treeModel(treeScale, inst.position,
+                                                     glm::degrees(inst.yaw), 0.0f, 0.0f);
+                            treeHandler.applyToOctree(*treeLayerPtr,
+                                                      treeUpdateHandler,
+                                                      treeDeleteHandler,
+                                                      treeModel,
+                                                      /*materialIndex=*/11, simplifier);
+                        }
+                        std::cout << "\t\ttrees: " << spots.size()
+                                  << " instances, " << treeHandler.stats.nodes
+                                  << " source nodes, " << treeHandler.stats.foliageClusters
+                                  << " foliage clusters, impostor atlas "
+                                  << LayerImpostor::kAtlasWidth << "x"
+                                  << LayerImpostor::kAtlasHeight << std::endl;
+                    }
+                }
             }
         }
         {
@@ -334,5 +407,6 @@ public:
         }
     }
 
-
+private:
+    std::shared_ptr<const LayerImpostor> treeImpostor_;
 };
