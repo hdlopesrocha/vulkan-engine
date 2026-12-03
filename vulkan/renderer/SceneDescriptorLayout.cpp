@@ -152,14 +152,25 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
     brushMapBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
         | VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
 
+    // binding 29: equirectangular all-sky photograph (Milky Way + real stars)
+    // sampled by the sky shaders (shaders/includes/sky/CelestialSphere.glsl).
+    // Loaded by SkyRenderer; a 1x1 black fallback keeps the binding valid when
+    // the asset is missing (starMapEnabled then selects the procedural field).
+    VkDescriptorSetLayoutBinding starMapBinding{};
+    starMapBinding.binding = 29;
+    starMapBinding.descriptorCount = 1;
+    starMapBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    starMapBinding.pImmutableSamplers = nullptr;
+    starMapBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
     // Binding numbers are sparse by design: 11 (legacy 360 cubemap) is
     // intentionally absent.
-    std::array<VkDescriptorSetLayoutBinding, 14> bindings = {
+    std::array<VkDescriptorSetLayoutBinding, 15> bindings = {
         uboLayoutBinding, samplerLayoutBinding, normalSamplerBinding, heightSamplerBinding,
         materialBinding, skyBinding, waterParamsBinding, waterRenderUBOBinding,
         roughnessSamplerBinding, aoSamplerBinding,
         ssrColorBinding, ssrDepthBinding,
-        windFieldBinding, brushMapBinding
+        windFieldBinding, brushMapBinding, starMapBinding
     };
 
     const uint32_t layoutBindingCount = static_cast<uint32_t>(bindings.size());

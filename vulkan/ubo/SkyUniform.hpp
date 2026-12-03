@@ -4,7 +4,7 @@
 
 #include <glm/glm.hpp>
 
-// Canonical sky + volumetric-cloud UBO (std140, 224 B), set=0 binding=6.
+// Canonical sky + volumetric-cloud UBO (std140, 400 B), set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -90,8 +90,24 @@ struct alignas(16) SkyUniform {
     uint32_t atmosphereEnabled = 0u;               // offset 324
     uint32_t atmosphereQuality = 0u;               // offset 328
     float cloudShadowSoftness = 0.0f;              // offset 332
+
+    // ── Celestial sphere: real star photo + moon ──
+    // Consumed by shaders/includes/sky/CelestialSphere.glsl. The moon is a
+    // lit sphere whose direction is authored here; its phase follows the
+    // scene light direction, and its colour is extinguished per channel by
+    // the atmosphere block above (Rayleigh/Mie + airmass).
+    alignas(16) glm::vec3 moonDirection{0.0f, 0.0f, 1.0f}; // offset 336 unit dir toward the moon
+    float moonAngularRadius = 0.0f;                // offset 348 radians (authored diameter / 2)
+    alignas(16) glm::vec3 moonTint{1.0f};          // offset 352 surface albedo tint
+    float moonBrightness = 0.0f;                   // offset 364 lit-surface multiplier
+    float moonEarthshine = 0.0f;                   // offset 368 dark-side glow
+    float starMapIntensity = 0.0f;                 // offset 372 photo radiance multiplier
+    float starMapTilt = 0.0f;                      // offset 376 galactic-plane tilt (radians)
+    float starMapYaw = 0.0f;                       // offset 380 spin around the zenith (radians)
+    uint32_t moonEnabled = 0u;                     // offset 384
+    uint32_t starMapEnabled = 0u;                  // offset 388 texture present and enabled
 };
-static_assert(sizeof(SkyUniform) == 336, "SkyUniform must be 336 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 400, "SkyUniform must be 400 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -158,3 +174,13 @@ static_assert(offsetof(SkyUniform, volumetricShadowSteps) == 320, "volumetricSha
 static_assert(offsetof(SkyUniform, atmosphereEnabled) == 324, "atmosphereEnabled offset");
 static_assert(offsetof(SkyUniform, atmosphereQuality) == 328, "atmosphereQuality offset");
 static_assert(offsetof(SkyUniform, cloudShadowSoftness) == 332, "cloudShadowSoftness offset");
+static_assert(offsetof(SkyUniform, moonDirection) == 336, "moonDirection offset");
+static_assert(offsetof(SkyUniform, moonAngularRadius) == 348, "moonAngularRadius offset");
+static_assert(offsetof(SkyUniform, moonTint) == 352, "moonTint offset");
+static_assert(offsetof(SkyUniform, moonBrightness) == 364, "moonBrightness offset");
+static_assert(offsetof(SkyUniform, moonEarthshine) == 368, "moonEarthshine offset");
+static_assert(offsetof(SkyUniform, starMapIntensity) == 372, "starMapIntensity offset");
+static_assert(offsetof(SkyUniform, starMapTilt) == 376, "starMapTilt offset");
+static_assert(offsetof(SkyUniform, starMapYaw) == 380, "starMapYaw offset");
+static_assert(offsetof(SkyUniform, moonEnabled) == 384, "moonEnabled offset");
+static_assert(offsetof(SkyUniform, starMapEnabled) == 388, "starMapEnabled offset");

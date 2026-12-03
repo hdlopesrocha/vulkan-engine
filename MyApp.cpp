@@ -439,8 +439,12 @@ public:
     // first N frames (the offscreen target is empty until then) and any
     // swapchain-resize recreation.
     static constexpr uint32_t SKY_CACHE_WARMUP = 3; // frames in flight
+    // The signature covers every SkySettings / CloudSettings input the
+    // equirect probe reads (incl. night colours, the star photo and the moon),
+    // plus the quantised cloud clock. 64 floats with the unused tail zeroed.
+    static constexpr size_t SKY_SIG_SIZE = 64;
     uint32_t skyRenderRuns = 0;          // frames actually rendered so far
-    float skySig[42] = {};               // last rendered input signature (sky + clouds + quantized time)
+    float skySig[SKY_SIG_SIZE] = {};     // last rendered input signature (sky + clouds + quantized time)
     bool skySigValid = false;            // skySig holds a rendered frame's values
     // Guards skySig/skySigValid/skyRenderRuns: the render task commits them
     // from a worker thread after its command buffer begins (see below).
@@ -1395,6 +1399,54 @@ public:
                   << std::endl;
     }
 
+    // Headless overrides for the celestial sphere + moon (night-sky captures).
+    //   VULKAN_SKY_MAP=0|1              real all-sky photo on/off (fallback = procedural)
+    //   VULKAN_SKY_MAP_INTENSITY=<x>    photo radiance multiplier
+    //   VULKAN_SKY_MAP_TILT=<deg>       galactic-plane inclination
+    //   VULKAN_SKY_MAP_YAW=<deg>        spin around the zenith
+    //   VULKAN_MOON="azimuth,elevation" moon direction in degrees
+    //   VULKAN_MOON_DIAMETER=<deg>      apparent diameter (0.52 = real mean)
+    //   VULKAN_MOON_BRIGHTNESS=<x>      lit-surface multiplier
+    //   VULKAN_MOON_EARTHSHINE=<x>      dark-side glow
+    //   VULKAN_MOON_OFF=1               disable the moon
+    void applySkyEnvOverrides() {
+        if (!sceneRenderer) return;
+        SkySettings& s = sceneRenderer->getSkySettings();
+        if (const char* env = std::getenv("VULKAN_SKY_MAP"))
+            s.starMapEnabled = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_SKY_MAP_INTENSITY"))
+            s.starMapIntensity = std::max(0.0f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_SKY_MAP_TILT"))
+            s.starMapTiltDeg = static_cast<float>(std::atof(env));
+        if (const char* env = std::getenv("VULKAN_SKY_MAP_YAW"))
+            s.starMapYawDeg = static_cast<float>(std::atof(env));
+        if (const char* env = std::getenv("VULKAN_MOON")) {
+            float az = s.moonAzimuthDeg, el = s.moonElevationDeg;
+            if (std::sscanf(env, "%f,%f", &az, &el) == 2) {
+                s.moonAzimuthDeg = az;
+                s.moonElevationDeg = el;
+            }
+        }
+        if (const char* env = std::getenv("VULKAN_MOON_DIAMETER"))
+            s.moonAngularDiameterDeg = std::max(0.02f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_MOON_BRIGHTNESS"))
+            s.moonBrightness = std::max(0.0f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_MOON_EARTHSHINE"))
+            s.moonEarthshine = std::max(0.0f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_MOON_OFF"))
+            if (env[0] != '0') s.moonEnabled = false;
+        std::cout << "[MyApp] sky: starMap=" << (s.starMapEnabled ? 1 : 0)
+                  << " intensity=" << s.starMapIntensity
+                  << " tilt=" << s.starMapTiltDeg
+                  << " yaw=" << s.starMapYawDeg
+                  << " moon=" << (s.moonEnabled ? 1 : 0)
+                  << " az=" << s.moonAzimuthDeg
+                  << " el=" << s.moonElevationDeg
+                  << " diameter=" << s.moonAngularDiameterDeg
+                  << " brightness=" << s.moonBrightness
+                  << std::endl;
+    }
+
     void setupDiagStep(const char* name) {
         if (!setupDiag_) return;
         const auto now = std::chrono::steady_clock::now();
@@ -1667,6 +1719,7 @@ public:
         sceneRenderer = new SceneRenderer();
         applyAtmosphereEnvOverrides();
         applyCloudEnvOverrides();
+        applySkyEnvOverrides();
         // Initialize application-owned water params with two default elements
         {
             // First (default) water material: shore waves enabled. All other
@@ -3231,10 +3284,17 @@ public:
             // Quantize cloud time: 0.5 s steps balance drift smoothness vs cache hits.
             const float cloudT = settings.cloudsEnabled && clouds.enabled
                 ? std::floor(mainTime * clouds.timeScale * 2.0f) / 2.0f : 0.0f;
-            const float skySigNow[42] = {
+            std::array<float, SKY_SIG_SIZE> skySigNow = {{
                 sky.horizonColor.x, sky.horizonColor.y, sky.horizonColor.z,
                 sky.zenithColor.x, sky.zenithColor.y, sky.zenithColor.z,
                 sky.warmth, sky.exponent, sky.sunFlare,
+                sky.nightHorizon.r, sky.nightHorizon.g, sky.nightHorizon.b,
+                sky.nightZenith.r, sky.nightZenith.g, sky.nightZenith.b,
+                sky.nightIntensity, sky.starIntensity,
+                sky.starMapEnabled ? 1.0f : 0.0f, sky.starMapIntensity,
+                sky.starMapTiltDeg, sky.starMapYawDeg,
+                sky.moonEnabled ? 1.0f : 0.0f, sky.moonAzimuthDeg, sky.moonElevationDeg,
+                sky.moonAngularDiameterDeg, sky.moonBrightness, sky.moonEarthshine,
                 skyLightDir.x, skyLightDir.y, skyLightDir.z,
                 settings.cloudsEnabled && clouds.enabled ? 1.0f : 0.0f,
                 clouds.lowEnabled ? 1.0f : 0.0f, clouds.midEnabled ? 1.0f : 0.0f, clouds.highEnabled ? 1.0f : 0.0f,
@@ -3247,7 +3307,7 @@ public:
                 clouds.detailStrength, clouds.exposure,
                 clouds.silverLining, clouds.ambientBoost, clouds.sunForwardG,
                 static_cast<float>(clouds.raymarchSteps), static_cast<float>(clouds.lightSteps)
-            };
+            }};
             bool skySigChanged = false;
             uint32_t skyRuns = 0;
             {
@@ -3255,7 +3315,7 @@ public:
                 std::lock_guard<std::mutex> lock(skySigMutex);
                 skySigChanged = !skySigValid;
                 if (!skySigChanged) {
-                    for (int i = 0; i < 42; ++i) {
+                    for (size_t i = 0; i < SKY_SIG_SIZE; ++i) {
                         if (skySigNow[i] != skySig[i]) { skySigChanged = true; break; }
                     }
                 }
@@ -3274,15 +3334,15 @@ public:
                 // after disabling clouds) until the next parameter change.
                 // A failed begin leaves the signature invalid, so the next
                 // frame retries instead of caching stale contents.
-                std::array<float, 42> sigCopy{};
-                for (int i = 0; i < 42; ++i) sigCopy[i] = skySigNow[i];
+                std::array<float, SKY_SIG_SIZE> sigCopy{};
+                for (size_t i = 0; i < SKY_SIG_SIZE; ++i) sigCopy[i] = skySigNow[i];
                 asyncSkyFuture = asyncThreadPool.enqueue([this, frameIdx, v, sigCopy]() {
                     MyApp* app = this;
                     VkCommandBuffer skyCmd = app->beginAsyncTask("sky");
                     if (skyCmd == VK_NULL_HANDLE) return;
                     {
                         std::lock_guard<std::mutex> lock(skySigMutex);
-                        for (int i = 0; i < 42; ++i) skySig[i] = sigCopy[i];
+                        for (size_t i = 0; i < SKY_SIG_SIZE; ++i) skySig[i] = sigCopy[i];
                         skySigValid = true;
                         ++skyRenderRuns;
                     }

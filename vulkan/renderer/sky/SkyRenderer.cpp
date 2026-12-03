@@ -4,6 +4,13 @@
 #include "../../../utils/FileReader.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <stb/stb_image.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <iostream>
+
 #include "../../includes/shader/locations.hpp"
 #include "../../includes/shader/vertex_layouts.hpp"
 
@@ -15,6 +22,11 @@ void SkyRenderer::init(VulkanApp* app) {
     // Use the application's main descriptor set layout (set 0 contains the shared UBO)
     std::vector<VkDescriptorSetLayout> setLayouts;
     setLayouts.push_back(app->getDescriptorSetLayout());
+
+    // Real all-sky photo for the night sky (binding 29). Loading it here keeps
+    // the texture next to the sky pipelines that sample it; SceneRenderer
+    // writes the descriptor after this init group has joined.
+    loadStarMap(app);
 
     // --- Fullscreen sky pipelines (no vertex input, 3-vertex triangle) ---
     // These are used for on-screen rendering. The vertex shader reconstructs
@@ -119,7 +131,7 @@ void SkyRenderer::render(VulkanApp* app, VkCommandBuffer &cmd, VkDescriptorSet d
 }
 
 void SkyRenderer::cleanup(VulkanApp* app) {
-    (void)app;
+    destroyStarMap(app);
     if (skySphere) {
         skySphere->cleanup();
         skySphere.reset();
@@ -134,6 +146,7 @@ void SkyRenderer::init(VulkanApp* app, SkySettings &settings, VkDescriptorSet de
     // report 22 M9).
     if (descriptorSet != VK_NULL_HANDLE && !skySphere) {
         skySphere = std::make_unique<SkySphere>();
+        skySphere->setStarMapAvailable(starMapAvailable());
         if (pendingClouds) skySphere->setCloudSettings(pendingClouds);
         if (pendingAtmosphere) skySphere->setAtmosphereSettings(pendingAtmosphere);
         skySphere->setCloudTime(pendingCloudTime);
@@ -183,6 +196,186 @@ void SkyRenderer::update(VulkanApp* app) {
 Buffer SkyRenderer::getSkyUniformBuffer() const {
     if (skySphere) return skySphere->getBuffer();
     return {};
+}
+
+// ---------- Real all-sky photo (binding 29) ----------
+
+void SkyRenderer::loadStarMap(VulkanApp* app) {
+    if (!app || starMapView != VK_NULL_HANDLE) return;
+
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    stbi_uc* loaded = stbi_load("textures/sky/milkyway.jpg", &width, &height, &channels, STBI_rgb_alpha);
+    const bool fallback = (loaded == nullptr || width <= 0 || height <= 0);
+    // A 1x1 black image keeps the binding valid even when the photo is missing:
+    // the shader's starMapEnabled flag selects the procedural star field, but
+    // the descriptor itself must always be bound (statically used sampler).
+    stbi_uc blackPixel[4] = { 0u, 0u, 0u, 255u };
+    stbi_uc* pixels = fallback ? blackPixel : loaded;
+    if (fallback) {
+        std::cerr << "[SkyRenderer] textures/sky/milkyway.jpg not found — "
+                     "falling back to the procedural star field" << std::endl;
+        width = 1;
+        height = 1;
+    }
+    const VkDeviceSize imageSize = static_cast<VkDeviceSize>(width) * static_cast<VkDeviceSize>(height) * 4ull;
+    Buffer staging = app->createBuffer(imageSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (staging.buffer == VK_NULL_HANDLE || staging.mappedData == nullptr) {
+        std::cerr << "[SkyRenderer] star map staging buffer allocation failed" << std::endl;
+        if (!fallback) stbi_image_free(loaded);
+        return;
+    }
+    std::memcpy(staging.mappedData, pixels, static_cast<size_t>(imageSize));
+    if (!fallback) stbi_image_free(loaded);
+
+    const uint32_t mipLevels = fallback ? 1u : static_cast<uint32_t>(
+        std::floor(std::log2(static_cast<float>(std::max(width, height))))) + 1u;
+
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.extent.width = static_cast<uint32_t>(width);
+    imageInfo.extent.height = static_cast<uint32_t>(height);
+    imageInfo.extent.depth = 1;
+    imageInfo.mipLevels = mipLevels;
+    imageInfo.arrayLayers = 1;
+    // The panorama is authored in sRGB; hardware linearises it on sample so
+    // the star radiance is added to the linear sky in the right space.
+    imageInfo.format = VK_FORMAT_R8G8B8A8_SRGB;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    imageInfo.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                      VK_IMAGE_USAGE_SAMPLED_BIT;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    app->createImageWithVma(imageInfo, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                            starMapImage, starMapAllocation, starMapMemory,
+                            "SkyRenderer: starMapImage");
+    if (starMapImage == VK_NULL_HANDLE) {
+        std::cerr << "[SkyRenderer] star map image allocation failed" << std::endl;
+        app->destroyBuffer(staging);
+        return;
+    }
+
+    app->transitionImageLayout(starMapImage, VK_FORMAT_R8G8B8A8_SRGB,
+                               VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                               mipLevels);
+    // Upload + mip chain on the graphics queue. (copyBufferToImage targets the
+    // dedicated transfer queue; with exclusive sharing that would need a queue
+    // family ownership transfer. Keeping the one-shot upload on graphics avoids
+    // it and matches the image's later sample site.)
+    app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
+        VkBufferImageCopy region{};
+        region.bufferOffset = 0;
+        region.bufferRowLength = 0;
+        region.bufferImageHeight = 0;
+        region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        region.imageSubresource.mipLevel = 0;
+        region.imageSubresource.baseArrayLayer = 0;
+        region.imageSubresource.layerCount = 1;
+        region.imageOffset = { 0, 0, 0 };
+        region.imageExtent = { static_cast<uint32_t>(width), static_cast<uint32_t>(height), 1 };
+        vkCmdCopyBufferToImage(cmd, staging.buffer, starMapImage,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        // Mip chain so a 6000-pixel panorama does not sparkle/alias when a
+        // large field of view minifies it. The helper also records the final
+        // SHADER_READ_ONLY transition for every level.
+        app->recordGenerateMipmaps(cmd, starMapImage, VK_FORMAT_R8G8B8A8_SRGB,
+                                   width, height, mipLevels);
+    });
+    app->destroyBuffer(staging);
+
+    VkImageViewCreateInfo viewInfo{};
+    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    viewInfo.image = starMapImage;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = VK_FORMAT_R8G8B8A8_SRGB;
+    viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    viewInfo.subresourceRange.baseMipLevel = 0;
+    viewInfo.subresourceRange.levelCount = mipLevels;
+    viewInfo.subresourceRange.baseArrayLayer = 0;
+    viewInfo.subresourceRange.layerCount = 1;
+    if (vkCreateImageView(app->getDevice(), &viewInfo, nullptr, &starMapView) != VK_SUCCESS) {
+        std::cerr << "[SkyRenderer] star map image view creation failed" << std::endl;
+        starMapView = VK_NULL_HANDLE;
+        app->destroyImageWithVma(starMapImage, starMapAllocation, starMapMemory);
+        starMapImage = VK_NULL_HANDLE;
+        starMapAllocation = VK_NULL_HANDLE;
+        starMapMemory = VK_NULL_HANDLE;
+        return;
+    }
+    app->resources.addImageView(starMapView, "SkyRenderer: starMapView");
+
+    VkSamplerCreateInfo samplerInfo{};
+    samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    samplerInfo.magFilter = VK_FILTER_LINEAR;
+    samplerInfo.minFilter = VK_FILTER_LINEAR;
+    // Longitude wraps around the full sphere; latitude clamps at the poles.
+    samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    VkPhysicalDeviceProperties deviceProps{};
+    vkGetPhysicalDeviceProperties(app->getPhysicalDevice(), &deviceProps);
+    const float maxAniso = deviceProps.limits.maxSamplerAnisotropy;
+    samplerInfo.anisotropyEnable = (maxAniso > 1.0f) ? VK_TRUE : VK_FALSE;
+    samplerInfo.maxAnisotropy = (maxAniso > 1.0f) ? std::min(16.0f, maxAniso) : 1.0f;
+    samplerInfo.unnormalizedCoordinates = VK_FALSE;
+    samplerInfo.compareEnable = VK_FALSE;
+    samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
+    samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    samplerInfo.minLod = 0.0f;
+    samplerInfo.maxLod = static_cast<float>(mipLevels);
+    starMapSampler = app->createSampler(samplerInfo, "SkyRenderer: starMapSampler");
+
+    starMapPlaceholder = fallback;
+    if (!fallback) {
+        std::cout << "[SkyRenderer] star map " << width << "x" << height
+                  << " (" << mipLevels << " mips) loaded from textures/sky/milkyway.jpg" << std::endl;
+    }
+}
+
+void SkyRenderer::destroyStarMap(VulkanApp* app) {
+    if (!app) {
+        // Destruction is deferred/drained by VulkanApp's resource registry; drop
+        // the handles here so the destructor never double-frees.
+        starMapSampler = VK_NULL_HANDLE;
+        starMapView = VK_NULL_HANDLE;
+        starMapImage = VK_NULL_HANDLE;
+        starMapAllocation = VK_NULL_HANDLE;
+        starMapMemory = VK_NULL_HANDLE;
+        starMapPlaceholder = false;
+        return;
+    }
+    VkDevice device = app->getDevice();
+    if (starMapSampler != VK_NULL_HANDLE) {
+        VkSampler s = starMapSampler;
+        app->deferDestroyUntilAllPending([device, s, app]() {
+            if (app->resources.removeSampler(s)) vkDestroySampler(device, s, nullptr);
+        });
+        starMapSampler = VK_NULL_HANDLE;
+    }
+    if (starMapView != VK_NULL_HANDLE) {
+        VkImageView v = starMapView;
+        app->deferDestroyUntilAllPending([device, v, app]() {
+            if (app->resources.removeImageView(v)) vkDestroyImageView(device, v, nullptr);
+        });
+        starMapView = VK_NULL_HANDLE;
+    }
+    if (starMapImage != VK_NULL_HANDLE) {
+        VkImage img = starMapImage;
+        VmaAllocation alloc = starMapAllocation;
+        VkDeviceMemory mem = starMapMemory;
+        app->deferDestroyUntilAllPending([img, alloc, mem, app]() {
+            app->destroyImageWithVma(img, alloc, mem);
+        });
+        starMapImage = VK_NULL_HANDLE;
+        starMapAllocation = VK_NULL_HANDLE;
+        starMapMemory = VK_NULL_HANDLE;
+    }
+    starMapPlaceholder = false;
 }
 
 // ---------- Offscreen equirectangular sky rendering ----------

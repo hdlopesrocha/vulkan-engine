@@ -15,6 +15,9 @@
 #   * a plausible lit fraction of the frame at night,
 #   * no validation errors.
 #
+# This exercises the PROCEDURAL fallback (VULKAN_SKY_MAP=0). The real all-sky
+# photograph and the moon have their own test: scripts/test_sky_celestial.sh.
+#
 # Usage: scripts/test_sky_stars.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -44,7 +47,8 @@ capture() {
     (
         cd bin
         rm -f screenshot.png
-        env VULKAN_HIDE_UI=1 VULKAN_DISPLACEMENT_TEST=1 VULKAN_ATMOSPHERE=1 \
+        env VULKAN_HIDE_UI=1 VULKAN_REMOTE=off VULKAN_GENERATE_SCENE=test \
+            VULKAN_TEST_SCENE_CLEAN=1 VULKAN_SKY_MAP=0 VULKAN_ATMOSPHERE=1 \
             VULKAN_SUN=210,25 VULKAN_CAMERA="-800,320,0,${yaw},30,0" \
             VULKAN_BENCH_EXIT_AFTER="${FRAMES}" \
             timeout 600 ./app > "../${OUT}/${name}.log" 2>&1

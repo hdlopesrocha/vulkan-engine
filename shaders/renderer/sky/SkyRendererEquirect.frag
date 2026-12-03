@@ -12,7 +12,7 @@
 #include "../../includes/sky/SkyView.glsl"
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/sky/Clouds.glsl"
-#include "../../includes/sky/Stars.glsl"
+#include "../../includes/sky/CelestialSphere.glsl"
 
 // Push constant with equirect target resolution
 layout(push_constant) uniform PushConstants {
@@ -84,16 +84,19 @@ void main() {
     // direction. (The old sin(dir.xz) hash dropped dir.y, collapsing the
     // pattern at the poles, and was aliased at a 1000x frequency.)
     float starMask = (1.0 - dayFactor) * starIntensity;
-    vec3 stars = starField(dir, starMask);
+    vec3 stars = celestialStarMap(dir, starMask);
 
     // --- Sun flare/glow ---
     vec3 sunDir = -normalize(ubo.lightDirection);
+    // Moon: same lit-sphere model and atmospheric extinction as the on-screen
+    // sky, so reflections agree with the image behind the geometry.
+    vec3 moon = celestialMoon(dir, sky.moonDirection, sunDir);
     float sunDot = dot(viewDir, sunDir);
     float sunFlare = clamp(sky.sunFlare, 0.0, 2.0);
     float flare = pow(max(sunDot, 0.0), 800.0 * (1.0 - sunElev * 0.5)) * sunFlare * dayFactor;
     vec3 sunColor = mix(vec3(1.0, 0.95, 0.8), warmTint, sunFactor * 0.5);
 
-    vec3 color = baseColor + stars + sunColor * flare;
+    vec3 color = baseColor + stars + moon + sunColor * flare;
     // Volumetric clouds in the reflection probe, marched from the camera like
     // the on-screen sky (camera-dependent: MyApp bypasses the H8 cache and
     // re-renders every frame while clouds are active). No direction guard:

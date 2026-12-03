@@ -1,7 +1,7 @@
 #ifndef SKY_UNIFORM_GLSL
 #define SKY_UNIFORM_GLSL
 
-// Canonical sky + volumetric-cloud UBO (std140, 240 B), set=0 binding=6.
+// Canonical sky + volumetric-cloud UBO (std140, 400 B), set=0 binding=6.
 // Single definition shared with the CPU: vulkan/ubo/SkyUniform.hpp — same
 // names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
@@ -23,8 +23,11 @@
 //   scatterMieG 292, atmosphereHeight 296, scatterStrength 300,
 //   fogMaxDistance 304, sunScatterIntensity 308, sunScatterAmbient 312,
 //   fogNoiseStrength 316, volumetricShadowSteps 320, atmosphereEnabled 324,
-//   atmosphereQuality 328, cloudShadowSoftness 332.
-// 336 is the std140 block size (multiple of 16).
+//   atmosphereQuality 328, cloudShadowSoftness 332, then the celestial block:
+//   moonDirection 336, moonAngularRadius 348, moonTint 352, moonBrightness 364,
+//   moonEarthshine 368, starMapIntensity 372, starMapTilt 376, starMapYaw 380,
+//   moonEnabled 384, starMapEnabled 388.
+// 400 is the std140 block size (multiple of 16).
 // Flags are uint (compare with == 0u / != 0u).
 struct SkyUniform {
     vec3 horizonColor;      // offset   0
@@ -125,6 +128,27 @@ struct SkyUniform {
     // Cloud penumbra width (world metres): widens the coverage remap
     // symmetrically, so moving shadows never have hard edges. 0 = crisp.
     float cloudShadowSoftness;   // offset 332
+
+    // ── Celestial sphere: real star photo + moon (CelestialSphere.glsl) ──
+    // Unit direction toward the moon; the phase is derived from the scene
+    // light direction, so this only positions the moon on the sphere.
+    vec3 moonDirection;          // offset 336
+    // Half the authored apparent diameter in radians (0.26° for the real moon).
+    float moonAngularRadius;     // offset 348
+    // Surface albedo tint (neutral grey, slightly warm).
+    vec3 moonTint;               // offset 352
+    // Multiplier on the lit lunar surface radiance.
+    float moonBrightness;        // offset 364
+    // Faint blue earth-shine on the unlit hemisphere.
+    float moonEarthshine;        // offset 368
+    // Radiance multiplier on the equirectangular all-sky photo.
+    float starMapIntensity;      // offset 372
+    // Galactic-plane tilt / spin of the star photo (radians).
+    float starMapTilt;           // offset 376
+    float starMapYaw;            // offset 380
+    // Gates (0 = off). starMapEnabled is cleared when the photo is missing.
+    uint moonEnabled;            // offset 384
+    uint starMapEnabled;         // offset 388
 };
 
 #endif // SKY_UNIFORM_GLSL

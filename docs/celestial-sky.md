@@ -1,0 +1,114 @@
+# Celestial sky: real stars and the moon
+
+The sky renderer (`vulkan/renderer/sky/`) draws the night sky from a real
+equirectangular photograph and a physically lit moon. Both the on-screen sky
+(`shaders/renderer/sky/SkyRenderer.frag`) and the 2048×1024 reflection probe
+(`SkyRendererEquirect.frag`) include the same
+`shaders/includes/sky/CelestialSphere.glsl`, so reflections and the image behind
+the geometry agree.
+
+## Star photograph
+
+`textures/sky/milkyway.jpg` is ESO's *The Milky Way panorama* (ESO/S. Brunier,
+CC BY 4.0 — see `textures/sky/README.md`). It is a 6000×3000 all-sky
+equirectangular image: the Milky Way is the bright band, the south celestial
+pole is at the bottom edge.
+
+* The shader converts the view direction back to equirectangular UVs, so the
+  stars are anchored to the celestial sphere: camera rotation translates the
+  pattern (no screen-space shimmer or streaking) and there is no pole/seam
+  artefact.
+* The source panorama presents the galactic plane horizontally. `starMapTilt`
+  (default 62.6°) re-inclines it to the real galactic-plane angle for a
+  mid-latitude observer; `starMapYaw` spins the sphere around the zenith.
+* The image is uploaded as `VK_FORMAT_R8G8B8A8_SRGB` with a full mip chain, so
+  hardware linearises the values and minification does not sparkle.
+* If the file is missing, a 1×1 black fallback is bound (the descriptor is
+  statically used, so it must stay valid) and the shader falls back to the
+  procedural direction-space star lattice in `shaders/includes/sky/Stars.glsl`.
+
+Stars fade out below the horizon and are extinguished near it by the same
+air-mass model as the moon.
+
+## Moon
+
+The moon is a sphere at the authored azimuth/elevation, with the real mean
+apparent diameter (0.52°). It has no separate phase uniform: the phase is
+computed per pixel from the scene light direction.
+
+* **Direction** — `moonDirection` in the Sky UBO, built from
+  `SkySettings::moonAzimuthDeg/moonElevationDeg` using the same spherical
+  convention as `Light::setFromSpherical`.
+* **Phase** — a local tangent basis across the disc gives the visible near-side
+  normal `n` (pointing back at the observer). The lit fraction is
+  `max(dot(n, sunDir), 0)`, so a full moon has the sun opposite the moon and a
+  new moon has it behind. Moving the sun through the Light widget therefore
+  walks through the correct waxing/waning shapes.
+* **Surface** — bright highlands, darker procedural maria and a fine regolith
+  speckle, plus faint blue earth-shine on the night side.
+* **Atmospheric colour** — moonlight is attenuated per channel along the
+  observer's path: Kasten & Young relative airmass × the authored Rayleigh/Mie
+  coefficients and scale height. At 22° the moon is only slightly warm; at 2°
+  the blue channel is almost gone, so the disc turns deep orange-red and is
+  strongly dimmed. Overhead it is neutral white.
+* **Daytime** — there is no day/night gate. A moon above the horizon is lit and
+  added to the sky at full radiance, so it stays visible against the bright
+  daytime sky exactly like the real one.
+* **Clouds and terrain** — the moon is added before the cloud raymarch (clouds
+  occlude it) and the sky pass depth-tests against the terrain depth.
+
+The `moonTint` is neutral-warm by design; the visible colour change with
+elevation comes from the atmosphere, not an authored tint.
+
+## Settings and headless overrides
+
+`widgets/SkySettings.hpp` exposes the supported knobs (Sky widget):
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `starMapEnabled` | true | use the photograph (fallback is the procedural field) |
+| `starMapIntensity` | 1.0 | photo radiance multiplier |
+| `starMapTiltDeg` | 62.6 | galactic-plane inclination |
+| `starMapYawDeg` | 0 | spin around the zenith |
+| `moonEnabled` | true | draw the moon |
+| `moonAzimuthDeg` | 135 | same azimuth convention as Light |
+| `moonElevationDeg` | 22 | degrees above the horizon |
+| `moonAngularDiameterDeg` | 0.52 | real mean apparent diameter |
+| `moonBrightness` | 1.1 | lit-surface multiplier |
+| `moonEarthshine` | 0.02 | dark-side glow |
+
+Headless capture overrides (`MyApp::applySkyEnvOverrides`):
+
+```
+VULKAN_SKY_MAP=0|1              photo off/on (0 = procedural fallback)
+VULKAN_SKY_MAP_INTENSITY=<x>
+VULKAN_SKY_MAP_TILT=<deg>
+VULKAN_SKY_MAP_YAW=<deg>
+VULKAN_MOON="azimuth,elevation"
+VULKAN_MOON_DIAMETER=<deg>
+VULKAN_MOON_BRIGHTNESS=<x>
+VULKAN_MOON_EARTHSHINE=<x>
+VULKAN_MOON_OFF=1
+```
+
+The equirect probe is cached by a 64-float input signature that includes the
+night colours, star-photo orientation/intensity, moon position/phase inputs and
+cloud parameters, so changing any of them re-renders the environment map.
+
+## Tests
+
+`scripts/test_sky_celestial.sh` captures day and night frames and asserts:
+
+* the photo is loaded (6000×3000) and a night frame has ≥3× the lit-pixel count
+  of the procedural fallback, with >0.5% coverage (the Milky Way),
+* the daylight moon raises the centre peak from ~158 to ~223 (visible),
+* the daytime disc is neutral white (`r/g ≈ 1`, `b/g ≈ 1`),
+* the 22° moon has `r/b ≈ 1.4`, the 2° moon has `r/b > 2.5` and is
+  substantially dimmer — the atmospheric-colour contract,
+* no validation errors or device loss in any capture.
+
+`scripts/test_sky_stars.sh` still covers the procedural fallback with
+`VULKAN_SKY_MAP=0` (round stars, no streaks, yaw-stable count).
+
+Captures land in `logs/celestial/` and `logs/stars/` (ignored by git, per the
+repository capture conventions).

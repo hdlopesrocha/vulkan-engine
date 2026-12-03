@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 SkySphere::SkySphere() {}
@@ -72,6 +73,25 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         out.nightZenithColor = skySettings->nightZenith;
         out.nightIntensity = skySettings->nightIntensity;
         out.starIntensity = skySettings->starIntensity;
+
+        // ── Celestial sphere: star photo + moon ──
+        out.starMapEnabled = (skySettings->starMapEnabled && starMapAvailable_) ? 1u : 0u;
+        out.starMapIntensity = std::max(skySettings->starMapIntensity, 0.0f);
+        out.starMapTilt = glm::radians(skySettings->starMapTiltDeg);
+        out.starMapYaw = glm::radians(skySettings->starMapYawDeg);
+
+        // Same spherical convention as Light::setFromSpherical, so the moon
+        // azimuth is directly comparable to the sun azimuth in the widget.
+        const float moonAz = glm::radians(skySettings->moonAzimuthDeg);
+        const float moonEl = glm::radians(skySettings->moonElevationDeg);
+        out.moonDirection = glm::vec3(std::cos(moonEl) * std::sin(moonAz),
+                                      std::sin(moonEl),
+                                      std::cos(moonEl) * std::cos(moonAz));
+        out.moonAngularRadius = glm::radians(std::clamp(skySettings->moonAngularDiameterDeg, 0.05f, 5.0f)) * 0.5f;
+        out.moonTint = glm::vec3(0.97f, 0.94f, 0.89f);
+        out.moonBrightness = std::max(skySettings->moonBrightness, 0.0f);
+        out.moonEarthshine = std::max(skySettings->moonEarthshine, 0.0f);
+        out.moonEnabled = skySettings->moonEnabled ? 1u : 0u;
     }
     // Clouds share the same UBO. When no CloudSettings are attached the
     // toggles stay zero (= disabled), keeping old sky-only behavior.

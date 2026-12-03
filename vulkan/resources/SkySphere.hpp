@@ -29,6 +29,11 @@ public:
     // Cloud ray-cast quality (Settings::raycastPixelSize): one cloud ray per
     // NxN screen-pixel block (block center). 1 = per pixel.
     void setRaycastPixelSize(int px) { raycastPixelSize_ = (px < 1) ? 1 : ((px > 8) ? 8 : px); }
+    // Whether the real all-sky photo was loaded and bound (binding 29). The
+    // authored SkySettings::starMapEnabled is ANDed with this, so a missing
+    // texture falls back to the procedural star field instead of sampling a
+    // 1x1 placeholder.
+    void setStarMapAvailable(bool available) { starMapAvailable_ = available; }
 
     // Write sky UBO buffer to an additional descriptor set (for multi-frame setups)
     void writeDescriptorSet(VulkanApp* app, VkDescriptorSet descriptorSet);
@@ -56,5 +61,7 @@ private:
     bool hasCloudsOverride = false;
     // Settings::raycastPixelSize mirror (cloud march block size).
     int raycastPixelSize_ = 2;
+    // True when the equirectangular star photo is loaded and bound at 29.
+    bool starMapAvailable_ = false;
     // Note: no stored VulkanApp*; callers must pass VulkanApp* to init/update as needed
 };

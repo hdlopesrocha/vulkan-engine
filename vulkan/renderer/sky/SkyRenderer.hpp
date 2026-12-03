@@ -68,7 +68,20 @@ public:
     // Sky UBO (binding 6) accessor — consumed by SceneRenderer for RT scene views.
     Buffer getSkyUniformBuffer() const;
 
+    // Real all-sky photo bound at set-0 binding 29 (see CelestialSphere.glsl).
+    // Null when the texture could not be loaded; the shader then falls back to
+    // the procedural star lattice.
+    VkImageView getStarMapView() const { return starMapView; }
+    VkSampler getStarMapSampler() const { return starMapSampler; }
+    bool starMapAvailable() const { return starMapView != VK_NULL_HANDLE && !starMapPlaceholder; }
+
 private:
+    // Load the equirectangular all-sky photo (textures/sky/milkyway.jpg) into
+    // a mipmapped device-local image + clap/repeat sampler. Called once from
+    // init(app); a missing file logs and leaves the procedural fallback active.
+    void loadStarMap(VulkanApp* app);
+    void destroyStarMap(VulkanApp* app);
+
     TrackedHandle<VkShaderModule> skyFragModule;
     TrackedHandle<VkShaderModule> skyGridFragModule;
 
@@ -84,6 +97,17 @@ private:
     // fullscreen triangles with no sphere geometry (the sphere pipelines and
     // VBO were removed with Solid360Renderer — perf report 22 M9).
     std::unique_ptr<SkySphere> skySphere;
+
+    // Equirectangular all-sky photo (binding 29). Device-local, mipmapped;
+    // the sampler wraps longitude and clamps latitude.
+    VkImage starMapImage = VK_NULL_HANDLE;
+    VmaAllocation starMapAllocation = VK_NULL_HANDLE;
+    VkDeviceMemory starMapMemory = VK_NULL_HANDLE;
+    VkImageView starMapView = VK_NULL_HANDLE;
+    VkSampler starMapSampler = VK_NULL_HANDLE;
+    // True when starMapView is the 1x1 black fallback (asset missing); the
+    // shader then uses the procedural star field.
+    bool starMapPlaceholder = false;
     // Cloud attachment staged before SkySphere exists (init order).
     CloudSettings* pendingClouds = nullptr;
     AtmosphereSettings* pendingAtmosphere = nullptr;

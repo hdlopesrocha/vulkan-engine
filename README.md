@@ -129,7 +129,8 @@ Rules:
   capture is reproducible; copy that file into `logs/<area>/` afterwards.
 
 A minimal capture loop looks like this (the pattern used by
-`scripts/test_atmosphere.sh` and `scripts/test_sky_stars.sh`):
+`scripts/test_atmosphere.sh`, `scripts/test_sky_stars.sh` and
+`scripts/test_sky_celestial.sh`):
 
 ```sh
 OUT=logs/my-feature
@@ -240,6 +241,9 @@ The main scene set uses a fixed layout (no descriptor arrays). Bindings 14–25 
 | 19–20 | Previous-frame solid HDR color and depth (SSR reprojection) |
 | 21–23 | Scene primitive bases, per-geometry albedo, per-geometry vertex-index lookup |
 | 24–25 | Merged vertex and index pools |
+| 27 | Shared wind-field UBO |
+| 28 | Per-brush image source table |
+| 29 | Real all-sky photograph (Milky Way + stars, `textures/sky/milkyway.jpg`) |
 
 Auxiliary sets bind brush depth inputs, water scene inputs (back-face depth, RT outputs, equirect sky, solid HDR/depth, vegetation color/depth), vegetation/impostor arrays and wind UBO, and the post-process composite inputs. `VK_EXT_descriptor_buffer` is used live for the post-process set and maintained as warm mirrors for the scene set; compute-heavy sets (GPU culling, texture mixer, debug) use `UPDATE_AFTER_BIND`. The required descriptor-indexing features are queried at runtime.
 
@@ -309,8 +313,10 @@ maps, cascade matrices, EVSM moments or PCF taps.
 ## Sky and Environment
 
 - **On-screen sky** — a fullscreen triangle reconstructs the view ray from the inverse view-projection and shades a day/night gradient (horizon/zenith, warmth, sun flare, night colors, star intensity); a debug grid mode renders an axis-colored direction grid.
+- **Real star sphere** — the night sky samples an equirectangular photograph of the whole celestial sphere (ESO/S. Brunier, Milky Way + real stars) in direction space, so the stars stay pinned to the celestial sphere while the camera moves. The galactic plane is re-inclined to a mid-latitude angle; when the photo is unavailable the procedural direction-space star lattice is used instead. See `docs/celestial-sky.md`.
+- **Moon** — a lit sphere of the real apparent diameter, positioned by azimuth/elevation. Its phase comes from the live sun direction (Lambertian per-pixel lighting), so moving the light produces the correct crescent; moon- and star-light are extinguished per channel through the atmospheric Rayleigh/Mie model with a real air-mass, which reddens and dims them at the horizon and leaves the moon visible (low-contrast white) in daylight.
 - **Environment equirect** — every frame the sky is also rendered offscreen to a 2048×1024 equirectangular texture. This single environment map serves as the post-process background, the water/RT reflection fallback and the RT miss radiance.
-- Sky parameters are uploaded through the Sky UBO (binding 6).
+- Sky parameters are uploaded through the Sky UBO (binding 6); the all-sky photo is bound at descriptor 29.
 
 ---
 

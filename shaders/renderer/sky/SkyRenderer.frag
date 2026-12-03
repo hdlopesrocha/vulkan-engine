@@ -10,7 +10,7 @@ layout(location = VARY_NORMAL) in vec3 fragNormal;
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/DebugModes.glsl"
 #include "../../includes/sky/Clouds.glsl"
-#include "../../includes/sky/Stars.glsl"
+#include "../../includes/sky/CelestialSphere.glsl"
 
 layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 
@@ -63,10 +63,15 @@ void main() {
     // world position. The old world-position hash re-rolled every pixel on
     // camera rotation and streaked at the horizon.
     float starMask = (1.0 - dayFactor) * starIntensity;
-    vec3 stars = starField(viewDir, starMask);
+    vec3 stars = celestialStarMap(viewDir, starMask);
     // --- Sun flare/glow ---
     // Sun direction in world space (normalized)
     vec3 sunDir = -normalize(ubo.lightDirection); // flip sun direction in all axes
+    // --- Moon ---
+    // Lit sphere at the authored direction: phase from the live sun, colour
+    // extinguished by the same atmosphere the view ray crosses. Drawn before
+    // the cloud march so clouds occlude it.
+    vec3 moon = celestialMoon(viewDir, sky.moonDirection, sunDir);
     // Project sun direction into view space (from camera)
     float sunDot = dot(viewDir, sunDir);
     // Sun flare: strong when looking at sun, fades with angle
@@ -74,8 +79,8 @@ void main() {
     float flare = pow(max(sunDot, 0.0), 800.0 * (1.0 - sunElev * 0.5)) * sunFlare * dayFactor;
     // Sun color: warm white, modulated by sun elevation
     vec3 sunColor = mix(vec3(1.0, 0.95, 0.8), warmTint, sunFactor * 0.5);
-    // Sky background before clouds (gradient + stars + sun disc).
-    vec3 color = baseColor + stars + sunColor * flare;
+    // Sky background before clouds (gradient + stars + moon + sun disc).
+    vec3 color = baseColor + stars + moon + sunColor * flare;
     // Volumetric clouds: raymarched through the three altitude tiers from the
     // camera position. Slab intersection decides visibility, so this covers
     // every direction: from below, from above (cloud tops), from inside, and

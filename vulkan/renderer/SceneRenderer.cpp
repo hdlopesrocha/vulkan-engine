@@ -565,7 +565,7 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
     std::vector<VkWriteDescriptorSet> writes;
     std::vector<VkDescriptorImageInfo> writesImg;
     std::vector<VkDescriptorBufferInfo> writesBuf;
-    writesImg.reserve(9);  // max image descriptors: 5 texture arrays + 2 RT outputs (+2 spare; MUST exceed the emplace count — writes[] stores raw pImageInfo pointers into this vector, so any reallocation dangles them)
+    writesImg.reserve(10); // max image descriptors: 5 texture arrays + 2 RT outputs + star map (+2 spare; MUST exceed the emplace count — writes[] stores raw pImageInfo pointers into this vector, so any reallocation dangles them)
     writesBuf.reserve(10);  // materials SSBO + water params + water render UBO + wind-field UBO + RT params + RT meta + scene prim bases + scene albedo (+2 spare; same no-realloc requirement as writesImg)
 
     // Helper to add image write if valid. dstSet is set to the static descriptor set
@@ -600,6 +600,15 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
         addImageWrite(13, textureArrayManager->aoSampler, textureArrayManager->aoArray.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     } else {
         std::cerr << "[SceneRenderer::init] No TextureArrayManager set — skipping texture array descriptor writes" << std::endl;
+    }
+    // binding 29: equirectangular all-sky photo (Milky Way + real stars). The
+    // image is loaded and uploaded by SkyRenderer::init (started above and
+    // joined before this point), so it is ready to bind. A missing asset is
+    // replaced by SkyRenderer's 1x1 black fallback so this binding is always
+    // valid; starMapEnabled then selects the procedural star field.
+    if (skyRenderer && skyRenderer->getStarMapView() != VK_NULL_HANDLE) {
+        addImageWrite(29, skyRenderer->getStarMapSampler(), skyRenderer->getStarMapView(),
+                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
     // Create and bind Materials SSBO at binding 5. Require an external MaterialManager.
     materialManagerPtr = materialManager;
@@ -761,6 +770,8 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
                 addCopy(w.dstBinding, w.descriptorCount);
             }
             addCopy(6); // Sky UBO — written to staticSet by skyRenderer->init
+            // Binding 29 (all-sky photo) is part of `writes`, so the loop above
+            // already copies it (and skips it when the asset could not load).
         }
         if (!copies.empty()) {
             vkUpdateDescriptorSets(app->getDevice(), 0, nullptr,
@@ -891,7 +902,7 @@ void SceneRenderer::initDescriptorBuffers(VulkanApp* app) {
         descBuffers_.buffers.push_back(b);
         descBuffers_.addresses.push_back(addr);
     }
-    for (uint32_t binding = 0; binding <= 28; ++binding) {
+    for (uint32_t binding = 0; binding <= 29; ++binding) {
         // Binding 11 was removed (legacy cubemap); the query layout carries no
         // entry for it — skip so the offset query never touches a missing
         // binding (VUID-vkGetDescriptorSetLayoutBindingOffsetEXT-binding-08021).
@@ -978,6 +989,11 @@ void SceneRenderer::writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArray
             wImg(3, textureArrayManager->bumpSampler, textureArrayManager->bumpArray.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             wImg(12, textureArrayManager->roughnessSampler, textureArrayManager->roughnessArray.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             wImg(13, textureArrayManager->aoSampler, textureArrayManager->aoArray.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+        // Binding 29: equirectangular all-sky photo (real stars + Milky Way).
+        if (skyRenderer) {
+            wImg(29, skyRenderer->getStarMapSampler(), skyRenderer->getStarMapView(),
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
         // Binding 5: materials SSBO. Binding 7: water params SSBO.
         // NOTE: vkGetDescriptorEXT forbids VK_WHOLE_SIZE ranges
@@ -1213,6 +1229,8 @@ void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManag
 
             // Binding 1..4, 8, 9, 12, 13 (textures). Binding 11 (legacy
             // cubemap) is removed; SSR bindings 19/20 are written separately.
+            // Binding 29 (all-sky photo) is written once at init and never
+            // changes, so it is not part of this refresh list.
             for (uint32_t b : {1u, 2u, 3u, 4u, 8u, 9u, 12u, 13u}) {
                 VkCopyDescriptorSet c{};
                 c.sType = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
