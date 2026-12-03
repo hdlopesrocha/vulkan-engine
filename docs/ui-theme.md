@@ -12,6 +12,7 @@ The editor ships with two ImGui styles (`app/ImGuiTheme.*`):
 ## Switching
 
 Open `Windows → Settings → Editor Appearance` and change **UI Theme**. The
+same choice is available from `View → Editor Theme` for quick switching. The
 style applies immediately to the current context; `Settings::uiTheme`
 (default `Futuristic`) stores the choice, and `Settings → resetToDefaults()`
 also restores the futuristic default. `MyApp` applies the stored theme in the

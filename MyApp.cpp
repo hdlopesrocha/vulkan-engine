@@ -4281,6 +4281,20 @@ public:
                     toggleFullscreen();
                 }
                 ImGui::Separator();
+                if (ImGui::BeginMenu("Editor Theme")) {
+                    const bool futuristic =
+                        settings.uiTheme == Settings::UiTheme::Futuristic;
+                    if (ImGui::MenuItem("Futuristic", nullptr, futuristic)) {
+                        settings.uiTheme = Settings::UiTheme::Futuristic;
+                        app::applyImGuiTheme(settings.uiTheme);
+                    }
+                    if (ImGui::MenuItem("Classic", nullptr, !futuristic)) {
+                        settings.uiTheme = Settings::UiTheme::Classic;
+                        app::applyImGuiTheme(settings.uiTheme);
+                    }
+                    ImGui::EndMenu();
+                }
+                ImGui::Separator();
                 if (ImGui::MenuItem("Open Active Scene in Window")) {
                     openSceneWindow(activeSceneTab());
                 }
