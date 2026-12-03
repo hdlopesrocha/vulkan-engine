@@ -423,7 +423,12 @@ vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
 // cloudTierDomain; the animated warp and the local shared-field shear are
 // intentionally omitted (cheap projection approximation, matches the
 // pre-existing omission of cloudWarpOffset).
-float cloudShadowField(vec2 xz, int tier) {
+//
+// `softness01` (0..1) widens the coverage remap band symmetrically: the mean
+// coverage is preserved but the shadow/coverage boundary becomes a gradient
+// instead of a step, which is what a penumbra under a moving cloud looks
+// like. `cheap` drops the detail octave (used by the fog shadow march).
+float cloudShadowFieldEx(vec2 xz, int tier, float softness01, bool cheap) {
     vec4 t;
     vec2 geom;
     bool enabled;
@@ -433,55 +438,107 @@ float cloudShadowField(vec2 xz, int tier) {
     float sdfW = cloudPuffSDF(probe, tier);
     vec2 sp = cloudTierDomain(xz, tier, t);
     float tSeed = float(tier) * 7.3;
-    int octs = (tier == 0) ? 5 : 4;
+    int octs = cheap ? 3 : ((tier == 0) ? 5 : 4);
     float base = sdfFbmOct(vec3(sp, tSeed), octs);
     float scale = max(t.z, 1e-7);
     float interior = 1.0 - smoothstep(0.0, max((1.0 / scale) * 0.15, 1.0), sdfW);
     float field = base * 0.55 + interior * 0.45;
-    float cov = cloudShapeCoverage(field, clamp(t.x, 0.0, 1.0));
+    float lo = 1.0 - clamp(t.x, 0.0, 1.0) * 0.92;
+    float w = clamp(softness01, 0.0, 1.0) * 0.45;
+    float cov = smoothstep(lo - w, lo + 0.35 + w, field);
     if (tier == 2) cov *= cov;
-    if (sky.detailStrength > 0.001) {
+    if (!cheap && sky.detailStrength > 0.001) {
         float d = sdfFbmOct(vec3(sp * 3.7 + 13.1, tSeed + 5.0), 3);
         cov = mix(cov, cov * (0.55 + 0.9 * d), clamp(sky.detailStrength, 0.0, 1.0));
     }
     return cov;
 }
 
-// Cheap cloud shadow for lit surfaces: project the fragment along the sun
-// direction onto each enabled slab and accumulate SDF-backed coverage.
-// Returns 0 (lit) .. 1 (fully shadowed); the caller scales by
-// sky.shadowStrength. (Structure, weights and mapping unchanged.)
+float cloudShadowField(vec2 xz, int tier) {
+    return cloudShadowFieldEx(xz, tier, 0.0, false);
+}
+
+// ── Cloud sun transmittance ─────────────────────────────────────────────────
+// The single source of truth for "how much sunlight gets past the clouds at
+// this world position". Sun-projected onto each enabled slab (no raymarch):
+// a cloud at altitude h above `worldPos` shadows it at
+// worldPos.xz + sunDirTo.xz/sunDirTo.y * h.
+//
+// Returns 1 (full sun) .. 0 (fully blocked). The caller decides what to
+// attenuate: terrain/vegetation direct diffuse, the atmospheric sun lobe and
+// the fog in-scatter all use this same term so a cloud dims the whole
+// environment coherently, while ambient terms deliberately do NOT read it.
+//
+// `cheap` halves the field cost (low tier only, no detail octave) for the
+// multi-tap fog quadrature; it is spatially consistent with the full version
+// because it shares the puff SDF and the base noise.
+float cloudSunTransmittanceEx(vec3 worldPos, vec3 sunDirTo, bool cheap) {
+    if (sky.cloudsEnabled == 0u) return 1.0;
+    if (sky.shadowStrength <= 0.001) return 1.0;
+    // Below the horizon the sun cannot be occluded by cloud: the ground is
+    // already unlit and the cloud would only double-count the night.
+    if (sunDirTo.y < 0.02) return 1.0;
+    float soft01 = clamp(sky.cloudShadowSoftness * (1.0 / 400.0), 0.0, 1.0);
+    float shadow = 0.0;
+    float invY = 1.0 / max(sunDirTo.y, 1e-4);
+    if (sky.lowEnabled != 0u) {
+        float h = sky.lowBaseHeight - worldPos.y;
+        if (h > 0.0) {
+            vec2 hitXZ = worldPos.xz + sunDirTo.xz * h * invY;
+            shadow += cloudShadowFieldEx(hitXZ, 0, soft01, cheap)
+                    * max(sky.lowDensity, 0.0) * 0.55;
+        }
+    }
+    if (!cheap) {
+        if (sky.midEnabled != 0u) {
+            float h = sky.midBaseHeight - worldPos.y;
+            if (h > 0.0) {
+                vec2 hitXZ = worldPos.xz + sunDirTo.xz * h * invY;
+                shadow += cloudShadowFieldEx(hitXZ, 1, soft01, false)
+                        * max(sky.midDensity, 0.0) * 0.40;
+            }
+        }
+        if (sky.highEnabled != 0u) {
+            float h = sky.highBaseHeight - worldPos.y;
+            if (h > 0.0) {
+                vec2 hitXZ = worldPos.xz + sunDirTo.xz * h * invY;
+                // Cirrus barely shadows (ice crystals, optically thin).
+                shadow += cloudShadowFieldEx(hitXZ, 2, soft01, false)
+                        * max(sky.highDensity, 0.0) * 0.18;
+            }
+        }
+    }
+    shadow *= max(sky.densityScale, 0.0) * clamp(sky.shadowStrength, 0.0, 1.0);
+    return exp(-max(shadow, 0.0) * 1.6);
+}
+
+// Full-quality transmittance (terrain, vegetation, water, atmosphere).
+float cloudSunTransmittance(vec3 worldPos, vec3 sunDirTo) {
+    return cloudSunTransmittanceEx(worldPos, sunDirTo, false);
+}
+
+// Lite transmittance for the volumetric fog quadrature (multi-tap).
+float cloudSunTransmittanceLite(vec3 worldPos, vec3 sunDirTo) {
+    return cloudSunTransmittanceEx(worldPos, sunDirTo, true);
+}
+
+// Cheap cloud shadow for lit surfaces: 0 (lit) .. 1 (fully shadowed); the
+// caller scales by sky.shadowStrength (already folded in). Kept as the
+// terrain/vegetation entry point so their shading is byte-identical to the
+// pre-atmosphere build when the atmosphere is off.
+//
+// Compiled out when the includer has no UniformObject `ubo` (the post-process
+// composite defines CLOUDS_NO_SCENE_UBO and calls cloudSunTransmittance()
+// directly with the sun direction it already has).
+#ifndef CLOUDS_NO_SCENE_UBO
 float cloudShadowAt(vec3 worldPos) {
     if (sky.cloudsEnabled == 0u) return 0.0;
     if (sky.shadowStrength <= 0.001) return 0.0;
     vec3 sunDirTo = -normalize(ubo.lightDirection);
     if (sunDirTo.y < 0.03) return 0.0;
-    float shadow = 0.0;
-    if (sky.lowEnabled != 0u) {
-        float h = sky.lowBaseHeight - worldPos.y;
-        if (h > 0.0) {
-            vec2 hitXZ = worldPos.xz + sunDirTo.xz / sunDirTo.y * h;
-            shadow += cloudShadowField(hitXZ, 0) * max(sky.lowDensity, 0.0) * 0.55;
-        }
-    }
-    if (sky.midEnabled != 0u) {
-        float h = sky.midBaseHeight - worldPos.y;
-        if (h > 0.0) {
-            vec2 hitXZ = worldPos.xz + sunDirTo.xz / sunDirTo.y * h;
-            shadow += cloudShadowField(hitXZ, 1) * max(sky.midDensity, 0.0) * 0.40;
-        }
-    }
-    if (sky.highEnabled != 0u) {
-        float h = sky.highBaseHeight - worldPos.y;
-        if (h > 0.0) {
-            vec2 hitXZ = worldPos.xz + sunDirTo.xz / sunDirTo.y * h;
-            // Cirrus barely shadows (ice crystals, optically thin).
-            shadow += cloudShadowField(hitXZ, 2) * max(sky.highDensity, 0.0) * 0.18;
-        }
-    }
-    shadow *= max(sky.densityScale, 0.0) * clamp(sky.shadowStrength, 0.0, 1.0);
-    return 1.0 - exp(-max(shadow, 0.0) * 1.6);
+    return 1.0 - cloudSunTransmittance(worldPos, sunDirTo);
 }
+#endif // CLOUDS_NO_SCENE_UBO
 
 // Single-sample approximation for the inline procedural-sky fallback (RT off):
 // returns the cloud albedo to add over the gradient sky for a reflect ray.
@@ -583,7 +640,16 @@ vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode) {
         }
         return vec3(lightTrans);
     }
-    if (mode == 8) return vec3(cloudShadowAt(mid));
+    if (mode == 8) {
+#ifndef CLOUDS_NO_SCENE_UBO
+        return vec3(cloudShadowAt(mid));
+#else
+        // The composite (CLOUDS_NO_SCENE_UBO) has no scene UBO, so the
+        // debug-view helper cannot evaluate cloudShadowAt(). The composite
+        // never calls cloudDebugView(); it uses cloudSunTransmittanceLite().
+        return vec3(0.0);
+#endif
+    }
     // Modes 9/10: bounded mini-march over the first tier, counting density
     // evaluations (heat) vs distance advanced by SDF skips (green).
     {
