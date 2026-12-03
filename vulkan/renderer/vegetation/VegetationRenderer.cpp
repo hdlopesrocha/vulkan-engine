@@ -16,6 +16,7 @@
 #include "../../../utils/SceneMaterialTable.hpp"
 #include <stdexcept>
 #include <cstring>
+#include <cstdlib>
 #include <numeric>
 #include <algorithm>
 #include <cmath>
@@ -2417,6 +2418,15 @@ void VegetationRenderer::processPendingChunks(uint32_t maxChunks) {
         }
 
         const uint32_t validCount = static_cast<uint32_t>(validData.size() / 8);
+        static int vegDebugChunks = 0;
+        if (std::getenv("VULKAN_VEG_DEBUG") && vegDebugChunks < 8) {
+            std::cerr << "[vegdebug] chunk=" << pc.chunkId
+                      << " positions=" << pc.positions.size()
+                      << " slots=" << pc.grassIndices.size()
+                      << " placed=" << placed.size()
+                      << " valid=" << validCount << "\n";
+            ++vegDebugChunks;
+        }
         if (validCount == 0) {
             destroyInstanceBuffer(pc.chunkId, app);
             continue;

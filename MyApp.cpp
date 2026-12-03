@@ -5453,7 +5453,8 @@ void MyApp::generateVegetationFromRaymarchTable() {
     std::cout << "[veg] raymarch placement: samples=" << totalSamples
               << " chunks=" << buckets.size()
               << " grassPatches=" << grassPatches
-              << " sampledPatches=" << sampledPatches << std::endl;
+              << " sampledPatches=" << sampledPatches
+              << " queued=" << veg->pendingChunkCount() << std::endl;
 }
 
 // Perf report 23 C1: rebuild the five material arrays at a new resolution.
