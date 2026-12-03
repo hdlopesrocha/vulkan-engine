@@ -6,10 +6,15 @@
 #include "../../includes/BlendModes.glsl"
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/vegetation/WindField.glsl"
+#include "../../ubo/SkyUniform.glsl"
 
-// Wind debug clock (mainTime, seconds). Push: no UBO churn for a debug flag.
+// Wind debug clock (mainTime, seconds) + the atmosphere inputs that the
+// composite needs but the WaterUBO does not carry. Pushed per command buffer
+// (32 B), so neither the sky UBO nor a new descriptor is involved for these.
 layout(push_constant) uniform WindDebugPush {
-    float windTime;
+    float windTime;        // offset  0
+    vec3 sunDirection;     // offset 16  unit vector TOWARD the sun
+    float dayFactor;       // offset 28  0 at night, 1 in full day
 } windPush;
 
 // Final compositing pass: Sky + Solid + Water + Brush
@@ -61,6 +66,24 @@ layout(set = 0, binding = 18) uniform sampler2D fireDepthTex;
 layout(set = 0, binding = 19) uniform sampler2D videoColorTex;
 layout(set = 0, binding = 20) uniform sampler2D videoDepthTex;
 
+// ── Atmosphere ──────────────────────────────────────────────────────────────
+// The canonical sky/cloud/atmosphere block, bound a second time here (same
+// VkBuffer as the scene set's binding 6 — no extra upload). Needed because the
+// post-process set is a different descriptor set layout from the scene set.
+// Binding 21: the scene layout's free hole at 8 is deliberately not reused so
+// the two layouts stay independently documented.
+layout(std140, set = 0, binding = 21) uniform AtmosphereBlock {
+    SkyUniform sky;
+};
+
+#include "../../includes/sky/Atmosphere.glsl"
+// Cloud sun transmittance (the same function terrain/vegetation use) for the
+// fog in-scatter quadrature. Pulls the shared SDF/Perlin/WindField framework;
+// binding 27 (wind field) is already part of this layout. The scene-UBO-based
+// cloudShadowAt() wrapper is compiled out (this pass has no UniformObject).
+#define CLOUDS_NO_SCENE_UBO
+#include "../../includes/sky/Clouds.glsl"
+
 layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 
 const float PI = 3.14159265358979;
@@ -100,6 +123,48 @@ float windCompression(vec3 p, float time) {
     vec3 vz = windSVF(p + vec3(0.0, 0.0, eps), time);
     float div = (vx.x - v.x + vy.y - v.y + vz.z - v.z) / eps;
     return -div;
+}
+
+// ── Atmosphere helpers (post composite) ─────────────────────────────────────
+// World position at an NDC depth for this pixel. Same reconstruction as the
+// scene-depth ray above, factored so the fog distance can use the depth of
+// whichever layer actually won the composite.
+vec3 atmosphereWorldAt(vec2 ndc, float depth) {
+    vec4 clip = vec4(ndc, depth, 1.0);
+    vec4 w = ubo.invViewProjection * clip;
+    return w.xyz / max(w.w, 1.0e-8);
+}
+
+// Cloud sun transmittance integrated along the fog segment [0, L] in N taps.
+// This is the volumetric term: a ray that crosses a gap between clouds picks up
+// sunlight, a ray under an overcast sky stays dark, so the fog in-scatter
+// forms light shafts under cloud gaps. N is the quality tier
+// (1 = single midpoint sample, 2..8 = stratified quadrature).
+// The per-pixel jitter hides the banding of a coarse quadrature; it is a
+// deterministic function of the pixel (no temporal noise, no flicker).
+float atmosphereCloudTransmittance(vec3 origin, vec3 dir, float L, vec3 sunDir) {
+    if (sky.cloudsEnabled == 0u || sky.shadowStrength <= 0.001) return 1.0;
+    int n = int(clamp(sky.volumetricShadowSteps, 1.0, 8.0));
+    float jitter = fract(sdfHash(vec3(gl_FragCoord.xy * 0.71, 3.1)));
+    float acc = 0.0;
+    for (int i = 0; i < 8; ++i) {
+        if (i >= n) break;
+        float f = (float(i) + jitter) / float(n);
+        vec3 p = origin + dir * (L * f);
+        acc += cloudSunTransmittanceLite(p, sunDir);
+    }
+    return acc / float(n);
+}
+
+// Optional large-scale fog patchiness. A single low-frequency 3D noise sample
+// at the segment midpoint scales the optical depth (0.2..2x): an
+// approximation of a heterogeneous medium that keeps the closed-form
+// transmittance and stays deterministic in world space (no swimming).
+float atmosphereNoiseFactor(vec3 p) {
+    float s = clamp(sky.fogNoiseStrength, 0.0, 0.8);
+    if (s <= 0.001) return 1.0;
+    float n = sdfNoise(p * (1.0 / 900.0));
+    return 1.0 + (n * 2.0 - 1.0) * s;
 }
 
 void main() {
@@ -477,6 +542,39 @@ void main() {
                 }
             }
             finalColor = finalColor * trans + acc;
+        }
+    }
+
+    // 8. Atmosphere: aerial perspective + cloud-shadowed volumetric in-scatter.
+    // Applied exactly ONCE, here, on the fully composed scene colour (solid +
+    // vegetation + brush + water + overlays), so no surface is fogged twice and
+    // the cost is independent of how many materials are on screen.
+    // Sky pixels (nothing at finite depth) are skipped: the sky probe already
+    // contains its own Rayleigh/Mie gradient, sun disc and raymarched clouds,
+    // and the in-scatter below is tied to that same sky radiance, so distant
+    // geometry fades into it with no horizon seam.
+    if (sky.atmosphereEnabled != 0u) {
+        float atmDepth = min(obstacleDepth, waterSurfaceDepth);
+        if (brushPresent) atmDepth = min(atmDepth, brushDepth);
+        if (atmDepth < 1.0) {
+            vec3 atmWorld = atmosphereWorldAt(ndc, atmDepth);
+            vec3 atmOrigin = ubo.viewPosition;
+            vec3 atmDelta = atmWorld - atmOrigin;
+            float atmDist = length(atmDelta);
+            // Guard the normalize: a zero/degenerate push (first frame before
+            // the light is set up) must skip the atmosphere, not produce NaN.
+            float sunLen = length(windPush.sunDirection);
+            if (atmDist > 1.0e-3 && sunLen > 1.0e-4) {
+                vec3 sunDir = windPush.sunDirection / sunLen;
+                vec3 atmDir = atmDelta / atmDist;
+                float cloudT = atmosphereCloudTransmittance(atmOrigin, atmDir,
+                                                            atmDist, sunDir);
+                float noiseF = atmosphereNoiseFactor(
+                    atmOrigin + atmDir * min(atmDist * 0.5, sky.fogMaxDistance));
+                float dayF = clamp(windPush.dayFactor, 0.0, 1.0);
+                finalColor = applyAtmosphere(finalColor, atmOrigin, atmDir, atmDist,
+                                             skyColor, sunDir, cloudT, dayF, noiseF);
+            }
         }
     }
 

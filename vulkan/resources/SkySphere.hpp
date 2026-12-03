@@ -6,6 +6,7 @@
 
 struct SkySettings;
 struct CloudSettings;
+struct AtmosphereSettings;
 
 class SkySphere {
 public:
@@ -17,6 +18,9 @@ public:
               VkDescriptorSet descriptorSet);
     // Attach cloud settings + animation clock (clouds share the SkyUBO).
     void setCloudSettings(CloudSettings* clouds) { cloudSettings = clouds; }
+    // Attach the atmosphere settings (depth/height fog + scattering). The
+    // atmosphere block is appended to the SAME SkyUBO: no new binding.
+    void setAtmosphereSettings(AtmosphereSettings* atmosphere) { atmosphereSettings = atmosphere; }
     void setCloudTime(float t) { cloudTime = t; }
     // Accumulated cloud wind displacement (world metres), integrated on the
     // host from the shared wind field; drives the cloud pattern drift.
@@ -44,6 +48,7 @@ private:
     VkDeviceSize skyBufferSize = 0;
     SkySettings* skySettings = nullptr;
     CloudSettings* cloudSettings = nullptr;
+    AtmosphereSettings* atmosphereSettings = nullptr;
     float cloudTime = 0.0f;
     // Host-integrated cloud drift (world metres) from the shared wind field.
     glm::vec2 cloudWindDrift{0.0f};

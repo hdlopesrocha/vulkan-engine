@@ -383,6 +383,7 @@ SceneRenderer::SceneRenderer() :
     windRaymarchRenderer(std::make_unique<WindRaymarchRenderer>()),
     skySettings(std::make_unique<SkySettings>()),
     cloudSettings(std::make_unique<CloudSettings>()),
+    atmosphereSettings(std::make_unique<AtmosphereSettings>()),
     // M7 (report 29): debug-walk instrumentation, cached once (getenv is not in
     // the hot path). Off => zero overhead in collectDebugForChunk.
     debugWalkDiag_(std::getenv("VULKAN_SETUP_DIAG") != nullptr)
@@ -542,6 +543,7 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
     // run before binding 6 exists.
     if (skyRenderer) {
         skyRenderer->setCloudSettings(cloudSettings.get());
+        skyRenderer->setAtmosphereSettings(atmosphereSettings.get());
         VkDescriptorSet staticDs = app->getStaticDescriptorSet();
         if (staticDs != VK_NULL_HANDLE) {
             skyRenderer->init(app, *skySettings, staticDs);

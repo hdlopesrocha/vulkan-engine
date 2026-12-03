@@ -66,8 +66,32 @@ struct alignas(16) SkyUniform {
     // the host from the SHARED wind field's ambient fBm velocity): the cloud
     // pattern drifts along the live wind instead of a fixed direction * time.
     alignas(8) glm::vec2 cloudWindDrift{0.0f};     // offset 224
+
+    // ── Atmosphere: depth fog, height fog, scattering ──
+    // Consumed by shaders/includes/sky/Atmosphere.glsl. See
+    // widgets/AtmosphereSettings.hpp for the authored defaults and units.
+    alignas(16) glm::vec3 fogColor{0.0f};          // offset 240
+    float fogDensity = 0.0f;                       // offset 252  1/m at ref altitude
+    alignas(16) glm::vec3 scatterRayleigh{0.0f};   // offset 256  1/m
+    // Homogeneous (altitude-independent) extinction, 1/m. Adds the haze that
+    // lingers for kilometres without following the height profile.
+    float fogDistanceDensity = 0.0f;               // offset 268  1/m
+    alignas(16) glm::vec3 scatterMie{0.0f};        // offset 272  1/m
+    float fogHeightFalloff = 0.0f;                 // offset 284  1/m
+    float fogReferenceAltitude = 0.0f;             // offset 288  m
+    float scatterMieG = 0.0f;                      // offset 292  HG g
+    float atmosphereHeight = 0.0f;                 // offset 296  m
+    float scatterStrength = 0.0f;                  // offset 300  0..1 blend
+    float fogMaxDistance = 0.0f;                   // offset 304  m
+    float sunScatterIntensity = 0.0f;              // offset 308
+    float sunScatterAmbient = 0.0f;                // offset 312
+    float fogNoiseStrength = 0.0f;                 // offset 316
+    float volumetricShadowSteps = 0.0f;            // offset 320
+    uint32_t atmosphereEnabled = 0u;               // offset 324
+    uint32_t atmosphereQuality = 0u;               // offset 328
+    float cloudShadowSoftness = 0.0f;              // offset 332
 };
-static_assert(sizeof(SkyUniform) == 240, "SkyUniform must be 240 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 336, "SkyUniform must be 336 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -115,3 +139,22 @@ static_assert(offsetof(SkyUniform, exposure) == 204, "exposure offset");
 static_assert(offsetof(SkyUniform, timeScale) == 208, "timeScale offset");
 static_assert(offsetof(SkyUniform, cloudRaycastPixelSize) == 212, "cloudRaycastPixelSize offset");
 static_assert(offsetof(SkyUniform, invScreenSize) == 216, "invScreenSize offset");
+static_assert(offsetof(SkyUniform, cloudWindDrift) == 224, "cloudWindDrift offset");
+static_assert(offsetof(SkyUniform, fogColor) == 240, "fogColor offset");
+static_assert(offsetof(SkyUniform, fogDensity) == 252, "fogDensity offset");
+static_assert(offsetof(SkyUniform, scatterRayleigh) == 256, "scatterRayleigh offset");
+static_assert(offsetof(SkyUniform, fogDistanceDensity) == 268, "fogDistanceDensity offset");
+static_assert(offsetof(SkyUniform, scatterMie) == 272, "scatterMie offset");
+static_assert(offsetof(SkyUniform, fogHeightFalloff) == 284, "fogHeightFalloff offset");
+static_assert(offsetof(SkyUniform, fogReferenceAltitude) == 288, "fogReferenceAltitude offset");
+static_assert(offsetof(SkyUniform, scatterMieG) == 292, "scatterMieG offset");
+static_assert(offsetof(SkyUniform, atmosphereHeight) == 296, "atmosphereHeight offset");
+static_assert(offsetof(SkyUniform, scatterStrength) == 300, "scatterStrength offset");
+static_assert(offsetof(SkyUniform, fogMaxDistance) == 304, "fogMaxDistance offset");
+static_assert(offsetof(SkyUniform, sunScatterIntensity) == 308, "sunScatterIntensity offset");
+static_assert(offsetof(SkyUniform, sunScatterAmbient) == 312, "sunScatterAmbient offset");
+static_assert(offsetof(SkyUniform, fogNoiseStrength) == 316, "fogNoiseStrength offset");
+static_assert(offsetof(SkyUniform, volumetricShadowSteps) == 320, "volumetricShadowSteps offset");
+static_assert(offsetof(SkyUniform, atmosphereEnabled) == 324, "atmosphereEnabled offset");
+static_assert(offsetof(SkyUniform, atmosphereQuality) == 328, "atmosphereQuality offset");
+static_assert(offsetof(SkyUniform, cloudShadowSoftness) == 332, "cloudShadowSoftness offset");

@@ -57,7 +57,10 @@ public:
                 bool waterBlurEnabled = true,
                 bool vegetationScaled = false,
                 VkBuffer windFieldBuffer = VK_NULL_HANDLE,
-                float windTime = 0.0f);
+                float windTime = 0.0f,
+                VkBuffer skyBuffer = VK_NULL_HANDLE,
+                const glm::vec3& sunDirection = glm::vec3(0.0f, 1.0f, 0.0f),
+                float dayFactor = 1.0f);
 
     VkSampler getLinearSampler() const { return linearSampler; }
 
@@ -77,7 +80,8 @@ private:
                                      const std::array<VkDescriptorImageInfo, 21>& imageInfos,
                                      const VkDescriptorImageInfo& skyImageInfo,
                                      const VkDescriptorBufferInfo& bufferInfo,
-                                     const VkDescriptorBufferInfo& windBufferInfo);
+                                     const VkDescriptorBufferInfo& windBufferInfo,
+                                     const VkDescriptorBufferInfo& skyBufferInfo);
 
     TrackedHandle<VkPipeline> pipeline;
     TrackedHandle<VkPipelineLayout> pipelineLayout;
@@ -114,11 +118,12 @@ private:
         VkDeviceSize uboOffset = 0;
         VkDeviceSize uboRange = 0;
         VkBuffer windBuffer = VK_NULL_HANDLE;
+        VkBuffer skyBuffer = VK_NULL_HANDLE;
         bool valid = false; // true once this slot has been written at least once
         bool matches(const FrameDescriptorSignature& o) const {
             return samplers == o.samplers && views == o.views && layouts == o.layouts &&
                    uboBuffer == o.uboBuffer && uboOffset == o.uboOffset && uboRange == o.uboRange &&
-                   windBuffer == o.windBuffer;
+                   windBuffer == o.windBuffer && skyBuffer == o.skyBuffer;
         }
     };
     std::array<FrameDescriptorSignature, FRAMES_IN_FLIGHT> descriptorWriteCache;

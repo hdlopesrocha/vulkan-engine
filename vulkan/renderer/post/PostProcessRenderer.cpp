@@ -6,6 +6,7 @@
 #include "../water/WaterRenderer.hpp"   // WaterSettings
 #include "../../ubo/WaterUBO.hpp"
 #include "../../ubo/WindField.hpp" // sizeof(WindField) for binding-27 range
+#include "../../ubo/SkyUniform.hpp" // sizeof(SkyUniform) for binding-21 range
 #include "../../../utils/FileReader.hpp"
 #include <cassert>
 #include <stdexcept>
@@ -65,7 +66,7 @@ void PostProcessRenderer::createPipeline(VulkanApp* app) {
     // brush back-face depth slot (binding 8) was removed with the brush
     // octree: the solid shader tests brushDistance() directly instead of
     // sampling a rasterized front/back depth pair.
-    std::array<VkDescriptorSetLayoutBinding, 21> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, 22> bindings{};
 
     for (int i = 0; i < 6; ++i) {
         bindings[i].binding = i;
@@ -168,6 +169,15 @@ void PostProcessRenderer::createPipeline(VulkanApp* app) {
     bindings[20].descriptorCount = 1;
     bindings[20].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
+    // Atmosphere: the canonical sky/cloud/atmosphere UBO (same VkBuffer as the
+    // scene set's binding 6). Bound here because this pass has its own
+    // descriptor set layout; the shader reads the identical block layout, so
+    // there is exactly one upload per frame.
+    bindings[21].binding = 21;
+    bindings[21].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    bindings[21].descriptorCount = 1;
+    bindings[21].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
     DescriptorAllocator descAlloc{device, app};
     // Descriptor-buffer path: the layout must carry DESCRIPTOR_BUFFER_BIT_EXT
     // (VUID-requires it for vkGetDescriptorSetLayoutSizeEXT /
@@ -197,7 +207,7 @@ void PostProcessRenderer::createPipeline(VulkanApp* app) {
     VkPushConstantRange windPushRange{};
     windPushRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     windPushRange.offset = 0;
-    windPushRange.size = sizeof(float);
+    windPushRange.size = 32; // windTime + sunDirection + dayFactor (16-B aligned)
     pipelineLayoutInfo.pushConstantRangeCount = 1;
     pipelineLayoutInfo.pPushConstantRanges = &windPushRange;
 
@@ -238,7 +248,7 @@ void PostProcessRenderer::createDescriptorSets(VulkanApp* app) {
 
     VkDescriptorPoolSize poolSizesDesc[] = {
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 17 * FRAMES_IN_FLIGHT},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * FRAMES_IN_FLIGHT}
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 * FRAMES_IN_FLIGHT}
     };
     descriptorPool = descAlloc.createPool(
         poolSizesDesc, 2, FRAMES_IN_FLIGHT,
@@ -292,7 +302,7 @@ void PostProcessRenderer::createDescriptorBuffers(VulkanApp* app) {
         descBuffers_[i] = b;
         descAddresses_[i] = addr;
     }
-    for (uint32_t binding = 0; binding < 21; ++binding) {
+    for (uint32_t binding = 0; binding < 22; ++binding) {
         if (binding == 8) continue; // removed brush back-face depth slot: no binding
         VkDeviceSize off = 0;
         app->fpGetDescriptorSetLayoutBindingOffsetEXT(device, descriptorSetLayout, binding, &off);
@@ -340,7 +350,8 @@ bool PostProcessRenderer::writeSlotToDescriptorBuffer(VulkanApp* app, uint32_t s
                                     const std::array<VkDescriptorImageInfo, 21>& imageInfos,
                                     const VkDescriptorImageInfo& skyImageInfo,
                                     const VkDescriptorBufferInfo& bufferInfo,
-                                    const VkDescriptorBufferInfo& windBufferInfo) {
+                                    const VkDescriptorBufferInfo& windBufferInfo,
+                                    const VkDescriptorBufferInfo& skyBufferInfo) {
     if (!app || !descReady_ || slot >= FRAMES_IN_FLIGHT) return false;
     if (!app->fpGetDescriptorEXT) return false;
     Buffer& dst = descBuffers_[slot];
@@ -383,6 +394,13 @@ bool PostProcessRenderer::writeSlotToDescriptorBuffer(VulkanApp* app, uint32_t s
                               bufferInfo.buffer, bufferInfo.offset, bufferInfo.range))
             ok = false;
     }
+    // Atmosphere block (binding 21): the scene set's SkyUniform buffer.
+    if (skyBufferInfo.buffer != VK_NULL_HANDLE && skyBufferInfo.range != VK_WHOLE_SIZE && skyBufferInfo.range != 0) {
+        if (!view.writeBuffer(static_cast<size_t>(descBindingOffsets_[21]),
+                              uboSize, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                              skyBufferInfo.buffer, skyBufferInfo.offset, skyBufferInfo.range))
+            ok = false;
+    }
     // Wind field UBO (binding 27): owned + streamed by VegetationRenderer;
     // only the descriptor address is written here, same exact-range rule.
     if (windBufferInfo.buffer != VK_NULL_HANDLE && windBufferInfo.range != VK_WHOLE_SIZE && windBufferInfo.range != 0) {
@@ -415,7 +433,10 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
                                    bool waterBlurEnabled,
                                    bool vegetationScaled,
                                    VkBuffer windFieldBuffer,
-                                   float windTime) {
+                                   float windTime,
+                                   VkBuffer skyBuffer,
+                                   const glm::vec3& sunDirection,
+                                   float dayFactor) {
     assert(skyView != VK_NULL_HANDLE);
     if (pipeline == VK_NULL_HANDLE) {
         std::cerr << "[PostProcessRenderer::render] pipeline is VK_NULL_HANDLE, skipping." << std::endl;
@@ -504,6 +525,9 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
     // Wind field UBO (binding 27): owned + streamed by VegetationRenderer;
     // exact range (vkGetDescriptorEXT forbids WHOLE_SIZE), like binding 5.
     VkDescriptorBufferInfo windBufferInfo{windFieldBuffer, 0, sizeof(WindField)};
+    // Atmosphere UBO (binding 21): the shared SkyUniform buffer. Range must be
+    // the exact struct size (vkGetDescriptorEXT forbids WHOLE_SIZE).
+    VkDescriptorBufferInfo skyBufferInfo{skyBuffer, 0, sizeof(SkyUniform)};
 
     // Sky color image info (binding 6) — sky offscreen targets are always
     // available (SceneRenderer::init creates them before PostProcess init).
@@ -533,6 +557,7 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
     sig.uboOffset = bufferInfo.offset;
     sig.uboRange = bufferInfo.range;
     sig.windBuffer = windFieldBuffer;
+    sig.skyBuffer = skyBuffer;
 
     FrameDescriptorSignature& cached = descriptorWriteCache[slot];
     // Descriptor-buffer path: cache miss = host vkGetDescriptorEXT writes into
@@ -543,7 +568,7 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
         if (!cached.valid || !cached.matches(sig)) {
             cached = sig;
             cached.valid = true;
-            if (!writeSlotToDescriptorBuffer(app, slot, imageInfos, skyImageInfo, bufferInfo, windBufferInfo)) {
+            if (!writeSlotToDescriptorBuffer(app, slot, imageInfos, skyImageInfo, bufferInfo, windBufferInfo, skyBufferInfo)) {
                 std::cerr << "[PostProcessRenderer] descriptor-buffer write failed for slot "
                           << slot << std::endl;
             }
@@ -652,6 +677,11 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
                               imageInfos[20].sampler, imageInfos[20].imageView,
                               imageInfos[20].imageLayout);
         }
+        // Atmosphere block (binding 21): the shared SkyUniform buffer.
+        if (skyBuffer != VK_NULL_HANDLE) {
+            writer.writeBuffer(currentDs, 21, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                               skyBuffer, 0, sizeof(SkyUniform));
+        }
         // Shared wind field (binding 27) for the wind debug raymarch overlay.
         if (windFieldBuffer != VK_NULL_HANDLE) {
             writer.writeBuffer(currentDs, 27, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
@@ -705,8 +735,20 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
                                 0, 1, &currentDs, 0, nullptr);
     }
 
-    // Wind debug clock for the raymarch overlay (no-op otherwise).
-    vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(float), &windTime);
+    // Fragment push block: wind debug clock + the two atmosphere inputs the
+    // WaterUBO does not carry (sun direction toward the sun, day factor).
+    // std140-compatible offsets: 0, 16, 28; 32 B total (matches the shader's
+    // layout(push_constant) block and the pipeline range below).
+    struct PostPush {
+        float windTime;
+        float pad0[3];
+        glm::vec3 sunDirection;
+        float dayFactor;
+    } push{};
+    push.windTime = windTime;
+    push.sunDirection = sunDirection;
+    push.dayFactor = dayFactor;
+    vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PostPush), &push);
 
     // Draw fullscreen triangle (3 vertices, no vertex buffer needed)
     vkCmdDraw(cmd, 3, 1, 0, 0);

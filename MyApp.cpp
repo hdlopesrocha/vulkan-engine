@@ -60,6 +60,7 @@
 #include "widgets/SkySettings.hpp"
 #include "widgets/CloudSettings.hpp"
 #include "widgets/CloudWidget.hpp"
+#include "widgets/AtmosphereWidget.hpp"
 #include "widgets/PhysicsWidget.hpp"
 #include "widgets/WaterWidget.hpp"
 #include "widgets/GraphicsQualityWidget.hpp"
@@ -447,6 +448,7 @@ public:
     std::shared_ptr<SettingsWidget> settingsWidget;
     std::shared_ptr<SkyWidget> skyWidget;
     std::shared_ptr<class CloudWidget> cloudWidget;
+    std::shared_ptr<class AtmosphereWidget> atmosphereWidget;
     std::shared_ptr<WaterWidget> waterWidget;
     std::shared_ptr<GraphicsQualityWidget> graphicsQualityWidget;
     std::shared_ptr<RenderTargetsWidget> renderTargetsWidget;
@@ -629,6 +631,21 @@ public:
     // screenshot is taken at the same post-load frame in each run.
     uint64_t benchReadyFrames_ = 0;
     uint64_t benchExitAfterFrames_ = 0;
+    // VULKAN_BENCH_REPORT=1 steady-state accumulation (see the stats overlay
+    // block): means are printed once at shutdown next to the exit camera.
+    bool benchReport_ = std::getenv("VULKAN_BENCH_REPORT") != nullptr;
+    uint64_t benchFrames_ = 0;
+    double benchSumGpu_ = 0.0, benchSumPost_ = 0.0, benchSumSky_ = 0.0;
+    double benchSumCpuUpdate_ = 0.0, benchSumCpuRecord_ = 0.0;
+    // Reference-scene cloud overrides (headless). The cloud clock freeze makes
+    // the field a pure function of the sampled time, so a sequence of runs is a
+    // reproducible time series (used by the cloud-shadow consistency test).
+    float cloudTimeFreeze_ = -1.0f; // < 0 = live clock
+    // Explicit cloud drift (world metres) for the frozen-clock reference runs.
+    // With the clock frozen the host integration would stay at 0, so the
+    // pattern could not move; this lets a test step the pattern directly.
+    bool cloudDriftOverride_ = false;
+    glm::vec2 cloudDriftValue_{0.0f};
     // Headless window-workspace validation: open the active scene in a tiled
     // window once its content is ready.
     bool sceneWindowAutoOpen_ = false;
@@ -1278,6 +1295,106 @@ public:
         bootStage = static_cast<BootStage>(static_cast<uint32_t>(bootStage) + 1u);
     }
 
+    // Headless overrides for the atmosphere block (tests / benchmarks).
+    // Runs once, right after SceneRenderer creates its AtmosphereSettings, so
+    // the authored defaults stay the single source of truth for interactive
+    // use while scripts can drive a deterministic A/B.
+    //   VULKAN_ATMOSPHERE=0|1          master gate
+    //   VULKAN_FOG_DENSITY=<1/m>       height-fog density at the reference alt
+    //   VULKAN_FOG_DISTANCE=<1/m>      homogeneous distance-fog density
+    //   VULKAN_FOG_ALTITUDE=<m>        reference altitude
+    //   VULKAN_FOG_FALLOFF=<1/m>       height falloff (0 = homogeneous)
+    //   VULKAN_FOG_COLOR=r,g,b         fog tint
+    //   VULKAN_FOG_NOISE=<0..0.8>      procedural patchiness
+    //   VULKAN_SCATTER=<scale>         Rayleigh/Mie multiplier
+    //   VULKAN_SCATTER_STRENGTH=<0..1> sky <-> physical blend
+    //   VULKAN_MIE_G=<-0.95..0.95>     Henyey-Greenstein anisotropy
+    //   VULKAN_CLOUD_SOFTNESS=<m>      cloud penumbra width
+    //   VULKAN_ATMOSPHERE_QUALITY=low|medium|high
+    void applyAtmosphereEnvOverrides() {
+        if (!sceneRenderer) return;
+        AtmosphereSettings& a = sceneRenderer->getAtmosphereSettings();
+        if (const char* env = std::getenv("VULKAN_ATMOSPHERE"))
+            a.enabled = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_FOG_DENSITY"))
+            a.density = std::max(0.0f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_FOG_DISTANCE"))
+            a.distanceDensity = std::max(0.0f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_FOG_ALTITUDE"))
+            a.referenceAltitude = static_cast<float>(std::atof(env));
+        if (const char* env = std::getenv("VULKAN_FOG_FALLOFF"))
+            a.heightFalloff = std::max(0.0f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_FOG_COLOR")) {
+            float r = 0.0f, g = 0.0f, b = 0.0f;
+            if (std::sscanf(env, "%f,%f,%f", &r, &g, &b) == 3) a.color = glm::vec3(r, g, b);
+        }
+        if (const char* env = std::getenv("VULKAN_FOG_NOISE"))
+            a.noiseStrength = std::clamp(static_cast<float>(std::atof(env)), 0.0f, 0.8f);
+        if (const char* env = std::getenv("VULKAN_SCATTER"))
+            a.scatteringScale = std::max(0.0f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_SCATTER_STRENGTH"))
+            a.scatteringStrength = std::clamp(static_cast<float>(std::atof(env)), 0.0f, 1.0f);
+        if (const char* env = std::getenv("VULKAN_MIE_G"))
+            a.mieAnisotropy = std::clamp(static_cast<float>(std::atof(env)), -0.95f, 0.95f);
+        if (const char* env = std::getenv("VULKAN_CLOUD_SOFTNESS"))
+            a.cloudShadowSoftness = std::max(0.0f, static_cast<float>(std::atof(env)));
+        // Sky warmth (sunset/sunrise horizon tint). This is the SkySettings
+        // knob the atmosphere's in-scatter inherits, so the reference sunrise
+        // scene exercises the warm-horizon path with it.
+        if (const char* env = std::getenv("VULKAN_SKY_WARMTH"))
+            sceneRenderer->getSkySettings().warmth =
+                std::clamp(static_cast<float>(std::atof(env)), 0.0f, 1.0f);
+        if (const char* env = std::getenv("VULKAN_ATMOSPHERE_QUALITY")) {
+            const std::string q(env);
+            if (q == "low") a.quality = AtmosphereQuality::Low;
+            else if (q == "high") a.quality = AtmosphereQuality::High;
+            else a.quality = AtmosphereQuality::Medium;
+        }
+        std::cout << "[MyApp] atmosphere: enabled=" << (a.enabled ? 1 : 0)
+                  << " density=" << a.density
+                  << " distance=" << a.distanceDensity
+                  << " altitude=" << a.referenceAltitude
+                  << " falloff=" << a.heightFalloff
+                  << " scatter=" << a.scatteringScale
+                  << " strength=" << a.scatteringStrength
+                  << " quality=" << static_cast<int>(a.quality) << std::endl;
+    }
+
+    // Headless cloud overrides for the reference scenes (docs/atmosphere.tex
+    // §Reference scenes). Applied once, next to the atmosphere overrides.
+    //   VULKAN_CLOUD_COVERAGE=<0..1>  sets all three tier coverages
+    //   VULKAN_CLOUD_SHADOW=<0..1>    CloudSettings::shadowStrength
+    //   VULKAN_CLOUD_TIME=<seconds>   freeze the cloud clock (stationary clouds;
+    //                                 also freezes the wind drift and shear)
+    void applyCloudEnvOverrides() {
+        if (!sceneRenderer) return;
+        CloudSettings& c = sceneRenderer->getCloudSettings();
+        if (const char* env = std::getenv("VULKAN_CLOUD_COVERAGE")) {
+            const float v = std::clamp(static_cast<float>(std::atof(env)), 0.0f, 1.0f);
+            c.lowCoverage = v;
+            c.midCoverage = v * 0.80f;
+            c.highCoverage = v * 0.70f;
+        }
+        if (const char* env = std::getenv("VULKAN_CLOUD_SHADOW"))
+            c.shadowStrength = std::clamp(static_cast<float>(std::atof(env)), 0.0f, 1.0f);
+        if (const char* env = std::getenv("VULKAN_CLOUD_TIME"))
+            cloudTimeFreeze_ = std::max(0.0f, static_cast<float>(std::atof(env)));
+        if (const char* env = std::getenv("VULKAN_CLOUD_DRIFT")) {
+            float dx = 0.0f, dz = 0.0f;
+            if (std::sscanf(env, "%f,%f", &dx, &dz) == 2) {
+                cloudDriftOverride_ = true;
+                cloudDriftValue_ = glm::vec2(dx, dz);
+            }
+        }
+        std::cout << "[MyApp] clouds: coverage=" << c.lowCoverage << "/"
+                  << c.midCoverage << "/" << c.highCoverage
+                  << " shadow=" << c.shadowStrength
+                  << " freezeTime=" << cloudTimeFreeze_
+                  << " driftOverride=" << (cloudDriftOverride_ ? 1 : 0)
+                  << " drift=" << cloudDriftValue_.x << "," << cloudDriftValue_.y
+                  << std::endl;
+    }
+
     void setupDiagStep(const char* name) {
         if (!setupDiag_) return;
         const auto now = std::chrono::steady_clock::now();
@@ -1425,6 +1542,14 @@ public:
             }
         }
 
+        // VULKAN_SUN="azimuth,elevation": override the sun angle in degrees
+        // (headless sunrise / sunset / night validation of the atmosphere).
+        if (const char* sun = std::getenv("VULKAN_SUN")) {
+            float azi = 0.0f, elev = 0.0f;
+            if (std::sscanf(sun, "%f,%f", &azi, &elev) == 2)
+                light.setFromSpherical(azi, elev);
+        }
+
         // Displacement test scene: a deterministic close view of the slab and
         // sphere unless the caller supplied VULKAN_CAMERA.
         const bool patternTest =
@@ -1540,6 +1665,8 @@ public:
         sceneQueues->configure(getParallelGraphicsQueues(), getGraphicsQueue());
 
         sceneRenderer = new SceneRenderer();
+        applyAtmosphereEnvOverrides();
+        applyCloudEnvOverrides();
         // Initialize application-owned water params with two default elements
         {
             // First (default) water material: shore waves enabled. All other
@@ -1613,6 +1740,27 @@ public:
         world = &sceneManager_->activeWorld();
         camera = sceneManager_->activeCamera();
         sceneRenderer->setWorld(world);
+
+        // VULKAN_GENERATE_SCENE=main|openworld|test: build the procedural
+        // landscape headlessly (the File > Generate Scene menu entry) so
+        // atmospheric captures have real terrain, mountains and vegetation
+        // instead of the empty initial tab. Asynchronous like the menu path:
+        // VULKAN_BENCH_EXIT_AFTER waits for sceneContentReady() before it
+        // starts counting, so the capture happens on finished content.
+        if (const char* gen = std::getenv("VULKAN_GENERATE_SCENE")) {
+            const std::string kind(gen);
+            if (kind == "main") {
+                sceneManager_->requestGenerate(scene::kMainType, {});
+            } else if (kind == "openworld") {
+                sceneManager_->requestGenerate(scene::kOpenWorldType, {});
+            } else if (kind == "test") {
+                scene::LoadOptions options;
+                options.testShape = selectedTestShape_;
+                sceneManager_->requestGenerate(scene::kTestType, options);
+            }
+            std::cout << "[MyApp] headless scene generation requested: "
+                      << kind << std::endl;
+        }
 
         // Try the remote chunk server first; on any failure the local octrees
         // stay authoritative (see useRemote guards below). The octree explorer
@@ -1745,6 +1893,7 @@ public:
     void createUiWidgets() {
         skyWidget = std::make_shared<SkyWidget>(sceneRenderer->getSkySettings());
         cloudWidget = std::make_shared<CloudWidget>(sceneRenderer->getCloudSettings());
+        atmosphereWidget = std::make_shared<AtmosphereWidget>(sceneRenderer->getAtmosphereSettings());
         physicsWidget = std::make_shared<PhysicsWidget>(settings);
         widgetManager.addWidget(physicsWidget);
         // Create settings widget (was missing previously)
@@ -1828,6 +1977,7 @@ public:
         widgetManager.addWidget(lightWidget);
         widgetManager.addWidget(skyWidget);
         widgetManager.addWidget(cloudWidget);
+        widgetManager.addWidget(atmosphereWidget);
         widgetManager.addWidget(waterWidget);
         widgetManager.addWidget(renderTargetsWidget);
         widgetManager.addWidget(vulkanResourcesManagerWidget);
@@ -2402,7 +2552,15 @@ public:
             sceneRenderer->vegetationRenderer->setImpostorDistance(settings.impostorDistance);
         }
         if (sceneRenderer && sceneRenderer->skyRenderer) {
-            sceneRenderer->skyRenderer->setCloudTime(mainTime);
+            // Frozen clock (reference scenes): a pure function of the sampled
+            // time, so separate runs form a reproducible time series.
+            const float cloudClock =
+                (cloudTimeFreeze_ >= 0.0f) ? cloudTimeFreeze_ : mainTime;
+            sceneRenderer->skyRenderer->setCloudTime(cloudClock);
+            if (cloudDriftOverride_) {
+                cloudWindDrift_ = cloudDriftValue_;
+                sceneRenderer->skyRenderer->setCloudWindDrift(cloudWindDrift_);
+            }
             // Cloud drift: integrate the shared wind field's ambient fBm
             // velocity at a sky reference point so the cloud pattern travels
             // with the SAME wind the vegetation/water/fire/trails sample. The
@@ -2411,7 +2569,8 @@ public:
             // field (math/WindFieldCpu.hpp). Reference = the camera's XZ at a
             // mid-cloud altitude: a local, smooth sample; the accumulated
             // offset keeps the drift continuous as the camera moves.
-            if (sceneRenderer->vegetationRenderer) {
+            if (sceneRenderer->vegetationRenderer && cloudTimeFreeze_ < 0.0f &&
+                !cloudDriftOverride_) {
                 const auto& ws = sceneRenderer->vegetationRenderer->getWindSettings();
                 WindFieldCpu::FbmParams fbm;
                 fbm.frequency = ws.fbmFrequency;
@@ -2550,6 +2709,19 @@ public:
         // slots owned by this (main) command buffer.
         profiler_.setEnabled(profilingEnabled);
         profiler_.readback(this, frameIdx);
+        // VULKAN_BENCH_REPORT=1: steady-state average for the benchmark table.
+        // Accumulated here (not in the stats overlay) so headless captures with
+        // VULKAN_HIDE_UI report identically. Only counted once the scene content
+        // is ready, so terrain build / shader compile never pollute the numbers.
+        if (benchReport_ && profilingEnabled && sceneContentReady()) {
+            const app::GpuProfiler::Times& t = profiler_.times();
+            benchSumGpu_ += t.gpuTotal();
+            benchSumPost_ += t.postProcess;
+            benchSumSky_ += t.sky;
+            benchSumCpuUpdate_ += t.cpuUpdate;
+            benchSumCpuRecord_ += t.cpuRecord;
+            benchFrames_ += 1;
+        }
         if (sceneRenderer && sceneRenderer->sdfRenderer) {
             sceneRenderer->sdfRenderer->readProfile(frameIdx);
         }
@@ -4413,7 +4585,16 @@ public:
                 // raymarch overlay. Buffer owned/streamed by
                 // VegetationRenderer; mainTime matches the vegetation clock.
                 sceneRenderer->vegetationRenderer->getWindFieldBuffer().buffer,
-                mainTime);
+                mainTime,
+                // Atmosphere partner inputs: the SAME SkyUniform buffer the
+                // scene set binds at 6 (no second upload) + the sun data the
+                // WaterUBO does not carry. sunDirection points TOWARD the sun
+                // (lightDirection points from the light into the scene).
+                sceneRenderer->skyRenderer->getSkyUniformBuffer().buffer,
+                -glm::normalize(uboStatic.lightDirection),
+                // Day factor: identical smoothstep the sky shader uses, so the
+                // fog and the sky agree about when night falls.
+                glm::smoothstep(-0.2f, 0.2f, -uboStatic.lightDirection.y));
             profiler_.markBottom(commandBuffer, frameIdx, 17);
         }
 
@@ -4480,6 +4661,13 @@ public:
     // (same format as the startup [Camera Setup] line).
     printf("[Camera Exit] Position: (%.1f, %.1f, %.1f)\n", camera.getPosition().x, camera.getPosition().y, camera.getPosition().z);
     printf("[Camera Exit] Forward: (%.3f, %.3f, %.3f)\n", camera.getForward().x, camera.getForward().y, camera.getForward().z);
+    if (benchFrames_ > 0) {
+        const double n = static_cast<double>(benchFrames_);
+        printf("[Bench] frames=%llu gpu=%.3f post=%.3f sky=%.3f cpu_update=%.3f cpu_record=%.3f\n",
+               static_cast<unsigned long long>(benchFrames_),
+               benchSumGpu_ / n, benchSumPost_ / n, benchSumSky_ / n,
+               benchSumCpuUpdate_ / n, benchSumCpuRecord_ / n);
+    }
     // Ensure all GPU work is finished before tearing down any Vulkan resources.
     // Belt-and-suspenders: VulkanApp::cleanup() already calls deviceWaitIdle()
     // before clean(), but draining the upload queues and stopping thread pools

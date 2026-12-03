@@ -43,6 +43,7 @@ class World;
 #include "tree/TreeImpostorRenderer.hpp"
 #include "indirect/IndirectRenderer.hpp"
 #include "../../widgets/CloudSettings.hpp"
+#include "../../widgets/AtmosphereSettings.hpp"
 #include "../streaming/TerrainStreamer.hpp"   // TerrainStreamer: async streaming orchestration
 #include "../../world/World.hpp"
 
@@ -115,6 +116,10 @@ public:
     // Volumetric cloud settings (three altitude tiers). Shares the SkyUBO.
     std::unique_ptr<CloudSettings> cloudSettings;
     CloudSettings& getCloudSettings() { return *cloudSettings; }
+    // Atmospheric depth fog / height fog / scattering settings. Appended to the
+    // same SkyUBO as the cloud block (no extra descriptor binding).
+    std::unique_ptr<AtmosphereSettings> atmosphereSettings;
+    AtmosphereSettings& getAtmosphereSettings() { return *atmosphereSettings; }
 
     SceneRenderer();
     ~SceneRenderer();

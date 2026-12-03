@@ -1,0 +1,81 @@
+#pragma once
+
+#include <glm/glm.hpp>
+
+// Atmospheric fog / scattering / volumetric quality tier. Mirrored as the
+// SkyUniform.atmosphereQuality uint (0/1/2) so the shaders can scale their
+// sampling budget without a second uniform.
+enum class AtmosphereQuality {
+    Low = 0,    // analytic fog only: single cloud transmittance sample, no march
+    Medium = 1, // 2-tap cloud-shadow quadrature through the fog
+    High = 2    // 4-tap quadrature, full-tier cloud shadows, no LOD
+};
+
+// Plain-old-data settings for atmospheric depth fog, exponential height fog,
+// aerial perspective, Rayleigh/Mie scattering and the volumetric (cloud
+// shadowed) in-scatter probe. Intentionally public for easy UI binding, in
+// the same style as SkySettings / CloudSettings.
+//
+// Units are SI: metres, 1/m extinction coefficients, radians-free (HG g is
+// the usual cosine anisotropy). The values are uploaded verbatim into the
+// SkyUniform atmosphere block by SkySphere::fillSkyUniform, so this struct is
+// the single authored source of truth for the shader parameters.
+struct AtmosphereSettings {
+    // Master gate. Off = the exact pre-atmosphere rendering path (every
+    // call site early-outs and the composite is a copy).
+    bool enabled = true;
+
+    // ── Exponential height fog ───────────────────────────────────────────
+    // Extinction at `referenceAltitude` (1/m). 4e-5 gives ~20% haze at 5 km
+    // at ground level: visible aerial perspective without washing the scene.
+    float density = 0.00004f;
+    // Homogeneous extinction that does not follow the height profile (1/m):
+    // the thin haze that survives above the boundary layer.
+    float distanceDensity = 0.000002f;
+    // e-folding height of the density profile (m). 0 = no height dependence.
+    float heightFalloff = 1.0f / 600.0f;
+    // Altitude (m) the authored `density` applies at (sea level / valley floor).
+    float referenceAltitude = 0.0f;
+    // Artist tint for the ambient (sky-dome) in-scatter. Should stay close to
+    // the SkySettings horizon colour so terrain fades into the horizon.
+    glm::vec3 color = glm::vec3(0.62f, 0.70f, 0.82f);
+    // Optional low-frequency 3D noise on the fog density (0 = smooth).
+    float noiseStrength = 0.0f;
+
+    // ── Rayleigh / Mie scattering ────────────────────────────────────────
+    // Per-channel Rayleigh coefficient (1/m). Real sea-level values, scaled by
+    // `scatteringScale`. Blue scatters ~6x more than red, which is what makes
+    // the sky blue and a low sun red.
+    glm::vec3 rayleigh = glm::vec3(5.8e-6f, 13.5e-6f, 33.1e-6f);
+    // Per-channel Mie (aerosol) coefficient (1/m).
+    glm::vec3 mie = glm::vec3(4.0e-6f);
+    // Henyey-Greenstein anisotropy of the Mie lobe: 0 = isotropic,
+    // ~0.76 = strong forward scatter (bright halo around the sun).
+    float mieAnisotropy = 0.76f;
+    // Global multiplier on both coefficients.
+    float scatteringScale = 1.0f;
+    // Scale height (m) of the exponential scattering layer.
+    float atmosphereHeight = 8000.0f;
+    // Artistic blend 0..1 between sky-coloured and physically tinted
+    // in-scatter (0 = fog invisible against the sky).
+    float scatteringStrength = 0.50f;
+    // Sun single-scatter strength relative to the local sky luminance. The
+    // post pass writes straight to the sRGB swapchain with no tone mapping, so
+    // ambient + sun must stay near the sky's own magnitude: values around 1
+    // would clip a dense fog to white and desaturate the authored tint.
+    float sunScattering = 0.25f;
+    // How much the fog tint replaces the pure sky radiance (0 = pure sky).
+    float ambientTinting = 0.60f;
+    // Longest distance (m) the atmosphere is integrated over (sky rays).
+    float maxDistance = 30000.0f;
+
+    // ── Cloud shadow transmittance ───────────────────────────────────────
+    // Penumbra width in metres: widens the cloud coverage remap so a moving
+    // cloud never produces a hard-edged shadow. 0 = crisp.
+    float cloudShadowSoftness = 150.0f;
+
+    // ── Quality ──────────────────────────────────────────────────────────
+    AtmosphereQuality quality = AtmosphereQuality::Medium;
+    // Shadow taps along the fog ray (Medium/High). Low always uses 1.
+    int volumetricSteps = 2;
+};

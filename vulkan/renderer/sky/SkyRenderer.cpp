@@ -135,6 +135,7 @@ void SkyRenderer::init(VulkanApp* app, SkySettings &settings, VkDescriptorSet de
     if (descriptorSet != VK_NULL_HANDLE && !skySphere) {
         skySphere = std::make_unique<SkySphere>();
         if (pendingClouds) skySphere->setCloudSettings(pendingClouds);
+        if (pendingAtmosphere) skySphere->setAtmosphereSettings(pendingAtmosphere);
         skySphere->setCloudTime(pendingCloudTime);
         skySphere->setCloudWindDrift(pendingCloudWindDrift);
         if (hasPendingCloudsEnabled) skySphere->setCloudsEnabled(pendingCloudsEnabled);
@@ -148,6 +149,11 @@ void SkyRenderer::init(VulkanApp* app, SkySettings &settings, VkDescriptorSet de
 void SkyRenderer::setCloudSettings(CloudSettings* clouds) {
     pendingClouds = clouds;
     if (skySphere) skySphere->setCloudSettings(clouds);
+}
+
+void SkyRenderer::setAtmosphereSettings(AtmosphereSettings* atmosphere) {
+    pendingAtmosphere = atmosphere;
+    if (skySphere) skySphere->setAtmosphereSettings(atmosphere);
 }
 
 void SkyRenderer::setCloudTime(float t) {

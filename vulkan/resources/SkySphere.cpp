@@ -1,6 +1,7 @@
 #include "SkySphere.hpp"
 #include "../../widgets/SkySettings.hpp"
 #include "../../widgets/CloudSettings.hpp"
+#include "../../widgets/AtmosphereSettings.hpp"
 #include "../ubo/SkyUniform.hpp"
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
@@ -123,10 +124,59 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
     // Cloud ray-cast quality (block size) + the screen mapping used to
     // reconstruct the block-center ray; independent of cloud enable so a
     // stale UBO can never produce a zero/NaN inverse size.
-    out.cloudRaycastPixelSize = static_cast<float>(raycastPixelSize_);
-    // Accumulated wind drift (world metres): the cloud shader converts it to
+    out.cloudRaycastPixelSize = static_cast<float>(raycastPixelSize_);    // Accumulated wind drift (world metres): the cloud shader converts it to
     // domain units per tier and applies the cloud wind response/time scale.
     out.cloudWindDrift = cloudWindDrift;
+
+    // ── Atmosphere (same block, appended fields) ──
+    // Disabled by default: every atmosphere entry point early-outs and the
+    // post composite is a straight copy, so the baseline renderer is bit-
+    // identical when no AtmosphereSettings are attached.
+    out.atmosphereEnabled = 0u;
+    out.atmosphereQuality = 0u;
+    out.fogDensity = 0.0f;
+    out.fogDistanceDensity = 0.0f;
+    out.fogHeightFalloff = 0.0f;
+    out.fogReferenceAltitude = 0.0f;
+    out.fogColor = glm::vec3(0.0f);
+    out.fogNoiseStrength = 0.0f;
+    out.scatterRayleigh = glm::vec3(0.0f);
+    out.scatterMie = glm::vec3(0.0f);
+    out.scatterMieG = 0.0f;
+    out.scatterStrength = 0.0f;
+    out.atmosphereHeight = 1.0f;
+    out.sunScatterIntensity = 0.0f;
+    out.sunScatterAmbient = 0.0f;
+    out.fogMaxDistance = 1.0f;
+    out.volumetricShadowSteps = 0.0f;
+    out.cloudShadowSoftness = 0.0f;
+    if (atmosphereSettings) {
+        out.atmosphereEnabled = atmosphereSettings->enabled ? 1u : 0u;
+        out.atmosphereQuality = static_cast<uint32_t>(atmosphereSettings->quality);
+        out.fogDensity = std::max(atmosphereSettings->density, 0.0f);
+        out.fogDistanceDensity = std::max(atmosphereSettings->distanceDensity, 0.0f);
+        out.fogHeightFalloff = std::max(atmosphereSettings->heightFalloff, 0.0f);
+        out.fogReferenceAltitude = atmosphereSettings->referenceAltitude;
+        out.fogColor = atmosphereSettings->color;
+        out.fogNoiseStrength = std::max(atmosphereSettings->noiseStrength, 0.0f);
+        const float ss = std::max(atmosphereSettings->scatteringScale, 0.0f);
+        out.scatterRayleigh = glm::max(atmosphereSettings->rayleigh, glm::vec3(0.0f)) * ss;
+        out.scatterMie = glm::max(atmosphereSettings->mie, glm::vec3(0.0f)) * ss;
+        out.scatterMieG = atmosphereSettings->mieAnisotropy;
+        out.atmosphereHeight = std::max(atmosphereSettings->atmosphereHeight, 1.0f);
+        out.scatterStrength = std::max(atmosphereSettings->scatteringStrength, 0.0f);
+        out.sunScatterIntensity = std::max(atmosphereSettings->sunScattering, 0.0f);
+        out.sunScatterAmbient = std::max(atmosphereSettings->ambientTinting, 0.0f);
+        out.fogMaxDistance = std::max(atmosphereSettings->maxDistance, 1.0f);
+        // Soil-level cloud shadow intensity is CloudSettings::shadowStrength;
+        // the atmosphere reads the SAME transmittance (cloudSunTransmittance),
+        // so ground and air can never disagree about where a cloud is.
+        const int steps = (atmosphereSettings->quality == AtmosphereQuality::Low)
+                              ? 1
+                              : std::max(atmosphereSettings->volumetricSteps, 1);
+        out.volumetricShadowSteps = static_cast<float>(std::min(steps, 8));
+        out.cloudShadowSoftness = std::max(atmosphereSettings->cloudShadowSoftness, 0.0f);
+    }
 }
 
 void SkySphere::update(VulkanApp* app) {

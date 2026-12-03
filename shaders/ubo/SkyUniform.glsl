@@ -17,8 +17,14 @@
 //   highScale 176, highWindSpeedMul 180, highBaseHeight 184, highThickness 188,
 //   silverLining 192, ambientBoost 196, sunForwardG 200, exposure 204,
 //   timeScale 208, cloudRaycastPixelSize 212, invScreenSize 216,
-//   cloudWindDrift 224.
-// 240 is the std140 block size (multiple of 16).
+//   cloudWindDrift 224, then the atmosphere block:
+//   fogColor 240, fogDensity 252, scatterRayleigh 256, fogDistanceDensity 268,
+//   scatterMie 272, fogHeightFalloff 284, fogReferenceAltitude 288,
+//   scatterMieG 292, atmosphereHeight 296, scatterStrength 300,
+//   fogMaxDistance 304, sunScatterIntensity 308, sunScatterAmbient 312,
+//   fogNoiseStrength 316, volumetricShadowSteps 320, atmosphereEnabled 324,
+//   atmosphereQuality 328, cloudShadowSoftness 332.
+// 336 is the std140 block size (multiple of 16).
 // Flags are uint (compare with == 0u / != 0u).
 struct SkyUniform {
     vec3 horizonColor;      // offset   0
@@ -72,6 +78,53 @@ struct SkyUniform {
     // host from the shared wind field's ambient fBm velocity, so the cloud
     // pattern drifts with the live wind instead of a fixed direction * time.
     vec2 cloudWindDrift;    // offset 224
+
+    // ── Atmosphere: depth fog, height fog, scattering (Atmosphere.glsl) ──
+    // Artist fog tint. Blended into the ambient (sky-dome) in-scatter; the
+    // sun-driven part is derived from the Rayleigh/Mie model.
+    vec3 fogColor;               // offset 240
+    // Extinction at the reference altitude (1/m). 0 disables all fog.
+    float fogDensity;            // offset 252
+    // Rayleigh coefficient (1/m): strongly wavelength dependent, drives the
+    // blue of the sky-scattered light and the red of a low sun.
+    vec3 scatterRayleigh;        // offset 256
+    // Homogeneous (altitude-independent) extinction, 1/m: the haze that
+    // lingers for kilometres without following the height profile.
+    float fogDistanceDensity;    // offset 268
+    // Mie coefficient (1/m): broad, near-white aerosol scattering.
+    vec3 scatterMie;             // offset 272
+    // Height falloff (1/m): density halves every ln(2)/falloff metres above
+    // the reference altitude. 0 = homogeneous (no height dependence).
+    float fogHeightFalloff;      // offset 284
+    // Altitude (m) at which fogDensity applies (sea level / valley floor).
+    float fogReferenceAltitude;  // offset 288
+    // Henyey-Greenstein anisotropy for the Mie lobe (-0.95..0.95).
+    float scatterMieG;           // offset 292
+    // Scale height (m) of the exponential scattering layer.
+    float atmosphereHeight;      // offset 296
+    // Artistic blend 0..1 between sky-coloured and physically tinted
+    // in-scatter (0 = fog invisible against the sky).
+    float scatterStrength;       // offset 300
+    // Longest distance (m) the atmosphere is integrated over; rays that miss
+    // geometry use this (and the sky probe's far plane).
+    float fogMaxDistance;        // offset 304
+    // Sun single-scatter strength relative to the local sky luminance.
+    float sunScatterIntensity;   // offset 308
+    // How much the fog tint replaces the pure sky radiance in the ambient
+    // term (0 = pure sky, 1 = pure fog tint).
+    float sunScatterAmbient;     // offset 312
+    // Optional low-frequency 3D noise on the fog density (0 = smooth).
+    float fogNoiseStrength;      // offset 316
+    // Cloud-shadow taps along the fog ray used by the volumetric probe
+    // (1 = single midpoint sample, 2..8 = stratified quadrature).
+    float volumetricShadowSteps; // offset 320
+    // Master gate for depth/height fog + aerial perspective.
+    uint atmosphereEnabled;      // offset 324
+    // 0 = low, 1 = medium, 2 = high (drives the volumetric probe budget).
+    uint atmosphereQuality;      // offset 328
+    // Cloud penumbra width (world metres): widens the coverage remap
+    // symmetrically, so moving shadows never have hard edges. 0 = crisp.
+    float cloudShadowSoftness;   // offset 332
 };
 
 #endif // SKY_UNIFORM_GLSL
