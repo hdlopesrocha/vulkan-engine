@@ -447,8 +447,9 @@ void TreeWidget::render() {
         }
         int preset = static_cast<int>(preset_);
         ImGuiComponents::FieldLabel(
-            "Paper preset",
-            "Archetypes from Runions et al. 2007, Figures 3-9 and 12.");
+            "Tree preset",
+            "Paper archetypes from Runions et al. 2007, Figures 3-9 and 12, "
+            "plus the cork oak age series.");
         ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
         if (ImGui::Combo("##treePreset", &preset, items.data(),
                          static_cast<int>(items.size()))) {

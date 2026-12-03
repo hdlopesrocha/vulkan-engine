@@ -8,6 +8,10 @@ namespace tree {
 // Space Colonization Algorithm" (NPH 2007), Figures 3-9 and 12. The presets
 // adapt the paper's N/dk/di proportions to this engine's normalized tree space
 // (crown roughly 1.5 units across) and to the 2-unit octree leaves.
+//
+// The cork oak (Quercus suber) age series extends the same generator with a
+// botanical rather than paper-derived archetype: a narrow sapling, a widening
+// middle-aged crown and a broad, low old tree.
 enum class TreePreset {
     Generic = 0,
     Paper3a, // dense, tall crown (N=12000, dk=2D)
@@ -24,6 +28,9 @@ enum class TreePreset {
     Paper8,  // mature tree with filled twigs
     Paper9,  // pendulous branches
     Paper12, // tree with leaves
+    CorkYoung,      // young cork oak: narrow crown
+    CorkMiddleAged, // cork oak with a widening crown
+    CorkOld,        // old cork oak: broad, low, heavy limbs
     Count
 };
 
@@ -44,6 +51,9 @@ inline const char* treePresetName(TreePreset preset) {
         case TreePreset::Paper8:  return "Paper 8 - Mature Tree";
         case TreePreset::Paper9:  return "Paper 9 - Pendulous";
         case TreePreset::Paper12: return "Paper 12 - Leafy Tree";
+        case TreePreset::CorkYoung:      return "Cork Oak - Young";
+        case TreePreset::CorkMiddleAged: return "Cork Oak - Middle-Aged";
+        case TreePreset::CorkOld:        return "Cork Oak - Old & Wide";
         default: return "?";
     }
 }
@@ -67,6 +77,9 @@ inline const char* treePresetSourceParams(TreePreset preset) {
         case TreePreset::Paper8:  return "continuously added attractors";
         case TreePreset::Paper9:  return "downward tropism (pendulous)";
         case TreePreset::Paper12: return "leaves around the branches";
+        case TreePreset::CorkYoung:      return "young cork oak: narrow crown, tip leaves";
+        case TreePreset::CorkMiddleAged: return "middle-aged cork oak: widening crown, tip leaves";
+        case TreePreset::CorkOld:        return "old cork oak: broad low crown, tip leaves";
         default:                  return "custom parameters";
     }
 }
@@ -445,6 +458,87 @@ inline FoliageParameters treePresetFoliage(TreePreset preset) {
             f.colorVariation = 0.70f;
             break;
 
+        case TreePreset::CorkYoung:
+            // Quercus suber sapling: small leathery elliptic leaves in whorls
+            // at the ends of the outer twigs. A high depth fraction keeps the
+            // inner stems bare, like a real cork oak.
+            f.density = 0.90f;
+            f.minDepthFraction = 0.68f;
+            f.minBranchOrder = 2;
+            f.size = 0.040f;
+            f.sizeJitter = 0.35f;
+            f.lengthScale = 1.30f;
+            f.widthScale = 0.95f;
+            f.thickness = 0.50f;
+            f.outwardOffset = 0.030f;
+            f.surfaceOnly = false;
+            f.surfaceThreshold = 0.55f;
+            f.maxClusters = 200;
+            f.shape = FoliageShape::Elliptic;
+            f.bump = FoliageBump::Perlin;
+            f.bumpFrequency = 7.0f;
+            f.bumpAmplitude = 0.20f;
+            f.bumpRotationDeg = 0.0f;
+            f.primaryColor = glm::vec3(0.11f, 0.31f, 0.07f);
+            f.secondaryColor = glm::vec3(0.32f, 0.50f, 0.12f);
+            f.colorNoiseFrequency = 3.0f;
+            f.colorVariation = 0.55f;
+            break;
+
+        case TreePreset::CorkMiddleAged:
+            // The crown has widened but the leaves still sit on the fine outer
+            // twigs only; the heavy inner limbs stay visible through the
+            // canopy.
+            f.density = 0.85f;
+            f.minDepthFraction = 0.72f;
+            f.minBranchOrder = 2;
+            f.size = 0.046f;
+            f.sizeJitter = 0.35f;
+            f.lengthScale = 1.30f;
+            f.widthScale = 0.95f;
+            f.thickness = 0.50f;
+            f.outwardOffset = 0.030f;
+            f.surfaceOnly = false;
+            f.surfaceThreshold = 0.55f;
+            f.maxClusters = 290;
+            f.shape = FoliageShape::Elliptic;
+            f.bump = FoliageBump::Perlin;
+            f.bumpFrequency = 7.0f;
+            f.bumpAmplitude = 0.20f;
+            f.bumpRotationDeg = 0.0f;
+            f.primaryColor = glm::vec3(0.10f, 0.29f, 0.06f);
+            f.secondaryColor = glm::vec3(0.30f, 0.48f, 0.11f);
+            f.colorNoiseFrequency = 2.8f;
+            f.colorVariation = 0.55f;
+            break;
+
+        case TreePreset::CorkOld:
+            // Broad old cork oak: the same tip-leaf whorls, spread over a much
+            // larger canopy. 0.76 of the maximum branch depth keeps foliage on
+            // the terminal twigs of the wide crown.
+            f.density = 0.88f;
+            f.minDepthFraction = 0.76f;
+            f.minBranchOrder = 2;
+            f.size = 0.052f;
+            f.sizeJitter = 0.35f;
+            f.lengthScale = 1.30f;
+            f.widthScale = 0.95f;
+            f.thickness = 0.50f;
+            f.outwardOffset = 0.030f;
+            f.surfaceOnly = false;
+            f.surfaceThreshold = 0.55f;
+            f.maxClusters = 320;
+            f.shape = FoliageShape::Elliptic;
+            f.bump = FoliageBump::Perlin;
+            f.bumpFrequency = 7.0f;
+            f.bumpAmplitude = 0.20f;
+            f.bumpRotationDeg = 0.0f;
+            f.primaryColor = glm::vec3(0.09f, 0.27f, 0.055f);
+            f.secondaryColor = glm::vec3(0.28f, 0.45f, 0.10f);
+            f.colorNoiseFrequency = 2.4f;
+            f.colorVariation = 0.55f;
+            break;
+
         default:
             break;
     }
@@ -670,6 +764,68 @@ inline TreeParameters treePresetParameters(TreePreset preset) {
             p.rootRadius = 0.060f;
             p.taper = 0.972f;
             p.minRadius = 0.016f;
+            break;
+
+        case TreePreset::CorkYoung:
+            // A young Quercus suber: a slim trunk with a narrow, upright
+            // ellipsoid crown. The positive upward bias keeps the sapling
+            // leader dominant while the lower limbs still spread.
+            p.crownShape = CrownShape::Ellipsoid;
+            p.crownCenterY = 1.05f;
+            p.crownRadiusXZ = 0.50f;
+            p.crownRadiusY = 0.58f;
+            p.attractorCount = 900;
+            p.segmentLength = 0.060f;
+            p.killRadius = 0.15f;
+            p.influenceRadius = 0.42f;
+            p.upwardBias = 0.14f;
+            p.maxIterations = 500;
+            p.taperFunction = TaperFunction::Exponential;
+            p.rootRadius = 0.038f;
+            p.taper = 0.968f;
+            p.minRadius = 0.014f;
+            break;
+
+        case TreePreset::CorkMiddleAged:
+            // Transitional cork oak: the trunk is thickening (pipe model) and
+            // the crown has started to spread, but it is still taller than the
+            // old tree and keeps a visible leader.
+            p.crownShape = CrownShape::Ellipsoid;
+            p.crownCenterY = 1.20f;
+            p.crownRadiusXZ = 0.80f;
+            p.crownRadiusY = 0.55f;
+            p.attractorCount = 1300;
+            p.segmentLength = 0.060f;
+            p.killRadius = 0.17f;
+            p.influenceRadius = 0.48f;
+            p.upwardBias = 0.08f;
+            p.maxIterations = 550;
+            p.taperFunction = TaperFunction::PipeModel;
+            p.pipeExponent = 2.4f;
+            p.rootRadius = 0.072f;
+            p.minRadius = 0.013f;
+            break;
+
+        case TreePreset::CorkOld:
+            // Old, broad cork oak: a short heavy trunk (low fork), wide
+            // spreading limbs and a low teardrop crown. The tight segment
+            // length and influence radius produce many fine terminal twigs;
+            // the pipe model carries the trunk's mass into the heavy limbs.
+            p.crownShape = CrownShape::Teardrop;
+            p.crownCenterY = 1.18f;
+            p.crownRadiusXZ = 1.12f;
+            p.crownRadiusY = 0.68f;
+            p.attractorCount = 2300;
+            p.segmentLength = 0.058f;
+            p.killRadius = 0.16f;
+            p.influenceRadius = 0.46f;
+            p.upwardBias = 0.012f;
+            p.maxIterations = 750;
+            p.maxNodes = 1500;
+            p.taperFunction = TaperFunction::PipeModel;
+            p.pipeExponent = 2.4f;
+            p.rootRadius = 0.115f;
+            p.minRadius = 0.011f;
             break;
 
         default:

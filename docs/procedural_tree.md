@@ -5,12 +5,12 @@ octree as SDF geometry. They are not meshes: branches and foliage go through
 the same `Octree::apply` -> SDF raymarch path as every other TestShape, so they
 self-shadow and receive the normal solid shading.
 
-## Paper archetypes
+## Tree archetypes
 
 `tree/TreePresets.hpp` contains the archetypes from Runions, Lane &
 Prusinkiewicz, *Modeling Trees with a Space Colonization Algorithm*
 (NPH 2007). They are exposed as separate TestShape entries and as the
-**Paper preset** dropdown in the Generated Tree widget:
+**Tree preset** dropdown in the Generated Tree widget:
 
 | Preset | Source | Character | Foliage |
 | --- | --- | --- | --- |
@@ -33,6 +33,23 @@ The paper's N/dk/di proportions are adapted to this engine's normalized tree
 space (crown roughly 1.5 units across, 2-unit octree leaves). The values are
 starting points: every parameter remains editable, and the widget's **Reset**
 button restores the active archetype.
+
+### Cork oak age series
+
+The same generator also ships a botanical *Quercus suber* age series. Cork
+oaks keep their leathery elliptic leaves in whorls on the terminal twigs, so
+all three presets use a high foliage depth fraction (0.68-0.76) and a minimum
+branch order of 2: the heavy inner limbs stay bare and visible, and the leaf
+clusters sit on the outer twig tips instead of coating the whole skeleton.
+
+| Preset | Character | Foliage |
+| --- | --- | --- |
+| Cork Oak - Young | narrow, upright ellipsoid crown, slim trunk | small elliptic tip clusters, 0.68 depth |
+| Cork Oak - Middle-Aged | widening crown, pipe-model trunk | elliptic tip clusters, 0.72 depth |
+| Cork Oak - Old & Wide | short heavy trunk, broad low teardrop crown, wide limbs | elliptic tip clusters, 0.76 depth |
+
+All three share the dark-green leaf tint and a low-amplitude Perlin ripple that
+keeps the small leaves leathery without inflating the cluster silhouette.
 
 ## Crown (growth space)
 
@@ -174,8 +191,8 @@ manually) leaves the real SDF tree rendering at all distances.
 
 The tree is stamped one primitive at a time (branch capsules, then foliage
 volumes) into the scene octree; each foliage cluster is its own SDF, so the
-octree never evaluates the union of the whole tree. The paper caps range from
-70 to 240 clusters. Placement is O(N log N) in the number of eligible
+octree never evaluates the union of the whole tree. The preset caps range from
+70 to 320 clusters. Placement is O(N log N) in the number of eligible
 segments and the per-cluster SDF is cheap except for the Perlin and lobed
 paths. The live editor debounces edits by 0.18 s and `SceneManager` coalesces
 rebuild requests, so dragging a slider never queues overlapping builds. The
@@ -184,4 +201,5 @@ skeleton/foliage preview is the immediate feedback; the 3D scene catches up.
 Measured on the development machine with the verification harness in
 `docs/foliage_variations.md`: full generation plus octree stamp of a paper
 preset (70-803 branch nodes, 16-240 foliage clusters) took roughly 0.1-0.6 s
-on the CPU, excluding GPU tessellation/upload.
+on the CPU, excluding GPU tessellation/upload. The old cork oak is the largest
+test preset at 923 branch nodes and 320 foliage clusters.

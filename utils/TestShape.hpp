@@ -64,6 +64,9 @@ enum class TestShape {
     TreePaper8,
     TreePaper9,
     TreePaper12,
+    TreeCorkYoung,
+    TreeCorkMiddleAged,
+    TreeCorkOld,
     Count
 };
 // Dropdown labels for TestShape, in enum order.
@@ -86,7 +89,8 @@ inline constexpr const char* kTestShapeNames[] = {
     "Tree 3d: Very Sparse", "Shrub 4a: Fan", "Shrub 4b: Fan Wiggly",
     "Tree 5a: Spreading", "Tree 5b: Spreading Wiggly", "Tree 6a: Columnar",
     "Tree 6b: Conical", "Shrub 7: Envelope (flowers)", "Tree 8: Mature",
-    "Tree 9: Pendulous", "Tree 12: Leafy"
+    "Tree 9: Pendulous", "Tree 12: Leafy",
+    "Cork Oak: Young", "Cork Oak: Middle-Aged", "Cork Oak: Old & Wide"
 };
 static_assert(sizeof(kTestShapeNames) / sizeof(kTestShapeNames[0]) ==
               static_cast<size_t>(TestShape::Count),

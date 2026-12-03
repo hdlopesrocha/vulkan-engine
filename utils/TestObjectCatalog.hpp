@@ -462,7 +462,10 @@ public:
             case TestShape::ShrubPaper7:
             case TestShape::TreePaper8:
             case TestShape::TreePaper9:
-            case TestShape::TreePaper12: {
+            case TestShape::TreePaper12:
+            case TestShape::TreeCorkYoung:
+            case TestShape::TreeCorkMiddleAged:
+            case TestShape::TreeCorkOld: {
                 // The skeleton is generated in normalized space (root at the
                 // origin, ~2 units tall). Anchor the root at the bottom face
                 // of the 128-unit test box so the crown grows through the

@@ -24,6 +24,9 @@ inline bool isTreeShape(TestShape shape) {
         case TestShape::TreePaper8:
         case TestShape::TreePaper9:
         case TestShape::TreePaper12:
+        case TestShape::TreeCorkYoung:
+        case TestShape::TreeCorkMiddleAged:
+        case TestShape::TreeCorkOld:
             return true;
         default:
             return false;
@@ -46,8 +49,11 @@ inline tree::TreePreset treePresetForShape(TestShape shape) {
         case TestShape::ShrubPaper7:   return tree::TreePreset::Paper7;
         case TestShape::TreePaper8:    return tree::TreePreset::Paper8;
         case TestShape::TreePaper9:    return tree::TreePreset::Paper9;
-        case TestShape::TreePaper12:   return tree::TreePreset::Paper12;
-        default:                       return tree::TreePreset::Count;
+        case TestShape::TreePaper12:        return tree::TreePreset::Paper12;
+        case TestShape::TreeCorkYoung:      return tree::TreePreset::CorkYoung;
+        case TestShape::TreeCorkMiddleAged: return tree::TreePreset::CorkMiddleAged;
+        case TestShape::TreeCorkOld:        return tree::TreePreset::CorkOld;
+        default:                            return tree::TreePreset::Count;
     }
 }
 
@@ -67,7 +73,10 @@ inline TestShape testShapeForTreePreset(tree::TreePreset preset) {
         case tree::TreePreset::Paper7:  return TestShape::ShrubPaper7;
         case tree::TreePreset::Paper8:  return TestShape::TreePaper8;
         case tree::TreePreset::Paper9:  return TestShape::TreePaper9;
-        case tree::TreePreset::Paper12: return TestShape::TreePaper12;
-        default:                        return TestShape::GeneratedTree;
+        case tree::TreePreset::Paper12:        return TestShape::TreePaper12;
+        case tree::TreePreset::CorkYoung:      return TestShape::TreeCorkYoung;
+        case tree::TreePreset::CorkMiddleAged: return TestShape::TreeCorkMiddleAged;
+        case tree::TreePreset::CorkOld:        return TestShape::TreeCorkOld;
+        default:                               return TestShape::GeneratedTree;
     }
 }
