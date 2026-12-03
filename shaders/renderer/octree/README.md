@@ -1,0 +1,21 @@
+# `shaders/renderer/octree/`
+
+Ray-marches the octree SDF terrain and water for the main scene view. The shipped path is a two-pass split: traversal writes a per-pixel hit record and depth, shading resolves material and water colour from that record. A single-pass variant remains for debug views that need march-local telemetry.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File | Stage | Purpose |
+|------|-------|---------|
+| `OctreeRaymarchTrace.frag` | Fragment | Pass 1: marches all layer roots for the nearest solid/water hit, writes `gl_FragDepth` and a 48 B/px hit record (position + t, normal + node, root + material + flags) into three RGBA32F attachments; misses discard. |
+| `OctreeRaymarchShade.frag` | Fragment | Pass 2: reads the hit record from set 3, decodes node/root/material, then runs the shared solid/water shading; depth test and depth write are disabled and misses discard. |
+| `OctreeRaymarch.frag` | Fragment | Single-pass fallback that marches and shades in one fragment; bound only for the displacement-telemetry debug modes selected by `needsMarchTelemetry()`. |
+
+## Notes
+
+- All three pipelines use the shared [`../Fullscreen.vert`](../Fullscreen.vert); each fragment reconstructs its primary ray from the inverse view-projection.
+- Traversal and shading share [`RaymarchPrelude.glsl`](../../includes/octree/RaymarchPrelude.glsl) and [`RaymarchShadeBody.glsl`](../../includes/octree/RaymarchShadeBody.glsl); the water branch uses [`Gerstner.glsl`](../../includes/water/Gerstner.glsl).
+- The single-pass shader defines `OCTREE_NO_DIFFUSE_GI`; the split pair are separate dynamic-rendering scopes because the hit-record layout barrier cannot sit inside one.
+- CPU owner: [`OctreeRaymarchRenderer`](../../../vulkan/renderer/octree/OctreeRaymarchRenderer.hpp); tiled scene windows reuse it through [`SceneViewRenderer`](../../../vulkan/renderer/sceneview/SceneViewRenderer.hpp).
+- Displacement details: [`docs/raymarch-displacement.md`](../../../docs/raymarch-displacement.md).

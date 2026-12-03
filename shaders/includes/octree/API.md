@@ -1,0 +1,136 @@
+# `shaders/includes/octree/` API
+
+Octree raymarch infrastructure: the node table and payload layout, table traversal, bit-exact cell solving, terrain material classification, the true-displacement field, the primary/shadow marches and the shared shading body.
+
+## Entry points / bindings
+
+No stage entry point. The consumer entry points are [`../../renderer/octree/`](../../renderer/octree/) (`OctreeRaymarch.frag`, `OctreeRaymarchTrace.frag`, `OctreeRaymarchShade.frag`) and the octree compute passes.
+
+Bindings declared here:
+
+| File | Binding | Declaration |
+|------|---------|-------------|
+| `RaymarchTable.glsl` | set 2 binding 0 | `readonly buffer RaymarchNodes { RaymarchNode rmNodes[]; }` |
+| `RaymarchTable.glsl` | set 2 binding 1 | `readonly buffer RaymarchRoots { RaymarchRoot rmRoots[]; }` |
+| `RaymarchTable.glsl` | set 2 binding 2 | `readonly buffer RaymarchPayloads { RaymarchPayload rmPayload[]; }` |
+| `RaymarchPrelude.glsl` | set 0 binding 19 | `sampler2D ssrColorTex` |
+| `RaymarchPrelude.glsl` | set 0 binding 20 | `sampler2D ssrDepthTex` |
+| `RaymarchPrelude.glsl` | set 1 binding 0 | brush block, via [`../brush/BrushSdf.glsl`](../brush/BrushSdf.glsl) |
+| `RaymarchPrelude.glsl` | push constant `OctreeRaymarchPush` | `vec4 viewport` (xy target extent), `uint rootCount`, `uint tableVersion`, `uint nodeCount`, `uint flags` (bit 1 = cheap child-exit test), `uint hiddenRootMask` |
+
+Include order: `RaymarchTable.glsl` first; `RaymarchPrelude.glsl` then pulls `Locations.glsl`, `SceneBindings.glsl`, `water/Gerstner.glsl`, `DebugModes.glsl`, `Textures.glsl`, `brush/BrushSdf.glsl`, `Common.glsl`, the solid helpers, `DisplacementField.glsl`, `Hsv.glsl`, `Perlin.glsl` and `vegetation/WindField.glsl`. `RaymarchShadeBody.glsl` must come after the prelude (it declares `outColor` and includes `SolidSurface.glsl`).
+
+## Functions
+
+### Node table (`RaymarchTable.glsl`)
+
+- `int rmNodeChild(uint id, int slot)` — child node index from `childBase` + presence-mask popcount; -1 when absent.
+- `bool rmNodeIsLeaf(uint id)` — `RM_FLAG_LEAF` test.
+- `bool rmNodeChildPruned(uint id, int slot)` — node-cap-pruned surface child.
+- `int rmNodeChildType(uint id, int slot)` — two-bit `SpaceType` of an absent child slot.
+- `vec3 rmNodeMin(uint id)` / `float rmNodeSize(uint id)` — node cube.
+- `float rmNodeSdf(uint id, int idx)` — corner `idx` (0..7).
+- `bool rmIsFinite(float v)` — rejects NaN/Inf.
+- `float rmTrilinearSdf(float sdf[8], vec3 mn, float sz, vec3 p)` — trilinear field over the finite corners, renormalized; all-unknown cells return `RM_INF`.
+- `float rmTrilinear(uint id, vec3 p)` — `rmTrilinearSdf()` over a node's stored corners.
+- `float rmInvComp(float v)` — guarded reciprocal for ray/AABB slabs.
+- `bool rmRayBoxInv(vec3 boxMin, vec3 boxSize, vec3 ro, vec3 inv, out float t0, out float t1)` — ray/AABB entry/exit; `boxSize` is a `vec3` extent.
+- `bool rmRayBoxInv(vec3 boxMin, float boxSize, vec3 ro, vec3 inv, out float t0, out float t1)` — cube overload.
+
+### Cell solver (`SdfCell.glsl`)
+
+- `bool sdfIsFinite(float v)` — sentinel-safe finite test.
+- `vec3 sdfCellCorner(vec3 mn, float sz, int idx)` — corner position; bit2 = x, bit1 = y, bit0 = z.
+- `int sdfEvalType(float sdf[8])` — `SDF_TYPE_EMPTY` / `SURFACE` / `SOLID`.
+- `vec3 sdfCellNormal(float sdf[8], vec3 mn, float sz, vec3 position)` — QEF/analytic normal.
+- `float sdfDet3(mat3 m)` — GLM-order 3×3 determinant.
+- `vec3 sdfSolveLinearSystem(mat3 A, vec3 b)` — Cramer solve in GLM order.
+- `vec3 sdfCellPosition(float sdf[8], vec3 mn, float sz)` — QEF vertex position.
+
+### Material classification (`LandBrush.glsl`, `RaymarchMaterial.glsl`)
+
+- `float landBiomeShape(vec2 p, vec2 warpP)` — biome field shape in [0,1].
+- `int landBiomeBase(int band)` / `float landBiomeField(vec2 xz)` / `int landBiomeMaterial(vec2 xz)` — grass-band biome palette.
+- `int landRockBase(int band)` / `float landRockField(vec2 xz)` / `int landRockMaterial(vec2 xz)` — rock palette.
+- `int landMaterialIndex(in vec3 pos, in vec3 normal)` — full height/slope/biome classifier.
+- `int resolveLandBrush(in int brush, in vec3 pos, in vec3 normal)` — resolve land/normal sentinels.
+- `int rmResolveMaterialAtCorners(int raw, float sdf[8], vec3 mn, float sz, vec3 qefPos, vec3 n)` — cached-payload material resolution.
+- `float rmLipBound(float sdf[8], float sz)` — conservative Lipschitz bound; 2.0 for non-finite corners.
+
+### Displacement field (`DisplacementField.glsl`)
+
+- `bool rmIsSolidPattern(int type)` / `bool rmIsPrimitivePattern(int type)` — pattern class tests.
+- `RmDisplacement rmDisplacementParams(int material)` — resolve a material's displacement configuration.
+- `bool rmDisplacementActive(int material)` / `bool rmSecondaryCsgActive(int material)` / `bool rmCsgConfinedToBase(int material)` — feature gates.
+- `float rmDisplacementBound(int material)` — conservative `|h|` bound.
+- `float rmHeightSampleLod(vec2 uv, int layer, bool invertHeight, bool invertWidth, float lod)` — explicit-LOD height fetch.
+- `float rmSampleDisplacementHeight(RmDisplacement d, MaterialNamed m, int texType, vec2 uvScale, vec3 p, vec3 n, float lod)` — one material's height sample.
+- `float rmDisplacementValue(RmDisplacement d, MaterialNamed m, int material, int texType, vec2 uvScale, vec3 p, vec3 n, float lod)` — signed world-space `h(p)`.
+- `float rmPatternShape(RmDisplacement d, vec3 p)` / `float rmPatternDisplacement(RmDisplacement d, vec3 p)` — secondary pattern shape/displacement.
+- `float rmSecondarySdf(RmDisplacement d, vec3 p)` — secondary CSG field (union/intersection/subtract).
+- `float rmShapeWavelength(RmShape s, RmDisplacement d, vec3 axis, float repeat)`.
+- `float rmDisplacementWavelength(RmDisplacement d, vec2 uvScale, float nodeSize, float legacyTessLevels)`.
+- `float rmSecondaryStepScale(RmDisplacement d)`.
+
+Internal pattern helpers (not consumer-facing): `rmSdHexagon2`, `rmTriangleScale`, `rmHexagonScale`, `rmStarIcosahedronSdf`, `rmSolidReferenceRadius`, `rmPlatonicSdf`, `rmSolidLocalSdf`, `rmPrimitiveWorldExtent`, `rmPrimitiveFitScale`, `rmSourceShape`, `rmTargetShape`, `rmBlendActive`, `rmShapeLocalExtent`, `rmPatternHash01`, `rmPatternHash3`, `rmPatternFrame`, `rmSolidPatternShape`, `rmShapeMaskEdge`, `rmSdSegment2`, `rmSdFrustumLocal`, `rmPrimitiveLocalSdf`, `rmShapeLocalSdf`, `rmShapeWorldSdf`, `rmPrimitivePatternShape`, `rmBlendAmount`, `rmBlendPatternShape`, `rmBlendPatternDisplacement`, `rmSolidPatternDisplacement`, `rmVoronoi2D`, `rmNoisePatternShape`, `rmNoisePatternDisplacement`, `rmScalePatternHeight`, `rmScalePatternShape`, `rmGeometricVoronoiSdf`.
+
+### Primary march and helpers (`RaymarchPrelude.glsl`)
+
+- `bool rmRootVisible(uint root)` — `hiddenRootMask` gate for the impostor hand-off.
+- `float rmPixelWorldSize(float t)` — world size of one pixel at ray distance `t`.
+- `float rmHitEpsilon(float nodeSize, float t)` — distance-adaptive hit tolerance.
+- `float rmLodCellSize(float t)` — screen-space LOD target cell size.
+- `float rmField(uint id, vec3 p, int material, bool waterRoot, out float base, out float maxDisp)` — bumped field plus base/bound.
+- `float rmFieldEx(uint id, vec3 p, int material, bool waterRoot, out float base, out float maxDisp, out bool csgField)` — `rmField()` plus CSG flag.
+- `float rmRefineHit(uint node, vec3 ro, vec3 rd, int material, bool waterRoot, float tPrev, float dPrev, float t, float d, float eps)` — bracketed crossing refinement.
+- `vec3 rmDisplacedNormal(uint id, int material, vec3 p, vec3 baseNormal, float eps, out float dispAtHit)` — displaced-surface normal.
+- `RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit, vec3 displacedHit, bool applyDisplacement)` — three-brush barycentric blend.
+- `bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax, bool haveRootInterval, float rootT0, float rootT1, out uint hitNode, out float hitT, out int hitBrush, out vec3 hitNormal, bool waterRoot, int stepBudget)` — march one layer root.
+- `bool rmMarchSolidRoots(vec3 ro, vec3 rd, out uint hitRoot, out uint hitNode, out float hitT, out int hitBrush, out vec3 hitNormal)` — front-to-back root march.
+- `bool rmTraversePrimary(vec3 ro, vec3 rd, out float nearestT, out uint nearestNode, out uint nearestRoot, out int nearestBrush, out vec3 nearestNormal)` — full primary traversal.
+- `bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps, out vec3 hitPos, out uint hitNode, out vec3 hitNormal)` — one-bounce GI ray.
+- `vec3 solidIndirectDiffuse(vec3 p, vec3 n, vec3 albedo, float ao)` — diffuse bounce term.
+- `bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax, float lodCell, float biasDist, int stepBudget, out float occlT, inout float visibility)` — LOD-locked shadow march.
+- `float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint)` — terrain sun visibility.
+- `float rmSdfAO(uint rootNode, uint hitNode, vec3 p, vec3 n, int material, float radius)` — SDF ambient occlusion of the displaced surface.
+- `RmHitShading rmResolveHitShading(uint rootNode, uint node, int material, vec3 hitPos, vec3 rd, vec3 acceptedNormal)` — reconstruct base point/material blend/normal for a hit.
+- `void rmWriteFragGlobals(vec3 hitPos, RmHitShading h)` — fill the shared fragment globals consumed by `shadeSolidSurface()`.
+- `RmWaterSurface rmWaterSurface(WaterParamsNamed wp, vec3 p, vec3 N, float detail, vec2 dPosdx, vec2 dPosdy)` — wind-wave normal/height for an SDF water hit.
+- `void rmInsertRootInterval(inout RmRootInterval iv[RM_MAX_ROOTS], inout int count, uint root, float t0, float t1)` — stable front-to-back insertion.
+- `bool rmRootBoxIsCube()` / `void rmRootTestBox(uint root, out vec3 mn, out vec3 mx)` — root rejection box.
+
+Internal march helpers: `rmResolveMaterialAt`, `rmQefCached`, `rmCellQef`, `rmResolvedBrush`, `rmRingMaterial`, `rmNodeNormal`, `rmNodeNormalAtQef`, `rmCachedBrush`, `rmDisplacementN`, `rmDisplacement` (two overloads), `rmDisplacementWavelengthForNode`, `rmRejectStep`, `rmCsgNormal`, `rmTessLevel`, `rmDescendFrom`, `rmNodeContains`, `rmNodeContainsInterior`, `rmFindNodeAtImpl`, `rmFindNodeFromStack`, `rmBlendCellValid`, `rmOwnerLess`, `rmEdgeAxes`, `rmQuadrantSigns`, `rmBary`, `rmDefaultBlend`, `rmLayerDebugColor`, `rmLodHeat`, `rmHash01`, `rmCellLocal`, `rmCellEdge`, `rmCellDepth`, `rmRefineCrossing`, `rmHitAllowed`, `rmIndirectDistance`, `rmIndirectAlbedo`.
+
+### Shading body (`RaymarchShadeBody.glsl`)
+
+- `vec3 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd, vec3 acceptedNormal)` — reconstruct a solid hit and run `shadeSolidSurface()`.
+- `vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos, vec3 N, vec3 Nw, vec3 V)` — SDF water refraction/reflection composition.
+- `void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT, uint nearestNode, uint nearestRoot, int nearestBrush, vec3 nearestNormal)` — full post-hit half of the march, including `outColor` and depth.
+
+## Types
+
+| Type | Fields | Layout / contract |
+|------|--------|-------------------|
+| `RaymarchRoot` | `uint node`, `int layerId`, `uint kind`, `uint pad`, `vec4 surfaceMin`, `vec4 surfaceMax` | std430, 48 B; `kind` 0 solid, 1 water. CPU twin `OctreeRaymarchRoot` (`utils/OctreeRaymarchTable.hpp`). |
+| `RaymarchNode` | `vec4 sdf0`, `vec4 sdf1`, `vec4 cubeMinSize` (xyz min, w edge), `ivec4 meta` (x lod/material, y childBase, z brush, w flags), `vec4 hsv0` (hsv.xyz, textureType), `vec4 hsv1` (data.xy, 1/Lipschitz, w child mask) | std430, 96 B. CPU twin `OctreeRaymarchNode`. |
+| `RaymarchPayload` | `vec4 qef` (xyz position, w = 1), `vec4 normal` (xyz normal, w = 0) | 32 B, one sector per node. CPU twin `OctreeRaymarchPayload`. |
+| `RmDisplacement` | `bool enabled`, `bool legacy`, `int material`, `int textureIndex`, `float amplitude`, `frequency`, `offset`, `strength`, `bounds`, `maxAbs`, `int pattern`, `bool voronoiCells`, `int operation`, `float patternDisplacement`, `patternRepeat`, `patternTime`, `vec3 patternVelocity`, `float patternIntensity`, `patternRadius`, `patternHeight`, `patternTopRadius`, `patternVariation`, `vec3 patternAxis`, `int patternAxisMode`, `bool patternCaps`, `int patternTarget`, `float patternBlend`, `patternBlendEasing`, `patternBlendRamp`, `patternBlendRampOffset`, `patternBlendRampLength`, `patternTargetRadius`, `patternTargetHeight`, `patternTargetTopRadius` | Resolved material displacement config; local value. |
+| `RmShape` | `int type`, `float radius`, `height`, `topRadius`, `size`, `bool openShell` | Pattern shape description. |
+| `RmPatternFrame` | `vec3 axis`, `bitangent`, `normal`, `cell`, `local`; `float repeat`, `age`, `intensity` | Per-cell pattern frame. |
+| `RmSurfaceBlend` | `ivec3 indices`, `ivec3 types`; `vec3 weights`, `vec2 uv`, `vec3 hsv`, `vec3 normal` | Reconstructed three-brush hit blend. |
+| `RmHitShading` | `vec3 basePos`, `vec3 normal`, `RmSurfaceBlend blend`, `uint blendCell`, `float ao`, `dispBound`, `shadowBias` | Resolved hit shading payload. |
+| `RmRootInterval` | `uint root`, `float t0`, `float t1` | Root sort entry. |
+| `RmWaterSurface` | `vec3 normal`, `float height` | SDF water interface sample. |
+
+Constants: `RM_FLAG_LEAF 1u`, `RM_FLAG_PAYLOAD 2u`, `RM_FLAG_QEF 4u`; `RM_TYPE_EMPTY 0`, `RM_TYPE_SURFACE 1`, `RM_TYPE_SOLID 2`; `RM_SECONDARY_DISPLACE 0`, `UNION 1`, `INTERSECTION 2`, `SUBTRACT 3`; `RM_PATTERN_TEXTURE 0` through `RM_PATTERN_STAR_ICOSAHEDRON 13` (14 patterns); `RM_INF` (positive-infinity sentinel); `RM_INVALID_NODE 0xFFFFFFFFu`; `RM_MATERIAL_DISCARD -1`.
+
+## Contracts
+
+- The node table stores surface cells only, flattened breadth-first per layer; absent non-surface children are encoded in the parent (`meta.w` bits 16..31) and are skipped. Pruned surface children fall back to the parent trilinear field.
+- `meta.w` packing is shared with `utils/OctreeRaymarchTable.hpp`: bit 0 leaf, bit 1 derived payload, bit 2 QEF payload, bits 8..15 pruned mask, bits 16..31 two-bit child SpaceType. Do not reuse bits.
+- `SdfCell.glsl` is the runtime's only Cartesian cell solver; sensitive expressions are marked `precise` and spelled out to stay bit-identical to the CPU walker.
+- The displaced surface is `F(p) = d_original(p) - h(p)`, the zero level set. Camera and shadow rays include the same `DisplacementField.glsl`, so they cannot drift.
+- Every shadow ray inherits the hit's `rmInheritedLodSize`; the primary and shadow LOD must match for every shaded pixel (`DEBUG_MODE_PRIMARY_LOD`/`SHADOW_LOD`).
+- `RaymarchPrelude.glsl` defines the fragment globals `fragUV`, `fragNormal`, `fragPosWorld`, `fragTexIndices`, `fragTextureTypes`, `fragPosWorldNotDisplaced`, `fragTexWeights`, `fragHSV`, `fragSharpNormal`, `fragTessLevel`, `fragSdfAO`, `fragDisplacementBound`, `fragShadowBias`; `RaymarchShadeBody.glsl` declares `outColor` and must be included after them.
+- `rmRootVisible()` must gate every root loop (camera, shadow, water bed); hidden roots contribute no hit and no occlusion.
+- Related API: [`../brush/API.md`](../brush/API.md), [`../solid/API.md`](../solid/API.md), [`../water/API.md`](../water/API.md), [`../physics/API.md`](../physics/API.md), [`../../types/API.md`](../../types/API.md), [`../../../docs/raymarch-octree.tex`](../../../docs/raymarch-octree.tex), [`../../../docs/raymarch-displacement.md`](../../../docs/raymarch-displacement.md), [`../../../docs/qef_gpu.tex`](../../../docs/qef_gpu.tex).

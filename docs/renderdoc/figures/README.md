@@ -1,0 +1,21 @@
+# `docs/renderdoc/figures/`
+
+Figure images included by `renderdoc_analysis.tex`. They are either reconstructed frames from the capture, RenderDoc UI screenshots, or decoded debug views produced by the engine.
+
+## Contents
+
+| File / folder | Purpose |
+|---|---|
+| `capture_frame.png` | Analysed frame reconstructed from the capture's scene colour output, without the ImGui overlay. |
+| `presented_frame.png` | The same frame as presented, including the settings panel and frame-time HUD composited by ImGui. |
+| `renderdoc_ui_eventbrowser.png` | RenderDoc event browser screenshot showing the captured frame's event list. |
+| `coverage_mask.png` | Image-space water/coverage classification used for the lake-area estimate. |
+| `view_lod.png` | Decoded effective hit-cell size over the frame (coarse to fine). |
+| `view_iterations.png` | Decoded march iterations per pixel. |
+| `view_shadow_lod.png` | Decoded effective LoD of the shadow march. |
+| `view_shadow_visibility.png` | Decoded shadow-visibility/contact debug view. |
+| `supplementary/` | Additional capture reconstructions and debug views retained as evidence but not reproduced in the report (see `supplementary/README.md`). |
+
+## Notes
+
+The report includes these with `\includegraphics{figures/...}`; `view_*.png` files correspond to the engine's diagnostic debug views and are labelled `[D]` in captions, while capture reconstructions are labelled `[C]`. Higher-resolution duplicates of some frames also exist under `../data/`.

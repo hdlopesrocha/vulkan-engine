@@ -1,0 +1,111 @@
+# `server/` API
+
+Transport, chunk protocol, snapshot/mesh providers and the dependency-free JSON/base64 helpers that stream an octree scene and expose the agent control API.
+
+## Classes
+
+### `WebServer` (`WebServer.hpp`)
+POSIX HTTP/1.1 + WebSocket transport; reference-counted because detached client threads may outlive `stop()`.
+- Handler types: `using TextHandler = std::function<std::string(const std::string&)>`, `using RenderHandler = std::function<bool(const AgentRenderRequest&, AgentRenderResult&, std::string& error)>`.
+- `explicit WebServer(uint16_t port = 8080)`, `~WebServer()`
+- Copy construction/assignment deleted.
+- `void start()` — non-blocking; spawns accept and flusher threads.
+- `void stop()`
+- `uint16_t port() const`
+- `void setTextHandler(TextHandler fn)`, `void setRenderHandler(RenderHandler fn)` — install before `start()`.
+- `bool hasAgentApi() const`
+- `void broadcastText(const std::string& json)` — thread-safe; sends to every connected WS client.
+- `void pushUpsert(const chunkproto::ChunkRecord& rec)`, `void pushDelete(uint64_t id)` — thread-safe octree callbacks.
+- `void clearPendingStream()` — drops queued upserts/deletes for a tree being rebuilt.
+- `void setSnapshotProvider(std::function<std::vector<chunkproto::ChunkRecord>()> fn)`
+- `void setMetaProvider(std::function<std::vector<chunkproto::SceneMetaLayer>()> fn)`
+- `void setMeshProvider(std::function<bool(uint64_t, chunkproto::MeshData&)> fn)`
+- `bool loadTextureAsset(const std::string& rel, std::string& out, std::string& contentType)` — containment-checked read under the texture root.
+- `std::string listTexturesJson()`
+- `size_t clientCount() const`, `uint64_t upsertsSent() const`, `uint64_t deletesSent() const`, `uint64_t meshesSent() const`
+
+### `SceneServer` (`SceneServer.hpp`)
+Binds one `LocalScene` to a `WebServer`; safe to start/stop repeatedly and callable from any thread.
+- Nested `struct Counters` listed below.
+- `SceneServer(LocalScene& scene, uint16_t port = 8080, bool verbose = true)` — `scene` must outlive the server.
+- `~SceneServer()`; copy construction/assignment deleted.
+- `void start()` — wires providers; throws `std::runtime_error` when the port cannot be bound.
+- `void stop()`, `bool running() const`
+- `void setTextHandler(WebServer::TextHandler fn)`, `void setRenderHandler(WebServer::RenderHandler fn)`
+- `bool hasAgentApi() const`, `void broadcastText(const std::string& json)`
+- `uint16_t port() const`, `size_t clientCount() const`
+- `bool serves(const LocalScene& scene) const`
+- `void resetStream()` — waits for in-flight providers, resets the chunk-id registry and drops queued events; keeps the transport/agent API connected.
+- `void pushUpsert(const OctreeNodeData& nd, int layer)`, `void pushDelete(const OctreeNodeData& nd, int layer)` — layer 0 opaque, 1 transparent; no-op when stopped.
+- `Counters counters() const`
+- `ChunkIdRegistry& ids()`
+
+### `ChunkIdRegistry` (`ChunkIds.hpp`)
+Thread-safe registry mapping live octree nodes to opaque monotonic wire IDs.
+- `static constexpr uint64_t kInvalid = 0`
+- `uint64_t getOrAssign(OctreeNode* node)` — assigns a fresh ID once per live node; `0` for null.
+- `uint64_t remove(OctreeNode* node)` — retires the ID, returns it or `0`.
+- `void reset()` — clears all mappings; `nextId_` stays monotonic across rebuilds.
+- `OctreeNode* lookup(uint64_t id)`
+- `bool verify(uint64_t id, OctreeNode* ptr)` — true only when the mapping agrees in both directions.
+
+### `agentjson::Value` (`AgentApi.hpp`)
+Dependency-free JSON value tree.
+- Nested `enum class Type { Null, Bool, Number, String, Array, Object }`.
+- `Value() = default`; explicit constructors for `bool`, `double`, `int`, `unsigned`, `int64_t`, `uint64_t`, `float`, `const char*`, `std::string`.
+- `static Value array()`, `static Value object()`
+- `Type type() const`; `bool isNull()`, `isBool()`, `isNumber()`, `isString()`, `isArray()`, `isObject()`.
+- `bool asBool(bool fallback = false)`, `double asNumber(double fallback = 0.0)`, `const std::string& asString()` — typed fallbacks.
+- `const std::vector<Value>& items() const`, `std::vector<Value>& items()`
+- `const std::map<std::string, Value>& fields() const`, `std::map<std::string, Value>& fields()`
+- `const Value* find(std::string_view key) const`
+- `Value& operator[](const std::string& key)` — converts this value to an object if needed.
+- `void push(Value v)` — converts this value to an array if needed.
+- `std::string getString(std::string_view key, const std::string& fallback = {}) const`
+- `double getNumber(std::string_view key, double fallback = 0.0) const`
+- `int getInt(std::string_view key, int fallback = 0) const`
+- `bool getBool(std::string_view key, bool fallback = false) const`
+
+## Structs and enums
+
+| Type | Header | Fields / values | Notes |
+| --- | --- | --- | --- |
+| `AgentRenderRequest` | `WebServer.hpp` | `format="png"`, `includeUi=false`, `hasPosition`, `position[3]`, `hasOrientation`, `orientation[4]`, `hasTarget`, `target[3]`, `hasUp`, `up[3]`, `hasFov`, `fov=60`, `width=0`, `height=0` | One `GET /render` capture; zero size means native swapchain size. |
+| `AgentRenderResult` | `WebServer.hpp` | `bytes`, `contentType="image/png"`, `width`, `height` | Captured frame returned by the render handler. |
+| `SceneServer::Counters` | `SceneServer.hpp` | `uint64_t upserts`, `deletes` | Live stream counters. |
+| `chunkproto::ChunkRecord` | `ChunkRecord.hpp` | `id`, `minX/minY/minZ`, `size`, `level`, `lod`, `chunkLod`, `isLeaf`, `spaceType`, `layer`, `version`, `brushIndex`, `sdf[8]` | Packed 76-byte wire chunk; `lod`/`chunkLod` are `+1` shifted. |
+| `chunkproto::SceneMetaLayer` | `SceneMetaLayer.hpp` | `layer`, `rootMinX/Y/Z`, `rootLen`, `chunkSize`, `rootChunkLod`, `renderer`, `name` | Per-layer LoD rung/lattice metadata; `renderer` 0 Solid / 1 Water. |
+| `chunkproto::MeshData` | `MeshData.hpp` | `id`, `version`, `layer`, `positions`, `indices`, `brush` | May be empty; the server is SDF-only and sends no Cartesian vertices. |
+| `chunkproto` message constants | `ChunkProtocol.hpp` | `MSG_REQUEST_ALL=0x01`, `MSG_REQUEST_MESH=0x02`, `MSG_REQUEST_ALL_MESHES=0x03`, `MSG_SNAPSHOT_START=0x10`, `MSG_CHUNK_BATCH=0x11`, `MSG_DELETE_BATCH=0x12`, `MSG_SNAPSHOT_END=0x13`, `MSG_MESH_DATA=0x14`, `MSG_SCENE_META=0x15`, `MSG_MESH_BATCH=0x16` | Frame `bytes[0..3] == "CHK1"`, then the message type. |
+| `chunkproto` layer constants | `ChunkProtocol.hpp` | `LAYER_OPAQUE=0`, `LAYER_TRANSPARENT=1`, `CHUNK_RECORD_SIZE=76` | Layer indices used by records and metadata. |
+
+## Free functions
+
+- `std::vector<uint8_t> chunkproto::gzipCompress(const uint8_t* data, size_t len)` and `chunkproto::gzipCompress(const std::vector<uint8_t>& in)` — gzip wrapper.
+- `std::vector<uint8_t> chunkproto::gzipDecompress(const uint8_t* data, size_t len)` and `chunkproto::gzipDecompress(const std::vector<uint8_t>& in)`.
+- `std::vector<uint8_t> chunkproto::buildRequestAll()`
+- `std::vector<uint8_t> chunkproto::buildSnapshotStart(uint32_t total)`
+- `std::vector<uint8_t> chunkproto::buildSnapshotEnd()`
+- `std::vector<uint8_t> chunkproto::buildChunkBatch(const ChunkRecord* recs, size_t count)`
+- `std::vector<uint8_t> chunkproto::buildDeleteBatch(const uint64_t* ids, size_t count)`
+- `std::vector<uint8_t> chunkproto::buildSceneMeta(const SceneMetaLayer* layers, size_t count)`
+- `std::vector<uint8_t> chunkproto::buildMeshData(const MeshData& mesh)`
+- `std::vector<uint8_t> chunkproto::buildMeshBatch(const MeshData* meshes, size_t count)`
+- `void chunkproto::encodeRecord(const ChunkRecord& r, uint8_t* out76)`
+- `bool chunkproto::decodeRecord(const uint8_t* in, size_t avail, ChunkRecord& out)`
+- `chunkproto::ChunkRecord chunksnap::makeRecord(ChunkIdRegistry& ids, const OctreeNodeData& nd, uint8_t layer)`
+- `std::vector<chunkproto::ChunkRecord> chunksnap::collectAll(ChunkIdRegistry& ids, LocalScene& scene)` — thread-safe snapshot of every chunk-rung node in both layers.
+- `std::vector<chunkproto::SceneMetaLayer> chunksnap::collectMeta(LocalScene& scene)`
+- `bool chunkmesh::buildChunkMesh(ChunkIdRegistry& ids, LocalScene& scene, uint64_t id, chunkproto::MeshData& out)` — true when `id` names a live chunk; fills an empty vertex/index stream.
+- `agentjson::Value agentjson::parse(std::string_view text, std::string& error)`
+- `std::string agentjson::dump(const Value& value)` — compact, sorted object keys; non-finite numbers become null.
+- `std::string agentjson::base64Encode(const uint8_t* data, size_t size)` and `agentjson::base64Encode(const std::vector<uint8_t>& data)` — RFC 4648 without line breaks.
+
+## Contracts
+
+- Every WebSocket binary frame payload is a gzip blob. Client requests are `0x01` (all), `0x02 + u64 id` (one mesh) or `0x03` (all meshes); server frames are `CHK1` + type unless noted. All integers/floats are little-endian.
+- Chunk IDs are opaque, monotonic and session-scoped; `0` means invalid/unknown. Deleting a chunk retires its id so allocator reuse cannot alias a new chunk onto an old id.
+- Snapshot, meta and mesh providers must be thread-safe; they run on client threads. `SceneServer` guards provider lifetimes with `ProviderState`, so a provider that starts after `stop()` returns without touching the scene.
+- `WebServer` is held by `SceneServer` through `std::shared_ptr`; the transport outlives `stop()` long enough for detached client threads. JSON text handlers and render handlers may block and run on client threads, so the host must marshal scene access onto its render thread.
+- The server is SDF-only: `ChunkMesh` never tessellates on the host, and `MeshData` replies are empty for protocol compatibility. The viewer builds triangles on the GPU from chunk records.
+- Protocol endpoints and command schema: [../docs/agent-api.md](../docs/agent-api.md). Viewer: [web/README.md](web/README.md). Folder overview: [README.md](README.md).

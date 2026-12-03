@@ -1,0 +1,37 @@
+# `vulkan/renderer/post/` API
+
+Final scene composite: one fullscreen pass resolving solid color/depth,
+vegetation, SDF, debug, video and brush layers into the swapchain image.
+
+## Classes
+
+### `PostProcessRenderer` (`PostProcessRenderer.hpp`) — public `Renderer`
+
+Owns the composite pipeline, sampler, per-frame `WaterUBO`, descriptor
+sets/buffers and the per-slot descriptor write cache.
+
+- `PostProcessRenderer()` / `~PostProcessRenderer()`
+- `void init(VulkanApp* app)` — create sampler, pipeline and descriptors.
+- `void cleanup(VulkanApp* app) override`
+- `void render(VulkanApp* app, VkCommandBuffer cmd, VkImageView sceneColorView, VkImageView sceneDepthView, VkImageView waterColorView, VkImageView waterBodyView, VkImageView waterColumnView, VkImageView brushColorView, VkImageView brushDepthView, VkImageView waterGeomDepthView, VkImageView vegColorView, VkImageView vegDepthView, VkImageView sdfColorView, VkImageView sdfDepthView, VkImageView bboxColorView, VkImageView bboxDepthView, VkImageView fireColorView, VkImageView fireDepthView, VkImageView videoColorView, VkImageView videoDepthView, float brushAlpha, float brushMode, const glm::mat4& viewProj, const glm::mat4& invViewProj, const glm::vec3& viewPos, uint32_t frameIdx, VkImageView skyView = VK_NULL_HANDLE, bool waterBlurEnabled = true, bool vegetationScaled = false, VkBuffer windFieldBuffer = VK_NULL_HANDLE, float windTime = 0.0f, VkBuffer skyBuffer = VK_NULL_HANDLE, const glm::vec3& sunDirection = glm::vec3(0.0f, 1.0f, 0.0f), float dayFactor = 1.0f)` — composite every layer into the swapchain. `brushMode`: 0 = overlay, 2 = PAINT; `brushAlpha` is the overlay opacity. `waterBlurEnabled = false` skips water-body/column fetches; `vegetationScaled` selects the 2×2 closest-tap vegetation depth resolve.
+- `VkSampler getLinearSampler() const`
+- `void setRenderSize(uint32_t width, uint32_t height)` — target size used by the composite.
+
+## Structs and enums
+
+No structs or enums are declared in this folder. `WaterSettings` and
+`WaterUBO` are forward-declared and defined by
+[`../water/WaterRenderer.hpp`](../water/WaterRenderer.hpp) and
+`../../ubo/WaterUBO.hpp`.
+
+## Free functions
+
+None.
+
+## Contracts
+
+- **Composite contract** — the pass adds no tonemapping or bloom; it resolves and blends layers directly into the sRGB swapchain image, and it is the last scene pass before ImGui and the wind overlays.
+- **Depth layering** — vegetation and effect layers are depth-tested against the solid depth. Water is already opaque in the solid target, so the legacy water inputs collapse to a dummy view and the depth-guided water blur can be disabled.
+- **Video encoding** — video color stores material albedo in RGB and the encoded blend mode in A; the composite decodes it with `../../../shaders/includes/BlendModes.glsl`.
+- **Descriptors** — set data goes through a descriptor-buffer set when the device supports it, with a per-frame-slot write cache that skips unchanged writes; the classic path falls back to `vkUpdateDescriptorSets`. Per-frame UBO contents stream via mapped `memcpy` into the already-bound buffer.
+- **Related API** — [`../API.md`](../API.md), [`../brush/API.md`](../brush/API.md), [`../sdf/API.md`](../sdf/API.md), [`../vegetation/API.md`](../vegetation/API.md), [`../video/API.md`](../video/API.md); overview in [`README.md`](README.md).

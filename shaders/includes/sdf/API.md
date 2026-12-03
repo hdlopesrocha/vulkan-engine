@@ -1,0 +1,90 @@
+# `shaders/includes/sdf/` API
+
+Generic SDF framework: primitive/operation umbrellas, model transforms, deformation noise, material/volume shading and the procedural smoke-bomb domain.
+
+## Entry points / bindings
+
+No stage entry point. The umbrellas only include their subfolders:
+
+- `SdfPrimitives.glsl` → `primitives/Dispatcher.glsl`
+- `SdfOps.glsl` → `operations/Combine.glsl`, `operations/Repeat.glsl`, `operations/EulerMat.glsl`
+
+`SdfSmoke.glsl` declares the smoke state block (include exactly once per module; `SdfRenderer.frag` owns it):
+
+```glsl
+layout(std430, set = 1, binding = 8) readonly buffer SmokeBlock {
+    SmokeFragBullet smokeGpu;
+};
+```
+
+The generic SDF renderer's descriptor layout is declared by its own shaders: set 0 binding 0 camera `UniformObject`, set 1 bindings 0..5 scene SSBOs (instances, definitions, materials, containers, grid cells, grid indices), 6 params UBO, 7 scene depth, 8 smoke block, 9 water depth.
+
+## Functions
+
+### `SdfPrimitives.glsl`
+
+- `float sdfPrimitive(vec3 p, uint primType, vec4 p0, vec4 p1)` — dispatch over `SDF_PRIM_*`; unknown ids return `1e5` (empty space).
+
+### `SdfOps.glsl`
+
+- `float sdfCombine(float a, float b, uint op, float k)` — dispatch over `SDF_OP_*`; unknown ids default to union.
+
+### `SdfModel.glsl`
+
+- `SdfModel sdfModelFromInstance(SdfInstance inst)` — builds translation/rotation/scale from `position`, `rotation`, `scale`, `radiusScale`, `heightScale`.
+- `vec3 sdfModelToLocal(SdfModel m, vec3 wpos, out float outScale)` — world → local inverse TRS; `outScale` is the conservative min-axis local→world scale.
+- `vec3 sdfModelDirToLocal(SdfModel m, vec3 wdir)` — rotate a world direction into the local frame (no translation).
+
+### `SdfNoise.glsl`
+
+- `uint sdfHashU(uvec3 u)` / `uint sdfHashU4(uvec4 u)` — integer hashes.
+- `float sdfHash(vec3 p)` / `float sdfHash4(vec4 p)` — [0,1) noise hash.
+- `float sdfNoise(vec3 p)` / `float sdfNoise4(vec4 p)` — value noise in [0,1].
+- `float sdfFbmOct(vec3 p, int octaves)` / `float sdfFbmOct4(vec4 p, int octaves)` — normalized octave sums.
+- `float sdfFlameDeform(vec3 p, float t, float seed, float turbulence, float rise)` — flame domain deformation.
+- `float sdfFlameSpikes(vec3 q, float h, float seed, float freq, float amp)` — flame spike displacement.
+- `vec3 sdfMod289(vec3 x)` / `vec4 sdfMod289(vec4 x)` — simplex helper.
+- `vec4 sdfPermute(vec4 x)`, `vec4 sdfTaylorInvSqrt(vec4 r)` — simplex helpers.
+- `float sdfCnoise(vec3 P)` — classic 3D simplex-style `cnoise` field.
+
+### `SdfMaterial.glsl`
+
+- `float sdfUnpackSmoothK(SdfDefinition def)` — returns `def.smoothK`.
+- `vec3 sdfTemperatureColor(float t)` — black-body-ish ramp for `t` in [0,1].
+- `vec4 sdfEvaluateVolume(float sdfDist, float height01, float noiseVal, SdfMaterial mat, float temperature)` — returns `(emission.rgb, density)`.
+
+### `SdfSmoke.glsl`
+
+All points below are in the smoke instance's **local** frame; the module never transforms them.
+
+- `vec3 smokeWorldToLocal(vec3 w)` — inverse transform packed in `smokeGpu`.
+- `vec3 smokeDirToLocal(vec3 v)` — direction-only inverse transform, scaled like a point so ray parameters stay world distances.
+- `float smokeLoopT(float time, float loopDur)` — `mod(time, max(loopDur, 1e-3))`.
+- `float smokeShapeSDF(vec3 o, float r)` — cloud/sphere or cube shape at radius `r`.
+- `float smokeShapeBand()` — density rim band (0.18 cloud, 0.06 solid shapes).
+- `float smokeGrowthRadius(float shapeScale, float loopT, float growthDur)` — decelerating growth envelope.
+- `float smokeEndFade(float loopT, float loopDur)` — seamless end-of-loop fade.
+- `vec3 smokeDebugRamp(float v)` — blue→cyan→green→yellow→red debug ramp.
+- `float smokeBulletRadius(Bullet bl, float s, float traveled, float age, Smoke t)` — wake-aged carve radius at path distance `s`.
+- `SmokeBulletState smokeBulletState(Bullet bl, float time)` — per-bullet loop state.
+- `float smokeTunnelCore(vec3 p, Bullet bl, SmokeBulletState st, Smoke t, float time)` — motion-blurred [0,1] bore core with refill fade.
+- `vec3 smokeBulletSVF(vec3 p, float time, Smoke t, out float magOut)` — bullet drag velocity field; `magOut` is its magnitude.
+- `SmokeBulletFX smokeBulletFX(vec3 p, float time, Smoke t)` — cheap geometry-only bullet response (no noise).
+- `float smokeBaseDensity(vec3 o, float rNow, float shapeScale, vec3 windLocal, Smoke t, float time, float seed, float densityMul)` — layered base density.
+- `SmokeSample smokeSampleDensity(vec3 p, float rNow, float shapeScale, vec3 windLocal, Smoke t, float time, float seed, float densityMul)` — full per-sample evaluation with debug metrics.
+- `float smokeShadowDensity(vec3 p, float rNow, float shapeScale, vec3 windLocal, Smoke t, float time, float seed, float densityMul)` — density only, for the shadow march.
+- `vec3 smokeShade(vec3 p, vec3 viewDir, float rNow, float shapeScale, vec3 windLocal, Smoke t, SdfMaterial mat, float time, float seed, float densityMul, vec3 sunDir, vec3 sunColor, float densS, float heatS, out float outTrans)` — lit smoke radiance; `outTrans` is the sample transmittance.
+- `float smokeMarchSDF(vec3 q, SdfDefinition def, float time)` — marched smoke envelope SDF (growth applied).
+
+## Types
+
+No structs are declared here; the API consumes `SdfDefinition`, `SdfInstance`, `SdfMaterial`, `SdfModel`, `Bullet`, `Smoke`, `SmokeFragBullet`, `SmokeSample`, `SmokeBulletFX` and `SmokeBulletState` from [`../../types/`](../../types/API.md). `SDF_SMOKE_TAU` = 6.2831853 is the local constant.
+
+## Contracts
+
+- Every primitive follows `float sdfX(vec3 p, vec4 p0, vec4 p1)` and is evaluated in its own local frame; the evaluator applies `SdfModel` first. Parameter packing is documented in [`primitives/API.md`](primitives/API.md).
+- Include order: `SdfOps.glsl` before `SdfModel.glsl` (`sdfEulerMat`); `SdfNoise.glsl` before `SdfSmoke.glsl`; `SdfPrimitives.glsl` / `SdfOps.glsl` before any evaluator.
+- `SdfSmoke.glsl` requires the exact `SmokeBlock` layout and ownership (set 1 binding 8, declared once). Its functions read `smokeGpu` implicitly.
+- `SdfMaterial`/`SdfDefinition`/`SdfInstance` layouts are canonical std430 records with CPU twins; do not reorder fields.
+- Consumers: [`../../renderer/sdf/SdfRenderer.frag`](../../renderer/sdf/SdfRenderer.frag), [`../sky/Clouds.glsl`](../sky/Clouds.glsl), [`../brush/BrushSdf.glsl`](../brush/BrushSdf.glsl).
+- Related API: [`primitives/API.md`](primitives/API.md), [`operations/API.md`](operations/API.md), [`effects/API.md`](effects/API.md), [`../../types/API.md`](../../types/API.md), [`../noise/API.md`](../noise/API.md).

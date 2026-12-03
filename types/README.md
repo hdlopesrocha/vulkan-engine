@@ -1,0 +1,27 @@
+# `types/`
+
+Plain-data structs and enums shared across the application: settings, brush
+authoring records, material descriptions, texture sources and secondary-SDF
+ids. They carry no Vulkan, renderer or widget dependency.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File / folder | Purpose |
+| --- | --- |
+| `Settings.hpp` | Global runtime settings: shadow/reflection/refraction/GI gates, clouds, vegetation, grass mode, ray-marching, SDF march cost, droplets, LoD/tessellation, debug flags and camera planes; includes the wind sub-settings. |
+| `WaterSettings.hpp` | Per-layer water look: tint/absorption, refraction/IOR, depth fade, noise spectrum, reflection strength and SDF reflection/refraction gates. |
+| `WindParticlesSettings.hpp`, `WindRaymarchSettings.hpp` | Presentation settings for the wind-trail particles (count, trail life, color ramp, width, spawn band) and the wind isosurface raymarcher (target speed, distance, steps, opacity). |
+| `BrushEntry.hpp`, `BrushSdfTarget.hpp` | One editable SDF brush: primitive id, CSG mode, layer, transform, effect, sweep, secondary-SDF, opacity/HSV and SVG options; the target is a self-contained SDF description for two-shape interpolation. Includes the controller translation helper. |
+| `BrushImage.hpp`, `BrushMap.hpp`, `ImageType.hpp` | Which texture source a brush samples (base image, TextureMixer output or video slot) and the per-brush map uploaded to the GPU. |
+| `MaterialProperties.hpp`, `MaterialKind.hpp`, `MaterialBlendMode.hpp` | Per-material mapping/tessellation, normal conventions, roughness/specular/reflection controls; whether a material samples textures, video or water; and the Photoshop-style blend modes used by the video composite. |
+| `SecondarySdfOperation.hpp`, `SecondarySdfPattern.hpp` | How a GPU-only secondary SDF combines with the primary field (displace/union/intersection/subtraction), the pattern ids shared with `DisplacementField.glsl`, names and blend-target helpers. |
+| `GraphicsQuality.hpp`, `BootStage.hpp` | Maximum/Minimal quality preset selector and the staged application bring-up sequence. |
+
+## Notes
+
+- These are value types copied into commands and snapshots; the scene loader deliberately takes copies (for example `LoadOptions`) instead of reading live UI state.
+- `Settings` is written as a raw struct into `.scene` bundles by `LocalScene::save`/`load`; changing its layout changes the saved-scene format, so the bundle header carries a settings-present flag and a format version.
+- `SecondarySdfPattern.hpp` ids and names must stay in sync with `shaders/includes/octree/DisplacementField.glsl`.
+- `MaterialProperties` reuses `TextureType` from `math/TextureType.hpp`; material mapping modes and the per-vertex painter enum intentionally share values.

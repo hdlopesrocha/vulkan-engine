@@ -1,0 +1,109 @@
+# `shaders/includes/` API
+
+Shared GLSL binding declarations and helper library used by the renderer and compute entry-point families.
+
+## Entry points / bindings
+
+None of these files is a stage entry point; they are included by entry-point shaders. Bindings declared here:
+
+| File | Binding | Declaration |
+|------|---------|-------------|
+| `SceneBindings.glsl` | set 0 binding 0 | `layout(std140) uniform SolidParamsBlock { UniformObject ubo; }` |
+| `SceneBindings.glsl` | set 0 binding 5 | `layout(std430) readonly buffer Materials { Material materials[]; }` |
+| `SceneBindings.glsl` | set 0 binding 6 | `layout(std140) uniform SkyUBOBlock { SkyUniform sky; }` |
+| `SceneBindings.glsl` | set 0 binding 7 | `layout(std430) readonly buffer WaterParamsBlock { WaterParams waterParams[]; }` |
+| `SceneBindings.glsl` | set 0 binding 10 | `layout(std140) uniform WaterRenderBlock { WaterRenderUBO waterRenderUBO; }` |
+| `BrushMap.glsl` (via `SceneBindings.glsl`) | set 0 binding 28 | `layout(std430) readonly buffer BrushMapBuffer { uvec2 brushMap[]; }` |
+| `Textures.glsl` | set 0 bindings 1, 2, 3, 12, 13 | `sampler2DArray albedoArray`, `normalArray`, `heightArray`, `roughnessArray`, `aoArray` |
+
+Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.glsl`, `Common.glsl`) declare no bindings.
+
+## Functions
+
+### Scene bindings
+
+- `MaterialNamed materialNamed(Material m)` — decodes the packed `Material` into the named view.
+- `WaterParamsNamed waterParamsNamed(WaterParams p)` — decodes the packed `WaterParams` into the named view.
+
+### Brush map
+
+- `int brushLayer(in int brush)` — texture-array layer for a brush; a Video brush falls back to layer 0.
+- `bool brushIsVideo(in int brush)` — true when the brush samples a decoded video clip.
+- `int brushVideoSlot(in int brush)` — video slot for a Video brush (0 otherwise).
+
+### Height / surface helpers (`Common.glsl`)
+
+- `float sampleHeight(vec2 texCoords, int brushIndex)` — height sample with the material's invert flags applied, clamped to [0,1].
+- `float sampleHeightLod(vec2 texCoords, int brushIndex, float lod)` — explicit-LOD twin for divergent loops.
+- `vec3 computeTriplanarWeights(vec3 normal)` — threshold/exponent blend weights from the global `ubo` settings.
+- `float sampleHeightTriplanarW(vec3 worldPos, vec3 normal, vec3 w, int brushIndex, vec2 scale)` — triplanar height blend with precomputed weights.
+- `float sampleHeightTriplanar(vec3 worldPos, vec3 normal, int brushIndex, vec2 scale)` — convenience wrapper that computes the weights.
+- `float sampleHeightTriplanarWLod(vec3 worldPos, vec3 normal, vec3 w, int brushIndex, vec2 scale, float lod)` — explicit-LOD twin of `sampleHeightTriplanarW`.
+- `vec3 proceduralSkyGradient(vec3 dir, vec3 horizon, vec3 zenith, float exponent)` — horizon/zenith gradient used as the reflection/refraction fallback.
+
+### Texture mapping (`TextureMapping.glsl`)
+
+- `bool mappingUsesTriplanar(in int mode)` — true for the triplanar mapping id.
+- `vec2 textureMappingUV(in int axis, in vec3 pos, in vec3 geomN, in vec2 scale)` — world-space projection UV for X/Y/Z.
+- `vec2 textureMappingAngularUV(in MaterialNamed m, in vec3 pos)` — spherical UV around `m.mappingOrigin`.
+- `vec3 computeMappingTriplanarWeights(in vec3 geomN, in float threshold, in float exponent)` — parameterized weights (no UBO dependency).
+- `vec2 dominantMappingUV(in vec3 weights, in vec2 uvX, in vec2 uvY, in vec2 uvZ)` — UV of the largest-weight projection.
+- `void computeMaterialUVs(in int mode, in int brushIndex, in vec3 pos, in vec3 geomN, in vec2 fragUV, in float threshold, in float exponent, out vec2 uvX, out vec2 uvY, out vec2 uvZ, out vec3 weights)` — per-corner UVs/weights for one vertex's mapping mode.
+
+### Blend modes (`BlendModes.glsl`)
+
+`vec3 blendNormal`, `blendDarken`, `blendMultiply`, `blendColorBurn`, `blendLinearBurn`, `blendDarkerColor`, `blendLighten`, `blendScreen`, `blendColorDodge`, `blendLighterColor`, `blendOverlay`, `blendDifference`, `blendExclusion`, `blendSubtract`, `blendDivide`, `blendHue`, `blendSaturation`, `blendColor`, `blendLuminosity` — all `(vec3 base, vec3 blend)`, returning a non-premultiplied colour in [0,1].
+
+HSL helpers:
+
+- `float lum(vec3 c)` — relative luminance with weights `(0.3, 0.59, 0.11)`.
+- `vec3 clipColor(vec3 c)` — clamp to [0,1] preserving luminance.
+- `vec3 setLum(vec3 c, float l)` — replace luminance, keep hue/saturation.
+- `float sat(vec3 c)` — HSL saturation.
+- `vec3 setSat(vec3 c, float s)` — replace HSL saturation.
+- `vec3 blendModeColor(int mode, vec3 base, vec3 blend)` — dispatcher over ids 0..18; default is Normal.
+
+### HSV (`Hsv.glsl`)
+
+- `vec3 hsvToRgb(vec3 hsv)` — H in [0,360], S/V in [0,1].
+- `vec3 rgbToHsv(vec3 rgb)` — inverse; H in [0,360], S/V in [0,1].
+
+## Types
+
+### Constants (`Locations.glsl`)
+
+| Group | Names |
+|-------|-------|
+| Vertex attributes | `ATTR_POS 0`, `ATTR_COLOR 1`, `ATTR_UV 2`, `ATTR_NORMAL 3`, `ATTR_BRUSH_INDEX 4`, `ATTR_INSTANCE 5`, `ATTR_HSV 6`, `ATTR_VEG_AUX 7`, `ATTR_VEG_NORMAL 8`, `ATTR_TEXTURE_TYPE 9` |
+| Fragment outputs | `FRAG_OUT_COLOR 0`, `FRAG_OUT_NORMAL 1`, `FRAG_OUT_DEPTH 2`, `FRAG_OUT_WATER_BODY 1`, `FRAG_OUT_WATER_COLUMN 2` |
+| Varyings | `VARY_SHARPNORMAL 6`, `VARY_UV 7`, `VARY_NORMAL 8`, `VARY_POSWORLD 9`, `VARY_BRUSHPATCH 10`, `VARY_POSLIGHT 11`, `VARY_PLANE_NORMAL 12`, `VARY_WATERDEPTH 12`, `VARY_SHOREDIR 13`, `VARY_FACE_NORMAL 13`, `VARY_ROTFRAC 14`, `VARY_LOCALNORMAL 15`, `VARY_TEXWEIGHTS 16`, `VARY_POSCLIP 17`, `VARY_DEBUG 18`, `VARY_TANGENTWS 19`, `VARY_LOCALPOS 20`, `VARY_SDF 21`, `VARY_BASEPOS 21`, `VARY_COLOR 22`, `VARY_HSV 23`, `VARY_TEXTURETYPE 24`, `VARY_WAVEDIR 25`, `VARY_WINDWAVE 26` |
+
+### Debug view ids (`DebugModes.glsl`)
+
+`const int` values, mirroring `vulkan/includes/debug/DebugModes.hpp`:
+
+- 0..9: `DEBUG_MODE_NONE`, `SHADING_NORMAL`, `GEOMETRIC_NORMAL`, `FACE_NORMAL`, `ALBEDO`, `NORMAL_MAP`, `HEIGHT_MAP`, `ROUGHNESS`, `AMBIENT_OCCLUSION`, `TRIPLANAR_WEIGHTS`
+- 10..19: `MATERIAL_INDEX`, `UV`, `N_DOT_L`, `LIGHT_VECTOR`, `SHADOW`, `REFLECTION_COLOR`, `REFLECTION_VECTOR`, `FRESNEL`, `TESS_HEAT`, `SKY_REFLECTION`
+- 20..29: `REFRACTION_COLOR`, `WATER_NOISE`, `DISPLACEMENT`, `THICKNESS`, `ABSORPTION`, `CAUSTICS`, `DEPTH_SOURCE`, `WATER_COMPOSE`, `WATER_COLOR`, `WATER_DEPTH_SOURCES`
+- 30..39: `SCENE_DEPTH`, `REFLECTION_SOURCE`, `WATER_SLOPE`, `WATER_CONTACT`, `WATER_SWELL`, `WATER_FOAM_MASK`, `WATER_SPECULAR_NOISE`, `SHORE_DIRECTION`, `WATER_GERSTNER`, `VEGETATION_LOD`
+- 40..49: `CLOUD_SDF`, `CLOUD_BASE_DENSITY`, `CLOUD_COVERAGE`, `CLOUD_WARP`, `CLOUD_EROSION`, `CLOUD_FINAL_DENSITY`, `CLOUD_LIGHTING`, `CLOUD_SHADOWS`, `CLOUD_STEPS`, `CLOUD_SKIP`
+- 50..58: `OCTREE_SDF_RAYMARCH`, `ORIGINAL_SDF_SURFACE`, `DISPLACEMENT_MAGNITUDE`, `DISPLACEMENT_BOUNDS`, `DISPLACED_NORMALS`, `DISPLACEMENT_ITERATIONS`, `DISPLACEMENT_STEP`, `DISPLACEMENT_RESIDUAL`, `DISPLACEMENT_SHADOW`
+- 59..63: `PRIMARY_LOD`, `SHADOW_LOD`, `SHADOW_VISIBILITY`, `SHADOW_DISTANCE`, `SHADOW_LOD_MISSING`
+
+### Blend / mapping / image ids
+
+| Type | Values | Contract |
+|------|--------|----------|
+| `MaterialBlendMode` indices | 0 Normal, 1 Darken, 2 Multiply, 3 ColorBurn, 4 LinearBurn, 5 DarkerColor, 6 Lighten, 7 Screen, 8 ColorDodge, 9 LighterColor, 10 Overlay, 11 Difference, 12 Exclusion, 13 Subtract, 14 Divide, 15 Hue, 16 Saturation, 17 Color, 18 Luminosity | Mirrors `types/MaterialProperties.hpp`. |
+| `IMAGE_TYPE_*` | `IMAGE_TYPE_IMAGE 0u`, `IMAGE_TYPE_TEXTURE_MIXER 1u`, `IMAGE_TYPE_VIDEO 2u` | `brushMap[].x`; `types/ImageType.hpp`. |
+| `TEXTURE_MAPPING_*` | `TRIPLANAR 0`, `PROJECTION_X 1`, `PROJECTION_Y 2`, `PROJECTION_Z 3`, `ANGULAR 4`, `CUSTOM 5` | Per-vertex `Vertex::textureType`; `math/TextureType.hpp`. |
+| `TEXTURE_AXIS_*` | `X 0`, `Y 1`, `Z 2` | Argument to `textureMappingUV()`. |
+
+## Contracts
+
+- `SceneBindings.glsl` and `Common.glsl` have **no include guard**: include each exactly once per module. `Textures.glsl`, `DebugModes.glsl` and `Hsv.glsl` are likewise unguarded declaration-only headers. `SceneBindings.glsl` pulls the canonical UBO/SSBO types and the named-view decoders; include it before any file that reads `materials[]`, `waterParams[]`, `ubo` or `sky`.
+- `Locations.glsl` must precede stage interface declarations; its values mirror the C++ pipeline layouts and attachment order. Geometry-stage varyings must stay at locations ≤ 15.
+- `TextureMapping.glsl` requires `materials[]` / `materialNamed()` in scope. `Common.glsl` requires `ubo`, `materials[]`, `materialNamed()`, `heightArray` and `brushLayer()`.
+- The decoders read the packed bytes only in `materialNamed()` / `waterParamsNamed()`; do not add a second spelling of the component letters elsewhere.
+- `DebugModes.glsl`, `Locations.glsl`, the blend-mode indices and the mapping ids are GLSL halves of C++ enums. Keep both sides identical.
+- Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`brush/API.md`](brush/API.md), [`noise/API.md`](noise/API.md), [`octree/API.md`](octree/API.md), [`physics/API.md`](physics/API.md), [`sdf/API.md`](sdf/API.md), [`sky/API.md`](sky/API.md), [`solid/API.md`](solid/API.md), [`vegetation/API.md`](vegetation/API.md), [`water/API.md`](water/API.md), [`wind/API.md`](wind/API.md).

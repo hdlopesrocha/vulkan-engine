@@ -1,0 +1,30 @@
+# `space/`
+
+The octree world representation and its CPU build machinery. `Octree` stores one
+SDF sample per node corner, subdivides only where a shape crosses a cell, and
+publishes chunk metadata; the runtime triangle stream is produced later on the
+GPU from these nodes.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File / folder | Purpose |
+| --- | --- |
+| `Octree.hpp` / `Octree.cpp` | Root `BoundingCube` plus `chunkSize`: `expand` grows the root around a shape, `apply`/`shape` run the recursive brush/SDF build, `intersect`/`getSdfAt` query the field, `heightRootToChunk` maps LoD levels to chunks. Owns the allocator, thread pool and `treeMutex`. |
+| `OctreeNode.*`, `ChildBlock.*`, `OctreeAllocator.*`, `Allocator.*` | Node record (8 SDF corners, brush/HSV/texture data, stored `lod`/`chunkLod`, type bits, children block) and the pooled block allocator that recycles nodes by index. |
+| `OctreeNodeFrame.*`, `OctreeNodeData.*`, `NodeOperationResult.hpp`, `SpaceType.hpp`, `BrushTally.hpp`, `SimplificationResult.hpp` | Per-recursion frame, traversal result, Empty/Surface/Solid classification, and the material aggregation results used when children collapse into a parent. |
+| `ShapeArgs.hpp`, `ShapeSdfCache.hpp`, `OctreeThreadContext.hpp` | Inputs of one apply, the per-thread generation-tagged cache for lattice SDF values and heightfield columns, and the reusable thread-local context that owns it. |
+| `Simplifier.*` | Decides whether eight children can collapse into their parent by re-interpolating the coarse field; tallies the parent's inherited brush/HSV/mapping. |
+| `OctreeTriangleTessellator.*`, `EdgeCell.hpp`, `EdgeSpan.hpp`, `CellVertex.hpp`, `OctreeNodeTriangleHandler.hpp`, `Tesselator.*` | CPU adaptive Surface Nets topology walk: edge spans, LOD-aware cell lookup, triangle emission and the `Geometry` collector. Reference/offline path only (Blender export). |
+| `IteratorHandler.*`, `ThreadPool.*`, `SmallFunction.hpp`, `OctreeSharedLock.hpp`, `UniqueChangeCollector.hpp` | Multithreaded traversal, cooperative fork-join thread pool, small-buffer task wrapper, recursive-read lock guard and deduplicated add/delete event collection. |
+| `OctreeFile.*`, `OctreeNodeFile.*`, `OctreeNodeSerialized.hpp`, `OctreeSerialized.hpp` | Binary tree serialization: whole-tree streams plus per-node/chunk files, with a packed node record for disk. |
+| `Model3DVersion.hpp` | Small `(meshId, version)` pair used to track a renderer mesh against its source node revision. |
+
+## Notes
+
+- Runtime chunk vertices are written by `shaders/computation/octree/OctreeTriangles.comp` through `services/OctreeTopologyCompute`; the CPU walker never runs per frame.
+- `treeMutex` is shared for traversal and exclusive for `apply`. `OctreeSharedLock` only takes the shared lock at the outermost nesting depth because `std::shared_mutex` is not recursive.
+- Workers must use their own `OctreeThreadContext`; the shape cache is generation-tagged so a new apply invalidates it without clearing storage.
+- Node addresses are recycled, so change collectors key on address and replace entries rather than comparing node versions.
+- See `docs/octree.tex`, `docs/gpu_octree_meshing.tex` and `docs/blender_export.md`.

@@ -1,0 +1,98 @@
+# `shaders/includes/brush/` API
+
+GPU mirror of the CPU brush stack: a brush UBO plus primitive, effect and sweep evaluation functions.
+
+## Entry points / bindings
+
+No stage entry point. Declares the brush block:
+
+```glsl
+layout(std140, set = 1, binding = 0) uniform BrushSdfBlock {
+    vec4  xTranslate;      // xyz = world translation
+    vec4  xScale;          // xyz = primitive scale
+    vec4  xRotation;       // quaternion xyzw
+    vec4  xParams0;
+    vec4  xParams1;
+    vec4  xEffect0;        // amplitude, frequency, threshold, cellSize
+    vec4  xEffect1;        // brightness, contrast, unused, unused
+    vec4  xSweepStart;     // xyz = previous world translation
+    vec4  xBounds;         // xyz = world bounding-sphere center, w = radius
+    uvec4 xFlags;          // x = sdfType, y = effectType+1 (0 = off), z = material, w = sweep
+    vec4  xHsv;            // xyz = paint tint HSV
+    vec4  xViewport;       // xy = target size in pixels
+    vec4  xInterp;         // x = factor, y = enabled
+    vec4  xTargetTranslate;
+    vec4  xTargetScale;
+    vec4  xTargetRotation; // quaternion xyzw
+    vec4  xTargetParams0;
+    vec4  xTargetParams1;
+    vec4  xTargetSweepStart;
+    uvec4 xTargetFlags;    // x = sdfType, w = sweepMode
+    vec4  xBevel;          // x = current tetra bevel, y = target tetra bevel
+} brush;
+```
+
+Include order: `BrushSdf.glsl` pulls `../noise/Perlin.glsl`, `../sdf/SdfNoise.glsl` and `../sdf/effects/Effects.glsl` itself. It requires no other include.
+
+## Functions
+
+### Transform helpers
+
+- `vec3 brushRotate(vec3 v, vec4 q)` — rotate by a quaternion `(xyz, w)`.
+- `vec3 brushRotateInv(vec3 v, vec4 q)` — inverse rotation (conjugate).
+- `vec3 brushModelVertex(vec3 local, vec3 xlate, vec3 s, vec4 rot)` — local unit vertex → world: `xlate + brushRotate(local * s, rot)`.
+
+### Primitive distance functions
+
+- `float brushSdBox(vec3 p, vec3 halfExtents)` — box SDF.
+- `float brushSdCapsule(vec3 p, vec3 a, vec3 b, float r)` — capsule between two points.
+- `float brushSdTaperedCapsule(vec3 p, vec3 a, vec3 b, float r1, float r2)` — capsule with different end radii.
+- `float brushSdTorus(vec3 p, vec2 t)` — torus around Y; `t = (major, minor)`.
+- `float brushSdCylinder(vec3 p, float r, float h)` — Y-aligned capped cylinder; `h` is the half height.
+- `float brushSdTaperedCylinder(vec3 p, float r1, float r2, float h)` — capped tapered cylinder.
+- `float brushSdOctahedron(vec3 p, float s)` — regular octahedron of circumradius `s`.
+- `float brushSdConeUnit(vec3 p)` — CPU `SDF::cone`: unit cone, apex at origin, base radius = height = 1.
+- `float brushSdSegment(vec3 p, vec3 a, vec3 b)` — distance to a line segment.
+- `float brushSdTriangle(vec3 p, vec3 a, vec3 b, vec3 c)` — distance to a triangle; degenerates to its edges.
+- `bool brushFaceInside(vec3 p, vec3 a, vec3 b, vec3 c, vec3 geoCenter)` — inside test against a face plane, normal flipped toward the convex centroid.
+- `float brushSdPyramidWorld(vec3 p, vec3 xlate, vec3 s, vec4 rot)` — exact world-space pyramid SDF (non-uniform scale included).
+- `float brushSdTetrahedronWorld(vec3 p, vec3 xlate, vec3 s, vec4 rot, float bevel)` — exact face-plane tetrahedron with an optional edge bevel; `bevel` is clamped to half the inradius.
+
+### Dispatch and sweep
+
+- `float brushPrimitiveAt(vec3 p, vec3 xlate, vec3 scale, vec4 rot, uint type, vec4 params0, vec4 params1, float bevel)` — evaluates one `xFlags.x` primitive in its own frame.
+- `float brushRawDistanceShape(vec3 p, vec3 translate, vec3 sweepStart, vec3 scale, vec4 rot, uint type, vec4 params0, vec4 params1, bool sweep, float bevel)` — primitive field with the CPU sweep trail resolved.
+- `float brushRawDistance(vec3 p)` — `brushRawDistanceShape()` using the source brush entry.
+- `float brushTargetRawDistance(vec3 p)` — target operand for two-SDF interpolation.
+- `float brushRawDistanceMixed(vec3 p)` — source field, or `mix(source, target, clamp(xInterp.x, 0, 1))` when `xInterp.y >= 0.5`.
+- `float brushDistance(vec3 p)` — world-space brush field with the effect stack and its conservative Lipschitz divisor applied.
+- `bool brushInsideBounds(vec3 p)` — bounding-sphere early-out; false when `xBounds.w <= 0`.
+
+## Types
+
+`BrushSdfBlock` is the only block; its fields are listed above. `xFlags.x` / `xTargetFlags.x` select the primitive:
+
+| `sdfType` | Primitive |
+|-----------|-----------|
+| 0 | Sphere (scale = radii) |
+| 1 | Box (scale = half extents) |
+| 2 | Capsule |
+| 3 | Octahedron |
+| 4 | Pyramid (exact world space) |
+| 5 | Torus |
+| 6 | Cone |
+| 7 | Cylinder |
+| 8 | Tapered cylinder |
+| 9 | Tapered capsule (fallback arm) |
+| 10 | SVG extrusion (CPU-only; preview uses the tapered-capsule fallback) |
+| 11 | Tetrahedron |
+
+`xFlags.y` effect ids: 0 off, 1 PerlinDistort, 2 PerlinCarve, 3 SineDistort, 4+ VoronoiCarve.
+
+## Contracts
+
+- Layout must stay identical to `vulkan/ubo/BrushSdfUBO.hpp` (std140, 21 × 16 B); the field comments are the offset contract.
+- The field mirrors `sdf/primitives/*DistanceFunction`, `sdf/effects/*DistanceEffect` and `SweepSignedDistanceFunction`, with documented approximations: Perlin effects use `Perlin.glsl` instead of `stb_perlin`, Voronoi cell offsets use `sdfHashU`, and SVG extrusion is not representable on the GPU.
+- Sweep parity holds only for uniform scale; the start/end transforms share scale and rotation.
+- Effects return a domain warp or a distance offset; the Lipschitz divisor is applied here, not by the effect.
+- Consumers: [`../../renderer/brush/BrushSdf.frag`](../../renderer/brush/BrushSdf.frag) and [`../octree/RaymarchPrelude.glsl`](../octree/RaymarchPrelude.glsl). Related API: [`../sdf/effects/API.md`](../sdf/effects/API.md), [`../octree/API.md`](../octree/API.md), [`../../ubo/API.md`](../../ubo/API.md).

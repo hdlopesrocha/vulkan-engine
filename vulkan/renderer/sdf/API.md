@@ -1,0 +1,91 @@
+# `vulkan/renderer/sdf/` API
+
+Generic GPU-driven SDF renderer: one proxy-cube instanced draw per container,
+with per-frame slot buffers, offscreen targets and lava/smoke effect state.
+
+## Classes
+
+### `SdfRenderer` (`SdfRenderer.hpp`) — public `Renderer`
+
+Owns the proxy-cube pipelines (generic + surface variant), per-frame slot
+buffers/descriptor sets, profile counters, lava/smoke scene state and the
+offscreen color/depth targets.
+
+- `enum class RenderMode : uint32_t { Surface = 0, Volume = 1, Emissive = 2, Transparent = 3 }`
+- `SdfRenderer()` / `~SdfRenderer() override`
+- `void init(VulkanApp* app)`
+- `void cleanup(VulkanApp* app) override`
+- `static constexpr uint32_t SDF_FRAMES = VulkanApp::MAX_FRAMES_IN_FLIGHT`
+- `void createRenderTargets(VulkanApp* app, uint32_t width, uint32_t height)` / `void destroyRenderTargets(VulkanApp* app)`
+- `VkImageView getSdfColorView(uint32_t frameIndex) const` / `VkImageView getSdfDepthView(uint32_t frameIndex) const`
+- `VkImage getSdfColorImage(uint32_t frameIndex) const` / `VkImage getSdfDepthImage(uint32_t frameIndex) const`
+- `VkImageLayout getSdfColorLayout(uint32_t frameIndex) const` / `VkImageLayout getSdfDepthLayout(uint32_t frameIndex) const`
+- `void setSdfColorLayout(uint32_t frameIndex, VkImageLayout l)` / `void setSdfDepthLayout(uint32_t frameIndex, VkImageLayout l)`
+- `const sdf_gpu::SdfScene& exportScene() const` — read-only CPU mirror of the merged effect scene for exporters; render-thread use.
+- `static constexpr size_t kMaxLavaPerChunk = 12` / `kMaxLavaAnchors = 2048`
+- `void ingestLavaAnchors(uintptr_t nid, std::span<const LavaAnchor> anchors)` — replace one chunk's flame anchors from its brush-4 surface SDFs; an empty span removes them. `LavaAnchor` is defined in `../../LavaAnchor.hpp`.
+- `void removeLavaChunk(uintptr_t nid)` / `void clearLava()`
+- `bool rebuildLavaIfDirty()` — rebuild the fire scene from collected anchors, coalescing per-chunk ingests into at most one flatten per frame; returns true when a rebuild was staged.
+- `void setLavaDensity(float d)` — flames per m² at ingest (default 1 per 10000 m²); applies to newly streamed chunks.
+- `void setLavaScale(float s)`
+- `void setLavaSpikiness(float s)` / `void setLavaTipRadius(float r)` / `void setLavaBaseRadius(float r)` / `void setLavaHeight(float h)` / `void setLavaSpikeFreq(float f)` / `void setLavaFlameDensity(float d)` — flame shape/taper/density; applied at the next scene rebuild.
+- `void setRaycastPixelSize(int px)` — one SDF ray per N×N screen-pixel block (1 = full resolution); streams through the params UBO.
+- `void setRayMarchingEnabled(bool on)` — master gate; when off the pass clears its targets without drawing. Atomic, safe across frame and async tasks.
+- `void setOcclusionViewProj(const glm::mat4& vp)` — latest view-projection for the CPU screen-overlap gate on the solid-depth preload copy.
+- `void ensureSmokeScene()` — (re)build the static smoke scene; the caller holds the scene lock and then refreshes the merged scene.
+- `void setSmokeEnabled(bool e)`
+- `void setSmokePosition(const glm::vec3& p)` / `void setSmokeScale(float r)`
+- `void setSmokeGrowthDuration(float s)` / `void setSmokeLoopDuration(float s)` / `void setSmokeDissipation(float d)`
+- `void setSmokeNoiseScale(float s)` / `void setSmokeNoiseStrength(float s)` / `void setSmokeNoiseWarp(float s)`
+- `void setSmokeWind(float speed, float angleDeg)`
+- `void setSmokeDensityScale(float s)` / `void setSmokeDensity(float d)` / `void setSmokeAbsorption(float a)` / `void setSmokeScattering(float s)`
+- `void setSmokeTunnel(float strength, float falloff)`
+- `void setSmokeWake(float strength, float radius, float expansion, float length, float dissipation)`
+- `void setSmokeShock(float radius, float strength, float rippleAmp, float rippleFreq)`
+- `void setSmokeTurbulence(float scale, float strength, float speed)`
+- `void setSmokeShadow(int samples, float strength)` / `void setSmokeHeatStrength(float strength)`
+- `void setSmokeColor(const glm::vec3& rgb)` — smoke tint; streams through the smoke SSBO, no scene rebuild.
+- `void setSmokeShape(int shape)` — 0 = cloud, 1 = sphere, 2 = cube; streams through the smoke SSBO.
+- `void setSmokeRotation(float yawDeg, float pitchDeg, float rollDeg)`
+- `void setBulletDefaults(float radiusStart, float radiusEnd, float speed, float length, float angleDeg, float loopDuration)`
+- `void setAutoFire(bool on)`
+- `void setBulletGold(const glm::vec3& deep, const glm::vec3& bright, float specPower, float specStrength, float fresnelBoost, float warmFloor, float patternScale, float normalDistort)`
+- `void fireBullet(float angleDeg)` / `void clearBullets()` / `uint32_t bulletSlotsUsed() const`
+- `void setSmokeDebug(uint32_t v)` — smoke debug view (upper nibble of debug flags); fire views are preserved.
+- `void updateParams(float timeSec, uint32_t frameIndex)` — fill and stream this frame's `SdfParamsUBO`.
+- `void setFrame(uint32_t frame)` — set the unmodded frame index and the slot as `frame % SDF_FRAMES`.
+- `void refreshFrameBindings(uint32_t frameIdx)` — rewrite the per-slot depth bindings (bindings 7/9) before any command buffer binds the SDF set for that frame.
+- `void setRenderMode(RenderMode mode)` / `void setDebugFlags(uint32_t flags)`
+- `void setMaxSteps(int steps)` / `void setSmokeSamples(int n)` — march-tier setters; dedupe unchanged values and mark all param slots dirty.
+- `void setSceneDepth(VkImageView view, VkImageLayout layout, VkImage image = VK_NULL_HANDLE, uint32_t width = 0, uint32_t height = 0)` — external solid depth for occlusion and for the depth preload copy; descriptors refresh only when the view changes.
+- `void setWaterDepth(VkImageView view, VkImageLayout layout, bool enabled)` — rasterized water-surface depth for the march exit clamp; `enabled` must be false when no valid water geometry depth exists this frame.
+- `void prepareCull(VkCommandBuffer cmd)` — upload pending slot data and record the Sync2 host/transfer→shader barriers; outside a render pass, before `render()`.
+- `float getTime() const` — global SDF clock (last `updateParams` time).
+- `void render(VulkanApp* app, VkCommandBuffer& cmd, VkDescriptorSet mainDescriptorSet, uint32_t frameIdx, bool enabled = true)` — proxy-cube instanced draw to this frame's offscreen targets; leaves them `SHADER_READ_ONLY_OPTIMAL` for the composite.
+- `const SdfStats& getStats() const` / `uint32_t getContainerCount() const`
+- `void readProfile(uint32_t frameIdx)` — copy the slot's last completed GPU counters into the snapshot returned by `getStats()`; frame-thread call.
+- `void setProfileCounters(bool on)` / `bool profileCountersSupported() const` — shader counter gate; unsupported when the device lacks fragment stores/atomics.
+- `SdfEffectConfig& config()` / `const SdfEffectConfig& config() const` — shared effect tuning used by the renderer and widgets.
+
+## Structs and enums
+
+| Type | Header | Fields / values | Notes |
+|---|---|---|---|
+| `SdfRenderer::RenderMode` | `SdfRenderer.hpp` | `Surface = 0`, `Volume = 1`, `Emissive = 2`, `Transparent = 3` | All modes share traversal; only shading changes. Surface/Transparent prefer the surface pipeline variant. |
+| `SdfFrameSlot` | `SdfRendererTypes.hpp` | Staging `instance`, `definition`, `material`, `container`, `gridCell`, `gridIndex`; device-local `gpuInstance`, `gpuDefinition`, `gpuMaterial`, `gpuContainer`, `gpuGridCell`, `gpuGridIndex`; `params`, `smoke`; `instanceCap`, `definitionCap`, `materialCap`, `containerCap`, `gridCellCap`, `gridIndexCap` | One slot per frame in flight; every buffer a draw reads is slot-local. Staging buffers are `TRANSFER_SRC`, `gpu*` twins are `TRANSFER_DST | STORAGE`, `params`/`smoke` stay host-visible. |
+
+## Free functions
+
+None. GPU-layout structs (`SdfScene`, `SdfDefinition`, `SdfInstance`,
+`SdfMaterial`, `SdfContainer`, `SdfGridCell`, `SdfParamsUBO`,
+`SmokeFragBullet`, `SdfStats`, `SdfEffectConfig`) live under `sdf/types/` and
+`vulkan/ubo/`; their GLSL twins live under `shaders/types/`.
+
+## Contracts
+
+- **Frame-slot isolation** — scene vectors exist twice per slot (staging source plus device-local march twin), so rewriting frame N cannot race a draw still reading N-1/N-2. Large arrays are staged and copied; only the tiny params/smoke blocks are written directly.
+- **Descriptor discipline** — each slot's set is rewritten only when one of its buffers is (re)allocated or the scene-depth view changes, never blindly per frame. `refreshFrameBindings()` must run before any command buffer binds the set for that frame (`vkUpdateDescriptorSets` is illegal while a pending CB references it).
+- **Recording order** — `prepareCull()` outside a render pass, before `render()`; `render()` ends the targets `SHADER_READ_ONLY_OPTIMAL` for `PostProcessRenderer`.
+- **Pipeline variants** — the generic `SdfRenderer.frag` and the surface variant (`SdfRendererSurface.frag`, `-DSDF_VARIANT=1`) share the vertex module, descriptor layout and pipeline layout. Surface/Transparent use the variant when its SPIR-V exists and fall back to the generic pipeline otherwise.
+- **Lava collection** — anchors are collected per chunk from published brush-4 geometry/SDFs on the main thread and coalesced into one rebuild per frame; replace/remove semantics keep edits and deletions consistent.
+- **Related API** — [`../API.md`](../API.md), [`../post/API.md`](../post/API.md), [`../brush/API.md`](../brush/API.md); GLSL interface mirrored in [`../../../shaders/types/`](../../../shaders/types/) and [`../../../shaders/includes/sdf/`](../../../shaders/includes/sdf/); overview in [`README.md`](README.md).

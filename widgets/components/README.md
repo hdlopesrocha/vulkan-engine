@@ -1,0 +1,34 @@
+# `widgets/components/`
+
+Reusable ImGui building blocks shared by the panels in `widgets/`. They hold no
+application state and no ownership: callers pass references, callbacks or
+texture handles, and the components draw one section or return whether the
+edited value changed.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File / folder | Purpose |
+|---|---|
+| `ColumnLayout.hpp` | Multi-column panel layout: `kColumnWidth`, `ColumnSection`, `BeginColumnWindow`, separators, labelled fields/sliders/colour rows and `LayoutSections`. |
+| `FilePicker.hpp/.cpp` | Popup file picker with extension filter, directory navigation, bookmarks, save mode and an optional header line. |
+| `ScrollablePicker.hpp/.cpp` | Horizontally scrollable thumbnail picker with rows, centring and optional index tooltips. |
+| `MaterialEditor.hpp` | Shared `MaterialProperties` editor (material kind, Angular origin, blend mode, video slot); used by the Textures, Mixer and Video panels. |
+| `TexturePreview.hpp/.cpp` | Square texture preview with checkerboard background, resolution and format text. |
+| `TexturePreviewTabs.hpp/.cpp` | Albedo/Normal/Bump preview tabs bound to `TextureMixer` and its `MixerParameters`. |
+| `SecondarySdfControls.hpp` | Shared sphere/cone/cylinder geometry and blend controls for the secondary-SDF pattern used by brushes and materials. |
+| `ImGuiHelpers.hpp` | `WindowGuard`, hover tooltips, image-or-placeholder, page-category badge and small label helpers. |
+| `QueueNames.hpp` | Canonical display names for the logical GPU queues, shared by the queue widgets. |
+
+## Notes
+
+- Most components are header-only inline code. `FilePicker`, `ScrollablePicker`
+  and `TexturePreview` have a `.cpp` and must be linked; they are already part
+  of the `widgets/components/*.cpp` build set.
+- Namespaces are `ImGuiComponents`, `MaterialEditor`, `SecondarySdfControls`,
+  `ImGuiHelpers` and `QueueNames`. Components never store pointers to renderers
+  or scenes, so they can be embedded in several panels.
+- `MaterialEditor` and `SecondarySdfControls` are the single source of truth for
+  their labels, ranges and tooltips; brush and material panels both call them so
+  the parameter sets cannot drift.

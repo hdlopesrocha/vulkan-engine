@@ -1,0 +1,48 @@
+# `vulkan/renderer/sceneview/` API
+
+Per-scene-window render path: a private octree terrain march plus a sky-filling
+composite into per-view offscreen targets.
+
+## Classes
+
+### `SceneViewRenderer` (`SceneViewRenderer.hpp`)
+
+Owns the per-view `OctreeRaymarchRenderer`, table revisions, three frame-slot
+color/depth/final target sets, per-view set-0 copies and the sky composite
+pipeline. Not a `Renderer` subclass; the scene-window manager calls it directly.
+
+- `static constexpr uint32_t FRAMES = OctreeRaymarchRenderer::RAYMARCH_FRAMES`
+- `SceneViewRenderer()` / `~SceneViewRenderer()` — default, non-owning of app/scene layout pointers.
+- `SceneViewRenderer(const SceneViewRenderer&) = delete` / `SceneViewRenderer& operator=(const SceneViewRenderer&) = delete`
+- `void init(VulkanApp* app, SceneDescriptorLayout* sceneLayout)` — build the per-view raymarch renderer, targets, set-0 copies and composite pipeline.
+- `void resize(VulkanApp* app, uint32_t width, uint32_t height)` — recreate the per-view targets; waits for the device. The caller must republish the ImGui texture ids returned by `finalView()`.
+- `void refreshSceneBindings(VulkanApp* app)` — re-copy the static scene bindings from the application's main sets after texture arrays/material tables are rebuilt.
+- `void setTable(OctreeRaymarchTable table, uint64_t version)` — replace the CPU table and its revision.
+- `bool hasTable() const`
+- `uint64_t tableVersion() const`
+- `void uploadTable(uint32_t frameIndex)` — publish the CPU table into the frame slot; main thread, after the slot's fence wait, before `record()`.
+- `uint32_t width() const` / `uint32_t height() const`
+- `size_t maxNodes() const` — delegated to the private raymarch renderer (0 before init).
+- `bool ready() const` — targets sized and per-view main sets allocated.
+- `void writeFrameUbo(uint32_t frameIndex, const UniformObject& base, const glm::mat4& viewProjection, const glm::vec3& viewPosition)` — write the per-view camera UBO; the view projection/position override the base scene UBO.
+- `void record(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex, VkImageView skyView, VkDescriptorSet brushSet)` — record terrain march then sky composite; call outside any dynamic-rendering scope.
+- `VkImageView finalView(uint32_t frameIndex) const`
+- `VkSampler sampler() const`
+- `void cleanup(VulkanApp* app)` — waits for the device, destroys the per-view images and registered objects.
+
+## Structs and enums
+
+No public structs or enums are declared; the private `TargetSet` is an
+implementation detail.
+
+## Free functions
+
+None.
+
+## Contracts
+
+- **Lifetime** — create on the main thread, call `resize()` after the source scene descriptor sets exist, `uploadTable()` when the CPU table changes, then `record()` per frame from the async scene-view command buffer. `cleanup()` waits for the device because it destroys per-view images.
+- **Descriptor redirection** — the per-view set-0 copies duplicate the application's static scene bindings and redirect only binding 0 (main UBO) and bindings 19/20 (SSR sources). `refreshSceneBindings()` must follow any texture-array or material-table rebuild.
+- **Resize** — `resize()` recreates targets and invalidates the previously returned `finalView()` ids; the caller must republish them to the UI.
+- **Isolation** — each view has its own terrain table, UBO, descriptor copies and targets, so multiple visible windows can march in one frame; the main single-scene post-process chain is untouched.
+- **Related API** — [`../API.md`](../API.md), [`../octree/API.md`](../octree/API.md), [`../sceneview/README.md`](README.md); design notes in [`../../../docs/scene-windows.md`](../../../docs/scene-windows.md).

@@ -1,0 +1,28 @@
+# `vulkan/renderer/post/`
+
+Final scene composite. `PostProcessRenderer` records one fullscreen pass that resolves the solid color/depth, the vegetation color/depth at their (optionally downscaled) size, the SDF and debug-cube targets, the video layer, and the brush preview into the swapchain image. It is the last scene pass before ImGui and the wind overlays.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File | Purpose |
+|---|---|
+| `PostProcessRenderer.hpp`, `.cpp` | Owns the composite pipeline, sampler, per-frame `WaterUBO` and descriptor sets/buffers; `render()` takes every layer view plus camera matrices and brush/blur settings. |
+
+## Notes
+
+- The pass depth-tests vegetation and effect layers against the solid depth; water is already composed into the solid target by the octree raymarch, so the water inputs collapse to a dummy view and the depth-guided water blur can be disabled.
+- Video color stores the material albedo in RGB and the encoded blend mode in A; the composite decodes it and applies `../../../shaders/includes/BlendModes.glsl`.
+- Shader: `../../../shaders/renderer/post/PostProcessRenderer.frag`; vertex stage is the shared `../../../shaders/renderer/Fullscreen.vert`.
+- `WaterUBO` (`../../ubo/WaterUBO.hpp`) carries screen size, brush mode/alpha, water-blur and vegetation-scale flags for the shader.
+
+## Composite contract
+
+- The pass does not add tonemapping or bloom: it resolves and blends the layers
+  directly into the sRGB swapchain image.
+- Vegetation and effect layers are depth-tested against the solid depth; water is
+  already opaque in the solid target, so its legacy inputs collapse to the
+  dummy view.
+- Set data goes through a descriptor-buffer set when the device supports it,
+  with a per-slot write cache that skips unchanged descriptor writes.

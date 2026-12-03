@@ -1,0 +1,144 @@
+# `services/` API
+
+Engine services that own GPU pipelines or heavier CPU subsystems: texture generation, video decode, impostors, audio analysis, GPU octree topology and water-droplet physics.
+
+## Classes
+
+### `Service` (`Service.hpp`)
+Minimal service lifecycle interface.
+- `virtual ~Service() = default`
+- `virtual void init(VulkanApp* app) = 0`
+- `virtual void cleanup() = 0`
+
+### `TextureMixer` (`TextureMixer.hpp`)
+Perlin generation compute pipeline writing stacked texture-array layers.
+- `TextureMixer()`
+- `void init(VulkanApp* app, class TextureArrayManager* textureArrayManager)`
+- `void generateInitialTextures(std::vector<MixerParameters> &mixerParams)`
+- `void enqueueGenerate(const MixerParameters &params, int map = -1)` — queues from the UI thread; `map`: -1 all, 0 albedo, 1 normal, 2 bump, 3 roughness, 4 AO.
+- `void flushPendingRequests(VulkanApp* app)` — synchronously flushes queued requests.
+- `void pollPendingGenerations(VulkanApp* app)` — polls async fences and fires callbacks.
+- `size_t getPendingGenerationCount()`
+- `uint32_t getLayerWidth() const`, `uint32_t getLayerHeight() const`
+- `void generatePerlinNoise(VulkanApp* app, MixerParameters &params, int map = -1)`
+- `VkDescriptorSet getPreviewDescriptor(int map, uint32_t layer)`
+- `VkDescriptorSet getNoiseDescriptor(uint32_t layer)` — samples only the layer alpha.
+- `uint32_t getArrayLayerCount() const`
+- `void attachTextureArrayManager(TextureArrayManager* tam)`
+
+### `VideoTextureService` (`VideoTextureService.hpp`)
+On-demand video decoding into the dedicated video texture array plus derived normal/bump/roughness maps.
+- `static constexpr uint32_t kDefaultSlotCount = 8`
+- `VideoTextureService()`, `~VideoTextureService()`
+- Copy construction/assignment deleted.
+- `static bool isVideoFile(const std::string& path)`
+- `static std::vector<std::string> listVideoFiles(const std::string& directory)`
+- `static std::vector<AvailableVideo> listAvailableVideos()`
+- `bool initialize(VulkanApp* app, TextureArrayManager* arrays, uint32_t slotCount = kDefaultSlotCount)` — returns false when video textures are unavailable (no FFmpeg or no device).
+- `void shutdown()` — idempotent; also called by the destructor.
+- `int loadVideo(const std::string& path, const std::string& name = std::string())` — returns the slot or `-1`.
+- `void unloadVideo(uint32_t slot)`
+- `uint32_t slotCapacity() const`
+- `VkImageView videoArrayView() const`, `VkSampler videoArraySampler() const`, `uint32_t videoArrayWidth() const`
+- `VkImageView videoDerivedArrayView() const`, `VkSampler videoDerivedArraySampler() const`
+- `ImTextureID previewTexture(uint32_t slot)`, `ImTextureID derivedPreviewTexture(uint32_t slot, uint32_t map)`
+- `void invalidatePreviews()`
+- `size_t count() const`, `bool empty() const`
+- `VideoState state(size_t index) const`, `std::vector<VideoState> states() const`
+- `void update(float dt)` — per-frame clock/request pump; never blocks on the decoder.
+- `void onArraysRecreated()`
+- `void setPlaying(size_t index, bool playing)`, `void setPlayingAll(bool playing)`
+- `void setLooping(size_t index, bool looping)`, `void setRate(size_t index, float rate)`
+- `void seek(size_t index, double seconds)`, `void seekAll(double seconds)`
+- `void logDiagnostics() const`
+- `void runBenchmark(size_t videos = 2, size_t seeksPerVideo = 6)`
+
+### `ImpostorService` (`ImpostorService.hpp`)
+Captures vegetation billboards into impostor atlases; inherits `Service`.
+- `ImpostorService()`
+- `void init(VulkanApp* app) override`, `void cleanup() override`
+- `void setSource(VkImageView albedo, VkImageView normal, VkImageView opacity, VkSampler sampler)`
+- `void setVegetationRenderer(VegetationRenderer* renderer)`
+- `void captureAll(float scale)`, `void rewire()`
+- `void invalidateImGuiDescriptors()`, `void recreateImGuiDescriptors()`
+- `bool isReady() const`
+- `VkDescriptorSet getImGuiDescSet(uint32_t billboardType, uint32_t viewIdx) const`
+- `VkDescriptorSet getImGuiNormalDescSet(uint32_t billboardType, uint32_t viewIdx) const`
+- `VkDescriptorSet getImGuiDepthDescSet(uint32_t billboardType, uint32_t viewIdx) const`
+- `const glm::vec3& getViewDir(uint32_t viewIdx) const`
+- `uint32_t closestView(const glm::vec3& dir) const`
+
+### `AudioAnalyzer` (`AudioAnalyzer.hpp`)
+Radix-2 real-time FFT analyser with smoothing, band energies, beat detection and waveform history.
+- Constants: `kDefaultFftSize = 2048`, `kWaveformCapacity = 4096`, `kDefaultBassUpperHz = 250.0f`, `kDefaultMidUpperHz = 4000.0f`, `kBassLowerHz = 20.0f`, `kHighUpperHz = 20000.0f`.
+- `AudioAnalyzer()`, `~AudioAnalyzer() = default`; copy deleted.
+- `void setFftSize(int size)` — snaps to `{512, 1024, 2048, 4096}` and rebuilds buffers; call only on user action/track load.
+- `int fftSize() const`
+- `void setWindowType(AudioWindowType type)`
+- `void setSpectrumSmoothing(float s)`, `void setAmplitudeSmoothing(float s)` — both clamped to `[0, 1]`; 0 fully responsive, ~0.95 very smooth.
+- `void setBeatSensitivity(float threshold)` — multiple of the slow energy follower.
+- `void analyzeWindow(const float* mono, uint32_t sampleRate)` — exactly `fftSize()` samples; allocation-free.
+- `void updateIdle(float dt)` — decays features toward silence.
+- `void resetHistory()` — clears spectra, followers and waveform; keeps settings.
+- `const AudioFeatures& features() const`
+- `const std::vector<float>& displayBars(int count, bool logScale, uint32_t sampleRate)`
+- `const float* waveformData() const`, `int waveformSize() const`, `int waveformOffset() const`
+
+### `OctreeTopologyCompute` (`OctreeTopologyCompute.hpp`)
+GPU chunk-topology service: optional virtual refinement, then `OctreeTriangles.comp` writing into the renderer's packed pools; no CPU fallback.
+- Public constants/fields: `static constexpr uint32_t kMaxLanes = 8`, `static OctreeTopologyCompute* globalInstance`, `static OctreeTopologyCompute* globalLanes[kMaxLanes]`, `static std::atomic<uint32_t> globalLaneCount`, `static std::atomic<uint32_t> globalLaneNext`, `VulkanApp* app`, `std::mutex mutex`.
+- `static void registerLane(OctreeTopologyCompute* lane)`, `static OctreeTopologyCompute* getGlobal()` — `getGlobal()` binds the calling worker to a lane on first use.
+- `OctreeTopologyCompute()`, `~OctreeTopologyCompute()`
+- `void init(VulkanApp* app)`
+- `OctreeTopologyResidentResult computeResident(const OctreeTopologyInput& input, const OctreeTopologyTargetProvider& provider, const OctreeTopologyReleaseCallback& release = {})` — synchronous and worker-thread safe; on span overflow releases and re-reserves the affected chunk, retrying; `result.ok == false` means drop the chunk.
+
+### `ParticlePhysicsSim` (`ParticlePhysicsSim.hpp`)
+GPU water-droplet simulation (spawn/integrate/spatial hash/contact solve/finalize) against the octree SDF table.
+- Constants: `kMaxParticles = 8192`, `kGridBuckets = 8192`, `kGridMaxPerBucket = 64`, `kMaxRegionNodes = 262144`.
+- `void init(VulkanApp* app)`, `void destroy(VulkanApp* app)`
+- `void uploadRegion(const std::vector<OctreeGpuNode>& nodes)` — same node layout as the topology pass; also defines the simulation region.
+- `void setParticleShape(float radius, float mass)`
+- `void requestReset()`
+- `void dispatch(VkCommandBuffer cmd, float substepSeconds, const Config& cfg)` — records all `cfg.substeps` integration/contacts/finalize passes into a graphics-queue command buffer.
+- `float terrainHeightAt(float x, float z) const` — vertical SDF march through the uploaded region (top surface first); returns the region floor when no surface is found.
+- `Stats readStats()` — blocking readback, diagnostics only.
+- `Probe probeParticles()` — blocking readback; never in the normal frame path.
+- `bool ready() const`
+- `VkBuffer stateBuffer() const`
+
+## Structs and enums
+
+| Type | Header | Fields / values | Notes |
+| --- | --- | --- | --- |
+| `MixerParameters` | `MixerParameters.hpp` | `targetLayer`, `primaryTextureIdx`, `secondaryTextureIdx`, `perlinScale=8`, `perlinOctaves=4`, `perlinPersistence=0.5`, `perlinLacunarity=2`, `perlinBrightness=0`, `perlinContrast=5`, `perlinSeed=12345`, `perlinTime=0` | Per-generation compute parameters. |
+| `AudioFeatures` | `AudioFeatures.hpp` | `instantAmplitude`, `amplitude`, `bassEnergy`, `midEnergy`, `highEnergy`, `beatIntensity`, `sampleRate`, `valid` | Normalized `0..1` except `sampleRate`; consumed by the music UI and reactive water. |
+| `AudioWindowType` | `AudioWindowType.hpp` | `Hann=0`, `Hamming`, `Blackman`, `Rectangular` | Pre-FFT window. |
+| `VideoTextureService::VideoState` | `VideoTextureService.hpp` | `name`, `path`, `backend`, `codec`, `width`, `height`, `duration`, `fps`, `frameCount`, `keyframeCount`, `compressedBytes`, `slot`, `playing`, `looping`, `rate`, `clock`, `frameTime`, `decodePending`, `framesDecoded`, `framesUploaded`, `seeks`, `requestsServed`, `requestsSuperseded`, `cacheHits`, `avgDecodeMs`, `avgSeekMs`, `lastUploadMs`, `gpuYuvBytes`, `stagingBytes` | Thread-safe snapshot of one clip. |
+| `VideoTextureService::AvailableVideo` | `VideoTextureService.hpp` | `path`, `name`, `category` | `category` is `"base"` or `"extra"`. |
+| `OctreeGpuNode` | `OctreeGpuNode.hpp` | `sdf[8]`, `cubeMin`, `cubeSize`, `lod`, `type`, `brushIndex`, `flags`, `textureType`, `data`, `hsv`, `children[8]` | Flattened node mirroring the topology shader's storage buffers; `flags` bit0 = leaf, bits1+ = vertex slot + 1. |
+| `OctreeTopologyInput` | `OctreeTopologyInput.hpp` | `nodes`, `cells`, `targetLod`, `fromId`, `fromBrush`, `rootMin`, `rootSize`, `activeVertexCount`, `crossEdgeCount`, `maxSegmentsPerCrossEdge`, `indexCapacityHint` | Flattened neighborhood plus compacted scan list for one chunk. |
+| `OctreeTopologyTarget` | `OctreeTopologyTarget.hpp` | `vertexBuffer`, `baseVertex`, `vertexCapacity`, `indexBuffer`, `firstIndex`, `indexCapacity`, `slotIndex` | Destination span in the renderer's packed pools; `slotIndex` is opaque and echoed back. |
+| `OctreeTopologyDemand` | `OctreeTopologyDemand.hpp` | `suggestedVertexCapacity`, `suggestedIndexCapacity` | CPU derived upper bounds handed to the target provider. |
+| `OctreeTopologyResidentResult` | `OctreeTopologyResidentResult.hpp` | `writtenVertexCount`, `indexCount`, `slotIndex`, `baseVertex`, `firstIndex`, `crossEdgeCount`, `maxSegmentsPerCrossEdge`, `vertexCapacity`, `indexCapacity`, `vertexExtent`, `indexOverflow`, `vertexOverflow`, `invalidSlots`, `attempts`, `grew`, `ok` | Only counts return to the host; `ok` means the span is fully written and safe to draw. |
+| `ParticlePhysicsSim::Config` | `ParticlePhysicsSim.hpp` | `particleCount`, `spawnRadius`, `spawnCenter`, `gravity`, `restitution`, `friction`, `damping`, `waterLevel`, `particleRadius`, `spawnSpeed`, `solverIterations`, `substeps`, `regionMin`, `regionMax` | Per-frame simulation parameters; `particleCount` clamps to `kMaxParticles`. |
+| `ParticlePhysicsSim::Stats` | `ParticlePhysicsSim.hpp` | `gridOverflow`, `pairContacts`, `terrainAndEscaped`, `maxContactsPerParticle` | One `uvec4` readback block. |
+| `ParticlePhysicsSim::Probe` | `ParticlePhysicsSim.hpp` | `minY`, `maxY`, `meanY`, `activeCount`, `probed`, `positions[8]`, `velocities[8]` | Blocking diagnostic/probe readback. |
+| `OctreeTopologyTargetProvider` | `OctreeTopologyCompute.hpp` | `std::function<OctreeTopologyTarget(const OctreeTopologyDemand&)>` | Reserves a span from CPU cross-edge bounds. |
+| `OctreeTopologyReleaseCallback` | `OctreeTopologyCompute.hpp` | `std::function<void(uint32_t slotIndex)>` | Releases a reservation between overflow retries. |
+
+## Free functions
+
+- `uint32_t octree_topology::segmentBound(uint32_t levelSpan)` — `2^levelSpan`, capped at 64.
+- `uint32_t octree_topology::segmentsForCellSize(float cellSize, float smallestCellSize)` — dyadic interval bound for one scan-cell edge.
+- `uint32_t octree_topology::indexCapacityFromSegments(uint64_t segmentCount)` — safe index-stream size (`2 triangles * 3 indices` per segment), saturated to `uint32_t`.
+- Constants: `octree_topology::kTrianglesPerSegment = 2`, `kIndicesPerTriangle = 3`, `kMaxSegmentsPerCrossEdge = 64`.
+
+## Contracts
+
+- `TextureMixer`, `VideoTextureService`, `ImpostorService`, `OctreeTopologyCompute` and `ParticlePhysicsSim` own Vulkan resources and require an initialized device; `TextureMixer` takes `VulkanApp*` per call while the others store/init with it.
+- The topology pass has no CPU fallback: on span overflow the chunk's reservation is released, grown and retried; a chunk the provider still cannot fit is dropped.
+- `OctreeTopologyCompute` supports up to eight lanes (input buffers, descriptor set, submission slot per lane); worker threads bind to a lane on first use. Runtime virtual refinement is switched by `VULKAN_VIRTUAL_REFINE` (default on).
+- Video decoding falls back per clip (Vulkan Video → VAAPI → software) and reports the negotiated backend in `VideoState::backend`. The runtime switches are documented in the header; see [../docs/videos.md](../docs/videos.md).
+- Droplet collision uses the same `OctreeGpuNode` table as topology, so the collision surface is independent of the render mode; see [../docs/water_droplets.md](../docs/water_droplets.md) and [../docs/gpu_octree_meshing.tex](../docs/gpu_octree_meshing.tex).
+- `AudioAnalyzer` allocates only on FFT-size/reset changes; `analyzeWindow()` and `updateIdle()` are allocation-free.
+- Related: [../vulkan/renderer/vegetation/API.md](../vulkan/renderer/vegetation/API.md), [../space/API.md](../space/API.md), [../sdf/types/API.md](../sdf/types/API.md). Folder overview: [README.md](README.md).

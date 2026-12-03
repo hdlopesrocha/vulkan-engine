@@ -1,0 +1,111 @@
+# `shaders/ssbo/` API
+
+Canonical std430 storage-buffer element structs uploaded from the host: the material record, the water-material record and the indirect draw command.
+
+## Entry points / bindings
+
+No stage entry points or functions. The array declarations live in [`../includes/SceneBindings.glsl`](../includes/SceneBindings.glsl):
+
+| Type | Binding | Declaration |
+|------|---------|-------------|
+| `Material` | set 0 binding 5 | `readonly buffer Materials { Material materials[]; }` |
+| `WaterParams` | set 0 binding 7 | `readonly buffer WaterParamsBlock { WaterParams waterParams[]; }` |
+| `DrawCmd` | consumer-owned | no shared block; the indirect cull pass writes it and the draw stream reads it |
+
+`Material` and `WaterParams` are decoded by `materialNamed()` / `waterParamsNamed()` in `SceneBindings.glsl`; include the scene bindings rather than declaring the arrays again.
+
+## Functions
+
+None. Decoders and layout helpers live in `SceneBindings.glsl` and [`../types/`](../types/).
+
+## Types
+
+### `Material` — 256 B, std430, CPU twin `vulkan/ssbo/Material.hpp`
+
+Every field is a `vec4`; offsets are `index * 16`.
+
+| Field (offset) | Components |
+|----------------|------------|
+| `materialFlags` (0) | x = `skipEnvMap`, y = geometric Voronoi cells, z = `ambientFactor`, w = `SecondarySdfOperation` |
+| `mappingParams` (16) | x = `mappingEnabled`, y = `tessLevel`, z = `invertHeight`, w = `tessHeightScale` |
+| `specularParams` (32) | x = `specularStrength`, y = `shininess` |
+| `normalParams` (48) | x = `flipNormalY`, y = `swapNormalXZ`, z = `invertWidth` |
+| `tessLevelParams` (64) | x = `minLevel`, y = `maxLevel`, z = `reflectionStrength`, w = displacement bounds (0 = auto) |
+| `roughnessAOParams` (80) | x = `roughnessFactor`, y = `aoFactor`, z = `useAO` |
+| `layerParams` (96) | x = `MaterialKind`, y = `textureIndex` (-1 = own), z = displacement texture layer (-1 = own), w = `MaterialBlendMode` |
+| `mappingOrigin` (112) | xyz = Angular sphere center, w = radius |
+| `displacementParams` (128) | x = signed amplitude (world), y = frequency/UV multiplier, z = normalized height offset, w = strength [0,1] |
+| `patternParams` (144) | x = pattern type, y = peak displacement, z = world-unit repeat, w = segment time |
+| `segmentParams` (160) | xyz = world-space velocity (m/s), w = intensity [0,1] |
+| `patternShapeParams` (176) | x = radius, y = height, z = top radius, w = per-cell variation [0,1] |
+| `patternOrientationParams` (192) | xyz = axis, w = mode (0 stroke velocity, 1 fixed) |
+| `patternOptionsParams` (208) | x = capped-cylinder flag, y = blend-ramp world offset, z = blend-ramp world length, w = reserved |
+| `patternBlendParams` (224) | x = target pattern id, y = blend [0,1], z = easing [0,1], w = ramp [0,1] |
+| `patternTargetShapeParams` (240) | x = radius/circumradius, y = height, z = top radius, w = reserved |
+
+Decoded field names and booleans are in `MaterialNamed` ([`../types/API.md`](../types/API.md)).
+
+### `WaterParams` — 672 B (42 × `vec4`), std430, CPU twin `vulkan/ssbo/WaterParams.hpp`
+
+| Field (offset) | Components |
+|----------------|------------|
+| `params1` (0) | x = refractionStrength, y = fresnelPower, z = transparency, w = reflectionStrength |
+| `params2` (16) | x = waterTint, y = noiseScale, z = noiseOctaves, w = noisePersistence |
+| `params3` (32) | x = noiseTimeSpeed, y = noiseLacunarity, z = specularIntensity, w = specularPower |
+| `glitterParams` (48) | x = glitterIntensity |
+| `blurParams` (64) | x = enableBlur, y = max radius (px), z = radius per metre (px/m) |
+| `waveParams` (80) | x = tessNoiseInfluence, z = waveAmplitude, w = depthFalloff |
+| `reserved1` (96) | x = enableReflection, y = enableRefraction |
+| `reserved2` (112) | x = reflection skip weight, w = uniformReflection |
+| `reserved3` (128) | x = cube360Available |
+| `tessParams` (144) | x = tessNearDist, y = tessFarDist, z = tessMinLevel, w = tessMaxLevel |
+| `causticColor` (160) | rgb = caustic tint |
+| `causticParams` (176) | x = softness (|J| floor), y = intensity |
+| `causticExtraParams` (192) | reserved |
+| `absorptionParams` (208) | xyz = Beer-Lambert coefficients, w = absorption scale |
+| `refractionParams` (224) | x = IOR, y = max thickness cap, z = shore fade depth |
+| `waveToggles` (240) | x = enableWaves, y = enableFoam, z = enableVolumetric |
+| `waveZones` (256) | x = deep depth, y = break depth, z = shallow depth |
+| `waveDirection` (272) | xy = shore direction (unit, world XZ) |
+| `waveShape` (288) | reserved |
+| `waveShoal` (304) | w = breaker tint band half-width |
+| `waveComponent1` (320) | x = crest scale (1/period), y = speed (m/s), z = amplitude |
+| `waveComponent2` (336) | reserved |
+| `waveBreaker` (352) | x = wind-wave response 0..1, y = reference speed (m/s), z = shallow-water direction blend depth (m) |
+| `waveCurl` (368) | reserved |
+| `waveWarp` (384) | w = shore gradient step (texels) |
+| `waveMask` (400) | x = scale, y = threshold, z = softness, w = time speed |
+| `foamParams` (416) | x = crest threshold, y = trail phase, z = decay/m, w = color amount |
+| `foamNoise` (432) | x = scale, y = time speed, z = noise amount |
+| `foamExtra` (448) | x = mask floor, y = diffuse floor, z = ambient |
+| `foamContact` (464) | x = contact width (world), y = contact amount, z = contact alpha, w = contact pulse floor |
+| `foamShape` (480) | x = edge hardness, y = coverage |
+| `foamColor` (496) | rgb = foam color |
+| `volumetricParams` (512) | x = strength, y = density, z = Henyey-Greenstein g |
+| `volumetricColor` (528) | rgb = volumetric scatter tint |
+| `regionShoreColor` (544) | rgb = the single water colour (one region) |
+| `regionShallowColor` (560) | reserved |
+| `regionBreakerColor` (576) | reserved |
+| `regionShoalColor` (592) | reserved |
+| `regionDeepColor` (608) | reserved |
+| `regionTintParams` (624) | y = tint shore fade depth (m) |
+| `musicAudio1` (640) | x = audioAmplitude, y = bassEnergy, z = midEnergy, w = highEnergy |
+| `musicAudio2` (656) | x = beatIntensity, y = musicReactive | 
+
+### `DrawCmd` — 20 B, CPU mirror `VkDrawIndexedIndirectCommand`
+
+| Field | Type | Offset |
+|-------|------|--------|
+| `indexCount` | `uint` | 0 |
+| `instanceCount` | `uint` | 4 |
+| `firstIndex` | `uint` | 8 |
+| `vertexOffset` | `int` | 12 |
+| `firstInstance` | `uint` | 16 |
+
+## Contracts
+
+- `Material` and `WaterParams` must not change without updating the CPU header, the decoder and the C++ `static_assert` offset/size checks. The arrays are read-only in shaders.
+- `Material` stays at a 256 B/16-float stride and `WaterParams` at a 672 B/42-vec4 stride; packing fields tighter would break the std430 array stride.
+- `DrawCmd` must keep the exact `VkDrawIndexedIndirectCommand` layout; the indirect cull pass and every indirect draw stream share this one 20 B record.
+- `MaterialKind` is 0 texture, 1 video, 2 water; `MaterialBlendMode` indices are 0 normal and 1..19 for the shader blend modes in [`../includes/BlendModes.glsl`](../includes/BlendModes.glsl).
+- Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../includes/API.md`](../includes/API.md).

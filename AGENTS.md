@@ -44,30 +44,30 @@ agent verification.
 | `make callgrind` | Profiling with valgrind callgrind + kcachegrind |
 | `MAKE_JOBS=16 make` | Override parallel jobs (default 8) |
 
-Compiler is `g++` (`-std=c++23 -pthread`). Dependencies via `pkg-config`: glfw3, vulkan, stb, jpeg, gdal, zlib, bluez. Optional Wiimote/Nunchuk via vendored `third_party/wiiuse` (auto-detected, compiled from source). Shaders target `vulkan1.1`. Build outputs go to `bin/` and the binary expects resources (textures, fonts, shaders) relative to CWD — always run from `bin/`. ImGui is only compiled with `-DUSE_IMGUI` (release builds). Never modify `third_party/` files.
+Compiler is `g++` (`-std=c++23 -pthread`). Dependencies via `pkg-config`: glfw3, vulkan, stb, jpeg, gdal, zlib, bluez. Optional Wiimote/Nunchuk via vendored `third_party/wiiuse` (auto-detected, compiled from source). Shaders are compiled with `--target-env=vulkan1.3`. Build outputs go to `bin/` and the binary expects resources (textures, fonts, shaders) relative to CWD — always run from `bin/`. ImGui is only compiled with `-DUSE_IMGUI` (release builds). Never modify `third_party/` files.
 
 ## Architecture
 
 Two entry points: `MyApp.cpp` (class `MyApp` extends `VulkanApp`) and `server.cpp` (headless).
 
 - `vulkan/` — Vulkan setup, resource management, renderers (`vulkan/renderer/`)
-- `vulkan/renderer/` — renderers grouped by subsystem (`water/`, `solid/`, `video/`, `sdf/`, `rt/`, `sky/`, `vegetation/`, `octree/`, `debug/`, `post/`, `indirect/`, `brush/`, `wind/`); scene infrastructure (SceneRenderer, SceneDescriptorLayout, descriptors/allocators/queues) stays at the root
+- `vulkan/renderer/` — renderers grouped by subsystem (`water/`, `solid/`, `video/`, `sdf/`, `sky/`, `tree/`, `vegetation/`, `octree/`, `debug/`, `post/`, `sceneview/`, `indirect/`, `brush/`, `wind/`); scene infrastructure (SceneRenderer, SceneDescriptorLayout, descriptors/allocators/queues) stays at the root
 - `vulkan/ubo/` — GPU uniform buffer structs; `vulkan/ssbo/` — GPU storage-buffer element structs; `vulkan/includes/` — shared shader-interface headers (`shader/` locations + vertex layouts, `debug/` DebugModes)
 - `shaders/` — GLSL sources; per-renderer shaders live under `shaders/renderer/<subsystem>/` mirroring `vulkan/renderer/`, compute shaders under `shaders/computation/<subsystem>/` (mirroring the service/renderer that dispatches them; top-level ones like `TextureMixer.comp` sit at `shaders/computation/`), shared code in `shaders/{includes,ubo,ssbo,types}/`
-- `space/` — Octree, Tesselator (Surface Nets meshing), ThreadPool, ConcurrentQueue, Processor, Simplifier, OctreeVisibilityChecker
+- `space/` — Octree, Tesselator (Surface Nets meshing), OctreeTriangleTessellator (CPU topology walk), ThreadPool, Simplifier, OctreeAllocator, serialization and per-thread contexts
 - `sdf/primitives/` — concrete SDF primitives (Box, Sphere, Capsule, Cylinder, Cone, Torus, Tetrahedron, Octahedron, Dodecahedron, Icosahedron, star (stellated) polyhedra, Pyramid, HeightMap via GDAL, RoadDistanceFunction, TriangleStrip, SVG polygon); `sdf/operations/` — CSG ops, interpolation and sweep wrappers; `sdf/effects/` — CPU effect wrappers (Perlin/Voronoi/Sine); `sdf/core/` holds the base class and lattice helpers (SignedDistanceFunction, SDF); primitive geometry/SVG/road helpers live in `sdf/primitives/`
 - `events/` — Input system (keyboard, gamepad, nunchuk), EventManager, IEventHandler
-- `math/` — Camera, Light, HeightMap, HeightMapTif, PerlinSurface, and the math utilities; `math/geometry/` holds the geometry types (BoundingBox/BoundingCube/BoundingSphere/BoundingVolume, AbstractBoundingBox, ContainmentType, Geometry, BoxLineGeometry, Frustum, Ray, Transformation, Vertex, VertexHasher)
-- `services/` — TextureMixer (compute texture blending), VideoTextureService (on-demand video decode → dedicated video texture array + video layer materials, see `docs/videos.md`), BillboardService, ImpostorService
+- `math/` — Camera, Light, HeightMap/HeightFunction, Perlin/Gradient/Open-World surfaces, WindFieldCpu and the math utilities; `math/geometry/` holds the geometry types (BoundingBox/BoundingCube/BoundingSphere/BoundingVolume, AbstractBoundingBox, ContainmentType, Geometry, BoxLineGeometry, Frustum, Ray, Transformation, Vertex, VertexHasher)
+- `services/` — TextureMixer (compute texture blending), VideoTextureService (on-demand video decode → dedicated video texture array + video layer materials, see `docs/videos.md`), ImpostorService (Fibonacci capture), AudioAnalyzer (FFT features), OctreeTopologyCompute and ParticlePhysicsSim
 - `server/` — POSIX HTTP/WebSocket transport (`WebServer`), the chunk-streaming scene binding (`SceneServer`), the binary chunk protocol, and the dependency-free JSON/base64 agent API helpers (`AgentApi`); see `docs/agent-api.md`
 - `scripts/` — helper scripts, including `convert_videos.sh` (the only video conversion/staging path; the engine loads converted clips only) and `agent_client.py` (dependency-free HTTP/WS client for the agent API)
 - `widgets/` — ImGui debug/editor UI (compiled only with `-DUSE_IMGUI`, i.e. release builds)
 - `tree/` — AttractorField, TreeGenerator, TreeHandler (branches + foliage SDFs), TreePresets (paper archetypes), TreeParameters (crown/taper/foliage)
-- `brushPainters/` — brush painter classes (LandBrush, SimpleBrush, NormalBrush, SvgBrush, WaterBrush)
-- `textureCoordPainters/` — TextureCoordPainter implementations (Triplanar, ProjectionX/Y/Z, Angular, Custom)
-- `utils/` — LocalScene, MainSceneLoader, FileReader, SettingsFile, Brush3dManager
+- `brushPainters/` — brush painter classes (LandBrush, SimpleBrush, NormalBrush, SvgBrush)
+- `textureCoordPainters/` — TextureCoordPainter implementations (Triplanar, ProjectionX/Y/Z, Angular)
+- `utils/` — Scene/LocalScene/RemoteScene, loaders (Main, Open World, Test, Music), FileReader, TreeImpostor, GltfWriter, WsClient, Brush3dManager
 
-Three async queues (graphics, vegetation compute, geometry compute) each with own `VkCommandPool`. Uses `deferDestroyUntilFence()` for GPU-safe object cleanup. Frames in flight: 3. StagingRingBuffer for uploads.
+Three frames in flight with timeline semaphores. GPU object cleanup is deferred with `deferDestroyUntilFence()`; uploads go through the staging ring/`UploadManager`. Scene passes are distributed over the parallel graphics-queue pool by `SceneQueues` when the device exposes enough queues.
 
 ## General Vulkan Guidelines
 
@@ -356,6 +356,35 @@ Avoid vkDeviceWaitIdle except:
 
 ---
 
+## Documentation
+
+Documentation lives next to the code. Every source directory has a
+`README.md` that indexes its files, explains the folder's role, and links
+related folders and design documents. Every code directory also has an
+`API.md` with the exact public class, struct, method, free-function and shader
+interface signatures; the folder README links it at the top. The root
+`README.md` is deliberately short: it is the project landing page and the map
+into the folder READMEs.
+
+A code change is not complete until the documentation is updated in the same
+change:
+
+- Update the `README.md` of every folder whose files, behaviour, invariants or
+  cross-links changed (add/rename/delete a file, change a pass, binding, format,
+  environment variable, setting or class responsibility).
+- Update the folder's `API.md` whenever a public class, method, struct, enum,
+  free function, shader function, binding or entry point changes. `API.md` is
+  signature-level; the README carries the overview, so keep them distinct.
+- Update parent/sibling indexes that point at the changed folder, and any
+  design note in `docs/` whose description is now wrong.
+- Move detail down, not up: keep the root `README.md` to feature highlights,
+  build/run, the documentation map and this policy. If a root section grows
+  beyond a summary, move it to the owning folder and leave a link.
+- Documentation-only changes follow the same build/commit rules as code; do not
+  leave a README describing a file that no longer exists.
+
+---
+
 ## AI Agent Instructions
 
 When modifying Vulkan code:
@@ -372,6 +401,7 @@ When modifying Vulkan code:
 10. Keep changes localized.
 11. Build and verify with `make -j8 debug` only (never release `make`/`make all` for agent checks) and do not redirect output into `logs/` yourself: `make -j8 debug` tees to `logs/build.log` and `make run` / `make run-debug` tee to `logs/run.log`. After a failed build or run, read those files before changing code.
 12. Commit through `MSG="scope: subject" make commit` (never bare `git commit`) so the commit subject is announced with the alert voice and the message is archived in `logs/<commit_hash>.log`; stage files with `git add` first. Prefix MSG as an environment variable — make expands `$` in `make MSG=...` arguments and would silently alter the message.
+13. Update documentation with the code: edit the affected folder `README.md` (the one whose files or behaviour changed), its `API.md` for any public signature/class/struct/enum/shader-interface change, any parent/sibling index that points to it, and the relevant `docs/` page. The root `README.md` only changes when the high-level feature list, build/run flow or documentation map changes. See "Documentation" above; documentation is part of the definition of done.
 
 ---
 
@@ -394,5 +424,6 @@ Verify that:
 - Feature detection is preserved.
 - No unnecessary allocations are added.
 - The solution follows modern Vulkan best practices.
+- The affected `README.md` files, `API.md` files and any `docs/` page are updated to match the code (new/removed files, changed behaviour, signatures, links).
 
 If multiple implementations are possible, prefer the simplest one that remains performant, maintainable, and compatible across vendors.

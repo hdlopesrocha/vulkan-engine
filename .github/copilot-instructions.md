@@ -32,25 +32,25 @@ The codebase is written in modern C++ (C++20 or newer) and prioritizes:
 | `make callgrind` | Profiling with valgrind callgrind + kcachegrind |
 | `MAKE_JOBS=16 make` | Override parallel jobs (default 8) |
 
-Compiler is `g++` (`-std=c++23 -pthread`). Dependencies via `pkg-config`: glfw3, vulkan, stb, jpeg, gdal, zlib, bluez. Optional Wiimote/Nunchuk via vendored `third_party/wiiuse` (auto-detected, compiled from source). Shaders target `vulkan1.1`. Build outputs go to `bin/` and the binary expects resources (textures, fonts, shaders) relative to CWD — always run from `bin/`. ImGui is only compiled with `-DUSE_IMGUI` (release builds). Never modify `third_party/` files.
+Compiler is `g++` (`-std=c++23 -pthread`). Dependencies via `pkg-config`: glfw3, vulkan, stb, jpeg, gdal, zlib, bluez. Optional Wiimote/Nunchuk via vendored `third_party/wiiuse` (auto-detected, compiled from source). Shaders are compiled with `--target-env=vulkan1.3`. Build outputs go to `bin/` and the binary expects resources (textures, fonts, shaders) relative to CWD — always run from `bin/`. ImGui is only compiled with `-DUSE_IMGUI` (release builds). Never modify `third_party/` files.
 
 ## Architecture
 
 Two entry points: `MyApp.cpp` (class `MyApp` extends `VulkanApp`) and `server.cpp` (headless).
 
 - `vulkan/` — Vulkan setup, resource management, renderers (`vulkan/renderer/`)
-- `vulkan/renderer/` — renderers grouped by subsystem (`water/`, `solid/`, `sdf/`, `rt/`, `sky/`, `vegetation/`, `shadow/`, `debug/`, `post/`, `indirect/`, `brush/`); scene infrastructure (SceneRenderer, SceneDescriptorLayout, descriptors/allocators/queues) stays at the root
+- `vulkan/renderer/` — renderers grouped by subsystem (`water/`, `solid/`, `video/`, `sdf/`, `sky/`, `tree/`, `vegetation/`, `octree/`, `debug/`, `post/`, `sceneview/`, `indirect/`, `brush/`, `wind/`); scene infrastructure (SceneRenderer, SceneDescriptorLayout, descriptors/allocators/queues) stays at the root
 - `vulkan/ubo/` — GPU uniform buffer structs; `vulkan/ssbo/` — GPU storage-buffer element structs; `vulkan/includes/` — shared shader-interface headers (`shader/` locations + vertex layouts, `debug/` DebugModes)
-- `space/` — Octree, Tesselator (Surface Nets meshing), ThreadPool, ConcurrentQueue, Processor, Simplifier, OctreeVisibilityChecker
+- `space/` — Octree, Tesselator (Surface Nets meshing), OctreeTriangleTessellator (CPU topology walk), ThreadPool, Simplifier, OctreeAllocator, serialization and per-thread contexts
 - `sdf/primitives/` — concrete SDF primitives (Box, Sphere, Capsule, Cylinder, Cone, Torus, Tetrahedron, Pyramid, HeightMap via GDAL, RoadDistanceFunction, TriangleStrip, SVG polygon); `sdf/operations/` — CSG ops, interpolation and sweep wrappers; `sdf/effects/` — CPU effect wrappers (Perlin/Voronoi/Sine); `sdf/core/` holds the base class and lattice helpers (SignedDistanceFunction, SDF); primitive geometry/SVG/road helpers live in `sdf/primitives/`
 - `events/` — Input system (keyboard, gamepad, nunchuk), EventManager, IEventHandler
-- `math/` — Camera, Light, BoundingBox, Frustum, Plane, Ray, HeightMap, HeightMapTif, PerlinSurface, Transformation
-- `services/` — TextureMixer (compute texture blending), BillboardService, ImpostorService
+- `math/` — Camera, Light, HeightMap/HeightFunction, Perlin/Gradient/Open-World surfaces, WindFieldCpu, and `math/geometry/` for bounding volumes, rays, transformations and vertices
+- `services/` — TextureMixer (compute texture blending), VideoTextureService (on-demand video decode → dedicated video texture array), ImpostorService (Fibonacci capture), AudioAnalyzer (FFT features), OctreeTopologyCompute and ParticlePhysicsSim
 - `widgets/` — ImGui debug/editor UI (compiled only with `-DUSE_IMGUI`, i.e. release builds)
 - `tree/` — AttractorField, TreeGenerator, TreeHandler
-- `utils/` — LocalScene, MainSceneLoader, FileReader, SettingsFile, brush system (LandBrush, WaterBrush, Brush3dManager)
+- `utils/` — Scene/LocalScene/RemoteScene, loaders (Main, Open World, Test, Music), FileReader, TreeImpostor, GltfWriter, WsClient, Brush3dManager
 
-Three async queues (graphics, vegetation compute, geometry compute) each with own `VkCommandPool`. Uses `deferDestroyUntilFence()` for GPU-safe object cleanup. Frames in flight: 3. StagingRingBuffer for uploads.
+Three frames in flight with timeline semaphores. GPU object cleanup is deferred with `deferDestroyUntilFence()`; uploads go through the staging ring/`UploadManager`. Scene passes are distributed over the parallel graphics-queue pool by `SceneQueues` when the device exposes enough queues.
 
 ## General Vulkan Guidelines
 
@@ -321,6 +321,28 @@ Avoid vkDeviceWaitIdle except:
 
 ---
 
+## Documentation
+
+Every source directory has a `README.md` that indexes its files, explains the
+folder's role, and links related folders and design documents. Every code
+directory also has an `API.md` with the public class, struct, function and
+shader-interface signatures; the README links it at the top. The root
+`README.md` is the short landing page and documentation map.
+
+A code change is not complete until the documentation is updated in the same
+change:
+
+- Update the `README.md` of every folder whose files, behaviour, invariants or
+  cross-links changed (add/rename/delete a file, change a pass, binding, format,
+  environment variable, setting or class responsibility).
+- Update the folder's `API.md` for every public signature, class, struct, enum,
+  shader function, binding or entry-point change.
+- Update parent/sibling indexes and any `docs/` page that is now wrong.
+- Keep detail in the folder README; the root page only carries feature
+  highlights, build/run, the documentation map and this policy.
+
+---
+
 ## AI Agent Instructions
 
 When modifying Vulkan code:
@@ -335,6 +357,9 @@ When modifying Vulkan code:
 8. Prefer portability over vendor-specific optimizations.
 9. Avoid hidden performance regressions.
 10. Keep changes localized.
+11. Update the affected folder `README.md`, its `API.md`, parent indexes and
+    relevant `docs/` pages with the code; documentation is part of the
+    definition of done.
 
 ---
 
@@ -348,5 +373,6 @@ Verify that:
 - Feature detection is preserved.
 - No unnecessary allocations are added.
 - The solution follows modern Vulkan best practices.
+- The affected `README.md` files, `API.md` files and `docs/` pages match the code.
 
 If multiple implementations are possible, prefer the simplest one that remains performant, maintainable, and compatible across vendors.

@@ -1,0 +1,85 @@
+# Vulkan Engine API
+
+Entry-point reference for the two executables and the top-level `MyApp` class.
+Class/function references for each subsystem live in the folder `API.md` files
+linked from the folder READMEs; start at the documentation map in
+[README.md](README.md#documentation).
+
+## Executables
+
+### `bin/app` — `main(int argc, char** argv)` (`MyApp.cpp`)
+
+Constructs `MyApp`, applies CLI overrides, then calls `VulkanApp::run()`.
+
+| Flag | Effect |
+|------|--------|
+| `--remote=HOST:PORT`, `--remote HOST:PORT` | Connect to a chunk-streaming server; overrides `VULKAN_REMOTE`. |
+| `--local` | Skip the remote connection and use the local scene. |
+| `--serve`, `--serve=PORT` | Enable the HTTP/WebSocket agent server (default port 8090). |
+| `--scene PATH` | Load a `.scene` bundle (also `VULKAN_SCENE`). |
+| `--headless` | Hide the window and UI. |
+| `--hide-window`, `--hide-ui` | Hide only the window or only the ImGui overlay. |
+
+### `bin/server` — `main(int argc, char** argv)` (`server.cpp`)
+
+CPU-only chunk/export server. `--vulkan` re-executes `bin/app` for rendering and
+the live agent API.
+
+| Flag | Effect |
+|------|--------|
+| `--port`, `-p`, `--port=N` | HTTP/WebSocket port (default 8080, `CHUNK_PORT`). |
+| `--scene PATH`, `--scene=PATH` | Load a scene bundle instead of the procedural Main scene. |
+| `--generate` | Force the procedural scene even when a bundle exists. |
+| `--export-glb PATH` | Export the tessellated octree as `.glb` and exit. |
+| `--export-blend PATH` | Export the `.glb` + JSON + Blender setup and save a `.blend`. |
+| `--vulkan`, `--render`, `--gpu` | Hand over to `bin/app --serve`. |
+
+## `MyApp`
+
+`class MyApp : public VulkanApp, public IEventHandler, public scene::SceneHost`
+(`MyApp.cpp`). Owns application state and records the frame; `VulkanApp` owns the
+device, swapchain and frame loop.
+
+- `bool setup() override` — compatibility path: pumps `setupStep()` until the
+  staged bring-up completes.
+- `bool setupStep() override` — advances one boot stage per frame; returns false
+  while asynchronous work (texture decode, renderer/init groups) is pending.
+- `void updateBoot(float) override` — pumps boot-only per-frame work before the
+  normal update loop starts.
+- `void update(float deltaTime) override` — scene/content updates, brush apply,
+  stream drain, camera/controller input and per-frame UBO upload.
+- `void preRenderPass(VkCommandBuffer&) override` — records the cull, sky, solid,
+  vegetation, SDF/debug, video and brush passes and their synchronization.
+- `void draw(VkCommandBuffer&) override` — records the composite, overlays and
+  ImGui for the active frame.
+- `void onEvent(const EventPtr&) override` — handles camera, brush, window,
+  fullscreen and graphics-quality events.
+
+Key owned state: `Settings settings`, `SceneRenderer* sceneRenderer`,
+`std::unique_ptr<scene::SceneManager> sceneManager_`, `World* world`, the layer
+documents and the `RemoteScene`/`LocalScene` selection. Public helpers exposed
+to widgets and loaders are documented in the folder API files for `scene/`,
+`utils/` and `vulkan/renderer/`.
+
+## Folder API index
+
+| Area | API |
+|------|-----|
+| Application, scenes, loaders | [app/API.md](app/API.md), [scene/API.md](scene/API.md), [utils/API.md](utils/API.md) |
+| Rendering infrastructure | [vulkan/API.md](vulkan/API.md), [vulkan/renderer/API.md](vulkan/renderer/API.md) |
+| Renderers | [vulkan/renderer/octree/API.md](vulkan/renderer/octree/API.md), [sky](vulkan/renderer/sky/API.md), [water](vulkan/renderer/water/API.md), [vegetation](vulkan/renderer/vegetation/API.md), [post](vulkan/renderer/post/API.md) |
+| Shader interfaces | [shaders/API.md](shaders/API.md), [shaders/includes/API.md](shaders/includes/API.md), [shaders/types/API.md](shaders/types/API.md) |
+| World data | [space/API.md](space/API.md), [sdf/API.md](sdf/API.md), [tree/API.md](tree/API.md), [math/API.md](math/API.md) |
+| Services and server | [services/API.md](services/API.md), [server/API.md](server/API.md), [server/web/src/API.md](server/web/src/API.md) |
+| UI | [widgets/API.md](widgets/API.md), [events/API.md](events/API.md) |
+
+## Contracts
+
+- `MyApp` is the single owner of application/UI state; renderers and services
+  are non-owning pointers/references configured during boot.
+- Boot is staged and non-blocking: `setupStep()` may return false for many
+  frames while uploads/compiles run. Do not call `setup()` in the frame loop.
+- The two executables share `utils/` and `server/`; the CPU-only server must not
+  link Vulkan/ImGui code.
+- Keep this file and the folder `API.md` files in sync with public signatures;
+  the maintenance rule is in [AGENTS.md](AGENTS.md#documentation).

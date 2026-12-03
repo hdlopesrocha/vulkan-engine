@@ -1,0 +1,18 @@
+# `vulkan/renderer/sceneview/`
+
+Per-scene-window render path. The main `SceneRenderer` is a single-scene stack, so each tiled scene pane gets a `SceneViewRenderer` with its own terrain table, per-view uniform buffer, descriptor-set copies and offscreen targets. It records a private `OctreeRaymarchRenderer` terrain pass and a small fullscreen composite that fills misses with the shared sky image.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File | Purpose |
+|---|---|
+| `SceneViewRenderer.hpp`, `.cpp` | Owns the per-view `OctreeRaymarchRenderer`, table revisions, three frame-slot color/depth/final target sets, per-view set-0 copies and the sky composite pipeline. |
+
+## Notes
+
+- Not a `Renderer` subclass: `init()` / `resize()` / `uploadTable()` / `record()` / `cleanup()` are called directly by the scene-window manager, and `cleanup()` waits for the device because it destroys per-view images.
+- `resize()` recreates targets and requires the caller to republish the ImGui texture ids returned by `finalView()`.
+- Per-view set-0 copies redirect binding 0 (main UBO) and bindings 19/20 (SSR sources); the other static scene bindings are copied from the application sets.
+- Shaders: `../../../shaders/renderer/Fullscreen.vert` and `../../../shaders/renderer/sceneview/SceneViewComposite.frag`; design and lifetime notes in `../../../docs/scene-windows.md`.

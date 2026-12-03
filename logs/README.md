@@ -30,8 +30,52 @@ Rules, in short:
 - keep the names stable so a re-run overwrites instead of accumulating;
 - reference captures from documentation by relative path
   (`../logs/atmosphere/report_noon.png`) instead of copying them into `docs/`;
-- the full convention and a copy-paste capture loop live in the root README,
-  section "Agent workflow: logs and captures".
+- never write an image outside `logs/<area>/` and never redirect `make` output
+  yourself; see the capture workflow below.
+
+## Capture workflow
+
+This is the convention every test script and agent run follows:
+
+- **One folder per feature area** (`logs/atmosphere/`, `logs/stars/`,
+  `logs/displacement/`, ...), one stable file per case: `<case>.png` next to
+  `<case>.log`, so a capture always has the run that produced it. A re-run
+  overwrites instead of accumulating.
+- **Captures stay one level deep.** The ignore rule is `/logs/**/*.png`, so
+  `logs/atmosphere/x.png` is ignored but `logs/atmosphere/deep/x.png` is not.
+  Machine-readable tables use `logs/<area>/summary.csv` and the same rule.
+- **Never write images in the repository root, `docs/`, or next to sources.**
+  The committed `docs/renderdoc/data/` dataset is report *input*, not agent
+  output; it predates this rule.
+- **Do not copy captures into `docs/`.** Reference them by relative path
+  (`![](../logs/stars/night.png)`, `\includegraphics{../logs/...}`); the PDFs
+  and LaTeX intermediates are themselves ignored build artifacts.
+- **Prefer the sanctioned headless exit over killing the app.**
+  `VULKAN_BENCH_EXIT_AFTER=<frames>` renders N ready frames, writes
+  `bin/screenshot.png` (inside the ignored `bin/`) and exits cleanly; copy that
+  file afterwards.
+
+A minimal loop:
+
+```sh
+OUT=logs/my-feature
+mkdir -p "$OUT"
+for case in baseline variant; do
+    ( cd bin && rm -f screenshot.png
+      # ./app does not tee; redirect the BINARY, never `make`.
+      env SOME_VULKAN_FLAG=1 VULKAN_HIDE_UI=1 VULKAN_BENCH_EXIT_AFTER=4 \
+          ./app > "../$OUT/$case.log" 2>&1 )
+    grep -qE 'Validation Error|VUID-' "$OUT/$case.log" && { echo "FAIL: $case"; exit 1; }
+    cp bin/screenshot.png "$OUT/$case.png"
+done
+```
+
+Before finishing, verify the convention held:
+
+```sh
+git status --porcelain | grep -E '\.(png|jpe?g)$'   # must print nothing
+git check-ignore -v logs/my-feature/baseline.png
+```
 
 ## Typical checks
 

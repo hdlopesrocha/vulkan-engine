@@ -1,0 +1,95 @@
+# `vulkan/includes/debug/` API
+
+Host-side debug-view identifiers shared by the settings UI and the shader shading paths.
+
+## Classes
+
+This folder declares no classes.
+
+## Structs and enums
+
+| Type | Header | Fields / values | Notes |
+|---|---|---|---|
+| `DebugMode` (`enum class DebugMode : int`) | `DebugModes.hpp` | See the value table below; `Count = 64` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
+| `kDebugModeNames` | `DebugModes.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..63`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
+
+`DebugMode` enumerators:
+
+| Value | Enumerator | View |
+|---|---|---|
+| 0 | `None` | Normal render. |
+| 1 | `ShadingNormal` | Solid: material-perturbed world normal; water: displaced wave normal. |
+| 2 | `GeometricNormal` | Solid: interpolated base normal; water: undisplaced base normal. |
+| 3 | `FaceNormal` | Derivative face normal. |
+| 4 | `Albedo` | Solid: blended albedo actually shaded. |
+| 5 | `NormalMap` | Solid: raw normal-map samples. |
+| 6 | `HeightMap` | Solid: final height/bump sample. |
+| 7 | `Roughness` | Solid: roughness value times material factor. |
+| 8 | `AmbientOcclusion` | Solid ambient occlusion. |
+| 9 | `TriplanarWeights` | Solid: RGB projection blend weights. |
+| 10 | `MaterialIndex` | Solid: brush/texture index palette; water: water layer id. |
+| 11 | `UV` | Solid texture UVs. |
+| 12 | `NdotL` | `max(dot(N, L), 0)`. |
+| 13 | `LightVector` | Direction to the sun packed to RGB. |
+| 14 | `Shadow` | Solid shadow term; water always 0 by design. |
+| 15 | `ReflectionColor` | Solid: env reflection times Fresnel; water: reflection used. |
+| 16 | `ReflectionVector` | View reflection direction packed to RGB. |
+| 17 | `Fresnel` | Solid reflection mix factor; water Schlick Fresnel term. |
+| 18 | `TessHeat` | Solid tessellation-level heatmap. |
+| 19 | `SkyReflection` | Water: raw equirect sky sample. |
+| 20 | `RefractionColor` | Water: refracted scene colour before aerial fade. |
+| 21 | `WaterNoise` | Water refraction noise. |
+| 22 | `Displacement` | Water wave displacement. |
+| 23 | `Thickness` | Normalized water thickness. |
+| 24 | `Absorption` | Beer-Lambert transmittance. |
+| 25 | `Caustics` | Final caustic mask. |
+| 26 | `DepthSource` | Which branch produced the water thickness. |
+| 27 | `WaterCompose` | Water tint / mirror / thickness channels. |
+| 28 | `WaterColor` | The single water tint (one region). |
+| 29 | `WaterDepthSources` | R solid-scene depth drop, G water back-face drop, B final depth. |
+| 30 | `SceneDepth` | Linear/far grayscale scene depth. |
+| 31 | `ReflectionSource` | Which branch resolved the water reflection. |
+| 32 | `WaterSlope` | Swell along-shore slope (R signed, G magnitude). |
+| 33 | `WaterContact` | Swell profile (R) plus shoreline contact foam (G). |
+| 34 | `WaterSwell` | Sine swell profile (R) and along-shore slope (G). |
+| 35 | `WaterFoamMask` | Whitewater (R) and shoreline contact (G) coverage. |
+| 36 | `WaterSpecularNoise` | Highlight perturbation (R), glitter (G), sun-lobe gate (B). |
+| 37 | `ShoreDirection` | Direction of decreasing depth in RGB plus a measured/fallback flag. |
+| 38 | `WaterGerstner` | R wave height, G analytic slope magnitude, B horizontal pinch. |
+| 39 | `VegetationLod` | Red billboard fragment, blue impostor fragment. |
+| 40 | `CloudSdf` | Cloud SDF sign: blue inside, white boundary, red outside. |
+| 41 | `CloudBaseDensity` | Base shape-noise band, grayscale. |
+| 42 | `CloudCoverage` | Coverage-remapped field, grayscale. |
+| 43 | `CloudWarp` | Domain-warp magnitude, grayscale. |
+| 44 | `CloudErosion` | Edge-erosion factor, grayscale. |
+| 45 | `CloudFinalDensity` | Full evaluated density, grayscale. |
+| 46 | `CloudLighting` | Sun transmittance at the probe, grayscale. |
+| 47 | `CloudShadows` | `cloudShadowAt` at the probe point, grayscale. |
+| 48 | `CloudSteps` | Ray-march density-evaluation heat (red). |
+| 49 | `CloudSkip` | Fraction marched via SDF empty-space jumps (green). |
+| 50 | `OctreeSdfRaymarch` | Per-layer colour plus leaf-cell grid/LoD and fallback flags; forces the octree raymarch path. |
+| 51 | `OriginalSdfSurface` | Base isosurface with displacement bypassed. |
+| 52 | `DisplacementMagnitude` | Signed offset divided by material bound (blue in, red out). |
+| 53 | `DisplacementBounds` | Green inside the conservative band, red outside. |
+| 54 | `DisplacedNormals` | `normal(grad(base - displacement))`. |
+| 55 | `DisplacementIterations` | March iteration heat. |
+| 56 | `DisplacementStep` | Accepted-hi step length heat. |
+| 57 | `DisplacementResidual` | Absolute `F` at the refined hit divided by the hit epsilon. |
+| 58 | `DisplacementShadow` | SDF shadow term plus shadow-ray step heat. |
+| 59 | `PrimaryLod` | Effective primary-hit cell size, normalized per root. |
+| 60 | `ShadowLod` | Inherited shadow cell size (must equal `PrimaryLod`). |
+| 61 | `ShadowVisibility` | `1 - SDF shadow term` (green lit, red blocked). |
+| 62 | `ShadowDistance` | Shadow-ray occluder distance heat. |
+| 63 | `ShadowLodMissing` | Red where no exact inherited-LoD cell exists. |
+| 64 | `Count` | Number of values; also the `kDebugModeNames` array length. |
+
+## Free functions
+
+- `constexpr DebugMode debugModeFromInt(int value)` — returns `static_cast<DebugMode>(value)` when `0 < value < Count`, otherwise `DebugMode::None`.
+
+## Contracts
+
+- `DebugMode::None` is `0` and means normal shading. Views that have no meaning on a surface fall through to that surface's normal shading, so every pipeline can receive the same enum safely.
+- `DebugMode::OctreeSdfRaymarch` is special: selecting it forces the octree SDF raymarch path.
+- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly; `kDebugModeNames` must stay one string per view value (`0..63`).
+- Related APIs: [`../API.md`](../API.md), [`../shader/API.md`](../shader/API.md), [`../../core/API.md`](../../core/API.md), [`../../../shaders/includes/README.md`](../../../shaders/includes/README.md).

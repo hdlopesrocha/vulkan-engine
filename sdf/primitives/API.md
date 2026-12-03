@@ -1,0 +1,247 @@
+# `sdf/primitives/` API
+
+Concrete signed distance fields (analytic solids, polyhedra, meshes, heightmaps, roads, SVG extrusion) placed by a `Transformation` and bounded by a conservative sphere.
+
+## Classes
+
+### `BoxDistanceFunction` (`BoxDistanceFunction.hpp`)
+Axis-aligned box field in local space; inherits `SignedDistanceFunction`.
+- `BoxDistanceFunction(const Transformation &model, float bias)`
+- `virtual ~BoxDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+- `static float boxDistance(const glm::vec3 &p, const glm::vec3 &len)` — shared box distance used by heightmap and octree-difference clamps.
+
+### `Box2DDistanceFunction` (`Box2DDistanceFunction.hpp`)
+Normalized 2D box profile; inherits `SignedDistance2D`.
+- `Box2DDistanceFunction(const glm::vec2 &center, const glm::vec2 &halfExtents)` — clamps half extents to a `1e-4` minimum.
+- `float distance(const glm::vec2 &p) const override`
+- `float maxRadius() const override` — `length(center) + length(halfExtents)`.
+
+### `Circle2DDistanceFunction` (`Circle2DDistanceFunction.hpp`)
+Normalized 2D circle profile; inherits `SignedDistance2D`.
+- `explicit Circle2DDistanceFunction(float radius = 1.0f)` — non-positive radii become `1`.
+- `float distance(const glm::vec2 &p) const override`
+- `float maxRadius() const override`
+
+### `SphereDistanceFunction` (`SphereDistanceFunction.hpp`)
+Unit sphere field; inherits `SignedDistanceFunction`.
+- `SphereDistanceFunction(const Transformation &model, float bias)`
+- `virtual ~SphereDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+
+### `CapsuleDistanceFunction` (`CapsuleDistanceFunction.hpp`)
+Capsule between two local points; inherits `SignedDistanceFunction`.
+- Public fields: `glm::vec3 a`, `glm::vec3 b`, `float radius`.
+- `CapsuleDistanceFunction(glm::vec3 a_, glm::vec3 b_, float r, const Transformation &model, float bias)`
+- `virtual ~CapsuleDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+
+### `TaperedCapsuleDistanceFunction` (`TaperedCapsuleDistanceFunction.hpp`)
+Capsule with per-end radii; inherits `SignedDistanceFunction`.
+- Public fields: `glm::vec3 a`, `glm::vec3 b`, `float r1` (at `a`), `float r2` (at `b`).
+- `TaperedCapsuleDistanceFunction(glm::vec3 a_ = glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3 b_ = glm::vec3(0.0f, 1.0f, 0.0f), float r1_ = 0.5f, float r2_ = 0.25f, const Transformation &model = Transformation(), float bias = 0.0f)`
+- `virtual ~TaperedCapsuleDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+
+### `CylinderDistanceFunction` (`CylinderDistanceFunction.hpp`)
+Y-aligned finite cylinder; inherits `SignedDistanceFunction`.
+- `CylinderDistanceFunction(const Transformation &model, float bias)`
+- `virtual ~CylinderDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+
+### `TaperedCylinderDistanceFunction` (`TaperedCylinderDistanceFunction.hpp`)
+Capped tapered cylinder; inherits `SignedDistanceFunction`.
+- Public fields: `float r1` (bottom radius at `y = -h`), `float r2` (top radius at `y = +h`).
+- `TaperedCylinderDistanceFunction(float r1_ = 0.25f, float r2_ = 0.5f, const Transformation &model = Transformation(), float bias = 0.0f)`
+- `virtual ~TaperedCylinderDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+
+### `ConeDistanceFunction` (`ConeDistanceFunction.hpp`)
+Y-aligned finite cone; inherits `SignedDistanceFunction`.
+- `ConeDistanceFunction(const Transformation &model, float bias)`
+- `virtual ~ConeDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+
+### `TorusDistanceFunction` (`TorusDistanceFunction.hpp`)
+Torus in the local XZ plane; inherits `SignedDistanceFunction`.
+- Public field: `glm::vec2 radius` (major, minor).
+- `TorusDistanceFunction(glm::vec2 radius_, const Transformation &model, float bias)`
+- `virtual ~TorusDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+
+### `PyramidDistanceFunction` (`PyramidDistanceFunction.hpp`)
+Unit square-base pyramid with cached world-space faces; inherits `SignedDistanceFunction`.
+- `PyramidDistanceFunction(const Transformation &model, float bias)`
+- `virtual ~PyramidDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override` — exact Euclidean distance.
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+
+### `TetrahedronDistanceFunction` (`TetrahedronDistanceFunction.hpp`)
+Regular tetrahedron (base on `y=0`, apex at `y=1`) with cached world-space faces; inherits `SignedDistanceFunction`.
+- `TetrahedronDistanceFunction(const Transformation &model, float bias)` — non-zero `bias` bevels edges/vertices by one cell (capped at 15% of the smallest scale and half the inradius).
+- `virtual ~TetrahedronDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+
+### `OctahedronDistanceFunction` (`OctahedronDistanceFunction.hpp`)
+Regular octahedron; inherits `SignedDistanceFunction`.
+- `OctahedronDistanceFunction(const Transformation &model, float bias)`
+- `virtual ~OctahedronDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+
+### `DodecahedronDistanceFunction` (`DodecahedronDistanceFunction.hpp`)
+Regular dodecahedron with unit circumradius; inherits `ConvexPolyhedronDistanceFunction`.
+- `DodecahedronDistanceFunction(const Transformation &model, float bias)`
+- `virtual ~DodecahedronDistanceFunction() = default`
+
+### `IcosahedronDistanceFunction` (`IcosahedronDistanceFunction.hpp`)
+Regular icosahedron with unit circumradius; inherits `ConvexPolyhedronDistanceFunction`.
+- `IcosahedronDistanceFunction(const Transformation &model, float bias)`
+- `virtual ~IcosahedronDistanceFunction() = default`
+
+### `ConvexPolyhedronDistanceFunction` (`ConvexPolyhedronDistanceFunction.hpp`)
+Exact convex-polyhedron field with cached world-space face triangles; inherits `SignedDistanceFunction`.
+- `ConvexPolyhedronDistanceFunction(const Transformation &model, float bias, const ConvexPolyhedronMesh &mesh)` — non-zero `bias` bevels edges/vertices inward by one cell.
+- `virtual ~ConvexPolyhedronDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+- `static std::vector<std::vector<uint32_t>> hullFaces(const std::vector<glm::vec3> &vertices)` — cyclically ordered face indices for a hull centred on the origin.
+
+### `StarPolyhedronDistanceFunction` (`StarPolyhedronDistanceFunction.hpp`)
+Stellated polyhedron: a convex base plus one pyramid per face, evaluated as a union of convex pieces; inherits `SignedDistanceFunction`.
+- `StarPolyhedronDistanceFunction(const Transformation &model, float bias, const ConvexPolyhedronMesh &mesh, float spikeHeight = 0.8f)` — `mesh` vertices must lie on the unit sphere; the finished star is normalized to unit circumradius.
+- `virtual ~StarPolyhedronDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+
+### `StarDodecahedronDistanceFunction` (`StarDodecahedronDistanceFunction.hpp`)
+Stellated regular dodecahedron; inherits `StarPolyhedronDistanceFunction`.
+- `StarDodecahedronDistanceFunction(const Transformation &model, float bias, float spikeHeight = 0.8f)`
+
+### `StarHexahedronDistanceFunction` (`StarHexahedronDistanceFunction.hpp`)
+Stellated regular hexahedron (cube); inherits `StarPolyhedronDistanceFunction`.
+- `StarHexahedronDistanceFunction(const Transformation &model, float bias, float spikeHeight = 0.8f)`
+
+### `StarIcosahedronDistanceFunction` (`StarIcosahedronDistanceFunction.hpp`)
+Stellated regular icosahedron; inherits `StarPolyhedronDistanceFunction`.
+- `StarIcosahedronDistanceFunction(const Transformation &model, float bias, float spikeHeight = 0.8f)`
+
+### `StarOctahedronDistanceFunction` (`StarOctahedronDistanceFunction.hpp`)
+Stellated regular octahedron; inherits `StarPolyhedronDistanceFunction`.
+- `StarOctahedronDistanceFunction(const Transformation &model, float bias, float spikeHeight = 0.8f)`
+
+### `ObjDistanceFunction` (`ObjDistanceFunction.hpp`)
+Wavefront OBJ mesh field with a static BVH and angle-weighted pseudo-normal sign; inherits `SignedDistanceFunction`.
+- `ObjDistanceFunction(const std::string &objPath, const Transformation &model, float bias)` — an unreadable/empty file leaves the field empty and the octree apply is a no-op.
+- `~ObjDistanceFunction() override = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+- `bool empty() const` — true when no triangles were loaded.
+- `static bool loadObj(const std::string &path, ObjMesh &mesh, std::string *error = nullptr)`
+
+### `TriangleDistanceFunction` (`TriangleDistanceFunction.hpp`)
+Stateless shared triangle/segment math; never instantiated as a field.
+- `static float segmentDistance(const glm::vec3 &p, const glm::vec3 &a, const glm::vec3 &b)`
+- `static float triangleDistance(const glm::vec3 &p, const glm::vec3 &a, const glm::vec3 &b, const glm::vec3 &c)`
+- `static float thickTriangleDistance(const glm::vec3 &p, const glm::vec3 &a, const glm::vec3 &b, const glm::vec3 &c, float halfThick)`
+
+### `TriangleStripDistanceFunction` (`TriangleStripDistanceFunction.hpp`)
+Thick four-vertex triangle-strip slab brush; inherits `SignedDistanceFunction`.
+- Public fields: `glm::vec3 v0, v1, v2, v3`, `float halfThick`.
+- `TriangleStripDistanceFunction(const glm::vec3& v0_, const glm::vec3& v1_, const glm::vec3& v2_, const glm::vec3& v3_, float halfThick_, const glm::vec3& sphereCenter = glm::vec3(0.0f), float sphereRadius = 0.0f, const Transformation &model = Transformation(), float bias = 0.0f)`
+- `virtual ~TriangleStripDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+- `ContainmentType check(const BoundingCube &cube) const override`, `bool isContained(const BoundingCube &cube) const override`
+
+### `HeightMapDistanceFunction` (`HeightMapDistanceFunction.hpp`)
+Infinite heightfield SDF and `HeightFieldSurface` implementation; inherits `SignedDistanceFunction` and `HeightFieldSurface`.
+- Public field: `HeightMap * map`.
+- `explicit HeightMapDistanceFunction(HeightMap * map_)`
+- `virtual ~HeightMapDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `HeightFieldColumn sampleColumn(float x, float z) const override`
+- `float distanceFromColumn(const glm::vec3 &p, const HeightFieldColumn &column) const override`
+- `glm::vec3 getCenter() const override`
+- `bool isInfinite() const override` → `true`
+- `const HeightFieldSurface * heightFieldSurface() const override` → `this`
+- `ContainmentType check(const BoundingCube &cube) const override` → always `Intersects`
+- `bool isContained(const BoundingCube &cube) const override` → always `false`
+
+### `OctreeDifferenceFunction` (`OctreeDifferenceFunction.hpp`)
+Box minus an existing octree field (`max(box, -(treeSdf + bias))`); inherits `SignedDistanceFunction`.
+- Public fields: `Octree * tree`, `BoundingBox box`, `float bias`.
+- `OctreeDifferenceFunction(Octree * tree_, BoundingBox box_, float bias_, const Transformation &model = Transformation())`
+- `float distance(const glm::vec3 &p) const override`
+- `glm::vec3 getCenter() const override`
+- `BoundingBox getBox(float bias) const` — the box expanded by `bias` on every side.
+- `ContainmentType check(const BoundingCube &cube) const override`, `bool isContained(const BoundingCube &cube) const override`
+
+### `RoadDistanceFunction` (`RoadDistanceFunction.hpp`)
+Width/height road ribbon along a `RoadSpline` with optional caps; inherits `SignedDistanceFunction`.
+- `RoadDistanceFunction(RoadSpline* spline, float width, float height, float tMin = 0.0f, float tMax = 1.0f, bool applyStartCap = false, bool applyEndCap = false, const glm::vec3& sphereCenter = glm::vec3(0.0f), float sphereRadius = 0.0f, const Transformation &model = Transformation(), float bias = 0.0f)`
+- `virtual ~RoadDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `glm::vec3 getCenter() const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+- `ContainmentType check(const BoundingCube &cube) const override`, `bool isContained(const BoundingCube &cube) const override`
+
+### `RoadSpline` (`RoadSpline.hpp`)
+Catmull-Rom road spline with closest-point range queries.
+- `RoadSpline(const std::vector<ControlPoint>& controlPoints)`
+- `glm::vec3 position(float t) const`, `glm::vec3 tangent(float t) const`, `glm::vec3 up(float t) const` — parameter `t` in `[0, 1]` across the control polygon.
+- `void closestPointInRange(const glm::vec3& p, float tMin, float tMax, float& outT, glm::vec3& outC, glm::vec3& outTan, glm::vec3& outUp) const`
+- `BoundingSphere boundingSphereInRange(float tMin, float tMax, float halfDiag) const`
+- `glm::vec3 startPoint() const`, `glm::vec3 endPoint() const`
+- Nested `struct ControlPoint` listed below.
+
+### `SvgPolygonDistanceFunction` (`SvgPolygonDistanceFunction.hpp`)
+SVG profile extruded along local Y and clipped to the model box; inherits `SignedDistanceFunction`.
+- `SvgPolygonDistanceFunction(std::shared_ptr<const SvgShape> shape, const Transformation &model, float bias)` — `model.scale` supplies the half extents; the shape is normalized to `[-1,1]^2`.
+- `~SvgPolygonDistanceFunction() override = default`
+- `float distance(const glm::vec3 &p) const override` — even-odd fill rule, box-intersection combine.
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+- `glm::vec3 localPoint(const glm::vec3 &p) const` — normalized profile coordinates used by `SvgBrush`.
+
+### `SvgShape` (`SvgShape.hpp`)
+Dependency-free SVG loader for paths, primitives, transforms and fills.
+- Public fields: `std::vector<SvgContour> contours`, `glm::vec2 viewMin = glm::vec2(0.0f)`, `glm::vec2 viewSize = glm::vec2(1.0f)`.
+- `static bool loadFromFile(const std::string& path, SvgShape& out, std::string& error)`
+- `static bool loadFromFileResolved(const std::string& path, SvgShape& out, std::string& error, std::string* resolvedPath = nullptr)` — also tries `bin/<path>` and `../<path>`.
+- `static bool fromString(const std::string& text, SvgShape& out, std::string& error)`
+
+## Structs and enums
+
+| Type | Header | Fields / values | Notes |
+| --- | --- | --- | --- |
+| `ConvexPolyhedronMesh` | `ConvexPolyhedronMesh.hpp` | `std::vector<glm::vec3> vertices; std::vector<std::vector<uint32_t>> faces;` | Local space, centred on the origin; vertices on/inside the unit sphere; faces are convex polygons in cyclic order (winding is re-oriented by the constructor). |
+| `ObjMesh` | `ObjMesh.hpp` | `std::vector<glm::vec3> vertices; std::vector<std::array<uint32_t, 3>> triangles;` | Triangle soup; UVs/normals ignored; faces are fan-triangulated and negative OBJ indices are supported. |
+| `RoadSpline::ControlPoint` | `RoadSpline.hpp` | `glm::vec3 position; glm::vec3 up;` | Defaults: position zero, up `(0,1,0)`; also constructible as `ControlPoint(pos, upVec)`. |
+| `SvgContour` | `SvgContour.hpp` | `std::vector<glm::vec2> points; bool closed = true;` | Normalized `[-1,1]` polyline; open paths may exceed the range. |
+
+## Free functions
+
+- `const ConvexPolyhedronMesh &RegularPolyhedronMeshes::tetrahedron()`
+- `const ConvexPolyhedronMesh &RegularPolyhedronMeshes::hexahedron()`
+- `const ConvexPolyhedronMesh &RegularPolyhedronMeshes::octahedron()`
+- `const ConvexPolyhedronMesh &RegularPolyhedronMeshes::dodecahedron()`
+- `const ConvexPolyhedronMesh &RegularPolyhedronMeshes::icosahedron()`
+- All return unit-circumradius meshes centred on the local origin, built with `ConvexPolyhedronDistanceFunction::hullFaces`.
+
+## Contracts
+
+- `bias` is the octree leaf size: sharp polyhedra bevel their edges by roughly one cell so the trilinear lattice can reproduce the silhouette.
+- Sphere, capsule, tapered capsule and tapered cylinder fields multiply their local distance by the minimum model scale under non-uniform scaling; the box field evaluates `boxDistance` in scaled local space. Cached world-space polyhedra stay exact for affine transforms.
+- `ObjDistanceFunction` and `SvgShape` load from disk and leave the field empty on failure, making the apply a no-op. The SVG loader also tries `bin/<path>` and `../<path>`.
+- `HeightMapDistanceFunction` references its `HeightMap`; `OctreeDifferenceFunction` references its `Octree`; `RoadDistanceFunction` references its `RoadSpline`; `SvgPolygonDistanceFunction` shares ownership of its `SvgShape`. All referenced objects must outlive the field.
+- `HeightMapDistanceFunction` is infinite and unbounded; clip it with a finite `IntersectedDistanceFunction` before use as an octree root bound.
+- Base contract: [../core/API.md](../core/API.md). Wrappers: [../operations/API.md](../operations/API.md). Effects: [../effects/API.md](../effects/API.md). Folder overview: [README.md](README.md).

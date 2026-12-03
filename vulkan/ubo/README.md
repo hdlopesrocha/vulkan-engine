@@ -1,0 +1,31 @@
+# `vulkan/ubo/`
+
+CPU mirrors of the engine's `std140` uniform blocks. The GPU block structs here have a GLSL twin with the same name, field order and offsets under `../../shaders/ubo/` (the brush block lives in `../../shaders/includes/brush/BrushSdf.glsl`); the widget-facing settings structs are packed into `WindField` by `VegetationRenderer`. GPU blocks are uploaded verbatim with `memcpy` into host-visible buffers, and their sizes/offsets are pinned by `static_assert`; reordering a field requires changing both sides in the same commit.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File | Purpose |
+|---|---|
+| `UniformObject.hpp` | Canonical scene UBO (320 B, set 0 binding 0): view/projection, camera, light, triplanar, tessellation, brush, displacement and debug flags. |
+| `SkyUniform.hpp` | Sky, volumetric cloud, atmosphere and celestial parameters (400 B, set 0 binding 6); `SkySphere` packs it. |
+| `WaterUBO.hpp` | Post-process composite block (176 B): view data, screen size, brush mode, water blur and vegetation-scale flags. |
+| `WaterRenderUBO.hpp` | Water shading parameters (32 B): time, refraction/reflection/blur gates and depth freshness. |
+| `BrushSdfUBO.hpp` | Per-frame brush SDF description (set 1 binding 0) shared by the brush preview and the solid PAINT/REMOVE test. |
+| `CaptureUBO.hpp` | Impostor-capture camera block (112 B), uploaded into per-view dynamic-offset slots. |
+| `SdfParamsUBO.hpp` | Global generic-SDF raymarch/debug parameters (80 B): render mode, steps, max distance and smoke sample tier. |
+| `WindField.hpp` | Shared ambient + tornado wind field (320 B, set 0 binding 27) consumed by vegetation, fire, SDF and clouds. |
+| `WindTornado.hpp` | One tornado wire record: 4 x `vec4` = 64 bytes, every component letter documented. |
+| `WindFieldConstants.hpp` | Max tornado count, descriptor binding (27) and fBm octave cap mirrored into GLSL. |
+| `WindFieldSettings.hpp` | Widget-facing tornado array and wind debug-mode selection. |
+| `TornadoSettings.hpp` | Editable parameters for one tornado, packed into `WindTornado`. |
+| `WindParamsUBO.hpp` | Vegetation/impostor sway parameters (80 B, set 2 binding 0). |
+| `WindParticlesUBO.hpp` | Wind-trail particle parameters (224 B), read by both the simulation and the trail draw. |
+| `WindRaymarchUBO.hpp` | Wind-isosurface overlay parameters (112 B): target speed, march distance, steps, opacity. |
+
+## Notes
+
+- `std140` rules apply: `vec3`/`vec4`/`mat4` align to 16 bytes, so scalars are placed explicitly and padded where needed.
+- GLSL `bool` is not host-shareable; flags are `uint32_t` on the CPU and `uint`/`int` on the GPU.
+- The canonical scene block is `UniformObject`; renderers that need a subset still bind the same full block.

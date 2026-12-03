@@ -1,0 +1,27 @@
+# `sdf/`
+
+Signed distance field library. CPU-side classes implement `SignedDistanceFunction`
+for the octree build (terrain sculpting, brushes, procedural props), while
+`sdf/types` holds the CPU scene builder and the std430 GPU-layout records used by
+the raymarched SDF renderer. Shapes are composed as fields; distances are
+negative inside the solid.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File / folder | Purpose |
+| --- | --- |
+| `core/` | `SignedDistanceFunction` (distance, bounds, cube containment, infinite and heightfield capabilities), `SignedDistance2D` profiles, `HeightFieldSurface`, and the `SDF` lattice helpers (QEF vertex, trilinear sampling, child corners, Empty/Surface/Solid classification). |
+| `primitives/` | Concrete fields: box, sphere, capsule, cylinder, cone, torus, tapered capsule/cylinder, pyramid, tetrahedron, octahedron, dodecahedron, icosahedron, convex and stellated polyhedra, triangle/triangle-strip, extruded SVG polygons, road splines, heightmap terrain and octree-difference volumes; plus 2D box/circle profiles and shared mesh/spline/SVG helpers. |
+| `operations/` | Per-corner CSG operations (`Add`, `Delete`, `Paint`) and wrapper fields: `Interpolated`, `Intersected`, `Sweep`, `Extrude`, `Revolve`, `Bend`, `Twist`. |
+| `effects/` | `SignedDistanceEffect` base plus Perlin distort/carve, sine distort, Voronoi carve and seeded rock-chop displacement fields. |
+| `types/` | Canonical GPU-layout records (`SdfInstance`, `SdfDefinition`, `SdfMaterial`, `SdfContainer`, `SdfGridCell`, smoke/bullet state), the CPU `SdfScene` builder, flame/lava/smoke/bullet tuning and SDF diagnostics. |
+
+## Notes
+
+- Runtime frames evaluate the GPU SDF scene in `shaders/renderer/sdf/`, while the octree build evaluates these CPU fields corner by corner.
+- The `sdf/types` records are uploaded verbatim and have GLSL twins in `shaders/types/`; sizes and offsets are pinned with `static_assert`.
+- Effect and operation wrappers reference their operands; the caller must keep them alive for the lifetime of the wrapper.
+- Infinite heightfields are clipped by composing `IntersectedDistanceFunction` with a finite shape, and the octree caches one column sample per (x, z).
+- See `docs/octree.tex`, `docs/raymarch-displacement.md` and `docs/secondary_sdf_blending.md` for the terrain and in-shader displacement paths.

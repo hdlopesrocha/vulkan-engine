@@ -1,0 +1,19 @@
+# `shaders/renderer/post/`
+
+Final single-pass compositing for the tabbed single-scene view: sky background plus solid, water, brush, vegetation, SDF/fire, debug and video inputs, with atmosphere and cloud transmittance folded in. Overlays are resolved against the stored depth rather than a depth attachment.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File | Stage | Purpose |
+|------|-------|---------|
+| `PostProcessRenderer.frag` | Fragment | Reads the scene, sky and overlay colour/depth targets (set 0 bindings 0-21), composites them back to front, applies the video layer's blend mode and writes the swapchain colour. |
+
+## Notes
+
+- Vertex stage: the shared [`../Fullscreen.vert`](../Fullscreen.vert); the fragment samples depth textures instead of attaching a depth buffer.
+- Inputs include the raymarched solid colour/depth, the water body/column pair used by the optional depth-guided blur, brush colour/depth, vegetation colour/depth, the SDF volume colour, debug cube colour/depth and the video layer colour/depth. Binding 21 re-binds the scene/atmosphere block; the wind-field binding 27 comes with that layout.
+- A 32 B per-command-buffer push constant carries `windTime`, `sunDirection` and `dayFactor` for the wind debug views.
+- Video blend modes come from [`BlendModes.glsl`](../../includes/BlendModes.glsl); [`VideoRenderer.frag`](../video/VideoRenderer.frag) stores the mode in the colour alpha for this pass to decode.
+- CPU owner: [`PostProcessRenderer`](../../../vulkan/renderer/post/PostProcessRenderer.hpp).

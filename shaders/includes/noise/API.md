@@ -1,0 +1,47 @@
+# `shaders/includes/noise/` API
+
+Dependency-free procedural noise: integer-hash gradient noise, 3D/4D Perlin with analytic gradients and fBm, plus a 2D Perlin variant.
+
+## Entry points / bindings
+
+None. Both files are pure function libraries with no descriptor bindings and are valid in vertex, fragment and compute stages. Each has its own include guard; `Perlin2D.glsl` has no dependencies.
+
+## Functions
+
+### `Perlin.glsl`
+
+- `uint pcgHash(uint v)` — PCG-style integer bit-mix; guarded by `PERLIN_GLSL_PCG_HELPERS` so other libraries can share it.
+- `float uintToUnitFloat(uint x)` — map the top 23 bits to [0,1) without transcendentals.
+- `vec3 hash33(vec3 p)` — three uncorrelated gradients in [-1,1].
+- `vec4 hash44(vec4 p)` — four uncorrelated gradients in [-1,1].
+- `float perlinNoise3D(vec3 p)` — 3D gradient noise, roughly [-1,1].
+- `float perlinNoise4D(vec4 p)` — 4D gradient noise, roughly [-1,1].
+- `float fbm(vec3 p, int octaves, float persistence, float lacunarity)` — normalized 3D fBm.
+- `float fbm(vec4 p, int octaves, float persistence, float lacunarity)` — normalized 4D fBm.
+- `float fbm(vec3 p, int octaves, float persistence)` — lacunarity 2.0 overload.
+- `float fbm(vec4 p, int octaves, float persistence)` — lacunarity 2.0 overload.
+- `float fbm(vec3 p, int octaves)` — persistence 0.5, lacunarity 2.0 overload.
+- `vec4 perlinNoise4DGrad(vec4 p)` — returns `(value, d/dx, d/dy, d/dz)`; the w (time) derivative is dropped.
+- `vec4 fbmGrad4D(vec4 p, int octaves, float persistence, float lacunarity)` — gradient of `fbm(vec4)`, chain rule by `frequency`; returns `(value, d/dx, d/dy, d/dz)`.
+
+### `Perlin2D.glsl`
+
+- `vec2 perlin2d_fade(vec2 t)` — quintic fade curve.
+- `float perlin2d_hash12(vec2 p)` — 2D → [0,1) hash.
+- `float perlin2d_hash13(vec3 p3)` — 3D → [0,1) hash.
+- `vec2 perlin2d_grad(vec2 ip)` — unit gradient selected from the fixed 8-direction table.
+- `float perlin2(vec2 p)` — 2D gradient noise, roughly [-1,1].
+
+## Types
+
+| Type | Definition | Contract |
+|------|------------|----------|
+| `perlin2d_grad_table` | `const vec2[8]` of unit directions at 45° steps | Indexed by `int(perlin2d_hash12(ip) * 8.0) & 7`; avoids `cos`/`sin` in the hot path. |
+
+## Contracts
+
+- `Perlin.glsl` uses bit-mixing instead of `fract(sin(dot(...)))`; it is exact at large coordinates and has no vendor-specific behaviour.
+- Include `Perlin.glsl` before [`../vegetation/WindField.glsl`](../vegetation/WindField.glsl) and [`../sky/Clouds.glsl`](../sky/Clouds.glsl), which require `perlinNoise3D`. `Perlin2D.glsl` can be included first.
+- `pcgHash()` / `uintToUnitFloat()` are the shared PCG helpers used by other libraries (for example stars and SDF hash noise); they are guarded separately from the rest of `Perlin.glsl`.
+- `fbm()` divides by the accumulated amplitude, so its output stays bounded for any octave count. Octaves are a runtime loop bound; keep it small (≤ 6 in the shared wind field).
+- Related API: [`../API.md`](../API.md), [`../vegetation/API.md`](../vegetation/API.md), [`../sky/API.md`](../sky/API.md), [`../sdf/API.md`](../sdf/API.md).

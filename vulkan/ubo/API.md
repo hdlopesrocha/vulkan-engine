@@ -1,0 +1,216 @@
+# `vulkan/ubo/` API
+
+CPU mirrors of the engine's `std140` uniform blocks, their sizes/offsets, GLSL twins and descriptor bindings.
+
+## Classes
+
+This folder declares no classes; every type is an aggregate struct.
+
+## Structs and enums
+
+Block overview:
+
+| Type | Header | Size | Binding | GLSL twin |
+|---|---|---|---|---|
+| `UniformObject` | `UniformObject.hpp` | 320 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
+| `SkyUniform` | `SkyUniform.hpp` | 400 B | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
+| `WaterUBO` | `WaterUBO.hpp` | 176 B | post-process set 0, binding 5 | `../../shaders/ubo/WaterUBO.glsl` |
+| `WaterRenderUBO` | `WaterRenderUBO.hpp` | 32 B | set 0, binding 10 | `../../shaders/ubo/WaterRenderUBO.glsl` |
+| `BrushSdfUBO` | `BrushSdfUBO.hpp` | 336 B (21 x `vec4`) | set 1, binding 0 | `../../shaders/includes/brush/BrushSdf.glsl` |
+| `CaptureUBO` | `CaptureUBO.hpp` | 112 B | capture set 0, binding 0 | `../../shaders/ubo/CaptureUBO.glsl` |
+| `SdfParamsUBO` | `SdfParamsUBO.hpp` | 80 B | set 1, binding 6 | `../../shaders/ubo/SdfParamsUBO.glsl` |
+| `WindField` | `WindField.hpp` | 320 B | set 0, binding 27 | `../../shaders/ubo/WindField.glsl` |
+| `WindTornado` | `WindTornado.hpp` | 64 B | embedded in `WindField` | `../../shaders/ubo/WindField.glsl` |
+| `WindParamsUBO` | `WindParamsUBO.hpp` | 80 B | set 2, binding 0 | `../../shaders/ubo/WindParamsUBO.glsl` |
+| `WindParticlesUBO` | `WindParticlesUBO.hpp` | 224 B | particle/trail set 0, binding 0 | `../../shaders/ubo/WindParticlesUBO.glsl` |
+| `WindRaymarchUBO` | `WindRaymarchUBO.hpp` | 112 B | raymarch set 0, binding 0 | `../../shaders/ubo/WindRaymarchUBO.glsl` |
+| `TornadoSettings` | `TornadoSettings.hpp` | CPU-only | none | none (packed into `WindTornado`) |
+| `WindFieldSettings` | `WindFieldSettings.hpp` | CPU-only | none | none (packed into `WindField`) |
+
+### `UniformObject` (320 B)
+
+| Group | Fields / offsets |
+|---|---|
+| Matrices | `glm::mat4 viewProjection` @0; `glm::mat4 invViewProjection` @64 |
+| Camera / light | `glm::vec3 viewPosition` @128; `float lightElevation` @140; `glm::vec3 lightDirection` @144; `uint32_t cubemapCapture` @156; `glm::vec3 lightColor` @160 |
+| Triplanar / material flags | `float triplanarThreshold` @172; `float triplanarExponent` @176; `uint32_t normalMappingEnabled` @180; `uint32_t shadowsEnabled` @184; `int32_t debugMode` @188; `uint32_t roughnessEnabled` @192; `uint32_t ambientOcclusionEnabled` @196 |
+| Tessellation | `float tessNearDist` @200; `float tessFarDist` @204; `float tessellationFactor` @208; `uint32_t tessellationEnabled` @212 |
+| Clipping | `float nearPlane` @216; `float farPlane` @220 |
+| Brush | `uint32_t brushTextureIndex` @224; `uint32_t brushMode` @228 (0 overlay, 1 remove, 2 PAINT); `float brushPhase` @232; `glm::vec3 brushHsv` @240 |
+| Raymarch / displacement | `float raymarchScreenEps` @252; `uint32_t displacementEnabled` @256; `uint32_t displacementAOEnabled` @260; `float displacementMaxBound` @264 |
+| SDF shadow | `float shadowSoftness` @268; `float shadowMaxDistance` @272; `uint32_t shadowMaxSteps = 256u` @276 |
+| Secondary rays | `uint32_t reflectionsEnabled = 1u` @280; `uint32_t refractionsEnabled = 1u` @284 |
+| Diffuse GI | `uint32_t diffuseGIEnabled` @288; `uint32_t diffuseGISamples = 4u` @292; `float diffuseGIDistance = 128.0f` @296; `float diffuseGIIntensity = 1.0f` @300; `uint32_t diffuseGISteps = 48u` @304 |
+
+`static_assert` pins the size to 320 bytes and every listed offset.
+
+### `SkyUniform` (400 B)
+
+| Group | Fields / offsets |
+|---|---|
+| Sky gradient | `glm::vec3 horizonColor` @0; `float warmth` @12; `glm::vec3 zenithColor` @16; `float exponent` @28; `glm::vec3 nightHorizonColor` @32; `float sunFlare` @44; `glm::vec3 nightZenithColor` @48; `float nightIntensity` @60; `float starIntensity` @64; `uint32_t skyMode` @68 (0 gradient, 1 grid) |
+| Cloud toggles / clock | `uint32_t cloudsEnabled` @72; `lowEnabled` @76; `midEnabled` @80; `highEnabled` @84; `float densityScale` @88; `float windResponse` @92; `float windTime` @96; `float detailStrength` @100; `float cloudTime` @104; `float shadowStrength` @108; `float raymarchSteps` @112; `float lightSteps` @116 |
+| Low tier | `float lowCoverage` @120; `lowDensity` @124; `lowScale` @128; `lowWindSpeedMul` @132; `lowBaseHeight` @136; `lowThickness` @140 |
+| Mid tier | `float midCoverage` @144; `midDensity` @148; `midScale` @152; `midWindSpeedMul` @156; `midBaseHeight` @160; `midThickness` @164 |
+| High tier | `float highCoverage` @168; `highDensity` @172; `highScale` @176; `highWindSpeedMul` @180; `highBaseHeight` @184; `highThickness` @188 |
+| Lighting / quality | `float silverLining` @192; `ambientBoost` @196; `sunForwardG` @200; `exposure` @204; `timeScale` @208; `cloudRaycastPixelSize = 2.0f` @212; `glm::vec2 invScreenSize` @216; `glm::vec2 cloudWindDrift` @224 |
+| Atmosphere | `glm::vec3 fogColor` @240; `float fogDensity` @252; `glm::vec3 scatterRayleigh` @256; `float fogDistanceDensity` @268; `glm::vec3 scatterMie` @272; `float fogHeightFalloff` @284; `fogReferenceAltitude` @288; `scatterMieG` @292; `atmosphereHeight` @296; `scatterStrength` @300; `fogMaxDistance` @304; `sunScatterIntensity` @308; `sunScatterAmbient` @312; `fogNoiseStrength` @316; `volumetricShadowSteps` @320; `uint32_t atmosphereEnabled` @324; `atmosphereQuality` @328; `float cloudShadowSoftness` @332 |
+| Celestial | `glm::vec3 moonDirection` @336; `float moonAngularRadius` @348; `glm::vec3 moonTint` @352; `float moonBrightness` @364; `moonEarthshine` @368; `starMapIntensity` @372; `starMapTilt` @376; `starMapYaw` @380; `uint32_t moonEnabled` @384; `starMapEnabled` @388 |
+
+`static_assert` pins the size to 400 bytes and every listed offset.
+
+### `WaterUBO` (176 B)
+
+| Field | Type / offset |
+|---|---|
+| `viewProjection` | `glm::mat4` @0 |
+| `invViewProjection` | `glm::mat4` @64 |
+| `viewPosition` | `glm::vec3` @128 |
+| `brushAlpha` | `float` @140 |
+| `screenSize` | `glm::vec2` @144 |
+| `invScreenSize` | `glm::vec2` @152 |
+| `brushMode` | `float` @160 (0 overlay, 2 PAINT) |
+| `waterBlurEnabled` | `float` @164 |
+| `vegetationScaled` | `float` @168 |
+
+### `WaterRenderUBO` (32 B)
+
+| Field | Type / offset |
+|---|---|
+| `waterTime` | `float` @0 |
+| `refractionAllowed` | `uint32_t` @4 |
+| `reflectionAllowed` | `uint32_t` @8 |
+| `blurAllowed` | `uint32_t` @12 |
+| `solidDepthIsCurrent` | `uint32_t` @16 |
+
+### `BrushSdfUBO` (336 B)
+
+All fields are `glm::vec4` unless noted; offsets are sequential from 0 in 16-byte steps.
+
+| Fields | Notes |
+|---|---|
+| `translate` @0; `scale` @16; `rotation` @32 | xyz translate; xyz scale; rotation quaternion `(x, y, z, w)`. |
+| `params0` @48; `params1` @64 | Primitive parameters, per-`sdfType` convention. |
+| `effect0` @80; `effect1` @96 | `effect0 = amplitude, frequency, threshold, cellSize`; `effect1 = brightness, contrast, unused, unused`. |
+| `sweepStart` @112; `bounds` @128 | Previous world translate; xyz bounding-sphere center + w radius (`0` = no brush). |
+| `flags` @144 (`glm::uvec4`); `hsv` @160 | `flags = sdfType, effectType + 1, material index, sweepMode`; xyz paint tint HSV. |
+| `viewport` @176; `interp` @192 | `viewport.xy` = target pixels; `interp = factor, enabled`. |
+| `targetTranslate` @208; `targetScale` @224; `targetRotation` @240 | Second SDF interpolation target. |
+| `targetParams0` @256; `targetParams1` @272; `targetSweepStart` @288; `targetFlags` @304 (`glm::uvec4`) | Second SDF parameters and flags. |
+| `bevel` @320 | Tetrahedron edge bevel: x current, y target. |
+
+`static_assert` pins the size to `21 * 16` bytes.
+
+### `CaptureUBO` (112 B)
+
+| Field | Type / offset |
+|---|---|
+| `viewProjection` | `glm::mat4` @0 |
+| `viewPosition` | `glm::vec3` @64 |
+| `lightDirection` | `glm::vec3` @80 |
+| `lightColor` | `glm::vec3` @96 |
+
+### `SdfParamsUBO` (80 B)
+
+| Field | Type / offset |
+|---|---|
+| `time` | `float` @0 |
+| `maxSteps` | `float = 64.0f` @4 |
+| `safety` | `float = 0.7f` @8 |
+| `minStep` | `float = 0.05f` @12 |
+| `maxStep` | `float = 32.0f` @16 |
+| `epsilon` | `float = 0.01f` @20 |
+| `earlyTerm` | `float = 0.99f` @24 |
+| `renderMode` | `uint32_t = 1u` @28 |
+| `debugFlags` | `uint32_t = 0u` @32 |
+| `waterDepthEnabled` | `float` @36 |
+| `invScreenSize` | `glm::vec2` @40 |
+| `raycastPixelSize` | `float = 2.0f` @48 |
+| `impostorStart` | `float = 48.0f` @52 |
+| `impostorFull` | `float = 80.0f` @56 |
+| `grassImpostorDistance` | `float` @60 |
+| `sdfLodNear` | `float = 120.0f` @64 |
+| `sdfLodFar` | `float = 360.0f` @68 |
+| `smokeSamples` | `float = 12.0f` @72 |
+| `maxTurbulence` | `float = 0.6f` @76 |
+
+### `WindField` (320 B) and `WindTornado` (64 B)
+
+| Field | Type / offset | Contents |
+|---|---|---|
+| `WindField::ambientA` | `glm::vec4` @0 | xyz reserved (no mean flow); w = fBm/sway advection speed. |
+| `WindField::ambientB` | `glm::vec4` @16 | x base frequency (1/m), y octaves, z lacunarity, w gain. |
+| `WindField::ambientC` | `glm::vec4` @32 | x amplitude (m/s), y vertical weight, z seed, w unused. |
+| `WindField::tornadoes` | `WindTornado[kWindFieldMaxTornadoes]` @48 | Four wire records (4 x 64 B). |
+| `WindField::counts` | `glm::vec4` @304 | x active count, y wind debug mode, z isosurface speed (m/s), w unused. |
+| `WindTornado::a` | `glm::vec4` | x baseX, y baseZ, z groundY, w radius (Rankine core). |
+| `WindTornado::b` | `glm::vec4` | x height, y strength, z direction sign (-1/0/+1), w phase. |
+| `WindTornado::c` | `glm::vec4` | x time scale, y active flag, z wander radius, w wander speed. |
+| `WindTornado::d` | `glm::vec4` | x/y drift velocity, z swing amplitude, w swing frequency. |
+
+### `WindParamsUBO` (80 B)
+
+| Field | Type / offset |
+|---|---|
+| `windStrength` | `float` @0 |
+| `windBaseFrequency` | `float` @4 |
+| `windSpeed` | `float` @8 |
+| `gustFrequency` | `float` @12 |
+| `gustStrength` | `float` @16 |
+| `skewAmount` | `float` @20 |
+| `trunkStiffness` | `float` @24 |
+| `noiseScale` | `float` @28 |
+| `verticalFlutter` | `float` @32 |
+| `turbulence` | `float` @36 |
+| `densityEnabled` | `uint32_t` @40 |
+| `nearDistance` | `float` @44 |
+| `farDistance` | `float` @48 |
+| `minFactor` | `float` @52 |
+| `windLeanSpeed` | `float = 6.0f` @56 |
+| `windSwirlVelocity` | `float = 12.0f` @60 |
+| `cameraPosition` | `glm::vec3` @64 |
+| `densityFalloff` | `float` @76 |
+
+### `WindParticlesUBO` (224 B)
+
+| Field | Type / offset | Contents |
+|---|---|---|
+| `viewProjection` | `glm::mat4` @0 | World to clip (frustum test). |
+| `invViewProjection` | `glm::mat4` @64 | Clip to world (respawn inside). |
+| `timing` | `glm::vec4` @128 | x wind clock, y frame dt, z particle count, w spawn seed. |
+| `trail` | `glm::vec4` @144 | x trail duration, y sample interval, z ring capacity, w width (px). |
+| `style` | `glm::vec4` @160 | x speed at full red, y peak opacity, zw reserved. |
+| `spawn` | `glm::vec4` @176 | x near distance, y far plane, z width (px), w height (px). |
+| `cameraPosition` | `glm::vec4` @192 | xyz camera world position, w unused. |
+| `extra` | `glm::vec4` @208 | x frustum margin, y fade-in, z wind enabled, w reserved. |
+
+### `WindRaymarchUBO` (112 B)
+
+| Field | Type / offset | Contents |
+|---|---|---|
+| `invViewProjection` | `glm::mat4` @0 | Clip to world. |
+| `surface` | `glm::vec4` @64 | x target speed (m/s), y max march distance, z steps, w opacity. |
+| `viewport` | `glm::vec4` @80 | x width, y height, z wind clock, w unused. |
+| `cameraPosition` | `glm::vec4` @96 | xyz camera world position, w unused. |
+
+### Settings structs (CPU only)
+
+| Type | Header | Fields / values | Notes |
+|---|---|---|---|
+| `TornadoSettings` | `TornadoSettings.hpp` | `glm::vec2 baseXZ`; `float groundY = 0.0f`, `radius = 25.0f`, `height = 120.0f`, `strength = 30.0f`, `direction = 1.0f`, `phase = 0.0f`, `deltaTime = 1.0f`; `glm::vec2 driftVelocity`; `float wanderRadius = 0.0f`, `wanderSpeed = 0.0f`, `swingAmplitude = 0.0f`, `swingFrequency = 0.0f`; `bool active = false` | Edited by the wind widget; packed into `WindTornado` by `VegetationRenderer`. |
+| `WindFieldSettings` | `WindFieldSettings.hpp` | `std::array<TornadoSettings, kWindFieldMaxTornadoes> tornadoes`; `int windDebugMode = 0`; `float windDebugIso = 8.0f` | Debug modes: 0 off, 1 velocity heat volume, 2 velocity isosurface, 3 compression heat volume, 4 direction volume. |
+| `kWindFieldMaxTornadoes` | `WindFieldConstants.hpp` | `inline constexpr uint32_t = 4` | Mirrored in `shaders/ubo/WindField.glsl`. |
+| `kWindFieldBinding` | `WindFieldConstants.hpp` | `inline constexpr uint32_t = 27` | Shared wind-field descriptor binding. |
+| `kWindFbmMaxOctaves` | `WindFieldConstants.hpp` | `inline constexpr uint32_t = 6` | GLSL fBm loop bound (`WIND_FBM_MAX_OCTAVES`). |
+
+## Free functions
+
+This folder declares no free functions.
+
+## Contracts
+
+- `std140` rules apply: `vec3`/`vec4`/`mat4` align to 16 bytes, so scalars are placed explicitly and padded. GLSL `bool` is not host-shareable; flags are `uint32_t` on the CPU.
+- Each struct is uploaded verbatim with `memcpy` into a host-visible buffer; its `static_assert`s pin size and offsets. Change the C++ struct and the GLSL twin in the same commit.
+- The canonical scene block is `UniformObject`; renderers that need a subset still bind the same full block at set 0, binding 0.
+- `WindField` lives in one shared buffer at set 0, binding 27; `WindFieldSettings`/`TornadoSettings` are CPU-side widget state and are not uploaded directly.
+- Related APIs: [`../ssbo/API.md`](../ssbo/API.md), [`../resources/API.md`](../resources/API.md), [`../includes/shader/API.md`](../includes/shader/API.md), [`../../shaders/ubo/README.md`](../../shaders/ubo/README.md).

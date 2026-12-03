@@ -1,0 +1,19 @@
+# `shaders/ssbo/`
+
+Canonical storage-buffer element structs. These are the packed records uploaded from the host and read by the scene, indirect, solid and water paths; named views for shading live in [`../types/`](../types/) and are built on top of these layouts without changing the bytes.
+
+**API reference:** [API.md](API.md)
+
+## Contents
+
+| File / folder | Purpose |
+|---------------|---------|
+| `DrawCmd.glsl` | `DrawCmd`, the engine's `VkDrawIndexedIndirectCommand` mirror (`indexCount`, `instanceCount`, `firstIndex`, `vertexOffset`, `firstInstance`). Used by the indirect culling pass and every consumer of its output. |
+| `Material.glsl` | Packed per-material data as a std430 `vec4` stride: flags, mapping/tess params, specular, normal conventions, tess levels and roughness/AO. Matches `vulkan/ssbo/Material.hpp`; decoded by `MaterialNamed` and `materialNamed()`. |
+| `WaterParams.glsl` | Packed per-water-material parameters (refraction/Fresnel/transparency, noise, glitter, blur, waves). Matches `vulkan/ssbo/WaterParams.hpp`; decoded by `WaterParamsNamed` and `waterParamsNamed()`. |
+
+## Notes
+
+- `Material` is bound at set 0 binding 5 and `WaterParams` at set 0 binding 7 by [`../includes/SceneBindings.glsl`](../includes/SceneBindings.glsl); the bindings and the decoder are declared together so shaders only include the scene bindings.
+- The packed layout must not change without updating the CPU header, the named view in [`../types/`](../types/) and the `static_assert` offset checks on the C++ side.
+- `DrawCmd` was extracted from the old monolithic indirect shader; keeping one declaration guarantees the cull pass and the vegetation/blade streams use the same 20-byte record.

@@ -1,0 +1,73 @@
+# `shaders/types/` API
+
+Shared GLSL value types: canonical SDF/smoke/water structs and their named views, plus the enum ids consumed by the SDF dispatchers.
+
+## Entry points / bindings
+
+None. These headers are include-only; they declare no stage entry point, descriptor set, binding or push constant. Include the specific header you need (each is guarded) before the code that uses the type.
+
+Canonical layout headers require no other include:
+
+- `SdfContainer.glsl`, `SdfDefinition.glsl`, `SdfInstance.glsl`, `SdfMaterial.glsl`, `SdfGridCell.glsl`, `SdfModel.glsl`, `Bullet.glsl`, `Smoke.glsl`, `SmokeFragBullet.glsl`
+- `SdfPrimitiveType.glsl`, `SdfOpType.glsl`, `SdfDeformFlags.glsl`, `SdfMaterialType.glsl`
+
+`SmokeFragBullet.glsl` includes `Bullet.glsl` and `Smoke.glsl` itself. `SmokeFragBullet` must remain the only declaration of that block's layout in a module.
+
+## Functions
+
+None. This folder defines types and enum constants only; the decoders (`materialNamed()`, `waterParamsNamed()`) live in [`../includes/SceneBindings.glsl`](../includes/SceneBindings.glsl) and the helpers (`sdfModelFromInstance()`, etc.) in [`../includes/sdf/SdfModel.glsl`](../includes/sdf/SdfModel.glsl).
+
+## Types
+
+### Canonical packed records
+
+| Type | Fields (offset in bytes) | Size / contract |
+|------|--------------------------|-----------------|
+| `Bullet` | `vec3 start` (0, smoke-local), `float radiusStart` (12), `vec3 velocity` (16, smoke-local m/s), `float pathLength` (28), `float radiusEnd` (32), `float loopDuration` (36), `float intensity` (40), `float phase` (44) | std430, 48 B. CPU twin `sdf/types/Bullet.hpp`. |
+| `SdfContainer` | `vec3 boundsMin` (0), `vec3 boundsMax` (16), `uint resX` (28), `uint resY` (32), `uint resZ` (36), `uint cellStart` (40) | std430, 48 B. `boundsMax` starts at 16 because of `vec3` alignment. CPU twin `sdf/types/SdfContainer.hpp`. |
+| `SdfDefinition` | `vec4 params0` (0), `vec4 params1` (16), `uint prim` (32), `uint op` (36), `uint deformFlags` (40), `float smoothK` (44) | std430, 48 B. `prim`/`op`/`deformFlags` ids from the matching enum headers. CPU twin `sdf/types/SdfDefinition.hpp`. |
+| `SdfGridCell` | `uint offset` (0), `uint count` (4) | std430, 8 B, no padding. CPU twin `sdf/types/SdfGridCell.hpp`. |
+| `SdfInstance` | `vec3 position` (0), `float scale` (12), `vec3 rotation` (16, euler radians), `float heightScale` (28), `float radiusScale` (32), `float intensity` (36), `float seed` (40), `uint defIdx` (44), `uint matIdx` (48), `uint containerIdx` (52), `vec3 boundsMin` (64), `vec3 boundsMax` (80) | std430, 96 B; gaps 56..64, 76..80, 92..96 are implicit padding. CPU twin `sdf/types/SdfInstance.hpp`. |
+| `SdfMaterial` | `vec4 baseColor` (0), `float roughness` (16), `float metallic` (20), `float opacity` (24), `uint mode` (28), `vec3 emission` (32), `float emissionIntensity` (44), `float density` (48), `float absorption` (52), `float scattering` (56), `float tempScale` (60), `float noiseScale` (64), `float turbulence` (68), `float riseSpeed` (72), `float textureLayer` (76), `float textureTiling` (80) | std430, 96 B; 84..96 padding. `mode` ids from `SdfMaterialType.glsl`. CPU twin `sdf/types/SdfMaterial.hpp`. |
+| `SdfModel` | `vec3 translation`, `vec3 rotation` (XYZ euler radians, `R = Rx*Ry*Rz`), `vec3 scale` (per-axis local→world) | Local value type (36 B unpacked; not an SSBO record). No CPU twin header; helpers in [`../includes/sdf/SdfModel.glsl`](../includes/sdf/SdfModel.glsl). |
+| `Smoke` | `growthDuration` (0), `loopDuration` (4), `dissipation` (8), `noiseScale` (12), `noiseStrength` (16), `noiseWarp` (20), `vec2 wind` (24, local frame), `densityScale` (32), `tunnelStrength` (36), `tunnelFalloff` (40), `wakeStrength` (44), `wakeDissipation` (48), `wakeRadius` (52), `wakeExpansion` (56), `wakeLength` (60), `pressureRadius` (64), `pressureStrength` (68), `rippleAmp` (72), `rippleFreq` (76), `turbScale` (80), `turbStrength` (84), `turbSpeed` (88), `uint shadowSamples` (92), `shadowStrength` (96), `heatStrength` (100), `uint shape` (104), `vec3 smokeColor` (112), `vec3 goldDeep` (128), `goldSpecPower` (140), `vec3 goldBright` (144), `goldPatternScale` (156), `goldSpecStrength` (160), `goldFresnelBoost` (164), `goldWarmFloor` (168), `goldNormalDistort` (172) | std430, 176 B; 108..112 and 124..128 padding. CPU twin `sdf/types/Smoke.hpp`. |
+| `SmokeFragBullet` | `Smoke tuning` (0), `Bullet bullets[8]` (176, stride 48), `vec3 worldPos` (560), `float worldScale` (572), `vec3 rotCol0` (576), `vec3 rotCol1` (592), `vec3 rotCol2` (608), `float tracerActive` (620), `vec4 tracerSphere` (624), `vec4 tracerMeta` (640) | std430, 656 B. CPU twin `sdf/types/SmokeFragBullet.hpp`. |
+| `DebugCubeInstanceData` | `mat4 model` (0), `vec4 color` (64) | Instance payload, 80 B. Debug cube renderer only; no shared CPU header. |
+| `DebugSdfInstanceData` | `mat4 model` (0), `vec4 sdf0` (64), `vec4 sdf1` (80), `vec4 meta` (96; `meta.x` = brush index as float) | Instance payload, 112 B. Debug SDF renderer only; no shared CPU header. |
+
+### Named views (same bytes, descriptive fields)
+
+| Type | Fields | Contract |
+|------|--------|----------|
+| `MaterialNamed` | `skipEnvMap`, `ambientFactor`, `mappingEnabled`, `tessLevel`, `invertHeight`, `tessHeightScale`, `specularStrength`, `shininess`, `flipNormalY`, `swapNormalXZ`, `invertWidth`, `minLevel`, `maxLevel`, `reflectionStrength`, `roughnessFactor`, `aoFactor`, `useAO`, `kind`, `textureIndex`, `blendMode`, `vec4 mappingOrigin`, `displacementAmplitude`, `displacementFrequency`, `displacementOffset`, `displacementStrength`, `displacementBounds`, `displacementTexture`, `displacementPattern`, `voronoiGeometric`, `displacementPatternOperation`, `displacementPatternDisplacement`, `displacementPatternRepeat`, `displacementSegmentTime`, `vec3 displacementSegmentVelocity`, `displacementSegmentIntensity`, `displacementPatternRadius`, `displacementPatternHeight`, `displacementPatternTopRadius`, `displacementPatternVariation`, `vec3 displacementPatternAxis`, `displacementPatternAxisMode`, `displacementPatternCaps`, `displacementPatternTarget`, `displacementPatternBlend`, `displacementPatternBlendEasing`, `displacementPatternBlendRamp`, `displacementPatternBlendRampOffset`, `displacementPatternBlendRampLength`, `displacementPatternTargetRadius`, `displacementPatternTargetHeight`, `displacementPatternTargetTopRadius` | Decoded view over [`../ssbo/Material.glsl`](../ssbo/Material.glsl); built by `materialNamed()` in `SceneBindings.glsl`. Pass by value; unread fields are dropped. |
+| `WaterParamsNamed` | `refractionStrength`, `fresnelPower`, `transparency`, `reflectionStrength`, `waterTint`, `noiseScale`, `noiseOctaves`, `noisePersistence`, `noiseTimeSpeed`, `noiseLacunarity`, `specularIntensity`, `specularPower`, `glitterIntensity`, `enableBlur`, `blurRadius`, `blurDepthScale`, `tessNoiseInfluence`, `bumpAmplitude`, `depthFalloff`, `enableReflection`, `enableRefraction`, `uniformReflection`, `reflectionSkipWeight`, `tessNearDist`, `tessFarDist`, `tessMinLevel`, `tessMaxLevel`, `vec3 causticColor`, `causticSoftness`, `causticIntensity`, `vec3 absorption`, `absorptionScale`, `waterIor`, `maxThickness`, `shoreFadeDepth`, `enableWaves`, `enableFoam`, `enableVolumetric`, `vec2 waveDirection`, `breakerWidth`, `wavePeriodScale`, `shoreWaveFade`, `shoreWaveSlope`, `waveSteepness`, `waveCrestSharpness`, `rippleHeight`, `windWaveResponse`, `windWaveReference`, `windWaveShallow`, `vec3 waterColor`, `waveSpeed`, `waveAmplitude`, `shoreGradientStep`, `foamCrestThreshold`, `foamTrailPhase`, `foamDecay`, `foamColorAmount`, `foamNoisePeriodScale`, `foamNoiseSpeed`, `foamNoiseAmount`, `foamMaskFloor`, `foamDiffuseFloor`, `foamAmbient`, `foamContactWidth`, `foamContactAmount`, `foamContactAlpha`, `foamContactFloor`, `foamEdge`, `foamCoverage`, `vec3 foamColor`, `volumetricStrength`, `volumetricDensity`, `volumetricPhaseG`, `vec3 volumetricColor`, `tintShoreFadeDepth`, `audioAmplitude`, `bassEnergy`, `midEnergy`, `highEnergy`, `beatIntensity`, `musicReactive` | Decoded view over [`../ssbo/WaterParams.glsl`](../ssbo/WaterParams.glsl); built by `waterParamsNamed()`. Fields ending in `Scale` are 1/period. |
+| `DebugCubeInstanceDataNamed` | `mat4 model`, `vec3 color` | Named view over `DebugCubeInstanceData`; no packed layout. |
+| `DebugSdfInstanceDataNamed` | `mat4 model`, `sdfCorner0..sdfCorner7`, `int brushIndex` | Named view over `DebugSdfInstanceData`; unpacks `sdf0.xyzw`/`sdf1.xyzw` and `meta.x`. |
+
+### Shader-internal value types (no CPU mirror)
+
+| Type | Fields | Contract |
+|------|--------|----------|
+| `SmokeBulletFX` | `float thin`, `vec3 displace`, `float wave`, `float wake`, `float turb`, `float compress`, `float heat` | 9 floats (36 B unpacked). Returned by `smokeBulletFX()`. |
+| `SmokeBulletState` | `bool live`, `bool headOnPath`, `float traveled`, `float age` | Per-bullet runtime state from `smokeBulletState()`. |
+| `SmokeSample` | `float density`, `sdf`, `bullet`, `tunnel`, `pressure`, `wave`, `turb`, `wake`, `finalD`, `heat` | 10 floats (40 B unpacked). Returned by `smokeSampleDensity()`. |
+| `WaterWaveField` | `float height`, `vec3 grad` (y = 0), `float foam`, `float contact`, `float calmMask`, `float swell`, `float swellSlope`, `float breaking`, `float steepness`, `vec2 disp` | 52 B unpacked. `foam`/`contact` are returned as 0 by the Gerstner train; `breaking`/`steepness` are unused diagnostics. |
+
+### Enums and flags
+
+| Type | Values | Contract |
+|------|--------|----------|
+| `SDF_PRIM_*` (`SdfPrimitiveType.glsl`) | `SPHERE 0`, `BOX 1`, `ROUNDED_BOX 2`, `CAPSULE 3`, `CYLINDER 4`, `CONE 5`, `TORUS 6`, `PLANE 7`, `FLAME 8`, `SMOKE 9`, `GRASS 11` | Stable ids; 10 was the retired rock primitive and stays a gap. CPU twin `sdf/types/SdfPrimitiveType.hpp`. |
+| `SDF_OP_*` (`SdfOpType.glsl`) | `UNION 0`, `INTERSECTION 1`, `SUBTRACTION 2`, `SMOOTH_UNION 3`, `SMOOTH_INTERSECTION 4`, `SMOOTH_SUBTRACTION 5`, `INTERPOLATION 6` | Dispatch ids for `sdfCombine()`. CPU twin `sdf/types/SdfOpType.hpp`. |
+| `SDF_DEFORM_*` (`SdfDeformFlags.glsl`) | `NOISE (1u << 0)`, `TWIST (1u << 1)`, `BEND (1u << 2)`, `TAPER (1u << 3)`, `REPEAT (1u << 4)` | Bit flags in `SdfDefinition.deformFlags`. CPU twin `sdf/types/SdfDeformFlags.hpp`. |
+| `SDF_MAT_*` (`SdfMaterialType.glsl`) | `SURFACE 0u`, `EMISSIVE 1u`, `VOLUME 2u`, `TRANSPARENT 3u` | Material shading mode (`SdfMaterial.mode`). CPU twin `sdf/types/SdfMaterialType.hpp`. |
+
+## Contracts
+
+- The canonical records are byte-for-byte twins of the named CPU headers; the C++ side enforces size and offset with `static_assert`. Change both sides together.
+- std430 rules apply: `vec3`/`vec4` align to 16 B, struct size rounds up to a multiple of 16, and the documented padding is implicit (no pad members).
+- `*Named` views reinterpret the same bytes through the one builder (`materialNamed()` / `waterParamsNamed()` or the debug renderer's local builder). The packed array stays untouched; the view is passed by value.
+- Primitive and operation ids are append-only/stable; retired ids remain gaps.
+- `SdfModel` maps local SDF space to world (`translate * rotate * scale`); primitives never transform points themselves. Rotation is intrinsic XYZ (`sdfEulerMat`).
+- `SmokeFragBullet` owns the only declaration of the smoke state block (set 1 binding 8) when included by the SDF renderer.
+- Related API: [`../ubo/API.md`](../ubo/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`../includes/sdf/API.md`](../includes/sdf/API.md), [`../includes/water/API.md`](../includes/water/API.md). Design notes: [`../../docs/`](../../docs/).

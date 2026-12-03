@@ -1,0 +1,116 @@
+# `sdf/operations/` API
+
+Per-corner CSG operations used by the octree brush apply, and composable `SignedDistanceFunction` wrappers/transforms built from existing fields.
+
+## Classes
+
+### `SignedDistanceOperation` (`SignedDistanceOperation.hpp`)
+Per-corner combine contract.
+- `virtual ~SignedDistanceOperation() = default`
+- `virtual float combine(float existing, float shape) const = 0` — combines the two corner distances.
+- `virtual bool propagatesFromInfinity() const = 0` — whether an unknown/`INFINITY` existing corner is replaced by the shape value.
+- `virtual bool preservesSolid() const = 0` — whether solid subtrees can be skipped.
+- `virtual bool preservesEmpty() const = 0` — whether empty subtrees can be skipped.
+- `virtual bool paintsVertices() const` — default `false`; `true` for material-only operations that must reach pruned subtrees.
+
+### `AddSignedDistanceOperation` (`AddSignedDistanceOperation.hpp`)
+Union (`min(existing, shape)`); `final`, inherits `SignedDistanceOperation`.
+- `float combine(float existing, float shape) const override`
+- `bool propagatesFromInfinity() const override` → `true`
+- `bool preservesSolid() const override` → `true`
+- `bool preservesEmpty() const override` → `false`
+
+### `DeleteSignedDistanceOperation` (`DeleteSignedDistanceOperation.hpp`)
+Subtraction (`max(existing, -shape)`); `final`, inherits `SignedDistanceOperation`.
+- `float combine(float existing, float shape) const override`
+- `bool propagatesFromInfinity() const override` → `false`
+- `bool preservesSolid() const override` → `false`
+- `bool preservesEmpty() const override` → `true`
+
+### `PaintSignedDistanceOperation` (`PaintSignedDistanceOperation.hpp`)
+Material-only paint that keeps the existing surface (`min(existing, max(existing, shape))`); `final`, inherits `SignedDistanceOperation`.
+- `float combine(float existing, float shape) const override`
+- `bool propagatesFromInfinity() const override` → `false`
+- `bool preservesSolid() const override` → `true`
+- `bool preservesEmpty() const override` → `true`
+- `bool paintsVertices() const override` → `true`
+
+### `InterpolatedDistanceFunction` (`InterpolatedDistanceFunction.hpp`)
+Linear blend of two referenced fields; inherits `SignedDistanceFunction`.
+- `InterpolatedDistanceFunction(const SignedDistanceFunction &source, const SignedDistanceFunction &target, float factor, const Transformation &model, float bias)`
+- `float distance(const glm::vec3 &p) const override` — `mix(source, target, factor)`.
+- `ContainmentType check(const BoundingCube &cube) const override`
+- `bool isContained(const BoundingCube &cube) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override` — union of both operand bounds.
+
+### `IntersectedDistanceFunction` (`IntersectedDistanceFunction.hpp`)
+Hard intersection (`max(a, b)`) that forwards a single operand's heightfield cache and finite clip bounds; inherits `SignedDistanceFunction` and `HeightFieldSurface`.
+- `IntersectedDistanceFunction(const SignedDistanceFunction &a, const SignedDistanceFunction &b)`
+- `float distance(const glm::vec3 &p) const override`
+- `ContainmentType check(const BoundingCube &cube) const override`, `bool isContained(const BoundingCube &cube) const override`
+- `bool isInfinite() const override`
+- `glm::vec3 getCenter() const override`, `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+- `const HeightFieldSurface * heightFieldSurface() const override` — non-null only when exactly one operand is a heightfield.
+- `HeightFieldColumn sampleColumn(float x, float z) const override`, `float distanceFromColumn(const glm::vec3 &p, const HeightFieldColumn &column) const override`
+
+### `SweepSignedDistanceFunction<T>` (`SweepSignedDistanceFunction.hpp`)
+Template that sweeps a primitive between two placements; inherits `SignedDistanceFunction`.
+- `SweepSignedDistanceFunction(const T &f1, const T &f2, const Transformation &model, float bias)` — stores both placements by value.
+- `virtual ~SweepSignedDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+- `ContainmentType check(const BoundingCube &cube) const override`, `bool isContained(const BoundingCube &cube) const override`
+- `glm::vec3 getCenter() const override`
+
+### `ExtrudeDistanceFunction` (`ExtrudeDistanceFunction.hpp`)
+Extrudes a normalized `SignedDistance2D` profile along local Z; inherits `SignedDistanceFunction`.
+- `ExtrudeDistanceFunction(std::shared_ptr<const SignedDistance2D> profile, const Transformation &model, float bias)` — `scale.xy` scale the profile, `scale.z` is the extrusion half-thickness.
+- `~ExtrudeDistanceFunction() override = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+- `ContainmentType check(const BoundingCube &cube) const override`, `bool isContained(const BoundingCube &cube) const override`
+- `glm::vec3 getCenter() const override`
+
+### `RevolveDistanceFunction` (`RevolveDistanceFunction.hpp`)
+Revolves a normalized `SignedDistance2D` profile 360° around local Y; inherits `SignedDistanceFunction`.
+- `RevolveDistanceFunction(std::shared_ptr<const SignedDistance2D> profile, const Transformation &model, float bias)` — profile `x` is radial distance, `y` axial height.
+- `~RevolveDistanceFunction() override = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+- `ContainmentType check(const BoundingCube &cube) const override`, `bool isContained(const BoundingCube &cube) const override`
+- `glm::vec3 getCenter() const override`
+
+### `BendDistanceFunction` (`BendDistanceFunction.hpp`)
+Rotates every YZ slice around local X by `bendRate * localX`; inherits `SignedDistanceFunction`.
+- `BendDistanceFunction(const SignedDistanceFunction &function, float bendRate, const Transformation &model, float bias)`
+- `~BendDistanceFunction() override = default`
+- `float distance(const glm::vec3 &p) const override` — divided by a conservative Lipschitz factor.
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+- `ContainmentType check(const BoundingCube &cube) const override`, `bool isContained(const BoundingCube &cube) const override`
+- `glm::vec3 getCenter() const override`
+
+### `TwistDistanceFunction` (`TwistDistanceFunction.hpp`)
+Twists around world Y through the wrapped primitive's center by `twistRate * localY`; inherits `SignedDistanceFunction`.
+- `TwistDistanceFunction(const SignedDistanceFunction &function, float twistRate, const Transformation &model, float bias)`
+- `~TwistDistanceFunction() override = default`
+- `float distance(const glm::vec3 &p) const override` — divided by a conservative Lipschitz factor.
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+- `ContainmentType check(const BoundingCube &cube) const override`, `bool isContained(const BoundingCube &cube) const override`
+- `glm::vec3 getCenter() const override`
+
+## Structs and enums
+
+None declared in this folder.
+
+## Free functions
+
+None.
+
+## Contracts
+
+- `Add`/`Delete` operate on geometry only; `Paint` also carries material, HSV, texture technique and UV data through the traversal. The operation flags drive `Octree::shape` pruning, so changing them changes which subtrees are skipped.
+- `InterpolatedDistanceFunction` and `IntersectedDistanceFunction` reference both operands; the caller must keep them alive for the wrapper's lifetime (the brush path builds and applies them synchronously). Their result is a conservative 1-Lipschitz field, not an exact Euclidean distance.
+- `IntersectedDistanceFunction` with one infinite heightfield keeps the heightfield's column cache while the finite clip supplies `check()`/`isContained()` and bounds.
+- `ExtrudeDistanceFunction`, `RevolveDistanceFunction` and `SvgPolygonDistanceFunction` share ownership of their 2D profile through `std::shared_ptr<const SignedDistance2D>`.
+- `SweepSignedDistanceFunction<T>` stores both `T` placements by value; `T` must be copyable and usable as a signed distance function with a `distance()` method.
+- Base contract: [../core/API.md](../core/API.md). Related effects: [../effects/API.md](../effects/API.md). Folder overview: [README.md](README.md).

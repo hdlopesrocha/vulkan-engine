@@ -1,0 +1,116 @@
+# `math/` API
+
+Camera/light state, procedural height fields, brush painting interfaces, wind sampling and the small numeric helpers shared by the octree, tessellator and renderers.
+
+## Classes
+
+### `Camera` (`Camera.hpp`)
+Event-driven view camera; inherits `IEventHandler`.
+- `Camera(const glm::vec3 &pos, const glm::quat &orient)` — starts with an identity projection.
+- `glm::mat4 getViewMatrix() const` — look-at matrix from the stored position and orientation.
+- `glm::mat4 getViewProjectionMatrix() const` — `projection * getViewMatrix()`.
+- `void setProjection(const glm::mat4 &proj)` — stores the projection matrix.
+- `void setPose(const glm::vec3 &pos, const glm::quat &orient)` — absolute pose; normalizes the orientation and bypasses input events.
+- `glm::vec3 getPosition() const`
+- `glm::vec3 getForward() const`, `glm::vec3 getUp() const`, `glm::vec3 getRight() const` — normalized basis vectors derived from the orientation.
+- `float getFovYDegrees() const` — vertical field of view of the stored projection; `60` when no perspective projection is set.
+- `glm::quat getOrientation() const`
+- `void translate(const glm::vec3 &d)` — immediate position offset.
+- `void rotateEuler(float yawDeg, float pitchDeg, float rollDeg)` — immediate yaw/pitch/roll applied in that order.
+- `void onEvent(const EventPtr &event) override` — handles `TranslateCameraEvent` and `RotateCameraEvent`.
+- Public fields: `float speed = 512.0f`, `float angularSpeedRad = glm::radians(45.0f)`.
+
+### `Light` (`Light.hpp`)
+Directional light with color and intensity.
+- `Light(const glm::vec3 &dir, const glm::vec3 &col = glm::vec3(1.0f, 1.0f, 1.0f), float intensity_ = 1.0f)` — normalizes `dir`.
+- `glm::vec3 getDirection() const` — normalized direction.
+- `glm::vec3 getColor() const`, `float getIntensity() const`
+- `void setDirection(const glm::vec3 &dir)` — normalizes the input.
+- `void setColor(const glm::vec3 &col)`, `void setIntensity(float i)`
+- `void setFromSpherical(float azimuthDeg, float elevationDeg)` — direction from spherical angles.
+- `void getSpherical(float &azimuthDeg, float &elevationDeg) const` — extracts spherical angles from the direction.
+
+### `Math` (`Math.hpp`)
+Static numeric and stream helpers.
+- `static bool isBetween(float x, float min, float max)` — inclusive range test.
+- `static int clamp(int val, int min, int max)`, `static float clamp(float val, float min, float max)`
+- `static glm::quat eulerToQuat(float yaw, float pitch, float roll)` — degrees; returns `qYaw * qPitch * qRoll`.
+- `static float squaredDistPointAABB(glm::vec3 p, glm::vec3 min, glm::vec3 max)` — squared distance from a point to an AABB.
+- `static float check(float p, float min, float max)` — squared per-axis out-of-range contribution used by `squaredDistPointAABB`.
+- `static glm::vec3 solveLinearSystem(const glm::mat3& A, const glm::vec3& b)` — Cramer's rule; returns zero for a singular matrix.
+- `static float brightnessAndContrast(float color, float brightness, float contrast)` — additive brightness then multiplicative contrast, both clamped to `[-1, 1]`.
+
+### `HeightFunction` (`HeightFunction.hpp`)
+Pure `y = f(x, z)` height interface.
+- `virtual ~HeightFunction()`
+- `virtual float getHeightAt(float x, float z) const = 0`
+- `glm::vec3 getNormal(float x, float z, float delta) const` — finite-difference normal from three height samples.
+
+### `HeightMap` (`HeightMap.hpp`)
+Finite `BoundingBox` plus a referenced `HeightFunction`; inherits `BoundingBox`.
+- Inherited constructors via `using BoundingBox::BoundingBox`.
+- `HeightMap(const HeightFunction &func_, BoundingBox box, float step_)`
+- `HeightFieldColumn sampleColumn(float x, float z) const` — expensive height plus central-difference unit normal.
+- `float distance(const glm::vec3 p, const HeightFieldColumn &column) const` — cheap signed distance using a column sample.
+- `float distance(const glm::vec3 p) const` — samples the column first.
+
+### `PerlinSurface` (`PerlinSurface.hpp`)
+Single-octave Perlin height field; inherits `HeightFunction`.
+- Public fields: `float amplitude`, `float frequency`, `float offset`.
+- `PerlinSurface(float amplitude_, float frequency_, float offset_)`
+- `float getHeightAt(float x, float z) const override`
+
+### `GradientPerlinSurface` (`GradientPerlinSurface.hpp`)
+Gradient-weighted multi-octave Perlin field with beach flattening; inherits `PerlinSurface`.
+- `GradientPerlinSurface(float amplitude_, float frequency_, float offset_)`
+- `float getHeightAt(float x, float z) const override`
+
+### `OpenWorldSurface` (`OpenWorldSurface.hpp`)
+fBm + domain-warp + ridged-mountain height composition; inherits `HeightFunction`.
+- `OpenWorldSurface() = default`
+- `explicit OpenWorldSurface(const Parameters& parameters)`
+- `float getHeightAt(float x, float z) const override`
+- Nested `struct Parameters` listed below.
+
+### `BrushPainter` (`BrushPainter.hpp`)
+Paints a node's material assignment from the node itself.
+- `virtual int paint(const OctreeNode &o) const = 0` — brush index written to the node.
+- `virtual glm::vec3 paintHSV(const OctreeNode &o) const` — HSV tint; default `(0, 0.5, 0.5)`.
+
+### `TextureCoordPainter` (`TextureCoordPainter.hpp`)
+Paints a node's texture-coordinate technique and UV state; every `Octree::apply` takes both painters.
+- `virtual ~TextureCoordPainter()`
+- `virtual TextureType textureType() const = 0` — value written to `Vertex::textureType`.
+- `virtual glm::vec2 paintUV(const OctreeNode &o) const` — value written to the node's `data` / vertex `texCoord`; default `(0, 0)`.
+
+## Structs and enums
+
+| Type | Header | Fields / values | Notes |
+| --- | --- | --- | --- |
+| `HeightFieldColumn` | `HeightFieldColumn.hpp` | `float height; glm::vec3 normal;` | Per-column heightfield sample reused by all 3D queries at that column. |
+| `OpenWorldSurface::Parameters` | `OpenWorldSurface.hpp` | `featureSize=3840`, `extent=15360`, `seaFloor=-300`, `baseAmplitude=700`, `peakHeight=2048`, `peakBoostStart=0.62f`, `waterLevel=0`, `warpStrength=3`, `ridgeFrequency=1.25`, `warpOctaves=5`, `terrainOctaves=6`, `ridgeOctaves=6`, `gain=0.5` | Metres and normalized fractions; defaults form a ~30.7 km island with a 2048 m summit. |
+| `WindFieldCpu::FbmParams` | `WindFieldCpu.hpp` | `frequency=0.002`, `lacunarity=2`, `gain=0.5`, `amplitude=16`, `vertical=1`, `seed=0`, `speed=0.75`, `octaves=3` | Mirrors the subset of `VegetationRenderer::WindSettings` read by the ambient wind. |
+| `TextureType` | `TextureType.hpp` | `Triplanar=0`, `ProjectionX=1`, `ProjectionY=2`, `ProjectionZ=3`, `Angular=4`, `Custom=5` | Per-vertex mapping technique; values mirror `shaders/includes/TextureMapping.glsl`. |
+| Brush sentinels | `BrushMode.hpp` | `DISCARD_BRUSH_INDEX=-1`, `LAND_BRUSH_INDEX=255`, `NORMAL_BRUSH_INDEX=254` | Resolved by `OctreeTriangles.comp`; must stay in sync with `shaders/includes/octree/LandBrush.glsl`. |
+| `CUBE_CORNERS` | `Common.hpp` | Eight `glm::ivec3` corner offsets `(0,0,0)` … `(1,1,1)` | Canonical child/corner order shared with `BoundingCube` and the lattice. |
+
+## Free functions
+
+- `std::stringstream gzipDecompressFromIfstream(std::ifstream& inputFile)` — gunzips a stream; throws `std::runtime_error` on I/O or inflate failure.
+- `void gzipCompressToOfstream(std::istream& inputStream, std::ofstream& outputFile)` — gzips a stream; throws `std::runtime_error` on I/O or deflate failure.
+- `uint32_t WindFieldCpu::pcgHash(uint32_t v)` — PCG hash matching `Perlin.glsl`.
+- `float WindFieldCpu::uintToUnitFloat(uint32_t x)` — uniform `[0, 1)` float from hash bits.
+- `uint32_t WindFieldCpu::floatBits(float f)` — bit-cast without UB.
+- `glm::vec3 WindFieldCpu::hash33(const glm::vec3& p)` — three decorrelated `[-1, 1]` gradient components.
+- `float WindFieldCpu::perlinNoise3D(const glm::vec3& p)` — quintic-faded gradient noise.
+- `glm::vec3 WindFieldCpu::windFbm3(const glm::vec3& p, float time, const FbmParams& q)` — vector fBm with per-component decorrelated offsets.
+- `glm::vec3 WindFieldCpu::windAmbient(const glm::vec3& p, float time, const FbmParams& q)` — ambient wind velocity in m/s, with the vertical component weighted.
+
+## Contracts
+
+- `Camera` and `Light` control state only; rendering consumers read the matrices/vectors each frame.
+- `HeightMap` references the `HeightFunction`; the function must outlive the map. `HeightMapDistanceFunction` uses `sampleColumn`/`distance` so the octree can cache one column per `(x, z)`.
+- `BrushPainter` and `TextureCoordPainter` receive `OctreeNode`, not `Vertex`; they must not compute a surface position. `TextureCoordPainter.hpp` also includes the concrete painters in `../textureCoordPainters/`.
+- `TextureType` values and the brush sentinels are wire/ABI constants shared with GLSL; change both sides together.
+- `WindFieldCpu` must reproduce the shared GPU wind field exactly (`shaders/includes/noise/Perlin.glsl`, `shaders/includes/vegetation/WindField.glsl`).
+- Geometry types and transforms are documented in [geometry/API.md](geometry/API.md); the consumer contracts are in [../sdf/core/API.md](../sdf/core/API.md) and [../space/API.md](../space/API.md).

@@ -1,0 +1,35 @@
+# `docs/`
+
+Design notes, technical reports and supporting evidence for the engine. Topic documents are Markdown; the long-form investigations are LaTeX sources with locally built PDFs. Nothing here is used at runtime.
+
+## Contents
+
+| File / folder | Purpose |
+|---|---|
+| `agent-api.md` | HTTP endpoints and WebSocket JSON commands for the agent control API, including frame capture, scene edits, camera, layers and brush. |
+| `blender_export.md` | Octree export to `.glb`/`.blend` and the Blender material setup that mirrors the solid renderer. |
+| `celestial-sky.md` | Real Milky Way photograph and physically lit moon in the sky renderer and reflection probe. |
+| `procedural_tree.md` | Space-colonization tree archetypes stamped into the scene octree as SDF geometry. |
+| `foliage_variations.md` | Foliage parameters, presets and distance functions layered on the procedural trees. |
+| `raymarch-displacement.md` | True raymarched displacement mapping folded into the octree SDF. |
+| `scene-windows.md` | Tiled multi-scene workspace and the scene tab bar controls. |
+| `secondary_sdf_primitives.md`, `secondary_sdf_blending.md` | GPU-only secondary SDF relief primitives and smooth source-to-target blending. |
+| `videos.md` | Video texture array, on-demand decode, video materials and playback. |
+| `virtual_refinement.md` | GPU adaptive refinement used before dual-contouring triangle generation. |
+| `water_droplets.md` | GPU water-droplet particle simulation and ray-marched rendering. |
+| `prompt_*.txt` | Implementation briefs for clouds, FFT music analysis, fire, grass, the generic SDF renderer and the smoke bomb. |
+| `octree.tex`, `gpu_octree_meshing.tex`, `tessellation_pipeline.tex` | Octree/SDF data structure, GPU-resident Surface Nets meshing and the tessellation/LoD/stitching pipeline. |
+| `qef_gpu.tex`, `raymarch-octree.tex` | QEF payload caching and reuse of octree traversal information in the SDF raymarcher. |
+| `atmosphere.tex` | Fog, aerial perspective, Rayleigh/Mie scattering and cloud-shadow transmittance report. |
+| `parallel_setup.tex` | Startup parallelism and the sequential bring-up path. |
+| `dead_code_01.tex`, `dead_code_02.tex` | Linker-level dead-code audits at two commits. |
+| `perf_report_15.tex`, `perf_report_17.tex` … `perf_report_29.tex` | Performance audit series covering raster, ray tracing, water, vegetation, textures, post-processing, SDF marching, startup and more. |
+| `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `perf_report_19/29`, `hydraulic-erosion`); ignored build artifacts. |
+| `*.aux`, `*.log`, `*.out`, `*.toc` | LaTeX intermediates from local report builds; ignored. |
+| `pass_dependency_chart.svg` | Chart of per-frame render pass parallelism and dependencies. |
+| `parts/` | Chapter sources included by `gpu_octree_meshing.tex` (see `parts/README.md`). |
+| `renderdoc/` | RenderDoc capture analysis, measured data and figures (see `renderdoc/README.md`). |
+
+## Notes
+
+Build reports with `pdflatex` from this directory; PDFs and LaTeX intermediates are git-ignored, while the sources are committed. The `hydraulic-erosion.pdf` bundle has no matching `.tex` file in this folder. The RenderDoc dataset under `renderdoc/data/` is committed report input, not generated agent output. The root `README.md` is the short project landing page and documentation map; every source folder README indexes its own files, every code folder links a signature-level `API.md`, and `AGENTS.md` covers contribution and documentation-maintenance rules.

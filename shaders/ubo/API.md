@@ -1,0 +1,102 @@
+# `shaders/ubo/` API
+
+Canonical std140 uniform-block structs shared byte-for-byte with the host structs in [`vulkan/ubo/`](../../vulkan/ubo/).
+
+## Entry points / bindings
+
+No stage entry points or functions. Each file declares one struct; the block declaration lives at the consumer:
+
+| Struct | Block / binding | Declared by |
+|--------|-----------------|-------------|
+| `UniformObject` | `SolidParamsBlock`, set 0 binding 0 | [`../includes/SceneBindings.glsl`](../includes/SceneBindings.glsl) as `ubo` |
+| `SkyUniform` | `SkyUBOBlock`, set 0 binding 6 | `SceneBindings.glsl` as `sky` |
+| `WaterRenderUBO` | `WaterRenderBlock`, set 0 binding 10 | `SceneBindings.glsl` as `waterRenderUBO` |
+| `WaterUBO` | `WaterFrameBlock`, set 0 binding 5 | [`../renderer/post/PostProcessRenderer.frag`](../renderer/post/PostProcessRenderer.frag) as `ubo` |
+| `SdfParamsUBO` | `SdfParamsBlock`, set 1 binding 6 | [`../renderer/sdf/SdfRenderer.frag`](../renderer/sdf/SdfRenderer.frag) |
+| `CaptureUBO` | `CaptureUBOBlock`, set 0 binding 0 | [`../renderer/vegetation/ImpostorCapture.frag`](../renderer/vegetation/ImpostorCapture.frag) as `ubo`; consumed through a dynamic-offset descriptor |
+| `WindField` | `WindFieldBlock` member at set 0 binding 27 | [`../includes/vegetation/WindField.glsl`](../includes/vegetation/WindField.glsl) as `windField` |
+| `WindParamsUBO` | set 2 binding 0 | vegetation shaders, as `windParams` |
+| `WindParticlesUBO` | `WindParticlesBlock`, set 0 binding 0 | wind particle/trail shaders, as `wp` |
+| `WindRaymarchUBO` | `WindRaymarchBlock`, set 0 binding 0 | [`../renderer/wind/WindRaymarchRenderer.frag`](../renderer/wind/WindRaymarchRenderer.frag) as `wr` |
+
+All blocks are `std140`. Include the type header, then declare the block yourself unless the table names `SceneBindings.glsl` as the owner.
+
+## Functions
+
+None.
+
+## Types
+
+### `UniformObject` — 320 B, CPU twin `vulkan/ubo/UniformObject.hpp`
+
+| Field (offset) | | |
+|---|---|---|
+| `mat4 viewProjection` (0) | `mat4 invViewProjection` (64) | `vec3 viewPosition` (128) |
+| `float lightElevation` (140) | `vec3 lightDirection` (144, light → scene) | `uint cubemapCapture` (156) |
+| `vec3 lightColor` (160) | `float triplanarThreshold` (172) | `float triplanarExponent` (176) |
+| `uint normalMappingEnabled` (180) | `uint shadowsEnabled` (184) | `int debugMode` (188) |
+| `uint roughnessEnabled` (192) | `uint ambientOcclusionEnabled` (196) | `float tessNearDist` (200) |
+| `float tessFarDist` (204) | `float tessellationFactor` (208) | `uint tessellationEnabled` (212) |
+| `float nearPlane` (216) | `float farPlane` (220) | `uint brushTextureIndex` (224) |
+| `uint brushMode` (228) | `float brushPhase` (232) | `vec3 brushHsv` (240) |
+| `float raymarchScreenEps` (252) | `uint displacementEnabled` (256) | `uint displacementAOEnabled` (260) |
+| `float displacementMaxBound` (264) | `float shadowSoftness` (268) | `float shadowMaxDistance` (272) |
+| `uint shadowMaxSteps` (276) | `uint reflectionsEnabled` (280) | `uint refractionsEnabled` (284) |
+| `uint diffuseGIEnabled` (288) | `uint diffuseGISamples` (292) | `float diffuseGIDistance` (296) |
+| `float diffuseGIIntensity` (300) | `uint diffuseGISteps` (304) | |
+
+Flags are `uint` compared with `== 0u` / `!= 0u`; `debugMode` is `int`.
+
+### `SkyUniform` — 400 B, CPU twin `vulkan/ubo/SkyUniform.hpp`
+
+Field groups and offsets, in declaration order:
+
+- Sky gradient: `horizonColor` 0, `warmth` 12, `zenithColor` 16, `exponent` 28, `nightHorizonColor` 32, `sunFlare` 44, `nightZenithColor` 48, `nightIntensity` 60, `starIntensity` 64, `skyMode` 68, `cloudsEnabled` 72, `lowEnabled` 76, `midEnabled` 80, `highEnabled` 84.
+- Cloud tiers and march: `densityScale` 88, `windResponse` 92, `windTime` 96, `detailStrength` 100, `cloudTime` 104, `shadowStrength` 108, `raymarchSteps` 112, `lightSteps` 116, `lowCoverage` 120, `lowDensity` 124, `lowScale` 128, `lowWindSpeedMul` 132, `lowBaseHeight` 136, `lowThickness` 140, `midCoverage` 144, `midDensity` 148, `midScale` 152, `midWindSpeedMul` 156, `midBaseHeight` 160, `midThickness` 164, `highCoverage` 168, `highDensity` 172, `highScale` 176, `highWindSpeedMul` 180, `highBaseHeight` 184, `highThickness` 188, `silverLining` 192, `ambientBoost` 196, `sunForwardG` 200, `exposure` 204, `timeScale` 208, `cloudRaycastPixelSize` 212, `vec2 invScreenSize` 216, `vec2 cloudWindDrift` 224.
+- Atmosphere: `vec3 fogColor` 240, `fogDensity` 252, `vec3 scatterRayleigh` 256, `fogDistanceDensity` 268, `vec3 scatterMie` 272, `fogHeightFalloff` 284, `fogReferenceAltitude` 288, `scatterMieG` 292, `atmosphereHeight` 296, `scatterStrength` 300, `fogMaxDistance` 304, `sunScatterIntensity` 308, `sunScatterAmbient` 312, `fogNoiseStrength` 316, `volumetricShadowSteps` 320, `uint atmosphereEnabled` 324, `uint atmosphereQuality` 328, `cloudShadowSoftness` 332.
+- Celestial: `vec3 moonDirection` 336, `moonAngularRadius` 348, `vec3 moonTint` 352, `moonBrightness` 364, `moonEarthshine` 368, `starMapIntensity` 372, `starMapTilt` 376, `starMapYaw` 380, `uint moonEnabled` 384, `uint starMapEnabled` 388.
+
+### `SdfParamsUBO` — 80 B, CPU twin `vulkan/ubo/SdfParamsUBO.hpp`
+
+`float time` 0, `maxSteps` 4, `safety` 8, `minStep` 12, `maxStep` 16, `epsilon` 20, `earlyTerm` 24, `uint renderMode` 28, `uint debugFlags` 32, `float waterDepthEnabled` 36, `vec2 invScreenSize` 40, `raycastPixelSize` 48, `impostorStart` 52, `impostorFull` 56, `grassImpostorDistance` 60, `sdfLodNear` 64, `sdfLodFar` 68, `smokeSamples` 72, `maxTurbulence` 76.
+
+### `CaptureUBO` — 112 B, CPU twin `vulkan/ubo/CaptureUBO.hpp`
+
+`mat4 viewProjection` 0, `vec3 viewPosition` 64, `vec3 lightDirection` 80, `vec3 lightColor` 96.
+
+### `WaterUBO` — 176 B, CPU twin `vulkan/ubo/WaterUBO.hpp`
+
+`mat4 viewProjection` 0, `mat4 invViewProjection` 64, `vec3 viewPosition` 128, `float brushAlpha` 140, `vec2 screenSize` 144, `vec2 invScreenSize` 152, `float brushMode` 160, `float waterBlurEnabled` 164, `float vegetationScaled` 168.
+
+### `WaterRenderUBO` — 32 B, CPU twin `vulkan/ubo/WaterRenderUBO.hpp`
+
+`float waterTime` 0, `uint refractionAllowed` 4, `uint reflectionAllowed` 8, `uint blurAllowed` 12, `uint solidDepthIsCurrent` 16.
+
+### `WindField` — 320 B, CPU twin `vulkan/ubo/WindField.hpp`
+
+| Type | Fields | Layout |
+|------|--------|--------|
+| `WindTornado` | `vec4 a` = baseX, baseZ, groundY, radius; `vec4 b` = height, strength, direction sign, phase; `vec4 c` = delta_time, active, wander radius, wander speed; `vec4 d` = driftVelX, driftVelZ, swing amplitude, swing frequency | 64 B per tornado |
+| `WindField` | `vec4 ambientA` (w = advection speed), `vec4 ambientB` = frequency, octaves, lacunarity, gain, `vec4 ambientC` = amplitude, vertical weight, seed, unused, `WindTornado tornadoes[4]`, `vec4 counts` = activeCount, debug mode, isosurface speed, unused | `ambientA` 0, `ambientB` 16, `ambientC` 32, `tornadoes` 48 + i·64, `counts` 304; total 320 B |
+
+`WIND_FIELD_MAX_TORNADOES` = 4; `WIND_FBM_MAX_OCTAVES` = 6.
+
+### `WindParamsUBO` — 80 B, CPU twin `vulkan/ubo/WindParamsUBO.hpp`
+
+`float windStrength` 0, `windBaseFrequency` 4, `windSpeed` 8, `gustFrequency` 12, `gustStrength` 16, `skewAmount` 20, `trunkStiffness` 24, `noiseScale` 28, `verticalFlutter` 32, `turbulence` 36, `uint densityEnabled` 40, `nearDistance` 44, `farDistance` 48, `minFactor` 52, `windLeanSpeed` 56, `windSwirlVelocity` 60, `vec3 cameraPosition` 64, `densityFalloff` 76.
+
+### `WindParticlesUBO` — 224 B, CPU twin `vulkan/ubo/WindParticlesUBO.hpp`
+
+`mat4 viewProjection` 0, `mat4 invViewProjection` 64, `vec4 timing` 128, `vec4 trail` 144, `vec4 style` 160, `vec4 spawn` 176, `vec4 cameraPosition` 192, `vec4 extra` 208.
+
+### `WindRaymarchUBO` — 112 B, CPU twin `vulkan/ubo/WindRaymarchUBO.hpp`
+
+`mat4 invViewProjection` 0, `vec4 surface` 64, `vec4 viewport` 80, `vec4 cameraPosition` 96.
+
+## Contracts
+
+- Every struct mirrors one CPU struct with the same names, fields and offsets; the C++ side verifies size/offset with `static_assert`. Update the `.glsl` and `.hpp` in the same change.
+- Do not repack a block to remove std140 padding: the host upload is a verbatim `memcpy`, and dynamic-offset blocks (for example `CaptureUBO`) must keep a stride that is a multiple of `minUniformBufferOffsetAlignment`.
+- `CaptureUBO` is only 112 B. The capture vertex stage still declares a `UniformObject` block; only `viewProjection` (offset 0) is in range, and the only other field it reads is dead-branched because capture forces `impostorDistance = 0`. Do not read other `UniformObject` tail fields through the capture descriptor.
+- Wind parameters carry no authored direction: the direction comes from the shared 3D fBm field. `WindField` is embedded in set 0 binding 27; `WindParamsUBO` is a separate set 2 block.
+- Related API: [`../types/API.md`](../types/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`../includes/API.md`](../includes/API.md).
