@@ -32,7 +32,8 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
   lighting, clear/overcast/rain/storm/fog/snow presets, dynamic altitude-
   temperature ground snow, seasonal grass/foliage/tree colour, a physically-
   sized orbiting moon with real lunar maps and one Weather panel with Light,
-  Sky, Stars, Clouds, Atmosphere, Water, Wind, Wind Trails and Snow tabs.
+  Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind, Wind Trails and
+  Snow tabs.
 - **Editor theme** — default futuristic navy/cyan ImGui style with a lossless
   switch back to the classic ImGui dark theme.
 - **Vegetation** — bladed grass, Fibonacci-captured impostors and procedural

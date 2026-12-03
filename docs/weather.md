@@ -7,8 +7,10 @@ anything itself: it writes the `Light`, `SkySettings`, `CloudSettings`,
 block and the live `SnowSettings` block that the existing renderers consume.
 This keeps the weather path validation-identical to the hand-authored path.
 All of those settings structs are declared in `weather/`
-(`SkySettings.hpp`, `CloudSettings.hpp`, `AtmosphereSettings.hpp`,
-`WindSettings.hpp`, `SnowSettings.hpp`).
+(`SkySettings.hpp` with its `night`/`stars`/`moon` blocks from
+`NightSettings.hpp`, `StarSettings.hpp` and `MoonSettings.hpp`,
+`CloudSettings.hpp`, `AtmosphereSettings.hpp`, `WindSettings.hpp`,
+`SnowSettings.hpp`).
 
 ## Look = season × time of day × weather
 
@@ -29,18 +31,21 @@ picks something else. The editable season palettes live in
 Changing season, weather or time of day captures the current live values,
 computes the new `State`, and blends every field with smoothstep over
 `transitionSeconds` (default 1.5 s, 0 = instant). Once the transition ends the
-system stops writing, so hand edits in the Light/Sky/Stars/Clouds/Atmosphere/
-Water/Wind/Snow tabs persist until the next weather selection. Water and snow
-are the exceptions that remain live: the moon phase advances continuously, and
-the snow field reads the live `SnowSettings` block every frame.
+system stops writing, so hand edits in the Light/Sky/Night/Stars/Moon/Clouds/
+Atmosphere/Water/Wind/Snow tabs persist until the next weather selection. Water, snow and
+the moon phase are the exceptions that remain live: water/snow read their live
+blocks every frame, and the moon phase advances continuously.
 
-`State` is a flat POD independent of the settings headers. `capture()` samples
-the live values, `lerpState()` blends two states and `write()` pushes the result
-back. Water is global but multi-layer: the system records each layer's
-authored look at configure time and applies `waterTint`/`causticTint`/
-`waterReflectionScale` as multipliers, so demo/special layers keep their colour
-identity while the whole sea changes with the season. Every layer's GPU block is
-re-uploaded through the application-owned callback.
+`State` is a GPU-independent POD; the day-sky values are flat, while `night`,
+`stars` and `moon` reuse the authored blocks and `snow` keeps its
+`SnowSettings`. `capture()` samples the live values, `lerpState()` blends two
+states (with `lerpNight`/`lerpStars`/`lerpMoon` for the celestial groups) and
+`write()` pushes the result back. Water is global but multi-layer: the system
+records each layer's authored look at configure time and applies
+`waterTint`/`causticTint`/`waterReflectionScale` as multipliers, so
+demo/special layers keep their colour identity while the whole sea changes with
+the season. Every layer's GPU block is re-uploaded through the application-owned
+callback.
 
 ## Sun colour
 
@@ -67,14 +72,16 @@ multiply it; the Clouds tab and the Season tab expose it directly.
 
 ## Sky, Milky Way and moon
 
-All celestial parameters stay in `SkySettings` and are driven by the season and
-time of day:
+All celestial parameters stay in `SkySettings` — the nested `night`, `stars`
+and `moon` blocks — and are driven by the season and time of day:
 
-- Day/night gradients and the sunset warmth (`SkySettings` day/night colours,
-  `warmth`, `exponent`, `sunFlare`).
-- The real Milky Way panorama: enable, radiance multiplier, galactic tilt and
-  yaw.
-- The physically lit moon: enable, base azimuth/elevation, distance,
+- Day/night gradients and the sunset warmth (`SkySettings` day colours,
+  `warmth`, `exponent`, `sunFlare`; `night.horizon`, `night.zenith`,
+  `night.intensity`).
+- The real Milky Way panorama: `stars.mapEnabled`, `stars.mapIntensity`,
+  `stars.mapTiltDeg` and `stars.mapYawDeg`, plus the procedural
+  `stars.intensity`.
+- The physically lit moon: `moon.enabled`, base azimuth/elevation, distance,
   eccentricity, orbit speed/phase/inclination, brightness, earthshine and tint.
   Real LROC albedo, normal and packed surface maps drive the disc (bindings
   30/31/32); the phase still follows the light direction, so moving the sun
@@ -86,9 +93,11 @@ hide the night sky behind an overcast deck.
 The moon's apparent radius is `asin(1737.4 km / distance)`: the default
 384400 km mean gives the real 0.52° diameter, and the optional eccentricity
 moves it between ~0.49° and ~0.56°. Auto orbit advances the live phase at the
-real 27.32-day sidereal rate scaled by `moonOrbitSpeed`; the phase is added to
+real 27.32-day sidereal rate scaled by `moon.orbitSpeed`; the phase is added to
 the authored base azimuth and the 5.145° inclination wobbles the elevation, so
-the moon actually crosses the sky instead of staying pinned.
+the moon actually crosses the sky instead of staying pinned. Weather writes
+every moon field except `moon.orbitPhaseDeg`, which it saves and restores around
+the copy so a look change never restarts the orbit.
 
 ## Ground snow
 
@@ -145,12 +154,15 @@ seasonal foliage tint, uploaded in the scene UBO:
 | Season | editable palette for the selected season (sun, day/night sky, Milky Way, moon, clouds, fog, water, wind, foliage, snow). |
 | Snow | dynamic snow: enable/amount, temperature/lapse/reference, melt/freeze, max SDF height, slope thresholds, organic noise, colour/roughness and altitude preview. |
 | Light | sun direction (elevation above the horizon), colour, intensity and presets. |
-| Sky | day gradient, warmth/exponent/flare, night colours and star intensity. |
-| Stars | Milky Way photo controls, moon distance/eccentricity/orbit/brightness/tint. |
+| Sky | day gradient, warmth/exponent/flare. |
+| Night | night horizon/zenith colours and intensity. |
+| Stars | procedural star intensity and the Milky Way photo controls. |
+| Moon | enable, base position, distance/eccentricity, orbit phase/speed/inclination, brightness, earthshine and tint. |
 | Clouds | all three tiers, wind response, detail, cloud tint and lighting. |
 | Atmosphere | fog, scattering and cloud-shadow quality. |
 | Water | per-layer water look, waves, foam, refraction, reflection and caustics. |
 | Wind | shared fBm field, tornado slots, per-blade sway and optional wind isosurface. |
+| Wind Trails | trail count/duration/width/opacity/spawn volume for the GPU wind visualisation. |
 
 The former standalone Light/Sky/Clouds/Atmosphere/Water/Vegetation-Wind windows
 are no longer registered; their content is composed in these tabs.

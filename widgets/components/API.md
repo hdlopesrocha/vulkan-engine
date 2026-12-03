@@ -64,6 +64,7 @@ RAII guard for an ImGui window: calls `Begin` on construction and `End` on destr
 
 ### `ImGuiHelpers` (`ImGuiHelpers.hpp`)
 
+- `void SectionTitle(const char* text)` — section heading in the theme heading face (Rajdhani SemiBold under `Futuristic`, the stock body font under `Classic`).
 - `void SetTooltipIfHovered(const char* fmt, ...)` — printf-style tooltip when the previous item is hovered.
 - `void ImageOrUnavailable(ImTextureID tex, const ImVec2& size, const char* unavailableText = "Preview unavailable")` — draws the image or the placeholder text.
 - `void CategoryBadge(PageCategory category)` — coloured dot plus `CAM`/`BRU`/`LIT` badge for the active radial page category.

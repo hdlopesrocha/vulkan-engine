@@ -18,9 +18,10 @@ pole is at the bottom edge.
   stars are anchored to the celestial sphere: camera rotation translates the
   pattern (no screen-space shimmer or streaking) and there is no pole/seam
   artefact.
-* The source panorama presents the galactic plane horizontally. `starMapTilt`
-  (default 62.6°) re-inclines it to the real galactic-plane angle for a
-  mid-latitude observer; `starMapYaw` spins the sphere around the zenith.
+* The source panorama presents the galactic plane horizontally. The shader's
+  `starMapTilt` (from `StarSettings::mapTiltDeg`, default 62.6°) re-inclines it
+  to the real galactic-plane angle for a mid-latitude observer;
+  `starMapYaw` (from `mapYawDeg`) spins the sphere around the zenith.
 * The image is uploaded as `VK_FORMAT_R8G8B8A8_SRGB` with a full mip chain, so
   hardware linearises the values and minification does not sparkle.
 * If the file is missing, a 1×1 black fallback is bound (the descriptor is
@@ -38,11 +39,11 @@ uniform: the phase is
 computed per pixel from the scene light direction.
 
 * **Direction** — `moonDirection` in the Sky UBO, built from the authored
-  `SkySettings::moonAzimuthDeg/moonElevationDeg` base position plus the live
-  orbit phase (`moonOrbitPhaseDeg`) and inclination wobble. `WeatherSystem`
-  advances the phase at the real sidereal rate scaled by `moonOrbitSpeed`, so
-  the moon moves across the sky as the clock runs; the SDF weather system also
-  owns the season's moon distance/eccentricity and brightness.
+  `MoonSettings::azimuthDeg`/`elevationDeg` base position plus the live orbit
+  phase (`moon.orbitPhaseDeg`) and inclination wobble. `WeatherSystem` advances
+  the phase at the real sidereal rate scaled by `moon.orbitSpeed`, so the moon
+  moves across the sky as the clock runs; the SDF weather system also owns the
+  season's moon distance/eccentricity and brightness.
 * **Phase** — a local tangent basis across the disc gives the visible near-side
   normal `n` (pointing back at the observer), perturbed by the lunar normal
   map. The shading blends Lambert with a Lommel-Seeliger term
@@ -55,7 +56,7 @@ computed per pixel from the scene light direction.
   frame and samples all three (bindings 30/31/32), then lights the
   normal-mapped surface with a Lambert + Lommel-Seeliger blend. The fallback
   path keeps the procedural highlands/maria. A faint blue earth-shine lights
-  the dark side; `SkySettings::moonTint` (neutral by default) is an optional
+  the dark side; `MoonSettings::tint` (neutral by default) is an optional
   art tint.
 * **Atmospheric colour** — moonlight is attenuated per channel along the
   observer's path: Kasten & Young relative airmass × the authored Rayleigh/Mie
@@ -68,7 +69,7 @@ computed per pixel from the scene light direction.
 * **Clouds and terrain** — the moon is added before the cloud raymarch (clouds
   occlude it) and the sky pass depth-tests against the terrain depth.
 
-The `moonTint` defaults to neutral white; the visible colour comes from the
+The `moon.tint` defaults to neutral white; the visible colour comes from the
 LROC albedo and atmospheric extinction on top of it. The real-map assets and
 their licences are documented in [`textures/sky/README.md`](../textures/sky/README.md);
 the normal/surface maps are regenerated from the LOLA elevation with
@@ -76,26 +77,28 @@ the normal/surface maps are regenerated from the LOLA elevation with
 
 ## Settings and headless overrides
 
-`weather/SkySettings.hpp` exposes the supported knobs (Sky widget):
+`weather/SkySettings.hpp` exposes the supported knobs (Sky widget). The
+celestial values live in the nested `StarSettings stars` block and the
+`MoonSettings moon` block:
 
 | Field | Default | Meaning |
 |-------|---------|---------|
-| `starMapEnabled` | true | use the photograph (fallback is the procedural field) |
-| `starMapIntensity` | 1.0 | photo radiance multiplier |
-| `starMapTiltDeg` | 62.6 | galactic-plane inclination |
-| `starMapYawDeg` | 0 | spin around the zenith |
-| `moonEnabled` | true | draw the moon |
-| `moonAzimuthDeg` | 135 | same azimuth convention as Light |
-| `moonElevationDeg` | 22 | base elevation above the horizon |
-| `moonDistanceKm` | 384400 | mean distance; angular size = 2·asin(R/d) |
-| `moonDistanceVariationKm` | 0 | orbital eccentricity (0..30000) |
-| `moonAutoOrbit` | true | advance the orbit phase with the sidereal month |
-| `moonOrbitPhaseDeg` | 0 | live orbital phase (base azimuth + phase) |
-| `moonOrbitInclinationDeg` | 5.145 | elevation wobble of the orbit |
-| `moonOrbitSpeed` | 1.0 | real-time multiplier (1 = real rate) |
-| `moonBrightness` | 1.1 | lit-surface multiplier |
-| `moonEarthshine` | 0.02 | dark-side glow |
-| `moonTint` | (1.0, 1.0, 1.0) | surface albedo tint |
+| `stars.mapEnabled` | true | use the photograph (fallback is the procedural field) |
+| `stars.mapIntensity` | 1.0 | photo radiance multiplier |
+| `stars.mapTiltDeg` | 62.6 | galactic-plane inclination |
+| `stars.mapYawDeg` | 0 | spin around the zenith |
+| `moon.enabled` | true | draw the moon |
+| `moon.azimuthDeg` | 135 | same azimuth convention as Light |
+| `moon.elevationDeg` | 22 | base elevation above the horizon |
+| `moon.distanceKm` | 384400 | mean distance; angular size = 2·asin(R/d) |
+| `moon.distanceVariationKm` | 0 | orbital eccentricity (0..30000) |
+| `moon.autoOrbit` | true | advance the orbit phase with the sidereal month |
+| `moon.orbitPhaseDeg` | 0 | live orbital phase (base azimuth + phase) |
+| `moon.orbitInclinationDeg` | 5.145 | elevation wobble of the orbit |
+| `moon.orbitSpeed` | 1.0 | real-time multiplier (1 = real rate) |
+| `moon.brightness` | 1.1 | lit-surface multiplier |
+| `moon.earthshine` | 0.02 | dark-side glow |
+| `moon.tint` | (1.0, 1.0, 1.0) | surface albedo tint |
 
 Headless capture overrides (`MyApp::applySkyEnvOverrides`):
 

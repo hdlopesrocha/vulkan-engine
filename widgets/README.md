@@ -18,7 +18,7 @@ service pointers where noted).
 | `ControllerParametersWidget.hpp/.cpp`, `GamepadWidget.hpp/.cpp` | Per-controller page/subpage navigation, brush apply mode, and live gamepad/joystick plus Wiimote/Nunchuk state. |
 | `GraphicsQualityWidget.hpp/.cpp` | Right-edge preset buttons; only queues `SetGraphicsQualityEvent` so `MyApp` runs `GraphicsSettingsCommand`. |
 | `weather/` | Weather editor window and all weather-specific tabs; see [weather/README.md](weather/README.md). |
-| `weather/components/` | The seven weather component panels (Light, Sky, Clouds, Atmosphere, Water, Wind, Wind Trails); each keeps a standalone `render()` and exposes `renderContent()` for the Weather tabs. See [weather/components/README.md](weather/components/README.md). |
+| `weather/components/` | The ten weather component panels (Light, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind, Wind Trails); each keeps a standalone `render()` and exposes `renderContent()` for the Weather tabs. See [weather/components/README.md](weather/components/README.md). |
 | `PhysicsWidget.hpp/.cpp` | GPU droplet simulation settings from `Settings` plus the one-shot `resetRequested` flag. |
 | `LayersWidget.hpp/.cpp` | Active `Scene` layer list: enable/disable, renderer kind, impostor gate, add/remove; notifies the app to repopulate and rebuild handlers. |
 | `Brush3dWidget.hpp/.cpp` | Brush entry editor: target layer, SDF type, material/brush map, file-backed SVG/extrusion inputs and secondary-SDF controls. |
@@ -43,7 +43,7 @@ service pointers where noted).
 - ImGui is a release-build feature (`-DUSE_IMGUI`); the standalone `bin/server`
   object set filters out `widgets/*.o`, so no panel is linked into the headless
   server.
-- `WeatherWidget` is the single entry point for environment editing: the seven
+- `WeatherWidget` is the single entry point for environment editing: the ten
   panels under [weather/components/](weather/components/README.md) are composed
   as tabs and are no longer registered with `WidgetManager`. The
   weather-specific tabs and window live in [weather/](weather/README.md).

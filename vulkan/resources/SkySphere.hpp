@@ -34,7 +34,7 @@ public:
     // NxN screen-pixel block (block center). 1 = per pixel.
     void setRaycastPixelSize(int px) { raycastPixelSize_ = (px < 1) ? 1 : ((px > 8) ? 8 : px); }
     // Whether the real all-sky photo was loaded and bound (binding 29). The
-    // authored SkySettings::starMapEnabled is ANDed with this, so a missing
+    // authored SkySettings::stars.mapEnabled is ANDed with this, so a missing
     // texture falls back to the procedural star field instead of sampling a
     // 1x1 placeholder.
     void setStarMapAvailable(bool available) { starMapAvailable_ = available; }

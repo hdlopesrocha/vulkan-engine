@@ -12,10 +12,7 @@ public:
     explicit SkyWidget(SkySettings &settings);
 
     void render() override;
-    // Weather widget tabs: the day/night gradient and the celestial sphere
-    // (Milky Way photo + moon) are separate tabs, but both edit this same
-    // SkySettings block.
+    // Weather widget Sky tab: the day gradient only. Night, stars and the moon
+    // are edited by NightWidget / StarWidget / MoonWidget on their own tabs.
     void renderContent();
-    void renderStarsContent();
-    const SkySettings& getSettings() const { return settings; }
 };

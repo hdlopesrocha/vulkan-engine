@@ -70,16 +70,16 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         out.exponent = skySettings->exponent;
         out.sunFlare = skySettings->sunFlare;
         out.skyMode = static_cast<uint32_t>(skySettings->mode);
-        out.nightHorizonColor = skySettings->nightHorizon;
-        out.nightZenithColor = skySettings->nightZenith;
-        out.nightIntensity = skySettings->nightIntensity;
-        out.starIntensity = skySettings->starIntensity;
+        out.nightHorizonColor = skySettings->night.horizon;
+        out.nightZenithColor = skySettings->night.zenith;
+        out.nightIntensity = skySettings->night.intensity;
+        out.starIntensity = skySettings->stars.intensity;
 
         // ── Celestial sphere: star photo + moon ──
-        out.starMapEnabled = (skySettings->starMapEnabled && starMapAvailable_) ? 1u : 0u;
-        out.starMapIntensity = std::max(skySettings->starMapIntensity, 0.0f);
-        out.starMapTilt = glm::radians(skySettings->starMapTiltDeg);
-        out.starMapYaw = glm::radians(skySettings->starMapYawDeg);
+        out.starMapEnabled = (skySettings->stars.mapEnabled && starMapAvailable_) ? 1u : 0u;
+        out.starMapIntensity = std::max(skySettings->stars.mapIntensity, 0.0f);
+        out.starMapTilt = glm::radians(skySettings->stars.mapTiltDeg);
+        out.starMapYaw = glm::radians(skySettings->stars.mapYawDeg);
 
         // Same spherical convention as Light::setFromSpherical, so the moon
         // azimuth is directly comparable to the sun azimuth in the widget.
@@ -87,13 +87,13 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         // the live phase rotates the moon around the sky and its inclination
         // wobbles the elevation. The phase is live state (not a palette value),
         // so weather transitions never reset the orbit.
-        const float phase = glm::radians(skySettings->moonOrbitPhaseDeg);
-        const float orbitAz = skySettings->moonAutoOrbit ? phase : 0.0f;
-        const float orbitEl = skySettings->moonAutoOrbit
-            ? glm::radians(skySettings->moonOrbitInclinationDeg) * std::sin(phase)
+        const float phase = glm::radians(skySettings->moon.orbitPhaseDeg);
+        const float orbitAz = skySettings->moon.autoOrbit ? phase : 0.0f;
+        const float orbitEl = skySettings->moon.autoOrbit
+            ? glm::radians(skySettings->moon.orbitInclinationDeg) * std::sin(phase)
             : 0.0f;
-        const float moonAz = glm::radians(skySettings->moonAzimuthDeg) + orbitAz;
-        const float moonEl = glm::radians(skySettings->moonElevationDeg) + orbitEl;
+        const float moonAz = glm::radians(skySettings->moon.azimuthDeg) + orbitAz;
+        const float moonEl = glm::radians(skySettings->moon.elevationDeg) + orbitEl;
         out.moonDirection = glm::vec3(std::cos(moonEl) * std::sin(moonAz),
                                       std::sin(moonEl),
                                       std::cos(moonEl) * std::cos(moonAz));
@@ -101,16 +101,16 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         // distance of 384400 km gives the familiar ~0.52 degree diameter;
         // eccentricity moves it between ~0.49 and ~0.56 degrees.
         const float minDistance = kMoonRadiusKm * 1.01f;
-        const float meanDistance = std::max(skySettings->moonDistanceKm, minDistance);
-        const float variation = std::max(skySettings->moonDistanceVariationKm, 0.0f);
+        const float meanDistance = std::max(skySettings->moon.distanceKm, minDistance);
+        const float variation = std::max(skySettings->moon.distanceVariationKm, 0.0f);
         const float distance = std::max(meanDistance - variation * std::cos(phase),
                                         minDistance);
         out.moonAngularRadius =
             std::clamp(std::asin(kMoonRadiusKm / distance), 0.0005f, 0.1f);
-        out.moonTint = skySettings->moonTint;
-        out.moonBrightness = std::max(skySettings->moonBrightness, 0.0f);
-        out.moonEarthshine = std::max(skySettings->moonEarthshine, 0.0f);
-        out.moonEnabled = skySettings->moonEnabled ? 1u : 0u;
+        out.moonTint = skySettings->moon.tint;
+        out.moonBrightness = std::max(skySettings->moon.brightness, 0.0f);
+        out.moonEarthshine = std::max(skySettings->moon.earthshine, 0.0f);
+        out.moonEnabled = skySettings->moon.enabled ? 1u : 0u;
         out.moonTexturesEnabled = moonTexturesAvailable_ ? 1u : 0u;
     }
     // Clouds share the same UBO. When no CloudSettings are attached the

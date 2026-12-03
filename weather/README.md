@@ -7,10 +7,10 @@ read. There is no parallel rendering path: the weather system only authors
 values.
 
 The authored settings blocks it drives are plain POD structs that live here
-(`SkySettings`, `CloudSettings`, `AtmosphereSettings`, `WindSettings`,
-`SnowSettings`). The renderers keep pointers to the single live instances that
-the app owns; the editor tabs under `widgets/weather/` bind to the same
-objects.
+(`SkySettings`, `NightSettings`, `StarSettings`, `MoonSettings`,
+`CloudSettings`, `AtmosphereSettings`, `WindSettings`, `SnowSettings`). The
+renderers keep pointers to the single live instances that the app owns; the
+editor tabs under `widgets/weather/` bind to the same objects.
 
 **API reference:** [API.md](API.md)
 
@@ -18,13 +18,17 @@ objects.
 
 | File | Purpose |
 |---|---|
-| `WeatherTypes.hpp` | `Season`, `Preset`, `TimeOfDay`, their display names, the flat `State` POD and `lerpState()`. |
+| `WeatherTypes.hpp` | `Season`, `Preset`, `TimeOfDay`, their display names, the `State` POD (day sky, nested `night`/`stars`/`moon` blocks, clouds, fog, water, wind, foliage, `snow`) and `lerpState()`. |
 | `SnowSettings.hpp` | Dynamic ground-snow block: temperature/lapse, melt/freeze, slope, organic noise, SDF height, colour and roughness; `lerpSnow()`. |
-| `SkySettings.hpp` | Sky dome authoring block: gradient/night colours, star map/Milky Way photo, moon position/orbit/tint. Read by the Sky renderer and the Sky/Stars tabs. |
+| `SkySettings.hpp` | Sky dome authoring block: day gradient plus the nested `NightSettings night`, `StarSettings stars` and `MoonSettings moon` blocks. Read by the sky renderer and the Sky/Night/Stars/Moon tabs. |
+| `NightSettings.hpp` | Night gradient (horizon/zenith colour and intensity) the shader fades into as the sun sets. |
+| `StarSettings.hpp` | Procedural star intensity and the real Milky Way photo (enable, radiance, galactic tilt/yaw). |
+| `MoonSettings.hpp` | Moon enable, base position, physical distance/eccentricity, live orbit phase/rate/inclination, brightness, earthshine and tint; `kMoonRadiusKm`. |
 | `CloudSettings.hpp` | Three altitude cloud tiers, global wind response, detail, tint and lighting. Read by the sky/cloud passes and the Clouds tab. |
 | `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier and volumetric step budget. Read by the sky UBO fill and the Atmosphere tab. |
 | `WindSettings.hpp` | Shared ambient wind block: fBm velocity field terms plus the per-blade sway detail. Owned here, instanced by `VegetationRenderer` and driven by weather. |
 | `WeatherSystem.hpp/.cpp` | Built-in season palettes, weather/time-of-day modifiers, transition blend, dynamic snow block and capture/write of the live settings. |
+
 
 ## Model
 
@@ -41,21 +45,21 @@ weather modulates the rest. The default selection is **Summer / Partly Cloudy /
 Afternoon**, which reproduces the engine's pre-weather defaults, so enabling the
 system on a fresh scene changes nothing until another selection is made.
 
-`State` is deliberately flat and independent of the UI-facing settings
-structs. `WeatherSystem::capture()` samples the current `Light`,
-`SkySettings`, `CloudSettings`, `AtmosphereSettings`, water layer 0 and the
-shared `WindSettings` into a `State`; `write()` pushes a `State` back. A
-selection change captures the current look, computes the target, and blends
-every field with smoothstep over `transitionSeconds` (0 = instant). Once a
-transition finishes the system stops writing, so manual edits in the editor
-tabs stick.
+`State` is deliberately GPU-independent and groups the celestial/snow values
+into the same POD blocks the renderers read. `WeatherSystem::capture()` samples
+the current `Light`, `SkySettings`, `CloudSettings`, `AtmosphereSettings`,
+water layer 0 and the shared `WindSettings` into a `State`; `write()` pushes a
+`State` back. A selection change captures the current look, computes the
+target, and blends every field with smoothstep over `transitionSeconds`
+(0 = instant). Once a transition finishes the system stops writing, so manual
+edits in the editor tabs stick.
 
 ## What it writes
 
 | Target | Fields |
 |---|---|
 | `Light` | Direction (from azimuth/elevation), colour, intensity. `MyApp` uploads `colour * intensity` as the scene UBO `lightColor`, so the sun disc and every lit surface share one authored colour. |
-| `SkySettings` | `horizonColor`, `zenithColor`, `warmth`, `exponent`, `sunFlare`, night colours/intensity, star intensity, Milky-Way photo enable/intensity/tilt/yaw, moon enable/position/distance/eccentricity/orbit/brightness/earthshine/tint. |
+| `SkySettings` | `horizonColor`, `zenithColor`, `warmth`, `exponent`, `sunFlare`; `night.horizon`/`night.zenith`/`night.intensity`; `stars.intensity`, `stars.mapEnabled`/`mapIntensity`/`mapTiltDeg`/`mapYawDeg`; `moon.enabled`/`azimuthDeg`/`elevationDeg`/`distanceKm`/`distanceVariationKm`/`autoOrbit`/`orbitInclinationDeg`/`orbitSpeed`/`brightness`/`earthshine`/`tint`. `moon.orbitPhaseDeg` stays live and is never authored. |
 | `CloudSettings` | `cloudTint` (final radiance multiplier), `exposure`, `densityScale`, per-tier coverage/density, shadow strength, silver lining, ambient boost, forward-scattering `g`. |
 | `AtmosphereSettings` | Fog colour, height/distance density, Rayleigh/Mie scale, sun scattering and ambient tinting. Quality/step budget stay user-owned. |
 | `WaterSettings` | A tint relative to each layer's authored look: `waterColor *= waterTint`, `causticColor *= causticTint`, `reflectionStrength *= waterReflectionScale`, then the app re-uploads every layer's GPU parameters through the configured callback. |
@@ -70,9 +74,9 @@ quality/look choices authored in their tabs.
 ## Editing
 
 `widgets/weather/WeatherWidget` is a single window with tabs for Weather,
-Season, Snow, Light, Sky, Stars (Milky Way + moon), Clouds, Atmosphere, Water,
-Wind and Wind Trails. The former standalone Light/Sky/Clouds/Atmosphere/Water/
-Wind windows are no longer registered; their content lives in
+Season, Snow, Light, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind
+and Wind Trails. The former standalone Light/Sky/Clouds/Atmosphere/Water/Wind
+windows are no longer registered; their content lives in
 `widgets/weather/components/` and is reused inside the weather tabs. Season
 palette edits preview live through `notifySeasonEdited()` and can be reset per
 season.
@@ -82,10 +86,12 @@ season.
 The moon's apparent radius is `asin(1737.4 km / distance)`, so the mean
 384400 km distance gives the real ~0.52° diameter; eccentricity moves it
 between ~0.49° and ~0.56°. Auto orbit advances the live phase at the real
-27.32-day sidereal rate scaled by `moonOrbitSpeed`, adds it to the authored
+27.32-day sidereal rate scaled by `moon.orbitSpeed`, adds it to the authored
 base azimuth and wobbles the elevation by the 5.145° orbital inclination. The
 lit fraction still comes from the live sun direction, so the phase follows the
-moon's actual sky position.
+moon's actual sky position. Weather writes every other moon field but saves and
+restores `moon.orbitPhaseDeg` around the copy, so a season/preset/time change
+never resets a running orbit.
 
 ## Headless selection
 
@@ -98,7 +104,7 @@ ground-snow block for captures.
 
 - [../widgets/weather/README.md](../widgets/weather/README.md) — the Weather widget tabs.
 - [../shaders/includes/weather/README.md](../shaders/includes/weather/README.md) — the sky/cloud/snow/wind/water shader modules.
-- [../widgets/README.md](../widgets/README.md) — widget index, including the shared Light/Sky/Clouds/Atmosphere/Water/Wind components.
+- [../widgets/README.md](../widgets/README.md) — widget index, including the shared Light/Sky/Night/Stars/Moon/Clouds/Atmosphere/Water/Wind components.
 - [../vulkan/renderer/sky/README.md](../vulkan/renderer/sky/README.md) — sky renderer and the `SkyUniform` inputs.
 - [../docs/weather.md](../docs/weather.md) — design notes and tuning guide.
 - [../docs/celestial-sky.md](../docs/celestial-sky.md) — Milky Way photograph and moon model.

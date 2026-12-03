@@ -28,16 +28,20 @@ inline constexpr int kTimeOfDayCount; // 6
 
 Flat, GPU-independent look. Every field is copied into a settings block by
 `WeatherSystem::write()`; the defaults reproduce the engine's original
-environment. The water fields are **multipliers** over each layer's authored
-look (`waterTint`, `causticTint`, `waterReflectionScale`), not absolute
-colours, so extra demo/special water layers keep their identity.
+environment. The celestial and snow values reuse the authored POD blocks
+(`NightSettings`, `StarSettings`, `MoonSettings`, `SnowSettings`), so capture
+and write are one copy per group. The water fields are **multipliers** over
+each layer's authored look (`waterTint`, `causticTint`,
+`waterReflectionScale`), not absolute colours, so extra demo/special water
+layers keep their identity.
 
 | Group | Fields (types) |
 |---|---|
 | Sun | `sunColor` (`glm::vec3`), `sunIntensity` (`float`), `sunAzimuthDeg`, `sunElevationDeg` (`float`, elevation **above** the horizon) |
 | Day sky | `skyHorizon`, `skyZenith` (`glm::vec3`), `skyWarmth`, `skyExponent`, `sunFlare` (`float`) |
-| Night sky / stars | `nightHorizon`, `nightZenith` (`glm::vec3`), `nightIntensity`, `starIntensity`, `starMapEnabled` (`bool`), `starMapIntensity`, `starMapTiltDeg`, `starMapYawDeg` |
-| Moon | `moonEnabled` (`bool`), `moonAzimuthDeg`, `moonElevationDeg` (base position), `moonDistanceKm`, `moonDistanceVariationKm`, `moonAutoOrbit` (`bool`), `moonOrbitInclinationDeg`, `moonOrbitSpeed`, `moonBrightness`, `moonEarthshine`, `moonTint` (`glm::vec3`) |
+| Night sky | `night` (`NightSettings`): `horizon`, `zenith` (`glm::vec3`), `intensity` |
+| Stars | `stars` (`StarSettings`): `intensity`, `mapEnabled` (`bool`), `mapIntensity`, `mapTiltDeg`, `mapYawDeg` |
+| Moon | `moon` (`MoonSettings`): `enabled` (`bool`), `azimuthDeg`, `elevationDeg` (base position), `distanceKm`, `distanceVariationKm`, `autoOrbit` (`bool`), `orbitPhaseDeg` (live, copied for bookkeeping only), `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint` (`glm::vec3`) |
 | Clouds | `cloudTint` (`glm::vec3`), `cloudExposure`, `cloudDensityScale`, `lowCoverage`, `midCoverage`, `highCoverage`, `lowDensity`, `midDensity`, `highDensity`, `cloudShadowStrength`, `cloudSilverLining`, `cloudAmbientBoost`, `cloudSunForwardG` |
 | Atmosphere | `fogColor` (`glm::vec3`), `fogDensity`, `fogDistanceDensity`, `scatteringScale`, `sunScattering`, `ambientTinting` |
 | Water | `waterTint`, `causticTint` (`glm::vec3`), `waterReflectionScale` |
@@ -52,7 +56,10 @@ renderers and editor tabs by path (`weather/SkySettings.hpp`, ...):
 
 | Type | Header | Summary |
 |---|---|---|
-| `SkySettings` | `SkySettings.hpp` | Sky mode, day/night gradients, sun flare, star map (Milky Way photo), moon enable/position/distance/orbit/brightness/tint. |
+| `SkySettings` | `SkySettings.hpp` | Sky mode, day gradient, sun flare, plus the nested `NightSettings night`, `StarSettings stars` and `MoonSettings moon` blocks. |
+| `NightSettings` | `NightSettings.hpp` | Night gradient: `horizon`, `zenith` (`glm::vec3`), `intensity`. |
+| `StarSettings` | `StarSettings.hpp` | `intensity` (procedural field), `mapEnabled`, `mapIntensity`, `mapTiltDeg`, `mapYawDeg` (Milky Way photo). |
+| `MoonSettings` | `MoonSettings.hpp` | `enabled`, `azimuthDeg`, `elevationDeg`, `distanceKm`, `distanceVariationKm`, `autoOrbit`, `orbitPhaseDeg`, `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint`; `inline constexpr float kMoonRadiusKm = 1737.4f`. |
 | `CloudSettings` | `CloudSettings.hpp` | Three altitude tiers (height/thickness/coverage/density/scale/wind speed multiplier), global wind response, time scale, detail/lighting terms, tint, exposure and step budgets. |
 | `AtmosphereQuality` | `AtmosphereSettings.hpp` | `Low = 0`, `Medium = 1`, `High = 2`; mirrored into `SkyUniform.atmosphereQuality`. |
 | `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms, cloud-shadow softness, quality tier and volumetric budget. Single authored source for `SkySphere::fillSkyUniform`. |
@@ -108,8 +115,10 @@ struct Targets {
 weather::State weather::lerpState(const State& from, const State& to, float t);
 ```
 
-Field-wise blend in `[0,1]`. Enum-like flags (`starMapEnabled`,
-`moonEnabled`, `snow.enabled`) switch at `t >= 0.5`; the snow amount fades
+Field-wise blend in `[0,1]`. The `night`, `stars` and `moon` groups go through
+their own helpers (`lerpNight`, `lerpStars`, `lerpMoon`, internal to
+`WeatherSystem.cpp`). Enum-like flags (`stars.mapEnabled`, `moon.enabled`,
+`moon.autoOrbit`, `snow.enabled`) switch at `t >= 0.5`; the snow amount fades
 continuously so the layer shrinks/expands instead of popping.
 
 ## `WeatherSystem`
@@ -168,9 +177,13 @@ public:
   stops; manual edits in the individual tabs are preserved afterwards. It also
   advances the live moon orbital phase while enabled.
 - `update()` advances an active transition and, while enabled, the live moon
-  orbital phase (real sidereal month scaled by `moonOrbitSpeed`). Snow is
+  orbital phase (real sidereal month scaled by `moon.orbitSpeed`). Snow is
   uploaded as the live `snowSettings()` block; `write()` copies `State::snow`
   into it and sanitises the melt/freeze and slope thresholds.
+- `write()` copies `State::night`, `State::stars` and `State::moon` wholesale,
+  but saves and restores `SkySettings::moon.orbitPhaseDeg` around the copy: the
+  phase is live state advanced by `update()`, never a palette value, so a
+  season/preset/time change cannot reset a running orbit.
 - Water tint/caustic/reflection are multipliers over every layer's authored
   look (captured by `configure()`), so a weather change keeps per-layer
   identities; `onWaterChanged` is called after the write.

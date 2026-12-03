@@ -1,5 +1,7 @@
 #include "ImGuiTheme.hpp"
 
+#include <cstdio>
+
 namespace app {
 namespace {
 
@@ -7,8 +9,50 @@ ImGuiStyle g_classicStyle;
 bool g_classicCaptured = false;
 Settings::UiTheme g_current = Settings::UiTheme::Futuristic;
 
+// Font families. The classic family is the stock ImGui bitmap/vector font.
+// The futuristic family is Rajdhani Medium (body) with SemiBold headings.
+// Font Awesome is merged into each family so ICON_* glyphs survive the switch.
+ImFont* g_classicFont = nullptr;
+ImFont* g_bodyFont = nullptr;
+ImFont* g_headingFont = nullptr;
+
 ImVec4 rgba(float r, float g, float b, float a = 1.0f) {
     return ImVec4(r, g, b, a);
+}
+
+bool fileExists(const char* path) {
+    if (path == nullptr) return false;
+    FILE* f = std::fopen(path, "rb");
+    if (f == nullptr) return false;
+    std::fclose(f);
+    return true;
+}
+
+void mergeIconFont() {
+    static const char* kIconFontPath = "fonts/fa-solid-900.ttf";
+    if (!fileExists(kIconFontPath)) {
+        std::printf("[ImGuiTheme] Icon font not found at %s; using placeholder glyphs\n",
+                    kIconFontPath);
+        return;
+    }
+    ImFontConfig cfg;
+    cfg.MergeMode = true;
+    cfg.PixelSnapH = true;
+    static const ImWchar iconsRanges[] = {0xF000, 0xF8FF, 0};
+    ImGui::GetIO().Fonts->AddFontFromFileTTF(kIconFontPath, 16.0f, &cfg,
+                                             iconsRanges);
+}
+
+ImFont* addRajdhani(const char* path, float size) {
+    if (!fileExists(path)) {
+        std::printf("[ImGuiTheme] Font not found: %s\n", path);
+        return nullptr;
+    }
+    ImFontConfig cfg;
+    cfg.OversampleH = 2;
+    cfg.OversampleV = 2;
+    cfg.PixelSnapH = true;
+    return ImGui::GetIO().Fonts->AddFontFromFileTTF(path, size, &cfg);
 }
 
 void ensureClassicCaptured() {
@@ -110,18 +154,68 @@ void applyFuturistic() {
 
 } // namespace
 
+void loadImGuiThemeFonts() {
+    if (!ImGui::GetCurrentContext()) return;
+    ImGuiIO& io = ImGui::GetIO();
+
+    // Stock ImGui font first: it is the classic family and the fallback for
+    // every missing Rajdhani asset.
+    ImFontConfig classicCfg;
+    classicCfg.SizePixels = 13.0f;
+    g_classicFont = io.Fonts->AddFontDefault(&classicCfg);
+    mergeIconFont();
+
+    // Rajdhani is a narrow technical sans; 16 px matches the stock font's
+    // visual height while staying compact enough for the weather/settings
+    // columns. SemiBold is reserved for boot/section headings.
+    g_bodyFont = addRajdhani("fonts/Rajdhani-Medium.ttf", 16.0f);
+    if (g_bodyFont != nullptr) {
+        mergeIconFont();
+    } else {
+        g_bodyFont = g_classicFont;
+    }
+
+    g_headingFont = addRajdhani("fonts/Rajdhani-SemiBold.ttf", 19.0f);
+    if (g_headingFont == nullptr) {
+        g_headingFont = g_bodyFont;
+    } else {
+        mergeIconFont();
+    }
+
+    io.FontDefault = (g_current == Settings::UiTheme::Futuristic)
+                         ? g_bodyFont
+                         : g_classicFont;
+}
+
 void applyImGuiTheme(Settings::UiTheme theme) {
     if (!ImGui::GetCurrentContext()) return;
     ensureClassicCaptured();
+    ImGuiIO& io = ImGui::GetIO();
     if (theme == Settings::UiTheme::Classic) {
         ImGui::GetStyle() = g_classicStyle;
+        if (g_classicFont != nullptr) io.FontDefault = g_classicFont;
         g_current = theme;
         return;
     }
     applyFuturistic();
+    if (g_bodyFont != nullptr) io.FontDefault = g_bodyFont;
     g_current = Settings::UiTheme::Futuristic;
 }
 
 Settings::UiTheme currentImGuiTheme() { return g_current; }
+
+ImFont* headingFont() {
+    if (g_current == Settings::UiTheme::Classic) {
+        if (g_classicFont != nullptr) return g_classicFont;
+    } else if (g_headingFont != nullptr) {
+        return g_headingFont;
+    } else if (g_bodyFont != nullptr) {
+        return g_bodyFont;
+    }
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (ctx == nullptr) return nullptr;
+    ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+    return (atlas != nullptr && atlas->Fonts.Size > 0) ? atlas->Fonts[0] : nullptr;
+}
 
 } // namespace app

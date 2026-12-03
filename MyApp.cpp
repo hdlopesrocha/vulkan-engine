@@ -1435,46 +1435,46 @@ public:
         if (!sceneRenderer) return;
         SkySettings& s = sceneRenderer->getSkySettings();
         if (const char* env = std::getenv("VULKAN_SKY_MAP"))
-            s.starMapEnabled = env[0] != '0';
+            s.stars.mapEnabled = env[0] != '0';
         if (const char* env = std::getenv("VULKAN_SKY_MAP_INTENSITY"))
-            s.starMapIntensity = std::max(0.0f, static_cast<float>(std::atof(env)));
+            s.stars.mapIntensity = std::max(0.0f, static_cast<float>(std::atof(env)));
         if (const char* env = std::getenv("VULKAN_SKY_MAP_TILT"))
-            s.starMapTiltDeg = static_cast<float>(std::atof(env));
+            s.stars.mapTiltDeg = static_cast<float>(std::atof(env));
         if (const char* env = std::getenv("VULKAN_SKY_MAP_YAW"))
-            s.starMapYawDeg = static_cast<float>(std::atof(env));
+            s.stars.mapYawDeg = static_cast<float>(std::atof(env));
         if (const char* env = std::getenv("VULKAN_MOON")) {
-            float az = s.moonAzimuthDeg, el = s.moonElevationDeg;
+            float az = s.moon.azimuthDeg, el = s.moon.elevationDeg;
             if (std::sscanf(env, "%f,%f", &az, &el) == 2) {
-                s.moonAzimuthDeg = az;
-                s.moonElevationDeg = el;
+                s.moon.azimuthDeg = az;
+                s.moon.elevationDeg = el;
             }
         }
         if (const char* env = std::getenv("VULKAN_MOON_DIAMETER")) {
             // Physical size override: distance = R_moon / sin(diameter/2).
             const float diameterDeg =
                 std::max(0.02f, static_cast<float>(std::atof(env)));
-            s.moonDistanceKm = kMoonRadiusKm /
+            s.moon.distanceKm = kMoonRadiusKm /
                 std::sin(glm::radians(diameterDeg) * 0.5f);
-            s.moonDistanceVariationKm = 0.0f;
+            s.moon.distanceVariationKm = 0.0f;
         }
         if (const char* env = std::getenv("VULKAN_MOON_DISTANCE"))
-            s.moonDistanceKm = std::max(
+            s.moon.distanceKm = std::max(
                 kMoonRadiusKm * 1.01f, static_cast<float>(std::atof(env)));
         if (const char* env = std::getenv("VULKAN_MOON_BRIGHTNESS"))
-            s.moonBrightness = std::max(0.0f, static_cast<float>(std::atof(env)));
+            s.moon.brightness = std::max(0.0f, static_cast<float>(std::atof(env)));
         if (const char* env = std::getenv("VULKAN_MOON_EARTHSHINE"))
-            s.moonEarthshine = std::max(0.0f, static_cast<float>(std::atof(env)));
+            s.moon.earthshine = std::max(0.0f, static_cast<float>(std::atof(env)));
         if (const char* env = std::getenv("VULKAN_MOON_OFF"))
-            if (env[0] != '0') s.moonEnabled = false;
-        std::cout << "[MyApp] sky: starMap=" << (s.starMapEnabled ? 1 : 0)
-                  << " intensity=" << s.starMapIntensity
-                  << " tilt=" << s.starMapTiltDeg
-                  << " yaw=" << s.starMapYawDeg
-                  << " moon=" << (s.moonEnabled ? 1 : 0)
-                  << " az=" << s.moonAzimuthDeg
-                  << " el=" << s.moonElevationDeg
-                  << " distanceKm=" << s.moonDistanceKm
-                  << " brightness=" << s.moonBrightness
+            if (env[0] != '0') s.moon.enabled = false;
+        std::cout << "[MyApp] sky: starMap=" << (s.stars.mapEnabled ? 1 : 0)
+                  << " intensity=" << s.stars.mapIntensity
+                  << " tilt=" << s.stars.mapTiltDeg
+                  << " yaw=" << s.stars.mapYawDeg
+                  << " moon=" << (s.moon.enabled ? 1 : 0)
+                  << " az=" << s.moon.azimuthDeg
+                  << " el=" << s.moon.elevationDeg
+                  << " distanceKm=" << s.moon.distanceKm
+                  << " brightness=" << s.moon.brightness
                   << std::endl;
     }
 
@@ -1513,7 +1513,13 @@ public:
                                     ImGuiCond_Always, ImVec2(0.5f, 0.5f));
             ImGui::SetNextWindowSize(ImVec2(560.0f, 0.0f), ImGuiCond_Always);
             ImGui::Begin("Starting up", nullptr, flags | ImGuiWindowFlags_AlwaysAutoResize);
-            ImGui::TextUnformatted("Vulkan Engine");
+            if (ImFont* heading = app::headingFont()) {
+                ImGui::PushFont(heading, heading->LegacySize);
+                ImGui::TextUnformatted("Vulkan Engine");
+                ImGui::PopFont();
+            } else {
+                ImGui::TextUnformatted("Vulkan Engine");
+            }
             ImGui::Separator();
             ImGui::Text("Stage: %s", setupStepName());
             ImGui::ProgressBar(progress, ImVec2(-1.0f, 0.0f));
@@ -3383,17 +3389,17 @@ public:
                 sky.horizonColor.x, sky.horizonColor.y, sky.horizonColor.z,
                 sky.zenithColor.x, sky.zenithColor.y, sky.zenithColor.z,
                 sky.warmth, sky.exponent, sky.sunFlare,
-                sky.nightHorizon.r, sky.nightHorizon.g, sky.nightHorizon.b,
-                sky.nightZenith.r, sky.nightZenith.g, sky.nightZenith.b,
-                sky.nightIntensity, sky.starIntensity,
-                sky.starMapEnabled ? 1.0f : 0.0f, sky.starMapIntensity,
-                sky.starMapTiltDeg, sky.starMapYawDeg,
-                sky.moonEnabled ? 1.0f : 0.0f, sky.moonAzimuthDeg, sky.moonElevationDeg,
-                sky.moonDistanceKm, sky.moonDistanceVariationKm,
-                sky.moonAutoOrbit ? 1.0f : 0.0f,
-                std::floor(sky.moonOrbitPhaseDeg * 100.0f) * 0.01f,
-                sky.moonOrbitInclinationDeg, sky.moonOrbitSpeed,
-                sky.moonBrightness, sky.moonEarthshine,
+                sky.night.horizon.r, sky.night.horizon.g, sky.night.horizon.b,
+                sky.night.zenith.r, sky.night.zenith.g, sky.night.zenith.b,
+                sky.night.intensity, sky.stars.intensity,
+                sky.stars.mapEnabled ? 1.0f : 0.0f, sky.stars.mapIntensity,
+                sky.stars.mapTiltDeg, sky.stars.mapYawDeg,
+                sky.moon.enabled ? 1.0f : 0.0f, sky.moon.azimuthDeg, sky.moon.elevationDeg,
+                sky.moon.distanceKm, sky.moon.distanceVariationKm,
+                sky.moon.autoOrbit ? 1.0f : 0.0f,
+                std::floor(sky.moon.orbitPhaseDeg * 100.0f) * 0.01f,
+                sky.moon.orbitInclinationDeg, sky.moon.orbitSpeed,
+                sky.moon.brightness, sky.moon.earthshine,
                 skyLightDir.x, skyLightDir.y, skyLightDir.z,
                 light.getColor().r * light.getIntensity(),
                 light.getColor().g * light.getIntensity(),

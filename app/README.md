@@ -14,7 +14,7 @@ job or GPU resource behind a small interface so the frame code only calls
 | `BlenderExportController.hpp/.cpp` | Owns the background Blender export thread, its cooperative cancel flag and the progress/phase/status snapshot polled by the main thread. |
 | `DropletController.hpp/.cpp` | Owns the GPU droplet simulation, its `DropletRenderer` and the per-scene SDF collision region; dispatches physics, draws the ray-marched droplets and throttles stats readback. |
 | `GpuProfiler.hpp/.cpp` | GPU timestamp profiler with one query pool per frame in flight, interval markers and readback into `Times` (depth, sky, solid, vegetation, water, SDF, post, ImGui, CPU update/record). |
-| `ImGuiTheme.hpp/.cpp` | Project editor themes: the default futuristic navy/cyan style and the classic stock ImGui dark style, switchable at runtime. |
+| `ImGuiTheme.hpp/.cpp` | Project editor themes: the default futuristic navy/cyan style with Rajdhani body/heading fonts and the classic stock ImGui dark style/font, switchable at runtime. |
 
 ## Notes
 

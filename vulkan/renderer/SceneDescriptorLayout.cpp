@@ -155,7 +155,7 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
     // binding 29: equirectangular all-sky photograph (Milky Way + real stars)
     // sampled by the sky shaders (shaders/includes/weather/CelestialSphere.glsl).
     // Loaded by SkyRenderer; a 1x1 black fallback keeps the binding valid when
-    // the asset is missing (starMapEnabled then selects the procedural field).
+    // the asset is missing (stars.mapEnabled then selects the procedural field).
     VkDescriptorSetLayoutBinding starMapBinding{};
     starMapBinding.binding = 29;
     starMapBinding.descriptorCount = 1;

@@ -8,7 +8,7 @@ Device bootstrap and frame driver for the engine. `VulkanApp::run()` creates the
 
 | File / folder | Purpose |
 |---|---|
-| `VulkanApp.hpp`, `VulkanApp.cpp` | Application base: instance/device/swapchain, frame loop, command-buffer submission helpers, resource factories, timeline and fence tracking, image-layout tracking, ImGui bootstrap. |
+| `VulkanApp.hpp`, `VulkanApp.cpp` | Application base: instance/device/swapchain, frame loop, command-buffer submission helpers, resource factories, timeline and fence tracking, image-layout tracking, and ImGui bootstrap (including `app::loadImGuiThemeFonts()`). |
 | `VulkanResourceManager.hpp`, `.cpp` | Handle registry keyed by integer handle; tracks images, views, buffers, pipelines, layouts, shader modules, pools, sets, semaphores, fences and command pools, and destroys them in dependency order at shutdown. |
 | `VmaContext.hpp`, `VmaImpl.cpp` | VMA allocator wrapper with dynamically loaded entry points; `VmaImpl.cpp` is the single `VMA_IMPLEMENTATION` translation unit. |
 | `vulkan.hpp` | Common Vulkan/GLFW/GLM include set, zero-to-one depth define, validation-layer toggle (`VK_VALIDATION`, `VULKAN_NO_VALIDATION`), window constants and shared helper includes. |

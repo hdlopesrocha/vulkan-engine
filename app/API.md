@@ -29,11 +29,14 @@ Owns the background Blender export worker and its progress/status snapshot; copy
 
 ### `ImGuiTheme` (`ImGuiTheme.hpp`)
 
-Applies the editor visual style. `Futuristic` is the project default (dark
-navy shell, cyan accents, sharp corners); `Classic` restores the stock ImGui
-dark style captured from `VulkanApp::initImGui`.
-- `void applyImGuiTheme(Settings::UiTheme theme)` — applies the style immediately to the current ImGui context; no-op without a context.
+Applies the editor visual style and font family. `Futuristic` is the project
+default (dark navy shell, cyan accents, sharp corners, Rajdhani Medium body
+with SemiBold headings); `Classic` restores the stock ImGui dark style and font
+captured from `VulkanApp::initImGui`.
+- `void loadImGuiThemeFonts()` — builds the classic and futuristic font families and merges Font Awesome into both; call once while the font atlas is editable.
+- `void applyImGuiTheme(Settings::UiTheme theme)` — applies the style and selects the font family in the current ImGui context; no-op without a context.
 - `Settings::UiTheme currentImGuiTheme()` — the last applied theme.
+- `ImFont* headingFont()` — SemiBold heading face under `Futuristic`, the classic body face under `Classic`; null before `loadImGuiThemeFonts()`.
 
 ### `DropletController` (`DropletController.hpp`)
 

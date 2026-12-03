@@ -18,7 +18,7 @@ edited value changed.
 | `TexturePreview.hpp/.cpp` | Square texture preview with checkerboard background, resolution and format text. |
 | `TexturePreviewTabs.hpp/.cpp` | Albedo/Normal/Bump preview tabs bound to `TextureMixer` and its `MixerParameters`. |
 | `SecondarySdfControls.hpp` | Shared sphere/cone/cylinder geometry and blend controls for the secondary-SDF pattern used by brushes and materials. |
-| `ImGuiHelpers.hpp` | `WindowGuard`, hover tooltips, image-or-placeholder, page-category badge and small label helpers. |
+| `ImGuiHelpers.hpp` | `WindowGuard`, theme-aware `SectionTitle`, hover tooltips, image-or-placeholder, page-category badge and small label helpers. |
 | `QueueNames.hpp` | Canonical display names for the logical GPU queues, shared by the queue widgets. |
 
 ## Notes

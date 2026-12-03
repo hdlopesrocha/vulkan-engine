@@ -605,7 +605,7 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
     // image is loaded and uploaded by SkyRenderer::init (started above and
     // joined before this point), so it is ready to bind. A missing asset is
     // replaced by SkyRenderer's 1x1 black fallback so this binding is always
-    // valid; starMapEnabled then selects the procedural star field.
+    // valid; stars.mapEnabled then selects the procedural star field.
     if (skyRenderer && skyRenderer->getStarMapView() != VK_NULL_HANDLE) {
         addImageWrite(29, skyRenderer->getStarMapSampler(), skyRenderer->getStarMapView(),
                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);

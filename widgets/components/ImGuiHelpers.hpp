@@ -4,9 +4,19 @@
 #include <imgui.h>
 #include <cstdarg>
 
+#include "../../app/ImGuiTheme.hpp"
 #include "../../events/ControllerContext.hpp"
 
 namespace ImGuiHelpers {
+
+// Section heading: SemiBold under the futuristic theme, the stock body font
+// under the classic theme (headingFont() handles both).
+inline void SectionTitle(const char* text) {
+    ImFont* font = app::headingFont();
+    if (font != nullptr) ImGui::PushFont(font, font->LegacySize);
+    ImGui::TextUnformatted(text);
+    if (font != nullptr) ImGui::PopFont();
+}
 
 // RAII guard for ImGui windows. Usage:
 // ImGuiHelpers::WindowGuard g("Title", &isOpen); if (!g.visible()) return;

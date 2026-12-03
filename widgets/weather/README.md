@@ -2,7 +2,7 @@
 
 The single Weather editor window and all weather-specific tab content. The
 window shell only builds the tab bar; `WeatherTabs.*` owns the Weather, Season
-and Snow layouts and wraps the seven shared panels in
+and Snow layouts and wraps the ten shared panels in
 [`components/`](components/README.md) for the remaining tabs.
 
 **API reference:** [API.md](API.md)
@@ -13,7 +13,7 @@ and Snow layouts and wraps the seven shared panels in
 |---|---|
 | `WeatherWidget.hpp/.cpp` | Window shell: owns the shared sub-panels, builds the `weather_ui::Context` and draws the tab bar. |
 | `WeatherTabs.hpp/.cpp` | Tab content: look selection, editable season palette, dynamic-snow editor and the thin wrappers that call each shared panel's `renderContent()`. |
-| `components/` | The seven weather component panels owned by the window: Light, Sky, Clouds, Atmosphere, Water, Wind and Wind Trails. See [components/README.md](components/README.md). |
+| `components/` | The ten weather component panels owned by the window: Light, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind and Wind Trails. See [components/README.md](components/README.md). |
 
 ## Tabs
 
@@ -23,13 +23,19 @@ and Snow layouts and wraps the seven shared panels in
 | Season | `weather_ui::drawSeasonTab` — editable base palette for the active season. |
 | Snow | `weather_ui::drawSnowTab` — dynamic snow temperature/lapse, melt/freeze, slope, SDF height, organic noise, colour/roughness and an altitude preview. |
 | Light | `LightWidget::renderContent()` |
-| Sky | `SkyWidget::renderContent()` |
-| Stars | `SkyWidget::renderStarsContent()` — Milky Way, moon distance/orbit/brightness. |
+| Sky | `SkyWidget::renderContent()` — day gradient only (mode, horizon/zenith, warmth, exponent, sun flare). |
+| Night | `NightWidget::renderContent()` — night horizon/zenith colours and night intensity. |
+| Stars | `StarWidget::renderContent()` — procedural star intensity and the real Milky-Way photo (enable, intensity, galactic tilt, yaw). |
+| Moon | `MoonWidget::renderContent()` — enable, base position, distance/eccentricity, orbit, brightness/earthshine/tint and a live apparent-diameter readout. |
 | Clouds | `CloudWidget::renderContent()` |
 | Atmosphere | `AtmosphereWidget::renderContent()` |
 | Water | `WaterWidget::renderContent()` |
 | Wind | `WindWidget::renderContent()` |
 | Wind Trails | `WindParticlesWidget::renderContent()` — trail presentation from `Settings::windParticles` plus the shared wind field. |
+
+The three celestial tabs edit the matching `NightSettings`, `StarSettings` and
+`MoonSettings` blocks nested in `SkySettings` (`sky.night`, `sky.stars`,
+`sky.moon`), so the weather system can blend each group independently.
 
 Season and Snow edits call `WeatherSystem::notifySeasonEdited()` while Live
 Preview is on; otherwise they wait for Apply Now.

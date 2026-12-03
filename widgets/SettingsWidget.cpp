@@ -48,7 +48,7 @@ void SettingsWidget::render() {
 
     // 0: Rendering (core toggles — most used)
     sections.emplace_back([this]() {
-        ImGui::Text("Rendering");
+        ImGuiHelpers::SectionTitle("Rendering");
         ImGuiComponents::ColSeparator();
         ImGui::Checkbox("Render Solid", &settings.renderSolid);
         ImGuiComponents::TooltipOnHover("Toggle rendering of the main solid scene (terrain/meshes)");
@@ -141,7 +141,7 @@ void SettingsWidget::render() {
 
     // 4: Display & Performance (merged: presentation controls in one place)
     sections.emplace_back([this]() {
-        ImGui::Text("Display & Performance");
+        ImGuiHelpers::SectionTitle("Display & Performance");
         ImGuiComponents::ColSeparator();
         if (ImGui::Button("Reset to Defaults")) {
             resetToDefaults();
@@ -150,7 +150,7 @@ void SettingsWidget::render() {
 
     // 5: Lighting & Shadows (direct shadow + the global secondary-ray gates)
     sections.emplace_back([this]() {
-        ImGui::Text("Lighting & Shadows");
+        ImGuiHelpers::SectionTitle("Lighting & Shadows");
         ImGuiComponents::ColSeparator();
         // Applied by MyApp on the next frame (start/stop the server there).
         ImGuiComponents::CheckboxField("Serve This Scene", &settings.serveScene,
@@ -236,7 +236,7 @@ void SettingsWidget::render() {
 
     // 6: Camera
     sections.emplace_back([this]() {
-        ImGui::Text("Camera");
+        ImGuiHelpers::SectionTitle("Camera");
         ImGuiComponents::ColSeparator();
         ImGuiComponents::FieldLabel("Near Plane", "Near clip plane distance (affects depth precision)");
         ImGui::SetNextItemWidth(kSettingsColWidth);
@@ -274,7 +274,7 @@ void SettingsWidget::render() {
 
     // 7: Vegetation Impostors
     sections.emplace_back([this]() {
-        ImGui::Text("Vegetation Impostors");
+        ImGuiHelpers::SectionTitle("Vegetation Impostors");
         ImGuiComponents::ColSeparator();
         ImGuiComponents::FieldLabel("Impostor Distance", "Beyond this distance vegetation (and SDF grass in Grass Raycast mode) is replaced by pre-captured impostors.\nSet to 0 to disable impostor rendering.");
         ImGui::SetNextItemWidth(kSettingsColWidth);
@@ -285,7 +285,7 @@ void SettingsWidget::render() {
 
     // 8: Level of Detail
     sections.emplace_back([this]() {
-        ImGui::Text("Level of Detail");
+        ImGuiHelpers::SectionTitle("Level of Detail");
         ImGuiComponents::ColSeparator();
         ImGuiComponents::FieldLabel("LoD Distance Bias",
             "Scales the distance at which each coarser LoD level takes over "
@@ -318,7 +318,7 @@ void SettingsWidget::render() {
 
     // 9: Tessellation
     sections.emplace_back([this]() {
-        ImGui::Text("Tessellation");
+        ImGuiHelpers::SectionTitle("Tessellation");
         ImGuiComponents::ColSeparator();
         ImGui::Checkbox("Enable Tessellation", &settings.tessellationEnabled);
         ImGuiComponents::TooltipOnHover("Global toggle: when disabled, tessellation and displacement are skipped");
@@ -336,7 +336,7 @@ void SettingsWidget::render() {
 
     // 10: Triplanar Mapping
     sections.emplace_back([this]() {
-        ImGui::Text("Triplanar Mapping");
+        ImGuiHelpers::SectionTitle("Triplanar Mapping");
         ImGuiComponents::ColSeparator();
         ImGuiComponents::FieldLabel("Triplanar Threshold", "? (dead-zone before blending)");
         ImGui::SetNextItemWidth(kSettingsColWidth);
@@ -350,7 +350,7 @@ void SettingsWidget::render() {
 
     // 11: Debug Visualisation (advanced — last)
     sections.emplace_back([this]() {
-        ImGui::Text("Debug Visualisation");
+        ImGuiHelpers::SectionTitle("Debug Visualisation");
         ImGuiComponents::ColSeparator();
         // Canonical IDs/names live in vulkan/includes/debug/DebugModes.hpp; the
         // shaders mirror them in includes/DebugModes.glsl. Both surfaces
@@ -387,7 +387,7 @@ void SettingsWidget::render() {
 
     // 10: Tree forests
     sections.emplace_back([this]() {
-        ImGui::Text("Trees");
+        ImGuiHelpers::SectionTitle("Trees");
         ImGuiComponents::ColSeparator();
         ImGui::Checkbox("Cork Oak forests", &settings.corkTreesEnabled);
         ImGuiComponents::TooltipOnHover(
@@ -408,7 +408,7 @@ void SettingsWidget::render() {
 
     // 11: Atmosphere & Sky
     sections.emplace_back([this]() {
-        ImGui::Text("Atmosphere & Sky");
+        ImGuiHelpers::SectionTitle("Atmosphere & Sky");
         ImGuiComponents::ColSeparator();
         if (atmosphere) {
             ImGui::Checkbox("Atmosphere", &atmosphere->enabled);
@@ -430,12 +430,12 @@ void SettingsWidget::render() {
             ImGui::Checkbox("High clouds", &clouds->highEnabled);
         }
         if (sky) {
-            ImGui::Checkbox("Moon", &sky->moonEnabled);
+            ImGui::Checkbox("Moon", &sky->moon.enabled);
             ImGuiComponents::TooltipOnHover(
                 "Show/hide the lit moon sphere. Its phase follows the current\n"
                 "sun direction and its colour is attenuated through the\n"
                 "atmosphere.");
-            ImGui::Checkbox("Milky Way", &sky->starMapEnabled);
+            ImGui::Checkbox("Milky Way", &sky->stars.mapEnabled);
             ImGuiComponents::TooltipOnHover(
                 "Show/hide the photographic all-sky Milky Way texture. Off\n"
                 "leaves the procedural star lattice.");
@@ -444,7 +444,7 @@ void SettingsWidget::render() {
 
     // 12: Editor appearance
     sections.emplace_back([this]() {
-        ImGui::Text("Editor Appearance");
+        ImGuiHelpers::SectionTitle("Editor Appearance");
         ImGuiComponents::ColSeparator();
         const char* themes[] = { "Classic", "Futuristic" };
         int theme = static_cast<int>(settings.uiTheme);

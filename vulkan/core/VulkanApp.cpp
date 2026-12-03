@@ -1,4 +1,5 @@
 #include "PipelineCompileLock.hpp"
+#include "../../app/ImGuiTheme.hpp"
 #include "../resources/Buffer.hpp"
 #include "VulkanApp.hpp"
 #include "../renderer/RendererUtils.hpp"
@@ -699,28 +700,10 @@ void VulkanApp::initImGui() {
     ImGuiIO& io = ImGui::GetIO(); (void)io;
     ImGui::StyleColorsDark();
 
-    // Ensure a default font is present, then merge an icon font (FontAwesome) into it.
-    // Place a TTF at fonts/fa-solid-900.ttf (free subset) if you want icons.
-    {
-        ImFontConfig defaultCfg;
-        defaultCfg.SizePixels = 13.0f;
-        io.Fonts->AddFontDefault(&defaultCfg);
-    }
-    {
-        ImFontConfig fontCfg;
-        fontCfg.MergeMode = true;
-        fontCfg.PixelSnapH = true;
-        static const ImWchar icons_ranges[] = { 0xF000, 0xF8FF, 0 };
-        const char* iconFontPath = "fonts/fa-solid-900.ttf";
-        FILE* f = fopen(iconFontPath, "rb");
-        if (f) {
-            fclose(f);
-            io.Fonts->AddFontFromFileTTF(iconFontPath, 16.0f, &fontCfg, icons_ranges);
-            printf("[ImGui] Merged icon font: %s\n", iconFontPath);
-        } else {
-            printf("[ImGui] Icon font not found at %s; using placeholder glyphs\n", iconFontPath);
-        }
-    }
+    // Theme fonts: the stock ImGui family for Classic and Rajdhani for the
+    // default Futuristic theme. Font Awesome is merged into every family so
+    // the radial menu and widget icons survive a live theme switch.
+    app::loadImGuiThemeFonts();
 
     ImGui_ImplGlfw_InitForVulkan(window, true);
 

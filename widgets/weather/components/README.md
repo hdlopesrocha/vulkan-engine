@@ -1,6 +1,6 @@
 # `widgets/weather/components/`
 
-The seven environment panels composed by the Weather window
+The ten environment panels composed by the Weather window
 ([`../WeatherWidget`](../README.md)). Each one is a full `Widget` subclass with
 its own standalone `render()` window for compatibility, plus the
 `renderContent()` entry point the Weather tabs call: the tab shell owns the
@@ -11,7 +11,9 @@ The panels never own the state they edit. They borrow the live `Light`, the
 [`weather/`](../../../weather/README.md)), the `WaterRenderer` plus its
 `std::vector<WaterSettings>`, and the `VegetationRenderer` that owns the shared
 wind field, with `Settings` supplying the wind-trail presentation and raymarch
-options.
+options. The celestial panels bind the `NightSettings`, `StarSettings` and
+`MoonSettings` blocks nested in `SkySettings` (`sky.night`, `sky.stars`,
+`sky.moon`).
 
 **API reference:** [API.md](API.md)
 
@@ -20,7 +22,10 @@ options.
 | File | Purpose |
 |---|---|
 | `LightWidget.hpp/.cpp` | Sun azimuth/elevation, direction, colour and intensity; refreshes its cached values from the live `Light` every frame. |
-| `SkyWidget.hpp/.cpp` | Day/night gradient, warmth/exponent, sun flare and star intensity (`renderContent()`), plus the celestial star map and moon controls (`renderStarsContent()`). |
+| `SkyWidget.hpp/.cpp` | Day sky gradient: mode, horizon/zenith colours, warmth, exponent and sun flare (`renderContent()`). |
+| `NightWidget.hpp/.cpp` | Night dome: horizon/zenith colours and intensity (`renderContent()`). Sun direction stays on the Light tab. |
+| `StarWidget.hpp/.cpp` | Procedural star intensity plus the real Milky-Way photo (enable, map intensity, galactic tilt, map yaw); notes the `textures/sky/milkyway.jpg` requirement. |
+| `MoonWidget.hpp/.cpp` | Moon enable, base azimuth/elevation, real distance and eccentricity, orbit phase/speed/inclination, brightness, earthshine and tint, with a live apparent-diameter readout. |
 | `CloudWidget.hpp/.cpp` | Three altitude cloud tiers, global wind response, detail, density/shadow strength, cloud tint and lighting. |
 | `AtmosphereWidget.hpp/.cpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier and volumetric budget. |
 | `WaterWidget.hpp/.cpp` | `WaterRenderer` global controls and the authored per-layer `WaterSettings` vector; re-uploads the edited layer. |
@@ -29,8 +34,8 @@ options.
 
 ## Tabs
 
-`WeatherWidget` maps one tab to each panel: Light, Sky, Stars, Clouds,
-Atmosphere, Water, Wind and Wind Trails. See
+`WeatherWidget` maps one tab to each panel: Light, Sky, Night, Stars, Moon,
+Clouds, Atmosphere, Water, Wind and Wind Trails. See
 [`../README.md`](../README.md) for the full tab table.
 
 ## Related documentation

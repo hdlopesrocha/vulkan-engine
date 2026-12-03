@@ -5,6 +5,9 @@
 namespace weather { class WeatherSystem; }
 class LightWidget;
 class SkyWidget;
+class NightWidget;
+class StarWidget;
+class MoonWidget;
 class CloudWidget;
 class AtmosphereWidget;
 class WaterWidget;
@@ -17,6 +20,9 @@ struct Context {
     weather::WeatherSystem& weather;
     LightWidget& light;
     SkyWidget& sky;
+    NightWidget& night;
+    StarWidget& stars;
+    MoonWidget& moon;
     CloudWidget& clouds;
     AtmosphereWidget& atmosphere;
     WaterWidget& water;
@@ -32,7 +38,9 @@ void drawSnowTab(Context& ctx);
 // Thin tab wrappers around the shared panels.
 void drawLightTab(Context& ctx);
 void drawSkyTab(Context& ctx);
-void drawStarsTab(Context& ctx);
+void drawNightTab(Context& ctx);
+void drawStarTab(Context& ctx);
+void drawMoonTab(Context& ctx);
 void drawCloudsTab(Context& ctx);
 void drawAtmosphereTab(Context& ctx);
 void drawWaterTab(Context& ctx);

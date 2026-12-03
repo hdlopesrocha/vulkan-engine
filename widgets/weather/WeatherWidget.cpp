@@ -2,6 +2,9 @@
 
 #include "components/LightWidget.hpp"
 #include "components/SkyWidget.hpp"
+#include "components/NightWidget.hpp"
+#include "components/StarWidget.hpp"
+#include "components/MoonWidget.hpp"
 #include "components/CloudWidget.hpp"
 #include "components/AtmosphereWidget.hpp"
 #include "components/WaterWidget.hpp"
@@ -22,6 +25,9 @@ WeatherWidget::WeatherWidget(weather::WeatherSystem& weatherSystem,
     : Widget("Weather", u8"\uf185"), weather(weatherSystem) {
     lightWidget = std::make_unique<LightWidget>(&light);
     skyWidget = std::make_unique<SkyWidget>(sky);
+    nightWidget = std::make_unique<NightWidget>(sky.night);
+    starWidget = std::make_unique<StarWidget>(sky.stars);
+    moonWidget = std::make_unique<MoonWidget>(sky.moon);
     cloudWidget = std::make_unique<CloudWidget>(clouds);
     atmosphereWidget = std::make_unique<AtmosphereWidget>(atmosphere);
     waterWidget = std::make_unique<WaterWidget>(waterRenderer, waterParams);
@@ -38,6 +44,7 @@ void WeatherWidget::render() {
     if (!wg.visible()) return;
 
     weather_ui::Context ctx{weather,      *lightWidget,         *skyWidget,
+                            *nightWidget, *starWidget,        *moonWidget,
                             *cloudWidget, *atmosphereWidget,   *waterWidget,
                             *windWidget,  *windParticlesWidget, livePreview};
 
@@ -62,8 +69,16 @@ void WeatherWidget::render() {
             weather_ui::drawSkyTab(ctx);
             ImGui::EndTabItem();
         }
+        if (ImGui::BeginTabItem("Night")) {
+            weather_ui::drawNightTab(ctx);
+            ImGui::EndTabItem();
+        }
         if (ImGui::BeginTabItem("Stars")) {
-            weather_ui::drawStarsTab(ctx);
+            weather_ui::drawStarTab(ctx);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Moon")) {
+            weather_ui::drawMoonTab(ctx);
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Clouds")) {

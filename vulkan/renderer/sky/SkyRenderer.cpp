@@ -219,7 +219,7 @@ void SkyRenderer::loadStarMap(VulkanApp* app) {
     stbi_uc* loaded = stbi_load("textures/sky/milkyway.jpg", &width, &height, &channels, STBI_rgb_alpha);
     const bool fallback = (loaded == nullptr || width <= 0 || height <= 0);
     // A 1x1 black image keeps the binding valid even when the photo is missing:
-    // the shader's starMapEnabled flag selects the procedural star field, but
+    // the shader's star-map flag selects the procedural star field, but
     // the descriptor itself must always be bound (statically used sampler).
     stbi_uc blackPixel[4] = { 0u, 0u, 0u, 255u };
     stbi_uc* pixels = fallback ? blackPixel : loaded;

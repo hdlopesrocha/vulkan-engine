@@ -3,6 +3,9 @@
 #include "../../weather/WeatherSystem.hpp"
 #include "components/LightWidget.hpp"
 #include "components/SkyWidget.hpp"
+#include "components/NightWidget.hpp"
+#include "components/StarWidget.hpp"
+#include "components/MoonWidget.hpp"
 #include "components/CloudWidget.hpp"
 #include "components/AtmosphereWidget.hpp"
 #include "components/WaterWidget.hpp"
@@ -34,11 +37,11 @@ bool ToggleButton(const char* label, bool active) {
     return pressed;
 }
 
-float apparentMoonDiameterDeg(const SkySettings& sky) {
-    const float phase = glm::radians(sky.moonOrbitPhaseDeg);
+float apparentMoonDiameterDeg(const MoonSettings& moon) {
+    const float phase = glm::radians(moon.orbitPhaseDeg);
     const float minDistance = kMoonRadiusKm * 1.01f;
-    const float meanDistance = std::max(sky.moonDistanceKm, minDistance);
-    const float variation = std::max(sky.moonDistanceVariationKm, 0.0f);
+    const float meanDistance = std::max(moon.distanceKm, minDistance);
+    const float variation = std::max(moon.distanceVariationKm, 0.0f);
     const float distance = std::max(meanDistance - variation * std::cos(phase),
                                     minDistance);
     return glm::degrees(2.0f * std::asin(kMoonRadiusKm / distance));
@@ -134,14 +137,20 @@ void drawWeatherTab(Context& ctx) {
                 target.snow.enabled ? "on" : "off", target.snow.amount,
                 target.snow.temperatureC, target.snow.maxHeight,
                 target.snow.temperatureJitterC);
+    ImGui::Text("Night: intensity %.2f, horizon (%.2f, %.2f, %.2f)",
+                target.night.intensity, target.night.horizon.r,
+                target.night.horizon.g, target.night.horizon.b);
+    ImGui::Text("Stars: intensity %.2f, real map %s (%.2fx)",
+                target.stars.intensity, target.stars.mapEnabled ? "on" : "off",
+                target.stars.mapIntensity);
     ImGui::Text("Moon: %.0f km, %.3f° apparent diameter, orbit %s",
-                target.moonDistanceKm,
-                apparentMoonDiameterDeg(ctx.sky.getSettings()),
-                target.moonAutoOrbit ? "on" : "off");
+                target.moon.distanceKm,
+                apparentMoonDiameterDeg(ctx.moon.settings()),
+                target.moon.autoOrbit ? "on" : "off");
     ImGui::TextDisabled(
         "Season owns the colour identity; Time of Day positions/tints the sun; "
         "Weather modulates cloud/fog/wind/snow. Edit the bases in the Season "
-        "and Snow tabs.");
+        "and Snow tabs, the night/stars/moon in their own tabs.");
 }
 
 void drawSeasonTab(Context& ctx) {
@@ -189,7 +198,7 @@ void drawSeasonTab(Context& ctx) {
 
     // 0: Sun
     sections.emplace_back([&]() {
-        ImGui::Text("Sun");
+        ImGuiHelpers::SectionTitle("Sun");
         ImGuiComponents::ColSeparator();
         colorField("Sun Color", s.sunColor,
                    "Base direct-light colour. Time of Day tints this warm at\n"
@@ -202,7 +211,7 @@ void drawSeasonTab(Context& ctx) {
 
     // 1: Day sky
     sections.emplace_back([&]() {
-        ImGui::Text("Day Sky");
+        ImGuiHelpers::SectionTitle("Day Sky");
         ImGuiComponents::ColSeparator();
         colorField("Horizon", s.skyHorizon,
                    "Day gradient at the horizon (the haze band).");
@@ -218,64 +227,64 @@ void drawSeasonTab(Context& ctx) {
 
     // 2: Night sky
     sections.emplace_back([&]() {
-        ImGui::Text("Night Sky");
+        ImGuiHelpers::SectionTitle("Night Sky");
         ImGuiComponents::ColSeparator();
-        colorField("Night Horizon", s.nightHorizon);
-        colorField("Night Zenith", s.nightZenith);
-        floatField("Night Intensity", &s.nightIntensity, 0.0f, 1.0f, "%.2f");
-        floatField("Star Intensity", &s.starIntensity, 0.0f, 2.0f, "%.2f",
+        colorField("Night Horizon", s.night.horizon);
+        colorField("Night Zenith", s.night.zenith);
+        floatField("Night Intensity", &s.night.intensity, 0.0f, 1.0f, "%.2f");
+        floatField("Star Intensity", &s.stars.intensity, 0.0f, 2.0f, "%.2f",
                    "Procedural star field, also gated by the day factor.");
     });
 
     // 3: Milky Way
     sections.emplace_back([&]() {
-        ImGui::Text("Milky Way");
+        ImGuiHelpers::SectionTitle("Milky Way");
         ImGuiComponents::ColSeparator();
-        boolField("Star Map", &s.starMapEnabled,
+        boolField("Star Map", &s.stars.mapEnabled,
                   "Use the real equirectangular all-sky photo instead of the\n"
                   "procedural star lattice.");
-        floatField("Star Map Intensity", &s.starMapIntensity, 0.0f, 4.0f, "%.2f",
+        floatField("Star Map Intensity", &s.stars.mapIntensity, 0.0f, 4.0f, "%.2f",
                    "Radiance multiplier on the photo.");
-        floatField("Galactic Tilt", &s.starMapTiltDeg, -90.0f, 90.0f, "%.1f deg",
+        floatField("Galactic Tilt", &s.stars.mapTiltDeg, -90.0f, 90.0f, "%.1f deg",
                    "Inclination of the galactic plane (real mid-latitude: 62.6°).");
-        floatField("Star Map Yaw", &s.starMapYawDeg, 0.0f, 360.0f, "%.1f deg",
+        floatField("Star Map Yaw", &s.stars.mapYawDeg, 0.0f, 360.0f, "%.1f deg",
                    "Spin of the celestial sphere around the zenith.");
     });
 
     // 4: Moon
     sections.emplace_back([&]() {
-        ImGui::Text("Moon");
+        ImGuiHelpers::SectionTitle("Moon");
         ImGuiComponents::ColSeparator();
-        boolField("Moon Enabled", &s.moonEnabled);
-        floatField("Moon Azimuth", &s.moonAzimuthDeg, 0.0f, 360.0f, "%.1f deg",
+        boolField("Moon Enabled", &s.moon.enabled);
+        floatField("Moon Azimuth", &s.moon.azimuthDeg, 0.0f, 360.0f, "%.1f deg",
                    "Base position. The live orbit phase is added on top.");
-        floatField("Moon Elevation", &s.moonElevationDeg, -10.0f, 90.0f, "%.1f deg",
+        floatField("Moon Elevation", &s.moon.elevationDeg, -10.0f, 90.0f, "%.1f deg",
                    "Base position; the orbit inclination wobbles it.");
-        floatField("Distance", &s.moonDistanceKm, 350000.0f, 450000.0f, "%.0f km",
+        floatField("Distance", &s.moon.distanceKm, 350000.0f, 450000.0f, "%.0f km",
                    "Real mean distance 384400 km -> ~0.52° apparent diameter.\n"
                    "Apparent size is derived from the lunar radius / distance.");
-        floatField("Distance Variation", &s.moonDistanceVariationKm, 0.0f,
+        floatField("Distance Variation", &s.moon.distanceVariationKm, 0.0f,
                    30000.0f, "%.0f km",
                    "Orbital eccentricity: the moon is larger at perigee.\n"
                    "Real perigee/apogee span is ~42000 km.");
-        boolField("Auto Orbit", &s.moonAutoOrbit,
+        boolField("Auto Orbit", &s.moon.autoOrbit,
                   "Advance the live orbital phase with the real sidereal month\n"
-                  "(scaled by Orbit Speed). The phase itself is in the Stars tab.");
-        floatField("Orbit Speed", &s.moonOrbitSpeed, 0.0f, 1000.0f, "%.2fx",
+                  "(scaled by Orbit Speed). The phase itself is on the Moon tab.");
+        floatField("Orbit Speed", &s.moon.orbitSpeed, 0.0f, 1000.0f, "%.2fx",
                    "Time multiplier on the 27.32-day sidereal month.\n"
                    "1 = real time; raise it to watch the moon move.");
-        floatField("Orbit Inclination", &s.moonOrbitInclinationDeg, 0.0f, 20.0f,
+        floatField("Orbit Inclination", &s.moon.orbitInclinationDeg, 0.0f, 20.0f,
                    "%.2f deg",
                    "Vertical wobble of the orbit; the real lunar inclination is 5.145°.");
-        floatField("Moon Brightness", &s.moonBrightness, 0.0f, 4.0f, "%.2f");
-        floatField("Moon Earthshine", &s.moonEarthshine, 0.0f, 0.2f, "%.3f");
-        colorField("Moon Tint", s.moonTint,
+        floatField("Moon Brightness", &s.moon.brightness, 0.0f, 4.0f, "%.2f");
+        floatField("Moon Earthshine", &s.moon.earthshine, 0.0f, 0.2f, "%.3f");
+        colorField("Moon Tint", s.moon.tint,
                    "Surface albedo tint of the lit lunar disc.");
     });
 
     // 5: Clouds
     sections.emplace_back([&]() {
-        ImGui::Text("Clouds");
+        ImGuiHelpers::SectionTitle("Clouds");
         ImGuiComponents::ColSeparator();
         colorField("Cloud Tint", s.cloudTint,
                    "Final cloud radiance multiplier: warm white, storm grey or\n"
@@ -296,7 +305,7 @@ void drawSeasonTab(Context& ctx) {
 
     // 6: Fog / scattering
     sections.emplace_back([&]() {
-        ImGui::Text("Fog & Scattering");
+        ImGuiHelpers::SectionTitle("Fog & Scattering");
         ImGuiComponents::ColSeparator();
         colorField("Fog Color", s.fogColor,
                    "Ambient fog tint; keep it near the horizon colour.");
@@ -321,7 +330,7 @@ void drawSeasonTab(Context& ctx) {
 
     // 7: Water
     sections.emplace_back([&]() {
-        ImGui::Text("Water");
+        ImGuiHelpers::SectionTitle("Water");
         ImGuiComponents::ColSeparator();
         edited |= ImGuiComponents::SliderFloat3Field("Water Tint", &s.waterTint.x,
             0.0f, 2.0f, "%.2f",
@@ -338,7 +347,7 @@ void drawSeasonTab(Context& ctx) {
 
     // 8: Wind
     sections.emplace_back([&]() {
-        ImGui::Text("Wind");
+        ImGuiHelpers::SectionTitle("Wind");
         ImGuiComponents::ColSeparator();
         floatField("Peak Speed", &s.windAmplitude, 0.0f, 50.0f, "%.1f m/s",
                    "Peak speed of the shared fBm field (vegetation/clouds/water).");
@@ -350,7 +359,7 @@ void drawSeasonTab(Context& ctx) {
 
     // 9: Foliage
     sections.emplace_back([&]() {
-        ImGui::Text("Foliage");
+        ImGuiHelpers::SectionTitle("Foliage");
         ImGuiComponents::ColSeparator();
         colorField("Foliage Tint", s.foliageTint,
                    "Season colour for grass blades, grass-kind materials and\n"
@@ -418,7 +427,7 @@ void drawSnowTab(Context& ctx) {
 
     // 0: Coverage / temperature
     sections.emplace_back([&]() {
-        ImGui::Text("Coverage & Temperature");
+        ImGuiHelpers::SectionTitle("Coverage & Temperature");
         ImGuiComponents::ColSeparator();
         boolField("Snow Enabled", &snow.enabled,
                   "Master gate for the dynamic snow field.");
@@ -441,7 +450,7 @@ void drawSnowTab(Context& ctx) {
 
     // 1: Shape / slope / SDF height
     sections.emplace_back([&]() {
-        ImGui::Text("Shape & SDF Height");
+        ImGuiHelpers::SectionTitle("Shape & SDF Height");
         ImGuiComponents::ColSeparator();
         floatField("Max Height", &snow.maxHeight, 0.0f, 10.0f, "%.2f m",
                    "Maximum outward SDF offset of the snow surface.");
@@ -460,7 +469,7 @@ void drawSnowTab(Context& ctx) {
 
     // 2: Appearance
     sections.emplace_back([&]() {
-        ImGui::Text("Appearance");
+        ImGuiHelpers::SectionTitle("Appearance");
         ImGuiComponents::ColSeparator();
         edited |= ImGuiComponents::ColorEdit3Field(
             "Snow Color", &snow.color.x,
@@ -473,7 +482,7 @@ void drawSnowTab(Context& ctx) {
 
     // 3: Live preview at altitude
     sections.emplace_back([&]() {
-        ImGui::Text("Altitude Preview");
+        ImGuiHelpers::SectionTitle("Altitude Preview");
         ImGuiComponents::ColSeparator();
         ImGui::TextDisabled("Temperature at this altitude:");
         const float altitudes[4] = {0.0f, 1000.0f, 2000.0f, 3000.0f};
@@ -497,7 +506,9 @@ void drawSnowTab(Context& ctx) {
 
 void drawLightTab(Context& ctx) { ctx.light.renderContent(); }
 void drawSkyTab(Context& ctx) { ctx.sky.renderContent(); }
-void drawStarsTab(Context& ctx) { ctx.sky.renderStarsContent(); }
+void drawNightTab(Context& ctx) { ctx.night.renderContent(); }
+void drawStarTab(Context& ctx) { ctx.stars.renderContent(); }
+void drawMoonTab(Context& ctx) { ctx.moon.renderContent(); }
 void drawCloudsTab(Context& ctx) { ctx.clouds.renderContent(); }
 void drawAtmosphereTab(Context& ctx) { ctx.atmosphere.renderContent(); }
 void drawWaterTab(Context& ctx) { ctx.water.renderContent(); }

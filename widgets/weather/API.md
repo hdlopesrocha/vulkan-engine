@@ -14,6 +14,9 @@ struct Context {
     weather::WeatherSystem& weather;
     LightWidget& light;
     SkyWidget& sky;
+    NightWidget& night;
+    StarWidget& stars;
+    MoonWidget& moon;
     CloudWidget& clouds;
     AtmosphereWidget& atmosphere;
     WaterWidget& water;
@@ -23,8 +26,10 @@ struct Context {
 };
 ```
 
-Borrowed references assembled by `WeatherWidget::render()`. `livePreview`
-controls whether Season/Snow edits call `notifySeasonEdited()` immediately.
+Borrowed references assembled by `WeatherWidget::render()`. `sky` is the day
+gradient editor; `night`, `stars` and `moon` bind `sky.night`, `sky.stars` and
+`sky.moon` respectively. `livePreview` controls whether Season/Snow edits call
+`notifySeasonEdited()` immediately.
 
 ## Classes
 
@@ -32,9 +37,9 @@ controls whether Season/Snow edits call `notifySeasonEdited()` immediately.
 
 Single weather editor window.
 
-- `WeatherWidget(weather::WeatherSystem& weather, Light& light, SkySettings& sky, CloudSettings& clouds, AtmosphereSettings& atmosphere, WaterRenderer* waterRenderer, std::vector<WaterSettings>* waterParams, VegetationRenderer* vegetationRenderer, Settings* settings)` — binds the system and live blocks; constructs the shared sub-panels, including `WindParticlesWidget(settings, vegetationRenderer)`.
+- `WeatherWidget(weather::WeatherSystem& weather, Light& light, SkySettings& sky, CloudSettings& clouds, AtmosphereSettings& atmosphere, WaterRenderer* waterRenderer, std::vector<WaterSettings>* waterParams, VegetationRenderer* vegetationRenderer, Settings* settings)` — binds the system and live blocks; constructs the shared sub-panels, including `NightWidget(sky.night)`, `StarWidget(sky.stars)`, `MoonWidget(sky.moon)` and `WindParticlesWidget(settings, vegetationRenderer)`.
 - `~WeatherWidget() override` — destroys the composed sub-panels.
-- `void render() override` — draws the Weather, Season, Snow, Light, Sky, Stars, Clouds, Atmosphere, Water, Wind and Wind Trails tabs.
+- `void render() override` — draws the Weather, Season, Snow, Light, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind and Wind Trails tabs.
 
 ## Free functions
 
@@ -44,7 +49,9 @@ void weather_ui::drawSeasonTab(Context&);
 void weather_ui::drawSnowTab(Context&);
 void weather_ui::drawLightTab(Context&);
 void weather_ui::drawSkyTab(Context&);
-void weather_ui::drawStarsTab(Context&);
+void weather_ui::drawNightTab(Context&);
+void weather_ui::drawStarTab(Context&);
+void weather_ui::drawMoonTab(Context&);
 void weather_ui::drawCloudsTab(Context&);
 void weather_ui::drawAtmosphereTab(Context&);
 void weather_ui::drawWaterTab(Context&);
@@ -52,15 +59,20 @@ void weather_ui::drawWindTab(Context&);
 void weather_ui::drawWindParticlesTab(Context&);
 ```
 
-`drawLightTab`/`drawSkyTab`/`drawStarsTab`/`drawCloudsTab`/`drawAtmosphereTab`/
-`drawWaterTab`/`drawWindTab`/`drawWindParticlesTab` call the matching shared
-panel's `renderContent()` entry point in [`components/`](components/API.md).
-`drawSnowTab` edits `WeatherSystem::activeSeasonState().snow`
-(Dynamic snow, temperature/lapse, slope, SDF height, colour/roughness).
+`drawLightTab`/`drawSkyTab`/`drawNightTab`/`drawStarTab`/`drawMoonTab`/
+`drawCloudsTab`/`drawAtmosphereTab`/`drawWaterTab`/`drawWindTab`/
+`drawWindParticlesTab` call the matching shared panel's `renderContent()`
+entry point in [`components/`](components/API.md).
+
+`drawWeatherTab` shows the computed target's `night`, `stars` and `moon`
+groups and derives the apparent moon diameter from the live
+`ctx.moon.settings()` (phase-eccentricity distance). `drawSnowTab` edits
+`WeatherSystem::activeSeasonState().snow` (dynamic snow,
+temperature/lapse, slope, SDF height, colour/roughness).
 
 ## Contracts
 
-- The window owns the seven `components/` sub-panel objects; it never owns the
+- The window owns the ten `components/` sub-panel objects; it never owns the
   settings they edit.
 - Season/Snow edits are applied through the weather system (live or Apply Now)
   so transitions and the snow UBO stay consistent.

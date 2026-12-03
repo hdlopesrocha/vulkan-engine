@@ -9,6 +9,9 @@
 
 class LightWidget;
 class SkyWidget;
+class NightWidget;
+class StarWidget;
+class MoonWidget;
 class CloudWidget;
 class AtmosphereWidget;
 class WaterWidget;
@@ -19,11 +22,11 @@ class VegetationRenderer;
 class Settings;
 
 // Single weather editor: one window with tabs for the look presets/season,
-// the light, sky, stars (Milky Way + moon), clouds, atmosphere, water, wind,
-// wind trails and snow. Tab content lives in WeatherTabs.cpp; the shared
-// Light/Sky/Clouds/Atmosphere/Water/Wind/WindParticles components
-// (weather/components/) are composed here so their standalone windows never
-// need to be registered.
+// the light, the day sky, the night dome, stars, moon, clouds, atmosphere,
+// water, wind, wind trails and snow. Tab content lives in WeatherTabs.cpp; the
+// shared Light/Sky/Night/Stars/Moon/Clouds/Atmosphere/Water/Wind/WindParticles
+// components (weather/components/) are composed here so their standalone
+// windows never need to be registered.
 class WeatherWidget : public Widget {
 public:
     WeatherWidget(weather::WeatherSystem& weather,
@@ -44,6 +47,9 @@ private:
 
     std::unique_ptr<LightWidget> lightWidget;
     std::unique_ptr<SkyWidget> skyWidget;
+    std::unique_ptr<NightWidget> nightWidget;
+    std::unique_ptr<StarWidget> starWidget;
+    std::unique_ptr<MoonWidget> moonWidget;
     std::unique_ptr<CloudWidget> cloudWidget;
     std::unique_ptr<AtmosphereWidget> atmosphereWidget;
     std::unique_ptr<WaterWidget> waterWidget;

@@ -2,14 +2,18 @@
 
 #include <glm/glm.hpp>
 
+#include "MoonSettings.hpp"
+#include "NightSettings.hpp"
 #include "SnowSettings.hpp"
+#include "StarSettings.hpp"
 
 // Weather, season and time-of-day authoring model.
 //
-// `State` is the flat, GPU-independent set of atmosphere parameters a weather
-// look drives. It is deliberately independent of SkySettings / CloudSettings /
-// Light: WeatherSystem captures the live values into a State, blends two
-// States and writes the result back, so a transition never depends on the
+// `State` is the GPU-independent set of atmosphere parameters a weather look
+// drives. Day-sky values are flat; the celestial and snow groups reuse the
+// authored POD blocks (`NightSettings`, `StarSettings`, `MoonSettings`,
+// `SnowSettings`). WeatherSystem captures the live values into a State, blends
+// two States and writes the result back, so a transition never depends on the
 // UI-facing settings layout.
 namespace weather {
 
@@ -45,30 +49,13 @@ struct State {
     float skyExponent = 1.0f;   // gradient falloff
     float sunFlare = 1.0f;      // sun disc / glow intensity
 
-    // ── Night sky + stars (SkySettings) ──────────────────────────────────
-    glm::vec3 nightHorizon = glm::vec3(0.02f, 0.03f, 0.06f);
-    glm::vec3 nightZenith = glm::vec3(0.0f, 0.02f, 0.08f);
-    float nightIntensity = 1.0f;
-    float starIntensity = 0.5f;       // procedural star field
-    bool starMapEnabled = true;       // real Milky Way panorama
-    float starMapIntensity = 1.0f;    // photo radiance multiplier
-    float starMapTiltDeg = 62.6f;     // galactic-plane inclination
-    float starMapYawDeg = 0.0f;       // spin around the zenith
-
-    // ── Moon (SkySettings) ───────────────────────────────────────────────
-    bool moonEnabled = true;
-    float moonAzimuthDeg = 135.0f;   // base position; orbit phase is added
-    float moonElevationDeg = 22.0f;  // base position; orbit inclination wobbles it
-    // Physical apparent size: the shader radius is derived from the real
-    // lunar radius (1737.4 km) and this distance, so 384400 km gives ~0.52°.
-    float moonDistanceKm = 384400.0f;
-    float moonDistanceVariationKm = 0.0f; // eccentricity (real max ~21000)
-    bool moonAutoOrbit = true;
-    float moonOrbitInclinationDeg = 5.145f;
-    float moonOrbitSpeed = 1.0f;     // x real time (27.32 day period)
-    float moonBrightness = 1.1f;
-    float moonEarthshine = 0.02f;
-    glm::vec3 moonTint = glm::vec3(1.0f);
+    // ── Night sky + stars + moon (SkySettings) ───────────────────────────
+    // The three celestial blocks are nested exactly as SkySettings stores
+    // them, so capture/write stay a plain copy per group. `moon.orbitPhaseDeg`
+    // is live state (see WeatherSystem::write()): weather never authors it.
+    NightSettings night;
+    StarSettings stars;
+    MoonSettings moon;
 
     // ── Clouds (CloudSettings) ───────────────────────────────────────────
     // `cloudTint` multiplies the final cloud radiance: the single artist

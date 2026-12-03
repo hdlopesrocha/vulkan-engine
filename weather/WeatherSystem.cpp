@@ -115,6 +115,49 @@ static_assert(sizeof(kTimeOfDay) / sizeof(kTimeOfDay[0]) == kTimeOfDayCount,
 static_assert(sizeof(kPresets) / sizeof(kPresets[0]) == kPresetCount,
               "preset table must match Preset::Count");
 
+// Field-wise blends for the celestial blocks. The nested blocks keep the
+// sky-UBO inputs grouped exactly like SkySettings, so a transition is one
+// helper call per group instead of a long flat list.
+NightSettings lerpNight(const NightSettings& from, const NightSettings& to, float t) {
+    NightSettings out;
+    out.horizon = mixv(from.horizon, to.horizon, t);
+    out.zenith = mixv(from.zenith, to.zenith, t);
+    out.intensity = mixf(from.intensity, to.intensity, t);
+    return out;
+}
+
+StarSettings lerpStars(const StarSettings& from, const StarSettings& to, float t) {
+    StarSettings out;
+    out.intensity = mixf(from.intensity, to.intensity, t);
+    out.mapEnabled = pick(from.mapEnabled, to.mapEnabled, t);
+    out.mapIntensity = mixf(from.mapIntensity, to.mapIntensity, t);
+    out.mapTiltDeg = mixf(from.mapTiltDeg, to.mapTiltDeg, t);
+    out.mapYawDeg = mixf(from.mapYawDeg, to.mapYawDeg, t);
+    return out;
+}
+
+MoonSettings lerpMoon(const MoonSettings& from, const MoonSettings& to, float t) {
+    MoonSettings out;
+    out.enabled = pick(from.enabled, to.enabled, t);
+    out.azimuthDeg = lerpAngle(from.azimuthDeg, to.azimuthDeg, t);
+    out.elevationDeg = mixf(from.elevationDeg, to.elevationDeg, t);
+    out.distanceKm = mixf(from.distanceKm, to.distanceKm, t);
+    out.distanceVariationKm =
+        mixf(from.distanceVariationKm, to.distanceVariationKm, t);
+    out.autoOrbit = pick(from.autoOrbit, to.autoOrbit, t);
+    // Live orbital phase: blended only so a captured State is self-consistent.
+    // write() always restores the phase currently on SkySettings, so weather
+    // never resets the running orbit.
+    out.orbitPhaseDeg = mixf(from.orbitPhaseDeg, to.orbitPhaseDeg, t);
+    out.orbitInclinationDeg =
+        mixf(from.orbitInclinationDeg, to.orbitInclinationDeg, t);
+    out.orbitSpeed = mixf(from.orbitSpeed, to.orbitSpeed, t);
+    out.brightness = mixf(from.brightness, to.brightness, t);
+    out.earthshine = mixf(from.earthshine, to.earthshine, t);
+    out.tint = mixv(from.tint, to.tint, t);
+    return out;
+}
+
 } // namespace
 
 SnowSettings lerpSnow(const SnowSettings& from, const SnowSettings& to, float t) {
@@ -152,28 +195,9 @@ State lerpState(const State& from, const State& to, float t) {
     out.skyExponent = mixf(from.skyExponent, to.skyExponent, t);
     out.sunFlare = mixf(from.sunFlare, to.sunFlare, t);
 
-    out.nightHorizon = mixv(from.nightHorizon, to.nightHorizon, t);
-    out.nightZenith = mixv(from.nightZenith, to.nightZenith, t);
-    out.nightIntensity = mixf(from.nightIntensity, to.nightIntensity, t);
-    out.starIntensity = mixf(from.starIntensity, to.starIntensity, t);
-    out.starMapEnabled = pick(from.starMapEnabled, to.starMapEnabled, t);
-    out.starMapIntensity = mixf(from.starMapIntensity, to.starMapIntensity, t);
-    out.starMapTiltDeg = mixf(from.starMapTiltDeg, to.starMapTiltDeg, t);
-    out.starMapYawDeg = mixf(from.starMapYawDeg, to.starMapYawDeg, t);
-
-    out.moonEnabled = pick(from.moonEnabled, to.moonEnabled, t);
-    out.moonAzimuthDeg = lerpAngle(from.moonAzimuthDeg, to.moonAzimuthDeg, t);
-    out.moonElevationDeg = mixf(from.moonElevationDeg, to.moonElevationDeg, t);
-    out.moonDistanceKm = mixf(from.moonDistanceKm, to.moonDistanceKm, t);
-    out.moonDistanceVariationKm =
-        mixf(from.moonDistanceVariationKm, to.moonDistanceVariationKm, t);
-    out.moonAutoOrbit = pick(from.moonAutoOrbit, to.moonAutoOrbit, t);
-    out.moonOrbitInclinationDeg =
-        mixf(from.moonOrbitInclinationDeg, to.moonOrbitInclinationDeg, t);
-    out.moonOrbitSpeed = mixf(from.moonOrbitSpeed, to.moonOrbitSpeed, t);
-    out.moonBrightness = mixf(from.moonBrightness, to.moonBrightness, t);
-    out.moonEarthshine = mixf(from.moonEarthshine, to.moonEarthshine, t);
-    out.moonTint = mixv(from.moonTint, to.moonTint, t);
+    out.night = lerpNight(from.night, to.night, t);
+    out.stars = lerpStars(from.stars, to.stars, t);
+    out.moon = lerpMoon(from.moon, to.moon, t);
 
     out.cloudTint = mixv(from.cloudTint, to.cloudTint, t);
     out.cloudExposure = mixf(from.cloudExposure, to.cloudExposure, t);
@@ -252,9 +276,9 @@ State WeatherSystem::builtInSeason(Season value) {
         s.skyWarmth = 0.15f;
         s.skyExponent = 1.05f;
         s.sunFlare = 1.00f;
-        s.nightHorizon = glm::vec3(0.025f, 0.045f, 0.075f);
-        s.nightZenith = glm::vec3(0.0f, 0.025f, 0.09f);
-        s.starIntensity = 0.45f;
+        s.night.horizon = glm::vec3(0.025f, 0.045f, 0.075f);
+        s.night.zenith = glm::vec3(0.0f, 0.025f, 0.09f);
+        s.stars.intensity = 0.45f;
         s.cloudTint = glm::vec3(1.00f, 1.00f, 0.99f);
         s.fogColor = glm::vec3(0.66f, 0.74f, 0.84f);
         s.fogDensity = 5.0e-5f;
@@ -283,9 +307,9 @@ State WeatherSystem::builtInSeason(Season value) {
         s.skyWarmth = 0.00f;
         s.skyExponent = 1.00f;
         s.sunFlare = 1.00f;
-        s.nightHorizon = glm::vec3(0.02f, 0.03f, 0.06f);
-        s.nightZenith = glm::vec3(0.0f, 0.02f, 0.08f);
-        s.starIntensity = 0.50f;
+        s.night.horizon = glm::vec3(0.02f, 0.03f, 0.06f);
+        s.night.zenith = glm::vec3(0.0f, 0.02f, 0.08f);
+        s.stars.intensity = 0.50f;
         s.cloudTint = glm::vec3(1.0f);
         s.fogColor = glm::vec3(0.62f, 0.70f, 0.82f);
         s.fogDensity = 4.0e-5f;
@@ -311,12 +335,12 @@ State WeatherSystem::builtInSeason(Season value) {
         s.skyWarmth = 0.35f;
         s.skyExponent = 1.15f;
         s.sunFlare = 1.10f;
-        s.nightHorizon = glm::vec3(0.045f, 0.035f, 0.030f);
-        s.nightZenith = glm::vec3(0.005f, 0.020f, 0.050f);
-        s.nightIntensity = 0.95f;
-        s.starIntensity = 0.60f;
-        s.starMapIntensity = 1.05f;
-        s.moonTint = glm::vec3(1.00f, 0.96f, 0.90f);
+        s.night.horizon = glm::vec3(0.045f, 0.035f, 0.030f);
+        s.night.zenith = glm::vec3(0.005f, 0.020f, 0.050f);
+        s.night.intensity = 0.95f;
+        s.stars.intensity = 0.60f;
+        s.stars.mapIntensity = 1.05f;
+        s.moon.tint = glm::vec3(1.00f, 0.96f, 0.90f);
         s.cloudTint = glm::vec3(1.00f, 0.94f, 0.84f);
         s.cloudExposure = 0.98f;
         s.fogColor = glm::vec3(0.72f, 0.62f, 0.52f);
@@ -343,13 +367,13 @@ State WeatherSystem::builtInSeason(Season value) {
         s.skyWarmth = 0.05f;
         s.skyExponent = 1.20f;
         s.sunFlare = 0.85f;
-        s.nightHorizon = glm::vec3(0.028f, 0.045f, 0.090f);
-        s.nightZenith = glm::vec3(0.0f, 0.02f, 0.06f);
-        s.nightIntensity = 1.00f;
-        s.starIntensity = 0.80f;
-        s.starMapIntensity = 1.15f;
-        s.moonBrightness = 1.20f;
-        s.moonTint = glm::vec3(0.90f, 0.95f, 1.00f);
+        s.night.horizon = glm::vec3(0.028f, 0.045f, 0.090f);
+        s.night.zenith = glm::vec3(0.0f, 0.02f, 0.06f);
+        s.night.intensity = 1.00f;
+        s.stars.intensity = 0.80f;
+        s.stars.mapIntensity = 1.15f;
+        s.moon.brightness = 1.20f;
+        s.moon.tint = glm::vec3(0.90f, 0.95f, 1.00f);
         s.cloudTint = glm::vec3(0.88f, 0.93f, 1.00f);
         s.cloudExposure = 0.95f;
         s.fogColor = glm::vec3(0.78f, 0.82f, 0.89f);
@@ -386,11 +410,11 @@ State WeatherSystem::computeTarget() const {
     s.sunColor = glm::max(s.sunColor * tod.sunTint, glm::vec3(0.0f));
     s.sunIntensity = std::max(s.sunIntensity * tod.sunScale, 0.0f);
     s.skyWarmth = std::clamp(s.skyWarmth + tod.warmth, 0.0f, 1.0f);
-    s.starIntensity = std::max(s.starIntensity * tod.starVisibility, 0.0f);
+    s.stars.intensity = std::max(s.stars.intensity * tod.starVisibility, 0.0f);
     // The Milky Way photo is already gated by the day factor in the shader,
     // so time of day must not zero its authored radiance (the Stars tab would
     // otherwise show 0 after selecting a daytime look). Weather still dims it.
-    s.starMapIntensity = std::max(s.starMapIntensity, 0.0f);
+    s.stars.mapIntensity = std::max(s.stars.mapIntensity, 0.0f);
 
     // ── Weather: modulate cloud, fog, light and wind. ──
     const PresetProfile& p =
@@ -398,10 +422,11 @@ State WeatherSystem::computeTarget() const {
     s.sunIntensity = std::max(s.sunIntensity * p.sunDim, 0.0f);
     s.skyHorizon = desaturate(s.skyHorizon, p.skyGrey) * p.skyDarken;
     s.skyZenith = desaturate(s.skyZenith, p.skyGrey) * p.skyDarken;
-    s.nightHorizon *= p.skyDarken;
-    s.nightZenith *= p.skyDarken;
-    s.starIntensity = std::max(s.starIntensity * p.starVisibility, 0.0f);
-    s.starMapIntensity = std::max(s.starMapIntensity * p.starVisibility, 0.0f);
+    s.night.horizon *= p.skyDarken;
+    s.night.zenith *= p.skyDarken;
+    s.stars.intensity = std::max(s.stars.intensity * p.starVisibility, 0.0f);
+    s.stars.mapIntensity =
+        std::max(s.stars.mapIntensity * p.starVisibility, 0.0f);
 
     s.cloudTint = glm::max(s.cloudTint * p.cloudTintMul, glm::vec3(0.0f));
     s.cloudExposure = std::max(s.cloudExposure * p.cloudExposure, 0.0f);
@@ -447,25 +472,11 @@ void WeatherSystem::capture(State& out) const {
         out.skyWarmth = sky.warmth;
         out.skyExponent = sky.exponent;
         out.sunFlare = sky.sunFlare;
-        out.nightHorizon = sky.nightHorizon;
-        out.nightZenith = sky.nightZenith;
-        out.nightIntensity = sky.nightIntensity;
-        out.starIntensity = sky.starIntensity;
-        out.starMapEnabled = sky.starMapEnabled;
-        out.starMapIntensity = sky.starMapIntensity;
-        out.starMapTiltDeg = sky.starMapTiltDeg;
-        out.starMapYawDeg = sky.starMapYawDeg;
-        out.moonEnabled = sky.moonEnabled;
-        out.moonAzimuthDeg = sky.moonAzimuthDeg;
-        out.moonElevationDeg = sky.moonElevationDeg;
-        out.moonDistanceKm = sky.moonDistanceKm;
-        out.moonDistanceVariationKm = sky.moonDistanceVariationKm;
-        out.moonAutoOrbit = sky.moonAutoOrbit;
-        out.moonOrbitInclinationDeg = sky.moonOrbitInclinationDeg;
-        out.moonOrbitSpeed = sky.moonOrbitSpeed;
-        out.moonBrightness = sky.moonBrightness;
-        out.moonEarthshine = sky.moonEarthshine;
-        out.moonTint = sky.moonTint;
+        out.night = sky.night;
+        out.stars = sky.stars;
+        // Includes the live orbit phase so a captured State is complete for
+        // transition bookkeeping; the phase is never authored by weather.
+        out.moon = sky.moon;
     }
     if (targets_.clouds) {
         const CloudSettings& clouds = *targets_.clouds;
@@ -528,25 +539,15 @@ void WeatherSystem::write(const State& state) {
         sky.warmth = state.skyWarmth;
         sky.exponent = state.skyExponent;
         sky.sunFlare = state.sunFlare;
-        sky.nightHorizon = state.nightHorizon;
-        sky.nightZenith = state.nightZenith;
-        sky.nightIntensity = state.nightIntensity;
-        sky.starIntensity = state.starIntensity;
-        sky.starMapEnabled = state.starMapEnabled;
-        sky.starMapIntensity = state.starMapIntensity;
-        sky.starMapTiltDeg = state.starMapTiltDeg;
-        sky.starMapYawDeg = state.starMapYawDeg;
-        sky.moonEnabled = state.moonEnabled;
-        sky.moonAzimuthDeg = state.moonAzimuthDeg;
-        sky.moonElevationDeg = state.moonElevationDeg;
-        sky.moonDistanceKm = state.moonDistanceKm;
-        sky.moonDistanceVariationKm = state.moonDistanceVariationKm;
-        sky.moonAutoOrbit = state.moonAutoOrbit;
-        sky.moonOrbitInclinationDeg = state.moonOrbitInclinationDeg;
-        sky.moonOrbitSpeed = state.moonOrbitSpeed;
-        sky.moonBrightness = state.moonBrightness;
-        sky.moonEarthshine = state.moonEarthshine;
-        sky.moonTint = state.moonTint;
+        // Celestial blocks are copied whole. `moon.orbitPhaseDeg` is live
+        // state advanced by update(), not a palette value, so read it before
+        // the assignment and restore it: a weather write (including every
+        // transition tick) must never snap the orbit back to the palette.
+        const float liveOrbitPhaseDeg = sky.moon.orbitPhaseDeg;
+        sky.night = state.night;
+        sky.stars = state.stars;
+        sky.moon = state.moon;
+        sky.moon.orbitPhaseDeg = liveOrbitPhaseDeg;
     }
     if (targets_.clouds) {
         CloudSettings& clouds = *targets_.clouds;
@@ -744,13 +745,13 @@ void WeatherSystem::update(float deltaTime) {
 
     // Continuous moon orbit. The phase is live state on SkySettings (not a
     // palette value), so transitions never reset it; the period is the real
-    // 27.3217-day sidereal month scaled by moonOrbitSpeed.
-    if (targets_.sky && targets_.sky->moonAutoOrbit) {
+    // 27.3217-day sidereal month scaled by moon.orbitSpeed.
+    if (targets_.sky && targets_.sky->moon.autoOrbit) {
         constexpr float kSiderealMonthSeconds = 27.321661f * 86400.0f;
-        const float speed = std::max(targets_.sky->moonOrbitSpeed, 0.0f);
+        const float speed = std::max(targets_.sky->moon.orbitSpeed, 0.0f);
         const float degPerSecond = 360.0f / kSiderealMonthSeconds * speed;
-        targets_.sky->moonOrbitPhaseDeg =
-            std::fmod(targets_.sky->moonOrbitPhaseDeg +
+        targets_.sky->moon.orbitPhaseDeg =
+            std::fmod(targets_.sky->moon.orbitPhaseDeg +
                           std::max(deltaTime, 0.0f) * degPerSecond,
                       360.0f);
     }

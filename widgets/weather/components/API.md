@@ -1,6 +1,6 @@
 # `widgets/weather/components/` API
 
-The seven weather component panels. Every class derives `Widget`, keeps a
+The ten weather component panels. Every class derives `Widget`, keeps a
 standalone `render()` window and exposes a window-less `renderContent()` entry
 point used by the Weather tabs. Constructors borrow their edited state; nothing
 here is owned.
@@ -17,13 +17,36 @@ Sun azimuth/elevation, direction, colour and intensity editor.
 
 ### `SkyWidget` (`SkyWidget.hpp`)
 
-Sky mode, colours, celestial star map, moon and sun-flare editor.
+Day sky gradient editor bound to the `SkySettings` block.
 
 - `explicit SkyWidget(SkySettings& settings)` — binds the settings block.
-- `void render() override` — draws the full panel (gradient + celestial sections).
-- `void renderContent()` — day/night gradient, warmth, exponent, sun flare and star intensity (Weather panel's Sky tab).
-- `void renderStarsContent()` — Milky Way photo and moon controls (Weather panel's Stars tab).
-- `const SkySettings& getSettings() const` — live settings accessor used by the Weather look summary (apparent moon diameter).
+- `void render() override` — draws the standalone day-sky panel.
+- `void renderContent()` — mode, horizon/zenith colours, warmth, exponent and sun flare (Weather panel's Sky tab). Night, stars and the moon are edited by their own components.
+
+### `NightWidget` (`NightWidget.hpp`)
+
+Night-dome tint editor bound to the `NightSettings` block.
+
+- `explicit NightWidget(NightSettings& settings)` — binds the settings block.
+- `void render() override` — draws the standalone panel.
+- `void renderContent()` — night horizon/zenith colours and night intensity (Weather panel's Night tab); notes that sun direction lives on the Light tab and that season/time-of-day/weather drive the values.
+
+### `StarWidget` (`StarWidget.hpp`)
+
+Star field editor bound to the `StarSettings` block.
+
+- `explicit StarWidget(StarSettings& settings)` — binds the settings block.
+- `void render() override` — draws the standalone panel.
+- `void renderContent()` — procedural star intensity, real star-map enable, map intensity, galactic tilt and map yaw (Weather panel's Stars tab). Notes that the real map requires `textures/sky/milkyway.jpg`.
+
+### `MoonWidget` (`MoonWidget.hpp`)
+
+Moon editor bound to the `MoonSettings` block.
+
+- `explicit MoonWidget(MoonSettings& settings)` — binds the settings block.
+- `void render() override` — draws the standalone panel.
+- `void renderContent()` — enable, base azimuth/elevation, distance, distance variation, auto orbit, orbit phase/speed/inclination, brightness, earthshine and tint (Weather panel's Moon tab). Draws a live apparent-diameter readout using `2*asin(kMoonRadiusKm/distance)` with the phase-eccentricity distance.
+- `const MoonSettings& settings() const` — live settings accessor used by the Weather look summary for the apparent diameter.
 
 ### `CloudWidget` (`CloudWidget.hpp`)
 
@@ -67,8 +90,9 @@ Wind-trail particle editor; presentation comes from `Settings::windParticles`, w
 
 ## Contracts
 
-- Components never own the state they edit: `Light`, the settings blocks,
-  renderers and the `WaterSettings` vector are borrowed.
+- Components never own the state they edit: `Light`, the settings blocks
+  (`SkySettings` and its nested `night`/`stars`/`moon`, `CloudSettings`,
+  `AtmosphereSettings`), renderers and the `WaterSettings` vector are borrowed.
 - Only `WeatherWidget` is registered with `WidgetManager`; the components'
   standalone `render()` windows are kept for compatibility and testing.
 - `renderContent()` is safe to call every frame inside an existing window and
