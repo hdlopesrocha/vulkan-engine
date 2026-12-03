@@ -45,7 +45,9 @@ computed per pixel from the scene light direction.
   new moon has it behind. Moving the sun through the Light widget therefore
   walks through the correct waxing/waning shapes.
 * **Surface** — bright highlands, darker procedural maria and a fine regolith
-  speckle, plus faint blue earth-shine on the night side.
+  speckle, plus faint blue earth-shine on the night side. The surface albedo
+  tint is `SkySettings::moonTint` (neutral-warm by default; the weather/season
+  palette can cool it in winter or warm it in autumn).
 * **Atmospheric colour** — moonlight is attenuated per channel along the
   observer's path: Kasten & Young relative airmass × the authored Rayleigh/Mie
   coefficients and scale height. At 22° the moon is only slightly warm; at 2°
@@ -57,8 +59,8 @@ computed per pixel from the scene light direction.
 * **Clouds and terrain** — the moon is added before the cloud raymarch (clouds
   occlude it) and the sky pass depth-tests against the terrain depth.
 
-The `moonTint` is neutral-warm by design; the visible colour change with
-elevation comes from the atmosphere, not an authored tint.
+The `moonTint` is neutral-warm by default; the visible colour change with
+elevation comes from the atmosphere on top of the authored surface tint.
 
 ## Settings and headless overrides
 
@@ -76,6 +78,7 @@ elevation comes from the atmosphere, not an authored tint.
 | `moonAngularDiameterDeg` | 0.52 | real mean apparent diameter |
 | `moonBrightness` | 1.1 | lit-surface multiplier |
 | `moonEarthshine` | 0.02 | dark-side glow |
+| `moonTint` | (0.97, 0.94, 0.89) | surface albedo tint |
 
 Headless capture overrides (`MyApp::applySkyEnvOverrides`):
 
@@ -91,9 +94,15 @@ VULKAN_MOON_EARTHSHINE=<x>
 VULKAN_MOON_OFF=1
 ```
 
-The equirect probe is cached by a 64-float input signature that includes the
-night colours, star-photo orientation/intensity, moon position/phase inputs and
-cloud parameters, so changing any of them re-renders the environment map.
+The equirect probe is cached by a 72-float input signature that includes the
+night colours, star-photo orientation/intensity, moon position/phase inputs,
+sun colour/intensity and cloud parameters, so changing any of them re-renders
+the environment map.
+
+The weather/season system (`weather/`) drives these same `SkySettings` fields:
+the season palette owns star/Milky-Way radiance and moon brightness, time of
+day owns the day factor that reveals them, and the weather preset dims them
+under cloud. See [weather.md](weather.md).
 
 ## Tests
 

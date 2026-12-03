@@ -16,6 +16,7 @@ Draws the procedural sky: an on-screen gradient with sun flare, clouds and celes
 ## Notes
 
 - `SkyRenderer.frag` and `SkyRendererGrid.frag` use `SkyRendererFullscreen.vert`; `SkyRendererEquirect.frag` uses the shared [`../Fullscreen.vert`](../Fullscreen.vert).
+- The sun disc/glow colour is `ubo.lightColor` (weather/season sun colour × intensity), and cloud radiance is scaled by `sky.cloudTint`; see [`docs/weather.md`](../../../docs/weather.md).
 - Shared sky code: [`SkyView.glsl`](../../includes/sky/SkyView.glsl), [`Clouds.glsl`](../../includes/sky/Clouds.glsl), [`CelestialSphere.glsl`](../../includes/sky/CelestialSphere.glsl) and [`noise/Perlin.glsl`](../../includes/noise/Perlin.glsl).
 - Water, post-process and scene-view shaders sample the equirect target with the inverse of the forward mapping used here; height fog and atmosphere are composed later by the terrain shading and the post-process pass.
 - CPU owner: [`SkyRenderer`](../../../vulkan/renderer/sky/SkyRenderer.hpp); background stars and moon: [`docs/celestial-sky.md`](../../../docs/celestial-sky.md).

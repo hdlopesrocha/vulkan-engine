@@ -14,11 +14,12 @@ service pointers where noted).
 |---|---|
 | `Widget.hpp/.cpp`, `WidgetManager.hpp/.cpp` | Panel base (title, icon, visibility, `render()`) and the registry that renders visible panels and fills the `Windows` menu sorted by title. |
 | `SettingsWidget.hpp/.cpp` | Global `Settings` editor plus pointers to the atmosphere/cloud/sky blocks; `resetToDefaults()` restores the application defaults. |
-| `CameraWidget.hpp/.cpp`, `LightWidget.hpp/.cpp` | Camera position/orientation readout and light azimuth/elevation, colour and intensity. |
+| `CameraWidget.hpp/.cpp`, `LightWidget.hpp/.cpp` | Camera position/orientation readout and light azimuth/elevation, colour and intensity; `LightWidget::renderContent()` is reused in the Weather panel's Light tab. |
 | `ControllerParametersWidget.hpp/.cpp`, `GamepadWidget.hpp/.cpp` | Per-controller page/subpage navigation, brush apply mode, and live gamepad/joystick plus Wiimote/Nunchuk state. |
 | `GraphicsQualityWidget.hpp/.cpp` | Right-edge preset buttons; only queues `SetGraphicsQualityEvent` so `MyApp` runs `GraphicsSettingsCommand`. |
-| `SkyWidget.hpp/.cpp`, `SkySettings.hpp` | Sky mode/colors, celestial star map, moon parameters and sun flare. |
-| `CloudWidget.hpp/.cpp`, `CloudSettings.hpp` | Three altitude cloud tiers, global wind response, detail and lighting. |
+| `WeatherWidget.hpp/.cpp` | Single weather editor: Weather/Season/Light/Sky/Stars/Clouds/Atmosphere/Water/Wind tabs over `weather::WeatherSystem` and the live settings blocks. Replaces the former standalone Light/Sky/Clouds/Atmosphere/Water/Wind windows. |
+| `SkyWidget.hpp/.cpp`, `SkySettings.hpp` | Sky mode/colors, celestial star map, moon parameters and sun flare; `renderContent()` / `renderStarsContent()` feed the Sky and Stars tabs. |
+| `CloudWidget.hpp/.cpp`, `CloudSettings.hpp` | Three altitude cloud tiers, global wind response, detail, cloud tint and lighting. |
 | `AtmosphereWidget.hpp/.cpp`, `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow quality tier and volumetric budget. |
 | `PhysicsWidget.hpp/.cpp` | GPU droplet simulation settings from `Settings` plus the one-shot `resetRequested` flag. |
 | `WaterWidget.hpp/.cpp` | `WaterRenderer` controls and the authored per-layer `WaterSettings` vector. |
@@ -46,6 +47,9 @@ service pointers where noted).
 - ImGui is a release-build feature (`-DUSE_IMGUI`); the standalone `bin/server`
   object set filters out `widgets/*.o`, so no panel is linked into the headless
   server.
+- `WeatherWidget` is the single entry point for environment editing: the
+  former Light/Sky/Clouds/Atmosphere/Water/Wind windows are composed as tabs
+  and are no longer registered with `WidgetManager`.
 - `WidgetManager` does not own the edited state, and nothing here owns a
   renderer, `Scene`, `Settings` or `Camera`; those lifetimes stay with `MyApp`.
   `ImpostorWidget` and `VideoTextureWidget` hold `shared_ptr` services.

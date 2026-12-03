@@ -15,6 +15,7 @@ Sky, cloud and atmosphere pass. `SkyRenderer` draws a procedural sky with volume
 - `SkyUniform` (`../../ubo/SkyUniform.hpp`) is bound at set 0 binding 6 and shared with the post-process pass, so fog and sky read one upload.
 - The 3-vertex fullscreen triangle reconstructs world position from `invViewProjection`; no sky-sphere geometry is built.
 - Star/moon and cloud helpers live under `../../../shaders/includes/sky/`; the fragment sources are `../../../shaders/renderer/sky/SkyRenderer.frag`, `SkyRendererGrid.frag`, `SkyRendererEquirect.frag` and the shared `Fullscreen.vert` / `SkyRendererFullscreen.vert`.
+- The sun disc/glow is tinted by `UniformObject::lightColor` (the same `Light` colour × intensity every lit surface uses), and clouds are tinted by `SkyUniform::cloudTint`; both are authored by `weather/` and editable in the Weather panel. See `../../../docs/weather.md`.
 - Sky color targets are indexed by frame in flight; `getSkyView()` falls back to any allocated target if the requested slot is missing.
 - Design notes: `../../../docs/celestial-sky.md` and `../../../docs/atmosphere.tex`.
 

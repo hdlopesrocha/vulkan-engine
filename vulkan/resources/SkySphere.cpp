@@ -88,7 +88,7 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
                                       std::sin(moonEl),
                                       std::cos(moonEl) * std::cos(moonAz));
         out.moonAngularRadius = glm::radians(std::clamp(skySettings->moonAngularDiameterDeg, 0.05f, 5.0f)) * 0.5f;
-        out.moonTint = glm::vec3(0.97f, 0.94f, 0.89f);
+        out.moonTint = skySettings->moonTint;
         out.moonBrightness = std::max(skySettings->moonBrightness, 0.0f);
         out.moonEarthshine = std::max(skySettings->moonEarthshine, 0.0f);
         out.moonEnabled = skySettings->moonEnabled ? 1u : 0u;
@@ -137,6 +137,7 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         out.ambientBoost = cloudSettings->ambientBoost;
         out.sunForwardG = cloudSettings->sunForwardG;
         out.exposure = cloudSettings->exposure;
+        out.cloudTint = glm::max(cloudSettings->cloudTint, glm::vec3(0.0f));
         out.timeScale = cloudSettings->timeScale;
     } else {
         out.cloudsEnabled = 0u;

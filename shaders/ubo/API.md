@@ -47,7 +47,7 @@ None.
 
 Flags are `uint` compared with `== 0u` / `!= 0u`; `debugMode` is `int`.
 
-### `SkyUniform` — 400 B, CPU twin `vulkan/ubo/SkyUniform.hpp`
+### `SkyUniform` — 416 B, CPU twin `vulkan/ubo/SkyUniform.hpp`
 
 Field groups and offsets, in declaration order:
 
@@ -55,6 +55,7 @@ Field groups and offsets, in declaration order:
 - Cloud tiers and march: `densityScale` 88, `windResponse` 92, `windTime` 96, `detailStrength` 100, `cloudTime` 104, `shadowStrength` 108, `raymarchSteps` 112, `lightSteps` 116, `lowCoverage` 120, `lowDensity` 124, `lowScale` 128, `lowWindSpeedMul` 132, `lowBaseHeight` 136, `lowThickness` 140, `midCoverage` 144, `midDensity` 148, `midScale` 152, `midWindSpeedMul` 156, `midBaseHeight` 160, `midThickness` 164, `highCoverage` 168, `highDensity` 172, `highScale` 176, `highWindSpeedMul` 180, `highBaseHeight` 184, `highThickness` 188, `silverLining` 192, `ambientBoost` 196, `sunForwardG` 200, `exposure` 204, `timeScale` 208, `cloudRaycastPixelSize` 212, `vec2 invScreenSize` 216, `vec2 cloudWindDrift` 224.
 - Atmosphere: `vec3 fogColor` 240, `fogDensity` 252, `vec3 scatterRayleigh` 256, `fogDistanceDensity` 268, `vec3 scatterMie` 272, `fogHeightFalloff` 284, `fogReferenceAltitude` 288, `scatterMieG` 292, `atmosphereHeight` 296, `scatterStrength` 300, `fogMaxDistance` 304, `sunScatterIntensity` 308, `sunScatterAmbient` 312, `fogNoiseStrength` 316, `volumetricShadowSteps` 320, `uint atmosphereEnabled` 324, `uint atmosphereQuality` 328, `cloudShadowSoftness` 332.
 - Celestial: `vec3 moonDirection` 336, `moonAngularRadius` 348, `vec3 moonTint` 352, `moonBrightness` 364, `moonEarthshine` 368, `starMapIntensity` 372, `starMapTilt` 376, `starMapYaw` 380, `uint moonEnabled` 384, `uint starMapEnabled` 388.
+- Cloud colour: `vec3 cloudTint` 400 (final cloud radiance multiplier), `cloudTintPadding` 412.
 
 ### `SdfParamsUBO` — 80 B, CPU twin `vulkan/ubo/SdfParamsUBO.hpp`
 

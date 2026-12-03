@@ -94,7 +94,10 @@ void main() {
     float sunDot = dot(viewDir, sunDir);
     float sunFlare = clamp(sky.sunFlare, 0.0, 2.0);
     float flare = pow(max(sunDot, 0.0), 800.0 * (1.0 - sunElev * 0.5)) * sunFlare * dayFactor;
-    vec3 sunColor = mix(vec3(1.0, 0.95, 0.8), warmTint, sunFactor * 0.5);
+    // Sun colour comes from the authored light (weather/season/time of day);
+    // a low sun only adds a mild extra reddening on top of it.
+    vec3 sunColor = mix(ubo.lightColor, ubo.lightColor * warmTint,
+                        clamp(sunFactor * userWarmth * 0.5, 0.0, 1.0));
 
     vec3 color = baseColor + stars + moon + sunColor * flare;
     // Volumetric clouds in the reflection probe, marched from the camera like

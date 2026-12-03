@@ -10,7 +10,7 @@ Shared sky and atmosphere model. The same analytic functions drive the on-screen
 |---------------|---------|
 | `SkyView.glsl` | Pulls the canonical `SkyUniform` type for stages that read the sky block (set 0 binding 6). Include `SceneBindings.glsl` (and the matching `shaders/ubo/` block) first. |
 | `Atmosphere.glsl` | Exponential height fog, aerial perspective, Rayleigh/Mie in-scatter, sun transmittance and the `applyAtmosphere()` entry used by the composite and shading paths. |
-| `Clouds.glsl` | Three-tier SDF volumetric clouds (low stratus/cumulus, mid altocumulus, high cirrus): tier parameters, puff SDF, slab density, cheap shadow field and the `cloudShadowAt()` query used by grass and terrain. |
+| `Clouds.glsl` | Three-tier SDF volumetric clouds (low stratus/cumulus, mid altocumulus, high cirrus): tier parameters, puff SDF, slab density, cheap shadow field and the `cloudShadowAt()` query used by grass and terrain. The final cloud radiance is multiplied by `sky.cloudTint` (weather/season cloud colour). |
 | `Stars.glsl` | Direction-space star field (`starField`), so stars stay pinned to the celestial sphere while the camera moves. |
 | `CelestialSphere.glsl` | Real Milky Way panorama plus a physically lit moon: galactic-to-world rotation, airmass and transmittance helpers shared by both sky passes. |
 

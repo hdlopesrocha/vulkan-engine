@@ -106,8 +106,15 @@ struct alignas(16) SkyUniform {
     float starMapYaw = 0.0f;                       // offset 380 spin around the zenith (radians)
     uint32_t moonEnabled = 0u;                     // offset 384
     uint32_t starMapEnabled = 0u;                  // offset 388 texture present and enabled
+
+    // ── Cloud colour ──
+    // Multiplies the final cloud radiance (weather/season "cloud colour":
+    // warm white, storm grey, cold blue). Padding keeps the block 16-byte
+    // aligned and every byte explicitly authored.
+    alignas(16) glm::vec3 cloudTint{1.0f};          // offset 400
+    float cloudTintPadding = 0.0f;                  // offset 412
 };
-static_assert(sizeof(SkyUniform) == 400, "SkyUniform must be 400 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 416, "SkyUniform must be 416 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -184,3 +191,5 @@ static_assert(offsetof(SkyUniform, starMapTilt) == 376, "starMapTilt offset");
 static_assert(offsetof(SkyUniform, starMapYaw) == 380, "starMapYaw offset");
 static_assert(offsetof(SkyUniform, moonEnabled) == 384, "moonEnabled offset");
 static_assert(offsetof(SkyUniform, starMapEnabled) == 388, "starMapEnabled offset");
+static_assert(offsetof(SkyUniform, cloudTint) == 400, "cloudTint offset");
+static_assert(offsetof(SkyUniform, cloudTintPadding) == 412, "cloudTintPadding offset");

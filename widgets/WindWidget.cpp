@@ -12,13 +12,16 @@ WindWidget::WindWidget(VegetationRenderer* vegetationRenderer_, Settings* settin
 }
 
 void WindWidget::render() {
+    ImGuiHelpers::WindowGuard wg(displayTitle().c_str(), &isOpen);
+    if (!wg.visible()) return;
+    renderContent();
+}
+
+void WindWidget::renderContent() {
     if (!vegetationRenderer) return;
 
     VegetationRenderer::WindSettings& wind = vegetationRenderer->getWindSettings();
     VegetationRenderer::DistanceDensitySettings& density = vegetationRenderer->getDistanceDensitySettings();
-
-    ImGuiHelpers::WindowGuard wg(displayTitle().c_str(), &isOpen);
-    if (!wg.visible()) return;
 
     if (ImGui::CollapsingHeader("Wind", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::Checkbox("Enable Wind", &wind.enabled);

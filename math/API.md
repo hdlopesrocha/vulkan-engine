@@ -27,8 +27,8 @@ Directional light with color and intensity.
 - `glm::vec3 getColor() const`, `float getIntensity() const`
 - `void setDirection(const glm::vec3 &dir)` — normalizes the input.
 - `void setColor(const glm::vec3 &col)`, `void setIntensity(float i)`
-- `void setFromSpherical(float azimuthDeg, float elevationDeg)` — direction from spherical angles.
-- `void getSpherical(float &azimuthDeg, float &elevationDeg) const` — extracts spherical angles from the direction.
+- `void setFromSpherical(float azimuthDeg, float elevationDeg)` — sets the light **direction** (from the light toward the scene). Because that vector points down for a sun above the horizon, its `y` (and this elevation) is negative there; the Light widget and `weather/` author sun elevation above the horizon and negate at the boundary.
+- `void getSpherical(float &azimuthDeg, float &elevationDeg) const` — extracts the direction-space spherical angles (same inverted-sign convention).
 
 ### `Math` (`Math.hpp`)
 Static numeric and stream helpers.

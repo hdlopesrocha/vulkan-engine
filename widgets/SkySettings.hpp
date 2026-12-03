@@ -48,4 +48,5 @@ struct SkySettings {
     float moonAngularDiameterDeg = 0.52f; // real mean apparent diameter
     float moonBrightness = 1.1f;        // art multiplier on the lit surface
     float moonEarthshine = 0.02f;       // faint blue earth-shine on the dark side
+    glm::vec3 moonTint = glm::vec3(0.97f, 0.94f, 0.89f); // surface albedo tint
 };

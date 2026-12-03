@@ -1,0 +1,131 @@
+#pragma once
+
+#include "WeatherTypes.hpp"
+
+#include "../math/Light.hpp"
+#include "../types/WaterSettings.hpp"
+#include "../widgets/AtmosphereSettings.hpp"
+#include "../widgets/CloudSettings.hpp"
+#include "../widgets/SkySettings.hpp"
+
+#include <array>
+#include <functional>
+#include <vector>
+
+namespace weather {
+
+// Application-owned weather/season/time-of-day driver.
+//
+// The system owns the authored season palettes and the active
+// Season/Preset/TimeOfDay selection. On configure() it initialises the
+// palettes from the built-in defaults; applyImmediately() / apply() then push
+// a look into the live settings blocks:
+//
+//   Light              sun direction, colour, intensity
+//   SkySettings        day/night gradient, star field, Milky Way photo, moon
+//   CloudSettings      per-tier coverage/density, tint, exposure, lighting
+//   AtmosphereSettings fog colour/density, scattering terms
+//   WaterSettings      tint/caustic/reflection multipliers over every layer
+//   wind fBm           peak speed and temporal evolution
+//
+// A change to the selection blends every driven field over
+// `transitionSeconds`; manual edits made through the individual weather tabs
+// are left alone once a transition finishes. The edited `State` itself is the
+// single source of truth for a season look: the widget writes to the palette
+// in place and calls notifySeasonEdited().
+class WeatherSystem {
+public:
+    struct Targets {
+        Light* light = nullptr;
+        SkySettings* sky = nullptr;
+        CloudSettings* clouds = nullptr;
+        AtmosphereSettings* atmosphere = nullptr;
+        // Every water layer receives the colour/caustic/reflection of the
+        // active look. Null/empty is allowed (headless or no water layer).
+        std::vector<WaterSettings>* water = nullptr;
+        // Shared vegetation/cloud wind field (VegetationRenderer::WindSettings
+        // members), split into the two scalars weather drives so this folder
+        // does not depend on the Vulkan renderer.
+        float* windAmplitude = nullptr;
+        float* windSpeed = nullptr;
+        // Called after the water vector was modified, so the app re-uploads
+        // the per-layer GPU parameters (WaterRenderer::updateGPUParamsForLayer).
+        std::function<void()> onWaterChanged;
+    };
+
+    WeatherSystem() = default;
+    explicit WeatherSystem(Targets targets);
+
+    // Binds the live settings and (re)initialises the built-in season
+    // palettes. Does not write to the targets; call applyImmediately() for the
+    // initial look.
+    void configure(Targets targets);
+
+    bool enabled() const { return enabled_; }
+    void setEnabled(bool value);
+    bool transitioning() const { return transitioning_; }
+    float transitionProgress() const { return transitionT_; }
+
+    Season season() const { return season_; }
+    Preset preset() const { return preset_; }
+    TimeOfDay timeOfDay() const { return timeOfDay_; }
+
+    // Selection changes start a transition when enabled.
+    void setSeason(Season value);
+    void setPreset(Preset value);
+    void setTimeOfDay(TimeOfDay value);
+
+    void setTransitionSeconds(float seconds);
+    float transitionSeconds() const { return transitionSeconds_; }
+
+    // Recompute the target from Season + Preset + TimeOfDay and start (or
+    // skip) the blend. applyImmediately() is used for the initial state and
+    // for live palette edits.
+    void apply();
+    void applyImmediately();
+    void update(float deltaTime);
+
+    // Full look the current selection produces, without touching the targets.
+    State computeTarget() const;
+
+    // Editable per-season palette (the built-in defaults are copied in by
+    // configure()). `notifySeasonEdited()` writes the active season back when
+    // that season is selected, so palette edits preview immediately.
+    State& seasonState(Season value);
+    const State& seasonState(Season value) const;
+    State& activeSeasonState() { return seasonState(season_); }
+    void notifySeasonEdited();
+    void resetSeason(Season value);
+
+private:
+    void capture(State& out) const;
+    void write(const State& state);
+
+    static State builtInSeason(Season value);
+
+    // Authored per-layer water look captured by configure(): the season water
+    // tint/caustic/reflection scales are applied relative to these values, so
+    // extra demo/special layers keep their identity under a weather change.
+    struct WaterBase {
+        glm::vec3 color{0.0f};
+        glm::vec3 caustic{1.0f};
+        float reflection = 0.0f;
+    };
+
+    Targets targets_{};
+    std::array<State, kSeasonCount> seasons_{};
+    std::vector<WaterBase> waterBase_;
+
+    Season season_ = Season::Summer;
+    Preset preset_ = Preset::PartlyCloudy;
+    TimeOfDay timeOfDay_ = TimeOfDay::Afternoon;
+
+    float transitionSeconds_ = 1.5f;
+    bool enabled_ = true;
+    bool transitioning_ = false;
+    float transitionT_ = 0.0f;
+    State from_{};
+    State to_{};
+};
+
+} // namespace weather

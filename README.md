@@ -28,6 +28,9 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
   effects, SVG extrusion and height-map terrain.
 - **Sky and atmosphere** — Rayleigh/Mie scattering, height fog, volumetric
   clouds, a real Milky Way panorama, and a physically lit moon.
+- **Weather and seasons** — spring/summer/autumn/winter palettes, time-of-day
+  lighting, clear/overcast/rain/storm/fog/snow presets and one Weather panel
+  with Light, Sky, Stars, Clouds, Atmosphere, Water and Wind tabs.
 - **Vegetation** — bladed grass, Fibonacci-captured impostors and procedural
   trees with baked impostor atlases.
 - **Editor and tools** — ImGui panels (release builds), Blender export,
@@ -101,6 +104,7 @@ top-level API index are in [API.md](API.md).
 | Renderer inventory, pass order, culling | [vulkan/renderer/README.md](vulkan/renderer/README.md) |
 | Terrain/water raymarch and SDF shadows | [vulkan/renderer/octree/README.md](vulkan/renderer/octree/README.md) |
 | Sky, atmosphere, clouds, celestial sphere | [vulkan/renderer/sky/README.md](vulkan/renderer/sky/README.md) |
+| Weather, seasons and time of day | [weather/README.md](weather/README.md) |
 | Post-processing composite | [vulkan/renderer/post/README.md](vulkan/renderer/post/README.md) |
 | Vegetation and impostors | [vulkan/renderer/vegetation/README.md](vulkan/renderer/vegetation/README.md) |
 | GLSL sources and shared includes | [shaders/README.md](shaders/README.md) |

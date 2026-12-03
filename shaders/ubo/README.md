@@ -9,7 +9,7 @@ Canonical std140 uniform-block structs. Each file mirrors one CPU struct in [`vu
 | File / folder | Purpose |
 |---------------|---------|
 | `UniformObject.glsl` | Shared scene UBO (320 B): view/projection matrices, camera and light, triplanar and normal-mapping settings, debug mode, tessellation distance/factor, brushes and raymarch screen epsilon. |
-| `SkyUniform.glsl` | Sky and volumetric-cloud UBO (400 B, set 0 binding 6): horizon/zenith/night colours, star and sun flare, cloud coverage/density/wind per tier and raymarch step counts. |
+| `SkyUniform.glsl` | Sky and volumetric-cloud UBO (416 B, set 0 binding 6): horizon/zenith/night colours, star and sun flare, cloud coverage/density/wind per tier, cloud tint and raymarch step counts. |
 | `SdfParamsUBO.glsl` | Global raymarch/debug parameters (80 B): time, step limits, epsilon, render mode, debug flags, water depth, screen size, impostor distances and SDF LoD bounds. |
 | `CaptureUBO.glsl` | Impostor capture camera block (112 B): view-projection, eye position, light direction and colour; used by `ImpostorCapture.frag`. |
 | `WaterUBO.glsl` | Water composite/frame block (176 B): matrices, view position, brush alpha/mode, screen size, blur toggle and vegetation scale; used by `PostProcessRenderer.frag`. |

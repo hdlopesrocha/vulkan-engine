@@ -149,6 +149,11 @@ struct SkyUniform {
     // Gates (0 = off). starMapEnabled is cleared when the photo is missing.
     uint moonEnabled;            // offset 384
     uint starMapEnabled;         // offset 388
+
+    // ── Cloud colour ──
+    // Final cloud radiance multiplier driven by the weather/season system.
+    vec3 cloudTint;              // offset 400
+    float cloudTintPadding;      // offset 412
 };
 
 #endif // SKY_UNIFORM_GLSL

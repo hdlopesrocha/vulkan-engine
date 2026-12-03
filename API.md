@@ -70,6 +70,7 @@ to widgets and loaders are documented in the folder API files for `scene/`,
 | Renderers | [vulkan/renderer/octree/API.md](vulkan/renderer/octree/API.md), [sky](vulkan/renderer/sky/API.md), [water](vulkan/renderer/water/API.md), [vegetation](vulkan/renderer/vegetation/API.md), [post](vulkan/renderer/post/API.md) |
 | Shader interfaces | [shaders/API.md](shaders/API.md), [shaders/includes/API.md](shaders/includes/API.md), [shaders/types/API.md](shaders/types/API.md) |
 | World data | [space/API.md](space/API.md), [sdf/API.md](sdf/API.md), [tree/API.md](tree/API.md), [math/API.md](math/API.md) |
+| Weather and seasons | [weather/API.md](weather/API.md) |
 | Services and server | [services/API.md](services/API.md), [server/API.md](server/API.md), [server/web/src/API.md](server/web/src/API.md) |
 | UI | [widgets/API.md](widgets/API.md), [events/API.md](events/API.md) |
 

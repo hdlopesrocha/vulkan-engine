@@ -9,6 +9,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `agent-api.md` | HTTP endpoints and WebSocket JSON commands for the agent control API, including frame capture, scene edits, camera, layers and brush. |
 | `blender_export.md` | Octree export to `.glb`/`.blend` and the Blender material setup that mirrors the solid renderer. |
 | `celestial-sky.md` | Real Milky Way photograph and physically lit moon in the sky renderer and reflection probe. |
+| `weather.md` | Weather/season/time-of-day model: which settings a look drives, transition behaviour, sun/cloud colour and the Weather widget tabs. |
 | `procedural_tree.md` | Space-colonization tree archetypes stamped into the scene octree as SDF geometry. |
 | `foliage_variations.md` | Foliage parameters, presets and distance functions layered on the procedural trees. |
 | `raymarch-displacement.md` | True raymarched displacement mapping folded into the octree SDF. |

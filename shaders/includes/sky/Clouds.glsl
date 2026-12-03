@@ -413,6 +413,10 @@ vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor,
     }
 
     accum *= clamp(sky.exposure, 0.1, 3.0);
+    // Weather/season "cloud colour": one artist multiplier on the whole
+    // cloud radiance (sun-lit + ambient), so storm grey / cold blue / warm
+    // white looks are a single authored tint.
+    accum *= max(sky.cloudTint, vec3(0.0));
     return vec4(accum, transmittance);
 }
 
@@ -556,6 +560,7 @@ vec3 cloudApproxForReflection(vec3 reflDir, vec3 sunDir, float dayFactor) {
     float sunAmt = max(dot(reflDir, sunDir), 0.0);
     vec3 cloudCol = mix(vec3(0.75, 0.78, 0.82), vec3(1.05, 1.0, 0.95),
                         pow(sunAmt, 3.0) * dayFactor);
+    cloudCol *= max(sky.cloudTint, vec3(0.0));
     return cloudCol * cov * smoothstep(0.02, 0.25, reflDir.y) * dayFactor
          * clamp(sky.exposure, 0.1, 3.0);
 }

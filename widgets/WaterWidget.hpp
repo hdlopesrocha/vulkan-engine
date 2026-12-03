@@ -9,6 +9,9 @@ class WaterWidget : public Widget {
 public:
     WaterWidget(WaterRenderer* renderer_, std::vector<WaterSettings>* params_);
     void render() override;
+    // Draws the per-layer sections without opening a window (Weather widget
+    // Water tab). Also re-uploads the edited layer to the GPU.
+    void renderContent();
 
 private:
     WaterRenderer* renderer;

@@ -55,6 +55,10 @@ struct CloudSettings {
     float silverLining = 0.6f;       // forward-scattering bright edge
     float sunForwardG = 0.55f;       // Henyey-Greenstein g (-0.9..0.9)
     float exposure = 1.0f;           // cloud brightness multiplier
+    // Multiplies the final cloud radiance: the artist "cloud colour" control.
+    // The weather/season system drives it (warm white in summer, cold blue in
+    // winter, grey-blue under rain/storm) and the Clouds tab edits it directly.
+    glm::vec3 cloudTint = glm::vec3(1.0f);
 
     // --- Quality / performance ---
     // Raymarch steps for the fullscreen sky pass (equirect uses half, min 4).

@@ -14,7 +14,10 @@ const char* kQualityNames[] = {"Low", "Medium", "High"};
 void AtmosphereWidget::render() {
     auto wg = ImGuiComponents::BeginColumnWindow(displayTitle().c_str(), &isOpen);
     if (!wg.visible()) return;
+    renderContent();
+}
 
+void AtmosphereWidget::renderContent() {
     std::vector<ImGuiComponents::ColumnSection> sections;
     sections.reserve(4);
 

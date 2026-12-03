@@ -77,8 +77,10 @@ void main() {
     // Sun flare: strong when looking at sun, fades with angle
     float sunFlare = clamp(sky.sunFlare, 0.0, 2.0); // z = user sun flare intensity
     float flare = pow(max(sunDot, 0.0), 800.0 * (1.0 - sunElev * 0.5)) * sunFlare * dayFactor;
-    // Sun color: warm white, modulated by sun elevation
-    vec3 sunColor = mix(vec3(1.0, 0.95, 0.8), warmTint, sunFactor * 0.5);
+    // Sun colour comes from the authored light (weather/season/time of day);
+    // a low sun only adds a mild extra reddening on top of it.
+    vec3 sunColor = mix(ubo.lightColor, ubo.lightColor * warmTint,
+                        clamp(sunFactor * userWarmth * 0.5, 0.0, 1.0));
     // Sky background before clouds (gradient + stars + moon + sun disc).
     vec3 color = baseColor + stars + moon + sunColor * flare;
     // Volumetric clouds: raymarched through the three altitude tiers from the

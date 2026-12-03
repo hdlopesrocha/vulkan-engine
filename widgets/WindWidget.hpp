@@ -9,6 +9,9 @@ class WindWidget : public Widget {
 public:
     explicit WindWidget(VegetationRenderer* vegetationRenderer_, Settings* settings_ = nullptr);
     void render() override;
+    // Draws the wind sections without opening a window (Weather widget Wind
+    // tab).
+    void renderContent();
 
 private:
     VegetationRenderer* vegetationRenderer;

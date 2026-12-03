@@ -10,6 +10,14 @@ WaterWidget::WaterWidget(WaterRenderer* renderer_, std::vector<WaterSettings>* p
 }
 
 void WaterWidget::render() {
+    if (!renderer || !params) return;
+
+    auto wg = ImGuiComponents::BeginColumnWindow(displayTitle().c_str(), &isOpen);
+    if (!wg.visible()) return;
+    renderContent();
+}
+
+void WaterWidget::renderContent() {
     using namespace ImGuiComponents;
 
     if (!renderer || !params) return;
@@ -20,9 +28,6 @@ void WaterWidget::render() {
     if ((uint32_t)currentLayer >= count) currentLayer = static_cast<int>(count - 1);
 
     WaterSettings &layerParams = (*params)[currentLayer];
-
-    auto wg = ImGuiComponents::BeginColumnWindow(displayTitle().c_str(), &isOpen);
-    if (!wg.visible()) return;
 
     std::vector<ColumnSection> sections;
     sections.reserve(23);

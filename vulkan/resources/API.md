@@ -40,7 +40,7 @@ Owns the material-palette storage buffer and the per-brush `{type, index}` image
 
 ### `SkySphere` (`SkySphere.hpp`)
 
-Packs and uploads the `SkyUniform` buffer (sky, clouds, atmosphere and celestial blocks); owns no geometry.
+Packs and uploads the `SkyUniform` buffer (sky gradient, clouds incl. `cloudTint`, atmosphere and celestial blocks); owns no geometry.
 
 - `explicit SkySphere()`; `~SkySphere()`.
 - `void init(VulkanApp* app, SkySettings& settings, VkDescriptorSet descriptorSet)` — creates the sky buffer and writes it at binding 6 when `descriptorSet` is valid.

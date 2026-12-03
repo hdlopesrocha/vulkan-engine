@@ -15,7 +15,10 @@ void CloudWidget::render() {
     // column overflow, mouse wheel never scrolls vertically.
     auto wg = ImGuiComponents::BeginColumnWindow(displayTitle().c_str(), &isOpen);
     if (!wg.visible()) return;
+    renderContent();
+}
 
+void CloudWidget::renderContent() {
     // ---- Sections: each must be self-contained (header + controls) so it can
     // ---- be moved as a whole into another column when the current one fills up.
     std::vector<ImGuiComponents::ColumnSection> sections;
@@ -147,6 +150,10 @@ void CloudWidget::render() {
     sections.emplace_back([this]() {
         ImGui::Text("Lighting");
         ImGuiComponents::ColSeparator();
+        ImGuiComponents::ColorEdit3Field("Cloud Tint", &settings.cloudTint.x,
+            "Multiplies the final cloud radiance: the artist cloud colour.\n"
+            "Warm white = sunny, grey-blue = rain/storm, cold blue = winter.\n"
+            "The Season/Weather tabs drive this; edit here for a custom look.");
         ImGuiComponents::FieldLabel("Silver Lining", "Bright rim when looking near the sun through thin cloud.");
         ImGui::SetNextItemWidth(kSettingsColWidth);
         ImGui::SliderFloat("##Silver Lining", &settings.silverLining, 0.0f, 2.0f, "%.2f");
@@ -163,6 +170,6 @@ void CloudWidget::render() {
     // ---- Packing: best-fit over the last frame's measured section heights.
     static std::vector<float> cachedH;
     static const std::vector<float> estimates = {260.0f, 340.0f, 340.0f,
-                                                 340.0f, 220.0f, 200.0f};
+                                                 340.0f, 220.0f, 250.0f};
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
 }

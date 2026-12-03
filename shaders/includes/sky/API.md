@@ -43,7 +43,7 @@ Include order: `SkyView.glsl` after the block declaration; `Clouds.glsl` needs `
 - `float cloudDensityCheapAt(vec3 pos)` — cheap density sample (shadow field).
 - `float cloudPhaseHG(float cosTheta, float g)` — Henyey-Greenstein phase.
 - `bool cloudSlabIntersect(vec3 origin, vec3 dir, float base, float thickness, out float t0, out float t1)` — slab interval.
-- `vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor, vec3 skyBackground, float dayFactor, int maxSteps)` — full volumetric march; returns premultiplied colour/alpha.
+- `vec4 raymarchClouds(vec3 camPos, vec3 viewDir, vec3 sunDir, vec3 sunColor, vec3 skyBackground, float dayFactor, int maxSteps)` — full volumetric march; returns premultiplied colour/alpha. The result is scaled by `sky.exposure` and `sky.cloudTint`.
 - `float cloudShadowFieldEx(vec2 xz, int tier, float softness01, bool cheap)` — per-tier shadow field.
 - `float cloudShadowField(vec2 xz, int tier)` — default-softness shadow field.
 - `float cloudSunTransmittanceEx(vec3 worldPos, vec3 sunDirTo, bool cheap)` — sun transmittance from a point.

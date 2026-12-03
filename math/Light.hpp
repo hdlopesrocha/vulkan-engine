@@ -22,9 +22,14 @@ public:
     void setIntensity(float i) { intensity = i; }
     
     // Set direction from spherical coordinates (useful for UI control)
+    // NOTE: this authors the light DIRECTION (from the light toward the
+    // scene). A sun above the horizon therefore has a NEGATIVE elevation
+    // here; the Light widget and weather/ expose elevation above the horizon
+    // and negate at the boundary.
     void setFromSpherical(float azimuthDeg, float elevationDeg);
     
-    // Get spherical coordinates from current direction
+    // Get spherical coordinates from current direction (same inverted-sign
+    // direction-space convention as setFromSpherical).
     void getSpherical(float &azimuthDeg, float &elevationDeg) const;
     
 private:

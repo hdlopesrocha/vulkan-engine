@@ -15,21 +15,36 @@ LightWidget::LightWidget(Light* l)
 
 void LightWidget::updateLight() {
 	if (!light) return;
-
-	light->setFromSpherical(azimuth, elevation);
-	std::cout << "[LightWidget] Az=" << azimuth << " El=" << elevation
-			  << " Dir=(" << light->getDirection().x << ", " << light->getDirection().y << ", " << light->getDirection().z << ")\n";
+	// The UI edits the SUN's elevation above the horizon; Light stores the
+	// direction from the light toward the scene (inverted Y).
+	light->setFromSpherical(azimuth, -elevation);
 }
 
 void LightWidget::calculateAnglesFromDirection() {
 	if (!light) return;
 	light->getSpherical(azimuth, elevation);
+	elevation = -elevation;
 }
 
 void LightWidget::render() {
 	ImGuiHelpers::WindowGuard wg(displayTitle().c_str(), &isOpen);
 	if (!wg.visible()) return;
-    
+	renderContent();
+}
+
+void LightWidget::renderContent() {
+	if (!light) return;
+
+	// Pick up direction/colour changes made by the weather system or another
+	// panel since the last frame.
+	calculateAnglesFromDirection();
+	intensity = light->getIntensity();
+	{
+		glm::vec3 col = light->getColor();
+		color[0] = col.r;
+		color[1] = col.g;
+		color[2] = col.b;
+	}
 	{
 		glm::vec3 dir = light->getDirection();
 		float dirArray[3] = { dir.x, dir.y, dir.z };
@@ -51,7 +66,7 @@ void LightWidget::render() {
 		if (ImGui::SliderFloat("Elevation", &elevation, -89.0f, 89.0f, "%.1f°")) {
 			updateLight();
 		}
-		ImGuiHelpers::SetTooltipIfHovered("Vertical angle\n0° = Horizon, +90° = Zenith (straight up), -90° = Nadir (straight down)");
+		ImGuiHelpers::SetTooltipIfHovered("Sun elevation above the horizon\n0° = Horizon, +90° = Zenith (straight up), -90° = Nadir (straight down)");
 
 		ImGui::Separator();
 		ImGui::Text("Light Properties:");

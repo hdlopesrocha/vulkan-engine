@@ -56,13 +56,11 @@
 #include "utils/SceneMaterialTable.hpp"
 #include "utils/RemoteScene.hpp"
 #include "widgets/SettingsWidget.hpp"
-#include "widgets/SkyWidget.hpp"
 #include "widgets/SkySettings.hpp"
 #include "widgets/CloudSettings.hpp"
-#include "widgets/CloudWidget.hpp"
-#include "widgets/AtmosphereWidget.hpp"
+#include "weather/WeatherSystem.hpp"
+#include "widgets/WeatherWidget.hpp"
 #include "widgets/PhysicsWidget.hpp"
-#include "widgets/WaterWidget.hpp"
 #include "widgets/GraphicsQualityWidget.hpp"
 #include "widgets/RenderTargetsWidget.hpp"
 #include "widgets/ImpostorWidget.hpp"
@@ -75,10 +73,8 @@
 #include "events/ControllerManager.hpp"
 #include "widgets/ControllerParametersWidget.hpp"
 #include "widgets/GamepadWidget.hpp"
-#include "widgets/LightWidget.hpp"
 #include "widgets/VulkanResourcesManagerWidget.hpp"
 #include "widgets/QueueTimelineWidget.hpp"
-#include "widgets/WindWidget.hpp"
 #include "widgets/WindParticlesWidget.hpp"
 #include "widgets/RaymarchWidget.hpp"
 #include "widgets/GrassWidget.hpp"
@@ -442,9 +438,10 @@ public:
     // swapchain-resize recreation.
     static constexpr uint32_t SKY_CACHE_WARMUP = 3; // frames in flight
     // The signature covers every SkySettings / CloudSettings input the
-    // equirect probe reads (incl. night colours, the star photo and the moon),
-    // plus the quantised cloud clock. 64 floats with the unused tail zeroed.
-    static constexpr size_t SKY_SIG_SIZE = 64;
+    // equirect probe reads (incl. night colours, the star photo, the moon and
+    // the sun colour/intensity) plus the quantised cloud clock. 72 floats with
+    // the unused tail zeroed.
+    static constexpr size_t SKY_SIG_SIZE = 72;
     uint32_t skyRenderRuns = 0;          // frames actually rendered so far
     float skySig[SKY_SIG_SIZE] = {};     // last rendered input signature (sky + clouds + quantized time)
     bool skySigValid = false;            // skySig holds a rendered frame's values
@@ -452,10 +449,7 @@ public:
     // from a worker thread after its command buffer begins (see below).
     std::mutex skySigMutex;
     std::shared_ptr<SettingsWidget> settingsWidget;
-    std::shared_ptr<SkyWidget> skyWidget;
-    std::shared_ptr<class CloudWidget> cloudWidget;
-    std::shared_ptr<class AtmosphereWidget> atmosphereWidget;
-    std::shared_ptr<WaterWidget> waterWidget;
+    std::shared_ptr<WeatherWidget> weatherWidget;
     std::shared_ptr<GraphicsQualityWidget> graphicsQualityWidget;
     std::shared_ptr<RenderTargetsWidget> renderTargetsWidget;
     std::shared_ptr<ImpostorService> impostorService;
@@ -466,10 +460,8 @@ public:
     ControllerManager controllerManager;
     std::shared_ptr<ControllerParametersWidget> controllerParametersWidget;
     std::shared_ptr<GamepadWidget> gamepadWidget;
-    std::shared_ptr<LightWidget> lightWidget;
     std::shared_ptr<VulkanResourcesManagerWidget> vulkanResourcesManagerWidget;
     std::shared_ptr<QueueTimelineWidget> queueTimelineWidget;
-    std::shared_ptr<WindWidget> windWidget;
     // Wind-trail particle visualization editor (WindRenderer): trail duration/
     // color/width + the shared wind parameters.
     std::shared_ptr<WindParticlesWidget> windParticlesWidget;
@@ -662,7 +654,11 @@ public:
     int sceneWindowActionFrame_ = 0;
     std::string sceneWindowAction_;
     void applyBenchCameraPath();
-    Light light = Light(glm::vec3(-1.0f, -1.0f, -1.0f));
+    Light light = Light(glm::vec3(-1.0f, -1.0f, -1.0f),
+                        glm::vec3(1.0f, 1.0f, 0.9f));
+    // Weather/season/time-of-day driver. Configured in createUiWidgets() once
+    // the sky/cloud/atmosphere/water targets exist.
+    weather::WeatherSystem weatherSystem;
     EventManager eventManager;
     // Loader-owned listener for the active procedural tab (Main's infinite
     // terrain). Subscribed only while that tab is active and its content is
@@ -1407,6 +1403,18 @@ public:
                   << std::endl;
     }
 
+    // Headless sun override: VULKAN_SUN="azimuth,elevation" in degrees, using
+    // the Light direction-space convention of the test scripts (a sun ABOVE
+    // the horizon has a negative elevation). Re-applied after the weather
+    // system pushes its default look so an explicit env request wins.
+    void applySunEnvOverride() {
+        if (const char* sun = std::getenv("VULKAN_SUN")) {
+            float azi = 0.0f, elev = 0.0f;
+            if (std::sscanf(sun, "%f,%f", &azi, &elev) == 2)
+                light.setFromSpherical(azi, elev);
+        }
+    }
+
     // Headless overrides for the celestial sphere + moon (night-sky captures).
     //   VULKAN_SKY_MAP=0|1              real all-sky photo on/off (fallback = procedural)
     //   VULKAN_SKY_MAP_INTENSITY=<x>    photo radiance multiplier
@@ -1604,11 +1612,7 @@ public:
 
         // VULKAN_SUN="azimuth,elevation": override the sun angle in degrees
         // (headless sunrise / sunset / night validation of the atmosphere).
-        if (const char* sun = std::getenv("VULKAN_SUN")) {
-            float azi = 0.0f, elev = 0.0f;
-            if (std::sscanf(sun, "%f,%f", &azi, &elev) == 2)
-                light.setFromSpherical(azi, elev);
-        }
+        applySunEnvOverride();
 
         // Displacement test scene: a deterministic close view of the slab and
         // sphere unless the caller supplied VULKAN_CAMERA.
@@ -1959,17 +1963,52 @@ public:
     }
 
     void createUiWidgets() {
-        skyWidget = std::make_shared<SkyWidget>(sceneRenderer->getSkySettings());
-        cloudWidget = std::make_shared<CloudWidget>(sceneRenderer->getCloudSettings());
-        atmosphereWidget = std::make_shared<AtmosphereWidget>(sceneRenderer->getAtmosphereSettings());
+        // ── Weather system: bind every environment target it drives and push
+        // the initial look. The default selection (Summer / Partly Cloudy /
+        // Afternoon) reproduces the engine's original values, so a fresh scene
+        // is unchanged until a different season/weather/time is selected.
+        weather::WeatherSystem::Targets weatherTargets;
+        weatherTargets.light = &light;
+        weatherTargets.sky = &sceneRenderer->getSkySettings();
+        weatherTargets.clouds = &sceneRenderer->getCloudSettings();
+        weatherTargets.atmosphere = &sceneRenderer->getAtmosphereSettings();
+        weatherTargets.water = &waterParams;
+        if (sceneRenderer->vegetationRenderer) {
+            auto& wind = sceneRenderer->vegetationRenderer->getWindSettings();
+            weatherTargets.windAmplitude = &wind.fbmAmplitude;
+            weatherTargets.windSpeed = &wind.speed;
+        }
+        // Water layer params live on the app; the renderer only mirrors them.
+        weatherTargets.onWaterChanged = [this]() {
+            if (!sceneRenderer || !sceneRenderer->waterRenderer) return;
+            for (uint32_t i = 0; i < waterParams.size(); ++i) {
+                sceneRenderer->waterRenderer->updateGPUParamsForLayer(
+                    i, waterParams[i]);
+            }
+        };
+        weatherSystem.configure(weatherTargets);
+        weatherSystem.applyImmediately();
+        // Headless overrides were parsed before this boot stage; re-assert
+        // them so the weather defaults never mask an explicit env request.
+        applyAtmosphereEnvOverrides();
+        applyCloudEnvOverrides();
+        applySkyEnvOverrides();
+        applySunEnvOverride();
+
         physicsWidget = std::make_shared<PhysicsWidget>(settings);
         widgetManager.addWidget(physicsWidget);
         // Create settings widget (was missing previously)
         settingsWidget = std::make_shared<SettingsWidget>(
             settings, &sceneRenderer->getAtmosphereSettings(),
             &sceneRenderer->getCloudSettings(), &sceneRenderer->getSkySettings());
-        // Water UI uses the application-owned water params vector and updates GPU state explicitly.
-        waterWidget = std::make_shared<WaterWidget>(sceneRenderer->waterRenderer.get(), &waterParams);
+        // One weather window with tabs for the light/sky/stars/clouds/
+        // atmosphere/water/wind blocks (their standalone windows are gone).
+        weatherWidget = std::make_shared<WeatherWidget>(
+            weatherSystem, light, sceneRenderer->getSkySettings(),
+            sceneRenderer->getCloudSettings(),
+            sceneRenderer->getAtmosphereSettings(),
+            sceneRenderer->waterRenderer.get(), &waterParams,
+            sceneRenderer->vegetationRenderer.get(), &settings);
 
         // Right-aligned main-UI preset buttons (publishes SetGraphicsQualityEvent).
         graphicsQualityWidget = std::make_shared<GraphicsQualityWidget>(&eventManager);
@@ -1984,12 +2023,10 @@ public:
         gamepadWidget = std::make_shared<GamepadWidget>(&controllerManager, &nunchukPublisher);
         // Auto-connect to a Wiimote (with or without Nunchuk) on startup.
         nunchukPublisher.connect();
-        lightWidget = std::make_shared<LightWidget>(&light);
         vulkanResourcesManagerWidget = std::make_shared<VulkanResourcesManagerWidget>(&resources);
         vulkanResourcesManagerWidget->updateWithApp(this);
         queueTimelineWidget = std::make_shared<QueueTimelineWidget>(this);
         queueTimelineWidget->updateWithApp(this);
-        windWidget = std::make_shared<WindWidget>(sceneRenderer->vegetationRenderer.get(), &settings);
         windParticlesWidget = std::make_shared<WindParticlesWidget>(
             &settings, sceneRenderer->vegetationRenderer.get());
         raymarchWidget = std::make_shared<RaymarchWidget>(
@@ -2044,15 +2081,10 @@ public:
         widgetManager.addWidget(gamepadWidget);
         widgetManager.addWidget(settingsWidget);
         widgetManager.addWidget(graphicsQualityWidget);
-        widgetManager.addWidget(lightWidget);
-        widgetManager.addWidget(skyWidget);
-        widgetManager.addWidget(cloudWidget);
-        widgetManager.addWidget(atmosphereWidget);
-        widgetManager.addWidget(waterWidget);
+        widgetManager.addWidget(weatherWidget);
         widgetManager.addWidget(renderTargetsWidget);
         widgetManager.addWidget(vulkanResourcesManagerWidget);
         widgetManager.addWidget(queueTimelineWidget);
-        widgetManager.addWidget(windWidget);
         widgetManager.addWidget(windParticlesWidget);
         widgetManager.addWidget(raymarchWidget);
         widgetManager.addWidget(grassWidget);
@@ -2634,6 +2666,9 @@ public:
 
         mainTime += deltaTime;
         lastFrameDelta = deltaTime;
+        // Weather transitions (season/time-of-day/preset) write the live
+        // settings blocks before the sky/cloud/atmosphere uploads below.
+        weatherSystem.update(deltaTime);
         if (sceneRenderer && sceneRenderer->vegetationRenderer) {
             sceneRenderer->vegetationRenderer->setWindTime(mainTime);
             sceneRenderer->vegetationRenderer->setImpostorDistance(settings.impostorDistance);
@@ -2832,7 +2867,9 @@ public:
         uboStatic.viewPosition = camera.getPosition();
         uboStatic.lightDirection = glm::vec3(light.getDirection());
         uboStatic.lightElevation = uboStatic.lightDirection.y;
-        uboStatic.lightColor = glm::vec3(1.0f, 1.0f, 0.9f);
+        // Sun colour * intensity drives every lit surface (and the sky disc);
+        // the WeatherSystem authors both, the Light tab edits them directly.
+        uboStatic.lightColor = light.getColor() * light.getIntensity();
         // Canonical scene UBO fields (see vulkan/ubo/UniformObject.hpp)
         uboStatic.debugMode = settings.debugMode;
         uboStatic.roughnessEnabled = settings.roughnessEnabled ? 1u : 0u;
@@ -3330,6 +3367,9 @@ public:
                 sky.moonEnabled ? 1.0f : 0.0f, sky.moonAzimuthDeg, sky.moonElevationDeg,
                 sky.moonAngularDiameterDeg, sky.moonBrightness, sky.moonEarthshine,
                 skyLightDir.x, skyLightDir.y, skyLightDir.z,
+                light.getColor().r * light.getIntensity(),
+                light.getColor().g * light.getIntensity(),
+                light.getColor().b * light.getIntensity(),
                 settings.cloudsEnabled && clouds.enabled ? 1.0f : 0.0f,
                 clouds.lowEnabled ? 1.0f : 0.0f, clouds.midEnabled ? 1.0f : 0.0f, clouds.highEnabled ? 1.0f : 0.0f,
                 clouds.lowCoverage, clouds.midCoverage, clouds.highCoverage, cloudT,
@@ -3339,6 +3379,7 @@ public:
                 clouds.lowBaseHeight, clouds.midBaseHeight, clouds.highBaseHeight,
                 clouds.lowThickness, clouds.midThickness, clouds.highThickness,
                 clouds.detailStrength, clouds.exposure,
+                clouds.cloudTint.r, clouds.cloudTint.g, clouds.cloudTint.b,
                 clouds.silverLining, clouds.ambientBoost, clouds.sunForwardG,
                 static_cast<float>(clouds.raymarchSteps), static_cast<float>(clouds.lightSteps)
             }};
