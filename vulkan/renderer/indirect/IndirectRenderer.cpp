@@ -469,6 +469,25 @@ void IndirectRenderer::setVegetationChunkInfo(const std::unordered_map<uint32_t,
     // prepareCull), so the new map is picked up automatically.
 }
 
+void IndirectRenderer::setMainVegChunkInfo(VkBuffer chunkInfo) {
+    if (chunkInfo == VK_NULL_HANDLE) return;
+    if (vegMainChunkInfoBuffer == chunkInfo && vegMainChunkInfoBound) return;
+    vegMainChunkInfoBuffer = chunkInfo;
+    if (computeDescriptorSets.empty()) return;
+    // Binding 24 is shared with the (now unused) cascade table. Directional
+    // shadows are SDF-raymarched, so the main-view vegetation cull is the only
+    // consumer; point it at the flat chunk table. initCascadeCull() clears the
+    // bound flag so a later re-init re-points the descriptor.
+    for (uint32_t f = 0; f < MAX_CULL_FRAMES; ++f) {
+        DescriptorWriter(app_->getDevice())
+            .writeBuffer(computeDescriptorSets[f], 24,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, chunkInfo, 0,
+                         VK_WHOLE_SIZE)
+            .flush();
+    }
+    vegMainChunkInfoBound = true;
+}
+
 void IndirectRenderer::updateVegTable() {
     if (meshCapacity == 0) return;
     VkDeviceSize vegTableSize = sizeof(glm::vec4) * meshCapacity;
@@ -637,6 +656,7 @@ void IndirectRenderer::setVegCascadeData(VkBuffer chunkInfo,
         const std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES>& impCompact,
         const std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES>& impCount) {
     vegCascadeInfoBuffer = chunkInfo;
+    vegMainChunkInfoBound = false;
     vegCascadeBbCompact = bbCompact;
     vegCascadeBbCount = bbCount;
     vegCascadeImpCompact = impCompact;
@@ -1669,6 +1689,7 @@ void IndirectRenderer::initSlots(VulkanApp* app,
                                  uint32_t totalIndexBytes)
 {
     app_ = app;
+    vegMainChunkInfoBound = false;
     std::lock_guard<std::recursive_mutex> guard(mutex);
 
     // Fixed-capacity pools are allocated ONCE at startup to worst-case size.
@@ -2863,6 +2884,7 @@ bool IndirectRenderer::uploadSlot(VulkanApp* app, uint32_t slotIndex, float prio
 void IndirectRenderer::initCascadeCull(VulkanApp* app) {
     if (cascadeCullInited) return;
     cascadeCullInited = true;
+    vegMainChunkInfoBound = false;
 
     // Create storage buffer for cascade matrices (3 mat4 = 192 bytes)
     cascadeMatrixBuffer = app->createBuffer(sizeof(glm::mat4) * 3,
@@ -2911,7 +2933,10 @@ void IndirectRenderer::initCascadeCull(VulkanApp* app) {
             // tiny dummy so the statically-referenced bindings stay valid. The veg cascade
             // dispatch is only actually issued when vegCascadeInited, so the dummy is never read.
             VkBuffer vd = vegDummyBuffer.buffer;
-            VkBuffer v24 = vegCascadeInited ? vegCascadeInfoBuffer : vd;
+            VkBuffer v24 = vegCascadeInited ? vegCascadeInfoBuffer
+                          : (vegMainChunkInfoBuffer != VK_NULL_HANDLE
+                                 ? vegMainChunkInfoBuffer
+                                 : vd);
             VkBuffer v25 = vegCascadeInited ? vegCascadeBbCompact[f][0] : vd;
             VkBuffer v26 = vegCascadeInited ? vegCascadeBbCount[f][0] : vd;
             VkBuffer v27 = vegCascadeInited ? vegCascadeBbCompact[f][1] : vd;

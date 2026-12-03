@@ -24,4 +24,5 @@ Slotted, GPU-culled mesh renderer used for octree chunk geometry and the vegetat
 - Slots and packed spans are never compacted; reuse is explicit and thread-safe (`SlotAllocator`, `PackedSpaceAllocator`).
 - Per-chunk copies are enqueued through `streaming::UploadManager`; `onComplete` publishes the indirect/bounds entry, so a draw never references a buffer still being written.
 - The cull output layout is triple-buffered (`MAX_CULL_FRAMES = 3`); `setCullFrame()` picks the slot and the debug renderers read the same one.
+- The main-view vegetation cull reads the flat per-chunk table from descriptor binding 24 (`setMainVegChunkInfo`), not the per-solid-draw table at binding 9; the terrain is raymarched and has no solid draw entries. `VegetationRenderer::prepareCull()` rebinds it every time its chunk-info buffer changes.
 - Octree topology details and the packed-pool contract are described in `../../../docs/gpu_octree_meshing.tex`.

@@ -257,6 +257,12 @@ public:
     // uint32 meshId used as the draw entry index). value = vec4(instanceCount,
     // firstInstance, 0, 0).
     void setVegetationChunkInfo(const std::unordered_map<uint32_t, glm::vec4>& info);
+    // Flat per-chunk vegetation table for the main-view cull (binding 24):
+    // three vec4 per chunk {aabbMin, aabbMax, {instanceCount, firstInstance}}.
+    // The terrain is raymarched and has no per-solid-draw entries, so the main
+    // vegetation cull reads this table directly. Safe to call whenever the
+    // VegetationRenderer recreates its chunk-info buffer.
+    void setMainVegChunkInfo(VkBuffer chunkInfo);
     // Vegetation cascade (shadow) streams: bind the per-cascade billboard/impostor
     // command + count buffers into the merged IndirectRenderer.comp descriptor set (bindings
     // 24..36). Called by VegetationRenderer each frame so re-grows are reflected and
@@ -500,6 +506,11 @@ private:
     // VegetationRenderer after both renderers are initialized (VEG_CULL_FRAMES ==
     // MAX_CULL_FRAMES == 3, so the per-frame indices line up).
     VkBuffer vegCascadeInfoBuffer = VK_NULL_HANDLE;
+    // Main-view flat vegetation chunk table bound to binding 24 when no
+    // cascade table owns it (directional shadows are SDF-raymarched, so the
+    // main cull is the only consumer in the default scene).
+    VkBuffer vegMainChunkInfoBuffer = VK_NULL_HANDLE;
+    bool vegMainChunkInfoBound = false;
     std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES> vegCascadeBbCompact{};
     std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES> vegCascadeBbCount{};
     std::array<std::array<VkBuffer, 3>, MAX_CULL_FRAMES> vegCascadeImpCompact{};

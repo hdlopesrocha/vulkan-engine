@@ -31,7 +31,7 @@ Per-chunk bladed-grass instance renderer with its own offscreen targets and the 
 - `void preallocate(VulkanApp* app, uint32_t maxChunks = kMaxVegChunks, uint32_t maxInstancesPerChunk = kMaxVegInstancesPerChunk)` — allocates all culling buffers to worst-case capacity in one init-time burst; idempotent for equal sizes.
 - `void consolidateChunks(VulkanApp* app)` — builds the concatenated instance buffer, per-chunk metadata and baked heights for GPU culling.
 - `bool pollConsolidation()` — publishes a fence-complete consolidation generation; returns true when a new generation completed.
-- `void prepareCull()` — publishes the chunk table for the solid merged cull dispatch; must be called outside any render pass and cycles the triple-buffered cull slots.
+- `void prepareCull()` — publishes the flat chunk table and binds it to descriptor binding 24 of the solid merged cull dispatch (`IndirectRenderer::setMainVegChunkInfo`), then hands the chunk count and command buffers over; must be called outside any render pass and cycles the triple-buffered cull slots.
 - `void updateWindParamsUBO(const glm::vec3& cameraPos)` — update the per-frame wind params UBO before any wind-consuming draw.
 - `void updateWindFieldUBO()` — packs and uploads the shared wind-field UBO (set 0 binding 27) with write-on-change caching.
 - `Buffer getWindFieldBuffer() const` — scene-owned shared wind-field buffer for binding into the main sets.

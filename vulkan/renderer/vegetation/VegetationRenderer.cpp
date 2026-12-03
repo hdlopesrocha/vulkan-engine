@@ -700,6 +700,9 @@ void VegetationRenderer::prepareCull() {
     // The actual GPU dispatch happens inside solidIR->prepareCull, which runs
     // AFTER this call in the frame (see MyApp.cpp ordering).
     if (solidIR) {
+        // The main-view cull reads the flat chunk table through binding 24.
+        // Point it at the table that writeVegChunkInfo() just refreshed.
+        solidIR->setMainVegChunkInfo(vegChunkInfoBuffer.buffer);
         // The merged cull reads the flat chunk table (binding 9); the chunk
         // count is what enables the main-view vegetation stream. Cascade
         // buffers are no longer produced (SDF shadows replaced CSM).

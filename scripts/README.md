@@ -12,6 +12,7 @@ Helper scripts for validation, benchmarking, visual comparison, asset conversion
 | `compare_raymarch_eps.sh`, `compare_raymarch_param.sh` | A/B captures for the screen-space hit epsilon and the parametric child-exit path, compared with ImageMagick. |
 | `test_droplets.sh` | Headless droplet-physics test on lavapipe/Xvfb, checking falling, collision, settling and reseeding. |
 | `test_forests.sh`, `test_trees.sh` | Forest patch placement and nine-layer cork/eucalyptus/pine tree biome regressions. |
+| `test_grass.sh` | Bladed-grass cull regression: ground-level Main scene with grass on/off, placement and image A/B checks. |
 | `atmosphere_reference.sh`, `atmosphere_ref_table.py` | Runs the report's reference scene/configuration matrix and renders `summary.csv` as LaTeX table rows. |
 | `png_diff.py`, `png_region_stats.py`, `png_stars.py`, `png_celestial.py` | Dependency-free PNG statistics: A/B difference, fixed-region luminance, star counts/runs and moon colour. |
 | `agent_client.py` | Dependency-free HTTP/WebSocket client for the agent API (state, render, JSON commands). |
