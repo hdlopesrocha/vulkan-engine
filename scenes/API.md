@@ -107,6 +107,13 @@ Real-world Lisbon scene loader: a downloaded satellite DEM sampled as an octree 
 - `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — builds `SatelliteDistance` from the PNG, uses its `tileSize()` (30 m, the raster's ground sample) for the octree leaf, intersects it with the map box and the `HeightMap` normal step, and stamps the result into layer 0 with `LandBrush`/`TriplanarMappingPainter`. Layer 1 is the water volume: the map box from the prepared −5 m seabed up to `y = 0`, minus the opaque terrain through `OctreeDifferenceFunction`. A missing raster is logged and leaves both layers empty.
 - `SceneCameraPose cameraPose() const override` — view from the Tagus looking north over the city, with a 40,960 m far plane.
 
+### `ChristRedeemerSceneLoader` (`ChristRedeemerSceneLoader.hpp`)
+
+Standalone SDF model of Lisbon's Cristo Rei (Christ the King) monument; derives from `SceneLoaderCallback`.
+- `static constexpr float kRootHalfExtent = 512.0f`, `kPlazaRadius = 220.0f`, `kTowerBase = 4.5f`, `kTowerTop = 82.0f`, `kStatueBase = 85.0f` — root cube, plaza and monument heights in metres.
+- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — stamps the circular plaza, three terraces, arched 82 m pedestal (including pilasters, cornice, plinth and cross relief), and the 27 m figure. The robe uses `RobeDistanceFunction`; the body, head, hair, beard, hands, fingers and belt/collar use sphere/capsule/tapered-capsule/tapered-cylinder/torus primitives. Arch and eye sockets are cut with `DeleteSignedDistanceOperation`.
+- `SceneCameraPose cameraPose() const override` — raised three-quarter-front view at `(0, 70, 130)`, pitch `-6°`, far plane `1500 m`.
+
 ### `TestSceneLoader` (`TestSceneLoader.hpp`)
 
 Test-object loader; in single-shape mode it clears the target layers and stamps exactly one `TestShape` at the origin. Derives from `SceneLoaderCallback` and `TestObjectCatalog`.
@@ -283,7 +290,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 - `void add(SceneType type)` — registers a type; throws `std::invalid_argument` for an empty or duplicate id.
 - `const SceneType* find(const std::string& id) const` — registered type or `nullptr`.
 - `const std::vector<SceneType>& all() const` / `bool empty() const` — iteration helpers.
-- `static SceneTypeRegistry builtins()` — the engine's built-in procedural scenes (empty, main, open world, Lisbon, test, music, pattern/blend/displacement test).
+- `static SceneTypeRegistry builtins()` — the engine's built-in procedural scenes (empty, main, open world, Lisbon, Christ Redeemer, test, music, pattern/blend/displacement test).
 
 ## Structs and enums
 
@@ -324,7 +331,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 - Layer ids are stable keys (wire protocol, GPU per-layer arrays, settings/undo), while layer positions are list order; use `Scene::findLayer()` for ids and `Scene::layerAt()` for positions.
 - `LocalScene` keeps removed layers alive in a retired list until the next controlled reset because worker tasks may still hold a `Layer*`; call `stopPools()` before destroying objects captured by enqueued tasks.
 - Chunk ids and revisions are deduplicated by `LocalScene`; `buildChunkTopology` returns `UpToDate` for a revision already resident on the GPU.
-- Built-in type ids are the string constants `scene::kEmptyType` (`"empty"`), `kMainType` (`"main"`), `kOpenWorldType` (`"open-world"`), `kLisbonType` (`"lisbon"`), `kTestType` (`"test"`), `kMusicType` (`"music"`), `kPatternTestType` (`"pattern-test"`), `kBlendTestType` (`"blend-test"`) and `kDisplacementTestType` (`"displacement-test"`).
+- Built-in type ids are the string constants `scene::kEmptyType` (`"empty"`), `kMainType` (`"main"`), `kOpenWorldType` (`"open-world"`), `kLisbonType` (`"lisbon"`), `kChristRedeemerType` (`"christ-redeemer"`), `kTestType` (`"test"`), `kMusicType` (`"music"`), `kPatternTestType` (`"pattern-test"`), `kBlendTestType` (`"blend-test"`) and `kDisplacementTestType` (`"displacement-test"`).
 - `SceneHost` is implemented by `MyApp`: it quiesces GPU state before a build, snapshots layer handlers and material slots, and finalizes or switches tabs on the main thread. `SceneManager` itself stays CPU-only and testable.
 - `SceneTab` keeps its `SceneLoaderCallback` alive so a loader-owned event listener (for example the Main scene's infinite terrain) outlives the content build.
 - `SceneManager::stopPools()` is terminal because thread pools cannot restart; it is only for shutdown or the device-lost path.

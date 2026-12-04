@@ -193,6 +193,12 @@ Raster-backed infinite heightfield SDF and `HeightFieldSurface` implementation; 
 - `const BoundingBox &bounds() const` — the world-metre box the raster is mapped onto.
 - Deleted copy constructor/assignment: the internal `HeightMap` references the owned raster and must not be relocated.
 
+### `RobeDistanceFunction` (`RobeDistanceFunction.hpp`)
+Flared, fluted robe volume of revolution; inherits `SignedDistanceFunction`.
+- `RobeDistanceFunction(float bottomRadius, float waistRadius, float topRadius, float waistHeight, float foldAmount, int foldCount, float foldTwist, const Transformation &model, float bias)` — radii are local X units, the model Y scale is the world height, and the model Z scale makes the cross-section elliptical. `waistHeight` is normalized 0..1, `foldAmount` is a radial fraction and `foldTwist` is the fold-phase advance over the full height.
+- `float distance(const glm::vec3 &p) const override` — eased radius profile with a hem flare, sinusoidal folds and a conservative fold-slope Lipschitz correction.
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override` — covers the maximum flared radius and half-height.
+
 ### `OctreeDifferenceFunction` (`OctreeDifferenceFunction.hpp`)
 Box or sphere minus an existing octree field (`max(volume, -(treeSdf + bias))`); inherits `SignedDistanceFunction`.
 - Public fields: `Octree * tree`, `float bias`.

@@ -1916,8 +1916,9 @@ public:
         camera = sceneManager_->activeCamera();
         sceneRenderer->setWorld(world);
 
-        // VULKAN_GENERATE_SCENE=main|openworld|lisbon|test: build the procedural
-        // landscape headlessly (the File > Generate Scene menu entry) so
+        // VULKAN_GENERATE_SCENE=main|openworld|lisbon|christ-redeemer|test:
+        // build the procedural landscape headlessly (the File > Generate Scene
+        // menu entry) so
         // atmospheric captures have real terrain, mountains and vegetation
         // instead of the empty initial tab. Asynchronous like the menu path:
         // VULKAN_BENCH_EXIT_AFTER waits for sceneContentReady() before it
@@ -1930,6 +1931,8 @@ public:
                 sceneManager_->requestGenerate(scene::kOpenWorldType, {});
             } else if (kind == "lisbon") {
                 sceneManager_->requestGenerate(scene::kLisbonType, {});
+            } else if (kind == "christ-redeemer") {
+                sceneManager_->requestGenerate(scene::kChristRedeemerType, {});
             } else if (kind == "test") {
                 scene::LoadOptions options;
                 options.testShape = selectedTestShape_;
@@ -2311,6 +2314,9 @@ public:
         } else if (std::getenv("VULKAN_LISBON") != nullptr) {
             sceneManager_->requestGenerate(scene::kLisbonType, {});
             std::cout << "[MyApp::setup] Lisbon scene selected\n";
+        } else if (std::getenv("VULKAN_CHRIST_REDEEMER") != nullptr) {
+            sceneManager_->requestGenerate(scene::kChristRedeemerType, {});
+            std::cout << "[MyApp::setup] Christ Redeemer scene selected\n";
         } else if (std::getenv("VULKAN_MAIN_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kMainType, {});
             std::cout << "[MyApp::setup] Main scene selected\n";

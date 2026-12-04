@@ -20,6 +20,7 @@ inline constexpr const char* kEmptyType = "empty";
 inline constexpr const char* kMainType = "main";
 inline constexpr const char* kOpenWorldType = "open-world";
 inline constexpr const char* kLisbonType = "lisbon";
+inline constexpr const char* kChristRedeemerType = "christ-redeemer";
 inline constexpr const char* kTestType = "test";
 inline constexpr const char* kMusicType = "music";
 inline constexpr const char* kPatternTestType = "pattern-test";

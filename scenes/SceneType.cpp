@@ -3,6 +3,7 @@
 #include <stdexcept>
 
 #include "BlendTestLoader.hpp"
+#include "ChristRedeemerSceneLoader.hpp"
 #include "DisplacementTestLoader.hpp"
 #include "LisbonLoader.hpp"
 #include "MainSceneLoader.hpp"
@@ -86,6 +87,21 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         },
         [](const LoadOptions&) {
             LisbonLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+    });
+
+    registry.add(SceneType{
+        kChristRedeemerType,
+        "Christ Redeemer (Lisbon)",
+        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<ChristRedeemerSceneLoader>();
+        },
+        [](const LoadOptions&) {
+            ChristRedeemerSceneLoader loader;
             return loader.cameraPose();
         },
         false,
