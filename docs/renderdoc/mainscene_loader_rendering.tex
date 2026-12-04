@@ -85,7 +85,9 @@ impostor-upload line. The pre-Phase-0 comparison logs are
 \code{logs/snow/final\_verify.log} (48-view loader) and
 \code{logs/perf/final\_main\_256.log} / \code{final2\_cork\_*.log} (frames).
 The current HEAD numbers come from \code{logs/phase0b\_*.log}; the timestamped
-timeline run is \code{logs/phase0b\_main.log}. The host also ran an unrelated
+timeline run is \code{logs/phase0b\_main.log}, and the clean-ish tree/loader
+split is the first run whose extracted lines are in
+\code{docs/renderdoc/data/phase0/measurements.txt}. The host also ran an unrelated
 engine session during several Phase 0 runs, so the tables give both the
 clean-ish and the contended value where the difference is material. The GPU
 clock manager switches between 400 and 2400\,MHz; early frames of a cold

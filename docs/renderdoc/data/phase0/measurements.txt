@@ -10,7 +10,8 @@ are debug-build numbers; frame times are GPU timestamp averages.
 
 ## Loader
 
-Clean-ish run (`logs/phase0b_main.log`, first Phase 0 run, no timestamp pipe):
+Clean-ish run (first Phase 0 run, no timestamp pipe; extracted before the
+timestamped run overwrote `logs/phase0b_main.log`):
 
 ```
 [load] global trees placement 1761.69 ms
