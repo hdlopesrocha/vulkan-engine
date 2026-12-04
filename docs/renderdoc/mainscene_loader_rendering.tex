@@ -37,7 +37,7 @@ terrain/water/props in \textbf{9.35\,s} alone and \textbf{10.5--17.5\,s} when it
 overlaps the tree stamp. First load still takes roughly \textbf{20--38\,s} wall
 time because app setup delays the scene build and the two CPU-bound tracks
 oversubscribe the 16 CPUs; later scene loads skip the forest entirely. The first
-raymarch revision needs \textbf{3.0--3.4\,s} (0.77--0.97\,s table +
+raymarch revision needs \textbf{2.7--3.2\,s} (0.77--0.97\,s table +
 1.90--2.32\,s grass sampling). The default camera renders in
 \textbf{46.7\,ms} (86.9\% traversal), the cork camera in
 \textbf{205--219\,ms} (112--121\,ms traversal, 53--55\,ms solid without cards,
@@ -224,7 +224,7 @@ Impostor GPU mirror & 66\,ms & 131\,ms & \evM{} \code{[load] impostor upload} \\
 First table build & 0.77\,s & 0.97\,s & \evM{} \code{[raymarch]} \\
 First grass sampling & 1.90\,s & 2.32\,s & \evM{} \code{[raymarch]} \\
 First publish & 39.8\,ms & 60.1\,ms & \evM{} \code{[raymarch]} \\
-First revision after content & 3.0\,s & 3.4\,s & \evE{} sum of three rows \\
+First revision after content & 2.7\,s & 3.2\,s & \evE{} sum of three rows \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -247,7 +247,7 @@ stamp and the loader then compete for the same cores, so the loader's own
 25.3\,s & trees published & bake 15.1\,s + stamp 8.3\,s, slowed by the loader overlap \\
 27.9\,s & terrain done & 10.8\,s terrain apply, already contended \\
 34.6\,s & loader done & 17.5\,s total; 8.1\,s after the trees finished \\
-37.9\,s & revision 1 & 3.3\,s table + samples \\
+37.9\,s & revision 1 & 3.2\,s table + samples \\
 38.6\,s & first steady GPU line & 47\,ms default-camera frame \\
 \bottomrule
 \end{tabular}
@@ -271,7 +271,7 @@ stamp and the loader then compete for the same cores, so the loader's own
       new timers bracket it but do not split SDF evaluation, octree descent,
       tessellation and chunk collection. Water is a second 2\,s phase and the
       24-segment road adds 0.7\,s.
-\item \textbf{The first revision still costs 3.0--3.4\,s.} The full table walk
+\item \textbf{The first revision still costs 2.7--3.2\,s.} The full table walk
       (0.77--0.97\,s) and the serial 404k-sample grass walk (1.9--2.3\,s) share
       one worker and publish together; the terrain is invisible until both
       finish.
@@ -482,7 +482,7 @@ L3 & Reduce bake work: one global 12--16-thread pool instead of four workers
 L4 & Split table-ready from samples-ready: publish the table first, sample
      grass on a second worker or per layer. Files: \code{MyApp.cpp},
      \code{scenes/LocalScene.cpp}. &
-     First revision 3.0--3.4 $\rightarrow$ 0.8--1.0\,s; samples
+     First revision 2.7--3.2 $\rightarrow$ 0.8--1.0\,s; samples
      1.9--2.3 $\rightarrow$ 0.7--1.0\,s. &
      P1 \\
 L5 & Reduce stamp work: A/B 8\,m tree leaves and a 160-node cap; the per-unit
