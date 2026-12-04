@@ -169,20 +169,27 @@ the cutout disappears without a hard alpha pop; `MyApp` caps it at
 `Settings::impostorDistance` so cards hand over to the billboards at the same
 range as the real SDF tree.
 
-A debug Main build measures **21.4–22.8 s** total load and **13.7–14.5 s** for
-the nine forest layers: **8.7–9.2 s** for the 36-view impostor bake phase
-(**8.3 s** with the `VULKAN_BAKE_VIEW_WORKERS=8` diagnostic) and **5.2 s** for
-the stamp phase. The bake is the dominant new CPU cost; the `MainSceneLoader`
-split keeps it out of the octree stamp pools. The content-ready frame no longer
-rebuilds the cards: it concatenates the nine worker-built
-`LayerFoliage::instances` vectors and uploads them. On the debug binary that
-path measures **8–14 ms build** (the concatenate), **0.1–0.2 ms drain** and
-**14–23 ms upload** for 161,664 cards, versus the previous **316 ms** render-
-thread rebuild. The rebuild now only runs when `foliageSettingsDirty_` reports
-an editor change after the loader's settings snapshot, or for the Test loader's
-transform-only asset. `MyApp` still drains the frame slots before replacing the
-buffer; the build/drain/upload timers stay in the `[foliage] tree cards:` log
-line, which also reports how many layers were reused vs rebuilt.
+A debug Main build measures **18.1–19.0 s** total load and **10.1–10.7 s**
+for the nine forest layers: **5.1–5.6 s** for the 36-view impostor bake phase
+and **5.0–5.2 s** for the stamp phase. The bake uses a pitch-row quality tier:
+row 1 (22 degrees) bakes at the full 256 px colour / 128 px shading resolution,
+while rows 0 and 2 bake at half resolution (128 px) and the existing area
+downsamplers replicate each cell into the fixed 256 px atlas tile. The atlas
+dimensions, 12-level mip chain and renderer/shader ABI are unchanged, and the
+off-axis silhouette coverage differs from the full bake by less than 0.1%.
+`VULKAN_BAKE_FULL_QUALITY=1` restores the former all-row full-resolution bake
+and measures **22.8–23.1 s** load, **14.8–14.9 s** forest and **9.9 s** bake on
+the same host. The `MainSceneLoader` split keeps the bake out of the octree
+stamp pools. The content-ready frame no longer rebuilds the cards: it
+concatenates the nine worker-built `LayerFoliage::instances` vectors and
+uploads them. On the debug binary that path measures **8–14 ms build** (the
+concatenate), **0.1–0.2 ms drain** and **14–23 ms upload** for 161,664 cards,
+versus the previous **316 ms** render-thread rebuild. The rebuild now only runs
+when `foliageSettingsDirty_` or a `settingsHash` mismatch reports an editor
+change after the loader's snapshot, or for the Test loader's transform-only
+asset. `MyApp` still drains the frame slots before replacing the buffer; the
+build/drain/upload timers stay in the `[foliage] tree cards:` log line, which
+also reports how many layers were reused vs rebuilt.
 
 On the GPU the card cost is view-dependent. At the Main benchmark camera the
 whole forest adds about **0.35 ms** per frame; inside the cork grove the cards

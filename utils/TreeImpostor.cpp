@@ -8,6 +8,7 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <sstream>
 #include <thread>
 #include <mutex>
 
@@ -1156,16 +1157,47 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
         }
         return workers;
     }();
+
+    // Quality tier. Row 1 (22 degrees) is the common horizontal view and keeps
+    // the full 256 px colour / 128 px shading capture. Rows 0 and 2 are only
+    // seen at the hand-off distance and at a steep pitch, so they rasterise at
+    // half resolution; the existing area downsamplers replicate the 128 px
+    // cell into the fixed 256 px atlas tile. The atlas dimensions, mip chain
+    // and renderer ABI are unchanged. VULKAN_BAKE_FULL_QUALITY=1 forces every
+    // row to full resolution for an A/B diagnostic.
+    static const bool kFullQuality = [] {
+        const char* env = std::getenv("VULKAN_BAKE_FULL_QUALITY");
+        return env != nullptr && std::atol(env) != 0;
+    }();
+    {
+        std::ostringstream qualityLog;
+        qualityLog << "[TreeImpostor] bake quality: "
+                   << (kFullQuality
+                           ? "all rows full (VULKAN_BAKE_FULL_QUALITY)"
+                           : "row0/2 half, row1 full")
+                   << ", view workers=" << kViewWorkers << "\n";
+        std::cout << qualityLog.str() << std::flush;
+    }
+
     auto renderView = [&](uint32_t view, RasterCell& cell,
                           std::vector<uint8_t>& reducedColor,
                           std::vector<uint8_t>& reducedShading) {
         const uint32_t column = view % LayerImpostor::kAtlasColumns;
         const uint32_t row = view / LayerImpostor::kAtlasColumns;
         const ViewBasis basis = viewBasis(column, row);
-        const Projector project{center, basis, pxPerUnit,
-                                static_cast<float>(ssTile) * 0.5f};
 
-        cell.reset(ssTile);
+        // Half-resolution cells for the two off-axis pitch rows. Scaling
+        // pxPerUnit by the same ratio keeps the projected framing identical;
+        // only the sampling density changes. The depth values stay in world
+        // units, so the AO radius and the branch depth bias are unaffected.
+        const bool fullResolution = kFullQuality || row == 1u;
+        const int viewTile = fullResolution ? ssTile : std::max(2, ssTile / 2);
+        const float viewPxPerUnit =
+            pxPerUnit * static_cast<float>(viewTile) / static_cast<float>(ssTile);
+        const Projector project{center, basis, viewPxPerUnit,
+                                static_cast<float>(viewTile) * 0.5f};
+
+        cell.reset(viewTile);
 
         // Foliage first: leaf cards sampled from the shared leaf atlas supply
         // the same art as the near pass. The depth buffer keeps the order
@@ -1201,8 +1233,8 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
                 const float ry = std::abs(glm::dot(axisX, basis.up)) * cluster.halfX +
                                  std::abs(glm::dot(axisY, basis.up)) * cluster.halfY +
                                  std::abs(glm::dot(axisZ, basis.up)) * cluster.halfZ;
-                canopy.invRx = 1.0f / std::max(1.0f, rx * pxPerUnit);
-                canopy.invRy = 1.0f / std::max(1.0f, ry * pxPerUnit);
+                canopy.invRx = 1.0f / std::max(1.0f, rx * viewPxPerUnit);
+                canopy.invRy = 1.0f / std::max(1.0f, ry * viewPxPerUnit);
 
                 // Twelve tilted cards per cluster, deterministically oriented.
                 // The cards sit on the camera-facing side of the cluster (the
@@ -1260,11 +1292,12 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
             float ax, ay, az, bx, by, bz;
             project(seg.start, ax, ay, az);
             project(seg.end, bx, by, bz);
-            const float ra = std::max(seg.r1, 0.002f) * pxPerUnit;
-            const float rb = std::max(seg.r2, 0.002f) * pxPerUnit;
+            const float ra = std::max(seg.r1, 0.002f) * viewPxPerUnit;
+            const float rb = std::max(seg.r2, 0.002f) * viewPxPerUnit;
             const float shade = 0.88f + 0.22f * hash01(seed + segmentIndex * 977u);
             drawBranch(cell, glm::vec2(ax, ay), glm::vec2(bx, by),
-                       az, bz, ra, rb, barkLinear * shade, basis, pxPerUnit);
+                       az, bz, ra, rb, barkLinear * shade, basis,
+                       viewPxPerUnit);
             ++segmentIndex;
         }
 
