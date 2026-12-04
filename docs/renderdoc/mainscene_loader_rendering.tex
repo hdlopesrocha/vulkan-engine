@@ -319,10 +319,11 @@ First full frame & 38.6\,s & 25.8\,s & 26.0\,s & -- \\
 \end{tabular}
 \end{center}
 
-The default 4/6 split meets both Phase 1 gates (tree $\le$21\,s, loader
-$\le$12\,s). Raising the stamp limit to nine shortens the stamp to 4.7\,s and
-the tree total to 18.5\,s, but that run did not complete its loader timeline;
-6 is the safer default because it protects the terrain apply. The bake limit is
+The default 4/6 split meets the loader gate on both runs (9.7--11.1\,s) and
+the tree gate on run 1 (20.8\,s); run 2 is 0.5\,s over the 21\,s tree target.
+The $*$ stamp-9 run shortened the stamp to 4.7\,s and the tree total to
+18.5\,s, but the X server died before its loader timeline completed; 6 remains
+the safer default because it protects the terrain apply. The bake limit is
 the important one: it drops the bake from 15.1 to 9.7--11.5\,s despite running
 the nine units in three waves.
 
