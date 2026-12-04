@@ -1,0 +1,52 @@
+# `foliage/` API
+
+Public CPU surface of the leaf-card foliage builder: settings, atlas cell /
+family enums, the world-space card POD and the deterministic scatter system.
+
+## Classes
+
+### `FoliageSystem` (`FoliageSystem.hpp`)
+
+Deterministic CPU builder around `tree::TreeHandler`.
+- `static std::vector<FoliageInstance> buildTree(const tree::TreeHandler& tree, const Transformation& model, TreeFamily family, const FoliageSettings& settings, std::uint32_t seed = 0u, int leafTypeOverride = -1, const glm::vec3& tint = glm::vec3(1.0f))` — forwards to `appendTree` and returns the cards.
+- `static void appendTree(std::vector<FoliageInstance>& out, const tree::TreeHandler& tree, const Transformation& model, TreeFamily family, const FoliageSettings& settings, std::uint32_t seed = 0u, int leafTypeOverride = -1, const glm::vec3& tint = glm::vec3(1.0f))` — appends one tree's cards to an existing vector.
+- `void buildAll(std::span<const FoliageTreeInstance> trees, const FoliageSettings& settings)` — clears and rebuilds every spot into one flat vector.
+- `const std::vector<FoliageInstance>& instances() const` / `std::vector<FoliageInstance>& instances()` — the built cards.
+- `std::size_t instanceCount() const` — number of cards.
+- `void clear()` — drops the built cards.
+
+## Structs and enums
+
+| Type | Header | Fields / values | Notes |
+|---|---|---|---|
+| `LeafType` | `FoliageLeafType.hpp` | `CorkBroadleaf = 0`, `CorkBroadleafVariant`, `Eucalyptus`, `EucalyptusVariant`, `PineCompound`, `PineCompoundVariant`, `Count = 6` | Atlas cell / array layer; each cell holds a deterministic ten-leaf spray around a short stem. |
+| `TreeFamily` | `FoliageTreeFamily.hpp` | `CorkOak = 0`, `Eucalyptus`, `Pine`, `Count = 3` | Selects a leaf pair. |
+| `FoliageSettings` | `FoliageSettings.hpp` | `bool enabled = true`; builder `float density = 1.0f`, `size = 0.35f`, `sizeJitter = 0.45f`, `int cardsPerCluster = 8`, `int leafTypeOverride = -1`, `std::uint32_t seed = 7u`; wind `float windStrength = 1.0f`, `flutterAmplitude = 0.22f`, `flutterFrequency = 3.2f`, `branchSway = 0.18f`, `cullDistance = 2500.0f`, `alphaCutoff = 0.35f`; `glm::vec3 tint{1.0f}` | `operator==` is defaulted. `density` thins whole clusters; `cardsPerCluster <= 0` disables cards; `windStrength` multiplies `update()`'s ambient strength. |
+| `FoliageInstance` | `FoliageInstance.hpp` | `glm::vec3 center`; `float size`; `glm::vec3 axisX`; `float stiffness`; `glm::vec3 axisY`; `float windPhase`; `glm::vec3 axisZ`; `float fade`; `glm::vec3 tint`; `int atlasCell` | 80 bytes, 16-byte grouped; axes unit length; `stiffness` 1 = rigid, ~0.1 = crown tip. |
+| `FoliageTreeInstance` | `FoliageTreeInstance.hpp` | `const tree::TreeHandler* tree`; `Transformation transform`; `TreeFamily family`; `int leafTypeOverride = -1`; `std::uint32_t seed = 0u`; `glm::vec3 tint{1.0f}` | `seed = 0` lets `buildAll` derive a deterministic spot seed. |
+
+## Constants
+
+`FoliageLeafType.hpp`: `kLeafTypeCount = 6`, `kAtlasColumns = 4`,
+`kAtlasRows = 2`, `kAtlasCellSize = 512`, `kAtlasWidth = 2048`,
+`kAtlasHeight = 1024`.
+
+## Free functions
+
+- `const char* leafTypeName(LeafType type)` — editor label.
+- `bool isValidLeafType(int cell)` — true for 0..5.
+- `LeafType leafTypeFromCell(int cell)` — clamps invalid cells to `CorkBroadleaf`.
+- `const char* treeFamilyName(TreeFamily family)` — editor label.
+- `bool isValidTreeFamily(int family)` — true for 0..2.
+- `LeafType leafTypeForFamily(TreeFamily family, std::uint32_t variantSeed = 0u)` — base/variant pair chosen by the low bit.
+- `glm::vec3 defaultFamilyTint(TreeFamily family)` — multiplicative family tint near white.
+
+## Contracts
+
+- Card generation is deterministic for a given `(tree, transform, family, settings, seed)`. The RNG is `std::mt19937` seeded by a SplitMix64 mix of the caller seed, `settings.seed`, the tree seed and the cluster count.
+- `FoliageTreeInstance::tree` is borrowed and must outlive the `buildAll()` call; the builder never owns or regenerates trees.
+- The model transform uses the engine convention `world = translate + quaternion * (scale * local)`.
+- Cluster axes are re-orthonormalized after the model transform; non-uniform model scales change the card extents but keep the card square.
+- `atlasCell` is always 0..5. `fade` is 1 from the builder and is available to loaders for LOD cross-fades.
+- The static `buildTree()` / `appendTree()` functions are re-entrant; `buildAll()` mutates the owning object and must not be called concurrently on the same instance.
+- See [README.md](README.md), [../tree/API.md](../tree/API.md) and [../vulkan/renderer/foliage/API.md](../vulkan/renderer/foliage/API.md).

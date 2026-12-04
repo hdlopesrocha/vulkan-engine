@@ -1,0 +1,18 @@
+#pragma once
+
+#include <glm/glm.hpp>
+
+// One world placement of a layer impostor atlas (see LayerImpostor.hpp).
+//
+// The instance keeps the canonical asset dimensions untouched: `scale` is a
+// uniform world-space multiplier applied to the atlas' canonical height/width,
+// `yaw` rotates the billboard around +Y and `tint` multiplies the sampled
+// albedo. The renderer packs these fields into its 48-byte GPU instance
+// record (position/height, yaw/aspect, tint); no semantics are added here.
+struct LayerImpostorInstance {
+    glm::vec3 position{0.0f};
+    glm::vec3 normal{0.0f, 1.0f, 0.0f};
+    float yaw = 0.0f;    // radians around +Y
+    float scale = 1.0f;  // uniform world scale of the canonical asset
+    glm::vec3 tint{1.0f};
+};

@@ -3,6 +3,7 @@
 // Forward declarations for change handler types
 class Octree;
 class World;
+class FoliageRenderer;
 
 #include <vulkan/vulkan.h>
 #include "Renderer.hpp"
@@ -91,6 +92,9 @@ public:
     // procedural tree layer currently). Drawn inside the solid pass after the
     // terrain march, so it shares the scene depth buffer.
     std::unique_ptr<TreeImpostorRenderer> treeImpostorRenderer;
+    // Instanced tree leaf cards (foliage/), drawn after the tree impostors in
+    // the solid color+depth pass.
+    std::unique_ptr<FoliageRenderer> foliageRenderer;
     std::unique_ptr<DebugCubeRenderer> debugCubeRenderer;
     std::unique_ptr<DebugCubeRenderer> boundingBoxRenderer;
     std::unique_ptr<DebugSDFRenderer> debugSDFRenderer;

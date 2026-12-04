@@ -8,6 +8,7 @@
 #include "LayerRendererType.hpp"
 
 class Octree;
+struct LayerFoliage;
 
 // One scene layer. A layer owns its octree (shared: worker tasks keep a
 // reference while they walk it) and selects which renderer publishes its
@@ -56,6 +57,12 @@ public:
     bool impostorEnabled() const;
     void setImpostorEnabled(bool enabled);
 
+    // ── Instanced tree foliage ─────────────────────────────────────────────
+    // Loader-baked leaf cards plus the source tree/transforms used to rebuild
+    // them when the foliage settings change.
+    std::shared_ptr<const LayerFoliage> foliage() const;
+    void setFoliage(std::shared_ptr<const LayerFoliage> foliage);
+
 private:
     Id id_;
     std::string name_;
@@ -64,5 +71,6 @@ private:
     bool impostorEnabled_ = true;
     std::shared_ptr<Octree> octree_;
     std::shared_ptr<const LayerImpostor> impostor_;
+    std::shared_ptr<const LayerFoliage> foliage_;
     mutable std::mutex mutex_;
 };

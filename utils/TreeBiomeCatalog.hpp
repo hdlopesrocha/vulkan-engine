@@ -247,9 +247,9 @@ inline tree::TreeParameters parameters(Family family, size_t generation) {
             p.killRadius = 0.18f;
             p.influenceRadius = 0.38f;
             p.seed = 7700 + static_cast<int>(generation) * 43;
-            p.foliage.maxClusters = 50;
-            p.foliage.size = 0.080f;
-            p.foliage.density = 0.72f;
+            p.foliage.maxClusters = 110;
+            p.foliage.size = 0.11f;
+            p.foliage.density = 0.85f;
             p.foliage.minDepthFraction = 0.34f;
             p.foliage.minBranchOrder = 1;
             p.foliage.sizeJitter = 0.28f;

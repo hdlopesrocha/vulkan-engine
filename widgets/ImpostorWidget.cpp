@@ -1,12 +1,37 @@
 #include "ImpostorWidget.hpp"
-#include <imgui.h>
-#include <glm/trigonometric.hpp>
-#include <cmath>
 
-#include "components/ColumnLayout.hpp"
+#include <imgui.h>
+#include <glm/glm.hpp>
+#include <glm/trigonometric.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <vector>
+
+#include "../vulkan/renderer/tree/TreeImpostorRenderer.hpp"
 
 ImpostorWidget::ImpostorWidget(std::shared_ptr<ImpostorService> svc)
     : Widget("Impostor Viewer", u8"\uf06e"), impostorService(std::move(svc)) {}
+
+void ImpostorWidget::setTreeImpostorRenderer(TreeImpostorRenderer* renderer) {
+    treeImpostorRenderer = renderer;
+    if (!treeImpostorRenderer) treeLayerId = -1;
+}
+
+void ImpostorWidget::setTreeLayerNameResolver(
+        std::function<std::string(Layer::Id)> resolver) {
+    treeLayerNameResolver = std::move(resolver);
+}
+
+std::string ImpostorWidget::treeLayerLabel(Layer::Id layer) const {
+    if (treeLayerNameResolver) {
+        std::string name = treeLayerNameResolver(layer);
+        if (!name.empty()) return name;
+    }
+    if (treeImpostorRenderer) return treeImpostorRenderer->layerLabel(layer);
+    return "Tree layer " + std::to_string(static_cast<int>(layer));
+}
 
 void ImpostorWidget::render() {
     if (!isVisible()) return;
@@ -18,12 +43,18 @@ void ImpostorWidget::render() {
                        "Impostor Distance render as these quads.");
     ImGui::Separator();
 
+    renderGrassSection();
+    renderTreeSection();
+
+    ImGui::End();
+}
+
+void ImpostorWidget::renderGrassSection() {
     const bool srcReady = impostorService && impostorService->isReady();
 
     if (!srcReady) {
         ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f),
                            "Capture bladed tufts first, then open this widget.");
-        ImGui::End();
         return;
     }
 
@@ -55,7 +86,6 @@ void ImpostorWidget::render() {
     if (!impostorService->isReady()) {
         ImGui::Spacing();
         ImGui::TextDisabled("No impostor data captured yet.");
-        ImGui::End();
         return;
     }
 
@@ -137,6 +167,194 @@ void ImpostorWidget::render() {
         }
         ImGui::EndGroup();
     }
+}
 
-    ImGui::End();
+void ImpostorWidget::renderTreeSection() {
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::TextUnformatted("Tree impostors");
+    ImGui::TextDisabled("Read-only view of the procedural-tree atlases uploaded by "
+                        "TreeImpostorRenderer.");
+
+    if (!treeImpostorRenderer) {
+        ImGui::TextWrapped("No tree impostor renderer connected. The integrator "
+                           "can call ImpostorWidget::setTreeImpostorRenderer() "
+                           "with SceneRenderer::treeImpostorRenderer; this widget "
+                           "does not require MyApp.");
+        return;
+    }
+
+    const std::vector<Layer::Id> layers = treeImpostorRenderer->treeLayers();
+    if (layers.empty()) {
+        ImGui::TextDisabled("No tree impostor atlas is uploaded yet.");
+        return;
+    }
+
+    int current = -1;
+    for (size_t i = 0; i < layers.size(); ++i) {
+        if (layers[i] == treeLayerId) {
+            current = static_cast<int>(i);
+            break;
+        }
+    }
+    if (current < 0) {
+        current = 0;
+        treeLayerId = layers[0];
+        treeViewIndex = 0;
+    }
+
+    ImGui::SetNextItemWidth(240.0f);
+    if (ImGui::BeginCombo("Layer", treeLayerLabel(treeLayerId).c_str())) {
+        for (size_t i = 0; i < layers.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            const bool selected = layers[i] == treeLayerId;
+            if (ImGui::Selectable(treeLayerLabel(layers[i]).c_str(), selected)) {
+                treeLayerId = layers[i];
+                treeViewIndex = 0;
+            }
+            if (selected) ImGui::SetItemDefaultFocus();
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+
+    if (!treeImpostorRenderer->hasTreeImpostor(treeLayerId)) {
+        ImGui::TextDisabled("The selected layer has no uploaded atlas.");
+        return;
+    }
+
+    VkDescriptorSet atlas = treeImpostorRenderer->getAtlasImGuiDescSet(treeLayerId);
+    if (atlas == VK_NULL_HANDLE) {
+        ImGui::TextDisabled("Atlas descriptor is not available.");
+        return;
+    }
+
+    ImGui::Text("Atlas %ux%u  |  %u yaw x %u pitch views  |  up to %u mips  |  "
+                "%.1f MiB/layer",
+                LayerImpostor::kAtlasWidth, LayerImpostor::kAtlasHeight,
+                LayerImpostor::kAtlasColumns, LayerImpostor::kAtlasRows,
+                LayerImpostor::kMipLevels,
+                static_cast<double>(LayerImpostor::kMipChainBytes) /
+                    (1024.0 * 1024.0));
+
+    // ── Wind (renderer-wide billboard sway) ────────────────────────────────
+    {
+        const glm::vec2 wind = treeImpostorRenderer->windDirection();
+        float windXZ[2] = {wind.x, wind.y};
+        float strength = treeImpostorRenderer->windStrength();
+        ImGui::SetNextItemWidth(150.0f);
+        bool changed = ImGui::DragFloat2("##TreeWindDir", windXZ, 0.01f, -1.0f, 1.0f,
+                                         "%.2f");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(150.0f);
+        changed |= ImGui::SliderFloat("##TreeWindStrength", &strength, 0.0f, 1.0f,
+                                      "wind %.2f");
+        if (changed) {
+            treeImpostorRenderer->setWind(glm::vec2(windXZ[0], windXZ[1]), strength);
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Push-constant wind used by the billboard vertex "
+                              "stage. The trunk base stays planted.");
+        }
+    }
+
+    // ── Atlas grid: click a cell to inspect it ─────────────────────────────
+    ImGui::Spacing();
+    ImGui::Text("Baked views (click a cell):");
+    constexpr int kGridColumns = 6;
+    constexpr float kThumb = 40.0f;
+    const int columns = static_cast<int>(LayerImpostor::kAtlasColumns);
+    const int rows = static_cast<int>(LayerImpostor::kAtlasRows);
+    const int viewCount = static_cast<int>(LayerImpostor::kViewCount);
+    for (int view = 0; view < viewCount; ++view) {
+        if (view % kGridColumns != 0) ImGui::SameLine();
+        ImGui::PushID(view);
+        const ImVec2 topLeft = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton("##AtlasCell", ImVec2(kThumb, kThumb));
+        const bool hovered = ImGui::IsItemHovered();
+        if (ImGui::IsItemClicked()) treeViewIndex = view;
+
+        const int column = view % columns;
+        const int row = view / columns;
+        const float u0 = static_cast<float>(column) / static_cast<float>(columns);
+        const float u1 = static_cast<float>(column + 1) / static_cast<float>(columns);
+        const float v0 = static_cast<float>(row) / static_cast<float>(rows);
+        const float v1 = static_cast<float>(row + 1) / static_cast<float>(rows);
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        draw->AddRectFilled(topLeft,
+                            ImVec2(topLeft.x + kThumb, topLeft.y + kThumb),
+                            IM_COL32(18, 18, 22, 255));
+        draw->AddImageQuad((ImTextureID)atlas,
+                           topLeft,
+                           ImVec2(topLeft.x + kThumb, topLeft.y),
+                           ImVec2(topLeft.x + kThumb, topLeft.y + kThumb),
+                           ImVec2(topLeft.x, topLeft.y + kThumb),
+                           ImVec2(u0, v0), ImVec2(u1, v0),
+                           ImVec2(u1, v1), ImVec2(u0, v1),
+                           IM_COL32_WHITE);
+
+        if (view == treeViewIndex) {
+            draw->AddRect(topLeft,
+                          ImVec2(topLeft.x + kThumb, topLeft.y + kThumb),
+                          IM_COL32(255, 200, 70, 255), 0.0f, 0, 2.0f);
+        } else if (hovered) {
+            draw->AddRect(topLeft,
+                          ImVec2(topLeft.x + kThumb, topLeft.y + kThumb),
+                          IM_COL32(230, 230, 230, 200), 0.0f, 0, 1.0f);
+        }
+        if (hovered) {
+            ImGui::SetTooltip("View %d\ncolumn %d (yaw %d deg)\npitch row %d",
+                              view, column, column * 360 / columns, row);
+        }
+        ImGui::PopID();
+    }
+
+    // ── Selected cell preview ──────────────────────────────────────────────
+    ImGui::Spacing();
+    treeViewIndex = std::clamp(treeViewIndex, 0, viewCount - 1);
+    ImGui::SetNextItemWidth(220.0f);
+    ImGui::SliderInt("View", &treeViewIndex, 0, viewCount - 1);
+    ImGui::SetNextItemWidth(220.0f);
+    ImGui::SliderFloat("Zoom", &treeZoom, 1.0f, 5.0f, "%.1fx");
+
+    const int column = treeViewIndex % columns;
+    const int row = treeViewIndex / columns;
+    ImGui::Text("Selected: column %d (yaw %d deg), pitch row %d", column,
+                column * 360 / columns, row);
+
+    const float previewSize = std::clamp(160.0f * treeZoom, 120.0f, 640.0f);
+    const ImVec2 previewPos = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##TreeCellPreview",
+                           ImVec2(previewSize, previewSize));
+    if (ImGui::IsItemHovered()) {
+        const float wheel = ImGui::GetIO().MouseWheel;
+        if (wheel != 0.0f) {
+            treeZoom = std::clamp(treeZoom * (1.0f + wheel * 0.15f), 1.0f, 5.0f);
+        }
+    }
+
+    const float u0 = static_cast<float>(column) / static_cast<float>(columns);
+    const float u1 = static_cast<float>(column + 1) / static_cast<float>(columns);
+    const float v0 = static_cast<float>(row) / static_cast<float>(rows);
+    const float v1 = static_cast<float>(row + 1) / static_cast<float>(rows);
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled(previewPos,
+                        ImVec2(previewPos.x + previewSize,
+                               previewPos.y + previewSize),
+                        IM_COL32(18, 18, 22, 255));
+    draw->AddImageQuad((ImTextureID)atlas,
+                       previewPos,
+                       ImVec2(previewPos.x + previewSize, previewPos.y),
+                       ImVec2(previewPos.x + previewSize,
+                              previewPos.y + previewSize),
+                       ImVec2(previewPos.x, previewPos.y + previewSize),
+                       ImVec2(u0, v0), ImVec2(u1, v0),
+                       ImVec2(u1, v1), ImVec2(u0, v1),
+                       IM_COL32_WHITE);
+    draw->AddRect(previewPos,
+                  ImVec2(previewPos.x + previewSize, previewPos.y + previewSize),
+                  IM_COL32(90, 90, 100, 255));
+
+    ImGui::TextDisabled("Albedo preview. The runtime cross-fades the two nearest "
+                        "columns and pitch rows around this cell.");
 }

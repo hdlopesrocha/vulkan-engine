@@ -68,6 +68,15 @@ HSL helpers:
 - `vec3 hsvToRgb(vec3 hsv)` — H in [0,360], S/V in [0,1].
 - `vec3 rgbToHsv(vec3 rgb)` — inverse; H in [0,360], S/V in [0,1].
 
+### Foliage helpers (`foliage/`)
+
+See [`foliage/API.md`](foliage/API.md) for the full list.
+
+- `foliageClampCell(int cell)` / `foliageCardUV(vec2 uv)` / `foliageLayerUV(vec2 cardUV, int cell)` / `foliagePackedAtlasUV(vec2 cardUV, int cell)` — atlas cell clamping, 1.5-texel card inset and array-layer or packed-2D UVs.
+- `foliageSafeNormalize(vec3 value, vec3 fallback)` / `foliageWindDirection(float x, float z)` — finite normalize and XZ wind direction.
+- `foliageSwayOffset(...)` / `foliageFlutterOffset(...)` — whole-card and per-corner card wind.
+- `FoliageParams.glsl` declares the shared `FoliagePushConstants` block (`wind`, `flutter`, `render`; 48 B) used by both foliage stages.
+
 ## Types
 
 ### Constants (`Locations.glsl`)
@@ -106,4 +115,4 @@ HSL helpers:
 - `TextureMapping.glsl` requires `materials[]` / `materialNamed()` in scope. `Common.glsl` requires `ubo`, `materials[]`, `materialNamed()`, `heightArray` and `brushLayer()`.
 - The decoders read the packed bytes only in `materialNamed()` / `waterParamsNamed()`; do not add a second spelling of the component letters elsewhere.
 - `DebugModes.glsl`, `Locations.glsl`, the blend-mode indices and the mapping ids are GLSL halves of C++ enums. Keep both sides identical.
-- Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`brush/API.md`](brush/API.md), [`noise/API.md`](noise/API.md), [`octree/API.md`](octree/API.md), [`physics/API.md`](physics/API.md), [`sdf/API.md`](sdf/API.md), [`solid/API.md`](solid/API.md), [`vegetation/API.md`](vegetation/API.md), [`weather/API.md`](weather/API.md), [`wind/API.md`](wind/API.md).
+- Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`brush/API.md`](brush/API.md), [`foliage/API.md`](foliage/API.md), [`noise/API.md`](noise/API.md), [`octree/API.md`](octree/API.md), [`physics/API.md`](physics/API.md), [`sdf/API.md`](sdf/API.md), [`solid/API.md`](solid/API.md), [`vegetation/API.md`](vegetation/API.md), [`weather/API.md`](weather/API.md), [`wind/API.md`](wind/API.md).

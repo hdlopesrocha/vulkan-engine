@@ -12,12 +12,12 @@ padding.
 
 | Cell | Source | Intended tree family |
 |---|---|---|
-| 0 | `Leaf001` left leaf | Cork oak |
-| 1 | `Leaf001` right leaf | Cork oak variant |
-| 2 | `Leaf002` left leaf | Eucalyptus |
-| 3 | `Leaf002` right leaf | Eucalyptus variant |
-| 4 | `Leaf003` left compound leaf | Pine / fern-like |
-| 5 | `Leaf003` right compound leaf | Pine variant |
+| 0 | `Leaf001` left spray | Cork oak |
+| 1 | `Leaf001` right spray | Cork oak variant |
+| 2 | `Leaf002` left spray | Eucalyptus |
+| 3 | `Leaf002` right spray | Eucalyptus variant |
+| 4 | `Leaf003` left spray | Pine / fern-like |
+| 5 | `Leaf003` right spray | Pine variant |
 | 6–7 | — | spare |
 
 `leaf_atlas_params.png` packs `R = ambient occlusion`, `G = roughness`,
@@ -33,5 +33,8 @@ under CC0:
 - <https://ambientcg.com/view?id=Leaf003>
 
 `source/<id>/{COLOR,NORMAL,OPACITY,ROUGHNESS,AO}.png` are the unmodified
-source maps. The atlas generator crops each side of the two-leaf source
-sheets, preserves the alpha, resizes to 512 px cells and packs the grid.
+source maps. `scripts/build_leaf_atlas.sh` crops each side of the two-leaf
+source sheets, trims the scanner border, builds a deterministic ten-leaf spray
+around a short stem (the same transform drives colour, normal and packed
+params), and packs the 4×2 grid. The spray layout makes one card read as a
+leafy branchlet instead of a single oversized leaf.

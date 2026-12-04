@@ -54,6 +54,7 @@
 #include "sdf/primitives/SvgShape.hpp"
 #include "utils/BlenderExport.hpp"
 #include "utils/SceneMaterialTable.hpp"
+#include "utils/LayerFoliage.hpp"
 #include "utils/RemoteScene.hpp"
 #include "widgets/SettingsWidget.hpp"
 #include "weather/CloudSettings.hpp"
@@ -64,6 +65,9 @@
 #include "widgets/GraphicsQualityWidget.hpp"
 #include "widgets/RenderTargetsWidget.hpp"
 #include "widgets/ImpostorWidget.hpp"
+#include "widgets/FoliageWidget.hpp"
+#include "foliage/FoliageSystem.hpp"
+#include "vulkan/renderer/foliage/FoliageRenderer.hpp"
 #include "services/ImpostorService.hpp"
 #include "widgets/TextureMixerWidget.hpp"
 #include "widgets/TextureViewerWidget.hpp"
@@ -390,6 +394,8 @@ public:
     // Per-layer real/impostor hand-off state (myApp::updateTreeRealLayer).
     // Keyed by Layer::Id; only layers carrying a baked impostor have an entry.
     std::unordered_map<Layer::Id, bool> impostorRealVisible_;
+    uint64_t foliageAssetSignature_ = 0;
+    bool foliageSettingsDirty_ = true;
     // Scene render queues are owned by the generic VulkanApp framework via its
     // SceneQueues member (forward-declared, created and configured below in
     // setup()). MyApp no longer duplicates them; the getXxxQueue() forwarders on
@@ -482,6 +488,7 @@ public:
     std::shared_ptr<RenderTargetsWidget> renderTargetsWidget;
     std::shared_ptr<ImpostorService> impostorService;
     std::shared_ptr<ImpostorWidget> impostorWidget;
+    std::shared_ptr<FoliageWidget> foliageWidget;
     std::shared_ptr<TextureMixerWidget> textureMixerWidget;
     std::shared_ptr<TextureViewer> textureViewer;
     std::shared_ptr<CameraWidget> cameraWidget;
@@ -2166,6 +2173,7 @@ public:
         widgetManager.addWidget(treeWidget);
         widgetManager.addWidget(mp3Widget);
         widgetManager.addWidget(impostorWidget);
+        widgetManager.addWidget(foliageWidget);
     }
 
     void setupInputAndCamera() {
@@ -2456,6 +2464,9 @@ public:
     // reveals/hides the hidden tree layer from the nearest instance distance.
     void refreshTreeImpostorAssets();
     void updateTreeRealLayer();
+    // Rebuild and upload the instanced leaf cards when the layer assets or
+    // FoliageSettings change. Cheap no-op in the steady state.
+    void refreshTreeFoliageAssets();
     bool treeFamilyEnabled(treebiome::Family family) const;
 
     // Start the background tessellation thread for the current scene. Every
@@ -2754,6 +2765,35 @@ public:
             sceneRenderer->vegetationRenderer->setWindTime(mainTime);
             sceneRenderer->vegetationRenderer->setImpostorDistance(settings.impostorDistance);
         }
+        if (sceneRenderer && sceneRenderer->foliageRenderer) {
+            // Leaf cards follow the shared wind field's global speed: the fBm
+            // field's own direction is per-point, so the card sway uses the
+            // ambient amplitude with a fixed diagonal for its bulk direction.
+            const auto& wind = sceneRenderer->vegetationRenderer
+                ? sceneRenderer->vegetationRenderer->getWindSettings()
+                : weather::WindSettings{};
+            const glm::vec3 windDirection(0.85f, 0.0f, 0.45f);
+            const float windStrength = std::max(0.0f, wind.fbmAmplitude / 16.0f);
+            // The near cards only need to reach the real-to-impostor hand-off;
+            // beyond it the atlas billboards own the tree, so cap the card
+            // cull distance at the shared impostor distance.
+            foliage::FoliageSettings drawSettings = settings.foliage;
+            if (settings.impostorDistance > 0.0f &&
+                (drawSettings.cullDistance <= 0.0f ||
+                 drawSettings.cullDistance > settings.impostorDistance)) {
+                drawSettings.cullDistance = settings.impostorDistance;
+            }
+            sceneRenderer->foliageRenderer->setSettings(drawSettings);
+            sceneRenderer->foliageRenderer->update(
+                mainTime, windDirection, windStrength);
+            // The far billboards use the same bulk wind so the hand-off
+            // between cards and impostors does not change the sway direction.
+            if (sceneRenderer->treeImpostorRenderer) {
+                sceneRenderer->treeImpostorRenderer->setWind(
+                    glm::vec2(windDirection.x, windDirection.z),
+                    std::min(1.0f, windStrength));
+            }
+        }
         if (sceneRenderer && sceneRenderer->skyRenderer) {
             // Frozen clock (reference scenes): a pure function of the sampled
             // time, so separate runs form a reproducible time series.
@@ -2842,6 +2882,9 @@ public:
         // Camera-distance hand-off between the real tree octree and its baked
         // billboard instances. Runs late so it sees this frame's camera.
         updateTreeRealLayer();
+        // Leaf-card rebuild when the Foliage editor or a content rebuild
+        // changed the builder inputs. No-op in the steady state.
+        refreshTreeFoliageAssets();
 
         profiler_.times().cpuUpdate = std::chrono::duration<float, std::milli>(
             std::chrono::high_resolution_clock::now() - cpuUpdateT0).count();
@@ -3760,6 +3803,13 @@ public:
                             this->sceneRenderer->treeImpostorRenderer->draw(
                                 this, solidCmd, frameIdx, getMainDescriptorSet(),
                                 settings.impostorDistance);
+                        }
+                        // Instanced leaf cards for the same trees. Alpha-cutout
+                        // opaque cards, same colour+depth scope, drawn after the
+                        // billboards so they win the depth tie at the trunk.
+                        if (this->sceneRenderer->foliageRenderer) {
+                            this->sceneRenderer->foliageRenderer->draw(
+                                this, solidCmd, frameIdx, getMainDescriptorSet());
                         }
 
                         // Droplets: direct SDF ray marching in the same pass
@@ -5525,6 +5575,61 @@ void MyApp::updateTreeRealLayer() {
     raymarch.setHiddenRootMask(hiddenMask);
 }
 
+void MyApp::refreshTreeFoliageAssets() {
+    if (!world || !sceneRenderer || !sceneRenderer->foliageRenderer) return;
+
+    Scene& scene = world->activeScene();
+    uint64_t signature = 1469598103934665603ull;
+    auto mix = [&signature](uint64_t value) {
+        signature ^= value;
+        signature *= 1099511628211ull;
+    };
+    for (size_t i = 0; i < scene.layerCount(); ++i) {
+        Layer* layer = scene.layerAt(i);
+        if (!layer) {
+            mix(0xffffffffu);
+            continue;
+        }
+        const std::shared_ptr<const LayerFoliage> asset = layer->foliage();
+        mix(static_cast<uint64_t>(layer->id()));
+        mix(asset ? asset->revision : 0u);
+        mix(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(asset.get())));
+    }
+    if (signature == foliageAssetSignature_ && !foliageSettingsDirty_) return;
+    foliageAssetSignature_ = signature;
+    foliageSettingsDirty_ = false;
+
+    std::vector<foliage::FoliageInstance> instances;
+    size_t treeLayers = 0;
+    for (size_t i = 0; i < scene.layerCount(); ++i) {
+        Layer* layer = scene.layerAt(i);
+        if (!layer) continue;
+        const std::shared_ptr<const LayerFoliage> asset = layer->foliage();
+        if (!asset || !asset->tree || asset->transforms.empty()) continue;
+        ++treeLayers;
+        for (size_t t = 0; t < asset->transforms.size(); ++t) {
+            foliage::FoliageSystem::appendTree(
+                instances, *asset->tree, asset->transforms[t], asset->family,
+                settings.foliage, asset->seedBase + static_cast<uint32_t>(t),
+                -1, glm::vec3(1.0f));
+        }
+    }
+
+    // The previous instance buffer may still be referenced by the frame in
+    // flight; drain the frame slots before replacing it.
+    waitForFrameFences();
+    waitForAllPendingCommandBuffers();
+    if (!sceneRenderer->foliageRenderer->setInstances(this, instances)) {
+        std::cerr << "[foliage] instance upload failed" << std::endl;
+        return;
+    }
+    if (!instances.empty()) {
+        std::cout << "[foliage] tree cards: " << instances.size()
+                  << " instances across " << treeLayers << " tree layer(s)"
+                  << std::endl;
+    }
+}
+
 bool MyApp::buildVegetationSamples(const OctreeRaymarchTable& table,
                                   std::vector<VegetationBucket>& bucketsOut,
                                   size_t& totalSamples,
@@ -5775,6 +5880,23 @@ void MyApp::setupVegetationTextures() {
     impostorService->init(this);
     impostorWidget = std::make_shared<ImpostorWidget>(impostorService);
     impostorWidget->setVegetationRenderer(sceneRenderer->vegetationRenderer.get());
+
+    // Instanced tree foliage editor. The widget edits the live
+    // Settings::foliage block and pushes draw-only values straight into the
+    // renderer; builder edits request a card rebuild on the next frame.
+    if (sceneRenderer->foliageRenderer) {
+        sceneRenderer->foliageRenderer->setSettings(settings.foliage);
+        foliageWidget = std::make_shared<FoliageWidget>(
+            sceneRenderer->foliageRenderer.get(), &settings.foliage);
+        foliageWidget->setOnChanged([this]() {
+            foliageSettingsDirty_ = true;
+        });
+    }
+    // Tree impostor preview in the same panel (read-only atlas browser).
+    if (impostorWidget && sceneRenderer->treeImpostorRenderer) {
+        impostorWidget->setTreeImpostorRenderer(
+            sceneRenderer->treeImpostorRenderer.get());
+    }
 
     // Capture the 3 blade variants x 20 views immediately (procedural, no
     // source textures) and wire the arrays into the vegetation renderer.
@@ -6595,6 +6717,9 @@ void MyApp::resetSceneState(bool clearOctreeContent) {
     if (sceneRenderer) {
         if (sceneRenderer->treeImpostorRenderer)
             sceneRenderer->treeImpostorRenderer->clearAll(this);
+        if (sceneRenderer->foliageRenderer)
+            sceneRenderer->foliageRenderer->clearInstances(this);
+        foliageAssetSignature_ = 0;
         sceneRenderer->removeAllMeshes();
         world->chunkManager().removeAll();
         if (sceneRenderer->debugCubeRenderer) sceneRenderer->debugCubeRenderer->clearCubes();
@@ -6985,6 +7110,9 @@ void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
         }
         if (sceneRenderer->treeImpostorRenderer)
             sceneRenderer->treeImpostorRenderer->clearAll(this);
+        if (sceneRenderer->foliageRenderer)
+            sceneRenderer->foliageRenderer->clearInstances(this);
+        foliageAssetSignature_ = 0;
         sceneRenderer->removeAllMeshes();
         if (sceneRenderer->debugCubeRenderer) sceneRenderer->debugCubeRenderer->clearCubes();
         if (sceneRenderer->debugSDFRenderer) sceneRenderer->debugSDFRenderer->clearCubes();
@@ -7523,6 +7651,9 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
     if (to.contentReady()) attachTerrainListener(&to);
     else detachTerrainListener();
     refreshTreeImpostorAssets();
+    // Switching to an already-loaded tab has no contentLoadFinished callback;
+    // rebuild the cards from the incoming tab's layer assets here.
+    refreshTreeFoliageAssets();
     if (testSceneWidget) {
         testSceneWidget->setSelected(selectedTestShape_);
         testSceneWidget->setSceneActive(testScene);
@@ -7665,6 +7796,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     // The loader attached any baked layer impostors during the background
     // build; mirror them on the GPU before the first frame that can draw.
     refreshTreeImpostorAssets();
+    refreshTreeFoliageAssets();
     startSceneServerIfEnabled();
     startTessellationThreads(fromFile
         ? "[MyApp::loadSceneFromFile] Scene tessellation complete\n"

@@ -71,7 +71,8 @@ Public state: per-frame `mainUniformBuffers`, `materialsBuffer`, `brushMapBuffer
 `textureArrays_`; the owned
 sub-renderers (`skyRenderer`, `postProcessRenderer`, `solidRenderer`,
 `waterRenderer`, `videoRenderer`, `vegetationRenderer`, `brushRenderer`,
-`octreeRaymarchRenderer`, `treeImpostorRenderer`, `debugCubeRenderer`,
+`octreeRaymarchRenderer`, `treeImpostorRenderer`, `foliageRenderer`,
+`debugCubeRenderer`,
 `boundingBoxRenderer`, `debugSDFRenderer`, `sdfRenderer`, `windRenderer`,
 `windRaymarchRenderer`); `skySettings`, `cloudSettings`,
 `atmosphereSettings`; `vegetationRenderScale_`; `streamStats_` and
@@ -258,4 +259,4 @@ Namespace `RendererUtils` (`RendererUtils.hpp`), all inline except
 - **Frames in flight** — per-frame targets and descriptor sets are sized `MAX_FRAMES_IN_FLIGHT` (3) and indexed by `VulkanApp::getCurrentFrame()`. Static set-0 writes are skipped via `StaticTextureSignature`; descriptor-buffer mirrors are written on the same events as the classic sets.
 - **Descriptor sets** — the scene set is a fixed, non-array layout (frame UBO, albedo/normal/height/roughness/AO arrays, materials, sky, water params/render, previous-frame solid color/depth, wind field, brush image table, all-sky photo, lunar albedo/normal/surface maps). The query-only layout exists solely for `vkGetDescriptorSetLayoutSizeEXT`/`vkGetDescriptorSetLayoutBindingOffsetEXT`.
 - **Chunk invariants** — slots and packed spans are never compacted; a slot/span is valid until explicitly freed. A replaced span is released only after the replacement upload retires, so in-flight frames never read freed data.
-- **Related API** — [`brush/API.md`](brush/API.md), [`debug/API.md`](debug/API.md), [`indirect/API.md`](indirect/API.md), [`octree/API.md`](octree/API.md), [`post/API.md`](post/API.md), [`sceneview/API.md`](sceneview/API.md), [`sdf/API.md`](sdf/API.md); overview in [`README.md`](README.md).
+- **Related API** — [`brush/API.md`](brush/API.md), [`debug/API.md`](debug/API.md), [`foliage/API.md`](foliage/API.md), [`indirect/API.md`](indirect/API.md), [`octree/API.md`](octree/API.md), [`post/API.md`](post/API.md), [`sceneview/API.md`](sceneview/API.md), [`sdf/API.md`](sdf/API.md), [`tree/API.md`](tree/API.md), [`vegetation/API.md`](vegetation/API.md); overview in [`README.md`](README.md).

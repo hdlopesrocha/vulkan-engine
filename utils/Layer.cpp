@@ -76,3 +76,13 @@ void Layer::setImpostorEnabled(bool enabled) {
     std::lock_guard<std::mutex> lock(mutex_);
     impostorEnabled_ = enabled;
 }
+
+std::shared_ptr<const LayerFoliage> Layer::foliage() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return foliage_;
+}
+
+void Layer::setFoliage(std::shared_ptr<const LayerFoliage> foliage) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    foliage_ = std::move(foliage);
+}

@@ -23,46 +23,65 @@ struct ImpostorVertex {
 struct PushConstants {
     // x = impostor distance, y = atlas columns, z = atlas rows, w = tile size
     glm::vec4 params{0.0f};
+    // x/y/z = baked pitch row elevations (radians), w unused
+    glm::vec4 rowPitch{0.0f};
+    // xy = horizontal wind direction, z = strength, w = seconds since start
+    glm::vec4 wind{0.0f};
 };
-static_assert(sizeof(PushConstants) == 16, "Tree impostor push constants");
+static_assert(sizeof(PushConstants) == 48, "Tree impostor push constants");
 
-void copyBufferToImage(VulkanApp* app, VkBuffer buffer, VkImage image,
-                       uint32_t width, uint32_t height) {
+// Copies the base atlas plus its whole mip chain in one synchronous submit.
+// Level `i` starts at the sum of all previous tightly packed levels in the
+// staging buffer.
+void copyBufferToImageMips(VulkanApp* app, VkBuffer buffer, VkImage image,
+                           uint32_t mipLevels) {
     const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
     app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
+        // One transition covers every level: the whole image is written by
+        // the following copies and read by the sampler afterwards.
         app->recordTransitionImageLayoutLayer(
             cmd, image, format, VK_IMAGE_LAYOUT_UNDEFINED,
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, 0, 1);
-        VkBufferImageCopy region{};
-        region.bufferOffset = 0;
-        region.bufferRowLength = 0;
-        region.bufferImageHeight = 0;
-        region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        region.imageSubresource.mipLevel = 0;
-        region.imageSubresource.baseArrayLayer = 0;
-        region.imageSubresource.layerCount = 1;
-        region.imageOffset = {0, 0, 0};
-        region.imageExtent = {width, height, 1};
-        vkCmdCopyBufferToImage(cmd, buffer, image,
-                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, mipLevels, 0, 1);
+        VkDeviceSize offset = 0;
+        for (uint32_t level = 0; level < mipLevels; ++level) {
+            const uint32_t width = LayerImpostor::mipWidth(level);
+            const uint32_t height = LayerImpostor::mipHeight(level);
+            VkBufferImageCopy region{};
+            region.bufferOffset = offset;
+            region.bufferRowLength = 0;
+            region.bufferImageHeight = 0;
+            region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            region.imageSubresource.mipLevel = level;
+            region.imageSubresource.baseArrayLayer = 0;
+            region.imageSubresource.layerCount = 1;
+            region.imageOffset = {0, 0, 0};
+            region.imageExtent = {width, height, 1};
+            vkCmdCopyBufferToImage(cmd, buffer, image,
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+            offset += static_cast<VkDeviceSize>(width) * height * 4u;
+        }
         app->recordTransitionImageLayoutLayer(
             cmd, image, format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 0, 1);
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, mipLevels, 0, 1);
     });
 }
 
-VkSampler createAtlasSampler(VulkanApp* app) {
+VkSampler createAtlasSampler(VulkanApp* app, uint32_t mipLevels) {
     VkSamplerCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     info.magFilter = VK_FILTER_LINEAR;
     info.minFilter = VK_FILTER_LINEAR;
-    info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    // Trilinear minification over the alpha-weighted CPU chain: distant
+    // impostors fade between levels instead of aliasing on leaf cut-outs.
+    info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.anisotropyEnable = VK_FALSE;
     info.compareEnable = VK_FALSE;
     info.unnormalizedCoordinates = VK_FALSE;
+    info.minLod = 0.0f;
+    info.maxLod = static_cast<float>(mipLevels > 0 ? mipLevels - 1u : 0u);
     VkSampler sampler = VK_NULL_HANDLE;
     if (vkCreateSampler(app->getDevice(), &info, nullptr, &sampler) != VK_SUCCESS)
         throw std::runtime_error("TreeImpostorRenderer: sampler creation failed");
@@ -239,24 +258,41 @@ bool TreeImpostorRenderer::ensureAsset(
 
     // Upload the atlas. The staging buffer is intentionally synchronous: this
     // runs once per content build, not in the frame loop, and the asset must be
-    // sampleable before the first frame that can draw it.
+    // sampleable before the first frame that can draw it. A legacy base-only
+    // asset still works; it just gets a single mip level.
+    asset.mipLevels = cpu.hasMipChain() ? LayerImpostor::kMipLevels : 1u;
+    VkDeviceSize uploadBytes = cpu.atlas.size();
+    for (uint32_t level = 1; level < asset.mipLevels; ++level) {
+        uploadBytes += cpu.mips[level - 1u].size();
+    }
     Buffer staging = app->createBuffer(
-        cpu.atlas.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        uploadBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     if (staging.buffer == VK_NULL_HANDLE || !staging.mappedData) {
         if (staging.buffer != VK_NULL_HANDLE) app->destroyBuffer(staging);
         return false;
     }
-    std::memcpy(staging.mappedData, cpu.atlas.data(), cpu.atlas.size());
+    {
+        uint8_t* dst = static_cast<uint8_t*>(staging.mappedData);
+        std::memcpy(dst, cpu.atlas.data(), cpu.atlas.size());
+        dst += cpu.atlas.size();
+        for (uint32_t level = 1; level < asset.mipLevels; ++level) {
+            const std::vector<uint8_t>& mip = cpu.mips[level - 1u];
+            std::memcpy(dst, mip.data(), mip.size());
+            dst += mip.size();
+        }
+    }
 
     app->createImage(LayerImpostor::kAtlasWidth, LayerImpostor::kAtlasHeight,
-                     VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TILING_OPTIMAL, 1,
+                     VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TILING_OPTIMAL,
+                     asset.mipLevels,
                      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                      VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                      asset.image, asset.allocation, asset.memory,
                      "TreeImpostorRenderer: atlas");
-    copyBufferToImage(app, staging.buffer, asset.image,
-                      LayerImpostor::kAtlasWidth, LayerImpostor::kAtlasHeight);
+    if (asset.image != VK_NULL_HANDLE) {
+        copyBufferToImageMips(app, staging.buffer, asset.image, asset.mipLevels);
+    }
     app->destroyBuffer(staging);
     if (asset.image == VK_NULL_HANDLE) return false;
 
@@ -266,12 +302,12 @@ bool TreeImpostorRenderer::ensureAsset(
     viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
     viewInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
     viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    viewInfo.subresourceRange.levelCount = 1;
+    viewInfo.subresourceRange.levelCount = asset.mipLevels;
     viewInfo.subresourceRange.layerCount = 1;
     if (vkCreateImageView(app->getDevice(), &viewInfo, nullptr, &asset.view) != VK_SUCCESS)
         return false;
     app->resources.addImageView(asset.view, "TreeImpostorRenderer: atlas view");
-    asset.sampler = createAtlasSampler(app);
+    asset.sampler = createAtlasSampler(app, asset.mipLevels);
 
     VkDescriptorPoolSize poolSize{};
     poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -286,10 +322,13 @@ bool TreeImpostorRenderer::ensureAsset(
                     asset.sampler, asset.view,
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
         .flush();
+    const double atlasMiB =
+        static_cast<double>(uploadBytes) / (1024.0 * 1024.0);
     std::cout << "[TreeImpostorRenderer] layer " << asset.layer
               << ": " << asset.instanceCount << " instances, atlas "
               << LayerImpostor::kAtlasWidth << "x"
-              << LayerImpostor::kAtlasHeight << "\n";
+              << LayerImpostor::kAtlasHeight << " (" << asset.mipLevels
+              << " mips, " << atlasMiB << " MiB)\n";
     return asset.descSet != VK_NULL_HANDLE;
 }
 
@@ -402,6 +441,47 @@ float TreeImpostorRenderer::nearestDistance(const glm::vec3& cameraPos) const {
     return best;
 }
 
+std::vector<Layer::Id> TreeImpostorRenderer::treeLayers() const {
+    std::vector<Layer::Id> layers;
+    layers.reserve(assets_.size());
+    for (const Asset& asset : assets_) {
+        if (asset.cpu && asset.instanceCount > 0) layers.push_back(asset.layer);
+    }
+    return layers;
+}
+
+bool TreeImpostorRenderer::hasTreeImpostor(Layer::Id layer) const {
+    for (const Asset& asset : assets_) {
+        if (asset.layer == layer) return asset.cpu && asset.instanceCount > 0;
+    }
+    return false;
+}
+
+VkDescriptorSet TreeImpostorRenderer::getAtlasImGuiDescSet(Layer::Id layer) const {
+    for (const Asset& asset : assets_) {
+        if (asset.layer == layer) return asset.descSet;
+    }
+    return VK_NULL_HANDLE;
+}
+
+void TreeImpostorRenderer::setLayerNameResolver(LayerNameResolver resolver) {
+    nameResolver_ = std::move(resolver);
+}
+
+std::string TreeImpostorRenderer::layerLabel(Layer::Id layer) const {
+    if (nameResolver_) {
+        std::string name = nameResolver_(layer);
+        if (!name.empty()) return name;
+    }
+    return "Tree layer " + std::to_string(static_cast<int>(layer));
+}
+
+void TreeImpostorRenderer::setWind(const glm::vec2& directionXZ, float strength) {
+    const float len2 = glm::dot(directionXZ, directionXZ);
+    if (len2 > 1e-6f) windDirection_ = directionXZ * glm::inversesqrt(len2);
+    windStrength_ = std::clamp(strength, 0.0f, 1.0f);
+}
+
 void TreeImpostorRenderer::draw(VulkanApp* app, VkCommandBuffer commandBuffer,
                                 uint32_t frameIndex, VkDescriptorSet mainSet,
                                 float impostorDistance) {
@@ -423,6 +503,12 @@ void TreeImpostorRenderer::draw(VulkanApp* app, VkCommandBuffer commandBuffer,
                           static_cast<float>(LayerImpostor::kAtlasColumns),
                           static_cast<float>(LayerImpostor::kAtlasRows),
                           static_cast<float>(LayerImpostor::kTileSize));
+    pc.rowPitch = glm::vec4(LayerImpostor::kRowPitchRadians[0],
+                            LayerImpostor::kRowPitchRadians[1],
+                            LayerImpostor::kRowPitchRadians[2], 0.0f);
+    const float windTime = std::chrono::duration<float>(
+        std::chrono::steady_clock::now() - windEpoch_).count();
+    pc.wind = glm::vec4(windDirection_, windStrength_, windTime);
     vkCmdPushConstants(commandBuffer, pipelineLayout_,
                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                        0, sizeof(pc), &pc);

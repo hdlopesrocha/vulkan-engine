@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../foliage/FoliageSettings.hpp"
 #include "WindParticlesSettings.hpp"
 #include "WindRaymarchSettings.hpp"
 
@@ -73,6 +74,9 @@ public:
     // isosurface shape. Off by default (a diagnostic/visualization mode).
     bool windRaymarchEnabled = false;
     WindRaymarchSettings windRaymarch;
+    // Instanced tree leaf cards (foliage/): shared by the loader, renderer
+    // and Tree Foliage editor. The tree loader snapshots this block.
+    foliage::FoliageSettings foliage;
     // Active grass representation (see GrassMode). Default: bladed grass.
     GrassMode grassMode = GrassMode::Bladed;
     // Ray-cast quality: the SDF raymarcher AND the sky cloud raymarcher cast

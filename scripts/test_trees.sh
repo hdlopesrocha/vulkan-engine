@@ -53,7 +53,7 @@ fi
 # Deterministic patch 0 centroids from MainSceneLoader's layout log.
 CAM_CORK="-1102,300,850,0,-15,0"
 CAM_EUCALYPTUS="-531,300,500,0,-15,0"
-CAM_PINE="-1754,300,3370,0,-15,0"
+CAM_PINE="-1760,300,2000,0,-15,0"
 
 capture() {
     local name="$1" pose="$2"

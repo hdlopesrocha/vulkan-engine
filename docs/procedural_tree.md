@@ -194,8 +194,9 @@ every grove.
 
 The default budget is **36 trees per family** (108 total) over three groves
 per family. Every generation layer uses a lightweight forest LOD: 6 m octree
-leaf, 180 branch-node cap / 48 foliage clusters for cork, and 210 nodes /
-46-50 clusters for eucalyptus/pine, with enlarged foliage volumes. The terrain
+leaf, 180 branch-node cap / 48 foliage clusters for cork, 210 nodes /
+46 clusters for eucalyptus, and 210 nodes / 110 clusters for pine, with
+enlarged foliage volumes. The terrain
 alone occupies about 414k raymarch-table nodes; the nine tree layers add about
 360k, so the table cap was raised from 524k to 786k to keep all eleven roots
 and their surface nodes (the nine tree layers previously starved eucalyptus
@@ -209,19 +210,30 @@ renders the cork/eucalyptus/pine groves, A/Bs them against a no-tree baseline,
 checks the three generations and all nine layers, verifies the Settings cork
 toggle, and checks deterministic repeatability plus validation cleanliness.
 
-Each layer owns its own baked `LayerImpostor`: a 2048x512 RGBA atlas with
-8 yaw columns x 2 pitch rows and one `LayerImpostorInstance` per spot in that
-generation. `LocalScene::loadScene` attaches the nine assets through
+`MainSceneLoader` generates and bakes the nine tree layers concurrently, then stamps them into their octrees and leaf-card assets in a second parallel phase. Separating the CPU-bound atlas bake from the octree stamp pools avoids oversubscription; each layer keeps its own generated tree and instance order.
+
+Each layer owns its own baked `LayerImpostor`: a 3072x768 RGBA atlas with
+12 yaw columns x 3 pitch rows (36 views), a full alpha-weighted 12-level mip
+chain, and one `LayerImpostorInstance` per spot in that generation.
+`LocalScene::loadScene` attaches the nine assets through
 `SceneLoaderCallback::layerImpostors`, so every layer owns both its real SDF
-geometry and its far-distance representation.
+geometry and its far-distance representation. The bake draws the branches and
+sampled leaf-card sprites from `textures/foliage/atlas/leaf_atlas_*.png`; both
+the bake and the real leaf-card pass read the same atlas.
 
 `TreeImpostorRenderer` draws the atlas instances inside the solid color/depth
-pass. The vertex shader culls every instance closer than
-`Settings::impostorDistance`, and `MyApp::updateTreeRealLayer` gates the real
-octree root with the same distance: the real SDF owns the near range, the
-billboards own the far range. Reveal happens at 110% of the impostor distance
-and hide at 130% (hysteresis); the reveal threshold sits just outside the
-billboard cull radius, so an approaching camera never sees a gap.
+pass, cross-fading the nearest yaw columns and pitch rows. The vertex shader
+culls every instance closer than `Settings::impostorDistance`, and
+`MyApp::updateTreeRealLayer` gates the real octree root with the same distance:
+the real SDF owns the near range, the billboards own the far range. Reveal
+happens at 110% of the impostor distance and hide at 130% (hysteresis); the
+reveal threshold sits just outside the billboard cull radius, so an approaching
+camera never sees a gap.
+
+Inside the near range, `FoliageRenderer` draws instanced leaf cards built by
+`foliage::FoliageSystem` from the same `TreeHandler` clusters and world
+transforms, in the same solid color/depth scope after the billboards. See
+[foliage.md](foliage.md).
 
 The octree is populated once and never rebuilt during the hand-off: a tree
 layer that owns an impostor asset stays resident in the raymarch table even

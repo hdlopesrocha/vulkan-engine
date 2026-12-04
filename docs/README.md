@@ -14,6 +14,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `ui-theme.md` | Futuristic/classic editor themes, palette, default selection and the runtime switch. |
 | `procedural_tree.md` | Space-colonization tree archetypes stamped into the scene octree as SDF geometry. |
 | `foliage_variations.md` | Foliage parameters, presets and distance functions layered on the procedural trees. |
+| `foliage.md` | Instanced leaf-card foliage: the CC0 spray atlas, deterministic cluster scatter, `FoliageRenderer`, wind, layer attachment and editor. |
 | `raymarch-displacement.md` | True raymarched displacement mapping folded into the octree SDF. |
 | `scene-windows.md` | Tiled multi-scene workspace and the scene tab bar controls. |
 | `secondary_sdf_primitives.md`, `secondary_sdf_blending.md` | GPU-only secondary SDF relief primitives and smooth source-to-target blending. |

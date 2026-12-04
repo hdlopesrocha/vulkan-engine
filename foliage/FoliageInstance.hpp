@@ -1,0 +1,42 @@
+#pragma once
+
+#include <cstddef>
+
+#include <glm/glm.hpp>
+
+// One textured leaf card in world space. The CPU layout is deliberately
+// 80 bytes and 16-byte grouped: FoliageRenderer converts it to the matching
+// five vec4 instance attributes without re-packing maths in the shader.
+//
+// The axes are unit vectors: axisX/axisY span the card, axisZ is its front
+// normal. stiffness is 1 at the trunk and approaches 0.1 near the crown tips;
+// the vertex shader moves low-stiffness cards more. fade is a per-instance
+// opacity/size scale (1 = fully visible).
+namespace foliage {
+
+struct FoliageInstance {
+    glm::vec3 center{0.0f};
+    float size = 1.0f;
+
+    glm::vec3 axisX{1.0f, 0.0f, 0.0f};
+    float stiffness = 1.0f;
+
+    glm::vec3 axisY{0.0f, 1.0f, 0.0f};
+    float windPhase = 0.0f;
+
+    glm::vec3 axisZ{0.0f, 0.0f, 1.0f};
+    float fade = 1.0f;
+
+    glm::vec3 tint{1.0f};
+    int atlasCell = 0;
+};
+
+static_assert(sizeof(FoliageInstance) == 80, "FoliageInstance must stay 80 bytes");
+static_assert(offsetof(FoliageInstance, center) == 0, "FoliageInstance center offset");
+static_assert(offsetof(FoliageInstance, axisX) == 16, "FoliageInstance axisX offset");
+static_assert(offsetof(FoliageInstance, axisY) == 32, "FoliageInstance axisY offset");
+static_assert(offsetof(FoliageInstance, axisZ) == 48, "FoliageInstance axisZ offset");
+static_assert(offsetof(FoliageInstance, tint) == 64, "FoliageInstance tint offset");
+static_assert(offsetof(FoliageInstance, atlasCell) == 76, "FoliageInstance atlasCell offset");
+
+} // namespace foliage

@@ -1,0 +1,69 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "FoliageInstance.hpp"
+#include "FoliageSettings.hpp"
+#include "FoliageTreeFamily.hpp"
+#include "FoliageTreeInstance.hpp"
+
+namespace tree {
+class TreeHandler;
+}
+
+// Deterministic CPU card builder. It reads the foliage clusters that
+// TreeGenerator already placed on the outer branches and expands each cluster
+// into a handful of textured leaf cards. No GPU work happens here; the
+// resulting vector is uploaded once with FoliageRenderer::setInstances().
+//
+// Branch geometry stays static. The cards use a height-based stiffness ramp so
+// cluster cards near the crown sway more than cards near the trunk; the SDF
+// branches themselves only move if a future branch-mesh renderer implements
+// that motion. branchSway is therefore documented as leaf-card motion, not
+// branch deformation.
+namespace foliage {
+
+class FoliageSystem {
+public:
+    // Expands one generated tree into world-space cards. `seed` is the
+    // per-spot variation seed; pass 0 to let the caller choose one.
+    static std::vector<FoliageInstance> buildTree(
+        const tree::TreeHandler& tree,
+        const Transformation& model,
+        TreeFamily family,
+        const FoliageSettings& settings,
+        std::uint32_t seed = 0u,
+        int leafTypeOverride = -1,
+        const glm::vec3& tint = glm::vec3(1.0f));
+
+    // Append variant used by buildAll() and by loaders that already own the
+    // destination vector.
+    static void appendTree(std::vector<FoliageInstance>& out,
+                           const tree::TreeHandler& tree,
+                           const Transformation& model,
+                           TreeFamily family,
+                           const FoliageSettings& settings,
+                           std::uint32_t seed = 0u,
+                           int leafTypeOverride = -1,
+                           const glm::vec3& tint = glm::vec3(1.0f));
+
+    // Builds every spot into one flat instance vector. Spots must use the same
+    // tree transform that stamps the SDF geometry and the baked impostor.
+    void buildAll(std::span<const FoliageTreeInstance> trees,
+                  const FoliageSettings& settings);
+
+    const std::vector<FoliageInstance>& instances() const { return instances_; }
+    std::vector<FoliageInstance>& instances() { return instances_; }
+    std::size_t instanceCount() const { return instances_.size(); }
+    void clear() { instances_.clear(); }
+
+private:
+    std::vector<FoliageInstance> instances_;
+};
+
+} // namespace foliage

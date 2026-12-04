@@ -944,6 +944,17 @@ void LocalScene::loadScene(SceneLoaderCallback& callback, std::vector<Octree::Oc
         }
         if (layer) layer->setImpostor(binding.impostor);
     }
+    // Attach the loader-baked instanced foliage after the layer list is final.
+    for (const auto& binding : callback.layerFoliage()) {
+        if (!binding.foliage) continue;
+        std::shared_ptr<Layer> layer;
+        {
+            std::lock_guard<std::mutex> lock(layersMutex_);
+            if (binding.layerIndex < layers_.size())
+                layer = layers_[binding.layerIndex];
+        }
+        if (layer) layer->setFoliage(binding.foliage);
+    }
     auto endTime = std::chrono::steady_clock::now();
     double elapsed = std::chrono::duration<double>(endTime - startTime).count();
     std::cout << "LocalScene::loadScene Ok! " << std::to_string(elapsed) << "s"  << std::endl;

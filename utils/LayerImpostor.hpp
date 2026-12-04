@@ -1,49 +1,116 @@
 #pragma once
 
 #include <cstdint>
-#include <memory>
 #include <vector>
 
-#include <glm/glm.hpp>
+#include "LayerImpostorInstance.hpp"
+
+namespace layerimpostor_detail {
+
+constexpr uint32_t mipLevelCount(uint32_t width, uint32_t height) {
+    uint32_t levels = 1;
+    while (width > 1u || height > 1u) {
+        width = width > 1u ? width / 2u : 1u;
+        height = height > 1u ? height / 2u : 1u;
+        ++levels;
+    }
+    return levels;
+}
+
+constexpr uint64_t mipChainBytes(uint32_t width, uint32_t height) {
+    uint64_t total = 0;
+    for (;;) {
+        total += static_cast<uint64_t>(width) * height * 4u;
+        if (width == 1u && height == 1u) break;
+        width = width > 1u ? width / 2u : 1u;
+        height = height > 1u ? height / 2u : 1u;
+    }
+    return total;
+}
+
+} // namespace layerimpostor_detail
 
 // CPU-owned far-distance representation of a scene layer.
 //
 // A layer that supports impostors bakes its renderable content into a small
-// billboard atlas (view cells laid out in a grid) plus the world placements
-// that sample it. The Vulkan side mirrors this asset on the GPU; keeping the
-// asset here means scene loaders stay Vulkan-free and an impostor survives the
-// loader object (it is attached to the live Layer by LocalScene::loadScene).
+// billboard atlas (view cells laid out in a grid), its mip chain, plus the
+// world placements that sample it. The Vulkan side mirrors this asset on the
+// GPU; keeping the asset here means scene loaders stay Vulkan-free and an
+// impostor survives the loader object (it is attached to the live Layer by
+// LocalScene::loadScene).
 //
-// The atlas is RGBA8, straight alpha. Cells are ordered row-major, view 0 in
-// the top-left cell. `canonicalHeight`/`canonicalWidth` describe the asset in
-// its normalized generation space; an instance's `scale` is the uniform
-// world-space multiplier applied to those dimensions.
-struct LayerImpostorInstance {
-    glm::vec3 position{0.0f};
-    glm::vec3 normal{0.0f, 1.0f, 0.0f};
-    float yaw = 0.0f;    // radians around +Y
-    float scale = 1.0f;  // uniform world scale of the canonical asset
-    glm::vec3 tint{1.0f};
-};
-
+// Layout: kAtlasColumns yaw views (30 degrees apart) by kAtlasRows pitch rows
+// (6, 22 and 42 degrees camera elevation), row-major, view 0 top-left.
+// `canonicalHeight`/`canonicalWidth` describe the asset in its normalized
+// generation space; an instance's `scale` is the uniform world-space
+// multiplier applied to those dimensions.
+//
+// Storage cost for the tree atlas (RGBA8, 12 x 3 cells of 256 px):
+//   base level    3072 x 768       = 9.0 MiB
+//   full 12-level mip chain        = 12.0 MiB
+// The Main scene bakes nine tree layers, i.e. 108 MiB of atlas data; the CPU
+// asset kept by the loader and the mirrored GPU image each hold that much.
 struct LayerImpostor {
-    static constexpr uint32_t kAtlasColumns = 8;
-    static constexpr uint32_t kAtlasRows = 2;
+    static constexpr uint32_t kAtlasColumns = 12;
+    static constexpr uint32_t kAtlasRows = 3;
     static constexpr uint32_t kViewCount = kAtlasColumns * kAtlasRows;
     static constexpr uint32_t kTileSize = 256;
     static constexpr uint32_t kAtlasWidth = kAtlasColumns * kTileSize;
     static constexpr uint32_t kAtlasHeight = kAtlasRows * kTileSize;
 
-    // RGBA8, kAtlasWidth * kAtlasHeight * 4 bytes. Empty when no impostor
-    // could be baked (the layer then renders only its real geometry).
+    // Camera elevation of each baked pitch row, in radians. The runtime shader
+    // blends between the two nearest rows, so the renderer also pushes these
+    // values as a shader constant.
+    static constexpr float kRowPitchRadians[kAtlasRows] = {
+        0.10471976f, //  6 degrees (near-horizontal view)
+        0.38397244f, // 22 degrees
+        0.73303829f, // 42 degrees (looking down)
+    };
+
+    static constexpr uint32_t kMipLevels =
+        layerimpostor_detail::mipLevelCount(kAtlasWidth, kAtlasHeight);
+    // Exact byte size of atlas + every mip level, used to size the upload
+    // staging buffer and to document the per-layer VRAM cost.
+    static constexpr uint64_t kMipChainBytes =
+        layerimpostor_detail::mipChainBytes(kAtlasWidth, kAtlasHeight);
+
+    // RGBA8 straight alpha, kAtlasWidth * kAtlasHeight * 4 bytes. Empty when
+    // no impostor could be baked (the layer then renders only its real
+    // geometry).
     std::vector<uint8_t> atlas;
+    // Mip levels 1..kMipLevels-1 (level 0 is `atlas`), tightly packed RGBA8.
+    // Empty for a base-level-only asset; the renderer then uploads one level.
+    std::vector<std::vector<uint8_t>> mips;
     std::vector<LayerImpostorInstance> instances;
     float canonicalHeight = 1.0f;
     float canonicalWidth = 1.0f;
     uint64_t revision = 0;
 
+    static constexpr uint32_t mipWidth(uint32_t level) {
+        uint32_t w = kAtlasWidth;
+        for (uint32_t i = 0; i < level; ++i) w = w > 1u ? w / 2u : 1u;
+        return w;
+    }
+    static constexpr uint32_t mipHeight(uint32_t level) {
+        uint32_t h = kAtlasHeight;
+        for (uint32_t i = 0; i < level; ++i) h = h > 1u ? h / 2u : 1u;
+        return h;
+    }
+
     bool valid() const {
         return !atlas.empty() && atlas.size() ==
             static_cast<size_t>(kAtlasWidth) * kAtlasHeight * 4u;
+    }
+
+    // True when `mips` holds exactly the complete chain expected for the
+    // fixed atlas dimensions. A base-only asset is valid but has no chain.
+    bool hasMipChain() const {
+        if (mips.size() != kMipLevels - 1u) return false;
+        for (uint32_t level = 1; level < kMipLevels; ++level) {
+            const size_t expected = static_cast<size_t>(mipWidth(level)) *
+                                    mipHeight(level) * 4u;
+            if (mips[level - 1u].size() != expected) return false;
+        }
+        return true;
     }
 };

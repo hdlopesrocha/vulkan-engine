@@ -1,0 +1,62 @@
+# `shaders/renderer/foliage/` API
+
+Graphics-stage interface for the instanced leaf-card pipeline.
+
+## Entry points
+
+### `Foliage.vert` — vertex
+
+Attributes:
+
+| Location | Binding | Format | Meaning |
+|---|---|---|---|
+| 0 | 0 | `vec2` | quad position, x/y in `[-0.5, 0.5]` |
+| 1 | 0 | `vec2` | card UV in `[0, 1]` |
+| 2 | 1 | `vec4` | `centerSize` (xyz center, w size) |
+| 3 | 1 | `vec4` | `axisXStiffness` (xyz card right, w stiffness) |
+| 4 | 1 | `vec4` | `axisYPhase` (xyz card up, w wind phase) |
+| 5 | 1 | `vec4` | `axisZCell` (xyz card normal, w atlas cell) |
+| 6 | 1 | `vec4` | `tintFade` (rgb tint, a fade) |
+
+Varyings: `vec2 outUV`, `vec3 outWorldPos`, `vec3 outTangent`, `vec3
+outBitangent`, `vec3 outNormal`, `vec3 outTint`, `flat uint outCell`.
+
+Behaviour: cards beyond `render.cullDistance` (or with zero size/fade) become
+degenerate (`gl_Position = vec4(0, 0, 2, 1)`); the last 8% of the cull range
+shrinks the card. Wind combines `foliageSwayOffset()` and
+`foliageFlutterOffset()` from [`../../includes/foliage/Wind.glsl`](../../includes/foliage/Wind.glsl).
+
+### `Foliage.frag` — fragment
+
+Inputs mirror the vertex varyings. Output: `location 0 vec4 outColor` (alpha 1).
+
+Bindings:
+
+| Set | Binding | Declaration |
+|---|---|---|
+| 0 | 0 | `layout(std140) uniform SolidParamsBlock { UniformObject ubo; }` |
+| 1 | 0 | `uniform sampler2DArray colorAtlas` |
+| 1 | 1 | `uniform sampler2DArray normalAtlas` |
+| 1 | 2 | `uniform sampler2DArray paramsAtlas` |
+
+Push constants: include [`FoliageParams.glsl`](../../includes/foliage/FoliageParams.glsl)
+(`vec4 wind`, `vec4 flutter`, `vec4 render`; 48 B).
+
+Behaviour: `alpha = color.a * params.b`; below the cutoff the fragment is
+discarded. The cutoff is `mix(render.x, 0.02, smoothstep(5, 9, lod))`, where
+`lod` is estimated from `dFdx`/`dFdy` of the cell UV, so coarse mips keep a far
+silhouette instead of vanishing when transparent margins average into the leaf.
+The normal map is evaluated in the card tangent frame and mirrored for back
+faces. Lighting is `sunColor * (N·L + 0.22 * backLight) + hemisphere ambient *
+AO + weak Blinn specular`, with `applyFoliageTint()` applied to the atlas albedo
+first.
+
+## Contracts
+
+- Instance stride is 80 bytes; the renderer's `GpuInstance` and the five
+  `vec4` attributes must stay in lockstep.
+- `axisZCell.w` is clamped to 0..5 before use; layers 6-7 are never sampled.
+- The stage is a cutout: no blending, depth write on, `VK_CULL_MODE_NONE`.
+- `render.yzw` are reserved and currently ignored.
+- Compile with `make shaders` (`glslc --target-env=vulkan1.3 -Ishaders/includes`).
+- See [README.md](README.md), [`../../../foliage/API.md`](../../../foliage/API.md) and [`../../../vulkan/renderer/foliage/API.md`](../../../vulkan/renderer/foliage/API.md).

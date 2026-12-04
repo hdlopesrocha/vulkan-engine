@@ -26,8 +26,9 @@ service pointers where noted).
 | `TextureViewerWidget.hpp/.cpp` (`TextureViewer`) | Base texture-layer browser with `MaterialProperties` editing, map previews and video-slot assignment. |
 | `TextureMixerWidget.hpp/.cpp` | `MixerParameters` editor for the twelve blend layers, shared material editor and Albedo/Normal/Bump preview tabs. |
 | `VideoTextureWidget.hpp/.cpp` | Clip list, load/unload, transport/seek/loop, live previews and the material bound to each video slot. |
-| `ImpostorWidget.hpp/.cpp` | `ImpostorService` capture and inspection of Fibonacci-sphere grass billboard views. |
+| `ImpostorWidget.hpp/.cpp` | `ImpostorService` capture/inspection of Fibonacci-sphere grass billboard views, plus a read-only tree-impostor atlas browser (layer combo, view grid, zoom preview, wind controls) attached through `setTreeImpostorRenderer()`. |
 | `GrassWidget.hpp/.cpp` | `VegetationRenderer` grass tufts (scale, colour, impostor hand-off). |
+| `FoliageWidget.hpp/.cpp` | Tree leaf-card controls (density, card size, atlas leaf pair, wind/flutter/branch sway, cull distance, tint) plus a CPU atlas preview; mirrors edits into `FoliageRenderer` and can request a rebuild. |
 | `RaymarchWidget.hpp/.cpp` | SDF effect controls (surface/volume/emissive/transparent, fire and smoke) bound directly to `SdfEffectConfig`. |
 | `TreeWidget.hpp/.cpp`, `TestSceneWidget.hpp/.cpp` | Generated-tree parameters with a local skeleton preview and deferred rebuild; Test tab shape dropdown. |
 | `MusicWidget.hpp/.cpp` | Music loading/decoding, transport, FFT/waveform display and compact audio features for music-reactive water. |
@@ -50,5 +51,11 @@ service pointers where noted).
 - `WidgetManager` does not own the edited state, and nothing here owns a
   renderer, `Scene`, `Settings` or `Camera`; those lifetimes stay with `MyApp`.
   `ImpostorWidget` and `VideoTextureWidget` hold `shared_ptr` services.
+- `ImpostorWidget`'s tree section is opt-in: the integrator calls
+  `setTreeImpostorRenderer(SceneRenderer::treeImpostorRenderer.get())` after the
+  scene renderer is created, and may supply names with
+  `setTreeLayerNameResolver()`. No `MyApp` include is required by the widget;
+  the atlas cells are previewed through the renderer's read-only
+  `getAtlasImGuiDescSet()`.
 - Shared editor building blocks live in [components/README.md](components/README.md);
   the controller-side menu logic is in [events/README.md](../events/README.md).

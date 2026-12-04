@@ -12,7 +12,7 @@ GLSL sources for the engine's graphics passes, one subdirectory per subsystem of
 
 ## Notes
 
-- Subdirectories: [brush/](brush/README.md), [debug/](debug/README.md), [octree/](octree/README.md), [post/](post/README.md), [sceneview/](sceneview/README.md), [sdf/](sdf/README.md), [sky/](sky/README.md), [solid/](solid/README.md), [tree/](tree/README.md), [vegetation/](vegetation/README.md), [video/](video/README.md), [water/](water/README.md), [wind/](wind/README.md).
+- Subdirectories: [brush/](brush/README.md), [debug/](debug/README.md), [foliage/](foliage/README.md), [octree/](octree/README.md), [post/](post/README.md), [sceneview/](sceneview/README.md), [sdf/](sdf/README.md), [sky/](sky/README.md), [solid/](solid/README.md), [tree/](tree/README.md), [vegetation/](vegetation/README.md), [video/](video/README.md), [water/](water/README.md), [wind/](wind/README.md).
 - Shared code lives in [`../includes/`](../includes/); uniform and storage blocks in [`../ubo/`](../ubo/) and [`../ssbo/`](../ssbo/); shared vertex layouts and instance structs in [`../types/`](../types/).
 - Build output mirrors this tree under `bin/shaders/`; `make shaders` compiles every source with `glslc` for a Vulkan 1.3 target and adds the `SolidRendererNoTess`, `SdfRendererSurface` and `ImpostorCapture` define variants.
 - CPU ownership map: [`../../vulkan/renderer/`](../../vulkan/renderer/).

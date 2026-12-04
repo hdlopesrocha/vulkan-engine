@@ -37,7 +37,7 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
 - **Editor theme** — default futuristic navy/cyan ImGui style set in Rajdhani,
   with a lossless switch back to the classic ImGui dark theme and stock font.
 - **Vegetation** — bladed grass, Fibonacci-captured impostors and procedural
-  trees with baked impostor atlases.
+  trees with instanced leaf-card foliage and baked impostor atlases.
 - **Editor and tools** — ImGui panels (release builds), Blender export,
   video textures and a multi-scene workspace.
 - **Agent control** — headless HTTP/WebSocket server with live render capture

@@ -1,4 +1,6 @@
 #include "SceneRenderer.hpp"
+
+#include "foliage/FoliageRenderer.hpp"
 #include "DescriptorWriter.hpp"
 #include "RendererUtils.hpp"
 #include "SceneDescriptorLayout.hpp"
@@ -116,6 +118,9 @@ void SceneRenderer::cleanup(VulkanApp* app) {
     if (treeImpostorRenderer && app) {
         treeImpostorRenderer->cleanup(app);
     }
+    if (foliageRenderer && app) {
+        foliageRenderer->cleanup(app);
+    }
     if (solidRenderer && app) {
         solidRenderer->cleanup(app);
     }
@@ -173,6 +178,7 @@ void SceneRenderer::setCmdState(CommandBufferState* state) {
     if (brushRenderer) brushRenderer->setCmdState(state);
     if (octreeRaymarchRenderer) octreeRaymarchRenderer->setCmdState(state);
     if (treeImpostorRenderer) treeImpostorRenderer->setCmdState(state);
+    if (foliageRenderer) foliageRenderer->setCmdState(state);
 }
 
 void SceneRenderer::stopGenPools() {
@@ -376,6 +382,7 @@ SceneRenderer::SceneRenderer() :
     brushRenderer(std::make_unique<BrushSdfRenderer>()),
     octreeRaymarchRenderer(std::make_unique<OctreeRaymarchRenderer>()),
     treeImpostorRenderer(std::make_unique<TreeImpostorRenderer>()),
+    foliageRenderer(std::make_unique<FoliageRenderer>()),
     debugCubeRenderer(std::make_unique<DebugCubeRenderer>()),
     boundingBoxRenderer(std::make_unique<DebugCubeRenderer>()),
     debugSDFRenderer(std::make_unique<DebugSDFRenderer>()),
@@ -520,6 +527,12 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
     // (scene depth + shared wind field) are (re)written per frame.
     if (windRaymarchRenderer) {
         windRaymarchRenderer->init(app);
+    }
+    // Instanced tree leaf cards: loads the three leaf atlases and builds the
+    // pipeline. Independent of the SDF tree; the caller uploads instances
+    // after content load and draws it inside the solid pass.
+    if (foliageRenderer) {
+        foliageRenderer->init(app);
     }
 
     // Create per-frame main uniform buffers (TRANSFER_DST for vkCmdCopyBuffer from staging)

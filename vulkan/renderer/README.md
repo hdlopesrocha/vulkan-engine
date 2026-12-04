@@ -38,6 +38,7 @@ Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk 
 | [`sky/`](sky/README.md) | Procedural sky, clouds, atmosphere, stars and moon. |
 | [`solid/`](solid/README.md) | Offscreen solid color/depth targets and the embedded culling `IndirectRenderer`. |
 | [`tree/`](tree/README.md) | Instanced tree-impostor quads drawn inside the solid pass. |
+| [`foliage/`](foliage/README.md) | Instanced leaf-card foliage with atlas arrays, wind and alpha cutout, drawn inside the solid pass. |
 | [`vegetation/`](vegetation/README.md) | Procedural grass blades and impostor capture. |
 | [`video/`](video/README.md) | Video-material geometry layer rendered to its own targets. |
 | [`water/`](water/README.md) | Water parameter service and ray-marched droplet billboards. |
@@ -62,8 +63,8 @@ queue roles below when the device exposes them.
 2. **Sky probe** — `SkyRenderer` renders the 2048x1024 equirectangular probe on
    the sky queue (cached while clouds are disabled).
 3. **Solid** — the fullscreen sky, the octree trace pass (depth + hit record),
-   the octree shade pass (color), tree impostors and droplets, all in the solid
-   color/depth scope.
+   the octree shade pass (color), tree impostors, leaf-card foliage and
+   droplets, all in the solid color/depth scope.
 4. **Vegetation** — blade color/depth and impostor color/depth into separate
    vegetation targets.
 5. **SDF effects and debug** — the generic SDF renderer and debug SDF cubes on

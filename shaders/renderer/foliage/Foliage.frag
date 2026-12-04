@@ -1,0 +1,112 @@
+#version 450
+
+// Two-sided alpha-cutout leaf card. Colour comes from the sRGB atlas layer,
+// normal from the tangent-space atlas layer, and AO/roughness/opacity from the
+// packed params layer. The card writes depth and never blends, so it composites
+// with terrain exactly like the SDF tree it replaces.
+#include "../../ubo/UniformObject.glsl"
+#include "../../includes/foliage/LeafAtlas.glsl"
+#include "../../includes/foliage/Wind.glsl"
+#include "../../includes/foliage/FoliageParams.glsl"
+
+layout(location = 0) in vec2 inUV;
+layout(location = 1) in vec3 inWorldPos;
+layout(location = 2) in vec3 inTangent;
+layout(location = 3) in vec3 inBitangent;
+layout(location = 4) in vec3 inNormal;
+layout(location = 5) in vec3 inTint;
+layout(location = 6) flat in uint inCell;
+
+layout(location = 0) out vec4 outColor;
+
+layout(std140, set = 0, binding = 0) uniform SolidParamsBlock {
+    UniformObject ubo;
+};
+
+#include "../../includes/weather/Foliage.glsl"
+
+layout(set = 1, binding = 0) uniform sampler2DArray colorAtlas;
+layout(set = 1, binding = 1) uniform sampler2DArray normalAtlas;
+layout(set = 1, binding = 2) uniform sampler2DArray paramsAtlas;
+
+void main() {
+    const vec2 uv = foliageCardUV(inUV);
+    const vec3 layerUV = vec3(uv, float(inCell));
+
+    const vec4 colorSample = texture(colorAtlas, layerUV);
+    const vec4 paramsSample = texture(paramsAtlas, layerUV);
+    // The colour map carries the source alpha; params.b is the source opacity.
+    // Both are sampled from the same cell layer, so their mip chains cannot
+    // bleed into a neighbouring leaf.
+    const float alpha = colorSample.a * paramsSample.b;
+    // Alpha coverage shrinks in coarse mips (the transparent cell margins
+    // average into the leaf). Lower the cutoff at high LOD so distant cards
+    // keep their far silhouette instead of disappearing completely; near LODs
+    // keep the authored hard cutout. Derivatives are evaluated before the
+    // discard so helper invocations stay available at the cutout edge.
+    const vec2 texelUV = uv * float(FOLIAGE_ATLAS_CELL_SIZE);
+    const vec2 texelDX = dFdx(texelUV);
+    const vec2 texelDY = dFdy(texelUV);
+    const float lod = clamp(
+        0.5 * log2(max(dot(texelDX, texelDX), dot(texelDY, texelDY)) + 1e-8),
+        0.0, 9.0);
+    const float cutoff = mix(pc.render.x, 0.02, smoothstep(5.0, 9.0, lod));
+    const vec2 uvDX = texelDX / float(FOLIAGE_ATLAS_CELL_SIZE);
+    const vec2 uvDY = texelDY / float(FOLIAGE_ATLAS_CELL_SIZE);
+    if (alpha < cutoff) discard;
+
+    vec3 geometricNormal = foliageSafeNormalize(inNormal, vec3(0.0, 1.0, 0.0));
+    vec3 tangent = foliageSafeNormalize(inTangent, vec3(1.0, 0.0, 0.0));
+    vec3 bitangent = foliageSafeNormalize(inBitangent, vec3(0.0, 1.0, 0.0));
+    if (!gl_FrontFacing) {
+        // Mirror the basis for the back face so tangent-space normal mapping
+        // lights both sides of the card the same way.
+        geometricNormal = -geometricNormal;
+        bitangent = -bitangent;
+    }
+
+    // Explicit gradients keep the normal fetch stable for fragments that
+    // survive the cutout at the leaf edge (no implicit LOD after discard).
+    const vec3 sampledNormal =
+        textureGrad(normalAtlas, layerUV, uvDX, uvDY).xyz * 2.0 - 1.0;
+    const vec3 normal = foliageSafeNormalize(
+        tangent * sampledNormal.x + bitangent * sampledNormal.y +
+            geometricNormal * sampledNormal.z,
+        geometricNormal);
+
+    const vec3 sunDirection =
+        foliageSafeNormalize(-ubo.lightDirection, vec3(0.0, 1.0, 0.0));
+    const vec3 viewDirection = foliageSafeNormalize(
+        ubo.viewPosition - inWorldPos, geometricNormal);
+    const vec3 halfDirection =
+        foliageSafeNormalize(sunDirection + viewDirection, normal);
+
+    const float ao = clamp(paramsSample.r, 0.0, 1.0);
+    const float roughness = clamp(paramsSample.g, 0.04, 1.0);
+    const float sunAmount = max(dot(normal, sunDirection), 0.0);
+    // Thin leaves transmit a little light: a weak back-lit lobe keeps the
+    // underside from going flat black when the sun is behind the card.
+    const float backLight = max(dot(-normal, sunDirection), 0.0);
+
+    vec3 tint = max(inTint, vec3(0.0));
+    vec3 albedo = max(colorSample.rgb, vec3(0.0)) * tint;
+    albedo = applyFoliageTint(albedo, 1.0);
+
+    vec3 sunColor = ubo.lightColor;
+    if (dot(sunColor, sunColor) < 1e-6) sunColor = vec3(1.0);
+
+    const float hemisphere = 0.5 + 0.5 * normal.y;
+    const vec3 ambient =
+        mix(vec3(0.18, 0.22, 0.26), vec3(0.48, 0.55, 0.62), hemisphere) * ao;
+    const float specularPower = mix(64.0, 8.0, roughness);
+    const float specular =
+        pow(max(dot(normal, halfDirection), 0.0), specularPower) *
+        (1.0 - roughness) * 0.18 * ao;
+
+    const vec3 lit = albedo * (sunColor * (sunAmount + backLight * 0.22) + ambient) +
+                     sunColor * specular;
+
+    // Cutout only: the solid target is single-sample, so alpha-to-coverage is
+    // not available; alpha stays 1 for the opaque composite.
+    outColor = vec4(lit, 1.0);
+}

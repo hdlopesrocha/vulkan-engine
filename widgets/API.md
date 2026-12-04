@@ -81,13 +81,27 @@ Bladed-grass editor for the vegetation renderer (tuft scale and impostor hand-of
 - `explicit GrassWidget(VegetationRenderer* vegRenderer_)` — binds the renderer (not owned).
 - `void render() override` — draws the panel.
 
+### `FoliageWidget` (`FoliageWidget.hpp`)
+
+Tree leaf-card editor. Edits the shared `foliage::FoliageSettings` in place,
+mirrors changes into `FoliageRenderer` and draws a CPU down-sampled colour-atlas
+preview (six 512 px cells) without creating an ImGui texture descriptor.
+
+- `FoliageWidget(FoliageRenderer* renderer, foliage::FoliageSettings* settings, foliage::FoliageSystem* system = nullptr)` — borrows the renderer, settings and optional CPU system; none are owned.
+- `void render() override` — opens the standalone window and calls `renderContent()`.
+- `void renderContent()` — draws the controls without opening a window (parent-panel tab).
+- `void setOnChanged(ChangedCallback callback)` — called after edits that change the CPU card build (density/size/jitter/cards/leaf pair/tint/enable) so the integrator can rebuild; wind/draw-only edits update the renderer directly without rebuilding.
+- `void setSystem(foliage::FoliageSystem* system)` — swaps the instance-count source.
+
 ### `ImpostorWidget` (`ImpostorWidget.hpp`)
 
-`ImpostorService` capture and inspection panel for Fibonacci-sphere grass billboards.
+`ImpostorService` capture and inspection panel for Fibonacci-sphere grass billboards, plus a read-only browser for `TreeImpostorRenderer` atlases.
 
 - `ImpostorWidget(std::shared_ptr<ImpostorService> impostorService)` — shares the service.
 - `void setVegetationRenderer(VegetationRenderer* renderer)` — forwards the renderer to the service (not owned).
-- `void render() override` — draws capture and preview controls.
+- `void setTreeImpostorRenderer(TreeImpostorRenderer* renderer)` — attaches the scene's tree impostor renderer (not owned); pass `nullptr` to detach. The grass section keeps working without it.
+- `void setTreeLayerNameResolver(std::function<std::string(Layer::Id)> resolver)` — optional display names for tree layer ids; falls back to the renderer's `layerLabel()`.
+- `void render() override` — draws the grass capture/preview controls and the "Tree impostors" section: layer combo, view-cell grid, selected-view zoom preview and wind controls.
 
 ### `LayersWidget` (`LayersWidget.hpp`)
 
@@ -296,7 +310,7 @@ None; every public entry point is a class or struct member listed above.
 ## Contracts
 
 - **Build gating:** the folder is compiled only with `-DUSE_IMGUI`; the standalone `bin/server` object set excludes `widgets/*.o`.
-- **Ownership:** widgets never own the state they edit. `Settings`, `Camera`, `Light`, `Scene`, renderers, managers and callbacks are borrowed; only `TextureMixerWidget`, `VideoTextureWidget` and `ImpostorWidget` share services through `std::shared_ptr`.
+- **Ownership:** widgets never own the state they edit. `Settings`, `Camera`, `Light`, `Scene`, renderers, managers and callbacks are borrowed; only `TextureMixerWidget`, `VideoTextureWidget` and `ImpostorWidget` share services through `std::shared_ptr`. `FoliageWidget` borrows its `FoliageRenderer`, `FoliageSettings` and optional `FoliageSystem`.
 - **Weather composition:** [`weather/WeatherWidget`](weather/API.md) owns its `LightWidget`/`SkyWidget`/`NightWidget`/`StarWidget`/`MoonWidget`/`CloudWidget`/`AtmosphereWidget`/`WaterWidget`/`WindWidget`/`WindParticlesWidget` children ([`weather/components/`](weather/components/API.md)) as `std::unique_ptr` and calls their `renderContent()` entry points inside tabs; those child windows are not registered separately.
 - **Registry lifetime:** `WidgetManager::addWidget` takes `shared_ptr` and is the owner of the panel objects; it still does not own the edited application state.
 - **Initial visibility:** `Widget` starts hidden; panels that must be visible on startup (e.g. `GraphicsQualityWidget`) set `isOpen` themselves.

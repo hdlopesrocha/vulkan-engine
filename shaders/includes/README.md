@@ -18,6 +18,7 @@ Shared GLSL include library used by both entry-point families. Files here declar
 | `DebugModes.glsl` | Debug view ids mirroring `vulkan/includes/debug/DebugModes.hpp`, shared by solid, water, sky, vegetation and octree paths. |
 | `Hsv.glsl` | HSV to RGB and RGB to HSV conversion in the engine's H range [0, 360]. |
 | `brush/` | CPU brush-stack SDF mirror used by the brush preview and paint/remove tests. |
+| `foliage/` | Leaf-atlas grid/UV helpers, card wind functions and the shared foliage push-constant block. |
 | `noise/` | 3D/4D Perlin with fBm (`Perlin.glsl`) and the dependency-free 2D variant (`Perlin2D.glsl`). |
 | `octree/` | Octree raymarch table, traversal, displacement field, land classification and bit-exact cell math. |
 | `physics/` | Generic GPU particle physics and the flattened-octree world SDF query. |
