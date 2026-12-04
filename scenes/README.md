@@ -66,6 +66,16 @@ the saved `.scene` bundle directory: bundles are read and written through
 - `SceneTab` keeps its `SceneLoaderCallback` alive so a loader-owned event
   listener (for example the Main scene's infinite terrain) outlives the content
   build.
+- `MainSceneLoader::loadScene` prints one `[load] <phase> <ms>` line per phase
+  (`terrain`, `props`, `objects`, `water`, `fire+road`, `triangle strips`,
+  `paint boxes`) plus `[load] loader total <ms>`. `GlobalTrees` runs on its own
+  setup thread and prints `[load] global trees placement|bake|stamp|total
+  <ms>` plus `[load] global trees published <ms>` when the main thread attaches
+  the shared assets. `MyApp` adds `[load] impostor upload <ms>` for the
+  synchronous GPU mirror that runs on the render thread before the first
+  drawable frame. These lines are the attribution source for the loader budget
+  in
+  [docs/renderdoc/mainscene_loader_rendering.tex](../docs/renderdoc/mainscene_loader_rendering.tex).
 - `SceneManager::stopPools()` is terminal because thread pools cannot restart;
   it is only for shutdown or the device-lost path.
 - `SceneManager`, `SceneTab`, `SceneType`, `SceneMaterialController` and

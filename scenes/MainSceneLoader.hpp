@@ -105,6 +105,19 @@ public:
         if (updateHandlers.size() > 2) videoUpdateHandler = updateHandlers[2];
         if (deleteHandlers.size() > 2) videoDeleteHandler = deleteHandlers[2];
 
+        // Phase 0 L7: one scoped line per loader phase. The biome trees are
+        // app-global now (GlobalTrees) and log their own placement/bake/stamp
+        // phases, so this covers only the terrain/water/catalogue track.
+        const auto loadPhaseStart = std::chrono::steady_clock::now();
+        auto loadPhaseLast = loadPhaseStart;
+        auto logLoadPhase = [&](const char* phase) {
+            const auto now = std::chrono::steady_clock::now();
+            const double ms = std::chrono::duration<double, std::milli>(
+                now - loadPhaseLast).count();
+            std::cout << "[load] " << phase << " " << ms << " ms" << std::endl;
+            loadPhaseLast = now;
+        };
+
         int tileSize = 32;
         int height = 2048;
 
@@ -137,9 +150,9 @@ public:
                 IntersectedDistanceFunction function = IntersectedDistanceFunction(heightMapFunction, sphere);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function, landBrush, painter, tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
             }
-
-
         }
+        logLoadPhase("terrain");
+
         {
             std::cout << "\topaqueLayer.add(box)"<< std::endl;
             glm::vec3 min = glm::vec3(1500,0,500);
@@ -190,6 +203,7 @@ public:
             PerlinDistortDistanceEffect distortedFunction = PerlinDistortDistanceEffect(function, 64.0f, 0.1f/32.0f, kEffectOffset, kEffectBrightness, kEffectContrast, model, tileSize);
             opaqueLayer.apply(DeleteSignedDistanceOperation(), distortedFunction, SimpleBrush(7), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
+        logLoadPhase("props");
 
         if (hasTransparent) {
             std::cout << "\ttransparentLayer.add(sphere)"<< std::endl;
@@ -228,6 +242,7 @@ public:
             BoxDistanceFunction function = BoxDistanceFunction(model, tileSize);
             opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(0), TriplanarMappingPainter(), tileSize*0.25, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
+        logLoadPhase("objects");
     
         if (hasTransparent) {
             std::cout << "\ttransparentLayer.add(water)"<< std::endl;
@@ -257,7 +272,7 @@ public:
             );
             transparentLayer.apply(AddSignedDistanceOperation(), function, waterBrush, TriplanarMappingPainter(), tileSize, simplifier, transparentUpdateHandler, transparentDeleteHandler);
         }
-    
+        logLoadPhase("water");
 
 
         glm::vec3 fireSpotPosition(0.0f, 1200.0f, 0.0f);
@@ -307,6 +322,7 @@ public:
                                   tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
             }
         }
+        logLoadPhase("fire+road");
         glm::vec3 ringPosition(0.0f, 1000.0f, 0.0f);
         glm::vec3 ringSize(256.0f, 16.0f, 256.0f);
         float fireTileSize = tileSize * 0.125f;
@@ -362,6 +378,8 @@ public:
         }
 
 
+        logLoadPhase("triangle strips");
+
         {
             std::cout << "\topaqueLayer.paint(box)"<< std::endl;
             glm::vec3 min = glm::vec3(2500+128,256-128,-1000+128);
@@ -382,6 +400,8 @@ public:
             opaqueLayer.apply(PaintSignedDistanceOperation(), function, SimpleBrush(1), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
 
+        logLoadPhase("paint boxes");
+
         // ── Infinite terrain camera listener ─────────────────────────────
         // The finite map above is the starting island. This listener keeps
         // stamping the same infinite heightmap around the camera as it moves.
@@ -395,6 +415,9 @@ public:
             std::cout << "\tinfinite terrain: camera listener attached"
                       << std::endl;
         }
+        const double loadMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - loadPhaseStart).count();
+        std::cout << "[load] loader total " << loadMs << " ms" << std::endl;
     }
 
 private:

@@ -80,6 +80,7 @@ void GlobalTrees::start(const Settings &settings) {
         if (value > 0.0f) parameters.treeFoliageSize = value;
     }
 
+    startedAt_ = std::chrono::steady_clock::now();
     running_.store(true, std::memory_order_release);
     thread_ = std::thread([this, parameters]() { run(parameters); });
     std::cout << "[GlobalTrees] build started ("
@@ -100,9 +101,14 @@ void GlobalTrees::run(Parameters parameters) {
         const BoundingSphere mapVolume(glm::vec3(0.0f), kMainMapRadius);
         HeightMap heightMap(heightFunction, BoundingBox(mapVolume), kMainTileSize);
 
+        const auto placeStart = std::chrono::steady_clock::now();
         const treeimpostor::ForestLayout forest =
             treeimpostor::findBiomeForests(heightMap, mapVolume,
                                            parameters.treesPerFamily);
+        const double placeSeconds = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - placeStart).count();
+        std::cout << "[load] global trees placement " << placeSeconds * 1000.0
+                  << " ms" << std::endl;
 
         struct Unit {
             size_t family = 0;
@@ -205,6 +211,8 @@ void GlobalTrees::run(Parameters parameters) {
         for (std::thread &worker : bakeWorkers) worker.join();
         const double bakeSeconds = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - bakeStart).count();
+        std::cout << "[load] global trees bake " << bakeSeconds * 1000.0
+                  << " ms" << std::endl;
 
         const auto stampStart = std::chrono::steady_clock::now();
         std::vector<std::thread> stampWorkers;
@@ -264,6 +272,8 @@ void GlobalTrees::run(Parameters parameters) {
         for (std::thread &worker : stampWorkers) worker.join();
         const double stampSeconds = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - stampStart).count();
+        std::cout << "[load] global trees stamp " << stampSeconds * 1000.0
+                  << " ms" << std::endl;
         for (const Unit &unit : units) std::cout << unit.log;
 
         const double totalSeconds = std::chrono::duration<double>(
@@ -271,6 +281,8 @@ void GlobalTrees::run(Parameters parameters) {
         std::cout << "[GlobalTrees] baked and stamped in " << totalSeconds
                   << " s (bake " << bakeSeconds << " s, stamp "
                   << stampSeconds << " s)" << std::endl;
+        std::cout << "[load] global trees total " << totalSeconds * 1000.0
+                  << " ms" << std::endl;
     } catch (const std::exception &e) {
         std::cerr << "[GlobalTrees] build failed: " << e.what() << std::endl;
     } catch (...) {
@@ -290,8 +302,13 @@ bool GlobalTrees::publish() {
         layers_[i]->setImpostor(impostors_[i]);
         layers_[i]->setFoliage(foliage_[i]);
     }
+    const double publishMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - startedAt_).count();
     std::cout << "[GlobalTrees] published " << layers_.size()
-              << " shared tree layers" << std::endl;
+              << " shared tree layers (" << publishMs
+              << " ms after build start)" << std::endl;
+    std::cout << "[load] global trees published " << publishMs << " ms"
+              << std::endl;
     return true;
 }
 

@@ -1,0 +1,108 @@
+# Phase 0 measurements
+
+Extracted evidence for `docs/renderdoc/mainscene_loader_rendering.tex`. The raw
+runs are the debug builds at HEAD `3f39dd16` plus the Phase 0 instrumentation
+(loader phase lines, `GlobalTrees` phase lines and the 32-slot `GpuProfiler`).
+`make -j8 debug`, Ryzen 9 6900HX / Radeon 680M, 16 threads, 1280x720.
+
+The host ran an unrelated engine session during the contended runs. Wall times
+are debug-build numbers; frame times are GPU timestamp averages.
+
+## Loader
+
+Clean-ish run (`logs/phase0b_main.log`, first Phase 0 run, no timestamp pipe):
+
+```
+[load] global trees placement 1761.69 ms
+[load] global trees bake 11901.9 ms
+[load] global trees stamp 6065.79 ms
+[GlobalTrees] baked and stamped in 19.7295 s (bake 11.9019 s, stamp 6.06579 s)
+[load] global trees published 19732.9 ms
+[load] terrain 5703.33 ms
+[load] props 278.027 ms
+[load] objects 248.038 ms
+[load] water 1971.89 ms
+[load] fire+road 683.513 ms
+[load] triangle strips 418.301 ms
+[load] paint boxes 48.562 ms
+[load] loader total 9351.7 ms
+LocalScene::loadScene Ok! 9.351705s
+[load] impostor upload 66.0508 ms
+[raymarch] published revision 1: 683522 nodes, 404179 samples,
+  build 767.304 ms (full), samples 1901.44 ms (full), publish 39.7801 ms
+  (upload 13.4099 ms, vegetation 26.3482 ms)
+```
+
+Contended timestamped run (`logs/phase0b_main.log`, concurrent engine session):
+
+```
+0.217  [GlobalTrees] build started (36 trees/family)
+1.821  [load] global trees placement 1603.73 ms
+16.958 [load] global trees bake 15136.4 ms
+18.079 [frame] 315.758 ms
+25.255 [load] global trees stamp 8296.5 ms
+25.255 [GlobalTrees] baked and stamped in 25.0369 s
+       (bake 15.1364 s, stamp 8.2965 s)
+25.255 [load] global trees published 25037.9 ms
+27.891 [load] terrain 10765.8 ms
+28.452 [load] props 562.202 ms
+28.930 [load] objects 477.856 ms
+32.597 [load] water 3666.89 ms
+33.619 [load] fire+road 1021.75 ms
+34.500 [load] triangle strips 880.99 ms
+34.578 [load] paint boxes 77.9653 ms
+34.578 [load] loader total 17453.5 ms
+34.578 LocalScene::loadScene Ok! 17.453492s
+34.711 [load] impostor upload 130.893 ms
+37.933 [raymarch] published revision 1: 683522 nodes, 404179 samples,
+       build 937.938 ms (full), samples 2229.13 ms (full),
+       publish 45.6504 ms
+38.562 first steady [gpu] line
+```
+
+## Frames
+
+Default camera (`logs/phase0b_main.log`):
+
+```
+[Bench] frames=65 gpu=46.652 post=0.283 sky=0.117
+  cpu_update=5.124 cpu_record=3.954 cull=0.014 brush=0.063
+  video=0.009 cards=0.154 impostors=0.001 traversal=40.760
+  solid=4.911 veg=0.490
+```
+
+Cork camera, cards (`logs/phase0b_cork_cards_stage2.log`):
+
+```
+[Bench] frames=65 gpu=214.370 post=0.436 sky=0.116
+  cpu_update=4.770 cpu_record=6.042 cull=0.012 brush=0.060
+  video=0.009 cards=0.561 impostors=0.289 traversal=117.997
+  solid=91.716 veg=4.019
+```
+
+Cork camera, no cards (`logs/phase0b_cork_nocards.log`):
+
+```
+[Bench] frames=129 gpu=179.692 post=0.449 sky=0.106
+  cpu_update=7.553 cpu_record=5.753 cull=0.012 brush=0.054
+  video=0.009 cards=0.000 impostors=0.289 traversal=120.832
+  solid=53.846 veg=4.379
+```
+
+## GPU clocks
+
+`pp_dpm_sclk` samples during the cork A/B show the 200/400/2400 MHz DVFS
+states. The cold cards run spent its first ~25 s at 400 MHz while the following
+no-cards run was already at 2400 MHz; that alone can produce a 3-5x difference
+in ALU-heavy shading. Warm-clock lines still show the card A/B delta in the
+shading interval, not in the card interval:
+
+```
+cards:    octreeS ~74.6-81.4 ms, cards interval 0.51-0.57 ms
+no cards: octreeS ~55 ms,      cards interval 0.0
+```
+
+A fresh RenderDoc capture reached the cork frame but the 1.0 GB replay was
+truncated (`Unrecognised section type '9e'`); no new capture-decoded values are
+used. The trigger path (detached API thread, `IsFrameCapturing()` wait) is
+landed for the next attempt.

@@ -13,7 +13,7 @@ namespace app {
 // stall attribution dump. MyApp only marks intervals and reads Times.
 class GpuProfiler {
 public:
-    static constexpr uint32_t kQueryCount = 24;
+    static constexpr uint32_t kQueryCount = 32;
     static constexpr uint32_t kFramesInFlight = 3;
 
     struct Times {
@@ -30,6 +30,15 @@ public:
         float imgui = 0.0f;
         float sdf = 0.0f;
         float sdfCpu = 0.0f;
+        // Per-pass attribution intervals: video (20/21), cull (24/25), brush
+        // preview (26/27), leaf cards (28/29) and tree impostors (30/31).
+        // cards/impostors are recorded inside solidDraw, so gpuTotal() must not
+        // add them a second time.
+        float video = 0.0f;
+        float cull = 0.0f;
+        float brush = 0.0f;
+        float cards = 0.0f;
+        float impostors = 0.0f;
         // Octree split intervals: traversal (slots 0/1) and shading (2/3).
         // octreeMarch is their sum for the compact UI/log column; gpuTotal
         // uses traversal plus the solid pass (which contains shading, so the
@@ -42,8 +51,10 @@ public:
         float fps = 0.0f;
 
         float gpuTotal() const {
+            // cards/impostors are inside solidDraw and are deliberately not
+            // added here; traversal is outside the solid CB and is.
             return octreeTraversal + sky + solidDraw + vegetation + sdf +
-                   postProcess + imgui;
+                   postProcess + imgui + cull + brush + video;
         }
     };
 
@@ -62,7 +73,13 @@ public:
     void resetSlot(VkCommandBuffer cmd, uint32_t frame, uint32_t first,
                    uint32_t count);
     void markTop(VkCommandBuffer cmd, uint32_t frame, uint32_t slot);
-    void markBottom(VkCommandBuffer cmd, uint32_t frame, uint32_t slot);
+    // The optional end stage lets a raster pass wait for its fragment output
+    // instead of relying on ALL_COMMANDS timestamp placement. On this driver
+    // a card draw's fragment tail was landing in the next interval; the
+    // caller can name COLOR_ATTACHMENT_OUTPUT instead.
+    void markBottom(VkCommandBuffer cmd, uint32_t frame, uint32_t slot,
+                    VkPipelineStageFlags2 stage =
+                        VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
 
     // Main thread: consume the completed frame's timestamps.
     void readback(VulkanApp* app, uint32_t frame);

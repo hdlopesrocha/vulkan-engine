@@ -703,6 +703,11 @@ public:
     uint64_t benchFrames_ = 0;
     double benchSumGpu_ = 0.0, benchSumPost_ = 0.0, benchSumSky_ = 0.0;
     double benchSumCpuUpdate_ = 0.0, benchSumCpuRecord_ = 0.0;
+    // Per-pass attribution means (R7): same ready-frame window as gpu/post/sky.
+    // cards/impostors are subsets of solidDraw; traversal is outside it.
+    double benchSumCull_ = 0.0, benchSumBrush_ = 0.0, benchSumVideo_ = 0.0;
+    double benchSumCards_ = 0.0, benchSumImpostors_ = 0.0;
+    double benchSumTraversal_ = 0.0, benchSumSolid_ = 0.0, benchSumVeg_ = 0.0;
     // Reference-scene cloud overrides (headless). The cloud clock freeze makes
     // the field a pure function of the sampled time, so a sequence of runs is a
     // reproducible time series (used by the cloud-shadow consistency test).
@@ -3058,6 +3063,14 @@ public:
             benchSumSky_ += t.sky;
             benchSumCpuUpdate_ += t.cpuUpdate;
             benchSumCpuRecord_ += t.cpuRecord;
+            benchSumCull_ += t.cull;
+            benchSumBrush_ += t.brush;
+            benchSumVideo_ += t.video;
+            benchSumCards_ += t.cards;
+            benchSumImpostors_ += t.impostors;
+            benchSumTraversal_ += t.octreeTraversal;
+            benchSumSolid_ += t.solidDraw;
+            benchSumVeg_ += t.vegetation;
             benchFrames_ += 1;
         }
         if (sceneRenderer && sceneRenderer->sdfRenderer) {
@@ -3407,6 +3420,9 @@ public:
                 MyApp* app = this;
                 VkCommandBuffer cullCmd = app->beginAsyncTask("cull");
                 if (cullCmd == VK_NULL_HANDLE) return;
+                // Cull dispatch interval (24/25) is owned by this command
+                // buffer and reset here exactly once per frame.
+                profiler_.resetSlot(cullCmd, frameIdx, 24, 2);
                 // Timeline semaphore: the cull results are signaled once on tlCull with
                 // the current frame value v. Every consumer (veg, sdf, bbox,
                 // solid, brush-solid, water, solid360, and the composite) waits on
@@ -3428,7 +3444,9 @@ public:
                     this->sceneRenderer->boundingBoxRenderer->registerBoundingBoxesToIndirect();
                 else if (this->sceneRenderer && this->sceneRenderer->boundingBoxRenderer)
                     this->sceneRenderer->boundingBoxRenderer->clearBoundingBoxesToIndirect();
+                profiler_.markTop(cullCmd, frameIdx, 24);
                 this->sceneRenderer->solidRenderer->getIndirectRenderer().prepareCull(cullCmd, viewProj, camera.getPosition(), settings.lodBias, settings.maxTargetLod);
+                profiler_.markBottom(cullCmd, frameIdx, 25);
                 if (settings.showSDFDebug && this->sceneRenderer && this->sceneRenderer->debugSDFRenderer)
                     this->sceneRenderer->debugSDFRenderer->prepareCull(cullCmd);
                 // Signal the single cull timeline semaphore; consumers wait on tlCull@v.
@@ -3539,8 +3557,13 @@ public:
             if (brushCmd != VK_NULL_HANDLE) {
                 CommandBufferState brushState;
                 this->sceneRenderer->setCmdState(&brushState);
+                // Brush preview interval (26/27) is owned by this command
+                // buffer and reset here exactly once per frame.
+                profiler_.resetSlot(brushCmd, frameIdx, 26, 2);
+                profiler_.markTop(brushCmd, frameIdx, 26);
                 this->sceneRenderer->brushRenderer->recordPass(this, brushCmd, frameIdx, getMainDescriptorSet(),
                     this->sceneRenderer->mainUniformBuffers[frameIdx].buffer);
+                profiler_.markBottom(brushCmd, frameIdx, 27);
                 this->sceneRenderer->setCmdState(&this->sceneRenderer->frameCmdState);
                 VkSemaphore brushWait = tlCull;
                 submitCommandBufferAsyncToQueue(brushCmd, getBrushQueue(), &tlBrush, {brushWait}, true, {}, {v}, v, {}, true);
@@ -3738,14 +3761,16 @@ public:
                 CommandBufferState taskState;
                 this->sceneRenderer->setCmdState(&taskState);
 
-                // Reset the query slots owned by this command buffer (sky and
-                // solid draw) so the GPU profiling timestamps below start from
-                // a clean state. Slots 0-3 belong to the octree split, 12-13
-                // to the vegetation CB, 16-19 to the main CB and 22-23 to the
-                // SDF CB; slots 6-7 (depth) and 14-15 (water) are retired and
-                // never written.
+                // Reset the query slots owned by this command buffer (octree
+                // split, sky, solid draw and the card/impostor attribution
+                // pairs) so the GPU profiling timestamps below start from a
+                // clean state. Slots 12-13 belong to the vegetation CB, 16-19
+                // to the main CB, 20-21 to the video pass, 22-23 to the SDF CB,
+                // 24-25 to the cull CB and 26-27 to the brush CB; slots 4-7
+                // (depth) and 14-15 (water) are retired and never written.
                 profiler_.resetSlot(solidCmd, frameIdx, 0, 4);
                 profiler_.resetSlot(solidCmd, frameIdx, 8, 4);
+                profiler_.resetSlot(solidCmd, frameIdx, 28, 4);
 
                 // ── Sky offscreen moved to its own queue (asyncSkyFuture) so the
                 //    equirectangular sky image is produced in parallel with the
@@ -3892,16 +3917,27 @@ public:
                         // is unhidden by updateTreeRealLayer() (same frame,
                         // visibility bit only - no table rebuild).
                         if (this->sceneRenderer->treeImpostorRenderer) {
+                            profiler_.markTop(solidCmd, frameIdx, 30);
                             this->sceneRenderer->treeImpostorRenderer->draw(
                                 this, solidCmd, frameIdx, getMainDescriptorSet(),
                                 settings.impostorDistance);
+                            profiler_.markBottom(solidCmd, frameIdx, 31);
                         }
                         // Instanced leaf cards for the same trees. Alpha-cutout
                         // opaque cards, same colour+depth scope, drawn after the
                         // billboards so they win the depth tie at the trunk.
                         if (this->sceneRenderer->foliageRenderer) {
+                            profiler_.markTop(solidCmd, frameIdx, 28);
                             this->sceneRenderer->foliageRenderer->draw(
                                 this, solidCmd, frameIdx, getMainDescriptorSet());
+                            // Alpha-cutout cards write colour + depth. A
+                            // timestamp write accepts one stage; colour output
+                            // is the last stage of the cutout draw, so the
+                            // interval tail is the card fragment output rather
+                            // than the next ALL_COMMANDS start mark.
+                            profiler_.markBottom(
+                                solidCmd, frameIdx, 29,
+                                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
                         }
 
                         // Droplets: direct SDF ray marching in the same pass
@@ -4315,12 +4351,18 @@ public:
         // so the composite sees current frames and no upload writes the array
         // while this pass samples it.
         if (sceneRenderer && sceneRenderer->videoRenderer) {
+            // Video pass interval (20/21): owned by the main command buffer and
+            // reset here exactly once per frame. It includes the video layer's
+            // own cull dispatch and the 1280x720 draw/clear/transitions.
+            profiler_.resetSlot(commandBuffer, frameIdx, 20, 2);
+            profiler_.markTop(commandBuffer, frameIdx, 20);
             sceneRenderer->videoRenderer->draw(commandBuffer, this, frameIdx,
                                                getMainDescriptorSet(),
                                                camera.getViewProjectionMatrix(),
                                                camera.getPosition(),
                                                settings.lodBias,
                                                settings.maxTargetLod);
+            profiler_.markBottom(commandBuffer, frameIdx, 21);
         }
 
         profiler_.times().cpuRecord = std::chrono::duration<float, std::milli>(
@@ -5060,10 +5102,13 @@ public:
     printf("[Camera Exit] Forward: (%.3f, %.3f, %.3f)\n", camera.getForward().x, camera.getForward().y, camera.getForward().z);
     if (benchFrames_ > 0) {
         const double n = static_cast<double>(benchFrames_);
-        printf("[Bench] frames=%llu gpu=%.3f post=%.3f sky=%.3f cpu_update=%.3f cpu_record=%.3f\n",
+        printf("[Bench] frames=%llu gpu=%.3f post=%.3f sky=%.3f cpu_update=%.3f cpu_record=%.3f cull=%.3f brush=%.3f video=%.3f cards=%.3f impostors=%.3f traversal=%.3f solid=%.3f veg=%.3f\n",
                static_cast<unsigned long long>(benchFrames_),
                benchSumGpu_ / n, benchSumPost_ / n, benchSumSky_ / n,
-               benchSumCpuUpdate_ / n, benchSumCpuRecord_ / n);
+               benchSumCpuUpdate_ / n, benchSumCpuRecord_ / n,
+               benchSumCull_ / n, benchSumBrush_ / n, benchSumVideo_ / n,
+               benchSumCards_ / n, benchSumImpostors_ / n,
+               benchSumTraversal_ / n, benchSumSolid_ / n, benchSumVeg_ / n);
     }
     // Ensure all GPU work is finished before tearing down any Vulkan resources.
     // Belt-and-suspenders: VulkanApp::cleanup() already calls deviceWaitIdle()
@@ -8589,7 +8634,13 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     const bool fromFile = sceneManager_ && sceneManager_->contentIsFile();
     // The loader attached any baked layer impostors during the background
     // build; mirror them on the GPU before the first frame that can draw.
+    // Phase 0 L7: this synchronous mirror was previously outside every timer.
+    const auto impostorUploadStart = std::chrono::steady_clock::now();
     refreshTreeImpostorAssets();
+    const double impostorUploadMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - impostorUploadStart).count();
+    std::cout << "[load] impostor upload " << impostorUploadMs << " ms"
+              << std::endl;
     refreshTreeFoliageAssets();
     startSceneServerIfEnabled();
     startTessellationThreads(fromFile

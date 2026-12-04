@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <thread>
@@ -69,6 +70,9 @@ private:
     std::array<std::shared_ptr<LayerImpostor>, kLayerCount> impostors_{};
     std::array<std::shared_ptr<LayerFoliage>, kLayerCount> foliage_{};
     std::thread thread_;
+    // Set in start(), read after complete_ is published to report the time
+    // from build start to the main-thread asset publish (Phase 0 L7).
+    std::chrono::steady_clock::time_point startedAt_{};
     std::atomic<bool> complete_{false};
     std::atomic<bool> published_{false};
     std::atomic<bool> running_{false};

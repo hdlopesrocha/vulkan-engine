@@ -55,13 +55,13 @@ Owns the GPU droplet simulation/renderer and the per-scene SDF collision region;
 ### `GpuProfiler` (`GpuProfiler.hpp`)
 
 GPU timestamp profiler owning the per-frame query pools, readback and stall attribution dump; `MyApp` only marks intervals and reads `Times`.
-- `static constexpr uint32_t kQueryCount = 24` — timestamps per frame slot.
+- `static constexpr uint32_t kQueryCount = 32` — timestamps per frame slot.
 - `static constexpr uint32_t kFramesInFlight = 3` — query-pool slots.
 - `~GpuProfiler()` — defaulted destructor; call `destroy()` to release the query pools.
 - `void create(VulkanApp* app)` / `void destroy(VulkanApp* app)` — create/destroy the per-frame query pools; a zero `timestampPeriod` leaves them uncreated and profiling disabled.
 - `bool enabled() const` / `void setEnabled(bool enabled)` — profiling gate.
 - `void resetSlot(VkCommandBuffer cmd, uint32_t frame, uint32_t first, uint32_t count)` — resets a timestamp range; no-op when profiling is disabled or the pool was not created.
-- `void markTop(VkCommandBuffer cmd, uint32_t frame, uint32_t slot)` / `void markBottom(...)` — writes the interval boundaries with `vkCmdWriteTimestamp2` at `VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT` when core synchronization2 is available; otherwise falls back to `vkCmdWriteTimestamp` at top/bottom-of-pipe. The all-commands start waits for prior work, so an interval cannot absorb the previous frame's queue tail.
+- `void markTop(VkCommandBuffer cmd, uint32_t frame, uint32_t slot)` / `void markBottom(VkCommandBuffer cmd, uint32_t frame, uint32_t slot, VkPipelineStageFlags2 stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT)` — writes the interval boundaries with `vkCmdWriteTimestamp2` when core synchronization2 is available; otherwise falls back to `vkCmdWriteTimestamp` at top/bottom-of-pipe. The all-commands start waits for prior work, so an interval cannot absorb the previous frame's queue tail. The optional end `stage` must be a single stage (Vulkan timestamp VUID); the leaf-card end marker uses `VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT` to place the tail after its fragment writes.
 - `void readback(VulkanApp* app, uint32_t frame)` — main thread: consumes the completed frame's timestamps into `times()`.
 - `Times& times()` / `const Times& times() const` — last readback results.
 
@@ -70,12 +70,12 @@ GPU timestamp profiler owning the per-frame query pools, readback and stall attr
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
 | `BenchCameraController::Path` | `BenchCameraController.hpp` | `None`, `Static`, `Pan5`, `Pan60`, `Dolly`, `Strafe` | Path selector. |
-| `GpuProfiler::Times` | `GpuProfiler.hpp` | `depthPrepass`, `sky`, `solidDraw`, `vegetation`, `water`, `postProcess`, `imgui`, `sdf`, `sdfCpu`, `octreeTraversal`, `octreeShading`, `octreeMarch`, `cpuUpdate`, `cpuRecord`, `fps` (all `float`); `float gpuTotal() const` | `gpuTotal()` sums traversal, sky, solid, vegetation, SDF, post and ImGui; `solidDraw` already contains shading/impostors/droplets, so `octreeShading` is informational and `octreeMarch` is traversal + shading for the compact column. `depthPrepass` and `water` are retained only for the stats overlay and remain 0 because those intervals are no longer recorded or read. |
+| `GpuProfiler::Times` | `GpuProfiler.hpp` | `depthPrepass`, `sky`, `solidDraw`, `vegetation`, `water`, `postProcess`, `imgui`, `sdf`, `sdfCpu`, `video`, `cull`, `brush`, `cards`, `impostors`, `octreeTraversal`, `octreeShading`, `octreeMarch`, `cpuUpdate`, `cpuRecord`, `fps` (all `float`); `float gpuTotal() const` | `gpuTotal()` sums traversal, sky, solid, vegetation, SDF, post, ImGui, cull, brush and video; `solidDraw` already contains shading/impostors/droplets, so `octreeShading`, `cards` and `impostors` are informational (cards/impostors are not added twice) and `octreeMarch` is traversal + shading for the compact column. `depthPrepass` and `water` are retained only for the stats overlay and remain 0 because those intervals are no longer recorded or read. |
 
 ## Contracts
 
-- `GpuProfiler` uses 24 timestamps and 3 frame slots; `timestampPeriod == 0` disables profiling without creating the pools. Slots 6/7 (depth) and 14/15 (water) are retired and never written or read; the live slots are 0-3 (octree), 8-13 (sky, solid, vegetation), 16-19 (post, ImGui) and 22-23 (SDF).
-- The throttled console line is machine-readable and has no depth/water fields: `[gpu] total=<ms> sky=<ms> solid=<ms> veg=<ms> post=<ms> imgui=<ms> octreeT=<ms> octreeS=<ms> sdf=<ms> fps=<rate>`.
+- `GpuProfiler` uses 32 timestamps and 3 frame slots; `timestampPeriod == 0` disables profiling without creating the pools. Dead slots 4/5, 6/7 (depth) and 14/15 (water) are retired and never written or read; the live slots are 0-1 (octree traversal), 2-3 (octree shading), 8-9 (sky), 10-11 (solid), 12-13 (vegetation), 16-17 (post), 18-19 (ImGui), 20-21 (video), 22-23 (SDF), 24-25 (cull), 26-27 (brush preview), 28-29 (leaf cards) and 30-31 (tree impostors).
+- The throttled console line is machine-readable and has no depth/water fields: `[gpu] total=<ms> sky=<ms> solid=<ms> veg=<ms> post=<ms> imgui=<ms> octreeT=<ms> octreeS=<ms> sdf=<ms> cull=<ms> brush=<ms> video=<ms> cards=<ms> impostors=<ms> fps=<rate>`. With `VULKAN_BENCH_REPORT=1` the shutdown summary keeps `frames`, `gpu`, `post`, `sky`, `cpu_update`, `cpu_record` and appends `cull`, `brush`, `video`, `cards`, `impostors`, `traversal`, `solid`, `veg` means.
 - `DropletController::destroy()` drops only the simulation; `shutdown()` also releases the renderer. See [docs/water_droplets.md](../docs/water_droplets.md).
 - `BlenderExportController` hands the finished `blender_export::Stats` to the UI exactly once through `takeStatus()`; the file set is documented in [docs/blender_export.md](../docs/blender_export.md).
 - Controller ownership follows `MyApp`: none of these classes implement UI or scene loading.

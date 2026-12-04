@@ -28,21 +28,26 @@
 \maketitle
 
 \begin{abstract}
-The Main scene still has two distinct performance problems. The content loader
-takes \textbf{22.33\,s} in a debug build: the nine-layer forest accounts for
-\textbf{14.12\,s} (\textbf{8.99\,s} 48-view impostor bake + \textbf{5.12\,s}
-stamp), while terrain and props take about \textbf{7.2\,s} with no phase
-timers. After content is ready the first raymarch revision needs another
-\textbf{2.76\,s} (0.75\,s table + 1.97\,s grass sampling), and the table-publish
-frame is \textbf{192.3\,ms}. In the steady state the default camera renders in
-\textbf{46.8\,ms} (86.5\% in full-screen SDF traversal), while the cork forest
-camera renders in \textbf{207.8\,ms} (116.2\,ms traversal, 35.6\,ms leaf cards,
-56.0\,ms real tree SDF). RenderDoc's committed capture dataset confirms the
-frame is a small dynamic-rendering graph dominated by the full-screen octree
-march and hit-record attachments; the current source has since split traversal
-and shading and added the instanced card pass. The report ranks seven loader and
-seven render bottlenecks, proposes nine tasks in three phases, and defines the
-hash/capture gates for each.
+Phase 0 landed the missing loader and pass timers and re-measured the current
+tree. The forest is no longer part of \code{MainSceneLoader}: \code{GlobalTrees}
+builds the nine app-global tree layers on a setup thread in
+\textbf{19.7--25.0\,s} (\textbf{11.9--15.1\,s} 48-view bake,
+\textbf{6.1--8.3\,s} stamp), while \code{MainSceneLoader} builds only
+terrain/water/props in \textbf{9.35\,s} alone and \textbf{10.5--17.5\,s} when it
+overlaps the tree stamp. First load still takes roughly \textbf{20--38\,s} wall
+time because app setup delays the scene build and the two CPU-bound tracks
+oversubscribe the 16 CPUs; later scene loads skip the forest entirely. The first
+raymarch revision needs \textbf{3.0--3.4\,s} (0.77--0.97\,s table +
+1.90--2.32\,s grass sampling). The default camera renders in
+\textbf{46.7\,ms} (86.9\% traversal), the cork camera in
+\textbf{205--219\,ms} (112--121\,ms traversal, 53--55\,ms solid without cards,
+88--92\,ms with cards). The new card interval reports \textbf{0.5\,ms}, while a
+matched-clock A/B adds \textbf{19--39\,ms} to the following shading interval;
+the profiler cannot yet separate the card fragment tail, so the card task is
+downgraded until RenderDoc resolves it. A fresh HEAD capture reached the cork
+frame, but the replay export was not valid; the committed dataset is used only
+for resource topology and no new [C] values are claimed. The report keeps the seven loader and seven render
+bottlenecks, updates the task register, and defines the Phase 0--4 gates.
 \end{abstract}
 
 \tableofcontents
@@ -74,24 +79,33 @@ Evidence is tagged:
 
 All wall times are from an \code{-O0 -g -DDEBUG} build
 (\code{make -j8 debug}) on the 16-thread Ryzen 9 6900HX / Radeon 680M host.
-The clean loader run is \code{logs/snow/final\_verify.log}; the steady frame
-budget is the latest comparable \code{logs/perf/final\_main\_256.log} and
-\code{final2\_cork\_*.log}. The 48-view atlas (current code) is confirmed by
-\code{final\_verify:238--246}; the render frame is independent of the atlas
-view count except for the impostor draw.
+Phase 0 added one \code{[load] <phase> <ms>} line per Main loader phase plus
+the \code{GlobalTrees} placement/bake/stamp/publish lines and the synchronous
+impostor-upload line. The pre-Phase-0 comparison logs are
+\code{logs/snow/final\_verify.log} (48-view loader) and
+\code{logs/perf/final\_main\_256.log} / \code{final2\_cork\_*.log} (frames).
+The current HEAD numbers come from \code{logs/phase0b\_*.log}; the timestamped
+timeline run is \code{logs/phase0b\_main.log}. The host also ran an unrelated
+engine session during several Phase 0 runs, so the tables give both the
+clean-ish and the contended value where the difference is material. The GPU
+clock manager switches between 400 and 2400\,MHz; early frames of a cold
+benchmark can therefore be 3--5$\times$ slower than the steady line. Frame
+comparisons use either the same clock state or the later \code{[gpu]} lines.
 
 \subsection{RenderDoc capture status}
 
-The repository's only replayable capture dataset is
-\code{docs/renderdoc/data}, recorded at commit \code{97f1a77f}. It contains
-72 actions, 17 draws and 719 resources and is used here for the [C] event and
-resource truths. A fresh capture of HEAD was launched with RenderDoc 1.45 and
-an in-application trigger shim, but the host had a concurrent engine session
-and the injected process did not reach a stable frame; no new \code{.rdc} is
-retained. The current frame order below is therefore source-verified [S] and
-current GPU intervals are [M]; the RenderDoc section explicitly separates the
-prior capture facts from current source facts. Re-capturing HEAD is the first
-task in the plan.
+The repository's prior replayable capture dataset is \code{docs/renderdoc/data},
+recorded at commit \code{97f1a77f}; it contains 72 actions, 17 draws and 719
+resources and is used here only for resource-topology truths. Phase 0 fixed the
+HEAD capture path: the in-app trigger now resolves \code{RENDERDOC\_GetAPI} in a
+detached thread, so it neither blocks startup nor makes the ``scene ready''
+marker unreachable. A 1280$\times$720 cork-frame capture was triggered after revision 1 and the
+first three GPU readbacks. The first file was truncated at $\approx$1\,GB and
+the replay rejected it (unrecognised section); a retry produced no file. The
+trigger path is now fixed (the shim resolves the API in a detached thread and
+waits for \code{IsFrameCapturing()} before the launcher stops the app), but a
+reliable replay is still an open Phase 0 item. No new [C] values are claimed;
+the frame order is source-verified [S] and the pass intervals are current [M].
 
 % =====================================================================
 \section{Loader Anatomy and Budget}
@@ -176,6 +190,104 @@ terrain/props}, \textbf{$\approx$0.9\,s placement}.
 \end{enumerate}
 
 % =====================================================================
+\subsection{Phase 0: current two-track loader (HEAD \code{3f39dd16})}
+% =====================================================================
+
+The biome forest is now app-global. \code{MyApp} constructs \code{GlobalTrees}
+during setup; it owns the nine shared layers (ids 3--11), starts one background
+build, and publishes the baked impostors and leaf-card assets from
+\code{postSubmit} once the main loop is running. \code{MainSceneLoader} builds
+only terrain, water and the catalogue content. The tracks are independent, but
+they share the same 16 CPUs and both allocate octree pools.
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}p{5.4cm}rrp{4.3cm}@{}}
+\toprule
+\textbf{Phase} & \textbf{Clean-ish} & \textbf{Contended} & \textbf{Evidence} \\
+\midrule
+\code{GlobalTrees} placement & 1.60\,s & 1.76\,s & \evM{} phase line \\
+\code{GlobalTrees} 48-view bake & 11.90\,s & 15.14\,s & \evM{} phase line \\
+\code{GlobalTrees} SDF stamp & 6.07\,s & 8.30\,s & \evM{} phase line \\
+\code{GlobalTrees} total / publish & 19.73\,s & 25.04\,s & \evM{} phase line \\
+Main terrain apply & 5.70\,s & 10.77\,s & \evM{} \code{[load] terrain} \\
+Props (boxes/spheres/capsule) & 0.28\,s & 0.56\,s & \evM{} \code{[load] props} \\
+Objects (two boxes) & 0.25\,s & 0.48\,s & \evM{} \code{[load] objects} \\
+Water difference & 1.97\,s & 3.67\,s & \evM{} \code{[load] water} \\
+Fire + 24-segment road & 0.68\,s & 1.02\,s & \evM{} \code{[load] fire+road} \\
+12 triangle strips & 0.42\,s & 0.88\,s & \evM{} \code{[load] triangle strips} \\
+Paint boxes & 0.05\,s & 0.08\,s & \evM{} \code{[load] paint boxes} \\
+\code{MainSceneLoader} total & 9.35\,s & 17.45\,s & \evM{} \code{[load] loader total} \\
+Impostor GPU mirror & 66\,ms & 131\,ms & \evM{} \code{[load] impostor upload} \\
+First table build & 0.77\,s & 0.97\,s & \evM{} \code{[raymarch]} \\
+First grass sampling & 1.90\,s & 2.32\,s & \evM{} \code{[raymarch]} \\
+First publish & 39.8\,ms & 60.1\,ms & \evM{} \code{[raymarch]} \\
+First revision after content & 3.0\,s & 3.4\,s & \evE{} sum of three rows \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The absolute timeline is more revealing than either total. In the contended
+run the tree build starts 0.2\,s after process launch, but the app does not
+reach its first frame until 18.1\,s; the Main loader only starts then. The tree
+stamp and the loader then compete for the same cores, so the loader's own
+9.35\,s of work stretches to 17.5\,s and the trees' 18\,s stretches to 25\,s.
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}rrp{10.2cm}@{}}
+\toprule
+\textbf{Time} & \textbf{Event} & \textbf{Meaning} \\
+\midrule
+0.2\,s & \code{GlobalTrees} start & during \code{createWorldAndBrushes}, before the renderer is ready \\
+2.1\,s & placement done & \code{findBiomeForests} + generation grouping \\
+18.1\,s & first frame & renderer/pipeline/texture setup completes; Main loader now starts \\
+25.3\,s & trees published & bake 15.1\,s + stamp 8.3\,s, slowed by the loader overlap \\
+27.9\,s & terrain done & 10.8\,s terrain apply, already contended \\
+34.6\,s & loader done & 17.5\,s total; 8.1\,s after the trees finished \\
+37.9\,s & revision 1 & 3.3\,s table + samples \\
+38.6\,s & first steady GPU line & 47\,ms default-camera frame \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Current loader bottlenecks.}
+\begin{enumerate}[leftmargin=1.5em,itemsep=4pt]
+\item \textbf{CPU oversubscription between the two tracks (first load).}
+      \code{GlobalTrees} launches nine bake units, each with four view workers
+      (36 raster threads), then nine stamp threads; the Main loader adds its
+      octree pools on top. On 16 CPUs the tree bake grows from 11.9 to
+      15.1\,s and the loader from 9.35 to 17.45\,s. The overlap is real, but it
+      is not free: first-load wall time only improves from the old serial
+      $\approx$39\,s to $\approx$38\,s in the contended case.
+\item \textbf{The forest is once per app, not once per scene.}
+      Later tabs and file loads skip the 19.7--25.0\,s build; only the
+      9.35\,s Main loader and the 3\,s first revision remain. That is the
+      dominant win of the \code{GlobalTrees} change, not the first load.
+\item \textbf{Terrain is the largest loader phase (5.7\,s clean, 10.8\,s
+      contended).} The heightmap/ball \code{apply} is still one black box; the
+      new timers bracket it but do not split SDF evaluation, octree descent,
+      tessellation and chunk collection. Water is a second 2\,s phase and the
+      24-segment road adds 0.7\,s.
+\item \textbf{The first revision still costs 3.0--3.4\,s.} The full table walk
+      (0.77--0.97\,s) and the serial 404k-sample grass walk (1.9--2.3\,s) share
+      one worker and publish together; the terrain is invisible until both
+      finish.
+\item \textbf{All nine tree layers are always resident.} The first table has
+      683,522 nodes across 11 layers; the default camera does not see the
+      forest and the whole forest adds only $\approx$0.8\,ms to its frame.
+      Resident tree nodes, nine impostor atlases and nine foliage buffers are
+      paid on every startup even when the camera never approaches a grove.
+\item \textbf{The post-load impostor mirror is synchronous.} Publishing the
+      nine baked atlases costs 66--131\,ms on the render thread before the
+      first drawable frame. The cards add a 12.9\,MB instance buffer and a
+      transient 12.9\,MB host vector.
+\item \textbf{Collector overhead is gone.} \code{GlobalTrees} stamps with no-op
+      handlers because the tree content renders through the raymarch table, so
+      the old hidden-layer collector events (L6) no longer exist.
+\end{enumerate}
+
+% =====================================================================
 \section{Rendering Anatomy and Budget}
 % =====================================================================
 
@@ -208,60 +320,92 @@ The solid pass is two dynamic-rendering scopes:
 
 \begin{center}
 \footnotesize
-\begin{tabular}{@{}lrrrr@{}}
+\begin{tabular}{@{}lrrr@{}}
 \toprule
-\textbf{Metric} & \textbf{Main} & \textbf{Cork cards} & \textbf{Cork no cards} & \textbf{Cork no trees} \\
+\textbf{Metric} & \textbf{Main} & \textbf{Cork cards} & \textbf{Cork no cards} \\
 \midrule
-GPU average & \textbf{46.8}\,ms & \textbf{207.8}\,ms & 172.3\,ms & 116.3\,ms \\
-Traversal & 40.7\,ms (86.5\%) & 116.2\,ms & 116.2\,ms & 82.8\,ms \\
-Solid interval & 5.5\,ms & 80--101\,ms & 54.6\,ms & 30.4\,ms \\
-Vegetation & 0.50\,ms & 4.6\,ms & 4.6\,ms & 4.7\,ms \\
-Post / sky / SDF & 0.25 / 0.11 / 0.004\,ms & 0.4 / 0.11 / 0.004 & same & same \\
-CPU update / record & 1.5 / 3.6\,ms & 2.7 / 3.8\,ms & 2.8 / 3.6\,ms & 2.7 / 3.6\,ms \\
+GPU average & \textbf{46.7}\,ms & \textbf{205--219}\,ms & 175--180\,ms \\
+Traversal & 40.7\,ms (86.9\%) & 112--121\,ms & 113--121\,ms \\
+Shading interval & 5.0\,ms & 75--81\,ms & 55\,ms \\
+Solid interval & 5.0\,ms & 88--92\,ms & 53--55\,ms \\
+Leaf cards (interval) & 0.13--0.15\,ms & 0.51--0.57\,ms & 0 \\
+Tree impostors & $<0.001$\,ms & 0.28--0.30\,ms & 0.27--0.30\,ms \\
+Vegetation & 0.47--0.57\,ms & 4.0--4.7\,ms & 4.2--4.7\,ms \\
+Cull / brush / video & 0.01 / 0.05 / 0.008\,ms & same & same \\
+CPU record & 3.9--5.5\,ms & 5.1--6.1\,ms & 5.7--6.9\,ms \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-At the default camera the terrain traversal is the frame: 86.5\% of GPU time,
+At the default camera the terrain traversal is the frame: 86.9\% of GPU time,
 while the whole forest adds only 0.82\,ms because the groves are distant. At
-the cork camera the frame is 4.4$\times$ slower: traversal 116.2\,ms, shading
-and real tree geometry about 56\,ms above no-trees, and cards 35.6\,ms. A
-single camera would mis-rank every task.
+the cork camera traversal is still the largest single interval (112--121\,ms);
+the solid pass is 53--55\,ms without cards and 88--92\,ms with them. The card
+A/B delta of 19--39\,ms is therefore real in the frame, but the card interval
+itself reads only 0.5\,ms. The extra time appears in the following shading
+interval, not in the card interval: the driver's timestamp write does not drain
+the card fragment tail, so the next \code{ALL\_COMMANDS} start mark absorbs it.
+A stage-specific \code{COLOR\_ATTACHMENT\_OUTPUT} end marker was added during
+Phase 0 and did not change the result, which points at timestamp placement
+rather than at a cheap draw. The safe reading is: the card pass costs at least
+the 0.5\,ms front-end interval and at most the 19--39\,ms frame delta; RenderDoc
+must arbitrate. This is exactly the attribution gap R7 was meant to close, and
+it is not closed yet.
 
 \subsection{Render bottlenecks}
 
 \begin{enumerate}[leftmargin=1.5em,itemsep=4pt]
-\item \textbf{Fullscreen SDF traversal (40.7\,ms main, 116.2\,ms cork).}
+\item \textbf{Fullscreen SDF traversal (40.7\,ms main, 112--121\,ms cork).}
       The terrain root AABB is effectively the whole root cube, so upward and
       horizon rays cannot be rejected before the march. The march is a serial
       dependency chain over 96-byte node records with up to 1024 steps and an
       8-pixel LOD gate.
-\item \textbf{Shading plus SDF shadow ray (5.4\,ms main, $\approx$55\,ms cork
+\item \textbf{Shading plus SDF shadow ray (5.0\,ms main, $\approx$55\,ms cork
       without cards).} Every hit runs material/triplanar sampling and one
       sun-shadow march; the shadow ray is capped at 256 steps over 2\,km and
       can traverse dense branch nodes.
-\item \textbf{Leaf cards (35.6\,ms cork frame delta).} One 161,664-instance
-      draw, alpha cutout, depth write, 16 overlapping cards per cluster, and no
-      depth prepass. The last N3 LOD drops 45.9\% of instances but the near
-      ring remains fragment-bound.
-\item \textbf{Real tree SDF (56.0\,ms cork).} The three visible cork layers add
-      33.4\,ms traversal and 24.2\,ms solid. The other six roots stay masked.
+\item \textbf{Leaf cards (0.5\,ms interval, 19--39\,ms A/B).} One
+      161,664-instance draw, alpha cutout, depth write, 16 overlapping cards
+      per cluster, and no depth prepass. The interval and the A/B disagree
+      because the fragment tail is attributed to the next interval. The card
+      task is therefore conditional: resolve the true cost before adding a
+      prepass.
+\item \textbf{Real tree SDF and resident tree layers.} The three visible cork
+      layers dominate the cork solid pass, but all nine layers stay in the
+      683,522-node table even when the default camera sees none of them. Tree
+      residency costs table build time, 171\,MiB of atlases and node budget on
+      every load; masking or deferring the far layers is a larger structural
+      win than the card draw.
 \item \textbf{Frame structure.} One queue, one async recorder, seven submits
       and fences per frame; the empty brush, video and cached-sky work still
-      records every frame. CPU record is 3.6\,ms.
+      records every frame. CPU record is 3.9--6.1\,ms depending on host load.
+      The GPU cost of cull + brush + video is only 0.07\,ms, so R6 is a CPU
+      submission task, not a GPU win.
 \item \textbf{Vegetation and memory reservations.} 112 chunks / 404k samples
-      cost 4.6\,ms at cork; the renderer reserves $\approx$656\,MB while the
-      scene uses a fraction. Texture arrays are 1.28\,GB, hit records
+      cost 4.0--4.7\,ms at cork; the renderer reserves $\approx$656\,MB while
+      the scene uses a fraction. Texture arrays are 1.28\,GB, hit records
       132.7\,MB, node table + payload 87.5\,MB and impostor atlases 171\,MiB.
-\item \textbf{Attribution.} The card draw is recorded after the shading
-      timestamp but the \code{octreeS} interval grows with the cards; the
-      current profiler cannot separate traversal, shading, cards and impostors
-      cleanly. The first fix is measurement.
+\item \textbf{Attribution.} Cull, brush, video and impostors are now resolved
+      (0.01, 0.05, 0.008 and 0.29\,ms). Traversal and solid are resolved.
+      Cards are not: the in-frame interval and the frame delta disagree by two
+      orders of magnitude, and the next step is a replay-verified draw
+      duration, not another timestamp pair.
 \end{enumerate}
 
 % =====================================================================
 \section{RenderDoc Evidence}
 % =====================================================================
+
+\subsection{Phase 0 capture result}
+
+The replay of the new 1.0\,GB file fails at the first section with
+\code{Unrecognised section type '9e'}, the signature of a container truncated
+while RenderDoc was still serialising it. The launcher stopped the app three
+seconds after the file appeared; that is long enough to see a file, not long
+enough to finish a 1\,GB capture. The retry waited for the API's
+\code{IsFrameCapturing()} flag and produced no file, so the trigger path itself
+still needs one more run with a longer settle time. The committed dataset below
+is therefore the only replayable evidence in this report.
 
 \subsection{What the committed capture confirms}
 
@@ -312,55 +456,63 @@ A fresh HEAD capture should verify:
 \toprule
 \textbf{ID} & \textbf{Task} & \textbf{Expected effect} & \textbf{Priority} \\
 \midrule
-L1 & Overlap the forest track (placement + bake + stamp) with terrain,
-     water and props on a separate thread; join before return.
-     Files: \code{scenes/MainSceneLoader.hpp}. &
-     Load 22.3 $\rightarrow$ $\approx$15.1\,s; save 6--7\,s. &
+L1 & Budget the existing tree/loader overlap: \code{GlobalTrees} already
+     runs on its own thread, but 36 bake workers plus nine stamp workers
+     starve the 9.35\,s Main loader. Cap the bake to 8--12 workers total and
+     gate the stamp phase against terrain. Files: \code{scenes/GlobalTrees.cpp},
+     \code{scenes/MainSceneLoader.hpp}. &
+     Contended loader 17.5 $\rightarrow$ 10--12\,s; tree 25 $\rightarrow$
+     20--21\,s; first load $-$3--5\,s. &
      P0 \\
-L2 & Defer the nine hidden tree SDF stamps until the camera approaches the
-     hand-off distance; bake impostors at load. Files:
-     \code{scenes/MainSceneLoader.hpp}, \code{MyApp.cpp},
+L2 & Keep the nine app-global tree layers out of the resident table until a
+     grove is near; publish impostors and cards first. Files:
+     \code{scenes/GlobalTrees.cpp}, \code{MyApp.cpp},
      \code{scenes/LocalScene.cpp}. &
-     Load 22.3 $\rightarrow$ 16.5--17.2\,s; first table 683k $\rightarrow$
-     464k nodes. &
+     First table 683,522 $\rightarrow$ 464,502 nodes; table build $-$30\%;
+     default frame unchanged. &
      P0/P1 \\
-L3 & Reduce bake work: half-res top row, one global 12--16-thread bake pool,
-     optional disk atlas cache. Files: \code{utils/TreeImpostor.cpp},
-     \code{utils/LayerImpostor.hpp}. &
-     Bake 8.99 $\rightarrow$ $\approx$5.0--5.4\,s; load $-$3.3--3.6\,s. &
-     P0/P1 \\
+L3 & Reduce bake work: one global 12--16-thread pool instead of four workers
+     per unit, keep the half-res pitch rows, add an optional atlas cache.
+     Files: \code{utils/TreeImpostor.cpp}, \code{utils/LayerImpostor.hpp},
+     \code{scenes/GlobalTrees.cpp}. &
+     Bake 11.9--15.1 $\rightarrow$ 7--9\,s; tree total $-$4--6\,s. &
+     P0 \\
 L4 & Split table-ready from samples-ready: publish the table first, sample
      grass on a second worker or per layer. Files: \code{MyApp.cpp},
      \code{scenes/LocalScene.cpp}. &
-     First revision 2.76 $\rightarrow$ $\approx$0.8\,s; samples
-     1.97 $\rightarrow$ 0.7--1.0\,s. &
+     First revision 3.0--3.4 $\rightarrow$ 0.8--1.0\,s; samples
+     1.9--2.3 $\rightarrow$ 0.7--1.0\,s. &
      P1 \\
-L5 & Reduce stamp work: A/B 8\,m tree leaves and 160-node cap; add per-unit
-     \code{applyToOctree} vs card timers. Files:
-     \code{utils/TreeBiomeCatalog.hpp}, \code{scenes/MainSceneLoader.hpp}. &
-     Stamp 5.1 $\rightarrow$ 3.0--3.5\,s; 219k $\rightarrow$ 120--160k table
-     nodes. &
+L5 & Reduce stamp work: A/B 8\,m tree leaves and a 160-node cap; the per-unit
+     stamp timer already exists. Files: \code{utils/TreeBiomeCatalog.hpp},
+     \code{scenes/GlobalTrees.cpp}. &
+     Stamp 6.1--8.3 $\rightarrow$ 3.5--5.0\,s; 219k $\rightarrow$
+     120--160k table nodes. &
      P1 \\
-L6 & Skip collector events for disabled tree layers and bound octree pools.
-     Files: \code{scenes/MainSceneLoader.hpp}, \code{MyApp.cpp},
-     \code{space/Octree.hpp}. &
-     5--20\% of stamp and lower scheduling overhead (estimate). &
-     P2 \\
-L7 & Instrument terrain/prop applies and the post-load impostor mirror.
-     Files: \code{scenes/MainSceneLoader.hpp}, \code{MyApp.cpp}. &
-     Attribution only; enables L1--L6 decisions. &
-     P2 \\
+L6 & DONE (Phase 0): \code{GlobalTrees} stamps with no-op handlers, so the
+     old disabled-layer collector events no longer exist. &
+     Removes the old hidden-layer event overhead. &
+     done \\
+L7 & DONE (Phase 0): \code{[load]} phase lines, \code{GlobalTrees}
+     placement/bake/stamp/publish lines and the impostor-upload timer landed.
+     Files: \code{scenes/MainSceneLoader.hpp}, \code{scenes/GlobalTrees.cpp},
+     \code{MyApp.cpp}. &
+     Attribution; current numbers are in the Phase 0 subsection. &
+     done \\
 \addlinespace
 R1 & Tighten the terrain surface AABB and add a height-range/sky rejection.
      Files: \code{scenes/LocalScene.cpp}, \code{utils/OctreeRaymarchTable.hpp},
      \code{shaders/includes/octree/RaymarchPrelude.glsl}. &
      Main traversal 40.7 $\rightarrow$ 20--33\,ms if upward rays dominate. &
      P0 \\
-R2 & Leaf-card depth prepass, then color with depth \code{EQUAL}. Files:
+R2 & Resolve the card cost before optimizing: warmed 2400\,MHz A/B plus a
+     replay-verified draw duration, then add a depth prepass or
+     alpha-to-coverage only if the delta is real. Files:
      \code{vulkan/renderer/foliage/FoliageRenderer.cpp/.hpp},
      \code{shaders/renderer/foliage/}. &
-     Card cost 35.6 $\rightarrow$ 20--25\,ms; cork frame $-$10--15\,ms. &
-     P0/P1 \\
+     Card interval 0.5\,ms vs A/B 19--39\,ms; if $\ge$19\,ms, prepass
+     $\rightarrow$ 10--14\,ms. &
+     P2 \\
 R3 & Shadow budget A/B: 64/128 steps and 512/1024\,m before changing defaults.
      Files: \code{types/Settings.hpp},
      \code{shaders/includes/octree/RaymarchPrelude.glsl}, \code{MyApp.cpp}. &
@@ -378,18 +530,25 @@ R5 & Collapse the single-queue frame graph into one/two command buffers.
 R6 & Idle-elide brush, video and cached-sky submissions. Files:
      \code{MyApp.cpp}, \code{BrushSdfRenderer.cpp},
      \code{VideoRenderer.cpp}. &
-     0.3--1.0\,ms GPU and 2--3 fewer submits. &
-     P2 \\
-R7 & Add per-pass timestamps for cull, brush, card, impostor, video; keep
-     traversal/solid in \code{[Bench]}. Files: \code{app/GpuProfiler.cpp},
-     \code{MyApp.cpp}. &
-     Resolves the card/shading attribution; no frame change. &
-     P2 \\
+     GPU only 0.07\,ms; CPU record $-$0.5--1.5\,ms and 2--3 fewer submits. &
+     P3 \\
+R7 & DONE (Phase 0): cull, brush, video, cards and impostors timestamps
+     landed; cull/brush/video/impostors are resolved. The card tail is still
+     ambiguous and the stage-specific end marker did not fix it. Files:
+     \code{app/GpuProfiler.cpp}, \code{MyApp.cpp}. &
+     Four passes resolved; card tail needs replay. &
+     done \\
 R8 & Right-size vegetation pools and register \code{tlSolid} with the
      composite. Files: \code{VegetationRenderer.cpp},
      \code{MyApp.cpp}. &
      $-$400--450\,MB VRAM; removes a multi-queue hazard. &
      P3 \\
+R9 & Benchmark harness: warm the GPU to 2400\,MHz (or pin clocks), discard
+     cold frames and log \code{pp\_dpm\_sclk} in every run. Files:
+     \code{scripts/}, \code{docs/performance.tex}. &
+     Removes the 3--5$\times$ DVFS error that produced the old 35.6\,ms card
+     number. &
+     P0 \\
 \bottomrule
 \end{longtable}
 
@@ -400,45 +559,49 @@ R8 & Right-size vegetation pools and register \code{tlSolid} with the
 \subsection{Phases}
 
 \begin{enumerate}[leftmargin=1.5em,itemsep=4pt]
-\item \textbf{Phase 0 --- measure and capture.} Land L7 and R7, re-capture HEAD
-      with RenderDoc, and record a clean 48-view loader log plus default and
-      cork steady frames. Exit: every loader phase and every render pass has a
-      timer; the capture event order matches the checklist.
-\item \textbf{Phase 1 --- loader overlap and bake.} Land L1, then L3, then L2.
-      Keep the forest content identical; validate the table/card hashes and
-      the 512\,m hand-off captures. Exit: load $\le$17\,s and bake $\le$6\,s.
-\item \textbf{Phase 2 --- first revision.} Land L4, then L5/L6. Publish the
-      table before samples and reduce the stamp work with a content hash gate.
-      Exit: first revision $\le$1\,s after content; no empty/stale terrain.
-\item \textbf{Phase 3 --- frame cost.} Land R1, R2, R3, then R4. Start with
-      the terrain AABB and card prepass; measure shadow budgets before changing
-      defaults. Exit: main $\le$40\,ms, cork $\le$180\,ms without changing the
-      first-ring or hand-off captures.
-\item \textbf{Phase 4 --- frame structure and memory.} Land R5, R6, R8 and the
-      remaining R7 attribution. Exit: CPU record $\le$2.5\,ms, no idle
-      submissions, $\ge$400\,MB VRAM returned.
+\item \textbf{Phase 0 --- measure (done).} L7 and R7 landed and produced the
+      phase timeline, the pass budget and the two-track loader picture. R9 is
+      the remaining Phase 0 item: warm the GPU and log clocks so the card A/B
+      is not another DVFS artifact. Exit: every loader phase and every render
+      pass has a timer; a warmed default/cork frame pair exists.
+\item \textbf{Phase 1 --- CPU budget.} Land R9, then L1 and L3. Cap the bake
+      pool, gate stamping against terrain, and keep the forest content
+      identical. Exit: contended loader $\le$12\,s, tree total $\le$21\,s,
+      first load $-$3--5\,s.
+\item \textbf{Phase 2 --- tree residency and first revision.} Land L2, then L4
+      and L5. Keep the far tree layers out of the resident table until a grove
+      is near; publish the table before grass. Exit: first table $\le$464,502
+      nodes for the default view, first revision $\le$1\,s, no empty/stale
+      terrain.
+\item \textbf{Phase 3 --- frame cost.} Land R1, resolve R2, then R3 and R4.
+      Start with the terrain AABB and a replay-verified card cost; measure
+      shadow budgets before changing defaults. Exit: main $\le$40\,ms, cork
+      $\le$180\,ms without changing the first-ring or hand-off captures.
+\item \textbf{Phase 4 --- frame structure and memory.} Land R5, R6, R8. Exit:
+      CPU record $\le$3.5\,ms, no idle submissions, $\ge$400\,MB VRAM returned.
 \end{enumerate}
 
 \subsection{Acceptance metrics}
 
 \begin{center}
 \small
-\begin{tabular}{@{}p{5.8cm}rp{4.5cm}@{}}
+\begin{tabular}{@{}p{6.2cm}rp{4.2cm}@{}}
 \toprule
 \textbf{Metric} & \textbf{Target} & \textbf{Evidence} \\
 \midrule
-\code{LocalScene::loadScene} & $\le 17$\,s & run log \\
-Forest bake & $\le 6$\,s & \code{[forest]} \\
-Forest stamp & $\le 4$\,s & \code{[forest]} \\
+\code{MainSceneLoader} total (alone) & $\le 10$\,s & \code{[load]} \\
+Contended loader total & $\le 12$\,s & \code{[load]} \\
+\code{GlobalTrees} total & $\le 21$\,s & \code{[load]} \\
+\code{GlobalTrees} bake & $\le 9$\,s & \code{[load]} \\
+\code{GlobalTrees} stamp & $\le 5$\,s & \code{[load]} \\
 First raymarch revision & $\le 1$\,s & \code{[raymarch]} \\
-First table-publish frame & $\le 150$\,ms & \code{[frame]} \\
 Main steady GPU & $\le 40$\,ms & \code{[Bench]} \\
 Cork steady GPU & $\le 180$\,ms & \code{[gpu]} \\
-Card cost at cork & $\le 25$\,ms & card A/B \\
-Table nodes (resident) & 683,522 & table hash \\
-Table nodes (deferred) & 464,502 first revision & table hash \\
+Card cost at cork & replay-verified & replay action \\
+Table nodes (resident, all trees) & 683,522 & table hash \\
+Table nodes (default view) & $\le$464,502 & table hash \\
 Vegetation pool & $\le 250$\,MB & \code{[memutil]} \\
-CPU record & $\le 2.5$\,ms & \code{[Bench]} \\
+CPU record (warm host) & $\le 3.5$\,ms & \code{[Bench]} \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -457,34 +620,43 @@ first-ring captures are the visual gate.
 \section{Overall Assessment}
 % =====================================================================
 
-The loader and the renderer are both dominated by one large, well-localized
-cost. On the loader side it is the 48-view impostor bake (8.99\,s) plus an
-uninstrumented 7.2\,s terrain/prop block; on the render side it is the
-fullscreen SDF traversal (86.5\% of the default frame, 56\% of the cork frame).
-The highest-value changes are not algorithmic rewrites: overlap the independent
-forest and terrain tracks, publish the existing table before grass, tighten the
-terrain AABB, and add a card depth prepass. The remaining tasks are a
-measurement/cleanup pass and a longer-term node-record and frame-graph
-refactor.
+Phase 0 changed the diagnosis. The forest is now app-global and costs nothing
+on a scene reload, but its first build still dominates startup: the 48-view
+bake (11.9--15.1\,s) and stamp (6.1--8.3\,s) starve the 9.35\,s Main loader
+when the tracks overlap. The highest-value loader changes are therefore CPU
+budgeting (L1, L3) and keeping the far tree layers out of the resident table
+(L2), not another loader rewrite. On the GPU the fullscreen traversal is still
+the frame (86.9\% of the default frame, 55\% of the cork frame); the card pass
+is either 0.5\,ms or 19--39\,ms depending on the measurement, so R2 must wait
+for a replay-verified draw duration. The terrain AABB (R1) and the node-record
+split (R4) remain the reliable frame wins.
 
-Scope score: \textbf{6.0/10} for current loader and frame efficiency. The
-architecture is sound; the seams are serialization, missing phase attribution
-and two hot full-screen passes.
+Scope score: \textbf{6.5/10} after Phase 0. The instrumentation is now good
+enough to rank the loader; the remaining gaps are DVFS-controlled benchmarking,
+card-tail attribution and the resident-tree budget.
 
 \appendix
 \section{Commands and Evidence}
 
 \begin{verbatim}
-# Clean loader + first revision (48-view atlas)
+# Current loader + first revision (48-view atlas)
 cd bin
 VULKAN_SETUP_DIAG=1 VULKAN_REMOTE=off VULKAN_GENERATE_SCENE=main \
   VULKAN_HIDE_UI=1 VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=256 ./app
 
-# Cork forest frame and card A/B
+# Cork forest frame and card A/B (warm the GPU first; see R9)
 VULKAN_MAIN_SCENE=1 VULKAN_HIDE_UI=1 VULKAN_NO_VEG=1 VULKAN_CLOUD_TIME=0 \
   VULKAN_CAMERA="-1102,300,850,0,-15,0" VULKAN_BENCH_REPORT=1 \
   VULKAN_BENCH_EXIT_AFTER=128 ./app
 # add VULKAN_NO_FOLIAGE=1 / VULKAN_NO_TREES=1 for the controls
+
+# Timestamped loader timeline (Phase 0 helper)
+./app ... 2>&1 | python3 -u -c '
+import sys, time
+t = time.monotonic()
+for line in sys.stdin:
+    print(f"{time.monotonic() - t:9.3f} {line}", end="")
+'
 
 # Incremental revision verification
 VULKAN_HIDE_WINDOW=1 VULKAN_HIDE_UI=1 VULKAN_MAIN_SCENE=1 \
@@ -495,15 +667,23 @@ VULKAN_HIDE_WINDOW=1 VULKAN_HIDE_UI=1 VULKAN_MAIN_SCENE=1 \
 Log lines used:
 
 \begin{verbatim}
-trees: baked and stamped in 14.118 s (bake 8.99421 s, stamp 5.12374 s)
-LocalScene::loadScene Ok! 22.331558s
+[load] global trees placement 1603.73 ms
+[load] global trees bake 15136.4 ms
+[load] global trees stamp 8296.5 ms
+[GlobalTrees] baked and stamped in 25.0369 s (bake 15.1364 s, stamp 8.2965 s)
+[load] global trees published 25037.9 ms
+[load] terrain 10765.8 ms
+[load] water 3666.89 ms
+[load] loader total 17453.5 ms
+LocalScene::loadScene Ok! 17.453492s
 [raymarch] published revision 1: 683522 nodes, 404179 samples,
-  build 747.75 ms (full), samples 1968.12 ms (full), publish 41.6732 ms
-[frame] 192.282 ms
-[Bench] frames=257 gpu=46.827 post=0.261 sky=0.106
-  cpu_update=1.515 cpu_record=3.594
-[gpu] total=216.058 solid=94.2336 octreeT=116.672 octreeS=93.5448
-[Bench] frames=129 gpu=207.842 ...
+  build 937.938 ms (full), samples 2229.13 ms (full), publish 45.6504 ms
+[Bench] frames=65 gpu=46.652 post=0.283 sky=0.117
+  cpu_update=5.124 cpu_record=3.954 cull=0.014 brush=0.063
+  video=0.009 cards=0.154 impostors=0.001 traversal=40.760
+  solid=4.911 veg=0.490
+[gpu] total=211.393 sky=0.10336 solid=82.2218 octreeT=123.877
+  octreeS=81.3734 cards=0.55796 impostors=0.2902
 \end{verbatim}
 
 \end{document}
