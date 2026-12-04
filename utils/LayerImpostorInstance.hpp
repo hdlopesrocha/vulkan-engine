@@ -8,7 +8,8 @@
 // uniform world-space multiplier applied to the atlas' canonical height/width,
 // `yaw` rotates the billboard around +Y and `tint` multiplies the sampled
 // albedo. The renderer packs these fields into its 48-byte GPU instance
-// record (position/height, yaw/aspect, tint); no semantics are added here.
+// record (position/height, yaw/cell aspect, tint); the cell aspect comes from
+// the atlas' square fit box, not the tight tree bounds.
 struct LayerImpostorInstance {
     glm::vec3 position{0.0f};
     glm::vec3 normal{0.0f, 1.0f, 0.0f};

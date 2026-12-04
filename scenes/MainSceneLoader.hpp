@@ -289,7 +289,7 @@ public:
             // compete with the octree thread pools that the stamp phase
             // spawns; keeping the two phases separate avoids the 4-6x
             // oversubscription slowdown of interleaved bakes and stamps.
-            // The phase split is timed separately: the 36-view atlas bake is
+            // The phase split is timed separately: the 48-view atlas bake is
             // now a real load cost and must be attributable from the log.
             const auto bakeStart = std::chrono::steady_clock::now();
             std::vector<std::thread> bakeWorkers;

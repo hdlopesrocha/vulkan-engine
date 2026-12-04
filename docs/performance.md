@@ -20,7 +20,7 @@ steady GPU. The pre-fix audit baseline was 22.77 s load, 14.42 s forest,
 | N1 | High | Content-ready frame rebuilt 161,664 cards on the render thread (316.43 ms) although the forest workers built the same vectors | **Fixed** — card build 7.84 ms, 9 layers reused / 0 rebuilt, content-ready frame 100.14 ms; settings hash closes the load-time race |
 | N2 | Critical | A table revision was visible after 2.76 s (706.8 ms build + 2,052.7 ms samples), not one frame | **Fixed** — one slice + scoped buckets: 0.46–0.58 s build, 0.09–0.12 s samples, 0.13 s publish; edit-to-visible 0.94–1.21 s; `VERIFY MATCH` |
 | N3 | High | Forest-view frame 227.28 ms vs 119.61 ms terrain-only; cards added 41.30 ms | **Fixed (near target)** — 74,150/161,664 cards dropped, card pass 35.57 ms, cork frame 207.84 ms (2.8 ms over 205 ms) |
-| N4 | High | 36-view impostor bake was 9.23 s of the 14.42 s forest | **Fixed** — pitch-row tier: bake 5.35 s, load 18.73 s; full-quality control 10.57 s / 24.54 s; far A/B within noise |
+| N4 | High | 36-view impostor bake was 9.23 s of the 14.42 s forest | **Fixed** — pitch-row tier: bake 5.35 s, load 18.73 s; full-quality control 10.57 s / 24.54 s; far A/B within noise. These measurements predate the 90-degree top-down row; the current atlas is 48 views. |
 | N5 | Low | `octreeT` absorbed the previous queue tail; depth/water slots dead | **Fixed** — Synchronization2 `ALL_COMMANDS`, dead intervals retired, card toggle no longer moves `octreeT` |
 
 The benchmark-attribution fix also landed: `VULKAN_BENCH_REPORT` now waits for

@@ -169,17 +169,20 @@ the cutout disappears without a hard alpha pop; `MyApp` caps it at
 `Settings::impostorDistance` so cards hand over to the billboards at the same
 range as the real SDF tree.
 
-A debug Main build measures **18.1–19.0 s** total load and **10.1–10.7 s**
-for the nine forest layers: **5.1–5.6 s** for the 36-view impostor bake phase
-and **5.0–5.2 s** for the stamp phase. The bake uses a pitch-row quality tier:
-row 1 (22 degrees) bakes at the full 256 px colour / 128 px shading resolution,
-while rows 0 and 2 bake at half resolution (128 px) and the existing area
+A debug Main build with the 48-view atlas measures about **21.5 s** total load
+and **13.3 s** for the nine forest layers: **8.3 s** for the impostor bake phase
+and **5.0 s** for the stamp phase. The earlier 36-view atlas measured 18.1–19.0 s
+load, 10.1–10.7 s forest, 5.1–5.6 s bake; the full-resolution 90-degree top row
+accounts for the increase. The bake uses a pitch-row quality tier:
+rows 1 (22 degrees) and 3 (90 degrees, top-down) bake at the full 256 px
+colour / 128 px shading resolution, while rows 0 and 2 bake at half resolution
+(128 px) and the existing area
 downsamplers replicate each cell into the fixed 256 px atlas tile. The atlas
 dimensions, 12-level mip chain and renderer/shader ABI are unchanged, and the
 off-axis silhouette coverage differs from the full bake by less than 0.1%.
-`VULKAN_BAKE_FULL_QUALITY=1` restores the former all-row full-resolution bake
-and measures **22.8–23.1 s** load, **14.8–14.9 s** forest and **9.9 s** bake on
-the same host. The `MainSceneLoader` split keeps the bake out of the octree
+`VULKAN_BAKE_FULL_QUALITY=1` forces all four rows to full resolution; the
+pre-top-row control measured **22.8–23.1 s** load, **14.8–14.9 s** forest and
+**9.9 s** bake on the same host. The `MainSceneLoader` split keeps the bake out of the octree
 stamp pools. The content-ready frame no longer rebuilds the cards: it
 concatenates the nine worker-built `LayerFoliage::instances` vectors and
 uploads them. On the debug binary that path measures **8–14 ms build** (the
@@ -196,7 +199,7 @@ whole forest adds about **0.35 ms** per frame; inside the cork grove the cards
 added about **41.3 ms** to the solid pass before the card LOD. The per-card LOD
 above drops the upper ranks as projected size falls, so the second ring draws
 half the cards and the far ring a quarter; the near ring is unchanged. Nine
-**3072×768** impostor albedo atlases cost **108 MiB** of GPU images (plus the
-CPU copies) and their **1536×384** shading atlases add about **20 MiB**.
+**3072×1024** impostor albedo atlases cost **144 MiB** of GPU images (plus the
+CPU copies) and their **1536×512** shading atlases add about **27 MiB**.
 `VULKAN_NO_FOLIAGE=1` is a headless draw-only gate for that A/B; it keeps the
 branch SDF and the impostors and disables only the card draw.

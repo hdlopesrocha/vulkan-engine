@@ -51,27 +51,29 @@ constexpr uint64_t mipChainBytes(uint32_t width, uint32_t height) {
 //                   low-frequency and the atlas is never mipped.
 //
 // Layout: kAtlasColumns yaw views (30 degrees apart) by kAtlasRows pitch rows
-// (6, 22 and 42 degrees camera elevation), row-major, view 0 top-left.
+// (6, 22, 42 and 90 degrees camera elevation), row-major, view 0 top-left. The
+// 90-degree row is the top-down canopy view, so high and overhead cameras have
+// a real direction instead of clamping to the 42-degree row.
 // `canonicalHeight`/`canonicalWidth` describe the asset in its normalized
 // generation space; an instance's `scale` is the uniform world-space
 // multiplier applied to those dimensions.
 //
 // Storage cost for one tree layer (RGBA8):
-//   colour base level 3072 x 768       = 9.0 MiB
-//   colour full 12-level mip chain     = 12.0 MiB
-//   shading atlas     1536 x 384       = 2.25 MiB
-// The Main scene bakes nine tree layers, i.e. ~108 MiB of colour data and
-// ~20 MiB of shading data; the CPU asset kept by the loader and the mirrored
+//   colour base level 3072 x 1024      = 12.0 MiB
+//   colour full 12-level mip chain     = 16.0 MiB
+//   shading atlas     1536 x 512       = 3.0 MiB
+// The Main scene bakes nine tree layers, i.e. ~144 MiB of colour data and
+// ~27 MiB of shading data; the CPU asset kept by the loader and the mirrored
 // GPU images each hold that much.
 struct LayerImpostor {
     static constexpr uint32_t kAtlasColumns = 12;
-    static constexpr uint32_t kAtlasRows = 3;
+    static constexpr uint32_t kAtlasRows = 4;
     static constexpr uint32_t kViewCount = kAtlasColumns * kAtlasRows;
     static constexpr uint32_t kTileSize = 256;
     static constexpr uint32_t kAtlasWidth = kAtlasColumns * kTileSize;
     static constexpr uint32_t kAtlasHeight = kAtlasRows * kTileSize;
 
-    // Shading atlas: half-resolution cells in the same 12x3 layout.
+    // Shading atlas: half-resolution cells in the same 12x4 layout.
     static constexpr uint32_t kNormalTileSize = kTileSize / 2u;
     static constexpr uint32_t kNormalAtlasWidth =
         kAtlasColumns * kNormalTileSize;
@@ -86,8 +88,17 @@ struct LayerImpostor {
     static constexpr float kRowPitchRadians[kAtlasRows] = {
         0.10471976f, //  6 degrees (near-horizontal view)
         0.38397244f, // 22 degrees
-        0.73303829f, // 42 degrees (looking down)
+        0.73303829f, // 42 degrees
+        1.57079633f, // 90 degrees (top-down canopy view)
     };
+
+    // Square framing shared by every atlas cell: the baked tree must fit the
+    // larger of its height and 1.30x its horizontal extent, and it fills 78%
+    // of that square so linear filtering never touches the cell border. The
+    // runtime quad uses the same square extent, which keeps the billboard's
+    // two axes isotropic (important for the top-down row).
+    static constexpr float kWidthMargin = 1.30f;
+    static constexpr float kCellFill = 0.78f;
 
     static constexpr uint32_t kMipLevels =
         layerimpostor_detail::mipLevelCount(kAtlasWidth, kAtlasHeight);

@@ -214,19 +214,20 @@ renders the cork/eucalyptus/pine groves, A/Bs them against a no-tree baseline,
 checks the three generations and all nine layers, verifies the Settings cork
 toggle, and checks deterministic repeatability plus validation cleanliness.
 
-`MainSceneLoader` generates and bakes the nine tree layers concurrently, then stamps them into their octrees and leaf-card assets in a second parallel phase. Separating the CPU-bound atlas bake from the octree stamp pools avoids oversubscription; each layer keeps its own generated tree and instance order. A debug Main build measures **10.1–10.7 s** for the forest (**5.1–5.6 s** in the bake phase and **5.0–5.2 s** in the stamp phase) and **18.1–19.0 s** load. The bake uses the default pitch-row quality tier described below; `VULKAN_BAKE_FULL_QUALITY=1` restores the former all-row full-resolution bake, which measures **14.8–14.9 s** forest, **9.9 s** bake and **22.8–23.1 s** load. The measurements were taken back-to-back on the 16-thread development host at load average 6–12; the pre-tier audit measured 8.7–9.2 s bake and 21.4–22.8 s load on the same machine. The four-view-worker default can be overridden with the `VULKAN_BAKE_VIEW_WORKERS` diagnostic; the bake logs the active tier and worker count once per layer.
+`MainSceneLoader` generates and bakes the nine tree layers concurrently, then stamps them into their octrees and leaf-card assets in a second parallel phase. Separating the CPU-bound atlas bake from the octree stamp pools avoids oversubscription; each layer keeps its own generated tree and instance order. A debug Main build with the 48-view atlas measures about **13.3 s** for the forest (**8.3 s** in the bake phase and **5.0 s** in the stamp phase) and **21.5 s** load. The earlier 36-view atlas measured 10.1–10.7 s forest and 18.1–19.0 s load; the added full-resolution 90-degree row accounts for the difference. The bake uses the default pitch-row quality tier described below; `VULKAN_BAKE_FULL_QUALITY=1` forces every row to full resolution, whose pre-top-row control measured **14.8–14.9 s** forest and **22.8–23.1 s** load. The measurements were taken back-to-back on the 16-thread development host at load average 6–12; the pre-tier audit measured 8.7–9.2 s bake and 21.4–22.8 s load on the same machine. The four-view-worker default can be overridden with the `VULKAN_BAKE_VIEW_WORKERS` diagnostic; the bake logs the active tier and worker count once per layer.
 
-Each layer owns its own baked `LayerImpostor`: a 3072x768 RGBA albedo atlas
-with 12 yaw columns x 3 pitch rows (36 views), a premultiplied 12-level mip
-chain, a half-resolution 1536x384 shading atlas (tree-space canopy normal,
+Each layer owns its own baked `LayerImpostor`: a 3072x1024 RGBA albedo atlas
+with 12 yaw columns x 4 pitch rows (48 views, including the 90-degree top-down
+row), a premultiplied 12-level mip chain, a half-resolution 1536x512 shading atlas (tree-space canopy normal,
 leaf/trunk mask, depth AO), and one `LayerImpostorInstance` per spot in that
-generation. The bake uses a pitch-row quality tier: row 1 (22 degrees, the
-common horizontal view) rasterises at the full 256 px colour / 128 px shading
-resolution, while rows 0 and 2 rasterise at half resolution (128 px) and the
+generation. The bake uses a pitch-row quality tier: rows 1 (22 degrees, the
+common horizontal view) and 3 (90 degrees, top-down) rasterise at the full
+256 px colour / 128 px shading resolution, while rows 0 and 2 rasterise at half
+resolution (128 px) and the
 existing area downsamplers replicate each cell into the fixed 256 px atlas
 tile. The off-axis tiles are exact 2x2 upscales and their silhouette coverage
 differs from the full-quality bake by less than 0.1%; row 1 is bit-identical.
-`VULKAN_BAKE_FULL_QUALITY=1` forces all three rows to full resolution for an
+`VULKAN_BAKE_FULL_QUALITY=1` forces all four rows to full resolution for an
 A/B. The atlas dimensions, the 12-level mip chain and the renderer/shader ABI
 are unchanged by the tier. `LocalScene::loadScene` attaches the nine assets
 through `SceneLoaderCallback::layerImpostors`, so every layer owns both its real

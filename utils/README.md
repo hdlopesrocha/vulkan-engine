@@ -16,7 +16,7 @@ loaders and application-side scene lifecycle now live in
 | `Layer.hpp`, `LayerImpostor.hpp`, `LayerImpostorInstance.hpp`, `LayerFoliage.hpp`, `LayerRendererType.hpp` | One scene layer (octree + renderer kind + enabled/impostor gates), the CPU billboard atlases (premultiplied albedo + mip chain, plus the normal/leaf-mask/AO shading atlas), one world placement per baked instance, and the instanced leaf-card asset with the source tree/transforms used to rebuild it. |
 | `TestShape.hpp` | Procedural test-shape enum used by the UI and `scenes/TestObjectCatalog`; adding a value also needs a display name and a catalogue `applyTestObjectAt` case. |
 | `TreeShapeCatalog.hpp` | `TestShape` -> `tree::TreePreset` mapping plus the `isTreeShape`/`treePresetForShape`/`testShapeForTreePreset` helpers. |
-| `TreeBiomeCatalog.hpp`, `TreeImpostor.hpp/.cpp` | Three tree families x three generations: biome gates/placement profiles, sphere-limited map placement, and CPU baking/placement of their 12x3-view billboard atlases. The bake draws the branch skeleton plus leaf cards sampled from `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`, records unlit linear albedo, a tree-space canopy normal with leaf-normal detail, leaf/trunk coverage and depth AO, and generates the premultiplied mip chain. No SDF leaf volume is baked. |
+| `TreeBiomeCatalog.hpp`, `TreeImpostor.hpp/.cpp` | Three tree families x three generations: biome gates/placement profiles, sphere-limited map placement, and CPU baking/placement of their 12x4-view billboard atlases. The bake draws the branch skeleton plus leaf cards sampled from `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`, records unlit linear albedo, a tree-space canopy normal with leaf-normal detail, leaf/trunk coverage and depth AO, and generates the premultiplied mip chain. No SDF leaf volume is baked. |
 | `BlenderExport.hpp/.cpp` | Offline `.glb`/`.blend` export of the tessellated octree, including materials, grass, water and SDF effect proxies. |
 | `GltfWriter.hpp/.cpp` | Minimal self-contained glTF 2.0 binary writer: aligned buffer views, triangle/point primitives, embedded images, PBR materials and float custom attributes. |
 | `WsClient.hpp/.cpp`, `WsSha1.hpp` | Blocking masked WebSocket client with fragmentation, ping/pong and gzip payloads; shared RFC 6455 SHA-1/Base64 handshake helper. |
@@ -44,11 +44,11 @@ loaders and application-side scene lifecycle now live in
   The untouched layers stay byte-identical, so a full rebuild of the same state
   is the reference (`VULKAN_RAYMARCH_VERIFY=1` compares both and logs
   `VERIFY MATCH`).
-- A tree impostor colour atlas is 3072x768 RGBA8 (9.0 MiB); the full
-  12-level premultiplied mip chain is 12.0 MiB, and the half-resolution
-  shading atlas (octahedral normal + leaf mask + AO) adds 2.25 MiB. The Main
-  scene's nine layers cost about 108 MiB + 20 MiB in the CPU assets and another
-  128 MiB in the mirrored GPU images. The bake reads
+- A tree impostor colour atlas is 3072x1024 RGBA8 (12.0 MiB); the full
+  12-level premultiplied mip chain is 16.0 MiB, and the half-resolution
+  shading atlas (octahedral normal + leaf mask + AO) adds 3.0 MiB. The Main
+  scene's nine layers cost about 144 MiB + 27 MiB in the CPU assets and another
+  171 MiB in the mirrored GPU images. The bake reads
   `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png` relative to
   the working directory (the app runs from `bin/`); a missing leaf atlas leaves
   the bake with branches only. The three 2048x1024 maps are cached

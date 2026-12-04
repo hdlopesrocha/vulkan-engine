@@ -23,7 +23,7 @@ struct ImpostorVertex {
 struct PushConstants {
     // x = impostor distance, y = atlas columns, z = atlas rows, w = tile size
     glm::vec4 params{0.0f};
-    // x/y/z = baked pitch row elevations (radians), w unused
+    // x/y/z/w = baked pitch row elevations (radians)
     glm::vec4 rowPitch{0.0f};
     // xy = horizontal wind direction, z = strength, w = seconds since start
     glm::vec4 wind{0.0f};
@@ -238,7 +238,15 @@ bool TreeImpostorRenderer::ensureAsset(
     asset.cpu = std::move(impostor);
     const LayerImpostor& cpu = *asset.cpu;
     const float canonicalHeight = std::max(0.01f, cpu.canonicalHeight);
-    const float aspect = std::max(0.01f, cpu.canonicalWidth / canonicalHeight);
+    const float canonicalWidth = std::max(0.01f, cpu.canonicalWidth);
+    // The atlas cell is a square fit box with a safety margin, so the quad must
+    // use that cell extent rather than the tree's tight bounds. This keeps the
+    // billboard isotropic (no stretched top-down canopy) and makes the far
+    // impostor match the SDF tree's world height at the hand-off.
+    const float fitExtent = std::max(
+        canonicalHeight, canonicalWidth * LayerImpostor::kWidthMargin);
+    const float cellAspect =
+        (fitExtent / LayerImpostor::kCellFill) / canonicalHeight;
 
     std::vector<GPUInstance> gpu;
     gpu.reserve(cpu.instances.size());
@@ -246,7 +254,7 @@ bool TreeImpostorRenderer::ensureAsset(
         GPUInstance g{};
         g.positionHeight = glm::vec4(inst.position,
                                      canonicalHeight * std::max(0.001f, inst.scale));
-        g.yawAspect = glm::vec4(inst.yaw, aspect, 0.0f, 0.0f);
+        g.yawAspect = glm::vec4(inst.yaw, cellAspect, 0.0f, 0.0f);
         g.tint = glm::vec4(inst.tint, 0.0f);
         gpu.push_back(g);
     }
@@ -586,7 +594,8 @@ void TreeImpostorRenderer::draw(VulkanApp* app, VkCommandBuffer commandBuffer,
                           static_cast<float>(LayerImpostor::kTileSize));
     pc.rowPitch = glm::vec4(LayerImpostor::kRowPitchRadians[0],
                             LayerImpostor::kRowPitchRadians[1],
-                            LayerImpostor::kRowPitchRadians[2], 0.0f);
+                            LayerImpostor::kRowPitchRadians[2],
+                            LayerImpostor::kRowPitchRadians[3]);
     const float windTime = std::chrono::duration<float>(
         std::chrono::steady_clock::now() - windEpoch_).count();
     pc.wind = glm::vec4(windDirection_, windStrength_, windTime);

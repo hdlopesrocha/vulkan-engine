@@ -1136,14 +1136,18 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
     // Reserve room for the diagonal width of a crown: a 45-degree view can
     // project sqrt(2) times the canonical X/Z extent. Keeping the whole tree
     // inside the cell avoids clipped canopies at intermediate yaw angles.
-    const float fitExtent = std::max(canonicalHeight, canonicalWidth * 1.30f);
+    // The larger dimension fills 78% of the square so filtering never touches
+    // the cell border; the runtime quad uses the same square extent.
+    const float fitExtent = std::max(
+        canonicalHeight, canonicalWidth * LayerImpostor::kWidthMargin);
     const float pxPerUnit =
-        static_cast<float>(ssTile) * 0.78f / std::max(0.01f, fitExtent);
+        static_cast<float>(ssTile) * LayerImpostor::kCellFill /
+        std::max(0.01f, fitExtent);
     const LeafAtlas& leaves = leafAtlas();
     const int leafBase = baseLeafCell(family);
 
-    // The 36 views are independent: render them in a few workers so a single
-    // layer bake does not serialise 36 full rasterisations. The three pine
+    // The 48 views are independent: render them in a few workers so a single
+    // layer bake does not serialise 48 full rasterisations. The three pine
     // layers are the heaviest and benefit most, while the total thread count
     // stays bounded (workers per layer, nine layers). VULKAN_BAKE_VIEW_WORKERS
     // is a diagnostic override used by the performance audit: nine layers x
@@ -1158,13 +1162,14 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
         return workers;
     }();
 
-    // Quality tier. Row 1 (22 degrees) is the common horizontal view and keeps
-    // the full 256 px colour / 128 px shading capture. Rows 0 and 2 are only
-    // seen at the hand-off distance and at a steep pitch, so they rasterise at
-    // half resolution; the existing area downsamplers replicate the 128 px
-    // cell into the fixed 256 px atlas tile. The atlas dimensions, mip chain
-    // and renderer ABI are unchanged. VULKAN_BAKE_FULL_QUALITY=1 forces every
-    // row to full resolution for an A/B diagnostic.
+    // Quality tier. Row 1 (22 degrees) is the common horizontal view and row 3
+    // (90 degrees) is the top-down canopy, so both keep the full 256 px colour
+    // / 128 px shading capture. Rows 0 and 2 are only seen at the hand-off
+    // distance and at a steep pitch, so they rasterise at half resolution; the
+    // existing area downsamplers replicate the 128 px cell into the fixed
+    // 256 px atlas tile. The atlas dimensions, mip chain and renderer ABI are
+    // unchanged. VULKAN_BAKE_FULL_QUALITY=1 forces every row to full
+    // resolution for an A/B diagnostic.
     static const bool kFullQuality = [] {
         const char* env = std::getenv("VULKAN_BAKE_FULL_QUALITY");
         return env != nullptr && std::atol(env) != 0;
@@ -1174,7 +1179,7 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
         qualityLog << "[TreeImpostor] bake quality: "
                    << (kFullQuality
                            ? "all rows full (VULKAN_BAKE_FULL_QUALITY)"
-                           : "row0/2 half, row1 full")
+                           : "row1/3 full, row0/2 half")
                    << ", view workers=" << kViewWorkers << "\n";
         std::cout << qualityLog.str() << std::flush;
     }
@@ -1186,11 +1191,12 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
         const uint32_t row = view / LayerImpostor::kAtlasColumns;
         const ViewBasis basis = viewBasis(column, row);
 
-        // Half-resolution cells for the two off-axis pitch rows. Scaling
+        // Half-resolution cells for the two off-axis pitch rows (0 and 2);
+        // the horizontal (1) and top-down (3) rows stay full. Scaling
         // pxPerUnit by the same ratio keeps the projected framing identical;
         // only the sampling density changes. The depth values stay in world
         // units, so the AO radius and the branch depth bias are unaffected.
-        const bool fullResolution = kFullQuality || row == 1u;
+        const bool fullResolution = kFullQuality || row == 1u || row == 3u;
         const int viewTile = fullResolution ? ssTile : std::max(2, ssTile / 2);
         const float viewPxPerUnit =
             pxPerUnit * static_cast<float>(viewTile) / static_cast<float>(ssTile);
