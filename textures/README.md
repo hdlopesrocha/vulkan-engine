@@ -15,6 +15,7 @@ textures/
 ├── <Pack>/OCC.jpg       ambient occlusion
 ├── <Pack>/ROUGH.jpg     roughness
 ├── grid/COLOR.png       debug checker texture
+├── foliage/atlas/       leaf-card colour/normal/params atlases (own README)
 └── sky/milkyway.jpg     all-sky panorama (own README)
     sky/moon/            real lunar albedo/normal/surface maps
 ```
@@ -76,6 +77,10 @@ textures/
 
 ## Exceptions
 
+- `foliage/` holds the AmbientCG leaf source maps and the packed 2048×1024
+  `leaf_atlas_color/normal/params` leaf-card atlas used by the tree foliage
+  system. It is not part of the material texture arrays; see
+  [`foliage/README.md`](foliage/README.md).
 - `grid/` holds a single 512×512 checkerboard PNG loaded directly by
   `vulkan/renderer/debug/DebugCubeRenderer.cpp` for debug cubes. It is not part
   of the material arrays.

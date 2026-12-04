@@ -16,6 +16,7 @@ Helper scripts for validation, benchmarking, visual comparison, asset conversion
 | `atmosphere_reference.sh`, `atmosphere_ref_table.py` | Runs the report's reference scene/configuration matrix and renders `summary.csv` as LaTeX table rows. |
 | `png_diff.py`, `png_region_stats.py`, `png_stars.py`, `png_celestial.py` | Dependency-free PNG statistics: A/B difference, fixed-region luminance, star counts/runs and moon colour. |
 | `generate_moon_maps.py` | Regenerates `textures/sky/moon/moon_normal.png` and `moon_surface.png` from the NASA LOLA elevation map (numpy + ImageMagick). |
+| `build_leaf_atlas.sh` | Packs the CC0 AmbientCG leaf source sheets into `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png` (ImageMagick). |
 | `agent_client.py` | Dependency-free HTTP/WebSocket client for the agent API (state, render, JSON commands). |
 | `convert_videos.sh` | The only video conversion/staging path: raw masters to square short-GOP H.264 and staged `bin/videos/`. |
 | `blender/` | Blender importer and material builder for octree exports (see `blender/README.md`). |
