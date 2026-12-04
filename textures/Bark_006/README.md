@@ -12,6 +12,6 @@ layer 29. Used as the generic bark for the tree test shapes.
 | `ROUGH.jpg` | Roughness |
 
 All five maps are 1024×1024. The build stages this folder to
-`bin/textures/Bark_006/`; `utils/SceneMaterialTable.cpp` loads the maps into
+`bin/textures/Bark_006/`; `scenes/SceneMaterialTable.cpp` loads the maps into
 texture-array layer 29 and the material system samples them by material index
 (see `textures/README.md`).

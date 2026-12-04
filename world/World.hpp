@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../vulkan/renderer/ChunkManager.hpp"
-#include "../utils/LocalScene.hpp"
+#include "../scenes/LocalScene.hpp"
 #include <memory>
 
 // The World owns all terrain data and chunk state.

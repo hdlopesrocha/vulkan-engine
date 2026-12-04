@@ -2,8 +2,8 @@
 
 #include "Scene.hpp"
 #include "../space/Octree.hpp"
-#include "RaymarchBuildMode.hpp"
-#include "RaymarchDirtyRegion.hpp"
+#include "../utils/RaymarchBuildMode.hpp"
+#include "../utils/RaymarchDirtyRegion.hpp"
 #include "types/Settings.hpp"
 #include <memory>
 #include <mutex>

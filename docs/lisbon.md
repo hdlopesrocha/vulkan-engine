@@ -43,7 +43,7 @@ octree water layer (Tagus + Atlantic, y = 0 surface)
 
 The image, crop bounds, vertical range, licence and regeneration command are
 documented in [`heightmaps/README.md`](../heightmaps/README.md). The scene
-constants live in `utils/LisbonLoader.hpp`; change them together with the
+constants live in `scenes/LisbonLoader.hpp`; change them together with the
 heightmap if the crop is regenerated.
 
 ## Units and tile size
@@ -93,7 +93,7 @@ with a 40 km far plane so the whole 15 km map is visible. An explicit
 
 | File | Role |
 |---|---|
-| `utils/LisbonLoader.hpp` | Scene loader: crop constants, `SatelliteDistance` setup, box clip, tile size, water volume and camera pose. |
+| `scenes/LisbonLoader.hpp` | Scene loader: crop constants, `SatelliteDistance` setup, box clip, tile size, water volume and camera pose. |
 | `sdf/primitives/SatelliteDistance.*` | Raster-backed heightfield SDF (`SignedDistanceFunction` + `HeightFieldSurface`). |
 | `math/RasterHeightFunction.*` | 16-bit PNG decode, world mapping, bilinear sampling and pixel footprint. |
 | `heightmaps/lisbon/lisbon_30m.png` | The downloaded/normalized elevation raster. |
@@ -103,4 +103,4 @@ with a 40 km far plane so the whole 15 km map is visible. An explicit
 See also [utils/README.md](../utils/README.md),
 [sdf/primitives/README.md](../sdf/primitives/README.md),
 [math/README.md](../math/README.md) and
-[scene/README.md](../scene/README.md).
+[scenes/README.md](../scenes/README.md).

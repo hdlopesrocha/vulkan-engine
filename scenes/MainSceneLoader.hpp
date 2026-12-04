@@ -16,9 +16,9 @@
 #include "Scene.hpp"
 #include "SceneLoaderCallback.hpp"
 #include "TestObjectCatalog.hpp"
-#include "TreeBiomeCatalog.hpp"
-#include "TreeImpostor.hpp"
-#include "LayerFoliage.hpp"
+#include "../utils/TreeBiomeCatalog.hpp"
+#include "../utils/TreeImpostor.hpp"
+#include "../utils/LayerFoliage.hpp"
 
 // Additional content used by the full procedural loader's terrain/water/fire/
 // road sections (the shared catalogue lives in TestObjectCatalog.hpp).

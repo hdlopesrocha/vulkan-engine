@@ -263,7 +263,7 @@ Checks used during development:
 |---|---|
 | `utils/GltfWriter.{hpp,cpp}` | minimal glTF 2.0 binary writer (accessors, packed attributes, embedded images, PBR fallback materials) |
 | `utils/BlenderExport.{hpp,cpp}` | octree walk, tessellation, triangle dedup, grass placement, mixer layer baking, sidecar/script/README generation |
-| `utils/SceneMaterialTable.{hpp,cpp}` | shared material/texture/mixer table used by `MyApp::setupTextures` and the exporter |
+| `scenes/SceneMaterialTable.{hpp,cpp}` | shared material/texture/mixer table used by `MyApp::setupTextures` and the exporter |
 | `utils/GrassPlacement.{hpp,cpp}` | deterministic placement shared by `VegetationRenderer` and the exporter |
 | `scripts/blender/octree_import.py` | glTF import, tile extraction, UDIM setup, material node graph, grass blades, SDF proxies, camera/light, optional render/save |
 | `MyApp.cpp` | File menu entry, picker, background worker, progress/result UI, SDF extras |

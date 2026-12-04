@@ -1,8 +1,8 @@
 #pragma once
 
-#include "TestShape.hpp"
+#include "../utils/TestShape.hpp"
 #include "SceneCameraPose.hpp"
-#include "TreeShapeCatalog.hpp"
+#include "../utils/TreeShapeCatalog.hpp"
 
 // One selected TestShape rendered at the world origin. The loader stamps only
 // this shape; the camera frames it from +Z.

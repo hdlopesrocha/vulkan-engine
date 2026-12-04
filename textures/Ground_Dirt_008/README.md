@@ -11,6 +11,6 @@ Rocky dirt material with scattered stones; scene texture-array layer 21.
 | `ROUGH.jpg` | Roughness |
 
 All five maps are 1024×1024. The build stages this folder to
-`bin/textures/Ground_Dirt_008/`; `utils/SceneMaterialTable.cpp` loads the maps
+`bin/textures/Ground_Dirt_008/`; `scenes/SceneMaterialTable.cpp` loads the maps
 into texture-array layer 21 and the material system samples them by material
 index (see `textures/README.md`).

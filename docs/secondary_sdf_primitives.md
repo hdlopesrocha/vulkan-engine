@@ -181,12 +181,12 @@ material panel shows the resolved fixed axis.
 - `widgets/components/SecondarySdfControls.hpp` — shared editor block.
 - `widgets/Brush3dWidget.cpp`, `widgets/TextureViewerWidget.cpp` — UI.
 - `MyApp.cpp` — brush/material sync, pattern count, headless overrides.
-- `scene/SceneMaterialController.cpp`, `utils/SceneMaterialTable.cpp` — the
+- `scenes/SceneMaterialController.cpp`, `scenes/SceneMaterialTable.cpp` — the
   pattern materials for the catalogue/test scenes (including the stellated
   icosahedron).
-- `utils/PatternTestLoader.hpp` — 3x5 test grid with sphere/cone/cylinder and
+- `scenes/PatternTestLoader.hpp` — 3x5 test grid with sphere/cone/cylinder and
   the stellated icosahedron.
-- `utils/BlendTestLoader.hpp` — five-value smooth-blend scene.
+- `scenes/BlendTestLoader.hpp` — five-value smooth-blend scene.
 - `events/NunchukPublisher.cpp`, `space/Octree.*` — Aim surface-normal capture
   for surface-aligned orientation.
 

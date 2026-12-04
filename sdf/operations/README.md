@@ -27,4 +27,4 @@ ones.
 - Add/Delete keep geometry only; Paint also carries material, HSV, texture technique and UV data through the traversal.
 - The operation flags let `Octree::shape` skip empty or solid subtrees safely; changing them changes pruning behavior.
 - `Interpolated` and `Intersected` reference their operands and are meant for synchronous apply calls. `Extrude` and `Revolve` share ownership of their profile.
-- The brush path composes these wrappers in `MyApp`; the test catalogue exercises sweep, interpolation, bend, twist, extrusion and revolution in `utils/TestObjectCatalog.hpp`.
+- The brush path composes these wrappers in `MyApp`; the test catalogue exercises sweep, interpolation, bend, twist, extrusion and revolution in `scenes/TestObjectCatalog.hpp`.

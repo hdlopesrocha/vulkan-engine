@@ -3,7 +3,7 @@
 #include <iostream>
 #include <utility>
 
-#include "../utils/LocalScene.hpp"
+#include "../scenes/LocalScene.hpp"
 
 namespace app {
 

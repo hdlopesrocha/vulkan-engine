@@ -12,6 +12,6 @@ Painted on the cork oak tree family's branch capsules.
 | `ROUGH.jpg` | Roughness |
 
 All five maps are 1024×1024. The build stages this folder to
-`bin/textures/Bark_006_Grey/`; `utils/SceneMaterialTable.cpp` loads the maps
+`bin/textures/Bark_006_Grey/`; `scenes/SceneMaterialTable.cpp` loads the maps
 into texture-array layer 30 and the material system samples them by material
 index (see `textures/README.md`).

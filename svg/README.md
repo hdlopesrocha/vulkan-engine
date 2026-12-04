@@ -13,7 +13,7 @@ work from the app's working directory.
 ## Notes
 
 - The SVG brush defaults in `types/BrushSdfTarget.hpp` and `types/BrushEntry.hpp`
-  point at `svg/test_logo.svg`; `utils/TestObjectCatalog.hpp` also loads it.
+  point at `svg/test_logo.svg`; `scenes/TestObjectCatalog.hpp` also loads it.
 - `SvgShape::loadFromFileResolved()` tries the path directly, then with `bin/`
   and `../` prefixes, so the staged copy is found when running from `bin/`.
 - Editing this asset changes the brush test shapes; keep it valid XML/SVG.

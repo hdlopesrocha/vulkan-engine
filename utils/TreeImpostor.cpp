@@ -16,7 +16,7 @@
 
 #include "LandBrush.hpp"
 #include "GrassPlacement.hpp"
-#include "SceneMaterialTable.hpp"
+#include "scenes/SceneMaterialTable.hpp"
 #include "../math/HeightMap.hpp"
 #include "../math/geometry/BoundingSphere.hpp"
 #include "../tree/TreeHandler.hpp"

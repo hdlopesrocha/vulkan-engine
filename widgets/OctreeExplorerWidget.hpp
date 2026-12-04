@@ -1,7 +1,7 @@
 ﻿#pragma once
 
 #include "Widget.hpp"
-#include "../utils/LocalScene.hpp"
+#include "../scenes/LocalScene.hpp"
 #include <imgui.h>
 #include <string>
 #include <vector>

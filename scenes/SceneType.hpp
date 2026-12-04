@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "utils/SceneCameraPose.hpp"
-#include "utils/TestShape.hpp"
+#include "SceneCameraPose.hpp"
+#include "../utils/TestShape.hpp"
 #include "tree/TreeParameters.hpp"
 
 class SceneLoaderCallback;

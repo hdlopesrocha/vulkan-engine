@@ -31,7 +31,7 @@ struct Instance {
 };
 
 // Bit i set = material i seeds blades (sceneGrassBrushMask in
-// utils/SceneMaterialTable.cpp). Passed explicitly so this header stays free
+// scenes/SceneMaterialTable.cpp). Passed explicitly so this header stays free
 // of the material table.
 inline bool isGrassMaterial(uint64_t mask, int brush) {
     return brush >= 0 && brush < 64 && ((mask >> brush) & uint64_t{1}) != 0ull;

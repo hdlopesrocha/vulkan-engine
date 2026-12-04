@@ -6,7 +6,7 @@
 
 #include "Scene.hpp"
 #include "SceneMaterialTable.hpp"
-#include "TestShape.hpp"
+#include "../utils/TestShape.hpp"
 #include "../space/Octree.hpp"
 
 // math types
@@ -57,7 +57,7 @@
 #include "../tree/TreeHandler.hpp"
 #include "../tree/TreeParameters.hpp"
 #include "../tree/TreePresets.hpp"
-#include "TreeShapeCatalog.hpp"
+#include "../utils/TreeShapeCatalog.hpp"
 
 #include "../brushPainters/SimpleBrush.hpp"
 #include "../brushPainters/SvgBrush.hpp"

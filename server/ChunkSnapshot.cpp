@@ -1,6 +1,6 @@
 #include "ChunkSnapshot.hpp"
 #include "ChunkIds.hpp"
-#include "../utils/LocalScene.hpp"
+#include "../scenes/LocalScene.hpp"
 #include "../space/OctreeNode.hpp"
 #include "../space/OctreeNodeData.hpp"
 #include <shared_mutex>

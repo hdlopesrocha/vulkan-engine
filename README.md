@@ -118,7 +118,7 @@ top-level API index are in [API.md](API.md).
 | SDF primitives, operations and effects | [sdf/README.md](sdf/README.md) |
 | GPU services (mixer, video, audio, physics) | [services/README.md](services/README.md) |
 | Application controllers and profiling | [app/README.md](app/README.md) |
-| Scene tabs, loaders and document model | [scene/README.md](scene/README.md), [utils/README.md](utils/README.md) |
+| Scene tabs, loaders and document model | [scenes/README.md](scenes/README.md), [utils/README.md](utils/README.md) |
 | Input, events, controllers | [events/README.md](events/README.md) |
 | Camera, lights, height fields, geometry | [math/README.md](math/README.md) |
 | Shared plain-data types and settings | [types/README.md](types/README.md) |
@@ -127,7 +127,6 @@ top-level API index are in [API.md](API.md).
 | Headless/streaming server and agent API | [server/README.md](server/README.md) |
 | Test scripts and acceptance sweeps | [scripts/README.md](scripts/README.md), [tests/README.md](tests/README.md) |
 | Textures, video, sounds and other assets | [textures/README.md](textures/README.md), [heightmaps/README.md](heightmaps/README.md), [videos/README.md](videos/README.md), [sounds/README.md](sounds/README.md), [fonts/README.md](fonts/README.md), [svg/README.md](svg/README.md) |
-| Saved scene bundles | [scenes/README.md](scenes/README.md) |
 | Release notes | [changelogs/README.md](changelogs/README.md) |
 | Build/run logs and capture convention | [logs/README.md](logs/README.md) |
 | Agent/contributor instructions | [AGENTS.md](AGENTS.md) |

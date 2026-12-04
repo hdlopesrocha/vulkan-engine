@@ -11,6 +11,6 @@ Dark hexagon-pattern armour plating material; scene texture-array layer 19.
 | `ROUGH.jpg` | Roughness |
 
 All five maps are 1024×1024. The build stages this folder to
-`bin/textures/Sci-fi_Armor_001/`; `utils/SceneMaterialTable.cpp` loads the
+`bin/textures/Sci-fi_Armor_001/`; `scenes/SceneMaterialTable.cpp` loads the
 maps into texture-array layer 19 and the material system samples them by
 material index (see `textures/README.md`).

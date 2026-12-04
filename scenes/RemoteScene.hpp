@@ -34,7 +34,7 @@
 // its tessellation threads exactly like the local path.
 
 #include "Scene.hpp"
-#include "WsClient.hpp"
+#include "../utils/WsClient.hpp"
 #include "../math/geometry/BoundingCube.hpp"
 #include "../space/OctreeNode.hpp"
 // Wire codec (server/ is compiled into the app too; the protocol is shared).

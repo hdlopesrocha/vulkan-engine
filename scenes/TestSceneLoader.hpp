@@ -1,6 +1,6 @@
 #pragma once
 
-#include "LayerFoliage.hpp"
+#include "../utils/LayerFoliage.hpp"
 #include "SceneLoaderCallback.hpp"
 #include "TestScene.hpp"
 #include "TestObjectCatalog.hpp"

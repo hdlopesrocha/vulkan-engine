@@ -8,7 +8,7 @@
 
 #include "../tree/TreeParameters.hpp"
 #include "../tree/TreePresets.hpp"
-#include "SceneMaterialTable.hpp"
+#include "scenes/SceneMaterialTable.hpp"
 
 // Scene-level tree biome catalogue: three families (cork oak, eucalyptus,
 // pine), each with three generations. Every (family, generation) pair owns one

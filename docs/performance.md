@@ -269,7 +269,7 @@ that makes N3's A/B trustworthy.
 - **Goal:** no 161k-card rebuild on the render thread.
 - **Touch:** `MyApp.cpp` (`refreshTreeFoliageAssets`),
   `utils/LayerFoliage.hpp` (settings/revision signature),
-  `utils/MainSceneLoader.hpp` (already builds the vectors).
+  `scenes/MainSceneLoader.hpp` (already builds the vectors).
 - **Approach:** compare the asset revision and the current
   `Settings::foliage` hash. If current, reserve the total and append each
   layer's `instances` in layer order. Rebuild only on a settings change, on a
@@ -287,7 +287,7 @@ that makes N3's A/B trustworthy.
 #### N2 — Make a revision incremental
 
 - **Goal:** one-layer edit visible in ≤ 200–500 ms.
-- **Touch:** `MyApp.cpp` (paint funnel and refresh), `utils/LocalScene.cpp`
+- **Touch:** `MyApp.cpp` (paint funnel and refresh), `scenes/LocalScene.cpp`
   (slice build and vegetation buckets),
   `vulkan/renderer/octree/OctreeRaymarchRenderer.cpp` (root swap).
 - **Approach:** record the edited layer and dirty AABB at the paint funnel.

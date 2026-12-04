@@ -17,7 +17,7 @@
 // Layer owns its octree + renderer selection (utils/Layer.hpp). Layer ids are
 // stable keys for the wire protocol / GPU state arrays; layer POSITIONS are
 // the list order (layerAt).
-#include "Layer.hpp"
+#include "../utils/Layer.hpp"
 
 constexpr Layer::Id LAYER_OPAQUE = 0;
 constexpr Layer::Id LAYER_TRANSPARENT = 1;

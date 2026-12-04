@@ -7,7 +7,7 @@
 // surface position and normal are already computed) so the octree build never
 // has to call SDF::getPosition for terrain.
 //
-// Layer layout: the indices below mirror utils/SceneMaterialTable.cpp. Source
+// Layer layout: the indices below mirror scenes/SceneMaterialTable.cpp. Source
 // triples occupy [0, LAND_SOURCE_COUNT); generated mixer layers follow in
 // sceneMixerDescs() order. Keep both files in sync when adding textures or
 // mixers.

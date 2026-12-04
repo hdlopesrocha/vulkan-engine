@@ -16,8 +16,8 @@
 #include "server/ChunkSnapshot.hpp"
 #include "server/SceneServer.hpp"
 #include "utils/BlenderExport.hpp"
-#include "utils/LocalScene.hpp"
-#include "utils/MainSceneLoader.hpp"
+#include "scenes/LocalScene.hpp"
+#include "scenes/MainSceneLoader.hpp"
 
 namespace {
 std::atomic<bool> g_run{true};
@@ -124,10 +124,9 @@ std::string parseSceneArg(int argc, char** argv) {
 std::string findDefaultScene(const std::string& overridePath) {
     if (!overridePath.empty()) return overridePath;
     static const char* kCandidates[] = {
-        "scenes/default.scene",       // CWD = bin/
-        "../scenes/default.scene",    // CWD = bin/, source tree scenes
-        "bin/scenes/default.scene",   // CWD = repo root
-        "scenes/default.scene",
+        "default.scene",       // CWD = bin/
+        "../default.scene",    // CWD = bin/, source tree scenes
+        "bin/default.scene"   // CWD = repo root
     };
     for (const char* p : kCandidates) {
         std::error_code ec;

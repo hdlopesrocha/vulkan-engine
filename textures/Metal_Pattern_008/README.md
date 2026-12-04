@@ -11,6 +11,6 @@ Hexagon-patterned grey metal plate material; scene texture-array layer 5.
 | `ROUGH.jpg` | Roughness |
 
 All five maps are 1024×1024. The build stages this folder to
-`bin/textures/Metal_Pattern_008/`; `utils/SceneMaterialTable.cpp` loads the
+`bin/textures/Metal_Pattern_008/`; `scenes/SceneMaterialTable.cpp` loads the
 maps into texture-array layer 5 and the material system samples them by
 material index (see `textures/README.md`).

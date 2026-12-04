@@ -47,11 +47,11 @@ textures/
 
 ## Layer model and material selection
 
-- `utils/SceneMaterialTable.cpp` lists the 35 source packs in
+- `scenes/SceneMaterialTable.cpp` lists the 35 source packs in
   `sceneTextureTriples()`; the vector position is both the texture-array layer
   (0–34) and the default material index. New packs are appended, never
   inserted, so the terrain biome indices and the stable `kSceneLayerBark*`
-  constants in `utils/SceneMaterialTable.hpp` do not move.
+  constants in `scenes/SceneMaterialTable.hpp` do not move.
 - The arrays are allocated with 49 layers: 35 source packs, 12 generated
   TextureMixer blend layers (35–46), one editable paint layer (47) and one
   spare (48). `sceneMixerDescs()` names the source pairs blended into the
@@ -70,7 +70,7 @@ textures/
   `MaterialProperties::textureIndex = -1` samples the material's own layer; a
   non-negative value overrides it.
 - The table is shared with the offline Blender exporter through
-  `utils/SceneMaterialTable.hpp`, so layer indices and material parameters stay
+  `scenes/SceneMaterialTable.hpp`, so layer indices and material parameters stay
   identical between rendering and export.
 - The Makefile copies the whole `textures/` tree to `bin/textures/` on every
   build; runtime paths are relative to `bin/`.

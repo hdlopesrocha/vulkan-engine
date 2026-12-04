@@ -4,8 +4,8 @@
 #include <memory>
 #include <vector>
 
-#include "LayerImpostor.hpp"
-#include "LayerFoliage.hpp"
+#include "../utils/LayerImpostor.hpp"
+#include "../utils/LayerFoliage.hpp"
 #include "SceneCameraPose.hpp"
 #include "../space/Octree.hpp"
 

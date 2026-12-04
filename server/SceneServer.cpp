@@ -6,7 +6,7 @@
 #include "ChunkMesh.hpp"
 #include "ChunkSnapshot.hpp"
 #include "../space/OctreeNodeData.hpp"
-#include "../utils/LocalScene.hpp"
+#include "../scenes/LocalScene.hpp"
 
 SceneServer::SceneServer(LocalScene& scene, uint16_t port, bool verbose)
     : scene_(scene), web_(std::make_shared<WebServer>(port)), verbose_(verbose) {}

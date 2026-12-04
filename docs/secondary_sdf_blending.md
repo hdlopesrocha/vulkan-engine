@@ -269,7 +269,7 @@ secondary-SDF fields).
 
 ### Blend test scene
 
-`utils/BlendTestLoader.hpp` registers the `blend-test` scene. It stamps five
+`scenes/BlendTestLoader.hpp` registers the `blend-test` scene. It stamps five
 primary spheres at five adjacent pattern cell centres and paints them with the
 last five reserved pattern materials. `MyApp::applyBlendTestOverrides()` then
 sets:
@@ -417,7 +417,7 @@ primary envelope and does not exhibit that fill.
 | `widgets/components/SecondarySdfControls.hpp` | shared blend editor |
 | `widgets/Brush3dWidget.cpp`, `widgets/TextureViewerWidget.cpp` | editor integration |
 | `MyApp.cpp` | brush sync, bounds, blend-test overrides |
-| `scene/SceneMaterialController.cpp`, `utils/SceneMaterialTable.cpp` | catalogue pattern materials |
-| `utils/PatternTestLoader.hpp` | 13-object pattern test scene |
-| `utils/BlendTestLoader.hpp`, `scene/SceneType.*` | five-value blend-test scene |
+| `scenes/SceneMaterialController.cpp`, `scenes/SceneMaterialTable.cpp` | catalogue pattern materials |
+| `scenes/PatternTestLoader.hpp` | 13-object pattern test scene |
+| `scenes/BlendTestLoader.hpp`, `scenes/SceneType.*` | five-value blend-test scene |
 | `scripts/test_raymarch_displacement.sh` | headless acceptance sweep |

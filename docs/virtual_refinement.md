@@ -3,7 +3,7 @@
 Status: implemented in `shaders/computation/octree/OctreeVirtualRefine.comp`,
 dispatched by `services/OctreeTopologyCompute` before
 `shaders/computation/octree/OctreeTriangles.comp`. The octree, its node
-allocation, the flattening in `utils/LocalScene.cpp`, and the packed vertex /
+allocation, the flattening in `scenes/LocalScene.cpp`, and the packed vertex /
 index pools are unchanged.
 
 ## 1. What is refined

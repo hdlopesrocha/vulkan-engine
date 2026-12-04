@@ -1,6 +1,6 @@
 #include "SceneTab.hpp"
 
-#include "utils/SceneLoaderCallback.hpp"
+#include "SceneLoaderCallback.hpp"
 
 namespace scene {
 

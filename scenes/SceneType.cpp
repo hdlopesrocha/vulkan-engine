@@ -2,14 +2,14 @@
 
 #include <stdexcept>
 
-#include "utils/BlendTestLoader.hpp"
-#include "utils/DisplacementTestLoader.hpp"
-#include "utils/LisbonLoader.hpp"
-#include "utils/MainSceneLoader.hpp"
-#include "utils/MusicSceneLoader.hpp"
-#include "utils/OpenWorldLoader.hpp"
-#include "utils/PatternTestLoader.hpp"
-#include "utils/TestSceneLoader.hpp"
+#include "BlendTestLoader.hpp"
+#include "DisplacementTestLoader.hpp"
+#include "LisbonLoader.hpp"
+#include "MainSceneLoader.hpp"
+#include "MusicSceneLoader.hpp"
+#include "OpenWorldLoader.hpp"
+#include "PatternTestLoader.hpp"
+#include "TestSceneLoader.hpp"
 
 namespace scene {
 

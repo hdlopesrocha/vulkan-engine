@@ -21,14 +21,14 @@
 
 #include "GltfWriter.hpp"
 #include "GrassPlacement.hpp"
-#include "SceneMaterialTable.hpp"
+#include "scenes/SceneMaterialTable.hpp"
 #include "../math/geometry/BoundingCube.hpp"
 #include "../space/Octree.hpp"
 #include "../space/OctreeNode.hpp"
 #include "../space/OctreeTriangleTessellator.hpp"
 #include "../space/Tesselator.hpp"
 #include "../sdf/core/SDF.hpp"
-#include "Scene.hpp"
+#include "scenes/Scene.hpp"
 
 namespace blender_export {
 namespace {

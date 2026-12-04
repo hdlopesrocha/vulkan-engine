@@ -2,8 +2,8 @@
 
 Status: implemented in `foliage/`, `vulkan/renderer/foliage/`,
 `shaders/renderer/foliage/`, `widgets/FoliageWidget.{hpp,cpp}`,
-`utils/LayerFoliage.hpp`, `utils/MainSceneLoader.hpp`,
-`utils/TestSceneLoader.hpp` and `MyApp.cpp`.
+`utils/LayerFoliage.hpp`, `scenes/MainSceneLoader.hpp`,
+`scenes/TestSceneLoader.hpp` and `MyApp.cpp`.
 
 The procedural trees already own a foliage-cluster description: `tree::TreeHandler`
 exposes the clusters that `TreeGenerator` placed on the outer branches. The

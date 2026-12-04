@@ -193,7 +193,7 @@ IMGUI_CORE_OBJS := $(patsubst third_party/imgui/%.cpp,$(OBJ_DIR)/imgui/%.o,$(IMG
 IMGUI_BACKEND_OBJS := $(patsubst third_party/imgui/backends/%.cpp,$(OBJ_DIR)/imgui/backends/%.o,$(IMGUI_BACKEND_SRCS))
 IMGUI_OBJS := $(IMGUI_CORE_OBJS) $(IMGUI_BACKEND_OBJS)
 # shader sources and generated SPIR-V
-SRCS := $(wildcard MyApp.cpp app/*.cpp brushPainters/*.cpp textureCoordPainters/*.cpp foliage/*.cpp scene/*.cpp world/*.cpp utils/*.cpp vulkan/*.cpp vulkan/core/*.cpp vulkan/resources/*.cpp vulkan/pipeline/*.cpp vulkan/renderer/*.cpp vulkan/renderer/*/*.cpp vulkan/streaming/*.cpp widgets/*.cpp widgets/components/*.cpp widgets/weather/*.cpp widgets/weather/components/*.cpp weather/*.cpp events/*.cpp math/*.cpp math/geometry/*.cpp sdf/*.cpp sdf/core/*.cpp sdf/gpu/*.cpp sdf/primitives/*.cpp sdf/operations/*.cpp sdf/effects/*.cpp sdf/types/*.cpp space/*.cpp services/*.cpp server/*.cpp) third_party/miniaudio/miniaudio_impl.cpp
+SRCS := $(wildcard MyApp.cpp app/*.cpp brushPainters/*.cpp textureCoordPainters/*.cpp foliage/*.cpp scenes/*.cpp world/*.cpp utils/*.cpp vulkan/*.cpp vulkan/core/*.cpp vulkan/resources/*.cpp vulkan/pipeline/*.cpp vulkan/renderer/*.cpp vulkan/renderer/*/*.cpp vulkan/streaming/*.cpp widgets/*.cpp widgets/components/*.cpp widgets/weather/*.cpp widgets/weather/components/*.cpp weather/*.cpp events/*.cpp math/*.cpp math/geometry/*.cpp sdf/*.cpp sdf/core/*.cpp sdf/gpu/*.cpp sdf/primitives/*.cpp sdf/operations/*.cpp sdf/effects/*.cpp sdf/types/*.cpp space/*.cpp services/*.cpp server/*.cpp) third_party/miniaudio/miniaudio_impl.cpp
 
 # Build-mode stamp. The binary path is shared (bin/app) by both modes, so
 # switching modes has to force a relink: make cannot see that bin/app was
@@ -218,8 +218,10 @@ OBJS := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(SRCS)) $(IMGUI_OBJS) $(WIIUSE_OBJS)
 OUT = $(OUT_DIR)/app
 
 # Objects used for the standalone server (exclude the app's MyApp.o and vulkan objects to avoid duplicate main
-# and linking against Vulkan)
-SERVER_OBJS := $(filter-out $(OBJ_DIR)/MyApp.o $(OBJ_DIR)/app/%.o $(OBJ_DIR)/scene/%.o $(OBJ_DIR)/vulkan/%.o $(OBJ_DIR)/widgets/%.o $(OBJ_DIR)/services/%.o $(OBJ_DIR)/events/KeyboardPublisher.o $(OBJ_DIR)/events/GamepadPublisher.o $(OBJ_DIR)/events/MousePublisher.o $(OBJ_DIR)/events/RadialMenuHandler.o,$(OBJS))
+# and linking against Vulkan). The scenes/ folder mixes Vulkan-free documents
+# (Scene/LocalScene/RemoteScene, material table) with app-only managers; only
+# the latter are filtered here.
+SERVER_OBJS := $(filter-out $(OBJ_DIR)/MyApp.o $(OBJ_DIR)/app/%.o $(OBJ_DIR)/scenes/SceneManager.o $(OBJ_DIR)/scenes/SceneTab.o $(OBJ_DIR)/scenes/SceneType.o $(OBJ_DIR)/scenes/SceneMaterialController.o $(OBJ_DIR)/scenes/SceneDebugOverlayController.o $(OBJ_DIR)/vulkan/%.o $(OBJ_DIR)/widgets/%.o $(OBJ_DIR)/services/%.o $(OBJ_DIR)/events/KeyboardPublisher.o $(OBJ_DIR)/events/GamepadPublisher.o $(OBJ_DIR)/events/MousePublisher.o $(OBJ_DIR)/events/RadialMenuHandler.o,$(OBJS))
 SERVER_OBJS += $(OBJ_DIR)/services/OctreeTopologyTypes.o
 
 # Server-specific link flags: now include glfw and vulkan libs for ImGui backends
@@ -377,7 +379,6 @@ $(OUT): $(BUILD_MODE_STAMP) $(OBJS)
 	@if [ -d textures ]; then cp -a textures $(OUT_DIR)/ || true; fi
 	@if [ -d heightmaps ]; then cp -a heightmaps $(OUT_DIR)/ || true; fi
 	@if [ -d fonts ]; then cp -a fonts $(OUT_DIR)/ || true; fi
-	@if [ -d scenes ]; then cp -a scenes $(OUT_DIR)/ || true; fi
 	@if [ -d models ]; then cp -a models $(OUT_DIR)/ || true; fi
 	@if [ -d scripts ]; then mkdir -p $(OUT_DIR)/scripts && cp -a scripts/. $(OUT_DIR)/scripts/ || true; fi
 	@if [ -d svg ]; then cp -a svg $(OUT_DIR)/ || true; fi

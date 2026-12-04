@@ -67,7 +67,8 @@ Two entry points: `MyApp.cpp` (class `MyApp` extends `VulkanApp`) and `server.cp
 - `tree/` — AttractorField, TreeGenerator, TreeHandler (branches + foliage SDFs), TreePresets (paper archetypes), TreeParameters (crown/taper/foliage)
 - `brushPainters/` — brush painter classes (LandBrush, SimpleBrush, NormalBrush, SvgBrush)
 - `textureCoordPainters/` — TextureCoordPainter implementations (Triplanar, ProjectionX/Y/Z, Angular)
-- `utils/` — Scene/LocalScene/RemoteScene, loaders (Main, Open World, Lisbon, Test, Music), FileReader, TreeImpostor, GltfWriter, WsClient, Brush3dManager
+- `scenes/` — all scene code: the Vulkan-free `Scene`/`LocalScene`/`RemoteScene` documents, loader contract and concrete loaders (Main, Open World, Lisbon, Test, Music, pattern/blend/displacement), application-side `SceneManager`/`SceneTab`/`SceneType`, scene material table, Main's infinite-terrain listener and the shared test-object catalogue; see `scenes/README.md`
+- `utils/` — Vulkan-free support layer: scene layers/impostors/foliage assets, tree/material catalogues, Blender export, brush/grass helpers, raymarch tables and the file/network helpers those paths need
 
 Three frames in flight with timeline semaphores. GPU object cleanup is deferred with `deferDestroyUntilFence()`; uploads go through the staging ring/`UploadManager`. Scene passes are distributed over the parallel graphics-queue pool by `SceneQueues` when the device exposes enough queues.
 

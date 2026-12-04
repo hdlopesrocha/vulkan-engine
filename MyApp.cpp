@@ -43,7 +43,7 @@
 #include "vulkan/renderer/SceneDescriptorLayout.hpp"
 #include "vulkan/renderer/SceneQueues.hpp"
 #include "vulkan/renderer/RendererUtils.hpp"
-#include "utils/LocalScene.hpp"
+#include "scenes/LocalScene.hpp"
 #include "utils/OctreeRaymarchTable.hpp"
 #include "utils/GrassPlacement.hpp"
 #include "utils/LandBrush.hpp"
@@ -53,9 +53,9 @@
 #include "sdf/primitives/SvgPolygonDistanceFunction.hpp"
 #include "sdf/primitives/SvgShape.hpp"
 #include "utils/BlenderExport.hpp"
-#include "utils/SceneMaterialTable.hpp"
+#include "scenes/SceneMaterialTable.hpp"
 #include "utils/LayerFoliage.hpp"
-#include "utils/RemoteScene.hpp"
+#include "scenes/RemoteScene.hpp"
 #include "widgets/SettingsWidget.hpp"
 #include "weather/CloudSettings.hpp"
 #include "weather/SkySettings.hpp"
@@ -102,18 +102,18 @@
 #include "app/DropletController.hpp"
 #include "app/GpuProfiler.hpp"
 #include "app/ImGuiTheme.hpp"
-#include "scene/SceneDebugOverlayController.hpp"
-#include "scene/SceneManager.hpp"
-#include "scene/SceneWindowLayout.hpp"
-#include "scene/SceneMaterialController.hpp"
+#include "scenes/SceneDebugOverlayController.hpp"
+#include "scenes/SceneManager.hpp"
+#include "scenes/SceneWindowLayout.hpp"
+#include "scenes/SceneMaterialController.hpp"
 #include "vulkan/renderer/sceneview/SceneViewRenderer.hpp"
-#include "utils/MainSceneLoader.hpp"
+#include "scenes/MainSceneLoader.hpp"
 #include "utils/TreeBiomeCatalog.hpp"
-#include "utils/TestSceneLoader.hpp"
-#include "utils/MusicSceneLoader.hpp"
-#include "utils/PatternTestLoader.hpp"
-#include "utils/BlendTestLoader.hpp"
-#include "utils/DisplacementTestLoader.hpp"
+#include "scenes/TestSceneLoader.hpp"
+#include "scenes/MusicSceneLoader.hpp"
+#include "scenes/PatternTestLoader.hpp"
+#include "scenes/BlendTestLoader.hpp"
+#include "scenes/DisplacementTestLoader.hpp"
 #include "space/UniqueChangeCollector.hpp"
 #include "space/OctreeFile.hpp"
 #include "types/BootStage.hpp"
@@ -540,7 +540,7 @@ public:
     WidgetManager widgetManager;
     FilePicker scenePicker_{"Scene File Picker", ".scene"};
     FilePicker blenderPicker_{"Blender Export Picker", ".blend"};
-    char blenderExportBuf_[512] = "scenes/octree.blend";
+    char blenderExportBuf_[512] = "octree.blend";
     // Snapshot shown by the result modal (the controller clears its pending
     // status once transferred).
     blender_export::Stats blenderExportStatsCopy_;
@@ -789,7 +789,7 @@ public:
         constexpr uint32_t kMinLayers = 8;
         const uint32_t arraySize = static_cast<uint32_t>(std::clamp(settings.textureArraySize, 256, 4096));
 
-        // Shared table (utils/SceneMaterialTable): the same source of truth
+        // Shared table (scenes/SceneMaterialTable): the same source of truth
         // the Blender exporter reads, so layer indices, texture files and
         // material parameters cannot drift between the renderer and exports.
         textureTriples_ = sceneTextureTriples();
@@ -4350,7 +4350,7 @@ public:
     }
 
     void renderImGui() override {
-        static char sceneFolderBuf[512] = "scenes/default.scene";
+        static char sceneFolderBuf[512] = "default.scene";
 
         // VULKAN_HIDE_UI=1: skip the widget/menu UI entirely (headless captures
         // for diagnostics: the ImGui windows otherwise cover the 3D view).

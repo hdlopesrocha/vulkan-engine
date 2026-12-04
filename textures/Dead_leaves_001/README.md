@@ -11,6 +11,6 @@ Dry leaf-litter material; scene texture-array layer 2.
 | `ROUGH.jpg` | Roughness |
 
 All five maps are 1024×1024. The build stages this folder to
-`bin/textures/Dead_leaves_001/`; `utils/SceneMaterialTable.cpp` loads the maps
+`bin/textures/Dead_leaves_001/`; `scenes/SceneMaterialTable.cpp` loads the maps
 into texture-array layer 2 and the material system samples them by material
 index (see `textures/README.md`).

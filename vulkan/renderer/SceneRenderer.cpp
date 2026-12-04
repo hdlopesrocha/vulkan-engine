@@ -10,7 +10,7 @@
 
 
 #include <stdexcept>
-#include "../../utils/LocalScene.hpp"
+#include "../../scenes/LocalScene.hpp"
 #include "../../services/OctreeTopologyCompute.hpp"
 #include "../../sdf/core/SDF.hpp"
 #include "../includes/shader/locations.hpp"

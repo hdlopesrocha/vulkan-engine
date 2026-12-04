@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Widget.hpp"
-#include "../utils/Scene.hpp"
+#include "../scenes/Scene.hpp"
 #include <functional>
 #include <string>
 

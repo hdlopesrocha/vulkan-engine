@@ -11,6 +11,6 @@ Dark brown rough rock material; scene texture-array layer 17.
 | `ROUGH.jpg` | Roughness |
 
 All five maps are 1024×1024. The build stages this folder to
-`bin/textures/Rough_rock_006/`; `utils/SceneMaterialTable.cpp` loads the maps
+`bin/textures/Rough_rock_006/`; `scenes/SceneMaterialTable.cpp` loads the maps
 into texture-array layer 17 and the material system samples them by material
 index (see `textures/README.md`).

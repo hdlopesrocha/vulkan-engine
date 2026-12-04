@@ -21,4 +21,4 @@ Non-copyable owner of `LocalScene` (all layer octrees) and `ChunkManager`; conta
 - `activeScene()` returns the non-owning remote scene when one is connected, otherwise the local `LocalScene`. `MyApp` sets it once at startup; it must not change mid-frame.
 - `stopPools()` must run before objects captured by queued scene tasks are destroyed; the destructor does not join pools implicitly.
 - Chunk rebuilding is asynchronous: `ChunkManager` tracks `Dirty -> Queued -> BuildingCPU -> UploadingGPU -> ReadyToSwap -> Swap`, and the main thread only drains completed swaps.
-- See [../utils/API.md](../utils/API.md) for `Scene`/`LocalScene` and [../scene/API.md](../scene/API.md) for tab-level ownership.
+- See [../scenes/API.md](../scenes/API.md) for `Scene`/`LocalScene`, tab-level ownership and loaders, and [../utils/API.md](../utils/API.md) for the layer/catalogue helpers.

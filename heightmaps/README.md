@@ -46,7 +46,7 @@ elevation_metres = -20 + (pixel / 65535) * 250
 The Copernicus DEM stores open sea and the Tagus surface at exactly 0 m. The
 generation script rewrites those cells to a flat **−5 m seabed** so the water
 layer has real depth below its `y = 0` plane; the coastline and all land
-elevations above 0 m are unchanged. `utils/LisbonLoader.hpp` passes the same
+elevations above 0 m are unchanged. `scenes/LisbonLoader.hpp` passes the same
 `−20..230` range to `sdf/primitives/SatelliteDistance`, so the image and the
 scene constants must change together if the crop is regenerated with a
 different vertical range.
@@ -79,7 +79,7 @@ for the listed crop and range.
 - `sdf/primitives/SatelliteDistance` wraps that height function in the octree
   SDF (`HeightMap` + `HeightFieldSurface`); the field is infinite, so the scene
   clips it with a box.
-- `utils/LisbonLoader.hpp` builds the scene at real scale, uses the raster's
+- `scenes/LisbonLoader.hpp` builds the scene at real scale, uses the raster's
   `tileSize()` (30 m) as the octree leaf size, and fills the transparent layer
   with the sea/river volume above the −5 m seabed. See
   [docs/lisbon.md](../docs/lisbon.md).

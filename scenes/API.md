@@ -1,0 +1,333 @@
+# `scenes/` API
+
+All scene code: the Vulkan-free `Scene` documents and their loaders, the `SceneHost` boundary, procedural scene type registration, pattern-material ownership, debug overlays and the tiled window layout.
+
+## Classes
+
+### `Scene` (`Scene.hpp`)
+
+Abstract scene: a dynamic layer list, loader entry point, chunk-topology flattening, SDF region/raymarch tables and debug cube walks.
+- `Scene()` / `virtual ~Scene()` — construction/polymorphic destruction.
+- `virtual Layer* layerAt(size_t index)` / `virtual const Layer* layerAt(size_t index) const` — positional access, null when out of range.
+- `virtual Layer* findLayer(Layer::Id id)` / `virtual const Layer* findLayer(Layer::Id id) const` — stable-id access.
+- `virtual size_t layerCount() const` — layer count.
+- `virtual Layer* addLayer(const std::string& name, LayerRendererType renderer)` — appends a layer.
+- `virtual bool removeLayer(Layer& layer)` — removes a layer.
+- `bool validLayer(Layer::Id id) const` — `findLayer(id) != nullptr`.
+- `virtual void loadScene(SceneLoaderCallback& callback, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers)` — loads content into the layer octrees.
+- `virtual void reemitLayer(Layer& layer, const Octree::OctreeNodeDataHandler& updateHandler)` — re-emits every chunk of one layer so freed GPU slots are rebuilt.
+- `virtual void invalidateTessellationCache(Layer& layer)` — drops tessellation dedup state; default no-op.
+- `virtual ChunkTopologyStatus buildChunkTopology(Layer& layer, OctreeNodeData& data, uint8_t chunkLod, uint32_t version, OctreeTopologyInput& out)` — flattens the neighborhood the GPU topology pass needs; default returns `Unavailable`.
+- `virtual void commitChunkTopology(Layer& layer, uintptr_t emittingNodeId, uint32_t version)` — records that a chunk revision is live on the GPU.
+- `virtual bool buildSdfRegionTable(Layer& layer, const glm::vec3& min, const glm::vec3& max, std::vector<OctreeGpuNode>& out, size_t maxNodes)` — flattens every node intersecting the region; false when the layer has no octree or the cap does not fit.
+- `virtual bool buildRaymarchTable(OctreeRaymarchTable& out, size_t maxNodes)` — flattens enabled Solid layers into the SDF raymarch table; false when there is no local octree or no renderable surface node. If the global cap would prune a layer, `LocalScene` retries once with an equal per-layer budget so detail degrades uniformly and tail layers are not silently omitted.
+- `using SdfCubeCallback = std::function<void(const BoundingCube&, const std::array<float, 8>&, uint8_t, uint, uintptr_t, uint32_t)>` — per-node SDF debug-cube callback.
+- `virtual void requestSDFCubes(Layer& layer, OctreeNodeData& data, const SdfCubeCallback& callback, ThreadPool* poolOverride = nullptr)` — emits one callback per node carrying a drawable SDF face.
+- `using BBoxCallback = std::function<void(const BoundingCube& cube)>` — mesh bounding-box callback.
+- `virtual void requestBoundingBoxes(Layer& layer, OctreeNodeData& data, const BBoxCallback& callback, ThreadPool* poolOverride = nullptr)` — emits one callback per surface node whose ladder level equals its chunk LoD.
+- `virtual bool isNodeUpToDate(Layer& layer, OctreeNodeData& data, uint version)` — whether a node revision is already tessellated.
+- `virtual int maxChunkLod(const Layer& layer, float minSize) const` — maximum LoD level a chunk can publish for the layer.
+- `virtual glm::vec3 lodRootMin(const Layer& layer) const` — root-lattice origin for the GPU rung gate; default `(0,0,0)`.
+- `virtual float lodRootSize(const Layer& layer) const` — edge length of the layer's octree root cube; default `0`.
+
+### `LocalScene` (`LocalScene.hpp`)
+
+Octree-backed `Scene` owning a `ThreadPool` and shared `Layer` objects; saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. `loadScene` attaches the callback's `layerImpostors()` and `layerFoliage()` entries to the live layer list after the content build.
+- `ThreadPool threadPool` — the scene's worker pool.
+- `LocalScene()` / `~LocalScene()` — construction/destruction.
+- All `Scene` overrides: `layerAt`, `findLayer`, `layerCount`, `addLayer`, `removeLayer`, `buildChunkTopology`, `commitChunkTopology`, `buildSdfRegionTable`, `buildRaymarchTable`, `requestSDFCubes`, `requestBoundingBoxes`, `isNodeUpToDate`, `maxChunkLod`, `lodRootMin`, `lodRootSize`, `loadScene`, `reemitLayer`, `invalidateTessellationCache`.
+- `RaymarchBuildMode buildRaymarchTableIncremental(OctreeRaymarchTable& out, size_t maxNodes, const RaymarchDirtyRegion& dirty)` — rebuilds only `dirty.layer`'s contiguous BFS slice in `out` (which must already hold the current published table), splices it in place, patches every shifted absolute child base (`meta.y`) and later `layerRoots[].nodeIndex`, and returns `Incremental`. Returns `Full` after running the full `buildRaymarchTable` when the previous table used the capped/uniform path, the layer list/signature changed, the slice hits the node cap, or a structural precondition fails. `dirty.wholeLayer` rebuilds the whole layer slice; a layer with no surface root is a full-build fallback.
+- `void stopPools()` — explicitly stops the `LocalScene` pool and every layer octree's pool; must run before objects captured by enqueued tasks are destroyed.
+- `void save(const std::string& filePath, const Settings* settings = nullptr)` — writes a `.scene` bundle.
+- `void load(const std::string& filePath, Settings* settings = nullptr)` — loads a `.scene` bundle.
+- `void load(const std::string& filePath, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers, Settings* settings = nullptr)` — loads with change handlers installed.
+- `void resetAllLayers()` — resets every layer octree.
+- `void noteDeletedNode(uintptr_t nodeId)` — forgets a deleted node's tessellation record.
+
+### `RemoteScene` (`RemoteScene.hpp`)
+
+`Scene` backed by the chunk-streaming server; downloads the snapshot, replays records through stub nodes and receives live batches on a receiver thread; copy-disabled.
+- `struct Endpoint` — host/port pair.
+- `RemoteScene()` / `~RemoteScene()` — construction/destruction.
+- `RemoteScene(const RemoteScene&) = delete` / `RemoteScene& operator=(const RemoteScene&) = delete` — no copying.
+- `bool connect(const Endpoint& ep, int timeoutMs = 4000)` — TCP + WebSocket handshake only; false means keep `LocalScene`.
+- `bool isConnected() const` — connection state.
+- `void disconnect()` — idempotent; joins the receiver thread.
+- `bool failed() const` — set when the socket dies mid-`loadScene`.
+- `void loadScene(SceneLoaderCallback& callback, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers) override` — downloads and replays the snapshot, then starts live batches; the callback is ignored.
+- `void reemitLayer(Layer& layer, const Octree::OctreeNodeDataHandler& updateHandler) override` — re-emits a layer's chunks.
+- `void requestSDFCubes(Layer& layer, OctreeNodeData& data, const SdfCubeCallback& callback, ThreadPool* poolOverride = nullptr) override` — synthesizes one debug cube per chunk.
+- `void requestBoundingBoxes(Layer& layer, OctreeNodeData& data, const BBoxCallback& callback, ThreadPool* poolOverride = nullptr) override` — synthesizes one bounding box per chunk.
+- `bool isNodeUpToDate(Layer& layer, OctreeNodeData& data, uint version) override` — revision freshness.
+- `int maxChunkLod(const Layer& layer, float minSize) const override` — maximum published LoD.
+- `glm::vec3 lodRootMin(const Layer& layer) const override` — per-layer root origin.
+- Dynamic layer list overrides: `layerCount`, `layerAt`, `findLayer`, `addLayer`, `removeLayer`.
+
+### `SceneLoaderCallback` (`SceneLoaderCallback.hpp`)
+
+Loader contract implemented by every procedural/file scene loader; stored/destroyed polymorphically by `SceneTab`.
+- `struct LayerImpostorBinding` — `size_t layerIndex`; `std::shared_ptr<const LayerImpostor> impostor`.
+- `struct LayerFoliageBinding` — `size_t layerIndex`; `std::shared_ptr<const LayerFoliage> foliage`.
+- `SceneLoaderCallback() = default` / `virtual ~SceneLoaderCallback() = default` — construction/polymorphic destruction.
+- `virtual void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) = 0` — populates the layer octrees; implementations must tolerate any vector size >= 1.
+- `virtual std::vector<LayerImpostorBinding> layerImpostors() const` — baked impostor assets to attach after `loadScene`; default empty.
+- `virtual std::vector<LayerFoliageBinding> layerFoliage() const` — baked instanced leaf-card assets to attach after `loadScene`; default empty.
+- `virtual SceneCameraPose cameraPose() const` — preferred framing pose; default invalid.
+- `virtual IEventHandler* eventHandler()` — optional persistent listener owned by the loader; default `nullptr`.
+- `virtual void rebindEventHandlers(const std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, const std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers)` — refreshes collectors captured by a persistent listener; default no-op.
+- `virtual Octree* eventLayerOctree() const` — octree the pending listener work targets; default `nullptr`.
+- `virtual bool hasPendingEvents() const` — deferred listener work waiting; default `false`.
+- `virtual std::vector<size_t> processPendingEvents()` — runs deferred work and returns changed layer indices; default empty.
+
+### `MainSceneLoader` (`MainSceneLoader.hpp`)
+
+Full Main scene loader: heightmap terrain clipped to a spherical map volume, trees, water, fire, roads and the shared `TestObjectCatalog`; derives from `SceneLoaderCallback` and `TestObjectCatalog`.
+- `MainSceneLoader() = default` / `explicit MainSceneLoader(Settings* settings)` — construction, optionally with live settings.
+- `void setSettings(Settings* settings)` — live settings used by the infinite-terrain listener.
+- `IEventHandler* eventHandler() override` — the infinite-terrain camera listener.
+- `void rebindEventHandlers(const std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, const std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — rebinds the listener to the opaque layer's handlers.
+- `Octree* eventLayerOctree() const override` — the listener's opaque-layer octree.
+- `bool hasPendingEvents() const override` / `std::vector<size_t> processPendingEvents() override` — deferred infinite-terrain work; reports layer 0 when terrain was added.
+- `std::vector<LayerImpostorBinding> layerImpostors() const override` — baked tree impostors for the nine hidden tree layers.
+- `std::vector<LayerFoliageBinding> layerFoliage() const override` — the nine layers' leaf-card assets, built on the same parallel tree workers from the retained `TreeHandler` and spot transforms.
+- `SceneCameraPose cameraPose() const override` — wide procedural-map view.
+- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — builds terrain/water/trees/catalogue content; layer 0 is opaque, layer 1 transparent, and layer 2 provides the video handlers used by catalogue entries. The map radius is half the old square map's width; terrain is the heightmap intersected with that ball, and the sea is the ball's lower half (sphere minus opaque terrain, clipped at the `y = 0` water plane) so the shoreline is round and the water surface stays flat. The nine independent tree layers are generated and impostor-baked in a first worker phase, then stamped into the octrees and leaf-card assets in a second worker phase; each layer keeps its own handler and instance order, and the joins happen before `layerImpostors()`/`layerFoliage()` are consumed. Splitting the phases keeps the CPU-bound bake from competing with the per-octree thread pools during stamping.
+
+### `OpenWorldLoader` (`OpenWorldLoader.hpp`)
+
+Inigo Quilez-style open-world loader: a 30.7 km square island height field with ridged mountains and an exact shoreline water clip; derives from `SceneLoaderCallback`.
+- `static constexpr float kTileSize = 120.0f`, `kHalfExtent = 0.5f * kTileSize * kTiles`, `kFeatureSize = 32.0f * kTileSize`, `kPeakHeight = 2048.0f`, `kSeaFloor = -300.0f`, `kMinY = -1024.0f`, `kMaxY = 4096.0f`, `kWaterLevel = 0.0f`; `static constexpr int kTiles = 256` — world-scale constants.
+- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — stamps the island terrain and the water clip.
+- `SceneCameraPose cameraPose() const override` — ocean view across the island with a 40,960 m far plane.
+
+### `LisbonLoader` (`LisbonLoader.hpp`)
+
+Real-world Lisbon scene loader: a downloaded satellite DEM sampled as an octree heightfield SDF; derives from `SceneLoaderCallback`.
+- `static constexpr int kImageWidth = 500`, `kImageHeight = 500`; `static constexpr float kPixelSize = 30.0f`, `kHalfExtent = 0.5f * kPixelSize * kImageWidth`, `kMinElevation = -20.0f`, `kMaxElevation = 230.0f`, `kMinY = -100.0f`, `kMaxY = 800.0f`; `static constexpr const char *kImagePath = "heightmaps/lisbon/lisbon_30m.png"` — the downloaded crop and its vertical encoding.
+- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — builds `SatelliteDistance` from the PNG, uses its `tileSize()` (30 m, the raster's ground sample) for the octree leaf, intersects it with the map box and the `HeightMap` normal step, and stamps the result into layer 0 with `LandBrush`/`TriplanarMappingPainter`. Layer 1 is the water volume: the map box from the prepared −5 m seabed up to `y = 0`, minus the opaque terrain through `OctreeDifferenceFunction`. A missing raster is logged and leaves both layers empty.
+- `SceneCameraPose cameraPose() const override` — view from the Tagus looking north over the city, with a 40,960 m far plane.
+
+### `TestSceneLoader` (`TestSceneLoader.hpp`)
+
+Test-object loader; in single-shape mode it clears the target layers and stamps exactly one `TestShape` at the origin. Derives from `SceneLoaderCallback` and `TestObjectCatalog`.
+- `void setSelectedShape(TestShape shape)` — selects the shape.
+- `TestShape selectedShape() const` — selected shape.
+- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — rebases the octree root and stamps the selected shape.
+- `SceneCameraPose cameraPose() const override` — per-shape framing from `TestScene::cameraPose`.
+
+### `TestScene` (`TestScene.hpp`)
+
+One selected `TestShape` rendered at the world origin.
+- `explicit TestScene(TestShape shape = TestShape::Octrahedron)` — construction.
+- `TestShape shape() const` / `void setShape(TestShape shape)` — selected shape.
+- `static SceneCameraPose cameraPose(TestShape shape)` — per-shape framing pose (swept octahedron, rock and trees have taller/wider frames).
+
+### `TestObjectCatalog` (`TestObjectCatalog.hpp`)
+
+Data/helper base (not a `SceneLoaderCallback`) that stamps catalogue shapes into octrees, shared by `MainSceneLoader` and `TestSceneLoader`.
+- `static constexpr float kEffectBrightness = 0.0f`, `kEffectContrast = 1.0f`; `inline static const glm::vec3 kEffectOffset{0.0f}` — identity effect parameters.
+- `Simplifier simplifier = Simplifier(0.05f)` — tessellation simplifier.
+- `int videoBrushIndex = -1` / `void setVideoBrushIndex(int index)` — first `MaterialKind::Video` material; negative disables the demo video cube.
+- `int sdfGivenBrushIndex = -1` / `void setSdfGivenBrushIndex(int index)` — material for the SdfGiven-coordinate cube.
+- `tree::TreeParameters treeParams` / `void setTreeParams(const tree::TreeParameters& params)` — live tree inputs (test scene only).
+- `TestObjectCatalog() = default` / `~TestObjectCatalog() = default` — construction/destruction.
+- `inline static const glm::vec3 kObjectSize{128.0f, 128.0f, 128.0f}`, `kObjectMargin{32.0f, 32.0f, 32.0f}`, `kObjectGridOrigin{0.0f, 256.0f, 0.0f}`; `static constexpr int kTileSize = 8` — grid constants.
+- `glm::vec3 getCenter(TestShape shape, const glm::vec3& testObjectOrigin, const glm::vec3& size, const glm::vec3& margin)` — grid placement (4 per row along X, rows along Z, a new Y layer every 16 entries).
+- `void applyTestObjectAt(TestShape shape, const glm::vec3& center, Octree& opaqueLayer, Octree::OctreeNodeDataHandler& opaqueUpdateHandler, Octree::OctreeNodeDataHandler& opaqueDeleteHandler, Octree& videoLayer, Octree::OctreeNodeDataHandler& videoUpdateHandler, Octree::OctreeNodeDataHandler& videoDeleteHandler)` — stamps one catalogue entry at `center`.
+- `void applyTestObject(TestShape shape, Octree& opaqueLayer, Octree::OctreeNodeDataHandler& opaqueUpdateHandler, Octree::OctreeNodeDataHandler& opaqueDeleteHandler, Octree& videoLayer, Octree::OctreeNodeDataHandler& videoUpdateHandler, Octree::OctreeNodeDataHandler& videoDeleteHandler)` — stamps one entry at its catalogue grid position.
+- `void applySelectedShape(TestShape shape, Octree& opaqueLayer, Octree::OctreeNodeDataHandler& opaqueUpdateHandler, Octree::OctreeNodeDataHandler& opaqueDeleteHandler, Octree& videoLayer, Octree::OctreeNodeDataHandler& videoUpdateHandler, Octree::OctreeNodeDataHandler& videoDeleteHandler)` — clears the target layer(s) and stamps exactly one shape at the origin.
+
+### `MusicScene` (`MusicScene.hpp`)
+
+Layout of the music-reactive capsule scene.
+- `static constexpr int kCapsuleCount = 7`, `kPatternCount = 9` — capsule and pattern-slot counts.
+- `struct Capsule` — `glm::vec3 a`, `b`; `float radius = 24.0f`; `int pattern = 1`.
+- `static const std::array<Capsule, kCapsuleCount>& capsules()` — fixed capsule layout.
+- `static SceneCameraPose cameraPose()` — framing pose.
+
+### `MusicSceneLoader` (`MusicSceneLoader.hpp`)
+
+`SceneLoaderCallback` that stamps the `MusicScene` capsule layout; pattern materials are configured by `MyApp` before the build.
+- `void setPatternMaterialBase(size_t base)` — first pattern material slot.
+- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — rebases layer 0 and stamps the seven capsules.
+- `SceneCameraPose cameraPose() const override` — `MusicScene::cameraPose()`.
+
+### `PatternTestLoader` (`PatternTestLoader.hpp`)
+
+Focused deterministic scene for secondary-SDF displacement: a neutral slab and thirteen swept directional spheres. Derives from `SceneLoaderCallback`.
+- `void setPatternMaterialBase(size_t base)` — first pattern material slot.
+- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — stamps the slab and swept spheres.
+- `SceneCameraPose cameraPose() const override` — framing pose.
+
+### `BlendTestLoader` (`BlendTestLoader.hpp`)
+
+Focused acceptance scene for smooth secondary-SDF blending: five primary spheres on five adjacent pattern cells with blend 0/0.25/0.5/0.75/1 materials. Derives from `SceneLoaderCallback`.
+- `void setPatternMaterialBase(size_t base)` — first pattern material slot; the loader uses slots 8..12.
+- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — stamps the ground slab and five spheres.
+- `SceneCameraPose cameraPose() const override` — framing pose.
+
+### `DisplacementTestLoader` (`DisplacementTestLoader.hpp`)
+
+Minimal deterministic scene for true-displacement tests: a flat slab plus a sphere on mapping-enabled material 7. Derives from `SceneLoaderCallback`.
+- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — stamps the slab and sphere.
+- `SceneCameraPose cameraPose() const override` — close view from the -X side.
+
+### `InfiniteTerrainListener` (`InfiniteTerrainListener.hpp`)
+
+Camera-following terrain for the procedural Main scene; derives from `IEventHandler`. Records a pending camera position in `onEvent()` and stamps one heightmap volume in `applyPending()` after submission (coverage radius horizontally, the map ball's radius vertically, so peaks are not clipped at the streaming frontier).
+- `InfiniteTerrainListener(Octree& opaqueLayer, Octree::OctreeNodeDataHandler updateHandler, Octree::OctreeNodeDataHandler deleteHandler, Settings& settings, const BoundingSphere& mapBoundingVolume, float tileSize, float height)` — binds the opaque octree, handlers, settings and the initial spherical map volume (its top supplies the occupancy-probe ray origin, its radius the live volume's vertical extent, and its centre the plane the live volume is centred on).
+- `void onEvent(const EventPtr& event) override` — records the camera-move request.
+- `void setLayerHandlers(Octree::OctreeNodeDataHandler updateHandler, Octree::OctreeNodeDataHandler deleteHandler)` — rebinds the captured collectors after a tab switch.
+- `bool hasPending() const` / `glm::vec3 pendingCenter() const` — pending request state.
+- `Octree& opaqueLayer() const` — target octree.
+- `bool applyPending()` — generates one heightmap volume around the pending camera position when the frontier is empty; true when octree content was applied.
+- `HeightMapDistanceFunction& heightMapFunction()` / `const HeightMapDistanceFunction& heightMapFunction() const` — the exact height field shared with the initial Main map.
+
+### `SceneManager` (`SceneManager.hpp`)
+
+Owns the dynamic scene documents and their cameras, the deferred tab/content request queue and the background content build; it contains no Vulkan calls.
+- `SceneManager(SceneTypeRegistry& registry, Camera& liveCamera, World*& liveWorld)` / `~SceneManager()` — binds the registry and the live camera/world references; the destructor joins the builder.
+- `SceneManager(const SceneManager&) = delete` / `SceneManager& operator=(const SceneManager&) = delete` — no copying.
+- `void setHost(SceneHost* host)` / `SceneHost* host() const` — application-side hook owner.
+- `void createInitialTab()` — starts the default empty tab and binds it to the live camera/world.
+- `void stopPools()` — joins the content builder and stops every tab's CPU pools; terminal (thread pools cannot restart), only for shutdown or the device-lost path.
+- `size_t tabCount() const` — number of open scene tabs.
+- `SceneTab* tabAt(size_t index)` / `const SceneTab* tabAt(size_t index) const` — tab by position.
+- `size_t activeIndex() const` — active tab position.
+- `SceneTab& activeTab()` / `const SceneTab& activeTab() const` — active scene document.
+- `World& activeWorld()` / `Camera& activeCamera()` — live references mirrored from the active tab.
+- `const SceneType* typeFor(const SceneTab& tab) const` — registered type that produced a tab.
+- `const SceneType* activeType() const` — registered type of the active tab.
+- `void requestSwitch(size_t index)` — defer a tab switch.
+- `void requestClose(size_t index)` — defer closing a tab.
+- `void requestNewTab(const std::string& typeId, const LoadOptions& options, bool generate)` — defer creating a tab.
+- `void requestGenerate(const std::string& typeId, const LoadOptions& options)` — defer (re)generating a tab's content.
+- `void requestLoadFile(std::string path)` — defer loading a `.scene` bundle.
+- `void requestTestShape(TestShape shape)` — rebuilds the active Test tab with the selected shape; ignored for other types and deferred while content is busy.
+- `void requestTestShape(TestShape shape, const tree::TreeParameters& treeParams)` — same, snapshotting the tree inputs for the rebuild.
+- `void setActiveTreeParams(const tree::TreeParameters& treeParams)` — stores live tree inputs on the active Test tab without rebuilding.
+- `void setCameraPoseOverride(bool enabled)` — an explicit `VULKAN_CAMERA` pose wins over loader-provided poses.
+- `bool contentLoading() const` — content build thread active.
+- `bool contentReady() const` — active tab content is ready.
+- `bool contentBusy() const` — loading or another blocking application-side job is in progress.
+- `const std::string& contentError() const` — last content error.
+- `bool contentIsFile() const` — active content came from a file.
+- `const std::string& contentPath() const` — file path of file-backed content.
+- `float contentElapsedSeconds() const` — elapsed content-build time.
+- `bool takeLoadedSettings(Settings& out)` — transfers the `Settings` block written by a file load to the host.
+- `void poll()` — main-thread pump: consumes finished builds and deferred requests after present, never during a frame.
+
+### `SceneHost` (`SceneManager.hpp`)
+
+Application-side hooks implemented by `MyApp`; the host owns Vulkan/GPU state and renderer wiring.
+- `virtual ~SceneHost() = default` — polymorphic destruction.
+- `virtual void prepareContentLoad(SceneTab& tab) = 0` — main thread, before a build: quiesce/evict GPU state and prepare layer handlers for the tab being rebuilt.
+- `virtual void prepareLoadOptions(LoadOptions& options) = 0` — main thread: fill material indices/options for the loader factory.
+- `virtual LoadContext makeLoadContext(SceneTab& tab) = 0` — main thread: snapshot per-layer handlers and current settings.
+- `virtual void contentLoadFinished(SceneTab& tab, bool ok) = 0` — main thread, after the build joined: finalize GPU/CPU wiring.
+- `virtual void prepareTabSwitch(SceneTab& from, SceneTab& to) = 0` — main thread: evict the outgoing tab's GPU state.
+- `virtual void finishTabSwitch(SceneTab& to) = 0` — main thread: rebind and re-emit the incoming tab.
+- `virtual bool gpuBusy() const` — extra application-side work that must block tab/content requests; default `false`.
+- `virtual void tabCreated(SceneTab&)` — notification hook; default empty.
+- `virtual void tabAboutToClose(SceneTab&)` — notification hook; default empty.
+
+### `SceneTab` (`SceneTab.hpp`)
+
+One independently owned scene document: CPU octrees/chunk state, persisted camera, source loader and the procedural type that produced it; copy-disabled.
+- `SceneTab(std::string typeId, std::string name, std::unique_ptr<World> world, const Camera& camera)` / `~SceneTab()` — takes ownership of the world and copies the camera.
+- `SceneTab(const SceneTab&) = delete` / `SceneTab& operator=(const SceneTab&) = delete` — no copying.
+- `World& world()` / `const World& world() const` — owned world.
+- `Camera& camera()` / `const Camera& camera() const` — persisted camera.
+- `const std::string& typeId() const` / `void setTypeId(std::string typeId)` — registered scene type id.
+- `const std::string& name() const` / `void setName(std::string name)` — tab display name.
+- `TestShape testShape() const` / `void setTestShape(TestShape shape)` — selected test shape.
+- `const tree::TreeParameters& treeParams() const` / `void setTreeParams(const tree::TreeParameters& params)` — tree-generation inputs.
+- `bool contentReady() const` / `void setContentReady(bool ready)` — atomic content-ready flag.
+- `const std::string& sourcePath() const` / `void setSourcePath(std::string path)` — file this tab was loaded from, empty for procedural tabs.
+- `SceneLoaderCallback* loader() const` / `void setLoader(std::unique_ptr<SceneLoaderCallback> loader)` — loader kept alive so a persistent event listener stays valid; file/empty tabs have no loader.
+
+### `SceneMaterialController` (`SceneMaterialController.hpp`)
+
+Owns the application-global nine secondary-SDF pattern material slots shared by `MusicScene` and the catalogue scenes.
+- `using UploadFn = std::function<void(size_t, const MaterialProperties&)>` — uploads one material index to the GPU.
+- `SceneMaterialController(std::vector<MaterialProperties>& materials, UploadFn upload)` — binds the material array and upload callback.
+- `void setPatternBase(size_t base)` / `size_t patternBase() const` — first of the nine pattern slots (`materialCount - 9`).
+- `void configurePatterns(bool musicScene)` — `true` points the patterns along the `MusicScene` capsule axes and enables displacement; `false` restores the authored catalogue defaults.
+- `void updateMusic(const MusicAudioFrame& frame)` — modulates the nine pattern materials; no-op while the frame is not playing.
+
+### `SceneDebugOverlayController` (`SceneDebugOverlayController.hpp`)
+
+Keeps the SDF-cube and mesh bounding-box debug overlays in sync with their settings; toggling on performs the one-shot chunk collection.
+- `void update(World& world, SceneRenderer& renderer, Settings& settings, bool contentLoading)` — `contentLoading` suppresses the octree walk while the content worker owns the trees.
+
+### `SceneWindowLayout` (`SceneWindowLayout.hpp`)
+
+Header-only binary split-tree layout for tiled scene panes: open/close/focus/maximize, flattened pane rectangles and draggable splitter handles.
+- `bool empty() const` — no root pane.
+- `bool contains(const SceneTab* tab) const` — pane for `tab` is open.
+- `const SceneTab* focused() const` / `const SceneTab* maximized() const` — focused and maximized panes.
+- `bool isMaximized(const SceneTab* tab) const` — whether `tab` is the maximized pane.
+- `std::vector<const SceneTab*> tabs() const` — open panes in pre-order.
+- `void open(const SceneTab* tab, bool vertical = true)` — adds a pane, splitting the focused leaf (or first leaf); an already-open tab is only focused.
+- `void openAll(const std::vector<const SceneTab*>& tabs)` — replaces the layout with a balanced tiling.
+- `void close(const SceneTab* tab)` — removes the pane; the tab stays alive.
+- `void focus(const SceneTab* tab)` — focuses an open pane.
+- `void maximize(const SceneTab* tab)` — maximizes a pane; `nullptr` restores the tiled layout.
+- `void prune(const std::function<bool(const SceneTab*)>& valid)` — drops panes whose tab no longer exists.
+- `void layout(const Rect& area, std::vector<std::pair<const SceneTab*, Rect>>& leaves, std::vector<SplitHandle>& handles)` — flattens the tree in pre-order; handles keep stable ids across frames.
+- `bool dragHandle(int handleId, float x, float y)` — updates the ratio of the split owning `handleId` from a pointer position.
+
+### `SceneTypeRegistry` (`SceneType.hpp`)
+
+Registry of procedural scene factories and presentation metadata; new scenes are added by registering a `SceneType`.
+- `void add(SceneType type)` — registers a type; throws `std::invalid_argument` for an empty or duplicate id.
+- `const SceneType* find(const std::string& id) const` — registered type or `nullptr`.
+- `const std::vector<SceneType>& all() const` / `bool empty() const` — iteration helpers.
+- `static SceneTypeRegistry builtins()` — the engine's built-in procedural scenes (empty, main, open world, Lisbon, test, music, pattern/blend/displacement test).
+
+## Structs and enums
+
+| Type | Header | Fields / values | Notes |
+|---|---|---|---|
+| `Scene::ChunkTopologyStatus` | `Scene.hpp` | `Ready`, `UpToDate`, `Unavailable` | Whether the GPU topology pass should run, skip, or cannot flatten the scene. |
+| `SceneCameraPose` | `SceneCameraPose.hpp` | `bool valid = false`; `glm::vec3 position{0.0f}`; `glm::quat orientation{1,0,0,0}`; `float farPlane = 0.0f` | Invalid keeps the current camera; `farPlane > 0` applies a scene-specific far plane. |
+| `Scene` layer ids | `Scene.hpp` | `constexpr Layer::Id LAYER_OPAQUE = 0`, `LAYER_TRANSPARENT = 1`, `LAYER_VIDEO = 2`, `LAYER_TREES = 3`, `LAYER_CORK_YOUNG = 3`, `LAYER_CORK_MIDDLE_AGED = 4`, `LAYER_CORK_OLD = 5`, `LAYER_EUCALYPTUS_YOUNG = 6`, `LAYER_EUCALYPTUS_MATURE = 7`, `LAYER_EUCALYPTUS_OLD = 8`, `LAYER_PINE_YOUNG = 9`, `LAYER_PINE_MATURE = 10`, `LAYER_PINE_OLD = 11`, `LAYER_TREES_LAST = LAYER_PINE_OLD`; `constexpr size_t kTreeFamilyCount = 3`, `kTreeGenerations = 3` | Hidden tree layers are three families x three generations; `LAYER_TREES` aliases the first cork layer for saved-scene compatibility. |
+| `SceneTextureTriple` | `SceneTextureTriple.hpp` | `std::string albedo`, `normal`, `height`, `rough`, `ao` | One source texture set in fixed layer order. |
+| `SceneMixerDesc` | `SceneMixerDesc.hpp` | `uint32_t target = 0`, `primary = 0`, `secondary = 0`; `float perlinScale = 8.0f`, `perlinOctaves = 4.0f`, `perlinPersistence = 0.5f`, `perlinLacunarity = 2.0f`, `perlinBrightness = 0.0f`, `perlinContrast = 5.0f`; `uint32_t perlinSeed = 12345`; `float perlinTime = 0.0f` | One generated `TextureMixer` layer. |
+| `kSceneLayerBark*` constants | `SceneMaterialTable.hpp` | `kSceneLayerBark005 = 28`, `kSceneLayerBark006 = 29`, `kSceneLayerBark006Grey = 30`, `kSceneLayerBarkPine003 = 31`; also `kSceneVideoMaterialCount = 4`, `kSceneExtraMaterialCount = 5` | Stable appended bark layers plus the app-only material slot counts. |
+| `RemoteScene::Endpoint` | `RemoteScene.hpp` | `std::string host = "127.0.0.1"`; `uint16_t port = 8080` | Server address. |
+| `SceneLoaderCallback::LayerImpostorBinding` | `SceneLoaderCallback.hpp` | `size_t layerIndex = 0`; `std::shared_ptr<const LayerImpostor> impostor` | Attached to the live layer after the build. |
+| `SceneLoaderCallback::LayerFoliageBinding` | `SceneLoaderCallback.hpp` | `size_t layerIndex = 0`; `std::shared_ptr<const LayerFoliage> foliage` | Attached to the live layer after the build. |
+| `MusicAudioFrame` | `SceneMaterialController.hpp` | `float amplitude`, `bass`, `mid`, `high`, `beat`; `bool playing` | Compact per-frame music analysis consumed by the material layer. |
+| `LoadOptions` | `SceneType.hpp` | `TestShape testShape`; `int videoBrushIndex`; `int sdfGivenBrushIndex`; `size_t patternMaterialBase`; `Settings* settings`; `tree::TreeParameters treeParams`; `bool keepCamera` | Parameters a loader may need from the app; `keepCamera` keeps the live camera instead of applying the loader pose. |
+| `SceneType` | `SceneType.hpp` | `std::string id`, `displayName`; `std::function<std::unique_ptr<SceneLoaderCallback>(const LoadOptions&)> makeLoader`; `std::function<SceneCameraPose(const LoadOptions&)> cameraPose`; `bool testShapePicker`, `musicReactive`, `editable` | A type is a factory + presentation metadata, not a class hierarchy. |
+| `LoadContext` | `SceneManager.hpp` | `std::vector<Octree::OctreeNodeDataHandler> updateHandlers`, `deleteHandlers`; `int videoBrushIndex`, `sdfGivenBrushIndex`; `size_t patternMaterialBase`; `Settings* settings` | Everything the manager needs for one content build; snapshot on the main thread. |
+| `MusicScene::Capsule` | `MusicScene.hpp` | `glm::vec3 a{0.0f}`, `b{0.0f}`; `float radius = 24.0f`; `int pattern = 1` | `pattern` is 1..9. |
+| `SceneWindowLayout::Rect` | `SceneWindowLayout.hpp` | `float x`, `y`, `w`, `h` | Pane/handle rectangle. |
+| `SceneWindowLayout::SplitHandle` | `SceneWindowLayout.hpp` | `int id`; `Rect rect`, `parent`; `bool vertical`; `float ratio` | `rect` is the grab area centred on the divider; `vertical` means children side by side. |
+
+## Free functions
+
+- `std::vector<SceneTextureTriple> sceneTextureTriples()` — the 35 hard-coded texture triples in layer order (new packs append; existing layer indices stay stable).
+- `std::vector<SceneMixerDesc> sceneMixerDescs()` — the twelve generated blend layers; targets continue after the source triples.
+- `size_t scenePatternMaterialBase()` — first secondary-SDF pattern material for the full app material list (source triples + mixers + paint margin + `kSceneExtraMaterialCount`); content that paints catalogue patterns must use it instead of a literal.
+- `uint64_t sceneGrassBrushMask()` — bit `i` set means material `i` seeds grass-blade placement; material indices must stay below 64.
+- `std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount, size_t patternMaterialBase = 0)` — default material properties for `materialCount` layers; `patternMaterialBase` configures the pattern block, and 0 skips it for export tables without the app-only extra materials.
+- `SceneCameraPose makeSceneCameraPose(const glm::vec3& position, float yawDeg, float pitchDeg, float rollDeg = 0.0f)` — builds a valid pose with `R = yaw * pitch * roll`.
+- `constexpr Layer::Id treeLayerId(size_t family, size_t generation)` — layer id for a tree family/generation.
+- `constexpr bool isTreeLayer(Layer::Id id)` — true for the nine hidden tree layers.
+- `constexpr size_t treeFamilyOfLayer(Layer::Id id)` — family index of a tree layer.
+- `constexpr uint32_t kSceneMixerCount = 12`, `kScenePaintMargin = 2` — material-table layout constants.
+
+## Contracts
+
+- Layer ids are stable keys (wire protocol, GPU per-layer arrays, settings/undo), while layer positions are list order; use `Scene::findLayer()` for ids and `Scene::layerAt()` for positions.
+- `LocalScene` keeps removed layers alive in a retired list until the next controlled reset because worker tasks may still hold a `Layer*`; call `stopPools()` before destroying objects captured by enqueued tasks.
+- Chunk ids and revisions are deduplicated by `LocalScene`; `buildChunkTopology` returns `UpToDate` for a revision already resident on the GPU.
+- Built-in type ids are the string constants `scene::kEmptyType` (`"empty"`), `kMainType` (`"main"`), `kOpenWorldType` (`"open-world"`), `kLisbonType` (`"lisbon"`), `kTestType` (`"test"`), `kMusicType` (`"music"`), `kPatternTestType` (`"pattern-test"`), `kBlendTestType` (`"blend-test"`) and `kDisplacementTestType` (`"displacement-test"`).
+- `SceneHost` is implemented by `MyApp`: it quiesces GPU state before a build, snapshots layer handlers and material slots, and finalizes or switches tabs on the main thread. `SceneManager` itself stays CPU-only and testable.
+- `SceneTab` keeps its `SceneLoaderCallback` alive so a loader-owned event listener (for example the Main scene's infinite terrain) outlives the content build.
+- `SceneManager::stopPools()` is terminal because thread pools cannot restart; it is only for shutdown or the device-lost path.
+- `SceneMaterialTable` must match the texture-array layer order; the CPU `GrassPlacement`/`LandBrush` shader twins live in [utils/API.md](../utils/API.md).
+- `Scene`, `LocalScene`, `RemoteScene` and `SceneMaterialTable` are Vulkan-free and shared with the headless server and the offline Blender exporter; `SceneManager`, `SceneTab`, `SceneType`, `SceneMaterialController` and `SceneDebugOverlayController` are app-only and excluded from `bin/server`.
+- The tiled workspace and its per-pane rendering are described in [docs/scene-windows.md](../docs/scene-windows.md); layer/impostor types and the shared catalogues are in [utils/API.md](../utils/API.md).

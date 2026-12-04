@@ -3,7 +3,7 @@
 #include "Widget.hpp"
 #include "components/FilePicker.hpp"
 #include "../math/BrushMode.hpp"
-#include "../utils/Scene.hpp"
+#include "../scenes/Scene.hpp"
 #include <glm/glm.hpp>
 #include <vector>
 #include <functional>

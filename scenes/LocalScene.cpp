@@ -1,6 +1,6 @@
 #include "LocalScene.hpp"
-#include "OctreeRaymarchTable.hpp"
-#include "TreeBiomeCatalog.hpp"
+#include "../utils/OctreeRaymarchTable.hpp"
+#include "../utils/TreeBiomeCatalog.hpp"
 #include "../space/OctreeFile.hpp"
 #include "../space/OctreeNode.hpp"
 #include "../space/OctreeAllocator.hpp"

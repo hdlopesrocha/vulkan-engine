@@ -3,7 +3,7 @@
 #include <cstdint>
 
 #include "LodMesh.hpp"
-#include "../utils/Scene.hpp"
+#include "../scenes/Scene.hpp"
 
 // One queued chunk publish. Originally nested in SceneRenderer; kept as a
 // standalone record so publishers and streaming targets can name it without

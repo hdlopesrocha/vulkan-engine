@@ -6,7 +6,7 @@
 #include "../../../math/geometry/Vertex.hpp"
 #include "../debug/DebugCubeRenderer.hpp"
 #include "../../resources/VertexBufferObject.hpp"
-#include "../../../utils/Scene.hpp" // for NodeID
+#include "../../../scenes/Scene.hpp" // for NodeID
 #include "../../../weather/WindSettings.hpp"
 #include "../../ubo/WindParamsUBO.hpp"
 #include "../../ubo/WindField.hpp"
