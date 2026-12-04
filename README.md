@@ -115,7 +115,7 @@ top-level API index are in [API.md](API.md).
 | Vegetation and impostors | [vulkan/renderer/vegetation/README.md](vulkan/renderer/vegetation/README.md) |
 | GLSL sources and shared includes | [shaders/README.md](shaders/README.md) |
 | Octree, tessellation, LOD, threading | [space/README.md](space/README.md) |
-| SDF primitives, operations and effects | [sdf/README.md](sdf/README.md) |
+| SDF primitives, operations, effects and painters | [sdf/README.md](sdf/README.md), [painters/README.md](painters/README.md) |
 | GPU services (mixer, video, audio, physics) | [services/README.md](services/README.md) |
 | Application controllers and profiling | [app/README.md](app/README.md) |
 | Scene tabs, loaders and document model | [scenes/README.md](scenes/README.md), [utils/README.md](utils/README.md) |

@@ -7,8 +7,8 @@
 #include "../sdf/primitives/BoxDistanceFunction.hpp"
 #include "../sdf/primitives/SphereDistanceFunction.hpp"
 #include "../sdf/operations/AddSignedDistanceOperation.hpp"
-#include "../brushPainters/SimpleBrush.hpp"
-#include "../textureCoordPainters/TriplanarMappingPainter.hpp"
+#include "../painters/brush/SimpleBrush.hpp"
+#include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
 #include "../types/SecondarySdfPattern.hpp"
 
 // Focused visual acceptance scene for smooth secondary-SDF blending. Five

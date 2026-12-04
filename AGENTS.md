@@ -65,8 +65,7 @@ Two entry points: `MyApp.cpp` (class `MyApp` extends `VulkanApp`) and `server.cp
 - `heightmaps/` — satellite elevation rasters for real-world scenes (`lisbon/lisbon_30m.png`), decoded by `math/RasterHeightFunction`; staged to `bin/heightmaps/`; see `heightmaps/README.md`
 - `widgets/` — ImGui debug/editor UI (compiled only with `-DUSE_IMGUI`, i.e. release builds)
 - `tree/` — AttractorField, TreeGenerator, TreeHandler (branches + foliage SDFs), TreePresets (paper archetypes), TreeParameters (crown/taper/foliage)
-- `brushPainters/` — brush painter classes (LandBrush, SimpleBrush, NormalBrush, SvgBrush)
-- `textureCoordPainters/` — TextureCoordPainter implementations (Triplanar, ProjectionX/Y/Z, Angular)
+- `painters/` — node-attribute painters: `brush/` holds the material painters (LandBrush, SimpleBrush, NormalBrush, SvgBrush); `textureCoordinates/` holds the TextureCoordPainter implementations (Triplanar, ProjectionX/Y/Z, Angular)
 - `scenes/` — all scene code: the Vulkan-free `Scene`/`LocalScene`/`RemoteScene` documents, loader contract and concrete loaders (Main, Open World, Lisbon, Test, Music, pattern/blend/displacement), application-side `SceneManager`/`SceneTab`/`SceneType`, scene material table, Main's infinite-terrain listener and the shared test-object catalogue; see `scenes/README.md`
 - `utils/` — Vulkan-free support layer: scene layers/impostors/foliage assets, tree/material catalogues, Blender export, brush/grass helpers, raymarch tables and the file/network helpers those paths need
 

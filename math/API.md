@@ -120,7 +120,7 @@ Paints a node's texture-coordinate technique and UV state; every `Octree::apply`
 
 - `Camera` and `Light` control state only; rendering consumers read the matrices/vectors each frame.
 - `HeightMap` references the `HeightFunction`; the function must outlive the map. `HeightMapDistanceFunction` uses `sampleColumn`/`distance` so the octree can cache one column per `(x, z)`.
-- `BrushPainter` and `TextureCoordPainter` receive `OctreeNode`, not `Vertex`; they must not compute a surface position. `TextureCoordPainter.hpp` also includes the concrete painters in `../textureCoordPainters/`.
+- `BrushPainter` and `TextureCoordPainter` receive `OctreeNode`, not `Vertex`; they must not compute a surface position. `TextureCoordPainter.hpp` also includes the concrete painters in `../painters/textureCoordinates/`.
 - `TextureType` values and the brush sentinels are wire/ABI constants shared with GLSL; change both sides together.
 - `WindFieldCpu` must reproduce the shared GPU wind field exactly (`shaders/includes/noise/Perlin.glsl`, `shaders/includes/weather/WindField.glsl`).
 - Geometry types and transforms are documented in [geometry/API.md](geometry/API.md); the consumer contracts are in [../sdf/core/API.md](../sdf/core/API.md) and [../space/API.md](../space/API.md).

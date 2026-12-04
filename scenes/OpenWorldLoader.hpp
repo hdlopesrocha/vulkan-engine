@@ -15,9 +15,9 @@
 #include "../sdf/operations/IntersectedDistanceFunction.hpp"
 
 // Shared brushes / texture projection used by the procedural loaders.
-#include "../brushPainters/LandBrush.hpp"
-#include "../brushPainters/NormalBrush.hpp"
-#include "../textureCoordPainters/TriplanarMappingPainter.hpp"
+#include "../painters/brush/LandBrush.hpp"
+#include "../painters/brush/NormalBrush.hpp"
+#include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
 
 // Open World scene loader.
 //

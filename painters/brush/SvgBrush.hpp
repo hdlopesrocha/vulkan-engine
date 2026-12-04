@@ -2,7 +2,7 @@
 
 #include <glm/glm.hpp>
 
-#include "../math/BrushPainter.hpp"
+#include "../../math/BrushPainter.hpp"
 
 // Per-vertex painter for the SVG brush: the world position is mapped into the
 // SVG's normalized profile space with the same transform the SDF uses

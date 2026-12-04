@@ -6,13 +6,13 @@
 
 #include <glm/glm.hpp>
 
-#include "../brushPainters/LandBrush.hpp"
+#include "../painters/brush/LandBrush.hpp"
 #include "../events/CameraMovedEvent.hpp"
 #include "../math/geometry/Ray.hpp"
 #include "../sdf/operations/AddSignedDistanceOperation.hpp"
 #include "../sdf/operations/IntersectedDistanceFunction.hpp"
 #include "../sdf/primitives/SphereDistanceFunction.hpp"
-#include "../textureCoordPainters/TriplanarMappingPainter.hpp"
+#include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
 #include "../types/Settings.hpp"
 
 namespace {

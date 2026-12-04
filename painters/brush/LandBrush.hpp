@@ -1,5 +1,5 @@
 #pragma once
-#include "../math/BrushPainter.hpp"
+#include "../../math/BrushPainter.hpp"
 
 // Terrain material classifier (height + slope + Perlin biome -> material
 // index).

@@ -11,9 +11,9 @@
 #include "../sdf/operations/AddSignedDistanceOperation.hpp"
 #include "../sdf/operations/IntersectedDistanceFunction.hpp"
 
-#include "../brushPainters/LandBrush.hpp"
-#include "../brushPainters/NormalBrush.hpp"
-#include "../textureCoordPainters/TriplanarMappingPainter.hpp"
+#include "../painters/brush/LandBrush.hpp"
+#include "../painters/brush/NormalBrush.hpp"
+#include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
 
 // Lisbon scene: a real, satellite-derived elevation raster around the city.
 //

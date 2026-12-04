@@ -1,4 +1,4 @@
-# `brushPainters/`
+# `painters/brush/`
 
 Material painters passed to `Octree::apply`. A painter chooses the material
 index and HSV tint stored on each octree node; it never computes a surface

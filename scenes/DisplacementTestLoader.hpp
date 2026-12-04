@@ -7,8 +7,8 @@
 #include "../sdf/primitives/BoxDistanceFunction.hpp"
 #include "../sdf/primitives/SphereDistanceFunction.hpp"
 #include "../sdf/operations/AddSignedDistanceOperation.hpp"
-#include "../brushPainters/SimpleBrush.hpp"
-#include "../textureCoordPainters/TriplanarMappingPainter.hpp"
+#include "../painters/brush/SimpleBrush.hpp"
+#include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
 
 // Minimal deterministic scene for the true-displacement tests/benchmarks:
 // a flat slab plus a sphere, both on mapping-enabled material 7. It avoids the

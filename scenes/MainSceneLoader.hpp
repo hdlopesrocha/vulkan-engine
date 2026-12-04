@@ -35,8 +35,8 @@
 #include "../sdf/operations/DeleteSignedDistanceOperation.hpp"
 #include "../sdf/operations/PaintSignedDistanceOperation.hpp"
 #include "../sdf/operations/IntersectedDistanceFunction.hpp"
-#include "../brushPainters/LandBrush.hpp"
-#include "../brushPainters/NormalBrush.hpp"
+#include "../painters/brush/LandBrush.hpp"
+#include "../painters/brush/NormalBrush.hpp"
 
 class Settings;
 

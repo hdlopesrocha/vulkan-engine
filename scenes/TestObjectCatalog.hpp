@@ -59,13 +59,13 @@
 #include "../tree/TreePresets.hpp"
 #include "../utils/TreeShapeCatalog.hpp"
 
-#include "../brushPainters/SimpleBrush.hpp"
-#include "../brushPainters/SvgBrush.hpp"
-#include "../textureCoordPainters/TriplanarMappingPainter.hpp"
-#include "../textureCoordPainters/ProjectionXMappingPainter.hpp"
-#include "../textureCoordPainters/ProjectionYMappingPainter.hpp"
-#include "../textureCoordPainters/ProjectionZMappingPainter.hpp"
-#include "../textureCoordPainters/AngularMappingPainter.hpp"
+#include "../painters/brush/SimpleBrush.hpp"
+#include "../painters/brush/SvgBrush.hpp"
+#include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
+#include "../painters/textureCoordinates/ProjectionXMappingPainter.hpp"
+#include "../painters/textureCoordinates/ProjectionYMappingPainter.hpp"
+#include "../painters/textureCoordinates/ProjectionZMappingPainter.hpp"
+#include "../painters/textureCoordinates/AngularMappingPainter.hpp"
 
 // Catalogue of procedural test objects shared by MainSceneLoader (full
 // catalogue grid) and TestSceneLoader (one selected shape at the origin).

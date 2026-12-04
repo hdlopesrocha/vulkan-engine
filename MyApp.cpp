@@ -49,7 +49,7 @@
 #include "utils/LandBrush.hpp"
 #include "sdf/core/SDF.hpp"
 #include "math/geometry/BoundingCube.hpp"
-#include "brushPainters/SvgBrush.hpp"
+#include "painters/brush/SvgBrush.hpp"
 #include "sdf/primitives/SvgPolygonDistanceFunction.hpp"
 #include "sdf/primitives/SvgShape.hpp"
 #include "utils/BlenderExport.hpp"

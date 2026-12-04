@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../math/TextureCoordPainter.hpp"
+#include "../../math/TextureCoordPainter.hpp"
 
 // Weighted X/Y/Z world-position projections computed on the GPU; data carries
 // the (scaleU, scaleV) applied to the projection.

@@ -1,4 +1,4 @@
-# `textureCoordPainters/`
+# `painters/textureCoordinates/`
 
 Texture-coordinate painters passed to `Octree::apply`. Each painter writes a
 `TextureType` and a `glm::vec2` of mapping data onto the octree node; the

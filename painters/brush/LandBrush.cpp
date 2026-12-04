@@ -1,6 +1,6 @@
 #include "LandBrush.hpp"
 
-#include "../math/BrushMode.hpp"
+#include "../../math/BrushMode.hpp"
 
 int LandBrush::paint(const OctreeNode& o) const {
     (void)o;

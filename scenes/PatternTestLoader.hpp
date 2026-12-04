@@ -7,8 +7,8 @@
 #include "../sdf/primitives/BoxDistanceFunction.hpp"
 #include "../sdf/primitives/TaperedCapsuleDistanceFunction.hpp"
 #include "../sdf/operations/AddSignedDistanceOperation.hpp"
-#include "../brushPainters/SimpleBrush.hpp"
-#include "../textureCoordPainters/TriplanarMappingPainter.hpp"
+#include "../painters/brush/SimpleBrush.hpp"
+#include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
 #include "../types/SecondarySdfPattern.hpp"
 
 // Focused deterministic scene for secondary-SDF displacement: a neutral slab

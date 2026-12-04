@@ -1,14 +1,12 @@
 #pragma once
-#include "../math/BrushPainter.hpp"
-#include "../math/BrushMode.hpp"
+#include "../../math/BrushPainter.hpp"
 
-class NormalBrush : public BrushPainter {
+class SimpleBrush : public BrushPainter {
 	int brush;
 	glm::vec3 hsv;
 
 	public: 
-	NormalBrush(int brush_, glm::vec3 hsv_);
+	SimpleBrush(int brush_, glm::vec3 hsv_ = glm::vec3(0.0f, 0.5f, 0.5f));
 	int paint(const OctreeNode &o) const override;
 	glm::vec3 paintHSV(const OctreeNode &o) const override;
 };
-

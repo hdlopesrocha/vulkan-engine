@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../math/TextureCoordPainter.hpp"
+#include "../../math/TextureCoordPainter.hpp"
 
 // Spherical coordinates around the material's mapping origin (GPU); tiling
 // comes from mappingOrigin.w, so data carries (0, 0).

@@ -1,10 +1,10 @@
-# `brushPainters/` API
+# `painters/brush/` API
 
 Material painters passed to `Octree::apply`: each one chooses the material index and HSV tint stored on every painted octree node.
 
 ## Classes
 
-All painters inherit `BrushPainter` from `math/BrushPainter.hpp`; see [math/API.md](../math/API.md).
+All painters inherit `BrushPainter` from `math/BrushPainter.hpp`; see [math/API.md](../../math/API.md).
 
 ### `SimpleBrush` (`SimpleBrush.hpp`)
 
@@ -36,8 +36,8 @@ Per-vertex painter for SVG-extruded chunks: uses the brush's material index and 
 
 ## Contracts
 
-- Sentinels are defined in `math/BrushMode.hpp` (see [math/API.md](../math/API.md)): `DISCARD_BRUSH_INDEX` (-1), `NORMAL_BRUSH_INDEX` (254) and `LAND_BRUSH_INDEX` (255). They are resolved in `OctreeTriangles.comp` / `LandBrush.glsl`, not on the CPU.
+- Sentinels are defined in `math/BrushMode.hpp` (see [math/API.md](../../math/API.md)): `DISCARD_BRUSH_INDEX` (-1), `NORMAL_BRUSH_INDEX` (254) and `LAND_BRUSH_INDEX` (255). They are resolved in `OctreeTriangles.comp` / `LandBrush.glsl`, not on the CPU.
 - Painters never compute a surface position, so they can run from the threaded octree build.
 - Engine HSV uses `(0, 0.5, 0.5)` as neutral; the solid shader doubles saturation and value.
 - `paintHSV` has a neutral default in the `BrushPainter` base class; override it only when the material carries a tint.
-- See [../textureCoordPainters/API.md](../textureCoordPainters/API.md) for the mapping painter counterpart.
+- See [../textureCoordinates/API.md](../textureCoordinates/API.md) for the mapping painter counterpart.
