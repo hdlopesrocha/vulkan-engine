@@ -34,7 +34,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `*.aux`, `*.log`, `*.out`, `*.toc` | LaTeX intermediates from local report builds; ignored. |
 | `pass_dependency_chart.svg` | Chart of per-frame render pass parallelism and dependencies. |
 | `parts/` | Chapter sources included by `gpu_octree_meshing.tex` (see `parts/README.md`). |
-| `renderdoc/` | RenderDoc capture analysis, measured data and figures (see `renderdoc/README.md`). |
+| `renderdoc/` | RenderDoc capture analysis and the current Main scene loader/rendering performance audit, with measured data and figures (see `renderdoc/README.md`). |
 
 ## Notes
 
