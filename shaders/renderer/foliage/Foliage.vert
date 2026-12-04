@@ -13,7 +13,7 @@ layout(location = 1) in vec2 inTexCoord;
 layout(location = 2) in vec4 inCenterSize;     // xyz = world center, w = size
 layout(location = 3) in vec4 inAxisXStiffness; // xyz = card right, w = stiffness
 layout(location = 4) in vec4 inAxisYPhase;     // xyz = card up, w = wind phase
-layout(location = 5) in vec4 inAxisZCell;      // xyz = card normal, w = atlas cell
+layout(location = 5) in vec4 inAxisZCell;      // xyz = normal, w = cell + rank
 layout(location = 6) in vec4 inTintFade;       // rgb = tint, a = fade
 
 layout(location = 0) out vec2 outUV;
@@ -28,22 +28,74 @@ layout(std140, set = 0, binding = 0) uniform SolidParamsBlock {
     UniformObject ubo;
 };
 
+// FoliageInstance::atlasCell packing, mirrored from
+// foliage/FoliageLeafType.hpp: low three bits = atlas array layer, bits 3..6 =
+// the card's deterministic 0..15 rank inside its cluster (per-card LOD).
+#define FOLIAGE_CARD_CELL_MASK 0x7
+#define FOLIAGE_CARD_RANK_SHIFT 3
+#define FOLIAGE_CARD_RANK_COUNT 16
+
+int foliageCardCell(int packed) {
+    return packed & FOLIAGE_CARD_CELL_MASK;
+}
+
+int foliageCardRank(int packed) {
+    return (packed >> FOLIAGE_CARD_RANK_SHIFT) &
+           (FOLIAGE_CARD_RANK_COUNT - 1);
+}
+
+// Per-card LOD (N3). Every card carries a deterministic 0..15 rank inside its
+// cluster. The rank is the builder's scatter order, so dropping the highest
+// ranks thins the cluster evenly over its ellipsoid. A card keeps all 16 ranks
+// while it covers at least ~1% of the viewport height (about 11 px at 1080p),
+// then drops to 8 and finally 4 ranks. |viewProjection[1][1]| is
+// 1/tan(fovY/2), so the metric is resolution independent.
+const float kFoliageLodMidScreen = 0.010;
+const float kFoliageLodFarScreen = 0.003;
+const int kFoliageLodMidRank = 8;
+const int kFoliageLodFarRank = 4;
+
+// Every cull path emits a quad outside the clip volume (z = 2 > w), so the
+// card is dropped between the vertex and rasterisation stages.
+void foliageCulledVertex(vec3 center) {
+    outUV = vec2(0.0);
+    outWorldPos = center;
+    outTangent = vec3(1.0, 0.0, 0.0);
+    outBitangent = vec3(0.0, 1.0, 0.0);
+    outNormal = vec3(0.0, 0.0, 1.0);
+    outTint = vec3(0.0);
+    outCell = 0u;
+    gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+}
+
 void main() {
     const vec3 center = inCenterSize.xyz;
     const float cullDistance = pc.flutter.w;
     const float cameraDistance = distance(center, ubo.viewPosition);
 
+    // atlasCell packs the array layer in the low three bits and the
+    // per-cluster card rank above it (see foliage/FoliageLeafType.hpp).
+    const int packedCell = int(inAxisZCell.w + 0.5);
+    const int atlasCell = foliageClampCell(foliageCardCell(packedCell));
+    const int cardRank = foliageCardRank(packedCell);
+
     float size = inCenterSize.w * clamp(inTintFade.a, 0.0, 1.0);
     if (size <= 1e-5 ||
         (cullDistance > 0.0 && cameraDistance >= cullDistance)) {
-        outUV = vec2(0.0);
-        outWorldPos = center;
-        outTangent = vec3(1.0, 0.0, 0.0);
-        outBitangent = vec3(0.0, 1.0, 0.0);
-        outNormal = vec3(0.0, 0.0, 1.0);
-        outTint = vec3(0.0);
-        outCell = 0u;
-        gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+        foliageCulledVertex(center);
+        return;
+    }
+
+    // Evaluate the LOD from the pre-fade card size so the rank limit stays
+    // stable while the cull-range fade shrinks the card at the very edge.
+    const float projectedHeight =
+        0.5 * size * abs(ubo.viewProjection[1][1]) / max(cameraDistance, 1e-3);
+    const int rankLimit =
+        projectedHeight < kFoliageLodFarScreen ? kFoliageLodFarRank :
+        projectedHeight < kFoliageLodMidScreen ? kFoliageLodMidRank :
+                                                 FOLIAGE_CARD_RANK_COUNT;
+    if (cardRank >= rankLimit) {
+        foliageCulledVertex(center);
         return;
     }
 
@@ -53,14 +105,7 @@ void main() {
         const float fadeRange = max(cullDistance * 0.08, 1.0);
         size *= clamp((cullDistance - cameraDistance) / fadeRange, 0.0, 1.0);
         if (size <= 1e-5) {
-            outUV = vec2(0.0);
-            outWorldPos = center;
-            outTangent = vec3(1.0, 0.0, 0.0);
-            outBitangent = vec3(0.0, 1.0, 0.0);
-            outNormal = vec3(0.0, 0.0, 1.0);
-            outTint = vec3(0.0);
-            outCell = 0u;
-            gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+            foliageCulledVertex(center);
             return;
         }
     }
@@ -97,6 +142,6 @@ void main() {
     outBitangent = axisY;
     outNormal = axisZ;
     outTint = max(inTintFade.rgb, vec3(0.0));
-    outCell = uint(foliageClampCell(int(inAxisZCell.w + 0.5)));
+    outCell = uint(atlasCell);
     gl_Position = ubo.viewProjection * vec4(worldPosition, 1.0);
 }

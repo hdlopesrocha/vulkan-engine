@@ -22,7 +22,7 @@ Deterministic CPU builder around `tree::TreeHandler`.
 | `LeafType` | `FoliageLeafType.hpp` | `CorkBroadleaf = 0`, `CorkBroadleafVariant`, `Eucalyptus`, `EucalyptusVariant`, `PineCompound`, `PineCompoundVariant`, `Count = 6` | Atlas cell / array layer; each cell holds a deterministic ten-leaf spray around a short stem. |
 | `TreeFamily` | `FoliageTreeFamily.hpp` | `CorkOak = 0`, `Eucalyptus`, `Pine`, `Count = 3` | Selects a leaf pair. |
 | `FoliageSettings` | `FoliageSettings.hpp` | `bool enabled = true`; builder `float density = 1.0f`, `size = 0.55f`, `sizeJitter = 0.45f`, `int cardsPerCluster = 16`, `int leafTypeOverride = -1`, `std::uint32_t seed = 7u`; wind `float windStrength = 1.0f`, `flutterAmplitude = 0.22f`, `flutterFrequency = 3.2f`, `branchSway = 0.18f`, `cullDistance = 2500.0f`, `alphaCutoff = 0.35f`; `glm::vec3 tint{1.0f}` | `operator==` is defaulted. `density` thins whole clusters; `cardsPerCluster <= 0` disables cards; `windStrength` multiplies `update()`'s ambient strength. |
-| `FoliageInstance` | `FoliageInstance.hpp` | `glm::vec3 center`; `float size`; `glm::vec3 axisX`; `float stiffness`; `glm::vec3 axisY`; `float windPhase`; `glm::vec3 axisZ`; `float fade`; `glm::vec3 tint`; `int atlasCell` | 80 bytes, 16-byte grouped; axes unit length; `stiffness` 1 = rigid, ~0.1 = crown tip. |
+| `FoliageInstance` | `FoliageInstance.hpp` | `glm::vec3 center`; `float size`; `glm::vec3 axisX`; `float stiffness`; `glm::vec3 axisY`; `float windPhase`; `glm::vec3 axisZ`; `float fade`; `glm::vec3 tint`; `int atlasCell` (packed cell + rank) | 80 bytes, 16-byte grouped; axes unit length; `stiffness` 1 = rigid, ~0.1 = crown tip; `atlasCell` uses `packCardCellAndRank()`, never a bare cell index. |
 | `FoliageTreeInstance` | `FoliageTreeInstance.hpp` | `const tree::TreeHandler* tree`; `Transformation transform`; `TreeFamily family`; `int leafTypeOverride = -1`; `std::uint32_t seed = 0u`; `glm::vec3 tint{1.0f}` | `seed = 0` lets `buildAll` derive a deterministic spot seed. |
 
 ## Constants
@@ -31,11 +31,18 @@ Deterministic CPU builder around `tree::TreeHandler`.
 `kAtlasRows = 2`, `kAtlasCellSize = 512`, `kAtlasWidth = 2048`,
 `kAtlasHeight = 1024`.
 
+Card-rank packing (also mirrored in `shaders/renderer/foliage/Foliage.vert`):
+`kCardCellBits = 3`, `kCardRankBits = 4`, `kCardCellMask = 0x7`,
+`kCardRankShift = 3`, `kCardRankCount = 16`, `kCardRankMask = 0xF`.
+
 ## Free functions
 
 - `const char* leafTypeName(LeafType type)` — editor label.
 - `bool isValidLeafType(int cell)` — true for 0..5.
 - `LeafType leafTypeFromCell(int cell)` — clamps invalid cells to `CorkBroadleaf`.
+- `int packCardCellAndRank(int cell, int rank)` — packs a 0..5 atlas cell in the low three bits and a 0..15 per-cluster card rank above it.
+- `int cardCellFromPacked(int packed)` — extracts the atlas cell from `FoliageInstance::atlasCell`.
+- `int cardRankFromPacked(int packed)` — extracts the 0..15 per-cluster card rank.
 - `const char* treeFamilyName(TreeFamily family)` — editor label.
 - `bool isValidTreeFamily(int family)` — true for 0..2.
 - `LeafType leafTypeForFamily(TreeFamily family, std::uint32_t variantSeed = 0u)` — base/variant pair chosen by the low bit.
@@ -47,6 +54,7 @@ Deterministic CPU builder around `tree::TreeHandler`.
 - `FoliageTreeInstance::tree` is borrowed and must outlive the `buildAll()` call; the builder never owns or regenerates trees.
 - The model transform uses the engine convention `world = translate + quaternion * (scale * local)`.
 - Cluster axes are re-orthonormalized after the model transform; non-uniform model scales change the card extents but keep the card square.
-- `atlasCell` is always 0..5. `fade` is 1 from the builder and is available to loaders for LOD cross-fades.
+- `atlasCell` is the packed cell + rank, never a bare cell index: the low three bits are always a valid 0..5 cell and bits 3..6 a 0..15 rank. `fade` is 1 from the builder and is available to loaders for LOD cross-fades.
+- The rank is deterministic for a given `(tree, transform, family, settings, seed)` and is emitted in scatter order, so it is uniformly distributed over the cluster ellipsoid.
 - The static `buildTree()` / `appendTree()` functions are re-entrant; `buildAll()` mutates the owning object and must not be called concurrently on the same instance.
 - See [README.md](README.md), [../tree/API.md](../tree/API.md) and [../vulkan/renderer/foliage/API.md](../vulkan/renderer/foliage/API.md).

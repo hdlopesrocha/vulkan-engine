@@ -14,7 +14,7 @@ Vulkan-free and can be tested on the build thread.
 | `FoliageLeafType.hpp` | Atlas cell enum, names and grid constants (4x2 cells of 512 px; cells 0-5 populated). |
 | `FoliageTreeFamily.hpp` | Cork oak / eucalyptus / pine family enum, family-to-cell mapping and default family tint. |
 | `FoliageSettings.hpp` | Shared builder + renderer settings: density, size/jitter, cards per cluster, leaf override, wind, cull distance, tint. |
-| `FoliageInstance.hpp` | 80-byte world-space leaf-card POD (center, size, axes, stiffness, phase, tint, atlas cell). |
+| `FoliageInstance.hpp` | 80-byte world-space leaf-card POD (center, size, axes, stiffness, phase, tint, packed atlas cell + card rank). |
 | `FoliageTreeInstance.hpp` | One generated tree placed in the world (handler, transform, family, seed, tint). |
 | `FoliageSystem.hpp`, `.cpp` | Deterministic card scatter around clusters, orientation, height-based stiffness and the multi-spot `buildAll()` path. |
 
@@ -46,6 +46,11 @@ their mip chains cannot bleed into a neighbouring spray.
 - The seed is deterministic: the same tree, transform, settings and seed produce
   the same cards in the same order. `density` thins whole clusters; each
   populated cluster emits `cardsPerCluster` cards.
+- Each card receives a 0..15 rank inside its cluster, packed above the atlas
+  cell in `FoliageInstance::atlasCell` (low three bits stay the cell). The rank
+  is the scatter order, so the vertex-shader LOD thins a distant cluster evenly.
+  Use the `packCardCellAndRank()` / `cardCellFromPacked()` /
+  `cardRankFromPacked()` helpers instead of reading the field.
 - Family selects a base/variant atlas pair. `leafTypeOverride >= 0` pins one
   exact cell, both in `FoliageSettings` and per tree.
 - Cards take their albedo from the atlas. `cluster.tint` only modulates card

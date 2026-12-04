@@ -12,6 +12,12 @@
 // normal. stiffness is 1 at the trunk and approaches 0.1 near the crown tips;
 // the vertex shader moves low-stiffness cards more. fade is a per-instance
 // opacity/size scale (1 = fully visible).
+//
+// atlasCell is not a bare cell index: the low three bits are the atlas array
+// layer (0..5) and the bits above them carry the card's deterministic 0..15
+// rank inside its cluster, used by the vertex-shader card LOD. Use the helpers
+// in FoliageLeafType.hpp (packCardCellAndRank / cardCellFromPacked /
+// cardRankFromPacked) instead of reading the field directly.
 namespace foliage {
 
 struct FoliageInstance {

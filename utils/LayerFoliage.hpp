@@ -20,6 +20,12 @@ class TreeHandler;
 // cards from a new FoliageSettings without restamping the SDF tree. transforms
 // are the exact world transforms used by the SDF tree and the impostor bake,
 // so cards, branches and billboards line up.
+//
+// instances is the flat card vector the stamp workers build from exactly these
+// transforms and the loader's FoliageSettings snapshot. When the asset is
+// current and the editor settings are clean MyApp publishes it verbatim
+// instead of walking the trees again on the render thread; a layer that only
+// carries transforms (TestSceneLoader) is rebuilt from tree as a fallback.
 struct LayerFoliage {
     std::shared_ptr<const tree::TreeHandler> tree;
     std::vector<Transformation> transforms;

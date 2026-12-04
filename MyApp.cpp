@@ -5610,10 +5610,39 @@ void MyApp::refreshTreeFoliageAssets() {
     }
     if (signature == foliageAssetSignature_ && !foliageSettingsDirty_) return;
     foliageAssetSignature_ = signature;
+    // A dirty flag means the editor changed a builder value after the loader
+    // snapshotted the settings, so every worker-built vector is stale and must
+    // be rebuilt from the retained tree. Otherwise the stamp workers already
+    // produced exactly the cards this function would build (same tree,
+    // transform order, family, seed and settings), so reuse them verbatim.
+    const bool rebuildCards = foliageSettingsDirty_;
     foliageSettingsDirty_ = false;
 
     std::vector<foliage::FoliageInstance> instances;
     size_t treeLayers = 0;
+    size_t reusedLayers = 0;
+    size_t rebuiltLayers = 0;
+
+    // Reserve from the reusable vectors plus a builder estimate for the layers
+    // that must be regenerated (dirty settings or transform-only assets).
+    const size_t cardsPerCluster = static_cast<size_t>(
+        std::clamp(settings.foliage.cardsPerCluster, 0, 32));
+    size_t cardEstimate = 0;
+    for (size_t i = 0; i < scene.layerCount(); ++i) {
+        Layer* layer = scene.layerAt(i);
+        if (!layer) continue;
+        const std::shared_ptr<const LayerFoliage> asset = layer->foliage();
+        if (!asset || !asset->tree || asset->transforms.empty()) continue;
+        if (!rebuildCards && !asset->instances.empty()) {
+            cardEstimate += asset->instances.size();
+        } else {
+            cardEstimate += asset->transforms.size() *
+                            asset->tree->generator.foliage.size() *
+                            cardsPerCluster;
+        }
+    }
+    instances.reserve(cardEstimate);
+
     const auto cardBuildStart = std::chrono::steady_clock::now();
     for (size_t i = 0; i < scene.layerCount(); ++i) {
         Layer* layer = scene.layerAt(i);
@@ -5621,6 +5650,15 @@ void MyApp::refreshTreeFoliageAssets() {
         const std::shared_ptr<const LayerFoliage> asset = layer->foliage();
         if (!asset || !asset->tree || asset->transforms.empty()) continue;
         ++treeLayers;
+        // TestSceneLoader supplies transforms without cards; that layer takes
+        // the rebuild path even when the settings are clean.
+        if (!rebuildCards && !asset->instances.empty()) {
+            instances.insert(instances.end(), asset->instances.begin(),
+                             asset->instances.end());
+            ++reusedLayers;
+            continue;
+        }
+        ++rebuiltLayers;
         for (size_t t = 0; t < asset->transforms.size(); ++t) {
             foliage::FoliageSystem::appendTree(
                 instances, *asset->tree, asset->transforms[t], asset->family,
@@ -5648,9 +5686,11 @@ void MyApp::refreshTreeFoliageAssets() {
         std::chrono::steady_clock::now() - uploadStart).count();
     if (!instances.empty()) {
         std::cout << "[foliage] tree cards: " << instances.size()
-                  << " instances across " << treeLayers << " tree layer(s), "
-                  << "build " << cardBuildMs << " ms, drain " << drainMs
-                  << " ms, upload " << uploadMs << " ms" << std::endl;
+                  << " instances across " << treeLayers << " tree layer(s) ("
+                  << reusedLayers << " reused, " << rebuiltLayers
+                  << " rebuilt), build " << cardBuildMs << " ms, drain "
+                  << drainMs << " ms, upload " << uploadMs << " ms"
+                  << std::endl;
     }
 }
 

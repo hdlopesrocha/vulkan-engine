@@ -8,6 +8,10 @@
 // density/size/jitter/cards-per-cluster/leaf type/seed; the renderer uses
 // enabled/alphaCutoff/wind/cull/tint. One value type keeps the editor, the
 // loader and the GPU draw in sync.
+//
+// The per-card LOD (rank 0..15 packed in FoliageInstance::atlasCell) needs no
+// setting: Foliage.vert derives the 16/8/4 rank limits from the card's
+// projected size, and cullDistance remains the only far-range knob.
 namespace foliage {
 
 struct FoliageSettings {

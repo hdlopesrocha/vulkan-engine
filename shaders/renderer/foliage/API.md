@@ -15,7 +15,7 @@ Attributes:
 | 2 | 1 | `vec4` | `centerSize` (xyz center, w size) |
 | 3 | 1 | `vec4` | `axisXStiffness` (xyz card right, w stiffness) |
 | 4 | 1 | `vec4` | `axisYPhase` (xyz card up, w wind phase) |
-| 5 | 1 | `vec4` | `axisZCell` (xyz card normal, w atlas cell) |
+| 5 | 1 | `vec4` | `axisZCell` (xyz card normal, w packed atlas cell + card rank) |
 | 6 | 1 | `vec4` | `tintFade` (rgb tint, a fade) |
 
 Varyings: `vec2 outUV`, `vec3 outWorldPos`, `vec3 outTangent`, `vec3
@@ -25,6 +25,36 @@ Behaviour: cards beyond `render.cullDistance` (or with zero size/fade) become
 degenerate (`gl_Position = vec4(0, 0, 2, 1)`); the last 8% of the cull range
 shrinks the card. Wind combines `foliageSwayOffset()` and
 `foliageFlutterOffset()` from [`../../includes/foliage/Wind.glsl`](../../includes/foliage/Wind.glsl).
+
+### Per-card LOD
+
+`axisZCell.w` packs the atlas array layer in the low three bits
+(`FOLIAGE_CARD_CELL_MASK`) and a deterministic 0..15 rank inside the card's
+cluster above it (`FOLIAGE_CARD_RANK_SHIFT`, `FOLIAGE_CARD_RANK_COUNT`), matching
+`foliage/FoliageLeafType.hpp`. The macros and the `foliageCardCell()` /
+`foliageCardRank()` extractors are local to `Foliage.vert` because the fragment
+stage only consumes the already-extracted cell. The vertex stage computes the
+card's projected height as
+
+```
+projectedHeight = 0.5 * size * abs(ubo.viewProjection[1][1]) / max(cameraDistance, 1e-3)
+```
+
+which is the fraction of the viewport height the card covers and is independent
+of the render resolution (`|P[1][1]| = 1/tan(fovY/2)`). Rank limits:
+
+| Projected height | Rank limit | Cards kept from 16 |
+|---|---|---|
+| `>= 0.010` (~11 px at 1080p) | 16 | 16 |
+| `>= 0.003` (~3 px at 1080p) | 8 | 8 |
+| `< 0.003` | 4 | 4 |
+
+The rank is the builder's stochastic scatter order, so high ranks are spread
+over the whole cluster ellipsoid; dropping them thins the cluster uniformly and
+the nearest, largest cards keep every rank. The LOD is evaluated from the
+pre-fade card size, before the cull-range size fade, so the rank limit cannot
+flicker while the card shrinks at the far edge. Ranks at or above the limit use
+the same degenerate vertex as the distance cull, so they never rasterise.
 
 ### `Foliage.frag` — fragment
 

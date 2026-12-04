@@ -57,18 +57,32 @@ light into the albedo.
   re-orthonormalised after the model transform, tilted, and given a
   deterministic phase. `stiffness` falls from ~1 at the trunk to ~0.1 at the
   crown.
+- Every card gets a deterministic 0..15 rank inside its cluster, packed above
+  the atlas cell in `FoliageInstance::atlasCell` (low three bits = cell). The
+  rank is the scatter order, so it is spread uniformly over the cluster
+  ellipsoid; the vertex-shader card LOD uses it to drop distant cards without
+  hollowing out one side of a crown. With more than 16 cards per cluster the
+  rank repeats (`card * 16 / cardsPerCluster`); with fewer it still spans 0..15
+  so the same LOD thresholds thin every cluster proportionally.
 - `buildAll()` repeats the per-spot path into one flat vector; the static
   helpers are re-entrant, so scene loaders can build tree layers on parallel
   workers.
-- The same settings/seed produce the same cards in the same order.
+- The same settings/seed produce the same cards in the same order, including
+  the ranks.
 
 `MainSceneLoader` builds one `LayerFoliage` per tree layer, and
 `TestSceneLoader` builds one for the selected Test-scene tree shape. Both retain
 the source `TreeHandler`, the exact world transform used for the SDF stamp and
 the impostor bake, the family and a seed. `Layer::foliage()` exposes it, and
 `SceneLoaderCallback::layerFoliage()` attaches it after the content build.
-`MyApp` rebuilds the flat card vector when the asset or the editor settings
-change, then uploads it through `FoliageRenderer::setInstances()`.
+The stamp workers also fill `LayerFoliage::instances` for the same transforms.
+`MyApp::refreshTreeFoliageAssets` publishes those vectors verbatim when the
+asset is current and the editor settings are clean (the normal content-ready
+path), and only walks the retained trees again when `foliageSettingsDirty_`
+says the loader's settings snapshot is stale or when an asset carries
+transforms without cards (the Test loader). The rebuild stays on the render
+thread but is now the editor-change path only. The flat vector is uploaded
+through `FoliageRenderer::setInstances()`.
 
 ## Rendering
 
@@ -84,6 +98,45 @@ two wind terms:
 - a height/stiffness-based sway around the static branch SDF, and
 - a per-card flutter driven by the live time, wind direction/strength and the
   card phase.
+
+### Per-card LOD
+
+The cards are all uploaded as one 161k-instance draw; the LOD happens in the
+vertex stage so dropped cards never rasterise (no extra compute or indirect
+pipeline). `axisZCell.w` carries the packed cell + rank from
+`foliage/FoliageLeafType.hpp`; the shader extracts both. It computes the card's
+projected height as a fraction of the viewport:
+
+```
+projectedHeight = 0.5 * size * abs(ubo.viewProjection[1][1]) / max(cameraDistance, 1e-3)
+```
+
+`|viewProjection[1][1]|` is `1/tan(fovY/2)`, so the metric is independent of
+render resolution. Rank limits:
+
+| Projected height | Rank limit | Cards kept from 16 |
+|---|---|---|
+| `>= 0.010` (~11 px at 1080p) | 16 | 16 |
+| `>= 0.003` (~3 px at 1080p) | 8 | 8 |
+| `< 0.003` | 4 | 4 |
+
+The nearest and largest cards therefore keep every rank; a cluster in the
+second ring loses the upper half and a far cluster keeps four cards. The LOD
+uses the pre-fade card size (before the cull-range size fade), so the limit
+cannot flicker while the card shrinks at the far edge. Ranks at or above the
+limit take the same degenerate vertex as the cull-distance path. No new user
+setting is needed: the rank and thresholds are derived from the existing card
+size and the projection, and `FoliageSettings::cullDistance` still owns the
+far hand-off to the impostors.
+
+At the cork benchmark camera (the audit's forest view), 34,835 of the 161,664
+cards project large enough to keep all ranks; 41,901 survive at the 8-card
+limit and 10,778 at the 4-card limit, so **74,150 cards (45.9%) are dropped
+before rasterisation**, with the nearest crowns untouched. The 0.010/0.003 pair
+is deliberately conservative: looser pairs such as 0.015/0.005 (56.9% dropped)
+or 0.020/0.006 (61.5%) remove more cards but also thin larger mid-distance
+crowns. The choice only changes fragments, not the uploaded instance buffer,
+the card order or the ranks.
 
 The fragment shader samples the sRGB colour layer, the tangent-space normal
 layer and the packed params layer, applies the shared weather foliage tint and
@@ -109,9 +162,7 @@ procedural-tree impostor atlas owned by `TreeImpostorRenderer`.
 
 The Main scene builds nine tree layers. With the default sixteen cards per
 cluster and the denser foliage clusters, the first load publishes about
-**161,664 card instances** (10,104 clusters × 16) in one instanced draw. The
-CPU card vector is rebuilt only when a layer asset or a builder setting
-changes; `MyApp` drains the frame slots before replacing the buffer.
+**161,664 card instances** (10,104 clusters × 16) in one instanced draw.
 `FoliageSettings::cullDistance` (default 2500 m) shrinks cards at the edge so
 the cutout disappears without a hard alpha pop; `MyApp` caps it at
 `Settings::impostorDistance` so cards hand over to the billboards at the same
@@ -119,19 +170,25 @@ range as the real SDF tree.
 
 A debug Main build measures **21.4–22.8 s** total load and **13.7–14.5 s** for
 the nine forest layers: **8.7–9.2 s** for the 36-view impostor bake phase
-(**8.3 s** with the `VULKAN_BAKE_VIEW_WORKERS=8` diagnostic), **5.2 s** for the
-stamp phase, and about **0.32 s** on the render thread for the flat card
-rebuild. The bake is the dominant new CPU cost; the `MainSceneLoader` split
-keeps it out of the octree stamp pools. The render-thread rebuild is currently
-duplicated work: the stamp phase already fills `LayerFoliage::instances`, but
-`MyApp::refreshTreeFoliageAssets` rebuilds the same cards from the layer trees.
-The performance audit tracks the removal as N1 in `docs/performance.tex`.
+(**8.3 s** with the `VULKAN_BAKE_VIEW_WORKERS=8` diagnostic) and **5.2 s** for
+the stamp phase. The bake is the dominant new CPU cost; the `MainSceneLoader`
+split keeps it out of the octree stamp pools. The content-ready frame no longer
+rebuilds the cards: it concatenates the nine worker-built
+`LayerFoliage::instances` vectors and uploads them. On the debug binary that
+path measures **8–14 ms build** (the concatenate), **0.1–0.2 ms drain** and
+**14–23 ms upload** for 161,664 cards, versus the previous **316 ms** render-
+thread rebuild. The rebuild now only runs when `foliageSettingsDirty_` reports
+an editor change after the loader's settings snapshot, or for the Test loader's
+transform-only asset. `MyApp` still drains the frame slots before replacing the
+buffer; the build/drain/upload timers stay in the `[foliage] tree cards:` log
+line, which also reports how many layers were reused vs rebuilt.
 
 On the GPU the card cost is view-dependent. At the Main benchmark camera the
 whole forest adds about **0.35 ms** per frame; inside the cork grove the cards
-add about **41.3 ms** to the solid pass (227.28 ms frame with cards, 185.98 ms
-with cards disabled, 119.61 ms with no trees). Nine **3072×768** impostor
-albedo atlases cost **108 MiB** of GPU images (plus the CPU copies) and their
-**1536×384** shading atlases add about **20 MiB**
-(`VULKAN_NO_FOLIAGE=1` is a headless draw-only gate for that A/B; it keeps the
-branch SDF and the impostors and disables only the card draw).
+added about **41.3 ms** to the solid pass before the card LOD. The per-card LOD
+above drops the upper ranks as projected size falls, so the second ring draws
+half the cards and the far ring a quarter; the near ring is unchanged. Nine
+**3072×768** impostor albedo atlases cost **108 MiB** of GPU images (plus the
+CPU copies) and their **1536×384** shading atlases add about **20 MiB**.
+`VULKAN_NO_FOLIAGE=1` is a headless draw-only gate for that A/B; it keeps the
+branch SDF and the impostors and disables only the card draw.

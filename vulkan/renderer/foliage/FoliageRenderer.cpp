@@ -531,12 +531,16 @@ bool FoliageRenderer::setInstances(VulkanApp* app,
     gpu.resize(instances.size());
     for (std::size_t i = 0; i < instances.size(); ++i) {
         const foliage::FoliageInstance& source = instances[i];
-        const int cell = std::clamp(source.atlasCell, 0, foliage::kLeafTypeCount - 1);
+        // atlasCell carries the packed cell + 0..15 per-cluster card rank; the
+        // vertex shader extracts both. Keep the packed value intact and only
+        // guard against a negative field. The value is small enough (<= 0x7F)
+        // that the float conversion is exact.
+        const int packedCell = std::max(source.atlasCell, 0);
         GpuInstance& target = gpu[i];
         target.centerSize = glm::vec4(source.center, source.size);
         target.axisXStiffness = glm::vec4(source.axisX, source.stiffness);
         target.axisYPhase = glm::vec4(source.axisY, source.windPhase);
-        target.axisZCell = glm::vec4(source.axisZ, static_cast<float>(cell));
+        target.axisZCell = glm::vec4(source.axisZ, static_cast<float>(packedCell));
         target.tintFade = glm::vec4(source.tint, source.fade);
     }
 

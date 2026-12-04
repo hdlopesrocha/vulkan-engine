@@ -25,6 +25,35 @@ inline constexpr int kAtlasCellSize = 512;
 inline constexpr int kAtlasWidth = kAtlasColumns * kAtlasCellSize;
 inline constexpr int kAtlasHeight = kAtlasRows * kAtlasCellSize;
 
+// FoliageInstance::atlasCell packs the atlas array layer in the low three bits
+// and a deterministic 0..15 card rank inside its cluster in the bits above it.
+// The rank drives the per-card LOD in Foliage.vert: a cluster keeps all ranks
+// while the card projects large, then drops the top half and finally the top
+// three quarters as the projected size shrinks. The builder emits cards in its
+// stochastic scatter order, so rank thinning is uniform over the cluster
+// ellipsoid instead of removing one side. FoliageInstance.hpp and the card
+// vertex shader (shaders/renderer/foliage/Foliage.vert) mirror this packing.
+inline constexpr int kCardCellBits = 3;
+inline constexpr int kCardRankBits = 4;
+inline constexpr int kCardCellMask = (1 << kCardCellBits) - 1; // 0x7
+inline constexpr int kCardRankShift = kCardCellBits;
+inline constexpr int kCardRankCount = 1 << kCardRankBits; // 16
+inline constexpr int kCardRankMask = kCardRankCount - 1; // 0xF
+
+// Packs a valid leaf cell (0..5) plus the card's rank inside its cluster.
+inline int packCardCellAndRank(int cell, int rank) {
+    return (cell & kCardCellMask) |
+           ((rank & kCardRankMask) << kCardRankShift);
+}
+
+inline int cardCellFromPacked(int packed) {
+    return packed & kCardCellMask;
+}
+
+inline int cardRankFromPacked(int packed) {
+    return (packed >> kCardRankShift) & kCardRankMask;
+}
+
 inline const char* leafTypeName(LeafType type) {
     switch (type) {
         case LeafType::CorkBroadleaf:        return "Cork leaf spray (left)";

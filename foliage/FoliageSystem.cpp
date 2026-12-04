@@ -225,6 +225,14 @@ void FoliageSystem::appendTree(std::vector<FoliageInstance>& out,
             const float shade = (0.82f + 0.36f * glm::clamp(cluster.tint, 0.0f, 1.0f)) *
                                 (0.90f + 0.20f * unit(rng));
 
+            // Rank the cards 0..15 inside the cluster. The emission order is
+            // the deterministic scatter order, so the rank is spread evenly
+            // over the ellipsoid and the vertex-shader LOD can drop the upper
+            // ranks without hollowing out one side of the cluster. With more
+            // than 16 cards the rank repeats; with fewer it still spans 0..15
+            // so the same LOD thresholds thin every cluster proportionally.
+            const int cardRank = card * kCardRankCount / cardsPerCluster;
+
             FoliageInstance instance;
             instance.center = cardCenter;
             instance.size = cardSize;
@@ -235,7 +243,7 @@ void FoliageSystem::appendTree(std::vector<FoliageInstance>& out,
             instance.axisZ = normal;
             instance.fade = 1.0f;
             instance.tint = globalTint * shade;
-            instance.atlasCell = leafCell;
+            instance.atlasCell = packCardCellAndRank(leafCell, cardRank);
             out.push_back(instance);
         }
     }

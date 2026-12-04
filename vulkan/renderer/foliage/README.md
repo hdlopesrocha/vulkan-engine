@@ -32,6 +32,11 @@ composited before the post-process pass. Set
 `FoliageSettings::cullDistance` to the same hand-off distance used by
 `TreeImpostorRenderer` so nearby cards and far billboards meet without a gap.
 
+`setInstances()` forwards the packed cell + rank in `axisZCell.w`; the vertex
+shader masks the cell and uses the rank for a per-card LOD (16/8/4 cards by
+projected height). The renderer itself never sorts or filters the buffer, so
+the same settings/seed keep the same card order and ranks.
+
 ## Wind
 
 `update(time, windDirection, windStrength)` stores the frame clock and

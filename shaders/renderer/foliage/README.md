@@ -11,7 +11,7 @@ two-sided leaf.
 
 | File | Stage | Purpose |
 |---|---|---|
-| `Foliage.vert` | Vertex | Expands `[-0.5, 0.5]` quad by `centerSize`, rebuilds the card frame from the instance axes, applies height-based sway + flutter, culls past `cullDistance`, emits tangent basis and atlas cell. |
+| `Foliage.vert` | Vertex | Expands `[-0.5, 0.5]` quad by `centerSize`, rebuilds the card frame from the instance axes, applies height-based sway + flutter, culls past `cullDistance`, applies the per-card rank LOD by projected height, emits tangent basis and atlas cell. |
 | `Foliage.frag` | Fragment | Samples the three array atlases, alpha-cutouts, tangent-space normal mapping, sun + hemisphere ambient + weak back-light/specular, applies the shared weather foliage tint. |
 
 ## Bindings
@@ -24,9 +24,11 @@ two-sided leaf.
 
 ## Notes
 
-- The renderer uploads the six populated atlas cells as array layers, so
-  `axisZCell.w` is both atlas cell and array layer. This is the mip-safety
-  mechanism: clamp-to-edge is per layer and mips cannot bleed between leaves.
+- The renderer uploads the six populated atlas cells as array layers, so the
+  low three bits of `axisZCell.w` are both atlas cell and array layer. This is
+  the mip-safety mechanism: clamp-to-edge is per layer and mips cannot bleed
+  between leaves. The bits above them carry the per-cluster card rank used by
+  the vertex LOD; `Foliage.vert` has the extraction helpers.
 - Card UV is inset by 1.5 texels; the cell border is transparent padding.
 - The alpha cutoff is interpolated down from the authored value to `0.02` at
   high mip LOD (`smoothstep(5, 9, lod)`), so transparent mip averaging cannot
