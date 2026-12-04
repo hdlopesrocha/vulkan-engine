@@ -53,7 +53,9 @@ public:
     // Call after the texture arrays / material tables are rebuilt.
     void refreshSceneBindings(VulkanApp* app);
 
-    void setTable(OctreeRaymarchTable table, uint64_t version);
+    // Share the immutable CPU revision across panes; only the descriptor
+    // set/buffers are per-pane. The table must outlive every uploadTable() call.
+    void setTable(std::shared_ptr<const OctreeRaymarchTable> table, uint64_t version);
     bool hasTable() const { return hasTable_; }
     uint64_t tableVersion() const { return tableVersion_; }
     // Publish the CPU table into the frame slot. Call on the main thread after
@@ -111,7 +113,7 @@ private:
     SceneDescriptorLayout* sceneLayout_ = nullptr;
 
     std::unique_ptr<OctreeRaymarchRenderer> raymarch_;
-    OctreeRaymarchTable table_;
+    std::shared_ptr<const OctreeRaymarchTable> table_;
     uint64_t tableVersion_ = 0;
     bool hasTable_ = false;
 

@@ -350,7 +350,35 @@ public:
     // a debounce when the layered scene changes and uploaded into the current
     // frame slot on revision change.
     OctreeRaymarchTable raymarchTable_;
+    // Worker-side ping-pong table. The render thread never touches this while
+    // a build future is in flight; the completed build is swapped into
+    // raymarchTable_ at the frame boundary, so the old table's capacity is
+    // reused by the next build.
+    OctreeRaymarchTable raymarchBuildTable_;
     uint64_t raymarchTableVersion_ = 0;
+
+    struct VegetationBucket {
+        uint64_t nid = 0;
+        std::vector<glm::vec3> positions;
+        std::vector<glm::vec3> normals;
+        std::vector<int> brushes;
+    };
+    struct RaymarchBuildResult {
+        bool ok = false;
+        uint64_t generation = 0;
+        double buildMs = 0.0;
+        double sampleMs = 0.0;
+        size_t totalSamples = 0;
+        size_t grassPatches = 0;
+        size_t sampledPatches = 0;
+        std::vector<VegetationBucket> buckets;
+    };
+    std::future<RaymarchBuildResult> raymarchBuildFuture_;
+    uint64_t raymarchBuildGeneration_ = 0;
+    std::vector<VegetationBucket> raymarchSamples_;
+    size_t raymarchSampleTotal_ = 0;
+    size_t raymarchGrassPatches_ = 0;
+    size_t raymarchSampledPatches_ = 0;
     // Accumulated cloud wind displacement (world metres): integrated on the
     // host from the shared wind field's ambient fBm velocity so the cloud
     // pattern travels with the wind (SkyUniform::cloudWindDrift).
@@ -599,6 +627,10 @@ public:
         sceneWindowLeaves_;
     std::vector<scene::SceneWindowLayout::SplitHandle> sceneWindowHandles_;
     std::vector<SceneViewRenderer*> frameSceneViews_;
+    // One immutable view of the active raymarch revision shared by every pane.
+    // The main table stays a value; this handle is created once per revision
+    // when panes exist, instead of deep-copying the table per pane.
+    std::shared_ptr<const OctreeRaymarchTable> raymarchTableView_;
     float sceneWorkspaceTop_ = 0.0f;
     uint64_t sceneViewTableVersion_ = 0;
     uint32_t sceneViewTextureVersion_ = 0;
@@ -692,8 +724,10 @@ public:
     ThreadPool asyncThreadPool{1}; // single worker for per-frame back-face pass
 
     ~MyApp() {
-        // Cooperative cancel: the exporter checks this between chunks/layers,
-        // so closing the app cannot hang on a full-scene export.
+        // The table worker captures Scene&; it must finish before the scene is
+        // destroyed. Cooperative cancel: the exporter checks this between
+        // chunks/layers, so closing the app cannot hang on a full-scene export.
+        waitForRaymarchBuild();
         blenderExport_.cancelAndJoin();
     }
 
@@ -1287,6 +1321,7 @@ public:
     // S1: if the window is closed (or a stage throws) while an async boot task
     // is in flight, join it before cleanup() destroys the resources it uses.
     void abortSetup() override {
+        waitForRaymarchBuild();
         if (textureLoadFuture_.valid()) {
             textureLoadCancel_.store(true, std::memory_order_relaxed);
             try { (void)textureLoadFuture_.get(); } catch (const std::exception& e) {
@@ -1755,6 +1790,19 @@ public:
         // only forwards), so the engine core stays agnostic about scene staging.
         sceneQueues = std::make_unique<SceneQueues>();
         sceneQueues->configure(getParallelGraphicsQueues(), getGraphicsQueue());
+        {
+            const VkQueue graphics = getGraphicsQueue();
+            auto status = [graphics](VkQueue q) {
+                return q == graphics ? "aliased" : "dedicated";
+            };
+            std::cout << "[SceneQueues] solid=" << status(sceneQueues->solidQueue)
+                      << " sky=" << status(sceneQueues->skyQueue)
+                      << " sdf=" << status(sceneQueues->sdfQueue)
+                      << " vegetation=" << status(sceneQueues->vegetationQueue)
+                      << " brush=" << status(sceneQueues->brushQueue)
+                      << " bbox=" << status(sceneQueues->bboxQueue)
+                      << std::endl;
+        }
 
         sceneRenderer = new SceneRenderer();
         applyAtmosphereEnvOverrides();
@@ -2391,9 +2439,18 @@ public:
     // raymarchDirty_ where they happen (brush apply, scene load), never from
     // chunk-upload traffic: tessellation does not change octree SDF data.
     void refreshRaymarchTable(float deltaTime);
-    // Places grass tufts directly from the raymarch table surface nodes (the
-    // terrain has no Cartesian mesh). Runs on the main thread after a table
-    // rebuild and replaces the previous vegetation set.
+    // Join an in-flight table/vegetation worker before destroying or clearing
+    // the scene it reads.
+    void waitForRaymarchBuild();
+    // Worker half of the raymarch rebuild: samples grass positions from the
+    // table's surface nodes without touching the renderer or GPU state.
+    static bool buildVegetationSamples(const OctreeRaymarchTable& table,
+                                       std::vector<VegetationBucket>& buckets,
+                                       size_t& totalSamples,
+                                       size_t& grassPatches,
+                                       size_t& sampledPatches);
+    // Main-thread half: clear the old set and enqueue the worker's buckets.
+    // Replaces the previous vegetation set after a table rebuild.
     void generateVegetationFromRaymarchTable();
     // Copies every live Layer::impostor() into the GPU impostor renderer and
     // reveals/hides the hidden tree layer from the nearest instance distance.
@@ -2591,8 +2648,14 @@ public:
         // Phase 3 capture helper: count only post-load frames, then request
         // the normal clean exit so the existing exit-screenshot path saves the
         // final swapchain image.
+        // Headless captures must wait for the asynchronous raymarch table:
+        // counting "content ready" frames before the first revision would
+        // capture an empty scene. Remote/inactive raymarch is immediately ready.
+        const bool raymarchReady =
+            useRemote || !sceneRenderer || !sceneRenderer->octreeRaymarchRenderer ||
+            (raymarchTable_.version != 0 && !raymarchBuildFuture_.valid());
         if (benchExitAfterFrames_ > 0 && sceneContentReady() &&
-            !sceneContentLoading()) {
+            !sceneContentLoading() && raymarchReady) {
             if (++benchReadyFrames_ >= benchExitAfterFrames_) {
                 std::cout << "[Bench] capture frame reached (" << benchExitAfterFrames_
                           << " ready frames); requesting exit" << std::endl;
@@ -2670,17 +2733,9 @@ public:
         if (sceneRenderer)
             sceneRenderer->streamer.update(this);
 
-        // Synchronously complete the initial streaming uploads once so the base
-        // terrain/water chunks are resident on the GPU before the first draw
-        // (otherwise the indirect buffers are empty for the first frame and the
-        // user sees a black screen). Subsequent streaming stays asynchronous.
-        if (sceneRenderer) {
-            static bool sFlushedInitial = false;
-            if (!sFlushedInitial) {
-                sceneRenderer->streamer.uploadManager().flush();
-                sFlushedInitial = true;
-            }
-        }
+        // Streaming uploads stay asynchronous. The raymarch path owns local
+        // terrain and does not need the old blocking initial flush; other
+        // scene content registers its upload semaphores via prepareFrameWaits().
 
         // Drain the vegetation placement queue so chunkBuffers is populated
         // before preRenderPass records read barriers.  Must happen here
@@ -3322,16 +3377,14 @@ public:
                 applyBrushToScene();
             }
             // A brush edit may also arrive from the UI during
-            // renderImGui() (undo/redo). The update()-time table refresh
-            // has already run, so publish the dirtied table again here:
-            // the solid raymarch recorded below then contains this frame's
-            // stroke/undo instead of the previous frame's SDF.
+            // renderImGui() (undo/redo). Start the worker here so the next
+            // update() publishes it; the current frame keeps the previous
+            // revision (one frame of edit latency). The brush preview itself
+            // remains live because it is a separate SDF pass.
             if (raymarchDirty_ && sceneContentReady() &&
                 !sceneContentLoading() &&
                 sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
                 refreshRaymarchTable(0.0f);
-                sceneRenderer->octreeRaymarchRenderer->upload(
-                    getCurrentFrame(), raymarchTable_);
             }
             VkCommandBuffer brushCmd = beginAsyncTask("brush preview", "[MyApp]");
             if (brushCmd == VK_NULL_HANDLE) {
@@ -3556,7 +3609,7 @@ public:
                 // vegetation CB and 14-15/20-23 to the water/SDF CBs; the main
                 // CB resets 16-19.
                 // Slots 0/1: dedicated octree raymarch draw interval.
-                profiler_.resetSlot(solidCmd, frameIdx, 0, 2);
+                profiler_.resetSlot(solidCmd, frameIdx, 0, 4);
                 profiler_.resetSlot(solidCmd, frameIdx, 6, 6);
 
                 // ── Sky offscreen moved to its own queue (asyncSkyFuture) so the
@@ -3642,12 +3695,11 @@ public:
                     // Its own dynamic-rendering scope (three record attachments
                     // + the depth clear) because the record layout transition
                     // needs a pipeline barrier, which is illegal inside a
-                    // rendering instance. Profiler interval 0/1 spans both
-                    // split passes (plus the <1 ms sky draw between the
-                    // scopes) so the CSV's octree column measures the whole
-                    // split, which is what R1 has to be judged on. The start
-                    // mark is skipped when the terrain is disabled: an
-                    // unwritten end query would read back as a bogus interval.
+                    // rendering instance. Interval 0/1 is traversal only;
+                    // interval 2/3 is shading only. The sky draw below is
+                    // outside both. The start mark is skipped when the terrain
+                    // is disabled: an unwritten end query would read back as a
+                    // bogus interval.
                     if (settings.renderSolid)
                         profiler_.markTop(solidCmd, frameIdx, 0);
                     const bool octreeSplit = settings.renderSolid &&
@@ -3655,6 +3707,8 @@ public:
                         this->sceneRenderer->octreeRaymarchRenderer->recordTraversalPass(
                             solidCmd, this, frameIdx, solidW, solidH, solidDepthView,
                             getMainDescriptorSet(), brushParamsSet, settings.debugMode);
+                    if (octreeSplit)
+                        profiler_.markBottom(solidCmd, frameIdx, 1);
 
                     // CLEAR + STORE colour; pass 1 already cleared and wrote the
                     // depth, so the shading scope LOADs it (the single-pass
@@ -3683,15 +3737,19 @@ public:
                         // colour; the single-pass fallback marches and shades
                         // in one draw (march-telemetry debug views only).
                         if (octreeSplit) {
+                            profiler_.markTop(solidCmd, frameIdx, 2);
                             this->sceneRenderer->octreeRaymarchRenderer->drawShading(
                                 solidCmd, this, frameIdx, solidW, solidH,
                                 getMainDescriptorSet(), brushParamsSet);
+                            profiler_.markBottom(solidCmd, frameIdx, 3);
                         } else {
                             this->sceneRenderer->octreeRaymarchRenderer->draw(
                                 solidCmd, this, frameIdx, solidW, solidH,
                                 getMainDescriptorSet(), brushParamsSet);
+                            // Single-pass debug views: traversal + shading are
+                            // one draw, so interval 0/1 owns the whole march.
+                            profiler_.markBottom(solidCmd, frameIdx, 1);
                         }
-                        profiler_.markBottom(solidCmd, frameIdx, 1);
 
                         // Far tree billboards: opaque cutout quads in the same
                         // color+depth scope. The vertex shader culls instances
@@ -4834,6 +4892,9 @@ public:
     }
 
     void clean() override {
+    // Stop the raymarch table/vegetation worker before any scene/resource
+    // teardown: it holds Scene& and reads the octrees.
+    waitForRaymarchBuild();
     // Stop the Blender export worker before any scene/resource teardown: it
     // holds the scene alive through world->scene().
     blenderExport_.cancelAndJoin();
@@ -5217,16 +5278,76 @@ uint64_t MyApp::raymarchLayerSignature() const {
     return h;
 }
 
-void MyApp::refreshRaymarchTable(float deltaTime) {
-    // S2: the table is walked from the octree. Never read it while the content
-    // worker owns the tree; contentReady gates the empty pre-content state.
-    if (sceneContentLoading() ||
-        !sceneContentReady()) {
-        return;
+void MyApp::waitForRaymarchBuild() {
+    if (!raymarchBuildFuture_.valid()) return;
+    try {
+        (void)raymarchBuildFuture_.get();
+    } catch (const std::exception& e) {
+        std::cerr << "[raymarch] build worker failed: " << e.what() << std::endl;
+    } catch (...) {
+        std::cerr << "[raymarch] build worker failed (unknown)" << std::endl;
     }
+}
+
+void MyApp::refreshRaymarchTable(float deltaTime) {
     if (!sceneRenderer || !sceneRenderer->octreeRaymarchRenderer) return;
     OctreeRaymarchRenderer& renderer = *sceneRenderer->octreeRaymarchRenderer;
 
+    // Consume a completed worker build first. The table and grass samples are
+    // produced off the render thread; only the swap, upload and enqueue happen
+    // here. A build that finished for an older generation is discarded.
+    if (raymarchBuildFuture_.valid()) {
+        if (raymarchBuildFuture_.wait_for(std::chrono::seconds(0)) !=
+            std::future_status::ready) {
+            return;
+        }
+        RaymarchBuildResult result;
+        try {
+            result = raymarchBuildFuture_.get();
+        } catch (const std::exception& e) {
+            std::cerr << "[raymarch] build worker failed: " << e.what() << std::endl;
+            return;
+        } catch (...) {
+            std::cerr << "[raymarch] build worker failed (unknown)" << std::endl;
+            return;
+        }
+        if (result.generation == raymarchBuildGeneration_ && !useRemote) {
+            const auto publishStart = std::chrono::steady_clock::now();
+            // Ping-pong: the worker's table becomes current and the old table
+            // becomes the next build target, keeping its vector capacity.
+            std::swap(raymarchTable_, raymarchBuildTable_);
+            raymarchTable_.version = ++raymarchTableVersion_;
+            // Keep the next build target at least as large as the table just
+            // published. The two-table swap then reuses capacity instead of
+            // regrowing 74 MB from the 32k seed on every edit.
+            if (raymarchBuildTable_.nodes.capacity() <
+                raymarchTable_.nodes.size()) {
+                raymarchBuildTable_.nodes.reserve(raymarchTable_.nodes.size());
+            }
+            raymarchTableView_.reset();
+            raymarchSamples_ = std::move(result.buckets);
+            raymarchSampleTotal_ = result.totalSamples;
+            raymarchGrassPatches_ = result.grassPatches;
+            raymarchSampledPatches_ = result.sampledPatches;
+            // Publish into this frame's slot now; the other slots version-check
+            // on their next use (upload() is a no-op when the revision matches).
+            renderer.upload(getCurrentFrame(), raymarchTable_);
+            // Sampling is already done; this only clears the old set and
+            // enqueues the worker's buckets for the render thread.
+            generateVegetationFromRaymarchTable();
+            const double publishMs = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - publishStart).count();
+            std::cout << "[raymarch] published revision " << raymarchTable_.version
+                      << ": " << raymarchTable_.nodes.size() << " nodes, "
+                      << raymarchSampleTotal_ << " samples, build "
+                      << result.buildMs << " ms, samples " << result.sampleMs
+                      << " ms, publish " << publishMs << " ms" << std::endl;
+        }
+    }
+
+    // S2: the table is walked from the octree. Never read it while the content
+    // worker owns the tree; contentReady gates the empty pre-content state.
+    if (sceneContentLoading() || !sceneContentReady()) return;
     // Remote scenes stream chunk records and carry no local octree SDFs, so
     // there is nothing to march. There is no raster terrain fallback.
     if (!world || useRemote) return;
@@ -5237,37 +5358,40 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
         raymarchLayerSignature_ = sig;
         raymarchSignaturePrimed_ = true;
         raymarchDirty_ = true;
-        // The first build after content load must be immediate (no raster
-        // terrain exists to cover the debounce); layer-list changes keep the
-        // short debounce so a rebuild burst coalesces.
+        // The first build after content load starts immediately; layer-list
+        // changes keep the short debounce so a rebuild burst coalesces.
         raymarchDirtyTime_ = firstBuild ? 1.0f : 0.0f;
     }
     if (!raymarchDirty_) return;
-    // Terrain is always ray marched for local scenes; there is no raster
-    // fallback to gate the table behind.
     raymarchDirtyTime_ += std::max(deltaTime, 0.0f);
     if (raymarchDirtyTime_ < 0.4f) return;
+    if (raymarchBuildFuture_.valid()) return; // one build in flight
 
     raymarchDirty_ = false;
     raymarchDirtyTime_ = 0.0f;
-
-    OctreeRaymarchTable rebuilt;
-    world->activeScene().buildRaymarchTable(rebuilt, renderer.maxNodes());
-    // Secondary-SDF patterns (including the animated geometric Voronoi cells)
-    // are evaluated live by the raymarch shader, so only the primary octree
-    // field is baked into the node corners.
-    // Every rebuild gets a new revision, including an empty result, so stale
-    // per-frame slots are overwritten on their next use.
-    rebuilt.version = ++raymarchTableVersion_;
-    raymarchTable_ = std::move(rebuilt);
-
-    // Publish into this frame's slot now; the other slots version-check on
-    // their next use (upload() is a no-op when the revision matches).
-    renderer.upload(getCurrentFrame(), raymarchTable_);
-
-    // Terrain has no GPU mesh, so vegetation is placed straight from the
-    // surface nodes of the table that was just rebuilt.
-    generateVegetationFromRaymarchTable();
+    const uint64_t generation = ++raymarchBuildGeneration_;
+    // The scene outlives the build: reset/tab-switch paths join the future
+    // before touching the tree or destructing the scene.
+    Scene& scene = world->activeScene();
+    const size_t maxNodes = renderer.maxNodes();
+    raymarchBuildTable_.version = 0;
+    raymarchBuildFuture_ = std::async(
+        std::launch::async,
+        [this, &scene, maxNodes, generation]() {
+            RaymarchBuildResult result;
+            result.generation = generation;
+            const auto buildStart = std::chrono::steady_clock::now();
+            result.ok = scene.buildRaymarchTable(raymarchBuildTable_, maxNodes);
+            result.buildMs = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - buildStart).count();
+            const auto sampleStart = std::chrono::steady_clock::now();
+            buildVegetationSamples(raymarchBuildTable_, result.buckets,
+                                   result.totalSamples, result.grassPatches,
+                                   result.sampledPatches);
+            result.sampleMs = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - sampleStart).count();
+            return result;
+        });
 }
 
 bool MyApp::treeFamilyEnabled(treebiome::Family family) const {
@@ -5401,16 +5525,16 @@ void MyApp::updateTreeRealLayer() {
     raymarch.setHiddenRootMask(hiddenMask);
 }
 
-void MyApp::generateVegetationFromRaymarchTable() {
-    if (!sceneRenderer || !sceneRenderer->vegetationRenderer) return;
-    VegetationRenderer* veg = sceneRenderer->vegetationRenderer.get();
-    if (!veg) return;
-
-    const OctreeRaymarchTable& table = raymarchTable_;
-    if (table.nodes.empty() || table.layerRoots.empty()) {
-        veg->clearAllInstances();
-        return;
-    }
+bool MyApp::buildVegetationSamples(const OctreeRaymarchTable& table,
+                                  std::vector<VegetationBucket>& bucketsOut,
+                                  size_t& totalSamples,
+                                  size_t& grassPatches,
+                                  size_t& sampledPatches) {
+    totalSamples = 0;
+    grassPatches = 0;
+    sampledPatches = 0;
+    bucketsOut.clear();
+    if (table.nodes.empty() || table.layerRoots.empty()) return true;
 
     constexpr float kBucketSize = 512.0f;
     constexpr size_t kMaxSamples = 4'000'000;
@@ -5427,10 +5551,6 @@ void MyApp::generateVegetationFromRaymarchTable() {
     };
     std::unordered_map<uint64_t, Bucket> buckets;
     buckets.reserve(1024);
-
-    size_t totalSamples = 0;
-    size_t grassPatches = 0;
-    size_t sampledPatches = 0;
 
     // The table stores each layer's nodes as one contiguous BFS slice, so a
     // layer's root index bounds its slice (the next root starts the next
@@ -5531,18 +5651,49 @@ void MyApp::generateVegetationFromRaymarchTable() {
         }
     }
 
-    // Replace the previous set (layer edits rebuild the table).
-    veg->clearAllInstances();
+    bucketsOut.reserve(buckets.size());
     for (auto& kv : buckets) {
         if (kv.second.positions.empty()) continue;
-        veg->generateForSamples(this, kv.first, kv.second.positions,
-                                kv.second.normals, kv.second.brushes);
+        VegetationBucket bucket;
+        bucket.nid = kv.first;
+        bucket.positions = std::move(kv.second.positions);
+        bucket.normals = std::move(kv.second.normals);
+        bucket.brushes = std::move(kv.second.brushes);
+        bucketsOut.push_back(std::move(bucket));
+    }
+    std::sort(bucketsOut.begin(), bucketsOut.end(),
+              [](const VegetationBucket& a, const VegetationBucket& b) {
+                  return a.nid < b.nid;
+              });
+    return true;
+}
+
+void MyApp::generateVegetationFromRaymarchTable() {
+    if (!sceneRenderer || !sceneRenderer->vegetationRenderer) return;
+    VegetationRenderer* veg = sceneRenderer->vegetationRenderer.get();
+    if (!veg) return;
+
+    if (raymarchTable_.nodes.empty() || raymarchTable_.layerRoots.empty()) {
+        veg->clearAllInstances();
+        raymarchSamples_.clear();
+        raymarchSampleTotal_ = raymarchGrassPatches_ = raymarchSampledPatches_ = 0;
+        return;
     }
 
-    std::cout << "[veg] raymarch placement: samples=" << totalSamples
-              << " chunks=" << buckets.size()
-              << " grassPatches=" << grassPatches
-              << " sampledPatches=" << sampledPatches
+    // Replace the previous set (layer edits rebuild the table). The sampling
+    // itself ran on the worker; this loop only hands the ready buckets to the
+    // vegetation renderer, which queues them for the render thread.
+    veg->clearAllInstances();
+    for (const VegetationBucket& bucket : raymarchSamples_) {
+        if (bucket.positions.empty()) continue;
+        veg->generateForSamples(this, bucket.nid, bucket.positions,
+                                bucket.normals, bucket.brushes);
+    }
+
+    std::cout << "[veg] raymarch placement: samples=" << raymarchSampleTotal_
+              << " chunks=" << raymarchSamples_.size()
+              << " grassPatches=" << raymarchGrassPatches_
+              << " sampledPatches=" << raymarchSampledPatches_
               << " queued=" << veg->pendingChunkCount() << std::endl;
 }
 
@@ -6378,16 +6529,17 @@ void MyApp::action() {
     // Remote mode has no local tessellation pass; restart live dispatch.
     if (useRemote) {
         stopRemoteDispatch();
-        // Wait for the GPU to finish all in-flight work before clearing GPU resources
-        deviceWaitIdle();
         startRemoteDispatchLoop();
         return;
     }
     // Join any previous background tessellation thread
     if (sceneProcessThread.joinable()) sceneProcessThread.join();
 
-    // Wait for the GPU to finish all in-flight work before clearing GPU resources
-    deviceWaitIdle();
+    // The table worker reads the scene; join it before touching the tree/GPU.
+    waitForRaymarchBuild();
+    // Drain the frame slots instead of idling the whole device: every renderer
+    // write is fenced by a frame submission.
+    waitForFrameFences();
 
     // Tessellate chunks in a background thread. Solid and water are handled on
     // separate threads so both layers tessellate truly in parallel (water no
@@ -6423,7 +6575,9 @@ void MyApp::resetSceneState(bool clearOctreeContent) {
             sceneServer.reset();
         }
     }
-    deviceWaitIdle();
+    waitForRaymarchBuild();
+    waitForFrameFences();
+    waitForAllPendingCommandBuffers();
     processPendingCommandBuffers();
 
     // S2: the previous scene's raymarch table references copied nodes that no
@@ -6431,6 +6585,7 @@ void MyApp::resetSceneState(bool clearOctreeContent) {
     // linger while the new content builds.
     if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
         raymarchTable_.clear();
+        raymarchTableView_.reset();
         // Hand-off state belongs to the old scene: its Layer::Ids may be
         // reused by the next one.
         impostorRealVisible_.clear();
@@ -6808,7 +6963,9 @@ void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
         sceneServer->stop();
         sceneServer.reset();
     }
-    deviceWaitIdle();
+    waitForRaymarchBuild();
+    waitForFrameFences();
+    waitForAllPendingCommandBuffers();
     processPendingCommandBuffers();
 
     if (sceneRenderer) {
@@ -6821,6 +6978,7 @@ void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
         }
         if (sceneRenderer->octreeRaymarchRenderer) {
             raymarchTable_.clear();
+            raymarchTableView_.reset();
             impostorRealVisible_.clear();
             for (uint32_t f = 0; f < MAX_FRAMES_IN_FLIGHT; ++f)
                 sceneRenderer->octreeRaymarchRenderer->upload(f, raymarchTable_);
@@ -6885,6 +7043,8 @@ void MyApp::recreateSceneViewTextures(SceneViewState& view) {
 }
 
 void MyApp::destroySceneView(SceneViewState& view) {
+    // ImGui texture removal frees descriptor sets that the last scene-view
+    // command buffer may still reference; this is the pane teardown exception.
     if (view.renderer) deviceWaitIdle();
     if (ImGui::GetCurrentContext()) {
         for (ImTextureID& tex : view.textures) {
@@ -7037,10 +7197,11 @@ void MyApp::updateSceneViewRenderers() {
     const uint32_t textureVersion = textureArrayManager.getVersion();
     if (textureVersion != sceneViewTextureVersion_) {
         sceneViewTextureVersion_ = textureVersion;
-        bool anyRenderer = false;
-        for (auto& state : sceneViewStates_)
-            anyRenderer = anyRenderer || (state && state->renderer);
-        if (anyRenderer) deviceWaitIdle();
+        // Freeing/recreating the per-pane sets requires every command buffer
+        // that referenced them to be complete. The texture-array rebuild is the
+        // documented major-rebuild exception, so use the device-wide drain
+        // here; the interactive scene-view paths do not take this branch.
+        deviceWaitIdle();
         for (auto& state : sceneViewStates_) {
             if (state && state->renderer)
                 state->renderer->refreshSceneBindings(this);
@@ -7067,9 +7228,17 @@ void MyApp::updateSceneViewRenderers() {
             if (state.tab == active && raymarchTable_.version != 0 &&
                 raymarchTable_.version != state.sourceTableVersion) {
                 if (!raymarchTable_.nodes.empty() && !raymarchTable_.layerRoots.empty()) {
-                    OctreeRaymarchTable copy = raymarchTable_;
-                    copy.version = ++sceneViewTableVersion_;
-                    state.renderer->setTable(std::move(copy), copy.version);
+                    if (!raymarchTableView_ ||
+                        raymarchTableView_->version != raymarchTable_.version) {
+                        raymarchTableView_ =
+                            std::make_shared<OctreeRaymarchTable>(raymarchTable_);
+                        std::cout << "[SceneView] sharing raymarch revision "
+                                  << raymarchTable_.version << " across "
+                                  << sceneViewStates_.size() << " pane state(s)"
+                                  << std::endl;
+                    }
+                    state.renderer->setTable(raymarchTableView_,
+                                              raymarchTable_.version);
                     state.tableReady = true;
                     state.sourceTableVersion = raymarchTable_.version;
                 }
@@ -7079,7 +7248,9 @@ void MyApp::updateSceneViewRenderers() {
                         built, state.renderer->maxNodes())) {
                     if (!built.nodes.empty() && !built.layerRoots.empty()) {
                         built.version = ++sceneViewTableVersion_;
-                        state.renderer->setTable(std::move(built), built.version);
+                        auto shared = std::make_shared<OctreeRaymarchTable>(
+                            std::move(built));
+                        state.renderer->setTable(shared, shared->version);
                     }
                     // Empty/remote scenes are final too: stop retrying the
                     // build every frame. The view composites sky only.
@@ -7096,8 +7267,7 @@ void MyApp::updateSceneViewRenderers() {
                                  state.desiredH != state.targetH;
             if (changed && (initial || now - state.desiredSince >= 0.18)) {
                 // Remove ImGui descriptors while the old images still exist;
-                // resize() waits for the device before destroying them.
-                deviceWaitIdle();
+                // resize() waits for the frame fences before destroying them.
                 if (ImGui::GetCurrentContext()) {
                     for (ImTextureID& tex : state.textures) {
                         if (tex != 0) {

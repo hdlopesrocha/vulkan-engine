@@ -86,7 +86,7 @@ void SceneViewRenderer::createMainDescriptorSets(VulkanApp* app) {
     if (mainPool_ == VK_NULL_HANDLE) {
         VkDescriptorPoolSize sizes[] = {
             {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 16},
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 32},
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64},
             {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16},
         };
         VkDescriptorPoolCreateInfo pci{};
@@ -151,11 +151,23 @@ void SceneViewRenderer::createMainDescriptorSets(VulkanApp* app) {
 
 void SceneViewRenderer::refreshSceneBindings(VulkanApp* app) {
     if (!app || mainPool_ == VK_NULL_HANDLE) return;
-    // Free and recreate the sets so a texture-array rebuild cannot leave stale
-    // image descriptors in the per-view copies.
-    vkFreeDescriptorSets(app->getDevice(), mainPool_, FRAMES, mainSets_.data());
+    // Do NOT vkFreeDescriptorSets here: a scene-view command buffer may still
+    // reference the old sets (the caller's device idle covers submitted work,
+    // but a recorded/pending buffer can outlive it). Retire the whole pool and
+    // allocate a fresh one; the old pool is destroyed only after every pending
+    // command buffer has completed.
+    VkDescriptorPool oldPool = mainPool_;
+    mainPool_ = VK_NULL_HANDLE;
     mainSets_.fill(VK_NULL_HANDLE);
     createMainDescriptorSets(app);
+    if (oldPool != VK_NULL_HANDLE) {
+        app->resources.removeDescriptorPool(oldPool);
+        app->deferDestroyUntilAllPending(
+            [dev = app->getDevice(), oldPool]() {
+                if (oldPool != VK_NULL_HANDLE)
+                    vkDestroyDescriptorPool(dev, oldPool, nullptr);
+            });
+    }
     // SSR bindings follow the new target images.
     if (width_ > 0 && height_ > 0) {
         for (uint32_t fi = 0; fi < FRAMES; ++fi) {
@@ -331,15 +343,16 @@ void SceneViewRenderer::resize(VulkanApp* app, uint32_t width, uint32_t height) 
     }
 }
 
-void SceneViewRenderer::setTable(OctreeRaymarchTable table, uint64_t version) {
+void SceneViewRenderer::setTable(std::shared_ptr<const OctreeRaymarchTable> table,
+                               uint64_t version) {
     table_ = std::move(table);
     tableVersion_ = version;
-    hasTable_ = !table_.nodes.empty() && !table_.layerRoots.empty();
+    hasTable_ = table_ && !table_->nodes.empty() && !table_->layerRoots.empty();
 }
 
 void SceneViewRenderer::uploadTable(uint32_t frameIndex) {
-    if (!raymarch_ || !hasTable_) return;
-    raymarch_->upload(frameIndex, table_);
+    if (!raymarch_ || !hasTable_ || !table_) return;
+    raymarch_->upload(frameIndex, *table_);
 }
 
 void SceneViewRenderer::writeFrameUbo(uint32_t frameIndex, const UniformObject& base,
@@ -461,7 +474,8 @@ VkImageView SceneViewRenderer::finalView(uint32_t frameIndex) const {
 
 void SceneViewRenderer::cleanup(VulkanApp* app) {
     if (!app) return;
-    app->deviceWaitIdle();
+    app->waitForFrameFences();
+    app->waitForAllPendingCommandBuffers();
     destroyTargets(app);
     if (raymarch_) {
         raymarch_->cleanup(app);

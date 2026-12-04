@@ -133,15 +133,21 @@ void GpuProfiler::readback(VulkanApp* app, uint32_t frame) {
         if (d[0].availability) times_.sdf = msDiff(d[1].value, d[0].value);
     }
 
-    // Dedicated octree raymarch interval (slots 0-1).
-    QueryResult o[2] = {};
+    // Octree split intervals: traversal (0/1) and shading (2/3). The sum is
+    // kept for the compact UI/log column; gpuTotal adds traversal plus the
+    // solid pass (which already contains shading, impostors and droplets).
+    QueryResult o[4] = {};
     const VkResult rO =
-        vkGetQueryPoolResults(app->getDevice(), pools_[frame], 0, 2, sizeof(o), o,
+        vkGetQueryPoolResults(app->getDevice(), pools_[frame], 0, 4, sizeof(o), o,
                               sizeof(o[0]),
                               VK_QUERY_RESULT_64_BIT |
                                   VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
     if (queryReady(rO)) {
-        if (o[0].availability) times_.octreeMarch = msDiff(o[1].value, o[0].value);
+        times_.octreeTraversal = o[0].availability
+            ? msDiff(o[1].value, o[0].value) : 0.0f;
+        times_.octreeShading = o[2].availability
+            ? msDiff(o[3].value, o[2].value) : 0.0f;
+        times_.octreeMarch = times_.octreeTraversal + times_.octreeShading;
     }
 
     // Throttled console dump so slow frames are attributable from run.log.
@@ -152,7 +158,10 @@ void GpuProfiler::readback(VulkanApp* app, uint32_t frame) {
             std::cout << "[gpu] total=" << total << " depth=" << times_.depthPrepass
                       << " sky=" << times_.sky << " solid=" << times_.solidDraw
                       << " veg=" << times_.vegetation << " water=" << times_.water
-                      << " sdf=" << times_.sdf << " octree=" << times_.octreeMarch
+                      << " sdf=" << times_.sdf
+                      << " octree=" << times_.octreeMarch
+                      << " octreeT=" << times_.octreeTraversal
+                      << " octreeS=" << times_.octreeShading
                       << " post=" << times_.postProcess << " imgui=" << times_.imgui
                       << " fps=" << times_.fps << std::endl;
         }
@@ -161,8 +170,27 @@ void GpuProfiler::readback(VulkanApp* app, uint32_t frame) {
 
 void GpuProfiler::dumpStall(VulkanApp* app) {
     if (app == nullptr) return;
-    static const char* intervalNames[9] = {
-        "depth", "sky", "solid", "veg", "water", "post", "imgui", "rt", "sdf"};
+
+    // Real slot map. Each query contributes a value+availability pair; the
+    // availability bit marks the missing end timestamp of the stuck pass.
+    struct Interval {
+        const char* name;
+        uint32_t start;
+        uint32_t end;
+    };
+    static constexpr Interval intervals[] = {
+        {"octree-traversal", 0, 1},
+        {"octree-shading", 2, 3},
+        {"depth", 6, 7},
+        {"sky", 8, 9},
+        {"solid", 10, 11},
+        {"vegetation", 12, 13},
+        {"water", 14, 15},
+        {"post", 16, 17},
+        {"imgui", 18, 19},
+        {"sdf", 22, 23},
+    };
+
     for (uint32_t frame = 0; frame < kFramesInFlight; ++frame) {
         if (!hasPool(frame)) continue;
         // Timestamp pools cannot use PARTIAL_BIT (VUID ...-09439); the
@@ -178,12 +206,14 @@ void GpuProfiler::dumpStall(VulkanApp* app) {
         // bits still identify the missing end timestamp (the stuck pass).
         if (r != VK_SUCCESS && r != VK_NOT_READY) continue;
         std::cerr << "[stall] pool " << frame << " timestamps:\n";
-        for (uint32_t i = 3; i < 12; ++i) {
-            const uint64_t startVal = ts[4 * i], startAvail = ts[4 * i + 1];
-            const uint64_t endVal = ts[4 * i + 2], endAvail = ts[4 * i + 3];
+        for (const Interval& interval : intervals) {
+            const uint64_t startVal = ts[2 * interval.start];
+            const uint64_t startAvail = ts[2 * interval.start + 1];
+            const uint64_t endVal = ts[2 * interval.end];
+            const uint64_t endAvail = ts[2 * interval.end + 1];
             const bool haveStart = startAvail != 0 && startVal != 0;
             const bool haveEnd = endAvail != 0 && endVal != 0;
-            std::cerr << "[stall]   " << intervalNames[i - 3]
+            std::cerr << "[stall]   " << interval.name
                       << (haveEnd ? " DONE " : (haveStart ? " STUCK " : "  idle "))
                       << " start=" << startVal << " end=" << endVal << "\n";
         }

@@ -1,5 +1,7 @@
 #include "OctreeRaymarchRenderer.hpp"
 
+#include <chrono>
+
 #include "../RendererUtils.hpp"
 #include "../DescriptorAllocator.hpp"
 #include "../DescriptorWriter.hpp"
@@ -485,16 +487,20 @@ void OctreeRaymarchRenderer::upload(uint32_t frameIndex, const OctreeRaymarchTab
         SharedRevision& rev = revisions_[revision];
         const size_t nodeCount = std::min(table.nodes.size(), maxNodes_);
         const size_t rootCount = std::min(table.layerRoots.size(), ROOT_CAP);
-        // Node table and roots stay host-visible and persistently mapped; only
-        // the QEF payload is device-local (written by OctreeDerive.comp).
-        rev.node = app_->createBuffer(
+        // Node/root are device-local and uploaded through the engine's staging
+        // path. They are immutable after upload; only the QEF payload is
+        // rewritten by OctreeDerive.comp. createDeviceLocalBuffer submits the
+        // copy and the transfer->shader barrier on the graphics queue, so the
+        // marshal wait below is the only synchronous part of a revision.
+        const auto uploadStart = std::chrono::steady_clock::now();
+        rev.node = app_->createDeviceLocalBuffer(
+            table.nodes.data(),
             static_cast<VkDeviceSize>(nodeCount * kNodeBytes),
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        rev.root = app_->createBuffer(
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        rev.root = app_->createDeviceLocalBuffer(
+            table.layerRoots.data(),
             static_cast<VkDeviceSize>(rootCount * sizeof(OctreeRaymarchRoot)),
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         const size_t payloadNodes =
             (derivePipeline_ != VK_NULL_HANDLE && deriveLayout_ != VK_NULL_HANDLE)
                 ? nodeCount : 1;
@@ -503,24 +509,23 @@ void OctreeRaymarchRenderer::upload(uint32_t frameIndex, const OctreeRaymarchTab
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false);
         if (rev.node.buffer == VK_NULL_HANDLE || rev.root.buffer == VK_NULL_HANDLE ||
-            rev.payload.buffer == VK_NULL_HANDLE ||
-            rev.node.mappedData == nullptr || rev.root.mappedData == nullptr) {
+            rev.payload.buffer == VK_NULL_HANDLE) {
             std::cerr << "[OctreeRaymarchRenderer] failed to create revision buffers"
                       << std::endl;
             destroyRevisionBuffers(rev);
             return;
         }
-        memcpy(rev.node.mappedData, table.nodes.data(), nodeCount * kNodeBytes);
-        memcpy(rev.root.mappedData, table.layerRoots.data(),
-               rootCount * sizeof(OctreeRaymarchRoot));
         rev.version = table.version;
         rev.nodeCount = static_cast<uint32_t>(nodeCount);
         rev.rootCount = static_cast<uint32_t>(rootCount);
         rev.users = 0;
         rev.derived = false;
+        const double uploadMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - uploadStart).count();
         std::cout << "[OctreeRaymarchRenderer] revision " << rev.version
                   << " shared: " << rev.nodeCount << " nodes, " << rev.rootCount
-                  << " roots, " << revisions_.size() << " pool entries" << std::endl;
+                  << " roots, " << revisions_.size() << " pool entries, "
+                  << "device-local upload " << uploadMs << " ms" << std::endl;
     }
 
     if (!bindSlotRevision(fi, revision) &&
@@ -531,23 +536,12 @@ void OctreeRaymarchRenderer::upload(uint32_t frameIndex, const OctreeRaymarchTab
 }
 
 void OctreeRaymarchRenderer::recordHostWriteBarrier(VkCommandBuffer cmd) {
-    if (cmd == VK_NULL_HANDLE) return;
-    // The node buffers are persistently mapped and rewritten on the host in
-    // update(), after this frame slot's fence wait. Publish those writes to the
-    // fragment shader that samples them later this frame. Coherent mapped
-    // memory needs no explicit flush.
-    VkMemoryBarrier2 hostBarrier{};
-    hostBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-    hostBarrier.srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
-    hostBarrier.srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT;
-    hostBarrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    hostBarrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
-
-    VkDependencyInfo dep{};
-    dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-    dep.memoryBarrierCount = 1;
-    dep.pMemoryBarriers = &hostBarrier;
-    vkCmdPipelineBarrier2(cmd, &dep);
+    // The node/root tables are device-local and uploaded before this frame's
+    // command buffer is recorded. createDeviceLocalBuffer records the
+    // transfer->shader barrier in the same graphics-queue submission, so there
+    // is no host write left to publish here. Kept as a named hook for callers
+    // that record the fallback path when no derive pipeline exists.
+    (void)cmd;
 }
 
 void OctreeRaymarchRenderer::recordDerive(VkCommandBuffer cmd, uint32_t frameIndex) {
@@ -567,32 +561,9 @@ void OctreeRaymarchRenderer::recordDerive(VkCommandBuffer cmd, uint32_t frameInd
         return;
     }
 
-    // The shared node/root buffers are persistently mapped and rewritten on
-    // the host in update(), after the slot fence. Two destination scopes share
-    // the host writes: the derive pass (node-table read + payload write) and
-    // the fragment march (node/root reads).
-    VkMemoryBarrier2 hostBarriers[2]{};
-    hostBarriers[0].sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-    hostBarriers[0].srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
-    hostBarriers[0].srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT;
-    hostBarriers[0].dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-    hostBarriers[0].dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-                                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-    hostBarriers[1].sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-    hostBarriers[1].srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
-    hostBarriers[1].srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT;
-    hostBarriers[1].dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    hostBarriers[1].dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-                                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-
-    VkDependencyInfo hostDep{};
-    hostDep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-    hostDep.memoryBarrierCount = 2;
-    hostDep.pMemoryBarriers = hostBarriers;
-    vkCmdPipelineBarrier2(cmd, &hostDep);
-
-    // Derive once per revision, not once per frame slot. Slots that bind an
-    // already-derived revision only need the two barriers above and the
+    // The node/root buffers are immutable device-local uploads; the transfer
+    // barrier is in the upload submission. Derive once per revision, not once
+    // per frame slot. Slots that bind an already-derived revision only need the
     // compute->fragment dependency below.
     if (!rev.derived) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, derivePipeline_);

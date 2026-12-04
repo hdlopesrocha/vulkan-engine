@@ -26,14 +26,20 @@ public:
         float imgui = 0.0f;
         float sdf = 0.0f;
         float sdfCpu = 0.0f;
+        // Octree split intervals: traversal (slots 0/1) and shading (2/3).
+        // octreeMarch is their sum for the compact UI/log column; gpuTotal
+        // uses traversal plus the solid pass (which contains shading, so the
+        // shading interval is not added twice).
+        float octreeTraversal = 0.0f;
+        float octreeShading = 0.0f;
         float octreeMarch = 0.0f;
         float cpuUpdate = 0.0f;
         float cpuRecord = 0.0f;
         float fps = 0.0f;
 
         float gpuTotal() const {
-            return depthPrepass + sky + solidDraw + vegetation + water + sdf +
-                   postProcess + imgui;
+            return octreeTraversal + depthPrepass + sky + solidDraw + vegetation +
+                   water + sdf + postProcess + imgui;
         }
     };
 

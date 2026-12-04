@@ -6,7 +6,11 @@
 #include <cstdlib>
 #include <limits>
 #include <memory>
+#include <sstream>
+#include <string>
+#include <thread>
 #include <utility>
+#include <vector>
 
 #include "InfiniteTerrainListener.hpp"
 #include "Scene.hpp"
@@ -205,6 +209,24 @@ public:
                       << treebiome::kGenerations << " generations" << std::endl;
 
             const auto forestStart = std::chrono::steady_clock::now();
+
+            // Nine (family, generation) units own independent layers, trees,
+            // allocators and impostor slots. Build the unit list first so the
+            // worker vector is stable, then stamp the units concurrently. Each
+            // unit keeps its twelve instances in the original order: instance
+            // i+1 may overwrite what instance i wrote, and that order is part
+            // of the content. The join is before layerImpostors() is consumed;
+            // the terrain/water section is independent of the forest.
+            struct ForestUnit {
+                size_t family = 0;
+                size_t generation = 0;
+                Layer::Id layerId = 0;
+                Octree* tree = nullptr;
+                std::vector<treeimpostor::Spot> spots;
+                std::string log;
+            };
+            std::vector<ForestUnit> units;
+            units.reserve(treebiome::kFamilyCount * treebiome::kGenerations);
             for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
                 const auto familyId = static_cast<treebiome::Family>(family);
                 const auto& familyForest = forest[family];
@@ -223,21 +245,37 @@ public:
 
                 for (size_t generation = 0;
                      generation < treebiome::kGenerations; ++generation) {
-                    const std::vector<treeimpostor::Spot>& spots =
-                        generationSpots[generation];
-                    const Layer::Id layerId = treeLayerId(family, generation);
-                    Octree* treeLayerPtr =
-                        octrees.size() > static_cast<size_t>(layerId)
-                            ? octrees[static_cast<size_t>(layerId)]
-                            : nullptr;
-                    if (spots.empty() || !treeLayerPtr) {
-                        std::cout << "\t\t"
-                                  << treebiome::layerName(familyId, generation)
-                                  << ": skipped (no instances)";
-                        if (!treeLayerPtr) std::cout << " [layer missing]";
-                        std::cout << std::endl;
-                        continue;
+                    ForestUnit unit;
+                    unit.family = family;
+                    unit.generation = generation;
+                    unit.layerId = treeLayerId(family, generation);
+                    unit.tree = octrees.size() > static_cast<size_t>(unit.layerId)
+                        ? octrees[static_cast<size_t>(unit.layerId)] : nullptr;
+                    unit.spots = generationSpots[generation];
+                    if (unit.spots.empty() || unit.tree == nullptr) {
+                        std::ostringstream log;
+                        log << "\t\t" << treebiome::layerName(familyId, generation)
+                            << ": skipped (no instances)";
+                        if (unit.tree == nullptr) log << " [layer missing]";
+                        log << "\n";
+                        unit.log = log.str();
                     }
+                    units.push_back(std::move(unit));
+                }
+            }
+
+            std::vector<std::thread> forestWorkers;
+            forestWorkers.reserve(units.size());
+            for (ForestUnit& unit : units) {
+                if (unit.spots.empty() || unit.tree == nullptr) continue;
+                forestWorkers.emplace_back(
+                    [this, &unit, &updateHandlers, &deleteHandlers,
+                     treeLeafSize, treeNodeCap, treeClusterCap,
+                     treeFoliageSize]() {
+                    const auto familyId = static_cast<treebiome::Family>(unit.family);
+                    const size_t generation = unit.generation;
+                    const Layer::Id layerId = unit.layerId;
+                    Octree& treeLayer = *unit.tree;
 
                     tree::TreeParameters treeSettings =
                         treebiome::parameters(familyId, generation);
@@ -256,17 +294,17 @@ public:
                     const float worldHeight =
                         treebiome::worldHeight(familyId, generation);
                     const size_t assetIndex =
-                        family * treebiome::kGenerations + generation;
+                        unit.family * treebiome::kGenerations + generation;
                     treeImpostors_[assetIndex] = treeimpostor::bake(
-                        treeHandler, spots, worldHeight,
+                        treeHandler, unit.spots, worldHeight,
                         static_cast<uint32_t>(treeSettings.seed) *
                             2654435761u,
                         treebiome::trunkBarkColor(familyId));
                     if (!treeImpostors_[assetIndex]) {
-                        std::cout << "\t\t"
-                                  << treebiome::layerName(familyId, generation)
-                                  << ": no geometry" << std::endl;
-                        continue;
+                        unit.log = "\t\t" +
+                            std::string(treebiome::layerName(familyId, generation)) +
+                            ": no geometry\n";
+                        return;
                     }
 
                     Octree::OctreeNodeDataHandler treeUpdateHandler;
@@ -284,7 +322,7 @@ public:
                     const auto stampStart = std::chrono::steady_clock::now();
                     const auto& impostor = treeImpostors_[assetIndex];
                     const size_t instanceCount =
-                        std::min(impostor->instances.size(), spots.size());
+                        std::min(impostor->instances.size(), unit.spots.size());
                     for (size_t i = 0; i < instanceCount; ++i) {
                         const LayerImpostorInstance& inst = impostor->instances[i];
                         Transformation treeModel(glm::vec3(inst.scale),
@@ -292,7 +330,7 @@ public:
                                                  glm::degrees(inst.yaw),
                                                  0.0f, 0.0f);
                         treeHandler.applyToOctree(
-                            *treeLayerPtr, treeUpdateHandler, treeDeleteHandler,
+                            treeLayer, treeUpdateHandler, treeDeleteHandler,
                             treeModel, treebiome::trunkMaterial(familyId),
                             simplifier);
                     }
@@ -300,17 +338,20 @@ public:
                         std::chrono::duration<double>(
                             std::chrono::steady_clock::now() - stampStart)
                             .count();
-                    std::cout << "\t\t"
-                              << treebiome::layerName(familyId, generation) << ": "
-                              << instanceCount << " instances, "
-                              << treeHandler.stats.nodes << " source nodes, "
-                              << treeHandler.stats.foliageClusters
-                              << " foliage clusters, height " << worldHeight
-                              << " m, leaf " << treeSettings.meshMinSize
-                              << " m, stamped in " << stampSeconds << " s"
-                              << std::endl;
-                }
+                    std::ostringstream log;
+                    log << "\t\t" << treebiome::layerName(familyId, generation)
+                        << ": " << instanceCount << " instances, "
+                        << treeHandler.stats.nodes << " source nodes, "
+                        << treeHandler.stats.foliageClusters
+                        << " foliage clusters, height " << worldHeight
+                        << " m, leaf " << treeSettings.meshMinSize
+                        << " m, stamped in " << stampSeconds << " s\n";
+                    unit.log = log.str();
+                });
             }
+            for (std::thread& worker : forestWorkers) worker.join();
+            for (const ForestUnit& unit : units) std::cout << unit.log;
+
             const double forestSeconds =
                 std::chrono::duration<double>(
                     std::chrono::steady_clock::now() - forestStart)

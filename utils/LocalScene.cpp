@@ -515,7 +515,46 @@ bool LocalScene::buildSdfRegionTable(Layer& layer, const glm::vec3& min, const g
 }
 
 bool LocalScene::buildRaymarchTable(OctreeRaymarchTable& out, size_t maxNodes) {
+    // First pass: the established global-cap walk. If it has to prune a
+    // layer, retry once with an equal per-layer budget so every layer
+    // degrades uniformly instead of later layers disappearing wholesale.
+    bool overflow = false;
+    size_t eligibleLayers = 0;
+    if (!buildRaymarchTablePass(out, maxNodes, 0, false, overflow,
+                                eligibleLayers)) {
+        return false;
+    }
+    if (!overflow) return true;
+
     out.clear();
+    const size_t perLayerBudget = std::max<size_t>(
+        1, maxNodes / std::max<size_t>(1, eligibleLayers));
+    std::cout << "[LocalScene] SDF raymarch table hit the global cap; rebuilding "
+              << "with per-layer budget " << perLayerBudget << " for "
+              << eligibleLayers << " layers" << std::endl;
+    bool stillOverflow = false;
+    size_t secondEligible = 0;
+    if (!buildRaymarchTablePass(out, maxNodes, perLayerBudget, true,
+                                stillOverflow, secondEligible)) {
+        return false;
+    }
+    if (stillOverflow || out.nodes.size() > maxNodes) {
+        std::cerr << "[LocalScene] SDF raymarch table: capacity '" << maxNodes
+                  << "' cannot hold every layer evenly; some tail layers are "
+                  << "omitted. Raise the cap or reduce scene content."
+                  << std::endl;
+    }
+    return true;
+}
+
+bool LocalScene::buildRaymarchTablePass(OctreeRaymarchTable& out,
+                                        size_t maxNodes,
+                                        size_t perLayerBudget,
+                                        bool uniform,
+                                        bool& overflow,
+                                        size_t& eligibleLayerCount) {
+    out.clear();
+    overflow = false;
     if (maxNodes == 0) return false;
 
     // Snapshot every enabled SDF terrain layer (Solid + Water): the raymarch
@@ -545,8 +584,15 @@ bool LocalScene::buildRaymarchTable(OctreeRaymarchTable& out, size_t maxNodes) {
         }
     }
     if (layers.empty()) return false;
+    eligibleLayerCount = layers.size();
 
-    out.nodes.reserve(std::min<size_t>(maxNodes, 1u << 15));
+    // Reuse the vector capacity left by the previous table (the owner now
+    // ping-pongs two tables). The first build starts at 32k; later builds do
+    // not copy a growing prefix unless the scene genuinely grew.
+    const size_t reserveNodes = out.nodes.capacity() > 0
+        ? std::min(maxNodes, out.nodes.capacity())
+        : std::min<size_t>(maxNodes, 1u << 15);
+    out.nodes.reserve(reserveNodes);
 
     auto makeRecord = [](OctreeNode* node, const BoundingCube& cube) {
         OctreeRaymarchNode rec{};
@@ -589,7 +635,23 @@ bool LocalScene::buildRaymarchTable(OctreeRaymarchTable& out, size_t maxNodes) {
     for (const auto& layer : layers) {
         std::shared_ptr<Octree> tree = layer->octreeRef();
         if (!tree || tree->root == nullptr || !tree->allocator) continue;
-        if (out.nodes.size() >= maxNodes) break;
+        if (out.nodes.size() >= maxNodes) {
+            overflow = true;
+            if (uniform) {
+                std::cerr << "[LocalScene] SDF raymarch table: cap exhausted "
+                          << "before layer " << layer->id() << " '"
+                          << layer->name() << "'; layer omitted" << std::endl;
+            }
+            break;
+        }
+
+        // The root belongs to this layer's slice. Non-uniform uses whatever is
+        // left globally; uniform gives every layer the same node quota so a
+        // cap hit degrades detail uniformly instead of deleting a tail layer.
+        const size_t layerStart = out.nodes.size();
+        const size_t layerBudget = uniform
+            ? perLayerBudget
+            : (maxNodes - layerStart);
 
         std::shared_lock<std::shared_mutex> treeLock(tree->treeMutex);
         OctreeNode* root = tree->root;
@@ -692,10 +754,11 @@ bool LocalScene::buildRaymarchTable(OctreeRaymarchTable& out, size_t maxNodes) {
                     continue;
                 }
                 ++surfaceSeen;
-                if (out.nodes.size() >= maxNodes) {
+                if (out.nodes.size() - layerStart >= layerBudget) {
                     out.setPrunedChild(cur.index, i);
                     addSurfaceCube(cur.cube.getChild(i));
                     ++prunedChildren;
+                    if (!uniform) overflow = true;
                     continue;
                 }
 

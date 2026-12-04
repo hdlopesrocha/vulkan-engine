@@ -37,6 +37,12 @@ public:
     bool buildSdfRegionTable(Layer& layer, const glm::vec3& min, const glm::vec3& max,
                              std::vector<OctreeGpuNode>& out, size_t maxNodes) override;
     bool buildRaymarchTable(OctreeRaymarchTable& out, size_t maxNodes) override;
+    // One table pass. The wrapper retries with a per-layer budget when the
+    // global cap prunes a layer; uniform==true keeps every layer inside
+    // `perLayerBudget` nodes and reports any layer that still does not fit.
+    bool buildRaymarchTablePass(OctreeRaymarchTable& out, size_t maxNodes,
+                                size_t perLayerBudget, bool uniform,
+                                bool& overflow, size_t& eligibleLayerCount);
     void requestSDFCubes(Layer& layer, OctreeNodeData &data, const SdfCubeCallback& callback, ThreadPool* poolOverride = nullptr) override;
     void requestBoundingBoxes(Layer& layer, OctreeNodeData &data, const BBoxCallback& callback, ThreadPool* poolOverride = nullptr) override;
     bool isNodeUpToDate(Layer& layer, OctreeNodeData &data, uint version) override;

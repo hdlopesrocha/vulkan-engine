@@ -4000,10 +4000,15 @@ void VulkanApp::drawFrame() {
     // amdgpu-watchdog-scale frames (>2 s GPU time per submission) are visible.
     struct FrameProbe {
         double t0;
+        bool timedOut = false;
         FrameProbe() : t0(glfwGetTime()) {}
         ~FrameProbe() {
-            double ms = (glfwGetTime() - t0) * 1000.0;
-            if (ms > 100.0) std::cout << "[frame] " << ms << " ms\n";
+            const double ms = (glfwGetTime() - t0) * 1000.0;
+            if (timedOut) {
+                std::cout << "[frame] acquire-timeout " << ms << " ms\n";
+            } else if (ms > 100.0) {
+                std::cout << "[frame] " << ms << " ms\n";
+            }
         }
     } frameProbe;
     // Absolute draw-frame index used to group queue-timeline segments per frame.
@@ -4142,6 +4147,7 @@ void VulkanApp::drawFrame() {
     constexpr uint64_t kAcquireTimeoutNs = 1'000'000'000ULL; // 1 s
     VkResult r = vkAcquireNextImageKHR(device, swapchain, kAcquireTimeoutNs, imageAvailableSemaphores[semaphoreIndex], VK_NULL_HANDLE, &imageIndex);
     if (r == VK_TIMEOUT) {
+        frameProbe.timedOut = true;
         return;
     } else if (r == VK_ERROR_OUT_OF_DATE_KHR) {
         // During bring-up the swapchain is recreated after setup, so async boot
