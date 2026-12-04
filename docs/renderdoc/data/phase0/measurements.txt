@@ -107,3 +107,35 @@ A fresh RenderDoc capture reached the cork frame but the 1.0 GB replay was
 truncated (`Unrecognised section type '9e'`); no new capture-decoded values are
 used. The trigger path (detached API thread, `IsFrameCapturing()` wait) is
 landed for the next attempt.
+
+## Phase 1: bounded tree workers
+
+Default limits: `VULKAN_TREE_BAKE_UNITS=4` (16 view threads) and
+`VULKAN_TREE_STAMP_UNITS=6`. Runs `phase1_main` and `phase1_main2`:
+
+```
+Run 1:
+[GlobalTrees] worker budget: bake 4 units, stamp 6 units
+[load] global trees placement 903.198 ms
+[load] global trees bake 9719.41 ms
+[load] global trees stamp 10218.5 ms
+[GlobalTrees] baked and stamped in 20.8414 s (bake 9.71941 s, stamp 10.2185 s)
+[load] loader total 11085.4 ms
+[raymarch] published revision 1: 683522 nodes, 404179 samples,
+  build 858.485 ms, samples 2161.38 ms, publish 38.9019 ms
+[Bench] frames=65 gpu=45.056 ... traversal=39.297 solid=4.870
+
+Run 2:
+[load] global trees bake 11538.3 ms
+[load] global trees stamp 9025.08 ms
+[GlobalTrees] baked and stamped in 21.4583 s (bake 11.5383 s, stamp 9.02508 s)
+[load] loader total 9666.88 ms
+[raymarch] published revision 1: 464502 nodes, 404179 samples,
+  build 629.572 ms, samples 2130.92 ms, publish 38.3524 ms
+[raymarch] published revision 2: 683522 nodes, 404179 samples,
+  build 699.628 ms, samples 2085.57 ms, publish 129.409 ms
+[Bench] frames=65 gpu=47.544 ... traversal=41.272 solid=5.368
+```
+
+`VULKAN_TREE_STAMP_UNITS=9` (one run, X server died before the loader
+completed): bake 12.12 s, stamp 4.68 s, tree total 18.49 s.

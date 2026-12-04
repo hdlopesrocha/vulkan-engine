@@ -53,7 +53,7 @@ Octree-backed `Scene` owning a `ThreadPool` and shared `Layer` objects; saves/lo
 App-global procedural biome forest owned by `MyApp`; Vulkan-free.
 - `static constexpr size_t kLayerCount = 9` — three families × three generations.
 - `const std::vector<std::shared_ptr<Layer>>& layers() const` — the shared layers in `treeLayerId()` order (ids 3..11), all `Layer::isGlobal()`, initially disabled.
-- `void start(const Settings& settings)` — starts the one-shot background build with a copied `foliage::FoliageSettings` and the `VULKAN_TREE_*` overrides; non-blocking.
+- `void start(const Settings& settings)` — starts the one-shot background build with a copied `foliage::FoliageSettings` and the `VULKAN_TREE_*` overrides; non-blocking. Bake and stamp unit concurrency is bounded (defaults 4 and 6) so the forest and the Main loader share the host; `VULKAN_TREE_BAKE_UNITS` and `VULKAN_TREE_STAMP_UNITS` override the limits for A/Bs.
 - `bool complete() const` / `bool building() const` — build state.
 - `bool publish()` — main thread: attaches the baked `LayerImpostor`/`LayerFoliage` assets to the shared layers; true only on the first call after completion.
 - `void stop()` — sets the cancel flag, joins the build thread and stops the nine octree pools; call once at app shutdown after the tabs are gone.

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <semaphore>
 #include <sstream>
 #include <thread>
 #include <utility>
@@ -91,6 +92,38 @@ void GlobalTrees::run(Parameters parameters) {
     try {
         const auto start = std::chrono::steady_clock::now();
         constexpr int kMainTileSize = 32;
+
+        // Phase 1 L1/L3: the nine units used to run all at once, and each bake
+        // launched four view workers, so nine units produced 36 runnable
+        // raster threads on a 16-thread host. The Main loader then competed
+        // with the stamp phase. Bound the unit-level concurrency and let the
+        // per-unit view workers stay independent; the defaults fill the host
+        // without oversubscribing it. Both knobs are diagnostics for A/Bs.
+        auto workerLimit = [](const char* name, size_t fallback) {
+            if (const char* env = std::getenv(name)) {
+                const long value = std::atol(env);
+                if (value >= 1 && value <= static_cast<long>(kLayerCount))
+                    return static_cast<size_t>(value);
+            }
+            return fallback;
+        };
+        const size_t bakeUnits = workerLimit("VULKAN_TREE_BAKE_UNITS", 4);
+        const size_t stampUnits = workerLimit("VULKAN_TREE_STAMP_UNITS", 6);
+        std::ostringstream budgetLog;
+        budgetLog << "[GlobalTrees] worker budget: bake " << bakeUnits
+                  << " units, stamp " << stampUnits << " units\n";
+        std::cout << budgetLog.str() << std::flush;
+
+        std::counting_semaphore<kLayerCount> bakeSlots(
+            static_cast<std::ptrdiff_t>(bakeUnits));
+        std::counting_semaphore<kLayerCount> stampSlots(
+            static_cast<std::ptrdiff_t>(stampUnits));
+        struct SlotGuard {
+            std::counting_semaphore<kLayerCount>& slots;
+            explicit SlotGuard(std::counting_semaphore<kLayerCount>& s)
+                : slots(s) { slots.acquire(); }
+            ~SlotGuard() { slots.release(); }
+        };
         constexpr int kMainTerrainHeight = 2048;
         constexpr float kMainMapRadius = 4096.0f;
 
@@ -154,7 +187,8 @@ void GlobalTrees::run(Parameters parameters) {
         bakeWorkers.reserve(units.size());
         for (Unit &unit : units) {
             if (unit.spots.empty()) continue;
-            bakeWorkers.emplace_back([this, &unit, &parameters]() {
+            bakeWorkers.emplace_back([this, &unit, &parameters, &bakeSlots]() {
+                SlotGuard slot(bakeSlots);
                 const auto familyId =
                     static_cast<treebiome::Family>(unit.family);
                 const size_t generation = unit.generation;
@@ -219,7 +253,8 @@ void GlobalTrees::run(Parameters parameters) {
         stampWorkers.reserve(units.size());
         for (Unit &unit : units) {
             if (!unit.foliage) continue;
-            stampWorkers.emplace_back([this, &unit, &parameters]() {
+            stampWorkers.emplace_back([this, &unit, &parameters, &stampSlots]() {
+                SlotGuard slot(stampSlots);
                 const auto familyId =
                     static_cast<treebiome::Family>(unit.family);
                 const size_t generation = unit.generation;

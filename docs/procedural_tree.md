@@ -233,24 +233,31 @@ exceeds the cap, the breadth-first walk retries with an equal per-layer budget
 and prunes the deepest children, so every layer keeps a root. The headless
 `VULKAN_TREES_PER_FAMILY`, `VULKAN_NO_TREES`, `VULKAN_TREE_MIN_SIZE`,
 `VULKAN_TREE_NODES`, `VULKAN_TREE_CLUSTERS`, `VULKAN_TREE_FOLIAGE_SIZE`,
+`VULKAN_TREE_BAKE_UNITS`, `VULKAN_TREE_STAMP_UNITS`,
 `VULKAN_BAKE_VIEW_WORKERS` and `VULKAN_BAKE_FULL_QUALITY` knobs override the
-budget/LOD/atlas workers and the bake quality tier for measurements. `scripts/test_trees.sh`
+budget/LOD/unit concurrency, atlas workers and the bake quality tier for
+measurements. `scripts/test_trees.sh`
 renders the cork/eucalyptus/pine groves, A/Bs them against a no-tree baseline,
 checks the three generations and all nine layers, verifies the Settings cork
 toggle, and checks deterministic repeatability plus validation cleanliness.
 
-`GlobalTrees` generates and bakes the nine units concurrently, then stamps them
-into their octrees and leaf-card assets in a second parallel phase. Separating
-the CPU-bound atlas bake from the octree stamp pools avoids oversubscription;
-each layer keeps its own generated tree and instance order. A debug run with the
-48-view atlas measures about **18–20 s** for the forest (**10–11.5 s** bake and
-**5–6.5 s** stamp at the slowest unit; all nine run concurrently), while the Main
-content loader finishes in about **8 s** on its own thread — the forest is
-published some seconds after the terrain is already interactive. The bake uses
-the default pitch-row quality tier described below; `VULKAN_BAKE_FULL_QUALITY=1`
-forces every row to full resolution for an A/B. The four-view-worker default can
-be overridden with the `VULKAN_BAKE_VIEW_WORKERS` diagnostic; the bake logs the
-active tier and worker count once per layer.
+`GlobalTrees` generates and bakes up to four units at a time, then stamps up to
+six units into their octrees and leaf-card assets in a second bounded phase.
+Each bake unit still uses four view workers, so the default bake budget is 16
+view threads, not the 36 runnable threads produced by launching all nine units
+at once. Bounding the unit slots leaves CPU for the Main loader and its octree
+pools; `VULKAN_TREE_BAKE_UNITS` and `VULKAN_TREE_STAMP_UNITS` are the diagnostic
+overrides. A debug run with the 48-view atlas and the bounded defaults measures
+about **20.8–21.5 s** for the forest (**9.7–11.5 s** bake and
+**9.0–10.2 s** stamp, including the second wave of units), while the Main loader
+finishes in **9.7–11.1 s** on its own thread. The forest is published after the
+terrain is already interactive; when the trees miss the first table build the
+renderer publishes a terrain-only 464,502-node revision and follows it with the
+full 683,522-node revision. The bake uses the default pitch-row quality tier
+described below; `VULKAN_BAKE_FULL_QUALITY=1` forces every row to full
+resolution for an A/B. The four-view-worker default can be overridden with the
+`VULKAN_BAKE_VIEW_WORKERS` diagnostic; the bake logs the active tier and worker
+count once per layer.
 
 Each layer owns its own baked `LayerImpostor`: a 3072x1024 RGBA albedo atlas
 with 12 yaw columns x 4 pitch rows (48 views, including the 90-degree top-down

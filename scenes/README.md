@@ -60,6 +60,10 @@ the saved `.scene` bundle directory: bundles are read and written through
   assets from `postSubmit`. `Scene::globalLayerCount/globalLayerAt` expose that
   subset to the Layers widget. Global layers are marked
   `Layer::isGlobal()` and are skipped by per-scene reset, save and shutdown.
+  Its bake and stamp phases run in bounded unit slots (default four bake, six
+  stamp) so the app-global forest cannot starve the Main loader on a 16-thread
+  host; `VULKAN_TREE_BAKE_UNITS`/`VULKAN_TREE_STAMP_UNITS` override the
+  diagnostic limits.
 - `.scene` V3 bundles no longer store the nine tree layers; V2 bundles that do
   are still readable (their positions 3..11 are consumed and discarded because
   the forest is rebuilt at startup).

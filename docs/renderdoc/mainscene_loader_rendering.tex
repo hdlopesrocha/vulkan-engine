@@ -46,8 +46,14 @@ matched-clock A/B adds \textbf{19--39\,ms} to the following shading interval;
 the profiler cannot yet separate the card fragment tail, so the card task is
 downgraded until RenderDoc resolves it. A fresh HEAD capture reached the cork
 frame, but the replay export was not valid; the committed dataset is used only
-for resource topology and no new [C] values are claimed. The report keeps the seven loader and seven render
-bottlenecks, updates the task register, and defines the Phase 0--4 gates.
+for resource topology and no new [C] values are claimed. Phase 1 then bounded the tree workers to four bake units (16 view threads) and
+six stamp units: the contended tree total drops to 	extbf{20.8--21.5\,s}, the
+Main loader to 	extbf{9.7--11.1\,s}, and first load to about 	extbf{26\,s}.
+When the trees miss the first table build, the renderer publishes a
+terrain-only 464,502-node revision and follows it with the full 683,522-node
+revision, which adds a second $\approx$2.9\,s build. The report keeps the seven
+loader and seven render bottlenecks, updates the task register, and defines the
+Phase 0--4 gates.
 \end{abstract}
 
 \tableofcontents
@@ -289,6 +295,48 @@ stamp and the loader then compete for the same cores, so the loader's own
       the old hidden-layer collector events (L6) no longer exist.
 \end{enumerate}
 
+\subsection{Phase 1: bounded tree workers}
+
+The first Phase 1 change caps the app-global forest instead of rewriting the
+bake. \code{GlobalTrees} now runs at most four bake units (each still using four
+view workers, so 16 view threads) and six stamp units; both limits are
+diagnostic environment overrides. The unit threads are unchanged, but only the
+slot holders run, which leaves CPU for the Main loader and its octree pools.
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Metric} & \textbf{Phase 0} & \textbf{P1 run 1} & \textbf{P1 run 2} & \textbf{Stamp 9} \\
+\midrule
+Tree placement & 1.6\,s & 0.9\,s & 0.9\,s & 1.7\,s \\
+Tree bake & 15.1\,s & 9.7\,s & 11.5\,s & 12.1\,s \\
+Tree stamp & 8.3\,s & 10.2\,s & 9.0\,s & 4.7\,s \\
+Tree total & 25.0\,s & 20.8\,s & 21.5\,s & 18.5\,s \\
+Main loader & 17.5\,s & 11.1\,s & 9.7\,s & -- \\
+First full frame & 38.6\,s & 25.8\,s & 26.0\,s & -- \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The default 4/6 split meets both Phase 1 gates (tree $\le$21\,s, loader
+$\le$12\,s). Raising the stamp limit to nine shortens the stamp to 4.7\,s and
+the tree total to 18.5\,s, but that run did not complete its loader timeline;
+6 is the safer default because it protects the terrain apply. The bake limit is
+the important one: it drops the bake from 15.1 to 9.7--11.5\,s despite running
+the nine units in three waves.
+
+The new timeline also exposes a Phase 2 problem. In run 2 the loader finished
+at 19.7\,s but the trees published at 21.6\,s. The first table build therefore
+produced a terrain-only 464,502-node revision at 22.5\,s, and the tree publish
+immediately dirtied the table and forced a full 683,522-node revision at
+25.4\,s. That is two full builds (0.63 + 2.13 + 0.04\,s, then 0.70 + 2.09 +
+0.13\,s) where one 3\,s build would have sufficed. Run 1 had the trees ready
+before the loader ended and published only the full revision. The fix belongs
+to L2/L4: either wait for a tree publish that is already in its stamp phase, or
+make the tree-layer addition incremental instead of marking the whole table
+dirty.
+
 % =====================================================================
 \section{Rendering Anatomy and Budget}
 % =====================================================================
@@ -458,14 +506,13 @@ A fresh HEAD capture should verify:
 \toprule
 \textbf{ID} & \textbf{Task} & \textbf{Expected effect} & \textbf{Priority} \\
 \midrule
-L1 & Budget the existing tree/loader overlap: \code{GlobalTrees} already
-     runs on its own thread, but 36 bake workers plus nine stamp workers
-     starve the 9.35\,s Main loader. Cap the bake to 8--12 workers total and
-     gate the stamp phase against terrain. Files: \code{scenes/GlobalTrees.cpp},
-     \code{scenes/MainSceneLoader.hpp}. &
-     Contended loader 17.5 $\rightarrow$ 10--12\,s; tree 25 $\rightarrow$
-     20--21\,s; first load $-$3--5\,s. &
-     P0 \\
+L1 & DONE (Phase 1): \code{GlobalTrees} bake is capped at four units (16
+     view threads) and stamp at six units; \code{VULKAN\_TREE\_BAKE\_UNITS}
+     and \code{VULKAN\_TREE\_STAMP\_UNITS} override the limits. Files:
+     \code{scenes/GlobalTrees.cpp}. &
+     Tree 25.0 $\rightarrow$ 20.8--21.5\,s; loader 17.5 $\rightarrow$
+     9.7--11.1\,s; first load 38.6 $\rightarrow$ 26\,s. &
+     done \\
 L2 & Keep the nine app-global tree layers out of the resident table until a
      grove is near; publish impostors and cards first. Files:
      \code{scenes/GlobalTrees.cpp}, \code{MyApp.cpp},
@@ -473,12 +520,13 @@ L2 & Keep the nine app-global tree layers out of the resident table until a
      First table 683,522 $\rightarrow$ 464,502 nodes; table build $-$30\%;
      default frame unchanged. &
      P0/P1 \\
-L3 & Reduce bake work: one global 12--16-thread pool instead of four workers
-     per unit, keep the half-res pitch rows, add an optional atlas cache.
-     Files: \code{utils/TreeImpostor.cpp}, \code{utils/LayerImpostor.hpp},
+L3 & PARTIAL (Phase 1): the unit cap bounds the bake to 16 view threads, but
+     each unit still spawns its own four view workers. Next: one shared pool,
+     keep the half-res pitch rows, optional atlas cache. Files:
+     \code{utils/TreeImpostor.cpp}, \code{utils/LayerImpostor.hpp},
      \code{scenes/GlobalTrees.cpp}. &
-     Bake 11.9--15.1 $\rightarrow$ 7--9\,s; tree total $-$4--6\,s. &
-     P0 \\
+     Bake 9.7--11.5 $\rightarrow$ 7--9\,s; tree total $-$2--4\,s. &
+     P1 \\
 L4 & Split table-ready from samples-ready: publish the table first, sample
      grass on a second worker or per layer. Files: \code{MyApp.cpp},
      \code{scenes/LocalScene.cpp}. &
