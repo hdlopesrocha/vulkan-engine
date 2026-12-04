@@ -36,6 +36,7 @@ Octree-backed `Scene` owning a `ThreadPool` and shared `Layer` objects; saves/lo
 - `ThreadPool threadPool` — the scene's worker pool.
 - `LocalScene()` / `~LocalScene()` — construction/destruction.
 - All `Scene` overrides: `layerAt`, `findLayer`, `layerCount`, `addLayer`, `removeLayer`, `buildChunkTopology`, `commitChunkTopology`, `buildSdfRegionTable`, `buildRaymarchTable`, `requestSDFCubes`, `requestBoundingBoxes`, `isNodeUpToDate`, `maxChunkLod`, `lodRootMin`, `lodRootSize`, `loadScene`, `reemitLayer`, `invalidateTessellationCache`.
+- `RaymarchBuildMode buildRaymarchTableIncremental(OctreeRaymarchTable& out, size_t maxNodes, const RaymarchDirtyRegion& dirty)` — rebuilds only `dirty.layer`'s contiguous BFS slice in `out` (which must already hold the current published table), splices it in place, patches every shifted absolute child base (`meta.y`) and later `layerRoots[].nodeIndex`, and returns `Incremental`. Returns `Full` after running the full `buildRaymarchTable` when the previous table used the capped/uniform path, the layer list/signature changed, the slice hits the node cap, or a structural precondition fails. `dirty.wholeLayer` rebuilds the whole layer slice; a layer with no surface root is a full-build fallback.
 - `void stopPools()` — explicitly stops the `LocalScene` pool and every layer octree's pool; must run before objects captured by enqueued tasks are destroyed.
 - `void save(const std::string& filePath, const Settings* settings = nullptr)` — writes a `.scene` bundle.
 - `void load(const std::string& filePath, Settings* settings = nullptr)` — loads a `.scene` bundle.
@@ -240,14 +241,18 @@ Camera-following terrain for the procedural Main scene; derives from `IEventHand
 
 CPU-side owner of one raymarch table revision, handed to `OctreeRaymarchRenderer` for per-frame-slot upload.
 - `static constexpr uint32_t FLAG_LEAF = 1u`, `FLAG_PAYLOAD = 1u << 1`, `FLAG_QEF = 1u << 2`, `PRUNED_CHILD_SHIFT = 8u`, `CHILD_TYPE_SHIFT = 16u` — `meta.w` packing flags shared with `RaymarchNodeRecord.glsl`.
-- `void clear()` — clears the table and roots.
+- `void clear()` — clears the table and roots, including the host-only build provenance.
 - `uint32_t append(const OctreeRaymarchNode& node)` — appends a record and returns its index; patch parent links afterwards because the vector may reallocate.
 - `void setChild(uint32_t parent, int slot, int32_t child)` — sets a stored child index.
 - `void setPrunedChild(uint32_t parent, int slot)` — marks a child pruned by the node cap.
 - `void setChildType(uint32_t parent, int slot, uint32_t type)` — packs a non-surface child's SpaceType.
+- `namespace octree_raymarch`: `setChild`, `setPrunedChild`, `setChildType` free functions on a plain `std::vector<OctreeRaymarchNode>` — the same absolute-child contract, used by the slice builder before the splice.
+- `uint64_t octreeRaymarchTableHash(const OctreeRaymarchTable& table)` — FNV-1a over the uploaded node/root bytes; used by the build log and the incremental-vs-full verification.
 - `std::vector<OctreeRaymarchNode> nodes` — stored surface nodes.
 - `std::vector<OctreeRaymarchRoot> layerRoots` — one root per rendered layer.
 - `uint64_t version = 0` — monotonic revision bumped on every rebuild.
+- `bool incrementalSafe = false` — host-only: true only after a plain uncapped/global-budget build with no pruned surface child, i.e. every layer slice is independent of the global cap.
+- `uint64_t layerSignature = 0` — host-only FNV-1a of the rendered layer list (ids, renderer kinds, enabled/impostor gates, octree pointers); the incremental builder requires an exact match.
 
 ### `FileReader` (`FileReader.hpp`)
 
@@ -260,6 +265,8 @@ Static whole-file loader.
 |---|---|---|---|
 | `Scene::ChunkTopologyStatus` | `Scene.hpp` | `Ready`, `UpToDate`, `Unavailable` | Whether the GPU topology pass should run, skip, or cannot flatten the scene. |
 | `SceneCameraPose` | `SceneCameraPose.hpp` | `bool valid = false`; `glm::vec3 position{0.0f}`; `glm::quat orientation{1,0,0,0}`; `float farPlane = 0.0f` | Invalid keeps the current camera; `farPlane > 0` applies a scene-specific far plane. |
+| `RaymarchDirtyRegion` | `RaymarchDirtyRegion.hpp` | `Layer::Id layer = -1`; `glm::vec3 min{0}`, `max{0}`; `bool valid = false`; `bool wholeLayer = false` | One pending paint/terrain edit: the layer whose slice is rebuilt and the world AABB used to scope the vegetation bucket merge. Two layers (or a layer-list change) set the full-rebuild flag instead. |
+| `RaymarchBuildMode` | `RaymarchBuildMode.hpp` | `Full`, `Incremental` | Which table/vegetation build path produced the published revision. |
 | `Layer::Id` | `Layer.hpp` | `using Id = int` | Stable key, not the list position. |
 | `Scene` layer ids | `Scene.hpp` | `constexpr Layer::Id LAYER_OPAQUE = 0`, `LAYER_TRANSPARENT = 1`, `LAYER_VIDEO = 2`, `LAYER_TREES = 3`, `LAYER_CORK_YOUNG = 3`, `LAYER_CORK_MIDDLE_AGED = 4`, `LAYER_CORK_OLD = 5`, `LAYER_EUCALYPTUS_YOUNG = 6`, `LAYER_EUCALYPTUS_MATURE = 7`, `LAYER_EUCALYPTUS_OLD = 8`, `LAYER_PINE_YOUNG = 9`, `LAYER_PINE_MATURE = 10`, `LAYER_PINE_OLD = 11`, `LAYER_TREES_LAST = LAYER_PINE_OLD`; `constexpr size_t kTreeFamilyCount = 3`, `kTreeGenerations = 3` | Hidden tree layers are three families x three generations; `LAYER_TREES` aliases the first cork layer for saved-scene compatibility. |
 | `LayerImpostorInstance` | `LayerImpostorInstance.hpp` | `glm::vec3 position{0.0f}`, `normal{0.0f, 1.0f, 0.0f}`, `tint{1.0f}`; `float yaw = 0.0f` (radians), `scale = 1.0f` | One billboard placement. |

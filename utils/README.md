@@ -13,7 +13,7 @@ paths need.
 | File / folder | Purpose |
 |---|---|
 | `Scene.hpp/.cpp` | Abstract scene: dynamic layer list, loader entry point, chunk-topology flattening, SDF region/raymarch tables, debug cube walks and layer id constants. |
-| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. |
+| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. Its raymarch-table build has an incremental path that rebuilds only one dirty layer's contiguous BFS slice and splices it into the previous revision. |
 | `RemoteScene.hpp/.cpp` | `Scene` backed by the chunk-streaming server; downloads the snapshot, replays records through stub nodes and receives live batches on a receiver thread. |
 | `SceneLoaderCallback.hpp`, `SceneCameraPose.hpp` | Loader contract (layer octrees/handlers, impostor and foliage bindings, persistent event listener) and the optional framing pose/far plane a loader supplies. |
 | `MainSceneLoader.hpp` | Full Main scene: a round heightmap island clipped to a ball, with a flat-topped sea, fire, roads, the shared `TestObjectCatalog` and nine concurrently stamped tree layers (branch SDF, baked impostors and retained leaf-card sources); owns the camera-following `InfiniteTerrainListener`. |
@@ -33,7 +33,8 @@ paths need.
 | `GrassPlacement.hpp/.cpp` | Deterministic CPU grass placement and biome gate, the offline twin of `VegetationPlacement.comp`. |
 | `LandBrush.hpp/.cpp` | CPU terrain material classification for the LandBrush sentinel and normal brushes, the twin of `LandBrush.glsl`. |
 | `InfiniteTerrainListener.hpp/.cpp` | Extends the Main height field around the camera: one smooth heightmap volume per update after an occupancy probe (coverage radius horizontally, map-ball radius vertically), using the initial map sphere for the probe height and plane, deferred until after submission. |
-| `OctreeRaymarchTable.hpp/.cpp`, `OctreeRaymarchNode.hpp`, `OctreeRaymarchRoot.hpp`, `OctreeRaymarchPayload.hpp` | CPU-side flattened SDF raymarch table and its shader-mirrored node/root/payload layouts. |
+| `OctreeRaymarchTable.hpp/.cpp`, `OctreeRaymarchNode.hpp`, `OctreeRaymarchRoot.hpp`, `OctreeRaymarchPayload.hpp` | CPU-side flattened SDF raymarch table and its shader-mirrored node/root/payload layouts. The table also carries host-only build provenance (`incrementalSafe`, `layerSignature`) and a deterministic byte hash for full-vs-incremental verification. |
+| `RaymarchDirtyRegion.hpp`, `RaymarchBuildMode.hpp` | The paint funnel's dirty layer + world AABB (or whole-layer fallback) consumed by the incremental table/vegetation revision, and the full-vs-incremental build mode the worker reports back for the publish log. |
 | `FileReader.hpp/.cpp` | Static whole-file loader returning `std::vector<char>`. |
 
 ## Notes
@@ -46,6 +47,13 @@ paths need.
   [scene/README.md](../scene/README.md).
 - `GrassPlacement` and `LandBrush` must stay in sync with their GLSL twins;
   `SceneMaterialTable` must match the texture-array layer order.
+- A brush edit records one dirty layer + world AABB (`RaymarchDirtyRegion`).
+  `LocalScene::buildRaymarchTableIncremental` rebuilds that layer's contiguous
+  BFS slice, splices it into a copy of the published table, patches the shifted
+  absolute child bases and later layer roots, and falls back to the full walk on
+  any cap, layer-list or structural precondition it cannot prove. The untouched
+  layers stay byte-identical, so a full rebuild of the same state is the
+  reference (`VULKAN_RAYMARCH_VERIFY=1` compares both and logs `VERIFY MATCH`).
 - A tree impostor colour atlas is 3072x768 RGBA8 (9.0 MiB); the full
   12-level premultiplied mip chain is 12.0 MiB, and the half-resolution
   shading atlas (octahedral normal + leaf mask + AO) adds 2.25 MiB. The Main

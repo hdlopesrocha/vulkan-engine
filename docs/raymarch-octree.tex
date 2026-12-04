@@ -406,7 +406,13 @@ breadth-first and appends only \emph{Surface} nodes
 (\fpath{utils/LocalScene.cpp:498--718}). Non-surface children are not stored;
 their two-bit \code{SpaceType} is packed into the parent's flags, and surface
 children dropped by the node cap are marked in a pruned mask and fall back to
-the parent's trilinear field. Each record is 96\,B, six \code{vec4}s
+the parent's trilinear field. A revision after a brush edit uses
+\code{buildRaymarchTableIncremental}: it rebuilds only the edited layer's
+contiguous BFS slice in a scratch vector, splices it into a copy of the previous
+table, and patches the absolute child bases of the shifted nodes and the
+following layer roots. The untouched layers stay byte-identical; a full rebuild
+of the same state is the reference (\code{VULKAN\_RAYMARCH\_VERIFY=1}). Each
+record is 96\,B, six \code{vec4}s
 (\fpath{utils/OctreeRaymarchTable.hpp:26--39},
 \fpath{shaders/includes/octree/RaymarchNodeRecord.glsl:20--40}):
 

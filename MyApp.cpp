@@ -361,11 +361,21 @@ public:
     OctreeRaymarchTable raymarchBuildTable_;
     uint64_t raymarchTableVersion_ = 0;
 
-    struct VegetationBucket {
-        uint64_t nid = 0;
+    // One immutable bucket payload. Kept behind a shared_ptr so the published
+    // set can be captured by a worker and merged without copying the 400k
+    // sample vectors; a merge only copies the bucket records (shared_ptr).
+    struct VegetationBucketData {
         std::vector<glm::vec3> positions;
         std::vector<glm::vec3> normals;
         std::vector<int> brushes;
+    };
+    struct VegetationBucket {
+        uint64_t nid = 0;
+        // Integer 512 m chunk coordinate. Deterministic replacement/merge key;
+        // `nid` is the existing spatial hash derived from it and stays the
+        // renderer chunk id.
+        std::array<int32_t, 3> chunk{{0, 0, 0}};
+        std::shared_ptr<const VegetationBucketData> data;
     };
     struct RaymarchBuildResult {
         bool ok = false;
@@ -375,14 +385,28 @@ public:
         size_t totalSamples = 0;
         size_t grassPatches = 0;
         size_t sampledPatches = 0;
-        std::vector<VegetationBucket> buckets;
+        RaymarchBuildMode mode = RaymarchBuildMode::Full;
+        size_t dirtyBuckets = 0;
+        size_t replacedBuckets = 0;
+        size_t bucketCount = 0;
+        bool reusedPrevious = false;
+        std::shared_ptr<const std::vector<VegetationBucket>> buckets;
     };
     std::future<RaymarchBuildResult> raymarchBuildFuture_;
     uint64_t raymarchBuildGeneration_ = 0;
-    std::vector<VegetationBucket> raymarchSamples_;
+    // Immutable published sample set: the worker captures this snapshot and
+    // returns a merged set; publish only swaps the shared_ptr.
+    std::shared_ptr<const std::vector<VegetationBucket>> raymarchSamples_;
     size_t raymarchSampleTotal_ = 0;
     size_t raymarchGrassPatches_ = 0;
     size_t raymarchSampledPatches_ = 0;
+    // Dirty layer/AABB recorded at the paint funnel and consumed by the next
+    // table build. Multiple layers (or a whole-layer edit such as undo/live
+    // terrain expansion) coalesce into an invalid/wholeLayer region.
+    RaymarchDirtyRegion raymarchDirtyRegion_;
+    // True when the next build must walk every layer (initial build, scene
+    // load, layer-list change, or two layers edited before one revision).
+    bool raymarchFullRebuild_ = true;
     // Accumulated cloud wind displacement (world metres): integrated on the
     // host from the shared wind field's ambient fBm velocity so the cloud
     // pattern travels with the wind (SkyUniform::cloudWindDrift).
@@ -2455,14 +2479,30 @@ public:
     void waitForRaymarchBuild();
     // Worker half of the raymarch rebuild: samples grass positions from the
     // table's surface nodes without touching the renderer or GPU state.
+    // `previous` is the immutable published set captured by the worker; with
+    // `scoped` set only the buckets that intersect `dirty` are re-placed and
+    // the rest are carried over unchanged.
     static bool buildVegetationSamples(const OctreeRaymarchTable& table,
-                                       std::vector<VegetationBucket>& buckets,
+                                       const std::shared_ptr<const std::vector<VegetationBucket>>& previous,
+                                       const RaymarchDirtyRegion& dirty,
+                                       bool scoped,
+                                       std::shared_ptr<const std::vector<VegetationBucket>>& buckets,
                                        size_t& totalSamples,
                                        size_t& grassPatches,
-                                       size_t& sampledPatches);
+                                       size_t& sampledPatches,
+                                       size_t& dirtyBuckets,
+                                       size_t& replacedBuckets,
+                                       bool& reusedPrevious);
     // Main-thread half: clear the old set and enqueue the worker's buckets.
     // Replaces the previous vegetation set after a table rebuild.
     void generateVegetationFromRaymarchTable();
+    // Record/merge the dirty layer region at the paint funnel.
+    void markRaymarchDirtyRegion(Layer::Id layer, const glm::vec3& min,
+                                 const glm::vec3& max);
+    void markRaymarchDirtySphere(Layer::Id layer, const glm::vec3& center,
+                                 float radius);
+    void markRaymarchWholeLayerDirty(Layer::Id layer);
+    void markRaymarchWorldDirty();
     // Copies every live Layer::impostor() into the GPU impostor renderer and
     // reveals/hides the hidden tree layer from the nearest instance distance.
     void refreshTreeImpostorAssets();
@@ -5341,6 +5381,51 @@ uint64_t MyApp::raymarchLayerSignature() const {
     return h;
 }
 
+void MyApp::markRaymarchDirtyRegion(Layer::Id layer, const glm::vec3& min,
+                                    const glm::vec3& max) {
+    if (layer < 0 || raymarchFullRebuild_) return; // full walk already covers it
+    RaymarchDirtyRegion& region = raymarchDirtyRegion_;
+    if (!region.valid) {
+        region.layer = layer;
+        region.min = min;
+        region.max = max;
+        region.valid = true;
+        region.wholeLayer = false;
+        return;
+    }
+    if (region.layer != layer) {
+        // One splice can only rebuild one contiguous slice; two edited layers
+        // before the same revision need the full walk.
+        markRaymarchWorldDirty();
+        return;
+    }
+    region.min = glm::min(region.min, min);
+    region.max = glm::max(region.max, max);
+}
+
+void MyApp::markRaymarchDirtySphere(Layer::Id layer, const glm::vec3& center,
+                                    float radius) {
+    const glm::vec3 extent(glm::max(radius, 0.0f));
+    markRaymarchDirtyRegion(layer, center - extent, center + extent);
+}
+
+void MyApp::markRaymarchWholeLayerDirty(Layer::Id layer) {
+    if (layer < 0 || raymarchFullRebuild_) return;
+    RaymarchDirtyRegion& region = raymarchDirtyRegion_;
+    if (region.valid && region.layer != layer) {
+        markRaymarchWorldDirty();
+        return;
+    }
+    region.layer = layer;
+    region.valid = true;
+    region.wholeLayer = true;
+}
+
+void MyApp::markRaymarchWorldDirty() {
+    raymarchFullRebuild_ = true;
+    raymarchDirtyRegion_ = RaymarchDirtyRegion{};
+}
+
 void MyApp::waitForRaymarchBuild() {
     if (!raymarchBuildFuture_.valid()) return;
     try {
@@ -5390,21 +5475,61 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
             raymarchTableView_.reset();
             raymarchSamples_ = std::move(result.buckets);
             raymarchSampleTotal_ = result.totalSamples;
-            raymarchGrassPatches_ = result.grassPatches;
-            raymarchSampledPatches_ = result.sampledPatches;
+            // A scoped merge keeps the previous patch counters (they are
+            // diagnostics only; the exact global count is known for a full
+            // placement). A scoped call that could not scope ran the full
+            // placement and reports exact counters with dirtyBuckets == 0.
+            if (result.mode == RaymarchBuildMode::Full || result.dirtyBuckets == 0) {
+                if (!result.reusedPrevious) {
+                    raymarchGrassPatches_ = result.grassPatches;
+                    raymarchSampledPatches_ = result.sampledPatches;
+                }
+            }
             // Publish into this frame's slot now; the other slots version-check
             // on their next use (upload() is a no-op when the revision matches).
+            const auto uploadStart = std::chrono::steady_clock::now();
             renderer.upload(getCurrentFrame(), raymarchTable_);
+            const double uploadMs = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - uploadStart).count();
             // Sampling is already done; this only clears the old set and
-            // enqueues the worker's buckets for the render thread.
-            generateVegetationFromRaymarchTable();
+            // enqueues the worker's buckets for the render thread. A reused
+            // set is the exact previous immutable one, so the renderer still
+            // holds it: no reset, no re-enqueue, no grass flicker.
+            const auto vegStart = std::chrono::steady_clock::now();
+            if (!result.reusedPrevious) generateVegetationFromRaymarchTable();
+            const double vegMs = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - vegStart).count();
             const double publishMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - publishStart).count();
+            const bool scoped = result.mode == RaymarchBuildMode::Incremental &&
+                                result.dirtyBuckets > 0;
+            std::string sampleScope;
+            if (result.reusedPrevious) {
+                sampleScope = "reused previous set";
+            } else if (scoped) {
+                sampleScope = "scoped " + std::to_string(result.replacedBuckets) +
+                              "/" + std::to_string(result.dirtyBuckets) +
+                              " buckets replaced";
+            } else {
+                sampleScope = "full";
+            }
             std::cout << "[raymarch] published revision " << raymarchTable_.version
                       << ": " << raymarchTable_.nodes.size() << " nodes, "
                       << raymarchSampleTotal_ << " samples, build "
-                      << result.buildMs << " ms, samples " << result.sampleMs
-                      << " ms, publish " << publishMs << " ms" << std::endl;
+                      << result.buildMs << " ms ("
+                      << (result.mode == RaymarchBuildMode::Incremental
+                              ? "incremental" : "full")
+                      << "), samples "
+                      << result.sampleMs << " ms (" << sampleScope
+                      << "), buckets " << result.bucketCount << ", publish "
+                      << publishMs << " ms (upload " << uploadMs
+                      << " ms, vegetation " << vegMs << " ms)";
+            // The 65 MB FNV scan is a gate diagnostic, not a release cost.
+            if (std::getenv("VULKAN_RAYMARCH_VERIFY") != nullptr) {
+                std::cout << ", table hash "
+                          << octreeRaymarchTableHash(raymarchTable_);
+            }
+            std::cout << std::endl;
         }
     }
 
@@ -5421,8 +5546,11 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
         raymarchLayerSignature_ = sig;
         raymarchSignaturePrimed_ = true;
         raymarchDirty_ = true;
-        // The first build after content load starts immediately; layer-list
-        // changes keep the short debounce so a rebuild burst coalesces.
+        // The layer list changed (load/tab switch/add/remove/re-renderer):
+        // the slices are no longer a common base, so force the full walk. The
+        // first build after content load starts immediately; later changes
+        // keep the short debounce so a rebuild burst coalesces.
+        markRaymarchWorldDirty();
         raymarchDirtyTime_ = firstBuild ? 1.0f : 0.0f;
     }
     if (!raymarchDirty_) return;
@@ -5437,20 +5565,56 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
     // before touching the tree or destructing the scene.
     Scene& scene = world->activeScene();
     const size_t maxNodes = renderer.maxNodes();
+    // Consume the recorded edit scope. The worker owns the snapshot from here;
+    // edits that land while it runs accumulate in raymarchDirtyRegion_ for the
+    // next revision (a different layer invalidates the region -> full build).
+    const bool fullBuild = raymarchFullRebuild_;
+    const RaymarchDirtyRegion dirty =
+        fullBuild ? RaymarchDirtyRegion{} : raymarchDirtyRegion_;
+    raymarchFullRebuild_ = false;
+    raymarchDirtyRegion_ = RaymarchDirtyRegion{};
+    // Immutable snapshot for the scoped vegetation merge: only the pointer is
+    // copied, the bucket payloads stay shared with the published set.
+    std::shared_ptr<const std::vector<VegetationBucket>> previousSamples =
+        raymarchSamples_;
     raymarchBuildTable_.version = 0;
     raymarchBuildFuture_ = std::async(
         std::launch::async,
-        [this, &scene, maxNodes, generation]() {
+        [this, &scene, maxNodes, generation, dirty, previousSamples]() {
             RaymarchBuildResult result;
             result.generation = generation;
             const auto buildStart = std::chrono::steady_clock::now();
-            result.ok = scene.buildRaymarchTable(raymarchBuildTable_, maxNodes);
+            LocalScene* localScene = dynamic_cast<LocalScene*>(&scene);
+            if (localScene != nullptr && dirty.valid) {
+                // The ping-pong build target holds the revision before the
+                // last publish, not the current one. Start every incremental
+                // revision from the exact published table: the dirty slice
+                // rebuild then splices onto the current state, not a stale
+                // base (a copy is ~65 MB, an order of magnitude below the
+                // saved full walk).
+                raymarchBuildTable_ = raymarchTable_;
+                raymarchBuildTable_.version = 0;
+                result.mode = localScene->buildRaymarchTableIncremental(
+                    raymarchBuildTable_, maxNodes, dirty);
+                result.ok = !raymarchBuildTable_.nodes.empty();
+            } else {
+                raymarchBuildTable_.version = 0;
+                result.ok = scene.buildRaymarchTable(raymarchBuildTable_, maxNodes);
+                result.mode = RaymarchBuildMode::Full;
+            }
             result.buildMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - buildStart).count();
             const auto sampleStart = std::chrono::steady_clock::now();
-            buildVegetationSamples(raymarchBuildTable_, result.buckets,
-                                   result.totalSamples, result.grassPatches,
-                                   result.sampledPatches);
+            const bool scoped =
+                result.mode == RaymarchBuildMode::Incremental && dirty.valid &&
+                previousSamples && !previousSamples->empty();
+            buildVegetationSamples(
+                raymarchBuildTable_,
+                scoped ? previousSamples : nullptr, dirty, scoped,
+                result.buckets, result.totalSamples, result.grassPatches,
+                result.sampledPatches, result.dirtyBuckets,
+                result.replacedBuckets, result.reusedPrevious);
+            result.bucketCount = result.buckets ? result.buckets->size() : 0;
             result.sampleMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - sampleStart).count();
             return result;
@@ -5694,16 +5858,20 @@ void MyApp::refreshTreeFoliageAssets() {
     }
 }
 
-bool MyApp::buildVegetationSamples(const OctreeRaymarchTable& table,
-                                  std::vector<VegetationBucket>& bucketsOut,
-                                  size_t& totalSamples,
-                                  size_t& grassPatches,
-                                  size_t& sampledPatches) {
+bool MyApp::buildVegetationSamples(
+        const OctreeRaymarchTable& table,
+        const std::shared_ptr<const std::vector<VegetationBucket>>& previous,
+        const RaymarchDirtyRegion& dirty, bool scoped,
+        std::shared_ptr<const std::vector<VegetationBucket>>& bucketsOut,
+        size_t& totalSamples, size_t& grassPatches, size_t& sampledPatches,
+        size_t& dirtyBuckets, size_t& replacedBuckets, bool& reusedPrevious) {
+    (void)dirty;
     totalSamples = 0;
     grassPatches = 0;
     sampledPatches = 0;
-    bucketsOut.clear();
-    if (table.nodes.empty() || table.layerRoots.empty()) return true;
+    dirtyBuckets = 0;
+    replacedBuckets = 0;
+    reusedPrevious = false;
 
     constexpr float kBucketSize = 512.0f;
     constexpr size_t kMaxSamples = 4'000'000;
@@ -5713,127 +5881,507 @@ bool MyApp::buildVegetationSamples(const OctreeRaymarchTable& table,
     constexpr uint32_t kMaxPerPatch = 2048;
     const uint64_t grassMask = sceneGrassBrushMask();
 
-    struct Bucket {
+    using ChunkCoord = std::array<int32_t, 3>;
+    struct ChunkCoordHash {
+        size_t operator()(const ChunkCoord& c) const noexcept {
+            // FNV-1a over the three coordinates; the bucket map itself stays
+            // an unordered map, the published vector is sorted by nid.
+            uint64_t h = 1469598103934665603ull;
+            for (int32_t v : c) {
+                h ^= static_cast<uint32_t>(v);
+                h *= 1099511628211ull;
+            }
+            return static_cast<size_t>(h);
+        }
+    };
+    struct ScratchBucket {
         std::vector<glm::vec3> positions;
         std::vector<glm::vec3> normals;
         std::vector<int> brushes;
     };
-    std::unordered_map<uint64_t, Bucket> buckets;
-    buckets.reserve(1024);
+    using ScratchMap = std::unordered_map<ChunkCoord, ScratchBucket, ChunkCoordHash>;
 
-    // The table stores each layer's nodes as one contiguous BFS slice, so a
-    // layer's root index bounds its slice (the next root starts the next
-    // layer). Water roots are skipped: only solid surfaces seed blades.
+    auto chunkOf = [](const glm::vec3& p) -> ChunkCoord {
+        return ChunkCoord{
+            static_cast<int32_t>(std::floor(p.x / kBucketSize)),
+            static_cast<int32_t>(std::floor(p.y / kBucketSize)),
+            static_cast<int32_t>(std::floor(p.z / kBucketSize))};
+    };
+    auto nidOf = [](const ChunkCoord& c) -> uint64_t {
+        // Preserved from the original spatial hash so existing renderer chunk
+        // ids (and their per-chunk seeds) do not change.
+        const uint64_t key =
+            (static_cast<uint64_t>(static_cast<uint32_t>(c[0])) * 73856093ull) ^
+            (static_cast<uint64_t>(static_cast<uint32_t>(c[1])) * 19349663ull) ^
+            (static_cast<uint64_t>(static_cast<uint32_t>(c[2])) * 83492791ull);
+        return key != 0 ? key : 1ull;
+    };
+    auto cubeOfBucket = [](const ChunkCoord& c, glm::vec3& mn, glm::vec3& mx) {
+        mn = glm::vec3(c[0], c[1], c[2]) * kBucketSize;
+        mx = mn + glm::vec3(kBucketSize);
+    };
+
+    auto makePublished = [&](ScratchMap& buckets) {
+        auto out = std::make_shared<std::vector<VegetationBucket>>();
+        out->reserve(buckets.size());
+        for (auto& kv : buckets) {
+            if (kv.second.positions.empty()) continue;
+            VegetationBucket bucket;
+            bucket.chunk = kv.first;
+            bucket.nid = nidOf(kv.first);
+            auto payload = std::make_shared<VegetationBucketData>();
+            payload->positions = std::move(kv.second.positions);
+            payload->normals = std::move(kv.second.normals);
+            payload->brushes = std::move(kv.second.brushes);
+            bucket.data = std::move(payload);
+            out->push_back(std::move(bucket));
+        }
+        std::sort(out->begin(), out->end(),
+                  [](const VegetationBucket& a, const VegetationBucket& b) {
+                      return a.nid < b.nid;
+                  });
+        return out;
+    };
+
+    if (table.nodes.empty() || table.layerRoots.empty()) {
+        bucketsOut = std::make_shared<const std::vector<VegetationBucket>>();
+        return true;
+    }
+
+    // Emits every grass sample of one stored node. The callback receives the
+    // sample's 512 m bucket coordinate and returns whether it was stored; the
+    // global cap only advances for accepted samples, mirroring the original
+    // per-layer/per-node walk order for a full rebuild.
+    auto emitNode = [&](const OctreeRaymarchNode& rec, uint32_t nodeIndex,
+                        size_t& total, size_t limit, size_t& patches,
+                        size_t& sampled, bool& hitLimit, auto&& accept) {
+        const uint32_t childMask = static_cast<uint32_t>(rec.hsv1.w + 0.5f);
+        const bool leaf = (rec.meta.w & OctreeRaymarchTable::FLAG_LEAF) != 0;
+        // Interior nodes are covered by their stored surface children.
+        if (!leaf && childMask != 0) return;
+
+        const float size = rec.cubeMinSize.w;
+        if (!(size > 0.0f)) return;
+        const BoundingCube cube(glm::vec3(rec.cubeMinSize), size);
+
+        float sdf[8];
+        for (int c = 0; c < 4; ++c) { sdf[c] = rec.sdf0[c]; sdf[c + 4] = rec.sdf1[c]; }
+        if (SDF::eval(sdf) != SpaceType::Surface) return;
+
+        const glm::vec3 p = SDF::getPosition(sdf, cube);
+        glm::vec3 n = SDF::getNormalFromPosition(sdf, cube, p);
+        const float n2 = glm::dot(n, n);
+        if (!(n2 > 1e-8f)) return;
+        n *= 1.0f / std::sqrt(n2);
+
+        const int material = landbrush::resolveVertexMaterial(rec.meta.z, p, n);
+        // Original creation rule: only blade-bearing grass-biome materials
+        // seed tufts (sceneGrassBrushMask). Rock/snow/painted surfaces stay
+        // bare instead of being covered uniformly.
+        if (!grass::isGrassMaterial(grassMask, material)) return;
+        if (n.y < 0.35f) return; // cliffs stay bare
+        ++patches;
+
+        // One sample per ~kDensity of the patch footprint, capped so a
+        // coarse flat leaf cannot monopolise the instance budget.
+        const float area = size * size * glm::clamp(n.y, 0.0f, 1.0f);
+        uint32_t count = static_cast<uint32_t>(
+            std::lround(static_cast<double>(area) * kDensity));
+        count = std::clamp(count, 1u, kMaxPerPatch);
+        ++sampled;
+
+        const glm::vec3 cellMin(cube.getMin());
+        const float cellMaxY = cube.getMax().y;
+        const auto sdfAt = [&](float x, float y, float z) {
+            return SDF::interpolate(sdf, glm::vec3(x, y, z), cube);
+        };
+
+        uint32_t rng = static_cast<uint32_t>(nodeIndex * 2654435761u) ^ 0x9e3779b9u;
+        for (uint32_t k = 0; k < count; ++k) {
+            if (total >= limit) { hitLimit = true; return; }
+            const float fx = grass::randFloat(rng);
+            const float fz = grass::randFloat(rng);
+            const float x = cellMin.x + fx * size;
+            const float z = cellMin.z + fz * size;
+
+            // Vertical crossing inside this surface cell: bisect the
+            // trilinear field so blades sit on the real SDF surface
+            // instead of the patch-centre plane.
+            float lo = cellMin.y, hi = cellMaxY;
+            float flo = sdfAt(x, lo, z);
+            float fhi = sdfAt(x, hi, z);
+
+            if (flo * fhi > 0.0f) continue; // no surface in this column
+
+            for (int it = 0; it < 12; ++it) {
+                const float mid = 0.5f * (lo + hi);
+                const float fm = sdfAt(x, mid, z);
+                if (flo * fm <= 0.0f) { hi = mid; fhi = fm; }
+                else { lo = mid; flo = fm; }
+            }
+            const float y = 0.5f * (lo + hi);
+
+            if (accept(chunkOf(glm::vec3(x, y, z)), glm::vec3(x, y, z), n, material)) {
+                ++total;
+            }
+        }
+    };
+
+    // ── Scope ───────────────────────────────────────────────────────────
+    // Dirty buckets = buckets intersecting the recorded brush region plus the
+    // cubes of every sample-seeding node in the edited layer that the brush
+    // touched. Interior nodes are skipped by the placement walk, so their
+    // (possibly coarse) cubes must not widen the scope; the brush AABB covers
+    // nodes that were removed and therefore no longer appear in the table.
+    std::unordered_set<ChunkCoord, ChunkCoordHash> dirtyCoords;
+    bool reusePrevious = false;
+    if (scoped && previous) {
+        // A tree or water layer never seeds blades (both root slices are
+        // skipped by the placement walk), so an edit confined to it cannot
+        // change the published sample set.
+        bool dirtyLayerFeedsGrass = false;
+        for (const OctreeRaymarchRoot& root : table.layerRoots) {
+            if (root.layerId == dirty.layer && root.kind == 0 &&
+                !isTreeLayer(root.layerId)) {
+                dirtyLayerFeedsGrass = true;
+                break;
+            }
+        }
+        if (!dirtyLayerFeedsGrass) {
+            reusePrevious = true;
+        } else {
+            glm::vec3 scopeMin(0.0f);
+            glm::vec3 scopeMax(0.0f);
+            bool haveScope = false;
+            auto addScopeCube = [&](const glm::vec3& mn, const glm::vec3& mx) {
+                if (!haveScope) {
+                    scopeMin = mn;
+                    scopeMax = mx;
+                    haveScope = true;
+                } else {
+                    scopeMin = glm::min(scopeMin, mn);
+                    scopeMax = glm::max(scopeMax, mx);
+                }
+            };
+            if (!dirty.wholeLayer) {
+                addScopeCube(dirty.min, dirty.max);
+            }
+            const OctreeRaymarchRoot* dirtyRoot = nullptr;
+            size_t dirtyRootIndex = 0;
+            for (size_t r = 0; r < table.layerRoots.size(); ++r) {
+                if (table.layerRoots[r].layerId == dirty.layer) {
+                    dirtyRoot = &table.layerRoots[r];
+                    dirtyRootIndex = r;
+                    break;
+                }
+            }
+            if (dirtyRoot != nullptr) {
+                if (dirty.wholeLayer) {
+                    addScopeCube(glm::vec3(dirtyRoot->surfaceMin),
+                                 glm::vec3(dirtyRoot->surfaceMax));
+                } else {
+                    const uint32_t begin = dirtyRoot->nodeIndex;
+                    const uint32_t end = (dirtyRootIndex + 1 < table.layerRoots.size())
+                        ? table.layerRoots[dirtyRootIndex + 1].nodeIndex
+                        : static_cast<uint32_t>(table.nodes.size());
+                    for (uint32_t i = begin + 1; i < end; ++i) {
+                        const OctreeRaymarchNode& rec = table.nodes[i];
+                        const uint32_t childMask =
+                            static_cast<uint32_t>(rec.hsv1.w + 0.5f);
+                        const bool leaf =
+                            (rec.meta.w & OctreeRaymarchTable::FLAG_LEAF) != 0;
+                        if (!leaf && childMask != 0) continue;
+                        const float size = rec.cubeMinSize.w;
+                        if (!(size > 0.0f)) continue;
+                        const glm::vec3 mn(rec.cubeMinSize);
+                        const glm::vec3 mx = mn + glm::vec3(size);
+                        if (mx.x < dirty.min.x || mn.x > dirty.max.x ||
+                            mx.y < dirty.min.y || mn.y > dirty.max.y ||
+                            mx.z < dirty.min.z || mn.z > dirty.max.z) {
+                            continue;
+                        }
+                        addScopeCube(mn, mx);
+                    }
+                }
+            }
+            if (haveScope) {
+                const int32_t cx0 = static_cast<int32_t>(std::floor(scopeMin.x / kBucketSize));
+                const int32_t cy0 = static_cast<int32_t>(std::floor(scopeMin.y / kBucketSize));
+                const int32_t cz0 = static_cast<int32_t>(std::floor(scopeMin.z / kBucketSize));
+                const int32_t cx1 = static_cast<int32_t>(std::floor(scopeMax.x / kBucketSize));
+                const int32_t cy1 = static_cast<int32_t>(std::floor(scopeMax.y / kBucketSize));
+                const int32_t cz1 = static_cast<int32_t>(std::floor(scopeMax.z / kBucketSize));
+                const int64_t nx = static_cast<int64_t>(cx1) - cx0 + 1;
+                const int64_t ny = static_cast<int64_t>(cy1) - cy0 + 1;
+                const int64_t nz = static_cast<int64_t>(cz1) - cz0 + 1;
+                const int64_t volume = nx * ny * nz;
+                // A scope covering more buckets than the published set means
+                // a full rebuild is cheaper (and avoids a pathological loop).
+                if (volume > 0 &&
+                    volume <= static_cast<int64_t>(previous->size()) + 64) {
+                    for (int32_t z = cz0; z <= cz1; ++z)
+                        for (int32_t y = cy0; y <= cy1; ++y)
+                            for (int32_t x = cx0; x <= cx1; ++x)
+                                dirtyCoords.insert(ChunkCoord{x, y, z});
+                }
+            }
+        }
+    }
+
+    if (reusePrevious) {
+        // No stored node changed its sampling fields (e.g. a paint stroke that
+        // resolved to the same material everywhere): the published set is
+        // already exact.
+        size_t kept = 0;
+        for (const VegetationBucket& bucket : *previous) {
+            kept += bucket.data ? bucket.data->positions.size() : 0;
+        }
+        bucketsOut = previous;
+        totalSamples = kept;
+        reusedPrevious = true;
+        return true;
+    }
+
+    const bool canScope = scoped && previous && !dirtyCoords.empty();
+    if (!canScope) {
+        // ── Full placement ─────────────────────────────────────────────
+        ScratchMap buckets;
+        buckets.reserve(1024);
+        size_t patches = 0;
+        size_t sampled = 0;
+        size_t total = 0;
+        bool hitLimit = false;
+        const size_t limit = kMaxSamples;
+        for (size_t r = 0; r < table.layerRoots.size(); ++r) {
+            const OctreeRaymarchRoot& root = table.layerRoots[r];
+            if (root.kind != 0) continue; // 0 = Solid
+            if (isTreeLayer(root.layerId)) continue;
+            const uint32_t begin = root.nodeIndex;
+            const uint32_t end = (r + 1 < table.layerRoots.size())
+                ? table.layerRoots[r + 1].nodeIndex
+                : static_cast<uint32_t>(table.nodes.size());
+            for (uint32_t i = begin; i < end; ++i) {
+                if (i == root.nodeIndex) continue; // whole-domain root cube
+                emitNode(table.nodes[i], i, total, limit, patches, sampled,
+                         hitLimit,
+                         [&](const ChunkCoord& c, const glm::vec3& p,
+                             const glm::vec3& n, int material) {
+                             ScratchBucket& bucket = buckets[c];
+                             bucket.positions.push_back(p);
+                             bucket.normals.push_back(n);
+                             bucket.brushes.push_back(material);
+                             return true;
+                         });
+            }
+        }
+        auto published = makePublished(buckets);
+        totalSamples = total;
+        grassPatches = patches;
+        sampledPatches = sampled;
+        bucketsOut = std::move(published);
+        return true;
+    }
+
+    // ── Scoped merge ──────────────────────────────────────────────────────
+    // Re-place every node (from every grass layer) whose cube intersects the
+    // dirty bucket union. Samples that land outside the dirty set belong to
+    // kept buckets and are dropped here; samples inside replace the old
+    // bucket wholesale, so the result is identical to a full rebuild of the
+    // same table for every bucket in the scope.
+    glm::vec3 resampleMin(0.0f);
+    glm::vec3 resampleMax(0.0f);
+    bool haveResample = false;
+    for (const ChunkCoord& c : dirtyCoords) {
+        glm::vec3 mn, mx;
+        cubeOfBucket(c, mn, mx);
+        if (!haveResample) {
+            resampleMin = mn;
+            resampleMax = mx;
+            haveResample = true;
+        } else {
+            resampleMin = glm::min(resampleMin, mn);
+            resampleMax = glm::max(resampleMax, mx);
+        }
+    }
+    dirtyBuckets = dirtyCoords.size();
+
+    size_t keptSamples = 0;
+    for (const VegetationBucket& bucket : *previous) {
+        if (dirtyCoords.find(bucket.chunk) != dirtyCoords.end()) continue;
+        keptSamples += bucket.data ? bucket.data->positions.size() : 0;
+    }
+    if (keptSamples >= kMaxSamples) {
+        // The global cap was already reached; reproducing the full walk's
+        // clipping is not possible from a bucket merge.
+        std::shared_ptr<const std::vector<VegetationBucket>> full;
+        size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
+        bool freused = false;
+        buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
+                               freused);
+        bucketsOut = std::move(full);
+        totalSamples = ft;
+        grassPatches = fg;
+        sampledPatches = fs;
+        dirtyBuckets = 0;
+        return true;
+    }
+
+    ScratchMap newBuckets;
+    size_t newPatches = 0;
+    size_t newSampled = 0;
+    size_t newTotal = 0;
+    bool hitLimit = false;
+    const size_t limit = kMaxSamples - keptSamples;
     for (size_t r = 0; r < table.layerRoots.size(); ++r) {
         const OctreeRaymarchRoot& root = table.layerRoots[r];
         if (root.kind != 0) continue; // 0 = Solid
-        // Tree surfaces are not a grass substrate: the hidden tree layers'
-        // impostor instances own that vegetation.
         if (isTreeLayer(root.layerId)) continue;
         const uint32_t begin = root.nodeIndex;
         const uint32_t end = (r + 1 < table.layerRoots.size())
             ? table.layerRoots[r + 1].nodeIndex
             : static_cast<uint32_t>(table.nodes.size());
-
-        for (uint32_t i = begin; i < end && totalSamples < kMaxSamples; ++i) {
-            if (i == root.nodeIndex) continue; // whole-domain root cube
+        for (uint32_t i = begin; i < end; ++i) {
+            if (i == root.nodeIndex) continue;
             const OctreeRaymarchNode& rec = table.nodes[i];
-            const uint32_t childMask = static_cast<uint32_t>(rec.hsv1.w + 0.5f);
-            const bool leaf = (rec.meta.w & OctreeRaymarchTable::FLAG_LEAF) != 0;
-            // Interior nodes are covered by their stored surface children.
-            if (!leaf && childMask != 0) continue;
-
             const float size = rec.cubeMinSize.w;
             if (!(size > 0.0f)) continue;
-            const BoundingCube cube(glm::vec3(rec.cubeMinSize), size);
-
-            float sdf[8];
-            for (int c = 0; c < 4; ++c) { sdf[c] = rec.sdf0[c]; sdf[c + 4] = rec.sdf1[c]; }
-            if (SDF::eval(sdf) != SpaceType::Surface) continue;
-
-            const glm::vec3 p = SDF::getPosition(sdf, cube);
-            glm::vec3 n = SDF::getNormalFromPosition(sdf, cube, p);
-            const float n2 = glm::dot(n, n);
-            if (!(n2 > 1e-8f)) continue;
-            n *= 1.0f / std::sqrt(n2);
-
-            const int material = landbrush::resolveVertexMaterial(rec.meta.z, p, n);
-            // Original creation rule: only blade-bearing grass-biome materials
-            // seed tufts (sceneGrassBrushMask). Rock/snow/painted surfaces stay
-            // bare instead of being covered uniformly.
-            if (!grass::isGrassMaterial(grassMask, material)) continue;
-            if (n.y < 0.35f) continue; // cliffs stay bare
-            ++grassPatches;
-
-            // One sample per ~kDensity of the patch footprint, capped so a
-            // coarse flat leaf cannot monopolise the instance budget.
-            const float area = size * size * glm::clamp(n.y, 0.0f, 1.0f);
-            uint32_t count = static_cast<uint32_t>(
-                std::lround(static_cast<double>(area) * kDensity));
-            count = std::clamp(count, 1u, kMaxPerPatch);
-            ++sampledPatches;
-
-            const glm::vec3 cellMin(cube.getMin());
-            const float cellMaxY = cube.getMax().y;
-            const auto sdfAt = [&](float x, float y, float z) {
-                return SDF::interpolate(sdf, glm::vec3(x, y, z), cube);
-            };
-
-            uint32_t rng = static_cast<uint32_t>(i * 2654435761u) ^ 0x9e3779b9u;
-            for (uint32_t k = 0; k < count && totalSamples < kMaxSamples; ++k) {
-                const float fx = grass::randFloat(rng);
-                const float fz = grass::randFloat(rng);
-                const float x = cellMin.x + fx * size;
-                const float z = cellMin.z + fz * size;
-
-                // Vertical crossing inside this surface cell: bisect the
-                // trilinear field so blades sit on the real SDF surface
-                // instead of the patch-centre plane.
-                float lo = cellMin.y, hi = cellMaxY;
-                float flo = sdfAt(x, lo, z);
-                float fhi = sdfAt(x, hi, z);
-
-                if (flo * fhi > 0.0f) continue; // no surface in this column
-
-                for (int it = 0; it < 12; ++it) {
-                    const float mid = 0.5f * (lo + hi);
-                    const float fm = sdfAt(x, mid, z);
-                    if (flo * fm <= 0.0f) { hi = mid; fhi = fm; }
-                    else { lo = mid; flo = fm; }
-                }
-                const float y = 0.5f * (lo + hi);
-
-                const uint64_t key =
-                    (static_cast<uint64_t>(static_cast<uint32_t>(std::floor(x / kBucketSize))) * 73856093ull) ^
-                    (static_cast<uint64_t>(static_cast<uint32_t>(std::floor(y / kBucketSize))) * 19349663ull) ^
-                    (static_cast<uint64_t>(static_cast<uint32_t>(std::floor(z / kBucketSize))) * 83492791ull);
-                const uint64_t nid = key != 0 ? key : 1ull;
-                Bucket& bucket = buckets[nid];
-                bucket.positions.emplace_back(x, y, z);
-                bucket.normals.push_back(n);
-                // Keep the resolved terrain material: the shared placement
-                // logic applies the same dominant-vertex grass test as the
-                // raster/export paths.
-                bucket.brushes.push_back(material);
-                ++totalSamples;
+            const glm::vec3 mn(rec.cubeMinSize);
+            const glm::vec3 mx = mn + glm::vec3(size);
+            if (!haveResample ||
+                mx.x < resampleMin.x || mn.x > resampleMax.x ||
+                mx.y < resampleMin.y || mn.y > resampleMax.y ||
+                mx.z < resampleMin.z || mn.z > resampleMax.z) {
+                continue;
             }
+            emitNode(rec, i, newTotal, limit, newPatches, newSampled, hitLimit,
+                     [&](const ChunkCoord& c, const glm::vec3& p,
+                         const glm::vec3& n, int material) {
+                         if (dirtyCoords.find(c) == dirtyCoords.end()) return false;
+                         ScratchBucket& bucket = newBuckets[c];
+                         bucket.positions.push_back(p);
+                         bucket.normals.push_back(n);
+                         bucket.brushes.push_back(material);
+                         return true;
+                     });
         }
     }
+    if (hitLimit) {
+        std::shared_ptr<const std::vector<VegetationBucket>> full;
+        size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
+        bool freused = false;
+        buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
+                               freused);
+        bucketsOut = std::move(full);
+        totalSamples = ft;
+        grassPatches = fg;
+        sampledPatches = fs;
+        dirtyBuckets = 0;
+        return true;
+    }
 
-    bucketsOut.reserve(buckets.size());
-    for (auto& kv : buckets) {
+    auto merged = std::make_shared<std::vector<VegetationBucket>>();
+    merged->reserve(previous->size() + newBuckets.size());
+    for (const VegetationBucket& bucket : *previous) {
+        if (dirtyCoords.find(bucket.chunk) != dirtyCoords.end()) continue;
+        merged->push_back(bucket);
+    }
+    for (auto& kv : newBuckets) {
         if (kv.second.positions.empty()) continue;
         VegetationBucket bucket;
-        bucket.nid = kv.first;
-        bucket.positions = std::move(kv.second.positions);
-        bucket.normals = std::move(kv.second.normals);
-        bucket.brushes = std::move(kv.second.brushes);
-        bucketsOut.push_back(std::move(bucket));
+        bucket.chunk = kv.first;
+        bucket.nid = nidOf(kv.first);
+        auto payload = std::make_shared<VegetationBucketData>();
+        payload->positions = std::move(kv.second.positions);
+        payload->normals = std::move(kv.second.normals);
+        payload->brushes = std::move(kv.second.brushes);
+        bucket.data = std::move(payload);
+        merged->push_back(std::move(bucket));
+        ++replacedBuckets;
     }
-    std::sort(bucketsOut.begin(), bucketsOut.end(),
+    std::sort(merged->begin(), merged->end(),
               [](const VegetationBucket& a, const VegetationBucket& b) {
                   return a.nid < b.nid;
               });
+    totalSamples = keptSamples + newTotal;
+    // Patch counters are not part of the vertex contract; carry the previous
+    // totals so the diagnostic line stays meaningful without a global walk.
+    grassPatches = 0;
+    sampledPatches = 0;
+    bucketsOut = std::move(merged);
+
+    // Correctness harness (off by default; costs one full sampling pass):
+    // the scoped replacement must reproduce the full placement for every
+    // bucket in the dirty set, and leave every other bucket pointing at the
+    // previous immutable payload. A full-vs-scoped comparison over ALL buckets
+    // is not meaningful after a structural edit: absolute node indices shift,
+    // so the index-seeded RNG intentionally keeps the unchanged buckets
+    // instead of reshuffling the whole world.
+    if (std::getenv("VULKAN_VEG_SCOPE_VERIFY") != nullptr) {
+        std::shared_ptr<const std::vector<VegetationBucket>> full;
+        size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
+        bool freused = false;
+        buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
+                               freused);
+        auto indexByChunk = [](const std::shared_ptr<const std::vector<VegetationBucket>>& set) {
+            std::unordered_map<ChunkCoord, const VegetationBucket*, ChunkCoordHash> map;
+            if (set) {
+                map.reserve(set->size() * 2 + 1);
+                for (const VegetationBucket& bucket : *set) map.emplace(bucket.chunk, &bucket);
+            }
+            return map;
+        };
+        const auto previousMap = indexByChunk(previous);
+        const auto scopedMap = indexByChunk(bucketsOut);
+        const auto fullMap = indexByChunk(full);
+        auto samePayload = [](const VegetationBucket* a, const VegetationBucket* b) {
+            if (a == nullptr || b == nullptr) return a == b;
+            if (!a->data || !b->data) return a->data == b->data;
+            if (a->data->positions.size() != b->data->positions.size()) return false;
+            if (a->data->positions.empty()) return true;
+            return std::memcmp(a->data->positions.data(), b->data->positions.data(),
+                               a->data->positions.size() * sizeof(glm::vec3)) == 0 &&
+                   std::memcmp(a->data->normals.data(), b->data->normals.data(),
+                               a->data->normals.size() * sizeof(glm::vec3)) == 0 &&
+                   std::memcmp(a->data->brushes.data(), b->data->brushes.data(),
+                               a->data->brushes.size() * sizeof(int)) == 0;
+        };
+        bool same = true;
+        size_t comparedBuckets = 0;
+        for (const VegetationBucket& bucket : *bucketsOut) {
+            if (dirtyCoords.find(bucket.chunk) != dirtyCoords.end()) continue;
+            const auto it = previousMap.find(bucket.chunk);
+            if (it == previousMap.end() || it->second->data != bucket.data) {
+                same = false;
+                break;
+            }
+        }
+        for (const ChunkCoord& coord : dirtyCoords) {
+            const auto s = scopedMap.find(coord);
+            const auto f = fullMap.find(coord);
+            const VegetationBucket* sp = s == scopedMap.end() ? nullptr : s->second;
+            const VegetationBucket* fp = f == fullMap.end() ? nullptr : f->second;
+            ++comparedBuckets;
+            if (!samePayload(sp, fp)) {
+                same = false;
+                break;
+            }
+        }
+        if (same) {
+            std::cout << "[veg] scoped placement VERIFY MATCH (" << totalSamples
+                      << " samples, " << comparedBuckets << " dirty bucket(s))"
+                      << std::endl;
+        } else {
+            std::cerr << "[veg] scoped placement VERIFY FAILED (scoped "
+                      << (bucketsOut ? bucketsOut->size() : 0) << " vs full "
+                      << (full ? full->size() : 0)
+                      << "); publishing the full placement" << std::endl;
+            bucketsOut = std::move(full);
+            totalSamples = ft;
+            grassPatches = fg;
+            sampledPatches = fs;
+            dirtyBuckets = 0;
+        }
+    }
     return true;
 }
 
@@ -5844,23 +6392,30 @@ void MyApp::generateVegetationFromRaymarchTable() {
 
     if (raymarchTable_.nodes.empty() || raymarchTable_.layerRoots.empty()) {
         veg->clearAllInstances();
-        raymarchSamples_.clear();
+        raymarchSamples_.reset();
         raymarchSampleTotal_ = raymarchGrassPatches_ = raymarchSampledPatches_ = 0;
         return;
     }
 
     // Replace the previous set (layer edits rebuild the table). The sampling
     // itself ran on the worker; this loop only hands the ready buckets to the
-    // vegetation renderer, which queues them for the render thread.
+    // vegetation renderer, which queues them for the render thread. Kept for
+    // both full and scoped builds: the 74 ms publish was dominated by the
+    // table upload, and the per-bucket payloads are immutable shared blocks.
     veg->clearAllInstances();
-    for (const VegetationBucket& bucket : raymarchSamples_) {
-        if (bucket.positions.empty()) continue;
-        veg->generateForSamples(this, bucket.nid, bucket.positions,
-                                bucket.normals, bucket.brushes);
+    const size_t bucketCount = raymarchSamples_ ? raymarchSamples_->size() : 0;
+    size_t queued = 0;
+    if (raymarchSamples_) {
+        for (const VegetationBucket& bucket : *raymarchSamples_) {
+            if (!bucket.data || bucket.data->positions.empty()) continue;
+            veg->generateForSamples(this, bucket.nid, bucket.data->positions,
+                                    bucket.data->normals, bucket.data->brushes);
+            ++queued;
+        }
     }
 
     std::cout << "[veg] raymarch placement: samples=" << raymarchSampleTotal_
-              << " chunks=" << raymarchSamples_.size()
+              << " chunks=" << queued << "/" << bucketCount
               << " grassPatches=" << raymarchGrassPatches_
               << " sampledPatches=" << raymarchSampledPatches_
               << " queued=" << veg->pendingChunkCount() << std::endl;
@@ -6458,6 +7013,17 @@ void MyApp::applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& swe
     };
     forEachBrushSDF(sampled, model, sweepStart, sampled.minSize, "[applyBrushEventToLayer]", applyEntry);
 
+    // Record the edit scope for the incremental table/vegetation revision.
+    // The octree rewrites corner samples down to `minSize`; the analytic brush
+    // bounds are padded by two lattice cells so every node whose stored SDF
+    // could have changed is inside the scoped vegetation region. The table
+    // slice rebuild itself is bounded by the layer, not this AABB.
+    glm::vec3 boundsCenter(entry.translate);
+    float boundsRadius = glm::length(entry.scale);
+    computeBrushBounds(entry, sweepStart, boundsCenter, boundsRadius);
+    markRaymarchDirtySphere(targetLayer, boundsCenter,
+                            boundsRadius + std::max(sampled.minSize, 0.0f) * 2.0f);
+
     // A brush edit changes stored SDF corners even for chunks whose
     // tessellation batch is not drained this frame (e.g. edits outside the
     // current LoD/visibility window). Mark the raymarch table dirty here, at
@@ -6576,6 +7142,10 @@ void MyApp::undoBrushLayer(Layer::Id layer, bool group) {
     }
 
     history.events.resize(history.events.size() - undoCount);
+
+    // Restoring the base rewrites the whole layer, not just the replayed
+    // brush bounds: mark the layer's entire slice/bucket set dirty.
+    markRaymarchWholeLayerDirty(layer);
 
     {
         std::lock_guard<std::mutex> lock(layersSyncMutex_);
@@ -6735,6 +7305,9 @@ void MyApp::action() {
 
 void MyApp::resetSceneState(bool clearOctreeContent) {
     clearBrushHistory();
+    // The table/vegetation worker reads the outgoing scene; the new content
+    // has no reusable slices or buckets.
+    markRaymarchWorldDirty();
     // The manager owns the content thread and joins/finalizes it before this
     // hook runs; only GPU-side streaming counters reset here.
     contentStreaming_.store(false);
@@ -6772,6 +7345,8 @@ void MyApp::resetSceneState(bool clearOctreeContent) {
     if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
         raymarchTable_.clear();
         raymarchTableView_.reset();
+        raymarchSamples_.reset();
+        raymarchSampleTotal_ = raymarchGrassPatches_ = raymarchSampledPatches_ = 0;
         // Hand-off state belongs to the old scene: its Layer::Ids may be
         // reused by the next one.
         impostorRealVisible_.clear();
@@ -7076,7 +7651,16 @@ void MyApp::processTerrainListenerWork() {
     if (!layers.empty()) {
         // The SDF raymarch table walks the octree; rebuild it on the next
         // update so the newly generated surface appears in the same frame
-        // slot that is safe to update (postSubmit runs after present).
+        // slot that is safe to update (postSubmit runs after present). The
+        // listener has no useful bounds for the expanded map, so the affected
+        // layer is rebuilt as a whole slice (still cheaper than every layer).
+        if (world) {
+            for (size_t index : layers) {
+                if (const Layer* layer = world->activeScene().layerAt(index)) {
+                    markRaymarchWholeLayerDirty(layer->id());
+                }
+            }
+        }
         raymarchDirty_ = true;
         raymarchDirtyTime_ = 1.0f;
     }
@@ -7705,6 +8289,7 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
     }
     raymarchSignaturePrimed_ = false;
     raymarchLayerSignature_ = 0;
+    markRaymarchWorldDirty();
     raymarchDirty_ = true;
     raymarchDirtyTime_ = 1.0f;
     ensureLayerHandlers();
@@ -7842,6 +8427,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     // New octree content is the ONE geometry source now (terrain does not
     // mesh), so skip the debounce: the first post-load update rebuilds and
     // uploads the raymarch table immediately.
+    markRaymarchWorldDirty();
     raymarchDirty_ = true;
     raymarchDirtyTime_ = 1.0f;
 

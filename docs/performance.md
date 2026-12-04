@@ -59,7 +59,7 @@ frames and `VULKAN_HIDE_UI=1`; the fixed-camera A/B/C used the cork camera with
 | Issue | Status |
 |---|---|
 | C1 | **Closed** — stamp phase at its 5.20 s critical-path floor; bake is new content |
-| C2 | **Partial** — table build/samples off-thread and publish 74.1 ms; card rebuild and 2.76 s edit latency remain (N1, N2) |
+| C2 | **Partial** — table build/samples off-thread and publish 74.1 ms; incremental layer-slice table + scoped vegetation landed (N2), terrain slice rebuild is the remaining edit-latency floor |
 | H1 | **Closed** — 683,522 / 786,432 (86.9%), 102,910 nodes headroom; per-layer retry retained |
 | H2 | **Closed** — device-local node/root, staged upload, 43.2 ms for 65.62 MB |
 | H3 | **Partial** — split and labels correct; `TOP_OF_PIPE`/`BOTTOM_OF_PIPE` and dead slots remain (N5) |
@@ -291,6 +291,41 @@ trustworthy.
   edit, syncval and GPU-assisted validation on the slice swap.
 - **Done when:** the edit appears within 200–500 ms of the stroke and the full
   rebuild still produces the same hash.
+
+**Iteration 3 status (implemented).** The paint funnel now records the edited
+layer and a padded world AABB (`RaymarchDirtyRegion`) in
+`applyBrushEventToLayer`; undo and live terrain expansion mark the whole layer,
+and a layer-list change forces a full build. The worker copies the current
+published table into the ping-pong target and calls
+`LocalScene::buildRaymarchTableIncremental`, which rebuilds only the dirty
+layer's contiguous BFS slice, splices it, patches every shifted absolute child
+base (`meta.y`) and later `layerRoots[].nodeIndex`, and falls back to the full
+walk on a cap, a layer-list/signature mismatch or a non-surface root. Table
+bytes are unchanged: the full build still hashes to `14460719875104966031`, and
+`VULKAN_RAYMARCH_VERIFY=1` rebuilds the full table after every incremental
+revision and logs `VERIFY MATCH` only when the node bytes and layer roots are
+identical.
+
+Vegetation keeps an immutable shared bucket set (`shared_ptr<const
+vector<VegetationBucket>>`); a bucket carries its integer 512 m chunk
+coordinate, and the worker re-places only the buckets intersecting the dirty
+AABB plus the cubes of sample-seeding nodes in the edited layer. Unchanged
+buckets are reused by pointer, so an edit no longer copies or re-places 404k
+samples. A tree or water layer never seeds blades, so its edits reuse the whole
+previous set (`samples 0.05 ms` measured). The publish path still calls
+`clearAllInstances` + `generateForSamples` for every bucket; measured publish
+remains the same order as the audit (60–160 ms in debug, with noisy outliers
+under GPU contention).
+
+Measured debug (`-O0`) wall times on the shared host, one Opaque stroke
+(378k-node slice): build 474–898 ms (slice build 420–687 ms, splice 17–75 ms),
+scoped samples 48–127 ms replacing 4 of 8 buckets, publish 60–160 ms
+(occasional multi-second driver-contention outlier). A tree-layer stroke
+rebuilds a 15k-node slice in ~22 ms + 5 ms splice and reuses the sample set.
+The sampling half of N2 is now ~20–40× cheaper; the remaining floor is the
+terrain layer's whole-slice rebuild, so the 200–500 ms end-to-end target still
+depends on that slice (roughly 0.4–0.7 s debug here) and should be re-measured
+in a release run on an idle host.
 
 #### N3 — Card LOD for the forest view
 

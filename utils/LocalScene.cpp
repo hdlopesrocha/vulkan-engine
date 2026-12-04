@@ -16,6 +16,7 @@
 #include <cstring>
 #include <shared_mutex>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cfloat>
 #include <cstdlib>
@@ -275,7 +276,246 @@ bool buildGpuTopologyInput(const Octree& tree, OctreeNode* chunk, const Bounding
     out.activeVertexCount = vertexSlot;
     return true;
 }
+
+// ── SDF raymarch table: per-layer slice builder ─────────────────────────────
+// Diagnostic counters for one layer slice. The full pass aggregates them into
+// its summary; the incremental path only rebuilds one slice, so it keeps the
+// dirty slice's counters for its own log line.
+struct LayerSliceStats {
+    OctreeRaymarchRoot root;
+    size_t nodesAdded = 0;
+    size_t surfaceSeen = 0;
+    size_t prunedChildren = 0;
+    size_t solidChildren = 0;
+    size_t emptyChildren = 0;
+    size_t storedInfNodes = 0;
+    size_t typeSdfMismatches = 0;
+    size_t missingSurfaceChildren = 0;
+    uint32_t maxDepth = 0;
+};
+
+OctreeRaymarchNode makeRaymarchRecord(OctreeNode* node, const BoundingCube& cube) {
+    OctreeRaymarchNode rec{};
+    for (int i = 0; i < 4; ++i) rec.sdf0[i] = node->sdf[i];
+    for (int i = 0; i < 4; ++i) rec.sdf1[i] = node->sdf[i + 4];
+    rec.cubeMinSize = glm::vec4(cube.getMin(), cube.getLengthX());
+    // meta.y is the child base, not a SpaceType: every stored node is
+    // Surface and setChild() fills in the contiguous child range. hsv1.w
+    // starts at 0 (child mask = no stored children).
+    rec.meta = glm::ivec4(
+        static_cast<int32_t>(node->getLod()),
+        0,
+        node->brushIndex,
+        node->isLeaf() ? static_cast<int32_t>(OctreeRaymarchTable::FLAG_LEAF) : 0);
+    rec.hsv0 = glm::vec4(node->hsv, static_cast<float>(node->textureType));
+    rec.hsv1 = glm::vec4(node->data, 0.0f, 0.0f);
+    return rec;
 }
+
+// Builds one layer's contiguous BFS slice into `nodes`, starting at the
+// absolute index `layerStart`. Child bases are written as absolute indices, so
+// the same function produces the full pass's nodes directly in the table and
+// the incremental path's slice in a scratch vector. `layerBudget` is the
+// global-cap remainder the full pass would have given this layer; the
+// incremental caller validates that the rebuilt slice still fits.
+//
+// Returns false when the layer has no surface root (the full pass skips such a
+// layer entirely, so it contributes no root entry and no nodes).
+bool buildRaymarchLayerSlice(std::vector<OctreeRaymarchNode>& nodes,
+                             size_t layerStart, size_t layerBudget,
+                             const Layer& layer, bool logGeometry,
+                             LayerSliceStats& stats) {
+    stats = LayerSliceStats{};
+    std::shared_ptr<Octree> tree = layer.octreeRef();
+    if (!tree || tree->root == nullptr || !tree->allocator) return false;
+
+    std::shared_lock<std::shared_mutex> treeLock(tree->treeMutex);
+    OctreeNode* root = tree->root;
+    if (root->getType() != SpaceType::Surface) return false; // no isosurface in this layer
+
+    // Entry 0 of each layer's slice is its root. The shader ray-boxes the
+    // root cube and descends from there; non-surface roots would have no
+    // surface to shade, so they are skipped.
+    const BoundingCube rootCube = static_cast<const BoundingCube&>(*tree);
+    if (logGeometry) {
+        std::cout << "[LocalScene] SDF raymarch root cube (layer " << layer.id()
+                  << " '" << layer.name() << "'): min=(" << rootCube.getMin().x << ", "
+                  << rootCube.getMin().y << ", " << rootCube.getMin().z << ") size="
+                  << rootCube.getLengthX() << std::endl;
+    }
+    // The slice is assembled in a scratch vector: `vectorIndex` is the
+    // record's position in `nodes`, `absoluteIndex` is the index the final
+    // table will use (child bases are absolute). Full and incremental callers
+    // both hand in an empty scratch vector, so the splice/copy afterwards is
+    // the only place the table layout is touched.
+    const uint32_t rootIndex = static_cast<uint32_t>(layerStart);
+    nodes.push_back(makeRaymarchRecord(root, rootCube));
+    // kind: 0 = Solid (material shading), 1 = Water (water surface
+    // shading). The march treats both roots identically; only the hit
+    // shading differs.
+    const uint32_t rootKind =
+        (layer.renderer() == LayerRendererType::Water) ? 1u : 0u;
+    stats.root.nodeIndex = rootIndex;
+    stats.root.layerId = static_cast<int32_t>(layer.id());
+    stats.root.kind = rootKind;
+
+    struct PendingNode {
+        OctreeNode* node;
+        BoundingCube cube;
+        uint32_t vectorIndex;
+        uint32_t absoluteIndex;
+        uint32_t depth;
+    };
+    std::deque<PendingNode> queue;
+    queue.push_back(PendingNode{root, rootCube, 0, rootIndex, 0});
+    {
+        bool anyInf = false;
+        for (int c = 0; c < 8; ++c)
+            anyInf = anyInf || !std::isfinite(root->sdf[c]);
+        stats.storedInfNodes += anyInf ? 1u : 0u;
+    }
+
+    // Conservative surface AABB for this layer: the union of every stored
+    // Surface cell cube. The layer root cube is deliberately excluded
+    // because it spans the whole domain and would make the AABB test
+    // useless; it is only the fallback when the root has no stored surface
+    // child (root-only/empty layer). A pruned Surface child is added too:
+    // the shader samples the parent's field over that child cell, so its
+    // cube is still reachable geometry even though it has no table entry.
+    glm::vec3 surfaceMin(0.0f);
+    glm::vec3 surfaceMax(0.0f);
+    bool haveSurfaceCube = false;
+    auto addSurfaceCube = [&](const BoundingCube& cube) {
+        if (!haveSurfaceCube) {
+            surfaceMin = cube.getMin();
+            surfaceMax = cube.getMax();
+            haveSurfaceCube = true;
+        } else {
+            surfaceMin = glm::min(surfaceMin, cube.getMin());
+            surfaceMax = glm::max(surfaceMax, cube.getMax());
+        }
+    };
+
+    // Breadth-first: the node cap truncates the deepest level uniformly
+    // across the whole tree. Surface children that do not fit are marked on
+    // their parent (pruned mask) so the shader samples the parent's
+    // trilinear field instead of treating the region as empty.
+    while (!queue.empty()) {
+        const PendingNode cur = queue.front();
+        queue.pop_front();
+
+        OctreeNode* children[8] = {};
+        const bool nodeIsLeaf = cur.node->isLeaf();
+        if (!nodeIsLeaf)
+            cur.node->getChildren(*tree->allocator, children);
+
+        for (int i = 0; i < 8; ++i) {
+            OctreeNode* child = children[i];
+            if (child == nullptr) {
+                // An absent slot is normally Empty/Solid by construction.
+                // If the parent's interpolated field still crosses zero in
+                // that child, the shape pass failed to materialize a real
+                // surface node: report it instead of silently leaving a
+                // hole the raymarch can never fill. Leaf nodes are not
+                // subdivided in the table; the shader samples their own
+                // field and ignores the child slots entirely.
+                if (!nodeIsLeaf) {
+                    float childSDF[8];
+                    SDF::getChildSDF(cur.node->sdf, static_cast<unsigned>(i), childSDF);
+                    if (SDF::eval(childSDF) == SpaceType::Surface) {
+                        ++stats.missingSurfaceChildren;
+                    }
+                }
+                continue;
+            }
+
+            const SpaceType childType = child->getType();
+            if (childType != SpaceType::Surface) {
+                // Non-surface leaves cannot contain a crossing. A node
+                // whose stored corners cross but whose type says Empty or
+                // Solid is a shape-pass classification bug; the raymarch
+                // table has to skip the whole subtree, so surface it here
+                // for the build log.
+                if (SDF::eval(child->sdf) == SpaceType::Surface) {
+                    ++stats.typeSdfMismatches;
+                }
+                // Leaf that cannot contain the isosurface: the shader
+                // treats Empty children as skipped regions and Solid
+                // children as skipped too (both are crossing-free).
+                octree_raymarch::setChildType(nodes, cur.vectorIndex, i,
+                                              static_cast<uint32_t>(childType));
+                if (childType == SpaceType::Solid) ++stats.solidChildren;
+                else if (childType == SpaceType::Empty) ++stats.emptyChildren;
+                continue;
+            }
+            ++stats.surfaceSeen;
+            if (nodes.size() >= layerBudget) {
+                octree_raymarch::setPrunedChild(nodes, cur.vectorIndex, i);
+                addSurfaceCube(cur.cube.getChild(i));
+                ++stats.prunedChildren;
+                continue;
+            }
+
+            const BoundingCube childCube = cur.cube.getChild(i);
+            const uint32_t childVectorIndex = static_cast<uint32_t>(nodes.size());
+            const uint32_t childAbsoluteIndex =
+                static_cast<uint32_t>(layerStart + childVectorIndex);
+            nodes.push_back(makeRaymarchRecord(child, childCube));
+            octree_raymarch::setChild(nodes, cur.vectorIndex, i,
+                                      static_cast<int32_t>(childAbsoluteIndex));
+            addSurfaceCube(childCube);
+            const uint32_t depth = cur.depth + 1u;
+            stats.maxDepth = std::max(stats.maxDepth, depth);
+            {
+                bool anyInf = false;
+                for (int c = 0; c < 8; ++c)
+                    anyInf = anyInf || !std::isfinite(child->sdf[c]);
+                stats.storedInfNodes += anyInf ? 1u : 0u;
+            }
+            queue.push_back(PendingNode{child, childCube, childVectorIndex,
+                                        childAbsoluteIndex, depth});
+        }
+    }
+
+    if (!haveSurfaceCube) {
+        // Root-only / empty surface layer: the root's own field is sampled
+        // over the whole cube, so the root cube is the tight bound we have.
+        surfaceMin = rootCube.getMin();
+        surfaceMax = rootCube.getMax();
+    }
+    stats.root.surfaceMin = glm::vec4(surfaceMin, 0.0f);
+    stats.root.surfaceMax = glm::vec4(surfaceMax, 0.0f);
+    stats.nodesAdded = nodes.size();
+    if (logGeometry) {
+        std::cout << "[LocalScene] SDF raymarch surface AABB (layer " << layer.id()
+                  << " '" << layer.name() << "'): min=(" << surfaceMin.x << ", "
+                  << surfaceMin.y << ", " << surfaceMin.z << ") max=("
+                  << surfaceMax.x << ", " << surfaceMax.y << ", " << surfaceMax.z
+                  << ")" << std::endl;
+    }
+    return true;
+}
+
+// FNV-1a of the rendered layer list. Includes everything the raymarch table's
+// layer eligibility depends on, so an incremental build can prove the stored
+// slices still describe the same ordered layer set.
+uint64_t raymarchLayerListSignature(const std::vector<std::shared_ptr<Layer>>& layers) {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&h](uint64_t v) {
+        h ^= v;
+        h *= 1099511628211ull;
+    };
+    mix(layers.size());
+    for (const auto& layer : layers) {
+        mix(static_cast<uint64_t>(static_cast<uint32_t>(layer->id())));
+        mix(static_cast<uint64_t>(layer->renderer()));
+        mix(reinterpret_cast<uintptr_t>(layer->octree()));
+        mix(layer->enabled() ? 1u : 0u);
+        mix(layer->impostor() ? 1u : 0u);
+    }
+    return h;
+}
+} // namespace
 
 LocalScene::LocalScene()
     : threadPool(std::thread::hardware_concurrency()) {
@@ -524,7 +764,13 @@ bool LocalScene::buildRaymarchTable(OctreeRaymarchTable& out, size_t maxNodes) {
                                 eligibleLayers)) {
         return false;
     }
-    if (!overflow) return true;
+    if (!overflow) {
+        if (std::getenv("VULKAN_RAYMARCH_VERIFY") != nullptr) {
+            std::cout << "[LocalScene] SDF raymarch table hash "
+                      << octreeRaymarchTableHash(out) << std::endl;
+        }
+        return true;
+    }
 
     out.clear();
     const size_t perLayerBudget = std::max<size_t>(
@@ -538,11 +784,18 @@ bool LocalScene::buildRaymarchTable(OctreeRaymarchTable& out, size_t maxNodes) {
                                 stillOverflow, secondEligible)) {
         return false;
     }
+    // A capped/uniform table is not a valid incremental base: its slices
+    // depend on the global budget, so a splice could change another layer.
+    out.incrementalSafe = false;
     if (stillOverflow || out.nodes.size() > maxNodes) {
         std::cerr << "[LocalScene] SDF raymarch table: capacity '" << maxNodes
                   << "' cannot hold every layer evenly; some tail layers are "
                   << "omitted. Raise the cap or reduce scene content."
                   << std::endl;
+    }
+    if (std::getenv("VULKAN_RAYMARCH_VERIFY") != nullptr) {
+        std::cout << "[LocalScene] SDF raymarch table hash "
+                  << octreeRaymarchTableHash(out) << std::endl;
     }
     return true;
 }
@@ -585,6 +838,7 @@ bool LocalScene::buildRaymarchTablePass(OctreeRaymarchTable& out,
     }
     if (layers.empty()) return false;
     eligibleLayerCount = layers.size();
+    out.layerSignature = raymarchLayerListSignature(layers);
 
     // Reuse the vector capacity left by the previous table (the owner now
     // ping-pongs two tables). The first build starts at 32k; later builds do
@@ -593,32 +847,6 @@ bool LocalScene::buildRaymarchTablePass(OctreeRaymarchTable& out,
         ? std::min(maxNodes, out.nodes.capacity())
         : std::min<size_t>(maxNodes, 1u << 15);
     out.nodes.reserve(reserveNodes);
-
-    auto makeRecord = [](OctreeNode* node, const BoundingCube& cube) {
-        OctreeRaymarchNode rec{};
-        for (int i = 0; i < 4; ++i) rec.sdf0[i] = node->sdf[i];
-        for (int i = 0; i < 4; ++i) rec.sdf1[i] = node->sdf[i + 4];
-        rec.cubeMinSize = glm::vec4(cube.getMin(), cube.getLengthX());
-        // meta.y is the child base, not a SpaceType: every stored node is
-        // Surface and setChild() fills in the contiguous child range. hsv1.w
-        // starts at 0 (child mask = no stored children).
-        rec.meta = glm::ivec4(
-            static_cast<int32_t>(node->getLod()),
-            0,
-            node->brushIndex,
-            node->isLeaf() ? static_cast<int32_t>(OctreeRaymarchTable::FLAG_LEAF) : 0);
-        rec.hsv0 = glm::vec4(node->hsv, static_cast<float>(node->textureType));
-        rec.hsv1 = glm::vec4(node->data, 0.0f, 0.0f);
-        return rec;
-    };
-
-    struct PendingNode {
-        OctreeNode* node;
-        BoundingCube cube;
-        uint32_t index;
-        uint32_t depth;
-    };
-    std::deque<PendingNode> queue;
 
     // Diagnostic counters: how much of the surface tree actually made it into
     // the capped table. A high prune count means deep detail falls back to the
@@ -631,6 +859,10 @@ bool LocalScene::buildRaymarchTablePass(OctreeRaymarchTable& out,
     size_t typeSdfMismatches = 0;
     size_t missingSurfaceChildren = 0;
     uint32_t maxDepth = 0;
+    // Reused across layers; the builder always writes one contiguous layer
+    // slice into an empty scratch vector so its relative record indices stay
+    // valid for bases above zero.
+    std::vector<OctreeRaymarchNode> sliceScratch;
 
     for (const auto& layer : layers) {
         std::shared_ptr<Octree> tree = layer->octreeRef();
@@ -653,146 +885,28 @@ bool LocalScene::buildRaymarchTablePass(OctreeRaymarchTable& out,
             ? perLayerBudget
             : (maxNodes - layerStart);
 
-        std::shared_lock<std::shared_mutex> treeLock(tree->treeMutex);
-        OctreeNode* root = tree->root;
-        if (root->getType() != SpaceType::Surface) continue; // no isosurface in this layer
-
-        // Entry 0 of each layer's slice is its root. The shader ray-boxes the
-        // root cube and descends from there; non-surface roots would have no
-        // surface to shade, so they are skipped.
-        const BoundingCube rootCube = static_cast<const BoundingCube&>(*tree);
-        std::cout << "[LocalScene] SDF raymarch root cube (layer " << layer->id()
-                  << " '" << layer->name() << "'): min=(" << rootCube.getMin().x << ", "
-                  << rootCube.getMin().y << ", " << rootCube.getMin().z << ") size="
-                  << rootCube.getLengthX() << std::endl;
-        const uint32_t rootIndex = out.append(makeRecord(root, rootCube));
-        // kind: 0 = Solid (material shading), 1 = Water (water surface
-        // shading). The march treats both roots identically; only the hit
-        // shading differs.
-        const uint32_t rootKind =
-            (layer->renderer() == LayerRendererType::Water) ? 1u : 0u;
-        out.layerRoots.push_back(OctreeRaymarchRoot{
-            rootIndex, static_cast<int32_t>(layer->id()), rootKind});
-        queue.push_back(PendingNode{root, rootCube, rootIndex, 0});
-        {
-            bool anyInf = false;
-            for (int c = 0; c < 8; ++c)
-                anyInf = anyInf || !std::isfinite(root->sdf[c]);
-            storedInfNodes += anyInf ? 1u : 0u;
+        LayerSliceStats stats;
+        sliceScratch.clear();
+        if (!buildRaymarchLayerSlice(sliceScratch, layerStart, layerBudget,
+                                     *layer, true, stats)) {
+            continue; // no isosurface in this layer
         }
-
-        // Conservative surface AABB for this layer: the union of every stored
-        // Surface cell cube. The layer root cube is deliberately excluded
-        // because it spans the whole domain and would make the AABB test
-        // useless; it is only the fallback when the root has no stored surface
-        // child (root-only/empty layer). A pruned Surface child is added too:
-        // the shader samples the parent's field over that child cell, so its
-        // cube is still reachable geometry even though it has no table entry.
-        glm::vec3 surfaceMin(0.0f);
-        glm::vec3 surfaceMax(0.0f);
-        bool haveSurfaceCube = false;
-        auto addSurfaceCube = [&](const BoundingCube& cube) {
-            if (!haveSurfaceCube) {
-                surfaceMin = cube.getMin();
-                surfaceMax = cube.getMax();
-                haveSurfaceCube = true;
-            } else {
-                surfaceMin = glm::min(surfaceMin, cube.getMin());
-                surfaceMax = glm::max(surfaceMax, cube.getMax());
-            }
-        };
-
-        // Breadth-first: the node cap truncates the deepest level uniformly
-        // across the whole tree. Surface children that do not fit are marked on
-        // their parent (pruned mask) so the shader samples the parent's
-        // trilinear field instead of treating the region as empty.
-        while (!queue.empty()) {
-            const PendingNode cur = queue.front();
-            queue.pop_front();
-
-            OctreeNode* children[8] = {};
-            const bool nodeIsLeaf = cur.node->isLeaf();
-            if (!nodeIsLeaf)
-                cur.node->getChildren(*tree->allocator, children);
-
-            for (int i = 0; i < 8; ++i) {
-                OctreeNode* child = children[i];
-                if (child == nullptr) {
-                    // An absent slot is normally Empty/Solid by construction.
-                    // If the parent's interpolated field still crosses zero in
-                    // that child, the shape pass failed to materialize a real
-                    // surface node: report it instead of silently leaving a
-                    // hole the raymarch can never fill. Leaf nodes are not
-                    // subdivided in the table; the shader samples their own
-                    // field and ignores the child slots entirely.
-                    if (!nodeIsLeaf) {
-                        float childSDF[8];
-                        SDF::getChildSDF(cur.node->sdf, static_cast<unsigned>(i), childSDF);
-                        if (SDF::eval(childSDF) == SpaceType::Surface) {
-                            ++missingSurfaceChildren;
-                        }
-                    }
-                    continue;
-                }
-
-                const SpaceType childType = child->getType();
-                if (childType != SpaceType::Surface) {
-                    // Non-surface leaves cannot contain a crossing. A node
-                    // whose stored corners cross but whose type says Empty or
-                    // Solid is a shape-pass classification bug; the raymarch
-                    // table has to skip the whole subtree, so surface it here
-                    // for the build log.
-                    if (SDF::eval(child->sdf) == SpaceType::Surface) {
-                        ++typeSdfMismatches;
-                    }
-                    // Leaf that cannot contain the isosurface: the shader
-                    // treats Empty children as skipped regions and Solid
-                    // children as skipped too (both are crossing-free).
-                    out.setChildType(cur.index, i, static_cast<uint32_t>(childType));
-                    if (childType == SpaceType::Solid) ++solidChildren;
-                    else if (childType == SpaceType::Empty) ++emptyChildren;
-                    continue;
-                }
-                ++surfaceSeen;
-                if (out.nodes.size() - layerStart >= layerBudget) {
-                    out.setPrunedChild(cur.index, i);
-                    addSurfaceCube(cur.cube.getChild(i));
-                    ++prunedChildren;
-                    if (!uniform) overflow = true;
-                    continue;
-                }
-
-                const BoundingCube childCube = cur.cube.getChild(i);
-                const uint32_t childIndex = out.append(makeRecord(child, childCube));
-                out.setChild(cur.index, i, static_cast<int32_t>(childIndex));
-                addSurfaceCube(childCube);
-                const uint32_t depth = cur.depth + 1u;
-                maxDepth = std::max(maxDepth, depth);
-                {
-                    bool anyInf = false;
-                    for (int c = 0; c < 8; ++c)
-                        anyInf = anyInf || !std::isfinite(child->sdf[c]);
-                    storedInfNodes += anyInf ? 1u : 0u;
-                }
-                queue.push_back(PendingNode{child, childCube, childIndex, depth});
-            }
-        }
-
-        if (!haveSurfaceCube) {
-            // Root-only / empty surface layer: the root's own field is sampled
-            // over the whole cube, so the root cube is the tight bound we have.
-            surfaceMin = rootCube.getMin();
-            surfaceMax = rootCube.getMax();
-        }
-        OctreeRaymarchRoot& rootEntry = out.layerRoots.back();
-        rootEntry.surfaceMin = glm::vec4(surfaceMin, 0.0f);
-        rootEntry.surfaceMax = glm::vec4(surfaceMax, 0.0f);
-        std::cout << "[LocalScene] SDF raymarch surface AABB (layer " << layer->id()
-                  << " '" << layer->name() << "'): min=(" << surfaceMin.x << ", "
-                  << surfaceMin.y << ", " << surfaceMin.z << ") max=("
-                  << surfaceMax.x << ", " << surfaceMax.y << ", " << surfaceMax.z
-                  << ")" << std::endl;
+        out.nodes.insert(out.nodes.end(), sliceScratch.begin(), sliceScratch.end());
+        out.layerRoots.push_back(stats.root);
+        surfaceSeen += stats.surfaceSeen;
+        prunedChildren += stats.prunedChildren;
+        solidChildren += stats.solidChildren;
+        emptyChildren += stats.emptyChildren;
+        storedInfNodes += stats.storedInfNodes;
+        typeSdfMismatches += stats.typeSdfMismatches;
+        missingSurfaceChildren += stats.missingSurfaceChildren;
+        maxDepth = std::max(maxDepth, stats.maxDepth);
+        if (stats.prunedChildren > 0 && !uniform) overflow = true;
     }
+    // Only a plain, unpruned, non-uniform pass leaves every layer slice
+    // independent of the global cap. That is the precondition for the
+    // incremental splice in buildRaymarchTableIncremental().
+    out.incrementalSafe = !uniform && !overflow && prunedChildren == 0;
 
     if (out.nodes.empty()) return false;
     std::cout << "[LocalScene] SDF raymarch table: " << out.nodes.size() << " nodes across "
@@ -808,6 +922,191 @@ bool LocalScene::buildRaymarchTablePass(OctreeRaymarchTable& out,
                      "classification bug)" << std::endl;
     }
     return true;
+}
+
+RaymarchBuildMode LocalScene::buildRaymarchTableIncremental(
+        OctreeRaymarchTable& out, size_t maxNodes,
+        const RaymarchDirtyRegion& dirty) {
+    const auto started = std::chrono::steady_clock::now();
+    auto fullFallback = [&](const char* reason) {
+        std::cout << "[LocalScene] SDF raymarch incremental unavailable (" << reason
+                  << "); full rebuild" << std::endl;
+        buildRaymarchTable(out, maxNodes);
+        return RaymarchBuildMode::Full;
+    };
+
+    if (!dirty.valid) return fullFallback("no dirty region");
+    if (maxNodes == 0) return fullFallback("zero node cap");
+    if (!out.incrementalSafe)
+        return fullFallback("previous table used the capped/uniform path");
+
+    // The exact same ordered layer snapshot the full pass uses. A mismatch
+    // with the table's stored signature is a scene/layer-list change.
+    std::vector<std::shared_ptr<Layer>> layers;
+    {
+        std::lock_guard<std::mutex> lock(layersMutex_);
+        layers.reserve(layers_.size());
+        for (const auto& layer : layers_) {
+            if (!layer) continue;
+            const LayerRendererType rt = layer->renderer();
+            if (rt != LayerRendererType::Solid && rt != LayerRendererType::Water) continue;
+            if (!layer->hasOctree()) continue;
+            if (!layer->enabled() && !layer->impostor()) continue;
+            layers.push_back(layer);
+        }
+    }
+    if (layers.empty()) return fullFallback("no eligible layers");
+    if (raymarchLayerListSignature(layers) != out.layerSignature)
+        return fullFallback("layer list changed");
+    if (out.layerRoots.empty() || out.nodes.empty())
+        return fullFallback("empty previous table");
+
+    // The full pass omits a layer whose root is not a Surface (nothing to
+    // march), so the table roots are the ordered subset of eligible layers
+    // with a surface root. Probe each root type now; the slice builder locks
+    // the tree again and falls back if the type changed in between.
+    std::vector<std::shared_ptr<Layer>> surfaceLayers;
+    surfaceLayers.reserve(layers.size());
+    for (const auto& layer : layers) {
+        std::shared_ptr<Octree> tree = layer->octreeRef();
+        if (!tree || tree->root == nullptr || !tree->allocator) continue;
+        std::shared_lock<std::shared_mutex> treeLock(tree->treeMutex);
+        if (tree->root->getType() == SpaceType::Surface) {
+            surfaceLayers.push_back(layer);
+        }
+    }
+    if (out.layerRoots.size() != surfaceLayers.size())
+        return fullFallback("layer roots diverged from the layer list");
+
+    // Validate the slice boundaries and the stored root order.
+    if (out.layerRoots[0].nodeIndex != 0) return fullFallback("first root not at zero");
+    for (size_t r = 0; r < out.layerRoots.size(); ++r) {
+        if (out.layerRoots[r].layerId != surfaceLayers[r]->id())
+            return fullFallback("root order diverged from the layer list");
+        if (r > 0 && out.layerRoots[r].nodeIndex <= out.layerRoots[r - 1].nodeIndex)
+            return fullFallback("non-monotonic layer slice boundary");
+        if (out.layerRoots[r].nodeIndex >= out.nodes.size())
+            return fullFallback("layer root past the node vector");
+    }
+
+    size_t dirtyRoot = out.layerRoots.size();
+    for (size_t r = 0; r < out.layerRoots.size(); ++r) {
+        if (out.layerRoots[r].layerId == dirty.layer) {
+            dirtyRoot = r;
+            break;
+        }
+    }
+    if (dirtyRoot == out.layerRoots.size())
+        return fullFallback("dirty layer is not in the table");
+    const size_t layerStart = out.layerRoots[dirtyRoot].nodeIndex;
+    const size_t layerEnd = (dirtyRoot + 1 < out.layerRoots.size())
+        ? out.layerRoots[dirtyRoot + 1].nodeIndex
+        : out.nodes.size();
+    const size_t oldSliceNodes = layerEnd - layerStart;
+    if (layerStart >= maxNodes) return fullFallback("node cap already reached");
+    const size_t layerBudget = maxNodes - layerStart;
+
+    // Build the new slice away from the table first: a slice that exceeds the
+    // global cap or prunes must fall back, and building in place would already
+    // have destroyed the reusable base.
+    std::vector<OctreeRaymarchNode> slice;
+    slice.reserve(std::max<size_t>(oldSliceNodes, 1024));
+    LayerSliceStats stats;
+    const auto sliceBuildStart = std::chrono::steady_clock::now();
+    if (!buildRaymarchLayerSlice(slice, layerStart, layerBudget, *surfaceLayers[dirtyRoot],
+                                 false, stats)) {
+        return fullFallback("dirty layer has no surface root");
+    }
+    if (stats.prunedChildren != 0)
+        return fullFallback("dirty slice hit the layer budget");
+    if (stats.nodesAdded > layerBudget)
+        return fullFallback("dirty slice exceeds the node cap");
+    const size_t newTotal = out.nodes.size() - oldSliceNodes + stats.nodesAdded;
+    if (newTotal > maxNodes) return fullFallback("spliced table exceeds the node cap");
+    const double sliceBuildMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - sliceBuildStart).count();
+
+    const auto spliceStart = std::chrono::steady_clock::now();
+
+    const int32_t delta = static_cast<int32_t>(stats.nodesAdded) -
+                          static_cast<int32_t>(oldSliceNodes);
+    if (delta == 0) {
+        std::copy(slice.begin(), slice.end(), out.nodes.begin() +
+                  static_cast<std::ptrdiff_t>(layerStart));
+    } else {
+        out.nodes.erase(out.nodes.begin() + static_cast<std::ptrdiff_t>(layerStart),
+                        out.nodes.begin() + static_cast<std::ptrdiff_t>(layerEnd));
+        out.nodes.insert(out.nodes.begin() + static_cast<std::ptrdiff_t>(layerStart),
+                         slice.begin(), slice.end());
+        // Every stored node after the slice moved by `delta`. Child bases are
+        // absolute indices (meta.y); a node with an empty child mask keeps
+        // meta.y = 0 by contract and must NOT be shifted.
+        for (size_t i = layerStart + stats.nodesAdded; i < out.nodes.size(); ++i) {
+            const uint32_t mask =
+                static_cast<uint32_t>(out.nodes[i].hsv1.w + 0.5f);
+            if (mask != 0) out.nodes[i].meta.y += delta;
+        }
+        // The following layer roots address their slices by absolute index.
+        for (size_t r = dirtyRoot + 1; r < out.layerRoots.size(); ++r) {
+            out.layerRoots[r].nodeIndex = static_cast<uint32_t>(
+                static_cast<int32_t>(out.layerRoots[r].nodeIndex) + delta);
+        }
+    }
+    out.layerRoots[dirtyRoot] = stats.root;
+
+    const double spliceMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - spliceStart).count();
+    const double sliceMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - started).count();
+
+    // Correctness harness: rebuild the whole table from scratch and compare
+    // the exact uploaded bytes. Off by default (it costs a second full walk).
+    const bool verify = std::getenv("VULKAN_RAYMARCH_VERIFY") != nullptr;
+    if (verify) {
+        OctreeRaymarchTable reference;
+        reference.clear();
+        reference.incrementalSafe = false;
+        const bool fullOk = buildRaymarchTable(reference, maxNodes);
+        bool same = fullOk && reference.nodes.size() == out.nodes.size() &&
+                    reference.layerRoots.size() == out.layerRoots.size();
+        size_t firstDiff = 0;
+        if (same && !out.nodes.empty()) {
+            same = std::memcmp(reference.nodes.data(), out.nodes.data(),
+                               out.nodes.size() * sizeof(OctreeRaymarchNode)) == 0;
+            if (!same) {
+                while (firstDiff < out.nodes.size() &&
+                       std::memcmp(&reference.nodes[firstDiff], &out.nodes[firstDiff],
+                                   sizeof(OctreeRaymarchNode)) == 0) {
+                    ++firstDiff;
+                }
+            }
+        }
+        if (same && !out.layerRoots.empty()) {
+            same = std::memcmp(reference.layerRoots.data(), out.layerRoots.data(),
+                               out.layerRoots.size() * sizeof(OctreeRaymarchRoot)) == 0;
+        }
+        if (!same) {
+            std::cerr << "[LocalScene] SDF raymarch incremental VERIFY FAILED"
+                      << " (layer " << dirty.layer << ", first differing node "
+                      << firstDiff << "); publishing the full rebuild" << std::endl;
+            out = std::move(reference);
+            return RaymarchBuildMode::Full;
+        }
+        std::cout << "[LocalScene] SDF raymarch incremental VERIFY MATCH hash "
+                  << octreeRaymarchTableHash(out) << std::endl;
+    }
+
+    std::cout << "[LocalScene] SDF raymarch incremental: layer " << dirty.layer
+              << " '" << surfaceLayers[dirtyRoot]->name() << "' slice " << oldSliceNodes
+              << " -> " << stats.nodesAdded << " nodes (base " << layerStart
+              << ", total " << out.nodes.size() << ", build "
+              << sliceBuildMs << " ms, splice " << spliceMs << " ms, total "
+              << sliceMs << " ms";
+    if (std::getenv("VULKAN_RAYMARCH_VERIFY") != nullptr) {
+        std::cout << " hash " << octreeRaymarchTableHash(out);
+    }
+    std::cout << std::endl;
+    return RaymarchBuildMode::Incremental;
 }
 
 void LocalScene::requestSDFCubes(Layer& layer, OctreeNodeData &data, const SdfCubeCallback& callback, ThreadPool* poolOverride) {

@@ -2,6 +2,8 @@
 
 #include "Scene.hpp"
 #include "../space/Octree.hpp"
+#include "RaymarchBuildMode.hpp"
+#include "RaymarchDirtyRegion.hpp"
 #include "types/Settings.hpp"
 #include <memory>
 #include <mutex>
@@ -37,6 +39,18 @@ public:
     bool buildSdfRegionTable(Layer& layer, const glm::vec3& min, const glm::vec3& max,
                              std::vector<OctreeGpuNode>& out, size_t maxNodes) override;
     bool buildRaymarchTable(OctreeRaymarchTable& out, size_t maxNodes) override;
+    // Incremental revision: `out` must already contain the CURRENT published
+    // table (the caller copies it into the ping-pong build target). Rebuilds
+    // only `dirty.layer`'s contiguous BFS slice, splices it into the node
+    // vector, patches the absolute child bases of every shifted node and the
+    // following layer root indices, and returns Incremental. Any precondition
+    // or cap problem (see OctreeRaymarchTable::incrementalSafe) falls back to
+    // buildRaymarchTable and returns Full. The result is byte-identical to a
+    // full rebuild of the same scene state (verified under
+    // VULKAN_RAYMARCH_VERIFY=1).
+    RaymarchBuildMode buildRaymarchTableIncremental(OctreeRaymarchTable& out,
+                                                    size_t maxNodes,
+                                                    const RaymarchDirtyRegion& dirty);
     // One table pass. The wrapper retries with a per-layer budget when the
     // global cap prunes a layer; uniform==true keeps every layer inside
     // `perLayerBudget` nodes and reports any layer that still does not fit.

@@ -703,6 +703,30 @@ AABB, keeping the other buckets; (5) publish on the next frame. Files:
 full-rebuild hash equivalence, capture, syncval, GPU-assisted.
 \end{tcolorbox}
 
+\textbf{Iteration 3 status (implemented).} The paint funnel records the edited
+layer and a padded world AABB; undo and live terrain expansion mark the whole
+layer, and a layer-list change forces the full walk.
+\texttt{LocalScene::buildRaymarchTableIncremental} rebuilds only the dirty
+layer's contiguous BFS slice, splices it into a copy of the current published
+table, patches the shifted absolute child bases (\texttt{meta.y}) and the later
+\texttt{layerRoots[].nodeIndex} values, and falls back to the full build on a
+cap, a layer-list/signature mismatch or a non-surface root. The full build hash
+is unchanged (\texttt{14460719875104966031} on the Main scene), and
+\texttt{VULKAN\_RAYMARCH\_VERIFY=1} rebuilds the full table after each
+incremental revision and compares the node bytes and roots (\texttt{VERIFY
+MATCH}). Vegetation keeps an immutable shared bucket set with integer 512\,m
+chunk coordinates and re-places only the buckets intersecting the dirty region
+plus the sample-seeding node cubes in the edited layer; a tree or water layer
+edit reuses the entire previous set. In a debug (\texttt{-O0}) run on the
+shared host, an Opaque stroke (378k-node slice) measured build 474--898\,ms
+(slice 420--687\,ms, splice 17--75\,ms), scoped samples 48--127\,ms replacing 4
+of 8 buckets, and publish 60--160\,ms (multi-second outliers under GPU
+contention); a tree-layer stroke rebuilt a 15k-node slice in $\approx$22\,ms +
+5\,ms splice and reused the samples in 0.05\,ms. The sampling half of N2 is now
+20--40$\times$ cheaper; the remaining floor is the terrain layer's whole-slice
+rebuild, so the 200--500\,ms target should be re-measured in a release run on an
+idle host. See \texttt{docs/performance.md} for the full status.
+
 \subsection{N3: The Forest View Costs 1.9$\times$ the Terrain-Only View}
 \label{sec:n3}
 

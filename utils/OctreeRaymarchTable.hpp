@@ -49,4 +49,32 @@ public:
     // Monotonic revision. Bumped by the owner on every rebuild (including an
     // empty result) so stale per-slot uploads are cleared.
     uint64_t version = 0;
+
+    // ── Host-only build provenance (never uploaded) ──────────────────────
+    // True when the last build used the plain global-budget pass without
+    // pruning a single surface child. Only then is every layer slice
+    // independent of the global cap, so LocalScene may rebuild one layer's
+    // contiguous slice and splice it while reusing the other slices.
+    bool incrementalSafe = false;
+    // FNV-1a of the rendered layer list (ids, renderer kinds, enabled/
+    // impostor gates, octree pointers). An incremental slice build requires
+    // an exact match: a layer add/remove/replace invalidates the slices.
+    uint64_t layerSignature = 0;
 };
+
+// Node-record patching helpers shared by the full table pass and the
+// incremental slice builder. They operate on a plain node vector so a slice can
+// be assembled away from the table before it is spliced in; the absolute
+// child-base contract is identical to the member functions above.
+namespace octree_raymarch {
+void setChild(std::vector<OctreeRaymarchNode>& nodes, uint32_t parent, int slot,
+              int32_t child);
+void setPrunedChild(std::vector<OctreeRaymarchNode>& nodes, uint32_t parent,
+                    int slot);
+void setChildType(std::vector<OctreeRaymarchNode>& nodes, uint32_t parent,
+                  int slot, uint32_t type);
+} // namespace octree_raymarch
+
+// Deterministic hash of the uploaded table bytes (node records + root entries).
+// Used by the build log and by the incremental-vs-full verification path.
+uint64_t octreeRaymarchTableHash(const OctreeRaymarchTable& table);
