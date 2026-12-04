@@ -15,9 +15,9 @@ struct FoliageSettings {
 
     // Builder
     float density = 1.0f;        // fraction of foliage clusters that get cards
-    float size = 0.35f;          // card size relative to the cluster extents
+    float size = 0.55f;          // card size relative to the cluster extents
     float sizeJitter = 0.45f;    // +/- fraction per card
-    int cardsPerCluster = 8;     // 1..12 leaf cards emitted per cluster
+    int cardsPerCluster = 16;    // 1..32 leaf cards emitted per cluster
     int leafTypeOverride = -1;   // -1 = family pair, else exact atlas cell 0..5
     std::uint32_t seed = 7u;     // deterministic card scatter seed
 

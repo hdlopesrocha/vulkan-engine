@@ -25,7 +25,7 @@ paths need.
 | `BlenderExport.hpp/.cpp` | Offline `.glb`/`.blend` export of the tessellated octree, including materials, grass, water and SDF effect proxies. |
 | `Layer.hpp`, `LayerImpostor.hpp`, `LayerImpostorInstance.hpp`, `LayerFoliage.hpp`, `LayerRendererType.hpp` | One scene layer (octree + renderer kind + enabled/impostor gates), the CPU billboard atlas with its alpha-aware mip chain, one world placement per baked instance, and the instanced leaf-card asset with the source tree/transforms used to rebuild it. |
 | `SceneMaterialTable.hpp/.cpp`, `SceneTextureTriple.hpp`, `SceneMixerDesc.hpp` | Built-in 35 texture triples, 12 generated mixer layers, stable `kSceneLayerBark*` indices and the default `MaterialProperties` table shared with the headless paths. |
-| `TreeBiomeCatalog.hpp`, `TreeImpostor.hpp/.cpp` | Three tree families x three generations: biome gates/placement profiles, sphere-limited map placement, and CPU baking/placement of their 12x3-view billboard atlases. The bake draws shaded foliage volumes plus leaf cards sampled from `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`, applies depth AO and generates the full alpha-weighted mip chain. |
+| `TreeBiomeCatalog.hpp`, `TreeImpostor.hpp/.cpp` | Three tree families x three generations: biome gates/placement profiles, sphere-limited map placement, and CPU baking/placement of their 12x3-view billboard atlases. The bake draws the branch skeleton plus leaf cards sampled from `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`, applies depth AO and generates the full alpha-weighted mip chain. No SDF leaf volume is baked. |
 | `GltfWriter.hpp/.cpp` | Minimal self-contained glTF 2.0 binary writer: aligned buffer views, triangle/point primitives, embedded images, PBR materials and float custom attributes. |
 | `WsClient.hpp/.cpp`, `WsSha1.hpp` | Blocking masked WebSocket client with fragmentation, ping/pong and gzip payloads; shared RFC 6455 SHA-1/Base64 handshake helper. |
 | `GraphicsSettingsCommand.hpp` | Applies the `Maximum`/`Minimal` graphics presets to global `Settings`; per-layer water values and `textureArraySize` are left untouched. |
@@ -50,8 +50,8 @@ paths need.
   chain is 12.0 MiB, so the Main scene's nine layers cost 108 MiB in the CPU
   assets and another 108 MiB in the mirrored GPU images. The bake reads
   `textures/foliage/atlas/leaf_atlas_*.png` relative to
-  the working directory (the app runs from `bin/`); a missing leaf atlas falls
-  back to plain shaded foliage volumes. The three 2048x1024 maps are cached
+  the working directory (the app runs from `bin/`); a missing leaf atlas leaves
+  the bake with branches only. The three 2048x1024 maps are cached
   once per process (24 MiB total) and shared by every layer bake.
 - `WsClient` is not internally synchronized; `RemoteScene` gives it a single
   owner. The wire format is documented in [docs/agent-api.md](../docs/agent-api.md).

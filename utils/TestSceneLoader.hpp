@@ -1,8 +1,11 @@
 #pragma once
 
+#include "LayerFoliage.hpp"
 #include "SceneLoaderCallback.hpp"
 #include "TestScene.hpp"
 #include "TestObjectCatalog.hpp"
+
+#include "../foliage/FoliageTreeFamily.hpp"
 
 // Test-object scene loader. In single-shape mode it clears the target layers
 // and stamps exactly one TestShape at the world origin; otherwise it keeps the
@@ -46,9 +49,43 @@ public:
         rebase(opaqueLayer);
         if (&videoLayer != &opaqueLayer) rebase(videoLayer);
 
+        treeFoliage_.reset();
         applySelectedShape(scene_.shape(), opaqueLayer, opaqueUpdateHandler,
                            opaqueDeleteHandler, videoLayer,
                            videoUpdateHandler, videoDeleteHandler);
+
+        if (isTreeShape(scene_.shape())) {
+            const tree::TreePreset preset = treePresetForShape(scene_.shape());
+            tree::TreeParameters params = treeParams;
+            if (preset != tree::TreePreset::Count &&
+                params == tree::TreeParameters{}) {
+                params = tree::treePresetParameters(preset);
+            }
+            auto handler = std::make_shared<tree::TreeHandler>();
+            handler->params = params;
+            handler->generate();
+
+            const glm::vec3 treeRoot =
+                -glm::vec3(0.0f, kObjectSize.y * 0.5f, 0.0f);
+            Transformation treeModel(kObjectSize * 0.5f, treeRoot, 0, 0, 0);
+
+            auto asset = std::make_shared<LayerFoliage>();
+            asset->tree = std::move(handler);
+            asset->family = familyForPreset(preset);
+            asset->seedBase =
+                static_cast<uint32_t>(params.seed) * 2654435761u;
+            asset->revision = static_cast<uint64_t>(params.seed) << 32;
+            asset->transforms.push_back(treeModel);
+            treeFoliage_ = std::move(asset);
+        }
+    }
+
+    std::vector<LayerFoliageBinding> layerFoliage() const override {
+        std::vector<LayerFoliageBinding> bindings;
+        if (treeFoliage_) {
+            bindings.push_back({0, treeFoliage_});
+        }
+        return bindings;
     }
 
     SceneCameraPose cameraPose() const override {
@@ -56,5 +93,21 @@ public:
     }
 
 private:
+    static foliage::TreeFamily familyForPreset(tree::TreePreset preset) {
+        switch (preset) {
+            case tree::TreePreset::Paper8:
+                return foliage::TreeFamily::Eucalyptus;
+            case tree::TreePreset::Paper6a:
+            case tree::TreePreset::Paper6b:
+                return foliage::TreeFamily::Pine;
+            default:
+                return foliage::TreeFamily::CorkOak;
+        }
+    }
+
     TestScene scene_;
+    // Leaves are instanced cards, not SDF volumes. The asset retains the
+    // generated tree and the exact stamp transform so MyApp can rebuild cards
+    // from the shared foliage settings.
+    std::shared_ptr<LayerFoliage> treeFoliage_;
 };

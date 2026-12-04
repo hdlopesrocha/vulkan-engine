@@ -74,9 +74,7 @@ normal `cp -a textures bin/` build rule, and shaders load from
   does not need a second GPU texture/descriptor.
 - Alpha-to-coverage is not enabled: the shared pipeline builder targets the
   current single-sample solid pass. The shader emits alpha 1 and uses cutout.
-- The renderer does not touch the tree's SDF foliage volumes. Keep them as a
-  mid/far volume, or build the cards from `generator.foliage` first and then
-  set `treeHandler.params.foliage.enabled = false` before `applyToOctree()`
-  when the cards are the only foliage representation.
+- The tree SDF is branches only; the renderer is the sole near foliage
+  representation. The distant impostor bake is a separate representation.
 - Shaders: [`../../../shaders/renderer/foliage/`](../../../shaders/renderer/foliage/README.md).
 - CPU builder: [`../../../foliage/`](../../../foliage/README.md).

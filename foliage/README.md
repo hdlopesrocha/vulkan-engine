@@ -49,8 +49,8 @@ their mip chains cannot bleed into a neighbouring spray.
 - Family selects a base/variant atlas pair. `leafTypeOverride >= 0` pins one
   exact cell, both in `FoliageSettings` and per tree.
 - Cards take their albedo from the atlas. `cluster.tint` only modulates card
-  brightness; the SDF foliage's primary/secondary palette is not sampled by the
-  card path. Use `FoliageSettings::tint` and the per-tree tint for grading.
+  brightness; the tree foliage palette is only used by the impostor bake, not
+  by the card path. Use `FoliageSettings::tint` and the per-tree tint for grading.
 - Card stiffness falls from 1 near the trunk toward ~0.1 at the crown. The
   shader turns that into height-based sway; the SDF branch geometry itself stays
   static until a future branch-mesh renderer implements deformation.
@@ -77,12 +77,9 @@ rebuilt cards and draws them in the solid pass. The exact wiring is listed in
 ## Limits
 
 - The builder reads `generator.foliage`, so the tree must be generated with
-  `FoliageParameters::enabled = true`. When cards should replace the SDF
-  foliage volumes, build the cards first, then set
-  `treeHandler.params.foliage.enabled = false` before
-  `applyToOctree()`; that keeps the generated clusters for the cards while
-  skipping the octree foliage stamp. Keeping both makes the SDF clusters a
-  mid/far volume behind the cards.
+  `FoliageParameters::enabled = true`. The tree SDF no longer stamps those
+  clusters as volumes: `TreeHandler::applyToOctree()` emits branches only, so
+  the cards are the sole near foliage representation.
 - Leaves are opaque cutouts, not blended transparency. They depth-write and
   composite before the post-process pass.
 - Branch sway moves cards around static branches; a close camera can reveal the

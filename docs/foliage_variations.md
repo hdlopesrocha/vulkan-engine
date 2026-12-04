@@ -1,5 +1,11 @@
 # Foliage variations for the procedural tree presets
 
+Status note: the SDF foliage volumes described in this report are no longer
+stamped into the tree octree. `TreeHandler::applyToOctree()` now emits branches
+only; the generated foliage clusters feed the instanced leaf-card system
+(see `docs/foliage.md`) and the impostor bake. The placement, shape and palette
+parameters below still configure those clusters.
+
 Status: implemented in `tree/TreeParameters.hpp`, `tree/TreePresets.hpp`,
 `tree/TreeGenerator.hpp`, `tree/FoliageDistanceFunction.hpp`,
 `tree/TreeHandler.hpp`, `widgets/TreeWidget.{hpp,cpp}` and a one-line

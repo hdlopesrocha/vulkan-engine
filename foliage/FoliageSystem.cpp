@@ -83,7 +83,7 @@ std::vector<FoliageInstance> FoliageSystem::buildTree(
     const std::size_t clusters = tree.generator.foliage.size();
     if (clusters > 0 && settings.cardsPerCluster > 0) {
         const std::size_t perCluster =
-            static_cast<std::size_t>(glm::clamp(settings.cardsPerCluster, 1, 12));
+            static_cast<std::size_t>(glm::clamp(settings.cardsPerCluster, 1, 32));
         out.reserve(clusters * perCluster);
     }
     appendTree(out, tree, model, family, settings, seed, leafTypeOverride, tint);
@@ -99,12 +99,15 @@ void FoliageSystem::appendTree(std::vector<FoliageInstance>& out,
                                int leafTypeOverride,
                                const glm::vec3& tint) {
     const std::vector<tree::FoliageCluster>& clusters = tree.generator.foliage;
-    if (clusters.empty() || !settings.enabled || settings.cardsPerCluster <= 0) return;
+    if (clusters.empty() || !tree.params.foliage.enabled ||
+        !settings.enabled || settings.cardsPerCluster <= 0) {
+        return;
+    }
 
     const float density = glm::clamp(settings.density, 0.0f, 1.0f);
     if (density <= 0.0f) return;
 
-    const int cardsPerCluster = glm::clamp(settings.cardsPerCluster, 1, 12);
+    const int cardsPerCluster = glm::clamp(settings.cardsPerCluster, 1, 32);
     const float sizeScale = glm::clamp(settings.size, 0.02f, 8.0f);
     const float sizeJitter = glm::clamp(settings.sizeJitter, 0.0f, 0.95f);
 
@@ -247,7 +250,7 @@ void FoliageSystem::buildAll(std::span<const FoliageTreeInstance> trees,
         if (!treeInstance.tree) continue;
         const std::size_t clusters = treeInstance.tree->generator.foliage.size();
         const std::size_t cards =
-            static_cast<std::size_t>(glm::clamp(settings.cardsPerCluster, 0, 12));
+            static_cast<std::size_t>(glm::clamp(settings.cardsPerCluster, 0, 32));
         reserve += clusters * cards;
     }
     instances_.reserve(reserve);

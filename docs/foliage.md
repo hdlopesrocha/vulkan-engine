@@ -2,16 +2,18 @@
 
 Status: implemented in `foliage/`, `vulkan/renderer/foliage/`,
 `shaders/renderer/foliage/`, `widgets/FoliageWidget.{hpp,cpp}`,
-`utils/LayerFoliage.hpp`, `utils/MainSceneLoader.hpp` and `MyApp.cpp`.
+`utils/LayerFoliage.hpp`, `utils/MainSceneLoader.hpp`,
+`utils/TestSceneLoader.hpp` and `MyApp.cpp`.
 
 The procedural trees already own a foliage-cluster description: `tree::TreeHandler`
 exposes the clusters that `TreeGenerator` placed on the outer branches. The
 instanced leaf-card pass turns those clusters into world-space cards, so the
 same tree has:
 
-- SDF branch capsules and shaded foliage volumes for the near raymarched mesh,
+- SDF branch capsules for the near raymarched mesh (no SDF leaf volumes),
 - one impostor atlas for the far billboard hand-off, and
-- instanced leaf cards that add the leaf silhouette and motion at close range.
+- instanced leaf cards that are the sole near representation of leaves and add
+  their silhouette and motion at close range.
 
 All three representations use the same generated tree and the same world
 transform, so they line up without a separate placement pass.
@@ -56,9 +58,10 @@ art.
   workers.
 - The same settings/seed produce the same cards in the same order.
 
-`MainSceneLoader` builds one `LayerFoliage` per tree layer: it retains the
-source `TreeHandler`, the exact world transforms used for the SDF stamp and the
-impostor bake, the family and a seed. `Layer::foliage()` exposes it, and
+`MainSceneLoader` builds one `LayerFoliage` per tree layer, and
+`TestSceneLoader` builds one for the selected Test-scene tree shape. Both retain
+the source `TreeHandler`, the exact world transform used for the SDF stamp and
+the impostor bake, the family and a seed. `Layer::foliage()` exposes it, and
 `SceneLoaderCallback::layerFoliage()` attaches it after the content build.
 `MyApp` rebuilds the flat card vector when the asset or the editor settings
 change, then uploads it through `FoliageRenderer::setInstances()`.
@@ -97,9 +100,9 @@ procedural-tree impostor atlas owned by `TreeImpostorRenderer`.
 
 ## Budget
 
-The Main scene builds nine tree layers. With the default eight cards per
-cluster and the pine preset's denser foliage, the first load publishes about
-54k card instances in one instanced draw. The CPU card vector is rebuilt only
+The Main scene builds nine tree layers. With the default sixteen cards per
+cluster and the denser foliage clusters, the first load publishes about 162k
+card instances in one instanced draw. The CPU card vector is rebuilt only
 when a layer asset or a builder setting changes; `MyApp` drains the frame slots
 before replacing the buffer. `FoliageSettings::cullDistance` (default 2500 m)
 shrinks cards at the edge so the cutout disappears without a hard alpha pop;
@@ -109,7 +112,7 @@ billboards at the same range as the real SDF tree.
 `MainSceneLoader` separates generation/impostor baking from SDF stamping into
 two worker phases. The bake is CPU-bound and runs four view workers per layer;
 letting it overlap the per-octree stamp pools caused a 4-6x oversubscription
-slowdown. With the split, a debug Main build measures about 21 s total load
-(about 13 s for the nine forest layers, including the 36-view atlas bakes and
-the 54k cards); a release build is substantially faster. The card build itself
+slowdown. With the split, a debug Main build measures about 19 s total load
+(about 10 s for the nine forest layers, including the 36-view atlas bakes and
+the 162k cards); a release build is substantially faster. The card build itself
 is a small fraction of that; the atlas bake is the dominant new cost.

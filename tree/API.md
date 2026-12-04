@@ -1,6 +1,6 @@
 # `tree/` API
 
-Procedural tree generation and octree integration: crown sampling, space-colonization growth, foliage SDFs, octree stamping and the paper/cork-oak presets.
+Procedural tree generation and octree integration: crown sampling, space-colonization growth, foliage-cluster placement, branch-only octree stamping and the paper/cork-oak presets.
 
 ## Classes
 
@@ -18,7 +18,7 @@ Point cloud that steers space-colonization growth in the generator's normalized 
 
 Space-colonization generator (Runions et al. flavour): a pre-grown trunk grows one segment per iteration toward the average direction of its attractors.
 - `std::vector<TreeNode> nodes` — generated skeleton.
-- `std::vector<FoliageCluster> foliage` — placed foliage volumes.
+- `std::vector<FoliageCluster> foliage` — placed foliage clusters. They are the source for instanced leaf cards and the impostor bake; they are not stamped as SDF volumes.
 - `AttractorField field` — attractor cloud; reused if already populated.
 - `TreeParameters params` — generation inputs.
 - `Stats generate()` — clears and rebuilds the tree, then assigns branch orders/radii and places foliage; returns the statistics.
@@ -30,11 +30,11 @@ Owns one generated tree and turns its skeleton into octree geometry.
 - `void generate()` — rebuilds the crown from scratch and regenerates the tree.
 - `const std::vector<TreeNode>& nodes() const` — generated skeleton nodes.
 - `std::vector<Segment> segments() const` — one segment (parent to child) per non-root node, with both radii.
-- `void applyToOctree(Octree& octree, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, const Transformation& model, int materialIndex, const Simplifier& simplifier) const` — stamps every branch as a tapered capsule and then every foliage volume, one octree apply per primitive.
+- `void applyToOctree(Octree& octree, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, const Transformation& model, int materialIndex, const Simplifier& simplifier) const` — stamps every branch as a tapered capsule, one octree apply per segment. The tree SDF is branches only; leaves are instanced cards.
 
 ### `FoliageDistanceFunction` (`FoliageDistanceFunction.hpp`)
 
-One oriented leaf-shaped foliage volume as a conservative SDF; derives from `SignedDistanceFunction`.
+Standalone oriented leaf-volume SDF primitive (`TreeHandler` no longer stamps it; kept as a reusable SDF shape).
 - `FoliageDistanceFunction(const glm::vec3& centerLocal, const glm::vec3& axisX, const glm::vec3& axisY, const glm::vec3& axisZ, float halfX, float halfY, float halfZ, const FoliageParameters& params, const Transformation& model, float bias = 0.0f)` — binds the volume frame, shape/bump parameters and model transform; axes are normalized and half extents clamped.
 - `float distance(const glm::vec3& p) const override` — conservative signed distance in world units.
 - `BoundingSphere getSphere(const Transformation& model, float bias) const override` — conservative world bounding sphere including bump amplitude.
@@ -48,7 +48,7 @@ One oriented leaf-shaped foliage volume as a conservative SDF; derives from `Sig
 | `TaperFunction` | `TreeParameters.hpp` | `Exponential = 0`, `Linear`, `Inverse`, `Sigmoid`, `DiscretePerOrder`, `PipeModel`, `DaVinci`, `Count` | Branch radius falloff; pipe model/Da Vinci derive radii bottom-up. |
 | `FoliageShape` | `TreeParameters.hpp` | `Round = 0`, `Elliptic`, `Lanceolate`, `Lobed`, `Needle`, `Count` | Silhouette of one foliage volume. |
 | `FoliageBump` | `TreeParameters.hpp` | `None = 0`, `Perlin`, `Sine`, `Saw`, `Decay`, `Bell`, `Spikes`, `Count` | Surface displacement function along a rotatable direction. |
-| `FoliageParameters` | `TreeParameters.hpp` | `bool enabled = true`; `int materialIndex = 3`; placement `float density = 0.60f`, `minDepthFraction = 0.45f`, `size = 0.06f`, `sizeJitter = 0.45f`, `lengthScale = 1.3f`, `widthScale = 1.00f`, `thickness = 0.55f`, `outwardOffset = 0.04f`, `surfaceThreshold = 0.55f`, `int minBranchOrder = 1`, `maxClusters = 180`, `seed = 7`, `bool surfaceOnly = false`; `FoliageShape shape = FoliageShape::Elliptic`; `FoliageBump bump = FoliageBump::Perlin`; `float bumpFrequency = 5.0f`, `bumpAmplitude = 0.50f`, `bumpRotationDeg = 0.0f`; `glm::vec3 primaryColor{0.16f, 0.42f, 0.07f}`, `secondaryColor{0.45f, 0.68f, 0.12f}`; `float colorNoiseFrequency = 0.9f`, `colorVariation = 0.60f` | Foliage placement, silhouette, bump and palette; `operator==` is defaulted. |
+| `FoliageParameters` | `TreeParameters.hpp` | `bool enabled = true`; `int materialIndex = 3`; placement `float density = 0.60f`, `minDepthFraction = 0.45f`, `size = 0.06f`, `sizeJitter = 0.45f`, `lengthScale = 1.3f`, `widthScale = 1.00f`, `thickness = 0.55f`, `outwardOffset = 0.04f`, `surfaceThreshold = 0.55f`, `int minBranchOrder = 1`, `maxClusters = 180`, `seed = 7`, `bool surfaceOnly = false`; `FoliageShape shape = FoliageShape::Elliptic`; `FoliageBump bump = FoliageBump::Perlin`; `float bumpFrequency = 5.0f`, `bumpAmplitude = 0.50f`, `bumpRotationDeg = 0.0f`; `glm::vec3 primaryColor{0.16f, 0.42f, 0.07f}`, `secondaryColor{0.45f, 0.68f, 0.12f}`; `float colorNoiseFrequency = 0.9f`, `colorVariation = 0.60f` | Foliage placement, silhouette, bump and palette. `enabled` now gates leaf-card generation; the tree SDF never stamps these clusters as volumes. `operator==` is defaulted. |
 | `TreeParameters` | `TreeParameters.hpp` | Crown: `CrownShape crownShape`, `AttractorDistribution crownDistribution`, `float crownCenterY = 1.30f`, `crownRadiusXZ = 0.72f`, `crownRadiusY = 0.62f`, `crownFlattenZ = 1.0f`, `crownShellThickness = 0.30f`, `int attractorCount = 1000`, `seed = 42`; growth: `float influenceRadius = 0.42f`, `killRadius = 0.16f`, `segmentLength = 0.15f`, `upwardBias = 0.06f`, `int maxIterations = 300`, `maxNodes = 1500`; taper: `TaperFunction taperFunction`, `float rootRadius = 0.045f`, `taper = 0.965f`, `taperRate = 0.06f`, `pipeExponent = 2.3f`, `minRadius = 0.020f`; `FoliageParameters foliage`; `float meshMinSize = 2.0f` | Complete generator input, snapshotted into `scene::LoadOptions`; `operator==` is defaulted. |
 | `TreeNode` | `TreeNode.hpp` | `glm::vec3 position`; `float radius`; `int parent = -1`, `depth = 0`, `branchOrder = 0`; `TreeNode()`; `TreeNode(const glm::vec3& pos, float r, int p, int d, int order = 0)` | `parent` indexes `TreeGenerator::nodes`; the root uses -1. |
 | `Attractor` | `TreeNode.hpp` | `glm::vec3 position`; `int nearest = 0`; `bool alive = true` | Attractor plus cached nearest node. |

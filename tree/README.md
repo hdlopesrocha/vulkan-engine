@@ -2,8 +2,9 @@
 
 Procedural tree generation and octree integration. Trees grow by space
 colonization in a normalized space (root at origin, +Y up), then the handler
-stamps branches and foliage into an octree as tapered capsules and leaf-volume
-SDFs.
+stamps branches into the octree as tapered-capsule SDFs. Leaves are instanced
+cards built from the generated foliage clusters; the tree SDF carries no leaf
+volumes.
 
 **API reference:** [API.md](API.md)
 
@@ -14,8 +15,8 @@ SDFs.
 | `TreeParameters.hpp` | Tunable value type: crown shape/distribution, attractor count and kill radius, taper function, trunk dimensions, foliage shape/bump and mesh leaf size. |
 | `AttractorField.hpp` | Crown point cloud built by rejection sampling: ellipsoid, sphere, cylinder, cone, teardrop, umbrella, fan or box envelopes, with volume or shell distribution. |
 | `TreeGenerator.hpp`, `TreeNode.hpp` | Space-colonization solver: pre-grown trunk, per-iteration growth toward average attractor directions, cached nearest-node association, branch radii and foliage cluster placement; reports `Stats` (nodes, depth, cap hit). |
-| `FoliageDistanceFunction.hpp` | One oriented leaf volume as a conservative SDF, with shape-specific cross-sections, angular lobes, longitudinal scallops and Perlin bump displacement. |
-| `TreeHandler.hpp` | Turns a generated skeleton into geometry: emits every branch segment (parent to child) as a `TaperedCapsuleDistanceFunction` and the foliage clusters as `FoliageDistanceFunction`s, one octree apply per primitive; also exposes flat `Segment` lists for renderers. |
+| `FoliageDistanceFunction.hpp` | One oriented leaf volume as a conservative SDF, with shape-specific cross-sections, angular lobes, longitudinal scallops and Perlin bump displacement. It is a reusable primitive; `TreeHandler` now stamps branches only. |
+| `TreeHandler.hpp` | Turns a generated skeleton into geometry: emits every branch segment (parent to child) as a `TaperedCapsuleDistanceFunction`; the foliage clusters are not SDF volumes, they feed the instanced leaf cards and the impostor bake. Also exposes flat `Segment` lists for renderers. |
 | `TreePresets.hpp` | Runions/Lane/Prusinkiewicz paper archetypes plus a cork-oak age series, with names and source N/dk/di values shown by the editor. |
 
 ## Notes

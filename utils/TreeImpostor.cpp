@@ -1037,34 +1037,25 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
                                                   glm::vec3(0.0f, 1.0f, 0.0f));
             const glm::vec3 axisZ = safeNormalize(cluster.axisZ,
                                                   glm::vec3(0.0f, 0.0f, 1.0f));
-            const float rx = (std::abs(glm::dot(axisX, basis.right)) * cluster.halfX +
-                              std::abs(glm::dot(axisY, basis.right)) * cluster.halfY +
-                              std::abs(glm::dot(axisZ, basis.right)) * cluster.halfZ) *
-                             pxPerUnit;
-            const float ry = (std::abs(glm::dot(axisX, basis.up)) * cluster.halfX +
-                              std::abs(glm::dot(axisY, basis.up)) * cluster.halfY +
-                              std::abs(glm::dot(axisZ, basis.up)) * cluster.halfZ) *
-                             pxPerUnit;
             const float rz = (std::abs(glm::dot(axisX, basis.dir)) * cluster.halfX +
                               std::abs(glm::dot(axisY, basis.dir)) * cluster.halfY +
                               std::abs(glm::dot(axisZ, basis.dir)) * cluster.halfZ);
             const glm::vec3 color = foliageColor(handler.params.foliage,
                                                  cluster.tint,
                                                  seed + clusterIndex * 131u);
-            drawFoliageVolume(cell, depth, ssTile, cx, cy, cz, rx, ry, rz,
-                              basis, color);
 
             if (leaves.ready) {
-                // Six tilted cards per cluster, deterministically oriented.
-                // The cards sit on the camera-facing side of the volume (the
+                // Twelve tilted cards per cluster, deterministically oriented.
+                // The cards sit on the camera-facing side of the cluster (the
                 // orthographic bake knows this view's direction) and in front
-                // of the branch skeleton, so cut-out texels reveal the shaded
-                // volume while the leaf silhouette hides the inner branches.
+                // of the branch skeleton. No SDF leaf volume is baked: the
+                // billboard is branches plus the same leaf-card art as the
+                // near pass.
                 const uint32_t clusterSeed = hashU32(
                     seed ^ (clusterIndex * 0x9e3779b9u) ^ 0x51ed270bu);
                 const float clusterRadius = std::max({cluster.halfX, cluster.halfY,
                                                       cluster.halfZ});
-                for (int card = 0; card < 6; ++card) {
+                for (int card = 0; card < 12; ++card) {
                     const uint32_t h = hashU32(clusterSeed + 0x85ebca6bu *
                                                    static_cast<uint32_t>(card + 1));
                     const float nx = (hash01(h + 1u) - 0.5f) * 1.35f;

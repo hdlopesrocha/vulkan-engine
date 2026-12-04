@@ -274,8 +274,8 @@ void TreeWidget::drawFoliageControls(bool& changed) {
 
     changed |= ImGuiComponents::CheckboxField(
         "Enable foliage", &f.enabled,
-        "Stamp leaf clusters around the outer branches. The clusters use the "
-        "same octree SDF path as the branches, so they self-shadow and shade.");
+        "Build instanced leaf cards around the outer branches. The tree SDF "
+        "carries branches only; the cards are the near foliage.");
     if (!f.enabled) return;
 
     ImGui::SeparatorText("Shape");
@@ -385,10 +385,6 @@ void TreeWidget::drawFoliageControls(bool& changed) {
     changed |= ImGuiComponents::SliderFloatField(
         "Color variation", &f.colorVariation, 0.0f, 1.0f, "%.2f",
         "Amount of primary/secondary blending. 0 uses only the primary.");
-    changed |= ImGuiComponents::SliderIntField(
-        "Material index", &f.materialIndex, 0, 63, "%d",
-        "Scene material/brush index for the foliage volumes. 3 is the green "
-        "Grass_001 material; the per-cluster HSV tint is applied on top.");
 }
 
 void TreeWidget::render() {

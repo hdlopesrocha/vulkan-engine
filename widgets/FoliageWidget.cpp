@@ -102,7 +102,7 @@ void FoliageWidget::drawSettings() {
             rebuildCards = true;
         }
         if (ImGuiComponents::SliderIntField(
-                "Cards / cluster", &settings_->cardsPerCluster, 1, 12, "%d",
+                "Cards / cluster", &settings_->cardsPerCluster, 1, 32, "%d",
                 "Leaf cards emitted around each foliage cluster.")) {
             changed = true;
             rebuildCards = true;

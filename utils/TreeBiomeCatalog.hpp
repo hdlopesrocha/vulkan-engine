@@ -185,8 +185,9 @@ inline tree::TreeParameters parameters(Family family, size_t generation) {
             p = tree::treePresetParameters(kPresets[generation]);
             p.seed = 7100 + static_cast<int>(generation) * 37;
             p.maxNodes = 180;
-            p.foliage.maxClusters = 48;
-            p.foliage.size = 0.10f;
+            p.foliage.maxClusters = 120;
+            p.foliage.size = 0.11f;
+            p.foliage.density = 0.95f;
             break;
         }
         case Family::Eucalyptus: {
@@ -208,9 +209,9 @@ inline tree::TreeParameters parameters(Family family, size_t generation) {
             p.taperFunction = tree::TaperFunction::PipeModel;
             p.pipeExponent = 2.4f;
             p.seed = 7400 + static_cast<int>(generation) * 41;
-            p.foliage.maxClusters = 46;
-            p.foliage.size = 0.085f;
-            p.foliage.density = 0.68f;
+            p.foliage.maxClusters = 100;
+            p.foliage.size = 0.095f;
+            p.foliage.density = 0.85f;
             p.foliage.minDepthFraction = 0.52f;
             p.foliage.minBranchOrder = 1;
             p.foliage.sizeJitter = 0.32f;
