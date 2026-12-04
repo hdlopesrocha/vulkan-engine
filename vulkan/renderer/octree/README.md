@@ -1,6 +1,6 @@
 # `vulkan/renderer/octree/`
 
-Octree SDF raymarch terrain path and the only solid/water terrain renderer. `OctreeRaymarchRenderer` owns the set-2 node-table descriptors, the revision-shared node/root/payload buffers and the fullscreen raymarch pipelines. The CPU builds an `OctreeRaymarchTable`; `upload()` copies it into a frame slot only when its revision differs, and the fragment pass marches every terrain layer, keeping the nearest solid or water hit.
+Octree SDF raymarch terrain path and the only solid/water terrain renderer. `OctreeRaymarchRenderer` owns the set-2 node-table descriptors, the revision-shared node/root/payload buffers and the fullscreen raymarch pipelines. The CPU builds an `OctreeRaymarchTable`; `upload()` stages it into device-local node/root buffers for a frame slot only when its revision differs, and the fragment pass marches every terrain layer, keeping the nearest solid or water hit.
 
 **API reference:** [API.md](API.md)
 

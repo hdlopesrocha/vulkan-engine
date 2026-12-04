@@ -1,6 +1,6 @@
 # `vulkan/renderer/sceneview/`
 
-Per-scene-window render path. The main `SceneRenderer` is a single-scene stack, so each tiled scene pane gets a `SceneViewRenderer` with its own terrain table, per-view uniform buffer, descriptor-set copies and offscreen targets. It records a private `OctreeRaymarchRenderer` terrain pass and a small fullscreen composite that fills misses with the shared sky image.
+Per-scene-window render path. The main `SceneRenderer` is a single-scene stack, so each tiled scene pane gets a `SceneViewRenderer` with a shared immutable CPU terrain table, its own per-view uniform buffer, descriptor-set copies, GPU revision and offscreen targets. It records a private `OctreeRaymarchRenderer` terrain pass and a small fullscreen composite that fills misses with the shared sky image.
 
 **API reference:** [API.md](API.md)
 

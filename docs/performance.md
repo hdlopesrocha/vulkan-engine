@@ -27,6 +27,46 @@ baseline is a clean `-O0 -g -DDEBUG` run of the main scene: 55.35 s
 | L1 | Low | Initial `UploadManager::flush()` can block the first ready frame | Remove or time-box the raymarch-path flush | First ready frame has no unbounded transfer wait |
 | L2 | Low | Boot `[frame]` values are the 1 s acquire timeout | Label the timeout separately | Boot log distinguishes acquire timeout from render work |
 
+## Execution status
+
+The plan landed in `34e9b249` (`perf: execute the octree population and
+render-stall plan`). The main scene was re-recorded with
+`VULKAN_GENERATE_SCENE=main`, clear weather, afternoon, 8 ready frames, and
+`VULKAN_HIDE_UI=1`.
+
+| Measurement | Before | After | Notes |
+|---|---:|---:|---|
+| `LocalScene::loadScene` | 55.35 s | **16.16 s** | Nine forest units parallel |
+| Forest stamping | 45.66 s | **7.75 s** | 9 workers; per-layer content preserved |
+| First post-load frame | 3,561.86 ms | **218.74 ms** | Next frame 122.24 ms |
+| Table build | render thread | **814 ms worker** | No render-thread BFS |
+| Vegetation samples | render thread | **1,958 ms worker** | 404,179 samples |
+| Publish (swap/upload/enqueue) | seconds | **49.42 ms** | Main-thread cost |
+| Table nodes | 777,530 | **777,530** | Normal-scene hash unchanged |
+| Node upload | 74.64 MB host memcpy | **16.77 ms staged upload** | Device-local node/root |
+| `octree` interval | 189.8 ms mislabelled | **41.37 + 5.45 ms** | traversal + shading; 47.98 total |
+| GPU pass sum | 95.8 ms | **47.98 ms** | `[gpu] total` now includes traversal |
+
+H1 was exercised with `VULKAN_TREE_NODES=1000`: the first pass reached the
+786,432 cap with 11,247 pruned children, then rebuilt with a per-layer budget
+of 71,493 and published 421,835 nodes across all 11 layers. L2 produced
+`[frame] acquire-timeout` lines instead of phantom 1 s render frames.
+
+| Issue | Status |
+|---|---|
+| C1 | **Done** — nine independent stamps run concurrently; per-layer instance order preserved |
+| C2 | **Done** — worker build + samples, deferred publish, one-frame edit latency; brush preview stays live |
+| H1 | **Done** — global cap retries with a per-layer budget; loud error if capacity cannot hold every layer |
+| H2 | **Done** — device-local node/root tables, staged upload, transfer→shader barrier |
+| H3 | **Done** — traversal/shading split; real stall slot map; `gpuTotal` includes traversal |
+| H4 | **Mostly done** — action/reset/tab-switch use frame/pending fences; scene-view teardown and texture-array rebuild keep the documented device-idle exception because ImGui descriptor-set removal needs the whole device quiescent |
+| M1 | **Done** — build/sample/publish/upload timers in the run log |
+| M2 | **Done** — two-table ping-pong; the next build target reserves the published size |
+| M3 | **CPU sharing done** — one immutable table copy per revision shared by panes; each pane still owns its descriptor set/GPU revision |
+| M4 | **Capability logging done** — the boot log names every aliased queue; collapsing the async submits is CPU-overhead work only and remains a frame-graph refactor |
+| L1 | **Done** — the blocking initial `UploadManager::flush()` is removed |
+| L2 | **Done** — `[frame] acquire-timeout` is logged separately |
+
 ## Template for `performance.tex`
 
 ### File skeleton

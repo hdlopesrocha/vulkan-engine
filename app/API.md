@@ -70,7 +70,7 @@ GPU timestamp profiler owning the per-frame query pools, readback and stall attr
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
 | `BenchCameraController::Path` | `BenchCameraController.hpp` | `None`, `Static`, `Pan5`, `Pan60`, `Dolly`, `Strafe` | Path selector. |
-| `GpuProfiler::Times` | `GpuProfiler.hpp` | `depthPrepass`, `sky`, `solidDraw`, `vegetation`, `water`, `postProcess`, `imgui`, `sdf`, `sdfCpu`, `octreeMarch`, `cpuUpdate`, `cpuRecord`, `fps` (all `float`); `float gpuTotal() const` | `gpuTotal()` sums depth, sky, solid, vegetation, water, SDF, post and ImGui. |
+| `GpuProfiler::Times` | `GpuProfiler.hpp` | `depthPrepass`, `sky`, `solidDraw`, `vegetation`, `water`, `postProcess`, `imgui`, `sdf`, `sdfCpu`, `octreeTraversal`, `octreeShading`, `octreeMarch`, `cpuUpdate`, `cpuRecord`, `fps` (all `float`); `float gpuTotal() const` | `gpuTotal()` sums traversal, depth, sky, solid, vegetation, water, SDF, post and ImGui; `solidDraw` already contains shading/impostors/droplets, so `octreeShading` is informational and `octreeMarch` is traversal + shading for the compact column. |
 
 ## Contracts
 

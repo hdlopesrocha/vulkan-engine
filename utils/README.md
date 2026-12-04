@@ -16,7 +16,7 @@ paths need.
 | `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. |
 | `RemoteScene.hpp/.cpp` | `Scene` backed by the chunk-streaming server; downloads the snapshot, replays records through stub nodes and receives live batches on a receiver thread. |
 | `SceneLoaderCallback.hpp`, `SceneCameraPose.hpp` | Loader contract (layer octrees/handlers, impostor bindings, persistent event listener) and the optional framing pose/far plane a loader supplies. |
-| `MainSceneLoader.hpp` | Full Main scene: a round heightmap island clipped to a ball, with a flat-topped sea, fire, roads and the shared `TestObjectCatalog`; owns the camera-following `InfiniteTerrainListener`. |
+| `MainSceneLoader.hpp` | Full Main scene: a round heightmap island clipped to a ball, with a flat-topped sea, fire, roads, the shared `TestObjectCatalog` and nine concurrently stamped tree layers; owns the camera-following `InfiniteTerrainListener`. |
 | `OpenWorldLoader.hpp` | Inigo Quilez-style open world: a 30.7 km square island height field with ridged mountains and an exact shoreline water clip. |
 | `TestSceneLoader.hpp`, `TestScene.hpp`, `TestShape.hpp` | Test-object loader: single-shape mode stamps the selected `TestShape` at the origin, with per-shape camera framing and the enum used by the UI. |
 | `TestObjectCatalog.hpp`, `TreeShapeCatalog.hpp` | Shared catalogue that stamps every test shape (including generated trees) plus the `TestShape` -> `tree::TreePreset` mapping. |
