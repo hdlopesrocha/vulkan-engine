@@ -177,6 +177,22 @@ Infinite heightfield SDF and `HeightFieldSurface` implementation; inherits `Sign
 - `ContainmentType check(const BoundingCube &cube) const override` → always `Intersects`
 - `bool isContained(const BoundingCube &cube) const override` → always `false`
 
+### `SatelliteDistance` (`SatelliteDistance.hpp`)
+Raster-backed infinite heightfield SDF and `HeightFieldSurface` implementation; inherits `SignedDistanceFunction` and `HeightFieldSurface`.
+- `SatelliteDistance(const std::string &imagePath, const BoundingBox &worldBounds, float minElevation, float maxElevation)` — loads a 16-bit single-channel PNG through `RasterHeightFunction`, maps it onto `worldBounds` in metres and builds the internal `HeightMap`; a failed load leaves the field empty with `isLoaded() == false`.
+- `float distance(const glm::vec3 &p) const override` — `+INFINITY` when the raster failed to load, otherwise the `HeightMap` signed distance.
+- `HeightFieldColumn sampleColumn(float x, float z) const override`
+- `float distanceFromColumn(const glm::vec3 &p, const HeightFieldColumn &column) const override`
+- `glm::vec3 getCenter() const override`
+- `bool isInfinite() const override` → `true`; clip with a finite `IntersectedDistanceFunction`.
+- `const HeightFieldSurface * heightFieldSurface() const override` → `this`
+- `ContainmentType check(const BoundingCube &cube) const override` → always `Intersects`
+- `bool isContained(const BoundingCube &cube) const override` → always `false`
+- `bool isLoaded() const`, `const std::string &error() const` — raster decode status and diagnostic.
+- `float tileSize() const` — `RasterHeightFunction::minimumCellSize()`: the coarsest ground footprint of one pixel, i.e. the smallest octree leaf that does not undersample the image.
+- `const BoundingBox &bounds() const` — the world-metre box the raster is mapped onto.
+- Deleted copy constructor/assignment: the internal `HeightMap` references the owned raster and must not be relocated.
+
 ### `OctreeDifferenceFunction` (`OctreeDifferenceFunction.hpp`)
 Box or sphere minus an existing octree field (`max(volume, -(treeSdf + bias))`); inherits `SignedDistanceFunction`.
 - Public fields: `Octree * tree`, `float bias`.
@@ -244,6 +260,6 @@ Dependency-free SVG loader for paths, primitives, transforms and fills.
 - `bias` is the octree leaf size: sharp polyhedra bevel their edges by roughly one cell so the trilinear lattice can reproduce the silhouette.
 - Sphere, capsule, tapered capsule and tapered cylinder fields multiply their local distance by the minimum model scale under non-uniform scaling; the box field evaluates `boxDistance` in scaled local space. Cached world-space polyhedra stay exact for affine transforms.
 - `ObjDistanceFunction` and `SvgShape` load from disk and leave the field empty on failure, making the apply a no-op. The SVG loader also tries `bin/<path>` and `../<path>`.
-- `HeightMapDistanceFunction` references its `HeightMap`; `OctreeDifferenceFunction` references its `Octree`; `RoadDistanceFunction` references its `RoadSpline`; `SvgPolygonDistanceFunction` shares ownership of its `SvgShape`. All referenced objects must outlive the field.
-- `HeightMapDistanceFunction` is infinite and unbounded; clip it with a finite `IntersectedDistanceFunction` before use as an octree root bound.
+- `HeightMapDistanceFunction` references its `HeightMap`; `SatelliteDistance` owns its raster and `HeightMap`; `OctreeDifferenceFunction` references its `Octree`; `RoadDistanceFunction` references its `RoadSpline`; `SvgPolygonDistanceFunction` shares ownership of its `SvgShape`. All referenced objects must outlive the field.
+- `HeightMapDistanceFunction` and `SatelliteDistance` are infinite and unbounded; clip them with a finite `IntersectedDistanceFunction` before use as an octree root bound.
 - Base contract: [../core/API.md](../core/API.md). Wrappers: [../operations/API.md](../operations/API.md). Effects: [../effects/API.md](../effects/API.md). Folder overview: [README.md](README.md).

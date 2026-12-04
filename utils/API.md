@@ -116,6 +116,13 @@ Inigo Quilez-style open-world loader: a 30.7 km square island height field with 
 - `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — stamps the island terrain and the water clip.
 - `SceneCameraPose cameraPose() const override` — ocean view across the island with a 40,960 m far plane.
 
+### `LisbonLoader` (`LisbonLoader.hpp`)
+
+Real-world Lisbon scene loader: a downloaded satellite DEM sampled as an octree heightfield SDF; derives from `SceneLoaderCallback`.
+- `static constexpr int kImageWidth = 500`, `kImageHeight = 500`; `static constexpr float kPixelSize = 30.0f`, `kHalfExtent = 0.5f * kPixelSize * kImageWidth`, `kMinElevation = -20.0f`, `kMaxElevation = 230.0f`, `kMinY = -100.0f`, `kMaxY = 800.0f`; `static constexpr const char *kImagePath = "heightmaps/lisbon/lisbon_30m.png"` — the downloaded crop and its vertical encoding.
+- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — builds `SatelliteDistance` from the PNG, uses its `tileSize()` (30 m, the raster's ground sample) for the octree leaf, intersects it with the map box and the `HeightMap` normal step, and stamps the result into layer 0 with `LandBrush`/`TriplanarMappingPainter`. Layer 1 is the water volume: the map box from the prepared −5 m seabed up to `y = 0`, minus the opaque terrain through `OctreeDifferenceFunction`. A missing raster is logged and leaves both layers empty.
+- `SceneCameraPose cameraPose() const override` — view from the Tagus looking north over the city, with a 40,960 m far plane.
+
 ### `TestSceneLoader` (`TestSceneLoader.hpp`)
 
 Test-object loader; in single-shape mode it clears the target layers and stamps exactly one `TestShape` at the origin. Derives from `SceneLoaderCallback` and `TestObjectCatalog`.

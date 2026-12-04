@@ -55,6 +55,15 @@ Finite `BoundingBox` plus a referenced `HeightFunction`; inherits `BoundingBox`.
 - `float distance(const glm::vec3 p, const HeightFieldColumn &column) const` — cheap signed distance using a column sample.
 - `float distance(const glm::vec3 p) const` — samples the column first.
 
+### `RasterHeightFunction` (`RasterHeightFunction.hpp`)
+Image-backed `HeightFunction`; inherits `HeightFunction`.
+- `RasterHeightFunction(const std::string &imagePath, const BoundingBox &worldBounds, float minElevation, float maxElevation)` — decodes a 16-bit single-channel PNG (tries `path`, `bin/<path>`, `../<path>`) and maps normalized pixels linearly onto `minElevation..maxElevation` metres over `worldBounds`; a failure is reported through `isLoaded()`/`error()` instead of throwing.
+- `float getHeightAt(float x, float z) const override` — bilinear sample in world metres; row 0 is the box's minimum-Z (north) edge and the border clamps.
+- `bool isLoaded() const`, `const std::string &error() const` — decode status and diagnostic.
+- `int imageWidth() const`, `int imageHeight() const`, `glm::vec2 pixelSize() const` — decoded raster dimensions and metres-per-pixel on each axis.
+- `float minimumCellSize() const` — max pixel footprint in metres; the smallest octree tile that does not undersample the image.
+- `const BoundingBox &bounds() const` — world-metre mapping passed to the constructor.
+
 ### `PerlinSurface` (`PerlinSurface.hpp`)
 Single-octave Perlin height field; inherits `HeightFunction`.
 - Public fields: `float amplitude`, `float frequency`, `float offset`.

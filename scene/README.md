@@ -14,7 +14,7 @@ Vulkan calls.
 |---|---|
 | `SceneManager.hpp/.cpp` | Tab list, deferred switch/close/new/load requests, background content build, content state/error and the main-thread `poll()`; also defines `LoadContext` and the `SceneHost` hooks. |
 | `SceneTab.hpp/.cpp` | One scene document: owned `World`, persisted `Camera`, type id, selected `TestShape`, tree parameters, source path, ready flag and the loader kept alive for persistent listeners. |
-| `SceneType.hpp/.cpp` | Built-in type ids (`empty`, `main`, `open-world`, `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`), `LoadOptions`, factory/presentation metadata and `SceneTypeRegistry::builtins()`. |
+| `SceneType.hpp/.cpp` | Built-in type ids (`empty`, `main`, `open-world`, `lisbon`, `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`), `LoadOptions`, factory/presentation metadata and `SceneTypeRegistry::builtins()`. |
 | `SceneMaterialController.hpp/.cpp` | Owns the nine secondary-SDF pattern material slots: authored catalogue defaults vs MusicScene axis/displacement setup, plus per-frame music modulation from `MusicAudioFrame`. |
 | `SceneDebugOverlayController.hpp/.cpp` | Keeps SDF-cube and mesh bounding-box debug overlays in sync with their settings; toggling on performs the one-shot chunk collection. |
 | `SceneWindowLayout.hpp` | Header-only binary split-tree layout for tiled scene panes: open/close/focus/maximize, flattened pane rectangles and draggable splitter handles. |

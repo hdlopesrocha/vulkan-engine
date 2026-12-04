@@ -104,7 +104,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 - `void add(SceneType type)` — registers a type; throws `std::invalid_argument` for an empty or duplicate id.
 - `const SceneType* find(const std::string& id) const` — registered type or `nullptr`.
 - `const std::vector<SceneType>& all() const` / `bool empty() const` — iteration helpers.
-- `static SceneTypeRegistry builtins()` — the engine's built-in procedural scenes (empty, main, open world, test, music, pattern/blend/displacement test).
+- `static SceneTypeRegistry builtins()` — the engine's built-in procedural scenes (empty, main, open world, Lisbon, test, music, pattern/blend/displacement test).
 
 ## Structs and enums
 
@@ -119,7 +119,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 
 ## Contracts
 
-- Built-in type ids are the string constants `scene::kEmptyType` (`"empty"`), `kMainType` (`"main"`), `kOpenWorldType` (`"open-world"`), `kTestType` (`"test"`), `kMusicType` (`"music"`), `kPatternTestType` (`"pattern-test"`), `kBlendTestType` (`"blend-test"`) and `kDisplacementTestType` (`"displacement-test"`).
+- Built-in type ids are the string constants `scene::kEmptyType` (`"empty"`), `kMainType` (`"main"`), `kOpenWorldType` (`"open-world"`), `kLisbonType` (`"lisbon"`), `kTestType` (`"test"`), `kMusicType` (`"music"`), `kPatternTestType` (`"pattern-test"`), `kBlendTestType` (`"blend-test"`) and `kDisplacementTestType` (`"displacement-test"`).
 - `SceneHost` is implemented by `MyApp`: it quiesces GPU state before a build, snapshots layer handlers and material slots, and finalizes or switches tabs on the main thread. `SceneManager` itself stays CPU-only and testable.
 - `SceneTab` keeps its `SceneLoaderCallback` alive so a loader-owned event listener (for example the Main scene's infinite terrain) outlives the content build.
 - `SceneManager::stopPools()` is terminal because thread pools cannot restart; it is only for shutdown or the device-lost path.

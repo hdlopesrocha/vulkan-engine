@@ -7,6 +7,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | File / folder | Purpose |
 |---|---|
 | `agent-api.md` | HTTP endpoints and WebSocket JSON commands for the agent control API, including frame capture, scene edits, camera, layers and brush. |
+| `lisbon.md` | Real-world Lisbon satellite scene: Copernicus DEM pipeline, UTM crop, vertical encoding, raster tile size and the `SatelliteDistance` SDF construction. |
 | `blender_export.md` | Octree export to `.glb`/`.blend` and the Blender material setup that mirrors the solid renderer. |
 | `celestial-sky.md` | Real Milky Way photograph and physically lit moon in the sky renderer and reflection probe. |
 | `coding-rules.md` | Project-wide C++ organisation rules: one public type per header, matching `.cpp` for behaviour, include discipline, explicit dependencies, documentation and the incremental migration note (`weather/` is the reference folder). |

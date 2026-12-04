@@ -4,6 +4,7 @@
 
 #include "utils/BlendTestLoader.hpp"
 #include "utils/DisplacementTestLoader.hpp"
+#include "utils/LisbonLoader.hpp"
 #include "utils/MainSceneLoader.hpp"
 #include "utils/MusicSceneLoader.hpp"
 #include "utils/OpenWorldLoader.hpp"
@@ -70,6 +71,21 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         },
         [](const LoadOptions&) {
             OpenWorldLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+    });
+
+    registry.add(SceneType{
+        kLisbonType,
+        "Lisbon",
+        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<LisbonLoader>();
+        },
+        [](const LoadOptions&) {
+            LisbonLoader loader;
             return loader.cameraPose();
         },
         false,

@@ -1,0 +1,93 @@
+#include "RasterHeightFunction.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+
+#include <stb/stb_image.h>
+
+namespace {
+
+// Same runtime search order used by the SVG loader: the app runs from bin/,
+// while headless tools may run from the repository root.
+constexpr const char *kPathPrefixes[] = {"", "bin/", "../"};
+
+}  // namespace
+
+RasterHeightFunction::RasterHeightFunction(const std::string &imagePath,
+                                           const BoundingBox &worldBounds,
+                                           float minElevation, float maxElevation)
+    : bounds_(worldBounds), minElevation_(minElevation), maxElevation_(maxElevation) {
+    if (maxElevation_ < minElevation_) std::swap(maxElevation_, minElevation_);
+
+    const glm::vec3 length = bounds_.getLength();
+    if (length.x <= 0.0f || length.z <= 0.0f) {
+        error_ = "world bounds must have a non-zero X/Z extent";
+        std::cerr << "RasterHeightFunction: " << error_ << std::endl;
+        return;
+    }
+
+    unsigned short *decoded = nullptr;
+    std::string resolvedPath;
+    for (const char *prefix : kPathPrefixes) {
+        const std::string candidate = std::string(prefix) + imagePath;
+        int width = 0;
+        int height = 0;
+        int channels = 0;
+        decoded = stbi_load_16(candidate.c_str(), &width, &height, &channels, 1);
+        if (decoded != nullptr) {
+            imageWidth_ = width;
+            imageHeight_ = height;
+            resolvedPath = candidate;
+            break;
+        }
+    }
+
+    if (decoded == nullptr || imageWidth_ <= 0 || imageHeight_ <= 0) {
+        error_ = "cannot read heightmap image '" + imagePath + "': " +
+                 (stbi_failure_reason() != nullptr ? stbi_failure_reason() : "unknown error");
+        std::cerr << "RasterHeightFunction: " << error_ << std::endl;
+        return;
+    }
+
+    heights_.assign(decoded, decoded + static_cast<size_t>(imageWidth_) * imageHeight_);
+    stbi_image_free(decoded);
+
+    pixelSize_ = glm::vec2(length.x / static_cast<float>(imageWidth_),
+                           length.z / static_cast<float>(imageHeight_));
+    std::cout << "RasterHeightFunction: loaded " << resolvedPath << " (" << imageWidth_
+              << "x" << imageHeight_ << ", " << pixelSize_.x << "x" << pixelSize_.y
+              << " m/pixel, elevation " << minElevation_ << ".." << maxElevation_
+              << " m)" << std::endl;
+}
+
+float RasterHeightFunction::getHeightAt(float x, float z) const {
+    if (!isLoaded()) return minElevation_;
+
+    const glm::vec3 min = bounds_.getMin();
+    // Map world metres to pixel centres: pixel 0 covers the first cell, so its
+    // centre sits half a pixel inside the box edge.
+    const float px = (x - min.x) / pixelSize_.x - 0.5f;
+    const float pz = (z - min.z) / pixelSize_.y - 0.5f;
+    const float cx = std::clamp(px, 0.0f, static_cast<float>(imageWidth_ - 1));
+    const float cz = std::clamp(pz, 0.0f, static_cast<float>(imageHeight_ - 1));
+
+    const int x0 = static_cast<int>(std::floor(cx));
+    const int z0 = static_cast<int>(std::floor(cz));
+    const int x1 = std::min(x0 + 1, imageWidth_ - 1);
+    const int z1 = std::min(z0 + 1, imageHeight_ - 1);
+    const float tx = cx - static_cast<float>(x0);
+    const float tz = cz - static_cast<float>(z0);
+
+    const auto sample = [this](int ix, int iz) {
+        return static_cast<float>(heights_[static_cast<size_t>(iz) * imageWidth_ + ix]);
+    };
+    const float value = glm::mix(glm::mix(sample(x0, z0), sample(x1, z0), tx),
+                                 glm::mix(sample(x0, z1), sample(x1, z1), tx), tz);
+
+    return minElevation_ + value * (maxElevation_ - minElevation_) / 65535.0f;
+}
+
+float RasterHeightFunction::minimumCellSize() const {
+    return std::max(pixelSize_.x, pixelSize_.y);
+}

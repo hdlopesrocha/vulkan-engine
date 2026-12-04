@@ -18,6 +18,7 @@ paths need.
 | `SceneLoaderCallback.hpp`, `SceneCameraPose.hpp` | Loader contract (layer octrees/handlers, impostor and foliage bindings, persistent event listener) and the optional framing pose/far plane a loader supplies. |
 | `MainSceneLoader.hpp` | Full Main scene: a round heightmap island clipped to a ball, with a flat-topped sea, fire, roads, the shared `TestObjectCatalog` and nine concurrently stamped tree layers (branch SDF, baked impostors and retained leaf-card sources); owns the camera-following `InfiniteTerrainListener`. |
 | `OpenWorldLoader.hpp` | Inigo Quilez-style open world: a 30.7 km square island height field with ridged mountains and an exact shoreline water clip. |
+| `LisbonLoader.hpp` | Real-world Lisbon scene: a 15 km square of downloaded Copernicus GLO-30 elevation, sampled by `SatelliteDistance` at the raster's native 30 m tile size, clipped to the map box, plus the Tagus/Atlantic water volume over a prepared −5 m seabed. |
 | `TestSceneLoader.hpp`, `TestScene.hpp`, `TestShape.hpp` | Test-object loader: single-shape mode stamps the selected `TestShape` at the origin, with per-shape camera framing and the enum used by the UI. |
 | `TestObjectCatalog.hpp`, `TreeShapeCatalog.hpp` | Shared catalogue that stamps every test shape (including generated trees) plus the `TestShape` -> `tree::TreePreset` mapping. |
 | `MusicSceneLoader.hpp`, `MusicScene.hpp` | Music-reactive scene: seven horizontal capsules on nine secondary-SDF pattern slots, with its descriptor and camera pose. |

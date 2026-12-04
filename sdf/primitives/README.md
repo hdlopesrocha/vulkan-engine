@@ -19,6 +19,7 @@ sampling them.
 | `ObjDistanceFunction.*`, `ObjMesh.hpp` | Wavefront OBJ import, BVH-accelerated closest-triangle distance and angle-weighted pseudo-normal sign; keeps non-closed meshes stable. |
 | `TriangleDistanceFunction.hpp`, `TriangleStripDistanceFunction.*` | Shared segment/triangle distance math and a thick four-vertex triangle-strip slab brush. |
 | `HeightMapDistanceFunction.*` | Infinite heightfield field and `HeightFieldSurface` implementation; callers clip it with a finite `IntersectedDistanceFunction`. |
+| `SatelliteDistance.*` | Raster-backed heightfield SDF: owns a 16-bit satellite DEM (`RasterHeightFunction`) plus its `HeightMap`, maps it onto a world box and exposes the image's minimum tile size. Used by the Lisbon scene. |
 | `OctreeDifferenceFunction.*` | Box or sphere minus an existing octree field (`max(volume, -(treeSdf + bias))`), used to fill water volumes around already-built terrain. |
 | `RoadDistanceFunction.*`, `RoadSpline.*` | Catmull-Rom road spline with closest-point range queries and a width/height ribbon field, including optional end caps. |
 | `SvgPolygonDistanceFunction.*`, `SvgShape.*`, `SvgContour.hpp` | Dependency-free SVG parser (paths, primitives, transforms, fills) and its extruded, box-clipped polygon brush. |
@@ -28,4 +29,5 @@ sampling them.
 - `bias` is the octree leaf size: sharp polyhedra bevel their edges by roughly one cell so the trilinear lattice can reproduce the silhouette.
 - Sphere and capsule fields multiply their local distance by the minimum model scale under non-uniform scaling; the box field evaluates `boxDistance` in scaled local space. Cached world-space polyhedra stay exact for affine transforms.
 - `ObjDistanceFunction` and `SvgShape` load from disk and leave the field empty on failure, making the apply a no-op; the SVG loader also tries `bin/<path>` and `../<path>`.
+- `SatelliteDistance` owns its `RasterHeightFunction` and `HeightMap` by value, so it is not copyable or movable. It reports `isLoaded() == false` and an infinite distance when the raster cannot be decoded; the Lisbon loader checks it before applying. The field is infinite and must be clipped with a finite `IntersectedDistanceFunction`.
 - `BoxDistanceFunction::boxDistance` is shared by the heightmap and the box-volume octree-difference clamp; the sphere-volume `OctreeDifferenceFunction` uses `length(p - center) - radius`.

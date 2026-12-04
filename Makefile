@@ -363,6 +363,7 @@ server: $(SERVER_OBJS) web
 	@$(CC) $(CFLAGS) $(SERVER_INCLUDES) server.cpp $(SERVER_OBJS) -o $(OUT_DIR)/server $(SERVER_LIBS) $(LDFLAGS)
 	@if [ -d server/web/dist ]; then mkdir -p $(OUT_DIR)/web && cp -a server/web/dist/. $(OUT_DIR)/web/ || true; fi
 	@if [ -d textures ]; then cp -a textures $(OUT_DIR)/ || true; fi
+	@if [ -d heightmaps ]; then cp -a heightmaps $(OUT_DIR)/ || true; fi
 	@if [ -d scripts ]; then mkdir -p $(OUT_DIR)/scripts && cp -a scripts/. $(OUT_DIR)/scripts/ || true; fi
 	@if [ -d svg ]; then cp -a svg $(OUT_DIR)/ || true; fi
 	@if [ -d models ]; then cp -a models $(OUT_DIR)/ || true; fi
@@ -374,6 +375,7 @@ $(OUT): $(BUILD_MODE_STAMP) $(OBJS)
 	@echo "Copying runtime resources to $(OUT_DIR)/"
 	@mkdir -p $(OUT_DIR)/shaders
 	@if [ -d textures ]; then cp -a textures $(OUT_DIR)/ || true; fi
+	@if [ -d heightmaps ]; then cp -a heightmaps $(OUT_DIR)/ || true; fi
 	@if [ -d fonts ]; then cp -a fonts $(OUT_DIR)/ || true; fi
 	@if [ -d scenes ]; then cp -a scenes $(OUT_DIR)/ || true; fi
 	@if [ -d models ]; then cp -a models $(OUT_DIR)/ || true; fi
