@@ -670,20 +670,24 @@ first-ring captures are the visual gate.
 \section{Overall Assessment}
 % =====================================================================
 
-Phase 0 changed the diagnosis. The forest is now app-global and costs nothing
-on a scene reload, but its first build still dominates startup: the 48-view
-bake (11.9--15.1\,s) and stamp (6.1--8.3\,s) starve the 9.35\,s Main loader
-when the tracks overlap. The highest-value loader changes are therefore CPU
-budgeting (L1, L3) and keeping the far tree layers out of the resident table
-(L2), not another loader rewrite. On the GPU the fullscreen traversal is still
-the frame (86.9\% of the default frame, 55\% of the cork frame); the card pass
-is either 0.5\,ms or 19--39\,ms depending on the measurement, so R2 must wait
-for a replay-verified draw duration. The terrain AABB (R1) and the node-record
-split (R4) remain the reliable frame wins.
+Phase 0 changed the diagnosis and Phase 1 acted on it. The forest is app-global
+and costs nothing on a scene reload, but its first build still dominates
+startup. Bounding the bake to four units and the stamp to six drops the
+contended tree total from 25.0 to 20.8--21.5\,s, the Main loader from 17.5 to
+9.7--11.1\,s and first load from 38.6 to about 26\,s. The remaining loader
+problem is structural: when the trees miss the first table build, the renderer
+publishes a 464,502-node terrain revision and then a full 683,522-node
+revision, roughly doubling the table and grass work. That belongs to L2/L4
+(incremental tree attachment or a publish-before-samples split), not to a
+further worker cap. On the GPU the fullscreen traversal is still the frame
+(86.9\% of the default frame, 55\% of the cork frame); the card pass is either
+0.5\,ms or 19--39\,ms depending on the measurement, so R2 must wait for a
+replay-verified draw duration. The terrain AABB (R1) and the node-record split
+(R4) remain the reliable frame wins.
 
-Scope score: \textbf{6.5/10} after Phase 0. The instrumentation is now good
-enough to rank the loader; the remaining gaps are DVFS-controlled benchmarking,
-card-tail attribution and the resident-tree budget.
+Scope score: \textbf{7.0/10} after Phase 1. The loader has a real CPU budget
+and a measured 12\,s improvement; the remaining gaps are the double first
+revision, DVFS-controlled benchmarking and card-tail attribution.
 
 \appendix
 \section{Commands and Evidence}
