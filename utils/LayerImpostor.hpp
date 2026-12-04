@@ -62,9 +62,9 @@ constexpr uint64_t mipChainBytes(uint32_t width, uint32_t height) {
 //   colour base level 3072 x 1024      = 12.0 MiB
 //   colour full 12-level mip chain     = 16.0 MiB
 //   shading atlas     1536 x 512       = 3.0 MiB
-// The Main scene bakes nine tree layers, i.e. ~144 MiB of colour data and
-// ~27 MiB of shading data; the CPU asset kept by the loader and the mirrored
-// GPU images each hold that much.
+// The app-global biome forest bakes nine tree layers, i.e. ~144 MiB of colour
+// data and ~27 MiB of shading data; the CPU asset kept by `GlobalTrees` and the
+// mirrored GPU images each hold that much.
 struct LayerImpostor {
     static constexpr uint32_t kAtlasColumns = 12;
     static constexpr uint32_t kAtlasRows = 4;

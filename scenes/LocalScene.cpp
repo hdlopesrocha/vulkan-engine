@@ -1,7 +1,7 @@
 #include "LocalScene.hpp"
 #include "../utils/OctreeRaymarchTable.hpp"
-#include "../utils/TreeBiomeCatalog.hpp"
 #include "../space/OctreeFile.hpp"
+#include "../space/OctreeSerialized.hpp"
 #include "../space/OctreeNode.hpp"
 #include "../space/OctreeAllocator.hpp"
 #include "../services/OctreeTopologyTypes.hpp"
@@ -37,7 +37,11 @@ struct SceneBundleHeader {
 constexpr const char kSceneBundleMagic[8] = {'S', 'C', 'N', 'B', 'N', 'D', 'L', '1'};
 constexpr uint32_t kSceneBundleVersionV1 = 1;
 constexpr uint32_t kSceneBundleVersionV2 = 2;
-constexpr uint32_t kSceneBundleVersion = kSceneBundleVersionV2;
+// V3: the nine procedural tree layers are app-global and are no longer written
+// into the bundle. Legacy V2 bundles still carry them at positions 3..11 and
+// are skipped on load.
+constexpr uint32_t kSceneBundleVersionV3 = 3;
+constexpr uint32_t kSceneBundleVersion = kSceneBundleVersionV3;
 
 bool cubeIntersectsCube(const glm::vec3& aMin, const glm::vec3& aMax, const glm::vec3& bMin, const glm::vec3& bMax) {
     for (int i = 0; i < 3; ++i) {
@@ -519,28 +523,12 @@ uint64_t raymarchLayerListSignature(const std::vector<std::shared_ptr<Layer>>& l
 
 LocalScene::LocalScene()
     : threadPool(std::thread::hardware_concurrency()) {
-    static_assert(treebiome::kFamilyCount == kTreeFamilyCount,
-                  "tree family catalogue and layer id constants diverged");
-    static_assert(treebiome::kGenerations == kTreeGenerations,
-                  "tree generation catalogue and layer id constants diverged");
-    layers_.reserve(4 + treebiome::kFamilyCount * treebiome::kGenerations);
+    // Only per-scene layers are created here. MyApp adopts the nine global
+    // tree layers (ids 3..11) into every scene through addGlobalLayers().
+    layers_.reserve(4 + kTreeFamilyCount * kTreeGenerations);
     addLayer("Opaque", LayerRendererType::Solid);
     addLayer("Transparent", LayerRendererType::Water);
     addLayer("Video", LayerRendererType::Video);
-    // Tree assets live in hidden layers: the content is still built (loaders
-    // stamp it), and one impostor atlas per layer covers the far view. MyApp
-    // reveals a real layer when the camera is within the impostor distance of
-    // its nearest instance. Nine layers = three families x three generations.
-    for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
-        for (size_t generation = 0; generation < treebiome::kGenerations;
-             ++generation) {
-            const auto f = static_cast<treebiome::Family>(family);
-            if (Layer* trees = addLayer(treebiome::layerName(f, generation),
-                                        LayerRendererType::Solid)) {
-                trees->setEnabled(false);
-            }
-        }
-    }
 }
 
 LocalScene::~LocalScene() = default;
@@ -553,6 +541,7 @@ void LocalScene::stopPools() {
         layers = layers_;
     }
     for (auto& l : layers) {
+        if (!l || l->isGlobal()) continue; // global pools are stopped by GlobalTrees
         if (auto tree = l->octreeRef()) tree->threadPool.stop();
     }
 }
@@ -560,6 +549,23 @@ void LocalScene::stopPools() {
 size_t LocalScene::layerCount() const {
     std::lock_guard<std::mutex> lock(layersMutex_);
     return layers_.size();
+}
+
+size_t LocalScene::globalLayerCount() const {
+    std::lock_guard<std::mutex> lock(layersMutex_);
+    return globalLayers_.size();
+}
+
+Layer* LocalScene::globalLayerAt(size_t index) {
+    std::lock_guard<std::mutex> lock(layersMutex_);
+    if (index >= globalLayers_.size()) return nullptr;
+    return globalLayers_[index].get();
+}
+
+const Layer* LocalScene::globalLayerAt(size_t index) const {
+    std::lock_guard<std::mutex> lock(layersMutex_);
+    if (index >= globalLayers_.size()) return nullptr;
+    return globalLayers_[index].get();
 }
 
 Layer* LocalScene::layerAt(size_t index) {
@@ -610,9 +616,37 @@ Layer* LocalScene::addLayer(const std::string& name, LayerRendererType renderer)
     return layer.get();
 }
 
+void LocalScene::addGlobalLayers(
+        const std::vector<std::shared_ptr<Layer>>& layers) {
+    std::lock_guard<std::mutex> lock(layersMutex_);
+    for (const auto& layer : layers) {
+        if (!layer) continue;
+        if (layer->id() < LAYER_TREES || layer->id() > LAYER_TREES_LAST) continue;
+        if (std::find(globalLayers_.begin(), globalLayers_.end(), layer) !=
+            globalLayers_.end()) {
+            continue;
+        }
+        bool idExists = false;
+        for (const auto& existing : layers_) {
+            if (existing && existing->id() == layer->id()) {
+                idExists = true;
+                break;
+            }
+        }
+        if (idExists) continue;
+        layer->setGlobal(true);
+        // Do not touch enabled(): the shared layer may already have been
+        // toggled in another tab, and the flag is app-global.
+        layers_.push_back(layer);
+        globalLayers_.push_back(layer);
+    }
+    nextLayerId_ = std::max(nextLayerId_, LAYER_TREES_LAST + 1);
+}
+
 bool LocalScene::removeLayer(Layer& layer) {
     std::lock_guard<std::mutex> lock(layersMutex_);
     if (layers_.size() <= 1) return false; // keep at least one layer
+    if (layer.isGlobal()) return false;    // owned by MyApp/GlobalTrees
     for (auto it = layers_.begin(); it != layers_.end(); ++it) {
         if (it->get() == &layer) {
             // Retire rather than destroy: a worker may still hold this Layer*
@@ -633,6 +667,7 @@ void LocalScene::resetAllLayers() {
         layers = layers_;
     }
     for (auto& l : layers) {
+        if (!l || l->isGlobal()) continue; // global tree content persists
         if (auto tree = l->octreeRef()) tree->reset();
     }
     {
@@ -1285,13 +1320,14 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
     std::vector<Octree*> trees;
     {
         std::lock_guard<std::mutex> lock(layersMutex_);
-        layerCount = static_cast<uint32_t>(layers_.size());
         for (auto& l : layers_) {
+            if (!l || l->isGlobal()) continue; // rebuilt at startup
             names.push_back(l->name());
             renderers.push_back(static_cast<uint8_t>(l->renderer()));
             enabled.push_back(l->enabled() ? 1u : 0u);
             trees.push_back(l->octree());
         }
+        layerCount = static_cast<uint32_t>(names.size());
     }
     raw.write(reinterpret_cast<const char*>(&layerCount), sizeof(layerCount));
     for (uint32_t i = 0; i < layerCount; ++i) {
@@ -1330,7 +1366,9 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
         std::cerr << "LocalScene::load() Invalid scene bundle: " << filePath << std::endl;
         return;
     }
-    if (header.version != kSceneBundleVersionV1 && header.version != kSceneBundleVersionV2) {
+    if (header.version != kSceneBundleVersionV1 &&
+        header.version != kSceneBundleVersionV2 &&
+        header.version != kSceneBundleVersionV3) {
         std::cerr << "LocalScene::load() Unsupported bundle version " << header.version << " in " << filePath << std::endl;
         return;
     }
@@ -1356,9 +1394,21 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
             return;
         }
         std::lock_guard<std::mutex> lock(layersMutex_);
-        for (auto& l : layers_) retiredLayers_.push_back(std::move(l));
-        layers_.clear();
-        nextLayerId_ = 0;
+        for (auto& l : layers_) {
+            if (l && !l->isGlobal()) retiredLayers_.push_back(std::move(l));
+        }
+        // Keep the MyApp-owned globals; the saved file contains only per-scene
+        // layers. Base ids 0..2 stay the default opaque/transparent/video
+        // layers; saved extras are installed after the global tree range.
+        std::vector<std::shared_ptr<Layer>> base;
+        std::vector<std::shared_ptr<Layer>> extras;
+        base.reserve(3);
+        // A scene without the app-global forest (headless server) numbers saved
+        // extras densely after the three default layers; a tab with globals
+        // keeps 3..11 reserved for the shared trees.
+        const Layer::Id firstExtraId = globalLayers_.empty()
+            ? static_cast<Layer::Id>(3) : LAYER_TREES_LAST + 1;
+        nextLayerId_ = firstExtraId;
         for (uint32_t i = 0; i < layerCount; ++i) {
             uint32_t nlen = 0;
             raw.read(reinterpret_cast<char*>(&nlen), sizeof(nlen));
@@ -1370,17 +1420,66 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
             uint8_t rend = 0, en = 1;
             raw.read(reinterpret_cast<char*>(&rend), sizeof(uint8_t));
             raw.read(reinterpret_cast<char*>(&en), sizeof(uint8_t));
-            const std::string layerName = name.empty() ? ("Layer " + std::to_string(i)) : name;
+            const std::string layerName =
+                name.empty() ? ("Layer " + std::to_string(i)) : name;
+
+            // Legacy (V2) bundles stored the nine Main tree layers at positions
+            // 3..11. They are global now and rebuilt at startup; consume their
+            // streams without installing scene-local duplicates. V3 bundles
+            // never contain globals, so every file position is a real layer.
+            if (header.version < kSceneBundleVersionV3 &&
+                i >= static_cast<uint32_t>(LAYER_TREES) &&
+                i <= static_cast<uint32_t>(LAYER_TREES_LAST)) {
+                // Discard the stream without building an Octree (and its
+                // thread pool): the forest is regenerated at startup.
+                OctreeSerialized legacyHeader = {};
+                size_t legacyNodes = 0;
+                raw.read(reinterpret_cast<char*>(&legacyHeader),
+                         sizeof(legacyHeader));
+                raw.read(reinterpret_cast<char*>(&legacyNodes),
+                         sizeof(legacyNodes));
+                if (!raw) {
+                    std::cerr << "LocalScene::load() truncated legacy tree layer"
+                              << std::endl;
+                    return;
+                }
+                raw.seekg(static_cast<std::streamoff>(
+                              legacyNodes * sizeof(OctreeNodeSerialized)),
+                          std::ios::cur);
+                continue;
+            }
+
+            const Layer::Id id = i < 3u
+                ? static_cast<Layer::Id>(i)
+                : nextLayerId_++;
             auto layer = std::make_shared<Layer>(
-                static_cast<Layer::Id>(i), layerName,
+                id, layerName,
                 (rend == 1) ? LayerRendererType::Water : LayerRendererType::Solid,
                 std::make_shared<Octree>());
             layer->setEnabled(en != 0);
             OctreeFile loader(layer->octree(), layerName);
             loader.readFromStream(raw);
-            layers_.push_back(std::move(layer));
+            if (i < 3u) base.push_back(std::move(layer));
+            else extras.push_back(std::move(layer));
         }
-        nextLayerId_ = static_cast<Layer::Id>(layers_.size());
+
+        layers_.clear();
+        // A missing default layer (legacy/hand-written bundle) is recreated so
+        // opaque/transparent/video lookups stay valid.
+        for (size_t i = base.size(); i < 3u; ++i) {
+            const Layer::Id id = static_cast<Layer::Id>(i);
+            base.push_back(std::make_shared<Layer>(
+                id, id == 0 ? "Opaque" : (id == 1 ? "Transparent" : "Video"),
+                id == 1 ? LayerRendererType::Water
+                        : (id == 2 ? LayerRendererType::Video
+                                   : LayerRendererType::Solid),
+                std::make_shared<Octree>(BoundingCube(glm::vec3(0.0f), 30.0f),
+                                         std::pow(2, 9))));
+        }
+        for (auto& layer : base) layers_.push_back(std::move(layer));
+        for (auto& layer : globalLayers_) layers_.push_back(layer);
+        for (auto& layer : extras) layers_.push_back(std::move(layer));
+        nextLayerId_ = std::max<Layer::Id>(nextLayerId_, firstExtraId);
     }
 
     if (header.hasSettings != 0u) {

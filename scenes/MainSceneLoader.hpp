@@ -1,14 +1,10 @@
 #pragma once
 
 #include <algorithm>
-#include <array>
-#include <chrono>
-#include <cstdlib>
+#include <iostream>
 #include <limits>
 #include <memory>
-#include <sstream>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -16,15 +12,10 @@
 #include "Scene.hpp"
 #include "SceneLoaderCallback.hpp"
 #include "TestObjectCatalog.hpp"
-#include "../utils/TreeBiomeCatalog.hpp"
-#include "../utils/TreeImpostor.hpp"
-#include "../utils/LayerFoliage.hpp"
 
 // Additional content used by the full procedural loader's terrain/water/fire/
 // road sections (the shared catalogue lives in TestObjectCatalog.hpp).
-#include "../foliage/FoliageSystem.hpp"
 #include "../types/Settings.hpp"
-#include "../foliage/FoliageTreeFamily.hpp"
 #include "../math/HeightMap.hpp"
 #include "../math/GradientPerlinSurface.hpp"
 #include "../sdf/primitives/HeightMapDistanceFunction.hpp"
@@ -78,34 +69,6 @@ public:
             return {};
         // MainSceneLoader only adds terrain to the opaque layer (0).
         return {0};
-    }
-
-    // The hidden tree layers' baked far-distance assets. LocalScene applies
-    // each binding to its generation layer after loadScene().
-    std::vector<LayerFoliageBinding> layerFoliage() const override {
-        std::vector<LayerFoliageBinding> bindings;
-        bindings.reserve(treeFoliage_.size());
-        for (size_t i = 0; i < treeFoliage_.size(); ++i) {
-            if (!treeFoliage_[i]) continue;
-            bindings.push_back(
-                {static_cast<size_t>(LAYER_TREES +
-                                     static_cast<Layer::Id>(i)),
-                 treeFoliage_[i]});
-        }
-        return bindings;
-    }
-
-    std::vector<LayerImpostorBinding> layerImpostors() const override {
-        std::vector<LayerImpostorBinding> bindings;
-        bindings.reserve(treeImpostors_.size());
-        for (size_t i = 0; i < treeImpostors_.size(); ++i) {
-            if (!treeImpostors_[i]) continue;
-            bindings.push_back(
-                {static_cast<size_t>(LAYER_TREES +
-                                     static_cast<Layer::Id>(i)),
-                 treeImpostors_[i]});
-        }
-        return bindings;
     }
 
     SceneCameraPose cameraPose() const override {
@@ -176,267 +139,6 @@ public:
             }
 
 
-            // ── Tree forests: 3 families x 3 generations, each on its own
-            // hidden SDF layer with a baked impostor atlas. Placement is
-            // family-aware (cork/eucalyptus/pine have separate material gates
-            // and grove fields), and the three generations of a family are
-            // mixed inside every grove.
-            //
-            // The forest LOD keeps the shared raymarch node table usable:
-            // terrain alone is ~414k of the raised 786k node cap, and the nine
-            // tree layers fill the rest. Each generation layer generates
-            // exactly one tree and reuses it for all its instances.
-            for (auto& impostor : treeImpostors_) impostor.reset();
-            for (auto& foliage : treeFoliage_) foliage.reset();
-            const foliage::FoliageSettings foliageSettings =
-                settings_ ? settings_->foliage : foliage::FoliageSettings{};
-
-            size_t treesPerFamily = 36;
-            if (std::getenv("VULKAN_NO_TREES") != nullptr) {
-                treesPerFamily = 0;
-            } else if (const char* env = std::getenv("VULKAN_TREES_PER_FAMILY")) {
-                const long value = std::atol(env);
-                if (value >= 0) treesPerFamily = static_cast<size_t>(value);
-            }
-            float treeLeafSize = 0.0f;
-            if (const char* env = std::getenv("VULKAN_TREE_MIN_SIZE")) {
-                const float value = static_cast<float>(std::atof(env));
-                if (value > 0.0f) treeLeafSize = value;
-            }
-            int treeNodeCap = 0;
-            if (const char* env = std::getenv("VULKAN_TREE_NODES")) {
-                const long value = std::atol(env);
-                if (value > 0) treeNodeCap = static_cast<int>(value);
-            }
-            int treeClusterCap = 0;
-            if (const char* env = std::getenv("VULKAN_TREE_CLUSTERS")) {
-                const long value = std::atol(env);
-                if (value > 0) treeClusterCap = static_cast<int>(value);
-            }
-            float treeFoliageSize = 0.0f;
-            if (const char* env = std::getenv("VULKAN_TREE_FOLIAGE_SIZE")) {
-                const float value = static_cast<float>(std::atof(env));
-                if (value > 0.0f) treeFoliageSize = value;
-            }
-
-            const treeimpostor::ForestLayout forest =
-                treeimpostor::findBiomeForests(heightMap, mapBoundingVolume, treesPerFamily);
-            size_t totalInstances = 0;
-            for (const auto& familyForest : forest)
-                totalInstances += familyForest.spots.size();
-            std::cout << "\ttrees: " << totalInstances << " instances across "
-                      << treebiome::kFamilyCount << " families x "
-                      << treebiome::kGenerations << " generations" << std::endl;
-
-            const auto forestStart = std::chrono::steady_clock::now();
-
-            // Nine (family, generation) units own independent layers, trees,
-            // allocators and impostor slots. Build the unit list first so the
-            // worker vector is stable, then stamp the units concurrently. Each
-            // unit keeps its twelve instances in the original order: instance
-            // i+1 may overwrite what instance i wrote, and that order is part
-            // of the content. The join is before layerImpostors() is consumed;
-            // the terrain/water section is independent of the forest.
-            struct ForestUnit {
-                size_t family = 0;
-                size_t generation = 0;
-                Layer::Id layerId = 0;
-                Octree* tree = nullptr;
-                std::vector<treeimpostor::Spot> spots;
-                std::shared_ptr<LayerFoliage> foliage;
-                std::string log;
-            };
-            std::vector<ForestUnit> units;
-            units.reserve(treebiome::kFamilyCount * treebiome::kGenerations);
-            for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
-                const auto familyId = static_cast<treebiome::Family>(family);
-                const auto& familyForest = forest[family];
-
-                // Group this family's mixed-generation spots by generation so
-                // each layer gets exactly one generated tree + one impostor.
-                std::array<std::vector<treeimpostor::Spot>,
-                           treebiome::kGenerations>
-                    generationSpots;
-                for (const auto& spot : familyForest.spots) {
-                    const int generation = std::clamp(
-                        spot.generation, 0,
-                        static_cast<int>(treebiome::kGenerations) - 1);
-                    generationSpots[static_cast<size_t>(generation)].push_back(spot);
-                }
-
-                for (size_t generation = 0;
-                     generation < treebiome::kGenerations; ++generation) {
-                    ForestUnit unit;
-                    unit.family = family;
-                    unit.generation = generation;
-                    unit.layerId = treeLayerId(family, generation);
-                    unit.tree = octrees.size() > static_cast<size_t>(unit.layerId)
-                        ? octrees[static_cast<size_t>(unit.layerId)] : nullptr;
-                    unit.spots = generationSpots[generation];
-                    if (unit.spots.empty() || unit.tree == nullptr) {
-                        std::ostringstream log;
-                        log << "\t\t" << treebiome::layerName(familyId, generation)
-                            << ": skipped (no instances)";
-                        if (unit.tree == nullptr) log << " [layer missing]";
-                        log << "\n";
-                        unit.log = log.str();
-                    }
-                    units.push_back(std::move(unit));
-                }
-            }
-
-            // Phase 1: generate and bake. The bake is CPU-bound and must not
-            // compete with the octree thread pools that the stamp phase
-            // spawns; keeping the two phases separate avoids the 4-6x
-            // oversubscription slowdown of interleaved bakes and stamps.
-            // The phase split is timed separately: the 48-view atlas bake is
-            // now a real load cost and must be attributable from the log.
-            const auto bakeStart = std::chrono::steady_clock::now();
-            std::vector<std::thread> bakeWorkers;
-            bakeWorkers.reserve(units.size());
-            for (ForestUnit& unit : units) {
-                if (unit.spots.empty() || unit.tree == nullptr) continue;
-                bakeWorkers.emplace_back(
-                    [this, &unit, treeLeafSize, treeNodeCap, treeClusterCap,
-                     treeFoliageSize, foliageSettings]() {
-                    const auto familyId = static_cast<treebiome::Family>(unit.family);
-                    const size_t generation = unit.generation;
-
-                    tree::TreeParameters treeSettings =
-                        treebiome::parameters(familyId, generation);
-                    if (treeLeafSize > 0.0f)
-                        treeSettings.meshMinSize = treeLeafSize;
-                    if (treeNodeCap > 0) treeSettings.maxNodes = treeNodeCap;
-                    if (treeClusterCap > 0)
-                        treeSettings.foliage.maxClusters = treeClusterCap;
-                    if (treeFoliageSize > 0.0f)
-                        treeSettings.foliage.size = treeFoliageSize;
-
-                    auto treeHandler = std::make_shared<tree::TreeHandler>();
-                    treeHandler->params = treeSettings;
-                    treeHandler->generate();
-
-                    const float worldHeight =
-                        treebiome::worldHeight(familyId, generation);
-                    const size_t assetIndex =
-                        unit.family * treebiome::kGenerations + generation;
-                    treeImpostors_[assetIndex] = treeimpostor::bake(
-                        *treeHandler, unit.spots, worldHeight,
-                        static_cast<uint32_t>(treeSettings.seed) *
-                            2654435761u,
-                        treebiome::trunkBarkColor(familyId),
-                        foliageSettings.tint *
-                            foliage::defaultFamilyTint(
-                                static_cast<foliage::TreeFamily>(unit.family)),
-                        familyId);
-                    if (!treeImpostors_[assetIndex]) {
-                        unit.log = "\t\t" +
-                            std::string(treebiome::layerName(familyId, generation)) +
-                            ": no geometry\n";
-                        return;
-                    }
-
-                    auto foliageAsset = std::make_shared<LayerFoliage>();
-                    foliageAsset->tree = std::move(treeHandler);
-                    foliageAsset->family =
-                        static_cast<foliage::TreeFamily>(unit.family);
-                    foliageAsset->seedBase =
-                        static_cast<uint32_t>(treeSettings.seed) * 2654435761u;
-                    foliageAsset->settingsHash =
-                        foliage::hashSettings(foliageSettings);
-                    foliageAsset->revision =
-                        static_cast<uint64_t>(treeSettings.seed) << 32 |
-                        static_cast<uint64_t>(generation);
-                    treeFoliage_[assetIndex] = foliageAsset;
-                    unit.foliage = std::move(foliageAsset);
-                });
-            }
-            for (std::thread& worker : bakeWorkers) worker.join();
-            const double bakeSeconds =
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - bakeStart)
-                    .count();
-
-            // Phase 2: stamp the generated tree into the SDF octree and build
-            // the instanced leaf cards from the same transforms. The impostor
-            // instances define the exact per-spot transform order.
-            const auto stampPhaseStart = std::chrono::steady_clock::now();
-            std::vector<std::thread> stampWorkers;
-            stampWorkers.reserve(units.size());
-            for (ForestUnit& unit : units) {
-                if (!unit.foliage || unit.tree == nullptr) continue;
-                stampWorkers.emplace_back(
-                    [this, &unit, &updateHandlers, &deleteHandlers,
-                     foliageSettings]() {
-                    const auto familyId = static_cast<treebiome::Family>(unit.family);
-                    const size_t generation = unit.generation;
-                    const Layer::Id layerId = unit.layerId;
-                    Octree& treeLayer = *unit.tree;
-                    const std::shared_ptr<LayerFoliage>& foliageAsset = unit.foliage;
-                    const tree::TreeHandler& treeHandler = *foliageAsset->tree;
-
-                    Octree::OctreeNodeDataHandler treeUpdateHandler;
-                    Octree::OctreeNodeDataHandler treeDeleteHandler;
-                    if (updateHandlers.size() > static_cast<size_t>(layerId))
-                        treeUpdateHandler =
-                            updateHandlers[static_cast<size_t>(layerId)];
-                    if (deleteHandlers.size() > static_cast<size_t>(layerId))
-                        treeDeleteHandler =
-                            deleteHandlers[static_cast<size_t>(layerId)];
-
-                    const size_t assetIndex =
-                        unit.family * treebiome::kGenerations + generation;
-                    const auto stampStart = std::chrono::steady_clock::now();
-                    const auto& impostor = treeImpostors_[assetIndex];
-                    const size_t instanceCount =
-                        std::min(impostor->instances.size(), unit.spots.size());
-                    for (size_t i = 0; i < instanceCount; ++i) {
-                        const LayerImpostorInstance& inst = impostor->instances[i];
-                        Transformation treeModel(glm::vec3(inst.scale),
-                                                 inst.position,
-                                                 glm::degrees(inst.yaw),
-                                                 0.0f, 0.0f);
-                        treeHandler.applyToOctree(
-                            treeLayer, treeUpdateHandler, treeDeleteHandler,
-                            treeModel, treebiome::trunkMaterial(familyId),
-                            simplifier);
-                        foliageAsset->transforms.push_back(treeModel);
-                        foliage::FoliageSystem::appendTree(
-                            foliageAsset->instances, treeHandler, treeModel,
-                            foliageAsset->family, foliageSettings,
-                            foliageAsset->seedBase + static_cast<uint32_t>(i),
-                            -1, glm::vec3(1.0f));
-                    }
-                    const double stampSeconds =
-                        std::chrono::duration<double>(
-                            std::chrono::steady_clock::now() - stampStart)
-                            .count();
-                    std::ostringstream log;
-                    log << "\t\t" << treebiome::layerName(familyId, generation)
-                        << ": " << instanceCount << " instances, "
-                        << treeHandler.stats.nodes << " source nodes, "
-                        << treeHandler.stats.foliageClusters
-                        << " foliage clusters, height "
-                        << treebiome::worldHeight(familyId, generation)
-                        << " m, leaf " << treeHandler.params.meshMinSize
-                        << " m, stamped in " << stampSeconds << " s\n";
-                    unit.log = log.str();
-                });
-            }
-            for (std::thread& worker : stampWorkers) worker.join();
-            const double stampPhaseSeconds =
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - stampPhaseStart)
-                    .count();
-            for (const ForestUnit& unit : units) std::cout << unit.log;
-
-            const double forestSeconds =
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - forestStart)
-                    .count();
-            std::cout << "\ttrees: baked and stamped in " << forestSeconds
-                      << " s (bake " << bakeSeconds << " s, stamp "
-                      << stampPhaseSeconds << " s)" << std::endl;
         }
         {
             std::cout << "\topaqueLayer.add(box)"<< std::endl;
@@ -698,12 +400,4 @@ public:
 private:
     Settings* settings_ = nullptr;
     std::shared_ptr<InfiniteTerrainListener> infiniteTerrainListener_;
-    // Index = family * kGenerations + generation; layer id is LAYER_TREES + i.
-    std::array<std::shared_ptr<const LayerImpostor>,
-               treebiome::kFamilyCount * treebiome::kGenerations>
-        treeImpostors_{};
-    // Same index mapping as treeImpostors_; one retained source tree per unit.
-    std::array<std::shared_ptr<LayerFoliage>,
-               treebiome::kFamilyCount * treebiome::kGenerations>
-        treeFoliage_{};
 };

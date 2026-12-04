@@ -27,12 +27,21 @@ public:
     // Structural edits (add/remove) only make sense for the local scene;
     // MyApp disables them while rendering the remote stream.
     void setAllowStructureEdit(bool allow) { allowStructureEdit_ = allow; }
+    // Called after a global (app-owned) layer's Enabled/Impostor gate changes.
+    // The host refreshes the raymarch table and re-uploads the tree assets;
+    // global layers are shared, so they have no per-scene repopulate path.
+    void setOnGlobalLayerChanged(std::function<void(Layer::Id)> cb) {
+        onGlobalLayerChanged_ = std::move(cb);
+    }
 
 private:
+    void renderGlobalLayers();
+
     Scene* scene_ = nullptr; // not owned (active scene; MyApp re-points on remote toggle)
     SceneRenderer* renderer_ = nullptr; // not owned
     std::function<void()> onLayersChanged_;
     std::function<void(Layer::Id)> onLayerRepopulate_;
+    std::function<void(Layer::Id)> onGlobalLayerChanged_;
     std::string newLayerName_;
     bool allowStructureEdit_ = true;
 };

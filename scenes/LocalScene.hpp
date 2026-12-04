@@ -28,6 +28,18 @@ public:
     size_t layerCount() const override;
     Layer* addLayer(const std::string& name, LayerRendererType renderer) override;
     bool removeLayer(Layer& layer) override;
+    size_t globalLayerCount() const override;
+    Layer* globalLayerAt(size_t index) override;
+    const Layer* globalLayerAt(size_t index) const override;
+
+    // Appends MyApp-owned layers shared by every scene (the global tree
+    // layers). They keep their dense reserved ids (3..11) at positions 3..11
+    // and are skipped by resetAllLayers(), stopPools(), save() and removeLayer().
+    // Idempotent; call before adding user layers.
+    void addGlobalLayers(const std::vector<std::shared_ptr<Layer>>& layers);
+    const std::vector<std::shared_ptr<Layer>>& globalLayers() const {
+        return globalLayers_;
+    }
 
     // Explicitly stop all thread pools (LocalScene + every layer Octree).
     // Must be called before any objects captured by enqueued tasks are destroyed.
@@ -80,6 +92,9 @@ public:
 
 private:
     std::vector<std::shared_ptr<Layer>> layers_;
+    // MyApp-owned shared layers, also present in layers_. Kept separately for
+    // save/reset/stop filtering and for the Layers widget's global section.
+    std::vector<std::shared_ptr<Layer>> globalLayers_;
     // Stable ids, never reused (the wire protocol and GPU layer-state arrays
     // key on them, and a removed layer's pending work must stay distinct from
     // a new layer appended at the same list position).

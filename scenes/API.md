@@ -13,6 +13,7 @@ Abstract scene: a dynamic layer list, loader entry point, chunk-topology flatten
 - `virtual size_t layerCount() const` — layer count.
 - `virtual Layer* addLayer(const std::string& name, LayerRendererType renderer)` — appends a layer.
 - `virtual bool removeLayer(Layer& layer)` — removes a layer.
+- `virtual size_t globalLayerCount() const` / `virtual Layer* globalLayerAt(size_t index)` / `virtual const Layer* globalLayerAt(size_t index) const` — app-owned shared layers (the biome trees); default 0/null.
 - `bool validLayer(Layer::Id id) const` — `findLayer(id) != nullptr`.
 - `virtual void loadScene(SceneLoaderCallback& callback, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers)` — loads content into the layer octrees.
 - `virtual void reemitLayer(Layer& layer, const Octree::OctreeNodeDataHandler& updateHandler)` — re-emits every chunk of one layer so freed GPU slots are rebuilt.
@@ -35,14 +36,26 @@ Abstract scene: a dynamic layer list, loader entry point, chunk-topology flatten
 Octree-backed `Scene` owning a `ThreadPool` and shared `Layer` objects; saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. `loadScene` attaches the callback's `layerImpostors()` and `layerFoliage()` entries to the live layer list after the content build.
 - `ThreadPool threadPool` — the scene's worker pool.
 - `LocalScene()` / `~LocalScene()` — construction/destruction.
-- All `Scene` overrides: `layerAt`, `findLayer`, `layerCount`, `addLayer`, `removeLayer`, `buildChunkTopology`, `commitChunkTopology`, `buildSdfRegionTable`, `buildRaymarchTable`, `requestSDFCubes`, `requestBoundingBoxes`, `isNodeUpToDate`, `maxChunkLod`, `lodRootMin`, `lodRootSize`, `loadScene`, `reemitLayer`, `invalidateTessellationCache`.
+- All `Scene` overrides: `layerAt`, `findLayer`, `layerCount`, `addLayer`, `removeLayer`, `globalLayerCount`, `globalLayerAt`, `buildChunkTopology`, `commitChunkTopology`, `buildSdfRegionTable`, `buildRaymarchTable`, `requestSDFCubes`, `requestBoundingBoxes`, `isNodeUpToDate`, `maxChunkLod`, `lodRootMin`, `lodRootSize`, `loadScene`, `reemitLayer`, `invalidateTessellationCache`.
+- `void addGlobalLayers(const std::vector<std::shared_ptr<Layer>>& layers)` — adopts MyApp-owned shared layers, keeping their reserved ids 3..11 at positions 3..11 and setting `nextLayerId_` to 12; idempotent. They are skipped by `resetAllLayers`, `stopPools`, `save` and `removeLayer`.
+- `const std::vector<std::shared_ptr<Layer>>& globalLayers() const` — the adopted shared layers.
 - `RaymarchBuildMode buildRaymarchTableIncremental(OctreeRaymarchTable& out, size_t maxNodes, const RaymarchDirtyRegion& dirty)` — rebuilds only `dirty.layer`'s contiguous BFS slice in `out` (which must already hold the current published table), splices it in place, patches every shifted absolute child base (`meta.y`) and later `layerRoots[].nodeIndex`, and returns `Incremental`. Returns `Full` after running the full `buildRaymarchTable` when the previous table used the capped/uniform path, the layer list/signature changed, the slice hits the node cap, or a structural precondition fails. `dirty.wholeLayer` rebuilds the whole layer slice; a layer with no surface root is a full-build fallback.
-- `void stopPools()` — explicitly stops the `LocalScene` pool and every layer octree's pool; must run before objects captured by enqueued tasks are destroyed.
-- `void save(const std::string& filePath, const Settings* settings = nullptr)` — writes a `.scene` bundle.
-- `void load(const std::string& filePath, Settings* settings = nullptr)` — loads a `.scene` bundle.
+- `void stopPools()` — explicitly stops the `LocalScene` pool and every non-global layer octree's pool (global tree pools belong to `GlobalTrees`); must run before objects captured by enqueued tasks are destroyed.
+- `void save(const std::string& filePath, const Settings* settings = nullptr)` — writes a `.scene` bundle (V3: global tree layers omitted).
+- `void load(const std::string& filePath, Settings* settings = nullptr)` — loads a `.scene` bundle, keeping the live global layers and installing saved per-scene layers after the reserved tree-id range; V2 bundles' legacy tree positions 3..11 are consumed and discarded.
 - `void load(const std::string& filePath, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers, Settings* settings = nullptr)` — loads with change handlers installed.
-- `void resetAllLayers()` — resets every layer octree.
+- `void resetAllLayers()` — resets every non-global layer octree (the shared forest persists).
 - `void noteDeletedNode(uintptr_t nodeId)` — forgets a deleted node's tessellation record.
+
+### `GlobalTrees` (`GlobalTrees.hpp`)
+
+App-global procedural biome forest owned by `MyApp`; Vulkan-free.
+- `static constexpr size_t kLayerCount = 9` — three families × three generations.
+- `const std::vector<std::shared_ptr<Layer>>& layers() const` — the shared layers in `treeLayerId()` order (ids 3..11), all `Layer::isGlobal()`, initially disabled.
+- `void start(const Settings& settings)` — starts the one-shot background build with a copied `foliage::FoliageSettings` and the `VULKAN_TREE_*` overrides; non-blocking.
+- `bool complete() const` / `bool building() const` — build state.
+- `bool publish()` — main thread: attaches the baked `LayerImpostor`/`LayerFoliage` assets to the shared layers; true only on the first call after completion.
+- `void stop()` — sets the cancel flag, joins the build thread and stops the nine octree pools; call once at app shutdown after the tabs are gone.
 
 ### `RemoteScene` (`RemoteScene.hpp`)
 
@@ -81,17 +94,15 @@ Loader contract implemented by every procedural/file scene loader; stored/destro
 
 ### `MainSceneLoader` (`MainSceneLoader.hpp`)
 
-Full Main scene loader: heightmap terrain clipped to a spherical map volume, trees, water, fire, roads and the shared `TestObjectCatalog`; derives from `SceneLoaderCallback` and `TestObjectCatalog`.
+Full Main scene loader: heightmap terrain clipped to a spherical map volume, water, fire, roads and the shared `TestObjectCatalog`; derives from `SceneLoaderCallback` and `TestObjectCatalog`. The biome trees are app-global (`GlobalTrees`) and are not part of this loader.
 - `MainSceneLoader() = default` / `explicit MainSceneLoader(Settings* settings)` — construction, optionally with live settings.
 - `void setSettings(Settings* settings)` — live settings used by the infinite-terrain listener.
 - `IEventHandler* eventHandler() override` — the infinite-terrain camera listener.
 - `void rebindEventHandlers(const std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, const std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — rebinds the listener to the opaque layer's handlers.
 - `Octree* eventLayerOctree() const override` — the listener's opaque-layer octree.
 - `bool hasPendingEvents() const override` / `std::vector<size_t> processPendingEvents() override` — deferred infinite-terrain work; reports layer 0 when terrain was added.
-- `std::vector<LayerImpostorBinding> layerImpostors() const override` — baked tree impostors for the nine hidden tree layers.
-- `std::vector<LayerFoliageBinding> layerFoliage() const override` — the nine layers' leaf-card assets, built on the same parallel tree workers from the retained `TreeHandler` and spot transforms.
 - `SceneCameraPose cameraPose() const override` — wide procedural-map view.
-- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — builds terrain/water/trees/catalogue content; layer 0 is opaque, layer 1 transparent, and layer 2 provides the video handlers used by catalogue entries. The map radius is half the old square map's width; terrain is the heightmap intersected with that ball, and the sea is the ball's lower half (sphere minus opaque terrain, clipped at the `y = 0` water plane) so the shoreline is round and the water surface stays flat. The nine independent tree layers are generated and impostor-baked in a first worker phase, then stamped into the octrees and leaf-card assets in a second worker phase; each layer keeps its own handler and instance order, and the joins happen before `layerImpostors()`/`layerFoliage()` are consumed. Splitting the phases keeps the CPU-bound bake from competing with the per-octree thread pools during stamping.
+- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — builds terrain/water/catalogue content; layer 0 is opaque, layer 1 transparent, and layer 2 provides the video handlers used by catalogue entries. The map radius is half the old square map's width; terrain is the heightmap intersected with that ball, and the sea is the ball's lower half (sphere minus opaque terrain, clipped at the `y = 0` water plane) so the shoreline is round and the water surface stays flat. The loader no longer generates trees; `GlobalTrees` repeats the same height function, map sphere and tile size independently so its instances line up with this terrain.
 
 ### `OpenWorldLoader` (`OpenWorldLoader.hpp`)
 
@@ -235,7 +246,7 @@ Application-side hooks implemented by `MyApp`; the host owns Vulkan/GPU state an
 - `virtual void prepareTabSwitch(SceneTab& from, SceneTab& to) = 0` — main thread: evict the outgoing tab's GPU state.
 - `virtual void finishTabSwitch(SceneTab& to) = 0` — main thread: rebind and re-emit the incoming tab.
 - `virtual bool gpuBusy() const` — extra application-side work that must block tab/content requests; default `false`.
-- `virtual void tabCreated(SceneTab&)` — notification hook; default empty.
+- `virtual void tabCreated(SceneTab&)` — notification hook; default empty. `MyApp` installs the app-global tree layers into the new tab here (and again after `finishTabSwitch`/file loads).
 - `virtual void tabAboutToClose(SceneTab&)` — notification hook; default empty.
 
 ### `SceneTab` (`SceneTab.hpp`)
@@ -298,7 +309,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 |---|---|---|---|
 | `Scene::ChunkTopologyStatus` | `Scene.hpp` | `Ready`, `UpToDate`, `Unavailable` | Whether the GPU topology pass should run, skip, or cannot flatten the scene. |
 | `SceneCameraPose` | `SceneCameraPose.hpp` | `bool valid = false`; `glm::vec3 position{0.0f}`; `glm::quat orientation{1,0,0,0}`; `float farPlane = 0.0f` | Invalid keeps the current camera; `farPlane > 0` applies a scene-specific far plane. |
-| `Scene` layer ids | `Scene.hpp` | `constexpr Layer::Id LAYER_OPAQUE = 0`, `LAYER_TRANSPARENT = 1`, `LAYER_VIDEO = 2`, `LAYER_TREES = 3`, `LAYER_CORK_YOUNG = 3`, `LAYER_CORK_MIDDLE_AGED = 4`, `LAYER_CORK_OLD = 5`, `LAYER_EUCALYPTUS_YOUNG = 6`, `LAYER_EUCALYPTUS_MATURE = 7`, `LAYER_EUCALYPTUS_OLD = 8`, `LAYER_PINE_YOUNG = 9`, `LAYER_PINE_MATURE = 10`, `LAYER_PINE_OLD = 11`, `LAYER_TREES_LAST = LAYER_PINE_OLD`; `constexpr size_t kTreeFamilyCount = 3`, `kTreeGenerations = 3` | Hidden tree layers are three families x three generations; `LAYER_TREES` aliases the first cork layer for saved-scene compatibility. |
+| `Scene` layer ids | `Scene.hpp` | `constexpr Layer::Id LAYER_OPAQUE = 0`, `LAYER_TRANSPARENT = 1`, `LAYER_VIDEO = 2`, `LAYER_TREES = 3`, `LAYER_CORK_YOUNG = 3`, `LAYER_CORK_MIDDLE_AGED = 4`, `LAYER_CORK_OLD = 5`, `LAYER_EUCALYPTUS_YOUNG = 6`, `LAYER_EUCALYPTUS_MATURE = 7`, `LAYER_EUCALYPTUS_OLD = 8`, `LAYER_PINE_YOUNG = 9`, `LAYER_PINE_MATURE = 10`, `LAYER_PINE_OLD = 11`, `LAYER_TREES_LAST = LAYER_PINE_OLD`; `constexpr size_t kTreeFamilyCount = 3`, `kTreeGenerations = 3` | Global tree layers are three families x three generations, shared by every tab through `GlobalTrees`; `LAYER_TREES` aliases the first cork layer for saved-scene compatibility. |
 | `SceneTextureTriple` | `SceneTextureTriple.hpp` | `std::string albedo`, `normal`, `height`, `rough`, `ao` | One source texture set in fixed layer order. |
 | `SceneMixerDesc` | `SceneMixerDesc.hpp` | `uint32_t target = 0`, `primary = 0`, `secondary = 0`; `float perlinScale = 8.0f`, `perlinOctaves = 4.0f`, `perlinPersistence = 0.5f`, `perlinLacunarity = 2.0f`, `perlinBrightness = 0.0f`, `perlinContrast = 5.0f`; `uint32_t perlinSeed = 12345`; `float perlinTime = 0.0f` | One generated `TextureMixer` layer. |
 | `kSceneLayerBark*` constants | `SceneMaterialTable.hpp` | `kSceneLayerBark005 = 28`, `kSceneLayerBark006 = 29`, `kSceneLayerBark006Grey = 30`, `kSceneLayerBarkPine003 = 31`; also `kSceneVideoMaterialCount = 4`, `kSceneExtraMaterialCount = 5` | Stable appended bark layers plus the app-only material slot counts. |
@@ -322,7 +333,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 - `std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount, size_t patternMaterialBase = 0)` — default material properties for `materialCount` layers; `patternMaterialBase` configures the pattern block, and 0 skips it for export tables without the app-only extra materials.
 - `SceneCameraPose makeSceneCameraPose(const glm::vec3& position, float yawDeg, float pitchDeg, float rollDeg = 0.0f)` — builds a valid pose with `R = yaw * pitch * roll`.
 - `constexpr Layer::Id treeLayerId(size_t family, size_t generation)` — layer id for a tree family/generation.
-- `constexpr bool isTreeLayer(Layer::Id id)` — true for the nine hidden tree layers.
+- `constexpr bool isTreeLayer(Layer::Id id)` — true for the nine global tree layers.
 - `constexpr size_t treeFamilyOfLayer(Layer::Id id)` — family index of a tree layer.
 - `constexpr uint32_t kSceneMixerCount = 12`, `kScenePaintMargin = 2` — material-table layout constants.
 

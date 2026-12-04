@@ -24,9 +24,10 @@ constexpr Layer::Id LAYER_TRANSPARENT = 1;
 // Third default layer created by LocalScene (video-textured chunks).
 constexpr Layer::Id LAYER_VIDEO = 2;
 
-// Hidden tree layers: three families x three generations, each with its own
-// generated tree and baked impostor atlas. LAYER_TREES is kept as the first
-// cork layer for saved-scene compatibility and existing callers.
+// Global biome tree layers: three families x three generations, each with its
+// own generated tree and baked impostor atlas. MyApp/GlobalTrees owns them and
+// every scene tab shares the same Layer objects. LAYER_TREES is the first cork
+// layer for saved-scene compatibility and existing callers.
 constexpr size_t kTreeFamilyCount = 3;
 constexpr size_t kTreeGenerations = 3;
 constexpr Layer::Id LAYER_TREES = 3;              // Cork Oak - Young
@@ -78,6 +79,16 @@ public:
     virtual size_t layerCount() const = 0;
     virtual Layer* addLayer(const std::string& name, LayerRendererType renderer) = 0;
     virtual bool removeLayer(Layer& layer) = 0;
+
+    // App-owned layers shared by every scene (the procedural tree layers).
+    // They appear in the positional list as well; this accessor exposes only
+    // that subset so the Layers widget can group them. Scenes without globals
+    // return 0 / null. Global layers reject removal and are skipped by
+    // per-scene reset, save and pool shutdown.
+    virtual size_t globalLayerCount() const { return 0; }
+    virtual Layer* globalLayerAt(size_t) { return nullptr; }
+    virtual const Layer* globalLayerAt(size_t) const { return nullptr; }
+
     bool validLayer(Layer::Id id) const;
 
     virtual void loadScene(SceneLoaderCallback& callback, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers) = 0;

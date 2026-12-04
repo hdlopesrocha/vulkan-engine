@@ -150,22 +150,46 @@ selected silhouette is visible even before the octree restamp completes.
 ### Scene files
 
 The current `.scene` format stores octree nodes only; it does not serialize
-`TreeParameters`. A saved tree therefore keeps its baked branch SDF geometry
-and per-node material/tint, but re-opening the file does not reconstruct the
-procedural foliage controls or the leaf-card assets. Session and per-tab state (including effects of
-the editor) are preserved while the tab exists.
+`TreeParameters`. The nine biome-tree layers are **app-global**: `MyApp` owns
+them, every scene tab adopts the same `Layer` objects, and they are not written
+into the bundle. `LocalScene::save` skips them; `LocalScene::load` keeps the
+live globals and appends the saved per-scene layers after the reserved tree-id
+range. Legacy V2 bundles that still carry the nine tree layers at positions
+3..11 consume their streams without installing scene-local duplicates (V3
+bundles omit them entirely). A saved tree therefore keeps its baked branch SDF
+geometry and per-node material/tint, but re-opening the file does not rebuild
+the global forest or the leaf-card assets — they are generated at startup.
 
-## Main scene biome forests
+## Global biome forests
 
-`MainSceneLoader` also owns **nine hidden tree layers** under `LAYER_TREES`
-(id 3) through `LAYER_PINE_OLD` (id 11). They are three families × three
-generations:
+`GlobalTrees` (`scenes/GlobalTrees.hpp/.cpp`) owns the **nine biome tree
+layers** under `LAYER_TREES` (id 3) through `LAYER_PINE_OLD` (id 11). They are
+three families × three generations:
 
 | Family | Young | Mature | Old |
 | --- | --- | --- | --- |
 | Cork oak | `LAYER_CORK_YOUNG` | `LAYER_CORK_MIDDLE_AGED` | `LAYER_CORK_OLD` |
 | Eucalyptus | `LAYER_EUCALYPTUS_YOUNG` | `LAYER_EUCALYPTUS_MATURE` | `LAYER_EUCALYPTUS_OLD` |
 | Pine | `LAYER_PINE_YOUNG` | `LAYER_PINE_MATURE` | `LAYER_PINE_OLD` |
+
+The layers are marked `Layer::isGlobal()` and shared by every `LocalScene`
+through `LocalScene::addGlobalLayers`, which keeps their dense ids at positions
+3..11 and reserves `nextLayerId_ = 12` for per-scene layers. Global layers are
+skipped by `resetAllLayers`, `stopPools`, `save` and `removeLayer`, so switching
+or closing a tab never clears the forest. `GlobalTrees` stops the nine octree
+pools once at shutdown.
+
+`GlobalTrees::start` runs during app setup, immediately after the initial tab is
+created. The CPU build matches the Main terrain inputs exactly
+(`GradientPerlinSurface(2048, 1/(256*32), -64)`, map sphere radius 4096, height
+tile 32) and never touches a scene or the GPU. A background `std::thread`
+finds the biome groves, then generates and bakes every unit in parallel, then
+stamps each unit's branch capsules into its own octree and builds its leaf
+cards in a second parallel phase. `MyApp::pollGlobalTrees` publishes the result
+from `postSubmit` once the renderers exist: it attaches each
+`LayerImpostor`/`LayerFoliage`, marks the raymarch table dirty and re-uploads
+the billboard/card assets. Scene content loading never waits for the forest, so
+the Main terrain finishes loading while the trees are still baking.
 
 Each layer generates exactly **one** tree (`tree::TreeHandler`) and reuses that
 same skeleton and foliage clusters at every one of its instances; only the
@@ -214,7 +238,18 @@ renders the cork/eucalyptus/pine groves, A/Bs them against a no-tree baseline,
 checks the three generations and all nine layers, verifies the Settings cork
 toggle, and checks deterministic repeatability plus validation cleanliness.
 
-`MainSceneLoader` generates and bakes the nine tree layers concurrently, then stamps them into their octrees and leaf-card assets in a second parallel phase. Separating the CPU-bound atlas bake from the octree stamp pools avoids oversubscription; each layer keeps its own generated tree and instance order. A debug Main build with the 48-view atlas measures about **13.3 s** for the forest (**8.3 s** in the bake phase and **5.0 s** in the stamp phase) and **21.5 s** load. The earlier 36-view atlas measured 10.1–10.7 s forest and 18.1–19.0 s load; the added full-resolution 90-degree row accounts for the difference. The bake uses the default pitch-row quality tier described below; `VULKAN_BAKE_FULL_QUALITY=1` forces every row to full resolution, whose pre-top-row control measured **14.8–14.9 s** forest and **22.8–23.1 s** load. The measurements were taken back-to-back on the 16-thread development host at load average 6–12; the pre-tier audit measured 8.7–9.2 s bake and 21.4–22.8 s load on the same machine. The four-view-worker default can be overridden with the `VULKAN_BAKE_VIEW_WORKERS` diagnostic; the bake logs the active tier and worker count once per layer.
+`GlobalTrees` generates and bakes the nine units concurrently, then stamps them
+into their octrees and leaf-card assets in a second parallel phase. Separating
+the CPU-bound atlas bake from the octree stamp pools avoids oversubscription;
+each layer keeps its own generated tree and instance order. A debug run with the
+48-view atlas measures about **18–20 s** for the forest (**10–11.5 s** bake and
+**5–6.5 s** stamp at the slowest unit; all nine run concurrently), while the Main
+content loader finishes in about **8 s** on its own thread — the forest is
+published some seconds after the terrain is already interactive. The bake uses
+the default pitch-row quality tier described below; `VULKAN_BAKE_FULL_QUALITY=1`
+forces every row to full resolution for an A/B. The four-view-worker default can
+be overridden with the `VULKAN_BAKE_VIEW_WORKERS` diagnostic; the bake logs the
+active tier and worker count once per layer.
 
 Each layer owns its own baked `LayerImpostor`: a 3072x1024 RGBA albedo atlas
 with 12 yaw columns x 4 pitch rows (48 views, including the 90-degree top-down
@@ -229,9 +264,9 @@ tile. The off-axis tiles are exact 2x2 upscales and their silhouette coverage
 differs from the full-quality bake by less than 0.1%; row 1 is bit-identical.
 `VULKAN_BAKE_FULL_QUALITY=1` forces all four rows to full resolution for an
 A/B. The atlas dimensions, the 12-level mip chain and the renderer/shader ABI
-are unchanged by the tier. `LocalScene::loadScene` attaches the nine assets
-through `SceneLoaderCallback::layerImpostors`, so every layer owns both its real
-SDF geometry and its far-distance representation. The bake draws the branch
+are unchanged by the tier. `GlobalTrees::publish` attaches the nine assets
+directly to the shared layers, so every layer owns both its real SDF geometry
+and its far-distance representation. The bake draws the branch
 skeleton and sampled leaf-card sprites from
 `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`; it does not bake
 SDF leaf volumes. Both the bake and the real leaf-card pass read the same leaf
@@ -259,7 +294,8 @@ switch only sets a per-root visibility bit in the raymarch push constants
 (`OctreeRaymarchRenderer::setHiddenRootMask`). Hidden roots contribute no hit,
 no shadow and no water-bed occlusion, so switching representations costs no
 table rebuild, no re-upload and no vegetation regeneration. The Layers widget
-exposes the per-layer impostor gate, and the Settings widget adds one
+lists the nine shared layers in its "Global layers (shared)" section and
+exposes their real/impostor gates, and the Settings widget adds one
 family-level toggle per tree group (cork/eucalyptus/pine). Disabling a family
 hides both its real roots and its billboard assets while leaving the other
 families unchanged; the per-layer impostor gate still overrides the automatic

@@ -13,6 +13,7 @@ One scene layer: owns a shared octree and selects the renderer that publishes it
 - `std::string name() const` / `void setName(const std::string& name)` — display name.
 - `LayerRendererType renderer() const` / `void setRenderer(LayerRendererType renderer)` — target renderer.
 - `bool enabled() const` / `void setEnabled(bool enabled)` — publication gate.
+- `bool isGlobal() const` / `void setGlobal(bool global)` — true for MyApp-owned layers shared by every scene (the nine biome tree layers); per-scene reset/save/pool shutdown skip them.
 - `Octree* octree()` / `const Octree* octree() const` — owned tree.
 - `std::shared_ptr<Octree> octreeRef() const` — worker-safe share; keeps the tree alive for an in-flight task.
 - `bool hasOctree() const` — whether an octree is attached.

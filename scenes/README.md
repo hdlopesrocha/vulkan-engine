@@ -16,10 +16,11 @@ the saved `.scene` bundle directory: bundles are read and written through
 | File / folder | Purpose |
 |---|---|
 | `Scene.hpp/.cpp` | Abstract scene: dynamic layer list, loader entry point, chunk-topology flattening, SDF region/raymarch tables, debug cube walks and layer id constants. |
-| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. Its raymarch-table build has an incremental path that rebuilds only one dirty layer's contiguous BFS slice and splices it into the previous revision. |
+| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. It adopts the app-global tree layers through `addGlobalLayers` and preserves them across reset/save/load/pool shutdown. Its raymarch-table build has an incremental path that rebuilds only one dirty layer's contiguous BFS slice and splices it into the previous revision. |
+| `GlobalTrees.hpp/.cpp` | App-global procedural biome forest: owns the nine shared tree `Layer`s (ids 3..11), builds placement/generation/impostor bake/SDF stamp/leaf cards on a background thread, publishes the assets once on the main thread and stops the octree pools at shutdown. Vulkan-free. |
 | `RemoteScene.hpp/.cpp` | `Scene` backed by the chunk-streaming server; downloads the snapshot, replays records through stub nodes and receives live batches on a receiver thread. |
 | `SceneLoaderCallback.hpp`, `SceneCameraPose.hpp` | Loader contract (layer octrees/handlers, impostor and foliage bindings, persistent event listener) and the optional framing pose/far plane a loader supplies. |
-| `MainSceneLoader.hpp` | Full Main scene: a round heightmap island clipped to a ball, with a flat-topped sea, fire, roads, the shared `TestObjectCatalog` and nine concurrently stamped tree layers (branch SDF, baked impostors and retained leaf-card sources); owns the camera-following `InfiniteTerrainListener`. |
+| `MainSceneLoader.hpp` | Full Main scene: a round heightmap island clipped to a ball, with a flat-topped sea, fire, roads, the shared `TestObjectCatalog`; owns the camera-following `InfiniteTerrainListener`. The biome trees are no longer part of this loader — `GlobalTrees` builds them during app setup. |
 | `OpenWorldLoader.hpp` | Inigo Quilez-style open world: a 30.7 km square island height field with ridged mountains and an exact shoreline water clip. |
 | `LisbonLoader.hpp` | Real-world Lisbon scene: a 15 km square of downloaded Copernicus GLO-30 elevation, sampled by `SatelliteDistance` at the raster's native 30 m tile size, clipped to the map box, plus the Tagus/Atlantic water volume over a prepared −5 m seabed. |
 | `ChristRedeemerSceneLoader.hpp` | Lisbon's Cristo Rei monument in SDF: 82 m arched pedestal, plaza and terraces, and a 27 m figure built from a fluted `RobeDistanceFunction`, tapered-capsule arms/fingers and ellipsoid head/face details. |
@@ -44,6 +45,15 @@ the saved `.scene` bundle directory: bundles are read and written through
   assets, foliage assets, a camera pose and a persistent event listener. The
   application supplies GPU wiring through the `SceneHost` interface, so the
   documents and managers here stay CPU-only.
+- `GlobalTrees` is app-owned, not tab-owned: `MyApp` constructs it once during
+  setup, injects the same `Layer` objects into every `LocalScene` through
+  `SceneHost::tabCreated`/`installGlobalLayers`, and publishes the finished
+  assets from `postSubmit`. `Scene::globalLayerCount/globalLayerAt` expose that
+  subset to the Layers widget. Global layers are marked
+  `Layer::isGlobal()` and are skipped by per-scene reset, save and shutdown.
+- `.scene` V3 bundles no longer store the nine tree layers; V2 bundles that do
+  are still readable (their positions 3..11 are consumed and discarded because
+  the forest is rebuilt at startup).
 - `SceneTab` keeps its `SceneLoaderCallback` alive so a loader-owned event
   listener (for example the Main scene's infinite terrain) outlives the content
   build.

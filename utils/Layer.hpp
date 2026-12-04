@@ -37,6 +37,13 @@ public:
     bool enabled() const;
     void setEnabled(bool enabled);
 
+    // A global layer is owned by MyApp and shared by every scene (the tree
+    // layers). It is appended to each LocalScene but is skipped by per-scene
+    // reset/stop/save/remove operations; the owning GlobalTrees service stops
+    // its pools once at shutdown.
+    bool isGlobal() const;
+    void setGlobal(bool global);
+
     Octree* octree();
     const Octree* octree() const;
     // Worker-safe share: request* copies this under the scene lock and walks
@@ -68,6 +75,7 @@ private:
     std::string name_;
     LayerRendererType renderer_;
     bool enabled_ = true;
+    bool global_ = false;
     bool impostorEnabled_ = true;
     std::shared_ptr<Octree> octree_;
     std::shared_ptr<const LayerImpostor> impostor_;

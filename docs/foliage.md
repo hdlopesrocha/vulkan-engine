@@ -2,8 +2,8 @@
 
 Status: implemented in `foliage/`, `vulkan/renderer/foliage/`,
 `shaders/renderer/foliage/`, `widgets/FoliageWidget.{hpp,cpp}`,
-`utils/LayerFoliage.hpp`, `scenes/MainSceneLoader.hpp`,
-`scenes/TestSceneLoader.hpp` and `MyApp.cpp`.
+`utils/LayerFoliage.hpp`, `scenes/GlobalTrees.hpp`, `scenes/TestSceneLoader.hpp`
+and `MyApp.cpp`.
 
 The procedural trees already own a foliage-cluster description: `tree::TreeHandler`
 exposes the clusters that `TreeGenerator` placed on the outer branches. The
@@ -70,11 +70,13 @@ light into the albedo.
 - The same settings/seed produce the same cards in the same order, including
   the ranks.
 
-`MainSceneLoader` builds one `LayerFoliage` per tree layer, and
+`GlobalTrees` builds one `LayerFoliage` per biome tree layer, and
 `TestSceneLoader` builds one for the selected Test-scene tree shape. Both retain
 the source `TreeHandler`, the exact world transform used for the SDF stamp and
-the impostor bake, the family and a seed. `Layer::foliage()` exposes it, and
-`SceneLoaderCallback::layerFoliage()` attaches it after the content build.
+the impostor bake, the family and a seed. `GlobalTrees::publish` attaches the
+nine global assets directly to the shared layers (they are app-owned, not
+loader bindings); `TestSceneLoader` still uses
+`SceneLoaderCallback::layerFoliage()`.
 The stamp workers also fill `LayerFoliage::instances` for the same transforms.
 `MyApp::refreshTreeFoliageAssets` publishes those vectors verbatim when the
 asset is current and the builder settings are clean (the normal content-ready
@@ -161,19 +163,19 @@ procedural-tree impostor atlas owned by `TreeImpostorRenderer`.
 
 ## Budget
 
-The Main scene builds nine tree layers. With the default sixteen cards per
-cluster and the denser foliage clusters, the first load publishes about
-**161,664 card instances** (10,104 clusters × 16) in one instanced draw.
+The app-global `GlobalTrees` service builds nine tree layers during setup. With
+the default sixteen cards per cluster and the denser foliage clusters, the first
+publish produces about **161,664 card instances** (10,104 clusters × 16) in one
+instanced draw.
 `FoliageSettings::cullDistance` (default 2500 m) shrinks cards at the edge so
 the cutout disappears without a hard alpha pop; `MyApp` caps it at
 `Settings::impostorDistance` so cards hand over to the billboards at the same
 range as the real SDF tree.
 
-A debug Main build with the 48-view atlas measures about **21.5 s** total load
-and **13.3 s** for the nine forest layers: **8.3 s** for the impostor bake phase
-and **5.0 s** for the stamp phase. The earlier 36-view atlas measured 18.1–19.0 s
-load, 10.1–10.7 s forest, 5.1–5.6 s bake; the full-resolution 90-degree top row
-accounts for the increase. The bake uses a pitch-row quality tier:
+A debug run with the 48-view atlas measures about **18–20 s** for the nine
+global forest layers: **10–11.5 s** for the impostor bake phase and **5–6.5 s**
+for the stamp phase, running concurrently on their own background build while
+the Main content loads. The bake uses a pitch-row quality tier:
 rows 1 (22 degrees) and 3 (90 degrees, top-down) bake at the full 256 px
 colour / 128 px shading resolution, while rows 0 and 2 bake at half resolution
 (128 px) and the existing area
@@ -181,9 +183,9 @@ downsamplers replicate each cell into the fixed 256 px atlas tile. The atlas
 dimensions, 12-level mip chain and renderer/shader ABI are unchanged, and the
 off-axis silhouette coverage differs from the full bake by less than 0.1%.
 `VULKAN_BAKE_FULL_QUALITY=1` forces all four rows to full resolution; the
-pre-top-row control measured **22.8–23.1 s** load, **14.8–14.9 s** forest and
-**9.9 s** bake on the same host. The `MainSceneLoader` split keeps the bake out of the octree
-stamp pools. The content-ready frame no longer rebuilds the cards: it
+pre-top-row control measured **9.9 s** bake on the same host. The `GlobalTrees`
+split keeps the bake out of the octree stamp pools. The publish frame no longer
+rebuilds the cards: it
 concatenates the nine worker-built `LayerFoliage::instances` vectors and
 uploads them. On the debug binary that path measures **8–14 ms build** (the
 concatenate), **0.1–0.2 ms drain** and **14–23 ms upload** for 161,664 cards,

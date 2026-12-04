@@ -1,5 +1,6 @@
 #include "LayersWidget.hpp"
 #include "../vulkan/renderer/SceneRenderer.hpp"
+#include "../utils/TreeBiomeCatalog.hpp"
 #include <imgui.h>
 #include <cmath>
 #include "components/ImGuiHelpers.hpp"
@@ -17,10 +18,21 @@ void LayersWidget::render() {
     if (!wg.visible()) return;
 
     const size_t n = scene_->layerCount();
-    ImGui::Text("Scene layers: %zu", n);
+    const size_t globalCount = scene_->globalLayerCount();
+    size_t sceneLayerCount = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const Layer* layer = scene_->layerAt(i);
+        if (layer && !layer->isGlobal()) ++sceneLayerCount;
+    }
+    ImGui::Text("Scene layers: %zu", sceneLayerCount);
+    if (globalCount > 0) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("(+%zu global, shared)", globalCount);
+    }
     ImGuiHelpers::SetTooltipIfHovered(
         "Each layer is an independent octree. The renderer column decides which GPU pipeline "
-        "its chunks publish into (Solid = opaque, Water = transparent).");
+        "its chunks publish into (Solid = opaque, Water = transparent). Global layers are "
+        "generated once at startup and shared by every scene tab.");
 
     // Header
     ImGui::Separator();
@@ -38,6 +50,7 @@ void LayersWidget::render() {
     for (size_t i = 0; i < n; ++i) {
         Layer* layer = scene_->layerAt(i);
         if (!layer) continue;
+        if (layer->isGlobal()) continue; // rendered in the global section below
         const Layer::Id layerId = layer->id();
         ImGui::PushID(static_cast<int>(i));
         ImGui::Text("%zu", i); ImGui::NextColumn();
@@ -125,10 +138,13 @@ void LayersWidget::render() {
     ImGui::Columns(1);
     ImGui::Separator();
 
+    renderGlobalLayers();
+
     ImGui::TextWrapped(
         "Disabling a layer frees its GPU meshes immediately; re-enabling or "
         "switching renderers repopulates it automatically (progressively). "
-        "Removing drops the LAST layer only, keeping earlier indices stable.");
+        "Removing drops the LAST layer only, keeping earlier indices stable. "
+        "Global layers cannot be renamed, removed or switched renderer.");
     ImGui::Spacing();
 
     if (!allowStructureEdit_) {
@@ -150,18 +166,82 @@ void LayersWidget::render() {
         if (onLayersChanged_) onLayersChanged_();
     }
     ImGui::SameLine();
-    const bool canRemove = (n > 1);
+    Layer* removable = nullptr;
+    for (size_t i = n; i > 0; --i) {
+        Layer* candidate = scene_->layerAt(i - 1);
+        if (candidate && !candidate->isGlobal()) {
+            removable = candidate;
+            break;
+        }
+    }
+    const bool canRemove = removable != nullptr;
     if (!canRemove) ImGui::BeginDisabled();
     if (ImGui::Button("- Remove Last")) {
-        if (n > 1) {
-            Layer* last = scene_->layerAt(n - 1);
-            if (last) {
-                const Layer::Id lastId = last->id();
-                if (renderer_) renderer_->removeAllLayerMeshes(lastId);
-                scene_->removeLayer(*last);
-                if (onLayersChanged_) onLayersChanged_();
-            }
+        if (removable) {
+            const Layer::Id lastId = removable->id();
+            if (renderer_) renderer_->removeAllLayerMeshes(lastId);
+            scene_->removeLayer(*removable);
+            if (onLayersChanged_) onLayersChanged_();
         }
     }
     if (!canRemove) ImGui::EndDisabled();
+}
+
+void LayersWidget::renderGlobalLayers() {
+    const size_t count = scene_->globalLayerCount();
+    if (count == 0) return;
+
+    ImGui::SeparatorText("Global layers (shared)");
+    ImGui::TextDisabled(
+        "Generated once during startup and shared by every scene tab. "
+        "Enabled shows the real SDF; Impostor shows the far billboards.");
+
+    int lastFamily = -1;
+    for (size_t i = 0; i < count; ++i) {
+        Layer* layer = scene_->globalLayerAt(i);
+        if (!layer) continue;
+        const Layer::Id layerId = layer->id();
+        const int family = isTreeLayer(layerId)
+            ? static_cast<int>(treeFamilyOfLayer(layerId)) : -1;
+        if (family != lastFamily) {
+            lastFamily = family;
+            ImGui::Spacing();
+            ImGui::TextUnformatted(
+                family >= 0
+                    ? treebiome::familyName(static_cast<treebiome::Family>(family))
+                    : "Shared");
+        }
+
+        ImGui::PushID(static_cast<int>(1000 + i));
+        ImGui::Indent();
+
+        bool enabled = layer->enabled();
+        if (ImGui::Checkbox("Real##globalen", &enabled)) {
+            if (!enabled && renderer_) renderer_->removeAllLayerMeshes(layerId);
+            layer->setEnabled(enabled);
+            if (onGlobalLayerChanged_) onGlobalLayerChanged_(layerId);
+        }
+        ImGui::SameLine();
+
+        const std::shared_ptr<const LayerImpostor> impostor = layer->impostor();
+        const bool hasImpostor = impostor && !impostor->instances.empty();
+        if (!hasImpostor) ImGui::BeginDisabled();
+        bool impEnabled = layer->impostorEnabled();
+        if (ImGui::Checkbox("Impostor##globalimp", &impEnabled)) {
+            layer->setImpostorEnabled(impEnabled);
+            if (onGlobalLayerChanged_) onGlobalLayerChanged_(layerId);
+        }
+        if (!hasImpostor) ImGui::EndDisabled();
+        ImGui::SameLine();
+
+        ImGui::TextUnformatted(layer->name().c_str());
+        ImGui::SameLine();
+        const std::shared_ptr<const LayerFoliage> foliage = layer->foliage();
+        ImGui::TextDisabled("| %zu billboards, %zu cards",
+                            impostor ? impostor->instances.size() : 0u,
+                            foliage ? foliage->instances.size() : 0u);
+
+        ImGui::Unindent();
+        ImGui::PopID();
+    }
 }

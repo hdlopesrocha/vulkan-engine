@@ -106,6 +106,7 @@
 #include "scenes/SceneManager.hpp"
 #include "scenes/SceneWindowLayout.hpp"
 #include "scenes/SceneMaterialController.hpp"
+#include "scenes/GlobalTrees.hpp"
 #include "vulkan/renderer/sceneview/SceneViewRenderer.hpp"
 #include "scenes/MainSceneLoader.hpp"
 #include "utils/TreeBiomeCatalog.hpp"
@@ -632,6 +633,12 @@ public:
     // presentation flags). SceneManager owns the dynamic tabs and the content
     // loader; MyApp implements scene::SceneHost for the GPU/renderer side.
     scene::SceneTypeRegistry sceneTypes_ = scene::SceneTypeRegistry::builtins();
+    // App-global tree layers: generated once during setup, then adopted by
+    // every LocalScene. Declared before sceneManager_ so the tabs release their
+    // shared references before the layer octrees/pools are destroyed.
+    std::unique_ptr<GlobalTrees> globalTrees_;
+    bool globalTreesPublishPending_ = true;
+    bool globalTreesRefreshPending_ = false;
     std::unique_ptr<scene::SceneManager> sceneManager_;
     scene::SceneDebugOverlayController debugOverlay_;
     size_t uiActiveTab_ = 0;
@@ -1912,6 +1919,14 @@ public:
                 std::getenv("VULKAN_CAMERA") != nullptr);
             sceneManager_->createInitialTab();
         }
+        // Global tree layers are app-owned and adopted by every tab. The CPU
+        // build starts immediately (background) and is published later from
+        // postSubmit(); no scene load waits for it.
+        if (!globalTrees_) {
+            globalTrees_ = std::make_unique<GlobalTrees>();
+            installGlobalLayers(sceneManager_->activeWorld().scene());
+            globalTrees_->start(settings);
+        }
         world = &sceneManager_->activeWorld();
         camera = sceneManager_->activeCamera();
         sceneRenderer->setWorld(world);
@@ -2247,6 +2262,18 @@ public:
         layersWidget = std::make_shared<LayersWidget>(&world->activeScene(), sceneRenderer,
             [this]() { syncLayers(); },
             [this](Layer::Id layer) { repopulateLayer(layer); });
+        // Global tree layers are raymarched, never chunk-meshed: a gate change
+        // only marks the node table dirty (real/far hand-off) and re-uploads
+        // the billboard assets.
+        layersWidget->setOnGlobalLayerChanged([this](Layer::Id layer) {
+            (void)layer;
+            markRaymarchWorldDirty();
+            raymarchDirty_ = true;
+            raymarchDirtyTime_ = 1.0f;
+            if (sceneRenderer && sceneRenderer->treeImpostorRenderer) {
+                refreshTreeImpostorAssets();
+            }
+        });
         widgetManager.addWidget(layersWidget);
         playSetupAlert("setup-ui");
     }
@@ -2387,6 +2414,7 @@ public:
     void contentLoadFinished(scene::SceneTab& tab, bool ok) override;
     void prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) override;
     void finishTabSwitch(scene::SceneTab& to) override;
+    void tabCreated(scene::SceneTab& tab) override;
     // Applies a TestShape selection: records the UI preference and asks the
     // manager for a rebuild using the current tree snapshot.
     void selectTestShape(TestShape shape);
@@ -2463,6 +2491,11 @@ public:
     // it on a worker thread; GPU upload follows progressively on the main
     // thread. Safe to call from the UI thread.
     void repopulateLayer(Layer::Id layer);
+
+    // App-global tree layers: install the shared Layer objects into a scene and
+    // publish the finished assets once the background build joins.
+    void installGlobalLayers(Scene& scene);
+    void pollGlobalTrees();
 
     // ── H3 (perf report 29): debug overlay collection gate ─────────────────
     // Applies Settings::showSDFDebug / showBoundingBoxes to the debug
@@ -5104,6 +5137,9 @@ public:
         detachTerrainListener();
         if (sceneManager_) sceneManager_->stopPools();
         if (world) world->stopPools();
+        // Shared tree octrees are not tab-owned: stop their pools here too, so
+        // no CPU worker survives into the GPU teardown path.
+        if (globalTrees_) globalTrees_->stop();
         if (sceneRenderer) sceneRenderer->stopGenPools();
 
         // Cleanup scene renderer and all sub-renderers (must happen while
@@ -5142,6 +5178,7 @@ public:
         detachTerrainListener();
         if (sceneManager_) sceneManager_->stopPools();
         if (world) world->stopPools();
+        if (globalTrees_) globalTrees_->stop();
         if (sceneRenderer) sceneRenderer->stopGenPools();
         // Device lost: skip Vulkan cleanup (handles are gone with the device);
         // just drop the CPU-side view objects.
@@ -7552,6 +7589,45 @@ void MyApp::syncLayers() {
     ensureLayerHandlers();
 }
 
+void MyApp::installGlobalLayers(Scene& scene) {
+    if (!globalTrees_) return;
+    if (auto* local = dynamic_cast<LocalScene*>(&scene)) {
+        local->addGlobalLayers(globalTrees_->layers());
+    }
+}
+
+void MyApp::tabCreated(scene::SceneTab& tab) {
+    if (!useRemote) installGlobalLayers(tab.world().scene());
+}
+
+void MyApp::pollGlobalTrees() {
+    if (!globalTrees_) return;
+    if (!globalTrees_->complete()) return;
+
+    if (globalTreesPublishPending_) {
+        globalTreesPublishPending_ = false;
+        globalTreesRefreshPending_ = true;
+        globalTrees_->publish();
+        // Attaching impostors makes the hidden tree layers eligible for the
+        // raymarch table (LocalScene keeps disabled layers only when they have
+        // an impostor). Force the next table revision.
+        markRaymarchWorldDirty();
+        raymarchDirty_ = true;
+        raymarchDirtyTime_ = 1.0f;
+    }
+
+    if (!globalTreesRefreshPending_) return;
+    if (sceneContentBusy()) return;
+    if (!sceneRenderer || !sceneRenderer->treeImpostorRenderer ||
+        !sceneRenderer->foliageRenderer) {
+        return; // renderers finish later during boot
+    }
+
+    refreshTreeImpostorAssets();
+    refreshTreeFoliageAssets();
+    globalTreesRefreshPending_ = false;
+}
+
 void MyApp::repopulateLayer(Layer::Id layer) {
     if (!world || !sceneRenderer) return;
     // S2: re-emitting walks the octree; wait for the content build to finish.
@@ -7560,6 +7636,9 @@ void MyApp::repopulateLayer(Layer::Id layer) {
     Scene& scene = world->activeScene();
     Layer* layerPtr = scene.findLayer(layer);
     if (!layerPtr || !layerPtr->enabled()) return;
+    // Global tree layers are rendered by the raymarch table; their octrees
+    // were stamped with no chunk collectors, so there is nothing to re-emit.
+    if (layerPtr->isGlobal()) return;
     // The GPU slots were freed; the octree still holds the data but the
     // tessellation dedup cache considers it up-to-date, so invalidate first
     // (otherwise the re-emit below is skipped as a no-op).
@@ -8292,6 +8371,7 @@ void MyApp::selectTestShape(TestShape shape) {
 
 void MyApp::finishTabSwitch(scene::SceneTab& to) {
     world = &to.world();
+    installGlobalLayers(to.world().scene());
     sceneRenderer->setWorld(world);
     world->setActiveScene(nullptr);
     useRemote = false;
@@ -8361,6 +8441,7 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
         for (size_t i = 0; i < scene.layerCount(); ++i) {
             Layer* layer = scene.layerAt(i);
             if (!layer || !layer->enabled()) continue;
+            if (layer->isGlobal()) continue; // raymarched; nothing to re-emit
             const Layer::Id id = layer->id();
             Octree::OctreeNodeDataHandler updateHandler;
             {
@@ -8407,6 +8488,10 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         if (layersWidget) layersWidget->setAllowStructureEdit(!useRemote);
         return;
     }
+
+    // A file load replaces the per-scene layer list; keep the app-global tree
+    // layers present in the tab.
+    installGlobalLayers(tab.world().scene());
 
     Settings loaded;
     if (sceneManager_ && sceneManager_->takeLoadedSettings(loaded)) {
@@ -8875,6 +8960,7 @@ void MyApp::postSubmit() {
             }
         }
         sceneManager_->poll();
+        pollGlobalTrees();
         if (sceneManager_->tabCount() == 0) {
             uiActiveTab_ = 0;
         } else if (uiActiveTab_ >= sceneManager_->tabCount()) {
@@ -9944,6 +10030,7 @@ std::string MyApp::executeAgentCommand(const std::string& payload,
         const int id = command.getInt("id", -1);
         Layer* layer = layerById(id);
         if (!layer) return error("unknown layer id");
+        if (layer->isGlobal()) return error("global layers are owned by the app");
         if (world->activeScene().layerCount() <= 1) return error("cannot remove the only layer");
         const Layer::Id removedId = layer->id();
         sceneRenderer->removeAllLayerMeshes(removedId);
@@ -9966,6 +10053,13 @@ std::string MyApp::executeAgentCommand(const std::string& payload,
         } else {
             layer->setEnabled(true);
             repopulateLayer(layer->id());
+        }
+        // Global tree layers are raymarched: their table membership depends on
+        // enabled/impostor state, so force the next revision.
+        if (layer->isGlobal()) {
+            markRaymarchWorldDirty();
+            raymarchDirty_ = true;
+            raymarchDirtyTime_ = 1.0f;
         }
         out["id"] = agentjson::Value(static_cast<double>(layer->id()));
         out["enabled"] = agentjson::Value(enabled);
@@ -10000,6 +10094,7 @@ std::string MyApp::executeAgentCommand(const std::string& payload,
         const int id = command.getInt("id", -1);
         Layer* layer = layerById(id);
         if (!layer) return error("unknown layer id");
+        if (layer->isGlobal()) return error("global layers are always solid");
         const std::string rendererName = agentLower(command.getString("renderer", "solid"));
         LayerRendererType rendererType = LayerRendererType::Solid;
         if (rendererName == "solid") rendererType = LayerRendererType::Solid;

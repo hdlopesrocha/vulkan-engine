@@ -41,6 +41,16 @@ void Layer::setEnabled(bool enabled) {
     enabled_ = enabled;
 }
 
+bool Layer::isGlobal() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return global_;
+}
+
+void Layer::setGlobal(bool global) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    global_ = global;
+}
+
 Octree* Layer::octree() {
     return octree_.get();
 }

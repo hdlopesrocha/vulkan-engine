@@ -105,12 +105,13 @@ preview (six 512 px cells) without creating an ImGui texture descriptor.
 
 ### `LayersWidget` (`LayersWidget.hpp`)
 
-Active `Scene` layer list: enable/disable, renderer kind, impostor gate and add/remove.
+Active `Scene` layer list: enable/disable, renderer kind, impostor gate and add/remove. App-global shared layers (the biome trees) are listed in a separate section with real/impostor gates but no rename/renderer/remove edits.
 
 - `LayersWidget(Scene* scene, SceneRenderer* renderer, std::function<void()> onLayersChanged = {}, std::function<void(Layer::Id)> onLayerRepopulate = {})` — binds the scene/renderer and the optional app callbacks (none owned).
-- `void render() override` — draws the layer rows.
+- `void render() override` — draws the per-scene rows, then the "Global layers (shared)" section (`Scene::globalLayerCount/globalLayerAt`), grouped by tree family, showing billboard/card counts.
 - `void setScene(Scene* scene)` — re-points the edited scene.
 - `void setAllowStructureEdit(bool allow)` — gates add/remove edits (disabled for the remote stream).
+- `void setOnGlobalLayerChanged(std::function<void(Layer::Id)> cb)` — called after a global layer's real/impostor gate changes so the host marks the raymarch table dirty and re-uploads the tree assets; global layers have no per-scene repopulate path.
 
 ### `MusicWidget` (`MusicWidget.hpp`)
 
