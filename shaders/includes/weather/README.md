@@ -68,16 +68,24 @@ amplitude; this file evaluates the resulting geometry only.
 
 ## Snow model
 
-Snow is **not** stored in the octree and is not a material texture. The
-raymarch folds a procedural offset into the field:
+Snow is **not** stored in the octree, but its visible surface is textured with
+the authored `textures/Snow_001` material. The raymarch folds a procedural
+depth offset into the field:
 
 ```
 F_snow(p) = F_terrain(p) - snowHeight(p, n_base)
 ```
 
-so the isosurface, depth, shadows and SDF occlusion all sit on the snow
-surface. The shading path blends the same coverage into albedo/roughness and
-uses the snow-height gradient for the surface normal.
+so the isosurface, depth and SDF occlusion all sit on the snow surface.
+`SolidSurface.glsl` samples the Snow_001 COLOR/NORMAL/ROUGH/OCC maps with
+world-space triplanar mapping (layer `SNOW_MATERIAL_INDEX = 9`), keeps
+`sky.snowColor` as the tint, and uses a smoothstep coverage so thin snow still
+reads as snow. The snow-height gradient bends the shading normal.
+
+The SDF shadow march skips the snow shell and traces the base terrain; the
+first shadow cell is skipped after a near-origin negative sample, which removes
+the cell-shaped false self-shadows that the offset shell produced at coarse
+inherited LODs.
 
 - Air temperature is `snowTemperatureC - lapseRateCPerKm * altitude`, plus a
   noise term that makes the mountain snow line organic.

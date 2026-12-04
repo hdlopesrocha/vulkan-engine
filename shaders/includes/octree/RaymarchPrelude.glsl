@@ -172,6 +172,12 @@ vec3 fragTessLevel;
 // Displacement SDF ambient occlusion (1 = open). SolidSurface multiplies it
 // with the material AO texture; the raster-only path leaves it at 1.
 float fragSdfAO = 1.0;
+// True while solidShadowTrace marches: the shadow ray evaluates the base
+// terrain field without the dynamic snow offset. Snow is a thin positive
+// shell on top of the base surface; tracing that shell from a snow-surface
+// origin produces cell-shaped false self-shadowing at coarse inherited LODs.
+// Large-scale terrain shadows still come from the base field.
+bool rmShadowFieldPass = false;
 // Conservative |displacement| bound of the shaded hit (world units), used by
 // the shadow-ray bias and debug views.
 float fragDisplacementBound = 0.0;
@@ -527,7 +533,7 @@ float rmBaseFieldEx(uint id, vec3 p, int material, bool waterRoot,
 float rmFieldEx(uint id, vec3 p, int material, bool waterRoot,
                 out float base, out float maxDisp, out bool csgField) {
     float field = rmBaseFieldEx(id, p, material, waterRoot, base, maxDisp, csgField);
-    if (waterRoot || material < 0 || !snowActive() ||
+    if (waterRoot || material < 0 || !snowActive() || rmShadowFieldPass ||
         ubo.debugMode == DEBUG_MODE_ORIGINAL_SDF_SURFACE) {
         return field;
     }
@@ -1900,7 +1906,6 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
         }
     }
     h.baseNormal = baseNormal;
-    h.snowCoverage = snowActive() ? snowPresence(hitPos, baseNormal) : 0.0;
 
     // R3: skip the ring when the hit cell is already at the LOD target. The
     // footprint is measured from the camera to the hit point: for the primary
@@ -1950,6 +1955,13 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     }
     if (dot(h.normal, rd) > 0.0) h.normal = -h.normal; // front surface only
     h.blendCell = blendCell;
+    // Snow coverage uses the final (snow-gradient-perturbed) normal rather
+    // than the raw per-node trilinear normal. The latter jumps at octree cell
+    // seams, so the slope gate switched whole cells between snow and rock and
+    // produced the blocky bare patches visible on snowfields. The snow
+    // normal is continuous across the cell because its gradient term is, and
+    // the height field still uses the base normal for the geometric offset.
+    h.snowCoverage = snowActive() ? snowPresence(hitPos, h.normal) : 0.0;
 
     // Displacement-aware SDF AO: probe radius covers the material's offset
     // amplitude and half a feature wavelength, clamped to the hit cell so the
@@ -2503,10 +2515,17 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
         float eps = max(nodeSize * 2.0e-3, 1.0e-4);
 
         if (d <= 0.0) {
-            // A lifted origin can still sample marginally inside the surface.
-            // Give the bias one interval to clear; only then report occlusion.
+            // A lifted origin can still sample inside the receiver's own cell:
+            // the trilinear reconstruction is not a distance field and can be
+            // negative over a broad patch at the inherited LOD. Near the origin,
+            // skip the whole owning cell instead of re-testing inside the same
+            // false-negative region; only a negative sample beyond that first
+            // cell counts as an occluder. This is what removes the cell-shaped
+            // self-shadow blocks without a world-space bias large enough to
+            // detach every contact shadow.
             if (t <= biasDist * 1.5) {
-                float tAdvance = min(biasDist * 2.0, cellExit);
+                float tAdvance = min(cellExit,
+                                     t + max(biasDist * 2.0, nodeSize));
                 if (tAdvance > t) {
                     t = tAdvance;
                     continue;
@@ -2681,6 +2700,16 @@ float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint) {
     float eps = max(lodCell * 2.0e-3, 1.0e-4);
     float bias = max(eps * 4.0,
                      max(fragDisplacementBound * 0.05, fragShadowBias));
+    // Coarse inherited cells have a trilinear reconstruction whose gradient
+    // can dip below zero away from the visible surface; a sub-percent bias
+    // leaves contact cells self-shadowing in broad blocks. Use a small
+    // fraction of the inherited cell as the floor.
+    bias = max(bias, lodCell * 0.05);
+    // The field skips the snow shell during the shadow pass, so the snow hit
+    // p is already above the base terrain by the local snow depth. Starting
+    // there (rather than at the inverse-mapped base point, which can land
+    // marginally below the trilinear surface) keeps the origin outside the
+    // base field on every slope.
     vec3 ro = p + n * bias + toSun * (bias * 0.05);
     vec3 rd = toSun;
     vec3 invRd = vec3(rmInvComp(rd.x), rmInvComp(rd.y), rmInvComp(rd.z));
@@ -2742,6 +2771,7 @@ float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint) {
     // each call site, and the shadow march body is one of the largest blocks in
     // the shader).
     const int shadowCount = ivCount + int(pc.rootCount - sortedRoots);
+    rmShadowFieldPass = true;
     for (int k = 0; k < shadowCount; ++k) {
         uint root;
         float t0, t1;
@@ -2762,9 +2792,11 @@ float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint) {
         if (rmShadowMarchRoot(root, ro, rd, invRd, rayLimit, lodCell,
                               bias, stepBudget, occlT, visibility)) {
             rmDebugShadowT = occlT;
+            rmShadowFieldPass = false;
             return 1.0;
         }
     }
+    rmShadowFieldPass = false;
     return clamp(1.0 - visibility, 0.0, 1.0);
 }
 

@@ -197,11 +197,54 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         }
     }
     if (snowCoverage > 0.001) {
-        albedoColor = mix(albedoColor, sky.snowColor, snowCoverage);
-        roughnessValue = mix(roughnessValue, sky.snowRoughness, snowCoverage);
-        // Snow bridges fine crevices/AO detail, so lift the ambient floor.
-        ambientOcclusion =
-            mix(ambientOcclusion, max(ambientOcclusion, 0.85), snowCoverage);
+        // Amount controls accumulation, not a linear 25%-white wash: even a
+        // thin snow layer should read as the authored snow material rather
+        // than letting the underlying rock/grass patches dominate. The
+        // smoothstep keeps the coverage edge organic while making the
+        // interior snow opaque.
+        float snowOpacity = smoothstep(0.005, 0.15, snowCoverage);
+        // Use the authored Snow_001 material for the visible snow surface.
+        // The dynamic layer owns the depth/silhouette; the texture supplies
+        // albedo detail, normal breakup, roughness and AO. World-space
+        // triplanar mapping keeps the snow readable on every slope without a
+        // UV seam, and the user's snowColor remains the tint/brightness.
+        vec3 snowWeights = computeMappingTriplanarWeights(
+            geomN, ubo.triplanarThreshold, ubo.triplanarExponent);
+        vec2 snowScale = max(fragUV, vec2(1.0e-4));
+        vec2 snowUVX = textureMappingUV(TEXTURE_AXIS_X, fragPosWorld,
+                                              geomN, snowScale);
+        vec2 snowUVY = textureMappingUV(TEXTURE_AXIS_Y, fragPosWorld,
+                                              geomN, snowScale);
+        vec2 snowUVZ = textureMappingUV(TEXTURE_AXIS_Z, fragPosWorld,
+                                              geomN, snowScale);
+        vec3 snowAlbedo = computeTriplanarAlbedoUVs(
+            snowWeights, SNOW_MATERIAL_INDEX, snowUVX, snowUVY, snowUVZ);
+        float snowRough = computeTriplanarRoughnessDominant(
+            snowWeights, SNOW_MATERIAL_INDEX, snowUVX, snowUVY, snowUVZ);
+        float snowAO = computeTriplanarAODominant(
+            snowWeights, SNOW_MATERIAL_INDEX, snowUVX, snowUVY, snowUVZ);
+        vec3 snowNormal = computeTriplanarNormalBlended(
+            snowWeights, SNOW_MATERIAL_INDEX, geomN, snowUVX, snowUVY, snowUVZ);
+
+        // Snow_001 is a grey detail map; keep the authored color as the base
+        // and use the texel luminance as ±25% break-up so the snow stays
+        // white rather than taking the texture's raw mid-grey value.
+        float snowLuma = clamp(
+            dot(snowAlbedo, vec3(0.299, 0.587, 0.114)) / 0.45, 0.0, 1.0);
+        vec3 snowTint = sky.snowColor * mix(0.78, 1.22, snowLuma);
+        albedoColor = mix(albedoColor, snowTint, snowOpacity);
+        roughnessValue = mix(
+            roughnessValue,
+            clamp(sky.snowRoughness * (0.75 + 0.5 * snowRough), 0.0, 1.0),
+            snowOpacity);
+        // Snow bridges fine crevices; retain the texture AO only as a light
+        // break-up on top of the lifted procedural floor.
+        ambientOcclusion = mix(
+            ambientOcclusion,
+            max(ambientOcclusion, mix(0.85, snowAO, 0.5)),
+            snowOpacity);
+        worldNormal = normalize(mix(worldNormal, snowNormal,
+                                    snowOpacity * 0.6));
     }
 
     // Lighting calculation

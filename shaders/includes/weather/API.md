@@ -128,6 +128,11 @@ authored look.
 - `float snowHeightBound()` — conservative maximum offset, used by the root AABB and march band.
 - `float snowFeatureWavelength()` — `0.5 / snowNoiseScale`, the march feature band.
 
+`Snow.glsl` also declares `const int SNOW_MATERIAL_INDEX = 9`, the authored
+`textures/Snow_001` material. `SolidSurface.glsl` samples its COLOR/NORMAL/
+ROUGH/OCC maps with triplanar mapping for the visible snow surface; the dynamic
+layer still owns the procedural depth field.
+
 ## Types
 
 | Type | Definition / fields | Contract |
@@ -161,7 +166,8 @@ Shared constants:
 - The wind field is a pure function of position and the caller's clock; there is no authored direction. Vegetation, clouds, SDF smoke, water and the wind passes must sample `windSVF()` rather than inventing a wind vector.
 - `windFbm3()` clamps frequencies and octave count (`WIND_FBM_MAX_OCTAVES`); keep the caller's octaves within the compile-time bound.
 - Wave direction and amplitude are caller-supplied and already wind-blended; the train adds no direction of its own. The normal is the inverse-transpose Jacobian of the Gerstner sum (not finite differences), so the raster and raymarched paths agree. `waterRippleNormal()` uses the undisplaced base normal for its tangent frame. Do not treat `foam`/`contact` as produced here; wind/pressure growth is the caller's responsibility.
-- `n` must be the **base** terrain normal for snow coverage/slope; the snow-perturbed normal would over-gate snow on steep faces.
-- `snowHeight()` is the only geometric term. The raymarch subtracts it from the field; the shading path uses it for albedo/roughness and normal correction.
+- `snowSample()`/`snowHeight()` take the **base** terrain normal for the procedural depth field; the raymarch coverage uses the final snow-gradient-perturbed normal so the slope gate does not jump at octree cell seams.
+- `snowHeight()` is the only geometric term. The raymarch subtracts it from the field; the shading path samples Snow_001 for albedo/normal/roughness/AO and uses the snow gradient for the normal correction.
+- The SDF shadow march evaluates `rmFieldEx` with `rmShadowFieldPass`, which skips the snow shell and traces the base terrain; the near-origin cell skip removes false cell-shaped self-shadows.
 - All snow thresholds are sanitised on the CPU (`SnowSettings` in `weather/`); the GLSL still uses defined `smoothstep`/division forms for edited live values.
 - Related API: [`../API.md`](../API.md), [`../../ubo/API.md`](../../ubo/API.md), [`../../ssbo/API.md`](../../ssbo/API.md), [`../../types/API.md`](../../types/API.md), [`../noise/API.md`](../noise/API.md), [`../sdf/API.md`](../sdf/API.md), [`../vegetation/API.md`](../vegetation/API.md), [`../../renderer/sky/API.md`](../../renderer/sky/API.md), [`../../renderer/wind/API.md`](../../renderer/wind/API.md), [`../../../docs/atmosphere.tex`](../../../docs/atmosphere.tex), [`../../../docs/celestial-sky.md`](../../../docs/celestial-sky.md), [`../../../docs/foliage_variations.md`](../../../docs/foliage_variations.md).

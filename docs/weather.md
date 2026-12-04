@@ -105,7 +105,8 @@ the copy so a look change never restarts the orbit.
 
 ## Ground snow
 
-Snow is a **procedural weather layer**, never an octree texture. The terrain
+Snow is a **procedural weather layer**: the depth/coverage field is generated
+from altitude, slope and noise, never baked into the octree. The terrain
 raymarch adds a signed field offset on top of the rendered shape:
 
 ```
@@ -113,9 +114,20 @@ F(p) = F_terrain(p) - snowHeight(p, baseNormal)
 ```
 
 so depth, silhouette, shadows and SDF occlusion all sit on the snow surface.
-The shared solid shading (`SolidSurface.glsl`) mixes the same coverage into the
-albedo/roughness and bends the normal by the snow-height gradient; the raster
-fallback gets the albedo/normal treatment without the geometric offset.
+The visible surface samples the authored `textures/Snow_001` material
+(`SNOW_MATERIAL_INDEX = 9`, scene texture-array layer 9) with world-space
+triplanar mapping: COLOR supplies albedo detail, NORMAL breaks up the shading
+normal, ROUGH/OCC drive the snow roughness and ambient lift, and
+`sky.snowColor` remains the user tint. A smoothstep on the coverage makes a
+thin snow layer read as snow instead of a 25%-white wash over the underlying
+rock. The raster fallback gets the same albedo/normal treatment without the
+geometric offset.
+
+The shadow march evaluates the **base terrain field without the snow shell**;
+snow is a thin positive offset, and tracing it from the snow surface produced
+cell-shaped false self-shadows at coarse inherited LODs. The first shadow cell
+is skipped after a negative sample, and the coarse-cell bias keeps the base
+terrain's large-scale shadows while removing the blocky snowfield acne.
 
 - Air temperature is `temperatureC - lapseRateCPerKm * altitude`; the real
   troposphere is ~6.5 °C/km, so high peaks are cold even in a warm season.
