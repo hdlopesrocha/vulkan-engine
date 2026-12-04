@@ -139,3 +139,29 @@ Run 2:
 
 `VULKAN_TREE_STAMP_UNITS=9` (one run, X server died before the loader
 completed): bake 12.12 s, stamp 4.68 s, tree total 18.49 s.
+
+## Phase 2: table first, grass second
+
+Two runs with the 3 s first-build grace and the stage-2 sample worker:
+
+```
+Run 1:
+[load] loader total 10599.9 ms
+[GlobalTrees] baked and stamped in 22.2053 s
+[raymarch] published revision 1: 683522 nodes, build 774.715 ms (full),
+  publish 15.2508 ms (upload 15.2135 ms), samples pending
+[raymarch] samples revision 1: 404179 samples, sample 1959.26 ms (full),
+  buckets 112
+
+Run 2:
+[load] loader total 11563.1 ms
+[GlobalTrees] baked and stamped in 24.5751 s
+[raymarch] published revision 1: 683522 nodes, build 740.895 ms (full),
+  publish 10.992 ms (upload 10.9675 ms), samples pending
+[raymarch] samples revision 1: 404179 samples, sample 1943.47 ms (full),
+  buckets 112
+```
+
+Relative to loader completion: table at 1.38-1.98 s, full content at
+3.40-3.96 s. The pre-Phase-2 combined path published the first table at
+2.8 s and full content at 5.7 s after the loader.

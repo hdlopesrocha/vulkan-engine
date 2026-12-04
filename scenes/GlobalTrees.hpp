@@ -45,6 +45,7 @@ public:
     // True once every worker joined; safe to call from the main thread.
     bool complete() const { return complete_.load(std::memory_order_acquire); }
     bool building() const { return running_.load(std::memory_order_acquire); }
+    bool published() const { return published_.load(std::memory_order_acquire); }
 
     // Main thread: attaches the baked LayerImpostor/LayerFoliage assets to the
     // shared layers. Returns true on the first call after completion.

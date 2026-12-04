@@ -383,18 +383,40 @@ public:
         bool ok = false;
         uint64_t generation = 0;
         double buildMs = 0.0;
+        RaymarchBuildMode mode = RaymarchBuildMode::Full;
+        size_t dirtyBuckets = 0;
+        // Stage 1 result: the built table plus an immutable copy the stage-2
+        // grass worker can read while the render thread publishes the table.
+        std::shared_ptr<const OctreeRaymarchTable> sampleTable;
+        std::shared_ptr<const std::vector<VegetationBucket>> previousSamples;
+        RaymarchDirtyRegion dirty;
+        bool scoped = false;
+    };
+    struct RaymarchSamplesResult {
+        uint64_t generation = 0;
         double sampleMs = 0.0;
         size_t totalSamples = 0;
         size_t grassPatches = 0;
         size_t sampledPatches = 0;
-        RaymarchBuildMode mode = RaymarchBuildMode::Full;
         size_t dirtyBuckets = 0;
         size_t replacedBuckets = 0;
         size_t bucketCount = 0;
         bool reusedPrevious = false;
         std::shared_ptr<const std::vector<VegetationBucket>> buckets;
     };
+    struct PendingRaymarchSamples {
+        std::shared_ptr<const OctreeRaymarchTable> table;
+        std::shared_ptr<const std::vector<VegetationBucket>> previous;
+        RaymarchDirtyRegion dirty;
+        uint64_t generation = 0;
+        bool scoped = false;
+    };
     std::future<RaymarchBuildResult> raymarchBuildFuture_;
+    // Stage 2: grass sampling runs after the table revision is already
+    // published/uploaded, so the terrain does not wait ~2 s for 404k samples.
+    // At most one sampling job runs; a newer table replaces the pending job.
+    std::future<RaymarchSamplesResult> raymarchSamplesFuture_;
+    std::unique_ptr<PendingRaymarchSamples> raymarchPendingSamples_;
     uint64_t raymarchBuildGeneration_ = 0;
     // Immutable published sample set: the worker captures this snapshot and
     // returns a merged set; publish only swaps the shared_ptr.
@@ -417,6 +439,11 @@ public:
     bool raymarchSignaturePrimed_ = false;
     bool raymarchDirty_ = false;
     float raymarchDirtyTime_ = 0.0f;
+    // First-build grace: when the app-global forest is still generating or
+    // waiting for its main-thread publish, a table built now would be
+    // terrain-only and immediately rebuilt when the trees attach. Wait up to
+    // 3 s for the publish so the first full revision is the only one.
+    float raymarchFirstBuildWait_ = 0.0f;
     // Per-layer real/impostor hand-off state (myApp::updateTreeRealLayer).
     // Keyed by Layer::Id; only layers carrying a baked impostor have an entry.
     std::unordered_map<Layer::Id, bool> impostorRealVisible_;
@@ -2525,6 +2552,9 @@ public:
     // Join an in-flight table/vegetation worker before destroying or clearing
     // the scene it reads.
     void waitForRaymarchBuild();
+    void waitForRaymarchSamples();
+    void pollRaymarchSamples();
+    void startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job);
     // Worker half of the raymarch rebuild: samples grass positions from the
     // table's surface nodes without touching the renderer or GPU state.
     // `previous` is the immutable published set captured by the worker; with
@@ -5523,22 +5553,115 @@ void MyApp::markRaymarchWholeLayerDirty(Layer::Id layer) {
 void MyApp::markRaymarchWorldDirty() {
     raymarchFullRebuild_ = true;
     raymarchDirtyRegion_ = RaymarchDirtyRegion{};
+    raymarchFirstBuildWait_ = 0.0f;
 }
 
 void MyApp::waitForRaymarchBuild() {
-    if (!raymarchBuildFuture_.valid()) return;
-    try {
-        (void)raymarchBuildFuture_.get();
-    } catch (const std::exception& e) {
-        std::cerr << "[raymarch] build worker failed: " << e.what() << std::endl;
-    } catch (...) {
-        std::cerr << "[raymarch] build worker failed (unknown)" << std::endl;
+    if (raymarchBuildFuture_.valid()) {
+        try {
+            (void)raymarchBuildFuture_.get();
+        } catch (const std::exception& e) {
+            std::cerr << "[raymarch] build worker failed: " << e.what() << std::endl;
+        } catch (...) {
+            std::cerr << "[raymarch] build worker failed (unknown)" << std::endl;
+        }
+    }
+    waitForRaymarchSamples();
+}
+
+void MyApp::waitForRaymarchSamples() {
+    if (raymarchSamplesFuture_.valid()) {
+        try {
+            (void)raymarchSamplesFuture_.get();
+        } catch (const std::exception& e) {
+            std::cerr << "[raymarch] sample worker failed: " << e.what() << std::endl;
+        } catch (...) {
+            std::cerr << "[raymarch] sample worker failed (unknown)" << std::endl;
+        }
+    }
+    raymarchPendingSamples_.reset();
+}
+
+void MyApp::startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job) {
+    if (!job || !job->table) return;
+    if (raymarchSamplesFuture_.valid()) {
+        // Keep only the newest request; the old table's samples are stale.
+        raymarchPendingSamples_ = std::move(job);
+        return;
+    }
+    auto table = std::move(job->table);
+    auto previous = std::move(job->previous);
+    const RaymarchDirtyRegion dirty = job->dirty;
+    const bool scoped = job->scoped;
+    const uint64_t generation = job->generation;
+    raymarchSamplesFuture_ = std::async(
+        std::launch::async,
+        [table = std::move(table), previous = std::move(previous), dirty, scoped,
+         generation]() {
+            RaymarchSamplesResult result;
+            result.generation = generation;
+            const auto sampleStart = std::chrono::steady_clock::now();
+            buildVegetationSamples(*table, previous, dirty, scoped,
+                                   result.buckets, result.totalSamples,
+                                   result.grassPatches, result.sampledPatches,
+                                   result.dirtyBuckets, result.replacedBuckets,
+                                   result.reusedPrevious);
+            result.sampleMs = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - sampleStart).count();
+            result.bucketCount = result.buckets ? result.buckets->size() : 0;
+            return result;
+        });
+}
+
+void MyApp::pollRaymarchSamples() {
+    if (raymarchSamplesFuture_.valid() &&
+        raymarchSamplesFuture_.wait_for(std::chrono::seconds(0)) ==
+            std::future_status::ready) {
+        RaymarchSamplesResult result;
+        try {
+            result = raymarchSamplesFuture_.get();
+        } catch (const std::exception& e) {
+            std::cerr << "[raymarch] sample worker failed: " << e.what()
+                      << std::endl;
+        } catch (...) {
+            std::cerr << "[raymarch] sample worker failed (unknown)" << std::endl;
+        }
+        if (result.generation != 0 &&
+            result.generation == raymarchTable_.version) {
+            raymarchSamples_ = std::move(result.buckets);
+            raymarchSampleTotal_ = result.totalSamples;
+            if (result.dirtyBuckets == 0 && !result.reusedPrevious) {
+                raymarchGrassPatches_ = result.grassPatches;
+                raymarchSampledPatches_ = result.sampledPatches;
+            }
+            generateVegetationFromRaymarchTable();
+            std::string sampleScope;
+            if (result.reusedPrevious) {
+                sampleScope = "reused previous set";
+            } else if (result.dirtyBuckets > 0) {
+                sampleScope = "scoped " +
+                    std::to_string(result.replacedBuckets) + "/" +
+                    std::to_string(result.dirtyBuckets) + " buckets replaced";
+            } else {
+                sampleScope = "full";
+            }
+            std::cout << "[raymarch] samples revision " << result.generation
+                      << ": " << raymarchSampleTotal_ << " samples, sample "
+                      << result.sampleMs << " ms (" << sampleScope
+                      << "), buckets " << result.bucketCount << std::endl;
+        }
+    }
+    if (!raymarchSamplesFuture_.valid() && raymarchPendingSamples_) {
+        startRaymarchSamples(std::move(raymarchPendingSamples_));
     }
 }
 
 void MyApp::refreshRaymarchTable(float deltaTime) {
     if (!sceneRenderer || !sceneRenderer->octreeRaymarchRenderer) return;
     OctreeRaymarchRenderer& renderer = *sceneRenderer->octreeRaymarchRenderer;
+
+    // Consume completed stage-2 grass work before starting a new table build.
+    pollRaymarchSamples();
 
     // Consume a completed worker build first. The table and grass samples are
     // produced off the render thread; only the swap, upload and enqueue happen
@@ -5572,57 +5695,35 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
                 raymarchBuildTable_.nodes.reserve(raymarchTable_.nodes.size());
             }
             raymarchTableView_.reset();
-            raymarchSamples_ = std::move(result.buckets);
-            raymarchSampleTotal_ = result.totalSamples;
-            // A scoped merge keeps the previous patch counters (they are
-            // diagnostics only; the exact global count is known for a full
-            // placement). A scoped call that could not scope ran the full
-            // placement and reports exact counters with dirtyBuckets == 0.
-            if (result.mode == RaymarchBuildMode::Full || result.dirtyBuckets == 0) {
-                if (!result.reusedPrevious) {
-                    raymarchGrassPatches_ = result.grassPatches;
-                    raymarchSampledPatches_ = result.sampledPatches;
-                }
-            }
             // Publish into this frame's slot now; the other slots version-check
             // on their next use (upload() is a no-op when the revision matches).
             const auto uploadStart = std::chrono::steady_clock::now();
             renderer.upload(getCurrentFrame(), raymarchTable_);
             const double uploadMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - uploadStart).count();
-            // Sampling is already done; this only clears the old set and
-            // enqueues the worker's buckets for the render thread. A reused
-            // set is the exact previous immutable one, so the renderer still
-            // holds it: no reset, no re-enqueue, no grass flicker.
-            const auto vegStart = std::chrono::steady_clock::now();
-            if (!result.reusedPrevious) generateVegetationFromRaymarchTable();
-            const double vegMs = std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - vegStart).count();
             const double publishMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - publishStart).count();
-            const bool scoped = result.mode == RaymarchBuildMode::Incremental &&
-                                result.dirtyBuckets > 0;
-            std::string sampleScope;
-            if (result.reusedPrevious) {
-                sampleScope = "reused previous set";
-            } else if (scoped) {
-                sampleScope = "scoped " + std::to_string(result.replacedBuckets) +
-                              "/" + std::to_string(result.dirtyBuckets) +
-                              " buckets replaced";
-            } else {
-                sampleScope = "full";
-            }
+            // Stage 2 starts from an immutable copy, so the render thread is
+            // free to publish the table and keep drawing while grass is
+            // sampled. The previous published set stays live until then.
+            auto job = std::make_unique<PendingRaymarchSamples>();
+            job->table = result.sampleTable;
+            job->previous = result.previousSamples
+                                ? result.previousSamples
+                                : raymarchSamples_;
+            job->dirty = result.dirty;
+            job->generation = raymarchTable_.version;
+            job->scoped = result.scoped;
+            const bool samplesPending = static_cast<bool>(job->table);
+            if (samplesPending) startRaymarchSamples(std::move(job));
             std::cout << "[raymarch] published revision " << raymarchTable_.version
-                      << ": " << raymarchTable_.nodes.size() << " nodes, "
-                      << raymarchSampleTotal_ << " samples, build "
+                      << ": " << raymarchTable_.nodes.size() << " nodes, build "
                       << result.buildMs << " ms ("
                       << (result.mode == RaymarchBuildMode::Incremental
                               ? "incremental" : "full")
-                      << "), samples "
-                      << result.sampleMs << " ms (" << sampleScope
-                      << "), buckets " << result.bucketCount << ", publish "
-                      << publishMs << " ms (upload " << uploadMs
-                      << " ms, vegetation " << vegMs << " ms)";
+                      << "), publish " << publishMs << " ms (upload "
+                      << uploadMs << " ms), "
+                      << (samplesPending ? "samples pending" : "no samples");
             // The 65 MB FNV scan is a gate diagnostic, not a release cost.
             if (std::getenv("VULKAN_RAYMARCH_VERIFY") != nullptr) {
                 std::cout << ", table hash "
@@ -5653,12 +5754,23 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
         raymarchDirtyTime_ = firstBuild ? 1.0f : 0.0f;
     }
     if (!raymarchDirty_) return;
+    // Phase 2: avoid a terrain-only first revision that the tree publish
+    // immediately invalidates. The grace is bounded so a slow or stuck tree
+    // build cannot hide the terrain indefinitely.
+    if (raymarchTable_.version == 0 && globalTrees_ &&
+        (globalTrees_->building() ||
+         (globalTrees_->complete() && !globalTrees_->published())) &&
+        raymarchFirstBuildWait_ < 3.0f) {
+        raymarchFirstBuildWait_ += std::max(deltaTime, 0.0f);
+        return;
+    }
     raymarchDirtyTime_ += std::max(deltaTime, 0.0f);
     if (raymarchDirtyTime_ < 0.4f) return;
     if (raymarchBuildFuture_.valid()) return; // one build in flight
 
     raymarchDirty_ = false;
     raymarchDirtyTime_ = 0.0f;
+    raymarchFirstBuildWait_ = 0.0f;
     const uint64_t generation = ++raymarchBuildGeneration_;
     // The scene outlives the build: reset/tab-switch paths join the future
     // before touching the tree or destructing the scene.
@@ -5703,19 +5815,16 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
             }
             result.buildMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - buildStart).count();
-            const auto sampleStart = std::chrono::steady_clock::now();
-            const bool scoped =
+            result.dirty = dirty;
+            result.scoped =
                 result.mode == RaymarchBuildMode::Incremental && dirty.valid &&
                 previousSamples && !previousSamples->empty();
-            buildVegetationSamples(
-                raymarchBuildTable_,
-                scoped ? previousSamples : nullptr, dirty, scoped,
-                result.buckets, result.totalSamples, result.grassPatches,
-                result.sampledPatches, result.dirtyBuckets,
-                result.replacedBuckets, result.reusedPrevious);
-            result.bucketCount = result.buckets ? result.buckets->size() : 0;
-            result.sampleMs = std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - sampleStart).count();
+            result.previousSamples = previousSamples;
+            // Immutable stage-2 input: the render thread swaps the built table
+            // into raymarchTable_ while the grass worker reads this copy.
+            if (result.ok)
+                result.sampleTable =
+                    std::make_shared<const OctreeRaymarchTable>(raymarchBuildTable_);
             return result;
         });
 }

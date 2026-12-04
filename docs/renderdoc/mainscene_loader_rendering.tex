@@ -37,23 +37,25 @@ terrain/water/props in \textbf{9.35\,s} alone and \textbf{10.5--17.5\,s} when it
 overlaps the tree stamp. First load still takes roughly \textbf{20--38\,s} wall
 time because app setup delays the scene build and the two CPU-bound tracks
 oversubscribe the 16 CPUs; later scene loads skip the forest entirely. The first
-raymarch revision needs \textbf{2.7--3.2\,s} (0.77--0.97\,s table +
-1.90--2.32\,s grass sampling). The default camera renders in
-\textbf{46.7\,ms} (86.9\% traversal), the cork camera in
+table revision publishes in \textbf{0.77--0.97\,s}; the 404k grass samples
+follow about \textbf{2\,s} later on a detached worker. The default camera
+renders in \textbf{46.7\,ms} (86.9\% traversal), the cork camera in
 \textbf{205--219\,ms} (112--121\,ms traversal, 53--55\,ms solid without cards,
 88--92\,ms with cards). The new card interval reports \textbf{0.5\,ms}, while a
 matched-clock A/B adds \textbf{19--39\,ms} to the following shading interval;
 the profiler cannot yet separate the card fragment tail, so the card task is
 downgraded until RenderDoc resolves it. A fresh HEAD capture reached the cork
 frame, but the replay export was not valid; the committed dataset is used only
-for resource topology and no new [C] values are claimed. Phase 1 then bounded the tree workers to four bake units (16 view threads) and
-six stamp units: the contended tree total drops to 	extbf{20.8--21.5\,s}, the
-Main loader to 	extbf{9.7--11.1\,s}, and first load to about 	extbf{26\,s}.
-When the trees miss the first table build, the renderer publishes a
-terrain-only 464,502-node revision and follows it with the full 683,522-node
-revision, which adds a second $\approx$2.9\,s build. The report keeps the seven
-loader and seven render bottlenecks, updates the task register, and defines the
-Phase 0--4 gates.
+for resource topology and no new [C] values are claimed.
+
+Phase 1 bounded the tree workers to four bake units (16 view threads) and six
+stamp units: the contended tree total drops to \textbf{20.8--21.5\,s}, the
+Main loader to \textbf{9.7--11.1\,s}, and first load to about \textbf{26\,s}.
+Phase 2 publishes the table before grass and adds a bounded first-build grace
+for the tree publish, so the common case is one full 683,522-node revision
+instead of a terrain-only revision followed by a full rebuild. The report keeps
+the seven loader and seven render bottlenecks, updates the task register, and
+defines the Phase 0--4 gates.
 \end{abstract}
 
 \tableofcontents
@@ -338,6 +340,45 @@ to L2/L4: either wait for a tree publish that is already in its stamp phase, or
 make the tree-layer addition incremental instead of marking the whole table
 dirty.
 
+\subsection{Phase 2: table first, grass second}
+
+Phase 2 splits the raymarch publish into two stages. The worker builds the
+table and returns an immutable copy; the render thread swaps/uploads it
+immediately, keeps the previous grass set alive, and starts a detached sample
+worker from the copy. When that worker finishes, the render thread swaps the
+samples and enqueues the 112 vegetation buckets. The old behaviour made the
+terrain wait for the 404k-sample walk before the first table upload.
+
+A second change removes the common double revision. If the app-global forest is
+still building or has finished but has not published its assets yet, the first
+table build waits up to three seconds. In the normal case the tree publish
+lands inside that window, so the first table is the full 683,522-node revision;
+if the grace expires, the terrain-only 464,502-node revision still goes out and
+the later tree publish triggers a second build as before.
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Event} & \textbf{Phase 2 run 1} & \textbf{Phase 2 run 2} \\
+\midrule
+Main loader done & 21.99\,s & 23.73\,s \\
+Trees published & 22.42\,s & 24.80\,s \\
+Table revision published & 23.37\,s & 25.71\,s \\
+Grass samples ready & 25.39\,s & 27.69\,s \\
+Table build / sample & 0.77 / 1.96\,s & 0.74 / 1.94\,s \\
+Nodes & 683,522 & 683,522 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Relative to loader completion, the table is now visible in 1.4--2.0\,s instead
+of 2.8\,s, and the full content (table + grass) is ready in 3.4--4.0\,s instead
+of 5.7\,s. The table upload itself is 11--15\,ms. The stage-2 copy costs
+roughly one table's memory while it runs; that is the price of not blocking the
+render thread. If tree publish ever misses the grace, the old terrain-only +
+full rebuild path remains the fallback.
+
 % =====================================================================
 \section{Rendering Anatomy and Budget}
 % =====================================================================
@@ -514,13 +555,14 @@ L1 & DONE (Phase 1): \code{GlobalTrees} bake is capped at four units (16
      Tree 25.0 $\rightarrow$ 20.8--21.5\,s; loader 17.5 $\rightarrow$
      9.7--11.1\,s; first load 38.6 $\rightarrow$ 26\,s. &
      done \\
-L2 & Keep the nine app-global tree layers out of the resident table until a
-     grove is near; publish impostors and cards first. Files:
+L2 & PARTIAL (Phase 2): the first-build grace removes the terrain-only +
+     full rebuild pair in the common case. Still open: keep the nine tree
+     layers out of the resident table until a grove is near. Files:
      \code{scenes/GlobalTrees.cpp}, \code{MyApp.cpp},
      \code{scenes/LocalScene.cpp}. &
-     First table 683,522 $\rightarrow$ 464,502 nodes; table build $-$30\%;
-     default frame unchanged. &
-     P0/P1 \\
+     First table 683,522 $\rightarrow$ 464,502 nodes for the default view;
+     table build $-$30\%; default frame unchanged. &
+     P1 \\
 L3 & PARTIAL (Phase 1): the unit cap bounds the bake to 16 view threads, but
      each unit still spawns its own four view workers. Next: one shared pool,
      keep the half-res pitch rows, optional atlas cache. Files:
@@ -528,12 +570,12 @@ L3 & PARTIAL (Phase 1): the unit cap bounds the bake to 16 view threads, but
      \code{scenes/GlobalTrees.cpp}. &
      Bake 9.7--11.5 $\rightarrow$ 7--9\,s; tree total $-$2--4\,s. &
      P1 \\
-L4 & Split table-ready from samples-ready: publish the table first, sample
-     grass on a second worker or per layer. Files: \code{MyApp.cpp},
-     \code{scenes/LocalScene.cpp}. &
-     First revision 2.7--3.2 $\rightarrow$ 0.8--1.0\,s; samples
-     1.9--2.3 $\rightarrow$ 0.7--1.0\,s. &
-     P1 \\
+L4 & DONE (Phase 2): the table publishes before grass; stage-2 samples from
+     an immutable copy and swaps the bucket set when ready. Files:
+     \code{MyApp.cpp}. &
+     Table visible 1.4--2.0\,s after loader (was 2.8\,s); full content
+     3.4--4.0\,s (was 5.7\,s); samples still 1.9--2.0\,s off-thread. &
+     done \\
 L5 & Reduce stamp work: A/B 8\,m tree leaves and a 160-node cap; the per-unit
      stamp timer already exists. Files: \code{utils/TreeBiomeCatalog.hpp},
      \code{scenes/GlobalTrees.cpp}. &

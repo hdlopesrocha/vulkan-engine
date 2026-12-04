@@ -251,9 +251,12 @@ overrides. A debug run with the 48-view atlas and the bounded defaults measures
 about **20.8–21.5 s** for the forest (**9.7–11.5 s** bake and
 **9.0–10.2 s** stamp, including the second wave of units), while the Main loader
 finishes in **9.7–11.1 s** on its own thread. The forest is published after the
-terrain is already interactive; when the trees miss the first table build the
-renderer publishes a terrain-only 464,502-node revision and follows it with the
-full 683,522-node revision. The bake uses the default pitch-row quality tier
+terrain is already interactive. The first table build waits up to 3 s for that
+publish, so the common case is one full 683,522-node revision; if the grace
+expires, the renderer publishes a terrain-only 464,502-node revision and
+follows it with the full revision. The table is uploaded before grass: the
+404k-sample walk runs on a detached stage-2 worker and swaps the bucket set
+about 2 s later. The bake uses the default pitch-row quality tier
 described below; `VULKAN_BAKE_FULL_QUALITY=1` forces every row to full
 resolution for an A/B. The four-view-worker default can be overridden with the
 `VULKAN_BAKE_VIEW_WORKERS` diagnostic; the bake logs the active tier and worker
