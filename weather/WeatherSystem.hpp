@@ -1,17 +1,22 @@
 #pragma once
 
-#include "WeatherTypes.hpp"
+#include <array>
+#include <functional>
+#include <vector>
+
+#include <glm/glm.hpp>
 
 #include "../math/Light.hpp"
 #include "../types/WaterSettings.hpp"
 #include "AtmosphereSettings.hpp"
 #include "CloudSettings.hpp"
 #include "SkySettings.hpp"
+#include "SnowSettings.hpp"
+#include "WeatherPreset.hpp"
+#include "WeatherSeason.hpp"
+#include "WeatherState.hpp"
+#include "WeatherTimeOfDay.hpp"
 #include "WindSettings.hpp"
-
-#include <array>
-#include <functional>
-#include <vector>
 
 namespace weather {
 

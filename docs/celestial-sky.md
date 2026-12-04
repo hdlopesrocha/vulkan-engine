@@ -77,9 +77,10 @@ the normal/surface maps are regenerated from the LOLA elevation with
 
 ## Settings and headless overrides
 
-`weather/SkySettings.hpp` exposes the supported knobs (Sky widget). The
-celestial values live in the nested `StarSettings stars` block and the
-`MoonSettings moon` block:
+The sky authoring block lives in `weather/SkySettings.hpp`; the celestial values
+are the nested `StarSettings stars` block (`weather/StarSettings.hpp`) and the
+`MoonSettings moon` block (`weather/MoonSettings.hpp`), with the night dome in
+`weather/NightSettings.hpp` (Night widget).
 
 | Field | Default | Meaning |
 |-------|---------|---------|

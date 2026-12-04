@@ -2,14 +2,7 @@
 
 #include <glm/glm.hpp>
 
-// Atmospheric fog / scattering / volumetric quality tier. Mirrored as the
-// SkyUniform.atmosphereQuality uint (0/1/2) so the shaders can scale their
-// sampling budget without a second uniform.
-enum class AtmosphereQuality {
-    Low = 0,    // analytic fog only: single cloud transmittance sample, no march
-    Medium = 1, // 2-tap cloud-shadow quadrature through the fog
-    High = 2    // 4-tap quadrature, full-tier cloud shadows, no LOD
-};
+#include "AtmosphereQuality.hpp"
 
 // Plain-old-data settings for atmospheric depth fog, exponential height fog,
 // aerial perspective, Rayleigh/Mie scattering and the volumetric (cloud

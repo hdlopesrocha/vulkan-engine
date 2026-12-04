@@ -7,32 +7,17 @@
 #include "SnowSettings.hpp"
 #include "StarSettings.hpp"
 
-// Weather, season and time-of-day authoring model.
+// GPU-independent look captured/blended by WeatherSystem.
 //
-// `State` is the GPU-independent set of atmosphere parameters a weather look
-// drives. Day-sky values are flat; the celestial and snow groups reuse the
-// authored POD blocks (`NightSettings`, `StarSettings`, `MoonSettings`,
-// `SnowSettings`). WeatherSystem captures the live values into a State, blends
-// two States and writes the result back, so a transition never depends on the
-// UI-facing settings layout.
+// `State` is the set of atmosphere parameters a weather look drives. Day-sky
+// values are flat; the celestial and snow groups reuse the authored POD blocks
+// so capture/write stays one plain copy per group. WeatherSystem captures the
+// live values into a State, blends two States and writes the result back, so a
+// transition never depends on the UI-facing settings layout.
 namespace weather {
 
-enum class Season { Spring = 0, Summer, Autumn, Winter, Count };
-enum class Preset { Clear = 0, PartlyCloudy, Overcast, Rain, Storm, Fog, Snow, Count };
-enum class TimeOfDay { Dawn = 0, Morning, Noon, Afternoon, Sunset, Night, Count };
-
-inline constexpr const char* kSeasonNames[] = {"Spring", "Summer", "Autumn", "Winter"};
-inline constexpr const char* kPresetNames[] = {
-    "Clear", "Partly Cloudy", "Overcast", "Rain", "Storm", "Fog", "Snow"};
-inline constexpr const char* kTimeOfDayNames[] = {
-    "Dawn", "Morning", "Noon", "Afternoon", "Sunset", "Night"};
-
-inline constexpr int kSeasonCount = static_cast<int>(Season::Count);
-inline constexpr int kPresetCount = static_cast<int>(Preset::Count);
-inline constexpr int kTimeOfDayCount = static_cast<int>(TimeOfDay::Count);
-
-// Every value below is authored in the same units as the settings struct it
-// is written to. Colours are linear RGB in [0,1] unless noted; angles are
+// Every value is authored in the same units as the settings struct it is
+// written to. Colours are linear RGB in [0,1] unless noted; angles are
 // degrees, with `sunElevationDeg` measured ABOVE the horizon (0 = horizon,
 // +90 = zenith, negative = below the horizon).
 struct State {

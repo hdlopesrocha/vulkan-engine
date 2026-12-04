@@ -6,11 +6,14 @@ anything itself: it writes the `Light`, `SkySettings`, `CloudSettings`,
 `AtmosphereSettings`, per-layer `WaterSettings`, the shared `WindSettings`
 block and the live `SnowSettings` block that the existing renderers consume.
 This keeps the weather path validation-identical to the hand-authored path.
-All of those settings structs are declared in `weather/`
+All of those settings structs are declared in `weather/`, one type per header
 (`SkySettings.hpp` with its `night`/`stars`/`moon` blocks from
 `NightSettings.hpp`, `StarSettings.hpp` and `MoonSettings.hpp`,
-`CloudSettings.hpp`, `AtmosphereSettings.hpp`, `WindSettings.hpp`,
-`SnowSettings.hpp`).
+`CloudSettings.hpp`, `AtmosphereSettings.hpp` plus `AtmosphereQuality.hpp`,
+`WindSettings.hpp`, `SnowSettings.hpp`). The season/preset/time-of-day types and
+their profiles live in `WeatherSeason.hpp`, `WeatherPreset.hpp` and
+`WeatherTimeOfDay.hpp`; `WeatherState.hpp` holds the `State` POD. See
+[`coding-rules.md`](coding-rules.md) for the project-wide file split rule.
 
 ## Look = season × time of day × weather
 
@@ -24,7 +27,7 @@ The default selection (Summer / Partly Cloudy / Afternoon) reproduces the
 engine's original values exactly, so a scene does not change until the user
 picks something else. The editable season palettes live in
 `WeatherSystem::seasonState()`; built-in values are in
-`WeatherSystem::builtInSeason()` and `resetSeason()` restores them.
+`builtInSeasonState()` (`WeatherSeason.cpp`) and `resetSeason()` restores them.
 
 ## Transitions
 
@@ -39,9 +42,10 @@ blocks every frame, and the moon phase advances continuously.
 `State` is a GPU-independent POD; the day-sky values are flat, while `night`,
 `stars` and `moon` reuse the authored blocks and `snow` keeps its
 `SnowSettings`. `capture()` samples the live values, `lerpState()` blends two
-states (with `lerpNight`/`lerpStars`/`lerpMoon` for the celestial groups) and
-`write()` pushes the result back. Water is global but multi-layer: the system
-records each layer's authored look at configure time and applies
+states (with `lerpNight`/`lerpStars`/`lerpMoon` declared next to their blocks in
+`NightSettings.hpp`/`StarSettings.hpp`/`MoonSettings.hpp`) and `write()` pushes
+the result back. Water is global but multi-layer: the system records each
+layer's authored look at configure time and applies
 `waterTint`/`causticTint`/`waterReflectionScale` as multipliers, so
 demo/special layers keep their colour identity while the whole sea changes with
 the season. Every layer's GPU block is re-uploaded through the application-owned

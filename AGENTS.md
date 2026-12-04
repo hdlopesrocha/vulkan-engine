@@ -344,6 +344,40 @@ Avoid:
 
 ---
 
+## Code Organisation
+
+C++ types are organised one public type per header, with behaviour in a
+matching `.cpp`. The full rule set is in
+[`docs/coding-rules.md`](docs/coding-rules.md); `weather/` is the reference
+folder.
+
+- Every public `struct`, `class` and `enum class` owns its own `.hpp` named
+  after it. Constants, name tables and free functions that belong to that type
+  may live in the same header; a second unrelated public type may not.
+- Put non-trivial behaviour (constructors with logic, blending, capture/write,
+  parsing, profile tables, serialization) in the matching `.cpp`. A POD with
+  only default member initializers stays header-only.
+- Include what you use; forward declare where possible. No umbrella headers
+  that re-export a folder just for convenience. A temporary compatibility
+  umbrella is allowed only while consumers are migrated in the same change.
+- Keep translation units aligned with ownership: one type's behaviour in its
+  own `.cpp`, orchestrators only coordinate the types they own. Keep
+  implementation details in the `.cpp` anonymous namespace; declare a helper
+  in the header only when callers need it.
+- No mutable globals. Pass dependencies explicitly through constructor
+  parameters or a `Targets`-style aggregate; live editable instances are
+  members of their owner. Prefer RAII, `std::span`, `std::array`,
+  `std::vector`, `constexpr` and `enum class`.
+- Documentation follows the same split: each type change updates its folder
+  `README.md` (file map) and `API.md` (signatures), plus any design note that
+  names the path.
+
+Existing folders are migrated incrementally: when you touch a header that still
+defines several public types, split the type you are changing in the same
+change. New code follows the rule immediately.
+
+---
+
 ## Resource Lifetime
 
 Destroy resources in reverse order of creation.
@@ -404,6 +438,7 @@ When modifying Vulkan code:
 12. Commit through `MSG="scope: subject" make commit` (never bare `git commit`) so the commit subject is announced with the alert voice and the message is archived in `logs/<commit_hash>.log`; stage files with `git add` first. Prefix MSG as an environment variable — make expands `$` in `make MSG=...` arguments and would silently alter the message.
 13. Update documentation with the code: edit the affected folder `README.md` (the one whose files or behaviour changed), its `API.md` for any public signature/class/struct/enum/shader-interface change, any parent/sibling index that points to it, and the relevant `docs/` page. The root `README.md` only changes when the high-level feature list, build/run flow or documentation map changes. See "Documentation" above; documentation is part of the definition of done.
 14. Fan out to multiple subagents by default. Any task with two or more independent parts (codebase exploration, per-subsystem research, separate file edits, doc sweeps, review/verification passes) should be split across several subagents launched concurrently in the same message, not handled serially by one agent. Work serially only when the steps genuinely depend on each other or the task is one trivial edit. Give each child full context, keep file ownership disjoint so they cannot conflict, and review/integrate their results yourself before finishing.
+15. Follow the one-type-per-header rule in [`docs/coding-rules.md`](docs/coding-rules.md): one public struct/class/enum per `.hpp`, matching `.cpp` for non-trivial behaviour, include the owning header instead of an umbrella, explicit dependencies and no mutable globals. When you touch an un-split header, migrate the type you are changing in the same change; new code follows the rule immediately. `weather/` is the reference folder.
 
 ---
 

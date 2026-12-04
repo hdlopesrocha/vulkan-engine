@@ -10,3 +10,10 @@ struct NightSettings {
     glm::vec3 zenith{0.0f, 0.02f, 0.08f};
     float intensity = 1.0f; // how dark/strong the night colours are
 };
+
+namespace weather {
+
+// Component-wise blend used by WeatherSystem transitions.
+NightSettings lerpNight(const NightSettings& from, const NightSettings& to, float t);
+
+} // namespace weather

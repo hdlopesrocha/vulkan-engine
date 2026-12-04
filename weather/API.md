@@ -1,15 +1,18 @@
 # `weather/` API
 
 Season, weather and time-of-day model plus the system that applies/blends it
-into the live renderer settings.
+into the live renderer settings. Every type lives in its own header (the
+one-type-per-header rule in [`../docs/coding-rules.md`](../docs/coding-rules.md));
+include the owning header directly rather than an umbrella.
 
 ## Enums
 
-| Type | Values | Notes |
-|---|---|---|
-| `weather::Season` | `Spring = 0`, `Summer`, `Autumn`, `Winter`, `Count` | Base palette index. |
-| `weather::Preset` | `Clear = 0`, `PartlyCloudy`, `Overcast`, `Rain`, `Storm`, `Fog`, `Snow`, `Count` | Weather modifiers applied on top of the season. |
-| `weather::TimeOfDay` | `Dawn = 0`, `Morning`, `Noon`, `Afternoon`, `Sunset`, `Night`, `Count` | Sun position/tint profiles. |
+| Type | Header | Values | Notes |
+|---|---|---|---|
+| `weather::Season` | `WeatherSeason.hpp` | `Spring = 0`, `Summer`, `Autumn`, `Winter`, `Count` | Base palette index. `builtInSeasonState()` returns the authored look for a value. |
+| `weather::Preset` | `WeatherPreset.hpp` | `Clear = 0`, `PartlyCloudy`, `Overcast`, `Rain`, `Storm`, `Fog`, `Snow`, `Count` | Weather modifiers applied on top of the season by `applyPreset()`. |
+| `weather::TimeOfDay` | `WeatherTimeOfDay.hpp` | `Dawn = 0`, `Morning`, `Noon`, `Afternoon`, `Sunset`, `Night`, `Count` | Sun position/tint profiles applied by `applyTimeOfDay()`. |
+| `AtmosphereQuality` | `AtmosphereQuality.hpp` | `Low = 0`, `Medium = 1`, `High = 2` | Mirrored into `SkyUniform.atmosphereQuality`; included by `AtmosphereSettings.hpp`. |
 
 Name tables (UI labels, same order as the enums):
 
@@ -24,7 +27,7 @@ inline constexpr int kTimeOfDayCount; // 6
 
 ## Structs
 
-### `weather::State`
+### `weather::State` (`WeatherState.hpp`)
 
 Flat, GPU-independent look. Every field is copied into a settings block by
 `WeatherSystem::write()`; the defaults reproduce the engine's original
@@ -57,11 +60,10 @@ renderers and editor tabs by path (`weather/SkySettings.hpp`, ...):
 | Type | Header | Summary |
 |---|---|---|
 | `SkySettings` | `SkySettings.hpp` | Sky mode, day gradient, sun flare, plus the nested `NightSettings night`, `StarSettings stars` and `MoonSettings moon` blocks. |
-| `NightSettings` | `NightSettings.hpp` | Night gradient: `horizon`, `zenith` (`glm::vec3`), `intensity`. |
-| `StarSettings` | `StarSettings.hpp` | `intensity` (procedural field), `mapEnabled`, `mapIntensity`, `mapTiltDeg`, `mapYawDeg` (Milky Way photo). |
-| `MoonSettings` | `MoonSettings.hpp` | `enabled`, `azimuthDeg`, `elevationDeg`, `distanceKm`, `distanceVariationKm`, `autoOrbit`, `orbitPhaseDeg`, `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint`; `inline constexpr float kMoonRadiusKm = 1737.4f`. |
+| `NightSettings` | `NightSettings.hpp` | Night gradient: `horizon`, `zenith` (`glm::vec3`), `intensity`; `lerpNight()`. |
+| `StarSettings` | `StarSettings.hpp` | `intensity` (procedural field), `mapEnabled`, `mapIntensity`, `mapTiltDeg`, `mapYawDeg` (Milky Way photo); `lerpStars()`. |
+| `MoonSettings` | `MoonSettings.hpp` | `enabled`, `azimuthDeg`, `elevationDeg`, `distanceKm`, `distanceVariationKm`, `autoOrbit`, `orbitPhaseDeg`, `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint`; `inline constexpr float kMoonRadiusKm = 1737.4f`; `lerpMoon()`. |
 | `CloudSettings` | `CloudSettings.hpp` | Three altitude tiers (height/thickness/coverage/density/scale/wind speed multiplier), global wind response, time scale, detail/lighting terms, tint, exposure and step budgets. |
-| `AtmosphereQuality` | `AtmosphereSettings.hpp` | `Low = 0`, `Medium = 1`, `High = 2`; mirrored into `SkyUniform.atmosphereQuality`. |
 | `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms, cloud-shadow softness, quality tier and volumetric budget. Single authored source for `SkySphere::fillSkyUniform`. |
 | `WindSettings` | `WindSettings.hpp` | Shared ambient wind block; see below. |
 
@@ -112,14 +114,31 @@ struct Targets {
 ## Free functions
 
 ```cpp
-weather::State weather::lerpState(const State& from, const State& to, float t);
+weather::State weather::builtInSeasonState(Season value);
+
+float weather::applyTimeOfDay(TimeOfDay value, State& state); // air-temperature delta (C)
+
+void weather::applyPreset(Preset value, State& state, float airTemperatureDeltaC);
+
+weather::State  weather::lerpState(const State& from, const State& to, float t);
+NightSettings   weather::lerpNight(const NightSettings& from, const NightSettings& to, float t);
+StarSettings    weather::lerpStars(const StarSettings& from, const StarSettings& to, float t);
+MoonSettings    weather::lerpMoon(const MoonSettings& from, const MoonSettings& to, float t);
+weather::SnowSettings weather::lerpSnow(const SnowSettings& from, const SnowSettings& to, float t);
 ```
 
-Field-wise blend in `[0,1]`. The `night`, `stars` and `moon` groups go through
-their own helpers (`lerpNight`, `lerpStars`, `lerpMoon`, internal to
-`WeatherSystem.cpp`). Enum-like flags (`stars.mapEnabled`, `moon.enabled`,
-`moon.autoOrbit`, `snow.enabled`) switch at `t >= 0.5`; the snow amount fades
-continuously so the layer shrinks/expands instead of popping.
+`builtInSeasonState()` owns the authored per-season palettes. `applyTimeOfDay()`
+positions/tints the sun and adds the diurnal sky warmth/star visibility on top
+of the season palette, returning the air-temperature offset. `applyPreset()`
+applies the weather modifiers and folds that offset into the snow block.
+
+Every `lerp*` is a field-wise blend in `[0,1]`. The `night`, `stars` and `moon`
+groups go through their own helper; the moon azimuth and the State sun azimuth
+use the shared shortest-arc angle blend. Enum-like flags (`stars.mapEnabled`,
+`moon.enabled`, `moon.autoOrbit`, `snow.enabled`) switch at `t >= 0.5`; the snow
+amount fades continuously so the layer shrinks/expands instead of popping. The
+helpers live in the `.cpp` of the type they blend and are declared in its
+header; the one-line primitives they share are in `detail/WeatherLerp.hpp`.
 
 ## `WeatherSystem`
 
@@ -168,14 +187,14 @@ public:
 
 ### Behaviour
 
-- `configure()` copies the built-in palettes into the editable per-season
-  states and binds the targets. It does **not** write to the scene.
+- `configure()` copies the built-in palettes (`builtInSeasonState()`) into the
+  editable per-season states and binds the targets. It does **not** write to
+  the scene.
 - `apply()` captures the live target values into `from_`, computes `to_`, and
   blends with smoothstep over `transitionSeconds`; a value of 0 goes straight
   to `applyImmediately()`.
-- `update()` writes every driven field while a transition is active and then
-  stops; manual edits in the individual tabs are preserved afterwards. It also
-  advances the live moon orbital phase while enabled.
+- `computeTarget()` starts from the active season palette, calls
+  `applyTimeOfDay()` and then `applyPreset()`.
 - `update()` advances an active transition and, while enabled, the live moon
   orbital phase (real sidereal month scaled by `moon.orbitSpeed`). Snow is
   uploaded as the live `snowSettings()` block; `write()` copies `State::snow`

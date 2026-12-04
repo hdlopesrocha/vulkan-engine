@@ -13,3 +13,11 @@ struct StarSettings {
     float mapTiltDeg = 62.6f;     // rotation of the galactic plane (deg)
     float mapYawDeg = 0.0f;       // spin around the zenith (deg)
 };
+
+namespace weather {
+
+// Component-wise blend used by WeatherSystem transitions. `mapEnabled` is a
+// flag and switches at the halfway point.
+StarSettings lerpStars(const StarSettings& from, const StarSettings& to, float t);
+
+} // namespace weather

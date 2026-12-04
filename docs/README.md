@@ -9,6 +9,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `agent-api.md` | HTTP endpoints and WebSocket JSON commands for the agent control API, including frame capture, scene edits, camera, layers and brush. |
 | `blender_export.md` | Octree export to `.glb`/`.blend` and the Blender material setup that mirrors the solid renderer. |
 | `celestial-sky.md` | Real Milky Way photograph and physically lit moon in the sky renderer and reflection probe. |
+| `coding-rules.md` | Project-wide C++ organisation rules: one public type per header, matching `.cpp` for behaviour, include discipline, explicit dependencies, documentation and the incremental migration note (`weather/` is the reference folder). |
 | `weather.md` | Weather/season/time-of-day model: which settings a look drives, dynamic ground snow, moon distance/orbit, transition behaviour, sun/cloud colour and the Weather widget tabs. |
 | `ui-theme.md` | Futuristic/classic editor themes, palette, default selection and the runtime switch. |
 | `procedural_tree.md` | Space-colonization tree archetypes stamped into the scene octree as SDF geometry. |

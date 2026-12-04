@@ -31,3 +31,13 @@ struct MoonSettings {
     float earthshine = 0.02f;         // faint blue earth-shine on the dark side
     glm::vec3 tint = glm::vec3(1.0f); // surface albedo tint (neutral by default)
 };
+
+namespace weather {
+
+// Component-wise blend used by WeatherSystem transitions. The azimuth uses the
+// shared shortest-arc helper; flags switch at the halfway point. The live
+// orbital phase is blended for bookkeeping only: WeatherSystem::write()
+// restores the phase currently on SkySettings, so weather never resets it.
+MoonSettings lerpMoon(const MoonSettings& from, const MoonSettings& to, float t);
+
+} // namespace weather

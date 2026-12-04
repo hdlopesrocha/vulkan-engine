@@ -18,17 +18,39 @@ editor tabs under `widgets/weather/` bind to the same objects.
 
 | File | Purpose |
 |---|---|
-| `WeatherTypes.hpp` | `Season`, `Preset`, `TimeOfDay`, their display names, the `State` POD (day sky, nested `night`/`stars`/`moon` blocks, clouds, fog, water, wind, foliage, `snow`) and `lerpState()`. |
-| `SnowSettings.hpp` | Dynamic ground-snow block: temperature/lapse, melt/freeze, slope, organic noise, SDF height, colour and roughness; `lerpSnow()`. |
+| `WeatherSeason.hpp/.cpp` | `Season` enum, `kSeasonNames`/`kSeasonCount` and `builtInSeasonState()`, the built-in palette for each season. |
+| `WeatherPreset.hpp/.cpp` | `Preset` enum, `kPresetNames`/`kPresetCount` and `applyPreset()`, the cloud/fog/light/wind/snow modifiers applied on top of a season. |
+| `WeatherTimeOfDay.hpp/.cpp` | `TimeOfDay` enum, `kTimeOfDayNames`/`kTimeOfDayCount` and `applyTimeOfDay()`, the diurnal sun/sky/star/temperature profile. |
+| `WeatherState.hpp/.cpp` | The `State` POD (day sky, nested `night`/`stars`/`moon` blocks, clouds, fog, water, wind, foliage, `snow`) and `lerpState()`. |
+| `SnowSettings.hpp/.cpp` | Dynamic ground-snow block: temperature/lapse, melt/freeze, slope, organic noise, SDF height, colour and roughness; `lerpSnow()`. |
 | `SkySettings.hpp` | Sky dome authoring block: day gradient plus the nested `NightSettings night`, `StarSettings stars` and `MoonSettings moon` blocks. Read by the sky renderer and the Sky/Night/Stars/Moon tabs. |
-| `NightSettings.hpp` | Night gradient (horizon/zenith colour and intensity) the shader fades into as the sun sets. |
-| `StarSettings.hpp` | Procedural star intensity and the real Milky Way photo (enable, radiance, galactic tilt/yaw). |
-| `MoonSettings.hpp` | Moon enable, base position, physical distance/eccentricity, live orbit phase/rate/inclination, brightness, earthshine and tint; `kMoonRadiusKm`. |
+| `NightSettings.hpp/.cpp` | Night gradient (horizon/zenith colour and intensity) the shader fades into as the sun sets; `lerpNight()`. |
+| `StarSettings.hpp/.cpp` | Procedural star intensity and the real Milky Way photo (enable, radiance, galactic tilt/yaw); `lerpStars()`. |
+| `MoonSettings.hpp/.cpp` | Moon enable, base position, physical distance/eccentricity, live orbit phase/rate/inclination, brightness, earthshine and tint; `kMoonRadiusKm`, `lerpMoon()`. |
 | `CloudSettings.hpp` | Three altitude cloud tiers, global wind response, detail, tint and lighting. Read by the sky/cloud passes and the Clouds tab. |
+| `AtmosphereQuality.hpp` | `AtmosphereQuality` enum (`Low`/`Medium`/`High`) mirrored into `SkyUniform.atmosphereQuality`. |
 | `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier and volumetric step budget. Read by the sky UBO fill and the Atmosphere tab. |
 | `WindSettings.hpp` | Shared ambient wind block: fBm velocity field terms plus the per-blade sway detail. Owned here, instanced by `VegetationRenderer` and driven by weather. |
-| `WeatherSystem.hpp/.cpp` | Built-in season palettes, weather/time-of-day modifiers, transition blend, dynamic snow block and capture/write of the live settings. |
+| `WeatherSystem.hpp/.cpp` | Orchestrator: selection state, capture/write of the live settings, transitions, dynamic snow block and the moon orbit. |
+| `detail/WeatherLerp.hpp` | Internal, header-only scalar/vector/flag/shortest-arc primitives shared by the per-type blend helpers. Not part of the public API. |
 
+## File organisation
+
+`weather/` is the first folder migrated to the project's one-type-per-header
+rule ([`../docs/coding-rules.md`](../docs/coding-rules.md)):
+
+- Every public struct, class or enum owns one `.hpp`; non-trivial behaviour
+  (`lerp*`, `apply*`, the built-in palettes) lives in the matching `.cpp`.
+- Blend helpers sit next to the type they blend: `lerpNight` in
+  `NightSettings.hpp`, `lerpStars` in `StarSettings.hpp`, `lerpMoon` in
+  `MoonSettings.hpp`, `lerpSnow` in `SnowSettings.hpp` and `lerpState` in
+  `WeatherState.hpp`.
+- There is no umbrella re-export header. Include the owning header directly
+  (`SkySettings.hpp`, `CloudSettings.hpp`, ... or `WeatherSystem.hpp` when the
+  orchestrator is what you use). `WeatherSystem.hpp` is the composition point
+  for the live model, not a convenience re-export of unrelated types.
+- `detail/WeatherLerp.hpp` holds only stateless one-liners; any helper with
+  real behaviour belongs in the owning type's `.cpp`.
 
 ## Model
 
