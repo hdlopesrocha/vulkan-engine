@@ -4406,6 +4406,12 @@ public:
                     if (ImGui::MenuItem("Open World")) {
                         sceneManager_->requestGenerate(scene::kOpenWorldType, {});
                     }
+                    if (ImGui::MenuItem("Lisbon")) {
+                        sceneManager_->requestGenerate(scene::kLisbonType, {});
+                    }
+                    if (ImGui::MenuItem("Christ Redeemer (Lisbon)")) {
+                        sceneManager_->requestGenerate(scene::kChristRedeemerType, {});
+                    }
                     if (ImGui::MenuItem("Test Shape")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;
@@ -4424,6 +4430,10 @@ public:
                         sceneManager_->requestNewTab(scene::kMainType, {}, true);
                     if (ImGui::MenuItem("New Open World Tab"))
                         sceneManager_->requestNewTab(scene::kOpenWorldType, {}, true);
+                    if (ImGui::MenuItem("New Lisbon Tab"))
+                        sceneManager_->requestNewTab(scene::kLisbonType, {}, true);
+                    if (ImGui::MenuItem("New Christ Redeemer Tab"))
+                        sceneManager_->requestNewTab(scene::kChristRedeemerType, {}, true);
                     if (ImGui::MenuItem("New Test Shape Tab")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;
@@ -4590,6 +4600,10 @@ public:
                         sceneManager_->requestNewTab(scene::kMainType, {}, true);
                     if (ImGui::MenuItem("Open World"))
                         sceneManager_->requestNewTab(scene::kOpenWorldType, {}, true);
+                    if (ImGui::MenuItem("Lisbon"))
+                        sceneManager_->requestNewTab(scene::kLisbonType, {}, true);
+                    if (ImGui::MenuItem("Christ Redeemer (Lisbon)"))
+                        sceneManager_->requestNewTab(scene::kChristRedeemerType, {}, true);
                     if (ImGui::MenuItem("Test Shape")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;
