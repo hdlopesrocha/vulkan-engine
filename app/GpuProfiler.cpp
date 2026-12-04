@@ -22,6 +22,24 @@ void GpuProfiler::create(VulkanApp* app) {
     timestampPeriod_ = properties.limits.timestampPeriod;
     if (timestampPeriod_ <= 0.0f) return;
 
+    // Core vkCmdWriteTimestamp2 needs Vulkan 1.3; the engine enables the
+    // synchronization2 feature unconditionally at device creation, but query
+    // the supported feature rather than assuming it so an older device falls
+    // back to the legacy timestamp call.
+    VkPhysicalDeviceSynchronization2Features sync2Support{};
+    sync2Support.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES;
+    VkPhysicalDeviceFeatures2 features2{};
+    features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    features2.pNext = &sync2Support;
+    vkGetPhysicalDeviceFeatures2(app->getPhysicalDevice(), &features2);
+    sync2_ = properties.apiVersion >= VK_API_VERSION_1_3 &&
+             sync2Support.synchronization2 == VK_TRUE;
+    std::cout << "[GpuProfiler] timestamp stage: "
+              << (sync2_ ? "ALL_COMMANDS (synchronization2)"
+                         : "TOP/BOTTOM_OF_PIPE (legacy fallback)")
+              << std::endl;
+
     VkQueryPoolCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
     info.queryType = VK_QUERY_TYPE_TIMESTAMP;
@@ -67,11 +85,29 @@ void GpuProfiler::resetSlot(VkCommandBuffer cmd, uint32_t frame, uint32_t first,
 
 void GpuProfiler::markTop(VkCommandBuffer cmd, uint32_t frame, uint32_t slot) {
     if (!enabled_ || !hasPool(frame) || cmd == VK_NULL_HANDLE) return;
+    if (sync2_) {
+        // ALL_COMMANDS latches only after every previously submitted command
+        // has completed, so the start mark cannot fire while the previous
+        // frame's queue tail is still draining. A TOP_OF_PIPE start could,
+        // which is why octreeT used to move when an unrelated later draw was
+        // disabled.
+        vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                             pools_[frame], slot);
+        return;
+    }
     vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, pools_[frame], slot);
 }
 
 void GpuProfiler::markBottom(VkCommandBuffer cmd, uint32_t frame, uint32_t slot) {
     if (!enabled_ || !hasPool(frame) || cmd == VK_NULL_HANDLE) return;
+    if (sync2_) {
+        // The end mark uses the same full-completion stage, so the interval
+        // is the work between the two marks, not a top-of-pipe start that
+        // also owns the previous frame's tail.
+        vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                             pools_[frame], slot);
+        return;
+    }
     vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pools_[frame], slot);
 }
 
@@ -95,31 +131,46 @@ void GpuProfiler::readback(VulkanApp* app, uint32_t frame) {
         return r == VK_SUCCESS || r == VK_NOT_READY;
     };
 
-    // Group A: depth prepass + sky (slots 6-9).
-    QueryResult a[4] = {};
+    // Group A: sky (slots 8-9). Slots 6-7 are the retired depth-prepass
+    // interval and are never written, so they are not read.
+    QueryResult a[2] = {};
     const VkResult rA =
-        vkGetQueryPoolResults(app->getDevice(), pools_[frame], 6, 4, sizeof(a), a,
+        vkGetQueryPoolResults(app->getDevice(), pools_[frame], 8, 2, sizeof(a), a,
                               sizeof(a[0]),
                               VK_QUERY_RESULT_64_BIT |
                                   VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
     if (queryReady(rA)) {
-        if (a[0].availability) times_.depthPrepass = msDiff(a[1].value, a[0].value);
-        if (a[2].availability) times_.sky = msDiff(a[3].value, a[2].value);
+        if (a[0].availability && a[1].availability)
+            times_.sky = msDiff(a[1].value, a[0].value);
     }
 
-    // Group B: solid draw, vegetation, water, postprocess, imgui (slots 10-19).
-    QueryResult b[10] = {};
+    // Group B: solid draw + vegetation (slots 10-13). Slots 14-15 are the
+    // retired water interval and are never written, so they are not read.
+    QueryResult b[4] = {};
     const VkResult rB =
-        vkGetQueryPoolResults(app->getDevice(), pools_[frame], 10, 10, sizeof(b), b,
+        vkGetQueryPoolResults(app->getDevice(), pools_[frame], 10, 4, sizeof(b), b,
                               sizeof(b[0]),
                               VK_QUERY_RESULT_64_BIT |
                                   VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
     if (queryReady(rB)) {
-        if (b[0].availability) times_.solidDraw = msDiff(b[1].value, b[0].value);
-        if (b[2].availability) times_.vegetation = msDiff(b[3].value, b[2].value);
-        if (b[4].availability) times_.water = msDiff(b[5].value, b[4].value);
-        if (b[6].availability) times_.postProcess = msDiff(b[7].value, b[6].value);
-        if (b[8].availability) times_.imgui = msDiff(b[9].value, b[8].value);
+        if (b[0].availability && b[1].availability)
+            times_.solidDraw = msDiff(b[1].value, b[0].value);
+        if (b[2].availability && b[3].availability)
+            times_.vegetation = msDiff(b[3].value, b[2].value);
+    }
+
+    // Group C: postprocess + imgui (slots 16-19). Slots 20-21 are unused.
+    QueryResult c[4] = {};
+    const VkResult rC =
+        vkGetQueryPoolResults(app->getDevice(), pools_[frame], 16, 4, sizeof(c), c,
+                              sizeof(c[0]),
+                              VK_QUERY_RESULT_64_BIT |
+                                  VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+    if (queryReady(rC)) {
+        if (c[0].availability && c[1].availability)
+            times_.postProcess = msDiff(c[1].value, c[0].value);
+        if (c[2].availability && c[3].availability)
+            times_.imgui = msDiff(c[3].value, c[2].value);
     }
 
     // Group D: SDF engine (slots 22-23).
@@ -130,7 +181,8 @@ void GpuProfiler::readback(VulkanApp* app, uint32_t frame) {
                               VK_QUERY_RESULT_64_BIT |
                                   VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
     if (queryReady(rD)) {
-        if (d[0].availability) times_.sdf = msDiff(d[1].value, d[0].value);
+        if (d[0].availability && d[1].availability)
+            times_.sdf = msDiff(d[1].value, d[0].value);
     }
 
     // Octree split intervals: traversal (0/1) and shading (2/3). The sum is
@@ -143,9 +195,9 @@ void GpuProfiler::readback(VulkanApp* app, uint32_t frame) {
                               VK_QUERY_RESULT_64_BIT |
                                   VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
     if (queryReady(rO)) {
-        times_.octreeTraversal = o[0].availability
+        times_.octreeTraversal = (o[0].availability && o[1].availability)
             ? msDiff(o[1].value, o[0].value) : 0.0f;
-        times_.octreeShading = o[2].availability
+        times_.octreeShading = (o[2].availability && o[3].availability)
             ? msDiff(o[3].value, o[2].value) : 0.0f;
         times_.octreeMarch = times_.octreeTraversal + times_.octreeShading;
     }
@@ -155,14 +207,15 @@ void GpuProfiler::readback(VulkanApp* app, uint32_t frame) {
     if ((++printTick & 0x1F) == 0) {
         const float total = times_.gpuTotal();
         if (total > 40.0f) {
-            std::cout << "[gpu] total=" << total << " depth=" << times_.depthPrepass
-                      << " sky=" << times_.sky << " solid=" << times_.solidDraw
-                      << " veg=" << times_.vegetation << " water=" << times_.water
-                      << " sdf=" << times_.sdf
-                      << " octree=" << times_.octreeMarch
+            std::cout << "[gpu] total=" << total
+                      << " sky=" << times_.sky
+                      << " solid=" << times_.solidDraw
+                      << " veg=" << times_.vegetation
+                      << " post=" << times_.postProcess
+                      << " imgui=" << times_.imgui
                       << " octreeT=" << times_.octreeTraversal
                       << " octreeS=" << times_.octreeShading
-                      << " post=" << times_.postProcess << " imgui=" << times_.imgui
+                      << " sdf=" << times_.sdf
                       << " fps=" << times_.fps << std::endl;
         }
     }
@@ -178,14 +231,15 @@ void GpuProfiler::dumpStall(VulkanApp* app) {
         uint32_t start;
         uint32_t end;
     };
+    // Dead slots (6/7 depth, 14/15 water, 20/21 unused) are deliberately
+    // absent: their timestamps are never written, so naming them here would
+    // report every frame as "idle" for those passes.
     static constexpr Interval intervals[] = {
         {"octree-traversal", 0, 1},
         {"octree-shading", 2, 3},
-        {"depth", 6, 7},
         {"sky", 8, 9},
         {"solid", 10, 11},
         {"vegetation", 12, 13},
-        {"water", 14, 15},
         {"post", 16, 17},
         {"imgui", 18, 19},
         {"sdf", 22, 23},

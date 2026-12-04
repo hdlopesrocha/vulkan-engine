@@ -3655,14 +3655,14 @@ public:
                 CommandBufferState taskState;
                 this->sceneRenderer->setCmdState(&taskState);
 
-                // Reset the query slots owned by this command buffer (depth
-                // prepass, sky, solid draw) so the GPU profiling timestamps
-                // below start from a clean state. Slots 12-13 belong to the
-                // vegetation CB and 14-15/20-23 to the water/SDF CBs; the main
-                // CB resets 16-19.
-                // Slots 0/1: dedicated octree raymarch draw interval.
+                // Reset the query slots owned by this command buffer (sky and
+                // solid draw) so the GPU profiling timestamps below start from
+                // a clean state. Slots 0-3 belong to the octree split, 12-13
+                // to the vegetation CB, 16-19 to the main CB and 22-23 to the
+                // SDF CB; slots 6-7 (depth) and 14-15 (water) are retired and
+                // never written.
                 profiler_.resetSlot(solidCmd, frameIdx, 0, 4);
-                profiler_.resetSlot(solidCmd, frameIdx, 6, 6);
+                profiler_.resetSlot(solidCmd, frameIdx, 8, 4);
 
                 // ── Sky offscreen moved to its own queue (asyncSkyFuture) so the
                 //    equirectangular sky image is produced in parallel with the
@@ -3977,7 +3977,8 @@ public:
                 if (vegCmd == VK_NULL_HANDLE) return;
                 // Reset the query slots owned by this command buffer (12-13) so
                 // the vegetation GPU timestamps start clean. The solid CB owns
-                // 6-11, water 14-15/20-21, SDF 22-23 and the main CB 16-19.
+                // 8-11, SDF 22-23 and the main CB 16-19; slots 6-7 (depth) and
+                // 14-15 (water) are retired.
                 profiler_.resetSlot(vegCmd, frameIdx, 12, 2);
                 CommandBufferState taskState;
                 this->sceneRenderer->setCmdState(&taskState);
@@ -4156,7 +4157,8 @@ public:
                 if (sdfCmd == VK_NULL_HANDLE) return;
                 // Reset the query slots owned by this command buffer (22-23) so
                 // the SDF engine GPU timestamps start clean. The solid CB owns
-                // 6-11, vegetation 12-13, water 14-15/20-21 and the main CB 16-19.
+                // 8-11, vegetation 12-13 and the main CB 16-19; slots 6-7
+                // (depth) and 14-15 (water) are retired.
                 profiler_.resetSlot(sdfCmd, frameIdx, 22, 2);
                 CommandBufferState taskState;
                 this->sceneRenderer->setCmdState(&taskState);
@@ -4598,6 +4600,8 @@ public:
                 stats.profiling = profilingEnabled;
                 stats.sdfProfiling = &sdfProfilingEnabled_;
                 const app::GpuProfiler::Times& times = profiler_.times();
+                // depthPrepass/water are retained for this overlay only; the
+                // profiler no longer reads the retired depth/water queries.
                 stats.depthPrepass = times.depthPrepass;
                 stats.sky = times.sky;
                 stats.solidDraw = times.solidDraw;

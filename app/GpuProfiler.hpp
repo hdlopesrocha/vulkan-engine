@@ -17,6 +17,10 @@ public:
     static constexpr uint32_t kFramesInFlight = 3;
 
     struct Times {
+        // depthPrepass and water are retained for the stats overlay's GPU
+        // timing block, but the engine no longer records those intervals:
+        // there is no depth prepass and no raster water pass, so readback
+        // leaves both at 0. They are not part of GpuProfiler::gpuTotal().
         float depthPrepass = 0.0f;
         float sky = 0.0f;
         float solidDraw = 0.0f;
@@ -38,8 +42,8 @@ public:
         float fps = 0.0f;
 
         float gpuTotal() const {
-            return octreeTraversal + depthPrepass + sky + solidDraw + vegetation +
-                   water + sdf + postProcess + imgui;
+            return octreeTraversal + sky + solidDraw + vegetation + sdf +
+                   postProcess + imgui;
         }
     };
 
@@ -52,7 +56,9 @@ public:
     void setEnabled(bool enabled) { enabled_ = enabled; }
 
     // Command-buffer helpers. No-ops when profiling is disabled or the frame
-    // pool was not created.
+    // pool was not created. Both boundaries use ALL_COMMANDS on the
+    // Synchronization2 path so a start mark waits for prior work instead of
+    // absorbing the previous frame's queue tail.
     void resetSlot(VkCommandBuffer cmd, uint32_t frame, uint32_t first,
                    uint32_t count);
     void markTop(VkCommandBuffer cmd, uint32_t frame, uint32_t slot);
@@ -72,6 +78,9 @@ private:
     std::array<VkQueryPool, kFramesInFlight> pools_{};
     std::array<bool, kFramesInFlight> ready_{};
     float timestampPeriod_ = 0.0f;
+    // True when the device exposes core Vulkan 1.3 synchronization2 (the
+    // engine requests the feature; this guards the modern timestamp path).
+    bool sync2_ = false;
     bool enabled_ = true;
     Times times_;
 };
