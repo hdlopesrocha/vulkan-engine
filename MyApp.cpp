@@ -5772,14 +5772,14 @@ void MyApp::refreshTreeFoliageAssets() {
         mix(asset ? asset->revision : 0u);
         mix(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(asset.get())));
     }
+    // The builder snapshot hash closes the load-time race the dirty flag alone
+    // cannot see: the loader stamps its own FoliageSettings copy, and an edit
+    // that lands while content is loading leaves every worker vector stale.
+    const uint64_t currentSettingsHash = foliage::hashSettings(settings.foliage);
+    mix(currentSettingsHash);
     if (signature == foliageAssetSignature_ && !foliageSettingsDirty_) return;
     foliageAssetSignature_ = signature;
-    // A dirty flag means the editor changed a builder value after the loader
-    // snapshotted the settings, so every worker-built vector is stale and must
-    // be rebuilt from the retained tree. Otherwise the stamp workers already
-    // produced exactly the cards this function would build (same tree,
-    // transform order, family, seed and settings), so reuse them verbatim.
-    const bool rebuildCards = foliageSettingsDirty_;
+    const bool settingsDirty = foliageSettingsDirty_;
     foliageSettingsDirty_ = false;
 
     std::vector<foliage::FoliageInstance> instances;
@@ -5797,7 +5797,9 @@ void MyApp::refreshTreeFoliageAssets() {
         if (!layer) continue;
         const std::shared_ptr<const LayerFoliage> asset = layer->foliage();
         if (!asset || !asset->tree || asset->transforms.empty()) continue;
-        if (!rebuildCards && !asset->instances.empty()) {
+        const bool canReuse = !settingsDirty && !asset->instances.empty() &&
+                              asset->settingsHash == currentSettingsHash;
+        if (canReuse) {
             cardEstimate += asset->instances.size();
         } else {
             cardEstimate += asset->transforms.size() *
@@ -5815,8 +5817,11 @@ void MyApp::refreshTreeFoliageAssets() {
         if (!asset || !asset->tree || asset->transforms.empty()) continue;
         ++treeLayers;
         // TestSceneLoader supplies transforms without cards; that layer takes
-        // the rebuild path even when the settings are clean.
-        if (!rebuildCards && !asset->instances.empty()) {
+        // the rebuild path even when the settings are clean. The loader hash
+        // must also match the live builder settings.
+        const bool canReuse = !settingsDirty && !asset->instances.empty() &&
+                              asset->settingsHash == currentSettingsHash;
+        if (canReuse) {
             instances.insert(instances.end(), asset->instances.begin(),
                              asset->instances.end());
             ++reusedLayers;

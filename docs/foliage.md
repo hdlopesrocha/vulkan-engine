@@ -77,12 +77,13 @@ the impostor bake, the family and a seed. `Layer::foliage()` exposes it, and
 `SceneLoaderCallback::layerFoliage()` attaches it after the content build.
 The stamp workers also fill `LayerFoliage::instances` for the same transforms.
 `MyApp::refreshTreeFoliageAssets` publishes those vectors verbatim when the
-asset is current and the editor settings are clean (the normal content-ready
-path), and only walks the retained trees again when `foliageSettingsDirty_`
-says the loader's settings snapshot is stale or when an asset carries
-transforms without cards (the Test loader). The rebuild stays on the render
-thread but is now the editor-change path only. The flat vector is uploaded
-through `FoliageRenderer::setInstances()`.
+asset is current and the builder settings are clean (the normal content-ready
+path). It walks the retained trees again only when `foliageSettingsDirty_` says
+the editor changed a builder value, when the asset's `settingsHash`
+(`foliage::hashSettings()`) no longer matches the live settings (the load-time
+race), or when an asset carries transforms without cards (the Test loader).
+The rebuild stays on the render thread but is now the editor-change path only.
+The flat vector is uploaded through `FoliageRenderer::setInstances()`.
 
 ## Rendering
 

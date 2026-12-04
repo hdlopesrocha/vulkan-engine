@@ -32,5 +32,9 @@ struct LayerFoliage {
     foliage::TreeFamily family = foliage::TreeFamily::CorkOak;
     uint32_t seedBase = 0;
     std::vector<foliage::FoliageInstance> instances;
+    // foliage::hashSettings() of the loader's builder snapshot. MyApp reuses
+    // `instances` only when this matches the current settings and the asset is
+    // otherwise current; 0 marks a transform-only asset (TestSceneLoader).
+    uint64_t settingsHash = 0;
     uint64_t revision = 0;
 };

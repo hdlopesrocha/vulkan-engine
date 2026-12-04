@@ -342,6 +342,8 @@ public:
                         static_cast<foliage::TreeFamily>(unit.family);
                     foliageAsset->seedBase =
                         static_cast<uint32_t>(treeSettings.seed) * 2654435761u;
+                    foliageAsset->settingsHash =
+                        foliage::hashSettings(foliageSettings);
                     foliageAsset->revision =
                         static_cast<uint64_t>(treeSettings.seed) << 32 |
                         static_cast<uint64_t>(generation);

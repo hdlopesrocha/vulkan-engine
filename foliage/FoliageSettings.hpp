@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bit>
 #include <cstdint>
 
 #include <glm/glm.hpp>
@@ -39,5 +40,34 @@ struct FoliageSettings {
 
     bool operator==(const FoliageSettings&) const = default;
 };
+
+// FNV-1a over the builder-only fields (density, size, jitter, cards per
+// cluster, leaf override, seed, tint). Render-only knobs are excluded so
+// toggling wind/cull/alpha does not rebuild the card vector. LayerFoliage
+// stores the loader's hash; MyApp compares it before reusing the worker-built
+// instances, which closes the load-time settings race that the dirty flag
+// alone could not detect.
+inline std::uint64_t hashSettings(const FoliageSettings& settings) {
+    std::uint64_t hash = 1469598103934665603ull;
+    auto mix = [&hash](std::uint64_t value) {
+        hash ^= value;
+        hash *= 1099511628211ull;
+    };
+    auto mixFloat = [&mix](float value) {
+        mix(static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(value)));
+    };
+    mixFloat(settings.density);
+    mixFloat(settings.size);
+    mixFloat(settings.sizeJitter);
+    mix(static_cast<std::uint64_t>(
+        static_cast<std::uint32_t>(settings.cardsPerCluster)));
+    mix(static_cast<std::uint64_t>(
+        static_cast<std::uint32_t>(settings.leafTypeOverride)));
+    mix(settings.seed);
+    mixFloat(settings.tint.r);
+    mixFloat(settings.tint.g);
+    mixFloat(settings.tint.b);
+    return hash;
+}
 
 } // namespace foliage
