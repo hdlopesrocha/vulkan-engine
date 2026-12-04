@@ -39,17 +39,30 @@ constexpr uint64_t mipChainBytes(uint32_t width, uint32_t height) {
 // impostor survives the loader object (it is attached to the live Layer by
 // LocalScene::loadScene).
 //
+// Two atlases share the same view-cell layout:
+//   * `atlas`     — unlit linear albedo (RGB, premultiplied by coverage) and
+//                   straight coverage (A). The mip chain is premultiplied, so
+//                   minification and bilinear filtering cannot pull dark
+//                   fringes into the leaf cut-outs.
+//   * `normalAtlas` — octahedral tree-space shading normal (RG), foliage
+//                   coverage (B) and baked ambient occlusion (A), sampled at
+//                   level 0 only and re-lit by the live scene sun. It is half
+//                   the colour tile resolution because the canopy normal is
+//                   low-frequency and the atlas is never mipped.
+//
 // Layout: kAtlasColumns yaw views (30 degrees apart) by kAtlasRows pitch rows
 // (6, 22 and 42 degrees camera elevation), row-major, view 0 top-left.
 // `canonicalHeight`/`canonicalWidth` describe the asset in its normalized
 // generation space; an instance's `scale` is the uniform world-space
 // multiplier applied to those dimensions.
 //
-// Storage cost for the tree atlas (RGBA8, 12 x 3 cells of 256 px):
-//   base level    3072 x 768       = 9.0 MiB
-//   full 12-level mip chain        = 12.0 MiB
-// The Main scene bakes nine tree layers, i.e. 108 MiB of atlas data; the CPU
-// asset kept by the loader and the mirrored GPU image each hold that much.
+// Storage cost for one tree layer (RGBA8):
+//   colour base level 3072 x 768       = 9.0 MiB
+//   colour full 12-level mip chain     = 12.0 MiB
+//   shading atlas     1536 x 384       = 2.25 MiB
+// The Main scene bakes nine tree layers, i.e. ~108 MiB of colour data and
+// ~20 MiB of shading data; the CPU asset kept by the loader and the mirrored
+// GPU images each hold that much.
 struct LayerImpostor {
     static constexpr uint32_t kAtlasColumns = 12;
     static constexpr uint32_t kAtlasRows = 3;
@@ -57,6 +70,15 @@ struct LayerImpostor {
     static constexpr uint32_t kTileSize = 256;
     static constexpr uint32_t kAtlasWidth = kAtlasColumns * kTileSize;
     static constexpr uint32_t kAtlasHeight = kAtlasRows * kTileSize;
+
+    // Shading atlas: half-resolution cells in the same 12x3 layout.
+    static constexpr uint32_t kNormalTileSize = kTileSize / 2u;
+    static constexpr uint32_t kNormalAtlasWidth =
+        kAtlasColumns * kNormalTileSize;
+    static constexpr uint32_t kNormalAtlasHeight =
+        kAtlasRows * kNormalTileSize;
+    static constexpr uint64_t kNormalAtlasBytes =
+        static_cast<uint64_t>(kNormalAtlasWidth) * kNormalAtlasHeight * 4u;
 
     // Camera elevation of each baked pitch row, in radians. The runtime shader
     // blends between the two nearest rows, so the renderer also pushes these
@@ -74,13 +96,17 @@ struct LayerImpostor {
     static constexpr uint64_t kMipChainBytes =
         layerimpostor_detail::mipChainBytes(kAtlasWidth, kAtlasHeight);
 
-    // RGBA8 straight alpha, kAtlasWidth * kAtlasHeight * 4 bytes. Empty when
-    // no impostor could be baked (the layer then renders only its real
-    // geometry).
+    // RGBA8 linear premultiplied albedo + coverage, kAtlasWidth *
+    // kAtlasHeight * 4 bytes. Empty when no impostor could be baked (the layer
+    // then renders only its real geometry).
     std::vector<uint8_t> atlas;
     // Mip levels 1..kMipLevels-1 (level 0 is `atlas`), tightly packed RGBA8.
     // Empty for a base-level-only asset; the renderer then uploads one level.
     std::vector<std::vector<uint8_t>> mips;
+    // RGBA8 octahedral tree-space normal (RG), leaf coverage (B) and baked AO
+    // (A). Empty for a legacy/base-only asset; the renderer then uploads a
+    // neutral shading atlas so the pipeline keeps working.
+    std::vector<uint8_t> normalAtlas;
     std::vector<LayerImpostorInstance> instances;
     float canonicalHeight = 1.0f;
     float canonicalWidth = 1.0f;
@@ -100,6 +126,11 @@ struct LayerImpostor {
     bool valid() const {
         return !atlas.empty() && atlas.size() ==
             static_cast<size_t>(kAtlasWidth) * kAtlasHeight * 4u;
+    }
+
+    bool validNormalAtlas() const {
+        return normalAtlas.size() ==
+            static_cast<size_t>(kNormalAtlasBytes);
     }
 
     // True when `mips` holds exactly the complete chain expected for the

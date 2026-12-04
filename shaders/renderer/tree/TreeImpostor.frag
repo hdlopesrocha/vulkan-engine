@@ -9,6 +9,7 @@ layout(location = 3) in vec2 inUV3;
 layout(location = 4) in vec4 inWeights;
 layout(location = 5) in vec3 inTint;
 layout(location = 6) in vec3 inWorldPos;
+layout(location = 7) flat in vec2 inYawCosSin;
 
 layout(location = 0) out vec4 outColor;
 
@@ -16,9 +17,14 @@ layout(std140, set = 0, binding = 0) uniform SolidParamsBlock {
     UniformObject ubo;
 };
 
+#include "../../includes/DebugModes.glsl"
 #include "../../includes/weather/Foliage.glsl"
 
+// Colour atlas: linear albedo premultiplied by coverage (RGB) + coverage (A).
 layout(set = 1, binding = 0) uniform sampler2D impostorAtlas;
+// Shading atlas (half resolution, sampled at LOD 0): RG = octahedral
+// tree-space normal, B = foliage mask, A = baked canopy AO.
+layout(set = 1, binding = 1) uniform sampler2D impostorShading;
 
 // The solid pass is single-sampled, so alpha-to-coverage is unavailable.
 // This ordered-dither threshold is the A2C approximation: coverage keeps the
@@ -33,35 +39,104 @@ float bayer4(ivec2 p) {
     return (kernel[(p.y & 3) * 4 + (p.x & 3)] + 0.5) / 16.0;
 }
 
+vec3 impostorSafeNormalize(vec3 value, vec3 fallback) {
+    float len2 = dot(value, value);
+    return len2 > 1e-12 ? value * inversesqrt(len2) : fallback;
+}
+
+vec3 octahedralDecode(vec2 encoded) {
+    vec2 e = encoded * 2.0 - 1.0;
+    vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+    if (n.z < 0.0) {
+        n.xy = (1.0 - abs(n.yx)) *
+               vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+    }
+    return normalize(n);
+}
+
 void main() {
     vec4 s0 = texture(impostorAtlas, inUV0);
     vec4 s1 = texture(impostorAtlas, inUV1);
     vec4 s2 = texture(impostorAtlas, inUV2);
     vec4 s3 = texture(impostorAtlas, inUV3);
 
-    // Cross-fade the four cells in premultiplied space so transparent texels
-    // of one view cannot darken the neighbouring view's colour.
-    float alpha = dot(vec4(s0.a, s1.a, s2.a, s3.a), inWeights);
-    vec3 rgb = (s0.rgb * s0.a * inWeights.x +
-                s1.rgb * s1.a * inWeights.y +
-                s2.rgb * s2.a * inWeights.z +
-                s3.rgb * s3.a * inWeights.w) / max(alpha, 1e-4);
+    // Premultiplied cross-fade: the atlas RGB is already coverage weighted,
+    // so transparent texels of one view cannot darken a neighbouring view.
+    vec4 accum = s0 * inWeights.x + s1 * inWeights.y +
+                 s2 * inWeights.z + s3 * inWeights.w;
+    float alpha = accum.a;
+    vec3 albedo = accum.rgb / max(alpha, 1e-4);
 
     // Soft coverage threshold with a screen-space dither. Opaque cutout: the
     // surviving pixels still write depth like the SDF tree.
     float coverage = smoothstep(0.26, 0.58, alpha);
     if (coverage <= bayer4(ivec2(gl_FragCoord.xy))) discard;
 
-    vec3 color = rgb * inTint;
-    color = applyFoliageTint(color, 1.0);
+    // Per-view shading inputs. Explicit LOD 0: the normal atlas has no mips
+    // (mip averaging would cancel opposite-facing normals across view cells).
+    vec4 n0 = textureLod(impostorShading, inUV0, 0.0);
+    vec4 n1 = textureLod(impostorShading, inUV1, 0.0);
+    vec4 n2 = textureLod(impostorShading, inUV2, 0.0);
+    vec4 n3 = textureLod(impostorShading, inUV3, 0.0);
 
-    // Baked leaf cards already carry a view-independent sun/AO term. The
-    // runtime adds the live scene light on top, keeping the hand-off from the
-    // real SDF tree visually close when the sun or weather changes.
-    vec3 lightDir = normalize(-ubo.lightDirection);
-    float sun = clamp(dot(vec3(0.0, 1.0, 0.0), lightDir), 0.0, 1.0);
-    float horizon = clamp(dot(normalize(vec3(0.35, 0.90, 0.25)), lightDir), 0.0, 1.0);
-    float lighting = 0.78 + 0.22 * sun + 0.08 * horizon;
-    vec3 sunTint = mix(vec3(1.0), ubo.lightColor, 0.18);
-    outColor = vec4(color * lighting * sunTint, 1.0);
+    vec3 localN = impostorSafeNormalize(
+        octahedralDecode(n0.rg) * inWeights.x +
+            octahedralDecode(n1.rg) * inWeights.y +
+            octahedralDecode(n2.rg) * inWeights.z +
+            octahedralDecode(n3.rg) * inWeights.w,
+        vec3(0.0, 1.0, 0.0));
+    float foliageMask = dot(vec4(n0.b, n1.b, n2.b, n3.b), inWeights);
+    float ao = dot(vec4(n0.a, n1.a, n2.a, n3.a), inWeights);
+
+    // The atlas normal is in the tree's canonical frame. Rotate it into world
+    // space with the same R_y(yaw) the SDF stamp used (Transformation).
+    float cy = inYawCosSin.x;
+    float sy = inYawCosSin.y;
+    vec3 N = vec3(cy * localN.x + sy * localN.z,
+                  localN.y,
+                  -sy * localN.x + cy * localN.z);
+
+    // The billboard shows the visible half of the canopy; flip the captured
+    // normal to the viewer hemisphere like the two-sided leaf-card path.
+    vec3 V = normalize(ubo.viewPosition - inWorldPos);
+    if (dot(N, V) < 0.0) N = -N;
+
+    vec3 color = albedo * inTint;
+    color = applyFoliageTint(color, foliageMask);
+
+    if (ubo.debugMode == DEBUG_MODE_ALBEDO) {
+        outColor = vec4(color, 1.0);
+        return;
+    }
+    if (ubo.debugMode == DEBUG_MODE_SHADING_NORMAL) {
+        outColor = vec4(N * 0.5 + 0.5, 1.0);
+        return;
+    }
+
+    // Same sun/ambient/back-light/specular model as Foliage.frag so the
+    // impostor and the near leaf cards hand off without a brightness edge.
+    vec3 sunDirection = impostorSafeNormalize(
+        -ubo.lightDirection, vec3(0.0, 1.0, 0.0));
+    vec3 sunColor = ubo.lightColor;
+    if (dot(sunColor, sunColor) < 1e-6) sunColor = vec3(1.0);
+
+    float NdotL = max(dot(N, sunDirection), 0.0);
+    // Thin leaves transmit a little light; trunks do not.
+    float backLight = max(dot(-N, sunDirection), 0.0) * foliageMask;
+    float hemisphere = 0.5 + 0.5 * N.y;
+    vec3 leafAmbient = mix(vec3(0.18, 0.22, 0.26),
+                           vec3(0.48, 0.55, 0.62), hemisphere) * ao;
+    // Trunks keep the solid-surface ambient factor (0.4) so bark stays darker
+    // than the leaf canopy, matching the raymarched branches.
+    vec3 ambient = color * mix(vec3(0.40 * ao), leafAmbient, foliageMask);
+
+    float roughness = mix(0.90, 0.60, foliageMask);
+    vec3 halfDirection = impostorSafeNormalize(sunDirection + V, N);
+    float specular = pow(max(dot(N, halfDirection), 0.0),
+                         mix(64.0, 8.0, roughness)) *
+                     (1.0 - roughness) * 0.18 * ao;
+
+    vec3 lit = color * sunColor * (NdotL + backLight * 0.22) + ambient +
+               sunColor * specular;
+    outColor = vec4(lit, 1.0);
 }

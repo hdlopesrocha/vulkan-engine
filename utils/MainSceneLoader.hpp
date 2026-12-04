@@ -298,7 +298,7 @@ public:
                 if (unit.spots.empty() || unit.tree == nullptr) continue;
                 bakeWorkers.emplace_back(
                     [this, &unit, treeLeafSize, treeNodeCap, treeClusterCap,
-                     treeFoliageSize]() {
+                     treeFoliageSize, foliageSettings]() {
                     const auto familyId = static_cast<treebiome::Family>(unit.family);
                     const size_t generation = unit.generation;
 
@@ -324,7 +324,11 @@ public:
                         *treeHandler, unit.spots, worldHeight,
                         static_cast<uint32_t>(treeSettings.seed) *
                             2654435761u,
-                        treebiome::trunkBarkColor(familyId));
+                        treebiome::trunkBarkColor(familyId),
+                        foliageSettings.tint *
+                            foliage::defaultFamilyTint(
+                                static_cast<foliage::TreeFamily>(unit.family)),
+                        familyId);
                     if (!treeImpostors_[assetIndex]) {
                         unit.log = "\t\t" +
                             std::string(treebiome::layerName(familyId, generation)) +

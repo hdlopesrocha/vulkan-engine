@@ -142,7 +142,8 @@ seasonal foliage tint, uploaded in the scene UBO:
   luminance so the grass/leaf detail survives the hue change.
 - Grass blades and impostors always receive it; solid surfaces use the blended
   `MaterialKind::Foliage` weight (the two grass biome layers and their seam);
-  tree impostors apply it to the captured atlas tint. Tree trunks and rocks are
+  tree impostors apply it only to their captured leaf mask, so billboard bark
+  keeps its authored colour like the SDF trunks. Tree trunks and rocks are
   untouched.
 - The Summer palette uses strength 0, so the default look is unchanged. Spring
   is a subtle fresh green, Autumn a strong amber, Winter a muted brown-grey.

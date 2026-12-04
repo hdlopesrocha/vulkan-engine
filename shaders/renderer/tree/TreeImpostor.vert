@@ -24,6 +24,9 @@ layout(location = 3) out vec2 outUV3;
 layout(location = 4) out vec4 outWeights;
 layout(location = 5) out vec3 outTint;
 layout(location = 6) out vec3 outWorldPos;
+// cos/sin of the instance yaw: the fragment rotates the captured tree-space
+// normal into world space with the same transform that stamped the SDF tree.
+layout(location = 7) flat out vec2 outYawCosSin;
 
 layout(std140, set = 0, binding = 0) uniform SolidParamsBlock {
     UniformObject ubo;
@@ -51,6 +54,7 @@ void main() {
         outWeights = vec4(0.0);
         outTint = vec3(0.0);
         outWorldPos = ground;
+        outYawCosSin = vec2(1.0, 0.0);
         gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
         return;
     }
@@ -82,9 +86,12 @@ void main() {
     finalPos += windDir * (amplitude * sway);
     finalPos += right * (amplitude * 0.35 * sin(phase * 1.7 + 2.2));
 
-    // Relative camera yaw selects and cross-fades two atlas columns.
+    // Relative camera yaw selects and cross-fades two atlas columns. The
+    // tree's stamp rotation is R_y(yaw) (Transformation::getRotation), which
+    // maps a local camera azimuth theta to world theta - yaw; the runtime
+    // therefore needs local = world + yaw to show the same side of the tree.
     float cameraYaw = atan(toCamera.z, toCamera.x);
-    float rel = cameraYaw - inYawAspect.x;
+    float rel = cameraYaw + inYawAspect.x;
     float turns = rel * 0.15915494309; // 1 / (2*pi)
     turns = turns - floor(turns + 0.5); // nearest signed turn, [-0.5, 0.5]
     int columns = int(params.y);
@@ -125,5 +132,6 @@ void main() {
                       columnFrac * rowFrac);
     outTint = inTint.rgb;
     outWorldPos = finalPos;
+    outYawCosSin = vec2(cos(inYawAspect.x), sin(inYawAspect.x));
     gl_Position = ubo.viewProjection * vec4(finalPos, 1.0);
 }

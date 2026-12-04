@@ -34,8 +34,8 @@ static_assert(sizeof(PushConstants) == 48, "Tree impostor push constants");
 // Level `i` starts at the sum of all previous tightly packed levels in the
 // staging buffer.
 void copyBufferToImageMips(VulkanApp* app, VkBuffer buffer, VkImage image,
-                           uint32_t mipLevels) {
-    const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
+                           VkFormat format, uint32_t mipLevels,
+                           uint32_t baseWidth, uint32_t baseHeight) {
     app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
         // One transition covers every level: the whole image is written by
         // the following copies and read by the sampler afterwards.
@@ -44,8 +44,8 @@ void copyBufferToImageMips(VulkanApp* app, VkBuffer buffer, VkImage image,
             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, mipLevels, 0, 1);
         VkDeviceSize offset = 0;
         for (uint32_t level = 0; level < mipLevels; ++level) {
-            const uint32_t width = LayerImpostor::mipWidth(level);
-            const uint32_t height = LayerImpostor::mipHeight(level);
+            const uint32_t width = std::max(1u, baseWidth >> level);
+            const uint32_t height = std::max(1u, baseHeight >> level);
             VkBufferImageCopy region{};
             region.bufferOffset = offset;
             region.bufferRowLength = 0;
@@ -71,7 +71,7 @@ VkSampler createAtlasSampler(VulkanApp* app, uint32_t mipLevels) {
     info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     info.magFilter = VK_FILTER_LINEAR;
     info.minFilter = VK_FILTER_LINEAR;
-    // Trilinear minification over the alpha-weighted CPU chain: distant
+    // Trilinear minification over the premultiplied CPU chain: distant
     // impostors fade between levels instead of aliasing on leaf cut-outs.
     info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -129,14 +129,18 @@ bool TreeImpostorRenderer::ensurePipeline(VulkanApp* app) {
     VkDevice device = app->getDevice();
 
     {
-        VkDescriptorSetLayoutBinding binding{};
-        binding.binding = 0;
-        binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        binding.descriptorCount = 1;
-        binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        VkDescriptorSetLayoutBinding bindings[2]{};
+        bindings[0].binding = 0;
+        bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[0].descriptorCount = 1;
+        bindings[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        bindings[1].binding = 1;
+        bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[1].descriptorCount = 1;
+        bindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         DescriptorAllocator alloc{device, app};
         descSetLayout_ = alloc.createLayout(
-            &binding, 1, 0, nullptr,
+            bindings, 2, 0, nullptr,
             "TreeImpostorRenderer: descriptor set layout");
     }
 
@@ -256,10 +260,10 @@ bool TreeImpostorRenderer::ensureAsset(
                 gpu.size() * sizeof(GPUInstance));
     asset.instanceCount = static_cast<uint32_t>(gpu.size());
 
-    // Upload the atlas. The staging buffer is intentionally synchronous: this
-    // runs once per content build, not in the frame loop, and the asset must be
-    // sampleable before the first frame that can draw it. A legacy base-only
-    // asset still works; it just gets a single mip level.
+    // Upload the colour atlas. The staging buffer is intentionally synchronous:
+    // this runs once per content build, not in the frame loop, and the asset
+    // must be sampleable before the first frame that can draw it. A legacy
+    // base-only asset still works; it just gets a single mip level.
     asset.mipLevels = cpu.hasMipChain() ? LayerImpostor::kMipLevels : 1u;
     VkDeviceSize uploadBytes = cpu.atlas.size();
     for (uint32_t level = 1; level < asset.mipLevels; ++level) {
@@ -291,7 +295,10 @@ bool TreeImpostorRenderer::ensureAsset(
                      asset.image, asset.allocation, asset.memory,
                      "TreeImpostorRenderer: atlas");
     if (asset.image != VK_NULL_HANDLE) {
-        copyBufferToImageMips(app, staging.buffer, asset.image, asset.mipLevels);
+        copyBufferToImageMips(app, staging.buffer, asset.image,
+                              VK_FORMAT_R8G8B8A8_UNORM, asset.mipLevels,
+                              LayerImpostor::kAtlasWidth,
+                              LayerImpostor::kAtlasHeight);
     }
     app->destroyBuffer(staging);
     if (asset.image == VK_NULL_HANDLE) return false;
@@ -309,11 +316,69 @@ bool TreeImpostorRenderer::ensureAsset(
     app->resources.addImageView(asset.view, "TreeImpostorRenderer: atlas view");
     asset.sampler = createAtlasSampler(app, asset.mipLevels);
 
+    // Shading atlas: octahedral normal, leaf mask and AO. It is sampled at
+    // level 0 only, so it gets a single mip. Legacy assets without one receive
+    // a neutral atlas (normal toward the viewer, full leaf weight, AO 1) so
+    // the shared pipeline keeps rendering.
+    std::vector<uint8_t> fallbackShading;
+    const uint8_t* shadingData = cpu.normalAtlas.data();
+    VkDeviceSize shadingBytes = cpu.normalAtlas.size();
+    if (!cpu.validNormalAtlas()) {
+        fallbackShading.resize(static_cast<size_t>(LayerImpostor::kNormalAtlasBytes));
+        for (size_t i = 0; i < fallbackShading.size(); i += 4u) {
+            fallbackShading[i + 0u] = 128u;
+            fallbackShading[i + 1u] = 128u;
+            fallbackShading[i + 2u] = 255u;
+            fallbackShading[i + 3u] = 255u;
+        }
+        shadingData = fallbackShading.data();
+        shadingBytes = static_cast<VkDeviceSize>(fallbackShading.size());
+    }
+    Buffer shadingStaging = app->createBuffer(
+        shadingBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (shadingStaging.buffer == VK_NULL_HANDLE || !shadingStaging.mappedData) {
+        if (shadingStaging.buffer != VK_NULL_HANDLE) app->destroyBuffer(shadingStaging);
+        return false;
+    }
+    std::memcpy(shadingStaging.mappedData, shadingData,
+                static_cast<size_t>(shadingBytes));
+    app->createImage(LayerImpostor::kNormalAtlasWidth,
+                     LayerImpostor::kNormalAtlasHeight,
+                     VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TILING_OPTIMAL, 1,
+                     VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                     asset.normalImage, asset.normalAllocation, asset.normalMemory,
+                     "TreeImpostorRenderer: shading atlas");
+    if (asset.normalImage != VK_NULL_HANDLE) {
+        copyBufferToImageMips(app, shadingStaging.buffer, asset.normalImage,
+                              VK_FORMAT_R8G8B8A8_UNORM, 1,
+                              LayerImpostor::kNormalAtlasWidth,
+                              LayerImpostor::kNormalAtlasHeight);
+    }
+    app->destroyBuffer(shadingStaging);
+    if (asset.normalImage == VK_NULL_HANDLE) return false;
+
+    VkImageViewCreateInfo normalViewInfo{};
+    normalViewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    normalViewInfo.image = asset.normalImage;
+    normalViewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    normalViewInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
+    normalViewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    normalViewInfo.subresourceRange.levelCount = 1;
+    normalViewInfo.subresourceRange.layerCount = 1;
+    if (vkCreateImageView(app->getDevice(), &normalViewInfo, nullptr,
+                          &asset.normalView) != VK_SUCCESS) {
+        return false;
+    }
+    app->resources.addImageView(asset.normalView,
+                                "TreeImpostorRenderer: shading atlas view");
+
     VkDescriptorPoolSize poolSize{};
     poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    poolSize.descriptorCount = 1;
+    poolSize.descriptorCount = 2;
     DescriptorAllocator alloc{app->getDevice(), app};
-    asset.descPool = alloc.createPool(&poolSize, 1, 1, 0,
+    asset.descPool = alloc.createPool(&poolSize, 1, 2, 0,
                                       "TreeImpostorRenderer: descriptor pool");
     asset.descSet = alloc.allocateSet(asset.descPool, descSetLayout_,
                                       "TreeImpostorRenderer: descriptor set");
@@ -321,14 +386,22 @@ bool TreeImpostorRenderer::ensureAsset(
         .writeImage(asset.descSet, 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                     asset.sampler, asset.view,
                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+        .writeImage(asset.descSet, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                    asset.sampler, asset.normalView,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
         .flush();
     const double atlasMiB =
         static_cast<double>(uploadBytes) / (1024.0 * 1024.0);
+    const double shadingMiB =
+        static_cast<double>(shadingBytes) / (1024.0 * 1024.0);
     std::cout << "[TreeImpostorRenderer] layer " << asset.layer
               << ": " << asset.instanceCount << " instances, atlas "
               << LayerImpostor::kAtlasWidth << "x"
               << LayerImpostor::kAtlasHeight << " (" << asset.mipLevels
-              << " mips, " << atlasMiB << " MiB)\n";
+              << " mips, " << atlasMiB << " MiB) + shading "
+              << LayerImpostor::kNormalAtlasWidth << "x"
+              << LayerImpostor::kNormalAtlasHeight << " ("
+              << shadingMiB << " MiB)\n";
     return asset.descSet != VK_NULL_HANDLE;
 }
 
@@ -351,8 +424,16 @@ void TreeImpostorRenderer::destroyAsset(VulkanApp* app, Asset& asset) {
         app->resources.removeImageView(asset.view);
         vkDestroyImageView(device, asset.view, nullptr);
     }
+    if (asset.normalView != VK_NULL_HANDLE) {
+        app->resources.removeImageView(asset.normalView);
+        vkDestroyImageView(device, asset.normalView, nullptr);
+    }
     if (asset.image != VK_NULL_HANDLE) {
         app->destroyImageWithVma(asset.image, asset.allocation, asset.memory);
+    }
+    if (asset.normalImage != VK_NULL_HANDLE) {
+        app->destroyImageWithVma(asset.normalImage, asset.normalAllocation,
+                                 asset.normalMemory);
     }
     asset = Asset{};
 }

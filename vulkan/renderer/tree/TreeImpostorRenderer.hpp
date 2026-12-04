@@ -16,12 +16,13 @@
 
 // Renders Layer::impostor() billboards into the solid color/depth pass.
 //
-// Each layer's atlas (base level + full alpha-aware mip chain) is uploaded
-// once when the loader publishes it. The draw is a single instanced quad draw
-// per asset, so a far biome with hundreds of trees costs one indirect-free
-// draw and one sampled texture. The vertex shader culls every instance closer
-// than the shared impostor distance: inside that range the layer's real SDF
-// geometry is revealed by MyApp.
+// Each layer's CPU asset is uploaded once when the loader publishes it: a
+// premultiplied albedo atlas with its full mip chain and a half-resolution
+// shading atlas (tree-space normal, leaf mask, AO). The draw is a single
+// instanced quad draw per asset, so a far biome with hundreds of trees costs
+// one draw and two sampled textures. The vertex shader culls every instance
+// closer than the shared impostor distance: inside that range the layer's real
+// SDF geometry is revealed by MyApp.
 class TreeImpostorRenderer : public Renderer {
 public:
     using LayerNameResolver = std::function<std::string(Layer::Id)>;
@@ -80,10 +81,17 @@ private:
         Buffer instances;
         uint32_t instanceCount = 0;
         uint32_t mipLevels = 1;
+        // Colour atlas: linear premultiplied albedo + coverage.
         VkImage image = VK_NULL_HANDLE;
         VmaAllocation allocation = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
         VkImageView view = VK_NULL_HANDLE;
+        // Shading atlas: octahedral tree-space normal, leaf mask, AO.
+        VkImage normalImage = VK_NULL_HANDLE;
+        VmaAllocation normalAllocation = VK_NULL_HANDLE;
+        VkDeviceMemory normalMemory = VK_NULL_HANDLE;
+        VkImageView normalView = VK_NULL_HANDLE;
+        // Shared by both atlas images (explicit LOD 0 for the shading data).
         VkSampler sampler = VK_NULL_HANDLE;
         VkDescriptorPool descPool = VK_NULL_HANDLE;
         VkDescriptorSet descSet = VK_NULL_HANDLE;

@@ -230,12 +230,17 @@ void ImpostorWidget::renderTreeSection() {
     }
 
     ImGui::Text("Atlas %ux%u  |  %u yaw x %u pitch views  |  up to %u mips  |  "
-                "%.1f MiB/layer",
+                "%.1f + %.2f MiB/layer",
                 LayerImpostor::kAtlasWidth, LayerImpostor::kAtlasHeight,
                 LayerImpostor::kAtlasColumns, LayerImpostor::kAtlasRows,
                 LayerImpostor::kMipLevels,
                 static_cast<double>(LayerImpostor::kMipChainBytes) /
+                    (1024.0 * 1024.0),
+                static_cast<double>(LayerImpostor::kNormalAtlasBytes) /
                     (1024.0 * 1024.0));
+    ImGui::TextDisabled("Shading %ux%u: octahedral normal + leaf mask + AO.",
+                        LayerImpostor::kNormalAtlasWidth,
+                        LayerImpostor::kNormalAtlasHeight);
 
     // ── Wind (renderer-wide billboard sway) ────────────────────────────────
     {

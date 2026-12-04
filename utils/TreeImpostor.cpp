@@ -27,14 +27,9 @@ namespace {
 constexpr float kTwoPi = 6.28318530717958647692f;
 
 // Rasterized at the output resolution; the runtime dithers the cutout and the
-// alpha-weighted mip chain softens it at distance. Deterministic: only
+// premultiplied mip chain softens it at distance. Deterministic: only
 // hash-based placement is used.
 constexpr int kSupersample = 1;
-
-// Canonical (tree-local) light direction, pointing toward the light. Using a
-// fixed direction keeps the baked shading independent of the view; the
-// runtime shader still applies the scene sun/ambient on top.
-const glm::vec3 kLeafLight = glm::normalize(glm::vec3(0.35f, 1.0f, 0.22f));
 
 constexpr const char* kLeafColorPath =
     "textures/foliage/atlas/leaf_atlas_color.png";
@@ -59,6 +54,32 @@ float hash01(uint32_t x) {
 glm::vec3 safeNormalize(const glm::vec3& v, const glm::vec3& fallback) {
     const float len2 = glm::dot(v, v);
     return len2 > 1e-12f ? v * glm::inversesqrt(len2) : fallback;
+}
+
+// The source leaf atlas and the bark averages are authored in sRGB. Convert
+// them to linear once so the atlas stores linear albedo like the runtime leaf
+// cards sample from their sRGB array layers.
+float srgbToLinear(float c) {
+    return c <= 0.04045f ? c / 12.92f
+                         : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+glm::vec3 srgbToLinear(const glm::vec3& c) {
+    return glm::vec3(srgbToLinear(c.r), srgbToLinear(c.g), srgbToLinear(c.b));
+}
+
+// 8-bit sRGB -> linear lookup. The bake samples millions of leaf texels; the
+// LUT keeps the per-texel conversion to three indexed loads instead of pow().
+const std::array<float, 256>& srgbToLinearLut() {
+    static const std::array<float, 256> lut = [] {
+        std::array<float, 256> values{};
+        for (int i = 0; i < 256; ++i) {
+            values[static_cast<size_t>(i)] =
+                srgbToLinear(static_cast<float>(i) / 255.0f);
+        }
+        return values;
+    }();
+    return lut;
 }
 
 struct ViewBasis {
@@ -101,8 +122,9 @@ struct Projector {
 
 // ── Leaf atlas ──────────────────────────────────────────────────────────────
 // The colour atlas is 2048x1024 with 4x2 cells of 512 px; cells 0-5 are
-// populated. Normal/params are consumed at bake time (leaf-card lighting and
-// AO), so the runtime keeps a single RGBA atlas and an opaque cutout.
+// populated. The bake consumes the colour, tangent-space normal and params
+// maps: the cluster canopy supplies the macro normal, the leaf normal map adds
+// the leaf-scale orientation, and params supplies alpha/opacity and leaf AO.
 struct LeafAtlas {
     struct Cell {
         int x = 0;
@@ -226,9 +248,9 @@ void sampleBilinear(const std::vector<uint8_t>& image, int width, int height,
 }
 
 struct LeafSample {
-    glm::vec3 color{0.0f};
+    glm::vec3 color{0.0f}; // linear albedo
+    glm::vec3 normal{0.0f, 0.0f, 1.0f}; // tangent-space leaf normal
     float alpha = 0.0f;
-    glm::vec3 normal{0.0f, 0.0f, 1.0f};
     float ao = 1.0f;
 };
 
@@ -248,7 +270,12 @@ LeafSample sampleLeaf(const LeafAtlas& atlas, int cellIndex, float u, float v) {
 
     float rgba[4];
     sampleBilinear(atlas.color, atlas.width, atlas.height, px, py, rgba);
-    s.color = glm::vec3(rgba[0], rgba[1], rgba[2]);
+    const std::array<float, 256>& linear = srgbToLinearLut();
+    auto lutIndex = [](float value) {
+        return static_cast<size_t>(glm::clamp(value, 0.0f, 1.0f) * 255.0f + 0.5f);
+    };
+    s.color = glm::vec3(linear[lutIndex(rgba[0])], linear[lutIndex(rgba[1])],
+                        linear[lutIndex(rgba[2])]);
     s.alpha = rgba[3];
     if (!atlas.params.empty()) {
         sampleBilinear(atlas.params, atlas.width, atlas.height, px, py, rgba);
@@ -267,40 +294,73 @@ LeafSample sampleLeaf(const LeafAtlas& atlas, int cellIndex, float u, float v) {
     return s;
 }
 
-int baseLeafCell(tree::FoliageShape shape) {
-    switch (shape) {
-        case tree::FoliageShape::Needle:     return 4;
-        case tree::FoliageShape::Lanceolate: return 2;
-        default:                             return 0;
-    }
-}
-
-glm::vec3 foliageColor(const tree::FoliageParameters& f, float tint, uint32_t seed) {
-    const glm::vec3 rgb = glm::mix(f.primaryColor, f.secondaryColor,
-                                   glm::clamp(tint, 0.0f, 1.0f));
-    // The generated tree stores normalized colors; keep them readable against
-    // the terrain by lifting the very dark primary with a little ambient.
-    const float shade = 0.82f + 0.22f * hash01(seed);
-    return glm::clamp(rgb * shade + glm::vec3(0.02f), glm::vec3(0.0f),
-                      glm::vec3(1.0f));
+int baseLeafCell(treebiome::Family family) {
+    // The near leaf cards pick the atlas pair from the tree family
+    // (Cork 0/1, Eucalyptus 2/3, Pine 4/5); the impostor must use the same
+    // pair, not the foliage shape, because eucalyptus overrides its shape to
+    // Elliptic and would otherwise bake cork leaves.
+    return std::clamp(static_cast<int>(family), 0,
+                      static_cast<int>(treebiome::Family::Count) - 1) * 2;
 }
 
 // ── Cell rasterizers (operate at the configured supersample scale) ──────────
-void drawFoliageVolume(std::vector<uint8_t>& cell, std::vector<float>& depth,
-                       int tile, float cx, float cy, float cz,
-                       float rx, float ry, float rz, const ViewBasis& basis,
-                       const glm::vec3& color) {
-    if (rx < 0.5f) rx = 0.5f;
-    if (ry < 0.5f) ry = 0.5f;
+// Per-texel surface data captured by the bake. The raw cell holds linear albedo
+// and binary coverage (RGB + A); `downsampleColor` converts it to the
+// premultiplied form the atlas stores. The other buffers hold the
+// view-independent inputs the runtime needs to re-light the billboard with the
+// live sun.
+struct RasterCell {
+    int tile = 0;
+    std::vector<uint8_t> color;
+    std::vector<float> depth;
+    std::vector<glm::vec3> normal;
+    std::vector<float> ao;
+    std::vector<uint8_t> leaf;
+
+    void reset(int tileSize) {
+        tile = tileSize;
+        const size_t count = static_cast<size_t>(tile) * tile;
+        color.assign(count * 4u, 0u);
+        depth.assign(count, -std::numeric_limits<float>::max());
+        normal.assign(count, glm::vec3(0.0f, 1.0f, 0.0f));
+        ao.assign(count, 1.0f);
+        leaf.assign(count, 0u);
+    }
+};
+
+uint8_t quantizeByte(float value) {
+    return static_cast<uint8_t>(glm::clamp(value, 0.0f, 1.0f) * 255.0f + 0.5f);
+}
+
+// Depth-tested write shared by every primitive so colour, normal, AO and the
+// leaf mask always describe the same visible surface.
+void writeTexel(RasterCell& cell, size_t index, float z,
+                const glm::vec3& albedo, const glm::vec3& normal, float ao,
+                bool leaf) {
+    if (z <= cell.depth[index]) return;
+    cell.depth[index] = z;
+    cell.color[index * 4u + 0u] = quantizeByte(albedo.r);
+    cell.color[index * 4u + 1u] = quantizeByte(albedo.g);
+    cell.color[index * 4u + 2u] = quantizeByte(albedo.b);
+    cell.color[index * 4u + 3u] = 255u;
+    cell.normal[index] = safeNormalize(normal, glm::vec3(0.0f, 1.0f, 0.0f));
+    cell.ao[index] = glm::clamp(ao, 0.0f, 1.0f);
+    cell.leaf[index] = leaf ? 255u : 0u;
+}
+
+// Front face of an ellipsoid centred on the projection origin. Only used for
+// the tiny cap of a degenerate branch segment.
+void drawEllipsoidCap(RasterCell& cell, float cx, float cy, float cz,
+                      float rx, float ry, float rz, const ViewBasis& basis,
+                      const glm::vec3& color) {
+    if (rx < 0.4f) rx = 0.4f;
+    if (ry < 0.4f) ry = 0.4f;
     const int x0 = std::max(0, static_cast<int>(std::floor(cx - rx)));
-    const int x1 = std::min(tile - 1, static_cast<int>(std::ceil(cx + rx)));
+    const int x1 = std::min(cell.tile - 1, static_cast<int>(std::ceil(cx + rx)));
     const int y0 = std::max(0, static_cast<int>(std::floor(cy - ry)));
-    const int y1 = std::min(tile - 1, static_cast<int>(std::ceil(cy + ry)));
+    const int y1 = std::min(cell.tile - 1, static_cast<int>(std::ceil(cy + ry)));
     const float invRx = 1.0f / rx;
     const float invRy = 1.0f / ry;
-    const uint8_t r = static_cast<uint8_t>(glm::clamp(color.r, 0.0f, 1.0f) * 255.0f + 0.5f);
-    const uint8_t g = static_cast<uint8_t>(glm::clamp(color.g, 0.0f, 1.0f) * 255.0f + 0.5f);
-    const uint8_t b = static_cast<uint8_t>(glm::clamp(color.b, 0.0f, 1.0f) * 255.0f + 0.5f);
     for (int y = y0; y <= y1; ++y) {
         const float ny = (static_cast<float>(y) + 0.5f - cy) * invRy;
         for (int x = x0; x <= x1; ++x) {
@@ -308,32 +368,42 @@ void drawFoliageVolume(std::vector<uint8_t>& cell, std::vector<float>& depth,
             const float r2 = nx * nx + ny * ny;
             if (r2 > 1.0f) continue;
             const float nz = std::sqrt(std::max(0.0f, 1.0f - r2));
-            // Approximate the cluster as a sphere in canonical space. The
-            // normal is view-relative, but the light direction stays fixed in
-            // tree space, so the same 3D surface receives the same light from
-            // every baked column.
             const glm::vec3 normal = safeNormalize(
-                basis.right * nx + basis.up * ny + basis.dir * nz,
-                basis.dir);
-            const float diffuse = std::max(glm::dot(normal, kLeafLight), 0.0f);
-            const float shade = 0.52f + 0.48f * diffuse;
-            const size_t i = static_cast<size_t>(y) * tile + static_cast<size_t>(x);
-            const float z = cz + rz * nz;
-            if (z <= depth[i]) continue;
-            depth[i] = z;
-            cell[i * 4 + 0] = static_cast<uint8_t>(static_cast<float>(r) * shade);
-            cell[i * 4 + 1] = static_cast<uint8_t>(static_cast<float>(g) * shade);
-            cell[i * 4 + 2] = static_cast<uint8_t>(static_cast<float>(b) * shade);
-            cell[i * 4 + 3] = 255;
+                basis.right * nx + basis.up * ny + basis.dir * nz, basis.dir);
+            const size_t index = static_cast<size_t>(y) * cell.tile +
+                                 static_cast<size_t>(x);
+            writeTexel(cell, index, cz + rz * nz, color, normal, 1.0f, false);
         }
     }
 }
 
-void drawLeafCard(std::vector<uint8_t>& cell, std::vector<float>& depth,
-                  int tile, const Projector& project, const LeafAtlas& atlas,
-                  int leafCell, const glm::vec3& center,
+// Canopy normal at a screen pixel: the visible front of the projected cluster
+// ellipsoid. Unlike the card normal (deliberately turned toward the bake
+// camera so the thin cards never vanish), this is view-independent in tree
+// space, so the runtime can rotate it by the instance yaw and light it with
+// the live sun.
+struct CanopyFrame {
+    float cx = 0.0f;
+    float cy = 0.0f;
+    float invRx = 1.0f;
+    float invRy = 1.0f;
+    glm::vec3 right{1.0f, 0.0f, 0.0f};
+    glm::vec3 up{0.0f, 1.0f, 0.0f};
+    glm::vec3 dir{0.0f, 0.0f, 1.0f};
+
+    glm::vec3 normalAt(float x, float y) const {
+        const float nx = (x + 0.5f - cx) * invRx;
+        const float ny = -(y + 0.5f - cy) * invRy;
+        const float r2 = nx * nx + ny * ny;
+        const float nz = std::sqrt(std::max(0.0f, 1.0f - r2));
+        return safeNormalize(right * nx + up * ny + dir * nz, dir);
+    }
+};
+
+void drawLeafCard(RasterCell& cell, const Projector& project,
+                  const LeafAtlas& atlas, int leafCell, const glm::vec3& center,
                   const glm::vec3& axisU, const glm::vec3& axisV,
-                  const glm::vec3& cardNormal, const glm::vec3& baseColor) {
+                  const glm::vec3& tint, const CanopyFrame& canopy) {
     float p00x, p00y, p00z;
     float p10x, p10y, p10z;
     float p01x, p01y, p01z;
@@ -353,17 +423,16 @@ void drawLeafCard(std::vector<uint8_t>& cell, std::vector<float>& depth,
     const float minY = std::min({p00y, p10y, p01y, p11y});
     const float maxY = std::max({p00y, p10y, p01y, p11y});
     const int x0 = std::max(0, static_cast<int>(std::floor(minX)));
-    const int x1 = std::min(tile - 1, static_cast<int>(std::ceil(maxX)));
+    const int x1 = std::min(cell.tile - 1, static_cast<int>(std::ceil(maxX)));
     const int y0 = std::max(0, static_cast<int>(std::floor(minY)));
-    const int y1 = std::min(tile - 1, static_cast<int>(std::ceil(maxY)));
+    const int y1 = std::min(cell.tile - 1, static_cast<int>(std::ceil(maxY)));
     if (x1 < x0 || y1 < y0) return;
 
-    const glm::vec3 tangent = safeNormalize(axisU, glm::vec3(1.0f, 0.0f, 0.0f));
-    const glm::vec3 bitangent = safeNormalize(axisV, glm::vec3(0.0f, 1.0f, 0.0f));
-    const glm::vec3 normal = safeNormalize(cardNormal,
-                                           safeNormalize(glm::cross(tangent, bitangent),
-                                                        glm::vec3(0.0f, 1.0f, 0.0f)));
-    const float baseLuma = glm::dot(baseColor, glm::vec3(0.299f, 0.587f, 0.114f));
+    // Leaf-scale tangent frame. The canopy normal supplies the macro
+    // orientation; the card's own U/V axes keep the leaf normal map's detail
+    // view-independent (never built from the bake camera's basis).
+    const glm::vec3 cardU = safeNormalize(axisU, glm::vec3(1.0f, 0.0f, 0.0f));
+    const glm::vec3 cardV = safeNormalize(axisV, glm::vec3(0.0f, 1.0f, 0.0f));
 
     for (int y = y0; y <= y1; ++y) {
         for (int x = x0; x <= x1; ++x) {
@@ -377,59 +446,49 @@ void drawLeafCard(std::vector<uint8_t>& cell, std::vector<float>& depth,
             const LeafSample leaf = sampleLeaf(atlas, leafCell, u, v);
             if (leaf.alpha < 0.28f) continue;
 
-            const glm::vec3 sampleNormal = safeNormalize(
+            // Unlit albedo: the card-path tint already carries the family,
+            // settings and per-card shade, exactly like the near leaf cards.
+            const glm::vec3 albedo = glm::clamp(
+                leaf.color * tint, glm::vec3(0.0f), glm::vec3(1.0f));
+            const glm::vec3 canopyNormal = canopy.normalAt(
+                static_cast<float>(x), static_cast<float>(y));
+            glm::vec3 tangent = cardU - canopyNormal *
+                                         glm::dot(cardU, canopyNormal);
+            if (glm::dot(tangent, tangent) < 1e-5f) {
+                tangent = glm::cross(canopyNormal, cardV);
+            }
+            tangent = safeNormalize(tangent, glm::vec3(1.0f, 0.0f, 0.0f));
+            const glm::vec3 bitangent = safeNormalize(
+                glm::cross(canopyNormal, tangent), cardV);
+            const glm::vec3 normal = safeNormalize(
                 tangent * leaf.normal.x + bitangent * leaf.normal.y +
-                    normal * leaf.normal.z,
-                normal);
-            const float diffuse =
-                0.32f + 0.68f * std::abs(glm::dot(sampleNormal, kLeafLight));
-            const float luma = glm::dot(leaf.color, glm::vec3(0.299f, 0.587f, 0.114f));
-            const float maxChannel = std::max({leaf.color.r, leaf.color.g,
-                                               leaf.color.b, 0.05f});
-            const glm::vec3 chroma = leaf.color / maxChannel;
-            glm::vec3 color = glm::mix(baseColor,
-                                       chroma * (baseLuma * 1.8f + 0.02f), 0.42f);
-            color *= (0.95f + 0.75f * luma) *
-                     (0.65f + 0.35f * leaf.ao) * diffuse;
-
-            const size_t i = static_cast<size_t>(y) * tile + static_cast<size_t>(x);
+                    canopyNormal * leaf.normal.z,
+                canopyNormal);
+            const size_t index = static_cast<size_t>(y) * cell.tile +
+                                 static_cast<size_t>(x);
             const float z = p00z + u * (p10z - p00z) + v * (p01z - p00z);
-            if (z <= depth[i]) continue;
-            depth[i] = z;
-            cell[i * 4 + 0] = static_cast<uint8_t>(
-                glm::clamp(color.r, 0.0f, 1.0f) * 255.0f + 0.5f);
-            cell[i * 4 + 1] = static_cast<uint8_t>(
-                glm::clamp(color.g, 0.0f, 1.0f) * 255.0f + 0.5f);
-            cell[i * 4 + 2] = static_cast<uint8_t>(
-                glm::clamp(color.b, 0.0f, 1.0f) * 255.0f + 0.5f);
-            cell[i * 4 + 3] = 255;
+            writeTexel(cell, index, z, albedo, normal, leaf.ao, true);
         }
     }
 }
 
-void drawBranch(std::vector<uint8_t>& cell, std::vector<float>& depth, int tile,
-                const glm::vec2& a, const glm::vec2& b, float za, float zb,
-                float ra, float rb, const glm::vec3& color,
-                const ViewBasis& basis, float pxPerUnit) {
+void drawBranch(RasterCell& cell, const glm::vec2& a, const glm::vec2& b,
+                float za, float zb, float ra, float rb,
+                const glm::vec3& color, const ViewBasis& basis,
+                float pxPerUnit) {
     const glm::vec2 ab = b - a;
     const float len2 = glm::dot(ab, ab);
     const float maxR = std::max({ra, rb, 0.65f});
     if (len2 < 1e-6f) {
-        // A degenerate segment still gets a small lit cap.
-        drawFoliageVolume(cell, depth, tile, a.x, a.y, 0.5f * (za + zb),
-                          maxR, maxR, maxR * 0.3f, basis, color);
+        // A degenerate segment still gets a small cap.
+        drawEllipsoidCap(cell, a.x, a.y, 0.5f * (za + zb),
+                         maxR, maxR, maxR * 0.3f, basis, color);
         return;
     }
     const int x0 = std::max(0, static_cast<int>(std::floor(std::min(a.x, b.x) - maxR)));
-    const int x1 = std::min(tile - 1, static_cast<int>(std::ceil(std::max(a.x, b.x) + maxR)));
+    const int x1 = std::min(cell.tile - 1, static_cast<int>(std::ceil(std::max(a.x, b.x) + maxR)));
     const int y0 = std::max(0, static_cast<int>(std::floor(std::min(a.y, b.y) - maxR)));
-    const int y1 = std::min(tile - 1, static_cast<int>(std::ceil(std::max(a.y, b.y) + maxR)));
-    const glm::vec2 light2(glm::dot(kLeafLight, basis.right),
-                           glm::dot(kLeafLight, basis.up));
-    const float lightLen2 = glm::dot(light2, light2);
-    const glm::vec2 light2N = lightLen2 > 1e-6f
-        ? light2 * glm::inversesqrt(lightLen2)
-        : glm::vec2(0.0f, 1.0f);
+    const int y1 = std::min(cell.tile - 1, static_cast<int>(std::ceil(std::max(a.y, b.y) + maxR)));
     for (int y = y0; y <= y1; ++y) {
         for (int x = x0; x <= x1; ++x) {
             const glm::vec2 p(static_cast<float>(x) + 0.5f,
@@ -443,50 +502,52 @@ void drawBranch(std::vector<uint8_t>& cell, std::vector<float>& depth, int tile,
             const float r2 = r * r;
             if (d2 > r2) continue;
             const float lateral = std::sqrt(std::max(0.0f, r2 - d2)) / r;
+            // Cylinder normal in the (right, up, view) frame. Pixel +Y points
+            // down while basis.up points world up, so the vertical component
+            // is negated. The view component is the lateral distance from the
+            // centerline, which is what made the old screen-space shading dark
+            // on the sun-facing side.
             const glm::vec2 normal2 = delta * glm::inversesqrt(std::max(d2, 1e-6f));
-            const float diffuse = 0.62f + 0.38f *
-                std::max(glm::dot(normal2, light2N), 0.0f);
-            const float shade = diffuse * (0.80f + 0.20f * lateral);
-            const size_t i = static_cast<size_t>(y) * tile + static_cast<size_t>(x);
+            const float nz = std::sqrt(std::max(
+                0.0f, 1.0f - glm::dot(normal2, normal2)));
+            const glm::vec3 normal = basis.right * normal2.x -
+                                     basis.up * normal2.y + basis.dir * nz;
+            const float shade = 0.80f + 0.20f * lateral;
+            const size_t index = static_cast<size_t>(y) * cell.tile +
+                                 static_cast<size_t>(x);
             // Bias the cylinder slightly behind its centerline: leaves own
             // the visible surface, while bare branches outside a foliage
             // cluster still silhouette against the sky.
             const float z = glm::mix(za, zb, t) +
                             (lateral - 0.9f) * (r / std::max(pxPerUnit, 1e-4f));
-            if (z <= depth[i]) continue;
-            depth[i] = z;
-            cell[i * 4 + 0] = static_cast<uint8_t>(glm::clamp(color.r * shade, 0.0f, 1.0f) * 255.0f + 0.5f);
-            cell[i * 4 + 1] = static_cast<uint8_t>(glm::clamp(color.g * shade, 0.0f, 1.0f) * 255.0f + 0.5f);
-            cell[i * 4 + 2] = static_cast<uint8_t>(glm::clamp(color.b * shade, 0.0f, 1.0f) * 255.0f + 0.5f);
-            cell[i * 4 + 3] = 255;
+            writeTexel(cell, index, z, color * shade, normal, 1.0f, false);
         }
     }
 }
 
-// Darken pixels whose neighbourhood contains nearer geometry. Separable box
-// average of the covered depth pixels keeps this cheap and deterministic.
-void applyDepthAmbientOcclusion(std::vector<uint8_t>& cell,
-                                const std::vector<float>& depth, int tile) {
+// Multiply the baked AO channel by the depth-based self-occlusion of the
+// canopy. Separable box average of the covered depth pixels keeps this cheap
+// and deterministic.
+void applyDepthAmbientOcclusion(RasterCell& cell) {
     constexpr int kRadius = 2;
-    const int w = tile;
-    const int h = tile;
+    const int w = cell.tile;
+    const int h = cell.tile;
     std::vector<float> tmp(static_cast<size_t>(w) * h, 0.0f);
-    std::vector<float> blurred(static_cast<size_t>(w) * h, 0.0f);
     std::vector<uint16_t> count(static_cast<size_t>(w) * h, 0);
     std::vector<uint16_t> countTmp(static_cast<size_t>(w) * h, 0);
 
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
-            if (cell[i * 4 + 3] == 0) continue;
+            if (cell.color[i * 4 + 3] == 0) continue;
             float sum = 0.0f;
             int n = 0;
             for (int dx = -kRadius; dx <= kRadius; ++dx) {
                 const int sx = x + dx;
                 if (sx < 0 || sx >= w) continue;
                 const size_t si = static_cast<size_t>(y) * w + sx;
-                if (cell[si * 4 + 3] == 0) continue;
-                sum += depth[si];
+                if (cell.color[si * 4 + 3] == 0) continue;
+                sum += cell.depth[si];
                 ++n;
             }
             tmp[i] = sum;
@@ -496,7 +557,7 @@ void applyDepthAmbientOcclusion(std::vector<uint8_t>& cell,
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
             const size_t i = static_cast<size_t>(y) * w + x;
-            if (cell[i * 4 + 3] == 0) continue;
+            if (cell.color[i * 4 + 3] == 0) continue;
             float sum = 0.0f;
             int n = 0;
             for (int dy = -kRadius; dy <= kRadius; ++dy) {
@@ -509,49 +570,116 @@ void applyDepthAmbientOcclusion(std::vector<uint8_t>& cell,
             }
             if (n == 0) continue;
             const float average = sum / static_cast<float>(n);
-            const float occluded = std::max(0.0f, average - depth[i]);
+            const float occluded = std::max(0.0f, average - cell.depth[i]);
             const float ao = glm::clamp(1.0f - occluded * 0.9f, 0.52f, 1.0f);
-            cell[i * 4 + 0] = static_cast<uint8_t>(cell[i * 4 + 0] * ao);
-            cell[i * 4 + 1] = static_cast<uint8_t>(cell[i * 4 + 1] * ao);
-            cell[i * 4 + 2] = static_cast<uint8_t>(cell[i * 4 + 2] * ao);
+            cell.ao[i] *= ao;
         }
     }
 }
 
-// Box-filter the render cell. Averaging in premultiplied space keeps
-// transparent leaf edges from pulling dark fringes into the colour.
-void downsampleCell(const std::vector<uint8_t>& src, int srcTile,
-                    std::vector<uint8_t>& dst, int dstTile) {
-    const int n = kSupersample * kSupersample;
+// Box-filter the supersampled cell into the colour atlas tile. The output is
+// linear albedo premultiplied by coverage so the mip chain and the hardware
+// bilinear filter never pull the transparent background into leaf edges.
+void downsampleColor(const RasterCell& src, std::vector<uint8_t>& dst,
+                     int dstTile) {
+    dst.assign(static_cast<size_t>(dstTile) * dstTile * 4u, 0u);
     for (int y = 0; y < dstTile; ++y) {
+        // Area-average the exact source footprint so a future supersample
+        // factor other than one keeps every source texel.
+        const int y0 = y * src.tile / dstTile;
+        const int y1 = std::max(y0 + 1, (y + 1) * src.tile / dstTile);
         for (int x = 0; x < dstTile; ++x) {
-            uint32_t sumA = 0;
-            uint32_t sumR = 0, sumG = 0, sumB = 0;
-            for (int sy = 0; sy < kSupersample; ++sy) {
-                const int py = y * kSupersample + sy;
-                for (int sx = 0; sx < kSupersample; ++sx) {
-                    const int px = x * kSupersample + sx;
-                    const size_t i = (static_cast<size_t>(py) * srcTile + px) * 4u;
-                    const uint32_t a = src[i + 3u];
+            const int x0 = x * src.tile / dstTile;
+            const int x1 = std::max(x0 + 1, (x + 1) * src.tile / dstTile);
+            float sumA = 0.0f, sumR = 0.0f, sumG = 0.0f, sumB = 0.0f;
+            int n = 0;
+            for (int py = y0; py < y1; ++py) {
+                for (int px = x0; px < x1; ++px) {
+                    const size_t i = static_cast<size_t>(py) * src.tile + px;
+                    const float a = static_cast<float>(src.color[i * 4 + 3]) / 255.0f;
                     sumA += a;
-                    sumR += static_cast<uint32_t>(src[i + 0u]) * a;
-                    sumG += static_cast<uint32_t>(src[i + 1u]) * a;
-                    sumB += static_cast<uint32_t>(src[i + 2u]) * a;
+                    sumR += static_cast<float>(src.color[i * 4 + 0]) / 255.0f * a;
+                    sumG += static_cast<float>(src.color[i * 4 + 1]) / 255.0f * a;
+                    sumB += static_cast<float>(src.color[i * 4 + 2]) / 255.0f * a;
+                    ++n;
+                }
+            }
+            const float invN = n > 0 ? 1.0f / static_cast<float>(n) : 0.0f;
+            const size_t o = (static_cast<size_t>(y) * dstTile + x) * 4u;
+            dst[o + 3u] = quantizeByte(sumA * invN);
+            dst[o + 0u] = quantizeByte(sumR * invN);
+            dst[o + 1u] = quantizeByte(sumG * invN);
+            dst[o + 2u] = quantizeByte(sumB * invN);
+        }
+    }
+}
+
+// Octahedral normal encoding. Two channels hold a unit normal without the
+// seam or half-vector ambiguity of a polar map, leaving B for the foliage
+// mask and A for AO.
+glm::vec2 encodeOctahedral(const glm::vec3& normal) {
+    glm::vec3 v = safeNormalize(normal, glm::vec3(0.0f, 1.0f, 0.0f));
+    v /= std::abs(v.x) + std::abs(v.y) + std::abs(v.z);
+    glm::vec2 p(v.x, v.y);
+    if (v.z < 0.0f) {
+        const float x = p.x;
+        const float y = p.y;
+        p.x = (1.0f - std::abs(y)) * (x >= 0.0f ? 1.0f : -1.0f);
+        p.y = (1.0f - std::abs(x)) * (y >= 0.0f ? 1.0f : -1.0f);
+    }
+    return p * 0.5f + 0.5f;
+}
+
+// Downsample the view-independent shading inputs. Normals are coverage
+// weighted and renormalised before encoding; AO and the leaf mask are
+// coverage weighted averages. Empty texels get the view-facing (oct center)
+// normal, full leaf coverage and AO 1 so bilinear taps at a silhouette cannot
+// darken the neighbouring covered texel.
+void downsampleShading(const RasterCell& src, std::vector<uint8_t>& dst,
+                       int dstTile) {
+    dst.assign(static_cast<size_t>(dstTile) * dstTile * 4u, 0u);
+    for (int y = 0; y < dstTile; ++y) {
+        const int y0 = y * src.tile / dstTile;
+        const int y1 = std::max(y0 + 1, (y + 1) * src.tile / dstTile);
+        for (int x = 0; x < dstTile; ++x) {
+            const int x0 = x * src.tile / dstTile;
+            const int x1 = std::max(x0 + 1, (x + 1) * src.tile / dstTile);
+            glm::vec3 normalSum(0.0f);
+            float aoSum = 0.0f;
+            float maskSum = 0.0f;
+            float weight = 0.0f;
+            for (int py = y0; py < y1; ++py) {
+                for (int px = x0; px < x1; ++px) {
+                    const size_t i = static_cast<size_t>(py) * src.tile + px;
+                    const float a = static_cast<float>(src.color[i * 4 + 3]) / 255.0f;
+                    if (a <= 0.0f) continue;
+                    weight += a;
+                    normalSum += src.normal[i] * a;
+                    aoSum += src.ao[i] * a;
+                    maskSum += (src.leaf[i] != 0u ? 1.0f : 0.0f) * a;
                 }
             }
             const size_t o = (static_cast<size_t>(y) * dstTile + x) * 4u;
-            dst[o + 3u] = static_cast<uint8_t>((sumA + n / 2) / n);
-            if (sumA == 0) {
-                dst[o + 0u] = dst[o + 1u] = dst[o + 2u] = 0;
-            } else {
-                dst[o + 0u] = static_cast<uint8_t>((sumR + sumA / 2) / sumA);
-                dst[o + 1u] = static_cast<uint8_t>((sumG + sumA / 2) / sumA);
-                dst[o + 2u] = static_cast<uint8_t>((sumB + sumA / 2) / sumA);
+            if (weight <= 0.0f) {
+                dst[o + 0u] = 128u;
+                dst[o + 1u] = 128u;
+                dst[o + 2u] = 255u;
+                dst[o + 3u] = 255u;
+                continue;
             }
+            const float inv = 1.0f / weight;
+            const glm::vec2 oct = encodeOctahedral(normalSum);
+            dst[o + 0u] = quantizeByte(oct.x);
+            dst[o + 1u] = quantizeByte(oct.y);
+            dst[o + 2u] = quantizeByte(maskSum * inv);
+            dst[o + 3u] = quantizeByte(aoSum * inv);
         }
     }
 }
 
+// Box-filter a premultiplied mip level. RGB is already coverage weighted, so
+// every channel is averaged with the same weight; copying the old straight
+// alpha divisor here would darken every leaf cut-out edge.
 std::vector<uint8_t> downsampleMip(const std::vector<uint8_t>& src,
                                    uint32_t srcWidth, uint32_t srcHeight,
                                    uint32_t dstWidth, uint32_t dstHeight) {
@@ -569,23 +697,19 @@ std::vector<uint8_t> downsampleMip(const std::vector<uint8_t>& src,
             for (uint32_t py = y0; py < y1 && py < srcHeight; ++py) {
                 for (uint32_t px = x0; px < x1 && px < srcWidth; ++px) {
                     const size_t i = (static_cast<size_t>(py) * srcWidth + px) * 4u;
-                    const uint32_t a = src[i + 3u];
-                    sumA += a;
-                    sumR += static_cast<uint32_t>(src[i + 0u]) * a;
-                    sumG += static_cast<uint32_t>(src[i + 1u]) * a;
-                    sumB += static_cast<uint32_t>(src[i + 2u]) * a;
+                    sumA += src[i + 3u];
+                    sumR += src[i + 0u];
+                    sumG += src[i + 1u];
+                    sumB += src[i + 2u];
                     ++n;
                 }
             }
+            if (n == 0u) continue;
             const size_t o = (static_cast<size_t>(y) * dstWidth + x) * 4u;
             dst[o + 3u] = static_cast<uint8_t>((sumA + n / 2u) / n);
-            if (sumA == 0) {
-                dst[o + 0u] = dst[o + 1u] = dst[o + 2u] = 0;
-            } else {
-                dst[o + 0u] = static_cast<uint8_t>((sumR + sumA / 2u) / sumA);
-                dst[o + 1u] = static_cast<uint8_t>((sumG + sumA / 2u) / sumA);
-                dst[o + 2u] = static_cast<uint8_t>((sumB + sumA / 2u) / sumA);
-            }
+            dst[o + 0u] = static_cast<uint8_t>((sumR + n / 2u) / n);
+            dst[o + 1u] = static_cast<uint8_t>((sumG + n / 2u) / n);
+            dst[o + 2u] = static_cast<uint8_t>((sumB + n / 2u) / n);
         }
     }
     return dst;
@@ -962,7 +1086,9 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
                                     const std::vector<Spot>& spots,
                                     float worldHeight,
                                     uint32_t seed,
-                                    const glm::vec3& barkColor) {
+                                    const glm::vec3& barkColor,
+                                    const glm::vec3& foliageTint,
+                                    treebiome::Family family) {
     const auto segments = handler.segments();
     const auto& foliage = handler.generator.foliage;
     if (segments.empty() && foliage.empty()) return nullptr;
@@ -996,8 +1122,15 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
     asset->revision = static_cast<uint64_t>(seed) << 32 | handler.stats.nodes;
     asset->atlas.assign(static_cast<size_t>(LayerImpostor::kAtlasWidth) *
                             LayerImpostor::kAtlasHeight * 4u, 0u);
+    asset->normalAtlas.assign(
+        static_cast<size_t>(LayerImpostor::kNormalAtlasBytes), 0u);
+
+    // The caller passes the sRGB bark average (the same value the widget and
+    // material table document); the atlas stores linear albedo.
+    const glm::vec3 barkLinear = srgbToLinear(barkColor);
 
     const int tile = static_cast<int>(LayerImpostor::kTileSize);
+    const int shadeTile = static_cast<int>(LayerImpostor::kNormalTileSize);
     const int ssTile = tile * kSupersample;
     // Reserve room for the diagonal width of a crown: a 45-degree view can
     // project sqrt(2) times the canonical X/Z extent. Keeping the whole tree
@@ -1006,7 +1139,7 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
     const float pxPerUnit =
         static_cast<float>(ssTile) * 0.78f / std::max(0.01f, fitExtent);
     const LeafAtlas& leaves = leafAtlas();
-    const int leafBase = baseLeafCell(handler.params.foliage.shape);
+    const int leafBase = baseLeafCell(family);
 
     // The 36 views are independent: render them in a few workers so a single
     // layer bake does not serialise 36 full rasterisations. The three pine
@@ -1023,21 +1156,20 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
         }
         return workers;
     }();
-    auto renderView = [&](uint32_t view, std::vector<uint8_t>& cell,
-                          std::vector<uint8_t>& reduced,
-                          std::vector<float>& depth) {
+    auto renderView = [&](uint32_t view, RasterCell& cell,
+                          std::vector<uint8_t>& reducedColor,
+                          std::vector<uint8_t>& reducedShading) {
         const uint32_t column = view % LayerImpostor::kAtlasColumns;
         const uint32_t row = view / LayerImpostor::kAtlasColumns;
         const ViewBasis basis = viewBasis(column, row);
         const Projector project{center, basis, pxPerUnit,
                                 static_cast<float>(ssTile) * 0.5f};
 
-        std::fill(cell.begin(), cell.end(), 0u);
-        std::fill(depth.begin(), depth.end(), -std::numeric_limits<float>::max());
+        cell.reset(ssTile);
 
-        // Foliage first: a shaded volume supplies the dense silhouette, then
-        // leaf cards sampled from the shared leaf atlas break it up into
-        // actual foliage. The depth buffer keeps the order independent.
+        // Foliage first: leaf cards sampled from the shared leaf atlas supply
+        // the same art as the near pass. The depth buffer keeps the order
+        // independent of the branch skeleton drawn below.
         uint32_t clusterIndex = 0;
         for (const auto& cluster : foliage) {
             float cx, cy, cz;
@@ -1051,11 +1183,27 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
             const float rz = (std::abs(glm::dot(axisX, basis.dir)) * cluster.halfX +
                               std::abs(glm::dot(axisY, basis.dir)) * cluster.halfY +
                               std::abs(glm::dot(axisZ, basis.dir)) * cluster.halfZ);
-            const glm::vec3 color = foliageColor(handler.params.foliage,
-                                                 cluster.tint,
-                                                 seed + clusterIndex * 131u);
 
             if (leaves.ready) {
+                // Projected canopy ellipse: its front-facing normal supplies
+                // the view-independent shading normal for every captured leaf
+                // texel (the cards themselves are turned toward the bake
+                // camera so they never vanish edge-on).
+                CanopyFrame canopy;
+                canopy.cx = cx;
+                canopy.cy = cy;
+                canopy.right = basis.right;
+                canopy.up = basis.up;
+                canopy.dir = basis.dir;
+                const float rx = std::abs(glm::dot(axisX, basis.right)) * cluster.halfX +
+                                 std::abs(glm::dot(axisY, basis.right)) * cluster.halfY +
+                                 std::abs(glm::dot(axisZ, basis.right)) * cluster.halfZ;
+                const float ry = std::abs(glm::dot(axisX, basis.up)) * cluster.halfX +
+                                 std::abs(glm::dot(axisY, basis.up)) * cluster.halfY +
+                                 std::abs(glm::dot(axisZ, basis.up)) * cluster.halfZ;
+                canopy.invRx = 1.0f / std::max(1.0f, rx * pxPerUnit);
+                canopy.invRy = 1.0f / std::max(1.0f, ry * pxPerUnit);
+
                 // Twelve tilted cards per cluster, deterministically oriented.
                 // The cards sit on the camera-facing side of the cluster (the
                 // orthographic bake knows this view's direction) and in front
@@ -1091,10 +1239,17 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
                         cardV * ((hash01(h + 6u) - 0.5f) * cluster.halfY * 1.4f);
                     const int leafCell = leafBase +
                         static_cast<int>(hashU32(h + 7u) & 1u);
-                    drawLeafCard(cell, depth, ssTile, project, leaves, leafCell,
-                                 cardCenter, cardU * (cluster.halfX * size),
-                                 cardV * (cluster.halfY * size), cardNormal,
-                                 color);
+                    // Same per-card brightness term as FoliageSystem: the
+                    // family/settings tint times a cluster-tint and hash shade.
+                    // The palette-driven leaf colour is gone; the atlas is the
+                    // source for the near cards, so it is the source here too.
+                    const float shade =
+                        (0.82f + 0.36f * glm::clamp(cluster.tint, 0.0f, 1.0f)) *
+                        (0.90f + 0.20f * hash01(h + 8u));
+                    const glm::vec3 cardTint = foliageTint * shade;
+                    drawLeafCard(cell, project, leaves, leafCell, cardCenter,
+                                 cardU * (cluster.halfX * size),
+                                 cardV * (cluster.halfY * size), cardTint, canopy);
                 }
             }
             ++clusterIndex;
@@ -1108,13 +1263,14 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
             const float ra = std::max(seg.r1, 0.002f) * pxPerUnit;
             const float rb = std::max(seg.r2, 0.002f) * pxPerUnit;
             const float shade = 0.88f + 0.22f * hash01(seed + segmentIndex * 977u);
-            drawBranch(cell, depth, ssTile, glm::vec2(ax, ay), glm::vec2(bx, by),
-                       az, bz, ra, rb, barkColor * shade, basis, pxPerUnit);
+            drawBranch(cell, glm::vec2(ax, ay), glm::vec2(bx, by),
+                       az, bz, ra, rb, barkLinear * shade, basis, pxPerUnit);
             ++segmentIndex;
         }
 
-        applyDepthAmbientOcclusion(cell, depth, ssTile);
-        downsampleCell(cell, ssTile, reduced, tile);
+        applyDepthAmbientOcclusion(cell);
+        downsampleColor(cell, reducedColor, tile);
+        downsampleShading(cell, reducedShading, shadeTile);
 
         const size_t dstX = static_cast<size_t>(column) * tile;
         const size_t dstY = static_cast<size_t>(row) * tile;
@@ -1123,7 +1279,18 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
             const size_t dstRow = ((dstY + static_cast<size_t>(y)) *
                                    LayerImpostor::kAtlasWidth + dstX) * 4u;
             std::memcpy(asset->atlas.data() + dstRow,
-                        reduced.data() + srcRow, static_cast<size_t>(tile) * 4u);
+                        reducedColor.data() + srcRow, static_cast<size_t>(tile) * 4u);
+        }
+
+        const size_t shadeDstX = static_cast<size_t>(column) * shadeTile;
+        const size_t shadeDstY = static_cast<size_t>(row) * shadeTile;
+        for (int y = 0; y < shadeTile; ++y) {
+            const size_t srcRow = static_cast<size_t>(y) * shadeTile * 4u;
+            const size_t dstRow = ((shadeDstY + static_cast<size_t>(y)) *
+                                   LayerImpostor::kNormalAtlasWidth + shadeDstX) * 4u;
+            std::memcpy(asset->normalAtlas.data() + dstRow,
+                        reducedShading.data() + srcRow,
+                        static_cast<size_t>(shadeTile) * 4u);
         }
     };
 
@@ -1131,21 +1298,21 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
     viewWorkers.reserve(kViewWorkers);
     for (uint32_t worker = 0; worker < kViewWorkers; ++worker) {
         viewWorkers.emplace_back([&, worker]() {
-            std::vector<uint8_t> cell(
-                static_cast<size_t>(ssTile) * ssTile * 4u);
-            std::vector<uint8_t> reduced(
+            RasterCell cell;
+            std::vector<uint8_t> reducedColor(
                 static_cast<size_t>(tile) * tile * 4u);
-            std::vector<float> depth(static_cast<size_t>(ssTile) * ssTile);
+            std::vector<uint8_t> reducedShading(
+                static_cast<size_t>(shadeTile) * shadeTile * 4u);
             for (uint32_t view = worker;
                  view < LayerImpostor::kViewCount;
                  view += kViewWorkers) {
-                renderView(view, cell, reduced, depth);
+                renderView(view, cell, reducedColor, reducedShading);
             }
         });
     }
     for (std::thread& worker : viewWorkers) worker.join();
 
-    // Alpha-weighted full mip chain. The runtime sampler uses linear
+    // Premultiplied full mip chain. The runtime sampler uses linear
     // minification between levels, so distant billboards stop shimmering on
     // the high-frequency leaf cut-outs without producing dark fringes.
     asset->mips.clear();

@@ -1,6 +1,6 @@
 # `vulkan/renderer/tree/`
 
-Far-distance tree billboards. `TreeImpostorRenderer` uploads each procedural-tree layer's impostor atlas (base level plus the alpha-aware mip chain) once and draws it as a single instanced quad pass inside the solid color/depth scope. The vertex shader blends the four nearest atlas views and culls every instance closer than the shared impostor distance, where the layer's real SDF tree geometry is revealed instead, so the hand-off between mesh and billboard stays hidden.
+Far-distance tree billboards. `TreeImpostorRenderer` uploads each procedural-tree layer's impostor atlas (an unlit albedo atlas with its premultiplied mip chain plus a half-resolution shading atlas) once and draws it as a single instanced quad pass inside the solid color/depth scope. The vertex shader blends the four nearest atlas views and culls every instance closer than the shared impostor distance, where the layer's real SDF tree geometry is revealed instead, so the hand-off between mesh and billboard stays hidden.
 
 **API reference:** [API.md](API.md)
 
@@ -8,14 +8,16 @@ Far-distance tree billboards. `TreeImpostorRenderer` uploads each procedural-tre
 
 | File | Purpose |
 |---|---|
-| `TreeImpostorRenderer.hpp`, `.cpp` | Per-layer atlas/mip upload, instance buffers, view blending constants, conservative wind state, nearest-instance distance query, the instanced draw, and the read-only atlas/layer inspection API used by `ImpostorWidget`. |
+| `TreeImpostorRenderer.hpp`, `.cpp` | Per-layer albedo/shading atlas upload, instance buffers, view blending constants, conservative wind state, nearest-instance distance query, the instanced draw, and the read-only atlas/layer inspection API used by `ImpostorWidget`. |
 
 ## Notes
 
 - `setLayerImpostor()` publishes or replaces one layer's asset; call `clearAll()` after a device wait when scene content is replaced, and `retainLayers()` when layers are removed.
-- The atlas is `LayerImpostor::kAtlasWidth` x `kAtlasHeight` RGBA8 (12 yaw columns x 3 pitch rows of 256 px): 9.0 MiB base + 3.0 MiB mips per layer, 108 MiB of GPU images for the Main scene's nine layers. A base-only asset is still accepted and uploads one mip level.
+- The albedo atlas is `LayerImpostor::kAtlasWidth` x `kAtlasHeight` RGBA8 (12 yaw columns x 3 pitch rows of 256 px): 9.0 MiB base + 3.0 MiB premultiplied mips. The shading atlas is `kNormalAtlasWidth` x `kNormalAtlasHeight` RGBA8 (same 12x3 layout, 128 px cells, level 0 only): 2.25 MiB. The Main scene's nine layers cost about 108 MiB + 20 MiB of GPU images. A base-only asset is still accepted (one mip level, neutral shading atlas).
+- The colour atlas stores linear albedo premultiplied by coverage so filtering/minification cannot pull the transparent background into leaf edges. The fragment shader samples four cells, divides the premultiplied sum by its alpha, applies the coverage dither, and then re-lights the pixel from the shading atlas with the live scene sun.
+- The shading atlas packs an octahedral tree-space normal (RG), the foliage/trunk mask (B) and the baked canopy AO (A). It is uploaded without mips and sampled with explicit LOD 0: averaging opposite-facing leaf normals across view cells would turn the canopy shading into noise. The fragment rotates the normal by the instance yaw (the same `R_y(yaw)` the SDF stamp used) and flips it into the viewer hemisphere.
 - The pipeline is opaque with depth write enabled. The fragment shader cross-fades four cells and uses a screen-space dither threshold as the single-sample alpha-to-coverage approximation, so surviving fragments still write depth.
 - Wind is a renderer-side setting (`setWind()`); the vertex stage pushes direction, strength and elapsed time in the 48-byte push constant. Only upper vertices move and the impostor-distance cull is untouched.
-- `treeLayers()`, `hasTreeImpostor()`, `getAtlasImGuiDescSet()` and `layerLabel()` are read-only inspection helpers for the Impostor widget; `setLayerNameResolver()` supplies display names without requiring `MyApp`.
+- `treeLayers()`, `hasTreeImpostor()`, `getAtlasImGuiDescSet()` and `layerLabel()` are read-only inspection helpers for the Impostor widget; `setLayerNameResolver()` supplies display names without requiring `MyApp`. The ImGui descriptor set wraps the albedo atlas.
 - Shaders: `../../../shaders/renderer/tree/TreeImpostor.vert` and `.frag`.
 - Procedural tree generation and foliage details are documented in `../../../docs/procedural_tree.md`.

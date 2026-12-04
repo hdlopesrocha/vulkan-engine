@@ -73,12 +73,21 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
 
 // Rasterizes the generated tree into a view atlas and records one impostor
 // instance per spot. `worldHeight` is the nominal world height of a spot with
-// scale 1. Returns null when the handler produced no geometry.
+// scale 1. The atlas stores unlit linear albedo, a tree-space canopy normal,
+// foliage coverage and AO so the runtime can re-light the billboard with the
+// live sun. `barkColor` is the family's sRGB bark average, `foliageTint`
+// matches the near leaf cards' family/settings tint, and `family` selects the
+// same leaf-atlas pair (Cork 0/1, Eucalyptus 2/3, Pine 4/5) as the cards.
+// Returns null when the handler produced no geometry.
 std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
                                     const std::vector<Spot>& spots,
                                     float worldHeight,
                                     uint32_t seed,
                                     const glm::vec3& barkColor =
-                                        glm::vec3(0.30f, 0.21f, 0.13f));
+                                        glm::vec3(0.30f, 0.21f, 0.13f),
+                                    const glm::vec3& foliageTint =
+                                        glm::vec3(1.0f),
+                                    treebiome::Family family =
+                                        treebiome::Family::Cork);
 
 } // namespace treeimpostor

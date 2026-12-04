@@ -216,15 +216,18 @@ toggle, and checks deterministic repeatability plus validation cleanliness.
 
 `MainSceneLoader` generates and bakes the nine tree layers concurrently, then stamps them into their octrees and leaf-card assets in a second parallel phase. Separating the CPU-bound atlas bake from the octree stamp pools avoids oversubscription; each layer keeps its own generated tree and instance order. A debug Main build measures **13.7–14.5 s** for the forest: **8.7–9.2 s** in the bake phase (8.3 s with the `VULKAN_BAKE_VIEW_WORKERS=8` diagnostic) and **5.2 s** in the stamp phase. The stamp phase is at the slowest unit's critical-path floor; the bake is the dominant remaining load cost. The four-view-worker default can be overridden with the `VULKAN_BAKE_VIEW_WORKERS` diagnostic.
 
-Each layer owns its own baked `LayerImpostor`: a 3072x768 RGBA atlas with
-12 yaw columns x 3 pitch rows (36 views), a full alpha-weighted 12-level mip
-chain, and one `LayerImpostorInstance` per spot in that generation.
-`LocalScene::loadScene` attaches the nine assets through
+Each layer owns its own baked `LayerImpostor`: a 3072x768 RGBA albedo atlas
+with 12 yaw columns x 3 pitch rows (36 views), a premultiplied 12-level mip
+chain, a half-resolution 1536x384 shading atlas (tree-space canopy normal,
+leaf/trunk mask, depth AO), and one `LayerImpostorInstance` per spot in that
+generation. `LocalScene::loadScene` attaches the nine assets through
 `SceneLoaderCallback::layerImpostors`, so every layer owns both its real SDF
-geometry and its far-distance representation. The bake draws the branch skeleton and
-sampled leaf-card sprites from `textures/foliage/atlas/leaf_atlas_*.png`; it
-does not bake SDF leaf volumes. Both the bake and the real leaf-card pass read
-the same atlas.
+geometry and its far-distance representation. The bake draws the branch
+skeleton and sampled leaf-card sprites from
+`textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`; it does not bake
+SDF leaf volumes. Both the bake and the real leaf-card pass read the same leaf
+art and per-card tint, and the runtime re-lights the captured normals with the
+live sun so the hand-off does not depend on the time of day.
 
 `TreeImpostorRenderer` draws the atlas instances inside the solid color/depth
 pass, cross-fading the nearest yaw columns and pitch rows. The vertex shader

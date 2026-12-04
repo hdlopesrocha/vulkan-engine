@@ -39,9 +39,13 @@ full per-layer mip chains. Array layers + clamp-to-edge mean a coarser mip of
 one spray cannot bleed into a neighbouring cell, and the alpha cutout fades the
 cutoff at high LOD instead of popping the distant silhouette away.
 
-The impostor bake in `utils/TreeImpostor.cpp` samples the same three maps for
-its leaf cards, so the near cards and the far billboards share the same leaf
-art.
+The impostor bake in `utils/TreeImpostor.cpp` samples the same colour, normal and
+params maps for its leaf cards, so the near cards and the far billboards share
+the same leaf art and per-card tint. The cluster canopy supplies a macro normal
+and the leaf normal map adds the leaf-scale orientation; both are captured with
+a leaf/trunk mask and depth-based AO into a half-resolution shading atlas. The
+runtime re-lights those inputs with the live sun instead of baking a fixed
+light into the albedo.
 
 ## CPU builder
 
@@ -84,7 +88,10 @@ two wind terms:
 The fragment shader samples the sRGB colour layer, the tangent-space normal
 layer and the packed params layer, applies the shared weather foliage tint and
 a two-sided sun/ambient/back-light model. The branch SDF itself stays static;
-only the cards move.
+only the cards move. The far impostor fragment shader applies the same model
+(leaf albedo, back-light, hemisphere ambient and specular) to the shaded atlas,
+and uses the solid-surface ambient factor for the captured trunk mask, so the
+two LODs respond alike to sun and weather changes.
 
 ## Editor
 
@@ -124,6 +131,7 @@ On the GPU the card cost is view-dependent. At the Main benchmark camera the
 whole forest adds about **0.35 ms** per frame; inside the cork grove the cards
 add about **41.3 ms** to the solid pass (227.28 ms frame with cards, 185.98 ms
 with cards disabled, 119.61 ms with no trees). Nine **3072×768** impostor
-atlases cost **108 MiB** of GPU images plus the same amount retained on the
-CPU. `VULKAN_NO_FOLIAGE=1` is a headless draw-only gate for that A/B; it keeps
-the branch SDF and the impostors and disables only the card draw.
+albedo atlases cost **108 MiB** of GPU images (plus the CPU copies) and their
+**1536×384** shading atlases add about **20 MiB**
+(`VULKAN_NO_FOLIAGE=1` is a headless draw-only gate for that A/B; it keeps the
+branch SDF and the impostors and disables only the card draw).

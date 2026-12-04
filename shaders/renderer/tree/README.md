@@ -1,6 +1,6 @@
 # `shaders/renderer/tree/`
 
-Draws far-distance tree billboards from a CPU-baked impostor atlas and writes them into the solid colour/depth pass, so they occlude and are occluded like the real SDF trees.
+Draws far-distance tree billboards from a CPU-baked albedo + shading atlas and writes them into the solid colour/depth pass, so they occlude and are occluded like the real SDF trees.
 
 **API reference:** [API.md](API.md)
 
@@ -8,14 +8,15 @@ Draws far-distance tree billboards from a CPU-baked impostor atlas and writes th
 
 | File | Stage | Purpose |
 |------|-------|---------|
-| `TreeImpostor.vert` | Vertex | Places a ground-anchored quad per instance, blends the two nearest yaw columns and pitch rows, sways upper vertices with the renderer's wind constant, and culls instances closer than the impostor distance or beyond 20 km. |
-| `TreeImpostor.frag` | Fragment | Samples the four blended cells, applies alpha-weighted coverage with a screen-space dither, tints with the instance colour and seasonal foliage tint, and writes opaque colour. |
+| `TreeImpostor.vert` | Vertex | Places a ground-anchored quad per instance, blends the two nearest yaw columns and pitch rows, passes the instance yaw, sways upper vertices with the renderer's wind constant, and culls instances closer than the impostor distance or beyond 20 km. |
+| `TreeImpostor.frag` | Fragment | Samples four premultiplied albedo cells, dithers the leaf cut-out coverage, then re-lights the pixel from the packed tree-space normal/leaf-mask/AO atlas with the live sun, ambient, back-light and specular of the near leaf cards. |
 
 ## Notes
 
-- The atlas stores `kAtlasColumns` yaw views (30 degrees apart) by `kAtlasRows` pitch rows (6, 22 and 42 degrees); the quad keeps the world +Y up axis and only turns toward the camera.
-- The vertex stage computes the two nearest columns and rows and passes four UVs plus their bilinear weights. The fragment stage sums the four samples in premultiplied space so transparent leaf texels of one view cannot darken a neighbouring view.
+- The albedo atlas stores `kAtlasColumns` yaw views (30 degrees apart) by `kAtlasRows` pitch rows (6, 22 and 42 degrees); the quad keeps the world +Y up axis and only turns toward the camera. RGB is linear albedo premultiplied by coverage, A is coverage.
+- The vertex stage computes the two nearest columns and rows and passes four UVs plus their bilinear weights. The column blend uses `cameraYaw + instanceYaw`, matching the `R_y(yaw)` transform that stamped the SDF tree. The fragment sums the four samples in premultiplied space and divides by the alpha so the leaf cut-out does not darken.
+- The shading atlas (set 1 binding 1) shares the same cell layout at half resolution: RG = octahedral tree-space normal, B = foliage mask, A = baked AO. It is sampled with explicit LOD 0 (no mips) because averaging normals across view cells would cancel opposite-facing leaves into noise. The normal is rotated by the instance yaw and flipped into the viewer hemisphere.
+- Lighting mirrors `Foliage.frag` for leaves (`N·L`, back-lit transmission, hemisphere ambient with AO, Blinn-Phong) and uses the solid-surface ambient factor for trunks, selected by the captured foliage mask. The seasonal `applyFoliageTint()` is applied to leaf pixels only, so bark keeps its authored colour.
 - The pipeline is opaque with depth write enabled. The solid pass is single-sampled, so the fragment stage uses an ordered-dither coverage threshold as the alpha-to-coverage approximation instead of blending.
-- The leaf colour/normal/params maps are consumed at bake time (card lighting, AO and opacity), so the runtime keeps one RGBA atlas and one sampler per layer; there is no second normal/params binding here.
-- Scene parameters come from [`UniformObject.glsl`](../../ubo/UniformObject.glsl) and the atlas from set 1 binding 0. The push constant is 48 bytes: `params` (distance/columns/rows/tile), `rowPitch` (three row elevations) and `wind` (XZ direction, strength, elapsed time).
+- Scene parameters come from [`UniformObject.glsl`](../../ubo/UniformObject.glsl) and the two atlases from set 1 bindings 0/1. The push constant is 48 bytes: `params` (distance/columns/rows/tile), `rowPitch` (three row elevations) and `wind` (XZ direction, strength, elapsed time).
 - CPU owner: [`TreeImpostorRenderer`](../../../vulkan/renderer/tree/TreeImpostorRenderer.hpp), one instanced draw per asset; trees closer than the hand-off distance are switched back to SDF geometry by `MyApp`.

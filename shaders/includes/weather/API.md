@@ -110,9 +110,10 @@ caller supplies the wind-blended wave direction and amplitude, normally from
   `ubo.foliageTintStrength * weight`. The luminance term keeps the source
   texture's light/dark detail while the season colour replaces its hue.
 
-Call it with weight 1 for grass blades/impostors and tree impostors, and with
-the material-blend weight for `MaterialKind::Foliage` (3) in `SolidSurface`.
-Zero strength is the authored look.
+Call it with weight 1 for grass blades/impostors, with the captured leaf mask
+for tree impostors (their trunks stay authored), and with the material-blend
+weight for `MaterialKind::Foliage` (3) in `SolidSurface`. Zero strength is the
+authored look.
 
 ### `Snow.glsl`
 
