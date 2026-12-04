@@ -1709,6 +1709,9 @@ public:
         // forces the matching Settings toggle off/on before the first frame.
         if (std::getenv("VULKAN_NO_SOLID") != nullptr) settings.renderSolid = false;
         if (std::getenv("VULKAN_NO_VEG") != nullptr) settings.vegetationEnabled = false;
+        // Draw-only card gate: keeps the tree SDF/branch and impostor path
+        // intact so an A/B can attribute the instanced leaf-card cost alone.
+        if (std::getenv("VULKAN_NO_FOLIAGE") != nullptr) settings.foliage.enabled = false;
         if (std::getenv("VULKAN_NO_DROPLETS") != nullptr) settings.dropletsEnabled = false;
         if (std::getenv("VULKAN_NO_SHADOWS") != nullptr) settings.enableShadows = false;
         if (std::getenv("VULKAN_NO_REFLECTIONS") != nullptr) settings.enableReflections = false;
@@ -2958,8 +2961,14 @@ public:
         // VULKAN_BENCH_REPORT=1: steady-state average for the benchmark table.
         // Accumulated here (not in the stats overlay) so headless captures with
         // VULKAN_HIDE_UI report identically. Only counted once the scene content
-        // is ready, so terrain build / shader compile never pollute the numbers.
-        if (benchReport_ && profilingEnabled && sceneContentReady()) {
+        // is ready AND the first raymarch revision is published: counting the
+        // empty/loading frames reported a 2.9 ms GPU average against a 48.3 ms
+        // steady frame (the 867-frame / 32-ready-frame case).
+        const bool benchSceneReady =
+            sceneContentReady() && !sceneContentLoading() &&
+            (useRemote || !sceneRenderer || !sceneRenderer->octreeRaymarchRenderer ||
+             (raymarchTable_.version != 0 && !raymarchBuildFuture_.valid()));
+        if (benchReport_ && profilingEnabled && benchSceneReady) {
             const app::GpuProfiler::Times& t = profiler_.times();
             benchSumGpu_ += t.gpuTotal();
             benchSumPost_ += t.postProcess;
@@ -5601,6 +5610,7 @@ void MyApp::refreshTreeFoliageAssets() {
 
     std::vector<foliage::FoliageInstance> instances;
     size_t treeLayers = 0;
+    const auto cardBuildStart = std::chrono::steady_clock::now();
     for (size_t i = 0; i < scene.layerCount(); ++i) {
         Layer* layer = scene.layerAt(i);
         if (!layer) continue;
@@ -5615,18 +5625,28 @@ void MyApp::refreshTreeFoliageAssets() {
         }
     }
 
+    const double cardBuildMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - cardBuildStart).count();
+
     // The previous instance buffer may still be referenced by the frame in
     // flight; drain the frame slots before replacing it.
+    const auto drainStart = std::chrono::steady_clock::now();
     waitForFrameFences();
     waitForAllPendingCommandBuffers();
+    const double drainMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - drainStart).count();
+    const auto uploadStart = std::chrono::steady_clock::now();
     if (!sceneRenderer->foliageRenderer->setInstances(this, instances)) {
         std::cerr << "[foliage] instance upload failed" << std::endl;
         return;
     }
+    const double uploadMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - uploadStart).count();
     if (!instances.empty()) {
         std::cout << "[foliage] tree cards: " << instances.size()
-                  << " instances across " << treeLayers << " tree layer(s)"
-                  << std::endl;
+                  << " instances across " << treeLayers << " tree layer(s), "
+                  << "build " << cardBuildMs << " ms, drain " << drainMs
+                  << " ms, upload " << uploadMs << " ms" << std::endl;
     }
 }
 

@@ -101,18 +101,29 @@ procedural-tree impostor atlas owned by `TreeImpostorRenderer`.
 ## Budget
 
 The Main scene builds nine tree layers. With the default sixteen cards per
-cluster and the denser foliage clusters, the first load publishes about 162k
-card instances in one instanced draw. The CPU card vector is rebuilt only
-when a layer asset or a builder setting changes; `MyApp` drains the frame slots
-before replacing the buffer. `FoliageSettings::cullDistance` (default 2500 m)
-shrinks cards at the edge so the cutout disappears without a hard alpha pop;
-`MyApp` caps it at `Settings::impostorDistance` so cards hand over to the
-billboards at the same range as the real SDF tree.
+cluster and the denser foliage clusters, the first load publishes about
+**161,664 card instances** (10,104 clusters × 16) in one instanced draw. The
+CPU card vector is rebuilt only when a layer asset or a builder setting
+changes; `MyApp` drains the frame slots before replacing the buffer.
+`FoliageSettings::cullDistance` (default 2500 m) shrinks cards at the edge so
+the cutout disappears without a hard alpha pop; `MyApp` caps it at
+`Settings::impostorDistance` so cards hand over to the billboards at the same
+range as the real SDF tree.
 
-`MainSceneLoader` separates generation/impostor baking from SDF stamping into
-two worker phases. The bake is CPU-bound and runs four view workers per layer;
-letting it overlap the per-octree stamp pools caused a 4-6x oversubscription
-slowdown. With the split, a debug Main build measures about 19 s total load
-(about 10 s for the nine forest layers, including the 36-view atlas bakes and
-the 162k cards); a release build is substantially faster. The card build itself
-is a small fraction of that; the atlas bake is the dominant new cost.
+A debug Main build measures **21.4–22.8 s** total load and **13.7–14.5 s** for
+the nine forest layers: **8.7–9.2 s** for the 36-view impostor bake phase
+(**8.3 s** with the `VULKAN_BAKE_VIEW_WORKERS=8` diagnostic), **5.2 s** for the
+stamp phase, and about **0.32 s** on the render thread for the flat card
+rebuild. The bake is the dominant new CPU cost; the `MainSceneLoader` split
+keeps it out of the octree stamp pools. The render-thread rebuild is currently
+duplicated work: the stamp phase already fills `LayerFoliage::instances`, but
+`MyApp::refreshTreeFoliageAssets` rebuilds the same cards from the layer trees.
+The performance audit tracks the removal as N1 in `docs/performance.tex`.
+
+On the GPU the card cost is view-dependent. At the Main benchmark camera the
+whole forest adds about **0.35 ms** per frame; inside the cork grove the cards
+add about **41.3 ms** to the solid pass (227.28 ms frame with cards, 185.98 ms
+with cards disabled, 119.61 ms with no trees). Nine **3072×768** impostor
+atlases cost **108 MiB** of GPU images plus the same amount retained on the
+CPU. `VULKAN_NO_FOLIAGE=1` is a headless draw-only gate for that A/B; it keeps
+the branch SDF and the impostors and disables only the card draw.

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <iterator>
@@ -1010,8 +1011,18 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
     // The 36 views are independent: render them in a few workers so a single
     // layer bake does not serialise 36 full rasterisations. The three pine
     // layers are the heaviest and benefit most, while the total thread count
-    // stays bounded (three workers per layer, nine layers).
-    constexpr uint32_t kViewWorkers = 4;
+    // stays bounded (workers per layer, nine layers). VULKAN_BAKE_VIEW_WORKERS
+    // is a diagnostic override used by the performance audit: nine layers x
+    // four workers is 36 runnable threads on a 16-thread host, and the sweep
+    // shows more workers still help, so four is a default, not an optimum.
+    static const uint32_t kViewWorkers = [] {
+        uint32_t workers = 4;
+        if (const char* env = std::getenv("VULKAN_BAKE_VIEW_WORKERS")) {
+            const long value = std::atol(env);
+            if (value >= 1 && value <= 8) workers = static_cast<uint32_t>(value);
+        }
+        return workers;
+    }();
     auto renderView = [&](uint32_t view, std::vector<uint8_t>& cell,
                           std::vector<uint8_t>& reduced,
                           std::vector<float>& depth) {

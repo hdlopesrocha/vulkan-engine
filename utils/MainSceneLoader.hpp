@@ -289,6 +289,9 @@ public:
             // compete with the octree thread pools that the stamp phase
             // spawns; keeping the two phases separate avoids the 4-6x
             // oversubscription slowdown of interleaved bakes and stamps.
+            // The phase split is timed separately: the 36-view atlas bake is
+            // now a real load cost and must be attributable from the log.
+            const auto bakeStart = std::chrono::steady_clock::now();
             std::vector<std::thread> bakeWorkers;
             bakeWorkers.reserve(units.size());
             for (ForestUnit& unit : units) {
@@ -343,10 +346,15 @@ public:
                 });
             }
             for (std::thread& worker : bakeWorkers) worker.join();
+            const double bakeSeconds =
+                std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - bakeStart)
+                    .count();
 
             // Phase 2: stamp the generated tree into the SDF octree and build
             // the instanced leaf cards from the same transforms. The impostor
             // instances define the exact per-spot transform order.
+            const auto stampPhaseStart = std::chrono::steady_clock::now();
             std::vector<std::thread> stampWorkers;
             stampWorkers.reserve(units.size());
             for (ForestUnit& unit : units) {
@@ -410,6 +418,10 @@ public:
                 });
             }
             for (std::thread& worker : stampWorkers) worker.join();
+            const double stampPhaseSeconds =
+                std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - stampPhaseStart)
+                    .count();
             for (const ForestUnit& unit : units) std::cout << unit.log;
 
             const double forestSeconds =
@@ -417,7 +429,8 @@ public:
                     std::chrono::steady_clock::now() - forestStart)
                     .count();
             std::cout << "\ttrees: baked and stamped in " << forestSeconds
-                      << " s" << std::endl;
+                      << " s (bake " << bakeSeconds << " s, stamp "
+                      << stampPhaseSeconds << " s)" << std::endl;
         }
         {
             std::cout << "\topaqueLayer.add(box)"<< std::endl;

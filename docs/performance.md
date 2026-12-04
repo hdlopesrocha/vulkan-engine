@@ -1,71 +1,75 @@
-# Performance audit template and remediation plan
+# Performance audit iteration 2: template and remediation plan
 
 Companion to [`performance.tex`](performance.tex). That file is the current
 audit; this file is the reusable template for the next iteration and the
-execution plan for the 12 issues it found.
+execution plan for the five issues it found.
 
-**Current audit:** octree population, raymarch-table revisions and render-loop
-stalls. 20 pages, 12 issues (2 critical, 4 high, 4 medium, 2 low). The measured
-baseline is a clean `-O0 -g -DDEBUG` run of the main scene: 55.35 s
-`LocalScene::loadScene`, 45.66 s forest stamping, 777,530-node table,
-3,561.86 ms first post-load frame.
+**Current audit:** post-remediation load and the foliage cost. 17 pages, five
+new issues (1 critical, 3 high, 1 low) plus one benchmark-attribution fix
+already landed. The measured baseline is a clean `-O0 -g -DDEBUG` run of the
+Main scene after the iteration-1 remediation (`34e9b249`) and the leaf-card
+foliage (`76be6d77`, `d85b3c53`): 22.77 s `LocalScene::loadScene`, 14.42 s
+forest (9.23 s impostor bake + 5.20 s stamp), 683,522-node table, 161,664 leaf
+cards, 365.50 ms content-ready frame, 48.34 ms steady GPU frame.
 
-## Current issue snapshot
+## Iteration 2 issue snapshot
 
 | ID | Severity | Issue | Primary fix | Done when |
 |---|---|---|---|---|
-| C1 | Critical | Nine forest units are stamped serially; 45.66 s of the 55.35 s load | Fan the independent layers out over a fixed pool; keep instance order | Load ≤ 25 s; per-layer node hash and impostor atlas unchanged |
-| C2 | Critical | Full table build + 74.64 MB upload + 404k grass samples on the render thread | Worker build + deferred publish; vegetation on the same worker | First-frame excess ≤ 200 ms; brush publish ≤ 200 ms + 1 frame |
-| H1 | High | Table at 98.87% of the 786,432-node cap; overflow silently drops tail layers | Per-layer budget, uniform pruning, loud failure | A 100.1%-cap scene logs the overflow and still renders every layer |
-| H2 | High | Node table is host-visible/coherent and copied in full per revision | Device-local node/root buffers, staging upload, host shadow | Node table is device-local; table hash and fixed-camera capture unchanged |
-| H3 | High | `octree` GPU interval spans traversal + sky + shading; stall dump uses a stale slot map | Split traversal/shading, move sky out, rewrite `dumpStall` | Interval sum ≤ 110% of `[gpu]` total; stall dump names the real stuck pass |
-| H4 | High | `vkDeviceWaitIdle` on action/reset/tab-switch/pane paths | Fence-scoped destroys/rebinds and an empty revision | No device idle on interactive paths; sync validation clean |
-| M1 | Medium | No timers for build/upload/vegetation/first frame | Scoped timers with one line per event | Every phase in the budget table is measured, not estimated |
-| M2 | Medium | Fresh 74.6 MB vector and 32k reserve per rebuild | Reserve from the previous size; ping-pong CPU tables | No growth copies; transient peak ≤ ~150 MB |
-| M3 | Medium | Each tiled pane deep-copies the table per revision | Shared immutable CPU table; one GPU revision per version | One table copy per revision total, not one per pane |
-| M4 | Medium | Marches are a serial chain; scene queues alias on the recorded device | Collapse async submits when queues alias; log the capability | Queue labels match hardware; no queue added |
-| L1 | Low | Initial `UploadManager::flush()` can block the first ready frame | Remove or time-box the raymarch-path flush | First ready frame has no unbounded transfer wait |
-| L2 | Low | Boot `[frame]` values are the 1 s acquire timeout | Label the timeout separately | Boot log distinguishes acquire timeout from render work |
+| N1 | High | Content-ready frame rebuilds 161,664 cards on the render thread (316.43 ms) although the forest workers built the same vectors | Concatenate `LayerFoliage::instances`; rebuild only on settings change, on a worker | First frame ≤ ~70 ms; card count/order and capture unchanged |
+| N2 | Critical | A table revision is visible after 2.76 s (706.8 ms build + 2,052.7 ms samples), not one frame | Layer-slice table rebuild + bucket-scoped vegetation | One-layer edit visible in ≤ 200–500 ms; full-rebuild hash identical |
+| N3 | High | Forest-view frame 227.28 ms vs 119.61 ms terrain-only; cards add 41.30 ms and branches 66.37 ms | Per-cluster card LOD and cluster culling | Cork frame 190–205 ms; first ring and impostor hand-off unchanged |
+| N4 | High | 36-view impostor bake is 9.23 s of the 14.42 s forest | Bake quality tier (views/mips) or GPU bake | Bake ≤ 6 s; load 18–20 s; far capture unchanged |
+| N5 | Low | `octreeT` still absorbs the previous queue tail (`TOP_OF_PIPE`); depth/water slots dead | `ALL_COMMANDS`/`COLOR_ATTACHMENT_OUTPUT`; remove dead slots | Traversal attribution independent of the card draw; no zero-only intervals |
 
-## Execution status
+The benchmark-attribution fix is not an open issue: `VULKAN_BENCH_REPORT` used
+to average the loading frames (867 frames, 2.905 ms GPU) and now waits for
+`!sceneContentLoading()` plus the first raymarch revision (257 frames,
+48.344 ms). It is recorded in `performance.tex` §Remediation.
+
+## Iteration 1 execution status
 
 The plan landed in `34e9b249` (`perf: execute the octree population and
-render-stall plan`). The main scene was re-recorded with
-`VULKAN_GENERATE_SCENE=main`, clear weather, afternoon, 8 ready frames, and
-`VULKAN_HIDE_UI=1`.
+render-stall plan`), followed by the foliage commits. The Main scene was
+re-recorded with `VULKAN_GENERATE_SCENE=main`, the default camera, 256 ready
+frames and `VULKAN_HIDE_UI=1`; the fixed-camera A/B/C used the cork camera with
+`VULKAN_NO_VEG=1`.
 
-| Measurement | Before | After | Notes |
+| Measurement | Iteration 1 | Iteration 2 | Notes |
 |---|---:|---:|---|
-| `LocalScene::loadScene` | 55.35 s | **16.16 s** | Nine forest units parallel |
-| Forest stamping | 45.66 s | **7.75 s** | 9 workers; per-layer content preserved |
-| First post-load frame | 3,561.86 ms | **218.74 ms** | Next frame 122.24 ms |
-| Table build | render thread | **814 ms worker** | No render-thread BFS |
-| Vegetation samples | render thread | **1,958 ms worker** | 404,179 samples |
-| Publish (swap/upload/enqueue) | seconds | **49.42 ms** | Main-thread cost |
-| Table nodes | 777,530 | **777,530** | Normal-scene hash unchanged |
-| Node upload | 74.64 MB host memcpy | **16.77 ms staged upload** | Device-local node/root |
-| `octree` interval | 189.8 ms mislabelled | **41.37 + 5.45 ms** | traversal + shading; 47.98 total |
-| GPU pass sum | 95.8 ms | **47.98 ms** | `[gpu] total` now includes traversal |
-
-H1 was exercised with `VULKAN_TREE_NODES=1000`: the first pass reached the
-786,432 cap with 11,247 pruned children, then rebuilt with a per-layer budget
-of 71,493 and published 421,835 nodes across all 11 layers. L2 produced
-`[frame] acquire-timeout` lines instead of phantom 1 s render frames.
+| `LocalScene::loadScene` | 55.35 s | **22.77 s** | 2.43×; forest parallel |
+| Forest stamping | 45.66 s | **14.42 s** | bake 9.23 + stamp 5.20 |
+| Stamp phase | 44.64 s serial sum | **5.20 s** | equals slowest unit; 6.7× / 74.5% |
+| Impostor bake phase | not measured | **9.23 s** | new 36-view content |
+| First table-publish frame | 3,561.86 ms | **232.69 ms** | table work off-thread |
+| True content-ready frame | 3,561.86 ms | **365.50 ms** | card rebuild 316.43 ms |
+| Table build | render thread | **706.8 ms worker** | no render-thread BFS |
+| Vegetation samples | render thread | **2,052.7 ms worker** | 404,179 samples |
+| Publish (swap/upload/enqueue) | seconds | **74.1 ms** | main-thread cost |
+| Table nodes | 777,530 | **683,522** | SDF foliage removed |
+| Table headroom | 8,902 (1.13%) | **102,910 (13.1%)** | per-layer budget retained |
+| Node upload | 74.64 MB host memcpy | **65.62 MB device-local, 43.2 ms** | staged |
+| CPU samples / derive | — | **10,681 derive groups** | 683,522 / 64 |
+| `octree` interval | 189.8 ms mislabelled | **41.77 + 5.74 ms** | split; sum 99.8% of frame |
+| Steady GPU | 95.8 ms pass sum | **48.34 ms total** | default camera |
+| Leaf cards | none | **161,664** | 12.93 MB, one draw |
+| Impostor atlases | 9 × 12 MiB | **9 × 12 MiB** | 108 MiB, unchanged size |
+| Benchmark average | 2.905 ms (867 frames) | **48.344 ms (257 frames)** | attribution fixed |
 
 | Issue | Status |
 |---|---|
-| C1 | **Done** — nine independent stamps run concurrently; per-layer instance order preserved |
-| C2 | **Done** — worker build + samples, deferred publish, one-frame edit latency; brush preview stays live |
-| H1 | **Done** — global cap retries with a per-layer budget; loud error if capacity cannot hold every layer |
-| H2 | **Done** — device-local node/root tables, staged upload, transfer→shader barrier |
-| H3 | **Done** — traversal/shading split; real stall slot map; `gpuTotal` includes traversal |
-| H4 | **Mostly done** — action/reset/tab-switch use frame/pending fences; scene-view teardown and texture-array rebuild keep the documented device-idle exception because ImGui descriptor-set removal needs the whole device quiescent |
-| M1 | **Done** — build/sample/publish/upload timers in the run log |
-| M2 | **Done** — two-table ping-pong; the next build target reserves the published size |
-| M3 | **CPU sharing done** — one immutable table copy per revision shared by panes; each pane still owns its descriptor set/GPU revision |
-| M4 | **Capability logging done** — the boot log names every aliased queue; collapsing the async submits is CPU-overhead work only and remains a frame-graph refactor |
-| L1 | **Done** — the blocking initial `UploadManager::flush()` is removed |
-| L2 | **Done** — `[frame] acquire-timeout` is logged separately |
+| C1 | **Closed** — stamp phase at its 5.20 s critical-path floor; bake is new content |
+| C2 | **Partial** — table build/samples off-thread and publish 74.1 ms; card rebuild and 2.76 s edit latency remain (N1, N2) |
+| H1 | **Closed** — 683,522 / 786,432 (86.9%), 102,910 nodes headroom; per-layer retry retained |
+| H2 | **Closed** — device-local node/root, staged upload, 43.2 ms for 65.62 MB |
+| H3 | **Partial** — split and labels correct; `TOP_OF_PIPE`/`BOTTOM_OF_PIPE` and dead slots remain (N5) |
+| H4 | **Mostly closed** — remaining idles are the documented texture/vegetation rebuild and pane teardown exceptions |
+| M1 | **Closed** — forest bake/stamp, card build/drain/upload, table build/sample/publish timers |
+| M2 | **Closed** — two-table ping-pong retains capacity |
+| M3 | **Partial** — one shared CPU table per revision; each pane still owns its GPU revision |
+| M4 | **Closed** — queue map logged once; no queues added |
+| L1 | **Closed** — initial `UploadManager::flush()` removed |
+| L2 | **Closed** — `[frame] acquire-timeout` logged separately |
 
 ## Template for `performance.tex`
 
@@ -120,8 +124,10 @@ again in the measured-budget table.>
 swapchain if relevant. State whether the run was clean or under host load.>
 \subsection{Headline Numbers}
 <5-8 bullet items. Each: number, denominator, source.>
+\subsection{Iteration N-1 Scorecard}
+<Table: old ID, status, measured outcome.>
 \subsection{Issue Register}
-<Table: ID, severity, measured cost, one-line fix.>
+<Table: new ID, severity, measured cost, one-line fix.>
 \subsection{Recommended Order}
 <Order + why. Put measurement fixes before the items they make measurable.>
 
@@ -132,43 +138,33 @@ swapchain if relevant. State whether the run was clean or under host load.>
 <booktabs table: measurement, value, evidence (file:line or log line).
 Separate the clean run from the variance run and from retired baselines.>
 
-\section{<Population Anatomy>}
+\section{Remediation Results}
+<Old issue by old issue: status, measured before/after, residual.>
+
+\section{<Population/Foliage Anatomy>}
 <Where the time goes; the independent units; the data structure; cost model.>
 
-\section{<Render-Stall Anatomy>}
+\section{<First-Frame/Stall Anatomy>}
 <Frame order; fence wait and update() ordering; interactive paths; noise.>
 
-\section{<Parallel Work While the Octree Changes>}
-<Who reads the table; who could overlap; queue topology; why a revision
-serialises the frame.>
-
-\section{Critical Issues}
-\subsection{C1: <title>}
-\label{sec:c1}
-\textbf{Severity: Critical.}
+\section{New Issues}
+\subsection{N1: <title>}
+\label{sec:n1}
+\textbf{Severity: <level>.}
 \textbf{Evidence.} <file:line, measured cost>
 \textbf{Mechanism.} <why the cost exists>
 \textbf{Fix.} <minimal change>
 \textbf{Expected effect.} <range + assumptions>
 \textbf{Validation.} <hash/capture/validation>
-\begin{tcolorbox}[promptbox={Prompt --- C1: <short goal>}]
+\begin{tcolorbox}[promptbox={Prompt --- N1: <short goal>}]
 <copy-paste implementation brief: goal, steps, files, validation>
 \end{tcolorbox}
-
-\section{High-Severity Issues}
-% H1..H4 follow the same six-field shape.
-
-\section{Medium-Severity Issues}
-% M1..M4.
-
-\section{Low-Severity / Hygiene Issues}
-% L1..L2.
 
 \section{Deliberately Unchanged}
 <What this audit does not touch and why.>
 
 \section{Implementation Roadmap and Expected Deltas}
-<Table: item, change, estimated effect.>
+<Table: item, change, estimated effect, dependency.>
 
 \section{Overall Score}
 \subsection{Rubric (This Audit's Scope)}
@@ -194,6 +190,7 @@ serialises the frame.>
 | The Gate | The exact hash/capture that must match | A vague “no regressions” |
 | Measured Budgets | Every headline number with file:line or log line | A number that appears only in prose |
 | Anatomy | The order of work and the independent units | A fix proposal before the mechanism |
+| Remediation Results | Old status, measured before/after, residual | A deletion of the evidence that it was once a problem |
 | Issue sections | Evidence, measured cost, mechanism, fix, effect, validation | A fix without a validation clause |
 | Roadmap | Item, change, effect, dependency | A different order from the prose |
 | Score | Weighted arithmetic and one design verdict | A score without the rubric |
@@ -201,21 +198,24 @@ serialises the frame.>
 
 ### Evidence rules
 
-1. **Measured vs inferred.** Mark inferences as inferences. The current audit
-   does this for the 3.56 s first-frame split: the table, vegetation and
-   atlas/pipeline work share the frame, and there is no timer that separates
-   them.
+1. **Measured vs inferred.** Mark inferences as inferences. This iteration
+   does this for the card LOD and bake-tier deltas: the 41.30 ms card and
+   66.37 ms branch costs are measured; the 20–40% saving is an estimate.
 2. **Clean vs loaded.** Keep a clean run and a variance run. Report shares and
-   counts as portable; report wall times as host-dependent.
+   counts as portable; report wall times as host-dependent. The tree logs
+   taken before the final instrumentation measured 21.4–22.4 s load and
+   13.1–14.3 s forest against the clean 22.77 / 14.42 s.
 3. **File:line, not file.** A claim about a loop, lock, submit or memory
    property must point at the line that proves it.
-4. **Counts before adjectives.** 777,530 nodes, 74.64 MB, 404,179 samples,
-   12,149 derive groups. Put the count in the table, then use it in prose.
+4. **Counts before adjectives.** 683,522 nodes, 65.62 MB, 404,179 samples,
+   161,664 cards, 10,104 clusters, 108 MiB of atlases. Put the count in the
+   table, then use it in prose.
 5. **Do not cite a retired audit by filename.** If a deleted report is needed
    for trend, call it “the retired setup audit” and quote only its number.
 6. **Compile the PDF.** `pdflatex -interaction=nonstopmode -halt-on-error
    -output-directory=/tmp/opencode performance.tex`; the PDF/aux files are
-   git-ignored. Check for overfull boxes and undefined references.
+   git-ignored. Run it twice for references. Check for overfull boxes and
+   undefined references.
 
 ### Severity rubric
 
@@ -230,242 +230,142 @@ serialises the frame.>
 
 ### Execution principles
 
-1. **Measure first, then move one variable.** M1 and H3 are cheap; land them
-   before the large rebuilds so the next A/B has trustworthy numbers. C1 can
-   start immediately because its metric is the load wall time.
-2. **One workstream per phase.** Do not combine the forest parallelisation
-   with the table worker; both change the content-ready path and make a
-   regression ambiguous.
-3. **Every phase keeps the gate.** Population phases compare per-layer node
-   hashes, impostor atlas hashes and the full table hash. Runtime phases compare
-   the same table hash and a fixed-camera capture. A scheduling change may
-   move a revision by one frame at the edit point, never more.
+1. **Measure first, then move one variable.** N1 is a pure removal of
+   duplicated work and N5 is measurement hygiene; land them before the large
+   rebuilds so the next A/B has trustworthy numbers.
+2. **One workstream per phase.** Do not combine the card reuse with the
+   slice rebuild; both change the content-ready path and make a regression
+   ambiguous.
+3. **Every phase keeps the gate.** Population phases compare card count/order,
+   per-layer seeds and the full table hash. Runtime phases compare the same
+   table hash and a fixed-camera capture.
 4. **Validation is not optional.** Every phase runs `make -j8 debug`,
    `make shaders`, GPU-assisted validation and synchronization validation.
 5. **Update the audit after each phase.** Change the measured budget, the
-   issue state, the roadmap delta and the score. Do not leave `performance.tex`
-   describing a tree that no longer exists.
+   issue state, the roadmap delta and the score. Do not leave
+   `performance.tex` describing a tree that no longer exists.
 
 ### Phase order
 
 | Phase | Items | Why this order | Exit criterion |
 |---|---|---|---|
-| 0. Baseline and attribution | M1, H3, L2 | Makes the rest measurable; three small diffs | Build/upload/vegetation/first-frame timers exist; interval sum matches wall time; boot timeout labelled |
-| 1. Population | C1 | Largest single wall-clock item; independent of the render table | Forest 45.7 s → 9–11 s; load 55.3 s → 19–25 s; hashes match |
-| 2. Table publish | C2 | Largest interactive item; needs phase 0's timers | First-frame excess ≤ 200 ms; brush publish ≤ 200 ms + 1 frame |
-| 3. Capacity and idles | H1, H4 | Cheap correctness/UX wins after the big paths move | Overflow is loud and uniform; no device idle on interactive paths |
-| 4. Memory path | H2, M2 | Now the table build is off-thread; fix how the bytes reach the GPU | Device-local node table; no growth copies; transient peak ≤ ~150 MB |
-| 5. Sharing and queues | M3, M4 | Depends on the immutable revision from phase 4 | One table copy per revision; queue labels match hardware |
-| 6. Latent waits | L1 | Low risk, do last | First ready frame has no unbounded flush |
+| 0. Attribution | N5 | Cheap; makes N3/N2 numbers honest | Traversal independent of card draw; dead slots removed |
+| 1. Card reuse | N1 | Largest removed duplicate per line changed; no content risk | Content-ready frame ≤ ~70 ms; card hash/capture match |
+| 2. Bake tier | N4 | Largest remaining load item; needs a quality decision | Bake ≤ 6 s; load 18–20 s; far capture match |
+| 3. Incremental revision | N2 | Largest interactive item; depends on the slice format | One-layer edit ≤ 200–500 ms; full-rebuild hash match |
+| 4. Card LOD | N3 | Frame-rate headroom; last because it changes content counts | Cork frame 190–205 ms; first ring unchanged |
 
-The report's recommended order (C1 → C2 → H4 → H1 → M1 → H2 → M2 → H3 → M3
-→ M4 → L1 → L2) is the same work; the phases only group the measurement fixes
-so they can be landed early. If the team prefers the report order literally,
-keep the same exit criteria and validation.
+The report's recommended order (N1 → N4 → N2 → N3 → N5) is the same work; the
+phases move N5 first because it is a measurement fix that makes N3's A/B
+trustworthy.
 
 ### Issue-by-issue plan
 
-#### C1 — Parallel forest, same layer content
+#### N1 — Reuse the worker-built cards
 
-- **Goal:** stamp the nine `(family, generation)` units concurrently without
-  changing a single node or instance.
-- **Touch:** `utils/MainSceneLoader.hpp` (extract the generation-loop body;
-  dispatch nine units; join at the end of the forest block). Only touch
-  `utils/TreeImpostor.cpp` if `bake` shares mutable state.
-- **Approach:** each worker owns its layer, `TreeHandler`, impostor slot and
-  timer. Keep the twelve instances sequential and in the same order. Do not
-  parallelise within a layer. Join before `layerImpostors()` is consumed; the
-  terrain/water section is independent of the forest.
-- **Validation:** per-layer canonical node-array hash; impostor atlas hash
-  with the fixed seed; full table hash; 108 instances and 9 layers unchanged.
-- **Done when:** load ≤ 25 s on an idle host, forest ≤ 11 s, all hashes match,
-  GPU-assisted validation clean.
+- **Goal:** no 161k-card rebuild on the render thread.
+- **Touch:** `MyApp.cpp` (`refreshTreeFoliageAssets`),
+  `utils/LayerFoliage.hpp` (settings/revision signature),
+  `utils/MainSceneLoader.hpp` (already builds the vectors).
+- **Approach:** compare the asset revision and the current
+  `Settings::foliage` hash. If current, reserve the total and append each
+  layer's `instances` in layer order. Rebuild only on a settings change, on a
+  worker. Skip the frame-fence drain on first attach; keep it for the
+  replacement path.
+- **Validation:** card count/order hash, per-layer seed, fixed-camera capture,
+  table hash, syncval.
+- **Done when:** the content-ready frame is ≤ ~70 ms and the card log shows a
+  concatenate cost below 20 ms.
 
-#### C2 — Worker table build and deferred publish
+#### N2 — Make a revision incremental
 
-- **Goal:** remove the BFS, the 74.64 MB copy and the 404k-sample vegetation
-  placement from the render thread.
-- **Touch:** `MyApp.cpp` (`refreshRaymarchTable`, the brush refresh path, the
-  update order), `utils/LocalScene.cpp` (no format change),
-  `vulkan/renderer/octree/OctreeRaymarchRenderer.cpp` (publish only).
-- **Approach:** add a second CPU table and a worker-owned rebuild job guarded
-  by an atomic in-flight bit. Build and place vegetation into the worker's
-  table/instance set. At the top of `update()`, swap the table, bump the
-  version and let the existing `upload(currentFrame)` publish. Keep the
-  current-frame brush path behind a debug flag for A/B. Record sky/brush/SDF
-  before the refresh so non-readers can overlap.
-- **Validation:** table hash identical; fixed-camera capture identical with a
-  one-frame allowance; synchronization validation and GPU-assisted validation
-  on the deferred publish.
-- **Done when:** first-frame excess ≤ 200 ms; brush stall ≤ 200 ms + 1 frame;
-  no table work on the render thread.
+- **Goal:** one-layer edit visible in ≤ 200–500 ms.
+- **Touch:** `MyApp.cpp` (paint funnel and refresh), `utils/LocalScene.cpp`
+  (slice build and vegetation buckets),
+  `vulkan/renderer/octree/OctreeRaymarchRenderer.cpp` (root swap).
+- **Approach:** record the edited layer and dirty AABB at the paint funnel.
+  Build only that layer's contiguous BFS slice into the ping-pong table and
+  reuse the other slices. Swap the layer root and bump the version. Regenerate
+  only the vegetation buckets intersecting the dirty AABB.
+- **Validation:** full-rebuild hash equivalence, fixed-camera capture after the
+  edit, syncval and GPU-assisted validation on the slice swap.
+- **Done when:** the edit appears within 200–500 ms of the stroke and the full
+  rebuild still produces the same hash.
 
-#### H1 — Capacity accounting
+#### N3 — Card LOD for the forest view
 
-- **Goal:** never lose whole layers silently at the 786,432-node cap.
-- **Touch:** `utils/LocalScene.cpp` (layer loop and child pruning),
-  `vulkan/renderer/octree/OctreeRaymarchRenderer.hpp` (cap comment),
-  `MyApp.cpp`/UI for the error surface.
-- **Approach:** reserve a per-layer slice, prune uniformly inside each layer,
-  and log an error naming any skipped layer. Keep the cap; compute it from the
-  device range and root count. Longer term, remove the single-range limit.
-- **Validation:** a synthetic scene at 100.1% of the cap logs the overflow and
-  still renders every layer; the normal scene's table hash is unchanged.
-- **Done when:** no silent layer loss; the 100.1% test is in the suite.
+- **Goal:** halve card overdraw outside the first ring without changing the
+  close view.
+- **Touch:** `foliage/FoliageSystem.cpp`, `foliage/FoliageSettings.hpp`,
+  `MyApp.cpp`, `docs/foliage.md`.
+- **Approach:** per-cluster distance/screen-size tier emitting 16/8/4 cards;
+  per-cluster bounding-sphere cull when the flat vector is built. Keep the
+  nearest ring at 16 cards and the same seed so the close capture is
+  identical. Keep the impostor hand-off unchanged.
+- **Validation:** three fixed cameras, card count/order hash, no alpha pop,
+  GPU-assisted.
+- **Done when:** the cork frame is 190–205 ms and the first-ring capture is
+  pixel-identical.
 
-#### H2 — Device-local node table and staging upload
+#### N4 — Cut the impostor bake work
 
-- **Goal:** stop the hottest random-access structure from living in mapped
-  host memory on discrete GPUs.
-- **Touch:** `vulkan/renderer/octree/OctreeRaymarchRenderer.cpp` (buffer
-  creation, upload, barriers), `MyApp.cpp` (publish ordering), streaming
-  helpers.
-- **Approach:** keep a host shadow; allocate node/root as
-  `DEVICE_LOCAL | TRANSFER_DST`; stage through `UploadManager`; replace the
-  HOST barrier with transfer→compute/fragment barriers plus the existing
-  timeline wait. Keep the payload path unchanged. Log the selected memory type
-  and heap once at init.
-- **Validation:** table hash identical; fixed-camera capture identical;
-  GPU-assisted validation for the new barriers; log confirms device-local
-  placement.
-- **Done when:** no host-visible node table on a discrete device; the log
-  proves the placement.
+- **Goal:** bake phase ≤ 6 s without changing the near tree.
+- **Touch:** `utils/TreeImpostor.cpp`, `utils/LayerImpostor.hpp`,
+  `docs/procedural_tree.md`.
+- **Approach:** quality tier: full 36 views for the two nearest yaw columns,
+  half resolution for the rest, shorter mip chain at the coarse tier. Keep the
+  atlas dimensions and a valid mip chain. A GPU bake is the longer-term
+  option, not the first step.
+- **Validation:** full-tier atlas hash, far capture at the hand-off distance,
+  card/tree count, GPU-assisted.
+- **Done when:** the forest log shows bake ≤ 6 s and the far capture matches.
 
-#### H3 — Honest GPU intervals and stall map
+#### N5 — Honest pass timestamps
 
-- **Goal:** make the `octree` number mean the march, and make a stall name the
-  pass that is stuck.
-- **Touch:** `MyApp.cpp` (interval marks), `app/GpuProfiler.cpp` (readback and
-  `dumpStall`), `app/GpuProfiler.hpp` (docs).
-- **Approach:** traversal in slots 0/1, shading in 2/3, sky outside the span.
-  Use `ALL_COMMANDS`/`COLOR_ATTACHMENT_OUTPUT` where appropriate. Rewrite
-  `dumpStall` against the real slot map and print 0/1 first. Under DEBUG,
-  assert the interval sum stays within 100–110% of the wall frame.
-- **Validation:** a known single-pass scene reports ≤ its wall time; the
-  interval sum matches the `[gpu]` total; the stall dump's labels match the
-  writer.
-- **Done when:** no interval can exceed the frame; the stale `rt`/water names
-  are gone.
-
-#### H4 — Remove interactive device idles
-
-- **Goal:** no full-device drain on action, reset, tab switch, scene-view
-  destroy or pane resize.
-- **Touch:** `MyApp.cpp` (`action`, `resetSceneState`, `prepareTabSwitch`,
-  `destroySceneView`, pane resize; texture rebuild stays the documented
-  exception).
-- **Approach:** use the frame-slot fence wait and
-  `deferDestroyUntilFence()`; bind an empty revision instead of clearing all
-  slots under idle. Keep `vkDeviceWaitIdle` for swapchain and device teardown.
-- **Validation:** synchronization validation on each converted path; a manual
-  rebuild must not produce a frame with zero submitted work.
-- **Done when:** none of the interactive paths contains a device idle.
-
-#### M1 — Per-phase timers
-
-- **Goal:** replace the estimates in the first-frame split with measurements.
-- **Touch:** `MyApp.cpp` (scoped timers), `utils/LocalScene.cpp`
-  (`buildRaymarchTable`), `OctreeRaymarchRenderer::upload`,
-  `generateVegetationFromRaymarchTable`.
-- **Approach:** one line per event, no per-frame spam: per-layer BFS nodes and
-  microseconds, allocation vs memcpy vs descriptor bind, vegetation clear vs
-  placement vs buckets, first-frame init by renderer, and `[stall]` when
-  `update()` exceeds 50 ms.
-- **Validation:** the new lines appear once per rebuild and contain the
-  numbers the audit table needs.
-- **Done when:** every estimated row in `performance.tex` is measured.
-
-#### M2 — Reuse table capacity
-
-- **Goal:** remove the 95 MB of doubling copies and the 300 MB transient peak
-  per rebuild.
-- **Touch:** `utils/LocalScene.cpp` (reserve), `MyApp.cpp` (table ownership).
-- **Approach:** reserve once from the previous table size × 1.1 or the cap;
-  keep two CPU tables and swap, retaining capacity.
-- **Validation:** table hash unchanged; `malloc`/copy counters show no growth
-  copies; transient peak target ≤ ~150 MB.
-- **Done when:** a rebuild reuses capacity and the peak is bounded.
-
-#### M3 — Share the table across panes
-
-- **Goal:** one CPU table and one GPU revision per version, not one per pane.
-- **Touch:** `MyApp.cpp` (`updateSceneViewRenderers`),
-  `vulkan/renderer/sceneview/SceneViewRenderer.*`.
-- **Approach:** share an immutable CPU table through a reference-counted
-  handle; give each pane its own descriptor set, not its own buffer. Copy only
-  for visible panes if sharing is not yet possible; reuse vector capacity.
-- **Validation:** P panes show the same table hash and the same capture;
-  memory accounting shows one node buffer per revision.
-- **Done when:** four panes no longer multiply the table footprint.
-
-#### M4 — Queue capability and submit collapsing
-
-- **Goal:** make the labels honest and remove avoidable CPU submits on aliased
-  devices.
-- **Touch:** `vulkan/renderer/SceneQueues.*` (log once),
-  `MyApp.cpp`/`SceneRenderer` (merge async submissions when queues alias).
-- **Approach:** do not add queues. Collapse tasks that share a queue into one
-  command buffer where the dependency graph allows it; log the queue map once
-  at startup.
-- **Validation:** frame capture unchanged; submit/semaphore counts drop on an
-  aliased device; no validation errors.
-- **Done when:** the queue map matches the hardware and the submit count is
-  lower.
-
-#### L1 — Initial upload flush
-
-- **Goal:** no unbounded transfer wait on the first ready frame.
-- **Touch:** `MyApp.cpp` (initial `UploadManager::flush`), `UploadManager`.
-- **Approach:** skip the flush on the raymarch path; otherwise time-box it
-  (only when queues are non-empty, at most 2 ms) and let the rest stream.
-- **Validation:** first ready frame log shows no flush wait; first frame still
-  shows sky/terrain.
-- **Done when:** the latent block is gone or bounded.
-
-#### L2 — Acquire-timeout label
-
-- **Goal:** stop 1 s boot `[frame]` values from looking like render stalls.
-- **Touch:** `vulkan/core/VulkanApp.cpp` (`[frame]` probe, `VK_TIMEOUT`
-  branch).
-- **Approach:** log the timeout separately or exclude it from the probe.
-- **Validation:** the boot log no longer has unexplained 1 s values.
-- **Done when:** boot timings are unambiguous.
+- **Goal:** traversal no longer absorbs the previous frame's queue tail.
+- **Touch:** `app/GpuProfiler.cpp` (`markTop`/`markBottom`, readback, slot map).
+- **Approach:** use `ALL_COMMANDS` or `COLOR_ATTACHMENT_OUTPUT` for the start
+  and end stages; delete the dead depth/water slots and the stale stall-dump
+  names.
+- **Validation:** a card-on/card-off A/B must not move the traversal interval;
+  the interval sum stays within 100–110% of the frame.
+- **Done when:** the card toggle changes only the shading interval and
+  `depth`/`water` are gone from the log.
 
 ### Dependency graph
 
 ```
-M1 ─┬─> C2 ─┬─> H2 ─> M3
-    │        └─> M2
-H3 ─┘
-C1 ─────────────────────> H1 ─> H4 ─> L1
-L2 (independent)
-M4 depends on the queue map only; can land with M3.
+N5 (independent)
+N1 (independent)
+N4 (independent)
+N2 ──> N3 (card LOD uses the same fixed-camera A/B; no code dependency)
 ```
 
 ### Acceptance metrics
 
-| Metric | Baseline | Target | Source |
+| Metric | Iteration 2 | Target | Source |
 |---|---|---|---|
-| `LocalScene::loadScene` | 55.35 s | ≤ 25 s | run log |
-| Forest stamping | 45.66 s | 9–11 s | run log |
-| First post-load frame | 3,561.86 ms | ≤ 200 ms over steady | `[frame]` |
-| Brush publish | seconds (estimated) | ≤ 200 ms + 1 frame | new timers |
-| Table nodes | 777,530 | unchanged | table hash |
-| Node-table copy per revision | 74.64 MB host copy | staged device-local transfer | upload timer / memory log |
-| Table growth copies | ~95 MB | 0 | allocator/copy counters |
-| Pane table copies | P × 74.64 MB | 1 per revision | memory accounting |
-| `octree` interval | 189.8 ms vs 95.8 ms other passes | march-only, ≤ frame | GPU profiler |
-| Interactive device idles | present | 0 | syncval / code search |
-| Boot phantom 1 s frames | present | labelled | run log |
+| `LocalScene::loadScene` | 22.77 s | ≤ 20 s | run log |
+| Forest | 14.42 s | ≤ 11 s | run log |
+| Impostor bake | 9.23 s | ≤ 6 s | `[forest]` |
+| Stamp phase | 5.20 s | ≤ 5.2 s (floor) | `[forest]` |
+| Content-ready frame | 365.50 ms | ≤ 70 ms | `[frame]` |
+| Card rebuild | 316.43 ms | ≤ 20 ms | `[foliage]` |
+| Edit-to-visible | 2.76 s | ≤ 0.5 s | `[raymarch]` |
+| Cork frame | 227.28 ms | 190–205 ms | `[gpu]` |
+| Table nodes | 683,522 | unchanged | table hash |
+| Table headroom | 13.1% | ≥ 10% | table line |
+| Node upload | 43.2 ms | ≤ 50 ms | upload line |
+| Steady GPU | 48.34 ms | ≤ 48 ms | `[Bench]` |
+| Traversal attribution | card toggle moves `octreeT` 5 ms | 0 ms | A/B |
+| Benchmark average | 48.344 ms / 257 frames | ready frames only | `[Bench]` |
 
 ### Definition of done for each phase
 
 - [ ] `make -j8 debug` passes, no new warnings.
 - [ ] `make shaders` passes.
 - [ ] GPU-assisted validation and synchronization validation are clean.
-- [ ] Per-layer node hash, impostor atlas hash and full table hash match.
-- [ ] Fixed-camera capture is pixel-identical (one-frame allowance only for
-      deferred publish at the edit point).
+- [ ] Table hash, per-layer card count/order and fixed-camera capture match.
 - [ ] The new timers/log lines are present and bounded.
 - [ ] `performance.tex` measured budgets, issue status, roadmap and score are
       updated.
@@ -480,17 +380,22 @@ M4 depends on the queue map only; can land with M3.
 4. Update the roadmap's expected delta to the measured delta.
 5. Recompute the rubric only if the scope weights changed; otherwise keep the
    formula and update the justification.
-6. Rebuild the PDF and check for overfull boxes and undefined references.
+6. Rebuild the PDF twice and check for overfull boxes and undefined references.
 
 ## Open risks
 
-- Parallel forest stamping is memory-bandwidth-bound; the 9–11 s estimate
-  assumes the allocator does not serialise. Measure the achieved parallelism
-  before promising a load number.
-- The one-frame deferred publish is a visible change for brush edits. Keep the
-  old path behind a debug flag until the capture gate is green.
-- The device-local table change can expose a latent barrier bug. Land it with
-  GPU-assisted validation on the smallest scene that still exercises a
-  revision.
-- The 98.87% cap is the largest correctness risk; land H1 before adding any
-  scene content or widening the map.
+- N1's worker-built vectors must be byte-identical to the render-thread rebuild;
+  the settings hash is the only guard. A stale hash would show the previous
+  season's cards.
+- N2's slice swap assumes the table's child links are absolute indices. They
+  are today; a format change breaks the incremental path silently, so keep the
+  full-rebuild hash gate.
+- N3 changes the card count; the forest test's deterministic repeat and the
+  fixed-camera captures are the visual gate, not a count assertion.
+- N4's quality tier changes the impostor atlas; the hand-off distance capture
+  is the only place a coarse side view can pop.
+- The 9.23 s bake is debug CPU rasterisation on 16 threads; a release build
+  moves it, but the share of load should remain the same.
+- The benchmark average now includes the first content-ready frame. That is
+  intentional: it is a real frame. If a future run needs a pure steady-state
+  number, add a warm-up window instead of counting load frames.

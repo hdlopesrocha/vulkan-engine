@@ -200,20 +200,21 @@ leaf, 180 branch-node cap / 120 foliage clusters for cork, 210 nodes /
 100 clusters for eucalyptus, and 210 nodes / 110 clusters for pine. The
 octree carries branches only; the foliage clusters drive instanced leaf cards
 and the far impostor bake. The terrain
-alone occupies about 414k raymarch-table nodes; the nine branch-only tree
-layers add about 280k, so the table cap was raised from 524k to 786k to keep all eleven roots
-and their surface nodes (the nine tree layers previously starved eucalyptus
-and pine when the cork layers filled the old cap). If a build still exceeds
-the cap, the breadth-first walk prunes the deepest children and the parent's
-trilinear field keeps those regions continuous. The headless
+alone occupies about **464,502** raymarch-table nodes; the nine branch-only
+tree layers add about **219,020**, so the full Main table is **683,522** of the
+**786,432**-node cap (**13.1%** headroom). Removing the old SDF foliage volumes
+cut 94,008 nodes from the 777,530-node iteration-1 table. If a build still
+exceeds the cap, the breadth-first walk retries with an equal per-layer budget
+and prunes the deepest children, so every layer keeps a root. The headless
 `VULKAN_TREES_PER_FAMILY`, `VULKAN_NO_TREES`, `VULKAN_TREE_MIN_SIZE`,
-`VULKAN_TREE_NODES`, `VULKAN_TREE_CLUSTERS` and `VULKAN_TREE_FOLIAGE_SIZE`
-knobs override the budget/LOD for measurements. `scripts/test_trees.sh`
+`VULKAN_TREE_NODES`, `VULKAN_TREE_CLUSTERS`, `VULKAN_TREE_FOLIAGE_SIZE` and
+`VULKAN_BAKE_VIEW_WORKERS` knobs override the budget/LOD/atlas workers for
+measurements. `scripts/test_trees.sh`
 renders the cork/eucalyptus/pine groves, A/Bs them against a no-tree baseline,
 checks the three generations and all nine layers, verifies the Settings cork
 toggle, and checks deterministic repeatability plus validation cleanliness.
 
-`MainSceneLoader` generates and bakes the nine tree layers concurrently, then stamps them into their octrees and leaf-card assets in a second parallel phase. Separating the CPU-bound atlas bake from the octree stamp pools avoids oversubscription; each layer keeps its own generated tree and instance order.
+`MainSceneLoader` generates and bakes the nine tree layers concurrently, then stamps them into their octrees and leaf-card assets in a second parallel phase. Separating the CPU-bound atlas bake from the octree stamp pools avoids oversubscription; each layer keeps its own generated tree and instance order. A debug Main build measures **13.7–14.5 s** for the forest: **8.7–9.2 s** in the bake phase (8.3 s with the `VULKAN_BAKE_VIEW_WORKERS=8` diagnostic) and **5.2 s** in the stamp phase. The stamp phase is at the slowest unit's critical-path floor; the bake is the dominant remaining load cost. The four-view-worker default can be overridden with the `VULKAN_BAKE_VIEW_WORKERS` diagnostic.
 
 Each layer owns its own baked `LayerImpostor`: a 3072x768 RGBA atlas with
 12 yaw columns x 3 pitch rows (36 views), a full alpha-weighted 12-level mip
