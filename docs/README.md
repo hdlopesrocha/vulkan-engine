@@ -27,8 +27,8 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `atmosphere.tex` | Fog, aerial perspective, Rayleigh/Mie scattering and cloud-shadow transmittance report. |
 | `parallel_setup.tex` | Startup parallelism and the sequential bring-up path. |
 | `dead_code_01.tex`, `dead_code_02.tex` | Linker-level dead-code audits at two commits. |
-| `performance.tex` | Performance audit, iteration 2: post-remediation load and render-loop stalls, the 36-view impostor bake, instanced leaf-card cost and the remaining first-frame/edit-latency issues. |
-| `performance.md` | Reusable `performance.tex` template, evidence rules and the phased remediation plan for every issue in the current audit. |
+| `performance.tex` | Performance audit, iteration 2: post-remediation load, the foliage/impostor cost and the measured verification of the N1–N5 fixes (card reuse, incremental table, card LOD, bake tier, Synchronization2 timestamps). |
+| `performance.md` | Reusable `performance.tex` template, evidence rules and the executed remediation/verification record for the current audit. |
 | `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `performance`, `hydraulic-erosion`); ignored build artifacts. |
 | `*.aux`, `*.log`, `*.out`, `*.toc` | LaTeX intermediates from local report builds; ignored. |
 | `pass_dependency_chart.svg` | Chart of per-frame render pass parallelism and dependencies. |

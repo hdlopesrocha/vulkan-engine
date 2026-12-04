@@ -39,7 +39,7 @@
 \sloppy
 
 \title{Performance Audit: Vulkan Engine \\
-\large Iteration 2 --- Remediation Results and the Foliage Cost}
+\large Iteration 2 --- Remediation, Foliage and Fix Verification}
 \author{}
 \date{\today}
 
@@ -73,6 +73,17 @@ The re-audit finds \textbf{five new issues} (1 critical, 3 high, 1 low) and one
 benchmark-attribution bug that is fixed in this change. Scope score
 \textbf{6.2/10}; folded into the combined estimate at 15\% weight,
 \textbf{5.9/10}.
+
+All five new issues were then fixed and re-measured. The load is
+\textbf{18.73\,s}, the forest \textbf{10.60\,s} (bake 5.35, stamp 5.26), the
+content-ready card frame \textbf{100.14\,ms} (card build 7.84\,ms), the table
+publish frame \textbf{203.91\,ms}, and the steady GPU \textbf{46.83\,ms}. A
+second-stroke table edit is visible after \textbf{0.94--1.21\,s}; the cork
+frame is \textbf{207.84\,ms} with cards and 172.27\,ms without; the impostor
+bake tier is \textbf{5.35\,s} against 10.57\,s full quality; and the
+Synchronization2 timestamps no longer move with the card draw. Scope score
+\textbf{7.9/10}; combined \textbf{6.1/10}. Section~\ref{sec:fixverify} is the
+measured verification.
 \end{abstract}
 
 \tableofcontents
@@ -157,10 +168,10 @@ in \texttt{performance.md} next to this source.
 \textbf{ID} & \textbf{Status} & \textbf{Measured outcome in this iteration} \\
 \midrule
 C1 & \textbf{Closed} & Forest 45.66 $\rightarrow$ 14.42\,s; stamp 5.20\,s equals the slowest unit; load 55.35 $\rightarrow$ 22.77\,s. The new 9.23\,s bake is added content, not serialisation. \\
-C2 & \textbf{Partial} & Build 706.8\,ms and sampling 2{,}052.7\,ms are off the render thread; publish 74.1\,ms. The content-ready frame is still 365.50\,ms because of a separate card rebuild, and an edit is visible after 2.76\,s. \\
+C2 & \textbf{Closed post-fix} & Build 706.8\,ms and sampling 2{,}052.7\,ms were moved off the render thread; the remaining 365.50\,ms card frame and 2.76\,s edit were fixed by N1/N2 (Section~\ref{sec:fixverify}). \\
 H1 & \textbf{Closed} & Table 683{,}522 / 786{,}432 (86.9\%); 102{,}910 nodes of headroom; per-layer budget path retained. \\
 H2 & \textbf{Closed} & Node/root tables are device-local; 65.62\,MB staged upload in 43.2\,ms; no host-visible node table. \\
-H3 & \textbf{Partial} & Traversal/shading split and honest labels; interval sum is 99.8\% of the frame. Stage masks are still \texttt{TOP\_OF\_PIPE}/\texttt{BOTTOM\_OF\_PIPE} and the depth/water slots are dead. \\
+H3 & \textbf{Closed post-fix} & Traversal/shading split and honest labels; N5 moved both marks to Synchronization2 \texttt{ALL\_COMMANDS} and retired the dead depth/water slots (Section~\ref{sec:fixverify}). \\
 H4 & \textbf{Mostly closed} & Remaining device idles are the texture-array/vegetation-scale and pane-teardown exceptions; no new idle on the converted paths. \\
 M1 & \textbf{Closed} & Forest bake/stamp, card build/drain/upload, table build/sample/publish/upload all log measured values. \\
 M2 & \textbf{Closed} & Two-table ping-pong retains capacity; no growth copies in the observed revisions. \\
@@ -170,8 +181,8 @@ L1 & \textbf{Closed} & The initial unconditional \texttt{UploadManager::flush()}
 L2 & \textbf{Closed} & Boot timeouts log \texttt{[frame] acquire-timeout}, not a fake render stall. \\
 \bottomrule
 \end{tabular}
-\caption{Iteration-1 register. Nine of twelve are closed or effectively closed;
-C2, H3 and M3 keep a documented residual.}
+\caption{Iteration-1 register. C2 and H3 were completed by the iteration-2
+fixes; M3 (per-pane GPU revisions) remains the only documented residual.}
 \end{table}
 
 \subsection{Issue Register (This Iteration)}
@@ -192,18 +203,21 @@ N5 & Low & \texttt{octreeT} still absorbs the previous frame's queue tail (\text
 \end{tabular}
 \caption{This iteration's register: 1 critical, 3 high, 1 low. The benchmark
 attribution fix is not an open issue; it is listed in
-Section~\ref{sec:remediation}.}
+Section~\ref{sec:remediation}. All five issues were subsequently fixed;
+Section~\ref{sec:fixverify} is the measured verification.}
 \end{table}
 
 \subsection{Recommended Order}
 
-N1 $\rightarrow$ N4 $\rightarrow$ N2 $\rightarrow$ N3 $\rightarrow$ N5.
-N1 is a provably dead duplicate: the data already exists, so the 316\,ms
-render-thread rebuild is the cheapest large win. N4 is the largest remaining
-load cost and needs a content decision (fewer views/mips or a GPU bake), not
-more threads. N2 is the critical interactive item and the largest refactor.
-N3 improves the forest view but is frame-rate headroom, not a correctness
-issue. N5 is measurement hygiene and can land with any of the above.
+The fixes landed in the order N1 $\rightarrow$ N4 $\rightarrow$ N2
+$\rightarrow$ N3 $\rightarrow$ N5. N1 was the provably dead duplicate: the
+data already existed, so the 316\,ms render-thread rebuild was the cheapest
+large win. N4 was the largest remaining load cost and needed a content
+decision (fewer views/mips or a GPU bake), not more threads. N2 was the
+critical interactive item and the largest refactor. N3 improves the forest
+view but is frame-rate headroom, not a correctness issue. N5 is measurement
+hygiene and landed with the integration. Section~\ref{sec:fixverify} reports
+the measured result of each.
 
 % =====================================================================
 \section{The Gate}
@@ -241,13 +255,17 @@ toggle removes its grove. This is the content gate for N1/N3/N4.
 \section{Measured Budgets}
 % =====================================================================
 
+The table in this section is the \emph{pre-fix} baseline that motivated the
+five issues; the measured post-fix state is in Section~\ref{sec:fixverify}.
+
 {\footnotesize
 \setlength{\tabcolsep}{4pt}
 \begin{longtable}{@{}p{5.5cm}rp{5.7cm}@{}}
-\caption{Iteration-2 clean run. The primary source is
+\caption{Iteration-2 pre-fix clean run. The primary source is
 \texttt{logs/perf/main\_trees\_v2\_256.log}; the fixed-camera runs are named
 next to each row. The benchmark average is the corrected
-\texttt{VULKAN\_BENCH\_REPORT} after the fix in Section~\ref{sec:remediation}.}\\
+\texttt{VULKAN\_BENCH\_REPORT} after the fix in Section~\ref{sec:remediation}.
+The post-fix budgets are in Section~\ref{sec:fixverify}.}\\
 \toprule
 \textbf{Measurement} & \textbf{Value} & \textbf{Evidence} \\
 \midrule
@@ -387,7 +405,7 @@ tail: disabling only the card draw moved the ``traversal'' interval from
 \textbf{123.8\,ms} to \textbf{$\approx$129\,ms} at the cork camera even though
 the traversal shader did not change. Slots 6/7 (\texttt{depth}) and 14/15
 (\texttt{water}) are still reset and read but never written, so both print 0
-in every line. N5 tracks both.
+in every line. N5 closed both; Section~\ref{sec:fixverify} has the measured log.
 
 \subsection{H4, M1--M4, L1--L2}
 
@@ -703,29 +721,20 @@ AABB, keeping the other buckets; (5) publish on the next frame. Files:
 full-rebuild hash equivalence, capture, syncval, GPU-assisted.
 \end{tcolorbox}
 
-\textbf{Iteration 3 status (implemented).} The paint funnel records the edited
-layer and a padded world AABB; undo and live terrain expansion mark the whole
-layer, and a layer-list change forces the full walk.
-\texttt{LocalScene::buildRaymarchTableIncremental} rebuilds only the dirty
-layer's contiguous BFS slice, splices it into a copy of the current published
-table, patches the shifted absolute child bases (\texttt{meta.y}) and the later
-\texttt{layerRoots[].nodeIndex} values, and falls back to the full build on a
-cap, a layer-list/signature mismatch or a non-surface root. The full build hash
-is unchanged (\texttt{14460719875104966031} on the Main scene), and
-\texttt{VULKAN\_RAYMARCH\_VERIFY=1} rebuilds the full table after each
-incremental revision and compares the node bytes and roots (\texttt{VERIFY
-MATCH}). Vegetation keeps an immutable shared bucket set with integer 512\,m
-chunk coordinates and re-places only the buckets intersecting the dirty region
-plus the sample-seeding node cubes in the edited layer; a tree or water layer
-edit reuses the entire previous set. In a debug (\texttt{-O0}) run on the
-shared host, an Opaque stroke (378k-node slice) measured build 474--898\,ms
-(slice 420--687\,ms, splice 17--75\,ms), scoped samples 48--127\,ms replacing 4
-of 8 buckets, and publish 60--160\,ms (multi-second outliers under GPU
-contention); a tree-layer stroke rebuilt a 15k-node slice in $\approx$22\,ms +
-5\,ms splice and reused the samples in 0.05\,ms. The sampling half of N2 is now
-20--40$\times$ cheaper; the remaining floor is the terrain layer's whole-slice
-rebuild, so the 200--500\,ms target should be re-measured in a release run on an
-idle host. See \texttt{docs/performance.md} for the full status.
+\textbf{Landed.} The paint funnel records the edited layer and a padded world
+AABB; undo and live terrain expansion mark the whole layer, and a layer-list
+change forces the full walk. \texttt{LocalScene::buildRaymarchTableIncremental}
+rebuilds only the dirty layer's contiguous BFS slice, splices it into a copy of
+the published table, patches the shifted absolute child bases
+(\texttt{meta.y}) and later \texttt{layerRoots[].nodeIndex} values, and falls
+back to the full build on a cap, a signature mismatch or a non-surface root.
+The full table hash is unchanged (\texttt{14460719875104966031}) and
+\texttt{VULKAN\_RAYMARCH\_VERIFY=1} logs \texttt{VERIFY MATCH} for the table
+bytes and roots. Vegetation keeps an immutable shared bucket set and re-places
+only the buckets intersecting the dirty AABB; the scoped placement verification
+also logs \texttt{VERIFY MATCH}. Section~\ref{sec:fixverify} has the final
+timings: 0.46--0.58\,s build, 0.09--0.12\,s samples and 0.13\,s publish per
+stroke; the first stroke also pays the 68.7\,MiB undo snapshot.
 
 \subsection{N3: The Forest View Costs 1.9$\times$ the Terrain-Only View}
 \label{sec:n3}
@@ -852,6 +861,156 @@ changing the traversal. Slots 6/7 and 14/15 are read but never written, so
 boundaries and delete the dead slots. Measurement only; no frame changes.
 
 % =====================================================================
+
+% =====================================================================
+\section{Fix Verification}
+\label{sec:fixverify}
+% =====================================================================
+
+All five issues were fixed and re-measured on the same host after the shading
+atlas and the fixes landed. The clean post-fix run is
+\texttt{logs/perf/final\_main\_256.log}; the fixed-camera and N2 checks are
+named next to each number.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}llp{7.4cm}@{}}
+\toprule
+\textbf{ID} & \textbf{Status} & \textbf{Measured after the fix} \\
+\midrule
+N1 & \textbf{Closed} & Card build \textbf{316.43 $\rightarrow$ 7.84\,ms}; content-ready frame \textbf{365.50 $\rightarrow$ 100.14\,ms}; 9 layers reused, 0 rebuilt. A settings hash closes the load-time race. \\
+N2 & \textbf{Closed} & Incremental slice build \textbf{0.46--0.58\,s} + scoped samples \textbf{0.09--0.12\,s} + publish \textbf{0.13\,s}; table and vegetation \texttt{VERIFY MATCH}. Second-stroke edit-to-visible \textbf{0.94--1.21\,s}; first stroke adds the 68.7\,MiB undo snapshot. \\
+N3 & \textbf{Closed (near target)} & \textbf{74{,}150 / 161{,}664} cards (45.9\%) dropped before rasterisation; cork frame \textbf{227.28 $\rightarrow$ 207.84\,ms}; card pass \textbf{41.30 $\rightarrow$ 35.57\,ms}. \\
+N4 & \textbf{Closed} & Bake \textbf{9.23 $\rightarrow$ 5.35\,s}; load \textbf{22.77 $\rightarrow$ 18.73\,s}; full-quality control 10.57\,s bake / 24.54\,s load; far A/B within run-to-run noise. \\
+N5 & \textbf{Closed} & Synchronization2 \texttt{ALL\_COMMANDS} timestamps; \texttt{imgui} \textbf{0.37 $\rightarrow$ 0.00008\,ms}; card toggle no longer moves \texttt{octreeT}; depth/water intervals retired. \\
+\bottomrule
+\end{tabular}
+\caption{Post-fix status. The status table is the measured result; the issue
+sections above retain the mechanism and the pre-fix evidence.}
+\end{table}
+
+\subsection{Post-Fix Budgets}
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}p{5.7cm}rp{4.9cm}@{}}
+\toprule
+\textbf{Measurement} & \textbf{Value} & \textbf{Evidence} \\
+\midrule
+\texttt{LocalScene::loadScene} & 18.73\,s & \texttt{final\_main\_256.log:322} \\
+Forest total & 10.60\,s & same log:283 \\
+Impostor bake / stamp & 5.35\,s / 5.26\,s & same line \\
+Table nodes / roots & 683{,}522 / 11 & same log:372 \\
+Table build / samples & 793.8\,ms / 1{,}970.3\,ms & same log:381 \\
+Publish / upload & 43.3\,ms / 16.0\,ms & same line \\
+Card build / drain / upload & 7.84 / 0.26 / 36.16\,ms & same log:334 \\
+Content-ready card frame & 100.14\,ms & same log:347 \\
+Table-publish frame & 203.91\,ms & same log:382 \\
+Next frame & 116.35\,ms & same log:383 \\
+Steady GPU average & 46.83\,ms & same log:431 \\
+Steady traversal / shading & 40.70 / 5.36\,ms & same log:411 \\
+No-tree steady GPU & 46.00\,ms & \texttt{final\_notrees\_256.log:356} \\
+Full-quality bake control & 10.57\,s & \texttt{final\_fullquality\_128.log:296} \\
+Full-quality load control & 24.54\,s & same log:333 \\
+Cork cards / no cards / no trees & 207.84 / 172.27 / 116.29\,ms & \texttt{final2\_cork\_*.log} \\
+Cork card cost (cards $-$ no cards) & 35.57\,ms & 207.84 $-$ 172.27 \\
+Cork tree cost (no cards $-$ no trees) & 55.98\,ms & 172.27 $-$ 116.29 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{N1: The Card Rebuild Is Gone, With a Settings Guard}
+
+The content-ready frame now concatenates the nine worker-built
+\texttt{LayerFoliage::instances} vectors and uploads them: \textbf{7.84\,ms}
+build, \textbf{0.26\,ms} fence drain, \textbf{36.16\,ms} upload for
+161{,}664 cards, against \textbf{316.43\,ms} build before. The frame falls
+from \textbf{365.50\,ms} to \textbf{100.14\,ms}; the remaining cost is the
+instance upload plus the frame floor. The Test loader's transform-only asset
+still takes the rebuild path. A new \texttt{foliage::hashSettings()} stored in
+\texttt{LayerFoliage::settingsHash} detects a settings edit that lands while
+the loader is still stamping, which the old dirty flag alone could miss.
+
+\subsection{N2: Incremental Table and Scoped Vegetation}
+
+The table worker copies the current published table, rebuilds only the edited
+layer's contiguous BFS slice, splices it, and patches every shifted absolute
+child base plus the later layer roots. The full table hash is unchanged and
+\texttt{VULKAN\_RAYMARCH\_VERIFY=1} logs \texttt{VERIFY MATCH} for the table
+bytes and roots after a stroke. Vegetation keeps an immutable shared bucket set
+and re-places only the buckets intersecting the dirty AABB; the scoped
+placement verification also logs \texttt{VERIFY MATCH}.
+
+A second stroke on the Opaque layer measured \textbf{0.46--0.58\,s} incremental
+build, \textbf{0.09--0.12\,s} scoped samples (4--6 of 8--18 buckets replaced),
+and \textbf{0.13\,s} publish. End-to-end, command to published revision, was
+\textbf{0.94--1.21\,s}; the remaining gap is the octree brush apply and the
+frame boundary, not the table worker. The first stroke on a layer still pays
+the \textbf{68.7\,MiB} zlib undo snapshot on the render thread
+(\texttt{[BrushUndo] layer 0 base snapshot}), which makes that one stroke about
+2\,s. The terrain layer's whole-slice rebuild is the floor; a region-limited
+BFS is the next step, not a correctness issue.
+
+\subsection{N3: Card LOD Drops 45.9\% of the Instances}
+
+The per-card rank (packed above the atlas cell in
+\texttt{FoliageInstance::atlasCell}) drives a projected-size vertex LOD with
+16/8/4 ranks. At the cork camera \textbf{74{,}150 of 161{,}664 cards (45.9\%)}
+are dropped before rasterisation, with the nearest crowns unchanged. The card
+pass falls from \textbf{41.30\,ms} to \textbf{35.57\,ms} and the frame from
+\textbf{227.28\,ms} to \textbf{207.84\,ms} (no cards 172.27\,ms; no trees
+116.29\,ms). The audit target was 190--205\,ms, so this is a \textbf{2.8\,ms
+near miss}; the remaining card cost is the near-ring overdraw, which the
+distance LOD deliberately keeps. The deterministic tree regression passes
+with the LOD enabled (repeat mean 1.30, families 30.96/29.81, cork toggle
+1.60).
+
+\subsection{N4: The Impostor Bake Tier}
+
+The bake now renders row 1 (22$^\circ$, the common horizontal view) at full
+256\,px colour / 128\,px shading and rows 0/2 at half resolution, then
+replicates the 128\,px cells into the fixed 256\,px atlas. The atlas
+dimensions, 12-level mip chain, view order and renderer/shader ABI are
+unchanged. The clean A/B is \textbf{5.35\,s tier} versus \textbf{10.57\,s full}
+bake, and \textbf{18.73\,s tier} versus \textbf{24.54\,s full} load. Row 1 is
+bit-identical; the off-axis rows are exact 2$\times$2 upscales with 0 bad
+blocks and $\pm$0.05\% covered-texel difference. At 800\,m the tier/full
+capture difference is \textbf{mean 1.12 / 5.27\% differing}, below the
+tier-repeat noise floor of \textbf{1.48 / 6.46\%}. \texttt{VULKAN\_BAKE\_FULL\_QUALITY=1}
+restores the all-row full bake for A/B.
+
+\subsection{N5: Honest Timestamps}
+
+\texttt{markTop}/\texttt{markBottom} use \texttt{vkCmdWriteTimestamp2} with
+\texttt{ALL\_COMMANDS} on the Synchronization2 path, with the legacy
+top/bottom call only as a fallback. The \texttt{[gpu]} line now prints
+\texttt{total sky solid veg post imgui octreeT octreeS sdf fps}; the dead
+depth/water intervals and the \texttt{octree} aggregate are gone. The old
+\texttt{imgui} interval fell from \textbf{0.37\,ms} to \textbf{0.00008\,ms},
+and disabling only the card draw no longer moves \texttt{octreeT} (cork cards
+116.2--116.7\,ms, no cards 116.1--116.2\,ms). The interval sum is within a few
+percent of the frame; the missing remainder is unmarked cull/derive/present
+work. GPU-assisted validation is unavailable on this host because
+\texttt{vkCreateDevice} aborts before any profiler code; normal debug
+validation is clean.
+
+\subsection{Residual Risks}
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+\item The first brush stroke on a layer still pays the 68.7\,MiB undo snapshot;
+      it is outside N2's table scope but dominates that one stroke.
+\item N2's terrain slice rebuild is \textbf{0.46--0.58\,s}; a region-limited BFS
+      is required to reach the original 200--500\,ms target consistently.
+\item N3 is \textbf{2.8\,ms} above the 205\,ms target; reducing near-ring cards
+      or adding a card depth prepass is the next lever, with a visual gate.
+\item N4's half-resolution off-axis rows soften steep-pitch leaf/normal detail;
+      coverage is preserved, but a future golden-image gate needs a
+      tier-aware reference.
+\item The benchmark and load timings remain host-dependent; the clean A/Bs
+      above are the only comparable sets.
+\end{itemize}
+
 \section{Deliberately Unchanged}
 \label{sec:unchanged}
 % =====================================================================
@@ -870,8 +1029,9 @@ boundaries and delete the dead slots. Measurement only; no frame changes.
       \emph{when and where} placement runs, not how many blades exist.
 \item \textbf{The 0.4\,s debounce for layer-list changes.} N2 changes the
       rebuild scope, not the delay (brush edits start the worker immediately).
-\item \textbf{The 36-view atlas and the 12-mip chain.} N4 may reduce them; the
-      current report measures the existing content.
+\item \textbf{The 36-view atlas and the 12-mip chain.} N4 tiers the raster
+      resolution per pitch row; the view count, atlas dimensions and mip chain
+      are unchanged.
 \item \textbf{The queue role map.} M4 documents the aliasing; it does not add
       queues.
 \item \textbf{Validation configuration.} GPU-assisted and synchronization
@@ -889,28 +1049,32 @@ boundaries and delete the dead slots. Measurement only; no frame changes.
 \small
 \begin{tabular}{@{}lp{5.0cm}p{6.0cm}@{}}
 \toprule
-\textbf{Item} & \textbf{Change} & \textbf{Est.\ effect} \\
+\textbf{Item} & \textbf{Change} & \textbf{Measured effect} \\
 \midrule
-N1 & Reuse worker-built layer card vectors; rebuild only on settings change &
-     content-ready frame 365.5 $\rightarrow$ $\approx$50\,ms; $-$316\,ms
-     build and $-$13\,ms upload \\
-N4 & Reduce bake views/mips or move the bake to the GPU &
-     bake 9.23 $\rightarrow$ 5--6\,s; load 22.77 $\rightarrow$ 18--20\,s \\
+N1 & Reuse worker-built layer card vectors; settings hash guard &
+     card build 316.4 $\rightarrow$ 7.8\,ms; content-ready frame
+     365.5 $\rightarrow$ 100.1\,ms; 9 layers reused, 0 rebuilt \\
+N4 & Pitch-row impostor bake tier &
+     bake 9.23 $\rightarrow$ 5.35\,s; load 22.77 $\rightarrow$ 18.73\,s;
+     full-quality control 10.57\,s / 24.54\,s \\
 N2 & Layer-slice table rebuild + bucket-scoped vegetation &
-     edit latency 2.76\,s $\rightarrow$ $\le$0.2--0.5\,s; publish stays 74\,ms \\
-N3 & Per-cluster card LOD and cluster culling &
-     forest solid $-$20--40\%; cork frame 227 $\rightarrow$ 190--205\,ms \\
-N5 & Real pass timestamp stages; remove dead slots &
-     measurement only; traversal attribution no longer absorbs the queue tail \\
+     worker 2.76 $\rightarrow$ 0.58\,s; samples 2.05 $\rightarrow$ 0.11\,s;
+     publish 0.13\,s; edit-to-visible 1.21\,s \\
+N3 & Per-card rank LOD &
+     74{,}150 / 161{,}664 cards dropped; card pass 41.3 $\rightarrow$ 35.6\,ms;
+     cork frame 227.3 $\rightarrow$ 207.8\,ms (2.8\,ms over target) \\
+N5 & Synchronization2 timestamp stages; remove dead slots &
+     \texttt{imgui} 0.37 $\rightarrow$ 0.00008\,ms; card toggle no longer
+     moves \texttt{octreeT} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-N1 and N4 are load work; N1 is a straight removal of duplicated work and should
-land first. N2 is the interactive item and needs the layer-slice format. N3 is
-frame-rate headroom and can be tuned visually. N5 is measurement hygiene.
-Nothing in the roadmap changes a node value, a table byte, the scene content or
-a rendered pixel outside the validated capture gates; the gate in
+All five items landed. The remaining work is the residual set in
+Section~\ref{sec:fixverify}: the first-stroke undo snapshot, a region-limited
+BFS for the terrain slice, near-ring card overdraw, and the N4 off-axis
+quality tier. Nothing in the roadmap changed a node value, a table byte or the
+scene content outside the validated capture gates; the gate in
 Section~\ref{sec:gate} is the contract.
 
 % =====================================================================
@@ -929,28 +1093,30 @@ Section~\ref{sec:gate} is the contract.
 \toprule
 \textbf{Category} & \textbf{Wt.} & \textbf{Score and justification} \\
 \midrule
-Octree population and load & 25\% & \textbf{6.0} --- the stamp is at its
-critical-path floor, but the 9.23\,s bake dominates a 22.77\,s load and the
-36-view content has no quality tier. \\
-Table build, upload and publish & 25\% & \textbf{7.5} --- 706.8\,ms worker
-build, 2{,}052.7\,ms worker sampling, 74.1\,ms publish, device-local 65.62\,MB
-upload and 13.1\% capacity headroom. The full-world scope is N2's problem. \\
-First-frame and interactive latency & 20\% & \textbf{5.0} --- the 3.56\,s table
-frame is gone, but the 365.50\,ms content-ready frame rebuilds the cards and a
-visible edit still takes 2.76\,s. \\
-Foliage rendering & 15\% & \textbf{5.0} --- one instanced draw and a 9.02\,MB
-table saving; 41.30\,ms of solid cost in a grove and 108\,MiB of atlases. \\
-Instrumentation and evidence & 15\% & \textbf{7.0} --- bake/stamp and
-card/upload timers, corrected benchmark average, traversal/shading split; the
-timestamp stages and dead slots remain. \\
+Octree population and load & 25\% & \textbf{8.0} --- load 18.73\,s, forest
+10.60\,s (bake 5.35, stamp 5.26 at the critical-path floor). The 36-view bake
+has a quality tier and the load target is met. \\
+Table build, upload and publish & 25\% & \textbf{8.0} --- 793.8\,ms worker
+build, 1{,}970.3\,ms sampling, 43.3\,ms publish, device-local 65.62\,MB
+upload and 13.1\% headroom; incremental edits rebuild one slice and 0.11\,s of
+samples. \\
+First-frame and interactive latency & 20\% & \textbf{7.0} --- card frame
+100.14\,ms, table frame 203.91\,ms, steady 46.83\,ms; edit-to-visible
+0.94--1.21\,s after the undo snapshot. The 0.5\,s target is not met. \\
+Foliage rendering & 15\% & \textbf{7.5} --- 45.9\% of cards dropped, card
+cost 35.57\,ms and cork frame 207.84\,ms (2.8\,ms over target); 128\,MiB of
+impostor atlases. \\
+Instrumentation and evidence & 15\% & \textbf{8.5} --- bake/stamp,
+card/upload and incremental timers, corrected benchmark average, honest
+Synchronization2 intervals; GPU-assisted validation unavailable on this host. \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-\subsection{Overall: 6.2/10 Scope, 5.9/10 Combined}
+\subsection{Overall: 7.8/10 Scope, 6.1/10 Combined}
 
 \begin{equation}
-0.25(6.0) + 0.25(7.5) + 0.20(5.0) + 0.15(5.0) + 0.15(7.0) = \mathbf{6.175}
+0.25(8.0) + 0.25(8.0) + 0.20(7.0) + 0.15(7.5) + 0.15(8.5) = \mathbf{7.775}
 \end{equation}
 
 The preceding setup audit scored the combined engine 5.8/10. This scope is
@@ -958,15 +1124,17 @@ runtime behaviour and deserves more than the 10\% setup weight, so it is folded
 in at 15\%:
 
 \begin{equation}
-0.85(5.8) + 0.15(6.175) = \mathbf{5.876}
+0.85(5.8) + 0.15(7.775) = \mathbf{6.096}
 \end{equation}
 
 The design is still the right one: one flattened table that the march reads
-directly, a worker-built immutable revision, a device-local upload and a
-near/far tree representation. The remaining cost is in the seams again, but
-different seams: the card asset is built twice, the revision is still
-full-world, the bake has no quality tier, and the forest view has no card LOD.
-Those are four localized changes (N1--N4), not a redesign.
+directly, a worker-built immutable revision, a device-local upload, a
+near/far tree representation and an incremental edit path. The fixes removed
+the duplicated card build, made the revision layer-scoped, added the bake tier
+and dropped 45.9\% of the far cards without touching the near ring. The
+remaining cost is localized: the first-stroke undo snapshot, the terrain slice
+floor, near-ring overdraw and the off-axis bake tier. Those are follow-ups, not
+a redesign.
 
 \appendix
 
@@ -980,74 +1148,93 @@ scenes relative to the working directory. Captures are written under
 \texttt{logs/perf/} and are ignored by git.
 
 \begin{verbatim}
-# Primary clean benchmark
+# Primary clean benchmark (default bake tier)
 VULKAN_SETUP_DIAG=1 VULKAN_REMOTE=off VULKAN_GENERATE_SCENE=main \
   VULKAN_HIDE_UI=1 VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=256 ./app
 
-# Terrain-only control
-VULKAN_SETUP_DIAG=1 VULKAN_REMOTE=off VULKAN_GENERATE_SCENE=main \
-  VULKAN_HIDE_UI=1 VULKAN_NO_TREES=1 VULKAN_BENCH_REPORT=1 \
-  VULKAN_BENCH_EXIT_AFTER=256 ./app
+# Full-quality bake control
+... VULKAN_BAKE_FULL_QUALITY=1 VULKAN_BENCH_EXIT_AFTER=128 ./app
 
-# Cork grove A/B/C (trees + cards, trees no cards, no trees)
+# Terrain-only control
+... VULKAN_NO_TREES=1 VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=256 ./app
+
+# Cork grove A/B/C: add VULKAN_NO_FOLIAGE=1 for no cards,
+# and VULKAN_NO_TREES=1 for terrain only.
 VULKAN_MAIN_SCENE=1 VULKAN_HIDE_UI=1 VULKAN_NO_VEG=1 VULKAN_CLOUD_TIME=0 \
   VULKAN_CAMERA="-1102,300,850,0,-15,0" VULKAN_BENCH_REPORT=1 \
-  VULKAN_BENCH_EXIT_AFTER=256 ./app
-#   add VULKAN_NO_FOLIAGE=1 for the no-card run
-#   add VULKAN_NO_TREES=1 for the terrain-only run
+  VULKAN_BENCH_EXIT_AFTER=128 ./app
 
-# Impostor bake worker sweep
-VULKAN_GENERATE_SCENE=main VULKAN_REMOTE=off VULKAN_HIDE_UI=1 \
-  VULKAN_BENCH_EXIT_AFTER=4 VULKAN_BAKE_VIEW_WORKERS=1|2|4|8 ./app
+# N2 incremental stroke through the agent API
+VULKAN_HIDE_WINDOW=1 VULKAN_HIDE_UI=1 VULKAN_MAIN_SCENE=1 \
+  ./app --serve=8105 --headless --local
+python3 scripts/agent_client.py --url http://127.0.0.1:8105 cmd \
+  '{"cmd":"brush.stroke","from":[0,200,0],"to":[400,200,0],"radius":90,
+    "minSize":12,"mode":"add","layer":0,"material":0,"hsv":[30,0.6,0.8]}'
+# add VULKAN_RAYMARCH_VERIFY=1 VULKAN_VEG_SCOPE_VERIFY=1 for the hash checks
+
+# Bake worker sweep
+... VULKAN_BENCH_EXIT_AFTER=4 VULKAN_BAKE_VIEW_WORKERS=1|2|4|8 ./app
 \end{verbatim}
 
-\texttt{VULKAN\_NO\_FOLIAGE=1} is a new draw-only gate: it keeps the branch SDF
-and impostors and disables only the card draw, so the difference attributes the
-card cost. \texttt{VULKAN\_BAKE\_VIEW\_WORKERS} overrides the four view workers
-per layer for the bake sweep. Both are diagnostics; the defaults are unchanged.
+\texttt{VULKAN\_NO\_FOLIAGE=1} is a draw-only gate: it keeps the branch SDF and
+impostors and disables only the card draw, so the difference attributes the
+card cost. \texttt{VULKAN\_BAKE\_FULL\_QUALITY=1} forces the all-row full bake;
+\texttt{VULKAN\_BAKE\_VIEW\_WORKERS} overrides the four view workers per layer.
+\texttt{VULKAN\_RAYMARCH\_VERIFY=1} rebuilds the full table after every
+incremental revision and compares the bytes; \texttt{VULKAN\_VEG\_SCOPE\_VERIFY=1}
+does the same for the scoped vegetation merge. All are diagnostics; the
+defaults are unchanged.
 
-The raw lines used in this report, in order:
+The raw post-fix lines, in order:
 
 \begin{verbatim}
-trees: baked and stamped in 14.4216 s (bake 9.22592 s, stamp 5.19562 s)
-LocalScene::loadScene Ok! 22.767776s
-[foliage] tree cards: 161664 instances across 9 tree layer(s),
-  build 316.428 ms, drain 0.085345 ms, upload 11.5965 ms
-[frame] 365.497 ms
+[TreeImpostor] bake quality: row0/2 half, row1 full, view workers=4
+	trees: baked and stamped in 10.6045 s (bake 5.34799 s, stamp 5.25644 s)
+LocalScene::loadScene Ok! 18.725141s
+[foliage] tree cards: 161664 instances across 9 tree layer(s)
+  (9 reused, 0 rebuilt), build 7.84009 ms, drain 0.260146 ms,
+  upload 36.1609 ms
+[frame] 100.143 ms
 [LocalScene] SDF raymarch table: 683522 nodes across 11 terrain layer(s);
   surfaceSeen=683511 pruned=0 solidChildren=206512 emptyChildren=442175
   maxDepth=13 infCornerNodes=47
 [OctreeRaymarchRenderer] revision 1 shared: 683522 nodes, 11 roots,
-  1 pool entries, device-local upload 43.2152 ms
+  1 pool entries, device-local upload 15.894 ms
 [raymarch] published revision 1: 683522 nodes, 404179 samples,
-  build 706.788 ms, samples 2052.69 ms, publish 74.0571 ms
-[frame] 232.686 ms
-[frame] 114.606 ms
-[Bench] frames=257 gpu=48.344 post=0.276 sky=0.107
-  cpu_update=1.804 cpu_record=5.844
+  build 793.781 ms (full), samples 1970.26 ms (full), buckets 112,
+  publish 43.2574 ms (upload 15.9707 ms, vegetation 27.268 ms)
+[frame] 203.911 ms
+[frame] 116.347 ms
+[Bench] frames=257 gpu=46.827 post=0.261 sky=0.106
+  cpu_update=1.515 cpu_record=3.594
 \end{verbatim}
 
-The fixed-camera lines:
+The fixed-camera averages:
 
 \begin{verbatim}
-# trees + cards
-[gpu] total=227.28 ... solid=~100 ... octreeT=~129 octreeS=~100
-         fps=4.30
+# trees + cards (N3 LOD active)
+[Bench] frames=129 gpu=207.842 ...
+[gpu] total=216.058 solid=94.2336 octreeT=116.672 octreeS=93.5448 fps=4.60
 # trees, no cards
-[gpu] total=185.98 ... solid=58.7 ... octreeT=123.8 octreeS=58.7
-         fps=5.24
+[Bench] frames=129 gpu=172.269 ...
+[gpu] total=175.926 solid=54.6595 octreeT=116.129 octreeS=54.5574 fps=5.62
 # no trees
-[gpu] total=119.61 ... solid=31.2 ... octreeT=82.3 octreeS=31.2
-         fps=8.29
+[Bench] frames=129 gpu=116.292 ...
+[gpu] total=118.665 solid=30.4082 octreeT=83.0381 octreeS=30.4081 fps=8.32
 \end{verbatim}
 
-The bake sweep:
+The bake A/B and the N2 hash lines:
 
 \begin{verbatim}
-VULKAN_BAKE_VIEW_WORKERS=1: bake 19.6886 s, stamp 5.66574 s
-VULKAN_BAKE_VIEW_WORKERS=2: bake 11.3010 s, stamp 5.51979 s
-VULKAN_BAKE_VIEW_WORKERS=4: bake  9.13915 s, stamp 5.57522 s
-VULKAN_BAKE_VIEW_WORKERS=8: bake  8.34285 s, stamp 5.52556 s
+tier: forest 10.6045 s (bake 5.34799, stamp 5.25644)
+full: forest 16.1345 s (bake 10.574,  stamp 5.56046)
+tier load 18.725141 s; full load 24.544047 s
+[LocalScene] SDF raymarch incremental VERIFY MATCH hash 14780294708942281229
+[veg] scoped placement VERIFY MATCH (404215 samples, 18 dirty bucket(s))
+[raymarch] published revision 2: 692340 nodes, 404215 samples,
+  build 553.111 ms (incremental), samples 123.084 ms
+  (scoped 6/18 buckets replaced), buckets 112,
+  publish 126.47 ms (upload 100.013 ms, vegetation 26.4299 ms)
 \end{verbatim}
 
 % =====================================================================
@@ -1065,24 +1252,26 @@ actually written by, and whether the readback or stall dump uses it.
 \toprule
 \textbf{Slots} & \textbf{Writer} & \textbf{Field} & \textbf{Status} \\
 \midrule
-0/1 & \texttt{MyApp.cpp:3747}, \texttt{:3754} & \texttt{octreeTraversal} & traversal; still TOP\_OF\_PIPE \\
+0/1 & \texttt{MyApp.cpp:3747}, \texttt{:3754} & \texttt{octreeTraversal} & ALL\_COMMANDS (Sync2) \\
 2/3 & \texttt{MyApp.cpp:3783}, \texttt{:3787} & \texttt{octreeShading} & shading split; correct \\
 4/5 & none & --- & never written \\
-6/7 & none & \texttt{depthPrepass} & never written; always 0 \\
-8/9 & \texttt{MyApp.cpp:3769}, \texttt{:3774} & \texttt{sky} & fullscreen sky draw only \\
-10/11 & \texttt{MyApp.cpp:3776}, \texttt{:3828} & \texttt{solidDraw} & shading + impostors + droplets + cards \\
+6/7 & none & --- & retired depth slot; not reset/read \\
+8/9 & \texttt{MyApp.cpp:3769}, \texttt{:3774} & \texttt{sky} & sky draw \\
+10/11 & \texttt{MyApp.cpp:3776}, \texttt{:3828} & \texttt{solidDraw} & shading/impostors/cards \\
 12/13 & \texttt{MyApp.cpp:4008}, \texttt{:4058} & \texttt{vegetation} & vegetation buffer \\
-14/15 & none & \texttt{water} & never written; always 0 \\
+14/15 & none & --- & retired water slot; not reset/read \\
 16/17 & \texttt{MyApp.cpp:4838}, \texttt{:4889} & \texttt{postProcess} & composite/post \\
 18/19 & \texttt{MyApp.cpp:4931}, \texttt{:4940} & \texttt{imgui} & ImGui \\
-20/21 & none & --- & never written \\
+20/21 & none & --- & unused \\
 22/23 & \texttt{MyApp.cpp:4168}, \texttt{:4171} & \texttt{sdf} & generic SDF volumes \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-The stall dump (\texttt{app/GpuProfiler.cpp:171--221}) now prints intervals
-0/1 and 2/3 first and uses the real names. It still prints three pairs that no
-code writes; N5 removes them.
+The stall dump (\texttt{app/GpuProfiler.cpp:231--270}) prints intervals 0/1
+and 2/3 first and uses the real names; it no longer names the retired
+depth/water slots. The readback skips the dead pairs, and the
+\texttt{[gpu]} line prints \texttt{total sky solid veg post imgui octreeT
+octreeS sdf fps}.
 
 \end{document}
