@@ -22,7 +22,6 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `videos.md` | Video texture array, on-demand decode, video materials and playback. |
 | `virtual_refinement.md` | GPU adaptive refinement used before dual-contouring triangle generation. |
 | `water_droplets.md` | GPU water-droplet particle simulation and ray-marched rendering. |
-| `prompt_*.txt` | Implementation briefs for clouds, FFT music analysis, fire, grass, the generic SDF renderer and the smoke bomb. |
 | `octree.tex`, `gpu_octree_meshing.tex`, `tessellation_pipeline.tex` | Octree/SDF data structure, GPU-resident Surface Nets meshing and the tessellation/LoD/stitching pipeline. |
 | `qef_gpu.tex`, `raymarch-octree.tex` | QEF payload caching and reuse of octree traversal information in the SDF raymarcher. |
 | `atmosphere.tex` | Fog, aerial perspective, Rayleigh/Mie scattering and cloud-shadow transmittance report. |
