@@ -10,7 +10,18 @@
 #include <utility>
 
 #include "components/ColumnLayout.hpp"
-#include "components/ImGuiHelpers.hpp"
+#include "components/ColumnSection.hpp"
+#include "components/WindowGuard.hpp"
+#include "models/tree/AttractorDistribution.hpp"
+#include "models/tree/CrownShape.hpp"
+#include "models/tree/FoliageBump.hpp"
+#include "models/tree/FoliageCluster.hpp"
+#include "models/tree/FoliageParameters.hpp"
+#include "models/tree/FoliageShape.hpp"
+#include "models/tree/TaperFunction.hpp"
+#include "models/tree/TreeGenerator.hpp"
+#include "models/tree/TreeParameters.hpp"
+#include "models/tree/TreeNode.hpp"
 
 namespace {
 // Wait for the user to stop moving a slider before rebuilding: a rebuild

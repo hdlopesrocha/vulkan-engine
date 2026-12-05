@@ -1,6 +1,6 @@
 #include "BrushInterpolationWidget.hpp"
 #include "Brush3dWidget.hpp" // shared sdfTypeNames
-#include "components/ImGuiHelpers.hpp"
+#include "components/WindowGuard.hpp"
 #include "../math/geometry/Transformation.hpp"
 
 #include <imgui.h>

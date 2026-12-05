@@ -6,9 +6,10 @@
 #include <glm/glm.hpp>
 
 #include "Widget.hpp"
-#include "tree/TreeGenerator.hpp"
-#include "tree/TreeParameters.hpp"
-#include "tree/TreePresets.hpp"
+#include "models/tree/FoliageShape.hpp"
+#include "models/tree/TreeGenerator.hpp"
+#include "models/tree/TreeParameters.hpp"
+#include "models/tree/TreePresets.hpp"
 #include "utils/TestShape.hpp"
 
 // Editor for the procedural Generated Tree test shape. Parameter edits are

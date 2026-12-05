@@ -7,6 +7,7 @@
 
 #include "ControllerManager.hpp"
 #include "ControllerContext.hpp"
+#include "ControllerAction.hpp"
 #include "ControllerInput.hpp"
 
 #include "../utils/Brush3dManager.hpp"

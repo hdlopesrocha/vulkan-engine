@@ -1,5 +1,5 @@
 #include "ChunkMesh.hpp"
-#include "ChunkIds.hpp"
+#include "ChunkIdRegistry.hpp"
 #include "../scenes/LocalScene.hpp"
 #include "../space/OctreeNode.hpp"
 #include "../space/OctreeNodeData.hpp"

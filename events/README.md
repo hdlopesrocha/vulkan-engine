@@ -16,11 +16,12 @@ keyboard/mouse/gamepad/Wiimote publishers and the concrete event payloads that
 | `ControllerPage.hpp`, `ControllerContext.hpp` | Two-level page tree (category page -> control subpage) per controller, active-path navigation, non-propagating UI pages. |
 | `ControllerManager.hpp`, `ControllerParameters.hpp` | Owns the keyboard/mouse/gamepad/Wiimote contexts, shared speed tunables and per-controller brush apply mode; can switch all four contexts together. |
 | `PageCategory.hpp`, `PageControl.hpp`, `BrushApplyMode.hpp` | Enums for the active category (camera/brush/light), subpage control and Click-vs-Drag brush application. |
-| `ControllerInput.hpp` | `ControllerAction` aggregate plus `applyControllerAction()`, which routes deltas to the camera or selected brush according to the active page. |
+| `ControllerAction.hpp` | `ControllerAction` aggregate: controller-agnostic translate/rotate/scale, texture/attribute and brush-segment deltas produced by every publisher. |
+| `ControllerInput.hpp` | `applyControllerAction()`, which routes `ControllerAction` deltas to the camera or selected brush according to the active page. |
 | `KeyboardPublisher.hpp/.cpp` | Polls GLFW keys each frame and publishes camera/brush actions, fullscreen, close and brush-apply events. |
 | `MousePublisher.hpp/.cpp` | Chains the GLFW scroll callback and maps drag/scroll to camera actions per mouse page; suppresses camera events while ImGui captures the mouse. |
 | `GamepadPublisher.hpp/.cpp` | Polls the first GLFW joystick with a deadzone, caches buttons and applies stick and button actions through `ControllerManager`. |
-| `NunchukPublisher.hpp/.cpp`, `NunchukState.hpp` | Wiimote/Nunchuk support through wiiuse: background auto-connect, MotionPlus aim/color control, full sensor state snapshot for the UI. |
+| `NunchukPublisher.hpp/.cpp`, `WiimoteState.hpp` | Wiimote/Nunchuk support through wiiuse: background auto-connect, MotionPlus aim/color control, full sensor state snapshot for the UI. |
 | `RadialMenuHandler.hpp/.cpp` | Controller-agnostic radial-menu driver: toggle detection (Home key/mouse/nunchuk/gamepad), input vectors, page setup, texture/label/HSV rings. |
 | `TranslateCameraEvent.hpp`, `RotateCameraEvent.hpp`, `CameraMovedEvent.hpp` | Camera delta translation, Euler rotation, and a notification with the new world position for camera-following systems. |
 | `ApplyBrushToSceneEvent.hpp`, `SetBrush*Event.hpp` | Brush application, control mode, drag mode, paint mode, SDF type, texture index and HSV component edits. |

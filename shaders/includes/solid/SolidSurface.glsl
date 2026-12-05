@@ -370,7 +370,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
 
     // ── Unified debug views (IDs shared with the water path) ──
     // Canonical IDs live in includes/DebugModes.glsl (mirror of
-    // vulkan/includes/debug/DebugModes.hpp). Water-only views (sky/refraction/
+    // vulkan/includes/debug/DebugMode.hpp). Water-only views (sky/refraction/
     // noise/displacement/thickness/absorption/caustics/depth/compose) fall
     // through to normal shading here; 0 = normal render.
     int debugMode = ubo.debugMode;

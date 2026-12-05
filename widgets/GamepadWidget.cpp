@@ -9,6 +9,7 @@
 #include <wiiuse.h>
 #include <imgui.h>
 #include "components/ImGuiHelpers.hpp"
+#include "components/WindowGuard.hpp"
 
 static const char* buttonName(int b) {
     switch (b) {

@@ -1,5 +1,6 @@
 #include "AtmosphereWidget.hpp"
 #include "../../components/ColumnLayout.hpp"
+#include "../../components/ColumnSection.hpp"
 #include <vector>
 
 AtmosphereWidget::AtmosphereWidget(AtmosphereSettings& settingsRef)

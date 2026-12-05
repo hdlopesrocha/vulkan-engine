@@ -1,5 +1,5 @@
 #include "ChunkSnapshot.hpp"
-#include "ChunkIds.hpp"
+#include "ChunkIdRegistry.hpp"
 #include "../scenes/LocalScene.hpp"
 #include "../space/OctreeNode.hpp"
 #include "../space/OctreeNodeData.hpp"
@@ -10,7 +10,7 @@ namespace chunksnap {
 chunkproto::ChunkRecord makeRecord(ChunkIdRegistry& ids, const OctreeNodeData& nd, uint8_t layer) {
     chunkproto::ChunkRecord r;
     const OctreeNode* n = nd.node;
-    // Opaque registry id — never the node pointer (see ChunkIds.hpp).
+    // Opaque registry id — never the node pointer (see ChunkIdRegistry.hpp).
     r.id = ids.getOrAssign(const_cast<OctreeNode*>(n));
     r.minX = nd.cube.getMin().x;
     r.minY = nd.cube.getMin().y;

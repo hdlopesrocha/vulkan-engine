@@ -6,6 +6,9 @@
 
 #include "../../app/ImGuiTheme.hpp"
 #include "../../events/ControllerContext.hpp"
+// Kept so existing users of ImGuiHelpers::WindowGuard still compile after the
+// guard moved to its own header; new code should include WindowGuard.hpp.
+#include "WindowGuard.hpp"
 
 namespace ImGuiHelpers {
 
@@ -17,21 +20,6 @@ inline void SectionTitle(const char* text) {
     ImGui::TextUnformatted(text);
     if (font != nullptr) ImGui::PopFont();
 }
-
-// RAII guard for ImGui windows. Usage:
-// ImGuiHelpers::WindowGuard g("Title", &isOpen); if (!g.visible()) return;
-class WindowGuard {
-public:
-    WindowGuard(const char* title, bool* p_open = nullptr, ImGuiWindowFlags flags = 0)
-        : m_visible(ImGui::Begin(title, p_open, flags)) {}
-
-    ~WindowGuard() { ImGui::End(); }
-
-    bool visible() const { return m_visible; }
-
-private:
-    bool m_visible;
-};
 
 // Show a tooltip when the previous item is hovered. Accepts printf-style format.
 inline void SetTooltipIfHovered(const char* fmt, ...) {

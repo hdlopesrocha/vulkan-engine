@@ -3,7 +3,8 @@
 #include <imgui.h>
 
 #include "components/ColumnLayout.hpp"
-#include "components/ImGuiHelpers.hpp"
+#include "components/ColumnSection.hpp"
+#include "components/WindowGuard.hpp"
 
 TestSceneWidget::TestSceneWidget(ShapeCallback onShapeSelected)
     : Widget("Test Scene", u8"\uf1b2"),

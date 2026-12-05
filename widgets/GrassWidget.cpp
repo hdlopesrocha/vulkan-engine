@@ -3,8 +3,8 @@
 #include <imgui.h>
 
 #include "../vulkan/renderer/vegetation/VegetationRenderer.hpp"
-#include "components/ImGuiHelpers.hpp"
 #include "components/ColumnLayout.hpp"
+#include "components/WindowGuard.hpp"
 
 GrassWidget::GrassWidget(VegetationRenderer* vegRenderer_)
     : Widget("Grass", u8"\uf4d8"), vegRenderer(vegRenderer_) {

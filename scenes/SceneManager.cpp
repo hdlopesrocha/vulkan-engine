@@ -1,5 +1,11 @@
 #include "SceneManager.hpp"
 
+#include "../models/tree/TreeParameters.hpp"
+#include "LoadContext.hpp"
+#include "LoadOptions.hpp"
+#include "SceneType.hpp"
+#include "SceneTypeRegistry.hpp"
+
 #include <algorithm>
 #include <filesystem>
 #include <iostream>

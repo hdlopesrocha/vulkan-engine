@@ -4,7 +4,7 @@
 #include <utility>
 
 #include "Widget.hpp"
-#include "../foliage/FoliageSettings.hpp"
+#include "../models/tree/foliage/FoliageSettings.hpp"
 
 class FoliageRenderer;
 namespace foliage {

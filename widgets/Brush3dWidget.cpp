@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 #include "components/ImGuiHelpers.hpp"
+#include "components/WindowGuard.hpp"
 #include "components/SecondarySdfControls.hpp"
 #include "../sdf/primitives/SvgShape.hpp"
 #include "../types/SecondarySdfPattern.hpp"

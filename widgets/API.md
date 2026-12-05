@@ -105,13 +105,13 @@ preview (six 512 px cells) without creating an ImGui texture descriptor.
 
 ### `LayersWidget` (`LayersWidget.hpp`)
 
-Active `Scene` layer list: enable/disable, renderer kind, impostor gate and add/remove. App-global shared layers (the biome trees) are listed in a separate section with real/impostor gates but no rename/renderer/remove edits.
+Active `Scene` layer list: Render/Impostor gates, renderer kind and add/remove. App-global shared layers (the biome trees) are listed in a separate section with Render/Impostor gates but no rename/renderer/remove edits.
 
 - `LayersWidget(Scene* scene, SceneRenderer* renderer, std::function<void()> onLayersChanged = {}, std::function<void(Layer::Id)> onLayerRepopulate = {})` — binds the scene/renderer and the optional app callbacks (none owned).
 - `void render() override` — draws the per-scene rows, then the "Global layers (shared)" section (`Scene::globalLayerCount/globalLayerAt`), grouped by tree family, showing billboard/card counts.
 - `void setScene(Scene* scene)` — re-points the edited scene.
 - `void setAllowStructureEdit(bool allow)` — gates add/remove edits (disabled for the remote stream).
-- `void setOnGlobalLayerChanged(std::function<void(Layer::Id)> cb)` — called after a global layer's real/impostor gate changes so the host marks the raymarch table dirty and re-uploads the tree assets; global layers have no per-scene repopulate path.
+- `void setOnGlobalLayerChanged(std::function<void(Layer::Id)> cb)` — called after a global layer's Render/Impostor gate changes so the host marks the raymarch table dirty and re-uploads the tree assets; global layers have no per-scene repopulate path.
 
 ### `MusicWidget` (`MusicWidget.hpp`)
 
@@ -206,7 +206,7 @@ Global `Settings` editor with optional pointers to the atmosphere/cloud/sky bloc
 
 ### `StatsOverlay` (`StatsOverlay.hpp`)
 
-Draws the top-left performance overlay from an app-filled snapshot.
+Draws the top-left performance overlay from an app-filled snapshot (`StatsOverlayData`, defined in `StatsOverlayData.hpp`; its memory rows are `StatsMemoryBudget`, defined in `StatsMemoryBudget.hpp`).
 
 - `void render(const StatsOverlayData& data)` — draws the supplied timings, counters and memory budgets; holds no application back-pointer.
 
@@ -229,11 +229,11 @@ Draws the top-left performance overlay from an app-filled snapshot.
 - `void setMaterials(std::vector<MaterialProperties>* mats)` — material array edited by the shared material editor (not owned).
 - `void setOnMaterialChanged(std::function<void(size_t)> cb)` — called with the edited material index.
 
-### `TextureViewer` (`TextureViewerWidget.hpp`)
+### `TextureViewerWidget` (`TextureViewerWidget.hpp`)
 
 Base texture-layer browser with `MaterialProperties` editing, map previews and video-slot assignment.
 
-- `TextureViewer()` — constructs an unbound panel.
+- `TextureViewerWidget()` — constructs an unbound panel.
 - `void init(TextureArrayManager* arrayManager_, std::vector<MaterialProperties>* materials_)` — binds the array manager and material array (none owned).
 - `void setImageCount(uint32_t count)` — number of base images listed (mixer outputs and videos have their own panels).
 - `void render() override` — draws the browser.
@@ -281,7 +281,8 @@ Instance/device/swapchain/queue/descriptor/pipeline views plus per-queue in-flig
 ### Weather editor and components
 
 The weather window and its tabs live in [`weather/`](weather/API.md)
-(`WeatherWidget`, `weather_ui::Context` and the per-tab draw functions). The
+(`WeatherWidget`, `weather_ui::Context` in [`weather/Context.hpp`](weather/Context.hpp)
+and the per-tab draw functions). The
 ten panels it composes — `LightWidget`, `SkyWidget`, `NightWidget`,
 `StarWidget`, `MoonWidget`, `CloudWidget`, `AtmosphereWidget`, `WaterWidget`,
 `WindWidget` and `WindParticlesWidget` — live in
@@ -296,8 +297,8 @@ ten panels it composes — `LightWidget`, `SkyWidget`, `NightWidget`,
 | `SubPage` | `SubPage.hpp` | `label`, `textLabel` | Radial-menu subpage. |
 | `RingType` | `RingType.hpp` | `NONE`, `SUBPAGE`, `TEXTURE`, `LABEL`, `HSV_SLIDER` | Kind of the active radial ring. |
 | `OctreeExplorerWidget::CubeWithColor` | `OctreeExplorerWidget.hpp` | `BoundingCube cube`, `glm::vec3 color` | Debug-cube output of the expanded nodes. |
-| `app::StatsMemoryBudget` | `StatsOverlay.hpp` | `uint64_t flags`, `uint64_t usage`, `uint64_t budget`, `uint64_t size` | Memory-budget row drawn by the overlay. |
-| `app::StatsOverlayData` | `StatsOverlay.hpp` | `SceneRenderer* renderer`, `uint32_t loadedTextureLayers`, `float sceneTabBarHeight`, `bool profiling`, `bool* sdfProfiling`, `float depthPrepass`, `sky`, `solidDraw`, `vegetation`, `water`, `postProcess`, `imgui`, `sdf`, `sdfCpu`, `octreeMarch`, `fps`, `cpuUpdate`, `cpuRecord`, `uint64_t totalSubmitted`, `std::vector<StatsMemoryBudget> memoryBudgets` | App-filled plain snapshot; the overlay holds no back-pointer. |
+| `app::StatsMemoryBudget` | `StatsMemoryBudget.hpp` | `uint64_t flags`, `uint64_t usage`, `uint64_t budget`, `uint64_t size` | Memory-budget row drawn by the overlay. |
+| `app::StatsOverlayData` | `StatsOverlayData.hpp` | `SceneRenderer* renderer`, `uint32_t loadedTextureLayers`, `float sceneTabBarHeight`, `bool profiling`, `bool* sdfProfiling`, `float depthPrepass`, `sky`, `solidDraw`, `vegetation`, `water`, `postProcess`, `imgui`, `sdf`, `sdfCpu`, `octreeMarch`, `fps`, `cpuUpdate`, `cpuRecord`, `uint64_t totalSubmitted`, `std::vector<StatsMemoryBudget> memoryBudgets` | App-filled plain snapshot; the overlay holds no back-pointer. |
 | `ICON_FA_*` macros | `RadialMenuIcons.hpp` | Font Awesome 6 Solid UTF-8 labels, codepoints `U+F005`–`U+F3ED` | Page, subpage, navigation, control, paint-mode and light icons; see the header for the per-icon codepoint. |
 
 The weather settings blocks (`SkySettings`, `CloudSettings`, `AtmosphereQuality`

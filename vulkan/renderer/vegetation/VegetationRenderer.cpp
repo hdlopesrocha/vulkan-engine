@@ -13,6 +13,7 @@
 #include "VegetationRenderer.hpp"
 #include "../../../utils/FileReader.hpp"
 #include "../../../utils/GrassPlacement.hpp"
+#include "../../../utils/GrassInstance.hpp"
 #include "../../../scenes/SceneMaterialTable.hpp"
 #include <stdexcept>
 #include <cstring>

@@ -21,6 +21,7 @@
 
 #include "GltfWriter.hpp"
 #include "GrassPlacement.hpp"
+#include "GrassInstance.hpp"
 #include "scenes/SceneMaterialTable.hpp"
 #include "../math/geometry/BoundingCube.hpp"
 #include "../space/Octree.hpp"

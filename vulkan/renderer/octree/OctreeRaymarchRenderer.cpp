@@ -7,7 +7,7 @@
 #include "../DescriptorWriter.hpp"
 #include "../CommandBufferState.hpp"
 #include "../../pipeline/ShaderStage.hpp"
-#include "../../includes/debug/DebugModes.hpp"
+#include "../../includes/debug/DebugMode.hpp"
 
 #include <algorithm>
 #include <chrono>

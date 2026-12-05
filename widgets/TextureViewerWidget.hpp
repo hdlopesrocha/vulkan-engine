@@ -12,9 +12,9 @@
 
 class VideoTextureService;
 
-class TextureViewer : public Widget {
+class TextureViewerWidget : public Widget {
 public:
-    TextureViewer();
+    TextureViewerWidget();
     void init(TextureArrayManager* arrayManager_, std::vector<MaterialProperties>* materials_);
     // Base image layer count: the Textures panel lists only base images (the
     // TextureMixer outputs and videos have their own widgets).

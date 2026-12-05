@@ -11,7 +11,7 @@
 #include <unistd.h>
 #include <vector>
 
-#include "server/ChunkIds.hpp"
+#include "server/ChunkIdRegistry.hpp"
 #include "server/ChunkMesh.hpp"
 #include "server/ChunkSnapshot.hpp"
 #include "server/SceneServer.hpp"

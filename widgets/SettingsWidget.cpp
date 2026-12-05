@@ -4,7 +4,8 @@
 #include "../weather/CloudSettings.hpp"
 #include "../weather/SkySettings.hpp"
 #include "components/ColumnLayout.hpp"
-#include "vulkan/includes/debug/DebugModes.hpp"
+#include "components/ColumnSection.hpp"
+#include "vulkan/includes/debug/DebugMode.hpp"
 #include <algorithm>
 #include <vector>
 
@@ -352,7 +353,7 @@ void SettingsWidget::render() {
     sections.emplace_back([this]() {
         ImGuiHelpers::SectionTitle("Debug Visualisation");
         ImGuiComponents::ColSeparator();
-        // Canonical IDs/names live in vulkan/includes/debug/DebugModes.hpp; the
+        // Canonical IDs/names live in vulkan/includes/debug/DebugMode.hpp; the
         // shaders mirror them in includes/DebugModes.glsl. Both surfaces
         // dispatch on the same IDs, so a view only ever affects the surface
         // it applies to and the rest keeps rendering normally.

@@ -2,8 +2,10 @@
 
 #include "../vulkan/resources/TextureArrayManager.hpp"
 #include "components/ColumnLayout.hpp"
+#include "components/ColumnSection.hpp"
 #include "components/MaterialEditor.hpp"
 #include "components/ImGuiHelpers.hpp"
+#include "components/WindowGuard.hpp"
 
 #include <imgui.h>
 

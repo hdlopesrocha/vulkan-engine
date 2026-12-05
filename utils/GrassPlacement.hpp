@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 
 #include "../math/geometry/Geometry.hpp"
+#include "GrassInstance.hpp"
 
 // Deterministic grass placement shared by VegetationRenderer's CPU fallback
 // path and the offline exporters. Vulkan-free on purpose: the Blender export
@@ -16,19 +17,11 @@
 // keep them in sync. The runtime GPU path expands the chunk mesh into
 // area-weighted slots with a deterministic per-triangle hash instead of this
 // file's mt19937/shuffle, so the exact slot set can differ; the tuft placement
-// rule itself is identical.
-
+// rule itself is identical. The resolved tuft type lives in GrassInstance.hpp.
 namespace grass {
 
 // Instances per world-space unit of triangle area.
 constexpr float kDensity = 0.01f;
-
-struct Instance {
-    glm::vec3 position{0.0f};
-    glm::vec3 normal{0.0f, 1.0f, 0.0f};
-    int variant = 0;
-    float rotation = 0.0f; // 0..1 fraction of a full turn around +Y
-};
 
 // Bit i set = material i seeds blades (sceneGrassBrushMask in
 // scenes/SceneMaterialTable.cpp). Passed explicitly so this header stays free

@@ -4,6 +4,7 @@
 #include <imgui.h>
 #include <string>
 #include "../../components/ImGuiHelpers.hpp"
+#include "../../components/WindowGuard.hpp"
 #include "../../../types/Settings.hpp"
 
 WindWidget::WindWidget(VegetationRenderer* vegetationRenderer_, Settings* settings_)

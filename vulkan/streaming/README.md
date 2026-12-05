@@ -12,7 +12,7 @@ Asynchronous GPU upload pipeline for streamed chunk geometry. Worker threads bui
 | `UploadJob.hpp` | A complete job: category, priority, one or more `BufferUpload`s and the main-thread completion callback. |
 | `StreamCategory.hpp` | `Solid`, `Water` and `Count`; selects the queue and worker pool. |
 | `StreamCommon.hpp` | Umbrella include for the job-side types. |
-| `LockFreeQueue.hpp` | Vyukov-style MPSC queue used for many producers (workers) and one consumer (`UploadManager`). |
+| `MPSCQueue.hpp` | Vyukov-style MPSC queue used for many producers (workers) and one consumer (`UploadManager`). |
 | `StagingSlot.hpp` | Host-visible persistently mapped staging buffer, command buffer, fence, binary signal semaphore and completion callback. |
 | `StagingBufferPool.hpp`, `.cpp` | Fixed pool of staging slots; `acquireFree()` returning null is the only back-pressure in the system. |
 | `UploadManager.hpp`, `.cpp` | Per-category queues, submission to the geometry-transfer queue (or the graphics queue when no dedicated queue exists), non-blocking fence polling, slot recycling, `prepareFrameWaits()` and blocking `flush()`. |

@@ -40,7 +40,7 @@ Binds one `LocalScene` to a `WebServer`; safe to start/stop repeatedly and calla
 - `Counters counters() const`
 - `ChunkIdRegistry& ids()`
 
-### `ChunkIdRegistry` (`ChunkIds.hpp`)
+### `ChunkIdRegistry` (`ChunkIdRegistry.hpp`)
 Thread-safe registry mapping live octree nodes to opaque monotonic wire IDs.
 - `static constexpr uint64_t kInvalid = 0`
 - `uint64_t getOrAssign(OctreeNode* node)` — assigns a fresh ID once per live node; `0` for null.
@@ -49,8 +49,8 @@ Thread-safe registry mapping live octree nodes to opaque monotonic wire IDs.
 - `OctreeNode* lookup(uint64_t id)`
 - `bool verify(uint64_t id, OctreeNode* ptr)` — true only when the mapping agrees in both directions.
 
-### `agentjson::Value` (`AgentApi.hpp`)
-Dependency-free JSON value tree.
+### `agentjson::Value` (`Value.hpp`)
+Dependency-free JSON value tree; parser/writer and base64 helpers are declared in `AgentApi.hpp`.
 - Nested `enum class Type { Null, Bool, Number, String, Array, Object }`.
 - `Value() = default`; explicit constructors for `bool`, `double`, `int`, `unsigned`, `int64_t`, `uint64_t`, `float`, `const char*`, `std::string`.
 - `static Value array()`, `static Value object()`
@@ -70,8 +70,8 @@ Dependency-free JSON value tree.
 
 | Type | Header | Fields / values | Notes |
 | --- | --- | --- | --- |
-| `AgentRenderRequest` | `WebServer.hpp` | `format="png"`, `includeUi=false`, `hasPosition`, `position[3]`, `hasOrientation`, `orientation[4]`, `hasTarget`, `target[3]`, `hasUp`, `up[3]`, `hasFov`, `fov=60`, `width=0`, `height=0` | One `GET /render` capture; zero size means native swapchain size. |
-| `AgentRenderResult` | `WebServer.hpp` | `bytes`, `contentType="image/png"`, `width`, `height` | Captured frame returned by the render handler. |
+| `AgentRenderRequest` | `AgentRenderRequest.hpp` | `format="png"`, `includeUi=false`, `hasPosition`, `position[3]`, `hasOrientation`, `orientation[4]`, `hasTarget`, `target[3]`, `hasUp`, `up[3]`, `hasFov`, `fov=60`, `width=0`, `height=0` | One `GET /render` capture; zero size means native swapchain size. |
+| `AgentRenderResult` | `AgentRenderResult.hpp` | `bytes`, `contentType="image/png"`, `width`, `height` | Captured frame returned by the render handler. |
 | `SceneServer::Counters` | `SceneServer.hpp` | `uint64_t upserts`, `deletes` | Live stream counters. |
 | `chunkproto::ChunkRecord` | `ChunkRecord.hpp` | `id`, `minX/minY/minZ`, `size`, `level`, `lod`, `chunkLod`, `isLeaf`, `spaceType`, `layer`, `version`, `brushIndex`, `sdf[8]` | Packed 76-byte wire chunk; `lod`/`chunkLod` are `+1` shifted. |
 | `chunkproto::SceneMetaLayer` | `SceneMetaLayer.hpp` | `layer`, `rootMinX/Y/Z`, `rootLen`, `chunkSize`, `rootChunkLod`, `renderer`, `name` | Per-layer LoD rung/lattice metadata; `renderer` 0 Solid / 1 Water. |

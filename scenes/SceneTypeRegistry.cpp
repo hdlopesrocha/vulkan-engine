@@ -1,14 +1,16 @@
-#include "SceneType.hpp"
+#include "SceneTypeRegistry.hpp"
 
 #include <stdexcept>
 
 #include "BlendTestLoader.hpp"
 #include "DisplacementTestLoader.hpp"
 #include "LisbonLoader.hpp"
+#include "LoadOptions.hpp"
 #include "MainSceneLoader.hpp"
 #include "MusicSceneLoader.hpp"
 #include "OpenWorldLoader.hpp"
 #include "PatternTestLoader.hpp"
+#include "SceneType.hpp"
 #include "TestSceneLoader.hpp"
 
 namespace scene {

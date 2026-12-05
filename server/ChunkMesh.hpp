@@ -7,7 +7,7 @@
 // therefore never carries Cartesian vertices; the host does not evaluate or
 // tessellate them.
 //
-// The id is OPAQUE (see ChunkIds.hpp): it is resolved to a live node through
+// The id is OPAQUE (see ChunkIdRegistry.hpp): it is resolved to a live node through
 // the scene's registry and verified after a structural walk, so a stale id
 // simply yields "not found" instead of a dangling pointer.
 

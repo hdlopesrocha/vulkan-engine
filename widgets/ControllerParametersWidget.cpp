@@ -2,6 +2,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include "components/ImGuiHelpers.hpp"
+#include "components/WindowGuard.hpp"
 
 #include "../utils/Brush3dManager.hpp"
 #include "types/BrushEntry.hpp"

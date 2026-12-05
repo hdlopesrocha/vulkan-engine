@@ -1,4 +1,6 @@
 #pragma once
+#include "Entry.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -9,15 +11,9 @@
 // Ring of recent queue submissions, shared by all submit sites. When a fence
 // wait exceeds a few seconds (amdgpu watchdog territory), dump() shows exactly
 // which tagged jobs were submitted last, so a GPU ring hang is attributable to
-// the job at the head of the ring.
+// the job at the head of the ring. The element type is SubmissionTracker::Entry
+// (Entry.hpp).
 namespace SubmissionTracker {
-
-struct Entry {
-    uint64_t seq;
-    uint64_t wallMs;      // steady-clock ms since process start (relative order)
-    uint64_t wallClockS;  // system-clock epoch seconds (correlates with dmesg/journalctl)
-    char tag[24];
-};
 
 inline constexpr uint32_t kEntries = 128;
 

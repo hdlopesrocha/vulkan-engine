@@ -17,6 +17,7 @@ small numeric utilities shared by the octree, tessellator and renderers.
 | `BrushPainter.hpp` / `BrushPainter.cpp`, `TextureCoordPainter.hpp` / `TextureCoordPainter.cpp` | Interfaces that paint a node's material/HSV and its texture technique/UV scale without computing a surface vertex. |
 | `BrushMode.hpp`, `TextureType.hpp` | Brush sentinels (`DISCARD_BRUSH_INDEX`, `LAND_BRUSH_INDEX`, `NORMAL_BRUSH_INDEX`) and the per-vertex texture-mapping enum shared with the shaders. |
 | `WindFieldCpu.hpp` | Header-only CPU mirror of the shared GPU wind fBm (`pcgHash`, `hash33`, Perlin octaves, ambient wind) used to integrate cloud drift. |
+| `FbmParams.hpp` | `WindFieldCpu::FbmParams` POD: frequency/lacunarity/gain/amplitude/vertical/seed/speed/octaves subset of `weather::WindSettings` consumed by the ambient wind. |
 | `Math.hpp` / `Math.cpp`, `Common.hpp` | Clamp/range helpers, Euler-to-quaternion, QEF linear solve, brightness/contrast, gzip stream helpers, and the canonical `CUBE_CORNERS` table. |
 | `geometry/` | Bounding volumes, ray/cube intersection, `Transformation`, the 64-byte `Vertex`/hasher and the `Geometry` builder; see `math/geometry/README.md`. |
 

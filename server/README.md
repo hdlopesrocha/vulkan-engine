@@ -9,14 +9,16 @@ Dependency-free server-side support for streaming an octree scene to remote clie
 | File / folder | Purpose |
 |---|---|
 | `WebServer.hpp`, `WebServer.cpp` | POSIX-socket HTTP/1.1 and WebSocket transport. Serves the viewer at `/`, `GET /health`, `/state`, `/render`, `/textures/...` and built `dist/` assets; dispatches binary gzip chunk frames and JSON text frames on client threads. |
+| `AgentRenderRequest.hpp`, `AgentRenderResult.hpp` | POD payloads for the `GET /render` handler: optional camera overrides plus the captured bytes/content type/size. |
 | `SceneServer.hpp`, `SceneServer.cpp` | Binds one `LocalScene` to `WebServer`: installs snapshot, metadata and mesh providers, forwards live `pushUpsert`/`pushDelete` edits, resets the stream for in-place rebuilds and keeps counters. |
 | `ChunkProtocol.hpp`, `ChunkProtocol.cpp` | CHK1 wire format: message type constants, gzip helpers, scene metadata and mesh builders, record encoder/decoder. |
 | `ChunkRecord.hpp` | Packed 76-byte chunk record (opaque id, cube, level, LoD/chunkLoD, type, layer, version, brush index, eight corner SDF samples). |
 | `ChunkSnapshot.hpp`, `ChunkSnapshot.cpp` | Converts octree nodes into records and collects all chunks plus per-layer root lattice metadata. |
 | `ChunkMesh.hpp`, `ChunkMesh.cpp` | Resolves an opaque chunk id and returns the SDF-only empty mesh reply used for protocol compatibility. |
-| `ChunkIds.hpp` | Thread-safe registry of monotonic opaque ids, so live node pointers never reach the wire and recycled nodes cannot alias old ids. |
+| `ChunkIdRegistry.hpp`, `ChunkIdRegistry.cpp` | Thread-safe registry of monotonic opaque ids, so live node pointers never reach the wire and recycled nodes cannot alias old ids. |
 | `MeshData.hpp`, `SceneMetaLayer.hpp` | Wire structures for tessellated mesh entries and per-layer scene metadata. |
-| `AgentApi.hpp`, `AgentApi.cpp` | Small dependency-free JSON value tree with parser/writer and RFC 4648 base64 encoding for image payloads. |
+| `Value.hpp`, `Value.cpp` | Dependency-free JSON value tree (`agentjson::Value`) used by the agent API. |
+| `AgentApi.hpp`, `AgentApi.cpp` | JSON parser/writer over `Value` plus RFC 4648 base64 encoding for image payloads. |
 | `web/` | Vue 3 + Vite viewer served by `WebServer` (see `web/README.md`). |
 
 ## Notes

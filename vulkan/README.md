@@ -15,11 +15,11 @@ The engine's Vulkan layer: instance/device setup, VMA-backed resources, the asyn
 | [`core/`](core/README.md) | `VulkanApp`, `VulkanResourceManager`, VMA context, pipeline configuration and compile lock, queue timing records. |
 | [`pipeline/`](pipeline/README.md) | Shader-stage wrapper and CPU mirrors of compute push-constant blocks. |
 | [`resources/`](resources/README.md) | Buffers, texture arrays, material palette, sky uniform, staging ring buffer and VBO builders. |
-| [`streaming/`](streaming/README.md) | Staging pool, lock-free upload queues, `UploadManager`, `TerrainStreamer` and publish routing. |
-| [`sync/`](sync/README.md) | Cross-thread submission ring used to attribute GPU stalls. |
+| [`streaming/`](streaming/README.md) | `MPSCQueue`, staging pool, `UploadManager`, `TerrainStreamer` and publish routing. |
+| [`sync/`](sync/README.md) | Cross-thread submission ring (`Entry`, `SubmissionTracker`) used to attribute GPU stalls. |
 | [`ubo/`](ubo/README.md) | CPU mirrors of GLSL uniform blocks (`../shaders/ubo/`). |
 | [`ssbo/`](ssbo/README.md) | CPU mirrors of GLSL storage-buffer element structs (`../shaders/ssbo/`). |
-| [`includes/`](includes/README.md) | Shader-interface constants shared with GLSL: attribute/varying locations, vertex layouts, debug modes. |
+| [`includes/`](includes/README.md) | Shader-interface constants shared with GLSL: attribute/varying locations, vertex layouts, `DebugMode`. |
 | [`renderer/`](renderer/README.md) | Scene renderer stack, shared render infrastructure and per-subsystem renderers. |
 
 ## Notes

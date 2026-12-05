@@ -6,6 +6,8 @@
 
 #include <glm/glm.hpp>
 
+#include "FbmParams.hpp"
+
 // ── CPU mirror of the shared wind field's ambient fBm ─────────────────────
 // Reproduces shaders/includes/noise/Perlin.glsl (pcgHash / hash33 /
 // perlinNoise3D) and shaders/includes/weather/WindField.glsl (windFbm3 +
@@ -19,20 +21,6 @@
 //
 // Keep every constant/offset in sync with WindField.glsl.
 namespace WindFieldCpu {
-
-// FBM parameters (the subset of weather::WindSettings -- the block
-// VegetationRenderer re-exports as VegetationRenderer::WindSettings -- the
-// ambient field reads; mirrors WindField.ambientA.w / ambientB / ambientC).
-struct FbmParams {
-    float frequency = 0.002f;   // ambientB.x  first-octave spatial frequency (1/m)
-    float lacunarity = 2.0f;    // ambientB.z  frequency gain per octave
-    float gain = 0.5f;          // ambientB.w  amplitude gain per octave
-    float amplitude = 16.0f;    // ambientC.x  peak wind speed (m/s)
-    float vertical = 1.0f;      // ambientC.y  vertical component weight
-    float seed = 0.0f;          // ambientC.z  domain offset
-    float speed = 0.75f;        // ambientA.w  temporal evolution speed
-    int octaves = 3;            // ambientB.y  1..6
-};
 
 inline uint32_t pcgHash(uint32_t v) {
     const uint32_t state = v * 747796405u + 2891336453u;

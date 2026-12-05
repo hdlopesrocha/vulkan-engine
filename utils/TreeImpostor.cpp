@@ -16,11 +16,14 @@
 
 #include "LandBrush.hpp"
 #include "GrassPlacement.hpp"
+#include "TreeBiomeCatalog.hpp"
+#include "TreeBiomeFamily.hpp"
+#include "TreeBiomePlacementProfile.hpp"
 #include "scenes/SceneMaterialTable.hpp"
 #include "../math/HeightMap.hpp"
 #include "../math/geometry/BoundingSphere.hpp"
-#include "../tree/TreeHandler.hpp"
-#include "../tree/TreeParameters.hpp"
+#include "../models/tree/TreeHandler.hpp"
+#include "../models/tree/TreeParameters.hpp"
 
 namespace treeimpostor {
 namespace {

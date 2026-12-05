@@ -1,5 +1,6 @@
 #include "NightWidget.hpp"
 #include "../../components/ImGuiHelpers.hpp"
+#include "../../components/WindowGuard.hpp"
 
 NightWidget::NightWidget(NightSettings& settingsRef)
     : Widget("Night", u8"\uf6c3"), settings(settingsRef) {}

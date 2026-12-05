@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cfloat>
 #include "../../components/ColumnLayout.hpp"
+#include "../../components/ColumnSection.hpp"
 
 WaterWidget::WaterWidget(WaterRenderer* renderer_, std::vector<WaterSettings>* params_)
     : Widget("Water Settings", u8"\uf043"), renderer(renderer_), params(params_) {

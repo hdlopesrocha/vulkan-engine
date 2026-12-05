@@ -1,7 +1,7 @@
 #pragma once
 
 #include "TestShape.hpp"
-#include "../tree/TreePresets.hpp"
+#include "../models/tree/TreePresets.hpp"
 
 // Mapping between the TestShape dropdown entries and the paper's tree
 // archetypes. Kept out of either header so TestShape stays renderer-agnostic

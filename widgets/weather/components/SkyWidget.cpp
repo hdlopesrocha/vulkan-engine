@@ -1,5 +1,6 @@
 #include "SkyWidget.hpp"
 #include "../../components/ImGuiHelpers.hpp"
+#include "../../components/WindowGuard.hpp"
 
 SkyWidget::SkyWidget(SkySettings &settingsRef) : Widget("Sky", u8"\uf0c2"), settings(settingsRef) {}
 

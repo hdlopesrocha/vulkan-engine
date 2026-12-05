@@ -4,6 +4,7 @@
 #include <backends/imgui_impl_vulkan.h>
 #include <iostream>
 #include "components/ColumnLayout.hpp"
+#include "components/ColumnSection.hpp"
 #include "components/MaterialEditor.hpp"
 #include "components/ScrollablePicker.hpp"
 #include "components/TexturePreview.hpp"

@@ -4,9 +4,10 @@
 #include <memory>
 #include <string>
 
+#include "../models/tree/TreeParameters.hpp"
 #include "../math/Camera.hpp"
+#include "../utils/TestShape.hpp"
 #include "../world/World.hpp"
-#include "SceneType.hpp"
 
 class SceneLoaderCallback;
 

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -8,7 +7,10 @@
 #include <glm/glm.hpp>
 
 #include "LayerImpostor.hpp"
-#include "TreeBiomeCatalog.hpp"
+#include "TreeBiomeFamily.hpp"
+#include "TreeImpostorFamilyForest.hpp"
+#include "TreeImpostorSolid.hpp"
+#include "TreeImpostorSpot.hpp"
 
 class HeightMap;
 class BoundingSphere;
@@ -23,58 +25,11 @@ class TreeHandler;
 // atlas. The same generated skeleton/foliage is stamped at every instance of
 // that layer and rasterized into its atlas, so the billboard shown past
 // Settings::impostorDistance matches the SDF geometry shown up close without a
-// GPU readback.
+// GPU readback. The data types live next to this header: Spot in
+// TreeImpostorSpot.hpp, Solid in TreeImpostorSolid.hpp, ForestPatch in
+// TreeImpostorForestPatch.hpp and FamilyForest/ForestLayout in
+// TreeImpostorFamilyForest.hpp.
 namespace treeimpostor {
-
-struct Spot {
-    glm::vec3 position{0.0f};
-    glm::vec3 normal{0.0f, 1.0f, 0.0f};
-    float yaw = 0.0f;     // radians
-    float scale = 1.0f;   // relative size variation (0.8..1.2)
-    int material = -1;    // classified ground material at the spot
-    int generation = 0;   // treebiome generation index (0..2)
-};
-
-// One non-tree solid rendered into a static-object impostor atlas. The
-// statue and bridge use this path: their near representation is the stamped
-// SDF, and their far billboard is baked from the same boxes/capsules/
-// ellipsoids so the hand-off keeps the silhouette. Coordinates are canonical
-// (the object's base at y=0, centred on X/Z); the instance position/yaw places
-// the billboard in the world.
-struct Solid {
-    enum class Shape { Box, Capsule, Ellipsoid };
-
-    Shape shape = Shape::Box;
-    glm::vec3 center{0.0f};       // Box/Ellipsoid centre
-    glm::vec3 halfExtents{0.5f};  // Box half extents / Ellipsoid radii
-    glm::vec3 a{0.0f};            // Capsule start
-    glm::vec3 b{0.0f};            // Capsule end
-    float r1 = 0.0f;              // Capsule start radius
-    float r2 = 0.0f;              // Capsule end radius
-    glm::vec3 color{0.5f};        // sRGB albedo
-};
-
-// One cohesive forest patch: a cluster of spots inside a grass-biome region.
-struct ForestPatch {
-    glm::vec2 center{0.0f};   // world XZ centroid
-    float centerHeight = 0.0f; // terrain height at the centroid
-    float radius = 0.0f;      // world-space radius of the patch
-    int material = -1;        // dominant grass material of the patch
-    size_t cells = 0;         // coarse placement cells in the compact core
-    size_t trees = 0;         // stamped instances assigned to the patch
-    float meanScore = 0.0f;   // mean placement potential (diagnostics)
-};
-
-// Spots and patches for one tree family. Each spot carries its generation so
-// the three generation layers can share one family placement pass and mix
-// their variants inside each grove.
-struct FamilyForest {
-    treebiome::Family family = treebiome::Family::Cork;
-    std::vector<Spot> spots;
-    std::vector<ForestPatch> patches;
-};
-
-using ForestLayout = std::array<FamilyForest, treebiome::kFamilyCount>;
 
 // Deterministic forest placement for all three families. Each family has its
 // own grass-biome material gate and forest-potential offset, so cork, eucalyptus

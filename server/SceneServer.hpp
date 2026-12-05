@@ -28,7 +28,7 @@
 #include <string>
 #include <utility>
 
-#include "ChunkIds.hpp"
+#include "ChunkIdRegistry.hpp"
 #include "WebServer.hpp"
 
 class LocalScene;

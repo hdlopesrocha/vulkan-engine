@@ -1,7 +1,7 @@
 #pragma once
 
 #include "StreamCommon.hpp"
-#include "LockFreeQueue.hpp"
+#include "MPSCQueue.hpp"
 #include "StagingBufferPool.hpp"
 
 #include <vulkan/vulkan.h>

@@ -1,5 +1,7 @@
 #include "AgentApi.hpp"
 
+#include "Value.hpp"
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>

@@ -174,17 +174,21 @@ started on; an explicit `--serve=PORT` / `VULKAN_SERVE_PORT` always wins.
 | `layer.setRenderer` | `id`, `renderer` |
 
 Layer ids are stable for the lifetime of the scene and are what the commands
-take; `index` is the positional order. Disabling a layer frees its GPU meshes
-immediately; re-enabling or changing the renderer repopulates it progressively.
+take; `index` is the positional order. Disabling a chunk-meshed layer frees its
+GPU meshes immediately; re-enabling or changing the renderer repopulates it
+progressively. Impostor-backed layers never chunk-repopulate: `enabled` (Render)
+and `impostorEnabled` (Impostor) select real/billboard visibility instead.
 `layers.list` also reports `impostor` (instance count, 0 when the layer has no
 baked far-distance asset) and `impostorEnabled`. The nine global biome-tree
-layers (ids 3..11) are shared by every tab: their `enabled`/`impostorEnabled`
-gates work, but `layer.remove` and `layer.setRenderer` reject them (they are
-always solid and app-owned), and a gate change refreshes the raymarch table and
-the uploaded billboard assets. Lisbon additionally creates two per-scene Solid
-layers named `Cristo Rei` and `Ponte 25 de Abril`; they are ordinary listed
-layers with their own near/far impostors, so keep their `Enabled` gate off for
-the automatic hand-off.
+layers (ids 3..11) are shared by every tab: their Render (`enabled`) and
+Impostor (`impostorEnabled`) gates work independently, but `layer.remove` and
+`layer.setRenderer` reject them (they are always solid and app-owned), and a
+gate change refreshes the raymarch table and the uploaded billboard assets.
+Lisbon additionally creates two per-scene Solid layers named `Cristo Rei` and
+`Ponte 25 de Abril`; they are ordinary listed layers with their own near/far
+impostors. Keep both their Render and Impostor gates on for the automatic
+hand-off, Render off + Impostor on for billboards at every distance, and Render
+on + Impostor off for real geometry at every distance.
 
 ### Brush
 

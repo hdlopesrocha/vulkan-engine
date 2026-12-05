@@ -72,7 +72,7 @@ offscreen color/depth targets.
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
 | `SdfRenderer::RenderMode` | `SdfRenderer.hpp` | `Surface = 0`, `Volume = 1`, `Emissive = 2`, `Transparent = 3` | All modes share traversal; only shading changes. Surface/Transparent prefer the surface pipeline variant. |
-| `SdfFrameSlot` | `SdfRendererTypes.hpp` | Staging `instance`, `definition`, `material`, `container`, `gridCell`, `gridIndex`; device-local `gpuInstance`, `gpuDefinition`, `gpuMaterial`, `gpuContainer`, `gpuGridCell`, `gpuGridIndex`; `params`, `smoke`; `instanceCap`, `definitionCap`, `materialCap`, `containerCap`, `gridCellCap`, `gridIndexCap` | One slot per frame in flight; every buffer a draw reads is slot-local. Staging buffers are `TRANSFER_SRC`, `gpu*` twins are `TRANSFER_DST | STORAGE`, `params`/`smoke` stay host-visible. |
+| `SdfFrameSlot` | `SdfFrameSlot.hpp` | Staging `instance`, `definition`, `material`, `container`, `gridCell`, `gridIndex`; device-local `gpuInstance`, `gpuDefinition`, `gpuMaterial`, `gpuContainer`, `gpuGridCell`, `gpuGridIndex`; `params`, `smoke`; `instanceCap`, `definitionCap`, `materialCap`, `containerCap`, `gridCellCap`, `gridIndexCap` | One slot per frame in flight; every buffer a draw reads is slot-local. Staging buffers are `TRANSFER_SRC`, `gpu*` twins are `TRANSFER_DST | STORAGE`, `params`/`smoke` stay host-visible. |
 
 ## Free functions
 

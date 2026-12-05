@@ -14,7 +14,7 @@ Popup file picker with an extension filter, directory navigation, bookmarks, sav
 - `bool isSaveMode() const` — whether the last `open` requested save mode.
 - `bool render(std::filesystem::path& outPath)` — call every frame in any ImGui scope; returns true and fills `outPath` on confirmation.
 
-### `ImGuiHelpers::WindowGuard` (`ImGuiHelpers.hpp`)
+### `ImGuiHelpers::WindowGuard` (`WindowGuard.hpp`)
 
 RAII guard for an ImGui window: calls `Begin` on construction and `End` on destruction.
 
@@ -26,9 +26,9 @@ RAII guard for an ImGui window: calls `Begin` on construction and `End` on destr
 
 | Type | Header | Fields/values | Notes |
 |---|---|---|---|
-| `ImGuiComponents::ColumnSection` | `ColumnLayout.hpp` | `std::function<void()> draw`, `float width = kColumnWidth` | One section fed to `LayoutSections`; `draw` renders the section body. |
+| `ImGuiComponents::ColumnSection` | `ColumnSection.hpp` | `std::function<void()> draw`, `float width = kColumnWidth` | One section fed to `LayoutSections`; `draw` renders the section body. |
 | `FilePicker::Bookmark` | `FilePicker.hpp` | `std::string iconLabel`, `std::string tooltip`, `std::filesystem::path path` | Navigation button entry. |
-| `ImGuiComponents::kColumnWidth` | `ColumnLayout.hpp` | `constexpr float kColumnWidth = 256.0f` | Default column width and control width. |
+| `ImGuiComponents::kColumnWidth` | `ColumnSection.hpp` | `constexpr float kColumnWidth = 256.0f` | Default column width and control width. |
 | `QueueNames` constants | `QueueNames.hpp` | `Graphics`, `Present`, `Solid`, `Water`, `Vegetation`, `SDF`, `BoundingBox`, `Geometry`, `Transfer`, `Brush` | `inline constexpr const char*` canonical display names for the logical GPU queues. |
 
 ## Free functions
@@ -76,5 +76,6 @@ RAII guard for an ImGui window: calls `Begin` on construction and `End` on destr
 - **Ownership:** no component owns or stores renderers, scenes, managers or textures. Callers own the edited storage and their own dirty flag; inputs are references, pointers, callbacks or ImGui handles.
 - **IDs:** `FilePicker` takes a unique popup ID; `MaterialEditor::render` namespaces with `idPrefix`; `ScrollableTexturePicker` and `RenderTexturePreviewTabs` require a unique `id` so they can be embedded in several panels.
 - **Window lifetime:** keep the `WindowGuard` (including the one from `BeginColumnWindow`) alive for the whole panel body and return early when `visible()` is false.
+- **Compatibility include:** `ImGuiHelpers.hpp` includes `WindowGuard.hpp` so code that only included the helpers still names `ImGuiHelpers::WindowGuard`; include `WindowGuard.hpp` directly in new code.
 - **Single source of truth:** `MaterialEditor` and `SecondarySdfControls` own the labels, ranges and tooltips for their parameter sets, so brush, material and mixer panels stay identical.
 - See [README.md](README.md) for the folder map and [../API.md](../API.md) for the panels that use these components.

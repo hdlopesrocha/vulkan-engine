@@ -11,14 +11,16 @@ edited value changed.
 
 | File / folder | Purpose |
 |---|---|
-| `ColumnLayout.hpp` | Multi-column panel layout: `kColumnWidth`, `ColumnSection`, `BeginColumnWindow`, separators, labelled fields/sliders/colour rows and `LayoutSections`. |
+| `ColumnSection.hpp` | Column layout section fed to `LayoutSections`: `kColumnWidth` and the `draw`/`width` pair. |
+| `ColumnLayout.hpp` | Multi-column panel layout: `BeginColumnWindow`, separators, labelled fields/sliders/colour rows and `LayoutSections`. |
 | `FilePicker.hpp/.cpp` | Popup file picker with extension filter, directory navigation, bookmarks, save mode and an optional header line. |
 | `ScrollablePicker.hpp/.cpp` | Horizontally scrollable thumbnail picker with rows, centring and optional index tooltips. |
 | `MaterialEditor.hpp` | Shared `MaterialProperties` editor (material kind, Angular origin, blend mode, video slot); used by the Textures, Mixer and Video panels. |
 | `TexturePreview.hpp/.cpp` | Square texture preview with checkerboard background, resolution and format text. |
 | `TexturePreviewTabs.hpp/.cpp` | Albedo/Normal/Bump preview tabs bound to `TextureMixer` and its `MixerParameters`. |
 | `SecondarySdfControls.hpp` | Shared sphere/cone/cylinder geometry and blend controls for the secondary-SDF pattern used by brushes and materials. |
-| `ImGuiHelpers.hpp` | `WindowGuard`, theme-aware `SectionTitle`, hover tooltips, image-or-placeholder, page-category badge and small label helpers. |
+| `WindowGuard.hpp` | RAII ImGui window guard: `ImGui::Begin` on construction, `ImGui::End` on destruction and `visible()` for the early-out. |
+| `ImGuiHelpers.hpp` | Theme-aware `SectionTitle`, hover tooltips, image-or-placeholder, page-category badge and small label helpers; includes `WindowGuard.hpp` for compatibility. |
 | `QueueNames.hpp` | Canonical display names for the logical GPU queues, shared by the queue widgets. |
 
 ## Notes

@@ -20,10 +20,10 @@ service pointers where noted).
 | `weather/` | Weather editor window and all weather-specific tabs; see [weather/README.md](weather/README.md). |
 | `weather/components/` | The ten weather component panels (Light, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind, Wind Trails); each keeps a standalone `render()` and exposes `renderContent()` for the Weather tabs. See [weather/components/README.md](weather/components/README.md). |
 | `PhysicsWidget.hpp/.cpp` | GPU droplet simulation settings from `Settings` plus the one-shot `resetRequested` flag. |
-| `LayersWidget.hpp/.cpp` | Active `Scene` layer list: enable/disable, renderer kind, impostor gate, add/remove; notifies the app to repopulate and rebuild handlers. Renders the app-global shared layers (the biome trees) in a separate, read-only-structure section with real/impostor gates. |
+| `LayersWidget.hpp/.cpp` | Active `Scene` layer list: independent Render/Impostor gates, renderer kind, add/remove; notifies the app to repopulate chunk layers and rebuild handlers. Renders the app-global shared layers (the biome trees) in a separate, read-only-structure section with Render/Impostor gates. |
 | `Brush3dWidget.hpp/.cpp` | Brush entry editor: target layer, SDF type, material/brush map, file-backed SVG/extrusion inputs and secondary-SDF controls. |
 | `BrushInterpolationWidget.hpp/.cpp` | Edits the embedded `BrushSdfTarget` of the selected brush for two-SDF interpolation. |
-| `TextureViewerWidget.hpp/.cpp` (`TextureViewer`) | Base texture-layer browser with `MaterialProperties` editing, map previews and video-slot assignment. |
+| `TextureViewerWidget.hpp/.cpp` | Base texture-layer browser with `MaterialProperties` editing, map previews and video-slot assignment. |
 | `TextureMixerWidget.hpp/.cpp` | `MixerParameters` editor for the twelve blend layers, shared material editor and Albedo/Normal/Bump preview tabs. |
 | `VideoTextureWidget.hpp/.cpp` | Clip list, load/unload, transport/seek/loop, live previews and the material bound to each video slot. |
 | `ImpostorWidget.hpp/.cpp` | `ImpostorService` capture/inspection of Fibonacci-sphere grass billboard views, plus a read-only tree-impostor atlas browser (layer combo, view grid, zoom preview, wind controls) attached through `setTreeImpostorRenderer()`. |
@@ -37,7 +37,7 @@ service pointers where noted).
 | `QueueTimelineWidget.hpp/.cpp` | Per-queue timeline from `VulkanApp`'s `QueueSegment` snapshots (latest-frame grid or rolling Gantt). |
 | `VulkanResourcesManagerWidget.hpp/.cpp` | Instance/device/swapchain/queue/descriptor/pipeline views plus per-queue in-flight activity history. |
 | `RadialMenu.hpp/.cpp`, `RadialMenuIcons.hpp`, `Page.hpp`, `SubPage.hpp`, `RingType.hpp` | Radial HUD: page/subpage/texture/label/HSV rings, navigation stack and Font Awesome codepoint labels. Driven by `events/RadialMenuHandler`. |
-| `StatsOverlay.hpp/.cpp` | Top-left performance overlay; `app::StatsOverlayData` is filled by the app, so the overlay holds no application back-pointer. |
+| `StatsOverlay.hpp/.cpp`, `StatsOverlayData.hpp`, `StatsMemoryBudget.hpp` | Top-left performance overlay; `app::StatsOverlayData` (and its `app::StatsMemoryBudget` rows) is filled by the app, so the overlay holds no application back-pointer. |
 
 ## Notes
 
@@ -51,6 +51,11 @@ service pointers where noted).
 - `WidgetManager` does not own the edited state, and nothing here owns a
   renderer, `Scene`, `Settings` or `Camera`; those lifetimes stay with `MyApp`.
   `ImpostorWidget` and `VideoTextureWidget` hold `shared_ptr` services.
+- `LayersWidget` uses the Render gate as the only toggle for chunk-meshed
+  layers (freeing meshes on hide, repopulating on show or renderer switch).
+  For impostor-backed layers Render and Impostor are independent: Render off
+  does not repopulate chunks, it only notifies the host so `MyApp` switches
+  between real-only, hand-off and full-impostor modes.
 - `ImpostorWidget`'s tree section is opt-in: the integrator calls
   `setTreeImpostorRenderer(SceneRenderer::treeImpostorRenderer.get())` after the
   scene renderer is created, and may supply names with
@@ -59,3 +64,9 @@ service pointers where noted).
   `getAtlasImGuiDescSet()`.
 - Shared editor building blocks live in [components/README.md](components/README.md);
   the controller-side menu logic is in [events/README.md](../events/README.md).
+- Supporting value types own their headers: `StatsOverlayData.hpp` and
+  `StatsMemoryBudget.hpp` hold the overlay snapshot, and
+  [weather/Context.hpp](weather/Context.hpp) holds the weather tab context.
+  Panels stay in the header named after them (for example
+  `TextureViewerWidget.hpp`; its panel class is `TextureViewerWidget`, matching
+  the file name, with unchanged behaviour).

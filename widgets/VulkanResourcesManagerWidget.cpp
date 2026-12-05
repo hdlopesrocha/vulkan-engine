@@ -4,7 +4,7 @@
 #include <imgui.h>
 #include <sstream>
 #include <iomanip>
-#include "components/ImGuiHelpers.hpp"
+#include "components/WindowGuard.hpp"
 #include "components/QueueNames.hpp"
 
 VulkanResourcesManagerWidget::VulkanResourcesManagerWidget(VulkanResourceManager* mgr_)

@@ -1,14 +1,19 @@
 #pragma once
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 
 #include <glm/glm.hpp>
 
-#include "../tree/TreeParameters.hpp"
-#include "../tree/TreePresets.hpp"
+#include "../models/tree/CrownShape.hpp"
+#include "../models/tree/FoliageBump.hpp"
+#include "../models/tree/FoliageShape.hpp"
+#include "../models/tree/TaperFunction.hpp"
+#include "../models/tree/TreeParameters.hpp"
+#include "../models/tree/TreePresets.hpp"
 #include "scenes/SceneMaterialTable.hpp"
+#include "TreeBiomeFamily.hpp"
+#include "TreeBiomePlacementProfile.hpp"
 
 // Scene-level tree biome catalogue: three families (cork oak, eucalyptus,
 // pine), each with three generations. Every (family, generation) pair owns one
@@ -17,72 +22,10 @@
 //
 // The catalogue is deliberately Vulkan-free: MainSceneLoader uses it to stamp
 // geometry, LocalScene uses the layer names, and the headless tree tests use
-// the placement profiles and world heights.
+// the placement profiles and world heights. The family type and its names live
+// in TreeBiomeFamily.hpp; the profile type lives in
+// TreeBiomePlacementProfile.hpp.
 namespace treebiome {
-
-enum class Family {
-    Cork = 0,
-    Eucalyptus = 1,
-    Pine = 2,
-    Count = 3,
-};
-
-constexpr size_t kFamilyCount = static_cast<size_t>(Family::Count);
-constexpr size_t kGenerations = 3;
-
-// One family's biome gate and forest-potential offset. The material list is
-// terminated by -1. Cork keeps to the lush grass bands, eucalyptus to the
-// leaf-litter/dirt bands and pine to the drier bare-dirt band; the offsets make
-// the grove fields independent so two families do not stamp the same region.
-struct PlacementProfile {
-    std::array<int, 3> materials{{-1, -1, -1}};
-    glm::vec2 noiseOffset{0.0f};
-    float materialBias[3]{0.0f, 0.0f, 0.0f};
-};
-
-inline const char* familyName(Family family) {
-    switch (family) {
-        case Family::Cork: return "Cork Oak";
-        case Family::Eucalyptus: return "Eucalyptus";
-        case Family::Pine: return "Pine";
-        default: return "?";
-    }
-}
-
-inline const char* generationName(Family family, size_t generation) {
-    generation = std::min(generation, kGenerations - 1);
-    if (family == Family::Cork) {
-        switch (generation) {
-            case 0: return "Young";
-            case 1: return "Middle-Aged";
-            default: return "Old";
-        }
-    }
-    switch (generation) {
-        case 0: return "Young";
-        case 1: return "Mature";
-        default: return "Old";
-    }
-}
-
-inline const char* layerName(Family family, size_t generation) {
-    switch (family) {
-        case Family::Cork:
-            return generation == 0 ? "Cork Oak - Young"
-                 : generation == 1 ? "Cork Oak - Middle-Aged"
-                                   : "Cork Oak - Old";
-        case Family::Eucalyptus:
-            return generation == 0 ? "Eucalyptus - Young"
-                 : generation == 1 ? "Eucalyptus - Mature"
-                                   : "Eucalyptus - Old";
-        case Family::Pine:
-            return generation == 0 ? "Pine - Young"
-                 : generation == 1 ? "Pine - Mature"
-                                   : "Pine - Old";
-        default:
-            return "Trees";
-    }
-}
 
 inline PlacementProfile placementProfile(Family family) {
     PlacementProfile profile;

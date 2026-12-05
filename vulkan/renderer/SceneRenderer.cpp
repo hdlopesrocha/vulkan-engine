@@ -14,7 +14,7 @@
 #include "../../services/OctreeTopologyCompute.hpp"
 #include "../../sdf/core/SDF.hpp"
 #include "../includes/shader/locations.hpp"
-#include "../includes/debug/DebugModes.hpp"
+#include "../includes/debug/DebugMode.hpp"
 #include "../../math/geometry/ContainmentType.hpp"
 #include "../../math/BrushMode.hpp"
 #include <algorithm>

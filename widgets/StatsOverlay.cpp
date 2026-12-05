@@ -1,6 +1,7 @@
 #include "StatsOverlay.hpp"
 
 #include <imgui.h>
+#include <vulkan/vulkan.h>
 
 #include "../vulkan/renderer/SceneRenderer.hpp"
 

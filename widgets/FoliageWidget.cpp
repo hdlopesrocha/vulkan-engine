@@ -5,11 +5,13 @@
 
 #include <imgui.h>
 
-#include "../foliage/FoliageLeafType.hpp"
-#include "../foliage/FoliageSystem.hpp"
+#include "../models/tree/foliage/FoliageLeafType.hpp"
+#include "../models/tree/foliage/FoliageSystem.hpp"
 #include "../vulkan/renderer/foliage/FoliageRenderer.hpp"
 #include "components/ColumnLayout.hpp"
+#include "components/ColumnSection.hpp"
 #include "components/ImGuiHelpers.hpp"
+#include "components/WindowGuard.hpp"
 
 namespace {
 

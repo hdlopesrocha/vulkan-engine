@@ -1,11 +1,12 @@
 #pragma once
 
+#include "../models/tree/TreeParameters.hpp"
 #include "../utils/LayerFoliage.hpp"
 #include "SceneLoaderCallback.hpp"
 #include "TestScene.hpp"
 #include "TestObjectCatalog.hpp"
 
-#include "../foliage/FoliageTreeFamily.hpp"
+#include "../models/tree/foliage/FoliageTreeFamily.hpp"
 
 // Test-object scene loader. In single-shape mode it clears the target layers
 // and stamps exactly one TestShape at the world origin; otherwise it keeps the

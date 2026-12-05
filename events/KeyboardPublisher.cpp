@@ -12,6 +12,7 @@
 #include "ApplyBrushToSceneEvent.hpp"
 #include "ControllerManager.hpp"
 #include "ControllerContext.hpp"
+#include "ControllerAction.hpp"
 #include "ControllerInput.hpp"
 #include "../utils/Brush3dManager.hpp"
 #include "types/BrushEntry.hpp"

@@ -8,7 +8,7 @@ Debug-view identifiers shared by the renderer settings UI and the shader shading
 
 | File | Purpose |
 |---|---|
-| `DebugModes.hpp` | `enum class DebugMode : int` covering normals, material channels, lighting/shadow, reflection, water diagnostics, vegetation LoD, cloud volumes, tessellation heat and octree raymarch/displacement views; also provides `kDebugModeNames`. |
+| `DebugMode.hpp` | `enum class DebugMode : int` covering normals, material channels, lighting/shadow, reflection, water diagnostics, vegetation LoD, cloud volumes, tessellation heat and octree raymarch/displacement views; also provides `kDebugModeNames` and `debugModeFromInt()`. |
 
 ## Notes
 

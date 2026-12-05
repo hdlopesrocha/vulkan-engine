@@ -1,6 +1,6 @@
 #pragma once
 
-#include "NunchukState.hpp"
+#include "WiimoteState.hpp"
 
 #include <atomic>
 #include <cstdint>

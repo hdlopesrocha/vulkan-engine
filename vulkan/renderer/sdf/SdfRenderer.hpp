@@ -7,7 +7,7 @@
 #include "../CommandBufferState.hpp"
 #include "sdf/types/SdfEffectConfig.hpp"
 #include "sdf/types/SdfStats.hpp"
-#include "SdfRendererTypes.hpp"
+#include "SdfFrameSlot.hpp"
 #include <array>
 #include <atomic>
 #include <cstdint>

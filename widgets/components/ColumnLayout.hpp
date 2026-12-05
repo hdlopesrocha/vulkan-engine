@@ -2,24 +2,13 @@
 
 #include <imgui.h>
 #include <algorithm>
-#include <functional>
-#include <utility>
 #include <vector>
 
+#include "ColumnSection.hpp"
 #include "ImGuiHelpers.hpp"
+#include "WindowGuard.hpp"
 
 namespace ImGuiComponents {
-
-constexpr float kColumnWidth = 256.0f;
-
-struct ColumnSection {
-    std::function<void()> draw;
-    float width = kColumnWidth;
-
-    ColumnSection() = default;
-    ColumnSection(std::function<void()> fn, float w = kColumnWidth)
-        : draw(std::move(fn)), width(w) {}
-};
 
 inline void ColSeparator(float width = kColumnWidth) {
     const ImVec2 sp = ImGui::GetCursorScreenPos();

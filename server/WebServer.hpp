@@ -20,6 +20,8 @@
 // a text handler that applies camera/layer/brush/scene commands on the render
 // thread and a render handler that captures a Vulkan frame on demand.
 
+#include "AgentRenderRequest.hpp"
+#include "AgentRenderResult.hpp"
 #include "ChunkProtocol.hpp"
 #include <atomic>
 #include <cstdint>
@@ -31,34 +33,6 @@
 #include <thread>
 #include <utility>
 #include <vector>
-
-// One on-demand frame capture requested by GET /render. Camera fields are
-// optional overrides; when none are set, the current live camera is captured.
-// `width`/`height` are hints (0 = native swapchain size); the handler reports
-// the real captured size back in RenderResult.
-struct AgentRenderRequest {
-    std::string format = "png"; // "png" (default) or "jpg"/"jpeg"
-    bool includeUi = false;     // include ImGui in the captured image
-    bool hasPosition = false;
-    float position[3] = {0.0f, 0.0f, 0.0f};
-    bool hasOrientation = false;
-    float orientation[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-    bool hasTarget = false;
-    float target[3] = {0.0f, 0.0f, 0.0f};
-    bool hasUp = false;
-    float up[3] = {0.0f, 1.0f, 0.0f};
-    bool hasFov = false;
-    float fov = 60.0f;
-    uint32_t width = 0;
-    uint32_t height = 0;
-};
-
-struct AgentRenderResult {
-    std::vector<uint8_t> bytes;
-    std::string contentType = "image/png";
-    uint32_t width = 0;
-    uint32_t height = 0;
-};
 
 // The transport is reference-counted (SceneServer owns it through
 // std::shared_ptr) because client threads outlive stop(): a scene reload can

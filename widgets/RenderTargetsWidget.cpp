@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <array>
 #include "components/ImGuiHelpers.hpp"
+#include "components/WindowGuard.hpp"
 
 
 RenderTargetsWidget::RenderTargetsWidget(VulkanApp* app_, SceneRenderer* scene, SolidRenderer* solid, SkyRenderer* sky)

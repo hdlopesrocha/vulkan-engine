@@ -2,7 +2,8 @@
 
 All scene code: the Vulkan-free `Scene` documents (`Scene`, `LocalScene`,
 `RemoteScene`), the loader contract and every concrete loader, the
-application-side scene lifecycle (`SceneManager`, `SceneTab`, `SceneType`), the
+application-side scene lifecycle (`SceneManager`, `SceneTab`, `SceneType`,
+`SceneTypeRegistry`), the
 scene material table and Main's infinite-terrain listener. The folder
 deliberately mixes Vulkan-free documents that the headless server and offline
 exporters share with app-only managers, so it is the scene *code* folder, not
@@ -22,20 +23,23 @@ the saved `.scene` bundle directory: bundles are read and written through
 | `SceneLoaderCallback.hpp`, `SceneCameraPose.hpp` | Loader contract (layer octrees/handlers, impostor and foliage bindings, persistent event listener) and the optional framing pose/far plane a loader supplies. |
 | `MainSceneLoader.hpp` | Full Main scene: a round heightmap island clipped to a ball, with a flat-topped sea, fire, roads, the shared `TestObjectCatalog`; owns the camera-following `InfiniteTerrainListener`. The biome trees are no longer part of this loader — `GlobalTrees` builds them during app setup. |
 | `OpenWorldLoader.hpp` | Inigo Quilez-style open world: a 30.7 km square island height field with ridged mountains and an exact shoreline water clip. |
-| `LisbonLoader.hpp` | Real-world Lisbon scene: a 40 x 50 km UTM 29N crop built from the zipped EU-DEM tiles and read through libgdal, the Tagus/Atlantic water volume, and the two per-scene landmark layers (`Cristo Rei`, `Ponte 25 de Abril`) with near-SDF/far-impostor hand-off. |
-| `CristoReiModel.hpp/.cpp` | Sanctuary of Christ the King: 25 m square four-arch pedestal, 82 m statue platform, 28 m Christ figure and the canonical impostor solids. |
-| `Ponte25AbrilModel.hpp/.cpp` | Ponte 25 de Abril steel suspended structure: 2,277.64 m truss, 1,012.88 m main span, 190.47 m towers, cables/suspenders and the main-span impostor solids. |
-| `LisbonGeoreference.hpp` | UTM crop bounds, landmark coordinates, bridge bearing and bridge dimensions shared by the loader/models. |
+| `LisbonLoader.hpp` | Real-world Lisbon scene: a 40 x 50 km UTM 29N crop built from the zipped EU-DEM tiles and read through libgdal, the Tagus/Atlantic water volume, the five per-scene landmark layers (`Cristo Rei`, `Ponte 25 de Abril`, `Castelo de São Jorge`, `Aqueduto das Águas Livres`, `Padrão dos Descobrimentos`) and the OSM main-highway network stamped into the terrain with cuttings/embankments; landmark layers use near-SDF/far-impostor hand-off. |
+| `LisbonGeoreference.hpp` | UTM crop bounds, landmark coordinates/yaw and bridge bearing shared by the loader and `models/`. |
 | `TestSceneLoader.hpp`, `TestScene.hpp` | Test-object loader and its document: single-shape mode stamps the selected `TestShape` (the enum itself stays in `utils/TestShape.hpp`) at the origin, with per-shape camera framing. |
 | `TestObjectCatalog.hpp` | Shared catalogue that stamps every test shape (including generated trees) into layer octrees, used by the Main and Test loaders. |
 | `MusicSceneLoader.hpp`, `MusicScene.hpp` | Music-reactive scene: seven horizontal capsules on nine secondary-SDF pattern slots, with its descriptor and camera pose. |
 | `PatternTestLoader.hpp`, `BlendTestLoader.hpp`, `DisplacementTestLoader.hpp` | Focused deterministic test scenes for pattern displacement, smooth blending and true displacement without the full catalogue build. |
 | `InfiniteTerrainListener.hpp/.cpp` | Extends the Main height field around the camera: one smooth heightmap volume per update after an occupancy probe (coverage radius horizontally, map-ball radius vertically), using the initial map sphere for the probe height and plane, deferred until after submission. |
 | `SceneMaterialTable.hpp/.cpp`, `SceneTextureTriple.hpp`, `SceneMixerDesc.hpp` | Built-in 35 texture triples, 12 generated mixer layers, stable `kSceneLayerBark*` indices and the default `MaterialProperties` table shared with the headless paths. |
-| `SceneManager.hpp/.cpp` | Tab list, deferred switch/close/new/load requests, background content build, content state/error and the main-thread `poll()`; also defines `LoadContext` and the `SceneHost` hooks. |
+| `SceneManager.hpp/.cpp` | Tab list, deferred switch/close/new/load requests, background content build, content state/error and the main-thread `poll()`. The host boundary lives in `SceneHost.hpp`, the per-build snapshot in `LoadContext.hpp`. |
+| `SceneHost.hpp` | Application-side hooks implemented by `MyApp`: quiesce/rebuild GPU state, fill load options, snapshot layer handlers and switch tabs. |
+| `LoadContext.hpp` | Per-build snapshot of layer handlers, material slots and settings handed to the content build thread. |
 | `SceneTab.hpp/.cpp` | One scene document: owned `World`, persisted `Camera`, type id, selected `TestShape`, tree parameters, source path, ready flag and the loader kept alive for persistent listeners. |
-| `SceneType.hpp/.cpp` | Built-in type ids (`empty`, `main`, `open-world`, `lisbon`, `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`), `LoadOptions`, factory/presentation metadata and `SceneTypeRegistry::builtins()`. |
+| `SceneType.hpp` | Built-in type ids (`empty`, `main`, `open-world`, `lisbon`, `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`), factory/presentation metadata and the `SceneType` value. |
+| `LoadOptions.hpp` | Loader parameters resolved on the main thread (selected test shape, material slots, settings pointer, tree inputs, keep-camera flag). |
+| `SceneTypeRegistry.hpp/.cpp` | Registry of procedural scene factories and `SceneTypeRegistry::builtins()`. |
 | `SceneMaterialController.hpp/.cpp` | Owns the nine secondary-SDF pattern material slots: authored catalogue defaults vs MusicScene axis/displacement setup, plus per-frame music modulation from `MusicAudioFrame`. |
+| `MusicAudioFrame.hpp` | Compact per-frame music analysis (amplitude, bass/mid/high, beat, playing) consumed by the material layer. |
 | `SceneDebugOverlayController.hpp/.cpp` | Keeps SDF-cube and mesh bounding-box debug overlays in sync with their settings; toggling on performs the one-shot chunk collection. |
 | `SceneWindowLayout.hpp` | Header-only binary split-tree layout for tiled scene panes: open/close/focus/maximize, flattened pane rectangles and draggable splitter handles. |
 
@@ -47,12 +51,16 @@ the saved `.scene` bundle directory: bundles are read and written through
   assets, foliage assets, a camera pose and a persistent event listener. The
   application supplies GPU wiring through the `SceneHost` interface, so the
   documents and managers here stay CPU-only.
-- Lisbon appends two named per-scene Solid layers, `Cristo Rei` and
-  `Ponte 25 de Abril`, in `MyApp::prepareContentLoad` before the build. The
-  loader receives their positional ids/names through
+- Landmark geometry and the OSM road reader live in [`models/`](../models/README.md)
+  (`models/statues`, `models/buildings`, `models/infrastructure`); Lisbon
+  appends five named per-scene Solid layers, `Cristo Rei`,
+  `Ponte 25 de Abril`, `Castelo de São Jorge`, `Aqueduto das Águas Livres`
+  and `Padrão dos Descobrimentos`, in `MyApp::prepareContentLoad` before the
+  build. Roads reuse the opaque terrain layer, so they add no octree root.
+  The loader receives their positional ids/names through
   `SceneLoaderCallback::setSceneLayers`, stamps them with no-op chunk
   collectors and returns near/far impostor bindings with
-  `disableRealLayer`; the raymarch table renders the real SDF and
+  the two independent gates; the raymarch table renders the real SDF and
   `TreeImpostorRenderer` the billboard.
 - `GlobalTrees` is app-owned, not tab-owned: `MyApp` constructs it once during
   setup, injects the same `Layer` objects into every `LocalScene` through
@@ -82,7 +90,7 @@ the saved `.scene` bundle directory: bundles are read and written through
   [docs/renderdoc/mainscene_loader_rendering.tex](../docs/renderdoc/mainscene_loader_rendering.tex).
 - `SceneManager::stopPools()` is terminal because thread pools cannot restart;
   it is only for shutdown or the device-lost path.
-- `SceneManager`, `SceneTab`, `SceneType`, `SceneMaterialController` and
+- `SceneManager`, `SceneTab`, `SceneTypeRegistry`, `SceneMaterialController` and
   `SceneDebugOverlayController` are app-only: the Makefile's `SERVER_OBJS`
   filter excludes their `.o` files from `bin/server`. `Scene`, `LocalScene`,
   `RemoteScene` and `SceneMaterialTable` are Vulkan-free and are shared with

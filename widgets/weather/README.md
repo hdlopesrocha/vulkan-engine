@@ -12,6 +12,7 @@ and Snow layouts and wraps the ten shared panels in
 | File | Purpose |
 |---|---|
 | `WeatherWidget.hpp/.cpp` | Window shell: owns the shared sub-panels, builds the `weather_ui::Context` and draws the tab bar. |
+| `Context.hpp` | `weather_ui::Context`: borrowed references the window assembles for the tab draw functions. |
 | `WeatherTabs.hpp/.cpp` | Tab content: look selection, editable season palette, dynamic-snow editor and the thin wrappers that call each shared panel's `renderContent()`. |
 | `components/` | The ten weather component panels owned by the window: Light, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind and Wind Trails. See [components/README.md](components/README.md). |
 

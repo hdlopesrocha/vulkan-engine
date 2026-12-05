@@ -10,12 +10,14 @@ This folder declares no classes.
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
-| `SubmissionTracker::Entry` | `SubmissionTracker.hpp` | `uint64_t seq`; `uint64_t wallMs`; `uint64_t wallClockS`; `char tag[24]` | One retained submission record. `wallMs` is steady-clock milliseconds since process start; `wallClockS` is system-clock epoch seconds for `dmesg`/`journalctl` correlation. |
+| `SubmissionTracker::Entry` | `Entry.hpp` | `uint64_t seq`; `uint64_t wallMs`; `uint64_t wallClockS`; `char tag[24]` | One retained submission record. `wallMs` is steady-clock milliseconds since process start; `wallClockS` is system-clock epoch seconds for `dmesg`/`journalctl` correlation. |
 | `SubmissionTracker::kEntries` | `SubmissionTracker.hpp` | `inline constexpr uint32_t kEntries = 128` | Ring capacity. |
+
+`Entry` is plain data and stays header-only in `Entry.hpp` (one public type per header); `SubmissionTracker.hpp` includes it and owns the ring functions and constants.
 
 ## Free functions
 
-All functions live in `namespace SubmissionTracker` and are header-inline.
+All functions live in `namespace SubmissionTracker` and are header-inline in `SubmissionTracker.hpp`.
 
 - `uint64_t record(const char* tag)` — claims the next slot, copies `tag` into the 24-byte field, stamps both clocks and returns the sequence number.
 - `void dump()` — prints retained entries oldest-first to unbuffered `std::cerr` with sequence, steady-clock ms, system-clock seconds and tag.

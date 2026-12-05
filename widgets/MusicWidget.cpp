@@ -1,5 +1,6 @@
 #include "MusicWidget.hpp"
 #include "components/ImGuiHelpers.hpp"
+#include "components/WindowGuard.hpp"
 
 #include <algorithm>
 #include <chrono>

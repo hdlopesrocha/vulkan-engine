@@ -6,8 +6,9 @@
 
 #include "../math/Camera.hpp"
 #include "../types/Settings.hpp"
-#include "components/ImGuiHelpers.hpp"
 #include "components/ColumnLayout.hpp"
+#include "components/ColumnSection.hpp"
+#include "components/WindowGuard.hpp"
 
 RaymarchWidget::RaymarchWidget(SdfRenderer* sdf, Camera* cam, VegetationRenderer* veg,
                                Settings* settings_)

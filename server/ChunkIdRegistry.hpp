@@ -33,57 +33,22 @@ public:
     // 0 is reserved as "invalid / unknown" and is never assigned.
     static constexpr uint64_t kInvalid = 0;
 
-    uint64_t getOrAssign(OctreeNode* node) {
-        if (!node) return kInvalid;
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = nodeToId_.find(node);
-        if (it != nodeToId_.end()) return it->second;
-        const uint64_t id = nextId_++;
-        nodeToId_[node] = id;
-        idToNode_[id] = node;
-        return id;
-    }
-
-    uint64_t remove(OctreeNode* node) {
-        if (!node) return kInvalid;
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = nodeToId_.find(node);
-        if (it == nodeToId_.end()) return kInvalid;
-        const uint64_t id = it->second;
-        nodeToId_.erase(it);
-        idToNode_.erase(id);
-        return id;
-    }
+    uint64_t getOrAssign(OctreeNode* node);
+    uint64_t remove(OctreeNode* node);
 
     // Forget every node<->id mapping. Used when the octree is rebuilt in place
     // (scene reload/regenerate) while the transport stays up: old ids must not
     // resolve to freed/recycled nodes. nextId_ stays monotonic so an id is
     // never reused across rebuilds.
-    void reset() {
-        std::lock_guard<std::mutex> lock(mutex_);
-        nodeToId_.clear();
-        idToNode_.clear();
-    }
+    void reset();
 
-    OctreeNode* lookup(uint64_t id) {
-        if (id == kInvalid) return nullptr;
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = idToNode_.find(id);
-        return it != idToNode_.end() ? it->second : nullptr;
-    }
+    OctreeNode* lookup(uint64_t id);
 
     // True only when id currently names exactly ptr (both directions agree).
     // Guards against allocator reuse: ptr deleted + recycled for a new node
     // no longer verifies under the old id (remove() erased it, and any
     // re-assign minted a different id).
-    bool verify(uint64_t id, OctreeNode* ptr) {
-        if (id == kInvalid || !ptr) return false;
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = idToNode_.find(id);
-        if (it == idToNode_.end() || it->second != ptr) return false;
-        auto jt = nodeToId_.find(ptr);
-        return jt != nodeToId_.end() && jt->second == id;
-    }
+    bool verify(uint64_t id, OctreeNode* ptr);
 
 private:
     std::mutex mutex_;

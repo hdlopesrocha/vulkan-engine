@@ -1,4 +1,5 @@
 #include "WeatherTabs.hpp"
+#include "Context.hpp"
 
 #include "../../weather/WeatherSystem.hpp"
 #include "components/LightWidget.hpp"
@@ -12,6 +13,7 @@
 #include "components/WindWidget.hpp"
 #include "components/WindParticlesWidget.hpp"
 #include "../components/ColumnLayout.hpp"
+#include "../components/ColumnSection.hpp"
 #include "../components/ImGuiHelpers.hpp"
 
 #include <algorithm>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../foliage/FoliageSettings.hpp"
+#include "../models/tree/foliage/FoliageSettings.hpp"
 #include "WindParticlesSettings.hpp"
 #include "WindRaymarchSettings.hpp"
 
@@ -150,7 +150,7 @@ public:
     bool showBoundingBoxes = false;
     bool showSDFDebug = false;
 
-    // Debug: canonical view IDs in vulkan/includes/debug/DebugModes.hpp (0 = normal
+    // Debug: canonical view IDs in vulkan/includes/debug/DebugMode.hpp (0 = normal
     // render). Drives the raster solid/water shaders and the RT reference-path
     // forcing; both surfaces dispatch on the same IDs.
     int debugMode = 0;

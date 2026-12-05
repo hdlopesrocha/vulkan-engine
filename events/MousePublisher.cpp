@@ -4,6 +4,7 @@
 
 #include "ControllerManager.hpp"
 #include "ControllerContext.hpp"
+#include "ControllerAction.hpp"
 #include "ControllerInput.hpp"
 #include "TranslateCameraEvent.hpp"
 #include "RotateCameraEvent.hpp"

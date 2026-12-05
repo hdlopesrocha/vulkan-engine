@@ -3,11 +3,12 @@
 One window with all weather/environment tabs. Tab content is stateless apart
 from the live-preview flag; the edited state lives in `weather::WeatherSystem`
 and the shared settings blocks. The panels each tab draws live in
-[`components/`](components/API.md).
+[`components/`](components/API.md). `weather_ui::Context` lives in
+[`Context.hpp`](Context.hpp); `WeatherTabs.hpp` only declares the draw functions.
 
 ## Structs
 
-### `weather_ui::Context`
+### `weather_ui::Context` (`Context.hpp`)
 
 ```cpp
 struct Context {

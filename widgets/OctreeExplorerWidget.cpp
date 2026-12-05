@@ -2,6 +2,7 @@
 #include <array>
 #include <cmath>
 #include "components/ImGuiHelpers.hpp"
+#include "components/WindowGuard.hpp"
 #include "../math/Camera.hpp"
 #include "../math/geometry/Ray.hpp"
 #include "../sdf/core/SDF.hpp"

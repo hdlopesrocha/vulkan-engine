@@ -1,5 +1,7 @@
 #include "SceneMaterialController.hpp"
 
+#include "MusicAudioFrame.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <iostream>

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cfloat>
 #include "components/ColumnLayout.hpp"
+#include "components/ColumnSection.hpp"
 #include "components/MaterialEditor.hpp"
 #include "components/ScrollablePicker.hpp"
 #include "components/SecondarySdfControls.hpp"
@@ -39,7 +40,7 @@ const PreviewTab kPreviewTabs[] = {
 };
 }
 
-void TextureViewer::render() {
+void TextureViewerWidget::render() {
     using namespace ImGuiComponents;
 
     if (!arrayManager || !materials) return;
@@ -468,9 +469,9 @@ void TextureViewer::render() {
     if (materialDirty && onMaterialChanged) onMaterialChanged(currentIndex);
 }
 
-TextureViewer::TextureViewer() : Widget("Textures", u8"\uf03e") {}
+TextureViewerWidget::TextureViewerWidget() : Widget("Textures", u8"\uf03e") {}
 
-void TextureViewer::init(TextureArrayManager* arrayManager_, std::vector<MaterialProperties>* materials_) {
+void TextureViewerWidget::init(TextureArrayManager* arrayManager_, std::vector<MaterialProperties>* materials_) {
     this->arrayManager = arrayManager_;
     this->materials = materials_;
 }

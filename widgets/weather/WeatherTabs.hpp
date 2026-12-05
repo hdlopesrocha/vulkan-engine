@@ -1,35 +1,10 @@
 #pragma once
 
+#include "Context.hpp"
+
 // Weather-panel tab content, kept out of WeatherWidget so the window shell is
 // only the tab bar and the sub-panels can be edited/tested independently.
-namespace weather { class WeatherSystem; }
-class LightWidget;
-class SkyWidget;
-class NightWidget;
-class StarWidget;
-class MoonWidget;
-class CloudWidget;
-class AtmosphereWidget;
-class WaterWidget;
-class WindWidget;
-class WindParticlesWidget;
-
 namespace weather_ui {
-
-struct Context {
-    weather::WeatherSystem& weather;
-    LightWidget& light;
-    SkyWidget& sky;
-    NightWidget& night;
-    StarWidget& stars;
-    MoonWidget& moon;
-    CloudWidget& clouds;
-    AtmosphereWidget& atmosphere;
-    WaterWidget& water;
-    WindWidget& wind;
-    WindParticlesWidget& windParticles;
-    bool& livePreview;
-};
 
 void drawWeatherTab(Context& ctx);
 void drawSeasonTab(Context& ctx);

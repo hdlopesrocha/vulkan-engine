@@ -1,4 +1,4 @@
-// Canonical debug view IDs — mirror of vulkan/includes/debug/DebugModes.hpp.
+// Canonical debug view IDs — mirror of vulkan/includes/debug/DebugMode.hpp.
 // Keep the enum, names and helper in sync with the C++ header.
 //
 // The solid (SolidRenderer.frag) and water (water*.frag) fragment paths dispatch

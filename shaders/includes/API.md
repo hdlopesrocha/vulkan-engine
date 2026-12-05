@@ -89,7 +89,7 @@ See [`foliage/API.md`](foliage/API.md) for the full list.
 
 ### Debug view ids (`DebugModes.glsl`)
 
-`const int` values, mirroring `vulkan/includes/debug/DebugModes.hpp`:
+`const int` values, mirroring `vulkan/includes/debug/DebugMode.hpp`:
 
 - 0..9: `DEBUG_MODE_NONE`, `SHADING_NORMAL`, `GEOMETRIC_NORMAL`, `FACE_NORMAL`, `ALBEDO`, `NORMAL_MAP`, `HEIGHT_MAP`, `ROUGHNESS`, `AMBIENT_OCCLUSION`, `TRIPLANAR_WEIGHTS`
 - 10..19: `MATERIAL_INDEX`, `UV`, `N_DOT_L`, `LIGHT_VECTOR`, `SHADOW`, `REFLECTION_COLOR`, `REFLECTION_VECTOR`, `FRESNEL`, `TESS_HEAT`, `SKY_REFLECTION`

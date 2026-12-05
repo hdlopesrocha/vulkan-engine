@@ -9,7 +9,7 @@ Generic GPU-driven SDF renderer, independent of the terrain octree. Each SDF con
 | File | Purpose |
 |---|---|
 | `SdfRenderer.hpp`, `.cpp` | Scene upload, per-frame slot buffers, descriptor sets, proxy-cube draw, cull preparation and profile passes, plus offscreen target management; owns the generic and surface-only fragment pipeline variants. |
-| `SdfRendererTypes.hpp` | `SdfFrameSlot`: the Vulkan buffer handles (staging and device-local twins) for one frame slot. |
+| `SdfFrameSlot.hpp` | `SdfFrameSlot`: the Vulkan buffer handles (staging and device-local twins) for one frame slot. |
 
 ## Notes
 

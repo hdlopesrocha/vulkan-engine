@@ -13,16 +13,17 @@ loaders and application-side scene lifecycle now live in
 
 | File / folder | Purpose |
 |---|---|
-| `Layer.hpp`, `LayerImpostor.hpp`, `LayerImpostorInstance.hpp`, `LayerFoliage.hpp`, `LayerRendererType.hpp` | One scene layer (octree + renderer kind + enabled/impostor gates, plus the app-global flag used by the shared biome tree layers), the CPU billboard atlases (premultiplied albedo + mip chain, plus the normal/leaf-mask/AO shading atlas), one world placement per baked instance, the box/capsule/ellipsoid solids used to bake static landmark impostors, and the instanced leaf-card asset with the source tree/transforms used to rebuild it. |
+| `Layer.hpp`, `LayerImpostor.hpp`, `LayerImpostorInstance.hpp`, `LayerFoliage.hpp`, `LayerRendererType.hpp` | One scene layer (octree + renderer kind + independent Render/Impostor gates, plus the app-global flag used by the shared biome tree layers), the CPU billboard atlases (premultiplied albedo + mip chain, plus the normal/leaf-mask/AO shading atlas), one world placement per baked instance, and the instanced leaf-card asset with the source tree/transforms used to rebuild it. |
 | `TestShape.hpp` | Procedural test-shape enum used by the UI and `scenes/TestObjectCatalog`; adding a value also needs a display name and a catalogue `applyTestObjectAt` case. |
 | `TreeShapeCatalog.hpp` | `TestShape` -> `tree::TreePreset` mapping plus the `isTreeShape`/`treePresetForShape`/`testShapeForTreePreset` helpers. |
-| `TreeBiomeCatalog.hpp`, `TreeImpostor.hpp/.cpp` | Three tree families x three generations: biome gates/placement profiles, sphere-limited map placement, and CPU baking/placement of their 12x4-view billboard atlases. The bake draws the branch skeleton plus leaf cards sampled from `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`, records unlit linear albedo, a tree-space canopy normal with leaf-normal detail, leaf/trunk coverage and depth AO, and generates the premultiplied mip chain. No SDF leaf volume is baked. |
+| `TreeBiomeFamily.hpp`, `TreeBiomePlacementProfile.hpp`, `TreeBiomeCatalog.hpp` | Three tree families x three generations: the family enum and its display/layer names, the per-family biome placement profile type, and the catalogue helpers (placement profile, bark/trunk material, world height, forest-LOD parameters). |
+| `TreeImpostor.hpp/.cpp`, `TreeImpostorSpot.hpp`, `TreeImpostorSolid.hpp`, `TreeImpostorForestPatch.hpp`, `TreeImpostorFamilyForest.hpp` | Sphere-limited map placement and CPU baking/placement of the nine 12x4-view billboard atlases: tree spots, canonical landmark solids (nested `Solid::Shape`), cohesive forest patches and the per-family forest layout. The bake draws the branch skeleton plus leaf cards sampled from `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`, records unlit linear albedo, a tree-space canopy normal with leaf-normal detail, leaf/trunk coverage and depth AO, and generates the premultiplied mip chain. No SDF leaf volume is baked. |
 | `BlenderExport.hpp/.cpp` | Offline `.glb`/`.blend` export of the tessellated octree, including materials, grass, water and SDF effect proxies. |
 | `GltfWriter.hpp/.cpp` | Minimal self-contained glTF 2.0 binary writer: aligned buffer views, triangle/point primitives, embedded images, PBR materials and float custom attributes. |
 | `WsClient.hpp/.cpp`, `WsSha1.hpp` | Blocking masked WebSocket client with fragmentation, ping/pong and gzip payloads; shared RFC 6455 SHA-1/Base64 handshake helper. |
 | `GraphicsSettingsCommand.hpp` | Applies the `Maximum`/`Minimal` graphics presets to global `Settings`; per-layer water values and `textureArraySize` are left untouched. |
 | `Brush3dManager.hpp`, `BrushControlMode.hpp`, `BrushPaintMode.hpp`, `BrushDragMode.hpp` | Brush entry list, selection and the shared control/paint/drag modes used by the radial menu and brush panels. |
-| `GrassPlacement.hpp/.cpp` | Deterministic CPU grass placement and biome gate, the offline twin of `VegetationPlacement.comp`. |
+| `GrassPlacement.hpp/.cpp`, `GrassInstance.hpp` | Deterministic CPU grass placement and biome gate, the offline twin of `VegetationPlacement.comp`, plus the resolved tuft placement type. |
 | `LandBrush.hpp/.cpp` | CPU terrain material classification for the LandBrush sentinel and normal brushes, the twin of `LandBrush.glsl`. |
 | `OctreeRaymarchTable.hpp/.cpp`, `OctreeRaymarchNode.hpp`, `OctreeRaymarchRoot.hpp`, `OctreeRaymarchPayload.hpp` | CPU-side flattened SDF raymarch table and its shader-mirrored node/root/payload layouts. The table also carries host-only build provenance (`incrementalSafe`, `layerSignature`) and a deterministic byte hash for full-vs-incremental verification. |
 | `RaymarchDirtyRegion.hpp`, `RaymarchBuildMode.hpp` | The paint funnel's dirty layer + world AABB (or whole-layer fallback) consumed by the incremental table/vegetation revision, and the full-vs-incremental build mode the worker reports back for the publish log. |
@@ -34,6 +35,14 @@ loaders and application-side scene lifecycle now live in
   `bin/server` reuse it without linking the renderer. The scene documents and
   loaders now live in [scenes/README.md](../scenes/README.md); they consume the
   layer and raymarch types defined here.
+- `Layer` keeps the Render (`enabled`) and Impostor (`impostorEnabled`) gates
+  independent. Chunk-meshed layers use the Render gate alone. Impostor-backed
+  layers (the shared biome trees and the Lisbon landmarks) draw real geometry
+  at every distance when only Render is on, billboards at every distance when
+  only Impostor is on, and the automatic near/far hand-off when both are on;
+  with both off neither representation is drawn. The real SDF root stays in
+  the raymarch table in every mode, so the toggles only change visibility bits
+  and the per-asset billboard near-cull distance.
 - `GrassPlacement` and `LandBrush` must stay in sync with their GLSL twins;
   `scenes/SceneMaterialTable` must match the texture-array layer order.
 - A brush edit records one dirty layer + world AABB (`RaymarchDirtyRegion`).

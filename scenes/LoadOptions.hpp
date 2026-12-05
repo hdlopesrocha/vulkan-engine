@@ -1,0 +1,32 @@
+#pragma once
+
+#include <cstddef>
+
+#include "../models/tree/TreeParameters.hpp"
+#include "../utils/TestShape.hpp"
+
+class Settings;
+
+namespace scene {
+
+// Parameters a scene loader may need from the app (material slots resolved on
+// the main thread). The manager fills `testShape` from the tab and asks the
+// host to fill the material indices before creating the loader.
+struct LoadOptions {
+    TestShape testShape = TestShape::Octrahedron;
+    int videoBrushIndex = -1;
+    int sdfGivenBrushIndex = -1;
+    size_t patternMaterialBase = 0;
+    // Live application settings. Loaders that install persistent listeners
+    // keep this pointer and read it on the main thread (never from the build
+    // thread); the host owns the Settings object for the app lifetime.
+    Settings* settings = nullptr;
+    // Procedural-tree inputs, copied from the tab/UI before the build thread
+    // starts. Ignored unless the Test scene stamps TestShape::GeneratedTree.
+    tree::TreeParameters treeParams;
+    // Keep the live camera instead of applying the loader's framing pose.
+    // Used by live TestShape edits (the user may already have orbited).
+    bool keepCamera = false;
+};
+
+} // namespace scene

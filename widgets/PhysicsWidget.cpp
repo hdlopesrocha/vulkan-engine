@@ -1,6 +1,7 @@
 #include "PhysicsWidget.hpp"
 
 #include "components/ColumnLayout.hpp"
+#include "components/ColumnSection.hpp"
 
 #include <vector>
 

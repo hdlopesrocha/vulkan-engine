@@ -6,8 +6,8 @@
 
 #include <glm/glm.hpp>
 
-#include "foliage/FoliageInstance.hpp"
-#include "foliage/FoliageTreeFamily.hpp"
+#include "models/tree/foliage/FoliageInstance.hpp"
+#include "models/tree/foliage/FoliageTreeFamily.hpp"
 #include "math/geometry/Transformation.hpp"
 
 namespace tree {

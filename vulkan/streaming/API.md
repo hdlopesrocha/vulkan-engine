@@ -4,7 +4,7 @@ Lock-free job submission and asynchronous GPU upload of streamed chunk geometry.
 
 ## Classes
 
-### `MPSCQueue<T>` (`LockFreeQueue.hpp`)
+### `MPSCQueue<T>` (`MPSCQueue.hpp`)
 
 Vyukov-style multiple-producer / single-consumer queue; one consumer drains it on the main thread while any number of workers push. `T` must be move-constructible.
 

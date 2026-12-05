@@ -7,6 +7,7 @@
 
 #include "types/MaterialProperties.hpp"
 #include "ColumnLayout.hpp"
+#include "ColumnSection.hpp"
 
 // Shared MaterialProperties editor. Used identically by the Textures, Texture
 // Mixer and Video widgets so all three define materials the same way. The image

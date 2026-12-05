@@ -1,5 +1,5 @@
 #include "CameraWidget.hpp"
-#include "components/ImGuiHelpers.hpp"
+#include "components/WindowGuard.hpp"
 
 CameraWidget::CameraWidget(Camera* cam) : Widget("Camera", u8"\uf030"), camera(cam) {}
 

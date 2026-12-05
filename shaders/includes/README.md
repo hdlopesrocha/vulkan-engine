@@ -15,7 +15,7 @@ Shared GLSL include library used by both entry-point families. Files here declar
 | `BrushMap.glsl` | Per-brush image source table (binding 28) resolving a brush index to an Image, TextureMixer or Video layer. |
 | `Common.glsl` | Small shared helpers such as `sampleHeight()` with per-material inversion flags. |
 | `BlendModes.glsl` | Nineteen W3C-style blend modes used by the video layer composite; indices match `MaterialBlendMode` in `types/MaterialProperties.hpp`. |
-| `DebugModes.glsl` | Debug view ids mirroring `vulkan/includes/debug/DebugModes.hpp`, shared by solid, water, sky, vegetation and octree paths. |
+| `DebugModes.glsl` | Debug view ids mirroring `vulkan/includes/debug/DebugMode.hpp`, shared by solid, water, sky, vegetation and octree paths. |
 | `Hsv.glsl` | HSV to RGB and RGB to HSV conversion in the engine's H range [0, 360]. |
 | `brush/` | CPU brush-stack SDF mirror used by the brush preview and paint/remove tests. |
 | `foliage/` | Leaf-atlas grid/UV helpers, card wind functions and the shared foliage push-constant block. |

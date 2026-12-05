@@ -419,5 +419,5 @@ primary envelope and does not exhibit that fill.
 | `MyApp.cpp` | brush sync, bounds, blend-test overrides |
 | `scenes/SceneMaterialController.cpp`, `scenes/SceneMaterialTable.cpp` | catalogue pattern materials |
 | `scenes/PatternTestLoader.hpp` | 13-object pattern test scene |
-| `scenes/BlendTestLoader.hpp`, `scenes/SceneType.*` | five-value blend-test scene |
+| `scenes/BlendTestLoader.hpp`, `scenes/SceneTypeRegistry.cpp` | five-value blend-test scene |
 | `scripts/test_raymarch_displacement.sh` | headless acceptance sweep |

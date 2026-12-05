@@ -1,5 +1,6 @@
 #include "WeatherWidget.hpp"
 
+#include "Context.hpp"
 #include "components/LightWidget.hpp"
 #include "components/SkyWidget.hpp"
 #include "components/NightWidget.hpp"
@@ -11,7 +12,6 @@
 #include "components/WindWidget.hpp"
 #include "components/WindParticlesWidget.hpp"
 #include "../components/ColumnLayout.hpp"
-#include "../components/ImGuiHelpers.hpp"
 
 WeatherWidget::WeatherWidget(weather::WeatherSystem& weatherSystem,
                              Light& light,

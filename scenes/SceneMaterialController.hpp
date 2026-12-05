@@ -5,18 +5,9 @@
 #include <vector>
 
 #include "../types/MaterialProperties.hpp"
+#include "MusicAudioFrame.hpp"
 
 namespace scene {
-
-// Compact per-frame music analysis consumed by the scene's material layer.
-struct MusicAudioFrame {
-    float amplitude = 0.0f;
-    float bass = 0.0f;
-    float mid = 0.0f;
-    float high = 0.0f;
-    float beat = 0.0f;
-    bool playing = false;
-};
 
 // Owns the application-global secondary-SDF pattern material range. MusicScene
 // and the catalogue scenes share the same nine slots, so this class is the one

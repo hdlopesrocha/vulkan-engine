@@ -10,7 +10,7 @@
 // Protocol (see server/ChunkProtocol.hpp): the client only ever learns
 // opaque chunk ids, bounding boxes + attributes, and tessellated geometry.
 // Chunk ids are session-scoped monotonic numbers minted by the server —
-// never node pointers (see server/ChunkIds.hpp). The client's own camera
+// never node pointers (see server/ChunkIdRegistry.hpp). The client's own camera
 // never leaves the process.
 //
 // How it feeds the renderer:

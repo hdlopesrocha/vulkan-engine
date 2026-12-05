@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <imgui.h>
 #include "../../components/ImGuiHelpers.hpp"
+#include "../../components/WindowGuard.hpp"
 #include "../../../types/Settings.hpp"
 #include "../../../vulkan/renderer/vegetation/VegetationRenderer.hpp"
 #include "../../../vulkan/renderer/wind/WindRenderer.hpp"

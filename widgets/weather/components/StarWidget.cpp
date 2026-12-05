@@ -1,5 +1,6 @@
 #include "StarWidget.hpp"
 #include "../../components/ImGuiHelpers.hpp"
+#include "../../components/WindowGuard.hpp"
 
 StarWidget::StarWidget(StarSettings& settingsRef)
     : Widget("Stars", u8"\uf005"), settings(settingsRef) {}
