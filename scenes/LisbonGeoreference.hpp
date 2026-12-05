@@ -42,6 +42,28 @@ inline constexpr double kCristoReiNorthing = 4281126.50;
 inline constexpr float kCristoReiGroundY = 113.0f;
 inline constexpr float kCristoReiYawRadians = 0.0f;  // model front is -Z (north)
 
+// Castelo de São Jorge, main-gate threshold (OSM way 1382432568).
+inline constexpr double kCasteloSaoJorgeEasting = 488400.53;
+inline constexpr double kCasteloSaoJorgeNorthing = 4285002.79;
+// The 125 m DEM cell reads ~76 m; the documented hilltop is ~95 m. Seat the
+// model on the DEM with a small stone plinth so the curtain walls are grounded.
+inline constexpr float kCasteloSaoJorgeGroundY = 82.0f;
+inline constexpr float kCasteloSaoJorgeYawRadians = 0.0f;
+
+// Aqueduto das Águas Livres, Alcântara arcade centre (OSM way 95408926).
+inline constexpr double kAquedutoEasting = 485277.0;
+inline constexpr double kAquedutoNorthing = 4286717.0;
+// Historic valley bed; the loader also carves a trench through the coarse DEM.
+inline constexpr float kAquedutoGroundY = 35.0f;
+inline constexpr float kAquedutoYawRadians = 2.339f;
+
+// Padrão dos Descobrimentos, Belém waterfront (38.6936056 N, 9.2057194 W).
+inline constexpr double kPadraoEasting = 482109.8;
+inline constexpr double kPadraoNorthing = 4282796.6;
+// The 125 m DEM cell is water here; the model includes a quay apron at +5 m.
+inline constexpr float kPadraoGroundY = 5.0f;
+inline constexpr float kPadraoYawRadians = 4.974188f;
+
 // 25 de Abril Bridge, steel suspended structure. Origin is the midpoint
 // between the two towers; local +X points north along the bridge axis. The
 // bearing is 355.2 degrees (4.8 degrees west of north), so the scene yaw that

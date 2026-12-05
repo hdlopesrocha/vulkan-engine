@@ -6,18 +6,24 @@
 #include <string>
 #include <vector>
 
-#include "CristoReiModel.hpp"
+#include "../models/statues/CristoReiModel.hpp"
 #include "LisbonGeoreference.hpp"
-#include "Ponte25AbrilModel.hpp"
+#include "../models/infrastructure/LisbonRoads.hpp"
+#include "../models/infrastructure/Ponte25AbrilModel.hpp"
+#include "../models/buildings/CasteloSaoJorgeModel.hpp"
+#include "../models/infrastructure/AquedutoAguasLivresModel.hpp"
+#include "../models/statues/PadraoDescobrimentosModel.hpp"
 #include "SceneLoaderCallback.hpp"
 #include "../space/Octree.hpp"
 #include "../space/Simplifier.hpp"
-#include "../tree/TreeHandler.hpp"
+#include "../models/tree/TreeHandler.hpp"
 #include "../utils/TreeImpostor.hpp"
+#include "../utils/TreeImpostorSpot.hpp"
 
 #include "../sdf/primitives/BoxDistanceFunction.hpp"
 #include "../sdf/primitives/SatelliteDistance.hpp"
 #include "../sdf/operations/AddSignedDistanceOperation.hpp"
+#include "../sdf/operations/DeleteSignedDistanceOperation.hpp"
 #include "../sdf/operations/IntersectedDistanceFunction.hpp"
 
 #include "../painters/brush/LandBrush.hpp"
@@ -25,7 +31,7 @@
 #include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
 
 // Lisbon scene: the wide satellite DEM around the city, the Tagus/Atlantic
-// water volume, and two per-scene landmark layers.
+// water volume, and five per-scene landmark layers.
 //
 // Terrain is a 40 x 50 km UTM 29N crop built from the EU-DEM tiles under
 // heightmaps/ (see scripts/build_lisbon_dem.sh) and read through libgdal. The
@@ -36,7 +42,9 @@
 // Layer contract:
 //   0 opaque terrain, 1 transparent water, 2 video (empty),
 //   3..11 app-global biome trees,
-//   "Cristo Rei" and "Ponte 25 de Abril" appended by MyApp for Lisbon loads.
+//   "Cristo Rei", "Ponte 25 de Abril", "Castelo de São Jorge",
+//   "Aqueduto das Águas Livres" and "Padrão dos Descobrimentos" appended
+//   by MyApp for Lisbon loads.
 // The landmark layers are stamped into the octrees the loader finds by name
 // through SceneLoaderCallback::setSceneLayers(); they are disabled and carry
 // a near/far impostor, exactly like the global tree layers, so the raymarch
@@ -45,19 +53,31 @@ class LisbonLoader : public SceneLoaderCallback {
 public:
     static constexpr const char *kCristoReiLayerName = "Cristo Rei";
     static constexpr const char *kBridgeLayerName = "Ponte 25 de Abril";
+    static constexpr const char *kCasteloLayerName = "Castelo de São Jorge";
+    static constexpr const char *kAquedutoLayerName = "Aqueduto das Águas Livres";
+    static constexpr const char *kPadraoLayerName = "Padrão dos Descobrimentos";
 
     // Impostor hand-off radii. The bridge is 2.3 km long and is looked at from
     // across the Tagus (1-3 km), so it keeps its real SDF much farther than
     // the default tree distance.
     static constexpr float kCristoReiImpostorDistance = 1'400.0f;
     static constexpr float kBridgeImpostorDistance = 7'000.0f;
+    static constexpr float kCasteloImpostorDistance = 2'500.0f;
+    static constexpr float kAquedutoImpostorDistance = 5'000.0f;
+    static constexpr float kPadraoImpostorDistance = 2'000.0f;
 
     void setSceneLayers(const std::vector<SceneLayerInfo> &layers) override {
         cristoReiIndex_ = -1;
         bridgeIndex_ = -1;
+        casteloIndex_ = -1;
+        aquedutoIndex_ = -1;
+        padraoIndex_ = -1;
         for (size_t i = 0; i < layers.size(); ++i) {
             if (layers[i].name == kCristoReiLayerName) cristoReiIndex_ = i;
             else if (layers[i].name == kBridgeLayerName) bridgeIndex_ = i;
+            else if (layers[i].name == kCasteloLayerName) casteloIndex_ = i;
+            else if (layers[i].name == kAquedutoLayerName) aquedutoIndex_ = i;
+            else if (layers[i].name == kPadraoLayerName) padraoIndex_ = i;
         }
     }
 
@@ -134,6 +154,60 @@ public:
                          std::chrono::steady_clock::now() - terrainStart).count()
                   << " s" << std::endl;
 
+        // Main highways from OpenStreetMap (roads/lisbon_highways.geojson).
+        // Stamped into the same opaque layer/tree as the terrain: cutting and
+        // embankment passes reshape the ground, so a separate road layer is
+        // unnecessary and would need another octree in the raymarch table.
+        {
+            const auto roadsStart = std::chrono::steady_clock::now();
+            LisbonRoads roads;
+            std::string roadError;
+            const std::string roadPath = LisbonRoads::resolveDataPath(
+                "roads/lisbon_highways.geojson");
+            if (!roads.load(roadPath, roadError)) {
+                std::cerr << "Lisbon.loadScene: roads unavailable: "
+                          << roadError << std::endl;
+            } else {
+                std::cout << "\tLisbon.loadScene: roads from " << roadPath
+                          << " (" << roads.stats().sourceWays << " ways)"
+                          << std::endl;
+                roads.stamp(
+                    opaqueLayer,
+                    [&satellite](float x, float z) {
+                        return satellite.sampleColumn(x, z).height;
+                    },
+                    opaqueUpdateHandler, opaqueDeleteHandler);
+            }
+            std::cout << "\tLisbon.loadScene: road pass done in "
+                      << std::chrono::duration<double>(
+                             std::chrono::steady_clock::now() - roadsStart)
+                             .count()
+                      << " s" << std::endl;
+        }
+
+        // The aqueduct crosses the Alcântara valley, but the 125 m DEM cell at
+        // its crest reads as a ridge. Cut a shallow open trench along the real
+        // arcade AFTER the roads so the cut also opens the avenue bench under
+        // the Arco Grande; otherwise the road fill would bury the lower piers.
+        if (aquedutoIndex_ != static_cast<size_t>(-1)) {
+            const glm::vec3 aqueductBase = lisbon::utmToWorld(
+                lisbon::kAquedutoEasting, lisbon::kAquedutoNorthing,
+                lisbon::kAquedutoGroundY);
+            const Transformation cutting(
+                glm::vec3(230.0f, 48.0f, 70.0f),
+                aqueductBase + glm::vec3(0.0f, 48.0f, 0.0f),
+                glm::degrees(lisbon::kAquedutoYawRadians), 0.0f, 0.0f);
+            BoxDistanceFunction cutter(cutting, 24.0f);
+            const auto cutStart = std::chrono::steady_clock::now();
+            opaqueLayer.apply(DeleteSignedDistanceOperation(), cutter,
+                              landBrush, painter, 24.0f, simplifier,
+                              opaqueUpdateHandler, opaqueDeleteHandler);
+            std::cout << "\tLisbon.loadScene: aqueduct valley cut in "
+                      << std::chrono::duration<double>(
+                             std::chrono::steady_clock::now() - cutStart).count()
+                      << " s" << std::endl;
+        }
+
         if (transparentPtr != nullptr) {
             std::cout << "\tLisbon.loadScene: water" << std::endl;
             Octree &transparentLayer = *transparentPtr;
@@ -172,10 +246,16 @@ public:
         std::vector<LayerImpostorBinding> bindings;
         if (cristoReiImpostor_ && cristoReiIndex_ >= 0) {
             bindings.push_back(
-                {cristoReiIndex_, cristoReiImpostor_, true});
+                {cristoReiIndex_, cristoReiImpostor_});
         }
         if (bridgeImpostor_ && bridgeIndex_ >= 0)
-            bindings.push_back({bridgeIndex_, bridgeImpostor_, true});
+            bindings.push_back({bridgeIndex_, bridgeImpostor_});
+        if (casteloImpostor_ && casteloIndex_ >= 0)
+            bindings.push_back({casteloIndex_, casteloImpostor_});
+        if (aquedutoImpostor_ && aquedutoIndex_ >= 0)
+            bindings.push_back({aquedutoIndex_, aquedutoImpostor_});
+        if (padraoImpostor_ && padraoIndex_ >= 0)
+            bindings.push_back({padraoIndex_, padraoImpostor_});
         return bindings;
     }
 
@@ -281,12 +361,141 @@ private:
             }
         }
 
+        if (casteloIndex_ < 0 || casteloIndex_ >= octrees.size() ||
+            !octrees[casteloIndex_]) {
+            std::cerr << "LisbonLoader: '" << kCasteloLayerName
+                      << "' layer missing; skipping the castle" << std::endl;
+        } else {
+            std::cout << "\tLisbon.loadScene: Castelo de São Jorge at UTM "
+                      << lisbon::kCasteloSaoJorgeEasting << ", "
+                      << lisbon::kCasteloSaoJorgeNorthing << std::endl;
+            const glm::vec3 base = lisbon::utmToWorld(
+                lisbon::kCasteloSaoJorgeEasting,
+                lisbon::kCasteloSaoJorgeNorthing,
+                lisbon::kCasteloSaoJorgeGroundY);
+            Octree& castleTree = *octrees[casteloIndex_];
+            // The castle is 80 x 79 m and 23 m tall; a centred 256 m cube
+            // keeps the SDF shallow while leaving room for the barbican/moat.
+            castleTree.setMin(base + glm::vec3(-128.0f, -128.0f, -128.0f));
+            castleTree.setLength(256.0f);
+            castleTree.reset();
+            Octree::OctreeNodeDataHandler noop =
+                [](const OctreeNodeData &) {};
+            CasteloSaoJorgeModel::stamp(castleTree, noop, noop, base);
+
+            tree::TreeHandler emptyTree;
+            std::vector<treeimpostor::Spot> spots(1);
+            spots[0].position = base;
+            spots[0].normal = glm::vec3(0.0f, 1.0f, 0.0f);
+            spots[0].yaw = lisbon::kCasteloSaoJorgeYawRadians;
+            spots[0].scale = 1.0f;
+            casteloImpostor_ = treeimpostor::bake(
+                emptyTree, spots, CasteloSaoJorgeModel::kTotalHeight,
+                0x5eed90a1u, glm::vec3(0.62f, 0.60f, 0.55f),
+                glm::vec3(1.0f), treebiome::Family::Cork,
+                CasteloSaoJorgeModel::impostorSolids());
+            if (casteloImpostor_) {
+                for (LayerImpostorInstance &instance :
+                     casteloImpostor_->instances) {
+                    instance.sway = 0.0f;
+                }
+                casteloImpostor_->impostorDistance = kCasteloImpostorDistance;
+            }
+        }
+
+        if (aquedutoIndex_ < 0 || aquedutoIndex_ >= octrees.size() ||
+            !octrees[aquedutoIndex_]) {
+            std::cerr << "LisbonLoader: '" << kAquedutoLayerName
+                      << "' layer missing; skipping the aqueduct" << std::endl;
+        } else {
+            std::cout << "\tLisbon.loadScene: Aqueduto das Águas Livres at UTM "
+                      << lisbon::kAquedutoEasting << ", "
+                      << lisbon::kAquedutoNorthing << std::endl;
+            const glm::vec3 base = lisbon::utmToWorld(
+                lisbon::kAquedutoEasting, lisbon::kAquedutoNorthing,
+                lisbon::kAquedutoGroundY);
+            Octree& aqueductTree = *octrees[aquedutoIndex_];
+            aqueductTree.setMin(base + glm::vec3(-256.0f, -128.0f, -256.0f));
+            aqueductTree.setLength(512.0f);
+            aqueductTree.reset();
+            Octree::OctreeNodeDataHandler noop =
+                [](const OctreeNodeData &) {};
+            AquedutoAguasLivresModel::stamp(
+                aqueductTree, noop, noop, base,
+                lisbon::kAquedutoYawRadians);
+
+            tree::TreeHandler emptyTree;
+            std::vector<treeimpostor::Spot> spots(1);
+            spots[0].position = base;
+            spots[0].normal = glm::vec3(0.0f, 1.0f, 0.0f);
+            spots[0].yaw = lisbon::kAquedutoYawRadians;
+            spots[0].scale = 1.0f;
+            aquedutoImpostor_ = treeimpostor::bake(
+                emptyTree, spots, AquedutoAguasLivresModel::kTotalHeight,
+                0x5eed90b2u, glm::vec3(0.72f, 0.69f, 0.61f),
+                glm::vec3(1.0f), treebiome::Family::Cork,
+                AquedutoAguasLivresModel::impostorSolids());
+            if (aquedutoImpostor_) {
+                for (LayerImpostorInstance &instance :
+                     aquedutoImpostor_->instances) {
+                    instance.sway = 0.0f;
+                }
+                aquedutoImpostor_->impostorDistance = kAquedutoImpostorDistance;
+            }
+        }
+
+        if (padraoIndex_ < 0 || padraoIndex_ >= octrees.size() ||
+            !octrees[padraoIndex_]) {
+            std::cerr << "LisbonLoader: '" << kPadraoLayerName
+                      << "' layer missing; skipping the monument" << std::endl;
+        } else {
+            std::cout << "\tLisbon.loadScene: Padrão dos Descobrimentos at UTM "
+                      << lisbon::kPadraoEasting << ", "
+                      << lisbon::kPadraoNorthing << std::endl;
+            const glm::vec3 base = lisbon::utmToWorld(
+                lisbon::kPadraoEasting, lisbon::kPadraoNorthing,
+                lisbon::kPadraoGroundY);
+            Octree& padraoTree = *octrees[padraoIndex_];
+            padraoTree.setMin(base + glm::vec3(-128.0f, -64.0f, -128.0f));
+            padraoTree.setLength(256.0f);
+            padraoTree.reset();
+            Octree::OctreeNodeDataHandler noop =
+                [](const OctreeNodeData &) {};
+            PadraoDescobrimentosModel::stamp(
+                padraoTree, noop, noop, base, lisbon::kPadraoYawRadians);
+
+            tree::TreeHandler emptyTree;
+            std::vector<treeimpostor::Spot> spots(1);
+            spots[0].position = base;
+            spots[0].normal = glm::vec3(0.0f, 1.0f, 0.0f);
+            spots[0].yaw = lisbon::kPadraoYawRadians;
+            spots[0].scale = 1.0f;
+            padraoImpostor_ = treeimpostor::bake(
+                emptyTree, spots, PadraoDescobrimentosModel::kTotalHeight,
+                0x5eed90c3u, glm::vec3(0.78f, 0.75f, 0.66f),
+                glm::vec3(1.0f), treebiome::Family::Cork,
+                PadraoDescobrimentosModel::impostorSolids());
+            if (padraoImpostor_) {
+                for (LayerImpostorInstance &instance :
+                     padraoImpostor_->instances) {
+                    instance.sway = 0.0f;
+                }
+                padraoImpostor_->impostorDistance = kPadraoImpostorDistance;
+            }
+        }
+
         (void)updateHandlers;
         (void)deleteHandlers;
     }
 
     size_t cristoReiIndex_ = static_cast<size_t>(-1);
     size_t bridgeIndex_ = static_cast<size_t>(-1);
+    size_t casteloIndex_ = static_cast<size_t>(-1);
+    size_t aquedutoIndex_ = static_cast<size_t>(-1);
+    size_t padraoIndex_ = static_cast<size_t>(-1);
     std::shared_ptr<LayerImpostor> cristoReiImpostor_;
     std::shared_ptr<LayerImpostor> bridgeImpostor_;
+    std::shared_ptr<LayerImpostor> casteloImpostor_;
+    std::shared_ptr<LayerImpostor> aquedutoImpostor_;
+    std::shared_ptr<LayerImpostor> padraoImpostor_;
 };

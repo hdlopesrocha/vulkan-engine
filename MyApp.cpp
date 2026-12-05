@@ -2532,8 +2532,10 @@ public:
     // App-global tree layers: install the shared Layer objects into a scene and
     // publish the finished assets once the background build joins.
     void installGlobalLayers(Scene& scene);
-    // Adds the two Lisbon-owned landmark layers (Cristo Rei, Ponte 25 de
-    // Abril) when a Lisbon type is about to be generated. Idempotent by name.
+    // Adds the five Lisbon-owned landmark layers (Cristo Rei, Ponte 25 de
+    // Abril, Castelo de São Jorge, Aqueduto das Águas Livres, Padrão dos
+    // Descobrimentos) when a Lisbon type is about to be generated. Idempotent
+    // by name.
     void ensureLisbonLayers(Scene& scene);
     void pollGlobalTrees();
 
@@ -7786,6 +7788,9 @@ void MyApp::ensureLisbonLayers(Scene& scene) {
     };
     ensure(LisbonLoader::kCristoReiLayerName);
     ensure(LisbonLoader::kBridgeLayerName);
+    ensure(LisbonLoader::kCasteloLayerName);
+    ensure(LisbonLoader::kAquedutoLayerName);
+    ensure(LisbonLoader::kPadraoLayerName);
 }
 
 void MyApp::tabCreated(scene::SceneTab& tab) {

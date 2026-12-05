@@ -20,6 +20,7 @@ sampling them.
 | `TriangleDistanceFunction.hpp`, `TriangleStripDistanceFunction.*` | Shared segment/triangle distance math and a thick four-vertex triangle-strip slab brush. |
 | `HeightMapDistanceFunction.*` | Infinite heightfield field and `HeightFieldSurface` implementation; callers clip it with a finite `IntersectedDistanceFunction`. |
 | `SatelliteDistance.*` | Raster-backed heightfield SDF: owns a 16-bit satellite DEM (`RasterHeightFunction`) plus its `HeightMap`, maps it onto a world box and exposes the image's minimum tile size. Used by the Lisbon scene. |
+| `CrenellatedWallDistanceFunction.*` | Crenellated curtain-wall solid: wall body, wall-walk, a merlon row on one outer edge and an optional low inner parapet, evaluated as one field so a long wall needs one octree stamp instead of one per merlon. Used by the Castelo de São Jorge. |
 | `RobeDistanceFunction.*` | Flared, elliptical robe solid of revolution with eased hem/waist/shoulder radii and sinusoidal drapery flutes; used by the Cristo Rei figure. |
 | `OctreeDifferenceFunction.*` | Box or sphere minus an existing octree field (`max(volume, -(treeSdf + bias))`), used to fill water volumes around already-built terrain. |
 | `RoadDistanceFunction.*`, `RoadSpline.*` | Catmull-Rom road spline with closest-point range queries and a width/height ribbon field, including optional end caps. |

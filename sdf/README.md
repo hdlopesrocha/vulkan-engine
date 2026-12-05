@@ -13,7 +13,7 @@ negative inside the solid.
 | File / folder | Purpose |
 | --- | --- |
 | `core/` | `SignedDistanceFunction` (distance, bounds, cube containment, infinite and heightfield capabilities), `SignedDistance2D` profiles, `HeightFieldSurface`, and the `SDF` lattice helpers (QEF vertex, trilinear sampling, child corners, Empty/Surface/Solid classification). |
-| `primitives/` | Concrete fields: box, sphere, capsule, cylinder, cone, torus, tapered capsule/cylinder, pyramid, tetrahedron, octahedron, dodecahedron, icosahedron, convex and stellated polyhedra, triangle/triangle-strip, extruded SVG polygons, road splines, heightmap terrain and octree-difference volumes; plus 2D box/circle profiles and shared mesh/spline/SVG helpers. |
+| `primitives/` | Concrete fields: box, sphere, capsule, cylinder, cone, torus, tapered capsule/cylinder, pyramid, tetrahedron, octahedron, dodecahedron, icosahedron, convex and stellated polyhedra, triangle/triangle-strip, crenellated curtain walls, extruded SVG polygons, road splines, heightmap terrain and octree-difference volumes; plus 2D box/circle profiles and shared mesh/spline/SVG helpers. |
 | `operations/` | Per-corner CSG operations (`Add`, `Delete`, `Paint`) and wrapper fields: `Interpolated`, `Intersected`, `Sweep`, `Extrude`, `Revolve`, `Bend`, `Twist`. |
 | `effects/` | `SignedDistanceEffect` base plus Perlin distort/carve, sine distort, Voronoi carve and seeded rock-chop displacement fields. |
 | `types/` | Canonical GPU-layout records (`SdfInstance`, `SdfDefinition`, `SdfMaterial`, `SdfContainer`, `SdfGridCell`, smoke/bullet state), the CPU `SdfScene` builder, flame/lava/smoke/bullet tuning and SDF diagnostics. |

@@ -1,6 +1,6 @@
 # `sdf/primitives/` API
 
-Concrete signed distance fields (analytic solids, polyhedra, meshes, heightmaps, roads, SVG extrusion) placed by a `Transformation` and bounded by a conservative sphere.
+Concrete signed distance fields (analytic solids, polyhedra, meshes, crenellated walls, heightmaps, roads, SVG extrusion) placed by a `Transformation` and bounded by a conservative sphere.
 
 ## Classes
 
@@ -192,6 +192,13 @@ Raster-backed infinite heightfield SDF and `HeightFieldSurface` implementation; 
 - `float tileSize() const` — `RasterHeightFunction::minimumCellSize()`: the coarsest ground footprint of one pixel, i.e. the smallest octree leaf that does not undersample the image.
 - `const BoundingBox &bounds() const` — the world-metre box the raster is mapped onto.
 - Deleted copy constructor/assignment: the internal `HeightMap` references the owned raster and must not be relocated.
+
+### `CrenellatedWallDistanceFunction` (`CrenellatedWallDistanceFunction.hpp`)
+Crenellated curtain wall in local space (+X along the wall, y=0 base, z=0 centreline); inherits `SignedDistanceFunction`.
+- `CrenellatedWallDistanceFunction(const Transformation &model, float bias, float length, float height, float thickness, float merlonHeight = 1.5f, float merlonWidth = 1.3f, float merlonGap = 1.3f, bool parapetOnPositiveZ = true, float innerParapetHeight = 0.35f)` — body + wall-walk, a merlon row on the selected outer edge and an optional inner parapet.
+- `virtual ~CrenellatedWallDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override`
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
 
 ### `RobeDistanceFunction` (`RobeDistanceFunction.hpp`)
 Flared, fluted robe volume of revolution; inherits `SignedDistanceFunction`.

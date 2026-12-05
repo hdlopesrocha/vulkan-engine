@@ -1,10 +1,12 @@
 # Lisbon satellite scene
 
 `Lisbon` is the engine's real-world scene: a wide multi-tile EU-DEM elevation
-raster around the Tagus estuary, the water volume, and two landmark layers
-modelled from their documented architecture and placed at their real UTM
-coordinates — the Sanctuary of Christ the King (Cristo Rei) and the Ponte 25 de
-Abril suspension bridge.
+raster around the Tagus estuary, the water volume, the OpenStreetMap main
+highways cut into the terrain, and five landmark layers modelled from their
+documented architecture and placed at their real UTM coordinates — the
+Sanctuary of Christ the King (Cristo Rei), the Ponte 25 de Abril suspension
+bridge, the Castelo de São Jorge, the Aqueduto das Águas Livres and the Padrão
+dos Descobrimentos.
 
 Start it from **File → Generate Scene → Lisbon**, with the headless shortcut
 
@@ -35,9 +37,15 @@ math/RasterHeightFunction → sdf/primitives/SatelliteDistance
         │  intersect with the 40 x 50 km map box
         ▼
 octree SDF terrain (LandBrush, TriplanarMappingPainter)
+        │  OSM roads: cut / fill / paint passes (models/infrastructure/LisbonRoads)
         │  map-box slab from the seabed to y = 0 (terrain occludes land)
         ▼
 octree water layer (Tagus + Atlantic, y = 0 surface)
+
+OpenStreetMap Overpass (motorway/trunk/primary + links)
+        │  scripts/fetch_lisbon_roads.py (bbox + UTM crop)
+        ▼
+roads/lisbon_highways.geojson   (ODbL, staged to bin/roads/)
 ```
 
 The raster extent, vertical range, landmark coordinates and regeneration
@@ -60,7 +68,8 @@ The target grid is 125 m. `RasterHeightFunction::minimumCellSize()` returns the
 raster footprint, `SatelliteDistance::tileSize()` exposes it, and
 `LisbonLoader` uses that value for `Octree::apply`, the normal step and the
 water bias. The source EU-DEM is 25 m; 125 m keeps the wider map inside the
-raymarch node budget while the landmarks use their own finer SDF tiles.
+raymarch node budget while the landmarks and roads use their own finer SDF
+tiles.
 
 ## SDF construction
 
@@ -73,24 +82,69 @@ the `y = 0` surface. The opaque terrain is above the slab wherever there is
 land, so it occludes the water naturally, while the slab top is the visible
 Tagus/Atlantic surface. Layer 2 stays the video layer.
 
+## Roads
+
+`LisbonLoader` loads `roads/lisbon_highways.geojson` through `LisbonRoads` and
+stamps the network into the same opaque terrain layer, so roads add no octree
+root and no raymarch-table slot. The GeoJSON is a standard FeatureCollection of
+LineStrings produced by `scripts/fetch_lisbon_roads.py` from OpenStreetMap
+(© OpenStreetMap contributors, ODbL); the extract keeps motorway/trunk/primary
+and their `_link` ramps clipped to the scene crop.
+
+Stamping is three SDF passes:
+
+1. **Cut** — a cutter box swept along every carriageway removes terrain above
+   the sampled road height, cutting through hills.
+2. **Fill** — a bench from the road surface down 30 m builds embankments where
+   the DEM is lower than the road.
+3. **Paint** — a thin cap at the surface paints the asphalt material.
+
+Real carriageway widths come from the class defaults widened by the OSM
+`lanes` tag: 28 m motorway / 3.6 m lanes, 24 m trunk / 3.5 m, 20 m primary /
+3.4 m, links 10–12 m, capped at 44 m. Major roads are stamped at a 32 m leaf,
+the longer primary network at 64 m; the 125 m DEM is still coarser than either.
+Tunnels and bridges stay in the source with their OSM tags but are not stamped:
+a tunnel has no visible surface, and a DEM-following deck would sink into the
+Tagus. Their approach roads still connect, and the Ponte 25 de Abril crossing has
+its own landmark layer.
+
+`VULKAN_LISBON_ROADS=0` disables the road pass, and
+`VULKAN_LISBON_ROAD_TILE=<8..128>` overrides the leaf size for diagnostics.
+
 ## Landmark layers
 
-`MyApp::prepareContentLoad` appends two Solid layers by name before a Lisbon
+`MyApp::prepareContentLoad` appends five Solid layers by name before a Lisbon
 build starts:
 
 | Layer | Geometry | Real placement |
 |---|---|---|
 | `Cristo Rei` | 25 m square four-arch pedestal, 82 m statue platform, 28 m Christ figure (28 m arm span) | UTM `485096.48, 4281126.50`, 113 m plateau, facing north over Lisbon |
 | `Ponte 25 de Abril` | 2,277.64 m steel truss, 1,012.88 m main span, 190.47 m towers, 70 m clearance, 24.5 m deck, two cable pairs | Tower midpoint UTM `484693.04, 4282340.12`, bearing 355.2° (4.8° west of north) |
+| `Castelo de São Jorge` | 80.5 x 78.7 m mapped castelejo, 8 m wall-walk, 2 m curtain walls, 10 wall turrets + gatehouse keep + central tower, barbican/dry moat, timber hoardings and roofs | Main Gateway threshold UTM `488400.53, 4285002.79`, yaw 0 (plan already OSM-aligned) |
+| `Aqueduto das Águas Livres` | documented 941 m / 35-arch arcade; modelled 384.86 m, 13-arch slice around the Arco Grande (28.86 m span, 65.29 m to the walkway), gallery, water channel and lanterns | Arco Grande over Avenida Calouste Gulbenkian, UTM `485277, 4286717`, arcade bearing 316°, yaw 2.339 rad |
+| `Padrão dos Descobrimentos` | 46 x 20 m ship-prow ensemble, 52 m roof terrace, 33 figures (Henry 9 m, 32 lateral figures 7 m), sails, north facade and 50 m compass rose | Belém waterfront UTM `482109.8, 4282796.6`, prow bearing 165°, yaw 4.974188 rad; quay apron at +5 m because the 125 m DEM cell is water |
 
 `LisbonLoader::setSceneLayers` receives the positional layer ids/names, finds
-those two layers and stamps them. Both layers use no-op chunk collectors: their
-near representation is the octree raymarch table, not chunk meshes. A
-`LayerImpostor` baked from the same canonical primitives is attached through
-`layerImpostors()` with `disableRealLayer`, so `MyApp` can hide the real root
-beyond the per-asset hand-off radius (1.4 km for the statue, 7 km for the
-bridge) and draw the far billboard instead. The billboard is static
-(`sway = 0`) and its shading atlas has no foliage mask.
+those five layers and stamps them. All landmark layers use no-op chunk
+collectors: their near representation is the octree raymarch table, not chunk
+meshes. A `LayerImpostor` baked from the same canonical primitives is attached
+through `layerImpostors()`; both Render and Impostor gates start on, so `MyApp`
+can switch between the real raymarch root and the per-asset hand-off radius
+(1.4 km Cristo Rei, 7 km bridge, 2.5 km castle, 5 km aqueduct, 2 km Padrão).
+All five use the shared Render/Impostor gate pair: both on gives the automatic
+near/far hand-off, Render off + Impostor on keeps the billboard at every
+distance, and Render on + Impostor off keeps the real SDF at every distance.
+The billboards are static (`sway = 0`) and have no foliage mask.
+
+The castle is shown "like new" as a working 14th-century royal fortress:
+Gothic curtain walls and towers, timber hoardings, stairs and roofs, an
+interpretative garrison/service interior, and the barbican/moat. Its 125 m DEM
+cell reads ~76 m; the loader seats it at 82 m so the stamped bedrock plinth
+reaches the coarse terrain while the courtyard stays near the documented
+hilltop. The aqueduct crosses the Alcântara valley, so after the road pass the loader
+cuts a shallow trench along the real arcade; otherwise the coarse DEM ridge and
+the avenue bench would bury the lower piers and the Arco Grande. The Padrão includes an estimated quay
+apron at plaza level because the DEM cell there is open water.
 
 The statue geometry follows the SIPA/official dimensions: four hollow corner
 piers, a 9 m cross-shaped slot, semicircular arches with a 75 m crown, a 79.3 m
@@ -98,30 +152,52 @@ terrace, a 2.7 m statue platform and the 28 m figure with a fluted tunic, open
 hands (2 m), no crown or halo, a 1.89 m Sacred Heart and three lightning rods.
 The bridge model uses the Structurae span chain (98.64 + 483.42 + 1,012.88 +
 483.42 + 2 x 99.64 m), a 10.7 m Warren truss, 16 m between truss planes,
-24.5 m deck, two cable pairs 3.70 m apart and International Orange paint.
+24.5 m deck, two cable pairs 3.70 m apart and International Orange paint. The
+aqueduct model uses the documented 941 m / 35-arch arcade (21 semicircular,
+14 pointed) and the Arco Grande plaque dimensions, sampled as a 13-arch slice
+on the straight first OSM segment. The Padrão uses the 52 m roof/terrace
+height (OSM/PT infobox) rather than the 1960 sheet's 56 m, which includes the
+~4–5 m quay plaza.
+
+## Raymarch budget
+
+Terrain, water and the five landmark layers are seven raymarch roots, inside
+the shader's `RM_MAX_ROOTS = 16`; roads share the terrain root. A no-tree
+Lisbon build publishes ~1.92M nodes, below the raised
+`OctreeRaymarchRenderer::NODE_CAP = 3,145,728`. The global tree layers add
+about 220k nodes.
 
 ## Camera
 
 The scene opens north of the Cristo Rei cliff looking south-west across the
-Tagus, with both landmarks in frame and an 80 km far plane so the full crop is
-visible. An explicit `VULKAN_CAMERA` override still wins.
+Tagus, with both western landmarks in frame and an 80 km far plane so the full
+crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 
 ## Files
 
 | File | Role |
 |---|---|
-| `scenes/LisbonLoader.hpp` | Terrain/water stamping, named landmark lookup, impostor baking and camera pose. |
-| `scenes/LisbonGeoreference.hpp` | UTM extent, landmark coordinates, bridge bearing/dimensions and `utmToWorld`. |
-| `scenes/CristoReiModel.hpp/.cpp` | Cristo Rei SDF composition and canonical impostor solids. |
-| `scenes/Ponte25AbrilModel.hpp/.cpp` | Ponte 25 de Abril SDF composition and main-span impostor solids. |
+| `scenes/LisbonLoader.hpp` | Terrain/water/aqueduct-cut/road stamping, named landmark lookup, impostor baking and camera pose. |
+| `scenes/LisbonGeoreference.hpp` | UTM extent, landmark coordinates/yaw, bridge bearing/dimensions and `utmToWorld`. |
+| `models/statues/CristoReiModel.hpp/.cpp` | Cristo Rei SDF composition and canonical impostor solids. |
+| `models/infrastructure/Ponte25AbrilModel.hpp/.cpp` | Ponte 25 de Abril SDF composition and main-span impostor solids. |
+| `models/buildings/CasteloSaoJorgeModel.hpp/.cpp` | Castelo de São Jorge plan, walls/towers, timber structures and impostor solids. |
+| `models/infrastructure/AquedutoAguasLivresModel.hpp/.cpp` | Aqueduto das Águas Livres arcade composition and impostor solids. |
+| `models/statues/PadraoDescobrimentosModel.hpp/.cpp` | Padrão dos Descobrimentos composition, figures, compass rose and impostor solids. |
+| `models/infrastructure/LisbonRoads.hpp/.cpp` | GeoJSON road reader, projection and cut/fill/paint stamper. |
+| `models/infrastructure/HighwayClass.hpp` | OSM highway class enum used by the road reader. |
+| `roads/lisbon_highways.geojson` | OSM extract loaded at runtime (ODbL). |
+| `scripts/fetch_lisbon_roads.py` | Reproducible Overpass download and crop pipeline. |
 | `sdf/primitives/SatelliteDistance.*` | Raster-backed heightfield SDF (`SignedDistanceFunction` + `HeightFieldSurface`). |
+| `sdf/primitives/CrenellatedWallDistanceFunction.*` | Crenellated curtain-wall primitive used by the castle. |
 | `math/RasterHeightFunction.*` | GDAL GeoTIFF/PNG decode, world mapping, bilinear sampling and pixel footprint. |
 | `heightmaps/lisbon/lisbon_wide.tif` | The 40 x 50 km Float32 GeoTIFF read at runtime. |
 | `heightmaps/N*.zip` | Source EU-DEM tiles (25 m, LAEA) used by the build script. |
 | `heightmaps/README.md` | Provenance, licence, encoding and regeneration. |
 | `scripts/build_lisbon_dem.sh` | GDAL zip-mosaic/warp/seabed pipeline. |
 
-See also [utils/README.md](../utils/README.md),
+See also [models/README.md](../models/README.md),
+[utils/README.md](../utils/README.md),
 [sdf/primitives/README.md](../sdf/primitives/README.md),
 [math/README.md](../math/README.md) and
 [scenes/README.md](../scenes/README.md).
