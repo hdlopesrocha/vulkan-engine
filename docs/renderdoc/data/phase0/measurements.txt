@@ -194,3 +194,15 @@ Default camera with the new default:
   cpu_record=3.943 cull=0.008 brush=0.057 video=0.009 cards=0.145
   impostors=0.001 traversal=40.563 solid=4.832 veg=0.010
 ```
+
+Warmed card A/B with the 64-step default:
+
+```
+cards:    [Bench] gpu=180.232 solid=60.386 traversal=115.271
+          stable [gpu] total=172.323 octreeS=48.113 cards=0.585
+no cards: [Bench] gpu=159.037 solid=39.284 traversal=115.251
+          stable [gpu] total=161.978 octreeS=39.718 cards=0.000
+```
+
+The 21.2 ms frame delta is entirely in the solid pass; the card interval itself
+is still 0.59 ms, so the fragment tail is not attributable without a replay.

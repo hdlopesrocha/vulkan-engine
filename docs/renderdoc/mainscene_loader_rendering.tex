@@ -41,10 +41,10 @@ table revision publishes in \textbf{0.77--0.97\,s}; the 404k grass samples
 follow about \textbf{2\,s} later on a detached worker. The default camera
 renders in \textbf{45.9\,ms} (88.4\% traversal), the cork camera in
 \textbf{180.2\,ms} (115.3\,ms traversal, 60.4\,ms solid) after Phase 3 lowers
-the default shadow-ray cap from 256 to 64 steps. The new card interval reports \textbf{0.5\,ms}, while a
-matched-clock A/B adds \textbf{19--39\,ms} to the following shading interval;
-the profiler cannot yet separate the card fragment tail, so the card task is
-downgraded until RenderDoc resolves it. A fresh HEAD capture reached the cork
+the default shadow-ray cap from 256 to 64 steps. The new card interval reports \textbf{0.59\,ms}, while a warmed 64-step A/B
+is \textbf{180.2\,ms} with cards and \textbf{159.0\,ms} without, so the frame
+delta is \textbf{21.2\,ms}; the profiler cannot yet separate the card fragment
+tail, so the card task waits for a replay-verified draw duration. A fresh HEAD capture reached the cork
 frame, but the replay export was not valid; the committed dataset is used only
 for resource topology and no new [C] values are claimed.
 
@@ -404,9 +404,18 @@ The 64-step run is 24\,ms faster than 256 on the full-run average and 12\,ms
 faster than 128. The 64/128/256 screenshots at the cork camera are visually
 indistinguishable at the 2\,km shadow distance: the tree contact shadows and
 the far hillside shading match, with no visible light leak around the trunks.
-The default is therefore **64 steps**; 128/256 remain one slider or
+The default is therefore \textbf{64 steps}; 128/256 remain one slider or
 \code{VULKAN\_SHADOW\_STEPS} away. The main default camera also drops from 46.7 to
 45.9\,ms.
+
+With the shadow cap fixed, the card A/B is cleaner: the same cork camera is
+\textbf{180.2\,ms} with cards and \textbf{159.0\,ms} with
+\code{VULKAN\_NO\_FOLIAGE=1}. Traversal is identical (115.3\,ms), so the
+\textbf{21.2\,ms} delta is entirely inside the solid pass (60.4 vs 39.3\,ms;
+stable shading 48.1 vs 39.6\,ms). The card interval itself is still 0.59\,ms.
+This resolves the frame cost of the cards but not the timestamp attribution;
+a depth prepass is only worth implementing after a replay shows the draw's
+fragment duration.
 
 R1 (terrain AABB) and R2 (card cost) remain open. The 64-step change is a
 contained, reversible win that brings the cork frame to the 180\,ms gate; the
@@ -454,7 +463,7 @@ GPU average & \textbf{45.9}\,ms & \textbf{180.2}\,ms \\
 Traversal & 40.6\,ms (88.4\%) & 115.3\,ms \\
 Shading interval & 4.8\,ms & 48.1\,ms \\
 Solid interval & 4.8\,ms & 60.4\,ms \\
-Leaf cards (interval) & 0.15\,ms & 0.59\,ms \\
+Leaf cards (interval) & 0.15\,ms & 0.59\,ms (21.2\,ms A/B) \\
 Tree impostors & $<0.001$\,ms & 0.29\,ms \\
 Vegetation & 0.47\,ms & 4.0\,ms \\
 Cull / brush / video & 0.01 / 0.05 / 0.01\,ms & same \\
@@ -632,13 +641,13 @@ R1 & Tighten the terrain surface AABB and add a height-range/sky rejection.
      \code{shaders/includes/octree/RaymarchPrelude.glsl}. &
      Main traversal 40.7 $\rightarrow$ 20--33\,ms if upward rays dominate. &
      P0 \\
-R2 & Resolve the card cost before optimizing: warmed 2400\,MHz A/B plus a
-     replay-verified draw duration, then add a depth prepass or
-     alpha-to-coverage only if the delta is real. Files:
-     \code{vulkan/renderer/foliage/FoliageRenderer.cpp/.hpp},
-     \code{shaders/renderer/foliage/}. &
-     Card interval 0.5\,ms vs A/B 19--39\,ms; if $\ge$19\,ms, prepass
-     $\rightarrow$ 10--14\,ms. &
+R2 & Frame delta resolved: warmed 64-step A/B is 180.2 vs 159.0\,ms, so the
+     cards cost \textbf{21.2\,ms} at cork, all inside the solid pass. Still
+     open: replay-verified draw duration, then a depth prepass only if the
+     fragment tail is confirmed. Files:
+     \code{vulkan/renderer/foliage/FoliageRenderer.cpp/.hpp}. &
+     If confirmed, prepass target 21 $\rightarrow$ 10--14\,ms; no change
+     until then. &
      P2 \\
 R3 & DONE (Phase 3): default shadow cap lowered from 256 to 64; 128/256
      remain in the widget and \code{VULKAN\_SHADOW\_STEPS}. Files:
@@ -759,7 +768,7 @@ the loader and the 404k samples follow about 2\,s later. On the GPU the
 fullscreen traversal is still the frame (88.4\% of the default frame, 64\% of
 the cork frame); lowering the shadow cap to 64 steps brings the cork frame to
 180.2\,ms and the main frame to 45.9\,ms with a visually identical 64/128/256
-A/B. The card pass is either 0.59\,ms or 25--29\,ms depending on the
+A/B. The card pass is either 0.59\,ms or 21.2\,ms depending on the
 measurement, so R2 must wait for a replay-verified draw duration. The terrain
 AABB (R1) and the node-record split (R4) remain the reliable next frame wins.
 
