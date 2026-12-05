@@ -165,3 +165,32 @@ Run 2:
 Relative to loader completion: table at 1.38-1.98 s, full content at
 3.40-3.96 s. The pre-Phase-2 combined path published the first table at
 2.8 s and full content at 5.7 s after the loader.
+
+## Phase 3: 64-step shadow default
+
+Cork camera, `VULKAN_MAIN_SCENE=1 VULKAN_NO_VEG=1 VULKAN_CLOUD_TIME=0`,
+`VULKAN_CAMERA=-1102,300,850,0,-15,0`, 128 ready frames:
+
+```
+64 steps:  [Bench] gpu=192.607 solid=68.347 traversal=119.810
+           stable [gpu] total=207.409 octreeS=78.664
+128 steps: [Bench] gpu=200.230 solid=80.417 traversal=115.201
+           stable [gpu] total=187.073 octreeS=62.616
+256 steps: [Bench] gpu=204.208 solid=84.567 traversal=115.056
+           stable [gpu] total=230.642 octreeS=106.941
+default 64 after the change:
+           [Bench] gpu=180.232 solid=60.386 traversal=115.271
+           stable [gpu] total=172.323 octreeS=48.113
+```
+
+The 64/128/256 screenshots are visually indistinguishable at the 2 km shadow
+distance. `Settings::shadowMaxSteps` is now 64; the widget and
+`VULKAN_SHADOW_STEPS` keep 128/256 available.
+
+Default camera with the new default:
+
+```
+[Bench] frames=65 gpu=45.931 post=0.339 sky=0.108 cpu_update=6.980
+  cpu_record=3.943 cull=0.008 brush=0.057 video=0.009 cards=0.145
+  impostors=0.001 traversal=40.563 solid=4.832 veg=0.010
+```

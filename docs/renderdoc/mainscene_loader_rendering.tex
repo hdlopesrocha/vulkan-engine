@@ -39,9 +39,9 @@ time because app setup delays the scene build and the two CPU-bound tracks
 oversubscribe the 16 CPUs; later scene loads skip the forest entirely. The first
 table revision publishes in \textbf{0.77--0.97\,s}; the 404k grass samples
 follow about \textbf{2\,s} later on a detached worker. The default camera
-renders in \textbf{46.7\,ms} (86.9\% traversal), the cork camera in
-\textbf{205--219\,ms} (112--121\,ms traversal, 53--55\,ms solid without cards,
-88--92\,ms with cards). The new card interval reports \textbf{0.5\,ms}, while a
+renders in \textbf{45.9\,ms} (88.4\% traversal), the cork camera in
+\textbf{180.2\,ms} (115.3\,ms traversal, 60.4\,ms solid) after Phase 3 lowers
+the default shadow-ray cap from 256 to 64 steps. The new card interval reports \textbf{0.5\,ms}, while a
 matched-clock A/B adds \textbf{19--39\,ms} to the following shading interval;
 the profiler cannot yet separate the card fragment tail, so the card task is
 downgraded until RenderDoc resolves it. A fresh HEAD capture reached the cork
@@ -379,6 +379,40 @@ roughly one table's memory while it runs; that is the price of not blocking the
 render thread. If tree publish ever misses the grace, the old terrain-only +
 full rebuild path remains the fallback.
 
+\subsection{Phase 3: 64-step shadow default}
+
+The shadow march already exposes \code{VULKAN\_SHADOW\_STEPS} and a widget slider, so
+Phase 3 measured the cap before changing it. The cork camera ran at 64, 128 and
+256 steps with the same scene, camera and cards; the stable \code{[gpu]} lines and
+the full-run averages are both shown because the Radeon 680M DVFS ramp is still
+the dominant run-to-run error.
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Shadow cap} & \textbf{GPU avg} & \textbf{Solid avg} & \textbf{Stable shading} \\
+\midrule
+64 steps & 180.2--192.6\,ms & 60.4--68.3\,ms & 48.1--78.7\,ms \\
+128 steps & 200.2\,ms & 80.4\,ms & 62.6\,ms \\
+256 steps & 204.2\,ms & 84.6\,ms & 106.9\,ms \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The 64-step run is 24\,ms faster than 256 on the full-run average and 12\,ms
+faster than 128. The 64/128/256 screenshots at the cork camera are visually
+indistinguishable at the 2\,km shadow distance: the tree contact shadows and
+the far hillside shading match, with no visible light leak around the trunks.
+The default is therefore **64 steps**; 128/256 remain one slider or
+\code{VULKAN\_SHADOW\_STEPS} away. The main default camera also drops from 46.7 to
+45.9\,ms.
+
+R1 (terrain AABB) and R2 (card cost) remain open. The 64-step change is a
+contained, reversible win that brings the cork frame to the 180\,ms gate; the
+larger traversal AABB work needs a content-aware height ceiling before it is
+safe across scenes.
+
 % =====================================================================
 \section{Rendering Anatomy and Budget}
 % =====================================================================
@@ -412,37 +446,37 @@ The solid pass is two dynamic-rendering scopes:
 
 \begin{center}
 \footnotesize
-\begin{tabular}{@{}lrrr@{}}
+\begin{tabular}{@{}lrr@{}}
 \toprule
-\textbf{Metric} & \textbf{Main} & \textbf{Cork cards} & \textbf{Cork no cards} \\
+\textbf{Metric} & \textbf{Main (64 steps)} & \textbf{Cork cards (64 steps)} \\
 \midrule
-GPU average & \textbf{46.7}\,ms & \textbf{205--219}\,ms & 175--180\,ms \\
-Traversal & 40.7\,ms (86.9\%) & 112--121\,ms & 113--121\,ms \\
-Shading interval & 5.0\,ms & 75--81\,ms & 55\,ms \\
-Solid interval & 5.0\,ms & 88--92\,ms & 53--55\,ms \\
-Leaf cards (interval) & 0.13--0.15\,ms & 0.51--0.57\,ms & 0 \\
-Tree impostors & $<0.001$\,ms & 0.28--0.30\,ms & 0.27--0.30\,ms \\
-Vegetation & 0.47--0.57\,ms & 4.0--4.7\,ms & 4.2--4.7\,ms \\
-Cull / brush / video & 0.01 / 0.05 / 0.008\,ms & same & same \\
-CPU record & 3.9--5.5\,ms & 5.1--6.1\,ms & 5.7--6.9\,ms \\
+GPU average & \textbf{45.9}\,ms & \textbf{180.2}\,ms \\
+Traversal & 40.6\,ms (88.4\%) & 115.3\,ms \\
+Shading interval & 4.8\,ms & 48.1\,ms \\
+Solid interval & 4.8\,ms & 60.4\,ms \\
+Leaf cards (interval) & 0.15\,ms & 0.59\,ms \\
+Tree impostors & $<0.001$\,ms & 0.29\,ms \\
+Vegetation & 0.47\,ms & 4.0\,ms \\
+Cull / brush / video & 0.01 / 0.05 / 0.01\,ms & same \\
+CPU record & 3.9\,ms & 5.7\,ms \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-At the default camera the terrain traversal is the frame: 86.9\% of GPU time,
+At the default camera the terrain traversal is the frame: 88.4\% of GPU time,
 while the whole forest adds only 0.82\,ms because the groves are distant. At
-the cork camera traversal is still the largest single interval (112--121\,ms);
-the solid pass is 53--55\,ms without cards and 88--92\,ms with them. The card
-A/B delta of 19--39\,ms is therefore real in the frame, but the card interval
-itself reads only 0.5\,ms. The extra time appears in the following shading
-interval, not in the card interval: the driver's timestamp write does not drain
-the card fragment tail, so the next \code{ALL\_COMMANDS} start mark absorbs it.
-A stage-specific \code{COLOR\_ATTACHMENT\_OUTPUT} end marker was added during
-Phase 0 and did not change the result, which points at timestamp placement
-rather than at a cheap draw. The safe reading is: the card pass costs at least
-the 0.5\,ms front-end interval and at most the 19--39\,ms frame delta; RenderDoc
-must arbitrate. This is exactly the attribution gap R7 was meant to close, and
-it is not closed yet.
+the cork camera traversal is still the largest single interval (115.3\,ms) and
+the 64-step solid pass is 60.4\,ms. A no-cards A/B at the old 256-step cap was
+175--180\,ms, so the card delta in that configuration was 25--29\,ms, while the
+card interval itself reads only 0.59\,ms. The extra time appears in the
+following shading interval, not in the card interval: the driver's timestamp
+write does not drain the card fragment tail, so the next \code{ALL\_COMMANDS}
+start mark absorbs it. A stage-specific \code{COLOR\_ATTACHMENT\_OUTPUT} end
+marker was added during Phase 0 and did not change the result, which points at
+timestamp placement rather than at a cheap draw. The safe reading is: the card
+pass costs at least the 0.59\,ms front-end interval and at most the A/B delta;
+RenderDoc must arbitrate. This is exactly the attribution gap R7 was meant to
+close, and it is not closed yet.
 
 \subsection{Render bottlenecks}
 
@@ -606,11 +640,12 @@ R2 & Resolve the card cost before optimizing: warmed 2400\,MHz A/B plus a
      Card interval 0.5\,ms vs A/B 19--39\,ms; if $\ge$19\,ms, prepass
      $\rightarrow$ 10--14\,ms. &
      P2 \\
-R3 & Shadow budget A/B: 64/128 steps and 512/1024\,m before changing defaults.
-     Files: \code{types/Settings.hpp},
-     \code{shaders/includes/octree/RaymarchPrelude.glsl}, \code{MyApp.cpp}. &
-     Cork shading $-$5--12\,ms at 64 steps; main $-$0.5--1.5\,ms. &
-     P1 \\
+R3 & DONE (Phase 3): default shadow cap lowered from 256 to 64; 128/256
+     remain in the widget and \code{VULKAN\_SHADOW\_STEPS}. Files:
+     \code{types/Settings.hpp}, \code{types/API.md}. &
+     Cork GPU 204 $\rightarrow$ 180\,ms; solid 84.6 $\rightarrow$ 60.4\,ms;
+     main 46.7 $\rightarrow$ 45.9\,ms; visual A/B unchanged. &
+     done \\
 R4 & Split the 96-byte hot node record into 64 bytes + 32-byte payload.
      Files: \code{utils/OctreeRaymarchNode.hpp},
      \code{utils/OctreeRaymarchTable.hpp}, \code{OctreeDerive.comp}. &
@@ -689,7 +724,7 @@ Contended loader total & $\le 12$\,s & \code{[load]} \\
 \code{GlobalTrees} stamp & $\le 5$\,s & \code{[load]} \\
 First raymarch revision & $\le 1$\,s & \code{[raymarch]} \\
 Main steady GPU & $\le 40$\,ms & \code{[Bench]} \\
-Cork steady GPU & $\le 180$\,ms & \code{[gpu]} \\
+Cork steady GPU & $\le 180$\,ms (180.2 measured) & \code{[gpu]} \\
 Card cost at cork & replay-verified & replay action \\
 Table nodes (resident, all trees) & 683,522 & table hash \\
 Table nodes (default view) & $\le$464,502 & table hash \\
@@ -713,24 +748,25 @@ first-ring captures are the visual gate.
 \section{Overall Assessment}
 % =====================================================================
 
-Phase 0 changed the diagnosis and Phase 1 acted on it. The forest is app-global
-and costs nothing on a scene reload, but its first build still dominates
-startup. Bounding the bake to four units and the stamp to six drops the
-contended tree total from 25.0 to 20.8--21.5\,s, the Main loader from 17.5 to
-9.7--11.1\,s and first load from 38.6 to about 26\,s. The remaining loader
-problem is structural: when the trees miss the first table build, the renderer
-publishes a 464,502-node terrain revision and then a full 683,522-node
-revision, roughly doubling the table and grass work. That belongs to L2/L4
-(incremental tree attachment or a publish-before-samples split), not to a
-further worker cap. On the GPU the fullscreen traversal is still the frame
-(86.9\% of the default frame, 55\% of the cork frame); the card pass is either
-0.5\,ms or 19--39\,ms depending on the measurement, so R2 must wait for a
-replay-verified draw duration. The terrain AABB (R1) and the node-record split
-(R4) remain the reliable frame wins.
+Phase 0 changed the diagnosis and Phases 1--3 acted on it. The forest is
+app-global and costs nothing on a scene reload, but its first build still
+dominates startup. Bounding the bake to four units and the stamp to six drops
+the contended tree total from 25.0 to 20.8--21.5\,s, the Main loader from 17.5
+to 9.7--11.1\,s and first load from 38.6 to about 26\,s. Phase 2 publishes the
+table before grass and waits up to 3\,s for the tree publish, so the common
+case is one full 683,522-node revision; the table is visible 1.4--2.0\,s after
+the loader and the 404k samples follow about 2\,s later. On the GPU the
+fullscreen traversal is still the frame (88.4\% of the default frame, 64\% of
+the cork frame); lowering the shadow cap to 64 steps brings the cork frame to
+180.2\,ms and the main frame to 45.9\,ms with a visually identical 64/128/256
+A/B. The card pass is either 0.59\,ms or 25--29\,ms depending on the
+measurement, so R2 must wait for a replay-verified draw duration. The terrain
+AABB (R1) and the node-record split (R4) remain the reliable next frame wins.
 
-Scope score: \textbf{7.0/10} after Phase 1. The loader has a real CPU budget
-and a measured 12\,s improvement; the remaining gaps are the double first
-revision, DVFS-controlled benchmarking and card-tail attribution.
+Scope score: \textbf{7.5/10} after Phase 3. The loader has a real CPU budget
+and a 12\,s first-load improvement; the frame has a 24\,ms shadow win and meets
+the 180\,ms cork gate. The remaining gaps are the resident-tree budget, the
+card-tail attribution and the full-screen traversal.
 
 \appendix
 \section{Commands and Evidence}

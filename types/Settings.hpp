@@ -42,10 +42,13 @@ public:
     // hit's effective LOD; these controls only bound cost and penumbra.
     // softness: 0 = hard, otherwise k in visibility = min(v, k * distance / t).
     // maxDistance: 0 = use the camera far plane (bounded by the shader cap).
-    // maxSteps: early-out step budget (1..1024, shader cap 256).
+    // maxSteps: early-out step budget (1..256, shader cap 256). Phase 3
+    // A/B: 64 steps cuts the cork solid pass by ~12 ms against 256 with no
+    // visible shadow change at the 2 km shadow distance; 128/256 remain
+    // available from the widget and VULKAN_SHADOW_STEPS.
     float shadowSoftness = 8.0f;
     float shadowMaxDistance = 2048.0f;
-    int shadowMaxSteps = 256;
+    int shadowMaxSteps = 64;
     // Volumetric clouds (sky raymarch + ground shadows + reflections).
     // Minimal preset disables; Maximum enables. Default off: the sky
     // gradient renders without the volumetric march.
