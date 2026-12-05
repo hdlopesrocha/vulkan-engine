@@ -155,8 +155,8 @@ public:
                   << " s" << std::endl;
 
         // Main highways from OpenStreetMap (roads/lisbon_highways.geojson).
-        // Stamped into the same opaque layer/tree as the terrain: cutting and
-        // embankment passes reshape the ground, so a separate road layer is
+        // Stamped into the same opaque layer/tree as the terrain: the asphalt
+        // bench reshapes the ground itself, so a separate road layer is
         // unnecessary and would need another octree in the raymarch table.
         {
             const auto roadsStart = std::chrono::steady_clock::now();

@@ -37,7 +37,7 @@ math/RasterHeightFunction → sdf/primitives/SatelliteDistance
         │  intersect with the 40 x 50 km map box
         ▼
 octree SDF terrain (LandBrush, TriplanarMappingPainter)
-        │  OSM roads: cut / fill / paint passes (models/infrastructure/LisbonRoads)
+        │  OSM roads: additive asphalt bench (models/infrastructure/LisbonRoads)
         │  map-box slab from the seabed to y = 0 (terrain occludes land)
         ▼
 octree water layer (Tagus + Atlantic, y = 0 surface)
@@ -89,28 +89,51 @@ stamps the network into the same opaque terrain layer, so roads add no octree
 root and no raymarch-table slot. The GeoJSON is a standard FeatureCollection of
 LineStrings produced by `scripts/fetch_lisbon_roads.py` from OpenStreetMap
 (© OpenStreetMap contributors, ODbL); the extract keeps motorway/trunk/primary
-and their `_link` ramps clipped to the scene crop.
-
-Stamping is two SDF passes:
-
-1. **Cut** — a cutter box swept along every carriageway (plus a 4 m shoulder)
-   removes terrain above the sampled road height, cutting through hills.
-2. **Fill** — an asphalt bench from the road surface down 12 m closes the cut
-   and builds the embankment where the DEM is lower than the road.
+and their `_link` ramps clipped to the scene crop. The file's provenance,
+ODbL attribution, current per-class counts and the regeneration command are in
+[`roads/README.md`](../roads/README.md).
 
 Real carriageway widths come from the class defaults widened by the OSM
-`lanes` tag: 28 m motorway / 3.6 m lanes, 24 m trunk / 3.5 m, 20 m primary /
-3.4 m, links 10–12 m, capped at 44 m. Major roads are stamped at a 32 m leaf,
-the longer primary network at 64 m; the 125 m DEM is still coarser than either.
-Those leaves cannot resolve a separate thin paint cap, so the fill prism
-carries `Asphalt_001`; its top face is the road plus shoulders.
-Tunnels and bridges stay in the source with their OSM tags but are not stamped:
-a tunnel has no visible surface, and a DEM-following deck would sink into the
-Tagus. Their approach roads still connect, and the Ponte 25 de Abril crossing has
-its own landmark layer.
+`lanes` tag (capped at 44 m); the stamped bench adds a 4 m shoulder on each
+side.
 
-`VULKAN_LISBON_ROADS=0` disables the road pass, and
-`VULKAN_LISBON_ROAD_TILE=<8..128>` overrides the leaf size for diagnostics.
+| Class | Base width | Lane width | Shoulder |
+|---|---:|---:|---:|
+| motorway | 28 m | 3.6 m | 2.5 m |
+| trunk | 24 m | 3.5 m | 2.0 m |
+| primary | 20 m | 3.4 m | 1.5 m |
+| motorway_link | 12 m | 3.3 m | 1.0 m |
+| trunk_link | 11 m | 3.3 m | 1.0 m |
+| primary_link | 10 m | 3.2 m | 0.8 m |
+
+`width = max(base, lanes * lane + 2 * shoulder)`. The OSM lane count therefore
+only widens roads that carry more lanes than the class baseline assumes.
+
+Stamping is one **additive bench pass** per tile group: a prism from the road
+surface down 30 m, 16 m leaves for motorway/trunk and their ramps, 32 m for the
+longer primary network. The 125 m DEM terrain is still four to eight times
+coarser. Before stamping, each polyline point samples a 3×3 neighbourhood at
+the bench half-width and keeps the maximum DEM height, then smooths that
+envelope along the run and adds 0.8 m. The bench top therefore clears the
+coarse terrain across its whole width: roads become local plateaus /
+embankments instead of thin ribbons that would be buried at the edges or leave
+sliver holes. The 16/32 m leaves cannot resolve a separate thin paint cap, so
+the prism itself carries `Asphalt_001`; its top face is the road plus
+shoulders. Tunnels and bridges stay in the source with their OSM tags but are
+not stamped: a tunnel has no visible surface, and a DEM-following deck would
+sink into the Tagus. Their approach roads still connect, and the Ponte 25 de
+Abril crossing has its own landmark layer.
+
+Counts from the checked-in extract: 9,668 source ways (60,576 points), 8,500
+stamped ways / 44,301 segments / 1,333.3 km / 27.85 km² of corridor; 143
+tunnel and 816 bridge ways are skipped. By class (stamped/source): motorway
+823/1,053, trunk 955/1,199, primary 4,617/5,021, motorway_link 794/918,
+trunk_link 808/930, primary_link 503/547. The road pass adds about 341k
+raymarch nodes in the wide scene (no-tree table 1.87M → 2.21M; with the global
+tree layers 2.43M of the 3.15M cap), so it fits with ~0.7M nodes of headroom.
+`VULKAN_LISBON_ROADS=0` disables the network and
+`VULKAN_LISBON_ROAD_TILE` / `VULKAN_LISBON_ROAD_MINOR_TILE` (8–128 m) override
+the two leaves for A/B runs.
 
 ## Landmark layers
 
@@ -187,9 +210,10 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 | `models/buildings/CasteloSaoJorgeModel.hpp/.cpp` | Castelo de São Jorge plan, walls/towers, timber structures and impostor solids. |
 | `models/infrastructure/AquedutoAguasLivresModel.hpp/.cpp` | Aqueduto das Águas Livres arcade composition and impostor solids. |
 | `models/statues/PadraoDescobrimentosModel.hpp/.cpp` | Padrão dos Descobrimentos composition, figures, compass rose and impostor solids. |
-| `models/infrastructure/LisbonRoads.hpp/.cpp` | GeoJSON road reader, projection and cut/fill/paint stamper. |
+| `models/infrastructure/LisbonRoads.hpp/.cpp` | GeoJSON road reader, projection and additive asphalt-bench stamper. |
 | `models/infrastructure/HighwayClass.hpp` | OSM highway class enum used by the road reader. |
 | `roads/lisbon_highways.geojson` | OSM extract loaded at runtime (ODbL). |
+| `roads/README.md` | Extract provenance, licence, format, counts and regeneration. |
 | `scripts/fetch_lisbon_roads.py` | Reproducible Overpass download and crop pipeline. |
 | `sdf/primitives/SatelliteDistance.*` | Raster-backed heightfield SDF (`SignedDistanceFunction` + `HeightFieldSurface`). |
 | `sdf/primitives/CrenellatedWallDistanceFunction.*` | Crenellated curtain-wall primitive used by the castle. |

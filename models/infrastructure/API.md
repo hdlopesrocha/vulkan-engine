@@ -22,9 +22,9 @@ ownership rules in [../README.md](../README.md).
 ### `LisbonRoads` (`LisbonRoads.hpp`)
 - `struct Stats` (nested) — `sourceWays`, `sourcePoints`, `sourceByClass`, `stampedByClass`, `stampedWays`, `segments`, `skippedTunnels`, `skippedBridges`, `skippedWater`, `lengthKm`, `corridorAreaKm2`.
 - `using HeightSampler = std::function<float(float x, float z)>` — DEM height lookup.
-- `static constexpr size_t kClassCount`, `float kDefaultTileSize = 32.0f`, `float kMinorTileSize = 64.0f`.
+- `static constexpr size_t kClassCount`, `float kDefaultTileSize = 16.0f`, `float kMinorTileSize = 32.0f`.
 - `static float widthFor(HighwayClass highwayClass, int lanes)`, `static const char *className(HighwayClass highwayClass)`.
 - `bool load(const std::string& path, std::string& error)` — parses the GeoJSON FeatureCollection, projects WGS84→UTM 29N→scene and fills `Stats`.
-- `void stamp(Octree& octree, const HeightSampler& heightAt, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, float tileSize = kDefaultTileSize)` — cut and asphalt-fill passes into the terrain octree.
+- `void stamp(Octree& octree, const HeightSampler& heightAt, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, float tileSize = kDefaultTileSize)` — one additive asphalt-bench pass per tile group into the terrain octree (16 m major / 32 m minor by default).
 - `const Stats& stats() const`, `bool empty() const`, `size_t wayCount() const`.
 - `static std::string resolveDataPath(const std::string& relativePath)` — tries the staged runtime path, then source-tree paths.

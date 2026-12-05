@@ -25,15 +25,15 @@
 // maximum envelope, so the bench is never buried by the 125 m terrain and no
 // cutting pass can open a slit through the coarse leaves. The SDF is a
 // grid-free BVH over the swept segments, so it stays exact far from the
-// network and lets Octree::apply prune whole branches. The 32/64 m leaves
+// network and lets Octree::apply prune whole branches. The 16/32 m leaves
 // cannot resolve a separate thin paint cap, so the bench prism itself carries
 // the asphalt material.
 //
 // The source file remains standard GeoJSON; tunnels and bridges are kept in
 // it (with their OSM tags) but are not stamped: a tunnel has no visible
 // surface, and a bridge deck cannot be reconstructed from the DEM. Their
-// approach roads still connect, and the two Tagus crossings have dedicated
-// landmark layers in the Lisbon scene.
+// approach roads still connect, and the Ponte 25 de Abril crossing has its own
+// landmark layer in the Lisbon scene.
 class LisbonRoads {
 public:
     static constexpr size_t kClassCount =
@@ -55,13 +55,13 @@ public:
 
     using HeightSampler = std::function<float(float x, float z)>;
 
-    // 32 m is the finest power-of-two octree leaf that keeps the full network
-    // inside the raymarch table cap; the DEM terrain itself is stamped at
-    // 125 m, so roads are still four times finer than the ground. Primary
-    // roads are stamped at 64 m because their total length dominates the
-    // corridor perimeter (the octree cost is roughly 2 * length / tile).
-    static constexpr float kDefaultTileSize = 32.0f;
-    static constexpr float kMinorTileSize = 64.0f;
+    // Major roads (motorway/trunk and their ramps) use 16 m leaves, primary
+    // roads 32 m. The DEM terrain is stamped at 125 m, so even the minor group
+    // is four times finer than the ground. The octree cost is roughly
+    // 2 * corridor length / tile, which is why primary roads (the longest
+    // class) use the coarser group.
+    static constexpr float kDefaultTileSize = 16.0f;
+    static constexpr float kMinorTileSize = 32.0f;
 
     // Real-world carriageway widths. `lanes` (OSM total lane count) widens a
     // road past the class default only when the lane count implies more.

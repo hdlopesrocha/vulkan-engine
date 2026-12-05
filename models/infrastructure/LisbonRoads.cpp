@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -566,10 +565,6 @@ constexpr float kFillDepth = 30.0f;         // embankment fill below the road
 constexpr float kMinLandHeight = 0.5f;      // DEM water cells are <= 0 m
 constexpr float kMinPointSpacing = 4.0f;
 
-struct SegmentRun {
-    std::vector<glm::vec3> points;
-    float halfWidth = 10.0f;
-};
 
 }  // namespace
 
@@ -837,7 +832,8 @@ void LisbonRoads::stamp(Octree &octree,
                 sum += envelope[static_cast<size_t>(sample)] * w;
                 weight += w;
             }
-            heights[i] = sum / weight + kRoadSurfaceLift;
+            // Smoothing must never undercut the raw maximum again.
+            heights[i] = std::max(sum / weight, envelope[i]) + kRoadSurfaceLift;
         }
         for (size_t i = 0; i < filtered.size(); ++i)
             filtered[i].y = heights[i];
@@ -873,6 +869,12 @@ void LisbonRoads::stamp(Octree &octree,
 
         const float halfWidth =
             0.5f * widthFor(way.highwayClass, way.lanes);
+        // The bench top must clear the coarse 125 m terrain across its whole
+        // width, otherwise the flat top intersects the hillside and leaves
+        // sliver holes. Sample a 3x3 neighbourhood at the bench half-width and
+        // use its maximum: the corridor becomes a local plateau/embankment
+        // instead of a thin ribbon buried at the edges.
+        const float benchHalf = halfWidth + kShoulderHalfWidth;
         const bool major = way.highwayClass == HighwayClass::Motorway ||
                            way.highwayClass == HighwayClass::Trunk ||
                            way.highwayClass == HighwayClass::MotorwayLink ||
@@ -895,7 +897,21 @@ void LisbonRoads::stamp(Octree &octree,
                 stamped = stamped || target.size() != before;
                 continue;
             }
-            const float height = heightAt(world.x, world.z);
+            float height = heightAt(world.x, world.z);
+            // Only widen a point that is already on land: taking the land
+            // maximum for a water point would let a coastal road jump the
+            // shoreline instead of splitting the run.
+            if (std::isfinite(height) && height >= kMinLandHeight) {
+                for (int ix = -1; ix <= 1; ++ix) {
+                    for (int iz = -1; iz <= 1; ++iz) {
+                        if (ix == 0 && iz == 0) continue;
+                        const float sample = heightAt(
+                            world.x + static_cast<float>(ix) * benchHalf,
+                            world.z + static_cast<float>(iz) * benchHalf);
+                        if (std::isfinite(sample)) height = std::max(height, sample);
+                    }
+                }
+            }
             if (!std::isfinite(height) || height < kMinLandHeight) {
                 stats.skippedWater += 1;
                 const size_t before = target.size();

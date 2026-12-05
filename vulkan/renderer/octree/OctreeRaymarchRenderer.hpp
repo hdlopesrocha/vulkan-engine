@@ -67,8 +67,8 @@ public:
 
     // Hard CPU-side cap: 3,145,728 nodes * 96 B = 288 MiB per frame slot, plus
     // derived QEF payload. The wide Lisbon map (40 x 50 km at 125 m), its water
-    // slab and the Cristo Rei/Ponte 25 de Abril layers need ~1.8M nodes; the
-    // nine tree layers add ~220k. The breadth-first walk stores the shallow
+    // slab, the five landmark layers and the OSM road network need ~2.2M nodes;
+    // the nine tree layers add ~220k (about 2.43M total). The breadth-first walk stores the shallow
     // levels whole and prunes the deepest surface children when a scene exceeds
     // the cap; the parent's trilinear field keeps those regions continuous
     // instead of leaving holes. Larger scenes degrade the same way.
