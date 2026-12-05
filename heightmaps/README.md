@@ -5,11 +5,12 @@ terrain inputs, not material displacement maps: the `textures/<Pack>/HEIGHT.jpg`
 maps belong to the texture packs (see [`textures/README.md`](../textures/README.md)),
 while a raster here is decoded once and sampled as a world-space height field.
 
-The Makefile stages the runtime rasters under `bin/heightmaps/` on every build,
-so runtime paths are relative to `bin/`. The generated
-`lisbon/lisbon_wide.tif` and the EU-DEM source zips are committed: the GeoTIFF
-is the runtime input, while the zips keep `scripts/build_lisbon_dem.sh`
-reproducible. The build deliberately skips the `N*.zip` sources when staging.
+The Makefile copies the whole `heightmaps/` tree to `bin/heightmaps/` on every
+build, so runtime paths are relative to `bin/` and the staged
+`bin/scripts/build_lisbon_dem.sh` can regenerate the GeoTIFF from the zips.
+The generated `lisbon/lisbon_wide.tif` and the 16 EU-DEM source zips are
+committed: the GeoTIFF is what the app loads at runtime, while the zips are the
+reproducible input for the GDAL pipeline.
 
 ## Layout
 
