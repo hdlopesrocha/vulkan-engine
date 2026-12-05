@@ -17,7 +17,7 @@ the saved `.scene` bundle directory: bundles are read and written through
 | File / folder | Purpose |
 |---|---|
 | `Scene.hpp/.cpp` | Abstract scene: dynamic layer list, loader entry point, chunk-topology flattening, SDF region/raymarch tables, debug cube walks and layer id constants. |
-| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. It adopts the app-global tree layers through `addGlobalLayers` and preserves them across reset/save/load/pool shutdown. Its raymarch-table build has an incremental path that rebuilds only one dirty layer's contiguous BFS slice and splices it into the previous revision. |
+| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. It adopts the app-global tree layers through `addGlobalLayers` and preserves them across reset/save/load/pool shutdown; `removeGlobalLayers` drops them from a single scene (Madeira opts out because the synthetic forest does not match its real terrain). Its raymarch-table build has an incremental path that rebuilds only one dirty layer's contiguous BFS slice and splices it into the previous revision. |
 | `GlobalTrees.hpp/.cpp` | App-global procedural biome forest: owns the nine shared tree `Layer`s (ids 3..11), builds placement/generation/impostor bake/SDF stamp/leaf cards on a background thread, publishes the assets once on the main thread and stops the octree pools at shutdown. Vulkan-free. |
 | `RemoteScene.hpp/.cpp` | `Scene` backed by the chunk-streaming server; downloads the snapshot, replays records through stub nodes and receives live batches on a receiver thread. |
 | `SceneLoaderCallback.hpp`, `SceneCameraPose.hpp` | Loader contract (layer octrees/handlers, impostor and foliage bindings, persistent event listener) and the optional framing pose/far plane a loader supplies. |
@@ -25,6 +25,8 @@ the saved `.scene` bundle directory: bundles are read and written through
 | `OpenWorldLoader.hpp` | Inigo Quilez-style open world: a 30.7 km square island height field with ridged mountains and an exact shoreline water clip. |
 | `LisbonLoader.hpp` | Real-world Lisbon scene: a 40 x 50 km UTM 29N crop built at runtime by opening the zipped EU-DEM tiles one by one through GDAL and warping the mosaic in memory, the Tagus/Atlantic water volume, the five per-scene landmark layers (`Cristo Rei`, `Ponte 25 de Abril`, `Castelo de São Jorge`, `Aqueduto das Águas Livres`, `Padrão dos Descobrimentos`) and the OSM main-highway network stamped into the terrain as additive asphalt benches/embankments; landmark layers use near-SDF/far-impostor hand-off. |
 | `LisbonGeoreference.hpp` | UTM crop bounds, landmark coordinates/yaw and bridge bearing shared by the loader and `models/`. |
+| `MadeiraLoader.hpp` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles under `heightmaps/madeira/`, opened one by one through GDAL and warped to UTM 28N at 200 m; terrain and Atlantic water layers. |
+| `MadeiraGeoreference.hpp` | UTM 28N centre, 112 x 88 km crop, 200 m grid, elevation range and `utmToWorld`. |
 | `TestSceneLoader.hpp`, `TestScene.hpp` | Test-object loader and its document: single-shape mode stamps the selected `TestShape` (the enum itself stays in `utils/TestShape.hpp`) at the origin, with per-shape camera framing. |
 | `TestObjectCatalog.hpp` | Shared catalogue that stamps every test shape (including generated trees) into layer octrees, used by the Main and Test loaders. |
 | `MusicSceneLoader.hpp`, `MusicScene.hpp` | Music-reactive scene: seven horizontal capsules on nine secondary-SDF pattern slots, with its descriptor and camera pose. |
@@ -63,7 +65,7 @@ the saved `.scene` bundle directory: bundles are read and written through
   the two independent gates; the raymarch table renders the real SDF and
   `TreeImpostorRenderer` the billboard.
 - `GlobalTrees` is app-owned, not tab-owned: `MyApp` constructs it once during
-  setup, injects the same `Layer` objects into every `LocalScene` through
+  setup, injects the same `Layer` objects into every non-Madeira `LocalScene` through
   `SceneHost::tabCreated`/`installGlobalLayers`, and publishes the finished
   assets from `postSubmit`. `Scene::globalLayerCount/globalLayerAt` expose that
   subset to the Layers widget. Global layers are marked

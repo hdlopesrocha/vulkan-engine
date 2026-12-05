@@ -13,7 +13,7 @@ One scene layer: owns a shared octree and selects the renderer that publishes it
 - `std::string name() const` / `void setName(const std::string& name)` — display name.
 - `LayerRendererType renderer() const` / `void setRenderer(LayerRendererType renderer)` — target renderer.
 - `bool enabled() const` / `void setEnabled(bool enabled)` — Render gate. For a chunk-meshed layer it publishes/frees its GPU meshes; for an impostor-backed layer it gates the real SDF root and combines with `impostorEnabled()`: Render on + Impostor off draws real geometry at every distance, Render off + Impostor on draws billboards at every distance, both on use the automatic near/far hand-off, and both off draw neither.
-- `bool isGlobal() const` / `void setGlobal(bool global)` — true for MyApp-owned layers shared by every scene (the nine biome tree layers); per-scene reset/save/pool shutdown skip them.
+- `bool isGlobal() const` / `void setGlobal(bool global)` — true for MyApp-owned layers shared by the scenes that adopt them (the nine biome tree layers; Madeira opts out); per-scene reset/save/pool shutdown skip them.
 - `Octree* octree()` / `const Octree* octree() const` — owned tree.
 - `std::shared_ptr<Octree> octreeRef() const` — worker-safe share; keeps the tree alive for an in-flight task.
 - `bool hasOctree() const` — whether an octree is attached.

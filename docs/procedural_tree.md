@@ -151,7 +151,7 @@ selected silhouette is visible even before the octree restamp completes.
 
 The current `.scene` format stores octree nodes only; it does not serialize
 `TreeParameters`. The nine biome-tree layers are **app-global**: `MyApp` owns
-them, every scene tab adopts the same `Layer` objects, and they are not written
+them, every non-Madeira scene tab adopts the same `Layer` objects, and they are not written
 into the bundle. `LocalScene::save` skips them; `LocalScene::load` keeps the
 live globals and appends the saved per-scene layers after the reserved tree-id
 range. Legacy V2 bundles that still carry the nine tree layers at positions
@@ -172,7 +172,7 @@ three families × three generations:
 | Eucalyptus | `LAYER_EUCALYPTUS_YOUNG` | `LAYER_EUCALYPTUS_MATURE` | `LAYER_EUCALYPTUS_OLD` |
 | Pine | `LAYER_PINE_YOUNG` | `LAYER_PINE_MATURE` | `LAYER_PINE_OLD` |
 
-The layers are marked `Layer::isGlobal()` and shared by every `LocalScene`
+The layers are marked `Layer::isGlobal()` and shared by every non-Madeira `LocalScene`
 through `LocalScene::addGlobalLayers`, which keeps their dense ids at positions
 3..11 and reserves `nextLayerId_ = 12` for per-scene layers (Lisbon
 uses 12..16 for the Cristo Rei, Ponte 25 de Abril, Castelo de São Jorge, Aqueduto das Águas Livres and Padrão dos Descobrimentos layers). Global layers are

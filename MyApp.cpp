@@ -1973,7 +1973,7 @@ public:
         camera = sceneManager_->activeCamera();
         sceneRenderer->setWorld(world);
 
-        // VULKAN_GENERATE_SCENE=main|openworld|lisbon|test:
+        // VULKAN_GENERATE_SCENE=main|openworld|lisbon|madeira|test:
         // build the procedural landscape headlessly (the File > Generate Scene
         // menu entry) so
         // atmospheric captures have real terrain, mountains and vegetation
@@ -1988,6 +1988,8 @@ public:
                 sceneManager_->requestGenerate(scene::kOpenWorldType, {});
             } else if (kind == "lisbon") {
                 sceneManager_->requestGenerate(scene::kLisbonType, {});
+            } else if (kind == "madeira") {
+                sceneManager_->requestGenerate(scene::kMadeiraType, {});
             } else if (kind == "test") {
                 scene::LoadOptions options;
                 options.testShape = selectedTestShape_;
@@ -2532,6 +2534,8 @@ public:
     // App-global tree layers: install the shared Layer objects into a scene and
     // publish the finished assets once the background build joins.
     void installGlobalLayers(Scene& scene);
+    // Per-tab wrapper: Madeira opts out of the synthetic app-global forest.
+    void installGlobalLayersForTab(scene::SceneTab& tab);
     // Adds the five Lisbon-owned landmark layers (Cristo Rei, Ponte 25 de
     // Abril, Castelo de São Jorge, Aqueduto das Águas Livres, Padrão dos
     // Descobrimentos) when a Lisbon type is about to be generated. Idempotent
@@ -7776,6 +7780,15 @@ void MyApp::installGlobalLayers(Scene& scene) {
     }
 }
 
+void MyApp::installGlobalLayersForTab(scene::SceneTab& tab) {
+    if (tab.typeId() == scene::kMadeiraType) {
+        if (auto* local = dynamic_cast<LocalScene*>(&tab.world().scene()))
+            local->removeGlobalLayers();
+        return;
+    }
+    installGlobalLayers(tab.world().scene());
+}
+
 void MyApp::ensureLisbonLayers(Scene& scene) {
     auto* local = dynamic_cast<LocalScene*>(&scene);
     if (!local) return;
@@ -7794,7 +7807,9 @@ void MyApp::ensureLisbonLayers(Scene& scene) {
 }
 
 void MyApp::tabCreated(scene::SceneTab& tab) {
-    if (!useRemote) installGlobalLayers(tab.world().scene());
+    // Madeira is a real-world island crop; the app-global synthetic forest
+    // does not match its terrain, so this tab opts out of the shared layers.
+    if (!useRemote) installGlobalLayersForTab(tab);
 }
 
 void MyApp::pollGlobalTrees() {
@@ -7993,6 +8008,7 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
         ? sceneManager_->typeFor(tab) : nullptr;
     configureSecondaryPatternMaterials(type != nullptr && type->musicReactive);
     selectedTestShape_ = tab.testShape();
+    installGlobalLayersForTab(tab);
     if (type != nullptr && type->id == scene::kLisbonType)
         ensureLisbonLayers(tab.world().scene());
 
@@ -8589,7 +8605,7 @@ void MyApp::selectTestShape(TestShape shape) {
 
 void MyApp::finishTabSwitch(scene::SceneTab& to) {
     world = &to.world();
-    installGlobalLayers(to.world().scene());
+    installGlobalLayersForTab(to);
     sceneRenderer->setWorld(world);
     world->setActiveScene(nullptr);
     useRemote = false;
@@ -8708,8 +8724,8 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     }
 
     // A file load replaces the per-scene layer list; keep the app-global tree
-    // layers present in the tab.
-    installGlobalLayers(tab.world().scene());
+    // layers present in non-Madeira tabs.
+    installGlobalLayersForTab(tab);
 
     Settings loaded;
     if (sceneManager_ && sceneManager_->takeLoadedSettings(loaded)) {

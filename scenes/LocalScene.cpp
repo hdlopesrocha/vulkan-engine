@@ -643,6 +643,16 @@ void LocalScene::addGlobalLayers(
     nextLayerId_ = std::max(nextLayerId_, LAYER_TREES_LAST + 1);
 }
 
+void LocalScene::removeGlobalLayers() {
+    std::lock_guard<std::mutex> lock(layersMutex_);
+    for (const auto& global : globalLayers_) {
+        layers_.erase(std::remove(layers_.begin(), layers_.end(), global),
+                      layers_.end());
+    }
+    globalLayers_.clear();
+    nextLayerId_ = LAYER_TREES;
+}
+
 bool LocalScene::removeLayer(Layer& layer) {
     std::lock_guard<std::mutex> lock(layersMutex_);
     if (layers_.size() <= 1) return false; // keep at least one layer

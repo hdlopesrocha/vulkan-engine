@@ -37,6 +37,10 @@ public:
     // and are skipped by resetAllLayers(), stopPools(), save() and removeLayer().
     // Idempotent; call before adding user layers.
     void addGlobalLayers(const std::vector<std::shared_ptr<Layer>>& layers);
+    // Drops the app-global layers from this scene only. The shared Layer
+    // objects stay alive in GlobalTrees, so other tabs keep their forest; the
+    // next local layer resumes at the first tree id.
+    void removeGlobalLayers();
     const std::vector<std::shared_ptr<Layer>>& globalLayers() const {
         return globalLayers_;
     }

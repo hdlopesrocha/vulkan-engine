@@ -39,6 +39,7 @@ Octree-backed `Scene` owning a `ThreadPool` and shared `Layer` objects; saves/lo
 - `LocalScene()` / `~LocalScene()` — construction/destruction.
 - All `Scene` overrides: `layerAt`, `findLayer`, `layerCount`, `addLayer`, `removeLayer`, `globalLayerCount`, `globalLayerAt`, `buildChunkTopology`, `commitChunkTopology`, `buildSdfRegionTable`, `buildRaymarchTable`, `requestSDFCubes`, `requestBoundingBoxes`, `isNodeUpToDate`, `maxChunkLod`, `lodRootMin`, `lodRootSize`, `loadScene`, `reemitLayer`, `invalidateTessellationCache`.
 - `void addGlobalLayers(const std::vector<std::shared_ptr<Layer>>& layers)` — adopts MyApp-owned shared layers, keeping their reserved ids 3..11 at positions 3..11 and setting `nextLayerId_` to 12; idempotent. They are skipped by `resetAllLayers`, `stopPools`, `save` and `removeLayer`.
+- `void removeGlobalLayers()` — drops the shared layers from this scene only and resets `nextLayerId_` to 3; the Layer objects stay alive in `GlobalTrees`, so other tabs keep their forest.
 - `const std::vector<std::shared_ptr<Layer>>& globalLayers() const` — the adopted shared layers.
 - `RaymarchBuildMode buildRaymarchTableIncremental(OctreeRaymarchTable& out, size_t maxNodes, const RaymarchDirtyRegion& dirty)` — rebuilds only `dirty.layer`'s contiguous BFS slice in `out` (which must already hold the current published table), splices it in place, patches every shifted absolute child base (`meta.y`) and later `layerRoots[].nodeIndex`, and returns `Incremental`. Returns `Full` after running the full `buildRaymarchTable` when the previous table used the capped/uniform path, the layer list/signature changed, the slice hits the node cap, or a structural precondition fails. `dirty.wholeLayer` rebuilds the whole layer slice; a layer with no surface root is a full-build fallback.
 - `void stopPools()` — explicitly stops the `LocalScene` pool and every non-global layer octree's pool (global tree pools belong to `GlobalTrees`); must run before objects captured by enqueued tasks are destroyed.
@@ -123,6 +124,15 @@ Real-world Lisbon scene loader: a 40 x 50 km UTM 29N EU-DEM raster read through 
 - `roads/lisbon_highways.geojson` — OSM extract produced by `scripts/fetch_lisbon_roads.py` (ODbL); loaded by `models/infrastructure/LisbonRoads`.
 
 - Landmark model signatures (`CristoReiModel`, `Ponte25AbrilModel`, `CasteloSaoJorgeModel`, `AquedutoAguasLivresModel`, `PadraoDescobrimentosModel`) live in [models/API.md](../models/API.md).
+
+### `MadeiraLoader` (`MadeiraLoader.hpp`)
+
+Madeira archipelago scene: Madeira, the Desertas and Porto Santo, derived from `SceneLoaderCallback`.
+- `void loadScene(...) override` — discovers `heightmaps/madeira/*.tif` (three Copernicus GLO-30 DSM tiles), passes them to `SatelliteDistance` with the UTM 28N target (`EPSG:32628`) at 200 m, stamps layer 0 with the 112 x 88 km heightfield and layer 1 with the Atlantic slab from −300 m to y=0.
+- `SceneCameraPose cameraPose() const override` — 52 km south of Funchal at 3.2 km altitude looking north; far plane 180 km.
+- `static std::vector<std::string> heightmapSources()` (private) — resolves `heightmaps/madeira`, `bin/heightmaps/madeira` or `../heightmaps/madeira` and returns the sorted GeoTIFFs.
+- `scenes/MadeiraGeoreference.hpp` — UTM 28N centre `(333000, 3626500)`, 112 x 88 km crop, 560 x 440 at 200 m, elevation −200…2000 m, map root 131,072 m and `utmToWorld`.
+- Data: `heightmaps/madeira/N32W018.tif`, `N32W017.tif`, `N33W017.tif`; downloaded by `scripts/fetch_madeira_dem.sh`.
 
 ### `TestSceneLoader` (`TestSceneLoader.hpp`)
 
@@ -308,7 +318,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 |---|---|---|---|
 | `Scene::ChunkTopologyStatus` | `Scene.hpp` | `Ready`, `UpToDate`, `Unavailable` | Whether the GPU topology pass should run, skip, or cannot flatten the scene. |
 | `SceneCameraPose` | `SceneCameraPose.hpp` | `bool valid = false`; `glm::vec3 position{0.0f}`; `glm::quat orientation{1,0,0,0}`; `float farPlane = 0.0f` | Invalid keeps the current camera; `farPlane > 0` applies a scene-specific far plane. |
-| `Scene` layer ids | `Scene.hpp` | `constexpr Layer::Id LAYER_OPAQUE = 0`, `LAYER_TRANSPARENT = 1`, `LAYER_VIDEO = 2`, `LAYER_TREES = 3`, `LAYER_CORK_YOUNG = 3`, `LAYER_CORK_MIDDLE_AGED = 4`, `LAYER_CORK_OLD = 5`, `LAYER_EUCALYPTUS_YOUNG = 6`, `LAYER_EUCALYPTUS_MATURE = 7`, `LAYER_EUCALYPTUS_OLD = 8`, `LAYER_PINE_YOUNG = 9`, `LAYER_PINE_MATURE = 10`, `LAYER_PINE_OLD = 11`, `LAYER_TREES_LAST = LAYER_PINE_OLD`; `constexpr size_t kTreeFamilyCount = 3`, `kTreeGenerations = 3` | Global tree layers are three families x three generations, shared by every tab through `GlobalTrees`; `LAYER_TREES` aliases the first cork layer for saved-scene compatibility. |
+| `Scene` layer ids | `Scene.hpp` | `constexpr Layer::Id LAYER_OPAQUE = 0`, `LAYER_TRANSPARENT = 1`, `LAYER_VIDEO = 2`, `LAYER_TREES = 3`, `LAYER_CORK_YOUNG = 3`, `LAYER_CORK_MIDDLE_AGED = 4`, `LAYER_CORK_OLD = 5`, `LAYER_EUCALYPTUS_YOUNG = 6`, `LAYER_EUCALYPTUS_MATURE = 7`, `LAYER_EUCALYPTUS_OLD = 8`, `LAYER_PINE_YOUNG = 9`, `LAYER_PINE_MATURE = 10`, `LAYER_PINE_OLD = 11`, `LAYER_TREES_LAST = LAYER_PINE_OLD`; `constexpr size_t kTreeFamilyCount = 3`, `kTreeGenerations = 3` | Global tree layers are three families x three generations, shared by every non-Madeira tab through `GlobalTrees`; `LAYER_TREES` aliases the first cork layer for saved-scene compatibility. |
 | `SceneTextureTriple` | `SceneTextureTriple.hpp` | `std::string albedo`, `normal`, `height`, `rough`, `ao` | One source texture set in fixed layer order. |
 | `SceneMixerDesc` | `SceneMixerDesc.hpp` | `uint32_t target = 0`, `primary = 0`, `secondary = 0`; `float perlinScale = 8.0f`, `perlinOctaves = 4.0f`, `perlinPersistence = 0.5f`, `perlinLacunarity = 2.0f`, `perlinBrightness = 0.0f`, `perlinContrast = 5.0f`; `uint32_t perlinSeed = 12345`; `float perlinTime = 0.0f` | One generated `TextureMixer` layer. |
 | `kSceneLayerBark*` constants | `SceneMaterialTable.hpp` | `kSceneLayerBark005 = 28`, `kSceneLayerBark006 = 29`, `kSceneLayerBark006Grey = 30`, `kSceneLayerBarkPine003 = 31`; `kSceneLayerMetalPattern008 = 5`, `kSceneLayerConcreteBlocks013 = 12`, `kSceneLayerAsphalt001 = 13`, `kSceneLayerStoneFloor002 = 14`; also `kSceneVideoMaterialCount = 4`, `kSceneExtraMaterialCount = 5` | Stable appended bark layers, the Lisbon landmark material slots and the app-only counts. |
@@ -342,7 +352,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 - Layer ids are stable keys (wire protocol, GPU per-layer arrays, settings/undo), while layer positions are list order; use `Scene::findLayer()` for ids and `Scene::layerAt()` for positions.
 - `LocalScene` keeps removed layers alive in a retired list until the next controlled reset because worker tasks may still hold a `Layer*`; call `stopPools()` before destroying objects captured by enqueued tasks.
 - Chunk ids and revisions are deduplicated by `LocalScene`; `buildChunkTopology` returns `UpToDate` for a revision already resident on the GPU.
-- Built-in type ids are the string constants `scene::kEmptyType` (`"empty"`), `kMainType` (`"main"`), `kOpenWorldType` (`"open-world"`), `kLisbonType` (`"lisbon"`), `kTestType` (`"test"`), `kMusicType` (`"music"`), `kPatternTestType` (`"pattern-test"`), `kBlendTestType` (`"blend-test"`) and `kDisplacementTestType` (`"displacement-test"`).
+- Built-in type ids are the string constants `scene::kEmptyType` (`"empty"`), `kMainType` (`"main"`), `kOpenWorldType` (`"open-world"`), `kLisbonType` (`"lisbon"`), `kMadeiraType` (`"madeira"`), `kTestType` (`"test"`), `kMusicType` (`"music"`), `kPatternTestType` (`"pattern-test"`), `kBlendTestType` (`"blend-test"`) and `kDisplacementTestType` (`"displacement-test"`).
 - `SceneHost` is implemented by `MyApp`: it quiesces GPU state before a build, snapshots layer handlers and material slots, and finalizes or switches tabs on the main thread. `SceneManager` itself stays CPU-only and testable.
 - `SceneTab` keeps its `SceneLoaderCallback` alive so a loader-owned event listener (for example the Main scene's infinite terrain) outlives the content build.
 - `SceneManager::stopPools()` is terminal because thread pools cannot restart; it is only for shutdown or the device-lost path.

@@ -5,6 +5,7 @@
 #include "BlendTestLoader.hpp"
 #include "DisplacementTestLoader.hpp"
 #include "LisbonLoader.hpp"
+#include "MadeiraLoader.hpp"
 #include "LoadOptions.hpp"
 #include "MainSceneLoader.hpp"
 #include "MusicSceneLoader.hpp"
@@ -88,6 +89,21 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         },
         [](const LoadOptions&) {
             LisbonLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+    });
+
+    registry.add(SceneType{
+        kMadeiraType,
+        "Madeira",
+        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<MadeiraLoader>();
+        },
+        [](const LoadOptions&) {
+            MadeiraLoader loader;
             return loader.cameraPose();
         },
         false,
