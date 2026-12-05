@@ -3,94 +3,81 @@
 Real-world elevation rasters used by the satellite scene loaders. These are
 terrain inputs, not material displacement maps: the `textures/<Pack>/HEIGHT.jpg`
 maps belong to the texture packs (see [`textures/README.md`](../textures/README.md)),
-while a raster here is decoded once by `math/RasterHeightFunction` and sampled
-as a world-space height field.
+while a raster here is decoded once and sampled as a world-space height field.
 
-The Makefile copies the whole `heightmaps/` tree to `bin/heightmaps/` on every
-build (the same phony staging pass that copies `textures/`), so runtime paths
-are relative to `bin/`.
+The Makefile copies the whole `heightmaps/` tree (including the source zips when
+present) to `bin/heightmaps/` on every build, so runtime paths are relative to
+`bin/`. The generated `lisbon/lisbon_wide.tif` is committed; the source zips are
+local inputs used only by the regeneration script.
 
 ## Layout
 
 ```text
 heightmaps/
+├── N*.zip                         EU-DEM v1.1 source tiles, 25 m, LAEA
 └── lisbon/
-    └── lisbon_30m.png    500x500, 16-bit grayscale, 30 m/pixel
+    └── lisbon_wide.tif            320 x 400 Float32, UTM 29N, 125 m
 ```
 
-## Lisbon (`lisbon/lisbon_30m.png`)
+## Lisbon (`lisbon/lisbon_wide.tif`)
 
 | Property | Value |
 |---|---|
-| Source | Copernicus DEM GLO-30, tile `Copernicus_DSM_COG_10_N38_00_W010_00_DEM` |
-| Source grid | WGS 84, 1 arc-second (3600x3600 covering 38–39°N, 9–10°W) |
-| Reprojection | UTM zone 29N (EPSG:32629), bilinear, 30 m pixels |
-| Crop | easting 480391–495391, northing 4278470–4293470 (15 km × 15 km) |
-| Image | 500×500, single-channel 16-bit PNG, 248,882 bytes |
-| Vertical encoding | pixel 0 = −20 m, pixel 65535 = +230 m, linear in between |
-| Sea treatment | DEM cells at or below 0 m are written as a flat −5 m seabed |
+| Source | EU-DEM v1.1 (Copernicus/GMES) 50 km x 50 km subsets from opendem.info |
+| Source grid | ETRS89-LAEA (EPSG:3035), 25 m, 2000 x 2000 per tile |
+| Mosaic | 16 tiles read directly from the zips with GDAL `/vsizip/` |
+| Reprojection | UTM zone 29N (EPSG:32629), bilinear, 125 m |
+| Crop | easting 473600–513600, northing 4258000–4308000 (40 x 50 km) |
+| Image | 320 x 400, Float32 metres, DEFLATE + predictor 3 |
+| Sea treatment | cells at or below 0 m and nodata are a flat −200 m seabed |
+| Vertical range | −200 m … ~479 m (loader maps −200…600 m) |
 | Orientation | row 0 is the north edge; +X is east, +Z is south |
-| SHA-256 | `30942850e05f4d369614a98fda28e5f44821fd1ff78df96fed69f2cde3f80a93` |
 
-The crop is centred on Lisbon (`38.7223°N, 9.1393°W`) and spans the city, the
-Tagus estuary and the south bank. The source tile was reprojected to the local
-metric UTM grid before cropping so one pixel is exactly 30 m on both axes; that
-ground sample is what `SatelliteDistance::tileSize()` reports to the scene.
+The crop is centred on UTM `(493600, 4283000)` and contains Lisbon, the Tagus
+estuary, Almada/Pragal, Setúbal and Montijo. The zipped EU-DEM set starts at
+LAEA E=2,650,000, so the western Atlantic coast (Cascais/Sintra) is outside the
+available tiles; the crop is shifted east to stay fully covered.
 
-Elevation is recovered at runtime as:
-
-```text
-elevation_metres = -20 + (pixel / 65535) * 250
-```
-
-The Copernicus DEM stores open sea and the Tagus surface at exactly 0 m. The
-generation script rewrites those cells to a flat **−5 m seabed** so the water
-layer has real depth below its `y = 0` plane; the coastline and all land
-elevations above 0 m are unchanged. `scenes/LisbonLoader.hpp` passes the same
-`−20..230` range to `sdf/primitives/SatelliteDistance`, so the image and the
-scene constants must change together if the crop is regenerated with a
-different vertical range.
+The app reads the GeoTIFF through **libgdal** when the build detects it
+(`pkg-config --exists gdal` → `HAVE_GDAL`); `math/RasterHeightFunction` converts
+the Float32 metres to its internal 16-bit grid. Without GDAL the Lisbon loader
+reports a clear error instead of stamping a flat plane.
 
 ### Provenance and licence
 
-- **Source:** Copernicus DEM GLO-30, © DLR e.V. 2010–2014 and © Airbus Defence
-  and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and
-  ESA; all rights reserved.
-- **Access:** AWS Open Data, `copernicus-dem-30m.s3.amazonaws.com`.
-- **Licence:** free, worldwide, royalty-free and non-exclusive use with
-  attribution. The attribution above must accompany redistributed data.
+- **Source:** EU-DEM v1.1, produced using Copernicus data and information funded
+  by the European Union — EU-DEM layers.
+- **Access:** opendem.info 50 km LAEA subsets (`N185E265.zip` … `N205E275.zip`).
+- **Licence:** free use with attribution; state that the data was adapted.
 
 ### Regeneration
 
 ```sh
-sudo apt install gdal-bin python3-gdal   # only needed to regenerate assets
-./scripts/download_lisbon_heightmap.sh
+sudo apt install gdal-bin python3-gdal
+./scripts/build_lisbon_dem.sh
 ```
 
-The script downloads the 1° Copernicus tile, warps it to UTM 29N at 30 m,
-crops the 15 km square, lowers sub-sea-level cells to −5 m and writes the
-normalized 16-bit PNG. The deterministic sha256 above is the expected result
-for the listed crop and range.
+The script mosaics every `heightmaps/N*.zip` through `/vsizip/`, warps to UTM
+29N at 125 m, rewrites sea/nodata cells to −200 m, and writes
+`heightmaps/lisbon/lisbon_wide.tif`. The extent/pixel size must match
+`scenes/LisbonGeoreference.hpp`; the UTM coordinates of Cristo Rei and the
+bridge towers are in the same header.
 
 ## Runtime use
 
-- `math/RasterHeightFunction` decodes the PNG with `stb_image` (`stbi_load_16`),
-  samples it bilinearly in world metres and reports the pixel footprint.
+- `math/RasterHeightFunction` opens a GeoTIFF with GDAL (Float32/Float64 metres
+  or UInt16 normalized) and falls back to `stb_image` for PNG assets.
 - `sdf/primitives/SatelliteDistance` wraps that height function in the octree
   SDF (`HeightMap` + `HeightFieldSurface`); the field is infinite, so the scene
-  clips it with a box.
-- `scenes/LisbonLoader.hpp` builds the scene at real scale, uses the raster's
-  `tileSize()` (30 m) as the octree leaf size, and fills the transparent layer
-  with the sea/river volume above the −5 m seabed. See
-  [docs/lisbon.md](../docs/lisbon.md).
+  clips it with the map box.
+- `scenes/LisbonLoader.hpp` builds the terrain, water, Cristo Rei and Ponte 25
+  de Abril layers at real scale. See [docs/lisbon.md](../docs/lisbon.md).
 
 ## Notes
 
-- Keep these rasters 16-bit. An 8-bit image quantizes 250 m into 256 steps
-  (about 1 m per level), which is coarser than the DEM itself.
-- A missing or unreadable image leaves `RasterHeightFunction` with
+- Keep the source zips: they are the reproducible input for the build script.
+- A missing or unreadable GeoTIFF leaves `RasterHeightFunction` with
   `isLoaded() == false` and a descriptive `error()`; the Lisbon loader logs it
-  and leaves the scene layers empty instead of stamping a flat plane.
+  and leaves the scene layers empty.
 - Do not place these files under `textures/`: the material scanner expects the
-  five-map pack layout there, and the terrain rasters are decoded by their own
-  path.
+  five-map pack layout there, and terrain rasters are decoded by their own path.

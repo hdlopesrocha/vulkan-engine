@@ -162,6 +162,17 @@ INCLUDES += $(shell pkg-config --cflags libavformat libavcodec libavutil libswsc
 LIBS += $(shell pkg-config --libs libavformat libavcodec libavutil libswscale)
 endif
 
+# GDAL: the satellite heightmap path reads GeoTIFF rasters through libgdal
+# (math/RasterHeightFunction). Optional so the core engine still builds on a
+# host without it; Lisbon then falls back to the pre-encoded PNG and reports a
+# clear load error if neither is present.
+HAVE_GDAL := $(shell pkg-config --exists gdal && echo 1)
+ifeq ($(HAVE_GDAL),1)
+CFLAGS += -DHAVE_GDAL
+INCLUDES += $(shell pkg-config --cflags gdal)
+LIBS += $(shell pkg-config --libs gdal)
+endif
+
 # Wii Remote support via vendored wiiuse (third_party/wiiuse).
 # Auto-detects BlueZ so the library can be compiled even if not installed.
 HAS_WIIUSE := 1

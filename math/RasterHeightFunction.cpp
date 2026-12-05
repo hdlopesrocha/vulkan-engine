@@ -1,10 +1,18 @@
 #include "RasterHeightFunction.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstring>
 #include <iostream>
+#include <mutex>
 
 #include <stb/stb_image.h>
+
+#ifdef HAVE_GDAL
+#include <cpl_error.h>
+#include <gdal_priv.h>
+#endif
 
 namespace {
 
@@ -12,7 +20,74 @@ namespace {
 // while headless tools may run from the repository root.
 constexpr const char *kPathPrefixes[] = {"", "bin/", "../"};
 
+bool isGeoTiff(const std::string &path) {
+    const size_t dot = path.find_last_of('.');
+    if (dot == std::string::npos) return false;
+    std::string ext = path.substr(dot + 1);
+    for (char &c : ext) c = static_cast<char>(std::tolower(c));
+    return ext == "tif" || ext == "tiff";
+}
+
+#ifdef HAVE_GDAL
+// Reads one Float32 band in metres. `flow` is the raster's geotransform-derived
+// pixel size. GDAL is the source of truth for the wide Lisbon DEM; the image is
+// already on the target UTM grid, so no runtime reprojection is needed.
+bool readGeoTiff(const std::string &path, std::vector<float> &values,
+                 int &width, int &height, glm::vec2 &pixelSize,
+                 std::string &error) {
+    static std::once_flag registerOnce;
+    std::call_once(registerOnce, []() { GDALAllRegister(); });
+
+    CPLPushErrorHandler(CPLQuietErrorHandler);
+    GDALDataset *dataset =
+        static_cast<GDALDataset *>(GDALOpen(path.c_str(), GA_ReadOnly));
+    if (dataset == nullptr) {
+        CPLPopErrorHandler();
+        error = "GDAL cannot open '" + path + "'";
+        return false;
+    }
+    width = dataset->GetRasterXSize();
+    height = dataset->GetRasterYSize();
+    if (width <= 0 || height <= 0 || dataset->GetRasterCount() < 1) {
+        GDALClose(dataset);
+        CPLPopErrorHandler();
+        error = "GDAL raster has no data band";
+        return false;
+    }
+
+    GDALRasterBand *band = dataset->GetRasterBand(1);
+    const GDALDataType type = band->GetRasterDataType();
+    values.assign(static_cast<size_t>(width) * height, 0.0f);
+    const CPLErr readError = band->RasterIO(
+        GF_Read, 0, 0, width, height, values.data(), width, height,
+        GDT_Float32, 0, 0);
+    if (readError != CE_None) {
+        GDALClose(dataset);
+        CPLPopErrorHandler();
+        error = "GDAL band read failed";
+        return false;
+    }
+
+    // A UInt16 source is still the old normalized encoding (0..65535); a
+    // floating source stores metres directly.
+    if (type == GDT_UInt16 || type == GDT_Byte) {
+        const float scale = (type == GDT_Byte) ? 255.0f : 65535.0f;
+        for (float &value : values) value /= scale;
+    }
+
+    double transform[6] = {0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+    if (dataset->GetGeoTransform(transform) == CE_None) {
+        pixelSize = glm::vec2(static_cast<float>(std::abs(transform[1])),
+                              static_cast<float>(std::abs(transform[5])));
+    }
+    GDALClose(dataset);
+    CPLPopErrorHandler();
+    return true;
+}
+#endif
+
 }  // namespace
+
 
 RasterHeightFunction::RasterHeightFunction(const std::string &imagePath,
                                            const BoundingBox &worldBounds,
@@ -29,36 +104,76 @@ RasterHeightFunction::RasterHeightFunction(const std::string &imagePath,
 
     unsigned short *decoded = nullptr;
     std::string resolvedPath;
-    for (const char *prefix : kPathPrefixes) {
-        const std::string candidate = std::string(prefix) + imagePath;
-        int width = 0;
-        int height = 0;
-        int channels = 0;
-        decoded = stbi_load_16(candidate.c_str(), &width, &height, &channels, 1);
-        if (decoded != nullptr) {
-            imageWidth_ = width;
-            imageHeight_ = height;
+    bool usedGdal = false;
+#ifdef HAVE_GDAL
+    if (isGeoTiff(imagePath)) {
+        for (const char *prefix : kPathPrefixes) {
+            const std::string candidate = std::string(prefix) + imagePath;
+            std::vector<float> metres;
+            std::string gdalError;
+            glm::vec2 gdalPixel{0.0f};
+            if (!readGeoTiff(candidate, metres, imageWidth_, imageHeight_,
+                             gdalPixel, gdalError)) {
+                continue;
+            }
+            heights_.resize(metres.size());
+            const float span = maxElevation_ - minElevation_;
+            for (size_t i = 0; i < metres.size(); ++i) {
+                const float elevation =
+                    std::clamp(metres[i], minElevation_, maxElevation_);
+                const float normalized = span > 0.0f
+                    ? (elevation - minElevation_) / span : 0.0f;
+                heights_[i] = static_cast<uint16_t>(
+                    std::clamp(normalized, 0.0f, 1.0f) * 65535.0f + 0.5f);
+            }
+            if (gdalPixel.x > 0.0f && gdalPixel.y > 0.0f) {
+                pixelSize_ = gdalPixel;
+            }
             resolvedPath = candidate;
+            usedGdal = true;
             break;
         }
     }
+#endif
 
-    if (decoded == nullptr || imageWidth_ <= 0 || imageHeight_ <= 0) {
-        error_ = "cannot read heightmap image '" + imagePath + "': " +
-                 (stbi_failure_reason() != nullptr ? stbi_failure_reason() : "unknown error");
-        std::cerr << "RasterHeightFunction: " << error_ << std::endl;
-        return;
+    if (!usedGdal) {
+        for (const char *prefix : kPathPrefixes) {
+            const std::string candidate = std::string(prefix) + imagePath;
+            int width = 0;
+            int height = 0;
+            int channels = 0;
+            decoded = stbi_load_16(candidate.c_str(), &width, &height, &channels, 1);
+            if (decoded != nullptr) {
+                imageWidth_ = width;
+                imageHeight_ = height;
+                resolvedPath = candidate;
+                break;
+            }
+        }
+
+        if (decoded == nullptr || imageWidth_ <= 0 || imageHeight_ <= 0) {
+            error_ = "cannot read heightmap image '" + imagePath + "': " +
+                     (stbi_failure_reason() != nullptr ? stbi_failure_reason()
+                                                       : "unknown error");
+            std::cerr << "RasterHeightFunction: " << error_ << std::endl;
+            return;
+        }
+
+        heights_.assign(decoded,
+                        decoded + static_cast<size_t>(imageWidth_) * imageHeight_);
+        stbi_image_free(decoded);
     }
 
-    heights_.assign(decoded, decoded + static_cast<size_t>(imageWidth_) * imageHeight_);
-    stbi_image_free(decoded);
-
-    pixelSize_ = glm::vec2(length.x / static_cast<float>(imageWidth_),
-                           length.z / static_cast<float>(imageHeight_));
-    std::cout << "RasterHeightFunction: loaded " << resolvedPath << " (" << imageWidth_
-              << "x" << imageHeight_ << ", " << pixelSize_.x << "x" << pixelSize_.y
-              << " m/pixel, elevation " << minElevation_ << ".." << maxElevation_
-              << " m)" << std::endl;
+    if (pixelSize_.x <= 0.0f || pixelSize_.y <= 0.0f) {
+        pixelSize_ = glm::vec2(length.x / static_cast<float>(imageWidth_),
+                               length.z / static_cast<float>(imageHeight_));
+    }
+    std::cout << "RasterHeightFunction: loaded " << resolvedPath << " ("
+              << imageWidth_ << "x" << imageHeight_ << ", " << pixelSize_.x
+              << "x" << pixelSize_.y << " m/pixel, elevation "
+              << minElevation_ << ".." << maxElevation_ << " m"
+              << (usedGdal ? ", GDAL GeoTIFF" : ", stb image") << ")"
+              << std::endl;
 }
 
 float RasterHeightFunction::getHeightAt(float x, float z) const {

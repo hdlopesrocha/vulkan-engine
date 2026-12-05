@@ -16,7 +16,7 @@ Helper scripts for validation, benchmarking, visual comparison, asset conversion
 | `atmosphere_reference.sh`, `atmosphere_ref_table.py` | Runs the report's reference scene/configuration matrix and renders `summary.csv` as LaTeX table rows. |
 | `png_diff.py`, `png_region_stats.py`, `png_stars.py`, `png_celestial.py` | Dependency-free PNG statistics: A/B difference, fixed-region luminance, star counts/runs and moon colour. |
 | `generate_moon_maps.py` | Regenerates `textures/sky/moon/moon_normal.png` and `moon_surface.png` from the NASA LOLA elevation map (numpy + ImageMagick). |
-| `download_lisbon_heightmap.sh` | Regenerates `heightmaps/lisbon/lisbon_30m.png` from the Copernicus GLO-30 DEM (curl, GDAL command-line tools and GDAL Python bindings; asset-time only). |
+| `build_lisbon_dem.sh` | Mosaics the zipped EU-DEM tiles, warps them to a 40 x 50 km UTM 29N GeoTIFF at 50 m, rewrites sea/nodata to −20 m and writes `heightmaps/lisbon/lisbon_wide.tif` (GDAL CLI + Python bindings; asset-time only). |
 | `build_leaf_atlas.sh` | Builds the CC0 AmbientCG leaf source sheets into ten-leaf spray cells and packs `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png` (ImageMagick). |
 | `agent_client.py` | Dependency-free HTTP/WebSocket client for the agent API (state, render, JSON commands). |
 | `convert_videos.sh` | The only video conversion/staging path: raw masters to square short-GOP H.264 and staged `bin/videos/`. |

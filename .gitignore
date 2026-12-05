@@ -109,3 +109,6 @@ server/web/dist/
 
 # Python bytecode (scripts/*.py helpers imported by the test scripts)
 __pycache__/
+
+# GDAL sidecar statistics
+*.aux.xml

@@ -9,12 +9,17 @@
 #include "HeightFunction.hpp"
 #include "geometry/BoundingBox.hpp"
 
-// Height field backed by a 16-bit, single-channel raster image (PNG).
+// Height field backed by a raster image: a 16-bit PNG (stb) or a GeoTIFF read
+// through GDAL when available. Application builds enable GDAL when
+// `pkg-config --exists gdal`; the wide Lisbon DEM is a Float32 UTM GeoTIFF, so
+// the loader uses libgdal instead of a pre-encoded PNG.
 //
-// The raster stores normalized elevation: pixel 0 is `minElevation` metres and
-// pixel 65535 is `maxElevation` metres. The world box maps the image onto the
-// terrain in metres with the image's top row on the box's minimum-Z (north)
-// edge, so (x, z) use the engine's normal horizontal axes and Y is elevation.
+// PNG rasters store normalized elevation: pixel 0 is `minElevation` metres and
+// pixel 65535 is `maxElevation` metres. GeoTIFF rasters store metres directly
+// (Float32/Float64) or the same normalized 16-bit range; both are converted to
+// the normalized grid here. The world box maps the image onto the terrain in
+// metres with the image's top row on the box's minimum-Z (north) edge, so (x, z)
+// use the engine's normal horizontal axes and Y is elevation.
 // Sampling is bilinear and clamps at the raster border; the field is therefore
 // defined everywhere and callers still clip it to a finite volume.
 //
