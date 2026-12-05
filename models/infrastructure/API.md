@@ -25,6 +25,6 @@ ownership rules in [../README.md](../README.md).
 - `static constexpr size_t kClassCount`, `float kDefaultTileSize = 32.0f`, `float kMinorTileSize = 64.0f`.
 - `static float widthFor(HighwayClass highwayClass, int lanes)`, `static const char *className(HighwayClass highwayClass)`.
 - `bool load(const std::string& path, std::string& error)` — parses the GeoJSON FeatureCollection, projects WGS84→UTM 29N→scene and fills `Stats`.
-- `void stamp(Octree& octree, const HeightSampler& heightAt, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, float tileSize = kDefaultTileSize)` — cut, fill and paint passes into the terrain octree.
+- `void stamp(Octree& octree, const HeightSampler& heightAt, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, float tileSize = kDefaultTileSize)` — cut and asphalt-fill passes into the terrain octree.
 - `const Stats& stats() const`, `bool empty() const`, `size_t wayCount() const`.
 - `static std::string resolveDataPath(const std::string& relativePath)` — tries the staged runtime path, then source-tree paths.

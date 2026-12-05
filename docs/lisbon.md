@@ -91,18 +91,19 @@ LineStrings produced by `scripts/fetch_lisbon_roads.py` from OpenStreetMap
 (© OpenStreetMap contributors, ODbL); the extract keeps motorway/trunk/primary
 and their `_link` ramps clipped to the scene crop.
 
-Stamping is three SDF passes:
+Stamping is two SDF passes:
 
-1. **Cut** — a cutter box swept along every carriageway removes terrain above
-   the sampled road height, cutting through hills.
-2. **Fill** — a bench from the road surface down 30 m builds embankments where
-   the DEM is lower than the road.
-3. **Paint** — a thin cap at the surface paints the asphalt material.
+1. **Cut** — a cutter box swept along every carriageway (plus a 4 m shoulder)
+   removes terrain above the sampled road height, cutting through hills.
+2. **Fill** — an asphalt bench from the road surface down 12 m closes the cut
+   and builds the embankment where the DEM is lower than the road.
 
 Real carriageway widths come from the class defaults widened by the OSM
 `lanes` tag: 28 m motorway / 3.6 m lanes, 24 m trunk / 3.5 m, 20 m primary /
 3.4 m, links 10–12 m, capped at 44 m. Major roads are stamped at a 32 m leaf,
 the longer primary network at 64 m; the 125 m DEM is still coarser than either.
+Those leaves cannot resolve a separate thin paint cap, so the fill prism
+carries `Asphalt_001`; its top face is the road plus shoulders.
 Tunnels and bridges stay in the source with their OSM tags but are not stamped:
 a tunnel has no visible surface, and a DEM-following deck would sink into the
 Tagus. Their approach roads still connect, and the Ponte 25 de Abril crossing has
@@ -142,8 +143,10 @@ interpretative garrison/service interior, and the barbican/moat. Its 125 m DEM
 cell reads ~76 m; the loader seats it at 82 m so the stamped bedrock plinth
 reaches the coarse terrain while the courtyard stays near the documented
 hilltop. The aqueduct crosses the Alcântara valley, so after the road pass the loader
-cuts a shallow trench along the real arcade; otherwise the coarse DEM ridge and
-the avenue bench would bury the lower piers and the Arco Grande. The Padrão includes an estimated quay
+cuts a shallow trench along the real arcade (floor at 55 m). The coarse DEM
+ridge and the avenue bench would otherwise bury the Arco Grande; the 55 m floor
+exposes the arch spring/crown while the lowest piers stay buried, as they are
+under the modern avenue. The Padrão includes an estimated quay
 apron at plaza level because the DEM cell there is open water.
 
 The statue geometry follows the SIPA/official dimensions: four hollow corner

@@ -186,16 +186,19 @@ public:
         }
 
         // The aqueduct crosses the Alcântara valley, but the 125 m DEM cell at
-        // its crest reads as a ridge. Cut a shallow open trench along the real
-        // arcade AFTER the roads so the cut also opens the avenue bench under
-        // the Arco Grande; otherwise the road fill would bury the lower piers.
+        // its crest reads as a ridge. Cut a shallow trench along the real
+        // arcade AFTER the roads so the avenue bench opens under the Arco
+        // Grande. The floor sits at 55 m (20 m below the modern ground): the
+        // arch spring and crown are exposed, while the lowest piers stay
+        // buried as they are under the modern avenue, and the cut does not
+        // become an artificial canyon through the hillside.
         if (aquedutoIndex_ != static_cast<size_t>(-1)) {
             const glm::vec3 aqueductBase = lisbon::utmToWorld(
                 lisbon::kAquedutoEasting, lisbon::kAquedutoNorthing,
                 lisbon::kAquedutoGroundY);
             const Transformation cutting(
-                glm::vec3(230.0f, 48.0f, 70.0f),
-                aqueductBase + glm::vec3(0.0f, 48.0f, 0.0f),
+                glm::vec3(230.0f, 38.0f, 35.0f),
+                aqueductBase + glm::vec3(0.0f, 58.0f, 0.0f),
                 glm::degrees(lisbon::kAquedutoYawRadians), 0.0f, 0.0f);
             BoxDistanceFunction cutter(cutting, 24.0f);
             const auto cutStart = std::chrono::steady_clock::now();

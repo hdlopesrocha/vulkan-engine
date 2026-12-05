@@ -70,8 +70,8 @@ bridge towers are in the same header.
 - `sdf/primitives/SatelliteDistance` wraps that height function in the octree
   SDF (`HeightMap` + `HeightFieldSurface`); the field is infinite, so the scene
   clips it with the map box.
-- `scenes/LisbonLoader.hpp` builds the terrain, water, Cristo Rei and Ponte 25
-  de Abril layers at real scale. See [docs/lisbon.md](../docs/lisbon.md).
+- `scenes/LisbonLoader.hpp` builds the terrain, water, the OSM road network and
+  the five landmark layers at real scale. See [docs/lisbon.md](../docs/lisbon.md).
 
 ## Notes
 

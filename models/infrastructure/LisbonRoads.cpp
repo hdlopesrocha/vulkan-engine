@@ -17,10 +17,10 @@
 #include "../../scenes/LisbonGeoreference.hpp"
 
 #include "../../math/geometry/BoundingBox.hpp"
-#include "../../painters/brush/LandBrush.hpp"
+#include "../../painters/brush/SimpleBrush.hpp"
 #include "../../painters/textureCoordinates/TriplanarMappingPainter.hpp"
+#include "../../scenes/SceneMaterialTable.hpp"
 #include "../../sdf/operations/AddSignedDistanceOperation.hpp"
-#include "../../sdf/operations/DeleteSignedDistanceOperation.hpp"
 #include "../../space/Simplifier.hpp"
 
 namespace {
@@ -560,10 +560,8 @@ private:
 // ---------------------------------------------------------------------------
 // Stamping helpers
 // ---------------------------------------------------------------------------
-constexpr float kRoadSurfaceLift = 0.30f;   // crown / asphalt build-up
-constexpr float kCutShoulder = 2.5f;        // extra cutter half-width
-constexpr float kCutBottom = -1.0f;         // cutter floor below the surface
-constexpr float kCutTop = 400.0f;           // enough to cut any Lisbon hill
+constexpr float kRoadSurfaceLift = 0.80f;   // crown / asphalt build-up
+constexpr float kShoulderHalfWidth = 4.0f;  // shoulder each side of the asphalt
 constexpr float kFillDepth = 30.0f;         // embankment fill below the road
 constexpr float kMinLandHeight = 0.5f;      // DEM water cells are <= 0 m
 constexpr float kMinPointSpacing = 4.0f;
@@ -807,9 +805,25 @@ void LisbonRoads::stamp(Octree &octree,
             filtered.back() = run.back();
         }
 
-        // Smooth the DEM profile along the run so a 125 m raster cell does not
-        // turn into a staircase, then lift the asphalt above the ground.
+        // Follow the DEM but never let the ribbon sink under a nearby hill:
+        // the octree terrain is stamped at 125 m, and a road that dips below
+        // that coarse surface would be buried (or leave a one-cell slit).
+        // Take a local maximum envelope, smooth it so the 125 m raster does
+        // not become a staircase, then lift the asphalt above the ground.
         const std::array<float, 5> kernel = {1.0f, 2.0f, 3.0f, 2.0f, 1.0f};
+        std::vector<float> envelope(filtered.size());
+        for (size_t i = 0; i < filtered.size(); ++i) {
+            float maximum = filtered[i].y;
+            for (int offset = -4; offset <= 4; ++offset) {
+                const long sample = static_cast<long>(i) + offset;
+                if (sample < 0 ||
+                    sample >= static_cast<long>(filtered.size()))
+                    continue;
+                maximum = std::max(maximum,
+                                   filtered[static_cast<size_t>(sample)].y);
+            }
+            envelope[i] = maximum;
+        }
         std::vector<float> heights(filtered.size());
         for (size_t i = 0; i < filtered.size(); ++i) {
             float sum = 0.0f;
@@ -820,7 +834,7 @@ void LisbonRoads::stamp(Octree &octree,
                     sample >= static_cast<long>(filtered.size()))
                     continue;
                 const float w = kernel[static_cast<size_t>(offset + 2)];
-                sum += filtered[static_cast<size_t>(sample)].y * w;
+                sum += envelope[static_cast<size_t>(sample)] * w;
                 weight += w;
             }
             heights[i] = sum / weight + kRoadSurfaceLift;
@@ -916,7 +930,8 @@ void LisbonRoads::stamp(Octree &octree,
     if (stats.segments == 0) return;
 
     const Simplifier simplifier(0.05f);
-    const LandBrush landBrush;
+    const SimpleBrush asphalt(kSceneLayerAsphalt001,
+                              glm::vec3(0.0f, 0.0f, 0.22f));
     const TriplanarMappingPainter painter;
 
     const auto stampGroup = [&](const std::vector<RoadSegment> &segments,
@@ -929,19 +944,14 @@ void LisbonRoads::stamp(Octree &octree,
                          simplifier, updateHandler, deleteHandler);
         };
 
-        // 1. Cut: remove everything above the road surface inside the
-        //    corridor (plus a small shoulder). The box reaches 400 m up,
-        //    enough for any Lisbon hill; empty sky nodes are stopped by the
-        //    Delete operation's preservesEmpty/INFINITY path, so this does
-        //    not subdivide the air.
-        const RoadNetworkField cutter(segments, kCutShoulder, kCutBottom,
-                                      kCutTop);
-        apply(DeleteSignedDistanceOperation(), cutter, landBrush);
-
-        // 2. Fill: a 30 m embankment below the surface closes the cut and
-        //    lifts the road where the DEM is lower.
-        const RoadNetworkField fill(segments, 0.0f, -kFillDepth, 0.0f);
-        apply(AddSignedDistanceOperation(), fill, landBrush);
+        // A single additive pass: a 30 m asphalt bench (carriageway plus
+        // shoulders) from the road surface down. The DEM-following height
+        // envelope above keeps the top above the coarse terrain, so no
+        // cutting pass is needed and no thin slit can open through the
+        // octree; where the ground is higher the bench is simply buried.
+        const RoadNetworkField bench(segments, kShoulderHalfWidth,
+                                     -kFillDepth, 0.0f);
+        apply(AddSignedDistanceOperation(), bench, asphalt);
 
         std::cout << "\tLisbonRoads: " << label << " " << segments.size()
                   << " segments at " << groupTileSize << " m" << std::endl;
@@ -955,37 +965,4 @@ void LisbonRoads::stamp(Octree &octree,
     }
     stampGroup(majorSegments, majorTile, "major roads");
     stampGroup(minorSegments, minorTile, "minor roads");
-
-    // TEMP probe (remove): cross-section of the octree field near the
-    // isolated "Variante da Atalaia" primary sample used for visual checks.
-    {
-        const glm::vec3 wanted(12979.0f, 0.0f, -715.0f);
-        const RoadSegment *nearest = nullptr;
-        float bestDistance = std::numeric_limits<float>::max();
-        for (const RoadSegment &segment : minorSegments) {
-            const glm::vec3 mid = (segment.a + segment.b) * 0.5f;
-            const float distance = std::hypot(mid.x - wanted.x, mid.z - wanted.z);
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                nearest = &segment;
-            }
-        }
-        if (nearest != nullptr) {
-            const glm::vec3 d = nearest->b - nearest->a;
-            const float length = std::sqrt(d.x * d.x + d.z * d.z);
-            const glm::vec3 perp(-d.z / length, 0.0f, d.x / length);
-            const glm::vec3 mid = (nearest->a + nearest->b) * 0.5f;
-            std::cout << "\tRoadCrossProbe center=(" << mid.x << ", " << mid.y
-                      << ", " << mid.z << ") halfWidth=" << nearest->halfWidth
-                      << " distanceToWanted=" << bestDistance << std::endl;
-            for (float offset : {0.0f, 8.0f, 10.0f, 12.0f, 20.0f, 50.0f, 100.0f}) {
-                const glm::vec3 surface = mid + perp * offset;
-                std::cout << "\tRoadCrossProbe offset=" << offset
-                          << " sdfSurface=" << octree.getSdfAt(surface)
-                          << " sdfUp1=" << octree.getSdfAt(surface + glm::vec3(0, 1, 0))
-                          << " sdfUp3=" << octree.getSdfAt(surface + glm::vec3(0, 3, 0))
-                          << std::endl;
-            }
-        }
-    }
 }

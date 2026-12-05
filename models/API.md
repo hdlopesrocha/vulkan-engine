@@ -46,7 +46,7 @@ Exact signatures live in each owning header; this page indexes them.
 - `static constexpr float kDefaultTileSize = 32`, `kMinorTileSize = 64`.
 - `static float widthFor(HighwayClass, int lanes)`, `static const char *className(HighwayClass)` — real carriageway width and OSM tag name.
 - `bool load(const std::string& path, std::string& error)` — parses the GeoJSON FeatureCollection, projects WGS84→UTM 29N→scene and fills `Stats`.
-- `void stamp(Octree&, const HeightSampler&, Octree::OctreeNodeDataHandler&, Octree::OctreeNodeDataHandler&, float tileSize = kDefaultTileSize)` — delete/cut, fill and paint passes into the terrain octree; bridge and tunnel ways are retained but not stamped.
+- `void stamp(Octree&, const HeightSampler&, Octree::OctreeNodeDataHandler&, Octree::OctreeNodeDataHandler&, float tileSize = kDefaultTileSize)` — cut and asphalt-fill passes into the terrain octree; bridge and tunnel ways are retained but not stamped.
 - `const Stats& stats() const`, `bool empty() const`, `size_t wayCount() const`, `static std::string resolveDataPath(const std::string&)`.
 
 ## Tree

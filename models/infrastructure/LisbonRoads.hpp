@@ -19,14 +19,15 @@
 // dependency-free GeoJSON reader, the WGS84 -> UTM 29N -> scene projection and
 // the stamped representation.
 //
-// Stamping is a three-pass edit of the existing opaque terrain octree:
-//   1. Delete  — a cutter box swept along every carriageway removes terrain
-//                above the sampled road height (cuttings through hills).
-//   2. Add     — a fill box from the road surface down 30 m builds the road
-//                bench and embankments where the DEM is lower.
-//   3. Paint   — a thin cap at the surface paints the asphalt material.
-// The SDF is a grid-free BVH over the swept segments, so it stays exact far
-// from the network and lets Octree::apply prune whole branches.
+// Stamping is a single additive bench edit of the existing opaque terrain
+// octree: a prism (carriageway plus 4 m shoulders) from 30 m below the sampled
+// road height up to it. The height field follows the DEM through a local
+// maximum envelope, so the bench is never buried by the 125 m terrain and no
+// cutting pass can open a slit through the coarse leaves. The SDF is a
+// grid-free BVH over the swept segments, so it stays exact far from the
+// network and lets Octree::apply prune whole branches. The 32/64 m leaves
+// cannot resolve a separate thin paint cap, so the bench prism itself carries
+// the asphalt material.
 //
 // The source file remains standard GeoJSON; tunnels and bridges are kept in
 // it (with their OSM tags) but are not stamped: a tunnel has no visible
@@ -69,8 +70,9 @@ public:
 
     bool load(const std::string &path, std::string &error);
 
-    // Stamps the loaded network into `octree` with three SDF applies. The
-    // sampler supplies the DEM height in scene metres at (x, z).
+    // Stamps the loaded network into `octree` (one additive bench apply for
+    // each tile group). The sampler supplies the DEM height in scene metres
+    // at (x, z).
     void stamp(Octree &octree,
                const HeightSampler &heightAt,
                Octree::OctreeNodeDataHandler &updateHandler,

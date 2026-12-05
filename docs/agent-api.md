@@ -184,9 +184,10 @@ layers (ids 3..11) are shared by every tab: their Render (`enabled`) and
 Impostor (`impostorEnabled`) gates work independently, but `layer.remove` and
 `layer.setRenderer` reject them (they are always solid and app-owned), and a
 gate change refreshes the raymarch table and the uploaded billboard assets.
-Lisbon additionally creates two per-scene Solid layers named `Cristo Rei` and
-`Ponte 25 de Abril`; they are ordinary listed layers with their own near/far
-impostors. Keep both their Render and Impostor gates on for the automatic
+Lisbon additionally creates five per-scene Solid layers named `Cristo Rei`,
+`Ponte 25 de Abril`, `Castelo de São Jorge`, `Aqueduto das Águas Livres` and
+`Padrão dos Descobrimentos`; they are ordinary listed layers with their own
+near/far impostors. Keep both their Render and Impostor gates on for the automatic
 hand-off, Render off + Impostor on for billboards at every distance, and Render
 on + Impostor off for real geometry at every distance.
 
