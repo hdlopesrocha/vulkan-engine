@@ -254,7 +254,9 @@ bool TreeImpostorRenderer::ensureAsset(
         GPUInstance g{};
         g.positionHeight = glm::vec4(inst.position,
                                      canonicalHeight * std::max(0.001f, inst.scale));
-        g.yawAspect = glm::vec4(inst.yaw, cellAspect, 0.0f, 0.0f);
+        g.yawAspect = glm::vec4(inst.yaw, cellAspect,
+                                std::max(0.0f, inst.sway),
+                                cpu.impostorDistance);
         g.tint = glm::vec4(inst.tint, 0.0f);
         gpu.push_back(g);
     }

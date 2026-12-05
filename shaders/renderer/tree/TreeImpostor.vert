@@ -48,10 +48,11 @@ void main() {
     float height = inPositionHeight.w;
     vec3 camPos = ubo.viewPosition;
     float dist = distance(ground, camPos);
+    float cullDistance = inYawAspect.w > 0.5 ? inYawAspect.w : params.x;
 
     // Inside the hand-off range the real SDF tree is revealed by MyApp.
     // Far beyond the scene (or with an invalid height) the quad is degenerate.
-    if (params.x <= 0.0 || dist < params.x || dist > 20000.0 || height <= 0.0) {
+    if (params.x <= 0.0 || dist < cullDistance || dist > 20000.0 || height <= 0.0) {
         outUV0 = outUV1 = outUV2 = outUV3 = vec2(0.0);
         outWeights = vec4(0.0);
         outTint = vec3(0.0);
@@ -95,7 +96,8 @@ void main() {
     float sway = 0.60 * sin(phase)
                + 0.28 * sin(phase * 2.3 + 1.7)
                + 0.12 * sin(phase * 0.47 + 0.5);
-    float amplitude = max(wind.z, 0.0) * height * 0.045 * bendWeight;
+    float amplitude = max(wind.z, 0.0) * height * 0.045 * bendWeight
+                    * max(inYawAspect.z, 0.0);
     finalPos += windInPlane * (amplitude * sway);
     finalPos += right * (amplitude * 0.35 * sin(phase * 1.7 + 2.2));
 

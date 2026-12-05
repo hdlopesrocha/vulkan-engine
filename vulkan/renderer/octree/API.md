@@ -13,7 +13,7 @@ buffers, the fullscreen raymarch pipelines and the per-frame hit-record images.
 - `static constexpr uint32_t RAYMARCH_FRAMES = VulkanApp::MAX_FRAMES_IN_FLIGHT`
 - `static constexpr uint32_t HIT_RECORD_ATTACHMENTS = 3` — fixed hit-record attachment count, mirrored by the trace output locations and the set-3 sampler bindings.
 - `static constexpr VkFormat HIT_RECORD_FORMAT = VK_FORMAT_R32G32B32A32_SFLOAT`
-- `static constexpr size_t NODE_CAP = 786432` — CPU-side node cap (96 B per record per slot, plus derived payload).
+- `static constexpr size_t NODE_CAP = 2097152` — CPU-side node cap (96 B per record per slot, plus derived payload); sized for the wide Lisbon map plus the global tree and landmark layers.
 - `static constexpr size_t ROOT_CAP = 256` — one root per visible terrain layer; extra layers are ignored.
 - `OctreeRaymarchRenderer()` / `~OctreeRaymarchRenderer() override`
 - `void init(VulkanApp* app)` — build set-2 layout/pool/sets, the raymarch pipelines and the lazy per-frame table buffers.

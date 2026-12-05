@@ -526,6 +526,87 @@ void drawBranch(RasterCell& cell, const glm::vec2& a, const glm::vec2& b,
     }
 }
 
+// Rasterises one triangle of a solid box face. The projection is orthographic,
+// so depth is affine in screen space and the barycentric interpolation is exact.
+void rasterizeSolidTriangle(RasterCell& cell,
+                            const glm::vec2& p0, float z0,
+                            const glm::vec2& p1, float z1,
+                            const glm::vec2& p2, float z2,
+                            const glm::vec3& color, const glm::vec3& normal) {
+    const float area = (p1.x - p0.x) * (p2.y - p0.y) -
+                       (p1.y - p0.y) * (p2.x - p0.x);
+    if (std::abs(area) < 1e-5f) return;
+    const float invArea = 1.0f / area;
+    const int x0 = std::max(0, static_cast<int>(std::floor(
+        std::min({p0.x, p1.x, p2.x}))));
+    const int x1 = std::min(cell.tile - 1, static_cast<int>(std::ceil(
+        std::max({p0.x, p1.x, p2.x}))));
+    const int y0 = std::max(0, static_cast<int>(std::floor(
+        std::min({p0.y, p1.y, p2.y}))));
+    const int y1 = std::min(cell.tile - 1, static_cast<int>(std::ceil(
+        std::max({p0.y, p1.y, p2.y}))));
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            const glm::vec2 p(static_cast<float>(x) + 0.5f,
+                              static_cast<float>(y) + 0.5f);
+            const float w0 = ((p1.x - p.x) * (p2.y - p.y) -
+                              (p1.y - p.y) * (p2.x - p.x)) * invArea;
+            const float w1 = ((p2.x - p.x) * (p0.y - p.y) -
+                              (p2.y - p.y) * (p0.x - p.x)) * invArea;
+            const float w2 = 1.0f - w0 - w1;
+            if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) continue;
+            const float z = w0 * z0 + w1 * z1 + w2 * z2;
+            const size_t index = static_cast<size_t>(y) * cell.tile +
+                                 static_cast<size_t>(x);
+            writeTexel(cell, index, z, color, normal, 1.0f, false);
+        }
+    }
+}
+
+// Axis-aligned box in canonical space, rendered as its visible faces with a
+// flat face normal. Used by the statue pedestal and the bridge truss/towers.
+void drawSolidBox(RasterCell& cell, const Projector& project,
+                  const glm::vec3& center, const glm::vec3& half,
+                  const glm::vec3& color, const ViewBasis& basis) {
+    glm::vec3 corner[8];
+    glm::vec2 screen[8];
+    float depth[8];
+    for (int i = 0; i < 8; ++i) {
+        corner[i] = center + glm::vec3((i & 1) ? half.x : -half.x,
+                                       (i & 2) ? half.y : -half.y,
+                                       (i & 4) ? half.z : -half.z);
+        float px, py, pz;
+        project(corner[i], px, py, pz);
+        screen[i] = glm::vec2(px, py);
+        depth[i] = pz;
+    }
+    static const int kFaces[6][4] = {
+        {0, 2, 6, 4}, // -X
+        {1, 5, 7, 3}, // +X
+        {0, 4, 5, 1}, // -Y
+        {2, 3, 7, 6}, // +Y
+        {0, 1, 3, 2}, // -Z
+        {4, 6, 7, 5}, // +Z
+    };
+    for (const auto& face : kFaces) {
+        const glm::vec3 faceCenter =
+            0.25f * (corner[face[0]] + corner[face[1]] +
+                     corner[face[2]] + corner[face[3]]);
+        const glm::vec3 normal =
+            safeNormalize(faceCenter - center, glm::vec3(0.0f, 1.0f, 0.0f));
+        if (glm::dot(normal, basis.dir) <= 0.0f) continue;
+        const glm::vec3 shaded = color * (0.86f + 0.14f * std::abs(normal.y));
+        rasterizeSolidTriangle(cell, screen[face[0]], depth[face[0]],
+                               screen[face[1]], depth[face[1]],
+                               screen[face[2]], depth[face[2]],
+                               shaded, normal);
+        rasterizeSolidTriangle(cell, screen[face[0]], depth[face[0]],
+                               screen[face[2]], depth[face[2]],
+                               screen[face[3]], depth[face[3]],
+                               shaded, normal);
+    }
+}
+
 // Multiply the baked AO channel by the depth-based self-occlusion of the
 // canopy. Separable box average of the covered depth pixels keeps this cheap
 // and deterministic.
@@ -1089,10 +1170,11 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
                                     uint32_t seed,
                                     const glm::vec3& barkColor,
                                     const glm::vec3& foliageTint,
-                                    treebiome::Family family) {
+                                    treebiome::Family family,
+                                    const std::vector<Solid>& solids) {
     const auto segments = handler.segments();
     const auto& foliage = handler.generator.foliage;
-    if (segments.empty() && foliage.empty()) return nullptr;
+    if (segments.empty() && foliage.empty() && solids.empty()) return nullptr;
 
     glm::vec3 boundsMin(std::numeric_limits<float>::max());
     glm::vec3 boundsMax(std::numeric_limits<float>::lowest());
@@ -1109,6 +1191,24 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
         expand(c.center - glm::vec3(r));
         expand(c.center + glm::vec3(r));
     }
+    for (const Solid& solid : solids) {
+        switch (solid.shape) {
+        case Solid::Shape::Box:
+            expand(solid.center - solid.halfExtents);
+            expand(solid.center + solid.halfExtents);
+            break;
+        case Solid::Shape::Ellipsoid:
+            expand(solid.center - solid.halfExtents);
+            expand(solid.center + solid.halfExtents);
+            break;
+        case Solid::Shape::Capsule: {
+            const float r = std::max(solid.r1, solid.r2);
+            expand(glm::min(solid.a, solid.b) - glm::vec3(r));
+            expand(glm::max(solid.a, solid.b) + glm::vec3(r));
+            break;
+        }
+        }
+    }
 
     const float canonicalHeight = std::max(0.01f, boundsMax.y - boundsMin.y);
     const float canonicalWidth = std::max(
@@ -1120,7 +1220,8 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
     auto asset = std::make_shared<LayerImpostor>();
     asset->canonicalHeight = canonicalHeight;
     asset->canonicalWidth = std::max(0.01f, canonicalWidth);
-    asset->revision = static_cast<uint64_t>(seed) << 32 | handler.stats.nodes;
+    asset->revision = static_cast<uint64_t>(seed) << 32 |
+                      (handler.stats.nodes + static_cast<uint32_t>(solids.size()));
     asset->atlas.assign(static_cast<size_t>(LayerImpostor::kAtlasWidth) *
                             LayerImpostor::kAtlasHeight * 4u, 0u);
     asset->normalAtlas.assign(
@@ -1307,9 +1408,63 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
             ++segmentIndex;
         }
 
+        // Non-tree solids (pedestal, truss, towers, cables). They share the
+        // same depth/colour/normal buffers as the tree branch path, so the
+        // runtime lighting and AO are identical.
+        for (const Solid& solid : solids) {
+            const glm::vec3 color = srgbToLinear(solid.color);
+            switch (solid.shape) {
+            case Solid::Shape::Box:
+                drawSolidBox(cell, project, solid.center, solid.halfExtents,
+                             color, basis);
+                break;
+            case Solid::Shape::Ellipsoid: {
+                float cx, cy, cz;
+                project(solid.center, cx, cy, cz);
+                const glm::vec3 ex(1.0f, 0.0f, 0.0f);
+                const glm::vec3 ey(0.0f, 1.0f, 0.0f);
+                const glm::vec3 ez(0.0f, 0.0f, 1.0f);
+                const float rx =
+                    (std::abs(glm::dot(ex, basis.right)) * solid.halfExtents.x +
+                     std::abs(glm::dot(ey, basis.right)) * solid.halfExtents.y +
+                     std::abs(glm::dot(ez, basis.right)) * solid.halfExtents.z) *
+                    viewPxPerUnit;
+                const float ry =
+                    (std::abs(glm::dot(ex, basis.up)) * solid.halfExtents.x +
+                     std::abs(glm::dot(ey, basis.up)) * solid.halfExtents.y +
+                     std::abs(glm::dot(ez, basis.up)) * solid.halfExtents.z) *
+                    viewPxPerUnit;
+                const float rz =
+                    (std::abs(glm::dot(ex, basis.dir)) * solid.halfExtents.x +
+                     std::abs(glm::dot(ey, basis.dir)) * solid.halfExtents.y +
+                     std::abs(glm::dot(ez, basis.dir)) * solid.halfExtents.z) *
+                    viewPxPerUnit;
+                drawEllipsoidCap(cell, cx, cy, cz, rx, ry, rz, basis, color);
+                break;
+            }
+            case Solid::Shape::Capsule: {
+                float ax, ay, az, bx, by, bz;
+                project(solid.a, ax, ay, az);
+                project(solid.b, bx, by, bz);
+                drawBranch(cell, glm::vec2(ax, ay), glm::vec2(bx, by),
+                           az, bz, solid.r1 * viewPxPerUnit,
+                           solid.r2 * viewPxPerUnit, color, basis,
+                           viewPxPerUnit);
+                break;
+            }
+            }
+        }
+
         applyDepthAmbientOcclusion(cell);
         downsampleColor(cell, reducedColor, tile);
         downsampleShading(cell, reducedShading, shadeTile);
+        if (foliage.empty() && !solids.empty()) {
+            // Static objects have no foliage mask; clear the full-coverage
+            // fallback the tree baker writes into empty shading texels so the
+            // fragment shader never applies leaf tint/back-light to them.
+            for (size_t i = 2; i < reducedShading.size(); i += 4u)
+                reducedShading[i] = 0u;
+        }
 
         const size_t dstX = static_cast<size_t>(column) * tile;
         const size_t dstY = static_cast<size_t>(row) * tile;

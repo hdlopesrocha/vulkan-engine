@@ -67,11 +67,6 @@ void main() {
     float alpha = accum.a;
     vec3 albedo = accum.rgb / max(alpha, 1e-4);
 
-    // Soft coverage threshold with a screen-space dither. Opaque cutout: the
-    // surviving pixels still write depth like the SDF tree.
-    float coverage = smoothstep(0.26, 0.58, alpha);
-    if (coverage <= bayer4(ivec2(gl_FragCoord.xy))) discard;
-
     // Per-view shading inputs. Explicit LOD 0: the normal atlas has no mips
     // (mip averaging would cancel opposite-facing normals across view cells).
     vec4 n0 = textureLod(impostorShading, inUV0, 0.0);
@@ -87,6 +82,14 @@ void main() {
         vec3(0.0, 1.0, 0.0));
     float foliageMask = dot(vec4(n0.b, n1.b, n2.b, n3.b), inWeights);
     float ao = dot(vec4(n0.a, n1.a, n2.a, n3.a), inWeights);
+
+    // Soft coverage threshold with a screen-space dither, used for leaf
+    // canopies. Solid texels (foliageMask = 0: bark, statue concrete, bridge
+    // steel) are thin in the square fit box and their coverage falls below the
+    // canopy threshold at distance, so they get a hard alpha test instead.
+    float coverage = smoothstep(0.26, 0.58, alpha);
+    coverage = mix(step(0.00005, alpha), coverage, foliageMask);
+    if (coverage <= bayer4(ivec2(gl_FragCoord.xy))) discard;
 
     // The atlas normal is in the tree's canonical frame. Rotate it into world
     // space with the same R_y(yaw) the SDF stamp used (Transformation).

@@ -35,6 +35,25 @@ struct Spot {
     int generation = 0;   // treebiome generation index (0..2)
 };
 
+// One non-tree solid rendered into a static-object impostor atlas. The
+// statue and bridge use this path: their near representation is the stamped
+// SDF, and their far billboard is baked from the same boxes/capsules/
+// ellipsoids so the hand-off keeps the silhouette. Coordinates are canonical
+// (the object's base at y=0, centred on X/Z); the instance position/yaw places
+// the billboard in the world.
+struct Solid {
+    enum class Shape { Box, Capsule, Ellipsoid };
+
+    Shape shape = Shape::Box;
+    glm::vec3 center{0.0f};       // Box/Ellipsoid centre
+    glm::vec3 halfExtents{0.5f};  // Box half extents / Ellipsoid radii
+    glm::vec3 a{0.0f};            // Capsule start
+    glm::vec3 b{0.0f};            // Capsule end
+    float r1 = 0.0f;              // Capsule start radius
+    float r2 = 0.0f;              // Capsule end radius
+    glm::vec3 color{0.5f};        // sRGB albedo
+};
+
 // One cohesive forest patch: a cluster of spots inside a grass-biome region.
 struct ForestPatch {
     glm::vec2 center{0.0f};   // world XZ centroid
@@ -88,6 +107,7 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
                                     const glm::vec3& foliageTint =
                                         glm::vec3(1.0f),
                                     treebiome::Family family =
-                                        treebiome::Family::Cork);
+                                        treebiome::Family::Cork,
+                                    const std::vector<Solid>& solids = {});
 
 } // namespace treeimpostor

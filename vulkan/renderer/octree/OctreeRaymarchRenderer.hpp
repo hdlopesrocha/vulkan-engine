@@ -65,17 +65,14 @@ public:
     static constexpr uint32_t HIT_RECORD_ATTACHMENTS = 3;
     static constexpr VkFormat HIT_RECORD_FORMAT = VK_FORMAT_R32G32B32A32_SFLOAT;
 
-    // Hard CPU-side cap: 786432 nodes * 96 B = 72 MiB per frame slot, plus
-    // 24 MiB of derived QEF payload (96 MiB per slot, 288 MiB for the three
-    // slots, allocated only once a table is published). The nine tree layers
-    // (3 families x 3 generations) plus the procedural terrain need more than
-    // the old 524288 cap: terrain alone is ~414k nodes, the cork layers fill
-    // another ~110k, and eucalyptus/pine still need their own roots and
-    // surface nodes. The breadth-first walk stores the shallow levels whole and
-    // prunes the deepest surface children when a scene exceeds the cap; the
-    // parent's trilinear field keeps those regions continuous instead of
-    // leaving holes. Larger scenes degrade the same way.
-    static constexpr size_t NODE_CAP = 786432;
+    // Hard CPU-side cap: 2,097,152 nodes * 96 B = 192 MiB per frame slot, plus
+    // derived QEF payload. The wide Lisbon map (40 x 50 km at 125 m), its water
+    // slab and the Cristo Rei/Ponte 25 de Abril layers need ~1.8M nodes; the
+    // nine tree layers add ~220k. The breadth-first walk stores the shallow
+    // levels whole and prunes the deepest surface children when a scene exceeds
+    // the cap; the parent's trilinear field keeps those regions continuous
+    // instead of leaving holes. Larger scenes degrade the same way.
+    static constexpr size_t NODE_CAP = 2'097'152;
     // One root per visible terrain layer (Solid + Water). Generous for a
     // dynamic layer list; extra layers beyond this are ignored.
     static constexpr size_t ROOT_CAP = 256;

@@ -15,5 +15,8 @@ struct LayerImpostorInstance {
     glm::vec3 normal{0.0f, 1.0f, 0.0f};
     float yaw = 0.0f;    // radians around +Y
     float scale = 1.0f;  // uniform world scale of the canonical asset
+    // Wind-sway multiplier. Trees keep 1; static monuments/bridges set 0 so
+    // the far billboard is rigid.
+    float sway = 1.0f;
     glm::vec3 tint{1.0f};
 };

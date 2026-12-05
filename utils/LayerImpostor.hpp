@@ -121,6 +121,10 @@ struct LayerImpostor {
     std::vector<LayerImpostorInstance> instances;
     float canonicalHeight = 1.0f;
     float canonicalWidth = 1.0f;
+    // 0 = use Settings::impostorDistance. Static landmarks such as the 2.3 km
+    // bridge set their own hand-off radius so the real SDF stays visible from
+    // across the Tagus.
+    float impostorDistance = 0.0f;
     uint64_t revision = 0;
 
     static constexpr uint32_t mipWidth(uint32_t level) {
