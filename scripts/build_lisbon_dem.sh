@@ -14,8 +14,9 @@
 #   sea and missing cells are a flat -200 m seabed so LisbonLoader's water
 #   volume has depth below the y=0 surface.
 #
-# The app reads this GeoTIFF through libgdal (math/RasterHeightFunction). The
-# extent and pixel size must stay in sync with scenes/LisbonGeoreference.hpp.
+# The app normally opens the zips directly through GDAL and warps them in
+# memory; this GeoTIFF is the offline cache/fallback. The extent and pixel size
+# must stay in sync with scenes/LisbonGeoreference.hpp.
 #
 # Requirements: gdal-bin and the GDAL Python bindings (`apt install
 # python3-gdal`). The system interpreter is used because a locally installed

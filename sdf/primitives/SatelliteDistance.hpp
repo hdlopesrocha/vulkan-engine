@@ -1,6 +1,9 @@
 #pragma once
 
 #include <string>
+#include <vector>
+
+#include <glm/glm.hpp>
 
 #include "../core/HeightFieldSurface.hpp"
 #include "../core/SignedDistanceFunction.hpp"
@@ -22,6 +25,13 @@
 class SatelliteDistance : public SignedDistanceFunction, public HeightFieldSurface {
 public:
     SatelliteDistance(const std::string &imagePath, const BoundingBox &worldBounds,
+                      float minElevation, float maxElevation);
+    // Runtime GDAL mosaic of GeoTIFF sources (the EU-DEM `/vsizip/` tiles are
+    // opened one by one and warped to `targetSrs`). This is the Lisbon path;
+    // `geoOrigin` is the target-SRS coordinate of world (0, 0).
+    SatelliteDistance(const std::vector<std::string> &sourcePaths,
+                      const BoundingBox &worldBounds, glm::dvec2 geoOrigin,
+                      const std::string &targetSrs, float targetPixelSize,
                       float minElevation, float maxElevation);
     SatelliteDistance(const SatelliteDistance &) = delete;
     SatelliteDistance &operator=(const SatelliteDistance &) = delete;

@@ -12,6 +12,15 @@ SatelliteDistance::SatelliteDistance(const std::string &imagePath,
       // and let isLoaded()/distance() turn the field into an empty shape.
       heightMap_(surface_, worldBounds, std::max(surface_.minimumCellSize(), 1.0f)) {}
 
+SatelliteDistance::SatelliteDistance(
+    const std::vector<std::string> &sourcePaths, const BoundingBox &worldBounds,
+    glm::dvec2 geoOrigin, const std::string &targetSrs, float targetPixelSize,
+    float minElevation, float maxElevation)
+    : SignedDistanceFunction(worldBounds.getCenter(), Transformation()),
+      surface_(sourcePaths, worldBounds, geoOrigin, targetSrs, targetPixelSize,
+               minElevation, maxElevation),
+      heightMap_(surface_, worldBounds, std::max(surface_.minimumCellSize(), 1.0f)) {}
+
 float SatelliteDistance::distance(const glm::vec3 &p) const {
     if (!isLoaded()) return std::numeric_limits<float>::infinity();
     return heightMap_.distance(p);

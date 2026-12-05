@@ -5,12 +5,17 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <iterator>
 #include <mutex>
+#include <utility>
 
 #include <stb/stb_image.h>
 
 #ifdef HAVE_GDAL
 #include <cpl_error.h>
+#include <cpl_string.h>
+#include <gdal.h>
+#include <gdal_utils.h>
 #include <gdal_priv.h>
 #endif
 
@@ -29,6 +34,165 @@ bool isGeoTiff(const std::string &path) {
 }
 
 #ifdef HAVE_GDAL
+// Resolves a GDAL source the same way the app resolves other runtime assets:
+// direct path first, then bin/ and ../. `/vsi` paths are absolute virtual
+// paths and bypass the prefix search.
+GDALDatasetH openGdalSource(const std::string &rawPath, std::string &resolvedPath) {
+    const bool virtualOrAbsolute =
+        !rawPath.empty() &&
+        (rawPath[0] == '/' || rawPath.rfind("/vsi", 0) == 0);
+    const int prefixCount =
+        virtualOrAbsolute ? 1 : static_cast<int>(std::size(kPathPrefixes));
+    for (int i = 0; i < prefixCount; ++i) {
+        const std::string candidate =
+            virtualOrAbsolute ? rawPath
+                              : std::string(kPathPrefixes[i]) + rawPath;
+        GDALDatasetH dataset = GDALOpen(candidate.c_str(), GA_ReadOnly);
+        if (dataset != nullptr) {
+            resolvedPath = candidate;
+            return dataset;
+        }
+    }
+    return nullptr;
+}
+
+// Normalizes metres into the 16-bit field RasterHeightFunction samples.
+void normalizeMetres(const std::vector<float> &metres, float minElevation,
+                     float maxElevation, std::vector<uint16_t> &heights) {
+    heights.resize(metres.size());
+    const float span = maxElevation - minElevation;
+    for (size_t i = 0; i < metres.size(); ++i) {
+        const float elevation = std::clamp(metres[i], minElevation, maxElevation);
+        const float normalized =
+            span > 0.0f ? (elevation - minElevation) / span : 0.0f;
+        heights[i] = static_cast<uint16_t>(
+            std::clamp(normalized, 0.0f, 1.0f) * 65535.0f + 0.5f);
+    }
+}
+
+// Opens every source one by one, mosaics them through a VRT, warps the
+// mosaic to the requested projected grid and reads the result into metres.
+bool readGeoTiffSources(const std::vector<std::string> &sourcePaths,
+                        const BoundingBox &bounds, glm::dvec2 geoOrigin,
+                        const std::string &targetSrs, float targetPixelSize,
+                        std::vector<float> &values, int &width, int &height,
+                        glm::vec2 &pixelSize, std::string &error) {
+    static std::once_flag registerOnce;
+    std::call_once(registerOnce, []() { GDALAllRegister(); });
+
+    CPLPushErrorHandler(CPLQuietErrorHandler);
+
+    std::vector<std::string> opened;
+    opened.reserve(sourcePaths.size());
+    for (const std::string &source : sourcePaths) {
+        std::string resolved;
+        GDALDatasetH dataset = openGdalSource(source, resolved);
+        if (dataset == nullptr) {
+            std::cerr << "RasterHeightFunction: cannot open GDAL source '"
+                      << source << "'" << std::endl;
+            continue;
+        }
+        GDALClose(dataset);
+        opened.push_back(std::move(resolved));
+    }
+    if (opened.empty()) {
+        error = "no readable GeoTIFF tile found";
+        CPLPopErrorHandler();
+        return false;
+    }
+
+    std::vector<const char *> names;
+    names.reserve(opened.size());
+    for (const std::string &path : opened) names.push_back(path.c_str());
+
+    char **vrtArgv = nullptr;
+    vrtArgv = CSLAddString(vrtArgv, "-resolution");
+    vrtArgv = CSLAddString(vrtArgv, "highest");
+    GDALBuildVRTOptions *vrtOptions = GDALBuildVRTOptionsNew(vrtArgv, nullptr);
+    CSLDestroy(vrtArgv);
+    GDALDatasetH mosaic = GDALBuildVRT(
+        "", static_cast<int>(names.size()), nullptr, names.data(), vrtOptions,
+        nullptr);
+    GDALBuildVRTOptionsFree(vrtOptions);
+    if (mosaic == nullptr) {
+        error = "GDAL could not build the EU-DEM VRT mosaic: " +
+                std::string(CPLGetLastErrorMsg());
+        CPLPopErrorHandler();
+        return false;
+    }
+
+    const glm::vec3 min = bounds.getMin();
+    const glm::vec3 max = bounds.getMax();
+    const double minEasting = geoOrigin.x + static_cast<double>(min.x);
+    const double maxEasting = geoOrigin.x + static_cast<double>(max.x);
+    const double maxNorthing = geoOrigin.y - static_cast<double>(min.z);
+    const double minNorthing = geoOrigin.y - static_cast<double>(max.z);
+
+    char **warpArgv = nullptr;
+    const auto addArg = [&warpArgv](const std::string &value) {
+        warpArgv = CSLAddString(warpArgv, value.c_str());
+    };
+    addArg("-of");
+    addArg("MEM");
+    addArg("-t_srs");
+    addArg(targetSrs);
+    addArg("-te");
+    addArg(std::to_string(minEasting));
+    addArg(std::to_string(minNorthing));
+    addArg(std::to_string(maxEasting));
+    addArg(std::to_string(maxNorthing));
+    addArg("-tr");
+    addArg(std::to_string(targetPixelSize));
+    addArg(std::to_string(targetPixelSize));
+    addArg("-r");
+    addArg("bilinear");
+    addArg("-ot");
+    addArg("Float32");
+    addArg("-dstnodata");
+    addArg("-200");
+
+    GDALWarpAppOptions *warpOptions = GDALWarpAppOptionsNew(warpArgv, nullptr);
+    CSLDestroy(warpArgv);
+    int usageError = 0;
+    GDALDatasetH warped = GDALWarp("", nullptr, 1, &mosaic, warpOptions,
+                                   &usageError);
+    GDALWarpAppOptionsFree(warpOptions);
+    GDALClose(mosaic);
+    if (warped == nullptr || usageError) {
+        if (warped != nullptr) GDALClose(warped);
+        error = "GDAL could not warp the EU-DEM mosaic: " +
+                std::string(CPLGetLastErrorMsg());
+        CPLPopErrorHandler();
+        return false;
+    }
+
+    width = GDALGetRasterXSize(warped);
+    height = GDALGetRasterYSize(warped);
+    GDALRasterBandH band = GDALGetRasterBand(warped, 1);
+    if (width <= 0 || height <= 0 || band == nullptr) {
+        GDALClose(warped);
+        error = "GDAL warp produced an empty raster";
+        CPLPopErrorHandler();
+        return false;
+    }
+
+    values.assign(static_cast<size_t>(width) * static_cast<size_t>(height), 0.0f);
+    const CPLErr readError =
+        GDALRasterIO(band, GF_Read, 0, 0, width, height, values.data(), width,
+                     height, GDT_Float32, 0, 0);
+    GDALClose(warped);
+    CPLPopErrorHandler();
+    if (readError != CE_None) {
+        error = "GDAL band read failed";
+        return false;
+    }
+
+    pixelSize = glm::vec2(targetPixelSize, targetPixelSize);
+    std::cout << "RasterHeightFunction: opened " << opened.size()
+              << " GeoTIFF source(s) with GDAL (/vsizip tiles)" << std::endl;
+    return true;
+}
+
 // Reads one Float32 band in metres. `flow` is the raster's geotransform-derived
 // pixel size. GDAL is the source of truth for the wide Lisbon DEM; the image is
 // already on the target UTM grid, so no runtime reprojection is needed.
@@ -116,16 +280,7 @@ RasterHeightFunction::RasterHeightFunction(const std::string &imagePath,
                              gdalPixel, gdalError)) {
                 continue;
             }
-            heights_.resize(metres.size());
-            const float span = maxElevation_ - minElevation_;
-            for (size_t i = 0; i < metres.size(); ++i) {
-                const float elevation =
-                    std::clamp(metres[i], minElevation_, maxElevation_);
-                const float normalized = span > 0.0f
-                    ? (elevation - minElevation_) / span : 0.0f;
-                heights_[i] = static_cast<uint16_t>(
-                    std::clamp(normalized, 0.0f, 1.0f) * 65535.0f + 0.5f);
-            }
+            normalizeMetres(metres, minElevation_, maxElevation_, heights_);
             if (gdalPixel.x > 0.0f && gdalPixel.y > 0.0f) {
                 pixelSize_ = gdalPixel;
             }
@@ -174,6 +329,59 @@ RasterHeightFunction::RasterHeightFunction(const std::string &imagePath,
               << minElevation_ << ".." << maxElevation_ << " m"
               << (usedGdal ? ", GDAL GeoTIFF" : ", stb image") << ")"
               << std::endl;
+}
+
+RasterHeightFunction::RasterHeightFunction(
+    const std::vector<std::string> &sourcePaths, const BoundingBox &worldBounds,
+    glm::dvec2 geoOrigin, const std::string &targetSrs, float targetPixelSize,
+    float minElevation, float maxElevation)
+    : bounds_(worldBounds), minElevation_(minElevation),
+      maxElevation_(maxElevation) {
+    if (maxElevation_ < minElevation_) std::swap(maxElevation_, minElevation_);
+
+    const glm::vec3 length = bounds_.getLength();
+    if (length.x <= 0.0f || length.z <= 0.0f) {
+        error_ = "world bounds must have a non-zero X/Z extent";
+        std::cerr << "RasterHeightFunction: " << error_ << std::endl;
+        return;
+    }
+    if (sourcePaths.empty()) {
+        error_ = "no GeoTIFF sources provided";
+        std::cerr << "RasterHeightFunction: " << error_ << std::endl;
+        return;
+    }
+    if (targetPixelSize <= 0.0f) {
+        error_ = "target pixel size must be positive";
+        std::cerr << "RasterHeightFunction: " << error_ << std::endl;
+        return;
+    }
+
+#ifdef HAVE_GDAL
+    std::vector<float> metres;
+    std::string gdalError;
+    glm::vec2 gdalPixel{0.0f};
+    if (readGeoTiffSources(sourcePaths, worldBounds, geoOrigin, targetSrs,
+                           targetPixelSize, metres, imageWidth_, imageHeight_,
+                           gdalPixel, gdalError)) {
+        // The script treats sea/nodata as a flat -200 m seabed; mirror that
+        // here so the runtime path and the committed GeoTIFF agree.
+        for (float &value : metres) {
+            if (!std::isfinite(value) || value <= 0.0f) value = -200.0f;
+        }
+        normalizeMetres(metres, minElevation_, maxElevation_, heights_);
+        pixelSize_ = gdalPixel;
+        std::cout << "RasterHeightFunction: loaded " << sourcePaths.size()
+                  << " EU-DEM source(s) through GDAL (runtime VRT + warp, "
+                  << imageWidth_ << "x" << imageHeight_ << ", "
+                  << pixelSize_.x << "x" << pixelSize_.y << " m/pixel, "
+                  << targetSrs << ")" << std::endl;
+        return;
+    }
+    error_ = gdalError;
+#else
+    error_ = "built without GDAL; cannot read EU-DEM tile archives";
+#endif
+    std::cerr << "RasterHeightFunction: " << error_ << std::endl;
 }
 
 float RasterHeightFunction::getHeightAt(float x, float z) const {

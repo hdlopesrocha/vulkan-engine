@@ -34,6 +34,17 @@ public:
     RasterHeightFunction(const std::string &imagePath, const BoundingBox &worldBounds,
                          float minElevation, float maxElevation);
 
+    // Runtime GDAL mosaic: opens every source (a GeoTIFF, a `/vsizip/` EU-DEM
+    // tile, ...) one by one, builds a VRT, warps it to `targetSrs` and reads
+    // the target grid into memory. `geoOrigin` is the target-SRS coordinate of
+    // world (0, 0), so the world bounds map onto the requested projected crop.
+    // This is the Lisbon path: the EU-DEM zips are the primary source and the
+    // prebuilt GeoTIFF is only a fallback.
+    RasterHeightFunction(const std::vector<std::string> &sourcePaths,
+                         const BoundingBox &worldBounds, glm::dvec2 geoOrigin,
+                         const std::string &targetSrs, float targetPixelSize,
+                         float minElevation, float maxElevation);
+
     float getHeightAt(float x, float z) const override;
 
     bool isLoaded() const { return imageWidth_ > 0 && imageHeight_ > 0; }

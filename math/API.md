@@ -58,6 +58,7 @@ Finite `BoundingBox` plus a referenced `HeightFunction`; inherits `BoundingBox`.
 ### `RasterHeightFunction` (`RasterHeightFunction.hpp`)
 Image-backed `HeightFunction`; inherits `HeightFunction`.
 - `RasterHeightFunction(const std::string &imagePath, const BoundingBox &worldBounds, float minElevation, float maxElevation)` — loads a GeoTIFF through GDAL when `HAVE_GDAL` is set (Float32/Float64 metres or UInt16 normalized), else decodes a 16-bit single-channel PNG with `stb_image` (tries `path`, `bin/<path>`, `../<path>`), and maps the raster onto `minElevation..maxElevation` metres over `worldBounds`; a failure is reported through `isLoaded()`/`error()` instead of throwing.
+- `RasterHeightFunction(const std::vector<std::string> &sourcePaths, const BoundingBox &worldBounds, glm::dvec2 geoOrigin, const std::string &targetSrs, float targetPixelSize, float minElevation, float maxElevation)` — runtime GDAL mosaic: opens every source one by one (including `/vsizip/` EU-DEM zips), builds a VRT, warps to `targetSrs` at `targetPixelSize`, treats sea/nodata as −200 m and samples the resulting in-memory grid; `geoOrigin` is the target-SRS coordinate of world (0, 0).
 - `float getHeightAt(float x, float z) const override` — bilinear sample in world metres; row 0 is the box's minimum-Z (north) edge and the border clamps.
 - `bool isLoaded() const`, `const std::string &error() const` — decode status and diagnostic.
 - `int imageWidth() const`, `int imageHeight() const`, `glm::vec2 pixelSize() const` — decoded raster dimensions and metres-per-pixel on each axis.

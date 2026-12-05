@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -108,15 +109,22 @@ public:
             glm::vec3(-lisbon::kExtentX, lisbon::kMinY, -lisbon::kExtentZ),
             glm::vec3(lisbon::kExtentX, lisbon::kMaxY, lisbon::kExtentZ));
 
+        // The EU-DEM zips are the primary source. `RasterHeightFunction` opens
+        // them one by one through GDAL's /vsizip/ VFS, mosaics them and warps
+        // the result to the scene's UTM 29N grid in memory. The committed
+        // GeoTIFF stays a fallback for builds/runs without the zips.
+        const std::vector<std::string> heightSources = heightmapSources();
         std::cout << "\tLisbon.loadScene: GDAL heightmap "
-                  << lisbon::kHeightmapPath << " (" << lisbon::kImageWidth
-                  << "x" << lisbon::kImageHeight << ", " << lisbon::kPixelSize
-                  << " m/pixel, " << 2.0f * lisbon::kExtentX << " x "
-                  << 2.0f * lisbon::kExtentZ << " m)" << std::endl;
+                  << heightSources.size() << " source(s) ("
+                  << 2.0f * lisbon::kExtentX << " x "
+                  << 2.0f * lisbon::kExtentZ << " m, "
+                  << lisbon::kPixelSize << " m/pixel)" << std::endl;
 
-        SatelliteDistance satellite(lisbon::kHeightmapPath, mapBox,
-                                    lisbon::kMinElevation,
-                                    lisbon::kMaxElevation);
+        SatelliteDistance satellite(
+            heightSources, mapBox,
+            glm::dvec2(lisbon::kCenterEasting, lisbon::kCenterNorthing),
+            "EPSG:32629", lisbon::kPixelSize, lisbon::kMinElevation,
+            lisbon::kMaxElevation);
         if (!satellite.isLoaded()) {
             std::cerr << "LisbonLoader: " << satellite.error()
                       << " (run scripts/build_lisbon_dem.sh; run from bin/ or "
@@ -274,6 +282,40 @@ public:
     }
 
 private:
+    // Finds the staged EU-DEM zips and turns each into a GDAL /vsizip/ path.
+    // Falls back to the prebuilt GeoTIFF when the zips are unavailable.
+    static std::vector<std::string> heightmapSources() {
+        constexpr const char *kDirectories[] = {
+            "heightmaps", "bin/heightmaps", "../heightmaps"};
+        namespace fs = std::filesystem;
+        for (const char *directory : kDirectories) {
+            std::error_code error;
+            if (!fs::is_directory(directory, error)) continue;
+            std::vector<std::string> tiles;
+            for (const fs::directory_entry &entry :
+                 fs::directory_iterator(directory, error)) {
+                if (error) break;
+                if (!entry.is_regular_file(error)) continue;
+                const std::string name = entry.path().filename().string();
+                if (name.size() < 2 || name.front() != 'N' ||
+                    entry.path().extension() != ".zip") {
+                    continue;
+                }
+                const std::string stem = entry.path().stem().string();
+                const std::string absolute =
+                    fs::absolute(entry.path(), error).lexically_normal().string();
+                if (error) continue;
+                tiles.push_back("/vsizip/" + absolute + "/" + stem + "/" +
+                                stem + ".tif");
+            }
+            if (!tiles.empty()) {
+                std::sort(tiles.begin(), tiles.end());
+                return tiles;
+            }
+        }
+        return {lisbon::kHeightmapPath};
+    }
+
     void stampLandmarks(
         std::vector<Octree *> &octrees,
         std::vector<Octree::OctreeNodeDataHandler> &updateHandlers,

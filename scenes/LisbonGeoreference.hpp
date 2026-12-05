@@ -4,11 +4,13 @@
 
 // Georeference for the wide Lisbon scene.
 //
-// The runtime DEM (heightmaps/lisbon/lisbon_wide.tif) is a UTM zone 29N
-// (EPSG:32629) Float32 GeoTIFF. The scene keeps the engine convention +X east,
-// +Z south and Y up; its origin is the UTM point below. Landmarks are placed
-// from their real UTM coordinates, so moving the map crop only requires
-// updating these constants together with scripts/build_lisbon_dem.sh.
+// The runtime DEM is the mosaic of the 16 EU-DEM zips (ETRS89-LAEA, 25 m),
+// opened one by one through GDAL and warped to UTM zone 29N (EPSG:32629) at
+// 125 m. heightmaps/lisbon/lisbon_wide.tif is the offline fallback/cache. The
+// scene keeps the engine convention +X east, +Z south and Y up; its origin is
+// the UTM point below. Landmarks are placed from their real UTM coordinates,
+// so moving the map crop only requires updating these constants together with
+// scripts/build_lisbon_dem.sh.
 namespace lisbon {
 
 // Map crop (must match scripts/build_lisbon_dem.sh).

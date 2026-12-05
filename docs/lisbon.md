@@ -25,13 +25,12 @@ python3 scripts/agent_client.py cmd '{"cmd":"scene.generate","type":"lisbon"}'
 ## Data pipeline
 
 ```text
-heightmaps/N*.zip (EU-DEM v1.1, 50 km x 50 km, 25 m, ETRS89-LAEA)
-        │  GDAL /vsizip/ mosaic + gdalwarp
+heightmaps/N*.zip (16 EU-DEM v1.1 tiles, 50 km x 50 km, 25 m, ETRS89-LAEA)
+        │  runtime libgdal: GDALOpen each tile through /vsizip/,
+        │  GDALBuildVRT mosaic, GDALWarp to UTM 29N at 125 m
         ▼
-heightmaps/lisbon/lisbon_wide.tif
-   Float32 metres, EPSG:32629, 125 m pixels, 320 x 400 (40 x 50 km)
+in-memory 320 x 400 Float32 grid (40 x 50 km)
         │  sea/nodata <= 0 m -> flat -200 m seabed
-        │  libgdal (GDALOpen / RasterIO)
         ▼
 math/RasterHeightFunction → sdf/primitives/SatelliteDistance
         │  intersect with the 40 x 50 km map box
@@ -42,6 +41,9 @@ octree SDF terrain (LandBrush, TriplanarMappingPainter)
         ▼
 octree water layer (Tagus + Atlantic, y = 0 surface)
 
+heightmaps/lisbon/lisbon_wide.tif is optional: scripts/build_lisbon_dem.sh
+generates the same grid as an offline cache/fallback.
+
 OpenStreetMap Overpass (motorway/trunk/primary + links)
         │  scripts/fetch_lisbon_roads.py (bbox + UTM crop)
         ▼
@@ -50,10 +52,11 @@ roads/lisbon_highways.geojson   (ODbL, staged to bin/roads/)
 
 The raster extent, vertical range, landmark coordinates and regeneration
 command are documented in [`heightmaps/README.md`](../heightmaps/README.md);
-the shared constants live in `scenes/LisbonGeoreference.hpp`. The build script
-uses libgdal for the mosaic/warp and the Python GDAL bindings for the seabed
-rewrite; the app itself links libgdal when `pkg-config --exists gdal` and reads
-the GeoTIFF through `RasterHeightFunction`.
+the shared constants live in `scenes/LisbonGeoreference.hpp`. The app links
+libgdal when `pkg-config --exists gdal`, opens the 16 staged zips one by one,
+builds a VRT mosaic and warps it to the scene grid at startup. The committed
+GeoTIFF is only a fallback when the zips are unavailable; the offline script
+uses the same zips and the Python GDAL bindings for the seabed rewrite.
 
 ## Units, extent and tile size
 
@@ -217,11 +220,11 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 | `scripts/fetch_lisbon_roads.py` | Reproducible Overpass download and crop pipeline. |
 | `sdf/primitives/SatelliteDistance.*` | Raster-backed heightfield SDF (`SignedDistanceFunction` + `HeightFieldSurface`). |
 | `sdf/primitives/CrenellatedWallDistanceFunction.*` | Crenellated curtain-wall primitive used by the castle. |
-| `math/RasterHeightFunction.*` | GDAL GeoTIFF/PNG decode, world mapping, bilinear sampling and pixel footprint. |
-| `heightmaps/lisbon/lisbon_wide.tif` | The 40 x 50 km Float32 GeoTIFF read at runtime. |
-| `heightmaps/N*.zip` | Source EU-DEM tiles (25 m, LAEA) used by the build script. |
+| `math/RasterHeightFunction.*` | GDAL `/vsizip/` tile mosaic + warp, GeoTIFF/PNG decode, world mapping, bilinear sampling and pixel footprint. |
+| `heightmaps/lisbon/lisbon_wide.tif` | Optional cached/fallback 40 x 50 km Float32 GeoTIFF; the runtime default is the zip mosaic. |
+| `heightmaps/N*.zip` | Primary runtime EU-DEM source tiles (25 m, LAEA), opened one by one through GDAL `/vsizip/`. |
 | `heightmaps/README.md` | Provenance, licence, encoding and regeneration. |
-| `scripts/build_lisbon_dem.sh` | GDAL zip-mosaic/warp/seabed pipeline. |
+| `scripts/build_lisbon_dem.sh` | Offline GDAL zip-mosaic/warp/seabed pipeline for the cached GeoTIFF. |
 
 See also [models/README.md](../models/README.md),
 [utils/README.md](../utils/README.md),

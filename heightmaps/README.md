@@ -8,20 +8,21 @@ while a raster here is decoded once and sampled as a world-space height field.
 The Makefile copies the whole `heightmaps/` tree to `bin/heightmaps/` on every
 build, so runtime paths are relative to `bin/` and the staged
 `bin/scripts/build_lisbon_dem.sh` can regenerate the GeoTIFF from the zips.
-The generated `lisbon/lisbon_wide.tif` and the 16 EU-DEM source zips are
-committed: the GeoTIFF is what the app loads at runtime, while the zips are the
-reproducible input for the GDAL pipeline.
+The 16 EU-DEM source zips are the **primary runtime source**: the app opens
+them one by one through GDAL's `/vsizip/` VFS, mosaics them and warps the
+mosaic to the scene grid in memory. `lisbon/lisbon_wide.tif` is a committed
+offline cache/fallback produced from the same zips.
 
 ## Layout
 
 ```text
 heightmaps/
-├── N*.zip                         EU-DEM v1.1 source tiles, 25 m, LAEA
+├── N*.zip                         primary EU-DEM v1.1 runtime tiles, 25 m, LAEA
 └── lisbon/
-    └── lisbon_wide.tif            320 x 400 Float32, UTM 29N, 125 m
+    └── lisbon_wide.tif            optional cached/fallback grid, 320 x 400, UTM 29N, 125 m
 ```
 
-## Lisbon (`lisbon/lisbon_wide.tif`)
+## Lisbon (runtime zips + cached GeoTIFF)
 
 | Property | Value |
 |---|---|
@@ -59,16 +60,19 @@ sudo apt install gdal-bin python3-gdal
 ./scripts/build_lisbon_dem.sh
 ```
 
-The script mosaics every `heightmaps/N*.zip` through `/vsizip/`, warps to UTM
-29N at 125 m, rewrites sea/nodata cells to −200 m, and writes
-`heightmaps/lisbon/lisbon_wide.tif`. The extent/pixel size must match
-`scenes/LisbonGeoreference.hpp`; the UTM coordinates of Cristo Rei and the
-bridge towers are in the same header.
+The engine performs the same operation at startup: `RasterHeightFunction` opens
+each zip with GDAL `/vsizip/`, builds a VRT and warps it to UTM 29N at 125 m.
+The script performs that pipeline offline, rewrites sea/nodata cells to −200 m
+and writes `heightmaps/lisbon/lisbon_wide.tif` as a cache/fallback. The
+extent/pixel size must match `scenes/LisbonGeoreference.hpp`; the UTM
+coordinates of Cristo Rei and the bridge towers are in the same header.
 
 ## Runtime use
 
-- `math/RasterHeightFunction` opens a GeoTIFF with GDAL (Float32/Float64 metres
-  or UInt16 normalized) and falls back to `stb_image` for PNG assets.
+- `math/RasterHeightFunction` opens the EU-DEM zips one by one with GDAL
+  `/vsizip/`, builds a VRT mosaic, warps it to the scene's UTM grid and reads
+  the result. It can also open a single GeoTIFF (Float32/Float64 metres or
+  UInt16 normalized) or fall back to `stb_image` for PNG assets.
 - `sdf/primitives/SatelliteDistance` wraps that height function in the octree
   SDF (`HeightMap` + `HeightFieldSurface`); the field is infinite, so the scene
   clips it with the map box.
@@ -78,8 +82,9 @@ bridge towers are in the same header.
 ## Notes
 
 - Keep the committed source zips: they are the reproducible input for the build script.
-- A missing or unreadable GeoTIFF leaves `RasterHeightFunction` with
-  `isLoaded() == false` and a descriptive `error()`; the Lisbon loader logs it
-  and leaves the scene layers empty.
+- The Lisbon loader prefers `heightmaps/N*.zip`; if no zip is readable it
+  falls back to `lisbon/lisbon_wide.tif`. A missing or unreadable source leaves
+  `RasterHeightFunction` with `isLoaded() == false` and a descriptive `error()`;
+  the loader logs it and leaves the scene layers empty.
 - Do not place these files under `textures/`: the material scanner expects the
   five-map pack layout there, and terrain rasters are decoded by their own path.
