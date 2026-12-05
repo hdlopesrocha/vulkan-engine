@@ -42,8 +42,10 @@ owns the layer root, placement, tile size and the `LayerImpostor` bake.
 `utils/TreeImpostor`.
 
 Allowed dependencies: `math/`, `space/`, `sdf/`, `painters/`,
-`utils/TreeImpostorSolid.hpp` and the material constants. Models must not include
-`Scene`, scene loaders, renderers, widgets or `MyApp`.
+`utils/TreeImpostorSolid.hpp` and the material constants. The Lisbon road
+reader may additionally include `scenes/LisbonGeoreference.hpp` for the shared
+UTM/scene projection; that is a constants header, not a loader. Models must not
+include `Scene`, scene loaders, renderers, widgets or `MyApp`.
 
 `infrastructure/LisbonRoads` is the one non-composition source here: it parses
 the OSM GeoJSON extract and stamps its cut/fill/paint passes into the caller's
