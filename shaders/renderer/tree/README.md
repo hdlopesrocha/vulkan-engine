@@ -8,7 +8,7 @@ Draws far-distance tree billboards from a CPU-baked albedo + shading atlas and w
 
 | File | Stage | Purpose |
 |------|-------|---------|
-| `TreeImpostor.vert` | Vertex | Places a ground-anchored quad per instance, blends the two nearest yaw columns and pitch rows, passes the instance yaw, sways upper vertices with the renderer's wind constant, and culls instances closer than the impostor distance or beyond 20 km. |
+| `TreeImpostor.vert` | Vertex | Places a ground-anchored quad per instance, blends the two nearest yaw columns and pitch rows, passes the instance yaw, sways upper vertices with the renderer's wind constant, and culls instances closer than the per-asset near-cull distance (`params.x`) or beyond 20 km. |
 | `TreeImpostor.frag` | Fragment | Samples four premultiplied albedo cells, dithers the leaf cut-out coverage, then re-lights the pixel from the packed tree-space normal/leaf-mask/AO atlas with the live sun, ambient, back-light and specular of the near leaf cards. |
 
 ## Notes
@@ -18,5 +18,5 @@ Draws far-distance tree billboards from a CPU-baked albedo + shading atlas and w
 - The shading atlas (set 1 binding 1) shares the same cell layout at half resolution: RG = octahedral tree-space normal, B = foliage mask, A = baked AO. It is sampled with explicit LOD 0 (no mips) because averaging normals across view cells would cancel opposite-facing leaves into noise. The normal is rotated by the instance yaw and flipped into the viewer hemisphere.
 - Lighting mirrors `Foliage.frag` for leaves (`N·L`, back-lit transmission, hemisphere ambient with AO, Blinn-Phong) and uses the solid-surface ambient factor for trunks, selected by the captured foliage mask. The seasonal `applyFoliageTint()` is applied to leaf pixels only, so bark keeps its authored colour.
 - The pipeline is opaque with depth write enabled. The solid pass is single-sampled, so the fragment stage uses an ordered-dither coverage threshold as the alpha-to-coverage approximation instead of blending.
-- Scene parameters come from [`UniformObject.glsl`](../../ubo/UniformObject.glsl) and the two atlases from set 1 bindings 0/1. The push constant is 48 bytes: `params` (distance/columns/rows/tile), `rowPitch` (four row elevations) and `wind` (XZ direction, strength, elapsed time).
-- CPU owner: [`TreeImpostorRenderer`](../../../vulkan/renderer/tree/TreeImpostorRenderer.hpp), one instanced draw per asset; trees closer than the hand-off distance are switched back to SDF geometry by `MyApp`.
+- Scene parameters come from [`UniformObject.glsl`](../../ubo/UniformObject.glsl) and the two atlases from set 1 bindings 0/1. The push constant is 48 bytes: `params` (near-cull distance/columns/rows/tile), `rowPitch` (four row elevations) and `wind` (XZ direction, strength, elapsed time). The renderer refreshes `params.x` per asset, so a full-impostor layer can disable the near cull with a near-zero value.
+- CPU owner: [`TreeImpostorRenderer`](../../../vulkan/renderer/tree/TreeImpostorRenderer.hpp), one instanced draw per asset. In the normal hand-off, trees closer than the hand-off distance are switched back to SDF geometry by `MyApp`; with the layer's Render gate off the real root stays hidden and the billboard covers every distance.

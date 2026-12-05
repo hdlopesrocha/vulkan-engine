@@ -20,9 +20,11 @@
 // premultiplied albedo atlas with its full mip chain and a half-resolution
 // shading atlas (tree-space normal, leaf mask, AO). The draw is a single
 // instanced quad draw per asset, so a far biome with hundreds of trees costs
-// one draw and two sampled textures. The vertex shader culls every instance
-// closer than the shared impostor distance: inside that range the layer's real
-// SDF geometry is revealed by MyApp.
+// one draw and two sampled textures. The vertex shader normally culls every
+// instance closer than the asset's hand-off distance: inside that range the
+// layer's real SDF geometry is revealed by MyApp. A full-impostor asset
+// (Render off, Impostor on) is pushed with a near-zero cull distance instead,
+// so billboards cover the near range too.
 class TreeImpostorRenderer : public Renderer {
 public:
     using LayerNameResolver = std::function<std::string(Layer::Id)>;
@@ -33,11 +35,14 @@ public:
     void cleanup(VulkanApp* app) override;
 
     // Publish (or replace) one layer's CPU impostor. Passing a null asset or
-    // an invalid atlas clears the layer. Safe to call from the main thread
-    // outside frame recording.
+    // an invalid atlas clears the layer. `impostorEnabled` gates the draw;
+    // `renderEnabled` is the layer's Render gate and selects the distance mode:
+    // with Render off the real SDF root is hidden and this asset becomes a
+    // full impostor (no near cull), so billboards cover every distance.
+    // Safe to call from the main thread outside frame recording.
     void setLayerImpostor(VulkanApp* app, Layer::Id layer,
                           std::shared_ptr<const LayerImpostor> impostor,
-                          bool enabled);
+                          bool impostorEnabled, bool renderEnabled);
     void clearLayerImpostor(VulkanApp* app, Layer::Id layer);
     // Drops every uploaded asset while keeping the pipeline alive. Call after
     // deviceWaitIdle() when the scene content is about to be replaced.
@@ -96,6 +101,9 @@ private:
         VkDescriptorPool descPool = VK_NULL_HANDLE;
         VkDescriptorSet descSet = VK_NULL_HANDLE;
         bool enabled = true;
+        // Render gate off + Impostor on: the billboard owns every distance,
+        // including the near range where the SDF root is normally revealed.
+        bool fullImpostor = false;
     };
 
     // Matches TreeImpostor.vert (48-byte instance stride).

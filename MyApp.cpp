@@ -37,7 +37,7 @@
 #include "vulkan/ubo/UniformObject.hpp"
 #include "vulkan/ubo/SkyUniform.hpp"
 #include "vulkan/core/VulkanApp.hpp"
-#include "vulkan/includes/debug/DebugModes.hpp"
+#include "vulkan/includes/debug/DebugMode.hpp"
 #include "vulkan/streaming/PublishTarget.hpp"
 #include "vulkan/renderer/SceneRenderer.hpp"
 #include "vulkan/renderer/SceneDescriptorLayout.hpp"
@@ -66,7 +66,8 @@
 #include "widgets/RenderTargetsWidget.hpp"
 #include "widgets/ImpostorWidget.hpp"
 #include "widgets/FoliageWidget.hpp"
-#include "foliage/FoliageSystem.hpp"
+#include "models/tree/TreeParameters.hpp"
+#include "models/tree/foliage/FoliageSystem.hpp"
 #include "vulkan/renderer/foliage/FoliageRenderer.hpp"
 #include "services/ImpostorService.hpp"
 #include "widgets/TextureMixerWidget.hpp"
@@ -82,6 +83,7 @@
 #include "widgets/RaymarchWidget.hpp"
 #include "widgets/GrassWidget.hpp"
 #include "widgets/StatsOverlay.hpp"
+#include "widgets/StatsOverlayData.hpp"
 #include "widgets/TestSceneWidget.hpp"
 #include "widgets/TreeWidget.hpp"
 #include "utils/TreeShapeCatalog.hpp"
@@ -103,14 +105,20 @@
 #include "app/GpuProfiler.hpp"
 #include "app/ImGuiTheme.hpp"
 #include "scenes/SceneDebugOverlayController.hpp"
+#include "scenes/LoadContext.hpp"
+#include "scenes/LoadOptions.hpp"
+#include "scenes/MusicAudioFrame.hpp"
+#include "scenes/SceneHost.hpp"
 #include "scenes/SceneManager.hpp"
+#include "scenes/SceneType.hpp"
+#include "scenes/SceneTypeRegistry.hpp"
 #include "scenes/SceneWindowLayout.hpp"
 #include "scenes/SceneMaterialController.hpp"
 #include "scenes/GlobalTrees.hpp"
 #include "vulkan/renderer/sceneview/SceneViewRenderer.hpp"
 #include "scenes/MainSceneLoader.hpp"
 #include "scenes/LisbonLoader.hpp"
-#include "utils/TreeBiomeCatalog.hpp"
+#include "utils/TreeBiomeFamily.hpp"
 #include "scenes/TestSceneLoader.hpp"
 #include "scenes/MusicSceneLoader.hpp"
 #include "scenes/PatternTestLoader.hpp"
@@ -124,6 +132,7 @@
 #include "types/WaterSettings.hpp"
 #include "utils/GraphicsSettingsCommand.hpp"
 #include "math/WindFieldCpu.hpp"
+#include "math/FbmParams.hpp"
 #include "widgets/WidgetManager.hpp"
 #include "widgets/RadialMenu.hpp"
 #include "math/Camera.hpp"
@@ -543,7 +552,7 @@ public:
     std::shared_ptr<ImpostorWidget> impostorWidget;
     std::shared_ptr<FoliageWidget> foliageWidget;
     std::shared_ptr<TextureMixerWidget> textureMixerWidget;
-    std::shared_ptr<TextureViewer> textureViewer;
+    std::shared_ptr<TextureViewerWidget> textureViewer;
     std::shared_ptr<CameraWidget> cameraWidget;
     ControllerManager controllerManager;
     std::shared_ptr<ControllerParametersWidget> controllerParametersWidget;
@@ -2076,7 +2085,7 @@ public:
     }
 
     void createTextureViewerPanel() {
-        textureViewer = std::make_shared<TextureViewer>();
+        textureViewer = std::make_shared<TextureViewerWidget>();
         textureViewer->init(&textureArrayManager, &materials);
         textureViewer->setImageCount(static_cast<uint32_t>(textureTriples_.size()));
         textureViewer->setVideoSlotNamesProvider([this]() {
@@ -3941,11 +3950,14 @@ public:
                             profiler_.markBottom(solidCmd, frameIdx, 1);
                         }
 
-                        // Far tree billboards: opaque cutout quads in the same
-                        // color+depth scope. The vertex shader culls instances
-                        // inside the impostor distance, where the SDF tree root
-                        // is unhidden by updateTreeRealLayer() (same frame,
-                        // visibility bit only - no table rebuild).
+                        // Tree impostor billboards: opaque cutout quads in the
+                        // same color+depth scope. The vertex shader culls
+                        // instances inside the per-asset hand-off distance,
+                        // where the SDF tree root is unhidden by
+                        // updateTreeRealLayer() (same frame, visibility bit
+                        // only - no table rebuild). A full-impostor layer
+                        // (Render off, Impostor on) is pushed with a near-zero
+                        // cull distance, so it covers the near range too.
                         if (this->sceneRenderer->treeImpostorRenderer) {
                             profiler_.markTop(solidCmd, frameIdx, 30);
                             this->sceneRenderer->treeImpostorRenderer->draw(
@@ -5847,15 +5859,21 @@ void MyApp::refreshTreeImpostorAssets() {
         Layer* layer = scene.layerAt(i);
         if (!layer) continue;
         live.push_back(layer->id());
-        bool enabled = layer->impostorEnabled();
+        // Render and Impostor are independent gates. A family disabled in the
+        // settings draws neither representation.
+        bool renderEnabled = layer->enabled();
+        bool impostorEnabled = layer->impostorEnabled();
         if (isTreeLayer(layer->id())) {
             const auto family = static_cast<treebiome::Family>(
                 treeFamilyOfLayer(layer->id()));
-            enabled = enabled && treeFamilyEnabled(family);
+            if (!treeFamilyEnabled(family)) {
+                renderEnabled = false;
+                impostorEnabled = false;
+            }
         }
         std::shared_ptr<const LayerImpostor> asset = layer->impostor();
         sceneRenderer->treeImpostorRenderer->setLayerImpostor(
-            this, layer->id(), std::move(asset), enabled);
+            this, layer->id(), std::move(asset), impostorEnabled, renderEnabled);
     }
     sceneRenderer->treeImpostorRenderer->retainLayers(this, live);
 }
@@ -5894,12 +5912,22 @@ void MyApp::updateTreeRealLayer() {
                           ? asset->impostorDistance
                           : settings.impostorDistance);
 
-            // A settings-disabled family keeps its baked asset uploaded but
-            // draws neither representation: hide the real raymarch root here
-            // and let refreshTreeImpostorAssets() disable the billboards.
-            if (isTreeLayer(layer->id()) &&
-                !treeFamilyEnabled(static_cast<treebiome::Family>(
-                    treeFamilyOfLayer(layer->id())))) {
+            // Render and Impostor are independent gates:
+            //   Render on,  Impostor off -> real geometry at every distance
+            //   Render off, Impostor on  -> billboard at every distance
+            //   Render on,  Impostor on  -> automatic near/far hand-off
+            //   both off                 -> neither representation
+            // A family disabled in the settings draws neither. Hide the real
+            // raymarch root here and let refreshTreeImpostorAssets() disable
+            // the billboards for the no-render cases.
+            const bool familyEnabled =
+                !isTreeLayer(layer->id()) ||
+                treeFamilyEnabled(static_cast<treebiome::Family>(
+                    treeFamilyOfLayer(layer->id())));
+            const bool renderEnabled = layer->enabled() && familyEnabled;
+            const bool impostorEnabled = layer->impostorEnabled() && familyEnabled;
+
+            auto hideRealRoot = [&]() {
                 for (size_t r = 0; r < raymarchTable_.layerRoots.size() &&
                                    r < 32u; ++r) {
                     if (raymarchTable_.layerRoots[r].layerId == layer->id()) {
@@ -5907,6 +5935,20 @@ void MyApp::updateTreeRealLayer() {
                         break;
                     }
                 }
+            };
+
+            if (!renderEnabled) {
+                // Render off: no real SDF at any distance. With Impostor on the
+                // billboard is the full representation; with both off nothing
+                // is drawn.
+                bool& realVisible = impostorRealVisible_[layer->id()];
+                realVisible = false;
+                hideRealRoot();
+                continue;
+            }
+            if (!impostorEnabled) {
+                // Render on, Impostor off: the real SDF owns every distance.
+                impostorRealVisible_[layer->id()] = true;
                 continue;
             }
 
@@ -5916,19 +5958,13 @@ void MyApp::updateTreeRealLayer() {
             }
             if (!std::isfinite(nearest)) continue;
 
-            // Hysteresis state is per layer. Real geometry owns everything
-            // within the impostor distance; the billboards own the rest. The
-            // reveal threshold sits just OUTSIDE the billboard cull distance
-            // (1.10x > 1.0x) so an approaching camera never sees a gap where
-            // the billboard is already culled but the SDF is still hidden.
-            // The manual layer toggle and the impostor gate both override the
-            // automatic split: an explicitly enabled layer keeps its real
-            // geometry everywhere, and disabling the billboards leaves the
-            // real SDF covering all distances.
-            const bool autoHandoff =
-                !layer->enabled() && layer->impostorEnabled() && handoff > 0.0f;
+            // Both gates on: hysteresis state is per layer. Real geometry owns
+            // everything within the impostor distance; the billboards own the
+            // rest. The reveal threshold sits just OUTSIDE the billboard cull
+            // distance (1.10x > 1.0x) so an approaching camera never sees a gap
+            // where the billboard is already culled but the SDF is still hidden.
             bool& realVisible = impostorRealVisible_[layer->id()];
-            if (!autoHandoff) {
+            if (handoff <= 0.0f) {
                 realVisible = true;
             } else if (!realVisible && nearest < handoff * 1.10f) {
                 realVisible = true;
@@ -5942,14 +5978,7 @@ void MyApp::updateTreeRealLayer() {
                           << nearest << " m)\n";
             }
             if (realVisible) continue;
-
-            for (size_t r = 0; r < raymarchTable_.layerRoots.size() &&
-                               r < 32u; ++r) {
-                if (raymarchTable_.layerRoots[r].layerId == layer->id()) {
-                    hiddenMask |= 1u << r;
-                    break;
-                }
-            }
+            hideRealRoot();
         }
         // Drop hysteresis state for layers that no longer carry an impostor.
         for (auto it = impostorRealVisible_.begin();
@@ -7795,16 +7824,17 @@ void MyApp::repopulateLayer(Layer::Id layer) {
     if (!world || !sceneRenderer) return;
     // S2: re-emitting walks the octree; wait for the content build to finish.
     if (sceneContentLoading()) return;
-    ensureLayerHandlers();
     Scene& scene = world->activeScene();
     Layer* layerPtr = scene.findLayer(layer);
     if (!layerPtr || !layerPtr->enabled()) return;
     // Global tree layers are rendered by the raymarch table; their octrees
     // were stamped with no chunk collectors, so there is nothing to re-emit.
     if (layerPtr->isGlobal()) return;
-    // Landmark layers (Cristo Rei, 25 de Abril) use the same near/far
-    // raymarch+impostor path and are stamped without chunk collectors.
+    // Landmark layers (Cristo Rei, Ponte 25 de Abril, Castelo de São Jorge,
+    // Aqueduto das Águas Livres, Padrão dos Descobrimentos) use the same
+    // near/far raymarch+impostor path and are stamped without chunk collectors.
     if (layerPtr->impostor()) return;
+    ensureLayerHandlers();
     // The GPU slots were freed; the octree still holds the data but the
     // tessellation dedup cache considers it up-to-date, so invalidate first
     // (otherwise the re-emit below is skipped as a no-op).
@@ -10236,12 +10266,15 @@ std::string MyApp::executeAgentCommand(const std::string& payload,
         Layer* layer = layerById(id);
         if (!layer) return error("unknown layer id");
         const bool enabled = agentBoolish(command.find("enabled"), true);
+        // Impostor-backed layers are raymarched and have no chunk meshes to
+        // free/repopulate; their gate changes only the real/billboard mode.
+        const bool impostorBacked = layer->impostor() != nullptr;
         if (!enabled) {
-            sceneRenderer->removeAllLayerMeshes(layer->id());
+            if (!impostorBacked) sceneRenderer->removeAllLayerMeshes(layer->id());
             layer->setEnabled(false);
         } else {
             layer->setEnabled(true);
-            repopulateLayer(layer->id());
+            if (!impostorBacked) repopulateLayer(layer->id());
         }
         // Global tree layers are raymarched: their table membership depends on
         // enabled/impostor state, so force the next revision.

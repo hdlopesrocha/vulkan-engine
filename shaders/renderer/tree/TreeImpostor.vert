@@ -48,11 +48,15 @@ void main() {
     float height = inPositionHeight.w;
     vec3 camPos = ubo.viewPosition;
     float dist = distance(ground, camPos);
-    float cullDistance = inYawAspect.w > 0.5 ? inYawAspect.w : params.x;
+    // params.x is the per-asset near-cull distance pushed by the renderer:
+    // the hand-off distance for a normal layer, or a near-zero epsilon when
+    // the billboard is the full impostor (Render off, Impostor on). The packed
+    // inYawAspect.w stays the baked per-asset distance used as a fallback.
+    float cullDistance = params.x > 0.0 ? params.x : inYawAspect.w;
 
     // Inside the hand-off range the real SDF tree is revealed by MyApp.
     // Far beyond the scene (or with an invalid height) the quad is degenerate.
-    if (params.x <= 0.0 || dist < cullDistance || dist > 20000.0 || height <= 0.0) {
+    if (cullDistance <= 0.0 || dist < cullDistance || dist > 20000.0 || height <= 0.0) {
         outUV0 = outUV1 = outUV2 = outUV3 = vec2(0.0);
         outWeights = vec4(0.0);
         outTint = vec3(0.0);

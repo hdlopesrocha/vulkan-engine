@@ -8,7 +8,7 @@
 #include <thread>
 #include <vector>
 
-#include "../foliage/FoliageSettings.hpp"
+#include "../models/tree/foliage/FoliageSettings.hpp"
 #include "../utils/Layer.hpp"
 
 class Settings;

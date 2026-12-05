@@ -34,6 +34,13 @@ public:
     LayerRendererType renderer() const;
     void setRenderer(LayerRendererType renderer);
 
+    // Render gate. For a chunk-meshed layer this publishes/frees its meshes.
+    // For an impostor-backed layer it gates only the real SDF root while
+    // `impostorEnabled()` gates the billboards; the two gates are independent:
+    //   Render on  + Impostor off = real geometry at every distance
+    //   Render off + Impostor on  = billboards at every distance
+    //   Render on  + Impostor on  = automatic near/far hand-off
+    //   both off                  = neither representation
     bool enabled() const;
     void setEnabled(bool enabled);
 
@@ -54,13 +61,14 @@ public:
 
     // ── Far-distance impostor ──────────────────────────────────────────────
     // A loader that can represent its layer as billboards attaches the baked
-    // CPU asset here (via SceneLoaderCallback::layerImpostors). The layer's
-    // real octree keeps rendering; the renderer culls real geometry past the
-    // impostor distance and streams these instances instead.
+    // CPU asset here (via SceneLoaderCallback::layerImpostors). With both
+    // gates on the layer's real octree keeps rendering near the camera and the
+    // renderer culls it past the impostor distance, streaming these instances
+    // instead. See the Render gate contract above for the independent modes.
     std::shared_ptr<const LayerImpostor> impostor() const;
     void setImpostor(std::shared_ptr<const LayerImpostor> impostor);
     // Per-layer gate for the impostor draw (editable in the Layers widget).
-    // The real geometry is unaffected.
+    // Independent of enabled(): see the Render gate contract above.
     bool impostorEnabled() const;
     void setImpostorEnabled(bool enabled);
 

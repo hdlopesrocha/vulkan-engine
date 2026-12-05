@@ -16,13 +16,12 @@ class IEventHandler;
 class SceneLoaderCallback {
 public:
     // One baked impostor asset to attach to an existing scene layer after the
-    // content build. See Layer::impostor(). `disableRealLayer` sets the layer's
-    // enabled flag to false so MyApp's automatic near/far hand-off can hide
-    // the real SDF beyond the impostor distance.
+    // content build. See Layer::impostor(). The layer's Render and Impostor
+    // gates stay independent; both default on for a loader-attached asset, so
+    // MyApp performs its near/far hand-off unless the user changes a gate.
     struct LayerImpostorBinding {
         size_t layerIndex = 0;
         std::shared_ptr<const LayerImpostor> impostor;
-        bool disableRealLayer = false;
     };
     // One baked instanced-foliage asset to attach to an existing scene layer
     // after the content build. See Layer::foliage().

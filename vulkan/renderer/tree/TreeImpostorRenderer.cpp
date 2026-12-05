@@ -21,7 +21,8 @@ struct ImpostorVertex {
 };
 
 struct PushConstants {
-    // x = impostor distance, y = atlas columns, z = atlas rows, w = tile size
+    // x = near-cull distance, y = atlas columns, z = atlas rows, w = tile size
+    // x is refreshed per asset before each draw (see draw()).
     glm::vec4 params{0.0f};
     // x/y/z/w = baked pitch row elevations (radians)
     glm::vec4 rowPitch{0.0f};
@@ -457,12 +458,18 @@ TreeImpostorRenderer::Asset* TreeImpostorRenderer::findAsset(Layer::Id layer) {
 
 void TreeImpostorRenderer::setLayerImpostor(
         VulkanApp* app, Layer::Id layer,
-        std::shared_ptr<const LayerImpostor> impostor, bool enabled) {
+        std::shared_ptr<const LayerImpostor> impostor,
+        bool impostorEnabled, bool renderEnabled) {
     if (!app) return;
+    // Render off + impostor on is the full-impostor mode: the renderer keeps
+    // drawing every instance, including the near range MyApp's real SDF root
+    // would otherwise cover.
+    const bool fullImpostor = impostorEnabled && !renderEnabled;
     Asset* existing = findAsset(layer);
     if (existing) {
         if (existing->cpu == impostor) {
-            existing->enabled = enabled;
+            existing->enabled = impostorEnabled;
+            existing->fullImpostor = fullImpostor;
             return;
         }
         destroyAsset(app, *existing);
@@ -474,7 +481,8 @@ void TreeImpostorRenderer::setLayerImpostor(
 
     Asset asset;
     asset.layer = layer;
-    asset.enabled = enabled;
+    asset.enabled = impostorEnabled;
+    asset.fullImpostor = fullImpostor;
     if (ensureAsset(app, asset, std::move(impostor))) {
         assets_.push_back(std::move(asset));
     } else {
@@ -578,7 +586,7 @@ void TreeImpostorRenderer::draw(VulkanApp* app, VkCommandBuffer commandBuffer,
                                 float impostorDistance) {
     (void)frameIndex;
     if (!app || commandBuffer == VK_NULL_HANDLE || mainSet == VK_NULL_HANDLE ||
-        impostorDistance <= 0.0f || !hasContent()) {
+        !hasContent()) {
         return;
     }
     if (pipeline_ == VK_NULL_HANDLE || pipelineLayout_ == VK_NULL_HANDLE ||
@@ -590,6 +598,10 @@ void TreeImpostorRenderer::draw(VulkanApp* app, VkCommandBuffer commandBuffer,
     else vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
 
     PushConstants pc{};
+    // params.x is the near-cull distance and is refreshed per asset below:
+    // a normal asset uses its baked distance (or the shared setting), while a
+    // full-impostor asset gets a near-zero value so it covers the range where
+    // the real SDF root is hidden by MyApp.
     pc.params = glm::vec4(impostorDistance,
                           static_cast<float>(LayerImpostor::kAtlasColumns),
                           static_cast<float>(LayerImpostor::kAtlasRows),
@@ -601,9 +613,6 @@ void TreeImpostorRenderer::draw(VulkanApp* app, VkCommandBuffer commandBuffer,
     const float windTime = std::chrono::duration<float>(
         std::chrono::steady_clock::now() - windEpoch_).count();
     pc.wind = glm::vec4(windDirection_, windStrength_, windTime);
-    vkCmdPushConstants(commandBuffer, pipelineLayout_,
-                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                       0, sizeof(pc), &pc);
 
     VkBuffer vertexBuffers[2] = {quadVertexBuffer_.buffer, VK_NULL_HANDLE};
     VkDeviceSize offsets[2] = {0, 0};
@@ -615,6 +624,25 @@ void TreeImpostorRenderer::draw(VulkanApp* app, VkCommandBuffer commandBuffer,
             asset.descSet == VK_NULL_HANDLE || asset.instances.buffer == VK_NULL_HANDLE) {
             continue;
         }
+        // The baked layer distance overrides the shared setting for static
+        // landmarks (Cristo Rei, Ponte 25 de Abril). The 0.5 threshold matches
+        // the LayerImpostor convention that 0 means "use Settings". A global
+        // distance of 0 still disables normal hand-off billboards, but not a
+        // full-impostor layer, whose gate is the explicit one.
+        float nearCull = 0.0f;
+        if (asset.fullImpostor) {
+            nearCull = 1e-6f;
+        } else {
+            if (impostorDistance <= 0.0f) continue;
+            nearCull = asset.cpu && asset.cpu->impostorDistance > 0.5f
+                           ? asset.cpu->impostorDistance
+                           : impostorDistance;
+        }
+        pc.params.x = nearCull;
+        vkCmdPushConstants(commandBuffer, pipelineLayout_,
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                           0, sizeof(pc), &pc);
+
         vertexBuffers[1] = asset.instances.buffer;
         vkCmdBindVertexBuffers(commandBuffer, 0, 2, vertexBuffers, offsets);
         VkDescriptorSet sets[2] = {mainSet, asset.descSet};

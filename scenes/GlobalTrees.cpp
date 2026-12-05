@@ -9,16 +9,20 @@
 #include <thread>
 #include <utility>
 
-#include "../foliage/FoliageSystem.hpp"
-#include "../foliage/FoliageTreeFamily.hpp"
+#include "../models/tree/foliage/FoliageSystem.hpp"
+#include "../models/tree/foliage/FoliageTreeFamily.hpp"
 #include "../math/GradientPerlinSurface.hpp"
 #include "../math/HeightMap.hpp"
 #include "../space/Octree.hpp"
 #include "../types/Settings.hpp"
 #include "../utils/LayerFoliage.hpp"
 #include "../utils/TreeBiomeCatalog.hpp"
+#include "../utils/TreeBiomeFamily.hpp"
 #include "../utils/TreeImpostor.hpp"
-#include "../tree/TreeHandler.hpp"
+#include "../utils/TreeImpostorFamilyForest.hpp"
+#include "../utils/TreeImpostorSpot.hpp"
+#include "../models/tree/TreeHandler.hpp"
+#include "../models/tree/TreeParameters.hpp"
 #include "Scene.hpp"
 
 GlobalTrees::GlobalTrees() {
@@ -336,6 +340,9 @@ bool GlobalTrees::publish() {
     for (size_t i = 0; i < layers_.size(); ++i) {
         layers_[i]->setImpostor(impostors_[i]);
         layers_[i]->setFoliage(foliage_[i]);
+        // Render + Impostor both on: the default near/far hand-off. A
+        // no-tree build has no asset and keeps the layer hidden.
+        if (impostors_[i]) layers_[i]->setEnabled(true);
     }
     const double publishMs = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - startedAt_).count();

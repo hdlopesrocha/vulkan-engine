@@ -8,16 +8,20 @@
 class SceneRenderer;
 
 // LayersWidget: dynamic Scene layer list. Each row selects the renderer
-// (Solid/Water) for that layer; add/remove edits the Scene. Disabling a
-// layer frees its GPU slots immediately; re-enabling or switching renderers
-// automatically repopulates the layer (re-emit + re-tessellate) via
-// onLayerRepopulate, so no manual Generate Map is needed.
+// (Solid/Water) for that layer; add/remove edits the Scene. Render and
+// Impostor are independent gates: a chunk-meshed layer uses Render only
+// (freeing/repopulating its meshes), while an impostor-backed layer uses both
+// (real only, full impostor, or the automatic near/far hand-off). Re-enabling
+// a chunk layer or switching renderers automatically repopulates it (re-emit +
+// re-tessellate) via onLayerRepopulate, so no manual Generate Map is needed.
 class LayersWidget : public Widget {
 public:
     // onLayersChanged is called after add/remove so the app can rebuild its
     // per-layer collectors/handlers (MyApp::syncLayers). onLayerRepopulate is
-    // called after a layer is re-enabled or its renderer is switched so the
-    // app can re-queue that layer's chunks (MyApp::repopulateLayer). Not owned.
+    // called after a layer's Render gate is re-enabled or its renderer is
+    // switched so the app can re-queue that layer's chunks
+    // (MyApp::repopulateLayer); impostor-backed layers have no chunks to
+    // re-emit and use it only as the host notification. Not owned.
     LayersWidget(Scene* scene, SceneRenderer* renderer,
                  std::function<void()> onLayersChanged = {},
                  std::function<void(Layer::Id)> onLayerRepopulate = {});
@@ -27,7 +31,7 @@ public:
     // Structural edits (add/remove) only make sense for the local scene;
     // MyApp disables them while rendering the remote stream.
     void setAllowStructureEdit(bool allow) { allowStructureEdit_ = allow; }
-    // Called after a global (app-owned) layer's Enabled/Impostor gate changes.
+    // Called after a global (app-owned) layer's Render/Impostor gate changes.
     // The host refreshes the raymarch table and re-uploads the tree assets;
     // global layers are shared, so they have no per-scene repopulate path.
     void setOnGlobalLayerChanged(std::function<void(Layer::Id)> cb) {

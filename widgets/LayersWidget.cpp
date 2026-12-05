@@ -1,9 +1,10 @@
 #include "LayersWidget.hpp"
 #include "../vulkan/renderer/SceneRenderer.hpp"
-#include "../utils/TreeBiomeCatalog.hpp"
+#include "../utils/TreeBiomeFamily.hpp"
 #include <imgui.h>
 #include <cmath>
 #include "components/ImGuiHelpers.hpp"
+#include "components/WindowGuard.hpp"
 
 LayersWidget::LayersWidget(Scene* scene, SceneRenderer* renderer,
                          std::function<void()> onLayersChanged,
@@ -38,7 +39,7 @@ void LayersWidget::render() {
     ImGui::Separator();
     ImGui::Columns(7, "layers_cols", false);
     ImGui::TextDisabled("#"); ImGui::NextColumn();
-    ImGui::TextDisabled("Enabled"); ImGui::NextColumn();
+    ImGui::TextDisabled("Render"); ImGui::NextColumn();
     ImGui::TextDisabled("Name"); ImGui::NextColumn();
     ImGui::TextDisabled("SDF Hue"); ImGui::NextColumn();
     ImGui::TextDisabled("Renderer"); ImGui::NextColumn();
@@ -55,19 +56,31 @@ void LayersWidget::render() {
         ImGui::PushID(static_cast<int>(i));
         ImGui::Text("%zu", i); ImGui::NextColumn();
 
-        bool enabled = layer->enabled();
-        if (ImGui::Checkbox("##en", &enabled)) {
-            if (!enabled) {
+        // Render gate: chunk-meshed layers free/repopulate their GPU slots.
+        // Impostor-backed layers (Lisbon landmarks, optional per-scene tree
+        // layers) are raymarched and carry no chunk collectors: only the gate
+        // changes and the host decides between real, hand-off and full
+        // impostor on the next frame.
+        const bool impostorBacked = layer->impostor() != nullptr;
+        bool renderEnabled = layer->enabled();
+        if (ImGui::Checkbox("##en", &renderEnabled)) {
+            if (impostorBacked) {
+                layer->setEnabled(renderEnabled);
+                if (onLayerRepopulate_) onLayerRepopulate_(layerId);
+            } else if (!renderEnabled) {
                 // Hiding is immediate (slots freed).
                 if (renderer_) renderer_->removeAllLayerMeshes(layerId);
-                layer->setEnabled(enabled);
+                layer->setEnabled(false);
             } else {
-                layer->setEnabled(enabled);
+                layer->setEnabled(true);
                 // Re-queue the layer's chunks so it renders again without a
                 // manual Generate Map.
                 if (onLayerRepopulate_) onLayerRepopulate_(layerId);
             }
         }
+        ImGuiHelpers::SetTooltipIfHovered(
+            "Render: draw the real layer. On an impostor-backed layer, Render "
+            "off with Impostor on shows the billboards at every distance.");
         ImGui::NextColumn();
 
         std::string name = layer->name();
@@ -119,7 +132,9 @@ void LayersWidget::render() {
                 }
                 if (ImGui::IsItemHovered()) {
                     ImGui::SetTooltip("Draw the baked impostor billboards for "
-                                      "this layer (%zu instances).",
+                                      "this layer (%zu instances). With Render "
+                                      "on this is the far hand-off; with Render "
+                                      "off it covers every distance.",
                                       impostor->instances.size());
                 }
                 ImGui::SameLine();
@@ -141,10 +156,14 @@ void LayersWidget::render() {
     renderGlobalLayers();
 
     ImGui::TextWrapped(
-        "Disabling a layer frees its GPU meshes immediately; re-enabling or "
-        "switching renderers repopulates it automatically (progressively). "
-        "Removing drops the LAST layer only, keeping earlier indices stable. "
-        "Global layers cannot be renamed, removed or switched renderer.");
+        "Render and Impostor are independent gates. Non-impostor layers use "
+        "Render only: disabling frees their GPU meshes immediately; re-enabling "
+        "or switching renderers repopulates them automatically (progressively). "
+        "Impostor-backed layers use both: Render on + Impostor off keeps the "
+        "real geometry at every distance, Render off + Impostor on keeps the "
+        "billboards at every distance, and both on use the automatic near/far "
+        "hand-off. Removing drops the LAST layer only, keeping earlier indices "
+        "stable. Global layers cannot be renamed, removed or switched renderer.");
     ImGui::Spacing();
 
     if (!allowStructureEdit_) {
@@ -193,8 +212,9 @@ void LayersWidget::renderGlobalLayers() {
 
     ImGui::SeparatorText("Global layers (shared)");
     ImGui::TextDisabled(
-        "Generated once during startup and shared by every scene tab. "
-        "Enabled shows the real SDF; Impostor shows the far billboards.");
+        "Generated once during startup and shared by every scene tab. Render "
+        "shows the real SDF; Impostor shows the billboards. Both on uses the "
+        "near/far hand-off, Render off + Impostor on covers every distance.");
 
     int lastFamily = -1;
     for (size_t i = 0; i < count; ++i) {
@@ -215,12 +235,17 @@ void LayersWidget::renderGlobalLayers() {
         ImGui::PushID(static_cast<int>(1000 + i));
         ImGui::Indent();
 
-        bool enabled = layer->enabled();
-        if (ImGui::Checkbox("Real##globalen", &enabled)) {
-            if (!enabled && renderer_) renderer_->removeAllLayerMeshes(layerId);
-            layer->setEnabled(enabled);
+        bool renderEnabled = layer->enabled();
+        if (ImGui::Checkbox("Render##globalen", &renderEnabled)) {
+            // Global layers are raymarched: only the gate changes, the host
+            // rebuilds the raymarch table and refreshes the billboard assets.
+            layer->setEnabled(renderEnabled);
             if (onGlobalLayerChanged_) onGlobalLayerChanged_(layerId);
         }
+        ImGuiHelpers::SetTooltipIfHovered(
+            "Render: draw the real SDF for this shared layer. With Impostor "
+            "off this is the full-real view; with both on the near/far "
+            "hand-off applies.");
         ImGui::SameLine();
 
         const std::shared_ptr<const LayerImpostor> impostor = layer->impostor();
