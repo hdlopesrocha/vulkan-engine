@@ -22,10 +22,10 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
 
 - **Octree SDF terrain and water** — one raymarch over all terrain layers,
   LOD-locked SDF sun shadows, no shadow maps, and a split trace/shade path.
-- **Procedural and real-world worlds** — Main, Open World, Lisbon, Christ
-  Redeemer, Test Shape and Music scenes with heightfield terrain, monument SDFs,
-  roads, GPU droplets, trees and grass; Lisbon samples a downloaded Copernicus
-  satellite DEM at its native 30 m tile.
+- **Procedural and real-world worlds** — Main, Open World, Lisbon, Test Shape
+  and Music scenes with heightfield terrain, monument/bridge SDFs, roads, GPU
+  droplets, trees and grass; Lisbon samples a wide multi-tile EU-DEM satellite
+  DEM at 50 m and includes Cristo Rei and the Ponte 25 de Abril.
 - **Full SDF library** — primitives, CSG/blends, sweeps, extrusions, noise
   effects, SVG extrusion and height-map terrain.
 - **Sky and atmosphere** — Rayleigh/Mie scattering, height fog, volumetric

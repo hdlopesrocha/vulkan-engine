@@ -15,7 +15,8 @@ Abstract scene: a dynamic layer list, loader entry point, chunk-topology flatten
 - `virtual bool removeLayer(Layer& layer)` — removes a layer.
 - `virtual size_t globalLayerCount() const` / `virtual Layer* globalLayerAt(size_t index)` / `virtual const Layer* globalLayerAt(size_t index) const` — app-owned shared layers (the biome trees); default 0/null.
 - `bool validLayer(Layer::Id id) const` — `findLayer(id) != nullptr`.
-- `virtual void loadScene(SceneLoaderCallback& callback, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers)` — loads content into the layer octrees.
+|- `virtual void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers)` — loads content into the layer octrees.
+- `virtual void setSceneLayers(const std::vector<SceneLayerInfo>& layers)` — positional layer id/name snapshot delivered immediately before `loadScene`; default ignored. Lisbon uses it to locate its two named landmark layers.
 - `virtual void reemitLayer(Layer& layer, const Octree::OctreeNodeDataHandler& updateHandler)` — re-emits every chunk of one layer so freed GPU slots are rebuilt.
 - `virtual void invalidateTessellationCache(Layer& layer)` — drops tessellation dedup state; default no-op.
 - `virtual ChunkTopologyStatus buildChunkTopology(Layer& layer, OctreeNodeData& data, uint8_t chunkLod, uint32_t version, OctreeTopologyInput& out)` — flattens the neighborhood the GPU topology pass needs; default returns `Unavailable`.
@@ -41,7 +42,7 @@ Octree-backed `Scene` owning a `ThreadPool` and shared `Layer` objects; saves/lo
 - `const std::vector<std::shared_ptr<Layer>>& globalLayers() const` — the adopted shared layers.
 - `RaymarchBuildMode buildRaymarchTableIncremental(OctreeRaymarchTable& out, size_t maxNodes, const RaymarchDirtyRegion& dirty)` — rebuilds only `dirty.layer`'s contiguous BFS slice in `out` (which must already hold the current published table), splices it in place, patches every shifted absolute child base (`meta.y`) and later `layerRoots[].nodeIndex`, and returns `Incremental`. Returns `Full` after running the full `buildRaymarchTable` when the previous table used the capped/uniform path, the layer list/signature changed, the slice hits the node cap, or a structural precondition fails. `dirty.wholeLayer` rebuilds the whole layer slice; a layer with no surface root is a full-build fallback.
 - `void stopPools()` — explicitly stops the `LocalScene` pool and every non-global layer octree's pool (global tree pools belong to `GlobalTrees`); must run before objects captured by enqueued tasks are destroyed.
-- `void save(const std::string& filePath, const Settings* settings = nullptr)` — writes a `.scene` bundle (V3: global tree layers omitted).
+- `void save(const std::string& filePath, const Settings* settings = nullptr)` — writes a `.scene` bundle (V3: global tree layers omitted). Layers carrying an impostor are saved as enabled because the atlas is not serialized; a reload shows their real SDF.
 - `void load(const std::string& filePath, Settings* settings = nullptr)` — loads a `.scene` bundle, keeping the live global layers and installing saved per-scene layers after the reserved tree-id range; V2 bundles' legacy tree positions 3..11 are consumed and discarded.
 - `void load(const std::string& filePath, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers, Settings* settings = nullptr)` — loads with change handlers installed.
 - `void resetAllLayers()` — resets every non-global layer octree (the shared forest persists).
@@ -83,7 +84,7 @@ Loader contract implemented by every procedural/file scene loader; stored/destro
 - `struct LayerFoliageBinding` — `size_t layerIndex`; `std::shared_ptr<const LayerFoliage> foliage`.
 - `SceneLoaderCallback() = default` / `virtual ~SceneLoaderCallback() = default` — construction/polymorphic destruction.
 - `virtual void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) = 0` — populates the layer octrees; implementations must tolerate any vector size >= 1.
-- `virtual std::vector<LayerImpostorBinding> layerImpostors() const` — baked impostor assets to attach after `loadScene`; default empty.
+- `virtual std::vector<LayerImpostorBinding> layerImpostors() const` — baked impostor assets to attach after `loadScene`; default empty. A binding may set `disableRealLayer` for an auto near/far hand-off.
 - `virtual std::vector<LayerFoliageBinding> layerFoliage() const` — baked instanced leaf-card assets to attach after `loadScene`; default empty.
 - `virtual SceneCameraPose cameraPose() const` — preferred framing pose; default invalid.
 - `virtual IEventHandler* eventHandler()` — optional persistent listener owned by the loader; default `nullptr`.
@@ -113,17 +114,34 @@ Inigo Quilez-style open-world loader: a 30.7 km square island height field with 
 
 ### `LisbonLoader` (`LisbonLoader.hpp`)
 
-Real-world Lisbon scene loader: a downloaded satellite DEM sampled as an octree heightfield SDF; derives from `SceneLoaderCallback`.
-- `static constexpr int kImageWidth = 500`, `kImageHeight = 500`; `static constexpr float kPixelSize = 30.0f`, `kHalfExtent = 0.5f * kPixelSize * kImageWidth`, `kMinElevation = -20.0f`, `kMaxElevation = 230.0f`, `kMinY = -100.0f`, `kMaxY = 800.0f`; `static constexpr const char *kImagePath = "heightmaps/lisbon/lisbon_30m.png"` — the downloaded crop and its vertical encoding.
-- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — builds `SatelliteDistance` from the PNG, uses its `tileSize()` (30 m, the raster's ground sample) for the octree leaf, intersects it with the map box and the `HeightMap` normal step, and stamps the result into layer 0 with `LandBrush`/`TriplanarMappingPainter`. Layer 1 is the water volume: the map box from the prepared −5 m seabed up to `y = 0`, minus the opaque terrain through `OctreeDifferenceFunction`. A missing raster is logged and leaves both layers empty.
-- `SceneCameraPose cameraPose() const override` — view from the Tagus looking north over the city, with a 40,960 m far plane.
+Real-world Lisbon scene loader: a 40 x 50 km UTM 29N EU-DEM raster read through libgdal, the Tagus/Atlantic water volume, and two named landmark layers; derives from `SceneLoaderCallback`.
+- `static constexpr const char *kCristoReiLayerName = "Cristo Rei"`, `kBridgeLayerName = "Ponte 25 de Abril"`; `kCristoReiImpostorDistance = 1400`, `kBridgeImpostorDistance = 7000` — layer names and per-landmark far-billboard hand-off radii.
+- `void setSceneLayers(const std::vector<SceneLayerInfo>& layers) override` — records the positional indices of the two named landmark layers.
+- `void loadScene(...) override` — reads `heightmaps/lisbon/lisbon_wide.tif` (Float32 metres, 320x400 at 125 m; `math/RasterHeightFunction` uses GDAL when built with it), builds `SatelliteDistance` and stamps layer 0; layer 1 is a solid map-box slab from the −200 m seabed to the y=0 water surface (the terrain occludes it over land). It then stamps the Cristo Rei model at the documented UTM coordinate/113 m plateau and the 25 de Abril model at the real tower-midpoint/bearing into the two named layers, using no-op chunk collectors. Each landmark gets a `LayerImpostor` baked from the same canonical solids, one instance, `sway=0` and its own impostor distance; the bindings set `disableRealLayer` so the near/far hand-off engages.
+- `SceneCameraPose cameraPose() const override` — from north of the Cristo Rei cliff looking south-west over the Tagus, bridge and monument; far plane 80 km.
+- `heightmaps/lisbon/lisbon_wide.tif` — produced by `scripts/build_lisbon_dem.sh` from the zipped EU-DEM tiles; extent and landmark UTM coordinates live in `LisbonGeoreference.hpp`.
 
-### `ChristRedeemerSceneLoader` (`ChristRedeemerSceneLoader.hpp`)
+### `CristoReiModel` (`CristoReiModel.hpp`)
 
-Standalone SDF model of Lisbon's Cristo Rei (Christ the King) monument; derives from `SceneLoaderCallback`.
-- `static constexpr float kRootHalfExtent = 512.0f`, `kPlazaRadius = 220.0f`, `kTowerBase = 4.5f`, `kTowerTop = 82.0f`, `kStatueBase = 85.0f` — root cube, plaza and monument heights in metres.
-- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — stamps the circular plaza, three terraces, arched 82 m pedestal (including pilasters, cornice, plinth and cross relief), and the 27 m figure. The robe uses `RobeDistanceFunction`; the body, head, hair, beard, hands, fingers and belt/collar use sphere/capsule/tapered-capsule/tapered-cylinder/torus primitives. Arch and eye sockets are cut with `DeleteSignedDistanceOperation`.
-- `SceneCameraPose cameraPose() const override` — raised three-quarter-front view at `(0, 70, 130)`, pitch `-6°`, far plane `1500 m`.
+Canonical Cristo Rei monument geometry used by `LisbonLoader`.
+- `static constexpr float kBaseWidth = 25.0f`, `kTopWidth = 20.5f`, `kArchCrown = 75.0f`, `kTerraceY = 79.3f`, `kStatuePlatformY = 82.0f`, `kStatueHeight = 28.0f`, `kTotalHeight = 110.0f`, `kArmSpan = 28.0f` — documented dimensions.
+- `static void stamp(Octree& octree, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, const glm::vec3& base)` — stamps the plateau/plaza, four tapered corner piers, two perpendicular arch cuts at 70.5/75 m, attic/terrace/statue platform, chapel and the 28 m figure (fluted `RobeDistanceFunction`, arms/fingers, head/hair/beard, Sacred Heart and lightning rods) at `base`.
+- `static std::vector<treeimpostor::Solid> impostorSolids()` — canonical box/capsule/ellipsoid silhouette for the far atlas.
+
+### `Ponte25AbrilModel` (`Ponte25AbrilModel.hpp`)
+
+Canonical Ponte 25 de Abril steel structure used by `LisbonLoader`; local +X is north, y=0 is the Tagus.
+- `static constexpr float kMainSpan = 1012.88f`, `kSideSpan = 483.42f`, `kSouthBackstay = 98.64f`, `kNorthBackstay = 99.64f`, `kTowerHeight = 190.47f`, `kClearance = 70.0f`, `kTrussDepth = 10.70f`, `kRoadY = 81.0f`, `kTrussHalfWidth = 8.0f`, `kDeckHalfWidth = 12.25f`, `kMainSpanHalf`, `kSouthAnchorageX`, `kNorthAnchorageX` — span chain and girder dimensions.
+- `static void stamp(Octree& octree, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, const glm::vec3& center, float yawRadians)` — stamps the road/rail decks, Warren truss, two towers with piers and X-braces, main/side/backstay cables, suspenders, anchorages and bents.
+- `static std::vector<treeimpostor::Solid> impostorSolids()` — main-span-only solids for the far atlas.
+
+### `LisbonGeoreference.hpp`
+
+Constants shared by the Lisbon loader and terrain build.
+- `kCenterEasting/kCenterNorthing`, `kImageWidth=800`, `kImageHeight=1000`, `kPixelSize=50`, `kExtentX=20 km`, `kExtentZ=25 km`, `kMinElevation=-20`, `kMaxElevation=600`, `kMinY=-100`, `kMaxY=900`, `kHeightmapPath="heightmaps/lisbon/lisbon_wide.tif"`.
+- `glm::vec3 utmToWorld(double easting, double northing, float y = 0)` — UTM 29N → scene metres.
+- `kCristoReiEasting/Northing/GroundY/YawRadians` — documented monument position and 113 m plateau.
+- `kBridgeSouthTower/NorthTower/Center` UTM constants, `kBridgeYawRadians`, `kBridgeMainSpan`, `kBridgeSideSpan`, `kBridgeTowerHeight`, `kBridgeClearance`, `kBridgeTrussDepth`, `kBridgeRoadY`, `kBridgeTrussHalfWidth`, `kBridgeDeckHalfWidth`, `kBridgeMainSpanHalf`.
 
 ### `TestSceneLoader` (`TestSceneLoader.hpp`)
 
@@ -301,7 +319,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 - `void add(SceneType type)` — registers a type; throws `std::invalid_argument` for an empty or duplicate id.
 - `const SceneType* find(const std::string& id) const` — registered type or `nullptr`.
 - `const std::vector<SceneType>& all() const` / `bool empty() const` — iteration helpers.
-- `static SceneTypeRegistry builtins()` — the engine's built-in procedural scenes (empty, main, open world, Lisbon, Christ Redeemer, test, music, pattern/blend/displacement test).
+- `static SceneTypeRegistry builtins()` — the engine's built-in procedural scenes (empty, main, open world, Lisbon, test, music, pattern/blend/displacement test).
 
 ## Structs and enums
 
@@ -312,10 +330,11 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 | `Scene` layer ids | `Scene.hpp` | `constexpr Layer::Id LAYER_OPAQUE = 0`, `LAYER_TRANSPARENT = 1`, `LAYER_VIDEO = 2`, `LAYER_TREES = 3`, `LAYER_CORK_YOUNG = 3`, `LAYER_CORK_MIDDLE_AGED = 4`, `LAYER_CORK_OLD = 5`, `LAYER_EUCALYPTUS_YOUNG = 6`, `LAYER_EUCALYPTUS_MATURE = 7`, `LAYER_EUCALYPTUS_OLD = 8`, `LAYER_PINE_YOUNG = 9`, `LAYER_PINE_MATURE = 10`, `LAYER_PINE_OLD = 11`, `LAYER_TREES_LAST = LAYER_PINE_OLD`; `constexpr size_t kTreeFamilyCount = 3`, `kTreeGenerations = 3` | Global tree layers are three families x three generations, shared by every tab through `GlobalTrees`; `LAYER_TREES` aliases the first cork layer for saved-scene compatibility. |
 | `SceneTextureTriple` | `SceneTextureTriple.hpp` | `std::string albedo`, `normal`, `height`, `rough`, `ao` | One source texture set in fixed layer order. |
 | `SceneMixerDesc` | `SceneMixerDesc.hpp` | `uint32_t target = 0`, `primary = 0`, `secondary = 0`; `float perlinScale = 8.0f`, `perlinOctaves = 4.0f`, `perlinPersistence = 0.5f`, `perlinLacunarity = 2.0f`, `perlinBrightness = 0.0f`, `perlinContrast = 5.0f`; `uint32_t perlinSeed = 12345`; `float perlinTime = 0.0f` | One generated `TextureMixer` layer. |
-| `kSceneLayerBark*` constants | `SceneMaterialTable.hpp` | `kSceneLayerBark005 = 28`, `kSceneLayerBark006 = 29`, `kSceneLayerBark006Grey = 30`, `kSceneLayerBarkPine003 = 31`; also `kSceneVideoMaterialCount = 4`, `kSceneExtraMaterialCount = 5` | Stable appended bark layers plus the app-only material slot counts. |
+| `kSceneLayerBark*` constants | `SceneMaterialTable.hpp` | `kSceneLayerBark005 = 28`, `kSceneLayerBark006 = 29`, `kSceneLayerBark006Grey = 30`, `kSceneLayerBarkPine003 = 31`; `kSceneLayerMetalPattern008 = 5`, `kSceneLayerConcreteBlocks013 = 12`, `kSceneLayerAsphalt001 = 13`, `kSceneLayerStoneFloor002 = 14`; also `kSceneVideoMaterialCount = 4`, `kSceneExtraMaterialCount = 5` | Stable appended bark layers, the Lisbon landmark material slots and the app-only counts. |
 | `RemoteScene::Endpoint` | `RemoteScene.hpp` | `std::string host = "127.0.0.1"`; `uint16_t port = 8080` | Server address. |
-| `SceneLoaderCallback::LayerImpostorBinding` | `SceneLoaderCallback.hpp` | `size_t layerIndex = 0`; `std::shared_ptr<const LayerImpostor> impostor` | Attached to the live layer after the build. |
+| `SceneLoaderCallback::LayerImpostorBinding` | `SceneLoaderCallback.hpp` | `size_t layerIndex = 0`; `std::shared_ptr<const LayerImpostor> impostor`; `bool disableRealLayer = false` | Attached to the live layer after the build. `disableRealLayer` enables the automatic near/far hand-off for landmark layers. |
 | `SceneLoaderCallback::LayerFoliageBinding` | `SceneLoaderCallback.hpp` | `size_t layerIndex = 0`; `std::shared_ptr<const LayerFoliage> foliage` | Attached to the live layer after the build. |
+| `SceneLoaderCallback::SceneLayerInfo` | `SceneLoaderCallback.hpp` | `Layer::Id id = -1`; `std::string name` | Positional layer identity delivered before `loadScene` so a loader can find named layers. |
 | `MusicAudioFrame` | `SceneMaterialController.hpp` | `float amplitude`, `bass`, `mid`, `high`, `beat`; `bool playing` | Compact per-frame music analysis consumed by the material layer. |
 | `LoadOptions` | `SceneType.hpp` | `TestShape testShape`; `int videoBrushIndex`; `int sdfGivenBrushIndex`; `size_t patternMaterialBase`; `Settings* settings`; `tree::TreeParameters treeParams`; `bool keepCamera` | Parameters a loader may need from the app; `keepCamera` keeps the live camera instead of applying the loader pose. |
 | `SceneType` | `SceneType.hpp` | `std::string id`, `displayName`; `std::function<std::unique_ptr<SceneLoaderCallback>(const LoadOptions&)> makeLoader`; `std::function<SceneCameraPose(const LoadOptions&)> cameraPose`; `bool testShapePicker`, `musicReactive`, `editable` | A type is a factory + presentation metadata, not a class hierarchy. |
@@ -342,7 +361,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 - Layer ids are stable keys (wire protocol, GPU per-layer arrays, settings/undo), while layer positions are list order; use `Scene::findLayer()` for ids and `Scene::layerAt()` for positions.
 - `LocalScene` keeps removed layers alive in a retired list until the next controlled reset because worker tasks may still hold a `Layer*`; call `stopPools()` before destroying objects captured by enqueued tasks.
 - Chunk ids and revisions are deduplicated by `LocalScene`; `buildChunkTopology` returns `UpToDate` for a revision already resident on the GPU.
-- Built-in type ids are the string constants `scene::kEmptyType` (`"empty"`), `kMainType` (`"main"`), `kOpenWorldType` (`"open-world"`), `kLisbonType` (`"lisbon"`), `kChristRedeemerType` (`"christ-redeemer"`), `kTestType` (`"test"`), `kMusicType` (`"music"`), `kPatternTestType` (`"pattern-test"`), `kBlendTestType` (`"blend-test"`) and `kDisplacementTestType` (`"displacement-test"`).
+- Built-in type ids are the string constants `scene::kEmptyType` (`"empty"`), `kMainType` (`"main"`), `kOpenWorldType` (`"open-world"`), `kLisbonType` (`"lisbon"`), `kTestType` (`"test"`), `kMusicType` (`"music"`), `kPatternTestType` (`"pattern-test"`), `kBlendTestType` (`"blend-test"`) and `kDisplacementTestType` (`"displacement-test"`).
 - `SceneHost` is implemented by `MyApp`: it quiesces GPU state before a build, snapshots layer handlers and material slots, and finalizes or switches tabs on the main thread. `SceneManager` itself stays CPU-only and testable.
 - `SceneTab` keeps its `SceneLoaderCallback` alive so a loader-owned event listener (for example the Main scene's infinite terrain) outlives the content build.
 - `SceneManager::stopPools()` is terminal because thread pools cannot restart; it is only for shutdown or the device-lost path.

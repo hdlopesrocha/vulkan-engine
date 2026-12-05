@@ -22,8 +22,10 @@ the saved `.scene` bundle directory: bundles are read and written through
 | `SceneLoaderCallback.hpp`, `SceneCameraPose.hpp` | Loader contract (layer octrees/handlers, impostor and foliage bindings, persistent event listener) and the optional framing pose/far plane a loader supplies. |
 | `MainSceneLoader.hpp` | Full Main scene: a round heightmap island clipped to a ball, with a flat-topped sea, fire, roads, the shared `TestObjectCatalog`; owns the camera-following `InfiniteTerrainListener`. The biome trees are no longer part of this loader — `GlobalTrees` builds them during app setup. |
 | `OpenWorldLoader.hpp` | Inigo Quilez-style open world: a 30.7 km square island height field with ridged mountains and an exact shoreline water clip. |
-| `LisbonLoader.hpp` | Real-world Lisbon scene: a 15 km square of downloaded Copernicus GLO-30 elevation, sampled by `SatelliteDistance` at the raster's native 30 m tile size, clipped to the map box, plus the Tagus/Atlantic water volume over a prepared −5 m seabed. |
-| `ChristRedeemerSceneLoader.hpp` | Lisbon's Cristo Rei monument in SDF: 82 m arched pedestal, plaza and terraces, and a 27 m figure built from a fluted `RobeDistanceFunction`, tapered-capsule arms/fingers and ellipsoid head/face details. |
+| `LisbonLoader.hpp` | Real-world Lisbon scene: a 40 x 50 km UTM 29N crop built from the zipped EU-DEM tiles and read through libgdal, the Tagus/Atlantic water volume, and the two per-scene landmark layers (`Cristo Rei`, `Ponte 25 de Abril`) with near-SDF/far-impostor hand-off. |
+| `CristoReiModel.hpp/.cpp` | Sanctuary of Christ the King: 25 m square four-arch pedestal, 82 m statue platform, 28 m Christ figure and the canonical impostor solids. |
+| `Ponte25AbrilModel.hpp/.cpp` | Ponte 25 de Abril steel suspended structure: 2,277.64 m truss, 1,012.88 m main span, 190.47 m towers, cables/suspenders and the main-span impostor solids. |
+| `LisbonGeoreference.hpp` | UTM crop bounds, landmark coordinates, bridge bearing and bridge dimensions shared by the loader/models. |
 | `TestSceneLoader.hpp`, `TestScene.hpp` | Test-object loader and its document: single-shape mode stamps the selected `TestShape` (the enum itself stays in `utils/TestShape.hpp`) at the origin, with per-shape camera framing. |
 | `TestObjectCatalog.hpp` | Shared catalogue that stamps every test shape (including generated trees) into layer octrees, used by the Main and Test loaders. |
 | `MusicSceneLoader.hpp`, `MusicScene.hpp` | Music-reactive scene: seven horizontal capsules on nine secondary-SDF pattern slots, with its descriptor and camera pose. |
@@ -32,7 +34,7 @@ the saved `.scene` bundle directory: bundles are read and written through
 | `SceneMaterialTable.hpp/.cpp`, `SceneTextureTriple.hpp`, `SceneMixerDesc.hpp` | Built-in 35 texture triples, 12 generated mixer layers, stable `kSceneLayerBark*` indices and the default `MaterialProperties` table shared with the headless paths. |
 | `SceneManager.hpp/.cpp` | Tab list, deferred switch/close/new/load requests, background content build, content state/error and the main-thread `poll()`; also defines `LoadContext` and the `SceneHost` hooks. |
 | `SceneTab.hpp/.cpp` | One scene document: owned `World`, persisted `Camera`, type id, selected `TestShape`, tree parameters, source path, ready flag and the loader kept alive for persistent listeners. |
-| `SceneType.hpp/.cpp` | Built-in type ids (`empty`, `main`, `open-world`, `lisbon`, `christ-redeemer`, `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`), `LoadOptions`, factory/presentation metadata and `SceneTypeRegistry::builtins()`. |
+| `SceneType.hpp/.cpp` | Built-in type ids (`empty`, `main`, `open-world`, `lisbon`, `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`), `LoadOptions`, factory/presentation metadata and `SceneTypeRegistry::builtins()`. |
 | `SceneMaterialController.hpp/.cpp` | Owns the nine secondary-SDF pattern material slots: authored catalogue defaults vs MusicScene axis/displacement setup, plus per-frame music modulation from `MusicAudioFrame`. |
 | `SceneDebugOverlayController.hpp/.cpp` | Keeps SDF-cube and mesh bounding-box debug overlays in sync with their settings; toggling on performs the one-shot chunk collection. |
 | `SceneWindowLayout.hpp` | Header-only binary split-tree layout for tiled scene panes: open/close/focus/maximize, flattened pane rectangles and draggable splitter handles. |
@@ -45,6 +47,13 @@ the saved `.scene` bundle directory: bundles are read and written through
   assets, foliage assets, a camera pose and a persistent event listener. The
   application supplies GPU wiring through the `SceneHost` interface, so the
   documents and managers here stay CPU-only.
+- Lisbon appends two named per-scene Solid layers, `Cristo Rei` and
+  `Ponte 25 de Abril`, in `MyApp::prepareContentLoad` before the build. The
+  loader receives their positional ids/names through
+  `SceneLoaderCallback::setSceneLayers`, stamps them with no-op chunk
+  collectors and returns near/far impostor bindings with
+  `disableRealLayer`; the raymarch table renders the real SDF and
+  `TreeImpostorRenderer` the billboard.
 - `GlobalTrees` is app-owned, not tab-owned: `MyApp` constructs it once during
   setup, injects the same `Layer` objects into every `LocalScene` through
   `SceneHost::tabCreated`/`installGlobalLayers`, and publishes the finished

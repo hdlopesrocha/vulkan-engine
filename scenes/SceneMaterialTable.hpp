@@ -36,6 +36,13 @@ inline constexpr int kSceneLayerBark006 = 29;      // textures/Bark_006
 inline constexpr int kSceneLayerBark006Grey = 30;  // textures/Bark_006_Grey
 inline constexpr int kSceneLayerBarkPine003 = 31;  // textures/Bark_Pine_003
 
+// Source packs used by the Lisbon landmarks (stable because new packs append).
+inline constexpr int kSceneLayerMetalPattern008 = 5;     // textures/Metal_Pattern_008
+inline constexpr int kSceneLayerConcreteBlocks013 = 12;  // textures/Concrete_Blocks_013
+inline constexpr int kSceneLayerAsphalt001 = 13;         // textures/Asphalt_001
+inline constexpr int kSceneLayerStoneFloor002 = 14;      // textures/Stone_Floor_002
+inline constexpr int kSceneLayerCrystalMetal001 = 18;    // textures/Crystal_Metal_001
+
 // The 35 hard-coded texture triples, in layer order (index = vector position).
 std::vector<SceneTextureTriple> sceneTextureTriples();
 

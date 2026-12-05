@@ -109,6 +109,7 @@
 #include "scenes/GlobalTrees.hpp"
 #include "vulkan/renderer/sceneview/SceneViewRenderer.hpp"
 #include "scenes/MainSceneLoader.hpp"
+#include "scenes/LisbonLoader.hpp"
 #include "utils/TreeBiomeCatalog.hpp"
 #include "scenes/TestSceneLoader.hpp"
 #include "scenes/MusicSceneLoader.hpp"
@@ -1931,7 +1932,7 @@ public:
         camera = sceneManager_->activeCamera();
         sceneRenderer->setWorld(world);
 
-        // VULKAN_GENERATE_SCENE=main|openworld|lisbon|christ-redeemer|test:
+        // VULKAN_GENERATE_SCENE=main|openworld|lisbon|test:
         // build the procedural landscape headlessly (the File > Generate Scene
         // menu entry) so
         // atmospheric captures have real terrain, mountains and vegetation
@@ -1946,8 +1947,6 @@ public:
                 sceneManager_->requestGenerate(scene::kOpenWorldType, {});
             } else if (kind == "lisbon") {
                 sceneManager_->requestGenerate(scene::kLisbonType, {});
-            } else if (kind == "christ-redeemer") {
-                sceneManager_->requestGenerate(scene::kChristRedeemerType, {});
             } else if (kind == "test") {
                 scene::LoadOptions options;
                 options.testShape = selectedTestShape_;
@@ -2341,9 +2340,6 @@ public:
         } else if (std::getenv("VULKAN_LISBON") != nullptr) {
             sceneManager_->requestGenerate(scene::kLisbonType, {});
             std::cout << "[MyApp::setup] Lisbon scene selected\n";
-        } else if (std::getenv("VULKAN_CHRIST_REDEEMER") != nullptr) {
-            sceneManager_->requestGenerate(scene::kChristRedeemerType, {});
-            std::cout << "[MyApp::setup] Christ Redeemer scene selected\n";
         } else if (std::getenv("VULKAN_MAIN_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kMainType, {});
             std::cout << "[MyApp::setup] Main scene selected\n";
@@ -2495,6 +2491,9 @@ public:
     // App-global tree layers: install the shared Layer objects into a scene and
     // publish the finished assets once the background build joins.
     void installGlobalLayers(Scene& scene);
+    // Adds the two Lisbon-owned landmark layers (Cristo Rei, Ponte 25 de
+    // Abril) when a Lisbon type is about to be generated. Idempotent by name.
+    void ensureLisbonLayers(Scene& scene);
     void pollGlobalTrees();
 
     // ── H3 (perf report 29): debug overlay collection gate ─────────────────
@@ -4442,9 +4441,6 @@ public:
                     if (ImGui::MenuItem("Lisbon")) {
                         sceneManager_->requestGenerate(scene::kLisbonType, {});
                     }
-                    if (ImGui::MenuItem("Christ Redeemer (Lisbon)")) {
-                        sceneManager_->requestGenerate(scene::kChristRedeemerType, {});
-                    }
                     if (ImGui::MenuItem("Test Shape")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;
@@ -4465,8 +4461,6 @@ public:
                         sceneManager_->requestNewTab(scene::kOpenWorldType, {}, true);
                     if (ImGui::MenuItem("New Lisbon Tab"))
                         sceneManager_->requestNewTab(scene::kLisbonType, {}, true);
-                    if (ImGui::MenuItem("New Christ Redeemer Tab"))
-                        sceneManager_->requestNewTab(scene::kChristRedeemerType, {}, true);
                     if (ImGui::MenuItem("New Test Shape Tab")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;
@@ -4635,8 +4629,6 @@ public:
                         sceneManager_->requestNewTab(scene::kOpenWorldType, {}, true);
                     if (ImGui::MenuItem("Lisbon"))
                         sceneManager_->requestNewTab(scene::kLisbonType, {}, true);
-                    if (ImGui::MenuItem("Christ Redeemer (Lisbon)"))
-                        sceneManager_->requestNewTab(scene::kChristRedeemerType, {}, true);
                     if (ImGui::MenuItem("Test Shape")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;
@@ -5735,7 +5727,6 @@ void MyApp::updateTreeRealLayer() {
 
         Scene& scene = world->activeScene();
         const glm::vec3 cameraPos = camera.getPosition();
-        const float handoff = std::max(0.0f, settings.impostorDistance);
         std::vector<Layer::Id> live;
         live.reserve(scene.layerCount());
         for (size_t i = 0; i < scene.layerCount(); ++i) {
@@ -5744,6 +5735,10 @@ void MyApp::updateTreeRealLayer() {
             std::shared_ptr<const LayerImpostor> asset = layer->impostor();
             if (!asset || asset->instances.empty()) continue;
             live.push_back(layer->id());
+            const float handoff = std::max(
+                0.0f, asset->impostorDistance > 0.0f
+                          ? asset->impostorDistance
+                          : settings.impostorDistance);
 
             // A settings-disabled family keeps its baked asset uploaded but
             // draws neither representation: hide the real raymarch root here
@@ -7596,6 +7591,20 @@ void MyApp::installGlobalLayers(Scene& scene) {
     }
 }
 
+void MyApp::ensureLisbonLayers(Scene& scene) {
+    auto* local = dynamic_cast<LocalScene*>(&scene);
+    if (!local) return;
+    auto ensure = [&](const char* name) {
+        for (size_t i = 0; i < local->layerCount(); ++i) {
+            const Layer* layer = local->layerAt(i);
+            if (layer && layer->name() == name) return;
+        }
+        local->addLayer(name, LayerRendererType::Solid);
+    };
+    ensure(LisbonLoader::kCristoReiLayerName);
+    ensure(LisbonLoader::kBridgeLayerName);
+}
+
 void MyApp::tabCreated(scene::SceneTab& tab) {
     if (!useRemote) installGlobalLayers(tab.world().scene());
 }
@@ -7639,6 +7648,9 @@ void MyApp::repopulateLayer(Layer::Id layer) {
     // Global tree layers are rendered by the raymarch table; their octrees
     // were stamped with no chunk collectors, so there is nothing to re-emit.
     if (layerPtr->isGlobal()) return;
+    // Landmark layers (Cristo Rei, 25 de Abril) use the same near/far
+    // raymarch+impostor path and are stamped without chunk collectors.
+    if (layerPtr->impostor()) return;
     // The GPU slots were freed; the octree still holds the data but the
     // tessellation dedup cache considers it up-to-date, so invalidate first
     // (otherwise the re-emit below is skipped as a no-op).
@@ -7792,6 +7804,8 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
         ? sceneManager_->typeFor(tab) : nullptr;
     configureSecondaryPatternMaterials(type != nullptr && type->musicReactive);
     selectedTestShape_ = tab.testShape();
+    if (type != nullptr && type->id == scene::kLisbonType)
+        ensureLisbonLayers(tab.world().scene());
 
     // Main-thread reset: joins old workers, waits the GPU, clears meshes and
     // resets the CPU trees. Nothing below this point touches Vulkan.
@@ -7810,16 +7824,31 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
 }
 
 scene::LoadContext MyApp::makeLoadContext(scene::SceneTab& tab) {
-    (void)tab;
     scene::LoadContext context;
+    Scene& scene = tab.world().scene();
+    const size_t layerCount = scene.layerCount();
+    context.updateHandlers.reserve(layerCount);
+    context.deleteHandlers.reserve(layerCount);
     {
         std::lock_guard<std::mutex> lock(layersSyncMutex_);
-        context.updateHandlers.reserve(collectors.size());
-        context.deleteHandlers.reserve(collectors.size());
-        for (auto& collector : collectors) {
-            if (!collector) continue;
-            context.updateHandlers.push_back(collector->updateHandler);
-            context.deleteHandlers.push_back(collector->deleteHandler);
+        for (size_t i = 0; i < layerCount; ++i) {
+            const Layer* layer = scene.layerAt(i);
+            const Layer::Id id = layer ? layer->id() : -1;
+            if (id >= 0 && static_cast<size_t>(id) < collectors.size() &&
+                collectors[static_cast<size_t>(id)]) {
+                context.updateHandlers.push_back(
+                    collectors[static_cast<size_t>(id)]->updateHandler);
+                context.deleteHandlers.push_back(
+                    collectors[static_cast<size_t>(id)]->deleteHandler);
+            } else {
+                // Keep the handler vector positional even for a layer whose
+                // collector is temporarily missing (e.g. a removed/readded
+                // id); the loader must never index a shorter vector.
+                context.updateHandlers.emplace_back(
+                    [](const OctreeNodeData&) {});
+                context.deleteHandlers.emplace_back(
+                    [](const OctreeNodeData&) {});
+            }
         }
     }
     context.videoBrushIndex = videoCubeMaterialIndex;

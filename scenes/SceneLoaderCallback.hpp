@@ -2,8 +2,10 @@
 
 #include <cstddef>
 #include <memory>
+#include <string>
 #include <vector>
 
+#include "../utils/Layer.hpp"
 #include "../utils/LayerImpostor.hpp"
 #include "../utils/LayerFoliage.hpp"
 #include "SceneCameraPose.hpp"
@@ -14,10 +16,13 @@ class IEventHandler;
 class SceneLoaderCallback {
 public:
     // One baked impostor asset to attach to an existing scene layer after the
-    // content build. See Layer::impostor().
+    // content build. See Layer::impostor(). `disableRealLayer` sets the layer's
+    // enabled flag to false so MyApp's automatic near/far hand-off can hide
+    // the real SDF beyond the impostor distance.
     struct LayerImpostorBinding {
         size_t layerIndex = 0;
         std::shared_ptr<const LayerImpostor> impostor;
+        bool disableRealLayer = false;
     };
     // One baked instanced-foliage asset to attach to an existing scene layer
     // after the content build. See Layer::foliage().
@@ -25,10 +30,24 @@ public:
         size_t layerIndex = 0;
         std::shared_ptr<const LayerFoliage> foliage;
     };
+    // Identity of one live scene layer in positional order. Delivered before
+    // loadScene() so a loader can find the layers it owns by name instead of
+    // assuming fixed list positions.
+    struct SceneLayerInfo {
+        Layer::Id id = -1;
+        std::string name;
+    };
 
     SceneLoaderCallback() = default;
     // Stored/destroyed polymorphically by SceneTab (unique_ptr base).
     virtual ~SceneLoaderCallback() = default;
+
+    // Positional snapshot of the live layer list, called on the build thread
+    // immediately before loadScene(). The order matches the octree/handler
+    // vectors; loaders that target named layers store the indices here.
+    virtual void setSceneLayers(const std::vector<SceneLayerInfo>& layers) {
+        (void)layers;
+    }
 
     // Dynamic layers: octrees[i] is scene layer i, with its update/delete
     // handlers at the same index. Implementations should tolerate any size

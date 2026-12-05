@@ -181,7 +181,10 @@ baked far-distance asset) and `impostorEnabled`. The nine global biome-tree
 layers (ids 3..11) are shared by every tab: their `enabled`/`impostorEnabled`
 gates work, but `layer.remove` and `layer.setRenderer` reject them (they are
 always solid and app-owned), and a gate change refreshes the raymarch table and
-the uploaded billboard assets.
+the uploaded billboard assets. Lisbon additionally creates two per-scene Solid
+layers named `Cristo Rei` and `Ponte 25 de Abril`; they are ordinary listed
+layers with their own near/far impostors, so keep their `Enabled` gate off for
+the automatic hand-off.
 
 ### Brush
 

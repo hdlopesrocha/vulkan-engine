@@ -174,7 +174,8 @@ three families × three generations:
 
 The layers are marked `Layer::isGlobal()` and shared by every `LocalScene`
 through `LocalScene::addGlobalLayers`, which keeps their dense ids at positions
-3..11 and reserves `nextLayerId_ = 12` for per-scene layers. Global layers are
+3..11 and reserves `nextLayerId_ = 12` for per-scene layers (Lisbon
+uses 12/13 for the Cristo Rei and Ponte 25 de Abril layers). Global layers are
 skipped by `resetAllLayers`, `stopPools`, `save` and `removeLayer`, so switching
 or closing a tab never clears the forest. `GlobalTrees` stops the nine octree
 pools once at shutdown.

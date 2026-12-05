@@ -1256,14 +1256,20 @@ void LocalScene::loadScene(SceneLoaderCallback& callback, std::vector<Octree::Oc
     std::cout << "LocalScene::loadScene() layers=" << layerCount() << std::endl;
     auto startTime = std::chrono::steady_clock::now();
     std::vector<Octree*> octrees;
+    std::vector<SceneLoaderCallback::SceneLayerInfo> layerInfos;
     {
         std::lock_guard<std::mutex> lock(layersMutex_);
         octrees.reserve(layers_.size());
-        for (auto& l : layers_) octrees.push_back(l->octree());
+        layerInfos.reserve(layers_.size());
+        for (auto& l : layers_) {
+            octrees.push_back(l->octree());
+            layerInfos.push_back({l->id(), l->name()});
+        }
     }
     // Pad handler vectors to the layer count so the loader can index freely.
     if (updateHandlers.size() < octrees.size()) updateHandlers.resize(octrees.size());
     if (deleteHandlers.size() < octrees.size()) deleteHandlers.resize(octrees.size());
+    callback.setSceneLayers(layerInfos);
     callback.loadScene(octrees, updateHandlers, deleteHandlers);
     // Attach the loader-baked impostor assets once the layer list is final.
     // The layer's octree is already built; the asset only feeds the far LOD
@@ -1276,7 +1282,10 @@ void LocalScene::loadScene(SceneLoaderCallback& callback, std::vector<Octree::Oc
             if (binding.layerIndex < layers_.size())
                 layer = layers_[binding.layerIndex];
         }
-        if (layer) layer->setImpostor(binding.impostor);
+        if (layer) {
+            layer->setImpostor(binding.impostor);
+            if (binding.disableRealLayer) layer->setEnabled(false);
+        }
     }
     // Attach the loader-baked instanced foliage after the layer list is final.
     for (const auto& binding : callback.layerFoliage()) {
@@ -1324,7 +1333,10 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
             if (!l || l->isGlobal()) continue; // rebuilt at startup
             names.push_back(l->name());
             renderers.push_back(static_cast<uint8_t>(l->renderer()));
-            enabled.push_back(l->enabled() ? 1u : 0u);
+            // Impostor atlases are CPU/GPU assets and are not serialized. Save
+            // a layer that had one as enabled so a reloaded file shows its real
+            // SDF instead of an invisible disabled layer.
+            enabled.push_back((l->impostor() || l->enabled()) ? 1u : 0u);
             trees.push_back(l->octree());
         }
         layerCount = static_cast<uint32_t>(names.size());
