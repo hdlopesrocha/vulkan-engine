@@ -5,10 +5,11 @@ terrain inputs, not material displacement maps: the `textures/<Pack>/HEIGHT.jpg`
 maps belong to the texture packs (see [`textures/README.md`](../textures/README.md)),
 while a raster here is decoded once and sampled as a world-space height field.
 
-The Makefile copies the whole `heightmaps/` tree (including the source zips when
-present) to `bin/heightmaps/` on every build, so runtime paths are relative to
-`bin/`. The generated `lisbon/lisbon_wide.tif` is committed; the source zips are
-local inputs used only by the regeneration script.
+The Makefile stages the runtime rasters under `bin/heightmaps/` on every build,
+so runtime paths are relative to `bin/`. The generated
+`lisbon/lisbon_wide.tif` and the EU-DEM source zips are committed: the GeoTIFF
+is the runtime input, while the zips keep `scripts/build_lisbon_dem.sh`
+reproducible. The build deliberately skips the `N*.zip` sources when staging.
 
 ## Layout
 
@@ -75,7 +76,7 @@ bridge towers are in the same header.
 
 ## Notes
 
-- Keep the source zips: they are the reproducible input for the build script.
+- Keep the committed source zips: they are the reproducible input for the build script.
 - A missing or unreadable GeoTIFF leaves `RasterHeightFunction` with
   `isLoaded() == false` and a descriptive `error()`; the Lisbon loader logs it
   and leaves the scene layers empty.
