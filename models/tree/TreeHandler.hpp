@@ -7,13 +7,12 @@
 #include <cstddef>
 #include <vector>
 
-#include "../painters/brush/SimpleBrush.hpp"
-#include "../sdf/operations/AddSignedDistanceOperation.hpp"
-#include "../sdf/primitives/TaperedCapsuleDistanceFunction.hpp"
-#include "../space/Octree.hpp"
-#include "../space/Simplifier.hpp"
-#include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
-#include "AttractorField.hpp"
+#include "../../painters/brush/SimpleBrush.hpp"
+#include "../../sdf/operations/AddSignedDistanceOperation.hpp"
+#include "../../sdf/primitives/TaperedCapsuleDistanceFunction.hpp"
+#include "../../space/Octree.hpp"
+#include "../../space/Simplifier.hpp"
+#include "../../painters/textureCoordinates/TriplanarMappingPainter.hpp"
 #include "TreeGenerator.hpp"
 #include "TreeParameters.hpp"
 #include "TreeNode.hpp"

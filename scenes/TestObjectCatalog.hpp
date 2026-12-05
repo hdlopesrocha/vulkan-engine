@@ -54,9 +54,9 @@
 #include "../sdf/primitives/ObjDistanceFunction.hpp"
 
 // Procedural tree (space colonization -> tapered-capsule branches).
-#include "../tree/TreeHandler.hpp"
-#include "../tree/TreeParameters.hpp"
-#include "../tree/TreePresets.hpp"
+#include "../models/tree/TreeHandler.hpp"
+#include "../models/tree/TreeParameters.hpp"
+#include "../models/tree/TreePresets.hpp"
 #include "../utils/TreeShapeCatalog.hpp"
 
 #include "../painters/brush/SimpleBrush.hpp"
@@ -363,10 +363,10 @@ public:
                 break;
             }
             case TestShape::ObjMesh: {
-                std::cout << "\topaqueLayer.add(obj mesh models/bunny.obj)" << std::endl;
+                std::cout << "\topaqueLayer.add(obj mesh assets/models/bunny.obj)" << std::endl;
                 // Texture coordinates from the OBJ are ignored; the brush uses
                 // triplanar mapping like every other catalogue entry.
-                ObjDistanceFunction function("models/bunny.obj", model, tileSize);
+                ObjDistanceFunction function("assets/models/bunny.obj", model, tileSize);
                 if (!function.empty()) {
                     opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(7), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 }

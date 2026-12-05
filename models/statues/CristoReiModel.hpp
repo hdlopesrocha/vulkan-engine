@@ -4,8 +4,8 @@
 
 #include <glm/glm.hpp>
 
-#include "../space/Octree.hpp"
-#include "../utils/TreeImpostor.hpp"
+#include "../../space/Octree.hpp"
+#include "../../utils/TreeImpostorSolid.hpp"
 
 // Sanctuary of Christ the King (Cristo Rei), Alto do Pragal, Almada.
 //

@@ -107,7 +107,7 @@ two wind terms:
 The cards are all uploaded as one 161k-instance draw; the LOD happens in the
 vertex stage so dropped cards never rasterise (no extra compute or indirect
 pipeline). `axisZCell.w` carries the packed cell + rank from
-`foliage/FoliageLeafType.hpp`; the shader extracts both. It computes the card's
+`models/tree/foliage/FoliageLeafType.hpp`; the shader extracts both. It computes the card's
 projected height as a fraction of the viewport:
 
 ```

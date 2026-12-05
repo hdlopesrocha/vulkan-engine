@@ -4,14 +4,14 @@
 #include <cmath>
 #include <iostream>
 
-#include "../painters/brush/SimpleBrush.hpp"
-#include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
-#include "../sdf/operations/AddSignedDistanceOperation.hpp"
-#include "../sdf/primitives/BoxDistanceFunction.hpp"
-#include "../sdf/primitives/CapsuleDistanceFunction.hpp"
-#include "../sdf/primitives/CylinderDistanceFunction.hpp"
-#include "../space/Simplifier.hpp"
-#include "SceneMaterialTable.hpp"
+#include "../../painters/brush/SimpleBrush.hpp"
+#include "../../painters/textureCoordinates/TriplanarMappingPainter.hpp"
+#include "../../sdf/operations/AddSignedDistanceOperation.hpp"
+#include "../../sdf/primitives/BoxDistanceFunction.hpp"
+#include "../../sdf/primitives/CapsuleDistanceFunction.hpp"
+#include "../../sdf/primitives/CylinderDistanceFunction.hpp"
+#include "../../space/Simplifier.hpp"
+#include "../../scenes/SceneMaterialTable.hpp"
 
 namespace {
 

@@ -6,9 +6,9 @@ only; the generated foliage clusters feed the instanced leaf-card system
 (see `docs/foliage.md`) and the impostor bake. The placement, shape and palette
 parameters below still configure those clusters.
 
-Status: implemented in `tree/TreeParameters.hpp`, `tree/TreePresets.hpp`,
-`tree/TreeGenerator.hpp`, `tree/FoliageDistanceFunction.hpp`,
-`tree/TreeHandler.hpp`, `widgets/TreeWidget.{hpp,cpp}` and a one-line
+Status: implemented in `models/tree/TreeParameters.hpp`, `models/tree/TreePresets.hpp`,
+`models/tree/TreeGenerator.hpp`, `models/tree/FoliageDistanceFunction.hpp`,
+`models/tree/TreeHandler.hpp`, `widgets/TreeWidget.{hpp,cpp}` and a one-line
 editor-state fix in `MyApp.cpp`. The Space Colonization growth, branch
 capsules, taper functions, crown construction and octree insertion architecture
 are unchanged; this report covers the foliage work only.
@@ -280,8 +280,8 @@ in `logs/build.log`). This compiles the tree headers, `TreeHandler`,
 ### 7.2 Shape and deformation harness
 
 A standalone harness was compiled against the repository headers and sources
-(`tree/FoliageDistanceFunction.hpp`, `tree/TreeGenerator.hpp`,
-`tree/TreePresets.hpp`, geometry and SDF support files; no engine changes).
+(`models/tree/FoliageDistanceFunction.hpp`, `models/tree/TreeGenerator.hpp`,
+`models/tree/TreePresets.hpp`, geometry and SDF support files; no engine changes).
 It samples the production SDF; it does not re-implement the profiles.
 
 Shape sampling used half extents `(0.10, 0.05, 0.03)` and a full 3D grid. The

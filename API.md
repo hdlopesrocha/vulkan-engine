@@ -66,11 +66,12 @@ to widgets and loaders are documented in the folder API files for `scenes/`,
 | Area | API |
 |------|-----|
 | Application, scenes, loaders | [app/API.md](app/API.md), [scenes/API.md](scenes/API.md), [utils/API.md](utils/API.md) |
+| 3D models and trees | [models/API.md](models/API.md), [models/tree/API.md](models/tree/API.md) |
 | Rendering infrastructure | [vulkan/API.md](vulkan/API.md), [vulkan/renderer/API.md](vulkan/renderer/API.md) |
 | Renderers | [vulkan/renderer/octree/API.md](vulkan/renderer/octree/API.md), [sky](vulkan/renderer/sky/API.md), [water](vulkan/renderer/water/API.md), [vegetation](vulkan/renderer/vegetation/API.md), [foliage](vulkan/renderer/foliage/API.md), [post](vulkan/renderer/post/API.md) |
-| Foliage | [foliage/API.md](foliage/API.md) |
+| Foliage | [models/tree/foliage/API.md](models/tree/foliage/API.md) |
 | Shader interfaces | [shaders/API.md](shaders/API.md), [shaders/includes/API.md](shaders/includes/API.md), [shaders/types/API.md](shaders/types/API.md) |
-| World data | [space/API.md](space/API.md), [sdf/API.md](sdf/API.md), [tree/API.md](tree/API.md), [math/API.md](math/API.md), [painters/API.md](painters/API.md) |
+| World data | [space/API.md](space/API.md), [sdf/API.md](sdf/API.md), [models/tree/API.md](models/tree/API.md), [math/API.md](math/API.md), [painters/API.md](painters/API.md) |
 | Weather and seasons | [weather/API.md](weather/API.md) |
 | Services and server | [services/API.md](services/API.md), [server/API.md](server/API.md), [server/web/src/API.md](server/web/src/API.md) |
 | UI | [widgets/API.md](widgets/API.md), [events/API.md](events/API.md) |

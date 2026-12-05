@@ -2,6 +2,11 @@
 
 Procedural tree generation and octree integration: crown sampling, space-colonization growth, foliage-cluster placement, branch-only octree stamping and the paper/cork-oak presets.
 
+Every public type lives in its own header (the one-type-per-header rule in
+[`../../docs/coding-rules.md`](../../docs/coding-rules.md)); include the owning
+header directly rather than an umbrella. `TreePresets.hpp` owns `TreePreset`
+plus its preset free functions.
+
 ## Classes
 
 ### `AttractorField` (`AttractorField.hpp`)
@@ -43,17 +48,17 @@ Standalone oriented leaf-volume SDF primitive (`TreeHandler` no longer stamps it
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
-| `CrownShape` | `TreeParameters.hpp` | `Ellipsoid = 0`, `Sphere`, `Cylinder`, `Cone`, `InvertedCone`, `Teardrop`, `Umbrella`, `Fan`, `Box`, `Count` | Crown envelope; `Fan` flattens via `crownFlattenZ`. |
-| `AttractorDistribution` | `TreeParameters.hpp` | `Volume = 0`, `Shell`, `Count` | `Shell` reproduces the paper's near-envelope examples. |
-| `TaperFunction` | `TreeParameters.hpp` | `Exponential = 0`, `Linear`, `Inverse`, `Sigmoid`, `DiscretePerOrder`, `PipeModel`, `DaVinci`, `Count` | Branch radius falloff; pipe model/Da Vinci derive radii bottom-up. |
-| `FoliageShape` | `TreeParameters.hpp` | `Round = 0`, `Elliptic`, `Lanceolate`, `Lobed`, `Needle`, `Count` | Silhouette of one foliage volume. |
-| `FoliageBump` | `TreeParameters.hpp` | `None = 0`, `Perlin`, `Sine`, `Saw`, `Decay`, `Bell`, `Spikes`, `Count` | Surface displacement function along a rotatable direction. |
-| `FoliageParameters` | `TreeParameters.hpp` | `bool enabled = true`; `int materialIndex = 3`; placement `float density = 0.60f`, `minDepthFraction = 0.45f`, `size = 0.06f`, `sizeJitter = 0.45f`, `lengthScale = 1.3f`, `widthScale = 1.00f`, `thickness = 0.55f`, `outwardOffset = 0.04f`, `surfaceThreshold = 0.55f`, `int minBranchOrder = 1`, `maxClusters = 180`, `seed = 7`, `bool surfaceOnly = false`; `FoliageShape shape = FoliageShape::Elliptic`; `FoliageBump bump = FoliageBump::Perlin`; `float bumpFrequency = 5.0f`, `bumpAmplitude = 0.50f`, `bumpRotationDeg = 0.0f`; `glm::vec3 primaryColor{0.16f, 0.42f, 0.07f}`, `secondaryColor{0.45f, 0.68f, 0.12f}`; `float colorNoiseFrequency = 0.9f`, `colorVariation = 0.60f` | Foliage placement, silhouette, bump and palette. `enabled` now gates leaf-card generation; the tree SDF never stamps these clusters as volumes. `operator==` is defaulted. |
+| `CrownShape` | `CrownShape.hpp` | `Ellipsoid = 0`, `Sphere`, `Cylinder`, `Cone`, `InvertedCone`, `Teardrop`, `Umbrella`, `Fan`, `Box`, `Count` | Crown envelope; `Fan` flattens via `crownFlattenZ`. |
+| `AttractorDistribution` | `AttractorDistribution.hpp` | `Volume = 0`, `Shell`, `Count` | `Shell` reproduces the paper's near-envelope examples. |
+| `TaperFunction` | `TaperFunction.hpp` | `Exponential = 0`, `Linear`, `Inverse`, `Sigmoid`, `DiscretePerOrder`, `PipeModel`, `DaVinci`, `Count` | Branch radius falloff; pipe model/Da Vinci derive radii bottom-up. |
+| `FoliageShape` | `FoliageShape.hpp` | `Round = 0`, `Elliptic`, `Lanceolate`, `Lobed`, `Needle`, `Count` | Silhouette of one foliage volume. |
+| `FoliageBump` | `FoliageBump.hpp` | `None = 0`, `Perlin`, `Sine`, `Saw`, `Decay`, `Bell`, `Spikes`, `Count` | Surface displacement function along a rotatable direction. |
+| `FoliageParameters` | `FoliageParameters.hpp` | `bool enabled = true`; `int materialIndex = 3`; placement `float density = 0.60f`, `minDepthFraction = 0.45f`, `size = 0.06f`, `sizeJitter = 0.45f`, `lengthScale = 1.3f`, `widthScale = 1.00f`, `thickness = 0.55f`, `outwardOffset = 0.04f`, `surfaceThreshold = 0.55f`, `int minBranchOrder = 1`, `maxClusters = 180`, `seed = 7`, `bool surfaceOnly = false`; `FoliageShape shape = FoliageShape::Elliptic`; `FoliageBump bump = FoliageBump::Perlin`; `float bumpFrequency = 5.0f`, `bumpAmplitude = 0.50f`, `bumpRotationDeg = 0.0f`; `glm::vec3 primaryColor{0.16f, 0.42f, 0.07f}`, `secondaryColor{0.45f, 0.68f, 0.12f}`; `float colorNoiseFrequency = 0.9f`, `colorVariation = 0.60f` | Foliage placement, silhouette, bump and palette. `enabled` now gates leaf-card generation; the tree SDF never stamps these clusters as volumes. `operator==` is defaulted. |
 | `TreeParameters` | `TreeParameters.hpp` | Crown: `CrownShape crownShape`, `AttractorDistribution crownDistribution`, `float crownCenterY = 1.30f`, `crownRadiusXZ = 0.72f`, `crownRadiusY = 0.62f`, `crownFlattenZ = 1.0f`, `crownShellThickness = 0.30f`, `int attractorCount = 1000`, `seed = 42`; growth: `float influenceRadius = 0.42f`, `killRadius = 0.16f`, `segmentLength = 0.15f`, `upwardBias = 0.06f`, `int maxIterations = 300`, `maxNodes = 1500`; taper: `TaperFunction taperFunction`, `float rootRadius = 0.045f`, `taper = 0.965f`, `taperRate = 0.06f`, `pipeExponent = 2.3f`, `minRadius = 0.020f`; `FoliageParameters foliage`; `float meshMinSize = 2.0f` | Complete generator input, snapshotted into `scene::LoadOptions`; `operator==` is defaulted. |
 | `TreeNode` | `TreeNode.hpp` | `glm::vec3 position`; `float radius`; `int parent = -1`, `depth = 0`, `branchOrder = 0`; `TreeNode()`; `TreeNode(const glm::vec3& pos, float r, int p, int d, int order = 0)` | `parent` indexes `TreeGenerator::nodes`; the root uses -1. |
-| `Attractor` | `TreeNode.hpp` | `glm::vec3 position`; `int nearest = 0`; `bool alive = true` | Attractor plus cached nearest node. |
+| `Attractor` | `Attractor.hpp` | `glm::vec3 position`; `int nearest = 0`; `bool alive = true` | Attractor plus cached nearest node. |
 | `TreeGenerator::Stats` | `TreeGenerator.hpp` | `int nodes`, `segments`, `attractors`, `aliveAttractors`, `iterations`, `maxDepth`, `foliageClusters`; `bool capped` | `capped` reports hitting `TreeParameters::maxNodes`. |
-| `FoliageCluster` | `TreeGenerator.hpp` | `glm::vec3 center`, `axisX`, `axisY`, `axisZ`; `float halfX = 0.1f`, `halfY = 0.06f`, `halfZ = 0.03f`, `tint = 0.5f` | Unit axes in normalized space; `tint` is the primary→secondary blend. |
+| `FoliageCluster` | `FoliageCluster.hpp` | `glm::vec3 center`, `axisX`, `axisY`, `axisZ`; `float halfX = 0.1f`, `halfY = 0.06f`, `halfZ = 0.03f`, `tint = 0.5f` | Unit axes in normalized space; `tint` is the primary→secondary blend. |
 | `TreeHandler::Segment` | `TreeHandler.hpp` | `glm::vec3 start`, `end`; `float r1`, `r2`; `int depth` | Flat renderer-friendly branch segment. |
 | `TreePreset` | `TreePresets.hpp` | `Generic = 0`, `Paper3a`, `Paper3b`, `Paper3c`, `Paper3d`, `Paper4a`, `Paper4b`, `Paper5a`, `Paper5b`, `Paper6a`, `Paper6b`, `Paper7`, `Paper8`, `Paper9`, `Paper12`, `CorkYoung`, `CorkMiddleAged`, `CorkOld`, `Count` | Paper archetypes plus the cork-oak age series. |
 
@@ -75,4 +80,4 @@ Standalone oriented leaf-volume SDF primitive (`TreeHandler` no longer stamps it
 - Growth is deterministic for a given `TreeParameters::seed`; changing the seed or crown sliders repopulates the attractor field.
 - Foliage distances are deliberate lower bounds: under-estimation costs extra octree subdivision, over-estimation would punch holes in the surface.
 - Each branch is applied separately so its queries stay inside that branch's bounding sphere. `TreeHandler::applyToOctree` raises radii to at least half the leaf size so thin tips stay representable.
-- See [docs/procedural_tree.md](../docs/procedural_tree.md) and [docs/foliage_variations.md](../docs/foliage_variations.md); the loaders that stamp trees are documented in [../utils/API.md](../utils/API.md).
+- See [docs/procedural_tree.md](../../docs/procedural_tree.md) and [docs/foliage_variations.md](../../docs/foliage_variations.md); the loaders that stamp trees are documented in [../../utils/API.md](../../utils/API.md).

@@ -329,7 +329,7 @@ layer's whole-slice rebuild; a region-limited BFS is the next step.
 
 - **Goal:** halve card overdraw outside the first ring without changing the
   close view.
-- **Touch:** `foliage/FoliageSystem.cpp`, `foliage/FoliageSettings.hpp`,
+- **Touch:** `models/tree/foliage/FoliageSystem.cpp`, `models/tree/foliage/FoliageSettings.hpp`,
   `MyApp.cpp`, `docs/foliage.md`.
 - **Approach:** per-cluster distance/screen-size tier emitting 16/8/4 cards;
   per-cluster bounding-sphere cull when the flat vector is built. Keep the

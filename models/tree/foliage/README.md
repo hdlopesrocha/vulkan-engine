@@ -1,4 +1,4 @@
-# `foliage/`
+# `models/tree/foliage/`
 
 CPU-side instanced tree foliage. `FoliageSystem` turns the foliage clusters that
 `tree::TreeGenerator` already placed on the outer branches into deterministic
@@ -77,7 +77,7 @@ their mip chains cannot bleed into a neighbouring spray.
 `MainSceneLoader` builds one asset per tree layer on its parallel workers and
 attaches it through `SceneLoaderCallback::layerFoliage`; `MyApp` uploads the
 rebuilt cards and draws them in the solid pass. The exact wiring is listed in
-[../vulkan/renderer/foliage/API.md](../vulkan/renderer/foliage/API.md).
+[../../../vulkan/renderer/foliage/API.md](../../../vulkan/renderer/foliage/API.md).
 
 ## Limits
 

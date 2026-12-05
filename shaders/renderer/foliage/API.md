@@ -31,7 +31,7 @@ shrinks the card. Wind combines `foliageSwayOffset()` and
 `axisZCell.w` packs the atlas array layer in the low three bits
 (`FOLIAGE_CARD_CELL_MASK`) and a deterministic 0..15 rank inside the card's
 cluster above it (`FOLIAGE_CARD_RANK_SHIFT`, `FOLIAGE_CARD_RANK_COUNT`), matching
-`foliage/FoliageLeafType.hpp`. The macros and the `foliageCardCell()` /
+`models/tree/foliage/FoliageLeafType.hpp`. The macros and the `foliageCardCell()` /
 `foliageCardRank()` extractors are local to `Foliage.vert` because the fragment
 stage only consumes the already-extracted cell. The vertex stage computes the
 card's projected height as
@@ -89,4 +89,4 @@ first.
 - The stage is a cutout: no blending, depth write on, `VK_CULL_MODE_NONE`.
 - `render.yzw` are reserved and currently ignored.
 - Compile with `make shaders` (`glslc --target-env=vulkan1.3 -Ishaders/includes`).
-- See [README.md](README.md), [`../../../foliage/API.md`](../../../foliage/API.md) and [`../../../vulkan/renderer/foliage/API.md`](../../../vulkan/renderer/foliage/API.md).
+- See [README.md](README.md), [`../../../models/tree/foliage/API.md`](../../../models/tree/foliage/API.md) and [`../../../vulkan/renderer/foliage/API.md`](../../../vulkan/renderer/foliage/API.md).

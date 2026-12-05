@@ -8,8 +8,10 @@
 #include <random>
 #include <vector>
 
+#include "Attractor.hpp"
+#include "AttractorDistribution.hpp"
+#include "CrownShape.hpp"
 #include "TreeParameters.hpp"
-#include "TreeNode.hpp"
 
 namespace tree {
 

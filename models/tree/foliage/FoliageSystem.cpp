@@ -1,6 +1,7 @@
 #include "FoliageSystem.hpp"
 
-#include "../tree/TreeHandler.hpp"
+#include "../FoliageCluster.hpp"
+#include "../TreeHandler.hpp"
 
 #include <algorithm>
 #include <cmath>

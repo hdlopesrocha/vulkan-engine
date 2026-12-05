@@ -82,4 +82,4 @@ normal `cp -a textures bin/` build rule, and shaders load from
 - The tree SDF is branches only; the renderer is the sole near foliage
   representation. The distant impostor bake is a separate representation.
 - Shaders: [`../../../shaders/renderer/foliage/`](../../../shaders/renderer/foliage/README.md).
-- CPU builder: [`../../../foliage/`](../../../foliage/README.md).
+- CPU builder: [`models/tree/foliage/`](../../../models/tree/foliage/README.md).

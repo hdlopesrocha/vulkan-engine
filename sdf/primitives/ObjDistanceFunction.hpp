@@ -15,7 +15,7 @@
 #include "ObjMesh.hpp"
 
 // Exact (up to float precision) Euclidean SDF of an arbitrary closed-ish
-// triangle mesh, e.g. models/bunny.obj. The mesh is centred on the origin and
+// triangle mesh, e.g. assets/models/bunny.obj. The mesh is centred on the origin and
 // uniformly scaled so its furthest vertex sits on the unit sphere, then baked
 // into world space with the model transform — so non-uniform scale and
 // rotation stay exact, matching the other mesh-derived primitives.

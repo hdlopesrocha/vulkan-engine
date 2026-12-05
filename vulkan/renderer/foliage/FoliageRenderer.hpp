@@ -3,9 +3,9 @@
 #include "../Renderer.hpp"
 #include "../../core/VulkanApp.hpp"
 #include "../../resources/Buffer.hpp"
-#include "../../../foliage/FoliageInstance.hpp"
-#include "../../../foliage/FoliageLeafType.hpp"
-#include "../../../foliage/FoliageSettings.hpp"
+#include "../../../models/tree/foliage/FoliageInstance.hpp"
+#include "../../../models/tree/foliage/FoliageLeafType.hpp"
+#include "../../../models/tree/foliage/FoliageSettings.hpp"
 
 #include <cstdint>
 #include <span>

@@ -1,5 +1,11 @@
 #pragma once
 
+#include "AttractorDistribution.hpp"
+#include "CrownShape.hpp"
+#include "FoliageBump.hpp"
+#include "FoliageParameters.hpp"
+#include "FoliageShape.hpp"
+#include "TaperFunction.hpp"
 #include "TreeParameters.hpp"
 
 namespace tree {

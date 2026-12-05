@@ -7,9 +7,11 @@
 
 #include <stb/stb_perlin.h>
 
-#include "../math/geometry/BoundingSphere.hpp"
-#include "../sdf/core/SignedDistanceFunction.hpp"
-#include "TreeParameters.hpp"
+#include "../../math/geometry/BoundingSphere.hpp"
+#include "../../sdf/core/SignedDistanceFunction.hpp"
+#include "FoliageBump.hpp"
+#include "FoliageParameters.hpp"
+#include "FoliageShape.hpp"
 
 namespace tree {
 

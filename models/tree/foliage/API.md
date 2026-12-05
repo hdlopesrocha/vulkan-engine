@@ -1,4 +1,4 @@
-# `foliage/` API
+# `models/tree/foliage/` API
 
 Public CPU surface of the leaf-card foliage builder: settings, atlas cell /
 family enums, the world-space card POD and the deterministic scatter system.
@@ -57,4 +57,4 @@ Card-rank packing (also mirrored in `shaders/renderer/foliage/Foliage.vert`):
 - `atlasCell` is the packed cell + rank, never a bare cell index: the low three bits are always a valid 0..5 cell and bits 3..6 a 0..15 rank. `fade` is 1 from the builder and is available to loaders for LOD cross-fades.
 - The rank is deterministic for a given `(tree, transform, family, settings, seed)` and is emitted in scatter order, so it is uniformly distributed over the cluster ellipsoid.
 - The static `buildTree()` / `appendTree()` functions are re-entrant; `buildAll()` mutates the owning object and must not be called concurrently on the same instance.
-- See [README.md](README.md), [../tree/API.md](../tree/API.md) and [../vulkan/renderer/foliage/API.md](../vulkan/renderer/foliage/API.md).
+- See [README.md](README.md), [../API.md](../API.md) and [../../../vulkan/renderer/foliage/API.md](../../../vulkan/renderer/foliage/API.md).

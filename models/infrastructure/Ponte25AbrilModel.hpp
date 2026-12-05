@@ -4,8 +4,8 @@
 
 #include <glm/glm.hpp>
 
-#include "../space/Octree.hpp"
-#include "../utils/TreeImpostor.hpp"
+#include "../../space/Octree.hpp"
+#include "../../utils/TreeImpostorSolid.hpp"
 
 // Ponte 25 de Abril (formerly Ponte Salazar), Lisbon.
 //

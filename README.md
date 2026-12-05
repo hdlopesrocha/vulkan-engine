@@ -25,7 +25,9 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
 - **Procedural and real-world worlds** — Main, Open World, Lisbon, Test Shape
   and Music scenes with heightfield terrain, monument/bridge SDFs, roads, GPU
   droplets, trees and grass; Lisbon samples a wide multi-tile EU-DEM satellite
-  DEM at 50 m and includes Cristo Rei and the Ponte 25 de Abril.
+  DEM at 125 m, cuts the OSM main highways into the terrain and includes
+  Cristo Rei, the Ponte 25 de Abril, the Castelo de São Jorge, the Aqueduto
+  das Águas Livres and the Padrão dos Descobrimentos.
 - **Full SDF library** — primitives, CSG/blends, sweeps, extrusions, noise
   effects, SVG extrusion and height-map terrain.
 - **Sky and atmosphere** — Rayleigh/Mie scattering, height fog, volumetric
@@ -123,7 +125,7 @@ top-level API index are in [API.md](API.md).
 | Input, events, controllers | [events/README.md](events/README.md) |
 | Camera, lights, height fields, geometry | [math/README.md](math/README.md) |
 | Shared plain-data types and settings | [types/README.md](types/README.md) |
-| Procedural trees | [tree/README.md](tree/README.md) |
+| 3D models, trees and foliage | [models/README.md](models/README.md), [models/tree/README.md](models/tree/README.md) |
 | ImGui widgets | [widgets/README.md](widgets/README.md) |
 | Headless/streaming server and agent API | [server/README.md](server/README.md) |
 | Test scripts and acceptance sweeps | [scripts/README.md](scripts/README.md), [tests/README.md](tests/README.md) |

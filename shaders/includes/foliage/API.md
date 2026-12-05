@@ -7,7 +7,7 @@ Shared leaf-atlas and wind functions for the foliage stages.
 `LeafAtlas.glsl`:
 - `FOLIAGE_ATLAS_COLUMNS 4`, `FOLIAGE_ATLAS_ROWS 2`,
   `FOLIAGE_ATLAS_CELL_SIZE 512`, `FOLIAGE_LEAF_TYPE_COUNT 6` — must match
-  `foliage/FoliageLeafType.hpp` and `FoliageRenderer`.
+  `models/tree/foliage/FoliageLeafType.hpp` and `FoliageRenderer`.
 - `const vec2 FOLIAGE_UV_INSET = vec2(1.5 / 512.0)` — card UV inset.
 
 `Wind.glsl`:
@@ -60,5 +60,5 @@ layout(push_constant) uniform FoliagePushConstants {
 - `foliageCardUV()` is idempotent and safe at UV borders.
 - Wind functions are stateless and pure; time/strength must be supplied by the
   caller. With `strength == 0` both offsets return zero.
-- Keep constants in lockstep with `foliage/FoliageLeafType.hpp` (cell grid) and
+- Keep constants in lockstep with `models/tree/foliage/FoliageLeafType.hpp` (cell grid) and
   `FoliageRenderer::FoliagePushConstants` (block layout).

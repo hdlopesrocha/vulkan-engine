@@ -22,6 +22,6 @@ stage entry point; `Foliage.vert`/`Foliage.frag` include them.
   of the filtered sample.
 - Wind helpers are pure functions (no UBO); the caller supplies the frame's
   time/direction/strength from the renderer push constants.
-- CPU twin constants live in [`../../../foliage/FoliageLeafType.hpp`](../../../foliage/FoliageLeafType.hpp)
+- CPU twin constants live in [`../../../models/tree/foliage/FoliageLeafType.hpp`](../../../models/tree/foliage/FoliageLeafType.hpp)
   and the renderer push block in
   [`../../../vulkan/renderer/foliage/FoliageRenderer.hpp`](../../../vulkan/renderer/foliage/FoliageRenderer.hpp).
