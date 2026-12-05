@@ -18,6 +18,7 @@ Helper scripts for validation, benchmarking, visual comparison, asset conversion
 | `generate_moon_maps.py` | Regenerates `textures/sky/moon/moon_normal.png` and `moon_surface.png` from the NASA LOLA elevation map (numpy + ImageMagick). |
 | `build_lisbon_dem.sh` | Mosaics the zipped EU-DEM tiles, warps them to a 40 x 50 km UTM 29N GeoTIFF at 125 m, rewrites sea/nodata to a −200 m seabed and writes the optional `heightmaps/lisbon/lisbon_wide.tif` cache/fallback (GDAL CLI + Python bindings; the app normally warps the zips at runtime). |
 | `build_leaf_atlas.sh` | Builds the CC0 AmbientCG leaf source sheets into ten-leaf spray cells and packs `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png` (ImageMagick). |
+| `fetch_madeira_dem.sh` | Downloads the three Copernicus GLO-30 DSM tiles covering Madeira, the Desertas and Porto Santo, verifies their SHA-256 checksums and leaves them under `heightmaps/madeira/` for the runtime GDAL warp. |
 | `fetch_lisbon_roads.py` | Downloads Lisbon motorway/trunk/primary ways (and `_link` ramps) from Overpass, projects and clips them to the scene crop, and writes `roads/lisbon_highways.geojson` (ODbL). Reproducible source for the runtime road network. |
 | `agent_client.py` | Dependency-free HTTP/WebSocket client for the agent API (state, render, JSON commands). |
 | `convert_videos.sh` | The only video conversion/staging path: raw masters to square short-GOP H.264 and staged `bin/videos/`. |

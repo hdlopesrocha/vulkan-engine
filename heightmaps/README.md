@@ -17,9 +17,14 @@ offline cache/fallback produced from the same zips.
 
 ```text
 heightmaps/
-├── N*.zip                         primary EU-DEM v1.1 runtime tiles, 25 m, LAEA
-└── lisbon/
-    └── lisbon_wide.tif            optional cached/fallback grid, 320 x 400, UTM 29N, 125 m
+├── N*.zip                         Lisbon EU-DEM v1.1 runtime tiles, 25 m, LAEA
+├── lisbon/
+│   └── lisbon_wide.tif            optional Lisbon cache/fallback, 320 x 400, UTM 29N, 125 m
+└── madeira/
+    ├── N32W018.tif                Copernicus GLO-30 DSM, western Madeira
+    ├── N32W017.tif                Copernicus GLO-30 DSM, central/eastern Madeira
+    ├── N33W017.tif                Copernicus GLO-30 DSM, Porto Santo
+    └── README.md                  Madeira provenance and regeneration
 ```
 
 ## Lisbon (runtime zips + cached GeoTIFF)
@@ -66,6 +71,18 @@ The script performs that pipeline offline, rewrites sea/nodata cells to −200 m
 and writes `heightmaps/lisbon/lisbon_wide.tif` as a cache/fallback. The
 extent/pixel size must match `scenes/LisbonGeoreference.hpp`; the UTM
 coordinates of Cristo Rei and the bridge towers are in the same header.
+
+## Madeira (`madeira/`)
+
+Three Copernicus DEM GLO-30 DSM tiles (30 m, WGS 84, 1 x 1 degree COGs)
+cover Madeira (`N32W018`, `N32W017`) and Porto Santo (`N33W017`). The engine
+opens them one by one with GDAL, mosaics the VRT and warps the result to UTM
+zone 28N at 200 m for the 112 x 88 km `Madeira` scene. No wide raster is
+generated; see [`madeira/README.md`](madeira/README.md) and
+[`docs/madeira.md`](../docs/madeira.md).
+
+The tiles are downloaded by `scripts/fetch_madeira_dem.sh`, which also verifies
+their SHA-256 checksums.
 
 ## Runtime use
 

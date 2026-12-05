@@ -115,7 +115,7 @@ bool readGeoTiffSources(const std::vector<std::string> &sourcePaths,
         nullptr);
     GDALBuildVRTOptionsFree(vrtOptions);
     if (mosaic == nullptr) {
-        error = "GDAL could not build the EU-DEM VRT mosaic: " +
+        error = "GDAL could not build the GeoTIFF VRT mosaic: " +
                 std::string(CPLGetLastErrorMsg());
         CPLPopErrorHandler();
         return false;
@@ -160,7 +160,7 @@ bool readGeoTiffSources(const std::vector<std::string> &sourcePaths,
     GDALClose(mosaic);
     if (warped == nullptr || usageError) {
         if (warped != nullptr) GDALClose(warped);
-        error = "GDAL could not warp the EU-DEM mosaic: " +
+        error = "GDAL could not warp the GeoTIFF mosaic: " +
                 std::string(CPLGetLastErrorMsg());
         CPLPopErrorHandler();
         return false;
@@ -189,7 +189,7 @@ bool readGeoTiffSources(const std::vector<std::string> &sourcePaths,
 
     pixelSize = glm::vec2(targetPixelSize, targetPixelSize);
     std::cout << "RasterHeightFunction: opened " << opened.size()
-              << " GeoTIFF source(s) with GDAL (/vsizip tiles)" << std::endl;
+              << " GeoTIFF source(s) with GDAL" << std::endl;
     return true;
 }
 
@@ -371,7 +371,7 @@ RasterHeightFunction::RasterHeightFunction(
         normalizeMetres(metres, minElevation_, maxElevation_, heights_);
         pixelSize_ = gdalPixel;
         std::cout << "RasterHeightFunction: loaded " << sourcePaths.size()
-                  << " EU-DEM source(s) through GDAL (runtime VRT + warp, "
+                  << " GeoTIFF source(s) through GDAL (runtime VRT + warp, "
                   << imageWidth_ << "x" << imageHeight_ << ", "
                   << pixelSize_.x << "x" << pixelSize_.y << " m/pixel, "
                   << targetSrs << ")" << std::endl;
