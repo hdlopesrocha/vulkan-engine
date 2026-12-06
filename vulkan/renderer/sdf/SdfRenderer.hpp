@@ -131,7 +131,8 @@ public:
     // N > 1, pixelating the SDF output; the full-resolution proxy
     // rasterization keeps the per-pixel hardware depth test against solid.
     // 1 = one ray per pixel. No scene rebuild (streamed through the params
-    // UBO). Default 2 (Settings::raycastPixelSize).
+    // UBO). Initial 2; MyApp streams Settings::raycastPixelSize (Minimal 4,
+    // Maximum 2).
     void setRaycastPixelSize(int px);
     // Ray-marching master gate (Settings::rayMarchingEnabled): when off, the
     // main SDF pass clears its targets without drawing. Lock-free: written

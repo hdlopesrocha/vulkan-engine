@@ -64,14 +64,17 @@ void SettingsWidget::render() {
             }
             ImGuiComponents::TooltipOnHover("Grass representation:\n"
                            "  Bladed = triangle blade tufts + captured impostors\n"
-                           "  None   = no grass");
+                           "  None   = no grass\n"
+                           "Minimal selects None; Maximum restores Bladed. "
+                           "Tree layers are unaffected.");
         }
         ImGuiComponents::SliderIntField("Raycast Pixel Size", &settings.raycastPixelSize, 1, 8, "%d px",
                 "SDF and sky-cloud raymarchers cast one ray per NxN screen-pixel\n"
                 "block (block center): 1 = one ray per pixel, 2 = 2x2 pixelation\n"
-                "(default), up to 8x8. Higher = more pixelated and cheaper.");
+                "(Maximum reference), 4 = 4x4 (Minimal/startup default), up to\n"
+                "8x8. Higher = more pixelated and cheaper.");
         // SDF march tiers (perf report 25 M12): step budget + smoke resolve
-        // samples. Maximum keeps 64/12; Minimal sets 32/6 via the preset.
+        // samples. Maximum keeps 64/12; Minimal (the startup default) 32/6.
         // Streams through SdfParamsUBO (no idle, no rebuild), unlike the
         // texture-array tier below it.
         if (ImGuiComponents::SliderIntField("SDF Max Steps", &settings.sdfMaxSteps, 16, 256, "%d steps",

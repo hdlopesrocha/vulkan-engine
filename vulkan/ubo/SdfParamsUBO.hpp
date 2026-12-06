@@ -7,7 +7,8 @@
 // packed float). alignas(16) matches the std140 struct base alignment, so the
 // block size is 80 (68 bytes of fields + 16-byte alignment rounding).
 // M12 (perf report 25): smokeSamples tiers the phase-B smoke resolve
-// (Settings::sdfSmokeSamples, 4..12, default 12 = reference); maxSteps and
+// (Settings::sdfSmokeSamples, 4..12; Minimal default 6, Maximum 12 =
+// reference); maxSteps and
 // raycastPixelSize tier the march the same way. All three stream through the
 // existing setters with no idle and no rebuild.
 #include <cstddef>
@@ -55,7 +56,7 @@ struct alignas(16) SdfParamsUBO {
     float sdfLodNear = 120.0f; // offset 64
     float sdfLodFar = 360.0f;  // offset 68
     // Phase-B smoke resolve samples (M12 tier, Settings::sdfSmokeSamples,
-    // 4..12, default 12 = reference). Shares the std140 tail row with the
+    // 4..12; Minimal 6, Maximum 12 = reference). Shares the std140 tail row with the
     // LOD fields above (offsets 64/68/72 + 4 bytes implicit padding = 80).
     float smokeSamples = 12.0f; // offset 72
     // H3 (perf report 28): exact upper bound of |turbulence| over the merged

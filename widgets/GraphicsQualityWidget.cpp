@@ -38,17 +38,19 @@ void GraphicsQualityWidget::render() {
         eventManager->queue(std::make_shared<SetGraphicsQualityEvent>(GraphicsQuality::Maximum));
     }
     ImGuiHelpers::SetTooltipIfHovered(
-        "Water blur, tessellation, shadows, volumetric clouds and SDF ray "
-        "marching on. Water volumetric scattering, caustics, glitter and foam "
-        "restored.");
+        "All ray-march techniques on: SDF sun shadows, water reflections and "
+        "refractions, diffuse GI, volumetric clouds, generic SDF marching, "
+        "wind isosurface and ray-marched droplets. Tessellation, reference "
+        "march tiers and bladed grass restored.");
 
     if (ImGui::Button("Minimal", ImVec2(120.0f, 0.0f))) {
         eventManager->queue(std::make_shared<SetGraphicsQualityEvent>(GraphicsQuality::Minimal));
     }
     ImGuiHelpers::SetTooltipIfHovered(
-        "No water blur, no tessellation, no shadows, no volumetric clouds, "
-        "no SDF ray marching. "
-        "Water volumetric scattering, caustics, glitter and foam disabled.");
+        "Default one-march preset: only the primary octree Solid/Water march "
+        "runs. Shadows, reflections, refractions, diffuse GI, clouds, generic "
+        "SDF marching, wind isosurface and droplets off. Grass off; trees stay "
+        "on.");
 
     ImGui::End();
 }

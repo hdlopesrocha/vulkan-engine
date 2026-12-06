@@ -3,21 +3,32 @@
 #include "types/GraphicsQuality.hpp"
 #include "types/Settings.hpp"
 
-// Command that applies a graphics-quality preset to the runtime settings:
-//   Maximum — water blur on, geometry/wave tessellation on, shadows on,
-//             reflections/refractions on, volumetric clouds on, ray marching
-//             on. Diffuse GI is deliberately NOT part of the preset: it is the
-//             most expensive secondary effect and stays an explicit opt-in
-//             checkbox in Settings.
-//   Minimal — all of the above off (blur, tessellation, shadows, reflections,
-//             refractions, diffuse GI, clouds and ray marching included), so
-//             the renderer falls back to the cheapest paths.
+// Command that applies a graphics-quality preset to the runtime settings.
+//
+// Minimal (the application default) keeps exactly ONE ray march: the primary
+// octree SDF ray over the Solid and Water layers (the only terrain renderer).
+// Every secondary ray-march technique is switched off, so each disabled pass
+// costs nothing:
+//   - SDF sun shadows                      (enableShadows)
+//   - water mirror / solid env reflection  (enableReflections)
+//   - water Snell / bed refraction         (enableRefractions)
+//   - diffuse GI hemisphere rays           (diffuseGIEnabled)
+//   - sky volumetric-cloud raymarch        (cloudsEnabled)
+//   - generic SDF raymarch (fire/smoke)    (rayMarchingEnabled)
+//   - wind-velocity isosurface march       (windRaymarchEnabled)
+//   - ray-marched droplets                 (dropletsEnabled)
+// Grass is off (GrassMode::None); the tree families and their layers stay
+// enabled. Tessellation displacement and the Minimal march tiers (32 steps,
+// 6 smoke samples, 4x4 raycast) complete the cheap path.
+//
+// Maximum enables every ray-march technique above, restores tessellation,
+// bladed grass and the reference march tiers (64 steps, 12 smoke samples,
+// 2x2 raycast).
 //
 // Global-only and renderer-agnostic: the preset edits Settings fields that
 // gate the per-material water features (blurEnabled, etc.) without holding
-// renderer types, so the headless server can
-// still include it. The per-layer WaterSettings are authored values and are
-// never touched.
+// renderer types, so the headless server can still include it. The per-layer
+// WaterSettings are authored values and are never touched.
 //
 // The presets never touch Settings::textureArraySize: changing it is a full
 // synchronous array rebuild (device idle + re-decode/re-upload of every
@@ -42,15 +53,19 @@ public:
 private:
     static void applyMaximum(Settings& settings) {
         settings.tessellationEnabled = true;
+        // Every ray-march technique on: SDF sun shadows, water mirror and
+        // Snell lobes, one-bounce diffuse GI, the volumetric-cloud sky march
+        // and its ground shadows/reflections, the generic SDF pass (fire and
+        // smoke), the wind isosurface visualization and the ray-marched
+        // droplets.
         settings.enableShadows = true;
-        // Secondary ray gates on: water mirror/refraction lobes. Diffuse GI
-        // stays a separate opt-in (see the header comment).
         settings.enableReflections = true;
         settings.enableRefractions = true;
-        // Volumetric clouds on (sky + shadows + reflections).
+        settings.diffuseGIEnabled = true;
         settings.cloudsEnabled = true;
-        // Ray marching on (generic SDF renderer: fire/smoke).
         settings.rayMarchingEnabled = true;
+        settings.windRaymarchEnabled = true;
+        settings.dropletsEnabled = true;
         // SDF march tiers (perf report 25 M12): Maximum keeps the reference
         // budgets (64 steps, 2x2 raycast, 12 smoke samples). Streams through
         // the SdfParamsUBO setters (no idle, no rebuild), so unlike
@@ -58,8 +73,10 @@ private:
         settings.sdfMaxSteps = 64;
         settings.sdfSmokeSamples = 12;
         settings.raycastPixelSize = 2;
-        // Full-resolution vegetation offscreen (perf report 22 M12).
+        // Full-resolution vegetation offscreen (perf report 22 M12) and
+        // bladed grass back on. Presets never touch the tree families.
         settings.vegetationRenderScale = 1.0f;
+        settings.grassMode = Settings::GrassMode::Bladed;
         // NOTE: Settings::textureArraySize is deliberately NOT touched by the
         // presets. Changing it forces a full array rebuild (device idle, every
         // triple re-decoded/re-uploaded, mixer regenerated), which the run log
@@ -70,29 +87,31 @@ private:
     }
 
     static void applyMinimal(Settings& settings) {
-        // The global tessellation toggle drives both the solid and the water
-        // TCS (tess level collapses to 1 when it is off).
+        // One march only: the octree primary ray that renders Solid and Water.
+        // The global tessellation toggle stays off (its height offset would be
+        // folded into that same SDF march); true displacement remains a
+        // per-material authoring choice.
         settings.tessellationEnabled = false;
-        // SDF shadow rays off (the solid pass then uses the unshadowed
-        // direct-lighting path).
+        // No secondary shadows/reflection/refraction/GI rays: each toggle
+        // removes its march, not just its contribution.
         settings.enableShadows = false;
-        // Secondary water lobes and diffuse GI off: no mirror/bed march and
-        // no hemisphere rays (each toggle removes its march, not just its
-        // contribution).
         settings.enableReflections = false;
         settings.enableRefractions = false;
         settings.diffuseGIEnabled = false;
-        // Volumetric clouds off (no sky raymarch, no cloud shadows).
+        // No volumetric-cloud sky march (and no cloud shadows/reflections).
         settings.cloudsEnabled = false;
-        // Ray marching off: the generic SDF pass (fire/smoke)
-        // is skipped, leaving cleared targets.
+        // No generic SDF pass, wind isosurface or ray-marched droplets.
         settings.rayMarchingEnabled = false;
+        settings.windRaymarchEnabled = false;
+        settings.dropletsEnabled = false;
         // SDF march tiers (perf report 25 M12): Minimal marches cheaper when
         // the user re-enables marching (32 steps, 4x4 raycast, 6 smoke
         // samples). Off stays off via rayMarchingEnabled above.
         settings.sdfMaxSteps = 32;
         settings.sdfSmokeSamples = 6;
         settings.raycastPixelSize = 4;
+        // Grass is disabled; the tree families and their layers stay on.
+        settings.grassMode = Settings::GrassMode::None;
         // Vegetation intentionally stays at FULL resolution on the preset.
         // The half-res target (perf report 22 M12) made thin billboards lose
         // coverage: at 0.5 scale a distant billboard covers few texels, the

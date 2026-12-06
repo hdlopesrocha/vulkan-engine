@@ -10,6 +10,7 @@ public:
     //   Bladed     = triangle blade tufts + captured impostors (only path)
     //   None       = no grass
     // The legacy billboard quads and SDF raymarched grass are retired.
+    // Minimal selects None (trees are unaffected); Maximum restores Bladed.
     enum class GrassMode { Bladed = 0, None = 1 };
 
     // Editor visual theme. Futuristic is the project default; Classic restores
@@ -25,9 +26,11 @@ public:
     // Each toggle suppresses the matching secondary ray entirely (not just
     // its contribution), so turning an effect off also removes its GPU cost.
     // The per-layer WaterSettings toggles/strengths still apply on top.
-    bool enableShadows = true;
-    bool enableReflections = true; // water mirror lobe + solid env reflection
-    bool enableRefractions = true; // water Snell/bed lobe
+    // Defaults are the Minimal preset: the primary octree Solid/Water march
+    // is the ONLY ray cast. Maximum enables every secondary technique below.
+    bool enableShadows = false;
+    bool enableReflections = false; // water mirror lobe + solid env reflection
+    bool enableRefractions = false; // water Snell/bed lobe
     // One-bounce diffuse GI: cosine-weighted hemisphere rays march the same
     // solid octree and pick up the albedo of the surfaces they hit. The
     // secondary hit is shaded cheaply (albedo x sun/ambient, no shadow ray),
@@ -67,8 +70,8 @@ public:
     bool pineTreesEnabled = true;
     // ── Wind-trail particles (WindRenderer) ────────────────────────────────
     // GPU-advected particles that follow the shared wind field and draw fading
-    // world-space trails. On by default (it is the wind-field visualization);
-    // toggle it off here or in the Wind Trails widget. Trail duration/color/
+    // world-space trails. Off by default (an optional visualization); toggle
+    // it on here or in the Wind Trails widget. Trail duration/color/
     // width and the particle count live in `windParticles`
     // (WindParticlesWidget); the wind itself is the shared Wind widget field.
     bool windParticlesEnabled = false;
@@ -80,12 +83,13 @@ public:
     // Instanced tree leaf cards (foliage/): shared by the loader, renderer
     // and Tree Foliage editor. The tree loader snapshots this block.
     foliage::FoliageSettings foliage;
-    // Active grass representation (see GrassMode). Default: bladed grass.
-    GrassMode grassMode = GrassMode::Bladed;
+    // Active grass representation (see GrassMode). Default: none (the Minimal
+    // preset; the tree layers stay enabled). Maximum restores bladed grass.
+    GrassMode grassMode = GrassMode::None;
     // Ray-cast quality: the SDF raymarcher AND the sky cloud raymarcher cast
     // one ray per NxN screen-pixel block (1 = one ray per pixel).
-    // 2 = the default 2x2 pixelation.
-    int raycastPixelSize = 2;
+    // 4 = the Minimal default; Maximum uses the 2x2 reference tier.
+    int raycastPixelSize = 4;
     // ── SDF march quality tiers (perf report 25 M12) ─────────────────────
     // Tier precedent: report-23 C1 (Settings::textureArraySize, default 1024,
     // low 512, idle-guarded reallocate) and report-24 H8 (tiered equirect
@@ -93,7 +97,8 @@ public:
     // device idle and no target recreation: they stream through the existing
     // SdfRenderer setters into SdfParamsUBO (per-frame calls in MyApp, the
     // renderer dedupes unchanged values), so preset switches stay instant.
-    // Maximum keeps the reference budgets; Minimal marches cheaper.
+    // Maximum keeps the reference budgets; Minimal marches cheaper, and the
+    // defaults below are that Minimal tier.
     //   sdfMaxSteps: march step budget (clamped 16..256 in the setter; the
     //     shader hard-caps at SDF_MAX_STEPS_HARD = 256). Minimal 32.
     //   sdfSmokeSamples: phase-B smoke resolve samples (clamped 4..12; the
@@ -103,11 +108,11 @@ public:
     // issues one instanced draw over all containers from a single global UBO
     // budget, so per-container budgets need a draw split + shader plumbing
     // (see the TODO at SdfRenderer::render). Tier-only for now.
-    int sdfMaxSteps = 64;
-    int sdfSmokeSamples = 12;
-    // Ray marching master gate: the generic SDF raymarcher (fire, smoke,
-    // smoke). The sky cloud raymarch has its own Volumetric Clouds toggle.
-    // Minimal preset turns this off.
+    int sdfMaxSteps = 32;
+    int sdfSmokeSamples = 6;
+    // Ray marching master gate: the generic SDF raymarcher (fire, smoke).
+    // The sky cloud raymarch has its own Volumetric Clouds toggle.
+    // Minimal preset turns this off; Maximum turns it on.
     bool rayMarchingEnabled = false;
     bool normalMappingEnabled = true;
     bool roughnessEnabled = true;

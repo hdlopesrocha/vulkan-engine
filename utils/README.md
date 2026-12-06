@@ -21,7 +21,7 @@ loaders and application-side scene lifecycle now live in
 | `BlenderExport.hpp/.cpp` | Offline `.glb`/`.blend` export of the tessellated octree, including materials, grass, water and SDF effect proxies. |
 | `GltfWriter.hpp/.cpp` | Minimal self-contained glTF 2.0 binary writer: aligned buffer views, triangle/point primitives, embedded images, PBR materials and float custom attributes. |
 | `WsClient.hpp/.cpp`, `WsSha1.hpp` | Blocking masked WebSocket client with fragmentation, ping/pong and gzip payloads; shared RFC 6455 SHA-1/Base64 handshake helper. |
-| `GraphicsSettingsCommand.hpp` | Applies the `Maximum`/`Minimal` graphics presets to global `Settings`; per-layer water values and `textureArraySize` are left untouched. |
+| `GraphicsSettingsCommand.hpp` | Applies the `Maximum`/`Minimal` graphics presets to global `Settings`; Minimal (the default) leaves only the primary octree Solid/Water march, disables every secondary ray-march technique and grass (trees stay), Maximum enables them all. Per-layer water values and `textureArraySize` are left untouched. |
 | `Brush3dManager.hpp`, `BrushControlMode.hpp`, `BrushPaintMode.hpp`, `BrushDragMode.hpp` | Brush entry list, selection and the shared control/paint/drag modes used by the radial menu and brush panels. |
 | `GrassPlacement.hpp/.cpp`, `GrassInstance.hpp` | Deterministic CPU grass placement and biome gate, the offline twin of `VegetationPlacement.comp`, plus the resolved tuft placement type. |
 | `LandBrush.hpp/.cpp` | CPU terrain material classification for the LandBrush sentinel and normal brushes, the twin of `LandBrush.glsl`. |
