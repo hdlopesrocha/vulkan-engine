@@ -193,26 +193,52 @@ adopts the shared layers, preserving the pre-scene-forest behavior. The CPU buil
 inputs exactly
 (`GradientPerlinSurface(2048, 1/(256*32), -64)`, map sphere radius 4096, height
 tile 32) and never touches a scene or the GPU. A background `std::thread`
-finds the biome groves, then generates and bakes every unit in parallel, then
-stamps each unit's branch capsules into its own octree and builds its leaf
-cards in a second parallel phase. `MyApp::pollGlobalTrees` publishes the result
+resolves the shared tree-model cache, finds the biome groves, then stamps each
+unit's branch capsules into its own octree and builds its leaf cards in a
+parallel phase. `MyApp::pollGlobalTrees` publishes the result
 from `postSubmit` once the renderers exist: it attaches each
 `LayerImpostor`/`LayerFoliage`, marks the raymarch table dirty and re-uploads
 the billboard/card assets. Scene content loading never waits for the forest, so
 the Main terrain finishes loading while the trees are still baking.
 
+### Shared tree-model cache
+
+`MyApp` owns one `sceneforest::BiomeTreeCache` for the app lifetime. The first
+forest that needs trees—Main/Open World, Lisbon or Madeira—generates the nine
+family/generation `TreeHandler` models and bakes their `LayerImpostorAtlas`
+data once (about 10–12 s on the Renoir host, bounded by
+`VULKAN_TREE_BAKE_UNITS`). Every later scene forest reuses the same immutable
+atlas:
+
+- `LayerImpostor` points at the cached `LayerImpostorAtlas`; only its
+  `instances` and `impostorDistance` are per scene.
+- `LayerFoliage` shares the cached `TreeHandler`; only its transforms and leaf
+  cards are per scene.
+- `BiomeForestBuilder` still performs the per-scene placement scan and SDF
+  stamp; the per-scene `instances` step is effectively free (0.02 ms).
+
+Measured effect: Main's global forest total is 23.5 s including the 11.8 s
+cache; Lisbon after Main drops from 25.4 s to 16.2 s and Madeira from 26.3 s to
+17.5 s, because neither pays the model/atlas bake again. A fresh process still
+pays the one-time cache build on its first forest. The cache logs
+`[<name>] tree model cache build` and `nine tree models cached in … s`; the
+scene builders log `[load] <scene> forest instances` instead of a bake. The
+first forest's model parameters (seed/caps/foliage tint) define the shared
+atlas; per-scene `FoliageSettings` still drive the leaf-card vectors.
+
 ### Scene-local forests (Lisbon, Madeira)
 
-`scenes/BiomeForestBuilder.hpp/.cpp` exposes the same placement, generation,
-impostor-bake and stamp pipeline as `GlobalTrees` without owning layers.
+`scenes/BiomeForestBuilder.hpp/.cpp` exposes the same placement and stamp
+pipeline as `GlobalTrees` without owning layers, using the cache above.
 `MyApp` creates the nine scene-local layers before the content build
 (`SceneType::sceneForest`), and the loader calls `sceneforest::build` with the
 scene's own `SatelliteDistance` height function and map volume. The builder
 resets each target octree to the terrain's root cube, places the groves on the
-real DEM (including the `LandBrush` material bands and slope gate), stamps the
-tree SDF and returns the `LayerImpostor`/`LayerFoliage` assets as loader
-bindings. The default is 36 trees per family (108 total) and can be changed
-with `VULKAN_TREES_PER_FAMILY`; `VULKAN_NO_TREES=1` skips both forest modes.
+real DEM (including the `LandBrush` material bands and slope gate), creates the
+per-scene impostor/leaf-card instances from the cached models, stamps the tree
+SDF and returns the assets as loader bindings. The default is 36 trees per
+family (108 total) and can be changed with `VULKAN_TREES_PER_FAMILY`;
+`VULKAN_NO_TREES=1` skips both forest modes.
 
 Each layer generates exactly **one** tree (`tree::TreeHandler`) and reuses that
 same skeleton and foliage clusters at every one of its instances; only the

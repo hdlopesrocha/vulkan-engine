@@ -199,6 +199,32 @@ def forest_ab():
     plt.close(fig)
 
 
+def tree_cache_reuse():
+    with open(os.path.join(DATA, "tree_cache_followup.csv"), newline="") as f:
+        rows = list(csv.DictReader(f))
+    labels = [r["case"] + (" (incl. cache)" if r["case"] == "Main" else "")
+              for r in rows]
+    before = [float(r["before_ms"]) / 1000.0 for r in rows]
+    after = [float(r["reused_ms"]) / 1000.0 for r in rows]
+    x = np.arange(len(labels))
+    w = 0.35
+    fig, ax = plt.subplots(figsize=(7.5, 4.0))
+    ax.bar(x - w / 2, before, w, color="#9E9E9E", label="pre-cache build")
+    ax.bar(x + w / 2, after, w, color=C_STAMP,
+           label="warm tree-model cache")
+    ax.set_xticks(x, labels)
+    ax.set_ylabel("forest build seconds")
+    ax.set_title("Shared tree-model cache: forest build")
+    ax.grid(axis="y", alpha=0.25)
+    ax.legend(frameon=False)
+    for i, (a, b) in enumerate(zip(before, after)):
+        ax.text(i - w / 2, a + 0.4, f"{a:.1f}", ha="center", fontsize=7)
+        ax.text(i + w / 2, b + 0.4, f"{b:.1f}", ha="center", fontsize=7)
+    ax.set_ylim(0, max(before + after) * 1.18)
+    fig.savefig(os.path.join(OUT, "tree_cache_reuse.png"))
+    plt.close(fig)
+
+
 def scene_budget():
     cases = ["main_default", "lisbon_default", "madeira_default", "test_default"]
     labels = ["Main", "Lisbon", "Madeira", "Test"]
@@ -297,6 +323,7 @@ def main():
     load_breakdown()
     frame_budget()
     forest_ab()
+    tree_cache_reuse()
     scene_budget()
     forest_units()
     renderdoc_events()

@@ -36,6 +36,8 @@ Madeira's has 2.
 | `forest_units.csv` | Per-layer forest stamp time and instance/node/cluster counts for Lisbon and Madeira. |
 | `frame_stats.csv` | Median/p90/max of printed `[frame]` wall lines (>100 ms). |
 | `capture_stats.json` | RenderDoc frame 4356 inventory (draws, dispatches, barriers, bindings, images, buffers, pipeline/resource counts). |
+| `tree_cache_followup.csv` | Pre-cache vs warm tree-model-cache forest build totals for the report chart. |
+| `tree_cache_followup.txt` | Selected cache/Main/Lisbon/Madeira log lines after the shared `BiomeTreeCache` landed. |
 | `measurements.txt` | Selected raw `[load]`, `[raymarch]`, `[Bench]` and `[gpu]` lines for provenance. |
 
 ## Evidence and caveats

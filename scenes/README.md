@@ -18,8 +18,9 @@ the saved `.scene` bundle directory: bundles are read and written through
 |---|---|
 | `Scene.hpp/.cpp` | Abstract scene: dynamic layer list, loader entry point, chunk-topology flattening, SDF region/raymarch tables, debug cube walks and layer id constants. |
 | `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. It adopts the app-global tree layers through `addGlobalLayers` and preserves them across reset/save/load/pool shutdown; `removeGlobalLayers` drops them from a single scene (Lisbon/Madeira and the isolated test/music/pattern scenes do not adopt the shared forest; Lisbon/Madeira build their own scene-local forests instead). Its raymarch-table build has an incremental path that rebuilds only one dirty layer's contiguous BFS slice and splices it into the previous revision. |
-| `GlobalTrees.hpp/.cpp` | App-global procedural biome forest for Main/Open World: owns the nine shared tree `Layer`s (ids 3..11), starts its background build lazily when a terrain tab adopts it, publishes the assets once on the main thread and stops the octree pools at shutdown. Vulkan-free. |
-| `BiomeForestBuilder.hpp/.cpp`, `BiomeForestBuildSettings.hpp`, `BiomeForestAssets.hpp` | Shared forest build used by `GlobalTrees` and the Lisbon/Madeira loaders: places groves with `treeimpostor::findBiomeForests`, generates the nine trees, bakes their impostor atlases and leaf-card assets, and stamps the SDF into the target octrees. The scene path resets each target to the terrain's root cube and uses the scene's own DEM height function. |
+| `GlobalTrees.hpp/.cpp` | App-global procedural biome forest for Main/Open World: owns the nine shared tree `Layer`s (ids 3..11), starts its background build lazily when a terrain tab adopts it, uses the shared `BiomeTreeCache`, publishes the assets once on the main thread and stops the octree pools at shutdown. Vulkan-free. |
+| `BiomeForestBuilder.hpp/.cpp`, `BiomeForestBuildSettings.hpp`, `BiomeForestAssets.hpp` | Shared forest build used by `GlobalTrees` and the Lisbon/Madeira loaders: places groves with `treeimpostor::findBiomeForests`, takes the cached nine tree models, creates per-place impostor/leaf-card assets and stamps the SDF into the target octrees. The scene path resets each target to the terrain's root cube and uses the scene's own DEM height function. |
+| `BiomeTreeCache.hpp/.cpp`, `BiomeTreeModel.hpp` | App-owned cache of the nine baked tree models (generated `TreeHandler` + immutable `LayerImpostorAtlas`). The first forest builds it once; Main, Lisbon and Madeira then only place/stamp instances and share the atlases. Thread-safe lazy build with cancellation. |
 | `RemoteScene.hpp/.cpp` | `Scene` backed by the chunk-streaming server; downloads the snapshot, replays records through stub nodes and receives live batches on a receiver thread. |
 | `SceneLoaderCallback.hpp`, `SceneCameraPose.hpp` | Loader contract (layer octrees/handlers, impostor and foliage bindings, persistent event listener) and the optional framing pose/far plane a loader supplies. |
 | `MainSceneLoader.hpp` | Full Main scene: a round heightmap island clipped to a ball, with a flat-topped sea, fire, roads, the shared `TestObjectCatalog`; owns the camera-following `InfiniteTerrainListener`. The biome trees are no longer part of this loader — `GlobalTrees` builds them lazily when a Main/Open World tab adopts the shared layers. |
@@ -80,10 +81,12 @@ the saved `.scene` bundle directory: bundles are read and written through
   global forest stays off for those types. Test/Music/pattern types set both
   flags false, so a TestScene capture stays at 2 roots / ~900 nodes instead of
   11 roots / ~220k nodes and cannot trip the GPU watchdog.
-  The bake and stamp phases run in bounded unit slots (default four bake, six
-  stamp) so a forest build cannot starve the terrain loader on a 16-thread host;
-  `VULKAN_TREE_BAKE_UNITS`/`VULKAN_TREE_STAMP_UNITS` override the diagnostic
-  limits.
+  `BiomeTreeCache` generates and bakes the nine models once (default four
+  `VULKAN_TREE_BAKE_UNITS`); every later scene forest only creates instance
+  lists and stamps them (default six `VULKAN_TREE_STAMP_UNITS`), so a scene
+  switch no longer pays the 9--12 s generation/atlas bake again. The cached
+  `LayerImpostorAtlas` data is shared by Main, Lisbon and Madeira; each layer
+  keeps only its own `LayerImpostorInstance` list and `LayerFoliage` cards.
 - `.scene` V3 bundles no longer store the nine tree layers; V2 bundles that do
   are still readable (their positions 3..11 are consumed and discarded because
   the forest is rebuilt at startup).

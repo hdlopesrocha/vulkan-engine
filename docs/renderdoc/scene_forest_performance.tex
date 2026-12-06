@@ -64,7 +64,9 @@ runs at \textbf{201.1\ms} GPU, Lisbon (2{,}403{,}722 nodes, 16 roots) at
 forest costs +5.3\% on Main's default view, +19.6\% on Lisbon and +22.2\% on
 Madeira relative to the same camera with \code{VULKAN\_NO\_TREES=1}. Scene
 forests dominate load time (25.4--27.1\s of the Lisbon/Madeira build), and the
-Main cork view reaches \textbf{709.7\ms}. A fresh RenderDoc capture (frame 4356,
+Main cork view reaches \textbf{709.7\ms}. A post-report shared tree-model cache
+then cuts a warm Lisbon forest build to 16.2\s and Madeira to 17.5\s by
+generating/baking the nine models only once. A fresh RenderDoc capture (frame 4356,
 1.51\,GB) confirms a draw-light frame: 15 draws, 2 dispatches, 51 pipeline
 barriers, 9 dynamic-rendering scopes, 97 images and 121 buffers. The main risks
 are Lisbon's exact 16-root budget, the 25--27\s forest build, the lazy-forest
@@ -196,6 +198,9 @@ earlier no-tree tables showed 16 roots. \evS
 
 \section{Load budget}
 
+The table below is the pre-cache measurement snapshot. The shared tree-model
+cache follow-up is summarized in \cref{sec:cache}.
+
 \begin{table}[H]
 \centering
 \small
@@ -259,6 +264,51 @@ Lisbon's scene build is 91.6\s, of which 25.4\s is the forest (5.75 placement +
 Madeira's scene build is 49.1\s, of which 26.3\s is the forest and 22.8\s is
 terrain/water. The forest bake and stamp phases are parallel but the placement
 scan is serial; together they dominate load time. \evM
+
+\section{Tree-model cache follow-up}
+\label{sec:cache}
+
+After the matrix was recorded, the nine tree models moved into an app-owned
+\code{BiomeTreeCache}. The first forest (Main, Lisbon or Madeira) still
+generates the nine \code{TreeHandler}s and bakes the shared
+\code{LayerImpostorAtlas} data; later scene forests reuse those immutable
+models and only place instances and stamp the SDF. The per-scene
+\code{instances} step measures 0.02\ms, and the atlas data is shared rather than
+copied.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Case & Pre-cache & Warm cache & Cache & Placement & Stamp \\
+\midrule
+Main (incl. cache) & 24.76 & 23.47 & 11.82 & 1.22 & 10.44 \\
+Lisbon (after Main) & 25.39 & 16.16 & -- & 5.93 & 10.23 \\
+Madeira (after Main) & 26.27 & 17.46 & -- & 6.34 & 11.11 \\
+\bottomrule
+\end{tabular}
+\caption{Forest build seconds before and after the shared tree-model cache.
+Main still pays the one-time cache; Lisbon/Madeira are warm-cache runs after
+Main. A fresh Lisbon run measures 9.76\s cache + 16.89\s placement+stamp, so
+the gain is on the second and later scene forests. \evM}
+\label{tab:cache}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/phase4/tree_cache_reuse.png}
+\caption{Forest build with the shared tree-model cache. Main's warm bar
+includes its one-time cache build; Lisbon/Madeira avoid it after Main.
+\evM}
+\label{fig:cache}
+\end{figure}
+
+The cache is thread-safe: \code{GlobalTrees} and a content loader may request
+it concurrently; one builds, the other waits, and both share the result. The
+model/atlas data is 9 $\times$ 19\,MiB (16\,MiB colour mip chain + 3\,MiB
+shading atlas), shared across scenes; each layer keeps only its
+\code{LayerImpostorInstance} list and leaf-card vectors. \evM
 
 \section{Steady frame budget}
 

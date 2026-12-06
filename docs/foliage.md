@@ -165,7 +165,10 @@ procedural-tree impostor atlas owned by `TreeImpostorRenderer`.
 
 The app-global `GlobalTrees` service builds nine shared tree layers lazily when
 Main/Open World adopts them; Lisbon/Madeira build the same nine assets as
-scene-local layers through `sceneforest::build` on their own DEM. With the
+scene-local layers through `sceneforest::build` on their own DEM. All three
+reuse one `BiomeTreeCache`: the first forest generates the nine `TreeHandler`s
+and bakes their shared `LayerImpostorAtlas` data, and later scenes only create
+per-scene billboard/leaf-card instances. With the
 default sixteen cards per cluster and the denser foliage clusters, the first
 publish produces about **161,664 card instances** (10,104 clusters × 16) in one
 instanced draw for the shared forest (a scene forest builds the same bottom-up

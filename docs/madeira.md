@@ -79,9 +79,12 @@ content build because `SceneType::sceneForest` is true for Madeira. After the
 terrain, `MadeiraLoader` calls `sceneforest::build` with the same
 `SatelliteDistance` used for the terrain, so the groves follow the real 200 m
 GLO-30 DSM instead of the shared Main layout. The builder places 36 trees per
-family (108 total), bakes the nine impostor atlases and leaf-card assets, and
-stamps the SDF into the forest layers; the near SDF and far billboards hand off
-at `Settings::impostorDistance`. The placement respects the `LandBrush` material
+family (108 total) and creates the per-scene impostor/leaf-card instances from
+the app-owned `BiomeTreeCache`, which holds the nine baked `TreeHandler`s and
+shared `LayerImpostorAtlas` data. The first forest pays the one-time ~10–12 s
+model/atlas build; a Madeira forest after Main/Lisbon drops from 26.3 s to
+17.5 s on the measured host. The near SDF and far billboards hand off at
+`Settings::impostorDistance`. The placement respects the `LandBrush` material
 bands, so the groves stay on the lower, grass/shrub slopes and avoid the steep
 rock and snow above the tree line. `VULKAN_TREES_PER_FAMILY` changes the
 budget and `VULKAN_NO_TREES=1` skips the forest.

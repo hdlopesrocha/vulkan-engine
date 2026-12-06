@@ -194,13 +194,17 @@ height (OSM/PT infobox) rather than the 1960 sheet's 56 m, which includes the
 content build because `SceneType::sceneForest` is true for Lisbon. The loader
 then calls `sceneforest::build` with the same `SatelliteDistance` that stamped
 the terrain, so the groves are placed on the real 125 m DEM instead of the
-shared Main layout. Each layer gets its baked `LayerImpostor` atlas and
-`LayerFoliage` leaf cards; the near SDF stays resident and the billboard takes
-over at `Settings::impostorDistance`. The default budget is 36 trees per family
-(108 total) across three groves per family; `VULKAN_TREES_PER_FAMILY` changes
-it and `VULKAN_NO_TREES=1` skips the forest entirely. The forest build shares
-the bounded `VULKAN_TREE_BAKE_UNITS` / `VULKAN_TREE_STAMP_UNITS` slots with
-every other forest.
+shared Main layout. The nine tree models and impostor atlases come from the
+app-owned `BiomeTreeCache`: the first forest (Main, Lisbon or Madeira) builds
+them once, and later scenes only create instance lists and stamp the SDF. On
+the measured Renoir host Lisbon's forest drops from 25.4 s (full bake) to
+16.2 s when the cache is warm. Each layer keeps its own `LayerImpostor`
+instances and `LayerFoliage` cards over the shared atlas; the near SDF stays
+resident and the billboard takes over at `Settings::impostorDistance`. The
+default budget is 36 trees per family (108 total) across three groves per
+family; `VULKAN_TREES_PER_FAMILY` changes it and `VULKAN_NO_TREES=1` skips the
+forest entirely. The cache build and stamp phase use the bounded
+`VULKAN_TREE_BAKE_UNITS` / `VULKAN_TREE_STAMP_UNITS` slots.
 
 ## Raymarch budget
 

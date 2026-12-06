@@ -13,7 +13,7 @@ loaders and application-side scene lifecycle now live in
 
 | File / folder | Purpose |
 |---|---|
-| `Layer.hpp`, `LayerImpostor.hpp`, `LayerImpostorInstance.hpp`, `LayerFoliage.hpp`, `LayerRendererType.hpp` | One scene layer (octree + renderer kind + independent Render/Impostor gates, plus the app-global flag used by the shared biome tree layers), the CPU billboard atlases (premultiplied albedo + mip chain, plus the normal/leaf-mask/AO shading atlas), one world placement per baked instance, and the instanced leaf-card asset with the source tree/transforms used to rebuild it. |
+| `Layer.hpp`, `LayerImpostor.hpp`, `LayerImpostorAtlas.hpp`, `LayerImpostorInstance.hpp`, `LayerFoliage.hpp`, `LayerRendererType.hpp` | One scene layer (octree + renderer kind + independent Render/Impostor gates, plus the app-global flag used by the shared biome tree layers), the immutable shared CPU billboard atlas (premultiplied albedo + mip chain, plus the normal/leaf-mask/AO shading atlas), one world placement per baked instance, and the instanced leaf-card asset with the source tree/transforms used to rebuild it. |
 | `TestShape.hpp` | Procedural test-shape enum used by the UI and `scenes/TestObjectCatalog`; adding a value also needs a display name and a catalogue `applyTestObjectAt` case. |
 | `TreeShapeCatalog.hpp` | `TestShape` -> `tree::TreePreset` mapping plus the `isTreeShape`/`treePresetForShape`/`testShapeForTreePreset` helpers. |
 | `TreeBiomeFamily.hpp`, `TreeBiomePlacementProfile.hpp`, `TreeBiomeCatalog.hpp` | Three tree families x three generations: the family enum and its display/layer names, the per-family biome placement profile type, and the catalogue helpers (placement profile, bark/trunk material, world height, forest-LOD parameters). |
