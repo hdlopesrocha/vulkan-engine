@@ -17,15 +17,16 @@ the saved `.scene` bundle directory: bundles are read and written through
 | File / folder | Purpose |
 |---|---|
 | `Scene.hpp/.cpp` | Abstract scene: dynamic layer list, loader entry point, chunk-topology flattening, SDF region/raymarch tables, debug cube walks and layer id constants. |
-| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. It adopts the app-global tree layers through `addGlobalLayers` and preserves them across reset/save/load/pool shutdown; `removeGlobalLayers` drops them from a single scene (Madeira opts out because the synthetic forest does not match its real terrain). Its raymarch-table build has an incremental path that rebuilds only one dirty layer's contiguous BFS slice and splices it into the previous revision. |
-| `GlobalTrees.hpp/.cpp` | App-global procedural biome forest: owns the nine shared tree `Layer`s (ids 3..11), builds placement/generation/impostor bake/SDF stamp/leaf cards on a background thread, publishes the assets once on the main thread and stops the octree pools at shutdown. Vulkan-free. |
+| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. It adopts the app-global tree layers through `addGlobalLayers` and preserves them across reset/save/load/pool shutdown; `removeGlobalLayers` drops them from a single scene (Lisbon/Madeira and the isolated test/music/pattern scenes do not adopt the shared forest; Lisbon/Madeira build their own scene-local forests instead). Its raymarch-table build has an incremental path that rebuilds only one dirty layer's contiguous BFS slice and splices it into the previous revision. |
+| `GlobalTrees.hpp/.cpp` | App-global procedural biome forest for Main/Open World: owns the nine shared tree `Layer`s (ids 3..11), starts its background build lazily when a terrain tab adopts it, publishes the assets once on the main thread and stops the octree pools at shutdown. Vulkan-free. |
+| `BiomeForestBuilder.hpp/.cpp`, `BiomeForestBuildSettings.hpp`, `BiomeForestAssets.hpp` | Shared forest build used by `GlobalTrees` and the Lisbon/Madeira loaders: places groves with `treeimpostor::findBiomeForests`, generates the nine trees, bakes their impostor atlases and leaf-card assets, and stamps the SDF into the target octrees. The scene path resets each target to the terrain's root cube and uses the scene's own DEM height function. |
 | `RemoteScene.hpp/.cpp` | `Scene` backed by the chunk-streaming server; downloads the snapshot, replays records through stub nodes and receives live batches on a receiver thread. |
 | `SceneLoaderCallback.hpp`, `SceneCameraPose.hpp` | Loader contract (layer octrees/handlers, impostor and foliage bindings, persistent event listener) and the optional framing pose/far plane a loader supplies. |
-| `MainSceneLoader.hpp` | Full Main scene: a round heightmap island clipped to a ball, with a flat-topped sea, fire, roads, the shared `TestObjectCatalog`; owns the camera-following `InfiniteTerrainListener`. The biome trees are no longer part of this loader — `GlobalTrees` builds them during app setup. |
+| `MainSceneLoader.hpp` | Full Main scene: a round heightmap island clipped to a ball, with a flat-topped sea, fire, roads, the shared `TestObjectCatalog`; owns the camera-following `InfiniteTerrainListener`. The biome trees are no longer part of this loader — `GlobalTrees` builds them lazily when a Main/Open World tab adopts the shared layers. |
 | `OpenWorldLoader.hpp` | Inigo Quilez-style open world: a 30.7 km square island height field with ridged mountains and an exact shoreline water clip. |
-| `LisbonLoader.hpp` | Real-world Lisbon scene: a 40 x 50 km UTM 29N crop built at runtime by opening the zipped EU-DEM tiles one by one through GDAL and warping the mosaic in memory, the Tagus/Atlantic water volume, the five per-scene landmark layers (`Cristo Rei`, `Ponte 25 de Abril`, `Castelo de São Jorge`, `Aqueduto das Águas Livres`, `Padrão dos Descobrimentos`) and the OSM main-highway network stamped into the terrain as additive asphalt benches/embankments; landmark layers use near-SDF/far-impostor hand-off. |
+| `LisbonLoader.hpp` | Real-world Lisbon scene: a 40 x 50 km UTM 29N crop built at runtime by opening the zipped EU-DEM tiles one by one through GDAL and warping the mosaic in memory, the Tagus/Atlantic water volume, a scene-local nine-layer biome forest placed on the real DEM, the five per-scene landmark layers (`Cristo Rei`, `Ponte 25 de Abril`, `Castelo de São Jorge`, `Aqueduto das Águas Livres`, `Padrão dos Descobrimentos`) and the OSM main-highway network stamped into the terrain as additive asphalt benches/embankments; forest and landmark layers use near-SDF/far-impostor hand-off. |
 | `LisbonGeoreference.hpp` | UTM crop bounds, landmark coordinates/yaw and bridge bearing shared by the loader and `models/`. |
-| `MadeiraLoader.hpp` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles under `heightmaps/madeira/`, opened one by one through GDAL and warped to UTM 28N at 200 m; terrain and Atlantic water layers. |
+| `MadeiraLoader.hpp` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles under `heightmaps/madeira/`, opened one by one through GDAL and warped to UTM 28N at 200 m; terrain, Atlantic water and a scene-local nine-layer biome forest placed on the real DEM. |
 | `MadeiraGeoreference.hpp` | UTM 28N centre, 112 x 88 km crop, 200 m grid, elevation range and `utmToWorld`. |
 | `TestSceneLoader.hpp`, `TestScene.hpp` | Test-object loader and its document: single-shape mode stamps the selected `TestShape` (the enum itself stays in `utils/TestShape.hpp`) at the origin, with per-shape camera framing. |
 | `TestObjectCatalog.hpp` | Shared catalogue that stamps every test shape (including generated trees) into layer octrees, used by the Main and Test loaders. |
@@ -37,8 +38,8 @@ the saved `.scene` bundle directory: bundles are read and written through
 | `SceneHost.hpp` | Application-side hooks implemented by `MyApp`: quiesce/rebuild GPU state, fill load options, snapshot layer handlers and switch tabs. |
 | `LoadContext.hpp` | Per-build snapshot of layer handlers, material slots and settings handed to the content build thread. |
 | `SceneTab.hpp/.cpp` | One scene document: owned `World`, persisted `Camera`, type id, selected `TestShape`, tree parameters, source path, ready flag and the loader kept alive for persistent listeners. |
-| `SceneType.hpp` | Built-in type ids (`empty`, `main`, `open-world`, `lisbon`, `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`), factory/presentation metadata and the `SceneType` value. |
-| `LoadOptions.hpp` | Loader parameters resolved on the main thread (selected test shape, material slots, settings pointer, tree inputs, keep-camera flag). |
+| `SceneType.hpp` | Built-in type ids (`empty`, `main`, `open-world`, `lisbon`, `madeira`, `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`), factory/presentation metadata (`testShapePicker`, `musicReactive`, `editable`, `globalForest`, `sceneForest`) and the `SceneType` value. |
+| `LoadOptions.hpp` | Loader parameters resolved on the main thread (selected test shape, material slots, settings pointer, tree inputs, foliage snapshot, keep-camera flag). |
 | `SceneTypeRegistry.hpp/.cpp` | Registry of procedural scene factories and `SceneTypeRegistry::builtins()`. |
 | `SceneMaterialController.hpp/.cpp` | Owns the nine secondary-SDF pattern material slots: authored catalogue defaults vs MusicScene axis/displacement setup, plus per-frame music modulation from `MusicAudioFrame`. |
 | `MusicAudioFrame.hpp` | Compact per-frame music analysis (amplitude, bass/mid/high, beat, playing) consumed by the material layer. |
@@ -64,16 +65,25 @@ the saved `.scene` bundle directory: bundles are read and written through
   collectors and returns near/far impostor bindings with
   the two independent gates; the raymarch table renders the real SDF and
   `TreeImpostorRenderer` the billboard.
-- `GlobalTrees` is app-owned, not tab-owned: `MyApp` constructs it once during
-  setup, injects the same `Layer` objects into every non-Madeira `LocalScene` through
-  `SceneHost::tabCreated`/`installGlobalLayers`, and publishes the finished
-  assets from `postSubmit`. `Scene::globalLayerCount/globalLayerAt` expose that
-  subset to the Layers widget. Global layers are marked
-  `Layer::isGlobal()` and are skipped by per-scene reset, save and shutdown.
-  Its bake and stamp phases run in bounded unit slots (default four bake, six
-  stamp) so the app-global forest cannot starve the Main loader on a 16-thread
-  host; `VULKAN_TREE_BAKE_UNITS`/`VULKAN_TREE_STAMP_UNITS` override the
-  diagnostic limits.
+- `GlobalTrees` is app-owned, not tab-owned: `MyApp` constructs it once, injects
+  the same `Layer` objects into every terrain `LocalScene` that sets
+  `SceneType::globalForest` (Main, Open World, and an unknown/loaded file)
+  through `SceneHost::tabCreated`/`installGlobalLayers`, and publishes the
+  finished assets from `postSubmit`. Its build starts lazily on the first tab
+  that adopts it, so Lisbon/Madeira/Test tabs do not pay for the shared forest.
+  `Scene::globalLayerCount/globalLayerAt` expose that subset to the Layers
+  widget. Global layers are marked `Layer::isGlobal()` and are skipped by
+  per-scene reset, save and shutdown.
+- Lisbon and Madeira set `SceneType::sceneForest`: `MyApp` adds their nine
+  scene-local tree layers (ids 3..11) before the content build, and the loader
+  stamps them with `sceneforest::build` on its own DEM height function. The
+  global forest stays off for those types. Test/Music/pattern types set both
+  flags false, so a TestScene capture stays at 2 roots / ~900 nodes instead of
+  11 roots / ~220k nodes and cannot trip the GPU watchdog.
+  The bake and stamp phases run in bounded unit slots (default four bake, six
+  stamp) so a forest build cannot starve the terrain loader on a 16-thread host;
+  `VULKAN_TREE_BAKE_UNITS`/`VULKAN_TREE_STAMP_UNITS` override the diagnostic
+  limits.
 - `.scene` V3 bundles no longer store the nine tree layers; V2 bundles that do
   are still readable (their positions 3..11 are consumed and discarded because
   the forest is rebuilt at startup).

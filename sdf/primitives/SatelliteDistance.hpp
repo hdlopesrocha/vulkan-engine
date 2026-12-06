@@ -7,6 +7,7 @@
 
 #include "../core/HeightFieldSurface.hpp"
 #include "../core/SignedDistanceFunction.hpp"
+#include "../../math/HeightFunction.hpp"
 #include "../../math/HeightMap.hpp"
 #include "../../math/RasterHeightFunction.hpp"
 
@@ -22,7 +23,9 @@
 // its border); callers clip it to a finite volume with an
 // IntersectedDistanceFunction (box or sphere) before using it as an octree
 // domain.
-class SatelliteDistance : public SignedDistanceFunction, public HeightFieldSurface {
+class SatelliteDistance : public SignedDistanceFunction,
+                          public HeightFieldSurface,
+                          public HeightFunction {
 public:
     SatelliteDistance(const std::string &imagePath, const BoundingBox &worldBounds,
                       float minElevation, float maxElevation);
@@ -38,6 +41,9 @@ public:
     ~SatelliteDistance() override = default;
 
     float distance(const glm::vec3 &p) const override;
+    float getHeightAt(float x, float z) const override {
+        return surface_.getHeightAt(x, z);
+    }
     HeightFieldColumn sampleColumn(float x, float z) const override;
     float distanceFromColumn(const glm::vec3 &p, const HeightFieldColumn &column) const override;
     glm::vec3 getCenter() const override;

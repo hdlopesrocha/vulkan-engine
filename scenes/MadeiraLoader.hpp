@@ -1,13 +1,23 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
 
+#include <glm/glm.hpp>
+
 #include "../math/geometry/BoundingBox.hpp"
+#include "../math/geometry/BoundingSphere.hpp"
+#include "../models/tree/foliage/FoliageSettings.hpp"
+#include "../utils/TreeBiomeFamily.hpp"
+#include "BiomeForestAssets.hpp"
+#include "BiomeForestBuildSettings.hpp"
+#include "BiomeForestBuilder.hpp"
 #include "../painters/brush/LandBrush.hpp"
 #include "../painters/brush/NormalBrush.hpp"
 #include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
@@ -26,10 +36,33 @@
 // by one through GDAL (plain GeoTIFFs; no /vsizip wrapper), the VRT mosaic is
 // warped to UTM zone 28N (EPSG:32628) and read as a 112 x 88 km grid at 200 m.
 // Layer 0 is the terrain; layer 1 is the Atlantic slab from the seabed up to
-// y = 0. Madeira opts out of the app-global biome tree layers: the synthetic
-// forest does not match this real terrain.
+// y = 0. Layers 3..11 are the scene-local biome forest, stamped on the real DEM
+// by this loader (the app-global Main forest does not match this terrain).
 class MadeiraLoader : public SceneLoaderCallback {
 public:
+    explicit MadeiraLoader(
+        const foliage::FoliageSettings &foliage = {})
+        : forestFoliage_(foliage) {}
+
+    void setSceneLayers(const std::vector<SceneLayerInfo> &layers) override {
+        forestLayerIndices_.fill(static_cast<size_t>(-1));
+        for (size_t i = 0; i < layers.size(); ++i) {
+            for (size_t family = 0; family < treebiome::kFamilyCount;
+                 ++family) {
+                for (size_t generation = 0;
+                     generation < treebiome::kGenerations; ++generation) {
+                    if (layers[i].name == treebiome::layerName(
+                            static_cast<treebiome::Family>(family),
+                            generation)) {
+                        forestLayerIndices_[family *
+                                                treebiome::kGenerations +
+                                            generation] = i;
+                    }
+                }
+            }
+        }
+    }
+
     void loadScene(
         std::vector<Octree *> &octrees,
         std::vector<Octree::OctreeNodeDataHandler> &updateHandlers,
@@ -149,6 +182,32 @@ public:
                              .count()
                       << " s" << std::endl;
         }
+
+        buildForest(satellite, mapBox, tileSize, octrees);
+    }
+
+    std::vector<LayerFoliageBinding> layerFoliage() const override {
+        std::vector<LayerFoliageBinding> bindings;
+        for (size_t i = 0; i < forestLayerIndices_.size(); ++i) {
+            if (forestAssets_.foliage[i] &&
+                forestLayerIndices_[i] != static_cast<size_t>(-1)) {
+                bindings.push_back(
+                    {forestLayerIndices_[i], forestAssets_.foliage[i]});
+            }
+        }
+        return bindings;
+    }
+
+    std::vector<LayerImpostorBinding> layerImpostors() const override {
+        std::vector<LayerImpostorBinding> bindings;
+        for (size_t i = 0; i < forestLayerIndices_.size(); ++i) {
+            if (forestAssets_.impostors[i] &&
+                forestLayerIndices_[i] != static_cast<size_t>(-1)) {
+                bindings.push_back(
+                    {forestLayerIndices_[i], forestAssets_.impostors[i]});
+            }
+        }
+        return bindings;
     }
 
     SceneCameraPose cameraPose() const override {
@@ -162,6 +221,50 @@ public:
     }
 
 private:
+    void buildForest(const SatelliteDistance &satellite,
+                     const BoundingBox &mapBox, float tileSize,
+                     std::vector<Octree *> &octrees) {
+        if (std::getenv("VULKAN_NO_TREES") != nullptr) return;
+        std::array<Octree *, sceneforest::kLayerCount> targets{};
+        for (size_t i = 0; i < forestLayerIndices_.size(); ++i) {
+            const size_t index = forestLayerIndices_[i];
+            if (index == static_cast<size_t>(-1) || index >= octrees.size() ||
+                octrees[index] == nullptr) {
+                std::cerr << "MadeiraLoader: forest layer '"
+                          << treebiome::layerName(
+                                 static_cast<treebiome::Family>(
+                                     i / treebiome::kGenerations),
+                                 i % treebiome::kGenerations)
+                          << "' missing; skipping the scene forest"
+                          << std::endl;
+                return;
+            }
+            targets[i] = octrees[index];
+        }
+
+        // Match the terrain's 262,144 m root cube so the forest layers cover
+        // the entire 112 x 88 km crop, including Porto Santo and the Desertas.
+        const glm::vec3 mapCenter = mapBox.getCenter();
+        const glm::vec3 rootMin(-0.5f * madeira::kMapRootSize,
+                                mapCenter.y - 0.5f * madeira::kMapRootSize,
+                                -0.5f * madeira::kMapRootSize);
+        const float radius = 0.5f * glm::length(mapBox.getLength());
+        const BoundingSphere mapVolume(mapBox.getCenter(), radius);
+
+        sceneforest::BuildSettings settings;
+        settings.foliage = forestFoliage_;
+        settings.treesPerFamily = 36;
+        if (const char *env = std::getenv("VULKAN_TREES_PER_FAMILY")) {
+            const long value = std::atol(env);
+            if (value >= 0) settings.treesPerFamily = static_cast<size_t>(value);
+        }
+
+        forestAssets_ = sceneforest::build(
+            satellite, mapBox, tileSize, mapVolume, targets, settings, nullptr,
+            "MadeiraForest", "Madeira forest", rootMin,
+            madeira::kMapRootSize);
+    }
+
     // Finds the staged Copernicus tiles. The app may run from bin/ or from the
     // repository root; both locations are checked in the usual order.
     static std::vector<std::string> heightmapSources() {
@@ -189,4 +292,8 @@ private:
         }
         return {};
     }
+
+    std::array<size_t, sceneforest::kLayerCount> forestLayerIndices_{};
+    sceneforest::Assets forestAssets_;
+    foliage::FoliageSettings forestFoliage_;
 };

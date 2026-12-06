@@ -163,10 +163,13 @@ procedural-tree impostor atlas owned by `TreeImpostorRenderer`.
 
 ## Budget
 
-The app-global `GlobalTrees` service builds nine tree layers during setup. With
-the default sixteen cards per cluster and the denser foliage clusters, the first
+The app-global `GlobalTrees` service builds nine shared tree layers lazily when
+Main/Open World adopts them; Lisbon/Madeira build the same nine assets as
+scene-local layers through `sceneforest::build` on their own DEM. With the
+default sixteen cards per cluster and the denser foliage clusters, the first
 publish produces about **161,664 card instances** (10,104 clusters × 16) in one
-instanced draw.
+instanced draw for the shared forest (a scene forest builds the same bottom-up
+card vectors for its own layers).
 `FoliageSettings::cullDistance` (default 2500 m) shrinks cards at the edge so
 the cutout disappears without a hard alpha pop; `MyApp` caps it at
 `Settings::impostorDistance` so cards hand over to the billboards at the same

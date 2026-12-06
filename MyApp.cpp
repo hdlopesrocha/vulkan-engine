@@ -1961,13 +1961,13 @@ public:
                 std::getenv("VULKAN_CAMERA") != nullptr);
             sceneManager_->createInitialTab();
         }
-        // Global tree layers are app-owned and adopted by every tab. The CPU
-        // build starts immediately (background) and is published later from
-        // postSubmit(); no scene load waits for it.
+        // Global tree layers are app-owned. The CPU build starts lazily when
+        // the first tab that adopts them (Main, Open World or a loaded file)
+        // asks for them, so Lisbon/Madeira/Test tabs never pay for the shared
+        // forest they do not use. It runs in the background and is published
+        // from postSubmit().
         if (!globalTrees_) {
             globalTrees_ = std::make_unique<GlobalTrees>();
-            installGlobalLayers(sceneManager_->activeWorld().scene());
-            globalTrees_->start(settings);
         }
         world = &sceneManager_->activeWorld();
         camera = sceneManager_->activeCamera();
@@ -2534,13 +2534,18 @@ public:
     // App-global tree layers: install the shared Layer objects into a scene and
     // publish the finished assets once the background build joins.
     void installGlobalLayers(Scene& scene);
-    // Per-tab wrapper: Madeira opts out of the synthetic app-global forest.
+    // Per-tab wrapper: terrain scenes adopt the shared forest; Lisbon/Madeira
+    // use their own scene-local forest instead.
     void installGlobalLayersForTab(scene::SceneTab& tab);
+    // Drops the nine scene-local forest layers (Lisbon/Madeira) when a tab is
+    // regenerated as a terrain scene, so the shared ids 3..11 stay free.
+    void removeSceneForestLayers(LocalScene& scene);
     // Adds the five Lisbon-owned landmark layers (Cristo Rei, Ponte 25 de
     // Abril, Castelo de São Jorge, Aqueduto das Águas Livres, Padrão dos
     // Descobrimentos) when a Lisbon type is about to be generated. Idempotent
     // by name.
     void ensureLisbonLayers(Scene& scene);
+    void ensureSceneForestLayers(Scene& scene);
     void pollGlobalTrees();
 
     // ── H3 (perf report 29): debug overlay collection gate ─────────────────
@@ -7787,13 +7792,101 @@ void MyApp::installGlobalLayers(Scene& scene) {
     }
 }
 
+namespace {
+bool isSceneForestLayerName(const std::string& name) {
+    for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
+        for (size_t generation = 0; generation < treebiome::kGenerations;
+             ++generation) {
+            if (name == treebiome::layerName(
+                    static_cast<treebiome::Family>(family), generation)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+} // namespace
+
+void MyApp::removeSceneForestLayers(LocalScene& scene) {
+    for (size_t i = 0; i < scene.layerCount();) {
+        Layer* layer = scene.layerAt(i);
+        if (layer == nullptr || layer->isGlobal() ||
+            !isSceneForestLayerName(layer->name())) {
+            ++i;
+            continue;
+        }
+        // removeLayer retires the object, so the pointer stays valid and the
+        // next layer shifts into this index.
+        if (!scene.removeLayer(*layer)) break;
+    }
+}
+
 void MyApp::installGlobalLayersForTab(scene::SceneTab& tab) {
-    if (tab.typeId() == scene::kMadeiraType) {
-        if (auto* local = dynamic_cast<LocalScene*>(&tab.world().scene()))
-            local->removeGlobalLayers();
+    const scene::SceneType* type = sceneTypes_.find(tab.typeId());
+    auto* local = dynamic_cast<LocalScene*>(&tab.world().scene());
+    const bool loadedFile = !tab.sourcePath().empty();
+    // A loaded .scene file gets the Empty type. Keep a scene-local forest saved
+    // in the bundle; a file without one keeps the historical behavior and
+    // adopts the shared global forest.
+    bool keepSceneForest = type != nullptr && (type->sceneForest ||
+        (type->id == scene::kEmptyType && loadedFile));
+    if (keepSceneForest && local) {
+        bool hasForest = false;
+        for (size_t i = 0; i < local->layerCount(); ++i) {
+            const Layer* layer = local->layerAt(i);
+            if (layer && !layer->isGlobal() &&
+                isSceneForestLayerName(layer->name())) {
+                hasForest = true;
+                break;
+            }
+        }
+        keepSceneForest = hasForest;
+    } else if (!keepSceneForest && local) {
+        removeSceneForestLayers(*local);
+    }
+    bool adoptGlobal = type == nullptr || type->globalForest;
+    if (type != nullptr && type->id == scene::kEmptyType && loadedFile &&
+        !keepSceneForest) {
+        adoptGlobal = true;
+    }
+    if (!adoptGlobal) {
+        if (local) local->removeGlobalLayers();
         return;
     }
+    // Switching/regenerating onto a terrain scene must drop scene-local forest
+    // layers first: they use ids 3..11 and would block the shared global layers.
+    if (local && keepSceneForest) removeSceneForestLayers(*local);
     installGlobalLayers(tab.world().scene());
+    if (globalTrees_) globalTrees_->start(settings);
+}
+
+void MyApp::ensureSceneForestLayers(Scene& scene) {
+    auto* local = dynamic_cast<LocalScene*>(&scene);
+    if (!local) return;
+    if (std::getenv("VULKAN_NO_TREES") != nullptr) return;
+    if (const char* env = std::getenv("VULKAN_TREES_PER_FAMILY")) {
+        if (std::atol(env) == 0) return;
+    }
+    for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
+        for (size_t generation = 0; generation < treebiome::kGenerations;
+             ++generation) {
+            const char* name = treebiome::layerName(
+                static_cast<treebiome::Family>(family), generation);
+            bool present = false;
+            for (size_t i = 0; i < local->layerCount(); ++i) {
+                const Layer* layer = local->layerAt(i);
+                if (layer && layer->name() == name) {
+                    present = true;
+                    break;
+                }
+            }
+            if (!present) {
+                local->addLayerWithId(
+                    treeLayerId(family, generation), name,
+                    LayerRendererType::Solid);
+            }
+        }
+    }
 }
 
 void MyApp::ensureLisbonLayers(Scene& scene) {
@@ -7814,8 +7907,9 @@ void MyApp::ensureLisbonLayers(Scene& scene) {
 }
 
 void MyApp::tabCreated(scene::SceneTab& tab) {
-    // Madeira is a real-world island crop; the app-global synthetic forest
-    // does not match its terrain, so this tab opts out of the shared layers.
+    // Only terrain scenes adopt the app-global synthetic forest. Madeira is a
+    // real-world crop, and the isolated test/music/pattern scenes keep their
+    // small raymarch tables (the nine extra roots otherwise dominate captures).
     if (!useRemote) installGlobalLayersForTab(tab);
 }
 
@@ -8016,6 +8110,8 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
     configureSecondaryPatternMaterials(type != nullptr && type->musicReactive);
     selectedTestShape_ = tab.testShape();
     installGlobalLayersForTab(tab);
+    if (type != nullptr && type->sceneForest)
+        ensureSceneForestLayers(tab.world().scene());
     if (type != nullptr && type->id == scene::kLisbonType)
         ensureLisbonLayers(tab.world().scene());
 
@@ -8030,6 +8126,7 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
     options.videoBrushIndex = videoCubeMaterialIndex;
     options.sdfGivenBrushIndex = sdfGivenMaterialIndex;
     options.patternMaterialBase = patternMaterialBase_;
+    options.foliage = settings.foliage;
     // The tree editor snapshot is the UI source of truth for a Test build
     // (the tab's copy is restored on tab switches, which keeps this in sync).
     options.treeParams = treeParams_;

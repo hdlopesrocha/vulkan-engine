@@ -46,6 +46,7 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         false,
         false,
         true,
+        false,
     });
 
     registry.add(SceneType{
@@ -84,8 +85,8 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
     registry.add(SceneType{
         kLisbonType,
         "Lisbon",
-        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<LisbonLoader>();
+        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<LisbonLoader>(options.foliage);
         },
         [](const LoadOptions&) {
             LisbonLoader loader;
@@ -94,19 +95,23 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         false,
         false,
         true,
+        false,
+        true,
     });
 
     registry.add(SceneType{
         kMadeiraType,
         "Madeira",
-        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<MadeiraLoader>();
+        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<MadeiraLoader>(options.foliage);
         },
         [](const LoadOptions&) {
             MadeiraLoader loader;
             return loader.cameraPose();
         },
         false,
+        false,
+        true,
         false,
         true,
     });
@@ -130,6 +135,7 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         true,
         false,
         true,
+        false,
     });
 
     registry.add(SceneType{
@@ -147,6 +153,7 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         false,
         true,
         true,
+        false,
     });
 
     registry.add(SceneType{
@@ -164,6 +171,7 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         false,
         false,
         true,
+        false,
     });
 
     registry.add(SceneType{
@@ -181,6 +189,7 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         false,
         false,
         true,
+        false,
     });
 
     registry.add(SceneType{
@@ -196,6 +205,7 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         false,
         false,
         true,
+        false,
     });
 
     return registry;

@@ -180,10 +180,12 @@ progressively. Impostor-backed layers never chunk-repopulate: `enabled` (Render)
 and `impostorEnabled` (Impostor) select real/billboard visibility instead.
 `layers.list` also reports `impostor` (instance count, 0 when the layer has no
 baked far-distance asset) and `impostorEnabled`. The nine global biome-tree
-layers (ids 3..11) are shared by every non-Madeira tab: their Render (`enabled`) and
-Impostor (`impostorEnabled`) gates work independently, but `layer.remove` and
-`layer.setRenderer` reject them (they are always solid and app-owned), and a
-gate change refreshes the raymarch table and the uploaded billboard assets.
+layers (ids 3..11) are shared by Main/Open World tabs (Lisbon/Madeira create
+their own scene-local layers with the same ids and names): their Render
+(`enabled`) and Impostor (`impostorEnabled`) gates work independently, but
+`layer.remove` and `layer.setRenderer` reject the shared app-owned layers (they
+are always solid), and a gate change refreshes the raymarch table and the
+uploaded billboard assets.
 Lisbon additionally creates five per-scene Solid layers named `Cristo Rei`,
 `Ponte 25 de Abril`, `Castelo de São Jorge`, `Aqueduto das Águas Livres` and
 `Padrão dos Descobrimentos`; they are ordinary listed layers with their own

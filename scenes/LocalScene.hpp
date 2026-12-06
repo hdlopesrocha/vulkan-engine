@@ -27,6 +27,12 @@ public:
     const Layer* findLayer(Layer::Id id) const override;
     size_t layerCount() const override;
     Layer* addLayer(const std::string& name, LayerRendererType renderer) override;
+    // Appends a layer with an explicit id. Used for the scene-local biome
+    // forest, which must keep the stable tree ids 3..11 (family gates, grass
+    // exclusion and saved-scene layout all key off them). Returns nullptr when
+    // the id already exists.
+    Layer* addLayerWithId(Layer::Id id, const std::string& name,
+                          LayerRendererType renderer);
     bool removeLayer(Layer& layer) override;
     size_t globalLayerCount() const override;
     Layer* globalLayerAt(size_t index) override;
@@ -95,6 +101,10 @@ public:
     void noteDeletedNode(uintptr_t nodeId);
 
 private:
+    // addLayer/addLayerWithId lock layersMutex_ and delegate here.
+    Layer* addLayerLocked(Layer::Id id, const std::string& name,
+                          LayerRendererType renderer);
+
     std::vector<std::shared_ptr<Layer>> layers_;
     // MyApp-owned shared layers, also present in layers_. Kept separately for
     // save/reset/stop filtering and for the Layers widget's global section.

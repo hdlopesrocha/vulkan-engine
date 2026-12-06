@@ -2,11 +2,11 @@
 
 `Lisbon` is the engine's real-world scene: a wide multi-tile EU-DEM elevation
 raster around the Tagus estuary, the water volume, the OpenStreetMap main
-highways cut into the terrain, and five landmark layers modelled from their
-documented architecture and placed at their real UTM coordinates — the
-Sanctuary of Christ the King (Cristo Rei), the Ponte 25 de Abril suspension
-bridge, the Castelo de São Jorge, the Aqueduto das Águas Livres and the Padrão
-dos Descobrimentos.
+highways cut into the terrain, a scene-local biome forest placed on the real
+DEM, and five landmark layers modelled from their documented architecture and
+placed at their real UTM coordinates — the Sanctuary of Christ the King
+(Cristo Rei), the Ponte 25 de Abril suspension bridge, the Castelo de São
+Jorge, the Aqueduto das Águas Livres and the Padrão dos Descobrimentos.
 
 Start it from **File → Generate Scene → Lisbon**, with the headless shortcut
 
@@ -188,13 +188,26 @@ on the straight first OSM segment. The Padrão uses the 52 m roof/terrace
 height (OSM/PT infobox) rather than the 1960 sheet's 56 m, which includes the
 ~4–5 m quay plaza.
 
+## Forest
+
+`MyApp` creates the nine scene-local biome layers (ids 3..11) before the
+content build because `SceneType::sceneForest` is true for Lisbon. The loader
+then calls `sceneforest::build` with the same `SatelliteDistance` that stamped
+the terrain, so the groves are placed on the real 125 m DEM instead of the
+shared Main layout. Each layer gets its baked `LayerImpostor` atlas and
+`LayerFoliage` leaf cards; the near SDF stays resident and the billboard takes
+over at `Settings::impostorDistance`. The default budget is 36 trees per family
+(108 total) across three groves per family; `VULKAN_TREES_PER_FAMILY` changes
+it and `VULKAN_NO_TREES=1` skips the forest entirely. The forest build shares
+the bounded `VULKAN_TREE_BAKE_UNITS` / `VULKAN_TREE_STAMP_UNITS` slots with
+every other forest.
+
 ## Raymarch budget
 
-Terrain, water and the five landmark layers are seven raymarch roots, inside
-the shader's `RM_MAX_ROOTS = 16`; roads share the terrain root. A no-tree
-Lisbon build publishes ~1.92M nodes, below the raised
-`OctreeRaymarchRenderer::NODE_CAP = 3,145,728`. The global tree layers add
-about 220k nodes.
+Terrain, water, the five landmark layers and the nine forest layers are
+sixteen raymarch roots, exactly the shader's `RM_MAX_ROOTS = 16`; roads share
+the terrain root. A scene-forest Lisbon build publishes about 2.40M nodes,
+below the raised `OctreeRaymarchRenderer::NODE_CAP = 3,145,728`.
 
 ## Camera
 
@@ -206,7 +219,8 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 
 | File | Role |
 |---|---|
-| `scenes/LisbonLoader.hpp` | Terrain/water/aqueduct-cut/road stamping, named landmark lookup, impostor baking and camera pose. |
+| `scenes/LisbonLoader.hpp` | Terrain/water/aqueduct-cut/road stamping, named landmark lookup, scene-forest build, impostor/foliage bindings and camera pose. |
+| `scenes/BiomeForestBuilder.hpp/.cpp` | Shared scene-local forest placement, tree generation, impostor bake, SDF stamp and leaf-card build. |
 | `scenes/LisbonGeoreference.hpp` | UTM extent, landmark coordinates/yaw, bridge bearing/dimensions and `utmToWorld`. |
 | `models/statues/CristoReiModel.hpp/.cpp` | Cristo Rei SDF composition and canonical impostor solids. |
 | `models/infrastructure/Ponte25AbrilModel.hpp/.cpp` | Ponte 25 de Abril SDF composition and main-span impostor solids. |

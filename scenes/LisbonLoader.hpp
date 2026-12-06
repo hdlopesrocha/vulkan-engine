@@ -1,12 +1,18 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
 
+#include <glm/glm.hpp>
+
+#include "../math/geometry/BoundingBox.hpp"
+#include "../math/geometry/BoundingSphere.hpp"
 #include "../models/statues/CristoReiModel.hpp"
 #include "LisbonGeoreference.hpp"
 #include "../models/infrastructure/LisbonRoads.hpp"
@@ -18,8 +24,12 @@
 #include "../space/Octree.hpp"
 #include "../space/Simplifier.hpp"
 #include "../models/tree/TreeHandler.hpp"
+#include "../utils/TreeBiomeFamily.hpp"
 #include "../utils/TreeImpostor.hpp"
 #include "../utils/TreeImpostorSpot.hpp"
+#include "BiomeForestAssets.hpp"
+#include "BiomeForestBuildSettings.hpp"
+#include "BiomeForestBuilder.hpp"
 
 #include "../sdf/primitives/BoxDistanceFunction.hpp"
 #include "../sdf/primitives/SatelliteDistance.hpp"
@@ -52,6 +62,10 @@
 // table keeps their real SDF resident while the billboard covers the distance.
 class LisbonLoader : public SceneLoaderCallback {
 public:
+    explicit LisbonLoader(
+        const foliage::FoliageSettings &foliage = {})
+        : forestFoliage_(foliage) {}
+
     static constexpr const char *kCristoReiLayerName = "Cristo Rei";
     static constexpr const char *kBridgeLayerName = "Ponte 25 de Abril";
     static constexpr const char *kCasteloLayerName = "Castelo de São Jorge";
@@ -73,12 +87,26 @@ public:
         casteloIndex_ = -1;
         aquedutoIndex_ = -1;
         padraoIndex_ = -1;
+        forestLayerIndices_.fill(static_cast<size_t>(-1));
         for (size_t i = 0; i < layers.size(); ++i) {
             if (layers[i].name == kCristoReiLayerName) cristoReiIndex_ = i;
             else if (layers[i].name == kBridgeLayerName) bridgeIndex_ = i;
             else if (layers[i].name == kCasteloLayerName) casteloIndex_ = i;
             else if (layers[i].name == kAquedutoLayerName) aquedutoIndex_ = i;
             else if (layers[i].name == kPadraoLayerName) padraoIndex_ = i;
+            for (size_t family = 0; family < treebiome::kFamilyCount;
+                 ++family) {
+                for (size_t generation = 0;
+                     generation < treebiome::kGenerations; ++generation) {
+                    if (layers[i].name == treebiome::layerName(
+                            static_cast<treebiome::Family>(family),
+                            generation)) {
+                        forestLayerIndices_[family *
+                                                treebiome::kGenerations +
+                                            generation] = i;
+                    }
+                }
+            }
         }
     }
 
@@ -251,6 +279,19 @@ public:
         }
 
         stampLandmarks(octrees, updateHandlers, deleteHandlers);
+        buildForest(satellite, mapBox, tileSize, octrees);
+    }
+
+    std::vector<LayerFoliageBinding> layerFoliage() const override {
+        std::vector<LayerFoliageBinding> bindings;
+        for (size_t i = 0; i < forestLayerIndices_.size(); ++i) {
+            if (forestAssets_.foliage[i] &&
+                forestLayerIndices_[i] != static_cast<size_t>(-1)) {
+                bindings.push_back(
+                    {forestLayerIndices_[i], forestAssets_.foliage[i]});
+            }
+        }
+        return bindings;
     }
 
     std::vector<LayerImpostorBinding> layerImpostors() const override {
@@ -267,6 +308,13 @@ public:
             bindings.push_back({aquedutoIndex_, aquedutoImpostor_});
         if (padraoImpostor_ && padraoIndex_ >= 0)
             bindings.push_back({padraoIndex_, padraoImpostor_});
+        for (size_t i = 0; i < forestLayerIndices_.size(); ++i) {
+            if (forestAssets_.impostors[i] &&
+                forestLayerIndices_[i] != static_cast<size_t>(-1)) {
+                bindings.push_back(
+                    {forestLayerIndices_[i], forestAssets_.impostors[i]});
+            }
+        }
         return bindings;
     }
 
@@ -314,6 +362,49 @@ private:
             }
         }
         return {lisbon::kHeightmapPath};
+    }
+
+    void buildForest(const SatelliteDistance &satellite,
+                     const BoundingBox &mapBox, float tileSize,
+                     std::vector<Octree *> &octrees) {
+        if (std::getenv("VULKAN_NO_TREES") != nullptr) return;
+        std::array<Octree *, sceneforest::kLayerCount> targets{};
+        for (size_t i = 0; i < forestLayerIndices_.size(); ++i) {
+            const size_t index = forestLayerIndices_[i];
+            if (index == static_cast<size_t>(-1) || index >= octrees.size() ||
+                octrees[index] == nullptr) {
+                std::cerr << "LisbonLoader: forest layer '"
+                          << treebiome::layerName(
+                                 static_cast<treebiome::Family>(
+                                     i / treebiome::kGenerations),
+                                 i % treebiome::kGenerations)
+                          << "' missing; skipping the scene forest"
+                          << std::endl;
+                return;
+            }
+            targets[i] = octrees[index];
+        }
+
+        // The forest layers share the terrain's 65,536 m root cube, so every
+        // trunk stays inside the layer root without an extra expansion pass.
+        constexpr float kForestRootSize = 65'536.0f;
+        const glm::vec3 rootMin(-0.5f * kForestRootSize);
+        // The placement sphere encloses the 40 x 50 km crop; findBiomeForests
+        // uses it to reject trunks outside the clipped map.
+        const float radius = 0.5f * glm::length(mapBox.getLength());
+        const BoundingSphere mapVolume(mapBox.getCenter(), radius);
+
+        sceneforest::BuildSettings settings;
+        settings.foliage = forestFoliage_;
+        settings.treesPerFamily = 36;
+        if (const char *env = std::getenv("VULKAN_TREES_PER_FAMILY")) {
+            const long value = std::atol(env);
+            if (value >= 0) settings.treesPerFamily = static_cast<size_t>(value);
+        }
+
+        forestAssets_ = sceneforest::build(
+            satellite, mapBox, tileSize, mapVolume, targets, settings, nullptr,
+            "LisbonForest", "Lisbon forest", rootMin, kForestRootSize);
     }
 
     void stampLandmarks(
@@ -543,4 +634,7 @@ private:
     std::shared_ptr<LayerImpostor> casteloImpostor_;
     std::shared_ptr<LayerImpostor> aquedutoImpostor_;
     std::shared_ptr<LayerImpostor> padraoImpostor_;
+    std::array<size_t, sceneforest::kLayerCount> forestLayerIndices_{};
+    sceneforest::Assets forestAssets_;
+    foliage::FoliageSettings forestFoliage_;
 };

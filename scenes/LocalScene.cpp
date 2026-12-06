@@ -598,6 +598,20 @@ const Layer* LocalScene::findLayer(Layer::Id id) const {
 
 Layer* LocalScene::addLayer(const std::string& name, LayerRendererType renderer) {
     std::lock_guard<std::mutex> lock(layersMutex_);
+    return addLayerLocked(nextLayerId_++, name, renderer);
+}
+
+Layer* LocalScene::addLayerWithId(Layer::Id id, const std::string& name,
+                                  LayerRendererType renderer) {
+    std::lock_guard<std::mutex> lock(layersMutex_);
+    return addLayerLocked(id, name, renderer);
+}
+
+Layer* LocalScene::addLayerLocked(Layer::Id id, const std::string& name,
+                                  LayerRendererType renderer) {
+    for (const auto& existing : layers_) {
+        if (existing && existing->id() == id) return nullptr;
+    }
     // New layers share the reference root lattice so the GPU rung gate stays
     // aligned across layers.
     glm::vec3 rootMin(0.0f);
@@ -608,11 +622,11 @@ Layer* LocalScene::addLayer(const std::string& name, LayerRendererType renderer)
         rootLen = layers_[0]->octree()->getLengthX();
         chunkSize = layers_[0]->octree()->chunkSize;
     }
-    const Layer::Id id = nextLayerId_++;
     auto layer = std::make_shared<Layer>(
         id, name.empty() ? ("Layer " + std::to_string(id)) : name, renderer,
         std::make_shared<Octree>(BoundingCube(rootMin, rootLen), chunkSize));
     layers_.push_back(layer);
+    nextLayerId_ = std::max(nextLayerId_, id + 1);
     return layer.get();
 }
 
@@ -650,7 +664,14 @@ void LocalScene::removeGlobalLayers() {
                       layers_.end());
     }
     globalLayers_.clear();
-    nextLayerId_ = LAYER_TREES;
+    // Keep ids monotonic: a scene may carry its own forest layers at 3..11
+    // (Lisbon/Madeira), so resetting to LAYER_TREES unconditionally would make
+    // the next addLayer reuse an existing id.
+    Layer::Id next = LAYER_TREES;
+    for (const auto& layer : layers_) {
+        if (layer) next = std::max(next, layer->id() + 1);
+    }
+    nextLayerId_ = next;
 }
 
 bool LocalScene::removeLayer(Layer& layer) {

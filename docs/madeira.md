@@ -39,9 +39,9 @@ octree SDF terrain (LandBrush, TriplanarMappingPainter)
 octree water layer (Atlantic, y = 0 surface)
 ```
 
-The published table is about 2.01M nodes across the terrain and water roots,
-with no pruning; the tab does not install the app-global forest, so the node
-count stays there. The scene is deliberately not a prebuilt wide GeoTIFF: `MadeiraLoader` passes
+The published table is about 2.19M nodes across the terrain, water and nine
+scene-local forest roots, with no pruning. The scene is deliberately not a
+prebuilt wide GeoTIFF: `MadeiraLoader` passes
 the three source tiles to `RasterHeightFunction`, which opens them one by one,
 mosaics them in a VRT and performs the UTM 28N warp in memory. The files live in
 [`heightmaps/madeira/`](../heightmaps/madeira/README.md); the reproducible
@@ -67,13 +67,24 @@ covers Madeira (`-17.27…-16.28 E`), the Desertas and Porto Santo
 Layer 0 is the terrain SDF, clipped to the 112 x 88 km map box. Layer 1 is a
 400 x 400 km Atlantic slab at 2 km leaves, from `-2000 m` up to the `y = 0`
 surface, so the ocean reaches the far plane instead of ending at the terrain
-crop; the terrain occludes it over the islands. The app-global biome tree layers are deliberately not installed in this tab:
-the synthetic forest does not match the real Madeira terrain. `MyApp` skips
-`installGlobalLayers` for `kMadeiraType` and removes them if the tab is
-regenerated in place.
+crop; the terrain occludes it over the islands.
 
 The DSM includes vegetation and buildings. At 200 m the difference from a
 bare-earth DTM is small; Madeira is predominantly natural terrain.
+
+## Forest
+
+`MyApp` creates the nine scene-local biome layers (ids 3..11) before the
+content build because `SceneType::sceneForest` is true for Madeira. After the
+terrain, `MadeiraLoader` calls `sceneforest::build` with the same
+`SatelliteDistance` used for the terrain, so the groves follow the real 200 m
+GLO-30 DSM instead of the shared Main layout. The builder places 36 trees per
+family (108 total), bakes the nine impostor atlases and leaf-card assets, and
+stamps the SDF into the forest layers; the near SDF and far billboards hand off
+at `Settings::impostorDistance`. The placement respects the `LandBrush` material
+bands, so the groves stay on the lower, grass/shrub slopes and avoid the steep
+rock and snow above the tree line. `VULKAN_TREES_PER_FAMILY` changes the
+budget and `VULKAN_NO_TREES=1` skips the forest.
 
 ## Camera
 
@@ -85,7 +96,8 @@ archipelago is visible and the ocean reaches the horizon.
 
 | File | Role |
 |---|---|
-| `scenes/MadeiraLoader.hpp` | Terrain/water stamping, tile discovery and camera pose. |
+| `scenes/MadeiraLoader.hpp` | Terrain/water stamping, scene-forest build, tile discovery, impostor/foliage bindings and camera pose. |
+| `scenes/BiomeForestBuilder.hpp/.cpp` | Shared scene-local forest placement, tree generation, impostor bake, SDF stamp and leaf-card build. |
 | `scenes/MadeiraGeoreference.hpp` | UTM 28N centre, crop, grid, elevation range and `utmToWorld`. |
 | `scenes/SceneTypeRegistry.cpp` | Registers the `madeira` scene type. |
 | `heightmaps/madeira/N32W018.tif` | Copernicus GLO-30 tile, western Madeira. |

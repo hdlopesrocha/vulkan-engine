@@ -150,15 +150,21 @@ selected silhouette is visible even before the octree restamp completes.
 ### Scene files
 
 The current `.scene` format stores octree nodes only; it does not serialize
-`TreeParameters`. The nine biome-tree layers are **app-global**: `MyApp` owns
-them, every non-Madeira scene tab adopts the same `Layer` objects, and they are not written
-into the bundle. `LocalScene::save` skips them; `LocalScene::load` keeps the
-live globals and appends the saved per-scene layers after the reserved tree-id
-range. Legacy V2 bundles that still carry the nine tree layers at positions
-3..11 consume their streams without installing scene-local duplicates (V3
-bundles omit them entirely). A saved tree therefore keeps its baked branch SDF
-geometry and per-node material/tint, but re-opening the file does not rebuild
-the global forest or the leaf-card assets — they are generated at startup.
+`TreeParameters` or impostor/leaf-card assets. The nine **Main/Open World** tree
+layers are app-global: `MyApp` owns them, those tabs adopt the same `Layer`
+objects, and they are not written into the bundle. `LocalScene::save` skips
+them; `LocalScene::load` keeps the live globals and appends the saved per-scene
+layers after the reserved tree-id range. Legacy V2 bundles that still carry the
+nine tree layers at positions 3..11 consume their streams without installing
+scene-local duplicates (V3 bundles omit them entirely). A saved tree therefore
+keeps its baked branch SDF geometry and per-node material/tint, but re-opening
+the file does not rebuild the global forest or the leaf-card assets — they are
+generated at startup.
+
+Lisbon and Madeira use **scene-local** forest layers at the same ids/names
+instead of the shared layers. They are ordinary per-scene layers: a saved
+bundle stores their branch SDF, and a reload keeps the geometry but not the
+baked impostor/leaf-card assets (the loader is not re-run for a file load).
 
 ## Global biome forests
 
@@ -172,16 +178,19 @@ three families × three generations:
 | Eucalyptus | `LAYER_EUCALYPTUS_YOUNG` | `LAYER_EUCALYPTUS_MATURE` | `LAYER_EUCALYPTUS_OLD` |
 | Pine | `LAYER_PINE_YOUNG` | `LAYER_PINE_MATURE` | `LAYER_PINE_OLD` |
 
-The layers are marked `Layer::isGlobal()` and shared by every non-Madeira `LocalScene`
-through `LocalScene::addGlobalLayers`, which keeps their dense ids at positions
-3..11 and reserves `nextLayerId_ = 12` for per-scene layers (Lisbon
-uses 12..16 for the Cristo Rei, Ponte 25 de Abril, Castelo de São Jorge, Aqueduto das Águas Livres and Padrão dos Descobrimentos layers). Global layers are
-skipped by `resetAllLayers`, `stopPools`, `save` and `removeLayer`, so switching
-or closing a tab never clears the forest. `GlobalTrees` stops the nine octree
-pools once at shutdown.
+The layers are marked `Layer::isGlobal()` and shared by every `LocalScene` whose
+`SceneType::globalForest` is true (Main and Open World; an unknown/loaded file
+also adopts them). `LocalScene::addGlobalLayers` keeps their dense ids at
+positions 3..11. Global layers are skipped by `resetAllLayers`, `stopPools`,
+`save` and `removeLayer`, so switching or closing a tab never clears the forest.
+`GlobalTrees` stops the nine octree pools once at shutdown.
 
-`GlobalTrees::start` runs during app setup, immediately after the initial tab is
-created. The CPU build matches the Main terrain inputs exactly
+`GlobalTrees::start` is called lazily by `MyApp` when the first tab that adopts
+the shared layers is created (Main/Open World or a loaded file), so
+Lisbon/Madeira/Test tabs never build it. A loaded `.scene` file that already
+contains scene-local forest layers keeps them; a legacy file without them
+adopts the shared layers, preserving the pre-scene-forest behavior. The CPU build matches the Main terrain
+inputs exactly
 (`GradientPerlinSurface(2048, 1/(256*32), -64)`, map sphere radius 4096, height
 tile 32) and never touches a scene or the GPU. A background `std::thread`
 finds the biome groves, then generates and bakes every unit in parallel, then
@@ -191,6 +200,19 @@ from `postSubmit` once the renderers exist: it attaches each
 `LayerImpostor`/`LayerFoliage`, marks the raymarch table dirty and re-uploads
 the billboard/card assets. Scene content loading never waits for the forest, so
 the Main terrain finishes loading while the trees are still baking.
+
+### Scene-local forests (Lisbon, Madeira)
+
+`scenes/BiomeForestBuilder.hpp/.cpp` exposes the same placement, generation,
+impostor-bake and stamp pipeline as `GlobalTrees` without owning layers.
+`MyApp` creates the nine scene-local layers before the content build
+(`SceneType::sceneForest`), and the loader calls `sceneforest::build` with the
+scene's own `SatelliteDistance` height function and map volume. The builder
+resets each target octree to the terrain's root cube, places the groves on the
+real DEM (including the `LandBrush` material bands and slope gate), stamps the
+tree SDF and returns the `LayerImpostor`/`LayerFoliage` assets as loader
+bindings. The default is 36 trees per family (108 total) and can be changed
+with `VULKAN_TREES_PER_FAMILY`; `VULKAN_NO_TREES=1` skips both forest modes.
 
 Each layer generates exactly **one** tree (`tree::TreeHandler`) and reuses that
 same skeleton and foliage clusters at every one of its instances; only the

@@ -181,6 +181,7 @@ Infinite heightfield SDF and `HeightFieldSurface` implementation; inherits `Sign
 Raster-backed infinite heightfield SDF and `HeightFieldSurface` implementation; inherits `SignedDistanceFunction` and `HeightFieldSurface`.
 - `SatelliteDistance(const std::string &imagePath, const BoundingBox &worldBounds, float minElevation, float maxElevation)` — loads a 16-bit single-channel PNG or a single GeoTIFF through `RasterHeightFunction`, maps it onto `worldBounds` in metres and builds the internal `HeightMap`; a failed load leaves the field empty with `isLoaded() == false`.
 - `SatelliteDistance(const std::vector<std::string> &sourcePaths, const BoundingBox &worldBounds, glm::dvec2 geoOrigin, const std::string &targetSrs, float targetPixelSize, float minElevation, float maxElevation)` — runtime GDAL mosaic of GeoTIFF/`/vsizip/` sources, warped to `targetSrs` at `targetPixelSize` in memory; `geoOrigin` is the target-SRS coordinate of world (0, 0). Used by Lisbon with the 16 EU-DEM zips and EPSG:32629 at 125 m.
+- `float getHeightAt(float x, float z) const override` — raw DEM height at a world column (also exposes `SatelliteDistance` as a `HeightFunction`, so the scene-forest builder can sample the same raster that stamped the terrain).
 - `float distance(const glm::vec3 &p) const override` — `+INFINITY` when the raster failed to load, otherwise the `HeightMap` signed distance.
 - `HeightFieldColumn sampleColumn(float x, float z) const override`
 - `float distanceFromColumn(const glm::vec3 &p, const HeightFieldColumn &column) const override`

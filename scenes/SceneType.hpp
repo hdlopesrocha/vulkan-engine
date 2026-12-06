@@ -35,6 +35,16 @@ struct SceneType {
     bool testShapePicker = false; // exposes the TestShape dropdown
     bool musicReactive = false;   // secondary-SDF materials follow music
     bool editable = true;         // brushes/save are allowed
+    // Adopt the app-global biome forest. Terrain scenes opt in; isolated test,
+    // music and pattern scenes keep their small raymarch tables (the nine tree
+    // roots otherwise multiply every primary/secondary ray budget and can push
+    // a test capture past the GPU watchdog).
+    bool globalForest = true;
+    // Build a scene-local biome forest on this scene's own terrain (Lisbon and
+    // Madeira). The layers are created before the content build and stamped by
+    // the loader with its DEM height function, so the trees follow the real
+    // terrain instead of the shared Main placement.
+    bool sceneForest = false;
 };
 
 } // namespace scene
