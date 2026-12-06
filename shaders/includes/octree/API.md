@@ -16,7 +16,7 @@ Bindings declared here:
 | `RaymarchPrelude.glsl` | set 0 binding 19 | `sampler2D ssrColorTex` |
 | `RaymarchPrelude.glsl` | set 0 binding 20 | `sampler2D ssrDepthTex` |
 | `RaymarchPrelude.glsl` | set 1 binding 0 | brush block, via [`../brush/BrushSdf.glsl`](../brush/BrushSdf.glsl) |
-| `RaymarchPrelude.glsl` | push constant `OctreeRaymarchPush` | `vec4 viewport` (xy target extent), `uint rootCount`, `uint tableVersion`, `uint nodeCount`, `uint flags` (bit 1 = cheap child-exit test), `uint hiddenRootMask` |
+| `RaymarchPrelude.glsl` | push constant `OctreeRaymarchPush` | `vec4 viewport` (xy target extent), `uint rootCount`, `uint tableVersion`, `uint nodeCount`, `uint flags` (bit 1 = cheap child-exit test, bit 2 = opt-in water distance caps), `uint hiddenRootMask`, `uint primarySteps` (primary camera-march budget, default 1024) |
 
 Include order: `RaymarchTable.glsl` first; `RaymarchPrelude.glsl` then pulls `Locations.glsl`, `SceneBindings.glsl`, `weather/Gerstner.glsl`, `DebugModes.glsl`, `Textures.glsl`, `brush/BrushSdf.glsl`, `Common.glsl`, the solid helpers, `DisplacementField.glsl`, `weather/Snow.glsl`, `Hsv.glsl`, `Perlin.glsl` and `weather/WindField.glsl`. `RaymarchShadeBody.glsl` must come after the prelude (it declares `outColor` and includes `SolidSurface.glsl`).
 
@@ -94,7 +94,7 @@ Internal pattern helpers (not consumer-facing): `rmSdHexagon2`, `rmTriangleScale
 - `RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit, vec3 displacedHit, bool applyDisplacement)` — three-brush barycentric blend.
 - `bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax, bool haveRootInterval, float rootT0, float rootT1, out uint hitNode, out float hitT, out int hitBrush, out vec3 hitNormal, bool waterRoot, int stepBudget)` — march one layer root.
 - `bool rmMarchSolidRoots(vec3 ro, vec3 rd, out uint hitRoot, out uint hitNode, out float hitT, out int hitBrush, out vec3 hitNormal)` — front-to-back root march.
-- `bool rmTraversePrimary(vec3 ro, vec3 rd, out float nearestT, out uint nearestNode, out uint nearestRoot, out int nearestBrush, out vec3 nearestNormal)` — full primary traversal.
+- `bool rmTraversePrimary(vec3 ro, vec3 rd, out float nearestT, out uint nearestNode, out uint nearestRoot, out int nearestBrush, out vec3 nearestNormal)` — full primary traversal; the primary step budget is `clamp(pc.primarySteps, RM_PRIMARY_MIN_STEPS, RM_MAX_STEPS)` (displaced solid roots additionally cap at `RM_DISPLACEMENT_STEPS`, shadow rays are unaffected).
 - `bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps, out vec3 hitPos, out uint hitNode, out vec3 hitNormal)` — one-bounce GI ray.
 - `vec3 solidIndirectDiffuse(vec3 p, vec3 n, vec3 albedo, float ao)` — diffuse bounce term.
 - `bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax, float lodCell, float biasDist, int stepBudget, out float occlT, inout float visibility)` — LOD-locked shadow march.
@@ -111,8 +111,9 @@ Internal march helpers: `rmResolveMaterialAt`, `rmQefCached`, `rmCellQef`, `rmRe
 ### Shading body (`RaymarchShadeBody.glsl`)
 
 - `vec3 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd, vec3 acceptedNormal)` — reconstruct a solid hit and run `shadeSolidSurface()`.
-- `vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos, vec3 N, vec3 Nw, vec3 V)` — SDF water refraction/reflection composition.
+- `vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos, vec3 N, vec3 Nw, vec3 V, float nearestT)` — SDF water refraction/reflection composition; `nearestT` is the accepted primary water hit distance in metres and bounds the two secondary lobes.
 - `void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT, uint nearestNode, uint nearestRoot, int nearestBrush, vec3 nearestNormal)` — full post-hit half of the march, including `outColor` and depth.
+- Water distance caps (`RaymarchShadeBody.glsl`): `RM_WATER_REFLECTION_MAX_DIST 900.0`, `RM_WATER_SHADOW_FADE_START 1000.0`, `RM_WATER_SHADOW_MAX_DIST 1400.0` (metres, camera to water hit). The fade start must stay below the shadow cap. They are opt-in: `pc.flags` bit 2 (`VULKAN_WATER_DISTANCE_CAPS=1`); the default frame keeps the pre-T2 water image because the A/B showed the caps flatten the far water.
 
 ## Types
 
@@ -138,6 +139,9 @@ Constants: `RM_FLAG_LEAF 1u`, `RM_FLAG_PAYLOAD 2u`, `RM_FLAG_QEF 4u`; `RM_TYPE_E
 - `SdfCell.glsl` is the runtime's only Cartesian cell solver; sensitive expressions are marked `precise` and spelled out to stay bit-identical to the CPU walker.
 - The displaced surface is `F(p) = d_original(p) - h(p)`, the zero level set. Camera and shadow rays include the same `DisplacementField.glsl`, so they cannot drift. Dynamic snow adds `- snowHeight(p, baseNormal)` on top of that field. Shadow rays set `rmShadowFieldPass`, which skips the snow offset and traces the base terrain; near the origin a negative sample skips the owning cell (`max(biasDist*2, nodeSize)`) and the shadow bias floor is `lodCell*0.05` to remove cell-shaped self-shadow blocks at coarse inherited LODs.
 - Every shadow ray inherits the hit's `rmInheritedLodSize`; the primary and shadow LOD must match for every shaded pixel (`DEBUG_MODE_PRIMARY_LOD`/`SHADOW_LOD`).
+- Water secondary lobes are distance bounded when `pc.flags` bit 2 is set (T2, `VULKAN_WATER_DISTANCE_CAPS=1`): inside `RM_WATER_REFLECTION_MAX_DIST` the reflection march runs unchanged; past it the lobe takes its miss-path procedural-sky fallback (the R4 skip path, never black/NaN). The surface SDF shadow traces only inside `RM_WATER_SHADOW_MAX_DIST` and fades its occlusion out over `[RM_WATER_SHADOW_FADE_START, RM_WATER_SHADOW_MAX_DIST]`; past the cap it keeps 0.0, this convention's unshadowed value (`solidShadowTrace` returns 1.0 when blocked). The refracted bed keeps its own unbounded shading.
 - `RaymarchPrelude.glsl` defines the fragment globals `fragUV`, `fragNormal`, `fragPosWorld`, `fragTexIndices`, `fragTextureTypes`, `fragPosWorldNotDisplaced`, `fragTexWeights`, `fragHSV`, `fragSharpNormal`, `fragTessLevel`, `fragSdfAO`, `fragDisplacementBound`, `fragShadowBias`, `fragSnowCoverage`; `RaymarchShadeBody.glsl` declares `outColor` and must be included after them.
 - `rmRootVisible()` must gate every root loop (camera, shadow, water bed); hidden roots contribute no hit and no occlusion.
+- `pc.primarySteps` is the only primary-march budget. `RM_MAX_STEPS` (1024) is its default and `RM_PRIMARY_MIN_STEPS` (64) its floor; the renderer clamps `VULKAN_PRIMARY_STEPS` into that range, so no shader edit is needed for the 1024/512/256/128 A/B. The floor is the A/B lower bound, not a fidelity guarantee (the prelude notes that a 320-step budget already left holes on grazing leaf-lattice rays); do not apply the knob to `RM_SHADOW_STEPS` / `RM_SECONDARY_STEPS`.
+- `rmDebugIterations` is per-invocation telemetry. The split trace is the only path that persists it (record `meta.w`); the shading pass restores it for `DEBUG_MODE_PRIMARY_MARCH_ITERATIONS`, while the single-pass entry point reads its own global directly (that is what `needsMarchTelemetry()` guards).
 - Related API: [`../brush/API.md`](../brush/API.md), [`../solid/API.md`](../solid/API.md), [`../weather/API.md`](../weather/API.md), [`../physics/API.md`](../physics/API.md), [`../../types/API.md`](../../types/API.md), [`../../../docs/raymarch-octree.tex`](../../../docs/raymarch-octree.tex), [`../../../docs/raymarch-displacement.md`](../../../docs/raymarch-displacement.md), [`../../../docs/qef_gpu.tex`](../../../docs/qef_gpu.tex).

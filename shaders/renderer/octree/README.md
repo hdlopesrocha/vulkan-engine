@@ -8,13 +8,15 @@ Ray-marches the octree SDF terrain and water for the main scene view. The shippe
 
 | File | Stage | Purpose |
 |------|-------|---------|
-| `OctreeRaymarchTrace.frag` | Fragment | Pass 1: marches all layer roots for the nearest solid/water hit, writes `gl_FragDepth` and a 48 B/px hit record (position + t, normal + node, root + material + flags) into three RGBA32F attachments; misses discard. |
-| `OctreeRaymarchShade.frag` | Fragment | Pass 2: reads the hit record from set 3, decodes node/root/material, then runs the shared solid/water shading; depth test and depth write are disabled and misses discard. |
+| `OctreeRaymarchTrace.frag` | Fragment | Pass 1: marches all layer roots for the nearest solid/water hit, writes `gl_FragDepth` and a 48 B/px hit record (position + t, normal + node, root + material + flags + accepted march iterations) into three RGBA32F attachments; misses discard. |
+| `OctreeRaymarchShade.frag` | Fragment | Pass 2: reads the hit record from set 3, decodes node/root/material/march iterations, then runs the shared solid/water shading; depth test and depth write are disabled and misses discard. It also renders the primary-march step-heat view (`DEBUG_MODE_PRIMARY_MARCH_ITERATIONS`). |
 | `OctreeRaymarch.frag` | Fragment | Single-pass fallback that marches and shades in one fragment; bound only for the displacement-telemetry debug modes selected by `needsMarchTelemetry()`. |
 
 ## Notes
 
 - All three pipelines use the shared [`../Fullscreen.vert`](../Fullscreen.vert); each fragment reconstructs its primary ray from the inverse view-projection.
+- The primary camera march reads its step budget from the push constant (`pc.primarySteps`, default `RM_MAX_STEPS` 1024). `OctreeRaymarchRenderer` sets it from `VULKAN_PRIMARY_STEPS` (clamped 64..1024) so the step-budget A/B needs no shader edit; the displaced band keeps its 512 cap and the shadow/reflection budgets are untouched.
+- The traversal pass writes the accepted march-iteration count into the record's `meta.w`; the shading pass restores it into `rmDebugIterations`. The primary-march step-heat view (`DebugMode::PrimaryMarchIterations`, 64, "Primary March Iterations (split)") is therefore the one march-telemetry view that runs the split pair; `needsMarchTelemetry()` keeps the other displacement counters on the single-pass shader.
 - Traversal and shading share [`RaymarchPrelude.glsl`](../../includes/octree/RaymarchPrelude.glsl) and [`RaymarchShadeBody.glsl`](../../includes/octree/RaymarchShadeBody.glsl); the water branch uses [`Gerstner.glsl`](../../includes/weather/Gerstner.glsl).
 - The single-pass shader defines `OCTREE_NO_DIFFUSE_GI`; the split pair are separate dynamic-rendering scopes because the hit-record layout barrier cannot sit inside one.
 - CPU owner: [`OctreeRaymarchRenderer`](../../../vulkan/renderer/octree/OctreeRaymarchRenderer.hpp); tiled scene windows reuse it through [`SceneViewRenderer`](../../../vulkan/renderer/sceneview/SceneViewRenderer.hpp).

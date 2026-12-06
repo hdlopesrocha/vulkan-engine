@@ -1,10 +1,14 @@
 #include "BiomeForestBuilder.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <limits>
+#include <mutex>
 #include <semaphore>
 #include <sstream>
 #include <string>
@@ -38,6 +42,14 @@ struct Unit {
     std::string log;
 };
 
+// One finished stamp unit as the coordinator sees it. `stamped` is false when
+// the unit bailed out on cancellation; such a unit is never reported to the
+// completion callback, but still counts as finished so the scheduler drains.
+struct CompletedUnit {
+    size_t index = 0;
+    bool stamped = false;
+};
+
 bool cancelled(const std::atomic<bool>* cancel) {
     return cancel != nullptr && cancel->load(std::memory_order_acquire);
 }
@@ -51,7 +63,8 @@ Assets build(const HeightFunction& heightFunction,
              const std::shared_ptr<BiomeTreeCache>& treeCache,
              const BuildSettings& settings, std::atomic<bool>* cancel,
              const char* logName, const char* phaseName,
-             const glm::vec3& rootMin, float rootSize) {
+             const glm::vec3& rootMin, float rootSize,
+             const UnitCompleteCallback& onUnitComplete) {
     Assets assets;
     const char* name = logName ? logName : "BiomeForest";
     if (settings.treesPerFamily == 0) {
@@ -123,7 +136,8 @@ Assets build(const HeightFunction& heightFunction,
         const auto placeStart = std::chrono::steady_clock::now();
         const treeimpostor::ForestLayout forest =
             treeimpostor::findBiomeForests(heightMap, mapVolume,
-                                           settings.treesPerFamily);
+                                           settings.treesPerFamily,
+                                           settings.forestMask);
         const double placeSeconds = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - placeStart).count();
         std::cout << "[load] " << phase << " placement "
@@ -200,66 +214,175 @@ Assets build(const HeightFunction& heightFunction,
         std::cout << "[load] " << phase << " instances "
                   << instanceSeconds * 1000.0 << " ms" << std::endl;
 
+        // Stamping one unit: the unit owns its octree and its asset slice, so
+        // the order units run in cannot change any stamped content. Returns
+        // false when cancellation interrupted the unit.
+        auto stampUnit = [&](Unit& unit) {
+            const auto familyId =
+                static_cast<treebiome::Family>(unit.family);
+            const size_t generation = unit.generation;
+            const std::shared_ptr<LayerFoliage>& foliageAsset =
+                unit.foliage;
+            const tree::TreeHandler& treeHandler = *foliageAsset->tree;
+            Octree& treeLayer = *targetOctrees[unit.index];
+            // Stamping supplies callable handlers: Octree::apply invokes them
+            // for changed chunk nodes and an empty std::function throws. The
+            // forest renders through the raymarch table, so a no-op sink is
+            // correct.
+            Octree::OctreeNodeDataHandler noop = [](const OctreeNodeData&) {};
+
+            const auto& impostor = assets.impostors[unit.index];
+            const size_t instanceCount =
+                std::min(impostor->instances.size(), unit.spots.size());
+            const auto stampUnitStart = std::chrono::steady_clock::now();
+            for (size_t i = 0; i < instanceCount; ++i) {
+                if (cancelled(cancel)) return false;
+                const LayerImpostorInstance& inst = impostor->instances[i];
+                Transformation treeModel(
+                    glm::vec3(inst.scale), inst.position,
+                    glm::degrees(inst.yaw), 0.0f, 0.0f);
+                treeHandler.applyToOctree(
+                    treeLayer, noop, noop, treeModel,
+                    treebiome::trunkMaterial(familyId), Simplifier(0.05f));
+                foliageAsset->transforms.push_back(treeModel);
+                foliage::FoliageSystem::appendTree(
+                    foliageAsset->instances, treeHandler, treeModel,
+                    foliageAsset->family, settings.foliage,
+                    foliageAsset->seedBase + static_cast<uint32_t>(i), -1,
+                    glm::vec3(1.0f));
+            }
+            const double stampSeconds = std::chrono::duration<double>(
+                std::chrono::steady_clock::now() - stampUnitStart).count();
+            std::ostringstream log;
+            log << "\t[" << name << "] "
+                << treebiome::layerName(familyId, generation) << ": "
+                << instanceCount << " instances, " << treeHandler.stats.nodes
+                << " source nodes, " << treeHandler.stats.foliageClusters
+                << " foliage clusters, height "
+                << treebiome::worldHeight(familyId, generation) << " m, leaf "
+                << treeHandler.params.meshMinSize << " m, stamped in "
+                << stampSeconds << " s\n";
+            unit.log = log.str();
+            return true;
+        };
+
+        // Near-first unit order. The unit whose nearest trunk is closest to the
+        // view position starts first; the placement, each layer's instance
+        // order and the stamp work stay exactly as in the canonical path. The
+        // env override disables only the ordering so the next load-time A/B can
+        // isolate it.
+        const bool viewOrdered =
+            settings.prioritizeView &&
+            std::getenv("VULKAN_TREE_NO_VIEW_ORDER") == nullptr;
+        std::vector<size_t> stampOrder(units.size());
+        for (size_t i = 0; i < stampOrder.size(); ++i) stampOrder[i] = i;
+        if (viewOrdered) {
+            std::vector<float> nearest(units.size(),
+                                       std::numeric_limits<float>::max());
+            for (size_t i = 0; i < units.size(); ++i) {
+                for (const treeimpostor::Spot& spot : units[i].spots) {
+                    const glm::vec3 delta =
+                        spot.position - settings.preferredCenter;
+                    nearest[i] =
+                        std::min(nearest[i], glm::dot(delta, delta));
+                }
+            }
+            std::stable_sort(stampOrder.begin(), stampOrder.end(),
+                             [&nearest](size_t a, size_t b) {
+                                 return nearest[a] < nearest[b];
+                             });
+            std::ostringstream orderLog;
+            for (size_t i = 0; i < stampOrder.size(); ++i) {
+                const Unit& unit = units[stampOrder[i]];
+                if (i > 0) orderLog << ", ";
+                orderLog << treebiome::layerName(
+                    static_cast<treebiome::Family>(unit.family),
+                    unit.generation);
+            }
+            std::cout << "[" << name << "] near-first stamp order from ("
+                      << settings.preferredCenter.x << ", "
+                      << settings.preferredCenter.y << ", "
+                      << settings.preferredCenter.z << "): " << orderLog.str()
+                      << std::endl;
+        }
+
         const auto stampStart = std::chrono::steady_clock::now();
         std::vector<std::thread> stampWorkers;
         stampWorkers.reserve(units.size());
-        for (Unit& unit : units) {
-            if (!unit.foliage) continue;
-            stampWorkers.emplace_back([&assets, &unit, &settings, &stampSlots,
-                                       &targetOctrees, cancel, name]() {
-                SlotGuard slot(stampSlots);
-                const auto familyId =
-                    static_cast<treebiome::Family>(unit.family);
-                const size_t generation = unit.generation;
-                const std::shared_ptr<LayerFoliage>& foliageAsset =
-                    unit.foliage;
-                const tree::TreeHandler& treeHandler = *foliageAsset->tree;
-                Octree& treeLayer = *targetOctrees[unit.index];
-                // Stamping supplies callable handlers: Octree::apply invokes
-                // them for changed chunk nodes and an empty std::function
-                // throws. The forest renders through the raymarch table, so a
-                // no-op sink is correct.
-                Octree::OctreeNodeDataHandler noop =
-                    [](const OctreeNodeData&) {};
-
-                const auto& impostor = assets.impostors[unit.index];
-                const size_t instanceCount =
-                    std::min(impostor->instances.size(), unit.spots.size());
-                const auto stampUnitStart = std::chrono::steady_clock::now();
-                for (size_t i = 0; i < instanceCount; ++i) {
-                    if (cancelled(cancel)) return;
-                    const LayerImpostorInstance& inst =
-                        impostor->instances[i];
-                    Transformation treeModel(
-                        glm::vec3(inst.scale), inst.position,
-                        glm::degrees(inst.yaw), 0.0f, 0.0f);
-                    treeHandler.applyToOctree(
-                        treeLayer, noop, noop, treeModel,
-                        treebiome::trunkMaterial(familyId),
-                        Simplifier(0.05f));
-                    foliageAsset->transforms.push_back(treeModel);
-                    foliage::FoliageSystem::appendTree(
-                        foliageAsset->instances, treeHandler, treeModel,
-                        foliageAsset->family, settings.foliage,
-                        foliageAsset->seedBase + static_cast<uint32_t>(i),
-                        -1, glm::vec3(1.0f));
+        if (!viewOrdered && !onUnitComplete) {
+            // Historical path: one worker per unit in canonical order, all
+            // contending for the stamp slots.
+            for (Unit& unit : units) {
+                if (!unit.foliage) continue;
+                stampWorkers.emplace_back([&stampUnit, &unit, &stampSlots]() {
+                    SlotGuard slot(stampSlots);
+                    stampUnit(unit);
+                });
+            }
+            for (std::thread& worker : stampWorkers) worker.join();
+        } else {
+            // Ordered path: at most `stampUnits` workers alive, started in the
+            // near-first order, and the coordinator reports every unit as it
+            // finishes. Completion is delivered on this thread, so a caller
+            // never sees two units published concurrently.
+            std::mutex completionMutex;
+            std::condition_variable completionCv;
+            std::vector<CompletedUnit> completionQueue;
+            size_t nextToStart = 0;
+            size_t outstanding = 0;
+            while (nextToStart < stampOrder.size() || outstanding > 0) {
+                while (nextToStart < stampOrder.size() &&
+                       outstanding < stampUnits) {
+                    Unit& unit = units[stampOrder[nextToStart++]];
+                    if (!unit.foliage) continue;
+                    stampWorkers.emplace_back(
+                        [&stampUnit, &unit, &stampSlots, &completionMutex,
+                         &completionCv, &completionQueue]() {
+                            bool stamped = false;
+                            {
+                                SlotGuard slot(stampSlots);
+                                stamped = stampUnit(unit);
+                            }
+                            {
+                                std::lock_guard<std::mutex> lock(
+                                    completionMutex);
+                                completionQueue.push_back(
+                                    {unit.index, stamped});
+                            }
+                            completionCv.notify_one();
+                        });
+                    ++outstanding;
                 }
-                const double stampSeconds = std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - stampUnitStart).count();
-                std::ostringstream log;
-                log << "\t[" << name << "] "
-                    << treebiome::layerName(familyId, generation) << ": "
-                    << instanceCount << " instances, "
-                    << treeHandler.stats.nodes << " source nodes, "
-                    << treeHandler.stats.foliageClusters
-                    << " foliage clusters, height "
-                    << treebiome::worldHeight(familyId, generation)
-                    << " m, leaf " << treeHandler.params.meshMinSize
-                    << " m, stamped in " << stampSeconds << " s\n";
-                unit.log = log.str();
-            });
+                if (outstanding == 0) break;
+                CompletedUnit done;
+                {
+                    std::unique_lock<std::mutex> lock(completionMutex);
+                    completionCv.wait(lock, [&completionQueue]() {
+                        return !completionQueue.empty();
+                    });
+                    done = completionQueue.front();
+                    completionQueue.erase(completionQueue.begin());
+                }
+                --outstanding;
+                if (done.stamped && onUnitComplete) {
+                    // A publisher bug must not abort a build whose workers are
+                    // still joinable; report it and keep the far units going.
+                    try {
+                        onUnitComplete(done.index,
+                                       assets.impostors[done.index],
+                                       units[done.index].foliage);
+                    } catch (const std::exception& e) {
+                        std::cerr << "[" << name << "] unit publish failed: "
+                                  << e.what() << std::endl;
+                    } catch (...) {
+                        std::cerr << "[" << name
+                                  << "] unit publish failed (unknown error)"
+                                  << std::endl;
+                    }
+                }
+            }
+            for (std::thread& worker : stampWorkers) worker.join();
         }
-        for (std::thread& worker : stampWorkers) worker.join();
         const double stampSeconds = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - stampStart).count();
         std::cout << "[load] " << phase << " stamp "

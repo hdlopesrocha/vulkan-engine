@@ -71,3 +71,7 @@ const int DEBUG_MODE_SHADOW_LOD = 60;
 const int DEBUG_MODE_SHADOW_VISIBILITY = 61;
 const int DEBUG_MODE_SHADOW_DISTANCE = 62;
 const int DEBUG_MODE_SHADOW_LOD_MISSING = 63;
+// Primary camera-ray march steps (T1). Read by OctreeRaymarchShade.frag from
+// the hit record's meta.w; the view runs the split pair (needsMarchTelemetry()
+// deliberately does not list it), unlike the displacement counters above.
+const int DEBUG_MODE_PRIMARY_MARCH_ITERATIONS = 64;

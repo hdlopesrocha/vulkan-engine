@@ -10,8 +10,8 @@ This folder declares no classes.
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
-| `DebugMode` (`enum class DebugMode : int`) | `DebugMode.hpp` | See the value table below; `Count = 64` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
-| `kDebugModeNames` | `DebugMode.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..63`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
+| `DebugMode` (`enum class DebugMode : int`) | `DebugMode.hpp` | See the value table below; `Count = 65` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
+| `kDebugModeNames` | `DebugMode.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..64`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
 
 `DebugMode` enumerators:
 
@@ -81,7 +81,8 @@ This folder declares no classes.
 | 61 | `ShadowVisibility` | `1 - SDF shadow term` (green lit, red blocked). |
 | 62 | `ShadowDistance` | Shadow-ray occluder distance heat. |
 | 63 | `ShadowLodMissing` | Red where no exact inherited-LoD cell exists. |
-| 64 | `Count` | Number of values; also the `kDebugModeNames` array length. |
+| 64 | `PrimaryMarchIterations` | Primary camera-march step heat of the split trace record (`rmDebugIterations / 1024`, blue low → green mid → red high); runs the split pair, not the single-pass telemetry path. |
+| 65 | `Count` | Number of values; also the `kDebugModeNames` array length. |
 
 ## Free functions
 
@@ -91,5 +92,6 @@ This folder declares no classes.
 
 - `DebugMode::None` is `0` and means normal shading. Views that have no meaning on a surface fall through to that surface's normal shading, so every pipeline can receive the same enum safely.
 - `DebugMode::OctreeSdfRaymarch` is special: selecting it forces the octree SDF raymarch path.
-- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly; `kDebugModeNames` must stay one string per view value (`0..63`).
+- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly; `kDebugModeNames` must stay one string per view value (`0..64`).
+- `PrimaryMarchIterations` (64) is appended after every existing value so previously saved mode numbers keep their meaning. It is not listed in `OctreeRaymarchRenderer::needsMarchTelemetry()`: the split trace persists the counter in the hit record instead of needing march-local telemetry in the shading pass.
 - Related APIs: [`../API.md`](../API.md), [`../shader/API.md`](../shader/API.md), [`../../core/API.md`](../../core/API.md), [`../../../shaders/includes/README.md`](../../../shaders/includes/README.md).

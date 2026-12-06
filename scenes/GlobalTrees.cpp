@@ -12,6 +12,7 @@
 #include "../math/geometry/BoundingSphere.hpp"
 #include "../space/Octree.hpp"
 #include "../types/Settings.hpp"
+#include "../utils/LayerFoliage.hpp"
 #include "../utils/TreeBiomeCatalog.hpp"
 #include "../utils/TreeBiomeFamily.hpp"
 #include "BiomeForestBuilder.hpp"
@@ -55,17 +56,33 @@ void GlobalTrees::start(const Settings &settings) {
         return;
     }
 
-    const sceneforest::BuildSettings parameters =
+    sceneforest::BuildSettings parameters =
         sceneforest::makeBuildSettings(settings.foliage);
+    // The app-global forest has no loader camera: it is built once for Main
+    // before/independently of the tab's content and only Main (and Open World,
+    // which uses the same map) adopts it. Order the units from the map origin,
+    // the default Main view's framing point (MainSceneLoader's camera sits
+    // 512 m from it, 2048 m up), so the families inside the default view stamp
+    // and publish before the ones it culls.
+    parameters.prioritizeView = true;
+    parameters.preferredCenter = glm::vec3(0.0f);
+    // Progressive publish is the T3 default; the override restores the single
+    // post-completion attach for captures that compare partial-frame timing.
+    const bool progressive =
+        std::getenv("VULKAN_TREE_NO_PROGRESSIVE_PUBLISH") == nullptr;
 
     startedAt_ = std::chrono::steady_clock::now();
     running_.store(true, std::memory_order_release);
-    thread_ = std::thread([this, parameters]() { run(parameters); });
+    thread_ = std::thread([this, parameters, progressive]() {
+        run(parameters, progressive);
+    });
     std::cout << "[GlobalTrees] build started ("
-              << parameters.treesPerFamily << " trees/family)" << std::endl;
+              << parameters.treesPerFamily << " trees/family, near-first, "
+              << (progressive ? "progressive publish" : "all-at-once publish")
+              << ")" << std::endl;
 }
 
-void GlobalTrees::run(sceneforest::BuildSettings settings) {
+void GlobalTrees::run(sceneforest::BuildSettings settings, bool progressive) {
     try {
         constexpr int kMainTileSize = 32;
         constexpr int kMainTerrainHeight = 2048;
@@ -84,9 +101,24 @@ void GlobalTrees::run(sceneforest::BuildSettings settings) {
         const sceneforest::Assets assets = sceneforest::build(
             heightFunction, BoundingBox(mapVolume),
             static_cast<float>(kMainTileSize), mapVolume, targets, treeCache_,
-            settings, &cancel_, "GlobalTrees", "global trees");
-        impostors_ = assets.impostors;
-        foliage_ = assets.foliage;
+            settings, &cancel_, "GlobalTrees", "global trees", glm::vec3(0.0f),
+            0.0f,
+            progressive
+                ? sceneforest::UnitCompleteCallback(
+                      [this](size_t index,
+                             std::shared_ptr<LayerImpostor> impostor,
+                             std::shared_ptr<LayerFoliage> foliage) {
+                          publishUnit(index, std::move(impostor),
+                                      std::move(foliage));
+                      })
+                : sceneforest::UnitCompleteCallback{});
+        {
+            std::lock_guard<std::mutex> lock(publishMutex_);
+            // Same final snapshot as the all-at-once path. A unit cancelled
+            // before its callback ran is still attached here.
+            impostors_ = assets.impostors;
+            foliage_ = assets.foliage;
+        }
     } catch (const std::exception &e) {
         std::cerr << "[GlobalTrees] build failed: " << e.what() << std::endl;
     } catch (...) {
@@ -97,17 +129,50 @@ void GlobalTrees::run(sceneforest::BuildSettings settings) {
     complete_.store(true, std::memory_order_release);
 }
 
+void GlobalTrees::publishUnit(size_t index,
+                              std::shared_ptr<LayerImpostor> impostor,
+                              std::shared_ptr<LayerFoliage> foliage) {
+    if (index >= layers_.size() || !layers_[index]) return;
+    {
+        std::lock_guard<std::mutex> lock(publishMutex_);
+        impostors_[index] = impostor;
+        foliage_[index] = foliage;
+        layers_[index]->setFoliage(foliage);
+        if (impostor) {
+            layers_[index]->setImpostor(impostor);
+            // Same gate state publish() sets: the impostor carries the far
+            // view, the real root keeps rendering near the camera.
+            layers_[index]->setEnabled(true);
+        }
+    }
+    if (!impostor) return;
+    const double publishMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - startedAt_).count();
+    std::cout << "[GlobalTrees] "
+              << treebiome::layerName(
+                     static_cast<treebiome::Family>(index /
+                                                    treebiome::kGenerations),
+                     index % treebiome::kGenerations)
+              << " published at " << publishMs << " ms after build start"
+              << std::endl;
+}
+
 bool GlobalTrees::publish() {
     if (!complete_.load(std::memory_order_acquire) ||
         published_.exchange(true, std::memory_order_acq_rel)) {
         return false;
     }
-    for (size_t i = 0; i < layers_.size(); ++i) {
-        layers_[i]->setImpostor(impostors_[i]);
-        layers_[i]->setFoliage(foliage_[i]);
-        // Render + Impostor both on: the default near/far hand-off. A
-        // no-tree build has no asset and keeps the layer hidden.
-        if (impostors_[i]) layers_[i]->setEnabled(true);
+    {
+        // Idempotent re-attach: units already published by the build callback
+        // keep the same assets, so the per-frame asset sync sees no new
+        // revision. A unit without an asset keeps its layer hidden.
+        std::lock_guard<std::mutex> lock(publishMutex_);
+        for (size_t i = 0; i < layers_.size(); ++i) {
+            layers_[i]->setImpostor(impostors_[i]);
+            layers_[i]->setFoliage(foliage_[i]);
+            // Render + Impostor both on: the default near/far hand-off.
+            if (impostors_[i]) layers_[i]->setEnabled(true);
+        }
     }
     const double publishMs = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - startedAt_).count();

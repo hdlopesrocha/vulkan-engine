@@ -81,7 +81,7 @@ the Test capture (frame 3558, 1.43\,GB) contains 5 draws, 5 dispatches and
 (62 layers max, 35 at p99, 10.5\% coverage) and for primary march iterations
 (near ground 8--40 steps, horizon $\ge$128). Callgrind profiles the Test frame
 path with validation and video decoding disabled, and the report closes with
-thirteen issues, copy-paste prompts and a phased plan.
+thirteen issues, copy-paste prompts and a phased plan. A follow-up T1--T3 implementation round is measured in Section~9: Test trace halves at 256 steps, the opt-in water caps save 50.6\% on Lisbon at a visible quality cost, and the near-first forest infrastructure does not yet move Lisbon/Madeira load.
 \end{abstract}
 
 \tableofcontents
@@ -269,7 +269,9 @@ That failure is itself a measurement finding:
 A sky/horizon early-out remains the highest-value experiment, but it must be
 validated against a warm cache and a saved 1024-step baseline image. The
 blunt 4x cap is not a safe default without that comparison because it changes
-the distant LOD budget globally.
+the distant LOD budget globally. T1 now exposes the budget as a push constant
+(\code{VULKAN\_PRIMARY\_STEPS}) and the iteration count as debug mode 64;
+Section~\ref{sec:t1} has the measured 1024/512/256 A/B.
 
 \section{Water shading: reflections and shadows}
 
@@ -304,7 +306,9 @@ when shadows are off; Main loses only 3\ms. \evM}
 The effect is multiplicative with screen coverage: Main shades 4.58\ms{} with
 little water on screen, Lisbon 123.18\ms, Madeira 128.58\ms{} with the ocean
 filling most of the frame (Figures~\ref{fig:scene-lisbon}
-and~\ref{fig:scene-madeira}). Shadows and reflections overlap (both add
+and~\ref{fig:scene-madeira}). A follow-up implementation bounds the two lobes
+by hit distance behind \code{VULKAN\_WATER\_DISTANCE\_CAPS=1}; it is opt-in
+because the A/B flattens the water (Section~\ref{sec:t2}). Shadows and reflections overlap (both add
 per-pixel rays), so their deltas must not be summed: the no-reflection
 Lisbon frame is still 66.72\ms, and a hypothetical frame with both off would
 be lower than either single-switch result.
@@ -347,7 +351,8 @@ The stamp phase is 7.23\s{} (Lisbon), 7.80\s{} (Madeira) and 7.82\s{} (Main);
 the rest of the 19--23\s{} is generation and impostor baking. The shared
 tree-model cache (\code{06e8c008}) already removes duplicate model work when
 several scenes are loaded; these runs are cold, so the numbers are the
-worst-case first build.
+worst-case first build. The near-first/progressive-publish implementation and
+its measured timeline are in Section~\ref{sec:t3}.
 
 The table budget is the second load cost: 96\,B/node gives 220.1\,MiB for
 Lisbon, 200.9\,MiB for Madeira and 62.6\,MiB for Main. Lisbon is at 16/16
@@ -551,6 +556,130 @@ absolute instruction counts are not release numbers; the ranking and the
 shares are the useful output.
 
 \input{iteration4_callgrind}
+
+
+\section{T1--T3 implementation results}\label{sec:t1t3}
+
+This section records the remediation work that followed the audit. It is
+measured with the same debug build and 1280$\times$720 matrix as the rest of
+the report, except where a concurrent working-tree change is called out.
+
+\subsection{T1: primary step budget and telemetry}\label{sec:t1}
+The split trace now stores the accepted march iteration count in the hit
+record's spare channel (\code{meta.w}); the new debug mode 64
+(\code{PrimaryMarchIterations}) renders it on the split path over a fixed
+1024 ramp, so 1024/512/256 captures are directly comparable (misses still
+discard). The budget itself is a push constant fed by
+\code{VULKAN\_PRIMARY\_STEPS} (clamped to 64--1024, default 1024), which
+reproduces the historical march exactly when unset.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Scene & 1024 & 512 & 256 & $\Delta$ 256 \\
+\midrule
+Test, trace & 60.25 & 60.30 & \textbf{31.54} & $-28.70$ ($-47.6\%$) \\
+Test, GPU & 62.43 & 62.46 & \textbf{33.68} & $-28.75$ ($-46.0\%$) \\
+Main, trace & 39.96 & 39.68 & \textbf{49.03} & $+9.07$ ($+22.7\%$) \\
+Main, GPU & 42.02 & 41.71 & \textbf{51.50} & $+9.48$ ($+22.6\%$) \\
+\bottomrule
+\end{tabular}
+\caption{T1 step-budget A/B. Test is step-bound and halves at 256; Main is
+neutral at 512 and the 256 run regressed. The Main 256 row is kept as a
+warning that a global cap can convert far hits into misses; repeat it before
+trusting the magnitude. \evM}
+\label{tab:t1}
+\end{table}
+
+The Test result is the clean evidence for the adaptive budget: the near-empty
+frame removes 28.7\ms{} of trace with a blunt 4$\times$ cap. Main does not
+improve at 512 and only gets worse at 256, exactly the shape predicted by the
+over-march map (the expensive pixels are the distant ridge rays, which need
+the budget they use). The knob is therefore an A/B tool, not a new default.
+A shader edit still costs 354\s{} (single-pass) plus 249\s{} (split) of RADV
+pipeline compilation in this build, which is why T10 remains a blocker for
+fast iteration.
+
+\subsection{T2: opt-in water distance caps}\label{sec:t2}
+The shading body bounds the reflection lobe at 900\,m and the surface SDF
+shadow at 1400\,m (fading from 1000\,m). The caps are enabled by
+\code{VULKAN\_WATER\_DISTANCE\_CAPS=1} (\code{pc.flags} bit 2); the default
+leaves the pre-T2 water path untouched.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Lisbon default camera & GPU & Trace & Shading \\
+\midrule
+Iteration-4 baseline & 246.29 & 122.59 & 123.18 \\
+Caps on & \textbf{121.73} & 117.24 & \textbf{3.67} \\
+Caps on + no reflections & 119.93 & 115.71 & 3.65 \\
+\bottomrule
+\end{tabular}
+\caption{T2 water distance caps. The no-reflections control matches the
+caps-on shading (3.65 vs 3.67\ms), so the reflection lobe is fully gated.
+Default (caps off) is the unchanged pre-T2 path and was not re-run because the
+server restarted during the confirmation run; the iteration-4 screenshots are
+its reference. \evM}
+\label{tab:t2}
+\end{table}
+
+The saving is large (124.6\ms, 50.6\% of the frame) but the image cost is
+visible: the Tagus loses its reflection and shadow detail and becomes a flat
+cyan plane. That is why the caps are opt-in rather than the default. The
+correct next step is a reflection LOD (bounded step count, probe or SSR) that
+preserves the near-water reflection at a fraction of the march cost, not a
+distance cut.
+
+\subsection{T3: near-first forest and progressive publish}\label{sec:t3}
+\code{BiomeForestBuilder} now takes a per-unit completion callback and orders
+units by distance from a view centre; \code{GlobalTrees} publishes each
+finished unit on the build thread (the \code{Layer} setters are
+mutex-protected). The nine units finished between 14.83\s{} and 18.95\s{}
+after build start (Main load 15.00\s), but the first raymarch revision still
+ran after the full publish (683{,}522 nodes), so the SDF forest does not
+appear early; only the card/impostor assets attached per unit can. Lisbon and
+Madeira order their units near-first and report completion, but their loaders
+still wait for the entire build: Lisbon forest 23.22\s{} and load 68.70\s{}
+(including a concurrent OSM road pass of 14.73\s), Madeira's run is excluded
+because the working tree's new\linebreak[0] OSM road pass took 296.94\s{} and is
+unrelated to the forest. The result is infrastructure, not a load-time win.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+Main / GlobalTrees & Value \\
+\midrule
+First unit published & 14.83\s \\
+Last unit published & 18.95\s \\
+\code{LocalScene::loadScene} & 15.00\s \\
+Raymarch revisions & 1 (full table, after the last unit) \\
+\bottomrule
+\end{tabular}
+\caption{T3 publish timeline. The near-first order makes the first family
+visible $\sim$4\s{} before the last, but the host's single raymarch revision
+still waits for the full forest. \evM}
+\label{tab:t3}
+\end{table}
+
+\subsection{Status}
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{T1 landed}: telemetry (mode 64) and the \code{VULKAN\_PRIMARY\_STEPS}
+        A/B, default unchanged.
+  \item \textbf{T2 landed opt-in}: caps measured at 121.73\ms{} on Lisbon and
+        rejected as a default because they flatten the water; default is the
+        pre-T2 path.
+  \item \textbf{T3 partial}: builder callback, near-first order and Main's
+        per-unit publish are in place; Lisbon/Madeira need a host-side
+        late-binding drain and a readiness rule that does not join the full
+        forest.
+\end{itemize}
 
 \section{Issue register}
 

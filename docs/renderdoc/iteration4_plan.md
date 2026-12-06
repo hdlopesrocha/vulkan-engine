@@ -62,6 +62,16 @@ Two facts drive the plan:
 
 ## T1 - primary raymarch trace
 
+**Implementation status (landed).** `VULKAN_PRIMARY_STEPS` (64..1024, default
+1024) feeds `pc.primarySteps`; the trace writes `rmDebugIterations` into the
+hit record's `meta.w`, and debug mode 64 (`PrimaryMarchIterations`) renders the
+split-path heat over a 1024 ramp. Measured A/B (trace ms, 1024/512/256):
+Test 60.25 / 60.30 / **31.54**; Main 39.96 / 39.68 / **49.03**. Test is
+step-bound and halves at 256; Main is not helped by 512 and the 256 run
+regressed (re-check the table/content timing before trusting that number). The
+knob is the A/B tool; the default is unchanged. A shader edit still costs
+354 s (single-pass) + 249 s (split) of RADV pipeline compile (T10).
+
 **Evidence.** `[Bench] traversal`: Main 40.02 ms, Test 60.68 ms, Lisbon
 122.59 ms, Madeira 66.25 ms. Test has 898 nodes and is slower than Main's
 683,522. The split trace pass (`OctreeRaymarchTrace.frag`) runs
@@ -105,6 +115,14 @@ regression; if the 256-step A/B is within noise, keep 1024 and stop.
 ```
 
 ## T2 - water shading (reflections and shadows)
+
+**Implementation status (landed opt-in).** The shading body bounds the
+reflection lobe at 900 m and the surface shadow at 1400 m (fade from 1000 m),
+behind `VULKAN_WATER_DISTANCE_CAPS=1` (`pc.flags` bit 2). Caps-on Lisbon:
+121.73 ms GPU (trace 117.24, shading 3.67) vs 246.29 / 123.18 baseline; the
+no-reflections control is 119.93 / 3.65, so the reflection lobe is fully gated.
+The image cost is visible (the Tagus becomes flat cyan), so the default keeps
+the pre-T2 water and the follow-up is a reflection LOD, not a distance cut.
 
 **Evidence.** Lisbon shading 123.18 ms; `VULKAN_NO_REFLECTIONS` 66.72 ms
 (-56.46 ms); `VULKAN_NO_SHADOWS` 84.60 ms (-38.58 ms). Madeira shading

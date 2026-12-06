@@ -99,6 +99,11 @@ enum class DebugMode : int {
     ShadowVisibility,        // 1 - SDF shadow term (green = lit, red = blocked)
     ShadowDistance,          // shadow-ray occluder distance (heat)
     ShadowLodMissing,        // red where no exact inherited-LOD cell exists
+    // Primary camera-ray march steps (T1). Heat of the accepted hit's march
+    // iteration count, which the split traversal writes into the hit record's
+    // meta.w; unlike the displacement counters above this view runs the split
+    // pair, so the shipped record path is what gets measured.
+    PrimaryMarchIterations,
     Count
 };
 
@@ -167,6 +172,7 @@ inline constexpr const char* kDebugModeNames[] = {
     "SDF Shadow Visibility",
     "SDF Shadow Ray Distance",
     "Shadow Missing-LOD Regions",
+    "Primary March Iterations (split)",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])

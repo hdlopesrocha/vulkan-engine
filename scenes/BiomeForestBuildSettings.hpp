@@ -2,7 +2,11 @@
 
 #include <cstddef>
 
+#include <glm/glm.hpp>
+
 #include "../models/tree/foliage/FoliageSettings.hpp"
+
+class ForestMask;
 
 namespace sceneforest {
 
@@ -16,11 +20,24 @@ struct BuildSettings {
     int treeNodeCap = 0;
     int treeClusterCap = 0;
     float treeFoliageSize = 0.0f;
+    // Near-first unit ordering. When `prioritizeView` is set, the build starts
+    // the family/generation unit whose nearest placement is closest to
+    // `preferredCenter` first, so the layers a loader camera actually keeps
+    // finish (and can be published) before the families it culls. The default
+    // is off and `preferredCenter` stays at the origin; the ordering never
+    // changes placements, per-layer instance order or stamp work.
+    glm::vec3 preferredCenter{0.0f};
+    bool prioritizeView = false;
+    // Optional OpenStreetMap woodland mask. When set, groves are placed inside
+    // the mapped areas instead of on the procedural biome bands (see
+    // findBiomeForests). The pointer must outlive the build() call.
+    const ForestMask* forestMask = nullptr;
 };
 
 // Applies the shared VULKAN_NO_TREES / VULKAN_TREES_PER_FAMILY / VULKAN_TREE_*
 // overrides. All forest callers use this so the cached tree models and the
-// per-scene placements see the same canonical settings.
+// per-scene placements see the same canonical settings. The view-ordering
+// fields are left at their defaults; a loader opts in after this call.
 BuildSettings makeBuildSettings(const foliage::FoliageSettings& foliage);
 
 } // namespace sceneforest

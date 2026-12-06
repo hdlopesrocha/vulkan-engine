@@ -116,6 +116,11 @@ layout(push_constant) uniform OctreeRaymarchPush {
     uint nodeCount;      // records uploaded for this frame slot
     uint flags;          // bit1 = cheap child-exit test (phase 4 F5)
     uint hiddenRootMask; // bit per root entry, see rmRootVisible()
+    // Primary camera-ray step budget (T1 step-budget A/B). The renderer clamps
+    // VULKAN_PRIMARY_STEPS to [RM_PRIMARY_MIN_STEPS, RM_MAX_STEPS] and pushes
+    // it; the default push is RM_MAX_STEPS, so an unset environment marches
+    // with exactly the historical budget. Shadow rays never read this.
+    uint primarySteps;
 } pc;
 
 // Per-frame root visibility gate for the impostor hand-off. A layer that owns
@@ -212,11 +217,19 @@ const int RAYMARCH_DISCARD_BRUSH = RM_MATERIAL_DISCARD;
 // iteration steps (descent + empty/solid skips) before reaching the surface;
 // 320 left visible holes wherever the budget ran out. The cost is only paid by
 // pixels that actually take that many steps.
+//
+// RM_MAX_STEPS is the DEFAULT budget: the renderer pushes the effective value
+// in pc.primarySteps (VULKAN_PRIMARY_STEPS, clamped to
+// [RM_PRIMARY_MIN_STEPS, RM_MAX_STEPS]), so the T1 step-budget A/B needs no
+// shader edit. Default 1024 reproduces the historical march exactly.
 const int RM_MAX_STEPS = 1024;
+const int RM_PRIMARY_MIN_STEPS = 64;
 // Displaced-band rays are bounded more tightly: the field is no longer a
 // distance field inside the band, and a grazing ray can otherwise spend the
 // whole 1024-step budget per pixel. 512 is enough for the reference scenes at
 // 1–4 px steps; unresolved rays discard instead of tripping the GPU watchdog.
+// This is a cap on the primary budget, not a separate knob: an A/B below 512
+// also bounds the displaced roots, and the shadow march keeps its own budget.
 const int RM_DISPLACEMENT_STEPS = 512;
 // Secondary rays do not need primary-ray precision: the water bed/reflection
 // and sun-shadow traces use a smaller budget so a grazing displaced-band ray
@@ -252,6 +265,12 @@ const int RM_REFINE_STEPS = 16;
 // Invocation-local debug telemetry (debug views and tests). The march keeps
 // these for the nearest accepted hit; they cost one register each and no
 // extra work outside the debug views.
+//
+// rmDebugIterations is also the ONE telemetry value that crosses the split:
+// OctreeRaymarchTrace.frag writes it into the hit record's meta.w channel and
+// OctreeRaymarchShade.frag restores it, so the primary-step heat view can run
+// the split pair (needsMarchTelemetry() stays unchanged). The other counters
+// are march-local and keep the single-pass debug pipeline.
 int rmDebugIterations = 0;
 float rmDebugStep = 0.0;
 float rmDebugResidual = 0.0;
@@ -2895,6 +2914,17 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
     // march samples, so rejecting a missed root or stopping behind a hit cannot
     // skip geometry.
 
+    // Primary step budget (T1 step-budget A/B). The renderer clamps
+    // VULKAN_PRIMARY_STEPS to [RM_PRIMARY_MIN_STEPS, RM_MAX_STEPS] and pushes
+    // it in pc.primarySteps, so the default push marches exactly like the old
+    // hard-coded RM_MAX_STEPS and an A/B is a run, not a shader edit. The
+    // displaced band keeps its tighter RM_DISPLACEMENT_STEPS cap, but never
+    // above the knob, so lowering the budget also bounds displaced roots.
+    // Shadow rays read their own budget (solidShadowTrace) and are unaffected.
+    const int primaryBudget =
+        clamp(int(pc.primarySteps), RM_PRIMARY_MIN_STEPS, RM_MAX_STEPS);
+    const int displacedBudget = min(RM_DISPLACEMENT_STEPS, primaryBudget);
+
     RmRootInterval iv[RM_MAX_ROOTS];
     int ivCount = 0;
     const uint sortedRoots = min(pc.rootCount, uint(RM_MAX_ROOTS));
@@ -2948,7 +2978,7 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
                         rmRootBoxIsCube(), t0, t1,
                         node, t, brush, normal, rmRoots[i].kind == 1u,
                         (ubo.displacementEnabled != 0u && rmRoots[i].kind != 1u)
-                            ? RM_DISPLACEMENT_STEPS : RM_MAX_STEPS) &&
+                            ? displacedBudget : primaryBudget) &&
             t < nearestT) {
             nearestT = t;
             nearestNode = node;

@@ -10,7 +10,7 @@ This folder declares no classes.
 
 | Folder | API reference | Public types and constants |
 |---|---|---|
-| `debug/` | [`debug/API.md`](debug/API.md) | `enum class DebugMode : int` with `Count = 64`; `kDebugModeNames[]`; `debugModeFromInt(int)`. |
+| `debug/` | [`debug/API.md`](debug/API.md) | `enum class DebugMode : int` with `Count = 65`; `kDebugModeNames[]`; `debugModeFromInt(int)`. |
 | `shader/` | [`shader/API.md`](shader/API.md) | `ATTR_*` vertex-attribute locations, `VARY_*` inter-stage locations, `FRAG_OUT_*` attachment locations, `vk_layouts::defaultAttributes()`, `vk_layouts::defaultAttributesFiltered()`. |
 
 Constants exposed by `shader/locations.hpp` (all `static constexpr uint32_t`):
@@ -21,7 +21,7 @@ Constants exposed by `shader/locations.hpp` (all `static constexpr uint32_t`):
 | Fragment outputs | `FRAG_OUT_COLOR = 0`, `FRAG_OUT_NORMAL = 1`, `FRAG_OUT_DEPTH = 2` |
 | Inter-stage varyings | `VARY_SHARPNORMAL = 6`, `VARY_UV = 7`, `VARY_NORMAL = 8`, `VARY_POSWORLD = 9`, `VARY_BRUSHPATCH = 10`, `VARY_POSLIGHT = 11`, `VARY_PLANE_NORMAL = 12`, `VARY_FACE_NORMAL = 13`, `VARY_ROTFRAC = 14`, `VARY_LOCALNORMAL = 15`, `VARY_TEXWEIGHTS = 16`, `VARY_POSCLIP = 17`, `VARY_DEBUG = 18`, `VARY_TANGENTWS = 19`, `VARY_LOCALPOS = 20`, `VARY_SDF = 21`, `VARY_COLOR = 22`, `VARY_HSV = 23`, `VARY_TEXTURETYPE = 24` |
 
-`debug/DebugMode.hpp` exposes the debug IDs `0..63` (`DebugMode::None` through `DebugMode::ShadowLodMissing`) and the matching display strings; see [`debug/API.md`](debug/API.md) for the complete value list.
+`debug/DebugMode.hpp` exposes the debug IDs `0..64` (`DebugMode::None` through `DebugMode::PrimaryMarchIterations`) and the matching display strings; see [`debug/API.md`](debug/API.md) for the complete value list.
 
 ## Free functions
 

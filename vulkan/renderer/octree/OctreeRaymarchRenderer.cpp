@@ -84,6 +84,42 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                      "using the single-pass raymarch" << std::endl;
     }
 
+    // T1 step-budget A/B: VULKAN_PRIMARY_STEPS bounds the primary camera march
+    // at run time, so 1024/512/256/128 can be compared without editing the
+    // shader (a shader edit invalidates the RADV pipeline cache and can cost
+    // minutes of recompilation). Read once here; the value travels in
+    // PushConstants::primarySteps. The compiled-in default is 1024, which is
+    // the shader's RM_MAX_STEPS, so an unset environment marches exactly like
+    // the historical build. Shadow rays keep their separate budget.
+    if (const char* stepsEnv = std::getenv("VULKAN_PRIMARY_STEPS")) {
+        char* end = nullptr;
+        const long requested = std::strtol(stepsEnv, &end, 10);
+        if (end == stepsEnv || *end != '\0') {
+            std::cerr << "[OctreeRaymarchRenderer] VULKAN_PRIMARY_STEPS=\""
+                      << stepsEnv << "\" is not an integer; keeping "
+                      << primarySteps_ << std::endl;
+        } else {
+            primarySteps_ = static_cast<uint32_t>(std::clamp<long>(
+                requested, static_cast<long>(kPrimaryStepsMin),
+                static_cast<long>(kPrimaryStepsMax)));
+        }
+    }
+    // One line per run so an A/B log states which variant produced its
+    // [Bench] traversal numbers without relying on the shell history.
+    std::cout << "[OctreeRaymarchRenderer] primary march step budget "
+              << primarySteps_ << " (default " << kPrimaryStepsDefault
+              << ", VULKAN_PRIMARY_STEPS range [" << kPrimaryStepsMin << ", "
+              << kPrimaryStepsMax << "])" << std::endl;
+
+    // T2 opt-in water distance caps. Default off: the caps remove the far
+    // water reflection/shadow lobes, which is a large measured saving but also
+    // flattens the water, so the default frame keeps the pre-T2 look.
+    waterDistanceCaps_ = std::getenv("VULKAN_WATER_DISTANCE_CAPS") != nullptr;
+    if (waterDistanceCaps_) {
+        std::cout << "[OctreeRaymarchRenderer] water distance caps enabled "
+                     "(VULKAN_WATER_DISTANCE_CAPS)" << std::endl;
+    }
+
     try {
         ShaderStage vertStage(
             app->getOrCreateShaderModule("shaders/renderer/Fullscreen.vert.spv"),
@@ -104,7 +140,7 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         pushRange.size = sizeof(PushConstants);
 
         // One pipeline layout shared by the single-pass fallback and the R1
-        // traversal pass (same sets 0/1/2 and the same 32-byte push constant).
+        // traversal pass (same sets 0/1/2 and the same push-constant block).
         {
             VkPipelineLayoutCreateInfo layoutInfo{};
             layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -636,8 +672,9 @@ void OctreeRaymarchRenderer::draw(VkCommandBuffer cmd, VulkanApp* app,
     pc.rootCount = std::min(rev.rootCount, visibleRootCount_);
     pc.tableVersion = static_cast<uint32_t>(rev.version);
     pc.nodeCount = rev.nodeCount;
-    pc.flags = 0u;
+    pc.flags = waterDistanceCaps_ ? kFlagsWaterDistanceCaps : 0u;
     pc.hiddenRootMask = hiddenRootMask_;
+    pc.primarySteps = primarySteps_;
 
     recordFullscreenDraw(cmd, width, height, pipeline_, pipelineLayout_,
                          3, bindSets, pc);
@@ -924,8 +961,9 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
     pc.rootCount = std::min(rev.rootCount, visibleRootCount_);
     pc.tableVersion = static_cast<uint32_t>(rev.version);
     pc.nodeCount = rev.nodeCount;
-    pc.flags = 0u;
+    pc.flags = waterDistanceCaps_ ? kFlagsWaterDistanceCaps : 0u;
     pc.hiddenRootMask = hiddenRootMask_;
+    pc.primarySteps = primarySteps_;
     recordFullscreenDraw(cmd, width, height, tracePipeline_, pipelineLayout_,
                          3, bindSets, pc);
 
@@ -998,8 +1036,9 @@ void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
     pc.rootCount = std::min(rev.rootCount, visibleRootCount_);
     pc.tableVersion = static_cast<uint32_t>(rev.version);
     pc.nodeCount = rev.nodeCount;
-    pc.flags = 0u;
+    pc.flags = waterDistanceCaps_ ? kFlagsWaterDistanceCaps : 0u;
     pc.hiddenRootMask = hiddenRootMask_;
+    pc.primarySteps = primarySteps_;
     recordFullscreenDraw(cmd, width, height, shadingPipeline_, shadingLayout_,
                          4, bindSets, pc);
 }

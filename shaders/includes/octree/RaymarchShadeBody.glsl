@@ -16,6 +16,57 @@ layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 // Solid surface shading (extracted): writes outColor; debug branches return.
 #include "../solid/SolidSurface.glsl"
 
+// ── Water secondary-lobe distance budget (T2) ──────────────────────────────
+// The water surface owns the lower half of both reference water frames, from
+// the near shore to the horizon, so the accepted primary hit distance
+// (nearestT, world metres) spans a few hundred metres to several kilometres
+// across that half-screen. Both secondary water lobes are SDF marches whose
+// cost is per pixel and independent of what they find, so the hit distance is
+// the bound that makes the shading pass follow the visible water work.
+//
+// The values come from the reference cameras: Lisbon sits 450 m above the
+// Tagus (visible water from ~600 m to the far shore at ~4 km), Madeira 2.2 km
+// above the ocean (every default-frame water pixel is >= 3 km away). A
+// horizontal water plane sends the mirror ray off at the camera's depression
+// angle, so a 450 m eye at 900 m already mirrors ~27 deg above the horizon
+// (~68 deg from the Madeira eye): past RM_WATER_REFLECTION_MAX_DIST the
+// reflection lobe was marching empty sky and landing on its own procedural-sky
+// fallback anyway. The water there is open river/ocean too, so the surface sun
+// shadow past RM_WATER_SHADOW_MAX_DIST is unshadowed except where a distant
+// ridge would have silhouetted it.
+//
+// Contract:
+//   * inside a cap the exact pre-T2 path runs, so the near water is identical;
+//   * reflection past its cap takes the R4 skip path (procedural sky + clouds)
+//     instead of a march, so far water keeps a sky reflection (no black/NaN);
+//   * surface shadow past its cap keeps the unshadowed value (0.0 in this
+//     convention: solidShadowTrace returns 1.0 when the light is blocked) and
+//     the last band up to the cap fades the occlusion out, so the cap cannot
+//     draw a shadow edge across the far water;
+//   * the refracted bed keeps its own shading, unbounded: it is the surface
+//     under the water, not a secondary lobe.
+//
+// The water A/B measured reflections at -56.46 ms and surface shadows at
+// -38.58 ms of Lisbon's 123.18 ms shading pass; these caps remove the far-water
+// share of both (in the Lisbon and Madeira default frames most water rows sit
+// beyond the caps, and past ~1 km a horizontal water plane at these eye heights
+// mirrors empty sky), while every pixel that carries a visible near-water
+// reflection stays inside the cap. If a close-to-water camera still shows the
+// reflection cut, fade the reflection lobe into the same sky fallback over a
+// band ending at the cap instead of raising it: the march cost only returns
+// inside the band.
+// RM_WATER_SHADOW_FADE_START must stay below RM_WATER_SHADOW_MAX_DIST.
+const float RM_WATER_REFLECTION_MAX_DIST = 900.0;  // metres, camera to water hit
+const float RM_WATER_SHADOW_FADE_START = 1000.0;   // metres, fade starts here
+const float RM_WATER_SHADOW_MAX_DIST = 1400.0;     // metres, no shadow past this
+// Opt-in switch (OctreeRaymarchRenderer::kFlagsWaterDistanceCaps, set from
+// VULKAN_WATER_DISTANCE_CAPS=1). The caps are OFF by default: the reference
+// A/B shows they flatten the water surface because the reflection lobe also
+// carries the sky/cloud detail at these camera heights. The renderer clears
+// this bit unless the environment opts in, so the default frame is the
+// pre-T2 image while the measured cost is one run away.
+const uint RM_WATER_DISTANCE_CAPS_FLAG = 4u;
+
 // Shade one raymarched solid hit: reconstruct the material payload, fill the
 // shared fragment globals and run the raster solid shading body. Returns the
 // shaded color (outColor is the target shadeSolidSurface writes).
@@ -52,8 +103,15 @@ vec3 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
 //     ray origins, so both images animate with the live wind;
 //   * the two are composed with the raster surface's exact Fresnel/strength
 //     mirror mix, and the SDF surface shadow darkens the result.
+//
+// Distance contract (T2): nearestT is the camera distance of the accepted
+// primary water hit. The reflection march and the surface SDF shadow are
+// bounded by it (RM_WATER_* above); inside the caps this function runs the
+// unchanged pre-T2 path, past them the reflection lobe uses its miss-path sky
+// fallback and the shadow uses the unshadowed value. The refracted bed is not
+// distance bounded: it is the surface under the water, not a secondary lobe.
 vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
-                           vec3 N, vec3 Nw, vec3 V) {
+                           vec3 N, vec3 Nw, vec3 V, float nearestT) {
     vec3 toSun = normalize(-ubo.lightDirection);
     vec3 rd = -V;
     float ndv = clamp(dot(Nw, V), 0.0, 1.0);
@@ -84,15 +142,36 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     // march (solid traversal + shading + the shading's shadow ray) and use the
     // procedural sky gradient the miss path already falls back to. A zero
     // weight disables the gate (reflMix >= 0 always holds).
+    // T2: the same skip now also covers distance. Past
+    // RM_WATER_REFLECTION_MAX_DIST the mirror ray leaves the water plane above
+    // every silhouette the scene has (see the constants at the top of this
+    // file), so the march was finding sky with extra steps: take the identical
+    // fallback instead. Inside the cap the gate is the pre-T2 one, so the near
+    // water keeps its marched reflection bit for bit.
+    const bool waterDistanceCaps =
+        (pc.flags & RM_WATER_DISTANCE_CAPS_FLAG) != 0u;
     const bool traceReflection =
-        reflectionAllowed && reflMix >= max(wp.reflectionSkipWeight, 0.0);
+        reflectionAllowed && reflMix >= max(wp.reflectionSkipWeight, 0.0) &&
+        (!waterDistanceCaps || nearestT <= RM_WATER_REFLECTION_MAX_DIST);
 
     // SDF sun shadow on the water surface (the refracted bed carries its own).
     // The ray inherits the water hit's effective LOD; no CSM/map is sampled.
+    // T2: only water inside RM_WATER_SHADOW_MAX_DIST traces it. Past the cap
+    // surfaceShadow keeps 0.0, which is this convention's UNshadowed value
+    // (solidShadowTrace returns 1.0 when the light is blocked) and leaves the
+    // composition factor mix(1.0, 0.55, 0.0) == 1.0. The last band before the
+    // cap fades the occlusion out so the cap cannot draw an edge across the
+    // far water; below the band start the multiplier is exactly 1.0.
     float surfaceShadow = 0.0;
-    if (ubo.shadowsEnabled != 0u) {
+    if (ubo.shadowsEnabled != 0u &&
+        (!waterDistanceCaps || nearestT <= RM_WATER_SHADOW_MAX_DIST)) {
         int shadowHint;
         surfaceShadow = solidShadowTrace(hitPos, Nw, toSun, shadowHint);
+        if (waterDistanceCaps) {
+            surfaceShadow *= 1.0 - smoothstep(RM_WATER_SHADOW_FADE_START,
+                                              RM_WATER_SHADOW_MAX_DIST,
+                                              nearestT);
+        }
     }
 
     // ── Secondary lobes: refraction (bed) and reflection ──
@@ -100,9 +179,10 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     // shading body. They run through ONE loop so this function keeps a single
     // rmMarchSolidRoots / rmShadeSolidHit call site: every extra site is a full
     // clone of the secondary march + shading graph once the driver inlines,
-    // and those clones dominated the cold pipeline compile. The bound is read
-    // from the water params (runtime value), so the driver keeps the loop
-    // instead of unrolling it back into two copies.
+    // and those clones dominated the cold pipeline compile. The loop bound
+    // (lobeCount) is read from the water params (runtime value), so the driver
+    // keeps the loop instead of unrolling it back into two copies; the
+    // per-iteration gates (R4 weight, T2 distance) only guard the march.
     vec3 snellDir = refract(rd, Nw, 1.0 / max(wp.waterIor, 1.0));
     if (dot(snellDir, snellDir) < 1e-6) snellDir = reflect(rd, Nw); // total internal
     snellDir = normalize(snellDir);
@@ -141,11 +221,12 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
         int hitBrush;
         vec3 hitNormal;
         vec3 lobeCol;
-        // R4: a reflection lobe below the skip weight does not run its
-        // secondary march nor the shading/shadow of a mirror hit; it takes the
-        // procedural sky fallback of the miss path below. Guarding the call
-        // (instead of the whole iteration) keeps the single
-        // rmMarchSolidRoots/rmShadeSolidHit call site this loop exists for.
+        // R4/T2: a reflection lobe below the skip weight or past the distance
+        // cap does not run its secondary march nor the shading/shadow of a
+        // mirror hit; it takes the procedural sky fallback of the miss path
+        // below. Guarding the call (instead of the whole iteration) keeps the
+        // single rmMarchSolidRoots/rmShadeSolidHit call site this loop exists
+        // for, so the T2 gate adds no clone of the march graph.
         bool lobeHit = false;
         if (isReflection ? traceReflection : refractionAllowed) {
             lobeHit = rmMarchSolidRoots(lobeOrigin, lobeDir, hitRoot, hitNode,
@@ -195,8 +276,9 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
 
     // ── Compose exactly like the raster water surface ──
     // reflMix (computed above, identical expression) is the mirror amount
-    // matching WaterSurface.glsl. A gated lobe contributes the procedural sky
-    // fallback it just took instead of a marched hit.
+    // matching WaterSurface.glsl. A gated lobe (R4 skip weight or the T2
+    // distance cap) contributes the procedural sky fallback it just took
+    // instead of a marched hit.
     vec3 color = refrCol;
     if (reflectionAllowed) color = mix(refrCol, reflCol, reflMix);
     return color * mix(1.0, 0.55, surfaceShadow);
@@ -205,8 +287,9 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
 // Shade one accepted primary hit. ro/rd reconstruct the camera ray; hitPos,
 // t, node, root, brush and the accepted geometric normal come from the
 // traversal (pass 1) either as function arguments (single-pass) or from the
-// hit record texture (split pass). nearestT is only consumed by the debug
-// views; the solid/water shading body itself needs no ray distance.
+// hit record texture (split pass). nearestT is consumed by the debug views and
+// by the water shading body's distance contract (T2, RM_WATER_* above); the
+// solid body itself needs no ray distance.
 void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
                         uint nearestNode, uint nearestRoot, int nearestBrush,
                         vec3 nearestNormal) {
@@ -462,7 +545,12 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
         // below a shallow bed would start the secondary ray inside terrain and
         // produce holes/speckles.
         vec3 shadePos = hitPos + N * min(max(wave.height, 0.0), 1.0);
-        vec3 color = shadeRaymarchWaterSDF(wp, hitPos, shadePos, N, Nw, V);
+        // nearestT is the accepted camera-ray distance from the traversal, so
+        // the body bounds both secondary lobes without recomputing it (the
+        // local hitDist above stays as-is: it feeds the wave footprint, and
+        // reusing nearestT there would perturb the near-water AA by rounding).
+        vec3 color = shadeRaymarchWaterSDF(wp, hitPos, shadePos, N, Nw, V,
+                                           nearestT);
         // Sun specular highlight (the raster water adds it separately).
         vec3 toSun = normalize(-ubo.lightDirection);
         vec3 halfDir = normalize(toSun + V);

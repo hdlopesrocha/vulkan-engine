@@ -22,8 +22,8 @@
 //   1. OctreeRaymarchTrace.frag marches the octree (rmTraversePrimary), writes
 //      gl_FragDepth and a per-pixel hit record into three RGBA32F colour
 //      attachments (48 B/px: world position + t, geometric normal + node index,
-//      root index + material + flags). No shading, no shadow ray, no water
-//      composition runs there.
+//      root index + material + flags, accepted march iterations). No shading,
+//      no shadow ray, no water composition runs there.
 //   2. OctreeRaymarchShade.frag samples that record (set 3), reconstructs the
 //      same solid/water shading the single-pass shader runs
 //      (RaymarchShadeBody.glsl) and writes the final colour. It has depth test
@@ -77,6 +77,21 @@ public:
     // dynamic layer list; extra layers beyond this are ignored.
     static constexpr size_t ROOT_CAP = 256;
 
+    // Primary camera-ray step budget (T1 step-budget A/B). init() reads the
+    // optional VULKAN_PRIMARY_STEPS environment value once, clamps it into
+    // [kPrimaryStepsMin, kPrimaryStepsMax] and every raymarch push carries it in
+    // PushConstants::primarySteps. The shader's RM_MAX_STEPS is the default, so
+    // 1024 reproduces the historical march bit for bit; the shadow budget has
+    // its own constants and is not affected.
+    static constexpr uint32_t kPrimaryStepsMin = 64;
+    static constexpr uint32_t kPrimaryStepsMax = 1024;
+    static constexpr uint32_t kPrimaryStepsDefault = 1024;
+
+    // PushConstants::flags bit for the opt-in water secondary-lobe caps
+    // (VULKAN_WATER_DISTANCE_CAPS=1). Bit 1 is the cheap child-exit test; the
+    // default is 0, so the water distance caps are off unless requested.
+    static constexpr uint32_t kFlagsWaterDistanceCaps = 4u;
+
     struct PushConstants {
         glm::vec4 viewport;         // xy = solid target extent, zw unused
         uint32_t rootCount = 0;     // roots uploaded for this frame slot
@@ -86,8 +101,16 @@ public:
         // Per-frame root visibility gate (see setHiddenRootMask). Bit i hides
         // table root i in every march (camera, shadow, water-bed).
         uint32_t hiddenRootMask = 0;
+        // Primary camera-ray step budget (T1 step-budget A/B). Clamped from
+        // VULKAN_PRIMARY_STEPS in init() to [kPrimaryStepsMin, kPrimaryStepsMax]
+        // and pushed by every raymarch draw. The default 1024 is the shader's
+        // RM_MAX_STEPS, so an unset environment is byte-identical to the
+        // historical march; shadow rays keep their separate budget.
+        uint32_t primarySteps = kPrimaryStepsDefault;
     };
     static_assert(offsetof(PushConstants, hiddenRootMask) == 32,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, primarySteps) == 36,
                   "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
 
     OctreeRaymarchRenderer() = default;
@@ -236,6 +259,13 @@ private:
     // See setHiddenRootMask(). Re-pushed with every fullscreen march draw.
     uint32_t hiddenRootMask_ = 0;
     uint32_t visibleRootCount_ = 0xFFFFFFFFu;
+    // T1 step-budget A/B knob (VULKAN_PRIMARY_STEPS), read once in init() and
+    // pushed as PushConstants::primarySteps by every raymarch draw. Compiled-in
+    // default is kPrimaryStepsDefault = 1024 = the shader's RM_MAX_STEPS.
+    uint32_t primarySteps_ = kPrimaryStepsDefault;
+    // T2 opt-in: VULKAN_WATER_DISTANCE_CAPS=1 sets kFlagsWaterDistanceCaps in
+    // every push. Default false keeps the pre-T2 water image.
+    bool waterDistanceCaps_ = false;
 
     // R1 split pair: pass 1 (march -> record + depth) and pass 2 (record ->
     // colour). Both are fullscreen pipelines with no vertex input; pass 1 writes
