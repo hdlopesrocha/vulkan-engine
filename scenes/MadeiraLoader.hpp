@@ -18,6 +18,7 @@
 #include "BiomeForestAssets.hpp"
 #include "BiomeForestBuildSettings.hpp"
 #include "BiomeForestBuilder.hpp"
+#include "BiomeTreeCache.hpp"
 #include "../painters/brush/LandBrush.hpp"
 #include "../painters/brush/NormalBrush.hpp"
 #include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
@@ -41,8 +42,9 @@
 class MadeiraLoader : public SceneLoaderCallback {
 public:
     explicit MadeiraLoader(
-        const foliage::FoliageSettings &foliage = {})
-        : forestFoliage_(foliage) {}
+        const foliage::FoliageSettings &foliage = {},
+        std::shared_ptr<sceneforest::BiomeTreeCache> treeCache = {})
+        : forestFoliage_(foliage), forestTreeCache_(std::move(treeCache)) {}
 
     void setSceneLayers(const std::vector<SceneLayerInfo> &layers) override {
         forestLayerIndices_.fill(static_cast<size_t>(-1));
@@ -251,17 +253,11 @@ private:
         const float radius = 0.5f * glm::length(mapBox.getLength());
         const BoundingSphere mapVolume(mapBox.getCenter(), radius);
 
-        sceneforest::BuildSettings settings;
-        settings.foliage = forestFoliage_;
-        settings.treesPerFamily = 36;
-        if (const char *env = std::getenv("VULKAN_TREES_PER_FAMILY")) {
-            const long value = std::atol(env);
-            if (value >= 0) settings.treesPerFamily = static_cast<size_t>(value);
-        }
-
+        const sceneforest::BuildSettings settings =
+            sceneforest::makeBuildSettings(forestFoliage_);
         forestAssets_ = sceneforest::build(
-            satellite, mapBox, tileSize, mapVolume, targets, settings, nullptr,
-            "MadeiraForest", "Madeira forest", rootMin,
+            satellite, mapBox, tileSize, mapVolume, targets, forestTreeCache_,
+            settings, nullptr, "MadeiraForest", "Madeira forest", rootMin,
             madeira::kMapRootSize);
     }
 
@@ -296,4 +292,5 @@ private:
     std::array<size_t, sceneforest::kLayerCount> forestLayerIndices_{};
     sceneforest::Assets forestAssets_;
     foliage::FoliageSettings forestFoliage_;
+    std::shared_ptr<sceneforest::BiomeTreeCache> forestTreeCache_;
 };

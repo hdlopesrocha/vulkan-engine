@@ -30,6 +30,7 @@
 #include "BiomeForestAssets.hpp"
 #include "BiomeForestBuildSettings.hpp"
 #include "BiomeForestBuilder.hpp"
+#include "BiomeTreeCache.hpp"
 
 #include "../sdf/primitives/BoxDistanceFunction.hpp"
 #include "../sdf/primitives/SatelliteDistance.hpp"
@@ -63,8 +64,9 @@
 class LisbonLoader : public SceneLoaderCallback {
 public:
     explicit LisbonLoader(
-        const foliage::FoliageSettings &foliage = {})
-        : forestFoliage_(foliage) {}
+        const foliage::FoliageSettings &foliage = {},
+        std::shared_ptr<sceneforest::BiomeTreeCache> treeCache = {})
+        : forestFoliage_(foliage), forestTreeCache_(std::move(treeCache)) {}
 
     static constexpr const char *kCristoReiLayerName = "Cristo Rei";
     static constexpr const char *kBridgeLayerName = "Ponte 25 de Abril";
@@ -394,17 +396,12 @@ private:
         const float radius = 0.5f * glm::length(mapBox.getLength());
         const BoundingSphere mapVolume(mapBox.getCenter(), radius);
 
-        sceneforest::BuildSettings settings;
-        settings.foliage = forestFoliage_;
-        settings.treesPerFamily = 36;
-        if (const char *env = std::getenv("VULKAN_TREES_PER_FAMILY")) {
-            const long value = std::atol(env);
-            if (value >= 0) settings.treesPerFamily = static_cast<size_t>(value);
-        }
-
+        const sceneforest::BuildSettings settings =
+            sceneforest::makeBuildSettings(forestFoliage_);
         forestAssets_ = sceneforest::build(
-            satellite, mapBox, tileSize, mapVolume, targets, settings, nullptr,
-            "LisbonForest", "Lisbon forest", rootMin, kForestRootSize);
+            satellite, mapBox, tileSize, mapVolume, targets, forestTreeCache_,
+            settings, nullptr, "LisbonForest", "Lisbon forest", rootMin,
+            kForestRootSize);
     }
 
     void stampLandmarks(
@@ -637,4 +634,5 @@ private:
     std::array<size_t, sceneforest::kLayerCount> forestLayerIndices_{};
     sceneforest::Assets forestAssets_;
     foliage::FoliageSettings forestFoliage_;
+    std::shared_ptr<sceneforest::BiomeTreeCache> forestTreeCache_;
 };

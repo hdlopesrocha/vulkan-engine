@@ -86,7 +86,8 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         kLisbonType,
         "Lisbon",
         [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<LisbonLoader>(options.foliage);
+            return std::make_unique<LisbonLoader>(options.foliage,
+                                                  options.treeCache);
         },
         [](const LoadOptions&) {
             LisbonLoader loader;
@@ -103,7 +104,8 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         kMadeiraType,
         "Madeira",
         [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
-            return std::make_unique<MadeiraLoader>(options.foliage);
+            return std::make_unique<MadeiraLoader>(options.foliage,
+                                                   options.treeCache);
         },
         [](const LoadOptions&) {
             MadeiraLoader loader;

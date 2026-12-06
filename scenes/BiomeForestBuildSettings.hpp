@@ -18,4 +18,9 @@ struct BuildSettings {
     float treeFoliageSize = 0.0f;
 };
 
+// Applies the shared VULKAN_NO_TREES / VULKAN_TREES_PER_FAMILY / VULKAN_TREE_*
+// overrides. All forest callers use this so the cached tree models and the
+// per-scene placements see the same canonical settings.
+BuildSettings makeBuildSettings(const foliage::FoliageSettings& foliage);
+
 } // namespace sceneforest

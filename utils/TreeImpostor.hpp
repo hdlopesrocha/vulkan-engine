@@ -45,14 +45,27 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
                               const BoundingSphere& mapVolume,
                               size_t treesPerFamily);
 
-// Rasterizes the generated tree into a view atlas and records one impostor
-// instance per spot. `worldHeight` is the nominal world height of a spot with
-// scale 1. The atlas stores unlit linear albedo, a tree-space canopy normal,
-// foliage coverage and AO so the runtime can re-light the billboard with the
-// live sun. `barkColor` is the family's sRGB bark average, `foliageTint`
+// Rasterizes the generated tree into a view atlas. The atlas is independent
+// of the world placements, so one baked model can be shared by Main, Lisbon
+// and Madeira. `barkColor` is the family's sRGB bark average, `foliageTint`
 // matches the near leaf cards' family/settings tint, and `family` selects the
 // same leaf-atlas pair (Cork 0/1, Eucalyptus 2/3, Pine 4/5) as the cards.
-// Returns null when the handler produced no geometry.
+// Returns null when the handler and solids produced no geometry.
+std::shared_ptr<const LayerImpostorAtlas> bakeAtlas(
+    const tree::TreeHandler& handler, uint32_t seed,
+    const glm::vec3& barkColor = glm::vec3(0.30f, 0.21f, 0.13f),
+    const glm::vec3& foliageTint = glm::vec3(1.0f),
+    treebiome::Family family = treebiome::Family::Cork,
+    const std::vector<Solid>& solids = {});
+
+// Builds one impostor instance per spot from a baked atlas. `worldHeight` is
+// the nominal world height of a spot with scale 1.
+std::vector<LayerImpostorInstance> makeInstances(
+    const LayerImpostorAtlas& atlas, const std::vector<Spot>& spots,
+    float worldHeight);
+
+// Convenience wrapper: bake the atlas and create the per-placement asset.
+// Scene forests share the atlas and call this with their own spots.
 std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
                                     const std::vector<Spot>& spots,
                                     float worldHeight,

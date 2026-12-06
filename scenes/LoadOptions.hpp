@@ -1,12 +1,17 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 
 #include "../models/tree/TreeParameters.hpp"
 #include "../models/tree/foliage/FoliageSettings.hpp"
 #include "../utils/TestShape.hpp"
 
 class Settings;
+
+namespace sceneforest {
+class BiomeTreeCache;
+}
 
 namespace scene {
 
@@ -29,6 +34,9 @@ struct LoadOptions {
     // Madeira). Copied on the main thread so the content build never reads the
     // live Settings object.
     foliage::FoliageSettings foliage;
+    // App-owned cache of the nine baked tree models shared by Main, Lisbon and
+    // Madeira. The loader only stamps instances and reuses the atlases.
+    std::shared_ptr<sceneforest::BiomeTreeCache> treeCache;
     // Keep the live camera instead of applying the loader's framing pose.
     // Used by live TestShape edits (the user may already have orbited).
     bool keepCamera = false;

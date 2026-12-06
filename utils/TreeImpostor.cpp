@@ -1167,14 +1167,10 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
     return layout;
 }
 
-std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
-                                    const std::vector<Spot>& spots,
-                                    float worldHeight,
-                                    uint32_t seed,
-                                    const glm::vec3& barkColor,
-                                    const glm::vec3& foliageTint,
-                                    treebiome::Family family,
-                                    const std::vector<Solid>& solids) {
+std::shared_ptr<const LayerImpostorAtlas> bakeAtlas(
+    const tree::TreeHandler& handler, uint32_t seed,
+    const glm::vec3& barkColor, const glm::vec3& foliageTint,
+    treebiome::Family family, const std::vector<Solid>& solids) {
     const auto segments = handler.segments();
     const auto& foliage = handler.generator.foliage;
     if (segments.empty() && foliage.empty() && solids.empty()) return nullptr;
@@ -1220,14 +1216,14 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
                            0.5f * (boundsMin.y + boundsMax.y),
                            0.5f * (boundsMin.z + boundsMax.z));
 
-    auto asset = std::make_shared<LayerImpostor>();
-    asset->canonicalHeight = canonicalHeight;
-    asset->canonicalWidth = std::max(0.01f, canonicalWidth);
-    asset->revision = static_cast<uint64_t>(seed) << 32 |
+    auto atlas = std::make_shared<LayerImpostorAtlas>();
+    atlas->canonicalHeight = canonicalHeight;
+    atlas->canonicalWidth = std::max(0.01f, canonicalWidth);
+    atlas->revision = static_cast<uint64_t>(seed) << 32 |
                       (handler.stats.nodes + static_cast<uint32_t>(solids.size()));
-    asset->atlas.assign(static_cast<size_t>(LayerImpostor::kAtlasWidth) *
+    atlas->atlas.assign(static_cast<size_t>(LayerImpostor::kAtlasWidth) *
                             LayerImpostor::kAtlasHeight * 4u, 0u);
-    asset->normalAtlas.assign(
+    atlas->normalAtlas.assign(
         static_cast<size_t>(LayerImpostor::kNormalAtlasBytes), 0u);
 
     // The caller passes the sRGB bark average (the same value the widget and
@@ -1475,7 +1471,7 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
             const size_t srcRow = static_cast<size_t>(y) * tile * 4u;
             const size_t dstRow = ((dstY + static_cast<size_t>(y)) *
                                    LayerImpostor::kAtlasWidth + dstX) * 4u;
-            std::memcpy(asset->atlas.data() + dstRow,
+            std::memcpy(atlas->atlas.data() + dstRow,
                         reducedColor.data() + srcRow, static_cast<size_t>(tile) * 4u);
         }
 
@@ -1485,7 +1481,7 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
             const size_t srcRow = static_cast<size_t>(y) * shadeTile * 4u;
             const size_t dstRow = ((shadeDstY + static_cast<size_t>(y)) *
                                    LayerImpostor::kNormalAtlasWidth + shadeDstX) * 4u;
-            std::memcpy(asset->normalAtlas.data() + dstRow,
+            std::memcpy(atlas->normalAtlas.data() + dstRow,
                         reducedShading.data() + srcRow,
                         static_cast<size_t>(shadeTile) * 4u);
         }
@@ -1512,20 +1508,28 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
     // Premultiplied full mip chain. The runtime sampler uses linear
     // minification between levels, so distant billboards stop shimmering on
     // the high-frequency leaf cut-outs without producing dark fringes.
-    asset->mips.clear();
-    asset->mips.reserve(LayerImpostor::kMipLevels - 1u);
+    atlas->mips.clear();
+    atlas->mips.reserve(LayerImpostor::kMipLevels - 1u);
     for (uint32_t level = 1; level < LayerImpostor::kMipLevels; ++level) {
         const uint32_t srcWidth = LayerImpostor::mipWidth(level - 1u);
         const uint32_t srcHeight = LayerImpostor::mipHeight(level - 1u);
         const std::vector<uint8_t>& src =
-            level == 1u ? asset->atlas : asset->mips[level - 2u];
-        asset->mips.push_back(downsampleMip(
+            level == 1u ? atlas->atlas : atlas->mips[level - 2u];
+        atlas->mips.push_back(downsampleMip(
             src, srcWidth, srcHeight,
             LayerImpostor::mipWidth(level), LayerImpostor::mipHeight(level)));
     }
 
-    asset->instances.reserve(spots.size());
+    return atlas;
+}
+
+std::vector<LayerImpostorInstance> makeInstances(
+    const LayerImpostorAtlas& atlas, const std::vector<Spot>& spots,
+    float worldHeight) {
+    std::vector<LayerImpostorInstance> instances;
+    instances.reserve(spots.size());
     const float safeWorldHeight = std::max(1.0f, worldHeight);
+    const float canonicalHeight = std::max(0.01f, atlas.canonicalHeight);
     for (const Spot& spot : spots) {
         LayerImpostorInstance instance;
         instance.position = spot.position;
@@ -1533,8 +1537,26 @@ std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
         instance.yaw = spot.yaw;
         instance.scale = safeWorldHeight * spot.scale / canonicalHeight;
         instance.tint = glm::vec3(1.0f);
-        asset->instances.push_back(instance);
+        instances.push_back(instance);
     }
+    return instances;
+}
+
+std::shared_ptr<LayerImpostor> bake(const tree::TreeHandler& handler,
+                                    const std::vector<Spot>& spots,
+                                    float worldHeight,
+                                    uint32_t seed,
+                                    const glm::vec3& barkColor,
+                                    const glm::vec3& foliageTint,
+                                    treebiome::Family family,
+                                    const std::vector<Solid>& solids) {
+    std::shared_ptr<const LayerImpostorAtlas> atlas =
+        bakeAtlas(handler, seed, barkColor, foliageTint, family, solids);
+    if (!atlas) return nullptr;
+    auto asset = std::make_shared<LayerImpostor>();
+    asset->atlasData = std::move(atlas);
+    asset->revision = asset->atlasData->revision;
+    asset->instances = makeInstances(*asset->atlasData, spots, worldHeight);
     return asset;
 }
 

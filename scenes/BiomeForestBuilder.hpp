@@ -7,6 +7,7 @@
 
 #include "BiomeForestAssets.hpp"
 #include "BiomeForestBuildSettings.hpp"
+#include "BiomeTreeCache.hpp"
 
 class BoundingBox;
 class BoundingSphere;
@@ -32,6 +33,7 @@ Assets build(const HeightFunction& heightFunction,
              const BoundingBox& heightBounds, float heightStep,
              const BoundingSphere& mapVolume,
              std::span<Octree* const> targetOctrees,
+             const std::shared_ptr<BiomeTreeCache>& treeCache,
              const BuildSettings& settings, std::atomic<bool>* cancel,
              const char* logName, const char* phaseName,
              const glm::vec3& rootMin = glm::vec3(0.0f),

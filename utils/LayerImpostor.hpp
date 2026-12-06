@@ -1,8 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
+#include "LayerImpostorAtlas.hpp"
 #include "LayerImpostorInstance.hpp"
 
 namespace layerimpostor_detail {
@@ -107,20 +109,11 @@ struct LayerImpostor {
     static constexpr uint64_t kMipChainBytes =
         layerimpostor_detail::mipChainBytes(kAtlasWidth, kAtlasHeight);
 
-    // RGBA8 linear premultiplied albedo + coverage, kAtlasWidth *
-    // kAtlasHeight * 4 bytes. Empty when no impostor could be baked (the layer
-    // then renders only its real geometry).
-    std::vector<uint8_t> atlas;
-    // Mip levels 1..kMipLevels-1 (level 0 is `atlas`), tightly packed RGBA8.
-    // Empty for a base-level-only asset; the renderer then uploads one level.
-    std::vector<std::vector<uint8_t>> mips;
-    // RGBA8 octahedral tree-space normal (RG), leaf coverage (B) and baked AO
-    // (A). Empty for a legacy/base-only asset; the renderer then uploads a
-    // neutral shading atlas so the pipeline keeps working.
-    std::vector<uint8_t> normalAtlas;
+    // Shared immutable atlas for one baked tree/solid model. All scenes and
+    // placements using that model point at the same atlas; only `instances`
+    // and `impostorDistance` are per-layer.
+    std::shared_ptr<const LayerImpostorAtlas> atlasData;
     std::vector<LayerImpostorInstance> instances;
-    float canonicalHeight = 1.0f;
-    float canonicalWidth = 1.0f;
     // 0 = use Settings::impostorDistance. Static landmarks such as the 2.3 km
     // bridge set their own hand-off radius so the real SDF stays visible from
     // across the Tagus.
@@ -138,24 +131,35 @@ struct LayerImpostor {
         return h;
     }
 
+    const LayerImpostorAtlas* atlas() const { return atlasData.get(); }
+    float canonicalHeight() const {
+        return atlasData ? atlasData->canonicalHeight : 1.0f;
+    }
+    float canonicalWidth() const {
+        return atlasData ? atlasData->canonicalWidth : 1.0f;
+    }
+
     bool valid() const {
-        return !atlas.empty() && atlas.size() ==
-            static_cast<size_t>(kAtlasWidth) * kAtlasHeight * 4u;
+        return atlasData && !atlasData->atlas.empty() &&
+               atlasData->atlas.size() ==
+                   static_cast<size_t>(kAtlasWidth) * kAtlasHeight * 4u;
     }
 
     bool validNormalAtlas() const {
-        return normalAtlas.size() ==
-            static_cast<size_t>(kNormalAtlasBytes);
+        return atlasData &&
+               atlasData->normalAtlas.size() ==
+                   static_cast<size_t>(kNormalAtlasBytes);
     }
 
-    // True when `mips` holds exactly the complete chain expected for the
-    // fixed atlas dimensions. A base-only asset is valid but has no chain.
+    // True when the shared atlas holds exactly the complete chain expected for
+    // the fixed dimensions. A base-only asset is valid but has no chain.
     bool hasMipChain() const {
-        if (mips.size() != kMipLevels - 1u) return false;
+        if (!atlasData || atlasData->mips.size() != kMipLevels - 1u)
+            return false;
         for (uint32_t level = 1; level < kMipLevels; ++level) {
             const size_t expected = static_cast<size_t>(mipWidth(level)) *
                                     mipHeight(level) * 4u;
-            if (mips[level - 1u].size() != expected) return false;
+            if (atlasData->mips[level - 1u].size() != expected) return false;
         }
         return true;
     }

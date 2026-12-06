@@ -115,6 +115,7 @@
 #include "scenes/SceneWindowLayout.hpp"
 #include "scenes/SceneMaterialController.hpp"
 #include "scenes/GlobalTrees.hpp"
+#include "scenes/BiomeTreeCache.hpp"
 #include "vulkan/renderer/sceneview/SceneViewRenderer.hpp"
 #include "scenes/MainSceneLoader.hpp"
 #include "scenes/LisbonLoader.hpp"
@@ -670,6 +671,10 @@ public:
     // presentation flags). SceneManager owns the dynamic tabs and the content
     // loader; MyApp implements scene::SceneHost for the GPU/renderer side.
     scene::SceneTypeRegistry sceneTypes_ = scene::SceneTypeRegistry::builtins();
+    // Shared baked tree models (TreeHandler + impostor atlas) reused by the
+    // Main, Lisbon and Madeira forests. Declared before globalTrees_ so the
+    // cache outlives the layers that reference it.
+    std::shared_ptr<sceneforest::BiomeTreeCache> biomeTreeCache_;
     // App-global tree layers: generated once during setup, then adopted by
     // every LocalScene. Declared before sceneManager_ so the tabs release their
     // shared references before the layer octrees/pools are destroyed.
@@ -1966,8 +1971,11 @@ public:
         // asks for them, so Lisbon/Madeira/Test tabs never pay for the shared
         // forest they do not use. It runs in the background and is published
         // from postSubmit().
+        if (!biomeTreeCache_) {
+            biomeTreeCache_ = std::make_shared<sceneforest::BiomeTreeCache>();
+        }
         if (!globalTrees_) {
-            globalTrees_ = std::make_unique<GlobalTrees>();
+            globalTrees_ = std::make_unique<GlobalTrees>(biomeTreeCache_);
         }
         world = &sceneManager_->activeWorld();
         camera = sceneManager_->activeCamera();
@@ -8127,6 +8135,7 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
     options.sdfGivenBrushIndex = sdfGivenMaterialIndex;
     options.patternMaterialBase = patternMaterialBase_;
     options.foliage = settings.foliage;
+    options.treeCache = biomeTreeCache_;
     // The tree editor snapshot is the UI source of truth for a Test build
     // (the tab's copy is restored on tab switches, which keeps this in sync).
     options.treeParams = treeParams_;

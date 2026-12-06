@@ -12,6 +12,10 @@
 #include "../utils/Layer.hpp"
 #include "BiomeForestBuildSettings.hpp"
 
+namespace sceneforest {
+class BiomeTreeCache;
+}
+
 class Settings;
 struct LayerFoliage;
 
@@ -29,7 +33,8 @@ class GlobalTrees {
 public:
     static constexpr size_t kLayerCount = 9;
 
-    GlobalTrees();
+    explicit GlobalTrees(
+        std::shared_ptr<sceneforest::BiomeTreeCache> treeCache = {});
     ~GlobalTrees();
 
     GlobalTrees(const GlobalTrees&) = delete;
@@ -59,6 +64,7 @@ public:
 private:
     void run(sceneforest::BuildSettings settings);
 
+    std::shared_ptr<sceneforest::BiomeTreeCache> treeCache_;
     std::vector<std::shared_ptr<Layer>> layers_;
     std::array<std::shared_ptr<LayerImpostor>, kLayerCount> impostors_{};
     std::array<std::shared_ptr<LayerFoliage>, kLayerCount> foliage_{};

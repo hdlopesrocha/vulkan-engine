@@ -15,9 +15,13 @@
 #include "../utils/TreeBiomeCatalog.hpp"
 #include "../utils/TreeBiomeFamily.hpp"
 #include "BiomeForestBuilder.hpp"
+#include "BiomeTreeCache.hpp"
 #include "Scene.hpp"
 
-GlobalTrees::GlobalTrees() {
+GlobalTrees::GlobalTrees(
+    std::shared_ptr<sceneforest::BiomeTreeCache> treeCache)
+    : treeCache_(std::move(treeCache)) {
+    if (!treeCache_) treeCache_ = std::make_shared<sceneforest::BiomeTreeCache>();
     static_assert(kLayerCount == treebiome::kFamilyCount * treebiome::kGenerations,
                   "global tree layer count diverged from the tree catalogue");
     static_assert(kLayerCount == static_cast<size_t>(LAYER_TREES_LAST - LAYER_TREES + 1),
@@ -51,31 +55,8 @@ void GlobalTrees::start(const Settings &settings) {
         return;
     }
 
-    sceneforest::BuildSettings parameters;
-    parameters.foliage = settings.foliage;
-    parameters.treesPerFamily = 36;
-    if (std::getenv("VULKAN_NO_TREES") != nullptr) {
-        parameters.treesPerFamily = 0;
-    } else if (const char *env = std::getenv("VULKAN_TREES_PER_FAMILY")) {
-        const long value = std::atol(env);
-        if (value >= 0) parameters.treesPerFamily = static_cast<size_t>(value);
-    }
-    if (const char *env = std::getenv("VULKAN_TREE_MIN_SIZE")) {
-        const float value = static_cast<float>(std::atof(env));
-        if (value > 0.0f) parameters.treeLeafSize = value;
-    }
-    if (const char *env = std::getenv("VULKAN_TREE_NODES")) {
-        const long value = std::atol(env);
-        if (value > 0) parameters.treeNodeCap = static_cast<int>(value);
-    }
-    if (const char *env = std::getenv("VULKAN_TREE_CLUSTERS")) {
-        const long value = std::atol(env);
-        if (value > 0) parameters.treeClusterCap = static_cast<int>(value);
-    }
-    if (const char *env = std::getenv("VULKAN_TREE_FOLIAGE_SIZE")) {
-        const float value = static_cast<float>(std::atof(env));
-        if (value > 0.0f) parameters.treeFoliageSize = value;
-    }
+    const sceneforest::BuildSettings parameters =
+        sceneforest::makeBuildSettings(settings.foliage);
 
     startedAt_ = std::chrono::steady_clock::now();
     running_.store(true, std::memory_order_release);
@@ -102,8 +83,8 @@ void GlobalTrees::run(sceneforest::BuildSettings settings) {
 
         const sceneforest::Assets assets = sceneforest::build(
             heightFunction, BoundingBox(mapVolume),
-            static_cast<float>(kMainTileSize), mapVolume, targets, settings,
-            &cancel_, "GlobalTrees", "global trees");
+            static_cast<float>(kMainTileSize), mapVolume, targets, treeCache_,
+            settings, &cancel_, "GlobalTrees", "global trees");
         impostors_ = assets.impostors;
         foliage_ = assets.foliage;
     } catch (const std::exception &e) {

@@ -238,8 +238,8 @@ bool TreeImpostorRenderer::ensureAsset(
 
     asset.cpu = std::move(impostor);
     const LayerImpostor& cpu = *asset.cpu;
-    const float canonicalHeight = std::max(0.01f, cpu.canonicalHeight);
-    const float canonicalWidth = std::max(0.01f, cpu.canonicalWidth);
+    const float canonicalHeight = std::max(0.01f, cpu.canonicalHeight());
+    const float canonicalWidth = std::max(0.01f, cpu.canonicalWidth());
     // The atlas cell is a square fit box with a safety margin, so the quad must
     // use that cell extent rather than the tree's tight bounds. This keeps the
     // billboard isotropic (no stretched top-down canopy) and makes the far
@@ -276,9 +276,10 @@ bool TreeImpostorRenderer::ensureAsset(
     // must be sampleable before the first frame that can draw it. A legacy
     // base-only asset still works; it just gets a single mip level.
     asset.mipLevels = cpu.hasMipChain() ? LayerImpostor::kMipLevels : 1u;
-    VkDeviceSize uploadBytes = cpu.atlas.size();
+    const LayerImpostorAtlas* atlas = cpu.atlas();
+    VkDeviceSize uploadBytes = atlas ? atlas->atlas.size() : 0u;
     for (uint32_t level = 1; level < asset.mipLevels; ++level) {
-        uploadBytes += cpu.mips[level - 1u].size();
+        uploadBytes += atlas->mips[level - 1u].size();
     }
     Buffer staging = app->createBuffer(
         uploadBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -289,10 +290,10 @@ bool TreeImpostorRenderer::ensureAsset(
     }
     {
         uint8_t* dst = static_cast<uint8_t*>(staging.mappedData);
-        std::memcpy(dst, cpu.atlas.data(), cpu.atlas.size());
-        dst += cpu.atlas.size();
+        std::memcpy(dst, atlas->atlas.data(), atlas->atlas.size());
+        dst += atlas->atlas.size();
         for (uint32_t level = 1; level < asset.mipLevels; ++level) {
-            const std::vector<uint8_t>& mip = cpu.mips[level - 1u];
+            const std::vector<uint8_t>& mip = atlas->mips[level - 1u];
             std::memcpy(dst, mip.data(), mip.size());
             dst += mip.size();
         }
@@ -332,8 +333,8 @@ bool TreeImpostorRenderer::ensureAsset(
     // a neutral atlas (normal toward the viewer, full leaf weight, AO 1) so
     // the shared pipeline keeps rendering.
     std::vector<uint8_t> fallbackShading;
-    const uint8_t* shadingData = cpu.normalAtlas.data();
-    VkDeviceSize shadingBytes = cpu.normalAtlas.size();
+    const uint8_t* shadingData = atlas->normalAtlas.data();
+    VkDeviceSize shadingBytes = atlas->normalAtlas.size();
     if (!cpu.validNormalAtlas()) {
         fallbackShading.resize(static_cast<size_t>(LayerImpostor::kNormalAtlasBytes));
         for (size_t i = 0; i < fallbackShading.size(); i += 4u) {

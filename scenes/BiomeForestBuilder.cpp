@@ -48,10 +48,16 @@ Assets build(const HeightFunction& heightFunction,
              const BoundingBox& heightBounds, float heightStep,
              const BoundingSphere& mapVolume,
              std::span<Octree* const> targetOctrees,
+             const std::shared_ptr<BiomeTreeCache>& treeCache,
              const BuildSettings& settings, std::atomic<bool>* cancel,
              const char* logName, const char* phaseName,
              const glm::vec3& rootMin, float rootSize) {
     Assets assets;
+    if (!treeCache) {
+        std::cerr << "[" << (logName ? logName : "BiomeForest")
+                  << "] no tree model cache" << std::endl;
+        return assets;
+    }
     if (targetOctrees.size() != kLayerCount) {
         std::cerr << "[" << (logName ? logName : "BiomeForest")
                   << "] expected " << kLayerCount << " target layers, got "
@@ -80,9 +86,13 @@ Assets build(const HeightFunction& heightFunction,
     try {
         const auto start = std::chrono::steady_clock::now();
 
-        // Bound the unit-level concurrency. The per-unit impostor bake stays
-        // independent; the defaults fill a 16-thread host without
-        // oversubscribing it. Both knobs are diagnostics for A/Bs.
+        const std::shared_ptr<const BiomeTreeCache::ModelSet> models =
+            treeCache->getOrBuild(settings, cancel, name);
+        if (!models) {
+            std::cerr << "[" << name << "] no baked tree models" << std::endl;
+            return assets;
+        }
+
         auto workerLimit = [](const char* envName, size_t fallback) {
             if (const char* env = std::getenv(envName)) {
                 const long value = std::atol(env);
@@ -91,13 +101,10 @@ Assets build(const HeightFunction& heightFunction,
             }
             return fallback;
         };
-        const size_t bakeUnits = workerLimit("VULKAN_TREE_BAKE_UNITS", 4);
         const size_t stampUnits = workerLimit("VULKAN_TREE_STAMP_UNITS", 6);
-        std::cout << "[" << name << "] worker budget: bake " << bakeUnits
-                  << " units, stamp " << stampUnits << " units" << std::endl;
+        std::cout << "[" << name << "] worker budget: stamp " << stampUnits
+                  << " units" << std::endl;
 
-        std::counting_semaphore<kLayerCount> bakeSlots(
-            static_cast<std::ptrdiff_t>(bakeUnits));
         std::counting_semaphore<kLayerCount> stampSlots(
             static_cast<std::ptrdiff_t>(stampUnits));
         struct SlotGuard {
@@ -150,72 +157,44 @@ Assets build(const HeightFunction& heightFunction,
                   << " families x " << treebiome::kGenerations
                   << " generations" << std::endl;
 
-        const auto bakeStart = std::chrono::steady_clock::now();
-        std::vector<std::thread> bakeWorkers;
-        bakeWorkers.reserve(units.size());
+        const auto instanceStart = std::chrono::steady_clock::now();
         for (Unit& unit : units) {
             if (unit.spots.empty()) continue;
-            bakeWorkers.emplace_back([&assets, &unit, &settings, &bakeSlots,
-                                      cancel, name]() {
-                SlotGuard slot(bakeSlots);
-                const auto familyId =
-                    static_cast<treebiome::Family>(unit.family);
-                const size_t generation = unit.generation;
+            if (cancelled(cancel)) return assets;
+            const BiomeTreeModel& model = (*models)[unit.index];
+            if (!model.tree || !model.atlas) {
+                unit.log = "\t[" + std::string(name) + "] " +
+                    treebiome::layerName(
+                        static_cast<treebiome::Family>(unit.family),
+                        unit.generation) +
+                    ": baked model missing\n";
+                continue;
+            }
 
-                tree::TreeParameters treeSettings =
-                    treebiome::parameters(familyId, generation);
-                if (settings.treeLeafSize > 0.0f)
-                    treeSettings.meshMinSize = settings.treeLeafSize;
-                if (settings.treeNodeCap > 0)
-                    treeSettings.maxNodes = settings.treeNodeCap;
-                if (settings.treeClusterCap > 0)
-                    treeSettings.foliage.maxClusters = settings.treeClusterCap;
-                if (settings.treeFoliageSize > 0.0f)
-                    treeSettings.foliage.size = settings.treeFoliageSize;
+            auto impostor = std::make_shared<LayerImpostor>();
+            impostor->atlasData = model.atlas;
+            impostor->revision = model.atlas->revision;
+            impostor->instances = treeimpostor::makeInstances(
+                *model.atlas, unit.spots, model.worldHeight);
+            assets.impostors[unit.index] = std::move(impostor);
 
-                auto treeHandler = std::make_shared<tree::TreeHandler>();
-                treeHandler->params = treeSettings;
-                if (cancelled(cancel)) return;
-                treeHandler->generate();
-                if (cancelled(cancel)) return;
-
-                const float worldHeight =
-                    treebiome::worldHeight(familyId, generation);
-                assets.impostors[unit.index] = treeimpostor::bake(
-                    *treeHandler, unit.spots, worldHeight,
-                    static_cast<uint32_t>(treeSettings.seed) * 2654435761u,
-                    treebiome::trunkBarkColor(familyId),
-                    settings.foliage.tint *
-                        foliage::defaultFamilyTint(
-                            static_cast<foliage::TreeFamily>(unit.family)),
-                    familyId);
-                if (!assets.impostors[unit.index]) {
-                    unit.log = "\t[" + std::string(name) + "] " +
-                        treebiome::layerName(familyId, generation) +
-                        ": no geometry\n";
-                    return;
-                }
-
-                auto foliageAsset = std::make_shared<LayerFoliage>();
-                foliageAsset->tree = std::move(treeHandler);
-                foliageAsset->family =
-                    static_cast<foliage::TreeFamily>(unit.family);
-                foliageAsset->seedBase =
-                    static_cast<uint32_t>(treeSettings.seed) * 2654435761u;
-                foliageAsset->settingsHash =
-                    foliage::hashSettings(settings.foliage);
-                foliageAsset->revision =
-                    static_cast<uint64_t>(treeSettings.seed) << 32 |
-                    static_cast<uint64_t>(generation);
-                assets.foliage[unit.index] = foliageAsset;
-                unit.foliage = std::move(foliageAsset);
-            });
+            auto foliageAsset = std::make_shared<LayerFoliage>();
+            foliageAsset->tree = model.tree;
+            foliageAsset->family =
+                static_cast<foliage::TreeFamily>(unit.family);
+            foliageAsset->seedBase = model.seedBase;
+            foliageAsset->settingsHash =
+                foliage::hashSettings(settings.foliage);
+            foliageAsset->revision =
+                model.atlas->revision ^
+                static_cast<uint64_t>(unit.generation + 1u);
+            assets.foliage[unit.index] = foliageAsset;
+            unit.foliage = std::move(foliageAsset);
         }
-        for (std::thread& worker : bakeWorkers) worker.join();
-        const double bakeSeconds = std::chrono::duration<double>(
-            std::chrono::steady_clock::now() - bakeStart).count();
-        std::cout << "[load] " << phase << " bake "
-                  << bakeSeconds * 1000.0 << " ms" << std::endl;
+        const double instanceSeconds = std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - instanceStart).count();
+        std::cout << "[load] " << phase << " instances "
+                  << instanceSeconds * 1000.0 << " ms" << std::endl;
 
         const auto stampStart = std::chrono::steady_clock::now();
         std::vector<std::thread> stampWorkers;
@@ -285,8 +264,8 @@ Assets build(const HeightFunction& heightFunction,
 
         const double totalSeconds = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - start).count();
-        std::cout << "[" << name << "] baked and stamped in " << totalSeconds
-                  << " s (bake " << bakeSeconds << " s, stamp "
+        std::cout << "[" << name << "] placed and stamped in " << totalSeconds
+                  << " s (instances " << instanceSeconds << " s, stamp "
                   << stampSeconds << " s)" << std::endl;
         std::cout << "[load] " << phase << " total "
                   << totalSeconds * 1000.0 << " ms" << std::endl;
