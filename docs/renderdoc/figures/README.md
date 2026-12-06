@@ -1,6 +1,6 @@
 # `docs/renderdoc/figures/`
 
-Figure images included by `renderdoc_analysis.tex`. They are either reconstructed frames from the capture, RenderDoc UI screenshots, or decoded debug views produced by the engine.
+Figure images included by the RenderDoc reports. They are either reconstructed frames from the capture, RenderDoc UI screenshots, decoded debug views produced by the engine, or the generated phase-4 charts/screenshots.
 
 ## Contents
 
@@ -15,6 +15,7 @@ Figure images included by `renderdoc_analysis.tex`. They are either reconstructe
 | `view_shadow_lod.png` | Decoded effective LoD of the shadow march. |
 | `view_shadow_visibility.png` | Decoded shadow-visibility/contact debug view. |
 | `supplementary/` | Additional capture reconstructions and debug views retained as evidence but not reproduced in the report (see `supplementary/README.md`). |
+| `phase4/` | Scene-forest charts and selected 1280x720 screenshots for `../scene_forest_performance.tex` (see `phase4/README.md`). |
 
 ## Notes
 

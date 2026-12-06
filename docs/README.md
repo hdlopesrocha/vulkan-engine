@@ -30,12 +30,12 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `dead_code_01.tex`, `dead_code_02.tex` | Linker-level dead-code audits at two commits. |
 | `performance.tex` | Performance audit, iteration 2: post-remediation load, the foliage/impostor cost and the measured verification of the N1–N5 fixes (card reuse, incremental table, card LOD, bake tier, Synchronization2 timestamps). |
 | `performance.md` | Reusable `performance.tex` template, evidence rules and the executed remediation/verification record for the current audit. |
-| `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `performance`, `hydraulic-erosion`); ignored build artifacts. |
+| `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `performance`, `hydraulic-erosion`, `renderdoc/scene_forest_performance`); ignored build artifacts. |
 | `*.aux`, `*.log`, `*.out`, `*.toc` | LaTeX intermediates from local report builds; ignored. |
 | `pass_dependency_chart.svg` | Chart of per-frame render pass parallelism and dependencies. |
 | `parts/` | Chapter sources included by `gpu_octree_meshing.tex` (see `parts/README.md`). |
-| `renderdoc/` | RenderDoc capture analysis and the current Main scene loader/rendering performance audit, with measured data and figures (see `renderdoc/README.md`). |
+| `renderdoc/` | RenderDoc capture analysis, the Main scene loader/rendering audit, and the current scene-forest performance audit, with measured data and figures (see `renderdoc/README.md`). |
 
 ## Notes
 
-Build reports with `pdflatex` from this directory; PDFs and LaTeX intermediates are git-ignored, while the sources are committed. The `hydraulic-erosion.pdf` bundle has no matching `.tex` file in this folder. The RenderDoc dataset under `renderdoc/data/` is committed report input, not generated agent output. The root `README.md` is the short project landing page and documentation map; every source folder README indexes its own files, every code folder links a signature-level `API.md`, and `AGENTS.md` covers contribution and documentation-maintenance rules.
+Build reports with `pdflatex` from the report's own directory (for example `docs/renderdoc` for the RenderDoc reports); PDFs and LaTeX intermediates are git-ignored, while the sources are committed. The `hydraulic-erosion.pdf` bundle has no matching `.tex` file in this folder. The RenderDoc dataset under `renderdoc/data/` is committed report input, not generated agent output. The root `README.md` is the short project landing page and documentation map; every source folder README indexes its own files, every code folder links a signature-level `API.md`, and `AGENTS.md` covers contribution and documentation-maintenance rules.

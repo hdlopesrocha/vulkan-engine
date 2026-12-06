@@ -1,0 +1,28 @@
+{
+  "capture": "main_capture_frame4356.rdc",
+  "capture_frame": 4356,
+  "capture_size_bytes": 1508612181,
+  "xml_source": "main.xml",
+  "driver": "Vulkan",
+  "chunks": 1715,
+  "unique_chunk_names": 62,
+  "draws": 15,
+  "draw_calls": {
+    "vkCmdDraw": 5,
+    "vkCmdDrawIndexed": 10
+  },
+  "dispatches": 2,
+  "pipeline_barriers": 51,
+  "pipeline_binds": 11,
+  "descriptor_binds": 18,
+  "descriptor_updates": 3,
+  "begin_rendering": 9,
+  "end_rendering": 9,
+  "command_buffers": 8,
+  "queue_submits": 15,
+  "images": 97,
+  "buffers": 121,
+  "shader_modules": 16,
+  "graphics_pipelines": 9,
+  "compute_pipelines": 2
+}

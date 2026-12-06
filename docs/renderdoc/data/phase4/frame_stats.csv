@@ -1,0 +1,11 @@
+case,scene,camera,printed_frames,median_ms,p90_ms,max_ms
+main_default,Main,default,255,205.666,209.779,905.534
+main_cork,Main,cork,126,746.369,819.116,1593.220
+main_notrees,Main,default,254,195.268,197.813,435.968
+lisbon_default,Lisbon,default,65,1259.860,1342.260,2004.930
+lisbon_close,Lisbon,close,66,609.603,634.919,1366.240
+lisbon_notrees,Lisbon,default,64,1061.980,1081.470,1864.930
+madeira_default,Madeira,default,65,933.024,980.690,1272.470
+madeira_close,Madeira,close,65,521.265,545.450,930.442
+madeira_notrees,Madeira,default,64,750.562,819.504,1143.100
+test_default,Test,default,127,273.993,277.030,282.321

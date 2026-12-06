@@ -1,0 +1,55 @@
+case,owner,layer,instances,source_nodes,foliage_clusters,height_m,leaf_m,stamp_s
+main_default,GlobalTrees,Cork Oak - Young,12,180,81,90,6,5.29836
+main_default,GlobalTrees,Cork Oak - Middle-Aged,12,205,110,120,6,6.21439
+main_default,GlobalTrees,Cork Oak - Old,12,202,90,140,6,6.63084
+main_default,GlobalTrees,Eucalyptus - Young,12,210,84,95,6,5.73366
+main_default,GlobalTrees,Eucalyptus - Mature,12,220,92,135,6,6.147
+main_default,GlobalTrees,Eucalyptus - Old,12,212,100,155,6,6.25986
+main_default,GlobalTrees,Pine - Young,12,126,66,75,6,1.83912
+main_default,GlobalTrees,Pine - Mature,12,210,109,105,6,3.39332
+main_default,GlobalTrees,Pine - Old,12,219,110,125,6,6.44403
+main_cork,GlobalTrees,Cork Oak - Young,12,180,81,90,6,5.22589
+main_cork,GlobalTrees,Cork Oak - Middle-Aged,12,205,110,120,6,6.44757
+main_cork,GlobalTrees,Cork Oak - Old,12,202,90,140,6,4.43882
+main_cork,GlobalTrees,Eucalyptus - Young,12,210,84,95,6,5.77929
+main_cork,GlobalTrees,Eucalyptus - Mature,12,220,92,135,6,6.35098
+main_cork,GlobalTrees,Eucalyptus - Old,12,212,100,155,6,6.44773
+main_cork,GlobalTrees,Pine - Young,12,126,66,75,6,2.26992
+main_cork,GlobalTrees,Pine - Mature,12,210,109,105,6,6.08608
+main_cork,GlobalTrees,Pine - Old,12,219,110,125,6,6.72604
+lisbon_default,LisbonForest,Cork Oak - Young,12,180,81,90,6,3.54658
+lisbon_default,LisbonForest,Cork Oak - Middle-Aged,12,205,110,120,6,4.51781
+lisbon_default,LisbonForest,Cork Oak - Old,12,202,90,140,6,5.15666
+lisbon_default,LisbonForest,Eucalyptus - Young,12,210,84,95,6,4.00981
+lisbon_default,LisbonForest,Eucalyptus - Mature,12,220,92,135,6,4.66195
+lisbon_default,LisbonForest,Eucalyptus - Old,12,212,100,155,6,4.71428
+lisbon_default,LisbonForest,Pine - Young,12,126,66,75,6,2.17065
+lisbon_default,LisbonForest,Pine - Mature,12,210,109,105,6,3.99698
+lisbon_default,LisbonForest,Pine - Old,12,219,110,125,6,6.25712
+lisbon_close,LisbonForest,Cork Oak - Young,12,180,81,90,6,3.63043
+lisbon_close,LisbonForest,Cork Oak - Middle-Aged,12,205,110,120,6,4.51981
+lisbon_close,LisbonForest,Cork Oak - Old,12,202,90,140,6,5.15439
+lisbon_close,LisbonForest,Eucalyptus - Young,12,210,84,95,6,4.03742
+lisbon_close,LisbonForest,Eucalyptus - Mature,12,220,92,135,6,4.67512
+lisbon_close,LisbonForest,Eucalyptus - Old,12,212,100,155,6,4.72709
+lisbon_close,LisbonForest,Pine - Young,12,126,66,75,6,2.32584
+lisbon_close,LisbonForest,Pine - Mature,12,210,109,105,6,4.00136
+lisbon_close,LisbonForest,Pine - Old,12,219,110,125,6,5.9449
+madeira_default,MadeiraForest,Cork Oak - Young,12,180,81,90,6,3.78835
+madeira_default,MadeiraForest,Cork Oak - Middle-Aged,12,205,110,120,6,4.57813
+madeira_default,MadeiraForest,Cork Oak - Old,12,202,90,140,6,5.28764
+madeira_default,MadeiraForest,Eucalyptus - Young,12,210,84,95,6,4.49808
+madeira_default,MadeiraForest,Eucalyptus - Mature,12,220,92,135,6,4.72084
+madeira_default,MadeiraForest,Eucalyptus - Old,12,212,100,155,6,5.11907
+madeira_default,MadeiraForest,Pine - Young,12,126,66,75,6,2.23794
+madeira_default,MadeiraForest,Pine - Mature,12,210,109,105,6,3.98729
+madeira_default,MadeiraForest,Pine - Old,12,219,110,125,6,6.24616
+madeira_close,MadeiraForest,Cork Oak - Young,12,180,81,90,6,3.78062
+madeira_close,MadeiraForest,Cork Oak - Middle-Aged,12,205,110,120,6,4.58138
+madeira_close,MadeiraForest,Cork Oak - Old,12,202,90,140,6,5.22691
+madeira_close,MadeiraForest,Eucalyptus - Young,12,210,84,95,6,4.42076
+madeira_close,MadeiraForest,Eucalyptus - Mature,12,220,92,135,6,4.67266
+madeira_close,MadeiraForest,Eucalyptus - Old,12,212,100,155,6,5.01834
+madeira_close,MadeiraForest,Pine - Young,12,126,66,75,6,2.29938
+madeira_close,MadeiraForest,Pine - Mature,12,210,109,105,6,4.02966
+madeira_close,MadeiraForest,Pine - Old,12,219,110,125,6,6.31721

@@ -1,0 +1,605 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+% Evidence labels shared with the earlier reports:
+%   [M] measured engine timestamp / phase timer
+%   [C] decoded from the RenderDoc capture
+%   [D] decoded from a shipped debug view
+%   [S] static source / Git observation
+%   [E] estimate with arithmetic shown
+\definecolor{evM}{RGB}{0,110,180}
+\definecolor{evC}{RGB}{160,70,160}
+\definecolor{evD}{RGB}{190,110,0}
+\definecolor{evS}{RGB}{70,130,70}
+\definecolor{evE}{RGB}{150,80,60}
+\newcommand{\evM}{\textcolor{evM}{[M]}}
+\newcommand{\evC}{\textcolor{evC}{[C]}}
+\newcommand{\evD}{\textcolor{evD}{[D]}}
+\newcommand{\evS}{\textcolor{evS}{[S]}}
+\newcommand{\evE}{\textcolor{evE}{[E]}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\fpath}[1]{\path{#1}}
+\newcommand{\s}{\,s}
+\newcommand{\ms}{\,ms}
+\newcommand{\fps}{\,fps}
+
+\title{\textbf{Scene Forest Performance and RenderDoc Audit}\\[2mm]
+\large Main, Lisbon, Madeira and Test at 1280$\times$720}
+\author{OpenCode performance analysis}
+\date{5 December 2026}
+
+\begin{document}
+\sloppy
+\setlength{\emergencystretch}{2em}
+\maketitle
+
+\begin{abstract}
+This report measures the current tree rendering regime after the scene-local
+forest work. The app-global Main/Open~World forest is started lazily; Lisbon
+and Madeira build their own nine tree layers on their real DEM height fields.
+At 1280$\times$720 on the Renoir test host, Main (683{,}522 nodes, 11 roots)
+runs at \textbf{201.1\ms} GPU, Lisbon (2{,}403{,}722 nodes, 16 roots) at
+\textbf{1{,}204.6\ms}, Madeira (2{,}195{,}168 nodes, 11 roots) at
+\textbf{876.1\ms}, and Test (898 nodes, 2 roots) at \textbf{265.3\ms}. The
+forest costs +5.3\% on Main's default view, +19.6\% on Lisbon and +22.2\% on
+Madeira relative to the same camera with \code{VULKAN\_NO\_TREES=1}. Scene
+forests dominate load time (25.4--27.1\s of the Lisbon/Madeira build), and the
+Main cork view reaches \textbf{709.7\ms}. A fresh RenderDoc capture (frame 4356,
+1.51\,GB) confirms a draw-light frame: 15 draws, 2 dispatches, 51 pipeline
+barriers, 9 dynamic-rendering scopes, 97 images and 121 buffers. The main risks
+are Lisbon's exact 16-root budget, the 25--27\s forest build, the lazy-forest
+second table upload (0.42--1.05\s), and Lisbon frames approaching the
+$\approx$2\s amdgpu watchdog boundary.
+\end{abstract}
+
+\section{Scope and method}
+
+\subsection{What is measured}
+The matrix covers the current scene families and the new forest modes:
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Main} with the lazy app-global forest, default and cork cameras;
+  \item \textbf{Main without trees} as the forest A/B baseline;
+  \item \textbf{Lisbon} with the scene-local DEM forest, default and close
+        forest cameras, plus a no-tree baseline;
+  \item \textbf{Madeira} with the scene-local DEM forest, default and close
+        forest cameras, plus a no-tree baseline;
+  \item \textbf{Test} as the watchdog-safe 2-root scene used by the sky tests.
+\end{itemize}
+All steady-state numbers use \code{[Bench]} or \code{[gpu]} engine timestamps.
+Load numbers use the \code{[load]} phase timers, the forest builder's
+placement/bake/stamp timers, and the \code{[raymarch]} revision publish timers.
+RenderDoc contributes a capture inventory, not GPU counters: RADV does not
+expose the generic counters used by the earlier report, and qrenderdoc replay
+on this host exhausted memory for the 1.51\,GB capture. The capture XML export
+and thumbnail extraction still succeeded and are used for \evC{} counts.
+
+\subsection{Measurement matrix}
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}llllr@{}}
+\toprule
+Case & Scene & Forest & Camera & Frames \\
+\midrule
+\code{main\_default} & Main & global & loader default & 256 \\
+\code{main\_cork} & Main & global & cork \code{-1102,300,850,0,-15,0} & 128 \\
+\code{main\_notrees} & Main & none & loader default & 256 \\
+\code{lisbon\_default} & Lisbon & scene & loader default & 64 \\
+\code{lisbon\_close} & Lisbon & scene & \code{-4622,120,10384,0,-5,0} & 64 \\
+\code{lisbon\_notrees} & Lisbon & none & loader default & 64 \\
+\code{madeira\_default} & Madeira & scene & loader default & 64 \\
+\code{madeira\_close} & Madeira & scene & \code{-2381,500,10154,0,-5,0} & 64 \\
+\code{madeira\_notrees} & Madeira & none & loader default & 64 \\
+\code{test\_default} & Test & none & Test default & 128 \\
+\bottomrule
+\end{tabular}
+\caption{Headless measurement matrix. Ready frames counted by
+\code{VULKAN\_BENCH\_EXIT\_AFTER}; screenshots are the exit frame.
+\evM}
+\label{tab:matrix}
+\end{table}
+
+\subsection{Environment and provenance}
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Item & Value \\
+\midrule
+CPU & AMD Ryzen 7 PRO 4750U, 8C/16T, 30\,GiB RAM \\
+GPU & AMD Radeon RX Vega 6 (Renoir), RADV \\
+Driver & Mesa 25.2.8, Vulkan 1.4.318 \\
+Kernel & 7.0.0-38-generic \\
+Build & \code{make -j8 debug} (\code{-O0 -g -DDEBUG}) \\
+Tree & \code{HEAD 1e53df56} + local phase-4 changes \\
+Diff digest & \code{7b253c0943f37ac9} (tracked + untracked source) \\
+RenderDoc & 1.44, built from \code{050034a0} \\
+Resolution & 1280$\times$720, hidden UI, local mode \\
+\bottomrule
+\end{tabular}
+\caption{Measurement host and build snapshot. The worktree is the same one
+used to generate the data, not a detached historical commit. \evS}
+\label{tab:env}
+\end{table}
+
+\subsection{Capture method}
+The app was launched through \code{renderdoccmd capture}. A small
+\code{LD\_PRELOAD} shim bound \code{RENDERDOC\_GetAPI}, waited for
+\code{[GlobalTrees] published}, then called \code{TriggerCapture()}. The
+resulting capture is \code{main\_capture\_frame4356.rdc}: 1{,}508{,}612{,}181
+bytes, Main scene, default camera, captured after the full 11-root table was
+published. qrenderdoc replay was attempted twice and was killed by the host
+(exit 137); \code{renderdoccmd convert -c xml} and \code{renderdoccmd thumb}
+both succeeded. All \evC{} statements below therefore describe the captured
+frame's command/resource inventory, not RenderDoc GPU timings.
+
+\section{Scene and table budget}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Case & Nodes & Roots & Cap & Record MiB & Build / upload \\
+\midrule
+Main full & 683{,}522 & 11 & 21.7\% & 62.6 & 600.7 / 415.9\ms \\
+Main no trees & 464{,}502 & 2 & 14.8\% & 42.5 & 443.6 / 13.4\ms \\
+Lisbon full & 2{,}403{,}722 & 16 & 76.4\% & 220.1 & 2{,}521.8 / 148.1\ms \\
+Lisbon no trees & 2{,}208{,}718 & 7 & 70.2\% & 202.2 & 2{,}391.4 / 109.3\ms \\
+Madeira full & 2{,}195{,}168 & 11 & 69.8\% & 201.0 & 2{,}242.9 / 98.7\ms \\
+Madeira no trees & 2{,}006{,}176 & 2 & 63.8\% & 183.7 & 2{,}083.9 / 99.4\ms \\
+Test & 898 & 2 & 0.0\% & 0.1 & 2.0 / 2.6\ms \\
+\bottomrule
+\end{tabular}
+\caption{Raymarch table budget. Cap is
+\code{OctreeRaymarchRenderer::NODE\_CAP = 3{,}145{,}728}; record MiB uses
+96\,B/node. Lisbon is exactly at \code{RM\_MAX\_ROOTS = 16}. \evM}
+\label{tab:budget}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/phase4/scene_budget.png}
+\caption{Node and root budgets. Lisbon is at the 16-root shader limit;
+Madeira and Main have headroom, but their nine forest roots still overlap large
+world cubes. \evM}
+\label{fig:scene}
+\end{figure}
+
+The no-tree rows also expose the empty-layer rule: with
+\code{VULKAN\_NO\_TREES=1} the Lisbon/Madeira loaders now skip creating the
+nine forest layers entirely, so the table drops to 7 roots (Lisbon:
+terrain/water + five landmarks) and 2 roots (Madeira: terrain/water). Before
+that guard, nine empty 30\,m roots were still submitted, which is why the
+earlier no-tree tables showed 16 roots. \evS
+
+\section{Load budget}
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+Case & Terrain & Place & Bake & Stamp & Forest & Global & Global pub. & Table & Upload \\
+\midrule
+\code{main\_default} & 18.77 & -- & -- & -- & -- & 24.76 & 25.01 & 0.60 & 0.42 \\
+\code{main\_cork} & 19.18 & -- & -- & -- & -- & 25.80 & 26.10 & 0.59 & 1.05 \\
+\code{main\_notrees} & 10.35 & -- & -- & -- & -- & -- & -- & 0.44 & 0.01 \\
+\code{lisbon\_default} & 66.20 & 5.75 & 9.37 & 10.27 & 25.39 & -- & -- & 2.52 & 0.15 \\
+\code{lisbon\_close} & 67.37 & 5.74 & 9.80 & 10.46 & 26.01 & -- & -- & 2.46 & 0.12 \\
+\code{lisbon\_notrees} & 67.55 & -- & -- & -- & -- & -- & -- & 2.39 & 0.11 \\
+\code{madeira\_default} & 22.84 & 6.22 & 10.02 & 10.04 & 26.27 & -- & -- & 2.24 & 0.10 \\
+\code{madeira\_close} & 23.35 & 6.27 & 9.89 & 10.90 & 27.06 & -- & -- & 2.31 & 0.10 \\
+\code{madeira\_notrees} & 23.30 & -- & -- & -- & -- & -- & -- & 2.08 & 0.10 \\
+\code{test\_default} & 0.03 & -- & -- & -- & -- & -- & -- & 0.002 & 0.003 \\
+\bottomrule
+\end{tabular}
+\caption{Load budget in seconds. For Main, ``Terrain'' is
+\code{[load] loader total} and the global forest runs concurrently. For
+Lisbon/Madeira, ``Terrain'' is the scene build minus the scene forest (GDAL,
+roads, landmarks and water); the full scene build is terrain + forest.
+``Table'' is the full revision build; ``Upload'' is the device-local upload.
+\evM}
+\label{tab:load}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/phase4/load_breakdown.png}
+\caption{Load breakdown. Lisbon/Madeira are additive scene builds; Main's
+global forest overlaps the loader and is shown hatched. The forest is now the
+dominant scene build item. \evM}
+\label{fig:load}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/phase4/forest_units.png}
+\caption{Per-layer forest stamp times. The nine units run in parallel, so the
+scene total stamp wall time (10.0--10.9\s) is close to the slowest unit rather
+than the sum. \evM}
+\label{fig:units}
+\end{figure}
+
+\paragraph{Main lazy forest.}
+The Main loader takes 18.77\s, while the global forest takes 24.76\s and
+publishes at 25.01\s. The first raymarch revision is terrain-only
+(464{,}502 nodes, 2 roots; 525.1\ms build + 14.1\ms upload). After the forest
+publishes, revision 2 is 683{,}522 nodes / 11 roots (600.7\ms build) and its
+upload costs 415.9\ms in the default run and 1{,}051.2\ms in the cork run,
+where it used two pool entries. This is a real transient: the second upload is
+larger than the first, and \code{[Bench]} starts before it. The lazy start does
+save the entire 25\s build on Lisbon/Madeira/Test tabs. \evM
+
+\paragraph{Scene forests.}
+Lisbon's scene build is 91.6\s, of which 25.4\s is the forest (5.75 placement +
+9.37 bake + 10.27 stamp) and 66.2\s is terrain, OSM roads, water and landmarks.
+Madeira's scene build is 49.1\s, of which 26.3\s is the forest and 22.8\s is
+terrain/water. The forest bake and stamp phases are parallel but the placement
+scan is serial; together they dominate load time. \evM
+
+\section{Steady frame budget}
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}lrrrrrrrrrr@{}}
+\toprule
+Case & Frames & GPU & Traversal & Solid/shade & Veg & Sky & Post & CPU upd. & CPU rec. & Wall med. \\
+\midrule
+\code{main\_default} & 257 & 201.1 & 167.7 & 29.5 & 2.3 & 0.39 & 0.93 & 4.6 & 9.3 & 205.7 \\
+\code{main\_cork} & 129 & 709.7 & 428.2 & 270.3 & 9.5 & 0.39 & 1.07 & 15.0 & 9.6 & 746.4 \\
+\code{main\_notrees} & 257 & 190.9 & 167.3 & 19.9 & 2.2 & 0.35 & 0.92 & 2.0 & 9.1 & 195.3 \\
+\code{lisbon\_default} & 65 & 1{,}204.6 & 490.5 & 712.3 & 0.0 & 0.39 & 1.00 & 54.4 & 9.3 & 1{,}259.9 \\
+\code{lisbon\_close} & 65 & 580.8 & 331.9 & 247.1 & 0.0 & 0.39 & 1.01 & 55.4 & 9.2 & 609.6 \\
+\code{lisbon\_notrees} & 65 & 1{,}007.0 & 489.0 & 516.5 & 0.0 & 0.35 & 1.01 & 56.6 & 9.3 & 1{,}062.0 \\
+\code{madeira\_default} & 65 & 876.1 & 269.3 & 567.0 & 38.0 & 0.41 & 1.02 & 31.3 & 9.4 & 933.0 \\
+\code{madeira\_close} & 65 & 495.8 & 371.1 & 119.3 & 3.7 & 0.38 & 1.03 & 31.8 & 9.8 & 521.3 \\
+\code{madeira\_notrees} & 65 & 716.9 & 267.8 & 412.5 & 35.0 & 0.35 & 1.01 & 31.8 & 9.4 & 750.6 \\
+\code{test\_default} & 129 & 265.3 & 245.0 & 17.4 & 0.0 & 0.35 & 0.95 & 0.5 & 7.6 & 274.0 \\
+\bottomrule
+\end{tabular}
+\caption{Steady frame budget in milliseconds. \code{GPU} is the
+\code{[Bench]} average; pass columns are the same line except \code{Sky/Post},
+which come from the last \code{[gpu]} line. ``Solid/shade'' includes the
+octree shading pass and the leaf-card/impostor draws. ``Wall med.'' is the
+median of printed \code{[frame]} lines (>100\ms{} only), so Main's wall median
+is a slow-frame subset; the Lisbon/Madeira/Test lines cover every frame.
+\evM}
+\label{tab:frame}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/phase4/frame_budget.png}
+\caption{Steady frame breakdown. The fullscreen SDF traversal/shading pair
+dominates every scene; sky and post are sub-millisecond. Lisbon's default view
+spends 1.20\s in the pair; Test spends 265\ms despite its 898-node table.
+\evM}
+\label{fig:frame}
+\end{figure}
+
+\paragraph{Main.}
+The default view is 201.1\ms (traversal 167.7, solid 29.5). The dense cork view
+is 709.7\ms (traversal 428.2, solid 270.3, vegetation 9.5), so the forest does
+not cost much from the wide view but is expensive when it fills the frame. The
+no-tree default is 190.9\ms, i.e.\ only 10.2\ms (5.3\%) below the forest build
+at that camera. \evM
+
+\paragraph{Lisbon.}
+The default wide view is 1{,}204.6\ms (traversal 490.5, solid/shading 712.3);
+the close forest view is 580.8\ms (traversal 331.9, solid 247.1). The no-tree
+wide view is 1{,}007.0\ms (7 roots), so the scene forest adds 197.5\ms
+(19.6\%). `\code{[frame]}` medians are 1{,}259.9\ms and 1{,}062.0\ms; the
+default run's maximum printed frame is 2{,}004.9\ms, essentially at the
+$\approx$2\s watchdog boundary. The 20-frame exploratory run also showed a
+2{,}178.6\ms publish spike after the 4M-sample vegetation walk. \evM
+
+\paragraph{Madeira.}
+The default archipelago view is 876.1\ms (traversal 269.3, solid 567.0,
+vegetation 38.0); the close forest view is 495.8\ms. The no-tree default is
+716.9\ms (2 roots), so the scene forest adds 159.2\ms (22.2\%). \evM
+
+\paragraph{Test.}
+The test scene has only 898 nodes / 2 roots, but the full-screen test-shape
+raymarch still costs 265.3\ms (traversal 245.0). The sky pass is 0.35\ms. The
+forest opt-out removes a 25\s global build and the 11-root watchdog risk, but
+it is not a traversal optimization. \evM
+
+\section{Forest cost A/B}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Scene & With forest & No trees & Delta & Delta \% \\
+\midrule
+Main (default) & 201.1 & 190.9 & +10.2 & +5.3\% \\
+Lisbon (default) & 1{,}204.6 & 1{,}007.0 & +197.5 & +19.6\% \\
+Madeira (default) & 876.1 & 716.9 & +159.2 & +22.2\% \\
+\bottomrule
+\end{tabular}
+\caption{Forest frame cost at the same camera and resolution. The no-tree runs
+skip the nine forest layers entirely; Lisbon still has its five landmarks and
+Madeira has only terrain/water. \evM}
+\label{tab:ab}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/phase4/forest_ab.png}
+\caption{Forest A/B. The marginal frame cost is small on Main's wide view but
+19.6\%/22.2\% on the real-world scenes. \evM}
+\label{fig:ab}
+\end{figure}
+
+The scene forest costs are not just node count: Lisbon and Madeira each add
+nine large forest roots, all active in every primary, secondary and shadow
+march. The close camera spends less than the wide view because fewer pixels
+see distant terrain, but the forest roots still overlap the view volume.
+Root visibility/culling is the obvious next lever. \evS
+
+\section{RenderDoc capture evidence}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Capture & \code{main\_capture\_frame4356.rdc} \\
+Size & 1{,}508{,}612{,}181 bytes (1.51\,GB) \\
+Frame & 4356, Main default camera, after forest publish \\
+Chunks / unique names & 1{,}715 / 62 \\
+Draws & 15 (5 \code{vkCmdDraw}, 10 \code{vkCmdDrawIndexed}) \\
+Dispatches & 2 \\
+Pipeline barriers & 51 \code{vkCmdPipelineBarrier2} \\
+Pipeline / descriptor binds & 11 / 18 (3 descriptor updates) \\
+Dynamic-rendering scopes & 9 begin + 9 end \\
+Command buffers / submits & 8 / 15 \\
+Created resources & 97 images, 121 buffers, 16 shader modules \\
+Pipelines created & 9 graphics, 2 compute \\
+\bottomrule
+\end{tabular}
+\caption{RenderDoc frame inventory decoded from the capture XML.
+The capture was taken through the external trigger shim; qrenderdoc replay
+failed on this host, so these are \evC{} command/resource counts, not GPU
+timings.}
+\label{tab:capture}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.48\textwidth}
+  \includegraphics[width=\linewidth]{figures/phase4/renderdoc_capture.png}
+  \caption{Capture thumbnail.}
+  \label{fig:capture-shot}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.48\textwidth}
+  \includegraphics[width=\linewidth]{figures/phase4/renderdoc_events.png}
+  \caption{Command/resource counts.}
+  \label{fig:capture-events}
+\end{subfigure}
+\caption{RenderDoc capture evidence. The captured frame is draw-light (15
+draws, 2 dispatches), consistent with a fullscreen raymarch: the cost is in
+shader work, not draw-call count. \evC}
+\label{fig:capture}
+\end{figure}
+
+The captured frame has nine dynamic-rendering scopes and 15 queue submits,
+matching the split cull/sky/solid/vegetation/bbox/SDF/post structure. The 97
+images and 121 buffers are mostly the five texture arrays, the node/payload
+buffers, impostor atlases and render targets; the capture inventory is a useful
+resource-scale cross-check even without GPU counters. \evC
+
+\section{Findings and risks}
+
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Lisbon is exactly at the 16-root shader budget.} It uses
+        2 terrain/water roots + 5 landmark roots + 9 forest roots. A 17th root
+        enters the unsorted fallback in the raymarch shader; adding another
+        scene layer (or a second forest family) must first merge or retire a
+        root. \evS
+  \item \textbf{The scene forest is the dominant load item.} Lisbon 25.4\s,
+        Madeira 26.3--27.1\s; placement is 5.7--6.3\s serial, bake
+        9.4--10.0\s, stamp 10.0--10.9\s. The bounded 4 bake / 6 stamp slots
+        keep it from saturating the host, but it still roughly doubles the
+        Madeira scene build and adds a third to Lisbon's. \evM
+  \item \textbf{Lisbon default frames approach the reset boundary.} Median
+        1{,}259.9\ms, maximum 2{,}004.9\ms in this matrix, and a 2{,}178.6\ms
+        publish spike in the exploratory 20-frame run. Madeira is 876.1\ms
+        median; Main is 201.1\ms. The exact amdgpu timeout is not documented,
+        so treat ``$\approx$2\s'' as an operational limit, not a precise
+        contract. \evM
+  \item \textbf{The lazy global forest creates two Main revisions.} First
+        464{,}502 nodes / 2 roots (525\ms build, 14\ms upload), then
+        683{,}522 / 11 (601\ms build, 416--1{,}051\ms upload). The second
+        upload is a visible transient; the \code{[Bench]} average starts
+        before it. \evM
+  \item \textbf{Main cork is the worst single-view frame.} 709.7\ms
+        (traversal 428.2, solid 270.3) vs 190.9\ms without trees at the default
+        view. The forest's frame cost is highly view-dependent. \evM
+  \item \textbf{Empty forest layers previously consumed roots.} The no-tree
+        guard now avoids creating the nine scene forest layers; Lisbon's
+        no-tree table falls from 16 to 7 roots, Madeira from 16 to 2. The
+        no-tree frame times are still 1{,}007.0\ms / 716.9\ms because the
+        terrain/landmark roots dominate, but the root budget is clean. \evS
+  \item \textbf{Test/sky is cheap on sky, expensive on traversal.} 898 nodes,
+        2 roots, 265.3\ms; traversal is 245.0\ms, sky is 0.35\ms. The forest
+        opt-out saves a 25\s build and the 11-root risk, not the test-shape
+        traversal. \evM
+  \item \textbf{RenderDoc replay is still a host limitation.} The capture
+        itself is valid and convertible; qrenderdoc replay OOMs at 1.51\,GB,
+        and RADV generic counters are unavailable. The report therefore uses
+        \evC{} for inventory and \evM{} for timing. \evC/S
+\end{enumerate}
+
+\section{Recommendations}
+
+\begin{enumerate}[leftmargin=1.4em]
+  \item \textbf{Root visibility/culling for scene forests.} Add a per-frame
+        root mask or distance gate so the nine forest roots are skipped when
+        the camera is outside their grove bounds. This is the cheapest way to
+        reduce Lisbon/Madeira primary, shadow and water marches. Acceptance:
+        Lisbon default $\leq 1.0$\s, Madeira default $\leq 0.75$\s at
+        1280$\times$720 with no visible popping before the impostor distance.
+  \item \textbf{Reuse the nine baked tree models across Main/Lisbon/Madeira.}
+        The scene forests re-bake the same tree families. Sharing the
+        \code{TreeHandler}/atlas assets and only re-stamping scene placements
+        would remove most of the 9--10\s bake per real-world scene. Keep the
+        impostor atlas immutable and clone only the instance list.
+  \item \textbf{Fix the lazy-forest second upload.} Either deliberately block
+        the first full table until the forest publishes (with a bounded
+        grace), or stage the second upload as a background copy so the
+        416--1{,}051\ms transient cannot sit in front of a frame. Report
+        post-publish frames separately if the second upload stays.
+  \item \textbf{Keep Lisbon at 16 roots.} If another layer is needed, merge
+        the nine forest roots into fewer roots (for example one root per
+        family) or retire an unused landmark/forest layer. Add a 17-root
+        regression that asserts the unsorted fallback is not entered.
+  \item \textbf{Measure at 1920$\times$1008 as well.} The previous Madeira
+        high-altitude run reached 1.9\s at 2 roots, while 1280$\times$720
+        looks much cheaper. Add the larger resolution to the acceptance
+        matrix before calling Lisbon/Madeira safe.
+  \item \textbf{Keep the capture XML fallback.} The \code{renderdoccmd convert
+        -c xml} + \code{thumb} path works when qrenderdoc replay OOMs; archive
+        the small counts and thumbnail, not the 1.5\,GB \code{.rdc}.
+\end{enumerate}
+
+\section{Limitations}
+
+\begin{itemize}[leftmargin=1.4em]
+  \item The matrix is a single run per case (apart from the no-tree A/B) on an
+        unpinned Renoir iGPU. The earlier report measured 12.4\% peak-to-peak
+        spread on identical runs; treat differences below that as noise.
+  \item The build is the debug \code{-O0 -g} configuration, not release. Absolute
+        times are not comparable to the 680M release report.
+  \item \code{[Bench]} averages start at the first ready frame and include
+        capture/exit-frame effects; \code{[frame]} only prints frames above
+        100\ms. Main's wall median is therefore a slow-frame subset.
+  \item Lisbon/Madeira scene builds include GDAL warps and OSM road stamping,
+        not just GPU work. The forest placement scan is serial and included in
+        the ``placement'' number.
+  \item The RenderDoc capture is Main at the default camera. A Lisbon capture
+        would be the natural 16-root test but is much larger; replay on this
+        host is already memory-limited.
+  \item No GPU counters are available on RADV. Pass attribution comes from the
+        engine's timestamp queries, not RenderDoc.
+\end{itemize}
+
+\section{Appendix: reproduction}
+
+\begin{verbatim}
+# Build
+make -j8 debug
+
+# Steady matrix (repeat for each case; see tab:matrix for env)
+cd bin
+VULKAN_HIDE_UI=1 VULKAN_REMOTE=off VULKAN_CAMERA_PATH=static \
+VULKAN_BENCH_REPORT=1 VULKAN_GENERATE_SCENE=main \
+VULKAN_BENCH_EXIT_AFTER=256 ./app --local
+
+# Scene forest A/B
+VULKAN_GENERATE_SCENE=lisbon VULKAN_NO_TREES=1 \
+VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=64 ./app --local
+VULKAN_GENERATE_SCENE=madeira VULKAN_NO_TREES=1 \
+VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=64 ./app --local
+
+# RenderDoc capture (trigger shim waits for [GlobalTrees] published)
+cd bin
+VULKAN_GENERATE_SCENE=main VULKAN_HIDE_UI=1 VULKAN_REMOTE=off \
+VULKAN_CAMERA_PATH=static VULKAN_BENCH_EXIT_AFTER=600 \
+LD_PRELOAD=/tmp/opencode/rdoc/librdtrigger.so \
+RDT_MARKER=/tmp/opencode/rdoc/go \
+RDT_TEMPLATE=/tmp/opencode/rdoc/main_capture \
+/home/hdlrocha/Programs/renderdoc_1.44/bin/renderdoccmd capture \
+  -c /tmp/opencode/rdoc/main_capture -w ./app --local
+
+# Export without qrenderdoc replay
+renderdoccmd thumb --out=main_thumb.png main_capture_frame4356.rdc
+renderdoccmd convert -f main_capture_frame4356.rdc -i rdc -c xml -o main.xml
+python3 docs/renderdoc/tools/parse_renderdoc_phase4.py \
+  main.xml main_capture_frame4356.rdc
+python3 docs/renderdoc/tools/parse_phase4.py
+python3 docs/renderdoc/tools/make_phase4_charts.py
+
+# Report
+cd docs/renderdoc
+pdflatex -interaction=nonstopmode -halt-on-error scene_forest_performance.tex
+pdflatex -interaction=nonstopmode -halt-on-error scene_forest_performance.tex
+\end{verbatim}
+
+\paragraph{Artifacts.}
+Committed data lives in \fpath{docs/renderdoc/data/phase4/}:
+\fpath{summary.csv}, \fpath{load_phases.csv}, \fpath{forest_units.csv},
+\fpath{frame_stats.csv}, \fpath{capture_stats.json} and a selected
+\fpath{measurements.txt}. Raw logs and screenshots stay under
+\fpath{logs/perf/phase4/} (ignored). Figures and selected screenshots are in
+\fpath{docs/renderdoc/figures/phase4/}; the `.rdc` and full `.xml` stay outside
+the repository.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.48\textwidth}
+  \includegraphics[width=\linewidth]{figures/phase4/main_cork.png}
+  \caption{Main cork forest.}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.48\textwidth}
+  \includegraphics[width=\linewidth]{figures/phase4/main_wide.png}
+  \caption{Main default view.}
+\end{subfigure}
+
+\vspace{2mm}
+\begin{subfigure}{0.48\textwidth}
+  \includegraphics[width=\linewidth]{figures/phase4/lisbon_wide.png}
+  \caption{Lisbon default.}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.48\textwidth}
+  \includegraphics[width=\linewidth]{figures/phase4/lisbon_forest.png}
+  \caption{Lisbon scene forest.}
+\end{subfigure}
+
+\vspace{2mm}
+\begin{subfigure}{0.48\textwidth}
+  \includegraphics[width=\linewidth]{figures/phase4/madeira_wide.png}
+  \caption{Madeira default.}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.48\textwidth}
+  \includegraphics[width=\linewidth]{figures/phase4/madeira_forest.png}
+  \caption{Madeira scene forest.}
+\end{subfigure}
+\caption{Representative 1280$\times$720 frames from the measured runs. The
+scene-local forests are visibly placed on the real DEM terrain; the wide
+Lisbon/Madeira views are dominated by terrain and water traversal, not tree
+geometry. \evM}
+\label{fig:screens}
+\end{figure}
+
+\end{document}
