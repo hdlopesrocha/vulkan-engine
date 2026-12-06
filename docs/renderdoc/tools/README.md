@@ -90,6 +90,42 @@ Turning instrumentation off before the exit screenshot is required: the
 screenshot's stb PNG compression otherwise dominates the profile. Video
 decoding must be off for the same reason.
 
+## Bench log and pipeline-cache hygiene (T9/T10)
+
+Two scripts live in `scripts/` because they are runtime helpers, not report
+parsers; both are used by the iteration-4 plan
+([`iteration4_plan.md`](../iteration4_plan.md)).
+
+```sh
+# T9: frame count check + [gpu] spread for one or more run logs
+python3 scripts/check_bench_log.py logs/perf/iteration4/main_default.log
+# logs recorded before the engine off-by-one is fixed count one extra frame:
+python3 scripts/check_bench_log.py --allow-extra 1 logs/perf/iteration4/*.log
+
+# T10: keep each variant's RADV cache warm across a shader A/B
+scripts/pipeline_cache_snapshot.sh save main-warm-1024
+scripts/pipeline_cache_snapshot.sh save main-warm-256       # after the edit + one run
+scripts/pipeline_cache_snapshot.sh restore main-warm-1024   # before the control run
+scripts/pipeline_cache_snapshot.sh restore main-warm-256    # before the variant run
+scripts/pipeline_cache_snapshot.sh list
+```
+
+`check_bench_log.py` takes the request from `--requested`, else the log's
+`[Bench] capture frame reached (N ready frames)` echo, else a built-in table of
+the iteration-4 cases. Its min/median/p95 come from `[gpu] total=...` lines,
+which `GpuProfiler` throttles to every 32nd frame and > 40 ms: they are a
+slow-frame sample, not the full ready-frame distribution. The true per-frame
+percentiles need the `[Bench]` change specified in T9 of the plan.
+
+`pipeline_cache_snapshot.sh` stores `<UTC timestamp>-<name>/` directories under
+`logs/pipeline_cache/` (cache + shader/cache hashes in `meta.txt`) and refuses to
+save or restore while `bin/app` holds the single-instance lock. It hashes the
+compiled `bin/shaders/**/*.spv` the app loads (falling back to GLSL sources),
+because that is what RADV keys the cache on. Snapshot each shader variant and
+restore the matching one before its run; restoring the pre-edit cache does not
+warm the edited variant. See T10 in the plan for the limits of this workflow and
+the remaining pipeline-library work.
+
 
 ## Leaf-card overdraw and march heat
 
@@ -115,3 +151,11 @@ VULKAN_HIDE_UI=1 VULKAN_REMOTE=off VULKAN_CAMERA="-1102,300,850,0,-15,0" \
 VULKAN_DEBUG_MODE=55 VULKAN_BENCH_EXIT_AFTER=16 \
 VULKAN_GENERATE_SCENE=main ./app --local
 ```
+
+Card-LOD A/B (iteration-4 T13): repeat the two tool calls on a dump built with a
+builder-side rank cap. The cap runs in `sceneforest::build`, so `cards_total`
+and the maximal map shrink together; the printed statistics row is the gate
+(the committed CSV keeps one row per mode). `VULKAN_FOLIAGE_CARD_RANKS=8` keeps
+half of every cluster's ranks; `VULKAN_FOLIAGE_CARD_LOD=250:4` keeps full cards
+within 250 m of the Main map origin and a quarter beyond it. See
+[`docs/foliage.md`](../../../docs/foliage.md#build-time-card-lod).

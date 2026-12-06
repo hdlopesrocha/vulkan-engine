@@ -81,7 +81,7 @@ the Test capture (frame 3558, 1.43\,GB) contains 5 draws, 5 dispatches and
 (62 layers max, 35 at p99, 10.5\% coverage) and for primary march iterations
 (near ground 8--40 steps, horizon $\ge$128). Callgrind profiles the Test frame
 path with validation and video decoding disabled, and the report closes with
-thirteen issues, copy-paste prompts and a phased plan. A follow-up T1--T3 implementation round is measured in Section~9: Test trace halves at 256 steps, the opt-in water caps save 50.6\% on Lisbon at a visible quality cost, and the near-first forest infrastructure does not yet move Lisbon/Madeira load.
+thirteen issues, copy-paste prompts and a phased plan. A follow-up T1--T3 round and then a T4--T13 round are measured in Sections~9 and~10: T4 cuts the Main forest stamp to 6.62\,s, T5 halves the Main table build at an identical hash, T8 cuts the publish to 9.2--59.3\,ms, T11 removes 53.5\% of the debug frame-path instructions, and T13 halves the card count at 36/19 max/p99 overdraw when opted in; Test trace halves at 256 steps, the opt-in water caps save 50.6\% on Lisbon at a visible quality cost, and the near-first forest infrastructure does not yet move Lisbon/Madeira load.
 \end{abstract}
 
 \tableofcontents
@@ -679,6 +679,131 @@ still waits for the full forest. \evM}
         per-unit publish are in place; Lisbon/Madeira need a host-side
         late-binding drain and a readiness rule that does not join the full
         forest.
+\end{itemize}
+
+
+\section{T4--T13 implementation results}
+
+The second remediation round lands the load, table and measurement fixes and
+leaves the two design items (T9's engine counter, T13's default LOD) as
+tooling or opt-in work. All numbers below are one debug build on the same host,
+with the tree's concurrent OSM road/forest feature present.
+
+\subsection{T4: stamp throughput}
+The forest scheduler now starts up to nine stamp units (one per
+family/generation) instead of the six-slot cap. Main's global forest stamp
+went from 7.82\s{} (iteration 4) to \textbf{6.62\s} (9 units, 48.25\s{} busy,
+effective concurrency 7.28 of 9, worst unit 6.62\s). Content counts are
+unchanged: the same 1{,}989 instances, 161{,}664 cards and SDF nodes.
+\code{VULKAN\_TREE\_STAMP\_UNITS=6} is the A/B control.
+
+\subsection{T5: parallel raymarch table build}
+The table build is now one task per eligible layer, merged in canonical layer
+order with the child/root indices rebased by the merge; the per-layer budget
+and prune rules are unchanged, so the published bytes and hash are identical.
+\code{VULKAN\_TABLE\_BUILD\_UNITS} selects the worker count
+(default min(layers, hardware); 1 is the serial control).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Case & Nodes & Units & Build & Hash \\
+\midrule
+Main, serial control & 683{,}522 & 1 & 734.8\ms & \code{14460719875104966031} \\
+Main, parallel & 683{,}522 & 11 & \textbf{494.7\ms} & \code{14460719875104966031} \\
+Lisbon, parallel & 2{,}403{,}722 & 16 & \textbf{2{,}439.7\ms} & \code{12321754169757410376} \\
+\bottomrule
+\end{tabular}
+\caption{T5 table build. Main's parallel build is 32.7\% faster with an
+identical hash. Lisbon's serial control was not run in this round; the earlier
+serial measurement was 4{,}078\ms{} (host/content differ). \evM}
+\label{tab:t5}
+\end{table}
+
+\subsection{T7: budget gate and logging}
+Every published revision logs
+\code{budget revision=... roots=<r>/16 nodes=<n>/<NODE\_CAP>}. Main reports
+11/16 (68.8\%) and 16.3\% of the live \code{NODE\_CAP=4{,}194{,}304}; Lisbon
+reports \textbf{16/16 (100.0\%)} and 57.3\%, and emits the root warning. A table
+over the root/node/device cap is refused and logged, keeping the previous
+revision instead of silently truncating the root tail.
+
+\subsection{T8: publish cost}
+The renderer now keeps one persistent host staging arena, diffs node records in
+64\,KiB pages and device-copies unchanged ranges; the first revision and the
+fallbacks use a full gather. Even the \textbf{full} path is faster because the
+old per-publish staging-buffer round trip is gone:
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrll@{}}
+\toprule
+Case & Nodes & Upload & Old publish & Mode \\
+\midrule
+Main & 683{,}522 & \textbf{9.20\ms} & 98.5\ms & full (first revision) \\
+Lisbon & 2{,}403{,}722 & \textbf{59.29\ms} & 100.6\ms & full (first revision) \\
+\bottomrule
+\end{tabular}
+\caption{T8 publish. The partial page path was not exercised because these
+runs publish one revision; \code{VULKAN\_OCTREE\_PARTIAL\_UPLOAD=0} is the A/B
+control for a scene edit. \evM}
+\label{tab:t8}
+\end{table}
+
+\subsection{T11/T12: debug CPU}
+\code{VULKAN\_ALLOC\_TRACE=1} now gates the command-buffer allocation
+backtrace (bounded to the first 256 buffers); default runs pay nothing. The
+idle audio analyser decays to zero and then returns in one branch
+(\code{AudioAnalyzer::isActive()}). The callgrind Test frame-path profile after
+the change is \textbf{96{,}437{,}083} instructions versus the
+207{,}342{,}085 baseline (\textbf{$-53.5\%$}); \code{backtrace\_symbols} and
+\code{\_dl\_addr} no longer appear in the top self costs, and the idle audio
+analyser is not sampled. This is the T6 CPU fix in practice; the remaining T6 items
+(per-frame sub-timers) are blocked by the concurrent \code{MyApp.cpp} work.
+
+\subsection{T13: card LOD (opt-in)}
+\code{VULKAN\_FOLIAGE\_CARD\_RANKS=8} keeps ranks 0--7 of every card cluster
+after the RNG draws, so the emitted cards are exact subsets of the default
+vector; \code{VULKAN\_FOLIAGE\_CARD\_LOD=<m>[:<far>]} adds a load-time
+distance tier. Both default off and the settings hash is unchanged when off.
+The maximal cork replay halves the card count and drops the overdraw tail:
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Mode & Cards & Max layers & Coverage & p90 & p99 \\
+\midrule
+Default & 161{,}664 & 62 & 10.47\% & 21 & 35 \\
+Ranks 8 & \textbf{80{,}832} & \textbf{36} & 9.55\% & \textbf{11} & \textbf{19} \\
+\bottomrule
+\end{tabular}
+\caption{T13 maximal overdraw replay. The card interval is already 0.42\ms{}
+in the measured cork frame; the map is the spatial gate for a future LOD
+default, not a current bottleneck. \evD}
+\label{tab:t13}
+\end{table}
+
+\subsection{T9/T10: tooling and handoff}
+\code{scripts/check\_bench\_log.py} verifies the requested-versus-counted
+\code{[Bench]} frames and prints the \code{[gpu]} spread; it flags the known
++1 on all 21 iteration-4 logs. The engine fix (one sample per ready frame plus
+median/p95) is documented as an exact \code{MyApp.cpp} handoff because that
+file carries the concurrent OSM feature. \code{scripts/pipeline\_cache\_snapshot.sh}
+saves/restores \code{bin/pipeline\_cache.bin} around a shader A/B, with a lock
+probe and shader-hash warning; it does not replace pipeline libraries (the
+remaining T10 work).
+
+\subsection{Status}
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Land}: T4, T5, T7, T8, T10, T11, T12 (audio half), T13 (opt-in
+        knobs).
+  \item \textbf{Tooling/handoff}: T9 (engine counter blocked by \code{MyApp.cpp}),
+        T10 (snapshot script; pipeline libraries remain).
+  \item \textbf{Open design}: T13 default LOD (quality decision), T8 partial
+        path (needs a second revision), T6 per-frame sub-timers.
 \end{itemize}
 
 \section{Issue register}

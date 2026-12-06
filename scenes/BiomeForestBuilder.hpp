@@ -53,6 +53,15 @@ using UnitCompleteCallback = std::function<void(
 // all-at-once path (same entries in the same slots, same instance count), so a
 // caller can publish progressively and still use the return value as the final
 // snapshot. When null, unit scheduling is the historical canonical order.
+//
+// The stamp phase starts up to one worker per (family, generation) unit by
+// default (capped by the hardware thread count); VULKAN_TREE_STAMP_UNITS caps
+// it further. Each unit logs its wall time, instance and node-stamp rates and
+// its card count, followed by the phase's busy time and effective concurrency,
+// so a load-time A/B can tell whether the cap or the unit tail is the limiter.
+// The optional build-time card LOD (VULKAN_FOLIAGE_CARD_RANKS /
+// VULKAN_FOLIAGE_CARD_LOD) caps the leaf ranks the workers emit; it is off by
+// default and never changes the SDF stamp.
 Assets build(const HeightFunction& heightFunction,
              const BoundingBox& heightBounds, float heightStep,
              const BoundingSphere& mapVolume,

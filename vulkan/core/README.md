@@ -26,3 +26,4 @@ Device bootstrap and frame driver for the engine. `VulkanApp::run()` creates the
 - `drawFrame()` waits on the frame timeline for the oldest in-flight frame, then on the binary slot fence; the timeline wait is bounded so a stale RADV value cannot deadlock the app.
 - `createBuffer()` records the exact creation size so descriptor ranges can be clamped to `maxStorageBufferRange`.
 - Per-queue submits are serialized by `getQueueSubmitMutex(VkQueue)`; aliased queue handles share the same mutex.
+- Debug builds no longer capture a backtrace for every async command buffer. Set `VULKAN_ALLOC_TRACE=1` to re-enable the allocation trail used to correlate a failing `vkQueueSubmit2()` with the recording site; capture is bounded to the first 256 command buffers of the session and the effective mode is logged once at first allocation. With the variable unset (default) the allocator stores nothing, so the double-submit diagnostic reports only the previous submit id.

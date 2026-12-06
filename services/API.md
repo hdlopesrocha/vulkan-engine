@@ -77,8 +77,9 @@ Radix-2 real-time FFT analyser with smoothing, band energies, beat detection and
 - `void setWindowType(AudioWindowType type)`
 - `void setSpectrumSmoothing(float s)`, `void setAmplitudeSmoothing(float s)` — both clamped to `[0, 1]`; 0 fully responsive, ~0.95 very smooth.
 - `void setBeatSensitivity(float threshold)` — multiple of the slow energy follower.
-- `void analyzeWindow(const float* mono, uint32_t sampleRate)` — exactly `fftSize()` samples; allocation-free.
-- `void updateIdle(float dt)` — decays features toward silence.
+- `void analyzeWindow(const float* mono, uint32_t sampleRate)` — exactly `fftSize()` samples; allocation-free; marks the analyser active.
+- `void updateIdle(float dt)` — decays features toward silence; once every decayed quantity settles below `1e-4` the tails are snapped to zero and the analyser goes inactive, so subsequent calls return immediately until `analyzeWindow()` runs again.
+- `bool isActive() const` — true while a window has been analysed and the idle decay has not fully settled; cheap enough to poll per frame.
 - `void resetHistory()` — clears spectra, followers and waveform; keeps settings.
 - `const AudioFeatures& features() const`
 - `const std::vector<float>& displayBars(int count, bool logScale, uint32_t sampleRate)`
@@ -140,5 +141,5 @@ GPU water-droplet simulation (spawn/integrate/spatial hash/contact solve/finaliz
 - `OctreeTopologyCompute` supports up to eight lanes (input buffers, descriptor set, submission slot per lane); worker threads bind to a lane on first use. Runtime virtual refinement is switched by `VULKAN_VIRTUAL_REFINE` (default on).
 - Video decoding falls back per clip (Vulkan Video → VAAPI → software) and reports the negotiated backend in `VideoState::backend`. The runtime switches are documented in the header; see [../docs/videos.md](../docs/videos.md).
 - Droplet collision uses the same `OctreeGpuNode` table as topology, so the collision surface is independent of the render mode; see [../docs/water_droplets.md](../docs/water_droplets.md) and [../docs/gpu_octree_meshing.tex](../docs/gpu_octree_meshing.tex).
-- `AudioAnalyzer` allocates only on FFT-size/reset changes; `analyzeWindow()` and `updateIdle()` are allocation-free.
+- `AudioAnalyzer` allocates only on FFT-size/reset changes; `analyzeWindow()` and `updateIdle()` are allocation-free, and `updateIdle()` is O(1) while `isActive()` is false.
 - Related: [../vulkan/renderer/vegetation/API.md](../vulkan/renderer/vegetation/API.md), [../space/API.md](../space/API.md), [../sdf/types/API.md](../sdf/types/API.md). Folder overview: [README.md](README.md).

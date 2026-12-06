@@ -64,6 +64,9 @@ light into the albedo.
   hollowing out one side of a crown. With more than 16 cards per cluster the
   rank repeats (`card * 16 / cardsPerCluster`); with fewer it still spans 0..15
   so the same LOD thresholds thin every cluster proportionally.
+- `FoliageSettings::cardLod` can drop the highest ranks at build time, so those
+  cards never reach the instance buffer (see "Build-time card LOD" below). The
+  default keeps every card.
 - `buildAll()` repeats the per-spot path into one flat vector; the static
   helpers are re-entrant, so scene loaders can build tree layers on parallel
   workers.
@@ -127,10 +130,7 @@ The nearest and largest cards therefore keep every rank; a cluster in the
 second ring loses the upper half and a far cluster keeps four cards. The LOD
 uses the pre-fade card size (before the cull-range size fade), so the limit
 cannot flicker while the card shrinks at the far edge. Ranks at or above the
-limit take the same degenerate vertex as the cull-distance path. No new user
-setting is needed: the rank and thresholds are derived from the existing card
-size and the projection, and `FoliageSettings::cullDistance` still owns the
-far hand-off to the impostors.
+limit take the same degenerate vertex as the cull-distance path.
 
 At the cork benchmark camera (the audit's forest view), 34,835 of the 161,664
 cards project large enough to keep all ranks; 41,901 survive at the 8-card
@@ -140,6 +140,65 @@ is deliberately conservative: looser pairs such as 0.015/0.005 (56.9% dropped)
 or 0.020/0.006 (61.5%) remove more cards but also thin larger mid-distance
 crowns. The choice only changes fragments, not the uploaded instance buffer,
 the card order or the ranks.
+
+### Build-time card LOD
+
+The vertex LOD above never removes a card from the instance buffer, so the
+near-crown layers stay dense. `FoliageSettings::cardLod`
+(`models/tree/foliage/FoliageCardLod.hpp`) is the complementary CPU-side cap
+added for the iteration-4 crown-overdraw item (T13): it decides which ranks the
+builder emits at all. `sceneforest::build` passes each tree's trunk distance
+from `BuildSettings::preferredCenter` (the loader camera for Lisbon/Madeira, the
+Main map origin for the app-global forest) and reads two diagnostic overrides:
+
+| Knob | Default | Effect |
+|---|---|---|
+| `VULKAN_FOLIAGE_CARD_RANKS` | unset = 16 | Global rank cap, 1..16. 8 keeps half of every cluster's cards, 4 a quarter. |
+| `VULKAN_FOLIAGE_CARD_LOD` | unset = off | `<metres>[:<far ranks>]`. Trunks at or beyond the distance use the far cap; the bare distance implies 4 ranks, e.g. `VULKAN_FOLIAGE_CARD_LOD=250` or `VULKAN_FOLIAGE_CARD_LOD=250:6`. |
+
+The distance is measured from the build view centre, not the live camera: Main
+has no loader camera and uses its map origin, Lisbon/Madeira use their
+`cameraPose().position` at load. A tree that was far at load therefore stays
+capped when the player walks up to it, so a view-independent gate should use the
+global cap, and a distance ring should sit well outside the content the default
+camera keeps. The runtime impostor hand-off (`impostorDistance`) is untouched
+and still owns the far range.
+
+The cap is applied after the card's RNG draws, so the surviving vector is
+exactly the uncapped vector minus whole ranks: same order, same centre, size,
+tint and packed cell. With both knobs unset the policy is off, the builder emits
+all 16 ranks and the card vector, counts and `hashSettings()` are identical to
+the pre-LOD output. The env overlay is deliberately not written into
+`settings.foliage`, so `LayerFoliage::settingsHash` still matches the live
+settings and `MyApp` reuses the reduced worker-built vector instead of
+rebuilding full cards. The Test loader and the editor rebuild do not apply the
+env knob; they use the settings snapshot as before.
+
+Expected effect (analytic, derived from the report's card breakdown; not
+measured): the maximal replay ignores the vertex tiers and rasterises every
+uploaded card, so a global cap of K ranks removes about (16 - K)/16 of the
+count and should scale the maximal layer counts roughly proportionally. On the
+cork map (max 62 / p90 21 / p99 35 over 161,664 cards, 10.47% coverage) K = 8
+predicts near 31 / 10.5 / 17.5 and about 80,832 cards, K = 4 near 15.5 / 5.3 /
+8.8 and about 40,416 cards. Coverage can shrink slightly where a crown
+silhouette loses its last card.
+
+The rendered frame is a different picture because the vertex tiers already
+discard ranks >= 8 and >= 4 with distance: the report's cork breakdown is
+34,835 near cards (all ranks drawn), 41,901 mid-ring survivors and 10,778
+far-ring survivors. A cap of 8 therefore halves only the near ring, which is
+exactly the dense near-crown layer the audit measured; the mid/far draw counts
+are unchanged because those cards were already discarded by the vertex tiers.
+A cap of 4 removes ranks 4..7 as well, so it halves the mid ring on top of the
+near ring. Expect the 512 m-culled rendered count (13,080) to drop by roughly
+the near-ring share, not by the global rank fraction. That near-ring reduction
+is where the p99 win comes from; the maximal CSV stays the gate.
+
+The gate is unchanged: dump with `VULKAN_DUMP_FOLIAGE`, replay
+`docs/renderdoc/tools/overdraw_heatmap.py --maximal` and compare the
+`overdraw_cork.csv` percentiles, card count and cork screenshot against the
+uncapped run. `cullDistance` and the impostor hand-off are untouched; the cap
+only changes how many cards exist to draw.
 
 The fragment shader samples the sRGB colour layer, the tangent-space normal
 layer and the packed params layer, applies the shared weather foliage tint and
@@ -172,7 +231,9 @@ per-scene billboard/leaf-card instances. With the
 default sixteen cards per cluster and the denser foliage clusters, the first
 publish produces about **161,664 card instances** (10,104 clusters × 16) in one
 instanced draw for the shared forest (a scene forest builds the same bottom-up
-card vectors for its own layers).
+card vectors for its own layers). That count assumes the build-time card LOD is
+off; an enabled cap reduces it and the `[foliage] tree cards:` / per-unit
+`cards` fields report the reduced number.
 `FoliageSettings::cullDistance` (default 2500 m) shrinks cards at the edge so
 the cutout disappears without a hard alpha pop; `MyApp` caps it at
 `Settings::impostorDistance` so cards hand over to the billboards at the same
@@ -181,7 +242,13 @@ range as the real SDF tree.
 A debug run with the 48-view atlas measures about **18–20 s** for the nine
 global forest layers: **10–11.5 s** for the impostor bake phase and **5–6.5 s**
 for the stamp phase, running concurrently on their own background build while
-the Main content loads. The bake uses a pitch-row quality tier:
+the Main content loads. Those stamp numbers were taken with the historical
+six-slot default; the builder now starts up to one stamp worker per unit (the
+nine units here, capped by the hardware thread count, so nine on this host) by
+default and logs the measured per-unit wall time, busy time and effective
+concurrency, so the next A/B is attributable. `VULKAN_TREE_STAMP_UNITS` still
+caps the workers; `VULKAN_TREE_STAMP_UNITS=6` restores the historical cap as a
+control. The bake uses a pitch-row quality tier:
 rows 1 (22 degrees) and 3 (90 degrees, top-down) bake at the full 256 px
 colour / 128 px shading resolution, while rows 0 and 2 bake at half resolution
 (128 px) and the existing area

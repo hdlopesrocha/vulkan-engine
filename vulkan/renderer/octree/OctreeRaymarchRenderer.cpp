@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -18,6 +19,62 @@
 namespace {
 constexpr size_t kNodeBytes = sizeof(OctreeRaymarchNode);
 constexpr size_t kPayloadBytes = sizeof(OctreeRaymarchPayload);
+constexpr size_t kRootBytes = sizeof(OctreeRaymarchRoot);
+
+// T8 diff granularity: one page per 64 KiB of node records (~683 records).
+// Changed pages are merged into byte ranges; a changed root slice is a handful
+// of pages, while an index-shifting splice turns most tail pages different and
+// is promoted to the full host upload instead of hundreds of copy regions.
+constexpr VkDeviceSize kStagingPageBytes = 64 * 1024;
+// More scattered ranges than this are cheaper as one full staging gather +
+// one buffer copy than as many vkCmdCopyBuffer regions.
+constexpr size_t kMaxPartialRanges = 256;
+// Changed bytes above this fraction of the node buffer take the full path: the
+// unchanged remainder no longer pays for the extra bookkeeping.
+constexpr double kPartialByteFraction = 0.75;
+
+struct UploadRange {
+    VkDeviceSize offset = 0;
+    VkDeviceSize size = 0;
+};
+
+void pushMergedRange(std::vector<UploadRange>& ranges, VkDeviceSize offset,
+                     VkDeviceSize size) {
+    if (size == 0) return;
+    if (!ranges.empty()) {
+        UploadRange& back = ranges.back();
+        if (back.offset + back.size == offset) {
+            back.size += size;
+            return;
+        }
+    }
+    ranges.push_back({offset, size});
+}
+
+// Append the complement of `changed` inside [0, bytes) (changed is sorted,
+// merged and non-overlapping). Zero-size ranges are never produced.
+void appendComplementRanges(const std::vector<UploadRange>& changed,
+                            VkDeviceSize bytes,
+                            std::vector<UploadRange>& out) {
+    VkDeviceSize cursor = 0;
+    for (const UploadRange& range : changed) {
+        if (range.offset >= bytes) break;
+        const VkDeviceSize end = std::min(bytes, range.offset + range.size);
+        if (range.offset > cursor)
+            out.push_back({cursor, range.offset - cursor});
+        cursor = std::max(cursor, end);
+    }
+    if (cursor < bytes) out.push_back({cursor, bytes - cursor});
+}
+
+// "76.4%" into a caller buffer: logs must not leave std::cout in fixed /
+// setprecision state for every later line.
+void formatPercent(char* out, size_t outSize, size_t value, size_t cap) {
+    const double pct = cap == 0 ? 0.0
+                                : 100.0 * static_cast<double>(value) /
+                                      static_cast<double>(cap);
+    std::snprintf(out, outSize, "%.1f%%", pct);
+}
 } // namespace
 
 void OctreeRaymarchRenderer::init(VulkanApp* app) {
@@ -32,6 +89,24 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         std::cerr << "[OctreeRaymarchRenderer] device storage-buffer range is too small; "
                      "SDF raymarch disabled" << std::endl;
         return;
+    }
+    // T7: make the hard budget observable before the first revision. A device
+    // range below NODE_CAP is the effective cap; every larger table is refused
+    // (and logged) by upload() instead of being silently truncated.
+    std::cout << "[OctreeRaymarchRenderer] node budget NODE_CAP=" << NODE_CAP
+              << " maxNodes=" << maxNodes_
+              << (maxNodes_ < NODE_CAP ? " (device range below NODE_CAP)" : "")
+              << " RM_MAX_ROOTS=" << SHADER_MAX_ROOTS << std::endl;
+    // T8 escape hatch / A/B control: VULKAN_OCTREE_PARTIAL_UPLOAD=0 keeps the
+    // persistent staging arena but always gathers the full node table, so a
+    // partial publish can be pixel-compared with a full one.
+    if (const char* partialEnv = std::getenv("VULKAN_OCTREE_PARTIAL_UPLOAD")) {
+        if (std::strcmp(partialEnv, "0") == 0) {
+            partialUpload_ = false;
+            std::cout << "[OctreeRaymarchRenderer] VULKAN_OCTREE_PARTIAL_UPLOAD=0: "
+                         "full table uploads (partial-upload A/B reference)"
+                      << std::endl;
+        }
     }
     app_ = app;
     revisions_.reserve(4);
@@ -389,6 +464,12 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
         for (auto& revision : revisions_)
             destroyRevisionBuffers(revision);
         revisions_.clear();
+        // T8: the persistent staging arena is owned by this renderer. Release
+        // it after the revisions (which may still reference its bytes only on
+        // the host) and before app_ is cleared.
+        destroyUploadStaging();
+        refusedVersion_ = 0;
+        failedVersion_ = 0;
         // R1 record targets are owned by this renderer (not the resource
         // manager): release them in reverse order of creation, after the
         // revisions and before the device goes away.
@@ -502,22 +583,569 @@ void OctreeRaymarchRenderer::destroyRevisionBuffers(SharedRevision& revision) {
     revision.rootCount = 0;
     revision.users = 0;
     revision.derived = false;
+    revision.derivedSlot = 0;
+    revision.derivedSerial = 0;
+}
+
+bool OctreeRaymarchRenderer::ensureUploadStaging(VkDeviceSize bytes) {
+    if (!app_ || bytes == 0) return false;
+    if (uploadStaging_.buffer.buffer != VK_NULL_HANDLE) {
+        if (uploadStaging_.capacity >= bytes &&
+            uploadStaging_.buffer.mappedData != nullptr)
+            return true;
+        // Growing (or a lost mapping) means the mirror no longer describes
+        // the revision the next publish starts from: drop it and take the
+        // full host path for that publish.
+        destroyUploadStaging();
+    }
+    try {
+        uploadStaging_.buffer = app_->createBuffer(
+            bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            /*zeroInit=*/false);
+    } catch (const std::exception& e) {
+        std::cerr << "[OctreeRaymarchRenderer] staging arena allocation failed ("
+                  << e.what() << "); using the legacy device-local upload path"
+                  << std::endl;
+        destroyUploadStaging();
+        return false;
+    }
+    if (uploadStaging_.buffer.buffer == VK_NULL_HANDLE ||
+        uploadStaging_.buffer.mappedData == nullptr) {
+        std::cerr << "[OctreeRaymarchRenderer] staging arena is not host-mapped; "
+                     "using the legacy device-local upload path"
+                  << std::endl;
+        destroyUploadStaging();
+        return false;
+    }
+    uploadStaging_.capacity = bytes;
+    uploadStaging_.valid = false;
+    return true;
+}
+
+void OctreeRaymarchRenderer::destroyUploadStaging() {
+    if (app_ && uploadStaging_.buffer.buffer != VK_NULL_HANDLE)
+        app_->destroyBuffer(uploadStaging_.buffer);
+    uploadStaging_ = UploadStaging{};
+}
+
+void OctreeRaymarchRenderer::logBudget(uint64_t version, size_t rootCount,
+                                       size_t nodeCount) const {
+    char rootPct[32] = {};
+    char nodePct[32] = {};
+    formatPercent(rootPct, sizeof(rootPct), rootCount, SHADER_MAX_ROOTS);
+    formatPercent(nodePct, sizeof(nodePct), nodeCount, NODE_CAP);
+    std::cout << "[OctreeRaymarchRenderer] budget revision=" << version
+              << " roots=" << rootCount << "/" << SHADER_MAX_ROOTS << " ("
+              << rootPct << ") nodes=" << nodeCount << "/" << NODE_CAP << " ("
+              << nodePct << ")" << std::endl;
+    if (rootCount * 100u >= SHADER_MAX_ROOTS * 80u) {
+        std::cout << "[OctreeRaymarchRenderer] budget WARNING revision="
+                  << version << " roots at " << rootPct
+                  << " (>= 80% of RM_MAX_ROOTS=" << SHADER_MAX_ROOTS
+                  << "); raise RM_MAX_ROOTS or page the root table" << std::endl;
+    }
+    if (nodeCount * 100u >= NODE_CAP * 80u) {
+        std::cout << "[OctreeRaymarchRenderer] budget WARNING revision="
+                  << version << " nodes at " << nodePct
+                  << " (>= 80% of NODE_CAP=" << NODE_CAP
+                  << "); raise NODE_CAP or reduce scene content" << std::endl;
+    }
+}
+
+int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
+    if (!app_ || table.nodes.empty() || table.layerRoots.empty()) return -1;
+    const size_t nodeCount = table.nodes.size();
+    const size_t rootCount = table.layerRoots.size();
+    if (nodeCount > maxNodes_ || rootCount > SHADER_MAX_ROOTS) return -1;
+    const VkDeviceSize nodeBytes =
+        static_cast<VkDeviceSize>(nodeCount * kNodeBytes);
+    const VkDeviceSize rootBytes =
+        static_cast<VkDeviceSize>(rootCount * kRootBytes);
+    const VkDeviceSize stagingBytes = nodeBytes + rootBytes;
+    const auto uploadStart = std::chrono::steady_clock::now();
+
+    // T8 step 1: find the revision the persistent staging mirror was built
+    // from. It is only usable as a copy source while a slot still owns it
+    // (users > 0, so acquireRevision() cannot have destroyed its buffers) and
+    // once its one-time derive has been confirmed by a fence-waited upload for
+    // the slot that recorded it (slotUploadSerial_ advanced past
+    // derivedSerial). The copied records are re-derived in the new revision,
+    // so the guard protects the buffer read, not derived values.
+    const bool stagingUsable = ensureUploadStaging(stagingBytes);
+    int baseIndex = -1;
+    if (stagingUsable && partialUpload_ && uploadStaging_.valid &&
+        uploadStaging_.version != 0) {
+        for (size_t i = 0; i < revisions_.size(); ++i) {
+            const SharedRevision& candidate = revisions_[i];
+            if (candidate.version != uploadStaging_.version ||
+                candidate.node.buffer == VK_NULL_HANDLE || candidate.users == 0 ||
+                candidate.nodeCount != uploadStaging_.nodeCount ||
+                candidate.rootCount != uploadStaging_.rootCount)
+                continue;
+            if (candidate.derived &&
+                slotUploadSerial_[candidate.derivedSlot] <=
+                    candidate.derivedSerial)
+                continue;
+            baseIndex = static_cast<int>(i);
+            break;
+        }
+    }
+
+    // T8 step 2: changed-page scan. The mirror holds the base revision's host
+    // node bytes; pages that match are device-copied, everything else is
+    // gathered on the host from the CPU table. A layout/padding mismatch or a
+    // missing base simply marks the whole buffer changed (full upload).
+    std::vector<UploadRange> changed;
+    bool partial = false;
+    const auto scanStart = std::chrono::steady_clock::now();
+    if (baseIndex >= 0) {
+        const auto* source =
+            reinterpret_cast<const unsigned char*>(table.nodes.data());
+        const auto* mirrored =
+            static_cast<const unsigned char*>(uploadStaging_.buffer.mappedData);
+        const VkDeviceSize mirroredBytes = uploadStaging_.nodeBytes;
+        VkDeviceSize changedBytes = 0;
+        bool scanAborted = false;
+        for (VkDeviceSize offset = 0; offset < nodeBytes;
+             offset += kStagingPageBytes) {
+            const VkDeviceSize size =
+                std::min(kStagingPageBytes, nodeBytes - offset);
+            const bool same = offset + size <= mirroredBytes &&
+                              std::memcmp(source + offset, mirrored + offset,
+                                          static_cast<size_t>(size)) == 0;
+            if (!same) {
+                pushMergedRange(changed, offset, size);
+                changedBytes += size;
+            }
+            // Stop scanning once the changed set is cheaper as one full gather;
+            // the remaining pages are then covered by the full range below.
+            if (changed.size() > kMaxPartialRanges ||
+                static_cast<double>(changedBytes) >
+                    static_cast<double>(nodeBytes) * kPartialByteFraction) {
+                scanAborted = true;
+                break;
+            }
+        }
+        if (scanAborted) {
+            changed.clear();
+            changed.push_back({0, nodeBytes});
+        } else {
+            partial = true;
+        }
+    }
+    if (baseIndex < 0) {
+        changed.clear();
+        changed.push_back({0, nodeBytes});
+    }
+    const double scanMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - scanStart).count();
+
+    // The root entries are tiny and always uploaded from the host. A revision
+    // whose node bytes and root bytes both match the previous one needs no
+    // transfer at all: the existing revision is re-keyed to the new version
+    // (the shaders read the same bytes, so the rendered result is identical).
+    const bool sameRoots =
+        baseIndex >= 0 && uploadStaging_.nodeBytes == nodeBytes &&
+        uploadStaging_.rootCount == static_cast<uint32_t>(rootCount) &&
+        std::memcmp(
+            static_cast<const unsigned char*>(uploadStaging_.buffer.mappedData) +
+                nodeBytes,
+            table.layerRoots.data(), static_cast<size_t>(rootBytes)) == 0;
+    if (baseIndex >= 0 && changed.empty() && sameRoots) {
+        SharedRevision& adopted = revisions_[baseIndex];
+        const uint64_t baseVersion = adopted.version;
+        adopted.version = table.version;
+        uploadStaging_.version = table.version;
+        uploadStaging_.valid = table.version != 0;
+        const double uploadMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - uploadStart).count();
+        std::cout << "[OctreeRaymarchRenderer] revision " << table.version
+                  << " shared: " << nodeCount << " nodes, " << rootCount
+                  << " roots, " << revisions_.size() << " pool entries, "
+                  << "upload=adopt " << uploadMs << " ms (bytes match revision "
+                  << baseVersion << ", no transfer)" << std::endl;
+        // The adopted revision already has the new version; report the budget
+        // from the same path as a fresh publish.
+        logBudget(table.version, rootCount, nodeCount);
+        return baseIndex;
+    }
+
+    // Complement ranges that stay in the base revision's device buffer. Every
+    // page beyond the mirrored bytes was marked changed above, so the
+    // complement cannot leave the base buffer; the clip is a defensive gate
+    // that promotes a violated invariant to the full host path.
+    std::vector<UploadRange> copyFromBase;
+    if (partial) {
+        const VkDeviceSize baseBytes =
+            static_cast<VkDeviceSize>(revisions_[baseIndex].nodeCount) *
+            kNodeBytes;
+        appendComplementRanges(changed, std::min(nodeBytes, baseBytes),
+                               copyFromBase);
+        VkDeviceSize covered = 0;
+        for (const UploadRange& range : copyFromBase) covered += range.size;
+        for (const UploadRange& range : changed) covered += range.size;
+        if (covered != nodeBytes) {
+            partial = false;
+            copyFromBase.clear();
+            changed.clear();
+            changed.push_back({0, nodeBytes});
+        }
+    }
+    VkDeviceSize nodeGatheredBytes = 0;
+    for (const UploadRange& range : changed) nodeGatheredBytes += range.size;
+    const VkDeviceSize copyBytes =
+        partial ? nodeBytes - nodeGatheredBytes : 0;
+
+    // T8 step 3: write only the changed node ranges (plus every root entry)
+    // into the persistent staging arena. The arena is HOST_COHERENT, so the
+    // submit below sees these writes.
+    bool hostStaged = false;
+    if (stagingUsable) {
+        auto* staged =
+            static_cast<unsigned char*>(uploadStaging_.buffer.mappedData);
+        if (partial) {
+            const auto* source =
+                reinterpret_cast<const unsigned char*>(table.nodes.data());
+            for (const UploadRange& range : changed) {
+                std::memcpy(staged + range.offset, source + range.offset,
+                            static_cast<size_t>(range.size));
+            }
+        } else {
+            std::memcpy(staged, table.nodes.data(),
+                        static_cast<size_t>(nodeBytes));
+        }
+        std::memcpy(staged + nodeBytes, table.layerRoots.data(),
+                    static_cast<size_t>(rootBytes));
+        hostStaged = true;
+    }
+
+    // T8 step 4: create the immutable revision buffers. Node buffers carry
+    // TRANSFER_SRC so the *next* revision can device-copy unchanged ranges;
+    // zeroInit=false skips a full vkCmdFillBuffer because every byte is
+    // covered by the copies below. The legacy fallback (no host arena) goes
+    // through the engine's createDeviceLocalBuffer() exactly as before; it
+    // cannot support partial uploads and has no host mirror.
+    const size_t payloadNodes =
+        (derivePipeline_ != VK_NULL_HANDLE && deriveLayout_ != VK_NULL_HANDLE)
+            ? nodeCount : 1;
+    SharedRevision fresh;
+    try {
+        fresh.payload = app_->createBuffer(
+            static_cast<VkDeviceSize>(payloadNodes * kPayloadBytes),
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, /*zeroInit=*/false);
+        if (hostStaged) {
+            fresh.node = app_->createBuffer(
+                nodeBytes,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                    VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, /*zeroInit=*/false);
+            fresh.root = app_->createBuffer(
+                rootBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, /*zeroInit=*/false);
+        } else {
+            fresh.node = app_->createDeviceLocalBuffer(
+                table.nodes.data(), nodeBytes,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+            fresh.root = app_->createDeviceLocalBuffer(
+                table.layerRoots.data(), rootBytes,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "[OctreeRaymarchRenderer] failed to create revision buffers ("
+                  << e.what() << "); keeping the previous revision" << std::endl;
+        // The staging mirror was already overwritten with this revision's
+        // bytes; it no longer describes the base the next diff would compare
+        // against. Drop it so the next publish takes the full host path.
+        if (hostStaged) uploadStaging_.valid = false;
+        if (app_) {
+            if (fresh.node.buffer != VK_NULL_HANDLE) app_->destroyBuffer(fresh.node);
+            if (fresh.root.buffer != VK_NULL_HANDLE) app_->destroyBuffer(fresh.root);
+            if (fresh.payload.buffer != VK_NULL_HANDLE)
+                app_->destroyBuffer(fresh.payload);
+        }
+        return -1;
+    }
+
+    double submitMs = 0.0;
+    if (hostStaged) {
+        // T8 step 5: one transfer submission carries the device copies of the
+        // unchanged ranges, the staging copies of the changed ranges/roots and
+        // the HOST -> TRANSFER availability barrier. The trailing
+        // TRANSFER_WRITE -> SHADER_READ barrier publishes both new buffers to
+        // the fragment march and the derive compute pass.
+        const auto submitStart = std::chrono::steady_clock::now();
+        try {
+            app_->runSingleTimeCommandsOnTransfer([&](VkCommandBuffer cmd) {
+                VkMemoryBarrier2 hostToTransfer{};
+                hostToTransfer.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+                hostToTransfer.srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+                hostToTransfer.srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT;
+                hostToTransfer.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+                hostToTransfer.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+                VkDependencyInfo hostDep{};
+                hostDep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+                hostDep.memoryBarrierCount = 1;
+                hostDep.pMemoryBarriers = &hostToTransfer;
+                vkCmdPipelineBarrier2(cmd, &hostDep);
+
+                if (partial) {
+                    const VkBuffer baseBuffer =
+                        revisions_[baseIndex].node.buffer;
+                    if (!copyFromBase.empty()) {
+                        // Why: the unchanged byte ranges were last written by
+                        // the base revision's transfer upload and, for the
+                        // derived record fields, by OctreeDerive.comp. This
+                        // barrier makes that revision's writes available to
+                        // the transfer-stage read below. The copied derived
+                        // bytes are re-derived in the new revision; the guard
+                        // in publishRevision() already ensures the dispatch
+                        // has completed on every frame slot that recorded it.
+                        VkBufferMemoryBarrier2 baseBarrier{};
+                        baseBarrier.sType =
+                            VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
+                        baseBarrier.srcStageMask =
+                            VK_PIPELINE_STAGE_2_TRANSFER_BIT |
+                            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+                        baseBarrier.srcAccessMask =
+                            VK_ACCESS_2_TRANSFER_WRITE_BIT |
+                            VK_ACCESS_2_SHADER_WRITE_BIT |
+                            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+                        baseBarrier.dstStageMask =
+                            VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+                        baseBarrier.dstAccessMask =
+                            VK_ACCESS_2_TRANSFER_READ_BIT;
+                        baseBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                        baseBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                        baseBarrier.buffer = baseBuffer;
+                        baseBarrier.offset = 0;
+                        baseBarrier.size = VK_WHOLE_SIZE;
+                        VkDependencyInfo baseDep{};
+                        baseDep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+                        baseDep.bufferMemoryBarrierCount = 1;
+                        baseDep.pBufferMemoryBarriers = &baseBarrier;
+                        vkCmdPipelineBarrier2(cmd, &baseDep);
+                    }
+                    for (const UploadRange& range : copyFromBase) {
+                        VkBufferCopy copy{};
+                        copy.srcOffset = range.offset;
+                        copy.dstOffset = range.offset;
+                        copy.size = range.size;
+                        vkCmdCopyBuffer(cmd, baseBuffer, fresh.node.buffer, 1,
+                                        &copy);
+                    }
+                    for (const UploadRange& range : changed) {
+                        VkBufferCopy copy{};
+                        copy.srcOffset = range.offset;
+                        copy.dstOffset = range.offset;
+                        copy.size = range.size;
+                        vkCmdCopyBuffer(cmd, uploadStaging_.buffer.buffer,
+                                        fresh.node.buffer, 1, &copy);
+                    }
+                } else {
+                    VkBufferCopy copy{};
+                    copy.srcOffset = 0;
+                    copy.dstOffset = 0;
+                    copy.size = nodeBytes;
+                    vkCmdCopyBuffer(cmd, uploadStaging_.buffer.buffer,
+                                    fresh.node.buffer, 1, &copy);
+                }
+                VkBufferCopy rootCopy{};
+                rootCopy.srcOffset = nodeBytes;
+                rootCopy.dstOffset = 0;
+                rootCopy.size = rootBytes;
+                vkCmdCopyBuffer(cmd, uploadStaging_.buffer.buffer,
+                                fresh.root.buffer, 1, &rootCopy);
+
+                // Why: the node buffer is read by OctreeDerive.comp (compute)
+                // and by the fragment march; the root buffer only by the
+                // march. Both writes happened on the transfer stage, so the
+                // barrier moves them to SHADER_READ for those two stages.
+                VkBufferMemoryBarrier2 barriers[2]{};
+                for (uint32_t i = 0; i < 2; ++i) {
+                    barriers[i].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
+                    barriers[i].srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+                    barriers[i].srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+                    barriers[i].dstStageMask =
+                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+                    barriers[i].dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT |
+                                                VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+                    barriers[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    barriers[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    barriers[i].offset = 0;
+                    barriers[i].size = VK_WHOLE_SIZE;
+                }
+                barriers[0].buffer = fresh.node.buffer;
+                barriers[1].buffer = fresh.root.buffer;
+                VkDependencyInfo writeDep{};
+                writeDep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+                writeDep.bufferMemoryBarrierCount = 2;
+                writeDep.pBufferMemoryBarriers = barriers;
+                vkCmdPipelineBarrier2(cmd, &writeDep);
+            });
+        } catch (const std::exception& e) {
+            std::cerr << "[OctreeRaymarchRenderer] revision transfer failed ("
+                      << e.what() << "); keeping the previous revision" << std::endl;
+            // The staging mirror no longer matches the base revision after the
+            // partial write above; force the next publish through the full path.
+            uploadStaging_.valid = false;
+            if (app_) {
+                if (fresh.node.buffer != VK_NULL_HANDLE)
+                    app_->destroyBuffer(fresh.node);
+                if (fresh.root.buffer != VK_NULL_HANDLE)
+                    app_->destroyBuffer(fresh.root);
+                if (fresh.payload.buffer != VK_NULL_HANDLE)
+                    app_->destroyBuffer(fresh.payload);
+            }
+            return -1;
+        }
+        submitMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - submitStart).count();
+    }
+
+    int revision = -1;
+    try {
+        revision = acquireRevision();
+    } catch (const std::exception& e) {
+        // No revision slot left to publish into: keep the previous revision and
+        // drop the mirror (it already holds this revision's bytes).
+        std::cerr << "[OctreeRaymarchRenderer] failed to allocate a revision "
+                     "slot ("
+                  << e.what() << "); keeping the previous revision" << std::endl;
+        if (hostStaged) uploadStaging_.valid = false;
+        if (app_) {
+            if (fresh.node.buffer != VK_NULL_HANDLE) app_->destroyBuffer(fresh.node);
+            if (fresh.root.buffer != VK_NULL_HANDLE) app_->destroyBuffer(fresh.root);
+            if (fresh.payload.buffer != VK_NULL_HANDLE)
+                app_->destroyBuffer(fresh.payload);
+        }
+        return -1;
+    }
+    SharedRevision& rev = revisions_[static_cast<size_t>(revision)];
+    rev.node = fresh.node;
+    rev.root = fresh.root;
+    rev.payload = fresh.payload;
+    rev.version = table.version;
+    rev.nodeCount = static_cast<uint32_t>(nodeCount);
+    rev.rootCount = static_cast<uint32_t>(rootCount);
+    rev.users = 0;
+    rev.derived = false;
+    rev.derivedSlot = 0;
+    rev.derivedSerial = 0;
+
+    if (hostStaged) {
+        uploadStaging_.nodeBytes = nodeBytes;
+        uploadStaging_.nodeCount = static_cast<uint32_t>(nodeCount);
+        uploadStaging_.rootCount = static_cast<uint32_t>(rootCount);
+        uploadStaging_.version = table.version;
+        uploadStaging_.valid = table.version != 0;
+    } else {
+        // The legacy path has no host mirror; the next publish is a full one.
+        uploadStaging_.valid = false;
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+    const double uploadMs =
+        std::chrono::duration<double, std::milli>(now - uploadStart).count();
+    const double gatherMB =
+        static_cast<double>(nodeGatheredBytes) / (1024.0 * 1024.0);
+    const double copyMB = static_cast<double>(copyBytes) / (1024.0 * 1024.0);
+    const double rootKB = static_cast<double>(rootBytes) / 1024.0;
+    std::cout << "[OctreeRaymarchRenderer] revision " << rev.version
+              << " shared: " << rev.nodeCount << " nodes, " << rev.rootCount
+              << " roots, " << revisions_.size() << " pool entries, ";
+    if (!hostStaged) {
+        std::cout << "upload=full-legacy " << uploadMs
+                  << " ms (engine staging path; no host mirror)";
+    } else if (partial) {
+        std::cout << "upload=partial " << uploadMs << " ms (scan " << scanMs
+                  << " ms, submit " << submitMs << " ms, node gather "
+                  << gatherMB << " MB in " << changed.size()
+                  << " range(s), root " << rootKB << " KB, copy " << copyMB
+                  << " MB from revision " << revisions_[baseIndex].version << ")";
+    } else {
+        std::cout << "upload=full " << uploadMs << " ms (scan " << scanMs
+                  << " ms, submit " << submitMs << " ms, node gather " << gatherMB
+                  << " MB, root " << rootKB << " KB, copy " << copyMB << " MB)";
+    }
+    std::cout << std::endl;
+
+    // T7 budget observability: one line per published revision, warnings for a
+    // metric at >= 80%. Root headroom is the hard cliff (Lisbon is 16/16).
+    logBudget(table.version, rootCount, nodeCount);
+    return revision;
 }
 
 void OctreeRaymarchRenderer::upload(uint32_t frameIndex, const OctreeRaymarchTable& table) {
     if (!app_) return;
     const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
+    ++uploadSerial_;
+    slotUploadSerial_[fi] = uploadSerial_;
+
     if (table.nodes.empty() || table.layerRoots.empty()) {
+        refusedVersion_ = 0;
+        failedVersion_ = 0;
         releaseSlotRevision(fi);
+        // A cleared table ends the revision lineage: free the persistent host
+        // mirror (the largest single host allocation this renderer owns).
+        destroyUploadStaging();
         return;
     }
+
+    // T7 hard budget gate. The shader's RM_MAX_ROOTS is a compile-time array
+    // bound: publishing more roots would silently drop the tail. The builder's
+    // node cap is equally hard. This is a refusal, not an aborting assert: the
+    // app is live and must keep the last valid revision, so the failure is the
+    // logged REFUSED line. Refuse the revision (log once), keep whatever the
+    // slot already displays, and let the caller fix the budget.
+    const size_t tableNodes = table.nodes.size();
+    const size_t tableRoots = table.layerRoots.size();
+    if (tableRoots > SHADER_MAX_ROOTS || tableNodes > NODE_CAP ||
+        tableNodes > maxNodes_) {
+        if (refusedVersion_ != table.version) {
+            refusedVersion_ = table.version;
+            std::cerr << "[OctreeRaymarchRenderer] REFUSED revision "
+                      << table.version << ": ";
+            if (tableRoots > SHADER_MAX_ROOTS) {
+                std::cerr << "roots=" << tableRoots << " > RM_MAX_ROOTS="
+                          << SHADER_MAX_ROOTS
+                          << " (hard shader limit; raise RM_MAX_ROOTS and "
+                             "rebuild the shaders, or page the root table) ";
+            }
+            if (tableNodes > NODE_CAP) {
+                std::cerr << "nodes=" << tableNodes << " > NODE_CAP=" << NODE_CAP
+                          << " (raise NODE_CAP or reduce scene content) ";
+            } else if (tableNodes > maxNodes_) {
+                std::cerr << "nodes=" << tableNodes << " > device maxNodes="
+                          << maxNodes_
+                          << " (storage-buffer descriptor range) ";
+            }
+            std::cerr << "table not published; keeping the slot's previous "
+                         "revision"
+                      << std::endl;
+        }
+        return;
+    }
+    refusedVersion_ = 0;
+
+    // A failed publish is logged once by publishRevision(); do not retry the
+    // same revision every frame (each retry would allocate the whole revision
+    // again). A new revision or a table clear re-arms publishing.
+    if (failedVersion_ == table.version) return;
+    failedVersion_ = 0;
 
     const int current = slotRevision_[fi];
     if (current >= 0 && revisions_[current].version == table.version) return;
 
     // Reuse an immutable revision another slot already displays; otherwise
-    // publish a new one. The current slot's old revision is released before
-    // allocating, so a new revision never peaks above the three-slot budget.
+    // publish a new one. The publish may read the revision that owns the
+    // staging mirror as its T8 copy base, so that revision is released by
+    // bindSlotRevision() only after the new one exists (transient peak: base +
+    // new node buffers).
     int revision = -1;
     for (size_t i = 0; i < revisions_.size(); ++i) {
         if (revisions_[i].version == table.version &&
@@ -528,50 +1156,16 @@ void OctreeRaymarchRenderer::upload(uint32_t frameIndex, const OctreeRaymarchTab
     }
 
     if (revision < 0) {
-        releaseSlotRevision(fi);
-        revision = acquireRevision();
-        SharedRevision& rev = revisions_[revision];
-        const size_t nodeCount = std::min(table.nodes.size(), maxNodes_);
-        const size_t rootCount = std::min(table.layerRoots.size(), ROOT_CAP);
-        // Node/root are device-local and uploaded through the engine's staging
-        // path. They are immutable after upload; only the QEF payload is
-        // rewritten by OctreeDerive.comp. createDeviceLocalBuffer submits the
-        // copy and the transfer->shader barrier on the graphics queue, so the
-        // marshal wait below is the only synchronous part of a revision.
-        const auto uploadStart = std::chrono::steady_clock::now();
-        rev.node = app_->createDeviceLocalBuffer(
-            table.nodes.data(),
-            static_cast<VkDeviceSize>(nodeCount * kNodeBytes),
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-        rev.root = app_->createDeviceLocalBuffer(
-            table.layerRoots.data(),
-            static_cast<VkDeviceSize>(rootCount * sizeof(OctreeRaymarchRoot)),
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-        const size_t payloadNodes =
-            (derivePipeline_ != VK_NULL_HANDLE && deriveLayout_ != VK_NULL_HANDLE)
-                ? nodeCount : 1;
-        rev.payload = app_->createBuffer(
-            static_cast<VkDeviceSize>(payloadNodes * kPayloadBytes),
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false);
-        if (rev.node.buffer == VK_NULL_HANDLE || rev.root.buffer == VK_NULL_HANDLE ||
-            rev.payload.buffer == VK_NULL_HANDLE) {
-            std::cerr << "[OctreeRaymarchRenderer] failed to create revision buffers"
-                      << std::endl;
-            destroyRevisionBuffers(rev);
+        // Publish before touching this slot's binding: when the buffers or the
+        // transfer cannot be created, the slot keeps its previous revision
+        // instead of falling back to an empty march. The old revision stays
+        // alive during the publish so it can serve as the T8 copy base; it is
+        // released by bindSlotRevision() once the new one exists.
+        revision = publishRevision(table);
+        if (revision < 0) {
+            failedVersion_ = table.version;
             return;
         }
-        rev.version = table.version;
-        rev.nodeCount = static_cast<uint32_t>(nodeCount);
-        rev.rootCount = static_cast<uint32_t>(rootCount);
-        rev.users = 0;
-        rev.derived = false;
-        const double uploadMs = std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - uploadStart).count();
-        std::cout << "[OctreeRaymarchRenderer] revision " << rev.version
-                  << " shared: " << rev.nodeCount << " nodes, " << rev.rootCount
-                  << " roots, " << revisions_.size() << " pool entries, "
-                  << "device-local upload " << uploadMs << " ms" << std::endl;
     }
 
     if (!bindSlotRevision(fi, revision) &&
@@ -624,6 +1218,10 @@ void OctreeRaymarchRenderer::recordDerive(VkCommandBuffer cmd, uint32_t frameInd
                            sizeof(derivePush), &derivePush);
         vkCmdDispatch(cmd, (rev.nodeCount + 63u) / 64u, 1u, 1u);
         rev.derived = true;
+        // T8 copy-source liveness: the next upload() for this frame slot runs
+        // after that slot's fence wait, which proves this dispatch completed.
+        rev.derivedSlot = fi;
+        rev.derivedSerial = uploadSerial_;
     }
 
     // Publish the derived payload (meta.x / hsv1.z / meta.w) to the fragment

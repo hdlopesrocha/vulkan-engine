@@ -13,10 +13,11 @@ Vulkan-free and can be tested on the build thread.
 |---|---|
 | `FoliageLeafType.hpp` | Atlas cell enum, names and grid constants (4x2 cells of 512 px; cells 0-5 populated). |
 | `FoliageTreeFamily.hpp` | Cork oak / eucalyptus / pine family enum, family-to-cell mapping and default family tint. |
-| `FoliageSettings.hpp` | Shared builder + renderer settings: density, size/jitter, cards per cluster, leaf override, wind, cull distance, tint. |
+| `FoliageCardLod.hpp` | Optional per-tree card-rank caps (`nearRanks`, `farRanks`, `distance`) used by the build-time card LOD. Default keeps every card. |
+| `FoliageSettings.hpp` | Shared builder + renderer settings: density, size/jitter, cards per cluster, card LOD, leaf override, wind, cull distance, tint. |
 | `FoliageInstance.hpp` | 80-byte world-space leaf-card POD (center, size, axes, stiffness, phase, tint, packed atlas cell + card rank). |
 | `FoliageTreeInstance.hpp` | One generated tree placed in the world (handler, transform, family, seed, tint). |
-| `FoliageSystem.hpp`, `.cpp` | Deterministic card scatter around clusters, orientation, height-based stiffness and the multi-spot `buildAll()` path. |
+| `FoliageSystem.hpp`, `.cpp` | Deterministic card scatter around clusters, orientation, height-based stiffness, the optional rank cap and the multi-spot `buildAll()` path. |
 
 ## Atlas cells
 
@@ -51,6 +52,13 @@ their mip chains cannot bleed into a neighbouring spray.
   is the scatter order, so the vertex-shader LOD thins a distant cluster evenly.
   Use the `packCardCellAndRank()` / `cardCellFromPacked()` /
   `cardRankFromPacked()` helpers instead of reading the field.
+- `FoliageSettings::cardLod` is an optional build-time cap on those ranks. When
+  `rankLimit(distance)` is below 16, `appendTree()` consumes the card's RNG
+  draws but skips emitting cards at or above the limit, so the surviving vector
+  is exactly the uncapped vector minus whole ranks (same order, same data). The
+  default (`nearRanks = farRanks = 16`, `distance = 0`) emits every card. The
+  cap is independent of the vertex shader's projected-size LOD: the shader can
+  still thin what the builder kept, but it can never bring back a dropped rank.
 - Family selects a base/variant atlas pair. `leafTypeOverride >= 0` pins one
   exact cell, both in `FoliageSettings` and per tree.
 - Cards take their albedo from the atlas. `cluster.tint` only modulates card
@@ -59,6 +67,17 @@ their mip chains cannot bleed into a neighbouring spray.
 - Card stiffness falls from 1 near the trunk toward ~0.1 at the crown. The
   shader turns that into height-based sway; the SDF branch geometry itself stays
   static until a future branch-mesh renderer implements deformation.
+
+## Card LOD tiers
+
+`FoliageCardLod` (in `FoliageSettings::cardLod`) selects a rank limit per tree:
+`nearRanks` within `distance` metres of the build view and `farRanks` beyond
+it. The scene forest builder passes the per-tree trunk distance;
+`buildAll()` and the render-thread rebuild pass 0, so they use the near tier.
+The knobs (`VULKAN_FOLIAGE_CARD_RANKS`, `VULKAN_FOLIAGE_CARD_LOD`) are
+documented in [`docs/foliage.md`](../../../docs/foliage.md#build-time-card-lod).
+No GPU or renderer change is involved: a capped build simply uploads fewer
+`FoliageInstance` records.
 
 ## Integration path
 

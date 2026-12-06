@@ -79,7 +79,8 @@ std::vector<FoliageInstance> FoliageSystem::buildTree(
         const FoliageSettings& settings,
         std::uint32_t seed,
         int leafTypeOverride,
-        const glm::vec3& tint) {
+        const glm::vec3& tint,
+        float viewDistance) {
     std::vector<FoliageInstance> out;
     const std::size_t clusters = tree.generator.foliage.size();
     if (clusters > 0 && settings.cardsPerCluster > 0) {
@@ -87,7 +88,8 @@ std::vector<FoliageInstance> FoliageSystem::buildTree(
             static_cast<std::size_t>(glm::clamp(settings.cardsPerCluster, 1, 32));
         out.reserve(clusters * perCluster);
     }
-    appendTree(out, tree, model, family, settings, seed, leafTypeOverride, tint);
+    appendTree(out, tree, model, family, settings, seed, leafTypeOverride, tint,
+               viewDistance);
     return out;
 }
 
@@ -98,7 +100,8 @@ void FoliageSystem::appendTree(std::vector<FoliageInstance>& out,
                                const FoliageSettings& settings,
                                std::uint32_t seed,
                                int leafTypeOverride,
-                               const glm::vec3& tint) {
+                               const glm::vec3& tint,
+                               float viewDistance) {
     const std::vector<tree::FoliageCluster>& clusters = tree.generator.foliage;
     if (clusters.empty() || !tree.params.foliage.enabled ||
         !settings.enabled || settings.cardsPerCluster <= 0) {
@@ -109,6 +112,11 @@ void FoliageSystem::appendTree(std::vector<FoliageInstance>& out,
     if (density <= 0.0f) return;
 
     const int cardsPerCluster = glm::clamp(settings.cardsPerCluster, 1, 32);
+    // Cards with rank >= this limit are still scattered (their RNG draws are
+    // consumed) but not emitted, so the cards that survive are exactly the
+    // cards the uncapped build would have emitted in the same order. The
+    // default limit is kCardRankCount and keeps every card.
+    const int rankLimit = settings.cardLod.rankLimit(viewDistance);
     const float sizeScale = glm::clamp(settings.size, 0.02f, 8.0f);
     const float sizeJitter = glm::clamp(settings.sizeJitter, 0.0f, 0.95f);
 
@@ -245,6 +253,10 @@ void FoliageSystem::appendTree(std::vector<FoliageInstance>& out,
             instance.fade = 1.0f;
             instance.tint = globalTint * shade;
             instance.atlasCell = packCardCellAndRank(leafCell, cardRank);
+            // The cap is applied after every RNG draw for the card, so the
+            // retained cards keep the same centres, sizes, tints and ranks as
+            // the uncapped build; only whole ranks disappear.
+            if (cardRank >= rankLimit) continue;
             out.push_back(instance);
         }
     }

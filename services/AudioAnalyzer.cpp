@@ -92,6 +92,8 @@ void AudioAnalyzer::resetHistory() {
     waveformPos_ = 0;
     waveformFill_ = 0;
     slowEnergy_ = 0.0f;
+    spectralPeak_ = 0.0f;
+    active_ = false;
     features_ = AudioFeatures{};
 }
 
@@ -148,15 +150,23 @@ void AudioAnalyzer::analyzeWindow(const float* mono, uint32_t sampleRate) {
     const int bins = n / 2 + 1;
     constexpr float kAttack = 0.65f;                    // fast attack ...
     const float release = (1.0f - spectrumSmoothing_) * 0.5f + 0.02f; // ... slow release
+    float peakMag = 0.0f;
     for (int k = 0; k < bins; ++k) {
         const size_t uk = static_cast<size_t>(k);
         float mag = std::sqrt(re_[uk] * re_[uk] + im_[uk] * im_[uk]) * invN;
         if (k > 0 && k < n / 2) mag *= 2.0f;
+        if (mag > peakMag) peakMag = mag;
         float& s = smoothedMag_[uk];
         s += (mag - s) * (mag >= s ? kAttack : release);
     }
 
     updateFeaturesFromSpectrum(sampleRate, clamp01(peak));
+
+    // An analysed window means there is something to decay again (T12). The
+    // tracked peak is a decay-only envelope: it is never lowered by a quieter
+    // window, so it stays an upper bound for every smoothed magnitude.
+    spectralPeak_ = std::max(spectralPeak_, peakMag);
+    active_ = true;
 
     // Waveform history: append the raw (unwindowed) window.
     for (int i = 0; i < n; ++i) {
@@ -225,6 +235,13 @@ void AudioAnalyzer::updateFeaturesFromSpectrum(uint32_t sampleRate, float peak) 
 
 void AudioAnalyzer::updateIdle(float dt) {
     if (dt <= 0.0f) return;
+    // T12 (iteration 4): callers tick this every frame even when nothing
+    // plays. Once a previous decay has settled there is nothing left to
+    // decay, so return after one branch instead of wiping the O(N) spectrum
+    // every frame (callgrind: 0.56% self on the idle Test path). The next
+    // analyzeWindow() re-activates the analyser.
+    if (!active_) return;
+
     // Time-based decay so paused/stopped audio settles to silence instead of
     // freezing the last spectrum on screen.
     const float k = std::exp(-dt * 6.0f);
@@ -236,8 +253,30 @@ void AudioAnalyzer::updateIdle(float dt) {
     features_.highEnergy *= k;
     features_.beatIntensity *= std::exp(-dt * 4.0f);
     slowEnergy_ *= k;
+    spectralPeak_ *= k;
     if (features_.amplitude < 0.003f) features_.amplitude = 0.0f;
     if (features_.beatIntensity < 0.003f) features_.beatIntensity = 0.0f;
+
+    // Settle once every decayed quantity is inaudibly small: snap the
+    // asymptotic tails to exactly zero and go inactive, so later idle frames
+    // take the early-out above. `features_.valid` is left alone — it records
+    // "a window ran at least once", not "a source is playing".
+    constexpr float kSettled = 1e-4f;
+    if (features_.amplitude < kSettled && features_.instantAmplitude < kSettled &&
+        features_.bassEnergy < kSettled && features_.midEnergy < kSettled &&
+        features_.highEnergy < kSettled && features_.beatIntensity < kSettled &&
+        spectralPeak_ < kSettled) {
+        std::fill(smoothedMag_.begin(), smoothedMag_.end(), 0.0f);
+        features_.amplitude = 0.0f;
+        features_.instantAmplitude = 0.0f;
+        features_.bassEnergy = 0.0f;
+        features_.midEnergy = 0.0f;
+        features_.highEnergy = 0.0f;
+        features_.beatIntensity = 0.0f;
+        slowEnergy_ = 0.0f;
+        spectralPeak_ = 0.0f;
+        active_ = false;
+    }
 }
 
 const std::vector<float>& AudioAnalyzer::displayBars(int count, bool logScale, uint32_t sampleRate) {

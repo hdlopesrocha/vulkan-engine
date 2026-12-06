@@ -14,7 +14,7 @@ RenderDoc-assisted performance investigations. `renderdoc_analysis.tex` is the p
 | `scene_forest_performance.pdf` | Locally built PDF of the scene-forest report (ignored build artifact). |
 | `performance_iteration4.tex` | Current RenderDoc + callgrind audit: steady GPU/CPU budgets, trace step-budget A/B, water shadow/reflection isolation, load/forest cost, callgrind function profile, capture inventory (Main frame 6283, Test frame 3558), maximal leaf-card overdraw and primary march-iteration maps for the Main cork view, issue register, prompts and phased plan. |
 | `performance_iteration4.pdf` | Locally built PDF of the iteration-4 report (ignored build artifact). |
-| `iteration4_plan.md` | Actionable iteration-4 companion: measured snapshot, T1--T9 register, copy-paste prompts, execution order and verification checklist. |
+| `iteration4_plan.md` | Actionable iteration-4 companion: measured snapshot, T1--T13 register, copy-paste prompts, execution order, verification checklist, and the T9/T10 tooling status and `MyApp.cpp` handoff. |
 | `renderdoc_analysis.aux`, `.log`, `.out`, `.toc` | LaTeX build intermediates for the reports. |
 | `data/` | Raw capture exports, per-frame timing CSVs, reconstruction/debug images and decoded statistics (see `data/README.md`); `data/phase4/` holds the scene-forest tables and capture counts, `data/iteration4/` the RenderDoc + callgrind tables. |
 | `figures/` | Figures included by the reports (see `figures/README.md`); `figures/phase4/` holds the scene-forest charts, `figures/iteration4/` the new charts and screenshots. |

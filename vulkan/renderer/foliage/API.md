@@ -84,7 +84,7 @@ Exact wiring, kept outside this folder so other agents can land it:
 
 - `init()` and `setInstances()` are main-thread, outside-frame-recording calls. `setInstances()` destroys the previous buffer immediately; wait for the device to go idle if a prior frame can still read it.
 - `draw()` requires an active solid colour+depth scope whose colour format is the swapchain format (the current solid target) and depth format `VK_FORMAT_D32_SFLOAT`.
-- `atlasCell` is forwarded packed; the shader masks the cell out of the low three bits and clamps it to 0..5, so invalid cells never sample padding. The upload only guards against a negative field.
+- `atlasCell` is forwarded packed; the shader masks the cell out of the low three bits and clamps it to 0..5, so invalid cells never sample padding. The upload only guards against a negative field. A builder-side rank cap (`FoliageSettings::cardLod`) can reduce the uploaded card count before this call; `instanceCount()` is the reduced count.
 - The per-card LOD is evaluated in the vertex shader from the packed rank and the projected card height; the renderer does not reorder, sort or filter the instance buffer.
 - The pipeline is two-sided (`VK_CULL_MODE_NONE`), depth test/write `LESS`, no blending. Alpha-to-coverage is intentionally omitted because the shared pipeline builder targets a single-sample attachment.
 - `cleanup()` must run while the device is valid and may be called after a failed `init()`.

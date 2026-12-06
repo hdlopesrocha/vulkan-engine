@@ -287,23 +287,33 @@ and prunes the deepest children, so every layer keeps a root. The headless
 `VULKAN_TREES_PER_FAMILY`, `VULKAN_NO_TREES`, `VULKAN_TREE_MIN_SIZE`,
 `VULKAN_TREE_NODES`, `VULKAN_TREE_CLUSTERS`, `VULKAN_TREE_FOLIAGE_SIZE`,
 `VULKAN_TREE_BAKE_UNITS`, `VULKAN_TREE_STAMP_UNITS`,
+`VULKAN_FOLIAGE_CARD_RANKS`, `VULKAN_FOLIAGE_CARD_LOD`,
 `VULKAN_BAKE_VIEW_WORKERS` and `VULKAN_BAKE_FULL_QUALITY` knobs override the
-budget/LOD/unit concurrency, atlas workers and the bake quality tier for
-measurements. `scripts/test_trees.sh`
+budget/LOD/unit concurrency, the build-time leaf-card rank cap, atlas workers
+and the bake quality tier for measurements. `scripts/test_trees.sh`
 renders the cork/eucalyptus/pine groves, A/Bs them against a no-tree baseline,
 checks the three generations and all nine layers, verifies the Settings cork
 toggle, and checks deterministic repeatability plus validation cleanliness.
 
 `GlobalTrees` generates and bakes up to four units at a time, then stamps up to
-six units into their octrees and leaf-card assets in a second bounded phase.
-Each bake unit still uses four view workers, so the default bake budget is 16
-view threads, not the 36 runnable threads produced by launching all nine units
-at once. Bounding the unit slots leaves CPU for the Main loader and its octree
-pools; `VULKAN_TREE_BAKE_UNITS` and `VULKAN_TREE_STAMP_UNITS` are the diagnostic
-overrides. A debug run with the 48-view atlas and the bounded defaults measures
+one worker per unit (nine units, capped by the hardware thread count) into their
+octrees and leaf-card assets in a second bounded phase. Each bake unit still
+uses four view workers, so the default bake budget is 16 view threads, not the
+36 runnable threads produced by launching all nine units at once. Each stamp
+unit owns one family/generation octree and its own card slice, so the units are
+independent; `VULKAN_TREE_STAMP_UNITS` caps how many run at once for an A/B or a
+low-core host (`=6` restores the historical cap). The builder logs each unit's
+wall time, instances, node-stamps, cards and rates, then the phase's busy time
+and effective concurrency, so a run shows whether more slots or a finer unit
+split would help. Bounding the unit slots
+leaves CPU for the Main loader and its octree pools; `VULKAN_TREE_BAKE_UNITS`
+and `VULKAN_TREE_STAMP_UNITS` are the diagnostic overrides. A debug run with the
+48-view atlas and the historical six-slot stamp default measures
 about **20.8–21.5 s** for the forest (**9.7–11.5 s** bake and
 **9.0–10.2 s** stamp, including the second wave of units), while the Main loader
-finishes in **9.7–11.1 s** on its own thread. The forest is published after the
+finishes in **9.7–11.1 s** on its own thread. Those stamp numbers predate the
+one-worker-per-unit default; use the new effective-concurrency log line for the
+next comparison. The forest is published after the
 terrain is already interactive. The first table build waits up to 3 s for that
 publish, so the common case is one full 683,522-node revision; if the grace
 expires, the renderer publishes a terrain-only 464,502-node revision and

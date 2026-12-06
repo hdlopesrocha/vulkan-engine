@@ -1,15 +1,16 @@
 # `models/tree/foliage/` API
 
-Public CPU surface of the leaf-card foliage builder: settings, atlas cell /
-family enums, the world-space card POD and the deterministic scatter system.
+Public CPU surface of the leaf-card foliage builder: settings, the optional
+card-LOD policy, atlas cell / family enums, the world-space card POD and the
+deterministic scatter system.
 
 ## Classes
 
 ### `FoliageSystem` (`FoliageSystem.hpp`)
 
 Deterministic CPU builder around `tree::TreeHandler`.
-- `static std::vector<FoliageInstance> buildTree(const tree::TreeHandler& tree, const Transformation& model, TreeFamily family, const FoliageSettings& settings, std::uint32_t seed = 0u, int leafTypeOverride = -1, const glm::vec3& tint = glm::vec3(1.0f))` — forwards to `appendTree` and returns the cards.
-- `static void appendTree(std::vector<FoliageInstance>& out, const tree::TreeHandler& tree, const Transformation& model, TreeFamily family, const FoliageSettings& settings, std::uint32_t seed = 0u, int leafTypeOverride = -1, const glm::vec3& tint = glm::vec3(1.0f))` — appends one tree's cards to an existing vector.
+- `static std::vector<FoliageInstance> buildTree(const tree::TreeHandler& tree, const Transformation& model, TreeFamily family, const FoliageSettings& settings, std::uint32_t seed = 0u, int leafTypeOverride = -1, const glm::vec3& tint = glm::vec3(1.0f), float viewDistance = 0.0f)` — forwards to `appendTree` and returns the cards.
+- `static void appendTree(std::vector<FoliageInstance>& out, const tree::TreeHandler& tree, const Transformation& model, TreeFamily family, const FoliageSettings& settings, std::uint32_t seed = 0u, int leafTypeOverride = -1, const glm::vec3& tint = glm::vec3(1.0f), float viewDistance = 0.0f)` — appends one tree's cards to an existing vector. `viewDistance` selects the `FoliageSettings::cardLod` tier for this tree (metres from the view the LOD was chosen for); 0 keeps the near tier.
 - `void buildAll(std::span<const FoliageTreeInstance> trees, const FoliageSettings& settings)` — clears and rebuilds every spot into one flat vector.
 - `const std::vector<FoliageInstance>& instances() const` / `std::vector<FoliageInstance>& instances()` — the built cards.
 - `std::size_t instanceCount() const` — number of cards.
@@ -21,7 +22,8 @@ Deterministic CPU builder around `tree::TreeHandler`.
 |---|---|---|---|
 | `LeafType` | `FoliageLeafType.hpp` | `CorkBroadleaf = 0`, `CorkBroadleafVariant`, `Eucalyptus`, `EucalyptusVariant`, `PineCompound`, `PineCompoundVariant`, `Count = 6` | Atlas cell / array layer; each cell holds a deterministic ten-leaf spray around a short stem. |
 | `TreeFamily` | `FoliageTreeFamily.hpp` | `CorkOak = 0`, `Eucalyptus`, `Pine`, `Count = 3` | Selects a leaf pair. |
-| `FoliageSettings` | `FoliageSettings.hpp` | `bool enabled = true`; builder `float density = 1.0f`, `size = 0.55f`, `sizeJitter = 0.45f`, `int cardsPerCluster = 16`, `int leafTypeOverride = -1`, `std::uint32_t seed = 7u`; wind `float windStrength = 1.0f`, `flutterAmplitude = 0.22f`, `flutterFrequency = 3.2f`, `branchSway = 0.18f`, `cullDistance = 2500.0f`, `alphaCutoff = 0.35f`; `glm::vec3 tint{1.0f}` | `operator==` is defaulted. `density` thins whole clusters; `cardsPerCluster <= 0` disables cards; `windStrength` multiplies `update()`'s ambient strength. `inline std::uint64_t hashSettings(const FoliageSettings&)` is an FNV-1a over the builder-only fields (density/size/jitter/cards/leaf/seed/tint); `LayerFoliage::settingsHash` compares it before reusing worker-built cards. |
+| `FoliageSettings` | `FoliageSettings.hpp` | `bool enabled = true`; builder `float density = 1.0f`, `size = 0.55f`, `sizeJitter = 0.45f`, `int cardsPerCluster = 16`, `int leafTypeOverride = -1`, `std::uint32_t seed = 7u`, `FoliageCardLod cardLod{}`; wind `float windStrength = 1.0f`, `flutterAmplitude = 0.22f`, `flutterFrequency = 3.2f`, `branchSway = 0.18f`, `cullDistance = 2500.0f`, `alphaCutoff = 0.35f`; `glm::vec3 tint{1.0f}` | `operator==` is defaulted. `density` thins whole clusters; `cardsPerCluster <= 0` disables cards; `windStrength` multiplies `update()`'s ambient strength; `cardLod` defaults to every card. `inline std::uint64_t hashSettings(const FoliageSettings&)` is an FNV-1a over the builder-only fields (density/size/jitter/cards/leaf/seed/tint, plus an enabled `cardLod`); `LayerFoliage::settingsHash` compares it before reusing worker-built cards. |
+| `FoliageCardLod` | `FoliageCardLod.hpp` | `int nearRanks = kCardRankCount`; `int farRanks = kCardRankCount`; `float distance = 0.0f` | Optional build-time rank cap. `enabled()` is false for the default; `rankLimit(float distanceFromView)` returns the clamped rank limit (cards with rank >= it are not emitted), with `farRanks` used at or beyond `distance` when `distance > 0`. |
 | `FoliageInstance` | `FoliageInstance.hpp` | `glm::vec3 center`; `float size`; `glm::vec3 axisX`; `float stiffness`; `glm::vec3 axisY`; `float windPhase`; `glm::vec3 axisZ`; `float fade`; `glm::vec3 tint`; `int atlasCell` (packed cell + rank) | 80 bytes, 16-byte grouped; axes unit length; `stiffness` 1 = rigid, ~0.1 = crown tip; `atlasCell` uses `packCardCellAndRank()`, never a bare cell index. |
 | `FoliageTreeInstance` | `FoliageTreeInstance.hpp` | `const tree::TreeHandler* tree`; `Transformation transform`; `TreeFamily family`; `int leafTypeOverride = -1`; `std::uint32_t seed = 0u`; `glm::vec3 tint{1.0f}` | `seed = 0` lets `buildAll` derive a deterministic spot seed. |
 
@@ -51,6 +53,7 @@ Card-rank packing (also mirrored in `shaders/renderer/foliage/Foliage.vert`):
 ## Contracts
 
 - Card generation is deterministic for a given `(tree, transform, family, settings, seed)`. The RNG is `std::mt19937` seeded by a SplitMix64 mix of the caller seed, `settings.seed`, the tree seed and the cluster count.
+- An enabled `FoliageCardLod` cap is applied after the card's RNG draws: the emitted vector is exactly the uncapped vector minus whole ranks, so the surviving cards keep the same centres, sizes, tints and packed cells. A capped build therefore changes card counts, not the meaning of a given `(settings, seed)`.
 - `FoliageTreeInstance::tree` is borrowed and must outlive the `buildAll()` call; the builder never owns or regenerates trees.
 - The model transform uses the engine convention `world = translate + quaternion * (scale * local)`.
 - Cluster axes are re-orthonormalized after the model transform; non-uniform model scales change the card extents but keep the card square.

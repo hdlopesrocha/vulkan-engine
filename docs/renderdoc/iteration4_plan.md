@@ -308,6 +308,123 @@ Goal: make reports reproducible.
    on/off within one table.
 ```
 
+**Implementation status (tooling landed, engine fix blocked).**
+`scripts/check_bench_log.py` checks the frame count and reports the `[gpu]`
+spread without touching the engine. The two engine edits live in `MyApp.cpp`,
+which has concurrent user changes in this checkout, so they are specified below
+as a handoff instead of applied. This is a tooling check, not the fix: the
+existing evidence logs still report `frames=N+1`.
+
+Measured mismatch (every iteration-4 case, not an isolated run):
+
+| Log | Capture echo | `[Bench] frames=` |
+|---|---:|---:|
+| `main_default` | 128 | 129 |
+| `test_default` | 64 | 65 |
+| `lisbon_default` | 32 | 33 |
+| `madeira_default` | 32 | 33 |
+
+The prompt names the exit-request frame. The exact extra frame is one earlier:
+the report counter can open a frame *before* the ready counter. `update()`
+increments `benchReadyFrames_` and requests the exit (`MyApp.cpp:2827` as of
+`ee4a1d0` plus local edits), while `preRenderPass()` increments `benchFrames_`
+for the report (`MyApp.cpp:3127`). `update()` calls `refreshRaymarchTable()`
+later in the same function (`MyApp.cpp:2869`), and that call consumes the
+finished async table build. On the publish frame the update gate still sees
+`raymarchBuildFuture_.valid()`, but `preRenderPass()` later in the same
+`drawFrame()` sees the published table and counts the frame. The count then runs
+one ahead for the whole run, and the exit frame is counted as the last of
+`N+1`. The two gates are duplicate copies of the same predicate, which is why
+they can disagree for one frame.
+
+### T9 handoff (`MyApp.cpp`, not applied)
+
+1. **Frame count.** The report must sample exactly once per update-side ready
+   frame, so tie the render-side accumulation to the ready counter instead of
+   re-evaluating readiness:
+
+   ```cpp
+   // MyApp.cpp:749, next to benchReadyFrames_:
+   uint64_t benchSampledReadyFrames_ = 0;  // ready count of the last sample
+
+   // MyApp.cpp:3127 (preRenderPass), replacing the current gate:
+   const bool benchWindowOpen =
+       benchExitAfterFrames_ == 0 ||              // no request: interactive report
+       benchReadyFrames_ > benchSampledReadyFrames_;  // one sample per ready frame
+   if (benchReport_ && profilingEnabled && benchSceneReady && benchWindowOpen) {
+       ...
+       benchFrames_ += 1;
+       benchSampledReadyFrames_ = benchReadyFrames_;
+   }
+   ```
+
+   On the table-publish frame `benchReadyFrames_` is still 0, so the window
+   stays closed and the extra frame is not counted. On the exit frame `update()`
+   has already incremented it to N (and cleared `benchExitAfterFrames_` to 0),
+   so that frame is sampled: N samples for N ready frames, i.e. `frames=64` for
+   a 64-frame request. The `benchExitAfterFrames_ == 0` branch keeps the
+   existing "report without EXIT_AFTER" mode (interactive
+   `VULKAN_BENCH_REPORT=1`), where the ready counter never increments, working
+   unchanged. Reset `benchSampledReadyFrames_` to 0 wherever
+   `benchReadyFrames_` is reset (the tab-test reset at `MyApp.cpp:9416`).
+
+   The simpler one-line variant - adding `benchReadyFrames_ > 0` to the
+   existing gate - fixes the single initial publish, but would count the
+   reopen frame after a mid-run table republish as well; the sampled-counter
+   form is exact for any number of publishes and is the recommended handoff.
+   Moving `refreshRaymarchTable()` above the ready check is not recommended:
+   that call also starts the next build and samples grass, and its position in
+   `update()` is deliberate.
+
+2. **Median/p95.** `[gpu]` lines cannot supply them: `GpuProfiler::readback()`
+   prints every 32nd frame and only when the total is above 40 ms, so a
+   percentile over those lines is a slow-frame percentile. Collect the samples
+   where the mean is accumulated (`MyApp.cpp:3115-3143`):
+   - add `std::vector<double> benchGpuSamples_, benchCpuUpdateSamples_,
+     benchCpuRecordSamples_;` next to `benchSumGpu_` (`MyApp.cpp:755`),
+     `reserve(4096)` once in setup so a normal run does not allocate per frame;
+   - `push_back` `t.gpuTotal()`, `t.cpuUpdate` and `t.cpuRecord` in the same
+     block that adds to the sums (so the sample count equals `benchFrames_`);
+   - add a file-local helper in the anonymous namespace:
+     `// Linear-interpolation percentile (p in 0..100); empty input -> 0.`
+     `static double percentile(std::vector<double> values, double p);`
+     (copies and sorts internally; median = `percentile(v, 50.0)`)
+   - extend the shutdown `[Bench]` printf (`MyApp.cpp:5192`) with
+     `gpu_median= gpu_p95= cpu_update_median= cpu_update_p95= cpu_record_median=`
+     `cpu_record_p95=`, keeping the existing `gpu=` mean and keys unchanged so
+     the report parsers and published tables keep working;
+   - clear the vectors wherever the bench window is reset (the tab-test reset
+     at `MyApp.cpp:9416`) so a multi-phase run does not mix phases.
+
+3. **Validation A/B.** Unchanged: record `VULKAN_NO_VALIDATION=1` runs as
+   separate rows (the evidence logs use the `_noval` suffix) and never mix
+   validation on/off in one table. The logs do not record the validation state,
+   so the name is the only marker.
+
+**Tool.**
+
+```sh
+python3 scripts/check_bench_log.py logs/perf/iteration4/main_default.log
+# -> request: 128 (capture echo); counted: 129 -> MISMATCH +1
+#    gpu: n=4 min=45.763 ms median=46.528 ms p95=47.256 ms max=47.328 ms
+
+# logs recorded before the fix:
+python3 scripts/check_bench_log.py --allow-extra 1 logs/perf/iteration4/*.log
+
+# force the request (e.g. a trimmed log without the capture echo):
+python3 scripts/check_bench_log.py --requested 64 logs/perf/iteration4/callgrind_test.log
+```
+
+The request comes from `--requested`, then the log's own
+`[Bench] capture frame reached (N ready frames)` echo, then the built-in table
+of iteration-4 evidence runs. Exit status 0 = every check passed, 1 = mismatch
+or incomplete log, 2 = usage. The script only reads logs; it never runs the app.
+
+**Acceptance once the engine edit lands.** A `VULKAN_BENCH_REPORT=1
+VULKAN_BENCH_EXIT_AFTER=64` run logs `[Bench] frames=64`, the same log passes
+`check_bench_log.py --allow-extra 0`, and the `[Bench]` line carries
+mean/median/p95 for gpu and the CPU timings.
+
 ## T10 - shader iteration cost
 
 **Evidence.** Changing `RM_MAX_STEPS` 1024 -> 256 and running `make shaders`
@@ -334,6 +451,50 @@ Steps:
    already-separate trace/shade entry points so RADV can cache them
    independently.
 ```
+
+**Implementation status (step 1 landed; steps 2-4 open).**
+`scripts/pipeline_cache_snapshot.sh` snapshots and restores
+`bin/pipeline_cache.bin`. No Makefile target was added: the Makefile has
+unrelated local changes, and one script call is enough.
+
+```sh
+# before editing shaders, with bin/app closed:
+scripts/pipeline_cache_snapshot.sh save main-warm-1024
+
+# after the shader edit + rebuild, run the variant once so its cache is warm:
+scripts/pipeline_cache_snapshot.sh save main-warm-256
+
+# restore the cache for whichever variant runs next:
+scripts/pipeline_cache_snapshot.sh restore main-warm-1024   # control
+scripts/pipeline_cache_snapshot.sh restore main-warm-256    # edited variant
+
+scripts/pipeline_cache_snapshot.sh list
+```
+
+Snapshots are directories under `logs/pipeline_cache/` named
+`<UTC timestamp>-<name>/` containing `pipeline_cache.bin` and `meta.txt`
+(cache sha256, shader sha256, git head, dirty flag). The shader hash covers the
+compiled `bin/shaders/**/*.spv` the app actually loads (falling back to the GLSL
+sources when the SPIR-V has not been built), so it answers "is this cache still
+usable" rather than "did any file change". The script writes a self-ignoring
+`.gitignore` into that directory. `restore <name>` picks the newest snapshot
+with that name, verifies the recorded checksum, copies through a temporary file
+and renames it into place, and warns when the shader hash no longer matches the
+snapshot. `save` and `restore` refuse to run while `bin/app` holds the
+single-instance lock
+(`${XDG_RUNTIME_DIR:-/tmp}/vulkan-engine-app-<uid>.lock`); the check probes the
+`flock` itself, so a stale PID left by a crash does not block a snapshot, and an
+unreadable lock aborts instead of guessing. Restoring overwrites the current
+`bin/pipeline_cache.bin`, so `save` a cache first if it may still be needed.
+
+**Important limitation.** RADV keys cache entries by shader code, so a cache
+saved *before* a shader edit does not make the *new* variant warm. Snapshot each
+variant separately (as above): the restore makes the control run fast, the
+variant still compiles once. That is enough for a same-day A/B, but not for
+"a shader edit takes seconds" - that is step 2 (per-variant cache keyed by the
+shader hash, or pipeline libraries), which remains open together with steps 3
+and 4. The measured cost is real: 354 s single-pass + 249 s split of RADV
+compile after the `RM_MAX_STEPS` edit.
 
 ## T11 - debug allocation backtrace
 
@@ -421,6 +582,21 @@ VULKAN_GENERATE_SCENE=main ./app --local
 # screenshot lands in bin/screenshot.png
 ```
 
+## T4--T13 round status
+
+| ID | Status | Measured / evidence |
+|---|---|---|
+| T4 | **Landed** | Main stamp 7.82 s -> 6.62 s with 9 units (effective concurrency 7.28/9); content counts unchanged. `VULKAN_TREE_STAMP_UNITS=6` is the control. |
+| T5 | **Landed** | Main table build 734.8 ms (1 unit) -> 494.7 ms (11 units), identical hash `14460719875104966031`; Lisbon 2,439.7 ms (16 units). `VULKAN_TABLE_BUILD_UNITS`. |
+| T6 | **Partial** | T11 removes the backtrace share; validation A/B already documented. Remaining per-frame sub-timers blocked by the dirty `MyApp.cpp`. |
+| T7 | **Landed** | `budget revision=` log per revision; Lisbon 16/16 (100%) warning; over-budget table refused, previous revision kept. |
+| T8 | **Landed (full path)** | Full upload 9.20 ms Main / 59.29 ms Lisbon vs 98.5/100.6 ms; 64 KiB page diff and `VULKAN_OCTREE_PARTIAL_UPLOAD=0` control in place; partial path needs a second revision to exercise. |
+| T9 | **Tooling + handoff** | `scripts/check_bench_log.py`; engine +1 fix and median/p95 handoff in the plan (blocked by `MyApp.cpp`). |
+| T10 | **Landed (script)** | `scripts/pipeline_cache_snapshot.sh` save/restore/list with lock probe and shader-hash warning; pipeline libraries remain. |
+| T11 | **Landed** | `VULKAN_ALLOC_TRACE=1`, first 256 buffers, default off; callgrind confirmation in the report. |
+| T12 | **Landed (audio)** | `AudioAnalyzer::updateIdle` O(1) after settle; per-frame logging/ImGui items remain blocked by `MyApp.cpp`. |
+| T13 | **Landed (opt-in)** | Ranks 8: 80,832 cards (from 161,664), maximal max 36 (from 62), p99 19 (from 35); default off, hash unchanged. |
+
 ## Execution order
 
 | Phase | Items | Why first | Exit criterion |
@@ -429,7 +605,7 @@ VULKAN_GENERATE_SCENE=main ./app --local
 | 1. Trace | T1 | Largest single pass; no content change | Test trace <= 45 ms, Main <= 30 ms |
 | 2. Water | T2 | Largest shading cost; scene-specific | Lisbon <= 190 ms, Madeira <= 160 ms |
 | 3. Load | T3, T4, T5 | 20+ s user-visible stalls | Lisbon/Madeira <= 40 s, Main <= 12 s |
-| 4. Hygiene | T7, T8, T9, T11, T12 | Guards the next regression and removes debug CPU noise | budget logs, publish <= 50 ms, backtrace gated, off-by-one fixed |
+| 4. Hygiene | T7, T8, T9, T11, T12 | Guards the next regression and removes debug CPU noise | budget logs, publish <= 50 ms, backtrace gated, `[Bench] frames=N` checked by `scripts/check_bench_log.py` |
 | 5. Re-audit | all | Keep the report honest | new capture + callgrind, report updated |
 
 ## Verification checklist (every phase)
@@ -440,6 +616,9 @@ VULKAN_GENERATE_SCENE=main ./app --local
 - Fixed-camera screenshots compared at 1280x720 for the affected scenes.
 - Table hash / card counts / instance counts unchanged unless the change is
   explicitly about them.
+- Bench logs pass `scripts/check_bench_log.py` (counted frames match the
+  request; `--allow-extra 1` only for logs recorded before the T9 fix), and a
+  shader A/B has a matching `pipeline_cache_snapshot.sh` snapshot per variant.
 - The report's measured table, issue state and figures are updated in the same
   change.
 
@@ -459,6 +638,10 @@ VULKAN_GENERATE_SCENE=main ./app --local
 VULKAN_NO_VALIDATION=1 ... VULKAN_GENERATE_SCENE=main ./app --local
 VULKAN_NO_SHADOWS=1    ... VULKAN_GENERATE_SCENE=main ./app --local
 VULKAN_NO_REFLECTIONS=1 ... VULKAN_GENERATE_SCENE=lisbon ./app --local
+
+# bench log check (T9) and shader-A/B cache snapshots (T10)
+python3 scripts/check_bench_log.py logs/perf/iteration4/main_default.log
+scripts/pipeline_cache_snapshot.sh save main-warm && scripts/pipeline_cache_snapshot.sh list
 
 # RenderDoc capture (the shim waits for the scene-ready line)
 RDT_MARKER=... LD_PRELOAD=/tmp/opencode/prof/librdtrigger.so \

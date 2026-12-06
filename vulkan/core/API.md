@@ -43,7 +43,7 @@ Frame and submission:
 - `VkFence runSingleTimeCommandsAsyncOnTransfer(const std::function<void(VkCommandBuffer)>& fn, VkSemaphore* outSemaphore = nullptr)`; `void runSingleTimeCommandsOnTransfer(const std::function<void(VkCommandBuffer)>& fn)`; `void runSingleTimeCommands(const std::function<void(VkCommandBuffer)>& fn)`.
 - `void deferDestroyUntilAllPending(std::function<void()> destroyFn)`; `void deferDestroyUntilFence(VkFence fence, std::function<void()> destroyFn)`.
 - `void addExtraWaitSemaphore(VkSemaphore sem, VkPipelineStageFlags2 stage)`.
-- `VkCommandBuffer allocatePrimaryCommandBuffer()`; `void freeCommandBuffer(VkCommandBuffer cmd)`.
+- `VkCommandBuffer allocatePrimaryCommandBuffer()`; `void freeCommandBuffer(VkCommandBuffer cmd)` — in debug builds the allocation backtrace of each async command buffer is captured only when `VULKAN_ALLOC_TRACE=1`, and only for the first 256 command buffers per session; the effective mode is logged once at the first allocation. The double-submit diagnostic still reports the previous submit id, and the double-submit / `VK_ERROR_DEVICE_LOST` paths print the stored backtrace whenever capture was on for that buffer.
 
 Frame capture:
 

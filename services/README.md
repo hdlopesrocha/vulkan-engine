@@ -14,7 +14,7 @@ and water-droplet physics.
 | `TextureMixer.hpp` / `.cpp`, `MixerParameters.hpp` | Perlin generation compute pipeline writing albedo/normal/bump/roughness/AO layers into the texture array, with queued requests, async fences and preview descriptors. |
 | `VideoTextureService.hpp` / `.cpp` | On-demand video decode (Vulkan Video, VAAPI or software), RGBA conversion and packed normal/bump/roughness map into the dedicated video texture array; timestamp-driven playback and per-clip state/diagnostics. |
 | `ImpostorService.hpp` / `.cpp` | Captures vegetation billboards into impostor atlases through `ImpostorCapture`, rewires descriptors and exposes view selection for the vegetation renderer and UI. |
-| `AudioAnalyzer.hpp` / `.cpp`, `AudioFeatures.hpp`, `AudioWindowType.hpp` | Real-time radix-2 FFT analyser (512–4096 samples) with windowing, smoothed spectrum/amplitude, bass/mid/high energy, beat detection and waveform history. |
+| `AudioAnalyzer.hpp` / `.cpp`, `AudioFeatures.hpp`, `AudioWindowType.hpp` | Real-time radix-2 FFT analyser (512–4096 samples) with windowing, smoothed spectrum/amplitude, bass/mid/high energy, beat detection, waveform history and an idle-aware decay that skips all work once settled. |
 | `OctreeTopologyCompute.hpp` / `.cpp`, `OctreeGpuNode.hpp`, `OctreeTopologyInput.hpp`, `OctreeTopologyTarget.hpp`, `OctreeTopologyDemand.hpp`, `OctreeTopologyResidentResult.hpp`, `OctreeTopologyCapacity.hpp`, `OctreeTopologyTypes.hpp` | GPU chunk-topology service: optional virtual-refinement pass, then `OctreeTriangles.comp` writing directly into the renderer's packed vertex/index pools. Also holds the CPU capacity bounds and per-thread lane registry. |
 | `ParticlePhysicsSim.hpp` / `.cpp` | GPU water droplets: spawn, integrate, spatial hash, contact solve and finalize passes, colliding against the octree's trilinear SDF region. |
 
@@ -26,6 +26,7 @@ and water-droplet physics.
 - Video decoding falls back per clip and reports the negotiated backend; see `docs/videos.md`.
 - Droplet collision uses the same `OctreeGpuNode` table as topology, so the collision surface is independent of the render mode; see `docs/water_droplets.md` and `docs/gpu_octree_meshing.tex`.
 - `AudioAnalyzer` allocates only on FFT-size/reset changes; per-window analysis is allocation-free.
+- `AudioAnalyzer::updateIdle()` is O(1) once its decay has settled (`isActive()` is false): the spectrum/follower tails are snapped to zero and later idle calls return after one branch, so the widget can tick it every frame with no source playing. A new `analyzeWindow()` re-activates it.
 
 ## TextureMixer layout
 

@@ -32,6 +32,10 @@ class FoliageSystem {
 public:
     // Expands one generated tree into world-space cards. `seed` is the
     // per-spot variation seed; pass 0 to let the caller choose one.
+    // `viewDistance` selects the FoliageSettings::cardLod tier for this tree,
+    // measured from the view the LOD was chosen for (metres). The default 0
+    // keeps the near tier, so a caller that does not use the LOD gets the full
+    // card set.
     static std::vector<FoliageInstance> buildTree(
         const tree::TreeHandler& tree,
         const Transformation& model,
@@ -39,10 +43,11 @@ public:
         const FoliageSettings& settings,
         std::uint32_t seed = 0u,
         int leafTypeOverride = -1,
-        const glm::vec3& tint = glm::vec3(1.0f));
+        const glm::vec3& tint = glm::vec3(1.0f),
+        float viewDistance = 0.0f);
 
     // Append variant used by buildAll() and by loaders that already own the
-    // destination vector.
+    // destination vector. See buildTree() for the card-LOD distance.
     static void appendTree(std::vector<FoliageInstance>& out,
                            const tree::TreeHandler& tree,
                            const Transformation& model,
@@ -50,7 +55,8 @@ public:
                            const FoliageSettings& settings,
                            std::uint32_t seed = 0u,
                            int leafTypeOverride = -1,
-                           const glm::vec3& tint = glm::vec3(1.0f));
+                           const glm::vec3& tint = glm::vec3(1.0f),
+                           float viewDistance = 0.0f);
 
     // Builds every spot into one flat instance vector. Spots must use the same
     // tree transform that stamps the SDF geometry and the baked impostor.

@@ -11,8 +11,13 @@
 #include "../math/Math.hpp"
 #include <iostream>
 #include <chrono>
+#include <exception>
 #include <fstream>
+#include <future>
+#include <iterator>
 #include <sstream>
+#include <string>
+#include <thread>
 #include <cstring>
 #include <shared_mutex>
 #include <algorithm>
@@ -323,13 +328,32 @@ OctreeRaymarchNode makeRaymarchRecord(OctreeNode* node, const BoundingCube& cube
 // global-cap remainder the full pass would have given this layer; the
 // incremental caller validates that the rebuilt slice still fits.
 //
+// A full-pass caller that builds layers in parallel hands in layerStart == 0
+// and a private `nodes` vector (the slice becomes independent of the table
+// position), then rebases the child links/root entry while merging in layer
+// order. `logText` captures the per-layer geometry diagnostics into a string
+// instead of std::cout so the merge can emit them in canonical layer order; a
+// null sink prints directly, which is what the incremental path wants.
+//
 // Returns false when the layer has no surface root (the full pass skips such a
 // layer entirely, so it contributes no root entry and no nodes).
 bool buildRaymarchLayerSlice(std::vector<OctreeRaymarchNode>& nodes,
                              size_t layerStart, size_t layerBudget,
                              const Layer& layer, bool logGeometry,
-                             LayerSliceStats& stats) {
+                             LayerSliceStats& stats,
+                             std::string* logText = nullptr) {
     stats = LayerSliceStats{};
+    // Diagnostics are buffered per unit: worker threads must not interleave
+    // partial lines on the shared build log.
+    auto emitLog = [logGeometry, logText](const std::string& line) {
+        if (!logGeometry) return;
+        if (logText != nullptr) {
+            logText->append(line);
+            logText->push_back('\n');
+        } else {
+            std::cout << line << std::endl;
+        }
+    };
     std::shared_ptr<Octree> tree = layer.octreeRef();
     if (!tree || tree->root == nullptr || !tree->allocator) return false;
 
@@ -342,10 +366,12 @@ bool buildRaymarchLayerSlice(std::vector<OctreeRaymarchNode>& nodes,
     // surface to shade, so they are skipped.
     const BoundingCube rootCube = static_cast<const BoundingCube&>(*tree);
     if (logGeometry) {
-        std::cout << "[LocalScene] SDF raymarch root cube (layer " << layer.id()
-                  << " '" << layer.name() << "'): min=(" << rootCube.getMin().x << ", "
-                  << rootCube.getMin().y << ", " << rootCube.getMin().z << ") size="
-                  << rootCube.getLengthX() << std::endl;
+        std::ostringstream line;
+        line << "[LocalScene] SDF raymarch root cube (layer " << layer.id()
+             << " '" << layer.name() << "'): min=(" << rootCube.getMin().x << ", "
+             << rootCube.getMin().y << ", " << rootCube.getMin().z << ") size="
+             << rootCube.getLengthX();
+        emitLog(line.str());
     }
     // The slice is assembled in a scratch vector: `vectorIndex` is the
     // record's position in `nodes`, `absoluteIndex` is the index the final
@@ -491,11 +517,12 @@ bool buildRaymarchLayerSlice(std::vector<OctreeRaymarchNode>& nodes,
     stats.root.surfaceMax = glm::vec4(surfaceMax, 0.0f);
     stats.nodesAdded = nodes.size();
     if (logGeometry) {
-        std::cout << "[LocalScene] SDF raymarch surface AABB (layer " << layer.id()
-                  << " '" << layer.name() << "'): min=(" << surfaceMin.x << ", "
-                  << surfaceMin.y << ", " << surfaceMin.z << ") max=("
-                  << surfaceMax.x << ", " << surfaceMax.y << ", " << surfaceMax.z
-                  << ")" << std::endl;
+        std::ostringstream line;
+        line << "[LocalScene] SDF raymarch surface AABB (layer " << layer.id()
+             << " '" << layer.name() << "'): min=(" << surfaceMin.x << ", "
+             << surfaceMin.y << ", " << surfaceMin.z << ") max=("
+             << surfaceMax.x << ", " << surfaceMax.y << ", " << surfaceMax.z << ")";
+        emitLog(line.str());
     }
     return true;
 }
@@ -518,6 +545,98 @@ uint64_t raymarchLayerListSignature(const std::vector<std::shared_ptr<Layer>>& l
         mix(layer->impostor() ? 1u : 0u);
     }
     return h;
+}
+
+// ── Parallel per-layer slice units ──────────────────────────────────────────
+// The full pass builds one unit per eligible layer. A unit owns its own node
+// vector and diagnostics, reads only its layer's octree (shared lock, exactly
+// like the serial walk) and touches no other shared state, so units are
+// independent and can run concurrently. Because a unit is built with base 0,
+// its record bytes do not depend on the final table position; the merge below
+// adds the canonical base to every child block and the root entry.
+struct LayerSliceUnit {
+    std::shared_ptr<Layer> layer;
+    std::vector<OctreeRaymarchNode> nodes;
+    LayerSliceStats stats;
+    // Buffered per-layer geometry log; emitted by the merge in layer order so
+    // the build log stays byte-identical to the serial walk.
+    std::string log;
+    // The layer had an octree at unit start. The serial walk runs its global
+    // cap check for such a layer even when the root is not a surface, so the
+    // merge needs the same distinction.
+    bool hasTree = false;
+    bool built = false;
+    // A unit failure is stored, not thrown across the pool: the pass must
+    // join every worker before it is safe to unwind (the worker references
+    // this vector), and only then rethrows, publishing nothing.
+    std::exception_ptr error;
+};
+
+// Runs one unit. Every failure mode (bad_alloc, a stopped pool, a bug in the
+// walk) lands in `unit.error`; no partial slice can escape.
+void buildSliceUnit(LayerSliceUnit& unit, size_t layerBudget, bool logGeometry) {
+    std::shared_ptr<Octree> tree = unit.layer->octreeRef();
+    unit.hasTree = tree && tree->root != nullptr && tree->allocator;
+    if (!unit.hasTree) return; // same skip as the serial walk
+    try {
+        unit.built = buildRaymarchLayerSlice(unit.nodes, 0, layerBudget,
+                                             *unit.layer, logGeometry,
+                                             unit.stats, &unit.log);
+    } catch (...) {
+        unit.error = std::current_exception();
+        unit.built = false;
+        std::vector<OctreeRaymarchNode>().swap(unit.nodes);
+        unit.log.clear();
+    }
+}
+
+// Appends one finished unit to the table in canonical layer order. Child bases
+// are absolute table indices, so they are rebased from the unit's local 0.
+// Nodes without a stored child block keep meta.y == 0 by contract and must not
+// be shifted (same rule as the incremental splice).
+void appendSliceUnit(OctreeRaymarchTable& out, LayerSliceUnit& unit) {
+    const size_t base = out.nodes.size();
+    unit.stats.root.nodeIndex = static_cast<uint32_t>(base);
+    if (base != 0) {
+        const int32_t shift = static_cast<int32_t>(base);
+        for (OctreeRaymarchNode& node : unit.nodes) {
+            const uint32_t mask = static_cast<uint32_t>(node.hsv1.w + 0.5f);
+            if (mask != 0) node.meta.y += shift;
+        }
+    }
+    out.nodes.insert(out.nodes.end(),
+                     std::make_move_iterator(unit.nodes.begin()),
+                     std::make_move_iterator(unit.nodes.end()));
+    out.layerRoots.push_back(unit.stats.root);
+    // Release the slice now: the merge thread then only ever holds the
+    // growing table plus the units of the current batch.
+    std::vector<OctreeRaymarchNode>().swap(unit.nodes);
+}
+
+// Concurrency cap for the per-layer slice build. VULKAN_TABLE_BUILD_UNITS
+// overrides the default (min(layers, hardware threads), i.e. the size of the
+// scene's ThreadPool); the value is clamped to [1, layers] so a typo can never
+// suppress a layer or schedule more tasks than there is work for. 1 keeps the
+// serial walk for A/B timing.
+size_t raymarchTableBuildUnits(size_t layerCount, bool& fromEnv) {
+    fromEnv = false;
+    const size_t clamped = std::max<size_t>(1, layerCount);
+    const char* text = std::getenv("VULKAN_TABLE_BUILD_UNITS");
+    if (text != nullptr && *text != '\0') {
+        char* end = nullptr;
+        const unsigned long long parsed = std::strtoull(text, &end, 10);
+        const bool valid = end != text && *end == '\0' && text[0] != '-' &&
+                           parsed > 0;
+        if (valid) {
+            fromEnv = true;
+            return std::min<size_t>(clamped, static_cast<size_t>(parsed));
+        }
+        std::cerr << "[LocalScene] VULKAN_TABLE_BUILD_UNITS='" << text
+                  << "' is not a positive integer; using the default" << std::endl;
+    }
+    size_t hardware = static_cast<size_t>(std::thread::hardware_concurrency());
+    if (hardware == 0) hardware = 1;
+    return std::min(clamped, hardware);
 }
 } // namespace
 
@@ -872,6 +991,7 @@ bool LocalScene::buildRaymarchTablePass(OctreeRaymarchTable& out,
                                         bool uniform,
                                         bool& overflow,
                                         size_t& eligibleLayerCount) {
+    const auto passStart = std::chrono::steady_clock::now();
     out.clear();
     overflow = false;
     if (maxNodes == 0) return false;
@@ -925,58 +1045,132 @@ bool LocalScene::buildRaymarchTablePass(OctreeRaymarchTable& out,
     size_t typeSdfMismatches = 0;
     size_t missingSurfaceChildren = 0;
     uint32_t maxDepth = 0;
-    // Reused across layers; the builder always writes one contiguous layer
-    // slice into an empty scratch vector so its relative record indices stay
-    // valid for bases above zero.
-    std::vector<OctreeRaymarchNode> sliceScratch;
 
-    for (const auto& layer : layers) {
-        std::shared_ptr<Octree> tree = layer->octreeRef();
-        if (!tree || tree->root == nullptr || !tree->allocator) continue;
-        if (out.nodes.size() >= maxNodes) {
-            overflow = true;
-            if (uniform) {
-                std::cerr << "[LocalScene] SDF raymarch table: cap exhausted "
-                          << "before layer " << layer->id() << " '"
-                          << layer->name() << "'; layer omitted" << std::endl;
+    // ── Parallel per-layer slice build ──────────────────────────────────────
+    // One unit per eligible layer, built on the scene's ThreadPool. A unit
+    // writes only its own vector and reads only its own octree under that
+    // tree's shared lock, so the walks are independent; serialising them buys
+    // nothing but a longer wall time. Units are built with base 0 and merged
+    // in this snapshot's order, which reproduces the serial record bytes
+    // exactly (see appendSliceUnit()).
+    //
+    // `sliceBudget` preserves the serial pruning decision. Uniform passes give
+    // every layer the same quota. The plain pass gives every layer the whole
+    // cap: a layer can only prune on that if it alone fills the table, and the
+    // remaining-budget shortfall of a later layer is detected by the merge
+    // (which never publishes an over-cap table).
+    const size_t sliceBudget = uniform ? perLayerBudget : maxNodes;
+    bool unitsFromEnv = false;
+    const size_t unitCount = raymarchTableBuildUnits(layers.size(), unitsFromEnv);
+    std::vector<LayerSliceUnit> units(layers.size());
+    for (size_t i = 0; i < layers.size(); ++i) units[i].layer = layers[i];
+
+    std::exception_ptr firstError;
+    size_t nextUnit = 0;
+    bool stopped = false;
+    while (nextUnit < units.size() && !stopped && !firstError) {
+        // Bounded window: at most `unitCount` slices are alive at once, and a
+        // value of 1 runs the exact serial walk (no pool round-trip).
+        const size_t batchEnd = std::min(units.size(), nextUnit + unitCount);
+        std::vector<std::future<void>> futures;
+        futures.reserve(batchEnd - nextUnit);
+        size_t submitted = nextUnit;
+        if (unitCount > 1) {
+            while (submitted < batchEnd) {
+                try {
+                    futures.push_back(threadPool.enqueue(
+                        [&units, submitted, sliceBudget] {
+                            buildSliceUnit(units[submitted], sliceBudget, true);
+                        }));
+                    ++submitted;
+                } catch (...) {
+                    // Pool stopped (shutdown) or refused the task: run the
+                    // rest of this batch, and every later unit, inline on the
+                    // build thread. Same bytes, only the wall time changes.
+                    break;
+                }
             }
-            break;
         }
-
-        // The root belongs to this layer's slice. Non-uniform uses whatever is
-        // left globally; uniform gives every layer the same node quota so a
-        // cap hit degrades detail uniformly instead of deleting a tail layer.
-        const size_t layerStart = out.nodes.size();
-        const size_t layerBudget = uniform
-            ? perLayerBudget
-            : (maxNodes - layerStart);
-
-        LayerSliceStats stats;
-        sliceScratch.clear();
-        if (!buildRaymarchLayerSlice(sliceScratch, layerStart, layerBudget,
-                                     *layer, true, stats)) {
-            continue; // no isosurface in this layer
+        for (size_t i = nextUnit; i < submitted; ++i) {
+            try {
+                threadPool.getCooperative(futures[i - nextUnit]);
+            } catch (...) {
+                if (!firstError) firstError = std::current_exception();
+            }
         }
-        out.nodes.insert(out.nodes.end(), sliceScratch.begin(), sliceScratch.end());
-        out.layerRoots.push_back(stats.root);
-        surfaceSeen += stats.surfaceSeen;
-        prunedChildren += stats.prunedChildren;
-        solidChildren += stats.solidChildren;
-        emptyChildren += stats.emptyChildren;
-        storedInfNodes += stats.storedInfNodes;
-        typeSdfMismatches += stats.typeSdfMismatches;
-        missingSurfaceChildren += stats.missingSurfaceChildren;
-        maxDepth = std::max(maxDepth, stats.maxDepth);
-        if (stats.prunedChildren > 0 && !uniform) overflow = true;
+        // Every submitted unit is joined here, so `units` is safe to unwind
+        // from and a rejected task just runs on this thread.
+        for (size_t i = submitted; i < batchEnd; ++i)
+            buildSliceUnit(units[i], sliceBudget, true);
+        if (firstError) break;
+
+        for (size_t i = nextUnit; i < batchEnd; ++i) {
+            LayerSliceUnit& unit = units[i];
+            if (unit.error) {
+                if (!firstError) firstError = unit.error;
+                stopped = true;
+                break;
+            }
+            if (!unit.hasTree) continue;
+            // The root belongs to this layer's slice. Non-uniform uses
+            // whatever is left globally; uniform gives every layer the
+            // same node quota so a cap hit degrades detail uniformly
+            // instead of deleting a tail layer.
+            if (out.nodes.size() >= maxNodes) {
+                overflow = true;
+                if (uniform) {
+                    std::cerr << "[LocalScene] SDF raymarch table: cap exhausted "
+                              << "before layer " << unit.layer->id() << " '"
+                              << unit.layer->name() << "'; layer omitted" << std::endl;
+                }
+                stopped = true;
+                break;
+            }
+            // No isosurface in this layer: it contributes no root and no
+            // nodes, exactly like the serial loop's `continue`.
+            if (!unit.built) continue;
+            if (!uniform && out.nodes.size() + unit.nodes.size() > maxNodes) {
+                // The serial walk would have pruned this slice against the
+                // remaining global budget. Always uniform, so the whole
+                // pass is discarded and retried with the per-layer quota;
+                // these bytes never reach a published revision.
+                overflow = true;
+                stopped = true;
+                break;
+            }
+            // Canonical layer order: log lines and records land exactly
+            // where the serial loop would have emitted them.
+            if (!unit.log.empty()) std::cout << unit.log << std::flush;
+            appendSliceUnit(out, unit);
+            const LayerSliceStats& stats = unit.stats;
+            surfaceSeen += stats.surfaceSeen;
+            prunedChildren += stats.prunedChildren;
+            solidChildren += stats.solidChildren;
+            emptyChildren += stats.emptyChildren;
+            storedInfNodes += stats.storedInfNodes;
+            typeSdfMismatches += stats.typeSdfMismatches;
+            missingSurfaceChildren += stats.missingSurfaceChildren;
+            maxDepth = std::max(maxDepth, stats.maxDepth);
+            if (stats.prunedChildren > 0 && !uniform) overflow = true;
+        }
+        nextUnit = batchEnd;
     }
+    // A failed unit publishes nothing: every worker is joined by now, and the
+    // caller's build target is discarded when the exception leaves this pass.
+    if (firstError) std::rethrow_exception(firstError);
+
     // Only a plain, unpruned, non-uniform pass leaves every layer slice
     // independent of the global cap. That is the precondition for the
     // incremental splice in buildRaymarchTableIncremental().
     out.incrementalSafe = !uniform && !overflow && prunedChildren == 0;
 
     if (out.nodes.empty()) return false;
+    const double buildMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - passStart).count();
     std::cout << "[LocalScene] SDF raymarch table: " << out.nodes.size() << " nodes across "
-              << out.layerRoots.size() << " terrain layer(s); surfaceSeen=" << surfaceSeen
+              << out.layerRoots.size() << " terrain layer(s); units=" << unitCount
+              << " (VULKAN_TABLE_BUILD_UNITS " << (unitsFromEnv ? "set" : "unset") << ")"
+              << " build=" << buildMs << " ms; surfaceSeen=" << surfaceSeen
               << " pruned=" << prunedChildren << " solidChildren=" << solidChildren
               << " emptyChildren=" << emptyChildren << " maxDepth=" << maxDepth
               << " infCornerNodes=" << storedInfNodes << std::endl;

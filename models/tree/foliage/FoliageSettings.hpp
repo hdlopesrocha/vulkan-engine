@@ -5,14 +5,18 @@
 
 #include <glm/glm.hpp>
 
+#include "FoliageCardLod.hpp"
+
 // CPU-side knobs shared by the card builder and the renderer. The builder uses
 // density/size/jitter/cards-per-cluster/leaf type/seed; the renderer uses
 // enabled/alphaCutoff/wind/cull/tint. One value type keeps the editor, the
 // loader and the GPU draw in sync.
 //
-// The per-card LOD (rank 0..15 packed in FoliageInstance::atlasCell) needs no
-// setting: Foliage.vert derives the 16/8/4 rank limits from the card's
-// projected size, and cullDistance remains the only far-range knob.
+// Card density has two independent controls. Foliage.vert always derives its
+// 16/8/4 rank limits from the projected card size (a draw-time LOD that costs
+// no instance memory). FoliageCardLod is the optional build-time cap: it stops
+// emitting the least important ranks, so the instance buffer itself shrinks.
+// Its default keeps every card, exactly matching the pre-LOD output.
 namespace foliage {
 
 struct FoliageSettings {
@@ -25,6 +29,7 @@ struct FoliageSettings {
     int cardsPerCluster = 16;    // 1..32 leaf cards emitted per cluster
     int leafTypeOverride = -1;   // -1 = family pair, else exact atlas cell 0..5
     std::uint32_t seed = 7u;     // deterministic card scatter seed
+    FoliageCardLod cardLod{};    // optional per-tree rank cap; default keeps all
 
     // Wind / draw
     float windStrength = 1.0f;       // user multiplier for update()'s ambient wind
@@ -42,11 +47,11 @@ struct FoliageSettings {
 };
 
 // FNV-1a over the builder-only fields (density, size, jitter, cards per
-// cluster, leaf override, seed, tint). Render-only knobs are excluded so
-// toggling wind/cull/alpha does not rebuild the card vector. LayerFoliage
-// stores the loader's hash; MyApp compares it before reusing the worker-built
-// instances, which closes the load-time settings race that the dirty flag
-// alone could not detect.
+// cluster, leaf override, seed, tint, and an enabled card LOD). Render-only
+// knobs are excluded so toggling wind/cull/alpha does not rebuild the card
+// vector. LayerFoliage stores the loader's hash; MyApp compares it before
+// reusing the worker-built instances, which closes the load-time settings race
+// that the dirty flag alone could not detect.
 inline std::uint64_t hashSettings(const FoliageSettings& settings) {
     std::uint64_t hash = 1469598103934665603ull;
     auto mix = [&hash](std::uint64_t value) {
@@ -67,6 +72,16 @@ inline std::uint64_t hashSettings(const FoliageSettings& settings) {
     mixFloat(settings.tint.r);
     mixFloat(settings.tint.g);
     mixFloat(settings.tint.b);
+    // The default LOD (every rank) mixes nothing, so an unchanged scene keeps
+    // the exact pre-LOD hash. An enabled cap changes the emitted card vector,
+    // so it must invalidate a reused worker-built vector.
+    if (settings.cardLod.enabled()) {
+        mix(static_cast<std::uint64_t>(
+            static_cast<std::uint32_t>(settings.cardLod.nearRanks)));
+        mix(static_cast<std::uint64_t>(
+            static_cast<std::uint32_t>(settings.cardLod.farRanks)));
+        mixFloat(settings.cardLod.distance);
+    }
     return hash;
 }
 

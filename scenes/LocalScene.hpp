@@ -76,6 +76,13 @@ public:
     // One table pass. The wrapper retries with a per-layer budget when the
     // global cap prunes a layer; uniform==true keeps every layer inside
     // `perLayerBudget` nodes and reports any layer that still does not fit.
+    //
+    // The pass builds one detached slice per eligible layer on the scene's
+    // ThreadPool (concurrency capped by VULKAN_TABLE_BUILD_UNITS, default
+    // min(layers, hardware threads)), stitches the slices together in layer
+    // order and rebases their absolute child links as it appends. The result
+    // is byte-identical to the serial walk; a unit failure joins every worker
+    // and rethrows, so a partially built table is never returned.
     bool buildRaymarchTablePass(OctreeRaymarchTable& out, size_t maxNodes,
                                 size_t perLayerBudget, bool uniform,
                                 bool& overflow, size_t& eligibleLayerCount);

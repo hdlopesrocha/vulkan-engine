@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -16,11 +18,14 @@
 #include <utility>
 #include <vector>
 
+#include <glm/glm.hpp>
+
 #include "../math/HeightMap.hpp"
 #include "../math/geometry/BoundingBox.hpp"
 #include "../math/geometry/BoundingSphere.hpp"
 #include "../models/tree/TreeHandler.hpp"
 #include "../models/tree/TreeParameters.hpp"
+#include "../models/tree/foliage/FoliageCardLod.hpp"
 #include "../models/tree/foliage/FoliageSystem.hpp"
 #include "../space/Octree.hpp"
 #include "../utils/LayerFoliage.hpp"
@@ -40,6 +45,9 @@ struct Unit {
     std::vector<treeimpostor::Spot> spots;
     std::shared_ptr<LayerFoliage> foliage;
     std::string log;
+    // Stamp measurement, filled by the worker that owns the unit.
+    double stampSeconds = 0.0;
+    size_t cards = 0;
 };
 
 // One finished stamp unit as the coordinator sees it. `stamped` is false when
@@ -52,6 +60,68 @@ struct CompletedUnit {
 
 bool cancelled(const std::atomic<bool>* cancel) {
     return cancel != nullptr && cancel->load(std::memory_order_acquire);
+}
+
+double ratePerSecond(size_t count, double seconds) {
+    return seconds > 1e-9 ? static_cast<double>(count) / seconds : 0.0;
+}
+
+// Optional builder-side card LOD (T13). The caller's policy is used when no
+// override is set; its default keeps every card. `viewCenter` is the same
+// point that drives the near-first unit order (the loader camera for
+// Lisbon/Madeira, the map origin for the app-global Main forest), so the
+// distance tier and the ordering agree on what "near" means.
+void applyCardLodEnv(foliage::FoliageCardLod& lod, const glm::vec3& viewCenter,
+                     const char* name) {
+    auto parseRanks = [name](const char* envName) -> int {
+        const char* env = std::getenv(envName);
+        if (env == nullptr || *env == '\0') return 0;
+        const long value = std::atol(env);
+        if (value < 1 || value > foliage::kCardRankCount) {
+            std::cerr << "[" << name << "] " << envName << "=" << env
+                      << " ignored (expected 1.." << foliage::kCardRankCount
+                      << ")" << std::endl;
+            return 0;
+        }
+        return static_cast<int>(value);
+    };
+
+    if (const int ranks = parseRanks("VULKAN_FOLIAGE_CARD_RANKS"); ranks > 0) {
+        lod.nearRanks = ranks;
+    }
+
+    if (const char* env = std::getenv("VULKAN_FOLIAGE_CARD_LOD")) {
+        // "<metres>" or "<metres>:<far ranks>"; the bare distance keeps 4 of
+        // the 16 ranks beyond the ring.
+        float distance = 0.0f;
+        int farRanks = 4;
+        const int parsed = std::sscanf(env, "%f:%d", &distance, &farRanks);
+        if (parsed >= 1 && std::isfinite(distance) && distance > 0.0f) {
+            lod.distance = distance;
+            lod.farRanks = std::clamp(farRanks, 1, foliage::kCardRankCount);
+        } else {
+            std::cerr << "[" << name << "] VULKAN_FOLIAGE_CARD_LOD=" << env
+                      << " ignored (expected <metres>[:<ranks>])"
+                      << std::endl;
+        }
+    }
+
+    if (!lod.enabled()) {
+        std::cout << "[" << name << "] card LOD: off (all "
+                  << foliage::kCardRankCount << " ranks per cluster)"
+                  << std::endl;
+        return;
+    }
+    if (lod.distance > 0.0f) {
+        std::cout << "[" << name << "] card LOD: " << lod.nearRanks
+                  << " ranks within " << lod.distance << " m of ("
+                  << viewCenter.x << ", " << viewCenter.y << ", "
+                  << viewCenter.z << "), " << lod.farRanks << " ranks beyond"
+                  << std::endl;
+    } else {
+        std::cout << "[" << name << "] card LOD: " << lod.nearRanks
+                  << " ranks per cluster (global cap)" << std::endl;
+    }
 }
 
 } // namespace
@@ -100,6 +170,13 @@ Assets build(const HeightFunction& heightFunction,
     const char* phase = phaseName ? phaseName : "biome forest";
     const float sampleStep = std::max(heightStep, 1.0f);
 
+    // Card LOD is a build input for this call only. The env overlay is
+    // deliberately not written back into `settings.foliage`: LayerFoliage's
+    // settingsHash stays the caller's live snapshot, so MyApp reuses the
+    // reduced worker-built vector instead of rebuilding full cards.
+    foliage::FoliageSettings foliageSettings = settings.foliage;
+    applyCardLodEnv(foliageSettings.cardLod, settings.preferredCenter, name);
+
     try {
         const auto start = std::chrono::steady_clock::now();
 
@@ -110,17 +187,39 @@ Assets build(const HeightFunction& heightFunction,
             return assets;
         }
 
-        auto workerLimit = [](const char* envName, size_t fallback) {
+        auto workerLimit = [name](const char* envName, size_t fallback,
+                                  bool* usedEnv) {
             if (const char* env = std::getenv(envName)) {
                 const long value = std::atol(env);
-                if (value >= 1 && value <= static_cast<long>(kLayerCount))
+                if (value >= 1 && value <= static_cast<long>(kLayerCount)) {
+                    *usedEnv = true;
                     return static_cast<size_t>(value);
+                }
+                std::cerr << "[" << name << "] " << envName << "=" << env
+                          << " ignored (expected 1.." << kLayerCount << ")"
+                          << std::endl;
             }
             return fallback;
         };
-        const size_t stampUnits = workerLimit("VULKAN_TREE_STAMP_UNITS", 6);
+        // One worker per (family, generation) unit, capped by the hardware
+        // thread count. The units are already the independent work split; the
+        // stamp tail is set by the slowest unit, so leaving units queued behind
+        // a smaller cap only lengthens the phase. The phase log reports busy
+        // time, effective concurrency and the worst unit so the next A/B can
+        // show whether the extra slots pay off; VULKAN_TREE_STAMP_UNITS=6
+        // restores the historical six-slot cap.
+        bool stampUnitsOverridden = false;
+        const size_t defaultStampUnits = std::min<size_t>(
+            kLayerCount,
+            std::max<size_t>(1, std::thread::hardware_concurrency()));
+        const size_t stampUnits = workerLimit("VULKAN_TREE_STAMP_UNITS",
+                                              defaultStampUnits,
+                                              &stampUnitsOverridden);
         std::cout << "[" << name << "] worker budget: stamp " << stampUnits
-                  << " units" << std::endl;
+                  << " units ("
+                  << (stampUnitsOverridden ? "VULKAN_TREE_STAMP_UNITS"
+                                           : "default: up to one per unit")
+                  << ")" << std::endl;
 
         std::counting_semaphore<kLayerCount> stampSlots(
             static_cast<std::ptrdiff_t>(stampUnits));
@@ -201,6 +300,10 @@ Assets build(const HeightFunction& heightFunction,
             foliageAsset->family =
                 static_cast<foliage::TreeFamily>(unit.family);
             foliageAsset->seedBase = model.seedBase;
+            // Hash the caller's snapshot, not `foliageSettings`: the env card
+            // LOD overlay is a build override, so MyApp must see its live hash
+            // unchanged and reuse the reduced worker-built vector instead of
+            // rebuilding full cards on the render thread.
             foliageAsset->settingsHash =
                 foliage::hashSettings(settings.foliage);
             foliageAsset->revision =
@@ -234,11 +337,37 @@ Assets build(const HeightFunction& heightFunction,
             const auto& impostor = assets.impostors[unit.index];
             const size_t instanceCount =
                 std::min(impostor->instances.size(), unit.spots.size());
+            const size_t clusters = treeHandler.generator.foliage.size();
+            const size_t cardsPerCluster = static_cast<size_t>(
+                std::clamp(foliageSettings.cardsPerCluster, 0, 32));
+            const float density =
+                std::clamp(foliageSettings.density, 0.0f, 1.0f);
+            // Reserve up front: these vectors have this worker as their only
+            // writer, so regrowing them would spend time in the allocator and
+            // copy the cards again. The estimate follows the per-tree card-LOD
+            // tier, so an enabled cap does not leave the asset with full-card
+            // capacity.
+            size_t expectedCards = 0;
+            for (size_t i = 0; i < instanceCount; ++i) {
+                const float ranks = static_cast<float>(
+                    foliageSettings.cardLod.rankLimit(glm::distance(
+                        impostor->instances[i].position,
+                        settings.preferredCenter)));
+                const double perTree =
+                    static_cast<double>(clusters) *
+                    static_cast<double>(cardsPerCluster) *
+                    static_cast<double>(density) *
+                    (ranks / static_cast<float>(foliage::kCardRankCount));
+                expectedCards += static_cast<size_t>(std::ceil(perTree));
+            }
+            foliageAsset->transforms.reserve(instanceCount);
+            foliageAsset->instances.reserve(expectedCards);
+
             const auto stampUnitStart = std::chrono::steady_clock::now();
             for (size_t i = 0; i < instanceCount; ++i) {
                 if (cancelled(cancel)) return false;
                 const LayerImpostorInstance& inst = impostor->instances[i];
-                Transformation treeModel(
+                const Transformation treeModel(
                     glm::vec3(inst.scale), inst.position,
                     glm::degrees(inst.yaw), 0.0f, 0.0f);
                 treeHandler.applyToOctree(
@@ -247,21 +376,30 @@ Assets build(const HeightFunction& heightFunction,
                 foliageAsset->transforms.push_back(treeModel);
                 foliage::FoliageSystem::appendTree(
                     foliageAsset->instances, treeHandler, treeModel,
-                    foliageAsset->family, settings.foliage,
+                    foliageAsset->family, foliageSettings,
                     foliageAsset->seedBase + static_cast<uint32_t>(i), -1,
-                    glm::vec3(1.0f));
+                    glm::vec3(1.0f),
+                    glm::distance(inst.position, settings.preferredCenter));
             }
             const double stampSeconds = std::chrono::duration<double>(
                 std::chrono::steady_clock::now() - stampUnitStart).count();
+            unit.cards = foliageAsset->instances.size();
+            const size_t nodeStamps =
+                instanceCount * treeHandler.stats.nodes;
             std::ostringstream log;
             log << "\t[" << name << "] "
                 << treebiome::layerName(familyId, generation) << ": "
-                << instanceCount << " instances, " << treeHandler.stats.nodes
+                << instanceCount << " instances, " << nodeStamps
+                << " node-stamps, " << treeHandler.stats.nodes
                 << " source nodes, " << treeHandler.stats.foliageClusters
-                << " foliage clusters, height "
+                << " foliage clusters, " << unit.cards << " cards, height "
                 << treebiome::worldHeight(familyId, generation) << " m, leaf "
                 << treeHandler.params.meshMinSize << " m, stamped in "
-                << stampSeconds << " s\n";
+                << stampSeconds << " s (" << ratePerSecond(instanceCount,
+                                                          stampSeconds)
+                << " inst/s, " << ratePerSecond(nodeStamps, stampSeconds)
+                << " node-stamps/s)\n";
+            unit.stampSeconds = stampSeconds;
             unit.log = log.str();
             return true;
         };
@@ -335,14 +473,13 @@ Assets build(const HeightFunction& heightFunction,
                        outstanding < stampUnits) {
                     Unit& unit = units[stampOrder[nextToStart++]];
                     if (!unit.foliage) continue;
+                    // `outstanding < stampUnits` already bounds the live
+                    // workers, so this path needs no second slot counter; the
+                    // historical all-at-once path keeps the semaphore.
                     stampWorkers.emplace_back(
-                        [&stampUnit, &unit, &stampSlots, &completionMutex,
-                         &completionCv, &completionQueue]() {
-                            bool stamped = false;
-                            {
-                                SlotGuard slot(stampSlots);
-                                stamped = stampUnit(unit);
-                            }
+                        [&stampUnit, &unit, &completionMutex, &completionCv,
+                         &completionQueue]() {
+                            const bool stamped = stampUnit(unit);
                             {
                                 std::lock_guard<std::mutex> lock(
                                     completionMutex);
@@ -385,15 +522,37 @@ Assets build(const HeightFunction& heightFunction,
         }
         const double stampSeconds = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - stampStart).count();
+        // Busy time is the sum of the units' own stamp loops. Effective
+        // concurrency below the slot count means the phase ran out of runnable
+        // units (the nine-unit tail), not that workers idled. The worst unit is
+        // the floor when every unit can start at once.
+        double busySeconds = 0.0;
+        double worstUnitSeconds = 0.0;
+        size_t stampedUnits = 0;
+        size_t totalCards = 0;
+        for (const Unit& unit : units) {
+            if (unit.stampSeconds <= 0.0) continue;
+            busySeconds += unit.stampSeconds;
+            worstUnitSeconds = std::max(worstUnitSeconds, unit.stampSeconds);
+            totalCards += unit.cards;
+            ++stampedUnits;
+        }
+        const double effectiveConcurrency =
+            stampSeconds > 1e-9 ? busySeconds / stampSeconds : 0.0;
         std::cout << "[load] " << phase << " stamp "
-                  << stampSeconds * 1000.0 << " ms" << std::endl;
+                  << stampSeconds * 1000.0 << " ms (" << stampedUnits
+                  << " units, busy " << busySeconds * 1000.0
+                  << " ms, effective concurrency " << effectiveConcurrency
+                  << " of " << stampUnits << ", worst unit "
+                  << worstUnitSeconds * 1000.0 << " ms)" << std::endl;
         for (const Unit& unit : units) std::cout << unit.log;
 
         const double totalSeconds = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - start).count();
         std::cout << "[" << name << "] placed and stamped in " << totalSeconds
                   << " s (instances " << instanceSeconds << " s, stamp "
-                  << stampSeconds << " s)" << std::endl;
+                  << stampSeconds << " s, cards " << totalCards << ")"
+                  << std::endl;
         std::cout << "[load] " << phase << " total "
                   << totalSeconds * 1000.0 << " ms" << std::endl;
     } catch (const std::exception& e) {

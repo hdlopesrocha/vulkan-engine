@@ -14,6 +14,8 @@
 //    so it can be unit-tested standalone and reused by any widget.
 //  * Zero steady-state allocation: every buffer is (re)allocated only in
 //    setFftSize()/reset(); analyzeWindow()/updateIdle() never allocate.
+//  * Idle-aware: after the decay has settled updateIdle() is O(1) (one
+//    branch), so callers can tick the analyser every frame with no source.
 //  * Radix-2 Cooley-Tukey FFT, iterative in-place, N = 512..4096. At these
 //    sizes the cost is negligible next to a frame (< 100k flops/window).
 //  * The widget feeds one mono window per call (decoded PCM around the
@@ -51,12 +53,23 @@ public:
     void setBeatSensitivity(float threshold);
 
     // Analyse one mono window of exactly fftSize() samples at sampleRate Hz.
-    // Updates features, smoothed spectrum and the waveform ring.
+    // Updates features, smoothed spectrum and the waveform ring. Marks the
+    // analyser active (see isActive()).
     void analyzeWindow(const float* mono, uint32_t sampleRate);
 
     // Decay beat/spectrum/amplitude toward silence (call when paused,
     // stopped, or starved of data). dt in seconds.
+    //
+    // Once every decayed quantity has settled below the silence threshold the
+    // residual tails are snapped to zero and the analyser becomes inactive;
+    // further calls then return immediately (one branch, no O(N) spectrum
+    // wipe) until analyzeWindow() feeds a new window. Callers may keep calling
+    // this every frame while nothing plays.
     void updateIdle(float dt);
+
+    // True while live analysis data is present: a window was analysed and the
+    // idle decay has not fully settled yet. Cheap enough to poll per frame.
+    bool isActive() const { return active_; }
 
     // Clear spectra, followers and waveform history; keeps settings.
     void resetHistory();
@@ -93,6 +106,12 @@ private:
 
     AudioFeatures features_{};
     float slowEnergy_ = 0.0f;   // slow follower for onset detection
+    // Active/settled state for the idle decay (report T12). `spectralPeak_`
+    // is a decay-only envelope of the largest raw magnitude seen, i.e. an
+    // upper bound for the decaying smoothed spectrum, so the settle check
+    // needs no scan of smoothedMag_ in updateIdle().
+    float spectralPeak_ = 0.0f;
+    bool active_ = false;
 
     std::vector<float> window_;       // analysis window, size N
     std::vector<float> fftIn_;        // windowed input, size N

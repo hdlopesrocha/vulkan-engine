@@ -2243,6 +2243,48 @@ void VulkanApp::transitionImageLayout(VkImage image, VkFormat format, VkImageLay
     });
 }
 
+#ifndef NDEBUG
+namespace {
+
+// Debug-only command-buffer allocation backtrace (report T11).
+//
+// The trail exists so a failing vkQueueSubmit2() can be correlated with the
+// code path that recorded the command buffer. Capturing it with
+// backtrace()/backtrace_symbols() on every async command buffer cost 44.02%
+// of the Test-frame CPU in the iteration-4 callgrind profile
+// (backtrace_symbols inclusive, _dl_addr self 38.66%), so capture is now
+// opt-in per process via VULKAN_ALLOC_TRACE=1. When enabled it is bounded to
+// the first kAllocTraceCaptureLimit command buffers so a long session cannot
+// grow m_cmdBacktraces without limit.
+constexpr uint32_t kAllocTraceCaptureLimit = 256;
+
+bool allocTraceEnabled() {
+    // Read once. The state is logged so a captured log always distinguishes
+    // "no backtrace because tracing was off" from "no backtrace because the
+    // failing buffer was never traced".
+    static const bool enabled = [] {
+        const char* v = std::getenv("VULKAN_ALLOC_TRACE");
+        const bool on = v != nullptr && v[0] == '1';
+        std::cout << "[VulkanApp] command-buffer allocation backtrace ";
+        if (on) {
+            std::cout << "ENABLED (bounded to the first " << kAllocTraceCaptureLimit << " command buffers)";
+        } else {
+            std::cout << "disabled (set VULKAN_ALLOC_TRACE=1 to capture)";
+        }
+        std::cout << std::endl;
+        return on;
+    }();
+    return enabled;
+}
+
+uint32_t nextAllocTraceIndex() {
+    static std::atomic<uint32_t> index{0};
+    return index.fetch_add(1, std::memory_order_relaxed);
+}
+
+} // namespace
+#endif // !NDEBUG
+
     VkCommandBuffer VulkanApp::allocatePrimaryCommandBuffer() {
         // Grab next pre-allocated command buffer from the ring and reset it.
         // This avoids per-call vkAllocateCommandBuffers/vkFreeCommandBuffers
@@ -2313,23 +2355,32 @@ void VulkanApp::transitionImageLayout(VkImage image, VkFormat format, VkImageLay
             m_commandBufferPoolMap[cmd] = pool;
 
 #ifndef NDEBUG
-            // Capture an allocation backtrace for this command buffer so
-            // we can later correlate failing vkQueueSubmit2() calls with
-            // the code path that allocated/recorded the command buffer.
-            // Debug-only: backtrace_symbols calls malloc and walks ELF
-            // symbol tables — measurable overhead on a hot path.
-            void* bt_buf[32];
-            int bt_n = backtrace(bt_buf, 32);
-            char** bt_syms = backtrace_symbols(bt_buf, bt_n);
-            std::string bt_str;
-            for (int i = 1; i < bt_n; ++i) {
-                if (bt_syms && bt_syms[i]) {
-                    bt_str += bt_syms[i];
-                    bt_str += "\n";
+            // Optional allocation backtrace for this command buffer so a
+            // failing vkQueueSubmit2() can be correlated with the code path
+            // that allocated/recorded it (see allocTraceEnabled() above).
+            // Off unless VULKAN_ALLOC_TRACE=1: backtrace_symbols() calls
+            // malloc and walks the ELF symbol tables, which measured 44% of
+            // the Test-frame CPU when it ran on every async command buffer.
+            if (allocTraceEnabled()) {
+                const uint32_t traceIndex = nextAllocTraceIndex();
+                if (traceIndex < kAllocTraceCaptureLimit) {
+                    void* bt_buf[32];
+                    int bt_n = backtrace(bt_buf, 32);
+                    char** bt_syms = backtrace_symbols(bt_buf, bt_n);
+                    std::string bt_str;
+                    for (int i = 1; i < bt_n; ++i) {
+                        if (bt_syms && bt_syms[i]) {
+                            bt_str += bt_syms[i];
+                            bt_str += "\n";
+                        }
+                    }
+                    if (bt_syms) free(bt_syms);
+                    m_cmdBacktraces[cmd] = bt_str;
+                } else if (traceIndex == kAllocTraceCaptureLimit) {
+                    std::cout << "[VulkanApp] allocation backtrace capture limit (" << kAllocTraceCaptureLimit
+                              << ") reached; later command buffers are not traced." << std::endl;
                 }
             }
-            if (bt_syms) free(bt_syms);
-            m_cmdBacktraces[cmd] = bt_str;
 #endif
         }
         return cmd;

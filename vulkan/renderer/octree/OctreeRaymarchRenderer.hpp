@@ -44,17 +44,18 @@
 // branch (layer tint + Fresnel + specular, opaque because the pass writes the
 // solid color/depth targets).
 // The table itself is built by the CPU (Scene::buildRaymarchTable) on a debounce
-// and uploaded here only when its revision differs from the slot's revision.
-// The table buffers are allocated on the first upload, so an empty scene pays
-// no ~64 MB per-frame-slot reservation.
+// and published here only when its revision differs from the slot's revision.
+// Revision buffers are device-local and allocated on first use, so an empty
+// scene reserves nothing; a cleared table releases them.
 //
 // Synchronization: upload() is called from MyApp::update(), which runs after
-// the frame-slot fence wait (VulkanApp::drawFrame). The slot's previous GPU
-// readers are therefore complete, so the host can safely rewrite the mapped
-// buffers. draw()/recordDerive() publish those writes with a HOST barrier
-// because the node buffer is persistently mapped and written with plain
-// memcpy; a slot that received a new revision first runs the OctreeDerive.comp
-// payload pass and barriers its writes to the fragment march.
+// the frame-slot fence wait (VulkanApp::drawFrame). A published revision is
+// immutable: the upload submission copies the host staging arena into the new
+// device-local buffers and waits on the graphics queue before the slot is
+// rebound, and its TRANSFER_WRITE -> SHADER_READ barrier publishes both buffers
+// to the fragment march and the derive compute pass. A slot that first uses a
+// revision records OctreeDerive.comp and barriers its writes to that slot's
+// march (see recordDerive()).
 class OctreeRaymarchRenderer : public Renderer {
 public:
     static constexpr uint32_t RAYMARCH_FRAMES = VulkanApp::MAX_FRAMES_IN_FLIGHT;
@@ -65,17 +66,37 @@ public:
     static constexpr uint32_t HIT_RECORD_ATTACHMENTS = 3;
     static constexpr VkFormat HIT_RECORD_FORMAT = VK_FORMAT_R32G32B32A32_SFLOAT;
 
-    // Hard CPU-side cap: 3,145,728 nodes * 96 B = 288 MiB per frame slot, plus
+    // Hard CPU-side cap: NODE_CAP nodes * 96 B ≈ 384 MiB per frame slot, plus
     // derived QEF payload. The wide Lisbon map (40 x 50 km at 125 m), its water
     // slab, the five landmark layers and the OSM road network need ~2.2M nodes;
     // the nine tree layers add ~220k (about 2.43M total). The breadth-first walk stores the shallow
     // levels whole and prunes the deepest surface children when a scene exceeds
     // the cap; the parent's trilinear field keeps those regions continuous
     // instead of leaving holes. Larger scenes degrade the same way.
-    static constexpr size_t NODE_CAP = 3'145'728;
-    // One root per visible terrain layer (Solid + Water). Generous for a
-    // dynamic layer list; extra layers beyond this are ignored.
+    //
+    // T7: upload() refuses (and logs) a table whose node vector exceeds
+    // maxNodes() or NODE_CAP; the old silent std::min() truncation is gone.
+    // Madeira benches 642 km of OSM roads and bores 103 km of tunnel into an
+    // 11-root scene (terrain + water + nine forest roots). Its 8 m tunnel voids
+    // alone are ~0.7M stored surface nodes, so the old 3.15M cap pushed the
+    // scene into the per-layer fallback, which prunes the deepest (road and
+    // tunnel) nodes first and erases exactly what the tunnels are for. 4.19M
+    // keeps the scene at ~3.2M with headroom; Lisbon is unchanged at 2.43M.
+    static constexpr size_t NODE_CAP = 4'194'304;
+    // Hard shader root limit: mirrors RM_MAX_ROOTS in
+    // shaders/includes/octree/RaymarchPrelude.glsl, whose root-interval arrays
+    // are sized RM_MAX_ROOTS at compile time. Raising this constant without
+    // raising the GLSL value (and rebuilding the shaders) would silently drop
+    // every root past entry 15, so upload() refuses such a table instead
+    // (T7). Lisbon currently sits exactly at 16/16.
+    static constexpr size_t SHADER_MAX_ROOTS = 16;
+    // Upper bound the buffer/descriptor model was sized for. It is inactive
+    // while SHADER_MAX_ROOTS is the publish gate; a future paged root table
+    // would use it as the page capacity. Kept so callers/docs do not grow the
+    // root buffer past the layout the shader was designed against.
     static constexpr size_t ROOT_CAP = 256;
+    static_assert(SHADER_MAX_ROOTS <= ROOT_CAP,
+                  "the shader root limit must fit the root-buffer ceiling");
 
     // Primary camera-ray step budget (T1 step-budget A/B). init() reads the
     // optional VULKAN_PRIMARY_STEPS environment value once, clamps it into
@@ -144,6 +165,22 @@ public:
     // Publish `table` into the frame slot's buffers. Cheap when the slot
     // already holds this revision (the common case: rebuilds are debounced).
     // An actual upload marks the slot for recordDerive().
+    //
+    // T7 (budget): once per published revision this logs
+    //   budget revision=<v> roots=<n>/<RM_MAX_ROOTS> (<pct>%) nodes=<n>/<NODE_CAP> (<pct>%)
+    // plus a WARNING line per metric at >= 80%. A table that overflows the
+    // shader root limit, NODE_CAP or the device descriptor range is refused
+    // (logged) and the slot keeps its previous revision; the silent
+    // std::min() truncation is gone.
+    //
+    // T8 (upload cost): revisions are immutable and shared, so a republish
+    // still allocates fresh device buffers, but only the node pages whose
+    // bytes changed are gathered on the host; the unchanged ranges are
+    // device-copied from the previous revision's node buffer. The first
+    // revision, a content-hash/layout mismatch, a base that is already gone
+    // or derived too recently, and tables whose changed set covers most of
+    // the buffer fall back to the full host upload. See upload() and the
+    // README notes for the staging-arena lifetime and memory contract.
     void upload(uint32_t frameIndex, const OctreeRaymarchTable& table);
 
     // Publish the shared revision's host-side table/root upload and, when the
@@ -158,7 +195,8 @@ public:
     // Make the host writes to the shared revision's mapped table/root buffers
     // visible to fragment shader reads. Kept for the fragment-only fallback
     // path; MyApp records recordDerive(), which calls this when no derive pass
-    // runs.
+    // runs. The T8 publish path barriers its own transfer submission, so this is
+    // a no-op for the shipped path.
     void recordHostWriteBarrier(VkCommandBuffer cmd);
 
     // Record the fullscreen pass into the already-begun solid color+depth
@@ -224,11 +262,49 @@ private:
         uint32_t rootCount = 0;
         uint32_t users = 0;
         bool derived = false;
+        // T8: frame slot and upload serial at which recordDerive() first
+        // inserted the derive dispatch for this revision. The next upload()
+        // call for the same slot runs after that slot's fence wait, so a later
+        // publish may read this revision's node buffer as a copy source only
+        // once slotUploadSerial_[derivedSlot] has advanced past derivedSerial.
+        // Record fields are re-derived in the new revision, so this is a
+        // liveness guard for the buffer read, not a data dependency.
+        uint32_t derivedSlot = 0;
+        uint64_t derivedSerial = 0;
+    };
+    // T8 persistent host staging arena. It mirrors the most recently published
+    // revision's host bytes: node records at offset 0, root entries at
+    // nodeBytes. It is both the diff reference for the next revision and the
+    // transfer source for the changed ranges, so a publish never allocates or
+    // zero-fills a full-size staging buffer. Capacity grows to the largest
+    // table this renderer publishes; a growth (or a failed allocation)
+    // invalidates the mirror and forces the next publish through the full host
+    // path. HOST_COHERENT + persistently mapped.
+    struct UploadStaging {
+        Buffer buffer;
+        VkDeviceSize capacity = 0;
+        VkDeviceSize nodeBytes = 0;
+        uint32_t nodeCount = 0;
+        uint32_t rootCount = 0;
+        uint64_t version = 0;
+        bool valid = false;
     };
     bool bindSlotRevision(uint32_t fi, int revision);
     void releaseSlotRevision(uint32_t fi);
     int acquireRevision();
     void destroyRevisionBuffers(SharedRevision& revision);
+    // Creates or grows the persistent staging arena to at least `bytes`.
+    // Reallocation drops the mirror (valid = false) so no stale bytes can be
+    // used as a diff base. Returns false when no mapped host buffer is
+    // available; upload() then uses the legacy createDeviceLocalBuffer() path.
+    bool ensureUploadStaging(VkDeviceSize bytes);
+    void destroyUploadStaging();
+    // Publishes `table` as a new revision and returns its index, or -1 when
+    // the buffers could not be created. Caller binds it to the frame slot.
+    int publishRevision(const OctreeRaymarchTable& table);
+    // T7: one budget line per published revision plus a warning line for every
+    // metric at >= 80%. Percentages use NODE_CAP and SHADER_MAX_ROOTS.
+    void logBudget(uint64_t version, size_t rootCount, size_t nodeCount) const;
 
     // Creates/destroys the per-slot hit-record images and (re)writes the set-3
     // sampling descriptors. createHitRecordTargets is a no-op when the size is
@@ -253,6 +329,29 @@ private:
     std::array<VkDescriptorSet, RAYMARCH_FRAMES> sets_{};
     std::vector<SharedRevision> revisions_;
     std::array<int, RAYMARCH_FRAMES> slotRevision_{-1, -1, -1};
+
+    // ── T7/T8 publish bookkeeping ──────────────────────────────────────────
+    UploadStaging uploadStaging_;
+    // Monotonic count of upload() calls (one per frame slot opportunity). It
+    // timestamps recordDerive() and proves a base revision's derive finished
+    // before its node buffer is read as a copy source.
+    uint64_t uploadSerial_ = 0;
+    // Highest upload serial seen per frame slot. A slot only gets a new upload
+    // after drawFrame() waited its fence, so a base revision's derive is
+    // provably complete once the serial for derivedSlot moved past the serial
+    // recorded by recordDerive().
+    std::array<uint64_t, RAYMARCH_FRAMES> slotUploadSerial_{};
+    // A table revision refused by the hard budget gate is logged once; every
+    // later upload() of the same revision is a silent no-op until a different
+    // revision (or an empty table clear) arrives.
+    uint64_t refusedVersion_ = 0;
+    // A revision whose publish failed (staging/buffer allocation or transfer)
+    // is also not retried every frame: the failure is logged once and the same
+    // version stays skipped until a new revision arrives or the table clears.
+    uint64_t failedVersion_ = 0;
+    // T8 opt-out: VULKAN_OCTREE_PARTIAL_UPLOAD=0 forces the full host upload
+    // (A/B reference and escape hatch for the persistent staging arena).
+    bool partialUpload_ = true;
 
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;

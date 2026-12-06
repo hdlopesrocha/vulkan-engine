@@ -35,7 +35,11 @@ composited before the post-process pass. Set
 `setInstances()` forwards the packed cell + rank in `axisZCell.w`; the vertex
 shader masks the cell and uses the rank for a per-card LOD (16/8/4 cards by
 projected height). The renderer itself never sorts or filters the buffer, so
-the same settings/seed keep the same card order and ranks.
+the same settings/seed keep the same card order and ranks. A builder-side rank
+cap (`FoliageSettings::cardLod`, see
+[`docs/foliage.md`](../../../docs/foliage.md#build-time-card-lod)) can already
+have removed whole ranks before upload; the renderer draws exactly what was
+uploaded and `instanceCount()` reports that reduced count.
 
 ## Wind
 
