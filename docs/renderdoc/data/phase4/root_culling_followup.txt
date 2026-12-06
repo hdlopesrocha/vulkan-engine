@@ -1,0 +1,26 @@
+Root and card tail culling follow-up (2026-12-06)
+
+Same Renoir host, debug build, 1280x720, default loader camera, 64 ready
+frames, VULKAN_BENCH_REPORT=1. Raw logs:
+/tmp/opencode/rootcull_lisbon3.log, rootcull_lisbon4.log and
+/tmp/opencode/rootcull_madeira.log (outside the repository).
+
+Lisbon (forest layers reordered after the five landmarks):
+[LocalScene] SDF raymarch table: 2403722 nodes across 16 terrain layer(s)
+[MyApp] visible raymarch roots 6/16 mask=0xffc4
+[Bench] frames=65 gpu=999.059 post=0.952 sky=0.368 cpu_update=82.300
+        cpu_record=10.539 cull=0.023 brush=0.163 video=0.020 cards=0.000
+        impostors=0.000 traversal=489.238 solid=508.260 veg=0.017
+Second run: gpu=1003.795 (1.004 s), so the acceptance is at the 1.0 s edge.
+
+Madeira:
+[LocalScene] SDF raymarch table: 2195168 nodes across 11 terrain layer(s)
+[MyApp] visible raymarch roots 2/11
+[Bench] frames=65 gpu=729.317 post=1.086 sky=0.365 cpu_update=42.181
+        cpu_record=10.259 cull=0.022 brush=0.213 video=0.022 cards=0.000
+        impostors=0.001 traversal=270.429 solid=422.143 veg=35.025
+
+Card tail: FoliageRenderer's flat instance buffer is in scene layer order. The
+nine forest layers are appended last, so when their real roots are hidden the
+matching card ranges are trimmed from the draw. The same visibility state
+keeps the billboards on until the hand-off hysteresis closes.

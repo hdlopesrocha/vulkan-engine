@@ -8,7 +8,7 @@ scripts with no third-party dependencies beyond the report environment
 |---|---|
 | `parse_phase4.py` | Parses `logs/perf/phase4/*.log` into `data/phase4/{summary,load_phases,forest_units,frame_stats}.csv` and `measurements.txt`. |
 | `parse_renderdoc_phase4.py` | Converts the RenderDoc capture XML export into `data/phase4/capture_stats.json` (draw/dispatch/barrier/resource counts). |
-| `make_phase4_charts.py` | Generates the report charts under `figures/phase4/`, including the tree-model cache follow-up. |
+| `make_phase4_charts.py` | Generates the report charts under `figures/phase4/`, including the tree-model cache and root/card-culling follow-ups. |
 
 ## RenderDoc export path
 

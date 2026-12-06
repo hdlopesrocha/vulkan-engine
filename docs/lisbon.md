@@ -206,6 +206,14 @@ family; `VULKAN_TREES_PER_FAMILY` changes it and `VULKAN_NO_TREES=1` skips the
 forest entirely. The cache build and stamp phase use the bounded
 `VULKAN_TREE_BAKE_UNITS` / `VULKAN_TREE_STAMP_UNITS` slots.
 
+The nine forest layers are appended after the five landmarks (ids stay 3..11),
+so their roots form a contiguous tail. At the default camera the per-frame
+visibility pass hides that tail and trims the shader root count from 16 to 6
+(and the leaf-card instance count with it); the billboards own the distance
+until the 1.10/1.30 hand-off hysteresis brings the real trees and cards back.
+The measured default frame is now **0.999--1.004 s** at 1280x720, at the 1.0 s
+acceptance target, with no real/card/billboard gap before the impostor distance.
+
 ## Raymarch budget
 
 Terrain, water, the five landmark layers and the nine forest layers are

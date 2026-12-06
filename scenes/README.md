@@ -87,6 +87,12 @@ the saved `.scene` bundle directory: bundles are read and written through
   switch no longer pays the 9--12 s generation/atlas bake again. The cached
   `LayerImpostorAtlas` data is shared by Main, Lisbon and Madeira; each layer
   keeps only its own `LayerImpostorInstance` list and `LayerFoliage` cards.
+  The forest layers are appended after the Lisbon landmarks, so their roots
+  form the trailing raymarch tail: `MyApp::updateTreeRealLayer` hides a root
+  outside its grove hand-off, trims the trailing hidden root count and removes
+  the matching leaf-card tail. At the default cameras Lisbon visits 6 of 16
+  roots (0.999--1.004 s) and Madeira 2 of 11 (0.729 s), with the billboards
+  covering the gap up to the 1.10/1.30 hand-off hysteresis.
 - `.scene` V3 bundles no longer store the nine tree layers; V2 bundles that do
   are still readable (their positions 3..11 are consumed and discarded because
   the forest is rebuilt at startup).

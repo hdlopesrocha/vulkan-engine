@@ -242,7 +242,12 @@ family (108 total) and can be changed with `VULKAN_TREES_PER_FAMILY`;
 
 Each layer generates exactly **one** tree (`tree::TreeHandler`) and reuses that
 same skeleton and foliage clusters at every one of its instances; only the
-translation, yaw and uniform scale change. `treebiome::trunkMaterial` picks the bark layer per
+translation, yaw and uniform scale change. The forest layers are the trailing
+raymarch roots; `MyApp::updateTreeRealLayer` hides a root when the camera is
+outside its grove hand-off, trims the trailing hidden root count, and removes
+the matching leaf-card tail (`FoliageRenderer::setVisibleInstanceCount`). The
+billboards remain active until the 1.10/1.30 hysteresis restores the real
+trees and cards together. `treebiome::trunkMaterial` picks the bark layer per
 family: cork oak uses `Bark_006_Grey`, eucalyptus the red peeling `Bark_005`
 and pine `Bark_Pine_003`; the shared tree test shapes use `Bark_006`. The
 baked billboard trunks use `treebiome::trunkBarkColor`, the average albedo of

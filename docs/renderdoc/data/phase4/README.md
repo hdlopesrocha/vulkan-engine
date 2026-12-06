@@ -38,6 +38,8 @@ Madeira's has 2.
 | `capture_stats.json` | RenderDoc frame 4356 inventory (draws, dispatches, barriers, bindings, images, buffers, pipeline/resource counts). |
 | `tree_cache_followup.csv` | Pre-cache vs warm tree-model-cache forest build totals for the report chart. |
 | `tree_cache_followup.txt` | Selected cache/Main/Lisbon/Madeira log lines after the shared `BiomeTreeCache` landed. |
+| `root_culling_followup.csv` | Before/after default-camera frames and visited root counts for Lisbon/Madeira. |
+| `root_culling_followup.txt` | Selected visible-root/`[Bench]` lines for the root and card tail cull. |
 | `measurements.txt` | Selected raw `[load]`, `[raymarch]`, `[Bench]` and `[gpu]` lines for provenance. |
 
 ## Evidence and caveats

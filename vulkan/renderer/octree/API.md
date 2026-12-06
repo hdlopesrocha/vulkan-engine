@@ -20,6 +20,7 @@ buffers, the fullscreen raymarch pipelines and the per-frame hit-record images.
 - `void cleanup(VulkanApp* app) override`
 - `size_t maxNodes() const` — largest node count addressable by the device's storage-buffer descriptor range; pass to `Scene::buildRaymarchTable`.
 - `void setHiddenRootMask(uint32_t mask)` / `uint32_t hiddenRootMask() const` — per-frame root visibility bits; bit `i` silences table root `i` in every march. Recompute whenever the table revision changes.
+- `void setVisibleRootCount(uint32_t count)` / `uint32_t visibleRootCount() const` — leading root entries the shader visits. `MyApp` trims a hidden scene-forest tail so those roots are not looped over at all; `UINT32_MAX` (default) uses the full revision root count.
 - `void upload(uint32_t frameIndex, const OctreeRaymarchTable& table)` — publish a table into the frame slot; cheap when the slot already holds this revision. An actual upload stages the node/root arrays into device-local buffers via `createDeviceLocalBuffer()` and marks the slot for `recordDerive()`.
 - `void recordDerive(VkCommandBuffer cmd, uint32_t frameIndex)` — publish the host writes and run the once-per-revision `OctreeDerive.comp` payload pass before the march; must be outside any dynamic-rendering scope.
 - `void recordHostWriteBarrier(VkCommandBuffer cmd)` — compatibility hook; the node/root tables are immutable device-local uploads and the transfer→shader barrier is recorded by the upload submission, so this is a no-op for the current path.

@@ -66,7 +66,9 @@ Madeira relative to the same camera with \code{VULKAN\_NO\_TREES=1}. Scene
 forests dominate load time (25.4--27.1\s of the Lisbon/Madeira build), and the
 Main cork view reaches \textbf{709.7\ms}. A post-report shared tree-model cache
 then cuts a warm Lisbon forest build to 16.2\s and Madeira to 17.5\s by
-generating/baking the nine models only once. A fresh RenderDoc capture (frame 4356,
+generating/baking the nine models only once. A per-frame root/card tail cull
+then brings the default Lisbon frame to 0.999\s and Madeira to 0.729\s by
+dropping the hidden forest roots and their leaf-card tail. A fresh RenderDoc capture (frame 4356,
 1.51\,GB) confirms a draw-light frame: 15 draws, 2 dispatches, 51 pipeline
 barriers, 9 dynamic-rendering scopes, 97 images and 121 buffers. The main risks
 are Lisbon's exact 16-root budget, the 25--27\s forest build, the lazy-forest
@@ -412,6 +414,55 @@ nine large forest roots, all active in every primary, secondary and shadow
 march. The close camera spends less than the wide view because fewer pixels
 see distant terrain, but the forest roots still overlap the view volume.
 Root visibility/culling is the obvious next lever. \evS
+
+\section{Root and card tail culling}
+\label{sec:cull}
+
+The nine scene-forest layers are appended after terrain, water and the Lisbon
+landmarks (their ids stay 3..11; only the list position changes). The per-frame
+visibility pass therefore has a contiguous forest tail:
+
+- The real SDF root is hidden while the camera is outside the grove hand-off
+  distance, using the nearest instance and the existing 1.10/1.30 hysteresis.
+- Since the forest roots are the last table entries, `visibleRootCount` trims
+  the trailing hidden roots. At the default Lisbon camera this is 16 -> 6
+  roots; Madeira 11 -> 2.
+- The same rule trims the leaf-card tail in `FoliageRenderer`: the flat card
+  buffer follows scene layer order, so hidden trailing forest layers are
+  removed from the instance count. The billboards remain active out to their
+  hand-off, so no real/card/billboard gap opens.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Case & Before & After & Roots & Run \\
+\midrule
+Lisbon default & 1{,}204.6 & 999.1 & 16 -> 6 & 1 \\
+Lisbon default (repeat) & -- & 1{,}003.8 & 16 -> 6 & 2 \\
+Madeira default & 876.1 & 729.3 & 11 -> 2 & 1 \\
+\bottomrule
+\end{tabular}
+\caption{Steady GPU frame with the scene forest visible before and after
+root/card tail culling at 1280$\times$720. Lisbon repeats at 0.999--1.004\s,
+i.e.\ essentially at the 1.0\s acceptance target; Madeira clears 0.75\s.
+\evM}
+\label{tab:cull}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/phase4/root_culling.png}
+\caption{Default-camera frame before/after root and card tail culling. The
+labels show the raymarch roots visited by the shader. \evM}
+\label{fig:cull}
+\end{figure}
+
+The cull is visibility-only: no table rebuild or upload happens, and the
+hidden roots stay resident for the next hand-off. The card trim is a contiguous
+tail with the same visibility state, so the billboards cover the removed cards
+until the real SDF and cards return together. \evM
 
 \section{RenderDoc capture evidence}
 

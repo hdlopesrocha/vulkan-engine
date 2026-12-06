@@ -225,6 +225,34 @@ def tree_cache_reuse():
     plt.close(fig)
 
 
+def root_culling():
+    with open(os.path.join(DATA, "root_culling_followup.csv"), newline="") as f:
+        rows = list(csv.DictReader(f))
+    labels = [r["case"] for r in rows]
+    before = [float(r["before_ms"]) for r in rows]
+    after = [float(r["after_ms"]) for r in rows]
+    roots_before = [r["before_roots"] for r in rows]
+    roots_after = [r["after_roots"] for r in rows]
+    x = np.arange(len(labels))
+    w = 0.35
+    fig, ax = plt.subplots(figsize=(7.5, 4.0))
+    ax.bar(x - w / 2, before, w, color="#9E9E9E",
+           label="before root/card culling")
+    ax.bar(x + w / 2, after, w, color=C_BAKE, label="after tail culling")
+    ax.set_xticks(x, [f"{l}\n{int(b)} -> {int(a)} roots"
+                      for l, b, a in zip(labels, roots_before, roots_after)])
+    ax.set_ylabel("GPU ms per frame")
+    ax.set_title("Scene-forest root and card tail culling")
+    ax.grid(axis="y", alpha=0.25)
+    ax.legend(frameon=False)
+    for i, (a, b) in enumerate(zip(before, after)):
+        ax.text(i - w / 2, a + 18, f"{a:.2f}", ha="center", fontsize=7)
+        ax.text(i + w / 2, b + 18, f"{b:.2f}", ha="center", fontsize=7)
+    ax.set_ylim(0, max(before + after) * 1.16)
+    fig.savefig(os.path.join(OUT, "root_culling.png"))
+    plt.close(fig)
+
+
 def scene_budget():
     cases = ["main_default", "lisbon_default", "madeira_default", "test_default"]
     labels = ["Main", "Lisbon", "Madeira", "Test"]
@@ -324,6 +352,7 @@ def main():
     frame_budget()
     forest_ab()
     tree_cache_reuse()
+    root_culling()
     scene_budget()
     forest_units()
     renderdoc_events()

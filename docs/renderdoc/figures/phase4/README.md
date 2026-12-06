@@ -12,6 +12,7 @@ Figures and selected screenshots for
 | `frame_budget.png` | Steady frame breakdown for Main default/cork, Lisbon default/close, Madeira default/close and Test. |
 | `forest_ab.png` | Forest vs `VULKAN_NO_TREES=1` GPU total for Main/Lisbon/Madeira. |
 | `tree_cache_reuse.png` | Pre-cache vs warm shared tree-model-cache forest build totals. |
+| `root_culling.png` | Default-camera frame before/after scene-forest root and card tail culling. |
 | `scene_budget.png` | Raymarch node and root budgets with the 3.146M node cap and 16-root shader limit. |
 | `renderdoc_events.png` | RenderDoc frame 4356 command/resource counts. |
 

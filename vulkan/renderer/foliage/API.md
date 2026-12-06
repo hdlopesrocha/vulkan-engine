@@ -16,9 +16,10 @@ pipeline and one static instance buffer.
 - `bool setInstances(VulkanApp* app, std::span<const foliage::FoliageInstance> instances)` — converts the CPU cards to the 80-byte GPU layout and uploads one device-local vertex buffer; `atlasCell` is forwarded packed (cell + per-cluster rank) so the vertex LOD can extract both; empty input clears.
 - `void clearInstances(VulkanApp* app)` / `void clear(VulkanApp* app)` — drops the instance buffer, keeps atlas/pipeline.
 - `void update(float timeSeconds, const glm::vec3& windDirection, float windStrength)` — stores the frame clock, normalizes the XZ wind direction and clamps the ambient strength; call before recording. `draw()` uses `windStrength * settings.windStrength`.
-- `void draw(VulkanApp* app, VkCommandBuffer commandBuffer, uint32_t frameIndex, VkDescriptorSet mainSet)` — records the instanced draw into an active solid colour+depth scope using scene set 0; `frameIndex` is accepted for call symmetry and currently unused.
+- `void draw(VulkanApp* app, VkCommandBuffer commandBuffer, uint32_t frameIndex, VkDescriptorSet mainSet)` — records the instanced draw into an active solid colour+depth scope using scene set 0; `frameIndex` is accepted for call symmetry and currently unused. Draws only `visibleInstanceCount()` cards.
 - `bool ready() const` — pipeline, layout, descriptor set, quad buffers and `init()` are valid.
 - `bool hasContent() const` / `uint32_t instanceCount() const` — uploaded card state.
+- `void setVisibleInstanceCount(uint32_t count)` / `uint32_t visibleInstanceCount() const` — leading card instances drawn this frame. Scene forests upload their cards contiguously at the tail, so `MyApp` trims the hidden forest tail to match the raymarch root visibility; `draw()` skips the draw entirely at 0.
 - `uint32_t atlasPreviewWidth() const` / `uint32_t atlasPreviewHeight() const` — CPU colour-atlas preview size (normally 256x128, 64 px per cell).
 - `glm::u8vec4 atlasPreviewPixel(uint32_t x, uint32_t y) const` — preview texel in sRGB bytes; out-of-range returns transparent black.
 

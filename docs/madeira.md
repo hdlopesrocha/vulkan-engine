@@ -89,6 +89,13 @@ bands, so the groves stay on the lower, grass/shrub slopes and avoid the steep
 rock and snow above the tree line. `VULKAN_TREES_PER_FAMILY` changes the
 budget and `VULKAN_NO_TREES=1` skips the forest.
 
+The nine forest roots are the trailing raymarch roots, so the per-frame
+visibility pass trims the shader root count from 11 to 2 at the default
+camera and removes the matching leaf-card tail. The billboards stay active
+until the hand-off hysteresis restores the real trees and cards together. The
+measured default frame is **0.729 s** at 1280x720, below the 0.75 s acceptance
+target.
+
 ## Camera
 
 The scene opens 18 km south of Funchal at 2.2 km altitude, looking north across
