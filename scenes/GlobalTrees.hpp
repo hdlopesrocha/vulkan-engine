@@ -10,6 +10,7 @@
 
 #include "../models/tree/foliage/FoliageSettings.hpp"
 #include "../utils/Layer.hpp"
+#include "BiomeForestBuildSettings.hpp"
 
 class Settings;
 struct LayerFoliage;
@@ -56,16 +57,7 @@ public:
     void stop();
 
 private:
-    struct Parameters {
-        foliage::FoliageSettings foliage;
-        size_t treesPerFamily = 36;
-        float treeLeafSize = 0.0f;
-        int treeNodeCap = 0;
-        int treeClusterCap = 0;
-        float treeFoliageSize = 0.0f;
-    };
-
-    void run(Parameters parameters);
+    void run(sceneforest::BuildSettings settings);
 
     std::vector<std::shared_ptr<Layer>> layers_;
     std::array<std::shared_ptr<LayerImpostor>, kLayerCount> impostors_{};
