@@ -112,6 +112,11 @@ public:
     // indices are only stable within one revision.
     void setHiddenRootMask(uint32_t mask) { hiddenRootMask_ = mask; }
     uint32_t hiddenRootMask() const { return hiddenRootMask_; }
+    // Number of leading root entries the shader must visit. Root visibility
+    // trims trailing hidden roots (the scene forest is ordered last) so the
+    // root loops do not pay for them at all. UINT32_MAX = use the full table.
+    void setVisibleRootCount(uint32_t count) { visibleRootCount_ = count; }
+    uint32_t visibleRootCount() const { return visibleRootCount_; }
 
     // Publish `table` into the frame slot's buffers. Cheap when the slot
     // already holds this revision (the common case: rebuilds are debounced).
@@ -230,6 +235,7 @@ private:
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
     // See setHiddenRootMask(). Re-pushed with every fullscreen march draw.
     uint32_t hiddenRootMask_ = 0;
+    uint32_t visibleRootCount_ = 0xFFFFFFFFu;
 
     // R1 split pair: pass 1 (march -> record + depth) and pass 2 (record ->
     // colour). Both are fullscreen pipelines with no vertex input; pass 1 writes

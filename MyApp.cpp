@@ -459,6 +459,14 @@ public:
     std::unordered_map<Layer::Id, bool> impostorRealVisible_;
     uint64_t foliageAssetSignature_ = 0;
     bool foliageSettingsDirty_ = true;
+    struct FoliageLayerRange {
+        Layer::Id layer = -1;
+        uint32_t count = 0;
+    };
+    // Per-layer card ranges in the flat FoliageRenderer instance buffer, in
+    // scene layer order. The forest is appended last, so a hidden tail can be
+    // removed with one visible-instance count.
+    std::vector<FoliageLayerRange> foliageLayerRanges_;
     // Scene render queues are owned by the generic VulkanApp framework via its
     // SceneQueues member (forward-declared, created and configured below in
     // setup()). MyApp no longer duplicates them; the getXxxQueue() forwarders on
@@ -5918,6 +5926,7 @@ void MyApp::updateTreeRealLayer() {
     // Always recompute from scratch: root indices are only stable within one
     // table revision, so a stale bit could hide an unrelated layer.
     uint32_t hiddenMask = 0;
+    std::unordered_set<Layer::Id> hiddenRealLayers;
     if (world && !useRemote && !sceneContentLoading() && sceneContentReady()) {
         // Cheap idempotent sync: picks up the Layers widget's impostor gate and
         // any asset replaced by a content rebuild.
@@ -5954,6 +5963,7 @@ void MyApp::updateTreeRealLayer() {
             const bool impostorEnabled = layer->impostorEnabled() && familyEnabled;
 
             auto hideRealRoot = [&]() {
+                hiddenRealLayers.insert(layer->id());
                 for (size_t r = 0; r < raymarchTable_.layerRoots.size() &&
                                    r < 32u; ++r) {
                     if (raymarchTable_.layerRoots[r].layerId == layer->id()) {
@@ -5978,11 +5988,17 @@ void MyApp::updateTreeRealLayer() {
                 continue;
             }
 
-            float nearest = std::numeric_limits<float>::infinity();
+            // Grove bounds: one layer can contain several distant groves, so a
+            // single layer-wide sphere is too coarse. The nearest instance is
+            // the conservative grove distance; if it is farther than the
+            // hand-off radius the whole root is outside the view's real
+            // geometry and can be dropped from this frame's root count.
+            float groveDistance = std::numeric_limits<float>::infinity();
             for (const LayerImpostorInstance& inst : asset->instances) {
-                nearest = std::min(nearest, glm::distance(cameraPos, inst.position));
+                groveDistance = std::min(groveDistance,
+                                         glm::distance(cameraPos, inst.position));
             }
-            if (!std::isfinite(nearest)) continue;
+            if (!std::isfinite(groveDistance)) continue;
 
             // Both gates on: hysteresis state is per layer. Real geometry owns
             // everything within the impostor distance; the billboards own the
@@ -5992,16 +6008,16 @@ void MyApp::updateTreeRealLayer() {
             bool& realVisible = impostorRealVisible_[layer->id()];
             if (handoff <= 0.0f) {
                 realVisible = true;
-            } else if (!realVisible && nearest < handoff * 1.10f) {
+            } else if (!realVisible && groveDistance < handoff * 1.10f) {
                 realVisible = true;
                 std::cout << "[MyApp] real geometry shown (layer " << layer->id()
-                          << " '" << layer->name() << "', nearest instance "
-                          << nearest << " m)\n";
-            } else if (realVisible && nearest > handoff * 1.30f) {
+                          << " '" << layer->name() << "', grove distance "
+                          << groveDistance << " m)\n";
+            } else if (realVisible && groveDistance > handoff * 1.30f) {
                 realVisible = false;
                 std::cout << "[MyApp] real geometry hidden (layer " << layer->id()
-                          << " '" << layer->name() << "', nearest instance "
-                          << nearest << " m)\n";
+                          << " '" << layer->name() << "', grove distance "
+                          << groveDistance << " m)\n";
             }
             if (realVisible) continue;
             hideRealRoot();
@@ -6016,6 +6032,33 @@ void MyApp::updateTreeRealLayer() {
         }
     }
     raymarch.setHiddenRootMask(hiddenMask);
+    // Scene-forest roots are appended after terrain/water/landmarks. If the
+    // whole tail is hidden, shrink the root count so the shader loops do not
+    // visit those entries at all. Non-trailing hidden roots stay in the loop
+    // and are skipped by hiddenRootMask.
+    uint32_t visibleRootCount = std::min<uint32_t>(
+        static_cast<uint32_t>(raymarchTable_.layerRoots.size()), 32u);
+    while (visibleRootCount > 0 &&
+           (hiddenMask & (1u << (visibleRootCount - 1u)))) {
+        --visibleRootCount;
+    }
+    raymarch.setVisibleRootCount(visibleRootCount);
+
+    // The same trailing-tier rule applies to the leaf cards: when the real
+    // forest roots are hidden, their card tail is hidden with them. The
+    // impostor billboards own the distance. Card ranges follow scene layer
+    // order, so only a contiguous hidden tail can be trimmed.
+    if (sceneRenderer->foliageRenderer) {
+        uint32_t visibleCards =
+            sceneRenderer->foliageRenderer->instanceCount();
+        for (auto it = foliageLayerRanges_.rbegin();
+             it != foliageLayerRanges_.rend(); ++it) {
+            if (hiddenRealLayers.count(it->layer) == 0) break;
+            visibleCards = it->count > visibleCards
+                               ? 0u : visibleCards - it->count;
+        }
+        sceneRenderer->foliageRenderer->setVisibleInstanceCount(visibleCards);
+    }
 }
 
 void MyApp::refreshTreeFoliageAssets() {
@@ -6048,6 +6091,7 @@ void MyApp::refreshTreeFoliageAssets() {
     const bool settingsDirty = foliageSettingsDirty_;
     foliageSettingsDirty_ = false;
 
+    foliageLayerRanges_.clear();
     std::vector<foliage::FoliageInstance> instances;
     size_t treeLayers = 0;
     size_t reusedLayers = 0;
@@ -6087,18 +6131,25 @@ void MyApp::refreshTreeFoliageAssets() {
         // must also match the live builder settings.
         const bool canReuse = !settingsDirty && !asset->instances.empty() &&
                               asset->settingsHash == currentSettingsHash;
+        const size_t rangeStart = instances.size();
         if (canReuse) {
             instances.insert(instances.end(), asset->instances.begin(),
                              asset->instances.end());
             ++reusedLayers;
-            continue;
+        } else {
+            ++rebuiltLayers;
+            for (size_t t = 0; t < asset->transforms.size(); ++t) {
+                foliage::FoliageSystem::appendTree(
+                    instances, *asset->tree, asset->transforms[t],
+                    asset->family, settings.foliage,
+                    asset->seedBase + static_cast<uint32_t>(t), -1,
+                    glm::vec3(1.0f));
+            }
         }
-        ++rebuiltLayers;
-        for (size_t t = 0; t < asset->transforms.size(); ++t) {
-            foliage::FoliageSystem::appendTree(
-                instances, *asset->tree, asset->transforms[t], asset->family,
-                settings.foliage, asset->seedBase + static_cast<uint32_t>(t),
-                -1, glm::vec3(1.0f));
+        const size_t layerCards = instances.size() - rangeStart;
+        if (layerCards > 0) {
+            foliageLayerRanges_.push_back(
+                {layer->id(), static_cast<uint32_t>(layerCards)});
         }
     }
 
@@ -7875,6 +7926,21 @@ void MyApp::ensureSceneForestLayers(Scene& scene) {
     if (const char* env = std::getenv("VULKAN_TREES_PER_FAMILY")) {
         if (std::atol(env) == 0) return;
     }
+    // Keep the nine forest layers at the end of the layer list: the root
+    // visibility gate trims trailing hidden roots from the shader root count.
+    bool forestSeen = false;
+    bool reorder = false;
+    for (size_t i = 0; i < local->layerCount(); ++i) {
+        const Layer* layer = local->layerAt(i);
+        if (!layer) continue;
+        if (isSceneForestLayerName(layer->name())) {
+            forestSeen = true;
+        } else if (forestSeen) {
+            reorder = true;
+            break;
+        }
+    }
+    if (reorder) removeSceneForestLayers(*local);
     for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
         for (size_t generation = 0; generation < treebiome::kGenerations;
              ++generation) {
@@ -7900,18 +7966,38 @@ void MyApp::ensureSceneForestLayers(Scene& scene) {
 void MyApp::ensureLisbonLayers(Scene& scene) {
     auto* local = dynamic_cast<LocalScene*>(&scene);
     if (!local) return;
-    auto ensure = [&](const char* name) {
+    // Landmarks keep ids 12..16 and are appended before the scene forest so
+    // the nine forest roots are the trailing root entries. The visibility
+    // gate can then trim the root count when the camera is outside the groves.
+    struct LandmarkLayer {
+        Layer::Id id;
+        const char* name;
+    };
+    constexpr LandmarkLayer kLayers[] = {
+        {12, LisbonLoader::kCristoReiLayerName},
+        {13, LisbonLoader::kBridgeLayerName},
+        {14, LisbonLoader::kCasteloLayerName},
+        {15, LisbonLoader::kAquedutoLayerName},
+        {16, LisbonLoader::kPadraoLayerName},
+    };
+    for (const LandmarkLayer& def : kLayers) {
+        bool present = false;
         for (size_t i = 0; i < local->layerCount(); ++i) {
             const Layer* layer = local->layerAt(i);
-            if (layer && layer->name() == name) return;
+            if (layer && layer->name() == def.name) {
+                present = true;
+                break;
+            }
         }
-        local->addLayer(name, LayerRendererType::Solid);
-    };
-    ensure(LisbonLoader::kCristoReiLayerName);
-    ensure(LisbonLoader::kBridgeLayerName);
-    ensure(LisbonLoader::kCasteloLayerName);
-    ensure(LisbonLoader::kAquedutoLayerName);
-    ensure(LisbonLoader::kPadraoLayerName);
+        if (!present) {
+            if (local->addLayerWithId(def.id, def.name,
+                                      LayerRendererType::Solid) == nullptr) {
+                std::cerr << "[MyApp] Lisbon landmark layer '" << def.name
+                          << "' could not take id " << def.id
+                          << " (already in use)\n";
+            }
+        }
+    }
 }
 
 void MyApp::tabCreated(scene::SceneTab& tab) {
@@ -8118,10 +8204,12 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
     configureSecondaryPatternMaterials(type != nullptr && type->musicReactive);
     selectedTestShape_ = tab.testShape();
     installGlobalLayersForTab(tab);
-    if (type != nullptr && type->sceneForest)
-        ensureSceneForestLayers(tab.world().scene());
+    // Lisbon landmarks go in first; the scene forest is appended last so its
+    // nine roots can be trimmed from the raymarch root count as a tail.
     if (type != nullptr && type->id == scene::kLisbonType)
         ensureLisbonLayers(tab.world().scene());
+    if (type != nullptr && type->sceneForest)
+        ensureSceneForestLayers(tab.world().scene());
 
     // Main-thread reset: joins old workers, waits the GPU, clears meshes and
     // resets the CPU trees. Nothing below this point touches Vulkan.

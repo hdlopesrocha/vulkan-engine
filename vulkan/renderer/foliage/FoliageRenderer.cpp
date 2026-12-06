@@ -556,6 +556,7 @@ bool FoliageRenderer::setInstances(VulkanApp* app,
     instanceCount_ = instanceBuffer_.buffer != VK_NULL_HANDLE
                          ? static_cast<uint32_t>(gpu.size())
                          : 0u;
+    visibleInstanceCount_ = instanceCount_;
     if (instanceCount_ == 0) return false;
     std::cout << "[FoliageRenderer] " << instanceCount_ << " leaf cards\n";
     return true;
@@ -567,6 +568,11 @@ void FoliageRenderer::clearInstances(VulkanApp* app) {
     }
     instanceBuffer_ = {};
     instanceCount_ = 0;
+    visibleInstanceCount_ = 0;
+}
+
+void FoliageRenderer::setVisibleInstanceCount(uint32_t count) {
+    visibleInstanceCount_ = std::min(count, instanceCount_);
 }
 
 void FoliageRenderer::setSettings(const foliage::FoliageSettings& settings) {
@@ -633,7 +639,9 @@ void FoliageRenderer::draw(VulkanApp* app, VkCommandBuffer commandBuffer,
                                 pipelineLayout_, 0, 2, sets, 0, nullptr);
     }
 
-    vkCmdDrawIndexed(commandBuffer, quadIndexCount_, instanceCount_, 0, 0, 0);
+    if (visibleInstanceCount_ == 0) return;
+    vkCmdDrawIndexed(commandBuffer, quadIndexCount_, visibleInstanceCount_, 0,
+                     0, 0);
 }
 
 glm::u8vec4 FoliageRenderer::atlasPreviewPixel(uint32_t x, uint32_t y) const {

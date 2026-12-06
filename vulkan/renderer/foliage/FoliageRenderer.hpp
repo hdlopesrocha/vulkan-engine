@@ -68,6 +68,12 @@ public:
     bool hasContent() const { return instanceCount_ > 0 && instanceBuffer_.buffer != VK_NULL_HANDLE; }
     uint32_t instanceCount() const { return instanceCount_; }
 
+    // Scene forests upload their cards contiguously at the end of the shared
+    // instance buffer. When the camera leaves a trailing grove, the matching
+    // tail is hidden from the draw; 0 disables all cards for this frame.
+    void setVisibleInstanceCount(uint32_t count);
+    uint32_t visibleInstanceCount() const { return visibleInstanceCount_; }
+
     // CPU down-sampled copy of the colour atlas for the editor preview. The
     // full atlas is 2048x1024 with 512 px cells; the preview is 256x128 with
     // 64 px cells. Out-of-range reads return transparent black.
@@ -119,6 +125,7 @@ private:
 
     Buffer instanceBuffer_{};
     uint32_t instanceCount_ = 0;
+    uint32_t visibleInstanceCount_ = 0;
 
     foliage::FoliageSettings settings_{};
     float timeSeconds_ = 0.0f;

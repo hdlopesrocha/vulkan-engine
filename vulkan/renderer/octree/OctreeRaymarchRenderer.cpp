@@ -623,7 +623,7 @@ void OctreeRaymarchRenderer::draw(VkCommandBuffer cmd, VulkanApp* app,
     PushConstants pc{};
     pc.viewport = glm::vec4(static_cast<float>(width),
                             static_cast<float>(height), 0.0f, 0.0f);
-    pc.rootCount = rev.rootCount;
+    pc.rootCount = std::min(rev.rootCount, visibleRootCount_);
     pc.tableVersion = static_cast<uint32_t>(rev.version);
     pc.nodeCount = rev.nodeCount;
     pc.flags = 0u;
@@ -911,7 +911,7 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
     PushConstants pc{};
     pc.viewport = glm::vec4(static_cast<float>(width),
                             static_cast<float>(height), 0.0f, 0.0f);
-    pc.rootCount = rev.rootCount;
+    pc.rootCount = std::min(rev.rootCount, visibleRootCount_);
     pc.tableVersion = static_cast<uint32_t>(rev.version);
     pc.nodeCount = rev.nodeCount;
     pc.flags = 0u;
@@ -985,7 +985,7 @@ void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
     PushConstants pc{};
     pc.viewport = glm::vec4(static_cast<float>(width),
                             static_cast<float>(height), 0.0f, 0.0f);
-    pc.rootCount = rev.rootCount;
+    pc.rootCount = std::min(rev.rootCount, visibleRootCount_);
     pc.tableVersion = static_cast<uint32_t>(rev.version);
     pc.nodeCount = rev.nodeCount;
     pc.flags = 0u;
