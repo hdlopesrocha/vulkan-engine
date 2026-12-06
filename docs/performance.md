@@ -1,8 +1,12 @@
 # Performance audit iteration 3: verified fixes and template
 
-Companion to [`performance.tex`](performance.tex). That file is the current
+Companion to [`performance.tex`](performance.tex). That file is the iteration-3
 audit; this file is the reusable template for the next iteration and the
-execution record for the five issues it found.
+execution record for the five issues it found. The current RenderDoc +
+callgrind iteration lives in
+[`renderdoc/performance_iteration4.tex`](renderdoc/performance_iteration4.tex)
+with its actionable plan in
+[`renderdoc/iteration4_plan.md`](renderdoc/iteration4_plan.md).
 
 **Current audit:** 20 pages, five issues found and fixed. The post-fix clean
 run is a `-O0 -g -DDEBUG` Main scene after the iteration-1 remediation

@@ -21,6 +21,7 @@ Raw and lightly processed inputs for the RenderDoc report: capture exports, reso
 | `measured/` | Decoded per-pixel statistics, history/plot data and the coverage mask (see `measured/README.md`). |
 | `phase0/` | Extracted Phase 0 loader/frame evidence and GPU-clock caveat for the Main scene audit (see `phase0/README.md`). |
 | `phase4/` | Scene-forest load/frame tables, forest unit timings, frame statistics, RenderDoc capture counts and selected log evidence for `../scene_forest_performance.tex` (see `phase4/README.md`). |
+| `iteration4/` | RenderDoc + callgrind iteration: steady matrix, A/B isolation (`ab_cases.csv`), capture command/resource counts, callgrind self/inclusive/category tables and the RenderDoc report CSVs for `../performance_iteration4.tex` (see `iteration4/README.md`). |
 
 ## Notes
 

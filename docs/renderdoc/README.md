@@ -1,6 +1,6 @@
 # `docs/renderdoc/`
 
-RenderDoc-assisted performance investigations. `renderdoc_analysis.tex` is the prior octree SDF raymarching capture report; `mainscene_loader_rendering.tex` is the Main scene loader/rendering audit; `scene_forest_performance.tex` is the current scene-forest and RenderDoc audit (Main, Lisbon, Madeira and Test, including the new scene-local forests). Phase 0 of the Main audit added the loader phase timers and the per-pass GPU timestamps, then re-measured the app-global `GlobalTrees` forest, the Main loader, the first raymarch revision and the default/cork frames. Phase 1 bounded the tree bake/stamp unit slots so the forest no longer starves the Main loader; Phase 2 publishes the table before grass and adds a bounded first-build grace for the tree publish; Phase 3 lowers the default shadow cap to 64 steps after a 64/128/256 A/B. The reports separate measured GPU timestamps, capture-decoded values, static source observations and estimates. The new report includes a fresh 1.51 GB RenderDoc capture (frame 4356) and its command/resource inventory; qrenderdoc replay itself remains host-limited.
+RenderDoc-assisted performance investigations. `renderdoc_analysis.tex` is the prior octree SDF raymarching capture report; `mainscene_loader_rendering.tex` is the Main scene loader/rendering audit; `scene_forest_performance.tex` is the scene-forest and RenderDoc audit (Main, Lisbon, Madeira and Test); `performance_iteration4.tex` is the current RenderDoc + callgrind iteration, with `iteration4_plan.md` as its actionable issue/prompt/plan companion. Phase 0 of the Main audit added the loader phase timers and the per-pass GPU timestamps, then re-measured the app-global `GlobalTrees` forest, the Main loader, the first raymarch revision and the default/cork frames. Phase 1 bounded the tree bake/stamp unit slots so the forest no longer starves the Main loader; Phase 2 publishes the table before grass and adds a bounded first-build grace for the tree publish; Phase 3 lowers the default shadow cap to 64 steps after a 64/128/256 A/B. Iteration 4 adds callgrind instruction profiles, one-variable validation/shadow/reflection/step A/Bs, and a fresh RenderDoc capture pair (Main frame 6283, 1.57 GB; Test frame 3558, 1.43 GB). The reports separate measured GPU timestamps, capture-decoded values, static source observations and estimates.
 
 ## Contents
 
@@ -12,10 +12,13 @@ RenderDoc-assisted performance investigations. `renderdoc_analysis.tex` is the p
 | `mainscene_loader_rendering.pdf` | Locally built PDF of the Main audit (ignored build artifact). |
 | `scene_forest_performance.tex` | Current scene-forest and RenderDoc audit: Main/Lisbon/Madeira/Test load and frame budgets, forest A/B, root/node limits, fresh RenderDoc capture inventory, findings and recommendations. |
 | `scene_forest_performance.pdf` | Locally built PDF of the scene-forest report (ignored build artifact). |
+| `performance_iteration4.tex` | Current RenderDoc + callgrind audit: steady GPU/CPU budgets, trace step-budget A/B, water shadow/reflection isolation, load/forest cost, callgrind function profile, capture inventory (Main frame 6283, Test frame 3558), issue register, prompts and phased plan. |
+| `performance_iteration4.pdf` | Locally built PDF of the iteration-4 report (ignored build artifact). |
+| `iteration4_plan.md` | Actionable iteration-4 companion: measured snapshot, T1--T9 register, copy-paste prompts, execution order and verification checklist. |
 | `renderdoc_analysis.aux`, `.log`, `.out`, `.toc` | LaTeX build intermediates for the reports. |
-| `data/` | Raw capture exports, per-frame timing CSVs, reconstruction/debug images and decoded statistics (see `data/README.md`); `data/phase4/` holds the scene-forest tables and capture counts. |
-| `figures/` | Figures included by the reports (see `figures/README.md`); `figures/phase4/` holds the new charts and selected screenshots. |
-| `tools/` | Reproducible parsers and chart generators for the phase-4 report (see `tools/README.md`). |
+| `data/` | Raw capture exports, per-frame timing CSVs, reconstruction/debug images and decoded statistics (see `data/README.md`); `data/phase4/` holds the scene-forest tables and capture counts, `data/iteration4/` the RenderDoc + callgrind tables. |
+| `figures/` | Figures included by the reports (see `figures/README.md`); `figures/phase4/` holds the scene-forest charts, `figures/iteration4/` the new charts and screenshots. |
+| `tools/` | Reproducible parsers and chart generators for the phase-4 and iteration-4 reports (see `tools/README.md`). |
 
 ## Notes
 

@@ -9,6 +9,36 @@ scripts with no third-party dependencies beyond the report environment
 | `parse_phase4.py` | Parses `logs/perf/phase4/*.log` into `data/phase4/{summary,load_phases,forest_units,frame_stats}.csv` and `measurements.txt`. |
 | `parse_renderdoc_phase4.py` | Converts the RenderDoc capture XML export into `data/phase4/capture_stats.json` (draw/dispatch/barrier/resource counts). |
 | `make_phase4_charts.py` | Generates the report charts under `figures/phase4/`, including the tree-model cache and root/card-culling follow-ups. |
+| `parse_iteration4.py` | Parses `logs/perf/iteration4/*.log` into `data/iteration4/{summary,gpu_passes,load_phases,frame_stats,ab_cases}.csv` and `measurements.txt`. Matrix cases and one-variable A/B rows are kept separate. |
+| `parse_capture_iteration4.py` | Converts one RenderDoc XML export into `data/iteration4/capture_<tag>.json` (draw/dispatch/barrier/resource counts and per-draw-kind breakdown). |
+| `parse_callgrind_iteration4.py` | Runs `callgrind_annotate` (self and inclusive) on a `.out` profile and writes `data/iteration4/callgrind_<tag>_{self,inclusive,categories}.csv`. |
+| `make_iteration4_charts.py` | Generates `figures/iteration4/` charts (GPU budget, CPU vs GPU, load with/without forest, trace vs nodes, GPU vs wall, A/B deltas). |
+| `make_callgrind_charts.py` | Generates the callgrind top-function and subsystem-share charts for the iteration-4 report. |
+| `rdtrigger.c` | `LD_PRELOAD` shim that calls RenderDoc's `RENDERDOC_GetAPI` from the loaded capture layer and triggers a capture when the run script touches a marker file. Used because `renderdoccmd capture` has no frame-selection flag. |
+| `run_capture.sh` | Builds the environment for one capture: waits for the scene-ready log line, touches the marker and runs `renderdoccmd capture -w`. |
+
+## Iteration-4 capture path
+
+```sh
+# 1. Build the trigger shim (needs /opt/renderdoc/include/renderdoc_app.h)
+gcc -O2 -fPIC -shared -I/opt/renderdoc/include -o \
+    docs/renderdoc/tools/librdtrigger.so \
+    docs/renderdoc/tools/rdtrigger.c -ldl -lpthread
+
+# 2. Capture: waits for the final raymarch table line, then triggers
+RDOC_OUT=/tmp/rdoc docs/renderdoc/tools/run_capture.sh main '683522 nodes' 3000 main
+RDOC_OUT=/tmp/rdoc docs/renderdoc/tools/run_capture.sh test '898 nodes' 240 test
+
+# 3. Export without replay and parse
+renderdoccmd thumb --out=/tmp/rdoc/main_thumb.png /tmp/rdoc/main_frameNNNN.rdc
+renderdoccmd convert -f /tmp/rdoc/main_frameNNNN.rdc -i rdc -c xml -o /tmp/rdoc/main.xml
+python3 docs/renderdoc/tools/parse_capture_iteration4.py \
+  /tmp/rdoc/main.xml /tmp/rdoc/main_frameNNNN.rdc main
+```
+
+The full `.rdc`/`.xml` stay outside the repository. The shim resolves
+`RENDERDOC_GetAPI` by base address plus the `nm -D` offset because the Vulkan
+loader loads the capture layer with local symbol visibility.
 
 ## RenderDoc export path
 
@@ -34,3 +64,27 @@ cd docs/renderdoc
 pdflatex -interaction=nonstopmode -halt-on-error scene_forest_performance.tex
 pdflatex -interaction=nonstopmode -halt-on-error scene_forest_performance.tex
 ```
+
+## callgrind Test frame path
+
+```sh
+cd bin
+VULKAN_HIDE_UI=1 VULKAN_REMOTE=off VULKAN_NO_VALIDATION=1 VULKAN_NO_VIDEO=1 \
+VULKAN_GENERATE_SCENE=test VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=64 \
+  valgrind --tool=callgrind --instr-atstart=no --suppressions=../valgrind.supp \
+  --callgrind-out-file=../logs/perf/iteration4/callgrind_test.out \
+  ./app --local
+
+# once the log prints "SDF raymarch table: 898 nodes":
+callgrind_control -i on <app pid>
+# once the log prints "capture frame reached":
+callgrind_control -i off <app pid>
+
+python3 docs/renderdoc/tools/parse_callgrind_iteration4.py \
+  logs/perf/iteration4/callgrind_test.out test
+python3 docs/renderdoc/tools/make_callgrind_charts.py
+```
+
+Turning instrumentation off before the exit screenshot is required: the
+screenshot's stb PNG compression otherwise dominates the profile. Video
+decoding must be off for the same reason.

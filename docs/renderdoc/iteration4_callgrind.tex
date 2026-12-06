@@ -1,0 +1,95 @@
+% Included by performance_iteration4.tex. Kept separate so the profile can be
+% regenerated without editing the report body.
+
+\subsection{Measurement}
+The Test scene was profiled for 64 ready frames at 1280$\times$720 with
+\code{VULKAN\_NO\_VALIDATION=1} and \code{VULKAN\_NO\_VIDEO=1}. Instrumentation
+was enabled only after the scene was ready and disabled when the benchmark
+requested its exit frame, so neither pipeline compilation nor the exit
+screenshot's PNG compression is counted. The profile records
+\textbf{207{,}342{,}085} instructions across 3{,}341 functions, about
+3.24M instructions per ready frame. This is a \code{-O0} build; the ranking
+and the shares are the result, not the absolute instruction count.
+
+The first attempt (validation off but video on) was dominated by the video
+decode worker and the exit screenshot (stb PNG compression), which is why the
+profile disables both. That is worth stating because a naive CPU profile of
+this engine measures its media workers, not its frame path.
+
+\subsection{Where the frame-path instructions go}
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Function & Self & Inclusive \\
+\midrule
+\code{VulkanApp::allocatePrimaryCommandBuffer()} & --- & \textbf{53.40\%} \\
+\code{backtrace\_symbols} (libc) & 0.24\% & \textbf{44.02\%} \\
+\code{\_dl\_addr} (libc, unwinder) & \textbf{38.66\%} & 38.66\% \\
+\code{MyApp::beginAsyncTask()} & --- & 46.16\% \\
+\code{MyApp::preRenderPass()} & 0.24\% & 21.56\% \\
+\code{AudioAnalyzer::updateIdle(float)} & 0.56\% & 0.56\% \\
+\code{VulkanResourceManager::find(uint64)} & 0.35\% & 0.35\% \\
+\code{ImGui::UpdateKeyboardInputs()} & 0.35\% & 0.35\% \\
+\code{\_\_printf\_buffer} family & 3.7\% & 3.7\% \\
+libvulkan\_radeon (all symbols) & 1.3\% & 1.3\% \\
+\bottomrule
+\end{tabular}
+\caption{callgrind self and inclusive shares of the Test frame path. The
+allocation backtrace is half of the measured frame CPU. \evM}
+\label{tab:callgrind}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/iteration4/callgrind_top_test.png}
+\caption{Top self-cost functions. \code{\_dl\_addr} is the ELF symbol lookup
+under \code{backtrace\_symbols}, called from the debug command-buffer
+allocation backtrace. \evM}
+\label{fig:callgrind-top}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/iteration4/callgrind_categories_test.png}
+\caption{Self cost by subsystem. ``STL / templates'' is mostly engine code
+instantiated in headers (vectors, iterators, glm), so it is not third-party
+overhead; the actionable bucket is the unwinder/backtrace group. \evM}
+\label{fig:callgrind-cat}
+\end{figure}
+
+\subsection{Findings}
+\paragraph{F1 --- the allocation backtrace is the frame CPU.}
+\fpath{vulkan/core/VulkanApp.cpp:2316} has a debug-only block in
+\code{allocatePrimaryCommandBuffer()} that captures 32 frames with
+\code{backtrace()} and symbolizes them with \code{backtrace\_symbols()} for
+every command buffer, so a later \code{vkQueueSubmit2()} failure can be
+correlated with the allocating path. The comment already says it is
+``measurable overhead on a hot path''; the measurement is 44.0\% of the
+frame path in \code{backtrace\_symbols} alone and 53.4\% inclusive in the
+allocator. The 56 \code{beginAsyncTask()} calls in the profile trigger it;
+the frame's real engine work is the remaining half. Every debug CPU number in
+this report (including \code{cpu\_record}) carries this tax.
+
+\paragraph{F2 --- logging is the next measurable item.}
+The \code{\_\_printf\_buffer} family is 3.7\% of the frame path. The engine
+prints per-frame diagnostics (\code{[frame]}, \code{[gpu]},
+\code{[SceneRenderer::diag]}, \code{[IndirectRenderer::diag]}) even in the
+hidden-UI benchmark. At 45--246\ms{} GPU frames this is hidden, but it is
+larger than any individual engine function in the profile.
+
+\paragraph{F3 --- idle audio analysis keeps a core busy.}
+\code{AudioAnalyzer::updateIdle} is 0.56\% of the frame path and runs while
+nothing is playing. It is small but constant; skipping the FFT when the
+analyzer has no source is a one-line gate.
+
+\paragraph{F4 --- resource lookups are map-heavy.}
+\code{VulkanResourceManager::find} plus the \code{std::optional}/hash/iterator
+chain is about 1.5\% of self cost. It is not urgent at 45+\ms{} GPU frames,
+but it is the kind of per-frame lookup that becomes visible once the trace
+and water costs are fixed.
+
+\paragraph{F5 --- the driver is not the CPU cost.}
+libvulkan\_radeon symbols total about 1.3\% of the frame path. The debug CPU
+profile's shape is the engine's own diagnostics, not the Vulkan driver.

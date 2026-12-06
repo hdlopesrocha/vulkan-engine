@@ -29,12 +29,12 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `parallel_setup.tex` | Startup parallelism and the sequential bring-up path. |
 | `dead_code_01.tex`, `dead_code_02.tex` | Linker-level dead-code audits at two commits. |
 | `performance.tex` | Performance audit, iteration 2: post-remediation load, the foliage/impostor cost and the measured verification of the N1–N5 fixes (card reuse, incremental table, card LOD, bake tier, Synchronization2 timestamps). |
-| `performance.md` | Reusable `performance.tex` template, evidence rules and the executed remediation/verification record for the current audit. |
-| `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `performance`, `hydraulic-erosion`, `renderdoc/scene_forest_performance`); ignored build artifacts. |
+| `performance.md` | Reusable `performance.tex` template, evidence rules and the executed remediation/verification record for the iteration-3 audit. |
+| `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `performance`, `hydraulic-erosion`, `renderdoc/scene_forest_performance`, `renderdoc/performance_iteration4`); ignored build artifacts. |
 | `*.aux`, `*.log`, `*.out`, `*.toc` | LaTeX intermediates from local report builds; ignored. |
 | `pass_dependency_chart.svg` | Chart of per-frame render pass parallelism and dependencies. |
 | `parts/` | Chapter sources included by `gpu_octree_meshing.tex` (see `parts/README.md`). |
-| `renderdoc/` | RenderDoc capture analysis, the Main scene loader/rendering audit, and the current scene-forest performance audit, with measured data and figures (see `renderdoc/README.md`). |
+| `renderdoc/` | RenderDoc capture analysis, the Main scene loader/rendering audit, the scene-forest performance audit, and the current RenderDoc + callgrind iteration (`performance_iteration4.tex` + `iteration4_plan.md`), with measured data and figures (see `renderdoc/README.md`). |
 
 ## Notes
 

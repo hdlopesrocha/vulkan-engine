@@ -16,6 +16,7 @@ Figure images included by the RenderDoc reports. They are either reconstructed f
 | `view_shadow_visibility.png` | Decoded shadow-visibility/contact debug view. |
 | `supplementary/` | Additional capture reconstructions and debug views retained as evidence but not reproduced in the report (see `supplementary/README.md`). |
 | `phase4/` | Scene-forest charts and selected 1280x720 screenshots for `../scene_forest_performance.tex` (see `phase4/README.md`). |
+| `iteration4/` | RenderDoc + callgrind charts, A/B isolation, load and pass budgets, scene screenshots and capture thumbnails for `../performance_iteration4.tex` (see `iteration4/README.md`). |
 
 ## Notes
 
