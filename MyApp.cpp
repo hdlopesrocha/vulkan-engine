@@ -4531,6 +4531,9 @@ public:
                     if (ImGui::MenuItem("Lisbon")) {
                         sceneManager_->requestGenerate(scene::kLisbonType, {});
                     }
+                    if (ImGui::MenuItem("Madeira")) {
+                        sceneManager_->requestGenerate(scene::kMadeiraType, {});
+                    }
                     if (ImGui::MenuItem("Test Shape")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;
@@ -4551,6 +4554,8 @@ public:
                         sceneManager_->requestNewTab(scene::kOpenWorldType, {}, true);
                     if (ImGui::MenuItem("New Lisbon Tab"))
                         sceneManager_->requestNewTab(scene::kLisbonType, {}, true);
+                    if (ImGui::MenuItem("New Madeira Tab"))
+                        sceneManager_->requestNewTab(scene::kMadeiraType, {}, true);
                     if (ImGui::MenuItem("New Test Shape Tab")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;
@@ -4719,6 +4724,8 @@ public:
                         sceneManager_->requestNewTab(scene::kOpenWorldType, {}, true);
                     if (ImGui::MenuItem("Lisbon"))
                         sceneManager_->requestNewTab(scene::kLisbonType, {}, true);
+                    if (ImGui::MenuItem("Madeira"))
+                        sceneManager_->requestNewTab(scene::kMadeiraType, {}, true);
                     if (ImGui::MenuItem("Test Shape")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;
