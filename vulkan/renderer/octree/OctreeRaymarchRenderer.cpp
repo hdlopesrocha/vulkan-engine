@@ -132,8 +132,12 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         // shadows + water lobes + solid shading). The driver inlines every
         // call site, so duplicate march/shade helpers multiply the compiled
         // size; keep helper call sites single (see the shader's loop comments).
-        // The first pipeline build after a shader edit can take tens of
-        // seconds on RADV, so report it instead of appearing to hang.
+        // The first pipeline build after a shader edit can take minutes on
+        // RADV, so announce it before the call instead of only reporting the
+        // elapsed time afterwards: a run log that stops here otherwise looks
+        // like a hang (see the split pair below).
+        std::cout << "[OctreeRaymarchRenderer] compiling single-pass raymarch "
+                     "pipeline..." << std::endl;
         const auto compileStart = std::chrono::steady_clock::now();
         pipeline_ = app->createGraphicsPipelineWithLayout(
             { vertStage.info, fragStage.info },
@@ -152,6 +156,12 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         // 0..2) and gl_FragDepth, so the pipeline declares three identical
         // colour formats and the solid depth format. Depth test/write stay on:
         // this pass owns the depth contract, exactly like the single pass did.
+        // Announce the compile first: on a cold cache (or after a shader edit
+        // that defeats RADV's optimizer) the driver can sit here for minutes,
+        // and without this line the run log simply stops at the single-pass
+        // report above.
+        std::cout << "[OctreeRaymarchRenderer] compiling split traversal/shading "
+                     "pipelines..." << std::endl;
         const auto splitCompileStart = std::chrono::steady_clock::now();
         ShaderStage traceStage(
             app->getOrCreateShaderModule(

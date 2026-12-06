@@ -14,6 +14,7 @@ Octree SDF raymarch terrain path and the only solid/water terrain renderer. `Oct
 
 - Shipped path is two passes: `OctreeRaymarchTrace.frag` marches and writes `gl_FragDepth` plus a per-pixel hit record; `OctreeRaymarchShade.frag` reads that record and runs the shared shading body. A single-pass `OctreeRaymarch.frag` remains for debug views that need march telemetry.
 - The two passes use separate dynamic-rendering scopes because the hit-record layout transition needs a pipeline barrier, which is illegal inside a rendering instance.
+- `init()` logs each raymarch pipeline compile *before* the `vkCreateGraphicsPipelines` call and the elapsed time afterwards. The single-pass and split modules are the engine's largest, and RADV can spend minutes in the compiler after a shader edit; without the leading line a run log stops at the previous stage and looks like a hang.
 - `upload()` must run after the frame-slot fence wait; `recordDerive()` and the host-to-GPU publish barrier are recorded before `vkCmdBeginRendering`.
 - Shaders: `../../../shaders/renderer/octree/`, with the march/shading body in `../../../shaders/includes/octree/`. Design notes: `../../../docs/raymarch-octree.tex`, `../../../docs/gpu_octree_meshing.tex` and `../../../docs/qef_gpu.tex`.
 
