@@ -41,7 +41,7 @@ capture() {
         cd bin
         rm -f screenshot.png
         env VULKAN_HIDE_UI=1 VULKAN_REMOTE=off VULKAN_GENERATE_SCENE=test \
-            VULKAN_TEST_SCENE_CLEAN=1 VULKAN_ATMOSPHERE=1 \
+            VULKAN_TEST_SCENE_CLEAN=1 VULKAN_NO_TREES=1 VULKAN_ATMOSPHERE=1 \
             VULKAN_BENCH_EXIT_AFTER="${FRAMES}" \
             "$@" timeout 600 ./app > "../${OUT}/${name}.log" 2>&1
     ) || fail "${name} exited non-zero"
@@ -65,10 +65,22 @@ capture day_moon    VULKAN_MOON=135,22 VULKAN_CAMERA=-800,320,0,315,22,0
 capture day_nomoon  VULKAN_MOON=135,22 VULKAN_MOON_OFF=1 VULKAN_CAMERA=-800,320,0,315,22,0
 capture night_moon_high $NIGHT_SUN VULKAN_MOON=135,22 VULKAN_CAMERA=-800,320,0,315,22,0
 capture night_moon_low  $NIGHT_SUN VULKAN_MOON=135,2  VULKAN_CAMERA=-800,320,0,315,2,0
+# Moon-off baselines at the same camera: the night dome is now visible, so
+# the moon colour must be measured on the moon-minus-sky difference instead
+# of the blended pixel.
+capture night_nomoon_high $NIGHT_SUN VULKAN_MOON=135,22 VULKAN_MOON_OFF=1 VULKAN_CAMERA=-800,320,0,315,22,0
+capture night_nomoon_low  $NIGHT_SUN VULKAN_MOON=135,2  VULKAN_MOON_OFF=1 VULKAN_CAMERA=-800,320,0,315,2,0
 
 # 1. The real all-sky photograph must actually be the source of the night sky.
 if ! grep -q 'star map 6000x3000' "${OUT}/night_map.log"; then
     fail "textures/sky/milkyway.jpg was not loaded (see ${OUT}/night_map.log)"
+fi
+
+# 1b. The isolated TestScene must not adopt the app-global forest: its nine
+# tree roots turn the 2-root/~900-node table into 11 roots/~220k nodes and can
+# trip the GPU watchdog (logs after the forest publishes take tens of seconds).
+if ! grep -q 'SDF raymarch table: .* across 2 terrain layer' "${OUT}/night_map.log"; then
+    fail "TestScene built more than its 2 terrain layers (global forest adopted)"
 fi
 
 stats_lit() {
@@ -79,6 +91,9 @@ stats_pct() {
 }
 moon_field() {
     python3 scripts/png_celestial.py moon "$1" 40 | tr ' ' '\n' | awk -F= -v k="$2" '$1==k{print $2}'
+}
+moon_diff_field() {
+    python3 scripts/png_celestial.py diff "$1" "$2" 40 | tr ' ' '\n' | awk -F= -v k="$3" '$1==k{print $2}'
 }
 
 MAP_LIT=$(stats_lit "${OUT}/night_map.png")
@@ -108,12 +123,12 @@ awk -v r="${DAY_R}" -v g="${DAY_G}" -v b="${DAY_B}" \
 
 # 3. Atmospheric colour: overhead the moon is only slightly warm; at 2° the
 #    blue channel is almost completely extinguished and the disc is dimmer.
-HIGH_PEAK=$(moon_field "${OUT}/night_moon_high.png" peak)
-HIGH_R=$(moon_field "${OUT}/night_moon_high.png" peakR)
-HIGH_B=$(moon_field "${OUT}/night_moon_high.png" peakB)
-LOW_PEAK=$(moon_field "${OUT}/night_moon_low.png" peak)
-LOW_R=$(moon_field "${OUT}/night_moon_low.png" peakR)
-LOW_B=$(moon_field "${OUT}/night_moon_low.png" peakB)
+HIGH_PEAK=$(moon_diff_field "${OUT}/night_moon_high.png" "${OUT}/night_nomoon_high.png" peak)
+HIGH_R=$(moon_diff_field "${OUT}/night_moon_high.png" "${OUT}/night_nomoon_high.png" peakR)
+HIGH_B=$(moon_diff_field "${OUT}/night_moon_high.png" "${OUT}/night_nomoon_high.png" peakB)
+LOW_PEAK=$(moon_diff_field "${OUT}/night_moon_low.png" "${OUT}/night_nomoon_low.png" peak)
+LOW_R=$(moon_diff_field "${OUT}/night_moon_low.png" "${OUT}/night_nomoon_low.png" peakR)
+LOW_B=$(moon_diff_field "${OUT}/night_moon_low.png" "${OUT}/night_nomoon_low.png" peakB)
 HIGH_RB=$(awk -v r="${HIGH_R}" -v b="${HIGH_B}" 'BEGIN{print r/(b<1?1:b)}')
 LOW_RB=$(awk -v r="${LOW_R}" -v b="${LOW_B}" 'BEGIN{print r/(b<1?1:b)}')
 echo "moon 22°: peak=${HIGH_PEAK} r/b=${HIGH_RB}"

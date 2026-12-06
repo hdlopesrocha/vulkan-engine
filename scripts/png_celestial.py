@@ -5,6 +5,9 @@ Commands:
     stats IMAGE              lit=<count> pct=<percent> maxrun=<px>
     moon IMAGE [CROP]        peak=<lum> peakR=.. peakG=.. peakB=..
                              mean=<lum> meanR=.. meanG=.. meanB=..
+    diff IMAGE BASE [CROP]   same fields, measured on max(IMAGE - BASE, 0)
+                             so the night dome/star field does not dilute the
+                             moon colour (capture BASE with the moon disabled)
 
 `stats` is the same lit-pixel/max-run measure used by png_stars.py but works on
 any PNG; `moon` looks at a centred square crop (default 40 px, matching a ~0.5°
@@ -44,8 +47,7 @@ def cmd_stats(path):
     print(f"lit={lit} pct={100.0 * lit / (w * h):.4f} maxrun={max_run}")
 
 
-def cmd_moon(path, crop):
-    w, h, ch, px = read_png(path)
+def _crop_stats(px, w, h, ch, crop, base_px=None):
     cx, cy = w // 2, h // 2
     half = crop // 2
     x0, x1 = max(0, cx - half), min(w, cx + half)
@@ -55,10 +57,17 @@ def cmd_moon(path, crop):
     sr = sg = sb = 0
     count = 0
     for y in range(y0, y1):
-        base = y * w * ch
+        row = y * w * ch
         for x in range(x0, x1):
-            i = base + x * ch
-            r, g, b = px[i], px[i + 1], px[i + 2]
+            i = row + x * ch
+            if base_px is None:
+                r, g, b = px[i], px[i + 1], px[i + 2]
+            else:
+                # Positive per-channel difference: the moon is additive, so
+                # this isolates its radiance from the night dome/star field.
+                r = max(px[i] - base_px[i], 0)
+                g = max(px[i + 1] - base_px[i + 1], 0)
+                b = max(px[i + 2] - base_px[i + 2], 0)
             lum = luminance(r, g, b)
             sr += r
             sg += g
@@ -69,12 +78,28 @@ def cmd_moon(path, crop):
                 peak_rgb = (r, g, b)
     if count == 0:
         print("error: empty crop", file=sys.stderr)
-        return 2
+        return None
     mr, mg, mb = sr / count, sg / count, sb / count
     pr, pg, pb = peak_rgb
     print(f"peak={peak:.2f} peakR={pr} peakG={pg} peakB={pb} "
           f"mean={luminance(mr, mg, mb):.2f} meanR={mr:.2f} meanG={mg:.2f} meanB={mb:.2f}")
     return 0
+
+
+def cmd_moon(path, crop):
+    w, h, ch, px = read_png(path)
+    result = _crop_stats(px, w, h, ch, crop)
+    return 2 if result is None else result
+
+
+def cmd_moon_diff(path, baseline, crop):
+    w, h, ch, px = read_png(path)
+    bw, bh, bch, bpx = read_png(baseline)
+    if (w, h, ch) != (bw, bh, bch):
+        print("error: image and baseline sizes differ", file=sys.stderr)
+        return 2
+    result = _crop_stats(px, w, h, ch, crop, bpx)
+    return 2 if result is None else result
 
 
 def main():
@@ -89,6 +114,9 @@ def main():
         if cmd == "moon" and len(sys.argv) in (3, 4):
             crop = int(sys.argv[3]) if len(sys.argv) == 4 else 40
             return cmd_moon(sys.argv[2], crop)
+        if cmd == "diff" and len(sys.argv) in (4, 5):
+            crop = int(sys.argv[4]) if len(sys.argv) == 5 else 40
+            return cmd_moon_diff(sys.argv[2], sys.argv[3], crop)
     except Exception as exc:  # noqa: BLE001 - CLI tool, print the reason
         print(f"error: {exc}", file=sys.stderr)
         return 2

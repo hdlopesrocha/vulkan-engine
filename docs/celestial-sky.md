@@ -122,9 +122,10 @@ sun colour/intensity and cloud parameters, so changing any of them re-renders
 the environment map.
 
 The weather/season system (`weather/`) drives these same `SkySettings` fields:
-the season palette owns star/Milky-Way radiance and moon brightness, time of
-day owns the day factor that reveals them, and the weather preset dims them
-under cloud. See [weather.md](weather.md).
+the season palette owns star/Milky-Way radiance and moon brightness, the live
+sun elevation (whether set by a time-of-day preset, the Light tab or
+`VULKAN_SUN`) drives the day factor that reveals them, and the weather preset
+dims them under cloud. See [weather.md](weather.md).
 
 ## Tests
 
@@ -134,12 +135,18 @@ under cloud. See [weather.md](weather.md).
   of the procedural fallback, with >0.5% coverage (the Milky Way),
 * the daylight moon raises the centre peak from ~158 to ~223 (visible),
 * the daytime disc is neutral white (`r/g ≈ 1`, `b/g ≈ 1`),
-* the 22° moon has `r/b ≈ 1.4`, the 2° moon has `r/b > 2.5` and is
-  substantially dimmer — the atmospheric-colour contract,
+* the 22° moon has `r/b ≈ 1.9` (allowed 1.05–2.0), the 2° moon has
+  `r/b > 2.5` and is substantially dimmer — the atmospheric-colour contract.
+  Both are measured on the moon-minus-moon-off difference, because the now
+  visible night dome would otherwise dilute the tiny low-altitude disc,
 * no validation errors or device loss in any capture.
 
 `scripts/test_sky_stars.sh` still covers the procedural fallback with
-`VULKAN_SKY_MAP=0` (round stars, no streaks, yaw-stable count).
+`VULKAN_SKY_MAP=0` (round stars, no streaks, yaw-stable count). Both sky tests
+run with `VULKAN_NO_TREES=1` as an explicit control; the isolated TestScene also
+sets `SceneType::globalForest = false` and `sceneForest = false`, so its
+raymarch table stays at 2 roots / ~900 nodes instead of 11 roots / ~220k nodes
+(which can trip the GPU watchdog). The celestial test asserts that 2-layer table.
 
 Captures land in `logs/celestial/` and `logs/stars/` (ignored by git, per the
 repository capture conventions).

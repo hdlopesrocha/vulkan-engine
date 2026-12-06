@@ -48,7 +48,8 @@ capture() {
         cd bin
         rm -f screenshot.png
         env VULKAN_HIDE_UI=1 VULKAN_REMOTE=off VULKAN_GENERATE_SCENE=test \
-            VULKAN_TEST_SCENE_CLEAN=1 VULKAN_SKY_MAP=0 VULKAN_ATMOSPHERE=1 \
+            VULKAN_TEST_SCENE_CLEAN=1 VULKAN_NO_TREES=1 \
+            VULKAN_SKY_MAP=0 VULKAN_ATMOSPHERE=1 \
             VULKAN_SUN=210,25 VULKAN_CAMERA="-800,320,0,${yaw},30,0" \
             VULKAN_BENCH_EXIT_AFTER="${FRAMES}" \
             timeout 600 ./app > "../${OUT}/${name}.log" 2>&1

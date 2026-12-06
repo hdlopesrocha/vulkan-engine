@@ -21,6 +21,7 @@ Procedural sky interface exposing the on-screen gradient/sun/cloud/celestial pas
 ## Contracts
 
 - The on-screen variants and the equirect variant share the same gradient, sun, star and moon formulas; the equirect forward mapping is `theta = uv.y * π`, `phi = (uv.x - 0.5) * 2π`, the exact inverse of the direction-to-UV mapping used by post/scene-view/water sampling. The equirect probe always renders the final image (no debug cloud replacement).
+- Night dome: `nightColor = mix(sky.nightHorizonColor, sky.nightZenithColor, tt)` is scaled by `sky.nightIntensity` (1 = full authored colour, 0 = black) and then mixed with the day gradient by `smoothstep(-0.2, 0.2, sunElev)`, so the default intensity preserves the night sky instead of removing it.
 - `SkyRenderer.frag` applies cloud ray-casting after the gradient, with `sky.cloudRaycastPixelSize > 1.5` quantizing the cloud ray to an N×N pixel block; cloud debug modes from `ubo.debugMode` replace the final colour. `SkyRendererGrid.frag` is selected when `SkySettings::Mode::Grid` is active and draws a direction grid instead of the shaded sky.
 - No depth attachment or `gl_FragDepth`; the sky is composed behind geometry by the consuming pass. Equirect probe generation and reflection composition: [`../post/API.md`](../post/API.md), [`../water/API.md`](../water/API.md), [`../sceneview/API.md`](../sceneview/API.md).
 - CPU owner: [`../../../vulkan/renderer/sky/SkyRenderer.hpp`](../../../vulkan/renderer/sky/SkyRenderer.hpp); celestial details: [`../../../docs/celestial-sky.md`](../../../docs/celestial-sky.md).

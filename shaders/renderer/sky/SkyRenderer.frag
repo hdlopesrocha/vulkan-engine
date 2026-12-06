@@ -55,8 +55,10 @@ void main() {
     float starIntensity = clamp(sky.starIntensity, 0.0, 1.0);
     vec3 nightColor = mix(nightHor, nightZen, tt);
 
-    // Blend final color between night and day based on dayFactor
-    vec3 baseColor = mix(nightColor * (1.0 - nightIntensity), dayColor, dayFactor);
+    // Blend final color between night and day based on dayFactor. Night
+    // intensity scales the authored night gradient (1 = full colour, 0 = black);
+    // it must not remove the night dome at the default value of 1.
+    vec3 baseColor = mix(nightColor * nightIntensity, dayColor, dayFactor);
 
     // Star field: a direction-space lattice (includes/weather/Stars.glsl), so the
     // pattern is anchored to the celestial sphere instead of the far-plane

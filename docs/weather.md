@@ -20,7 +20,7 @@ their profiles live in `WeatherSeason.hpp`, `WeatherPreset.hpp` and
 | Layer | What it changes |
 |---|---|
 | **Season** | The colour identity: sun tint/intensity, horizon/zenith day and night colours, star and Milky-Way radiance, moon brightness/distance, cloud tint, fog tint/density, water tint/caustics, wind strength, base snow temperature/amount. |
-| **Time of day** | Sun azimuth/elevation, sun tint and intensity multiplier, additive sky warmth, star visibility, air-temperature offset. |
+| **Time of day** | Sun azimuth/elevation, sun tint and intensity multiplier, additive sky warmth, air-temperature offset. The shader reveals stars and the Milky Way from the live sun elevation, so lowering the sun (Light tab or `VULKAN_SUN`) also shows the night sky. |
 | **Weather** | Cloud coverage/density/exposure/tint, sunlight dimming, sky desaturation/darkening, fog scale, wind scale, star visibility, water/caustic dimming, snow accumulation/temperature. |
 
 The default selection (Summer / Partly Cloudy / Afternoon) reproduces the
@@ -81,7 +81,9 @@ and `moon` blocks — and are driven by the season and time of day:
 
 - Day/night gradients and the sunset warmth (`SkySettings` day colours,
   `warmth`, `exponent`, `sunFlare`; `night.horizon`, `night.zenith`,
-  `night.intensity`).
+  `night.intensity`). `night.intensity` scales the authored night gradient:
+  `1` shows the full `night.horizon`/`night.zenith` colour, `0` makes the
+  night dome black.
 - The real Milky Way panorama: `stars.mapEnabled`, `stars.mapIntensity`,
   `stars.mapTiltDeg` and `stars.mapYawDeg`, plus the procedural
   `stars.intensity`.

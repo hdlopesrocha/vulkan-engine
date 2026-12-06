@@ -42,7 +42,7 @@ layers keep their identity.
 |---|---|
 | Sun | `sunColor` (`glm::vec3`), `sunIntensity` (`float`), `sunAzimuthDeg`, `sunElevationDeg` (`float`, elevation **above** the horizon) |
 | Day sky | `skyHorizon`, `skyZenith` (`glm::vec3`), `skyWarmth`, `skyExponent`, `sunFlare` (`float`) |
-| Night sky | `night` (`NightSettings`): `horizon`, `zenith` (`glm::vec3`), `intensity` |
+| Night sky | `night` (`NightSettings`): `horizon`, `zenith` (`glm::vec3`), `intensity` (1 = full authored night gradient, 0 = black) |
 | Stars | `stars` (`StarSettings`): `intensity`, `mapEnabled` (`bool`), `mapIntensity`, `mapTiltDeg`, `mapYawDeg` |
 | Moon | `moon` (`MoonSettings`): `enabled` (`bool`), `azimuthDeg`, `elevationDeg` (base position), `distanceKm`, `distanceVariationKm`, `autoOrbit` (`bool`), `orbitPhaseDeg` (live, copied for bookkeeping only), `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint` (`glm::vec3`) |
 | Clouds | `cloudTint` (`glm::vec3`), `cloudExposure`, `cloudDensityScale`, `lowCoverage`, `midCoverage`, `highCoverage`, `lowDensity`, `midDensity`, `highDensity`, `cloudShadowStrength`, `cloudSilverLining`, `cloudAmbientBoost`, `cloudSunForwardG` |
@@ -60,7 +60,7 @@ renderers and editor tabs by path (`weather/SkySettings.hpp`, ...):
 | Type | Header | Summary |
 |---|---|---|
 | `SkySettings` | `SkySettings.hpp` | Sky mode, day gradient, sun flare, plus the nested `NightSettings night`, `StarSettings stars` and `MoonSettings moon` blocks. |
-| `NightSettings` | `NightSettings.hpp` | Night gradient: `horizon`, `zenith` (`glm::vec3`), `intensity`; `lerpNight()`. |
+| `NightSettings` | `NightSettings.hpp` | Night gradient: `horizon`, `zenith` (`glm::vec3`), `intensity` (1 = full authored night gradient, 0 = black); `lerpNight()`. |
 | `StarSettings` | `StarSettings.hpp` | `intensity` (procedural field), `mapEnabled`, `mapIntensity`, `mapTiltDeg`, `mapYawDeg` (Milky Way photo); `lerpStars()`. |
 | `MoonSettings` | `MoonSettings.hpp` | `enabled`, `azimuthDeg`, `elevationDeg`, `distanceKm`, `distanceVariationKm`, `autoOrbit`, `orbitPhaseDeg`, `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint`; `inline constexpr float kMoonRadiusKm = 1737.4f`; `lerpMoon()`. |
 | `CloudSettings` | `CloudSettings.hpp` | Three altitude tiers (height/thickness/coverage/density/scale/wind speed multiplier), global wind response, time scale, detail/lighting terms, tint, exposure and step budgets. |
@@ -128,9 +128,11 @@ weather::SnowSettings weather::lerpSnow(const SnowSettings& from, const SnowSett
 ```
 
 `builtInSeasonState()` owns the authored per-season palettes. `applyTimeOfDay()`
-positions/tints the sun and adds the diurnal sky warmth/star visibility on top
-of the season palette, returning the air-temperature offset. `applyPreset()`
-applies the weather modifiers and folds that offset into the snow block.
+positions/tints the sun and adds the diurnal sky warmth on top of the season
+palette, returning the air-temperature offset. It never zeroes the authored
+star/Milky-Way radiance: the sky shader fades those by the live sun elevation.
+`applyPreset()` applies the weather modifiers and folds that offset into the
+snow block.
 
 Every `lerp*` is a field-wise blend in `[0,1]`. The `night`, `stars` and `moon`
 groups go through their own helper; the moon azimuth and the State sun azimuth

@@ -77,7 +77,9 @@ void main() {
     float starIntensity  = clamp(sky.starIntensity, 0.0, 1.0);
     vec3 nightColor = mix(nightHor, nightZen, tt);
 
-    vec3 baseColor = mix(nightColor * (1.0 - nightIntensity), dayColor, dayFactor);
+    // Night intensity scales the authored night gradient (1 = full colour,
+    // 0 = black); the previous inversion blanked the dome at the default 1.
+    vec3 baseColor = mix(nightColor * nightIntensity, dayColor, dayFactor);
 
     // Star field: the SAME direction-space lattice as SkyRenderer.frag, so the
     // reflection probe and the on-screen sky put every star at the same

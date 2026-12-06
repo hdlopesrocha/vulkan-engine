@@ -13,9 +13,11 @@ inline constexpr const char* kTimeOfDayNames[] = {
     "Dawn", "Morning", "Noon", "Afternoon", "Sunset", "Night"};
 inline constexpr int kTimeOfDayCount = static_cast<int>(TimeOfDay::Count);
 
-// Positions and tints the sun, adds the diurnal sky warmth and scales the star
-// visibility on the season palette. Returns the air-temperature offset (C) so
-// applyPreset() can fold it into the snow block.
+// Positions and tints the sun and adds the diurnal sky warmth on the season
+// palette. Stars are not gated here: the sky shader fades them by the live sun
+// elevation, so moving the sun below the horizon always reveals the night sky.
+// Returns the air-temperature offset (C) so applyPreset() can fold it into the
+// snow block.
 float applyTimeOfDay(TimeOfDay value, State& state);
 
 } // namespace weather
