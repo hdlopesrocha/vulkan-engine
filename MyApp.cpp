@@ -23,6 +23,7 @@
 #include <sstream>
 #include <cstdint>
 #include <cctype>
+#include <cstdio>
 #include <zlib.h>
 #include <sys/resource.h>
 #include <glm/glm.hpp>
@@ -3159,6 +3160,15 @@ public:
         glm::mat4 viewProj = camera.getViewProjectionMatrix();
         uboStatic.viewProjection = viewProj;
         uboStatic.invViewProjection = glm::inverse(viewProj);
+        // Debug-only camera dump for tools/overdraw_heatmap.py (the same
+        // viewProj the foliage draw consumes this frame).
+        if (const char* dumpPath = std::getenv("VULKAN_DUMP_FOLIAGE")) {
+            const std::string file = std::string(dumpPath) + ".vp";
+            if (FILE* f = std::fopen(file.c_str(), "wb")) {
+                std::fwrite(glm::value_ptr(viewProj), sizeof(float), 16, f);
+                std::fclose(f);
+            }
+        }
         uboStatic.viewPosition = camera.getPosition();
         uboStatic.lightDirection = glm::vec3(light.getDirection());
         uboStatic.lightElevation = uboStatic.lightDirection.y;

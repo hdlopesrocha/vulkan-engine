@@ -77,9 +77,11 @@ load, \textbf{23.5\s} to Madeira and \textbf{8.3\s} to Main, for 0.2--7\ms of
 default-view cost. The Main RenderDoc capture (frame 6283, 1.57\,GB) contains
 17 draws, 5 dispatches, 72 pipeline barriers and 9 dynamic-rendering scopes;
 the Test capture (frame 3558, 1.43\,GB) contains 5 draws, 5 dispatches and
-67 barriers. Callgrind profiles the Test frame path with validation and video
-decoding disabled, and the report closes with twelve issues, copy-paste prompts
-and a phased plan.
+67 barriers. The Main cork view is also mapped for leaf-card overdraw
+(62 layers max, 35 at p99, 10.5\% coverage) and for primary march iterations
+(near ground 8--40 steps, horizon $\ge$128). Callgrind profiles the Test frame
+path with validation and video decoding disabled, and the report closes with
+thirteen issues, copy-paste prompts and a phased plan.
 \end{abstract}
 
 \tableofcontents
@@ -442,6 +444,101 @@ frame is the steady default camera, not the loading screen. \evC}
 \label{fig:thumbs}
 \end{figure}
 
+
+\section{Overdraw and over-march maps}
+
+\subsection{Leaf-card overdraw (maximal mode)}
+When \code{VULKAN\_DUMP\_FOLIAGE} is set, the foliage renderer writes the exact
+GPU instance records the vertex shader consumes (\code{.bin}), the frame's
+view-projection matrix (\code{.vp}) and the draw parameters (\code{.txt}:
+visible count, cull distance, wind, alpha cutoff). The offline
+\fpath{docs/renderdoc/tools/overdraw_heatmap.py} replays the card quads on the
+CPU with the same distance/LOD/fade rules and the atlas alpha cutout, so the
+layer count is obtained without instrumenting the GPU. The default mode
+replays what the frame actually drew; \code{--maximal} ignores the captured
+visible count, the 512\,m cull and the per-instance LOD rank limit and
+rasterises every card in the dump. The report uses the maximal map; the
+captured-mode numbers are kept for comparison.
+
+The dump was taken with the report's cork camera
+(\code{-1102,300,850,0,-15,0}), 1280$\times$720, hidden UI, Main scene, after
+32 ready frames.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Mode & Cards total & Cards drawn & Max layers & Coverage & p50 & p90 & p99 \\
+\midrule
+Rendered (as the frame drew) & 161{,}664 & 13{,}080 & 60 & 7.27\% & 6 & 21 & 35 \\
+Maximal (all cards) & 161{,}664 & 161{,}664 & \textbf{62} & 10.47\% & 7 & 21 & 35 \\
+\bottomrule
+\end{tabular}
+\caption{Leaf-card overdraw for the Main cork view. Percentiles are over the
+covered pixels; coverage is the share of the 921{,}600 pixels with at least
+one card layer. \evD}
+\label{tab:overdraw}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.48\textwidth}
+  \includegraphics[width=\linewidth]{figures/iteration4/overdraw_cork_maximal.png}
+  \caption{Layer count, normalised to the observed maximum (62 layers).}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.48\textwidth}
+  \includegraphics[width=\linewidth]{figures/iteration4/overdraw_cork_maximal_overlay.png}
+  \caption{Same map over the cork screenshot.}
+\end{subfigure}
+\caption{Maximal leaf-card overdraw. The hot regions are crown interiors:
+the densest pixels hold 35+ layers (p99) and up to 62, while terrain and sky
+are zero. The maximal map adds the right-hand crown that the 512\,m cull
+mostly removes, but does not change p90/p99. \evD}
+\label{fig:overdraw}
+\end{figure}
+
+The map is a geometric layer count, not GPU time. Leaf cards are alpha-tested
+and depth-tested, so a card behind an already accepted fragment is rejected
+before shading. The 64-frame cork benchmark measures 0.42\ms{} of card
+interval inside 57.70\ms{} of shading; the dump run is a separate 32-frame
+capture of the same camera and its debug file writes inflate the CPU update
+(21.98 vs 8.63\ms), so its frame timings are not used. The map therefore
+identifies where a card LOD or impostor fallback would remove raster work,
+not where the frame is currently shading-bound. The cull comparison is the useful control: removing
+151{,}k off-frustum/far cards changes the peak only from 62 to 60 layers and
+the p90/p99 not at all, so the hot layers are the near crowns, which a
+distance cull cannot remove.
+
+\subsection{Primary march iterations (over-march)}
+The split trace pass keeps telemetry out of the hit record, so the
+march-iteration view uses the single-pass debug pipeline selected by
+\code{OctreeRaymarchRenderer::needsMarchTelemetry()}. Debug mode 55
+(\code{DisplacementIterations}) colours each hit pixel by
+\code{rmDebugIterations}, the accepted primary march's iteration index:
+blue is few steps, green is mid, red is the 128-step clamp. Misses discard,
+so sky pixels show the sky pass instead of a count.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/iteration4/march_heat_cork.png}
+\caption{Primary march iterations in the same cork view. Near ground is
+8--40 steps (blue/green); the distant ridge band and the horizon are red
+($\ge$128 steps). The octree cell pattern is visible as the triangular LOD
+strata. The view clamps at 128 although the shader budget is 1024, so red is
+a lower bound. \evD}
+\label{fig:march-heat}
+\end{figure}
+
+The over-march map explains the Test-vs-Main inversion in the trace
+section: the expensive pixels are not the dense
+near geometry, they are the distant/horizon rays that keep stepping. In the
+cork frame the near terrain is blue/green (a few dozen steps) while the ridge
+line saturates; the same shape appears in the default Main frame. A
+distance-adaptive step budget or a horizon early-out targets exactly the red
+band, which is why T1 proposes measuring steps before changing the constant.
+
 \section{callgrind CPU profile}
 
 The CPU profile was taken with \code{VULKAN\_NO\_VALIDATION=1} and
@@ -476,6 +573,7 @@ T9 & Benchmark frame count is off by one & 129 for 128 \\
 T10 & A shader edit invalidates the RADV pipeline cache & 364\s{} for one pipeline \\
 T11 & Debug allocation backtrace runs on every async command buffer & 53.4\% of frame CPU \\
 T12 & Idle audio FFT and per-frame diagnostics logging & 0.56\% + 3.7\% of frame CPU \\
+T13 & Dense crown overdraw: 62 layers max, 35 at p99 & 13{,}080 of 161{,}664 cards drawn \\
 \bottomrule
 \end{tabular}
 \caption{Issue register. Each item has an evidence paragraph, a prompt and a

@@ -58,6 +58,7 @@ Two facts drive the plan:
 | T10 | Medium | A shader edit invalidates the RADV pipeline cache: one OctreeRaymarch pipeline compiled in 364 s | Snapshot/restore `bin/pipeline_cache.bin` for shader A/Bs; compile pipeline libraries ahead of time |
 | T11 | High | Debug allocation backtrace: `backtrace_symbols` 44.0% inclusive, `allocatePrimaryCommandBuffer` 53.4% | Gate the backtrace behind `VULKAN_ALLOC_TRACE=1` or capture it only on the first N allocations |
 | T12 | Low | Idle audio FFT 0.56% + per-frame diagnostics logging 3.7% of frame CPU | Skip the analyzer without a source; rate-limit per-frame diagnostics |
+| T13 | Medium | Dense crown overdraw: 62 layers max, 35 at p99, 10.5% coverage (Main cork) | Card LOD / impostor fallback for the near crowns; the 512 m cull cannot remove them |
 
 ## T1 - primary raymarch trace
 
@@ -66,7 +67,9 @@ Two facts drive the plan:
 683,522. The split trace pass (`OctreeRaymarchTrace.frag`) runs
 `RM_MAX_STEPS = 1024` (`shaders/includes/octree/RaymarchPrelude.glsl:215`) per
 pixel, fullscreen (`recordFullscreenDraw`, `OctreeRaymarchRenderer.cpp:632`),
-and writes three RGBA32F hit records plus depth.
+and writes three RGBA32F hit records plus depth. The debug view 55 map
+(`figures/iteration4/march_heat_cork.png`) shows the near ground at 8--40
+steps and the distant ridge band saturated at the 128-step display clamp.
 
 **Why it matters.** At 45.25 ms Main is GPU-bound by a pass that a mostly-sky
 frame does not need. If the trace can skip or bound empty-space marching, the
@@ -356,6 +359,48 @@ Steps:
    not every frame).
 3. Skip ImGui input updates when VULKAN_HIDE_UI=1.
 4. Re-measure cpu_update/cpu_record with VULKAN_NO_VALIDATION=1.
+```
+
+## T13 - crown overdraw
+
+**Evidence.** Main cork view, maximal leaf-card replay of the
+`VULKAN_DUMP_FOLIAGE` dump (161,664 cards): max 62 layers, p90 21, p99 35,
+coverage 10.47%. The rendered frame draws 13,080 cards (60 max, 7.27%
+coverage); the 512 m cull only removes far cards, not the hot near-crown
+layers. The measured card interval is 0.42 ms inside the 57.70 ms shading
+interval, so early-z absorbs most of the layers today.
+
+**Prompt.**
+
+```
+Goal: keep the measured card pass cheap while removing the dense near-crown
+layers that would become visible when the trace/water costs drop.
+
+Steps:
+1. Re-run docs/renderdoc/tools/overdraw_heatmap.py --maximal after any card
+   change; keep the CSV (overdraw_cork.csv) as the gate.
+2. Add a second card LOD ring: below N metres keep the current cards, beyond
+   it swap to the impostor atlas or a reduced card set. Target p99 <= 20.
+3. Prefer an early depth footprint for the near crowns (card depth prepass or
+   front-to-back sort) before adding more geometry.
+4. Validate: compare the cork screenshot and the overdraw CSV; no visible
+   crown thinning at the default camera.
+```
+
+## Over-march evidence
+
+The debug view 55 (`DisplacementIterations`) maps `rmDebugIterations` for hit
+pixels. In the cork view the near ground is 8--40 steps (blue/green), the
+distant ridge band saturates at the 128-step clamp (red), and the sky is
+discarded. This is the spatial evidence behind T1: the expensive pixels are
+distant/horizon rays, not the dense near geometry. Reproduce with:
+
+```sh
+cd bin
+VULKAN_HIDE_UI=1 VULKAN_REMOTE=off VULKAN_CAMERA="-1102,300,850,0,-15,0" \
+VULKAN_DEBUG_MODE=55 VULKAN_BENCH_EXIT_AFTER=16 \
+VULKAN_GENERATE_SCENE=main ./app --local
+# screenshot lands in bin/screenshot.png
 ```
 
 ## Execution order

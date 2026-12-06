@@ -7,9 +7,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 
 #include <stb/stb_image.h>
 
@@ -544,6 +547,20 @@ bool FoliageRenderer::setInstances(VulkanApp* app,
         target.tintFade = glm::vec4(source.tint, source.fade);
     }
 
+    // Debug-only dump for the offline overdraw heatmap (no per-frame cost
+    // when the variable is unset). Writes the exact GPU instance records the
+    // vertex shader consumes, so tools/overdraw_heatmap.py can replay the
+    // cards at the captured camera without touching the renderer.
+    if (const char* dumpPath = std::getenv("VULKAN_DUMP_FOLIAGE")) {
+        const std::string file = std::string(dumpPath) + ".bin";
+        if (FILE* f = std::fopen(file.c_str(), "wb")) {
+            const uint32_t n = static_cast<uint32_t>(gpu.size());
+            std::fwrite(&n, sizeof(n), 1, f);
+            std::fwrite(gpu.data(), sizeof(GpuInstance), n, f);
+            std::fclose(f);
+        }
+    }
+
     if (instanceBuffer_.buffer != VK_NULL_HANDLE) {
         app->destroyBuffer(instanceBuffer_);
         instanceBuffer_ = {};
@@ -640,6 +657,21 @@ void FoliageRenderer::draw(VulkanApp* app, VkCommandBuffer commandBuffer,
     }
 
     if (visibleInstanceCount_ == 0) return;
+    // Per-frame capture parameters for tools/overdraw_heatmap.py. Overwritten
+    // every frame; the last write before exit matches the exit screenshot.
+    if (const char* dumpPath = std::getenv("VULKAN_DUMP_FOLIAGE")) {
+        const std::string file = std::string(dumpPath) + ".txt";
+        if (FILE* f = std::fopen(file.c_str(), "w")) {
+            std::fprintf(f,
+                         "visible=%u total=%u cull=%.9g time=%.9g "
+                         "wind=%.9g,%.9g strength=%.9g cutoff=%.9g\n",
+                         visibleInstanceCount_, instanceCount_,
+                         settings_.cullDistance, timeSeconds_,
+                         windDirection_.x, windDirection_.z, windStrength_,
+                         settings_.alphaCutoff);
+            std::fclose(f);
+        }
+    }
     vkCmdDrawIndexed(commandBuffer, quadIndexCount_, visibleInstanceCount_, 0,
                      0, 0);
 }

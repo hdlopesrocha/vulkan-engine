@@ -12,7 +12,7 @@ RenderDoc-assisted performance investigations. `renderdoc_analysis.tex` is the p
 | `mainscene_loader_rendering.pdf` | Locally built PDF of the Main audit (ignored build artifact). |
 | `scene_forest_performance.tex` | Current scene-forest and RenderDoc audit: Main/Lisbon/Madeira/Test load and frame budgets, forest A/B, root/node limits, fresh RenderDoc capture inventory, findings and recommendations. |
 | `scene_forest_performance.pdf` | Locally built PDF of the scene-forest report (ignored build artifact). |
-| `performance_iteration4.tex` | Current RenderDoc + callgrind audit: steady GPU/CPU budgets, trace step-budget A/B, water shadow/reflection isolation, load/forest cost, callgrind function profile, capture inventory (Main frame 6283, Test frame 3558), issue register, prompts and phased plan. |
+| `performance_iteration4.tex` | Current RenderDoc + callgrind audit: steady GPU/CPU budgets, trace step-budget A/B, water shadow/reflection isolation, load/forest cost, callgrind function profile, capture inventory (Main frame 6283, Test frame 3558), maximal leaf-card overdraw and primary march-iteration maps for the Main cork view, issue register, prompts and phased plan. |
 | `performance_iteration4.pdf` | Locally built PDF of the iteration-4 report (ignored build artifact). |
 | `iteration4_plan.md` | Actionable iteration-4 companion: measured snapshot, T1--T9 register, copy-paste prompts, execution order and verification checklist. |
 | `renderdoc_analysis.aux`, `.log`, `.out`, `.toc` | LaTeX build intermediates for the reports. |

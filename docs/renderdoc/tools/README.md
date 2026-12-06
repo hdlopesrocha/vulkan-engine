@@ -16,6 +16,7 @@ scripts with no third-party dependencies beyond the report environment
 | `make_callgrind_charts.py` | Generates the callgrind top-function and subsystem-share charts for the iteration-4 report. |
 | `rdtrigger.c` | `LD_PRELOAD` shim that calls RenderDoc's `RENDERDOC_GetAPI` from the loaded capture layer and triggers a capture when the run script touches a marker file. Used because `renderdoccmd capture` has no frame-selection flag. |
 | `run_capture.sh` | Builds the environment for one capture: waits for the scene-ready log line, touches the marker and runs `renderdoccmd capture -w`. |
+| `overdraw_heatmap.py` | Replays the `VULKAN_DUMP_FOLIAGE` leaf-card dump on the CPU (atlas alpha cutout, same LOD/fade rules) and writes a per-pixel overdraw heatmap; `--maximal` ignores the captured cull/visible/LOD limits. |
 
 ## Iteration-4 capture path
 
@@ -88,3 +89,29 @@ python3 docs/renderdoc/tools/make_callgrind_charts.py
 Turning instrumentation off before the exit screenshot is required: the
 screenshot's stb PNG compression otherwise dominates the profile. Video
 decoding must be off for the same reason.
+
+
+## Leaf-card overdraw and march heat
+
+```sh
+cd bin
+# dump the GPU card records + viewProj + draw params for the cork view
+VULKAN_HIDE_UI=1 VULKAN_REMOTE=off VULKAN_CAMERA="-1102,300,850,0,-15,0" \
+VULKAN_DUMP_FOLIAGE=/tmp/overdraw/cork VULKAN_BENCH_EXIT_AFTER=32 \
+VULKAN_GENERATE_SCENE=main ./app --local
+cp screenshot.png /tmp/overdraw/cork.png
+
+python3 docs/renderdoc/tools/overdraw_heatmap.py /tmp/overdraw/cork \
+  --screenshot /tmp/overdraw/cork.png \
+  --out docs/renderdoc/figures/iteration4/overdraw_cork_rendered.png \
+  --overlay docs/renderdoc/figures/iteration4/overdraw_cork_rendered_overlay.png
+python3 docs/renderdoc/tools/overdraw_heatmap.py /tmp/overdraw/cork --maximal \
+  --screenshot /tmp/overdraw/cork.png \
+  --out docs/renderdoc/figures/iteration4/overdraw_cork_maximal.png \
+  --overlay docs/renderdoc/figures/iteration4/overdraw_cork_maximal_overlay.png
+
+# march-iteration heatmap (debug view 55), same camera
+VULKAN_HIDE_UI=1 VULKAN_REMOTE=off VULKAN_CAMERA="-1102,300,850,0,-15,0" \
+VULKAN_DEBUG_MODE=55 VULKAN_BENCH_EXIT_AFTER=16 \
+VULKAN_GENERATE_SCENE=main ./app --local
+```
