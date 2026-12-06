@@ -53,9 +53,14 @@ Assets build(const HeightFunction& heightFunction,
              const char* logName, const char* phaseName,
              const glm::vec3& rootMin, float rootSize) {
     Assets assets;
+    const char* name = logName ? logName : "BiomeForest";
+    if (settings.treesPerFamily == 0) {
+        std::cout << "[" << name << "] trees disabled; no forest built"
+                  << std::endl;
+        return assets;
+    }
     if (!treeCache) {
-        std::cerr << "[" << (logName ? logName : "BiomeForest")
-                  << "] no tree model cache" << std::endl;
+        std::cerr << "[" << name << "] no tree model cache" << std::endl;
         return assets;
     }
     if (targetOctrees.size() != kLayerCount) {
@@ -79,7 +84,6 @@ Assets build(const HeightFunction& heightFunction,
         }
     }
 
-    const char* name = logName ? logName : "BiomeForest";
     const char* phase = phaseName ? phaseName : "biome forest";
     const float sampleStep = std::max(heightStep, 1.0f);
 
