@@ -327,15 +327,23 @@ public:
         float ringTileSize = tileSize * 0.125f;
 
         if (hasTransparent) {
-            std::cout << "\ttransparentLayer.add(sphere)"<< std::endl;
-            glm::vec3 diskDim = glm::vec3(512.0f, 64.0f, 512.0f);
-            BoundingSphere sphere = BoundingSphere(glm::vec3(0.0f,256.0f,0.0f), diskDim.y* 0.5f);
-            BoundingBox box = BoundingBox(sphere.center*diskDim, sphere.center + 0.5f*diskDim);
-            Transformation model = Transformation(glm::vec3(sphere.radius), sphere.center, 0, 0, 0);
-            IntersectedDistanceFunction function = IntersectedDistanceFunction(
-                SphereDistanceFunction(model, ringTileSize),
-                BoxDistanceFunction(Transformation(box.getLength()*0.5f, box.getCenter(), 0, 0, 0), ringTileSize)
-            );
+            std::cout << "\ttransparentLayer.add(disk)" << std::endl;
+            const glm::vec3 diskCenter(0.0f, 256.0f, 0.0f);
+            const glm::vec3 diskDim(512.0f, 64.0f, 512.0f);
+            // A 512 m radius sphere clipped by a 64 m thick slab: the
+            // intersection is a flat disk, not a ball.
+            const BoundingSphere sphere(diskCenter, diskDim.x * 0.5f);
+            const BoundingBox box(diskCenter - 0.5f * diskDim,
+                                  diskCenter + 0.5f * diskDim);
+            const Transformation sphereModel(glm::vec3(sphere.radius),
+                                             diskCenter, 0, 0, 0);
+            const Transformation boxModel(box.getLength() * 0.5f,
+                                          box.getCenter(), 0, 0, 0);
+            // IntersectedDistanceFunction references its operands; keep them
+            // alive until apply() returns (temporary operands dangle here).
+            SphereDistanceFunction sphereFunction(sphereModel, ringTileSize);
+            BoxDistanceFunction boxFunction(boxModel, ringTileSize);
+            IntersectedDistanceFunction function(sphereFunction, boxFunction);
             transparentLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(1), TriplanarMappingPainter(), ringTileSize, simplifier, transparentUpdateHandler, transparentDeleteHandler);
         }
    
