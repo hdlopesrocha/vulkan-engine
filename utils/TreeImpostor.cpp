@@ -870,7 +870,7 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
     const int nx = std::max(1, static_cast<int>((innerMaxX - innerMinX) / kCellSize));
     const int nz = std::max(1, static_cast<int>((innerMaxZ - innerMinZ) / kCellSize));
     const size_t gridSize = static_cast<size_t>(nx) * static_cast<size_t>(nz);
-    const uint64_t grassMask = sceneGrassBrushMask();
+    const auto grassMask = sceneGrassBrushMask();
 
     std::vector<ForestCell> cells;
     cells.reserve(gridSize / 4);
@@ -959,12 +959,12 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             // Centroid, radius, dominant material and mean potential.
             glm::vec2 centroid(0.0f);
             float scoreSum = 0.0f;
-            int materialCounts[64] = {};
+            int materialCounts[128] = {};
             for (size_t idx : patch.cellIndices) {
                 const ForestCell& cell = cells[idx];
                 centroid += cell.xz;
                 scoreSum += cell.score;
-                if (cell.material >= 0 && cell.material < 64)
+                if (cell.material >= 0 && cell.material < 128)
                     ++materialCounts[cell.material];
             }
             const float inv = 1.0f / static_cast<float>(patch.cellIndices.size());
@@ -1032,10 +1032,10 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
     // than one noisy cluster in a single corner.
     std::vector<size_t> selected;
     selected.reserve(maxPatchCount);
-    int perMaterial[64] = {};
+    int perMaterial[128] = {};
     for (size_t i = 0; i < candidates.size() && selected.size() < maxPatchCount; ++i) {
         const int material = candidates[i].material;
-        if (material < 0 || material >= 64 || perMaterial[material] >= 2) continue;
+        if (material < 0 || material >= 128 || perMaterial[material] >= 2) continue;
         if (!separatedFromOtherFamilies(candidates[i].center)) continue;
         ++perMaterial[material];
         selected.push_back(i);

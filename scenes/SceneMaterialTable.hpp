@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -43,7 +44,7 @@ inline constexpr int kSceneLayerAsphalt001 = 13;         // textures/Asphalt_001
 inline constexpr int kSceneLayerStoneFloor002 = 14;      // textures/Stone_Floor_002
 inline constexpr int kSceneLayerCrystalMetal001 = 18;    // textures/Crystal_Metal_001
 
-// The 35 hard-coded texture triples, in layer order (index = vector position).
+// The 63 hard-coded texture triples, in layer order (index = vector position).
 std::vector<SceneTextureTriple> sceneTextureTriples();
 
 // The twelve generated blend layers; targets continue after the source
@@ -59,8 +60,8 @@ size_t scenePatternMaterialBase();
 // Bit i set = material i seeds grass-blade placement. Covers the LandBrush
 // grass-band biomes (shaders/includes/octree/LandBrush.glsl palette) and the
 // transition mixer layers between them, so every biome and seam grows the same
-// tufts. Material indices must stay below 64.
-uint64_t sceneGrassBrushMask();
+// tufts. Two 64-bit words cover material indices 0-127.
+std::array<uint64_t, 2> sceneGrassBrushMask();
 
 // Default MaterialProperties for `materialCount` layers, with the same
 // per-layer overrides MyApp::setupTextures installs. `patternMaterialBase` is

@@ -6,12 +6,12 @@ Grass-pipeline compute interface: placement expands a packed chunk mesh into 32 
 
 | File | Local size | Dispatch owner | Inputs/outputs |
 |------|------------|----------------|----------------|
-| `VegetationPlacement.comp` | `64 x 1 x 1` | [`VegetationRenderer.cpp`](../../../vulkan/renderer/vegetation/VegetationRenderer.cpp) | Reads set 0 bindings 0-1 (chunk-span vertices and indices); writes binding 2 (2 x `vec4` per instance) and binding 3 (`uint` emission counter). Push constant `PC` (40 B). One dispatch per chunk, `ceil(triangleCount / 64)`; only the counter is read back. |
+| `VegetationPlacement.comp` | `64 x 1 x 1` | [`VegetationRenderer.cpp`](../../../vulkan/renderer/vegetation/VegetationRenderer.cpp) | Reads set 0 bindings 0-1 (chunk-span vertices and indices); writes binding 2 (2 x `vec4` per instance) and binding 3 (`uint` emission counter). Push constant `PC` (48 B). One dispatch per chunk, `ceil(triangleCount / 64)`; only the counter is read back. |
 | `VegetationRendererBake.comp` | `64 x 1 x 1` | [`VegetationRenderer.cpp`](../../../vulkan/renderer/vegetation/VegetationRenderer.cpp) | Reads set 0 binding 0 (`vec4 instances[]`, 2 entries per instance) and writes binding 1 (`float heights[]`). Push constant `instanceCount` (4 B). Dispatched once for the live concatenated prefix, `ceil(instanceCount / 64)`, during consolidation before any draw. |
 
 ## Parameters
 
-### `VegetationPlacement.comp` — push constant `PC`, 40 B (scalar)
+### `VegetationPlacement.comp` — push constant `PC`, 48 B (scalar)
 
 | Offset | Type | Name | Meaning |
 |--------|------|------|---------|
@@ -25,6 +25,8 @@ Grass-pipeline compute interface: placement expands a packed chunk mesh into 32 
 | 28 | `uint` | `relIndexBase` | First index inside the bound index window. |
 | 32 | `uint` | `instanceCapacity` | Maximum instance records reserved for this chunk. |
 | 36 | `float` | `density` | Instances per world-space unit of triangle area. |
+| 40 | `uint` | `grassMaskLo2` | Grass-material mask bits 64-95. |
+| 44 | `uint` | `grassMaskHi2` | Grass-material mask bits 96-127. |
 
 Bindings:
 
@@ -56,7 +58,7 @@ Bindings:
 
 - Placement processes one chunk per dispatch: `ceil(triangleCount / 64)` groups. The vertex window is `relVertexBase .. relVertexBase + vertexCount`; indices are chunk-local vertex slots and are read from `relIndexBase .. relIndexBase + 3 * triangleCount`. Out-of-range indices are ignored.
 - `Counter.count` is incremented with `atomicAdd` before the capacity check, so it reports attempted emissions and can exceed `instanceCapacity`; the host clamps it when publishing the chunk. Instance records beyond capacity are not written.
-- `grassMaskLo`/`grassMaskHi` are two 32-bit words of `sceneGrassBrushMask`; a brush is blade-bearing when its bit is set. The dominant-vertex test and the biome gate are part of this interface and must match [`GrassPlacement.hpp`](../../../utils/GrassPlacement.hpp).
+- `grassMaskLo`/`grassMaskHi`/`grassMaskLo2`/`grassMaskHi2` are the four 32-bit words of `sceneGrassBrushMask` (material indices 0-127); a brush is blade-bearing when its bit is set. The dominant-vertex test and the biome gate are part of this interface and must match [`GrassPlacement.hpp`](../../../utils/GrassPlacement.hpp).
 - Placement is the GPU counterpart of `grass::collectSlots`/`placeInstances`: same area-weighted slot rule, per-triangle hash, barycentric sample, dominant-vertex brush test, biome gate and variant/rotation. The CPU uses `mt19937`, so the exact slot set may differ; the placement rule must not.
 - The bake value is `0.6 + 0.8 * (perlin2(worldXZ * 0.008) * 0.5 + 0.5)`, matching `vegetationHeightScale()` in [`VegetationCommon.glsl`](../../includes/vegetation/VegetationCommon.glsl) with the same [`Perlin2D.glsl`](../../includes/noise/Perlin2D.glsl) source and operation order. Wind, density hash and trigonometry stay in the renderer shaders and are not baked.
 - The bake runs synchronously inside `consolidateChunks` after the concatenated instance copy and before any draw reads the data; the auxiliary `heights[]` array and the concatenated instance buffer are written in lockstep and must keep identical indexing (`firstInstance`-compatible).

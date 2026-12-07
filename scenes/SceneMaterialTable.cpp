@@ -4,6 +4,9 @@
 
 #include "../types/SecondarySdfPattern.hpp"
 
+// Source-pack layers are also mirrored by LAND_SOURCE_COUNT in
+// shaders/includes/octree/LandBrush.glsl and kSourceCount in
+// utils/LandBrush.cpp; bump both when appending a pack.
 std::vector<SceneTextureTriple> sceneTextureTriples() {
     return {
         { "textures/Wall_Stone_010/COLOR.jpg", "textures/Wall_Stone_010/NORMAL.jpg", "textures/Wall_Stone_010/HEIGHT.jpg", "textures/Wall_Stone_010/ROUGH.jpg", "textures/Wall_Stone_010/OCC.jpg" },
@@ -43,6 +46,38 @@ std::vector<SceneTextureTriple> sceneTextureTriples() {
         { "textures/Wood_015/COLOR.jpg", "textures/Wood_015/NORMAL.jpg", "textures/Wood_015/HEIGHT.jpg", "textures/Wood_015/ROUGH.jpg", "textures/Wood_015/OCC.jpg" },
         { "textures/Bark_Pine_002/COLOR.jpg", "textures/Bark_Pine_002/NORMAL.jpg", "textures/Bark_Pine_002/HEIGHT.jpg", "textures/Bark_Pine_002/ROUGH.jpg", "textures/Bark_Pine_002/OCC.jpg" },
         { "textures/Bark_Pine_001/COLOR.jpg", "textures/Bark_Pine_001/NORMAL.jpg", "textures/Bark_Pine_001/HEIGHT.jpg", "textures/Bark_Pine_001/ROUGH.jpg", "textures/Bark_Pine_001/OCC.jpg" },
+        // Roof-tile and plank imports. Appended after the bark packs so the
+        // existing layer indices stay stable.
+        { "textures/Stylized_Roof_Tiles_001/COLOR.jpg", "textures/Stylized_Roof_Tiles_001/NORMAL.jpg", "textures/Stylized_Roof_Tiles_001/HEIGHT.jpg", "textures/Stylized_Roof_Tiles_001/ROUGH.jpg", "textures/Stylized_Roof_Tiles_001/OCC.jpg" },
+        { "textures/Roof_Tiles_Terracotta_003/COLOR.jpg", "textures/Roof_Tiles_Terracotta_003/NORMAL.jpg", "textures/Roof_Tiles_Terracotta_003/HEIGHT.jpg", "textures/Roof_Tiles_Terracotta_003/ROUGH.jpg", "textures/Roof_Tiles_Terracotta_003/OCC.jpg" },
+        { "textures/Roof_Tiles_Terracota_002/COLOR.jpg", "textures/Roof_Tiles_Terracota_002/NORMAL.jpg", "textures/Roof_Tiles_Terracota_002/HEIGHT.jpg", "textures/Roof_Tiles_Terracota_002/ROUGH.jpg", "textures/Roof_Tiles_Terracota_002/OCC.jpg" },
+        { "textures/Wood_007/COLOR.jpg", "textures/Wood_007/NORMAL.jpg", "textures/Wood_007/HEIGHT.jpg", "textures/Wood_007/ROUGH.jpg", "textures/Wood_007/OCC.jpg" },
+        // December 2026 roof-tile, stone, pavement and wood import. Appended
+        // after the previous packs so the existing layer indices stay stable.
+        { "textures/Roof_Tiles_Terracotta_005/COLOR.jpg", "textures/Roof_Tiles_Terracotta_005/NORMAL.jpg", "textures/Roof_Tiles_Terracotta_005/HEIGHT.jpg", "textures/Roof_Tiles_Terracotta_005/ROUGH.jpg", "textures/Roof_Tiles_Terracotta_005/OCC.jpg" },
+        { "textures/Roof_Tiles_Terracotta_004/COLOR.jpg", "textures/Roof_Tiles_Terracotta_004/NORMAL.jpg", "textures/Roof_Tiles_Terracotta_004/HEIGHT.jpg", "textures/Roof_Tiles_Terracotta_004/ROUGH.jpg", "textures/Roof_Tiles_Terracotta_004/OCC.jpg" },
+        { "textures/Terracotta_Tiles_002/COLOR.jpg", "textures/Terracotta_Tiles_002/NORMAL.jpg", "textures/Terracotta_Tiles_002/HEIGHT.jpg", "textures/Terracotta_Tiles_002/ROUGH.jpg", "textures/Terracotta_Tiles_002/OCC.jpg" },
+        { "textures/Wood_012_Tiles/COLOR.jpg", "textures/Wood_012_Tiles/NORMAL.jpg", "textures/Wood_012_Tiles/HEIGHT.jpg", "textures/Wood_012_Tiles/ROUGH.jpg", "textures/Wood_012_Tiles/OCC.jpg" },
+        { "textures/Terracota_floor_tiles_001/COLOR.jpg", "textures/Terracota_floor_tiles_001/NORMAL.jpg", "textures/Terracota_floor_tiles_001/HEIGHT.jpg", "textures/Terracota_floor_tiles_001/ROUGH.jpg", "textures/Terracota_floor_tiles_001/OCC.jpg" },
+        { "textures/Tiles_002/COLOR.jpg", "textures/Tiles_002/NORMAL.jpg", "textures/Tiles_002/HEIGHT.jpg", "textures/Tiles_002/ROUGH.jpg", "textures/Tiles_002/OCC.jpg" },
+        { "textures/Stylized_Roof_Tiles_002/COLOR.jpg", "textures/Stylized_Roof_Tiles_002/NORMAL.jpg", "textures/Stylized_Roof_Tiles_002/HEIGHT.jpg", "textures/Stylized_Roof_Tiles_002/ROUGH.jpg", "textures/Stylized_Roof_Tiles_002/OCC.jpg" },
+        { "textures/Terracotta_Tiles_007/COLOR.jpg", "textures/Terracotta_Tiles_007/NORMAL.jpg", "textures/Terracotta_Tiles_007/HEIGHT.jpg", "textures/Terracotta_Tiles_007/ROUGH.jpg", "textures/Terracotta_Tiles_007/OCC.jpg" },
+        { "textures/Ground_Wet_Rocks_001/COLOR.jpg", "textures/Ground_Wet_Rocks_001/NORMAL.jpg", "textures/Ground_Wet_Rocks_001/HEIGHT.jpg", "textures/Ground_Wet_Rocks_001/ROUGH.jpg", "textures/Ground_Wet_Rocks_001/OCC.jpg" },
+        { "textures/Mud_Rocks_001/COLOR.jpg", "textures/Mud_Rocks_001/NORMAL.jpg", "textures/Mud_Rocks_001/HEIGHT.jpg", "textures/Mud_Rocks_001/ROUGH.jpg", "textures/Mud_Rocks_001/OCC.jpg" },
+        { "textures/Pebbles_005/COLOR.jpg", "textures/Pebbles_005/NORMAL.jpg", "textures/Pebbles_005/HEIGHT.jpg", "textures/Pebbles_005/ROUGH.jpg", "textures/Pebbles_005/OCC.jpg" },
+        { "textures/Pebbles_006/COLOR.jpg", "textures/Pebbles_006/NORMAL.jpg", "textures/Pebbles_006/HEIGHT.jpg", "textures/Pebbles_006/ROUGH.jpg", "textures/Pebbles_006/OCC.jpg" },
+        { "textures/Stone_Tiles_003/COLOR.jpg", "textures/Stone_Tiles_003/NORMAL.jpg", "textures/Stone_Tiles_003/HEIGHT.jpg", "textures/Stone_Tiles_003/ROUGH.jpg", "textures/Stone_Tiles_003/OCC.jpg" },
+        { "textures/Stone_Floor_003/COLOR.jpg", "textures/Stone_Floor_003/NORMAL.jpg", "textures/Stone_Floor_003/HEIGHT.jpg", "textures/Stone_Floor_003/ROUGH.jpg", "textures/Stone_Floor_003/OCC.jpg" },
+        { "textures/Wood_Planks_009/COLOR.jpg", "textures/Wood_Planks_009/NORMAL.jpg", "textures/Wood_Planks_009/HEIGHT.jpg", "textures/Wood_Planks_009/ROUGH.jpg", "textures/Wood_Planks_009/OCC.jpg" },
+        { "textures/Wood_Planks_008/COLOR.jpg", "textures/Wood_Planks_008/NORMAL.jpg", "textures/Wood_Planks_008/HEIGHT.jpg", "textures/Wood_Planks_008/ROUGH.jpg", "textures/Wood_Planks_008/OCC.jpg" },
+        { "textures/Wood_Planks_010/COLOR.jpg", "textures/Wood_Planks_010/NORMAL.jpg", "textures/Wood_Planks_010/HEIGHT.jpg", "textures/Wood_Planks_010/ROUGH.jpg", "textures/Wood_Planks_010/OCC.jpg" },
+        { "textures/Plastic_Mesh_001/COLOR.jpg", "textures/Plastic_Mesh_001/NORMAL.jpg", "textures/Plastic_Mesh_001/HEIGHT.jpg", "textures/Plastic_Mesh_001/ROUGH.jpg", "textures/Plastic_Mesh_001/OCC.jpg" },
+        { "textures/Pavement_Brick_001/COLOR.jpg", "textures/Pavement_Brick_001/NORMAL.jpg", "textures/Pavement_Brick_001/HEIGHT.jpg", "textures/Pavement_Brick_001/ROUGH.jpg", "textures/Pavement_Brick_001/OCC.jpg" },
+        { "textures/Portuguese_Floor_001/COLOR.jpg", "textures/Portuguese_Floor_001/NORMAL.jpg", "textures/Portuguese_Floor_001/HEIGHT.jpg", "textures/Portuguese_Floor_001/ROUGH.jpg", "textures/Portuguese_Floor_001/OCC.jpg" },
+        { "textures/Pavement_005/COLOR.jpg", "textures/Pavement_005/NORMAL.jpg", "textures/Pavement_005/HEIGHT.jpg", "textures/Pavement_005/ROUGH.jpg", "textures/Pavement_005/OCC.jpg" },
+        { "textures/Pavement_006/COLOR.jpg", "textures/Pavement_006/NORMAL.jpg", "textures/Pavement_006/HEIGHT.jpg", "textures/Pavement_006/ROUGH.jpg", "textures/Pavement_006/OCC.jpg" },
+        { "textures/Wood_floor_004/COLOR.jpg", "textures/Wood_floor_004/NORMAL.jpg", "textures/Wood_floor_004/HEIGHT.jpg", "textures/Wood_floor_004/ROUGH.jpg", "textures/Wood_floor_004/OCC.jpg" },
+        { "textures/Wood_floor_002/COLOR.jpg", "textures/Wood_floor_002/NORMAL.jpg", "textures/Wood_floor_002/HEIGHT.jpg", "textures/Wood_floor_002/ROUGH.jpg", "textures/Wood_floor_002/OCC.jpg" },
     };
 }
 
@@ -88,10 +123,10 @@ std::vector<SceneMixerDesc> sceneMixerDescs() {
     return mixers;
 }
 
-uint64_t sceneGrassBrushMask() {
+std::array<uint64_t, 2> sceneGrassBrushMask() {
     // The table is fixed at bring-up; cache the mask so per-chunk/per-frame
     // callers do not rebuild the vectors.
-    static const uint64_t mask = [] {
+    static const std::array<uint64_t, 2> mask = [] {
         // Grass-band biome palette in LandBrush.glsl order. Keep in sync with
         // the LAND_BIOME_* constants there.
         static constexpr uint32_t kBiomeMaterials[] = {
@@ -101,16 +136,23 @@ uint64_t sceneGrassBrushMask() {
             1u,  // Ground_Dirt_007
             21u, // Ground_Dirt_008
         };
-        uint64_t bits = 0;
-        for (uint32_t material : kBiomeMaterials) bits |= uint64_t{1} << material;
+        constexpr uint32_t kMaskBits = 128;
+        std::array<uint64_t, 2> bits{};
+        auto set = [&](uint32_t material) {
+            if (material >= kMaskBits) return;
+            bits[material / 64] |= uint64_t{1} << (material % 64);
+        };
+        auto has = [&](uint32_t material) {
+            return material < kMaskBits &&
+                   ((bits[material / 64] >> (material % 64)) & uint64_t{1}) != 0ull;
+        };
+        for (uint32_t material : kBiomeMaterials) set(material);
         // Every generated mix of two grass biomes is a biome seam; those
         // layers seed the same blades. The older sand/snow/rock transitions
         // have a non-grass source and stay out of the mask.
         for (const SceneMixerDesc& mixer : sceneMixerDescs()) {
-            if (mixer.primary >= 64 || mixer.secondary >= 64) continue;
-            const bool primaryIsGrass = ((bits >> mixer.primary) & 1ull) != 0ull;
-            const bool secondaryIsGrass = ((bits >> mixer.secondary) & 1ull) != 0ull;
-            if (primaryIsGrass && secondaryIsGrass) bits |= uint64_t{1} << mixer.target;
+            if (mixer.primary >= kMaskBits || mixer.secondary >= kMaskBits) continue;
+            if (has(mixer.primary) && has(mixer.secondary)) set(mixer.target);
         }
         return bits;
     }();

@@ -44,17 +44,25 @@ textures/
   treated as data.
 - Height, roughness and AO are single-channel signals read from the red
   component of their map. The maps are decoded with `stb_image` into RGBA8.
+- Six imported packs (`Tiles_002`, `Portuguese_Floor_001`, `Pavement_005`,
+  `Pavement_006`, `Wood_floor_004`, `Wood_floor_002`) ship a specular map
+  instead of roughness; their `ROUGH.jpg` is the inverted grayscale of the
+  source `SPEC` map. Each pack README records the substitution.
 
 ## Layer model and material selection
 
-- `scenes/SceneMaterialTable.cpp` lists the 35 source packs in
+- `scenes/SceneMaterialTable.cpp` lists the 63 source packs in
   `sceneTextureTriples()`; the vector position is both the texture-array layer
-  (0–34) and the default material index. New packs are appended, never
+  (0–62) and the default material index. New packs are appended, never
   inserted, so the terrain biome indices and the stable `kSceneLayerBark*`
-  constants in `scenes/SceneMaterialTable.hpp` do not move.
-- The arrays are allocated with 49 layers: 35 source packs, 12 generated
-  TextureMixer blend layers (35–46), one editable paint layer (47) and one
-  spare (48). `sceneMixerDescs()` names the source pairs blended into the
+  constants in `scenes/SceneMaterialTable.hpp` do not move. Importing a pack
+  also means bumping `LAND_SOURCE_COUNT` in
+  `shaders/includes/octree/LandBrush.glsl` and `kSourceCount` in
+  `utils/LandBrush.cpp`: both must mirror the triple count because they offset
+  every land biome seam mixer layer.
+- The arrays are allocated with 77 layers: 63 source packs, 12 generated
+  TextureMixer blend layers (63–74), one editable paint layer (75) and one
+  spare (76). `sceneMixerDescs()` names the source pairs blended into the
   generated layers. The app material list adds the video/demo slots and the
   secondary-SDF pattern materials after the loaded source/mixer layers; both
   ranges derive from `loadedTextureLayers`, so a future import cannot make
@@ -131,11 +139,41 @@ Layers follow the order in `sceneTextureTriples()`.
 | `Wood_015` | 32 | Weathered grey-brown wood |
 | `Bark_Pine_002` | 33 | Red-brown scaly pine bark |
 | `Bark_Pine_001` | 34 | Grey flaky pine bark |
+| `Stylized_Roof_Tiles_001` | 35 | Hand-painted stylized clay roof tiles |
+| `Roof_Tiles_Terracotta_003` | 36 | Weathered terracotta tiles with moss |
+| `Roof_Tiles_Terracota_002` | 37 | Clean orange-red curved terracotta tiles |
+| `Wood_007` | 38 | Pale weathered wood planks with knots |
+| `Roof_Tiles_Terracotta_005` | 39 | Weathered dark terracotta roof tiles with moss |
+| `Roof_Tiles_Terracotta_004` | 40 | Clean orange-red ribbed terracotta tiles |
+| `Terracotta_Tiles_002` | 41 | Orange-red rectangular terracotta tiles |
+| `Wood_012_Tiles` | 42 | Brown hexagon-pattern wood tiles |
+| `Terracota_floor_tiles_001` | 43 | Red square terracotta floor tiles |
+| `Tiles_002` | 44 | White glazed square wall tiles |
+| `Stylized_Roof_Tiles_002` | 45 | Hand-painted stylized blue roof tiles |
+| `Terracotta_Tiles_007` | 46 | Red-brown stone paving with moss joints |
+| `Ground_Wet_Rocks_001` | 47 | Wet brown rock and gravel ground |
+| `Mud_Rocks_001` | 48 | Grey mud-cracked rocky ground |
+| `Pebbles_005` | 49 | Blue-grey rounded river pebbles |
+| `Pebbles_006` | 50 | Grey angular gravel and pebbles |
+| `Stone_Tiles_003` | 51 | Grey split-stone mosaic tiles |
+| `Stone_Floor_003` | 52 | Grey irregular flagstones with moss joints |
+| `Wood_Planks_009` | 53 | Red-brown vertical wood planks |
+| `Wood_Planks_008` | 54 | Dark weathered wood planks with knots |
+| `Wood_Planks_010` | 55 | Pale vertical wood planks |
+| `Plastic_Mesh_001` | 56 | Black diamond-pattern plastic grip mesh |
+| `Pavement_Brick_001` | 57 | Tan herringbone brick pavement |
+| `Portuguese_Floor_001` | 58 | White Portuguese mosaic floor tiles |
+| `Pavement_005` | 59 | Grey cobblestone pavement |
+| `Pavement_006` | 60 | Grey flagstone pavement with grass joints |
+| `Wood_floor_004` | 61 | Red-brown horizontal wood floor planks |
+| `Wood_floor_002` | 62 | Light oak wood floor planks |
 | `grid` | — | Debug checker texture, not a material |
 | `sky` | — | Equirectangular Milky Way panorama, not a material |
 
 ## Provenance
 
 The repository records no source, author or licence metadata for the material
-packs, so their provenance is not documented here. The sky panorama is the
-documented exception and keeps its credit in `textures/sky/README.md`.
+packs, so their provenance is not documented here. That includes the roof-tile,
+stone, pavement and wood packs imported from the December 2026 zip drops. The
+sky panorama is the documented exception and keeps its credit in
+`textures/sky/README.md`.

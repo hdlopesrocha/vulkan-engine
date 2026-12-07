@@ -34,8 +34,8 @@ layout(push_constant, scalar) uniform PC {
     uint triangleCount;
     uint seed;
     uint billboardCount;
-    // Bit i set = material i seeds blades (sceneGrassBrushMask). Two words so
-    // biome mix layers above material 31 are covered.
+    // Bit i set = material i seeds blades (sceneGrassBrushMask). Four words
+    // cover material indices 0-127, including biome mix layers above 63.
     uint grassMaskLo;
     uint grassMaskHi;
     uint vertexCount;
@@ -43,11 +43,17 @@ layout(push_constant, scalar) uniform PC {
     uint relIndexBase;    // first index inside the bound index window
     uint instanceCapacity;
     float density;        // instances per world-space unit of triangle area
+    uint grassMaskLo2;
+    uint grassMaskHi2;
 } pc;
 
 bool isGrassBrush(int brush) {
-    if (brush < 0 || brush >= 64) return false;
-    uint word = (brush < 32) ? pc.grassMaskLo : pc.grassMaskHi;
+    if (brush < 0 || brush >= 128) return false;
+    uint word;
+    if (brush < 32)      word = pc.grassMaskLo;
+    else if (brush < 64) word = pc.grassMaskHi;
+    else if (brush < 96) word = pc.grassMaskLo2;
+    else                 word = pc.grassMaskHi2;
     return (word & (1u << uint(brush & 31))) != 0u;
 }
 

@@ -6211,7 +6211,7 @@ bool MyApp::buildVegetationSamples(
     // for a denser field: the original 1-per-100-area-unit rate.
     constexpr float kDensity = 0.04f;
     constexpr uint32_t kMaxPerPatch = 2048;
-    const uint64_t grassMask = sceneGrassBrushMask();
+    const auto grassMask = sceneGrassBrushMask();
 
     using ChunkCoord = std::array<int32_t, 3>;
     struct ChunkCoordHash {

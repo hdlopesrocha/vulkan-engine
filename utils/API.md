@@ -122,7 +122,7 @@ Static whole-file loader.
 
 ## Free functions
 
-- `bool grass::isGrassMaterial(uint64_t mask, int brush)` — true when the brush material is in the grass mask.
+- `bool grass::isGrassMaterial(const std::array<uint64_t, 2>& mask, int brush)` — true when the brush material (0-127) is in the grass mask.
 - `uint32_t grass::xorshift32(uint32_t& state)` — deterministic PRNG step.
 - `float grass::randFloat(uint32_t& state)` — uniform float in [0, 1).
 - `uint32_t grass::posHash(const glm::vec3& p)` — position hash.
@@ -130,9 +130,9 @@ Static whole-file loader.
 - `float grass::biomeNoise(const glm::vec2& xz)` — biome noise.
 - `float grass::perlin2(const glm::vec2& p)` — 2D Perlin, CPU twin of `Perlin2D.glsl`.
 - `float grass::heightScaleAt(const glm::vec2& worldXZ)` — per-instance height scale in [0.6, 1.4].
-- `void grass::collectSlots(const Geometry& geom, uintptr_t nodeId, uint64_t grassMask, std::vector<uint32_t>& out)` — expands triangles into area-weighted instance slots (3 indices per slot).
-- `void grass::placeInstances(const std::vector<glm::vec3>& positions, const std::vector<glm::vec3>& normals, const std::vector<int>& brushes, const std::vector<uint32_t>& slots, uint32_t billboardCount, uint32_t seed, uint64_t grassMask, std::vector<Instance>& out)` — resolves slots into tufts (barycentric sample, dominant-vertex brush test, biome gate, variant/rotation).
-- `void grass::placeInstances(const Geometry& geom, const std::vector<uint32_t>& slots, uintptr_t nodeId, uint32_t billboardCount, uint64_t grassMask, std::vector<Instance>& out)` — convenience overload building the parallel arrays and seed from the node pointer.
+- `void grass::collectSlots(const Geometry& geom, uintptr_t nodeId, const std::array<uint64_t, 2>& grassMask, std::vector<uint32_t>& out)` — expands triangles into area-weighted instance slots (3 indices per slot).
+- `void grass::placeInstances(const std::vector<glm::vec3>& positions, const std::vector<glm::vec3>& normals, const std::vector<int>& brushes, const std::vector<uint32_t>& slots, uint32_t billboardCount, uint32_t seed, const std::array<uint64_t, 2>& grassMask, std::vector<Instance>& out)` — resolves slots into tufts (barycentric sample, dominant-vertex brush test, biome gate, variant/rotation).
+- `void grass::placeInstances(const Geometry& geom, const std::vector<uint32_t>& slots, uintptr_t nodeId, uint32_t billboardCount, const std::array<uint64_t, 2>& grassMask, std::vector<Instance>& out)` — convenience overload building the parallel arrays and seed from the node pointer.
 - `int landbrush::materialIndex(const glm::vec3& pos, const glm::vec3& normal)` — material for a `LAND_BRUSH_INDEX` vertex from world position and unnormalized normal.
 - `int landbrush::resolveVertexMaterial(int brush, const glm::vec3& pos, const glm::vec3& normal)` — resolves a stored node brush to the GPU vertex value (underground -> rock; normal brush -> 0 or `DISCARD`; others unchanged).
 - `const char* treebiome::familyName(Family family)` — display name.

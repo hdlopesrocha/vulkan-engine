@@ -49,8 +49,9 @@ Include order: `RaymarchTable.glsl` first; `RaymarchPrelude.glsl` then pulls `Lo
 
 ### Material classification (`LandBrush.glsl`, `RaymarchMaterial.glsl`)
 
+- `LAND_SOURCE_COUNT` / `LAND_MIXER_FIRST` — source-pack count and first generated mixer layer; `LAND_SOURCE_COUNT` must equal `sceneTextureTriples().size()`.
 - `float landBiomeShape(vec2 p, vec2 warpP)` — biome field shape in [0,1].
-- `int landBiomeBase(int band)` / `float landBiomeField(vec2 xz)` / `int landBiomeMaterial(vec2 xz)` — grass-band biome palette.
+- `int landBiomeBase(int band)` / `float landBiomeField(vec2 xz)` / `int landBiomeMaterial(vec2 xz)` — ground biome palette, used at every height above the sand band (there is no snow climate band).
 - `int landRockBase(int band)` / `float landRockField(vec2 xz)` / `int landRockMaterial(vec2 xz)` — rock palette.
 - `int landMaterialIndex(in vec3 pos, in vec3 normal)` — full height/slope/biome classifier.
 - `int resolveLandBrush(in int brush, in vec3 pos, in vec3 normal)` — resolve land/normal sentinels.

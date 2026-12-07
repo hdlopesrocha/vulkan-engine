@@ -11,8 +11,9 @@ namespace {
 
 // Palette / mixer indices (mirror SceneMaterialTable.cpp and LandBrush.glsl).
 // New material packs are appended after the original 26, so the generated
-// mixer layers start at the current source-pack count.
-constexpr int kSourceCount = 35;
+// mixer layers start at the current source-pack count (63 after the bark,
+// roof-tile, stone, pavement and wood imports).
+constexpr int kSourceCount = 63;
 constexpr int kMixerFirst = kSourceCount;
 
 constexpr int kGrassMixSand = kMixerFirst + 0;

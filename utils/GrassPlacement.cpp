@@ -98,7 +98,8 @@ float heightScaleAt(const glm::vec2& worldXZ) {
     return 0.6f + 0.8f * (n * 0.5f + 0.5f);
 }
 
-void collectSlots(const Geometry& geom, uintptr_t nodeId, uint64_t grassMask,
+void collectSlots(const Geometry& geom, uintptr_t nodeId,
+                  const std::array<uint64_t, 2>& grassMask,
                   std::vector<uint32_t>& out) {
     out.clear();
     if (geom.vertices.empty() || geom.indices.size() < 3) return;
@@ -162,7 +163,7 @@ void placeInstances(const std::vector<glm::vec3>& positions,
                     const std::vector<uint32_t>& slots,
                     uint32_t billboardCount,
                     uint32_t seed,
-                    uint64_t grassMask,
+                    const std::array<uint64_t, 2>& grassMask,
                     std::vector<Instance>& out) {
     const uint32_t billboardCnt = (billboardCount > 0) ? billboardCount : 1u;
     const uint32_t triCount = static_cast<uint32_t>(slots.size()) / 3;
@@ -230,7 +231,8 @@ void placeInstances(const std::vector<glm::vec3>& positions,
 
 void placeInstances(const Geometry& geom, const std::vector<uint32_t>& slots,
                     uintptr_t nodeId, uint32_t billboardCount,
-                    uint64_t grassMask, std::vector<Instance>& out) {
+                    const std::array<uint64_t, 2>& grassMask,
+                    std::vector<Instance>& out) {
     std::vector<glm::vec3> positions;
     std::vector<glm::vec3> normals;
     std::vector<int> brushes;

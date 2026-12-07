@@ -580,7 +580,7 @@ Stats exportSceneToBlender(Scene& scene, const Options& options, const Extras& e
     }
     const std::vector<SceneTextureTriple> triples = sceneTextureTriples();
     const std::vector<SceneMixerDesc> mixers = sceneMixerDescs();
-    const uint64_t grassMask = sceneGrassBrushMask();
+    const auto grassMask = sceneGrassBrushMask();
     const size_t materialCount =
         triples.size() + mixers.size() + kScenePaintMargin + 1; // + spare/paint slot
     const std::vector<MaterialProperties> materials =

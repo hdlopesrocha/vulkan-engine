@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -24,10 +25,11 @@ namespace grass {
 constexpr float kDensity = 0.01f;
 
 // Bit i set = material i seeds blades (sceneGrassBrushMask in
-// scenes/SceneMaterialTable.cpp). Passed explicitly so this header stays free
-// of the material table.
-inline bool isGrassMaterial(uint64_t mask, int brush) {
-    return brush >= 0 && brush < 64 && ((mask >> brush) & uint64_t{1}) != 0ull;
+// scenes/SceneMaterialTable.cpp). Two 64-bit words cover material indices
+// 0-127. Passed explicitly so this header stays free of the material table.
+inline bool isGrassMaterial(const std::array<uint64_t, 2>& mask, int brush) {
+    return brush >= 0 && brush < 128 &&
+           ((mask[brush / 64] >> (brush % 64)) & uint64_t{1}) != 0ull;
 }
 
 uint32_t xorshift32(uint32_t& state);
@@ -46,7 +48,8 @@ float heightScaleAt(const glm::vec2& worldXZ);
 // Expands the chunk's triangles into area-weighted virtual instance slots
 // (unbiased stochastic rounding per triangle, chunk-seeded shuffle). `out`
 // holds 3 indices per slot. `grassMask` selects the blade-bearing materials.
-void collectSlots(const Geometry& geom, uintptr_t nodeId, uint64_t grassMask,
+void collectSlots(const Geometry& geom, uintptr_t nodeId,
+                  const std::array<uint64_t, 2>& grassMask,
                   std::vector<uint32_t>& out);
 
 // Resolves slots into tufts (barycentric sample, dominant-vertex brush test,
@@ -58,7 +61,7 @@ void placeInstances(const std::vector<glm::vec3>& positions,
                     const std::vector<uint32_t>& slots,
                     uint32_t billboardCount,
                     uint32_t seed,
-                    uint64_t grassMask,
+                    const std::array<uint64_t, 2>& grassMask,
                     std::vector<Instance>& out);
 
 // Convenience overload for offline consumers: builds the parallel vertex
@@ -66,6 +69,7 @@ void placeInstances(const std::vector<glm::vec3>& positions,
 // VegetationRenderer::generateChunkInstancesCPU.
 void placeInstances(const Geometry& geom, const std::vector<uint32_t>& slots,
                     uintptr_t nodeId, uint32_t billboardCount,
-                    uint64_t grassMask, std::vector<Instance>& out);
+                    const std::array<uint64_t, 2>& grassMask,
+                    std::vector<Instance>& out);
 
 } // namespace grass

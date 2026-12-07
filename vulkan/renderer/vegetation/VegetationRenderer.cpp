@@ -1886,8 +1886,10 @@ struct VegPlacementPC {
     uint32_t relIndexBase;
     uint32_t instanceCapacity;
     float    density;
+    uint32_t grassMaskLo2;
+    uint32_t grassMaskHi2;
 };
-static_assert(sizeof(VegPlacementPC) == 40, "VegPlacementPC must match the shader block");
+static_assert(sizeof(VegPlacementPC) == 48, "VegPlacementPC must match the shader block");
 } // anonymous namespace
 
 void VegetationRenderer::generateChunkInstancesCPU(NodeID chunkId,
@@ -2118,7 +2120,7 @@ void VegetationRenderer::processPendingChunksGPU(VulkanApp* app, uint32_t maxChu
     };
 
     const uint32_t billboardCnt = (billboardCount > 0) ? billboardCount : 1u;
-    const uint64_t grassMask = sceneGrassBrushMask();
+    const auto grassMask = sceneGrassBrushMask();
     constexpr float kGrassDensity = 0.01f; // matches grass::kDensity
     const float maxBillboardRadius = billboardScale * 2.1f;
     // Descriptor offsets must satisfy minStorageBufferOffsetAlignment; the
@@ -2259,13 +2261,15 @@ void VegetationRenderer::processPendingChunksGPU(VulkanApp* app, uint32_t maxChu
             pc.triangleCount = w.triangleCount;
             pc.seed = w.seed;
             pc.billboardCount = billboardCnt;
-            pc.grassMaskLo = static_cast<uint32_t>(grassMask & 0xffffffffull);
-            pc.grassMaskHi = static_cast<uint32_t>(grassMask >> 32);
+            pc.grassMaskLo = static_cast<uint32_t>(grassMask[0] & 0xffffffffull);
+            pc.grassMaskHi = static_cast<uint32_t>(grassMask[0] >> 32);
             pc.vertexCount = w.vertexCount;
             pc.relVertexBase = w.relVertexBase;
             pc.relIndexBase = w.relIndexBase;
             pc.instanceCapacity = kPlacementScratchPerChunk;
             pc.density = kGrassDensity;
+            pc.grassMaskLo2 = static_cast<uint32_t>(grassMask[1] & 0xffffffffull);
+            pc.grassMaskHi2 = static_cast<uint32_t>(grassMask[1] >> 32);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, vegPlacementPipelineLayout,
                                     0, 1, &w.descSet, 0, nullptr);
             vkCmdPushConstants(cmd, vegPlacementPipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT,
@@ -2356,7 +2360,7 @@ void VegetationRenderer::processPendingChunks(uint32_t maxChunks) {
         return;
     }
     const uint32_t billboardCnt = (billboardCount > 0) ? billboardCount : 1u;
-    const uint64_t grassMask = sceneGrassBrushMask();
+    const auto grassMask = sceneGrassBrushMask();
 
     // M12-(1) (report 26): batch build list. Per-chunk payloads are stashed
     // here so a single staging buffer can be sized once from the batch total

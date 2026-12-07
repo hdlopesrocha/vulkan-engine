@@ -351,10 +351,10 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 
 ## Free functions
 
-- `std::vector<SceneTextureTriple> sceneTextureTriples()` — the 35 hard-coded texture triples in layer order (new packs append; existing layer indices stay stable).
+- `std::vector<SceneTextureTriple> sceneTextureTriples()` — the 63 hard-coded texture triples in layer order (new packs append; existing layer indices stay stable).
 - `std::vector<SceneMixerDesc> sceneMixerDescs()` — the twelve generated blend layers; targets continue after the source triples.
 - `size_t scenePatternMaterialBase()` — first secondary-SDF pattern material for the full app material list (source triples + mixers + paint margin + `kSceneExtraMaterialCount`); content that paints catalogue patterns must use it instead of a literal.
-- `uint64_t sceneGrassBrushMask()` — bit `i` set means material `i` seeds grass-blade placement; material indices must stay below 64.
+- `std::array<uint64_t, 2> sceneGrassBrushMask()` — bit `i` set means material `i` seeds grass-blade placement; two words cover material indices 0-127.
 - `std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount, size_t patternMaterialBase = 0)` — default material properties for `materialCount` layers; `patternMaterialBase` configures the pattern block, and 0 skips it for export tables without the app-only extra materials.
 - `SceneCameraPose makeSceneCameraPose(const glm::vec3& position, float yawDeg, float pitchDeg, float rollDeg = 0.0f)` — builds a valid pose with `R = yaw * pitch * roll`.
 - `constexpr Layer::Id treeLayerId(size_t family, size_t generation)` — layer id for a tree family/generation.
