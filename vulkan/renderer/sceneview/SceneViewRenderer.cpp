@@ -117,7 +117,8 @@ void SceneViewRenderer::createMainDescriptorSets(VulkanApp* app) {
 
     // Copy the static scene bindings from the application set. Binding 0 and
     // the SSR sources 19/20 are redirected below.
-    const uint32_t copiedBindings[] = {1, 2, 3, 5, 6, 7, 10, 12, 13, 19, 20, 27, 28};
+    const uint32_t copiedBindings[] = {1, 2, 3, 5, 6, 7, 10, 12, 13, 14, 15, 16, 17,
+                                       19, 20, 27, 28};
     VkCopyDescriptorSet copies[FRAMES][std::size(copiedBindings)]{};
     uint32_t copyCount = 0;
     for (uint32_t fi = 0; fi < FRAMES; ++fi) {

@@ -12,6 +12,12 @@ struct StaticTextureSignature {
     VkBuffer materials = VK_NULL_HANDLE;
     VkBuffer waterParams = VK_NULL_HANDLE;
     VkBuffer brushMap = VK_NULL_HANDLE;
+    // Hierarchical material mixing sources (bindings 14-17).
+    VkSampler mixNoiseSampler = VK_NULL_HANDLE;
+    VkImageView mixNoiseView = VK_NULL_HANDLE;
+    VkBuffer materialGroups = VK_NULL_HANDLE;
+    VkBuffer terrainMixers = VK_NULL_HANDLE;
+    VkBuffer materialMixRefs = VK_NULL_HANDLE;
     // Bumped by TextureArrayManager::allocate()/destroy(). Included so a
     // (re)allocation always forces the descriptor refresh even if the
     // driver recycles image/sampler handles to the previous values
@@ -23,6 +29,11 @@ struct StaticTextureSignature {
             if (samplers[i] != o.samplers[i] || views[i] != o.views[i]) return false;
         return materials == o.materials && waterParams == o.waterParams &&
                brushMap == o.brushMap &&
+               mixNoiseSampler == o.mixNoiseSampler &&
+               mixNoiseView == o.mixNoiseView &&
+               materialGroups == o.materialGroups &&
+               terrainMixers == o.terrainMixers &&
+               materialMixRefs == o.materialMixRefs &&
                textureVersion == o.textureVersion;
     }
 };

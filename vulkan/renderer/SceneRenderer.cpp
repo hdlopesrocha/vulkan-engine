@@ -510,7 +510,7 @@ bool SceneRenderer::pollInit() {
            ready(initFutureVegetation_);
 }
 
-void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArrayManager, MaterialManager* materialManager, const std::vector<WaterSettings>& waterParams) {
+void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArrayManager, MaterialManager* materialManager, const std::vector<WaterSettings>& waterParams, MaterialMixManager* materialMixManager) {
     initFutureSolid_.get();
     initFutureVideo_.get();
     initFutureSky_.get();
@@ -578,8 +578,8 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
     std::vector<VkWriteDescriptorSet> writes;
     std::vector<VkDescriptorImageInfo> writesImg;
     std::vector<VkDescriptorBufferInfo> writesBuf;
-    writesImg.reserve(14); // max image descriptors: 5 texture arrays + 2 RT outputs + star map + 3 moon maps (+3 spare; MUST exceed the emplace count — writes[] stores raw pImageInfo pointers into this vector, so any reallocation dangles them)
-    writesBuf.reserve(10);  // materials SSBO + water params + water render UBO + wind-field UBO + RT params + RT meta + scene prim bases + scene albedo (+2 spare; same no-realloc requirement as writesImg)
+    writesImg.reserve(16); // 5 texture arrays + 2 RT outputs + star map + 3 moon maps + mix noise (+4 spare; MUST exceed the emplace count — writes[] stores raw pImageInfo pointers into this vector, so any reallocation dangles them)
+    writesBuf.reserve(14);  // materials + brush map + water params + water render UBO + wind-field UBO + 3 mix tables + RT params (+3 spare; same no-realloc requirement as writesImg)
 
     // Helper to add image write if valid. dstSet is set to the static descriptor set
     // so the accumulated writes serve as a template for the static set.
@@ -646,6 +646,8 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
     }
     // Create and bind Materials SSBO at binding 5. Require an external MaterialManager.
     materialManagerPtr = materialManager;
+    materialMixManagerPtr = materialMixManager;
+    if (vegetationRenderer) vegetationRenderer->setMaterialMixManager(materialMixManager);
     if (!materialManager) {
         throw std::runtime_error("SceneRenderer::init requires a valid MaterialManager");
     }
@@ -681,6 +683,63 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
     brushMapWrite.descriptorCount = 1;
     brushMapWrite.pBufferInfo = &brushMapInfo;
     writes.push_back(brushMapWrite);
+
+    // Bindings 14-17: precomputed noise + hierarchical material mixing tables.
+    // When the mix manager is not ready yet (early init paths), bind valid
+    // fallbacks so the layout is always fully written; the texture refresh
+    // replaces them once the tables exist.
+    {
+        VkSampler noiseSampler = VK_NULL_HANDLE;
+        VkImageView noiseView = VK_NULL_HANDLE;
+        Buffer groupBuffer{};
+        Buffer terrainBuffer{};
+        Buffer refBuffer{};
+        VkDeviceSize groupSize = 0;
+        VkDeviceSize terrainSize = 0;
+        VkDeviceSize refSize = 0;
+        if (materialMixManagerPtr && materialMixManagerPtr->ready() &&
+            materialMixManagerPtr->noise().valid()) {
+            noiseSampler = materialMixManagerPtr->noise().sampler();
+            noiseView = materialMixManagerPtr->noise().view();
+            groupBuffer = materialMixManagerPtr->groupBuffer();
+            terrainBuffer = materialMixManagerPtr->terrainMixerBuffer();
+            refBuffer = materialMixManagerPtr->mixRefBuffer();
+            groupSize = static_cast<VkDeviceSize>(materialMixManagerPtr->groupBufferSize());
+            terrainSize = static_cast<VkDeviceSize>(materialMixManagerPtr->terrainMixerBufferSize());
+            refSize = static_cast<VkDeviceSize>(materialMixManagerPtr->mixRefBufferSize());
+        }
+        if (noiseSampler == VK_NULL_HANDLE || noiseView == VK_NULL_HANDLE) {
+            if (textureArrayManager) {
+                noiseSampler = textureArrayManager->albedoSampler;
+                noiseView = textureArrayManager->albedoArray.view;
+            }
+        }
+        if (noiseSampler != VK_NULL_HANDLE && noiseView != VK_NULL_HANDLE)
+            addImageWrite(14, noiseSampler, noiseView,
+                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        const VkDeviceSize fallbackSize =
+            materialMixManagerPtr && materialMixManagerPtr->groupBufferSize() > 0
+                ? static_cast<VkDeviceSize>(materialMixManagerPtr->groupBufferSize())
+                : static_cast<VkDeviceSize>(materialManager->bufferSize());
+        auto addMixBuffer = [&](uint32_t binding, const Buffer& buffer,
+                                VkDeviceSize size) {
+            VkBuffer buf = (buffer.buffer != VK_NULL_HANDLE)
+                               ? buffer.buffer : materialsBuffer.buffer;
+            if (size == 0) size = fallbackSize;
+            VkDescriptorBufferInfo& info = writesBuf.emplace_back(buf, 0, size);
+            VkWriteDescriptorSet write{};
+            write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            write.dstSet = staticDs;
+            write.dstBinding = binding;
+            write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            write.descriptorCount = 1;
+            write.pBufferInfo = &info;
+            writes.push_back(write);
+        };
+        addMixBuffer(15, groupBuffer, groupSize > 0 ? groupSize : fallbackSize);
+        addMixBuffer(16, terrainBuffer, terrainSize > 0 ? terrainSize : fallbackSize);
+        addMixBuffer(17, refBuffer, refSize > 0 ? refSize : fallbackSize);
+    }
 
     // Initialize WaterRenderer early and allocate a params SSBO sized to texture layers.
     // Use the passed vector of WaterSettings as the source of truth for layer count.
@@ -941,8 +1000,8 @@ void SceneRenderer::initDescriptorBuffers(VulkanApp* app) {
     // cubemap); querying them violates
     // VUID-vkGetDescriptorSetLayoutBindingOffsetEXT-binding-08021.
     static constexpr uint32_t kSet0Bindings[] = {
-        0u, 1u, 2u, 3u, 5u, 6u, 7u, 10u, 12u, 13u, 19u, 20u,
-        27u, 28u, 29u, 30u, 31u, 32u
+        0u, 1u, 2u, 3u, 5u, 6u, 7u, 10u, 12u, 13u, 14u, 15u, 16u, 17u,
+        19u, 20u, 27u, 28u, 29u, 30u, 31u, 32u
     };
     for (uint32_t binding : kSet0Bindings) {
         VkDeviceSize off = 0;
@@ -1084,6 +1143,35 @@ void SceneRenderer::writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArray
             if (brushMap != VK_NULL_HANDLE && brushMapSize > 0)
                 wBuf(28, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, brushMap, brushMapSize);
         }
+        // Bindings 14-17: hierarchical mixing noise + tables. Exact ranges are
+        // mandatory on this path; fall back to the materials buffer so every
+        // binding stays written before the manager is initialized.
+        if (materialMixManagerPtr && materialMixManagerPtr->ready() &&
+            materialMixManagerPtr->noise().valid()) {
+            wImg(14, materialMixManagerPtr->noise().sampler(),
+                 materialMixManagerPtr->noise().view(),
+                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            if (materialMixManagerPtr->groupBufferSize() > 0)
+                wBuf(15, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                     materialMixManagerPtr->groupBuffer().buffer,
+                     static_cast<VkDeviceSize>(materialMixManagerPtr->groupBufferSize()));
+            if (materialMixManagerPtr->terrainMixerBufferSize() > 0)
+                wBuf(16, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                     materialMixManagerPtr->terrainMixerBuffer().buffer,
+                     static_cast<VkDeviceSize>(materialMixManagerPtr->terrainMixerBufferSize()));
+            if (materialMixManagerPtr->mixRefBufferSize() > 0)
+                wBuf(17, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                     materialMixManagerPtr->mixRefBuffer().buffer,
+                     static_cast<VkDeviceSize>(materialMixManagerPtr->mixRefBufferSize()));
+        } else if (materialsSize > 0) {
+            if (textureArrayManager)
+                wImg(14, textureArrayManager->albedoSampler,
+                     textureArrayManager->albedoArray.view,
+                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            wBuf(15, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, materialsBuffer.buffer, materialsSize);
+            wBuf(16, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, materialsBuffer.buffer, materialsSize);
+            wBuf(17, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, materialsBuffer.buffer, materialsSize);
+        }
     }
     if (failures > 0)
         std::cerr << "[SceneRenderer] descriptor-buffer static writes: " << failures << " skipped/failed (missing source or address)\n";
@@ -1143,6 +1231,14 @@ StaticTextureSignature SceneRenderer::currentStaticSignature(TextureArrayManager
     sig.materials = materialsBuffer.buffer;
     sig.waterParams = waterParamsBuffer_.buffer;
     sig.brushMap = brushMapBuffer_.buffer;
+    if (materialMixManagerPtr && materialMixManagerPtr->ready() &&
+        materialMixManagerPtr->noise().valid()) {
+        sig.mixNoiseSampler = materialMixManagerPtr->noise().sampler();
+        sig.mixNoiseView = materialMixManagerPtr->noise().view();
+        sig.materialGroups = materialMixManagerPtr->groupBuffer().buffer;
+        sig.terrainMixers = materialMixManagerPtr->terrainMixerBuffer().buffer;
+        sig.materialMixRefs = materialMixManagerPtr->mixRefBuffer().buffer;
+    }
     sig.valid = true;
     return sig;
 }
@@ -1262,6 +1358,55 @@ void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManag
                                    brushMap, 0, VK_WHOLE_SIZE);
         }
 
+        // Bindings 14-17: hierarchical material mixing (noise + three tables).
+        // The fallbacks keep every binding valid on early refresh paths; the
+        // real handles are used as soon as MaterialMixManager is ready.
+        {
+            VkSampler noiseSampler = VK_NULL_HANDLE;
+            VkImageView noiseView = VK_NULL_HANDLE;
+            if (materialMixManagerPtr && materialMixManagerPtr->ready() &&
+                materialMixManagerPtr->noise().valid()) {
+                noiseSampler = materialMixManagerPtr->noise().sampler();
+                noiseView = materialMixManagerPtr->noise().view();
+            } else if (textureArrayManager) {
+                noiseSampler = textureArrayManager->albedoSampler;
+                noiseView = textureArrayManager->albedoArray.view;
+            }
+            if (noiseSampler != VK_NULL_HANDLE && noiseView != VK_NULL_HANDLE) {
+                writer.writeImage(staticDs, 14,
+                                  VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                  noiseSampler, noiseView,
+                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
+            auto mixBuffer = [&](uint32_t binding, const Buffer& buffer,
+                                 size_t size) -> VkBuffer {
+                VkBuffer buf = (buffer.buffer != VK_NULL_HANDLE)
+                                   ? buffer.buffer : materialsBuffer.buffer;
+                if (buf == VK_NULL_HANDLE) return VK_NULL_HANDLE;
+                VkDeviceSize range = size > 0 ? static_cast<VkDeviceSize>(size)
+                                              : VK_WHOLE_SIZE;
+                writer.writeBuffer(staticDs, binding,
+                                   VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, buf, 0,
+                                   range);
+                return buf;
+            };
+            if (materialMixManagerPtr && materialMixManagerPtr->ready()) {
+                mixBuffer(15, materialMixManagerPtr->groupBuffer(),
+                          materialMixManagerPtr->groupBufferSize());
+                mixBuffer(16, materialMixManagerPtr->terrainMixerBuffer(),
+                          materialMixManagerPtr->terrainMixerBufferSize());
+                mixBuffer(17, materialMixManagerPtr->mixRefBuffer(),
+                          materialMixManagerPtr->mixRefBufferSize());
+            } else {
+                // Two spare SSBOs do not exist; alias the valid materials
+                // buffer until the manager is initialized. Shaders never read
+                // these bindings before the mix tables are uploaded.
+                mixBuffer(15, Buffer{}, materialManagerPtr ? materialManagerPtr->bufferSize() : 0);
+                mixBuffer(16, Buffer{}, materialManagerPtr ? materialManagerPtr->bufferSize() : 0);
+                mixBuffer(17, Buffer{}, materialManagerPtr ? materialManagerPtr->bufferSize() : 0);
+            }
+        }
+
         writer.flush();
     }
 
@@ -1275,7 +1420,7 @@ void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManag
     {
         std::vector<VkCopyDescriptorSet> copies;
         const size_t setCount = app->getMainDescriptorSetCount();
-        copies.reserve(setCount * 13);
+        copies.reserve(setCount * 17);
         for (size_t s = 0; s < setCount; ++s) {
             VkDescriptorSet mainDs = app->getMainDescriptorSetForFrame(static_cast<uint32_t>(s));
             if (mainDs == VK_NULL_HANDLE) continue;
@@ -1284,7 +1429,7 @@ void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManag
             // cubemap) is removed; SSR bindings 19/20 are written separately.
             // Binding 29 (all-sky photo) is written once at init and never
             // changes, so it is not part of this refresh list.
-            for (uint32_t b : {1u, 2u, 3u, 4u, 8u, 9u, 12u, 13u}) {
+            for (uint32_t b : {1u, 2u, 3u, 12u, 13u, 14u}) {
                 VkCopyDescriptorSet c{};
                 c.sType = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
                 c.srcSet = staticDs; c.srcBinding = b; c.srcArrayElement = 0;
@@ -1293,7 +1438,7 @@ void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManag
                 copies.push_back(c);
             }
             // Binding 5, 7, 28 (storage buffers), 6 (Sky UBO), 10 (Water render UBO)
-            for (uint32_t b : {5u, 6u, 7u, 10u, 28u}) {
+            for (uint32_t b : {5u, 6u, 7u, 10u, 28u, 15u, 16u, 17u}) {
                 VkCopyDescriptorSet c{};
                 c.sType = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
                 c.srcSet = staticDs; c.srcBinding = b; c.srcArrayElement = 0;

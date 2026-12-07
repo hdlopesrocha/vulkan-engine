@@ -104,6 +104,19 @@ enum class DebugMode : int {
     // meta.w; unlike the displacement counters above this view runs the split
     // pair, so the shipped record path is what gets measured.
     PrimaryMarchIterations,
+    // ── Hierarchical material mixing (solid path) ──────────────────────
+    MaterialGroup,        // dominant Material Group id per fragment (stable hue)
+    GroupMixerMask,       // level-1 variation weights of the primary group (RGB)
+    TerrainMixerMask,     // level-2 group partition (RGB)
+    FinalBlendWeights,    // final normalized contributions (RGB)
+    MaterialVariation,    // dominant texture variation id (palette)
+    // ── Material-driven vegetation (solid path diagnostics) ────────────
+    VegetationGrassDensity,  // grass tuft density from the terrain mix
+    VegetationBushDensity,   // bush/understory density
+    VegetationGroundDensity, // ground-cover density
+    VegetationTreeDensity,   // tree density
+    VegetationCanopy,        // canopy coverage (understory attenuation)
+    VegetationType,          // dominant vegetation kind (grass/bush/ground/tree)
     Count
 };
 
@@ -173,6 +186,17 @@ inline constexpr const char* kDebugModeNames[] = {
     "SDF Shadow Ray Distance",
     "Shadow Missing-LOD Regions",
     "Primary March Iterations (split)",
+    "Material Group (dominant)",
+    "Group Mixer Mask (variations)",
+    "Terrain Group Mixer Mask",
+    "Final Blend Weights",
+    "Material Variation (dominant)",
+    "Vegetation Grass Density",
+    "Vegetation Bush Density",
+    "Vegetation Ground Density",
+    "Vegetation Tree Density",
+    "Vegetation Canopy Coverage",
+    "Vegetation Type",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])

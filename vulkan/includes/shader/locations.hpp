@@ -51,3 +51,9 @@ static constexpr uint32_t VARY_SHARPNORMAL = 6u;
 // path reads it; it has no geometry stage, so it sits above the <=15 range used
 // by the geometry-limited varyings.
 static constexpr uint32_t VARY_TEXTURETYPE = 24u;
+// Water: wind-driven wave direction/amplitude (see Locations.glsl).
+static constexpr uint32_t VARY_WAVEDIR = 25u;
+static constexpr uint32_t VARY_WINDWAVE = 26u;
+// Vegetation: terrain material under the tuft (flat int) for texture-driven
+// blade colour. Written by the blade VS, read by the blade FS.
+static constexpr uint32_t VARY_VEG_MATERIAL = 27u;

@@ -18,7 +18,12 @@
 //
 // Index conventions match the texture array layers exactly:
 //   [0, triples.size())       source triples, one image set per entry
-//   [triples.size(), +33)     generated mixer layers (Perlin blends)
+//   [triples.size(), +33)     terrain-mix brush slots. The runtime no longer
+//                             pre-generates combined textures here: each slot
+//                             is a Terrain Group Mixer definition evaluated by
+//                             the GPU (scenes/SceneMaterialGroups). The legacy
+//                             SceneMixerDesc table remains only for the
+//                             exporter's CPU approximation.
 //   next two                  editable paint placeholder + spare
 
 constexpr uint32_t kSceneMixerCount = 33;
@@ -52,8 +57,9 @@ inline constexpr int kSceneLayerCrystalMetal001 = 18;    // textures/Crystal_Met
 // The 113 hard-coded texture triples, in layer order (index = vector position).
 std::vector<SceneTextureTriple> sceneTextureTriples();
 
-// The thirty-three generated blend layers; targets continue after the source
-// triples.
+// The thirty-three legacy blend descriptors. Runtime terrain uses
+// SceneMaterialGroups' Terrain Group Mixers at these target indices; the
+// descriptors remain as the exporter's CPU fallback.
 std::vector<SceneMixerDesc> sceneMixerDescs();
 
 // First secondary-SDF pattern material when the full app material list is

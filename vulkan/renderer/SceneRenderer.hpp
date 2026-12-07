@@ -12,6 +12,7 @@ class FoliageRenderer;
 #include <cmath>
 #include "../resources/TextureArrayManager.hpp"
 #include "../resources/MaterialManager.hpp"
+#include "../resources/MaterialMixManager.hpp"
 #include "../pipeline/ShaderStage.hpp"
 #include "../../utils/FileReader.hpp"
 #include "../../math/geometry/Vertex.hpp"
@@ -69,6 +70,10 @@ public:
     // Per-brush image source table (binding 28, owned by MaterialManager).
     Buffer brushMapBuffer_;
     MaterialManager* materialManagerPtr = nullptr;
+    // Hierarchical material mixing tables + noise array (bindings 14-17).
+    // Owned by MyApp; SceneRenderer only reads the handles when writing the
+    // static descriptor set.
+    MaterialMixManager* materialMixManagerPtr = nullptr;
 
     // Water params UBO (binding 7) — stored for descriptor rebinding
     Buffer waterParamsBuffer_;
@@ -229,7 +234,7 @@ public:
     // main-thread wiring (vegetation, descriptors, pools).
     void beginInit(VulkanApp* app_, TextureArrayManager* textureArrayManager);
     bool pollInit();
-    void finishInit(VulkanApp* app_, TextureArrayManager* textureArrayManager, MaterialManager* materialManager, const std::vector<WaterSettings>& waterParams);
+    void finishInit(VulkanApp* app_, TextureArrayManager* textureArrayManager, MaterialManager* materialManager, const std::vector<WaterSettings>& waterParams, MaterialMixManager* materialMixManager = nullptr);
     bool initStarted() const { return initStarted_; }
     // Re-update main descriptor set when texture arrays are (re)allocated
     void updateTextureDescriptorSet(VulkanApp* app, TextureArrayManager * textureArrayManager);

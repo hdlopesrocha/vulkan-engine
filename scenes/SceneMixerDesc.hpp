@@ -2,9 +2,11 @@
 
 #include <cstdint>
 
-// One generated layer: a Perlin-noise blend of the primary and secondary
-// source layers (shaders/computation/TextureMixer.comp). Target index is the
-// layer it fills; sources are source-layer indices.
+// Legacy CPU/export blend descriptor for one mixer slot: a Perlin-noise blend
+// of the primary and secondary source layers. Runtime rendering no longer
+// generates this combined layer; the slot resolves to a Terrain Group Mixer
+// (scenes/SceneMaterialGroups) evaluated on the GPU. Kept for the offline
+// exporter, which approximates the pair blend without a device.
 struct SceneMixerDesc {
     uint32_t target = 0;
     uint32_t primary = 0;

@@ -65,5 +65,8 @@
 // fragment stage never re-evaluates the field.
 #define VARY_WAVEDIR 25
 #define VARY_WINDWAVE 26
+// Vegetation: terrain material under the tuft (flat int) for texture-driven
+// blade colour. Written by the blade VS, read by the blade FS.
+#define VARY_VEG_MATERIAL 27
 
 #endif // LOCATIONS_GLSL

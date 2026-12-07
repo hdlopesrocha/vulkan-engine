@@ -1,0 +1,15 @@
+#pragma once
+
+#include <glm/glm.hpp>
+
+#include "GroupMixerGpu.hpp"
+#include "TerrainGroupEntryGpu.hpp"
+
+// GPU mirror of materials/TerrainGroupMixer: independent level-2 noise plus up
+// to four participating Material Groups (each keeping its own level-1 mixer).
+struct alignas(16) TerrainMixerGpu {
+    GroupMixerGpu mixer;                       // 64 bytes, level 2 settings
+    TerrainGroupEntryGpu groups[4];            // 64 bytes
+    glm::uvec4 counts;                         // x = group count
+};
+static_assert(sizeof(TerrainMixerGpu) == 144, "TerrainMixerGpu must be 144 bytes");

@@ -6,6 +6,7 @@
 #include "../weather/Snow.glsl"
 #include "../weather/Foliage.glsl"
 #include "../TextureMapping.glsl"
+#include "MaterialMixSample.glsl"
 // Snow coverage computed by the raymarch hit (base-normal driven). The raster
 // path leaves this at -1 and computes it from the geometry normal below.
 #ifndef FRAG_SNOW_COVERAGE_DECLARED
@@ -45,7 +46,6 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // Use the three tex indices and barycentric weights provided by the TES for blending
     vec3 w = fragTexWeights;
     vec2 uv = fragUV;
-    bool usedTriplanar = false;
 
     // Geometry normal (world-space) and geometric face normal from derivatives.
     // A raymarched caller may either pass its analytic SDF normal or zero; zero
@@ -75,20 +75,11 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     float triWSum = wt.x + wt.y + wt.z + 1e-6;
     triW = wt / triWSum;
 
-    // Per-corner material views: each corner of the triangle may use a
-    // different texture mapping mode (triplanar / single projection /
-    // SdfGiven sphere / custom UV).
-    MaterialNamed matA = materialNamed(materials[texIndices.x]);
-    MaterialNamed matB = materialNamed(materials[texIndices.y]);
-    MaterialNamed matC = materialNamed(materials[texIndices.z]);
-
-    // Mix the triplanar flag across the three corners using each corner's
-    // per-vertex texture type.
+    // Per-corner material views. Each corner keeps its own mapping mode
+    // (triplanar / single projection / angular / custom) and its own raw
+    // material index; the hierarchical mixer resolves those into up to four
+    // sampled contributions.
     ivec3 texTypes = fragTextureTypes;
-    float triFlag = dot(vec3(float(mappingUsesTriplanar(texTypes.x)),
-                             float(mappingUsesTriplanar(texTypes.y)),
-                             float(mappingUsesTriplanar(texTypes.z))), w);
-    usedTriplanar = triFlag > 0.5;
 
     // Compute the UVs and blend weights for each corner's own mapping mode
     // and reuse them across all map fetches below.
@@ -102,70 +93,65 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     if (w.y > 0.0) computeMaterialUVs(texTypes.y, texIndices.y, fragPosWorldNotDisplaced, geomN, uv, ubo.triplanarThreshold, ubo.triplanarExponent, uv1X, uv1Y, uv1Z, mw1);
     if (w.z > 0.0) computeMaterialUVs(texTypes.z, texIndices.z, fragPosWorldNotDisplaced, geomN, uv, ubo.triplanarThreshold, ubo.triplanarExponent, uv2X, uv2Y, uv2Z, mw2);
 
-    // Sample albedo per corner with that corner's own mapping weights. One-hot
-    // weights (projection / SdfGiven / custom) collapse to a single fetch.
-    vec3 a0 = w.x > 0.0 ? computeTriplanarAlbedoUVs(mw0, texIndices.x, uv0X, uv0Y, uv0Z) : vec3(0.0);
-    vec3 a1 = w.y > 0.0 ? computeTriplanarAlbedoUVs(mw1, texIndices.y, uv1X, uv1Y, uv1Z) : vec3(0.0);
-    vec3 a2 = w.z > 0.0 ? computeTriplanarAlbedoUVs(mw2, texIndices.z, uv2X, uv2Y, uv2Z) : vec3(0.0);
-    vec3 albedoColor = a0 * w.x + a1 * w.y + a2 * w.z;
+    // Normal mapping is enabled per material or globally. The effective flag
+    // is the corner-weight blend of the participating materials' settings.
+    MaterialNamed matA = materialNamed(materials[texIndices.x]);
+    MaterialNamed matB = materialNamed(materials[texIndices.y]);
+    MaterialNamed matC = materialNamed(materials[texIndices.z]);
+    float mapFlag = matA.mappingEnabled ? w.x : 0.0;
+    mapFlag += matB.mappingEnabled ? w.y : 0.0;
+    mapFlag += matC.mappingEnabled ? w.z : 0.0;
+    const bool sampleNormals = (mapFlag > 0.5) || (ubo.normalMappingEnabled != 0u);
 
-    // Compute normal mapping if enabled (per-material or global toggle).
-    // Triplanar-dominant patches use each corner's mapping weights; the
-    // non-triplanar path samples each corner at the UV of its dominant axis.
-    float mapFlag0 = float(matA.mappingEnabled);
-    float mapFlag1 = float(matB.mappingEnabled);
-    float mapFlag2 = float(matC.mappingEnabled);
-    if ((mapFlag0 * w.x + mapFlag1 * w.y + mapFlag2 * w.z) > 0.5 || (ubo.normalMappingEnabled != 0u)) {
-        if (usedTriplanar) {
-            // C3: blend texels first, transform once (same weights/texels).
-            vec3 tripNormal0 = w.x > 0.0 ? computeTriplanarNormalBlended(mw0, texIndices.x, N, uv0X, uv0Y, uv0Z) : vec3(0.0);
-            vec3 tripNormal1 = w.y > 0.0 ? computeTriplanarNormalBlended(mw1, texIndices.y, N, uv1X, uv1Y, uv1Z) : vec3(0.0);
-            vec3 tripNormal2 = w.z > 0.0 ? computeTriplanarNormalBlended(mw2, texIndices.z, N, uv2X, uv2Y, uv2Z) : vec3(0.0);
-            vec3 blended = tripNormal0 * w.x + tripNormal1 * w.y + tripNormal2 * w.z;
-            worldNormal = normalize(blended);
-        } else {
-            // Sample the normal map per corner at its dominant mapped UV and
-            // blend in tangent space (C3: dead slots skipped).
-            vec2 nuv0 = dominantMappingUV(mw0, uv0X, uv0Y, uv0Z);
-            vec2 nuv1 = dominantMappingUV(mw1, uv1X, uv1Y, uv1Z);
-            vec2 nuv2 = dominantMappingUV(mw2, uv2X, uv2Y, uv2Z);
-            vec3 n0 = w.x > 0.0 ? texture(normalArray, vec3(nuv0, float(brushLayer(texIndices.x)))).rgb * 2.0 - 1.0 : vec3(0.0);
-            vec3 n1 = w.y > 0.0 ? texture(normalArray, vec3(nuv1, float(brushLayer(texIndices.y)))).rgb * 2.0 - 1.0 : vec3(0.0);
-            vec3 n2 = w.z > 0.0 ? texture(normalArray, vec3(nuv2, float(brushLayer(texIndices.z)))).rgb * 2.0 - 1.0 : vec3(0.0);
-            vec3 nmap = normalize(n0 * w.x + n1 * w.y + n2 * w.z);
-            // Build TBN matrix from geometry for UV-space normal mapping
-            vec3 T = normalize(dFdx(fragPosWorld));
-            vec3 B = normalize(cross(N, T));
-            T = normalize(cross(B, N)); // re-orthogonalize
-            mat3 TBN = mat3(T, B, N);
-            worldNormal = normalize(TBN * nmap);
-        }
+    // Hierarchical material evaluation (level 1 group variations, level 2
+    // terrain group blend). One call per corner; the returned contributions
+    // are already normalized and capped at four.
+    CornerMix c0 = evaluateCornerMix(texIndices.x, uv0X, uv0Y, uv0Z, mw0,
+                                     mappingUsesTriplanar(texTypes.x),
+                                     fragPosWorldNotDisplaced, geomN, N,
+                                     sampleNormals);
+    // Uniform patches (the common case) evaluate once: a corner whose slot is
+    // identical to an already-evaluated corner has the same brush, mapping
+    // mode, UVs and blend result. Zero-weight corners reuse c0 as well, since
+    // their output is multiplied by 0 below. This keeps the mixed path at one
+    // evaluation for legacy/flat patches and at most three for seam patches.
+    const bool c1Same = (texIndices.y == texIndices.x &&
+                         texTypes.y == texTypes.x);
+    const bool c2Same0 = (texIndices.z == texIndices.x &&
+                          texTypes.z == texTypes.x);
+    const bool c2Same1 = (texIndices.z == texIndices.y &&
+                          texTypes.z == texTypes.y);
+    CornerMix c1 = (w.y <= 0.0 || c1Same)
+        ? c0
+        : evaluateCornerMix(texIndices.y, uv1X, uv1Y, uv1Z, mw1,
+                            mappingUsesTriplanar(texTypes.y),
+                            fragPosWorldNotDisplaced, geomN, N, sampleNormals);
+    CornerMix c2 = (w.z <= 0.0 || c2Same0)
+        ? c0
+        : (c2Same1 ? c1
+                   : evaluateCornerMix(texIndices.z, uv2X, uv2Y, uv2Z, mw2,
+                                       mappingUsesTriplanar(texTypes.z),
+                                       fragPosWorldNotDisplaced, geomN, N,
+                                       sampleNormals));
+
+    vec3 albedoColor = c0.albedo * w.x + c1.albedo * w.y + c2.albedo * w.z;
+
+    if (sampleNormals) {
+        worldNormal = normalize(c0.normal * w.x + c1.normal * w.y + c2.normal * w.z);
 
         // Diagnostic: detect invalid/degenerate normals and show red so we can find broken pixels.
-        // L14: gated on any debug view (uniform branch). Skipped in the
-        // normal view, where it never fires on valid assets — a degenerate
-        // normal there would render black instead of red, equally visible
-        // if assets ever regress.
         if (ubo.debugMode != 0 && (isnan(worldNormal.x) || isnan(worldNormal.y) || isnan(worldNormal.z) || length(worldNormal) < 1e-6)) {
             outColor = vec4(1.0, 0.0, 0.0, 1.0);
             return;
         }
     }
 
-    // Sample roughness map (R channel). One fetch on the dominant projection
-    // of each corner's own mapping (triplanar or single projected UV).
-    float r0 = w.x > 0.0 ? computeTriplanarRoughnessDominant(mw0, texIndices.x, uv0X, uv0Y, uv0Z) : 0.0;
-    float r1 = w.y > 0.0 ? computeTriplanarRoughnessDominant(mw1, texIndices.y, uv1X, uv1Y, uv1Z) : 0.0;
-    float r2 = w.z > 0.0 ? computeTriplanarRoughnessDominant(mw2, texIndices.z, uv2X, uv2Y, uv2Z) : 0.0;
-    float roughnessValue = clamp(r0 * w.x + r1 * w.y + r2 * w.z, 0.0, 1.0);
+    // Roughness and AO use the dominant contribution of each corner (the same
+    // single-fetch optimisation the legacy path used per material).
+    float roughnessValue = clamp(c0.roughness * w.x + c1.roughness * w.y + c2.roughness * w.z, 0.0, 1.0);
     if (!roughnessEnabled) roughnessValue = 0.0;
 
-    // Sample ambient occlusion map (R channel), same dominant-projection
-    // fetch per corner as roughness above.
-    float ao0 = w.x > 0.0 ? computeTriplanarAODominant(mw0, texIndices.x, uv0X, uv0Y, uv0Z) : 0.0;
-    float ao1 = w.y > 0.0 ? computeTriplanarAODominant(mw1, texIndices.y, uv1X, uv1Y, uv1Z) : 0.0;
-    float ao2 = w.z > 0.0 ? computeTriplanarAODominant(mw2, texIndices.z, uv2X, uv2Y, uv2Z) : 0.0;
-    float ambientOcclusion = clamp(ao0 * w.x + ao1 * w.y + ao2 * w.z, 0.0, 1.0);
+    float ambientOcclusion = clamp(c0.ao * w.x + c1.ao * w.y + c2.ao * w.z, 0.0, 1.0);
     // Displacement-aware SDF occlusion supplied by the octree raymarch
     // (fragSdfAO is declared by OctreeRaymarch.frag; the raster path leaves it
     // at 1). It only affects the ambient term through the material AO gate
@@ -173,16 +159,11 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     ambientOcclusion *= clamp(fragSdfAO, 0.0, 1.0);
 
     // ── Seasonal foliage tint (weather) ──
-    // Only Foliage-kind materials (grass biome layers/tree leaves) receive the
-    // season colour; rock/soil/snow keep their authored albedo.
-    {
-        float foliageWeight =
-            (matA.kind == 3 ? w.x : 0.0) +
-            (matB.kind == 3 ? w.y : 0.0) +
-            (matC.kind == 3 ? w.z : 0.0);
-        if (foliageWeight > 0.0) {
-            albedoColor = applyFoliageTint(albedoColor, foliageWeight);
-        }
+    // Only Foliage-kind contributions (grass biome layers/tree leaves) receive
+    // the season colour; rock/soil/snow keep their authored albedo.
+    float foliageWeight = c0.foliageWeight * w.x + c1.foliageWeight * w.y + c2.foliageWeight * w.z;
+    if (foliageWeight > 0.0) {
+        albedoColor = applyFoliageTint(albedoColor, foliageWeight);
     }
 
     // ── Dynamic snow layer ──
@@ -280,17 +261,12 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         totalShadow = 1.0 - (1.0 - totalShadow) * (1.0 - cloudShadow);
     }
 
-    // Blend material parameters (ambient/specular) by barycentric weights
-    vec4 matFlags0 = materials[texIndices.x].materialFlags;
-    vec4 matFlags1 = materials[texIndices.y].materialFlags;
-    vec4 matFlags2 = materials[texIndices.z].materialFlags;
-    vec4 blendedMatFlags = matFlags0 * w.x + matFlags1 * w.y + matFlags2 * w.z;
-    // Ambient occlusion: sample texture value, blend with useAO flag and aoFactor
-    // Blend roughnessAOParams across materials
-    vec4 ra0 = materials[texIndices.x].roughnessAOParams;
-    vec4 ra1 = materials[texIndices.y].roughnessAOParams;
-    vec4 ra2 = materials[texIndices.z].roughnessAOParams;
-    vec4 blendedRA = ra0 * w.x + ra1 * w.y + ra2 * w.z;
+    // Blend material parameters (ambient/specular) by barycentric weights.
+    // Each corner already blended the parameters of its own hierarchical mix,
+    // so rock->grass seams keep the correct ambient/roughness response instead
+    // of inheriting the dominant material's constants.
+    vec4 blendedMatFlags = c0.materialFlags * w.x + c1.materialFlags * w.y + c2.materialFlags * w.z;
+    vec4 blendedRA = c0.roughnessAOParams * w.x + c1.roughnessAOParams * w.y + c2.roughnessAOParams * w.z;
     
     float useAOf = blendedRA.z;
     float aoFactor = blendedRA.y;
@@ -314,10 +290,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // Specular
     vec3 viewDir = normalize(ubo.viewPosition - fragPosWorld);
     vec3 reflectDir = reflect(-toLight, worldNormal);
-    vec4 spec0 = materials[texIndices.x].specularParams;
-    vec4 spec1 = materials[texIndices.y].specularParams;
-    vec4 spec2 = materials[texIndices.z].specularParams;
-    vec4 blendedSpec = spec0 * w.x + spec1 * w.y + spec2 * w.z;
+    vec4 blendedSpec = c0.specularParams * w.x + c1.specularParams * w.y + c2.specularParams * w.z;
     // Gate specular on NdotL to prevent non-physical specular on dark-side surfaces
     // (normal-mapped worldNormal can make NdotL == 0 while still reflecting toward viewer).
     // Clamp shininess to >= 1.0 so pow(x, 0) == 1 never fires.
@@ -336,10 +309,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     float blendedRefStrength = 0.0;
     float envFresnelFactor = 0.0;
     if (ubo.cubemapCapture == 0u && ubo.reflectionsEnabled != 0u) {
-        float refStrength0 = materialNamed(materials[texIndices.x]).reflectionStrength;
-        float refStrength1 = materialNamed(materials[texIndices.y]).reflectionStrength;
-        float refStrength2 = materialNamed(materials[texIndices.z]).reflectionStrength;
-        blendedRefStrength = refStrength0 * w.x + refStrength1 * w.y + refStrength2 * w.z;
+        blendedRefStrength = c0.reflectionStrength * w.x + c1.reflectionStrength * w.y + c2.reflectionStrength * w.z;
         // Skip non-reflective surfaces (the mix factor below collapses to zero).
         if (blendedRefStrength > 1e-4) {
             vec3 reflN = normalize(fragNormal);
@@ -527,6 +497,78 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         heat = mix(heat, vec3(0.0, 1.0, 0.0), clamp((t - 0.25) * 4.0, 0.0, 1.0));
         heat = mix(heat, vec3(1.0, 0.0, 0.0), clamp((t - 0.5) * 2.0, 0.0, 1.0));
         outColor = vec4(heat, 1.0);
+        return;
+    }
+
+    // ── Hierarchical material mixing diagnostics ──
+    if (debugMode == DEBUG_MODE_MATERIAL_GROUP) {
+        int g = c0.dominantGroup;
+        if (w.y > w.x && w.y >= w.z) g = c1.dominantGroup;
+        else if (w.z > w.x && w.z > w.y) g = c2.dominantGroup;
+        outColor = vec4(mixGroupDebugColor(g), 1.0);
+        return;
+    }
+    if (debugMode == DEBUG_MODE_GROUP_MIXER_MASK) {
+        vec4 m = mixGroupVariationWeights(texIndices.x, fragPosWorldNotDisplaced, geomN, fragPosWorld.y) * w.x +
+                 mixGroupVariationWeights(texIndices.y, fragPosWorldNotDisplaced, geomN, fragPosWorld.y) * w.y +
+                 mixGroupVariationWeights(texIndices.z, fragPosWorldNotDisplaced, geomN, fragPosWorld.y) * w.z;
+        outColor = vec4(m.rgb, 1.0);
+        return;
+    }
+    if (debugMode == DEBUG_MODE_TERRAIN_MIXER_MASK) {
+        vec4 m = mixTerrainGroupWeights(texIndices.x, fragPosWorldNotDisplaced, geomN, fragPosWorld.y) * w.x +
+                 mixTerrainGroupWeights(texIndices.y, fragPosWorldNotDisplaced, geomN, fragPosWorld.y) * w.y +
+                 mixTerrainGroupWeights(texIndices.z, fragPosWorldNotDisplaced, geomN, fragPosWorld.y) * w.z;
+        outColor = vec4(m.rgb, 1.0);
+        return;
+    }
+    if (debugMode == DEBUG_MODE_FINAL_BLEND_WEIGHTS) {
+        vec4 m = c0.groupWeights * w.x + c1.groupWeights * w.y + c2.groupWeights * w.z;
+        outColor = vec4(m.rgb, 1.0);
+        return;
+    }
+    if (debugMode == DEBUG_MODE_MATERIAL_VARIATION) {
+        int dominant = c0.dominantMaterial;
+        if (w.y > w.x && w.y >= w.z) dominant = c1.dominantMaterial;
+        else if (w.z > w.x && w.z > w.y) dominant = c2.dominantMaterial;
+        outColor = vec4(mixGroupDebugColor(dominant), 1.0);
+        return;
+    }
+
+    // ── Material-driven vegetation diagnostics ──
+    // The densities are exactly the group-compatibility values the placement
+    // pass consumes, so a mismatch between this view and the visible tufts
+    // separates a mixing problem from a placement problem.
+    if (debugMode == DEBUG_MODE_VEGETATION_GRASS_DENSITY ||
+        debugMode == DEBUG_MODE_VEGETATION_BUSH_DENSITY ||
+        debugMode == DEBUG_MODE_VEGETATION_GROUND_DENSITY ||
+        debugMode == DEBUG_MODE_VEGETATION_TREE_DENSITY ||
+        debugMode == DEBUG_MODE_VEGETATION_CANOPY ||
+        debugMode == DEBUG_MODE_VEGETATION_TYPE) {
+        vec4 veg = c0.vegetation * w.x + c1.vegetation * w.y + c2.vegetation * w.z;
+        float canopy = c0.canopy * w.x + c1.canopy * w.y + c2.canopy * w.z;
+        if (debugMode == DEBUG_MODE_VEGETATION_GRASS_DENSITY)
+            outColor = vec4(vec3(veg.x), 1.0);
+        else if (debugMode == DEBUG_MODE_VEGETATION_BUSH_DENSITY)
+            outColor = vec4(vec3(veg.y), 1.0);
+        else if (debugMode == DEBUG_MODE_VEGETATION_GROUND_DENSITY)
+            outColor = vec4(vec3(veg.z), 1.0);
+        else if (debugMode == DEBUG_MODE_VEGETATION_TREE_DENSITY)
+            outColor = vec4(vec3(veg.w), 1.0);
+        else if (debugMode == DEBUG_MODE_VEGETATION_CANOPY)
+            outColor = vec4(vec3(canopy), 1.0);
+        else {
+            int kind = 0;
+            float best = veg.x;
+            if (veg.y > best) { best = veg.y; kind = 1; }
+            if (veg.z > best) { best = veg.z; kind = 2; }
+            if (veg.w > best) { best = veg.w; kind = 3; }
+            const vec3 kinds[4] = vec3[](vec3(0.25, 0.75, 0.20),
+                                         vec3(0.10, 0.45, 0.12),
+                                         vec3(0.65, 0.85, 0.30),
+                                         vec3(0.55, 0.35, 0.15));
+            outColor = vec4(kinds[kind], 1.0);
+        }
         return;
     }
 

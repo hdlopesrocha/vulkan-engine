@@ -75,3 +75,16 @@ const int DEBUG_MODE_SHADOW_LOD_MISSING = 63;
 // the hit record's meta.w; the view runs the split pair (needsMarchTelemetry()
 // deliberately does not list it), unlike the displacement counters above.
 const int DEBUG_MODE_PRIMARY_MARCH_ITERATIONS = 64;
+// Hierarchical material mixing (solid path).
+const int DEBUG_MODE_MATERIAL_GROUP = 65;
+const int DEBUG_MODE_GROUP_MIXER_MASK = 66;
+const int DEBUG_MODE_TERRAIN_MIXER_MASK = 67;
+const int DEBUG_MODE_FINAL_BLEND_WEIGHTS = 68;
+const int DEBUG_MODE_MATERIAL_VARIATION = 69;
+// Material-driven vegetation diagnostics (solid path).
+const int DEBUG_MODE_VEGETATION_GRASS_DENSITY = 70;
+const int DEBUG_MODE_VEGETATION_BUSH_DENSITY = 71;
+const int DEBUG_MODE_VEGETATION_GROUND_DENSITY = 72;
+const int DEBUG_MODE_VEGETATION_TREE_DENSITY = 73;
+const int DEBUG_MODE_VEGETATION_CANOPY = 74;
+const int DEBUG_MODE_VEGETATION_TYPE = 75;
