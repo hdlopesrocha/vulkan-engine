@@ -1,0 +1,2028 @@
+%% ============================================================
+%%  docs/main.tex
+%%  Decomposition analysis for MyApp.cpp
+%%  Revision: 5e308965 (2026-12-07)
+%% ============================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.4cm]{geometry}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{listings}
+\usepackage{tcolorbox}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usepackage{pgfplots}
+
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc,backgrounds}
+\pgfplotsset{compat=1.18}
+\tcbuselibrary{breakable,skins}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!55!black,
+  citecolor=blue!55!black,
+  urlcolor=cyan!60!black,
+  pdftitle={Decomposing MyApp.cpp},
+  pdfsubject={Generic behaviour extraction and modularisation plan}
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\file}[1]{\textsl{#1}}
+\newcommand{\term}[1]{\textbf{#1}}
+
+\newtcolorbox{ataglance}[1][]{
+  colback=blue!3!white,
+  colframe=blue!55!black,
+  fonttitle=\bfseries,
+  title={#1},
+  left=5pt,right=5pt,top=4pt,bottom=4pt,
+  before skip=6pt,after skip=6pt
+}
+
+\newtcolorbox{principle}[1][]{
+  colback=orange!4!white,
+  colframe=orange!65!black,
+  fonttitle=\bfseries,
+  title={#1},
+  breakable,
+  left=5pt,right=5pt,top=4pt,bottom=4pt,
+  before skip=6pt,after skip=6pt
+}
+
+\lstset{
+  language=C++,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue!65!black}\bfseries,
+  commentstyle=\color{green!35!black}\itshape,
+  stringstyle=\color{red!55!black},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=6pt,
+  frame=single,
+  rulecolor=\color{gray!45},
+  backgroundcolor=\color{gray!5},
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  tabsize=4,
+  captionpos=b,
+  xleftmargin=1.2em,
+  framexleftmargin=4pt
+}
+
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{\textbf{Decomposing \file{MyApp.cpp}}\\[0.35em]
+\large A measured catalogue of generic behaviour that can move to other folders}
+\author{}
+\date{December 7, 2026 \quad\textbar\quad revision \texttt{5e308965}}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\file{MyApp.cpp} is 10{,}920 lines and 547 KiB. It declares the entire
+\code{MyApp} class inside the translation unit (a 5{,}328-line class body with
+137 inline member functions), pulls in 144 project headers from 18
+top-level folders, reads 117 distinct environment variables through 136
+\code{std::getenv} calls, and implements three unrelated roles at once:
+composition root, scene/GPU host supplied to \code{SceneManager}, and the
+application itself. The file is not short of code; it is short of
+\emph{boundaries}.
+
+This report separates the behaviour that is genuinely generic from the policy
+that is specific to this application, and proposes a destination folder for
+each mechanism. Fourteen candidate modules are catalogued: a staged boot
+pipeline, a typed environment layer, generation-safe asynchronous job slots, a
+raymarch revision coordinator, a Vulkan-free vegetation sampler, tree-asset
+synchronisation, a brush session with transactional undo, a tiled scene
+workspace, a scene-host lifecycle coordinator, a material bootstrap, an agent
+transport and command router, a benchmark harness, deterministic-scenario
+policy, and --- last, because it is the riskiest --- a frame-recording
+coordinator.
+
+The proposals are scored against five criteria (mechanism/policy separation,
+dependency direction, thread affinity, testability, documentation fit) and
+sequenced into five phases. Phase~0 adds the missing header. Phases~1--3 move
+low-risk and domain mechanisms; Phase~4 touches frame recording only after the
+smaller boundaries exist. The conservative target is 4{,}000--4{,}500 lines in
+\file{MyApp.cpp}, with 3{,}000--3{,}500 reachable once frame orchestration is
+split. No behaviour change is required by any phase.
+\end{abstract}
+
+\tableofcontents
+
+\bigskip
+
+%% ============================================================
+\section{The problem with a 10{,}920-line application file}
+%% ============================================================
+
+\subsection{The symptom}
+
+At revision \texttt{5e308965}, \file{MyApp.cpp} is the largest hand-written
+C++ file in the repository --- 10{,}920 lines, ahead of
+\file{vulkan/core/VulkanApp.cpp} at 6{,}257 --- and it is the only C++ entry
+point of the desktop application. It compiles into one translation unit in
+which the following all live side by side:
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item the \code{MyApp} class declaration, all data members, and 137 inline
+        member functions (lines 355--5682);
+  \item the boot sequence, environment override parsing, renderer
+        construction, texture/material bootstrap and UI construction;
+  \item frame recording (\code{update}, \code{preRenderPass}, \code{draw},
+        \code{postSubmit}) including pass ordering, barriers, UBO uploads and
+        GPU profiling;
+  \item scene-content lifecycle, tab switching, tiled scene windows, terrain
+        listeners and the global tree forest;
+  \item brush preview, brush application and a per-layer undo history;
+  \item the raymarch table revision pipeline and CPU vegetation sampling;
+  \item the agent HTTP/WebSocket command API and its render-thread queue;
+  \item headless benchmark sampling and deterministic-scenario overrides.
+\end{itemize}
+
+The file works. The problem is not correctness; it is that every one of those
+concerns can only be changed by opening the same 10{,}920-line unit, and every
+consumer reaches every subsystem through the same 144 includes. The class is a
+dependency sink: \code{MyApp} can see \code{widgets}, \code{scenes},
+\code{vulkan}, \code{events}, \code{sdf}, \code{utils}, \code{services},
+\code{app}, \code{weather}, \code{vegetation}, \code{models}, \code{server},
+\code{painters}, \code{materials}, \code{world}, \code{math}, \code{types} and
+\code{space}. Nothing in the build prevents a new edge from being added.
+
+\subsection{What this report is, and what it is not}
+
+This is a \emph{decomposition analysis}, not a rewrite plan. It answers one
+question: which behaviours in \file{MyApp.cpp} are generic mechanisms that
+belong somewhere else, and where should they go?
+
+It is deliberately \emph{not}:
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item a dead-code audit (that is the subject of \file{docs/dead\_code\_*.tex});
+  \item a renderer or frame-graph redesign (Phase~4 only proposes boundaries,
+        not new rendering behaviour);
+  \item a request to generalise everything. Several large blocks are
+        irreducible application policy and should stay in the composition root,
+        only made smaller.
+\end{itemize}
+
+\subsection{Method and reproducibility}
+
+The numbers in this report were produced from the working tree at
+\texttt{5e308965} with:
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \code{wc -l -c MyApp.cpp} for size;
+  \item a brace-depth parser over the file that records every function
+        definition, its line range and its brace depth (multi-line signatures
+        are counted from the signature line to the matching closing brace);
+  \item \code{grep} scans for project includes, \code{std::getenv} names,
+        \code{shared_ptr<...Widget>} handles and \code{sceneRenderer->}
+        accessors;
+  \item manual attribution of function ranges to one responsibility each.
+\end{itemize}
+
+Function-body attribution is approximate by construction: comments and blank
+lines between functions are included in the following function's extent, and
+a few categories overlap at the edges. The report therefore says
+``approximately'' wherever a total is used as a budget, and never uses those
+totals for a correctness claim.
+
+%% ============================================================
+\section{Anatomy of the file}
+%% ============================================================
+
+\subsection{File-level measurements}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}L{7.4cm}R{4.2cm}@{}}
+\toprule
+\textbf{Metric} & \textbf{Value} \\
+\midrule
+Physical size & 547 KiB (559{,}654 bytes) \\
+Lines & 10{,}920 \\
+\texttt{\#include} directives, total & 179 \\
+\quad project headers & 144 \\
+\quad standard/library headers & 35 \\
+Top-level folders reached by project includes & 18 \\
+\code{std::getenv} calls / distinct variables & 136 / 117 \\
+Class body (declaration + inline definitions) & 5{,}328 lines \\
+Out-of-line definitions, free functions and \code{main} & 5{,}234 lines \\
+Function definitions (approx.) & 240 \\
+\quad out-of-line \code{MyApp::} methods & 90 \\
+\quad inline member functions & 137 \\
+Largest single function & 1{,}431 lines \\
+Inherited interfaces & 3 \\
+\code{shared_ptr<...Widget>} handles & 24 \\
+\bottomrule
+\end{tabular}
+\caption{File-level measurements at revision \texttt{5e308965}. The class
+body is 49\% of the file; the remaining half is not small, it is simply
+outside the class.}
+\label{tab:file}
+\end{table}
+
+Two facts stand out in Table~\ref{tab:file}. First, the class is not declared
+in a header at all: \code{MyApp} is a local class of \file{MyApp.cpp}. That
+choice forces every inline member body into the same translation unit and
+makes the type impossible to include, test or forward-declare. Second, the
+class body and the out-of-line half are roughly equal in size. Extracting only
+``the big functions at the bottom'' would miss half of the problem; the inline
+half contains the boot sequence, UI construction and the up-front composition
+of every subsystem.
+
+\subsection{The largest functions}
+
+Table~\ref{tab:largest} lists the twenty largest definitions. The distribution
+is steep: \code{preRenderPass} is 2.6 times the next function and more than eight times the
+median of the table. More importantly, only four of the twenty are about a
+single domain concept; the rest interleave at least two concerns.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}L{6.2cm}rL{6.0cm}@{}}
+\toprule
+\textbf{Function} & \textbf{Lines} & \textbf{Dominant concern} \\
+\midrule
+\code{preRenderPass} & 1{,}431 & frame recording, pass graph, barriers \\
+\code{executeAgentCommand} & 540 & JSON command dispatch \\
+\code{buildVegetationSamples} & 539 & CPU vegetation placement \\
+\code{renderImGui} & 486 & menu, tab bar, panels, modals \\
+\code{setupTexturesFinish} & 376 & materials, mixers, video, widget wiring \\
+\code{update} & 348 & input, streaming, weather, raymarch pump \\
+\code{setupVegetationTextures} & 204 & grass/impostor texture setup \\
+\code{draw} & 180 & composite and debug passes \\
+\code{refreshRaymarchTable} & 172 & async revision pipeline \\
+\code{postSubmit} & 171 & scene pump, droplets, server, debug \\
+\code{applySetupEnvOverrides} & 167 & environment parsing \\
+\code{applyPatternTestOverrides} & 159 & deterministic scenario policy \\
+\code{setupStep} & 151 & staged boot switch \\
+\code{updateTreeRealLayer} & 148 & real/impostor hand-off \\
+\code{renderSceneWindowsUi} & 141 & tiled pane UI \\
+\code{contentLoadFinished} & 134 & post-load lifecycle \\
+\code{clean} & 125 & ordered teardown \\
+\code{createWorldAndBrushes} & 124 & world and layer-handler wiring \\
+\code{undoBrushLayer} & 115 & snapshot restore and replay \\
+\code{finishTabSwitch} & 90 & GPU rebind after a tab switch \\
+\bottomrule
+\end{tabular}
+\caption{The twenty largest functions. Only four of them are about a single
+domain concept; the rest interleave at least two.}
+\label{tab:largest}
+\end{table}
+
+\subsection{Include fan-out}
+
+Table~\ref{tab:includes} breaks the 144 project includes down by folder. The
+application reaches 18 top-level folders; \file{widgets/} and \file{scenes/}
+alone contribute 53 headers. A composition root is expected to know every
+subsystem, but it should not need every subsystem's implementation header just
+to call one method.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}lrlr@{}}
+\toprule
+\textbf{Folder} & \textbf{Headers} & \textbf{Folder} & \textbf{Headers} \\
+\midrule
+\file{widgets/} & 29 & \file{math/} & 6 \\
+\file{scenes/} & 24 & \file{services/} & 6 \\
+\file{events/} & 20 & \file{app/} & 6 \\
+\file{vulkan/} & 16 & \file{space/} & 4 \\
+\file{sdf/} & 9 & \file{types/} & 4 \\
+\file{utils/} & 8 & \file{weather/} & 3 \\
+\file{vegetation/} & 2 & \file{models/} & 2 \\
+\file{server/} & 2 & \file{painters/} & 1 \\
+\file{materials/} & 1 & \file{world/} & 1 \\
+\bottomrule
+\end{tabular}
+\caption{Project includes by top-level folder (144 total). The application
+layer is the only place in the codebase that depends on all of them.}
+\label{tab:includes}
+\end{table}
+
+A composition root is \emph{expected} to know every subsystem; that is its job.
+The problem is that it also \emph{implements} parts of every subsystem, so the
+includes are used for both composition and implementation. Extracting a
+mechanism removes its includes from \file{MyApp.cpp} only when the mechanism's
+header stops exposing the implementation details. This is why every proposal
+below specifies both the class and the header boundary.
+
+\subsection{Where the lines go}
+
+Figure~\ref{fig:budget} groups function bodies by dominant responsibility.
+Frame recording and submission alone account for about 2{,}100 lines; the
+raymarch pipeline, async vegetation sampling and agent API add another 2{,}300.
+Those three blocks are where the extraction budget is concentrated.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.78\textwidth,
+  height=8.6cm,
+  xbar,
+  xmin=0,
+  xmax=2350,
+  symbolic y coords={
+    {Frame record and submit},
+    {Raymarch and vegetation},
+    {Agent API},
+    {Boot and environment},
+    {Scene and layer lifecycle},
+    {Brush editing},
+    {UI composition},
+    {Material bootstrap},
+    {Scene windows},
+    {Headless overrides},
+    {Misc initialisation},
+    {Helpers and main}},
+  ytick=data,
+  y dir=reverse,
+  yticklabel style={font=\footnotesize},
+  xlabel={Approximate function-body lines},
+  xlabel style={font=\small},
+  nodes near coords,
+  nodes near coords style={font=\scriptsize},
+  bar width=7pt,
+  enlarge y limits=0.06,
+  axis x line*=bottom,
+  axis y line*=left,
+  tick align=outside,
+]
+\addplot[fill=blue!40,draw=blue!60!black] coordinates {
+  (2130,{Frame record and submit})
+  (1230,{Raymarch and vegetation})
+  (1110,{Agent API})
+  (1100,{Boot and environment})
+  (880,{Scene and layer lifecycle})
+  (750,{Brush editing})
+  (630,{UI composition})
+  (620,{Material bootstrap})
+  (480,{Scene windows})
+  (285,{Headless overrides})
+  (315,{Misc initialisation})
+  (430,{Helpers and main})};
+\end{axis}
+\end{tikzpicture}
+\caption{Approximate attribution of function-body lines to one dominant
+responsibility. Member declarations, includes and blank lines (about 700
+lines) are not shown. Categories are not a partition: a few functions touch
+two concerns and were assigned to the dominant one.}
+\label{fig:budget}
+\end{figure}
+
+\subsection{Findings}
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=4pt,label=\textbf{F\arabic*.}]
+  \item \textbf{The class has no header.} \code{MyApp} is a translation-unit
+        class. Every inline body is welded to the file, and no test or tool can
+        include the type. A header split is the cheapest structural change and
+        a prerequisite for every later extraction.
+  \item \textbf{Composition and implementation are interleaved.} Creating a
+        renderer, configuring it, drawing its UI and recording its pass all
+        happen in the same class. Moving only the \emph{creation} code would
+        leave the knowledge behind; the extraction unit must be the mechanism,
+        not the constructor call list.
+  \item \textbf{The file is a dependency sink.} It includes 18 folders and
+        reaches 53 distinct \code{sceneRenderer->} accessors. Any extraction
+        that leaves the implementation in the header will not reduce coupling.
+  \item \textbf{Configuration is ad hoc.} 136 \code{getenv} calls decode
+        booleans, integers, floats, vectors and triples with different rules
+        (\code{!= nullptr}, \code{atoi}, \code{sscanf}, \code{atof}). This is a
+        generic parser plus a policy table waiting to be written.
+  \item \textbf{Asynchronous work is hand-rolled five times.} Texture loading,
+        raymarch builds, vegetation sampling, global-tree publishing and
+        Blender export all repeat the same pattern: future, poll, exception
+        handling, generation check, cancel/join. One slot type would remove the
+        duplicated protocol, not the domain work.
+  \item \textbf{Editing has a generic transactional shape.} The brush undo
+        keeps a compressed base snapshot plus an ordered event log and replays
+        after restoring the base. That is a general edit-history mechanism; the
+        brush is only its first user.
+  \item \textbf{Presentation state is entangled with scene state.} Tiled panes,
+        ImGui texture handles, resize debounce and layout live next to scene
+        tabs and GPU tables. A workspace module can own the presentation side
+        while \code{scenes/} keeps the document side.
+  \item \textbf{The agent API is a complete subsystem in disguise.} About
+        1{,}100 lines implement parsing, envelopes, a render-thread queue,
+        deferred tasks, 36 command names and image capture inside the
+        application class. The transport and dispatch mechanism belong in
+        \file{server/}; only the scene-bound handlers belong to the app.
+\end{enumerate}
+
+%% ============================================================
+\section{What counts as generic}
+%% ============================================================
+
+\subsection{Mechanism versus policy}
+
+The central distinction of this report is between a \term{mechanism} and its
+\term{policy}.
+
+\begin{itemize}[leftmargin=1.4em,itemsep=3pt]
+  \item A \term{mechanism} is reusable because its shape does not depend on the
+        application: ``run these steps one per frame, poll the asynchronous
+        ones, report progress''; ``keep one future in flight and discard stale
+        generations''; ``restore a snapshot and replay an event log''; ``map a
+        command name to a handler''.
+  \item A \term{policy} is the data or callback supplied to the mechanism: the
+        actual boot steps, the debounce interval for terrain edits, the list of
+        agent commands, the brush event type, the pane renderer factory.
+\end{itemize}
+
+Extraction succeeds when the mechanism moves and the policy stays behind as a
+small, explicit input. It fails when the mechanism is generalised around the
+current policy (for example, a ``scene window manager'' that knows about
+\code{SceneTab} and \code{SceneViewRenderer}), or when the policy is dragged
+along and the new module becomes a second \file{MyApp.cpp}.
+
+\begin{principle}[The one-caller rule]
+Do not introduce a template parameter, virtual interface or configuration
+struct for behaviour that has exactly one caller today. Extract the
+\emph{mechanism} that is already duplicated or already has a clear name;
+leave the single caller's policy concrete. Generality is a consequence of a
+good boundary, not a goal by itself.
+\end{principle}
+
+\subsection{Five tests for an extractable behaviour}
+
+Each candidate is scored 0--2 on five questions. A score of 10 means the
+mechanism is a clean extraction; a score below 6 means the block is either
+policy or too entangled to move safely.
+
+\begin{description}[leftmargin=1.4em,itemsep=4pt]
+  \item[\textbf{G1 --- Named mechanism.}] Does the behaviour have a name that
+        makes sense outside this application (``boot pipeline'', ``edit
+        history'', ``command router'')? 0 = it is a list of application
+        actions; 2 = the name and contract are obvious.
+  \item[\textbf{G2 --- Policy injection.}] Can the application-specific part be
+        passed as data, callbacks or a small settings struct? 0 = the code
+        hard-codes scene names, material slots or UI layout; 2 = all policy is
+        an input.
+  \item[\textbf{G3 --- Thread and lifetime contract.}] Is there one clear
+        thread affinity and owner? 0 = the block assumes it runs on the render
+        thread in the middle of \code{preRenderPass}; 2 = the contract can be
+        documented and enforced at the boundary.
+  \item[\textbf{G4 --- Testability.}] Can it be exercised without a window, a
+        GPU or a scene? 0 = no; 2 = a headless unit test or deterministic
+        headless run covers it.
+  \item[\textbf{G5 --- Dependency direction.}] Does moving it shorten or
+        preserve the dependency graph? 0 = it would create an upward edge or a
+        cycle; 2 = it moves knowledge down into an existing lower layer.
+\end{description}
+
+\subsection{Destination tiers}
+
+The proposals use a four-tier taxonomy derived from the repository's existing
+folder responsibilities rather than inventing new folders.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}L{3.2cm}L{7.0cm}L{4.3cm}@{}}
+\toprule
+\textbf{Tier} & \textbf{Properties} & \textbf{Typical folders} \\
+\midrule
+T0 --- Vulkan-free & Pure C++/data, no device, no window, usable by
+\code{bin/server} and offline exporters & \file{utils/}, \file{vegetation/},
+\file{scenes/} documents, \file{types/}, \file{math/} \\
+T1 --- renderer-aware & Owns Vulkan resources or records passes, but no UI
+& \file{vulkan/renderer/}, \file{vulkan/resources/}, \file{services/} \\
+T2 --- UI & ImGui panels and layout; compiled only with \code{USE_IMGUI}
+& \file{widgets/} \\
+T3 --- application & Orchestrates T1/T2 for this executable; may know every
+subsystem & \file{app/}, root composition \\
+\bottomrule
+\end{tabular}
+\caption{Destination tiers. A module's tier is determined by its lowest
+dependency, not by where its caller lives.}
+\label{tab:tiers}
+\end{table}
+
+\subsection{Scores}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}L{5.0cm}cccccr@{}}
+\toprule
+\textbf{Candidate} & \textbf{G1} & \textbf{G2} & \textbf{G3} & \textbf{G4} & \textbf{G5} & \textbf{Total} \\
+\midrule
+Environment layer                   & 2 & 2 & 2 & 2 & 2 & 10 \\
+Vegetation sampler                  & 2 & 2 & 2 & 2 & 2 & 10 \\
+Edit history                        & 2 & 2 & 2 & 2 & 2 & 10 \\
+Benchmark report                    & 2 & 2 & 2 & 2 & 2 & 10 \\
+Boot pipeline                       & 2 & 2 & 2 & 1 & 2 & 9 \\
+Async job slot                      & 2 & 2 & 1 & 2 & 2 & 9 \\
+Agent queue and router              & 2 & 2 & 2 & 1 & 2 & 9 \\
+Raymarch revision coordinator       & 2 & 2 & 1 & 1 & 2 & 8 \\
+Scene workspace                     & 1 & 2 & 1 & 1 & 2 & 7 \\
+Scene-host lifecycle                & 1 & 2 & 1 & 1 & 2 & 7 \\
+Brush session                       & 2 & 1 & 2 & 1 & 1 & 7 \\
+Material bootstrap                  & 1 & 1 & 1 & 1 & 2 & 6 \\
+Tree asset synchronisation          & 1 & 2 & 1 & 1 & 1 & 6 \\
+Frame coordinator                   & 2 & 1 & 1 & 1 & 1 & 6 \\
+Headless scenario policy            & 0 & 0 & 2 & 2 & 1 & 5 \\
+UI composition                      & 1 & 1 & 1 & 1 & 1 & 5 \\
+\bottomrule
+\end{tabular}
+\caption{Extraction score. The score orders the work; it does not decide it.
+The headless scenario policy scores low because it is \emph{deliberately}
+specific, yet it should still leave \file{MyApp.cpp} (see
+Section~\ref{sec:scenario}).}
+\label{tab:scores}
+\end{table}
+
+%% ============================================================
+\section{Catalogue of extractable behaviour}
+%% ============================================================
+
+The catalogue is ordered by mechanism, not by score: infrastructure first,
+domain second, presentation third, frame recording last. Every entry states
+the current evidence, the mechanism, a proposed interface, the destination,
+what must stay in \code{MyApp}, and the risk. Line counts are approximate
+function-body lines unless stated otherwise.
+
+\subsection[M1 --- Staged boot pipeline]{M1 --- Staged boot pipeline (app/)}
+
+\begin{ataglance}[M1 --- Staged boot pipeline]
+\textbf{Current:} \code{bootStage}, \code{setupStep}, \code{setupStepName},
+\code{advanceBoot}, \code{setupDiagStep}, \code{setup()},
+\code{updateBoot}, \code{abortSetup}, \code{drawBootPanel}.
+Boot-related functions between lines 870 and 2013 (about 700 function-body
+lines, including four environment appliers).\\
+\textbf{Target:} \file{app/BootPipeline.hpp/.cpp},
+\file{app/BootStep.hpp}, \file{widgets/BootPanel.hpp/.cpp}.\\
+\textbf{Removes:} $\approx$450 lines. \quad
+\textbf{Phase:} 1. \quad \textbf{Risk:} low.
+\end{ataglance}
+
+\paragraph{Evidence.}
+\code{setupStep()} is a 151-line switch over 19 \code{BootStage} values. Each
+stage either runs synchronously and advances, or starts an asynchronous job
+and returns \code{false} until a matching \code{Poll} stage succeeds. The
+pattern is already generic: \emph{one transition per frame, async steps are
+polled, the window keeps presenting}. It is used for textures, renderer
+groups, and the scene load schedule. \code{setupStepName()} duplicates the
+same state list as strings; \code{setupDiagStep()} adds wall-clock
+diagnostics; \code{abortSetup()} implements cancellation; \code{drawBootPanel}
+and \code{drawContentPanel} render progress.
+
+\paragraph{Mechanism.}
+A step is a small record, not an inheritance hierarchy:
+
+\begin{lstlisting}[caption={Proposed boot step contract (sketch).}]
+struct BootStep {
+    std::string name;
+    std::function<StepState()> begin;   // Pending or Done
+    std::function<StepState()> poll;    // empty when begin is synchronous
+    std::function<void()> finish;       // main-thread completion
+    std::function<void()> abort;        // cooperative cancellation
+};
+
+class BootPipeline {
+public:
+    void add(BootStep step);
+    bool step();                    // one transition, once per frame
+    bool done() const;
+    const BootStep& current() const;
+    void requestAbort();            // reaches the current step's abort hook
+    const std::vector<StepTiming>& timings() const;
+};
+\end{lstlisting}
+
+The pipeline owns only the state machine: index, begin/poll/finish, abort,
+timings. The application registers its actual actions:
+
+\begin{lstlisting}[caption={The composition root keeps the policy.}]
+boot_.add({"Environment overrides", [this] { env_.applyAll(); return Done; }});
+boot_.add({"Scene infrastructure", [this] { createSceneInfrastructure(); return Done; }});
+boot_.add({"Textures", [this] { textures_.begin(); return Pending; },
+                        [this] { return textures_.poll() ? Done : Pending; },
+                        [this] { textures_.finish(); }});
+\end{lstlisting}
+
+The progress UI moves to \file{widgets/BootPanel} and consumes
+\code{BootPipeline::current()} and \code{timings()}; it must not know the
+application's stage enum. \code{BootStage} can then shrink to whatever
+\code{VulkanApp} itself needs (or disappear from the application), and
+\code{setupStepName()} becomes a string on the step.
+
+\paragraph{What stays.}
+The actual calls that create the window-adjacent infrastructure, the order of
+the steps, and the decision of which steps are asynchronous. That is policy and
+it is the composition root's job.
+
+\paragraph{Why this is first.}
+The boot pipeline is the cleanest demonstration of the mechanism/policy split,
+it has no GPU lifetime hazards, and it establishes the registration style used
+by the workspace and agent modules.
+
+\subsection[M2 --- Typed environment layer]{M2 --- Typed environment layer (app/ + utils/)}
+
+\begin{ataglance}[M2 --- Typed environment layer]
+\textbf{Current:} 136 \code{std::getenv} calls for 117 distinct variables,
+scattered through \code{applySetupEnvOverrides} (167 lines), four weather
+appliers (129 lines), \code{update}, \code{updateBrushPreview},
+\code{contentLoadFinished}, \code{applyPatternTestOverrides},
+\code{applyBlendTestOverrides}, \code{setupTexturesFinish}, \code{preRenderPass}
+and \code{clean}.\\
+\textbf{Target:} \file{utils/Env.hpp/.cpp} (typed reads),
+\file{app/EnvironmentOverrides.hpp/.cpp} (binding table).\\
+\textbf{Removes:} $\approx$300 lines and all \code{atoi}/\code{atof}/\code{sscanf}
+duplication. \quad \textbf{Phase:} 1. \quad \textbf{Risk:} low.
+\end{ataglance}
+
+\paragraph{Evidence.}
+The file decodes the same shapes with different rules:
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item presence-only flags: \code{if (std::getenv("VULKAN_NO_SOLID") != nullptr)};
+  \item numeric flags: \code{std::atoi(env)} with no range check;
+  \item clamped integers: \code{std::clamp(std::atoi(env), 1024, 65535)};
+  \item floats via \code{std::atof}, sometimes clamped, sometimes not;
+  \item triples via \code{std::sscanf} with a comma-separated float format;
+  \item string enums compared by hand (\code{"off"}, \code{"0"}).
+\end{itemize}
+
+\code{VULKAN_PATTERN_*} alone accounts for 20 variables, \code{VULKAN_NO_*}
+for 9, and the weather family (fog, moon, cloud, sky, atmosphere, scatter,
+sun, Mie) for roughly 24. The variables are also undocumented outside the
+source comments.
+
+\paragraph{Mechanism.}
+Two layers. The bottom layer is a small, Vulkan-free reader with explicit
+presence semantics and validation:
+
+\begin{lstlisting}[caption={Typed environment reads (utils/Env.hpp).}]
+namespace env {
+std::optional<std::string> str(std::string_view name);
+bool flag(std::string_view name);                 // present and not "0"/"off"
+std::optional<int> integer(std::string_view name, int lo, int hi);
+std::optional<float> real(std::string_view name, float lo, float hi);
+std::optional<glm::vec3> vec3(std::string_view name);
+std::optional<std::array<float,3>> triple(std::string_view name);
+}
+\end{lstlisting}
+
+The top layer is a binding table owned by the app, so the set of overrides is
+enumerable, testable and printable:
+
+\begin{lstlisting}[caption={Environment bindings are data.}]
+class EnvironmentOverrides {
+public:
+    using Apply = std::function<void(std::string_view)>;
+    void add(std::string name, std::string owner, Apply apply);
+    void applyAll();                       // one pass at boot
+    void describe(std::ostream&) const;    // generated documentation table
+private:
+    std::vector<Binding> bindings_;
+};
+\end{lstlisting}
+
+Subsystem appliers stay with their subsystem, not in \code{MyApp}:\newline
+\code{weather::applyEnvironmentOverrides};\newline
+\code{SceneMaterialSettings::applyEnvironmentOverrides};\newline
+\code{brush::applyEnvironmentOverrides}.\newline
+The app only registers them. This
+preserves the current grouping while removing the parsing boilerplate and the
+ordering hazards (the comments already note that weather overrides must run
+after defaults, and that pattern overrides must run at texture setup).
+
+\paragraph{What stays.}
+The variable names and their clamping ranges; those are policy. They move with
+the subsystem that owns them, not into the parser.
+
+\paragraph{Documentation benefit.}
+\code{describe()} can generate the appendix table automatically, so
+\file{docs/} stops drifting from the source. This is the main reason the
+reader and the binding table are separate: the reader is reusable, the table
+is this application's contract.
+
+\subsection[M3 --- Generation-safe async job slot]{M3 --- Generation-safe async job slot (utils/)}
+
+\begin{ataglance}[M3 --- Generation-safe async job slot]
+\textbf{Current:} five hand-rolled asynchronous protocols: texture load
+(\code{textureLoadFuture_}), raymarch build
+(\code{raymarchBuildFuture_}), raymarch samples
+(\code{raymarchSamplesFuture_}), global-tree publishing
+(\code{globalTrees_}), Blender export
+(\code{app::BlenderExportController}). Each repeats \code{valid()},
+\code{wait_for(0)}, \code{get()}, \code{try/catch}, generation discard and
+join.\\
+\textbf{Target:} \file{utils/AsyncJobSlot.hpp} (header-only template),
+\file{utils/DebouncedTrigger.hpp}.\\
+\textbf{Removes:} no large block directly; consolidates $\approx$250 lines of
+duplicated protocol and enables M4/M6/M10. \quad \textbf{Phase:} 1.
+\quad \textbf{Risk:} low.
+\end{ataglance}
+
+\paragraph{Evidence.}
+The raymarch pipeline alone contains three copies of the same ``ready? then
+get, catch, discard stale'' block, plus a separate sample job. The texture
+path repeats it with a cancellation atomic. \code{GlobalTrees} uses its own
+building/complete/published flags. \code{BlenderExportController} predates the
+others and already shows the right shape: a controller that owns the worker,
+the cancel flag and the status snapshot.
+
+\paragraph{Mechanism.}
+A slot that owns at most one future and never lets the render thread block:
+
+\begin{lstlisting}[caption={Async job slot (sketch).}]
+template <class Result>
+class AsyncJobSlot {
+public:
+    using Factory = std::function<Result(const std::atomic<bool>& cancel)>;
+
+    void start(Factory factory);          // no-op or replace policy
+    bool running() const;
+    std::optional<Result> poll();         // empty while pending / on error
+    void cancel();                        // sets the cooperative flag
+    void wait();                          // shutdown / scene teardown only
+    uint64_t generation() const;
+};
+
+class DebouncedTrigger {
+public:
+    void mark();                          // coalesces bursts
+    bool ready(float dt);                 // false until the debounce elapses
+    void reset();
+};
+\end{lstlisting}
+
+Use it for stages that are genuinely independent (raymarch build, raymarch
+samples, texture upload). Do \emph{not} force \code{SceneManager}'s content
+build into it: that job owns scene documents and already has its own poll and
+lifetime; wrapping it would add a layer without removing knowledge.
+
+\paragraph{Thread contract.}
+Document three rules at the header: the factory runs on a worker; \code{poll}
+and \code{wait} run on the owner thread; the result is moved, never shared
+mutable state. Those rules are exactly what the current code assumes but never
+states.
+
+\subsection[M4 --- Raymarch revision coordinator]{M4 --- Raymarch revision coordinator (scenes/)}
+
+\begin{ataglance}[M4 --- Raymarch revision coordinator]
+\textbf{Current:} lines 5759--6109 (351 lines) plus about 50 lines of members:
+\code{raymarchLayerSignature}, \code{markRaymarchDirtyRegion/Sphere/WholeLayer},
+\code{markRaymarchWorldDirty}, \code{refreshRaymarchTable},
+\code{waitForRaymarchBuild}, \code{startRaymarchSamples},
+\code{pollRaymarchSamples}, \code{raymarchBuildFuture_},
+\code{raymarchTable_}/\code{raymarchBuildTable_}, generation and debounce
+state.\\
+\textbf{Target:} \file{scenes/RaymarchRevisionCoordinator.hpp/.cpp} with
+small result types in their own headers.\\
+\textbf{Removes:} $\approx$350 lines and 10 members. \quad
+\textbf{Phase:} 2. \quad \textbf{Risk:} medium (threading, capacity).
+\end{ataglance}
+
+\paragraph{Evidence.}
+The block is a two-stage pipeline. Stage~1 rebuilds the flattened SDF table;
+stage~2 samples vegetation from the immutable table. Around it sit five
+recurring policies: signature priming, dirty-region coalescing, a 0.4\,s
+debounce, a 3\,s first-build grace while the global forest publishes, and
+one-build-in-flight with generation discard. The ping-pong table is kept
+specifically to reuse 65\,MB of capacity, and the publish path swaps,
+re-versions and uploads into the current frame slot.
+
+\paragraph{Mechanism.}
+The coordinator owns the \emph{revision} state, not the builder or the
+renderer. It takes three callbacks and a small input struct:
+
+\begin{lstlisting}[caption={Raymarch revision coordinator (sketch).}]
+struct RaymarchRevisionInputs {
+    bool contentReady = false;
+    uint64_t signature = 0;         // layer list + renderer + impostor bits
+    float deltaTime = 0.0f;
+    bool firstBuildBlocked = false; // global forest still publishing
+    bool remote = false;
+};
+
+class RaymarchRevisionCoordinator {
+public:
+    using BuildFn = std::function<BuildResult(bool full, const RaymarchDirtyRegion&)>;
+    using SamplesFn = std::function<SamplesResult(std::shared_ptr<const OctreeRaymarchTable>)>;
+    using PublishFn = std::function<void(const OctreeRaymarchTable&)>;
+
+    void setCallbacks(BuildFn, SamplesFn, PublishFn);
+    void markDirty(Layer::Id, const BoundingBox&);
+    void markWholeLayer(Layer::Id);
+    void markWorld();
+    void tick(const RaymarchRevisionInputs&);
+    void wait();
+    const OctreeRaymarchTable& published() const;
+    uint64_t version() const;
+};
+\end{lstlisting}
+
+The coordinator keeps the mechanism: signature change detection, dirty
+coalescing, debounce, one job in flight, generation check, ping-pong capacity,
+stage-2 launch, publish log. The policy --- which layers are in the signature,
+how a table is built, how samples are produced, how the renderer uploads --- is
+injected by \code{MyApp} in one place.
+
+\paragraph{What stays.}
+The calls into \code{LocalScene::buildRaymarchTable(Incremental)} and
+\code{OctreeRaymarchRenderer::upload}. The coordinator must not include
+\code{LocalScene} or the renderer; that is what keeps it in \file{scenes/}
+and testable with a fake builder.
+
+\paragraph{Verification.}
+The existing \code{VULKAN_RAYMARCH_VERIFY=1} path (full-vs-incremental hash
+comparison) is the acceptance test for this extraction; it must stay
+byte-identical before and after.
+
+\subsection[M5 --- Vulkan-free vegetation sampler]{M5 --- Vulkan-free vegetation sampler (vegetation/)}
+
+\begin{ataglance}[M5 --- Vulkan-free vegetation sampler]
+\textbf{Current:} \code{buildVegetationSamples} (lines 6416--6954, 539 lines),
+\code{generateVegetationFromRaymarchTable} (6955--6989), and the
+\code{VegetationBucket}/\code{VegetationBucketData} types (about 35 lines of
+members). The code walks stored raymarch nodes, samples SDF surface points,
+resolves the material, gates by grass mask/slope, evaluates
+\code{MaterialVegetationContext}, and merges 512\,m buckets into an immutable
+published vector.\\
+\textbf{Target:} \file{vegetation/RaymarchVegetationSampler.hpp/.cpp},
+\file{vegetation/VegetationBucket.hpp},
+\file{vegetation/VegetationBucketData.hpp},
+\file{vegetation/VegetationSamplingSettings.hpp}.\\
+\textbf{Removes:} $\approx$575 lines. \quad \textbf{Phase:} 2. \quad
+\textbf{Risk:} low--medium (pure CPU, deterministic).
+\end{ataglance}
+
+\paragraph{Evidence.}
+This is the clearest domain extraction in the file. The function is already
+Vulkan-free: it takes a table, a previous published set, a dirty region, a
+flag and a \code{MaterialVegetationContext}, and returns buckets plus counters.
+All of its inputs and outputs are types from \file{utils/},
+\file{vegetation/} or the standard library. Nothing in it needs
+\code{MyApp}, ImGui or a device.
+
+The only application-specific parts are constants: 512\,m buckets, a 4M sample
+cap, 0.04 density, 2048 samples per patch. Those become
+\code{VegetationSamplingSettings} (data), not hard-coded literals.
+
+\paragraph{Mechanism.}
+A pure function object with an explicit request and result:
+
+\begin{lstlisting}[caption={Vegetation sampler (sketch).}]
+struct VegetationSampleRequest {
+    const OctreeRaymarchTable* table = nullptr;
+    const MaterialVegetationContext* vegetation = nullptr;
+    const std::vector<VegetationBucket>* previous = nullptr;
+    RaymarchDirtyRegion dirty;      // scoped merge when valid
+    VegetationSamplingSettings settings;
+};
+
+struct VegetationSampleResult {
+    std::shared_ptr<const std::vector<VegetationBucket>> buckets;
+    size_t totalSamples = 0, grassPatches = 0, sampledPatches = 0;
+    size_t dirtyBuckets = 0, replacedBuckets = 0;
+    bool reusedPrevious = false;
+};
+
+class RaymarchVegetationSampler {
+public:
+    VegetationSampleResult build(const VegetationSampleRequest&);
+};
+\end{lstlisting}
+
+The bucket types move out of the class. One type per header is already the
+project rule; the current nested structs violate it only because they live in
+a class body. Their invariants (immutable payload behind
+\code{shared_ptr<const>}, sorted by \code{nid}, deterministic chunk id) are
+documented in \file{vegetation/README.md} and tested by the sampler.
+
+\paragraph{What stays.}
+The grass mask (\code{sceneGrassBrushMask}) is application material policy.
+Pass it in as a mask, or keep a thin wrapper in \code{MyApp} that supplies the
+current scene's mask. Do not move \code{SceneMaterialTable} knowledge into
+\file{vegetation/}.
+
+\paragraph{Why this scores 10.}
+It removes 575 lines from the application, lives in a folder whose README
+already describes CPU placement, has no GPU dependency, and can be unit-tested
+with a small synthetic table. The only risk is preserving the exact bucket
+merge order, which the existing deterministic outputs and tests cover.
+
+\subsection[M6 --- Tree asset synchronisation]{M6 --- Tree asset synchronisation (vegetation/ + vulkan/renderer/tree/)}
+
+\begin{ataglance}[M6 --- Tree asset synchronisation]
+\textbf{Current:} \code{treeFamilyEnabled}, \code{refreshTreeImpostorAssets},
+\code{updateTreeRealLayer}, \code{refreshTreeFoliageAssets}, lines
+6111--6415 (305 lines), plus the \code{impostorRealVisible_},
+\code{foliageAssetSignature_} and \code{foliageLayerRanges_} members.\\
+\textbf{Target:} \file{vegetation/TreeAssetSelection.hpp/.cpp} (CPU policy) and
+\file{vulkan/renderer/tree/TreeAssetMirror.hpp/.cpp} (GPU upload and visibility).\\
+\textbf{Removes:} $\approx$300 lines. \quad \textbf{Phase:} 2. \quad
+\textbf{Risk:} medium (visual hand-off).
+\end{ataglance}
+
+\paragraph{Evidence.}
+The four functions mix three concerns: (a) deciding which families/generations
+are visible, (b) uploading impostor atlases and leaf-card ranges to two
+renderers, and (c) computing the near/far hand-off between real SDF geometry,
+leaf cards and billboards. Concern (a) is data selection and belongs in
+\file{vegetation/}; (b) is a GPU mirror and belongs next to the renderers;
+(c) is a camera-distance policy that should be one named function, not spread
+across two long methods.
+
+\paragraph{Mechanism.}
+Split by dependency, not by function name:
+
+\begin{lstlisting}[caption={Selection and mirroring are separate.}]
+// vegetation/TreeAssetSelection.hpp -- Vulkan-free
+struct TreeAssetPlan {
+    std::array<bool, treebiome::kFamilyCount> familyEnabled;
+    bool realVisible;        // near SDF geometry
+    bool cardsVisible;       // leaf cards
+    bool impostorsVisible;   // far billboards
+    float realCullDistance;  // hand-off distance
+};
+
+TreeAssetPlan planTreeAssets(const Settings&, const Camera&, float cardCull);
+
+// vulkan/renderer/tree/TreeAssetMirror.hpp -- renderer-aware
+class TreeAssetMirror {
+public:
+    void sync(VulkanApp&, SceneRenderer&, const Scene&, const TreeAssetPlan&);
+    void clear(VulkanApp&);
+};
+\end{lstlisting}
+
+The mirror diffs against its own signature (material/asset pointer, family
+mask, hand-off distance) and calls the existing \code{TreeImpostorRenderer}
+and \code{FoliageRenderer} APIs. \code{MyApp} calls
+\code{mirror_.sync(...)} once per frame after the camera is final; it no longer
+knows which renderer needs which call.
+
+\paragraph{What stays.}
+The family enum and settings live in \code{Settings} and
+\code{utils/TreeBiome*}; the hand-off constants are policy. They move into the
+plan function, where they can be tested.
+
+\subsection[M7 --- Brush session and edit history]{M7 --- Brush session and edit history (scenes/ + utils/ + painters/brush/)}
+
+\begin{ataglance}[M7 --- Brush session and edit history]
+\textbf{Current:} \code{updateBrushPreview} (72), \code{syncBrushMaterialDisplacement}
+(89), \code{applyBrushEventToLayer} (105), \code{ensureBrushBase} (30),
+\code{recordBrushEvent} (5), \code{undoBrushLayer} (115),
+\code{clearBrushHistory} (5), \code{pollBrushUndo} (21),
+\code{applyBrushToScene} (56), the free helpers at 7098--7328 (231) and the
+\code{BrushHistoryEvent}/\code{LayerBrushHistory} members (about 40).\\
+\textbf{Target:} \file{utils/EditHistory.hpp} (generic snapshot + replay),
+\file{scenes/BrushSession.hpp/.cpp} (brush policy),
+\file{painters/brush/BrushApplication.hpp/.cpp} (SDF construction/effects).\\
+\textbf{Removes:} $\approx$650 lines. \quad \textbf{Phase:} 2. \quad
+\textbf{Risk:} medium--high (undo must reproduce state exactly).
+\end{ataglance}
+
+\paragraph{Evidence.}
+The undo design is already generic: a layer's octree is rebuilt from a
+compressed base snapshot plus an ordered event log, and undo restores the base
+and replays the remaining events. The code contains the grouping rule
+(consecutive events less than 1\,s apart undo together), the zlib snapshot
+compression, the GPU quiesce (join tessellation, drop this layer's pending
+meshes, remove its chunks), and the replay loop. None of that is specific to
+the brush beyond the event type and the replay callback.
+
+\paragraph{Mechanism.}
+\begin{lstlisting}[caption={Generic transactional history (utils/EditHistory.hpp).}]
+template <class Event>
+class EditHistory {
+public:
+    using Snapshot = std::vector<uint8_t>;
+    using Replay = std::function<void(const Event&)>;
+
+    void ensureBase(Snapshot compressed, uint64_t rawBytes);
+    void record(Event event, double now);
+    bool undo(bool group, double groupGapSeconds, const Replay& replay);
+    void clear();
+    bool empty() const;
+};
+\end{lstlisting}
+
+The brush session owns the policy: capture the base on first edit, compute
+bounds, build the SDF operation, apply it under the layer's mutex, mark the
+raymarch region dirty, dispatch layer events. The SDF construction helpers
+(\code{loadSvgShapeCached}, \code{applyPrimitive}, \code{forEachBrushSDF},
+\code{applyBrushWithEffect}, \code{computeBrushBounds}) are Vulkan-free and
+belong in \file{painters/brush/}, next to the material painters that consume
+the same brushes.
+
+\paragraph{What stays.}
+\code{BrushEntry}, the manager, the UI widget and the selection/render state.
+The session is constructed with the manager, the scene and the renderer
+callbacks; it does not own the widget.
+
+\paragraph{Risk.}
+The replay must be byte-identical, including the order of SDF operations and
+the dirty-region scope. Extract the history first, keep the brush application
+in place, run the existing undo validation, then move the session.
+
+\subsection[M8 --- Tiled scene workspace]{M8 --- Tiled scene workspace (app/ + widgets/)}
+
+\begin{ataglance}[M8 --- Tiled scene workspace]
+\textbf{Current:} lines 8572--9054 (483 lines): \code{SceneViewState},
+\code{find/ensure/destroySceneView}, \code{open/minimize/close/tile/prune},
+\code{layoutSceneWindows}, \code{updateSceneViewRenderers},
+\code{prepareSceneViewFrame}, \code{renderSceneWindowsUi}, plus
+\code{sceneWindowLayout_}, \code{sceneViewStates_},
+\code{sceneWindowLeaves_}, \code{sceneWindowHandles_},
+\code{frameSceneViews_}, \code{raymarchTableView_}.\\
+\textbf{Target:} \file{app/SceneWorkspace.hpp/.cpp} (state and lifetime),
+\file{widgets/SceneWorkspaceUi.hpp/.cpp} (drawing). Reuse
+\file{scenes/SceneWindowLayout.hpp} unchanged.\\
+\textbf{Removes:} $\approx$450 lines. \quad \textbf{Phase:} 3. \quad
+\textbf{Risk:} medium (ImGui descriptor lifetime).
+\end{ataglance}
+
+\paragraph{Evidence.}
+\code{scenes/SceneWindowLayout} already implements the pure binary split tree.
+What remains in \code{MyApp} is the \emph{presentation workspace}: one
+\code{SceneViewRenderer} per open tab, a debounced target size, ImGui texture
+registration for each frame slot, layout rectangles and splitter handles,
+open/minimize/tile/prune policy, and per-view UBO/table preparation. The
+functions are coupled to \code{SceneTab}, but the mechanism --- ``N offscreen
+views with debounced resize and descriptor lifetime'' --- is reusable in any
+multi-viewport editor.
+
+\paragraph{Mechanism.}
+\begin{lstlisting}[caption={Workspace (sketch).}]
+class SceneWorkspace {
+public:
+    using ViewFactory = std::function<std::unique_ptr<SceneView>(const SceneTab&)>;
+    using ViewPredicate = std::function<bool(const SceneTab*)>;
+
+    void setFactory(ViewFactory);
+    void open(const SceneTab&, bool vertical);
+    void minimize(const SceneTab*);
+    void closeAll();
+    void tileAll(std::span<const SceneTab* const>);
+    void prune(const ViewPredicate&);
+    void layout(const Rect& area, float uiToFramebufferX, float uiToFramebufferY);
+    void updateRenderers(FrameContext&);
+    void drawUi();
+    void destroy(VulkanApp&);
+    std::span<SceneView* const> frameViews() const;
+};
+\end{lstlisting}
+
+\code{SceneWorkspace} owns the views and the layout; a small
+\code{SceneWorkspaceUi} draws headers, split handles and images. The renderer
+factory is injected, so the workspace does not include
+\code{SceneViewRenderer}. Teardown must keep the current exception: the pane's
+ImGui descriptors are freed only after a device wait, because the last view
+command buffer may still reference them.
+
+\paragraph{What stays.}
+The tab model, the scene switcher and the per-view camera/table binding remain
+with \code{SceneManager} and \code{SceneHost}. The workspace only presents
+them.
+
+\subsection[M9 --- Scene-host lifecycle coordinator]{M9 --- Scene-host lifecycle coordinator (scenes/)}
+
+\begin{ataglance}[M9 --- Scene-host lifecycle coordinator]
+\textbf{Current:} \code{tabCreated}, \code{prepareContentLoad},
+\code{prepareLoadOptions}, \code{makeLoadContext}, \code{prepareTabSwitch},
+\code{finishTabSwitch}, \code{contentLoadFinished}, \code{loadRemoteScene},
+\code{startSceneServerIfEnabled}, plus \code{resetSceneState},
+\code{ensureLayerHandlers}, \code{installGlobalLayersForTab},
+\code{ensureSceneForestLayers}, \code{ensureLisbonLayers}. About 900 function-body
+lines in the 7847--9300 region, excluding the workspace.\\
+\textbf{Target:} \file{scenes/SceneHostCoordinator.hpp/.cpp}; narrow the
+\code{SceneHost} interface in \file{scenes/SceneHost.hpp}.\\
+\textbf{Removes:} $\approx$600 lines. \quad \textbf{Phase:} 3. \quad
+\textbf{Risk:} medium--high (ordering, GPU waits).
+\end{ataglance}
+
+\paragraph{Evidence.}
+\code{SceneManager} already owns tabs, requests, the content thread and the
+ready/error state. What remains in \code{MyApp} is the \emph{host protocol}
+around it: detach listeners, quiesce the previous tab (join threads, wait for
+ray march, wait for fences, clear pending meshes, clear renderer instances,
+clear solve state), bind the new world/camera, append scene-specific layers,
+reset CPU state, build the load context, switch, then on completion merge saved
+settings, restore global layers, attach listeners, refresh assets, start the
+tessellation thread, start the droplet sim and the scene server, and re-enable
+structure editing.
+
+That ordering is generic \emph{as a protocol} even though the individual calls
+are app-specific. It is also the most fragile part of the file: the comments
+document ordering hazards (listeners before tab destruction, pending uploads
+before undo, pools before `streamer.destroy`, server before scene teardown).
+
+\paragraph{Mechanism.}
+A coordinator with explicit phases and injected hooks, rather than another
+\code{SceneHost} with 15 unrelated virtuals:
+
+\begin{lstlisting}[caption={Scene-host coordinator (sketch).}]
+class SceneHostCoordinator {
+public:
+    struct Hooks {
+        std::function<void(const SceneTab&)> onBeforeLoad;
+        std::function<void(const SceneTab&)> onAfterLoad;
+        std::function<void(const SceneTab&, const SceneTab&)> onBeforeSwitch;
+        std::function<void(const SceneTab&)> onAfterSwitch;
+        std::function<void(const SceneTab&, bool)> onLoadFinished;
+        std::function<void(const SceneTab&)> onTabCreated;
+    };
+
+    explicit SceneHostCoordinator(Hooks hooks);
+    void tabCreated(SceneTab&);
+    void prepareLoad(SceneTab&);
+    LoadOptions loadOptions(const SceneTab&);
+    LoadContext loadContext(SceneTab&);
+    void beforeSwitch(SceneTab& from, SceneTab& to);
+    void afterSwitch(SceneTab& to);
+    void loadFinished(SceneTab&, bool ok);
+};
+\end{lstlisting}
+
+The coordinator encodes the order; the hooks do the GPU work. The scene-specific
+layer appends move to the loaders that already know the scene: Lisbon layers
+belong in \code{LisbonLoader}, the scene forest layers in the loader that sets
+\code{SceneType::sceneForest}, and the global layers in
+\code{GlobalTrees}. \code{MyApp} keeps only the hook that installs the shared
+layers into a tab.
+
+\paragraph{What stays.}
+The actual quiesce calls (they touch renderers and queues), the settings merge
+policy and the choice of which subsystems start after a load. The coordinator
+supplies the order; it does not own the GPU.
+
+\paragraph{Documentation benefit.}
+The ordering comments scattered through these functions become the header's
+contract (``beforeSwitch must join the content builder, wait the raymarch
+revision and flush pending meshes''), which is exactly the kind of invariant a
+future change must not break.
+
+\subsection[M10 --- Scene material bootstrap]{M10 --- Scene material bootstrap (vulkan/resources/)}
+
+\begin{ataglance}[M10 --- Scene material bootstrap]
+\textbf{Current:} \code{setupTexturesBegin} (60), \code{setupTexturesPoll}
+(15), \code{setupTexturesFinish} (376), \code{recreateTextureArrays} (63),
+\code{setupVegetationTextures} (204), parts of \code{finishRendererInit} (22),
+and the material/video/pattern members (about 40).\\
+\textbf{Target:} \file{vulkan/resources/SceneMaterialBootstrap.hpp/.cpp};
+data stays in \file{scenes/SceneMaterialTable} and
+\file{scenes/SceneMaterialGroups}.\\
+\textbf{Removes:} $\approx$500 lines. \quad \textbf{Phase:} 2. \quad
+\textbf{Risk:} medium (device-idle rebuild).
+\end{ataglance}
+
+\paragraph{Evidence.}
+The texture setup is a boot sequence embedded in the class: size the arrays
+from the texture triples, start the async decode/upload, poll, then build the
+mixer parameters, prime ImGui descriptors, create the mixer widget, load video
+clips, reserve video/extra/pattern material slots, build the material table,
+apply pattern environment overrides, upload through \code{MaterialManager},
+and wire the widget callbacks. \code{recreateTextureArrays} repeats the same
+dance on a resolution change with a device idle. \code{setupVegetationTextures}
+adds grass/impostor atlases and their widget.
+
+\paragraph{Mechanism.}
+A resource bootstrap with an explicit begin/poll/finish and a rebuild entry
+point:
+
+\begin{lstlisting}[caption={Material bootstrap (sketch).}]
+class SceneMaterialBootstrap {
+public:
+    void begin(VulkanApp&, Settings&, TextureArrayManager&, MaterialManager&);
+    bool poll();                       // async decode/upload
+    void finish(VulkanApp&, TextureArrayManager&, MaterialManager&);
+    void recreateArrays(VulkanApp&, uint32_t size);   // device idle inside
+    const std::vector<MaterialProperties>& materials() const;
+    size_t patternMaterialBase() const;
+    int videoMaterialIndex() const;
+    int sdfGivenMaterialIndex() const;
+};
+\end{lstlisting}
+
+The UI widgets are created by the bootstrap but not implemented by it: it
+takes a small \code{SceneMaterialUiHooks} aggregate (create mixer panel,
+create video panel, register with \code{WidgetManager}) supplied by
+\code{MyApp}. This keeps \file{vulkan/resources/} free of ImGui.
+
+\paragraph{What stays.}
+The texture list and material table are data in \file{scenes/}; the widget
+composition is app policy. The bootstrap only sequences resources and data.
+
+\paragraph{Verification.}
+Resolution changes rebuild five arrays and a mixer; run with validation and
+the material-mix test (\code{scripts/test_material_mix.sh}) after the move.
+
+\subsection[M11 --- Agent transport and command router]{M11 --- Agent transport and command router (server/ + app/)}
+
+\begin{ataglance}[M11 --- Agent transport and command router]
+\textbf{Current:} lines 9809--10920 (about 1{,}112 lines): JSON helpers
+(\code{agentVec3}, \code{agentRead*}, \code{agentOkResult},
+\code{agentLayerJson}, \code{agentBrushJson}, \code{agentApplyBrushFields}),
+the render-thread queue (\code{enqueueAgentCommand}, \code{drainAgentTasks},
+\code{processAgentBrushTasks}), the text/render entry points
+(\code{agentText}, \code{parseAgentRenderRequest}, \code{agentRender},
+\code{captureAgentFrame}), camera helpers, and \code{executeAgentCommand}
+(540 lines, 36 command names).\\
+\textbf{Target:} \file{server/AgentCommandQueue.hpp/.cpp},
+\file{server/AgentRouter.hpp/.cpp}; scene-bound handlers in
+\file{app/AgentCommands.hpp/.cpp}. Existing \file{server/AgentApi} keeps the
+JSON/envelope/base64 helpers.\\
+\textbf{Removes:} $\approx$850 lines. \quad \textbf{Phase:} 1. \quad
+\textbf{Risk:} medium (concurrency, API compatibility).
+\end{ataglance}
+
+\paragraph{Evidence.}
+The agent subsystem is complete and self-contained: a transport thread parses
+a JSON object, a render-thread queue marshals scene mutations with a timeout
+and a response future, a deferred brush path waits until after submit, and a
+long if-chain dispatches command names. It is also the largest single
+extraction opportunity in the file.
+
+\paragraph{Mechanism.}
+Separate the three mechanisms that are currently interleaved:
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=3pt]
+  \item \term{Command queue} --- transport-to-render-thread marshalling with
+        timeout, response future, exception-to-error conversion, and a
+        deferred-task path (\code{server/AgentCommandQueue}).
+  \item \term{Router} --- name-to-handler registry, envelope construction,
+        capability/help listing, unknown-command handling
+        (\code{server/AgentRouter}).
+  \item \term{Scene commands} --- the handlers that read or mutate the scene,
+        registered by the application (\code{app/AgentCommands}).
+\end{enumerate}
+
+\begin{lstlisting}[caption={Router and queue (sketch).}]
+class AgentRouter {
+public:
+    using Handler = std::function<agentjson::Value(const agentjson::Value&)>;
+    void add(std::string name, std::string help, Handler handler);
+    std::string dispatch(std::string_view payload);   // envelope included
+    agentjson::Value capabilities() const;
+};
+
+class AgentCommandQueue {
+public:
+    bool submit(std::string payload, std::string& response, int timeoutMs);
+    void drain();                     // render thread only
+    void drainDeferred();             // postSubmit only
+private:
+    std::mutex mutex_;
+    std::deque<Task> tasks_;
+    std::deque<BrushTask> deferred_;
+};
+\end{lstlisting}
+
+The queue does not know what a scene is. The router does not know how to render.
+\code{app/AgentCommands} registers ``scene.switch'', ``layer.add'',
+``brush.apply'' and the rest by capturing the application's controllers; the
+help/capabilities list is generated from the registry instead of being a second
+hand-maintained switch.
+
+\paragraph{Compatibility.}
+The wire format must not change. The existing \code{scripts/agent_client.py}
+and \code{docs/agent-api.md} are the contract; run a command smoke test before
+and after. The render capture path (\code{/render}) stays in the app, because
+it needs the frame loop; its request/response types already live in
+\file{server/}.
+
+\paragraph{Why Phase 1.}
+The queue and router have no GPU lifetime risk, the wire format is testable
+without a window (the router can be unit-tested with a fake handler), and
+moving it removes more lines than any other Phase-1 step.
+
+\subsection[M12 --- Benchmark and telemetry harness]{M12 --- Benchmark and telemetry harness (app/)}
+
+\begin{ataglance}[M12 --- Benchmark and telemetry harness]
+\textbf{Current:} the \code{bench*} members (about 40 lines), \code{percentile}
+(11), the ready-frame accumulation and report block in \code{preRenderPass}
+(about 90), the exit-after logic in \code{update}, and the report in
+\code{clean}.\\
+\textbf{Target:} \file{app/BenchmarkReport.hpp/.cpp} (sample window,
+mean/median/p95, named counters, report sink);
+\code{GpuProfiler} remains the timestamp source.\\
+\textbf{Removes:} $\approx$150 lines. \quad \textbf{Phase:} 1. \quad
+\textbf{Risk:} low.
+\end{ataglance}
+
+\paragraph{Evidence.}
+The benchmark is a generic measurement harness wrapped around application
+passes: a readiness gate, a fixed sample reserve, per-key sums, per-frame
+samples for median/p95, a reset at a tab boundary, and a shutdown line whose
+keys existing scripts parse. The logic is duplicated in the update and record
+paths, and the key list is maintained by hand in three places (sums, samples,
+print).
+
+\paragraph{Mechanism.}
+\begin{lstlisting}[caption={Benchmark report (sketch).}]
+class BenchmarkReport {
+public:
+    void reserve(size_t samples);
+    void beginWindow();                       // reset at a scene boundary
+    void addSample(std::string_view key, double milliseconds);
+    void addMean(std::string_view key, double milliseconds);
+    bool active() const;
+    void print(std::ostream&) const;          // keeps the existing key names
+};
+\end{lstlisting}
+
+The report owns the statistics and the key table. The app only calls
+\code{addSample}/\code{addMean} at the points where the profiler and CPU
+timers are read. \code{percentile} moves with it and gets a unit test.
+
+\paragraph{What stays.}
+The definition of ``ready'' and the decision to exit after N frames; those
+are scene/benchmark policy.
+
+\subsection[M13 --- Deterministic scenario policy]{M13 --- Deterministic scenario policy (scenes/testing/)}
+
+\label{sec:scenario}
+
+\begin{ataglance}[M13 --- Deterministic scenario policy]
+\textbf{Current:} \code{applyPatternTestOverrides} (159),
+\code{applyBlendTestOverrides} (101), \code{applyMusicSceneAudio} (17),
+\code{configureSecondaryPatternMaterials} (5), \code{selectTestShape} (28),
+lines 9301--9585 (about 285 lines).\\
+\textbf{Target:} \file{scenes/testing/PatternOverrides.hpp/.cpp},
+\file{scenes/testing/BlendOverrides.hpp/.cpp},
+\file{scenes/testing/MusicOverrides.hpp/.cpp}; or fold each into its loader.\\
+\textbf{Removes:} $\approx$300 lines. \quad \textbf{Phase:} 2. \quad
+\textbf{Risk:} low--medium.
+\end{ataglance}
+
+\paragraph{Why this is policy, not infrastructure.}
+The five functions encode what a deterministic test scene should look like:
+which pattern axis, blend ramp, displacement scale, music modulation or test
+shape is active. Generalising that into a framework would be exactly the
+over-extraction warned about in Section~3. The right move is the opposite:
+push the policy \emph{down} into the loaders that already own the scene type,
+so the application stops knowing pattern material fields and blend ramps.
+
+\paragraph{Mechanism.}
+Each loader reads its own overrides through the typed environment layer and
+configures its own document:
+
+\begin{lstlisting}[caption={A loader owns its scenario policy.}]
+// PatternTestLoader::configure(LoadContext& ctx)
+pattern::applyOverrides(ctx.materials, ctx.patternMaterialBase,
+                        env::readerFor("VULKAN_PATTERN_"));
+\end{lstlisting}
+
+\code{MyApp} keeps only the dispatch: if the active type is a test type, call
+its loader/hook. The environment names remain stable because scripts and
+\file{docs/secondary\_sdf\_blending.md} reference them.
+
+\paragraph{Why it still matters.}
+Moving this out removes application knowledge of test-only fields, shrinks the
+composition root, and puts the scenario definition next to the scene that uses
+it. It is a policy extraction with a real payoff even though it scores low on
+the ``generic'' rubric.
+
+\subsection[M14 --- Frame-recording coordinator]{M14 --- Frame-recording coordinator (vulkan/renderer/frame/)}
+
+\begin{ataglance}[M14 --- Frame-recording coordinator]
+\textbf{Current:} \code{preRenderPass} (1{,}431), \code{update} (348),
+\code{draw} (180), \code{postSubmit} (171), the pass/timeline members and the
+async task futures.\\
+\textbf{Target:} incremental extraction into
+\file{vulkan/renderer/frame/}: \code{FrameInputs}, \code{PassTimeline},
+\code{FrameRecording}; per-subsystem record functions stay in their
+\file{vulkan/renderer/<subsystem>/} folders.\\
+\textbf{Removes:} up to $\approx$1{,}400 lines, but only after Phases 1--3.
+\quad \textbf{Phase:} 4. \quad \textbf{Risk:} high (synchronization).
+\end{ataglance}
+
+\paragraph{Evidence.}
+\code{preRenderPass} contains, in order: major rebuild checks
+(vegetation scale, texture arrays), frame-slot cull buffers, profiling reset
+and readback, ready-frame benchmark accumulation, projection/UBO build,
+weather/wind derivation, render-scale checks, per-window UBO/table refresh,
+GPU culling launch, wind compute, UBO upload, the async task launches (cull,
+vegetation, SDF, bbox, sky), solid pass recording, terrain raymarch recording,
+debug overlays, video pass, and the join of every async future. Pass ordering
+is encoded in comments and in timeline semaphore waits, not in a data
+structure.
+
+\paragraph{What is genuinely generic here.}
+Not the passes themselves --- they are the engine. The generic parts are:
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item a \term{frame input snapshot} assembled once (camera, settings,
+        weather, wind, render scale, per-window views) and passed to recorders;
+  \item a \term{pass timeline} that declares each async producer, its signal
+        semaphore/index and the consumers' waits, replacing the hand-written
+        wait/join choreography;
+  \item \term{record functions} per subsystem with a narrow
+        \code{(CommandBuffer, const FrameInputs)} signature, so the
+        application no longer reaches 53 renderer accessors in one function;
+  \item a \term{rebuild gate} for device-idle changes (resolution, render
+        scale) with one place to audit.
+\end{itemize}
+
+\paragraph{Why it is last.}
+This is the code where a mistake is a validation error, a race or a device
+lost. It also has the weakest test isolation. The first three phases create the
+boundaries and the frame input type that make a safe split possible. Do not
+start with a frame graph; start by extracting the frame input snapshot and the
+independent pass recorders, then decide whether a declarative timeline earns
+its keep.
+
+\paragraph{Recommendation.}
+Treat M14 as two steps. \textbf{14a} (safe): extract \code{FrameInputs}, the
+UBO/projection builder, the benchmark block and the rebuild gates; move the
+per-pass bodies into \code{record*Pass} methods in the renderer folders.
+\textbf{14b} (optional): introduce a pass timeline if, and only if, the
+remaining orchestration is still hard to follow. A declarative graph that
+reproduces the current hand-written waits is a net loss if it hides the
+synchronization reasoning the project requires every barrier to document.
+
+%% ------------------------------------------------------------
+\subsection{Secondary candidates}
+%% ------------------------------------------------------------
+
+These are real but smaller; they should not block the main phases.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{@{}L{4.4cm}L{5.6cm}rL{1.3cm}@{}}
+\toprule
+\textbf{Behaviour} & \textbf{Target} & \textbf{Lines} & \textbf{Risk} \\
+\midrule
+CLI parsing and process bootstrap (\code{main}) & \texttt{app/CommandLine} & 70 & low \\
+Widget construction and menu/tab bar composition & \texttt{app/UiComposition} & 250 & low \\
+Input routing, camera publishing, UI capture gates & \texttt{app/InputRouter} & 150 & medium \\
+Droplet lazy bring-up glue & existing \texttt{app/}\newline\texttt{DropletController} & 30 & low \\
+Scene server start/stop policy & \texttt{app/} + \texttt{server/} & 50 & low \\
+Debug overlay follow logic & existing \texttt{scenes/}\newline\texttt{SceneDebugOverlayController} & 20 & low \\
+Blender export glue & existing \texttt{app/}\newline\texttt{BlenderExportController} & 50 & low \\
+\bottomrule
+\end{tabular}
+\caption{Secondary extractions. Most are thin glue around a controller that
+already exists; they are worth doing while touching the surrounding code, not
+as standalone projects.}
+\label{tab:secondary}
+\end{table}
+
+%% ============================================================
+\section{Target architecture}
+%% ============================================================
+
+\subsection{Dependency direction}
+
+Figure~\ref{fig:layers} shows the intended direction. A module may depend on
+the tier below it; it may not depend on \code{MyApp} or on a sibling that only
+the application composes. The dashed edge is the one deliberate CPU-only link:
+a scene document may feed vegetation selection, but vegetation must not know
+how the scene is rendered.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rounded corners=3pt, align=center,
+              minimum height=1.0cm, text width=3.5cm, fill=#1},
+  box/.default=white,
+  arr/.style={-{Latex[length=2mm]}, thick, draw=gray!65!black}
+]
+\node[box=blue!9] (app) at (0,0) {\textbf{MyApp}\\composition root\\(T3)};
+
+\node[box=blue!5] (controllers) at (-4.6,-1.9) {\texttt{app/}\\boot, workspace,\\benchmark, agent glue};
+\node[box=blue!5] (scene) at (0,-1.9) {\texttt{scenes/}\\lifecycle, raymarch,\\scene documents};
+\node[box=blue!5] (ui) at (4.6,-1.9) {\texttt{widgets/} + \texttt{server/}\\panels, agent queue};
+
+\node[box=green!7] (veg) at (-4.6,-3.9) {\texttt{vegetation/}\\sampler, rules,\\tree selection};
+\node[box=green!7] (render) at (0,-3.9) {\texttt{vulkan/renderer/}\\passes, scene view,\\frame coordinator};
+\node[box=green!7] (res) at (4.6,-3.9) {\texttt{vulkan/resources/}\\material bootstrap};
+
+\node[box=orange!9] (utils) at (0,-5.9) {\texttt{utils/} + \texttt{types/} + \texttt{math/}\\Vulkan-free data, env reader,\\edit history, raymarch types};
+
+\draw[arr] (app) -- (controllers);
+\draw[arr] (app) -- (scene);
+\draw[arr] (app) -- (ui);
+\draw[arr] (controllers) -- (veg);
+\draw[arr] (scene) -- (render);
+\draw[arr] (ui) -- (res);
+\draw[arr] (veg) -- (utils);
+\draw[arr] (render) -- (utils);
+\draw[arr] (res) -- (utils);
+\draw[arr, dashed] (scene) -- (veg);
+\end{tikzpicture}
+\caption{Target dependency direction. Solid arrows point at dependencies.
+The dashed edge (scene document feeding vegetation selection) stays CPU-only.
+\code{MyApp} remains allowed to see everything because it is the composition
+root; the new modules are not allowed to see \code{MyApp}.}
+\label{fig:layers}
+\end{figure}
+
+\subsection{The composition root after extraction}
+
+The goal is not an empty \code{MyApp}. It should still own the window-facing
+policy: which steps run at boot, which scene is active, which subsystems get
+their settings from where, and the top-level frame order. What it should stop
+owning is the \emph{implementation} of mechanisms. A plausible member list
+after Phases 1--3:
+
+\begin{lstlisting}[caption={Composition root after extraction (sketch).}]
+class MyApp final : public VulkanApp,
+                    public IEventHandler,
+                    public scene::SceneHost {
+public:
+    // lifecycle
+    bool setupStep() override;                 // forwards to boot_
+    void update(float) override;               // input + pumps + frame inputs
+    void preRenderPass(VkCommandBuffer&) override; // frame coord. (Phase 4)
+    void draw(VkCommandBuffer&) override;
+    void clean() override;
+
+private:
+    app::BootPipeline boot_;
+    app::EnvironmentOverrides env_;
+    app::BenchmarkReport bench_;
+    app::SceneWorkspace workspace_;
+    app::AgentCommands agent_;
+    scenes::RaymarchRevisionCoordinator raymarch_;
+    scenes::BrushSession brushes_;
+    vegetation::RaymarchVegetationSampler vegetationSampler_;
+    vulkan::SceneMaterialBootstrap materials_;
+    scene::SceneManager scenes_;
+    scene::SceneHostCoordinator host_;
+    std::unique_ptr<SceneRenderer> renderer_;
+    Settings settings_;
+};
+\end{lstlisting}
+
+Notice what is \emph{not} in the list: futures, dirty regions, brush event
+logs, ImGui texture arrays, per-pane renderers, agent task queues and the
+material-slot arithmetic. Those are the mechanisms that moved.
+
+\subsection{Thread and lifetime contract}
+
+Every extracted module gets a one-line thread affinity in its header and a
+destruction order in its README. The table below is the contract the current
+code implies but does not state.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{@{}L{5.7cm}L{3.0cm}L{5.4cm}@{}}
+\toprule
+\textbf{Module} & \textbf{Thread} & \textbf{Lifetime / destruction} \\
+\midrule
+\code{BootPipeline} & main & constructed with the app; no workers survive
+\code{clean} \\
+\code{AsyncJobSlot} & owner + one worker & \code{wait()} before the owned
+resource is destroyed; cancel is cooperative \\
+\code{RaymarchRevisionCoordinator} & render + worker & \code{wait()} before
+scene reset/tab switch; captures the \code{Scene} by reference \\
+\code{RaymarchVegetationSampler} & worker (called from the raymarch stage) &
+stateless; result is immutable \\
+\code{TreeAssetMirror} & render & GPU resources freed by the renderer before
+\code{clean} returns \\
+\code{BrushSession} / \code{EditHistory} & render & history cleared before
+layer reset; replay under the tree mutex \\
+\code{SceneWorkspace} & render/UI & views destroyed before ImGui and device
+teardown; pane teardown may wait idle \\
+\code{SceneHostCoordinator} & render & hooks must not outlive the manager;
+coordinator owns no GPU state \\
+\code{SceneMaterialBootstrap} & render & arrays destroyed by the resource
+manager; rebuild may wait idle \\
+\code{AgentCommandQueue} & transport + render & queue drained/stopped before
+the scene server and scene \\
+\code{AgentRouter} & transport & handlers capture app state; unregistered
+before teardown \\
+\code{BenchmarkReport} & render & pure data; printed at shutdown \\
+\bottomrule
+\end{tabular}
+\caption{Thread and lifetime contract. The two invariants that matter most:
+no module outlives the resource it captures by reference, and every worker is
+joined before the scene/resource teardown begins.}
+\label{tab:threads}
+\end{table}
+
+\subsection{What must remain in \code{MyApp}}
+
+\begin{itemize}[leftmargin=1.4em,itemsep=3pt]
+  \item The \emph{order} of boot steps, frame passes and scene transitions.
+  \item The choice of scene type, camera framing and which subsystems start
+        for a tab.
+  \item The \code{SceneHost} hooks that need both the scene document and the
+        live GPU state.
+  \item The agent commands that mutate this application's scene, registered
+        as callbacks.
+  \item The top-level frame input assembly and the final pass order until
+        Phase~4 says otherwise.
+  \item The one-line wiring that constructs the modules above. That is the
+        composition root's irreducible content.
+\end{itemize}
+
+%% ============================================================
+\section{Migration plan}
+%% ============================================================
+
+\subsection{Phases}
+
+The ordering is driven by risk, not by line count. Each phase is independently
+shippable, buildable and verifiable, and every phase ends with documentation
+updated in the same change.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}rL{7.2cm}rll@{}}
+\toprule
+\textbf{Phase} & \textbf{Work} & \textbf{Lines} & \textbf{Risk} & \textbf{MyApp after} \\
+\midrule
+0 & Header split: \file{MyApp.hpp}, inline bodies out & 0 net & low & 10{,}920 \\
+1 & M2 env, M3 slot, M11 agent, M12 bench, S1 CLI, S2 UI composition & 1{,}600 & low & $\approx$9{,}300 \\
+2 & M4 raymarch, M5 vegetation, M6 tree sync, M7 brush, M10 materials, M13 scenarios & 2{,}600 & medium & $\approx$6{,}700 \\
+3 & M9 host lifecycle, M8 workspace, S3 input router & 1{,}250 & medium--high & $\approx$5{,}450 \\
+4a & M14 frame inputs, UBO builder, rebuild gates, pass recorders & 900 & high & $\approx$4{,}550 \\
+4b & M14 pass timeline (optional) & 500 & high & $\approx$4{,}050 \\
+\bottomrule
+\end{tabular}
+\caption{Migration phases. ``Lines'' is the expected reduction in
+\file{MyApp.cpp}; the final row is deliberately conservative. A 3{,}000--3{,}500
+line file is plausible only if the residual composition code is also
+tightened, not merely moved.}
+\label{tab:phases}
+\end{table}
+
+\subsection{Phase 0 --- Give the class a header}
+
+Before moving any behaviour, split the declaration from the definitions:
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \file{MyApp.hpp}: the class declaration, with forward declarations for
+        renderers/widgets where possible.
+  \item \file{MyApp.cpp}: out-of-line definitions for every member currently
+        inline; keep the bodies byte-identical.
+  \item Keep \code{MyApp} out of every other header. No subsystem may include
+        \file{MyApp.hpp}.
+\end{itemize}
+
+This phase does not reduce lines. It reduces the blast radius of every later
+change and makes the class testable/includable. It also exposes which inline
+members are actually small forwarding functions that should disappear.
+
+\subsection{Phase 1 --- Leaf mechanisms}
+
+Order: M2 (environment) $\rightarrow$ M3 (slot) $\rightarrow$ M12 (benchmark)
+$\rightarrow$ M11 (agent) $\rightarrow$ S1 (CLI) $\rightarrow$ S2 (UI
+composition).
+
+M2 first because every later module reads environment settings and because it
+establishes the typed-reader style. M11 last within the phase because it is the
+largest and touches the render loop; it is still safer than any domain module
+because its interface is JSON, not GPU state.
+
+\subsection{Phase 2 --- Domain mechanisms}
+
+Order: M5 (vegetation sampler) $\rightarrow$ M7 (history, then session)
+$\rightarrow$ M4 (raymarch coordinator) $\rightarrow$ M6 (tree sync)
+$\rightarrow$ M10 (materials) $\rightarrow$ M13 (scenario policy).
+
+M5 first: pure CPU, deterministic, 575 lines, no GPU lifetime. M7's history
+before the session: the replay mechanism is testable in isolation. M4 depends
+on M3 and on the history of M7's dirty marking; do it after both. M10 is last
+in the phase because resolution rebuilds are the riskiest non-frame operation.
+
+\subsection{Phase 3 --- Host and workspace}
+
+M9 before M8: the lifecycle coordinator defines when views are valid and when
+they must be pruned. M8 then owns presentation state on top of a stable tab
+lifecycle. S3 (input router) can land before or after M8; it is independent.
+
+\subsection{Phase 4 --- Frame recording}
+
+14a only: extract the frame input snapshot, the UBO/projection builder, the
+benchmark block (already in M12), the rebuild gates, and per-pass recorders.
+Keep the existing submit and wait choreography. 14b is optional and should be
+justified by a measured readability/maintenance win, not by symmetry.
+
+\subsection{Verification matrix}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}L{4.6cm}L{6.7cm}L{2.7cm}@{}}
+\toprule
+\textbf{Change} & \textbf{Verification} & \textbf{Evidence} \\
+\midrule
+Every phase & \code{make -j8 debug}; inspect \file{logs/build.log} & build clean \\
+Every phase & \code{make run-debug}; grep \file{logs/run.log} for
+validation errors & no new VUID/ERROR \\
+Boot / env / agent & headless smoke: \code{VULKAN_HIDE_UI=1},
+\code{--local}, agent \code{ping}/state & deterministic log \\
+Vegetation / trees & \code{scripts/test_grass.sh},
+\code{scripts/test_trees.sh}, \code{scripts/test_forests.sh} & same captures \\
+Brush / undo & brush headless run, undo replay, layer snapshots & same state \\
+Raymarch / materials & \code{VULKAN_RAYMARCH_VERIFY=1},
+\code{scripts/test_material_mix.sh} & hash match, same renders \\
+Scene lifecycle & tab test (\code{VULKAN_TAB_TEST=1}), window test
+(\code{VULKAN_SCENE_WINDOW_TEST=1}) & no leak/validation \\
+Frame recording & validation + sync validation, GPU-assisted when practical &
+clean logs \\
+\bottomrule
+\end{tabular}
+\caption{Verification matrix. The project already has the headless switches and
+scripts; the extraction plan relies on them instead of inventing a new test
+framework.}
+\label{tab:verification}
+\end{table}
+
+\subsection{Definition of done for each extraction}
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+  \item The new module has one public type per header and a matching
+        \code{.cpp} for non-trivial behaviour.
+  \item Its folder \file{README.md} lists the new files, role, invariants and
+        cross-links; its \file{API.md} has the exact signatures.
+  \item \file{MyApp.cpp} no longer includes the implementation headers the
+        module hides.
+  \item The old code path is deleted, not left behind behind a flag.
+  \item The verification row above passes, and the commit goes through
+        \code{MSG="..." make commit}.
+\end{enumerate}
+
+%% ============================================================
+\section{Risks and invariants}
+%% ============================================================
+
+\begin{description}[leftmargin=1.6em,itemsep=5pt]
+  \item[R1 --- Behaviour drift.] The largest risk is a silent semantic change
+        during a ``pure move''. Mitigation: one module per commit, no
+        functional edits in the same change, and A/B captures for anything
+        visual. The existing headless switches make this practical.
+
+  \item[R2 --- Threading.] Five worker patterns currently share the render
+        thread's data by convention. A module boundary without a documented
+        affinity makes the convention invisible. Mitigation: the header states
+        the thread, the queue/slot owns the future, and every \code{wait()} is
+        paired with the resource it protects.
+
+  \item[R3 --- GPU lifetime.] Pane teardown, texture-array recreation and
+        undo currently rely on careful ordering (and two documented
+        \code{deviceWaitIdle} exceptions). An extracted owner must preserve
+        reverse-order destruction and must not hide a wait behind a setter.
+        Mitigation: lifetime tables in the module README and validation runs.
+
+  \item[R4 --- Over-generalisation.] The easiest way to make a module
+        unreviewable is to parameterise it for imagined callers. Mitigation:
+        the one-caller rule; extract mechanisms that are already duplicated or
+        already named, not speculative frameworks.
+
+  \item[R5 --- Dependency inversion.] Moving code into \file{scenes/} or
+        \file{vegetation/} while keeping a pointer to \code{MyApp} would create
+        an upward edge. Mitigation: callbacks and small input structs; a module
+        must compile without \file{MyApp.hpp}.
+
+  \item[R6 --- Documentation debt.] The project requires README/API updates
+        with every code change. A 14-module plan multiplies that work.
+        Mitigation: documentation is part of each phase's definition of done,
+        and the root README only changes when the map changes.
+
+  \item[R7 --- Test gaps.] The vegetation sampler and edit history have the
+        best unit-test story; the frame coordinator has the worst. Mitigation:
+        do not move frame recording until the headless regression set is
+        stable, and add \code{tests/} coverage for pure modules as they land.
+
+  \item[R8 --- Naming and ownership drift.] A module named
+        \code{SceneWorkspace} that owns GPU views and a module named
+        \code{SceneHostCoordinator} that owns order can easily overlap.
+        Mitigation: one sentence of ownership per module, repeated in the
+        header and the README; if two sentences describe the same state, the
+        boundary is wrong.
+\end{description}
+
+\begin{principle}[Preserve the hard-won ordering]
+The comments in \code{clean}, \code{prepareTabSwitch}, \code{undoBrushLayer}
+and \code{preRenderPass} encode real failures (orphaned uploads, descriptor
+use-after-free, device lost, deadlocks). Extraction must move those comments
+with the code, not leave them behind. An extracted module without the ordering
+constraint is a regression waiting to happen.
+\end{principle}
+
+%% ============================================================
+\section{Conclusion}
+%% ============================================================
+
+\file{MyApp.cpp} is large because it contains three different kinds of code:
+the composition root (which must know every subsystem), generic mechanisms
+(which should not), and application policy (which should be small and
+explicit). The measurements in this report locate the third kind precisely:
+about 6{,}000 of the 10{,}920 lines are mechanisms or domain code with a clear
+home outside the file.
+
+The highest-value moves are not the biggest functions. They are the mechanisms
+that are already duplicated or already named: the environment reader (136
+call sites), the async slot (five copies), the agent queue/router (1{,}100
+lines with a JSON boundary), the vegetation sampler (575 lines that are
+already Vulkan-free), and the edit history (a generic snapshot/replay engine
+hiding inside brush undo). The frame recorder is the biggest block, but it is
+last because it is where the invariants are most expensive to rediscover.
+
+The target is not a small file for its own sake. It is a file where a change to
+the brush, the agent API, the vegetation sampler or the boot sequence has one
+obvious place to go, where a new subsystem cannot silently depend on the whole
+application, and where the ordering constraints that keep the GPU healthy are
+written down at the boundary instead of deep inside a translation unit.
+
+%% ============================================================
+\appendix
+\section{Function inventory by block}
+%% ============================================================
+
+\begin{longtable}{@{}L{4.0cm}L{9.2cm}r@{}}
+\caption{Function inventory by block (approximate function-body lines).}
+\label{tab:inventory}\\
+\toprule
+\textbf{Block} & \textbf{Representative functions} & \textbf{Lines} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Block} & \textbf{Representative functions} & \textbf{Lines} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+Boot & \code{setupStep}, \code{setupStepName}, \code{advanceBoot},
+\code{applySetupEnvOverrides}, \code{applyAtmosphere/Cloud/Sun/SkyEnvOverrides},
+\code{drawBootPanel} & $\approx$1{,}100 \\
+Material bootstrap & \code{setupTexturesBegin/Poll/Finish},
+\code{recreateTextureArrays}, \code{setupVegetationTextures},
+\code{finishRendererInit} & $\approx$620 \\
+Composition & \code{createSceneInfrastructure}, \code{createWorldAndBrushes},
+\code{createUiWidgets}, \code{registerUiWidgets}, \code{setupInputAndCamera} &
+$\approx$315 \\
+Update & \code{update}, input gating, streaming pump, weather/wind derivation &
+348 \\
+Frame recording & \code{preRenderPass}, \code{draw}, \code{beginAsyncTask} &
+$\approx$1{,}620 \\
+UI & \code{renderImGui}, \code{renderSceneWindowsUi} & 627 \\
+Shutdown & \code{clean}, \code{stopBackgroundThreads},
+\code{onSwapchainResized}, \code{preImGuiShutdown} & $\approx$180 \\
+Main & \code{main} & 70 \\
+Raymarch & \code{refreshRaymarchTable}, dirty markers, build/sample polls &
+$\approx$400 \\
+Vegetation & \code{buildVegetationSamples},
+\code{generateVegetationFromRaymarchTable} & $\approx$575 \\
+Tree sync & \code{refreshTreeImpostorAssets}, \code{updateTreeRealLayer},
+\code{refreshTreeFoliageAssets} & $\approx$305 \\
+Brush & \code{updateBrushPreview}, \code{syncBrushMaterialDisplacement},
+\code{applyBrushEventToLayer}, \code{undoBrushLayer}, \code{applyBrushToScene},
+free SDF helpers & $\approx$750 \\
+Layers/content & \code{action}, \code{resetSceneState},
+\code{ensureLayerHandlers}, \code{installGlobalLayersForTab},
+\code{prepareContentLoad}, \code{prepareTabSwitch}, \code{finishTabSwitch},
+\code{contentLoadFinished} & $\approx$880 \\
+Scene windows & view registry, open/minimize/tile/prune, layout, per-view
+renderers, pane UI & $\approx$480 \\
+Overrides & \code{applyPatternTestOverrides}, \code{applyBlendTestOverrides},
+\code{applyMusicSceneAudio} & $\approx$285 \\
+Agent API & JSON helpers, queue/drain, \code{agentText},
+\code{executeAgentCommand}, render capture & $\approx$1{,}110 \\
+Post-submit & \code{postSubmit}: scene pump, droplets, server, diagnostics &
+171 \\
+\end{longtable}
+
+\section{Environment variable families}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}L{5.6cm}rL{7.4cm}@{}}
+\toprule
+\textbf{Family} & \textbf{Vars} & \textbf{Examples} \\
+\midrule
+\code{VULKAN_PATTERN_*} & 20 & axis, blend, scale, repeat, radius,
+intensity, variations, targets \\
+\code{VULKAN_NO_*} & 9 & no solid, no vegetation, no foliage, no droplets,
+no shadows, no reflections \\
+Weather (fog/moon/cloud/sky/atmosphere/scatter/sun/Mie) & $\approx$29 &
+fog density/falloff/colour, moon brightness, cloud coverage, sky map \\
+\code{VULKAN_DISPLACEMENT_*} & 4 & displacement, AO \\
+\code{VULKAN_BLEND_*} & 3 & blend test, ramp \\
+\code{VULKAN_SCENE_*} & 4 & window, window test, action, scene \\
+\code{VULKAN_TEST_*} & 3 & test scene, test shape, clean \\
+\code{VULKAN_BRUSH_*} & 3 & scale, translate, preview \\
+\code{VULKAN_DROPLET*} & 4 & enable, count, radius, dt \\
+\code{VULKAN_SHADOW_*} & 3 & softness, max distance, steps \\
+\code{VULKAN_TREE*} & 1 & trees per family \\
+\code{VULKAN_FOREST_*} & 2 & density, seed \\
+Tree family gates & 3 & cork, eucalyptus, pine \\
+Other single switches & $\approx$29 & camera, sun, serve, remote, scene,
+benchmark, debug, grass, music, open world, Lisbon, video \\
+\bottomrule
+\end{tabular}
+\caption{The 117 distinct variables group naturally by subsystem. That grouping
+is the proposed owner split for the typed environment layer (M2).}
+\label{tab:env}
+\end{table}
+
+\section{Proposed file map}
+
+\begin{lstlisting}[language={},caption={New files, grouped by destination.}]
+app/
+  BootPipeline.hpp/.cpp        M1  state machine, timings, abort
+  BootStep.hpp                 M1  one step record
+  EnvironmentOverrides.hpp/.cpp M2 binding table + describe()
+  BenchmarkReport.hpp/.cpp     M12 sample window, mean/median/p95
+  SceneWorkspace.hpp/.cpp      M8  pane state, views, layout
+  AgentCommands.hpp/.cpp       M11 scene-bound agent handlers
+  CommandLine.hpp/.cpp         S1  argv/env bootstrap
+  UiComposition.hpp/.cpp       S2  widget construction and menu
+
+utils/
+  Env.hpp/.cpp                 M2  typed environment reads
+  AsyncJobSlot.hpp             M3  one future, generation, cancel
+  DebouncedTrigger.hpp         M3  coalescing timer
+  EditHistory.hpp              M7  snapshot + replay history
+
+scenes/
+  RaymarchRevisionCoordinator.hpp/.cpp  M4
+  SceneHostCoordinator.hpp/.cpp         M9
+  BrushSession.hpp/.cpp                 M7
+  SceneHost.hpp                         narrowed hooks
+
+vegetation/
+  RaymarchVegetationSampler.hpp/.cpp    M5
+  VegetationBucket.hpp                  M5
+  VegetationBucketData.hpp              M5
+  VegetationSamplingSettings.hpp        M5
+  TreeAssetSelection.hpp/.cpp           M6
+
+vulkan/resources/
+  SceneMaterialBootstrap.hpp/.cpp       M10
+
+vulkan/renderer/tree/
+  TreeAssetMirror.hpp/.cpp              M6
+
+vulkan/renderer/frame/
+  FrameInputs.hpp                       M14a
+  FrameRecording.hpp/.cpp               M14a
+  PassTimeline.hpp/.cpp                 M14b (optional)
+
+server/
+  AgentCommandQueue.hpp/.cpp            M11
+  AgentRouter.hpp/.cpp                  M11
+
+scenes/testing/
+  PatternOverrides.hpp/.cpp             M13
+  BlendOverrides.hpp/.cpp               M13
+  MusicOverrides.hpp/.cpp               M13
+
+widgets/
+  BootPanel.hpp/.cpp                    M1
+  SceneWorkspaceUi.hpp/.cpp             M8
+\end{lstlisting}
+
+\section{Extraction checklist}
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=3pt]
+  \item \textbf{Name the mechanism.} If the name needs the word ``MyApp'' or a
+        scene type, it is probably policy.
+  \item \textbf{Write the contract first.} Thread, lifetime, ownership, failure
+        mode, and the one call site that will use it.
+  \item \textbf{Move data with its owner.} A type used by the mechanism moves;
+        a type used by the policy stays.
+  \item \textbf{Keep the call site thin.} \code{MyApp} registers callbacks; it
+        does not re-implement the mechanism.
+  \item \textbf{Delete the old path.} No compatibility shim, no parallel
+        implementation, no flag.
+  \item \textbf{Update README/API/docs in the same commit.} New folder links
+        and the parent index too.
+  \item \textbf{Verify with an existing switch.} Build debug, run headless,
+        check validation, run the relevant script.
+  \item \textbf{Commit through the project target.}
+        \code{MSG="scope: subject" make commit}.
+\end{enumerate}
+
+\end{document}
