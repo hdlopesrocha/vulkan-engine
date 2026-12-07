@@ -78,6 +78,23 @@ std::vector<SceneTextureTriple> sceneTextureTriples() {
         { "textures/Pavement_006/COLOR.jpg", "textures/Pavement_006/NORMAL.jpg", "textures/Pavement_006/HEIGHT.jpg", "textures/Pavement_006/ROUGH.jpg", "textures/Pavement_006/OCC.jpg" },
         { "textures/Wood_floor_004/COLOR.jpg", "textures/Wood_floor_004/NORMAL.jpg", "textures/Wood_floor_004/HEIGHT.jpg", "textures/Wood_floor_004/ROUGH.jpg", "textures/Wood_floor_004/OCC.jpg" },
         { "textures/Wood_floor_002/COLOR.jpg", "textures/Wood_floor_002/NORMAL.jpg", "textures/Wood_floor_002/HEIGHT.jpg", "textures/Wood_floor_002/ROUGH.jpg", "textures/Wood_floor_002/OCC.jpg" },
+        // Ground cover imports used by the LandBrush palettes. Appended so the
+        // existing terrain, landmark and bark indices stay stable.
+        { "textures/Grass_003/COLOR.jpg", "textures/Grass_003/NORMAL.jpg", "textures/Grass_003/HEIGHT.jpg", "textures/Grass_003/ROUGH.jpg", "textures/Grass_003/OCC.jpg" },
+        { "textures/Grass_004/COLOR.jpg", "textures/Grass_004/NORMAL.jpg", "textures/Grass_004/HEIGHT.jpg", "textures/Grass_004/ROUGH.jpg", "textures/Grass_004/OCC.jpg" },
+        { "textures/Grass_005/COLOR.jpg", "textures/Grass_005/NORMAL.jpg", "textures/Grass_005/HEIGHT.jpg", "textures/Grass_005/ROUGH.jpg", "textures/Grass_005/OCC.jpg" },
+        { "textures/Dirt_006/COLOR.jpg", "textures/Dirt_006/NORMAL.jpg", "textures/Dirt_006/HEIGHT.jpg", "textures/Dirt_006/ROUGH.jpg", "textures/Dirt_006/OCC.jpg" },
+        { "textures/Forest_Floor_004/COLOR.jpg", "textures/Forest_Floor_004/NORMAL.jpg", "textures/Forest_Floor_004/HEIGHT.jpg", "textures/Forest_Floor_004/ROUGH.jpg", "textures/Forest_Floor_004/OCC.jpg" },
+        { "textures/Ground_Forest_002/COLOR.jpg", "textures/Ground_Forest_002/NORMAL.jpg", "textures/Ground_Forest_002/HEIGHT.jpg", "textures/Ground_Forest_002/ROUGH.jpg", "textures/Ground_Forest_002/OCC.jpg" },
+        { "textures/Ground_Forest_003/COLOR.jpg", "textures/Ground_Forest_003/NORMAL.jpg", "textures/Ground_Forest_003/HEIGHT.jpg", "textures/Ground_Forest_003/ROUGH.jpg", "textures/Ground_Forest_003/OCC.jpg" },
+        { "textures/Mud_001/COLOR.jpg", "textures/Mud_001/NORMAL.jpg", "textures/Mud_001/HEIGHT.jpg", "textures/Mud_001/ROUGH.jpg", "textures/Mud_001/OCC.jpg" },
+        { "textures/Ground_Wet_002/COLOR.jpg", "textures/Ground_Wet_002/NORMAL.jpg", "textures/Ground_Wet_002/HEIGHT.jpg", "textures/Ground_Wet_002/ROUGH.jpg", "textures/Ground_Wet_002/OCC.jpg" },
+        { "textures/Ground_Wet_Pebbles_001/COLOR.jpg", "textures/Ground_Wet_Pebbles_001/NORMAL.jpg", "textures/Ground_Wet_Pebbles_001/HEIGHT.jpg", "textures/Ground_Wet_Pebbles_001/ROUGH.jpg", "textures/Ground_Wet_Pebbles_001/OCC.jpg" },
+        { "textures/Ground_Wet_003/COLOR.jpg", "textures/Ground_Wet_003/NORMAL.jpg", "textures/Ground_Wet_003/HEIGHT.jpg", "textures/Ground_Wet_003/ROUGH.jpg", "textures/Ground_Wet_003/OCC.jpg" },
+        { "textures/Rock_Moss_001/COLOR.jpg", "textures/Rock_Moss_001/NORMAL.jpg", "textures/Rock_Moss_001/HEIGHT.jpg", "textures/Rock_Moss_001/ROUGH.jpg", "textures/Rock_Moss_001/OCC.jpg" },
+        { "textures/Stone_Path_001/COLOR.jpg", "textures/Stone_Path_001/NORMAL.jpg", "textures/Stone_Path_001/HEIGHT.jpg", "textures/Stone_Path_001/ROUGH.jpg", "textures/Stone_Path_001/OCC.jpg" },
+        { "textures/Stone_Path_002/COLOR.jpg", "textures/Stone_Path_002/NORMAL.jpg", "textures/Stone_Path_002/HEIGHT.jpg", "textures/Stone_Path_002/ROUGH.jpg", "textures/Stone_Path_002/OCC.jpg" },
+        { "textures/Stone_Path_003/COLOR.jpg", "textures/Stone_Path_003/NORMAL.jpg", "textures/Stone_Path_003/HEIGHT.jpg", "textures/Stone_Path_003/ROUGH.jpg", "textures/Stone_Path_003/OCC.jpg" },
     };
 }
 
@@ -94,24 +111,36 @@ std::vector<SceneMixerDesc> sceneMixerDescs() {
     mixers.reserve(kSceneMixerCount);
     // LandBrush uses generated blend layers for the slope/height transition
     // bands (grass/sand, grass/snow, rock/grass, rock/snow, rock/sand), then
-    // for the grass-band biome seams (biome i <-> biome i+1 in the
-    // LandBrush.glsl palette order: Grass_001, Ground_Grass_001,
-    // Dead_leaves_001, Ground_Dirt_007, Ground_Dirt_008), and finally for the
-    // rock-band biome seams (Rough_rock_021, Rough_rock_006, Rough_rock_018,
-    // Rough_rock_001).
+    // one seam per consecutive pair of the ground palette, then one seam per
+    // consecutive pair of the rock palette. Palette order (see
+    // LandBrush.glsl / utils/LandBrush.cpp):
+    //
+    // ground: Grass_001, Grass_003, Grass_004, Grass_005, Ground_Grass_001,
+    //         Ground_Forest_003, Ground_Forest_002, Forest_Floor_004,
+    //         Dead_leaves_001, Ground_Dirt_007, Dirt_006, Ground_Dirt_008,
+    //         Mud_001, Ground_Wet_002, Ground_Wet_003, Mud_Rocks_001,
+    //         Ground_Wet_Pebbles_001, Pebbles_005, Pebbles_006,
+    //         Stone_Path_001, Stone_Path_002, Stone_Path_003,
+    //         Canyon_Rock_001
+    // rock:   Rough_rock_021, Rough_rock_006, Rough_rock_018,
+    //         Rough_rock_001, Rock_Moss_001, Ground_Wet_Rocks_001,
+    //         Canyon_Rock_001
     const uint32_t sources[kSceneMixerCount][2] = {
         {3u, 8u}, // grassMixSand
         {3u, 9u}, // grassMixSnow
         {7u, 3u}, // rockMixGrass
         {7u, 9u}, // rockMixSnow
         {7u, 8u}, // rockMixSand
-        {3u, 22u}, // biomeMixGrassGroundGrass
-        {22u, 2u}, // biomeMixGroundGrassLeaves
-        {2u, 1u},  // biomeMixLeavesDirt
-        {1u, 21u}, // biomeMixDirtBareDirt
-        {7u, 17u}, // rockBiomeMixRoughRock021_006
-        {17u, 24u}, // rockBiomeMixRoughRock006_018
-        {24u, 25u}, // rockBiomeMixRoughRock018_001
+        // Ground seams.
+        {3u, 63u}, {63u, 64u}, {64u, 65u}, {65u, 22u},
+        {22u, 69u}, {69u, 68u}, {68u, 67u}, {67u, 2u},
+        {2u, 1u}, {1u, 66u}, {66u, 21u}, {21u, 70u},
+        {70u, 71u}, {71u, 73u}, {73u, 48u}, {48u, 72u},
+        {72u, 49u}, {49u, 50u}, {50u, 75u}, {75u, 76u},
+        {76u, 77u}, {77u, 15u},
+        // Rock seams.
+        {7u, 17u}, {17u, 24u}, {24u, 25u}, {25u, 74u},
+        {74u, 47u}, {47u, 15u},
     };
     for (uint32_t i = 0; i < kSceneMixerCount; ++i) {
         SceneMixerDesc d;
@@ -127,11 +156,19 @@ std::array<uint64_t, 2> sceneGrassBrushMask() {
     // The table is fixed at bring-up; cache the mask so per-chunk/per-frame
     // callers do not rebuild the vectors.
     static const std::array<uint64_t, 2> mask = [] {
-        // Grass-band biome palette in LandBrush.glsl order. Keep in sync with
-        // the LAND_BIOME_* constants there.
+        // Grass-bearing palette in LandBrush.glsl order. Keep in sync with the
+        // LAND_GROUND_* constants there: the grass, ground-grass, forest-floor
+        // and forest-ground bands grow blades; bare dirt, mud, wet ground,
+        // pebbles, stone paths and rock do not.
         static constexpr uint32_t kBiomeMaterials[] = {
             3u,  // Grass_001
+            63u, // Grass_003
+            64u, // Grass_004
+            65u, // Grass_005
             22u, // Ground_Grass_001
+            69u, // Ground_Forest_003
+            68u, // Ground_Forest_002
+            67u, // Forest_Floor_004
             2u,  // Dead_leaves_001
             1u,  // Ground_Dirt_007
             21u, // Ground_Dirt_008

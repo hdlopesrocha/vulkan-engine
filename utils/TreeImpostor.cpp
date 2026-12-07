@@ -16,6 +16,7 @@
 
 #include "LandBrush.hpp"
 #include "GrassPlacement.hpp"
+#include "ForestMask.hpp"
 #include "TreeBiomeCatalog.hpp"
 #include "TreeBiomeFamily.hpp"
 #include "TreeBiomePlacementProfile.hpp"
@@ -809,6 +810,14 @@ struct ForestCell {
     int iz = 0;
     glm::vec2 xz{0.0f};
     float score = 0.0f;
+    // Local OSM woodland coverage in [0,1] (mapped scenes only); the grove
+    // weight and the per-tree pick use it to follow the real forest density.
+    float density = 0.0f;
+    // LandBrush tree-cover potential of this cell's material: 1 on leaf
+    // litter, 0.55 on grass/dirt/mud/pebbles, 0.2 on sand, 0 on rock. The
+    // grove weight, quota and spacing follow it, so leaf biomes are dense and
+    // the other soft biomes sparse.
+    float landDensity = 0.0f;
     int material = -1;
 };
 
@@ -841,7 +850,8 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
                               const BoundingSphere& mapVolume,
                               treebiome::Family family,
                               size_t maxTrees,
-                              std::vector<glm::vec2>& occupiedCenters) {
+                              std::vector<glm::vec2>& occupiedCenters,
+                              const ForestMask* forestMask) {
     FamilyForest layout;
     layout.family = family;
     if (maxTrees == 0) return layout;
@@ -852,12 +862,52 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
     constexpr float kForestCoreRadius = 220.0f;
     constexpr size_t kMaxPatches = 10;
     constexpr size_t kMinPatchCells = 3;
-    constexpr size_t kMaxTreesPerPatch = 24;
+    // Dense mapped groves may grow past the biome default: the OSM cover
+    // decides where the forest is thick, so a large laurisilva block gets the
+    // 48-tree quota instead of the flat 24 every grove used to share.
+    constexpr size_t kMaxTreesPerPatch = 48;
     constexpr float kMinTreeSpacing = 26.0f;
+    // Leaf-litter groves use a tighter spacing, so the dense biome reads as a
+    // closed stand instead of the same count with wider gaps.
+    constexpr float kDenseTreeSpacing = 16.0f;
     constexpr float kFamilySeparation = 460.0f;
+    // Woodland-density kernel: coverage is the fraction of mask cells inside a
+    // +/- `kDensityRadius` square, so a 600 m window separates a solid forest
+    // block from a thin gallery strip. `kDensityBias` scales how strongly the
+    // coarse potential follows that density (a cell at 100% cover gains +0.8,
+    // one at 0% loses -0.8 around the 0.5 midpoint).
+    constexpr float kDensityRadius = 600.0f;
+    constexpr float kDensityBias = 1.6f;
+    constexpr float kDensityPickRadius = 220.0f;
 
+    // OpenStreetMap woodland is the placement source when a mask is present:
+    // the polygon decides where a grove may grow, the slope/land gate only
+    // rejects water and cliffs, and the procedural potential is reduced to
+    // carving clearings inside it. Without a mask the historical grass-biome
+    // gates are used unchanged.
     const treebiome::PlacementProfile profile =
         treebiome::placementProfile(family);
+    const bool mappedForest = forestMask != nullptr && !forestMask->empty();
+    const float minNormalY = mappedForest ? 0.90f : 0.985f;
+    const float patchThreshold = mappedForest ? -0.25f : kPatchThreshold;
+    const auto rejected = [&](float x, float z, float y,
+                              const glm::vec3& normal, int material) {
+        if (mappedForest && !forestMask->contains(x, z)) return true;
+        // Sea and seabed classify as soft sand, which is a valid material
+        // index; a coastal forest polygon must not plant trees in water. The
+        // unmasked path keeps the slope gate and lets landbrush::treeDensity
+        // decide which biomes grow trees (rocks 0, leaves 1).
+        return normal.y < minNormalY || material < 0 || y <= 0.5f;
+    };
+    // Potential bonus of the land biome: leaf litter pulls groves together,
+    // rock/volcanic ground stays empty. The masked scenes already follow the
+    // OSM cover, so the land bias is gentler there.
+    const float landDensityBias = mappedForest ? 0.6f : 1.1f;
+    const auto potential = [&](float x, float z, int material) {
+        const float noise = forestNoise(glm::vec2(x, z), profile.noiseOffset);
+        return mappedForest ? noise
+                            : noise + treebiome::materialBias(profile, material);
+    };
 
     const float innerRadius = std::max(0.0f, mapVolume.radius - kMargin);
     const glm::vec2 mapCenterXZ(mapVolume.center.x, mapVolume.center.z);
@@ -870,7 +920,6 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
     const int nx = std::max(1, static_cast<int>((innerMaxX - innerMinX) / kCellSize));
     const int nz = std::max(1, static_cast<int>((innerMaxZ - innerMinZ) / kCellSize));
     const size_t gridSize = static_cast<size_t>(nx) * static_cast<size_t>(nz);
-    const auto grassMask = sceneGrassBrushMask();
 
     std::vector<ForestCell> cells;
     cells.reserve(gridSize / 4);
@@ -884,24 +933,33 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             const float z = innerMinZ + (static_cast<float>(iz) + 0.5f) * kCellSize;
             const glm::vec2 offset(x - mapCenterXZ.x, z - mapCenterXZ.y);
             if (glm::dot(offset, offset) > innerRadius * innerRadius) continue;
+            // Rust-free early reject: the mapped mask is a constant-time grid
+            // lookup, so it runs before the five raster taps of sampleColumn.
+            if (mappedForest && !forestMask->contains(x, z)) continue;
             const HeightFieldColumn column = heightMap.sampleColumn(x, z);
-            // Reject steep slopes and rock/snow bands; materialIndex already
-            // resolves the grass-band height range for us.
-            if (column.normal.y < 0.985f) continue;
+            // Reject steep slopes and rock faces; materialIndex already resolves
+            // the ground palette for us.
+            if (column.normal.y < minNormalY) continue;
 
             const glm::vec3 position(x, column.height, z);
             if (!mapVolume.contains(position)) continue;
             const int material = landbrush::materialIndex(position, column.normal);
-            if (!grass::isGrassMaterial(grassMask, material)) continue;
-            if (!treebiome::allowsMaterial(profile, material)) continue;
+            if (rejected(x, z, column.height, column.normal, material)) continue;
+            const float landDensity = landbrush::treeDensity(material);
+            if (!mappedForest && landDensity <= 0.0f) continue;
 
-            const float score =
-                forestNoise(glm::vec2(x, z), profile.noiseOffset) +
-                treebiome::materialBias(profile, material);
-            if (score < kPatchThreshold) continue;
+            float score = potential(x, z, material);
+            score += landDensityBias * (landDensity - 0.45f);
+            float density = 0.0f;
+            if (mappedForest) {
+                density = forestMask->coverage(x, z, kDensityRadius);
+                score += kDensityBias * (density - 0.5f);
+            }
+            if (score < patchThreshold) continue;
 
             const int cellIndex = static_cast<int>(cells.size());
-            cells.push_back(ForestCell{ix, iz, glm::vec2(x, z), score, material});
+            cells.push_back(ForestCell{ix, iz, glm::vec2(x, z), score, density,
+                                       landDensity, material});
             gridToCell[static_cast<size_t>(iz) * nx + ix] = cellIndex;
         }
     }
@@ -919,6 +977,8 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
         float coreRadius = 0.0f;
         int material = -1;
         float meanScore = 0.0f;
+        float meanDensity = 0.0f;
+        float meanLandDensity = 0.0f;
         float weight = 0.0f;
     };
 
@@ -959,48 +1019,80 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             // Centroid, radius, dominant material and mean potential.
             glm::vec2 centroid(0.0f);
             float scoreSum = 0.0f;
+            float densitySum = 0.0f;
+            float landDensitySum = 0.0f;
             int materialCounts[128] = {};
             for (size_t idx : patch.cellIndices) {
                 const ForestCell& cell = cells[idx];
                 centroid += cell.xz;
                 scoreSum += cell.score;
+                densitySum += cell.density;
+                landDensitySum += cell.landDensity;
                 if (cell.material >= 0 && cell.material < 128)
                     ++materialCounts[cell.material];
             }
             const float inv = 1.0f / static_cast<float>(patch.cellIndices.size());
             patch.center = centroid * inv;
             patch.meanScore = scoreSum * inv;
+            patch.meanDensity = densitySum * inv;
+            patch.meanLandDensity = landDensitySum * inv;
             patch.material =
                 static_cast<int>(std::max_element(std::begin(materialCounts),
                                                   std::end(materialCounts)) -
                                  std::begin(materialCounts));
-            patch.radius = 0.0f;
-            for (size_t idx : patch.cellIndices) {
-                patch.radius = std::max(
-                    patch.radius, glm::distance(patch.center, cells[idx].xz));
-            }
-            patch.radius += kCellSize * 0.75f;
-
-            // Keep the stamped trees in a compact core instead of spreading
-            // them over the whole connected component: a large biome blob can
-            // be hundreds of metres across, and scattering the quota over all
-            // of it produces isolated trees, not a forest.
-            patch.coreRadius = std::min(patch.radius, kForestCoreRadius);
-            patch.coreCellIndices.reserve(patch.cellIndices.size());
-            for (size_t idx : patch.cellIndices) {
-                if (glm::distance(patch.center, cells[idx].xz) <=
-                    patch.coreRadius) {
-                    patch.coreCellIndices.push_back(idx);
+            {
+                // Anchor every grove on its densest cell instead of the
+                // component centroid: a forest component can span kilometres,
+                // so a centroid core either has no cells inside 220 m (and
+                // used to fall back to the whole block, smearing the quota) or
+                // picks a clearing. Mapped scenes use the OSM cover, unmasked
+                // scenes the leaf-litter preference of the land brush.
+                size_t seed = patch.cellIndices.front();
+                const auto seedValue = [&](size_t idx) {
+                    return mappedForest ? cells[idx].density
+                                        : cells[idx].landDensity;
+                };
+                for (size_t idx : patch.cellIndices) {
+                    if (seedValue(idx) > seedValue(seed)) seed = idx;
+                }
+                patch.center = cells[seed].xz;
+                patch.radius = 0.0f;
+                for (size_t idx : patch.cellIndices) {
+                    patch.radius = std::max(
+                        patch.radius, glm::distance(patch.center, cells[idx].xz));
+                }
+                patch.radius += kCellSize * 0.75f;
+                patch.coreRadius = std::min(patch.radius, kForestCoreRadius);
+                patch.coreCellIndices.reserve(patch.cellIndices.size());
+                for (size_t idx : patch.cellIndices) {
+                    if (glm::distance(patch.center, cells[idx].xz) <=
+                        patch.coreRadius) {
+                        patch.coreCellIndices.push_back(idx);
+                    }
+                }
+                if (patch.coreCellIndices.size() < kMinPatchCells) {
+                    std::vector<size_t> nearest = patch.cellIndices;
+                    std::partial_sort(
+                        nearest.begin(),
+                        nearest.begin() + static_cast<std::ptrdiff_t>(kMinPatchCells),
+                        nearest.end(), [&](size_t a, size_t b) {
+                            return glm::distance(patch.center, cells[a].xz) <
+                                   glm::distance(patch.center, cells[b].xz);
+                        });
+                    patch.coreCellIndices.assign(
+                        nearest.begin(),
+                        nearest.begin() + static_cast<std::ptrdiff_t>(kMinPatchCells));
                 }
             }
-            if (patch.coreCellIndices.size() < kMinPatchCells) {
-                patch.coreCellIndices = patch.cellIndices;
-                patch.coreRadius = patch.radius;
-            }
 
-            // Bigger groves with a stronger potential are selected first.
+            // Bigger, denser, stronger-potential groves are selected first.
+            // The land biome multiplies the weight too: a leaf-litter grove
+            // outranks a pebble one of the same size.
             patch.weight = static_cast<float>(patch.cellIndices.size()) *
-                           (0.5f + std::max(0.0f, patch.meanScore));
+                           (0.5f + std::max(0.0f, patch.meanScore)) *
+                           (0.4f + patch.meanLandDensity);
+            if (mappedForest)
+                patch.weight *= 0.25f + patch.meanDensity;
             candidates.push_back(std::move(patch));
         }
     }
@@ -1047,17 +1139,55 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
         selected.push_back(i);
     }
 
-    // Equal tree budget per selected grove. Selecting patches by potential
-    // already spreads them across the map; weighting the quota again would
-    // starve the smaller groves and make them read as isolated trees.
+    if (selected.empty()) return layout;
     std::vector<size_t> quotas(selected.size(), 0);
+    // The tree budget follows the grove weight in every scene: component size,
+    // potential, land-biome density and (for mapped scenes) the OSM cover. Leaf
+    // litter therefore receives many more trees than a pebble or grass grove of
+    // the same size, and a dense mapped forest keeps its density.
     {
-        const size_t base = maxTrees / selected.size();
-        size_t remainder = maxTrees % selected.size();
+        float totalWeight = 0.0f;
+        for (size_t index : selected)
+            totalWeight += std::max(candidates[index].weight, 1e-3f);
+        size_t assigned = 0;
         for (size_t i = 0; i < selected.size(); ++i) {
-            size_t quota = base + (remainder > 0 ? 1u : 0u);
-            if (remainder > 0) --remainder;
-            quotas[i] = std::min(quota, kMaxTreesPerPatch);
+            const float share =
+                std::max(candidates[selected[i]].weight, 1e-3f) / totalWeight;
+            size_t quota = static_cast<size_t>(
+                std::lround(static_cast<float>(maxTrees) * share));
+            quota = std::clamp<size_t>(quota, 1, kMaxTreesPerPatch);
+            quotas[i] = quota;
+            assigned += quota;
+        }
+        const auto densestWithRoom = [&]() -> size_t {
+            size_t best = selected.size();
+            for (size_t i = 0; i < selected.size(); ++i) {
+                if (quotas[i] >= kMaxTreesPerPatch) continue;
+                if (best == selected.size() ||
+                    candidates[selected[i]].weight > candidates[selected[best]].weight)
+                    best = i;
+            }
+            return best;
+        };
+        while (assigned < maxTrees) {
+            const size_t best = densestWithRoom();
+            if (best == selected.size()) break;
+            ++quotas[best];
+            ++assigned;
+        }
+        while (assigned > maxTrees && selected.size() <= maxTrees) {
+            // Take back from the least dense grove that still has more than one
+            // tree, so dense cover keeps its quota.
+            size_t worst = selected.size();
+            for (size_t i = 0; i < selected.size(); ++i) {
+                if (quotas[i] <= 1) continue;
+                if (worst == selected.size() ||
+                    candidates[selected[i]].weight < candidates[selected[worst]].weight)
+                    worst = i;
+            }
+            if (worst == selected.size()) break;
+            --quotas[worst];
+            --assigned;
         }
     }
 
@@ -1092,31 +1222,54 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
         const size_t maxAttempts = quotas[i] * 96u + 256u;
         for (size_t attempt = 0;
              attempt < maxAttempts && placed < quotas[i]; ++attempt) {
-            const size_t pick =
+            size_t pick =
                 static_cast<size_t>(nextRandom(rng)) % candidate.coreCellIndices.size();
+            if (mappedForest && candidate.coreCellIndices.size() > 1) {
+                // Tournament pick: sample two core cells and keep the one in
+                // the denser woodland patch, so the trees cluster in the solid
+                // cover instead of sprinkling evenly over clearings and rims.
+                const size_t other =
+                    static_cast<size_t>(nextRandom(rng)) %
+                    candidate.coreCellIndices.size();
+                if (other != pick) {
+                    const ForestCell& first =
+                        cells[candidate.coreCellIndices[pick]];
+                    const ForestCell& second =
+                        cells[candidate.coreCellIndices[other]];
+                    const float firstDensity =
+                        forestMask->coverage(first.xz, kDensityPickRadius);
+                    const float secondDensity =
+                        forestMask->coverage(second.xz, kDensityPickRadius);
+                    if (secondDensity > firstDensity) pick = other;
+                }
+            }
             const ForestCell& cell = cells[candidate.coreCellIndices[pick]];
             const float x = cell.xz.x + (random01(rng) - 0.5f) * kCellSize;
             const float z = cell.xz.y + (random01(rng) - 0.5f) * kCellSize;
 
+            // The jitter can leave the mapped area; the mask is a cheap grid
+            // lookup, so it is tested before the raster taps again.
+            if (mappedForest && !forestMask->contains(x, z)) continue;
             const HeightFieldColumn column = heightMap.sampleColumn(x, z);
-            if (column.normal.y < 0.985f) continue;
+            if (column.normal.y < minNormalY) continue;
             const glm::vec3 position(x, column.height, z);
             if (!mapVolume.contains(position)) continue;
             const int material = landbrush::materialIndex(position, column.normal);
-            if (!grass::isGrassMaterial(grassMask, material)) continue;
-            if (!treebiome::allowsMaterial(profile, material)) continue;
+            if (rejected(x, z, column.height, column.normal, material)) continue;
+            const float landDensity = landbrush::treeDensity(material);
+            if (!mappedForest && landDensity <= 0.0f) continue;
             // Stay inside the grove envelope; the softened threshold keeps a
             // natural ragged edge instead of a hard noise contour.
-            if (forestNoise(glm::vec2(x, z), profile.noiseOffset) +
-                    treebiome::materialBias(profile, material) <
-                kPatchThreshold * 0.65f) {
-                continue;
-            }
+            if (potential(x, z, material) < patchThreshold * 0.65f) continue;
 
+            // Leaf litter packs trees much closer than grass/dirt/pebbles: the
+            // biome texture decides the stand density, not only the count.
+            const float minSpacing =
+                landDensity >= 0.75f ? kDenseTreeSpacing : kMinTreeSpacing;
             bool tooClose = false;
             for (const glm::vec3& other : accepted) {
                 const glm::vec2 delta(other.x - x, other.z - z);
-                if (glm::dot(delta, delta) < kMinTreeSpacing * kMinTreeSpacing) {
+                if (glm::dot(delta, delta) < minSpacing * minSpacing) {
                     tooClose = true;
                     break;
                 }
@@ -1155,14 +1308,15 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
 
 ForestLayout findBiomeForests(const HeightMap& heightMap,
                               const BoundingSphere& mapVolume,
-                              size_t treesPerFamily) {
+                              size_t treesPerFamily,
+                              const ForestMask* forestMask) {
     ForestLayout layout{};
     std::vector<glm::vec2> occupiedCenters;
     occupiedCenters.reserve(treebiome::kFamilyCount * 4);
     for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
         layout[family] = findFamilyForest(
             heightMap, mapVolume, static_cast<treebiome::Family>(family),
-            treesPerFamily, occupiedCenters);
+            treesPerFamily, occupiedCenters, forestMask);
     }
     return layout;
 }

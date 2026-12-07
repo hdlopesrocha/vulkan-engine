@@ -18,10 +18,10 @@
 //
 // Index conventions match the texture array layers exactly:
 //   [0, triples.size())       source triples, one image set per entry
-//   [triples.size(), +12)     generated mixer layers (Perlin blends)
+//   [triples.size(), +33)     generated mixer layers (Perlin blends)
 //   next two                  editable paint placeholder + spare
 
-constexpr uint32_t kSceneMixerCount = 12;
+constexpr uint32_t kSceneMixerCount = 33;
 constexpr uint32_t kScenePaintMargin = 2;  // editable placeholder + spare
 
 // Extra material slots the app appends after the editable paint layer: four
@@ -37,6 +37,11 @@ inline constexpr int kSceneLayerBark006 = 29;      // textures/Bark_006
 inline constexpr int kSceneLayerBark006Grey = 30;  // textures/Bark_006_Grey
 inline constexpr int kSceneLayerBarkPine003 = 31;  // textures/Bark_Pine_003
 
+// Ground-cover packs painted by the OSM terrain brushes (stable because new
+// packs append).
+inline constexpr int kSceneLayerForestFloor004 = 67;    // textures/Forest_Floor_004
+inline constexpr int kSceneLayerGroundForest003 = 69;   // textures/Ground_Forest_003
+
 // Source packs used by the Lisbon landmarks (stable because new packs append).
 inline constexpr int kSceneLayerMetalPattern008 = 5;     // textures/Metal_Pattern_008
 inline constexpr int kSceneLayerConcreteBlocks013 = 12;  // textures/Concrete_Blocks_013
@@ -44,10 +49,10 @@ inline constexpr int kSceneLayerAsphalt001 = 13;         // textures/Asphalt_001
 inline constexpr int kSceneLayerStoneFloor002 = 14;      // textures/Stone_Floor_002
 inline constexpr int kSceneLayerCrystalMetal001 = 18;    // textures/Crystal_Metal_001
 
-// The 63 hard-coded texture triples, in layer order (index = vector position).
+// The 78 hard-coded texture triples, in layer order (index = vector position).
 std::vector<SceneTextureTriple> sceneTextureTriples();
 
-// The twelve generated blend layers; targets continue after the source
+// The thirty-three generated blend layers; targets continue after the source
 // triples.
 std::vector<SceneMixerDesc> sceneMixerDescs();
 

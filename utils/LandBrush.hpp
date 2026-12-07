@@ -18,12 +18,21 @@ constexpr int kNormalBrushIndex = 254;
 constexpr int kUnderground = -1;
 constexpr int kRock = 7;
 constexpr int kSand = 8;
-constexpr int kSnow = 9;
 constexpr int kSoftSand = 10;
 
 // Material index for a LAND_BRUSH_INDEX vertex, from its world position and
-// (unnormalized) surface normal.
+// (unnormalized) surface normal. There is no snow band: flat ground uses the
+// biome palette at every height above sand, and visible snow comes from the
+// dynamic weather layer instead.
 int materialIndex(const glm::vec3& pos, const glm::vec3& normal);
+
+// Normalized tree-cover potential of a classified terrain material:
+// 1.0 on the leaf-litter biome (dense forest), 0.55 on grass, dirt, mud and
+// pebbles, 0.2 on sand, 0.0 on every rock layer and man-made material.
+// Biome seam mixers return the average of their two sources. The forest
+// placement uses it to make leaf biomes dense and every other soft biome
+// sparse, while rocks grow no trees at all.
+float treeDensity(int material);
 
 // Resolve a stored node brush into the value the GPU writes into the vertex:
 //   - LAND_BRUSH_INDEX  -> classified terrain material (underground -> rock)

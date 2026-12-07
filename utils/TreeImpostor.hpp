@@ -14,6 +14,7 @@
 
 class HeightMap;
 class BoundingSphere;
+class ForestMask;
 
 namespace tree {
 class TreeHandler;
@@ -41,9 +42,15 @@ namespace treeimpostor {
 // `mapVolume` is the map's finite clip volume: placement is restricted to its
 // XZ footprint and both the sampled cell and the final trunk position must be
 // inside the sphere, so no tree is planted on terrain the map clip removed.
+//
+// `forestMask` may be null. When set, groves grow only inside the mask, the
+// grass-biome material gate is replaced by a land/slope gate (real woodland
+// covers steep and high ground the biome bands do not) and the procedural
+// potential only shapes clearings inside the mapped areas.
 ForestLayout findBiomeForests(const HeightMap& heightMap,
                               const BoundingSphere& mapVolume,
-                              size_t treesPerFamily);
+                              size_t treesPerFamily,
+                              const ForestMask* forestMask = nullptr);
 
 // Rasterizes the generated tree into a view atlas. The atlas is independent
 // of the world placements, so one baked model can be shared by Main, Lisbon
