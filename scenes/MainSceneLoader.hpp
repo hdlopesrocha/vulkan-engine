@@ -275,7 +275,7 @@ public:
         logLoadPhase("water");
 
 
-        glm::vec3 fireSpotPosition(0.0f, 1200.0f, 0.0f);
+        glm::vec3 fireSpotPosition(0.0f, 128.0f, 0.0f);
         float fireSpotHeight = 64.0f;
         float fireSpotRadius = 128.0f;
 
@@ -289,7 +289,7 @@ public:
 
 
         {
-            std::cout << "\topaqueLayer.add(road)"<< std::endl;
+            std::cout << "\topaqueLayer.add(fireSpot)"<< std::endl;
             std::vector<RoadSpline::ControlPoint> ctrlPts;
             glm::vec3 up(0.0f, 1.0f, 0.0f);
             int numPts = 32;
@@ -302,7 +302,7 @@ public:
                 ctrlPts.emplace_back(fireSpotPosition + glm::vec3(x, y, z), up);
             }
 
-            RoadSpline roadSpline(ctrlPts);
+            RoadSpline fireSpotSpline(ctrlPts);
             int numSegs = 24;
             float overlap = 0.05f;
             float halfDiag = glm::length(glm::vec2(fireSpotRadius, fireSpotRadius)) * 0.5f;
@@ -313,8 +313,8 @@ public:
                 float tMax = std::min(1.0f, t1 + overlap / (float)numSegs);
                 bool startCap = false;
                 bool endCap   = false;
-                BoundingSphere segSphere = roadSpline.boundingSphereInRange(tMin, tMax, halfDiag);
-                RoadDistanceFunction roadFunc(&roadSpline, 32.0f, 96.0f,
+                BoundingSphere segSphere = fireSpotSpline.boundingSphereInRange(tMin, tMax, halfDiag);
+                RoadDistanceFunction roadFunc(&fireSpotSpline, 32.0f, 96.0f,
                                               tMin, tMax, startCap, endCap,
                                               segSphere.center, segSphere.radius, Transformation(), tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), roadFunc,
@@ -323,60 +323,22 @@ public:
             }
         }
         logLoadPhase("fire+road");
-        glm::vec3 ringPosition(0.0f, 1000.0f, 0.0f);
-        glm::vec3 ringSize(256.0f, 32.0f, 256.0f);
+
         float ringTileSize = tileSize * 0.125f;
 
         if (hasTransparent) {
-            int numSegs = 12;
-            float angleStep = 2.0f * glm::pi<float>() / numSegs;
-            float overlap = 0.05f;
-            float unitInner = 0.5f;
-            float unitOuter = 1.00f;
-            float unitHalfThick = 0.125f;
-
-            Transformation tsModel = Transformation(ringSize,
-                ringPosition, 0, 0, 0);
-            for (int i = 0; i < numSegs; ++i) {
-                std::cout << "\ttransparentLayer.add(triangleStrip " << i << ")" << std::endl;
-                float a0 = i * angleStep;
-                float a1 = (i + 1) * angleStep;
-
-                glm::vec3 v0(unitInner * glm::cos(a0), 0.0f, unitInner * glm::sin(a0));
-                glm::vec3 v1(unitOuter * glm::cos(a0), 0.0f, unitOuter * glm::sin(a0));
-                glm::vec3 v2(unitInner * glm::cos(a1), 0.0f, unitInner * glm::sin(a1));
-                glm::vec3 v3(unitOuter * glm::cos(a1), 0.0f, unitOuter * glm::sin(a1));
-
-                float aMin = a0 - overlap * angleStep;
-                float aMax = a1 + overlap * angleStep;
-                float hh = unitHalfThick * ringSize.y;
-                float y = ringPosition.y;
-                BoundingBox aabb;
-                aabb.setMin(glm::vec3(std::numeric_limits<float>::max()));
-                aabb.setMax(glm::vec3(std::numeric_limits<float>::lowest()));
-                int samples = 4;
-                for (int j = 0; j <= samples; ++j) {
-                    float a = aMin + (aMax - aMin) * ((float)j / (float)samples);
-                    float rInner = unitInner * ringSize.x;
-                    float rOuter = unitOuter * ringSize.x;
-                    glm::vec3 inner(rInner * glm::cos(a), y - hh, rInner * glm::sin(a));
-                    glm::vec3 outer(rOuter * glm::cos(a), y + hh, rOuter * glm::sin(a));
-                    aabb.setMin(glm::min(aabb.getMin(), inner));
-                    aabb.setMin(glm::min(aabb.getMin(), outer));
-                    aabb.setMax(glm::max(aabb.getMax(), inner));
-                    aabb.setMax(glm::max(aabb.getMax(), outer));
-                }
-                glm::vec3 segCenter = aabb.getCenter();
-                float segRadius = glm::length(aabb.getLength()) * 0.5f;
-
-                TriangleStripDistanceFunction tsFunc(v0, v1, v2, v3, unitHalfThick,
-                                                        segCenter, segRadius, tsModel, ringTileSize);
-                transparentLayer.apply(AddSignedDistanceOperation(), tsFunc,
-                                    SimpleBrush(0), TriplanarMappingPainter(),
-                                    ringTileSize, simplifier, transparentUpdateHandler, transparentDeleteHandler);
-            }
+            std::cout << "\ttransparentLayer.add(sphere)"<< std::endl;
+            glm::vec3 diskDim = glm::vec3(512.0f, 64.0f, 512.0f);
+            BoundingSphere sphere = BoundingSphere(glm::vec3(0.0f,256.0f,0.0f), diskDim.y* 0.5f);
+            BoundingBox box = BoundingBox(sphere.center*diskDim, sphere.center + 0.5f*diskDim);
+            Transformation model = Transformation(glm::vec3(sphere.radius), sphere.center, 0, 0, 0);
+            IntersectedDistanceFunction function = IntersectedDistanceFunction(
+                SphereDistanceFunction(model, ringTileSize),
+                BoxDistanceFunction(Transformation(box.getLength()*0.5f, box.getCenter(), 0, 0, 0), ringTileSize)
+            );
+            transparentLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(1), TriplanarMappingPainter(), ringTileSize, simplifier, transparentUpdateHandler, transparentDeleteHandler);
         }
-
+   
 
         logLoadPhase("triangle strips");
 
