@@ -9,6 +9,13 @@ Measurements are `-O0 -g -DDEBUG`, 1280x720, hidden UI, local scene, AMD
 Radeon 680M (RADV, Mesa 25.2.8), Ryzen 9 6900HX. `[Bench]` averages are GPU
 timestamps; the A/B rows isolate one variable at a time.
 
+**Post-fix status.** The T1–T13 work has since been implemented in the current
+tree (shader early-out/reflection LOD, 32 roots, late-binding forest, CPU
+timers/bench fix, partial-publish verifier, per-variant shader snapshots). The
+prompts below are the original plan, kept as the execution record; the current
+status and the smoke-run evidence are in
+[`../performance.tex`](../performance.tex) §6.14.
+
 ## Snapshot
 
 | Case | Load | GPU | Raymarch trace | Shading | CPU update+record |

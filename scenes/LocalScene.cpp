@@ -1,4 +1,5 @@
 #include "LocalScene.hpp"
+#include "BiomeForestBuilder.hpp"
 #include "../utils/OctreeRaymarchTable.hpp"
 #include "../space/OctreeFile.hpp"
 #include "../space/OctreeSerialized.hpp"
@@ -650,9 +651,16 @@ LocalScene::LocalScene()
     addLayer("Video", LayerRendererType::Video);
 }
 
-LocalScene::~LocalScene() = default;
+LocalScene::~LocalScene() {
+    // Join the scene-forest drain and its builder before the layers/octrees
+    // they stamp are destroyed.
+    stopSceneForestDrain();
+}
 
 void LocalScene::stopPools() {
+    // The forest worker writes to the layer octrees, so it has to be gone
+    // before their pools are stopped and before the renderer's handlers die.
+    stopSceneForestDrain();
     threadPool.stop();
     std::vector<std::shared_ptr<Layer>> layers;
     {
@@ -811,6 +819,8 @@ bool LocalScene::removeLayer(Layer& layer) {
 }
 
 void LocalScene::resetAllLayers() {
+    // A running scene forest would stamp into the octrees this reset clears.
+    stopSceneForestDrain();
     std::vector<std::shared_ptr<Layer>> layers;
     {
         std::lock_guard<std::mutex> lock(layersMutex_);
@@ -1479,6 +1489,9 @@ glm::vec3 LocalScene::lodRootMin(const Layer& layer) const {
 
 void LocalScene::loadScene(SceneLoaderCallback& callback, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers) {
     std::cout << "LocalScene::loadScene() layers=" << layerCount() << std::endl;
+    // A forest build from a previous load must not stamp into octrees this load
+    // (or its loader) is about to reset.
+    stopSceneForestDrain();
     auto startTime = std::chrono::steady_clock::now();
     std::vector<Octree*> octrees;
     std::vector<SceneLoaderCallback::SceneLayerInfo> layerInfos;
@@ -1520,9 +1533,215 @@ void LocalScene::loadScene(SceneLoaderCallback& callback, std::vector<Octree::Oc
         }
         if (layer) layer->setFoliage(binding.foliage);
     }
+    // Scene-local forest (Lisbon/Madeira): the loader returns while the far
+    // families still stamp. Take its build and drain the finished units on a
+    // scene-owned thread, attaching them to the layers by octree identity. This
+    // is the host-side late binding: no loader local, no detached `this`, and
+    // the loader stays free of Layer access.
+    bool forestDraining = false;
+    if (auto* late = dynamic_cast<sceneforest::SceneForestLateBinding*>(&callback)) {
+        std::shared_ptr<sceneforest::SceneForestBuild> build =
+            late->takePendingSceneForest();
+        forestDraining = build != nullptr;
+        startSceneForestDrain(std::move(build));
+    }
+    verifySceneRootBudget();
     auto endTime = std::chrono::steady_clock::now();
     double elapsed = std::chrono::duration<double>(endTime - startTime).count();
+    if (forestDraining) {
+        std::cout << "LocalScene::loadScene: scene forest still building; the "
+                     "far units attach as they finish (sceneForestBuilding())"
+                  << std::endl;
+    }
     std::cout << "LocalScene::loadScene Ok! " << std::to_string(elapsed) << "s"  << std::endl;
+}
+
+void LocalScene::startSceneForestDrain(
+    std::shared_ptr<sceneforest::SceneForestBuild> build) {
+    if (!build) return;
+    std::lock_guard<std::mutex> joinLock(sceneForestJoinMutex_);
+    {
+        std::lock_guard<std::mutex> lock(sceneForestMutex_);
+        sceneForest_ = build;
+    }
+    // A previous drain must be gone before a new thread starts (loadScene
+    // already called stopSceneForestDrain, this keeps the invariant local).
+    if (sceneForestThread_.joinable()) sceneForestThread_.join();
+    sceneForestThread_ = std::thread(
+        [this, build]() { drainSceneForest(build); });
+    std::cout << "[LocalScene] scene forest late binding: "
+              << build->logName()
+              << " drain started; near unit attaches as soon as it finishes"
+              << std::endl;
+}
+
+bool LocalScene::sceneForestBuilding() const {
+    std::lock_guard<std::mutex> lock(sceneForestMutex_);
+    return sceneForest_ != nullptr;
+}
+
+bool LocalScene::attachSceneForestUnit(
+    const std::shared_ptr<sceneforest::SceneForestBuild>& build, size_t slot,
+    const std::shared_ptr<const LayerImpostor>& impostor,
+    const std::shared_ptr<const LayerFoliage>& foliage) {
+    if (!build || slot >= sceneforest::kLayerCount) return false;
+    if (!impostor && !foliage) return false;
+    Octree* target = build->targets()[slot];
+    if (target == nullptr) return false;
+    // Resolve by octree identity, not by position or id: a layer removed or a
+    // scene reloaded after loadScene() must not receive a late unit. Removed
+    // layers are retired (the octree stays alive), so the comparison is safe.
+    std::shared_ptr<Layer> layer;
+    {
+        std::lock_guard<std::mutex> lock(layersMutex_);
+        for (const auto& candidate : layers_) {
+            if (candidate && candidate->octree() == target) {
+                layer = candidate;
+                break;
+            }
+        }
+    }
+    if (!layer) {
+        std::cerr << "[LocalScene] scene forest unit " << slot
+                  << " dropped: its layer is no longer in the scene" << std::endl;
+        return false;
+    }
+    // Same attach order as the synchronous path (and as GlobalTrees): the
+    // Layer setters are mutex-protected, so the render thread's per-frame asset
+    // sync sees either the old or the new asset. Enabled() is left untouched:
+    // scene-local forest layers are created enabled and the historical path
+    // never toggled them.
+    if (impostor) layer->setImpostor(impostor);
+    if (foliage) layer->setFoliage(foliage);
+    const double elapsedMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - build->startedAt()).count();
+    std::cout << "[LocalScene] " << build->logName() << " unit " << slot
+              << " ('" << layer->name() << "') attached at " << elapsedMs
+              << " ms after build start" << std::endl;
+    return true;
+}
+
+void LocalScene::drainSceneForest(
+    std::shared_ptr<sceneforest::SceneForestBuild> build) {
+    if (!build) return;
+    std::vector<sceneforest::SceneForestBuild::CompletedUnit> held;
+    // One early unit, then one batch: every attach flips the layer's impostor
+    // bit in the raymarch layer signature and costs a full table revision plus
+    // a leaf-card buffer rebuild, so the far content is one revision, not one
+    // per family.
+    std::array<bool, sceneforest::kLayerCount> attached{};
+    auto attach = [this, &build, &attached](
+                      size_t slot,
+                      const std::shared_ptr<const LayerImpostor>& impostor,
+                      const std::shared_ptr<const LayerFoliage>& foliage) {
+        if (slot >= attached.size() || attached[slot]) return;
+        if (!impostor && !foliage) return;
+        if (attachSceneForestUnit(build, slot, impostor, foliage))
+            attached[slot] = true;
+    };
+    bool nearAttached = false;
+    for (;;) {
+        build->waitForUnit();
+        for (auto& unit : build->takeCompleted())
+            held.push_back(std::move(unit));
+        if (build->complete()) break;
+        // Publish the first finished (nearest, thanks to the near-first order)
+        // unit immediately, then hold the rest for the batch below.
+        if (!nearAttached && !held.empty()) {
+            attach(held.front().index, held.front().impostor,
+                   held.front().foliage);
+            held.erase(held.begin());
+            nearAttached = true;
+        }
+    }
+    for (const auto& unit : held)
+        attach(unit.index, unit.impostor, unit.foliage);
+    // Reconcile with the final snapshot: a unit whose completion callback never
+    // ran (cancelled, or finished after the last queue drain) still gets
+    // attached, so the settled state matches the synchronous path exactly.
+    const sceneforest::Assets assets = build->finish();
+    for (size_t slot = 0; slot < assets.impostors.size(); ++slot) {
+        attach(slot, assets.impostors[slot], assets.foliage[slot]);
+    }
+    // One table revision for the whole late forest. The near unit already has
+    // its cards/impostors; the SDF table waits for the batch so the rebuild
+    // does not compete with the still-running stamp. Without this bump the
+    // layer-list signature never changes and the table stays terrain-only.
+    sceneForestRevision_.fetch_add(1, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lock(sceneForestMutex_);
+        if (sceneForest_ == build) sceneForest_ = nullptr;
+    }
+    size_t attachedCount = 0;
+    for (bool value : attached) attachedCount += value ? 1u : 0u;
+    const double elapsedMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - build->startedAt()).count();
+    std::cout << "[LocalScene] scene forest late binding complete at "
+              << elapsedMs << " ms after build start (" << attachedCount
+              << "/" << sceneforest::kLayerCount << " units attached)"
+              << std::endl;
+}
+
+void LocalScene::stopSceneForestDrain() {
+    std::lock_guard<std::mutex> joinLock(sceneForestJoinMutex_);
+    std::shared_ptr<sceneforest::SceneForestBuild> build;
+    {
+        std::lock_guard<std::mutex> lock(sceneForestMutex_);
+        build = std::move(sceneForest_);
+        sceneForest_ = nullptr;
+    }
+    // Cancel first: the drain wakes on completion and returns, then the join
+    // below cannot block on a unit that is still stamping.
+    if (build) build->stop();
+    if (sceneForestThread_.joinable()) sceneForestThread_.join();
+}
+
+void LocalScene::verifySceneRootBudget() const {
+    // The raymarch table is built from the layers the full pass accepts: a
+    // Solid/Water layer with an octree that is enabled or carries an impostor.
+    // The check runs after loadScene() attached everything it could, so a
+    // scene cannot add a root invisibly later (the late forest units only set
+    // the already-eligible layers' impostors).
+    size_t roots = 0;
+    {
+        std::lock_guard<std::mutex> lock(layersMutex_);
+        for (const auto& layer : layers_) {
+            if (!layer) continue;
+            const LayerRendererType renderer = layer->renderer();
+            if (renderer != LayerRendererType::Solid &&
+                renderer != LayerRendererType::Water) {
+                continue;
+            }
+            if (!layer->hasOctree()) continue;
+            if (!layer->enabled() && !layer->impostor()) continue;
+            ++roots;
+        }
+    }
+    std::cout << "[LocalScene] raymarch root budget: " << roots << "/"
+              << kSceneRootBudget << " eligible layer(s)" << std::endl;
+    if (roots > kSceneRootBudget || roots > kRendererRootLimit) {
+        std::cerr << "[LocalScene] ERROR: " << roots
+                  << " layers would become raymarch roots, over the "
+                  << kSceneRootBudget << "-root scene budget (renderer limit "
+                  << kRendererRootLimit
+                  << "); the root table is sized at compile time, so this scene "
+                     "cannot render its tail. Remove or merge a layer, or raise "
+                     "the loader budget and the renderer's SHADER_MAX_ROOTS "
+                     "together."
+                  << std::endl;
+    } else if (roots * 100u >= kSceneRootBudget * 80u) {
+        // T7: the root table has no headroom left. The next landmark would
+        // exceed the compile-time array, so say it now instead of failing the
+        // table publish later.
+        std::cerr << "[LocalScene] WARNING: " << roots << "/"
+                  << kSceneRootBudget
+                  << " raymarch roots (>= 80% of the budget, renderer limit "
+                  << kRendererRootLimit
+                  << "); there is no headroom for another root layer. Raise "
+                     "SHADER_MAX_ROOTS and kSceneRootBudget together before "
+                     "adding a landmark."
+                  << std::endl;
+    }
 }
 
 void LocalScene::save(const std::string& filePath, const Settings* settings) {
@@ -1586,6 +1805,9 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
 }
 
 void LocalScene::load(const std::string& filePath, Settings* settings) {
+    // A bundle load replaces the scene layers; a running scene forest would
+    // stamp octrees that are no longer in the scene.
+    stopSceneForestDrain();
     std::ifstream file(filePath, std::ios::binary);
     if (!file) {
         std::cerr << "LocalScene::load() Error opening file: " << filePath << std::endl;

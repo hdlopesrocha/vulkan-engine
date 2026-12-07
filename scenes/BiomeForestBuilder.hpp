@@ -1,19 +1,25 @@
 #pragma once
 
+#include <array>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <span>
+#include <thread>
+#include <vector>
 
 #include <glm/glm.hpp>
 
+#include "../math/geometry/BoundingBox.hpp"
+#include "../math/geometry/BoundingSphere.hpp"
 #include "BiomeForestAssets.hpp"
 #include "BiomeForestBuildSettings.hpp"
 #include "BiomeTreeCache.hpp"
 
-class BoundingBox;
-class BoundingSphere;
 class HeightFunction;
 class Octree;
 struct LayerFoliage;
@@ -72,5 +78,123 @@ Assets build(const HeightFunction& heightFunction,
              const glm::vec3& rootMin = glm::vec3(0.0f),
              float rootSize = 0.0f,
              const UnitCompleteCallback& onUnitComplete = {});
+
+// One biome-forest build running on its own thread, so a scene loader can
+// return from loadScene() and let the far units finish while the camera is
+// live.
+//
+// Lifetime. The job owns its worker and joins it in stop()/the destructor; it
+// captures no loader state. Every input is held by value or by a shared_ptr:
+//   - Request::heightFunction and the OSM mask's owner (settingsOwner) stay
+//     alive for the whole build, so a loader can destroy its locals as soon as
+//     loadScene() returns;
+//   - the target octrees are owned by the scene's shared Layer objects, which
+//     LocalScene retires instead of destroying while work may reference them.
+//
+// Root reset. `Request::rootSize > 0` resets every target to
+// `(rootMin, rootSize)` on the CALLER's thread inside launch(), before the
+// worker exists. Octree::reset() is not synchronized against the renderer's
+// shared table walk, so it has to run while the scene still counts as loading
+// (before SceneManager marks the tab ready). build() is then called with
+// `rootSize == 0` so the worker cannot repeat the reset.
+//
+// Completion. Each finished unit is reported through the build callback and
+// queued for the owner; `waitForUnit()` blocks until one is queued or the
+// build ended, `takeCompleted()` drains the queue and `finish()` joins the
+// worker and returns the final Assets snapshot (identical to the synchronous
+// build() result). Attaching a unit's assets to its Layer is the owner's job:
+// the Layer asset setters are mutex-protected, and the host's per-frame asset
+// sync plus the raymarch layer signature pick the change up, exactly like
+// GlobalTrees' per-unit publish.
+class SceneForestBuild {
+public:
+    // Everything the worker reads. `settings.forestMask`, when set, must point
+    // into the object kept alive by `settingsOwner`.
+    struct Request {
+        std::shared_ptr<const HeightFunction> heightFunction;
+        BoundingBox heightBounds;
+        float heightStep = 1.0f;
+        BoundingSphere mapVolume;
+        // One octree per (family, generation) unit, in treeLayerId order.
+        std::array<Octree*, kLayerCount> targets{};
+        std::shared_ptr<BiomeTreeCache> treeCache;
+        BuildSettings settings;
+        // Keeps an object referenced by `settings` (the OSM ForestMask's
+        // owner) alive for the whole build. Never dereferenced here.
+        std::shared_ptr<const void> settingsOwner;
+        const char* logName = "BiomeForest";
+        const char* phaseName = "biome forest";
+        glm::vec3 rootMin{0.0f};
+        float rootSize = 0.0f;
+    };
+
+    // One unit as the owner attaches it. `index` is the canonical
+    // treeLayerId() slot (`family * kGenerations + generation`); both assets
+    // are non-null (units without a model or placements are never reported).
+    struct CompletedUnit {
+        size_t index = 0;
+        std::shared_ptr<const LayerImpostor> impostor;
+        std::shared_ptr<const LayerFoliage> foliage;
+    };
+
+    // Resets the target roots on the calling thread and starts the worker.
+    static std::shared_ptr<SceneForestBuild> launch(Request request);
+
+    ~SceneForestBuild();
+    SceneForestBuild(const SceneForestBuild&) = delete;
+    SceneForestBuild& operator=(const SceneForestBuild&) = delete;
+
+    const std::array<Octree*, kLayerCount>& targets() const { return targets_; }
+    const char* logName() const { return logName_; }
+    std::chrono::steady_clock::time_point startedAt() const { return startedAt_; }
+
+    // True once the worker returned (cancelled or finished).
+    bool complete() const;
+    // Blocks until a unit is queued or the build ended. Only one drain thread
+    // may wait on one job.
+    void waitForUnit();
+    // Moves the units queued since the last call out of the job.
+    std::vector<CompletedUnit> takeCompleted();
+    // Joins the worker and returns the final snapshot. Blocks until the build
+    // finishes when it is still running; safe to call once complete().
+    Assets finish();
+    // Cancels the remaining units and joins the worker. Idempotent; called by
+    // the destructor and by the owner at shutdown/reset.
+    void stop();
+
+private:
+    explicit SceneForestBuild(Request request);
+    void start();
+    void run();
+    void joinWorker();
+
+    // Guards the completion state; complete() is a const query.
+    mutable std::mutex mutex_;
+    std::condition_variable cv_;
+    // Serializes finish()/stop() so the worker is joined exactly once.
+    std::mutex joinMutex_;
+    Request request_;
+    std::array<Octree*, kLayerCount> targets_{};
+    const char* logName_ = "BiomeForest";
+    std::chrono::steady_clock::time_point startedAt_{};
+    std::thread worker_;
+    std::vector<CompletedUnit> completed_;
+    Assets assets_;
+    bool finished_ = false;
+    std::atomic<bool> cancel_{false};
+};
+
+// Implemented by a scene loader that hands its running forest to the host.
+// LocalScene dynamic_casts the callback once, after loadScene() returns, and
+// drains the job on a scene-owned thread: the loader only builds and returns,
+// the scene attaches the units to its own layers.
+class SceneForestLateBinding {
+public:
+    virtual ~SceneForestLateBinding() = default;
+    // Transfers the still-running build, or returns null when the loader
+    // attached everything before returning (disabled forest, or a build that
+    // finished inside loadScene()).
+    virtual std::shared_ptr<SceneForestBuild> takePendingSceneForest() = 0;
+};
 
 } // namespace sceneforest

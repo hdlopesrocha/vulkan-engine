@@ -1,6 +1,6 @@
 # `app/` API
 
-Application-level controllers composed by `MyApp`: deterministic benchmark camera paths, the background Blender export job, the GPU droplet simulation and the GPU timestamp profiler.
+Application-level controllers composed by `MyApp`: deterministic benchmark camera paths, the background Blender export job, the GPU droplet simulation, the GPU timestamp profiler and the process-wide single-instance guard.
 
 ## Classes
 
@@ -65,17 +65,28 @@ GPU timestamp profiler owning the per-frame query pools, readback and stall attr
 - `void readback(VulkanApp* app, uint32_t frame)` — main thread: consumes the completed frame's timestamps into `times()`.
 - `Times& times()` / `const Times& times() const` — last readback results.
 
+### `SingleInstanceLock` (`SingleInstanceLock.hpp`)
+
+Exclusive cross-process application lock built on `flock(2)`; `main()` acquires it before constructing `MyApp` and keeps it alive until the process exits.
+- `SingleInstanceLock()` / `~SingleInstanceLock()` — default construction; the destructor releases the lock.
+- `SingleInstanceLock(const SingleInstanceLock&) = delete` / `SingleInstanceLock& operator=(const SingleInstanceLock&) = delete` — no copying.
+- `bool acquire()` — opens/creates the per-user lock file (`$XDG_RUNTIME_DIR/vulkan-engine-app-<uid>.lock`, falling back to `/tmp`) and takes an exclusive lock. When another instance owns it, logs that instance's PID and blocks until it exits, then continues. Retries on `EINTR`. Returns `false` if the file cannot be opened or locked for an unexpected reason (the caller keeps running without the guard).
+- `void release()` — closes the descriptor, releasing the lock; idempotent.
+- `bool held() const` — true while this object owns the lock.
+- `const std::string& path() const` — the lock file path chosen by `acquire()`.
+
 ## Structs and enums
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
 | `BenchCameraController::Path` | `BenchCameraController.hpp` | `None`, `Static`, `Pan5`, `Pan60`, `Dolly`, `Strafe` | Path selector. |
-| `GpuProfiler::Times` | `GpuProfiler.hpp` | `depthPrepass`, `sky`, `solidDraw`, `vegetation`, `water`, `postProcess`, `imgui`, `sdf`, `sdfCpu`, `video`, `cull`, `brush`, `cards`, `impostors`, `octreeTraversal`, `octreeShading`, `octreeMarch`, `cpuUpdate`, `cpuRecord`, `fps` (all `float`); `float gpuTotal() const` | `gpuTotal()` sums traversal, sky, solid, vegetation, SDF, post, ImGui, cull, brush and video; `solidDraw` already contains shading/impostors/droplets, so `octreeShading`, `cards` and `impostors` are informational (cards/impostors are not added twice) and `octreeMarch` is traversal + shading for the compact column. `depthPrepass` and `water` are retained only for the stats overlay and remain 0 because those intervals are no longer recorded or read. |
+| `GpuProfiler::Times` | `GpuProfiler.hpp` | `depthPrepass`, `sky`, `solidDraw`, `vegetation`, `water`, `postProcess`, `imgui`, `sdf`, `sdfCpu`, `video`, `cull`, `brush`, `cards`, `impostors`, `octreeTraversal`, `octreeShading`, `octreeMarch`, `cpuUpdate`, `cpuRecord`, `cpuRecordCull`, `cpuRecordUbo`, `cpuRecordDesc`, `cpuRecordBarrier`, `fps` (all `float`); `float gpuTotal() const` | `gpuTotal()` sums traversal, sky, solid, vegetation, SDF, post, ImGui, cull, brush and video; `solidDraw` already contains shading/impostors/droplets, so `octreeShading`, `cards` and `impostors` are informational (cards/impostors are not added twice) and `octreeMarch` is traversal + shading for the compact column. `depthPrepass` and `water` are retained only for the stats overlay and remain 0 because those intervals are no longer recorded or read. `cpuRecordCull` (cull task join), `cpuRecordUbo` (projection + `uboStatic` build/upload + per-window UBO), `cpuRecordDesc` (main-thread descriptor-set refresh) and `cpuRecordBarrier` (async pass record/submit/join block, including the recorded layout transitions and pipeline barriers, plus the video pass) are attribution buckets inside `cpuRecord`; small gaps between them are in neither. |
 
 ## Contracts
 
 - `GpuProfiler` uses 32 timestamps and 3 frame slots; `timestampPeriod == 0` disables profiling without creating the pools. Dead slots 4/5, 6/7 (depth) and 14/15 (water) are retired and never written or read; the live slots are 0-1 (octree traversal), 2-3 (octree shading), 8-9 (sky), 10-11 (solid), 12-13 (vegetation), 16-17 (post), 18-19 (ImGui), 20-21 (video), 22-23 (SDF), 24-25 (cull), 26-27 (brush preview), 28-29 (leaf cards) and 30-31 (tree impostors).
-- The throttled console line is machine-readable and has no depth/water fields: `[gpu] total=<ms> sky=<ms> solid=<ms> veg=<ms> post=<ms> imgui=<ms> octreeT=<ms> octreeS=<ms> sdf=<ms> cull=<ms> brush=<ms> video=<ms> cards=<ms> impostors=<ms> fps=<rate>`. With `VULKAN_BENCH_REPORT=1` the shutdown summary keeps `frames`, `gpu`, `post`, `sky`, `cpu_update`, `cpu_record` and appends `cull`, `brush`, `video`, `cards`, `impostors`, `traversal`, `solid`, `veg` means.
+- The throttled console line is machine-readable and has no depth/water fields: `[gpu] total=<ms> sky=<ms> solid=<ms> veg=<ms> post=<ms> imgui=<ms> octreeT=<ms> octreeS=<ms> sdf=<ms> cull=<ms> brush=<ms> video=<ms> cards=<ms> impostors=<ms> fps=<rate>`. It only prints frames above 40 ms: every 32nd readback with `VULKAN_BENCH_REPORT=1`, at most once per second otherwise (T12). The shutdown summary keeps `frames`, `gpu`, `post`, `sky`, `cpu_update`, `cpu_record` and `cull`, `brush`, `video`, `cards`, `impostors`, `traversal`, `solid`, `veg` means, then appends `gpu_median`, `gpu_p95`, `cpu_update_median`, `cpu_update_p95`, `cpu_record_median`, `cpu_record_p95` (linear interpolation over the same ready-frame samples as the means) and the `cpu_record_cull`, `cpu_record_ubo`, `cpu_record_desc`, `cpu_record_barrier` means. `frames` is tied to the update-side ready counter, so `VULKAN_BENCH_EXIT_AFTER=N` reports `frames=N` (T9).
 - `DropletController::destroy()` drops only the simulation; `shutdown()` also releases the renderer. See [docs/water_droplets.md](../docs/water_droplets.md).
 - `BlenderExportController` hands the finished `blender_export::Stats` to the UI exactly once through `takeStatus()`; the file set is documented in [docs/blender_export.md](../docs/blender_export.md).
+- `SingleInstanceLock` uses `flock`, so the kernel drops the lock on any exit (including a crash) and the lock file is intentionally left on disk. The descriptor is `O_CLOEXEC`, so child processes cannot extend the lock's lifetime; the lock is per user, not per working directory, so a release build, a debug build and `--serve` all serialize against each other.
 - Controller ownership follows `MyApp`: none of these classes implement UI or scene loading.

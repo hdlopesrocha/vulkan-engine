@@ -16,6 +16,12 @@
 // atlasCell. An enabled cap drops whole ranks after the card's deterministic
 // RNG draws, so the surviving cards are exactly the cards the uncapped build
 // would have emitted.
+//
+// T13 decision: the default stays OFF. The measured win on the default path is
+// 0.2-0.3 ms today and the p99 overdraw tail lives in the near crowns, which
+// only a build-time rank reduction can thin - that changes the emitted cards,
+// so it needs the overdraw CSV + close-crown screenshot gate described in
+// README.md ("Runtime card LOD (default) and the T13 decision").
 namespace foliage {
 
 struct FoliageCardLod {

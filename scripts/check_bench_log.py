@@ -14,7 +14,10 @@ This tool:
 * reports min/median/p95 GPU time from the `[gpu] total=...` lines. Those lines
   are throttled (every 32nd frame, only above 40 ms), so they are a slow-frame
   sample, not the full ready-frame set; the `[Bench]` mean remains the average
-  over every counted frame.
+  over every counted frame;
+* reports the `[Bench]` gpu/update/record median and p95 when the log was made
+  with the T9 engine fix (finished runs), and the `cpu_record` sub-timer means
+  when present. Logs recorded before the fix simply omit those keys.
 
 Exit status: 0 = every check passed, 1 = a mismatch/incomplete log, 2 = usage.
 The tool only reads logs; it never runs the app or changes the engine.
@@ -61,7 +64,7 @@ KNOWN_REQUESTS = {
 BENCH_RE = re.compile(r"\[Bench\] frames=(\d+)\b(.*)")
 ECHO_RE = re.compile(r"\[Bench\] capture frame reached \((\d+) ready frames\)")
 GPU_RE = re.compile(r"\[gpu\]")
-KV_RE = re.compile(r"([A-Za-z_]+)=([-+0-9.eE]+)")
+KV_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=([-+0-9.eE]+)")
 
 
 def percentile(values, p):
@@ -158,7 +161,8 @@ def report(result, args):
         elif delta == 1 and requested > 0:
             print(
                 f"  request: {requested} ({source}); counted: {counted} "
-                f"-> MISMATCH +1 (known engine off-by-one, see T9)"
+                f"-> MISMATCH +1 (known pre-T9 engine off-by-one; re-record "
+                f"with the fixed engine, or pass --allow-extra 1)"
             )
             failed = True
         elif delta < 0:
@@ -183,6 +187,33 @@ def report(result, args):
     else:
         mean = result["bench"].get("gpu")
         print(f"  bench:   [Bench] frames={counted} gpu mean={fmt_ms(mean)}")
+        # T9 tail metrics: present only in logs made with the engine fix.
+        tail = []
+        for key in ("gpu", "cpu_update", "cpu_record"):
+            median = result["bench"].get(f"{key}_median")
+            p95 = result["bench"].get(f"{key}_p95")
+            if median is not None and p95 is not None:
+                tail.append(f"{key} median={fmt_ms(median)} p95={fmt_ms(p95)}")
+        if tail:
+            print("  tail:    " + "; ".join(tail))
+        else:
+            print(
+                "  tail:    no median/p95 keys "
+                "(log recorded before the T9 engine fix)"
+            )
+        # T6 cpu_record sub-timers, only when the log carries them.
+        sub = []
+        for key, label in (
+            ("cpu_record_cull", "cull"),
+            ("cpu_record_ubo", "ubo"),
+            ("cpu_record_desc", "desc"),
+            ("cpu_record_barrier", "barrier"),
+        ):
+            value = result["bench"].get(key)
+            if value is not None:
+                sub.append(f"{label}={fmt_ms(value)}")
+        if sub:
+            print("  record:  " + " ".join(sub))
 
     gpu = result["gpu"]
     if not gpu:

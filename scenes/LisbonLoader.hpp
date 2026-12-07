@@ -6,16 +6,18 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
 
 #include "../math/geometry/BoundingBox.hpp"
 #include "../math/geometry/BoundingSphere.hpp"
+#include "../models/infrastructure/OsmForestAreas.hpp"
 #include "../models/statues/CristoReiModel.hpp"
 #include "LisbonGeoreference.hpp"
-#include "../models/infrastructure/LisbonRoads.hpp"
 #include "../models/infrastructure/Ponte25AbrilModel.hpp"
 #include "../models/buildings/CasteloSaoJorgeModel.hpp"
 #include "../models/infrastructure/AquedutoAguasLivresModel.hpp"
@@ -38,18 +40,18 @@
 #include "../sdf/operations/DeleteSignedDistanceOperation.hpp"
 #include "../sdf/operations/IntersectedDistanceFunction.hpp"
 
-#include "../painters/brush/LandBrush.hpp"
+#include "../painters/brush/LisbonBrush.hpp"
 #include "../painters/brush/NormalBrush.hpp"
 #include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
 
 // Lisbon scene: the wide satellite DEM around the city, the Tagus/Atlantic
 // water volume, and five per-scene landmark layers.
 //
-// Terrain is a 40 x 50 km UTM 29N crop built from the EU-DEM tiles under
-// heightmaps/ (see scripts/build_lisbon_dem.sh) and read through libgdal. The
-// same GeoTIFF supplies the ground height under Cristo Rei; the bridge is
-// placed from the real tower coordinates and its documented 355.2-degree
-// bearing.
+// Terrain is a 40 x 50 km UTM 29N crop built from the EU-DEM zip tiles under
+// osm/heightmaps/lisbon/ and read through libgdal; the zips are the only source
+// (no prebuilt wide GeoTIFF). The same raster supplies the ground height under
+// Cristo Rei; the bridge is placed from the real tower coordinates and its
+// documented 355.2-degree bearing.
 //
 // Layer contract:
 //   0 opaque terrain, 1 transparent water, 2 video (empty),
@@ -61,12 +63,25 @@
 // through SceneLoaderCallback::setSceneLayers(); they are disabled and carry
 // a near/far impostor, exactly like the global tree layers, so the raymarch
 // table keeps their real SDF resident while the billboard covers the distance.
-class LisbonLoader : public SceneLoaderCallback {
+class LisbonLoader : public SceneLoaderCallback,
+                     public sceneforest::SceneForestLateBinding {
 public:
     explicit LisbonLoader(
         const foliage::FoliageSettings &foliage = {},
         std::shared_ptr<sceneforest::BiomeTreeCache> treeCache = {})
         : forestFoliage_(foliage), forestTreeCache_(std::move(treeCache)) {}
+
+    ~LisbonLoader() override {
+        if (forestBuild_) {
+            // loadScene() always hands a running build to LocalScene's drain,
+            // which moves the pointer out. Reaching this line means the host
+            // never took it: say so instead of dropping a half-built forest
+            // silently (the job cancels itself when it is destroyed).
+            std::cerr << "LisbonLoader: scene forest build was never taken by "
+                         "the scene drain; cancelling it"
+                      << std::endl;
+        }
+    }
 
     static constexpr const char *kCristoReiLayerName = "Cristo Rei";
     static constexpr const char *kBridgeLayerName = "Ponte 25 de Abril";
@@ -132,7 +147,6 @@ public:
         if (deleteHandlers.size() > 1) transparentDeleteHandler = deleteHandlers[1];
 
         const Simplifier simplifier(0.05f);
-        const LandBrush landBrush;
         const TriplanarMappingPainter painter;
 
         const BoundingBox mapBox(
@@ -150,26 +164,55 @@ public:
                   << 2.0f * lisbon::kExtentZ << " m, "
                   << lisbon::kPixelSize << " m/pixel)" << std::endl;
 
-        SatelliteDistance satellite(
+        auto satellite = std::make_shared<SatelliteDistance>(
             heightSources, mapBox,
             glm::dvec2(lisbon::kCenterEasting, lisbon::kCenterNorthing),
             "EPSG:32629", lisbon::kPixelSize, lisbon::kMinElevation,
             lisbon::kMaxElevation);
-        if (!satellite.isLoaded()) {
-            std::cerr << "LisbonLoader: " << satellite.error()
-                      << " (run scripts/build_lisbon_dem.sh; run from bin/ or "
-                         "keep heightmaps/ next to it)" << std::endl;
+        if (!satellite->isLoaded()) {
+            std::cerr << "LisbonLoader: " << satellite->error()
+                      << " (stage the EU-DEM zips under osm/heightmaps/lisbon; run from bin/ or "
+                         "keep osm/heightmaps/lisbon/ next to it)" << std::endl;
             return;
         }
 
-        const float tileSize = satellite.tileSize();
+        const float tileSize = satellite->tileSize();
         std::cout << "\tLisbon.loadScene: terrain tileSize " << tileSize << " m"
                   << std::endl;
+
+        // OpenStreetMap woodland drives both the terrain paint and the scene
+        // forest. The mask is heap-owned because the forest build outlives this
+        // call (SceneForestBuild::Request::settingsOwner keeps it alive).
+        auto forestAreas = std::make_shared<OsmForestAreas>(
+            ExtractSite{"Lisbon", 29, lisbon::kCenterEasting,
+                        lisbon::kCenterNorthing, lisbon::kExtentX,
+                        lisbon::kExtentZ},
+            100.0f);
+        {
+            std::string forestError;
+            const std::string forestPath =
+                OsmForestAreas::resolveDataPath("osm/forest/lisbon_forest.geojson");
+            if (forestAreas->load(forestPath, forestError)) {
+                const OsmForestAreas::Stats &stats = forestAreas->stats();
+                std::cout << "\tLisbon.loadScene: woodland from " << forestPath
+                          << " (" << stats.features << " features, "
+                          << stats.areaKm2 << " km2, "
+                          << stats.coverage * 100.0f << "% of the crop)"
+                          << std::endl;
+            } else {
+                std::cerr << "Lisbon.loadScene: woodland unavailable: "
+                          << forestError
+                          << "; painting with LandBrush only" << std::endl;
+            }
+        }
+        // Inside mapped woodland the brush paints a forest ground; everywhere
+        // else it returns the LandBrush sentinel (the per-vertex classifier).
+        const LisbonBrush terrainBrush(forestAreas->mask());
 
         const Transformation mapModel(mapBox.getLength() * 0.5f,
                                       mapBox.getCenter(), 0, 0, 0);
         BoxDistanceFunction mapBoundary(mapModel, tileSize);
-        IntersectedDistanceFunction terrain(satellite, mapBoundary);
+        IntersectedDistanceFunction terrain(*satellite, mapBoundary);
         // Keep the octree root a tight power-of-two cube around the map. The
         // default incremental expansion starts at 30 m and can overshoot to a
         // 122 km cube for this 40 x 50 km box, which wastes raymarch nodes and
@@ -184,7 +227,7 @@ public:
             transparentPtr->reset();
         }
         const auto terrainStart = std::chrono::steady_clock::now();
-        opaqueLayer.apply(AddSignedDistanceOperation(), terrain, landBrush,
+        opaqueLayer.apply(AddSignedDistanceOperation(), terrain, terrainBrush,
                           painter, tileSize, simplifier, opaqueUpdateHandler,
                           opaqueDeleteHandler);
         std::cout << "\tLisbon.loadScene: terrain stamped in "
@@ -192,44 +235,13 @@ public:
                          std::chrono::steady_clock::now() - terrainStart).count()
                   << " s" << std::endl;
 
-        // Main highways from OpenStreetMap (roads/lisbon_highways.geojson).
-        // Stamped into the same opaque layer/tree as the terrain: the asphalt
-        // bench reshapes the ground itself, so a separate road layer is
-        // unnecessary and would need another octree in the raymarch table.
-        {
-            const auto roadsStart = std::chrono::steady_clock::now();
-            LisbonRoads roads;
-            std::string roadError;
-            const std::string roadPath = LisbonRoads::resolveDataPath(
-                "roads/lisbon_highways.geojson");
-            if (!roads.load(roadPath, roadError)) {
-                std::cerr << "Lisbon.loadScene: roads unavailable: "
-                          << roadError << std::endl;
-            } else {
-                std::cout << "\tLisbon.loadScene: roads from " << roadPath
-                          << " (" << roads.stats().sourceWays << " ways)"
-                          << std::endl;
-                roads.stamp(
-                    opaqueLayer,
-                    [&satellite](float x, float z) {
-                        return satellite.sampleColumn(x, z).height;
-                    },
-                    opaqueUpdateHandler, opaqueDeleteHandler);
-            }
-            std::cout << "\tLisbon.loadScene: road pass done in "
-                      << std::chrono::duration<double>(
-                             std::chrono::steady_clock::now() - roadsStart)
-                             .count()
-                      << " s" << std::endl;
-        }
-
         // The aqueduct crosses the Alcântara valley, but the 125 m DEM cell at
         // its crest reads as a ridge. Cut a shallow trench along the real
-        // arcade AFTER the roads so the avenue bench opens under the Arco
-        // Grande. The floor sits at 55 m (20 m below the modern ground): the
-        // arch spring and crown are exposed, while the lowest piers stay
-        // buried as they are under the modern avenue, and the cut does not
-        // become an artificial canyon through the hillside.
+        // arcade so the Arco Grande opens under the modern avenue. The floor
+        // sits at 55 m (20 m below the modern ground): the arch spring and
+        // crown are exposed, while the lowest piers stay buried as they are
+        // under the avenue, and the cut does not become an artificial canyon
+        // through the hillside.
         if (aquedutoIndex_ != static_cast<size_t>(-1)) {
             const glm::vec3 aqueductBase = lisbon::utmToWorld(
                 lisbon::kAquedutoEasting, lisbon::kAquedutoNorthing,
@@ -241,7 +253,7 @@ public:
             BoxDistanceFunction cutter(cutting, 24.0f);
             const auto cutStart = std::chrono::steady_clock::now();
             opaqueLayer.apply(DeleteSignedDistanceOperation(), cutter,
-                              landBrush, painter, 24.0f, simplifier,
+                              terrainBrush, painter, 24.0f, simplifier,
                               opaqueUpdateHandler, opaqueDeleteHandler);
             std::cout << "\tLisbon.loadScene: aqueduct valley cut in "
                       << std::chrono::duration<double>(
@@ -281,7 +293,7 @@ public:
         }
 
         stampLandmarks(octrees, updateHandlers, deleteHandlers);
-        buildForest(satellite, mapBox, tileSize, octrees);
+        buildForest(satellite, mapBox, tileSize, octrees, forestAreas);
     }
 
     std::vector<LayerFoliageBinding> layerFoliage() const override {
@@ -331,12 +343,22 @@ public:
         return pose;
     }
 
+    // sceneforest::SceneForestLateBinding: hands the still-running forest to
+    // LocalScene, which attaches the finished units to this scene's layers
+    // (a loader has no Layer access). Null when the forest was built
+    // synchronously or is disabled.
+    std::shared_ptr<sceneforest::SceneForestBuild> takePendingSceneForest()
+        override {
+        return std::move(forestBuild_);
+    }
+
 private:
     // Finds the staged EU-DEM zips and turns each into a GDAL /vsizip/ path.
-    // Falls back to the prebuilt GeoTIFF when the zips are unavailable.
+    // The zips are the only source; an empty result makes the load fail loudly.
     static std::vector<std::string> heightmapSources() {
         constexpr const char *kDirectories[] = {
-            "heightmaps", "bin/heightmaps", "../heightmaps"};
+            "osm/heightmaps/lisbon", "bin/osm/heightmaps/lisbon",
+            "../osm/heightmaps/lisbon"};
         namespace fs = std::filesystem;
         for (const char *directory : kDirectories) {
             std::error_code error;
@@ -363,12 +385,13 @@ private:
                 return tiles;
             }
         }
-        return {lisbon::kHeightmapPath};
+        return {};
     }
 
-    void buildForest(const SatelliteDistance &satellite,
+    void buildForest(const std::shared_ptr<const SatelliteDistance> &satellite,
                      const BoundingBox &mapBox, float tileSize,
-                     std::vector<Octree *> &octrees) {
+                     std::vector<Octree *> &octrees,
+                     const std::shared_ptr<OsmForestAreas> &forestAreas) {
         if (std::getenv("VULKAN_NO_TREES") != nullptr) return;
         std::array<Octree *, sceneforest::kLayerCount> targets{};
         for (size_t i = 0; i < forestLayerIndices_.size(); ++i) {
@@ -396,12 +419,60 @@ private:
         const float radius = 0.5f * glm::length(mapBox.getLength());
         const BoundingSphere mapVolume(mapBox.getCenter(), radius);
 
-        const sceneforest::BuildSettings settings =
+        sceneforest::BuildSettings settings =
             sceneforest::makeBuildSettings(forestFoliage_);
-        forestAssets_ = sceneforest::build(
-            satellite, mapBox, tileSize, mapVolume, targets, forestTreeCache_,
-            settings, nullptr, "LisbonForest", "Lisbon forest", rootMin,
-            kForestRootSize);
+        // The mapped woodland covers the crop's plantations, oak woods and
+        // Monsanto; the density-weighted budget keeps the solid blocks dense.
+        if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
+            std::getenv("VULKAN_NO_TREES") == nullptr) {
+            settings.treesPerFamily = 192;
+        }
+
+        // The woodland mask loaded before the terrain stamp: placement is
+        // restricted to mapped woodland and the local cover weights the
+        // groves. An empty mask keeps the procedural placement.
+        if (!forestAreas->mask().empty()) settings.forestMask = &forestAreas->mask();
+
+        // Near-first: start the unit whose closest trunk is nearest the loader
+        // camera, so the families this camera keeps finish before the ones it
+        // culls. The placements, per-layer instance order and stamp work are
+        // unchanged; only the unit start order differs.
+        settings.prioritizeView = true;
+        settings.preferredCenter = cameraPose().position;
+
+        // The far units no longer block loadScene(): the job runs the same
+        // build off the content thread and LocalScene's late-binding drain
+        // attaches each finished unit to its layer. Everything the worker reads
+        // is owned: the shared DEM height function and the OSM mask above, the
+        // cached tree models, and the layer octrees (LocalScene retires layers
+        // instead of destroying them). VULKAN_TREE_SYNC_FOREST restores the
+        // historical blocking build for a load-time A/B.
+        sceneforest::SceneForestBuild::Request request;
+        request.heightFunction = satellite;
+        request.heightBounds = mapBox;
+        request.heightStep = tileSize;
+        request.mapVolume = mapVolume;
+        request.targets = targets;
+        request.treeCache = forestTreeCache_;
+        request.settings = settings;
+        request.settingsOwner = forestAreas;
+        request.logName = "LisbonForest";
+        request.phaseName = "Lisbon forest";
+        request.rootMin = rootMin;
+        request.rootSize = kForestRootSize;
+        forestAssets_ = sceneforest::Assets{};
+        forestBuild_ = sceneforest::SceneForestBuild::launch(std::move(request));
+        if (!forestBuild_) return;
+        if (std::getenv("VULKAN_TREE_SYNC_FOREST") != nullptr ||
+            forestBuild_->complete()) {
+            // Settled before the first interactive frame: the Assets reach
+            // LocalScene through layerImpostors()/layerFoliage(), exactly like
+            // the historical synchronous load.
+            forestAssets_ = forestBuild_->finish();
+            forestBuild_.reset();
+            std::cout << "\t[LisbonForest] synchronous forest build ("
+                      << forestAssets_.instances << " instances)" << std::endl;
+        }
     }
 
     void stampLandmarks(
@@ -633,6 +704,9 @@ private:
     std::shared_ptr<LayerImpostor> padraoImpostor_;
     std::array<size_t, sceneforest::kLayerCount> forestLayerIndices_{};
     sceneforest::Assets forestAssets_;
+    // Running forest build handed to LocalScene's drain on return (null when
+    // the forest is disabled or finished synchronously).
+    std::shared_ptr<sceneforest::SceneForestBuild> forestBuild_;
     foliage::FoliageSettings forestFoliage_;
     std::shared_ptr<sceneforest::BiomeTreeCache> forestTreeCache_;
 };

@@ -1,8 +1,9 @@
 # `app/`
 
 Application-level controllers composed by `MyApp`. Each one owns a long-lived
-job or GPU resource behind a small interface so the frame code only calls
-`update`, `dispatch` or `draw`, and none of them implement UI or scene loading.
+job, GPU resource or process-wide guard behind a small interface so the frame
+code only calls `update`, `dispatch` or `draw`, and none of them implement UI or
+scene loading.
 
 **API reference:** [API.md](API.md)
 
@@ -13,8 +14,9 @@ job or GPU resource behind a small interface so the frame code only calls
 | `BenchCameraController.hpp/.cpp` | Deterministic benchmark camera paths (`static`, `pan5`, `pan60`, `dolly`, `strafe`) selected with `VULKAN_CAMERA_PATH`; captures the start pose and rebases when a new scene loads. |
 | `BlenderExportController.hpp/.cpp` | Owns the background Blender export thread, its cooperative cancel flag and the progress/phase/status snapshot polled by the main thread. |
 | `DropletController.hpp/.cpp` | Owns the GPU droplet simulation, its `DropletRenderer` and the per-scene SDF collision region; dispatches physics, draws the ray-marched droplets and throttles stats readback. |
-| `GpuProfiler.hpp/.cpp` | GPU timestamp profiler with one query pool per frame in flight, interval markers and readback into `Times` (octree traversal/shading, sky, solid, vegetation, video, cull, brush preview, leaf cards, tree impostors, SDF, post, ImGui, CPU update/record). The legacy `depthPrepass`/`water` fields stay for the stats overlay but are no longer measured. |
+| `GpuProfiler.hpp/.cpp` | GPU timestamp profiler with one query pool per frame in flight, interval markers and readback into `Times` (octree traversal/shading, sky, solid, vegetation, video, cull, brush preview, leaf cards, tree impostors, SDF, post, ImGui, CPU update/record with the cull/UBO/descriptor/barrier record sub-timers). The legacy `depthPrepass`/`water` fields stay for the stats overlay but are no longer measured. |
 | `ImGuiTheme.hpp/.cpp` | Project editor themes: the default futuristic navy/cyan style with Rajdhani body/heading fonts and the classic stock ImGui dark style/font, switchable at runtime. |
+| `SingleInstanceLock.hpp/.cpp` | Process-wide application lock: an exclusive `flock` on a per-user runtime file (`$XDG_RUNTIME_DIR`, else `/tmp`) so only one app instance runs at a time; a second launch logs the owner PID and blocks until the first exits. |
 
 ## Notes
 
@@ -40,7 +42,23 @@ job or GPU resource behind a small interface so the frame code only calls
   impostors). Cards and impostors are recorded inside solid, so `gpuTotal()`
   adds cull, brush and video but not cards/impostors.
 - The `[gpu]` line reports `total sky solid veg post imgui octreeT octreeS
-  sdf cull brush video cards impostors fps`. With `VULKAN_BENCH_REPORT=1` the
-  shutdown line `[Bench] frames=... gpu=... post=... sky=... cpu_update=...
-  cpu_record=... cull=... brush=... video=... cards=... impostors=...
-  traversal=... solid=... veg=...` adds the same per-pass means.
+  sdf cull brush video cards impostors fps`. It is a slow-frame signal: only
+  frames above 40 ms print. With `VULKAN_BENCH_REPORT=1` it keeps the fixed
+  every-32nd-readback cadence used by the benchmark logs; ordinary runs are
+  limited to one line per second (T12).
+- With `VULKAN_BENCH_REPORT=1` the shutdown line keeps the mean keys
+  `[Bench] frames=... gpu=... post=... sky=... cpu_update=... cpu_record=...
+  cull=... brush=... video=... cards=... impostors=... traversal=... solid=...
+  veg=...` and appends `gpu_median`, `gpu_p95`, `cpu_update_median`,
+  `cpu_update_p95`, `cpu_record_median`, `cpu_record_p95` (linear-interpolation
+  percentiles over the same ready frames as the means) plus the T6
+  `cpu_record_cull`, `cpu_record_ubo`, `cpu_record_desc` and
+  `cpu_record_barrier` means. The frame count is tied to the update-side ready
+  counter, so `VULKAN_BENCH_EXIT_AFTER=N` reports `frames=N` (T9).
+- `SingleInstanceLock` is acquired by `main()` before `MyApp` is constructed
+  and is held until the process exits. `flock` is released by the kernel even
+  on a crash, so the lock file is never deleted (a waiter may still hold the
+  old inode; unlinking it would let a new process bypass the waiter). It is a
+  per-user lock, shared by every build/checkout, and the descriptor is
+  `O_CLOEXEC` so spawned helpers (Blender, sound scripts) cannot keep it alive.
+  If the lock file cannot be created the app logs a warning and starts anyway.

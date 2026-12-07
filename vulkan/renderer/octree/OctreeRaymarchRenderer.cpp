@@ -10,10 +10,12 @@
 #include "../../includes/debug/DebugMode.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 
 namespace {
@@ -75,6 +77,84 @@ void formatPercent(char* out, size_t outSize, size_t value, size_t cap) {
                                       static_cast<double>(cap);
     std::snprintf(out, outSize, "%.1f%%", pct);
 }
+
+// T10: the five SPIR-V modules every raymarch pipeline is built from, in a
+// fixed order. Their combined FNV-1a 64 identifies the shader variant: any
+// edit and `make shaders` changes it, so one run log states which variant its
+// per-pipeline compile times belong to and the pipeline-cache snapshot script
+// can key a cache file per variant. Paths are relative to the app CWD (bin/),
+// exactly like getOrCreateShaderModule().
+constexpr std::array<const char*, 5> kPipelineModules = {
+    "shaders/renderer/Fullscreen.vert.spv",
+    "shaders/renderer/octree/OctreeRaymarch.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchTrace.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchShade.frag.spv",
+    "shaders/computation/octree/OctreeDerive.comp.spv",
+};
+
+struct ModuleFingerprint {
+    const char* path = nullptr;
+    VkDeviceSize bytes = 0;  // 0 = not readable from the CWD
+};
+
+// FNV-1a 64 over one module's bytes. Returns false when the file cannot be
+// read (a caller-supplied module cache may have been seeded another way); the
+// fingerprint then only covers the modules that exist, and the size column
+// shows `missing`.
+bool hashModuleFile(const char* path, uint64_t& hash, VkDeviceSize& bytes) {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file.is_open()) return false;
+    const std::streamoff size = file.tellg();
+    if (size < 0) return false;
+    file.seekg(0);
+    uint64_t h = 1469598103934665603ull;
+    constexpr size_t kChunk = 64 * 1024;
+    std::array<char, kChunk> buffer{};
+    std::streamoff remaining = size;
+    while (remaining > 0) {
+        const size_t want = static_cast<size_t>(
+            std::min<std::streamoff>(remaining, static_cast<std::streamoff>(kChunk)));
+        file.read(buffer.data(), static_cast<std::streamsize>(want));
+        const std::streamsize got = file.gcount();
+        if (got <= 0) break;
+        for (std::streamsize i = 0; i < got; ++i)
+            h = (h ^ static_cast<unsigned char>(buffer[static_cast<size_t>(i)])) *
+                1099511628211ull;
+        remaining -= got;
+    }
+    if (remaining != 0) return false;
+    hash = h;
+    bytes = static_cast<VkDeviceSize>(size);
+    return true;
+}
+
+// Combined variant fingerprint + per-module sizes for the T10 log line.
+std::array<ModuleFingerprint, kPipelineModules.size()> fingerprintModules(
+    uint64_t& variantHash) {
+    std::array<ModuleFingerprint, kPipelineModules.size()> out{};
+    variantHash = 1469598103934665603ull;
+    for (size_t i = 0; i < kPipelineModules.size(); ++i) {
+        out[i].path = kPipelineModules[i];
+        uint64_t moduleHash = 0;
+        VkDeviceSize bytes = 0;
+        if (hashModuleFile(kPipelineModules[i], moduleHash, bytes)) {
+            out[i].bytes = bytes;
+            // Mix the per-module hash so the combination is order-sensitive
+            // and never collapses two different module sets.
+            variantHash = (variantHash ^ moduleHash) * 1099511628211ull;
+        } else {
+            variantHash = (variantHash ^ 0x9e3779b97f4a7c15ull) *
+                          1099511628211ull;
+        }
+    }
+    return out;
+}
+
+uint64_t elapsedMs(const std::chrono::steady_clock::time_point& start) {
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                     std::chrono::steady_clock::now() - start)
+                                     .count());
+}
 } // namespace
 
 void OctreeRaymarchRenderer::init(VulkanApp* app) {
@@ -93,10 +173,40 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
     // T7: make the hard budget observable before the first revision. A device
     // range below NODE_CAP is the effective cap; every larger table is refused
     // (and logged) by upload() instead of being silently truncated.
+    //
+    // The root table is small but still a storage-buffer descriptor range:
+    // SHADER_MAX_ROOTS * 48 B must fit maxStorageBufferRange. Every Vulkan 1.3
+    // device guarantees at least 128 MiB, so the 1536 B a 32-root table needs
+    // always fits; the check is here so the invariant is verified, not assumed,
+    // and the log states the root bytes next to the ceiling. The per-revision
+    // root percentage (16/32 = 50% on Lisbon) is logged by logBudget().
+    const VkDeviceSize maxRange = static_cast<VkDeviceSize>(app->getMaxStorageBufferRange());
+    const VkDeviceSize rootRangeBytes =
+        static_cast<VkDeviceSize>(SHADER_MAX_ROOTS) * kRootBytes;
+    if (maxRange < rootRangeBytes) {
+        std::cerr << "[OctreeRaymarchRenderer] storage-buffer range " << maxRange
+                  << " B cannot hold the " << SHADER_MAX_ROOTS
+                  << "-root table (" << rootRangeBytes
+                  << " B); SDF raymarch disabled" << std::endl;
+        return;
+    }
     std::cout << "[OctreeRaymarchRenderer] node budget NODE_CAP=" << NODE_CAP
               << " maxNodes=" << maxNodes_
               << (maxNodes_ < NODE_CAP ? " (device range below NODE_CAP)" : "")
-              << " RM_MAX_ROOTS=" << SHADER_MAX_ROOTS << std::endl;
+              << " RM_MAX_ROOTS=" << SHADER_MAX_ROOTS
+              << " (root buffer " << rootRangeBytes << " B of " << maxRange
+              << " B maxStorageBufferRange; ROOT_CAP=" << ROOT_CAP << " = "
+              << static_cast<VkDeviceSize>(ROOT_CAP) * kRootBytes << " B)"
+              << std::endl;
+    // The C++ gate mirrors a GLSL compile-time array bound; neither side can
+    // detect the other at run time. State the requirement once per run so a
+    // 16-root shader with a 32-root publish (roots 17..32 silently dropped by
+    // the shader's min()) is a visible configuration error, not a mystery.
+    std::cout << "[OctreeRaymarchRenderer] RM_MAX_ROOTS=" << SHADER_MAX_ROOTS
+              << " must match RM_MAX_ROOTS in "
+                 "shaders/includes/octree/RaymarchPrelude.glsl; rebuild the "
+                 "shaders after changing either side (T7)"
+              << std::endl;
     // T8 escape hatch / A/B control: VULKAN_OCTREE_PARTIAL_UPLOAD=0 keeps the
     // persistent staging arena but always gathers the full node table, so a
     // partial publish can be pixel-compared with a full one.
@@ -107,6 +217,40 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                          "full table uploads (partial-upload A/B reference)"
                       << std::endl;
         }
+    }
+    // T8 verification hook: add the uploaded table hash to every publish line so
+    // a second-revision partial publish and its full-upload control can be
+    // compared by hash instead of by eye (see upload()).
+    if (const char* hashEnv = std::getenv("VULKAN_OCTREE_PUBLISH_HASH")) {
+        if (std::strcmp(hashEnv, "1") == 0) {
+            publishHash_ = true;
+            std::cout << "[OctreeRaymarchRenderer] VULKAN_OCTREE_PUBLISH_HASH=1: "
+                         "publish lines carry hash=<16 hex> of the uploaded bytes"
+                      << std::endl;
+        }
+    }
+    // T10: one variant fingerprint per run. The per-pipeline compile lines
+    // below say what the driver spent; this line says on which shader variant.
+    // It is FNV-1a over the same five SPIR-V modules the pipelines use, so any
+    // shader edit that reaches bin/shaders/ changes it.
+    {
+        uint64_t variantHash = 0;
+        const auto modules = fingerprintModules(variantHash);
+        char variant[17] = {};
+        std::snprintf(variant, sizeof(variant), "%016llx",
+                      static_cast<unsigned long long>(variantHash));
+        std::cout << "[OctreeRaymarchRenderer] pipeline variant " << variant
+                  << " (";
+        for (size_t i = 0; i < modules.size(); ++i) {
+            std::cout << (i ? ", " : "") << modules[i].path << " ";
+            if (modules[i].bytes != 0)
+                std::cout << modules[i].bytes << " B";
+            else
+                std::cout << "missing";
+        }
+        std::cout << "); snapshot it with scripts/pipeline_cache_snapshot.sh "
+                     "save-variant after the first warm run"
+                  << std::endl;
     }
     app_ = app;
     revisions_.reserve(4);
@@ -271,9 +415,9 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         // that defeats RADV's optimizer) the driver can sit here for minutes,
         // and without this line the run log simply stops at the single-pass
         // report above.
-        std::cout << "[OctreeRaymarchRenderer] compiling split traversal/shading "
-                     "pipelines..." << std::endl;
-        const auto splitCompileStart = std::chrono::steady_clock::now();
+        std::cout << "[OctreeRaymarchRenderer] compiling split traversal "
+                     "pipeline..." << std::endl;
+        const auto traceCompileStart = std::chrono::steady_clock::now();
         ShaderStage traceStage(
             app->getOrCreateShaderModule(
                 "shaders/renderer/octree/OctreeRaymarchTrace.frag.spv"),
@@ -288,6 +432,12 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
             app->getDevice(), app, HIT_RECORD_FORMAT, VK_FORMAT_D32_SFLOAT,
             pipelineLayout_, { vertStage.info, traceStage.info }, traceOpts,
             "OctreeRaymarchRenderer: hit record traversal");
+        // T10: the traversal fragment is the SDF march itself, so its compile
+        // time is the one the 364 s report measured. Report it on its own line
+        // (ms, default verbosity) instead of only in the combined split total.
+        std::cout << "[OctreeRaymarchRenderer] traversal pipeline=" << tracePipeline_
+                  << " (compiled in " << elapsedMs(traceCompileStart) << " ms)"
+                  << std::endl;
 
         // ── R1 pass 2: shading (hit record -> final colour) ───────────────
         // Set 3 holds the record textures. It is a separate layout/pool/set so
@@ -349,16 +499,18 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         shadeOpts.depthWriteEnable = false;
         shadeOpts.depthCompareOp = VK_COMPARE_OP_ALWAYS;
         shadeOpts.colorFormats = { app->getSwapchainImageFormat() };
+        std::cout << "[OctreeRaymarchRenderer] compiling split shading "
+                     "pipeline..." << std::endl;
+        const auto shadeCompileStart = std::chrono::steady_clock::now();
         shadingPipeline_ = RendererUtils::buildFullscreenPipeline(
             app->getDevice(), app, app->getSwapchainImageFormat(),
             VK_FORMAT_D32_SFLOAT, shadingLayout_, { vertStage.info, shadeStage.info },
             shadeOpts, "OctreeRaymarchRenderer: hit record shading");
-
-        const double splitCompileMs = std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - splitCompileStart).count();
-        std::cout << "[OctreeRaymarchRenderer] split pipelines trace=" << tracePipeline_
-                  << " shading=" << shadingPipeline_
-                  << " (compiled in " << splitCompileMs << " ms)" << std::endl;
+        // T10: pass 2 compiles the shared shading body on its own; a cache miss
+        // here is independent of the traversal miss, so report it separately.
+        std::cout << "[OctreeRaymarchRenderer] shading pipeline=" << shadingPipeline_
+                  << " (compiled in " << elapsedMs(shadeCompileStart) << " ms)"
+                  << std::endl;
 
         // The app owns the modules; do not destroy them with the stage holder.
         vertStage.info.module = VK_NULL_HANDLE;
@@ -438,6 +590,9 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                     info.stage.module = deriveModule;
                     info.stage.pName = "main";
                     info.layout = deriveLayout_;
+                    std::cout << "[OctreeRaymarchRenderer] compiling derive "
+                                 "compute pipeline..." << std::endl;
+                    const auto deriveCompileStart = std::chrono::steady_clock::now();
                     if (vkCreateComputePipelines(app->getDevice(), app->getPipelineCache(),
                                                  1, &info, nullptr,
                                                  &derivePipeline_) != VK_SUCCESS) {
@@ -447,6 +602,12 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                     } else {
                         app->resources.addPipeline(
                             derivePipeline_, "OctreeRaymarchRenderer: derivePipeline");
+                        // T10: the derive pass shares the node-record layout but
+                        // has its own module; its compile cost is independent.
+                        std::cout << "[OctreeRaymarchRenderer] derive pipeline="
+                                  << derivePipeline_ << " (compiled in "
+                                  << elapsedMs(deriveCompileStart) << " ms)"
+                                  << std::endl;
                     }
                 }
             }
@@ -761,11 +922,20 @@ int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
         uploadStaging_.valid = table.version != 0;
         const double uploadMs = std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - uploadStart).count();
+        // T8 verification hook: an adopted revision uploads the same bytes as
+        // its base, so it reports the same hash (the script treats an adopt as
+        // "the edit did not change the table", not as a partial publish).
+        char hashText[24] = {};
+        if (publishHash_) {
+            std::snprintf(
+                hashText, sizeof(hashText), " hash=%016llx",
+                static_cast<unsigned long long>(octreeRaymarchTableHash(table)));
+        }
         std::cout << "[OctreeRaymarchRenderer] revision " << table.version
                   << " shared: " << nodeCount << " nodes, " << rootCount
                   << " roots, " << revisions_.size() << " pool entries, "
                   << "upload=adopt " << uploadMs << " ms (bytes match revision "
-                  << baseVersion << ", no transfer)" << std::endl;
+                  << baseVersion << ", no transfer)" << hashText << std::endl;
         // The adopted revision already has the new version; report the budget
         // from the same path as a fresh publish.
         logBudget(table.version, rootCount, nodeCount);
@@ -795,6 +965,11 @@ int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
     }
     VkDeviceSize nodeGatheredBytes = 0;
     for (const UploadRange& range : changed) nodeGatheredBytes += range.size;
+    // T8: a changed set that covers every page leaves nothing to copy from the
+    // base. The gather is then a full host upload in all but name, so report
+    // and submit it through the full path (one staging->node copy, no base
+    // barrier) instead of labelling it partial.
+    if (partial && nodeGatheredBytes == nodeBytes) partial = false;
     const VkDeviceSize copyBytes =
         partial ? nodeBytes - nodeGatheredBytes : 0;
 
@@ -1055,6 +1230,14 @@ int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
         static_cast<double>(nodeGatheredBytes) / (1024.0 * 1024.0);
     const double copyMB = static_cast<double>(copyBytes) / (1024.0 * 1024.0);
     const double rootKB = static_cast<double>(rootBytes) / 1024.0;
+    // T8 verification hook (off by default): hash of the exact bytes this
+    // revision uploads, computed AFTER uploadMs so the diagnostic never hides
+    // in the publish time.
+    char hashText[24] = {};
+    if (publishHash_) {
+        std::snprintf(hashText, sizeof(hashText), " hash=%016llx",
+                      static_cast<unsigned long long>(octreeRaymarchTableHash(table)));
+    }
     std::cout << "[OctreeRaymarchRenderer] revision " << rev.version
               << " shared: " << rev.nodeCount << " nodes, " << rev.rootCount
               << " roots, " << revisions_.size() << " pool entries, ";
@@ -1072,10 +1255,11 @@ int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
                   << " ms, submit " << submitMs << " ms, node gather " << gatherMB
                   << " MB, root " << rootKB << " KB, copy " << copyMB << " MB)";
     }
-    std::cout << std::endl;
+    std::cout << hashText << std::endl;
 
     // T7 budget observability: one line per published revision, warnings for a
-    // metric at >= 80%. Root headroom is the hard cliff (Lisbon is 16/16).
+    // metric at >= 80%. Root headroom is the hard cliff: Lisbon was 16/16 at
+    // the old RM_MAX_ROOTS=16 and is 16/32 (50%) after the T7 raise.
     logBudget(table.version, rootCount, nodeCount);
     return revision;
 }

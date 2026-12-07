@@ -17,24 +17,24 @@ the saved `.scene` bundle directory: bundles are read and written through
 | File / folder | Purpose |
 |---|---|
 | `Scene.hpp/.cpp` | Abstract scene: dynamic layer list, loader entry point, chunk-topology flattening, SDF region/raymarch tables, debug cube walks and layer id constants. |
-| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. It adopts the app-global tree layers through `addGlobalLayers` and preserves them across reset/save/load/pool shutdown; `removeGlobalLayers` drops them from a single scene (Lisbon/Madeira and the isolated test/music/pattern scenes do not adopt the shared forest; Lisbon/Madeira build their own scene-local forests instead). Its raymarch-table build has an incremental path that rebuilds only one dirty layer's contiguous BFS slice and splices it into the previous revision. |
-| `GlobalTrees.hpp/.cpp` | App-global procedural biome forest for Main/Open World: owns the nine shared tree `Layer`s (ids 3..11), starts its background build lazily when a terrain tab adopts it, uses the shared `BiomeTreeCache`, publishes the assets once on the main thread and stops the octree pools at shutdown. Vulkan-free. |
-| `BiomeForestBuilder.hpp/.cpp`, `BiomeForestBuildSettings.hpp`, `BiomeForestAssets.hpp` | Shared forest build used by `GlobalTrees` and the Lisbon/Madeira loaders: places groves with `treeimpostor::findBiomeForests`, takes the cached nine tree models, creates per-place impostor/leaf-card assets and stamps the SDF into the target octrees. The scene path resets each target to the terrain's root cube and uses the scene's own DEM height function. |
+| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. It adopts the app-global tree layers through `addGlobalLayers` and preserves them across reset/save/load/pool shutdown; `removeGlobalLayers` drops them from a single scene (Lisbon/Madeira and the isolated test/music/pattern scenes do not adopt the shared forest; Lisbon/Madeira build their own scene-local forests instead). Its raymarch-table build has an incremental path that rebuilds only one dirty layer's contiguous BFS slice and splices it into the previous revision. It also owns the scene-local forest late-binding drain: `loadScene` takes a loader's still-running `sceneforest::SceneForestBuild`, attaches the finished units to the matching layers on a scene thread, exposes `sceneForestBuilding()` as the poll and bumps `sceneForestRevision()` once after the far batch so the host rebuilds the SDF table. `loadScene` logs the loader-side raymarch root budget (`kSceneRootBudget = 32`, `kRendererRootLimit = 32`) so a scene cannot silently exceed it. |
+| `GlobalTrees.hpp/.cpp` | App-global procedural biome forest for Main/Open World: owns the nine shared tree `Layer`s (ids 3..11), starts its background build lazily when a terrain tab adopts it, uses the shared `BiomeTreeCache`, builds near-first and publishes each finished family/generation unit onto its shared layer as it completes (the host's per-frame asset sync and raymarch signature then show it), keeps `publish()` as the final main-thread completion step and stops the octree pools at shutdown. Vulkan-free. |
+| `BiomeForestBuilder.hpp/.cpp`, `BiomeForestBuildSettings.hpp`, `BiomeForestAssets.hpp` | Shared forest build used by `GlobalTrees` and the Lisbon/Madeira loaders: places groves with `treeimpostor::findBiomeForests`, takes the cached nine tree models, creates per-place impostor/leaf-card assets and stamps the SDF into the target octrees. The scene path resets each target to the terrain's root cube and uses the scene's own DEM height function. `BuildSettings::prioritizeView` + `preferredCenter` start the units nearest the view first and `UnitCompleteCallback` reports each finished unit while the far ones still stamp; placement, per-layer instance order, stamp work and the returned assets are unchanged. `BuildSettings::forestMask` optionally constrains placement to an OSM woodland mask (Lisbon/Madeira). `SceneForestBuild` is the off-thread wrapper: `launch()` resets the target roots on the calling (content) thread and starts the build; `waitForUnit`/`takeCompleted`/`finish` hand the finished units and the final `Assets` to the owning drain, which is what makes the scene load stop blocking on the far families. |
 | `BiomeTreeCache.hpp/.cpp`, `BiomeTreeModel.hpp` | App-owned cache of the nine baked tree models (generated `TreeHandler` + immutable `LayerImpostorAtlas`). The first forest builds it once; Main, Lisbon and Madeira then only place/stamp instances and share the atlases. Thread-safe lazy build with cancellation. |
 | `RemoteScene.hpp/.cpp` | `Scene` backed by the chunk-streaming server; downloads the snapshot, replays records through stub nodes and receives live batches on a receiver thread. |
 | `SceneLoaderCallback.hpp`, `SceneCameraPose.hpp` | Loader contract (layer octrees/handlers, impostor and foliage bindings, persistent event listener) and the optional framing pose/far plane a loader supplies. |
 | `MainSceneLoader.hpp` | Full Main scene: a round heightmap island clipped to a ball, with a flat-topped sea, fire, roads, the shared `TestObjectCatalog`; owns the camera-following `InfiniteTerrainListener`. The biome trees are no longer part of this loader — `GlobalTrees` builds them lazily when a Main/Open World tab adopts the shared layers. |
 | `OpenWorldLoader.hpp` | Inigo Quilez-style open world: a 30.7 km square island height field with ridged mountains and an exact shoreline water clip. |
-| `LisbonLoader.hpp` | Real-world Lisbon scene: a 40 x 50 km UTM 29N crop built at runtime by opening the zipped EU-DEM tiles one by one through GDAL and warping the mosaic in memory, the Tagus/Atlantic water volume, a scene-local nine-layer biome forest placed on the real DEM, the five per-scene landmark layers (`Cristo Rei`, `Ponte 25 de Abril`, `Castelo de São Jorge`, `Aqueduto das Águas Livres`, `Padrão dos Descobrimentos`) and the OSM main-highway network stamped into the terrain as additive asphalt benches/embankments; forest and landmark layers use near-SDF/far-impostor hand-off. |
+| `LisbonLoader.hpp` | Real-world Lisbon scene: a 40 x 50 km UTM 29N crop built at runtime by opening the zipped EU-DEM tiles one by one through GDAL and warping the mosaic in memory, the Tagus/Atlantic water volume, a terrain paint and a scene-local nine-layer biome forest both driven by the OSM woodland mask (terrain: `LisbonBrush`, density-weighted groves) and the five per-scene landmark layers (`Cristo Rei`, `Ponte 25 de Abril`, `Castelo de São Jorge`, `Aqueduto das Águas Livres`, `Padrão dos Descobrimentos`); forest and landmark layers use near-SDF/far-impostor hand-off. |
 | `LisbonGeoreference.hpp` | UTM crop bounds, landmark coordinates/yaw and bridge bearing shared by the loader and `models/`. |
-| `MadeiraLoader.hpp` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles under `heightmaps/madeira/`, opened one by one through GDAL and warped to UTM 28N at 200 m; terrain, Atlantic water and a scene-local nine-layer biome forest placed on the real DEM. |
+| `MadeiraLoader.hpp` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles under `osm/heightmaps/madeira/`, opened one by one through GDAL and warped to UTM 28N at 200 m; terrain painted by `MadeiraBrush` from the OSM woodland mask, Atlantic water and a scene-local nine-layer biome forest placed inside the same mapped woods, with grove density following the local OSM cover. |
 | `MadeiraGeoreference.hpp` | UTM 28N centre, 112 x 88 km crop, 200 m grid, elevation range and `utmToWorld`. |
 | `TestSceneLoader.hpp`, `TestScene.hpp` | Test-object loader and its document: single-shape mode stamps the selected `TestShape` (the enum itself stays in `utils/TestShape.hpp`) at the origin, with per-shape camera framing. |
 | `TestObjectCatalog.hpp` | Shared catalogue that stamps every test shape (including generated trees) into layer octrees, used by the Main and Test loaders. |
 | `MusicSceneLoader.hpp`, `MusicScene.hpp` | Music-reactive scene: seven horizontal capsules on nine secondary-SDF pattern slots, with its descriptor and camera pose. |
 | `PatternTestLoader.hpp`, `BlendTestLoader.hpp`, `DisplacementTestLoader.hpp` | Focused deterministic test scenes for pattern displacement, smooth blending and true displacement without the full catalogue build. |
 | `InfiniteTerrainListener.hpp/.cpp` | Extends the Main height field around the camera: one smooth heightmap volume per update after an occupancy probe (coverage radius horizontally, map-ball radius vertically), using the initial map sphere for the probe height and plane, deferred until after submission. |
-| `SceneMaterialTable.hpp/.cpp`, `SceneTextureTriple.hpp`, `SceneMixerDesc.hpp` | Built-in 63 texture triples, 12 generated mixer layers, stable `kSceneLayerBark*` indices and the default `MaterialProperties` table shared with the headless paths. |
+| `SceneMaterialTable.hpp/.cpp`, `SceneTextureTriple.hpp`, `SceneMixerDesc.hpp` | Built-in 78 texture triples, 33 generated mixer layers, stable `kSceneLayerBark*` indices and the default `MaterialProperties` table shared with the headless paths. |
 | `SceneManager.hpp/.cpp` | Tab list, deferred switch/close/new/load requests, background content build, content state/error and the main-thread `poll()`. The host boundary lives in `SceneHost.hpp`, the per-build snapshot in `LoadContext.hpp`. |
 | `SceneHost.hpp` | Application-side hooks implemented by `MyApp`: quiesce/rebuild GPU state, fill load options, snapshot layer handlers and switch tabs. |
 | `LoadContext.hpp` | Per-build snapshot of layer handlers, material slots and settings handed to the content build thread. |
@@ -55,13 +55,12 @@ the saved `.scene` bundle directory: bundles are read and written through
   assets, foliage assets, a camera pose and a persistent event listener. The
   application supplies GPU wiring through the `SceneHost` interface, so the
   documents and managers here stay CPU-only.
-- Landmark geometry and the OSM road reader live in [`models/`](../models/README.md)
+- Landmark geometry lives in [`models/`](../models/README.md)
   (`models/statues`, `models/buildings`, `models/infrastructure`); Lisbon
   appends five named per-scene Solid layers, `Cristo Rei`,
   `Ponte 25 de Abril`, `Castelo de São Jorge`, `Aqueduto das Águas Livres`
   and `Padrão dos Descobrimentos`, in `MyApp::prepareContentLoad` before the
-  build. Roads reuse the opaque terrain layer, so they add no octree root.
-  The loader receives their positional ids/names through
+  build. The loader receives their positional ids/names through
   `SceneLoaderCallback::setSceneLayers`, stamps them with no-op chunk
   collectors and returns near/far impostor bindings with
   the two independent gates; the raymarch table renders the real SDF and
@@ -75,9 +74,55 @@ the saved `.scene` bundle directory: bundles are read and written through
   `Scene::globalLayerCount/globalLayerAt` expose that subset to the Layers
   widget. Global layers are marked `Layer::isGlobal()` and are skipped by
   per-scene reset, save and shutdown.
+- The forest builder is view-ordered and can publish per unit. `GlobalTrees`
+  enables `BuildSettings::prioritizeView` from the Main framing point `(0,0,0)`
+  (the app-global forest has no loader camera), Lisbon/Madeira from their
+  `cameraPose().position`; the unit whose nearest trunk is closest starts
+  first. At most `VULKAN_TREE_STAMP_UNITS` workers stay alive and
+  `build()` reports each finished unit through `sceneforest::UnitCompleteCallback`
+  on its own thread, so no per-unit callback runs concurrently. `GlobalTrees`
+  uses that callback to attach impostor/leaf-card assets and enable the shared
+  layer unit by unit. The active scene's existing per-frame
+  `refreshTreeImpostorAssets()` / `refreshTreeFoliageAssets()` and the
+  `impostor` bit in `raymarchLayerSignature()` see the new assets without any
+  `MyApp` change, so the real SDF, cards and billboards of the near family
+  appear while the far units still stamp. An attach can cost one raymarch
+  revision and one leaf-card buffer rebuild, but the host debounces to one build
+  in flight, so units that finish in the same stamp wave (the default six slots)
+  coalesce into a single revision and time-to-first-forest is bought with a
+  couple of revisions rather than one per family. The final `publish()`
+  re-attaches every unit idempotently (same `LayerImpostor` pointer, so the GPU
+  impostor renderer skips the upload), and the finished state is unchanged.
+  `VULKAN_TREE_NO_PROGRESSIVE_PUBLISH` keeps the near-first order but restores
+  the single post-completion publish, which is the switch for captures that
+  compare frames across runs (`scripts/test_trees.sh` determinism).
+  Lisbon/Madeira use the same ordering and the same per-unit reporting, but
+  `sceneforest::build` no longer runs on the content thread: the loader calls
+  `sceneforest::SceneForestBuild::launch` and returns, then
+  `LocalScene::loadScene` takes the job through
+  `sceneforest::SceneForestLateBinding` and drains it on a scene-owned thread.
+  The drain attaches the first finished (nearest) unit's cards/impostors as
+  soon as it lands and batches the remaining units when the build ends. The SDF
+  table revision is deliberately coalesced to that batch (`sceneForestRevision()`
+  bumps once): rebuilding while the nine stamp workers still run caused a
+  measured 500 ms frame class, while the near family's cards and billboards are
+  visible without the table. Units are resolved by octree identity, so a layer
+  removed or a bundle reloaded after `loadScene()` drops the unit instead of
+  attaching it to a foreign octree; the final `Assets` snapshot is reconciled
+  idempotently, which makes the settled state identical to the synchronous path.
+  `loadScene` therefore returns before the far families finish: `SceneManager`
+  marks the tab ready and the first table revision is built from the terrain
+  and landmarks. `LocalScene::sceneForestBuilding()` is the poll for a host that
+  wants a settled forest (also exposed for the agent's content gate);
+  `VULKAN_TREE_SYNC_FOREST` restores the historical blocking build for a
+  load-time A/B.
+  `VULKAN_TREE_NO_VIEW_ORDER` disables just the ordering (same content,
+  canonical order) for an A/B; `VULKAN_NO_TREES` remains the exact no-forest
+  path.
 - Lisbon and Madeira set `SceneType::sceneForest`: `MyApp` adds their nine
   scene-local tree layers (ids 3..11) before the content build, and the loader
-  stamps them with `sceneforest::build` on its own DEM height function. The
+  starts a `sceneforest::SceneForestBuild` on its own DEM height function (the
+  job owns the shared DEM raster and the OSM mask, never a loader local). The
   global forest stays off for those types. Test/Music/pattern types set both
   flags false, so a TestScene capture stays at 2 roots / ~900 nodes instead of
   11 roots / ~220k nodes and cannot trip the GPU watchdog.
@@ -87,12 +132,40 @@ the saved `.scene` bundle directory: bundles are read and written through
   switch no longer pays the 9--12 s generation/atlas bake again. The cached
   `LayerImpostorAtlas` data is shared by Main, Lisbon and Madeira; each layer
   keeps only its own `LayerImpostorInstance` list and `LayerFoliage` cards.
+  Lisbon and Madeira point `BuildSettings::forestMask` at the 100 m
+  `ForestMask` built from their `osm/forest/<scene>_forest.geojson`, so the
+  groves follow the mapped woodland instead of the grass-material bands; the
+  mask replaces the grass gate with a land/slope gate, and each grove's quota
+  follows the local OSM cover so solid forest blocks are dense and thin strips
+  sparse (defaults: Lisbon 192, Madeira 240 trees per family).
   The forest layers are appended after the Lisbon landmarks, so their roots
   form the trailing raymarch tail: `MyApp::updateTreeRealLayer` hides a root
   outside its grove hand-off, trims the trailing hidden root count and removes
   the matching leaf-card tail. At the default cameras Lisbon visits 6 of 16
-  roots (0.999--1.004 s) and Madeira 2 of 11 (0.729 s), with the billboards
-  covering the gap up to the 1.10/1.30 hand-off hysteresis.
+  roots and Madeira 2 of 11, with the billboards covering the gap up to the
+  1.10/1.30 hand-off hysteresis. The 576-tree Madeira forest publishes its
+  node count in `docs/madeira.md`; Lisbon's scene has 16 roots of the 32-root
+  table.
+- The scene-local forest drain is bounded by the scene's own lifetime.
+  `LocalScene` stops it before anything that would invalidate the stamps:
+  `loadScene` (a second load must not inherit a build), `load` (bundle layers
+  replace the targets), `resetAllLayers` (it resets the octrees the worker
+  writes), `stopPools` and the destructor. Stopping cancels the builder (it
+  checks the flag between instances and between units) and joins both the
+  drain and the builder, so nothing references a `Layer` or an `Octree` after
+  the scene drops it. Removed layers are retired rather than destroyed, so the
+  worker's target octrees stay alive even if the user deletes a forest layer
+  mid-build; the drain then drops that unit by octree identity.
+- The loader-side raymarch root budget is checked at the end of
+  `LocalScene::loadScene`: it counts the layers the table pass would accept
+  (`Solid`/`Water`, octree present, enabled or impostor-backed) and prints
+  `[LocalScene] raymarch root budget: N/32`. Above
+  `LocalScene::kSceneRootBudget` (32) or `kRendererRootLimit` (32, mirror of
+  `OctreeRaymarchRenderer::SHADER_MAX_ROOTS` / shader `RM_MAX_ROOTS`) it is an
+  error; at 80% or more it warns that there is no headroom for another root
+  layer. The check runs before the tab is marked ready, and the late forest
+  units only set impostors on already-counted layers, so a new landmark cannot
+  grow the root count invisibly.
 - `.scene` V3 bundles no longer store the nine tree layers; V2 bundles that do
   are still readable (their positions 3..11 are consumed and discarded because
   the forest is rebuilt at startup).
@@ -103,10 +176,19 @@ the saved `.scene` bundle directory: bundles are read and written through
   (`terrain`, `props`, `objects`, `water`, `fire+road`, `triangle strips`,
   `paint boxes`) plus `[load] loader total <ms>`. `GlobalTrees` runs on its own
   setup thread and prints `[load] global trees placement|bake|stamp|total
-  <ms>` plus `[load] global trees published <ms>` when the main thread attaches
-  the shared assets. `MyApp` adds `[load] impostor upload <ms>` for the
-  synchronous GPU mirror that runs on the render thread before the first
-  drawable frame. These lines are the attribution source for the loader budget
+  <ms>`, one `[GlobalTrees] <layer> published at <ms> ms after build start` line
+  per near-first unit and `[load] global trees published <ms>` when the main
+  thread attaches the shared assets (its build prints
+  `[GlobalTrees] near-first stamp order from ...` once). Lisbon/Madeira print
+  `[<Name>Forest] scene forest build started`, one `[<Name>Forest] <layer>
+  completed at <ms> ms` per finished unit and `[<Name>Forest] scene forest
+  build finished|cancelled at <ms> ms`; the scene drain prints `[LocalScene]
+  <Name>Forest unit <slot> ('<layer>') attached at <ms> ms` and `[LocalScene]
+  scene forest late binding complete`, and `loadScene` reports whether the
+  scene forest is still draining plus the raymarch root budget. `MyApp` adds
+  `[load] impostor upload <ms>` for the synchronous GPU mirror that runs on the
+  render thread before the first drawable frame. These lines are the attribution
+  source for the loader budget
   in
   [docs/renderdoc/mainscene_loader_rendering.tex](../docs/renderdoc/mainscene_loader_rendering.tex).
 - `SceneManager::stopPools()` is terminal because thread pools cannot restart;

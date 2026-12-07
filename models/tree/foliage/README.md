@@ -79,6 +79,44 @@ documented in [`docs/foliage.md`](../../../docs/foliage.md#build-time-card-lod).
 No GPU or renderer change is involved: a capped build simply uploads fewer
 `FoliageInstance` records.
 
+### Runtime card LOD (default) and the T13 decision
+
+`shaders/renderer/foliage/Foliage.vert` derives a per-card rank limit from the
+projected card height (`0.5 * size * |P[1][1]| / distance`): all 16 ranks above
+1.0% of the viewport height, 8 ranks down to 0.3%, 4 below that. That runtime
+LOD is unconditional and *is* the default: no setting or environment variable
+is involved, and it costs no instance memory. The build-time rank cap is the
+opt-in complement.
+
+The iteration-4 crown-overdraw item (T13) measured what the two tiers are worth
+at the cork view: 161,664 maximal replay cards with a 62-layer maximum and a
+p99 of 35 layers at the default; `VULKAN_FOLIAGE_CARD_RANKS=8` emits 80,832
+cards with a 36-layer maximum and a p99 of 19, at a measured card interval of
+0.42 ms inside a 57.70 ms shading interval (early-z already absorbs most
+layers today), so the default-path gain is 0.2-0.3 ms now and 0.5-2 ms at
+higher resolution or after the trace/water fixes.
+
+Decision: **keep every default at its current value** - the shader tiers stay
+16/8/4 and `FoliageCardLod` stays off (16/16, `distance = 0`).
+
+- The p99 overdraw tail comes from *near* crowns, and the runtime LOD
+  deliberately keeps all 16 ranks there. Lowering the near threshold would thin
+  mid-distance crowns that are not over-drawing, i.e. it would change the image
+  without addressing the layer tail.
+- The only lever that removes whole near-crown layers is the build-time rank
+  cap, which changes the emitted card vector (and `hashSettings()`); that is a
+  visual-quality decision, not a safe runtime default.
+- No shader-only change can both keep the close crown identical and cut the
+  near-crown layers: the cards are genuinely visible, so p99 <= 20 needs fewer
+  generated ranks, not a cheaper draw.
+
+Before anyone flips a default, run the T13 gate: rebuild the maximal overdraw
+CSV (`docs/renderdoc/tools/overdraw_heatmap.py --maximal`, committed as
+`overdraw_cork.csv`), capture the cork and a close crown view, and compare
+`[Bench]` solid/card intervals. Acceptance: p99 <= 20, <= 81k cards, and an
+identical first-ring capture. Until that comparison exists, the opt-in default
+is unchanged on purpose.
+
 ## Integration path
 
 1. Build a card vector for every tree spot (same transforms as the SDF trees):

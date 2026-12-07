@@ -17,20 +17,36 @@ Octree SDF raymarch terrain path and the only solid/water terrain renderer. `Oct
 - The record's `meta.w` carries the accepted primary march iteration count. Debug view 64 (`DebugMode::PrimaryMarchIterations`) is the only march-telemetry view that runs this split pair; the displacement counters still force the single-pass pipeline through `needsMarchTelemetry()`.
 - The two passes use separate dynamic-rendering scopes because the hit-record layout transition needs a pipeline barrier, which is illegal inside a rendering instance.
 - `init()` logs each raymarch pipeline compile *before* the `vkCreateGraphicsPipelines` call and the elapsed time afterwards. The single-pass and split modules are the engine's largest, and RADV can spend minutes in the compiler after a shader edit; without the leading line a run log stops at the previous stage and looks like a hang.
+- **T10 shader iteration.** `init()` reports every OctreeRaymarch pipeline separately at default verbosity:
+  `compiling single-pass raymarch pipeline...` → `pipeline=<h> layout=<h> (compiled in <ms> ms)`,
+  `compiling split traversal pipeline...` → `traversal pipeline=<h> (compiled in <ms> ms)`,
+  `compiling split shading pipeline...` → `shading pipeline=<h> (compiled in <ms> ms)`, and
+  `compiling derive compute pipeline...` → `derive pipeline=<h> (compiled in <ms> ms)`.
+  It also prints one `pipeline variant <16 hex>` line: FNV-1a over the five SPIR-V modules those pipelines use (`Fullscreen.vert`, `OctreeRaymarch`, `OctreeRaymarchTrace`, `OctreeRaymarchShade`, `OctreeDerive`) with their byte sizes, so a compile time is attributable to a shader variant instead of to shell history.
+  `scripts/pipeline_cache_snapshot.sh` now snapshots per variant: `variant` prints `rm-<12 hex>` over the same five modules, `save-variant [label]` snapshots the warm `bin/pipeline_cache.bin` under that id, and `restore-variant [label]` restores only a snapshot whose recorded variant matches the current `bin/shaders/` (otherwise it lists the candidates and refuses; plain `restore <name>` still forces any snapshot). The `list` output gains a `VARIANT (match|differs)` column. This is what makes an A/B cheap: the control's warm entries survive the edit in their own snapshot, and RADV keys its cache by shader code, so restoring a matching snapshot warms exactly the pipelines for those modules.
+  **Remaining pipeline-library work (not applied).** A renderer-owned per-variant `VkPipelineCache` would stop every OctreeRaymarch A/B from invalidating the shared `bin/pipeline_cache.bin`, but the graphics paths cannot take one today: `VulkanApp::createGraphicsPipeline` creates against its private `pipelineCache`, and `RendererUtils::buildFullscreenPipeline` (header inline) plus the derive path call `vkCreateGraphicsPipelines`/`vkCreateComputePipelines` with `app->getPipelineCache()`; none accepts a caller-supplied cache handle. The exact follow-up is: (1) add an optional `VkPipelineCache` parameter (default `app->getPipelineCache()`) to `VulkanApp::createGraphicsPipeline(WithLayout)` and `RendererUtils::buildFullscreenPipeline` — a `VulkanApp`/`RendererUtils` change, which is why it is not in this change; (2) in `OctreeRaymarchRenderer::init()`, create a renderer-owned `VkPipelineCache` seeded from `bin/octree_cache_<variant>.bin` (`variant` = the FNV fingerprint logged above), use it for the single-pass/traversal/shading pipelines and for the derive compute pipeline (that one can switch today, it calls `vkCreateComputePipelines` directly), and persist it with `vkGetPipelineCacheData()` in `cleanup()`; (3) then move the split pair to pipeline libraries: `VK_KHR_pipeline_library` with the traversal and shading fragment stages as separate libraries linked into the fullscreen pipelines, pre-created during load, with `VK_KHR_pipeline_binary` (already detected by the device init) storing the linked binary per pipeline. The per-variant snapshots and per-pipeline compile logs above are the interim tooling until (1)–(2) land.
 - `upload()` must run after the frame-slot fence wait; the publish transfer and its barriers are submitted by `upload()`, and `recordDerive()` is recorded before `vkCmdBeginRendering`.
 - **T7 budget gate.** Every published revision logs one line
-  `budget revision=<v> roots=<r>/16 (<pct>%) nodes=<n>/<NODE_CAP> (<pct>%)`, plus
+  `budget revision=<v> roots=<r>/32 (<pct>%) nodes=<n>/<NODE_CAP> (<pct>%)`, plus
   `budget WARNING revision=<v> roots ...` / `... nodes ...` whenever that metric
-  is at or above 80%. `SHADER_MAX_ROOTS = 16` mirrors `RM_MAX_ROOTS` in
+  is at or above 80%. `SHADER_MAX_ROOTS = 32` mirrors `RM_MAX_ROOTS` in
   `shaders/includes/octree/RaymarchPrelude.glsl` (the shader's root-interval
-  arrays are fixed at compile time). Lisbon reaches 16/16, so its budget line
-  always warns that the root table is at 100% of its hard limit. A table with
-  more than 16 roots, more than `NODE_CAP`, or more than the device's
-  `maxNodes()` is **refused**: one `REFUSED revision=...` error line on stderr
-  and the frame slot keeps the revision it already displays. The old silent
-  `std::min()` truncation of roots and nodes is gone, so an over-budget scene is
-  a logged failure instead of a missing tail. `init()` also logs the effective
-  `NODE_CAP`/`maxNodes()` device-range cap once per run.
+  arrays are fixed at compile time), and `init()` prints both the limit and the
+  requirement that the two match. T7 raised the pair from 16 to 32 after Lisbon
+  published exactly 16/16 (100%, zero root headroom) with 42.7% node headroom;
+  Lisbon's budget line now reads 16/32 (50%) and no longer warns. 32 is also the
+  largest count the per-frame hidden-root gate can address
+  (`PushConstants::hiddenRootMask` is one 32-bit word, asserted in the header),
+  so a 33rd root needs a second visibility word before the publish gate can
+  move. `init()` also checks `SHADER_MAX_ROOTS * 48 B = 1536 B` against the
+  device's `maxStorageBufferRange`, logs it next to the `ROOT_CAP = 256`
+  (12 KiB) ceiling, and refuses to start the raymarch path if it does not fit.
+  A table with more than 32 roots, more than `NODE_CAP`, or more than the
+  device's `maxNodes()` is **refused**: one `REFUSED revision=...` error line on
+  stderr and the frame slot keeps the revision it already displays. The old
+  silent `std::min()` truncation of roots and nodes is gone, so an over-budget
+  scene is a logged failure instead of a missing tail. `init()` also logs the
+  effective `NODE_CAP`/`maxNodes()` device-range cap once per run.
 - **T8 partial publish.** The renderer keeps one persistent host-visible,
   `HOST_COHERENT`, persistently mapped staging arena (`UploadStaging`) that
   mirrors the last published revision's host bytes: node records at offset 0
@@ -49,7 +65,10 @@ Octree SDF raymarch terrain path and the only solid/water terrain renderer. `Oct
   `upload=adopt` means node and root bytes were byte-identical, so the existing
   revision was re-keyed to the new version with no transfer. `upload=full-legacy`
   is the fallback when no host staging arena can be mapped (the old
-  `createDeviceLocalBuffer()` path).
+  `createDeviceLocalBuffer()` path). A changed set that covers every 64 KiB page
+  is reported and submitted as `upload=full` (there is nothing left to
+  device-copy), so a `upload=partial` line always means at least one unchanged
+  range moved by `vkCmdCopyBuffer`.
   The full host path is used for the first revision, a grown/reallocated
   staging arena, a base revision that is no longer displayed (its buffers were
   released), a base whose one-time `OctreeDerive.comp` dispatch has not yet been
@@ -68,6 +87,39 @@ Octree SDF raymarch terrain path and the only solid/water terrain renderer. `Oct
   is logged once, the slot keeps its previous revision, and that table version
   is skipped until a new revision arrives (a per-frame retry would re-allocate
   the whole revision).
+- **T8 second-revision verification.** The page-diff path only runs on a second
+  revision, so it needs a scene edit. `VULKAN_OCTREE_PUBLISH_HASH=1` (read in
+  `init()`, off by default) appends `hash=<16 hex>` — `octreeRaymarchTableHash()`
+  of the exact uploaded bytes — to every publish/adopt line, computed after the
+  publish timer so the diagnostic never hides in `upload=<ms>`. The headless
+  check is `scripts/verify_octree_partial_publish.py`: against a running
+  `make serve` it applies one bounded `brush.stroke` to one layer, waits for
+  the next `revision ... shared:` line, records the publish path, byte counts,
+  hash and a camera-fixed before/after PNG in
+  `logs/octree_partial_publish/<mode>/`, and never starts or stops the engine.
+  Run it once on the default path and once with
+  `VULKAN_OCTREE_PARTIAL_UPLOAD=0 make serve`, then
+  `scripts/verify_octree_partial_publish.py compare` checks that the second
+  revision reports `upload=partial` in the default run, `upload=full` in the
+  control run, and that both have the same node/root counts and table hash
+  (frames are compared with `scripts/png_diff.py` within `--max-mean-diff`
+  because sky/water/wind animation differs between two runs; the hash is the
+  strict gate). An `upload=adopt` second publish means the edit did not change
+  the table bytes and the page-diff was not exercised; a node-count-changing
+  splice reports `upload=full` in both runs by design.
+
+  ```bash
+  # terminal 1 (default partial path)
+  VULKAN_OCTREE_PUBLISH_HASH=1 make serve
+  # terminal 2
+  scripts/verify_octree_partial_publish.py run
+
+  # close the app; control run with the full-upload path
+  VULKAN_OCTREE_PUBLISH_HASH=1 VULKAN_OCTREE_PARTIAL_UPLOAD=0 make serve
+  scripts/verify_octree_partial_publish.py run
+
+  scripts/verify_octree_partial_publish.py compare
+  ```
 - **Staging memory.** The arena grows to the largest table this renderer ever
   publishes (tens to hundreds of MB per scene; `NODE_CAP * 96 B` ≈ 384 MiB at
   the cap) and is released when a cleared

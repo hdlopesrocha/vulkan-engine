@@ -68,28 +68,37 @@ public:
 
     // Hard CPU-side cap: NODE_CAP nodes * 96 B ≈ 384 MiB per frame slot, plus
     // derived QEF payload. The wide Lisbon map (40 x 50 km at 125 m), its water
-    // slab, the five landmark layers and the OSM road network need ~2.2M nodes;
-    // the nine tree layers add ~220k (about 2.43M total). The breadth-first walk stores the shallow
+    // slab and the five landmark layers need ~1.9M nodes; the nine tree layers
+    // add ~220k (about 2.1M total). The breadth-first walk stores the shallow
     // levels whole and prunes the deepest surface children when a scene exceeds
     // the cap; the parent's trilinear field keeps those regions continuous
     // instead of leaving holes. Larger scenes degrade the same way.
     //
     // T7: upload() refuses (and logs) a table whose node vector exceeds
     // maxNodes() or NODE_CAP; the old silent std::min() truncation is gone.
-    // Madeira benches 642 km of OSM roads and bores 103 km of tunnel into an
-    // 11-root scene (terrain + water + nine forest roots). Its 8 m tunnel voids
-    // alone are ~0.7M stored surface nodes, so the old 3.15M cap pushed the
-    // scene into the per-layer fallback, which prunes the deepest (road and
-    // tunnel) nodes first and erases exactly what the tunnels are for. 4.19M
-    // keeps the scene at ~3.2M with headroom; Lisbon is unchanged at 2.43M.
+    // Madeira is an 11-root scene (terrain + water + nine forest roots) whose
+    // 720 OSM-density-driven trees push the stored table to ~3.26M nodes, past
+    // the original 3.15M cap; a cap overflow falls back to an equal per-layer
+    // budget, which prunes the deepest nodes first and thins exactly the dense
+    // groves. 4.19M keeps ~0.9M nodes of headroom while Lisbon stays at ~2.1M.
     static constexpr size_t NODE_CAP = 4'194'304;
     // Hard shader root limit: mirrors RM_MAX_ROOTS in
     // shaders/includes/octree/RaymarchPrelude.glsl, whose root-interval arrays
-    // are sized RM_MAX_ROOTS at compile time. Raising this constant without
-    // raising the GLSL value (and rebuilding the shaders) would silently drop
-    // every root past entry 15, so upload() refuses such a table instead
-    // (T7). Lisbon currently sits exactly at 16/16.
-    static constexpr size_t SHADER_MAX_ROOTS = 16;
+    // are sized RM_MAX_ROOTS at compile time. The two constants must match:
+    // raising this one without raising the GLSL value (and rebuilding the
+    // shaders) would silently drop every root past the GLSL bound, so upload()
+    // refuses such a table instead and init() logs the requirement (T7).
+    //
+    // T7 raised the pair from 16 to 32 after Lisbon published exactly 16/16
+    // (100%, zero root headroom) while still holding 42.7% node headroom. The
+    // new point is 16/32 (50%). 32 is also the largest count the per-frame
+    // hidden-root gate can address: PushConstants::hiddenRootMask is one
+    // 32-bit word (asserted below), so a 33rd root would need a second mask.
+    // The root buffer is 32 * 48 B = 1536 B, far below ROOT_CAP * 48 B =
+    // 12 KiB and below the 128 MiB minimum VkPhysicalDeviceLimits::
+    // maxStorageBufferRange every Vulkan 1.3 device guarantees; init() still
+    // checks the runtime range and logs the budget.
+    static constexpr size_t SHADER_MAX_ROOTS = 32;
     // Upper bound the buffer/descriptor model was sized for. It is inactive
     // while SHADER_MAX_ROOTS is the publish gate; a future paged root table
     // would use it as the page capacity. Kept so callers/docs do not grow the
@@ -97,6 +106,9 @@ public:
     static constexpr size_t ROOT_CAP = 256;
     static_assert(SHADER_MAX_ROOTS <= ROOT_CAP,
                   "the shader root limit must fit the root-buffer ceiling");
+    static_assert(SHADER_MAX_ROOTS <= 32,
+                  "hiddenRootMask is one 32-bit word; a larger root count "
+                  "needs a second visibility word before the publish gate");
 
     // Primary camera-ray step budget (T1 step-budget A/B). init() reads the
     // optional VULKAN_PRIMARY_STEPS environment value once, clamps it into
@@ -140,6 +152,13 @@ public:
     // Builds the set-2 layout/pool/sets, the fullscreen raymarch pipeline and
     // the lazy per-frame table buffers. Safe to call once; SceneRenderer owns
     // the lifetime.
+    //
+    // T10: every raymarch pipeline (single-pass, split traversal, split
+    // shading and the derive compute pass) is announced before its
+    // vkCreate*Pipelines call and logs its own elapsed compile time
+    // afterwards, at default verbosity. init() also logs one pipeline variant
+    // fingerprint (FNV-1a over the five SPIR-V modules this renderer loads),
+    // so a run log states which shader variant produced its compile times.
     void init(VulkanApp* app);
     void cleanup(VulkanApp* app) override;
 
@@ -181,6 +200,13 @@ public:
     // or derived too recently, and tables whose changed set covers most of
     // the buffer fall back to the full host upload. See upload() and the
     // README notes for the staging-arena lifetime and memory contract.
+    //
+    // T8 verification: VULKAN_OCTREE_PUBLISH_HASH=1 (read in init(), debug /
+    // verification only) appends `hash=<16 hex>` to every publish/adopt line:
+    // octreeRaymarchTableHash() of the exact uploaded bytes, so a partial and
+    // a full publish of the same table can be compared across runs without
+    // reading the rendered frame. It hashes the whole node table, so it is
+    // deliberately off by default (a 2.4M-node Lisbon table is ~230 MB).
     void upload(uint32_t frameIndex, const OctreeRaymarchTable& table);
 
     // Publish the shared revision's host-side table/root upload and, when the
@@ -352,6 +378,12 @@ private:
     // T8 opt-out: VULKAN_OCTREE_PARTIAL_UPLOAD=0 forces the full host upload
     // (A/B reference and escape hatch for the persistent staging arena).
     bool partialUpload_ = true;
+    // T8 verification hook: VULKAN_OCTREE_PUBLISH_HASH=1 (read in init()) adds
+    // octreeRaymarchTableHash() of the uploaded bytes to every publish/adopt
+    // line, so the second-revision partial publish and its full-upload control
+    // can be compared by hash. Off by default because it walks the whole node
+    // table (~230 MB on Lisbon).
+    bool publishHash_ = false;
 
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;

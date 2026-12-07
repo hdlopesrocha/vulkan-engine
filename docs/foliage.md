@@ -156,6 +156,12 @@ Main map origin for the app-global forest) and reads two diagnostic overrides:
 | `VULKAN_FOLIAGE_CARD_RANKS` | unset = 16 | Global rank cap, 1..16. 8 keeps half of every cluster's cards, 4 a quarter. |
 | `VULKAN_FOLIAGE_CARD_LOD` | unset = off | `<metres>[:<far ranks>]`. Trunks at or beyond the distance use the far cap; the bare distance implies 4 ranks, e.g. `VULKAN_FOLIAGE_CARD_LOD=250` or `VULKAN_FOLIAGE_CARD_LOD=250:6`. |
 
+The T13 decision is to keep the build-time cap opt-in: the runtime 16/8/4
+projected-size LOD is already the default, and the p99 overdraw tail is the
+near crowns that deliberately keep all 16 ranks. The measured evidence and the
+visual gate are in [`performance.tex`](performance.tex) T13 and
+[`../models/tree/foliage/README.md`](../models/tree/foliage/README.md).
+
 The distance is measured from the build view centre, not the live camera: Main
 has no loader camera and uses its map origin, Lisbon/Madeira use their
 `cameraPose().position` at load. A tree that was far at load therefore stays

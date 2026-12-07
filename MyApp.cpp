@@ -105,6 +105,7 @@
 #include "app/DropletController.hpp"
 #include "app/GpuProfiler.hpp"
 #include "app/ImGuiTheme.hpp"
+#include "app/SingleInstanceLock.hpp"
 #include "scenes/SceneDebugOverlayController.hpp"
 #include "scenes/LoadContext.hpp"
 #include "scenes/LoadOptions.hpp"
@@ -327,6 +328,21 @@ static void playSetupAlert(const char* name) {
         std::cerr << "[Alert] failed to enqueue sound '" << name
                   << "' (system returned " << spawnResult << ")\n";
     }
+}
+
+// Linear-interpolation percentile (p in 0..100) over a copy of `values`;
+// empty input returns 0. Only the shutdown [Bench] summary calls it (T9), so
+// the copy and the O(n log n) sort never touch the per-frame record path.
+static double percentile(std::vector<double> values, double p) {
+    if (values.empty()) return 0.0;
+    std::sort(values.begin(), values.end());
+    if (values.size() == 1) return values.front();
+    const double rank = static_cast<double>(values.size() - 1) * (p / 100.0);
+    const size_t low = static_cast<size_t>(std::floor(rank));
+    const size_t high = static_cast<size_t>(std::ceil(rank));
+    if (low == high) return values[low];
+    return values[low] +
+           (values[high] - values[low]) * (rank - static_cast<double>(low));
 }
 
 class MyApp : public VulkanApp, public IEventHandler, public scene::SceneHost {
@@ -758,6 +774,21 @@ public:
     double benchSumCull_ = 0.0, benchSumBrush_ = 0.0, benchSumVideo_ = 0.0;
     double benchSumCards_ = 0.0, benchSumImpostors_ = 0.0;
     double benchSumTraversal_ = 0.0, benchSumSolid_ = 0.0, benchSumVeg_ = 0.0;
+    // T6: cpu_record sub-timers (main-thread buckets inside cpu_record).
+    // Attribution only: cull + ubo + desc + barrier do not cover the small
+    // flag/setter gaps between the buckets, and never exceed cpu_record.
+    double benchSumCpuRecordCull_ = 0.0, benchSumCpuRecordUbo_ = 0.0;
+    double benchSumCpuRecordDesc_ = 0.0, benchSumCpuRecordBarrier_ = 0.0;
+    // T9: per-frame samples for median/p95 next to the means. Reserved once in
+    // setupStep() so the record path never reallocates them; pushed in the
+    // same block that adds the sums, so the sample count equals benchFrames_.
+    std::vector<double> benchGpuSamples_, benchCpuUpdateSamples_,
+        benchCpuRecordSamples_;
+    // Ready-frame count of the last report sample (T9). The report window is
+    // open only when the update-side counter advanced, so the raymarch-publish
+    // frame (seen as ready here, never counted there) is skipped instead of
+    // making every run report frames=N+1.
+    uint64_t benchSampledReadyFrames_ = 0;
     // Reference-scene cloud overrides (headless). The cloud clock freeze makes
     // the field a pure function of the sampled time, so a sequence of runs is a
     // reproducible time series (used by the cloud-shadow consistency test).
@@ -1231,6 +1262,16 @@ public:
     // the whole setup is complete.
     bool setupStep() override {
         if (bootStage == BootStage::Env) {
+            // T9: the [Bench] summary keeps mean/median/p95 over the same
+            // ready frames; reserve the percentile sample vectors once here so
+            // the steady-state record path never grows them. Long headless
+            // matrices fit comfortably in 4096 samples (one per ready frame).
+            if (benchReport_) {
+                constexpr size_t kBenchSampleReserve = 4096;
+                benchGpuSamples_.reserve(kBenchSampleReserve);
+                benchCpuUpdateSamples_.reserve(kBenchSampleReserve);
+                benchCpuRecordSamples_.reserve(kBenchSampleReserve);
+            }
             // VULKAN_SETUP_DIAG=1: wall time per stage. The first stamp is the
             // start of the boot, so the first line includes applySetupEnvOverrides.
             setupDiag_ = std::getenv("VULKAN_SETUP_DIAG") != nullptr;
@@ -3119,11 +3160,22 @@ public:
         // is ready AND the first raymarch revision is published: counting the
         // empty/loading frames reported a 2.9 ms GPU average against a 48.3 ms
         // steady frame (the 867-frame / 32-ready-frame case).
+        //
+        // T9: the window is tied to the update-side ready counter instead of
+        // re-evaluating readiness, so there is exactly one sample per ready
+        // frame. The raymarch-publish frame is ready *here* (update() already
+        // published the table) but never incremented benchReadyFrames_, so the
+        // old gate counted it too and every report said frames=N+1. The
+        // no-EXIT_AFTER interactive report (ready counter never advances)
+        // keeps the always-open window.
         const bool benchSceneReady =
             sceneContentReady() && !sceneContentLoading() &&
             (useRemote || !sceneRenderer || !sceneRenderer->octreeRaymarchRenderer ||
              (raymarchTable_.version != 0 && !raymarchBuildFuture_.valid()));
-        if (benchReport_ && profilingEnabled && benchSceneReady) {
+        const bool benchWindowOpen =
+            benchExitAfterFrames_ == 0 ||
+            benchReadyFrames_ > benchSampledReadyFrames_;
+        if (benchReport_ && profilingEnabled && benchSceneReady && benchWindowOpen) {
             const app::GpuProfiler::Times& t = profiler_.times();
             benchSumGpu_ += t.gpuTotal();
             benchSumPost_ += t.postProcess;
@@ -3138,7 +3190,16 @@ public:
             benchSumTraversal_ += t.octreeTraversal;
             benchSumSolid_ += t.solidDraw;
             benchSumVeg_ += t.vegetation;
+            benchSumCpuRecordCull_ += t.cpuRecordCull;
+            benchSumCpuRecordUbo_ += t.cpuRecordUbo;
+            benchSumCpuRecordDesc_ += t.cpuRecordDesc;
+            benchSumCpuRecordBarrier_ += t.cpuRecordBarrier;
+            // T9 tail samples: same population as the means above.
+            benchGpuSamples_.push_back(static_cast<double>(t.gpuTotal()));
+            benchCpuUpdateSamples_.push_back(static_cast<double>(t.cpuUpdate));
+            benchCpuRecordSamples_.push_back(static_cast<double>(t.cpuRecord));
             benchFrames_ += 1;
+            benchSampledReadyFrames_ = benchReadyFrames_;
         }
         if (sceneRenderer && sceneRenderer->sdfRenderer) {
             sceneRenderer->sdfRenderer->readProfile(frameIdx);
@@ -3146,6 +3207,17 @@ public:
         profiler_.resetSlot(commandBuffer, frameIdx, 16, 4);
 
         auto cpuRecordT0 = std::chrono::high_resolution_clock::now();
+
+        // T6: cpu_record sub-timers. They partition the main-thread record
+        // path into cull / UBO build / descriptor update / barrier recording;
+        // the async pass bodies are recorded by worker threads, so their join
+        // wall time lands in the barrier bucket (the bodies are what record
+        // this frame's image-layout transitions and pipeline barriers).
+        using CpuRecordClock = std::chrono::high_resolution_clock;
+        auto cpuRecordMsSince = [](CpuRecordClock::time_point start) {
+            return std::chrono::duration<float, std::milli>(
+                CpuRecordClock::now() - start).count();
+        };
 
         // Rebuild projection matrix FIRST so viewProj below reflects current near/far settings
         {
@@ -3330,6 +3402,9 @@ public:
         // view-projection and node-table slot; the shared scene settings are
         // copied from uboStatic.
         prepareSceneViewFrame(frameIdx);
+        // T6 ubo bucket: projection rebuild + uboStatic field build + upload +
+        // per-window UBO/table refresh above.
+        profiler_.times().cpuRecordUbo = cpuRecordMsSince(cpuRecordT0);
 
         // Grass mode selector (Settings widget): bladed grass (triangle tufts
         // + captured impostors) or none. vegetationEnabled derives from it.
@@ -3486,6 +3561,8 @@ public:
         std::future<void> asyncSolidFuture, asyncSkyFuture, asyncViewsFuture;
 
         // --- Cull + early brush pass on its own command buffer (signals semMainCull) ---
+        // T6 cull bucket: enqueue/record the indirect cull task and join it.
+        const auto cpuRecordCullT0 = CpuRecordClock::now();
         if (sceneRenderer) {
             // Hand the vegetation renderer the cross-queue wait for its
             // consolidation copy BEFORE the cull task may submit one
@@ -3537,11 +3614,14 @@ public:
             this->sceneRenderer->setCmdState(&this->sceneRenderer->frameCmdState);
 
         }
+        profiler_.times().cpuRecordCull = cpuRecordMsSince(cpuRecordCullT0);
 
         // SDF frame inputs + depth bindings, set on the MAIN THREAD before the
         // async SDF task records. vkUpdateDescriptorSets on a set referenced by
         // a pending command buffer is illegal (VUID 03047). refreshFrameBindings
         // is gated once per frame; the later SDF task only records barriers.
+        // T6 descriptor bucket: those main-thread descriptor-set updates.
+        const auto cpuRecordDescT0 = CpuRecordClock::now();
         if (sceneRenderer && sceneRenderer->sdfRenderer) {
             if (sceneRenderer->solidRenderer) {
                 VkImageView dv = sceneRenderer->solidRenderer->getDepthView(frameIdx);
@@ -3573,6 +3653,15 @@ public:
                 sdfProfilingEnabled_ && sceneRenderer->sdfRenderer->profileCountersSupported());
             sceneRenderer->sdfRenderer->refreshFrameBindings(frameIdx);
         }
+        profiler_.times().cpuRecordDesc = cpuRecordMsSince(cpuRecordDescT0);
+
+        // T6 barrier bucket: record, submit and join the async pass command
+        // buffers. Their bodies (brush preview, sky, scene views, solid,
+        // vegetation, bounding boxes, SDF) are recorded by workers, so the
+        // main thread's join wall time is where the frame's image-layout
+        // transitions and pipeline barriers are paid; the video pass closes the
+        // interval on this thread.
+        const auto cpuRecordBarrierT0 = CpuRecordClock::now();
 
         // --- Solid scene pass on its OWN command buffer (submitted to solidQueue) ---
         // Records the sky offscreen + solid depth pre-pass + solid color pass and
@@ -4444,6 +4533,7 @@ public:
             profiler_.markBottom(commandBuffer, frameIdx, 21);
         }
 
+        profiler_.times().cpuRecordBarrier = cpuRecordMsSince(cpuRecordBarrierT0);
         profiler_.times().cpuRecord = std::chrono::duration<float, std::milli>(
             std::chrono::high_resolution_clock::now() - cpuRecordT0).count();
     }
@@ -4833,6 +4923,10 @@ public:
                 stats.fps = times.fps;
                 stats.cpuUpdate = times.cpuUpdate;
                 stats.cpuRecord = times.cpuRecord;
+                stats.cpuRecordCull = times.cpuRecordCull;
+                stats.cpuRecordUbo = times.cpuRecordUbo;
+                stats.cpuRecordDesc = times.cpuRecordDesc;
+                stats.cpuRecordBarrier = times.cpuRecordBarrier;
                 stats.totalSubmitted = getTotalSubmitted();
                 stats.memoryBudgets.reserve(4);
                 for (const MemoryHeapBudget& b : getMemoryBudgets()) {
@@ -5188,13 +5282,24 @@ public:
     printf("[Camera Exit] Forward: (%.3f, %.3f, %.3f)\n", camera.getForward().x, camera.getForward().y, camera.getForward().z);
     if (benchFrames_ > 0) {
         const double n = static_cast<double>(benchFrames_);
-        printf("[Bench] frames=%llu gpu=%.3f post=%.3f sky=%.3f cpu_update=%.3f cpu_record=%.3f cull=%.3f brush=%.3f video=%.3f cards=%.3f impostors=%.3f traversal=%.3f solid=%.3f veg=%.3f\n",
+        // T9: mean keys stay in place for the existing parsers; median/p95 for
+        // gpu/update/record follow them, then the T6 cpu_record sub-timer
+        // means. Percentiles use linear interpolation over the same
+        // ready-frame samples that feed the means (percentile() sorts a copy).
+        printf("[Bench] frames=%llu gpu=%.3f post=%.3f sky=%.3f cpu_update=%.3f cpu_record=%.3f cull=%.3f brush=%.3f video=%.3f cards=%.3f impostors=%.3f traversal=%.3f solid=%.3f veg=%.3f gpu_median=%.3f gpu_p95=%.3f cpu_update_median=%.3f cpu_update_p95=%.3f cpu_record_median=%.3f cpu_record_p95=%.3f cpu_record_cull=%.3f cpu_record_ubo=%.3f cpu_record_desc=%.3f cpu_record_barrier=%.3f\n",
                static_cast<unsigned long long>(benchFrames_),
                benchSumGpu_ / n, benchSumPost_ / n, benchSumSky_ / n,
                benchSumCpuUpdate_ / n, benchSumCpuRecord_ / n,
                benchSumCull_ / n, benchSumBrush_ / n, benchSumVideo_ / n,
                benchSumCards_ / n, benchSumImpostors_ / n,
-               benchSumTraversal_ / n, benchSumSolid_ / n, benchSumVeg_ / n);
+               benchSumTraversal_ / n, benchSumSolid_ / n, benchSumVeg_ / n,
+               percentile(benchGpuSamples_, 50.0), percentile(benchGpuSamples_, 95.0),
+               percentile(benchCpuUpdateSamples_, 50.0),
+               percentile(benchCpuUpdateSamples_, 95.0),
+               percentile(benchCpuRecordSamples_, 50.0),
+               percentile(benchCpuRecordSamples_, 95.0),
+               benchSumCpuRecordCull_ / n, benchSumCpuRecordUbo_ / n,
+               benchSumCpuRecordDesc_ / n, benchSumCpuRecordBarrier_ / n);
     }
     // Ensure all GPU work is finished before tearing down any Vulkan resources.
     // Belt-and-suspenders: VulkanApp::cleanup() already calls deviceWaitIdle()
@@ -5527,6 +5632,13 @@ int main(int argc, char** argv) {
         if (!servePort.empty()) setenv("VULKAN_SERVE_PORT", servePort.c_str(), 1);
     }
     if (!scenePath.empty()) setenv("VULKAN_SCENE", scenePath.c_str(), 1);
+
+    // One running instance owns the GPU, window and audio at a time. A second
+    // launch blocks here until the current instance exits, then continues with
+    // its own window; the kernel releases the lock on exit, even on a crash.
+    app::SingleInstanceLock instanceLock;
+    instanceLock.acquire();
+
     try {
         MyApp app;
         app.remoteEndpoint = remoteEndpoint;
@@ -5562,6 +5674,14 @@ uint64_t MyApp::raymarchLayerSignature() const {
         mix(l->enabled() ? 1u : 0u);
         mix(static_cast<uint64_t>(l->renderer()));
         mix(reinterpret_cast<uintptr_t>(l->octree()));
+    }
+    // Late-bound scene forest: the tree octrees are stamped by a background
+    // worker, so the layer list/pointers above do not change when a unit
+    // attaches. This revision bumps once when the far batch lands, giving the
+    // table one rebuild after the forest is settled (the near unit's cards and
+    // impostors already attached without needing the SDF table).
+    if (const auto* local = dynamic_cast<const LocalScene*>(&scene)) {
+        mix(local->sceneForestRevision());
     }
     return h;
 }
@@ -9405,7 +9525,23 @@ void MyApp::postSubmit() {
                        sceneManager_->activeIndex() == 0 &&
                        sceneManager_->tabCount() == 1) {
                 tabTestPhase_ = 3;
+                // T9: this restarts the bench window (the ready counter goes
+                // back to 0), so the means, the percentile samples and the
+                // sample gate restart with it; otherwise a multi-phase run
+                // mixed the two scenes (mean over both, median over one).
                 benchReadyFrames_ = 0;
+                benchSampledReadyFrames_ = 0;
+                benchFrames_ = 0;
+                benchSumGpu_ = benchSumPost_ = benchSumSky_ = 0.0;
+                benchSumCpuUpdate_ = benchSumCpuRecord_ = 0.0;
+                benchSumCull_ = benchSumBrush_ = benchSumVideo_ = 0.0;
+                benchSumCards_ = benchSumImpostors_ = 0.0;
+                benchSumTraversal_ = benchSumSolid_ = benchSumVeg_ = 0.0;
+                benchSumCpuRecordCull_ = benchSumCpuRecordUbo_ = 0.0;
+                benchSumCpuRecordDesc_ = benchSumCpuRecordBarrier_ = 0.0;
+                benchGpuSamples_.clear();
+                benchCpuUpdateSamples_.clear();
+                benchCpuRecordSamples_.clear();
                 std::cout << "[MyApp] tab test complete: second tab loaded, "
                              "switched back and closed\n";
             }

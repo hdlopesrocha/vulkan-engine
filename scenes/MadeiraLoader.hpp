@@ -6,20 +6,23 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
 
 #include "../math/geometry/BoundingBox.hpp"
 #include "../math/geometry/BoundingSphere.hpp"
+#include "../models/infrastructure/OsmForestAreas.hpp"
 #include "../models/tree/foliage/FoliageSettings.hpp"
 #include "../utils/TreeBiomeFamily.hpp"
 #include "BiomeForestAssets.hpp"
 #include "BiomeForestBuildSettings.hpp"
 #include "BiomeForestBuilder.hpp"
 #include "BiomeTreeCache.hpp"
-#include "../painters/brush/LandBrush.hpp"
+#include "../painters/brush/MadeiraBrush.hpp"
 #include "../painters/brush/NormalBrush.hpp"
 #include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
 #include "../sdf/operations/AddSignedDistanceOperation.hpp"
@@ -33,18 +36,31 @@
 
 // Madeira archipelago scene: Madeira, the Desertas and Porto Santo.
 //
-// The three Copernicus GLO-30 DSM tiles in heightmaps/madeira/ are opened one
+// The three Copernicus GLO-30 DSM tiles in osm/heightmaps/madeira/ are opened one
 // by one through GDAL (plain GeoTIFFs; no /vsizip wrapper), the VRT mosaic is
 // warped to UTM zone 28N (EPSG:32628) and read as a 112 x 88 km grid at 200 m.
 // Layer 0 is the terrain; layer 1 is the Atlantic slab from the seabed up to
 // y = 0. Layers 3..11 are the scene-local biome forest, stamped on the real DEM
 // by this loader (the app-global Main forest does not match this terrain).
-class MadeiraLoader : public SceneLoaderCallback {
+class MadeiraLoader : public SceneLoaderCallback,
+                      public sceneforest::SceneForestLateBinding {
 public:
     explicit MadeiraLoader(
         const foliage::FoliageSettings &foliage = {},
         std::shared_ptr<sceneforest::BiomeTreeCache> treeCache = {})
         : forestFoliage_(foliage), forestTreeCache_(std::move(treeCache)) {}
+
+    ~MadeiraLoader() override {
+        if (forestBuild_) {
+            // loadScene() always hands a running build to LocalScene's drain,
+            // which moves the pointer out. Reaching this line means the host
+            // never took it: say so instead of dropping a half-built forest
+            // silently (the job cancels itself when it is destroyed).
+            std::cerr << "MadeiraLoader: scene forest build was never taken by "
+                         "the scene drain; cancelling it"
+                      << std::endl;
+        }
+    }
 
     void setSceneLayers(const std::vector<SceneLayerInfo> &layers) override {
         forestLayerIndices_.fill(static_cast<size_t>(-1));
@@ -89,7 +105,6 @@ public:
             transparentDeleteHandler = deleteHandlers[1];
 
         const Simplifier simplifier(0.05f);
-        const LandBrush landBrush;
         const TriplanarMappingPainter painter;
 
         const BoundingBox mapBox(
@@ -109,17 +124,47 @@ public:
             return;
         }
 
-        SatelliteDistance satellite(
+        auto satellite = std::make_shared<SatelliteDistance>(
             sources, mapBox,
             glm::dvec2(madeira::kCenterEasting, madeira::kCenterNorthing),
             madeira::kTargetSrs, madeira::kPixelSize,
             madeira::kMinElevation, madeira::kMaxElevation);
-        if (!satellite.isLoaded()) {
-            std::cerr << "MadeiraLoader: " << satellite.error() << std::endl;
+        if (!satellite->isLoaded()) {
+            std::cerr << "MadeiraLoader: " << satellite->error() << std::endl;
             return;
         }
 
-        const float tileSize = satellite.tileSize();
+        const float tileSize = satellite->tileSize();
+
+        // OpenStreetMap woodland drives both the terrain paint and the scene
+        // forest. The mask is heap-owned because the forest build outlives this
+        // call (SceneForestBuild::Request::settingsOwner keeps it alive).
+        auto forestAreas = std::make_shared<OsmForestAreas>(
+            ExtractSite{"Madeira", 28, madeira::kCenterEasting,
+                        madeira::kCenterNorthing, madeira::kExtentX,
+                        madeira::kExtentZ},
+            100.0f);
+        {
+            std::string forestError;
+            const std::string forestPath =
+                OsmForestAreas::resolveDataPath("osm/forest/madeira_forest.geojson");
+            if (forestAreas->load(forestPath, forestError)) {
+                const OsmForestAreas::Stats &stats = forestAreas->stats();
+                std::cout << "\tMadeira.loadScene: woodland from " << forestPath
+                          << " (" << stats.features << " features, "
+                          << stats.areaKm2 << " km2, "
+                          << stats.coverage * 100.0f << "% of the crop)"
+                          << std::endl;
+            } else {
+                std::cerr << "Madeira.loadScene: woodland unavailable: "
+                          << forestError
+                          << "; painting with LandBrush only" << std::endl;
+            }
+        }
+        // Inside mapped woodland the brush paints the laurisilva forest floor;
+        // everywhere else it returns the LandBrush sentinel.
+        const MadeiraBrush terrainBrush(forestAreas->mask());
+
         // Centre the cube on the map-box centre so the box sphere fits and
         // Octree::expand() does not double the root.
         const glm::vec3 mapCenter = mapBox.getCenter();
@@ -133,10 +178,10 @@ public:
         const Transformation mapModel(mapBox.getLength() * 0.5f,
                                       mapBox.getCenter(), 0, 0, 0);
         BoxDistanceFunction mapBoundary(mapModel, tileSize);
-        IntersectedDistanceFunction terrain(satellite, mapBoundary);
+        IntersectedDistanceFunction terrain(*satellite, mapBoundary);
 
         const auto terrainStart = std::chrono::steady_clock::now();
-        opaqueLayer.apply(AddSignedDistanceOperation(), terrain, landBrush,
+        opaqueLayer.apply(AddSignedDistanceOperation(), terrain, terrainBrush,
                           painter, tileSize, simplifier, opaqueUpdateHandler,
                           opaqueDeleteHandler);
         std::cout << "\tMadeira.loadScene: terrain stamped in "
@@ -185,7 +230,7 @@ public:
                       << " s" << std::endl;
         }
 
-        buildForest(satellite, mapBox, tileSize, octrees);
+        buildForest(satellite, mapBox, tileSize, octrees, forestAreas);
     }
 
     std::vector<LayerFoliageBinding> layerFoliage() const override {
@@ -222,10 +267,20 @@ public:
         return pose;
     }
 
+    // sceneforest::SceneForestLateBinding: hands the still-running forest to
+    // LocalScene, which attaches the finished units to this scene's layers
+    // (a loader has no Layer access). Null when the forest was built
+    // synchronously or is disabled.
+    std::shared_ptr<sceneforest::SceneForestBuild> takePendingSceneForest()
+        override {
+        return std::move(forestBuild_);
+    }
+
 private:
-    void buildForest(const SatelliteDistance &satellite,
+    void buildForest(const std::shared_ptr<const SatelliteDistance> &satellite,
                      const BoundingBox &mapBox, float tileSize,
-                     std::vector<Octree *> &octrees) {
+                     std::vector<Octree *> &octrees,
+                     const std::shared_ptr<OsmForestAreas> &forestAreas) {
         if (std::getenv("VULKAN_NO_TREES") != nullptr) return;
         std::array<Octree *, sceneforest::kLayerCount> targets{};
         for (size_t i = 0; i < forestLayerIndices_.size(); ++i) {
@@ -253,12 +308,63 @@ private:
         const float radius = 0.5f * glm::length(mapBox.getLength());
         const BoundingSphere mapVolume(mapBox.getCenter(), radius);
 
-        const sceneforest::BuildSettings settings =
+        sceneforest::BuildSettings settings =
             sceneforest::makeBuildSettings(forestFoliage_);
-        forestAssets_ = sceneforest::build(
-            satellite, mapBox, tileSize, mapVolume, targets, forestTreeCache_,
-            settings, nullptr, "MadeiraForest", "Madeira forest", rootMin,
-            madeira::kMapRootSize);
+        // The mapped woodland covers the whole island, not a few grass
+        // shelves, so the scene forest gets a denser default budget than the
+        // shared one. Placement then weights the budget by the local OSM
+        // cover, so the solid laurisilva blocks are dense while the thin
+        // strips stay sparse. The environment still wins.
+        if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
+            std::getenv("VULKAN_NO_TREES") == nullptr) {
+            settings.treesPerFamily = 240;
+        }
+
+        // The woodland mask loaded before the terrain stamp: placement is
+        // restricted to the real laurisilva/plantation areas and the local
+        // cover weights the groves. An empty mask keeps the procedural
+        // placement.
+        if (!forestAreas->mask().empty()) settings.forestMask = &forestAreas->mask();
+
+        // Near-first: the loader camera orders the units by distance, so the
+        // families inside its default view finish before the culled ones. The
+        // placements, per-layer instance order and stamp work are unchanged.
+        settings.prioritizeView = true;
+        settings.preferredCenter = cameraPose().position;
+
+        // The far units no longer block loadScene(): the job runs the same
+        // build off the content thread and LocalScene's late-binding drain
+        // attaches each finished unit to its layer. Everything the worker reads
+        // is owned: the shared DEM height function and the OSM mask above, the
+        // cached tree models, and the layer octrees (LocalScene retires layers
+        // instead of destroying them). VULKAN_TREE_SYNC_FOREST restores the
+        // historical blocking build for a load-time A/B.
+        sceneforest::SceneForestBuild::Request request;
+        request.heightFunction = satellite;
+        request.heightBounds = mapBox;
+        request.heightStep = tileSize;
+        request.mapVolume = mapVolume;
+        request.targets = targets;
+        request.treeCache = forestTreeCache_;
+        request.settings = settings;
+        request.settingsOwner = forestAreas;
+        request.logName = "MadeiraForest";
+        request.phaseName = "Madeira forest";
+        request.rootMin = rootMin;
+        request.rootSize = madeira::kMapRootSize;
+        forestAssets_ = sceneforest::Assets{};
+        forestBuild_ = sceneforest::SceneForestBuild::launch(std::move(request));
+        if (!forestBuild_) return;
+        if (std::getenv("VULKAN_TREE_SYNC_FOREST") != nullptr ||
+            forestBuild_->complete()) {
+            // Settled before the first interactive frame: the Assets reach
+            // LocalScene through layerImpostors()/layerFoliage(), exactly like
+            // the historical synchronous load.
+            forestAssets_ = forestBuild_->finish();
+            forestBuild_.reset();
+            std::cout << "\t[MadeiraForest] synchronous forest build ("
+                      << forestAssets_.instances << " instances)" << std::endl;
+        }
     }
 
     // Finds the staged Copernicus tiles. The app may run from bin/ or from the
@@ -266,8 +372,8 @@ private:
     static std::vector<std::string> heightmapSources() {
         constexpr const char *kDirectories[] = {
             madeira::kHeightmapDirectory,
-            "bin/heightmaps/madeira",
-            "../heightmaps/madeira",
+            "bin/osm/heightmaps/madeira",
+            "../osm/heightmaps/madeira",
         };
         namespace fs = std::filesystem;
         for (const char *directory : kDirectories) {
@@ -291,6 +397,9 @@ private:
 
     std::array<size_t, sceneforest::kLayerCount> forestLayerIndices_{};
     sceneforest::Assets forestAssets_;
+    // Running forest build handed to LocalScene's drain on return (null when
+    // the forest is disabled or finished synchronously).
+    std::shared_ptr<sceneforest::SceneForestBuild> forestBuild_;
     foliage::FoliageSettings forestFoliage_;
     std::shared_ptr<sceneforest::BiomeTreeCache> forestTreeCache_;
 };

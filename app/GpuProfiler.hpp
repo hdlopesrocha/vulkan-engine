@@ -48,6 +48,14 @@ public:
         float octreeMarch = 0.0f;
         float cpuUpdate = 0.0f;
         float cpuRecord = 0.0f;
+        // T6 cpu_record sub-timers: main-thread buckets inside cpuRecord
+        // (cull task join, UBO build, descriptor refresh, and the async pass
+        // record/submit/join block that records the frame's layout transitions
+        // and pipeline barriers). Attribution only; not part of gpuTotal().
+        float cpuRecordCull = 0.0f;
+        float cpuRecordUbo = 0.0f;
+        float cpuRecordDesc = 0.0f;
+        float cpuRecordBarrier = 0.0f;
         float fps = 0.0f;
 
         float gpuTotal() const {

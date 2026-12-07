@@ -189,6 +189,13 @@ void StatsOverlay::render(const StatsOverlayData& data) {
                     ImGui::Text("FPS:           %.1f", data.fps);
                     ImGui::Text("Update:        %.2f", data.cpuUpdate);
                     ImGui::Text("Record:        %.2f", data.cpuRecord);
+                    // T6: cpu_record sub-timers. They are buckets of the
+                    // Record line, not additional time (small unmeasured gaps
+                    // between them are included in neither).
+                    ImGui::TextDisabled("  cull         %.2f", data.cpuRecordCull);
+                    ImGui::TextDisabled("  ubo          %.2f", data.cpuRecordUbo);
+                    ImGui::TextDisabled("  desc         %.2f", data.cpuRecordDesc);
+                    ImGui::TextDisabled("  barrier      %.2f", data.cpuRecordBarrier);
                     // Queue submits/frame (perf report 22 C3): diffed cumulative
                     // counter; approximate under worker lag, exact enough to
                     // prove consolidation deltas.

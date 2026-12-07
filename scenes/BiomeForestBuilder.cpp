@@ -566,4 +566,147 @@ Assets build(const HeightFunction& heightFunction,
     return assets;
 }
 
+// ── Late-binding scene forest ───────────────────────────────────────────────
+// A scene loader (Lisbon/Madeira) starts one of these instead of calling
+// build() on the content thread, so loadScene() can return once the terrain is
+// stamped. The near-first unit order and the completion callback are the same
+// ones GlobalTrees uses; the difference is only who owns the finished units
+// (the scene's late-binding drain instead of a per-unit Layer attach here,
+// because a loader has no Layer access).
+
+SceneForestBuild::SceneForestBuild(Request request)
+    : request_(std::move(request)),
+      targets_(request_.targets),
+      logName_(request_.logName ? request_.logName : "BiomeForest") {}
+
+SceneForestBuild::~SceneForestBuild() { stop(); }
+
+std::shared_ptr<SceneForestBuild> SceneForestBuild::launch(Request request) {
+    const char* name = request.logName ? request.logName : "BiomeForest";
+    if (request.heightFunction == nullptr) {
+        std::cerr << "[" << name
+                  << "] scene forest build has no height function" << std::endl;
+        return nullptr;
+    }
+    // reset() is unsynchronized against the renderer's shared tree walk, so the
+    // reset happens here, on the content thread, while the scene still counts
+    // as loading. The worker gets rootSize == 0 and never resets again. The
+    // disabled cases skip it exactly like build() does (no forest, no reset).
+    const bool willBuild = request.settings.treesPerFamily != 0 &&
+                           request.treeCache != nullptr;
+    if (request.rootSize > 0.0f && willBuild) {
+        for (Octree* tree : request.targets) {
+            if (tree == nullptr) continue;
+            tree->setMin(request.rootMin);
+            tree->setLength(request.rootSize);
+            tree->reset();
+        }
+    }
+    auto build = std::shared_ptr<SceneForestBuild>(
+        new SceneForestBuild(std::move(request)));
+    build->start();
+    return build;
+}
+
+void SceneForestBuild::start() {
+    startedAt_ = std::chrono::steady_clock::now();
+    worker_ = std::thread([this]() { run(); });
+    std::cout << "[" << logName_
+              << "] scene forest build started off the content thread ("
+              << treebiome::layerName(treebiome::Family::Cork, 0)
+              << ".." << treebiome::layerName(treebiome::Family::Pine,
+                                                treebiome::kGenerations - 1)
+              << "); the scene drain attaches units as they finish"
+              << std::endl;
+}
+
+void SceneForestBuild::run() {
+    Assets built;
+    size_t instances = 0;
+    try {
+        built = build(*request_.heightFunction, request_.heightBounds,
+                      request_.heightStep, request_.mapVolume, targets_,
+                      request_.treeCache, request_.settings, &cancel_,
+                      logName_, request_.phaseName, glm::vec3(0.0f), 0.0f,
+                      [this](size_t index,
+                             std::shared_ptr<LayerImpostor> impostor,
+                             std::shared_ptr<LayerFoliage> foliage) {
+                          const double elapsedMs =
+                              std::chrono::duration<double, std::milli>(
+                                  std::chrono::steady_clock::now() -
+                                  startedAt_).count();
+                          {
+                              std::lock_guard<std::mutex> lock(mutex_);
+                              completed_.push_back({index,
+                                                    std::move(impostor),
+                                                    std::move(foliage)});
+                          }
+                          cv_.notify_all();
+                          std::cout << "[" << logName_ << "] "
+                                    << treebiome::layerName(
+                                           static_cast<treebiome::Family>(
+                                               index /
+                                               treebiome::kGenerations),
+                                           index % treebiome::kGenerations)
+                                    << " completed at " << elapsedMs << " ms"
+                                    << std::endl;
+                      });
+    } catch (const std::exception& e) {
+        std::cerr << "[" << logName_ << "] scene forest build failed: "
+                  << e.what() << std::endl;
+    } catch (...) {
+        std::cerr << "[" << logName_
+                  << "] scene forest build failed (unknown error)" << std::endl;
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        instances = built.instances;
+        assets_ = std::move(built);
+        finished_ = true;
+    }
+
+    cv_.notify_all();
+    const double elapsedMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - startedAt_).count();
+    std::cout << "[" << logName_ << "] scene forest build "
+              << (cancel_.load(std::memory_order_acquire) ? "cancelled"
+                                                          : "finished")
+              << " at " << elapsedMs << " ms (" << instances
+              << " instances)" << std::endl;
+}
+
+bool SceneForestBuild::complete() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return finished_;
+}
+
+void SceneForestBuild::waitForUnit() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    cv_.wait(lock, [this]() { return !completed_.empty() || finished_; });
+}
+
+std::vector<SceneForestBuild::CompletedUnit>
+SceneForestBuild::takeCompleted() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<CompletedUnit> out;
+    out.swap(completed_);
+    return out;
+}
+
+void SceneForestBuild::joinWorker() {
+    std::lock_guard<std::mutex> lock(joinMutex_);
+    if (worker_.joinable()) worker_.join();
+}
+
+Assets SceneForestBuild::finish() {
+    joinWorker();
+    std::lock_guard<std::mutex> lock(mutex_);
+    return assets_;
+}
+
+void SceneForestBuild::stop() {
+    cancel_.store(true, std::memory_order_release);
+    joinWorker();
+}
+
 } // namespace sceneforest

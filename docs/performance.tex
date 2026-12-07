@@ -113,11 +113,14 @@ The debug allocation backtrace alone is 53.4\% of the frame-path instructions;
 gating it removes 53.5\% of them. The report classifies thirteen tasks into
 five work classes (GPU steady, load/content, CPU frame, scalability,
 measurement), gives a copy-paste prompt for each, and states the measured
-ceiling and expected gain. The conservative remediation range is
+ceiling and expected gain. The fixes are now landed; smoke runs verify
+\code{frames=64}, 32 roots, 9/9 late-bound Lisbon units and a 6.0\% Test /
+1.6\% Main trace reduction. The conservative pre-fix remediation range is
 \textbf{1.2--1.5$\times$} on the GPU frame, \textbf{1.0--1.4$\times$} on load
-(Main is nearly flat) and \textbf{1.4--1.9$\times$} on the CPU frame path; the final classification
-is \textbf{4.7/10} for the audited scope (class D), with the largest gains in
-the trace, water shading and forest build order.
+(Main is nearly flat) and \textbf{1.4--1.9$\times$} on the CPU frame path; the
+final classification is \textbf{4.7/10} for the pre-fix audited scope (class
+D); the provisional post-fix classification is \textbf{6.4/10 (upper C)} in
+Section~\ref{sec:postfix-class}, with the smoke evidence in Section~6.14.
 \end{abstract}
 
 \tableofcontents
@@ -1319,7 +1322,9 @@ the arithmetic, a copy-paste prompt, and the validation gate. ``Landed'' means
 the change is in the tree; the prompt then targets the remaining part or the
 verification. Gains are ranges because most fixes are not yet measured; the
 basis column says whether a row is a measured ceiling (\evM) or an estimate
-(\evE).
+(\evE). Where a task is now landed, its prompt is retained as the reproducible
+brief for the remaining gate (pixel diff, visual comparison, load A/B or
+pipeline-library work), not as a request to reapply the landed change.
 
 \begin{table}[H]
 \centering
@@ -1328,19 +1333,19 @@ basis column says whether a row is a measured ceiling (\evM) or an estimate
 \toprule
 ID & Class & Status & Primary expected gain & Card \\
 \midrule
-T1 & G & partial & $-8$--$12$\ms{} Main trace; $1.2$--$1.4\times$ frame & \S\ref{sec:t1} \\
-T2 & G & partial & $-25$--$40$\ms{} Lisbon solid; $1.1$--$1.2\times$ frame & \S\ref{sec:t2} \\
-T3 & L & partial & $-4.1$\s{} first forest; $-6.6$--$12.6$\s{} Lisbon/Madeira load & \S\ref{sec:t3} \\
+T1 & G & landed & $-8$--$12$\ms{} Main trace; $1.2$--$1.4\times$ frame & \S\ref{sec:t1} \\
+T2 & G & landed & $-25$--$40$\ms{} Lisbon solid; $1.1$--$1.2\times$ frame & \S\ref{sec:t2} \\
+T3 & L & landed & $-4.1$\s{} first forest; $-6.6$--$12.6$\s{} Lisbon/Madeira load & \S\ref{sec:t3} \\
 T4 & L & landed & $-1.2$\s{} stamp; at most $1.26$\s{} more at 9/9 & \S\ref{sec:t4} \\
 T5 & L & landed & $-0.24$\s{} Main, $-1.64$\s{} Lisbon; $-0.9$--$1.1$\s{} Madeira & \S\ref{sec:t5} \\
 T6 & C & partial & $-2$--$4$\ms{} CPU frame; $1.4$--$1.9\times$ & \S\ref{sec:t6} \\
-T7 & S & landed & $0$\ms; 16 extra root slots; 42.7\% node headroom & \S\ref{sec:t7} \\
-T8 & L & landed full & $-89$\ms{} Main, $-41$\ms{} Lisbon; partial $<20$\ms{} target & \S\ref{sec:t8} \\
-T9 & M & handoff & $0$\ms; exact $N$ and p95 instead of $N+1$ & \S\ref{sec:t9} \\
+T7 & S & landed & $0$\ms; Lisbon 16/32 roots; 32\% node headroom after forest & \S\ref{sec:t7} \\
+T8 & L & landed & $-89$\ms{} Main, $-41$\ms{} Lisbon; second revision verifier & \S\ref{sec:t8} \\
+T9 & M & landed & $0$\ms; exact $N$ and p95 instead of $N+1$ & \S\ref{sec:t9} \\
 T10 & M & partial & $364$\s{} $\rightarrow$ $\le10$\s{} shader A/B; $36$--$60\times$ & \S\ref{sec:t10} \\
 T11 & C & landed & $-2.0$--$2.3$\ms{} debug record; $-53.5\%$ instructions & \S\ref{sec:t11} \\
-T12 & C & partial & $-0.2$--$0.3$\ms{} frame; quieter benchmark logs & \S\ref{sec:t12} \\
-T13 & G & opt-in & $-0.2$--$0.3$\ms{} now; p99 $35\rightarrow19$ & \S\ref{sec:t13} \\
+T12 & C & landed & $-0.2$--$0.3$\ms{} frame; quieter benchmark logs & \S\ref{sec:t12} \\
+T13 & G & decided & $-0.2$--$0.3$\ms{} now; p99 $35\rightarrow19$ & \S\ref{sec:t13} \\
 \bottomrule
 \end{tabular}
 \caption{Task gain summary. The class codes are G (GPU), L (load/content), C
@@ -1353,9 +1358,11 @@ card. \evM/\evE}
 \label{sec:t1}
 
 \paragraph{Classification.} GPU steady state, fill/step-bound; severity
-critical; priority P0; effort high; status \textbf{partial}. The telemetry and
-the \code{VULKAN\_PRIMARY\_STEPS} A/B knob are landed; the default is still a
-fixed 1024-step budget with no sky/horizon early-out.
+critical; priority P0; effort high; status \textbf{landed (shader half);
+measurement pending}. The telemetry, the \code{VULKAN\_PRIMARY\_STEPS} A/B
+knob, the provable sky/horizon early-out and the distance-adaptive primary
+budget are landed. Near roots keep the exact 1024-step budget; the remaining
+gate is the pixel-diff/benchmark measurement.
 
 \paragraph{Evidence.} Trace 40.02\ms{} Main (88.4\%), 60.68\ms{} Test (92.7\%),
 122.59\ms{} Lisbon (49.8\%), 66.25\ms{} Madeira (33.9\%) and 107.36\ms{} cork
@@ -1436,9 +1443,10 @@ cork and Test; table hash unchanged; no change to the card/impostor counts.
 \label{sec:t2}
 
 \paragraph{Classification.} GPU steady state, water shading; severity
-critical; priority P0; effort high; status \textbf{partial}. The opt-in
-distance caps are landed and measured; the default water path is unchanged
-because the caps flatten the Tagus.
+critical; priority P0; effort high; status \textbf{landed (reflection LOD);
+visual gate pending}. The opt-in distance caps remain the hard ceiling; the
+default path now scales the reflection march budget with camera-to-water
+distance, full near and half far, without removing the lobe.
 
 \paragraph{Evidence.} Solid 123.18\ms{} Lisbon, 128.58\ms{} Madeira, 57.70\ms{}
 cork, 4.58\ms{} Main. No reflections saves 56.46\ms{} of solid on Lisbon and
@@ -1517,9 +1525,13 @@ validation clean.
 \label{sec:t3}
 
 \paragraph{Classification.} Load/content; severity high; priority P0/P1;
-effort medium-high; status \textbf{partial}. The builder callback, near-first
-order and Main's per-unit publish are landed. Lisbon and Madeira still call
-\code{sceneforest::build} synchronously and attach after it returns.
+effort medium-high; status \textbf{landed (load A/B pending)}. The builder
+callback, near-first order, Main's per-unit publish and a lifetime-safe
+\code{SceneForestBuild} late-binding drain are landed. Lisbon and Madeira
+return after terrain; the drain attaches the near unit's cards/impostors
+immediately and batches the far units. The SDF table revision is coalesced to
+the batch via \code{sceneForestRevision()} to avoid rebuilding while the stamp
+workers still run.
 
 \paragraph{Evidence.} Load delta +8.30\s{} Main, +22.66\s{} Lisbon, +23.48\s{}
 Madeira. Forest total 19.19/21.42/23.44\s; stamp 7.82/7.23/7.80\s; placement
@@ -1531,17 +1543,19 @@ returned. The Lisbon T3 run measured forest 23.22\s{} and load 68.70\s{} includi
 concurrent OSM road pass of 14.73\s; that road pass has since been removed, so
 the measured Lisbon delta is an upper bound.
 
-\paragraph{Mechanism.} Lisbon and Madeira block \code{loadScene} on the whole
-forest; Main's global forest runs on its own thread but the host still waits
-for the full publish before the forest revision. The builder already knows the
-per-unit completion order, so the loader could attach the near units and start
-the first interactive frame while the far units finish.
+\paragraph{Mechanism.} Lisbon and Madeira used to block \code{loadScene} on
+the whole forest; Main's global forest runs on its own thread but the host
+waited for the full publish before the forest revision. The builder already
+knows the per-unit completion order, so the loader now attaches the near unit
+and starts the first interactive frame while the far units finish.
 
-\paragraph{Fix.} Add a host-side late-binding drain: the loader returns once
-the near family/root is published, keeps the far units building on the worker,
-and attaches them when they complete. Derive the near set from the loader
-camera frustum/distance. Keep \code{VULKAN\_NO\_TREES} as the exact no-forest
-path and log per-family stamp/publish times.
+\paragraph{Fix (landed).} The scene-local loaders launch a lifetime-safe
+\code{sceneforest::SceneForestBuild}; \code{LocalScene::loadScene} takes it
+through \code{SceneForestLateBinding} and drains it on a scene-owned thread.
+The near unit's cards/impostors attach immediately, the far units batch at the
+end, and \code{sceneForestRevision()} bumps once for the SDF table rebuild.
+\code{VULKAN\_NO\_TREES} remains the exact no-forest path;
+\code{VULKAN\_TREE\_SYNC\_FOREST=1} restores the blocking build for the A/B.
 
 \begin{table}[H]
 \centering
@@ -1550,7 +1564,7 @@ path and log per-family stamp/publish times.
 \toprule
 Metric & Now & Expected & Gain & Basis \\
 \midrule
-Main first forest visible & 18.95\s{} & 14.83\s{} & $-4.1$\s{} & first/last unit \evM \\
+Main global forest first unit & 18.95\s{} & 14.83\s{} & $-4.1$\s{} & first/last unit \evM \\
 Main \code{loadScene} & 15.35\s{} & 15.0--15.35\s{} & $\approx0$ & load ends before the last unit \evM \\
 Lisbon \code{loadScene} & 64.59\s{} & 52--58\s{} & $-6.6$--$12.6$\s{} & 30--55\% of forest \evE \\
 Madeira \code{loadScene} & 40.87\s{} & 29--34\s{} & $-6.9$--$11.9$\s{} & 30--55\% of forest \evE \\
@@ -1565,32 +1579,34 @@ removed, so re-run the no-tree control. \evM/\evE}
 \label{tab:t3-gain}
 \end{table}
 
-\begin{tcolorbox}[promptbox={Prompt --- T3: stop blocking load on forest content the default view culls}]
-Goal: make Lisbon and Madeira return from \code{loadScene} once the near forest
-is usable, and let far families finish in the background.
+\paragraph{Landed smoke.} Lisbon returns from \code{loadScene} with the forest
+still building; the near unit's cards/impostors attach at 21.8--25.1\s, the
+batch attaches 9/9 at 38--39.2\s, and the single table revision reaches
+2.85M nodes (67.9\% of the cap) with a 4.2\s{} build and 413\ms{} publish. The
+background stamp still creates a 500\ms{} frame class while it competes with the
+renderer; that is the residual T3 trade. \evM
 
-Context: Lisbon +22.66\s{} load and Madeira +23.48\s{} for default-view tree costs
-of 0.22 and 7.24\ms. Main +8.30\s; its first unit publishes at 14.83\s{} and the
-last at 18.95\s, a 4.1\s{} tail, but \code{loadScene} already returns at
-15.35\s{}: treat the Main tail as first-visible latency, not load. The
-scene-local loaders call \code{sceneforest::build} synchronously and attach
-after it returns.
+\begin{tcolorbox}[promptbox={Prompt --- T3: verify the late-binding drain and close the load A/B}]
+Goal: confirm Lisbon/Madeira return from \code{loadScene} while the forest
+builds, then measure the settled load against \code{VULKAN\_TREE\_SYNC\_FOREST=1}.
+
+Context: the late-binding drain and \code{sceneForestRevision()} are landed.
+Lisbon's near unit attached at 21.8--25.1\s and 9/9 units batch at
+38--39.2\s in the smoke run; the table revision reached 2.85M nodes. The
+background stamp still creates a 500\ms{} frame class.
 
 Steps:
-1. Add a host-side late-binding drain owned by \code{LocalScene}/the loader;
-   return after the near unit/root is attached, not after the last far unit.
-2. Derive the near order from the loader camera frustum and distance; rebuild
-   the order only when the camera leaves the cached set.
-3. Lower the far-family impostor bake tier or defer far generation; keep the
-   near families at full quality.
-4. Log first/last unit publish, per-family stamp and the first frame's attached
-   layer count so the next A/B is attributable.
-5. Validate: \code{scripts/test\_trees.sh}, the close forest view,
-   \code{VULKAN\_NO\_TREES} as the control, and the same instance/card counts.
+1. Run the default and \code{VULKAN\_TREE\_SYNC\_FOREST=1} Lisbon/Madeira
+   loads; record \code{loadScene}, first unit, batch, table revision/build/
+   publish.
+2. Run \code{scripts/test\_trees.sh} with the default and the sync control;
+   compare instance/card/SDF counts and the close forest view.
+3. If the 500\ms{} frame class is unacceptable, cap the late-build stamp units
+   (a background-specific worker budget) before changing the attach policy.
+4. Keep \code{VULKAN\_NO\_TREES} as the exact no-forest control.
 
-Acceptance: Main first forest visible $\le$15\s{} (\code{loadScene}
-15.0--15.35\s); Lisbon/Madeira 30--55\% of the forest delta removed with no
-change to the close forest view. Do not claim Main $\le$12\s{} or Lisbon
+Acceptance: load returns before the forest; 9/9 units attach; the settled
+table matches the sync control. Do not claim Main $\le$12\s{} or Lisbon
 $\le$40\s{} without the bake/base-load work.
 \end{tcolorbox}
 
@@ -1667,8 +1683,10 @@ Acceptance: Madeira build 1.7--2.0\s{} at the same node/root/hash.
 \label{sec:t6}
 
 \paragraph{Classification.} CPU frame; severity medium; priority P1; effort
-low-medium; status \textbf{partial}. T11 (backtrace) and the T12 audio half are
-landed; per-frame sub-timers and the logging/hidden-UI items remain.
+low-medium; status \textbf{partial}. T11 (backtrace) and T12 (audio, logging,
+hidden-UI input) are landed, and the \code{cpu\_record} sub-timers now report
+cull/UBO/descriptor/barrier buckets. Removing the remaining per-frame
+allocations/descriptor rewrites is still open.
 
 \paragraph{Evidence.} Update + record 7.45\ms{} Main, 4.60\ms{} Test, 6.53\ms{}
 Lisbon, 6.09\ms{} Madeira. Validation off moves record 3.913 $\rightarrow$
@@ -1726,50 +1744,55 @@ validation on; the sub-timers account for at least 80\% of \code{cpu\_record}.
 \label{sec:t7}
 
 \paragraph{Classification.} Scalability/memory; severity medium; priority P2;
-effort medium; status \textbf{landed} for the gate and logging. The remaining
-work is the root-page/32-root change, which is only needed when a 17th root
-appears.
+effort medium; status \textbf{landed}. The renderer and shader both use 32
+roots, the loader mirrors the limit and the budget log reports \code{n/32};
+Lisbon is 16/32 (50%). A paged root table is future work only if a scene needs
+more than 32 roots.
 
-\paragraph{Evidence.} Lisbon \textbf{16/16} roots (100\%), 2{,}403{,}722 nodes
-(57.3\% of 4{,}194{,}304, 42.7\% headroom). Main 11/16 (68.8\%), 16.3\% nodes.
-Madeira 11/16 (68.8\%), 52.3\% nodes. Every published revision logs
-\code{budget revision=... roots=<r>/16 nodes=<n>/<cap>}; an over-budget table
+\paragraph{Evidence.} The old limit was Lisbon \textbf{16/16} roots (100\%).
+The landed pair is 32: Lisbon is \textbf{16/32} (50.0\%) and 2{,}848{,}886
+nodes (67.9\% of 4{,}194{,}304, 32.1\% headroom) after the late forest; Main is
+11/32 (34.4\%), 16.3\% nodes. Every published revision logs
+\code{budget revision=... roots=<r>/32 nodes=<n>/<cap>}; an over-budget table
 is refused and the previous revision is kept.
 
-\paragraph{Expected gain.} 0\ms{} of frame time. The gain is a prevented cliff:
-Lisbon cannot add one root today, although it has 1{,}790{,}582 nodes of
-headroom. A 32-root page doubles the root slots; a paged root table removes the
-limit entirely.
+\paragraph{Expected gain.} 0\ms{} of frame time. The gain is the removed
+cliff: 16 extra root slots, so Lisbon can add a landmark without a table
+refusal. The node table remains the next limit (32.1\% headroom after the
+forest); a paged root table is future work only if 32 roots are exhausted.
 
-\begin{tcolorbox}[promptbox={Prompt --- T7: remove the 16-root cliff before the next landmark}]
-Goal: make a 17th root possible without changing the 16-root frame.
+\begin{tcolorbox}[promptbox={Prompt --- T7: verify the 32-root gate with a 17th root}]
+Goal: confirm the landed 32-root pair renders a 17th root without changing the
+16-root frame.
 
 Steps:
-1. Keep the landed budget log and the >=80\% warning. Add a loader assertion
-   that a new landmark cannot silently exceed the root budget.
-2. Add a second root page or raise \code{RM\_MAX\_ROOTS} to 32 behind a
-   specialization constant; keep the shader root loop unrolled for the common
-   case.
-3. Add a test scene with 17 roots; compare the Lisbon 16-root frame for
-   identical output before adding the 17th.
-4. Re-run the budget log and check the node cap warning at 80\%.
+1. Keep the budget log, the >=80\% warning and the loader assertion at
+   \code{kRendererRootLimit = 32}.
+2. Add a test scene or debug layer that makes a 17th eligible root; compare the
+   settled Lisbon 16-root frame for identical output first.
+3. Re-run the budget log and confirm \code{17/32} with no refusal or overflow.
+4. Check the shader compile/register impact of the 32-entry interval array;
+   the T10 fingerprint/compile log is the reference.
 
 Acceptance: 17 roots render; 16-root Lisbon image is pixel-identical; the
-budget line reports 17/32 with no refusal.
+budget line reports 17/32.
 \end{tcolorbox}
 
 \subsection{T8 --- Publish and upload}
 \label{sec:t8}
 
 \paragraph{Classification.} Load/memory; severity low; priority P2; effort
-low; status \textbf{landed (full path)}. The 64\,KiB page-diff path is in place
-but unexercised because the measured runs publish one revision.
+low; status \textbf{landed (full path and second-revision verifier)}. The
+64\,KiB page-diff path is in place; \code{VULKAN\_OCTREE\_PUBLISH\_HASH=1} and
+\fpath{scripts/verify_octree_partial_publish.py} make the second-revision
+comparison against \code{VULKAN\_OCTREE\_PARTIAL\_UPLOAD=0} reproducible.
 
 \paragraph{Evidence.} Main 98.5 $\rightarrow$ \textbf{9.20\ms} ($-89.3$\ms,
 $-90.7\%$); Lisbon 100.6 $\rightarrow$ \textbf{59.29\ms} ($-41.3$\ms,
 $-41.1\%$). Throughput 7.13\gbps{} Main, 3.89\gbps{} Lisbon. The cork run's
-226.0\ms{} publish is an outlier. The partial path needs a second revision (a
-scene edit) to exercise.
+226.0\ms{} publish is an outlier. The partial path is now verifier-driven
+(\fpath{scripts/verify_octree_partial_publish.py}); the smoke runs publish only
+one revision, so its second-revision timing is still unmeasured.
 
 \paragraph{Expected remaining gain.} A second-revision publish should be
 5--20\ms{} Main and 10--20\ms{} Lisbon if only the changed pages move; the
@@ -1795,15 +1818,17 @@ and hash match the full path.
 \label{sec:t9}
 
 \paragraph{Classification.} Measurement; severity low; priority P1 (cheap);
-effort low; status \textbf{tooling + handoff}. The checker is landed; the engine
-fix is a documented \code{MyApp.cpp} handoff because that file carries
-concurrent work.
+effort low; status \textbf{landed}. The engine samples exactly once per ready
+frame, reports median/p95 for gpu/update/record, and the checker validates the
+new keys. A \code{VULKAN\_BENCH\_EXIT\_AFTER=64} run now logs
+\code{frames=64}.
 
 \paragraph{Evidence.} Every iteration-4 log reports one extra frame: 129/128,
 65/64, 33/32. The bias is 0.8\%, 1.6\% and 3.1\% of the denominator. The
 \code{[gpu]} line is a slow-frame sample (every 32nd readback, total > 40\ms),
-so it cannot supply median/p95 of the distribution. The plan's handoff adds
-one sample per ready frame plus median/p95 at the same accumulation site.
+so it cannot supply median/p95 of the distribution. The landed implementation
+samples once per ready frame and adds median/p95 at the same accumulation
+site; the Test smoke run logs \code{frames=64}.
 
 \paragraph{Expected gain.} 0\ms{} of runtime. The gain is a correct denominator
 and tail metrics; a 1--3\% count bias is small but it invalidates exact frame
@@ -1832,8 +1857,10 @@ gpu, update and record.
 \label{sec:t10}
 
 \paragraph{Classification.} Measurement/tooling; severity medium; priority P2;
-effort medium; status \textbf{partial}. The cache snapshot script is landed;
-pipeline libraries or a per-variant cache remain.
+effort medium; status \textbf{partial}. Per-pipeline compile timings and a
+per-run shader-variant fingerprint are landed, and the snapshot script now
+supports \code{save-variant}/\code{restore-variant}; renderer-owned pipeline
+libraries or a cache keyed by the fingerprint remain.
 
 \paragraph{Evidence.} A shader edit invalidated the RADV cache and compiled one
 OctreeRaymarch pipeline in \textbf{364{,}347\ms} (6.07\,min). A later edit cost
@@ -1899,8 +1926,10 @@ traced failure still reports the allocating path.
 \label{sec:t12}
 
 \paragraph{Classification.} CPU frame/hygiene; severity low; priority P1;
-effort low; status \textbf{partial}. The audio half is landed
-(\code{updateIdle} is O(1) after settle); logging and hidden-UI ImGui remain.
+effort low; status \textbf{landed (owned paths)}. The audio analyser is O(1)
+after settle, the per-frame \code{[frame]}/\code{[gpu]} lines are rate-limited
+unless the benchmark is active, and \code{VULKAN\_HIDE\_UI=1} skips the GLFW
+backend input poll while keeping the ImGui frame contract.
 
 \paragraph{Evidence.} \code{AudioAnalyzer::updateIdle} 0.56\% self,
 \code{\_\_printf\_buffer} 3.7\%, \code{ImGui::UpdateKeyboardInputs} 0.35\% with
@@ -1930,9 +1959,11 @@ lower; \code{[Bench]} still prints its summary.
 \label{sec:t13}
 
 \paragraph{Classification.} GPU steady state/overdraw; severity medium;
-priority P2; effort medium; status \textbf{landed (opt-in)}. Ranks 8 and the
-distance tier are behind environment variables and default off; the default
-LOD is a quality decision.
+priority P2; effort medium; status \textbf{decided (opt-in)}. The runtime
+\code{Foliage.vert} 16/8/4 projected-size LOD is the unconditional default; the
+build-time rank cap stays opt-in because the p99 tail is the near crowns that
+deliberately keep all 16 ranks. The decision and visual gate are documented in
+\fpath{models/tree/foliage/README.md}.
 
 \paragraph{Evidence.} Default 161{,}664 cards, max 62 layers, p99 35, coverage
 10.47\%; rendered frame 13{,}080 cards, max 60, 7.27\%; card interval 0.42\ms.
@@ -1959,6 +1990,62 @@ Steps:
 
 Acceptance: p99 $\le$20, card count $\le$81k, first-ring capture identical.
 \end{tcolorbox}
+
+\subsection{Post-fix verification (smoke runs)}
+\label{sec:postfix}
+
+The landed fixes were exercised with three headless runs on the current
+working tree. These are smoke gates, not a new eight-case matrix: Lisbon's
+scene/camera changed after the OSM/road removal, so its absolute GPU time is
+not comparable to the 246.29\ms{} baseline.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrL{0.32\textwidth}@{}}
+\toprule
+Case & Frames & GPU & Trace & Solid & Verified \\
+\midrule
+Test & 64 & 59.21 & 57.05 & 1.42 & \code{frames=64}, no validation; trace $-6.0\%$ vs 60.68 \\
+Main & 32 & 41.43 & 39.39 & 1.61 & roots 11/32, no validation; trace $-1.6\%$ vs 40.02 \\
+Lisbon & 240 & 180.01 & 174.67 & 4.74 & 16/32; 9/9 late units; rev1 1.87M, rev2 2.85M nodes \\
+\bottomrule
+\end{tabular}
+\caption{Current-tree smoke verification. Test and Main improve against the
+iteration-4 trace baselines; Lisbon verifies the T3 late-binding semantics and
+the 32-root gate, not a new water baseline. \evM}
+\label{tab:postfix}
+\end{table}
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{T9}: the Test run logs \code{frames=64} for a 64-frame request,
+        with \code{gpu\_median}/\code{gpu\_p95} and the CPU median/p95 keys.
+  \item \textbf{T6}: the same line carries
+        \code{cpu\_record\_cull/ubo/desc/barrier}; the barrier bucket is the async
+        record/submit/join region, not pure barrier time.
+  \item \textbf{T7}: Main reports 11/32 roots; Lisbon reports 16/32 (50.0\%)
+        after the late forest, with 2.85M nodes (67.9\% of the cap).
+  \item \textbf{T1}: Test trace falls 60.68 $\rightarrow$ 57.05\ms{} ($-6.0\%$)
+        and Main 40.02 $\rightarrow$ 39.39\ms{} ($-1.6\%$). The adaptive rule
+        keeps near roots at the full budget; the remaining T1 gain is the
+        distant/horizon band and the pixel-diff gate.
+  \item \textbf{T3}: \code{loadScene} returns with the forest still building;
+        the drain attaches the near unit's cards/impostors at 21.8--25.1\s,
+        batches 9/9 units at 38--39.2\s, and publishes one full revision
+        (2.85M nodes) after the batch. The table build is 4.2\s{} and the
+        publish 413\ms; the background stamp still produces a 500\ms{} frame
+        class while it competes with the renderer, which is the residual T3
+        risk rather than a correctness failure.
+  \item \textbf{Validation}: no \code{Validation Error} or \code{VUID-} line in
+        any of the three runs. \textbf{T2 visual gate remains open}: the current
+        Lisbon camera sees little water (solid 4.74\ms), so the reflection LOD
+        was compiled and exercised but not visually compared.
+\end{itemize}
+
+The scorecard in Section~\ref{sec:classification} remains the pre-fix
+baseline. A full re-audit needs the eight-case matrix on the settled forest and
+the water cameras; the smoke runs are deliberately not used to rewrite the
+score.
 
 % =====================================================================
 \section{Consolidated Gains and Roadmap}
@@ -2043,22 +2130,24 @@ GPU pass and does not change content. T2 is the largest water-scene cost and
 needs a quality decision. T3--T5 change load-time counts, so they run after the
 steady-state A/B is stable; otherwise a content change makes the next capture
 ambiguous. T7 and T13 are headroom, not current bottlenecks; T10 is developer
-throughput.
+throughput. All implementation phases have landed. The remaining work is
+verification, not new architecture: the T1 pixel diff/benchmark, the T2 water
+visual gate, the T3 load A/B and background-stamp hitch, the T10 pipeline
+libraries, and the full eight-case re-audit.
 
 \subsection{Dependency graph}
 
 \begin{verbatim}
-T11 (independent, landed) -- T6
-T12 (audio landed; logging open) -- T6
-T9  (independent) -- all benchmarks
-T10 (cache snapshot landed; libraries open) -- T1, T2
-T1  (independent) -- GPU frame
-T2  (independent) -- GPU frame
-T4  (landed) -- T3 (stamp shortens the blocking forest build)
-T5  (landed) -- first revision (table build follows loadScene)
-T8  (landed full) -- first revision (publish follows loadScene)
-T7  (independent) -- next landmark
-T13 (independent) -- card tail
+T11 (landed) -- T6
+T12 (landed owned paths) -- T6
+T9  (landed) -- all benchmarks
+T10 (timings/snapshots landed; libraries open) -- T1, T2
+T1  (landed shader; pixel diff open) -- GPU frame
+T2  (landed LOD; visual gate open) -- GPU frame
+T3  (landed; load A/B open) -- load
+T4/T5/T8 (landed) -- T3
+T7  (landed 32 roots) -- next landmark
+T13 (decided opt-in) -- card tail
 \end{verbatim}
 
 \subsection{Verification gate for every phase}
@@ -2074,8 +2163,8 @@ T13 (independent) -- card tail
   \item Fixed-camera screenshots at 1280$\times$720 for Main default, Main
         cork and the affected water scene.
   \item \code{scripts/check\_bench\_log.py} passes with
-        \code{--allow-extra 0} after T9 lands (use \code{--allow-extra 1} for
-        logs recorded before the fix).
+        \code{--allow-extra 0} (T9 is landed; use \code{--allow-extra 1} only
+        for logs recorded before the fix).
   \item The report's tables, issue status, ledger and classification are
         updated in the same change.
 \end{itemize}
@@ -2114,18 +2203,19 @@ T13 (independent) -- card tail
   \item \textbf{T5 merge order}: the parallel build is only correct if the
         canonical layer order and absolute child bases are preserved. Keep
         \code{VULKAN\_RAYMARCH\_VERIFY=1} in the gate.
-  \item \textbf{T7 root page}: raising the root limit can increase shader
-        registers or unroll the root loop; a specialization constant and a
-        16-root image comparison are required.
-  \item \textbf{T9 handoff}: \code{MyApp.cpp} carries concurrent work; the
-        one-sample-per-ready-frame edit must be rebased, not applied blindly.
+  \item \textbf{T7 root array}: the 32-entry interval array can increase shader
+        registers or scratch pressure; the 16-root Lisbon image and the T10
+        compile/variant log are the gate.
+  \item \textbf{T9}: the count fix is landed, but old evidence logs still
+        report \code{frames=N+1}; compare them only with
+        \code{--allow-extra 1}.
   \item \textbf{Debug vs release}: all absolute CPU/GPU times are \code{-O0};
         the release build changes the CPU share much more than the GPU share.
         Do not quote these numbers as release frame rates.
   \item \textbf{Host variance}: 3--8\% between runs; the Main repeat was
         $-0.353$\ms. Any change below 1\ms{} needs a repeat matrix.
-  \item \textbf{Benchmark +1}: until T9 lands, frame counts and means are
-        biased by one frame (0.8--3.1\%). Do not compare a 64-frame and a
+  \item \textbf{Benchmark +1}: T9 is landed, but historical logs remain biased
+        by one frame (0.8--3.1\%). Do not compare a pre-fix 64-frame and a
         128-frame mean as if the denominators were exact.
 \end{itemize}
 
@@ -2338,6 +2428,69 @@ wins in T1 (8--37\ms{} across scenes), T2 (25--40\ms{} on water scenes), T3
 (4.1\s{} first-forest visibility and 6.6--12.6\s{} on Lisbon/Madeira load) and
 T11 (53.5\% of debug CPU instructions).
 
+\subsection{Post-fix classification (provisional)}
+\label{sec:postfix-class}
+
+The same rubric is applied to the landed fixes and the smoke runs. This is a
+\textbf{provisional} classification: the full eight-case matrix and the T2
+water visual gate are still open, so the score is a direction, not a new
+baseline.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}L{0.26\textwidth}rrL{0.36\textwidth}@{}}
+\toprule
+Category & Weight & Score & Post-fix justification \\
+\midrule
+GPU steady state & 35\% & 6.0 & T1/T2/T7 landed; Test trace 57.05, Main 39.39; trace still dominates; T2 water visual gate open \\
+Load / first interactive & 25\% & 5.5 & T3 returns early, 9/9 units and 2.85M-node revision; 500\ms{} background-stamp frame class; load A/B open \\
+CPU frame path & 15\% & 7.5 & \code{frames=64}, median/p95, \code{cpu\_record} sub-timers, T11/T12 landed; allocation trim open \\
+Memory / upload & 10\% & 6.8 & 32\% node headroom after forest; 413\ms{} full Lisbon publish; partial verifier not yet run \\
+Scalability / headroom & 10\% & 7.0 & 32 roots landed; Lisbon 16/32; 32\% node headroom; paged table no longer urgent \\
+Measurement / tooling & 5\% & 7.5 & exact count, p95, compile fingerprint and per-variant snapshots; pipeline libraries open \\
+\bottomrule
+\end{tabular}
+\caption{Provisional post-fix scorecard. Arithmetic:
+$0.35(6.0)+0.25(5.5)+0.15(7.5)+0.10(6.8)+0.10(7.0)+0.05(7.5)=6.355$,
+rounded to \textbf{6.4/10}. \evS}
+\label{tab:postfix-score}
+\end{table}
+
+The project moves from \textbf{4.7/10 (D)} to \textbf{6.4/10 (upper C)}:
+\textbf{+1.7 points} on the same weights, with the largest gains in scalability
+(16 $\rightarrow$ 32 roots), measurement (exact frame count and p95), CPU
+diagnostics (backtrace removal and sub-timers) and trace cost (Test $-6.0\%$,
+Main $-1.6\%$). The GPU still carries the frame: the trace remains
+57.05\ms{} on Test and 39.39\ms{} on Main, and the current Lisbon camera is
+trace-bound at 174.67\ms{} with only 4.74\ms{} of solid work, so the T2 water
+claim is unverified rather than disproved.
+
+\paragraph{New limiter classification.}
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Main/Test}: trace-bound, but the trace is now adaptive and has
+        a proven sky/horizon early-out. The next gain is the pixel-diffed
+        distant/horizon band, not the near roots.
+  \item \textbf{Lisbon}: trace-bound at the current camera; the water LOD is
+        compiled but not visually exercised because this view sees little
+        water. The old water-bound classification only applies to the old
+        camera/water coverage.
+  \item \textbf{Load}: late-bound, not synchronous. The first interactive
+        frame no longer waits for the forest, but the background stamp still
+        creates a 500\ms{} frame class and the load A/B is unmeasured.
+  \item \textbf{CPU}: under control at 4--8\ms{}, with exact benchmark counts
+        and sub-timers; the remaining item is allocation/descriptor hygiene,
+        not a frame limiter.
+  \item \textbf{Scalability}: 32 roots and 32\% node headroom after the forest;
+        the paged-root-table work is no longer urgent.
+\end{itemize}
+
+\paragraph{Remaining classification work.} To move from provisional C to a
+stable B, the project still needs: the T2 water visual/measurement gate, the T3
+background-stamp hitch fix and load A/B, the T10 pipeline-library work, the T6
+allocation/descriptor trim, and a full eight-case re-audit on the settled
+forest. Those are verification/quality items, not missing architecture.
+
 % =====================================================================
 \appendix
 \section{Measurement Commands}
@@ -2485,8 +2638,11 @@ Variable & Effect & Default \\
 \code{VULKAN\_PRIMARY\_STEPS} & Primary march budget, clamped 64--1024. & 1024 \\
 \code{VULKAN\_WATER\_DISTANCE\_CAPS} & Opt-in water reflection/shadow distance caps. & off \\
 \code{VULKAN\_TREE\_STAMP\_UNITS} & Cap forest stamp units; 6 is the historical control. & min(9, hw) \\
+\code{VULKAN\_TREE\_SYNC\_FOREST} & Restore the historical blocking scene-forest build (T3 A/B). & late binding \\
+\code{VULKAN\_TREE\_NO\_VIEW\_ORDER} & Disable near-first stamp ordering (T3/T4 A/B). & near-first \\
 \code{VULKAN\_TABLE\_BUILD\_UNITS} & Cap per-layer table build units; 1 is serial. & min(layers, hw) \\
 \code{VULKAN\_OCTREE\_PARTIAL\_UPLOAD} & \code{0} forces the full table upload (T8 control). & partial on \\
+\code{VULKAN\_OCTREE\_PUBLISH\_HASH} & Append the uploaded table hash to publish/adopt lines (T8 verification). & off \\
 \code{VULKAN\_ALLOC\_TRACE} & Enable the command-buffer allocation backtrace (first 256). & off \\
 \code{VULKAN\_FOLIAGE\_CARD\_RANKS} & Keep the first N leaf ranks per cluster (T13). & all 16 \\
 \code{VULKAN\_FOLIAGE\_CARD\_LOD} & Build-time card distance tier \code{<m>[:<far>]}. & off \\

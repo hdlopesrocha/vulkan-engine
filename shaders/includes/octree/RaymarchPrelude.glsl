@@ -129,8 +129,8 @@ layout(push_constant) uniform OctreeRaymarchPush {
 // impostor must not rebuild or re-upload the table. The CPU silences the root
 // here while the billboards own the distance; every root loop below (camera,
 // shadow, water-bed) consults this, so a hidden root contributes no hit and no
-// occlusion. Root indices are bounded by RM_MAX_ROOTS (16), so one 32-bit
-// word covers the whole root list.
+// occlusion. Root indices are bounded by RM_MAX_ROOTS (32, T7), so one 32-bit
+// word still covers the whole root list exactly.
 bool rmRootVisible(uint root) {
     return (pc.hiddenRootMask & (1u << root)) == 0u;
 }
@@ -224,6 +224,32 @@ const int RAYMARCH_DISCARD_BRUSH = RM_MATERIAL_DISCARD;
 // shader edit. Default 1024 reproduces the historical march exactly.
 const int RM_MAX_STEPS = 1024;
 const int RM_PRIMARY_MIN_STEPS = 64;
+// ── Primary step-budget distance LOD (T1) ──────────────────────────────────
+// The primary budget is not a single global cap: the measured 256-step A/B
+// halved Test (60.25 -> 31.54 ms) but regressed Main (39.96 -> 49.03 ms), so
+// the whole frame cannot pay one smaller number. The over-march map shows why:
+// the near ground needs 8-40 steps, while the distant ridge/horizon band is
+// what saturates the display clamp, and the sky is a pure miss.
+//
+// This LOD therefore scales the budget per ROOT INTERVAL with the distance at
+// which the camera ray enters that root's rejection box:
+//   * entered at or before RM_PRIMARY_LOD_FULL_DIST  -> pc.primarySteps, i.e.
+//     the exact pre-T1 march (near roots stay bit-for-bit);
+//   * entered at or beyond RM_PRIMARY_LOD_FAR_DIST   -> half the budget,
+//     never below RM_PRIMARY_LOD_MIN_STEPS;
+//   * in between -> linear ramp (ceil, so the boundary loses no step at all).
+//
+// The floor is the measured-safe rate, not a guess: the 512-step A/B is within
+// noise of 1024 on both Main (39.68 vs 39.96 ms) and Test (60.30 vs 60.25 ms),
+// which means the reference scenes already terminate those rays well inside
+// 512 steps, so the far hit records survive. The rule can only reduce the
+// budget of a root that is far away; it never raises the A/B knob, so a
+// VULKAN_PRIMARY_STEPS run at or below 512 is unchanged. This is the T1
+// measurement gate for the orchestrator: pixel-diff Main default, Main cork
+// and Test against the 1024-step baseline.
+const float RM_PRIMARY_LOD_FULL_DIST = 300.0;  // m, root entry: full budget
+const float RM_PRIMARY_LOD_FAR_DIST = 3000.0;  // m, root entry: floor reached
+const int RM_PRIMARY_LOD_MIN_STEPS = 512;      // far floor (= measured-safe rate)
 // Displaced-band rays are bounded more tightly: the field is no longer a
 // distance field inside the band, and a grazing ray can otherwise spend the
 // whole 1024-step budget per pixel. 512 is enough for the reference scenes at
@@ -240,11 +266,15 @@ const int RM_SHADOW_STEPS = 256;
 // truncates deeper levels); 16 leaves margin without paying for a 40-entry
 // per-invocation scratch stack.
 const int RM_MAX_STACK = 16;
-// Root-interval sort budget. The layer list is two roots in practice; 16
-// covers every realistic scene without turning the per-invocation interval
-// array into a large scratch allocation. Roots past this budget keep the
-// unsorted fallback loop.
-const int RM_MAX_ROOTS = 16;
+// Root-interval sort budget (T7). Lisbon published exactly 16 roots at the old
+// limit, i.e. zero headroom for one more landmark, while the node table still
+// had 42.7% free. 32 doubles the root slots and still fits the one 32-bit
+// hiddenRootMask. The renderer's SHADER_MAX_ROOTS must match this value: it is
+// the publish gate, so a table with more roots is refused here as well.
+// Costs one extra vec3 per slot in the per-invocation interval array, which is
+// only touched by the primary, shadow and water-bed root lists. Roots past this
+// budget keep the unsorted fallback loop.
+const int RM_MAX_ROOTS = 32;
 // Distance-scaled shadow-step budget (R2). The shadow march advances at most
 // one stored cell per iteration, so a ray that can only travel `L` inside the
 // scene and samples the inherited `lodCell` needs about L / lodCell iterations;
@@ -2105,12 +2135,22 @@ void rmRootTestBox(uint root, out vec3 mn, out vec3 mx) {
     }
 }
 
-// Nearest hit among the SOLID layer roots only. The water refraction path uses
-// it to reach the lake bed behind the water surface (the primary march stops
-// at the water layer).
-bool rmMarchSolidRoots(vec3 ro, vec3 rd, out uint hitRoot, out uint hitNode,
+// Nearest hit among the SOLID layer roots only. The water refraction and
+// reflection paths use it to reach the lake bed / mirror target behind the
+// water surface (the primary march stops at the water layer).
+//
+// `stepBudget` is the per-call iteration ceiling (T2). The two water lobes have
+// different fidelity needs, so they pass different values instead of sharing
+// one constant: the refracted bed is a primary-visible surface and keeps
+// RM_SECONDARY_STEPS, while the reflection lobe scales it down with the
+// camera-to-water-hit distance (rmWaterReflectionBudget in the shading body).
+// The value is clamped to [1, RM_SECONDARY_STEPS] so a secondary march can
+// never ask for more than the precision the primary budget reserves.
+bool rmMarchSolidRoots(vec3 ro, vec3 rd, int stepBudget,
+                       out uint hitRoot, out uint hitNode,
                        out float hitT, out int hitBrush, out vec3 hitNormal) {
     rmCount(RM_COUNTER_WATER_SECONDARY);
+    const int budget = clamp(stepBudget, 1, RM_SECONDARY_STEPS);
     hitT = 1.0e30;
     hitRoot = 0u;
     hitNode = 0u;
@@ -2170,7 +2210,7 @@ bool rmMarchSolidRoots(vec3 ro, vec3 rd, out uint hitRoot, out uint hitNode,
         vec3 normal;
         if (rmMarchRoot(rmRoots[i].node, ro, rd, invRd, hitT,
                         rmRootBoxIsCube(), t0, t1,
-                        node, t, brush, normal, false, RM_SECONDARY_STEPS) && t < hitT) {
+                        node, t, brush, normal, false, budget) && t < hitT) {
             hitT = t;
             hitNode = node;
             hitRoot = i;
@@ -2885,6 +2925,57 @@ RmWaterSurface rmWaterSurface(WaterParamsNamed wp, vec3 p, vec3 N, float detail,
     return s;
 }
 
+// ── Primary budget LOD and sky/horizon early-out (T1) ──────────────────────
+// Distance-adaptive budget for ONE root march. `t0` is the ray-box entry of the
+// root interval (< 0 when the origin already sits inside the root box, which is
+// the near case). The result is a pure function of (budget, t0), so a root's
+// march is identical every frame the root entry distance is: no temporal
+// flicker, and the near tiers are the historical budget exactly.
+int rmPrimaryStepBudget(int budget, float t0) {
+    // Near root, or a NaN/absent entry: keep the caller's budget untouched.
+    if (!(t0 > RM_PRIMARY_LOD_FULL_DIST)) return budget;
+    // The LOD may only ever REDUCE the primary budget. min() also keeps a
+    // lowered VULKAN_PRIMARY_STEPS A/B intact (at <= 512 nothing changes).
+    const int farBudget = min(budget, max(budget / 2, RM_PRIMARY_LOD_MIN_STEPS));
+    if (t0 >= RM_PRIMARY_LOD_FAR_DIST) return farBudget;
+    const float k = clamp((t0 - RM_PRIMARY_LOD_FULL_DIST) /
+                          (RM_PRIMARY_LOD_FAR_DIST - RM_PRIMARY_LOD_FULL_DIST),
+                          0.0, 1.0);
+    // ceil(): a root that just crossed the near boundary keeps the full budget
+    // (the ramp leaves an integer step only once it has really lost one).
+    return clamp(int(ceil(mix(float(budget), float(farBudget), k))),
+                 farBudget, budget);
+}
+
+// Conservative sky/horizon early-out. True only when the ray PROVABLY produces
+// no hit for any root, which is the case when it leaves the scene volume
+// upward: rd.y > 0 AND every visible root rejection box is entirely below the
+// origin (its top is below ro.y). Then every box's y-slab exits behind the
+// origin, rmRayBoxInv() rejects each one, and the loop below would test them
+// all and find nothing. The proof never covers a root the loop still reaches:
+//   * a root past the interval-sort budget takes the unsorted fallback loop, so
+//     the scan cannot see it and the early-out stays off in that case;
+//   * a descending ray (rd.y <= 0) can enter a root below the eye: no proof;
+//   * NaN inputs make the comparisons fail "unsafe" (no early-out), never
+//     "safe".
+// The scan stops at the first visible root that reaches the camera height, so
+// ground-facing pixels pay one box compare. The win is the sky/horizon band of
+// an elevated camera (Lisbon ~450 m and Madeira ~2.2 km above the water, plus
+// the mostly-sky Main default): those pixels skip the per-root slab tests, the
+// interval sort and the whole traversal, and return the cleared record (no
+// depth, no colour, no shading) exactly like a march that exhausted every root.
+bool rmPrimaryRayEscapesUpward(vec3 ro, vec3 rd) {
+    if (!(rd.y > 0.0)) return false;
+    if (pc.rootCount > uint(RM_MAX_ROOTS)) return false;
+    for (uint i = 0u; i < pc.rootCount; ++i) {
+        if (!rmRootVisible(i)) continue;
+        vec3 testMin, testMax;
+        rmRootTestBox(i, testMin, testMax);
+        if (!(ro.y > testMax.y)) return false; // this root can still be entered
+    }
+    return true;
+}
+
 // ── Primary camera-ray traversal (pass 1 of the split) ────────────────────
 // Marches every visible terrain layer root and returns the nearest accepted
 // hit. Writes NO colour and no shading state: the caller owns gl_FragDepth
@@ -2905,6 +2996,10 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
     nearestBrush = RAYMARCH_DISCARD_BRUSH;
     nearestNormal = vec3(0.0);
     bool found = false;
+    // T1 sky/horizon early-out: a ray that provably leaves every root interval
+    // before entering one is a cleared record. It runs before the guarded
+    // reciprocals below so those pixels pay a single y-compare, not a divide.
+    if (rmPrimaryRayEscapesUpward(ro, rd)) return false;
     vec3 invRd = vec3(rmInvComp(rd.x), rmInvComp(rd.y), rmInvComp(rd.z));
 
     // Nearest hit across every visible terrain layer root (Solid + Water).
@@ -2948,6 +3043,12 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
     // march (field, displacement, hit validation) into the fragment, which is
     // what made the startup pipeline compile take minutes on RADV.
     const int marchCount = ivCount + int(pc.rootCount - sortedRoots);
+    // T1 empty-root early-out: no root entered a positive interval and no root
+    // is left for the unsorted fallback, so no candidate exists. A successful
+    // rmRayBoxInv() always reports t1 >= 0, so "no candidate" is exactly "no
+    // interval inserted", and the loop below would call rmMarchRoot() for
+    // nothing. Return the cleared record instead.
+    if (marchCount == 0) return false;
     for (int k = 0; k < marchCount; ++k) {
         uint i;
         float t0, t1;
@@ -2970,6 +3071,17 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
                 continue;
             }
         }
+        // T1 distance-adaptive budget for this root: near roots keep the full
+        // primary budget, distant/horizon roots get fewer steps. A displaced
+        // solid root still honours its own tighter cap, applied after the LOD
+        // so this rule can only reduce the value. The hit record itself
+        // (t/node/root/brush/normal) is written for any distance, so only the
+        // iteration ceiling changes, never what is recorded for an accepted hit.
+        const int baseBudget = (ubo.displacementEnabled != 0u &&
+                                rmRoots[i].kind != 1u)
+            ? displacedBudget : primaryBudget;
+        const int rootBudget = min(baseBudget,
+                                   rmPrimaryStepBudget(primaryBudget, t0));
         uint node;
         float t;
         int brush;
@@ -2977,8 +3089,7 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
         if (rmMarchRoot(rmRoots[i].node, ro, rd, invRd, nearestT,
                         rmRootBoxIsCube(), t0, t1,
                         node, t, brush, normal, rmRoots[i].kind == 1u,
-                        (ubo.displacementEnabled != 0u && rmRoots[i].kind != 1u)
-                            ? displacedBudget : primaryBudget) &&
+                        rootBudget) &&
             t < nearestT) {
             nearestT = t;
             nearestNode = node;

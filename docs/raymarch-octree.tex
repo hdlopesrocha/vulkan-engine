@@ -3489,7 +3489,7 @@ Node fields: \code{sdf[8]}, type, brush, lod, \code{uint version} &
   \fpath{space/Octree.cpp:913--915} \\
 Allocator recycles addresses; version-keyed dedup is unsound &
   \fpath{space/UniqueChangeCollector.hpp:11--30} \\
-\code{RM_MAX_STEPS}=1024, \code{RM_MAX_STACK}=16, \code{RM_MAX_ROOTS}=16,
+\code{RM_MAX_STEPS}=1024, \code{RM_MAX_STACK}=16, \code{RM_MAX_ROOTS}=32 (T7; was 16),
   \code{RM_BISECT_STEPS}=7 &
   \fpath{OctreeRaymarch.frag:135--150} \\
 Grazing rays can need about 800 steps &

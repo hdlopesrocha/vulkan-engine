@@ -2376,9 +2376,18 @@ uint32_t nextAllocTraceIndex() {
                     }
                     if (bt_syms) free(bt_syms);
                     m_cmdBacktraces[cmd] = bt_str;
-                } else if (traceIndex == kAllocTraceCaptureLimit) {
-                    std::cout << "[VulkanApp] allocation backtrace capture limit (" << kAllocTraceCaptureLimit
-                              << ") reached; later command buffers are not traced." << std::endl;
+                } else {
+                    // Capture is off for the rest of the session. This ring
+                    // slot may still carry the trace of its last captured
+                    // allocation; drop it on reuse so a later failure cannot
+                    // print a backtrace from an earlier frame (wrong
+                    // attribution). Traces of captured buffers that have not
+                    // been recycled yet stay available.
+                    m_cmdBacktraces.erase(cmd);
+                    if (traceIndex == kAllocTraceCaptureLimit) {
+                        std::cout << "[VulkanApp] allocation backtrace capture limit (" << kAllocTraceCaptureLimit
+                                  << ") reached; later command buffers are not traced." << std::endl;
+                    }
                 }
             }
 #endif
@@ -4055,10 +4064,21 @@ void VulkanApp::drawFrame() {
         FrameProbe() : t0(glfwGetTime()) {}
         ~FrameProbe() {
             const double ms = (glfwGetTime() - t0) * 1000.0;
+            // T12: the acquire timeout is an abnormal event and always prints.
+            // A >100 ms frame is routine during load/shader compile, so the
+            // benchmark (VULKAN_BENCH_REPORT) keeps every line for its hitch
+            // record while ordinary runs are limited to one line per second.
+            static const bool benchReport =
+                std::getenv("VULKAN_BENCH_REPORT") != nullptr;
+            static double lastPrintTime = -1.0e9;
             if (timedOut) {
                 std::cout << "[frame] acquire-timeout " << ms << " ms\n";
             } else if (ms > 100.0) {
-                std::cout << "[frame] " << ms << " ms\n";
+                const double now = glfwGetTime();
+                if (benchReport || now - lastPrintTime >= 1.0) {
+                    lastPrintTime = now;
+                    std::cout << "[frame] " << ms << " ms\n";
+                }
             }
         }
     } frameProbe;
@@ -4267,7 +4287,21 @@ void VulkanApp::drawFrame() {
 
     // ImGui new frame (backend)
     ImGui_ImplVulkan_NewFrame();
-    ImGui_ImplGlfw_NewFrame();
+    // VULKAN_HIDE_UI=1 makes MyApp::renderImGui() return immediately, so the
+    // GLFW backend's per-frame input poll (mouse data/cursor, gamepad state)
+    // has no consumer. Keep the ImGui frame contract (NewFrame/Render) but
+    // skip that poll on hidden-UI benchmark/capture runs; seed the display
+    // size the backend would otherwise write so NewFrame's DisplaySize assert
+    // still holds. T12.
+    static const bool hideUiInput = std::getenv("VULKAN_HIDE_UI") != nullptr;
+    if (!hideUiInput) {
+        ImGui_ImplGlfw_NewFrame();
+    } else {
+        ImGuiIO& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2(static_cast<float>(getWidth()),
+                                static_cast<float>(getHeight()));
+        io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+    }
     ImGui::NewFrame();
 
     if (isLoading) {

@@ -31,6 +31,11 @@ struct StatsOverlayData {
     float fps = 0.0f;
     float cpuUpdate = 0.0f;
     float cpuRecord = 0.0f;
+    // T6 cpu_record sub-timers (attribution inside cpuRecord).
+    float cpuRecordCull = 0.0f;
+    float cpuRecordUbo = 0.0f;
+    float cpuRecordDesc = 0.0f;
+    float cpuRecordBarrier = 0.0f;
     uint64_t totalSubmitted = 0;
     std::vector<StatsMemoryBudget> memoryBudgets;
 };

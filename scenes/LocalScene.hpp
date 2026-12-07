@@ -5,14 +5,36 @@
 #include "../utils/RaymarchBuildMode.hpp"
 #include "../utils/RaymarchDirtyRegion.hpp"
 #include "types/Settings.hpp"
+#include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <vector>
+
+namespace sceneforest {
+class SceneForestBuild;
+}
 
 class LocalScene : public Scene {
 public:
     ThreadPool threadPool;
+
+    // Loader-side raymarch root budget. The table's shader root array is
+    // OctreeRaymarchRenderer::SHADER_MAX_ROOTS (32, a Vulkan constant the
+    // Vulkan-free scene cannot include). loadScene() counts the layers that can
+    // become table roots and warns as the budget fills, so adding a landmark
+    // cannot silently exceed the root table. Keep the two constants below in
+    // sync with the renderer/shader (RM_MAX_ROOTS).
+    static constexpr size_t kSceneRootBudget = 32;
+    // Mirror of OctreeRaymarchRenderer::SHADER_MAX_ROOTS. A scene above it
+    // still loads but the renderer refuses the table revision.
+    static constexpr size_t kRendererRootLimit = 32;
+    static_assert(kSceneRootBudget <= kRendererRootLimit,
+                  "the scene root budget must not exceed the renderer/shader "
+                  "root limit (raise RM_MAX_ROOTS and kRendererRootLimit "
+                  "together)");
 
 public:
     LocalScene();
@@ -99,6 +121,25 @@ public:
     void load(const std::string& filePath, Settings* settings = nullptr);
     void load(const std::string& filePath, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers, Settings* settings = nullptr);
 
+    // True while a scene-local forest (Lisbon/Madeira) is still running its far
+    // units after loadScene() returned. loadScene() no longer waits for the
+    // whole forest: the loader starts the build, the scene attaches the first
+    // finished (nearest) unit as soon as it completes and batches the rest when
+    // the build ends. A host that wants a settled forest (captures, benchmarks,
+    // the agent's content gate) can poll this instead of joining the content
+    // thread; the flag clears when every unit is attached.
+    bool sceneForestBuilding() const;
+    // Monotonic counter bumped once when the late-bound forest batch is
+    // attached. The host mixes this into the raymarch layer signature so the
+    // table picks the background-stamped tree octrees up; without it the
+    // layer-list signature does not change and the terrain table never sees the
+    // forest. The near unit's cards/impostors attach immediately, but the SDF
+    // table waits for the batch so the rebuild does not compete with the still
+    // running stamp (the measured 500 ms frame class).
+    std::uint64_t sceneForestRevision() const {
+        return sceneForestRevision_.load(std::memory_order_acquire);
+    }
+
     // Reset every layer octree (used by MyApp::resetSceneState).
     void resetAllLayers();
 
@@ -111,6 +152,31 @@ private:
     // addLayer/addLayerWithId lock layersMutex_ and delegate here.
     Layer* addLayerLocked(Layer::Id id, const std::string& name,
                           LayerRendererType renderer);
+
+    // ── Scene-local forest late binding (Lisbon/Madeira) ──
+    // loadScene() hands the loader's still-running forest to the drain below.
+    // The loader never touches a Layer: it only starts the build and returns.
+    void startSceneForestDrain(
+        std::shared_ptr<sceneforest::SceneForestBuild> build);
+    // Drain thread body: attaches the first finished unit as soon as it lands
+    // (the near-first order makes that the nearest family) and batches the rest
+    // when the build ends, so the far content costs one more raymarch revision
+    // instead of one per family. Reconciles with the final Assets snapshot.
+    void drainSceneForest(std::shared_ptr<sceneforest::SceneForestBuild> build);
+    // Attaches one unit to the layer that owns `target`. Returns false when the
+    // layer was removed after loadScene(): the unit is dropped instead of being
+    // attached to a foreign octree.
+    bool attachSceneForestUnit(const std::shared_ptr<sceneforest::SceneForestBuild>& build,
+                               size_t slot,
+                               const std::shared_ptr<const LayerImpostor>& impostor,
+                               const std::shared_ptr<const LayerFoliage>& foliage);
+    // Cancels the remaining units and joins the drain + builder threads.
+    // Idempotent; called from loadScene/load/resetAllLayers/stopPools and the
+    // destructor so no worker can outlive the layers it stamps.
+    void stopSceneForestDrain();
+    // Logs the loader-side raymarch root budget (T7): counts the layers that can
+    // become table roots, errors above the root table limit and warns at 80%.
+    void verifySceneRootBudget() const;
 
     std::vector<std::shared_ptr<Layer>> layers_;
     // MyApp-owned shared layers, also present in layers_. Kept separately for
@@ -131,4 +197,18 @@ private:
     // the change walk (edits), so a matching version means the mesh is current.
     std::mutex emittedMutex_;
     std::unordered_map<uintptr_t, uint32_t> emittedVersion_;
+    // The scene-local forest build still running after loadScene() returned.
+    // sceneForest_ is the job (shared with the drain thread); it is cleared
+    // when the drain finishes. stopSceneForestDrain() serializes through the
+    // mutex so the content thread, the main thread and the drain cannot race.
+    mutable std::mutex sceneForestMutex_;
+    std::shared_ptr<sceneforest::SceneForestBuild> sceneForest_;
+    std::thread sceneForestThread_;
+    // Bumped once when the late-bound forest batch is attached. Read by the
+    // host's raymarch signature; atomic because the drain thread writes it
+    // while the render thread reads it.
+    std::atomic<std::uint64_t> sceneForestRevision_{0};
+    // Serializes start/stop so the drain thread is joined exactly once even if
+    // a reset and a shutdown race; never taken by the drain thread.
+    std::mutex sceneForestJoinMutex_;
 };

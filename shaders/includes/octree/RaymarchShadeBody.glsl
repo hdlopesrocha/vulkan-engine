@@ -67,6 +67,56 @@ const float RM_WATER_SHADOW_MAX_DIST = 1400.0;     // metres, no shadow past thi
 // pre-T2 image while the measured cost is one run away.
 const uint RM_WATER_DISTANCE_CAPS_FLAG = 4u;
 
+// ── Reflection march step LOD (T2, default path) ───────────────────────────
+// The distance caps above are all-or-nothing (past the cap the lobe is not
+// marched at all), which is what flattens the Tagus. This LOD is the
+// quality-preserving alternative and is always active: it never removes the
+// reflection lobe, it only bounds how many iterations the mirror march may
+// spend once the water pixel is far from the camera.
+//
+// `nearestT` is the accepted camera-ray distance to this water hit, in metres,
+// so the rule follows the visible water: a near/mid pixel keeps the full
+// RM_SECONDARY_STEPS budget and its march is bit-for-bit the pre-T2 one, while
+// a far pixel ramps down to RM_WATER_REFLECTION_LOD_MIN_STEPS (half). Half is
+// the T2 expected-gain rate (the report's "half reflection" band), and the
+// budget is an iteration ceiling rather than a step-size change, so a mirror
+// ray that lands inside the budget produces the identical hit and colour.
+// Only a ray that would have needed more iterations than the reduced budget
+// falls back to the miss path's procedural sky - which is what far water
+// reflects anyway at these eye heights: a horizontal water plane ~450 m below
+// the Lisbon eye mirrors ~27 deg above the horizon (Madeira, at 2.2 km, is far
+// steeper), i.e. empty sky rather than a silhouette.
+//
+// Refraction and the surface shadow are deliberately NOT derived from this
+// value: the lobe loop passes the budget per lobe, the refracted bed keeps
+// RM_SECONDARY_STEPS (it is the visible surface under the water) and the SDF
+// sun shadow keeps its own LOD-locked budget in solidShadowTrace().
+// Visual gate for the orchestrator: Lisbon and Madeira water screenshots at the
+// default and a close camera; the close reflection must be unchanged.
+const float RM_WATER_REFLECTION_LOD_FULL_DIST = 400.0;  // m, full budget
+const float RM_WATER_REFLECTION_LOD_FAR_DIST = 2000.0;  // m, floor reached
+const int RM_WATER_REFLECTION_LOD_MIN_STEPS = 256;      // floor (= half)
+// RM_WATER_REFLECTION_LOD_FULL_DIST must stay below
+// RM_WATER_REFLECTION_LOD_FAR_DIST.
+
+// Step budget for the reflection lobe at one water pixel. A NaN or negative
+// distance is not a proof of distance, so it keeps the full march.
+int rmWaterReflectionBudget(float cameraToHit) {
+    if (!(cameraToHit > RM_WATER_REFLECTION_LOD_FULL_DIST))
+        return RM_SECONDARY_STEPS;
+    if (cameraToHit >= RM_WATER_REFLECTION_LOD_FAR_DIST)
+        return RM_WATER_REFLECTION_LOD_MIN_STEPS;
+    const float k = (cameraToHit - RM_WATER_REFLECTION_LOD_FULL_DIST) /
+                    (RM_WATER_REFLECTION_LOD_FAR_DIST -
+                     RM_WATER_REFLECTION_LOD_FULL_DIST);
+    // ceil(): a pixel just past the near band keeps the full budget, so the LOD
+    // never shaves a single step exactly at the boundary.
+    return clamp(int(ceil(mix(float(RM_SECONDARY_STEPS),
+                              float(RM_WATER_REFLECTION_LOD_MIN_STEPS),
+                              clamp(k, 0.0, 1.0)))),
+                 RM_WATER_REFLECTION_LOD_MIN_STEPS, RM_SECONDARY_STEPS);
+}
+
 // Shade one raymarched solid hit: reconstruct the material payload, fill the
 // shared fragment globals and run the raster solid shading body. Returns the
 // shaded color (outColor is the target shadeSolidSurface writes).
@@ -110,6 +160,9 @@ vec3 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
 // unchanged pre-T2 path, past them the reflection lobe uses its miss-path sky
 // fallback and the shadow uses the unshadowed value. The refracted bed is not
 // distance bounded: it is the surface under the water, not a secondary lobe.
+// Independently of the opt-in caps, the reflection march always takes the
+// distance-scaled step budget from rmWaterReflectionBudget() (full near, half
+// far), so the default path already scales its work with the visible water.
 vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
                            vec3 N, vec3 Nw, vec3 V, float nearestT) {
     vec3 toSun = normalize(-ubo.lightDirection);
@@ -227,9 +280,18 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
         // below. Guarding the call (instead of the whole iteration) keeps the
         // single rmMarchSolidRoots/rmShadeSolidHit call site this loop exists
         // for, so the T2 gate adds no clone of the march graph.
+        //
+        // T2 reflection step LOD: the budget is per lobe at that same single
+        // call site. Refraction keeps RM_SECONDARY_STEPS (the bed is a primary
+        // visible surface); the reflection lobe scales it with the camera-to-
+        // water-hit distance, full near and half at/beyond the far band. The
+        // surface shadow above is untouched: it runs its own LOD-locked budget.
+        const int lobeBudget = isReflection
+            ? rmWaterReflectionBudget(nearestT) : RM_SECONDARY_STEPS;
         bool lobeHit = false;
         if (isReflection ? traceReflection : refractionAllowed) {
-            lobeHit = rmMarchSolidRoots(lobeOrigin, lobeDir, hitRoot, hitNode,
+            lobeHit = rmMarchSolidRoots(lobeOrigin, lobeDir, lobeBudget,
+                                        hitRoot, hitNode,
                                         hitT, hitBrush, hitNormal);
         }
         if (lobeHit) {

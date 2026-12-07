@@ -1,5 +1,7 @@
 #include "GpuProfiler.hpp"
 
+#include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 
@@ -246,25 +248,41 @@ void GpuProfiler::readback(VulkanApp* app, uint32_t frame) {
     }
 
     // Throttled console dump so slow frames are attributable from run.log.
+    //
+    // T12: benchmark runs keep the fixed every-32nd-frame cadence (the log
+    // spread is part of the evidence), while ordinary runs print at most one
+    // line per second. The >40 ms gate stays: this is a slow-frame signal, not
+    // a per-frame log, and the printf family is measurable CPU on the frame
+    // path.
+    static const bool benchReport = std::getenv("VULKAN_BENCH_REPORT") != nullptr;
     static uint32_t printTick = 0;
+    static bool havePrinted = false;
+    static std::chrono::steady_clock::time_point lastPrint{};
     if ((++printTick & 0x1F) == 0) {
         const float total = times_.gpuTotal();
         if (total > 40.0f) {
-            std::cout << "[gpu] total=" << total
-                      << " sky=" << times_.sky
-                      << " solid=" << times_.solidDraw
-                      << " veg=" << times_.vegetation
-                      << " post=" << times_.postProcess
-                      << " imgui=" << times_.imgui
-                      << " octreeT=" << times_.octreeTraversal
-                      << " octreeS=" << times_.octreeShading
-                      << " sdf=" << times_.sdf
-                      << " cull=" << times_.cull
-                      << " brush=" << times_.brush
-                      << " video=" << times_.video
-                      << " cards=" << times_.cards
-                      << " impostors=" << times_.impostors
-                      << " fps=" << times_.fps << std::endl;
+            const auto now = std::chrono::steady_clock::now();
+            const bool rateOk = benchReport || !havePrinted ||
+                now - lastPrint >= std::chrono::seconds(1);
+            if (rateOk) {
+                havePrinted = true;
+                lastPrint = now;
+                std::cout << "[gpu] total=" << total
+                          << " sky=" << times_.sky
+                          << " solid=" << times_.solidDraw
+                          << " veg=" << times_.vegetation
+                          << " post=" << times_.postProcess
+                          << " imgui=" << times_.imgui
+                          << " octreeT=" << times_.octreeTraversal
+                          << " octreeS=" << times_.octreeShading
+                          << " sdf=" << times_.sdf
+                          << " cull=" << times_.cull
+                          << " brush=" << times_.brush
+                          << " video=" << times_.video
+                          << " cards=" << times_.cards
+                          << " impostors=" << times_.impostors
+                          << " fps=" << times_.fps << std::endl;
+            }
         }
     }
 }
