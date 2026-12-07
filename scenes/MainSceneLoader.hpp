@@ -275,7 +275,7 @@ public:
         logLoadPhase("water");
 
 
-        glm::vec3 fireSpotPosition(0.0f, 128.0f, 0.0f);
+        glm::vec3 fireSpotPosition(0.0f, 64.0f, 0.0f);
         float fireSpotHeight = 64.0f;
         float fireSpotRadius = 128.0f;
 
@@ -328,9 +328,9 @@ public:
 
         if (hasTransparent) {
             std::cout << "\ttransparentLayer.add(disk)" << std::endl;
-            const glm::vec3 diskCenter(0.0f, 256.0f, 0.0f);
-            const glm::vec3 diskDim(512.0f, 64.0f, 512.0f);
-            // A 512 m radius sphere clipped by a 64 m thick slab: the
+            const glm::vec3 diskCenter(0.0f, 512.0f, 0.0f);
+            const glm::vec3 diskDim(1024.0f, 16.0f, 1024.0f);
+            // A 512 m radius sphere clipped by a 24 m thick slab: the
             // intersection is a flat disk, not a ball.
             const BoundingSphere sphere(diskCenter, diskDim.x * 0.5f);
             const BoundingBox box(diskCenter - 0.5f * diskDim,
