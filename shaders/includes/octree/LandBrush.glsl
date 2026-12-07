@@ -53,15 +53,14 @@ float landBiomeShape(vec2 p, vec2 warpP) {
 }
 
 // ── Ground biomes ───────────────────────────────────────────────────────────
-// The flat band is a linear Perlin palette over every natural ground texture
-// in the material table (man-made structural packs, bark/wood, the weather-only
-// snow layer and the authored lava pack are not terrain). Each band boundary
-// uses a pre-generated TextureMixer seam. Palette order (lush -> bare):
+// The flat highland band is a linear Perlin palette over the dry natural
+// ground textures. Mud, wet ground, wet pebbles and stone paths are NOT in
+// this palette: the wet family is restricted to the shore palette below and
+// the stone paths are painted by scene content, not by the Land Brush.
+// Palette order (lush -> bare):
 // Grass_001, Grass_003, Grass_004, Grass_005, Ground_Grass_001,
 // Ground_Forest_003, Ground_Forest_002, Forest_Floor_004, Dead_leaves_001,
-// Ground_Dirt_007, Dirt_006, Ground_Dirt_008, Mud_001, Ground_Wet_002,
-// Ground_Wet_003, Mud_Rocks_001, Ground_Wet_Pebbles_001, Pebbles_005,
-// Pebbles_006, Stone_Path_001, Stone_Path_002, Stone_Path_003,
+// Ground_Dirt_007, Dirt_006, Ground_Dirt_008, Pebbles_005, Pebbles_006,
 // Canyon_Rock_001.
 const int LAND_GROUND_GRASS        = 3;   // textures/Grass_001
 const int LAND_GROUND_GRASS_003    = 63;  // textures/Grass_003
@@ -75,18 +74,10 @@ const int LAND_GROUND_LEAVES       = 2;   // textures/Dead_leaves_001
 const int LAND_GROUND_DIRT         = 1;   // textures/Ground_Dirt_007
 const int LAND_GROUND_DIRT_006     = 66;  // textures/Dirt_006
 const int LAND_GROUND_BARE_DIRT    = 21;  // textures/Ground_Dirt_008
-const int LAND_GROUND_MUD_001      = 70;  // textures/Mud_001
-const int LAND_GROUND_WET_002      = 71;  // textures/Ground_Wet_002
-const int LAND_GROUND_WET_003      = 73;  // textures/Ground_Wet_003
-const int LAND_GROUND_MUD          = 48;  // textures/Mud_Rocks_001
-const int LAND_GROUND_WET_PEBBLES  = 72;  // textures/Ground_Wet_Pebbles_001
 const int LAND_GROUND_PEBBLES_005  = 49;  // textures/Pebbles_005
 const int LAND_GROUND_PEBBLES_006  = 50;  // textures/Pebbles_006
-const int LAND_GROUND_PATH_001     = 75;  // textures/Stone_Path_001
-const int LAND_GROUND_PATH_002     = 76;  // textures/Stone_Path_002
-const int LAND_GROUND_PATH_003     = 77;  // textures/Stone_Path_003
 const int LAND_GROUND_CANYON       = 15;  // textures/Canyon_Rock_001
-const int LAND_GROUND_COUNT        = 23;
+const int LAND_GROUND_COUNT        = 15;
 
 int landGroundBase(int band) {
     if (band <= 0) return LAND_GROUND_GRASS;
@@ -101,23 +92,75 @@ int landGroundBase(int band) {
     if (band == 9) return LAND_GROUND_DIRT;
     if (band == 10) return LAND_GROUND_DIRT_006;
     if (band == 11) return LAND_GROUND_BARE_DIRT;
-    if (band == 12) return LAND_GROUND_MUD_001;
-    if (band == 13) return LAND_GROUND_WET_002;
-    if (band == 14) return LAND_GROUND_WET_003;
-    if (band == 15) return LAND_GROUND_MUD;
-    if (band == 16) return LAND_GROUND_WET_PEBBLES;
-    if (band == 17) return LAND_GROUND_PEBBLES_005;
-    if (band == 18) return LAND_GROUND_PEBBLES_006;
-    if (band == 19) return LAND_GROUND_PATH_001;
-    if (band == 20) return LAND_GROUND_PATH_002;
-    if (band == 21) return LAND_GROUND_PATH_003;
+    if (band == 12) return LAND_GROUND_PEBBLES_005;
+    if (band == 13) return LAND_GROUND_PEBBLES_006;
     return LAND_GROUND_CANYON;
 }
 
-// Seam layer between ground palette entries `band` and `band + 1`: the 22
-// ground seams start right after the five transition mixers.
+// Seam layer between highland palette entries `band` and `band + 1`. The
+// first eleven seams are consecutive; the gravel/canyon tail reuses the
+// repurposed slots (see sceneMixerDescs).
 int landGroundSeam(int band) {
-    return LAND_MIXER_FIRST + 5 + band;
+    if (band <= 10) return LAND_MIXER_FIRST + 5 + band;
+    if (band == 11) return LAND_MIXER_FIRST + 5 + 11; // Soil + Gravel
+    if (band == 12) return LAND_MIXER_FIRST + 5 + 17; // Gravel (Pebbles 005/006)
+    if (band == 13) return LAND_MIXER_FIRST + 5 + 18; // Gravel + Rock
+    return LAND_MIXER_FIRST + 5 + 10;
+}
+
+// ── Shore biomes ────────────────────────────────────────────────────────────
+// Mud, wet ground, mud rocks and wet pebbles only exist close to the water
+// line (<= LAND_WET_MAX_LEVEL). The palette runs wet -> dry so a shoreline
+// transitions from mud into pebbles and beach sand before the dry highland
+// palette takes over above the sand band.
+const int LAND_SHORE_MUD        = 70;  // textures/Mud_001
+const int LAND_SHORE_WET_002    = 71;  // textures/Ground_Wet_002
+const int LAND_SHORE_WET_003    = 73;  // textures/Ground_Wet_003
+const int LAND_SHORE_MUD_ROCKS  = 48;  // textures/Mud_Rocks_001
+const int LAND_SHORE_WET_PEBBLES = 72; // textures/Ground_Wet_Pebbles_001
+const int LAND_SHORE_PEBBLES    = 49;  // textures/Pebbles_005
+const int LAND_SHORE_SAND       = 8;   // textures/Sand_007
+const int LAND_SHORE_SOFT_SAND  = 10;  // textures/Sand_002
+const int LAND_SHORE_COUNT      = 8;
+
+const float LAND_WET_MAX_LEVEL = 6.0; // metres above the water line
+
+int landShoreBase(int band) {
+    if (band <= 0) return LAND_SHORE_MUD;
+    if (band == 1) return LAND_SHORE_WET_002;
+    if (band == 2) return LAND_SHORE_WET_003;
+    if (band == 3) return LAND_SHORE_MUD_ROCKS;
+    if (band == 4) return LAND_SHORE_WET_PEBBLES;
+    if (band == 5) return LAND_SHORE_PEBBLES;
+    if (band == 6) return LAND_SHORE_SAND;
+    return LAND_SHORE_SOFT_SAND;
+}
+
+// Shore seam mapping: wet/wet slots 12..16, then the repurposed gravel/sand
+// slots 19/20. The final sand->soft-sand boundary has no seam.
+int landShoreSeam(int band) {
+    if (band <= 4) return LAND_MIXER_FIRST + 5 + 12 + band;
+    if (band == 5) return LAND_MIXER_FIRST + 5 + 19;
+    if (band == 6) return LAND_MIXER_FIRST + 5 + 20;
+    return landShoreBase(band);
+}
+
+float landShoreField(vec2 xz) {
+    // Independent offset/scale from the highland field so shore patches do not
+    // follow the inland biome contours.
+    return landBiomeShape(xz * 0.0045 + vec2(-27.3, 13.8),
+                          xz * 0.025 + vec2(8.1, -31.7));
+}
+
+int landShoreMaterial(vec2 xz) {
+    const float kBlend = 0.18;
+    float t = landShoreField(xz) * float(LAND_SHORE_COUNT);
+    int band = clamp(int(floor(t)), 0, LAND_SHORE_COUNT - 1);
+    float f = t - float(band);
+    if (band + 1 < LAND_SHORE_COUNT && f > 1.0 - kBlend)
+        return landShoreSeam(band);
+    if (band > 0 && f < kBlend) return landShoreSeam(band - 1);
+    return landShoreBase(band);
 }
 
 // Biome fields: ~600 m ground wavelength and ~830 m rock wavelength. With the
@@ -164,7 +207,7 @@ int landRockBase(int band) {
     return LAND_ROCK_CANYON;
 }
 
-// Rock seams follow the 22 ground seams.
+// Rock seams follow the ground seam range (the legacy positional slot 27).
 int landRockSeam(int band) {
     return LAND_MIXER_FIRST + 27 + band;
 }
@@ -174,12 +217,23 @@ float landRockField(vec2 xz) {
                           xz * 0.012 + vec2(31.2, -17.6));
 }
 
-int landRockMaterial(vec2 xz) {
+int landRockMaterial(vec2 xz, float height) {
     const float kBlend = 0.18; // fraction of a band that uses the mix layer
 
     float t = landRockField(xz) * float(LAND_ROCK_COUNT);
     int band = clamp(int(floor(t)), 0, LAND_ROCK_COUNT - 1);
     float f = t - float(band);
+
+    // Wet rocks exist only at the water line. Above it the wet band and its
+    // seams resolve to dry rock.
+    if (height > LAND_WET_MAX_LEVEL) {
+        int seamBand = (f > 1.0 - kBlend && band + 1 < LAND_ROCK_COUNT)
+                           ? band
+                           : ((band > 0 && f < kBlend) ? band - 1 : -1);
+        if (band == 5 && seamBand < 0) return LAND_ROCK_BIOME_001;
+        if (seamBand == 4) return LAND_ROCK_MOSS;
+        if (seamBand == 5) return LAND_ROCK_CANYON;
+    }
 
     if (band + 1 < LAND_ROCK_COUNT && f > 1.0 - kBlend)
         return landRockSeam(band);
@@ -197,24 +251,24 @@ int landMaterialIndex(in vec3 pos, in vec3 normal) {
     if (steepness <= 0.01) {
         brushIndex = LAND_UNDERGROUND;
     } else if (steepness < 0.980) {
-        brushIndex = landRockMaterial(pos.xz);
+        brushIndex = landRockMaterial(pos.xz, pos.y);
     } else if (steepness < 0.985) {
         if (pos.y < softSandLevel) {
-            brushIndex = landRockMaterial(pos.xz);
+            brushIndex = landRockMaterial(pos.xz, pos.y);
         } else if (pos.y < sandLevel) {
             brushIndex = LAND_ROCK_MIX_SAND;
         } else {
             brushIndex = LAND_ROCK_MIX_GRASS;
         }
-    } else if (pos.y < softSandLevel) {
-        brushIndex = LAND_SOFT_SAND;
+    } else if (pos.y < LAND_WET_MAX_LEVEL) {
+        // Mud/wet family: only at the water line.
+        brushIndex = landShoreMaterial(pos.xz);
     } else if (pos.y < sandLevel) {
-        brushIndex = LAND_SAND;
+        brushIndex = (pos.y < softSandLevel) ? LAND_SOFT_SAND : LAND_SAND;
     } else if (pos.y < sandLevel + 4.0) {
         brushIndex = LAND_GRASS_MIX_SAND;
     } else {
-        // Ground covers every height above the sand band: no snow climate
-        // band, so the Perlin biome palette runs to the summit.
+        // Dry highland palette: mud/wet and stone paths are excluded.
         brushIndex = landBiomeMaterial(pos.xz);
     }
     return brushIndex;

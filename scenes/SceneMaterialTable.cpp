@@ -148,21 +148,21 @@ std::vector<SceneMixerDesc> sceneMixerDescs() {
     mixers.reserve(kSceneMixerCount);
     // LandBrush uses these mixer slots for the slope/height transition bands
     // (grass/sand, grass/snow, rock/grass, rock/snow, rock/sand); runtime
-    // resolves them as Terrain Group Mixers, then
-    // one seam per consecutive pair of the ground palette, then one seam per
-    // consecutive pair of the rock palette. Palette order (see
-    // LandBrush.glsl / utils/LandBrush.cpp):
+    // resolves them as Terrain Group Mixers, then the dry highland ground
+    // seams, the shore (mud/wet) seams and the rock seams. Positions are kept
+    // stable so brush indices do not move:
     //
-    // ground: Grass_001, Grass_003, Grass_004, Grass_005, Ground_Grass_001,
-    //         Ground_Forest_003, Ground_Forest_002, Forest_Floor_004,
-    //         Dead_leaves_001, Ground_Dirt_007, Dirt_006, Ground_Dirt_008,
-    //         Mud_001, Ground_Wet_002, Ground_Wet_003, Mud_Rocks_001,
-    //         Ground_Wet_Pebbles_001, Pebbles_005, Pebbles_006,
-    //         Stone_Path_001, Stone_Path_002, Stone_Path_003,
-    //         Canyon_Rock_001
-    // rock:   Rough_rock_021, Rough_rock_006, Rough_rock_018,
-    //         Rough_rock_001, Rock_Moss_001, Ground_Wet_Rocks_001,
-    //         Canyon_Rock_001
+    // highland: Grass_001, Grass_003, Grass_004, Grass_005, Ground_Grass_001,
+    //           Ground_Forest_003, Ground_Forest_002, Forest_Floor_004,
+    //           Dead_leaves_001, Ground_Dirt_007, Dirt_006, Ground_Dirt_008,
+    //           Pebbles_005, Pebbles_006, Canyon_Rock_001
+    // shore:    Mud_001, Ground_Wet_002, Ground_Wet_003, Mud_Rocks_001,
+    //           Ground_Wet_Pebbles_001, Pebbles_005, Sand_007, Sand_002
+    // rock:     Rough_rock_021, Rough_rock_006, Rough_rock_018,
+    //           Rough_rock_001, Rock_Moss_001, Ground_Wet_Rocks_001,
+    //           Canyon_Rock_001
+    // Stone paths stay in the material table but are no longer classified by
+    // the Land Brush.
     const uint32_t sources[kSceneMixerCount][2] = {
         {3u, 8u}, // grassMixSand
         {3u, 9u}, // grassMixSnow
@@ -172,10 +172,10 @@ std::vector<SceneMixerDesc> sceneMixerDescs() {
         // Ground seams.
         {3u, 63u}, {63u, 64u}, {64u, 65u}, {65u, 22u},
         {22u, 69u}, {69u, 68u}, {68u, 67u}, {67u, 2u},
-        {2u, 1u}, {1u, 66u}, {66u, 21u}, {21u, 70u},
+        {2u, 1u}, {1u, 66u}, {66u, 21u}, {21u, 49u},
         {70u, 71u}, {71u, 73u}, {73u, 48u}, {48u, 72u},
-        {72u, 49u}, {49u, 50u}, {50u, 75u}, {75u, 76u},
-        {76u, 77u}, {77u, 15u},
+        {72u, 49u}, {49u, 50u}, {50u, 15u}, {49u, 8u},
+        {8u, 10u}, {77u, 15u},
         // Rock seams.
         {7u, 17u}, {17u, 24u}, {24u, 25u}, {25u, 74u},
         {74u, 47u}, {47u, 15u},

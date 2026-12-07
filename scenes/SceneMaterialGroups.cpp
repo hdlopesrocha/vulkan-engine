@@ -128,7 +128,7 @@ MaterialMixLibrary buildSceneMaterialMixLibrary(uint32_t materialCount,
 
     MaterialGroup moss;
     moss.name = "Moss";
-    moss.variations = {var(kRockMoss), var(kRockWet)};
+    moss.variations = {var(kRockMoss)};
     moss.mixer = mixer(6u, 0.045f, 1.35f, 0.40f, 2u);
     moss.variationInfluence = 0.50f;
     moss.vegetationDensity = glm::vec4(0.20f, 0.10f, 0.50f, 0.15f);
@@ -137,7 +137,7 @@ MaterialMixLibrary buildSceneMaterialMixLibrary(uint32_t materialCount,
 
     MaterialGroup gravel;
     gravel.name = "Gravel";
-    gravel.variations = {var(kPebbles005), var(kPebbles006), var(kWetPebbles)};
+    gravel.variations = {var(kPebbles005), var(kPebbles006)};
     gravel.mixer = mixer(7u, 0.040f, 1.20f, 0.45f, 2u);
     gravel.variationInfluence = 0.55f;
     gravel.vegetationDensity = glm::vec4(0.05f, 0.00f, 0.10f, 0.08f);
@@ -188,6 +188,28 @@ MaterialMixLibrary buildSceneMaterialMixLibrary(uint32_t materialCount,
     meadow.vegetationDensity = glm::vec4(0.85f, 0.20f, 0.65f, 0.30f);
     meadow.vegetationTint = glm::vec4(1.00f, 1.00f, 0.90f, 0.10f);
     const uint32_t meadowId = lib.addGroup(meadow);
+
+    // Wet families are single-variation groups: they are only painted at the
+    // water line, so their group mixer must never blend them into dry highland
+    // gravel/rock.
+    MaterialGroup wetGravel;
+    wetGravel.name = "Wet Gravel";
+    wetGravel.variations = {var(kWetPebbles)};
+    wetGravel.mixer = mixer(5u, 0.040f, 1.0f, 0.5f, 1u);
+    wetGravel.variationInfluence = 0.0f;
+    wetGravel.vegetationDensity = glm::vec4(0.02f, 0.00f, 0.04f, 0.01f);
+    wetGravel.vegetationTint = glm::vec4(0.88f, 0.92f, 0.86f, 0.0f);
+    const uint32_t wetGravelId = lib.addGroup(wetGravel);
+
+    MaterialGroup wetRock;
+    wetRock.name = "Wet Rock";
+    wetRock.variations = {var(kRockWet)};
+    wetRock.mixer = mixer(6u, 0.045f, 1.0f, 0.5f, 1u);
+    wetRock.variationInfluence = 0.0f;
+    wetRock.vegetationDensity = glm::vec4(0.00f, 0.00f, 0.02f, 0.00f);
+    wetRock.vegetationTint = glm::vec4(0.84f, 0.90f, 0.86f, 0.0f);
+    const uint32_t wetRockId = lib.addGroup(wetRock);
+
     paving.vegetationDensity = glm::vec4(0.02f, 0.00f, 0.05f, 0.02f);
     paving.vegetationTint = glm::vec4(0.95f, 0.95f, 0.92f, 0.00f);
     const uint32_t pavingId = lib.addGroup(paving);
@@ -208,8 +230,10 @@ MaterialMixLibrary buildSceneMaterialMixLibrary(uint32_t materialCount,
     assignGroup(sandId, {kSand007, kSand002});
     assignGroup(mudId, {kMud, kWet002, kWet003, kMudRocks});
     assignGroup(forestId, {kForestFloor, kGroundForest003, kGroundForest002});
-    assignGroup(mossId, {kRockMoss, kRockWet});
-    assignGroup(gravelId, {kPebbles005, kPebbles006, kWetPebbles});
+    assignGroup(mossId, {kRockMoss});
+    assignGroup(gravelId, {kPebbles005, kPebbles006});
+    assignGroup(wetRockId, {kRockWet});
+    assignGroup(wetGravelId, {kWetPebbles});
     assignGroup(leavesId, {kDeadLeaves});
     assignGroup(snowId, {kSnow});
     assignGroup(pavingId, {kPath001, kPath002, kPath003});
@@ -248,24 +272,24 @@ MaterialMixLibrary buildSceneMaterialMixLibrary(uint32_t materialCount,
         {"Leaves + Soil", leavesId, kDeadLeaves, soilId, kDirt007, 0u},
         {"Soil", soilId, kDirt007, soilId, kDirt006, 1u},
         {"Soil", soilId, kDirt006, soilId, kBareDirt, 2u},
-        {"Soil + Mud", soilId, kBareDirt, mudId, kMud, 3u},
+        {"Soil + Gravel", soilId, kBareDirt, gravelId, kPebbles005, 3u},
         {"Mud", mudId, kMud, mudId, kWet002, 4u},
         {"Mud", mudId, kWet002, mudId, kWet003, 5u},
         {"Mud", mudId, kWet003, mudId, kMudRocks, 6u},
-        {"Mud + Gravel", mudId, kMudRocks, gravelId, kWetPebbles, 7u},
-        {"Gravel", gravelId, kWetPebbles, gravelId, kPebbles005, 0u},
+        {"Mud + Wet Gravel", mudId, kMudRocks, wetGravelId, kWetPebbles, 7u},
+        {"Wet Gravel + Gravel", wetGravelId, kWetPebbles, gravelId, kPebbles005, 0u},
         {"Gravel", gravelId, kPebbles005, gravelId, kPebbles006, 1u},
-        {"Gravel + Paving", gravelId, kPebbles006, pavingId, kPath001, 2u},
-        {"Paving", pavingId, kPath001, pavingId, kPath002, 3u},
-        {"Paving", pavingId, kPath002, pavingId, kPath003, 4u},
+        {"Gravel + Rock", gravelId, kPebbles006, canyonId, kCanyon, 2u},
+        {"Gravel + Sand", gravelId, kPebbles005, sandId, kSand007, 3u},
+        {"Sand", sandId, kSand007, sandId, kSand002, 4u},
         {"Paving + Rock", pavingId, kPath003, canyonId, kCanyon, 5u},
         // Rock palette seams.
         {"Rock", rockId, kRock021, rockId, kRock006, 6u},
         {"Rock", rockId, kRock006, rockId, kRock018, 7u},
         {"Rock", rockId, kRock018, rockId, kRock001, 0u},
         {"Rock + Moss", rockId, kRock001, mossId, kRockMoss, 1u},
-        {"Moss + Rock", mossId, kRockMoss, rockId, kRock001, 2u},
-        {"Moss + Rock", mossId, kRockWet, canyonId, kCanyon, 3u},
+        {"Moss + Wet Rock", mossId, kRockMoss, wetRockId, kRockWet, 2u},
+        {"Wet Rock + Rock", wetRockId, kRockWet, canyonId, kCanyon, 3u},
     };
 
     for (uint32_t i = 0; i < mixerCount && i < specs.size(); ++i) {
@@ -308,6 +332,7 @@ MaterialMixLibrary buildSceneMaterialMixLibrary(uint32_t materialCount,
         lib.addMixDefinition(def);
     };
     addExtra("Grass + Soil", grassId, kGrass001, soilId, kDirt007, 4u);
+    addExtra("Soil + Mud", soilId, kDirt007, mudId, kMud, 7u);
     addExtra("Rock + Soil", rockId, kRock021, soilId, kDirt007, 5u);
     addExtra("Grass + Forest Floor", grassId, kGrass001, forestId, kForestFloor, 6u);
 

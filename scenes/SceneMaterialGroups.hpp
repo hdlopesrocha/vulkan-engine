@@ -6,7 +6,8 @@
 
 // Built-in Material Group library for the terrain palette. It groups the
 // existing scene material layers into families (Grass, Rock, Soil, Sand, Mud,
-// Forest Floor, Moss, Gravel, Leaves, Snow, Paving, Canyon Rock, Ground Grass)
+// Forest Floor, Moss, Gravel, Wet Gravel, Wet Rock, Leaves, Snow, Paving,
+// Canyon Rock, Ground Grass)
 // and replaces the 33 pre-generated TextureMixer layers with Terrain Group
 // Mixer definitions at the same brush indices, so LandBrush, scenes and exports
 // keep working unchanged.

@@ -23,29 +23,32 @@ constexpr int kGrassMixSand = kMixerFirst + 0;
 constexpr int kRockMixGrass = kMixerFirst + 2;
 constexpr int kRockMixSand = kMixerFirst + 4;
 
-// Ground palette, ordered from lush to bare. Every natural ground texture in
-// the material table is represented (man-made structural packs, bark/wood, the
-// weather-only snow layer and the authored lava pack are not land biomes):
-//   Grass_001, Grass_003, Grass_004, Grass_005, Ground_Grass_001,
-//   Ground_Forest_003, Ground_Forest_002, Forest_Floor_004, Dead_leaves_001,
-//   Ground_Dirt_007, Dirt_006, Ground_Dirt_008, Mud_001, Ground_Wet_002,
-//   Ground_Wet_003, Mud_Rocks_001, Ground_Wet_Pebbles_001, Pebbles_005,
-//   Pebbles_006, Stone_Path_001, Stone_Path_002, Stone_Path_003,
-//   Canyon_Rock_001.
+// Dry highland ground palette, ordered from lush to bare. Mud, wet ground,
+// mud rocks, wet pebbles and the stone paths are deliberately absent: the wet
+// family only exists in the shore palette below and stone paths are painted by
+// scene content. Palette order:
+//   Grass_001 .. Ground_Dirt_008, Pebbles_005, Pebbles_006, Canyon_Rock_001.
 constexpr int kGroundPalette[] = {
-    3, 63, 64, 65, 22, 69, 68, 67, 2, 1, 66, 21,
-    70, 71, 73, 48, 72, 49, 50, 75, 76, 77, 15};
-// Ground seams are the 22 mixer layers right after the five transitions.
+    3, 63, 64, 65, 22, 69, 68, 67, 2, 1, 66, 21, 49, 50, 15};
+// Ground seams start right after the five transition mixers. The highland and
+// shore palettes reuse the existing positional slots (see sceneMixerDescs).
 constexpr int kGroundSeamFirst = kMixerFirst + 5;
 constexpr int kGroundCount =
     static_cast<int>(sizeof(kGroundPalette) / sizeof(kGroundPalette[0]));
+
+// Shore palette: only selected at or below kWetMaxLevel (close to water).
+constexpr int kShorePalette[] = {70, 71, 73, 48, 72, 49, 8, 10};
+constexpr int kShoreCount =
+    static_cast<int>(sizeof(kShorePalette) / sizeof(kShorePalette[0]));
+constexpr float kWetMaxLevel = 6.0f; // metres above the water line
 
 // Rock palette, ordered soft to hard: Rough_rock_021, Rough_rock_006,
 // Rough_rock_018, Rough_rock_001, Rock_Moss_001, Ground_Wet_Rocks_001,
 // Canyon_Rock_001.
 constexpr int kRockPalette[] = {7, 17, 24, 25, 74, 47, 15};
-// Rock seams follow the ground seams.
-constexpr int kRockSeamFirst = kGroundSeamFirst + (kGroundCount - 1);
+// Rock seams keep the legacy positional start (mixer + 27), independent of the
+// highland palette size.
+constexpr int kRockSeamFirst = kMixerFirst + 27;
 constexpr int kRockCount =
     static_cast<int>(sizeof(kRockPalette) / sizeof(kRockPalette[0]));
 
@@ -64,7 +67,7 @@ float landBiomeShape(const glm::vec2& p, const glm::vec2& warpP) {
     return 0.5f + 0.5f * std::tanh(2.5f * n);
 }
 
-// Biome fields. The palettes now hold 23 ground and 7 rock entries, so the
+// Biome fields. The palettes hold 15 dry highland, 8 shore and 7 rock entries, so the
 // fields run at a correspondingly longer wavelength (~600 m ground, ~830 m
 // rock) to keep each band a multi-hill patch instead of a thin stripe. The
 // higher-frequency warp still makes the seams organic.
@@ -84,23 +87,75 @@ int landBiomeMaterial(const glm::vec2& xz) {
     const int band = std::clamp(static_cast<int>(std::floor(t)), 0, kGroundCount - 1);
     const float f = t - static_cast<float>(band);
 
+    auto seam = [](int paletteBand) {
+        if (paletteBand <= 10) return kGroundSeamFirst + paletteBand;
+        if (paletteBand == 11) return kGroundSeamFirst + 11; // Soil + Gravel
+        if (paletteBand == 12) return kGroundSeamFirst + 17; // Gravel 005/006
+        return kGroundSeamFirst + 18;                        // Gravel + Rock
+    };
     if (band + 1 < kGroundCount && f > 1.0f - kBlend)
-        return kGroundSeamFirst + band;
-    if (band > 0 && f < kBlend) return kGroundSeamFirst + (band - 1);
+        return seam(band);
+    if (band > 0 && f < kBlend) return seam(band - 1);
     return kGroundPalette[band];
 }
 
-int landRockMaterial(const glm::vec2& xz) {
+int landRockMaterial(const glm::vec2& xz, float height) {
     constexpr float kBlend = 0.18f;
 
     const float t = landRockField(xz) * static_cast<float>(kRockCount);
     const int band = std::clamp(static_cast<int>(std::floor(t)), 0, kRockCount - 1);
     const float f = t - static_cast<float>(band);
 
+    // Wet rocks only at the water line; above it the wet band and its seams
+    // resolve to dry rock.
+    if (height > kWetMaxLevel) {
+        const int seamBand =
+            (band + 1 < kRockCount && f > 1.0f - kBlend)
+                ? band
+                : ((band > 0 && f < kBlend) ? band - 1 : -1);
+        if (band == 5 && seamBand < 0) return kRockPalette[3]; // Rough_rock_001
+        if (seamBand == 4) return kRockPalette[4];             // Rock_Moss_001
+        if (seamBand == 5) return kRockPalette[6];             // Canyon_Rock_001
+    }
+
     if (band + 1 < kRockCount && f > 1.0f - kBlend)
         return kRockSeamFirst + band;
     if (band > 0 && f < kBlend) return kRockSeamFirst + (band - 1);
     return kRockPalette[band];
+}
+
+int landShoreBase(int band) {
+    if (band <= 0) return kShorePalette[0];
+    if (band == 1) return kShorePalette[1];
+    if (band == 2) return kShorePalette[2];
+    if (band == 3) return kShorePalette[3];
+    if (band == 4) return kShorePalette[4];
+    if (band == 5) return kShorePalette[5];
+    if (band == 6) return kShorePalette[6];
+    return kShorePalette[7];
+}
+
+int landShoreSeam(int band) {
+    if (band <= 4) return kGroundSeamFirst + 12 + band;
+    if (band == 5) return kGroundSeamFirst + 19;
+    if (band == 6) return kGroundSeamFirst + 20;
+    return landShoreBase(band);
+}
+
+float landShoreField(const glm::vec2& xz) {
+    return landBiomeShape(xz * 0.0045f + glm::vec2(-27.3f, 13.8f),
+                          xz * 0.025f + glm::vec2(8.1f, -31.7f));
+}
+
+int landShoreMaterial(const glm::vec2& xz) {
+    constexpr float kBlend = 0.18f;
+    const float t = landShoreField(xz) * static_cast<float>(kShoreCount);
+    const int band = std::clamp(static_cast<int>(std::floor(t)), 0, kShoreCount - 1);
+    const float f = t - static_cast<float>(band);
+    if (band + 1 < kShoreCount && f > 1.0f - kBlend)
+        return landShoreSeam(band);
+    if (band > 0 && f < kBlend) return landShoreSeam(band - 1);
+    return landShoreBase(band);
 }
 
 } // namespace
@@ -113,27 +168,29 @@ int materialIndex(const glm::vec3& pos, const glm::vec3& normal) {
     constexpr float kSoftSandLevel = 2.0f;
 
     if (steepness <= 0.01f) return kUnderground;
-    if (steepness < 0.980f) return landRockMaterial(xz);
+    if (steepness < 0.980f) return landRockMaterial(xz, pos.y);
     if (steepness < 0.985f) {
-        if (pos.y < kSoftSandLevel) return landRockMaterial(xz);
+        if (pos.y < kSoftSandLevel) return landRockMaterial(xz, pos.y);
         if (pos.y < kSandLevel) return kRockMixSand;
         return kRockMixGrass;
     }
-    if (pos.y < kSoftSandLevel) return kSoftSand;
-    if (pos.y < kSandLevel) return kSand;
+    // Mud/wet family: only at the water line.
+    if (pos.y < kWetMaxLevel) return landShoreMaterial(xz);
+    if (pos.y < kSandLevel) return (pos.y < kSoftSandLevel) ? kSoftSand : kSand;
     if (pos.y < kSandLevel + 4.0f) return kGrassMixSand;
-    // Ground covers every height above the sand band: there is no snow climate
-    // band, so the Perlin biome palette runs from the shoreline to the summit.
+    // Dry highland palette: mud/wet and stone paths are excluded.
     return landBiomeMaterial(xz);
 }
 
 float treeDensity(int material) {
     // One entry per consecutive ground-palette seam, in palette order. The
     // values average the two neighbours' densities.
+    // Slots 0..20: highland seams, shore wet seams and the repurposed
+    // gravel/sand slots. 21..26 (stone-path slots) are unused by the palette.
     static constexpr float kGroundSeamDensity[] = {
         0.55f, 0.55f, 0.55f, 0.55f, 0.64f, 0.72f, 0.81f, 0.95f, 0.75f,
-        0.50f, 0.48f, 0.43f, 0.40f, 0.40f, 0.43f, 0.40f, 0.40f, 0.45f,
-        0.29f, 0.12f, 0.12f, 0.06f};
+        0.50f, 0.48f, 0.45f, 0.40f, 0.40f, 0.40f, 0.40f, 0.40f, 0.45f,
+        0.225f, 0.325f, 0.20f};
     static constexpr float kRockSeamDensity[] = {
         0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     constexpr int groundSeamCount =
