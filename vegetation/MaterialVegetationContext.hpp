@@ -18,7 +18,7 @@ public:
                               uint32_t seed = 1337u)
         : evaluator_(evaluator), distribution_(distribution), seed_(seed) {}
 
-    [[nodiscard]] VegetationDistribution::Sample sampleAt(
+    [[nodiscard]] VegetationSample sampleAt(
         uint32_t brush, const glm::vec3& position, const glm::vec3& normal) const;
 
     // Deterministic clearing/clustering gate for tree placement.

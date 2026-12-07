@@ -21,7 +21,7 @@ void NoiseTextureLibrary::init(VulkanApp* app, uint32_t resolution,
     // Slice family: broad patches, mid breakup, fine detail. Every slice is a
     // seamless fBm tile; the mixers pick one and shape it with scale, contrast
     // and width. Seeds stay deterministic across runs.
-    TileablePerlinNoise::Settings base;
+    TileablePerlinNoiseSettings base;
     base.resolution = resolution;
     base.baseFrequency = 4;
     base.octaves = 4;

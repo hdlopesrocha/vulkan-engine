@@ -23,7 +23,7 @@ NoiseFieldCpu::NoiseFieldCpu(uint32_t resolution, uint32_t sliceCount,
 
     // Mirrors NoiseTextureLibrary::init exactly so the CPU distribution sees
     // the same masks as the GPU shader.
-    TileablePerlinNoise::Settings base;
+    TileablePerlinNoiseSettings base;
     base.resolution = resolution_;
     base.baseFrequency = 4;
     base.octaves = 4;

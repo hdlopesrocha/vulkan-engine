@@ -116,6 +116,21 @@ Vegetation compatibility of one Material Group.
 > forest density multipliers, and does not read these four group multipliers.
 > They are authored data for the spawner/UI path.
 
+### `VegetationSample` (`VegetationSample.hpp`)
+
+```cpp
+struct VegetationSample {
+    glm::vec4 density = glm::vec4(0.0f); // x grass, y bush, z ground, w trees
+    float canopyCoverage = 0.0f;
+    VegetationType dominantType = VegetationType::Grass;
+    glm::vec3 tint = glm::vec3(1.0f);
+    const ForestConfiguration* forest = nullptr;
+};
+```
+
+Plain result record; the forest pointer borrows the owning distribution's
+configuration (see contracts).
+
 ## Classes
 
 ### `VegetationDistribution` (`VegetationDistribution.hpp` / `.cpp`)
@@ -124,14 +139,6 @@ Pure CPU evaluator mapping a `MaterialMixSampleCpu` to per-type densities,
 tint, dominant type and the governing forest.
 
 ```cpp
-struct Sample {
-    glm::vec4 density = glm::vec4(0.0f);   // x grass, y bush, z ground, w trees
-    float canopyCoverage = 0.0f;
-    VegetationType dominantType = VegetationType::Grass;
-    glm::vec3 tint = glm::vec3(1.0f);
-    const ForestConfiguration* forest = nullptr; // strongest tree-bearing group
-};
-
 VegetationDistribution() = default;
 explicit VegetationDistribution(std::vector<MaterialVegetationRules> rules);
 
@@ -139,7 +146,7 @@ void setRules(std::vector<MaterialVegetationRules> rules);
 [[nodiscard]] const std::vector<MaterialVegetationRules>& rules() const;
 [[nodiscard]] const MaterialVegetationRules* rulesForGroup(uint32_t group) const;
 
-[[nodiscard]] Sample sample(const MaterialMixSampleCpu& mix,
+[[nodiscard]] VegetationSample sample(const MaterialMixSampleCpu& mix,
                             const glm::vec3& position,
                             const glm::vec3& normal) const;
 
@@ -181,7 +188,7 @@ MaterialVegetationContext(const MaterialMixEvaluator& evaluator,
                           const VegetationDistribution& distribution,
                           uint32_t seed = 1337u);
 
-[[nodiscard]] VegetationDistribution::Sample sampleAt(
+[[nodiscard]] VegetationSample sampleAt(
     uint32_t brush, const glm::vec3& position, const glm::vec3& normal) const;
 
 [[nodiscard]] bool treeCandidateAccepted(
@@ -214,7 +221,7 @@ the scale range to `0.9..1.4`.
 
 ## Contracts
 
-- `VegetationDistribution::Sample::forest` points into the distribution's
+- `VegetationSample::forest` points into the distribution's
   `rules_` vector. It is invalidated by `setRules()` and by destroying the
   distribution; callers must not cache it.
 - `MaterialVegetationContext` and `MaterialMixEvaluator` hold references, not

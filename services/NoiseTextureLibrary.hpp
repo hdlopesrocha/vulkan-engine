@@ -43,7 +43,7 @@ public:
     [[nodiscard]] VkImage image() const { return image_.image; }
 
     // Per-slice generation settings, exposed for the debug UI.
-    [[nodiscard]] const std::vector<TileablePerlinNoise::Settings>& sliceSettings() const {
+    [[nodiscard]] const std::vector<TileablePerlinNoiseSettings>& sliceSettings() const {
         return sliceSettings_;
     }
 
@@ -54,6 +54,6 @@ private:
     VkSampler sampler_ = VK_NULL_HANDLE;
     uint32_t resolution_ = 0;
     uint32_t sliceCount_ = 0;
-    std::vector<TileablePerlinNoise::Settings> sliceSettings_;
+    std::vector<TileablePerlinNoiseSettings> sliceSettings_;
     std::vector<std::vector<uint8_t>> slices_;
 };

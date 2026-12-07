@@ -95,18 +95,24 @@ Paints a node's texture-coordinate technique and UV state; every `Octree::apply`
 - `virtual TextureType textureType() const = 0` — value written to `Vertex::textureType`.
 - `virtual glm::vec2 paintUV(const OctreeNode &o) const` — value written to the node's `data` / vertex `texCoord`; default `(0, 0)`.
 
+### `TileablePerlinNoiseSettings` (`TileablePerlinNoiseSettings.hpp`)
+
+```cpp
+struct TileablePerlinNoiseSettings {
+    uint32_t resolution = 256;   // power of two strongly recommended; >= 2
+    uint32_t baseFrequency = 4;  // lattice cells across the tile, first octave
+    uint32_t octaves = 4;        // clamped to [1, 8] by generate()
+    float persistence = 0.5f;    // clamped to [0, 1]
+    float lacunarity = 2.0f;     // clamped to >= 1
+    uint32_t seed = 1;
+};
+```
+
 ### `TileablePerlinNoise` (`TileablePerlinNoise.hpp`)
 Static generator for seamless periodic fBm slices used as material-mix masks. Every octave wraps its integer lattice at its own period, so the tile repeats without a seam at any frequency multiple.
-- Nested `struct Settings`:
-  - `uint32_t resolution = 256` — power of two strongly recommended; any size `>= 2` works.
-  - `uint32_t baseFrequency = 4` — integer lattice cells across the tile for the first octave.
-  - `uint32_t octaves = 4` — clamped to `[1, 8]` by `generate()`.
-  - `float persistence = 0.5f` — clamped to `[0, 1]`.
-  - `float lacunarity = 2.0f` — clamped to `>= 1`.
-  - `uint32_t seed = 1`.
-- `static std::vector<uint8_t> generate(const Settings& settings)` — one R8 slice, values `0..255`, normalized to the full range (`lo` maps to 0, `hi` to 255); deterministic per seed.
-- `static Settings sliceSettings(const Settings& settings, uint32_t index)` — exact settings of slice `index`: `seed = hashU32(settings.seed + index * 0x27d4eb2d + 1)`, `baseFrequency = settings.baseFrequency * (1 + index % 3)` and `octaves = clamp(settings.octaves + (index % 2), 1, 8)`.
-- `static std::vector<std::vector<uint8_t>> generateSlices(const Settings& settings, uint32_t sliceCount)` — `sliceCount` decorrelated slices, each generated with `sliceSettings(settings, i)`.
+- `static std::vector<uint8_t> generate(const TileablePerlinNoiseSettings& settings)` — one R8 slice, values `0..255`, normalized to the full range (`lo` maps to 0, `hi` to 255); deterministic per seed.
+- `static TileablePerlinNoiseSettings sliceSettings(const TileablePerlinNoiseSettings& settings, uint32_t index)` — exact settings of slice `index`: `seed = hashU32(settings.seed + index * 0x27d4eb2d + 1)`, `baseFrequency = settings.baseFrequency * (1 + index % 3)` and `octaves = clamp(settings.octaves + (index % 2), 1, 8)`.
+- `static std::vector<std::vector<uint8_t>> generateSlices(const TileablePerlinNoiseSettings& settings, uint32_t sliceCount)` — `sliceCount` decorrelated slices, each generated with `sliceSettings(settings, i)`.
 
 ### `NoiseFieldCpu` (`NoiseFieldCpu.hpp`)
 CPU mirror of the precomputed seamless noise array (`services/NoiseTextureLibrary`). Wraps bilinearly like the GPU sampler, so CPU distributions and unit tests evaluate the same masks as the terrain shader.
@@ -124,7 +130,7 @@ CPU mirror of the precomputed seamless noise array (`services/NoiseTextureLibrar
 | `HeightFieldColumn` | `HeightFieldColumn.hpp` | `float height; glm::vec3 normal;` | Per-column heightfield sample reused by all 3D queries at that column. |
 | `OpenWorldSurface::Parameters` | `OpenWorldSurface.hpp` | `featureSize=3840`, `extent=15360`, `seaFloor=-300`, `baseAmplitude=700`, `peakHeight=2048`, `peakBoostStart=0.62f`, `waterLevel=0`, `warpStrength=3`, `ridgeFrequency=1.25`, `warpOctaves=5`, `terrainOctaves=6`, `ridgeOctaves=6`, `gain=0.5` | Metres and normalized fractions; defaults form a ~30.7 km island with a 2048 m summit. |
 | `WindFieldCpu::FbmParams` | `FbmParams.hpp` | `frequency=0.002`, `lacunarity=2`, `gain=0.5`, `amplitude=16`, `vertical=1`, `seed=0`, `speed=0.75`, `octaves=3` | Mirrors the subset of `weather::WindSettings` (re-exported as `VegetationRenderer::WindSettings`) read by the ambient wind; passed to the `WindFieldCpu.hpp` samplers. |
-| `TileablePerlinNoise::Settings` | `TileablePerlinNoise.hpp` | `resolution=256`, `baseFrequency=4`, `octaves=4`, `persistence=0.5f`, `lacunarity=2.0f`, `seed=1` | One seamless fBm slice's generation settings; `generateSlices()` varies seed/frequency/octaves per slice. |
+| `TileablePerlinNoiseSettings` | `TileablePerlinNoiseSettings.hpp` | `resolution=256`, `baseFrequency=4`, `octaves=4`, `persistence=0.5f`, `lacunarity=2.0f`, `seed=1` | One seamless fBm slice's generation settings; `generateSlices()` varies seed/frequency/octaves per slice. |
 | `TextureType` | `TextureType.hpp` | `Triplanar=0`, `ProjectionX=1`, `ProjectionY=2`, `ProjectionZ=3`, `Angular=4`, `Custom=5` | Per-vertex mapping technique; values mirror `shaders/includes/TextureMapping.glsl`. |
 | Brush sentinels | `BrushMode.hpp` | `DISCARD_BRUSH_INDEX=-1`, `LAND_BRUSH_INDEX=255`, `NORMAL_BRUSH_INDEX=254` | Resolved by `OctreeTriangles.comp`; must stay in sync with `shaders/includes/octree/LandBrush.glsl`. |
 | `CUBE_CORNERS` | `Common.hpp` | Eight `glm::ivec3` corner offsets `(0,0,0)` … `(1,1,1)` | Canonical child/corner order shared with `BoundingCube` and the lattice. |

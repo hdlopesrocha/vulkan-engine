@@ -34,7 +34,7 @@ Owns the precomputed, seamless noise texture array sampled by both material-mixi
 - `bool valid() const` — true once the image exists.
 - `VkImageView view() const`, `VkSampler sampler() const`, `VkImage image() const`.
 - `uint32_t resolution() const`, `uint32_t sliceCount() const`.
-- `const std::vector<TileablePerlinNoise::Settings>& sliceSettings() const` — per-slice generation settings recorded for the debug UI; `TileablePerlinNoise::generateSlices` hashes the base seed internally, so `Settings::seed` here is the pre-hash value, not the exact seed used for the slice.
+- `const std::vector<TileablePerlinNoiseSettings>& sliceSettings() const` — per-slice generation settings recorded for the debug UI; `TileablePerlinNoise::generateSlices` hashes the base seed internally, so `TileablePerlinNoiseSettings::seed` here is the exact per-slice seed returned by `sliceSettings()` (the helper is shared with the generator).
 - Private `void release(VulkanApp* app)` — unregisters/removes sampler, views and image; used before regeneration and not part of the public API.
 
 ### `VideoTextureService` (`VideoTextureService.hpp`)

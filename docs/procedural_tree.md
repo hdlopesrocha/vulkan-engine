@@ -291,7 +291,7 @@ With a context, every candidate sample evaluates the two-level material blend
 (the CPU twin of `MaterialMixCore.glsl`) and the rules attached to the
 participating Material Groups:
 
-- **Density** — `VegetationDistribution::Sample::density.w` replaces
+- **Density** — `VegetationSample::density.w` replaces
   `landbrush::treeDensity(material)` in both the coarse grove-cell pass and the
   final trunk placement. Leaf litter and forest floor still carry the densest
   stands and rock still grows nothing, but the value now follows the blended

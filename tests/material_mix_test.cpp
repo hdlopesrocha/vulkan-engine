@@ -21,6 +21,7 @@
 
 #include "../math/NoiseFieldCpu.hpp"
 #include "../math/TileablePerlinNoise.hpp"
+#include "../math/TileablePerlinNoiseSettings.hpp"
 #include "../materials/MaterialGroup.hpp"
 #include "../materials/MaterialMixEvaluator.hpp"
 #include "../materials/MaterialMixLibrary.hpp"
@@ -56,7 +57,7 @@ void checkClose(float a, float b, float epsilon, const std::string& what) {
 bool nearOne(float v) { return std::fabs(v - 1.0f) <= 2.0e-3f; }
 
 void testNoise() {
-    TileablePerlinNoise::Settings settings;
+    TileablePerlinNoiseSettings settings;
     settings.resolution = 64;
     settings.baseFrequency = 4;
     settings.octaves = 4;

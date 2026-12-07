@@ -950,7 +950,7 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             if (rejected(x, z, column.height, column.normal, material)) continue;
             float landDensity = landbrush::treeDensity(material);
             if (vegetation != nullptr && material >= 0) {
-                const VegetationDistribution::Sample veg =
+                const VegetationSample veg =
                     vegetation->sampleAt(static_cast<uint32_t>(material), position,
                                          column.normal);
                 landDensity = veg.density.w;
@@ -1268,7 +1268,7 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             float landDensity = landbrush::treeDensity(material);
             const ForestConfiguration* forestConfig = nullptr;
             if (vegetation != nullptr && material >= 0) {
-                const VegetationDistribution::Sample veg =
+                const VegetationSample veg =
                     vegetation->sampleAt(static_cast<uint32_t>(material), position,
                                          column.normal);
                 landDensity = veg.density.w;

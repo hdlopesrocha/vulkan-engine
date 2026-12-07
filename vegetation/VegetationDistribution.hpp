@@ -7,6 +7,7 @@
 
 #include "../materials/MaterialMixEvaluator.hpp"
 #include "MaterialVegetationRules.hpp"
+#include "VegetationSample.hpp"
 #include "VegetationType.hpp"
 
 // Material-driven vegetation distribution. Consumes the same two-level blend
@@ -20,17 +21,6 @@
 // MaterialMixCore.glsl for the retained GPU path.
 class VegetationDistribution {
 public:
-    struct Sample {
-        // x = grass, y = bush, z = ground cover, w = trees.
-        glm::vec4 density = glm::vec4(0.0f);
-        float canopyCoverage = 0.0f;
-        VegetationType dominantType = VegetationType::Grass;
-        glm::vec3 tint = glm::vec3(1.0f);
-        // Strongest tree-bearing group's forest configuration (null when the
-        // mixed surface grows no trees).
-        const ForestConfiguration* forest = nullptr;
-    };
-
     VegetationDistribution() = default;
     explicit VegetationDistribution(std::vector<MaterialVegetationRules> rules);
 
@@ -38,7 +28,7 @@ public:
     [[nodiscard]] const std::vector<MaterialVegetationRules>& rules() const { return rules_; }
     [[nodiscard]] const MaterialVegetationRules* rulesForGroup(uint32_t group) const;
 
-    [[nodiscard]] Sample sample(const MaterialMixSampleCpu& mix,
+    [[nodiscard]] VegetationSample sample(const MaterialMixSampleCpu& mix,
                                 const glm::vec3& position,
                                 const glm::vec3& normal) const;
 

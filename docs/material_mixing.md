@@ -598,7 +598,7 @@ and `weight` for a permanent share. Keep the total at four per group.
    (`density`, `minContribution`, `transitionSharpness`, `minSlope`/`maxSlope`,
    height gate, `tint`, `colourInfluence`).
 3. Teach the spawner that produces it to consume
-   `VegetationDistribution::Sample`. No material-library change is required: the
+   `VegetationSample`. No material-library change is required: the
    rules are data keyed by group id.
 
 The four GPU-side aggregates (`vegetation.xyzw`) stay fixed at

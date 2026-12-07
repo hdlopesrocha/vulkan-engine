@@ -77,10 +77,10 @@ const MaterialVegetationRules* VegetationDistribution::rulesForGroup(uint32_t gr
     return index >= 0 ? &rules_[static_cast<size_t>(index)] : nullptr;
 }
 
-VegetationDistribution::Sample VegetationDistribution::sample(
+VegetationSample VegetationDistribution::sample(
     const MaterialMixSampleCpu& mix, const glm::vec3& position,
     const glm::vec3& normal) const {
-    Sample out;
+    VegetationSample out;
     const float ny = std::clamp(normal.y, 0.0f, 1.0f);
     float bestTreeWeight = 0.0f;
     float tintWeight = 0.0f;

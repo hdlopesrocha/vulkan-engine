@@ -64,7 +64,8 @@ float perlin2(float x, float y, uint32_t period, uint32_t seed) {
 
 } // namespace
 
-std::vector<uint8_t> TileablePerlinNoise::generate(const Settings& settings) {
+std::vector<uint8_t> TileablePerlinNoise::generate(
+    const TileablePerlinNoiseSettings& settings) {
     const uint32_t resolution = std::max(2u, settings.resolution);
     const uint32_t octaves = std::clamp(settings.octaves, 1u, 8u);
     const float persistence = std::clamp(settings.persistence, 0.0f, 1.0f);
@@ -114,9 +115,9 @@ std::vector<uint8_t> TileablePerlinNoise::generate(const Settings& settings) {
     return out;
 }
 
-TileablePerlinNoise::Settings TileablePerlinNoise::sliceSettings(
-    const Settings& settings, uint32_t index) {
-    Settings s = settings;
+TileablePerlinNoiseSettings TileablePerlinNoise::sliceSettings(
+    const TileablePerlinNoiseSettings& settings, uint32_t index) {
+    TileablePerlinNoiseSettings s = settings;
     s.seed = hashU32(settings.seed + index * 0x27d4eb2du + 1u);
     // Vary the base frequency per slice so the mixer can choose between broad
     // patches and fine breakup without extra shader work.
@@ -126,7 +127,7 @@ TileablePerlinNoise::Settings TileablePerlinNoise::sliceSettings(
 }
 
 std::vector<std::vector<uint8_t>> TileablePerlinNoise::generateSlices(
-    const Settings& settings, uint32_t sliceCount) {
+    const TileablePerlinNoiseSettings& settings, uint32_t sliceCount) {
     std::vector<std::vector<uint8_t>> slices;
     slices.reserve(sliceCount);
     for (uint32_t i = 0; i < sliceCount; ++i)

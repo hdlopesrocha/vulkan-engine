@@ -24,7 +24,8 @@ spawner only needs to understand the `VegetationType` value.
 | `ForestSpecies.hpp` | One species entry of a forest: name, `family` (tree catalogue key stored as `int`), `proportion`, `scaleMultiplier`, `spacingMultiplier`. |
 | `ForestConfiguration.hpp` / `.cpp` | Adjustable forest archetype: density/spacing/clustering/canopy, scale and rotation variation, understory and grass densities, forest-floor coverage, canopy attenuation, clearings, normal gate, species list, `speciesTotal()`/`speciesFor()` and four starting-point factories. |
 | `MaterialVegetationRules.hpp` | Compatibility block for one group: `group` id, `rules`, `forest`, per-type scale multipliers and a group `tint`. |
-| `VegetationDistribution.hpp` / `.cpp` | Rule lookup by group id, `Sample` conversion from `MaterialMixSampleCpu`, dominant type/tint/forest selection, and the deterministic tree-candidate gate. |
+| `VegetationSample.hpp` | One material-driven result: `{grass, bush, ground, tree}` densities, canopy, dominant type, tint and the selected forest configuration pointer. |
+| `VegetationDistribution.hpp` / `.cpp` | Rule lookup by group id, `VegetationSample` conversion from `MaterialMixSampleCpu`, dominant type/tint/forest selection, and the deterministic tree-candidate gate. |
 | `MaterialVegetationContext.hpp` / `.cpp` | Convenience bundle of `MaterialMixEvaluator` + `VegetationDistribution` + seed; `sampleAt()` and `treeCandidateAccepted()` in one object. |
 
 ## Data flow
@@ -142,7 +143,7 @@ groundScale/treeScale` are applied per kind inside the rule loop.
 - **Single seed source.** `MaterialVegetationContext` stores the seed (default
   `1337`) and passes it to every sample/gate; `sampleAt` uses the bound
   evaluator and distribution. Both references must outlive the context.
-- **Pointer lifetime.** `VegetationDistribution::Sample::forest` points into the
+- **Pointer lifetime.** `VegetationSample::forest` points into the
   distribution's own `rules_` storage. It stays valid only until the next
   `setRules()` or the distribution's destruction; callers must not store it
   across either.
