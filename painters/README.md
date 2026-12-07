@@ -10,7 +10,7 @@ surface position, so it stays independent of the meshing/topology pass.
 
 | Folder | Purpose |
 |---|---|
-| `brush/` | Material painters: fixed material/HSV (`SimpleBrush`), normal-gated material (`NormalBrush`), GPU terrain classification (`LandBrush`) and SVG material fallback (`SvgBrush`). |
+| `brush/` | Material painters: fixed material/HSV (`SimpleBrush`), normal-gated material (`NormalBrush`), GPU terrain classification (`LandBrush`), OSM-mask terrain brushes (`OsmBrush`/`MadeiraBrush`/`LisbonBrush`) and SVG material fallback (`SvgBrush`). |
 | `textureCoordinates/` | Mapping painters: triplanar, X/Y/Z planar projections and angular mapping. Each writes a `TextureType` plus its UV scale to the node. |
 
 ## Notes

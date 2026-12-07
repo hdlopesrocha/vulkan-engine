@@ -261,15 +261,19 @@ spherical clip volume: cells are scanned over the sphere's XZ footprint and
 both the coarse grid cells and the jittered final trunk positions are rejected
 when they fall outside the ball, so no tree is planted on terrain the clip
 removed. A coarse 64 m grid keeps the candidate scan cheap; each family has its
-own grass-material gate and forest-potential offset, so the families stay
-grouped in their own biomes:
+own forest-potential offset and material bias, so the families stay grouped in
+their own biomes:
 cork oak prefers `Grass_001`/`Ground_Grass_001`, eucalyptus prefers
 `Dead_leaves_001`/`Ground_Dirt_007`, and pine prefers
-`Ground_Dirt_008`/`Dead_leaves_001`. A 460 m minimum separation between family
-centroids keeps the three groups from overlapping. Accepted cells are
-flood-filled into patches; each patch keeps a compact 220 m core around its
-centroid and scatters its equal tree share with deterministic jitter and a
-26 m minimum trunk spacing, then cycles the generations so all three appear in
+`Ground_Dirt_008`/`Dead_leaves_001`. The land brush's `treeDensity` then
+decides how thick a biome's forest is: leaf litter (1.0) and forest floor (0.9)
+pack trunks at a 16 m minimum spacing, forest ground (0.72) and grass/dirt
+(0.45-0.55) at 26 m, mud and wet ground (0.4) stay sparse, stone paths (0.12)
+almost bare, sand (0.2) rare and rock (0.0) never grows a tree. A 460 m minimum separation
+between family centroids keeps the three groups from overlapping. Accepted
+cells are flood-filled into patches; each patch is anchored on its densest cell,
+keeps a compact 220 m core and scatters its density-weighted tree share with
+deterministic jitter, then cycles the generations so all three appear in
 every grove.
 
 The default budget is **36 trees per family** (108 total) over three groves

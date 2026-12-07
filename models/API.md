@@ -1,7 +1,7 @@
 # `models/`
 
-CPU-side 3D model compositions, tree/foliage models and the Lisbon road
-network. See [README.md](README.md) for ownership and dependency rules.
+CPU-side 3D model compositions, tree/foliage models and the OSM woodland
+reader. See [README.md](README.md) for ownership and dependency rules.
 Exact signatures live in each owning header; this page indexes them.
 
 ## Statues
@@ -37,17 +37,11 @@ Exact signatures live in each owning header; this page indexes them.
 - `static void stamp(..., const glm::vec3& base, float yawRadians)` — piers, pointed/semicircular arches, cornice, gallery, water channel and ventilation lanterns.
 - `static std::vector<treeimpostor::Solid> impostorSolids()` — canonical arcade solids.
 
-### `HighwayClass` (`infrastructure/HighwayClass.hpp`)
-- `enum class HighwayClass { Motorway, Trunk, Primary, MotorwayLink, TrunkLink, PrimaryLink, Count }` — source OSM class retained by the road reader.
+### `ExtractSite` (`infrastructure/ExtractSite.hpp`)
+- `struct ExtractSite { std::string name; int utmZone; double centerEasting, centerNorthing; float halfExtentX, halfExtentZ; }` — OSM projection/crop for the forest reader.
 
-### `LisbonRoads` (`infrastructure/LisbonRoads.hpp`)
-- `struct Stats` (nested) — `sourceWays`, `sourcePoints`, per-class `sourceByClass`/`stampedByClass`, `stampedWays`, `segments`, `skippedTunnels`, `skippedBridges`, `skippedWater`, `lengthKm`, `corridorAreaKm2`.
-- `using HeightSampler = std::function<float(float x, float z)>` — DEM height lookup supplied by the loader.
-- `static constexpr float kDefaultTileSize = 32`, `kMinorTileSize = 64`.
-- `static float widthFor(HighwayClass, int lanes)`, `static const char *className(HighwayClass)` — real carriageway width and OSM tag name.
-- `bool load(const std::string& path, std::string& error)` — parses the GeoJSON FeatureCollection, projects WGS84→UTM 29N→scene and fills `Stats`.
-- `void stamp(Octree&, const HeightSampler&, Octree::OctreeNodeDataHandler&, Octree::OctreeNodeDataHandler&, float tileSize = kDefaultTileSize)` — one additive asphalt-bench pass per tile group into the terrain octree; bridge and tunnel ways are retained but not stamped.
-- `const Stats& stats() const`, `bool empty() const`, `size_t wayCount() const`, `static std::string resolveDataPath(const std::string&)`.
+### `OsmForestAreas` (`infrastructure/OsmForestAreas.hpp`)
+- `OsmForestAreas(ExtractSite, float cellSize = 100.0f)`; `struct Stats { size_t features, rings, points; double areaKm2; float coverage; }`; `bool load(const std::string&, std::string&)`; `static std::string resolveDataPath(const std::string&)`; `const ForestMask& mask() const`; `bool empty() const` — OSM woodland polygons rasterized into a placement mask.
 
 ## Tree
 

@@ -27,6 +27,22 @@ Terrain material classifier sentinel; the GPU classifies height, slope and Perli
 - `int paint(const OctreeNode& o) const override` — returns `LAND_BRUSH_INDEX`.
 - `glm::vec3 paintHSV(const OctreeNode& o) const override` — returns the land-brush tint.
 
+### `OsmBrush` (`OsmBrush.hpp`)
+
+Base class for the scene terrain brushes. `Octree::apply` calls the
+position-aware overload with the node cube centre, so the brush can consult a
+georeferenced OSM mask at stamp time.
+- `OsmBrush(const ForestMask& mask, int forestMaterial)` — mask and material painted inside it.
+- `int paint(const OctreeNode& o) const override` — returns `LAND_BRUSH_INDEX` (no position, so no mask lookup).
+- `int paint(const OctreeNode& o, const glm::vec3& nodeCenter) const override` — returns `forestMaterial` when the node centre is inside the mask, otherwise `LAND_BRUSH_INDEX`.
+- `glm::vec3 paintHSV(const OctreeNode& o) const override` — neutral land tint.
+
+### `MadeiraBrush` (`MadeiraBrush.hpp`)
+- `explicit MadeiraBrush(const ForestMask& mask)` — paints mapped woodland as `kSceneLayerForestFloor004` (`Forest_Floor_004`), falling back to LandBrush elsewhere.
+
+### `LisbonBrush` (`LisbonBrush.hpp`)
+- `explicit LisbonBrush(const ForestMask& mask)` — paints mapped woodland as `kSceneLayerGroundForest003` (`Ground_Forest_003`), falling back to LandBrush elsewhere.
+
 ### `SvgBrush` (`SvgBrush.hpp`)
 
 Per-vertex painter for SVG-extruded chunks: uses the brush's material index and a fallback HSV tint.
@@ -37,7 +53,7 @@ Per-vertex painter for SVG-extruded chunks: uses the brush's material index and 
 ## Contracts
 
 - Sentinels are defined in `math/BrushMode.hpp` (see [math/API.md](../../math/API.md)): `DISCARD_BRUSH_INDEX` (-1), `NORMAL_BRUSH_INDEX` (254) and `LAND_BRUSH_INDEX` (255). They are resolved in `OctreeTriangles.comp` / `LandBrush.glsl`, not on the CPU.
-- Painters never compute a surface position, so they can run from the threaded octree build.
+- Painters never compute an exact surface position; `paint(o, nodeCenter)` receives the node cube centre for georeferenced lookups, so they can run from the threaded octree build.
 - Engine HSV uses `(0, 0.5, 0.5)` as neutral; the solid shader doubles saturation and value.
 - `paintHSV` has a neutral default in the `BrushPainter` base class; override it only when the material carries a tint.
 - See [../textureCoordinates/API.md](../textureCoordinates/API.md) for the mapping painter counterpart.

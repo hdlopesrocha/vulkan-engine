@@ -86,6 +86,7 @@ fBm + domain-warp + ridged-mountain height composition; inherits `HeightFunction
 ### `BrushPainter` (`BrushPainter.hpp`)
 Paints a node's material assignment from the node itself.
 - `virtual int paint(const OctreeNode &o) const = 0` — brush index written to the node.
+- `virtual int paint(const OctreeNode &o, const glm::vec3 &nodeCenter) const` — position-aware overload; `Octree::shape` passes the node cube centre so a scene brush can consult georeferenced data (an OSM mask). The default forwards to `paint(o)`.
 - `virtual glm::vec3 paintHSV(const OctreeNode &o) const` — HSV tint; default `(0, 0.5, 0.5)`.
 
 ### `TextureCoordPainter` (`TextureCoordPainter.hpp`)
@@ -121,7 +122,7 @@ Paints a node's texture-coordinate technique and UV state; every `Octree::apply`
 
 - `Camera` and `Light` control state only; rendering consumers read the matrices/vectors each frame.
 - `HeightMap` references the `HeightFunction`; the function must outlive the map. `HeightMapDistanceFunction` uses `sampleColumn`/`distance` so the octree can cache one column per `(x, z)`.
-- `BrushPainter` and `TextureCoordPainter` receive `OctreeNode`, not `Vertex`; they must not compute a surface position. `TextureCoordPainter.hpp` also includes the concrete painters in `../painters/textureCoordinates/`.
+- `BrushPainter` and `TextureCoordPainter` receive `OctreeNode`, not `Vertex`; they must not compute an exact surface position. `BrushPainter::paint(o, nodeCenter)` may use the node cube centre for georeferenced lookups. `TextureCoordPainter.hpp` also includes the concrete painters in `../painters/textureCoordinates/`.
 - `TextureType` values and the brush sentinels are wire/ABI constants shared with GLSL; change both sides together.
 - `WindFieldCpu` must reproduce the shared GPU wind field exactly (`shaders/includes/noise/Perlin.glsl`, `shaders/includes/weather/WindField.glsl`).
 - Geometry types and transforms are documented in [geometry/API.md](geometry/API.md); the consumer contracts are in [../sdf/core/API.md](../sdf/core/API.md) and [../space/API.md](../space/API.md).

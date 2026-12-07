@@ -16,15 +16,12 @@ ownership rules in [../README.md](../README.md).
 - `static void stamp(Octree&, Octree::OctreeNodeDataHandler&, Octree::OctreeNodeDataHandler&, const glm::vec3& base, float yawRadians)` — piers, arches, cornice, gallery, water channel and lanterns.
 - `static std::vector<treeimpostor::Solid> impostorSolids()` — canonical arcade solids.
 
-### `HighwayClass` (`HighwayClass.hpp`)
-- `enum class HighwayClass { Motorway, Trunk, Primary, MotorwayLink, TrunkLink, PrimaryLink, Count }` — OSM class retained by `LisbonRoads`.
+### `ExtractSite` (`ExtractSite.hpp`)
+- `struct ExtractSite { std::string name; int utmZone = 29; double centerEasting = 0.0; double centerNorthing = 0.0; float halfExtentX = 0.0f; float halfExtentZ = 0.0f; }` — scene projection/crop for an OSM extract; `name` labels the logs, and the world mapping is `(easting - centerEasting, y, centerNorthing - northing)`.
 
-### `LisbonRoads` (`LisbonRoads.hpp`)
-- `struct Stats` (nested) — `sourceWays`, `sourcePoints`, `sourceByClass`, `stampedByClass`, `stampedWays`, `segments`, `skippedTunnels`, `skippedBridges`, `skippedWater`, `lengthKm`, `corridorAreaKm2`.
-- `using HeightSampler = std::function<float(float x, float z)>` — DEM height lookup.
-- `static constexpr size_t kClassCount`, `float kDefaultTileSize = 16.0f`, `float kMinorTileSize = 32.0f`.
-- `static float widthFor(HighwayClass highwayClass, int lanes)`, `static const char *className(HighwayClass highwayClass)`.
-- `bool load(const std::string& path, std::string& error)` — parses the GeoJSON FeatureCollection, projects WGS84→UTM 29N→scene and fills `Stats`.
-- `void stamp(Octree& octree, const HeightSampler& heightAt, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, float tileSize = kDefaultTileSize)` — one additive asphalt-bench pass per tile group into the terrain octree (16 m major / 32 m minor by default).
-- `const Stats& stats() const`, `bool empty() const`, `size_t wayCount() const`.
+### `OsmForestAreas` (`OsmForestAreas.hpp`)
+- `explicit OsmForestAreas(ExtractSite site, float cellSize = 100.0f)` — the mask grid covers the site crop at `cellSize` metres.
+- `struct Stats` (nested) — `features`, `rings`, `points`, `areaKm2` (outer rings), `coverage` (masked cells / crop cells).
+- `bool load(const std::string& path, std::string& error)` — parses `Polygon`/`MultiPolygon` features tagged `landuse=forest` or `natural=wood`, projects them and rasterizes the rings (even-odd, holes kept).
 - `static std::string resolveDataPath(const std::string& relativePath)` — tries the staged runtime path, then source-tree paths.
+- `const ForestMask& mask() const`, `const Stats& stats() const`, `bool empty() const`.

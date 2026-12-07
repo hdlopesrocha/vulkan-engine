@@ -1,10 +1,9 @@
 # Lisbon satellite scene
 
 `Lisbon` is the engine's real-world scene: a wide multi-tile EU-DEM elevation
-raster around the Tagus estuary, the water volume, the OpenStreetMap main
-highways cut into the terrain, a scene-local biome forest placed on the real
-DEM, and five landmark layers modelled from their documented architecture and
-placed at their real UTM coordinates — the Sanctuary of Christ the King
+raster around the Tagus estuary, the water volume, a scene-local biome forest
+placed on the real DEM, and five landmark layers modelled from their documented
+architecture and placed at their real UTM coordinates — the Sanctuary of Christ the King
 (Cristo Rei), the Ponte 25 de Abril suspension bridge, the Castelo de São
 Jorge, the Aqueduto das Águas Livres and the Padrão dos Descobrimentos.
 
@@ -25,7 +24,7 @@ python3 scripts/agent_client.py cmd '{"cmd":"scene.generate","type":"lisbon"}'
 ## Data pipeline
 
 ```text
-heightmaps/N*.zip (16 EU-DEM v1.1 tiles, 50 km x 50 km, 25 m, ETRS89-LAEA)
+osm/heightmaps/lisbon/N*.zip (16 EU-DEM v1.1 tiles, 50 km x 50 km, 25 m, ETRS89-LAEA)
         │  runtime libgdal: GDALOpen each tile through /vsizip/,
         │  GDALBuildVRT mosaic, GDALWarp to UTM 29N at 125 m
         ▼
@@ -35,28 +34,23 @@ in-memory 320 x 400 Float32 grid (40 x 50 km)
 math/RasterHeightFunction → sdf/primitives/SatelliteDistance
         │  intersect with the 40 x 50 km map box
         ▼
-octree SDF terrain (LandBrush, TriplanarMappingPainter)
-        │  OSM roads: additive asphalt bench (models/infrastructure/LisbonRoads)
+octree SDF terrain (LisbonBrush -> OSM woodland, LandBrush fallback)
         │  map-box slab from the seabed to y = 0 (terrain occludes land)
         ▼
 octree water layer (Tagus + Atlantic, y = 0 surface)
 
-heightmaps/lisbon/lisbon_wide.tif is optional: scripts/build_lisbon_dem.sh
-generates the same grid as an offline cache/fallback.
-
-OpenStreetMap Overpass (motorway/trunk/primary + links)
-        │  scripts/fetch_lisbon_roads.py (bbox + UTM crop)
+OpenStreetMap Overpass (landuse=forest / natural=wood)
+        │  scripts/fetch_osm_forest.py --site lisbon
         ▼
-roads/lisbon_highways.geojson   (ODbL, staged to bin/roads/)
+osm/forest/lisbon_forest.geojson (ODbL, staged to bin/osm/forest/)
 ```
 
 The raster extent, vertical range, landmark coordinates and regeneration
-command are documented in [`heightmaps/README.md`](../heightmaps/README.md);
+command are documented in [`osm/heightmaps/README.md`](../osm/heightmaps/README.md);
 the shared constants live in `scenes/LisbonGeoreference.hpp`. The app links
 libgdal when `pkg-config --exists gdal`, opens the 16 staged zips one by one,
-builds a VRT mosaic and warps it to the scene grid at startup. The committed
-GeoTIFF is only a fallback when the zips are unavailable; the offline script
-uses the same zips and the Python GDAL bindings for the seabed rewrite.
+builds a VRT mosaic and warps it to the scene grid at startup. The zips are the
+only terrain source: there is no prebuilt wide GeoTIFF.
 
 ## Units, extent and tile size
 
@@ -71,72 +65,18 @@ The target grid is 125 m. `RasterHeightFunction::minimumCellSize()` returns the
 raster footprint, `SatelliteDistance::tileSize()` exposes it, and
 `LisbonLoader` uses that value for `Octree::apply`, the normal step and the
 water bias. The source EU-DEM is 25 m; 125 m keeps the wider map inside the
-raymarch node budget while the landmarks and roads use their own finer SDF
-tiles.
+raymarch node budget while the landmarks use their own finer SDF tiles.
 
 ## SDF construction
 
 `SatelliteDistance` is an infinite heightfield SDF exposing
 `HeightFieldSurface`; `LisbonLoader` intersects it with a finite box and stamps
-it into layer 0 with the shared `LandBrush` / `TriplanarMappingPainter`.
+it into layer 0 with `LisbonBrush` (OSM woodland override, LandBrush fallback) and the `TriplanarMappingPainter`.
 
 Layer 1 is the water volume: a solid map-box slab from the −200 m seabed up to
 the `y = 0` surface. The opaque terrain is above the slab wherever there is
 land, so it occludes the water naturally, while the slab top is the visible
 Tagus/Atlantic surface. Layer 2 stays the video layer.
-
-## Roads
-
-`LisbonLoader` loads `roads/lisbon_highways.geojson` through `LisbonRoads` and
-stamps the network into the same opaque terrain layer, so roads add no octree
-root and no raymarch-table slot. The GeoJSON is a standard FeatureCollection of
-LineStrings produced by `scripts/fetch_lisbon_roads.py` from OpenStreetMap
-(© OpenStreetMap contributors, ODbL); the extract keeps motorway/trunk/primary
-and their `_link` ramps clipped to the scene crop. The file's provenance,
-ODbL attribution, current per-class counts and the regeneration command are in
-[`roads/README.md`](../roads/README.md).
-
-Real carriageway widths come from the class defaults widened by the OSM
-`lanes` tag (capped at 44 m); the stamped bench adds a 4 m shoulder on each
-side.
-
-| Class | Base width | Lane width | Shoulder |
-|---|---:|---:|---:|
-| motorway | 28 m | 3.6 m | 2.5 m |
-| trunk | 24 m | 3.5 m | 2.0 m |
-| primary | 20 m | 3.4 m | 1.5 m |
-| motorway_link | 12 m | 3.3 m | 1.0 m |
-| trunk_link | 11 m | 3.3 m | 1.0 m |
-| primary_link | 10 m | 3.2 m | 0.8 m |
-
-`width = max(base, lanes * lane + 2 * shoulder)`. The OSM lane count therefore
-only widens roads that carry more lanes than the class baseline assumes.
-
-Stamping is one **additive bench pass** per tile group: a prism from the road
-surface down 30 m, 16 m leaves for motorway/trunk and their ramps, 32 m for the
-longer primary network. The 125 m DEM terrain is still four to eight times
-coarser. Before stamping, each polyline point samples a 3×3 neighbourhood at
-the bench half-width and keeps the maximum DEM height, then smooths that
-envelope along the run and adds 0.8 m. The bench top therefore clears the
-coarse terrain across its whole width: roads become local plateaus /
-embankments instead of thin ribbons that would be buried at the edges or leave
-sliver holes. The 16/32 m leaves cannot resolve a separate thin paint cap, so
-the prism itself carries `Asphalt_001`; its top face is the road plus
-shoulders. Tunnels and bridges stay in the source with their OSM tags but are
-not stamped: a tunnel has no visible surface, and a DEM-following deck would
-sink into the Tagus. Their approach roads still connect, and the Ponte 25 de
-Abril crossing has its own landmark layer.
-
-Counts from the checked-in extract: 9,668 source ways (60,576 points), 8,500
-stamped ways / 44,301 segments / 1,333.3 km / 27.85 km² of corridor; 143
-tunnel and 816 bridge ways are skipped. By class (stamped/source): motorway
-823/1,053, trunk 955/1,199, primary 4,617/5,021, motorway_link 794/918,
-trunk_link 808/930, primary_link 503/547. The road pass adds about 341k
-raymarch nodes in the wide scene (no-tree table 1.87M → 2.21M; with the global
-tree layers 2.43M of the 3.15M cap), so it fits with ~0.7M nodes of headroom.
-`VULKAN_LISBON_ROADS=0` disables the network and
-`VULKAN_LISBON_ROAD_TILE` / `VULKAN_LISBON_ROAD_MINOR_TILE` (8–128 m) override
-the two leaves for A/B runs.
 
 ## Landmark layers
 
@@ -168,7 +108,7 @@ Gothic curtain walls and towers, timber hoardings, stairs and roofs, an
 interpretative garrison/service interior, and the barbican/moat. Its 125 m DEM
 cell reads ~76 m; the loader seats it at 82 m so the stamped bedrock plinth
 reaches the coarse terrain while the courtyard stays near the documented
-hilltop. The aqueduct crosses the Alcântara valley, so after the road pass the loader
+hilltop. The aqueduct crosses the Alcântara valley, so the loader
 cuts a shallow trench along the real arcade (floor at 55 m). The coarse DEM
 ridge and the avenue bench would otherwise bury the Arco Grande; the 55 m floor
 exposes the arch spring/crown while the lowest piers stay buried, as they are
@@ -190,20 +130,32 @@ height (OSM/PT infobox) rather than the 1960 sheet's 56 m, which includes the
 
 ## Forest
 
+The same 100 m mask paints the terrain: `LisbonBrush` assigns
+`Ground_Forest_003` to every node whose centre falls inside mapped woodland and
+returns the `LAND_BRUSH_INDEX` sentinel everywhere else, so the per-vertex
+LandBrush classifier still paints height, slope and biome outside the woods. A
+missing or empty extract simply means "no OSM override" — the whole scene then
+renders exactly as with LandBrush.
+
 `MyApp` creates the nine scene-local biome layers (ids 3..11) before the
 content build because `SceneType::sceneForest` is true for Lisbon. The loader
 then calls `sceneforest::build` with the same `SatelliteDistance` that stamped
-the terrain, so the groves are placed on the real 125 m DEM instead of the
-shared Main layout. The nine tree models and impostor atlases come from the
+the terrain, and with `BuildSettings::forestMask` pointing at the 100 m
+`ForestMask` built from `osm/forest/lisbon_forest.geojson` (4,023 mapped
+`landuse=forest` / `natural=wood` areas, ~252 km²). Placement is restricted to
+mapped woodland, the grass-material gate becomes a land/slope gate, and the
+local cover weights both the grove selection and its tree quota, so the dense
+plantations and oak woods grow dense groves while thin strips stay sparse. The nine tree models and impostor atlases come from the
 app-owned `BiomeTreeCache`: the first forest (Main, Lisbon or Madeira) builds
 them once, and later scenes only create instance lists and stamp the SDF. On
 the measured Renoir host Lisbon's forest drops from 25.4 s (full bake) to
 16.2 s when the cache is warm. Each layer keeps its own `LayerImpostor`
 instances and `LayerFoliage` cards over the shared atlas; the near SDF stays
 resident and the billboard takes over at `Settings::impostorDistance`. The
-default budget is 36 trees per family (108 total) across three groves per
-family; `VULKAN_TREES_PER_FAMILY` changes it and `VULKAN_NO_TREES=1` skips the
-forest entirely. The cache build and stamp phase use the bounded
+default budget is 192 trees per family (576 total), quota-weighted by the local
+cover; `VULKAN_TREES_PER_FAMILY` changes it and `VULKAN_NO_TREES=1` skips the
+forest entirely. A synchronous scene-forest build publishes 2.86M nodes across
+the 16 roots (68.2% of the 4.19M cap), no pruning. The cache build and stamp phase use the bounded
 `VULKAN_TREE_BAKE_UNITS` / `VULKAN_TREE_STAMP_UNITS` slots.
 
 The nine forest layers are appended after the five landmarks (ids stay 3..11),
@@ -217,9 +169,10 @@ acceptance target, with no real/card/billboard gap before the impostor distance.
 ## Raymarch budget
 
 Terrain, water, the five landmark layers and the nine forest layers are
-sixteen raymarch roots, exactly the shader's `RM_MAX_ROOTS = 16`; roads share
-the terrain root. A scene-forest Lisbon build publishes about 2.40M nodes,
-below the raised `OctreeRaymarchRenderer::NODE_CAP = 3,145,728`.
+sixteen raymarch roots; the shader's `RM_MAX_ROOTS` is now 32 (T7), so the
+scene sits at 50% root headroom. A
+scene-forest Lisbon build publishes about 2.1M nodes, well below the current
+`OctreeRaymarchRenderer::NODE_CAP = 4,194,304`.
 
 ## Camera
 
@@ -231,7 +184,7 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 
 | File | Role |
 |---|---|
-| `scenes/LisbonLoader.hpp` | Terrain/water/aqueduct-cut/road stamping, named landmark lookup, scene-forest build, impostor/foliage bindings and camera pose. |
+| `scenes/LisbonLoader.hpp` | Terrain/water/aqueduct-cut stamping, named landmark lookup, scene-forest build, impostor/foliage bindings and camera pose. |
 | `scenes/BiomeForestBuilder.hpp/.cpp` | Shared scene-local forest placement, tree generation, impostor bake, SDF stamp and leaf-card build. |
 | `scenes/LisbonGeoreference.hpp` | UTM extent, landmark coordinates/yaw, bridge bearing/dimensions and `utmToWorld`. |
 | `models/statues/CristoReiModel.hpp/.cpp` | Cristo Rei SDF composition and canonical impostor solids. |
@@ -239,18 +192,13 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 | `models/buildings/CasteloSaoJorgeModel.hpp/.cpp` | Castelo de São Jorge plan, walls/towers, timber structures and impostor solids. |
 | `models/infrastructure/AquedutoAguasLivresModel.hpp/.cpp` | Aqueduto das Águas Livres arcade composition and impostor solids. |
 | `models/statues/PadraoDescobrimentosModel.hpp/.cpp` | Padrão dos Descobrimentos composition, figures, compass rose and impostor solids. |
-| `models/infrastructure/LisbonRoads.hpp/.cpp` | GeoJSON road reader, projection and additive asphalt-bench stamper. |
-| `models/infrastructure/HighwayClass.hpp` | OSM highway class enum used by the road reader. |
-| `roads/lisbon_highways.geojson` | OSM extract loaded at runtime (ODbL). |
-| `roads/README.md` | Extract provenance, licence, format, counts and regeneration. |
-| `scripts/fetch_lisbon_roads.py` | Reproducible Overpass download and crop pipeline. |
 | `sdf/primitives/SatelliteDistance.*` | Raster-backed heightfield SDF (`SignedDistanceFunction` + `HeightFieldSurface`). |
 | `sdf/primitives/CrenellatedWallDistanceFunction.*` | Crenellated curtain-wall primitive used by the castle. |
 | `math/RasterHeightFunction.*` | GDAL `/vsizip/` tile mosaic + warp, GeoTIFF/PNG decode, world mapping, bilinear sampling and pixel footprint. |
-| `heightmaps/lisbon/lisbon_wide.tif` | Optional cached/fallback 40 x 50 km Float32 GeoTIFF; the runtime default is the zip mosaic. |
-| `heightmaps/N*.zip` | Primary runtime EU-DEM source tiles (25 m, LAEA), opened one by one through GDAL `/vsizip/`. |
-| `heightmaps/README.md` | Provenance, licence, encoding and regeneration. |
-| `scripts/build_lisbon_dem.sh` | Offline GDAL zip-mosaic/warp/seabed pipeline for the cached GeoTIFF. |
+| `osm/heightmaps/lisbon/N*.zip` | Runtime EU-DEM source tiles (25 m, LAEA), opened one by one through GDAL `/vsizip/`. |
+| `osm/forest/lisbon_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |
+| `osm/heightmaps/README.md` | Provenance, licence, encoding and regeneration. |
+| `scripts/fetch_osm_forest.py` | Reproducible Overpass download, crop and multipolygon assembly for the woodland extracts. |
 
 See also [models/README.md](../models/README.md),
 [utils/README.md](../utils/README.md),

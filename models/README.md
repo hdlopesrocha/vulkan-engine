@@ -1,7 +1,7 @@
 # `models/`
 
-CPU-side 3D model compositions, the procedural tree model, and the Lisbon
-road-network source reader. Models are Vulkan-free: they stamp themselves into
+CPU-side 3D model compositions, the procedural tree model, and the OSM
+woodland source reader. Models are Vulkan-free: they stamp themselves into
 a scene `Octree` through existing SDF primitives and expose a canonical solid
 list for the far-distance impostor baker. Scene loaders, renderers, widgets and
 runtime assets stay outside this folder.
@@ -16,7 +16,7 @@ runtime assets stay outside this folder.
 | `tree/foliage/` | Tree leaf representation: foliage settings, deterministic leaf-card builder, atlas/family types and card instance format. |
 | `statues/` | Statue/monument compositions: Cristo Rei, Padrão dos Descobrimentos. |
 | `buildings/` | Building compositions: Castelo de São Jorge. |
-| `infrastructure/` | Large structures and networks: Ponte 25 de Abril, Aqueduto das Águas Livres, the OSM `LisbonRoads` reader/stamper and its `HighwayClass`. |
+| `infrastructure/` | Large structures: Ponte 25 de Abril, Aqueduto das Águas Livres, the `OsmForestAreas` woodland-mask reader and its `ExtractSite`. |
 
 SDF primitives stay in [`sdf/primitives/`](../sdf/primitives/README.md); GPU
 renderers stay in `vulkan/renderer/{tree,foliage}` and shaders in
@@ -42,15 +42,13 @@ owns the layer root, placement, tile size and the `LayerImpostor` bake.
 `utils/TreeImpostor`.
 
 Allowed dependencies: `math/`, `space/`, `sdf/`, `painters/`,
-`utils/TreeImpostorSolid.hpp` and the material constants. The Lisbon road
-reader may additionally include `scenes/LisbonGeoreference.hpp` for the shared
-UTM/scene projection; that is a constants header, not a loader. Models must not
+`utils/TreeImpostorSolid.hpp` and the material constants. Models must not
 include `Scene`, scene loaders, renderers, widgets or `MyApp`.
 
-`infrastructure/LisbonRoads` is the one non-composition source here: it parses
-the OSM GeoJSON extract and stamps its cut/fill/paint passes into the caller's
-terrain octree. It keeps the same Vulkan-free boundary and adds no runtime
-assets beyond the staged `roads/` data.
+`infrastructure/OsmForestAreas` is the non-composition source here: it parses
+the OSM GeoJSON extract and rasterizes woodland polygons into a placement mask.
+It keeps the same Vulkan-free boundary and adds no runtime assets beyond the
+staged `osm/forest/` data.
 
 ## See also
 

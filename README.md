@@ -24,13 +24,13 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
   LOD-locked SDF sun shadows, no shadow maps, and a split trace/shade path.
 - **Procedural and real-world worlds** — Main, Open World, Lisbon, Madeira,
   Test Shape and Music scenes with heightfield terrain, monument/bridge SDFs,
-  roads, GPU droplets, trees and grass; Lisbon samples a wide multi-tile EU-DEM
-  satellite DEM at 125 m, cuts the OSM main highways into the terrain, places a
-  scene-local biome forest on the real terrain and includes Cristo Rei, the
-  Ponte 25 de Abril, the Castelo de São Jorge, the Aqueduto das Águas Livres
-  and the Padrão dos Descobrimentos; Madeira builds the archipelago from three
-  Copernicus GLO-30 DSM tiles, Atlantic water and a scene-local forest on the
-  real DEM.
+  GPU droplets, trees and grass; Lisbon samples a wide multi-tile EU-DEM
+  satellite DEM at 125 m, places a scene-local biome forest inside the mapped
+  OSM woodland and includes Cristo Rei, the Ponte 25 de Abril, the Castelo de
+  São Jorge, the Aqueduto das Águas Livres and the Padrão dos Descobrimentos; Madeira builds
+  the archipelago from three Copernicus GLO-30 DSM tiles and places the
+  scene-local forest inside the mapped OSM woodland — dense where the mapped
+  cover is dense — over Atlantic water.
 - **Full SDF library** — primitives, CSG/blends, sweeps, extrusions, noise
   effects, SVG extrusion and height-map terrain.
 - **Sky and atmosphere** — Rayleigh/Mie scattering, height fog, volumetric
@@ -69,6 +69,9 @@ GLFW 3, libjpeg, GDAL, zlib, `pkg-config`, the Khronos validation layers and
 
 Resources are resolved relative to the working directory, so run the app from
 `bin/`: `bin/app`, `bin/server`, and `bin/shaders/` are the build outputs.
+Only one application instance runs at a time: launching `bin/app` while
+another instance is running prints the owner PID and waits for it to exit
+before starting, instead of opening a second window.
 Full target documentation is in [AGENTS.md](AGENTS.md).
 
 ### Validation
@@ -132,7 +135,7 @@ top-level API index are in [API.md](API.md).
 | ImGui widgets | [widgets/README.md](widgets/README.md) |
 | Headless/streaming server and agent API | [server/README.md](server/README.md) |
 | Test scripts and acceptance sweeps | [scripts/README.md](scripts/README.md), [tests/README.md](tests/README.md) |
-| Textures, video, sounds and other assets | [textures/README.md](textures/README.md), [heightmaps/README.md](heightmaps/README.md), [roads/README.md](roads/README.md), [videos/README.md](videos/README.md), [sounds/README.md](sounds/README.md), [fonts/README.md](fonts/README.md), [svg/README.md](svg/README.md) |
+| Textures, video, sounds and other assets | [textures/README.md](textures/README.md), [osm/heightmaps/README.md](osm/heightmaps/README.md), [osm/forest/README.md](osm/forest/README.md), [videos/README.md](videos/README.md), [sounds/README.md](sounds/README.md), [fonts/README.md](fonts/README.md), [svg/README.md](svg/README.md) |
 | Release notes | [changelogs/README.md](changelogs/README.md) |
 | Build/run logs and capture convention | [logs/README.md](logs/README.md) |
 | Agent/contributor instructions | [AGENTS.md](AGENTS.md) |

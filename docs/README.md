@@ -7,8 +7,8 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | File / folder | Purpose |
 |---|---|
 | `agent-api.md` | HTTP endpoints and WebSocket JSON commands for the agent control API, including frame capture, scene edits, camera, layers and brush. |
-| `lisbon.md` | Real-world Lisbon satellite scene: multi-tile EU-DEM/GDAL pipeline, wide UTM crop, OSM main highways, five landmark layers (Cristo Rei, Ponte 25 de Abril, Castelo de São Jorge, Aqueduto das Águas Livres, Padrão dos Descobrimentos), water and impostors. |
-| `madeira.md` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles, runtime GDAL VRT/warp to UTM 28N, terrain and Atlantic water. |
+| `lisbon.md` | Real-world Lisbon satellite scene: multi-tile EU-DEM/GDAL pipeline, wide UTM crop, OSM woodland forest placement, five landmark layers (Cristo Rei, Ponte 25 de Abril, Castelo de São Jorge, Aqueduto das Águas Livres, Padrão dos Descobrimentos), water and impostors. |
+| `madeira.md` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles, runtime GDAL VRT/warp to UTM 28N, OSM woodland density-driven forest placement, terrain and Atlantic water. |
 | `blender_export.md` | Octree export to `.glb`/`.blend` and the Blender material setup that mirrors the solid renderer. |
 | `celestial-sky.md` | Real Milky Way photograph and physically lit moon in the sky renderer and reflection probe. |
 | `coding-rules.md` | Project-wide C++ organisation rules: one public type per header, matching `.cpp` for behaviour, include discipline, explicit dependencies, documentation and the incremental migration note (`weather/` is the reference folder). |

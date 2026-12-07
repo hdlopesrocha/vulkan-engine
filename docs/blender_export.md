@@ -151,16 +151,20 @@ Reproduced equations:
   base colour (Blender's HSV is 0..1; the engine's hue is degrees).
 
 Texture colour spaces: albedo tiles are `sRGB`, normal/roughness/AO tiles are
-`Non-Color`. The generated mixer layers (the twelve layers immediately after
+`Non-Color`. The generated mixer layers (the thirty-three layers immediately after
 the source triples) have no source files;
 the exporter bakes them on the CPU with the same two source layers and the same
 equations as `TextureMixer.comp` (Perlin-scale/octave/contrast/brightness),
 so they are included as ordinary tiles.
 
-LandBrush classifies flat terrain into a five-material grass biome palette
-(`Grass_001`, `Ground_Grass_001`, `Dead_leaves_001`, `Ground_Dirt_007`,
-`Ground_Dirt_008`) and steep terrain into a four-material rock palette
-(`Rough_rock_021`, `Rough_rock_006`, `Rough_rock_018`, `Rough_rock_001`).
+LandBrush classifies flat terrain into a 23-material ground palette
+(`Grass_001/003/004/005`, `Ground_Grass_001`, `Ground_Forest_002/003`,
+`Forest_Floor_004`, `Dead_leaves_001`, `Ground_Dirt_007/008`, `Dirt_006`,
+`Mud_001`, `Ground_Wet_002/003`, `Mud_Rocks_001`,
+`Ground_Wet_Pebbles_001`, `Pebbles_005/006`, `Stone_Path_001/002/003`,
+`Canyon_Rock_001`) and steep terrain into a seven-material rock palette
+(`Rough_rock_021/006/018/001`, `Rock_Moss_001`, `Ground_Wet_Rocks_001`,
+`Canyon_Rock_001`).
 Both use a Perlin field with a flattened band distribution; the seam between
 adjacent palette entries is a generated mix layer, and the rock sources and
 seams share the default rock's tessellation settings.
@@ -182,10 +186,11 @@ procedural blade colours into vertex colours.
 - The instances match the CPU placement path. The default GPU placement
   path produces the same records up to float rounding.
 - Blade-bearing materials come from `sceneGrassBrushMask()`: the LandBrush
-  grass-band biomes (`Grass_001`, `Ground_Grass_001`, `Dead_leaves_001`,
-  `Ground_Dirt_007`, `Ground_Dirt_008`) plus the four generated biome-seam
-  mixers between them. The sand/snow/rock transition mixers stay bare; the
-  exporter applies the same mask to the mesh brush indices it receives.
+  grass-bearing biomes (`Grass_001/003/004/005`, `Ground_Grass_001`,
+  `Ground_Forest_002/003`, `Forest_Floor_004`, `Dead_leaves_001`,
+  `Ground_Dirt_007/008`) plus the generated biome-seam mixers between them. The sand/rock transition mixers stay bare (the
+  grass/snow and rock/snow mixers are no longer selected by the classifier);
+  the exporter applies the same mask to the mesh brush indices it receives.
 - Wind, impostor hand-off and distance thinning are runtime effects and are not
   exported; blades are static.
 

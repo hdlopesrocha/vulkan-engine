@@ -1,9 +1,9 @@
 # Madeira satellite scene
 
 `Madeira` is the engine's Atlantic archipelago scene: the island of Madeira, the
-Desertas and Porto Santo, built from three Copernicus GLO-30 DSM tiles and
-surrounded by the Atlantic water volume. There are no roads or landmark layers:
-the terrain and the ocean are the scene.
+Desertas and Porto Santo, built from three Copernicus GLO-30 DSM tiles, the
+Atlantic water volume and a scene-local biome forest placed inside the mapped
+OpenStreetMap woodland, dense where the OSM cover is dense.
 
 Start it from **File → Generate Scene → Madeira**, or headlessly:
 
@@ -22,7 +22,7 @@ python3 scripts/agent_client.py cmd '{"cmd":"scene.generate","type":"madeira"}'
 ## Data pipeline
 
 ```text
-heightmaps/madeira/N32W018.tif, N32W017.tif, N33W017.tif
+osm/heightmaps/madeira/N32W018.tif, N32W017.tif, N33W017.tif
    Copernicus DEM GLO-30, 30 m DSM, WGS 84, 1 x 1 degree COGs
         │  runtime libgdal: GDALOpen each tile one by one,
         │  GDALBuildVRT mosaic, GDALWarp to UTM zone 28N at 200 m
@@ -33,18 +33,23 @@ in-memory 560 x 440 Float32 grid (112 x 88 km)
 math/RasterHeightFunction → sdf/primitives/SatelliteDistance
         │  intersect with the 112 x 88 km map box
         ▼
-octree SDF terrain (LandBrush, TriplanarMappingPainter)
+octree SDF terrain (MadeiraBrush -> OSM woodland, LandBrush fallback)
         │  map-box slab from the seabed to y = 0
         ▼
 octree water layer (Atlantic, y = 0 surface)
+
+OpenStreetMap Overpass (landuse=forest / natural=wood)
+        │  scripts/fetch_osm_forest.py --site madeira (bbox + UTM 28N crop + multipolygons)
+        ▼
+osm/forest/madeira_forest.geojson (ODbL, staged to bin/osm/forest/)
 ```
 
-The published table is about 2.19M nodes across the terrain, water and nine
-scene-local forest roots, with no pruning. The scene is deliberately not a
+A scene-forest build publishes about 3.26M nodes across the terrain, water and
+nine scene-local forest roots, with no pruning (77.7% of the 4.19M table cap). The scene is deliberately not a
 prebuilt wide GeoTIFF: `MadeiraLoader` passes
 the three source tiles to `RasterHeightFunction`, which opens them one by one,
 mosaics them in a VRT and performs the UTM 28N warp in memory. The files live in
-[`heightmaps/madeira/`](../heightmaps/madeira/README.md); the reproducible
+[`osm/heightmaps/madeira/`](../osm/heightmaps/madeira/README.md); the reproducible
 download is `scripts/fetch_madeira_dem.sh`.
 
 ## Georeference
@@ -74,27 +79,46 @@ bare-earth DTM is small; Madeira is predominantly natural terrain.
 
 ## Forest
 
+The same mask paints the terrain: `MadeiraBrush` assigns
+`Forest_Floor_004` to every node whose centre falls inside mapped woodland and
+returns the `LAND_BRUSH_INDEX` sentinel everywhere else, so the per-vertex
+LandBrush classifier still paints the island's height/slope biomes outside the
+woods. Without the extract (or with an empty one) the brush paints no override
+and the scene renders exactly as with LandBrush.
+
 `MyApp` creates the nine scene-local biome layers (ids 3..11) before the
 content build because `SceneType::sceneForest` is true for Madeira. After the
-terrain, `MadeiraLoader` calls `sceneforest::build` with the same
-`SatelliteDistance` used for the terrain, so the groves follow the real 200 m
-GLO-30 DSM instead of the shared Main layout. The builder places 36 trees per
-family (108 total) and creates the per-scene impostor/leaf-card instances from
-the app-owned `BiomeTreeCache`, which holds the nine baked `TreeHandler`s and
-shared `LayerImpostorAtlas` data. The first forest pays the one-time ~10–12 s
-model/atlas build; a Madeira forest after Main/Lisbon drops from 26.3 s to
-17.5 s on the measured host. The near SDF and far billboards hand off at
-`Settings::impostorDistance`. The placement respects the `LandBrush` material
-bands, so the groves stay on the lower, grass/shrub slopes and avoid the steep
-rock and snow above the tree line. `VULKAN_TREES_PER_FAMILY` changes the
-budget and `VULKAN_NO_TREES=1` skips the forest.
+terrain, `MadeiraLoader` loads `osm/forest/madeira_forest.geojson` through
+`OsmForestAreas`: the 749 mapped `landuse=forest` / `natural=wood` areas
+(~160 km²) are projected to UTM 28N and rasterized into a 100 m `ForestMask`.
+That mask is handed to `sceneforest::build` as `BuildSettings::forestMask`, so
+
+- only coarse cells and final trunks inside mapped woodland are accepted,
+- the grass-material gate is replaced by a land/slope gate, because the
+  laurisilva sits on steep slopes the material gate classifies as rock,
+- the local woodland density (a summed-area query over a 600 m window) adds
+  +0.8/-0.8 to the grove potential, so solid cover passes and thin strips do not,
+- each grove is anchored on the densest cell of its OSM component (a component
+  can span kilometres), keeps its trees in a 220 m core and picks them with a
+  density tournament, so dense forest stays dense instead of smearing over
+  clearings and rims,
+- the tree budget is distributed by grove weight (component size x potential x
+  cover) instead of an equal quota: the top laurisilva groves receive 45-48
+  trees while thin strips keep 1-7, and
+- the total budget rises to 240 trees per family (720 instances, logged as
+  `[MadeiraForest] 720 instances across 3 families x 3 generations`) unless
+  `VULKAN_TREES_PER_FAMILY` overrides it.
+
+The groves therefore follow the real north-slope laurisilva and the island's
+plantations rather than a noise field, while the DEM supplies the terrain and
+the billboards/cards follow the same near/far hand-off as the other scenes. The
+thirty-six-per-family default (108 instances) remains the shared default used by
+Main. `VULKAN_NO_TREES=1` skips the forest entirely.
 
 The nine forest roots are the trailing raymarch roots, so the per-frame
-visibility pass trims the shader root count from 11 to 2 at the default
-camera and removes the matching leaf-card tail. The billboards stay active
-until the hand-off hysteresis restores the real trees and cards together. The
-measured default frame is **0.729 s** at 1280x720, below the 0.75 s acceptance
-target.
+visibility pass trims the shader root count at the default camera. The scene
+publishes 11 roots / 3.26M nodes with no pruning; the forest alone places and
+stamps in ~60 s with a warm `BiomeTreeCache`.
 
 ## Camera
 
@@ -106,17 +130,21 @@ archipelago is visible and the ocean reaches the horizon.
 
 | File | Role |
 |---|---|
-| `scenes/MadeiraLoader.hpp` | Terrain/water stamping, scene-forest build, tile discovery, impostor/foliage bindings and camera pose. |
+| `scenes/MadeiraLoader.hpp` | Terrain/water stamping, OSM woodland mask, scene-forest build, tile discovery, impostor/foliage bindings and camera pose. |
 | `scenes/BiomeForestBuilder.hpp/.cpp` | Shared scene-local forest placement, tree generation, impostor bake, SDF stamp and leaf-card build. |
 | `scenes/MadeiraGeoreference.hpp` | UTM 28N centre, crop, grid, elevation range and `utmToWorld`. |
 | `scenes/SceneTypeRegistry.cpp` | Registers the `madeira` scene type. |
-| `heightmaps/madeira/N32W018.tif` | Copernicus GLO-30 tile, western Madeira. |
-| `heightmaps/madeira/N32W017.tif` | Copernicus GLO-30 tile, central/eastern Madeira and Desertas. |
-| `heightmaps/madeira/N33W017.tif` | Copernicus GLO-30 tile, Porto Santo. |
-| `heightmaps/madeira/README.md` | Provenance, checksums and regeneration. |
+| `models/infrastructure/OsmForestAreas.hpp/.cpp` | Woodland polygon reader and `ForestMask` rasterizer. |
+| `osm/forest/madeira_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |
+| `osm/heightmaps/madeira/N32W018.tif` | Copernicus GLO-30 tile, western Madeira. |
+| `osm/heightmaps/madeira/N32W017.tif` | Copernicus GLO-30 tile, central/eastern Madeira and Desertas. |
+| `osm/heightmaps/madeira/N33W017.tif` | Copernicus GLO-30 tile, Porto Santo. |
+| `osm/heightmaps/madeira/README.md` | Provenance, checksums and regeneration. |
 | `scripts/fetch_madeira_dem.sh` | Reproducible tile download and checksum check. |
+| `scripts/fetch_osm_forest.py --site madeira` | Reproducible Overpass download, crop and multipolygon assembly for the woodland extract. |
 
-See also [heightmaps/README.md](../heightmaps/README.md),
+See also [osm/heightmaps/README.md](../osm/heightmaps/README.md),
+[osm/forest/README.md](../osm/forest/README.md),
 [math/README.md](../math/README.md),
 [sdf/primitives/README.md](../sdf/primitives/README.md) and
 [scenes/README.md](../scenes/README.md).
