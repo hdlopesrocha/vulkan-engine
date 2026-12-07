@@ -67,6 +67,12 @@ The app still needs a working display server (GLFW creates a hidden window and
 a real swapchain). The CPU-only `bin/server` is the option for machines without
 a GPU/display.
 
+Only one application instance runs at a time. A second `bin/app` (including
+`make serve`, `make run-debug` or `bin/server --vulkan`, which hands over to
+it) logs the running instance's PID and waits for it to exit before starting.
+A leftover editor window therefore blocks a new agent server instead of
+competing for the GPU; close the running instance to let the waiter continue.
+
 ## Capture a frame
 
 ```bash
