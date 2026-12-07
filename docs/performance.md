@@ -1,14 +1,14 @@
 # Performance audit iteration 3: verified fixes and template
 
-Companion to [`performance.tex`](performance.tex). That file is the iteration-3
-audit; this file is the reusable template for the next iteration and the
-execution record for the five issues it found. The current RenderDoc +
-callgrind iteration lives in
+This file is the iteration-3 audit archive, the reusable report template and
+the execution record for the five issues that iteration found. The current
+consolidated CPU/GPU report is [`performance.tex`](performance.tex); the
+RenderDoc + callgrind iteration lives in
 [`renderdoc/performance_iteration4.tex`](renderdoc/performance_iteration4.tex)
 with its actionable plan in
 [`renderdoc/iteration4_plan.md`](renderdoc/iteration4_plan.md).
 
-**Current audit:** 20 pages, five issues found and fixed. The post-fix clean
+**Iteration-3 audit:** 20 pages, five issues found and fixed. The post-fix clean
 run is a `-O0 -g -DDEBUG` Main scene after the iteration-1 remediation
 (`34e9b249`), the leaf-card foliage (`76be6d77`, `d85b3c53`) and the five fixes:
 **18.73 s** `LocalScene::loadScene`, **10.60 s** forest (**5.35 s** impostor
@@ -78,11 +78,11 @@ ready frames instead of 867 frames including the load.
 | Tree regression | `scripts/test_trees.sh` passes (9 layers, 108 instances, repeats, families, cork toggle) |
 | Validation | normal debug validation clean; GPU-assisted aborts in `vkCreateDevice` on this host |
 
-## Template for `performance.tex`
+## Template for a performance report
 
 ### File skeleton
 
-Copy this block into the next `performance.tex` and replace the angle-bracket
+Copy this block into a new report source and replace the angle-bracket
 placeholders. Keep the section order: it moves from the claim, through the
 measurements, to the fixes, and ends with the reproducible commands.
 

@@ -1,89 +1,123 @@
 \documentclass[11pt,a4paper]{article}
-\usepackage[margin=1in]{geometry}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
 \usepackage{booktabs}
 \usepackage{longtable}
-\usepackage{graphicx}
-\usepackage{hyperref}
-\usepackage{listings}
-\usepackage{xcolor}
-\usepackage{enumitem}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{float}
 \usepackage{caption}
-\usepackage{amsmath}
-\usepackage{amssymb}
+\usepackage{subcaption}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
 \usepackage{tcolorbox}
 \tcbuselibrary{breakable}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
 
-\hypersetup{
-    colorlinks=true,
-    linkcolor=blue,
-    filecolor=magenta,
-    urlcolor=cyan,
-}
+% Evidence labels:
+%   [M] measured engine timestamp / phase timer
+%   [C] decoded from the RenderDoc capture
+%   [D] decoded from a shipped debug view
+%   [S] static source / Git observation
+%   [E] estimate with arithmetic shown
+\definecolor{evM}{RGB}{0,110,180}
+\definecolor{evC}{RGB}{160,70,160}
+\definecolor{evD}{RGB}{190,110,0}
+\definecolor{evS}{RGB}{70,130,70}
+\definecolor{evE}{RGB}{150,80,60}
+\newcommand{\evM}{\textcolor{evM}{[M]}}
+\newcommand{\evC}{\textcolor{evC}{[C]}}
+\newcommand{\evD}{\textcolor{evD}{[D]}}
+\newcommand{\evS}{\textcolor{evS}{[S]}}
+\newcommand{\evE}{\textcolor{evE}{[E]}}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\fpath}[1]{\path{#1}}
+\newcommand{\ms}{\,ms}
+\newcommand{\s}{\,s}
+\newcommand{\fps}{\,fps}
+\newcommand{\gbps}{\,GB/s}
+\newcommand{\mib}{\,MiB}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
 
 \tcbset{
     promptbox/.style={
-        colback=blue!5!white,
-        colframe=blue!75!black,
+        colback=blue!4!white,
+        colframe=blue!60!black,
         title={#1},
-        fonttitle=\bfseries,
+        fonttitle=\bfseries\small,
+        before skip=7pt,
+        after skip=7pt,
+        breakable,
+        left=4pt,
+        right=4pt,
+        top=3pt,
+        bottom=3pt,
+    },
+    gainbox/.style={
+        colback=green!3!white,
+        colframe=green!45!black,
+        title={#1},
+        fonttitle=\bfseries\small,
         before skip=6pt,
         after skip=6pt,
         breakable,
+        left=4pt,
+        right=4pt,
+        top=2pt,
+        bottom=2pt,
     }
 }
 
-% Long unbreakable \texttt{} paths are the main source of overfull boxes in
-% this report; a generous emergencystretch plus sloppy paragraph breaking lets
-% TeX loosen those lines instead of running into the margin.
 \setlength{\emergencystretch}{3em}
 \sloppy
 
-\title{Performance Audit: Vulkan Engine \\
-\large Iteration 2 --- Remediation, Foliage and Fix Verification}
-\author{}
-\date{\today}
+\title{\textbf{Performance Audit: Vulkan Engine}\\[2mm]
+\large CPU and GPU Budgets, Classification and Remediation}
+\author{OpenCode performance analysis}
+\date{7 December 2026}
 
 \begin{document}
 
 \maketitle
 
 \begin{abstract}
-The first iteration measured the octree population and the render-loop stalls
-of the Main scene: a \textbf{55.35\,s} load, a \textbf{45.66\,s} serial forest,
-a \textbf{3{,}561.86\,ms} first frame and a \textbf{777{,}530}-node table at
-98.87\% of its cap. This iteration re-measures the same scene after the
-remediation commit (\texttt{34e9b249}) and after foliage became instanced leaf
-cards (\texttt{76be6d77}, \texttt{d85b3c53}). The load is now
-\textbf{22.77\,s}; the forest is \textbf{14.42\,s}, split into a
-\textbf{9.23\,s} 36-view impostor bake and a \textbf{5.20\,s} stamp whose
-parallel time equals the slowest serial unit (5.20 vs 5.32\,s in iteration 1).
-The table is \textbf{683{,}522} nodes (86.9\% of the cap, \textbf{13.1\%}
-headroom), built in \textbf{706.8\,ms} on a worker with
-\textbf{2{,}052.7\,ms} of vegetation sampling; the publish is
-\textbf{74.1\,ms}. Steady GPU is \textbf{48.34\,ms} per frame at the benchmark
-camera (traversal 41.77, shading 5.74) against the mislabelled
-\textbf{189.8\,ms} interval of iteration 1. The content-ready sequence is
-\textbf{365.50\,ms}, \textbf{232.69\,ms}, \textbf{114.61\,ms}: the first frame
-rebuilds \textbf{161{,}664} leaf cards on the render thread
-(\textbf{316.43\,ms}) even though the forest workers already built them. At a
-cork forest camera the frame is \textbf{227.28\,ms}, versus
-\textbf{185.98\,ms} with cards disabled and \textbf{119.61\,ms} with no trees.
-Nine of the twelve iteration-1 issues are closed or effectively closed; C2, H3 and M3 remain partial.
-The re-audit finds \textbf{five new issues} (1 critical, 3 high, 1 low) and one
-benchmark-attribution bug that is fixed in this change. Scope score
-\textbf{6.2/10}; folded into the combined estimate at 15\% weight,
-\textbf{5.9/10}.
-
-All five new issues were then fixed and re-measured. The load is
-\textbf{18.73\,s}, the forest \textbf{10.60\,s} (bake 5.35, stamp 5.26), the
-content-ready card frame \textbf{100.14\,ms} (card build 7.84\,ms), the table
-publish frame \textbf{203.91\,ms}, and the steady GPU \textbf{46.83\,ms}. A
-second-stroke table edit is visible after \textbf{0.94--1.21\,s}; the cork
-frame is \textbf{207.84\,ms} with cards and 172.27\,ms without; the impostor
-bake tier is \textbf{5.35\,s} against 10.57\,s full quality; and the
-Synchronization2 timestamps no longer move with the card draw. Scope score
-\textbf{7.9/10}; combined \textbf{6.1/10}. Section~\ref{sec:fixverify} is the
-measured verification.
+This report replaces the earlier iteration--2 audit with a complete CPU/GPU
+budget for the current engine. Eight steady-state cases were measured at
+1280$\times$720 on a Ryzen~9 6900HX / Radeon~680M (RADV, Mesa 25.2.8), plus a
+RenderDoc capture pair, a callgrind instruction profile and one-variable A/Bs.
+Main runs at \textbf{45.25\ms} GPU (\textbf{40.02\ms} raymarch trace,
+4.58\ms{} solid shading), Test at \textbf{65.49\ms} with only 898 table nodes,
+Lisbon at \textbf{246.29\ms} (trace 122.59, solid 123.18) and Madeira at
+\textbf{195.41\ms} (trace 66.25, solid 128.58); the Main cork view is
+\textbf{168.17\ms}. The trace alone accounts for 88.4\% of Main, 92.7\% of
+Test, 49.8\% of Lisbon and 33.9\% of Madeira; with the solid pass, the two
+fullscreen passes are 98.1--99.8\% of every case. The solid pass is water-bound
+on Lisbon and Madeira (50.0\% and 65.8\% of the frame). The CPU frame path is
+7.45\ms{} on Main, 4.60\ms{} on Test, 6.53\ms{} on Lisbon and 6.09\ms{} on Madeira, so
+the GPU is the steady-state limiter by 6--38$\times$. Load is the other half
+of the problem: 15.35\s, 64.59\s{} and 40.87\s, with the forest adding 8.30\s,
+22.66\s{} and 23.48\s{} for 0.46\ms, 0.22\ms{} and 7.24\ms{} of default-view cost.
+The debug allocation backtrace alone is 53.4\% of the frame-path instructions;
+gating it removes 53.5\% of them. The report classifies thirteen tasks into
+five work classes (GPU steady, load/content, CPU frame, scalability,
+measurement), gives a copy-paste prompt for each, and states the measured
+ceiling and expected gain. The conservative remediation range is
+\textbf{1.2--1.5$\times$} on the GPU frame, \textbf{1.0--1.4$\times$} on load
+(Main is nearly flat) and \textbf{1.4--1.9$\times$} on the CPU frame path; the final classification
+is \textbf{4.7/10} for the audited scope (class D), with the largest gains in
+the trace, water shading and forest build order.
 \end{abstract}
 
 \tableofcontents
@@ -93,1185 +127,2416 @@ measured verification.
 \section{Executive Summary}
 % =====================================================================
 
-\subsection{Scope and Method}
+\subsection{Scope and method}
 
-This is the second pass over the same scope as iteration 1: the octree as a
-runtime cost, split into \emph{population} (the procedural Main scene from
-\texttt{LocalScene::loadScene} through forest stamping to the flattened
-raymarch table and its first publish) and \emph{stalls} (every place the render
-thread waits while that table is built, uploaded, re-read or replaced). The
-scope now also includes the foliage path that replaced SDF leaf volumes with
-instanced leaf cards, because that change moved work between the load, the
-render thread and the GPU.
+This audit covers two things and their interaction:
 
-Method: one code read with file:line evidence, one debug build, and a set of
-captured runs on the same host. The primary run is the Main scene with the
-default camera, 256 ready frames and a clean exit. Three fixed-camera runs at
-the cork grove isolate the tree and card cost, and a bake-worker sweep measures
-the impostor phase. Commands are in Appendix~\ref{sec:commands}.
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Steady-state CPU and GPU}: the per-frame update, command
+        recording, every GPU pass, and the per-pass cost on Main, Main cork,
+        Main without trees, Test, Lisbon with and without trees, and Madeira
+        with and without trees.
+  \item \textbf{Load and first-interactive latency}: terrain and landmark
+        stamping, the biome forest (placement, generation, impostor bake,
+        stamp, publish), the raymarch table build, and the node upload.
+\end{enumerate}
 
-All numbers are from an \texttt{-O0 -g -DDEBUG} build, so absolute times
-overstate a release build; counts and shares are the portable result. The host
-is a 16-thread AMD Ryzen 9 6900HX with an integrated AMD Radeon Graphics
-(RADV REMBRANDT, Vulkan 1.4.318, 9.6\,GB device-local budget). Wall times move
-with host load; repeated runs vary by 3--8\%, so the report keeps the clean run
-and labels the variance where it matters.
+Out of scope: release-build absolute times, 1920$\times$1080 and 4K, visible
+editor UI, multi-tab compositing, network/remote scenes, and GPU-assisted
+validation (the reference host aborts in \code{vkCreateDevice}). The numbers
+are from one \code{-O0 -g -DDEBUG} build, so absolute times overstate a release
+build; \textbf{counts, shares and ratios are the portable result}. Every
+headline number appears again in a measured table.
 
-The reusable report template, evidence rules and the issue-by-issue plan live
-in \texttt{performance.md} next to this source.
+Method: one code read with file:line evidence, one clean debug build, the
+eight-case \code{[Bench]} matrix, one-variable A/Bs (\code{VULKAN\_NO\_VALIDATION},
+\code{VULKAN\_NO\_SHADOWS}, \code{VULKAN\_NO\_REFLECTIONS}), a RenderDoc capture
+pair (Main frame 6283, Test frame 3558), a bounded callgrind profile of the
+Test frame path, and a CPU replay of the leaf-card dump for overdraw. The
+reusable issue/prompt record lives in
+\fpath{docs/renderdoc/iteration4_plan.md}; the raw tables are in
+\fpath{docs/renderdoc/data/iteration4/}.
 
-\subsection{Headline Numbers}
-
-\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
-\item \texttt{LocalScene::loadScene}: \textbf{22.77\,s}, down from 55.35\,s
-      (2.43$\times$). Forest \textbf{14.42\,s}: bake \textbf{9.23\,s},
-      stamp \textbf{5.20\,s}, 108 instances in 9 layers.
-\item Stamp phase: \textbf{5.20\,s} against a \textbf{5.20\,s} slowest unit;
-      the serial sum of the nine units is 34.84\,s, a 6.7$\times$ speedup with
-      74.5\% efficiency.
-\item Raymarch table: \textbf{683{,}522} nodes, 11 roots, 0 pruned,
-      \textbf{86.9\%} of the 786{,}432-node cap; \textbf{102{,}910} nodes
-      (13.1\%) of headroom.
-\item Per-revision work: build \textbf{706.8\,ms} and vegetation
-      \textbf{2{,}052.7\,ms} on a worker; publish \textbf{74.1\,ms};
-      \textbf{65.62\,MB} node upload in \textbf{43.2\,ms} to device-local
-      memory.
-\item Content-ready frames: \textbf{365.50\,ms} (card rebuild
-      \textbf{316.43\,ms}), \textbf{232.69\,ms} (table publish), then
-      \textbf{114.61\,ms}.
-\item Steady state: \textbf{48.34\,ms} GPU per frame (20\,fps) at the
-      benchmark camera; traversal \textbf{41.77\,ms}, shading
-      \textbf{5.74\,ms}. The no-tree scene is \textbf{47.99\,ms}, so the whole
-      forest costs \textbf{0.35\,ms} at that camera.
-\item Foliage: \textbf{161{,}664} cards ($10{,}104$ clusters $\times$ 16) in
-      one instanced draw, \textbf{12.93\,MB} of instances, six atlas layers,
-      nine \textbf{12\,MiB} impostor atlases (\textbf{108\,MiB}).
-\item Cork forest camera: \textbf{227.28\,ms} with cards,
-      \textbf{185.98\,ms} with cards disabled, \textbf{119.61\,ms} with no
-      trees. Cards add \textbf{41.30\,ms}; the tree layers add
-      \textbf{66.37\,ms}.
-\item Impostor bake scaling: \textbf{19.69\,s} at one view worker,
-      \textbf{11.30\,s} at two, \textbf{9.14\,s} at four (default),
-      \textbf{8.34\,s} at eight. The phase is CPU-bound, not oversubscribed.
-\item The benchmark average was counting load frames: \textbf{867} frames and
-      \textbf{2.905\,ms} GPU versus \textbf{257} ready frames and
-      \textbf{48.344\,ms} after the fix.
-\end{itemize}
-
-\subsection{Iteration 1 Scorecard}
-
-\begin{table}[h]
-\centering
-\small
-\begin{tabular}{@{}llp{8.2cm}@{}}
-\toprule
-\textbf{ID} & \textbf{Status} & \textbf{Measured outcome in this iteration} \\
-\midrule
-C1 & \textbf{Closed} & Forest 45.66 $\rightarrow$ 14.42\,s; stamp 5.20\,s equals the slowest unit; load 55.35 $\rightarrow$ 22.77\,s. The new 9.23\,s bake is added content, not serialisation. \\
-C2 & \textbf{Closed post-fix} & Build 706.8\,ms and sampling 2{,}052.7\,ms were moved off the render thread; the remaining 365.50\,ms card frame and 2.76\,s edit were fixed by N1/N2 (Section~\ref{sec:fixverify}). \\
-H1 & \textbf{Closed} & Table 683{,}522 / 786{,}432 (86.9\%); 102{,}910 nodes of headroom; per-layer budget path retained. \\
-H2 & \textbf{Closed} & Node/root tables are device-local; 65.62\,MB staged upload in 43.2\,ms; no host-visible node table. \\
-H3 & \textbf{Closed post-fix} & Traversal/shading split and honest labels; N5 moved both marks to Synchronization2 \texttt{ALL\_COMMANDS} and retired the dead depth/water slots (Section~\ref{sec:fixverify}). \\
-H4 & \textbf{Mostly closed} & Remaining device idles are the texture-array/vegetation-scale and pane-teardown exceptions; no new idle on the converted paths. \\
-M1 & \textbf{Closed} & Forest bake/stamp, card build/drain/upload, table build/sample/publish/upload all log measured values. \\
-M2 & \textbf{Closed} & Two-table ping-pong retains capacity; no growth copies in the observed revisions. \\
-M3 & \textbf{Partial} & One CPU table copy per revision shared by panes; each pane still owns its GPU revision. \\
-M4 & \textbf{Closed} & Queue map logged once; no queues added; async submits collapse remains CPU-only work. \\
-L1 & \textbf{Closed} & The initial unconditional \texttt{UploadManager::flush()} is gone. \\
-L2 & \textbf{Closed} & Boot timeouts log \texttt{[frame] acquire-timeout}, not a fake render stall. \\
-\bottomrule
-\end{tabular}
-\caption{Iteration-1 register. C2 and H3 were completed by the iteration-2
-fixes; M3 (per-pane GPU revisions) remains the only documented residual.}
-\end{table}
-
-\subsection{Issue Register (This Iteration)}
-
-\begin{table}[h]
-\centering
-\small
-\begin{tabular}{@{}llp{7.2cm}@{}}
-\toprule
-\textbf{ID} & \textbf{Severity} & \textbf{Item and measured cost} \\
-\midrule
-N1 & High & Content-ready frame rebuilds 161{,}664 cards on the render thread: 316.43\,ms build + 11.60\,ms upload, after the forest workers already built the same vectors. \\
-N2 & Critical & A table revision's visible latency is 2.76\,s (706.8\,ms build + 2{,}052.7\,ms samples); only the publish is 74.1\,ms. The edit is not on screen for 2.8\,s. \\
-N3 & High & Forest-view frame 227.28\,ms vs 119.61\,ms terrain-only; cards add 41.30\,ms and tree branches add 66.37\,ms. The default benchmark camera hides this (0.35\,ms). \\
-N4 & High & Impostor bake phase is 9.23\,s of the 14.42\,s forest (64\%); it scales only 2.4$\times$ from one to eight view workers and is the largest remaining load item. \\
-N5 & Low & \texttt{octreeT} still absorbs the previous frame's queue tail (\texttt{TOP\_OF\_PIPE}), and the depth/water intervals are never written. \\
-\bottomrule
-\end{tabular}
-\caption{This iteration's register: 1 critical, 3 high, 1 low. The benchmark
-attribution fix is not an open issue; it is listed in
-Section~\ref{sec:remediation}. All five issues were subsequently fixed;
-Section~\ref{sec:fixverify} is the measured verification.}
-\end{table}
-
-\subsection{Recommended Order}
-
-The fixes landed in the order N1 $\rightarrow$ N4 $\rightarrow$ N2
-$\rightarrow$ N3 $\rightarrow$ N5. N1 was the provably dead duplicate: the
-data already existed, so the 316\,ms render-thread rebuild was the cheapest
-large win. N4 was the largest remaining load cost and needed a content
-decision (fewer views/mips or a GPU bake), not more threads. N2 was the
-critical interactive item and the largest refactor. N3 improves the forest
-view but is frame-rate headroom, not a correctness issue. N5 is measurement
-hygiene and landed with the integration. Section~\ref{sec:fixverify} reports
-the measured result of each.
-
-% =====================================================================
-\section{The Gate}
-\label{sec:gate}
-% =====================================================================
-
-The gates are the same two as iteration 1, extended for the foliage path.
-
-\paragraph{Population gate.} Same pure SDF evaluation, same point, same float
-arithmetic, executed fewer times or on another thread. Provably dead work may
-be removed: a copy never read, an upload already in the destination, a frame
-recorded while nothing can consume it. Identical bytes through a cheaper path
-are allowed. The A/B is a canonical table hash (FNV-1a over
-\texttt{OctreeRaymarchNode} bytes plus the root list and table version) for the
-fixed scene, the same triangle set after canonical sort where meshing is
-involved, and, for the foliage path, the same card count, order, seed and
-per-layer atlas hash. No change to \texttt{minSize}, tree parameters, instance
-counts, cluster count or scene content is admitted.
-
-\paragraph{Runtime gate.} A stall fix must be frame-identical: the table hash
-above must match, and a fixed-camera capture must be pixel-identical after the
-same input sequence. A scheduling change may move a given table revision by
-one frame at the edit point, never more. The benchmark report is only valid
-after content is ready and the first raymarch revision is published; that is
-now enforced in code. Every fix is validated with
-\texttt{VULKAN\_GPU\_ASSISTED=1} plus synchronization validation, because the
-deferred publish and the card upload move host writes across a fence.
-
-The deterministic tree regression (\texttt{scripts/test\_trees.sh}) passes
-after the instrumentation changes: 108 instances across nine layers, repeated
-runs converge (mean difference 0.45), the three families differ, and the cork
-toggle removes its grove. This is the content gate for N1/N3/N4.
-
-% =====================================================================
-\section{Measured Budgets}
-% =====================================================================
-
-The table in this section is the \emph{pre-fix} baseline that motivated the
-five issues; the measured post-fix state is in Section~\ref{sec:fixverify}.
-
-{\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{longtable}{@{}p{5.5cm}rp{5.7cm}@{}}
-\caption{Iteration-2 pre-fix clean run. The primary source is
-\texttt{logs/perf/main\_trees\_v2\_256.log}; the fixed-camera runs are named
-next to each row. The benchmark average is the corrected
-\texttt{VULKAN\_BENCH\_REPORT} after the fix in Section~\ref{sec:remediation}.
-The post-fix budgets are in Section~\ref{sec:fixverify}.}\\
-\toprule
-\textbf{Measurement} & \textbf{Value} & \textbf{Evidence} \\
-\midrule
-\endfirsthead
-\caption[]{Iteration-2 clean run (continued).}\\
-\toprule
-\textbf{Measurement} & \textbf{Value} & \textbf{Evidence} \\
-\midrule
-\endhead
-\bottomrule
-\endlastfoot
-\texttt{LocalScene::loadScene} & 22.77\,s & \texttt{main\_trees\_v2\_256.log:319} \\
-Forest total & 14.42\,s & same log:285 \\
-Impostor bake phase & 9.23\,s & same line, \texttt{bake} \\
-Stamp phase & 5.20\,s & same line, \texttt{stamp} \\
-Slowest serial unit & 5.20\,s (Pine Old) & per-unit lines \\
-Serial sum of nine units & 34.84\,s & $\Sigma$ per-unit lines \\
-Stamp speedup / efficiency & 6.7$\times$ / 74.5\% & 34.84 / 5.20 \\
-Tree instances / layers & 108 / 9 & same log, \texttt{trees: 108} \\
-Raymarch table & 683{,}522 nodes / 11 roots & same log:373 \\
-Table pruned at that size & 0 & same line \\
-Table max depth & 13 & same line \\
-Table cap / occupancy & 786{,}432 / 86.9\% & \texttt{OctreeRaymarchRenderer.hpp:78} \\
-Table headroom & 102{,}910 nodes (13.1\%) & 786{,}432 $-$ 683{,}522 \\
-Node record / payload & 96\,B / 32\,B & \texttt{OctreeRaymarchNode.hpp}, \texttt{Payload.hpp} \\
-Node bytes / payload bytes & 65.62\,MB / 21.87\,MB & 683{,}522 $\times$ 96 / 32 \\
-Derive dispatches & 10{,}681 groups & $\lceil 683{,}522/64\rceil$ \\
-Table build (worker) & 706.8\,ms & same log:383, \texttt{build} \\
-Vegetation sampling (worker) & 2{,}052.7\,ms & same line, \texttt{samples} \\
-Publish & 74.1\,ms & same line, \texttt{publish} \\
-Node upload (device-local) & 43.2\,ms & same log:381 \\
-Grass samples rebuilt & 404{,}179 in 112 chunks & same log:382 \\
-Content-ready frame & 365.50\,ms & same log:344 \\
-Card build / drain / upload & 316.43 / 0.09 / 11.60\,ms & same log:331 \\
-Table-publish frame & 232.69\,ms & same log:384 \\
-Next frame & 114.61\,ms & same log:386 \\
-Steady GPU average & 48.34\,ms & same log:430, \texttt{[Bench]} \\
-Steady traversal / shading & 41.77 / 5.74\,ms & same log:390 \\
-Steady solid / vegetation & 5.83 / 0.53\,ms & same line \\
-No-tree steady GPU & 47.99\,ms & \texttt{main\_notrees\_v2\_256.log} \\
-Cork: no trees / no cards / cards & 119.61 / 185.98 / 227.28\,ms & \texttt{cork\_*.log} \\
-Cork traversal, no trees & 82.3\,ms & \texttt{cork\_notrees\_128.log:399} \\
-Cork traversal, no cards & 123.8\,ms & \texttt{cork\_nocards\_v2\_256.log:593} \\
-Cork traversal, cards & $\approx$129\,ms & \texttt{cork\_cards\_v2\_256.log} \\
-Cork shading, no trees & 31.2\,ms & \texttt{cork\_notrees\_128.log:399} \\
-Cork shading, no cards & 58.7\,ms & \texttt{cork\_nocards\_v2\_256.log:593} \\
-Cork shading, cards & $\approx$100\,ms & \texttt{cork\_cards\_v2\_256.log} \\
-Leaf cards & 161{,}664 (10{,}104 $\times$ 16) & \texttt{[foliage] tree cards} \\
-Card instance bytes & 12.93\,MB & 161{,}664 $\times$ 80\,B \\
-Impostor atlases & 9 $\times$ 12\,MiB = 108\,MiB & \texttt{LayerImpostor.hpp:54--75} \\
-Foliage atlas & 6 layers, 10 mips, $\approx$25\,MB & \texttt{FoliageRenderer}, 3 maps \\
-\end{longtable}}
-
-\subsection{Reading the Budgets}
-
-Three numbers carry this iteration. First, the load is dominated by the
-\textbf{9.23\,s bake}, not by the stamp: the stamp phase is at its critical-path
-floor of 5.20\,s, and the serial sum of the nine units is 34.84\,s. Adding
-workers cannot beat 5.20\,s; reducing bake work is the only remaining load
-lever. Second, the table path is healthy: \textbf{706.8\,ms} build,
-\textbf{2{,}052.7\,ms} samples and \textbf{74.1\,ms} publish on a worker, with
-\textbf{13.1\%} capacity headroom. Third, the new frame cost is in the leaf
-cards when the camera is inside a grove: \textbf{41.30\,ms} of solid shading at
-the cork camera, versus \textbf{0.35\,ms} for the whole forest at the default
-camera. A single benchmark camera would have missed it.
-
-% =====================================================================
-\section{Remediation Results}
-\label{sec:remediation}
-% =====================================================================
-
-\subsection{C1: The Forest Is Parallel, and the Stamp Is at Its Floor}
-
-The nine \texttt{(family, generation)} units now run on nine workers in two
-phases: generate and bake, join, stamp and build cards, join
-(\texttt{utils/MainSceneLoader.hpp:288--425}). The measured forest is
-\textbf{14.42\,s}, of which \textbf{9.23\,s} is the bake and \textbf{5.20\,s}
-the stamp. The slowest serial unit is Pine Old at \textbf{5.20\,s}; the parallel
-stamp phase is \textbf{5.20\,s}. The serial sum of the nine units is
-\textbf{34.84\,s}, so the stamp achieves a 6.7$\times$ speedup at 74.5\%
-efficiency and is exactly critical-path-bound. C1's fix is complete; its
-iteration-1 ``9--11\,s forest'' target was written before the 36-view impostor
-bake and 162k cards existed. The forest is still long, but the reason moved:
-N4, not serialisation.
-
-\subsection{C2: The Table Is Off the Render Thread, but the Edit Latency Is Not One Frame}
-
-\texttt{refreshRaymarchTable} starts \texttt{std::async} for the BFS and the
-vegetation sampling and returns immediately
-(\texttt{MyApp.cpp:5351--5453}). A later frame consumes the finished future,
-swaps the tables, uploads and publishes. The measured worker cost is
-\textbf{2.76\,s} (706.8\,ms build + 2{,}052.7\,ms samples) and the publish is
-\textbf{74.1\,ms}. The render thread no longer builds the table: that half of
-C2 is done, and the publish target ($\le$200\,ms + 1 frame) is met.
-
-The visible edit latency is not. A brush edit is only consumed when the future
-is ready (\texttt{MyApp.cpp:5359--5363}), so the new geometry appears
-\textbf{2.76\,s + 1 frame} after the stroke, not one frame after the edit. The
-old report's phrasing ``publish $\le$200\,ms + 1 frame'' measured the publish
-call, not the time until the user sees the change. N2 tracks the difference.
-
-\subsection{H1: Capacity Headroom Is Now 13.1\%}
-
-The table stores \textbf{683{,}522} nodes across 11 roots with 0 pruned
-(\texttt{main\_trees\_v2\_256.log:373}). That is \textbf{86.9\%} of the
-786{,}432 cap and \textbf{102{,}910 nodes (9.88\,MB)} of headroom, up from
-8{,}902 nodes (1.13\%) in iteration 1. Two changes contributed: the
-per-layer-budget retry in \texttt{LocalScene::buildRaymarchTable}
-(\texttt{utils/LocalScene.cpp:517--546}) and the removal of SDF foliage
-volumes, which cut \textbf{94{,}008} nodes from the old table. The overflow
-test from iteration 1 is not re-run here; the retry path is unchanged.
-
-\subsection{H2: The Node Table Is Device-Local}
-
-\texttt{OctreeRaymarchRenderer::upload} now creates the node and root buffers
-with \texttt{createDeviceLocalBuffer} and the payload as device-local
-(\texttt{vulkan/renderer/octree/OctreeRaymarchRenderer.cpp:492--528}). The
-measured upload is \textbf{43.2\,ms} for \textbf{65.62\,MB}. The recorded device
-is an integrated Radeon with unified memory, so the old host-visible placement
-was not necessarily a per-frame bandwidth penalty on this host; the structural
-fix is still correct and removes the discrete-GPU hazard.
-
-\subsection{H3: The Split Is Honest, the Timestamps Are Not}
-
-The profiler now reports \texttt{octreeT} and \texttt{octreeS} separately
-(\texttt{app/GpuProfiler.cpp:136--151}). In the clean run the sum of the
-intervals is \textbf{48.72\,ms} against a \textbf{48.82\,ms} frame total,
-\textbf{99.8\%} attribution. That is a large improvement over the old
-\texttt{octree=189.777} against \texttt{total=95.7558}.
-
-The residual is the stage mask. \texttt{markTop}/\texttt{markBottom} still use
-\texttt{VK\_PIPELINE\_STAGE\_TOP\_OF\_PIPE} and
-\texttt{VK\_PIPELINE\_STAGE\_BOTTOM\_OF\_PIPE}
-(\texttt{app/GpuProfiler.cpp:70,75}), the exact pair the iteration-1 fix said
-to replace. \texttt{octreeT} therefore includes the previous frame's queue
-tail: disabling only the card draw moved the ``traversal'' interval from
-\textbf{123.8\,ms} to \textbf{$\approx$129\,ms} at the cork camera even though
-the traversal shader did not change. Slots 6/7 (\texttt{depth}) and 14/15
-(\texttt{water}) are still reset and read but never written, so both print 0
-in every line. N5 closed both; Section~\ref{sec:fixverify} has the measured log.
-
-\subsection{H4, M1--M4, L1--L2}
-
-H4's converted paths use frame/pending fences; the remaining device idles are
-the texture-array/vegetation-scale rebuild and pane teardown exceptions
-(\texttt{MyApp.cpp:2919}, \texttt{:5841}, \texttt{:7196}, \texttt{:7352}). They
-were not exercised in this recording. M1 is extended: the forest now logs
-\texttt{bake}/\texttt{stamp}, the card path logs
-\texttt{build}/\texttt{drain}/\texttt{upload}, and the table logs
-\texttt{build}/\texttt{samples}/\texttt{publish}. M2 keeps the two-table
-ping-pong and reserves from the published size. M3 shares one CPU table per
-revision through \texttt{raymarchTableView\_}
-(\texttt{MyApp.cpp:7382--7389}); each pane still uploads its own GPU revision.
-M4 logs the queue map and adds no queues. L1's blocking initial flush is gone;
-L2's boot timeout is labelled.
-
-\subsection{The Benchmark Average Was Measuring the Load}
-\label{sec:benchfix}
-
-\texttt{VULKAN\_BENCH\_REPORT} used to accumulate every frame after
-\texttt{sceneContentReady()} without checking \texttt{sceneContentLoading()}
-or whether the first raymarch revision existed. A 32-ready-frame run counted
-\textbf{867} frames and reported \textbf{2.905\,ms} GPU against a steady
-\textbf{48.34\,ms} frame: a 16.6$\times$ understatement. The condition now
-mirrors the exit counter (\texttt{MyApp.cpp:2967--2972}); the same workload
-reports \textbf{257} frames and \textbf{48.344\,ms}. This is the one code fix
-in this change that is not only instrumentation, and all benchmark numbers in
-this report use the corrected path.
-
-% =====================================================================
-\section{Foliage Anatomy}
-% =====================================================================
-
-\subsection{What Changed}
-
-Iteration 1 treated the tree impostor as a visibility bit and never examined
-the foliage. Since then the trees have two near/far representations and no SDF
-leaf volumes:
+\subsection{Headline numbers}
 
 \begin{itemize}[leftmargin=1.4em,itemsep=2pt]
-\item the octree carries branch capsules only; SDF foliage volumes are gone
-      (\texttt{docs/procedural\_tree.md});
-\item every tree layer bakes a \textbf{3072$\times$768}, 36-view, 12-level-mip
-      impostor atlas (\texttt{utils/LayerImpostor.hpp:54--75});
-\item the near range draws \textbf{instanced leaf cards} built from the same
-      foliage clusters, one flat vector, one instanced draw
-      (\texttt{vulkan/renderer/foliage/FoliageRenderer.cpp:589--632});
-\item the far range draws the impostor atlas;
-      \texttt{updateTreeRealLayer} hides the real SDF root inside the hand-off
-      distance.
+  \item \textbf{Main default}: 45.25\ms{} GPU, trace \textbf{40.02\ms}
+        (88.4\%), solid 4.58\ms, vegetation 0.21\ms, sky 0.10\ms, post
+        0.26\ms. CPU update 3.53\ms, record 3.91\ms.
+  \item \textbf{Test}: 65.49\ms{} GPU with \textbf{898} nodes; trace
+        \textbf{60.68\ms} (92.7\%) is slower than Main's 683{,}522-node trace.
+        CPU update 0.41\ms, record 4.18\ms.
+  \item \textbf{Lisbon}: 246.29\ms{} GPU; trace 122.59\ms, solid
+        \textbf{123.18\ms} (50.0\%). No reflections saves 56.46\ms{} of solid,
+        no shadows 38.58\ms; the whole-frame deltas are 60.73\ms{} and
+        41.31\ms.
+  \item \textbf{Madeira}: 195.41\ms{} GPU; trace 66.25\ms, solid
+        \textbf{128.58\ms} (65.8\%). No reflections saves 51.51\ms{} of solid,
+        53.31\ms{} whole-frame.
+  \item \textbf{Main cork}: 168.17\ms{} GPU; trace 107.36\ms, solid 57.70\ms.
+        Leaf cards and impostors are 0.42\ms{} and 0.35\ms{} \emph{inside} the
+        solid interval; they are not added again.
+  \item \textbf{Load}: Main 15.35\s, Lisbon 64.59\s, Madeira 40.87\s. The
+        forest adds \textbf{8.30\s}, \textbf{22.66\s} and \textbf{23.48\s}
+        against the no-tree controls (7.05\s, 41.94\s, 17.39\s).
+  \item \textbf{Raymarch table}: 683{,}522 nodes / 11 roots (Main),
+        2{,}403{,}722 / 16 (Lisbon), 2{,}195{,}168 / 11 (Madeira). Lisbon is
+        at \textbf{16/16 roots (100.0\%)} and 57.3\% of
+        \code{NODE\_CAP=4{,}194{,}304}.
+  \item \textbf{Publish}: 98.5\ms{} Main, 100.6\ms{} Lisbon, 90.5\ms{} Madeira
+        before the T8 fix; the landed full path is \textbf{9.20\ms} Main and
+        \textbf{59.29\ms} Lisbon, or 7.13 and 3.89\gbps.
+  \item \textbf{CPU profile}: 207{,}342{,}085 instructions for 64 Test frames;
+        \code{backtrace\_symbols} is 44.02\% inclusive and
+        \code{\_dl\_addr} 38.66\% self. Gating the debug backtrace (T11) cuts
+        the profile to \textbf{96{,}437{,}083} instructions (\textbf{$-53.5\%$}).
+  \item \textbf{Overdraw}: 161{,}664 cards, 62 layers max, p99 35, 10.47\%
+        coverage in the maximal cork replay. The rendered frame draws 13{,}080
+        cards (7.27\% coverage); the card interval is already 0.42\ms.
 \end{itemize}
 
-The table effect is large and positive: \textbf{777{,}530 $\rightarrow$
-683{,}522} nodes (\textbf{$-$94{,}008}, $-$9.02\,MB), headroom
-\textbf{1.13\% $\rightarrow$ 13.1\%}. The frame effect at the default camera is
-negligible; the frame effect inside a grove is not.
+\subsection{The verdict in one paragraph}
 
-\subsection{Load: Bake, Stamp, Then Rebuild the Cards Again}
+The frame is not draw-call bound: Main draws 17 times, dispatches 5 times and
+spends 98.5\% of its GPU time in two fullscreen passes. The load is not
+terrain bound: in Lisbon and Madeira the forest generates and bakes every
+family before \code{loadScene} returns, and every scene uploads a 62--231\,MB
+node table. Main overlaps the forest with the loader but still waits for the
+forest revision. The CPU is not the steady-state limiter: it is a 4--13\ms{}
+harness whose largest single item is a debug backtrace. The engine is
+therefore \textbf{two costly fullscreen passes plus one costly content build},
+not a broad architectural problem. Fix the trace first (T1), the water lobes
+second (T2), and the forest's blocking join third (T3); the remaining tasks are
+CPU hygiene, headroom, load throughput and verification.
 
-The forest now has three measured load parts:
+\subsection{Classification at a glance}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}L{0.20\textwidth}L{0.30\textwidth}L{0.38\textwidth}@{}}
+\toprule
+Class & Tasks & Measured share / role \\
+\midrule
+GPU steady (G) & T1, T2, T13 & 88.4\% Main trace, 50.0--65.8\% water scenes solid, 62-layer crown overdraw \\
+Load/content (L) & T3, T4, T5, T8 & +8.30/+22.66/+23.48\s{} forest, 0.49--4.08\s{} table, 9.2--100.6\ms{} publish \\
+CPU frame (C) & T6, T11, T12 & 4.60--13.30\ms{} update+record, 53.4\% debug backtrace, 4.6\% logging/audio \\
+Scalability (S) & T7 & 16/16 roots Lisbon, 57.3\% nodes, 0 root headroom \\
+Measurement (M) & T9, T10 & +1 bench frame, 364\s{} shader-pipeline compile \\
+\bottomrule
+\end{tabular}
+\caption{The five work classes used by the final classification
+(Section~\ref{sec:classification}). The counts are 3/4/3/1/2. \evS}
+\label{tab:class-glance}
+\end{table}
+
+\subsection{What is already fixed}
+
+This audit does not reopen the iteration-3 fixes; they are in the tree and
+their evidence is in \fpath{docs/performance.md}. On the earlier host, card
+reuse cut the content-ready card build from \textbf{316.43\ms{} to 7.84\ms}
+and the content-ready frame from \textbf{365.50\ms{} to 100.14\ms}; the
+incremental table cut edit-to-visible from \textbf{2.76\s{} to 0.94--1.21\s};
+the bake tier cut the impostor bake from \textbf{9.23\s{} to 5.35\s} and the
+load from \textbf{22.77\s{} to 18.73\s}; card LOD dropped
+\textbf{74{,}150/161{,}664} cards at the cork view
+(\textbf{227.28 $\rightarrow$ 207.84\ms}); and the Synchronization2 timestamps
+cut the ImGui interval from \textbf{0.37\ms{} to 0.00008\ms} and removed the
+card-draw tail from traversal. Absolute times are from a different host; the
+ratios and the fact that these fixes are landed are the point. The current
+tasks start from the post-fix baseline in Table~\ref{tab:cpu-budget} and
+Table~\ref{tab:gpu-budget}.
+
+\subsection{Recommended order}
+
+Land the measurement fixes before the changes they make measurable; land the
+cheap CPU removal before the large GPU rewrites; keep one workstream per phase.
+The order is \textbf{T11 $\rightarrow$ T12 $\rightarrow$ T9 $\rightarrow$ T8
+verify $\rightarrow$ T1 $\rightarrow$ T2 $\rightarrow$ T3/T4/T5 $\rightarrow$
+T7/T13/T10}. The justification and exit criteria are in
+Section~\ref{sec:roadmap}.
+
+% =====================================================================
+\section{Measurement Method and Evidence}
+% =====================================================================
+
+\subsection{Host and build}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Item & Value \\
+\midrule
+CPU & AMD Ryzen 9 6900HX, 8C/16T, 27\,GiB RAM \\
+GPU & AMD Radeon 680M (Rembrandt iGPU), RADV \\
+Driver & Mesa 25.2.8, Vulkan 1.4.318 \\
+Build & \code{make -j8 debug} (\code{-O0 -g -DDEBUG}) \\
+Resolution & 1280$\times$720, hidden UI, local scene, \code{VULKAN\_REMOTE=off} \\
+RenderDoc & 1.45 (2fc0bc04), \code{/opt/renderdoc} \\
+Callgrind & valgrind 3.22.0, \code{callgrind\_annotate} \\
+Tree & iteration-4 measurement tree + landed T4--T13 round \\
+\bottomrule
+\end{tabular}
+\caption{Measurement host. Absolute GPU times are only comparable inside this
+host; earlier reports used different GPUs. \evS}
+\label{tab:env}
+\end{table}
+
+\subsection{Measurement matrix}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}llllrr@{}}
+\toprule
+Case & Scene & Forest & Camera & Requested & Logged \\
+\midrule
+\code{main\_default} & Main & global & loader default & 128 & 129 \\
+\code{main\_cork} & Main & global & cork \code{-1102,300,850,0,-15,0} & 64 & 65 \\
+\code{main\_notrees} & Main & none & loader default & 128 & 129 \\
+\code{test\_default} & Test & none & Test default & 64 & 65 \\
+\code{lisbon\_default} & Lisbon & scene & loader default & 32 & 33 \\
+\code{lisbon\_notrees} & Lisbon & none & loader default & 32 & 33 \\
+\code{madeira\_default} & Madeira & scene & loader default & 32 & 33 \\
+\code{madeira\_notrees} & Madeira & none & loader default & 32 & 33 \\
+\bottomrule
+\end{tabular}
+\caption{Steady matrix. \code{[Bench]} counts only frames after the content is
+ready and the first raymarch revision is published. The logged count is one
+larger than the request (T9); the averages use the logged denominator. \evM}
+\label{tab:matrix}
+\end{table}
+
+Each row is a fresh process, so there is no cross-case GPU state. The A/B rows
+reuse the same camera and differ in exactly one switch:
+\code{VULKAN\_NO\_VALIDATION}, \code{VULKAN\_NO\_SHADOWS},
+\code{VULKAN\_NO\_REFLECTIONS}, \code{VULKAN\_NO\_TREES}, or a temporary
+\code{RM\_MAX\_STEPS}/\code{VULKAN\_PRIMARY\_STEPS} value. The command line is
+in Appendix~\ref{app:commands}.
+
+\subsection{How to read the numbers}
+
+\evM{} is an engine GPU timestamp or a phase timer. \evC{} is decoded from the
+RenderDoc XML capture. \evD{} is a debug view. \evS{} is a source or Git
+observation. \evE{} is arithmetic on measured values with the expression
+shown. GPU totals use
 
 \begin{equation}
-T_{\mathrm{forest}} =
-\underbrace{9.23\,\mathrm{s}}_{\text{36-view bake}}
-+ \underbrace{5.20\,\mathrm{s}}_{\text{stamp + cards}}
-+ \underbrace{0.33\,\mathrm{s}}_{\text{render-thread card rebuild}}
+\mathrm{gpuTotal} = \mathrm{traversal} + \mathrm{sky} + \mathrm{solid} +
+\mathrm{vegetation} + \mathrm{sdf} + \mathrm{post} + \mathrm{imgui} +
+\mathrm{cull} + \mathrm{brush} + \mathrm{video}.
+\label{eq:gputotal}
 \end{equation}
 
-The bake is the new dominant cost. It is CPU rasterisation: nine layers, each
-baking 36 views at 256\,px, with four view workers per layer (36 render
-threads on a 16-thread host) and a 12-level mip chain. The phase is CPU-bound,
-not oversubscribed: the worker sweep is \textbf{19.69\,s} at one view worker,
-\textbf{11.30\,s} at two, \textbf{9.14\,s} at four and \textbf{8.34\,s} at
-eight (\texttt{logs/perf/bake\_w*.log}). More threads help, but with strong
-diminishing returns; the content, not the pool, is the ceiling.
+\noindent
+\code{cards} and \code{impostors} are recorded \emph{inside} the solid
+interval, so they are never added again. \code{octreeShading} is also inside
+\code{solid}; it is useful as a sub-interval, not as an additive pass. The
+iteration-4 report labelled the \code{solid} interval ``Shading''; for the
+cork view that label is imprecise because the interval also contains the card
+and impostor draws. This report writes \textbf{solid} and lists the
+sub-intervals separately.
 
-The stamp phase is at its floor, but it also builds the card vectors into
-\texttt{LayerFoliage::instances} (\texttt{utils/MainSceneLoader.hpp:398--402}).
-Those vectors are \textbf{never read}. \texttt{refreshTreeFoliageAssets}
-ignores them and rebuilds the same 161{,}664 cards from
-\texttt{asset->tree} and \texttt{asset->transforms} on the render thread
-(\texttt{MyApp.cpp:5587--5630}). The measured duplicate is
-\textbf{316.43\,ms} plus \textbf{11.60\,ms} of upload, on the content-ready
-frame. This is the clearest waste in the current load path: the data exists,
-has the same seed and order, and is discarded.
+The CPU numbers are \code{cpu\_update} (input, scene state, pending-mesh
+drain, raymarch refresh, upload) and \code{cpu\_record} (UBO/descriptor work,
+command-buffer recording and submit preparation). Both are debug-build wall
+times with validation on unless the row says otherwise.
 
-\subsection{Memory}
+\subsection{Instrumentation and its limits}
+
+The GPU profiler is \fpath{app/GpuProfiler.hpp}: 32 timestamp queries (16
+intervals), three frames in flight, one query pool per frame slot. Start marks
+use \code{vkCmdWriteTimestamp2} at \code{ALL\_COMMANDS} on the
+Synchronization2 path; this is the N5 fix that stops a pass interval from
+absorbing the previous frame's queue tail. Readback never waits
+(\code{VK\_QUERY\_RESULT\_WAIT\_BIT} is deliberately not set).
+
+Known limits, all of which shape the evidence:
 
 \begin{itemize}[leftmargin=1.4em,itemsep=2pt]
-\item Leaf cards: \textbf{161{,}664} $\times$ 80\,B = \textbf{12.93\,MB} of
-      instance data, one draw.
-\item Impostor atlases: nine layers $\times$ 12\,MiB (base + mips) =
-      \textbf{108\,MiB} of GPU images and the same amount retained on the CPU.
-\item Foliage atlas: six 512$^2$ array layers, 10 mips, three maps
-      (colour/normal/params) $\approx$ \textbf{25\,MB} of GPU images.
-\item The table itself fell by 9.02\,MB; the foliage assets add roughly
-      \textbf{146\,MiB} net.
+  \item \code{[gpu]} is printed only every 32nd readback and only when
+        \code{gpuTotal() > 40\ms}; it is a slow-frame sample, not a
+        distribution. Use the \code{[Bench]} mean for budgets and
+        \code{scripts/check\_bench\_log.py} for the spread of the printed
+        samples.
+  \item \code{[frame]} prints only frames slower than 100\ms; the median/p95
+        of those lines is a slow-frame percentile, not a general frame
+        distribution.
+  \item Retired intervals: slots 6/7 (depth prepass) and 14/15 (water) are
+        never written. There is no depth prepass and no raster water pass;
+        water is shaded inside the octree solid pass.
+  \item No interval covers the offscreen equirect sky (own queue, cached by
+        input signature), the node-derive compute, shadow-map rendering, the
+        wind raymarch, or the wind particles. Those costs are outside the
+        per-pass table.
+  \item \code{Times} is one instance shared by three frame slots. On a frame
+        whose query availability bit is clear, most fields keep the previous
+        frame's value; \code{video}, \code{cull}, \code{brush}, \code{cards}
+        and \code{impostors} are explicitly zeroed. A pass that stops being
+        recorded can therefore report a stale value.
+  \item The benchmark counter is one ahead of the request: 129 for 128, 65 for
+        64, 33 for 32 (T9). The error is 0.8--3.1\% of the denominator and is
+        not large enough to change the classification.
+  \item The reference host aborts GPU-assisted validation in
+        \code{vkCreateDevice}; normal validation is clean. Synchronization
+        validation is part of the normal layer and is clean.
+  \item RenderDoc replay has no usable RADV counters on this build, so the
+        capture is used for the command/resource inventory and thumbnails,
+        not for GPU counters.
+  \item The measured tree included an OSM road pass that has since been
+        removed. Lisbon/Madeira load and base-floor numbers are therefore upper
+        bounds; the forest deltas and the steady-frame numbers are unaffected
+        by that removal.
+  \item Wall times vary by 3--8\% with host load. A repeat Main run measured
+        44.899\ms{} against 45.252\ms{} ($-0.353$\ms), which is the scale of the
+        noise floor.
 \end{itemize}
-On a 9.6\,GB device-local budget this is about 1.5\%; it is a budget note, not
-an issue. The CPU impostor copies are the larger hidden cost for a streaming
-or low-memory target.
 
-\subsection{Frame: The Default Camera Hides the Cost}
+% =====================================================================
+\section{CPU Performance}
+% =====================================================================
 
-The Main benchmark camera looks across the terrain; the groves are distant and
-the near cards cover few pixels. There the whole forest adds
-\textbf{0.35\,ms}: 48.34\,ms with trees versus 47.99\,ms without, and traversal
-is 41.77 versus 41.38\,ms. The terrain march is screen-bound, not table-size
-bound: dropping 219{,}020 tree nodes changes traversal by 0.4\,ms.
+\subsection{Frame-path anatomy}
 
-The cork grove camera tells the other half of the story. Three fixed-camera
-runs, same frame count and scene settings:
+A frame has two CPU phases before submission:
 
-\begin{center}
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Update} (\code{cpu\_update}): input and camera, scene-tab
+        state, brush state, the scene content gate, the pending-mesh drain
+        (up to 16 chunks per frame), the raymarch refresh and table upload,
+        and the per-frame UBO inputs.
+  \item \textbf{Record} (\code{cpu\_record}): projection/UBO build, descriptor
+        writes, the cull/brush/solid/vegetation/SDF/video command buffers,
+        timeline-semaphore registration, submission and present preparation.
+\end{enumerate}
+
+The render thread starts asynchronous recording tasks for the independent
+producers (cull, vegetation, SDF, bounding boxes, solid, sky, scene views) on
+a persistent thread pool, then records the main (composite) command buffer.
+The CPU cost of that fan-out is visible in \code{cpu\_record}; the GPU cost of
+each producer is in Section~4.
+
+\subsection{Measured CPU budget}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Case & Update & Record & Total & GPU & CPU/GPU \\
+\midrule
+Main default & 3.534 & 3.913 & \textbf{7.447} & 45.252 & 16.5\% \\
+Main cork & 8.630 & 4.665 & \textbf{13.295} & 168.165 & 7.9\% \\
+Main no trees & 2.688 & 4.264 & \textbf{6.952} & 44.796 & 15.5\% \\
+Test & 0.414 & 4.181 & \textbf{4.595} & 65.489 & 7.0\% \\
+Lisbon default & 3.473 & 3.056 & \textbf{6.529} & 246.293 & 2.7\% \\
+Lisbon no trees & 3.284 & 2.933 & \textbf{6.217} & 246.070 & 2.5\% \\
+Madeira default & 3.081 & 3.006 & \textbf{6.087} & 195.409 & 3.1\% \\
+Madeira no trees & 2.047 & 2.870 & \textbf{4.917} & 188.170 & 2.6\% \\
+\bottomrule
+\end{tabular}
+\caption{CPU frame path, milliseconds. Total is update + record. The CPU is
+2.5--16.5\% of the GPU frame; the GPU is the steady-state limiter. \evM}
+\label{tab:cpu-budget}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{renderdoc/figures/iteration4/cpu_budget.png}
+\caption{CPU update/record against total GPU time. The CPU is a flat 4--13\ms{}
+harness; the GPU spans 45--246\ms. \evM}
+\label{fig:cpu-budget}
+\end{figure}
+
+Three facts dominate the CPU reading:
+
+\begin{enumerate}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{The record path is content-independent.} Test has 898 table
+        nodes and records in 4.18\ms; Main has 683{,}522 and records in
+        3.91\ms; Lisbon has 2{,}403{,}722 and records in 3.06\ms. The cost is
+        the fixed API/diagnostic harness, not the scene size.
+  \item \textbf{Update scales with active content.} The cork camera activates
+        the tree layers and 13{,}080 leaf cards, lifting update from 3.53\ms{}
+        (default) to \textbf{8.63\ms}. The no-tree Main run drops to 2.69\ms.
+        Lisbon's update (3.47\ms) is close to Main's despite 3.5$\times$ the
+        nodes, because the octree update is not a per-node CPU walk.
+  \item \textbf{CPU-only ceilings are high.} At the measured totals the
+        one-frame ceilings are 134\fps{} (Main), 218\fps{} (Test), 153\fps{}
+        (Lisbon) and 164\fps{} (Madeira) from the CPU alone; the GPU delivers
+        22.1, 15.3, 4.1 and 5.1\fps. CPU work is not what the user sees at
+        720p, but it is the next ceiling for light scenes and high-refresh
+        displays.
+\end{enumerate}
+
+Validation is a measurable part of the record path. On Main,
+\code{VULKAN\_NO\_VALIDATION=1} changes GPU by +0.171\ms{} (noise) but record
+from \textbf{3.913\ms{} to 1.596\ms} ($-2.317$\ms, $-59.2\%$). Update is
+unchanged (3.566 vs 3.534\ms). Every debug CPU number in this report carries
+that tax unless the row says otherwise; the A/B rows are the honest comparison.
+
+\subsection{Instruction profile (callgrind)}
+
+The profile is the Test scene, 64 ready frames, 1280$\times$720, with
+\code{VULKAN\_NO\_VALIDATION=1} and \code{VULKAN\_NO\_VIDEO=1}. Instrumentation
+is enabled after the scene is ready and disabled before the exit screenshot,
+so pipeline compilation and stb PNG compression are excluded. The baseline is
+\textbf{207{,}342{,}085} instructions across 3{,}341 functions, about 3.24M
+instructions per ready frame. This is an \code{-O0} build: the ranking and
+shares are the result, not the absolute count.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}L{0.30\textwidth}rrL{0.32\textwidth}@{}}
+\toprule
+Function & Self & Inclusive & What it is \\
+\midrule
+\code{allocatePrimaryCB()} & --- & \textbf{53.40\%} & command-buffer allocation + debug backtrace \\
+\code{backtrace\_symbols} (libc) & 0.24\% & \textbf{44.02\%} & symbolizes 32 frames per buffer \\
+\code{\_dl\_addr} (libc unwinder) & \textbf{38.66\%} & 38.66\% & ELF symbol lookup under the backtrace \\
+\code{beginAsyncTask()} & --- & 46.16\% & async record task entry (56 calls in profile) \\
+\code{preRenderPass()} & 0.24\% & 21.56\% & record path orchestrator \\
+\code{updateIdle(float)} & 0.56\% & 0.56\% & idle FFT while no source plays \\
+\code{VulkanResourceManager::find} & 0.35\% & 0.35\% & hash/map resource lookup \\
+\code{UpdateKeyboardInputs()} & 0.35\% & 0.35\% & input update while UI is hidden \\
+\code{\_\_printf\_buffer} family & 3.7\% & 3.7\% & per-frame \code{[frame]}/\code{[gpu]}/diag prints \\
+libvulkan\_radeon (all symbols) & 1.3\% & 1.3\% & the driver is not the CPU cost \\
+\bottomrule
+\end{tabular}
+\caption{callgrind self and inclusive shares of the Test frame path. The
+allocation backtrace is half of the measured frame CPU. \evM}
+\label{tab:callgrind}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.49\textwidth}
+  \includegraphics[width=\linewidth]{renderdoc/figures/iteration4/callgrind_top_test.png}
+  \caption{Top self-cost functions.}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.49\textwidth}
+  \includegraphics[width=\linewidth]{renderdoc/figures/iteration4/callgrind_categories_test.png}
+  \caption{Self cost by subsystem.}
+\end{subfigure}
+\caption{The CPU profile before the T11 gate. \code{\_dl\_addr} is the ELF
+lookup under \code{backtrace\_symbols}; the unwinder bucket is the actionable
+one. \evM}
+\label{fig:callgrind}
+\end{figure}
+
+\paragraph{F1 --- the allocation backtrace is the frame CPU.}
+\fpath{vulkan/core/VulkanApp.cpp:2256} has a debug-only command-buffer
+allocation trace that captures 32 frames with \code{backtrace()} and
+symbolizes them with \code{backtrace\_symbols()} so a later
+\code{vkQueueSubmit2()} failure can be correlated with the allocating path.
+The code's own comment warns it is on a hot path. It is
+\textbf{53.40\%} inclusive of the frame path; the backtrace alone is
+\textbf{44.02\%} inclusive and \code{\_dl\_addr} \textbf{38.66\%} self. T11
+gates it behind \code{VULKAN\_ALLOC\_TRACE=1}, bounded to the first 256
+buffers, default off. The post-gate profile is \textbf{96{,}437{,}083}
+instructions (\textbf{$-53.5\%$}); \code{backtrace\_symbols} and
+\code{\_dl\_addr} disappear from the top self costs and the unwinder bucket
+falls to 0.00\%. That is the largest single CPU removal in the audit, but it
+is a debug-only cost: a release build compiles the block out.
+
+\paragraph{F2 --- logging is the next measurable item.}
+The \code{\_\_printf\_buffer} family is 3.7\% of the frame path. The engine
+prints per-frame diagnostics (\code{[frame]}, \code{[gpu]},
+\code{[SceneRenderer::diag]}, \code{[IndirectRenderer::diag]}) even in the
+hidden-UI benchmark. At 45--246\ms{} GPU frames this is hidden, but after T11 it
+is larger than any individual engine function in the profile.
+
+\paragraph{F3 --- idle audio analysis keeps a core busy.}
+\code{AudioAnalyzer::updateIdle} is 0.56\% of the frame path while nothing is
+playing. The T12 audio half has landed: the analyzer decays to zero and
+returns in one branch after settling. The logging and hidden-UI ImGui items
+remain.
+
+\paragraph{F4 --- resource lookups are map-heavy.}
+\code{VulkanResourceManager::find} plus the \code{std::optional}/hash/iterator
+chain is about 1.5\% of self cost. It is not urgent at 45+\ms{} GPU frames, but
+it becomes visible once the trace and water costs are fixed.
+
+\paragraph{F5 --- the driver is not the CPU cost.}
+libvulkan\_radeon symbols total about 1.3\% of the frame path. The debug CPU
+profile's shape is the engine's own diagnostics, not the Vulkan driver.
+
+\subsection{Load-time CPU anatomy}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Case & Load & Forest & Placement & Stamp & Residual & Table \\
+\midrule
+Main default & 15{,}346 & 19{,}193 & --- & 7{,}822 & 11{,}332 & 675 \\
+Main no trees & 7{,}051 & --- & --- & --- & --- & 542 \\
+Test & 20 & --- & --- & --- & --- & 1.2 \\
+Lisbon default & 64{,}594 & 21{,}417 & 5{,}803 & 7{,}234 & 8{,}379 & 4{,}078 \\
+Lisbon no trees & 41{,}936 & --- & --- & --- & --- & 2{,}760 \\
+Madeira default & 40{,}867 & 23{,}443 & 5{,}942 & 7{,}798 & 9{,}703 & 2{,}848 \\
+Madeira no trees & 17{,}389 & --- & --- & --- & --- & 3{,}752 \\
+\bottomrule
+\end{tabular}
+\caption{Content build in milliseconds. ``Forest'' is the builder's own total;
+``Residual'' is generation + impostor bake (forest total minus placement,
+instance step and stamp). Main's global forest runs on its own thread and can
+overlap the loader, which is why its 19.2\s{} build is not a 19.2\s{} load
+delta. \evM}
+\label{tab:load-cpu}
+\end{table}
+
+The residual is where the impostor bake lives. For Main:
+$19{,}193 - 40 - 7{,}822 = 11{,}332$\ms; for Lisbon:
+$21{,}417 - 5{,}803 - 7{,}234 = 8{,}379$\ms; for Madeira:
+$23{,}443 - 5{,}942 - 7{,}798 = 9{,}703$\ms. The instance step is negligible
+(Main 39.6\ms{} for 1{,}989 instances at 19.9\,$\mu$s each), so the residual is
+dominated by tree generation and the 48-view impostor bake, not by per-instance
+placement.
+
+\begin{table}[H]
 \centering
 \small
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
-\textbf{Scene} & \textbf{Frame} & \textbf{Traversal} & \textbf{Solid} & \textbf{FPS} \\
+Case & With forest & Without & Forest delta & Share of load \\
 \midrule
-No trees (terrain only) & 119.61\,ms & 82.3\,ms & 31.2\,ms & 8.29 \\
-Trees, cards disabled & 185.98\,ms & 123.8\,ms & 58.7\,ms & 5.24 \\
-Trees, cards enabled & 227.28\,ms & $\approx$129\,ms & $\approx$100\,ms & 4.30 \\
+Main & 15.35\s{} & 7.05\s{} & \textbf{+8.30\s} & 54.1\% \\
+Lisbon & 64.59\s{} & 41.94\s{} & \textbf{+22.66\s} & 35.1\% \\
+Madeira & 40.87\s{} & 17.39\s{} & \textbf{+23.48\s} & 57.4\% \\
 \bottomrule
 \end{tabular}
-\captionof{table}{Cork camera, \texttt{VULKAN\_MAIN\_SCENE=1}, \texttt{VULKAN\_NO\_VEG=1},
-128--256 ready frames. Cards add 41.30\,ms; the tree layers add 66.37\,ms
-before cards.}
-\end{center}
+\caption{Load with and without the forest. Lisbon's no-forest floor is
+41.94\s{} in the measured tree (with the OSM road pass), already above the
+40\s{} target in the iteration-4 plan; the forest alone cannot deliver that
+target. The road removal in the current tree lowers this floor, so re-measure
+before reusing the absolute number. \evM}
+\label{tab:load-delta}
+\end{table}
 
-The card draw is one instanced draw of 161{,}664 alpha-tested, depth-writing,
-two-sided quads. At 16 cards per cluster and 10{,}104 clusters, a close grove
-has heavy fragment overdraw. The measured solid pass roughly doubles
-(58.7 $\rightarrow$ 100\,ms) and the frame grows 1.22$\times$. That is a
-view-dependent cost the default benchmark camera cannot see, which is why the
-audit now carries a second camera.
+\paragraph{Threading.} The app-global Main forest runs on its own
+\code{std::thread} (\fpath{scenes/GlobalTrees.cpp:76}) and publishes each
+finished unit through a mutex-protected callback. The scene-local Lisbon and
+Madeira forests call \code{sceneforest::build} synchronously inside
+\code{loadScene} (\fpath{scenes/LisbonLoader.hpp:378},
+\fpath{scenes/MadeiraLoader.hpp:305}) and only attach the assets after the
+call returns. That difference is the root cause of T3: Main can overlap the
+loader with the forest; Lisbon and Madeira cannot.
 
-\subsection{Cost Model}
+The stamp phase uses up to nine units, one per (family, generation), with a
+\code{counting\_semaphore} cap
+(\fpath{scenes/BiomeForestBuilder.cpp:212}). T4 measured 7.28/9 effective
+concurrency on Main: 48.25\s{} of busy time across nine units took 6.62\s{} on
+the critical path. The table build uses one task per eligible layer, merged in
+canonical layer order, with the per-layer budget and prune rules unchanged
+(\fpath{scenes/LocalScene.cpp:616}); Main uses 11 units and Lisbon 16, and the
+published hash is identical to the serial build.
 
-\begin{equation}
-\begin{aligned}
-T_{\mathrm{load}} = &\underbrace{T_{\mathrm{terrain}}}_{\approx 7.45\,\mathrm{s}}
-+ \underbrace{T_{\mathrm{bake}} + T_{\mathrm{stamp}}}_{\text{forest workers}}
-+ \underbrace{T_{\mathrm{cards}}^{\mathrm{render}}}_{\text{duplicate}}
-\\
-T_{\mathrm{frame}}(c) = &\underbrace{N_{\mathrm{ray}}\,c_{\mathrm{traverse}}(c)}_{\text{terrain + branches}}
-+ \underbrace{K_{\mathrm{cards}}(c)\,c_{\mathrm{overdraw}}}_{\text{leaf cards}}
-+ T_{\mathrm{shade}} + T_{\mathrm{veg}} + T_{\mathrm{post}}
-\end{aligned}
-\end{equation}
+\paragraph{CPU classification of load work.}
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Parallel and attributable}: stamp (9 units), table build
+        (11--16 units), impostor bake (4 view workers by default).
+  \item \textbf{Serial blockers}: forest generation/bake residual, placement,
+        and the synchronous \code{sceneforest::build} join in Lisbon/Madeira.
+  \item \textbf{Render-thread work}: the raymarch table upload/publish
+        (9.2--100.6\ms), the pending-mesh drain (16 chunks/frame), and the
+        leaf-card instance upload when cards are rebuilt.
+  \item \textbf{Outside the forest}: terrain/landmark stamping. The measured
+        tree also included an OSM road pass (14.73\s{} concurrent in the T3
+        Lisbon run); it has since been removed from the working tree, so the
+        current base load is lower than the measured floor.
+\end{itemize}
 
-Measured inputs: $T_{\mathrm{terrain}} = 7.45$\,s,
-$T_{\mathrm{bake}} = 9.23$\,s, $T_{\mathrm{stamp}} = 5.20$\,s,
-$T_{\mathrm{cards}}^{\mathrm{render}} = 0.33$\,s,
-$K_{\mathrm{cards}} = 161{,}664$ quads,
-$c_{\mathrm{traverse}}$ at the benchmark camera $\approx 41.8$\,ms and at the
-cork camera $\approx 129$\,ms. N1 attacks the duplicate term; N4 attacks the
-bake; N2 attacks the full-world sampling; N3 attacks $K_{\mathrm{cards}}$ and
-the overdraw.
+\subsection{CPU hotspot ladder (code level)}
 
-% =====================================================================
-\section{First-Frame Anatomy After Remediation}
-% =====================================================================
+The frame-path and load tables explain the budget; the ladder explains the
+mechanism. Rows marked $\ast$ come from a separate working-tree Madeira run
+(74.93\s{} load, 3.28M nodes) that includes the OSM road pass since removed
+plus newer OSM forest content. They are not part of the controlled matrix and
+are not used for the ledger;
+they are included because they expose scaling behaviour the cold matrix does
+not.
 
-The content-ready sequence is now three frames, not one:
-
-\begin{center}
+\begin{table}[H]
 \centering
 \small
-\begin{tabular}{@{}llp{7.4cm}@{}}
+\begin{tabular}{@{}rL{0.22\textwidth}L{0.27\textwidth}L{0.25\textwidth}L{0.10\textwidth}@{}}
 \toprule
-\textbf{Frame} & \textbf{Time} & \textbf{Dominant work} \\
+\# & Hotspot & Measured / structural cost & Where it bites & Task \\
 \midrule
-Content-ready & 365.50\,ms & 316.43\,ms card rebuild, 11.60\,ms upload, 0.09\,ms fence drain \\
-Table publish & 232.69\,ms & 74.06\,ms publish, 43.22\,ms node upload, atlas/pipeline first use \\
-Next & 114.61\,ms & remaining first-use cost \\
-Steady & 48.34\,ms GPU & traversal 41.77 + shading 5.74 + veg/post/sky \\
+1 & Tree stamp: one whole-tree \code{Octree::apply} per branch segment & 7.82/7.23/7.80\s{} controlled; 14.30\s{} wall / 101.2\s{} busy$^\ast$; 490--645 node-stamps/s & Forest build; one apply is 1.6--2.0\ms{} & T4/T3 \\
+2 & Grass sampling from the table & 14.74\s{} for 4M samples$^\ast$; single-threaded 12-step bisection & After table publish; not on first revision & T6 \\
+3 & Loader serial whole-tree applies & 19.27\s{} terrain + 27.24\s{} roads + 3.06\s{} water = 49.57\s{} of 74.93\s$^{\ast\dagger}$ & Base load before the forest & T3 dependency \\
+4 & Raymarch table BFS build & 0.495--4.078\s{} controlled; 3.46\s{} / 3.28M$^\ast$ & First revision, content worker & T5 \\
+5 & Tree generation + 48-view impostor bake & 9.36\s{} for nine models$^\ast$; 2.1--4.9\s{} per model & Forest residual, before stamp & T4/T3 \\
+6 & Publish + synchronous device upload & 9.2--100.6\ms{} controlled; 88.24\ms$^\ast$; fence busy-poll & Render thread, first revision & T8 \\
+7 & Two full table copies per incremental revision & $\sim$2\,$\times$\,315\,MB$^\ast$ (230\,MB Lisbon) & Scene edit, content worker & T8/T6 \\
+8 & Thread oversubscription: one pool per Octree and per LayerState & $\sim$290 threads Madeira, $\sim$420 Lisbon on 16 hw threads & Every load/stamp phase & structural \\
+9 & Allocator unique lock per node + O(\#blocks) child-index scan & 8 scans per internal node; $\sim$3{,}200 blocks at 3.2M nodes & Stamp/load scaling & structural \\
+10 & Content-ready impostor/card upload & 55.3\ms{} impostor + 19.8\ms{} card build + 36.4\ms{} upload$^\ast$ & First content-ready frame & T6/T13 \\
 \bottomrule
 \end{tabular}
-\captionof{table}{Main scene, \texttt{VULKAN\_GENERATE\_SCENE=main},
-\texttt{VULKAN\_BENCH\_REPORT=1}, 256 ready frames.}
-\end{center}
+\caption{Code-level CPU hotspot ladder. The controlled rows are the matrix;
+$^\ast$ marks the working-tree Madeira run (74.93\s{} load, 3.28M nodes), which
+is heavier than the 40.87\s{}/2.20M-node matrix case. $^\dagger$The road pass
+was present in that run and has since been removed. \evM/\evS}
+\label{tab:cpu-hotspots}
+\end{table}
 
-The 365.50\,ms frame is new and is entirely avoidable. It runs
-\texttt{refreshTreeFoliageAssets} in \texttt{update()}, rebuilds the flat card
-vector from per-layer tree handlers and transforms, waits for the frame fences,
-and uploads 12.93\,MB. The workers already built the same vectors in stamp
-phase; nothing reads them. The table-publish frame is 232.69\,ms, an excess of
-184\,ms over the 48\,ms steady GPU and inside C2's 200\,ms target; the card
-frame is the one outside it. The old single 3{,}561.86\,ms frame is gone.
+\paragraph{Threading.} Each \code{Octree} owns a
+\code{ThreadPool(hardware\_concurrency)} (\fpath{space/Octree.hpp:34}) and each
+\code{SceneLayerState} owns a second pool at half that size
+(\fpath{vulkan/renderer/SceneLayerState.cpp:6}). Madeira has 12 octrees and 12
+layer states, about 290 threads on a 16-thread host; Lisbon's 26+ layers push
+that above 420. Most pools are idle most of the time, but the oversubscription
+adds context switching and memory, and it makes the effective concurrency of
+the stamp (7.28/9) and table (11/16) phases harder to reason about. The forest
+builder also uses one raw \code{std::thread} per (family, generation) unit and
+one raw thread per bake unit, rather than a single shared pool. This is a
+structural risk, not a measured per-frame cost; the fix is a shared bounded
+pool per scene, not more threads.
+
+\paragraph{Allocator and tree lock.} \code{Allocator<T>::allocate} takes a
+unique lock per node (\fpath{space/Allocator.tpp:33}) and
+\code{Allocator::getIndex} is an O(\#blocks) reverse scan under a shared lock
+per child link (\fpath{space/Allocator.tpp:75}). With 1{,}024-node blocks, a
+3.2M-node tree has about 3{,}200 blocks and every internal node performs eight
+link lookups. That is the scaling cost behind the 490--645 node-stamps/s stamp
+throughput. \code{Octree::apply} also holds \code{treeMutex} uniquely for the
+entire walk (\fpath{space/Octree.cpp:363}), so a table build or any reader
+blocks for the whole edit. This is the edit-latency floor and the reason a
+first brush stroke is expensive.
+
+\paragraph{Edit and streaming path.} An incremental table revision copies the
+current table into the ping-pong target and then makes a second
+\code{shared\_ptr<const OctreeRaymarchTable>} copy for the grass stage
+(\fpath{MyApp.cpp:5870}, \fpath{MyApp.cpp:5891}); on Madeira that is two
+$\sim$315\,MB copies per edit. The first brush stroke snapshots and
+zlib-compresses the whole octree on the render thread (iteration-3 measured
+68.7\,MiB, about 2\s). The infinite-terrain listener stamps a 2{,}048\,m sphere
+and rebuilds the whole layer table on camera movement
+(\fpath{scenes/InfiniteTerrainListener.cpp:135}), a multi-100\ms{} hitch. These
+are not in the steady matrix but they dominate interactive editing; they are
+the reason T6's CPU work is described as a frame-path budget, not a whole-engine
+budget.
 
 % =====================================================================
-\section{Interactive Rebuild Anatomy}
+\section{GPU Performance}
 % =====================================================================
 
-A brush stroke sets \texttt{raymarchDirtyTime\_} to 1.0 at the paint funnel, so
-the next \texttt{drawFrame} starts the full-world worker build immediately
-(the 0.4\,s debounce applies to layer-list changes, not paint). The worker
-takes \textbf{2.76\,s}: a BFS over every enabled Solid/Water layer plus
-\textbf{404{,}179} vegetation samples. The render thread only consumes the
-result when the future is ready and publishes it in the next frame (74.1\,ms).
-So the user sees the stroke after \textbf{2.76\,s + 1 frame}, with the brush
-preview live in the meantime.
+\subsection{Frame graph and pass order}
 
-The old fix's target was ``brush publish $\le$200\,ms + 1 frame''. That target
-is satisfied for the publish call and missed for the user-visible latency. The
-full-world rebuild is the reason: a stroke changes one layer and a bounded
-region, but every layer is walked and every sample is re-placed. N2 is the
-critical item this iteration.
+The frame is a small DAG of producer command buffers. The cull task is the
+root; the solid, vegetation, SDF and bounding-box tasks wait on it. The sky
+probe is an independent producer, the scene views wait on the sky, and the main
+composite waits on every producer. Timeline semaphores
+(\code{tlCull}, \code{tlSky}, \code{tlSolid}, \code{tlBrush}, \code{tlVeg},
+\code{tlSdf}, \code{tlBbox}, \code{tlViews}) carry one value per frame, so one
+semaphore serves every consumer.
 
-% =====================================================================
-\section{New Issues}
-% =====================================================================
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}rL{0.27\textwidth}L{0.18\textwidth}L{0.12\textwidth}r@{}}
+\toprule
+\# & Pass / command buffer & Queue & Interval & Cost (ms) \\
+\midrule
+1 & Cull compute (solid + optional SDF/bbox) & solid/cull & 24/25 & 0.007--0.010 \\
+2 & Brush preview early pass & brush & 26/27 & 0.05--0.08 \\
+3 & Sky offscreen equirect (cached) & sky & --- & not timed \\
+4 & Droplet simulation compute & solid & --- & not timed \\
+5 & \textbf{Octree traversal} (hit records + depth) & solid & 0/1 & 40.02--122.59 \\
+6 & Fullscreen sky & solid & 8/9 & 0.10--0.12 \\
+7 & \textbf{Octree solid} (shading + cards + impostors) & solid & 10/11 & 4.58--128.58 \\
+7a & \quad tree impostors & solid & 30/31 & 0.35 (cork) \\
+7b & \quad leaf cards & solid & 28/29 & 0.42 (cork) \\
+8 & Droplet draw & solid & --- & not timed \\
+9 & Vegetation depth + colour & veg & 12/13 & 0.003--2.53 \\
+10 & SDF debug cubes & sdf & 22/23 & 0.004 \\
+11 & Bounding boxes (debug) & bbox & --- & $<0.01$ \\
+12 & Video layer / RT & video & 20/21 & 0.008 \\
+13 & Scene views (multi-tab) & views & --- & off in single-scene cases \\
+14 & Postprocess composite & main & 16/17 & 0.26--0.40 \\
+15 & ImGui & main & 18/19 & 0.00004 \\
+16 & Present & --- & --- & --- \\
+\bottomrule
+\end{tabular}
+\caption{Pass order and measured cost. The cull task includes the early brush
+pass and all GPU culls; the solid task waits on \code{tlCull}. The solid
+interval contains the octree shading, tree impostors and leaf cards; they are
+sub-intervals, not separate additive rows. \evM/\evS}
+\label{tab:passes}
+\end{table}
 
-\subsection{N1: The Content-Ready Frame Rebuilds the Cards the Workers Already Built}
-\label{sec:n1}
+The solid command buffer begins after the depth and colour layout transitions,
+runs the droplet dispatch (outside dynamic rendering), then records the
+traversal scope, the fullscreen sky, the shading scope, the tree impostors,
+the leaf cards, the droplet draw and the debug overlays. The traversal and
+shading scopes are separate dynamic-rendering instances because the hit-record
+layout transition needs a barrier, which is illegal inside a rendering
+instance. The sky fullscreen draw is outside both octree intervals.
 
-\textbf{Severity: High.}
+\subsection{Steady-state GPU budget}
 
-\textbf{Evidence.} The stamp phase appends cards into
-\texttt{LayerFoliage::instances} (\texttt{utils/MainSceneLoader.hpp:398--402}).
-No caller reads that vector. \texttt{MyApp::refreshTreeFoliageAssets}
-re-walks the same layers and transforms and rebuilds the vector
-(\texttt{MyApp.cpp:5587--5630}). The log measures
-\textbf{316.43\,ms} build, \textbf{0.09\,ms} drain, \textbf{11.60\,ms} upload
-for \textbf{161{,}664} cards (\texttt{main\_trees\_v2\_256.log:331}), and the
-very next frame is \textbf{365.50\,ms} (\texttt{:344}).
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Case & GPU & Trace & Solid & Veg & Sky & Post \\
+\midrule
+Main default & 45.25 & \textbf{40.02} & 4.58 & 0.21 & 0.10 & 0.26 \\
+Main cork & 168.17 & \textbf{107.36} & 57.70 & 2.53 & 0.11 & 0.40 \\
+Main no trees & 44.80 & \textbf{39.70} & 4.36 & 0.31 & 0.10 & 0.26 \\
+Test & 65.49 & \textbf{60.68} & 4.01 & 0.00 & 0.11 & 0.29 \\
+Lisbon default & 246.29 & \textbf{122.59} & \textbf{123.18} & 0.01 & 0.11 & 0.34 \\
+Lisbon no trees & 246.07 & \textbf{122.12} & \textbf{123.41} & 0.00 & 0.12 & 0.35 \\
+Madeira default & 195.41 & 66.25 & \textbf{128.58} & 0.01 & 0.12 & 0.35 \\
+Madeira no trees & 188.17 & 64.06 & \textbf{123.58} & 0.01 & 0.11 & 0.33 \\
+\bottomrule
+\end{tabular}
+\caption{Steady-state GPU budget, milliseconds. Solid contains the octree
+shading, tree impostors and leaf cards; it is added once to the total. \evM}
+\label{tab:gpu-budget}
+\end{table}
 
-\textbf{Mechanism.} The loader builds the layer assets on its workers; the
-renderer path ignores them and rebuilds a flat vector on the render thread.
-The second build is deterministic and identical (same trees, transforms,
-settings, seeds), so it is pure duplicated work. The upload also waits for the
-frame fences before replacing the instance buffer, although the new buffer is
-not yet referenced by any in-flight frame.
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{renderdoc/figures/iteration4/gpu_budget.png}
+\caption{GPU frame budget by pass. Main is trace-bound; Lisbon and Madeira are
+water-shading-bound. \evM}
+\label{fig:gpu-budget}
+\end{figure}
 
-\textbf{Fix.} Concatenate the worker-built \texttt{LayerFoliage::instances}
-in layer order when the asset revision and the current settings hash match;
-only rebuild on a settings change, and do that on a worker. Keep the fence
-drain for the setting-change path only. Upload on the publish frame before the
-solid pass record.
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Case & Trace share & Solid share & Two-pass share & Other \\
+\midrule
+Main default & 88.4\% & 10.1\% & \textbf{98.5\%} & 0.64\ms{} \\
+Main cork & 63.8\% & 34.3\% & \textbf{98.1\%} & 3.11\ms{} \\
+Test & 92.7\% & 6.1\% & \textbf{98.8\%} & 0.40\ms{} \\
+Lisbon & 49.8\% & 50.0\% & \textbf{99.8\%} & 0.53\ms{} \\
+Madeira & 33.9\% & 65.8\% & \textbf{99.7\%} & 0.58\ms{} \\
+\bottomrule
+\end{tabular}
+\caption{Share of the GPU frame in the two fullscreen octree passes. ``Other''
+is the measured remainder: sky, vegetation, post, cull, brush, video, SDF and
+ImGui. \evM}
+\label{tab:gpu-share}
+\end{table}
 
-\textbf{Expected effect.} Remove \textbf{$\approx$316\,ms} from the
-content-ready frame and \textbf{$\approx$13\,ms} of duplicate upload; the first
-frame falls from 365.50\,ms to roughly the 49\,ms frame floor, and the total
-post-load hitch drops from $\approx$598\,ms to $\approx$280\,ms. Card bytes and
-the rendered pixels are unchanged.
+The frame is effectively two fullscreen passes. On Main the trace is
+\textbf{88.4\%}; on Test it is \textbf{92.7\%}. On Lisbon the frame is an even
+split (49.8\% trace, 50.0\% solid) and on Madeira the solid pass dominates
+(65.8\%). The secondary passes are cheap: vegetation is 0.21\ms{} on Main,
+0.006\ms{} on Lisbon and Madeira, and only 2.53\ms{} at the cork camera; sky is
+0.10--0.12\ms; post is 0.26--0.40\ms; cull, brush and video are each below
+0.1\ms. The forest's default-view cost is also small: +0.46\ms{} Main,
++0.22\ms{} Lisbon, +7.24\ms{} Madeira. The cork view is the exception: 57.70\ms{} of
+solid pass, 2.53\ms{} of vegetation and 0.42/0.35\ms{} of cards/impostors.
 
-\textbf{Validation.} Card count/order hash and the per-layer seed unchanged;
-fixed-camera capture identical; the table hash unchanged; the new
-\texttt{build} timer reports the concatenate cost (expected $<$20\,ms).
+\subsection{The trace pass is the frame floor}
 
-\begin{tcolorbox}[promptbox={Prompt --- N1: reuse the worker-built cards}]
-Goal: no 161k-card rebuild on the render thread. Steps: (1) add a
-settings/revision signature to \texttt{LayerFoliage} (or derive one from the
-existing seed plus \texttt{Settings::foliage}); (2) in
-\texttt{refreshTreeFoliageAssets}, if the asset is current and its
-\texttt{instances} are non-empty, reserve the total size and append each
-layer's \texttt{instances} instead of calling
-\texttt{FoliageSystem::appendTree}; (3) keep the rebuild path when the
-signature differs or the vector is empty (the Test loader supplies transforms
-only), and move it to a worker; (4) skip the
-\texttt{waitForFrameFences}/\texttt{waitForAllPendingCommandBuffers} drain on
-first attach; (5) keep the new build/drain/upload timers. Files:
-\texttt{MyApp.cpp}, \texttt{utils/LayerFoliage.hpp},
-\texttt{utils/MainSceneLoader.hpp}. Validation: count/order hash, fixed-camera
-capture, no fence hazard with sync validation.
-\end{tcolorbox}
+The trace pass is a fullscreen 1280$\times$720 draw (three vertices) that runs
+\code{rmTraversePrimary} for every visible root with a
+\code{RM\_MAX\_STEPS = 1024} budget
+(\fpath{shaders/includes/octree/RaymarchPrelude.glsl:225}) and writes three
+RGBA32F hit records plus depth. The split path is
+\fpath{vulkan/renderer/octree/OctreeRaymarchRenderer.cpp:1475}; the shading
+pass is \code{drawShading} at line 1612.
 
-\subsection{N2: A Table Revision Is Visible After 2.76 Seconds, Not One Frame}
-\label{sec:n2}
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Case & Nodes & Roots & Trace (ms) & ns/pixel & Trace share \\
+\midrule
+Main default & 683{,}522 & 11 & \textbf{40.02} & 43.4 & 88.4\% \\
+Main cork & 683{,}522 & 11 & \textbf{107.36} & 116.5 & 63.8\% \\
+Test & \textbf{898} & 2 & \textbf{60.68} & 65.8 & 92.7\% \\
+Lisbon & 2{,}403{,}722 & 16 & 122.59 & 133.0 & 49.8\% \\
+Madeira & 2{,}195{,}168 & 11 & 66.25 & 71.9 & 33.9\% \\
+\bottomrule
+\end{tabular}
+\caption{Trace cost against table size. At 921{,}600 pixels the per-pixel cost
+is 43--133\,ns. Node count does not predict trace time: Test has 898 nodes and
+the second-slowest trace. \evM}
+\label{tab:trace}
+\end{table}
 
-\textbf{Severity: Critical.}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{renderdoc/figures/iteration4/raymarch_vs_nodes.png}
+\caption{Trace time against table size (log x). The Test scene is the
+counterexample: 898 nodes, 60.68\ms. \evM}
+\label{fig:trace-nodes}
+\end{figure}
 
-\textbf{Evidence.} The worker timing is \texttt{build 706.8\,ms, samples
-2{,}052.7\,ms} and the publish is \texttt{74.1\,ms}
-(\texttt{main\_trees\_v2\_256.log:383}). \texttt{refreshRaymarchTable} returns
-while the future is pending and only swaps/publishes when
-\texttt{wait\_for(0)} says ready (\texttt{MyApp.cpp:5359--5363}). The visible
-latency is therefore the worker duration plus one frame. The full-world scope
-is \texttt{scene.buildRaymarchTable} plus
-\texttt{buildVegetationSamples} (\texttt{MyApp.cpp:5437--5453}).
+The Test inversion is the clearest evidence that the pass is not content-bound.
+Test has 898 nodes, two roots, a single octahedron and a ceiling box, yet it
+costs 60.68\ms{} of trace --- 51.6\% more than Main's 683{,}522-node trace. The
+default Main camera is also mostly sky, so many expensive pixels do not produce
+a visible terrain surface. The trace is a per-pixel loop with a fixed global
+budget; its cost scales with pixels and steps, not with the node table.
 
-\textbf{Mechanism.} A stroke changes one layer and a bounded region, but the
-worker walks every enabled layer and re-places 404{,}179 samples. The 2.05\,s
-sampling is 74\% of the latency, and it is proportional to the whole terrain,
-not to the edit.
+\paragraph{Record bandwidth.} The split trace writes three RGBA32F attachments
+--- 48\,B/px --- clears them, and the shading pass reads them with
+\code{texelFetch}. At 1280$\times$720 that is 44.24\,MB per direction and
+\textbf{132.7\,MB} of record traffic per frame for a 3.7\,MB colour target; at
+1920$\times$1080 it is 99.5\,MB per direction. The trace fragment writes
+\code{gl\_FragDepth}, so early-Z is disabled for the pass, and misses discard
+but the clear remains unconditional. The split design buys attribution and a
+smaller shading pipeline at the cost of this traffic; an early-out reduces hit
+writes and shading reads, not the clear. \evS/\evE
 
-\textbf{Fix.} Two stages, in order: (1) cache per-layer table slices and
-rebuild only the edited layer's slice, swapping the layer root to address the
-new slice; (2) make vegetation placement incremental per bucket, re-placing
-only the buckets whose surface nodes changed. Until the layer-slice form
-exists, the worker build remains the minimum, but the double-buffered table
-format already stores contiguous per-layer BFS slices, so the slice swap is a
-local change.
+\paragraph{Step-budget A/B.} T1 exposes the budget as a push constant
+(\code{VULKAN\_PRIMARY\_STEPS}, 64--1024, default 1024) and the accepted
+iteration count as debug mode 64. The measured A/B:
 
-\textbf{Expected effect.} A one-layer edit should become one slice plus its
-buckets, target \textbf{$\le$200--500\,ms} end-to-end on the recorded host, and
-the steady-state publish stays 74\,ms. No table bytes or samples change for a
-full rebuild.
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Scene & 1024 & 512 & 256 & $\Delta$ 256 \\
+\midrule
+Test, trace & 60.25 & 60.30 & \textbf{31.54} & $-28.70$ ($-47.6\%$) \\
+Test, GPU & 62.43 & 62.46 & \textbf{33.68} & $-28.75$ ($-46.0\%$) \\
+Main, trace & 39.96 & 39.68 & \textbf{49.03} & $+9.07$ ($+22.7\%$) \\
+Main, GPU & 42.02 & 41.71 & \textbf{51.50} & $+9.48$ ($+22.6\%$) \\
+\bottomrule
+\end{tabular}
+\caption{T1 step-budget A/B. Test is step-bound and halves at 256; Main is
+neutral at 512 and regresses at 256. A global cap is not a safe default. \evM}
+\label{tab:t1-ab}
+\end{table}
 
-\textbf{Validation.} Table hash identical for a full rebuild; a single-layer
-edit produces the same hash as a full rebuild of that state; fixed-camera
-capture identical after the edit frame; syncval on the slice swap.
+The over-march map explains the shape. In the cork view the near ground is
+8--40 steps (blue/green), the distant ridge band and horizon saturate the
+128-step display clamp (red), and the sky is discarded. The expensive pixels
+are distant/horizon rays, not dense near geometry. A distance-adaptive budget
+or a sky/horizon early-out targets exactly that band; a blunt 4$\times$ cap
+turns far hits into misses on Main and costs 9.07\ms. The T1 default therefore
+stays 1024, and the adaptive rule must preserve the far hit record.
 
-\begin{tcolorbox}[promptbox={Prompt --- N2: make a revision incremental}]
-Goal: visible edit latency under 0.5\,s. Steps: (1) record the edited layer and
-dirty AABB at the paint funnel; (2) build only that layer's BFS slice into the
-ping-pong table, reusing the other slices; (3) update the layer root entry and
-version; (4) regenerate vegetation only for buckets intersecting the dirty
-AABB, keeping the other buckets; (5) publish on the next frame. Files:
-\texttt{MyApp.cpp}, \texttt{utils/LocalScene.cpp},
-\texttt{vulkan/renderer/octree/OctreeRaymarchRenderer.cpp}. Validation:
-full-rebuild hash equivalence, capture, syncval, GPU-assisted.
-\end{tcolorbox}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{renderdoc/figures/iteration4/march_heat_cork.png}
+\caption{Primary march iterations in the cork view. Blue is few steps, green
+is mid, red is the 128-step display clamp. The sky is discarded. \evD}
+\label{fig:march-heat}
+\end{figure}
 
-\textbf{Landed.} The paint funnel records the edited layer and a padded world
-AABB; undo and live terrain expansion mark the whole layer, and a layer-list
-change forces the full walk. \texttt{LocalScene::buildRaymarchTableIncremental}
-rebuilds only the dirty layer's contiguous BFS slice, splices it into a copy of
-the published table, patches the shifted absolute child bases
-(\texttt{meta.y}) and later \texttt{layerRoots[].nodeIndex} values, and falls
-back to the full build on a cap, a signature mismatch or a non-surface root.
-The full table hash is unchanged (\texttt{14460719875104966031}) and
-\texttt{VULKAN\_RAYMARCH\_VERIFY=1} logs \texttt{VERIFY MATCH} for the table
-bytes and roots. Vegetation keeps an immutable shared bucket set and re-places
-only the buckets intersecting the dirty AABB; the scoped placement verification
-also logs \texttt{VERIFY MATCH}. Section~\ref{sec:fixverify} has the final
-timings: 0.46--0.58\,s build, 0.09--0.12\,s samples and 0.13\,s publish per
-stroke; the first stroke also pays the 68.7\,MiB undo snapshot.
+\subsection{The solid pass is water-bound on Lisbon and Madeira}
 
-\subsection{N3: The Forest View Costs 1.9$\times$ the Terrain-Only View}
-\label{sec:n3}
+The solid pass reads the hit records and shades terrain and water. On Lisbon
+and Madeira, where water fills most of the frame, it is the largest cost:
+123.18\ms{} and 128.58\ms. On Main, which sees little water, it is 4.58\ms.
+Structurally the water shader can run up to \textbf{six octree marches per
+pixel}: the primary 1024-step march, a 512-step refraction lobe, a 512-step
+reflection march, and two to three shadow marches with a per-surface budget
+(default 64, hard cap 256). The A/B deltas are the sum of those lobes, which is
+why a distance cap collapses the solid pass to 3.67\ms{} and why a
+quality-preserving LOD is the only default path. \evS
 
-\textbf{Severity: High.}
-
-\textbf{Evidence.} Fixed cork camera, 128--256 ready frames, no vegetation:
-
-\begin{center}
+\begin{table}[H]
+\centering
 \small
 \begin{tabular}{@{}lrrr@{}}
 \toprule
- & \textbf{Frame} & \textbf{Traversal} & \textbf{Solid} \\
+Case & Solid & With switch off & $\Delta$ \\
 \midrule
-No trees & 119.61\,ms & 82.3\,ms & 31.2\,ms \\
-Trees, no cards & 185.98\,ms & 123.8\,ms & 58.7\,ms \\
-Trees + cards & 227.28\,ms & $\approx$129\,ms & $\approx$100\,ms \\
+Main, no shadows & 4.58 & 1.62 & $-2.96$ \\
+Test, no shadows & 4.01 & 1.42 & $-2.60$ \\
+Lisbon, no shadows & 123.18 & 84.60 & \textbf{$-38.58$} \\
+Lisbon, no reflections & 123.18 & 66.72 & \textbf{$-56.46$} \\
+Madeira, no reflections & 128.58 & 77.07 & \textbf{$-51.51$} \\
 \bottomrule
 \end{tabular}
-\end{center}
-
-Cards add \textbf{41.30\,ms} and the tree layers add \textbf{66.37\,ms};
-together they add \textbf{107.67\,ms} to a \textbf{119.61\,ms} frame. The
-default camera shows \textbf{0.35\,ms}, so the cost is entirely
-view-dependent. The cards-on samples spread \textbf{206.7--309.2\,ms} (median
-227\,ms), entirely in the solid pass; the table uses the 257-frame average.
-
-\textbf{Mechanism.} 161{,}664 alpha-tested, depth-writing, two-sided cards;
-16 cards per cluster over 10{,}104 clusters. Close to a grove, the cards
-overlap heavily and the fragment shader dominates. The branch SDF also raises
-traversal by 41.5\,ms because rays now hit branch geometry.
-
-\textbf{Fix.} Per-cluster card LOD: emit fewer cards per cluster with distance
-(or a cluster-size screen-error budget), cull whole clusters by bounding sphere
-before the draw, and consider alpha-to-coverage or a cheaper two-sided normal
-for cards beyond the first ring. Keep the impostor hand-off at the same
-distance. The card count is a content knob; a 2$\times$ reduction in the
-second ring is visually conservative and halves the overdraw there.
-
-\textbf{Expected effect.} Estimate \textbf{20--40\%} off the forest solid
-pass, bringing the cork frame from 227\,ms toward 190--205\,ms, with no change
-to the first ring or the impostor hand-off. The default camera is unchanged
-within noise.
-
-\textbf{Validation.} Fixed-camera captures at three distances; card
-count/order hash; no new alpha pop at the LOD transition; GPU-assisted
-validation.
-
-\begin{tcolorbox}[promptbox={Prompt --- N3: card LOD for the forest view}]
-Goal: halve card overdraw outside the first ring. Steps: (1) add a per-cluster
-screen-size/distance LOD to \texttt{FoliageSystem::appendTree} so it emits
-16/8/4 cards by ring; (2) add a per-cluster bounding sphere and frustum cull
-on the CPU when the flat vector is built; (3) keep the same seed and the first
-16 cards for the nearest ring so the close capture does not change; (4) keep
-\texttt{cullDistance} and the impostor hand-off unchanged. Files:
-\texttt{foliage/FoliageSystem.cpp}, \texttt{foliage/FoliageSettings.hpp},
-\texttt{MyApp.cpp}, \texttt{docs/foliage.md}. Validation: three fixed cameras,
-card hash, no alpha pop, GPU-assisted.
-\end{tcolorbox}
-
-\subsection{N4: The 36-View Impostor Bake Is 9.23 Seconds}
-\label{sec:n4}
-
-\textbf{Severity: High.}
-
-\textbf{Evidence.} The forest log splits the phase: \texttt{bake 9.22592 s,
-stamp 5.19562 s} (\texttt{main\_trees\_v2\_256.log:285}). The bake runs nine
-layer workers, each spawning four view workers
-(\texttt{utils/MainSceneLoader.hpp:288--348},
-\texttt{utils/TreeImpostor.cpp:1014--1136}), so 36 render threads run on a
-16-thread host. The worker sweep is 19.69\,s (1), 11.30\,s (2), 9.14\,s (4) and
-8.34\,s (8), i.e.\ the phase is CPU-bound and scales 2.4$\times$ across an
-8$\times$ thread range.
-
-\textbf{Mechanism.} Each of the nine layers rasterises 36 256\,px views,
-supersampled, with 12 leaf cards per cluster plus branch capsules, then builds
-a 12-level mip chain. The content, not the pool, is the ceiling. The phase is
-already separated from the stamp to avoid the 4--6$\times$ oversubscription
-the interleaved version had, so reverting the split is not an option.
-
-\textbf{Fix.} Reduce bake work per layer: share the branch/card rasterisation
-between the three pitch rows where the projection is close, drop the least
-valuable mip levels or views for the three generations that are never seen at
-full resolution, or move the bake to the GPU. A cheap first step is to bake
-only the two nearest yaw views around the dominant light/camera while the rest
-are generated at half resolution; the impostor already cross-fades, so a
-coarser side view is acceptable at the hand-off distance. A second step is a
-single shared bake pool instead of nine nested pools, but the sweep shows the
-pool is not the limiter.
-
-\textbf{Expected effect.} Estimate 9.23 $\rightarrow$ 5--6\,s with view/mip
-reduction, load 22.77 $\rightarrow$ 18--20\,s. More workers only buy 0.9\,s
-(4 $\rightarrow$ 8).
-
-\textbf{Validation.} Impostor atlas hash for the full-quality path; fixed-camera
-far capture at the hand-off distance; card count/order unchanged; no validation
-errors.
-
-\begin{tcolorbox}[promptbox={Prompt --- N4: cut the impostor bake work}]
-Goal: bake phase under 6\,s without changing the near tree. Steps: (1) add a
-quality tier to \texttt{treeimpostor::bake}: full 36 views for the two nearest
-yaw columns, half-resolution for the rest, and a 6-level mip chain at the
-coarser tier; (2) keep the atlas dimensions and the mip chain valid for the
-sampler; (3) log bake workers and per-layer bake time; (4) compare the far
-capture at the hand-off distance. Files: \texttt{utils/TreeImpostor.cpp},
-\texttt{utils/LayerImpostor.hpp}, \texttt{docs/procedural\_tree.md}. Validation:
-atlas hash for full tier, far capture, card/tree count, GPU-assisted.
-\end{tcolorbox}
-
-\subsection{N5: The Split Still Uses the Frame-Wide Timestamp Stages}
-\label{sec:n5}
-
-\textbf{Severity: Low.}
-
-\texttt{markTop}/\texttt{markBottom} write
-\texttt{VK\_PIPELINE\_STAGE\_TOP\_OF\_PIPE} and
-\texttt{VK\_PIPELINE\_STAGE\_BOTTOM\_OF\_PIPE}
-(\texttt{app/GpuProfiler.cpp:70,75}). The interval sum matches the frame
-(99.8\%), but a top-of-pipe start can absorb the previous frame's queue tail;
-disabling only the card draw moved \texttt{octreeT} by $\approx$5\,ms without
-changing the traversal. Slots 6/7 and 14/15 are read but never written, so
-\texttt{depth=0} and \texttt{water=0} in every line. Use
-\texttt{ALL\_COMMANDS} or \texttt{COLOR\_ATTACHMENT\_OUTPUT} for the pass
-boundaries and delete the dead slots. Measurement only; no frame changes.
-
-% =====================================================================
-
-% =====================================================================
-\section{Fix Verification}
-\label{sec:fixverify}
-% =====================================================================
-
-All five issues were fixed and re-measured on the same host after the shading
-atlas and the fixes landed. The clean post-fix run is
-\texttt{logs/perf/final\_main\_256.log}; the fixed-camera and N2 checks are
-named next to each number.
-
-\begin{table}[h]
-\centering
-\small
-\begin{tabular}{@{}llp{7.4cm}@{}}
-\toprule
-\textbf{ID} & \textbf{Status} & \textbf{Measured after the fix} \\
-\midrule
-N1 & \textbf{Closed} & Card build \textbf{316.43 $\rightarrow$ 7.84\,ms}; content-ready frame \textbf{365.50 $\rightarrow$ 100.14\,ms}; 9 layers reused, 0 rebuilt. A settings hash closes the load-time race. \\
-N2 & \textbf{Closed} & Incremental slice build \textbf{0.46--0.58\,s} + scoped samples \textbf{0.09--0.12\,s} + publish \textbf{0.13\,s}; table and vegetation \texttt{VERIFY MATCH}. Second-stroke edit-to-visible \textbf{0.94--1.21\,s}; first stroke adds the 68.7\,MiB undo snapshot. \\
-N3 & \textbf{Closed (near target)} & \textbf{74{,}150 / 161{,}664} cards (45.9\%) dropped before rasterisation; cork frame \textbf{227.28 $\rightarrow$ 207.84\,ms}; card pass \textbf{41.30 $\rightarrow$ 35.57\,ms}. \\
-N4 & \textbf{Closed} & Bake \textbf{9.23 $\rightarrow$ 5.35\,s}; load \textbf{22.77 $\rightarrow$ 18.73\,s}; full-quality control 10.57\,s bake / 24.54\,s load; far A/B within run-to-run noise. \\
-N5 & \textbf{Closed} & Synchronization2 \texttt{ALL\_COMMANDS} timestamps; \texttt{imgui} \textbf{0.37 $\rightarrow$ 0.00008\,ms}; card toggle no longer moves \texttt{octreeT}; depth/water intervals retired. \\
-\bottomrule
-\end{tabular}
-\caption{Post-fix status. The status table is the measured result; the issue
-sections above retain the mechanism and the pre-fix evidence.}
+\caption{Solid-pass isolation. The whole-frame deltas are larger because the
+trace also moves slightly: $-2.59$ Main shadows, $-41.31$ Lisbon shadows,
+$-60.73$ Lisbon reflections, $-53.31$ Madeira reflections. \evM}
+\label{tab:shading-ab}
 \end{table}
 
-\subsection{Post-Fix Budgets}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{renderdoc/figures/iteration4/ab_isolation.png}
+\caption{Signed A/B deltas against the matching baseline; negative is faster.
+The water scenes lose 51--61\ms{} of solid work when reflections are off and
+39\ms{} when shadows are off. \evM}
+\label{fig:ab}
+\end{figure}
 
-\begin{center}
-\footnotesize
-\begin{tabular}{@{}p{5.7cm}rp{4.9cm}@{}}
-\toprule
-\textbf{Measurement} & \textbf{Value} & \textbf{Evidence} \\
-\midrule
-\texttt{LocalScene::loadScene} & 18.73\,s & \texttt{final\_main\_256.log:322} \\
-Forest total & 10.60\,s & same log:283 \\
-Impostor bake / stamp & 5.35\,s / 5.26\,s & same line \\
-Table nodes / roots & 683{,}522 / 11 & same log:372 \\
-Table build / samples & 793.8\,ms / 1{,}970.3\,ms & same log:381 \\
-Publish / upload & 43.3\,ms / 16.0\,ms & same line \\
-Card build / drain / upload & 7.84 / 0.26 / 36.16\,ms & same log:334 \\
-Content-ready card frame & 100.14\,ms & same log:347 \\
-Table-publish frame & 203.91\,ms & same log:382 \\
-Next frame & 116.35\,ms & same log:383 \\
-Steady GPU average & 46.83\,ms & same log:431 \\
-Steady traversal / shading & 40.70 / 5.36\,ms & same log:411 \\
-No-tree steady GPU & 46.00\,ms & \texttt{final\_notrees\_256.log:356} \\
-Full-quality bake control & 10.57\,s & \texttt{final\_fullquality\_128.log:296} \\
-Full-quality load control & 24.54\,s & same log:333 \\
-Cork cards / no cards / no trees & 207.84 / 172.27 / 116.29\,ms & \texttt{final2\_cork\_*.log} \\
-Cork card cost (cards $-$ no cards) & 35.57\,ms & 207.84 $-$ 172.27 \\
-Cork tree cost (no cards $-$ no trees) & 55.98\,ms & 172.27 $-$ 116.29 \\
-\bottomrule
-\end{tabular}
-\end{center}
+The A/B deltas are a ceiling, not a sum: shadows and reflections both add
+per-pixel rays to the same water fragments, so their costs overlap. The
+no-reflection Lisbon frame is still 66.72\ms{} of solid; a hypothetical frame
+with both lobes off would be lower than either single switch. The T2 opt-in
+distance caps demonstrate the ceiling: bounding reflections at 900\,m and
+shadows at 1400\,m (fade from 1000\,m) produces
+\textbf{121.73\ms} total, with solid at \textbf{3.67\ms} --- a 124.6\ms{}
+(50.6\%) frame saving. The image cost is visible: the Tagus loses its
+reflection and shadow detail and becomes a flat cyan plane. The caps are
+therefore opt-in, and the correct next step is a reflection LOD, not a distance
+cut.
 
-\subsection{N1: The Card Rebuild Is Gone, With a Settings Guard}
+\subsection{Secondary passes and geometry}
 
-The content-ready frame now concatenates the nine worker-built
-\texttt{LayerFoliage::instances} vectors and uploads them: \textbf{7.84\,ms}
-build, \textbf{0.26\,ms} fence drain, \textbf{36.16\,ms} upload for
-161{,}664 cards, against \textbf{316.43\,ms} build before. The frame falls
-from \textbf{365.50\,ms} to \textbf{100.14\,ms}; the remaining cost is the
-instance upload plus the frame floor. The Test loader's transform-only asset
-still takes the rebuild path. A new \texttt{foliage::hashSettings()} stored in
-\texttt{LayerFoliage::settingsHash} detects a settings edit that lands while
-the loader is still stamping, which the old dirty flag alone could miss.
-
-\subsection{N2: Incremental Table and Scoped Vegetation}
-
-The table worker copies the current published table, rebuilds only the edited
-layer's contiguous BFS slice, splices it, and patches every shifted absolute
-child base plus the later layer roots. The full table hash is unchanged and
-\texttt{VULKAN\_RAYMARCH\_VERIFY=1} logs \texttt{VERIFY MATCH} for the table
-bytes and roots after a stroke. Vegetation keeps an immutable shared bucket set
-and re-places only the buckets intersecting the dirty AABB; the scoped
-placement verification also logs \texttt{VERIFY MATCH}.
-
-A second stroke on the Opaque layer measured \textbf{0.46--0.58\,s} incremental
-build, \textbf{0.09--0.12\,s} scoped samples (4--6 of 8--18 buckets replaced),
-and \textbf{0.13\,s} publish. End-to-end, command to published revision, was
-\textbf{0.94--1.21\,s}; the remaining gap is the octree brush apply and the
-frame boundary, not the table worker. The first stroke on a layer still pays
-the \textbf{68.7\,MiB} zlib undo snapshot on the render thread
-(\texttt{[BrushUndo] layer 0 base snapshot}), which makes that one stroke about
-2\,s. The terrain layer's whole-slice rebuild is the floor; a region-limited
-BFS is the next step, not a correctness issue.
-
-\subsection{N3: Card LOD Drops 45.9\% of the Instances}
-
-The per-card rank (packed above the atlas cell in
-\texttt{FoliageInstance::atlasCell}) drives a projected-size vertex LOD with
-16/8/4 ranks. At the cork camera \textbf{74{,}150 of 161{,}664 cards (45.9\%)}
-are dropped before rasterisation, with the nearest crowns unchanged. The card
-pass falls from \textbf{41.30\,ms} to \textbf{35.57\,ms} and the frame from
-\textbf{227.28\,ms} to \textbf{207.84\,ms} (no cards 172.27\,ms; no trees
-116.29\,ms). The audit target was 190--205\,ms, so this is a \textbf{2.8\,ms
-near miss}; the remaining card cost is the near-ring overdraw, which the
-distance LOD deliberately keeps. The deterministic tree regression passes
-with the LOD enabled (repeat mean 1.30, families 30.96/29.81, cork toggle
-1.60).
-
-\subsection{N4: The Impostor Bake Tier}
-
-The bake now renders row 1 (22$^\circ$, the common horizontal view) at full
-256\,px colour / 128\,px shading and rows 0/2 at half resolution, then
-replicates the 128\,px cells into the fixed 256\,px atlas. The atlas
-dimensions, 12-level mip chain, view order and renderer/shader ABI are
-unchanged. The clean A/B is \textbf{5.35\,s tier} versus \textbf{10.57\,s full}
-bake, and \textbf{18.73\,s tier} versus \textbf{24.54\,s full} load. Row 1 is
-bit-identical; the off-axis rows are exact 2$\times$2 upscales with 0 bad
-blocks and $\pm$0.05\% covered-texel difference. At 800\,m the tier/full
-capture difference is \textbf{mean 1.12 / 5.27\% differing}, below the
-tier-repeat noise floor of \textbf{1.48 / 6.46\%}. \texttt{VULKAN\_BAKE\_FULL\_QUALITY=1}
-restores the all-row full bake for A/B.
-
-\subsection{N5: Honest Timestamps}
-
-\texttt{markTop}/\texttt{markBottom} use \texttt{vkCmdWriteTimestamp2} with
-\texttt{ALL\_COMMANDS} on the Synchronization2 path, with the legacy
-top/bottom call only as a fallback. The \texttt{[gpu]} line now prints
-\texttt{total sky solid veg post imgui octreeT octreeS sdf fps}; the dead
-depth/water intervals and the \texttt{octree} aggregate are gone. The old
-\texttt{imgui} interval fell from \textbf{0.37\,ms} to \textbf{0.00008\,ms},
-and disabling only the card draw no longer moves \texttt{octreeT} (cork cards
-116.2--116.7\,ms, no cards 116.1--116.2\,ms). The interval sum is within a few
-percent of the frame; the missing remainder is unmarked cull/derive/present
-work. GPU-assisted validation is unavailable on this host because
-\texttt{vkCreateDevice} aborts before any profiler code; normal debug
-validation is clean.
-
-\subsection{Residual Risks}
-
-\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
-\item The first brush stroke on a layer still pays the 68.7\,MiB undo snapshot;
-      it is outside N2's table scope but dominates that one stroke.
-\item N2's terrain slice rebuild is \textbf{0.46--0.58\,s}; a region-limited BFS
-      is required to reach the original 200--500\,ms target consistently.
-\item N3 is \textbf{2.8\,ms} above the 205\,ms target; reducing near-ring cards
-      or adding a card depth prepass is the next lever, with a visual gate.
-\item N4's half-resolution off-axis rows soften steep-pitch leaf/normal detail;
-      coverage is preserved, but a future golden-image gate needs a
-      tier-aware reference.
-\item The benchmark and load timings remain host-dependent; the clean A/Bs
-      above are the only comparable sets.
-\end{itemize}
-
-\section{Deliberately Unchanged}
-\label{sec:unchanged}
-% =====================================================================
-
-\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
-\item \textbf{The 96-byte node record and the shader ABI.} H2 changed where
-      the bytes live, not their layout; the payload stays 32\,B.
-\item \textbf{The 786{,}432-node constant.} H1 changes the accounting and the
-      failure mode, not the budget, and no scene content is reduced.
-\item \textbf{\texttt{minSize}, the LOD ladder and the root-doubling
-      lattice.} C1 and N2 move work; they do not change what is built.
-\item \textbf{The 108 tree instances and the 3$\times$3 archetypes.}
-\item \textbf{The 16 cards per cluster and the 2500\,m cull distance.} N3 is
-      the item that may change them; this audit keeps the default content.
-\item \textbf{The 4M vegetation sample cap and the 0.04 density.} N2 changes
-      \emph{when and where} placement runs, not how many blades exist.
-\item \textbf{The 0.4\,s debounce for layer-list changes.} N2 changes the
-      rebuild scope, not the delay (brush edits start the worker immediately).
-\item \textbf{The 36-view atlas and the 12-mip chain.} N4 tiers the raster
-      resolution per pitch row; the view count, atlas dimensions and mip chain
-      are unchanged.
-\item \textbf{The queue role map.} M4 documents the aliasing; it does not add
-      queues.
-\item \textbf{Validation configuration.} GPU-assisted and synchronization
-      validation stay mandatory for every item above.
-\item \textbf{Texture decode, GDAL, pipeline cache and the weather model.}
-      Out of scope, as in the preceding audits.
-\end{itemize}
-
-% =====================================================================
-\section{Implementation Roadmap and Expected Deltas}
-% =====================================================================
-
-\begin{table}[h]
+\begin{table}[H]
 \centering
 \small
-\begin{tabular}{@{}lp{5.0cm}p{6.0cm}@{}}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-\textbf{Item} & \textbf{Change} & \textbf{Measured effect} \\
+Case & Solid & $\rightarrow$ cards & $\rightarrow$ impostors & Veg & Sky & Post \\
 \midrule
-N1 & Reuse worker-built layer card vectors; settings hash guard &
-     card build 316.4 $\rightarrow$ 7.8\,ms; content-ready frame
-     365.5 $\rightarrow$ 100.1\,ms; 9 layers reused, 0 rebuilt \\
-N4 & Pitch-row impostor bake tier &
-     bake 9.23 $\rightarrow$ 5.35\,s; load 22.77 $\rightarrow$ 18.73\,s;
-     full-quality control 10.57\,s / 24.54\,s \\
-N2 & Layer-slice table rebuild + bucket-scoped vegetation &
-     worker 2.76 $\rightarrow$ 0.58\,s; samples 2.05 $\rightarrow$ 0.11\,s;
-     publish 0.13\,s; edit-to-visible 1.21\,s \\
-N3 & Per-card rank LOD &
-     74{,}150 / 161{,}664 cards dropped; card pass 41.3 $\rightarrow$ 35.6\,ms;
-     cork frame 227.3 $\rightarrow$ 207.8\,ms (2.8\,ms over target) \\
-N5 & Synchronization2 timestamp stages; remove dead slots &
-     \texttt{imgui} 0.37 $\rightarrow$ 0.00008\,ms; card toggle no longer
-     moves \texttt{octreeT} \\
+Main default & 4.58 & 0.00 & 0.00 & 0.21 & 0.10 & 0.26 \\
+Main cork & 57.70 & 0.42 & 0.35 & 2.53 & 0.11 & 0.40 \\
+Test & 4.01 & 0.00 & 0.00 & 0.00 & 0.11 & 0.29 \\
+Lisbon & 123.18 & 0.00 & 0.00 & 0.01 & 0.11 & 0.34 \\
+Madeira & 128.58 & 0.00 & 0.00 & 0.01 & 0.12 & 0.35 \\
 \bottomrule
 \end{tabular}
+\caption{Sub-intervals inside the solid pass and the remaining secondary
+passes. Cards and impostors are already inside solid and are shown for
+attribution only. \evM}
+\label{tab:secondary}
 \end{table}
 
-All five items landed. The remaining work is the residual set in
-Section~\ref{sec:fixverify}: the first-stroke undo snapshot, a region-limited
-BFS for the terrain slice, near-ring card overdraw, and the N4 off-axis
-quality tier. Nothing in the roadmap changed a node value, a table byte or the
-scene content outside the validated capture gates; the gate in
-Section~\ref{sec:gate} is the contract.
+The leaf-card pass is cheap in the measured cork frame (0.42\ms) even though
+the maximal overdraw replay reaches 62 layers. The cards are alpha-cutout and
+depth-tested; early-z rejects most layers. The pass is a latent cost, not the
+current limiter: it would become visible if the trace and water costs fell, or
+at a higher resolution. The vegetation pass is 2.53\ms{} at the cork camera and
+0.21\ms{} on the default Main camera; it is not a general limiter. Sky and post
+are essentially fixed costs (0.10--0.12\ms{} and 0.26--0.40\ms). Cull, brush,
+video and SDF are all below 0.1\ms.
 
-% =====================================================================
-% Keep the final score section on one page and in source order: the rubric
-% table is set as a non-float so it cannot be flushed above its heading.
-\clearpage
-\section{Overall Score}
-\label{sec:score}
-% =====================================================================
+\paragraph{Structural costs not in the pass table.} Two costs are visible in
+the code but not as named passes. First, the solid shade is recorded
+\emph{before} the tree impostors and leaf cards, and its pipeline has depth
+testing disabled. Tree geometry therefore cannot depth-cull the terrain shading:
+at the cork camera 57.70\ms{} of solid is paid before 0.42\ms{} of cards, even
+though cards cover 7.27\% of the pixels. A depth prepass or a reorder is a
+future lever, roughly $0.10 \times 57.70 = 5.8$\ms{} at cork if the covered
+pixels would otherwise shade; it needs a visual gate and is not a numbered task.
+Second, the brush preview is recorded unconditionally every frame (0.052\ms{}
+Main, 0.375\ms{} Test), the video layer clears two full-resolution targets even
+with no video content (0.008\ms), the swapchain scope declares and clears a D32
+depth attachment that no in-scope draw uses, and the cached equirect sky still
+submits an empty command buffer. The SDF and bounding-box passes already have
+idle elision; brush and video do not. Individually these are small; together
+they are the remaining 0.4--0.6\ms{} of non-octree frame time. \evS/\evE
 
-\subsection{Rubric (This Audit's Scope)}
+\paragraph{Sky caveat.} The measured sky is cloudless: \code{Settings::cloudsEnabled}
+defaults false while \code{CloudSettings::enabled} defaults true, so the
+2{,}048$\times$1{,}024 equirect probe is not exercised by the matrix. With
+clouds on, the probe becomes a 2.1\,Mpx $\times$ up to 24-step $\times$ 3-tier
+march every frame, because the cache is forced while clouds are active. The
+probe is not in any \code{[Bench]} interval. Do not compare a cloudless sky
+budget with a cloudy one. \evS
 
-\begin{center}
+\subsection{Synchronization, queues and barriers}
+
+The engine uses three frames in flight and timeline semaphores for the
+cross-queue graph. \fpath{vulkan/renderer/SceneQueues.hpp} assigns roles from
+the device's parallel graphics-queue pool: vegetation \code{pg[1]}, SDF
+\code{pg[2]}, bounding boxes \code{pg[3]}, solid \code{pg[5]}, sky
+\code{pg[7]}, brush \code{pg[8]}; each role aliases the single graphics queue
+when the pool is smaller. On this host only five graphics queues are distinct
+despite the nine requested, so \textbf{solid, sky and brush alias the main
+graphics queue}; vegetation, SDF and bounding boxes still get separate queues.
+The alias is logged (\code{solidQueue=aliased}). It limits the theoretical
+overlap of the three fullscreen producers but is not a measured stall: the GPU
+timeline is one long trace/solid chain, and the capture shows no idle gaps
+attributable to barriers. The dependency graph is:
+
+\begin{verbatim}
+cull (incl. brush early pass + all GPU culls) -> tlCull
+vegetation -> tlVeg        sdf -> tlSdf        bbox -> tlBbox
+solid waits tlCull@v       sky -> tlSky         views -> tlViews
+main composite waits tlSolid, tlVeg, tlSdf, tlBbox, tlSky, tlViews
+\end{verbatim}
+
+The RenderDoc inventory shows 72 pipeline barriers for 17 draws on Main and
+67 for 5 draws on Test. The barrier count is high relative to the draw count,
+but it is the transition/handoff pattern of the split octree pass, the
+offscreen targets and queue-family ownership, not evidence of a stall. At 17
+draws the CPU draw cost is irrelevant; the barriers are the only per-frame API
+structure that could still be consolidated, and that is a low-priority
+hygiene item rather than a task in this audit. No validation errors were
+observed in the measured runs.
+
+The timestamps are honest after N5: start marks use \code{ALL\_COMMANDS}, and
+the card interval ends on \code{COLOR\_ATTACHMENT\_OUTPUT} so the card
+fragment tail does not leak into the next interval. The dead depth and water
+slots are retired. A card-on/card-off A/B leaves the traversal interval at
+116.1--116.7\ms, which is the expected 0.1--0.5\ms{} attribution noise.
+
+\subsection{RenderDoc capture inventory}
+
+\begin{table}[H]
+\centering
 \small
-\begin{tabular}{@{}lcp{7.0cm}@{}}
+\begin{tabular}{@{}lrrL{0.28\textwidth}@{}}
 \toprule
-\textbf{Category} & \textbf{Wt.} & \textbf{Score and justification} \\
+Property & Main & Test & Who pays it \\
 \midrule
-Octree population and load & 25\% & \textbf{8.0} --- load 18.73\,s, forest
-10.60\,s (bake 5.35, stamp 5.26 at the critical-path floor). The 36-view bake
-has a quality tier and the load target is met. \\
-Table build, upload and publish & 25\% & \textbf{8.0} --- 793.8\,ms worker
-build, 1{,}970.3\,ms sampling, 43.3\,ms publish, device-local 65.62\,MB
-upload and 13.1\% headroom; incremental edits rebuild one slice and 0.11\,s of
-samples. \\
-First-frame and interactive latency & 20\% & \textbf{7.0} --- card frame
-100.14\,ms, table frame 203.91\,ms, steady 46.83\,ms; edit-to-visible
-0.94--1.21\,s after the undo snapshot. The 0.5\,s target is not met. \\
-Foliage rendering & 15\% & \textbf{7.5} --- 45.9\% of cards dropped, card
-cost 35.57\,ms and cork frame 207.84\,ms (2.8\,ms over target); 128\,MiB of
-impostor atlases. \\
-Instrumentation and evidence & 15\% & \textbf{8.5} --- bake/stamp,
-card/upload and incremental timers, corrected benchmark average, honest
-Synchronization2 intervals; GPU-assisted validation unavailable on this host. \\
+Capture size & 1.57\,GB & 1.43\,GB & --- \\
+Frame & 6283 & 3558 & --- \\
+Chunks & 1{,}695 & 1{,}389 & --- \\
+Draws & 17 & 5 & geometry/cards/impostors \\
+Dispatches & 5 & 5 & cull, derive, compute \\
+Pipeline binds & 17 & 12 & state changes \\
+Descriptor binds / updates & 26 / 3 & 11 / 2 & per-pass sets, upload path \\
+Pipeline barriers & \textbf{72} & \textbf{67} & layout/queue dependencies \\
+Dynamic-rendering scopes & 9 & 7 & pass boundaries \\
+Command buffers & 10 & 9 & parallel recording \\
+Queue submits & 19 & 17 & frame + async uploads \\
+Images / buffers & 102 / 68 & 84 / 40 & live frame resources \\
+Image views & 542 & 524 & per-frame/slice views \\
+Shader modules & 22 & 13 & pipelines \\
+Graphics / compute pipelines & 12 / 3 & 7 / 3 & pass set \\
 \bottomrule
 \end{tabular}
-\end{center}
+\caption{RenderDoc XML-decoded counts for one steady frame each. Counts are
+recorded commands, not API calls at startup. \evC}
+\label{tab:capture}
+\end{table}
 
-\subsection{Overall: 7.8/10 Scope, 6.1/10 Combined}
+The low draw count (17 Main) confirms that CPU submission is not the frame
+limiter. The high barrier count is the structural cost of the split pass and
+the offscreen composite; it is a candidate for consolidation only after the
+trace and water fixes, when the frame is short enough for a 1--2\ms{} CPU
+overhead to matter.
 
-\begin{equation}
-0.25(8.0) + 0.25(8.0) + 0.20(7.0) + 0.15(7.5) + 0.15(8.5) = \mathbf{7.775}
-\end{equation}
+\subsection{Overdraw and over-march}
 
-The preceding setup audit scored the combined engine 5.8/10. This scope is
-runtime behaviour and deserves more than the 10\% setup weight, so it is folded
-in at 15\%:
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Mode & Cards total & Drawn & Max layers & Coverage & p50 & p90 & p99 \\
+\midrule
+Rendered & 161{,}664 & 13{,}080 & 60 & 7.27\% & 6 & 21 & 35 \\
+Maximal & 161{,}664 & 161{,}664 & \textbf{62} & 10.47\% & 7 & 21 & 35 \\
+Ranks 8 (T13) & \textbf{80{,}832} & --- & \textbf{36} & 9.55\% & --- & \textbf{11} & \textbf{19} \\
+\bottomrule
+\end{tabular}
+\caption{Leaf-card overdraw in the Main cork view. Percentiles are over covered
+pixels; coverage is the share of 921{,}600 pixels with at least one card layer.
+\evD}
+\label{tab:overdraw}
+\end{table}
 
-\begin{equation}
-0.85(5.8) + 0.15(7.775) = \mathbf{6.096}
-\end{equation}
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.48\textwidth}
+  \includegraphics[width=\linewidth]{renderdoc/figures/iteration4/overdraw_cork_maximal.png}
+  \caption{Layer count, normalised to 62.}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.48\textwidth}
+  \includegraphics[width=\linewidth]{renderdoc/figures/iteration4/overdraw_cork_maximal_overlay.png}
+  \caption{Maximal map over the cork screenshot.}
+\end{subfigure}
+\caption{Maximal leaf-card overdraw. The hot regions are crown interiors; the
+512\,m cull removes the right-hand crown but not the near layers. \evD}
+\label{fig:overdraw}
+\end{figure}
 
-The design is still the right one: one flattened table that the march reads
-directly, a worker-built immutable revision, a device-local upload, a
-near/far tree representation and an incremental edit path. The fixes removed
-the duplicated card build, made the revision layer-scoped, added the bake tier
-and dropped 45.9\% of the far cards without touching the near ring. The
-remaining cost is localized: the first-stroke undo snapshot, the terrain slice
-floor, near-ring overdraw and the off-axis bake tier. Those are follow-ups, not
-a redesign.
+The maximal replay is a geometric layer count, not GPU time. The rendered
+frame already drops 148{,}584 of 161{,}664 cards and the measured card interval
+is 0.42\ms{} inside the 57.70\ms{} solid pass. The map identifies where a card LOD
+or impostor fallback would remove raster work, not where the frame is currently
+shading-bound. T13's ranks-8 gate halves the card count and cuts the overdraw
+tail (p99 35 $\rightarrow$ 19, max 62 $\rightarrow$ 36), but it is opt-in
+because the near ring is intentionally unchanged.
 
+% =====================================================================
+\section{Load-Time Performance and the Load/Frame Mismatch}
+% =====================================================================
+
+\subsection{The forest dominates load}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Case & Load & Forest & Placement & Stamp & Table & Publish \\
+\midrule
+Main default & 15.35\s{} & 19.19\s{} & --- & 7.82\s{} & 0.675\s{} & 98.5\ms{} \\
+Main no trees & 7.05\s{} & --- & --- & --- & 0.542\s{} & 10.8\ms{} \\
+Lisbon default & 64.59\s{} & 21.42\s{} & 5.80\s{} & 7.23\s{} & 4.078\s{} & 100.6\ms{} \\
+Lisbon no trees & 41.94\s{} & --- & --- & --- & 2.760\s{} & 95.7\ms{} \\
+Madeira default & 40.87\s{} & 23.44\s{} & 5.94\s{} & 7.80\s{} & 2.848\s{} & 90.5\ms{} \\
+Madeira no trees & 17.39\s{} & --- & --- & --- & 3.752\s{} & 56.9\ms{} \\
+Test & 0.02\s{} & --- & --- & --- & 0.001\s{} & 3.6\ms{} \\
+\bottomrule
+\end{tabular}
+\caption{Load and content build. The forest total is the builder's own timer;
+it can overlap the loader (Main) or block it (Lisbon/Madeira). \evM}
+\label{tab:load}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{renderdoc/figures/iteration4/scene_load.png}
+\caption{Load with and without the forest, with the forest delta and the
+asynchronous build timer annotated. Lisbon and Madeira pay 22.7--23.5\s{} for
+trees that the default camera culls to 0.2--7.2\ms. \evM}
+\label{fig:load}
+\end{figure}
+
+The forest is 19.2\s{} of work on Main, 21.4\s{} on Lisbon and 23.4\s{} on
+Madeira. The stamp is 7.2--7.8\s{} of that; the residual 8.4--11.3\s{} is
+generation and the 48-view impostor bake. The shared tree-model cache
+(\code{06e8c008}) removes duplicate model work when several scenes are loaded;
+these runs are cold, so the numbers are the worst-case first build.
+
+\paragraph{Working-tree drift.} The working tree also contains newer OSM
+forest content; the OSM road pass present in the measured tree has since been
+removed. A separate Madeira run logged \textbf{74.93\s{}} load,
+3{,}281{,}284 nodes, 14.30\s{} stamp, 27.24\s{} road pass, 19.27\s{} terrain,
+9.36\s{} tree-model generation/bake, 3.46\s{} table build, 88.24\ms{} publish
+and 14.74\s{} grass sampling. Those numbers are not the controlled matrix and
+are not used in the ledger; they are a warning that content growth can dominate
+the deltas. The controlled 40.87\s{}/2.20M-node case is the baseline for every
+gain in this report.
+
+\subsection{Load cost versus frame cost}
+
+The forest's load cost and its frame cost are wildly different per scene. At
+60\fps, the number of frames needed to accumulate the same forest GPU time is
+\code{load\_delta / frame\_delta}; the wall time is that count divided by 60.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Case & Load delta & Frame delta & Frames to amortize & Wall at 60\fps{} \\
+\midrule
+Main & 8.30\s{} & 0.46\ms{} & 18{,}043 & 5.0\,min \\
+Lisbon & 22.66\s{} & 0.22\ms{} & 103{,}000 & \textbf{28.6\,min} \\
+Madeira & 23.48\s{} & 7.24\ms{} & 3{,}243 & \textbf{0.9\,min} \\
+\bottomrule
+\end{tabular}
+\caption{Load/frame mismatch. Lisbon pays 22.7\s{} of load for a forest the
+default view almost never shades; Madeira's forest is visible every frame and
+amortizes in under a minute. \evE}
+\label{tab:amortize}
+\end{table}
+
+This is the key classification of the forest work. Lisbon's forest is almost
+entirely a \textbf{load-time} cost; Madeira's is a \textbf{frame-time} cost.
+A single ``forest is slow'' fix is therefore wrong: T3 (build order/late
+binding) targets Lisbon, while a card/impostor LOD targets Madeira. Main sits
+between them (5\,min to amortize).
+
+\subsection{Table build, publish and memory}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Case & Nodes & Roots & Node cap & Table (MiB) & Build (ms) & Publish (ms) \\
+\midrule
+Main & 683{,}522 & 11/16 & 16.3\% & 62.6 & 674.6 / \textbf{494.7} & 98.5 $\rightarrow$ \textbf{9.20} \\
+Lisbon & 2{,}403{,}722 & \textbf{16/16} & 57.3\% & 220.1 & 4{,}078 / \textbf{2{,}439.7} & 100.6 $\rightarrow$ \textbf{59.29} \\
+Madeira & 2{,}195{,}168 & 11/16 & 52.3\% & 201.0 & 2{,}848 / 1{,}700--2{,}000$^\ast$ & 90.5 $\rightarrow$ 50--60$^\ast$ \\
+Test & 898 & 2/16 & 0.02\% & 0.1 & 1.2 & 3.6 \\
+\bottomrule
+\end{tabular}
+\caption{Node table and publish. Table bytes use 96\,B/node; build is the
+matrix serial time and the T5 parallel time; publish is the iteration-4
+baseline and the landed T8 full path. $^\ast$Madeira parallel/publish is an
+estimate, not measured. \evM/\evE}
+\label{tab:table}
+\end{table}
+
+At 96\,B/node the table is 62.6\mib{} (Main), 220.1\mib{} (Lisbon) and
+201.0\mib{} (Madeira). The T8 full path uploads Main in 9.20\ms{} (7.13\gbps)
+and Lisbon in 59.29\ms{} (3.89\gbps), versus 98.5 and 100.6\ms{} before the fix.
+The cork run logged a 226.0\ms{} publish for the same 683{,}522-node table; that
+is a host/run outlier, not a second cost model. The partial-page path
+(64\,KiB diffs plus a persistent staging arena) is in place but was not
+exercised because these runs publish only one revision; it needs a second
+revision (a scene edit) to measure.
+
+Lisbon is the budget pressure point: \textbf{16/16 roots} (zero headroom) and
+57.3\% of the 4{,}194{,}304-node cap (1{,}790{,}582 nodes, or 42.7\%
+headroom). Main is 11/16 and 16.3\%; Madeira is 11/16 and 52.3\%. The visible
+node cap was raised from 3{,}145{,}728 to 4{,}194{,}304 during the T7 round,
+which is why older reports quote 76.4\% for Lisbon; the current live percentage
+is 57.3\%. The root cap did not move.
+
+\subsection{First-interactive latency}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Case & Load & Steady GPU frame & Load / frame \\
+\midrule
+Main & 15.35\s{} & 45.25\ms{} & \textbf{339$\times$} \\
+Lisbon & 64.59\s{} & 246.29\ms{} & \textbf{262$\times$} \\
+Madeira & 40.87\s{} & 195.41\ms{} & \textbf{209$\times$} \\
+\bottomrule
+\end{tabular}
+\caption{First-interactive latency against the steady frame. The load is
+200--339 steady frames long; it is the dominant user-visible cost even on the
+water scenes. \evE}
+\label{tab:load-frame}
+\end{table}
+
+The load is 200--339 steady frames long. A user waits 15--65\s{} for
+\code{loadScene} and another 0.7--4.2\s{} for the first table revision
+(Table~\ref{tab:table}), then sees 4--22\fps. Optimizing the steady frame
+without touching load improves the experience after the wait; optimizing load
+without touching the frame shortens the wait. Both are needed, which is why the
+roadmap runs the trace/water work and the forest work in parallel workstreams.
+
+% =====================================================================
+\section{Task Register: Prompts and Expected Gains}
+\label{sec:tasks}
+% =====================================================================
+
+Each task card has the same shape: classification and status, measured
+evidence, mechanism, fix, an expected-gain table with the measured ceiling and
+the arithmetic, a copy-paste prompt, and the validation gate. ``Landed'' means
+the change is in the tree; the prompt then targets the remaining part or the
+verification. Gains are ranges because most fixes are not yet measured; the
+basis column says whether a row is a measured ceiling (\evM) or an estimate
+(\evE).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lL{0.08\textwidth}L{0.12\textwidth}L{0.42\textwidth}L{0.10\textwidth}@{}}
+\toprule
+ID & Class & Status & Primary expected gain & Card \\
+\midrule
+T1 & G & partial & $-8$--$12$\ms{} Main trace; $1.2$--$1.4\times$ frame & \S\ref{sec:t1} \\
+T2 & G & partial & $-25$--$40$\ms{} Lisbon solid; $1.1$--$1.2\times$ frame & \S\ref{sec:t2} \\
+T3 & L & partial & $-4.1$\s{} first forest; $-6.6$--$12.6$\s{} Lisbon/Madeira load & \S\ref{sec:t3} \\
+T4 & L & landed & $-1.2$\s{} stamp; at most $1.26$\s{} more at 9/9 & \S\ref{sec:t4} \\
+T5 & L & landed & $-0.24$\s{} Main, $-1.64$\s{} Lisbon; $-0.9$--$1.1$\s{} Madeira & \S\ref{sec:t5} \\
+T6 & C & partial & $-2$--$4$\ms{} CPU frame; $1.4$--$1.9\times$ & \S\ref{sec:t6} \\
+T7 & S & landed & $0$\ms; 16 extra root slots; 42.7\% node headroom & \S\ref{sec:t7} \\
+T8 & L & landed full & $-89$\ms{} Main, $-41$\ms{} Lisbon; partial $<20$\ms{} target & \S\ref{sec:t8} \\
+T9 & M & handoff & $0$\ms; exact $N$ and p95 instead of $N+1$ & \S\ref{sec:t9} \\
+T10 & M & partial & $364$\s{} $\rightarrow$ $\le10$\s{} shader A/B; $36$--$60\times$ & \S\ref{sec:t10} \\
+T11 & C & landed & $-2.0$--$2.3$\ms{} debug record; $-53.5\%$ instructions & \S\ref{sec:t11} \\
+T12 & C & partial & $-0.2$--$0.3$\ms{} frame; quieter benchmark logs & \S\ref{sec:t12} \\
+T13 & G & opt-in & $-0.2$--$0.3$\ms{} now; p99 $35\rightarrow19$ & \S\ref{sec:t13} \\
+\bottomrule
+\end{tabular}
+\caption{Task gain summary. The class codes are G (GPU), L (load/content), C
+(CPU), S (scalability), M (measurement). Every row has a full prompt in its
+card. \evM/\evE}
+\label{tab:task-summary}
+\end{table}
+
+\subsection{T1 --- Primary trace early-out and adaptive budget}
+\label{sec:t1}
+
+\paragraph{Classification.} GPU steady state, fill/step-bound; severity
+critical; priority P0; effort high; status \textbf{partial}. The telemetry and
+the \code{VULKAN\_PRIMARY\_STEPS} A/B knob are landed; the default is still a
+fixed 1024-step budget with no sky/horizon early-out.
+
+\paragraph{Evidence.} Trace 40.02\ms{} Main (88.4\%), 60.68\ms{} Test (92.7\%),
+122.59\ms{} Lisbon (49.8\%), 66.25\ms{} Madeira (33.9\%) and 107.36\ms{} cork
+(63.8\%). Test has 898 nodes. The 256-step A/B halves Test (60.25 $\rightarrow$
+31.54\ms) but regresses Main (39.96 $\rightarrow$ 49.03\ms), so the fix cannot
+be a global cap.
+
+\paragraph{Mechanism.} Every pixel runs the primary march; a mostly-sky frame
+still pays for rays that leave every root interval, and the budget is a single
+global constant rather than a screen-space/distance rule. The over-march map
+shows the expensive pixels are the distant/horizon band, not the near geometry.
+The split pass also pays 48\,B/px of record traffic (44.24\,MB per direction at
+720p, 132.7\,MB per frame with the clear and read); the trace fragment writes
+\code{gl\_FragDepth}, so early-Z is disabled and a miss still pays the clear.
+
+\paragraph{Fix.} Keep the landed telemetry (mode 64, \code{meta.w}) and the
+push-constant budget. Add an explicit sky/horizon early-out: if the ray leaves
+every root interval without a candidate, return the cleared record immediately.
+Scale the primary budget by distance or screen-space cell size. Keep the shadow
+pass's separate budget untouched.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+Metric & Now & Expected & Gain & Basis \\
+\midrule
+Main trace & 40.02\ms{} & 28--32\ms{} & $-20$--$30\%$ & adaptive estimate \evE \\
+Test trace & 60.68\ms{} & 42--48\ms{} & $-21$--$31\%$ & 256-step ceiling 31.54 \evM/\evE \\
+Lisbon trace & 122.59\ms{} & 86--98\ms{} & $-20$--$30\%$ & per-pixel extrapolation \evE \\
+Madeira trace & 66.25\ms{} & 46--53\ms{} & $-20$--$30\%$ & per-pixel extrapolation \evE \\
+Main frame & 45.25\ms{} & 33.3--37.3\ms{} & $1.21$--$1.36\times$ & trace saving only \evE \\
+Test frame & 65.49\ms{} & 46.5--52.5\ms{} & $1.25$--$1.41\times$ & trace saving only \evE \\
+\bottomrule
+\end{tabular}
+\caption{T1 expected gain. The 256-step row is a measured ceiling, not a
+proposed default. The adaptive rule must not convert far hits into misses. \evM/\evE}
+\label{tab:t1-gain}
+\end{table}
+
+\begin{tcolorbox}[promptbox={Prompt --- T1: cut the primary raymarch trace without changing the capture}]
+Goal: cut the octree raymarch trace cost by 20--30\% without changing the
+default/cork/Test captures beyond the existing screen-epsilon tolerance.
+
+Context: Main is 45.25\ms{} GPU with 40.02\ms{} trace; Test is 65.49\ms{} with
+60.68\ms{} trace at 898 nodes. The trace is a fullscreen 1280x720 pass with
+\code{RM\_MAX\_STEPS = 1024} in \fpath{shaders/includes/octree/RaymarchPrelude.glsl};
+the hit record is three RGBA32F attachments plus depth. The 256-step A/B halves
+Test but regresses Main by 9.07\ms, so a global cap is rejected.
+
+Steps:
+1. Keep the landed primary-step counter (debug mode 64) and
+   \code{VULKAN\_PRIMARY\_STEPS}; add a per-pixel step histogram if the counter
+   is not enough to separate sky, near and horizon rays.
+2. A/B 1024/512/256/128 on Test and Main with
+   \code{VULKAN\_BENCH\_REPORT=1 VULKAN\_BENCH\_EXIT\_AFTER=64}; record
+   \code{[Bench] traversal} and exit screenshots. Snapshot
+   \code{bin/pipeline\_cache.bin} first (T10).
+3. Add the sky/horizon early-out: if the ray leaves every root interval without
+   a candidate, return the cleared record immediately. Do not run the shading
+   work for a cleared record.
+4. Scale the primary budget by distance/screen-space cell size, preserving the
+   far hit record; keep the shadow budget separate.
+5. Validate: \code{make -j8 debug}, normal validation clean, pixel-diff the
+   default/cork/Test screenshots against the 1024-step baseline, and keep the
+   table hash unchanged.
+
+Acceptance: Test trace $\le$45\ms{} and Main trace $\le$30\ms{} with no visible
+regression. If the 256-step A/B is within noise on Test, keep 1024 and stop.
+\end{tcolorbox}
+
+\paragraph{Validation gate.} \code{make -j8 debug}; normal validation clean;
+GPU-assisted attempted (known host abort); pixel diff for Main default, Main
+cork and Test; table hash unchanged; no change to the card/impostor counts.
+
+\subsection{T2 --- Water reflection and shadow LOD}
+\label{sec:t2}
+
+\paragraph{Classification.} GPU steady state, water shading; severity
+critical; priority P0; effort high; status \textbf{partial}. The opt-in
+distance caps are landed and measured; the default water path is unchanged
+because the caps flatten the Tagus.
+
+\paragraph{Evidence.} Solid 123.18\ms{} Lisbon, 128.58\ms{} Madeira, 57.70\ms{}
+cork, 4.58\ms{} Main. No reflections saves 56.46\ms{} of solid on Lisbon and
+51.51\ms{} on Madeira (whole frame 60.73 and 53.31\ms); no shadows saves
+38.58\ms{} of solid and 41.31\ms{} whole-frame on Lisbon. The A/B costs overlap,
+so they must not be summed.
+
+\paragraph{Mechanism.} The solid pass launches per-pixel reflection and shadow
+rays for water. Structurally the shader can run up to six octree marches per
+pixel: primary 1024, refraction 512, reflection 512, plus two to three shadow
+marches (default 64 steps, hard cap 256). Their cost scales with the water's
+screen coverage, not with the node table: Main sees little water and shades in
+4.58\ms, while the ocean scenes shade in 123--129\ms. The opt-in caps bound the
+reflection lobe at 900\,m and the surface shadow at 1400\,m; that reaches
+3.67\ms{} of solid but removes visible water detail.
+
+\paragraph{Fix.} Split the water and terrain shading cost in a debug view or a
+counter. Replace the far reflection march with a bounded screen-space
+reflection or a coarse probe, falling back to the sky cube beyond it. Scale SDF
+shadow steps by distance and surface type; skip water shadow rays when the sun
+lobe is below the horizon or the roughness gate. Keep the near-water reflection.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+Metric & Now & Expected & Gain & Basis \\
+\midrule
+Lisbon solid & 123.18\ms{} & 85--95\ms{} & $-23$--$31\%$ & half reflection + 30\% shadow \evE \\
+Lisbon frame & 246.29\ms{} & 208--218\ms{} & $-11$--$15\%$ & solid saving only \evE \\
+Madeira solid & 128.58\ms{} & 95--105\ms{} & $-18$--$26\%$ & half reflection LOD \evE \\
+Madeira frame & 195.41\ms{} & 162--172\ms{} & $-12$--$17\%$ & solid saving only \evE \\
+Caps ceiling & 123.18\ms{} & 3.67\ms{} & $-97\%$ & opt-in, visible quality loss \evM \\
+\bottomrule
+\end{tabular}
+\caption{T2 expected gain. The no-reflection/no-shadow A/Bs are ceilings; the
+caps row is the hard ceiling and is rejected as a default. The plan's
+$\le$190/$\le$160\ms{} targets require near-total lobe removal and are a
+stretch, not the expected case. \evM/\evE}
+\label{tab:t2-gain}
+\end{table}
+
+\begin{tcolorbox}[promptbox={Prompt --- T2: make the solid pass proportional to visible water work}]
+Goal: reduce the octree solid pass on the water scenes by 20--30\% while
+keeping the near-water reflection and shadow detail.
+
+Context: Lisbon 246.29\ms{} (trace 122.59, solid 123.18); Madeira 195.41\ms{}
+(trace 66.25, solid 128.58). No reflections saves 56.46\ms{} of solid (Lisbon)
+and 51.51\ms{} (Madeira); no shadows saves 38.58\ms{} (Lisbon). The opt-in
+\code{VULKAN\_WATER\_DISTANCE\_CAPS=1} reaches 3.67\ms{} of solid but flattens
+the water, so it is not a default.
+
+Steps:
+1. Add a debug view/counter that classifies solid pixels as terrain, water,
+   reflection and shadow; confirm the water share against the A/B.
+2. Replace the per-pixel far reflection march with a bounded SSR or a coarse
+   reflection probe; fall back to the sky cube beyond the screen radius.
+3. Scale SDF shadow steps by distance and surface type; skip water shadow rays
+   under the sun-lobe/roughness gate. Keep the near-water reflection.
+4. Re-run Lisbon and Madeira with \code{VULKAN\_NO\_REFLECTIONS} and
+   \code{VULKAN\_NO\_SHADOWS} so the report keeps the ceiling deltas.
+5. Validate: \code{make -j8 debug}, normal validation, water screenshots at the
+   default and close cameras.
+
+Acceptance: Lisbon $\le$190\ms{} and Madeira $\le$160\ms{} is the stretch; the
+expected band is Lisbon 208--218\ms{} and Madeira 162--172\ms{} with no visible
+reflection loss on the close view.
+\end{tcolorbox}
+
+\paragraph{Validation gate.} Water screenshots at default and close cameras;
+A/B with both switches; no change to trace/table/card counts; normal
+validation clean.
+
+\subsection{T3 --- Near-first forest publish and late binding}
+\label{sec:t3}
+
+\paragraph{Classification.} Load/content; severity high; priority P0/P1;
+effort medium-high; status \textbf{partial}. The builder callback, near-first
+order and Main's per-unit publish are landed. Lisbon and Madeira still call
+\code{sceneforest::build} synchronously and attach after it returns.
+
+\paragraph{Evidence.} Load delta +8.30\s{} Main, +22.66\s{} Lisbon, +23.48\s{}
+Madeira. Forest total 19.19/21.42/23.44\s; stamp 7.82/7.23/7.80\s; placement
+5.80/5.94\s{} (Lisbon/Madeira). Default-view tree cost is only 0.46/0.22/7.24\ms.
+The T3 Main timeline measured the first unit at 14.83\s{} and the last at
+18.95\s, a 4.1\s{} tail; the full table revision still waits for the last unit,
+so the forest geometry can be 4.1\s{} late even though \code{loadScene} has
+returned. The Lisbon T3 run measured forest 23.22\s{} and load 68.70\s{} including a
+concurrent OSM road pass of 14.73\s; that road pass has since been removed, so
+the measured Lisbon delta is an upper bound.
+
+\paragraph{Mechanism.} Lisbon and Madeira block \code{loadScene} on the whole
+forest; Main's global forest runs on its own thread but the host still waits
+for the full publish before the forest revision. The builder already knows the
+per-unit completion order, so the loader could attach the near units and start
+the first interactive frame while the far units finish.
+
+\paragraph{Fix.} Add a host-side late-binding drain: the loader returns once
+the near family/root is published, keeps the far units building on the worker,
+and attaches them when they complete. Derive the near set from the loader
+camera frustum/distance. Keep \code{VULKAN\_NO\_TREES} as the exact no-forest
+path and log per-family stamp/publish times.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+Metric & Now & Expected & Gain & Basis \\
+\midrule
+Main first forest visible & 18.95\s{} & 14.83\s{} & $-4.1$\s{} & first/last unit \evM \\
+Main \code{loadScene} & 15.35\s{} & 15.0--15.35\s{} & $\approx0$ & load ends before the last unit \evM \\
+Lisbon \code{loadScene} & 64.59\s{} & 52--58\s{} & $-6.6$--$12.6$\s{} & 30--55\% of forest \evE \\
+Madeira \code{loadScene} & 40.87\s{} & 29--34\s{} & $-6.9$--$11.9$\s{} & 30--55\% of forest \evE \\
+\bottomrule
+\end{tabular}
+\caption{T3 expected gain. Main's loader already returns before the last unit,
+so T3 makes the near forest visible 4.1\s{} earlier, not the load shorter. The
+$\le$12\s{} Main target needs the bake/generation reduction (T4), not just
+publish. Lisbon's measured no-forest floor is 41.94\s{} with the road pass, so
+$\le$40\s{} also needs base-load reduction; the current tree has the road pass
+removed, so re-run the no-tree control. \evM/\evE}
+\label{tab:t3-gain}
+\end{table}
+
+\begin{tcolorbox}[promptbox={Prompt --- T3: stop blocking load on forest content the default view culls}]
+Goal: make Lisbon and Madeira return from \code{loadScene} once the near forest
+is usable, and let far families finish in the background.
+
+Context: Lisbon +22.66\s{} load and Madeira +23.48\s{} for default-view tree costs
+of 0.22 and 7.24\ms. Main +8.30\s; its first unit publishes at 14.83\s{} and the
+last at 18.95\s, a 4.1\s{} tail, but \code{loadScene} already returns at
+15.35\s{}: treat the Main tail as first-visible latency, not load. The
+scene-local loaders call \code{sceneforest::build} synchronously and attach
+after it returns.
+
+Steps:
+1. Add a host-side late-binding drain owned by \code{LocalScene}/the loader;
+   return after the near unit/root is attached, not after the last far unit.
+2. Derive the near order from the loader camera frustum and distance; rebuild
+   the order only when the camera leaves the cached set.
+3. Lower the far-family impostor bake tier or defer far generation; keep the
+   near families at full quality.
+4. Log first/last unit publish, per-family stamp and the first frame's attached
+   layer count so the next A/B is attributable.
+5. Validate: \code{scripts/test\_trees.sh}, the close forest view,
+   \code{VULKAN\_NO\_TREES} as the control, and the same instance/card counts.
+
+Acceptance: Main first forest visible $\le$15\s{} (\code{loadScene}
+15.0--15.35\s); Lisbon/Madeira 30--55\% of the forest delta removed with no
+change to the close forest view. Do not claim Main $\le$12\s{} or Lisbon
+$\le$40\s{} without the bake/base-load work.
+\end{tcolorbox}
+
+\paragraph{Validation gate.} Tree test script; close forest screenshot; no-tree
+control; instance/card/SDF counts unchanged; table hash unchanged.
+
+\subsection{T4 --- Stamp throughput (landed)}
+\label{sec:t4}
+
+\paragraph{Classification.} Load/content, CPU parallel; severity high;
+priority P1; effort low; status \textbf{landed}. Main stamp 7.82 $\rightarrow$
+\textbf{6.62\s} with nine units; 48.25\s{} busy, effective concurrency 7.28/9,
+worst unit 6.62\s. Content counts are unchanged: 1{,}989 instances, 161{,}664
+cards, same SDF nodes. \code{VULKAN\_TREE\_STAMP\_UNITS=6} is the control.
+
+\paragraph{Expected remaining gain.} The theoretical floor at 9/9 concurrency
+is $48.25/9 = 5.36\s$, so at most another 1.26\s{} remains on Main. Lisbon
+(7.23\s) and Madeira (7.80\s) should see the same 15\% tier, about 1.1--1.2\s{}
+each, if they use nine units. This is a small item compared with T3.
+
+\begin{tcolorbox}[promptbox={Prompt --- T4: verify the nine-unit stamp and tune the tail}]
+Goal: confirm the landed nine-unit stamp on Main/Lisbon/Madeira and close the
+remaining 1.26\s{} concurrency gap without changing content.
+
+Steps:
+1. Run \code{VULKAN\_TREE\_STAMP\_UNITS=6} as the control and the default as
+   the nine-unit case; record the per-unit stamp line and the worst unit.
+2. Check for a shared counter/lock in node emission; the target is 8.5--9.0
+   effective concurrency. If the tail is a single large unit, split that unit
+   by root, not by adding more workers.
+3. Keep the instance/card/SDF counts identical and run
+   \code{scripts/test\_trees.sh}.
+4. Stop when the stamp is within 5\% of the 5.36\s{} floor or the tail is a
+   single indivisible family.
+
+Acceptance: Main stamp $\le$5.8\s; Lisbon/Madeira $\le$6.2\s; identical counts.
+\end{tcolorbox}
+
+\subsection{T5 --- Parallel raymarch table build (landed)}
+\label{sec:t5}
+
+\paragraph{Classification.} Load/content, CPU parallel; severity high;
+priority P1; effort low; status \textbf{landed}. The table build is one task
+per layer, merged in canonical layer order; per-layer budgets and prune rules
+are unchanged, so the published bytes and hash are identical.
+\code{VULKAN\_TABLE\_BUILD\_UNITS} selects the worker count; 1 is the serial
+control.
+
+\paragraph{Evidence.} Main 734.8 $\rightarrow$ \textbf{494.7\ms} (1 $\rightarrow$
+11 units, $-32.7\%$), hash \code{14460719875104966031}. Lisbon
+\textbf{2{,}439.7\ms} with 16 units (serial 4{,}078.4\ms, $-40.2\%$), hash
+\code{12321754169757410376}. Madeira's parallel build was not measured; its
+serial matrix build is 2{,}847.8\ms.
+
+\paragraph{Expected remaining gain.} Madeira 2{,}848 $\rightarrow$
+1{,}700--2{,}000\ms, about 0.9--1.1\s. Main and Lisbon are already at the
+parallel path; verify the hash and the units line.
+
+\begin{tcolorbox}[promptbox={Prompt --- T5: close the Madeira table-build A/B}]
+Goal: measure the Madeira parallel table build and confirm the identical hash.
+
+Steps:
+1. Run Madeira with \code{VULKAN\_TABLE\_BUILD\_UNITS=1} and the default; record
+   nodes, units, build and hash.
+2. Verify the hash and roots against the serial control; if the merge order
+   changed, stop and fix it before timing.
+3. Keep the serial control in the report; do not delete the evidence that the
+   build was once single-threaded.
+
+Acceptance: Madeira build 1.7--2.0\s{} at the same node/root/hash.
+\end{tcolorbox}
+
+\subsection{T6 --- Per-frame CPU budget}
+\label{sec:t6}
+
+\paragraph{Classification.} CPU frame; severity medium; priority P1; effort
+low-medium; status \textbf{partial}. T11 (backtrace) and the T12 audio half are
+landed; per-frame sub-timers and the logging/hidden-UI items remain.
+
+\paragraph{Evidence.} Update + record 7.45\ms{} Main, 4.60\ms{} Test, 6.53\ms{}
+Lisbon, 6.09\ms{} Madeira. Validation off moves record 3.913 $\rightarrow$
+1.596\ms{} ($-2.317$\ms, $-59.2\%$); update is unchanged. T11 removes 53.5\% of
+the frame-path instructions. Test records in 4.18\ms{} with 898 nodes, so the
+record path is fixed overhead, not content.
+
+\paragraph{Fix.} Keep T11 default-off and the first-256 bound. Add explicit
+\code{cpu\_record} sub-timers for culling, UBO build, descriptor update and
+barrier recording. Remove per-frame heap allocation and descriptor-set rewrites
+from the record path (reuse the frame ring and cached sets). Rate-limit or
+compile out the per-frame diagnostics (T12) and skip hidden-UI input updates.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+Case & Now & Expected & Gain & Basis \\
+\midrule
+Main & 7.45\ms{} & 4.0--5.4\ms{} & $1.38$--$1.86\times$ & T11 + T12, validation on/off \evE \\
+Test & 4.60\ms{} & 1.4--2.4\ms{} & $1.92$--$3.29\times$ & T11 + T12 \evE \\
+Lisbon & 6.53\ms{} & 3.5--5.0\ms{} & $1.31$--$1.87\times$ & T11 + T12 \evE \\
+Madeira & 6.09\ms{} & 3.3--4.5\ms{} & $1.35$--$1.85\times$ & T11 + T12 \evE \\
+CPU-only Main & 134\fps{} & 185--250\fps{} & $1.38$--$1.86\times$ & $1000/\mathrm{total}$ \evE \\
+\bottomrule
+\end{tabular}
+\caption{T6 expected gain. The GPU is still the limiter at 720p, so the frame
+rate does not move today; the gain is CPU headroom for light scenes and
+high-refresh displays. \evE}
+\label{tab:t6-gain}
+\end{table}
+
+\begin{tcolorbox}[promptbox={Prompt --- T6: make the per-frame CPU honest and small}]
+Goal: keep the debug CPU frame path under 5\ms{} and make the remaining cost
+attributable.
+
+Steps:
+1. Keep \code{VULKAN\_ALLOC\_TRACE=1} default off and the 256-buffer bound;
+   confirm the submit-failure path still reports a backtrace when enabled.
+2. Add \code{cpu\_record} sub-timers for cull, UBO build, descriptor update and
+   barrier recording; log them next to \code{[Bench]}.
+3. Remove per-frame allocations and descriptor rewrites from the record path;
+   reuse the frame ring and cached sets.
+4. Rate-limit \code{[frame]}/\code{[gpu]}/diag prints; skip ImGui input updates
+   when \code{VULKAN\_HIDE\_UI=1}.
+5. Re-profile with callgrind (\code{VULKAN\_NO\_VALIDATION=1 VULKAN\_NO\_VIDEO=1})
+   and compare the top self costs with the 96.4M post-T11 baseline.
+
+Acceptance: Main record $\le$2.0\ms{} with validation off, $\le$3.0\ms{} with
+validation on; the sub-timers account for at least 80\% of \code{cpu\_record}.
+\end{tcolorbox}
+
+\subsection{T7 --- Root and node budget headroom}
+\label{sec:t7}
+
+\paragraph{Classification.} Scalability/memory; severity medium; priority P2;
+effort medium; status \textbf{landed} for the gate and logging. The remaining
+work is the root-page/32-root change, which is only needed when a 17th root
+appears.
+
+\paragraph{Evidence.} Lisbon \textbf{16/16} roots (100\%), 2{,}403{,}722 nodes
+(57.3\% of 4{,}194{,}304, 42.7\% headroom). Main 11/16 (68.8\%), 16.3\% nodes.
+Madeira 11/16 (68.8\%), 52.3\% nodes. Every published revision logs
+\code{budget revision=... roots=<r>/16 nodes=<n>/<cap>}; an over-budget table
+is refused and the previous revision is kept.
+
+\paragraph{Expected gain.} 0\ms{} of frame time. The gain is a prevented cliff:
+Lisbon cannot add one root today, although it has 1{,}790{,}582 nodes of
+headroom. A 32-root page doubles the root slots; a paged root table removes the
+limit entirely.
+
+\begin{tcolorbox}[promptbox={Prompt --- T7: remove the 16-root cliff before the next landmark}]
+Goal: make a 17th root possible without changing the 16-root frame.
+
+Steps:
+1. Keep the landed budget log and the >=80\% warning. Add a loader assertion
+   that a new landmark cannot silently exceed the root budget.
+2. Add a second root page or raise \code{RM\_MAX\_ROOTS} to 32 behind a
+   specialization constant; keep the shader root loop unrolled for the common
+   case.
+3. Add a test scene with 17 roots; compare the Lisbon 16-root frame for
+   identical output before adding the 17th.
+4. Re-run the budget log and check the node cap warning at 80\%.
+
+Acceptance: 17 roots render; 16-root Lisbon image is pixel-identical; the
+budget line reports 17/32 with no refusal.
+\end{tcolorbox}
+
+\subsection{T8 --- Publish and upload}
+\label{sec:t8}
+
+\paragraph{Classification.} Load/memory; severity low; priority P2; effort
+low; status \textbf{landed (full path)}. The 64\,KiB page-diff path is in place
+but unexercised because the measured runs publish one revision.
+
+\paragraph{Evidence.} Main 98.5 $\rightarrow$ \textbf{9.20\ms} ($-89.3$\ms,
+$-90.7\%$); Lisbon 100.6 $\rightarrow$ \textbf{59.29\ms} ($-41.3$\ms,
+$-41.1\%$). Throughput 7.13\gbps{} Main, 3.89\gbps{} Lisbon. The cork run's
+226.0\ms{} publish is an outlier. The partial path needs a second revision (a
+scene edit) to exercise.
+
+\paragraph{Expected remaining gain.} A second-revision publish should be
+5--20\ms{} Main and 10--20\ms{} Lisbon if only the changed pages move; the
+full path is already bandwidth-bound. The first revision remains a full gather.
+
+\begin{tcolorbox}[promptbox={Prompt --- T8: exercise the partial publish on a second revision}]
+Goal: measure the 64\,KiB page-diff path on a scene edit and keep the full
+fallback correct.
+
+Steps:
+1. Publish the first revision, then apply a bounded brush edit that touches one
+   layer; record changed pages, upload bytes and publish time.
+2. Compare with \code{VULKAN\_OCTREE\_PARTIAL\_UPLOAD=0} (full path) and verify
+   the rendered frame and table hash.
+3. Force a hash mismatch and confirm the fallback uploads the full table.
+4. Keep the full path for the first revision and the fallback.
+
+Acceptance: second-revision Main publish $\le$5\ms{} and Lisbon $\le$20\ms; image
+and hash match the full path.
+\end{tcolorbox}
+
+\subsection{T9 --- Benchmark hygiene}
+\label{sec:t9}
+
+\paragraph{Classification.} Measurement; severity low; priority P1 (cheap);
+effort low; status \textbf{tooling + handoff}. The checker is landed; the engine
+fix is a documented \code{MyApp.cpp} handoff because that file carries
+concurrent work.
+
+\paragraph{Evidence.} Every iteration-4 log reports one extra frame: 129/128,
+65/64, 33/32. The bias is 0.8\%, 1.6\% and 3.1\% of the denominator. The
+\code{[gpu]} line is a slow-frame sample (every 32nd readback, total > 40\ms),
+so it cannot supply median/p95 of the distribution. The plan's handoff adds
+one sample per ready frame plus median/p95 at the same accumulation site.
+
+\paragraph{Expected gain.} 0\ms{} of runtime. The gain is a correct denominator
+and tail metrics; a 1--3\% count bias is small but it invalidates exact frame
+comparisons and hides p95.
+
+\begin{tcolorbox}[promptbox={Prompt --- T9: make the benchmark count exactly N and report the tail}]
+Goal: \code{VULKAN\_BENCH\_EXIT\_AFTER=N} reports \code{frames=N}, and the
+\code{[Bench]} line carries median/p95 for gpu, update and record.
+
+Steps:
+1. Add \code{benchSampledReadyFrames\_} next to \code{benchReadyFrames\_}; open
+   the report window only when \code{benchReadyFrames\_ > benchSampledReadyFrames\_}
+   (or when no exit request is active).
+2. Accumulate gpu/update/record samples in the same block that adds the sums;
+   reserve the vectors once; reset them wherever the bench window resets.
+3. Add linear-interpolation median/p95 to the shutdown print, keeping the
+   existing mean keys unchanged for parsers.
+4. Run \code{python3 scripts/check\_bench\_log.py --allow-extra 0} on a fresh
+   \code{EXIT\_AFTER=64} log.
+
+Acceptance: \code{frames=64}; checker exit 0; the line has mean/median/p95 for
+gpu, update and record.
+\end{tcolorbox}
+
+\subsection{T10 --- Shader iteration and pipeline cache}
+\label{sec:t10}
+
+\paragraph{Classification.} Measurement/tooling; severity medium; priority P2;
+effort medium; status \textbf{partial}. The cache snapshot script is landed;
+pipeline libraries or a per-variant cache remain.
+
+\paragraph{Evidence.} A shader edit invalidated the RADV cache and compiled one
+OctreeRaymarch pipeline in \textbf{364{,}347\ms} (6.07\,min). A later edit cost
+354\s{} (single-pass) plus 249\s{} (split), 10.05\,min. RADV keys cache entries
+by shader code, so a cache saved before an edit does not warm the new variant;
+the snapshot per variant only makes the control run fast.
+
+\paragraph{Expected gain.} A/B iteration 10\,min{} $\rightarrow$ under 10\s{}
+with pipeline libraries or a per-variant cache keyed by shader hash (35--60$\,\times$).
+No runtime frame gain; the benefit is developer throughput and a smaller
+first-frame hitch after a shader change.
+
+\begin{tcolorbox}[promptbox={Prompt --- T10: make a shader A/B take seconds, not minutes}]
+Goal: make a shader edit iteration under 10\s{} on a warm pipeline cache.
+
+Steps:
+1. Keep \code{scripts/pipeline\_cache\_snapshot.sh} for the control; snapshot
+   each variant separately.
+2. Build the trace and shading pipelines from pipeline libraries, or keep a
+   per-variant cache file keyed by the shader hash.
+3. Split the giant fragment into the separate trace/shade entry points so RADV
+   can cache them independently.
+4. Log the per-pipeline compile time at default verbosity.
+5. Validate with a warm/cold A/B: same image, compile log under 10\s{} for the
+   warm variant.
+
+Acceptance: a repeated variant compiles in $\le$10\s; the control and variant
+images match.
+\end{tcolorbox}
+
+\subsection{T11 --- Debug allocation backtrace (landed)}
+\label{sec:t11}
+
+\paragraph{Classification.} CPU frame, debug-only; severity high; priority P0;
+effort low; status \textbf{landed}. \code{VULKAN\_ALLOC\_TRACE=1} enables the
+backtrace, bounded to the first 256 command buffers; default off.
+
+\paragraph{Evidence.} \code{backtrace\_symbols} 44.02\% inclusive,
+\code{\_dl\_addr} 38.66\% self, \code{allocatePrimaryCommandBuffer()} 53.40\%
+inclusive, \code{beginAsyncTask()} 46.16\%, 56 calls. The post-gate profile is
+96{,}437{,}083 instructions versus 207{,}342{,}085 (\textbf{$-53.5\%$}).
+
+\paragraph{Expected gain.} 2.0--2.3\ms{} off the debug record path; 0\ms{} in
+release (the block is compiled out). The gain is a trustworthy debug profile,
+not a shipped frame-rate change.
+
+\begin{tcolorbox}[promptbox={Prompt --- T11: keep the failure correlation, remove the default cost}]
+Goal: keep the submit-failure backtrace available but off the normal frame path.
+
+Steps:
+1. Confirm the default startup line says the trace is disabled; run
+   \code{VULKAN\_ALLOC\_TRACE=1} and confirm the first-256 bound.
+2. Force a \code{vkQueueSubmit2} failure on a traced buffer and confirm the
+   backtrace still prints.
+3. Keep the map lookup and failure-path print outside the gate.
+4. Re-run the callgrind profile and compare with the 96.4M baseline.
+
+Acceptance: default profile has no \code{backtrace\_symbols}/\code{\_dl\_addr};
+traced failure still reports the allocating path.
+\end{tcolorbox}
+
+\subsection{T12 --- Idle audio, logging and hidden-UI input}
+\label{sec:t12}
+
+\paragraph{Classification.} CPU frame/hygiene; severity low; priority P1;
+effort low; status \textbf{partial}. The audio half is landed
+(\code{updateIdle} is O(1) after settle); logging and hidden-UI ImGui remain.
+
+\paragraph{Evidence.} \code{AudioAnalyzer::updateIdle} 0.56\% self,
+\code{\_\_printf\_buffer} 3.7\%, \code{ImGui::UpdateKeyboardInputs} 0.35\% with
+hidden UI, about 4.6\% of the frame path. On the post-T11 4.3--5.4\ms{} path
+that is roughly 0.2--0.3\ms.
+
+\paragraph{Expected gain.} 0.2--0.3\ms{} per frame and a large reduction in log
+volume; no GPU change. The value is hygiene and a quieter benchmark, not a
+frame-rate headline.
+
+\begin{tcolorbox}[promptbox={Prompt --- T12: remove constant background CPU from the benchmark path}]
+Goal: make the hidden-UI benchmark path quiet and free of idle work.
+
+Steps:
+1. Keep the landed O(1) idle audio branch.
+2. Rate-limit or compile out the per-frame \code{[frame]}/\code{[gpu]}/diag
+   prints unless \code{VULKAN\_BENCH\_REPORT} is set; the benchmark needs them
+   once per N frames, not every frame.
+3. Skip ImGui input updates when \code{VULKAN\_HIDE\_UI=1}.
+4. Re-measure update/record with and without validation.
+
+Acceptance: no per-frame diag spam in the hidden-UI run; CPU path 0.2--0.3\ms{}
+lower; \code{[Bench]} still prints its summary.
+\end{tcolorbox}
+
+\subsection{T13 --- Crown overdraw and card LOD (opt-in)}
+\label{sec:t13}
+
+\paragraph{Classification.} GPU steady state/overdraw; severity medium;
+priority P2; effort medium; status \textbf{landed (opt-in)}. Ranks 8 and the
+distance tier are behind environment variables and default off; the default
+LOD is a quality decision.
+
+\paragraph{Evidence.} Default 161{,}664 cards, max 62 layers, p99 35, coverage
+10.47\%; rendered frame 13{,}080 cards, max 60, 7.27\%; card interval 0.42\ms.
+Ranks 8: \textbf{80{,}832} cards, max \textbf{36}, p99 \textbf{19}, p90 11,
+coverage 9.55\%; settings hash unchanged when off.
+
+\paragraph{Expected gain.} 0.2--0.3\ms{} today at the cork camera; 0.5--2\ms{}
+at 1080p/4K or after the trace/water fixes, when the solid pass is shorter.
+The overdraw tail is the durable gain (p99 35 $\rightarrow$ 19).
+
+\begin{tcolorbox}[promptbox={Prompt --- T13: decide the default card LOD with a visual gate}]
+Goal: keep the close crown identical while cutting the near-crown overdraw
+tail.
+
+Steps:
+1. Re-run \code{docs/renderdoc/tools/overdraw\_heatmap.py --maximal} and keep
+   the CSV as the gate.
+2. Add a second card LOD ring: below N metres keep the current cards; beyond
+   it swap to the impostor atlas or a reduced card set. Target p99 $\le$20.
+3. Prefer an early depth footprint for near crowns (card depth prepass or
+   front-to-back sort) before adding geometry.
+4. Compare the cork screenshot and CSV; no visible crown thinning at the
+   default camera.
+
+Acceptance: p99 $\le$20, card count $\le$81k, first-ring capture identical.
+\end{tcolorbox}
+
+% =====================================================================
+\section{Consolidated Gains and Roadmap}
+\label{sec:roadmap}
+% =====================================================================
+
+\subsection{Expected gain ledger}
+
+The ranges below are conservative: they use the measured A/B ceiling where one
+exists and assume only half to two-thirds of the ceiling is captured by a
+quality-preserving fix. They are not additive across every row; the notes say
+where they overlap.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Metric & Baseline & Expected & Gain & Status \\
+\midrule
+Main GPU frame & 45.25\ms{} & 33.3--37.3\ms{} & $1.21$--$1.36\times$ & T1 \\
+Test GPU frame & 65.49\ms{} & 46.5--52.5\ms{} & $1.25$--$1.41\times$ & T1 \\
+Lisbon GPU frame & 246.29\ms{} & 169--196\ms{} & $1.26$--$1.46\times$ & T1+T2 \\
+Madeira GPU frame & 195.41\ms{} & 145--162\ms{} & $1.21$--$1.35\times$ & T1+T2 \\
+Cork GPU frame & 168.17\ms{} & 136--147\ms{} & $1.14$--$1.24\times$ & T1 (+T13) \\
+Main load & 15.35\s{} & 13.8--15.0\s{} & $1.02$--$1.11\times$ & T3+T4 \\
+Lisbon load & 64.59\s{} & 52--58\s{} & $1.11$--$1.24\times$ & T3+T4 \\
+Madeira load & 40.87\s{} & 29--34\s{} & $1.20$--$1.41\times$ & T3+T4 \\
+Main CPU & 7.45\ms{} & 4.0--5.4\ms{} & $1.38$--$1.86\times$ & T6/T11/T12 \\
+Test CPU & 4.60\ms{} & 1.4--2.4\ms{} & $1.92$--$3.29\times$ & T6/T11/T12 \\
+Main publish & 98.5\ms{} & 9.20\ms{} & $10.7\times$ & T8 landed \\
+Lisbon publish & 100.6\ms{} & 59.29\ms{} & $1.70\times$ & T8 landed \\
+Main table build & 734.8\ms{} & 494.7\ms{} & $1.49\times$ & T5 landed \\
+Main stamp & 7.82\s{} & 6.62\s{} & $1.18\times$ & T4 landed \\
+Shader A/B & 364\s{} & $\le$10\s{} & $36$--$60\times$ & T10 target \\
+\bottomrule
+\end{tabular}
+\caption{Consolidated expected gains. GPU rows are trace/solid savings only;
+load rows are \code{loadScene} only (T3+T4) and assume T3 removes 30--55\% of
+the forest delta where the loader blocks; table build and publish are separate
+rows. CPU rows include T11/T12 and validation on/off. \evE}
+\label{tab:ledger}
+\end{table}
+
+\paragraph{How to read the ledger.} The Main GPU row changes by 8--12\ms{} of
+trace (T1), not by the full 45.25\ms. The Lisbon GPU row combines T1's trace
+saving (25--37\ms) with T2's solid saving (25--40\ms); the two passes are
+independent, so the ranges add, but the result is not the sum of the A/B
+ceilings. The load rows overlap: T4 shortens the stamp, T5 the table, T8 the
+publish, and T3 decides how much of the forest tail remains on the critical
+path. The CPU rows overlap strongly: T11 is the backtrace, T12 is the remaining
+logging/audio, and T6 is the umbrella task. The CPU-only frame rate is
+$1000/\mathrm{total}$; it is not the displayed FPS while the GPU is the limiter.
+
+\subsection{Phased plan}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}rL{0.22\textwidth}L{0.22\textwidth}L{0.36\textwidth}@{}}
+\toprule
+Phase & Items & Why this order & Exit criterion \\
+\midrule
+0 & T11 verify, T12 logging, T9, T8 second revision & Makes the next A/B honest and removes debug noise & backtrace default-off, \code{frames=N}, second-revision publish measured \\
+1 & T1 trace & Largest single pass; no content change & Test $\le$45\ms, Main $\le$30\ms{} \\
+2 & T2 water & Largest water-scene cost; changes quality & Lisbon 208--218\ms, Madeira 162--172\ms{} \\
+3 & T3/T4/T5 load & 8--23\s{} user-visible stalls & Main 13.8--15.0\s{} ($\le$12 needs bake work), Lisbon 52--58\s, Madeira 29--34\s{} \\
+4 & T7/T13/T10 headroom & Root cliff, card tail, shader iteration & 17th root, p99 $\le$20, warm A/B $\le$10\s{} \\
+5 & Re-audit & Keep the report honest & fresh matrix + capture; tables updated \\
+\bottomrule
+\end{tabular}
+\caption{Phased plan. Phase 0 is measurement and cheap removal; phases 1--2
+are the GPU rewrites; phase 3 is content build; phase 4 is headroom. \evS}
+\label{tab:plan}
+\end{table}
+
+The order follows one rule: \emph{land the measurement that explains a cost
+before changing the cost}. T11 and T9 are cheap and make the CPU/benchmark
+numbers trustworthy. T10's cache snapshot is needed before T1/T2 shader A/Bs;
+without it a single shader edit costs 6--10 minutes. T1 is the largest single
+GPU pass and does not change content. T2 is the largest water-scene cost and
+needs a quality decision. T3--T5 change load-time counts, so they run after the
+steady-state A/B is stable; otherwise a content change makes the next capture
+ambiguous. T7 and T13 are headroom, not current bottlenecks; T10 is developer
+throughput.
+
+\subsection{Dependency graph}
+
+\begin{verbatim}
+T11 (independent, landed) -- T6
+T12 (audio landed; logging open) -- T6
+T9  (independent) -- all benchmarks
+T10 (cache snapshot landed; libraries open) -- T1, T2
+T1  (independent) -- GPU frame
+T2  (independent) -- GPU frame
+T4  (landed) -- T3 (stamp shortens the blocking forest build)
+T5  (landed) -- first revision (table build follows loadScene)
+T8  (landed full) -- first revision (publish follows loadScene)
+T7  (independent) -- next landmark
+T13 (independent) -- card tail
+\end{verbatim}
+
+\subsection{Verification gate for every phase}
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \code{make -j8 debug} clean; \fpath{logs/build.log} has no new warnings.
+  \item \code{make shaders} clean; the shader variant is snapshotted (T10).
+  \item Normal validation clean (\fpath{logs/run.log}, no
+        \code{Validation Error}/\code{VUID-}); GPU-assisted attempted and the
+        known host abort recorded.
+  \item Table hash, per-layer card count/order, instance count and SDF node
+        count unchanged unless the change is explicitly about them.
+  \item Fixed-camera screenshots at 1280$\times$720 for Main default, Main
+        cork and the affected water scene.
+  \item \code{scripts/check\_bench\_log.py} passes with
+        \code{--allow-extra 0} after T9 lands (use \code{--allow-extra 1} for
+        logs recorded before the fix).
+  \item The report's tables, issue status, ledger and classification are
+        updated in the same change.
+\end{itemize}
+
+\subsection{Deliberately unchanged}
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Three frames in flight and timeline semaphores}: no validation
+        or stall evidence points at them. The frame graph is a strength.
+  \item \textbf{The root/card cull}: it is why the default forest views cost
+        0.2--7.2\ms. Changing it without a capture would trade load for frame
+        cost blindly.
+  \item \textbf{The shared tree-model cache}: it already removes duplicate
+        model work across scenes; these runs are cold, so they are the
+        worst-case first build.
+  \item \textbf{The 17-draw raster/solid path}: the draw count is not the
+        problem. The 72 barriers are a later consolidation candidate, not a
+        current task.
+  \item \textbf{The three-frame-in-flight upload/staging structure}: no
+        evidence of a stall, and T8 already removed the per-publish staging
+        round trip.
+\end{itemize}
+
+\subsection{Open risks}
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{T1 over-march}: a distance-adaptive budget can convert far hits
+        into misses, exactly as the Main 256-step run did (+9.07\ms). The far
+        hit record and the pixel diff are the gate.
+  \item \textbf{T2 water LOD}: a coarse reflection can flatten the Tagus or
+        lose the near reflection. The caps are the hard ceiling but not the
+        target; keep the close-water screenshot gate.
+  \item \textbf{T3 late binding}: a loader that returns before the near forest
+        is attached can show an empty or incomplete forest. Gate on the first
+        unit's publish, not on a timer, and keep the settings hash/revision.
+  \item \textbf{T5 merge order}: the parallel build is only correct if the
+        canonical layer order and absolute child bases are preserved. Keep
+        \code{VULKAN\_RAYMARCH\_VERIFY=1} in the gate.
+  \item \textbf{T7 root page}: raising the root limit can increase shader
+        registers or unroll the root loop; a specialization constant and a
+        16-root image comparison are required.
+  \item \textbf{T9 handoff}: \code{MyApp.cpp} carries concurrent work; the
+        one-sample-per-ready-frame edit must be rebased, not applied blindly.
+  \item \textbf{Debug vs release}: all absolute CPU/GPU times are \code{-O0};
+        the release build changes the CPU share much more than the GPU share.
+        Do not quote these numbers as release frame rates.
+  \item \textbf{Host variance}: 3--8\% between runs; the Main repeat was
+        $-0.353$\ms. Any change below 1\ms{} needs a repeat matrix.
+  \item \textbf{Benchmark +1}: until T9 lands, frame counts and means are
+        biased by one frame (0.8--3.1\%). Do not compare a 64-frame and a
+        128-frame mean as if the denominators were exact.
+\end{itemize}
+
+% =====================================================================
+\section{Classification}
+\label{sec:classification}
+% =====================================================================
+
+This section classifies the measured system, not the individual fixes. The
+same data supports five orthogonal classifications: by limiter, by work class,
+by severity, by evidence confidence, and by effort/payoff.
+
+\subsection{By measured limiter}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}L{0.18\textwidth}L{0.23\textwidth}L{0.36\textwidth}L{0.13\textwidth}@{}}
+\toprule
+Case & Limiter & Evidence & Headroom \\
+\midrule
+Main default & GPU trace & 40.02/45.25\ms{} (88.4\%); CPU 7.45\ms{} (16.5\%) & 8--12\ms{} trace \\
+Main cork & GPU trace + solid & 107.36 + 57.70 = 165.06/168.17\ms{} (98.1\%) & 21--32\ms{} trace; 0.2--0.3\ms{} cards \\
+Test & GPU trace & 60.68/65.49\ms{} (92.7\%) at 898 nodes & 13--19\ms{} trace \\
+Lisbon & GPU solid + trace; load & 123.18 + 122.59 = 245.77/246.29\ms{} (99.8\%); load 64.59\s{} & 25--40\ms{} solid; 6--12\s{} load \\
+Lisbon no trees & GPU solid + trace & 123.41 + 122.12 = 245.53/246.07\ms{} (99.8\%); load 41.94\s{} & same GPU; load floor \\
+Madeira & GPU solid & 128.58/195.41\ms{} (65.8\%); trace 33.9\%; load 40.87\s{} & 20--30\ms{} solid; 7--12\s{} load \\
+Madeira no trees & GPU solid & 123.58/188.17\ms{} (65.7\%); trace 34.0\% & same GPU; load floor \\
+\bottomrule
+\end{tabular}
+\caption{Measured limiter per case. ``Headroom'' is the expected T1/T2/T3
+saving, not a guarantee. \evM/\evE}
+\label{tab:limiter}
+\end{table}
+
+The classes are:
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{GPU fill/step-bound} (Main, Test, Main cork): the trace is the
+        frame floor; the solid pass is small. The fix is T1.
+  \item \textbf{GPU shading-bound} (Lisbon, Madeira): water reflections and
+        shadows dominate the solid pass. The fix is T2.
+  \item \textbf{Load-bound} (Lisbon, Madeira, Main to a lesser degree): the
+        forest adds 8--23\s{} for 0.2--7.2\ms{} of frame cost. The fix is T3.
+  \item \textbf{Mixed} (Main cork): trace and solid are both large; T1 helps
+        the trace, T13 is only a tail improvement.
+  \item \textbf{CPU-fixed-cost} (all cases): the record path is 3--4.7\ms{}
+        regardless of scene size. The fix is T6/T11/T12.
+\end{itemize}
+
+\subsection{By work class}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}rL{0.16\textwidth}L{0.28\textwidth}L{0.30\textwidth}@{}}
+\toprule
+Class & Tasks & Measured cost & Expected gain \\
+\midrule
+G --- GPU steady & T1, T2, T13 & 40--123\ms{} trace; 4.6--128.6\ms{} solid; 62 layers & $1.2$--$1.5\times$ frame; 0.2--2\ms{} card tail \\
+L --- Load/content & T3, T4, T5, T8 & 8.3--23.5\s{} forest; 0.5--4.1\s{} table; 9.2--100.6\ms{} publish & $1.0$--$1.4\times$ load; $1.2$--$10.7\times$ publish \\
+C --- CPU frame & T6, T11, T12 & 4.6--13.3\ms{} update+record; 53.4\% backtrace & $1.4$--$1.9\times$ CPU \\
+S --- Scalability & T7 & 16/16 roots; 57.3\% nodes; 0 root headroom & 0\ms; prevents a 17th-root cliff \\
+M --- Measurement & T9, T10 & +1 frame; 364\s{} shader compile & 0\ms; correct count and $36$--$60\times$ iteration \\
+\bottomrule
+\end{tabular}
+\caption{Work-class classification. The classes are disjoint by primary
+mechanism; a task may have secondary effects in another class (T3 changes both
+load and first-frame latency). \evS}
+\label{tab:workclass}
+\end{table}
+
+\paragraph{A structural lever outside the register.} The solid shade is
+recorded before the tree cards and impostors and its pipeline has depth testing
+disabled, so tree geometry cannot hide terrain shading. At the cork camera the
+cards cover 7.27\% of pixels (10.47\% maximal) and the solid pass is 57.70\ms;
+a depth prepass or a reorder could save roughly $0.07$--$0.10 \times 57.70 =
+4.0$--$5.8$\ms{} if the covered terrain would otherwise shade. This is a
+candidate \textbf{T14}, not a measured task: it needs a visual gate and a
+careful ordering change. Idle elision for the brush preview (0.052\ms{} Main,
+0.375\ms{} Test) and the video layer (0.008\ms) is sub-millisecond hygiene by
+comparison. \evS/\evE
+
+\subsection{By severity and status}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Severity & Total & Landed & Partial & Open/handoff \\
+\midrule
+Critical & 2 & 0 & 2 (T1, T2) & 0 \\
+High & 4 & 2 (T4, T5) & 2 (T3, T11) & 0 \\
+Medium & 4 & 2 (T7, T13) & 1 (T6) & 1 (T10) \\
+Low & 3 & 1 (T8) & 1 (T12) & 1 (T9) \\
+\bottomrule
+\end{tabular}
+\caption{Severity and status. ``Landed'' includes opt-in and full-path fixes;
+``partial'' means the infrastructure is in but the default or a scene family
+still needs work. \evS}
+\label{tab:severity}
+\end{table}
+
+The severity rubric is the one used by the earlier audit: \emph{critical} is a
+measured wall-clock or interactive stall that changes what the user can do, or
+a correctness failure that silently drops content; \emph{high} is a large
+recurring cost, a correctness margin below 2\%, or a measurement that
+invalidates a decision; \emph{medium} is a per-revision or per-scene cost with a
+clear bounded fix; \emph{low} is hygiene, a misleading log value or a latent
+first-frame wait. T1 and T2 are critical because they set the frame floor on
+every scene and every camera. T3 is high because a 22--23\s{} wait changes what
+the user can do. T9/T10 are low/medium because they do not change the shipped
+frame but do change the decisions made from it.
+
+\subsection{By evidence confidence}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}L{0.22\textwidth}L{0.30\textwidth}L{0.38\textwidth}@{}}
+\toprule
+Confidence & Tasks & Why \\
+\midrule
+Measured ceiling & T4, T5, T8, T11, T13, T1 A/B, T2 A/B & Direct before/after or A/B on the same host; the rate is known, the quality-preserving capture is not \\
+Measured + estimate & T1 adaptive, T2 LOD, T3 late binding, T6 & The cost is measured; the saving after a new algorithm/quality gate is an estimate \\
+Estimate only & T7, T9, T10 target & The current cost is measured, but the post-fix time is a target or a hardware-dependent compile time \\
+\bottomrule
+\end{tabular}
+\caption{Evidence confidence. No row claims a saving that is not tied to a
+measured current cost; the estimate rows show their arithmetic. \evS}
+\label{tab:confidence}
+\end{table}
+
+The strongest evidence is the one-variable A/B: Test 1024/512/256, Lisbon and
+Madeira no-shadows/no-reflections, Main validation off, and the cork overdraw
+replay. The weakest is the adaptive trace saving, because it depends on a new
+early-out rule that has not been written; the over-march map and the 256-step
+ceiling bound it, but they do not prove the final number. The report therefore
+gives a range and a gate, not a promise.
+
+\subsection{By effort and payoff}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}L{0.20\textwidth}L{0.22\textwidth}L{0.22\textwidth}L{0.24\textwidth}@{}}
+\toprule
+ & High payoff & Medium payoff & Low payoff \\
+\midrule
+Low effort & T11 (landed), T9, T12 & T8 verify, T5 Madeira & T4 tail, T7 log \\
+Medium effort & \textbf{T1}, T2 & T13, T7 root page & T10 snapshot (landed) \\
+High effort & \textbf{T3} & T10 libraries & --- \\
+\bottomrule
+\end{tabular}
+\caption{Effort/payoff matrix. The bold cells are the strategic work: T1 and
+T2 are the GPU frame, T3 is the load. T11/T9/T12 are quick wins that make the
+rest measurable. \evS}
+\label{tab:effort}
+\end{table}
+
+\subsection{Scorecard and verdict}
+
+The score is deliberately about the audited scope, not general code quality.
+Weights reflect user impact: the steady GPU frame is 35\%, first-interactive
+load 25\%, CPU frame path 15\%, memory/upload 10\%, scalability 10\%, and
+measurement/tooling 5\%.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}L{0.26\textwidth}rrL{0.34\textwidth}@{}}
+\toprule
+Category & Weight & Score & Justification \\
+\midrule
+GPU steady state & 35\% & 4.5 & Trace 88.4\% Main / 92.7\% Test; water solid 50.0--65.8\%; only two fullscreen passes but no early-out/LOD \\
+Load / first interactive & 25\% & 3.5 & 15.4--64.6\s; forest +8.3--23.5\s; near-first infrastructure but Lisbon/Madeira still join the full build \\
+CPU frame path & 15\% & 6.0 & 4.6--13.3\ms; GPU-bound; 53.4\% debug backtrace, 4.6\% logging/audio \\
+Memory / upload & 10\% & 6.5 & 96\,B/node; 62--220\mib; T8 9.2--59.3\ms; 42.7\% node headroom but 0 root headroom Lisbon \\
+Scalability / headroom & 10\% & 4.0 & 16/16 roots; 57.3\% nodes; fixed \code{NODE\_CAP}; no paged root table \\
+Measurement / tooling & 5\% & 6.5 & timestamps, callgrind, RenderDoc, checker; +1 frame, stale \code{[gpu]} fields, 364\s{} shader compile \\
+\bottomrule
+\end{tabular}
+\caption{Weighted scorecard. The arithmetic is
+$0.35(4.5)+0.25(3.5)+0.15(6.0)+0.10(6.5)+0.10(4.0)+0.05(6.5)=4.725$,
+rounded to \textbf{4.7/10}. \evS}
+\label{tab:score}
+\end{table}
+
+The 4.7/10 is a \textbf{D} on the A--F scale (A $\ge$8, B 6.5--8, C 5--6.5,
+D 3.5--5, F $<$3.5) for the audited scope: the engine is not broadly slow, but
+the two passes that own the frame and the one build that owns the load are both
+unoptimized. The strengths are real: 17 draws, 5 dispatches,
+0.26--0.40\ms{} post, 0.10--0.12\ms{} sky, sub-0.1\ms{} cull/brush/video, a
+clean validation run, three frames in flight, timeline semaphores, a shared
+tree-model cache, a parallel stamp/table build, and a landed publish fix that
+is 10.7$\times$ faster on Main. The weaknesses are equally clear: a
+scene-independent 40--123\ms{} trace, a 123--129\ms{} water solid pass, a
+15--65\s{} load whose dominant item is a forest the default view barely sees,
+and a 16-root ceiling that will reject the next landmark.
+
+\paragraph{Verdict.} The design is not wrong; the seams are. Two fullscreen
+passes and a synchronous forest builder account for more than 90\% of the
+audited cost. Fix the seams --- trace early-out, water LOD, near-first late
+binding --- before changing the architecture. The expected remediation range is
+\textbf{1.2--1.5$\times$} on the GPU frame, \textbf{1.0--1.4$\times$} on load
+(Main is nearly flat; Lisbon/Madeira carry most of the load gain) and
+\textbf{1.4--1.9$\times$} on the CPU frame path, with the largest single
+wins in T1 (8--37\ms{} across scenes), T2 (25--40\ms{} on water scenes), T3
+(4.1\s{} first-forest visibility and 6.6--12.6\s{} on Lisbon/Madeira load) and
+T11 (53.5\% of debug CPU instructions).
+
+% =====================================================================
 \appendix
-
-% =====================================================================
 \section{Measurement Commands}
-\label{sec:commands}
+\label{app:commands}
 % =====================================================================
 
-All commands run from \texttt{bin/}; the binary resolves textures, shaders and
-scenes relative to the working directory. Captures are written under
-\texttt{logs/perf/} and are ignored by git.
+All commands run from \fpath{bin/} after \code{make -j8 debug}. The binary
+resolves resources relative to the working directory.
 
 \begin{verbatim}
-# Primary clean benchmark (default bake tier)
-VULKAN_SETUP_DIAG=1 VULKAN_REMOTE=off VULKAN_GENERATE_SCENE=main \
-  VULKAN_HIDE_UI=1 VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=256 ./app
+# Build (agent command; tees to logs/build.log)
+make -j8 debug
 
-# Full-quality bake control
-... VULKAN_BAKE_FULL_QUALITY=1 VULKAN_BENCH_EXIT_AFTER=128 ./app
+# Steady matrix, one case
+VULKAN_HIDE_UI=1 VULKAN_REMOTE=off VULKAN_CAMERA_PATH=static \
+VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=128 \
+VULKAN_GENERATE_SCENE=main ./app --local
 
-# Terrain-only control
-... VULKAN_NO_TREES=1 VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=256 ./app
+# Other cases: lisbon, madeira, test, and the no-tree controls
+VULKAN_NO_TREES=1 VULKAN_GENERATE_SCENE=lisbon ./app --local
 
-# Cork grove A/B/C: add VULKAN_NO_FOLIAGE=1 for no cards,
-# and VULKAN_NO_TREES=1 for terrain only.
-VULKAN_MAIN_SCENE=1 VULKAN_HIDE_UI=1 VULKAN_NO_VEG=1 VULKAN_CLOUD_TIME=0 \
-  VULKAN_CAMERA="-1102,300,850,0,-15,0" VULKAN_BENCH_REPORT=1 \
-  VULKAN_BENCH_EXIT_AFTER=128 ./app
+# Cork camera (report camera)
+VULKAN_HIDE_UI=1 VULKAN_REMOTE=off VULKAN_CAMERA="-1102,300,850,0,-15,0" \
+VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=64 \
+VULKAN_GENERATE_SCENE=main ./app --local
 
-# N2 incremental stroke through the agent API
-VULKAN_HIDE_WINDOW=1 VULKAN_HIDE_UI=1 VULKAN_MAIN_SCENE=1 \
-  ./app --serve=8105 --headless --local
-python3 scripts/agent_client.py --url http://127.0.0.1:8105 cmd \
-  '{"cmd":"brush.stroke","from":[0,200,0],"to":[400,200,0],"radius":90,
-    "minSize":12,"mode":"add","layer":0,"material":0,"hsv":[30,0.6,0.8]}'
-# add VULKAN_RAYMARCH_VERIFY=1 VULKAN_VEG_SCOPE_VERIFY=1 for the hash checks
+# Isolation A/B (one switch)
+VULKAN_NO_VALIDATION=1  ... VULKAN_GENERATE_SCENE=main ./app --local
+VULKAN_NO_SHADOWS=1     ... VULKAN_GENERATE_SCENE=main ./app --local
+VULKAN_NO_REFLECTIONS=1 ... VULKAN_GENERATE_SCENE=lisbon ./app --local
 
-# Bake worker sweep
-... VULKAN_BENCH_EXIT_AFTER=4 VULKAN_BAKE_VIEW_WORKERS=1|2|4|8 ./app
+# Step-budget A/B (T1)
+VULKAN_PRIMARY_STEPS=256 VULKAN_BENCH_REPORT=1 \
+VULKAN_BENCH_EXIT_AFTER=64 VULKAN_GENERATE_SCENE=test ./app --local
+
+# Bench check (T9)
+python3 scripts/check_bench_log.py logs/perf/iteration4/main_default.log
+python3 scripts/check_bench_log.py --requested 128 --allow-extra 1 \
+  logs/perf/iteration4/*.log
+
+# Callgrind (bounded, validation and video off)
+VULKAN_NO_VALIDATION=1 VULKAN_NO_VIDEO=1 VULKAN_GENERATE_SCENE=test \
+VULKAN_BENCH_EXIT_AFTER=64 \
+  valgrind --tool=callgrind --instr-atstart=no \
+  --callgrind-out-file=../logs/perf/iteration4/callgrind_test.out \
+  ./app --local
+# callgrind_control -i on/off around the ready window
+python3 docs/renderdoc/tools/parse_callgrind_iteration4.py \
+  logs/perf/iteration4/callgrind_test.out test
+
+# Shader A/B cache (T10)
+scripts/pipeline_cache_snapshot.sh save main-warm-1024
+scripts/pipeline_cache_snapshot.sh restore main-warm-1024
+
+# Overdraw dump (T13)
+VULKAN_HIDE_UI=1 VULKAN_REMOTE=off VULKAN_CAMERA="-1102,300,850,0,-15,0" \
+VULKAN_DUMP_FOLIAGE=/tmp/overdraw/cork VULKAN_BENCH_EXIT_AFTER=32 \
+VULKAN_GENERATE_SCENE=main ./app --local
+python3 docs/renderdoc/tools/overdraw_heatmap.py /tmp/overdraw/cork --maximal
+
+# RenderDoc capture (shim waits for the scene-ready line)
+RDOC_OUT=/tmp/rdoc docs/renderdoc/tools/run_capture.sh \
+  main '683522 nodes' 3000 main
+renderdoccmd thumb --out=/tmp/rdoc/main_thumb.png /tmp/rdoc/main_frameNNNN.rdc
+renderdoccmd convert -f /tmp/rdoc/main_frameNNNN.rdc -i rdc -c xml \
+  -o /tmp/rdoc/main.xml
+python3 docs/renderdoc/tools/parse_capture_iteration4.py \
+  /tmp/rdoc/main.xml /tmp/rdoc/main_frameNNNN.rdc main
 \end{verbatim}
 
-\texttt{VULKAN\_NO\_FOLIAGE=1} is a draw-only gate: it keeps the branch SDF and
-impostors and disables only the card draw, so the difference attributes the
-card cost. \texttt{VULKAN\_BAKE\_FULL\_QUALITY=1} forces the all-row full bake;
-\texttt{VULKAN\_BAKE\_VIEW\_WORKERS} overrides the four view workers per layer.
-\texttt{VULKAN\_RAYMARCH\_VERIFY=1} rebuilds the full table after every
-incremental revision and compares the bytes; \texttt{VULKAN\_VEG\_SCOPE\_VERIFY=1}
-does the same for the scoped vegetation merge. All are diagnostics; the
-defaults are unchanged.
-
-The raw post-fix lines, in order:
-
-\begin{verbatim}
-[TreeImpostor] bake quality: row0/2 half, row1 full, view workers=4
-	trees: baked and stamped in 10.6045 s (bake 5.34799 s, stamp 5.25644 s)
-LocalScene::loadScene Ok! 18.725141s
-[foliage] tree cards: 161664 instances across 9 tree layer(s)
-  (9 reused, 0 rebuilt), build 7.84009 ms, drain 0.260146 ms,
-  upload 36.1609 ms
-[frame] 100.143 ms
-[LocalScene] SDF raymarch table: 683522 nodes across 11 terrain layer(s);
-  surfaceSeen=683511 pruned=0 solidChildren=206512 emptyChildren=442175
-  maxDepth=13 infCornerNodes=47
-[OctreeRaymarchRenderer] revision 1 shared: 683522 nodes, 11 roots,
-  1 pool entries, device-local upload 15.894 ms
-[raymarch] published revision 1: 683522 nodes, 404179 samples,
-  build 793.781 ms (full), samples 1970.26 ms (full), buckets 112,
-  publish 43.2574 ms (upload 15.9707 ms, vegetation 27.268 ms)
-[frame] 203.911 ms
-[frame] 116.347 ms
-[Bench] frames=257 gpu=46.827 post=0.261 sky=0.106
-  cpu_update=1.515 cpu_record=3.594
-\end{verbatim}
-
-The fixed-camera averages:
-
-\begin{verbatim}
-# trees + cards (N3 LOD active)
-[Bench] frames=129 gpu=207.842 ...
-[gpu] total=216.058 solid=94.2336 octreeT=116.672 octreeS=93.5448 fps=4.60
-# trees, no cards
-[Bench] frames=129 gpu=172.269 ...
-[gpu] total=175.926 solid=54.6595 octreeT=116.129 octreeS=54.5574 fps=5.62
-# no trees
-[Bench] frames=129 gpu=116.292 ...
-[gpu] total=118.665 solid=30.4082 octreeT=83.0381 octreeS=30.4081 fps=8.32
-\end{verbatim}
-
-The bake A/B and the N2 hash lines:
-
-\begin{verbatim}
-tier: forest 10.6045 s (bake 5.34799, stamp 5.25644)
-full: forest 16.1345 s (bake 10.574,  stamp 5.56046)
-tier load 18.725141 s; full load 24.544047 s
-[LocalScene] SDF raymarch incremental VERIFY MATCH hash 14780294708942281229
-[veg] scoped placement VERIFY MATCH (404215 samples, 18 dirty bucket(s))
-[raymarch] published revision 2: 692340 nodes, 404215 samples,
-  build 553.111 ms (incremental), samples 123.084 ms
-  (scoped 6/18 buckets replaced), buckets 112,
-  publish 126.47 ms (upload 100.013 ms, vegetation 26.4299 ms)
-\end{verbatim}
+The \code{make run} / \code{make run-debug} targets tee app output to
+\fpath{logs/run.log}; do not add a second redirection. Direct \code{./app}
+runs write to the terminal.
 
 % =====================================================================
 \section{Profiler Slot Map}
+\label{app:slots}
 % =====================================================================
 
-\texttt{GpuProfiler} owns 24 timestamp queries per frame in three frames in
-flight (\texttt{app/GpuProfiler.hpp:16--17}) and an interval is a pair of
-queries (start at $2i$, end at $2i+1$). The table lists what each pair is
-actually written by, and whether the readback or stall dump uses it.
-
-\begin{center}
+\begin{table}[H]
+\centering
 \small
-\begin{tabular}{@{}llll@{}}
+\begin{tabular}{@{}lllll@{}}
 \toprule
-\textbf{Slots} & \textbf{Writer} & \textbf{Field} & \textbf{Status} \\
+Slots & Interval & Owner CB & Readback field & Status \\
 \midrule
-0/1 & \texttt{MyApp.cpp:3747}, \texttt{:3754} & \texttt{octreeTraversal} & ALL\_COMMANDS (Sync2) \\
-2/3 & \texttt{MyApp.cpp:3783}, \texttt{:3787} & \texttt{octreeShading} & shading split; correct \\
-4/5 & none & --- & never written \\
-6/7 & none & --- & retired depth slot; not reset/read \\
-8/9 & \texttt{MyApp.cpp:3769}, \texttt{:3774} & \texttt{sky} & sky draw \\
-10/11 & \texttt{MyApp.cpp:3776}, \texttt{:3828} & \texttt{solidDraw} & shading/impostors/cards \\
-12/13 & \texttt{MyApp.cpp:4008}, \texttt{:4058} & \texttt{vegetation} & vegetation buffer \\
-14/15 & none & --- & retired water slot; not reset/read \\
-16/17 & \texttt{MyApp.cpp:4838}, \texttt{:4889} & \texttt{postProcess} & composite/post \\
-18/19 & \texttt{MyApp.cpp:4931}, \texttt{:4940} & \texttt{imgui} & ImGui \\
-20/21 & none & --- & unused \\
-22/23 & \texttt{MyApp.cpp:4168}, \texttt{:4171} & \texttt{sdf} & generic SDF volumes \\
+0/1 & octree traversal & solid & \code{octreeTraversal} & live \\
+2/3 & octree shading & solid & \code{octreeShading} & live (split path) \\
+4/5 & spare & --- & --- & never written \\
+6/7 & depth prepass & solid & \code{depthPrepass} & retired \\
+8/9 & sky draw & solid & \code{sky} & live \\
+10/11 & solid draw & solid & \code{solidDraw} & live; contains 2/3, 28/29, 30/31 \\
+12/13 & vegetation & veg & \code{vegetation} & live \\
+14/15 & water & --- & \code{water} & retired (no raster water) \\
+16/17 & postprocess & main & \code{postProcess} & live \\
+18/19 & ImGui & main & \code{imgui} & live \\
+20/21 & video / RT & main & \code{video} & live \\
+22/23 & SDF engine & sdf & \code{sdf} & live \\
+24/25 & cull & cull & \code{cull} & live \\
+26/27 & brush preview & brush & \code{brush} & live \\
+28/29 & leaf cards & solid & \code{cards} & attribution inside 10/11 \\
+30/31 & tree impostors & solid & \code{impostors} & attribution inside 10/11 \\
 \bottomrule
 \end{tabular}
-\end{center}
+\caption{GPU timestamp slot map. \code{gpuTotal()} adds 0/1, 8/9, 10/11,
+12/13, 16/17, 18/19, 20/21, 22/23, 24/25, 26/27 and 20/21; it excludes the
+retired slots and the nested card/impostor attribution. \evS}
+\label{tab:slots}
+\end{table}
 
-The stall dump (\texttt{app/GpuProfiler.cpp:231--270}) prints intervals 0/1
-and 2/3 first and uses the real names; it no longer names the retired
-depth/water slots. The readback skips the dead pairs, and the
-\texttt{[gpu]} line prints \texttt{total sky solid veg post imgui octreeT
-octreeS sdf fps}.
+\paragraph{Readback caveat.} The profiler never sets
+\code{VK\_QUERY\_RESULT\_WAIT\_BIT}; it reads with availability. If a query is
+not ready, most fields keep the previous frame's value; \code{video},
+\code{cull}, \code{brush}, \code{cards} and \code{impostors} are explicitly
+zeroed. Treat a pass that stops being recorded as ``not measured this frame'',
+not as ``0\ms''. The \code{[Bench]} mean is accumulated only on ready frames,
+so it is the safer budget source.
+
+% =====================================================================
+\section{Environment Variables Used by the Audit}
+\label{app:env}
+% =====================================================================
+
+\begingroup
+\footnotesize
+\begin{longtable}{@{}L{0.34\textwidth}L{0.44\textwidth}L{0.15\textwidth}@{}}
+\toprule
+Variable & Effect & Default \\
+\midrule
+\endhead
+\code{VULKAN\_BENCH\_REPORT} & Accumulate and print the \code{[Bench]} mean. Any value enables. & off \\
+\code{VULKAN\_BENCH\_EXIT\_AFTER} & Request a clean exit after N ready frames; also writes \code{screenshot.png}. & off/0 \\
+\code{VULKAN\_HIDE\_UI} & Skip widget/menu UI for captures. & off \\
+\code{VULKAN\_REMOTE} & \code{off} disables the remote chunk server. & on \\
+\code{VULKAN\_CAMERA} & Start pose \code{x,y,z,yaw,pitch,roll} in degrees. & loader \\
+\code{VULKAN\_CAMERA\_PATH} & Deterministic camera path (\code{static}, \code{pan5}, \code{pan60}, \code{dolly}, \code{strafe}). & none \\
+\code{VULKAN\_GENERATE\_SCENE} & \code{main}, \code{openworld}, \code{lisbon}, \code{madeira}, \code{test}. & none \\
+\code{VULKAN\_NO\_VALIDATION} & Disable the validation layer (debug builds). & validation on \\
+\code{VULKAN\_GPU\_ASSISTED} & GPU-assisted + sync validation; known to abort in \code{vkCreateDevice} on this host. & off \\
+\code{VULKAN\_NO\_SHADOWS} & Disable shadow rays (A/B). & shadows on \\
+\code{VULKAN\_NO\_REFLECTIONS} & Disable reflection rays (A/B). & reflections on \\
+\code{VULKAN\_NO\_TREES} & Exact no-forest path. & trees on \\
+\code{VULKAN\_NO\_FOLIAGE} & Disable leaf cards. & cards on \\
+\code{VULKAN\_NO\_VIDEO} & Disable video decode for CPU profiles. & video on \\
+\code{VULKAN\_PRIMARY\_STEPS} & Primary march budget, clamped 64--1024. & 1024 \\
+\code{VULKAN\_WATER\_DISTANCE\_CAPS} & Opt-in water reflection/shadow distance caps. & off \\
+\code{VULKAN\_TREE\_STAMP\_UNITS} & Cap forest stamp units; 6 is the historical control. & min(9, hw) \\
+\code{VULKAN\_TABLE\_BUILD\_UNITS} & Cap per-layer table build units; 1 is serial. & min(layers, hw) \\
+\code{VULKAN\_OCTREE\_PARTIAL\_UPLOAD} & \code{0} forces the full table upload (T8 control). & partial on \\
+\code{VULKAN\_ALLOC\_TRACE} & Enable the command-buffer allocation backtrace (first 256). & off \\
+\code{VULKAN\_FOLIAGE\_CARD\_RANKS} & Keep the first N leaf ranks per cluster (T13). & all 16 \\
+\code{VULKAN\_FOLIAGE\_CARD\_LOD} & Build-time card distance tier \code{<m>[:<far>]}. & off \\
+\code{VULKAN\_TREE\_NO\_PROGRESSIVE\_PUBLISH} & Restore all-at-once forest publish. & progressive \\
+\code{VULKAN\_BAKE\_FULL\_QUALITY} & All impostor bake rows at full resolution (N4 control). & tiered \\
+\code{VULKAN\_BAKE\_VIEW\_WORKERS} & Impostor bake view workers, 1--8. & 4 \\
+\code{VULKAN\_RAYMARCH\_VERIFY} & Full rebuild + hash comparison after an incremental table edit. & off \\
+\code{VULKAN\_VEG\_SCOPE\_VERIFY} & Full vegetation sampling comparison after a scoped edit. & off \\
+\code{VULKAN\_DUMP\_FOLIAGE} & Write the card instance/VP dump for the overdraw replay. & off \\
+\code{VULKAN\_DEBUG\_MODE} & Debug view selector (e.g.\ 55 march iterations, 64 split-path steps). & 0 \\
+\bottomrule
+\caption{Performance-related environment variables used in this audit. The
+table is the reference that the earlier reports lacked; defaults are read from
+the current source. \evS}
+\label{tab:env-vars}
+\end{longtable}
+\endgroup
+
+% =====================================================================
+\section{Evidence Map}
+\label{app:evidence}
+% =====================================================================
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}L{0.38\textwidth}L{0.54\textwidth}@{}}
+\toprule
+Path & Contents \\
+\midrule
+\fpath{docs/renderdoc/data/iteration4/summary.csv} & Eight-case steady matrix: load, forest, nodes, GPU/CPU means, pass values. \\
+\fpath{docs/renderdoc/data/iteration4/gpu_passes.csv} & Long-format per-pass averages. \\
+\fpath{docs/renderdoc/data/iteration4/load_phases.csv} & Load, forest, table build/publish/upload, nodes, roots. \\
+\fpath{docs/renderdoc/data/iteration4/ab_cases.csv} & Validation/shadows/reflections A/B deltas and the repeat noise run. \\
+\fpath{docs/renderdoc/data/iteration4/capture_main.json} & Main RenderDoc command/resource inventory (frame 6283). \\
+\fpath{docs/renderdoc/data/iteration4/capture_test.json} & Test RenderDoc command/resource inventory (frame 3558). \\
+\fpath{docs/renderdoc/data/iteration4/overdraw_cork.csv} & Rendered/maximal card overdraw percentiles. \\
+\fpath{docs/renderdoc/data/iteration4/callgrind_test_*.csv} & Pre-T11 callgrind self/inclusive/categories. \\
+\fpath{docs/renderdoc/data/iteration4/callgrind_t11_*.csv} & Post-T11 profile (96.4M instructions). \\
+\fpath{docs/renderdoc/data/iteration4/measurements.txt} & Verbatim key log lines per case. \\
+\fpath{docs/renderdoc/figures/iteration4/} & GPU/CPU budgets, load chart, A/B chart, overdraw and march maps, screenshots. \\
+\fpath{docs/renderdoc/iteration4_plan.md} & Actionable T1--T13 register, prompts and phased plan. \\
+\fpath{docs/renderdoc/performance_iteration4.tex} & Prior iteration-4 report (evidence tables and figures). \\
+\fpath{docs/performance.md} & Iteration-3 audit archive and reusable template. \\
+\bottomrule
+\end{tabular}
+\caption{Evidence map. Raw logs, \code{.rdc} files and the full XML stay
+outside the repository; the committed CSVs and figures are the report input.
+\evS}
+\label{tab:evidence}
+\end{table}
 
 \end{document}
