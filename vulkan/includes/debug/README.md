@@ -14,5 +14,6 @@ Debug-view identifiers shared by the renderer settings UI and the shader shading
 
 - `DebugMode::None` is 0 and means normal shading; the octree raymarch view forces the raymarch path when selected.
 - Views without meaning on a surface fall through to that surface's normal shading, so the same enum is safe to pass to every pipeline.
-- `PrimaryMarchIterations` (64) is the last value before `Count`; it renders the split trace's recorded march-step count and is the only octree telemetry view that runs the split pair (see `vulkan/renderer/octree/`).
+- `PrimaryMarchIterations` (64) renders the split trace's recorded march-step count and is the only octree telemetry view that runs the split pair (see `vulkan/renderer/octree/`).
+- `MaterialGroup`…`MaterialVariation` (65–69) diagnose the hierarchical terrain mixing; `VegetationGrassDensity`…`VegetationType` (70–75) show the material-driven vegetation signals. `Count = 76`. See `docs/material_mixing.md`.
 - Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly.

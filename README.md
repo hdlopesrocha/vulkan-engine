@@ -43,8 +43,14 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
   Snow tabs.
 - **Editor theme** — default futuristic navy/cyan ImGui style set in Rajdhani,
   with a lossless switch back to the classic ImGui dark theme and stock font.
+- **Hierarchical terrain materials** — Material Groups blend up to four
+  authored variations per family (Grass, Rock, Soil, Sand, Mud, Forest Floor,
+  Moss, Gravel, Leaves, Snow, Paving, ...) in two GPU-evaluated noise levels,
+  and the same mix drives the grass and tree density of the terrain under them.
 - **Vegetation** — bladed grass, Fibonacci-captured impostors and procedural
-  trees with instanced leaf-card foliage and baked impostor atlases.
+  trees with instanced leaf-card foliage and baked impostor atlases; grass
+  count, tree density, spacing, clustering and scale range follow the
+  Material Group rules of the terrain under them.
 - **Editor and tools** — ImGui panels (release builds), Blender export,
   video textures and a multi-scene workspace.
 - **Agent control** — headless HTTP/WebSocket server with live render capture
@@ -128,6 +134,7 @@ top-level API index are in [API.md](API.md).
 | GPU services (mixer, video, audio, physics) | [services/README.md](services/README.md) |
 | Application controllers and profiling | [app/README.md](app/README.md) |
 | Scene tabs, loaders and document model | [scenes/README.md](scenes/README.md), [utils/README.md](utils/README.md) |
+| Hierarchical material mixing and vegetation rules | [materials/README.md](materials/README.md), [vegetation/README.md](vegetation/README.md), [docs/material_mixing.md](docs/material_mixing.md) |
 | Input, events, controllers | [events/README.md](events/README.md) |
 | Camera, lights, height fields, geometry | [math/README.md](math/README.md) |
 | Shared plain-data types and settings | [types/README.md](types/README.md) |

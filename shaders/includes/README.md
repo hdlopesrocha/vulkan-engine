@@ -15,16 +15,16 @@ Shared GLSL include library used by both entry-point families. Files here declar
 | `BrushMap.glsl` | Per-brush image source table (binding 28) resolving a brush index to an Image, TextureMixer or Video layer. |
 | `Common.glsl` | Small shared helpers such as `sampleHeight()` with per-material inversion flags. |
 | `BlendModes.glsl` | Nineteen W3C-style blend modes used by the video layer composite; indices match `MaterialBlendMode` in `types/MaterialProperties.hpp`. |
-| `DebugModes.glsl` | Debug view ids mirroring `vulkan/includes/debug/DebugMode.hpp`, shared by solid, water, sky, vegetation and octree paths. |
+| `DebugModes.glsl` | Debug view ids mirroring `vulkan/includes/debug/DebugMode.hpp`, shared by solid, water, sky, vegetation and octree paths (including the hierarchical material-mixing views 65–69 and the material-driven vegetation views 70–75). |
 | `Hsv.glsl` | HSV to RGB and RGB to HSV conversion in the engine's H range [0, 360]. |
 | `brush/` | CPU brush-stack SDF mirror used by the brush preview and paint/remove tests. |
 | `foliage/` | Leaf-atlas grid/UV helpers, card wind functions and the shared foliage push-constant block. |
-| `noise/` | 3D/4D Perlin with fBm (`Perlin.glsl`) and the dependency-free 2D variant (`Perlin2D.glsl`). |
+| `noise/` | 3D/4D Perlin with fBm (`Perlin.glsl`), the dependency-free 2D variant (`Perlin2D.glsl`) and the precomputed material-mixing mask (`MixNoise.glsl`, set 0 binding 14). |
 | `octree/` | Octree raymarch table, traversal, displacement field, land classification and bit-exact cell math. |
 | `physics/` | Generic GPU particle physics and the flattened-octree world SDF query. |
 | `sdf/` | Generic SDF primitive/operation/effect libraries, model transforms, material shading and smoke. |
 | `weather/` | Weather and environment library: atmosphere/fog, volumetric clouds, stars, celestial sphere and sky block accessor, shared wind field (binding 27), Gerstner water surface and dynamic ground snow. |
-| `solid/` | Terrain tessellation stage bodies, surface shading, displacement and triplanar helpers. |
+| `solid/` | Terrain tessellation stage bodies, hierarchical material mixing (core evaluation + per-corner sampling), surface shading, displacement and triplanar helpers. |
 | `vegetation/` | Blade tufts, shared grass shading and impostor view/placement. |
 | `wind/` | Wind particle and trail-ring record layout. |
 
@@ -32,4 +32,5 @@ Shared GLSL include library used by both entry-point families. Files here declar
 
 - Include order matters: `SceneBindings.glsl` must precede files that use `materials[]`; `Perlin.glsl` must precede `weather/WindField.glsl`; the tessellation stage bodies (`solid/SolidTesc.glsl`, `solid/SolidTese.glsl`) require the bindings and varyings to be declared first.
 - Prefer the canonical structs in [`../ubo/`](../ubo/), [`../ssbo/`](../ssbo/) and [`../types/`](../types/) over local declarations; several helpers are shared bit-for-bit between passes.
+- The hierarchical material-mixing records (set 0 bindings 14–17) are declared by [`solid/MaterialMixCore.glsl`](solid/MaterialMixCore.glsl) and [`noise/MixNoise.glsl`](noise/MixNoise.glsl). The octree still stores one `int` brush index per vertex; binding 17 resolves it to a direct material, a Material Group or a Terrain Group Mixer. Both mixing levels sample the precomputed noise array — no shading shader evaluates procedural Perlin for mixing, and no combined texture is generated. Design note: [`docs/material_mixing.md`](../../docs/material_mixing.md).
 - `DebugModes.glsl` and `Locations.glsl` are the GLSL halves of C++ headers in [`vulkan/includes/`](../../vulkan/includes/); keep both sides identical.

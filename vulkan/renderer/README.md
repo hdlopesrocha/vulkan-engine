@@ -10,8 +10,8 @@ Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk 
 |---|---|
 | `Renderer.hpp` | Lifecycle interface for renderers: `cleanup(VulkanApp*)` and `setCmdState(CommandBufferState*)`. |
 | `RendererUtils.hpp`, `.cpp` | VMA image creation, fullscreen pipeline builder, layout transitions, dynamic-rendering scope helpers and blade constants; `.cpp` holds `BarrierStats::endFrameReport`. |
-| `SceneRenderer.hpp`, `.cpp` | Scene orchestrator: staged init (`beginInit`/`pollInit`/`finishInit`), layer state, chunk drain/publish, descriptor sets and sub-renderer ownership. |
-| `SceneDescriptorLayout.hpp`, `.cpp` | Builds the set-0 scene layout and per-frame/static sets (frame UBO, texture arrays, materials, sky, water, wind field); optional descriptor-buffer query layout. |
+| `SceneRenderer.hpp`, `.cpp` | Scene orchestrator: staged init (`beginInit`/`pollInit`/`finishInit`), layer state, chunk drain/publish, descriptor sets (including the material-mixing upload manager wiring) and sub-renderer ownership. |
+| `SceneDescriptorLayout.hpp`, `.cpp` | Builds the set-0 scene layout and per-frame/static sets (frame UBO, texture arrays, materials, sky, water, wind field, hierarchical material-mixing noise + tables); optional descriptor-buffer query layout. |
 | `SceneLayerState.hpp`, `.cpp` | Per-layer chunk map, deferred-delete map, recursive mutex and generation `ThreadPool`. |
 | `SceneQueues.hpp` | Assigns scene roles (vegetation, SDF, bbox, brush, solid, sky) to parallel graphics queues. |
 | `ChunkManager.hpp`, `ChunkState.hpp` | Chunk rebuild state machine (Clean -> Queued -> BuildingCPU -> UploadingGPU -> ReadyToSwap) with coalescing. |
@@ -27,7 +27,7 @@ Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk 
 | `SlotAllocator.hpp` | Stable, non-compacting draw-entry slots for the indirect renderer. |
 | `PackedSpaceAllocator.hpp` | Best-fit free-space allocator for the shared vertex/index element pools. |
 | `PendingDeleteEntry.hpp` | Deferred mesh-slot free aged out after `MAX_FRAMES_IN_FLIGHT` frames. |
-| `StaticTextureSignature.hpp` | Sampler/view/buffer/version snapshot used to skip redundant set-0 descriptor refreshes. |
+| `StaticTextureSignature.hpp` | Sampler/view/buffer/version snapshot (including the binding 14–17 mixing sources) used to skip redundant set-0 descriptor refreshes. |
 | [`brush/`](brush/README.md) | SDF brush preview pass and its params set. |
 | [`debug/`](debug/README.md) | Wireframe bounding-box and SDF-sign cube overlays. |
 | [`indirect/`](indirect/README.md) | Slotted packed-pool mesh renderer, GPU culling and upload integration. |
@@ -107,14 +107,31 @@ The main scene set is a fixed layout (no descriptor arrays). Bound resources:
 | 7 | Water parameters SSBO |
 | 10 | Water render UBO (time and lobe gates) |
 | 12, 13 | Roughness and ambient-occlusion texture arrays |
+| 14 | Precomputed seamless material-mixing noise array (R8 `sampler2DArray`) |
+| 15 | `MaterialGroupGpu[]` — level-1 mixers, variations, vegetation density/tint |
+| 16 | `TerrainMixerGpu[]` — level-2 mixers and their group entries |
+| 17 | `MaterialMixRefGpu[]` — per-brush resolution table (direct / group / terrain mix) |
 | 19, 20 | Previous-frame solid HDR color and depth (SSR) |
 | 27 | Shared wind-field UBO |
 | 28 | Per-brush image-source table |
 | 29 | Equirectangular all-sky photograph |
 | 30, 31, 32 | Lunar albedo, normal and packed surface maps |
 
+Binding 11 stays a deliberate hole (the retired 360° environment cubemap), which
+is why the mixing tables were appended at 14–17 instead of inserted: every
+existing descriptor-buffer offset and shadow-set comment assumes it. Bindings
+14–17 are written for **every** pipeline at init, with valid fallbacks (the
+texture arrays and the materials buffer) before `MaterialMixManager` is ready,
+and replaced by `updateTextureDescriptorSet()` once the tables exist.
+
 Set 0 is written through `VK_EXT_descriptor_buffer` when available (three
 host-visible buffers, one per frame) and falls back to classic descriptor sets
 otherwise. The post-process set uses the same descriptor-buffer path with a
 per-slot write cache. The required descriptor-indexing features are queried at
 runtime; no update-after-bind binding remains.
+
+`SceneViewRenderer` copies bindings 1, 2, 3, 5, 6, 7, 10, 12, 13, 14, 15, 16,
+17, 19, 20, 27 and 28 into each per-window set, so the material-mixing tables are
+available to any per-window solid draw. `writeStaticDescriptorsToBuffers()`
+mirrors 14–17 with exact byte ranges (`vkGetDescriptorEXT` forbids
+`VK_WHOLE_SIZE`) and skips a write when the corresponding source is missing.

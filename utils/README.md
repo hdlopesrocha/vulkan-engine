@@ -20,13 +20,13 @@ loaders and application-side scene lifecycle now live in
 | `ForestMask.hpp/.cpp` | Georeferenced 1-bit area mask: world-space XZ rings filled with the even-odd rule (holes supported), rasterized once into a grid and queried in constant time. It is the `BuildSettings::forestMask` gate that keeps scene forests inside OpenStreetMap woodland. |
 | `GeoJsonValue.hpp/.cpp` | Minimal dependency-free JSON document model and parser for the trusted GeoJSON extract (`osm/forest/`); reports malformed input as an error and keeps property order. |
 | `UtmProjection.hpp/.cpp` | Forward Transverse Mercator (WGS84 -> UTM, northern zone) shared by the OSM forest reader; matches the fetch script under `scripts/`. |
-| `TreeImpostor.hpp/.cpp`, `TreeImpostorSpot.hpp`, `TreeImpostorSolid.hpp`, `TreeImpostorForestPatch.hpp`, `TreeImpostorFamilyForest.hpp` | Sphere-limited map placement and CPU baking/placement of the nine 12x4-view billboard atlases: tree spots, canonical landmark solids (nested `Solid::Shape`), cohesive forest patches and the per-family forest layout. The bake draws the branch skeleton plus leaf cards sampled from `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`, records unlit linear albedo, a tree-space canopy normal with leaf-normal detail, leaf/trunk coverage and depth AO, and generates the premultiplied mip chain. No SDF leaf volume is baked. |
+| `TreeImpostor.hpp/.cpp`, `TreeImpostorSpot.hpp`, `TreeImpostorSolid.hpp`, `TreeImpostorForestPatch.hpp`, `TreeImpostorFamilyForest.hpp` | Sphere-limited map placement and CPU baking/placement of the nine 12x4-view billboard atlases: tree spots, canonical landmark solids (nested `Solid::Shape`), cohesive forest patches and the per-family forest layout. `findBiomeForests` takes an optional `MaterialVegetationContext` that replaces the legacy `landbrush::treeDensity`/spacing constants with the Material Group vegetation rules (density, spacing, clearings/clustering, scale). The bake draws the branch skeleton plus leaf cards sampled from `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`, records unlit linear albedo, a tree-space canopy normal with leaf-normal detail, leaf/trunk coverage and depth AO, and generates the premultiplied mip chain. No SDF leaf volume is baked. |
 | `BlenderExport.hpp/.cpp` | Offline `.glb`/`.blend` export of the tessellated octree, including materials, grass, water and SDF effect proxies. |
 | `GltfWriter.hpp/.cpp` | Minimal self-contained glTF 2.0 binary writer: aligned buffer views, triangle/point primitives, embedded images, PBR materials and float custom attributes. |
 | `WsClient.hpp/.cpp`, `WsSha1.hpp` | Blocking masked WebSocket client with fragmentation, ping/pong and gzip payloads; shared RFC 6455 SHA-1/Base64 handshake helper. |
 | `GraphicsSettingsCommand.hpp` | Applies the `Maximum`/`Minimal` graphics presets to global `Settings`; Minimal (the default) leaves only the primary octree Solid/Water march, disables every secondary ray-march technique and grass (trees stay), Maximum enables them all. Per-layer water values and `textureArraySize` are left untouched. |
 | `Brush3dManager.hpp`, `BrushControlMode.hpp`, `BrushPaintMode.hpp`, `BrushDragMode.hpp` | Brush entry list, selection and the shared control/paint/drag modes used by the radial menu and brush panels. |
-| `GrassPlacement.hpp/.cpp`, `GrassInstance.hpp` | Deterministic CPU grass placement and biome gate, the offline twin of `VegetationPlacement.comp`, plus the resolved tuft placement type. |
+| `GrassPlacement.hpp/.cpp`, `GrassInstance.hpp` | Deterministic CPU grass placement and biome gate, the offline twin of `VegetationPlacement.comp`, plus the resolved tuft placement type. Each `Instance` carries the dominant terrain material under the tuft (`material`) in addition to position/normal/variant/rotation, so the renderer can pack it into the instance normal's `.w` for the texture-driven blade tint without extra placement data. |
 | `LandBrush.hpp/.cpp` | CPU terrain material classification for the LandBrush sentinel and normal brushes, the twin of `LandBrush.glsl`. |
 | `OctreeRaymarchTable.hpp/.cpp`, `OctreeRaymarchNode.hpp`, `OctreeRaymarchRoot.hpp`, `OctreeRaymarchPayload.hpp` | CPU-side flattened SDF raymarch table and its shader-mirrored node/root/payload layouts. The table also carries host-only build provenance (`incrementalSafe`, `layerSignature`) and a deterministic byte hash for full-vs-incremental verification. |
 | `RaymarchDirtyRegion.hpp`, `RaymarchBuildMode.hpp` | The paint funnel's dirty layer + world AABB (or whole-layer fallback) consumed by the incremental table/vegetation revision, and the full-vs-incremental build mode the worker reports back for the publish log. |
@@ -48,6 +48,17 @@ loaders and application-side scene lifecycle now live in
   and the per-asset billboard near-cull distance.
 - `GrassPlacement` and `LandBrush` must stay in sync with their GLSL twins;
   `scenes/SceneMaterialTable` must match the texture-array layer order.
+- Material-driven placement is optional and CPU-side.
+  `treeimpostor::findBiomeForests` uses the supplied
+  `MaterialVegetationContext` for the tree density (`density.w`), per-grove
+  spacing (`ForestConfiguration::minSpacing`, clamped to 2-60 m), the
+  deterministic clearing/clustering gate, the `minNormalY` slope gate and the
+  per-spot scale range (`scaleMin`/`scaleMax` instead of the legacy 0.80-1.20).
+  Without a context it keeps the historical `landbrush::treeDensity` and
+  spacing constants, which is still the Lisbon/Madeira scene-forest path. Grass
+  uses the same mix at node level: `MyApp` evaluates `density.x` once per
+  raymarch node and scales that node's area-weighted blade slots, so the mix is
+  never recomputed per blade.
 - A brush edit records one dirty layer + world AABB (`RaymarchDirtyRegion`).
   `scenes/LocalScene::buildRaymarchTableIncremental` rebuilds that layer's
   contiguous BFS slice, splices it into a copy of the published table, patches

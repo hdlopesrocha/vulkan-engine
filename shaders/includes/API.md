@@ -15,6 +15,10 @@ None of these files is a stage entry point; they are included by entry-point sha
 | `SceneBindings.glsl` | set 0 binding 10 | `layout(std140) uniform WaterRenderBlock { WaterRenderUBO waterRenderUBO; }` |
 | `BrushMap.glsl` (via `SceneBindings.glsl`) | set 0 binding 28 | `layout(std430) readonly buffer BrushMapBuffer { uvec2 brushMap[]; }` |
 | `Textures.glsl` | set 0 bindings 1, 2, 3, 12, 13 | `sampler2DArray albedoArray`, `normalArray`, `heightArray`, `roughnessArray`, `aoArray` |
+| `noise/MixNoise.glsl` | set 0 binding 14 | `layout(set = 0, binding = 14) uniform sampler2DArray mixNoiseArray;` (R8, precomputed, seamless) |
+| `solid/MaterialMixCore.glsl` | set 0 binding 15 | `layout(std430) readonly buffer MaterialGroups { MaterialGroupGpu materialGroups[]; }` |
+| `solid/MaterialMixCore.glsl` | set 0 binding 16 | `layout(std430) readonly buffer TerrainMixers { TerrainMixerGpu terrainMixers[]; }` |
+| `solid/MaterialMixCore.glsl` | set 0 binding 17 | `layout(std430) readonly buffer MaterialMixRefs { MaterialMixRefGpu materialMixRefs[]; }` |
 
 Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.glsl`, `Common.glsl`) declare no bindings.
 
@@ -68,6 +72,16 @@ HSL helpers:
 - `vec3 hsvToRgb(vec3 hsv)` — H in [0,360], S/V in [0,1].
 - `vec3 rgbToHsv(vec3 rgb)` — inverse; H in [0,360], S/V in [0,1].
 
+### Hierarchical material mixing (`noise/MixNoise.glsl`, `solid/MaterialMixCore.glsl`, `solid/MaterialMixSample.glsl`)
+
+See [`noise/API.md`](noise/API.md) and [`solid/API.md`](solid/API.md) for the full lists. Summary:
+
+- `vec2 mixNoiseProject(vec3 worldPos, vec3 geomN)` — projection matching the surface orientation (`xz` floors, `zy`/`xy` walls) so cliffs do not stretch the mask.
+- `float mixNoiseShaped(vec3 worldPos, vec3 geomN, vec4 noise, vec4 blend, vec4 height, float coordIndex)` — one shaped, contrasting, smoothstepped fBm mask from the precomputed array; `coordIndex` decorrelates the second partition coordinate of >2-way mixes.
+- `MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN, float worldY)` — resolves a brush to at most four normalized contributions (level 2 → level 1).
+- `CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw, bool triplanar, vec3 pos, vec3 geomN, vec3 surfaceN, bool sampleNormal)` — per-corner albedo/normal/parameter blend.
+- `int mixPrimaryGroup(int brush)`, `uvec2 mixDebugIds(int brush)`, `vec4 mixTerrainGroupWeights(...)`, `vec4 mixGroupVariationWeights(...)`, `vec4 mixVegetationDensity(...)` — consumer and debug helpers.
+
 ### Foliage helpers (`foliage/`)
 
 See [`foliage/API.md`](foliage/API.md) for the full list.
@@ -85,7 +99,20 @@ See [`foliage/API.md`](foliage/API.md) for the full list.
 |-------|-------|
 | Vertex attributes | `ATTR_POS 0`, `ATTR_COLOR 1`, `ATTR_UV 2`, `ATTR_NORMAL 3`, `ATTR_BRUSH_INDEX 4`, `ATTR_INSTANCE 5`, `ATTR_HSV 6`, `ATTR_VEG_AUX 7`, `ATTR_VEG_NORMAL 8`, `ATTR_TEXTURE_TYPE 9` |
 | Fragment outputs | `FRAG_OUT_COLOR 0`, `FRAG_OUT_NORMAL 1`, `FRAG_OUT_DEPTH 2`, `FRAG_OUT_WATER_BODY 1`, `FRAG_OUT_WATER_COLUMN 2` |
-| Varyings | `VARY_SHARPNORMAL 6`, `VARY_UV 7`, `VARY_NORMAL 8`, `VARY_POSWORLD 9`, `VARY_BRUSHPATCH 10`, `VARY_POSLIGHT 11`, `VARY_PLANE_NORMAL 12`, `VARY_WATERDEPTH 12`, `VARY_SHOREDIR 13`, `VARY_FACE_NORMAL 13`, `VARY_ROTFRAC 14`, `VARY_LOCALNORMAL 15`, `VARY_TEXWEIGHTS 16`, `VARY_POSCLIP 17`, `VARY_DEBUG 18`, `VARY_TANGENTWS 19`, `VARY_LOCALPOS 20`, `VARY_SDF 21`, `VARY_BASEPOS 21`, `VARY_COLOR 22`, `VARY_HSV 23`, `VARY_TEXTURETYPE 24`, `VARY_WAVEDIR 25`, `VARY_WINDWAVE 26` |
+| Varyings | `VARY_SHARPNORMAL 6`, `VARY_UV 7`, `VARY_NORMAL 8`, `VARY_POSWORLD 9`, `VARY_BRUSHPATCH 10`, `VARY_POSLIGHT 11`, `VARY_PLANE_NORMAL 12`, `VARY_WATERDEPTH 12`, `VARY_SHOREDIR 13`, `VARY_FACE_NORMAL 13`, `VARY_ROTFRAC 14`, `VARY_LOCALNORMAL 15`, `VARY_TEXWEIGHTS 16`, `VARY_POSCLIP 17`, `VARY_DEBUG 18`, `VARY_TANGENTWS 19`, `VARY_LOCALPOS 20`, `VARY_SDF 21`, `VARY_BASEPOS 21`, `VARY_COLOR 22`, `VARY_HSV 23`, `VARY_TEXTURETYPE 24`, `VARY_WAVEDIR 25`, `VARY_WINDWAVE 26`, `VARY_VEG_MATERIAL 27` (vegetation: flat terrain material for the texture-driven blade tint) |
+
+### Material-mixing records (`solid/MaterialMixCore.glsl`)
+
+| Type | Fields | Size |
+|------|--------|------|
+| `MaterialVariationGpu` | `uint materialIndex`, `float weight`, `float bias`, `uint flags` | 16 B |
+| `GroupMixerGpu` | `vec4 noise`, `vec4 blend`, `vec4 height`, `uvec4 flags` | 64 B |
+| `MaterialGroupGpu` | `GroupMixerGpu mixer`, `MaterialVariationGpu variations[4]`, `uvec4 counts`, `vec4 params`, `vec4 vegetation`, `vec4 vegetationTint` | 192 B |
+| `TerrainGroupEntryGpu` | `uint group`, `uint primaryMaterial`, `float weight`, `uint flags` | 16 B |
+| `TerrainMixerGpu` | `GroupMixerGpu mixer`, `TerrainGroupEntryGpu groups[4]`, `uvec4 counts` | 144 B |
+| `MaterialMixRefGpu` | `uint mode` (0 direct, 1 group, 2 terrain mix), `uint index`, `uint primary`, `uint flags` | 16 B |
+| `MixContribution` / `MaterialMixResult` | resolved contribution (`material`, `group`, `weight`, `scale`) and the four-entry result | — |
+| `CornerMix` | per-corner albedo/normal/roughness/AO, weighted material parameters, dominant material/group, group weights/ids, vegetation and canopy | — |
 
 ### Debug view ids (`DebugModes.glsl`)
 
@@ -98,6 +125,8 @@ See [`foliage/API.md`](foliage/API.md) for the full list.
 - 40..49: `CLOUD_SDF`, `CLOUD_BASE_DENSITY`, `CLOUD_COVERAGE`, `CLOUD_WARP`, `CLOUD_EROSION`, `CLOUD_FINAL_DENSITY`, `CLOUD_LIGHTING`, `CLOUD_SHADOWS`, `CLOUD_STEPS`, `CLOUD_SKIP`
 - 50..58: `OCTREE_SDF_RAYMARCH`, `ORIGINAL_SDF_SURFACE`, `DISPLACEMENT_MAGNITUDE`, `DISPLACEMENT_BOUNDS`, `DISPLACED_NORMALS`, `DISPLACEMENT_ITERATIONS`, `DISPLACEMENT_STEP`, `DISPLACEMENT_RESIDUAL`, `DISPLACEMENT_SHADOW`
 - 59..64: `PRIMARY_LOD`, `SHADOW_LOD`, `SHADOW_VISIBILITY`, `SHADOW_DISTANCE`, `SHADOW_LOD_MISSING`, `PRIMARY_MARCH_ITERATIONS` (split-record primary march-step heat, 0..1024)
+- 65..69: `MATERIAL_GROUP` (dominant group hue), `GROUP_MIXER_MASK` (level-1 variation weights in RGB), `TERRAIN_MIXER_MASK` (level-2 group partition in RGB), `FINAL_BLEND_WEIGHTS` (final contribution shares in RGB), `MATERIAL_VARIATION` (dominant texture variation hue)
+- 70..75: `VEGETATION_GRASS_DENSITY`, `VEGETATION_BUSH_DENSITY`, `VEGETATION_GROUND_DENSITY`, `VEGETATION_TREE_DENSITY`, `VEGETATION_CANOPY`, `VEGETATION_TYPE` (material-driven vegetation diagnostics; the density views show exactly the values placement consumes, so a mismatch against the visible tufts separates a mixing bug from a placement bug)
 
 ### Blend / mapping / image ids
 
@@ -115,4 +144,6 @@ See [`foliage/API.md`](foliage/API.md) for the full list.
 - `TextureMapping.glsl` requires `materials[]` / `materialNamed()` in scope. `Common.glsl` requires `ubo`, `materials[]`, `materialNamed()`, `heightArray` and `brushLayer()`.
 - The decoders read the packed bytes only in `materialNamed()` / `waterParamsNamed()`; do not add a second spelling of the component letters elsewhere.
 - `DebugModes.glsl`, `Locations.glsl`, the blend-mode indices and the mapping ids are GLSL halves of C++ enums. Keep both sides identical.
+- Bindings 14–17 must always be written, even before `MaterialMixManager` is ready: `SceneRenderer` binds valid fallbacks (the texture arrays and the materials buffer) at init and replaces them on the texture-refresh path. Binding 11 stays a deliberate hole (retired 360° cubemap); appending above it keeps every existing index stable.
+- Mixing is two levels only and generates no combined texture: level 1 blends one Material Group's variations, level 2 blends the group results. Albedo blends all resolved contributions, normals only meaningful shares, roughness/AO only the dominant one. The CPU mirror is `materials/MaterialMixEvaluator`.
 - Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`brush/API.md`](brush/API.md), [`foliage/API.md`](foliage/API.md), [`noise/API.md`](noise/API.md), [`octree/API.md`](octree/API.md), [`physics/API.md`](physics/API.md), [`sdf/API.md`](sdf/API.md), [`solid/API.md`](solid/API.md), [`vegetation/API.md`](vegetation/API.md), [`weather/API.md`](weather/API.md), [`wind/API.md`](wind/API.md).

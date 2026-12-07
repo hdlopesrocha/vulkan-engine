@@ -8,7 +8,7 @@ C++ shader-interface constants shared with GLSL. Nothing here allocates or owns 
 
 | File / folder | Purpose |
 |---|---|
-| [`debug/`](debug/README.md) | `DebugMode` enum shared by the settings UI and the shading dispatch. |
+| [`debug/`](debug/README.md) | `DebugMode` enum shared by the settings UI and the shading dispatch, including the material-mixing views 65–69 and the material-driven vegetation views 70–75. |
 | [`shader/`](shader/README.md) | Attribute/varying/fragment-output locations and Vulkan vertex-input attribute descriptions derived from `math/geometry/Vertex.hpp`. |
 
 ## Notes

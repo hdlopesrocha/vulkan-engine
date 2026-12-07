@@ -1,6 +1,6 @@
 # `services/` API
 
-Engine services that own GPU pipelines or heavier CPU subsystems: texture generation, video decode, impostors, audio analysis, GPU octree topology and water-droplet physics.
+Engine services that own GPU pipelines or heavier CPU subsystems: texture generation, precomputed mixing noise, video decode, impostors, audio analysis, GPU octree topology and water-droplet physics.
 
 ## Classes
 
@@ -25,6 +25,17 @@ Perlin generation compute pipeline writing stacked texture-array layers.
 - `VkDescriptorSet getNoiseDescriptor(uint32_t layer)` — samples only the layer alpha.
 - `uint32_t getArrayLayerCount() const`
 - `void attachTextureArrayManager(TextureArrayManager* tam)`
+
+### `NoiseTextureLibrary` (`NoiseTextureLibrary.hpp`)
+Owns the precomputed, seamless noise texture array sampled by both material-mixing levels (`shaders/includes/noise/MixNoise.glsl`, set 0 binding 14). One R8 2D array keeps the bandwidth minimal; groups/mixers reference a slice by index.
+- Constants: `static constexpr uint32_t kDefaultResolution = 256`, `kDefaultSliceCount = 8`.
+- `NoiseTextureLibrary() = default`, `~NoiseTextureLibrary() = default`; copy construction/assignment deleted.
+- `void init(VulkanApp* app, uint32_t resolution = kDefaultResolution, uint32_t sliceCount = kDefaultSliceCount, uint32_t seed = 1u)` — clamps `resolution` to `>= 2` and `sliceCount` to `>= 1`, generates the slices with `TileablePerlinNoise::generateSlices`, creates the `R8_UNORM` array (sampled + transfer-dst), uploads every slice through one staging buffer/submit and transitions to `SHADER_READ_ONLY_OPTIMAL`. Must run on the render thread; safe to call again to replace the image. Throws `std::runtime_error` for a null app or a failed image-view creation.
+- `bool valid() const` — true once the image exists.
+- `VkImageView view() const`, `VkSampler sampler() const`, `VkImage image() const`.
+- `uint32_t resolution() const`, `uint32_t sliceCount() const`.
+- `const std::vector<TileablePerlinNoise::Settings>& sliceSettings() const` — per-slice generation settings recorded for the debug UI; `TileablePerlinNoise::generateSlices` hashes the base seed internally, so `Settings::seed` here is the pre-hash value, not the exact seed used for the slice.
+- Private `void release(VulkanApp* app)` — unregisters/removes sampler, views and image; used before regeneration and not part of the public API.
 
 ### `VideoTextureService` (`VideoTextureService.hpp`)
 On-demand video decoding into the dedicated video texture array plus derived normal/bump/roughness maps.
@@ -137,6 +148,7 @@ GPU water-droplet simulation (spawn/integrate/spatial hash/contact solve/finaliz
 ## Contracts
 
 - `TextureMixer`, `VideoTextureService`, `ImpostorService`, `OctreeTopologyCompute` and `ParticlePhysicsSim` own Vulkan resources and require an initialized device; `TextureMixer` takes `VulkanApp*` per call while the others store/init with it.
+- `NoiseTextureLibrary` owns one `R8_UNORM` `sampler2DArray` and its sampler. Slices are generated once at bring-up and never regenerated per frame or per chunk; `math/NoiseFieldCpu` mirrors the same base generation settings for CPU evaluation. The array is bound at set 0 binding 14 and its slice count bounds `GroupMixerSettings::noiseLayer` (validated by `MaterialMixLibrary::validate`).
 - The topology pass has no CPU fallback: on span overflow the chunk's reservation is released, grown and retried; a chunk the provider still cannot fit is dropped.
 - `OctreeTopologyCompute` supports up to eight lanes (input buffers, descriptor set, submission slot per lane); worker threads bind to a lane on first use. Runtime virtual refinement is switched by `VULKAN_VIRTUAL_REFINE` (default on).
 - Video decoding falls back per clip (Vulkan Video → VAAPI → software) and reports the negotiated backend in `VideoState::backend`. The runtime switches are documented in the header; see [../docs/videos.md](../docs/videos.md).

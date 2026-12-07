@@ -34,7 +34,9 @@ the saved `.scene` bundle directory: bundles are read and written through
 | `MusicSceneLoader.hpp`, `MusicScene.hpp` | Music-reactive scene: seven horizontal capsules on nine secondary-SDF pattern slots, with its descriptor and camera pose. |
 | `PatternTestLoader.hpp`, `BlendTestLoader.hpp`, `DisplacementTestLoader.hpp` | Focused deterministic test scenes for pattern displacement, smooth blending and true displacement without the full catalogue build. |
 | `InfiniteTerrainListener.hpp/.cpp` | Extends the Main height field around the camera: one smooth heightmap volume per update after an occupancy probe (coverage radius horizontally, map-ball radius vertically), using the initial map sphere for the probe height and plane, deferred until after submission. |
-| `SceneMaterialTable.hpp/.cpp`, `SceneTextureTriple.hpp`, `SceneMixerDesc.hpp` | Built-in 113 texture triples, 33 generated mixer layers, stable `kSceneLayerBark*` indices and the default `MaterialProperties` table shared with the headless paths. |
+| `SceneMaterialTable.hpp/.cpp`, `SceneTextureTriple.hpp`, `SceneMixerDesc.hpp` | Built-in 113 texture triples, 33 terrain-mix brush slots (the old generated mixer layers are now evaluated by `SceneMaterialGroups`), stable `kSceneLayerBark*` indices and the default `MaterialProperties` table shared with the headless paths. |
+| `SceneMaterialGroups.hpp/.cpp` | Builds the built-in `MaterialMixLibrary` for the terrain palette: 13 Material Groups (Grass, Rock, Soil, Sand, Mud, Forest Floor, Moss, Gravel, Leaves, Snow, Paving, Canyon Rock, Ground Grass) with up to four variations each, one group mixer and an aggregate `{grass, bush, ground, tree}` vegetation-density vector plus a tint/canopy vector. It also registers the 33 Terrain Group Mixers on the legacy mixer slots (plus three reusable extra definitions: Grass + Soil, Rock + Soil, Grass + Forest Floor), so brush indices and LandBrush assignments do not change. |
+| `SceneVegetationRules.hpp/.cpp` | Authored material-to-vegetation rules for the built-in groups: a `VegetationRule` list per group id (Grass, Ground Grass, Forest Floor, Leaves, Soil, Rock, Moss, Sand, Mud, Gravel), forest configurations for the five tree-bearing groups and the four editable archetypes (`sparse`/`medium`/`dense`/`very dense`) returned by `sceneForestConfigurations()`. |
 | `SceneManager.hpp/.cpp` | Tab list, deferred switch/close/new/load requests, background content build, content state/error and the main-thread `poll()`. The host boundary lives in `SceneHost.hpp`, the per-build snapshot in `LoadContext.hpp`. |
 | `SceneHost.hpp` | Application-side hooks implemented by `MyApp`: quiesce/rebuild GPU state, fill load options, snapshot layer handlers and switch tabs. |
 | `LoadContext.hpp` | Per-build snapshot of layer handlers, material slots and settings handed to the content build thread. |
@@ -203,3 +205,18 @@ the saved `.scene` bundle directory: bundles are read and written through
   in [utils/README.md](../utils/README.md).
 - The tiled workspace and its per-pane rendering are described in
   [docs/scene-windows.md](../docs/scene-windows.md).
+- Hierarchical material mixing and material-driven vegetation are built once in
+  `MyApp::setupTexturesFinish`: `buildSceneMaterialMixLibrary` fills the
+  `MaterialMixLibrary` uploaded through `MaterialMixManager`,
+  `buildSceneVegetationRules` fills the app-owned `VegetationDistribution`, and
+  `MaterialVegetationContext` binds that distribution to the CPU
+  `MaterialMixEvaluator` (same two-level masks as the terrain shader). Brush
+  indices stay stable: a plain terrain material keeps its own assignment as its
+  group's pinned variation, and the 33 mixer slots resolve to Terrain Group
+  Mixers instead of pre-generated textures. `GlobalTrees::setVegetationContext`
+  forwards the context into `sceneforest::BuildSettings::vegetation` and then
+  `treeimpostor::findBiomeForests`; `VULKAN_MATERIAL_MIX=0` collapses both
+  mixing levels to the assigned material for the legacy A/B. The library and
+  rule types live in [materials/](../materials/README.md) and
+  [vegetation/](../vegetation/README.md); the design note is
+  [docs/material_mixing.md](../docs/material_mixing.md).

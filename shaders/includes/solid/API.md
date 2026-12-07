@@ -1,12 +1,22 @@
 # `shaders/includes/solid/` API
 
-Terrain-pipeline stage bodies and shading helpers shared by the tessellated solid path and the octree raymarch shading body.
+Terrain-pipeline stage bodies and shading helpers shared by the tessellated solid path and the octree raymarch shading body, including the two-level hierarchical material mixing core.
 
 ## Entry points / bindings
 
 - `SolidTesc.glsl` defines the tessellation control stage `void main()` and its `layout(vertices = 3) out`. It is included by [`../../renderer/solid/SolidRenderer.tesc`](../../renderer/solid/SolidRenderer.tesc).
 - `SolidTese.glsl` defines the tessellation evaluation stage `void main()` and its `layout(triangles, equal_spacing, cw) in`. It is included by [`../../renderer/solid/SolidRenderer.tese`](../../renderer/solid/SolidRenderer.tese).
 - `SolidSurface.glsl` defines `void shadeSolidSurface(vec3 geomNormalOverride)`, which writes the global `outColor`; it is not an entry point by itself.
+- `MaterialMixCore.glsl` declares the mixing tables and is a pure helper library; it also declares the noise binding transitively through `MixNoise.glsl`. `MaterialMixSample.glsl` adds `evaluateCornerMix()`.
+
+Bindings declared by the mixing core:
+
+| File | Binding | Declaration |
+|------|---------|-------------|
+| `MaterialMixCore.glsl` (via `../noise/MixNoise.glsl`) | set 0 binding 14 | `layout(set = 0, binding = 14) uniform sampler2DArray mixNoiseArray;` |
+| `MaterialMixCore.glsl` | set 0 binding 15 | `layout(std430, set = 0, binding = 15) readonly buffer MaterialGroups { MaterialGroupGpu materialGroups[]; }` |
+| `MaterialMixCore.glsl` | set 0 binding 16 | `layout(std430, set = 0, binding = 16) readonly buffer TerrainMixers { TerrainMixerGpu terrainMixers[]; }` |
+| `MaterialMixCore.glsl` | set 0 binding 17 | `layout(std430, set = 0, binding = 17) readonly buffer MaterialMixRefs { MaterialMixRefGpu materialMixRefs[]; }` |
 
 Required before inclusion:
 
@@ -14,7 +24,9 @@ Required before inclusion:
 |------|--------------|
 | `SolidTesc.glsl` | `ubo`, `Locations.glsl`, `materials[]` / `materialNamed()` |
 | `SolidTese.glsl` | `ubo`, `Locations.glsl`, `Textures.glsl`, `Common.glsl`, `Displacement.glsl`; `SHADOW_PASS` selects the depth-only interface |
-| `SolidSurface.glsl` | `ubo`, textures, the solid varyings (`fragUV`, `fragNormal`, `fragPosWorld`, `fragTexIndices`, `fragTextureTypes`, `fragTexWeights`, `fragHSV`), `solidShadowTrace()`, triplanar helpers, `brush` (set 1 binding 0), `outColor`, `fragSdfAO`, optional `fragSnowCoverage` |
+| `SolidSurface.glsl` | `ubo`, textures, the solid varyings (`fragUV`, `fragNormal`, `fragPosWorld`, `fragPosWorldNotDisplaced`, `fragTexIndices`, `fragTextureTypes`, `fragTexWeights`, `fragHSV`), `solidShadowTrace()`, triplanar helpers, `brush` (set 1 binding 0), `outColor`, `fragSdfAO`, optional `fragSnowCoverage`; it includes `MaterialMixSample.glsl` itself |
+| `MaterialMixCore.glsl` | nothing beyond set 0 (it pulls `../noise/MixNoise.glsl`); `materialNamed()` is not required |
+| `MaterialMixSample.glsl` | `MaterialMixCore.glsl`, `Textures.glsl` (`albedoArray`, `normalArray`), `materials[]` / `materialNamed()`, triplanar helpers (`computeTriplanarAlbedoUVs`, `computeTriplanarNormalBlended`, `computeTriplanarRoughnessDominant`, `computeTriplanarAODominant`), `brushLayer()`, `dominantMappingUV()`, `applyNormalConvention()` |
 | `Displacement.glsl` | `materials[]`, `TextureMapping.glsl`, `ubo` |
 | `Triplanar.glsl` | `materials[]`, `Textures.glsl`, `ubo` |
 | `TangentBasis.glsl` | none |
@@ -29,9 +41,29 @@ Required before inclusion:
 
 ### Surface shading
 
-- `void shadeSolidSurface(vec3 geomNormalOverride)` — full terrain shading into `outColor`: material blend, triplanar/projection sampling, dynamic snow (Snow_001 triplanar albedo/normal/roughness/AO), direct light, SDF/cloud shadows, debug views. A zero `geomNormalOverride` derives the geometric normal by screen-space derivatives (raymarch parity).
+- `void shadeSolidSurface(vec3 geomNormalOverride)` — full terrain shading into `outColor`: per-corner hierarchical material evaluation, per-material mapping, dynamic snow (Snow_001 triplanar albedo/normal/roughness/AO), direct light, SDF/cloud shadows, debug views. A zero `geomNormalOverride` derives the geometric normal by screen-space derivatives (raymarch parity).
 - `vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worldNormal, vec2 uv, ivec3 texIndices, ivec3 texTypes, vec3 weights)` — height-map displacement for the three patch corners, returns the displaced position.
 - `float materialDisplacementLod(int texIndex, int texType, vec2 uv, vec3 worldPos, vec3 worldNormal)` — explicit-LOD displacement height used outside the raster stage.
+
+### Hierarchical mixing (`MaterialMixCore.glsl`)
+
+- `MaterialMixResult emptyMaterialMix()` — zeroed result with `group = -1` and `scale = 1`.
+- `void mixAccumulate(inout MaterialMixResult r, int material, int group, float weight, float scale)` — keeps the four strongest contributions; `weight <= 1e-5` is ignored; ties keep the earlier entry (deterministic across vendors).
+- `void mixNormalize(inout MaterialMixResult r)` — renormalizes to sum 1; produces one fallback contribution when the result is empty or weightless.
+- `float mixHeightGate(vec4 height, float worldY)` — `smoothstep(heightMin, heightMax)` faded by `heightInfluence`; influence `0` disables the gate and returns 1.
+- `void mixPartition(float a, float b, int count, out float w[4])` — smooth 2/3/4-way partition whose weights sum to 1 by construction.
+- `void mixEvaluateGroup(uint groupId, uint pin, vec3 worldPos, vec3 geomN, float worldY, float terrainWeight, inout MaterialMixResult r)` — level 1: shaped noise → partition → per-variation `weight * 2^(2*bias)` → the pinned variation is raised to at least 0.5 and the others scaled by `variationInfluence`, then height-gated and accumulated with the group's `textureScale`.
+- `MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN, float worldY)` — full resolution of one brush: direct (one contribution), group (level 1) or terrain mix (level 2 → level 1 per participating group). Returns normalized, at most four contributions.
+- `int mixPrimaryGroup(int brush)` — primary Material Group id of a brush (`-1` for direct materials); used by the grass tint without re-running the mix.
+- `uvec2 mixDebugIds(int brush)` — `{mode, index}` of a brush: mode `0` direct, `1` group (index = group id), `2` terrain mix (index = terrain mixer id).
+- `vec4 mixTerrainGroupWeights(int brush, vec3 worldPos, vec3 geomN, float worldY)` — level-2 partition weights (debug view 67); `vec4(0)` for non-terrain-mix brushes.
+- `vec4 mixGroupVariationWeights(int brush, vec3 worldPos, vec3 geomN, float worldY)` — level-1 variation weights of the primary group (debug view 66); `vec4(0)` for direct brushes.
+- `vec4 mixVegetationDensity(int brush, vec3 worldPos, vec3 geomN, float worldY)` — `{grass, bush, ground, tree}` density weighted by the resolved contributions; the retained GPU placement path uses component `x`.
+
+### Per-corner sampling (`MaterialMixSample.glsl`)
+
+- `CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw, bool triplanar, vec3 pos, vec3 geomN, vec3 surfaceN, bool sampleNormal)` — resolves the brush once and returns blended albedo, blended normal, dominant roughness/AO, weighted material parameters (`materialFlags`, `roughnessAOParams`, `specularParams`, `mappingEnabled`, `reflectionStrength`, `foliageWeight`) plus the debug/vegetation fields (`dominantMaterial`, `dominantGroup`, `contributionCount`, `groupCount`, `groupWeights`, `groupIds`, `vegetation`, `canopy`). Albedo blends every contribution; normals are sampled for contributions with `weight >= max(dominantWeight * 0.35, 0.02)` and renormalized; roughness/AO use the dominant contribution.
+- `vec3 mixGroupDebugColor(int group)` — stable golden-ratio hue per group id (grey for `-1`), used by debug views 65 and 69.
 
 ### Triplanar sampling (`Triplanar.glsl`)
 
@@ -50,7 +82,21 @@ Required before inclusion:
 
 ## Types
 
-None. The stage interfaces use the location constants from [`../Locations.glsl`](../Locations.glsl); materials/water parameters use [`../../ssbo/API.md`](../../ssbo/API.md) and [`../../types/API.md`](../../types/API.md).
+Mixing records (std430, sizes asserted by the C++ mirrors in `vulkan/ssbo/`):
+
+| Type | Fields | Notes |
+|------|--------|-------|
+| `MaterialVariationGpu` | `uint materialIndex`, `float weight`, `float bias`, `uint flags` | 16 B; varies the assigned material's family |
+| `GroupMixerGpu` | `vec4 noise` (layer/scale/offsetX/offsetY), `vec4 blend` (intensity/contrast/width/octaves), `vec4 height` (influence/min/max/persistence), `uvec4 flags` (x = enabled) | 64 B; shared by both levels |
+| `MaterialGroupGpu` | `GroupMixerGpu mixer`, `MaterialVariationGpu variations[4]`, `uvec4 counts` (x = variation count), `vec4 params` (x = variationInfluence, y = textureScale), `vec4 vegetation` (grass/bush/ground/tree), `vec4 vegetationTint` (rgb tint, w canopy) | 192 B |
+| `TerrainGroupEntryGpu` | `uint group`, `uint primaryMaterial`, `float weight`, `uint flags` | 16 B |
+| `TerrainMixerGpu` | `GroupMixerGpu mixer`, `TerrainGroupEntryGpu groups[4]`, `uvec4 counts` (x = group count) | 144 B |
+| `MaterialMixRefGpu` | `uint mode` (0 direct, 1 group, 2 terrain mix), `uint index`, `uint primary`, `uint flags` | 16 B; one per brush index |
+| `MixContribution` | `int material`, `int group` (`-1` = direct), `float weight`, `float scale` | contribution of the resolved result |
+| `MaterialMixResult` | `MixContribution contributions[4]`, `int count` | at most `MATERIAL_MIX_MAX_CONTRIBUTIONS` = 4 |
+| `CornerMix` | albedo/normal/roughness/AO, mapping and material parameter vectors, `foliageWeight`, dominant material/group, group id/weight arrays and the vegetation/canopy fields | per-corner output of `evaluateCornerMix()` |
+
+The stage interfaces use the location constants from [`../Locations.glsl`](../Locations.glsl); materials/water parameters use [`../../ssbo/API.md`](../../ssbo/API.md) and [`../../types/API.md`](../../types/API.md). The CPU-side authoring types are `materials/MaterialGroup.hpp`, `MaterialVariation.hpp`, `GroupMixerSettings.hpp`, `TerrainGroupMixer.hpp`, `TerrainGroupEntry.hpp` and `MaterialMixReference.hpp`.
 
 ## Contracts
 
@@ -58,4 +104,9 @@ None. The stage interfaces use the location constants from [`../Locations.glsl`]
 - `shadeSolidSurface()` requires the caller's varyings, `ubo`, textures, `solidShadowTrace()` and the triplanar helpers in scope. It writes `outColor` and can return early for debug views.
 - Raster and octree paths must evaluate the same displacement: the TES applies `(height - 0.5) * tessHeightScale`; `materialDisplacementLod()` is the explicit-LOD twin used where implicit derivatives are invalid.
 - `Triplanar.glsl` UV math must match [`../Common.glsl`](../Common.glsl) (`sampleHeightTriplanarW`) so height and albedo align.
-- Related API: [`../API.md`](../API.md), [`../octree/API.md`](../octree/API.md), [`../brush/API.md`](../brush/API.md), [`../../ssbo/API.md`](../../ssbo/API.md).
+- Mixing is **two levels only** and never generates a combined texture. The octree keeps one `int` brush index per vertex; bindings 15–17 resolve it. A brush with no record resolves as `mode == 0` and costs one contribution.
+- `mixEvaluateBrush()` must be called with the **undisplaced** world position and the geometric normal; the mask is world-space and chunk-independent, so borders agree. CPU consumers (`materials/MaterialMixEvaluator`) mirror the same math and the same noise slices.
+- `evaluateCornerMix()` is invoked once per distinct corner by `SolidSurface.glsl`: identical `(brush, mapping mode)` corners and zero-weight corners reuse an evaluated corner, so uniform patches cost one evaluation and real seams at most three.
+- Contributions are normalized and capped at four; albedo blends all of them, normals only those carrying at least `max(dominantWeight * 0.35, 0.02)`, and roughness/AO only the dominant one. Material parameters are weighted per corner and barycentric-blended by `shadeSolidSurface()`, never inherited from a single material.
+- The four mixing bindings must always be written, even before `MaterialMixManager` is ready: `SceneRenderer` binds valid fallbacks at init (the texture arrays and materials buffer) and replaces them on the texture-refresh path.
+- Related API: [`../API.md`](../API.md), [`../noise/API.md`](../noise/API.md), [`../octree/API.md`](../octree/API.md), [`../brush/API.md`](../brush/API.md), [`../../ssbo/API.md`](../../ssbo/API.md).

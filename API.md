@@ -72,6 +72,7 @@ to widgets and loaders are documented in the folder API files for `scenes/`,
 | Foliage | [models/tree/foliage/API.md](models/tree/foliage/API.md) |
 | Shader interfaces | [shaders/API.md](shaders/API.md), [shaders/includes/API.md](shaders/includes/API.md), [shaders/types/API.md](shaders/types/API.md) |
 | World data | [space/API.md](space/API.md), [sdf/API.md](sdf/API.md), [models/tree/API.md](models/tree/API.md), [math/API.md](math/API.md), [painters/API.md](painters/API.md) |
+| Materials and vegetation rules | [materials/API.md](materials/API.md), [vegetation/API.md](vegetation/API.md) |
 | Weather and seasons | [weather/API.md](weather/API.md) |
 | Services and server | [services/API.md](services/API.md), [server/API.md](server/API.md), [server/web/src/API.md](server/web/src/API.md) |
 | UI | [widgets/API.md](widgets/API.md), [events/API.md](events/API.md) |

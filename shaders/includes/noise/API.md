@@ -1,10 +1,16 @@
 # `shaders/includes/noise/` API
 
-Dependency-free procedural noise: integer-hash gradient noise, 3D/4D Perlin with analytic gradients and fBm, plus a 2D Perlin variant.
+Dependency-free procedural noise: integer-hash gradient noise, 3D/4D Perlin with analytic gradients and fBm, plus a 2D Perlin variant and the precomputed-array mask used by the material-mixing hierarchy.
 
 ## Entry points / bindings
 
-None. Both files are pure function libraries with no descriptor bindings and are valid in vertex, fragment and compute stages. Each has its own include guard; `Perlin2D.glsl` has no dependencies.
+`Perlin.glsl` and `Perlin2D.glsl` are pure function libraries with no descriptor bindings and are valid in vertex, fragment and compute stages. Each has its own include guard; `Perlin2D.glsl` has no dependencies.
+
+`MixNoise.glsl` declares one binding and must be included by a stage that binds set 0:
+
+| File | Binding | Declaration |
+|------|---------|-------------|
+| `MixNoise.glsl` | set 0 binding 14 | `layout(set = 0, binding = 14) uniform sampler2DArray mixNoiseArray;` (R8, precomputed, seamless) |
 
 ## Functions
 
@@ -32,6 +38,12 @@ None. Both files are pure function libraries with no descriptor bindings and are
 - `vec2 perlin2d_grad(vec2 ip)` — unit gradient selected from the fixed 8-direction table.
 - `float perlin2(vec2 p)` — 2D gradient noise, roughly [-1,1].
 
+### `MixNoise.glsl`
+
+- `vec2 mixNoiseProject(vec3 worldPos, vec3 geomN)` — 2D world projection matching the surface orientation: `xz` for floors, `zy` when X dominates, `xy` otherwise. Keeps cliffs from stretching the mask and matches the triplanar basis.
+- `float mixNoiseShaped(vec3 worldPos, vec3 geomN, vec4 noise, vec4 blend, vec4 height, float coordIndex)` — one shaped fBm mask in [0,1]. `noise` = `{layer, scale, offsetX, offsetY}`; `blend` = `{intensity, contrast, width, octaves}`; `height.w` is reused as the octave falloff (the height gate itself is applied by the caller). `coordIndex` offsets the sample position by a fixed pair (`37.17`, `-19.31`) to decorrelate the second partition coordinate of >2-way mixes without a second texture.
+
+
 ## Types
 
 | Type | Definition | Contract |
@@ -42,6 +54,8 @@ None. Both files are pure function libraries with no descriptor bindings and are
 
 - `Perlin.glsl` uses bit-mixing instead of `fract(sin(dot(...)))`; it is exact at large coordinates and has no vendor-specific behaviour.
 - Include `Perlin.glsl` before [`../weather/WindField.glsl`](../weather/WindField.glsl) and [`../weather/Clouds.glsl`](../weather/Clouds.glsl), which require `perlinNoise3D`. `Perlin2D.glsl` can be included first.
+- `MixNoise.glsl` uses only the precomputed array: no procedural noise is evaluated in the mixing path. The mask is world-space and chunk-independent (`worldPos` in, same mask out), so neighbouring chunks agree at their border.
+- Include `MixNoise.glsl` exactly once per module; it is included by [`../solid/MaterialMixCore.glsl`](../solid/MaterialMixCore.glsl) and re-exported through [`../solid/MaterialMixSample.glsl`](../solid/MaterialMixSample.glsl). It declares a set-0 binding, so it is only valid in stages whose pipeline layout carries the scene set (fragment shading, retained vegetation placement compute).
 - `pcgHash()` / `uintToUnitFloat()` are the shared PCG helpers used by other libraries (for example stars and SDF hash noise); they are guarded separately from the rest of `Perlin.glsl`.
-- `fbm()` divides by the accumulated amplitude, so its output stays bounded for any octave count. Octaves are a runtime loop bound; keep it small (≤ 6 in the shared wind field).
-- Related API: [`../API.md`](../API.md), [`../vegetation/API.md`](../vegetation/API.md), [`../weather/API.md`](../weather/API.md), [`../sdf/API.md`](../sdf/API.md).
+- `fbm()` divides by the accumulated amplitude, so its output stays bounded for any octave count. Octaves are a runtime loop bound; keep it small (≤ 6 in the shared wind field, ≤ 4 in the mixing mask).
+- Related API: [`../API.md`](../API.md), [`../solid/API.md`](../solid/API.md), [`../vegetation/API.md`](../vegetation/API.md), [`../weather/API.md`](../weather/API.md), [`../sdf/API.md`](../sdf/API.md).

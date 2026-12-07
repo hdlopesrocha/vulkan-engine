@@ -8,16 +8,18 @@ Procedural grass rendering. `VegetationRenderer` builds a per-chunk instance str
 
 | File | Purpose |
 |---|---|
-| `VegetationRenderer.hpp`, `.cpp` | Instance generation (CPU and GPU placement), pending-chunk drain, blade/impostor pipelines, offscreen targets, wind settings and the shared `WindField` buffer. |
+| `VegetationRenderer.hpp`, `.cpp` | Instance generation (CPU and retained GPU placement), pending-chunk drain, blade/impostor pipelines, offscreen targets, wind settings, the shared `WindField` buffer and the material-mix manager registration used by the retained GPU placement path. |
 | `ImpostorCapture.hpp`, `.cpp` | Captures 20 views for each of 3 billboard types at 256 px, with mips for albedo/normal and exact depth fetches; publishes capture descriptor sets after the fence signals. |
 
 ## Notes
 
-- Each tuft is 12 blades x 3 vertices, expanded procedurally in the vertex shader; per-instance height and surface normal are uploaded so grass follows the terrain.
-- `VegetationPlacement.comp` writes instance records straight from the packed chunk span for GPU-resident builds; `VegetationRendererBake.comp` bakes time-independent per-instance scalars (the height scale) once per chunk version.
+- Each tuft is 12 blades x 3 vertices, expanded procedurally in the vertex shader; per-instance height and surface normal are uploaded so grass follows the terrain, and the instance normal's `.w` carries the dominant terrain material for the texture-driven blade tint.
+- `VegetationPlacement.comp` writes instance records straight from the packed chunk span for GPU-resident builds; `VegetationRendererBake.comp` bakes time-independent per-instance scalars (the height scale) once per chunk version. It is a **retained path**: `init()` sets `useGpuPlacement = false` because terrain no longer has a GPU chunk mesh, so live grass comes from CPU placement (`MyApp::buildVegetationSamples()` → `grass::placeInstances()`).
+- The retained GPU placement pipeline builds its own descriptor set layout: bindings 0–3 (chunk vertex/index/instance span + counter) plus the material-mixing bindings 14–17, so `VegetationPlacement.comp` can evaluate `mixVegetationDensity()` against the same records the solid pass reads. `setMaterialMixManager()` supplies those resources; the layout is independent of the scene set 0. It is never dispatched live (`useGpuPlacement = false`).
 - Vegetation records asynchronously on the vegetation queue and composites through `PostProcessRenderer`; the solid pass does not share its depth.
 - Shaders: `../../../shaders/renderer/vegetation/` and compute `../../../shaders/computation/vegetation/`.
 - `WindField` (`../../ubo/WindField.hpp`) is owned here and bound on set 0 binding 27 for every wind consumer.
+- Design note for the material/vegetation coupling: [`docs/material_mixing.md`](../../../docs/material_mixing.md).
 
 ## Placement and LOD
 
@@ -25,9 +27,20 @@ Procedural grass rendering. `VegetationRenderer` builds a per-chunk instance str
   expanded from the chunk triangles, sampled with deterministic hashes, gated by
   a dominant-vertex material test (which rejects rock/mix faces) and by a
   spatially coherent biome noise mask, then assigned a palette variant.
+- Material-driven density: the live CPU path evaluates
+  `MaterialVegetationContext::sampleAt()` once per surface node and scales the
+  sample count by the mixed surface's grass density, so a grass-to-rock seam
+  thins out instead of ending at a hard boundary. The retained
+  `VegetationPlacement.comp` applies the same rule through
+  `mixVegetationDensity()`.
 - `VegetationRenderer` drains pending chunk instances into device-local instance
   buffers over several frames; the GPU bake path writes them straight from the
   packed chunk span.
+- Instance records stay 32 bytes: `vec4(position, variant + rotationFraction)`
+  and `vec4(normal, float(dominantBrush))`. The blade fragment uses that material
+  to sample `albedoArray` at the tuft's world XZ and to read the owning Material
+  Group's `vegetationTint`, so blade colour follows the terrain (no global green
+  tint).
 - Beyond `impostorDistance`, bladed tufts are replaced by impostor quads from a
   **20-view Fibonacci grid for each of 3 billboard types** (60 atlas layers).
   The color pass samples albedo/normal and reconstructs the captured depth; the

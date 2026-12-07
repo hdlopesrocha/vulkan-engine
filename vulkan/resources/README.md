@@ -1,6 +1,6 @@
 # `vulkan/resources/`
 
-Reusable GPU resource helpers built on `VulkanApp` and VMA. `Buffer` is the common handle bundle (buffer, memory, allocation and persistent map pointer); the managers here own the scene-wide texture arrays, the material palette, the sky uniform buffer and the one-shot staging ring. Mesh uploads for streaming use `../streaming/`; this folder covers the resources a renderer holds directly.
+Reusable GPU resource helpers built on `VulkanApp` and VMA. `Buffer` is the common handle bundle (buffer, memory, allocation and persistent map pointer); the managers here own the scene-wide texture arrays, the material palette, the hierarchical material-mixing tables and noise array, the sky uniform buffer and the one-shot staging ring. Mesh uploads for streaming use `../streaming/`; this folder covers the resources a renderer holds directly.
 
 **API reference:** [API.md](API.md)
 
@@ -13,6 +13,7 @@ Reusable GPU resource helpers built on `VulkanApp` and VMA. `Buffer` is the comm
 | `TextureTriple.hpp` | Source paths for one material's albedo/normal/bump (plus optional roughness/AO) textures. |
 | `TextureArrayManager.hpp`, `.cpp` | Five `sampler2DArray` textures (albedo, normal, bump, roughness, AO), samplers, per-layer views/ImGui ids, layout tracking, versioning and allocation listeners. |
 | `MaterialManager.hpp`, `.cpp` | Material palette SSBO plus the per-brush `{type,index}` image-source table; converts `MaterialProperties` to the shared `Material` layout. |
+| `MaterialMixManager.hpp`, `.cpp` | GPU owner of the hierarchical material-mixing data: host-visible Material Group, Terrain Group Mixer and per-brush `MaterialMixRef` SSBOs plus the `NoiseTextureLibrary` array. Re-uploads only when `MaterialMixLibrary::revision()` changes. |
 | `SkySphere.hpp`, `.cpp` | Packs and uploads the `SkyUniform` buffer (sky gradient, clouds incl. `cloudTint`, atmosphere, celestial and dynamic snow blocks); the moon's angular radius is derived from its distance. No geometry is owned here. |
 | `StagingRingBuffer.hpp`, `.cpp` | VMA-backed host-visible ring with a free list, used by one-shot buffer uploads. |
 | `VertexBufferObject.hpp`, `.cpp` | Vertex buffer + index buffer + index count bundle; the `.cpp` is a translation-unit stub. |
@@ -23,3 +24,38 @@ Reusable GPU resource helpers built on `VulkanApp` and VMA. `Buffer` is the comm
 - `TextureArrayManager::version` increments on allocate/destroy; `renderer/StaticTextureSignature.hpp` uses it to force descriptor refreshes when handles are recycled.
 - The five texture arrays and the material buffer are bound once per frame through `renderer/SceneDescriptorLayout`; renderers must not write those descriptors per frame.
 - `StagingRingBuffer` serves one-shot async uploads and falls back to a dedicated staging buffer when the ring cannot satisfy a request; mesh streaming uses the per-slot staging pool in `../streaming/`.
+
+## Material-mixing data
+
+`MaterialMixManager` is the only GPU-side owner of the data described in
+[`../../materials/README.md`](../../materials/README.md). It packs three
+host-visible SSBOs and the shared noise array:
+
+| GPU data | SSBO record | Record size | Binding | Capacity |
+|---|---|---|---|---|
+| Material Groups (level 1) | `MaterialGroupGpu` | 192 B | set 0, binding 15 | `groupCount()` capacity, grow-only |
+| Terrain Group Mixers (level 2) | `TerrainMixerGpu` | 144 B | set 0, binding 16 | `terrainMixerCount()` capacity, grow-only |
+| Brush resolution table | `MaterialMixRefGpu` | 16 B | set 0, binding 17 | `mixRefCount()` capacity, grow-only |
+| Seamless noise slices | `NoiseTextureLibrary` | R8 `sampler2DArray` | set 0, binding 14 | 256×256 × 8 slices by default |
+
+Nested records: `GroupMixerGpu` (64 B), `MaterialVariationGpu` (16 B) and
+`TerrainGroupEntryGpu` (16 B); their owning headers and layouts are listed in
+[`../ssbo/README.md`](../ssbo/README.md).
+
+Invariants:
+
+- The octree is never touched. `Vertex::brushIndex` stays one `int`; the
+  `MaterialMixRefGpu` table resolves it to `Direct`, `Group` or `TerrainMix`.
+- Buffers are sized by capacity and only grown. A mixer edit writes into the
+  existing mapped buffers; adding groups/mixers/brushes can reallocate.
+- `uploadIfDirty()` is a zero-write no-op while
+  `MaterialMixLibrary::revision()` is unchanged; `uploadedRevision()` reports
+  the last uploaded revision.
+- Capacity entries beyond the library count are zero-padded (groups/mixers) or
+  filled with `Direct` self-references (brush table), so the shader can index
+  the array without a range check.
+- The manager holds the `NoiseTextureLibrary`; `SceneRenderer` binds the three
+  buffers and the noise view through `renderer/SceneDescriptorLayout`, and
+  `VegetationRenderer` reuses the same buffers for GPU placement.
+- `initialize()` requires a live device and a `MaterialMixLibrary` that outlives
+  the manager (`MyApp` owns both); `noise()` exposes the array for debug views.

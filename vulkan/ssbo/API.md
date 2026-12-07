@@ -12,6 +12,12 @@ This folder declares no classes.
 |---|---|---|---|---|
 | `Material` | `Material.hpp` | 256 B | set 0, binding 5 | `../../shaders/ssbo/Material.glsl` |
 | `WaterParams` | `WaterParams.hpp` | 42 x `glm::vec4` = 672 B | set 0, binding 7 | `../../shaders/ssbo/WaterParams.glsl` |
+| `MaterialGroupGpu` | `MaterialGroupGpu.hpp` | 192 B | set 0, binding 15 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
+| `TerrainMixerGpu` | `TerrainMixerGpu.hpp` | 144 B | set 0, binding 16 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
+| `MaterialMixRefGpu` | `MaterialMixRefGpu.hpp` | 16 B | set 0, binding 17 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
+| `GroupMixerGpu` | `GroupMixerGpu.hpp` | 64 B | embedded (15/16) | `../../shaders/includes/solid/MaterialMixCore.glsl` |
+| `MaterialVariationGpu` | `MaterialVariationGpu.hpp` | 16 B | embedded in 15 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
+| `TerrainGroupEntryGpu` | `TerrainGroupEntryGpu.hpp` | 16 B | embedded in 16 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 
 ### `Material` (256 B)
 
@@ -58,14 +64,30 @@ Every field is a `glm::vec4`; offsets are sequential from 0 in 16-byte steps.
 
 `static_assert` pins the size to `42 * sizeof(glm::vec4)` and the two music offsets. Shaders read the struct through `WaterParamsNamed` (`shaders/types/WaterParamsNamed.glsl`).
 
+### Material-mixing records (bindings 15–17)
+
+Six structs mirror the hierarchical material-mixing tables. One `GroupMixerGpu` record configures either level; level 1 is a `MaterialGroupGpu`, level 2 a `TerrainMixerGpu`, and `MaterialMixRefGpu` resolves one brush index.
+
+| Type | Size | Fields |
+|---|---|---|
+| `GroupMixerGpu` | 64 B | `glm::vec4 noise` (layer, scale, offsetX, offsetY); `glm::vec4 blend` (intensity, contrast, width, octaves); `glm::vec4 height` (influence, min, max, persistence); `glm::uvec4 flags` (x enabled) |
+| `MaterialVariationGpu` | 16 B | `uint32_t materialIndex`; `float weight`; `float bias`; `uint32_t flags` |
+| `MaterialGroupGpu` | 192 B | `GroupMixerGpu mixer`; `MaterialVariationGpu variations[4]`; `glm::uvec4 counts` (x variation count); `glm::vec4 params` (x variationInfluence, y textureScale); `glm::vec4 vegetation` (grass, bush, ground, tree); `glm::vec4 vegetationTint` (rgb tint, w canopy) |
+| `TerrainGroupEntryGpu` | 16 B | `uint32_t group`; `uint32_t primaryMaterial`; `float weight`; `uint32_t flags` |
+| `TerrainMixerGpu` | 144 B | `GroupMixerGpu mixer`; `TerrainGroupEntryGpu groups[4]`; `glm::uvec4 counts` (x group count) |
+| `MaterialMixRefGpu` | 16 B | `uint32_t mode`; `uint32_t index`; `uint32_t primary`; `uint32_t flags` |
+
+`MaterialMixManager` packs all three tables; `MaterialMixRefGpu::mode` uses the `MaterialMixMode` numeric values (0 direct, 1 group, 2 terrain mix). The octree keeps one `int` per vertex; this table is the only per-brush indirection.
+
 ## Free functions
 
 This folder declares no free functions.
 
 ## Contracts
 
-- Every element is a sequence of `glm::vec4` so CPU and GPU packing are identical; the C++ object is copied verbatim and `sizeof()` is the array stride.
+- Every element is 16-byte aligned and a multiple of 16 bytes, so CPU and GPU packing are identical; the C++ object is copied verbatim and `sizeof()` is the array stride. `Material`/`WaterParams` are all-`vec4`; the material-mixing records pack scalar fields into 16-byte blocks as mirrored by `MaterialMixCore.glsl`.
 - `MaterialManager` converts `MaterialProperties` to `Material` and uploads the palette; `WaterRenderer` updates one `WaterParams` element per layer and uploads the array.
 - Adding a field means updating the C++ struct, the GLSL struct, the named accessor and every packer in the same change.
 - `Material` is bound at set 0, binding 5; `WaterParams` at set 0, binding 7 (`shaders/includes/SceneBindings.glsl`).
+- The material-mixing records are bound at set 0 bindings 15 (`MaterialGroupGpu`), 16 (`TerrainMixerGpu`) and 17 (`MaterialMixRefGpu`); `GroupMixerGpu`, `MaterialVariationGpu` and `TerrainGroupEntryGpu` are embedded and have no binding of their own. Sizes are pinned by `static_assert` in every header and by `tests/material_mix_test.cpp`.
 - Related APIs: [`../ubo/API.md`](../ubo/API.md), [`../resources/API.md`](../resources/API.md), [`../../shaders/ssbo/README.md`](../../shaders/ssbo/README.md).

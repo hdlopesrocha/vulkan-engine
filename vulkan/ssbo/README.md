@@ -1,6 +1,6 @@
 # `vulkan/ssbo/`
 
-CPU mirrors of `std430` storage-buffer element structs. Each file mirrors one GLSL type that is uploaded as an array: the C++ object is copied verbatim, so `sizeof()` is the array stride and every field is a `vec4` (or a sequence of them) to keep CPU and GPU packing identical.
+CPU mirrors of `std430` storage-buffer element structs. Each file mirrors one GLSL type that is uploaded as an array: the C++ object is copied verbatim, so `sizeof()` is the array stride. Every record is 16-byte aligned and a multiple of 16 bytes: the palette/water records are sequences of `vec4`, while the material-mixing records pack scalar fields into 16-byte blocks so CPU and GPU packing stay identical.
 
 **API reference:** [API.md](API.md)
 
@@ -10,10 +10,16 @@ CPU mirrors of `std430` storage-buffer element structs. Each file mirrors one GL
 |---|---|
 | `Material.hpp` | 256-byte material palette entry bound at set 0 binding 5; flags, mapping, specular, normal, tessellation, roughness/AO, layer kind, displacement and secondary-pattern blocks. |
 | `WaterParams.hpp` | 42 x `vec4` (672 B) water element per layer: optical params, blur, waves, caustics, absorption, refraction, shore zones, region colours and music-reactive audio. |
+| `GroupMixerGpu.hpp` | 64-byte mixer record shared by both material-mixing levels: noise layer/scale/offset, blend intensity/contrast/width/octaves, height gate/persistence and an enabled flag. |
+| `MaterialVariationGpu.hpp` | 16-byte `{materialIndex, weight, bias, flags}` variation record embedded in `MaterialGroupGpu`. |
+| `MaterialGroupGpu.hpp` | 192-byte level-1 Material Group: one `GroupMixerGpu`, four `MaterialVariationGpu`, counts, `variationInfluence`/`textureScale`, aggregate vegetation density and tint/canopy. |
+| `TerrainGroupEntryGpu.hpp` | 16-byte participating-group entry for a Terrain Group Mixer: `group`, pinned `primaryMaterial`, `weight`, `flags`. |
+| `TerrainMixerGpu.hpp` | 144-byte level-2 Terrain Group Mixer: one `GroupMixerGpu`, four `TerrainGroupEntryGpu` and a group count. |
+| `MaterialMixRefGpu.hpp` | 16-byte per-brush resolution record: `mode` (0 direct, 1 group, 2 terrain mix), `index`, `primary`, `flags`. |
 
 ## Notes
 
-- GLSL twins are `../../shaders/ssbo/Material.glsl` and `../../shaders/ssbo/WaterParams.glsl`; field order and offsets are checked by `static_assert` in both C++ headers.
+- GLSL twins are `../../shaders/ssbo/Material.glsl` and `../../shaders/ssbo/WaterParams.glsl`; field order and offsets are checked by `static_assert` in both C++ headers. The material-mixing records mirror the GLSL structs in `../../shaders/includes/solid/MaterialMixCore.glsl` (bound at set 0 binding 15 = groups, 16 = terrain mixers, 17 = refs), are packed by `vulkan/resources/MaterialMixManager`, and have `static_assert`-pinned sizes (16 / 64 / 192 / 16 / 144 / 16 bytes).
 - `MaterialManager` converts `MaterialProperties` to `Material` and uploads the palette; `WaterRenderer` updates one `WaterParams` element per layer and uploads the array.
 - Shaders read named views of these structs (`MaterialNamed`, `WaterParamsNamed` under `shaders/types/`) so component meanings stay documented on the GPU side too.
 - Adding a field means updating the C++ struct, the GLSL struct, the named accessor and any code that packs the struct.

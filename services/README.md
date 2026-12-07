@@ -1,8 +1,8 @@
 # `services/`
 
 Engine services that own GPU pipelines or heavier CPU subsystems: texture
-generation, video decode, vegetation impostors, audio analysis, octree topology
-and water-droplet physics.
+generation, precomputed mixing noise, video decode, vegetation impostors, audio
+analysis, octree topology and water-droplet physics.
 
 **API reference:** [API.md](API.md)
 
@@ -12,6 +12,7 @@ and water-droplet physics.
 | --- | --- |
 | `Service.hpp` | Minimal service interface: `init(VulkanApp*)` and `cleanup()`. |
 | `TextureMixer.hpp` / `.cpp`, `MixerParameters.hpp` | Perlin generation compute pipeline writing albedo/normal/bump/roughness/AO layers into the texture array, with queued requests, async fences and preview descriptors. |
+| `NoiseTextureLibrary.hpp` / `.cpp` | Owns the precomputed, seamless R8 2D noise array sampled by both material-mixing levels at set 0 binding 14. Slices are generated once on the CPU (default 256×256, 8 slices, seed 1), uploaded once, and shared by Material Groups / Terrain Group Mixers by slice index. |
 | `VideoTextureService.hpp` / `.cpp` | On-demand video decode (Vulkan Video, VAAPI or software), RGBA conversion and packed normal/bump/roughness map into the dedicated video texture array; timestamp-driven playback and per-clip state/diagnostics. |
 | `ImpostorService.hpp` / `.cpp` | Captures vegetation billboards into impostor atlases through `ImpostorCapture`, rewires descriptors and exposes view selection for the vegetation renderer and UI. |
 | `AudioAnalyzer.hpp` / `.cpp`, `AudioFeatures.hpp`, `AudioWindowType.hpp` | Real-time radix-2 FFT analyser (512–4096 samples) with windowing, smoothed spectrum/amplitude, bass/mid/high energy, beat detection, waveform history and an idle-aware decay that skips all work once settled. |
@@ -21,6 +22,7 @@ and water-droplet physics.
 ## Notes
 
 - `TextureMixer`, `VideoTextureService`, `ImpostorService`, `OctreeTopologyCompute` and `ParticlePhysicsSim` own Vulkan resources and take a `VulkanApp*`; they require an initialized device.
+- `NoiseTextureLibrary` owns one R8 `sampler2DArray` plus its sampler and is the noise source for `materials/` mixing (bound at set 0 binding 14). Its slices are generated once at bring-up, not per frame or per chunk; `math/NoiseFieldCpu` mirrors the same generation parameters for CPU evaluation.
 - The topology pass has no CPU fallback: on a span overflow the chunk's reservation is grown and the dispatch retried, and a chunk the provider still cannot fit is dropped.
 - `OctreeTopologyCompute` has up to eight lanes, each with its own input buffers, descriptor set and submission slot; worker threads bind to a lane on first use.
 - Video decoding falls back per clip and reports the negotiated backend; see `docs/videos.md`.

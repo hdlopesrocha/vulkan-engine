@@ -276,6 +276,45 @@ keeps a compact 220 m core and scatters its density-weighted tree share with
 deterministic jitter, then cycles the generations so all three appear in
 every grove.
 
+### Material-driven density (Material Groups)
+
+`treeimpostor::findBiomeForests` takes an optional
+`const MaterialVegetationContext*` after the OSM `ForestMask`.
+`GlobalTrees::setVegetationContext` forwards the app-owned context (built by
+`MyApp` from the same `MaterialMixLibrary`/`VegetationDistribution` the terrain
+renders with, seed 1337), and `sceneforest::BuildSettings::vegetation` carries
+it through the shared builder. When the pointer is null, the legacy
+`landbrush::treeDensity` table and spacing constants described above remain
+authoritative; that is still the Lisbon/Madeira scene-forest path.
+
+With a context, every candidate sample evaluates the two-level material blend
+(the CPU twin of `MaterialMixCore.glsl`) and the rules attached to the
+participating Material Groups:
+
+- **Density** — `VegetationDistribution::Sample::density.w` replaces
+  `landbrush::treeDensity(material)` in both the coarse grove-cell pass and the
+  final trunk placement. Leaf litter and forest floor still carry the densest
+  stands and rock still grows nothing, but the value now follows the blended
+  surface and the authored per-group rule instead of the dominant brush index.
+- **Spacing** — `ForestConfiguration::minSpacing` replaces the density-derived
+  spacing constant (clamped to 2-60 m).
+- **Clearings and clustering** — `MaterialVegetationContext::treeCandidateAccepted`
+  applies a deterministic gate derived from the forest seed, `clustering` and
+  `clearingChance`/`clearingScale`; the spacing/collision test stays in the
+  placement loop.
+- **Scale and slope** — the per-spot scale range comes from
+  `ForestConfiguration::scaleMin`/`scaleMax` instead of the fixed 0.80-1.20,
+  and `minNormalY` adds a per-configuration slope gate.
+
+The rule table is authored data in `scenes/SceneVegetationRules.hpp`
+(`buildSceneVegetationRules`): Grass, Ground Grass, Soil, Leaves and Forest
+Floor carry a forest configuration (sparse/medium/dense) plus understory rules;
+the other natural groups only get understory rules. Nothing in the distribution
+code hardcodes a material or group name, so replacing the rules at runtime
+changes density, spacing, clustering and scale without touching the placement
+code. The design note is [material_mixing.md](material_mixing.md); the types
+live in [vegetation/](../vegetation/README.md).
+
 The default budget is **36 trees per family** (108 total) over three groves
 per family. Every generation layer uses a lightweight forest LOD: 6 m octree
 leaf, 180 branch-node cap / 120 foliage clusters for cork, 210 nodes /

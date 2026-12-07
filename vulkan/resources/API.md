@@ -1,6 +1,6 @@
 # `vulkan/resources/` API
 
-Reusable GPU resource bundles and managers for buffers, texture arrays, materials, sky uniforms and one-shot staging uploads.
+Reusable GPU resource bundles and managers for buffers, texture arrays, materials, hierarchical material mixing, sky uniforms and one-shot staging uploads.
 
 ## Classes
 
@@ -37,6 +37,21 @@ Owns the material-palette storage buffer and the per-brush `{type, index}` image
 - `Buffer& getBuffer()`; `size_t bufferSize() const`.
 
 `MaterialProperties` is defined in the repository-root `types/MaterialProperties.hpp`; `BrushImage` comes from `types/BrushImage.hpp` via `types/ImageType.hpp`.
+
+### `MaterialMixManager` (`MaterialMixManager.hpp`)
+
+GPU owner of the hierarchical material-mixing data: Material Group records, Terrain Group Mixer records, the per-brush `MaterialMixRef` table and the shared `NoiseTextureLibrary`. All SSBOs are host-visible and capacity-sized.
+
+- `MaterialMixManager() = default`; `~MaterialMixManager() = default`.
+- `void initialize(VulkanApp* app, const MaterialMixLibrary& library)` — creates the noise array (`256×256`, 8 slices by default), sizes the three SSBOs for the current library counts, then uploads once. Throws `std::runtime_error` when `app` is null.
+- `void uploadIfDirty(VulkanApp* app, const MaterialMixLibrary& library)` — no-op unless `library.revision()` differs from `uploadedRevision()`; grows capacity when counts increased and rebuilds the mapped records.
+- `bool ready() const` — set after `initialize`.
+- `Buffer& groupBuffer()`, `Buffer& terrainMixerBuffer()`, `Buffer& mixRefBuffer()` — host-visible `VK_BUFFER_USAGE_STORAGE_BUFFER_BIT` buffers (plus `SHADER_DEVICE_ADDRESS_BIT` when descriptor buffers are enabled).
+- `size_t groupBufferSize() const`, `size_t terrainMixerBufferSize() const`, `size_t mixRefBufferSize() const` — byte sizes.
+- `NoiseTextureLibrary& noise()`, `const NoiseTextureLibrary& noise() const`.
+- `size_t groupCount() const`, `size_t terrainMixerCount() const`, `size_t mixRefCount() const` — buffer capacities, not the live library counts.
+- `uint64_t uploadedRevision() const`.
+- Private `void ensureCapacity(VulkanApp* app, size_t groups, size_t terrainMixers, size_t refs)` and `void buildAndUpload(VulkanApp* app, const MaterialMixLibrary& library)`.
 
 ### `SkySphere` (`SkySphere.hpp`)
 
@@ -75,6 +90,9 @@ VMA-backed host-visible ring with a free list, used by one-shot buffer uploads.
 | `TextureTriple` | `TextureTriple.hpp` | `const char* albedo`; `const char* normal`; `const char* bump`; `const char* roughness = nullptr`; `const char* ao = nullptr` | Source paths for one material's texture set. |
 | `VertexBufferObject` | `VertexBufferObject.hpp` | `Buffer vertexBuffer`; `Buffer indexBuffer`; `uint32_t indexCount = 0` | Vertex + index buffer + draw count. |
 | `StagingRingBuffer::Allocation` | `StagingRingBuffer.hpp` | `VkDeviceSize offset = 0`, `size = 0`; `void* mappedPtr = nullptr`; `bool released = false` | One acquired ring block. |
+| `MaterialGroupGpu` | `../ssbo/MaterialGroupGpu.hpp` | `GroupMixerGpu mixer`; `MaterialVariationGpu variations[4]`; `glm::uvec4 counts`; `glm::vec4 params`; `glm::vec4 vegetation`; `glm::vec4 vegetationTint` | 192 B, set 0 binding 15; `counts.x` = variation count, `params.x` = variationInfluence, `params.y` = textureScale, `vegetation` = `{grass, bush, ground, tree}`. |
+| `TerrainMixerGpu` | `../ssbo/TerrainMixerGpu.hpp` | `GroupMixerGpu mixer`; `TerrainGroupEntryGpu groups[4]`; `glm::uvec4 counts` | 144 B, set 0 binding 16; `counts.x` = participating group count. |
+| `MaterialMixRefGpu` | `../ssbo/MaterialMixRefGpu.hpp` | `uint32_t mode`, `index`, `primary`, `flags` | 16 B per brush, set 0 binding 17; mirrors `MaterialMixMode` (0 direct, 1 group, 2 terrain mix). |
 
 ## Free functions
 
@@ -85,5 +103,6 @@ VMA-backed host-visible ring with a free list, used by one-shot buffer uploads.
 - `TextureArrayManager::version` increments on allocate/destroy; `renderer/StaticTextureSignature.hpp` uses it to force descriptor refreshes when handles are recycled.
 - The five texture arrays and the material buffer are bound once per frame through `renderer/SceneDescriptorLayout`; renderers must not rewrite those descriptors per frame.
 - `StagingRingBuffer` serves one-shot async uploads and returns an empty allocation when the ring is full; mesh streaming uses the per-slot staging pool in `../streaming/`.
+- `MaterialMixManager` is the only GPU-side owner of the material-mixing tables and noise array. Counts are buffer capacities, not live library counts; buffers grow only, and `uploadIfDirty()` performs no writes while the library revision is unchanged. The octree stays untouched: `Vertex::brushIndex` is still one `int` resolved through `MaterialMixRefGpu` (binding 17). The six mirror records are documented in [`../ssbo/API.md`](../ssbo/API.md).
 - Buffers created through `VulkanApp::createBuffer()` are registered with `VulkanResourceManager`; managers here clear local handles and let the resource manager destroy GPU memory.
 - Related APIs: [`../core/API.md`](../core/API.md), [`../streaming/API.md`](../streaming/API.md), [`../ubo/API.md`](../ubo/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`../renderer/README.md`](../renderer/README.md).

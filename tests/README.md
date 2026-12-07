@@ -1,20 +1,24 @@
 # `tests/`
 
-Standalone CPU tests for shader mathematics that cannot be asserted through a
-renderer. The sources have no Vulkan, GLM or engine dependencies, so they build
-with plain `g++`.
+Standalone CPU tests for engine logic that a render pass cannot assert on. They
+build with plain `g++`, no Vulkan device and no window: the atmosphere mirror is
+dependency-free, while the material-mix test includes the Vulkan-free engine
+sources plus GLM.
 
 ## Contents
 
 | File / folder | Purpose |
 | --- | --- |
 | `atmosphere_math_test.cpp` | Line-by-line C++ mirror of `shaders/includes/weather/Atmosphere.glsl`. It checks the height-integral closed form and Taylor branch, density profile, transmittance range/monotonicity, edge cases (NaN, underflow, huge distances), Rayleigh/HG phase normalization and monotonicity, cloud-shadow transmittance/projection, and a 20,000-case randomized stability sweep. Prints a pass/fail summary and returns non-zero on failure. |
-| `scripts/test_atmosphere_math.sh` | Repo-root runner for the test above: compiles it with `g++ -std=c++20 -O2 -Wall -Wextra -Wno-unused-parameter` into `${TMPDIR:-/tmp}/atmosphere_math_test`, then runs it. |
+| `material_mix_test.cpp` | **First CPU test of the hierarchical material-mixing and vegetation-distribution system.** Mirrors the GPU invariants without Vulkan: seamless/deterministic noise slices, the six SSBO record sizes, the single-`int` brush contract, scene-library validation, level-1/level-2 partition normalization, direct-material passthrough, blend variation across terrain, group→vegetation densities, the four forest archetypes, and deterministic candidate rejection. Currently reports **3743 checks, 0 failures** (including the full required transition matrix Grass+Sand, Grass+Rock, Grass+Soil, Rock+Soil, Soil+Mud, Grass+Forest Floor, Rock+Moss). |
+| `scripts/test_atmosphere_math.sh` | Repo-root runner for the atmosphere test: compiles it with `g++ -std=c++20 -O2 -Wall -Wextra -Wno-unused-parameter` into `${TMPDIR:-/tmp}/atmosphere_math_test`, then runs it. |
+| `scripts/test_material_mix.sh` | Repo-root runner for `material_mix_test.cpp`: compiles the test with the Vulkan-free `math/`, `materials/`, `vegetation/` and `scenes/SceneMaterialGroups` / `scenes/SceneVegetationRules` sources (`g++ -std=c++20 -O2 -Wall -Wextra -I.`), then runs it from `${TMPDIR:-/tmp}/material_mix_test`. No app, assets, GPU or window. |
 | `scripts/test_atmosphere.sh` | Integration checks for the same model: shader compilation, validation-clean headless runs, settings-application log checks and pixel A/B comparisons against fog/zero-density/sun-elevation controls. |
 
 ## Notes
 
-- The test exists to catch edge cases a render pass cannot assert on; keep it in sync with the GLSL functions, including clamps and constants.
-- Run the fast CPU test with `scripts/test_atmosphere_math.sh`; the shader-level test is slower and builds/runs the app.
-- The mirror covers the atmosphere functions and cloud-shadow math, not the terrain composition or renderer state; the latter are covered by `scripts/test_atmosphere.sh`.
-- See `docs/atmosphere.tex` for the model and reference-scene plan.
+- The tests exist to catch edge cases a render pass cannot assert on; keep each mirror in sync with its shader/engine source, including clamps and constants.
+- Run the fast CPU tests with `scripts/test_atmosphere_math.sh` and `scripts/test_material_mix.sh`; the shader-level tests are slower and build/run the app.
+- `material_mix_test.cpp` is the only test that pins the material-mixing SSBO sizes and the CPU/GPU mask mirror; it also exercises the built-in `scenes/SceneMaterialGroups` and `scenes/SceneVegetationRules` configuration. It does not compare bit-exact CPU vs. GPU output.
+- The atmosphere mirror covers the atmosphere functions and cloud-shadow math, not the terrain composition or renderer state; the latter are covered by `scripts/test_atmosphere.sh`.
+- See `docs/atmosphere.tex` for the atmosphere model and `materials/README.md` + `vegetation/README.md` for the mixing/vegetation design.

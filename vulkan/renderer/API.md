@@ -26,9 +26,9 @@ its passes from `preRenderPass()`/`draw()`.
 - `void setWorld(World* world)` / `World* world()` / `const World* world() const` — bind or query the world that owns chunks, octrees and the `ChunkManager`; must precede scene loading.
 - `void beginInit(VulkanApp* app, TextureArrayManager* textureArrayManager)` — serial prologue plus the heavy renderer groups on worker threads.
 - `bool pollInit()` — non-blocking “groups finished?” check.
-- `void finishInit(VulkanApp* app, TextureArrayManager* textureArrayManager, MaterialManager* materialManager, const std::vector<WaterSettings>& waterParams)` — joins the groups and performs main-thread wiring.
+- `void finishInit(VulkanApp* app, TextureArrayManager* textureArrayManager, MaterialManager* materialManager, const std::vector<WaterSettings>& waterParams, MaterialMixManager* materialMixManager = nullptr)` — joins the groups and performs main-thread wiring; forwards the mix manager to `VegetationRenderer::setMaterialMixManager()` and writes bindings 14–17 into the static set (with valid fallbacks when the manager is not ready).
 - `bool initStarted() const` — whether `beginInit()` ran.
-- `void updateTextureDescriptorSet(VulkanApp* app, TextureArrayManager* textureArrayManager)` — refresh the main set after a texture-array (re)allocation; a no-op when `StaticTextureSignature` is unchanged.
+- `void updateTextureDescriptorSet(VulkanApp* app, TextureArrayManager* textureArrayManager)` — refresh the main set after a texture-array (re)allocation or a material-mix table change; a no-op when `StaticTextureSignature` is unchanged (the signature includes the binding 14–17 sources).
 - `void initDescriptorBuffers(VulkanApp* app)` / `void destroyDescriptorBuffers(VulkanApp* app)` — allocate/destroy the three per-frame host-visible descriptor buffers; no-op when descriptor buffers are unsupported.
 - `void writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArrayManager* textureArrayManager)` — rewrite static set-0 bindings into every frame's descriptor buffer; no-op when buffers are not ready.
 - `bool hasDescriptorBuffers() const` — descriptor buffers exist and are ready.
@@ -82,7 +82,7 @@ and `frameCmdState`.
 
 ### `SceneDescriptorLayout` (`SceneDescriptorLayout.hpp`)
 
-Builds the set-0 scene layout, per-frame main sets and the static set.
+Builds the set-0 scene layout, per-frame main sets and the static set. Bindings 14–17 carry the material-mixing noise array and the three tables; binding 11 is intentionally absent.
 
 - `void create(VulkanApp& app)` — build layouts and allocate sets; after the descriptor pool exists and before any renderer writes the static set.
 - `VkDescriptorSetLayout descriptorSetLayout() const`
@@ -232,7 +232,7 @@ all public methods are thread-safe.
 | `StreamStats` | `StreamStats.hpp` | `topologyReady`, `topologyUpToDate`, `topologyUnavailable`, `residentBuilt`, `residentEmpty`, `residentFailed`, `cpuFallback` | Plain counters; diagnostic (`VULKAN_STREAM_DIAG`). |
 | `StreamCounters` | `StreamCounters.hpp` | Same seven fields as `StreamStats` | `std::atomic<uint64_t>` relaxed counters written from the build path. |
 | `RendererUtils::BarrierStats` | `BarrierStats.hpp` | static `frameCalls`, `frameImageBarriers`, `frameIndex` | `noteBarrier(uint64_t)`, `beginFrame()`, `endFrameReport(uint64_t warnThreshold = 20)`; reports when `VULKAN_BARRIER_STATS` is set. |
-| `StaticTextureSignature` | `StaticTextureSignature.hpp` | `samplers[5]`, `views[5]`, `materials`, `waterParams`, `brushMap`, `textureVersion`, `valid` | `matches(const StaticTextureSignature&) const`; `textureVersion` forces a refresh when handles are recycled. |
+| `StaticTextureSignature` | `StaticTextureSignature.hpp` | `samplers[5]`, `views[5]`, `materials`, `waterParams`, `brushMap`, `mixNoiseSampler`, `mixNoiseView`, `materialGroups`, `terrainMixers`, `materialMixRefs`, `textureVersion`, `valid` | `matches(const StaticTextureSignature&) const`; `textureVersion` forces a refresh when handles are recycled; the four mixing sources make a table (re)upload refresh the descriptors. |
 | `Set0DescriptorBuffers` | `Set0DescriptorBuffers.hpp` | `std::vector<Buffer> buffers`, `std::vector<VkDeviceAddress> addresses`, `VkDeviceSize setSize`, `std::array<VkDeviceSize, 30> bindingOffsets`, `bool ready` | Three host-visible set-0 descriptor buffers, one per frame. |
 | `RendererUtils::FullscreenPipelineOpts` | `FullscreenPipelineOpts.hpp` | `polygonMode`, `cullMode`, `frontFace`, `depthTestEnable`, `depthWriteEnable`, `depthCompareOp`, `colorAttachmentCount`, `colorFormats`, `blendEnable`, `descriptorBuffer` | Defaults: fill, no cull, CCW, depth off, no blend. `colorFormats` overrides `colorAttachmentCount` when non-empty. |
 | `PendingDeleteEntry` | `PendingDeleteEntry.hpp` | `slotIndex = UINT32_MAX`, `birthFrame = 0` | Deferred mesh-slot free, aged out after `MAX_FRAMES_IN_FLIGHT`. |
@@ -257,6 +257,6 @@ Namespace `RendererUtils` (`RendererUtils.hpp`), all inline except
 - **Lifecycle** — construct, `init()`, optional `setCmdState()`, record per frame, then `cleanup(app)` while the device is valid. `cleanup()` is called exactly once; destructors are only null-safe fallbacks. Resources are destroyed in reverse creation order.
 - **Threading** — `CommandBufferState` is not thread-safe; each concurrent recorder needs its own tracker, and worker-thread renderers leave `cmdState` null. `SlotAllocator` and `PackedSpaceAllocator` are mutex-guarded. `ChunkManager` uses a state mutex plus a separate swap mutex, and `processSwapQueue()`/`getSlotIndex()` are main-thread oriented.
 - **Frames in flight** — per-frame targets and descriptor sets are sized `MAX_FRAMES_IN_FLIGHT` (3) and indexed by `VulkanApp::getCurrentFrame()`. Static set-0 writes are skipped via `StaticTextureSignature`; descriptor-buffer mirrors are written on the same events as the classic sets.
-- **Descriptor sets** — the scene set is a fixed, non-array layout (frame UBO, albedo/normal/height/roughness/AO arrays, materials, sky, water params/render, previous-frame solid color/depth, wind field, brush image table, all-sky photo, lunar albedo/normal/surface maps). The query-only layout exists solely for `vkGetDescriptorSetLayoutSizeEXT`/`vkGetDescriptorSetLayoutBindingOffsetEXT`.
+- **Descriptor sets** — the scene set is a fixed, non-array layout (frame UBO, albedo/normal/height/roughness/AO arrays, materials, sky, water params/render, hierarchical material-mixing noise + tables at 14–17, previous-frame solid color/depth, wind field, brush image table, all-sky photo, lunar albedo/normal/surface maps). Binding 11 is a deliberate hole (retired 360° cubemap). The query-only layout exists solely for `vkGetDescriptorSetLayoutSizeEXT`/`vkGetDescriptorSetLayoutBindingOffsetEXT`.
 - **Chunk invariants** — slots and packed spans are never compacted; a slot/span is valid until explicitly freed. A replaced span is released only after the replacement upload retires, so in-flight frames never read freed data.
 - **Related API** — [`brush/API.md`](brush/API.md), [`debug/API.md`](debug/API.md), [`foliage/API.md`](foliage/API.md), [`indirect/API.md`](indirect/API.md), [`octree/API.md`](octree/API.md), [`post/API.md`](post/API.md), [`sceneview/API.md`](sceneview/API.md), [`sdf/API.md`](sdf/API.md), [`tree/API.md`](tree/API.md), [`vegetation/API.md`](vegetation/API.md); overview in [`README.md`](README.md).
