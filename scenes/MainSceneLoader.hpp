@@ -324,8 +324,8 @@ public:
         }
         logLoadPhase("fire+road");
         glm::vec3 ringPosition(0.0f, 1000.0f, 0.0f);
-        glm::vec3 ringSize(256.0f, 16.0f, 256.0f);
-        float fireTileSize = tileSize * 0.125f;
+        glm::vec3 ringSize(256.0f, 32.0f, 256.0f);
+        float ringTileSize = tileSize * 0.125f;
 
         if (hasTransparent) {
             int numSegs = 12;
@@ -370,10 +370,10 @@ public:
                 float segRadius = glm::length(aabb.getLength()) * 0.5f;
 
                 TriangleStripDistanceFunction tsFunc(v0, v1, v2, v3, unitHalfThick,
-                                                        segCenter, segRadius, tsModel, tileSize);
+                                                        segCenter, segRadius, tsModel, ringTileSize);
                 transparentLayer.apply(AddSignedDistanceOperation(), tsFunc,
                                     SimpleBrush(0), TriplanarMappingPainter(),
-                                    fireTileSize, simplifier, transparentUpdateHandler, transparentDeleteHandler);
+                                    ringTileSize, simplifier, transparentUpdateHandler, transparentDeleteHandler);
             }
         }
 
