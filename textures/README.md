@@ -51,18 +51,18 @@ textures/
 
 ## Layer model and material selection
 
-- `scenes/SceneMaterialTable.cpp` lists the 63 source packs in
+- `scenes/SceneMaterialTable.cpp` lists the 78 source packs in
   `sceneTextureTriples()`; the vector position is both the texture-array layer
-  (0–62) and the default material index. New packs are appended, never
+  (0–77) and the default material index. New packs are appended, never
   inserted, so the terrain biome indices and the stable `kSceneLayerBark*`
   constants in `scenes/SceneMaterialTable.hpp` do not move. Importing a pack
   also means bumping `LAND_SOURCE_COUNT` in
   `shaders/includes/octree/LandBrush.glsl` and `kSourceCount` in
   `utils/LandBrush.cpp`: both must mirror the triple count because they offset
   every land biome seam mixer layer.
-- The arrays are allocated with 77 layers: 63 source packs, 12 generated
-  TextureMixer blend layers (63–74), one editable paint layer (75) and one
-  spare (76). `sceneMixerDescs()` names the source pairs blended into the
+- The arrays are allocated with 113 layers: 78 source packs, 33 generated
+  TextureMixer blend layers (78–110), one editable paint layer (111) and one
+  spare (112). `sceneMixerDescs()` names the source pairs blended into the
   generated layers. The app material list adds the video/demo slots and the
   secondary-SDF pattern materials after the loaded source/mixer layers; both
   ranges derive from `loadedTextureLayers`, so a future import cannot make
@@ -167,6 +167,21 @@ Layers follow the order in `sceneTextureTriples()`.
 | `Pavement_006` | 60 | Grey flagstone pavement with grass joints |
 | `Wood_floor_004` | 61 | Red-brown horizontal wood floor planks |
 | `Wood_floor_002` | 62 | Light oak wood floor planks |
+| `Grass_003` | 63 | Lush short grass clumps |
+| `Grass_004` | 64 | Dry grass with soil patches |
+| `Grass_005` | 65 | Green grass with fine blades |
+| `Dirt_006` | 66 | Compacted brown dirt |
+| `Forest_Floor_004` | 67 | Leaf-litter forest floor |
+| `Ground_Forest_002` | 68 | Forest soil with moss and leaves |
+| `Ground_Forest_003` | 69 | Dark forest ground with roots |
+| `Mud_001` | 70 | Wet cracking mud |
+| `Ground_Wet_002` | 71 | Wet ground with standing water |
+| `Ground_Wet_Pebbles_001` | 72 | Wet pebble bed |
+| `Ground_Wet_003` | 73 | Wet muddy ground |
+| `Rock_Moss_001` | 74 | Moss-covered rock face |
+| `Stone_Path_001` | 75 | Irregular stone path slabs |
+| `Stone_Path_002` | 76 | Worn stone path slabs |
+| `Stone_Path_003` | 77 | Weathered stone path slabs |
 | `grid` | — | Debug checker texture, not a material |
 | `sky` | — | Equirectangular Milky Way panorama, not a material |
 
@@ -174,6 +189,10 @@ Layers follow the order in `sceneTextureTriples()`.
 
 The repository records no source, author or licence metadata for the material
 packs, so their provenance is not documented here. That includes the roof-tile,
-stone, pavement and wood packs imported from the December 2026 zip drops. The
+stone, pavement and wood packs imported from the December 2026 zip drops and
+the ground-cover packs (`Grass_003/004/005`, `Dirt_006`, `Forest_Floor_004`,
+`Ground_Forest_002/003`, `Mud_001`, `Ground_Wet_002/003`,
+`Ground_Wet_Pebbles_001`, `Rock_Moss_001`, `Stone_Path_001/002/003`) imported
+through `scripts/import_textures.py`. The
 sky panorama is the documented exception and keeps its credit in
 `textures/sky/README.md`.
