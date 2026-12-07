@@ -1,5 +1,6 @@
 #include "vulkan/core/PipelineCompileLock.hpp"
 #include "VegetationRenderer.hpp"
+#include "../../resources/MaterialMixManager.hpp"
 #include "../indirect/IndirectRenderer.hpp"
 #include "../DescriptorAllocator.hpp"
 #include "../DescriptorWriter.hpp"
@@ -10,7 +11,6 @@
 #include <cstdint>
 #include <cstddef>
 #include "../../../math/Common.hpp" // for NodeID
-#include "VegetationRenderer.hpp"
 #include "../../../utils/FileReader.hpp"
 #include "../../../utils/GrassPlacement.hpp"
 #include "../../../utils/GrassInstance.hpp"
@@ -1934,16 +1934,29 @@ void VegetationRenderer::ensurePlacementPipeline(VulkanApp* app) {
     if (vegPlacementPipeline != VK_NULL_HANDLE) return;
     VkDevice device = app->getDevice();
 
-    VkDescriptorSetLayoutBinding bindings[4] = {};
+    VkDescriptorSetLayoutBinding bindings[8] = {};
     for (int b = 0; b < 4; ++b) {
         bindings[b].binding = b;
         bindings[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         bindings[b].descriptorCount = 1;
         bindings[b].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     }
+    // Bindings 14-17: hierarchical material mixing (noise + group tables).
+    // The GPU placement shader reuses the exact terrain blend masks so grass
+    // thins out across a grass->rock transition instead of ending abruptly.
+    bindings[4].binding = 14;
+    bindings[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    bindings[4].descriptorCount = 1;
+    bindings[4].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    for (int b = 0; b < 3; ++b) {
+        bindings[5 + b].binding = 15u + static_cast<uint32_t>(b);
+        bindings[5 + b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        bindings[5 + b].descriptorCount = 1;
+        bindings[5 + b].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    }
     VkDescriptorSetLayoutCreateInfo dli{};
     dli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dli.bindingCount = 4;
+    dli.bindingCount = 8;
     dli.pBindings = bindings;
     if (vkCreateDescriptorSetLayout(device, &dli, nullptr, &vegPlacementDescSetLayout) != VK_SUCCESS)
         throw std::runtime_error("VegetationRenderer: placement descriptor set layout");
@@ -1975,13 +1988,15 @@ void VegetationRenderer::ensurePlacementPipeline(VulkanApp* app) {
         throw std::runtime_error("VegetationRenderer: placement pipeline");
     app->resources.addPipeline(vegPlacementPipeline, "VegetationRenderer: vegPlacementPipeline");
 
-    VkDescriptorPoolSize ps{};
-    ps.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    ps.descriptorCount = 4 * kMaxVegPlacementSets;
+    VkDescriptorPoolSize ps[2] = {};
+    ps[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    ps[0].descriptorCount = 7 * kMaxVegPlacementSets;
+    ps[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    ps[1].descriptorCount = kMaxVegPlacementSets;
     VkDescriptorPoolCreateInfo dpi{};
     dpi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    dpi.poolSizeCount = 1;
-    dpi.pPoolSizes = &ps;
+    dpi.poolSizeCount = 2;
+    dpi.pPoolSizes = ps;
     dpi.maxSets = kMaxVegPlacementSets;
     dpi.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
     if (vkCreateDescriptorPool(device, &dpi, nullptr, &vegPlacementDescPool) != VK_SUCCESS)
@@ -2211,21 +2226,65 @@ void VegetationRenderer::processPendingChunksGPU(VulkanApp* app, uint32_t maxChu
             app->destroyBuffer(w.counterBuf); w.counterBuf = {};
             continue;
         }
-        VkDescriptorBufferInfo infos[4];
+        VkDescriptorBufferInfo infos[7];
         infos[0] = { solidVerts, w.vertOffset, w.vertRange };
         infos[1] = { solidIndices, w.idxOffset, w.idxRange };
         infos[2] = { scratch.buffer, w.scratchOffset, scratchSliceBytes };
         infos[3] = { w.counterBuf.buffer, 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet writes[4] = {};
-        for (int b = 0; b < 4; ++b) {
+        VkBuffer mixBuffers[3] = { solidVerts, solidVerts, solidVerts };
+        VkDeviceSize mixRanges[3] = { VK_WHOLE_SIZE, VK_WHOLE_SIZE, VK_WHOLE_SIZE };
+        if (materialMixManager_ && materialMixManager_->ready()) {
+            if (materialMixManager_->groupBufferSize() > 0) {
+                mixBuffers[0] = materialMixManager_->groupBuffer().buffer;
+                mixRanges[0] = static_cast<VkDeviceSize>(materialMixManager_->groupBufferSize());
+            }
+            if (materialMixManager_->terrainMixerBufferSize() > 0) {
+                mixBuffers[1] = materialMixManager_->terrainMixerBuffer().buffer;
+                mixRanges[1] = static_cast<VkDeviceSize>(materialMixManager_->terrainMixerBufferSize());
+            }
+            if (materialMixManager_->mixRefBufferSize() > 0) {
+                mixBuffers[2] = materialMixManager_->mixRefBuffer().buffer;
+                mixRanges[2] = static_cast<VkDeviceSize>(materialMixManager_->mixRefBufferSize());
+            }
+        }
+        for (int b = 0; b < 3; ++b)
+            infos[4 + b] = { mixBuffers[b], 0, mixRanges[b] };
+        VkWriteDescriptorSet writes[7] = {};
+        for (int b = 0; b < 7; ++b) {
             writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[b].dstSet = w.descSet;
-            writes[b].dstBinding = b;
+            writes[b].dstBinding = (b < 4) ? static_cast<uint32_t>(b)
+                                           : 15u + static_cast<uint32_t>(b - 4);
             writes[b].descriptorCount = 1;
             writes[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             writes[b].pBufferInfo = &infos[b];
         }
-        vkUpdateDescriptorSets(device, 4, writes, 0, nullptr);
+        VkWriteDescriptorSet imageWrite{};
+        VkDescriptorImageInfo imageInfo{};
+        if (materialMixManager_ && materialMixManager_->ready() &&
+            materialMixManager_->noise().valid()) {
+            imageInfo.sampler = materialMixManager_->noise().sampler();
+            imageInfo.imageView = materialMixManager_->noise().view();
+        } else if (vegetationTextureArrayManager != nullptr) {
+            imageInfo.sampler = vegetationTextureArrayManager->albedoSampler;
+            imageInfo.imageView = vegetationTextureArrayManager->albedoArray.view;
+        }
+        imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        imageWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        imageWrite.dstSet = w.descSet;
+        imageWrite.dstBinding = 14;
+        imageWrite.descriptorCount = 1;
+        imageWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        imageWrite.pImageInfo = &imageInfo;
+        if (imageInfo.imageView != VK_NULL_HANDLE && imageInfo.sampler != VK_NULL_HANDLE) {
+            VkWriteDescriptorSet allWrites[8];
+            for (int b = 0; b < 7; ++b) allWrites[b] = writes[b];
+            allWrites[7] = imageWrite;
+            vkUpdateDescriptorSets(device, 8, allWrites, 0, nullptr);
+        } else {
+            vkUpdateDescriptorSets(device, 7, writes, 0, nullptr);
+            std::cerr << "[VegetationRenderer] placement: no noise image for binding 14 (GPU path unused)\n";
+        }
     }
 
     VkFence fence = app->runSingleTimeCommandsAsync([&](VkCommandBuffer cmd) {
@@ -2422,7 +2481,9 @@ void VegetationRenderer::processPendingChunks(uint32_t maxChunks) {
             validData.push_back(inst.normal.x);
             validData.push_back(inst.normal.y);
             validData.push_back(inst.normal.z);
-            validData.push_back(0.0f);
+            // .w carries the terrain material under the tuft so the blade
+            // fragment can sample the underlying albedo for colour matching.
+            validData.push_back(static_cast<float>(inst.material));
         }
 
         const uint32_t validCount = static_cast<uint32_t>(validData.size() / 8);

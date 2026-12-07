@@ -3,6 +3,8 @@
 #include "../../core/VulkanApp.hpp"
 #include "../../core/TrackedHandle.hpp"
 #include "../../resources/TextureArrayManager.hpp"
+
+class MaterialMixManager;
 #include "../../../math/geometry/Vertex.hpp"
 #include "../debug/DebugCubeRenderer.hpp"
 #include "../../resources/VertexBufferObject.hpp"
@@ -60,6 +62,9 @@ public:
     ~VegetationRenderer();
 
     void setTextureArrayManager(TextureArrayManager* mgr, VulkanApp* app);
+    // Hierarchical material-mix tables used by the retained GPU placement
+    // shader (the CPU path consumes them through MaterialVegetationContext).
+    void setMaterialMixManager(MaterialMixManager* mgr) { materialMixManager_ = mgr; }
     // Register the SOLID IndirectRenderer whose merged IndirectRenderer.comp dispatch now
     // also emits the blade/impostor commands. VegetationRenderer supplies its
     // per-frame output buffers + per-chunk veg metadata to that renderer.
@@ -337,6 +342,7 @@ private:
     TrackedHandle<VkPipelineLayout> pipelineLayout;
     TrackedHandle<VkDescriptorSetLayout> descriptorSetLayout;
     TextureArrayManager* vegetationTextureArrayManager = nullptr;
+    MaterialMixManager* materialMixManager_ = nullptr;
     VkImageView billboardAlbedoView   = VK_NULL_HANDLE;
     VkImageView billboardNormalView   = VK_NULL_HANDLE;
     VkImageView billboardOpacityView  = VK_NULL_HANDLE;
