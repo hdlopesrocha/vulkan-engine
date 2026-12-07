@@ -10,5 +10,10 @@ class OctreeNode;
 class BrushPainter {
 public:
     virtual int paint(const OctreeNode &o) const = 0;
+    // Position-aware overload. `Octree::shape` passes the node cube centre so
+    // a scene brush can consult georeferenced data (an OSM mask) while the
+    // node is being created. Node-only painters keep the default, which
+    // forwards to paint(o).
+    virtual int paint(const OctreeNode &o, const glm::vec3 &nodeCenter) const;
     virtual glm::vec3 paintHSV(const OctreeNode &o) const;
 };

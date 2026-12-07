@@ -582,11 +582,11 @@ void Octree::shape(
     // materialization block at the end of this function. Painting directly on
     // the node in every branch would apply the same setters twice and make
     // each painter observe a partially updated node.
-    auto paintNode = [&args, &r]() {
+    auto paintNode = [&args, &r, &frame]() {
         r.brushHsv = args.painter.paintHSV(*r.node);
         r.textureType = static_cast<int>(args.coordPainter.textureType());
         r.data = args.coordPainter.paintUV(*r.node);
-        r.brushIndex = args.painter.paint(*r.node);
+        r.brushIndex = args.painter.paint(*r.node, frame.cube.getCenter());
     };
 
     buildShapeSDF(args, frame, r, children, threadContext, true);
