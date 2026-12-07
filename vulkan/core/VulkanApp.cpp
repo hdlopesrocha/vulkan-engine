@@ -306,6 +306,13 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(
         const char* msg = (pCallbackData && pCallbackData->pMessage) ? pCallbackData->pMessage : "";
         if (strstr(msg, "BestPractices") != nullptr) return VK_FALSE;
         if (strstr(msg, "VK_ERROR_DEVICE_LOST") != nullptr) return VK_FALSE;
+        // The validation layer emits "Internal Warning" settings notices while
+        // setting up GPU-assisted validation (forcing shaderInt64 /
+        // vulkanMemoryModel, disabling unsupported ray-query checks). They are
+        // layer-configuration notices, not problems in our pipelines, so do
+        // not turn the warning-as-abort policy into a false GPU-AV failure.
+        // Real shader/descriptor errors still fall through to the abort path.
+        if (strstr(msg, "Internal Warning:") != nullptr) return VK_FALSE;
     }
 
     // Only print WARNING and ERROR — suppress INFO/VERBOSE noise
