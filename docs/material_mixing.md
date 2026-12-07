@@ -61,7 +61,7 @@ Everything else is table lookup plus noise.
  ───────────────────────                     ──────────────                 ───────
  SceneMaterialGroups.cpp
    buildSceneMaterialMixLibrary()
-     ├─ 13 MaterialGroup ────────────┐
+     ├─ 15 MaterialGroup ────────────┐
      │    variations[4] + mixer      │
      ├─ 33 slot + 3 extra mixers ────┤
      │    groups[4] + mixer          ├──► MaterialMixLibrary   (CPU, revision)
@@ -173,8 +173,11 @@ The table has exactly one record per addressable brush index, so it is
 
 `scenes/SceneMaterialGroups.cpp` builds the shipped palette:
 
-- **13 groups**: Grass, Rock, Soil, Sand, Mud, Forest Floor, Moss, Gravel,
-  Leaves, Snow, Paving, Canyon Rock, Ground Grass.
+- **15 groups**: Grass, Rock, Soil, Sand, Mud, Forest Floor, Moss, Gravel,
+  Wet Gravel, Wet Rock, Leaves, Snow, Paving, Canyon Rock, Ground Grass.
+  Wet Gravel and Wet Rock are single-variation groups so dry highland gravel or
+  rock can never blend them in away from the water line; the Mud group contains
+  only mud/wet variations and is only painted at the shore.
 - **33 terrain mixer slots** (`kSceneMixerCount`) at the exact brush indices the
   old pre-generated `TextureMixer` layers used, so LandBrush, scenes, saved
   octrees and exports keep working unchanged. Each slot keeps the legacy source
@@ -491,7 +494,7 @@ Reading the numbers:
   that normal cutoff, was 23.0 ms (+117%); skipping low-weight normal samples
   recovered ~6 ms. Trivial patches that resolve to one contribution cost one
   fetch per map, exactly like before.
-- Memory cost is O(palette), not O(terrain): 13 groups × 192 B + 36 mixers ×
+- Memory cost is O(palette), not O(terrain): 15 groups × 192 B + 37 mixers ×
   144 B + brushes × 16 B of tables, plus one 256×256×8 R8 noise array. There is
   no per-vertex or per-chunk growth and no generated combined texture.
 - The A/B switch is headless and data-only, so it can be used to re-measure any
@@ -537,9 +540,11 @@ the GPU shader relies on:
 - forest placement is deterministic and density-ordered,
 - every required transition combination (Grass+Sand, Grass+Rock, Grass+Soil,
   Rock+Soil, Soil+Mud, Grass+Forest Floor, Rock+Moss) resolves to two
-  participating groups and normalized weights on a synthetic brush.
+  participating groups and normalized weights on a synthetic brush,
+- LandBrush places mud, mud rocks and every wet material only at or below 6 m
+  above the water line, and never classifies the stone-path materials.
 
-Current result: **3743 checks, 0 failures**.
+Current result: **3715 mix checks + 56004 land-brush checks, 0 failures**.
 
 Shader correctness on the GPU is verified by eye through the debug views above,
 plus the usual validation-layer run (`make run-debug`, and

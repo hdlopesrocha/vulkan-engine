@@ -151,23 +151,27 @@ Reproduced equations:
   base colour (Blender's HSV is 0..1; the engine's hue is degrees).
 
 Texture colour spaces: albedo tiles are `sRGB`, normal/roughness/AO tiles are
-`Non-Color`. The generated mixer layers (the thirty-three layers immediately after
-the source triples) have no source files;
-the exporter bakes them on the CPU with the same two source layers and the same
-equations as `TextureMixer.comp` (Perlin-scale/octave/contrast/brightness),
-so they are included as ordinary tiles.
+`Non-Color`. The thirty-three mixer brush slots immediately after the source
+triples have no source files. Runtime resolves them as Terrain Group Mixers on
+the GPU; the offline exporter approximates each slot with the legacy CPU pair
+blend of its two source layers (Perlin-scale/octave/contrast/brightness), so
+they are still included as ordinary tiles.
 
-LandBrush classifies flat terrain into a 23-material ground palette
-(`Grass_001/003/004/005`, `Ground_Grass_001`, `Ground_Forest_002/003`,
-`Forest_Floor_004`, `Dead_leaves_001`, `Ground_Dirt_007/008`, `Dirt_006`,
-`Mud_001`, `Ground_Wet_002/003`, `Mud_Rocks_001`,
-`Ground_Wet_Pebbles_001`, `Pebbles_005/006`, `Stone_Path_001/002/003`,
-`Canyon_Rock_001`) and steep terrain into a seven-material rock palette
-(`Rough_rock_021/006/018/001`, `Rock_Moss_001`, `Ground_Wet_Rocks_001`,
-`Canyon_Rock_001`).
+LandBrush classifies flat terrain above the water line into a 15-material dry
+highland ground palette (`Grass_001/003/004/005`, `Ground_Grass_001`,
+`Ground_Forest_002/003`, `Forest_Floor_004`, `Dead_leaves_001`,
+`Ground_Dirt_007/008`, `Dirt_006`, `Pebbles_005/006`, `Canyon_Rock_001`).
+At or below 6 m above the water line it uses an 8-material shore palette
+(`Mud_001`, `Ground_Wet_002/003`, `Mud_Rocks_001`, `Ground_Wet_Pebbles_001`,
+`Pebbles_005`, `Sand_007/002`) so mud/wet materials never appear inland.
+`Stone_Path_001/002/003` stay in the material table for manually painted or
+scene-authored surfaces but are not classified by the Land Brush. Steep
+terrain uses a seven-material rock palette (`Rough_rock_021/006/018/001`,
+`Rock_Moss_001`, `Ground_Wet_Rocks_001`, `Canyon_Rock_001`); the wet-rock band
+is likewise limited to the water line.
 Both use a Perlin field with a flattened band distribution; the seam between
-adjacent palette entries is a generated mix layer, and the rock sources and
-seams share the default rock's tessellation settings.
+adjacent palette entries is a mix layer, and the rock sources and seams share
+the default rock's tessellation settings.
 
 ## Grass
 

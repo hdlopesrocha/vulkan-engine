@@ -115,8 +115,8 @@ never touches geometry or the octree.
 
 The app builds the default library in `MyApp::setupTexturesFinish` through
 [`../scenes/SceneMaterialGroups.hpp`](../scenes/README.md):
-13 Material Groups, the 33 Terrain Group Mixers on the legacy mixer brush
-slots, and one shared noise slice family. `MaterialMixLibrary::validate()` is
+15 Material Groups and 37 Terrain Group Mixers (33 on the legacy mixer brush
+slots plus four reusable extras), all sharing one noise slice family. `MaterialMixLibrary::validate()` is
 run against the configured noise-slice count before upload. `VULKAN_MATERIAL_MIX=0`
 collapses both levels to the assigned material for the legacy A/B (see the
 scenes documentation).

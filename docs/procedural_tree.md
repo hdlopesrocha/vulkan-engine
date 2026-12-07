@@ -268,9 +268,12 @@ cork oak prefers `Grass_001`/`Ground_Grass_001`, eucalyptus prefers
 `Ground_Dirt_008`/`Dead_leaves_001`. The land brush's `treeDensity` then
 decides how thick a biome's forest is: leaf litter (1.0) and forest floor (0.9)
 pack trunks at a 16 m minimum spacing, forest ground (0.72) and grass/dirt
-(0.45-0.55) at 26 m, mud and wet ground (0.4) stay sparse, stone paths (0.12)
-almost bare, sand (0.2) rare and rock (0.0) never grows a tree. A 460 m minimum separation
-between family centroids keeps the three groups from overlapping. Accepted
+(0.45-0.55) at 26 m, mud and wet ground (0.4) stay sparse and only exist at the
+water line, and the legacy stone-path entries (0.12) remain for manually
+painted materials because the Land Brush no longer classifies them. Pebbles
+(0.45) are sparse, sand (0.2) is rare and rock (0.0) never grows a tree. A
+460 m minimum separation between family centroids keeps the three groups from
+overlapping. Accepted
 cells are flood-filled into patches; each patch is anchored on its densest cell,
 keeps a compact 220 m core and scatters its density-weighted tree share with
 deterministic jitter, then cycles the generations so all three appear in
