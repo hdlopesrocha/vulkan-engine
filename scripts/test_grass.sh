@@ -86,7 +86,7 @@ capture() {
     echo "ok: ${name}"
 }
 
-capture grass_on
+capture grass_on VULKAN_GRASS=1
 capture grass_off VULKAN_NO_VEG=1
 
 read -r DIFF_PCT DIFFERING_PCT < <(

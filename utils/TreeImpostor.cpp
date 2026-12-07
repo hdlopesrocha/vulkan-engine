@@ -1,5 +1,7 @@
 #include "TreeImpostor.hpp"
 
+#include "../vegetation/MaterialVegetationContext.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -851,7 +853,8 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
                               treebiome::Family family,
                               size_t maxTrees,
                               std::vector<glm::vec2>& occupiedCenters,
-                              const ForestMask* forestMask) {
+                              const ForestMask* forestMask,
+                              const MaterialVegetationContext* vegetation) {
     FamilyForest layout;
     layout.family = family;
     if (maxTrees == 0) return layout;
@@ -945,7 +948,13 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             if (!mapVolume.contains(position)) continue;
             const int material = landbrush::materialIndex(position, column.normal);
             if (rejected(x, z, column.height, column.normal, material)) continue;
-            const float landDensity = landbrush::treeDensity(material);
+            float landDensity = landbrush::treeDensity(material);
+            if (vegetation != nullptr && material >= 0) {
+                const VegetationDistribution::Sample veg =
+                    vegetation->sampleAt(static_cast<uint32_t>(material), position,
+                                         column.normal);
+                landDensity = veg.density.w;
+            }
             if (!mappedForest && landDensity <= 0.0f) continue;
 
             float score = potential(x, z, material);
@@ -1256,16 +1265,42 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             if (!mapVolume.contains(position)) continue;
             const int material = landbrush::materialIndex(position, column.normal);
             if (rejected(x, z, column.height, column.normal, material)) continue;
-            const float landDensity = landbrush::treeDensity(material);
+            float landDensity = landbrush::treeDensity(material);
+            const ForestConfiguration* forestConfig = nullptr;
+            if (vegetation != nullptr && material >= 0) {
+                const VegetationDistribution::Sample veg =
+                    vegetation->sampleAt(static_cast<uint32_t>(material), position,
+                                         column.normal);
+                landDensity = veg.density.w;
+                forestConfig = veg.forest;
+                if (forestConfig != nullptr) {
+                    if (!vegetation->treeCandidateAccepted(position, *forestConfig))
+                        continue;
+                    if (column.normal.y < forestConfig->minNormalY) continue;
+                    if (position.y > forestConfig->maxHeight) continue;
+                }
+            }
             if (!mappedForest && landDensity <= 0.0f) continue;
             // Stay inside the grove envelope; the softened threshold keeps a
             // natural ragged edge instead of a hard noise contour.
             if (potential(x, z, material) < patchThreshold * 0.65f) continue;
 
-            // Leaf litter packs trees much closer than grass/dirt/pebbles: the
-            // biome texture decides the stand density, not only the count.
-            const float minSpacing =
-                landDensity >= 0.75f ? kDenseTreeSpacing : kMinTreeSpacing;
+            // The forest configuration owns the spacing; the legacy density
+            // heuristic remains the fallback when no distribution is supplied.
+            float minSpacing = landDensity >= 0.75f ? kDenseTreeSpacing : kMinTreeSpacing;
+            const ForestSpecies* species = nullptr;
+            if (forestConfig != nullptr) {
+                minSpacing = glm::clamp(forestConfig->minSpacing, 2.0f, 60.0f);
+                // Species selection follows the authored proportions; each
+                // family's pass keeps only its own share of the candidates, so
+                // the forest mixes species without a separate spawner.
+                const int speciesIndex =
+                    forestConfig->speciesFor(random01(rng));
+                if (speciesIndex < 0) continue;
+                species = &forestConfig->species[static_cast<size_t>(speciesIndex)];
+                if (species->family != static_cast<int>(family)) continue;
+                minSpacing *= glm::clamp(species->spacingMultiplier, 0.1f, 4.0f);
+            }
             bool tooClose = false;
             for (const glm::vec3& other : accepted) {
                 const glm::vec2 delta(other.x - x, other.z - z);
@@ -1280,8 +1315,23 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             spot.position = position;
             spot.normal = column.normal;
             spot.material = material;
-            spot.yaw = random01(rng) * kTwoPi;
-            spot.scale = 0.80f + 0.40f * random01(rng);
+            const float rotationRange =
+                forestConfig != nullptr
+                    ? glm::clamp(forestConfig->rotationVariation, 0.0f, 1.0f)
+                    : 1.0f;
+            spot.yaw = random01(rng) * kTwoPi * rotationRange;
+            float scaleMin = 0.80f;
+            float scaleMax = 1.20f;
+            if (forestConfig != nullptr) {
+                scaleMin = forestConfig->scaleMin;
+                scaleMax = forestConfig->scaleMax;
+            }
+            if (species != nullptr) {
+                const float multiplier = glm::clamp(species->scaleMultiplier, 0.1f, 4.0f);
+                scaleMin *= multiplier;
+                scaleMax *= multiplier;
+            }
+            spot.scale = scaleMin + (scaleMax - scaleMin) * random01(rng);
             // Mix the three generations inside every grove. The patch-index
             // phase keeps the first tree from always being generation 0.
             spot.generation = static_cast<int>(
@@ -1309,14 +1359,15 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
 ForestLayout findBiomeForests(const HeightMap& heightMap,
                               const BoundingSphere& mapVolume,
                               size_t treesPerFamily,
-                              const ForestMask* forestMask) {
+                              const ForestMask* forestMask,
+                              const MaterialVegetationContext* vegetation) {
     ForestLayout layout{};
     std::vector<glm::vec2> occupiedCenters;
     occupiedCenters.reserve(treebiome::kFamilyCount * 4);
     for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
         layout[family] = findFamilyForest(
             heightMap, mapVolume, static_cast<treebiome::Family>(family),
-            treesPerFamily, occupiedCenters, forestMask);
+            treesPerFamily, occupiedCenters, forestMask, vegetation);
     }
     return layout;
 }

@@ -236,7 +236,8 @@ Assets build(const HeightFunction& heightFunction,
         const treeimpostor::ForestLayout forest =
             treeimpostor::findBiomeForests(heightMap, mapVolume,
                                            settings.treesPerFamily,
-                                           settings.forestMask);
+                                           settings.forestMask,
+                                           settings.vegetation);
         const double placeSeconds = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - placeStart).count();
         std::cout << "[load] " << phase << " placement "

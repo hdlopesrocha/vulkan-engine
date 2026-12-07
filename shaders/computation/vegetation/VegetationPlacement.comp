@@ -30,6 +30,8 @@ layout(set = 0, binding = 1, scalar) readonly buffer InIdx   { uint indices[]; }
 layout(set = 0, binding = 2, scalar) writeonly buffer OutInst { vec4 instances[]; };
 layout(set = 0, binding = 3, scalar) buffer Counter { uint count; };
 
+#include "../../includes/solid/MaterialMixCore.glsl"
+
 layout(push_constant, scalar) uniform PC {
     uint triangleCount;
     uint seed;
@@ -147,10 +149,18 @@ void emitInstance(vec3 v0, vec3 v1, vec3 v2,
     float nlen2 = dot(nrm, nrm);
     nrm = (nlen2 > 1e-8) ? nrm * inversesqrt(nlen2) : vec3(0.0, 1.0, 0.0);
 
+    // Material-driven density: consume the same two-level blend as the
+    // terrain shader. A grass->rock transition reduces the accepted slot rate
+    // instead of ending at a hard material boundary.
+    float vegetationDensity = mixVegetationDensity(dominantBrush, pos, nrm, pos.y).x;
+    if (vegetationDensity <= 0.001) return;
+    if (randFloat(rng) > clamp(vegetationDensity, 0.0, 1.0)) return;
+
     uint outIdx = atomicAdd(count, 1u);
     if (outIdx >= pc.instanceCapacity) return;
     instances[outIdx * 2u + 0u] = vec4(pos, float(bi) + rf);
-    instances[outIdx * 2u + 1u] = vec4(nrm, 0.0);
+    // .w carries the dominant terrain material (texture-driven grass tint).
+    instances[outIdx * 2u + 1u] = vec4(nrm, float(dominantBrush));
 }
 
 void main() {

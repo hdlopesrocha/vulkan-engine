@@ -12,6 +12,7 @@ layout(location = VARY_BRUSHPATCH) flat in int inBrushIndex;
 layout(location = VARY_POSWORLD) in      vec3 inWorldPos;
 layout(location = VARY_PLANE_NORMAL) flat in vec3 inPlaneNormal;
 layout(location = VARY_POSLIGHT) flat in vec3 inTangentWS;
+layout(location = VARY_VEG_MATERIAL) flat in int inTerrainMaterial;
 
 layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 layout(location = FRAG_OUT_NORMAL) out vec4 outNormal; // world-space normal, encoded to [0,1]

@@ -7,6 +7,7 @@
 #include "../models/tree/foliage/FoliageSettings.hpp"
 
 class ForestMask;
+class MaterialVegetationContext;
 
 namespace sceneforest {
 
@@ -32,6 +33,11 @@ struct BuildSettings {
     // the mapped areas instead of on the procedural biome bands (see
     // findBiomeForests). The pointer must outlive the build() call.
     const ForestMask* forestMask = nullptr;
+    // Optional material-driven vegetation context. When set, tree density,
+    // spacing, clustering, clearings, species mix and scale come from the
+    // strongest tree-bearing Material Group's rules/configuration instead of
+    // the legacy material table.
+    const MaterialVegetationContext* vegetation = nullptr;
 };
 
 // Applies the shared VULKAN_NO_TREES / VULKAN_TREES_PER_FAMILY / VULKAN_TREE_*

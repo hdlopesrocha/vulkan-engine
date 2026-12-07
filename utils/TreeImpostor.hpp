@@ -15,6 +15,7 @@
 class HeightMap;
 class BoundingSphere;
 class ForestMask;
+class MaterialVegetationContext;
 
 namespace tree {
 class TreeHandler;
@@ -47,10 +48,15 @@ namespace treeimpostor {
 // grass-biome material gate is replaced by a land/slope gate (real woodland
 // covers steep and high ground the biome bands do not) and the procedural
 // potential only shapes clearings inside the mapped areas.
+// `vegetation` is optional. When provided, the material-driven distribution
+// replaces the legacy hard-coded landbrush::treeDensity table and supplies the
+// per-grove spacing/clustering/clearing parameters, so forest type follows the
+// mixed terrain material.
 ForestLayout findBiomeForests(const HeightMap& heightMap,
                               const BoundingSphere& mapVolume,
                               size_t treesPerFamily,
-                              const ForestMask* forestMask = nullptr);
+                              const ForestMask* forestMask = nullptr,
+                              const MaterialVegetationContext* vegetation = nullptr);
 
 // Rasterizes the generated tree into a view atlas. The atlas is independent
 // of the world placements, so one baked model can be shared by Main, Lisbon

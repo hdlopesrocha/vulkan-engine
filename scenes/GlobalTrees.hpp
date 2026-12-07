@@ -37,6 +37,8 @@ struct LayerFoliage;
 // re-attaches idempotently anything the callback already published). MyApp
 // publishes the finished assets from postSubmit and marks the raymarch table
 // dirty.
+class MaterialVegetationContext;
+
 class GlobalTrees {
 public:
     static constexpr size_t kLayerCount = 9;
@@ -60,6 +62,11 @@ public:
     // the single post-completion publish (same content, same final state) for
     // captures that must not depend on when a unit finished.
     void start(const Settings &settings);
+    // Material-driven vegetation context used by the next build (owned by the
+    // app; must outlive the build thread). Null keeps the legacy material gate.
+    void setVegetationContext(const MaterialVegetationContext* context) {
+        vegetationContext_ = context;
+    }
 
     // True once every worker joined; safe to call from the main thread.
     bool complete() const { return complete_.load(std::memory_order_acquire); }
@@ -96,6 +103,7 @@ private:
     std::chrono::steady_clock::time_point startedAt_{};
     std::atomic<bool> complete_{false};
     std::atomic<bool> published_{false};
+    const MaterialVegetationContext* vegetationContext_ = nullptr;
     std::atomic<bool> running_{false};
     // Set by stop() so a build still in flight abandons the remaining units
     // instead of blocking app shutdown for the full stamp phase.

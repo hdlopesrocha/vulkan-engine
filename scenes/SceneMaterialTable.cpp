@@ -146,8 +146,9 @@ std::vector<SceneMixerDesc> sceneMixerDescs() {
     const uint32_t firstTarget = static_cast<uint32_t>(sceneTextureTriples().size());
     std::vector<SceneMixerDesc> mixers;
     mixers.reserve(kSceneMixerCount);
-    // LandBrush uses generated blend layers for the slope/height transition
-    // bands (grass/sand, grass/snow, rock/grass, rock/snow, rock/sand), then
+    // LandBrush uses these mixer slots for the slope/height transition bands
+    // (grass/sand, grass/snow, rock/grass, rock/snow, rock/sand); runtime
+    // resolves them as Terrain Group Mixers, then
     // one seam per consecutive pair of the ground palette, then one seam per
     // consecutive pair of the rock palette. Palette order (see
     // LandBrush.glsl / utils/LandBrush.cpp):
@@ -193,10 +194,13 @@ std::array<uint64_t, 2> sceneGrassBrushMask() {
     // The table is fixed at bring-up; cache the mask so per-chunk/per-frame
     // callers do not rebuild the vectors.
     static const std::array<uint64_t, 2> mask = [] {
-        // Grass-bearing palette in LandBrush.glsl order. Keep in sync with the
-        // LAND_GROUND_* constants there: the grass, ground-grass, forest-floor
-        // and forest-ground bands grow blades; bare dirt, mud, wet ground,
-        // pebbles, stone paths and rock do not.
+        // Vegetation-bearing palette in LandBrush.glsl order. Keep in sync
+        // with the LAND_GROUND_* / LAND_ROCK_* constants there. Grass,
+        // ground-grass, forest-floor, dirt and leaf litter carry the dense
+        // tufts; rock and sand are included so their Material Group rules
+        // (sparse moss / dry grass) can place the occasional plant instead of
+        // leaving those families completely bare. Mud, wet ground, pebbles and
+        // stone paths still stay out.
         static constexpr uint32_t kBiomeMaterials[] = {
             3u,  // Grass_001
             63u, // Grass_003
@@ -209,6 +213,15 @@ std::array<uint64_t, 2> sceneGrassBrushMask() {
             2u,  // Dead_leaves_001
             1u,  // Ground_Dirt_007
             21u, // Ground_Dirt_008
+            // Sparse material-driven vegetation (density comes from the
+            // group rules, not from the mask).
+            7u,  // Rough_rock_021
+            17u, // Rough_rock_006
+            24u, // Rough_rock_018
+            25u, // Rough_rock_001
+            74u, // Rock_Moss_001
+            8u,  // Sand_007
+            10u, // Sand_002
         };
         constexpr uint32_t kMaskBits = 128;
         std::array<uint64_t, 2> bits{};

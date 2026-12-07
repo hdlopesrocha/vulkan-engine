@@ -66,6 +66,7 @@ void GlobalTrees::start(const Settings &settings) {
     // and publish before the ones it culls.
     parameters.prioritizeView = true;
     parameters.preferredCenter = glm::vec3(0.0f);
+    parameters.vegetation = vegetationContext_;
     // Progressive publish is the T3 default; the override restores the single
     // post-completion attach for captures that compare partial-frame timing.
     const bool progressive =

@@ -55,6 +55,13 @@
 #include "sdf/primitives/SvgShape.hpp"
 #include "utils/BlenderExport.hpp"
 #include "scenes/SceneMaterialTable.hpp"
+#include "scenes/SceneMaterialGroups.hpp"
+#include "scenes/SceneVegetationRules.hpp"
+#include "math/NoiseFieldCpu.hpp"
+#include "materials/MaterialMixEvaluator.hpp"
+#include "vegetation/MaterialVegetationContext.hpp"
+#include "vegetation/VegetationDistribution.hpp"
+#include "vulkan/resources/MaterialMixManager.hpp"
 #include "utils/LayerFoliage.hpp"
 #include "scenes/RemoteScene.hpp"
 #include "widgets/SettingsWidget.hpp"
@@ -619,6 +626,18 @@ public:
     // Global texture arrays and material manager (moved from SceneRenderer)
     TextureArrayManager textureArrayManager = TextureArrayManager();
     MaterialManager materialManager = MaterialManager();
+    // Hierarchical material groups + two-level mixers. Built from the scene
+    // material table, uploaded once through MaterialMixManager; changing a
+    // mixer edits the tiny GPU tables and never rebuilds octree geometry.
+    MaterialMixLibrary materialMixLibrary;
+    MaterialMixManager materialMixManager;
+    // CPU twin of the mixing tables for vegetation distribution and tests.
+    // The noise field is generated from the same seed/settings as the GPU
+    // array, so placement masks agree with the rendered surface.
+    NoiseFieldCpu vegetationNoise_;
+    std::unique_ptr<MaterialMixEvaluator> vegetationMixEvaluator_;
+    VegetationDistribution vegetationDistribution_;
+    std::unique_ptr<MaterialVegetationContext> vegetationContext_;
 
     // Texture editing / UI helpers
     std::shared_ptr<TextureMixer> textureMixer;
@@ -951,30 +970,35 @@ public:
     }
 
     void setupTexturesFinish() {
+        // The mixer slots stay allocated as MATERIAL slots (they are the brush
+        // indices LandBrush/scenes already paint), but their textures are no
+        // longer pre-generated: MaterialMixLibrary turns each slot into a
+        // Terrain Group Mixer definition that the GPU evaluates per fragment.
+        // The legacy parameters are retained only for the editor widget.
         mixerParams.clear();
-        // Generated blend layers (targets continue after the source triples).
         for (const SceneMixerDesc& d : sceneMixerDescs()) {
             mixerParams.push_back(MixerParameters{
-                loadedTextureLayers++, d.primary, d.secondary,
+                d.target, d.primary, d.secondary,
                 d.perlinScale, d.perlinOctaves, d.perlinPersistence, d.perlinLacunarity,
                 d.perlinBrightness, d.perlinContrast, d.perlinSeed, d.perlinTime});
         }
 
-        for (uint32_t i = 0; i < loadedTextureLayers; ++i) {
+        // layer indices: sources [0, sourceCount), mix-material slots
+        // [sourceCount, sourceCount+kSceneMixerCount), then the paint margin.
+        const uint32_t sourceCount = static_cast<uint32_t>(textureTriples_.size());
+        const uint32_t firstMixerLayer = sourceCount;
+        const uint32_t firstPaintLayer = sourceCount + kSceneMixerCount;
+        for (uint32_t i = 0; i < sourceCount; ++i) {
             primeImTextureLayer(i);
         }
 
         // Editable placeholder: the first paint-margin layer after the source
-        // triples and the generated mixers (video clips live in their own
+        // triples and the mix-material slots (video clips live in their own
         // array and do not consume texture-array layers).
-        uint32_t editableLayer = (loadedTextureLayers < textureLayerCount_) ? loadedTextureLayers : 0u;
+        uint32_t editableLayer = (firstPaintLayer < textureLayerCount_) ? firstPaintLayer : 0u;
 
-        // Trigger initial generation for configured mixers so UI previews show meaningful results
-        // (Previously this was deferred to the user pressing "Generate" in the UI)
-        std::cerr << "[TextureMixer] Running initial generation for configured mixers...\n";
-
-        // Generate textures for all configured mixer entries (async submissions tracked by TextureMixer)
-        textureMixer->generateInitialTextures(mixerParams);
+        std::cerr << "[MaterialMix] hierarchical mixing: " << kSceneMixerCount
+                  << " terrain-mix brush slots, no combined texture generation\n";
         textureMixerWidget = std::make_shared<TextureMixerWidget>(textureMixer, mixerParams, "Texture Mixer");
         // Shared material editor: define the mix layer's material here.
         textureMixerWidget->setMaterials(&materials);
@@ -1040,13 +1064,16 @@ public:
         // scenes. They are real Texture materials whose brush-map entry points
         // them at a valid base layer.
         const size_t kPatternMaterialCount = secondary_sdf::kCount - 1;
-        size_t materialCount = static_cast<size_t>(loadedTextureLayers) + 1 +
+        // Mix-material slots are real materials now (each resolves through the
+        // brush map to a terrain-mix definition), so they stay in the range.
+        const size_t mixMaterialCount = kSceneMixerCount;
+        size_t materialCount = static_cast<size_t>(sourceCount) + mixMaterialCount + 1 +
                                kExtraMaterialCount + kPatternMaterialCount;
-        // Pattern slots follow the loaded source/mixer layers, the editable
-        // paint layer and the app-only extra materials. Deriving the base from
-        // the loaded count keeps the range intact when a texture import adds
-        // layers (a literal base would slide into the mixer range).
-        patternMaterialBase_ = static_cast<size_t>(loadedTextureLayers) + 1 +
+        // Pattern slots follow the source/mix materials, the editable paint
+        // layer and the app-only extra materials. Deriving the base from the
+        // source count keeps the range intact when a texture import adds
+        // layers (a literal base would slide into the mix range).
+        patternMaterialBase_ = static_cast<size_t>(sourceCount) + mixMaterialCount + 1 +
                                kExtraMaterialCount;
         // Same per-layer overrides the Blender exporter publishes.
         materials = sceneMaterialProperties(materialCount, patternMaterialBase_);
@@ -1104,27 +1131,27 @@ public:
             }
         }
 
-        for (size_t i = static_cast<size_t>(loadedTextureLayers) + 1;
-             i < static_cast<size_t>(loadedTextureLayers) + 1 + kVideoMaterialCount; ++i) {
+        for (size_t i = static_cast<size_t>(firstPaintLayer) + 1;
+             i < static_cast<size_t>(firstPaintLayer) + 1 + kVideoMaterialCount; ++i) {
             MaterialProperties& m = materials[i];
             m.kind = MaterialKind::Video;
-            m.textureIndex = static_cast<int>(i - (static_cast<size_t>(loadedTextureLayers) + 1));
+            m.textureIndex = static_cast<int>(i - (static_cast<size_t>(firstPaintLayer) + 1));
             m.blendMode = MaterialBlendMode::Normal;
         }
         // First video material: the demo cube, spherical SDF coordinates around
         // its bounding volume and Screen blending (Solid -> Water -> Video).
         if (videoTextureService) {
-            MaterialProperties& videoMat = materials[static_cast<size_t>(loadedTextureLayers) + 1];
+            MaterialProperties& videoMat = materials[static_cast<size_t>(firstPaintLayer) + 1];
             videoMat.kind = MaterialKind::Video;
             videoMat.textureIndex = 0;
             videoMat.mappingOrigin = glm::vec4(0.0f, 512.0f, 512.0f * 8.0f, 320.0f);
             videoMat.blendMode = MaterialBlendMode::Screen;
-            videoCubeMaterialIndex = static_cast<int>(loadedTextureLayers) + 1;
+            videoCubeMaterialIndex = static_cast<int>(firstPaintLayer) + 1;
         }
         // Extra demo material: a Texture-kind material using Angular spherical
         // coordinates around the solid demo cube's bounding volume.
         {
-            const size_t sdfIndex = static_cast<size_t>(loadedTextureLayers) + 1 + kVideoMaterialCount;
+            const size_t sdfIndex = static_cast<size_t>(firstPaintLayer) + 1 + kVideoMaterialCount;
             MaterialProperties& m = materials[sdfIndex];
             m.kind = MaterialKind::Texture;
             m.textureIndex = 6;  // existing decorative texture layer
@@ -1222,13 +1249,83 @@ public:
         // their displacement source is the secondary SDF, not that layer.
         for (size_t i = patternMaterialBase_; i < materialCount; ++i)
             brushMap[i] = BrushImage{ImageType::Image, 7u};
-        const size_t imageCount = textureTriples_.size();  // base image layers
-        for (size_t k = 0; k < mixerParams.size(); ++k) {
-            const uint32_t layer = static_cast<uint32_t>(imageCount + k);
-            brushMap[layer] = BrushImage{ImageType::TextureMixer, layer};
+        // Mix-material brush entries resolve to a valid base layer for the
+        // legacy brushLayer() fallback; the hierarchical path is selected by
+        // the MaterialMixRef table (binding 17), not by the brush map type.
+        materialMixLibrary = buildSceneMaterialMixLibrary(
+            static_cast<uint32_t>(materialCount), firstMixerLayer, kSceneMixerCount);
+        // The brush map is deliberately sized beyond the material count, so
+        // the mix-reference table must cover every addressable brush too.
+        materialMixLibrary.resizeBrushes(brushMapCount);
+        const std::vector<std::string> mixProblems =
+            materialMixLibrary.validate(kSceneNoiseSliceCount);
+        for (const std::string& problem : mixProblems)
+            std::cerr << "[MaterialMix] validation: " << problem << std::endl;
+        for (uint32_t k = 0; k < kSceneMixerCount; ++k) {
+            const uint32_t brush = firstMixerLayer + k;
+            const MaterialMixReference ref = materialMixLibrary.resolve(brush);
+            brushMap[brush] = BrushImage{ImageType::Image, ref.primary};
         }
+        // Headless A/B: VULKAN_MATERIAL_MIX=0 collapses both levels to the
+        // assigned material (still a valid mix definition, one contribution),
+        // so the cost of the hierarchy can be measured against the legacy path.
+        if (const char* mixEnv = std::getenv("VULKAN_MATERIAL_MIX")) {
+            if (mixEnv[0] == '0') {
+                for (size_t i = 0; i < materialMixLibrary.groupCount(); ++i) {
+                    MaterialGroup& g = materialMixLibrary.group(static_cast<uint32_t>(i));
+                    g.variationInfluence = 0.0f;
+                    g.mixer.blendIntensity = 0.0f;
+                }
+                for (size_t i = 0; i < materialMixLibrary.terrainMixerCount(); ++i) {
+                    TerrainGroupMixer& m =
+                        materialMixLibrary.terrainMixer(static_cast<uint32_t>(i));
+                    m.mixer.blendIntensity = 0.0f;
+                }
+                materialMixLibrary.touch();
+                std::cout << "[MaterialMix] A/B: hierarchy collapsed to assigned materials\n";
+            }
+        }
+        materialMixManager.initialize(this, materialMixLibrary);
+
+        // Material-driven vegetation: the CPU evaluator mirrors the shader
+        // blend, and the rule table maps groups to vegetation types/densities.
+        vegetationNoise_ = NoiseFieldCpu(NoiseFieldCpu::kDefaultResolution,
+                                           NoiseFieldCpu::kDefaultSliceCount, 1u);
+        vegetationMixEvaluator_ = std::make_unique<MaterialMixEvaluator>(
+            materialMixLibrary, vegetationNoise_);
+        std::vector<MaterialVegetationRules> vegetationRules =
+            buildSceneVegetationRules(materialMixLibrary);
+        // Headless forest-archetype selection (the same rules are editable at
+        // runtime): VULKAN_FOREST_DENSITY=sparse|medium|dense|verydense.
+        if (const char* forestEnv = std::getenv("VULKAN_FOREST_DENSITY")) {
+            ForestConfiguration preset = mediumForestConfiguration();
+            if (std::strcmp(forestEnv, "sparse") == 0)
+                preset = sparseForestConfiguration();
+            else if (std::strcmp(forestEnv, "dense") == 0)
+                preset = denseForestConfiguration();
+            else if (std::strcmp(forestEnv, "verydense") == 0)
+                preset = veryDenseForestConfiguration();
+            size_t applied = 0;
+            for (MaterialVegetationRules& rules : vegetationRules) {
+                if (rules.forest.species.empty()) continue;
+                rules.forest = preset;
+                ++applied;
+            }
+            std::cout << "[Vegetation] forest archetype '" << forestEnv
+                      << "' applied to " << applied << " material groups\n";
+        }
+        vegetationDistribution_.setRules(std::move(vegetationRules));
+        uint32_t forestSeed = 1337u;
+        if (const char* seedEnv = std::getenv("VULKAN_FOREST_SEED"))
+            forestSeed = static_cast<uint32_t>(std::strtoul(seedEnv, nullptr, 10));
+        vegetationContext_ = std::make_unique<MaterialVegetationContext>(
+            *vegetationMixEvaluator_, vegetationDistribution_, forestSeed);
+        std::cout << "[Vegetation] material-driven rules: "
+                  << vegetationDistribution_.rules().size() << " groups, "
+                  << sceneForestConfigurations().size() << " forest archetypes\n";
+
         for (size_t k = 0; k < kVideoMaterialCount; ++k) {
-            const size_t brush = static_cast<size_t>(loadedTextureLayers) + 1 + k;
+            const size_t brush = static_cast<size_t>(firstPaintLayer) + 1 + k;
             brushMap[brush] = BrushImage{ImageType::Video, static_cast<uint32_t>(k)};
         }
         if (sdfGivenMaterialIndex >= 0)
@@ -1837,6 +1934,10 @@ public:
         // forces the matching Settings toggle off/on before the first frame.
         if (std::getenv("VULKAN_NO_SOLID") != nullptr) settings.renderSolid = false;
         if (std::getenv("VULKAN_NO_VEG") != nullptr) settings.vegetationEnabled = false;
+        // Headless grass enable (the interactive default is the Settings
+        // widget's choice; tests need an explicit switch).
+        if (std::getenv("VULKAN_GRASS") != nullptr)
+            settings.grassMode = Settings::GrassMode::Bladed;
         // Draw-only card gate: keeps the tree SDF/branch and impostor path
         // intact so an A/B can attribute the instanced leaf-card cost alone.
         if (std::getenv("VULKAN_NO_FOLIAGE") != nullptr) settings.foliage.enabled = false;
@@ -2124,7 +2225,8 @@ public:
     // so ImGui descriptor creation during renderer init is safe.
     void finishRendererInit() {
         if (!sceneRenderer) return;
-        sceneRenderer->finishInit(this, &textureArrayManager, &materialManager, waterParams);
+        sceneRenderer->finishInit(this, &textureArrayManager, &materialManager, waterParams,
+                                  &materialMixManager);
 
         // H3 (perf report 29): seed the debug collection gates from the settings
         // before any chunk is built, so the default (both overlays off) never
@@ -2648,7 +2750,8 @@ public:
                                        size_t& sampledPatches,
                                        size_t& dirtyBuckets,
                                        size_t& replacedBuckets,
-                                       bool& reusedPrevious);
+                                       bool& reusedPrevious,
+                                       const MaterialVegetationContext* vegetation);
     // Main-thread half: clear the old set and enqueue the worker's buckets.
     // Replaces the previous vegetation set after a table rebuild.
     void generateVegetationFromRaymarchTable();
@@ -5773,7 +5876,7 @@ void MyApp::startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job) {
     raymarchSamplesFuture_ = std::async(
         std::launch::async,
         [table = std::move(table), previous = std::move(previous), dirty, scoped,
-         generation]() {
+         generation, vegContext = vegetationContext_.get()]() {
             RaymarchSamplesResult result;
             result.generation = generation;
             const auto sampleStart = std::chrono::steady_clock::now();
@@ -5781,7 +5884,7 @@ void MyApp::startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job) {
                                    result.buckets, result.totalSamples,
                                    result.grassPatches, result.sampledPatches,
                                    result.dirtyBuckets, result.replacedBuckets,
-                                   result.reusedPrevious);
+                                   result.reusedPrevious, vegContext);
             result.sampleMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - sampleStart).count();
             result.bucketCount = result.buckets ? result.buckets->size() : 0;
@@ -6316,7 +6419,8 @@ bool MyApp::buildVegetationSamples(
         const RaymarchDirtyRegion& dirty, bool scoped,
         std::shared_ptr<const std::vector<VegetationBucket>>& bucketsOut,
         size_t& totalSamples, size_t& grassPatches, size_t& sampledPatches,
-        size_t& dirtyBuckets, size_t& replacedBuckets, bool& reusedPrevious) {
+        size_t& dirtyBuckets, size_t& replacedBuckets, bool& reusedPrevious,
+        const MaterialVegetationContext* vegetation) {
     (void)dirty;
     totalSamples = 0;
     grassPatches = 0;
@@ -6432,13 +6536,24 @@ bool MyApp::buildVegetationSamples(
         // bare instead of being covered uniformly.
         if (!grass::isGrassMaterial(grassMask, material)) return;
         if (n.y < 0.35f) return; // cliffs stay bare
+
+        // Material-driven density: the same two-level blend the terrain
+        // shader renders decides how much grass this patch can carry. A
+        // grass->rock transition therefore thins out instead of ending at a
+        // hard material boundary. Evaluated once per node, not per blade.
+        float vegetationFactor = 1.0f;
+        if (vegetation != nullptr && material >= 0) {
+            vegetationFactor = vegetation->sampleAt(
+                static_cast<uint32_t>(material), p, n).density.x;
+        }
+        if (vegetationFactor <= 0.001f) return;
         ++patches;
 
         // One sample per ~kDensity of the patch footprint, capped so a
         // coarse flat leaf cannot monopolise the instance budget.
         const float area = size * size * glm::clamp(n.y, 0.0f, 1.0f);
-        uint32_t count = static_cast<uint32_t>(
-            std::lround(static_cast<double>(area) * kDensity));
+        uint32_t count = static_cast<uint32_t>(std::lround(
+            static_cast<double>(area) * kDensity * vegetationFactor));
         count = std::clamp(count, 1u, kMaxPerPatch);
         ++sampled;
 
@@ -6669,7 +6784,7 @@ bool MyApp::buildVegetationSamples(
         size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
         bool freused = false;
         buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused);
+                               freused, vegetation);
         bucketsOut = std::move(full);
         totalSamples = ft;
         grassPatches = fg;
@@ -6722,7 +6837,7 @@ bool MyApp::buildVegetationSamples(
         size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
         bool freused = false;
         buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused);
+                               freused, vegetation);
         bucketsOut = std::move(full);
         totalSamples = ft;
         grassPatches = fg;
@@ -6773,7 +6888,7 @@ bool MyApp::buildVegetationSamples(
         size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
         bool freused = false;
         buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused);
+                               freused, vegetation);
         auto indexByChunk = [](const std::shared_ptr<const std::vector<VegetationBucket>>& set) {
             std::unordered_map<ChunkCoord, const VegetationBucket*, ChunkCoordHash> map;
             if (set) {
@@ -6913,15 +7028,16 @@ void MyApp::recreateTextureArrays(uint32_t size) {
     // bindings per generation (perf report 23 C2), so the re-created arrays
     // need no explicit rebind here.
     if (textureMixer) {
-        textureMixer->generateInitialTextures(mixerParams);
+        // Mixer slots are GPU-evaluated definitions now; the recreated arrays
+        // only need the source triples. Refresh the (layer-count independent)
+        // mixing tables in case the library was rebuilt.
+        materialMixManager.uploadIfDirty(this, materialMixLibrary);
     }
 
     // Re-flag the editable placeholder layer (allocate() reset the flags).
-    // loadTriples() only returns the triple count, so the generated mixer
-    // layers are counted explicitly (mixerParams holds one entry per generated
-    // layer) — otherwise loadedTextureLayers would shrink to the triple count
-    // after every rebuild.
-    const uint32_t editableLayer = static_cast<uint32_t>(textureTriples_.size() + mixerParams.size());
+    // loadTriples() only returns the triple count; the mix-material slots and
+    // the paint margin follow it, so account for them explicitly.
+    const uint32_t editableLayer = static_cast<uint32_t>(textureTriples_.size() + kSceneMixerCount);
     loadedTextureLayers = std::min(editableLayer, layers);
     if (editableLayer < layers) {
         textureArrayManager.setLayerInitialized(editableLayer, true);
@@ -8046,7 +8162,10 @@ void MyApp::installGlobalLayersForTab(scene::SceneTab& tab) {
     // layers first: they use ids 3..11 and would block the shared global layers.
     if (local && keepSceneForest) removeSceneForestLayers(*local);
     installGlobalLayers(tab.world().scene());
-    if (globalTrees_) globalTrees_->start(settings);
+    if (globalTrees_) {
+        globalTrees_->setVegetationContext(vegetationContext_.get());
+        globalTrees_->start(settings);
+    }
 }
 
 void MyApp::ensureSceneForestLayers(Scene& scene) {
@@ -9620,6 +9739,9 @@ void MyApp::postSubmit() {
         textureMixer->flushPendingRequests(this);
         textureMixer->pollPendingGenerations(this);
     }
+    // Mixer edits (widgets/scene setup) bump the library revision; the upload
+    // is a no-op unless a parameter actually changed.
+    materialMixManager.uploadIfDirty(this, materialMixLibrary);
 
     // Video textures: advance playback clocks, publish decoded frames into the
     // array layers and log diagnostics on request. This never blocks: when the

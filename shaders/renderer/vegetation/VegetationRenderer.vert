@@ -22,7 +22,7 @@ layout(location = ATTR_BRUSH_INDEX) in int inCornerNormalData; // encoded: hi=bl
 layout(location = ATTR_INSTANCE) in vec4 instanceData; // xyz = world position, w = variantIndex + rotFrac
 #ifndef VEG_CAPTURE
 // Per-instance surface normal (binding 1, offset 16): tuft tilts onto this.
-layout(location = ATTR_VEG_NORMAL) in vec3 inInstanceNormal;
+layout(location = ATTR_VEG_NORMAL) in vec4 inInstanceNormal;
 #endif
 #ifndef VEG_CAPTURE
 // Baked height scale (binding 2): same values the old billboards used.
@@ -34,6 +34,7 @@ layout(location = VARY_BRUSHPATCH) flat out int outBrushIndex;
 layout(location = VARY_POSWORLD) out vec3 outWorldPos;
 layout(location = VARY_PLANE_NORMAL) flat out vec3 outPlaneNormal;
 layout(location = VARY_POSLIGHT) flat out vec3 outTangentWS;
+layout(location = VARY_VEG_MATERIAL) flat out int outTerrainMaterial;
 #ifndef VEG_CAPTURE
 layout(location = VARY_TANGENTWS) flat out vec3 outLightDirN;
 #endif
@@ -252,7 +253,7 @@ void main() {
 
     // Tilt the tuft frame onto the surface normal so grass grows along terrain.
 #ifndef VEG_CAPTURE
-    vec3 surfN = inInstanceNormal;
+    vec3 surfN = inInstanceNormal.xyz;
     float surfNLen2 = dot(surfN, surfN);
     surfN = (surfNLen2 > 1e-8) ? surfN * inversesqrt(surfNLen2) : vec3(0.0, 1.0, 0.0);
     localPos = tiltToNormal(localPos, surfN);
@@ -265,6 +266,11 @@ void main() {
 
     outWorldPos = finalPos;
     outBrushIndex = variantIdx;
+#ifndef VEG_CAPTURE
+    outTerrainMaterial = int(inInstanceNormal.w + 0.5);
+#else
+    outTerrainMaterial = 0;
+#endif
     outPlaneNormal = bladeNormal;
     outTangentWS = baseDir;
 #ifndef VEG_CAPTURE

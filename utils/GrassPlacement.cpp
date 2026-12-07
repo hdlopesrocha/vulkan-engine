@@ -196,10 +196,11 @@ void placeInstances(const std::vector<glm::vec3>& positions,
 
         // Dominant-vertex brush test: keep the sample only if the closest
         // vertex (largest barycentric weight) is a blade-bearing material.
+        int dominantBrush = 0;
         if (hasBrushes && i0 < brushes.size() && i1 < brushes.size() && i2 < brushes.size()) {
-            const int dominantBrush = (u >= v && u >= w) ? brushes[i0]
-                                    : (v >= w)           ? brushes[i1]
-                                                         : brushes[i2];
+            dominantBrush = (u >= v && u >= w) ? brushes[i0]
+                          : (v >= w)           ? brushes[i1]
+                                               : brushes[i2];
             if (!isGrassMaterial(grassMask, dominantBrush)) continue;
         }
 
@@ -225,6 +226,7 @@ void placeInstances(const std::vector<glm::vec3>& positions,
         inst.normal = nrm;
         inst.variant = static_cast<int>(bi);
         inst.rotation = rf;
+        inst.material = dominantBrush;
         out.push_back(inst);
     }
 }
