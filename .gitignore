@@ -33,6 +33,7 @@
 
 # Logs and runtime files (captures and machine-readable summaries are
 # per-run artifacts; see README "Agent workflow: logs and captures")
+/logs/*/
 /logs/**/*.png
 /logs/**/*.csv
 *.log
