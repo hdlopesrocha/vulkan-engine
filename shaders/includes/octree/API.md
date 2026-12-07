@@ -131,7 +131,7 @@ Internal march helpers: `rmResolveMaterialAt`, `rmQefCached`, `rmCellQef`, `rmRe
 | `RmShape` | `int type`, `float radius`, `height`, `topRadius`, `size`, `bool openShell` | Pattern shape description. |
 | `RmPatternFrame` | `vec3 axis`, `bitangent`, `normal`, `cell`, `local`; `float repeat`, `age`, `intensity` | Per-cell pattern frame. |
 | `RmSurfaceBlend` | `ivec3 indices`, `ivec3 types`; `vec3 weights`, `vec2 uv`, `vec3 hsv`, `vec3 normal` | Reconstructed three-brush hit blend. |
-| `RmHitShading` | `vec3 basePos`, `vec3 baseNormal`, `vec3 normal`, `RmSurfaceBlend blend`, `uint blendCell`, `float ao`, `dispBound`, `shadowBias`, `float snowCoverage` | Resolved hit shading payload. |
+| `RmHitShading` | `vec3 basePos`, `vec3 baseNormal`, `vec3 normal`, `RmSurfaceBlend blend`, `uint blendCell`, `float ao`, `dispBound`, `shadowBias`, `float snowCoverage` | Resolved hit shading payload. `snowCoverage = -1` defers the slope/coverage evaluation to `shadeSolidSurface()`, which uses the smooth screen-space geometric normal; the per-cell hit normal would jump at octree seams. |
 | `RmRootInterval` | `uint root`, `float t0`, `float t1` | Root sort entry. |
 | `RmWaterSurface` | `vec3 normal`, `float height` | SDF water interface sample. |
 

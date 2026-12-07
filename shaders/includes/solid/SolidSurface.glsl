@@ -57,6 +57,11 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         ? normalize(geomNormalOverride)
         : normalize(cross(dFdx(fragPosWorld), dFdy(fragPosWorld)));
     if (length(geomN) < 1e-5) geomN = N;
+    // The screen-space derivative cross product has no guaranteed winding
+    // relative to the shading normal. For a raymarched hit it can point into
+    // the surface, which flips the snow slope gate off and makes the base
+    // terrain show through; make it face the same way as the shading normal.
+    if (dot(geomN, N) < 0.0) geomN = -geomN;
     vec3 worldNormal = N;
 
     // Precompute triplanar blend weights from geometric normal (abs^2 normalized)
@@ -191,7 +196,12 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         // UV seam, and the user's snowColor remains the tint/brightness.
         vec3 snowWeights = computeMappingTriplanarWeights(
             geomN, ubo.triplanarThreshold, ubo.triplanarExponent);
-        vec2 snowScale = max(fragUV, vec2(1.0e-4));
+        // Snow is a global layer, not a painted material: its UV scale must
+        // not follow fragUV (the per-node terrain mapping scale). That scale
+        // changes at octree-cell seams, which tiles the snow texture
+        // brightness per cell and leaves a faint grid even when coverage is
+        // continuous. A fixed world-space scale gives one seamless snowfield.
+        vec2 snowScale = vec2(0.01);
         vec2 snowUVX = textureMappingUV(TEXTURE_AXIS_X, fragPosWorld,
                                               geomN, snowScale);
         vec2 snowUVY = textureMappingUV(TEXTURE_AXIS_Y, fragPosWorld,

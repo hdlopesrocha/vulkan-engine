@@ -77,10 +77,15 @@ F_snow(p) = F_terrain(p) - snowHeight(p, n_base)
 ```
 
 so the isosurface, depth and SDF occlusion all sit on the snow surface.
-`SolidSurface.glsl` samples the Snow_001 COLOR/NORMAL/ROUGH/OCC maps with
-world-space triplanar mapping (layer `SNOW_MATERIAL_INDEX = 9`), keeps
+`SolidSurface.glsl` samples the Snow_001 COLOR/NORMAL/ROUGH/OCC maps with a
+fixed world-space triplanar scale (layer `SNOW_MATERIAL_INDEX = 9`), keeps
 `sky.snowColor` as the tint, and uses a smoothstep coverage so thin snow still
-reads as snow. The snow-height gradient bends the shading normal.
+reads as snow. The fixed scale is deliberately independent of the per-node
+terrain mapping scale (`fragUV`), whose seams would tile the snow texture per
+octree cell. Coverage is evaluated from the smooth screen-space geometric
+normal (flipped to face the shading normal) for both the raster and raymarch
+paths, so the slope gate cannot produce cell-shaped bare patches. The
+snow-height gradient bends the shading normal.
 
 The SDF shadow march skips the snow shell and traces the base terrain; the
 first shadow cell is skipped after a near-origin negative sample, which removes

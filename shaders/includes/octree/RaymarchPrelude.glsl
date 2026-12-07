@@ -190,9 +190,10 @@ float fragDisplacementBound = 0.0;
 // The CSG field is not a unit-distance field, so its hit-epsilon shell is
 // wider than the node-scaled bias in world units; this clears it.
 float fragShadowBias = 0.0;
-// Dynamic snow albedo coverage computed from the base normal at the hit.
-// The raster path has no SDF snow; it leaves this at -1 and SolidSurface
-// computes the coverage from the geometry normal instead.
+// Dynamic snow albedo coverage. -1 defers evaluation to shadeSolidSurface(),
+// which uses the smooth screen-space geometric normal for both the raster and
+// raymarch paths. Precomputing it here from the per-cell hit normal made the
+// slope gate switch whole octree cells at seams (a visible snow grid).
 float fragSnowCoverage = -1.0;
 #define FRAG_SNOW_COVERAGE_DECLARED 1
 
@@ -2004,13 +2005,13 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     }
     if (dot(h.normal, rd) > 0.0) h.normal = -h.normal; // front surface only
     h.blendCell = blendCell;
-    // Snow coverage uses the final (snow-gradient-perturbed) normal rather
-    // than the raw per-node trilinear normal. The latter jumps at octree cell
-    // seams, so the slope gate switched whole cells between snow and rock and
-    // produced the blocky bare patches visible on snowfields. The snow
-    // normal is continuous across the cell because its gradient term is, and
-    // the height field still uses the base normal for the geometric offset.
-    h.snowCoverage = snowActive() ? snowPresence(hitPos, h.normal) : 0.0;
+    // Snow coverage is resolved in the shared shading body from the same
+    // screen-space geometric normal the raster path uses. The per-cell hit
+    // normal jumps at octree seams, so evaluating the slope gate here with
+    // it switched whole cells between snow and bare terrain and produced a
+    // visible cell-sized grid on snowfields. A negative coverage defers the
+    // evaluation to shadeSolidSurface().
+    h.snowCoverage = snowActive() ? -1.0 : 0.0;
 
     // Displacement-aware SDF AO: probe radius covers the material's offset
     // amplitude and half a feature wavelength, clamped to the hit cell so the

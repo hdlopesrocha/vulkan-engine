@@ -117,13 +117,18 @@ F(p) = F_terrain(p) - snowHeight(p, baseNormal)
 
 so depth, silhouette, shadows and SDF occlusion all sit on the snow surface.
 The visible surface samples the authored `textures/Snow_001` material
-(`SNOW_MATERIAL_INDEX = 9`, scene texture-array layer 9) with world-space
-triplanar mapping: COLOR supplies albedo detail, NORMAL breaks up the shading
-normal, ROUGH/OCC drive the snow roughness and ambient lift, and
-`sky.snowColor` remains the user tint. A smoothstep on the coverage makes a
-thin snow layer read as snow instead of a 25%-white wash over the underlying
-rock. The raster fallback gets the same albedo/normal treatment without the
-geometric offset.
+(`SNOW_MATERIAL_INDEX = 9`, scene texture-array layer 9) with a **fixed
+world-space triplanar scale**: COLOR supplies albedo detail, NORMAL breaks up
+the shading normal, ROUGH/OCC drive the snow roughness and ambient lift, and
+`sky.snowColor` remains the user tint. The fixed scale is deliberately
+independent of the per-node terrain mapping scale (`fragUV`), whose octree-cell
+seams would otherwise tile the snow texture brightness per cell. A smoothstep
+on the coverage makes a thin snow layer read as snow instead of a 25%-white
+wash over the underlying rock. Coverage is evaluated from the smooth
+screen-space geometric normal, flipped to face the shading normal, for both
+the raster and raymarch paths; the per-cell hit normal jumped at octree seams
+and switched whole cells between snow and bare ground. The raster fallback
+gets the same albedo/normal treatment without the geometric offset.
 
 The shadow march evaluates the **base terrain field without the snow shell**;
 snow is a thin positive offset, and tracing it from the snow surface produced
