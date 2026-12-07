@@ -5,7 +5,7 @@ Madeira, the Desertas and Porto Santo. The engine opens these three GeoTIFFs
 one by one through GDAL, mosaics them into a VRT and warps the result to
 UTM zone 28N at 200 m at runtime; no prebuilt wide raster is required.
 
-**Scene:** [`docs/madeira.md`](../../docs/madeira.md)
+**Scene:** [`docs/madeira.md`](../../../docs/madeira.md)
 
 ## Source
 
@@ -50,6 +50,6 @@ ce78a823717337b5e6b3bcc0c6cdd485327fb7ab885eb6ba52e02f4249075d9a  N32W018.tif
 ```
 
 The script downloads only missing tiles, verifies the checksums and prints the
-GDAL georeference. The Makefile stages the whole `heightmaps/` tree to
-`bin/heightmaps/`, so the loader finds `bin/heightmaps/madeira/*.tif` when the
+GDAL georeference. The Makefile stages the whole `osm/heightmaps/` tree to
+`bin/osm/heightmaps/`, so the loader finds `bin/osm/heightmaps/madeira/*.tif` when the
 app runs from `bin/`.

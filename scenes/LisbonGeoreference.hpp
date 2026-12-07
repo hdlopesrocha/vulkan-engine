@@ -6,14 +6,13 @@
 //
 // The runtime DEM is the mosaic of the 16 EU-DEM zips (ETRS89-LAEA, 25 m),
 // opened one by one through GDAL and warped to UTM zone 29N (EPSG:32629) at
-// 125 m. heightmaps/lisbon/lisbon_wide.tif is the offline fallback/cache. The
+// 125 m. The zips are the only source: there is no prebuilt wide GeoTIFF. The
 // scene keeps the engine convention +X east, +Z south and Y up; its origin is
 // the UTM point below. Landmarks are placed from their real UTM coordinates,
-// so moving the map crop only requires updating these constants together with
-// scripts/build_lisbon_dem.sh.
+// so moving the map crop only requires updating these constants.
 namespace lisbon {
 
-// Map crop (must match scripts/build_lisbon_dem.sh).
+// Map crop (must stay in sync with the staged EU-DEM zip set).
 inline constexpr double kCenterEasting = 493600.0;
 inline constexpr double kCenterNorthing = 4283000.0;
 inline constexpr int kImageWidth = 320;
@@ -25,8 +24,6 @@ inline constexpr float kMinElevation = -200.0f;
 inline constexpr float kMaxElevation = 600.0f;
 inline constexpr float kMinY = -300.0f;
 inline constexpr float kMaxY = 900.0f;
-inline constexpr const char *kHeightmapPath =
-    "heightmaps/lisbon/lisbon_wide.tif";
 
 // Convert a UTM 29N point to scene metres. `y` is the elevation above the
 // scene's sea level.
