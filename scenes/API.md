@@ -365,7 +365,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 
 ## Free functions
 
-- `std::vector<SceneTextureTriple> sceneTextureTriples()` — the 63 hard-coded texture triples in layer order (new packs append; existing layer indices stay stable).
+- `std::vector<SceneTextureTriple> sceneTextureTriples()` — the 113 hard-coded texture triples in layer order (new packs append; existing layer indices stay stable).
 - `std::vector<SceneMixerDesc> sceneMixerDescs()` — the thirty-three generated blend layers; targets continue after the source triples.
 - `size_t scenePatternMaterialBase()` — first secondary-SDF pattern material for the full app material list (source triples + mixers + paint margin + `kSceneExtraMaterialCount`); content that paints catalogue patterns must use it instead of a literal.
 - `std::array<uint64_t, 2> sceneGrassBrushMask()` — bit `i` set means material `i` seeds grass-blade placement; two words cover material indices 0-127.

@@ -32,8 +32,11 @@ textures/
 
 ## Conventions
 
-- Every material map in the packs is a 1024×1024 JPEG. `grid/COLOR.png` is
-  512×512 RGBA; `sky/milkyway.jpg` is 6000×3000 equirectangular.
+- Material maps are stored as JPEG; the standard pack resolution is
+  1024×1024. `grid/COLOR.png` is 512×512 RGBA; `sky/milkyway.jpg` is 6000×3000
+  equirectangular. A few imported packs keep their source resolution
+  (`Plaster_002` 256², `Plaster_001` 1025², `Azulejos_001` 2048²) and are
+  resized at upload.
 - The engine allocates square texture arrays at
   `Settings::textureArraySize` (default 1024, clamped to 256–4096). A map whose
   resolution differs is resized with an area-average filter and a mip chain is
@@ -44,25 +47,27 @@ textures/
   treated as data.
 - Height, roughness and AO are single-channel signals read from the red
   component of their map. The maps are decoded with `stb_image` into RGBA8.
-- Six imported packs (`Tiles_002`, `Portuguese_Floor_001`, `Pavement_005`,
-  `Pavement_006`, `Wood_floor_004`, `Wood_floor_002`) ship a specular map
-  instead of roughness; their `ROUGH.jpg` is the inverted grayscale of the
-  source `SPEC` map. Each pack README records the substitution.
+- Eleven imported packs (`Tiles_002`, `Portuguese_Floor_001`, `Pavement_005`,
+  `Pavement_006`, `Wood_floor_004`, `Wood_floor_002`, `Abstract_005`,
+  `Abstract_006`, `Abstract_004`, `Alien_Flesh_002`, `Metal_Alien_001`) ship
+  a specular map instead of roughness; their `ROUGH.jpg` is the inverted
+  grayscale of the source `SPEC` map. Each pack README records the
+  substitution.
 
 ## Layer model and material selection
 
-- `scenes/SceneMaterialTable.cpp` lists the 78 source packs in
+- `scenes/SceneMaterialTable.cpp` lists the 113 source packs in
   `sceneTextureTriples()`; the vector position is both the texture-array layer
-  (0–77) and the default material index. New packs are appended, never
+  (0–112) and the default material index. New packs are appended, never
   inserted, so the terrain biome indices and the stable `kSceneLayerBark*`
   constants in `scenes/SceneMaterialTable.hpp` do not move. Importing a pack
   also means bumping `LAND_SOURCE_COUNT` in
   `shaders/includes/octree/LandBrush.glsl` and `kSourceCount` in
   `utils/LandBrush.cpp`: both must mirror the triple count because they offset
   every land biome seam mixer layer.
-- The arrays are allocated with 113 layers: 78 source packs, 33 generated
-  TextureMixer blend layers (78–110), one editable paint layer (111) and one
-  spare (112). `sceneMixerDescs()` names the source pairs blended into the
+- The arrays are allocated with 148 layers: 113 source packs, 33 generated
+  TextureMixer blend layers (113–145), one editable paint layer (146) and one
+  spare (147). `sceneMixerDescs()` names the source pairs blended into the
   generated layers. The app material list adds the video/demo slots and the
   secondary-SDF pattern materials after the loaded source/mixer layers; both
   ranges derive from `loadedTextureLayers`, so a future import cannot make
@@ -182,17 +187,51 @@ Layers follow the order in `sceneTextureTriples()`.
 | `Stone_Path_001` | 75 | Irregular stone path slabs |
 | `Stone_Path_002` | 76 | Worn stone path slabs |
 | `Stone_Path_003` | 77 | Weathered stone path slabs |
+| `Roof_Tiles_Terracotta_007` | 78 | Dark brown glazed square roof tiles |
+| `Roof_Tiles_Japanese_001` | 79 | Teal ribbed Japanese roof tiles |
+| `Roof_Tiles_Japanese_002` | 80 | Green corrugated Japanese roof tiles |
+| `Wood_Roof_Tiles_001` | 81 | Dark brown rounded wood shingles |
+| `Abstract_Organic_004` | 82 | Bright green organic cell pattern |
+| `Abstract_Organic_005` | 83 | Pale blue organic maze pattern |
+| `Abstract_005` | 84 | Grey organic maze pattern |
+| `Abstract_006` | 85 | Grey diamond grid pattern |
+| `Abstract_004` | 86 | Blue glowing concentric circles |
+| `Alien_Flesh_002` | 87 | Green organic maze surface |
+| `Metal_Alien_001` | 88 | Black-and-white organic metal cells |
+| `Wall_Stone_027` | 89 | Tan irregular stone wall |
+| `Wall_Plaster_001` | 90 | Mottled blue-grey plaster |
+| `Plaster_Rough_001` | 91 | Off-white rough plaster |
+| `Plaster_002` | 92 | Beige fine plaster |
+| `Plaster_001` | 93 | White plaster |
+| `Sci-fi_Floor_002` | 94 | Dark grey sci-fi floor panels |
+| `Sci-fi_Floor_001` | 95 | Grey sci-fi floor panels |
+| `Metal_Plate_Sci-fi_002` | 96 | Bright blue sci-fi metal plates |
+| `Metal_Plate_011` | 97 | Grey patterned metal plate |
+| `Sci-Fi_Wall_014` | 98 | Grey riveted metal wall panels |
+| `Metal_Panels_009` | 99 | Dark grey metal panels |
+| `Tiles_Stone_006` | 100 | Plain beige stone tile |
+| `Wall_Stone_031` | 101 | Grey stacked stone wall |
+| `Portuguese_Tiles_006` | 102 | Blue floral Portuguese tiles |
+| `Stone_Tiles_004` | 103 | Beige travertine floor tiles |
+| `Tiles_028` | 104 | Light grey tiles with coloured insets |
+| `Azulejos_005` | 105 | Blue ornate azulejo pattern |
+| `Tiles_027` | 106 | White tiles with sparse grey squares |
+| `Tiles_Azulejos_004` | 107 | Cream and grey floral tiles |
+| `Tiles_Azulejos_004a` | 108 | Red floral tiles |
+| `Tiles_015` | 109 | Yellow and blue ornate tiles |
+| `Azulejos_003` | 110 | Blue and white azulejo pattern |
+| `Azulejos_001` | 111 | Blue and white ornate azulejo |
+| `Azulejos_002` | 112 | Colourful orange and blue tile pattern |
 | `grid` | — | Debug checker texture, not a material |
 | `sky` | — | Equirectangular Milky Way panorama, not a material |
 
 ## Provenance
 
 The repository records no source, author or licence metadata for the material
-packs, so their provenance is not documented here. That includes the roof-tile,
-stone, pavement and wood packs imported from the December 2026 zip drops and
-the ground-cover packs (`Grass_003/004/005`, `Dirt_006`, `Forest_Floor_004`,
-`Ground_Forest_002/003`, `Mud_001`, `Ground_Wet_002/003`,
-`Ground_Wet_Pebbles_001`, `Rock_Moss_001`, `Stone_Path_001/002/003`) imported
-through `scripts/import_textures.py`. The
-sky panorama is the documented exception and keeps its credit in
-`textures/sky/README.md`.
+packs, so their provenance is not documented here. That includes the packs
+imported from the December 2026 zip drops: the roof, stone, pavement and wood
+batch, the ground-cover packs (`Grass_003/004/005`, `Dirt_006`,
+`Forest_Floor_004`, `Ground_Forest_002/003`, `Mud_001`, `Ground_Wet_002/003`,
+`Ground_Wet_Pebbles_001`, `Rock_Moss_001`, `Stone_Path_001/002/003`) and the
+roof, abstract, plaster, sci-fi and azulejo batch. The sky panorama is the
+documented exception and keeps its credit in `textures/sky/README.md`.

@@ -15,7 +15,8 @@ engine's fixed five-map layout:
 Pack folders are named in the engine's `Title_Snake_Case` style. All maps are
 converted to JPEG (quality 92, normal maps 95) so the repository stays small and
 matches the existing packs. A missing ambient-occlusion map is replaced by a
-neutral white one.
+neutral white one, and a source that ships a specular map instead of roughness
+gets `ROUGH.jpg` from the inverted grayscale specular.
 
 Usage
 -----
@@ -37,16 +38,18 @@ import sys
 import tempfile
 import zipfile
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 # Vendor role names, matched as a suffix of the file stem. The keys are the
 # engine's fixed map names; order matters because the longest match wins.
+# SPEC is only a fallback source for ROUGH.
 ROLE_SUFFIXES = {
     "COLOR": ("_basecolor", "_base color", "_albedo", "_color", "_col"),
     "NORMAL": ("_normal", "_nrm", "_norm"),
     "HEIGHT": ("_height", "_displacement", "_disp"),
     "ROUGH": ("_roughness", "_rough"),
     "OCC": ("_ambientocclusion", "_ambient occlusion", "_ao", "_occ"),
+    "SPEC": ("_spec",),
 }
 
 THUMBNAIL = re.compile(r"^material[_\s-]*\d+", re.IGNORECASE)
@@ -111,6 +114,13 @@ def convert(source: str, target: str, role: str) -> None:
         image.save(target, "JPEG", quality=quality, optimize=True)
 
 
+def convert_spec_to_rough(source: str, target: str) -> None:
+    # Specular-only packs: bright specular detail maps to lower roughness.
+    with Image.open(source) as image:
+        image = ImageOps.invert(image.convert("L")).convert("RGB")
+        image.save(target, "JPEG", quality=92, optimize=True)
+
+
 def import_archive(zip_path: str, textures_dir: str, overwrite: bool,
                    dry_run: bool) -> list[str]:
     imported: list[str] = []
@@ -124,25 +134,40 @@ def import_archive(zip_path: str, textures_dir: str, overwrite: bool,
         if os.path.isdir(target_dir) and not overwrite:
             print(f"[textures] {pack}: already imported, skipping")
             continue
-        missing = [role for role in ("COLOR", "NORMAL", "HEIGHT", "ROUGH")
+        missing = [role for role in ("COLOR", "NORMAL", "HEIGHT")
                    if role not in roles]
+        rough_from_spec = "ROUGH" not in roles and "SPEC" in roles
+        if not rough_from_spec and "ROUGH" not in roles:
+            missing.append("ROUGH")
         if missing:
             print(f"[textures] {pack}: missing {missing}, skipping",
                   file=sys.stderr)
             continue
-        print(f"[textures] {pack}: {', '.join(sorted(roles))}")
+        planned = sorted(roles)
+        if rough_from_spec:
+            planned.remove("SPEC")
+            planned.append("ROUGH(from SPEC)")
+        print(f"[textures] {pack}: {', '.join(planned)}")
         if dry_run:
             imported.append(pack)
             continue
         with tempfile.TemporaryDirectory() as temp:
             with zipfile.ZipFile(zip_path) as archive:
-                for role, member in roles.items():
+                def extract(member: str) -> str:
                     source = os.path.join(temp, os.path.basename(member))
                     with archive.open(member) as handle, open(source, "wb") as out:
                         shutil.copyfileobj(handle, out)
-                    os.makedirs(target_dir, exist_ok=True)
-                    convert(source, os.path.join(target_dir, f"{role}.jpg"), role)
-            os.makedirs(target_dir, exist_ok=True)
+                    return source
+
+                os.makedirs(target_dir, exist_ok=True)
+                for role in ("COLOR", "NORMAL", "HEIGHT", "ROUGH", "OCC"):
+                    if role == "ROUGH" and rough_from_spec:
+                        source = extract(roles["SPEC"])
+                        convert_spec_to_rough(
+                            source, os.path.join(target_dir, "ROUGH.jpg"))
+                    elif role in roles:
+                        source = extract(roles[role])
+                        convert(source, os.path.join(target_dir, f"{role}.jpg"), role)
             if "OCC" not in roles:
                 neutral_ao(os.path.join(target_dir, "OCC.jpg"))
         imported.append(pack)

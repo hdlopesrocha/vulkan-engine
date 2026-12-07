@@ -1021,14 +1021,14 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             float scoreSum = 0.0f;
             float densitySum = 0.0f;
             float landDensitySum = 0.0f;
-            int materialCounts[128] = {};
+            int materialCounts[256] = {};
             for (size_t idx : patch.cellIndices) {
                 const ForestCell& cell = cells[idx];
                 centroid += cell.xz;
                 scoreSum += cell.score;
                 densitySum += cell.density;
                 landDensitySum += cell.landDensity;
-                if (cell.material >= 0 && cell.material < 128)
+                if (cell.material >= 0 && cell.material < 256)
                     ++materialCounts[cell.material];
             }
             const float inv = 1.0f / static_cast<float>(patch.cellIndices.size());
@@ -1124,10 +1124,10 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
     // than one noisy cluster in a single corner.
     std::vector<size_t> selected;
     selected.reserve(maxPatchCount);
-    int perMaterial[128] = {};
+    int perMaterial[256] = {};
     for (size_t i = 0; i < candidates.size() && selected.size() < maxPatchCount; ++i) {
         const int material = candidates[i].material;
-        if (material < 0 || material >= 128 || perMaterial[material] >= 2) continue;
+        if (material < 0 || material >= 256 || perMaterial[material] >= 2) continue;
         if (!separatedFromOtherFamilies(candidates[i].center)) continue;
         ++perMaterial[material];
         selected.push_back(i);

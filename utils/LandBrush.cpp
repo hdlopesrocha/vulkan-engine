@@ -13,7 +13,7 @@ namespace {
 // New material packs are appended after the original 26, so the generated
 // mixer layers start at the current source-pack count (78 after the bark,
 // roof-tile, stone, pavement, wood and ground-cover imports).
-constexpr int kSourceCount = 78;
+constexpr int kSourceCount = 113;
 constexpr int kMixerFirst = kSourceCount;
 
 // The grass/snow and rock/snow transition mixers stay in the material table

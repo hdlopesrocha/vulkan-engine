@@ -49,7 +49,7 @@ inline constexpr int kSceneLayerAsphalt001 = 13;         // textures/Asphalt_001
 inline constexpr int kSceneLayerStoneFloor002 = 14;      // textures/Stone_Floor_002
 inline constexpr int kSceneLayerCrystalMetal001 = 18;    // textures/Crystal_Metal_001
 
-// The 78 hard-coded texture triples, in layer order (index = vector position).
+// The 113 hard-coded texture triples, in layer order (index = vector position).
 std::vector<SceneTextureTriple> sceneTextureTriples();
 
 // The thirty-three generated blend layers; targets continue after the source
