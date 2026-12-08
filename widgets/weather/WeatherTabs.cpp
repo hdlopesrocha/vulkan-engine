@@ -80,6 +80,38 @@ void drawWeatherTab(Context& ctx) {
         }
     }
 
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Season Slide");
+    float seasonSlide = weather.seasonScroll();
+    ImGui::SetNextItemWidth(360.0f);
+    if (ImGui::SliderFloat("##SeasonSlide", &seasonSlide, 0.0f,
+                           static_cast<float>(weather::kSeasonCount), "%.2f",
+                           ImGuiSliderFlags_AlwaysClamp)) {
+        weather.setSeasonScroll(seasonSlide);
+    }
+    ImGuiHelpers::SetTooltipIfHovered(
+        "Drag or use the mouse wheel over this slider to blend continuously\n"
+        "between the four season peaks. The Season buttons above snap back to\n"
+        "an exact peak; Time of Day and Weather stay independent.");
+    ImGui::TextDisabled(
+        "0 Spring  -  1 Summer  -  2 Autumn  -  3 Winter  -  4 Spring");
+    {
+        const float scroll = weather.seasonScroll();
+        int first = static_cast<int>(std::floor(scroll));
+        if (first >= weather::kSeasonCount) first = weather::kSeasonCount - 1;
+        const int second = (first + 1) % weather::kSeasonCount;
+        const float blend = scroll - static_cast<float>(first);
+        if (blend < 0.01f) {
+            ImGui::TextDisabled("Blend: %s peak",
+                                weather::kSeasonNames[first]);
+        } else {
+            ImGui::TextDisabled("Blend: %s -> %s (%.0f%%)",
+                                weather::kSeasonNames[first],
+                                weather::kSeasonNames[second],
+                                blend * 100.0f);
+        }
+    }
+
     ImGui::TextUnformatted("Time of Day");
     for (int i = 0; i < weather::kTimeOfDayCount; ++i) {
         if (i > 0) ImGui::SameLine();

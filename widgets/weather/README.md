@@ -20,7 +20,7 @@ and Snow layouts and wraps the ten shared panels in
 
 | Tab | Source |
 |---|---|
-| Weather | `weather_ui::drawWeatherTab` — enable, season/time/weather buttons, transition, progress, summary. |
+| Weather | `weather_ui::drawWeatherTab` — enable, season/time/weather buttons, the continuous Season Slide scrubber, transition, progress, summary. |
 | Season | `weather_ui::drawSeasonTab` — editable base palette for the active season. |
 | Snow | `weather_ui::drawSnowTab` — dynamic snow temperature/lapse, melt/freeze, slope, SDF height, organic noise, colour/roughness and an altitude preview. |
 | Light | `LightWidget::renderContent()` |

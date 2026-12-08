@@ -62,6 +62,11 @@ A look is the product of three independent selections:
 | **Time of Day** | Dawn, Morning, Noon, Afternoon, Sunset, Night | Sun azimuth/elevation, sun tint and intensity multiplier, additive sky warmth, air-temperature offset. The sky shader fades stars/Milky Way by the live sun elevation, so lowering the sun anywhere reveals them. |
 | **Weather** | Clear, Partly Cloudy, Overcast, Rain, Storm, Fog, Snow | Cloud coverage/density/exposure/tint, sunlight dimming, sky desaturation/darkening, fog scale, wind scale, star visibility, water/caustic dimming, snow amount/temperature. |
 
+The Weather tab also exposes a continuous **Season Slide**: the scroll position
+0..4 blends Spring, Summer, Autumn and Winter palettes, while the season
+buttons snap back to the exact authored peak. `VULKAN_SEASON_SCROLL` exposes
+the same value for headless captures.
+
 The season owns the colour identity; time of day positions and tints the sun;
 weather modulates the rest. The default selection is **Summer / Partly Cloudy /
 Afternoon**, which reproduces the engine's pre-weather defaults, so enabling the

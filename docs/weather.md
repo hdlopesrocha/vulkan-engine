@@ -31,6 +31,12 @@ picks something else. The editable season palettes live in
 
 ## Transitions
 
+The Weather tab's **Season Slide** is a single 0–4 scroll: integer positions
+are the Spring/Summer/Autumn/Winter peaks and intermediate values blend the two
+adjacent season palettes immediately. The season buttons above still snap to an
+exact peak, so authoring and headless captures keep their named looks.
+`VULKAN_SEASON_SCROLL` exposes the same continuous position for captures.
+
 Changing season, weather or time of day captures the current live values,
 computes the new `State`, and blends every field with smoothstep over
 `transitionSeconds` (default 1.5 s, 0 = instant). Once the transition ends the
@@ -174,7 +180,7 @@ seasonal foliage tint, uploaded in the scene UBO:
 
 | Tab | Contents |
 |---|---|
-| Weather | enabled toggle, season / time-of-day / weather buttons, transition time, progress, re-apply, summary. |
+| Weather | enabled toggle, season / time-of-day / weather buttons, continuous Season Slide scrubber, transition time, progress, re-apply, summary. |
 | Season | editable palette for the selected season (sun, day/night sky, Milky Way, moon, clouds, fog, water, wind, foliage, snow). |
 | Snow | dynamic snow: enable/amount, temperature/lapse/reference, melt/freeze, max SDF height, slope thresholds, organic noise, colour/roughness and altitude preview. |
 | Light | sun direction (elevation above the horizon), colour, intensity and presets. |
@@ -203,6 +209,7 @@ The weather selection itself has headless controls:
 
 ```
 VULKAN_SEASON=spring|summer|autumn|winter
+VULKAN_SEASON_SCROLL=0.0..4.0   # 0 Spring, 1 Summer, 2 Autumn, 3 Winter
 VULKAN_WEATHER=clear|partly|overcast|rain|storm|fog|snow
 VULKAN_TIME=dawn|morning|noon|afternoon|sunset|night
 VULKAN_SNOW=0|1

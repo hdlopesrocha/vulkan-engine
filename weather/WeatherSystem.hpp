@@ -73,11 +73,19 @@ public:
     float transitionProgress() const { return transitionT_; }
 
     Season season() const { return season_; }
+    // Continuous 0..kSeasonCount position: 0 Spring, 1 Summer, 2 Autumn,
+    // 3 Winter, wrapping back to Spring. Integer values are the authored
+    // season peaks selected by the season buttons; intermediate values blend
+    // the adjacent season palettes.
+    float seasonScroll() const { return seasonScroll_; }
     Preset preset() const { return preset_; }
     TimeOfDay timeOfDay() const { return timeOfDay_; }
 
-    // Selection changes start a transition when enabled.
+    // Selection changes start a transition when enabled. setSeason snaps the
+    // season scroll to that season's peak; setSeasonScroll blends immediately
+    // so dragging the single scroll control follows the pointer.
     void setSeason(Season value);
+    void setSeasonScroll(float value);
     void setPreset(Preset value);
     void setTimeOfDay(TimeOfDay value);
 
@@ -142,6 +150,7 @@ private:
     float foliageTintStrength_ = 0.0f;
 
     Season season_ = Season::Summer;
+    float seasonScroll_ = 1.0f;  // Summer peak
     Preset preset_ = Preset::PartlyCloudy;
     TimeOfDay timeOfDay_ = TimeOfDay::Afternoon;
 

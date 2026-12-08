@@ -28,6 +28,8 @@ void WeatherSystem::configure(Targets targets) {
     for (int i = 0; i < kSeasonCount; ++i) {
         seasons_[static_cast<size_t>(i)] = builtInSeason(static_cast<Season>(i));
     }
+    seasonScroll_ = static_cast<float>(std::clamp(
+        static_cast<int>(season_), 0, kSeasonCount - 1));
     snow_ = seasons_[static_cast<size_t>(std::clamp(static_cast<int>(season_), 0,
                                                     kSeasonCount - 1))]
                 .snow;
@@ -51,8 +53,20 @@ void WeatherSystem::configure(Targets targets) {
 State WeatherSystem::builtInSeason(Season value) { return builtInSeasonState(value); }
 
 State WeatherSystem::computeTarget() const {
-    const int seasonIndex = std::clamp(static_cast<int>(season_), 0, kSeasonCount - 1);
-    State s = seasons_[static_cast<size_t>(seasonIndex)];
+    // Blend the authored season palettes at the continuous scroll position.
+    // Integer positions are exact peaks; 3.x interpolates Winter into the
+    // next Spring, so the wheel is seamless in both directions.
+    float scroll = seasonScroll_;
+    scroll = std::fmod(scroll, static_cast<float>(kSeasonCount));
+    if (scroll < 0.0f) scroll += static_cast<float>(kSeasonCount);
+    const int first = std::min(static_cast<int>(std::floor(scroll)),
+                               kSeasonCount - 1);
+    const int second = (first + 1) % kSeasonCount;
+    const float blend = scroll - static_cast<float>(first);
+    State s = blend > 1.0e-4f
+                  ? lerpState(seasons_[static_cast<size_t>(first)],
+                              seasons_[static_cast<size_t>(second)], blend)
+                  : seasons_[static_cast<size_t>(first)];
 
     // Time of day positions/tints the sun; the preset then modulates the
     // remaining cloud/fog/water/wind response. Both keep the season colour
@@ -238,9 +252,28 @@ void WeatherSystem::setEnabled(bool value) {
 }
 
 void WeatherSystem::setSeason(Season value) {
-    if (value == Season::Count || season_ == value) return;
+    if (value == Season::Count) return;
+    const bool samePeak = season_ == value &&
+                          std::abs(seasonScroll_ - static_cast<float>(value)) < 1.0e-4f;
+    if (samePeak) return;
     season_ = value;
+    seasonScroll_ = static_cast<float>(value);
     if (enabled_) apply();
+}
+
+void WeatherSystem::setSeasonScroll(float value) {
+    if (!std::isfinite(value)) return;
+    const float count = static_cast<float>(kSeasonCount);
+    float wrapped = std::fmod(value, count);
+    if (wrapped < 0.0f) wrapped += count;
+    if (std::abs(wrapped - seasonScroll_) < 1.0e-4f) return;
+    seasonScroll_ = wrapped;
+    // Keep the discrete label on the nearest peak while the palette blends.
+    season_ = static_cast<Season>(
+        static_cast<int>(std::lround(wrapped)) % kSeasonCount);
+    // A drag generates a value every frame; an immediate write follows the
+    // pointer instead of restarting a transition on every mouse move.
+    if (enabled_) applyImmediately();
 }
 
 void WeatherSystem::setPreset(Preset value) {
@@ -279,10 +312,24 @@ void WeatherSystem::applyEnvOverrides() {
     };
 
     bool selectionChanged = false;
+    // Continuous season scrubber for headless captures. Values are the same
+    // 0..4 wheel position the Weather widget edits; an explicit VULKAN_SEASON
+    // wins when both are set.
+    if (const char* v = std::getenv("VULKAN_SEASON_SCROLL")) {
+        const float count = static_cast<float>(kSeasonCount);
+        float scroll = static_cast<float>(std::atof(v));
+        scroll = std::fmod(scroll, count);
+        if (scroll < 0.0f) scroll += count;
+        seasonScroll_ = scroll;
+        season_ = static_cast<Season>(
+            static_cast<int>(std::lround(scroll)) % kSeasonCount);
+        selectionChanged = true;
+    }
     if (const char* v = std::getenv("VULKAN_SEASON")) {
         for (int i = 0; i < kSeasonCount; ++i) {
             if (equals(v, kSeasonNames[i])) {
                 season_ = static_cast<Season>(i);
+                seasonScroll_ = static_cast<float>(i);
                 selectionChanged = true;
                 break;
             }
@@ -322,6 +369,7 @@ void WeatherSystem::applyEnvOverrides() {
         snow_.maxHeight = std::max(0.0f, static_cast<float>(std::atof(v)));
 
     std::cout << "[Weather] season=" << kSeasonNames[static_cast<int>(season_)]
+              << " scroll=" << seasonScroll_
               << " weather=" << kPresetNames[static_cast<int>(preset_)]
               << " time=" << kTimeOfDayNames[static_cast<int>(timeOfDay_)]
               << " snow=" << (snow_.enabled ? 1 : 0)

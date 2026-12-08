@@ -159,6 +159,7 @@ public:
     float transitionProgress() const;
 
     Season season() const;
+    float seasonScroll() const; // continuous 0..kSeasonCount (0 Spring, 1 Summer, ...)
     Preset preset() const;
     TimeOfDay timeOfDay() const;
     void setSeason(Season value);        // starts a blend when enabled
@@ -168,7 +169,7 @@ public:
     void setTransitionSeconds(float seconds); // clamped to [0,30]
     float transitionSeconds() const;
 
-    void applyEnvOverrides(); // VULKAN_SEASON/WEATHER/TIME/SNOW* at boot
+    void applyEnvOverrides(); // VULKAN_SEASON/SEASON_SCROLL/WEATHER/TIME/SNOW* at boot
 
     void apply();             // capture current -> compute target -> blend
     void applyImmediately();  // write the target now, no blend
@@ -195,7 +196,9 @@ public:
 - `apply()` captures the live target values into `from_`, computes `to_`, and
   blends with smoothstep over `transitionSeconds`; a value of 0 goes straight
   to `applyImmediately()`.
-- `computeTarget()` starts from the active season palette, calls
+- `computeTarget()` blends the adjacent season palettes at `seasonScroll`
+  (integer values are exact peaks; 3.x blends Winter into the next Spring),
+  then calls
   `applyTimeOfDay()` and then `applyPreset()`.
 - `update()` advances an active transition and, while enabled, the live moon
   orbital phase (real sidereal month scaled by `moon.orbitSpeed`). Snow is
