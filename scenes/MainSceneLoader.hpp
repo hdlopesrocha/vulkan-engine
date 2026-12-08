@@ -118,7 +118,7 @@ public:
             loadPhaseLast = now;
         };
 
-        int tileSize = 32;
+        int tileSize = 16;
         int height = 2048;
 
         // The map is a ball. Using the old square map's half-width as the
