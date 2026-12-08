@@ -1,9 +1,10 @@
 # `models/infrastructure/`
 
-Large structures and the OpenStreetMap woodland mask. Model compositions are
+Large structures and the OpenStreetMap area readers. Model compositions are
 Vulkan-free and follow the `stamp` + `impostorSolids` contract in
-[../README.md](../README.md); `OsmForestAreas` is a Vulkan-free source reader
-that feeds the scene-local forest placement.
+[../README.md](../README.md); `OsmForestAreas` and `OsmWaterAreas` are
+Vulkan-free source readers that feed the scene-local forest placement and the
+inland-water terrain paint.
 
 **API reference:** [API.md](API.md)
 
@@ -15,6 +16,7 @@ that feeds the scene-local forest placement.
 | `AquedutoAguasLivresModel.hpp/.cpp` | Aqueduto das Águas Livres monumental Alcântara arcade: documented 941 m / 35 arches / Arco Grande 65.29 m high and 28.86 m span; modelled as a 384.86 m representative 13-arch slice with piers, cornice, gallery, water channel and ventilation lanterns. |
 | `ExtractSite.hpp` | UTM zone, scene origin and crop half extents of an OSM extract. |
 | `OsmForestAreas.hpp/.cpp` | OSM `landuse=forest` / `natural=wood` GeoJSON polygon reader, UTM projection and `ForestMask` rasterization. |
+| `OsmWaterAreas.hpp/.cpp` | OSM lakes/reservoirs/riverbanks and river/stream/canal GeoJSON reader, DEM-height filtering, UTM projection and union `WaterMask` rasterization. |
 
 ## Woodland mask
 
@@ -34,5 +36,16 @@ mapped woods receive a forest-floor material, every other node keeps the
 LandBrush sentinel. Without a mask (Main, Open World)
 the historical biome placement is unchanged.
 
-See [osm/forest/README.md](../../osm/forest/README.md) for the extract provenance,
-counts and regeneration command.
+## Inland water
+
+`OsmWaterAreas` reads `osm/water/<scene>_water.geojson`, projects lake rings
+and river centrelines to the scene UTM crop and drops features at or below 1 m
+DEM height (the sea slabs already cover the Tagus and the Atlantic). Lakes and
+buffered corridors are union-filled into a 100 m `WaterMask`; the loaders pass
+it to `LisbonBrush`/`MadeiraBrush`, which paint `Sapphire_001` on terrain
+nodes inside the mask. River widths are dilated to 160-400 m so the mapped
+reaches survive the 125/200 m terrain leaves.
+
+See [osm/forest/README.md](../../osm/forest/README.md) and
+[osm/water/README.md](../../osm/water/README.md) for extract provenance, counts
+and regeneration commands.

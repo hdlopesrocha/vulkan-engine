@@ -19,6 +19,13 @@ ownership rules in [../README.md](../README.md).
 ### `ExtractSite` (`ExtractSite.hpp`)
 - `struct ExtractSite { std::string name; int utmZone = 29; double centerEasting = 0.0; double centerNorthing = 0.0; float halfExtentX = 0.0f; float halfExtentZ = 0.0f; }` — scene projection/crop for an OSM extract; `name` labels the logs, and the world mapping is `(easting - centerEasting, y, centerNorthing - northing)`.
 
+### `OsmWaterAreas` (`OsmWaterAreas.hpp`)
+- `OsmWaterAreas(ExtractSite site, const HeightFieldSurface& height, float cellSize = 100.0f, float minInlandHeight = 1.0f)` — the mask covers the site crop; `height` is the scene DEM, used to reject sea-level features.
+- `struct Stats` (nested) — `features`, `polygons`, `corridors`, `points`, `lakeAreaKm2`, `riverLengthKm`, `coverage`.
+- `bool load(const std::string& path, std::string& error)` — parses lake/reservoir/riverbank Polygon/MultiPolygon features and river/stream/canal LineStrings, filters by area/length and DEM height, and union-fills them into the `WaterMask`.
+- `static std::string resolveDataPath(const std::string& relativePath)`.
+- `const WaterMask& mask() const`, `const Stats& stats() const`, `bool empty() const`.
+
 ### `OsmForestAreas` (`OsmForestAreas.hpp`)
 - `explicit OsmForestAreas(ExtractSite site, float cellSize = 100.0f)` — the mask grid covers the site crop at `cellSize` metres.
 - `struct Stats` (nested) — `features`, `rings`, `points`, `areaKm2` (outer rings), `coverage` (masked cells / crop cells).
