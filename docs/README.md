@@ -21,6 +21,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `raymarch-displacement.md` | True raymarched displacement mapping folded into the octree SDF. |
 | `scene-windows.md` | Tiled multi-scene workspace and the scene tab bar controls. |
 | `secondary_sdf_primitives.md`, `secondary_sdf_blending.md` | GPU-only secondary SDF relief primitives and smooth source-to-target blending. |
+| `composite_brush.md` | Recursive composite SDF brushes: CPU composition model, CPU→GPU compilation, flattened instruction execution, caching and serialization. |
 | `videos.md` | Video texture array, on-demand decode, video materials and playback. |
 | `virtual_refinement.md` | GPU adaptive refinement used before dual-contouring triangle generation. |
 | `water_droplets.md` | GPU water-droplet particle simulation and ray-marched rendering. |

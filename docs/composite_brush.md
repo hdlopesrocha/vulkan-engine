@@ -1,0 +1,143 @@
+# Recursive composite SDF brushes
+
+A composite brush combines existing primitive brushes through nested SDF
+operations. It has two representations:
+
+* **CPU (source of truth):** `sdf/composition/CompositeBrush` — an editable,
+  index-addressed graph of `CompositePrimitive` records and `OperationNode`s.
+* **GPU (compiled):** `CompiledCompositeBrush` — a flat instruction array,
+  parameter array and primitive-record array consumed by Vulkan shaders.
+
+The GPU form is regenerated from the CPU form; it is never independently
+edited or serialized.
+
+## CPU model
+
+`CompositePrimitive` carries the SDF-relevant subset of `BrushEntry` (primitive
+id, transform, radii, effect, sweep, SVG path, material). Every operation owns
+its own parameter structure as a `std::variant`: `UnionParameters` and
+`IntersectionParameters` and `SubtractionParameters` have no tunable fields;
+`SmoothOperationParameters` holds the blend radius `k`. Operands are
+`BrushOperand { index, isOperation }` references into the primitive/operation
+arenas, so editing one record does not rebuild unrelated branches, and copying
+a `BrushEntry` for undo is cheap and deep.
+
+`CompositeBrushEvaluator` constructs each primitive through the existing
+`*DistanceFunction` classes (plus `SweepSignedDistanceFunction` and effect
+wrappers), then folds operands in order:
+
+| Operation | Fold (CPU and GPU) |
+|---|---|
+| Union | `min(a, b, ...)` |
+| Intersection | `max(a, b, ...)` |
+| Subtraction | `max(base, -cut)` — exactly two operands |
+| Smooth variants | polynomial IQ `smin/smax` with per-node `k`, clamped to `[0, 2]` by the GLSL combinators |
+
+`CompositeBrushSdf` adapts the evaluator to `SignedDistanceFunction` so the
+existing `Octree::apply` / effect / painter pipeline is reused unchanged.
+`BrushEntry::useComposite` enables this path; when disabled the original
+single-primitive behaviour is exactly preserved.
+
+## Validation
+
+`validateCompositeBrush()` checks root and operand references, requires at
+least two operands for union/intersection and exactly two for subtraction,
+rejects non-finite smoothing radii, invalid primitive ids (`sdfType` outside
+0..11) and cycles (three-state depth-first walk with a configurable depth
+limit of 64). Compilation refuses any invalid composition.
+
+## CPU-to-GPU compilation
+
+`compileCompositeBrush()` walks the graph post-order. Before emitting an
+operation's children it reserves a contiguous window of result slots for all
+of that operation's operands; each child writes its result directly into its
+reserved slot. This keeps every operand range `[start, start + count)` valid
+even when one operand is a deep subtree and another is a single primitive.
+A primitive instruction stores the index into the GPU primitive-record array
+(not the CPU arena index, since one operand may be emitted more than once).
+
+Example from the specification:
+
+```text
+SUBTRACTION
+├── UNION(sphere, box, cylinder)
+└── INTERSECTION(sphere, cone)
+```
+
+Compiled instruction stream (`op`, operand start, operand count, destination,
+parameter index — 20 bytes per instruction):
+
+```text
+0  PRIMITIVE  sphere(0)           -> slot 3
+1  PRIMITIVE  box(1)              -> slot 4
+2  PRIMITIVE  cylinder(2)         -> slot 5
+3  UNION      3..5 (3 operands)   -> slot 1
+4  PRIMITIVE  sphere(3)           -> slot 6
+5  PRIMITIVE  cone(4)             -> slot 7
+6  INTERSECTION 6..7 (2 operands) -> slot 2
+7  SUBTRACTION 1..2 (2 operands)  -> slot 0   (final result)
+```
+
+Root slot 0 is reserved first; union/intersection operand slots 3..5 and 6..7
+are reserved before their children are emitted. Smooth operations add one
+`vec4` record per operation to the parameter array and store its index in the
+instruction.
+
+## GPU representation and execution
+
+* `vulkan/ssbo/CompositeInstruction.hpp` / `shaders/ssbo/CompositeInstruction.glsl` — 5 × uint32, std430 stride 20 B.
+* `vulkan/ssbo/CompositePrimitiveGpu.hpp` / `shaders/ssbo/CompositePrimitiveGpu.glsl` — 10 × vec4 (160 B), matching `brushPrimitiveAt`'s packing.
+* `shaders/includes/brush/CompositeBrushSdf.glsl` — linear evaluator over a local `float[256]` stack. It reuses `brushEffectWarp`, `brushRawDistanceShape` and `sdfCombine`; no recursion or pointer traversal.
+
+`shaders/includes/brush/BrushSdf.glsl` calls `compositeBrushDistance()` when
+`BrushSdfBlock::xComposite.x` is set, so the brush preview, the solid PAINT/
+REMOVE test and the octree raymarch shading body all see the composite. A
+standalone compute path, `shaders/computation/brush/CompositeBrushEvaluate.comp`
+and `services/CompositeBrushCompute`, evaluates an array of world positions for
+tools/tests using the same compiled program.
+
+Subtraction is emitted as `sdfCombine(cut, base, SDF_OP_SUBTRACTION, k)` to
+match the CPU `max(base, -cut)` convention — note the existing GLSL
+`opSubtraction(d1, d2)` subtracts `d1` from `d2`.
+
+## Caching and uploads
+
+`BrushSdfRenderer` allocates fixed-capacity (256 entries) host-coherent
+storage buffers per frame slot at init and writes bindings 1..3 of the brush
+descriptor set once. `setCompositeProgram()` uploads only when the compilation
+result changed and patches the `xComposite` control word (enabled, instruction
+count, result slot, parameter count) in the per-frame `BrushSdfUBO`. A
+host→shader `vkCmdPipelineBarrier2` is recorded only on frames that received
+an upload. `MyApp` keeps one `CompiledCompositeBrush` and recompiles only when
+`CompositeBrush::revision()` changes; `compiled.isUpToDateWith()` is the
+dirty check. Buffer capacities match the compiler's hard limits, so no buffer
+or descriptor recreation happens at runtime.
+
+## Serialization
+
+`CompositeBrushSerializer` writes a versioned binary record of primitives,
+operations, parameter kinds, operand order and the root reference. It rejects
+bad magic/version, truncated input, excessive counts and trailing bytes.
+Deserialization rebuilds the recursive CPU model; the GPU program is then
+recompiled from it. Primitive ids and effect fields map 1:1 to `BrushEntry`,
+so existing primitive parameters survive unchanged.
+
+## Tests and limitations
+
+`scripts/test_composite_brush.sh` runs `tests/composite_brush_test.cpp` (53
+checks): CPU evaluation of all operation shapes and nesting, compilation order
+and ranges, validation/cycles, serialization round-trip, dirty caching, and a
+line-by-line CPU twin of the GLSL evaluator compared against CPU evaluation.
+
+Current limitations:
+
+* The ImGui brush editor does not yet expose a tree view for building
+  compositions; compositions are created through the `CompositeBrush` C++ API
+  (integration point for a future UI).
+* SVG primitives are CPU-only; the GPU primitive table falls back to the
+  existing tapered-capsule behaviour for `sdfType == 10`, matching the current
+  single-brush preview.
+* The two-SDF interpolation and secondary-SDF material pattern of `BrushEntry`
+  apply to the single primitive path and are not nested into compositions.
+* The compute evaluator is synchronous/tool-oriented; the per-frame preview
+  uses the same GLSL evaluator from fragment shaders.
