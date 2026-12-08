@@ -63,6 +63,7 @@ Scale/translation/quaternion model transform.
 - Public fields: `glm::vec3 scale`, `glm::vec3 translate`, `glm::quat quaternion`.
 - `Transformation()` — unit scale, zero translation, identity rotation.
 - `Transformation(BoundingBox box, float yaw = 0.0f, float pitch = 0.0f, float roll = 0.0f)` — half extents as scale, box center as translation.
+- `Transformation(BoundingSphere sphere, float yaw = 0.0f, float pitch = 0.0f, float roll = 0.0f)` — radius as uniform scale, sphere center as translation.
 - `Transformation(glm::vec3 scale_, glm::vec3 translate_, float yaw, float pitch, float roll)`
 - `Transformation(glm::vec3 scale_, glm::vec3 translate_, const glm::quat& quat_)`
 - `static glm::quat getRotation(float yaw, float pitch, float roll)` — degrees, order `Y * X * Z`.
