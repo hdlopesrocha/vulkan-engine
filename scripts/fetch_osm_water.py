@@ -25,14 +25,12 @@ import argparse
 import json
 import math
 import os
-import sys
 
 # The forest fetcher owns the site crops, projection helpers, Overpass mirror
 # list and GeoJSON writer. Importing it keeps both extracts on one UTM/crop
 # definition; `__main__` is guarded there.
 from fetch_osm_forest import (  # noqa: E402
     SITES,
-    USER_AGENT,
     clip_ring,
     collection,
     crop_bounds,
