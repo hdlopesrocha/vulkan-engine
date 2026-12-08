@@ -8,7 +8,7 @@ Final single-pass compositing for the tabbed single-scene view: sky background p
 
 | File | Stage | Purpose |
 |------|-------|---------|
-| `PostProcessRenderer.frag` | Fragment | Reads the scene, sky and overlay colour/depth targets (set 0 bindings 0-21), composites them back to front, applies the video layer's blend mode and writes the swapchain colour. |
+| `PostProcessRenderer.frag` | Fragment | Reads the scene, sky and overlay colour/depth targets (set 0 bindings 0-21), composites them back to front, applies the video layer's blend mode and writes the swapchain colour. The atmospheric rays use `sky.volumetricShadowSteps`; zero steps skip the whole quadrature while analytic fog remains. |
 
 ## Notes
 

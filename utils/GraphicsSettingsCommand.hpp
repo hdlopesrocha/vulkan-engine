@@ -28,7 +28,9 @@
 // Global-only and renderer-agnostic: the preset edits Settings fields that
 // gate the per-material water features (blurEnabled, etc.) without holding
 // renderer types, so the headless server can still include it. The per-layer
-// WaterSettings are authored values and are never touched.
+// WaterSettings are authored values and are never touched. MyApp additionally
+// drives the two renderer-owned masters that are not in Settings: atmospheric
+// rays and the shared wind field.
 //
 // The presets never touch Settings::textureArraySize: changing it is a full
 // synchronous array rebuild (device idle + re-decode/re-upload of every
@@ -100,9 +102,12 @@ private:
         settings.diffuseGIEnabled = false;
         // No volumetric-cloud sky march (and no cloud shadows/reflections).
         settings.cloudsEnabled = false;
-        // No generic SDF pass, wind isosurface or ray-marched droplets.
+        // No generic SDF pass, wind isosurface, wind trails or ray-marched
+        // droplets. The shared wind master is renderer-owned and is switched
+        // off by MyApp's preset handler alongside the atmospheric rays.
         settings.rayMarchingEnabled = false;
         settings.windRaymarchEnabled = false;
+        settings.windParticlesEnabled = false;
         settings.dropletsEnabled = false;
         // SDF march tiers (perf report 25 M12): Minimal marches cheaper when
         // the user re-enables marching (32 steps, 4x4 raycast, 6 smoke

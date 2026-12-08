@@ -27,7 +27,7 @@ options. The celestial panels bind the `NightSettings`, `StarSettings` and
 | `StarWidget.hpp/.cpp` | Procedural star intensity plus the real Milky-Way photo (enable, map intensity, galactic tilt, map yaw); notes the `textures/sky/milkyway.jpg` requirement and the near-horizon atmospheric magnification. |
 | `MoonWidget.hpp/.cpp` | Moon enable, base azimuth/elevation, real distance and eccentricity, orbit phase/speed/inclination, brightness, earthshine and tint, with a live apparent-diameter readout and a note that atmospheric haze magnifies the disc near the horizon. |
 | `CloudWidget.hpp/.cpp` | Three altitude cloud tiers, global wind response, detail, density/shadow strength, cloud tint and lighting. |
-| `AtmosphereWidget.hpp/.cpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier and volumetric budget. |
+| `AtmosphereWidget.hpp/.cpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier, volumetric budget and the atmospheric-rays toggle (the manual override of the graphics preset). |
 | `WaterWidget.hpp/.cpp` | `WaterRenderer` global controls and the authored per-layer `WaterSettings` vector; re-uploads the edited layer. |
 | `WindWidget.hpp/.cpp` | Shared wind field (fBm parameters, tornado slots) and the optional raymarched wind-surface mode from `Settings::windRaymarch`. |
 | `WindParticlesWidget.hpp/.cpp` | Wind-trail presentation (`Settings::windParticles`: count, duration, width, opacity, spawn volume) plus a mirror of the shared wind field. |

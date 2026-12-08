@@ -193,9 +193,9 @@ seasonal foliage tint, uploaded in the scene UBO:
 | Stars | procedural star intensity and the Milky Way photo controls. |
 | Moon | enable, base position, distance/eccentricity, orbit phase/speed/inclination, brightness, earthshine and tint. |
 | Clouds | all three tiers, wind response, detail, cloud tint and lighting. |
-| Atmosphere | fog, scattering and cloud-shadow quality. |
+| Atmosphere | fog, scattering, cloud-shadow quality and the atmospheric-rays toggle. |
 | Water | per-layer water look, waves, foam, refraction, reflection and caustics. |
-| Wind | shared fBm field, tornado slots, per-blade sway and optional wind isosurface. |
+| Wind | shared fBm field, tornado slots, per-blade sway and optional wind isosurface. The `enabled` master also zeroes the shared field for clouds, water and fire. |
 | Wind Trails | trail count/duration/width/opacity/spawn volume for the GPU wind visualisation. |
 
 The former standalone Light/Sky/Clouds/Atmosphere/Water/Vegetation-Wind windows
@@ -205,7 +205,7 @@ are no longer registered; their content is composed in these tabs.
 
 The weather system applies its default look before the UI exists. `MyApp`
 re-asserts the `VULKAN_SUN`, `VULKAN_CLOUDS`/`VULKAN_CLOUD_*`,
-`VULKAN_ATMOSPHERE`/`VULKAN_FOG_*` and `VULKAN_SKY_MAP`/`VULKAN_MOON` overrides
+`VULKAN_ATMOSPHERE`/`VULKAN_ATMOSPHERE_RAYS`/`VULKAN_FOG_*` and `VULKAN_SKY_MAP`/`VULKAN_MOON` overrides
 afterwards, so existing capture scripts keep their exact framing and time of
 day.
 

@@ -57,7 +57,7 @@ GPU owner of the hierarchical material-mixing data: Material Group records, Terr
 
 Packs and uploads the `SkyUniform` buffer (sky gradient, clouds incl. `cloudTint`, atmosphere, celestial and dynamic snow blocks); owns no geometry.
 
-- `explicit SkySphere()`; `~SkySphere()`.
+- `explicit SkySphere()`; `~SkySphere()`. `fillSkyUniform` writes `volumetricShadowSteps = 0` when `AtmosphereSettings::raysEnabled` is false, which disables the post-pass ray quadrature without touching analytic fog.
 - `void init(VulkanApp* app, SkySettings& settings, VkDescriptorSet descriptorSet)` — creates the sky buffer and writes it at binding 6 when `descriptorSet` is valid.
 - `void setCloudSettings(CloudSettings* clouds)`; `void setAtmosphereSettings(AtmosphereSettings* atmosphere)`; `void setSnowSettings(weather::SnowSettings* snow)`.
 - `void setStarMapAvailable(bool available)`; `void setMoonTexturesAvailable(bool available)` — fallback gates for the star photo and real lunar maps.

@@ -39,18 +39,19 @@ void GraphicsQualityWidget::render() {
     }
     ImGuiHelpers::SetTooltipIfHovered(
         "All ray-march techniques on: SDF sun shadows, water reflections and "
-        "refractions, diffuse GI, volumetric clouds, generic SDF marching, "
-        "wind isosurface and ray-marched droplets. Tessellation, reference "
-        "march tiers and bladed grass restored.");
+        "refractions, diffuse GI, volumetric clouds, atmospheric rays, wind "
+        "(vegetation, clouds, water, fire), generic SDF marching, wind "
+        "isosurface and ray-marched droplets. Tessellation, reference march "
+        "tiers and bladed grass restored.");
 
     if (ImGui::Button("Minimal", ImVec2(120.0f, 0.0f))) {
         eventManager->queue(std::make_shared<SetGraphicsQualityEvent>(GraphicsQuality::Minimal));
     }
     ImGuiHelpers::SetTooltipIfHovered(
         "Default one-march preset: only the primary octree Solid/Water march "
-        "runs. Shadows, reflections, refractions, diffuse GI, clouds, generic "
-        "SDF marching, wind isosurface and droplets off. Grass off; trees stay "
-        "on.");
+        "runs. Shadows, reflections, refractions, diffuse GI, clouds, "
+        "atmospheric rays, wind, generic SDF marching, wind isosurface, "
+        "trails and droplets off. Analytic fog stays; grass off, trees stay on.");
 
     ImGui::End();
 }

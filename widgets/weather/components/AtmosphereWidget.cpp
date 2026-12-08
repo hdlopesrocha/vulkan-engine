@@ -32,6 +32,13 @@ void AtmosphereWidget::renderContent() {
             "perspective and atmospheric scattering. Off = the exact\n"
             "pre-atmosphere render path (bit-identical baseline).");
 
+        ImGui::Checkbox("Atmospheric Rays", &settings.raysEnabled);
+        ImGuiComponents::TooltipOnHover(
+            "Cloud-shadowed light shafts along the fog ray (N-tap\n"
+            "transmittance quadrature). The Minimal graphics preset turns\n"
+            "these off; Maximum enables them, and this checkbox is the\n"
+            "manual override while either preset is active.");
+
         ImGuiComponents::FieldLabel("Density", "Extinction at the reference altitude (1/m).\n4e-5 gives ~20% haze at 5 km; 0 = no fog at all.");
         ImGui::SetNextItemWidth(kSettingsColWidth);
         // Log scale: the useful range spans three decades.

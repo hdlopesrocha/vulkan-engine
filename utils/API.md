@@ -64,7 +64,7 @@ Brush entry list, selection and the shared control/paint/drag modes used by the 
 
 Applies a `GraphicsQuality` preset to global `Settings`; per-layer `WaterSettings` and `textureArraySize` are untouched.
 - `explicit GraphicsSettingsCommand(GraphicsQuality quality)` — preset to apply.
-- `void execute(Settings& settings) const` — Minimal (the default) keeps only the primary octree Solid/Water march, disables every secondary ray-march technique (shadows, reflections, refractions, diffuse GI, clouds, generic SDF, wind isosurface, droplets) and sets grass to `GrassMode::None` without touching the tree families; Maximum enables all of those techniques and restores tessellation, the reference march tiers and bladed grass.
+- `void execute(Settings& settings) const` — Minimal (the default) keeps only the primary octree Solid/Water march, disables every secondary ray-march technique (shadows, reflections, refractions, diffuse GI, clouds, generic SDF, wind isosurface, droplets), clears wind trails and sets grass to `GrassMode::None` without touching the tree families; Maximum enables all of those techniques and restores tessellation, the reference march tiers and bladed grass. The renderer-owned masters for atmospheric rays and wind are applied by `MyApp::applyGraphicsPreset` instead.
 
 ### `OctreeRaymarchTable` (`OctreeRaymarchTable.hpp`)
 

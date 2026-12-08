@@ -69,7 +69,7 @@ Live gamepad/joystick and Wiimote/Nunchuk state viewer.
 
 ### `GraphicsQualityWidget` (`GraphicsQualityWidget.hpp`)
 
-Right-edge graphics-quality preset overlay that only queues a `SetGraphicsQualityEvent`; Minimal is the startup default.
+Right-edge graphics-quality preset overlay that only queues a `SetGraphicsQualityEvent`; Minimal is the startup default. Its tooltips describe the global `Settings` gates and the renderer-owned atmospheric-rays/wind masters that `MyApp` applies with the command.
 
 - `explicit GraphicsQualityWidget(EventManager* eventManager)` — binds the event manager (not owned); the panel starts visible.
 - `void render() override` — draws the pinned preset buttons; no renderer state is edited here.

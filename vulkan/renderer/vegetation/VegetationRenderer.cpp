@@ -1583,10 +1583,16 @@ void VegetationRenderer::updateWindFieldUBO() {
     if (!windFieldMapped) return;
 
     WindField packed{};
+    // A disabled wind master zeroes the whole shared field, not just the
+    // vegetation sway: zero amplitude short-circuits windSVF in the cloud,
+    // water and SDF shaders, zero clock freezes the fBm and zero tornadoes
+    // skips every per-tornado evaluation. Minimal graphics uses this path.
+    const bool windOn = windSettings.enabled;
     // No mean flow / authored direction: the wind vector is the fBm field
     // itself (see windAmbient). ambientA only carries the animation clock
     // multiplier; its xyz lanes are reserved and packed as zero.
-    packed.ambientA = glm::vec4(0.0f, 0.0f, 0.0f, std::max(0.0f, windSettings.speed));
+    packed.ambientA = glm::vec4(0.0f, 0.0f, 0.0f,
+                                windOn ? std::max(0.0f, windSettings.speed) : 0.0f);
     // Vector-fBm gust field parameters. Clamps mirror the shader's
     // windFbm3(): the octave count is the GLSL loop bound, and frequency/
     // lacunarity/gain are kept in the ranges the shader assumes.
@@ -1597,7 +1603,7 @@ void VegetationRenderer::updateWindFieldUBO() {
         std::clamp(windSettings.fbmLacunarity, 1.0f, 4.0f),
         std::clamp(windSettings.fbmGain, 0.0f, 0.95f));
     packed.ambientC = glm::vec4(
-        std::max(0.0f, windSettings.fbmAmplitude),
+        windOn ? std::max(0.0f, windSettings.fbmAmplitude) : 0.0f,
         std::clamp(windSettings.fbmVertical, 0.0f, 1.0f),
         windSettings.fbmSeed, 0.0f);
     // Tornado list: groundY is a per-tornado parameter (default sea level).
@@ -1617,7 +1623,7 @@ void VegetationRenderer::updateWindFieldUBO() {
             std::clamp(s.swingAmplitude, 0.0f, 1.0f), s.swingFrequency);
         if (s.active) ++activeCount;
     }
-    packed.counts = glm::vec4(static_cast<float>(activeCount),
+    packed.counts = glm::vec4(windOn ? static_cast<float>(activeCount) : 0.0f,
         static_cast<float>(windFieldSettings.windDebugMode),
         windFieldSettings.windDebugIso, 0.0f);
 

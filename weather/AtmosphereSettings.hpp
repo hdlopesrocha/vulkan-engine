@@ -17,6 +17,11 @@ struct AtmosphereSettings {
     // Master gate. Off = the exact pre-atmosphere rendering path (every
     // call site early-outs and the composite is a copy).
     bool enabled = true;
+    // Cloud-shadowed atmospheric rays (the N-tap transmittance quadrature in
+    // the fog in-scatter). The Minimal graphics preset turns these off while
+    // keeping analytic fog; the Maximum preset and this widget turn them on.
+    // Weather transitions never write this flag.
+    bool raysEnabled = true;
 
     // ── Exponential height fog ───────────────────────────────────────────
     // Extinction at `referenceAltitude` (1/m). 4e-5 gives ~20% haze at 5 km

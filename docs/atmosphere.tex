@@ -528,7 +528,10 @@ automatically by \texttt{scripts/test\_sky\_stars.sh}.
       additional render targets, zero additional bandwidth.
 \item \textbf{Zero-cost disable.} \texttt{atmosphereEnabled == 0u} early-outs
       before any exponential, so the pre-atmosphere path is preserved bit for
-      bit.
+      bit. The Minimal graphics preset additionally writes
+      \texttt{volumetricShadowSteps = 0}; the cloud-shadow ray quadrature then
+      returns unit transmittance without marching, while the analytic fog and
+      scattering remain. The Maximum preset and the Atmosphere tab restore it.
 \item \textbf{Tiered cloud quadrature.} Low uses one sample, Medium two, High
       four; the \texttt{cheap} cloud path drops the mid/high tiers and the detail
       octave. Measured \texttt{Low} vs \texttt{High} differ by 0.003\% of pixels

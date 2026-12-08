@@ -212,9 +212,14 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         // Soil-level cloud shadow intensity is CloudSettings::shadowStrength;
         // the atmosphere reads the SAME transmittance (cloudSunTransmittance),
         // so ground and air can never disagree about where a cloud is.
-        const int steps = (atmosphereSettings->quality == AtmosphereQuality::Low)
-                              ? 1
-                              : std::max(atmosphereSettings->volumetricSteps, 1);
+        // Zero taps disable the atmospheric-ray quadrature entirely while
+        // leaving the analytic fog/scattering in place (the shader returns
+        // unit transmittance for a zero step count).
+        const int steps = !atmosphereSettings->raysEnabled
+                              ? 0
+                              : (atmosphereSettings->quality == AtmosphereQuality::Low
+                                     ? 1
+                                     : std::max(atmosphereSettings->volumetricSteps, 1));
         out.volumetricShadowSteps = static_cast<float>(std::min(steps, 8));
         out.cloudShadowSoftness = std::max(atmosphereSettings->cloudShadowSoftness, 0.0f);
     }

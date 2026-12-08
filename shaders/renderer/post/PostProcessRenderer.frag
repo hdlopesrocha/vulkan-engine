@@ -139,11 +139,14 @@ vec3 atmosphereWorldAt(vec2 ndc, float depth) {
 // This is the volumetric term: a ray that crosses a gap between clouds picks up
 // sunlight, a ray under an overcast sky stays dark, so the fog in-scatter
 // forms light shafts under cloud gaps. N is the quality tier
-// (1 = single midpoint sample, 2..8 = stratified quadrature).
-// The per-pixel jitter hides the banding of a coarse quadrature; it is a
-// deterministic function of the pixel (no temporal noise, no flicker).
+// (1 = single midpoint sample, 2..8 = stratified quadrature). Zero taps mean
+// the Minimum graphics preset disabled atmospheric rays: skip the complete
+// quadrature and keep only the analytic fog. The per-pixel jitter hides the
+// banding of a coarse quadrature; it is a deterministic function of the pixel
+// (no temporal noise, no flicker).
 float atmosphereCloudTransmittance(vec3 origin, vec3 dir, float L, vec3 sunDir) {
-    if (sky.cloudsEnabled == 0u || sky.shadowStrength <= 0.001) return 1.0;
+    if (sky.volumetricShadowSteps < 0.5 ||
+        sky.cloudsEnabled == 0u || sky.shadowStrength <= 0.001) return 1.0;
     int n = int(clamp(sky.volumetricShadowSteps, 1.0, 8.0));
     float jitter = fract(sdfHash(vec3(gl_FragCoord.xy * 0.71, 3.1)));
     float acc = 0.0;

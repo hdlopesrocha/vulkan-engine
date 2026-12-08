@@ -62,7 +62,7 @@ Atmosphere panel bound to caller-owned settings: height/distance fog, scattering
 
 - `explicit AtmosphereWidget(AtmosphereSettings& settings)` — binds the settings block.
 - `void render() override` — draws the standalone panel.
-- `void renderContent()` — draws the sections without opening a window (Weather panel's Atmosphere tab).
+- `void renderContent()` — draws the sections without opening a window (Weather panel's Atmosphere tab), including the `Atmospheric Rays` checkbox that toggles `AtmosphereSettings::raysEnabled` regardless of the active graphics preset.
 
 ### `WaterWidget` (`WaterWidget.hpp`)
 

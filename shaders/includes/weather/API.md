@@ -40,6 +40,10 @@ caller supplies the wind-blended wave direction and amplitude, normally from
 
 ### `Atmosphere.glsl`
 
+The cloud-shadowed ray quadrature lives in `PostProcessRenderer.frag`; a zero
+`sky.volumetricShadowSteps` (Minimal graphics preset) makes it return unit
+transmittance without marching.
+
 - `float atmosphereDecayShape(float x)` — `(1 - exp(-x)) / x`, Taylor-stable near 0.
 - `float atmosphereRayIntegral(float originY, float dirY, float length, float refAlt, float falloff)` — closed-form integral of the exponential height profile along a ray.
 - `vec3 atmosphereSunTransmittance(vec3 pos, vec3 sunDir)` — sun transmittance through the same atmosphere.

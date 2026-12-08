@@ -64,12 +64,12 @@ renderers and editor tabs by path (`weather/SkySettings.hpp`, ...):
 | `StarSettings` | `StarSettings.hpp` | `intensity` (procedural field), `mapEnabled`, `mapIntensity`, `mapTiltDeg`, `mapYawDeg` (Milky Way photo); `lerpStars()`. |
 | `MoonSettings` | `MoonSettings.hpp` | `enabled`, `azimuthDeg`, `elevationDeg`, `distanceKm`, `distanceVariationKm`, `autoOrbit`, `orbitPhaseDeg`, `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint`; `inline constexpr float kMoonRadiusKm = 1737.4f`; `lerpMoon()`. |
 | `CloudSettings` | `CloudSettings.hpp` | Three altitude tiers (height/thickness/coverage/density/scale/wind speed multiplier), global wind response, time scale, detail/lighting terms, tint, exposure and step budgets. |
-| `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms, cloud-shadow softness, quality tier and volumetric budget. Single authored source for `SkySphere::fillSkyUniform`. |
+| `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms, cloud-shadow softness, quality tier, volumetric budget and `raysEnabled`. `SkySphere::fillSkyUniform` writes zero steps when rays are off, so the shader skips the whole quadrature. |
 | `WindSettings` | `WindSettings.hpp` | Shared ambient wind block; see below. |
 
 ### `weather::WindSettings` (`WindSettings.hpp`)
 
-Single source for the ambient wind look. `VegetationRenderer` owns the live
+Single source for the ambient wind look. `enabled` is the master: `VegetationRenderer` clears the vegetation push-constant flag and packs zero clock, amplitude and tornado count into the shared WindField UBO when it is false, so clouds, water and fire also stop sampling a live field. `VegetationRenderer` owns the live
 instance (`getWindSettings()`) and re-exports the name with a class-scope
 `using WindSettings = weather::WindSettings;`, so `VegetationRenderer::WindSettings`
 keeps working.

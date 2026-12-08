@@ -16,7 +16,7 @@ service pointers where noted).
 | `SettingsWidget.hpp/.cpp` | Global `Settings` editor plus pointers to the atmosphere/cloud/sky blocks and the Classic/Futuristic editor-theme selector; `resetToDefaults()` restores the application defaults. |
 | `CameraWidget.hpp/.cpp` | Camera move/angular-speed editor with a live position and Euler readout. |
 | `ControllerParametersWidget.hpp/.cpp`, `GamepadWidget.hpp/.cpp` | Per-controller page/subpage navigation, brush apply mode, and live gamepad/joystick plus Wiimote/Nunchuk state. |
-| `GraphicsQualityWidget.hpp/.cpp` | Right-edge preset buttons (Minimal is the startup default); only queues `SetGraphicsQualityEvent` so `MyApp` runs `GraphicsSettingsCommand`. |
+| `GraphicsQualityWidget.hpp/.cpp` | Right-edge preset buttons (Minimal is the startup default); only queues `SetGraphicsQualityEvent` so `MyApp` applies the settings command plus the atmospheric-rays and wind masters. |
 | `weather/` | Weather editor window and all weather-specific tabs; see [weather/README.md](weather/README.md). |
 | `weather/components/` | The ten weather component panels (Light, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind, Wind Trails); each keeps a standalone `render()` and exposes `renderContent()` for the Weather tabs. See [weather/components/README.md](weather/components/README.md). |
 | `PhysicsWidget.hpp/.cpp` | GPU droplet simulation settings from `Settings` plus the one-shot `resetRequested` flag. |

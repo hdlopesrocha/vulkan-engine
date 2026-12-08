@@ -1581,6 +1581,9 @@ public:
     // the authored defaults stay the single source of truth for interactive
     // use while scripts can drive a deterministic A/B.
     //   VULKAN_ATMOSPHERE=0|1          master gate
+    //   VULKAN_ATMOSPHERE_RAYS=0|1     cloud-shadowed atmospheric rays
+    //                                  (implied on by either atmosphere env
+    //                                   override unless explicitly disabled)
     //   VULKAN_FOG_DENSITY=<1/m>       height-fog density at the reference alt
     //   VULKAN_FOG_DISTANCE=<1/m>      homogeneous distance-fog density
     //   VULKAN_FOG_ALTITUDE=<m>        reference altitude
@@ -1597,6 +1600,15 @@ public:
         AtmosphereSettings& a = sceneRenderer->getAtmosphereSettings();
         if (const char* env = std::getenv("VULKAN_ATMOSPHERE"))
             a.enabled = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_ATMOSPHERE_RAYS"))
+            a.raysEnabled = env[0] != '0';
+        else if (std::getenv("VULKAN_ATMOSPHERE") ||
+                 std::getenv("VULKAN_ATMOSPHERE_QUALITY")) {
+            // An explicit atmosphere A/B request expects the full reference
+            // look; the Minimal preset's no-rays default does not override
+            // headless scripts that opted into the atmosphere.
+            a.raysEnabled = true;
+        }
         if (const char* env = std::getenv("VULKAN_FOG_DENSITY"))
             a.density = std::max(0.0f, static_cast<float>(std::atof(env)));
         if (const char* env = std::getenv("VULKAN_FOG_DISTANCE"))
@@ -1632,6 +1644,7 @@ public:
             else a.quality = AtmosphereQuality::Medium;
         }
         std::cout << "[MyApp] atmosphere: enabled=" << (a.enabled ? 1 : 0)
+                  << " rays=" << (a.raysEnabled ? 1 : 0)
                   << " density=" << a.density
                   << " distance=" << a.distanceDensity
                   << " altitude=" << a.referenceAltitude
@@ -1639,6 +1652,22 @@ public:
                   << " scatter=" << a.scatteringScale
                   << " strength=" << a.scatteringStrength
                   << " quality=" << static_cast<int>(a.quality) << std::endl;
+    }
+
+    // Graphics presets edit the global Settings gates through the command and
+    // then the two renderer-owned masters that are deliberately not in
+    // Settings: atmospheric rays (AtmosphereSettings) and wind
+    // (VegetationRenderer's WindSettings). Both remain editable in their
+    // weather widgets, so a checkbox can still override the active preset.
+    void applyGraphicsPreset(GraphicsQuality quality) {
+        GraphicsSettingsCommand command(quality);
+        command.execute(settings);
+        if (!sceneRenderer) return;
+        const bool maximum = quality == GraphicsQuality::Maximum;
+        sceneRenderer->getAtmosphereSettings().raysEnabled = maximum;
+        if (sceneRenderer->vegetationRenderer) {
+            sceneRenderer->vegetationRenderer->getWindSettings().enabled = maximum;
+        }
     }
 
     // Headless cloud overrides for the reference scenes (docs/atmosphere.tex
@@ -2044,6 +2073,10 @@ public:
         }
 
         sceneRenderer = new SceneRenderer();
+        // Settings already default to the Minimal tier; apply it once here so
+        // the renderer-owned gates (atmospheric rays, wind) match that tier
+        // before any headless env override is parsed.
+        applyGraphicsPreset(GraphicsQuality::Minimal);
         applyAtmosphereEnvOverrides();
         applyCloudEnvOverrides();
         applySkyEnvOverrides();
@@ -3075,7 +3108,8 @@ public:
                 ? sceneRenderer->vegetationRenderer->getWindSettings()
                 : weather::WindSettings{};
             const glm::vec3 windDirection(0.85f, 0.0f, 0.45f);
-            const float windStrength = std::max(0.0f, wind.fbmAmplitude / 16.0f);
+            const float windStrength = wind.enabled
+                ? std::max(0.0f, wind.fbmAmplitude / 16.0f) : 0.0f;
             // The near cards only need to reach the real-to-impostor hand-off;
             // beyond it the atlas billboards own the tree, so cap the card
             // cull distance at the shared impostor distance.
@@ -3115,7 +3149,8 @@ public:
             // mid-cloud altitude: a local, smooth sample; the accumulated
             // offset keeps the drift continuous as the camera moves.
             if (sceneRenderer->vegetationRenderer && cloudTimeFreeze_ < 0.0f &&
-                !cloudDriftOverride_) {
+                !cloudDriftOverride_ &&
+                sceneRenderer->vegetationRenderer->getWindSettings().enabled) {
                 const auto& ws = sceneRenderer->vegetationRenderer->getWindSettings();
                 WindFieldCpu::FbmParams fbm;
                 fbm.frequency = ws.fbmFrequency;
@@ -5579,11 +5614,11 @@ public:
         }
         if (auto qualityEvent = std::dynamic_pointer_cast<SetGraphicsQualityEvent>(event)) {
             // Runs on the queued-event drain (main thread, before frame
-            // recording). The preset edits the global Settings gates only;
-            // the authored per-layer WaterSettings are left untouched, so
-            // nothing has to be re-uploaded to the water GPU params.
-            GraphicsSettingsCommand command(qualityEvent->quality);
-            command.execute(settings);
+            // recording). The authored per-layer WaterSettings are left
+            // untouched, so nothing has to be re-uploaded to the water GPU
+            // params; the renderer-owned ray/wind masters are set on the next
+            // frame's sky/vegetation uploads.
+            applyGraphicsPreset(qualityEvent->quality);
             return;
         }
         if (auto applyEvent = std::dynamic_pointer_cast<ApplyBrushToSceneEvent>(event)) {
