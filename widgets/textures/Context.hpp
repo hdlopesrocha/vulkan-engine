@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <functional>
 #include <string>
 #include <vector>
@@ -24,6 +25,7 @@ struct Context {
 
     size_t materialIndex = 0;
     uint32_t imageCount = 0;
+    std::array<int, 5>& pickerPages;
     int groupIndex = -1;
     int videoMaterialIndex = -1;
 

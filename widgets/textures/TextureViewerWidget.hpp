@@ -1,6 +1,7 @@
 #pragma once
 
 #include <imgui.h>
+#include <array>
 #include <functional>
 #include <string>
 #include <utility>
@@ -48,6 +49,7 @@ private:
     MaterialMixLibrary* materialMixLibrary = nullptr;
     size_t currentIndex = 0;
     uint32_t imageCount = 0;
+    std::array<int, 5> pickerPages_{};
     int groupIndex = -1;
     std::function<void(size_t)> onMaterialChanged;
     std::function<std::vector<std::string>()> videoSlotNamesProvider;

@@ -26,6 +26,7 @@ void TextureViewerWidget::render() {
         .video = videoService,
         .materialIndex = currentIndex,
         .imageCount = imageCount,
+        .pickerPages = pickerPages_,
         .groupIndex = groupIndex,
         .videoMaterialIndex = videoMaterialIndex,
         .onMaterialChanged = onMaterialChanged,
@@ -34,13 +35,22 @@ void TextureViewerWidget::render() {
         .onFocusVideoCube = onFocusVideoCube,
     };
 
+    static const char* kTabs[] = {"Textures", "Video", "Water", "Foliage", "Groups"};
     if (!ImGui::BeginTabBar("TextureViewerTabs")) return;
-    if (ImGui::BeginTabItem("Materials")) {
-        textures_ui::drawMaterialsTab(ctx);
-        ImGui::EndTabItem();
-    }
-    if (ImGui::BeginTabItem("Groups")) {
-        textures_ui::drawGroupsTab(ctx);
+    for (int tab = 0; tab < 5; ++tab) {
+        if (!ImGui::BeginTabItem(kTabs[tab])) continue;
+        if (tab < 4) {
+            // The tab is the material type; the selected material follows it.
+            const MaterialKind kind = static_cast<MaterialKind>(tab);
+            MaterialProperties& mat = (*materials)[currentIndex];
+            if (mat.kind != kind) {
+                mat.kind = kind;
+                if (onMaterialChanged) onMaterialChanged(currentIndex);
+            }
+            textures_ui::drawMaterialsTab(ctx);
+        } else {
+            textures_ui::drawGroupsTab(ctx);
+        }
         ImGui::EndTabItem();
     }
     ImGui::EndTabBar();

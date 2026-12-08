@@ -7,6 +7,7 @@
 #include "../components/ColumnLayout.hpp"
 #include "../components/ColumnSection.hpp"
 #include "../components/MaterialEditor.hpp"
+#include "../components/PaginatedTexturePicker.hpp"
 #include "../components/ScrollablePicker.hpp"
 #include "../components/SecondarySdfControls.hpp"
 #include "../../services/VideoTextureService.hpp"
@@ -45,7 +46,6 @@ bool textures_ui::drawMaterialsTab(Context& ctx) {
     TextureArrayManager* arrayManager = &ctx.textures;
     std::vector<MaterialProperties>* materials = &ctx.materials;
     size_t& currentIndex = ctx.materialIndex;
-    uint32_t& imageCount = ctx.imageCount;
     auto& onMaterialChanged = ctx.onMaterialChanged;
     auto& videoSlotNamesProvider = ctx.videoSlotNamesProvider;
     auto& videoPreviewProvider = ctx.videoPreviewProvider;
@@ -63,54 +63,6 @@ bool textures_ui::drawMaterialsTab(Context& ctx) {
     sections.reserve(6);
 
     sections.push_back({[&]() {
-        ImGui::Text("Material");
-        ColSeparator();
-        MaterialProperties& mat = (*materials)[currentIndex];
-        // Material type is a tab bar here; the shared editor keeps the rest of
-        // the per-kind fields (including the Video slot).
-        if (ImGui::BeginTabBar("MaterialKindTabs")) {
-            for (int k = 0; k <= static_cast<int>(MaterialKind::Foliage); ++k) {
-                const MaterialKind kind = static_cast<MaterialKind>(k);
-                if (ImGui::BeginTabItem(materialKindName(kind))) {
-                    if (mat.kind != kind) {
-                        mat.kind = kind;
-                        materialDirty = true;
-                    }
-                    ImGui::EndTabItem();
-                }
-            }
-            ImGui::EndTabBar();
-        }
-        std::vector<std::string> slotNames;
-        if (videoSlotNamesProvider) slotNames = videoSlotNamesProvider();
-        if (MaterialEditor::render(mat, slotNames, "tex_mat", false)) materialDirty = true;
-    }});
-
-    sections.push_back({[&]() {
-        ImGui::Text("Texture");
-        ColSeparator();
-        // Base images only: the TextureMixer and video panels own those sources.
-        const size_t navCount = (imageCount > 0) ? std::min<size_t>(imageCount, tc) : tc;
-        if (currentIndex >= navCount) currentIndex = 0;
-        ImGui::Text("Texture %zu of %zu", currentIndex + 1, navCount);
-        if (ImGui::Button("Prev") && currentIndex > 0) --currentIndex;
-        ImGui::SameLine();
-        if (ImGui::Button("Next") && currentIndex + 1 < navCount) ++currentIndex;
-        FieldLabel("Base Image", "Base texture layer to inspect (0-based).");
-        ImGui::SetNextItemWidth(kColumnWidth);
-        ImGui::PushID("tex_idx");
-        int idxInput = static_cast<int>(currentIndex);
-        if (ImGui::InputInt("##v", &idxInput)) {
-            if (idxInput < 0) idxInput = 0;
-            if (static_cast<size_t>(idxInput) >= navCount) idxInput = static_cast<int>(navCount - 1);
-            currentIndex = static_cast<size_t>(idxInput);
-        }
-        ImGui::PopID();
-        ImGui::TextWrapped("Use the Preview tabs to pick Albedo / Normal / Height / Roughness / AO thumbnails.");
-
-    }});
-
-    sections.push_back({[&]() {
         ImGui::Text("Preview");
         ColSeparator(kPreviewColumnWidth);
         static std::string tabBarId;
@@ -121,7 +73,8 @@ bool textures_ui::drawMaterialsTab(Context& ctx) {
         }
         ImGui::PushStyleVar(ImGuiStyleVar_TabBarBorderSize, 0.0f);
         if (ImGui::BeginTabBar(tabBarId.c_str())) {
-            for (const PreviewTab &tab : kPreviewTabs) {
+            for (size_t tabIndex = 0; tabIndex < std::size(kPreviewTabs); ++tabIndex) {
+                const PreviewTab &tab = kPreviewTabs[tabIndex];
                 if (ImGui::BeginTabItem(tab.label)) {
                     const int map = tab.mapIndex;
                     MaterialProperties& previewMat = (*materials)[currentIndex];
@@ -136,7 +89,7 @@ bool textures_ui::drawMaterialsTab(Context& ctx) {
                         tex = arrayManager->getImTexture(currentIndex, map);
                     }
                     if (tex) {
-                        ImGui::Image(tex, ImVec2(kPreviewSize, kPreviewSize));
+                        ImGui::Image(tex, ImVec2(kPreviewColumnWidth - 16.0f, kPreviewColumnWidth - 16.0f));
                     } else {
                         ImGui::Text("Texture preview not available");
                         if (!videoMat && ImGui::Button("Recreate descriptor")) {
@@ -191,9 +144,11 @@ bool textures_ui::drawMaterialsTab(Context& ctx) {
                     } else {
                         FieldLabel(tab.chooseLabel, "Click a thumbnail to select this texture layer.");
                         size_t idx = currentIndex;
-                        if (ScrollableTexturePicker(tab.pickerId, arrayManager->layerAmount, idx,
+                        if (ImGuiComponents::PaginatedTexturePicker(
+                                tab.pickerId, arrayManager->layerAmount, idx,
+                                ctx.pickerPages[tabIndex],
                                 [&, map](size_t l) { return arrayManager->getImTexture(l, map); },
-                                48.0f, 2, true, true, kColumnWidth)) {
+                                {}, {}, 56.0f, 4, kPreviewColumnWidth)) {
                             currentIndex = idx;
                         }
                     }
@@ -204,6 +159,15 @@ bool textures_ui::drawMaterialsTab(Context& ctx) {
         }
         ImGui::PopStyleVar();
     }, kPreviewColumnWidth});
+
+    sections.push_back({[&]() {
+        ImGui::Text("Material");
+        ColSeparator();
+        MaterialProperties& mat = (*materials)[currentIndex];
+        std::vector<std::string> slotNames;
+        if (videoSlotNamesProvider) slotNames = videoSlotNamesProvider();
+        if (MaterialEditor::render(mat, slotNames, "tex_mat", false)) materialDirty = true;
+    }, kColumnWidth, true});
 
     sections.push_back({[&]() {
         ImGui::Text("Normal / Tangent Adjustments");
@@ -384,9 +348,8 @@ bool textures_ui::drawMaterialsTab(Context& ctx) {
 
     static std::vector<float> cachedH;
     const std::vector<float> estimates = {
-        EstimateSectionHeight(7),
-        EstimateSectionHeight(13),
-        500.0f,
+        500.0f,                    // Preview + 4-row paginated selector
+        EstimateSectionHeight(7),  // Material (new column)
         EstimateSectionHeight(4),
         EstimateSectionHeight(7),
         EstimateSectionHeight(8),

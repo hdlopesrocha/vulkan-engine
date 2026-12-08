@@ -10,9 +10,9 @@ context, tab content and reusable group panels in [`components/`](components/REA
 
 | File / folder | Purpose |
 |---|---|
-| `TextureViewerWidget.hpp/.cpp` | Window shell: builds `textures_ui::Context` and draws the Materials/Groups tab bar. |
+| `TextureViewerWidget.hpp/.cpp` | Window shell: builds `textures_ui::Context` and draws the five tabs (Textures / Video / Water / Foliage / Groups). |
 | `Context.hpp` | `textures_ui::Context`: borrowed texture array, material table, material library, video service and callbacks, plus material/group selection. |
-| `MaterialsTab.hpp/.cpp` | Material type tabs, per-kind editor, base-image navigation, per-map previews and the compact `ScrollableTexturePicker` for selecting texture layers. |
+| `MaterialsTab.hpp/.cpp` | Shared body of the four material-kind tabs: preview first with a full-width image and a 4-row paginated picker; the shared editor and all other fields follow in the next column. |
 | `GroupsTab.hpp/.cpp` | Grid of every `MaterialGroup` albedo preview, group creation from the current material, and an editor for the selected group. |
 | `components/` | `MaterialGroupPreview` (weighted albedo thumbnail) and `MaterialGroupEditor` (name, variations, mixer and vegetation signals). |
 
@@ -20,7 +20,7 @@ context, tab content and reusable group panels in [`components/`](components/REA
 
 | Tab | Source |
 |---|---|
-| Materials | `textures_ui::drawMaterialsTab` — unchanged material/browser workflow, now a tab. |
+| Textures / Video / Water / Foliage | `textures_ui::drawMaterialsTab` — the selected material follows the tab's `MaterialKind`; editor, preview and picker. |
 | Groups | `textures_ui::drawGroupsTab` — create groups, see all group results at once, select and edit one. |
 
 The window never owns edited state: `TextureArrayManager`, the `MaterialProperties`

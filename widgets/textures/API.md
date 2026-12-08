@@ -55,8 +55,9 @@ bool textures_ui::drawGroupsTab(Context& ctx);     // read-only return; group ed
 
 ## Contracts
 
-- `MaterialsTab` is the former monolithic panel, unchanged in behaviour; it
-  resolves material edits through `Context::onMaterialChanged`.
+- `MaterialsTab` is shared by the Textures/Video/Water/Foliage tabs; the shell
+  sets the selected material's `MaterialKind` from the active tab and
+  dispatches edits through `Context::onMaterialChanged`.
 - `GroupsTab` iterates `MaterialMixLibrary` by id (do not hardcode group order),
   creates a group seeded with the currently selected material, and edits the
   selected group in place before calling `touch()`.
