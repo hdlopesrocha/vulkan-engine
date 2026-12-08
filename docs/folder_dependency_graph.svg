@@ -1,0 +1,363 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1760" height="1560" viewBox="0 0 1760 1560" font-family="monospace">
+  <defs>
+    <marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#475569"/></marker>
+    <marker id="arrowBack" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#b04646"/></marker>
+    <style>
+      .title{fill:#1a202c;font-size:22px;font-weight:bold}
+      .subt{fill:#4a5568;font-size:12px}
+      .ntitle{fill:#1a202c;font-size:13px;font-weight:bold}
+      .nmeta{fill:#64748b;font-size:9px}
+      .legbold{fill:#1a202c;font-size:11px;font-weight:bold}
+      .nsub{fill:#475569;font-size:9px}
+      .lt{fill:#1a202c;font-size:14px;font-weight:bold}
+      .leg{fill:#4a5568;font-size:11px}
+      .elab{fill:#334155;font-size:9px;font-weight:bold}
+      .edge{fill:none;stroke:#475569;marker-end:url(#arrow)}
+      .back{fill:none;stroke:#b04646;stroke-dasharray:5 4;marker-end:url(#arrowBack)}
+    </style>
+  </defs>
+  <rect width="1760" height="1560" fill="#ffffff"/>
+  <text x="30" y="38" class="title">Vulkan Engine — Folder &amp; Subfolder Dependency Graph</text>
+  <text x="30" y="60" class="subt">Directed edges: folder A → folder B means code in A includes headers from B. Weight = number of resolved #include directives (929 C/C++ source files scanned; intra-folder includes omitted).</text>
+  <g transform="translate(30,80)">
+    <rect x="0" y="0" width="16" height="12" rx="3" fill="#f3f4f6" stroke="#4b5563" stroke-width="1.5"/>
+    <text x="22" y="11" class="leg">entry points</text>
+    <rect x="220" y="0" width="16" height="12" rx="3" fill="#f0fff4" stroke="#276749" stroke-width="1.5"/>
+    <text x="242" y="11" class="leg">app / UI</text>
+    <rect x="440" y="0" width="16" height="12" rx="3" fill="#fffaf0" stroke="#c05621" stroke-width="1.5"/>
+    <text x="462" y="11" class="leg">scene layer</text>
+    <rect x="660" y="0" width="16" height="12" rx="3" fill="#fff5f5" stroke="#9b2c2c" stroke-width="1.5"/>
+    <text x="682" y="11" class="leg">rendering</text>
+    <rect x="880" y="0" width="16" height="12" rx="3" fill="#fffbeb" stroke="#b7791f" stroke-width="1.5"/>
+    <text x="902" y="11" class="leg">domain / systems</text>
+    <rect x="1100" y="0" width="16" height="12" rx="3" fill="#f0fdfa" stroke="#2c7a7b" stroke-width="1.5"/>
+    <text x="1122" y="11" class="leg">data &amp; support</text>
+    <rect x="1320" y="0" width="16" height="12" rx="3" fill="#f5f6ff" stroke="#4c51bf" stroke-width="1.5"/>
+    <text x="1342" y="11" class="leg">foundation</text>
+  </g>
+  <g transform="translate(30,108)">
+    <line x1="0" y1="6" x2="40" y2="6" stroke="#475569" stroke-width="2.5" marker-end="url(#arrow)"/>
+    <text x="48" y="10" class="leg">primary (downward) dependency — thicker = more includes</text>
+    <line x1="430" y1="6" x2="470" y2="6" stroke="#b04646" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowBack)"/>
+    <text x="478" y="10" class="leg">reverse / cycle edge (dependency points upward)</text>
+    <text x="930" y="10" class="leg">Numbers on strong edges (≥10) = include count.</text>
+  </g>
+  <line x1="30" y1="126" x2="1730" y2="126" stroke="#cbd5e1"/>
+  <path d="M570,412 C570,600.0 760,600.0 760,788" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M570,412 C570,519.0 1200,519.0 1200,626" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M570,412 C570,600.0 180,600.0 180,788" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M570,412 C570,600.0 1620,600.0 1620,788" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M880,270 C880,529.0 760,529.0 760,788" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M880,270 C880,610.0 1620,610.0 1620,950" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M180,716 C180,833.0 990,833.0 990,950" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M180,716 C26,756 26,434 1230,474" class="back" stroke-width="1.0" opacity="0.20"/>
+  <path d="M180,716 C180,752.0 1340,752.0 1340,788" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M760,878 C760,995.0 880,995.0 880,1112" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M880,1202 C1734,1242 1734,910 990,950" class="back" stroke-width="1.0" opacity="0.20"/>
+  <path d="M1200,716 C1200,833.0 990,833.0 990,950" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M1200,716 C1200,752.0 470,752.0 470,788" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M470,564 C470,606 1230,432 1230,474" class="back" stroke-width="1.0" opacity="0.20"/>
+  <path d="M620,1040 C39,1080 39,748 1050,788" class="back" stroke-width="1.0" opacity="0.20"/>
+  <path d="M860,716 C860,752.0 470,752.0 470,788" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M180,878 C180,995.0 880,995.0 880,1112" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M990,1040 C1721,1080 1721,748 470,788" class="back" stroke-width="1.0" opacity="0.20"/>
+  <path d="M1050,878 C1050,995.0 880,995.0 880,1112" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M1050,878 C1708,918 1708,586 520,626" class="back" stroke-width="1.0" opacity="0.20"/>
+  <path d="M1050,878 C1050,914.0 620,914.0 620,950" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M470,878 C470,914.0 620,914.0 620,950" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M470,878 C470,920 1620,746 1620,788" class="back" stroke-width="1.0" opacity="0.20"/>
+  <path d="M1230,564 C1695,604 1695,282 570,322" class="back" stroke-width="1.0" opacity="0.20"/>
+  <path d="M1230,564 C1230,676.0 760,676.0 760,788" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M1230,564 C1230,757.0 1620,757.0 1620,950" class="edge" stroke-width="0.9" opacity="0.16"/>
+  <path d="M1340,878 C1340,920 1050,746 1050,788" class="back" stroke-width="1.0" opacity="0.20"/>
+  <path d="M1620,1040 C1682,1080 1682,434 470,474" class="back" stroke-width="1.0" opacity="0.20"/>
+  <path d="M1620,1040 C1669,1080 1669,434 1230,474" class="back" stroke-width="1.0" opacity="0.20"/>
+  <path d="M570,412 C570,681.0 1620,681.0 1620,950" class="edge" stroke-width="1.0" opacity="0.16"/>
+  <path d="M880,270 C880,448.0 520,448.0 520,626" class="edge" stroke-width="1.0" opacity="0.16"/>
+  <path d="M880,270 C880,448.0 1200,448.0 1200,626" class="edge" stroke-width="1.0" opacity="0.16"/>
+  <path d="M880,270 C880,529.0 1620,529.0 1620,788" class="edge" stroke-width="1.0" opacity="0.16"/>
+  <path d="M520,716 C520,914.0 880,914.0 880,1112" class="edge" stroke-width="1.0" opacity="0.16"/>
+  <path d="M1200,716 C1200,752.0 760,752.0 760,788" class="edge" stroke-width="1.0" opacity="0.16"/>
+  <path d="M1200,716 C1656,756 1656,434 470,474" class="back" stroke-width="1.1" opacity="0.20"/>
+  <path d="M470,564 C470,595.0 180,595.0 180,626" class="edge" stroke-width="1.0" opacity="0.16"/>
+  <path d="M470,564 C470,676.0 760,676.0 760,788" class="edge" stroke-width="1.0" opacity="0.16"/>
+  <path d="M470,564 C470,595.0 860,595.0 860,626" class="edge" stroke-width="1.0" opacity="0.16"/>
+  <path d="M470,564 C470,676.0 1620,676.0 1620,788" class="edge" stroke-width="1.0" opacity="0.16"/>
+  <path d="M470,564 C470,757.0 1620,757.0 1620,950" class="edge" stroke-width="1.0" opacity="0.16"/>
+  <path d="M620,1040 C620,1082 990,908 990,950" class="back" stroke-width="1.1" opacity="0.20"/>
+  <path d="M620,1040 C52,1080 52,434 1230,474" class="back" stroke-width="1.1" opacity="0.20"/>
+  <path d="M180,878 C180,920 470,746 470,788" class="back" stroke-width="1.1" opacity="0.20"/>
+  <path d="M1620,878 C1620,920 760,746 760,788" class="back" stroke-width="1.1" opacity="0.20"/>
+  <path d="M1190,412 C1190,454 570,280 570,322" class="back" stroke-width="1.1" opacity="0.20"/>
+  <path d="M180,716 C65,756 65,282 1190,322" class="back" stroke-width="1.1" opacity="0.20"/>
+  <path d="M880,1202 C1643,1242 1643,586 180,626" class="back" stroke-width="1.1" opacity="0.20"/>
+  <path d="M470,564 C470,676.0 180,676.0 180,788" class="edge" stroke-width="1.1" opacity="0.16"/>
+  <path d="M860,716 C78,756 78,434 470,474" class="back" stroke-width="1.1" opacity="0.20"/>
+  <path d="M1230,564 C1230,595.0 520,595.0 520,626" class="edge" stroke-width="1.1" opacity="0.16"/>
+  <path d="M880,270 C880,610.0 990,610.0 990,950" class="edge" stroke-width="1.2" opacity="0.34"/>
+  <path d="M880,270 C880,529.0 1050,529.0 1050,788" class="edge" stroke-width="1.2" opacity="0.34"/>
+  <path d="M880,270 C880,529.0 1340,529.0 1340,788" class="edge" stroke-width="1.2" opacity="0.34"/>
+  <path d="M470,878 C91,918 91,434 470,474" class="back" stroke-width="1.2" opacity="0.42"/>
+  <path d="M470,878 C470,914.0 990,914.0 990,950" class="edge" stroke-width="1.2" opacity="0.34"/>
+  <path d="M470,878 C470,920 1050,746 1050,788" class="back" stroke-width="1.2" opacity="0.42"/>
+  <path d="M1230,564 C1230,606 470,432 470,474" class="back" stroke-width="1.2" opacity="0.42"/>
+  <path d="M1230,564 C1230,676.0 180,676.0 180,788" class="edge" stroke-width="1.2" opacity="0.34"/>
+  <path d="M1190,412 C1190,443.0 470,443.0 470,474" class="edge" stroke-width="1.2" opacity="0.34"/>
+  <path d="M1190,412 C1190,681.0 620,681.0 620,950" class="edge" stroke-width="1.2" opacity="0.34"/>
+  <path d="M880,270 C880,691.0 880,691.0 880,1112" class="edge" stroke-width="1.4" opacity="0.34"/>
+  <path d="M880,270 C880,529.0 180,529.0 180,788" class="edge" stroke-width="1.4" opacity="0.34"/>
+  <path d="M180,716 C180,914.0 880,914.0 880,1112" class="edge" stroke-width="1.4" opacity="0.34"/>
+  <path d="M880,1202 C1630,1242 1630,586 1200,626" class="back" stroke-width="1.2" opacity="0.42"/>
+  <path d="M520,716 C104,756 104,434 470,474" class="back" stroke-width="1.2" opacity="0.42"/>
+  <path d="M860,716 C860,833.0 990,833.0 990,950" class="edge" stroke-width="1.4" opacity="0.34"/>
+  <path d="M1190,412 C1190,600.0 180,600.0 180,788" class="edge" stroke-width="1.4" opacity="0.34"/>
+  <path d="M570,412 C570,681.0 990,681.0 990,950" class="edge" stroke-width="1.5" opacity="0.34"/>
+  <path d="M880,270 C880,448.0 860,448.0 860,626" class="edge" stroke-width="1.5" opacity="0.34"/>
+  <path d="M180,716 C180,752.0 1050,752.0 1050,788" class="edge" stroke-width="1.5" opacity="0.34"/>
+  <path d="M470,878 C470,995.0 880,995.0 880,1112" class="edge" stroke-width="1.5" opacity="0.34"/>
+  <path d="M570,412 C570,762.0 880,762.0 880,1112" class="edge" stroke-width="1.6" opacity="0.34"/>
+  <path d="M570,412 C570,443.0 470,443.0 470,474" class="edge" stroke-width="1.6" opacity="0.34"/>
+  <path d="M570,412 C570,519.0 860,519.0 860,626" class="edge" stroke-width="1.6" opacity="0.34"/>
+  <path d="M1230,564 C1230,676.0 1050,676.0 1050,788" class="edge" stroke-width="1.6" opacity="0.34"/>
+  <path d="M1190,412 C1190,762.0 880,762.0 880,1112" class="edge" stroke-width="1.7" opacity="0.34"/>
+  <path d="M880,270 C880,529.0 470,529.0 470,788" class="edge" stroke-width="1.8" opacity="0.34"/>
+  <path d="M1190,412 C1190,600.0 470,600.0 470,788" class="edge" stroke-width="1.8" opacity="0.34"/>
+  <path d="M880,270 C880,610.0 620,610.0 620,950" class="edge" stroke-width="2.0" opacity="0.62"/>
+  <path d="M180,716 C180,752.0 470,752.0 470,788" class="edge" stroke-width="2.0" opacity="0.62"/>
+  <path d="M520,716 C520,752.0 470,752.0 470,788" class="edge" stroke-width="2.0" opacity="0.62"/>
+  <path d="M470,878 C117,918 117,586 520,626" class="back" stroke-width="1.5" opacity="0.42"/>
+  <path d="M1230,564 C1230,676.0 1340,676.0 1340,788" class="edge" stroke-width="2.0" opacity="0.62"/>
+  <path d="M570,412 C570,443.0 1230,443.0 1230,474" class="edge" stroke-width="2.1" opacity="0.62"/>
+  <path d="M520,716 C520,758 1200,584 1200,626" class="back" stroke-width="1.5" opacity="0.42"/>
+  <path d="M520,716 C520,833.0 990,833.0 990,950" class="edge" stroke-width="2.1" opacity="0.62"/>
+  <path d="M470,564 C470,676.0 1050,676.0 1050,788" class="edge" stroke-width="2.1" opacity="0.62"/>
+  <path d="M990,1040 C990,1082 620,908 620,950" class="back" stroke-width="1.5" opacity="0.42"/>
+  <path d="M1230,564 C1230,757.0 990,757.0 990,950" class="edge" stroke-width="2.1" opacity="0.62"/>
+  <path d="M1190,412 C1190,519.0 180,519.0 180,626" class="edge" stroke-width="2.1" opacity="0.62"/>
+  <path d="M1190,412 C1190,600.0 1340,600.0 1340,788" class="edge" stroke-width="2.1" opacity="0.62"/>
+  <path d="M570,412 C570,681.0 620,681.0 620,950" class="edge" stroke-width="2.2" opacity="0.62"/>
+  <path d="M1230,564 C1230,757.0 620,757.0 620,950" class="edge" stroke-width="2.2" opacity="0.62"/>
+  <path d="M1200,716 C1200,914.0 880,914.0 880,1112" class="edge" stroke-width="2.4" opacity="0.62"/>
+  <path d="M570,412 C570,600.0 1050,600.0 1050,788" class="edge" stroke-width="2.6" opacity="0.62"/>
+  <path d="M1230,564 C1230,676.0 470,676.0 470,788" class="edge" stroke-width="2.6" opacity="0.62"/>
+  <path d="M1190,412 C1190,600.0 1050,600.0 1050,788" class="edge" stroke-width="2.6" opacity="0.62"/>
+  <path d="M570,412 C570,600.0 470,600.0 470,788" class="edge" stroke-width="2.7" opacity="0.62"/>
+  <path d="M880,270 C880,372.0 1230,372.0 1230,474" class="edge" stroke-width="2.7" opacity="0.62"/>
+  <path d="M1230,564 C1230,838.0 880,838.0 880,1112" class="edge" stroke-width="2.7" opacity="0.62"/>
+  <path d="M1190,412 C1190,600.0 760,600.0 760,788" class="edge" stroke-width="2.7" opacity="0.62"/>
+  <path d="M1190,412 C1190,519.0 520,519.0 520,626" class="edge" stroke-width="2.7" opacity="0.62"/>
+  <path d="M880,270 C880,296.0 570,296.0 570,322" class="edge" stroke-width="2.8" opacity="0.62"/>
+  <path d="M880,270 C880,448.0 180,448.0 180,626" class="edge" stroke-width="3.0" opacity="0.62"/>
+  <path d="M180,878 C130,918 130,434 1230,474" class="back" stroke-width="2.1" opacity="0.42"/>
+  <path d="M470,564 C470,757.0 990,757.0 990,950" class="edge" stroke-width="3.7" opacity="0.62"/>
+  <path d="M880,270 C880,372.0 470,372.0 470,474" class="edge" stroke-width="3.8" opacity="0.62"/>
+  <path d="M990,1040 C990,1076.0 880,1076.0 880,1112" class="edge" stroke-width="3.9" opacity="0.62"/>
+  <path d="M880,270 C880,296.0 1190,296.0 1190,322" class="edge" stroke-width="4.0" opacity="0.62"/>
+  <path d="M470,564 C470,595.0 520,595.0 520,626" class="edge" stroke-width="4.1" opacity="0.62"/>
+  <path d="M470,564 C470,595.0 1200,595.0 1200,626" class="edge" stroke-width="4.1" opacity="0.62"/>
+  <path d="M1190,412 C1190,443.0 1230,443.0 1230,474" class="edge" stroke-width="4.2" opacity="0.62"/>
+  <path d="M470,564 C470,838.0 880,838.0 880,1112" class="edge" stroke-width="4.7" opacity="0.62"/>
+  <path d="M470,564 C470,676.0 470,676.0 470,788" class="edge" stroke-width="5.0" opacity="0.62"/>
+  <path d="M520,716 C520,833.0 620,833.0 620,950" class="edge" stroke-width="5.6" opacity="0.62"/>
+  <path d="M620,1040 C620,1076.0 880,1076.0 880,1112" class="edge" stroke-width="7.0" opacity="0.62"/>
+  <path d="M470,564 C470,757.0 620,757.0 620,950" class="edge" stroke-width="7.0" opacity="0.62"/>
+  <text x="545" y="754" class="elab" text-anchor="middle" opacity="0.85">86</text>
+  <text x="750" y="1073" class="elab" text-anchor="middle" opacity="0.85">64</text>
+  <text x="570" y="830" class="elab" text-anchor="middle" opacity="0.85">43</text>
+  <text x="470" y="673" class="elab" text-anchor="middle" opacity="0.85">38</text>
+  <text x="675" y="835" class="elab" text-anchor="middle" opacity="0.85">35</text>
+  <text x="1210" y="440" class="elab" text-anchor="middle" opacity="0.85">31</text>
+  <text x="495" y="592" class="elab" text-anchor="middle" opacity="0.85">30</text>
+  <text x="835" y="592" class="elab" text-anchor="middle" opacity="0.85">30</text>
+  <text x="1035" y="293" class="elab" text-anchor="middle" opacity="0.85">29</text>
+  <text x="935" y="1073" class="elab" text-anchor="middle" opacity="0.85">28</text>
+  <text x="675" y="369" class="elab" text-anchor="middle" opacity="0.85">27</text>
+  <text x="730" y="754" class="elab" text-anchor="middle" opacity="0.85">26</text>
+  <text x="530" y="445" class="elab" text-anchor="middle" opacity="0.85">20</text>
+  <text x="725" y="293" class="elab" text-anchor="middle" opacity="0.85">18</text>
+  <text x="520" y="597" class="elab" text-anchor="middle" opacity="0.85">17</text>
+  <text x="1055" y="369" class="elab" text-anchor="middle" opacity="0.85">17</text>
+  <text x="1055" y="835" class="elab" text-anchor="middle" opacity="0.85">17</text>
+  <text x="975" y="597" class="elab" text-anchor="middle" opacity="0.85">17</text>
+  <text x="855" y="516" class="elab" text-anchor="middle" opacity="0.85">17</text>
+  <text x="810" y="597" class="elab" text-anchor="middle" opacity="0.85">16</text>
+  <text x="850" y="673" class="elab" text-anchor="middle" opacity="0.85">16</text>
+  <text x="1120" y="597" class="elab" text-anchor="middle" opacity="0.85">16</text>
+  <text x="1040" y="911" class="elab" text-anchor="middle" opacity="0.85">14</text>
+  <text x="595" y="678" class="elab" text-anchor="middle" opacity="0.85">13</text>
+  <text x="925" y="754" class="elab" text-anchor="middle" opacity="0.85">13</text>
+  <text x="900" y="440" class="elab" text-anchor="middle" opacity="0.85">12</text>
+  <text x="755" y="830" class="elab" text-anchor="middle" opacity="0.85">12</text>
+  <text x="760" y="673" class="elab" text-anchor="middle" opacity="0.85">12</text>
+  <text x="1110" y="754" class="elab" text-anchor="middle" opacity="0.85">12</text>
+  <text x="685" y="516" class="elab" text-anchor="middle" opacity="0.85">12</text>
+  <text x="1265" y="597" class="elab" text-anchor="middle" opacity="0.85">12</text>
+  <text x="750" y="607" class="elab" text-anchor="middle" opacity="0.85">11</text>
+  <text x="325" y="749" class="elab" text-anchor="middle" opacity="0.85">11</text>
+  <text x="495" y="749" class="elab" text-anchor="middle" opacity="0.85">11</text>
+  <text x="1285" y="673" class="elab" text-anchor="middle" opacity="0.85">11</text>
+  <g>
+    <g>
+      <rect x="777" y="180" width="206" height="90" rx="7" fill="#f3f4f6" stroke="#4b5563" stroke-width="2"/>
+      <text x="880" y="200" class="ntitle" text-anchor="middle">entry points</text>
+      <text x="975" y="195" class="nmeta" text-anchor="end">3 files</text>
+      <text x="880" y="218" class="nsub" text-anchor="middle">MyApp.cpp / .hpp</text>
+      <text x="880" y="231" class="nsub" text-anchor="middle">server.cpp</text>
+    </g>
+    <g>
+      <rect x="467" y="322" width="206" height="90" rx="7" fill="#f0fff4" stroke="#276749" stroke-width="2"/>
+      <text x="570" y="342" class="ntitle" text-anchor="middle">app</text>
+      <text x="665" y="337" class="nmeta" text-anchor="end">37 files</text>
+      <text x="570" y="360" class="nsub" text-anchor="middle">frame &amp; job controllers</text>
+      <text x="570" y="373" class="nsub" text-anchor="middle">agent command dispatch</text>
+    </g>
+    <g>
+      <rect x="1087" y="322" width="206" height="90" rx="7" fill="#f0fff4" stroke="#276749" stroke-width="2"/>
+      <text x="1190" y="342" class="ntitle" text-anchor="middle">widgets</text>
+      <text x="1285" y="337" class="nmeta" text-anchor="end">120 files</text>
+      <text x="1190" y="360" class="nsub" text-anchor="middle">components, mixer,</text>
+      <text x="1190" y="373" class="nsub" text-anchor="middle">textures, weather</text>
+    </g>
+    <g>
+      <rect x="367" y="474" width="206" height="90" rx="7" fill="#fffaf0" stroke="#c05621" stroke-width="2"/>
+      <text x="470" y="494" class="ntitle" text-anchor="middle">scenes</text>
+      <text x="565" y="489" class="nmeta" text-anchor="end">62 files</text>
+      <text x="470" y="512" class="nsub" text-anchor="middle">scene documents &amp; loaders</text>
+      <text x="470" y="525" class="nsub" text-anchor="middle">SceneManager, catalogues</text>
+    </g>
+    <g>
+      <rect x="1127" y="474" width="206" height="90" rx="7" fill="#fff5f5" stroke="#9b2c2c" stroke-width="2"/>
+      <text x="1230" y="494" class="ntitle" text-anchor="middle">vulkan</text>
+      <text x="1325" y="489" class="nmeta" text-anchor="end">166 files</text>
+      <text x="1230" y="512" class="nsub" text-anchor="middle">core, resources, pipeline,</text>
+      <text x="1230" y="525" class="nsub" text-anchor="middle">renderer/, sync, ubo, ssbo,</text>
+      <text x="1230" y="538" class="nsub" text-anchor="middle">streaming, includes</text>
+    </g>
+    <g>
+      <rect x="77" y="626" width="206" height="90" rx="7" fill="#f0fdfa" stroke="#2c7a7b" stroke-width="2"/>
+      <text x="180" y="646" class="ntitle" text-anchor="middle">events</text>
+      <text x="275" y="641" class="nmeta" text-anchor="end">39 files</text>
+      <text x="180" y="664" class="nsub" text-anchor="middle">keyboard, gamepad,</text>
+      <text x="180" y="677" class="nsub" text-anchor="middle">EventManager, IEventHandler</text>
+    </g>
+    <g>
+      <rect x="417" y="626" width="206" height="90" rx="7" fill="#fffbeb" stroke="#b7791f" stroke-width="2"/>
+      <text x="520" y="646" class="ntitle" text-anchor="middle">models</text>
+      <text x="615" y="641" class="nmeta" text-anchor="end">38 files</text>
+      <text x="520" y="664" class="nsub" text-anchor="middle">tree/, statues/, buildings/,</text>
+      <text x="520" y="677" class="nsub" text-anchor="middle">infrastructure/</text>
+    </g>
+    <g>
+      <rect x="757" y="626" width="206" height="90" rx="7" fill="#fffbeb" stroke="#b7791f" stroke-width="2"/>
+      <text x="860" y="646" class="ntitle" text-anchor="middle">server</text>
+      <text x="955" y="641" class="nmeta" text-anchor="end">21 files</text>
+      <text x="860" y="664" class="nsub" text-anchor="middle">HTTP / WebSocket transport</text>
+      <text x="860" y="677" class="nsub" text-anchor="middle">chunk streaming, agent API</text>
+    </g>
+    <g>
+      <rect x="1097" y="626" width="206" height="90" rx="7" fill="#fffbeb" stroke="#b7791f" stroke-width="2"/>
+      <text x="1200" y="646" class="ntitle" text-anchor="middle">painters</text>
+      <text x="1295" y="641" class="nmeta" text-anchor="end">26 files</text>
+      <text x="1200" y="664" class="nsub" text-anchor="middle">brush/, textureCoordinates/</text>
+    </g>
+    <g>
+      <rect x="77" y="788" width="206" height="90" rx="7" fill="#fffbeb" stroke="#b7791f" stroke-width="2"/>
+      <text x="180" y="808" class="ntitle" text-anchor="middle">services</text>
+      <text x="275" y="803" class="nmeta" text-anchor="end">28 files</text>
+      <text x="180" y="826" class="nsub" text-anchor="middle">TextureMixer, VideoTexture,</text>
+      <text x="180" y="839" class="nsub" text-anchor="middle">Impostor, AudioAnalyzer,</text>
+      <text x="180" y="852" class="nsub" text-anchor="middle">OctreeTopologyCompute</text>
+    </g>
+    <g>
+      <rect x="367" y="788" width="206" height="90" rx="7" fill="#f0fdfa" stroke="#2c7a7b" stroke-width="2"/>
+      <text x="470" y="808" class="ntitle" text-anchor="middle">utils</text>
+      <text x="565" y="803" class="nmeta" text-anchor="end">58 files</text>
+      <text x="470" y="826" class="nsub" text-anchor="middle">scene layers, catalogues,</text>
+      <text x="470" y="839" class="nsub" text-anchor="middle">blender_export/, helpers</text>
+    </g>
+    <g>
+      <rect x="657" y="788" width="206" height="90" rx="7" fill="#f0fdfa" stroke="#2c7a7b" stroke-width="2"/>
+      <text x="760" y="808" class="ntitle" text-anchor="middle">materials</text>
+      <text x="855" y="803" class="nmeta" text-anchor="end">18 files</text>
+      <text x="760" y="826" class="nsub" text-anchor="middle">material tables &amp; ids</text>
+    </g>
+    <g>
+      <rect x="947" y="788" width="206" height="90" rx="7" fill="#f5f6ff" stroke="#4c51bf" stroke-width="2"/>
+      <text x="1050" y="808" class="ntitle" text-anchor="middle">types</text>
+      <text x="1145" y="803" class="nmeta" text-anchor="end">16 files</text>
+      <text x="1050" y="826" class="nsub" text-anchor="middle">shared settings &amp; enums</text>
+    </g>
+    <g>
+      <rect x="1237" y="788" width="206" height="90" rx="7" fill="#f0fdfa" stroke="#2c7a7b" stroke-width="2"/>
+      <text x="1340" y="808" class="ntitle" text-anchor="middle">weather</text>
+      <text x="1435" y="803" class="nmeta" text-anchor="end">26 files</text>
+      <text x="1340" y="826" class="nsub" text-anchor="middle">WeatherSystem, Light,</text>
+      <text x="1340" y="839" class="nsub" text-anchor="middle">detail/</text>
+    </g>
+    <g>
+      <rect x="1517" y="788" width="206" height="90" rx="7" fill="#f0fdfa" stroke="#2c7a7b" stroke-width="2"/>
+      <text x="1620" y="808" class="ntitle" text-anchor="middle">vegetation</text>
+      <text x="1715" y="803" class="nmeta" text-anchor="end">11 files</text>
+      <text x="1620" y="826" class="nsub" text-anchor="middle">grass and foliage helpers</text>
+    </g>
+    <g>
+      <rect x="1517" y="950" width="206" height="90" rx="7" fill="#f0fdfa" stroke="#2c7a7b" stroke-width="2"/>
+      <text x="1620" y="970" class="ntitle" text-anchor="middle">world</text>
+      <text x="1715" y="965" class="nmeta" text-anchor="end">2 files</text>
+      <text x="1620" y="988" class="nsub" text-anchor="middle">world-level helpers</text>
+    </g>
+    <g>
+      <rect x="517" y="950" width="206" height="90" rx="7" fill="#f5f6ff" stroke="#4c51bf" stroke-width="2"/>
+      <text x="620" y="970" class="ntitle" text-anchor="middle">sdf</text>
+      <text x="715" y="965" class="nmeta" text-anchor="end">158 files</text>
+      <text x="620" y="988" class="nsub" text-anchor="middle">core, primitives, operations,</text>
+      <text x="620" y="1001" class="nsub" text-anchor="middle">composition, effects, types</text>
+    </g>
+    <g>
+      <rect x="887" y="950" width="206" height="90" rx="7" fill="#f5f6ff" stroke="#4c51bf" stroke-width="2"/>
+      <text x="990" y="970" class="ntitle" text-anchor="middle">space</text>
+      <text x="1085" y="965" class="nmeta" text-anchor="end">49 files</text>
+      <text x="990" y="988" class="nsub" text-anchor="middle">Octree, Tesselator,</text>
+      <text x="990" y="1001" class="nsub" text-anchor="middle">ThreadPool, serialization</text>
+    </g>
+    <g>
+      <rect x="777" y="1112" width="206" height="90" rx="7" fill="#f5f6ff" stroke="#4c51bf" stroke-width="2"/>
+      <text x="880" y="1132" class="ntitle" text-anchor="middle">math</text>
+      <text x="975" y="1127" class="nmeta" text-anchor="end">51 files</text>
+      <text x="880" y="1150" class="nsub" text-anchor="middle">geometry/, Camera,</text>
+      <text x="880" y="1163" class="nsub" text-anchor="middle">HeightMap, Perlin, WindField</text>
+    </g>
+  </g>
+  <g transform="translate(30,1290)">
+    <text x="0" y="0" class="lt">Strongest folder dependencies</text>
+    <text x="0" y="24" class="legbold">scenes → sdf</text>
+    <text x="205" y="24" class="leg">86 includes, 14 files</text>
+    <text x="0" y="46" class="legbold">sdf → math</text>
+    <text x="205" y="46" class="leg">64 includes, 39 files</text>
+    <text x="0" y="68" class="legbold">models → sdf</text>
+    <text x="205" y="68" class="leg">43 includes, 8 files</text>
+    <text x="0" y="90" class="legbold">scenes → utils</text>
+    <text x="205" y="90" class="leg">38 includes, 20 files</text>
+    <text x="0" y="112" class="legbold">scenes → math</text>
+    <text x="205" y="112" class="leg">35 includes, 19 files</text>
+    <text x="0" y="134" class="legbold">widgets → vulkan</text>
+    <text x="205" y="134" class="leg">31 includes, 23 files</text>
+    <text x="560" y="24" class="legbold">scenes → models</text>
+    <text x="765" y="24" class="leg">30 includes, 13 files</text>
+    <text x="560" y="46" class="legbold">scenes → painters</text>
+    <text x="765" y="46" class="leg">30 includes, 11 files</text>
+    <text x="560" y="68" class="legbold">entry → widgets</text>
+    <text x="765" y="68" class="leg">29 includes, 1 files</text>
+    <text x="560" y="90" class="legbold">space → math</text>
+    <text x="765" y="90" class="leg">28 includes, 19 files</text>
+    <text x="560" y="112" class="legbold">entry → scenes</text>
+    <text x="765" y="112" class="leg">27 includes, 2 files</text>
+    <text x="560" y="134" class="legbold">scenes → space</text>
+    <text x="765" y="134" class="leg">26 includes, 18 files</text>
+  </g>
+  <g transform="translate(30,1460)">
+    <text x="0" y="0" class="subt">Method: each quoted/angle #include was resolved to an existing file (relative to the including file or project root) and mapped to its top-level folder. Standard-library, GLM, Vulkan headers and vendored code are excluded from the arrows.</text>
+    <text x="0" y="18" class="subt">Vendored dependencies (not drawn): vulkan → third_party/VulkanMemoryAllocator (5 includes), widgets → third_party/miniaudio. Layer order approximates dependency depth; cross-layer cycles are drawn as dashed red arrows.</text>
+    <text x="0" y="36" class="subt">Subfolder names are listed inside each node. Counts were obtained by resolving every local #include in the scanned source files; see docs/README.md.</text>
+  </g>
+</svg>

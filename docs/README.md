@@ -35,6 +35,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `performance`, `hydraulic-erosion`, `renderdoc/scene_forest_performance`, `renderdoc/performance_iteration4`); ignored build artifacts. |
 | `*.aux`, `*.log`, `*.out`, `*.toc` | LaTeX intermediates from local report builds; ignored. |
 | `pass_dependency_chart.svg` | Chart of per-frame render pass parallelism and dependencies. |
+| `folder_dependency_graph.svg` | Directed graph of dependencies between source folders and their subfolders, derived from resolved `#include` paths across the codebase; arrow weights are include counts. |
 | `parts/` | Chapter sources included by `gpu_octree_meshing.tex` (see `parts/README.md`). |
 | `renderdoc/` | RenderDoc capture analysis, the Main scene loader/rendering audit, the scene-forest performance audit, and the current RenderDoc + callgrind iteration (`performance_iteration4.tex` + `iteration4_plan.md`), with measured data and figures (see `renderdoc/README.md`). |
 
