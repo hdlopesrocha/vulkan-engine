@@ -18,6 +18,29 @@ This folder declares no classes.
 | `GroupMixerGpu` | `GroupMixerGpu.hpp` | 64 B | embedded (15/16) | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `MaterialVariationGpu` | `MaterialVariationGpu.hpp` | 16 B | embedded in 15 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `TerrainGroupEntryGpu` | `TerrainGroupEntryGpu.hpp` | 16 B | embedded in 16 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
+| `CompositeOpcode` | `CompositeOpcode.hpp` | enum | set 1, binding 1 | `../../shaders/ssbo/CompositeInstruction.glsl` |
+| `CompositeInstruction` | `CompositeInstruction.hpp` | 20 B | set 1, binding 1 | `../../shaders/ssbo/CompositeInstruction.glsl` |
+| `CompositePrimitiveGpu` | `CompositePrimitiveGpu.hpp` | 160 B | set 1, binding 3 | `../../shaders/ssbo/CompositePrimitiveGpu.glsl` |
+
+### Composite brush records
+
+```cpp
+enum class CompositeOpcode : uint32_t {
+    Primitive = 0, Union = 1, Intersection = 2, Subtraction = 3,
+    SmoothUnion = 4, SmoothIntersection = 5, SmoothSubtraction = 6,
+};
+struct CompositeInstruction {
+    uint32_t opcode, operandStart, operandCount, destination, parameterIndex;
+}; // 20 B, std430 stride 20
+struct CompositePrimitiveGpu {
+    glm::vec4 translate, scale, rotation, params0, params1, effect0, effect1,
+               sweepStart, bevel;
+    glm::uvec4 flags; // x sdfType, y effect+1, z material, w sweep
+}; // 160 B
+```
+
+Smooth-operation parameters are a separate array of `glm::vec4` bound at set 1,
+binding 2 (`.x` = smoothing radius). See `docs/composite_brush.md`.
 
 ### `Material` (256 B)
 

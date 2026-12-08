@@ -1,6 +1,6 @@
 # `vulkan/ssbo/`
 
-CPU mirrors of `std430` storage-buffer element structs. Each file mirrors one GLSL type that is uploaded as an array: the C++ object is copied verbatim, so `sizeof()` is the array stride. Every record is 16-byte aligned and a multiple of 16 bytes: the palette/water records are sequences of `vec4`, while the material-mixing records pack scalar fields into 16-byte blocks so CPU and GPU packing stay identical.
+CPU mirrors of `std430` storage-buffer element structs. Each file mirrors one GLSL type that is uploaded as an array: the C++ object is copied verbatim, so `sizeof()` is the array stride. Palette/water/material-mixing records are multiples of 16 bytes; `CompositeInstruction.hpp` is the scalar-only exception (5 × `uint32_t` = 20 B stride, matching its std430 GLSL twin).
 
 **API reference:** [API.md](API.md)
 
@@ -16,6 +16,9 @@ CPU mirrors of `std430` storage-buffer element structs. Each file mirrors one GL
 | `TerrainGroupEntryGpu.hpp` | 16-byte participating-group entry for a Terrain Group Mixer: `group`, pinned `primaryMaterial`, `weight`, `flags`. |
 | `TerrainMixerGpu.hpp` | 144-byte level-2 Terrain Group Mixer: one `GroupMixerGpu`, four `TerrainGroupEntryGpu` and a group count. |
 | `MaterialMixRefGpu.hpp` | 16-byte per-brush resolution record: `mode` (0 direct, 1 group, 2 terrain mix), `index`, `primary`, `flags`. |
+| `CompositeOpcode.hpp` | Opcodes of the flattened recursive-brush program (`Primitive` + union/intersection/subtraction and smooth variants). |
+| `CompositeInstruction.hpp` | 20-byte std430 instruction: opcode, operand start/count, destination stack slot, parameter index. |
+| `CompositePrimitiveGpu.hpp` | 160-byte std430 primitive record (10 × vec4) used by the composite GPU evaluator. |
 
 ## Notes
 
