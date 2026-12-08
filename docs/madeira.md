@@ -49,7 +49,7 @@ OpenStreetMap Overpass (reservoirs/lakes + river/stream/levada centrelines)
 osm/water/madeira_water.geojson (ODbL, staged to bin/osm/water/)
         │  OsmWaterAreas: DEM filter > 1 m, UTM 28N, 100 m union mask
         ▼
-MadeiraBrush paints Sapphire_001 inside the water mask
+InlandWaterStamp: lake prisms + river ribbons in the transparent layer
 ```
 
 A scene-forest build publishes about 3.26M nodes across the terrain, water and
@@ -88,10 +88,11 @@ bare-earth DTM is small; Madeira is predominantly natural terrain.
 Inland water is loaded from `osm/water/madeira_water.geojson`: the reservoirs
 and lakes plus the island's river, stream and levada/canal centrelines are
 projected to UTM 28N, filtered to features above 1 m DEM height and
-union-filled into a 100 m `WaterMask`. `MadeiraBrush` paints `Sapphire_001` on
-terrain nodes inside it (water wins over the woodland material), so the mapped
-water network appears without a second water octree. River corridors are
-dilated to 160–400 m to remain visible at the 200 m terrain leaves.
+union-filled into a 100 m `WaterMask` for coverage stats. The rings and
+centrelines are stamped into the **transparent** layer by
+`scenes/InlandWaterStamp` as thin water SDFs with `SimpleBrush(1)`; the opaque
+terrain keeps its woodland material. River corridors are dilated to 160–400 m
+to remain visible at the 200 m terrain leaves.
 
 ## Forest
 
@@ -152,6 +153,7 @@ archipelago is visible and the ocean reaches the horizon.
 | `scenes/SceneTypeRegistry.cpp` | Registers the `madeira` scene type. |
 | `models/infrastructure/OsmForestAreas.hpp/.cpp` | Woodland polygon reader and `ForestMask` rasterizer. |
 | `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer. |
+| `scenes/InlandWaterStamp.hpp/.cpp` | Thin water SDF stamper for the transparent layer (`SimpleBrush(1)`). |
 | `osm/forest/madeira_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |
 | `osm/water/madeira_water.geojson` | OSM lake/reservoir/riverbank and river/stream/canal extract loaded at runtime (ODbL). |
 | `osm/heightmaps/madeira/N32W018.tif` | Copernicus GLO-30 tile, western Madeira. |

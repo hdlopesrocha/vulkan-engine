@@ -38,10 +38,10 @@ reader:
   river widths to 160–400 m so they remain visible at the 125/200 m terrain
   leaves).
 
-The loaders pass the mask to `LisbonBrush`/`MadeiraBrush`, which paint
-`textures/Sapphire_001` on terrain nodes inside the water mask before the
-woodland override. The extract therefore adds the mapped inland water to both
-scenes without a second water octree or a per-feature SDF apply.
+`scenes/InlandWaterStamp` turns each lake ring into a thin polygon prism and
+each river centreline into a ribbon at the sampled DEM water level. All
+features are stamped into the scene's **transparent** layer with
+`SimpleBrush(1)`; the opaque terrain keeps its woodland/LandBrush painting.
 
 ## Regeneration
 

@@ -79,6 +79,23 @@ OsmWaterAreas::OsmWaterAreas(ExtractSite site,
       mask_(glm::vec2(-site_.halfExtentX, -site_.halfExtentZ),
             glm::vec2(site_.halfExtentX, site_.halfExtentZ), cellSize) {}
 
+void OsmWaterAreas::forEachLake(const LakeFn &fn) const {
+    for (const Feature &feature : features_) {
+        if (feature.lake)
+            fn(std::span<const glm::vec2>(feature.points.data(),
+                                          feature.points.size()));
+    }
+}
+
+void OsmWaterAreas::forEachRiver(const RiverFn &fn) const {
+    for (const Feature &feature : features_) {
+        if (!feature.lake)
+            fn(std::span<const glm::vec2>(feature.points.data(),
+                                          feature.points.size()),
+               feature.width);
+    }
+}
+
 bool OsmWaterAreas::load(const std::string &path, std::string &error) {
     error.clear();
     stats_ = Stats{};
@@ -142,6 +159,7 @@ bool OsmWaterAreas::load(const std::string &path, std::string &error) {
             minInlandHeight_)
             return;
         mask_.addPolygon(std::span<const glm::vec2>(ring.data(), ring.size()));
+        features_.push_back({true, ring, 0.0f});
         stats_.lakeAreaKm2 += areaKm2;
         stats_.polygons += 1;
         stats_.points += ring.size();
@@ -188,6 +206,7 @@ bool OsmWaterAreas::load(const std::string &path, std::string &error) {
             width = std::clamp(width, 160.0f, 800.0f);
             mask_.addCorridor(
                 std::span<const glm::vec2>(line.data(), line.size()), width);
+            features_.push_back({false, line, width});
             stats_.riverLengthKm += lengthKm;
             stats_.corridors += 1;
             stats_.points += line.size();

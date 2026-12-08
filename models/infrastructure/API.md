@@ -24,6 +24,7 @@ ownership rules in [../README.md](../README.md).
 - `struct Stats` (nested) — `features`, `polygons`, `corridors`, `points`, `lakeAreaKm2`, `riverLengthKm`, `coverage`.
 - `bool load(const std::string& path, std::string& error)` — parses lake/reservoir/riverbank Polygon/MultiPolygon features and river/stream/canal LineStrings, filters by area/length and DEM height, and union-fills them into the `WaterMask`.
 - `static std::string resolveDataPath(const std::string& relativePath)`.
+- `void forEachLake(const std::function<void(std::span<const glm::vec2>)>&) const`; `void forEachRiver(const std::function<void(std::span<const glm::vec2>, float)>&) const` — pass world-space lake rings and river centrelines with their scene widths.
 - `const WaterMask& mask() const`, `const Stats& stats() const`, `bool empty() const`.
 
 ### `OsmForestAreas` (`OsmForestAreas.hpp`)

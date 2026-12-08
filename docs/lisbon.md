@@ -50,7 +50,7 @@ OpenStreetMap Overpass (lakes/reservoirs/riverbanks + river/stream/canal)
 osm/water/lisbon_water.geojson (ODbL, staged to bin/osm/water/)
         │  OsmWaterAreas: DEM filter > 1 m, UTM 29N, 100 m union mask
         ▼
-LisbonBrush paints Sapphire_001 inside the water mask
+InlandWaterStamp: lake prisms + river ribbons in the transparent layer
 ```
 
 The raster extent, vertical range, landmark coordinates and regeneration
@@ -90,11 +90,11 @@ Inland water comes from `osm/water/lisbon_water.geojson`: `OsmWaterAreas`
 projects the lake/reservoir/riverbank polygons and the river/stream/canal
 centrelines, drops features at or below 1 m DEM height (the Tagus estuary and
 the Atlantic stay on the sea slab) and union-fills them into a 100 m
-`WaterMask`. `LisbonBrush` paints `Sapphire_001` on terrain nodes inside that
-mask, so rivers and reservoirs stay in the terrain layer instead of adding a
-second water octree or a per-feature SDF apply. The fetch script dilates river
-corridors to 160–400 m so the mapped network survives the 125 m terrain
-leaves.
+`WaterMask` for coverage stats. The rings and centrelines are stamped into
+the **transparent** layer by `scenes/InlandWaterStamp` as thin water SDFs with
+`SimpleBrush(1)`; the opaque terrain keeps its woodland / LandBrush material.
+River corridors are dilated to 160–400 m so the network survives the 125 m
+terrain leaves.
 
 ## Landmark layers
 
@@ -216,6 +216,7 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 | `osm/heightmaps/lisbon/N*.zip` | Runtime EU-DEM source tiles (25 m, LAEA), opened one by one through GDAL `/vsizip/`. |
 | `models/infrastructure/OsmForestAreas.hpp/.cpp` | Woodland polygon reader and `ForestMask` rasterizer. |
 | `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer. |
+| `scenes/InlandWaterStamp.hpp/.cpp` | Thin water SDF stamper for the transparent layer (`SimpleBrush(1)`). |
 | `osm/forest/lisbon_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |
 | `osm/water/lisbon_water.geojson` | OSM lake/reservoir/riverbank and river/stream/canal extract loaded at runtime (ODbL). |
 | `osm/heightmaps/README.md` | Provenance, licence, encoding and regeneration. |

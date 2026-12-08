@@ -18,6 +18,7 @@
 #include "../models/infrastructure/OsmForestAreas.hpp"
 #include "../models/infrastructure/OsmWaterAreas.hpp"
 #include "../models/statues/CristoReiModel.hpp"
+#include "InlandWaterStamp.hpp"
 #include "LisbonGeoreference.hpp"
 #include "../models/infrastructure/Ponte25AbrilModel.hpp"
 #include "../models/buildings/CasteloSaoJorgeModel.hpp"
@@ -234,8 +235,7 @@ public:
         }
         // Inside mapped woodland the brush paints a forest ground; everywhere
         // else it returns the LandBrush sentinel (the per-vertex classifier).
-        const LisbonBrush terrainBrush(forestAreas->mask(),
-                                       &waterAreas->mask());
+        const LisbonBrush terrainBrush(forestAreas->mask());
 
         const Transformation mapModel(mapBox.getLength() * 0.5f,
                                       mapBox.getCenter(), 0, 0, 0);
@@ -319,6 +319,19 @@ public:
                              std::chrono::steady_clock::now() - waterStart).count()
                       << " s" << std::endl;
 
+            if (!waterAreas->empty()) {
+                const auto inlandStart = std::chrono::steady_clock::now();
+                const size_t stamped = stampInlandWater(
+                    *waterAreas, *satellite, transparentLayer,
+                    transparentUpdateHandler, transparentDeleteHandler,
+                    std::max(tileSize, 100.0f), simplifier);
+                std::cout << "\tLisbon.loadScene: " << stamped
+                          << " inland water bodies stamped in "
+                          << std::chrono::duration<double>(
+                                 std::chrono::steady_clock::now() - inlandStart)
+                                 .count()
+                          << " s" << std::endl;
+            }
         }
 
         stampLandmarks(octrees, updateHandlers, deleteHandlers);

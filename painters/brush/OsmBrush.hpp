@@ -5,7 +5,6 @@
 #include "../../math/BrushPainter.hpp"
 
 class ForestMask;
-class WaterMask;
 
 // Terrain painter that follows a scene's OpenStreetMap woodland mask.
 //
@@ -20,9 +19,7 @@ class WaterMask;
 // nodes may land on either side by one leaf.
 class OsmBrush : public BrushPainter {
 public:
-    OsmBrush(const ForestMask &mask, int forestMaterial,
-             const WaterMask *waterMask = nullptr,
-             int waterMaterial = -1);
+    OsmBrush(const ForestMask &mask, int forestMaterial);
 
     // Without a position the brush cannot consult the mask: fall back to the
     // LandBrush sentinel so the vertex classifier still paints the terrain.
@@ -33,6 +30,4 @@ public:
 protected:
     const ForestMask &mask_;
     int forestMaterial_ = -1;
-    const WaterMask *waterMask_ = nullptr;
-    int waterMaterial_ = -1;
 };

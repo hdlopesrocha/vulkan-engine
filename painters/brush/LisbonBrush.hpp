@@ -12,6 +12,5 @@ class ForestMask;
 // biomes still classify it.
 class LisbonBrush : public OsmBrush {
 public:
-    explicit LisbonBrush(const ForestMask &mask,
-                         const WaterMask *waterMask = nullptr);
+    explicit LisbonBrush(const ForestMask &mask);
 };

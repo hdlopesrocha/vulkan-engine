@@ -32,6 +32,7 @@
 #include "../sdf/primitives/SatelliteDistance.hpp"
 #include "../space/Octree.hpp"
 #include "../space/Simplifier.hpp"
+#include "InlandWaterStamp.hpp"
 #include "MadeiraGeoreference.hpp"
 #include "SceneLoaderCallback.hpp"
 
@@ -190,8 +191,7 @@ public:
         }
         // Inside mapped woodland the brush paints the laurisilva forest floor;
         // everywhere else it returns the LandBrush sentinel.
-        const MadeiraBrush terrainBrush(forestAreas->mask(),
-                                        &waterAreas->mask());
+        const MadeiraBrush terrainBrush(forestAreas->mask());
 
         // Centre the cube on the map-box centre so the box sphere fits and
         // Octree::expand() does not double the root.
@@ -258,6 +258,20 @@ public:
                              std::chrono::steady_clock::now() - waterStart)
                              .count()
                       << " s" << std::endl;
+
+            if (!waterAreas->empty()) {
+                const auto inlandStart = std::chrono::steady_clock::now();
+                const size_t stamped = stampInlandWater(
+                    *waterAreas, *satellite, transparentLayer,
+                    transparentUpdateHandler, transparentDeleteHandler,
+                    std::max(tileSize, 100.0f), simplifier);
+                std::cout << "\tMadeira.loadScene: " << stamped
+                          << " inland water bodies stamped in "
+                          << std::chrono::duration<double>(
+                                 std::chrono::steady_clock::now() - inlandStart)
+                                 .count()
+                          << " s" << std::endl;
+            }
         }
 
         buildForest(satellite, mapBox, tileSize, octrees, forestAreas);

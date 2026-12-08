@@ -53,7 +53,6 @@ inline constexpr int kSceneLayerConcreteBlocks013 = 12;  // textures/Concrete_Bl
 inline constexpr int kSceneLayerAsphalt001 = 13;         // textures/Asphalt_001
 inline constexpr int kSceneLayerStoneFloor002 = 14;      // textures/Stone_Floor_002
 inline constexpr int kSceneLayerCrystalMetal001 = 18;    // textures/Crystal_Metal_001
-inline constexpr int kSceneLayerSapphire001 = 16;       // textures/Sapphire_001
 
 // The 113 hard-coded texture triples, in layer order (index = vector position).
 std::vector<SceneTextureTriple> sceneTextureTriples();

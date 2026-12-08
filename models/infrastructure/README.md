@@ -41,10 +41,13 @@ the historical biome placement is unchanged.
 `OsmWaterAreas` reads `osm/water/<scene>_water.geojson`, projects lake rings
 and river centrelines to the scene UTM crop and drops features at or below 1 m
 DEM height (the sea slabs already cover the Tagus and the Atlantic). Lakes and
-buffered corridors are union-filled into a 100 m `WaterMask`; the loaders pass
-it to `LisbonBrush`/`MadeiraBrush`, which paint `Sapphire_001` on terrain
-nodes inside the mask. River widths are dilated to 160-400 m so the mapped
-reaches survive the 125/200 m terrain leaves.
+buffered corridors are union-filled into a 100 m `WaterMask` for coverage
+stats. The original rings/centrelines are also exposed through
+`forEachLake`/`forEachRiver`; `scenes/InlandWaterStamp` turns them into thin
+polygon/ribbon SDFs stamped into the scene's transparent layer with
+`SimpleBrush(1)`, above the same DEM heights. The opaque terrain keeps its
+woodland/LandBrush painting. River widths are dilated to 160-400 m so the
+mapped reaches survive the 125/200 m terrain leaves.
 
 See [osm/forest/README.md](../../osm/forest/README.md) and
 [osm/water/README.md](../../osm/water/README.md) for extract provenance, counts

@@ -31,7 +31,7 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
   Madeira builds the archipelago from three Copernicus GLO-30 DSM tiles and
   places the scene-local forest inside the mapped OSM woodland — dense where
   the mapped cover is dense — over Atlantic water. Both scenes paint their
-  mapped OSM lakes and river/stream networks into the terrain.
+  mapped OSM lakes and river/stream networks into the transparent water layer.
 - **Full SDF library** — primitives, CSG/blends, sweeps, extrusions, noise
   effects, SVG extrusion and height-map terrain.
 - **Sky and atmosphere** — Rayleigh/Mie scattering, height fog, volumetric

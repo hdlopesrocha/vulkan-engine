@@ -2,7 +2,5 @@
 
 #include "../../scenes/SceneMaterialTable.hpp"
 
-LisbonBrush::LisbonBrush(const ForestMask &mask,
-                         const WaterMask *waterMask)
-    : OsmBrush(mask, kSceneLayerGroundForest003, waterMask,
-               kSceneLayerSapphire001) {}
+LisbonBrush::LisbonBrush(const ForestMask &mask)
+    : OsmBrush(mask, kSceneLayerGroundForest003) {}
