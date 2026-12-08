@@ -15,8 +15,9 @@
 // are not modelled; the extract keeps them for provenance, and the water
 // surface is a single union layer.
 //
-// The mask drives a heightfield water surface, not one SDF per lake/river, so
-// a scene with hundreds of OSM reaches still uses one octree apply.
+// Fast coverage/statistics view of the extract. The scene loaders stamp the
+// retained rings/centrelines as individual water SDFs (scenes/InlandWaterStamp)
+// and use this mask only for the reported coverage and feature counts.
 class WaterMask {
 public:
     WaterMask() = default;

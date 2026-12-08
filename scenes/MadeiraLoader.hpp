@@ -264,7 +264,8 @@ public:
                 const size_t stamped = stampInlandWater(
                     *waterAreas, *satellite, transparentLayer,
                     transparentUpdateHandler, transparentDeleteHandler,
-                    std::max(tileSize, 100.0f), simplifier);
+                    opaqueLayer, opaqueUpdateHandler, opaqueDeleteHandler,
+                    terrainBrush, std::max(tileSize, 100.0f), simplifier);
                 std::cout << "\tMadeira.loadScene: " << stamped
                           << " inland water bodies stamped in "
                           << std::chrono::duration<double>(

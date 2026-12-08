@@ -45,8 +45,9 @@ buffered corridors are union-filled into a 100 m `WaterMask` for coverage
 stats. The original rings/centrelines are also exposed through
 `forEachLake`/`forEachRiver`; `scenes/InlandWaterStamp` turns them into thin
 polygon/ribbon SDFs stamped into the scene's transparent layer with
-`SimpleBrush(1)`, above the same DEM heights. The opaque terrain keeps its
-woodland/LandBrush painting. River widths are dilated to 160-400 m so the
+`SimpleBrush(1)`, above the same DEM heights. The same geometry also drives a
+`DeleteSignedDistanceOperation` carve on the opaque layer so the water is not
+covered by terrain; its material stays woodland/LandBrush. River widths are dilated to 160-400 m so the
 mapped reaches survive the 125/200 m terrain leaves.
 
 See [osm/forest/README.md](../../osm/forest/README.md) and
