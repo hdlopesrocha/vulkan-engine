@@ -55,7 +55,7 @@ RAII guard for an ImGui window: calls `Begin` on construction and `End` on destr
 
 ### `MaterialEditor` (`MaterialEditor.hpp`)
 
-- `bool render(MaterialProperties& mat, const std::vector<std::string>& videoSlotNames, const char* idPrefix)` — edits material kind, Angular origin/radius and blend mode; `videoSlotNames` drives the slot combo for `MaterialKind::Video`; returns true when any field changed.
+- `bool render(MaterialProperties& mat, const std::vector<std::string>& videoSlotNames, const char* idPrefix, bool showKind = true)` — edits material kind (unless `showKind` is false), Angular origin/radius and blend mode; `videoSlotNames` drives the slot combo for `MaterialKind::Video`; returns true when any field changed.
 
 ### Mixer noise panels
 

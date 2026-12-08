@@ -23,22 +23,24 @@ namespace MaterialEditor {
 // embedded in several widgets.
 inline bool render(MaterialProperties& mat,
                    const std::vector<std::string>& videoSlotNames,
-                   const char* idPrefix) {
+                   const char* idPrefix, bool showKind = true) {
     using namespace ImGuiComponents;
     ImGui::PushID(idPrefix);
     bool changed = false;
 
-    constexpr int kMaterialKindCount = static_cast<int>(MaterialKind::Foliage) + 1;
-    const char* kindItems[kMaterialKindCount];
-    for (int i = 0; i < kMaterialKindCount; ++i)
-        kindItems[i] = materialKindName(static_cast<MaterialKind>(i));
-    int kind = static_cast<int>(mat.kind);
-    FieldLabel("Material Type",
-               "What the material samples: a scene texture layer, a video array slot, or the water palette.");
-    ImGui::SetNextItemWidth(kColumnWidth);
-    if (ImGui::Combo("##material_kind", &kind, kindItems, kMaterialKindCount)) {
-        mat.kind = static_cast<MaterialKind>(kind);
-        changed = true;
+    if (showKind) {
+        constexpr int kMaterialKindCount = static_cast<int>(MaterialKind::Foliage) + 1;
+        const char* kindItems[kMaterialKindCount];
+        for (int i = 0; i < kMaterialKindCount; ++i)
+            kindItems[i] = materialKindName(static_cast<MaterialKind>(i));
+        int kind = static_cast<int>(mat.kind);
+        FieldLabel("Material Type",
+                   "What the material samples: a scene texture layer, a video array slot, or the water palette.");
+        ImGui::SetNextItemWidth(kColumnWidth);
+        if (ImGui::Combo("##material_kind", &kind, kindItems, kMaterialKindCount)) {
+            mat.kind = static_cast<MaterialKind>(kind);
+            changed = true;
+        }
     }
 
     if (mat.kind == MaterialKind::Video) {
