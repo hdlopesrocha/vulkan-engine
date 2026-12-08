@@ -16,6 +16,7 @@
 #include "../math/geometry/BoundingBox.hpp"
 #include "../math/geometry/BoundingSphere.hpp"
 #include "../models/infrastructure/OsmForestAreas.hpp"
+#include "../models/infrastructure/OsmWaterAreas.hpp"
 #include "../models/statues/CristoReiModel.hpp"
 #include "LisbonGeoreference.hpp"
 #include "../models/infrastructure/Ponte25AbrilModel.hpp"
@@ -205,9 +206,36 @@ public:
                           << "; painting with LandBrush only" << std::endl;
             }
         }
+        // OSM inland water: lakes/reservoirs and buffered river/stream/canal
+        // centrelines. The mask is union-filled; one masked heightfield water
+        // surface is stamped after the sea slab.
+        auto waterAreas = std::make_shared<OsmWaterAreas>(
+            ExtractSite{"Lisbon", 29, lisbon::kCenterEasting,
+                        lisbon::kCenterNorthing, lisbon::kExtentX,
+                        lisbon::kExtentZ},
+            *satellite, 100.0f, 1.0f);
+        {
+            std::string waterError;
+            const std::string waterPath =
+                OsmWaterAreas::resolveDataPath("osm/water/lisbon_water.geojson");
+            if (waterAreas->load(waterPath, waterError)) {
+                const OsmWaterAreas::Stats &stats = waterAreas->stats();
+                std::cout << "\tLisbon.loadScene: inland water from " << waterPath
+                          << " (" << stats.polygons << " lakes, "
+                          << stats.corridors << " rivers, "
+                          << stats.lakeAreaKm2 << " km2, "
+                          << stats.riverLengthKm << " km, "
+                          << stats.coverage * 100.0f << "% of the crop)"
+                          << std::endl;
+            } else {
+                std::cerr << "Lisbon.loadScene: inland water unavailable: "
+                          << waterError << std::endl;
+            }
+        }
         // Inside mapped woodland the brush paints a forest ground; everywhere
         // else it returns the LandBrush sentinel (the per-vertex classifier).
-        const LisbonBrush terrainBrush(forestAreas->mask());
+        const LisbonBrush terrainBrush(forestAreas->mask(),
+                                       &waterAreas->mask());
 
         const Transformation mapModel(mapBox.getLength() * 0.5f,
                                       mapBox.getCenter(), 0, 0, 0);
@@ -290,6 +318,7 @@ public:
                       << std::chrono::duration<double>(
                              std::chrono::steady_clock::now() - waterStart).count()
                       << " s" << std::endl;
+
         }
 
         stampLandmarks(octrees, updateHandlers, deleteHandlers);

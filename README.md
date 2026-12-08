@@ -27,10 +27,11 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
   GPU droplets, trees and grass; Lisbon samples a wide multi-tile EU-DEM
   satellite DEM at 125 m, places a scene-local biome forest inside the mapped
   OSM woodland and includes Cristo Rei, the Ponte 25 de Abril, the Castelo de
-  São Jorge, the Aqueduto das Águas Livres and the Padrão dos Descobrimentos; Madeira builds
-  the archipelago from three Copernicus GLO-30 DSM tiles and places the
-  scene-local forest inside the mapped OSM woodland — dense where the mapped
-  cover is dense — over Atlantic water.
+  São Jorge, the Aqueduto das Águas Livres and the Padrão dos Descobrimentos;
+  Madeira builds the archipelago from three Copernicus GLO-30 DSM tiles and
+  places the scene-local forest inside the mapped OSM woodland — dense where
+  the mapped cover is dense — over Atlantic water. Both scenes paint their
+  mapped OSM lakes and river/stream networks into the terrain.
 - **Full SDF library** — primitives, CSG/blends, sweeps, extrusions, noise
   effects, SVG extrusion and height-map terrain.
 - **Sky and atmosphere** — Rayleigh/Mie scattering, height fog, volumetric

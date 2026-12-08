@@ -43,6 +43,14 @@ OpenStreetMap Overpass (landuse=forest / natural=wood)
         │  scripts/fetch_osm_forest.py --site lisbon
         ▼
 osm/forest/lisbon_forest.geojson (ODbL, staged to bin/osm/forest/)
+
+OpenStreetMap Overpass (lakes/reservoirs/riverbanks + river/stream/canal)
+        │  scripts/fetch_osm_water.py --site lisbon
+        ▼
+osm/water/lisbon_water.geojson (ODbL, staged to bin/osm/water/)
+        │  OsmWaterAreas: DEM filter > 1 m, UTM 29N, 100 m union mask
+        ▼
+LisbonBrush paints Sapphire_001 inside the water mask
 ```
 
 The raster extent, vertical range, landmark coordinates and regeneration
@@ -77,6 +85,16 @@ Layer 1 is the water volume: a solid map-box slab from the −200 m seabed up to
 the `y = 0` surface. The opaque terrain is above the slab wherever there is
 land, so it occludes the water naturally, while the slab top is the visible
 Tagus/Atlantic surface. Layer 2 stays the video layer.
+
+Inland water comes from `osm/water/lisbon_water.geojson`: `OsmWaterAreas`
+projects the lake/reservoir/riverbank polygons and the river/stream/canal
+centrelines, drops features at or below 1 m DEM height (the Tagus estuary and
+the Atlantic stay on the sea slab) and union-fills them into a 100 m
+`WaterMask`. `LisbonBrush` paints `Sapphire_001` on terrain nodes inside that
+mask, so rivers and reservoirs stay in the terrain layer instead of adding a
+second water octree or a per-feature SDF apply. The fetch script dilates river
+corridors to 160–400 m so the mapped network survives the 125 m terrain
+leaves.
 
 ## Landmark layers
 
@@ -184,7 +202,7 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 
 | File | Role |
 |---|---|
-| `scenes/LisbonLoader.hpp` | Terrain/water/aqueduct-cut stamping, named landmark lookup, scene-forest build, impostor/foliage bindings and camera pose. |
+| `scenes/LisbonLoader.hpp` | Terrain/water/aqueduct-cut stamping, OSM water/woodland masks, named landmark lookup, scene-forest build, impostor/foliage bindings and camera pose. |
 | `scenes/BiomeForestBuilder.hpp/.cpp` | Shared scene-local forest placement, tree generation, impostor bake, SDF stamp and leaf-card build. |
 | `scenes/LisbonGeoreference.hpp` | UTM extent, landmark coordinates/yaw, bridge bearing/dimensions and `utmToWorld`. |
 | `models/statues/CristoReiModel.hpp/.cpp` | Cristo Rei SDF composition and canonical impostor solids. |
@@ -196,9 +214,13 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 | `sdf/primitives/CrenellatedWallDistanceFunction.*` | Crenellated curtain-wall primitive used by the castle. |
 | `math/RasterHeightFunction.*` | GDAL `/vsizip/` tile mosaic + warp, GeoTIFF/PNG decode, world mapping, bilinear sampling and pixel footprint. |
 | `osm/heightmaps/lisbon/N*.zip` | Runtime EU-DEM source tiles (25 m, LAEA), opened one by one through GDAL `/vsizip/`. |
+| `models/infrastructure/OsmForestAreas.hpp/.cpp` | Woodland polygon reader and `ForestMask` rasterizer. |
+| `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer. |
 | `osm/forest/lisbon_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |
+| `osm/water/lisbon_water.geojson` | OSM lake/reservoir/riverbank and river/stream/canal extract loaded at runtime (ODbL). |
 | `osm/heightmaps/README.md` | Provenance, licence, encoding and regeneration. |
 | `scripts/fetch_osm_forest.py` | Reproducible Overpass download, crop and multipolygon assembly for the woodland extracts. |
+| `scripts/fetch_osm_water.py` | Reproducible Overpass download, crop and conversion for the inland-water extracts. |
 
 See also [models/README.md](../models/README.md),
 [utils/README.md](../utils/README.md),

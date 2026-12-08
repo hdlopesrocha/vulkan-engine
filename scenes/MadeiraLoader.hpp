@@ -16,6 +16,7 @@
 #include "../math/geometry/BoundingBox.hpp"
 #include "../math/geometry/BoundingSphere.hpp"
 #include "../models/infrastructure/OsmForestAreas.hpp"
+#include "../models/infrastructure/OsmWaterAreas.hpp"
 #include "../models/tree/foliage/FoliageSettings.hpp"
 #include "../utils/TreeBiomeFamily.hpp"
 #include "BiomeForestAssets.hpp"
@@ -161,9 +162,36 @@ public:
                           << "; painting with LandBrush only" << std::endl;
             }
         }
+        // OSM inland water: the island's reservoirs/lakes and its river,
+        // stream and levada/canal centrelines. The union mask feeds one
+        // masked heightfield water surface after the Atlantic slab.
+        auto waterAreas = std::make_shared<OsmWaterAreas>(
+            ExtractSite{"Madeira", 28, madeira::kCenterEasting,
+                        madeira::kCenterNorthing, madeira::kExtentX,
+                        madeira::kExtentZ},
+            *satellite, 100.0f, 1.0f);
+        {
+            std::string waterError;
+            const std::string waterPath = OsmWaterAreas::resolveDataPath(
+                "osm/water/madeira_water.geojson");
+            if (waterAreas->load(waterPath, waterError)) {
+                const OsmWaterAreas::Stats &stats = waterAreas->stats();
+                std::cout << "\tMadeira.loadScene: inland water from "
+                          << waterPath << " (" << stats.polygons
+                          << " lakes, " << stats.corridors << " rivers, "
+                          << stats.lakeAreaKm2 << " km2, "
+                          << stats.riverLengthKm << " km, "
+                          << stats.coverage * 100.0f << "% of the crop)"
+                          << std::endl;
+            } else {
+                std::cerr << "Madeira.loadScene: inland water unavailable: "
+                          << waterError << std::endl;
+            }
+        }
         // Inside mapped woodland the brush paints the laurisilva forest floor;
         // everywhere else it returns the LandBrush sentinel.
-        const MadeiraBrush terrainBrush(forestAreas->mask());
+        const MadeiraBrush terrainBrush(forestAreas->mask(),
+                                        &waterAreas->mask());
 
         // Centre the cube on the map-box centre so the box sphere fits and
         // Octree::expand() does not double the root.
@@ -195,18 +223,20 @@ public:
             // The Atlantic must reach the far plane in every direction; the
             // 112 x 88 km terrain crop is much smaller than the visible ocean.
             // A 400 km square at 2 km leaves is a flat, cheap surface and
-            // keeps the map-box edge out of the frame.
+            // keeps the map-box edge out of the frame. Octree::expand grows
+            // the 262,144 m water root to the next power-of-two that contains
+            // the slab, so the inland-water nodes survive the expansion.
             constexpr float kOceanHalfExtent = 200'000.0f;
             constexpr float kOceanTileSize = 2'000.0f;
             constexpr float kOceanDepth = -2'000.0f;
-            const BoundingBox waterBox(
-                glm::vec3(-kOceanHalfExtent, kOceanDepth,
-                          -kOceanHalfExtent),
-                glm::vec3(kOceanHalfExtent, 0.0f, kOceanHalfExtent));
             // A 480 km square has a 339 km bounding-sphere radius; the root
             // cube must contain that sphere or Octree::expand() doubles it
             // asymmetrically. Centre a 1,048,576 m cube on the slab centre.
             constexpr float kOceanRootSize = 1'048'576.0f;
+            const BoundingBox waterBox(
+                glm::vec3(-kOceanHalfExtent, kOceanDepth,
+                          -kOceanHalfExtent),
+                glm::vec3(kOceanHalfExtent, 0.0f, kOceanHalfExtent));
             const glm::vec3 waterCenter = waterBox.getCenter();
             transparentLayer.setMin(glm::vec3(
                 -0.5f * kOceanRootSize,
