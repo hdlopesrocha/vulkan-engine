@@ -11,5 +11,6 @@ class ForestMask;
 // LandBrush sentinel, so the island's height/slope biomes still classify it.
 class MadeiraBrush : public OsmBrush {
 public:
-    explicit MadeiraBrush(const ForestMask &mask);
+    explicit MadeiraBrush(const ForestMask &mask,
+                          const WaterMask *waterMask = nullptr);
 };

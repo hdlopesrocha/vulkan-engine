@@ -32,16 +32,16 @@ Terrain material classifier sentinel; the GPU classifies height, slope and Perli
 Base class for the scene terrain brushes. `Octree::apply` calls the
 position-aware overload with the node cube centre, so the brush can consult a
 georeferenced OSM mask at stamp time.
-- `OsmBrush(const ForestMask& mask, int forestMaterial)` — mask and material painted inside it.
+- `OsmBrush(const ForestMask& mask, int forestMaterial, const WaterMask* waterMask = nullptr, int waterMaterial = -1)` — woodland mask/material plus the optional inland-water override.
 - `int paint(const OctreeNode& o) const override` — returns `LAND_BRUSH_INDEX` (no position, so no mask lookup).
-- `int paint(const OctreeNode& o, const glm::vec3& nodeCenter) const override` — returns `forestMaterial` when the node centre is inside the mask, otherwise `LAND_BRUSH_INDEX`.
+- `int paint(const OctreeNode& o, const glm::vec3& nodeCenter) const override` — returns `waterMaterial` when the centre is inside `waterMask`, else `forestMaterial` when inside the woodland mask, otherwise `LAND_BRUSH_INDEX`.
 - `glm::vec3 paintHSV(const OctreeNode& o) const override` — neutral land tint.
 
 ### `MadeiraBrush` (`MadeiraBrush.hpp`)
-- `explicit MadeiraBrush(const ForestMask& mask)` — paints mapped woodland as `kSceneLayerForestFloor004` (`Forest_Floor_004`), falling back to LandBrush elsewhere.
+- `explicit MadeiraBrush(const ForestMask& mask, const WaterMask* waterMask = nullptr)` — paints mapped inland water as `kSceneLayerSapphire001` (`Sapphire_001`), mapped woodland as `kSceneLayerForestFloor004` (`Forest_Floor_004`), falling back to LandBrush elsewhere.
 
 ### `LisbonBrush` (`LisbonBrush.hpp`)
-- `explicit LisbonBrush(const ForestMask& mask)` — paints mapped woodland as `kSceneLayerGroundForest003` (`Ground_Forest_003`), falling back to LandBrush elsewhere.
+- `explicit LisbonBrush(const ForestMask& mask, const WaterMask* waterMask = nullptr)` — paints mapped inland water as `kSceneLayerSapphire001` (`Sapphire_001`), mapped woodland as `kSceneLayerGroundForest003` (`Ground_Forest_003`), falling back to LandBrush elsewhere.
 
 ### `SvgBrush` (`SvgBrush.hpp`)
 

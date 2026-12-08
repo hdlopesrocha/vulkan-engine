@@ -2,5 +2,7 @@
 
 #include "../../scenes/SceneMaterialTable.hpp"
 
-MadeiraBrush::MadeiraBrush(const ForestMask &mask)
-    : OsmBrush(mask, kSceneLayerForestFloor004) {}
+MadeiraBrush::MadeiraBrush(const ForestMask &mask,
+                          const WaterMask *waterMask)
+    : OsmBrush(mask, kSceneLayerForestFloor004, waterMask,
+               kSceneLayerSapphire001) {}
