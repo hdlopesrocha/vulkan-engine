@@ -91,4 +91,7 @@ void MoonWidget::renderContent() {
     ImGui::Spacing();
     ImGui::TextDisabled("Phase follows the Light direction;");
     ImGui::TextDisabled("colour follows the atmosphere (red near the horizon).");
+    ImGui::TextDisabled(
+        "Low airmass/fog also magnifies the disc, so a hazy horizon moon\n"
+        "looks larger/closer (up to roughly 1.35x).");
 }

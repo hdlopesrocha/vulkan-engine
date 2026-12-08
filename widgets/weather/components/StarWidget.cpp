@@ -41,4 +41,7 @@ void StarWidget::renderContent() {
     ImGui::Spacing();
     ImGui::TextDisabled("The real map requires textures/sky/milkyway.jpg;");
     ImGui::TextDisabled("without it the procedural star field is drawn.");
+    ImGui::TextDisabled(
+        "Low-altitude airmass/haze magnifies the Milky Way and stars near the\n"
+        "horizon; the effect follows the atmosphere settings.");
 }

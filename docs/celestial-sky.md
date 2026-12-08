@@ -63,6 +63,14 @@ computed per pixel from the scene light direction.
   coefficients and scale height. At 22° the moon is only slightly warm; at 2°
   the blue channel is almost gone, so the disc turns deep orange-red and is
   strongly dimmed. Overhead it is neutral white.
+* **Atmospheric lens** — the same airmass/fog path that extinguishes the moon
+  also magnifies the apparent sky. `celestialMagnification()` rises with the
+  airmass and the authored fog density, and `celestialMagnifiedDirection()`
+  samples the Milky Way/star photo at a smaller altitude so its features grow
+  toward the horizon. The moon disc uses the same factor on its angular radius:
+  at the default 22° it is only a few percent larger, while a low moon in dense
+  haze can look up to roughly 1.35x closer. The effect is disabled with the
+  atmosphere gate, and the sun's angular size is intentionally untouched.
 * **Daytime** — there is no day/night gate. A moon above the horizon is lit and
   added to the sky at full radiance, so it stays visible against the bright
   daytime sky exactly like the real one.

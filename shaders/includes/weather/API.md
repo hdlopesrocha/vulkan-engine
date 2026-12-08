@@ -86,9 +86,12 @@ caller supplies the wind-blended wave direction and amplitude, normally from
 
 - `float celestialAirmass(float elevationRadians)` — Kasten & Young relative airmass, clamped to [1,40].
 - `vec3 celestialTransmittance(vec3 dir)` — per-channel extinction for a celestial direction.
+- `float celestialHaze()` — authored fog density/distance haze in [0,1]; disables with the atmosphere gate.
+- `float celestialMagnification(vec3 dir)` — airmass × haze magnification for near-horizon celestial features (1 = none).
+- `vec3 celestialMagnifiedDirection(vec3 dir)` — samples the celestial sphere at a smaller altitude to enlarge the Milky Way/star photo near the horizon.
 - `vec3 celestialMapDirection(vec3 dir)` — world direction → galactic photo frame (`sky.starMapTilt`, `sky.starMapYaw`).
 - `vec3 celestialStarMap(vec3 dir, float mask)` — equirectangular star photo, falling back to `starField()`.
-- `vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir)` — lit moon disc with phase from the scene sun. `moonDir` is the CPU-composed base position plus the live orbit phase/inclination from `SkySphere::fillSkyUniform`; `moonAngularRadius` is derived from the physical distance. When `sky.moonTexturesEnabled != 0`, it samples the lunar albedo at binding 30, the tangent-space normal at 31 and the packed roughness/AO/height at 32, mapping the near-side normal to the lunar equirectangular frame; otherwise it uses the procedural surface.
+- `vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir)` — lit moon disc with phase from the scene sun. `moonDir` is the CPU-composed base position plus the live orbit phase/inclination from `SkySphere::fillSkyUniform`; `moonAngularRadius` is derived from the physical distance and is scaled by `celestialMagnification(moonDir)`, so a low moon in haze appears larger/closer. When `sky.moonTexturesEnabled != 0`, it samples the lunar albedo at binding 30, the tangent-space normal at 31 and the packed roughness/AO/height at 32, mapping the near-side normal to the lunar equirectangular frame; otherwise it uses the procedural surface.
 
 ### `WindField.glsl`
 

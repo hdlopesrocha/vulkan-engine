@@ -73,6 +73,45 @@ vec3 celestialTransmittance(vec3 dir) {
     return exp(-clamp(tau, vec3(0.0), vec3(40.0)));
 }
 
+// ── Atmospheric lens ──────────────────────────────────────────────────────
+// A low ray passes through a long air column; the same haze that reddens and
+// dims the moon also bends the apparent sky. This is an artistic version of
+// that refraction: the airmass and the authored fog density scale a small
+// angular magnification near the horizon. It is applied to the Milky Way /
+// star photo and to the moon disc, not to the sun.
+float celestialHaze() {
+    if (sky.atmosphereEnabled == 0u) return 0.0;
+    const float densityHaze = max(sky.fogDensity, 0.0) * 1.2e4;
+    const float distanceHaze = max(sky.fogDistanceDensity, 0.0) * 1.5e5;
+    return clamp(densityHaze + distanceHaze, 0.0, 1.0);
+}
+
+float celestialMagnification(vec3 dir) {
+    if (sky.atmosphereEnabled == 0u) return 1.0;
+    const float elevation = clamp(dir.y, 0.0, 1.0);
+    const float air = clamp((celestialAirmass(asin(elevation)) - 1.0) / 12.0,
+                            0.0, 1.25);
+    const float horizon = 1.0 - smoothstep(0.05, 0.55, elevation);
+    return 1.0 + 0.30 * air * horizon * celestialHaze();
+}
+
+// Magnify the celestial sphere by sampling a smaller altitude for the same
+// azimuth: source features subtend a larger angle near the horizon while the
+// zenith stays fixed. The horizon itself stays at altitude 0, so the fade and
+// the ground clip are unchanged.
+vec3 celestialMagnifiedDirection(vec3 dir) {
+    const float mag = celestialMagnification(dir);
+    if (mag <= 1.001) return dir;
+    const float y = clamp(dir.y, -1.0, 1.0);
+    const float horizontal = sqrt(max(1.0 - y * y, 0.0));
+    if (horizontal < 1.0e-5) return dir;
+    const float sampledAltitude = asin(y) / mag;
+    const float c = cos(sampledAltitude);
+    const float s = sin(sampledAltitude);
+    return normalize(vec3(dir.x / horizontal * c, s,
+                          dir.z / horizontal * c));
+}
+
 // Direction in the star photo's frame (galactic equator horizontal in the
 // source panorama, re-inclined here).
 vec3 celestialMapDirection(vec3 dir) {
@@ -89,9 +128,10 @@ vec3 celestialMapDirection(vec3 dir) {
 // Equirectangular lookup of the real star photo. `mask` is the night factor
 // times the authored star intensity.
 vec3 celestialStarMap(vec3 dir, float mask) {
-    if (sky.starMapEnabled == 0u) return starField(dir, mask);
+    const vec3 lensDir = celestialMagnifiedDirection(normalize(dir));
+    if (sky.starMapEnabled == 0u) return starField(lensDir, mask);
     if (mask <= 0.001) return vec3(0.0);
-    vec3 p = celestialMapDirection(normalize(dir));
+    vec3 p = celestialMapDirection(lensDir);
     float u = atan(p.z, p.x) / (2.0 * CELESTIAL_PI) + 0.5;
     float v = acos(clamp(p.y, -1.0, 1.0)) / CELESTIAL_PI;
     vec3 c = texture(skyStarMap, vec2(u, v)).rgb;
@@ -114,9 +154,13 @@ vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir) {
     float horizon = smoothstep(-0.01, 0.01, moonDir.y);
     if (horizon <= 0.0) return vec3(0.0);
 
+    // The atmosphere magnifies the disc near the horizon; the angular radius
+    // grows with the same airmass/fog every other celestial term uses.
+    const float moonMagnification = celestialMagnification(moonDir);
+    const float angularRadius = sky.moonAngularRadius * moonMagnification;
     float mu = dot(dir, moonDir);
-    float sinR = max(sin(sky.moonAngularRadius), 1.0e-6);
-    float cosR = cos(sky.moonAngularRadius);
+    float sinR = max(sin(angularRadius), 1.0e-6);
+    float cosR = cos(angularRadius);
     if (mu < cosR) return vec3(0.0);
 
     // Local basis across the disc. |q| = 1 at the limb, 0 at its centre.
@@ -134,7 +178,7 @@ vec3 celestialMoon(vec3 dir, vec3 moonDir, vec3 sunDir) {
 
     // Angular edge antialiasing (the disc is only a few pixels wide).
     float ang = acos(clamp(mu, -1.0, 1.0));
-    float edge = 1.0 - smoothstep(sky.moonAngularRadius * 0.90, sky.moonAngularRadius, ang);
+    float edge = 1.0 - smoothstep(angularRadius * 0.90, angularRadius, ang);
 
     // Albedo and relief first, then light the normal-mapped surface.
     vec3 albedo;
