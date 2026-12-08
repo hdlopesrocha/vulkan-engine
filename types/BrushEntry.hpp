@@ -8,6 +8,7 @@
 #include "SecondarySdfOperation.hpp"
 
 #include "BrushSdfTarget.hpp"
+#include "../sdf/composition/CompositeBrush.hpp"
 
 // Represents one SDF brush entry with all parameters needed to populate the scene
 struct BrushEntry {
@@ -130,6 +131,14 @@ struct BrushEntry {
     bool useInterpolation = false;
     float interpolationFactor = 0.5f;
     BrushSdfTarget interpolationTarget{};
+
+    // ── Recursive composite SDF ─────────────────────────────────────────────
+    // When enabled and validated, the editable recursive composition replaces
+    // this entry's single primitive on both the CPU apply path and the GPU
+    // preview. The flattened program is compiled from this value and cached;
+    // it is never stored here.
+    bool useComposite = false;
+    CompositeBrush composite{};
 
     BrushEntry() = default;
 };
