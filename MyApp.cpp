@@ -107,6 +107,8 @@
 #include "sdf/operations/PaintSignedDistanceOperation.hpp"
 #include "sdf/operations/SweepSignedDistanceFunction.hpp"
 #include "sdf/operations/InterpolatedDistanceFunction.hpp"
+#include "sdf/composition/CompositeBrushCompiler.hpp"
+#include "sdf/composition/CompositeBrushSdf.hpp"
 #include "app/BenchCameraController.hpp"
 #include "app/BlenderExportController.hpp"
 #include "app/DropletController.hpp"
@@ -517,6 +519,10 @@ public:
     glm::vec3 cachedSweepStart = glm::vec3(0.0f);
     // Same, for the interpolation target's independent sweep trail.
     glm::vec3 cachedTargetSweepStart_ = glm::vec3(0.0f);
+    // Compiled recursive composition, cached by the CPU model's revision.
+    // Rebuilt and re-uploaded only when the authoritative composition changes.
+    CompiledCompositeBrush cachedComposite_;
+    uint64_t cachedCompositeRevision_ = 0;
 
     // ── Brush undo history (per layer) ─────────────────────────────────────
     // The layer's octree is a pure result of its base scene plus the brushes
@@ -7379,6 +7385,7 @@ void MyApp::updateBrushPreview(uint32_t frameIndex) {
         sceneRenderer->brushRenderer->updateParams(frameIndex, BrushEntry{}, glm::vec3(0.0f),
                                                    glm::vec3(0.0f), 0.0f,
                                                    getWidth(), getHeight());
+        sceneRenderer->brushRenderer->setCompositeProgram(frameIndex, nullptr);
         return;
     }
 
@@ -7427,9 +7434,49 @@ void MyApp::updateBrushPreview(uint32_t frameIndex) {
     float boundsRadius = glm::length(entry->scale);
     computeBrushBounds(*entry, cachedSweepStart, boundsCenter, boundsRadius);
 
-    sceneRenderer->brushRenderer->updateParams(frameIndex, *entry, cachedSweepStart,
-                                               boundsCenter, boundsRadius,
-                                               getWidth(), getHeight(), targetSweepStart);
+    // Recursive composition: compile only when the authoritative CPU model
+    // changed, then upload the cached linear program to this frame's buffers.
+    if (entry->useComposite && entry->composite.hasRoot()) {
+        if (!cachedComposite_.isUpToDateWith(entry->composite)) {
+            cachedComposite_ = compileCompositeBrush(entry->composite);
+            cachedCompositeRevision_ = entry->composite.revision();
+        }
+        sceneRenderer->brushRenderer->setCompositeProgram(
+            frameIndex, cachedComposite_.valid ? &cachedComposite_ : nullptr);
+
+        // Conservative preview bounds: union of every primitive's bounding
+        // sphere (effects and sweeps are padded the same way as the CPU path).
+        bool first = true;
+        for (const CompositePrimitive& primitive : entry->composite.primitives()) {
+            const float radius = glm::length(primitive.scale) +
+                (primitive.useEffect ? std::abs(primitive.effectAmplitude) : 0.0f) +
+                (primitive.sweepMode ? glm::distance(primitive.previousTranslate,
+                                                     primitive.translate) : 0.0f);
+            if (radius <= 0.0f) continue;
+            if (first) {
+                boundsCenter = primitive.translate;
+                boundsRadius = radius;
+                first = false;
+                continue;
+            }
+            const float distance = glm::distance(boundsCenter, primitive.translate);
+            if (distance + radius > boundsRadius) {
+                const float outer = distance + radius;
+                if (distance > 1.0e-6f)
+                    boundsCenter += (primitive.translate - boundsCenter) *
+                                    ((outer - boundsRadius) / distance);
+                boundsRadius = outer;
+            }
+        }
+        sceneRenderer->brushRenderer->updateParams(frameIndex, *entry, cachedSweepStart,
+                                                   boundsCenter, boundsRadius,
+                                                   getWidth(), getHeight(), targetSweepStart);
+    } else {
+        sceneRenderer->brushRenderer->setCompositeProgram(frameIndex, nullptr);
+        sceneRenderer->brushRenderer->updateParams(frameIndex, *entry, cachedSweepStart,
+                                                   boundsCenter, boundsRadius,
+                                                   getWidth(), getHeight(), targetSweepStart);
+    }
 
     // Advance the sweep start for the next frame's trail.
     if (entry->sweepMode) entry->previousTranslate = entry->translate;
@@ -7610,7 +7657,24 @@ void MyApp::applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& swe
                                  updateHandler, deleteHandler);
         }
     };
-    forEachBrushSDF(sampled, model, sweepStart, sampled.minSize, "[applyBrushEventToLayer]", applyEntry);
+    BoundingSphere compositeBounds;
+    if (entry.useComposite && entry.composite.hasRoot()) {
+        // Recursive composite: still uses the existing primitive SDF classes
+        // (CompositeBrushEvaluator constructs them per primitive) and the same
+        // octree apply/effect path. The GPU program is compiled from this same
+        // CPU value by updateBrushPreview().
+        if (validateCompositeBrush(entry.composite)) {
+            CompositeBrushSdf compositeFunc(entry.composite, &loadSvgShapeCached);
+            compositeBounds = compositeFunc.bounds();
+            applyBrushWithEffect(sampled, compositeFunc, octree, brushOp, model, brush,
+                                 simplifier, updateHandler, deleteHandler);
+        } else {
+            std::cerr << "[applyBrushEventToLayer] invalid composite brush, skipping"
+                      << std::endl;
+        }
+    } else {
+        forEachBrushSDF(sampled, model, sweepStart, sampled.minSize, "[applyBrushEventToLayer]", applyEntry);
+    }
 
     // Record the edit scope for the incremental table/vegetation revision.
     // The octree rewrites corner samples down to `minSize`; the analytic brush
@@ -7620,6 +7684,10 @@ void MyApp::applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& swe
     glm::vec3 boundsCenter(entry.translate);
     float boundsRadius = glm::length(entry.scale);
     computeBrushBounds(entry, sweepStart, boundsCenter, boundsRadius);
+    if (compositeBounds.radius > 0.0f) {
+        boundsCenter = compositeBounds.center;
+        boundsRadius = compositeBounds.radius;
+    }
     markRaymarchDirtySphere(targetLayer, boundsCenter,
                             boundsRadius + std::max(sampled.minSize, 0.0f) * 2.0f);
 
