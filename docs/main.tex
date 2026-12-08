@@ -663,7 +663,7 @@ duplication. \quad \textbf{Phase:} 1. \quad \textbf{Risk:} low.
 The file decodes the same shapes with different rules:
 
 \begin{itemize}[leftmargin=1.4em,itemsep=2pt]
-  \item presence-only flags: \code{if (std::getenv("VULKAN_NO_SOLID") != nullptr)};
+  \item presence-only flags: \code{if (std::getenv("VULKAN_NO_VEG") != nullptr)};
   \item numeric flags: \code{std::atoi(env)} with no range check;
   \item clamped integers: \code{std::clamp(std::atoi(env), 1024, 65535)};
   \item floats via \code{std::atof}, sometimes clamped, sometimes not;

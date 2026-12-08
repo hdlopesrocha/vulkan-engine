@@ -1959,9 +1959,9 @@ public:
         // displacement test sweep for the original/displaced-normal views.
         if (const char* env = std::getenv("VULKAN_DEBUG_MODE"))
             settings.debugMode = static_cast<int>(debugModeFromInt(std::atoi(env)));
-        // Headless A/B switches for layer isolation (diagnostics only): each
-        // forces the matching Settings toggle off/on before the first frame.
-        if (std::getenv("VULKAN_NO_SOLID") != nullptr) settings.renderSolid = false;
+        // Headless A/B switches for layer isolation (diagnostics only):
+        // solid layers are toggled through LayersWidget's Render gates, not a
+        // global Settings kill switch.
         if (std::getenv("VULKAN_NO_VEG") != nullptr) settings.vegetationEnabled = false;
         // Headless grass enable (the interactive default is the Settings
         // widget's choice; tests need an explicit switch).
@@ -3622,7 +3622,6 @@ public:
         // first frames of a load (debounced rebuild), in which case the
         // fullscreen draw is a no-op and the depth target stays cleared.
         const bool octreeRaymarchActive = sceneRenderer
-            && settings.renderSolid
             && sceneRenderer->octreeRaymarchRenderer
             && sceneRenderer->brushRenderer;
 
@@ -4160,12 +4159,11 @@ public:
                     // needs a pipeline barrier, which is illegal inside a
                     // rendering instance. Interval 0/1 is traversal only;
                     // interval 2/3 is shading only. The sky draw below is
-                    // outside both. The start mark is skipped when the terrain
-                    // is disabled: an unwritten end query would read back as a
-                    // bogus interval.
-                    if (settings.renderSolid)
-                        profiler_.markTop(solidCmd, frameIdx, 0);
-                    const bool octreeSplit = settings.renderSolid &&
+                    // outside both. Solid/Water visibility is controlled by
+                    // LayersWidget's per-layer Render gates, not a global kill
+                    // switch.
+                    profiler_.markTop(solidCmd, frameIdx, 0);
+                    const bool octreeSplit =
                         this->sceneRenderer->octreeRaymarchRenderer &&
                         this->sceneRenderer->octreeRaymarchRenderer->recordTraversalPass(
                             solidCmd, this, frameIdx, solidW, solidH, solidDepthView,
@@ -4195,68 +4193,66 @@ public:
 
                     profiler_.markTop(solidCmd, frameIdx, 10);
 
-                    if (settings.renderSolid) {
-                        // R1 pass 2 reads the hit record and writes the final
-                        // colour; the single-pass fallback marches and shades
-                        // in one draw (march-telemetry debug views only).
-                        if (octreeSplit) {
-                            profiler_.markTop(solidCmd, frameIdx, 2);
-                            this->sceneRenderer->octreeRaymarchRenderer->drawShading(
-                                solidCmd, this, frameIdx, solidW, solidH,
-                                getMainDescriptorSet(), brushParamsSet);
-                            profiler_.markBottom(solidCmd, frameIdx, 3);
-                        } else {
-                            this->sceneRenderer->octreeRaymarchRenderer->draw(
-                                solidCmd, this, frameIdx, solidW, solidH,
-                                getMainDescriptorSet(), brushParamsSet);
-                            // Single-pass debug views: traversal + shading are
-                            // one draw, so interval 0/1 owns the whole march.
-                            profiler_.markBottom(solidCmd, frameIdx, 1);
-                        }
+                    // R1 pass 2 reads the hit record and writes the final
+                    // colour; the single-pass fallback marches and shades
+                    // in one draw (march-telemetry debug views only).
+                    if (octreeSplit) {
+                        profiler_.markTop(solidCmd, frameIdx, 2);
+                        this->sceneRenderer->octreeRaymarchRenderer->drawShading(
+                            solidCmd, this, frameIdx, solidW, solidH,
+                            getMainDescriptorSet(), brushParamsSet);
+                        profiler_.markBottom(solidCmd, frameIdx, 3);
+                    } else {
+                        this->sceneRenderer->octreeRaymarchRenderer->draw(
+                            solidCmd, this, frameIdx, solidW, solidH,
+                            getMainDescriptorSet(), brushParamsSet);
+                        // Single-pass debug views: traversal + shading are
+                        // one draw, so interval 0/1 owns the whole march.
+                        profiler_.markBottom(solidCmd, frameIdx, 1);
+                    }
 
-                        // Tree impostor billboards: opaque cutout quads in the
-                        // same color+depth scope. The vertex shader culls
-                        // instances inside the per-asset hand-off distance,
-                        // where the SDF tree root is unhidden by
-                        // updateTreeRealLayer() (same frame, visibility bit
-                        // only - no table rebuild). A full-impostor layer
-                        // (Render off, Impostor on) is pushed with a near-zero
-                        // cull distance, so it covers the near range too.
-                        if (this->sceneRenderer->treeImpostorRenderer) {
-                            profiler_.markTop(solidCmd, frameIdx, 30);
-                            this->sceneRenderer->treeImpostorRenderer->draw(
-                                this, solidCmd, frameIdx, getMainDescriptorSet(),
-                                settings.impostorDistance);
-                            profiler_.markBottom(solidCmd, frameIdx, 31);
-                        }
-                        // Instanced leaf cards for the same trees. Alpha-cutout
-                        // opaque cards, same colour+depth scope, drawn after the
-                        // billboards so they win the depth tie at the trunk.
-                        if (this->sceneRenderer->foliageRenderer) {
-                            profiler_.markTop(solidCmd, frameIdx, 28);
-                            this->sceneRenderer->foliageRenderer->draw(
-                                this, solidCmd, frameIdx, getMainDescriptorSet());
-                            // Alpha-cutout cards write colour + depth. A
-                            // timestamp write accepts one stage; colour output
-                            // is the last stage of the cutout draw, so the
-                            // interval tail is the card fragment output rather
-                            // than the next ALL_COMMANDS start mark.
-                            profiler_.markBottom(
-                                solidCmd, frameIdx, 29,
-                                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
-                        }
+                    // Tree impostor billboards: opaque cutout quads in the
+                    // same color+depth scope. The vertex shader culls
+                    // instances inside the per-asset hand-off distance,
+                    // where the SDF tree root is unhidden by
+                    // updateTreeRealLayer() (same frame, visibility bit
+                    // only - no table rebuild). A full-impostor layer
+                    // (Render off, Impostor on) is pushed with a near-zero
+                    // cull distance, so it covers the near range too.
+                    if (this->sceneRenderer->treeImpostorRenderer) {
+                        profiler_.markTop(solidCmd, frameIdx, 30);
+                        this->sceneRenderer->treeImpostorRenderer->draw(
+                            this, solidCmd, frameIdx, getMainDescriptorSet(),
+                            settings.impostorDistance);
+                        profiler_.markBottom(solidCmd, frameIdx, 31);
+                    }
+                    // Instanced leaf cards for the same trees. Alpha-cutout
+                    // opaque cards, same colour+depth scope, drawn after the
+                    // billboards so they win the depth tie at the trunk.
+                    if (this->sceneRenderer->foliageRenderer) {
+                        profiler_.markTop(solidCmd, frameIdx, 28);
+                        this->sceneRenderer->foliageRenderer->draw(
+                            this, solidCmd, frameIdx, getMainDescriptorSet());
+                        // Alpha-cutout cards write colour + depth. A
+                        // timestamp write accepts one stage; colour output
+                        // is the last stage of the cutout draw, so the
+                        // interval tail is the card fragment output rather
+                        // than the next ALL_COMMANDS start mark.
+                        profiler_.markBottom(
+                            solidCmd, frameIdx, 29,
+                            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+                    }
 
-                        // Droplets: direct SDF ray marching in the same pass
-                        // after the opaque geometry (depth test against the
-                        // solid depth, no depth write, premultiplied coverage
-                        // blend). Reads the state the dispatches above wrote.
-                        {
-                            VkImageView skyView = this->sceneRenderer->skyRenderer
-                                ? this->sceneRenderer->skyRenderer->getSkyView(frameIdx)
-                                : VK_NULL_HANDLE;
-                            droplets_.draw(this, solidCmd, frameIdx,
-                                           getMainDescriptorSet(), skyView, settings);
-                        }
+                    // Droplets: direct SDF ray marching in the same pass
+                    // after the opaque geometry (depth test against the
+                    // solid depth, no depth write, premultiplied coverage
+                    // blend). Reads the state the dispatches above wrote.
+                    {
+                        VkImageView skyView = this->sceneRenderer->skyRenderer
+                            ? this->sceneRenderer->skyRenderer->getSkyView(frameIdx)
+                            : VK_NULL_HANDLE;
+                        droplets_.draw(this, solidCmd, frameIdx,
+                                       getMainDescriptorSet(), skyView, settings);
                     }
 
                     profiler_.markBottom(solidCmd, frameIdx, 11);

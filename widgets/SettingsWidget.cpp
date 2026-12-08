@@ -51,8 +51,6 @@ void SettingsWidget::render() {
     sections.emplace_back([this]() {
         ImGuiHelpers::SectionTitle("Rendering");
         ImGuiComponents::ColSeparator();
-        ImGui::Checkbox("Render Solid", &settings.renderSolid);
-        ImGuiComponents::TooltipOnHover("Toggle rendering of the main solid scene (terrain/meshes)");
         // Grass representation selector: bladed tufts + impostors, or none.
         {
             const char* kGrassModes[] = { "Bladed", "None" };

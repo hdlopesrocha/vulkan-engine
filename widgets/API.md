@@ -105,7 +105,7 @@ preview (six 512 px cells) without creating an ImGui texture descriptor.
 
 ### `LayersWidget` (`LayersWidget.hpp`)
 
-Active `Scene` layer list: Render/Impostor gates, renderer kind and add/remove. App-global shared layers (the biome trees) are listed in a separate section with Render/Impostor gates but no rename/renderer/remove edits.
+Active `Scene` layer list: the Render gates are the only solid/water visibility controls (there is no global "Render Solid" setting), plus Impostor gates, renderer kind and add/remove. App-global shared layers (the biome trees) are listed in a separate section with Render/Impostor gates but no rename/renderer/remove edits.
 
 - `LayersWidget(Scene* scene, SceneRenderer* renderer, std::function<void()> onLayersChanged = {}, std::function<void(Layer::Id)> onLayerRepopulate = {})` — binds the scene/renderer and the optional app callbacks (none owned).
 - `void render() override` — draws the per-scene rows, then the "Global layers (shared)" section (`Scene::globalLayerCount/globalLayerAt`), grouped by tree family, showing billboard/card counts.
@@ -199,7 +199,7 @@ Thumbnail viewer for sky/solid/water/brush/SDF/vegetation targets with a depth-l
 
 ### `SettingsWidget` (`SettingsWidget.hpp`)
 
-Global `Settings` editor with optional pointers to the atmosphere/cloud/sky blocks and the editor-theme selector.
+Global `Settings` editor with optional pointers to the atmosphere/cloud/sky blocks and the editor-theme selector. Solid/water visibility is not here: it is the per-layer Render gate in `LayersWidget`.
 
 - `explicit SettingsWidget(Settings& settings, AtmosphereSettings* atmosphere = nullptr, CloudSettings* clouds = nullptr, SkySettings* sky = nullptr)` — binds the global settings and optional sub-blocks (none owned).
 - `void render() override` — draws the editor; the reset control restores application defaults, including the futuristic editor theme.

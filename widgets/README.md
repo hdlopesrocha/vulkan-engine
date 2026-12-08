@@ -51,8 +51,10 @@ service pointers where noted).
 - `WidgetManager` does not own the edited state, and nothing here owns a
   renderer, `Scene`, `Settings` or `Camera`; those lifetimes stay with `MyApp`.
   `ImpostorWidget` and `VideoTextureWidget` hold `shared_ptr` services.
-- `LayersWidget` uses the Render gate as the only toggle for chunk-meshed
-  layers (freeing meshes on hide, repopulating on show or renderer switch).
+- `LayersWidget` uses the Render gate as the only toggle for solid/water
+  rendering (freeing meshes on hide, repopulating on show or renderer
+  switch); there is no global "Render Solid" switch — turning every solid
+  layer off in LayersWidget hides the whole solid scene.
   For impostor-backed layers Render and Impostor are independent: Render off
   does not repopulate chunks, it only notifies the host so `MyApp` switches
   between real-only, hand-off and full-impostor modes.

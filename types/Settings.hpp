@@ -56,8 +56,6 @@ public:
     // Minimal preset disables; Maximum enables. Default off: the sky
     // gradient renders without the volumetric march.
     bool cloudsEnabled = false;
-    // Toggle rendering of the main solid scene (terrain/meshes)
-    bool renderSolid = true;
     // Bladed grass (triangle tufts + impostors). Derived from grassMode every
     // frame (MyApp): true unless GrassMode::None.
     bool vegetationEnabled = false;
