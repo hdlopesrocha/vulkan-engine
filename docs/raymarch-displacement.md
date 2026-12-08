@@ -600,7 +600,7 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
 | `shaders/renderer/octree/OctreeRaymarchTrace.frag`, `OctreeRaymarchShade.frag` | Split march + shade path |
 | `shaders/renderer/octree/OctreeRaymarch.frag` | Single-pass fallback for march-telemetry debug views |
 | `vulkan/renderer/octree/OctreeRaymarchRenderer.*` | Node-table pipeline + record path |
-| `widgets/TextureViewerWidget.cpp` | Material/texture and pattern displacement editor |
+| `widgets/textures/MaterialsTab.cpp` | Material/texture and pattern displacement editor |
 | `widgets/Brush3dWidget.cpp` | Secondary-SDF authoring and segment defaults |
 | `widgets/components/SecondarySdfControls.hpp` | Shared primitive/blend editor |
 | `widgets/RaymarchWidget.cpp` | Global path / AO switches |

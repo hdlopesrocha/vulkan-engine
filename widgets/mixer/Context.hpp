@@ -1,25 +1,33 @@
 #pragma once
 
+#include <functional>
+#include <string>
+#include <unordered_map>
+
+#include "../../math/NoiseFieldCpu.hpp"
+#include "../../materials/GroupMixerSettings.hpp"
 #include "../../utils/Brush3dManager.hpp"
+#include "components/MaskHeightCache.hpp"
 
 class MaterialMixLibrary;
 class TextureArrayManager;
 struct BrushEntry;
-struct GroupMixerSettings;
 
 namespace mixer_ui {
 
-// Borrowed state for one mixer window frame. The window owns the selection
-// indices; the library, brush manager and texture array are owned by MyApp.
+// Borrowed state for the single-panel Mixer window. The window owns only
+// selection and preview caches; authored records stay in MaterialMixLibrary.
 struct Context {
     Brush3dManager& manager;
     MaterialMixLibrary& library;
-    TextureArrayManager* textures = nullptr;  // borrowed albedo layers for previews
+    TextureArrayManager* textures = nullptr;
     BrushEntry* entry = nullptr;
-    int targetKind = 0;  // 0 = Material Group, 1 = Terrain Mixer
-    int targetIndex = 0;
-
-    GroupMixerSettings* selectedSettings() const;
+    std::unordered_map<uint32_t, GroupMixerSettings>& maskSettings;
+    NoiseFieldCpu& noise;
+    MaskHeightCache& heights;
+    size_t materialIndex = 0;
+    int selectedKind = 0;  // 0 group, 1 terrain mixer, 2 texture mixer
+    int selectedMixer = -1;
 };
 
 } // namespace mixer_ui

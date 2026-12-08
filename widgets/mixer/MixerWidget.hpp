@@ -1,15 +1,18 @@
 #pragma once
 
+#include <unordered_map>
+
 #include "../Widget.hpp"
+#include "../../math/NoiseFieldCpu.hpp"
 #include "Context.hpp"
+#include "components/MaskHeightCache.hpp"
 #include "../../utils/Brush3dManager.hpp"
 
 class MaterialMixLibrary;
 class TextureArrayManager;
 
-// Single Texture Mixer editor window. The tab bar owns only the selection
-// state; every control borrows a MaterialMixLibrary, BrushEntry or texture
-// array reference.
+// Single-panel Texture Mixer editor: navigator table, material/group sides,
+// all mixer fields and a CPU mask preview.
 class MixerWidget : public Widget {
 public:
     MixerWidget(Brush3dManager& manager, MaterialMixLibrary& library,
@@ -17,5 +20,9 @@ public:
     void render() override;
 
 private:
+    std::unordered_map<uint32_t, GroupMixerSettings> maskSettings_;
+    NoiseFieldCpu noise_{NoiseFieldCpu::kDefaultResolution,
+                         NoiseFieldCpu::kDefaultSliceCount};
+    MaskHeightCache heights_;
     mixer_ui::Context context_;
 };

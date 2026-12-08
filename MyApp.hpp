@@ -79,7 +79,7 @@
 #include "models/tree/foliage/FoliageSystem.hpp"
 #include "vulkan/renderer/foliage/FoliageRenderer.hpp"
 #include "services/ImpostorService.hpp"
-#include "widgets/TextureViewerWidget.hpp"
+#include "widgets/textures/TextureViewerWidget.hpp"
 #include "services/VideoTextureService.hpp"
 #include "widgets/VideoTextureWidget.hpp"
 #include "widgets/CameraWidget.hpp"
@@ -2090,6 +2090,7 @@ public:
     void createTextureViewerPanel() {
         textureViewer = std::make_shared<TextureViewerWidget>();
         textureViewer->init(&textureArrayManager, &materials);
+        textureViewer->setMaterialMixLibrary(&materialMixLibrary);
         textureViewer->setImageCount(static_cast<uint32_t>(textureTriples_.size()));
         textureViewer->setVideoSlotNamesProvider([this]() {
             std::vector<std::string> names;

@@ -415,7 +415,7 @@ primary envelope and does not exhibit that fill.
 | `shaders/includes/octree/RaymarchPrelude.glsl` | camera/shadow marches, CSG step and cross-node hit |
 | `shaders/includes/octree/RaymarchShadeBody.glsl` | hit shading |
 | `widgets/components/SecondarySdfControls.hpp` | shared blend editor |
-| `widgets/Brush3dWidget.cpp`, `widgets/TextureViewerWidget.cpp` | editor integration |
+| `widgets/Brush3dWidget.cpp`, `widgets/textures/MaterialsTab.cpp` | editor integration |
 | `MyApp.cpp` | brush sync, bounds, blend-test overrides |
 | `scenes/SceneMaterialController.cpp`, `scenes/SceneMaterialTable.cpp` | catalogue pattern materials |
 | `scenes/PatternTestLoader.hpp` | 13-object pattern test scene |

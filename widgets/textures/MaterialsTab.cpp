@@ -1,16 +1,16 @@
-#include "TextureViewerWidget.hpp"
+#include "MaterialsTab.hpp"
 
 #include <string>
 #include <iostream>
 #include <algorithm>
 #include <cfloat>
-#include "components/ColumnLayout.hpp"
-#include "components/ColumnSection.hpp"
-#include "components/MaterialEditor.hpp"
-#include "components/ScrollablePicker.hpp"
-#include "components/SecondarySdfControls.hpp"
-#include "../services/VideoTextureService.hpp"
-#include "../types/SecondarySdfPattern.hpp"
+#include "../components/ColumnLayout.hpp"
+#include "../components/ColumnSection.hpp"
+#include "../components/MaterialEditor.hpp"
+#include "../components/ScrollablePicker.hpp"
+#include "../components/SecondarySdfControls.hpp"
+#include "../../services/VideoTextureService.hpp"
+#include "../../types/SecondarySdfPattern.hpp"
 
 namespace {
 constexpr float kPreviewSize = 256.0f;
@@ -40,18 +40,20 @@ const PreviewTab kPreviewTabs[] = {
 };
 }
 
-void TextureViewerWidget::render() {
+bool textures_ui::drawMaterialsTab(Context& ctx) {
     using namespace ImGuiComponents;
-
-    if (!arrayManager || !materials) return;
-
-    auto wg = ImGuiComponents::BeginColumnWindow(displayTitle().c_str(), &isOpen);
-    if (!wg.visible()) return;
+    TextureArrayManager* arrayManager = &ctx.textures;
+    std::vector<MaterialProperties>* materials = &ctx.materials;
+    size_t& currentIndex = ctx.materialIndex;
+    uint32_t& imageCount = ctx.imageCount;
+    auto& onMaterialChanged = ctx.onMaterialChanged;
+    auto& videoSlotNamesProvider = ctx.videoSlotNamesProvider;
+    auto& videoPreviewProvider = ctx.videoPreviewProvider;
 
     size_t tc = materials->size();
     if (tc == 0) {
         ImGui::Text("No textures loaded");
-        return;
+        return false;
     }
     if (currentIndex >= tc) currentIndex = 0;
 
@@ -64,9 +66,24 @@ void TextureViewerWidget::render() {
         ImGui::Text("Material");
         ColSeparator();
         MaterialProperties& mat = (*materials)[currentIndex];
+        // Material type is a tab bar here; the shared editor keeps the rest of
+        // the per-kind fields (including the Video slot).
+        if (ImGui::BeginTabBar("MaterialKindTabs")) {
+            for (int k = 0; k <= static_cast<int>(MaterialKind::Foliage); ++k) {
+                const MaterialKind kind = static_cast<MaterialKind>(k);
+                if (ImGui::BeginTabItem(materialKindName(kind))) {
+                    if (mat.kind != kind) {
+                        mat.kind = kind;
+                        materialDirty = true;
+                    }
+                    ImGui::EndTabItem();
+                }
+            }
+            ImGui::EndTabBar();
+        }
         std::vector<std::string> slotNames;
         if (videoSlotNamesProvider) slotNames = videoSlotNamesProvider();
-        if (MaterialEditor::render(mat, slotNames, "tex_mat")) materialDirty = true;
+        if (MaterialEditor::render(mat, slotNames, "tex_mat", false)) materialDirty = true;
     }});
 
     sections.push_back({[&]() {
@@ -91,96 +108,6 @@ void TextureViewerWidget::render() {
         ImGui::PopID();
         ImGui::TextWrapped("Use the Preview tabs to pick Albedo / Normal / Height / Roughness / AO thumbnails.");
 
-        // ── Video clips ────────────────────────────────────────────────────
-        // Videos are first-class texture sources here: their live thumbnails
-        // can be assigned to the current material, which turns it into a Video
-        // material so the blend mode and lighting controls above apply. Play
-        // and loop are exposed next to the assignment so a paused clip is one
-        // click away from playing.
-        if (videoService && videoService->count() > 0) {
-            ImGui::Spacing();
-            ColSeparator();
-            ImGui::Text("Video clips");
-            MaterialProperties& videoMat = (*materials)[currentIndex];
-            const std::vector<VideoTextureService::VideoState> videoStates = videoService->states();
-            int selectedVideo = -1;
-            for (size_t i = 0; i < videoStates.size(); ++i) {
-                const auto& vs = videoStates[i];
-                if (videoMat.kind == MaterialKind::Video &&
-                    videoMat.textureIndex == static_cast<int>(vs.slot)) {
-                    selectedVideo = static_cast<int>(i);
-                }
-                ImGui::PushID(static_cast<int>(i));
-                const ImTextureID thumb = videoService->previewTexture(vs.slot);
-                bool assigned = false;
-                if (thumb) {
-                    assigned = ImGui::ImageButton("clip", thumb, ImVec2(44.0f, 44.0f));
-                } else {
-                    assigned = ImGui::Button("empty", ImVec2(44.0f, 44.0f));
-                }
-                if (assigned) {
-                    videoMat.kind = MaterialKind::Video;
-                    videoMat.textureIndex = static_cast<int>(vs.slot);
-                    videoService->setPlaying(i, true);
-                    videoService->setLooping(i, true);
-                    materialDirty = true;
-                    selectedVideo = static_cast<int>(i);
-                }
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("%s (slot %u)\nClick to assign it to material %zu.",
-                                      vs.name.c_str(), vs.slot, currentIndex);
-                }
-                ImGui::PopID();
-                if ((i + 1) % 6 != 0) ImGui::SameLine();
-            }
-            ImGui::NewLine();
-            if (selectedVideo >= 0) {
-                const auto& vs = videoStates[static_cast<size_t>(selectedVideo)];
-                ImGui::Text("%s  %.2f / %.2f s", vs.name.c_str(), vs.clock, vs.duration);
-                if (!vs.playing) {
-                    ImGui::SameLine();
-                    ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.15f, 1.0f), "paused");
-                }
-                bool playing = vs.playing;
-                if (ImGui::Checkbox("play", &playing))
-                    videoService->setPlaying(static_cast<size_t>(selectedVideo), playing);
-                ImGui::SameLine();
-                bool looping = vs.looping;
-                if (ImGui::Checkbox("loop", &looping))
-                    videoService->setLooping(static_cast<size_t>(selectedVideo), looping);
-            } else if (videoMat.kind == MaterialKind::Video) {
-                ImGui::TextDisabled("textureIndex %d does not name a loaded clip", videoMat.textureIndex);
-            }
-            if (videoMaterialIndex >= 0 && static_cast<size_t>(videoMaterialIndex) < tc) {
-                if (ImGui::Button("Select video cube material")) {
-                    currentIndex = static_cast<size_t>(videoMaterialIndex);
-                }
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("Jump to material %d (kind Video on the video-layer demo cube).",
-                                      videoMaterialIndex);
-                }
-                if (onFocusVideoCube) {
-                    ImGui::SameLine();
-                    if (ImGui::Button("Focus video cube")) onFocusVideoCube();
-                    if (ImGui::IsItemHovered()) {
-                        ImGui::SetTooltip("Move the camera in front of the video-layer demo cube.");
-                    }
-                }
-            }
-            if (ImGui::SmallButton("Play all")) {
-                for (size_t i = 0; i < videoStates.size(); ++i) videoService->setPlaying(i, true);
-            }
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Pause all")) {
-                for (size_t i = 0; i < videoStates.size(); ++i) videoService->setPlaying(i, false);
-            }
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Loop all")) {
-                for (size_t i = 0; i < videoStates.size(); ++i) videoService->setLooping(i, true);
-            }
-            ImGui::TextDisabled("Video shading/blending is applied by the video layer "
-                                "(demo cube material %d).", videoMaterialIndex);
-        }
     }});
 
     sections.push_back({[&]() {
@@ -265,7 +192,7 @@ void TextureViewerWidget::render() {
                         FieldLabel(tab.chooseLabel, "Click a thumbnail to select this texture layer.");
                         size_t idx = currentIndex;
                         if (ScrollableTexturePicker(tab.pickerId, arrayManager->layerAmount, idx,
-                                [this, map](size_t l) { return arrayManager->getImTexture(l, map); },
+                                [&, map](size_t l) { return arrayManager->getImTexture(l, map); },
                                 48.0f, 2, true, true, kColumnWidth)) {
                             currentIndex = idx;
                         }
@@ -467,11 +394,5 @@ void TextureViewerWidget::render() {
     LayoutSections(sections, cachedH, estimates);
 
     if (materialDirty && onMaterialChanged) onMaterialChanged(currentIndex);
-}
-
-TextureViewerWidget::TextureViewerWidget() : Widget("Textures", u8"\uf03e") {}
-
-void TextureViewerWidget::init(TextureArrayManager* arrayManager_, std::vector<MaterialProperties>* materials_) {
-    this->arrayManager = arrayManager_;
-    this->materials = materials_;
+    return false;
 }

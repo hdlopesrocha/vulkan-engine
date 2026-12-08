@@ -179,7 +179,7 @@ material panel shows the resolved fixed axis.
 - `shaders/includes/octree/DisplacementField.glsl` — shared frame, primitive
   SDFs, CSG and conservative bounds.
 - `widgets/components/SecondarySdfControls.hpp` — shared editor block.
-- `widgets/Brush3dWidget.cpp`, `widgets/TextureViewerWidget.cpp` — UI.
+- `widgets/Brush3dWidget.cpp`, `widgets/textures/MaterialsTab.cpp` — UI.
 - `MyApp.cpp` — brush/material sync, pattern count, headless overrides.
 - `scenes/SceneMaterialController.cpp`, `scenes/SceneMaterialTable.cpp` — the
   pattern materials for the catalogue/test scenes (including the stellated

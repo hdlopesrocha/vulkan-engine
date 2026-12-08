@@ -1,7 +1,6 @@
 # `widgets/mixer/` API
 
-Signature reference for the Texture Mixer editor window. All state is borrowed;
-only the window owns its tab selection state.
+Signature reference for the single-panel Texture Mixer window.
 
 ## Structs
 
@@ -11,12 +10,14 @@ only the window owns its tab selection state.
 struct Context {
     Brush3dManager& manager;
     MaterialMixLibrary& library;
-    TextureArrayManager* textures = nullptr;  // borrowed albedo layers
+    TextureArrayManager* textures = nullptr;
     BrushEntry* entry = nullptr;
-    int targetKind = 0;  // 0 = Material Group, 1 = Terrain Mixer
-    int targetIndex = 0;
-
-    GroupMixerSettings* selectedSettings() const;
+    std::unordered_map<uint32_t, GroupMixerSettings>& maskSettings;
+    NoiseFieldCpu& noise;
+    MaskHeightCache& heights;
+    size_t materialIndex = 0;
+    int selectedKind = 0;  // 0 group, 1 terrain, 2 texture
+    int selectedMixer = -1;
 };
 ```
 
@@ -33,12 +34,20 @@ void render() override;
 ## Free functions
 
 ```cpp
-bool mixer_ui::drawMixersTab(mixer_ui::Context& context);
-bool mixer_ui::drawPreviewTab(mixer_ui::Context& context);  // read-only grid of all mixers
-bool mixer_ui::drawNoiseTab(mixer_ui::Context& context);
+bool mixer_ui::drawMixerPanel(Context& ctx);
 ```
 
-Both return true when an edited value changed. `drawNoiseTab` edits a shared
-`GroupMixerSettings`; `MixerWidget::render()` calls `library.touch()` when it
-changes. `drawMixersTab` only reads mixers for the preview and never dirties the
-library by itself.
+Returns true when an authored record changed; `MixerWidget::render()` calls
+`MaterialMixLibrary::touch()`. The panel contains a full-width navigator grid
+(same layout as the Textures Groups tab), both source/target columns, the
+selected record's full editor and the mask preview.
+
+## Contracts
+
+- `selectedKind` chooses the family; `selectedMixer` indexes it. Texture
+  mixers keep their mask in `Context::maskSettings`; group and terrain mixers
+  use their own `mixer` field.
+- `MaterialPicker` writes a material id or a group id; texture mixers encode a
+  group side in `Entry::flags & 1` and keep `Entry::group` as the group id.
+- Mask previews are sRGB-space CPU tiles, not pixel-exact shader output.
+- See [`components/API.md`](components/API.md) for the reusable panels.

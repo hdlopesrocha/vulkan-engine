@@ -5,13 +5,16 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "../vulkan/resources/TextureArrayManager.hpp"
-#include "../vulkan/resources/MaterialManager.hpp"
+#include "../../vulkan/resources/TextureArrayManager.hpp"
+#include "../../vulkan/resources/MaterialManager.hpp"
 #include "types/MaterialProperties.hpp"
-#include "Widget.hpp"
+#include "../Widget.hpp"
 
+class MaterialMixLibrary;
 class VideoTextureService;
 
+// Window shell for the Textures panel: a Materials tab (the former single
+// panel) and a Groups tab that browses, previews and edits material groups.
 class TextureViewerWidget : public Widget {
 public:
     TextureViewerWidget();
@@ -36,12 +39,16 @@ public:
     // Optional camera jump to the video-layer demo cube, so blend-mode edits
     // can be checked on geometry that actually composites the video.
     void setOnFocusVideoCube(std::function<void()> cb) { onFocusVideoCube = std::move(cb); }
+    // Material groups are browsed/edited in the Groups tab; borrowed.
+    void setMaterialMixLibrary(MaterialMixLibrary* library) { materialMixLibrary = library; }
 
 private:
     TextureArrayManager* arrayManager = nullptr;
     std::vector<MaterialProperties>* materials = nullptr;
+    MaterialMixLibrary* materialMixLibrary = nullptr;
     size_t currentIndex = 0;
     uint32_t imageCount = 0;
+    int groupIndex = -1;
     std::function<void(size_t)> onMaterialChanged;
     std::function<std::vector<std::string>()> videoSlotNamesProvider;
     std::function<ImTextureID(uint32_t, int)> videoPreviewProvider;

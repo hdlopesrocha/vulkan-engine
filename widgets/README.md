@@ -24,7 +24,7 @@ service pointers where noted).
 | `Brush3dWidget.hpp/.cpp` | Brush entry editor: target layer, SDF type, material/brush map, file-backed SVG/extrusion inputs and secondary-SDF controls. |
 | `CompositeBrushWidget.hpp/.cpp` | Edits the selected brush's recursive composite SDF tree (including linear `Blend`). Replaces the removed two-SDF interpolation window. |
 | `mixer/` | Texture Mixer editor window, tabs and noise-specific panels; see [`mixer/README.md`](mixer/README.md). |
-| `TextureViewerWidget.hpp/.cpp` | Base texture-layer browser with `MaterialProperties` editing, map previews and video-slot assignment. |
+| `textures/` | Textures editor window: Materials and Groups tabs, group previews and group editing; see [`textures/README.md`](textures/README.md). |
 | ~~`TextureMixerWidget.hpp/.cpp`~~ | Removed: the baked-texture mixer editor is superseded by `MaterialMixLibrary` / `TextureMaterialMixer` (see `mixer/` and the `mixer.set` agent command). |
 | `VideoTextureWidget.hpp/.cpp` | Clip list, load/unload, transport/seek/loop, live previews and the material bound to each video slot. |
 | `ImpostorWidget.hpp/.cpp` | `ImpostorService` capture/inspection of Fibonacci-sphere grass billboard views, plus a read-only tree-impostor atlas browser (layer combo, view grid, zoom preview, wind controls) attached through `setTreeImpostorRenderer()`. |
@@ -70,6 +70,6 @@ service pointers where noted).
 - Supporting value types own their headers: `StatsOverlayData.hpp` and
   `StatsMemoryBudget.hpp` hold the overlay snapshot, and
   [weather/Context.hpp](weather/Context.hpp) holds the weather tab context.
-  Panels stay in the header named after them (for example
-  `TextureViewerWidget.hpp`; its panel class is `TextureViewerWidget`, matching
-  the file name, with unchanged behaviour).
+  Panels stay in the header named after them; the composed Textures panel is
+  `textures/TextureViewerWidget.hpp`, and its Materials/Groups tab content lives
+  in `textures/MaterialsTab.*` and `textures/GroupsTab.*`.

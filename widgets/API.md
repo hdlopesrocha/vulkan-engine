@@ -220,9 +220,11 @@ Draws the top-left performance overlay from an app-filled snapshot (`StatsOverla
 - `void setSelected(TestShape shape)` — current selection.
 - `void setSceneActive(bool active)` — gates the panel to an active TestScene tab.
 
-### `TextureViewerWidget` (`TextureViewerWidget.hpp`)
+### `TextureViewerWidget` (`textures/TextureViewerWidget.hpp`)
 
-Base texture-layer browser with `MaterialProperties` editing, map previews and video-slot assignment.
+Textures window shell with a Materials tab (material/browser editor) and a Groups tab
+(group previews and editing). Exact tab/component signatures are in
+[`textures/API.md`](textures/API.md).
 
 - `TextureViewerWidget()` — constructs an unbound panel.
 - `void init(TextureArrayManager* arrayManager_, std::vector<MaterialProperties>* materials_)` — binds the array manager and material array (none owned).
@@ -234,6 +236,7 @@ Base texture-layer browser with `MaterialProperties` editing, map previews and v
 - `void setVideoService(VideoTextureService* service)` — full video service for listing, assigning and transporting clips (not owned).
 - `void setVideoMaterialIndex(int index)` — material painted on the video-layer demo cube.
 - `void setOnFocusVideoCube(std::function<void()> cb)` — optional camera jump to the demo cube.
+- `void setMaterialMixLibrary(MaterialMixLibrary* library)` — binds the material-group library used by the Groups tab.
 
 ### `TreeWidget` (`TreeWidget.hpp`)
 

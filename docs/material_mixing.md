@@ -628,12 +628,25 @@ projection introduced a cross-term (`P · ds/dp`) that compressed or reversed
 the pattern inside a triangle and made the texture swim at cell seams.
 `fragUV` remains the averaged scale for debug views and displacement.
 
-The window's Preview tab shows **all** explicit mixers at once as a grid of
-2D results: the albedo layers of each mixer's contributions are stacked with
-alpha derived from their normalized weights, using the existing per-layer ImGui
-descriptors. It is a
-cheap sRGB-space authoring aid, not the shader's linear-space result, and it
-skips material ids whose layers have no baked image (mixer/brush/video slots).
+The Texture Mixer window is a single panel (`widgets/mixer/MixerPanel.cpp`).
+Its navigator uses the same full-width tile grid as the Textures Groups tab
+for **all three mixer families** — material groups, terrain mixers and
+explicit texture mixers — each with a live CPU **mask** thumbnail: black selects the source, white the target and grey is the blend.
+The mask comes from the selected Perlin, Voronoi or Bump setting; the panel's
+controls change to match that mask type. Each side of the mixer is chosen in a
+material selector that shows every material's albedo thumbnail; a side can be a
+single texture material or a `MaterialGroup`. Mixers can be created and renamed
+in the same panel, and every edit calls `MaterialMixLibrary::touch()`.
+The mask preview is a cheap sRGB-space authoring aid, not a pixel-exact render
+of the shader result.
+
+The Textures window (`widgets/textures/`) has a **Groups** tab for the level-1
+`MaterialGroup` records: it creates a group from the currently selected material,
+shows every group's weighted albedo preview in one grid, and edits the selected
+group's name, variations (material, weight, bias), influence, texture scale,
+Mixing Function and vegetation signals. Edits call `MaterialMixLibrary::touch()`.
+The former single Textures panel is unchanged as the **Materials** tab
+(`widgets/textures/MaterialsTab.cpp`).
 
 The legacy baked `TextureMixerWidget` and two-SDF `BrushInterpolationWidget`
 were removed; the reusable material mixer UI lives in `widgets/mixer/MixerWidget`
