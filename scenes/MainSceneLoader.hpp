@@ -273,11 +273,13 @@ public:
 
 
         glm::vec3 fireSpotPosition(0.0f, 64.0f, 0.0f);
-        float fireSpotRadius = 128.0f;
+        float fireRadius = 128.0f;
+        float fireSpotRadius = 256.0f;
+        
 
         {
             std::cout << "\topaqueLayer.add(fire)"<< std::endl;
-            Transformation model = Transformation(BoundingSphere(fireSpotPosition, fireSpotRadius), 0, 0, 0);
+            Transformation model = Transformation(BoundingSphere(fireSpotPosition, fireRadius), 0, 0, 0);
             SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
             opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(4), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
@@ -287,17 +289,18 @@ public:
             std::cout << "\topaqueLayer.add(fireSpot)"<< std::endl;
 
             BoundingSphere outSphere = BoundingSphere(fireSpotPosition, fireSpotRadius);
-            BoundingSphere inSphere = BoundingSphere(fireSpotPosition, fireSpotRadius*0.5f);
+            BoundingSphere inSphere = BoundingSphere(fireSpotPosition, fireSpotRadius*0.75f);
             BoundingBox cutBox = BoundingBox(fireSpotPosition - glm::vec3(fireSpotRadius), fireSpotPosition + glm::vec3(fireSpotRadius));
-            cutBox.setMaxY(cutBox.getMaxY() - 0.5f * fireSpotRadius);
+            cutBox.setMaxY(cutBox.getMaxY() - 0.75f * fireSpotRadius);
             Transformation sphereModel(outSphere, 0, 0, 0);
             Transformation boxModel(cutBox, 0, 0, 0);
             SphereDistanceFunction outSphereFunc(outSphere, tileSize);
             SphereDistanceFunction inSphereFunc(inSphere, tileSize);
             BoxDistanceFunction boxFunc(boxModel, tileSize);
             IntersectedDistanceFunction intersectFunc(outSphereFunc, boxFunc);
-            SubtractedDistanceFunction fireFunc(intersectFunc, inSphereFunc);
-            opaqueLayer.apply(AddSignedDistanceOperation(), fireFunc,
+            SubtractedDistanceFunction fireSpotFunc(intersectFunc, inSphereFunc);
+            PerlinDistortDistanceEffect effectFunc(fireSpotFunc, 32.0f, 0.1f/32.0f, kEffectOffset, kEffectBrightness, kEffectContrast, sphereModel, tileSize);
+            opaqueLayer.apply(AddSignedDistanceOperation(), effectFunc,
                                 SimpleBrush(14), TriplanarMappingPainter(),
                                 tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
             
