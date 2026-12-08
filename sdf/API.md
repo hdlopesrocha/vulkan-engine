@@ -11,6 +11,7 @@ No classes are declared directly in `sdf/`. The public surface is the union of t
 | [core/API.md](core/API.md) | `SignedDistanceFunction`, `SignedDistance2D`, `HeightFieldSurface`, `SDF` lattice helpers. |
 | [primitives/API.md](primitives/API.md) | Concrete analytic, mesh, heightmap, road and SVG fields. |
 | [operations/API.md](operations/API.md) | Per-corner CSG operations and wrapper/deformation fields. |
+| [composition/API.md](composition/API.md) | Recursive brush compositions, validation, CPU evaluation, compiled GPU program and serialization. |
 | [effects/API.md](effects/API.md) | Noise/carve/displacement effect wrappers. |
 | [types/API.md](types/API.md) | GPU-layout scene records and the CPU `SdfScene` builder. |
 

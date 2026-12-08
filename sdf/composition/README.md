@@ -1,0 +1,34 @@
+# Composite SDF brushes (`sdf/composition/`)
+
+Recursive, editable SDF brush compositions and their compiled GPU form.
+
+The CPU composition is the **single source of truth**. The linear GPU program
+is generated from it, cached by revision, and never edited independently.
+Design notes: [`../../docs/composite_brush.md`](../../docs/composite_brush.md).
+Signature reference: [`API.md`](API.md).
+
+| File | Role |
+|---|---|
+| `CompositeOperationType.hpp` | Operation ids (union, intersection, subtraction + smooth variants), shared with the GLSL combinators |
+| `UnionParameters.hpp`, `IntersectionParameters.hpp`, `SubtractionParameters.hpp`, `SmoothOperationParameters.hpp` | Dedicated per-operation parameter structures |
+| `BrushOperand.hpp` | Index-based reference to a primitive or an operation |
+| `CompositePrimitive.hpp` / `.cpp` | Existing brush parameters; conversion to/from `BrushEntry` |
+| `OperationNode.hpp` | One operation: type, own parameter variant, operand list, revision |
+| `CompositeBrush.hpp` / `.cpp` | Authoritative arenas, root reference, mutation and revision tracking |
+| `BrushPrimitiveFactory.hpp` | Dispatches to the existing `*DistanceFunction` classes and sweep wrapper |
+| `BrushSdfFunctionBundle.hpp` / `.cpp` | Owns a primitive SDF plus its optional effect wrapper |
+| `CompositeBrushEvaluator.hpp` / `.cpp` | Recursive CPU evaluation and conservative bounds |
+| `CompositeBrushSdf.hpp` / `.cpp` | `SignedDistanceFunction` adapter for the existing `Octree::apply` path |
+| `CompositeBrushCompiler.hpp` / `.cpp` | Validation and post-order flattening into `CompiledCompositeBrush` |
+| `CompiledCompositeBrush.hpp` | Linear instruction/parameter/primitive buffers plus source revision |
+| `CompositeBrushSerializer.hpp` / `.cpp` | Versioned binary serialization of the CPU model |
+
+Primitives keep using their existing implementations (`sdf/primitives`) and
+effects (`sdf/effects`); only construction dispatch is centralised here.
+Hard and smooth operations reuse the conventions in
+[`../operations/`](../operations/) and
+[`shaders/includes/sdf/operations/`](../../shaders/includes/sdf/operations/).
+
+Related: [`../README.md`](../README.md), [`../../types/BrushEntry.hpp`](../../types/BrushEntry.hpp),
+[`../../shaders/includes/brush/README.md`](../../shaders/includes/brush/README.md),
+[`../../vulkan/ssbo/README.md`](../../vulkan/ssbo/README.md).
