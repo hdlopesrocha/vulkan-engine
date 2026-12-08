@@ -1,0 +1,42 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "../utils/OctreeRaymarchTable.hpp"
+#include "../utils/RaymarchDirtyRegion.hpp"
+#include "../vegetation/MaterialVegetationContext.hpp"
+
+class MaterialVegetationContext;
+
+namespace app {
+
+// One immutable bucket payload, shared between the published snapshot and the
+// worker's merge result via shared_ptr (no vector copies at publish time).
+struct VegetationBucketData {
+    std::vector<glm::vec3> positions;
+    std::vector<glm::vec3> normals;
+    std::vector<int> brushes;
+};
+
+struct VegetationBucket {
+    uint64_t nid = 0;
+    std::array<int32_t, 3> chunk{{0, 0, 0}};
+    std::shared_ptr<const VegetationBucketData> data;
+};
+
+// Pure CPU sampler over the raymarch table. Produces a new immutable bucket set
+// and the statistics logged by the host; no Vulkan or MyApp state is touched.
+bool buildVegetationSamples(
+    const OctreeRaymarchTable& table,
+    const std::shared_ptr<const std::vector<VegetationBucket>>& previous,
+    const RaymarchDirtyRegion& dirty, bool scoped,
+    std::shared_ptr<const std::vector<VegetationBucket>>& bucketsOut,
+    size_t& totalSamples, size_t& grassPatches, size_t& sampledPatches,
+    size_t& dirtyBuckets, size_t& replacedBuckets, bool& reusedPrevious,
+    const MaterialVegetationContext* vegetation);
+
+} // namespace app

@@ -152,25 +152,9 @@ void Brush3dWidget::renderEntry(int index) {
         dirty = true;
     }
 
-    // Two-SDF interpolation: this entry is the source, the target SDF lives in
-    // the separate "Brush Target SDF" window.
-    ImGui::SeparatorText("SDF Interpolation");
-    if (ImGui::Checkbox("Interpolate with target SDF", &e.useInterpolation)) {
-        if (e.useInterpolation) e.interpolationTarget = brushTargetFromEntry(e);
-        dirty = true;
-    }
-    if (e.useInterpolation) {
-        if (ImGui::SliderFloat("Interpolation (source -> target)",
-                               &e.interpolationFactor, 0.0f, 1.0f, "%.3f")) {
-            dirty = true;
-        }
-        if (ImGui::Button("Copy Source SDF to Target")) {
-            e.interpolationTarget = brushTargetFromEntry(e);
-            dirty = true;
-        }
-        ImGui::SameLine();
-        ImGui::TextDisabled("Target controls: 'Brush Target SDF' window");
-    }
+    // Legacy two-SDF interpolation UI removed: recursive composite brushes now
+    // provide linear shape blending through the Composite/Blend operation and
+    // the reusable Texture Mixer provides material blending.
 
     // Brush Mode
     if (ImGui::Combo("Mode", &e.brushMode, brushModeNames, IM_ARRAYSIZE(brushModeNames))) {
@@ -397,7 +381,7 @@ void Brush3dWidget::renderEntry(int index) {
         }
         ImGui::SameLine();
         if (ImGui::Button("Upload SVG...##svg")) {
-            svgPicker_.open(e.svgPath.empty() ? std::filesystem::path("svg") : std::filesystem::path(e.svgPath),
+            svgPicker_.open(e.svgPath.empty() ? std::filesystem::path("assets/svg") : std::filesystem::path(e.svgPath),
                             false, "Mode: Open");
         }
         ImGuiHelpers::SetTooltipIfHovered("Pick an SVG file; its closed shapes become the brush profile");
@@ -531,33 +515,25 @@ void Brush3dWidget::renderBrushMapper() {
     mapperBrush_ = std::max(0, std::min(mapperBrush_, maxBrush));
 
     BrushImage& img = (*brushMap_)[static_cast<size_t>(mapperBrush_)];
-    static const char* kTypeNames[] = { "Image", "TextureMixer", "Video" };
-    int type = static_cast<int>(img.type);
+    // The baked TextureMixer source is gone: mixer brushes resolve to shared
+    // TextureMaterialMixer records through the material-mix table instead.
+    static const char* kTypeNames[] = { "Image", "Video" };
+    int type = (img.type == ImageType::Video) ? 1 : 0;
     ImGui::SetNextItemWidth(160.0f);
-    if (ImGui::Combo("Source", &type, kTypeNames, 3)) {
-        img.type = static_cast<ImageType>(type);
-        // Reset the index into the new source's range.
-        img.index = (img.type == ImageType::TextureMixer) ? imageCount_ : 0;
+    if (ImGui::Combo("Source", &type, kTypeNames, 2)) {
+        img.type = type == 1 ? ImageType::Video : ImageType::Image;
+        img.index = 0;
         if (onBrushMapChanged_) onBrushMapChanged_(static_cast<size_t>(mapperBrush_));
     }
 
-    // TextureMixer indices live at imageCount_ + mixIndex in the shared array.
-    const int baseOffset = (img.type == ImageType::TextureMixer) ? static_cast<int>(imageCount_) : 0;
-    int maxIndex = 0;
-    if (img.type == ImageType::Image) {
-        maxIndex = std::max<int>(0, static_cast<int>(imageCount_) - 1);
-    } else if (img.type == ImageType::TextureMixer) {
-        maxIndex = std::max<int>(0, static_cast<int>(mixerCount_) - 1);
-    } else {
-        maxIndex = 31; // video slots (the service bounds the real capacity)
-    }
-    int localIndex = static_cast<int>(img.index) - baseOffset;
-    localIndex = std::max(0, std::min(localIndex, maxIndex));
+    const int maxIndex = (img.type == ImageType::Video)
+                             ? 31
+                             : std::max<int>(0, static_cast<int>(imageCount_) - 1);
+    int localIndex = std::max(0, std::min(static_cast<int>(img.index), maxIndex));
     ImGui::SetNextItemWidth(160.0f);
     if (ImGui::SliderInt("Image", &localIndex, 0, maxIndex)) {
-        img.index = static_cast<uint32_t>(localIndex + baseOffset);
+        img.index = static_cast<uint32_t>(localIndex);
         if (onBrushMapChanged_) onBrushMapChanged_(static_cast<size_t>(mapperBrush_));
     }
-    ImGui::TextDisabled("brush %d -> %s %u (layer %d)", mapperBrush_, imageTypeName(img.type),
-                        img.index, baseOffset + localIndex);
+    ImGui::TextDisabled("brush %d -> %s %u", mapperBrush_, imageTypeName(img.type), img.index);
 }

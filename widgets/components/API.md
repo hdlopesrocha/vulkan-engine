@@ -57,6 +57,12 @@ RAII guard for an ImGui window: calls `Begin` on construction and `End` on destr
 
 - `bool render(MaterialProperties& mat, const std::vector<std::string>& videoSlotNames, const char* idPrefix)` — edits material kind, Angular origin/radius and blend mode; `videoSlotNames` drives the slot combo for `MaterialKind::Video`; returns true when any field changed.
 
+### Mixer noise panels
+
+Moved to [`../mixer/components/API.md`](../mixer/components/API.md):
+`PerlinMixControls`, `VoronoiMixControls`, `BumpMixControls` and
+`MixerNoiseControls`.
+
 ### `SecondarySdfControls` (`SecondarySdfControls.hpp`)
 
 - `bool drawPrimitiveGeometry(int type, const char* id, float* radius, float* height, float* topRadius, float* variation, bool* caps, glm::vec3* axis, int* axisMode, bool allowBrushAxis)` — shared sphere/cone/cylinder geometry block; returns true when any field changed.

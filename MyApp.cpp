@@ -59,6 +59,7 @@
 #include "scenes/SceneVegetationRules.hpp"
 #include "math/NoiseFieldCpu.hpp"
 #include "materials/MaterialMixEvaluator.hpp"
+#include "painters/brush/TextureMixerBrush.hpp"
 #include "vegetation/MaterialVegetationContext.hpp"
 #include "vegetation/VegetationDistribution.hpp"
 #include "vulkan/resources/MaterialMixManager.hpp"
@@ -78,7 +79,6 @@
 #include "models/tree/foliage/FoliageSystem.hpp"
 #include "vulkan/renderer/foliage/FoliageRenderer.hpp"
 #include "services/ImpostorService.hpp"
-#include "widgets/TextureMixerWidget.hpp"
 #include "widgets/TextureViewerWidget.hpp"
 #include "services/VideoTextureService.hpp"
 #include "widgets/VideoTextureWidget.hpp"
@@ -98,7 +98,8 @@
 #include "sdf/types/SdfScene.hpp"
 #include "widgets/OctreeExplorerWidget.hpp"
 #include "widgets/Brush3dWidget.hpp"
-#include "widgets/BrushInterpolationWidget.hpp"
+#include "widgets/CompositeBrushWidget.hpp"
+#include "widgets/mixer/MixerWidget.hpp"
 #include "widgets/LayersWidget.hpp"
 #include "widgets/MusicWidget.hpp"
 #include "widgets/components/FilePicker.hpp"
@@ -109,7 +110,15 @@
 #include "sdf/operations/InterpolatedDistanceFunction.hpp"
 #include "sdf/composition/CompositeBrushCompiler.hpp"
 #include "sdf/composition/CompositeBrushSdf.hpp"
+#include "app/AgentJsonHelpers.hpp"
 #include "app/BenchCameraController.hpp"
+#include "app/BrushMaterialSync.hpp"
+#include "app/BrushPreviewController.hpp"
+#include "app/BrushSdfFactory.hpp"
+#include "app/BrushUndoHistory.hpp"
+#include "app/SceneMaterialOverrides.hpp"
+#include "app/VegetationSampler.hpp"
+#include "app/CommandLine.hpp"
 #include "app/BlenderExportController.hpp"
 #include "app/DropletController.hpp"
 #include "app/GpuProfiler.hpp"
@@ -172,7 +181,6 @@
 #include "vulkan/resources/MaterialManager.hpp"
 #include "world/World.hpp"
 #include "vulkan/renderer/DescriptorWriter.hpp"
-#include "services/TextureMixer.hpp"
 #include "services/OctreeTopologyCompute.hpp"
 #include "services/ParticlePhysicsSim.hpp"
 #include "server/SceneServer.hpp"
@@ -402,19 +410,8 @@ public:
     // One immutable bucket payload. Kept behind a shared_ptr so the published
     // set can be captured by a worker and merged without copying the 400k
     // sample vectors; a merge only copies the bucket records (shared_ptr).
-    struct VegetationBucketData {
-        std::vector<glm::vec3> positions;
-        std::vector<glm::vec3> normals;
-        std::vector<int> brushes;
-    };
-    struct VegetationBucket {
-        uint64_t nid = 0;
-        // Integer 512 m chunk coordinate. Deterministic replacement/merge key;
-        // `nid` is the existing spatial hash derived from it and stays the
-        // renderer chunk id.
-        std::array<int32_t, 3> chunk{{0, 0, 0}};
-        std::shared_ptr<const VegetationBucketData> data;
-    };
+    using VegetationBucketData = app::VegetationBucketData;
+    using VegetationBucket = app::VegetationBucket;
     struct RaymarchBuildResult {
         bool ok = false;
         uint64_t generation = 0;
@@ -511,18 +508,18 @@ public:
     std::string remoteEndpoint = "127.0.0.1:8080";
     bool remoteDisabled = false;
     std::shared_ptr<Brush3dWidget> brush3dWidget;
-    std::shared_ptr<BrushInterpolationWidget> brushInterpolationWidget;
-    bool brushInterpolationWasEnabled_ = false;
+    std::shared_ptr<CompositeBrushWidget> compositeBrushWidget;
+    std::shared_ptr<MixerWidget> mixerWidget;
     // Shared brush entries edited by Brush3dWidget (owned by MyApp)
     Brush3dManager brushManager;
+    app::BrushMaterialSync brushMaterialSync_;
+    app::BrushPreviewController brushPreview_;
     // Cached sweep start position so applyBrushToScene uses the same pair as the preview
     glm::vec3 cachedSweepStart = glm::vec3(0.0f);
     // Same, for the interpolation target's independent sweep trail.
     glm::vec3 cachedTargetSweepStart_ = glm::vec3(0.0f);
     // Compiled recursive composition, cached by the CPU model's revision.
     // Rebuilt and re-uploaded only when the authoritative composition changes.
-    CompiledCompositeBrush cachedComposite_;
-    uint64_t cachedCompositeRevision_ = 0;
 
     // ── Brush undo history (per layer) ─────────────────────────────────────
     // The layer's octree is a pure result of its base scene plus the brushes
@@ -531,20 +528,7 @@ public:
     // restores the base and replays the remaining events, so overlapping
     // add/remove/paint strokes are reproduced exactly instead of trying to
     // invert a non-invertible SDF edit.
-    struct BrushHistoryEvent {
-        BrushEntry entry;
-        glm::vec3 sweepStart = glm::vec3(0.0f);
-        double timestamp = 0.0;
-        glm::vec3 boundsCenter = glm::vec3(0.0f);
-        float boundsRadius = 0.0f;
-    };
-    struct LayerBrushHistory {
-        bool hasBase = false;
-        std::vector<uint8_t> baseSnapshot;  // zlib-compressed OctreeFile stream
-        uint64_t baseRawBytes = 0;
-        std::vector<BrushHistoryEvent> events;
-    };
-    std::vector<LayerBrushHistory> brushHistories;
+    app::BrushUndoHistory brushUndo_;
     bool undoReplaying = false;
     bool undoKeyWasDown = false;
     // Timestamp slots (12 intervals x 2). Owner CB in brackets; each CB
@@ -590,7 +574,6 @@ public:
     std::shared_ptr<ImpostorService> impostorService;
     std::shared_ptr<ImpostorWidget> impostorWidget;
     std::shared_ptr<FoliageWidget> foliageWidget;
-    std::shared_ptr<TextureMixerWidget> textureMixerWidget;
     std::shared_ptr<TextureViewerWidget> textureViewer;
     std::shared_ptr<CameraWidget> cameraWidget;
     ControllerManager controllerManager;
@@ -646,7 +629,6 @@ public:
     std::unique_ptr<MaterialVegetationContext> vegetationContext_;
 
     // Texture editing / UI helpers
-    std::shared_ptr<TextureMixer> textureMixer;
     // Video textures: every loaded clip owns a slot of the dedicated video
     // texture array; materials of kind Video reference that slot through
     // textureIndex and are rendered by the video layer. Decoding is
@@ -695,11 +677,14 @@ public:
     std::deque<AgentTask> agentTasks_;
     std::deque<AgentBrushTask> agentBrushTasks_;
     float agentFovDegrees_ = 60.0f;
-    std::vector<MixerParameters> mixerParams;
     std::vector<MaterialProperties> materials;
     // First of the nine secondary-SDF pattern materials (materialCount - 9).
     // MusicScene reconfigures this range; other loads restore the defaults.
     size_t patternMaterialBase_ = 0;
+    // Shared 50/50 Grass/Sand explicit mixer brush used by the Test scene.
+    int grassSandMixerBrush_ = -1;
+    // First brush index reserved for shared explicit-weight Texture Mixers.
+    uint32_t firstTextureMixerBrush_ = 0;
     std::unique_ptr<scene::SceneMaterialController> sceneMaterials_;
     // Per-brush image source table (types/ImageType.hpp): brush i -> source
     // (base image / TextureMixer / video). Edited by the Brush widget's mapper.
@@ -936,10 +921,6 @@ public:
             return textureArrayManager.loadTriples(this, textureTriplesForLoad_,
                                                    &textureLoadCancel_);
         });
-        // Ensure mixer descriptor sets are updated with newly loaded arrays
-        
-        textureMixer = std::make_shared<TextureMixer>();
-        textureMixer->init(this, &textureArrayManager);
         // Surface Cartesian vertices are extracted only on the GPU (the
         // topology pass writes the packed pools). There is no CPU vertex
         // solver and no readback path to compare against any more.
@@ -954,7 +935,6 @@ public:
             service->init(this);
             octreeTopologyLanes.push_back(std::move(service));
         }
-        textureMixer->attachTextureArrayManager(&textureArrayManager);
         // Record into member so UI can display counts
         textureLayerCount_ = layerCount;
     }
@@ -976,19 +956,9 @@ public:
     }
 
     void setupTexturesFinish() {
-        // The mixer slots stay allocated as MATERIAL slots (they are the brush
-        // indices LandBrush/scenes already paint), but their textures are no
-        // longer pre-generated: MaterialMixLibrary turns each slot into a
-        // Terrain Group Mixer definition that the GPU evaluates per fragment.
-        // The legacy parameters are retained only for the editor widget.
-        mixerParams.clear();
-        for (const SceneMixerDesc& d : sceneMixerDescs()) {
-            mixerParams.push_back(MixerParameters{
-                d.target, d.primary, d.secondary,
-                d.perlinScale, d.perlinOctaves, d.perlinPersistence, d.perlinLacunarity,
-                d.perlinBrightness, d.perlinContrast, d.perlinSeed, d.perlinTime});
-        }
-
+        // Mixer slots stay allocated as MATERIAL slots; MaterialMixLibrary turns
+        // each into a Terrain Group Mixer definition evaluated on the GPU. The
+        // legacy baked-texture mixer editor has been removed.
         // layer indices: sources [0, sourceCount), mix-material slots
         // [sourceCount, sourceCount+kSceneMixerCount), then the paint margin.
         const uint32_t sourceCount = static_cast<uint32_t>(textureTriples_.size());
@@ -1005,19 +975,11 @@ public:
 
         std::cerr << "[MaterialMix] hierarchical mixing: " << kSceneMixerCount
                   << " terrain-mix brush slots, no combined texture generation\n";
-        textureMixerWidget = std::make_shared<TextureMixerWidget>(textureMixer, mixerParams, "Texture Mixer");
-        // Shared material editor: define the mix layer's material here.
-        textureMixerWidget->setMaterials(&materials);
-        textureMixerWidget->setOnMaterialChanged([this](size_t idx) {
-            if (idx < materials.size()) materialManager.update(idx, materials[idx], this);
-        });
-        widgetManager.addWidget(textureMixerWidget);
-
         // ── Video textures ──────────────────────────────────────────────────
         // Clips live in their own texture array (VideoTextureService) and are
         // loaded at runtime; materials of kind Video reference a slot through
-        // textureIndex. MyApp loads the 3 base clips (videos/base/) at setup,
-        // the Videos widget can load more from videos/extra/ up to capacity.
+        // textureIndex. MyApp loads the 3 base clips (assets/videos/base/) at setup,
+        // the Videos widget can load more from assets/videos/extra/ up to capacity.
         if (std::getenv("VULKAN_NO_VIDEO") == nullptr) {
             videoTextureService = std::make_shared<VideoTextureService>();
             if (videoTextureService->initialize(this, &textureArrayManager)) {
@@ -1073,14 +1035,17 @@ public:
         // Mix-material slots are real materials now (each resolves through the
         // brush map to a terrain-mix definition), so they stay in the range.
         const size_t mixMaterialCount = kSceneMixerCount;
+        // Shared explicit-weight Texture Mixers are bound to a bounded range of
+        // brush indices. Nodes still store one int; the mixer records are shared.
+        const size_t kTextureMixerBrushCount = 32;
+        firstTextureMixerBrush_ = static_cast<uint32_t>(sourceCount + mixMaterialCount + 1 +
+                                                       kExtraMaterialCount);
         size_t materialCount = static_cast<size_t>(sourceCount) + mixMaterialCount + 1 +
-                               kExtraMaterialCount + kPatternMaterialCount;
+                               kExtraMaterialCount + kTextureMixerBrushCount +
+                               kPatternMaterialCount;
         // Pattern slots follow the source/mix materials, the editable paint
-        // layer and the app-only extra materials. Deriving the base from the
-        // source count keeps the range intact when a texture import adds
-        // layers (a literal base would slide into the mix range).
-        patternMaterialBase_ = static_cast<size_t>(sourceCount) + mixMaterialCount + 1 +
-                               kExtraMaterialCount;
+        // layer, the app-only extra materials and the texture-mixer slots.
+        patternMaterialBase_ = firstTextureMixerBrush_ + kTextureMixerBrushCount;
         // Same per-layer overrides the Blender exporter publishes.
         materials = sceneMaterialProperties(materialCount, patternMaterialBase_);
         // Headless pattern A/B (used by the secondary-SDF validation scene):
@@ -1240,6 +1205,9 @@ public:
                 materialManager.update(index, material, this);
             });
         sceneMaterials_->setPatternBase(patternMaterialBase_);
+        materialOverrides_ = std::make_unique<app::SceneMaterialOverrides>(
+            materials, materialManager, this, patternMaterialBase_, sceneMaterials_.get());
+        brushMaterialSync_.configure(sceneRenderer, materials, materialManager, this);
 
         // Per-brush image map. Default: brush i samples base image layer i. The
         // TextureMixer outputs and the video slots get their own entries so the
@@ -1255,6 +1223,11 @@ public:
         // their displacement source is the secondary SDF, not that layer.
         for (size_t i = patternMaterialBase_; i < materialCount; ++i)
             brushMap[i] = BrushImage{ImageType::Image, 7u};
+        // Texture-mixer brushes never sample their own slot: the mixer's
+        // contributions select the real texture layers.
+        for (uint32_t i = firstTextureMixerBrush_;
+             i < firstTextureMixerBrush_ + 32u && i < brushMapCount; ++i)
+            brushMap[i] = BrushImage{ImageType::Image, 0u};
         // Mix-material brush entries resolve to a valid base layer for the
         // legacy brushLayer() fallback; the hierarchical path is selected by
         // the MaterialMixRef table (binding 17), not by the brush map type.
@@ -1263,6 +1236,16 @@ public:
         // The brush map is deliberately sized beyond the material count, so
         // the mix-reference table must cover every addressable brush too.
         materialMixLibrary.resizeBrushes(brushMapCount);
+        materialMixLibrary.setTextureMixerBrushRange(firstTextureMixerBrush_, 32u);
+        // Canonical linear Grass/Sand mixer used by the Test scene and by the
+        // new mixer UI. Materials 3 and 4 are Grass_001 and Sand_007.
+        TextureMaterialMixer grassSand;
+        grassSand.name = "Grass 50 / Sand 50";
+        grassSand.addMaterial(3u, 0.5f);
+        grassSand.addMaterial(8u, 0.5f);
+        grassSand.normalize();
+        const uint32_t grassSandMixerId = materialMixLibrary.addTextureMixer(std::move(grassSand));
+        grassSandMixerBrush_ = materialMixLibrary.bindTextureMixer(grassSandMixerId);
         const std::vector<std::string> mixProblems =
             materialMixLibrary.validate(kSceneNoiseSliceCount);
         for (const std::string& problem : mixProblems)
@@ -2484,20 +2467,23 @@ public:
     }
 
     void createBrushAndLayerWidgets() {
+        brushPreview_.configure(this, sceneRenderer, brushManager,
+                                cachedSweepStart, cachedTargetSweepStart_);
         // Create brush3dWidget after setupTextures() so loadedTextureLayers is set.
         brush3dWidget = std::make_shared<Brush3dWidget>(&textureArrayManager, loadedTextureLayers, brushManager, &eventManager);
         brush3dWidget->setScene(&world->activeScene());
-        // Brush mapper: per-brush image source (Image / TextureMixer / Video).
-        brush3dWidget->setBrushMap(&brushMap, static_cast<uint32_t>(textureTriples_.size()),
-                                   static_cast<uint32_t>(mixerParams.size()));
+        // Brush mapper: per-brush image source (Image / Video).
+        brush3dWidget->setBrushMap(&brushMap, static_cast<uint32_t>(textureTriples_.size()));
         brush3dWidget->setOnBrushMapChanged([this](size_t idx) {
             if (idx < brushMap.size()) materialManager.updateBrushMap(idx, brushMap[idx], this);
         });
         widgetManager.addWidget(brush3dWidget);
 
-        // Separate target-SDF window for two-SDF interpolation.
-        brushInterpolationWidget = std::make_shared<BrushInterpolationWidget>(brushManager);
-        widgetManager.addWidget(brushInterpolationWidget);
+        // Recursive composite SDF editor and the dedicated Texture Mixer window.
+        compositeBrushWidget = std::make_shared<CompositeBrushWidget>(brushManager);
+        widgetManager.addWidget(compositeBrushWidget);
+        mixerWidget = std::make_shared<MixerWidget>(brushManager, materialMixLibrary);
+        widgetManager.addWidget(mixerWidget);
 
         // Dynamic scene layers + per-layer renderer selection.
         layersWidget = std::make_shared<LayersWidget>(&world->activeScene(), sceneRenderer,
@@ -2598,7 +2584,6 @@ public:
     void setupVegetationTextures();
     // Stream the selected brush entry's SDF description into the per-frame
     // BrushSdfUBO (preview raymarch + solid PAINT/REMOVE intersection).
-    void updateBrushPreview(uint32_t frameIndex);
     // Apply the selected brush SDF to the main scene's octree on the selected layer
     void applyBrushToScene();
     // ── Loader event listeners (Main scene infinite terrain) ─────────────
@@ -2616,12 +2601,8 @@ public:
     // replay); does not record history or advance previousTranslate.
     void applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& sweepStart, Layer::Id layer);
     // Push the brush's secondary-SDF authoring/segment state into its material.
-    void syncBrushMaterialDisplacement(const BrushEntry& entry);
     // Serialize/restore the layer base and manage the per-layer brush stack.
-    void ensureBrushBase(Layer::Id layer, Octree& tree);
-    void recordBrushEvent(Layer::Id layer, const BrushHistoryEvent& event);
     void undoBrushLayer(Layer::Id layer, bool group);
-    void clearBrushHistory();
     void pollBrushUndo();
     // ── Multi-scene window workspace ─────────────────────────────────────
     // Opens/focuses/closes tiled scene windows and owns their GPU views. The
@@ -2657,14 +2638,9 @@ public:
     // manager for a rebuild using the current tree snapshot.
     void selectTestShape(TestShape shape);
     bool gpuBusy() const override;
-    void configureSecondaryPatternMaterials(bool musicScene);
-    // Headless-only A/B overrides for the secondary-SDF pattern materials.
-    // Applied after configurePatterns so the scripted scene defaults cannot
-    // overwrite the environment's geometry/operation choices.
-    void applyPatternTestOverrides();
-    // Headless visual acceptance preset for the blend test scene. Applied
-    // after the catalogue pattern defaults, like applyPatternTestOverrides.
-    void applyBlendTestOverrides();
+    // Owns the secondary-SDF pattern / blend-test material overrides. Created
+    // once the material table and SceneMaterialController exist.
+    std::unique_ptr<app::SceneMaterialOverrides> materialOverrides_;
     // MusicScene: push the current analysis frame into the nine secondary-SDF
     // pattern materials (CPU-side; the shader only reads the material fields).
     void applyMusicSceneAudio();
@@ -2779,18 +2755,6 @@ public:
     // `previous` is the immutable published set captured by the worker; with
     // `scoped` set only the buckets that intersect `dirty` are re-placed and
     // the rest are carried over unchanged.
-    static bool buildVegetationSamples(const OctreeRaymarchTable& table,
-                                       const std::shared_ptr<const std::vector<VegetationBucket>>& previous,
-                                       const RaymarchDirtyRegion& dirty,
-                                       bool scoped,
-                                       std::shared_ptr<const std::vector<VegetationBucket>>& buckets,
-                                       size_t& totalSamples,
-                                       size_t& grassPatches,
-                                       size_t& sampledPatches,
-                                       size_t& dirtyBuckets,
-                                       size_t& replacedBuckets,
-                                       bool& reusedPrevious,
-                                       const MaterialVegetationContext* vegetation);
     // Main-thread half: clear the old set and enqueue the worker's buckets.
     // Replaces the previous vegetation set after a table rebuild.
     void generateVegetationFromRaymarchTable();
@@ -3826,7 +3790,7 @@ public:
         // same brush params (set=1) directly for PAINT/REMOVE. The signal is
         // registered for the composite, which samples the brush targets.
         if (sceneRenderer && sceneRenderer->brushRenderer) {
-            updateBrushPreview(frameIdx);
+            brushPreview_.update(frameIdx);
             // Apply the pending stroke HERE, immediately after the preview
             // captured its exact transform/sweep pair. Deferring it to
             // postSubmit (after this frame was recorded) made the painted
@@ -5721,68 +5685,20 @@ public:
 
 
 int main(int argc, char** argv) {
-    // Allow threads (RADV driver, validation layers, miniaudio) to use
-    // real-time scheduling. Without this, glibc's thread priority protection
-    // code (tpp.c) hits an assertion when a library tries to promote a thread
-    // to SCHED_FIFO but RLIMIT_RTPRIO is too low.
-    struct rlimit rlim;
-    if (getrlimit(RLIMIT_RTPRIO, &rlim) == 0) {
-        rlim.rlim_cur = rlim.rlim_max;
-        setrlimit(RLIMIT_RTPRIO, &rlim);
-    }
-    // Remote scene endpoint: --remote=HOST:PORT (or --remote HOST:PORT),
-    // --local to skip the connection attempt, env VULKAN_REMOTE likewise
-    // ("off"/"0" disables). Default tries 127.0.0.1:8080 and falls back to
-    // LocalScene when unreachable.
-    std::string remoteEndpoint = "127.0.0.1:8080";
-    bool remoteDisabled = false;
-    bool serveRequested = false;
-    std::string servePort;
-    std::string scenePath;
-    if (const char* env = std::getenv("VULKAN_REMOTE")) {
-        const std::string e = env;
-        if (e.empty() || e == "off" || e == "0") remoteDisabled = true;
-        else remoteEndpoint = e;
-    }
-    for (int i = 1; i < argc; ++i) {
-        const std::string a = argv[i];
-        if (a == "--local") remoteDisabled = true;
-        else if (a.rfind("--remote=", 0) == 0) remoteEndpoint = a.substr(9);
-        else if (a == "--remote" && i + 1 < argc) remoteEndpoint = argv[++i];
-        else if (a == "--serve") serveRequested = true;
-        else if (a.rfind("--serve=", 0) == 0) {
-            serveRequested = true;
-            servePort = a.substr(8);
-        } else if (a == "--scene" && i + 1 < argc) scenePath = argv[++i];
-        else if (a.rfind("--scene=", 0) == 0) scenePath = a.substr(8);
-        else if (a == "--headless") {
-            setenv("VULKAN_HIDE_WINDOW", "1", 1);
-            setenv("VULKAN_HIDE_UI", "1", 1);
-        } else if (a == "--hide-window") {
-            setenv("VULKAN_HIDE_WINDOW", "1", 1);
-        } else if (a == "--hide-ui") {
-            setenv("VULKAN_HIDE_UI", "1", 1);
-        }
-    }
-    // The env plumbing already owns the behavior; the flags only set it before
-    // run() reads the settings, so `bin/app --serve --headless` is a complete
-    // agent host: HTTP /render + /state and the JSON WebSocket control API.
-    if (serveRequested) {
-        setenv("VULKAN_SERVE", "1", 1);
-        if (!servePort.empty()) setenv("VULKAN_SERVE_PORT", servePort.c_str(), 1);
-    }
-    if (!scenePath.empty()) setenv("VULKAN_SCENE", scenePath.c_str(), 1);
+    app::raiseRealtimePriorityLimit();
+    const app::CommandLineOptions options = app::parseCommandLine(argc, argv);
+    app::applyCommandLineToEnvironment(options);
 
     // One running instance owns the GPU, window and audio at a time. A second
     // launch blocks here until the current instance exits, then continues with
-    // its own window; the kernel releases the lock on exit, even on a crash.
+    // its own window; the kernel releases the lock even after a crash.
     app::SingleInstanceLock instanceLock;
     instanceLock.acquire();
 
     try {
         MyApp app;
-        app.remoteEndpoint = remoteEndpoint;
-        app.remoteDisabled = remoteDisabled;
+        app.remoteEndpoint = options.remoteEndpoint;
+        app.remoteDisabled = options.remoteDisabled;
         app.run();
         return 0;
     } catch (const std::exception& e) {
@@ -5790,8 +5706,6 @@ int main(int argc, char** argv) {
         return 1;
     }
 }
-
-// ── Octree SDF raymarch table (only terrain geometry path) ───────────────────
 
 uint64_t MyApp::raymarchLayerSignature() const {
     if (!world) return 0;
@@ -6450,545 +6364,6 @@ void MyApp::refreshTreeFoliageAssets() {
     }
 }
 
-bool MyApp::buildVegetationSamples(
-        const OctreeRaymarchTable& table,
-        const std::shared_ptr<const std::vector<VegetationBucket>>& previous,
-        const RaymarchDirtyRegion& dirty, bool scoped,
-        std::shared_ptr<const std::vector<VegetationBucket>>& bucketsOut,
-        size_t& totalSamples, size_t& grassPatches, size_t& sampledPatches,
-        size_t& dirtyBuckets, size_t& replacedBuckets, bool& reusedPrevious,
-        const MaterialVegetationContext* vegetation) {
-    (void)dirty;
-    totalSamples = 0;
-    grassPatches = 0;
-    sampledPatches = 0;
-    dirtyBuckets = 0;
-    replacedBuckets = 0;
-    reusedPrevious = false;
-
-    constexpr float kBucketSize = 512.0f;
-    constexpr size_t kMaxSamples = 4'000'000;
-    // Same placement rule as grass::kDensity (area-weighted slots), scaled up
-    // for a denser field: the original 1-per-100-area-unit rate.
-    constexpr float kDensity = 0.04f;
-    constexpr uint32_t kMaxPerPatch = 2048;
-    const auto grassMask = sceneGrassBrushMask();
-
-    using ChunkCoord = std::array<int32_t, 3>;
-    struct ChunkCoordHash {
-        size_t operator()(const ChunkCoord& c) const noexcept {
-            // FNV-1a over the three coordinates; the bucket map itself stays
-            // an unordered map, the published vector is sorted by nid.
-            uint64_t h = 1469598103934665603ull;
-            for (int32_t v : c) {
-                h ^= static_cast<uint32_t>(v);
-                h *= 1099511628211ull;
-            }
-            return static_cast<size_t>(h);
-        }
-    };
-    struct ScratchBucket {
-        std::vector<glm::vec3> positions;
-        std::vector<glm::vec3> normals;
-        std::vector<int> brushes;
-    };
-    using ScratchMap = std::unordered_map<ChunkCoord, ScratchBucket, ChunkCoordHash>;
-
-    auto chunkOf = [](const glm::vec3& p) -> ChunkCoord {
-        return ChunkCoord{
-            static_cast<int32_t>(std::floor(p.x / kBucketSize)),
-            static_cast<int32_t>(std::floor(p.y / kBucketSize)),
-            static_cast<int32_t>(std::floor(p.z / kBucketSize))};
-    };
-    auto nidOf = [](const ChunkCoord& c) -> uint64_t {
-        // Preserved from the original spatial hash so existing renderer chunk
-        // ids (and their per-chunk seeds) do not change.
-        const uint64_t key =
-            (static_cast<uint64_t>(static_cast<uint32_t>(c[0])) * 73856093ull) ^
-            (static_cast<uint64_t>(static_cast<uint32_t>(c[1])) * 19349663ull) ^
-            (static_cast<uint64_t>(static_cast<uint32_t>(c[2])) * 83492791ull);
-        return key != 0 ? key : 1ull;
-    };
-    auto cubeOfBucket = [](const ChunkCoord& c, glm::vec3& mn, glm::vec3& mx) {
-        mn = glm::vec3(c[0], c[1], c[2]) * kBucketSize;
-        mx = mn + glm::vec3(kBucketSize);
-    };
-
-    auto makePublished = [&](ScratchMap& buckets) {
-        auto out = std::make_shared<std::vector<VegetationBucket>>();
-        out->reserve(buckets.size());
-        for (auto& kv : buckets) {
-            if (kv.second.positions.empty()) continue;
-            VegetationBucket bucket;
-            bucket.chunk = kv.first;
-            bucket.nid = nidOf(kv.first);
-            auto payload = std::make_shared<VegetationBucketData>();
-            payload->positions = std::move(kv.second.positions);
-            payload->normals = std::move(kv.second.normals);
-            payload->brushes = std::move(kv.second.brushes);
-            bucket.data = std::move(payload);
-            out->push_back(std::move(bucket));
-        }
-        std::sort(out->begin(), out->end(),
-                  [](const VegetationBucket& a, const VegetationBucket& b) {
-                      return a.nid < b.nid;
-                  });
-        return out;
-    };
-
-    if (table.nodes.empty() || table.layerRoots.empty()) {
-        bucketsOut = std::make_shared<const std::vector<VegetationBucket>>();
-        return true;
-    }
-
-    // Emits every grass sample of one stored node. The callback receives the
-    // sample's 512 m bucket coordinate and returns whether it was stored; the
-    // global cap only advances for accepted samples, mirroring the original
-    // per-layer/per-node walk order for a full rebuild.
-    auto emitNode = [&](const OctreeRaymarchNode& rec, uint32_t nodeIndex,
-                        size_t& total, size_t limit, size_t& patches,
-                        size_t& sampled, bool& hitLimit, auto&& accept) {
-        const uint32_t childMask = static_cast<uint32_t>(rec.hsv1.w + 0.5f);
-        const bool leaf = (rec.meta.w & OctreeRaymarchTable::FLAG_LEAF) != 0;
-        // Interior nodes are covered by their stored surface children.
-        if (!leaf && childMask != 0) return;
-
-        const float size = rec.cubeMinSize.w;
-        if (!(size > 0.0f)) return;
-        const BoundingCube cube(glm::vec3(rec.cubeMinSize), size);
-
-        float sdf[8];
-        for (int c = 0; c < 4; ++c) { sdf[c] = rec.sdf0[c]; sdf[c + 4] = rec.sdf1[c]; }
-        if (SDF::eval(sdf) != SpaceType::Surface) return;
-
-        const glm::vec3 p = SDF::getPosition(sdf, cube);
-        glm::vec3 n = SDF::getNormalFromPosition(sdf, cube, p);
-        const float n2 = glm::dot(n, n);
-        if (!(n2 > 1e-8f)) return;
-        n *= 1.0f / std::sqrt(n2);
-
-        const int material = landbrush::resolveVertexMaterial(rec.meta.z, p, n);
-        // Original creation rule: only blade-bearing grass-biome materials
-        // seed tufts (sceneGrassBrushMask). Rock/snow/painted surfaces stay
-        // bare instead of being covered uniformly.
-        if (!grass::isGrassMaterial(grassMask, material)) return;
-        if (n.y < 0.35f) return; // cliffs stay bare
-
-        // Material-driven density: the same two-level blend the terrain
-        // shader renders decides how much grass this patch can carry. A
-        // grass->rock transition therefore thins out instead of ending at a
-        // hard material boundary. Evaluated once per node, not per blade.
-        float vegetationFactor = 1.0f;
-        if (vegetation != nullptr && material >= 0) {
-            vegetationFactor = vegetation->sampleAt(
-                static_cast<uint32_t>(material), p, n).density.x;
-        }
-        if (vegetationFactor <= 0.001f) return;
-        ++patches;
-
-        // One sample per ~kDensity of the patch footprint, capped so a
-        // coarse flat leaf cannot monopolise the instance budget.
-        const float area = size * size * glm::clamp(n.y, 0.0f, 1.0f);
-        uint32_t count = static_cast<uint32_t>(std::lround(
-            static_cast<double>(area) * kDensity * vegetationFactor));
-        count = std::clamp(count, 1u, kMaxPerPatch);
-        ++sampled;
-
-        const glm::vec3 cellMin(cube.getMin());
-        const float cellMaxY = cube.getMax().y;
-        const auto sdfAt = [&](float x, float y, float z) {
-            return SDF::interpolate(sdf, glm::vec3(x, y, z), cube);
-        };
-
-        uint32_t rng = static_cast<uint32_t>(nodeIndex * 2654435761u) ^ 0x9e3779b9u;
-        for (uint32_t k = 0; k < count; ++k) {
-            if (total >= limit) { hitLimit = true; return; }
-            const float fx = grass::randFloat(rng);
-            const float fz = grass::randFloat(rng);
-            const float x = cellMin.x + fx * size;
-            const float z = cellMin.z + fz * size;
-
-            // Vertical crossing inside this surface cell: bisect the
-            // trilinear field so blades sit on the real SDF surface
-            // instead of the patch-centre plane.
-            float lo = cellMin.y, hi = cellMaxY;
-            float flo = sdfAt(x, lo, z);
-            float fhi = sdfAt(x, hi, z);
-
-            if (flo * fhi > 0.0f) continue; // no surface in this column
-
-            for (int it = 0; it < 12; ++it) {
-                const float mid = 0.5f * (lo + hi);
-                const float fm = sdfAt(x, mid, z);
-                if (flo * fm <= 0.0f) { hi = mid; fhi = fm; }
-                else { lo = mid; flo = fm; }
-            }
-            const float y = 0.5f * (lo + hi);
-
-            if (accept(chunkOf(glm::vec3(x, y, z)), glm::vec3(x, y, z), n, material)) {
-                ++total;
-            }
-        }
-    };
-
-    // ── Scope ───────────────────────────────────────────────────────────
-    // Dirty buckets = buckets intersecting the recorded brush region plus the
-    // cubes of every sample-seeding node in the edited layer that the brush
-    // touched. Interior nodes are skipped by the placement walk, so their
-    // (possibly coarse) cubes must not widen the scope; the brush AABB covers
-    // nodes that were removed and therefore no longer appear in the table.
-    std::unordered_set<ChunkCoord, ChunkCoordHash> dirtyCoords;
-    bool reusePrevious = false;
-    if (scoped && previous) {
-        // A tree or water layer never seeds blades (both root slices are
-        // skipped by the placement walk), so an edit confined to it cannot
-        // change the published sample set.
-        bool dirtyLayerFeedsGrass = false;
-        for (const OctreeRaymarchRoot& root : table.layerRoots) {
-            if (root.layerId == dirty.layer && root.kind == 0 &&
-                !isTreeLayer(root.layerId)) {
-                dirtyLayerFeedsGrass = true;
-                break;
-            }
-        }
-        if (!dirtyLayerFeedsGrass) {
-            reusePrevious = true;
-        } else {
-            glm::vec3 scopeMin(0.0f);
-            glm::vec3 scopeMax(0.0f);
-            bool haveScope = false;
-            auto addScopeCube = [&](const glm::vec3& mn, const glm::vec3& mx) {
-                if (!haveScope) {
-                    scopeMin = mn;
-                    scopeMax = mx;
-                    haveScope = true;
-                } else {
-                    scopeMin = glm::min(scopeMin, mn);
-                    scopeMax = glm::max(scopeMax, mx);
-                }
-            };
-            if (!dirty.wholeLayer) {
-                addScopeCube(dirty.min, dirty.max);
-            }
-            const OctreeRaymarchRoot* dirtyRoot = nullptr;
-            size_t dirtyRootIndex = 0;
-            for (size_t r = 0; r < table.layerRoots.size(); ++r) {
-                if (table.layerRoots[r].layerId == dirty.layer) {
-                    dirtyRoot = &table.layerRoots[r];
-                    dirtyRootIndex = r;
-                    break;
-                }
-            }
-            if (dirtyRoot != nullptr) {
-                if (dirty.wholeLayer) {
-                    addScopeCube(glm::vec3(dirtyRoot->surfaceMin),
-                                 glm::vec3(dirtyRoot->surfaceMax));
-                } else {
-                    const uint32_t begin = dirtyRoot->nodeIndex;
-                    const uint32_t end = (dirtyRootIndex + 1 < table.layerRoots.size())
-                        ? table.layerRoots[dirtyRootIndex + 1].nodeIndex
-                        : static_cast<uint32_t>(table.nodes.size());
-                    for (uint32_t i = begin + 1; i < end; ++i) {
-                        const OctreeRaymarchNode& rec = table.nodes[i];
-                        const uint32_t childMask =
-                            static_cast<uint32_t>(rec.hsv1.w + 0.5f);
-                        const bool leaf =
-                            (rec.meta.w & OctreeRaymarchTable::FLAG_LEAF) != 0;
-                        if (!leaf && childMask != 0) continue;
-                        const float size = rec.cubeMinSize.w;
-                        if (!(size > 0.0f)) continue;
-                        const glm::vec3 mn(rec.cubeMinSize);
-                        const glm::vec3 mx = mn + glm::vec3(size);
-                        if (mx.x < dirty.min.x || mn.x > dirty.max.x ||
-                            mx.y < dirty.min.y || mn.y > dirty.max.y ||
-                            mx.z < dirty.min.z || mn.z > dirty.max.z) {
-                            continue;
-                        }
-                        addScopeCube(mn, mx);
-                    }
-                }
-            }
-            if (haveScope) {
-                const int32_t cx0 = static_cast<int32_t>(std::floor(scopeMin.x / kBucketSize));
-                const int32_t cy0 = static_cast<int32_t>(std::floor(scopeMin.y / kBucketSize));
-                const int32_t cz0 = static_cast<int32_t>(std::floor(scopeMin.z / kBucketSize));
-                const int32_t cx1 = static_cast<int32_t>(std::floor(scopeMax.x / kBucketSize));
-                const int32_t cy1 = static_cast<int32_t>(std::floor(scopeMax.y / kBucketSize));
-                const int32_t cz1 = static_cast<int32_t>(std::floor(scopeMax.z / kBucketSize));
-                const int64_t nx = static_cast<int64_t>(cx1) - cx0 + 1;
-                const int64_t ny = static_cast<int64_t>(cy1) - cy0 + 1;
-                const int64_t nz = static_cast<int64_t>(cz1) - cz0 + 1;
-                const int64_t volume = nx * ny * nz;
-                // A scope covering more buckets than the published set means
-                // a full rebuild is cheaper (and avoids a pathological loop).
-                if (volume > 0 &&
-                    volume <= static_cast<int64_t>(previous->size()) + 64) {
-                    for (int32_t z = cz0; z <= cz1; ++z)
-                        for (int32_t y = cy0; y <= cy1; ++y)
-                            for (int32_t x = cx0; x <= cx1; ++x)
-                                dirtyCoords.insert(ChunkCoord{x, y, z});
-                }
-            }
-        }
-    }
-
-    if (reusePrevious) {
-        // No stored node changed its sampling fields (e.g. a paint stroke that
-        // resolved to the same material everywhere): the published set is
-        // already exact.
-        size_t kept = 0;
-        for (const VegetationBucket& bucket : *previous) {
-            kept += bucket.data ? bucket.data->positions.size() : 0;
-        }
-        bucketsOut = previous;
-        totalSamples = kept;
-        reusedPrevious = true;
-        return true;
-    }
-
-    const bool canScope = scoped && previous && !dirtyCoords.empty();
-    if (!canScope) {
-        // ── Full placement ─────────────────────────────────────────────
-        ScratchMap buckets;
-        buckets.reserve(1024);
-        size_t patches = 0;
-        size_t sampled = 0;
-        size_t total = 0;
-        bool hitLimit = false;
-        const size_t limit = kMaxSamples;
-        for (size_t r = 0; r < table.layerRoots.size(); ++r) {
-            const OctreeRaymarchRoot& root = table.layerRoots[r];
-            if (root.kind != 0) continue; // 0 = Solid
-            if (isTreeLayer(root.layerId)) continue;
-            const uint32_t begin = root.nodeIndex;
-            const uint32_t end = (r + 1 < table.layerRoots.size())
-                ? table.layerRoots[r + 1].nodeIndex
-                : static_cast<uint32_t>(table.nodes.size());
-            for (uint32_t i = begin; i < end; ++i) {
-                if (i == root.nodeIndex) continue; // whole-domain root cube
-                emitNode(table.nodes[i], i, total, limit, patches, sampled,
-                         hitLimit,
-                         [&](const ChunkCoord& c, const glm::vec3& p,
-                             const glm::vec3& n, int material) {
-                             ScratchBucket& bucket = buckets[c];
-                             bucket.positions.push_back(p);
-                             bucket.normals.push_back(n);
-                             bucket.brushes.push_back(material);
-                             return true;
-                         });
-            }
-        }
-        auto published = makePublished(buckets);
-        totalSamples = total;
-        grassPatches = patches;
-        sampledPatches = sampled;
-        bucketsOut = std::move(published);
-        return true;
-    }
-
-    // ── Scoped merge ──────────────────────────────────────────────────────
-    // Re-place every node (from every grass layer) whose cube intersects the
-    // dirty bucket union. Samples that land outside the dirty set belong to
-    // kept buckets and are dropped here; samples inside replace the old
-    // bucket wholesale, so the result is identical to a full rebuild of the
-    // same table for every bucket in the scope.
-    glm::vec3 resampleMin(0.0f);
-    glm::vec3 resampleMax(0.0f);
-    bool haveResample = false;
-    for (const ChunkCoord& c : dirtyCoords) {
-        glm::vec3 mn, mx;
-        cubeOfBucket(c, mn, mx);
-        if (!haveResample) {
-            resampleMin = mn;
-            resampleMax = mx;
-            haveResample = true;
-        } else {
-            resampleMin = glm::min(resampleMin, mn);
-            resampleMax = glm::max(resampleMax, mx);
-        }
-    }
-    dirtyBuckets = dirtyCoords.size();
-
-    size_t keptSamples = 0;
-    for (const VegetationBucket& bucket : *previous) {
-        if (dirtyCoords.find(bucket.chunk) != dirtyCoords.end()) continue;
-        keptSamples += bucket.data ? bucket.data->positions.size() : 0;
-    }
-    if (keptSamples >= kMaxSamples) {
-        // The global cap was already reached; reproducing the full walk's
-        // clipping is not possible from a bucket merge.
-        std::shared_ptr<const std::vector<VegetationBucket>> full;
-        size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
-        bool freused = false;
-        buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused, vegetation);
-        bucketsOut = std::move(full);
-        totalSamples = ft;
-        grassPatches = fg;
-        sampledPatches = fs;
-        dirtyBuckets = 0;
-        return true;
-    }
-
-    ScratchMap newBuckets;
-    size_t newPatches = 0;
-    size_t newSampled = 0;
-    size_t newTotal = 0;
-    bool hitLimit = false;
-    const size_t limit = kMaxSamples - keptSamples;
-    for (size_t r = 0; r < table.layerRoots.size(); ++r) {
-        const OctreeRaymarchRoot& root = table.layerRoots[r];
-        if (root.kind != 0) continue; // 0 = Solid
-        if (isTreeLayer(root.layerId)) continue;
-        const uint32_t begin = root.nodeIndex;
-        const uint32_t end = (r + 1 < table.layerRoots.size())
-            ? table.layerRoots[r + 1].nodeIndex
-            : static_cast<uint32_t>(table.nodes.size());
-        for (uint32_t i = begin; i < end; ++i) {
-            if (i == root.nodeIndex) continue;
-            const OctreeRaymarchNode& rec = table.nodes[i];
-            const float size = rec.cubeMinSize.w;
-            if (!(size > 0.0f)) continue;
-            const glm::vec3 mn(rec.cubeMinSize);
-            const glm::vec3 mx = mn + glm::vec3(size);
-            if (!haveResample ||
-                mx.x < resampleMin.x || mn.x > resampleMax.x ||
-                mx.y < resampleMin.y || mn.y > resampleMax.y ||
-                mx.z < resampleMin.z || mn.z > resampleMax.z) {
-                continue;
-            }
-            emitNode(rec, i, newTotal, limit, newPatches, newSampled, hitLimit,
-                     [&](const ChunkCoord& c, const glm::vec3& p,
-                         const glm::vec3& n, int material) {
-                         if (dirtyCoords.find(c) == dirtyCoords.end()) return false;
-                         ScratchBucket& bucket = newBuckets[c];
-                         bucket.positions.push_back(p);
-                         bucket.normals.push_back(n);
-                         bucket.brushes.push_back(material);
-                         return true;
-                     });
-        }
-    }
-    if (hitLimit) {
-        std::shared_ptr<const std::vector<VegetationBucket>> full;
-        size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
-        bool freused = false;
-        buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused, vegetation);
-        bucketsOut = std::move(full);
-        totalSamples = ft;
-        grassPatches = fg;
-        sampledPatches = fs;
-        dirtyBuckets = 0;
-        return true;
-    }
-
-    auto merged = std::make_shared<std::vector<VegetationBucket>>();
-    merged->reserve(previous->size() + newBuckets.size());
-    for (const VegetationBucket& bucket : *previous) {
-        if (dirtyCoords.find(bucket.chunk) != dirtyCoords.end()) continue;
-        merged->push_back(bucket);
-    }
-    for (auto& kv : newBuckets) {
-        if (kv.second.positions.empty()) continue;
-        VegetationBucket bucket;
-        bucket.chunk = kv.first;
-        bucket.nid = nidOf(kv.first);
-        auto payload = std::make_shared<VegetationBucketData>();
-        payload->positions = std::move(kv.second.positions);
-        payload->normals = std::move(kv.second.normals);
-        payload->brushes = std::move(kv.second.brushes);
-        bucket.data = std::move(payload);
-        merged->push_back(std::move(bucket));
-        ++replacedBuckets;
-    }
-    std::sort(merged->begin(), merged->end(),
-              [](const VegetationBucket& a, const VegetationBucket& b) {
-                  return a.nid < b.nid;
-              });
-    totalSamples = keptSamples + newTotal;
-    // Patch counters are not part of the vertex contract; carry the previous
-    // totals so the diagnostic line stays meaningful without a global walk.
-    grassPatches = 0;
-    sampledPatches = 0;
-    bucketsOut = std::move(merged);
-
-    // Correctness harness (off by default; costs one full sampling pass):
-    // the scoped replacement must reproduce the full placement for every
-    // bucket in the dirty set, and leave every other bucket pointing at the
-    // previous immutable payload. A full-vs-scoped comparison over ALL buckets
-    // is not meaningful after a structural edit: absolute node indices shift,
-    // so the index-seeded RNG intentionally keeps the unchanged buckets
-    // instead of reshuffling the whole world.
-    if (std::getenv("VULKAN_VEG_SCOPE_VERIFY") != nullptr) {
-        std::shared_ptr<const std::vector<VegetationBucket>> full;
-        size_t ft = 0, fg = 0, fs = 0, fd = 0, fr = 0;
-        bool freused = false;
-        buildVegetationSamples(table, nullptr, dirty, false, full, ft, fg, fs, fd, fr,
-                               freused, vegetation);
-        auto indexByChunk = [](const std::shared_ptr<const std::vector<VegetationBucket>>& set) {
-            std::unordered_map<ChunkCoord, const VegetationBucket*, ChunkCoordHash> map;
-            if (set) {
-                map.reserve(set->size() * 2 + 1);
-                for (const VegetationBucket& bucket : *set) map.emplace(bucket.chunk, &bucket);
-            }
-            return map;
-        };
-        const auto previousMap = indexByChunk(previous);
-        const auto scopedMap = indexByChunk(bucketsOut);
-        const auto fullMap = indexByChunk(full);
-        auto samePayload = [](const VegetationBucket* a, const VegetationBucket* b) {
-            if (a == nullptr || b == nullptr) return a == b;
-            if (!a->data || !b->data) return a->data == b->data;
-            if (a->data->positions.size() != b->data->positions.size()) return false;
-            if (a->data->positions.empty()) return true;
-            return std::memcmp(a->data->positions.data(), b->data->positions.data(),
-                               a->data->positions.size() * sizeof(glm::vec3)) == 0 &&
-                   std::memcmp(a->data->normals.data(), b->data->normals.data(),
-                               a->data->normals.size() * sizeof(glm::vec3)) == 0 &&
-                   std::memcmp(a->data->brushes.data(), b->data->brushes.data(),
-                               a->data->brushes.size() * sizeof(int)) == 0;
-        };
-        bool same = true;
-        size_t comparedBuckets = 0;
-        for (const VegetationBucket& bucket : *bucketsOut) {
-            if (dirtyCoords.find(bucket.chunk) != dirtyCoords.end()) continue;
-            const auto it = previousMap.find(bucket.chunk);
-            if (it == previousMap.end() || it->second->data != bucket.data) {
-                same = false;
-                break;
-            }
-        }
-        for (const ChunkCoord& coord : dirtyCoords) {
-            const auto s = scopedMap.find(coord);
-            const auto f = fullMap.find(coord);
-            const VegetationBucket* sp = s == scopedMap.end() ? nullptr : s->second;
-            const VegetationBucket* fp = f == fullMap.end() ? nullptr : f->second;
-            ++comparedBuckets;
-            if (!samePayload(sp, fp)) {
-                same = false;
-                break;
-            }
-        }
-        if (same) {
-            std::cout << "[veg] scoped placement VERIFY MATCH (" << totalSamples
-                      << " samples, " << comparedBuckets << " dirty bucket(s))"
-                      << std::endl;
-        } else {
-            std::cerr << "[veg] scoped placement VERIFY FAILED (scoped "
-                      << (bucketsOut ? bucketsOut->size() : 0) << " vs full "
-                      << (full ? full->size() : 0)
-                      << "); publishing the full placement" << std::endl;
-            bucketsOut = std::move(full);
-            totalSamples = ft;
-            grassPatches = fg;
-            sampledPatches = fs;
-            dirtyBuckets = 0;
-        }
-    }
-    return true;
-}
-
 void MyApp::generateVegetationFromRaymarchTable() {
     if (!sceneRenderer || !sceneRenderer->vegetationRenderer) return;
     VegetationRenderer* veg = sceneRenderer->vegetationRenderer.get();
@@ -7061,15 +6436,10 @@ void MyApp::recreateTextureArrays(uint32_t size) {
                   << textureArrayManager.layerAmount << " layers)\n";
     }
 
-    // Refresh the generated layers. The mixer rebuilds its compute-view
-    // bindings per generation (perf report 23 C2), so the re-created arrays
-    // need no explicit rebind here.
-    if (textureMixer) {
-        // Mixer slots are GPU-evaluated definitions now; the recreated arrays
-        // only need the source triples. Refresh the (layer-count independent)
-        // mixing tables in case the library was rebuilt.
-        materialMixManager.uploadIfDirty(this, materialMixLibrary);
-    }
+    // Mixer slots are GPU-evaluated definitions now; the recreated arrays only
+    // need the source triples. Refresh the (layer-count independent) mixing
+    // tables in case the library was rebuilt.
+    materialMixManager.uploadIfDirty(this, materialMixLibrary);
 
     // Re-flag the editable placeholder layer (allocate() reset the flags).
     // loadTriples() only returns the triple count; the mix-material slots and
@@ -7130,234 +6500,7 @@ void MyApp::setupVegetationTextures() {
     }
 }
 
-// Parsed-SVG cache for the SVG brush (sdfType 10). Keyed by the path as typed
-// in the widget; failed loads are cached as null so a broken file logs once.
-static std::shared_ptr<const SvgShape> loadSvgShapeCached(const std::string& path,
-                                                          std::string* error = nullptr) {
-    static std::mutex mutex;
-    static std::unordered_map<std::string, std::shared_ptr<const SvgShape>> cache;
-    static std::unordered_map<std::string, std::string> errors;
-    std::lock_guard<std::mutex> lock(mutex);
-    const auto it = cache.find(path);
-    if (it != cache.end()) {
-        if (error) *error = errors[path];
-        return it->second;
-    }
-    SvgShape shape;
-    std::string err;
-    std::string resolved;
-    if (!SvgShape::loadFromFileResolved(path, shape, err, &resolved)) {
-        errors[path] = err;
-        cache[path] = nullptr;
-        if (error) *error = err;
-        std::cerr << "[SvgBrush] " << err << std::endl;
-        return nullptr;
-    }
-    auto shared = std::make_shared<const SvgShape>(std::move(shape));
-    std::cout << "[SvgBrush] loaded '" << resolved << "': " << shared->contours.size()
-              << " contours" << std::endl;
-    errors[path].clear();
-    cache[path] = shared;
-    if (error) error->clear();
-    return shared;
-}
-
-// Construct a brush primitive for both the current transform (fn2) and the
-// sweep start (fn1), wrap the pair in SweepSignedDistanceFunction when
-// sweepMode is on, then run callback on the resulting function. `args` are
-// the primitive's leading constructor arguments (radii/endpoints); model and
-// minSize are appended for fn2, prevModel and minSize for fn1, matching the
-// per-case construction order the switch used to spell out.
-template<typename T, typename Fn, typename... Args>
-static void applyPrimitive(const BrushEntry& entry, const Transformation& model,
-                           const glm::vec3& sweepStart, float minSize,
-                           Fn&& callback, const Args&... args) {
-    T fn2(args..., model, minSize);
-    if (entry.sweepMode) {
-        Transformation prevModel(entry.scale, sweepStart, entry.rot);
-        T fn1(args..., prevModel, minSize);
-        SweepSignedDistanceFunction<T> sweepFn(fn1, fn2, model, minSize);
-        callback(sweepFn);
-    } else { callback(fn2); }
-}
-
-// Shared SDF creation: dispatches on entry.sdfType and calls callback on the
-// constructed primitive (or its sweep wrapper).
-template<typename Fn>
-static void forEachBrushSDF(const BrushEntry& entry, const Transformation& model,
-                            const glm::vec3& sweepStart, float minSize,
-                            const char* logPrefix, Fn&& callback) {
-    switch (entry.sdfType) {
-        case 0: // Sphere
-            applyPrimitive<SphereDistanceFunction>(entry, model, sweepStart, minSize, callback);
-            break;
-        case 1: // Box
-            applyPrimitive<BoxDistanceFunction>(entry, model, sweepStart, minSize, callback);
-            break;
-        case 2: // Capsule
-            applyPrimitive<CapsuleDistanceFunction>(entry, model, sweepStart, minSize, callback,
-                entry.capsuleA, entry.capsuleB, entry.capsuleRadius);
-            break;
-        case 3: // Octahedron
-            applyPrimitive<OctahedronDistanceFunction>(entry, model, sweepStart, minSize, callback);
-            break;
-        case 4: // Pyramid
-            applyPrimitive<PyramidDistanceFunction>(entry, model, sweepStart, minSize, callback);
-            break;
-        case 5: // Torus
-            applyPrimitive<TorusDistanceFunction>(entry, model, sweepStart, minSize, callback,
-                entry.torusRadii);
-            break;
-        case 6: // Cone
-            applyPrimitive<ConeDistanceFunction>(entry, model, sweepStart, minSize, callback);
-            break;
-        case 7: // Cylinder
-            applyPrimitive<CylinderDistanceFunction>(entry, model, sweepStart, minSize, callback);
-            break;
-        case 8: // Tapered Cylinder
-            applyPrimitive<TaperedCylinderDistanceFunction>(entry, model, sweepStart, minSize, callback,
-                entry.taperedCylinderRadii.x, entry.taperedCylinderRadii.y);
-            break;
-        case 9: // Tapered Capsule
-            applyPrimitive<TaperedCapsuleDistanceFunction>(entry, model, sweepStart, minSize, callback,
-                entry.capsuleA, entry.capsuleB, entry.taperedCapsuleRadii.x, entry.taperedCapsuleRadii.y);
-            break;
-        case 10: { // SVG extrusion intersected with the brush box
-            std::string svgError;
-            std::shared_ptr<const SvgShape> shape = loadSvgShapeCached(entry.svgPath, &svgError);
-            if (!shape) {
-                std::cerr << logPrefix << " SVG brush (" << entry.svgPath << "): " << svgError
-                          << std::endl;
-                break;
-            }
-            applyPrimitive<SvgPolygonDistanceFunction>(entry, model, sweepStart, minSize,
-                                                       callback, shape);
-            break;
-        }
-        case 11: // Tetrahedron
-            applyPrimitive<TetrahedronDistanceFunction>(entry, model, sweepStart, minSize, callback);
-            break;
-        default:
-            std::cerr << logPrefix << " Unknown sdfType " << entry.sdfType << ", skipping" << std::endl;
-            break;
-    }
-}
-
-// Shared effect+apply: wraps func in the selected effect (if any) and applies to octree.
-static void applyBrushWithEffect(const BrushEntry& entry, SignedDistanceFunction& func,
-                                 Octree& octree, const SignedDistanceOperation& op,
-                                 const Transformation& model, const BrushPainter& brush,
-                                 const Simplifier& simplifier,
-                                 Octree::OctreeNodeDataHandler& updateHandler,
-                                 Octree::OctreeNodeDataHandler& deleteHandler) {
-    float minSize = entry.minSize;
-    if (entry.useEffect) {
-        switch (entry.effectType) {
-            case 0: {
-                PerlinDistortDistanceEffect effect(func,
-                    entry.effectAmplitude, entry.effectFrequency,
-                    glm::vec3(0), entry.effectBrightness, entry.effectContrast, model, minSize);
-                octree.apply(op, effect, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
-                break;
-            }
-            case 1: {
-                PerlinCarveDistanceEffect effect(func,
-                    entry.effectAmplitude, entry.effectFrequency,
-                    glm::vec3(0), entry.effectBrightness, entry.effectContrast, model, minSize);
-                // Keep the brush's UI threshold in effect while the constructor
-                // stays aligned with PerlinDistortDistanceEffect.
-                effect.threshold = entry.effectThreshold;
-                octree.apply(op, effect, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
-                break;
-            }
-            case 2: {
-                SineDistortDistanceEffect effect(func,
-                    entry.effectAmplitude, entry.effectFrequency, glm::vec3(0), model, minSize);
-                octree.apply(op, effect, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
-                break;
-            }
-            case 3: {
-                VoronoiCarveDistanceEffect effect(func,
-                    entry.effectAmplitude, entry.effectCellSize,
-                    glm::vec3(0), entry.effectBrightness, entry.effectContrast, model, minSize);
-                octree.apply(op, effect, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
-                break;
-            }
-            default:
-                octree.apply(op, func, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
-                break;
-        }
-    } else {
-        octree.apply(op, func, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
-    }
-}
-
-// Bounds of one brush application (union of the current and, in sweep mode,
-// the previous placement), padded for the optional effect displacement. Shared
-// Bounds for one primitive (or its sweep trail), using the same fixed
-// non-sweep placement the GPU preview sees. `sweepStart` is ignored when
-// `entry.sweepMode` is off.
-static BoundingSphere brushEntryBounds(const BrushEntry& entry, const glm::vec3& sweepStart) {
-    BoundingSphere s;
-    s.center = entry.translate;
-    s.radius = glm::length(entry.scale);
-    BrushEntry noSweep = entry;
-    noSweep.sweepMode = false;
-    auto sphereFor = [&](const glm::vec3& where) {
-        Transformation m(entry.scale, where, entry.rot);
-        forEachBrushSDF(noSweep, m, where, entry.minSize, "[computeBrushBounds]",
-            [&](SignedDistanceFunction& func) {
-                BoundingSphere bs = func.getSphere(m, entry.minSize);
-                if (bs.radius > 0.0f) s = bs;
-                else { s.center = func.getCenter(); s.radius = glm::length(entry.scale); }
-            });
-    };
-    sphereFor(entry.translate);
-    if (entry.sweepMode) {
-        const BoundingSphere current = s;
-        sphereFor(sweepStart);
-        const BoundingSphere prev = s;
-        const glm::vec3 delta = current.center - prev.center;
-        const float dist = glm::length(delta);
-        const float radius = (dist + current.radius + prev.radius) * 0.5f;
-        s.center = (dist < 1e-6f) ? current.center
-            : prev.center + delta * ((radius - prev.radius) / dist);
-        s.radius = radius;
-    }
-    return s;
-}
-
-static BoundingSphere unionBoundingSpheres(const BoundingSphere& a, const BoundingSphere& b) {
-    const glm::vec3 delta = b.center - a.center;
-    const float dist = glm::length(delta);
-    if (dist + b.radius <= a.radius) return a;
-    if (dist + a.radius <= b.radius) return b;
-    const float radius = 0.5f * (dist + a.radius + b.radius);
-    const glm::vec3 center = (dist > 1e-6f)
-        ? a.center + delta * ((radius - a.radius) / dist)
-        : a.center;
-    return BoundingSphere(center, radius);
-}
-
-// by the GPU preview and the undo history intersection tests.
-static void computeBrushBounds(const BrushEntry& entry, const glm::vec3& sweepStart,
-                               glm::vec3& boundsCenter, float& boundsRadius) {
-    BoundingSphere bounds = brushEntryBounds(entry, sweepStart);
-    if (entry.useInterpolation) {
-        const BrushEntry target = brushEntryFromTarget(entry.interpolationTarget);
-        const glm::vec3 targetSweepStart = target.sweepMode ? target.previousTranslate
-                                                            : target.translate;
-        bounds = unionBoundingSpheres(bounds, brushEntryBounds(target, targetSweepStart));
-    }
-    if (entry.useEffect) {
-        float pad = entry.effectAmplitude * 1.97f;
-        if (entry.effectType == 2) pad = entry.effectAmplitude * 0.5f;
-        else if (entry.effectType == 3) pad = std::abs(entry.effectAmplitude * entry.effectContrast);
-        bounds.radius += pad;
-    }
-    boundsRadius = std::max(bounds.radius, 0.1f) * 1.05f;
-    boundsCenter = bounds.center;
-}
+using namespace app::brush;
 
 // Per-frame brush preview update: stream the selected entry's SDF
 // description into the BrushSdfRenderer's UBO (consumed by the preview
@@ -7371,216 +6514,12 @@ void MyApp::applyBenchCameraPath() {
     benchCamera_.update(camera, frozen);
 }
 
-void MyApp::updateBrushPreview(uint32_t frameIndex) {
-    if (!sceneRenderer || !sceneRenderer->brushRenderer) return;
-
-    BrushEntry* entry = brushManager.getSelectedEntry();
-    if (!entry) {
-        if (brushInterpolationWidget) {
-            if (brushInterpolationWasEnabled_) brushInterpolationWidget->hide();
-            brushInterpolationWasEnabled_ = false;
-        }
-        // No brush: zero-radius bounds disable both the preview and the
-        // solid PAINT/REMOVE evaluation.
-        sceneRenderer->brushRenderer->updateParams(frameIndex, BrushEntry{}, glm::vec3(0.0f),
-                                                   glm::vec3(0.0f), 0.0f,
-                                                   getWidth(), getHeight());
-        sceneRenderer->brushRenderer->setCompositeProgram(frameIndex, nullptr);
-        return;
-    }
-
-    // Open/close the target-SDF window on interpolation transitions.
-    if (brushInterpolationWidget) {
-        if (entry->useInterpolation && !brushInterpolationWasEnabled_)
-            brushInterpolationWidget->show();
-        else if (!entry->useInterpolation && brushInterpolationWasEnabled_)
-            brushInterpolationWidget->hide();
-    }
-    brushInterpolationWasEnabled_ = entry->useInterpolation;
-
-    // Sweep start = the position captured on the previous frame (the same pair
-    // applyBrushToScene consumes via cachedSweepStart).
-    // Diagnostic transform override (headless composite validation): forced
-    // every frame because loading a scene replaces the manager's entries.
-    // VULKAN_BRUSH_SCALE (uniform) / VULKAN_BRUSH_TRANSLATE=x,y,z.
-    {
-        static const char* scaleEnv = std::getenv("VULKAN_BRUSH_SCALE");
-        static const char* translateEnv = std::getenv("VULKAN_BRUSH_TRANSLATE");
-        if (scaleEnv != nullptr) {
-            entry->scale = glm::vec3(std::max(1.0f, static_cast<float>(std::atof(scaleEnv))));
-        }
-        if (translateEnv != nullptr) {
-            float x = 0.0f, y = 0.0f, z = 0.0f;
-            if (std::sscanf(translateEnv, "%f,%f,%f", &x, &y, &z) == 3) {
-                entry->translate = glm::vec3(x, y, z);
-            }
-        }
-    }
-
-    cachedSweepStart = entry->sweepMode ? entry->previousTranslate : entry->translate;
-    const BrushSdfTarget& target = entry->interpolationTarget;
-    cachedTargetSweepStart_ = target.sweepMode ? target.previousTranslate : target.translate;
-    const glm::vec3 targetSweepStart = cachedTargetSweepStart_;
-
-    // Bounding sphere: union of the current and (for sweep mode) start
-    // placements, each evaluated as a non-sweep primitive with its matching
-    // model so capsule-style getSphere(model) calls see the right translate.
-    // (SweepSignedDistanceFunction::getSphere reuses the outer model for both
-    // ends, which collapses the trail for capsule-likes — so it is not used
-    // here.) Padded for the optional effect displacement like the CPU effect
-    // constructors (bias += amplitude * factor). The target's current/sweep
-    // bounds are merged when interpolation is enabled.
-    glm::vec3 boundsCenter(entry->translate);
-    float boundsRadius = glm::length(entry->scale);
-    computeBrushBounds(*entry, cachedSweepStart, boundsCenter, boundsRadius);
-
-    // Recursive composition: compile only when the authoritative CPU model
-    // changed, then upload the cached linear program to this frame's buffers.
-    if (entry->useComposite && entry->composite.hasRoot()) {
-        if (!cachedComposite_.isUpToDateWith(entry->composite)) {
-            cachedComposite_ = compileCompositeBrush(entry->composite);
-            cachedCompositeRevision_ = entry->composite.revision();
-        }
-        sceneRenderer->brushRenderer->setCompositeProgram(
-            frameIndex, cachedComposite_.valid ? &cachedComposite_ : nullptr);
-
-        // Conservative preview bounds: union of every primitive's bounding
-        // sphere (effects and sweeps are padded the same way as the CPU path).
-        bool first = true;
-        for (const CompositePrimitive& primitive : entry->composite.primitives()) {
-            const float radius = glm::length(primitive.scale) +
-                (primitive.useEffect ? std::abs(primitive.effectAmplitude) : 0.0f) +
-                (primitive.sweepMode ? glm::distance(primitive.previousTranslate,
-                                                     primitive.translate) : 0.0f);
-            if (radius <= 0.0f) continue;
-            if (first) {
-                boundsCenter = primitive.translate;
-                boundsRadius = radius;
-                first = false;
-                continue;
-            }
-            const float distance = glm::distance(boundsCenter, primitive.translate);
-            if (distance + radius > boundsRadius) {
-                const float outer = distance + radius;
-                if (distance > 1.0e-6f)
-                    boundsCenter += (primitive.translate - boundsCenter) *
-                                    ((outer - boundsRadius) / distance);
-                boundsRadius = outer;
-            }
-        }
-        sceneRenderer->brushRenderer->updateParams(frameIndex, *entry, cachedSweepStart,
-                                                   boundsCenter, boundsRadius,
-                                                   getWidth(), getHeight(), targetSweepStart);
-    } else {
-        sceneRenderer->brushRenderer->setCompositeProgram(frameIndex, nullptr);
-        sceneRenderer->brushRenderer->updateParams(frameIndex, *entry, cachedSweepStart,
-                                                   boundsCenter, boundsRadius,
-                                                   getWidth(), getHeight(), targetSweepStart);
-    }
-
-    // Advance the sweep start for the next frame's trail.
-    if (entry->sweepMode) entry->previousTranslate = entry->translate;
-    if (entry->useInterpolation && entry->interpolationTarget.sweepMode) {
-        entry->interpolationTarget.previousTranslate = entry->interpolationTarget.translate;
-    }
-}
-
-void MyApp::syncBrushMaterialDisplacement(const BrushEntry& entry) {
-    if (!sceneRenderer || entry.materialIndex < 0) return;
-    const size_t idx = static_cast<size_t>(entry.materialIndex);
-    if (idx >= materials.size()) return;
-
-    MaterialProperties& mat = materials[idx];
-    const int pattern = entry.useSecondarySdf
-        ? std::clamp(entry.secondarySdfType, 0, secondary_sdf::kCount - 1) : 0;
-    const int target = (entry.useSecondarySdf &&
-                        secondary_sdf::isSolid(pattern) &&
-                        secondary_sdf::isSolid(entry.secondarySdfTargetType))
-        ? entry.secondarySdfTargetType : 0;
-    const float displacement = pattern > 0 ? entry.secondarySdfDisplacement : 0.0f;
-    const float repeat = std::max(entry.secondarySdfRepeat, 1.0e-3f);
-    const float intensity = std::clamp(entry.secondarySdfIntensity, 0.0f, 1.0f);
-    const glm::vec3 velocity = entry.secondarySdfVelocity;
-    const SecondarySdfOperation operation = entry.useSecondarySdf
-        ? entry.secondarySdfOperation : SecondarySdfOperation::Displace;
-    glm::vec3 patternAxis = entry.secondarySdfAxis;
-    if (entry.secondarySdfAxisMode == 2) {
-        patternAxis = entry.surfaceNormal;
-    }
-    if (glm::dot(patternAxis, patternAxis) <= 1.0e-8f) {
-        patternAxis = glm::vec3(0.0f, 1.0f, 0.0f);
-    }
-    patternAxis = glm::normalize(patternAxis);
-    const int patternAxisMode = entry.secondarySdfAxisMode == 0 ? 0 : 1;
-
-    const bool changed =
-        mat.displacementPattern != pattern ||
-        mat.voronoiGeometric != (pattern == 4) ||
-        mat.displacementPatternOperation != operation ||
-        mat.displacementPatternDisplacement != displacement ||
-        mat.displacementPatternRepeat != repeat ||
-        mat.displacementSegmentTime != entry.secondarySdfSegmentTime ||
-        mat.displacementSegmentVelocity != velocity ||
-        mat.displacementSegmentIntensity != intensity ||
-        mat.displacementPatternRadius != entry.secondarySdfRadius ||
-        mat.displacementPatternHeight != entry.secondarySdfHeight ||
-        mat.displacementPatternTopRadius != entry.secondarySdfTopRadius ||
-        mat.displacementPatternVariation != entry.secondarySdfVariation ||
-        mat.displacementPatternAxis != patternAxis ||
-        mat.displacementPatternAxisMode != patternAxisMode ||
-        mat.displacementPatternCaps != entry.secondarySdfCaps ||
-        mat.displacementPatternTarget != target ||
-        mat.displacementPatternBlend != entry.secondarySdfBlend ||
-        mat.displacementPatternBlendEasing != entry.secondarySdfBlendEasing ||
-        mat.displacementPatternBlendRamp != entry.secondarySdfBlendRamp ||
-        mat.displacementPatternBlendRampOffset != entry.secondarySdfBlendRampOffset ||
-        mat.displacementPatternBlendRampLength != entry.secondarySdfBlendRampLength ||
-        mat.displacementPatternTargetRadius != entry.secondarySdfTargetRadius ||
-        mat.displacementPatternTargetHeight != entry.secondarySdfTargetHeight ||
-        mat.displacementPatternTargetTopRadius != entry.secondarySdfTargetTopRadius;
-    if (!changed) return;
-
-    mat.displacementPattern = pattern;
-    mat.voronoiGeometric = (pattern == 4);
-    mat.displacementPatternOperation = operation;
-    mat.displacementPatternDisplacement = displacement;
-    mat.displacementPatternRepeat = repeat;
-    mat.displacementSegmentTime = entry.secondarySdfSegmentTime;
-    mat.displacementSegmentVelocity = velocity;
-    mat.displacementSegmentIntensity = intensity;
-    mat.displacementPatternRadius = entry.secondarySdfRadius;
-    mat.displacementPatternHeight = entry.secondarySdfHeight;
-    mat.displacementPatternTopRadius = entry.secondarySdfTopRadius;
-    mat.displacementPatternVariation = entry.secondarySdfVariation;
-    mat.displacementPatternAxis = patternAxis;
-    mat.displacementPatternAxisMode = patternAxisMode;
-    mat.displacementPatternCaps = entry.secondarySdfCaps;
-    mat.displacementPatternTarget = target;
-    mat.displacementPatternBlend = std::clamp(entry.secondarySdfBlend, 0.0f, 1.0f);
-    mat.displacementPatternBlendEasing =
-        std::clamp(entry.secondarySdfBlendEasing, 0.0f, 1.0f);
-    mat.displacementPatternBlendRamp =
-        std::clamp(entry.secondarySdfBlendRamp, 0.0f, 1.0f);
-    mat.displacementPatternBlendRampOffset = entry.secondarySdfBlendRampOffset;
-    mat.displacementPatternBlendRampLength =
-        std::max(entry.secondarySdfBlendRampLength, 0.0f);
-    mat.displacementPatternTargetRadius =
-        std::max(entry.secondarySdfTargetRadius, 0.0f);
-    mat.displacementPatternTargetHeight =
-        std::max(entry.secondarySdfTargetHeight, 0.0f);
-    mat.displacementPatternTargetTopRadius =
-        std::max(entry.secondarySdfTargetTopRadius, 0.0f);
-    if (pattern > 0 && mat.displacementStrength <= 0.0f)
-        mat.displacementStrength = 1.0f;
-    materialManager.update(idx, mat, this);
-}
-
 void MyApp::applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& sweepStart, Layer::Id targetLayer) {
     if (!world || !sceneRenderer || useRemote) return;
 
     // The secondary SDF is GPU-only, but its material block must be current
     // before this application starts a raymarch-table rebuild.
-    syncBrushMaterialDisplacement(entry);
+    brushMaterialSync_.sync(entry);
 
     AddSignedDistanceOperation addOp;
     DeleteSignedDistanceOperation deleteOp;
@@ -7619,9 +6558,24 @@ void MyApp::applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& swe
             svgBrush = std::make_unique<SvgBrush>(entry.materialIndex, entry.hsv);
         }
     }
+    // Texture Mixer brush: the painter resolves the shared mixer index and
+    // blends with an existing node composition for predictable consecutive
+    // strokes. Fallback keeps the original material/sentinel behaviour.
+    std::unique_ptr<TextureMixerBrush> mixerBrush;
+    if (entry.textureMixerId >= 0 &&
+        static_cast<size_t>(entry.textureMixerId) < materialMixLibrary.textureMixerCount()) {
+        const int mixerBrushIndex =
+            materialMixLibrary.bindTextureMixer(static_cast<uint32_t>(entry.textureMixerId));
+        if (mixerBrushIndex >= 0) {
+            mixerBrush = std::make_unique<TextureMixerBrush>(
+                materialMixLibrary, static_cast<uint32_t>(entry.textureMixerId),
+                mixerBrushIndex, entry.hsv, entry.textureMixerBlend);
+        }
+    }
     const BrushPainter& brush =
-        svgBrush ? static_cast<const BrushPainter&>(*svgBrush)
-                 : static_cast<const BrushPainter&>(simpleBrush);
+        mixerBrush ? static_cast<const BrushPainter&>(*mixerBrush)
+        : svgBrush  ? static_cast<const BrushPainter&>(*svgBrush)
+                    : static_cast<const BrushPainter&>(simpleBrush);
 
     Simplifier simplifier(0.05f);
     // The tetrahedron's sampled field needs a finer octree lattice than the
@@ -7662,7 +6616,7 @@ void MyApp::applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& swe
         // Recursive composite: still uses the existing primitive SDF classes
         // (CompositeBrushEvaluator constructs them per primitive) and the same
         // octree apply/effect path. The GPU program is compiled from this same
-        // CPU value by updateBrushPreview().
+        // CPU value by brushPreview_.update().
         if (validateCompositeBrush(entry.composite)) {
             CompositeBrushSdf compositeFunc(entry.composite, &loadSvgShapeCached);
             compositeBounds = compositeFunc.bounds();
@@ -7702,50 +6656,13 @@ void MyApp::applyBrushEventToLayer(const BrushEntry& entry, const glm::vec3& swe
     raymarchDirtyTime_ = 1.0f;
 }
 
-void MyApp::ensureBrushBase(Layer::Id layer, Octree& tree) {
-    if (layer < 0) return;
-    if (brushHistories.size() <= static_cast<size_t>(layer)) brushHistories.resize(static_cast<size_t>(layer) + 1);
-    LayerBrushHistory& history = brushHistories[static_cast<size_t>(layer)];
-    if (history.hasBase) return;
-
-    std::ostringstream stream(std::ios::binary);
-    {
-        std::shared_lock<std::shared_mutex> lock(tree.treeMutex);
-        OctreeFile file(&tree, "brush-undo-base");
-        file.writeToStream(stream);
-    }
-    const std::string raw = stream.str();
-    if (raw.empty()) return;
-
-    uLongf compressedSize = compressBound(static_cast<uLong>(raw.size()));
-    std::vector<uint8_t> compressed(compressedSize);
-    if (compress2(compressed.data(), &compressedSize,
-                  reinterpret_cast<const Bytef*>(raw.data()), static_cast<uLong>(raw.size()),
-                  Z_BEST_SPEED) != Z_OK) {
-        std::cerr << "[BrushUndo] failed to compress the base snapshot for layer " << layer << "\n";
-        return;
-    }
-    compressed.resize(compressedSize);
-    history.baseSnapshot = std::move(compressed);
-    history.baseRawBytes = raw.size();
-    history.hasBase = true;
-    std::cout << "[BrushUndo] layer " << layer << " base snapshot: " << history.baseSnapshot.size() / 1048576.0
-              << " MiB compressed (" << history.baseRawBytes / 1048576.0 << " MiB raw)\n";
-}
-
-void MyApp::recordBrushEvent(Layer::Id layer, const BrushHistoryEvent& event) {
-    if (layer < 0) return;
-    if (brushHistories.size() <= static_cast<size_t>(layer)) brushHistories.resize(static_cast<size_t>(layer) + 1);
-    brushHistories[static_cast<size_t>(layer)].events.push_back(event);
-}
-
 void MyApp::undoBrushLayer(Layer::Id layer, bool group) {
     if (useRemote) {
         std::cout << "[BrushUndo] ignored in remote mode (server owns the scene)\n";
         return;
     }
-    if (!world || !sceneRenderer || layer < 0 || static_cast<size_t>(layer) >= brushHistories.size()) return;
-    LayerBrushHistory& history = brushHistories[static_cast<size_t>(layer)];
+    if (!world || !sceneRenderer || layer < 0 || static_cast<size_t>(layer) >= brushUndo_.size()) return;
+    app::LayerBrushHistory& history = brushUndo_.layers()[static_cast<size_t>(layer)];
     if (!history.hasBase || history.events.empty()) {
         std::cout << "[BrushUndo] layer " << layer << " has nothing to undo\n";
         return;
@@ -7820,7 +6737,7 @@ void MyApp::undoBrushLayer(Layer::Id layer, bool group) {
     }
 
     undoReplaying = true;
-    for (const BrushHistoryEvent& event : history.events) {
+    for (const app::BrushHistoryEvent& event : history.events) {
         applyBrushEventToLayer(event.entry, event.sweepStart, layer);
     }
     undoReplaying = false;
@@ -7853,12 +6770,6 @@ void MyApp::undoBrushLayer(Layer::Id layer, bool group) {
     std::cout << "[BrushUndo] layer " << layer << ": undid " << undoCount << " event(s), replayed "
               << history.events.size() << " (base " << history.baseSnapshot.size() / 1048576.0
               << " MiB compressed)\n";
-}
-
-void MyApp::clearBrushHistory() {
-    brushHistories.clear();
-    undoReplaying = false;
-    undoKeyWasDown = false;
 }
 
 void MyApp::pollBrushUndo() {
@@ -7911,8 +6822,8 @@ void MyApp::applyBrushToScene() {
     if (!undoReplaying) {
         Layer* targetLayerPtr = world->scene().findLayer(targetLayer);
         if (Octree* tree = targetLayerPtr ? targetLayerPtr->octree() : nullptr) {
-            ensureBrushBase(targetLayer, *tree);
-            BrushHistoryEvent event;
+            brushUndo_.ensureBase(targetLayer, *tree);
+            app::BrushHistoryEvent event;
             event.entry = entry;
             event.sweepStart = cachedSweepStart;
             event.timestamp = glfwGetTime();
@@ -7920,7 +6831,7 @@ void MyApp::applyBrushToScene() {
             // Record only after the apply succeeds? The apply has no return
             // value; recording first preserves ordering even if the SDF is a
             // no-op, which is what the history-based replay expects.
-            recordBrushEvent(targetLayer, event);
+            brushUndo_.record(targetLayer, event);
         }
     }
 
@@ -7971,7 +6882,7 @@ void MyApp::action() {
 }
 
 void MyApp::resetSceneState(bool clearOctreeContent) {
-    clearBrushHistory();
+    brushUndo_.clear();
     // The table/vegetation worker reads the outgoing scene; the new content
     // has no reusable slices or buckets.
     markRaymarchWorldDirty();
@@ -8175,7 +7086,7 @@ void MyApp::syncLayers() {
         static size_t knownLayerCount = 0;
         const size_t layerCount = active->layerCount();
         if (layerCount != knownLayerCount) {
-            if (knownLayerCount != 0) clearBrushHistory();
+            if (knownLayerCount != 0) brushUndo_.clear();
             knownLayerCount = layerCount;
         }
     }
@@ -8549,7 +7460,7 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
 
     const scene::SceneType* type = sceneManager_
         ? sceneManager_->typeFor(tab) : nullptr;
-    configureSecondaryPatternMaterials(type != nullptr && type->musicReactive);
+    materialOverrides_->configurePatterns(type != nullptr && type->musicReactive);
     selectedTestShape_ = tab.testShape();
     installGlobalLayersForTab(tab);
     // Lisbon landmarks go in first; the scene forest is appended last so its
@@ -8569,6 +7480,7 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
 void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
     options.videoBrushIndex = videoCubeMaterialIndex;
     options.sdfGivenBrushIndex = sdfGivenMaterialIndex;
+    options.textureMixerBrushIndex = grassSandMixerBrush_;
     options.patternMaterialBase = patternMaterialBase_;
     options.foliage = settings.foliage;
     options.treeCache = biomeTreeCache_;
@@ -9163,7 +8075,7 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
     // are app-global, so re-point them at this tab's scene type.
     const scene::SceneType* type = sceneManager_
         ? sceneManager_->typeFor(to) : nullptr;
-    configureSecondaryPatternMaterials(type != nullptr && type->musicReactive);
+    materialOverrides_->configurePatterns(type != nullptr && type->musicReactive);
     selectedTestShape_ = to.testShape();
     treeParams_ = to.treeParams();
     const bool testScene = type != nullptr && type->testShapePicker;
@@ -9178,7 +8090,7 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
         collectors.clear();
         layerAddHandlers.clear();
         layerRemoveHandlers.clear();
-        brushHistories.clear();
+        brushUndo_.clear();
     }
     raymarchSignaturePrimed_ = false;
     raymarchLayerSignature_ = 0;
@@ -9397,274 +8309,6 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
               << (fromFile ? " (file)" : " (generated)") << "\n";
 }
 
-void MyApp::configureSecondaryPatternMaterials(bool musicScene) {
-    if (sceneMaterials_) sceneMaterials_->configurePatterns(musicScene);
-    applyPatternTestOverrides();
-    applyBlendTestOverrides();
-}
-
-void MyApp::applyPatternTestOverrides() {
-    const size_t count = static_cast<size_t>(secondary_sdf::kCount - 1);
-    if (patternMaterialBase_ + count > materials.size()) return;
-
-    auto envFloat = [](const char* name, float fallback) {
-        if (const char* v = std::getenv(name))
-            return static_cast<float>(std::atof(v));
-        return fallback;
-    };
-    const bool hasScale = std::getenv("VULKAN_PATTERN_SCALE") != nullptr;
-    const bool hasRepeat = std::getenv("VULKAN_PATTERN_REPEAT") != nullptr;
-    const bool hasIntensity = std::getenv("VULKAN_PATTERN_INTENSITY") != nullptr;
-    const bool hasRadius = std::getenv("VULKAN_PATTERN_RADIUS") != nullptr;
-    const bool hasHeight = std::getenv("VULKAN_PATTERN_HEIGHT") != nullptr;
-    const bool hasTop = std::getenv("VULKAN_PATTERN_TOP_RADIUS") != nullptr;
-    const bool hasVariation = std::getenv("VULKAN_PATTERN_VARIATION") != nullptr;
-    const char* axisEnv = std::getenv("VULKAN_PATTERN_AXIS");
-    const char* opEnv = std::getenv("VULKAN_SECONDARY_SDF_OP");
-    const char* blendTargetEnv = std::getenv("VULKAN_PATTERN_BLEND_TARGET");
-    const bool hasBlend = std::getenv("VULKAN_PATTERN_BLEND") != nullptr;
-    const bool hasBlendEasing =
-        std::getenv("VULKAN_PATTERN_BLEND_EASING") != nullptr;
-    const bool hasBlendRamp =
-        std::getenv("VULKAN_PATTERN_BLEND_RAMP") != nullptr;
-    const bool hasBlendRampOffset =
-        std::getenv("VULKAN_PATTERN_BLEND_RAMP_OFFSET") != nullptr;
-    const bool hasBlendRampLength =
-        std::getenv("VULKAN_PATTERN_BLEND_RAMP_LENGTH") != nullptr;
-    const bool hasTargetRadius =
-        std::getenv("VULKAN_PATTERN_TARGET_RADIUS") != nullptr;
-    const bool hasTargetHeight =
-        std::getenv("VULKAN_PATTERN_TARGET_HEIGHT") != nullptr;
-    const bool hasTargetTop =
-        std::getenv("VULKAN_PATTERN_TARGET_TOP_RADIUS") != nullptr;
-    const bool disableNewPrimitives =
-        std::getenv("VULKAN_PATTERN_DISABLE_NEW") != nullptr;
-    const bool disableStar =
-        std::getenv("VULKAN_PATTERN_DISABLE_STAR") != nullptr;
-    if (!hasScale && !hasRepeat && !hasIntensity && !hasRadius && !hasHeight &&
-        !hasTop && !hasVariation && axisEnv == nullptr && opEnv == nullptr &&
-        blendTargetEnv == nullptr && !hasBlend && !hasBlendEasing &&
-        !hasBlendRamp && !hasBlendRampOffset && !hasBlendRampLength &&
-        !hasTargetRadius && !hasTargetHeight && !hasTargetTop &&
-        !disableNewPrimitives && !disableStar) {
-        return;
-    }
-
-    glm::vec3 axis(0.0f, 1.0f, 0.0f);
-    bool axisValid = false;
-    if (axisEnv) {
-        float x = 0.0f, y = 1.0f, z = 0.0f;
-        if (std::sscanf(axisEnv, "%f,%f,%f", &x, &y, &z) == 3 &&
-            (x * x + y * y + z * z) > 1.0e-8f) {
-            axis = glm::normalize(glm::vec3(x, y, z));
-            axisValid = true;
-        }
-    }
-    const int operation = opEnv ? std::clamp(std::atoi(opEnv), 0, 3) : -1;
-    const int blendTarget = blendTargetEnv
-        ? std::clamp(std::atoi(blendTargetEnv), 0, secondary_sdf::kCount - 1)
-        : -1;
-
-    for (size_t i = 0; i < count; ++i) {
-        const size_t index = patternMaterialBase_ + i;
-        MaterialProperties& m = materials[index];
-        if (disableNewPrimitives &&
-            i >= static_cast<size_t>(secondary_sdf::kSphere - 1)) {
-            m.displacementPattern = secondary_sdf::kTexture;
-            m.displacementStrength = 0.0f;
-        }
-        if (disableStar &&
-            m.displacementPattern == secondary_sdf::kStarIcosahedron) {
-            m.displacementPattern = secondary_sdf::kTexture;
-            m.displacementStrength = 0.0f;
-        }
-        if (hasScale)
-            m.displacementPatternDisplacement =
-                std::max(0.0f, envFloat("VULKAN_PATTERN_SCALE", 4.0f));
-        if (hasRepeat)
-            m.displacementPatternRepeat =
-                std::max(0.01f, envFloat("VULKAN_PATTERN_REPEAT", 48.0f));
-        if (hasIntensity)
-            m.displacementSegmentIntensity = std::clamp(
-                envFloat("VULKAN_PATTERN_INTENSITY", 1.0f), 0.0f, 1.0f);
-        if (secondary_sdf::isPrimitive(m.displacementPattern)) {
-            if (hasRadius)
-                m.displacementPatternRadius =
-                    std::max(0.01f, envFloat("VULKAN_PATTERN_RADIUS", 16.0f));
-            if (hasHeight)
-                m.displacementPatternHeight =
-                    std::max(0.01f, envFloat("VULKAN_PATTERN_HEIGHT", 36.0f));
-            if (hasTop)
-                m.displacementPatternTopRadius =
-                    std::max(0.0f, envFloat("VULKAN_PATTERN_TOP_RADIUS", 0.0f));
-            if (hasVariation)
-                m.displacementPatternVariation = std::clamp(
-                    envFloat("VULKAN_PATTERN_VARIATION", 0.15f), 0.0f, 1.0f);
-            if (axisValid) {
-                m.displacementPatternAxis = axis;
-                m.displacementPatternAxisMode = 1;
-            }
-        }
-        if (blendTarget >= 0 && secondary_sdf::isSolid(m.displacementPattern)) {
-            if (secondary_sdf::isSolid(blendTarget)) {
-                m.displacementPatternTarget = blendTarget;
-                m.displacementPatternBlend = hasBlend
-                    ? std::clamp(envFloat("VULKAN_PATTERN_BLEND", 0.5f),
-                                 0.0f, 1.0f)
-                    : 0.5f;
-                if (hasBlendEasing)
-                    m.displacementPatternBlendEasing = std::clamp(
-                        envFloat("VULKAN_PATTERN_BLEND_EASING", 1.0f),
-                        0.0f, 1.0f);
-                if (hasBlendRamp)
-                    m.displacementPatternBlendRamp = std::clamp(
-                        envFloat("VULKAN_PATTERN_BLEND_RAMP", 0.0f),
-                        0.0f, 1.0f);
-                if (hasBlendRampOffset)
-                    m.displacementPatternBlendRampOffset =
-                        envFloat("VULKAN_PATTERN_BLEND_RAMP_OFFSET", 0.0f);
-                if (hasBlendRampLength)
-                    m.displacementPatternBlendRampLength = std::max(
-                        envFloat("VULKAN_PATTERN_BLEND_RAMP_LENGTH", 0.0f),
-                        0.0f);
-                if (secondary_sdf::isPrimitive(blendTarget)) {
-                    m.displacementPatternTargetRadius = hasTargetRadius
-                        ? std::max(envFloat("VULKAN_PATTERN_TARGET_RADIUS",
-                                            m.displacementPatternRadius), 0.01f)
-                        : m.displacementPatternRadius;
-                    m.displacementPatternTargetHeight = hasTargetHeight
-                        ? std::max(envFloat("VULKAN_PATTERN_TARGET_HEIGHT",
-                                            m.displacementPatternHeight), 0.01f)
-                        : m.displacementPatternHeight;
-                    m.displacementPatternTargetTopRadius = hasTargetTop
-                        ? std::max(envFloat("VULKAN_PATTERN_TARGET_TOP_RADIUS",
-                                            0.0f), 0.0f)
-                        : m.displacementPatternTopRadius;
-                } else {
-                    m.displacementPatternTargetRadius = hasTargetRadius
-                        ? std::max(envFloat("VULKAN_PATTERN_TARGET_RADIUS",
-                                            m.displacementPatternRadius), 0.01f)
-                        : m.displacementPatternRadius;
-                    m.displacementPatternTargetHeight = m.displacementPatternHeight;
-                    m.displacementPatternTargetTopRadius = 0.0f;
-                }
-            } else {
-                m.displacementPatternTarget = 0;
-                m.displacementPatternBlend = 0.0f;
-            }
-        }
-        if (operation >= 0) {
-            m.displacementPatternOperation =
-                static_cast<SecondarySdfOperation>(operation);
-        }
-        materialManager.update(index, m, this);
-    }
-    std::cout << "[MyApp] pattern test overrides applied to " << count
-              << " materials\n";
-}
-
-void MyApp::applyBlendTestOverrides() {
-    if (std::getenv("VULKAN_BLEND_TEST") == nullptr) return;
-    const size_t count = 5;
-    if (patternMaterialBase_ + 8 + count > materials.size()) return;
-
-    auto envFloat = [](const char* name, float fallback) {
-        if (const char* v = std::getenv(name)) return static_cast<float>(std::atof(v));
-        return fallback;
-    };
-    auto envInt = [](const char* name, int fallback) {
-        if (const char* v = std::getenv(name)) return std::atoi(v);
-        return fallback;
-    };
-
-    const int source = std::clamp(envInt("VULKAN_BLEND_TEST_SOURCE",
-                                         secondary_sdf::kSphere),
-                                  secondary_sdf::kTetrahedron,
-                                  secondary_sdf::kCylinder);
-    const int target = std::clamp(envInt("VULKAN_BLEND_TEST_TARGET",
-                                         secondary_sdf::kCylinder),
-                                  0, secondary_sdf::kStarIcosahedron);
-    const int operation = std::clamp(envInt("VULKAN_BLEND_TEST_OP", 2), 0, 3);
-    const float repeat = std::max(envFloat("VULKAN_BLEND_TEST_REPEAT", 200.0f),
-                                  1.0f);
-    // The primary acceptance scene is a sphere at the blended envelope. The
-    // source sphere can use its full radius; cone/cylinder targets use a
-    // radius/height whose corners also sit on that envelope, so Intersection
-    // displays the pure finite shape instead of a sphere-clipped version.
-    const float sourceRadius = std::max(
-        envFloat("VULKAN_BLEND_TEST_SOURCE_RADIUS", 50.0f), 0.01f);
-    const float sourceHeight = std::max(
-        envFloat("VULKAN_BLEND_TEST_SOURCE_HEIGHT", 60.0f), 0.01f);
-    const float targetRadius = std::max(
-        envFloat("VULKAN_BLEND_TEST_TARGET_RADIUS", 35.0f), 0.01f);
-    const float targetHeight = std::max(
-        envFloat("VULKAN_BLEND_TEST_TARGET_HEIGHT", 60.0f), 0.01f);
-    const float solidRadius = std::max(
-        envFloat("VULKAN_BLEND_TEST_SOLID_RADIUS", 49.5f), 0.01f);
-    const float ramp = std::clamp(envFloat("VULKAN_BLEND_TEST_RAMP", 0.0f),
-                                  0.0f, 1.0f);
-    const float rampLength = std::max(
-        envFloat("VULKAN_BLEND_TEST_RAMP_LENGTH", repeat * 2.0f), 0.0f);
-    const bool hasBlendValue =
-        std::getenv("VULKAN_BLEND_TEST_BLEND") != nullptr;
-    const float blendValue = std::clamp(
-        envFloat("VULKAN_BLEND_TEST_BLEND", 0.5f), 0.0f, 1.0f);
-    glm::vec3 axis(0.0f, 1.0f, 0.0f);
-    if (const char* a = std::getenv("VULKAN_BLEND_TEST_AXIS")) {
-        float x = 0.0f, y = 1.0f, z = 0.0f;
-        if (std::sscanf(a, "%f,%f,%f", &x, &y, &z) == 3 &&
-            (x * x + y * y + z * z) > 1.0e-8f) {
-            axis = glm::normalize(glm::vec3(x, y, z));
-        }
-    }
-
-    for (size_t i = 0; i < count; ++i) {
-        const size_t index = patternMaterialBase_ + 8 + i;
-        MaterialProperties& m = materials[index];
-        m.mappingMode = true;
-        m.textureIndex = 6;
-        m.voronoiGeometric = false;
-        m.displacementPattern = source;
-        m.displacementPatternTarget = target;
-        m.displacementPatternBlend = hasBlendValue
-            ? blendValue : static_cast<float>(i) * 0.25f;
-        m.displacementPatternBlendEasing = 1.0f;
-        m.displacementPatternBlendRamp = ramp;
-        m.displacementPatternBlendRampOffset = 0.0f;
-        m.displacementPatternBlendRampLength = rampLength;
-        m.displacementPatternOperation =
-            static_cast<SecondarySdfOperation>(operation);
-        m.displacementPatternDisplacement = 4.0f;
-        m.displacementPatternRepeat = repeat;
-        const bool sourceAxial =
-            source == secondary_sdf::kCone ||
-            source == secondary_sdf::kCylinder;
-        m.displacementPatternRadius = sourceAxial ? targetRadius : sourceRadius;
-        m.displacementPatternHeight = sourceAxial ? targetHeight : sourceHeight;
-        m.displacementPatternTopRadius = 0.0f;
-        m.displacementPatternVariation = 0.0f;
-        m.displacementPatternAxis = axis;
-        m.displacementPatternAxisMode = 1;
-        m.displacementPatternCaps = true;
-        m.displacementPatternTargetRadius =
-            secondary_sdf::isPrimitive(target) ? targetRadius : solidRadius;
-        m.displacementPatternTargetHeight = targetHeight;
-        m.displacementPatternTargetTopRadius = 0.0f;
-        // Freeze the pattern lattice: age = max(brushPhase - segmentTime, 0)
-        // is zero for any realistic application clock, so the five objects
-        // sample exactly the same cell phase every frame.
-        m.displacementSegmentTime = 1.0e9f;
-        m.displacementSegmentVelocity = glm::vec3(0.0f);
-        m.displacementSegmentIntensity = 1.0f;
-        m.displacementStrength = 1.0f;
-        materialManager.update(index, m, this);
-    }
-    std::cout << "[MyApp] blend test overrides: source="
-              << secondary_sdf::name(source) << " target="
-              << secondary_sdf::name(target) << " op=" << operation
-              << " repeat=" << repeat << "\n";
-}
-
 void MyApp::applyMusicSceneAudio() {
     const scene::SceneType* type = sceneManager_
         ? sceneManager_->activeType() : nullptr;
@@ -9834,10 +8478,6 @@ void MyApp::postSubmit() {
                 sceneRenderer->logChunkMeshProfiles();
         }
     }
-    if (textureMixer) {
-        textureMixer->flushPendingRequests(this);
-        textureMixer->pollPendingGenerations(this);
-    }
     // Mixer edits (widgets/scene setup) bump the library revision; the upload
     // is a no-op unless a parameter actually changed.
     materialMixManager.uploadIfDirty(this, materialMixLibrary);
@@ -9903,287 +8543,7 @@ void MyApp::postSubmit() {
 // drains the queue. Brush edits additionally park in agentBrushTasks_ and are
 // applied from postSubmit(), after the current frame is presented.
 
-namespace {
-
-agentjson::Value agentVec3(const glm::vec3& v) {
-    agentjson::Value out = agentjson::Value::array();
-    out.push(agentjson::Value(v.x));
-    out.push(agentjson::Value(v.y));
-    out.push(agentjson::Value(v.z));
-    return out;
-}
-
-agentjson::Value agentQuat(const glm::quat& q) {
-    agentjson::Value out = agentjson::Value::array();
-    out.push(agentjson::Value(q.x));
-    out.push(agentjson::Value(q.y));
-    out.push(agentjson::Value(q.z));
-    out.push(agentjson::Value(q.w));
-    return out;
-}
-
-bool agentReadNumber(const agentjson::Value& value, float& out) {
-    if (!value.isNumber()) return false;
-    out = static_cast<float>(value.asNumber());
-    return true;
-}
-
-bool agentReadVec3(const agentjson::Value* value, glm::vec3& out) {
-    if (!value) return false;
-    if (value->isArray()) {
-        const auto& items = value->items();
-        if (items.size() < 3) return false;
-        float x = 0.0f, y = 0.0f, z = 0.0f;
-        if (!agentReadNumber(items[0], x) || !agentReadNumber(items[1], y) ||
-            !agentReadNumber(items[2], z))
-            return false;
-        out = glm::vec3(x, y, z);
-        return true;
-    }
-    if (value->isObject()) {
-        const agentjson::Value* x = value->find("x");
-        const agentjson::Value* y = value->find("y");
-        const agentjson::Value* z = value->find("z");
-        float fx = 0.0f, fy = 0.0f, fz = 0.0f;
-        if (!x || !y || !z || !agentReadNumber(*x, fx) || !agentReadNumber(*y, fy) ||
-            !agentReadNumber(*z, fz))
-            return false;
-        out = glm::vec3(fx, fy, fz);
-        return true;
-    }
-    return false;
-}
-
-bool agentReadQuat(const agentjson::Value* value, glm::quat& out) {
-    if (!value) return false;
-    if (!value->isArray() || value->items().size() < 4) return false;
-    float x = 0.0f, y = 0.0f, z = 0.0f, w = 1.0f;
-    if (!agentReadNumber(value->items()[0], x) || !agentReadNumber(value->items()[1], y) ||
-        !agentReadNumber(value->items()[2], z) || !agentReadNumber(value->items()[3], w))
-        return false;
-    out = glm::quat(w, x, y, z);
-    return true;
-}
-
-bool agentBoolish(const agentjson::Value* value, bool fallback) {
-    if (!value) return fallback;
-    if (value->isBool()) return value->asBool();
-    if (value->isNumber()) return value->asNumber() != 0.0;
-    return fallback;
-}
-
-std::string agentLower(std::string text) {
-    for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
-}
-
-agentjson::Value agentOkResult(const agentjson::Value& command) {
-    agentjson::Value out = agentjson::Value::object();
-    out["ok"] = agentjson::Value(true);
-    if (const agentjson::Value* id = command.find("id")) out["id"] = *id;
-    return out;
-}
-
-agentjson::Value agentErrorResult(const agentjson::Value& command, const std::string& message) {
-    agentjson::Value out = agentjson::Value::object();
-    out["ok"] = agentjson::Value(false);
-    out["error"] = agentjson::Value(message);
-    if (const agentjson::Value* id = command.find("id")) out["id"] = *id;
-    return out;
-}
-
-std::string agentErrorJson(const std::string& message,
-                           const std::string& idJson = std::string()) {
-    agentjson::Value out = agentjson::Value::object();
-    out["ok"] = agentjson::Value(false);
-    out["error"] = agentjson::Value(message);
-    if (!idJson.empty()) out["id"] = agentjson::Value(idJson);
-    return agentjson::dump(out);
-}
-
-// Camera orientation whose local -Z axis looks from `eye` toward `target`.
-glm::quat agentLookAtQuat(const glm::vec3& eye, const glm::vec3& target,
-                          const glm::vec3& upHint) {
-    glm::vec3 forward = target - eye;
-    if (glm::dot(forward, forward) < 1.0e-12f) return glm::quat(1, 0, 0, 0);
-    forward = glm::normalize(forward);
-    glm::vec3 up = upHint;
-    if (glm::dot(up, up) < 1.0e-12f) up = glm::vec3(0.0f, 1.0f, 0.0f);
-    if (std::fabs(glm::dot(forward, glm::normalize(up))) > 0.999f) {
-        up = std::fabs(forward.y) > 0.9f ? glm::vec3(0.0f, 0.0f, 1.0f)
-                                         : glm::vec3(0.0f, 1.0f, 0.0f);
-    }
-    up = glm::normalize(up);
-    const glm::vec3 right = glm::normalize(glm::cross(forward, up));
-    const glm::vec3 trueUp = glm::cross(right, forward);
-    const glm::mat3 basis(right, trueUp, -forward);
-    return glm::normalize(glm::quat_cast(basis));
-}
-
-agentjson::Value agentLayerJson(const Layer& layer, size_t index, const SceneRenderer* renderer) {
-    agentjson::Value out = agentjson::Value::object();
-    out["index"] = agentjson::Value(static_cast<double>(index));
-    out["id"] = agentjson::Value(static_cast<double>(layer.id()));
-    out["name"] = agentjson::Value(layer.name());
-    out["enabled"] = agentjson::Value(layer.enabled());
-    {
-        const std::shared_ptr<const LayerImpostor> impostor = layer.impostor();
-        out["impostor"] = agentjson::Value(
-            impostor ? static_cast<double>(impostor->instances.size()) : 0.0);
-        out["impostorEnabled"] = agentjson::Value(layer.impostorEnabled());
-    }
-    const LayerRendererType rendererType = layer.renderer();
-    out["renderer"] = agentjson::Value(rendererType == LayerRendererType::Water ? "water"
-                                       : rendererType == LayerRendererType::Video ? "video"
-                                                                                  : "solid");
-    out["rendererIndex"] = agentjson::Value(static_cast<double>(rendererType));
-    out["hasOctree"] = agentjson::Value(layer.hasOctree());
-    out["chunks"] = agentjson::Value(
-        renderer ? static_cast<double>(renderer->getLayerModelCount(layer.id())) : 0.0);
-    return out;
-}
-
-agentjson::Value agentBrushJson(const BrushEntry& e, int index, bool selected) {
-    agentjson::Value out = agentjson::Value::object();
-    out["index"] = agentjson::Value(static_cast<double>(index));
-    out["selected"] = agentjson::Value(selected);
-    out["sdfType"] = agentjson::Value(static_cast<double>(e.sdfType));
-    out["mode"] = agentjson::Value(e.brushMode == 1 ? "remove"
-                                     : e.brushMode == 2 ? "paint"
-                                                        : "add");
-    out["brushMode"] = agentjson::Value(static_cast<double>(e.brushMode));
-    out["layer"] = agentjson::Value(static_cast<double>(e.targetLayer));
-    out["materialIndex"] = agentjson::Value(static_cast<double>(e.materialIndex));
-    out["position"] = agentVec3(e.translate);
-    out["scale"] = agentVec3(e.scale);
-    out["minSize"] = agentjson::Value(e.minSize);
-    out["opacity"] = agentjson::Value(e.opacity);
-    out["hsv"] = agentVec3(e.hsv);
-    out["sweepMode"] = agentjson::Value(e.sweepMode);
-    out["previousPosition"] = agentVec3(e.previousTranslate);
-    return out;
-}
-
-bool agentApplyBrushFields(const agentjson::Value& src, BrushEntry& e, std::string& error) {
-    const agentjson::Value* sdfType = src.find("sdfType");
-    if (sdfType && sdfType->isNumber())
-        e.sdfType = std::clamp(static_cast<int>(sdfType->asNumber()), 0, 11);
-
-    const agentjson::Value* mode = src.find("mode");
-    if (const agentjson::Value* brushMode = src.find("brushMode")) mode = brushMode;
-    if (mode) {
-        if (mode->isString()) {
-            const std::string name = agentLower(mode->asString());
-            if (name == "add") e.brushMode = 0;
-            else if (name == "remove" || name == "subtract") e.brushMode = 1;
-            else if (name == "paint") e.brushMode = 2;
-            else {
-                error = "mode must be add, remove or paint";
-                return false;
-            }
-        } else if (mode->isNumber()) {
-            e.brushMode = std::clamp(static_cast<int>(mode->asNumber()), 0, 2);
-        }
-    }
-
-    if (const agentjson::Value* layer = src.find("layer"))
-        if (layer->isNumber()) e.targetLayer = static_cast<int>(layer->asNumber());
-    if (const agentjson::Value* layer = src.find("targetLayer"))
-        if (layer->isNumber()) e.targetLayer = static_cast<int>(layer->asNumber());
-    if (const agentjson::Value* material = src.find("materialIndex"))
-        if (material->isNumber()) e.materialIndex = static_cast<int>(material->asNumber());
-    if (const agentjson::Value* material = src.find("material"))
-        if (material->isNumber()) e.materialIndex = static_cast<int>(material->asNumber());
-
-    const agentjson::Value* position = src.find("position");
-    if (!position) position = src.find("translate");
-    if (position) {
-        glm::vec3 v;
-        if (!agentReadVec3(position, v)) {
-            error = "position must be [x,y,z]";
-            return false;
-        }
-        e.translate = v;
-    }
-
-    const agentjson::Value* previous = src.find("previousPosition");
-    if (!previous) previous = src.find("previousTranslate");
-    if (!previous) previous = src.find("from");
-    if (previous) {
-        glm::vec3 v;
-        if (!agentReadVec3(previous, v)) {
-            error = "previousPosition must be [x,y,z]";
-            return false;
-        }
-        e.previousTranslate = v;
-    }
-
-    if (const agentjson::Value* scale = src.find("scale")) {
-        if (scale->isNumber()) {
-            e.scale = glm::vec3(static_cast<float>(scale->asNumber()));
-        } else {
-            glm::vec3 v;
-            if (!agentReadVec3(scale, v)) {
-                error = "scale must be a number or [x,y,z]";
-                return false;
-            }
-            e.scale = v;
-        }
-    }
-    if (const agentjson::Value* radius = src.find("radius"))
-        if (radius->isNumber()) e.scale = glm::vec3(static_cast<float>(radius->asNumber()));
-
-    if (const agentjson::Value* minSize = src.find("minSize"))
-        if (minSize->isNumber()) e.minSize = std::max(0.01f, static_cast<float>(minSize->asNumber()));
-    if (const agentjson::Value* opacity = src.find("opacity"))
-        if (opacity->isNumber()) e.opacity = glm::clamp(static_cast<float>(opacity->asNumber()), 0.0f, 1.0f);
-    if (const agentjson::Value* hsv = src.find("hsv")) {
-        glm::vec3 v;
-        if (agentReadVec3(hsv, v)) e.hsv = v;
-    }
-    if (const agentjson::Value* sweep = src.find("sweepMode"))
-        e.sweepMode = agentBoolish(sweep, e.sweepMode);
-    if (const agentjson::Value* useInterp = src.find("useInterpolation"))
-        e.useInterpolation = agentBoolish(useInterp, e.useInterpolation);
-    if (const agentjson::Value* factor = src.find("interpolationFactor"))
-        if (factor->isNumber())
-            e.interpolationFactor = glm::clamp(static_cast<float>(factor->asNumber()), 0.0f, 1.0f);
-    if (const agentjson::Value* useEffect = src.find("useEffect"))
-        e.useEffect = agentBoolish(useEffect, e.useEffect);
-    if (const agentjson::Value* effectType = src.find("effectType"))
-        if (effectType->isNumber())
-            e.effectType = std::clamp(static_cast<int>(effectType->asNumber()), 0, 3);
-    if (const agentjson::Value* amplitude = src.find("effectAmplitude"))
-        if (amplitude->isNumber()) e.effectAmplitude = static_cast<float>(amplitude->asNumber());
-    if (const agentjson::Value* frequency = src.find("effectFrequency"))
-        if (frequency->isNumber()) e.effectFrequency = static_cast<float>(frequency->asNumber());
-    if (const agentjson::Value* threshold = src.find("effectThreshold"))
-        if (threshold->isNumber()) e.effectThreshold = static_cast<float>(threshold->asNumber());
-    if (const agentjson::Value* cell = src.find("effectCellSize"))
-        if (cell->isNumber()) e.effectCellSize = static_cast<float>(cell->asNumber());
-    if (const agentjson::Value* useSecondary = src.find("useSecondarySdf"))
-        e.useSecondarySdf = agentBoolish(useSecondary, e.useSecondarySdf);
-    if (const agentjson::Value* secondaryType = src.find("secondarySdfType"))
-        if (secondaryType->isNumber())
-            e.secondarySdfType = std::clamp(static_cast<int>(secondaryType->asNumber()), 0, 9);
-    if (const agentjson::Value* secondaryDisp = src.find("secondarySdfDisplacement"))
-        if (secondaryDisp->isNumber())
-            e.secondarySdfDisplacement = static_cast<float>(secondaryDisp->asNumber());
-    if (const agentjson::Value* secondaryRepeat = src.find("secondarySdfRepeat"))
-        if (secondaryRepeat->isNumber())
-            e.secondarySdfRepeat = static_cast<float>(secondaryRepeat->asNumber());
-    if (const agentjson::Value* yaw = src.find("yaw"))
-        if (yaw->isNumber()) e.yaw = static_cast<float>(yaw->asNumber());
-    if (const agentjson::Value* pitch = src.find("pitch"))
-        if (pitch->isNumber()) e.pitch = static_cast<float>(pitch->asNumber());
-    if (const agentjson::Value* roll = src.find("roll"))
-        if (roll->isNumber()) e.roll = static_cast<float>(roll->asNumber());
-    if (const agentjson::Value* svg = src.find("svgPath"))
-        if (svg->isString()) e.svgPath = svg->asString();
-    return true;
-}
-
-} // namespace
+using namespace app::agent_helpers;
 
 void MyApp::installAgentHandlers() {
     if (!sceneServer) return;
@@ -10267,14 +8627,14 @@ void MyApp::processAgentBrushTasks() {
             if (!tree) {
                 error = "target layer has no octree";
             } else {
-                ensureBrushBase(layer, *tree);
-                BrushHistoryEvent event;
+                brushUndo_.ensureBase(layer, *tree);
+                app::BrushHistoryEvent event;
                 event.entry = task.entry;
                 event.sweepStart = task.sweepStart;
                 event.timestamp = glfwGetTime();
                 computeBrushBounds(task.entry, task.sweepStart,
                                    event.boundsCenter, event.boundsRadius);
-                recordBrushEvent(layer, event);
+                brushUndo_.record(layer, event);
                 applyBrushEventToLayer(task.entry, task.sweepStart, layer);
                 dispatchAllEvents();
                 // postSubmit is after this frame's submit; the raymarch table
@@ -10633,6 +8993,7 @@ std::string MyApp::executeAgentCommand(const std::string& payload,
             "layer.rename", "layer.setRenderer", "layer.setImpostorEnabled",
             "brush.list", "brush.add", "brush.select", "brush.set", "brush.apply",
             "brush.stroke", "brush.undo", "brush.clearHistory",
+            "mixer.set", "mixer.list",
             "render",
         };
         agentjson::Value commands = agentjson::Value::array();
@@ -10920,6 +9281,79 @@ std::string MyApp::executeAgentCommand(const std::string& payload,
         return agentjson::dump(out);
     }
 
+    // ── Reusable explicit-weight Texture Mixers ──────────────────────────
+    if (name == "mixer.list") {
+        agentjson::Value materialPairs = agentjson::Value::array();
+        for (size_t i = 0; i < materialMixLibrary.textureMixerCount(); ++i) {
+            const TextureMaterialMixer& mixer = materialMixLibrary.textureMixer(static_cast<uint32_t>(i));
+            agentjson::Value item = agentjson::Value::object();
+            item["id"] = agentjson::Value(static_cast<double>(i));
+            item["name"] = agentjson::Value(mixer.name);
+            agentjson::Value pairArray = agentjson::Value::array();
+            for (const TextureMaterialMixer::Entry& entry : mixer.entries) {
+                agentjson::Value pair = agentjson::Value::array();
+                pair.push(agentjson::Value(static_cast<double>(entry.material)));
+                pair.push(agentjson::Value(static_cast<double>(entry.weight)));
+                pairArray.push(std::move(pair));
+            }
+            item["materials"] = std::move(pairArray);
+            materialPairs.push(std::move(item));
+        }
+        out["mixers"] = std::move(materialPairs);
+        return agentjson::dump(out);
+    }
+    if (name == "mixer.set") {
+        const int requested = command.getInt("id", -1);
+        TextureMaterialMixer mixer;
+        if (requested >= 0 && static_cast<size_t>(requested) < materialMixLibrary.textureMixerCount())
+            mixer = materialMixLibrary.textureMixer(static_cast<uint32_t>(requested));
+        if (const agentjson::Value* nm = command.find("name"))
+            if (nm->isString()) mixer.name = nm->asString();
+        if (const agentjson::Value* mats = command.find("materials")) {
+            if (!mats->isArray()) return error("materials must be an array");
+            mixer.entries.clear();
+            for (const agentjson::Value& item : mats->items()) {
+                uint32_t material = 0;
+                float weight = 0.0f;
+                if (item.isArray() && item.items().size() >= 2) {
+                    material = static_cast<uint32_t>(item.items()[0].asNumber());
+                    weight = static_cast<float>(item.items()[1].asNumber());
+                } else if (item.isObject()) {
+                    const agentjson::Value* m = item.find("material");
+                    const agentjson::Value* w = item.find("weight");
+                    if (!m || !w || !m->isNumber() || !w->isNumber())
+                        return error("each material needs material and weight");
+                    material = static_cast<uint32_t>(m->asNumber());
+                    weight = static_cast<float>(w->asNumber());
+                } else {
+                    return error("materials entries must be [material,weight] or objects");
+                }
+                if (material >= materialMixLibrary.materialCount())
+                    return error("material index out of range");
+                if (mixer.addMaterial(material, weight) < 0)
+                    return error("invalid material weight or too many contributions");
+            }
+        }
+        if (mixer.entries.empty()) return error("mixer has no materials");
+        mixer.normalize();
+        int mixerId = requested;
+        if (mixerId >= 0 && static_cast<size_t>(mixerId) < materialMixLibrary.textureMixerCount()) {
+            materialMixLibrary.textureMixer(static_cast<uint32_t>(mixerId)).replace(mixer);
+            materialMixLibrary.touch();
+        } else {
+            mixerId = static_cast<int>(materialMixLibrary.addTextureMixer(std::move(mixer)));
+        }
+        BrushEntry* selected = brushManager.getSelectedEntry();
+        if (selected) {
+            selected->textureMixerId = mixerId;
+            selected->textureMixerBrush = materialMixLibrary.bindTextureMixer(
+                static_cast<uint32_t>(mixerId));
+        }
+        out["id"] = agentjson::Value(static_cast<double>(mixerId));
+        out["mixer"] = agentjson::Value(mixerId >= 0 ? "ok" : "budget exhausted");
+        return agentjson::dump(out);
+    }
+
     // ── Brush ─────────────────────────────────────────────────────────────
     if (name == "brush.list") {
         out["brush"] = brushState();
@@ -10996,7 +9430,7 @@ std::string MyApp::executeAgentCommand(const std::string& payload,
         return agentjson::dump(out);
     }
     if (name == "brush.clearHistory") {
-        clearBrushHistory();
+        brushUndo_.clear();
         out["cleared"] = agentjson::Value(true);
         return agentjson::dump(out);
     }

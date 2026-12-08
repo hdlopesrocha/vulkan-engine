@@ -22,6 +22,8 @@ struct LoadOptions {
     TestShape testShape = TestShape::Octrahedron;
     int videoBrushIndex = -1;
     int sdfGivenBrushIndex = -1;
+    // Brush index bound to the shared 50/50 Grass/Sand TextureMaterialMixer.
+    int textureMixerBrushIndex = -1;
     size_t patternMaterialBase = 0;
     // Live application settings. Loaders that install persistent listeners
     // keep this pointer and read it on the main thread (never from the build

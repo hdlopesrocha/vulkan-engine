@@ -19,6 +19,10 @@ edited value changed.
 | `TexturePreview.hpp/.cpp` | Square texture preview with checkerboard background, resolution and format text. |
 | `TexturePreviewTabs.hpp/.cpp` | Albedo/Normal/Bump preview tabs bound to `TextureMixer` and its `MixerParameters`. |
 | `SecondarySdfControls.hpp` | Shared sphere/cone/cylinder geometry and blend controls for the secondary-SDF pattern used by brushes and materials. |
+| ~~`PerlinMixControls.hpp`~~ | Moved to [`../mixer/components/`](../mixer/components/README.md). |
+| ~~`VoronoiMixControls.hpp`~~ | Moved to [`../mixer/components/`](../mixer/components/README.md). |
+| ~~`BumpMixControls.hpp`~~ | Moved to [`../mixer/components/`](../mixer/components/README.md). |
+| ~~`MixerNoiseControls.hpp`~~ | Moved to [`../mixer/components/`](../mixer/components/README.md). |
 | `WindowGuard.hpp` | RAII ImGui window guard: `ImGui::Begin` on construction, `ImGui::End` on destruction and `visible()` for the early-out. |
 | `ImGuiHelpers.hpp` | Theme-aware `SectionTitle`, hover tooltips, image-or-placeholder, page-category badge and small label helpers; includes `WindowGuard.hpp` for compatibility. |
 | `QueueNames.hpp` | Canonical display names for the logical GPU queues, shared by the queue widgets. |
@@ -29,7 +33,8 @@ edited value changed.
   and `TexturePreview` have a `.cpp` and must be linked; they are already part
   of the `widgets/components/*.cpp` build set.
 - Namespaces are `ImGuiComponents`, `MaterialEditor`, `SecondarySdfControls`,
-  `ImGuiHelpers` and `QueueNames`. Components never store pointers to renderers
+  `ImGuiHelpers` and `QueueNames`; the mixer panels live under
+  [`../mixer/components/`](../mixer/components/README.md). Components never store pointers to renderers
   or scenes, so they can be embedded in several panels.
 - `MaterialEditor` and `SecondarySdfControls` are the single source of truth for
   their labels, ranges and tooltips; brush and material panels both call them so

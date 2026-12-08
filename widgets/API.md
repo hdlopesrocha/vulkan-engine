@@ -34,17 +34,17 @@ Brush-entry editor: target layer, SDF type, material/brush map and file-backed S
 - `void render() override` — draws the editor and the brush mapper.
 - `void setScene(Scene* scene)` — sets the scene used for the target-layer combo; may be null.
 - `std::string layerDisplayName(int targetLayer) const` — label for a target layer.
-- `void setBrushMap(BrushMap* map, uint32_t imageCount, uint32_t mixerCount)` — supplies the per-brush image source table and source ranges.
+- `void setBrushMap(BrushMap* map, uint32_t imageCount)` — supplies the per-brush image source table (Image / Video; the baked TextureMixer source was removed).
 - `void setOnBrushMapChanged(std::function<void(size_t)> cb)` — called with the edited brush index so the app re-uploads it.
 - `static constexpr int kSdfTypeCount = 12` — number of SDF primitive labels.
 - `static const char* sdfTypeNames[]` — primitive labels indexed by `BrushEntry::sdfType`.
 
-### `BrushInterpolationWidget` (`BrushInterpolationWidget.hpp`)
+### `CompositeBrushWidget` (`CompositeBrushWidget.hpp`)
 
-Edits the embedded `BrushSdfTarget` of the selected brush for two-SDF interpolation.
+Replaces the removed `BrushInterpolationWidget`. Edits the selected brush's recursive composite SDF tree (union/intersection/subtraction/smooth/Blend, operand refs and parameters) and validates it live. Texture Mixer editing moved to [`mixer/`](mixer/README.md).
 
-- `explicit BrushInterpolationWidget(Brush3dManager& manager)` — binds the manager that owns the selected entry.
-- `void render() override` — draws the target-SDF window.
+- `CompositeBrushWidget(Brush3dManager& manager, MaterialMixLibrary& library)`.
+- `void render() override`.
 
 ### `CameraWidget` (`CameraWidget.hpp`)
 
@@ -220,15 +220,6 @@ Draws the top-left performance overlay from an app-filled snapshot (`StatsOverla
 - `void setSelected(TestShape shape)` — current selection.
 - `void setSceneActive(bool active)` — gates the panel to an active TestScene tab.
 
-### `TextureMixerWidget` (`TextureMixerWidget.hpp`)
-
-`MixerParameters` editor and Albedo/Normal/Bump previews for the twelve blend layers.
-
-- `TextureMixerWidget(std::shared_ptr<TextureMixer> textures, std::vector<MixerParameters>& mixerParams, const char* title_ = "Texture Mixer")` — shares the mixer service and binds the parameter vector.
-- `void render() override` — draws the mix editor and preview tabs.
-- `void setMaterials(std::vector<MaterialProperties>* mats)` — material array edited by the shared material editor (not owned).
-- `void setOnMaterialChanged(std::function<void(size_t)> cb)` — called with the edited material index.
-
 ### `TextureViewerWidget` (`TextureViewerWidget.hpp`)
 
 Base texture-layer browser with `MaterialProperties` editing, map previews and video-slot assignment.
@@ -312,7 +303,7 @@ None; every public entry point is a class or struct member listed above.
 ## Contracts
 
 - **Build gating:** the folder is compiled only with `-DUSE_IMGUI`; the standalone `bin/server` object set excludes `widgets/*.o`.
-- **Ownership:** widgets never own the state they edit. `Settings`, `Camera`, `Light`, `Scene`, renderers, managers and callbacks are borrowed; only `TextureMixerWidget`, `VideoTextureWidget` and `ImpostorWidget` share services through `std::shared_ptr`. `FoliageWidget` borrows its `FoliageRenderer`, `FoliageSettings` and optional `FoliageSystem`.
+- **Ownership:** widgets never own the state they edit. `Settings`, `Camera`, `Light`, `Scene`, renderers, managers and callbacks are borrowed; only `VideoTextureWidget` and `ImpostorWidget` share services through `std::shared_ptr`. `FoliageWidget` borrows its `FoliageRenderer`, `FoliageSettings` and optional `FoliageSystem`.
 - **Weather composition:** [`weather/WeatherWidget`](weather/API.md) owns its `LightWidget`/`SkyWidget`/`NightWidget`/`StarWidget`/`MoonWidget`/`CloudWidget`/`AtmosphereWidget`/`WaterWidget`/`WindWidget`/`WindParticlesWidget` children ([`weather/components/`](weather/components/API.md)) as `std::unique_ptr` and calls their `renderContent()` entry points inside tabs; those child windows are not registered separately.
 - **Registry lifetime:** `WidgetManager::addWidget` takes `shared_ptr` and is the owner of the panel objects; it still does not own the edited application state.
 - **Initial visibility:** `Widget` starts hidden; panels that must be visible on startup (e.g. `GraphicsQualityWidget`) set `isOpen` themselves.

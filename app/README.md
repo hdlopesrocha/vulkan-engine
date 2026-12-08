@@ -17,6 +17,14 @@ scene loading.
 | `GpuProfiler.hpp/.cpp` | GPU timestamp profiler with one query pool per frame in flight, interval markers and readback into `Times` (octree traversal/shading, sky, solid, vegetation, video, cull, brush preview, leaf cards, tree impostors, SDF, post, ImGui, CPU update/record with the cull/UBO/descriptor/barrier record sub-timers). The legacy `depthPrepass`/`water` fields stay for the stats overlay but are no longer measured. |
 | `ImGuiTheme.hpp/.cpp` | Project editor themes: the default futuristic navy/cyan style with Rajdhani body/heading fonts and the classic stock ImGui dark style/font, switchable at runtime. |
 | `SingleInstanceLock.hpp/.cpp` | Process-wide application lock: an exclusive `flock` on a per-user runtime file (`$XDG_RUNTIME_DIR`, else `/tmp`) so only one app instance runs at a time; a second launch logs the owner PID and blocks until the first exits. |
+| `CommandLine.hpp/.cpp` | Argument and `VULKAN_*` environment parsing for `main()`; the entry point only applies the options and runs `MyApp`. |
+| `AgentJsonHelpers.hpp/.cpp` | Stateless JSON/vector/quaternion readers and result builders shared by the agent command and render handlers. |
+| `BrushSdfFactory.hpp/.cpp` | Primitive SDF creation (delegates to the single dispatch in `sdf/composition`), SVG cache, effect application and conservative brush bounds. |
+| `BrushUndoHistory.hpp/.cpp` | Per-layer compressed base snapshots and ordered brush events; owns the data used by CPU undo/replay. |
+| `BrushMaterialSync.hpp/.cpp` | Pushes the brush's secondary-SDF fields into the authored material table and re-uploads only the changed material. |
+| `BrushPreviewController.hpp/.cpp` | Streams the selected brush (including revision-cached compiled composites) into the preview renderer's per-frame buffers. |
+| `SceneMaterialOverrides.hpp/.cpp` | Applies the `VULKAN_PATTERN_*` / `VULKAN_BLEND_TEST*` A/B overrides to the material table. |
+| `VegetationSampler.hpp/.cpp` | Pure CPU grass sampling over the raymarch table; owns the immutable bucket types and the scoped/full placement algorithm. |
 
 ## Notes
 

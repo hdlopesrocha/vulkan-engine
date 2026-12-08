@@ -22,9 +22,10 @@ service pointers where noted).
 | `PhysicsWidget.hpp/.cpp` | GPU droplet simulation settings from `Settings` plus the one-shot `resetRequested` flag. |
 | `LayersWidget.hpp/.cpp` | Active `Scene` layer list: independent Render/Impostor gates, renderer kind, add/remove; notifies the app to repopulate chunk layers and rebuild handlers. Renders the app-global shared layers (the biome trees) in a separate, read-only-structure section with Render/Impostor gates. |
 | `Brush3dWidget.hpp/.cpp` | Brush entry editor: target layer, SDF type, material/brush map, file-backed SVG/extrusion inputs and secondary-SDF controls. |
-| `BrushInterpolationWidget.hpp/.cpp` | Edits the embedded `BrushSdfTarget` of the selected brush for two-SDF interpolation. |
+| `CompositeBrushWidget.hpp/.cpp` | Edits the selected brush's recursive composite SDF tree (including linear `Blend`). Replaces the removed two-SDF interpolation window. |
+| `mixer/` | Texture Mixer editor window, tabs and noise-specific panels; see [`mixer/README.md`](mixer/README.md). |
 | `TextureViewerWidget.hpp/.cpp` | Base texture-layer browser with `MaterialProperties` editing, map previews and video-slot assignment. |
-| `TextureMixerWidget.hpp/.cpp` | `MixerParameters` editor for the twelve blend layers, shared material editor and Albedo/Normal/Bump preview tabs. |
+| ~~`TextureMixerWidget.hpp/.cpp`~~ | Removed: the baked-texture mixer editor is superseded by `MaterialMixLibrary` / `TextureMaterialMixer` (see `mixer/` and the `mixer.set` agent command). |
 | `VideoTextureWidget.hpp/.cpp` | Clip list, load/unload, transport/seek/loop, live previews and the material bound to each video slot. |
 | `ImpostorWidget.hpp/.cpp` | `ImpostorService` capture/inspection of Fibonacci-sphere grass billboard views, plus a read-only tree-impostor atlas browser (layer combo, view grid, zoom preview, wind controls) attached through `setTreeImpostorRenderer()`. |
 | `GrassWidget.hpp/.cpp` | `VegetationRenderer` grass tufts (scale, colour, impostor hand-off). |

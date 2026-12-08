@@ -4,6 +4,19 @@ Application-level controllers composed by `MyApp`: deterministic benchmark camer
 
 ## Classes
 
+### Extracted MyApp controllers
+
+These modules were moved out of `MyApp.cpp` to keep the entry point an
+orchestrator. All dependencies are injected explicitly; none names `MyApp`.
+- `CommandLine` (`CommandLine.hpp`): `CommandLineOptions parseCommandLine(int, char**)`, `void applyCommandLineToEnvironment(const CommandLineOptions&)`, `void raiseRealtimePriorityLimit()`.
+- `AgentJsonHelpers` (`AgentJsonHelpers.hpp`): free functions `agentVec3`, `agentQuat`, `agentReadNumber`, `agentReadVec3`, `agentReadQuat`, `agentBoolish`, `agentLower`, `agentOkResult`, `agentErrorResult`, `agentErrorJson`, `agentLookAtQuat`, `agentLayerJson`, `agentBrushJson`, `agentApplyBrushFields` in `namespace app::agent_helpers`.
+- `BrushSdfFactory` (`BrushSdfFactory.hpp`): `loadSvgShapeCached`, templated `forEachBrushSDF` (delegates to the single primitive switch in `sdf/composition`), `applyBrushWithEffect`, `brushEntryBounds`, `unionBoundingSpheres`, `computeBrushBounds` in `namespace app::brush`.
+- `BrushUndoHistory` (`BrushUndoHistory.hpp`): `ensureBase(Layer::Id, Octree&)`, `record`, `clear`, `size`, `empty`, `layers()`; owns `BrushHistoryEvent` and `LayerBrushHistory` records in separate headers.
+- `BrushMaterialSync` (`BrushMaterialSync.hpp`): `configure(SceneRenderer*, std::vector<MaterialProperties>&, MaterialManager&, VulkanApp*)`, `sync(const BrushEntry&)`.
+- `BrushPreviewController` (`BrushPreviewController.hpp`): `configure(VulkanApp*, SceneRenderer*, Brush3dManager&, glm::vec3& sweepStart, glm::vec3& targetSweepStart)`, `update(uint32_t frameIndex)`; owns the revision-cached `CompiledCompositeBrush`.
+- `SceneMaterialOverrides` (`SceneMaterialOverrides.hpp`): constructor `(std::vector<MaterialProperties>&, MaterialManager&, VulkanApp*, std::size_t patternBase, scene::SceneMaterialController*)`; `configurePatterns(bool)`, `applyPatternTest()`, `applyBlendTest()`.
+- `VegetationSampler` (`VegetationSampler.hpp`): `VegetationBucketData` / `VegetationBucket` records and pure `buildVegetationSamples(...)` over the raymarch table.
+
 ### `BenchCameraController` (`BenchCameraController.hpp`)
 
 Deterministic benchmark camera paths selected from `VULKAN_CAMERA_PATH`; the frame code only asks it to apply the current pose.
