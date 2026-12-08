@@ -3,7 +3,7 @@
 The remaining Vulkan-free support layer used by the application, the headless
 server and the offline exporters: scene layers/impostors/foliage assets,
 renderer-independent catalogues, Blender export, brush/grass helpers, raymarch
-tables and the file/network helpers those paths need. The scene documents,
+tables and the file/network helpers those paths need, including the OSM area masks. The scene documents,
 loaders and application-side scene lifecycle now live in
 [scenes/](../scenes/README.md).
 
@@ -18,7 +18,8 @@ loaders and application-side scene lifecycle now live in
 | `TreeShapeCatalog.hpp` | `TestShape` -> `tree::TreePreset` mapping plus the `isTreeShape`/`treePresetForShape`/`testShapeForTreePreset` helpers. |
 | `TreeBiomeFamily.hpp`, `TreeBiomePlacementProfile.hpp`, `TreeBiomeCatalog.hpp` | Three tree families x three generations: the family enum and its display/layer names, the per-family biome placement profile type, and the catalogue helpers (placement profile, bark/trunk material, world height, forest-LOD parameters). |
 | `ForestMask.hpp/.cpp` | Georeferenced 1-bit area mask: world-space XZ rings filled with the even-odd rule (holes supported), rasterized once into a grid and queried in constant time. It is the `BuildSettings::forestMask` gate that keeps scene forests inside OpenStreetMap woodland. |
-| `GeoJsonValue.hpp/.cpp` | Minimal dependency-free JSON document model and parser for the trusted GeoJSON extract (`osm/forest/`); reports malformed input as an error and keeps property order. |
+| `WaterMask.hpp/.cpp` | Georeferenced 1-bit inland-water mask: lake polygons and buffered river/stream/canal corridors are union-filled into a grid and queried in constant time. It paints `Sapphire_001` through the scene terrain brushes, so overlapping OSM reaches cannot cancel like an even-odd fill. |
+| `GeoJsonValue.hpp/.cpp` | Minimal dependency-free JSON document model and parser for the trusted GeoJSON extracts (`osm/forest/`, `osm/water/`); reports malformed input as an error and keeps property order. |
 | `UtmProjection.hpp/.cpp` | Forward Transverse Mercator (WGS84 -> UTM, northern zone) shared by the OSM forest reader; matches the fetch script under `scripts/`. |
 | `TreeImpostor.hpp/.cpp`, `TreeImpostorSpot.hpp`, `TreeImpostorSolid.hpp`, `TreeImpostorForestPatch.hpp`, `TreeImpostorFamilyForest.hpp` | Sphere-limited map placement and CPU baking/placement of the nine 12x4-view billboard atlases: tree spots, canonical landmark solids (nested `Solid::Shape`), cohesive forest patches and the per-family forest layout. `findBiomeForests` takes an optional `MaterialVegetationContext` that replaces the legacy `landbrush::treeDensity`/spacing constants with the Material Group vegetation rules (density, spacing, clearings/clustering, scale). The bake draws the branch skeleton plus leaf cards sampled from `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`, records unlit linear albedo, a tree-space canopy normal with leaf-normal detail, leaf/trunk coverage and depth AO, and generates the premultiplied mip chain. No SDF leaf volume is baked. |
 | `BlenderExport.hpp/.cpp` | Offline `.glb`/`.blend` export of the tessellated octree, including materials, grass, water and SDF effect proxies. |
