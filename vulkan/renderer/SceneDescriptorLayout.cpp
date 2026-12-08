@@ -259,17 +259,30 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
     // solid shader's PAINT/REMOVE intersection test (SolidSurface.glsl). Only
     // pipelines embedding SolidRenderer.frag / BrushSdf.frag include this
     // layout; the shadow pass uses set=0 only.
-    VkDescriptorSetLayoutBinding brushParamsBinding{};
-    brushParamsBinding.binding = 0;
-    brushParamsBinding.descriptorCount = 1;
-    brushParamsBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    brushParamsBinding.pImmutableSamplers = nullptr;
-    brushParamsBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // Binding 0 is the per-frame single-brush UBO. Bindings 1..3 hold the
+    // compiled recursive composition (instructions, smooth parameters,
+    // primitive records). They are always bound — BrushSdfRenderer installs
+    // one-element fallback buffers — so existing pipelines need no special
+    // case when a brush has no composite program.
+    VkDescriptorSetLayoutBinding brushParamsBindings[4]{};
+    brushParamsBindings[0].binding = 0;
+    brushParamsBindings[0].descriptorCount = 1;
+    brushParamsBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    brushParamsBindings[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+
+    const VkShaderStageFlags compositeStages =
+        VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+    for (uint32_t i = 1; i < 4; ++i) {
+        brushParamsBindings[i].binding = i;
+        brushParamsBindings[i].descriptorCount = 1;
+        brushParamsBindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        brushParamsBindings[i].stageFlags = compositeStages;
+    }
 
     VkDescriptorSetLayoutCreateInfo brushParamsLayoutInfo{};
     brushParamsLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    brushParamsLayoutInfo.bindingCount = 1;
-    brushParamsLayoutInfo.pBindings = &brushParamsBinding;
+    brushParamsLayoutInfo.bindingCount = 4;
+    brushParamsLayoutInfo.pBindings = brushParamsBindings;
 
     if (vkCreateDescriptorSetLayout(app.device, &brushParamsLayoutInfo, nullptr, &brushParamsDescriptorSetLayout_) != VK_SUCCESS) {
         throw std::runtime_error("failed to create brush params descriptor set layout!");

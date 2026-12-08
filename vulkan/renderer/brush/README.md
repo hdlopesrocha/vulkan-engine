@@ -12,7 +12,8 @@ SDF-driven brush preview. Instead of rasterizing a tessellated brush mesh, `Brus
 
 ## Notes
 
-- `BrushSdfUBO` (`../../ubo/BrushSdfUBO.hpp`) is the single description consumed by both the preview and the solid shader; the GLSL layout lives in `../../../shaders/includes/brush/BrushSdf.glsl`.
+- `BrushSdfUBO` (`../../ubo/BrushSdfUBO.hpp`) is the single description consumed by both the preview and the solid shader; the GLSL layout lives in `../../../shaders/includes/brush/BrushSdf.glsl`. Its `xComposite` word switches evaluation to a compiled recursive program held in three fixed-capacity storage buffers bound at set=1 bindings 1..3 (instructions, smooth parameters, primitive records).
+- `setCompositeProgram()` uploads a cached `CompiledCompositeBrush` only when its revision changed; the same buffers/descriptor set are reused by `services/CompositeBrushCompute`. See `../../../docs/composite_brush.md`.
 - Color and front-depth views are exposed per frame in flight, so recording a new preview never races a frame still sampling the old target.
 - A radius of zero or less disables the preview and the PAINT/REMOVE intersection test for that frame.
 - Shaders: `../../../shaders/renderer/Fullscreen.vert` and `../../../shaders/renderer/brush/BrushSdf.frag`.

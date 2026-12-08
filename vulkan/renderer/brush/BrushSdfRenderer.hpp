@@ -3,6 +3,7 @@
 #include "../../core/VulkanApp.hpp"
 #include "../../ubo/BrushSdfUBO.hpp"
 #include "../../../types/BrushEntry.hpp"
+#include "../../../sdf/composition/CompiledCompositeBrush.hpp"
 #include <array>
 
 // SDF-driven brush preview renderer.
@@ -26,6 +27,10 @@ public:
     ~BrushSdfRenderer();
 
     static constexpr uint32_t BRUSH_FRAMES = VulkanApp::MAX_FRAMES_IN_FLIGHT;
+    // Fixed capacities match the compiler's kMaxCompositeSlots limit. Buffers
+    // are allocated once and updated in place, so no descriptor rewrite is
+    // needed when a composition changes.
+    static constexpr uint32_t kCompositeCapacity = 256;
 
     // Create offscreen targets, per-frame params buffers/descriptor sets and
     // the raymarch pipeline. Samplers for the depth descriptor writes are not
@@ -49,6 +54,21 @@ public:
                       const glm::vec3& boundsCenter, float boundsRadius,
                       uint32_t width, uint32_t height,
                       const glm::vec3& targetSweepStart = glm::vec3(0.0f));
+
+    // Upload a compiled recursive program for this frame slot. Call after
+    // updateParams; the method also patches the composite word in the UBO.
+    // Passing nullptr disables composite evaluation (single-brush path).
+    void setCompositeProgram(uint32_t frameIndex, const CompiledCompositeBrush* program);
+
+    VkBuffer compositeInstructionBuffer(uint32_t frameIndex) const {
+        return compositeInstructions_[frameIndex % BRUSH_FRAMES].buffer;
+    }
+    VkBuffer compositeParameterBuffer(uint32_t frameIndex) const {
+        return compositeParameters_[frameIndex % BRUSH_FRAMES].buffer;
+    }
+    VkBuffer compositePrimitiveBuffer(uint32_t frameIndex) const {
+        return compositePrimitives_[frameIndex % BRUSH_FRAMES].buffer;
+    }
 
     // Params descriptor set (set=1) consumed by both the preview pipeline and
     // SolidRenderer's draws.
@@ -81,6 +101,12 @@ private:
 
     std::array<Buffer, BRUSH_FRAMES> paramsBuffers = {};
     std::array<VkDescriptorSet, BRUSH_FRAMES> paramsSets = {};
+
+    std::array<Buffer, BRUSH_FRAMES> compositeInstructions_ = {};
+    std::array<Buffer, BRUSH_FRAMES> compositeParameters_ = {};
+    std::array<Buffer, BRUSH_FRAMES> compositePrimitives_ = {};
+    std::array<glm::uvec4, BRUSH_FRAMES> compositeInfo_{};
+    std::array<bool, BRUSH_FRAMES> compositeDirty_{};
 
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;

@@ -16,7 +16,7 @@ Block overview:
 | `SkyUniform` | `SkyUniform.hpp` | 496 B | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
 | `WaterUBO` | `WaterUBO.hpp` | 176 B | post-process set 0, binding 5 | `../../shaders/ubo/WaterUBO.glsl` |
 | `WaterRenderUBO` | `WaterRenderUBO.hpp` | 32 B | set 0, binding 10 | `../../shaders/ubo/WaterRenderUBO.glsl` |
-| `BrushSdfUBO` | `BrushSdfUBO.hpp` | 336 B (21 x `vec4`) | set 1, binding 0 | `../../shaders/includes/brush/BrushSdf.glsl` |
+| `BrushSdfUBO` | `BrushSdfUBO.hpp` | 352 B (22 x `vec4`) | set 1, binding 0 | `../../shaders/includes/brush/BrushSdf.glsl` |
 | `CaptureUBO` | `CaptureUBO.hpp` | 112 B | capture set 0, binding 0 | `../../shaders/ubo/CaptureUBO.glsl` |
 | `SdfParamsUBO` | `SdfParamsUBO.hpp` | 80 B | set 1, binding 6 | `../../shaders/ubo/SdfParamsUBO.glsl` |
 | `WindField` | `WindField.hpp` | 320 B | set 0, binding 27 | `../../shaders/ubo/WindField.glsl` |
@@ -87,7 +87,7 @@ Block overview:
 | `blurAllowed` | `uint32_t` @12 |
 | `solidDepthIsCurrent` | `uint32_t` @16 |
 
-### `BrushSdfUBO` (336 B)
+### `BrushSdfUBO` (352 B)
 
 All fields are `glm::vec4` unless noted; offsets are sequential from 0 in 16-byte steps.
 
@@ -102,8 +102,9 @@ All fields are `glm::vec4` unless noted; offsets are sequential from 0 in 16-byt
 | `targetTranslate` @208; `targetScale` @224; `targetRotation` @240 | Second SDF interpolation target. |
 | `targetParams0` @256; `targetParams1` @272; `targetSweepStart` @288; `targetFlags` @304 (`glm::uvec4`) | Second SDF parameters and flags. |
 | `bevel` @320 | Tetrahedron edge bevel: x current, y target. |
+| `composite` @336 (`glm::uvec4`) | x = program enabled, y = instruction count, z = result stack slot, w = parameter count. |
 
-`static_assert` pins the size to `21 * 16` bytes.
+`static_assert` pins the size to `22 * 16` bytes.
 
 ### `CaptureUBO` (112 B)
 

@@ -4,6 +4,7 @@
 #include "../CommandBufferState.hpp"
 #include "../../pipeline/ShaderStage.hpp"
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <iostream>
 
@@ -32,6 +33,36 @@ void BrushSdfRenderer::init(VulkanApp* app, uint32_t width, uint32_t height) {
                     .flush();
             }
         }
+    }
+
+    // Compiled composite buffers (set=1 bindings 1..3). Fixed capacity means
+    // the descriptor sets are written once at init and never rewritten while
+    // frames are in flight; updates are in-place memcpy into coherent memory.
+    for (uint32_t fi = 0; fi < BRUSH_FRAMES; ++fi) {
+        const VkBufferUsageFlags storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        const VkMemoryPropertyFlags host =
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        compositeInstructions_[fi] = app->createBuffer(
+            sizeof(CompositeInstruction) * kCompositeCapacity, storage, host);
+        compositeParameters_[fi] = app->createBuffer(
+            sizeof(glm::vec4) * kCompositeCapacity, storage, host);
+        compositePrimitives_[fi] = app->createBuffer(
+            sizeof(CompositePrimitiveGpu) * kCompositeCapacity, storage, host);
+        if (paramsSets[fi] != VK_NULL_HANDLE) {
+            DescriptorWriter(app->getDevice())
+                .writeBuffer(paramsSets[fi], 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                             compositeInstructions_[fi].buffer, 0,
+                             sizeof(CompositeInstruction) * kCompositeCapacity)
+                .writeBuffer(paramsSets[fi], 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                             compositeParameters_[fi].buffer, 0,
+                             sizeof(glm::vec4) * kCompositeCapacity)
+                .writeBuffer(paramsSets[fi], 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                             compositePrimitives_[fi].buffer, 0,
+                             sizeof(CompositePrimitiveGpu) * kCompositeCapacity)
+                .flush();
+        }
+        compositeInfo_[fi] = glm::uvec4(0u);
+        compositeDirty_[fi] = false;
     }
 
     // Fullscreen raymarch pipeline. The brush pass owns its depth target
@@ -233,7 +264,44 @@ void BrushSdfRenderer::updateParams(uint32_t frameIndex, const BrushEntry& entry
     u.bevel = glm::vec4(tetraBevel(entry.scale, entry.minSize),
                         tetraBevel(target.scale, target.minSize), 0.0f, 0.0f);
 
+    u.composite = compositeInfo_[fi];
     memcpy(paramsBuffers[fi].mappedData, &u, sizeof(u));
+}
+
+void BrushSdfRenderer::setCompositeProgram(uint32_t frameIndex,
+                                           const CompiledCompositeBrush* program) {
+    const uint32_t fi = frameIndex % BRUSH_FRAMES;
+    glm::uvec4 info(0u);
+    if (program && program->valid) {
+        const size_t instructionCount = program->instructions.size();
+        const size_t parameterCount = program->parameters.size();
+        const size_t primitiveCount = program->primitives.size();
+        if (instructionCount <= kCompositeCapacity &&
+            parameterCount <= kCompositeCapacity &&
+            primitiveCount <= kCompositeCapacity) {
+            if (!program->instructions.empty()) {
+                memcpy(compositeInstructions_[fi].mappedData, program->instructions.data(),
+                       instructionCount * sizeof(CompositeInstruction));
+            }
+            if (parameterCount > 0) {
+                memcpy(compositeParameters_[fi].mappedData, program->parameters.data(),
+                       parameterCount * sizeof(glm::vec4));
+            }
+            if (primitiveCount > 0) {
+                memcpy(compositePrimitives_[fi].mappedData, program->primitives.data(),
+                       primitiveCount * sizeof(CompositePrimitiveGpu));
+            }
+            info = glm::uvec4(1u, static_cast<uint32_t>(instructionCount),
+                              program->resultSlot, static_cast<uint32_t>(parameterCount));
+            compositeDirty_[fi] = true;
+        }
+    }
+    compositeInfo_[fi] = info;
+    if (paramsBuffers[fi].mappedData != nullptr) {
+        auto* word = reinterpret_cast<glm::uvec4*>(
+            static_cast<uint8_t*>(paramsBuffers[fi].mappedData) + offsetof(BrushSdfUBO, composite));
+        *word = info;
+    }
 }
 
 void BrushSdfRenderer::recordPass(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex,
@@ -305,7 +373,7 @@ void BrushSdfRenderer::recordPass(VulkanApp* app, VkCommandBuffer cmd, uint32_t 
     // these barriers the fullscreen raymarch may sample last frame's camera
     // and the preview lags behind camera motion.
     {
-        VkBufferMemoryBarrier2 barriers[2]{};
+        VkBufferMemoryBarrier2 barriers[5]{};
         uint32_t barrierCount = 0;
         if (mainUboBuffer != VK_NULL_HANDLE) {
             barriers[barrierCount].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
@@ -335,6 +403,30 @@ void BrushSdfRenderer::recordPass(VulkanApp* app, VkCommandBuffer cmd, uint32_t 
             barriers[barrierCount].size = VK_WHOLE_SIZE;
             ++barrierCount;
         }
+        // Compiled composition buffers are also host-written. Mark them
+        // visible to fragment/compute shader reads once per upload; steady
+        // frames skip these barriers entirely.
+        if (compositeDirty_[fi]) {
+            const Buffer* buffers[3] = {
+                &compositeInstructions_[fi], &compositeParameters_[fi], &compositePrimitives_[fi]
+            };
+            for (const Buffer* buffer : buffers) {
+                if (buffer->buffer == VK_NULL_HANDLE) continue;
+                VkBufferMemoryBarrier2& barrier = barriers[barrierCount++];
+                barrier = {};
+                barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
+                barrier.srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+                barrier.srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT;
+                barrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                                       VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+                barrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
+                barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.buffer = buffer->buffer;
+                barrier.offset = 0;
+                barrier.size = VK_WHOLE_SIZE;
+            }
+        }
         if (barrierCount > 0) {
             VkDependencyInfo depInfo{};
             depInfo.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
@@ -342,6 +434,7 @@ void BrushSdfRenderer::recordPass(VulkanApp* app, VkCommandBuffer cmd, uint32_t 
             depInfo.pBufferMemoryBarriers = barriers;
             vkCmdPipelineBarrier2(cmd, &depInfo);
         }
+        compositeDirty_[fi] = false;
     }
 
     RendererUtils::beginColorDepthPass(cmd, colorImageViews[fi], depthImageViews[fi],

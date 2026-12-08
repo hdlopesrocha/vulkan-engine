@@ -52,7 +52,10 @@ struct BrushSdfUBO {
     // Sample-scale edge bevel for the tetrahedron (sdfType 11), matching the
     // CPU TetrahedronDistanceFunction: x = current placement, y = target.
     glm::vec4  bevel           = glm::vec4(0.0f);
+    // Recursive composite program control (appended, existing offsets stable):
+    // x = enabled, y = instruction count, z = result stack slot, w = parameter count
+    glm::uvec4 composite       = glm::uvec4(0u);
 };
 
-static_assert(sizeof(BrushSdfUBO) == 21 * 16,
-              "BrushSdfUBO must match the std140 GLSL block layout (21 x vec4)");
+static_assert(sizeof(BrushSdfUBO) == 22 * 16,
+              "BrushSdfUBO must match the std140 GLSL block layout (22 x vec4)");
