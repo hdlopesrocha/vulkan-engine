@@ -10,34 +10,45 @@
 #include "PerlinMixControls.hpp"
 #include "VoronoiMixControls.hpp"
 
-// Dispatches to the noise-specific components and exposes the shared height
-// gate. Both mixing levels (MaterialGroup and TerrainGroupMixer) use it.
+// One function selector for the three ways a mixer can decide which texture
+// wins: Perlin noise, Voronoi noise or bump-height dominance. The settings keep
+// `noiseType` and `blendMode` as the underlying fields; the UI presents them as
+// a single 3-way choice and shows only that function's parameters.
+// Both mixing levels (MaterialGroup and TerrainGroupMixer) use it.
 namespace MixerNoiseControls {
+
+// 0 = Perlin, 1 = Voronoi, 2 = Bump height.
+inline int mixingFunction(const GroupMixerSettings& s) {
+    if (s.blendMode == MixerBlendMode::Bump) return 2;
+    return s.noiseType == MixingNoiseType::Voronoi ? 1 : 0;
+}
 
 inline bool draw(const char* id, GroupMixerSettings& s) {
     ImGui::PushID(id);
     bool changed = false;
-    ImGui::SeparatorText("Material Mixer Noise");
+    ImGui::SeparatorText("Mixing Function");
 
-    int type = static_cast<int>(s.noiseType);
-    static const char* kNoiseTypes[] = {"Perlin", "Voronoi"};
-    if (ImGui::Combo("Noise Type", &type, kNoiseTypes, 2)) {
-        s.noiseType = static_cast<MixingNoiseType>(std::clamp(type, 0, 1));
+    int function = mixingFunction(s);
+    static const char* kFunctions[] = {"Perlin", "Voronoi", "Bump height"};
+    if (ImGui::Combo("Function", &function, kFunctions, 3)) {
+        function = std::clamp(function, 0, 2);
+        if (function == 2) {
+            s.blendMode = MixerBlendMode::Bump;
+            // The chosen noise is kept so switching back restores it.
+        } else {
+            s.blendMode = MixerBlendMode::Noise;
+            s.noiseType = function == 1 ? MixingNoiseType::Voronoi
+                                        : MixingNoiseType::Perlin;
+        }
         changed = true;
     }
-    int mode = static_cast<int>(s.blendMode);
-    static const char* kBlendModes[] = {"Noise", "Bump height"};
-    if (ImGui::Combo("Blend Mode", &mode, kBlendModes, 2)) {
-        s.blendMode = static_cast<MixerBlendMode>(std::clamp(mode, 0, 1));
-        changed = true;
-    }
 
-    if (s.noiseType == MixingNoiseType::Voronoi)
+    if (function == 2)
+        changed |= BumpMixControls::draw("bump", s);
+    else if (function == 1)
         changed |= VoronoiMixControls::draw("voronoi", s);
     else
         changed |= PerlinMixControls::draw("perlin", s);
-    if (s.blendMode == MixerBlendMode::Bump)
-        changed |= BumpMixControls::draw("bump", s);
 
     ImGui::SeparatorText("World Height Gate");
     changed |= ImGui::SliderFloat("Height Influence", &s.heightInfluence, 0.0f, 1.0f);

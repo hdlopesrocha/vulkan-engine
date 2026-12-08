@@ -14,12 +14,17 @@ namespace BumpMixControls {
 bool draw(const char* id, GroupMixerSettings& settings);
 }
 namespace MixerNoiseControls {
+int mixingFunction(const GroupMixerSettings& settings);  // 0 Perlin, 1 Voronoi, 2 Bump
 bool draw(const char* id, GroupMixerSettings& settings);
 }
 ```
 
-`MixerNoiseControls::draw` selects noise type and blend mode, then calls only
-the matching noise panel and (for Bump mode) `BumpMixControls::draw`.
+`MixerNoiseControls::draw` presents one 3-way **Mixing Function** selector
+(Perlin / Voronoi / Bump height). It maps that choice onto the underlying
+`GroupMixerSettings::noiseType` and `blendMode` fields and calls only the
+matching panel: `PerlinMixControls`, `VoronoiMixControls` or
+`BumpMixControls`. Selecting Bump keeps the previously chosen noise so
+switching back restores it.
 
 ## Contracts
 

@@ -20,7 +20,7 @@ context, tab content and reusable panels in [`components/`](components/README.md
 | Tab | Source |
 |---|---|
 | Mixers | `mixer_ui::drawMixersTab` — mixer id, stroke blend, shared mixer list and preset creation. |
-| Noise / Bump | `mixer_ui::drawNoiseTab` — target selector plus `MixerNoiseControls::draw`. |
+| Noise / Bump | `mixer_ui::drawNoiseTab` — target selector plus `MixerNoiseControls::draw` (one Mixing Function choice: Perlin, Voronoi or Bump height). |
 
 The window never owns the state it edits: `MaterialMixLibrary` and
 `Brush3dManager` are owned by `MyApp`. The recursive composite SDF editor stays

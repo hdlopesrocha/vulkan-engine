@@ -606,9 +606,11 @@ parity; `scripts/test_material_mix.sh` still passes unchanged.
 per mixer — cell scale, seed jitter, border width and distance metric (Euclidean
 or Manhattan) — and reuses the same contrast/width/intensity shaping as Perlin.
 `MixNoise.glsl` implements both and `MaterialMixEvaluator::shapedNoise()` mirrors
-them; the CPU and GPU formulas use the same hash and smoothstep curves. The
-`MixerNoiseControls` widget component dispatches to `PerlinMixControls` or
-`VoronoiMixControls` so only the active noise's parameters are shown.
+them; the CPU and GPU formulas use the same hash and smoothstep curves. The editor presents these three options as one **Mixing Function** choice —
+Perlin, Voronoi or Bump height — instead of two independent selectors:
+`MixerNoiseControls` maps that choice onto the two settings fields and
+dispatches to `PerlinMixControls`, `VoronoiMixControls` or `BumpMixControls`, so
+only the active function's parameters are shown.
 
 `GroupMixerSettings::blendMode` can select **Bump height** instead of noise. In
 that mode the shader samples `heightArray` for every contribution at its own
