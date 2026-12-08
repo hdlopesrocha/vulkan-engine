@@ -1,0 +1,28 @@
+#version 450
+
+// Evaluate a compiled recursive brush program for an array of world positions.
+// Used as the compute-side reference path and as a reusable evaluator for any
+// tool that needs GPU sampled distances (CPU reference: CompositeBrushEvaluator).
+#include "../../includes/brush/CompositeBrushSdf.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Positions {
+    vec4 positions[];
+};
+layout(std430, set = 0, binding = 1) writeonly buffer Distances {
+    float distances[];
+};
+
+layout(push_constant) uniform PushConstants {
+    uint count;
+    uint reserved0;
+    uint reserved1;
+    uint reserved2;
+} pc;
+
+void main() {
+    const uint index = gl_GlobalInvocationID.x;
+    if (index >= pc.count) return;
+    distances[index] = compositeBrushDistance(positions[index].xyz);
+}

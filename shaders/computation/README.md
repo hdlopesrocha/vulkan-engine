@@ -9,6 +9,7 @@ Compute shader passes. Each subfolder mirrors the C++ system that dispatches it,
 | File / folder | Purpose |
 |---------------|---------|
 | `TextureMixer.comp` | 16x16 workgroups; blends a primary and a secondary texture-array layer (albedo, normal, bump, roughness, AO) into a target layer through single-layer views. Dispatched by [`services/TextureMixer.cpp`](../../services/TextureMixer.cpp). |
+| `brush/` | `CompositeBrushEvaluate.comp` evaluates a compiled recursive brush program at an array of world positions; dispatched by [`services/CompositeBrushCompute.cpp`](../../services/CompositeBrushCompute.cpp). |
 | `indirect/` | Solid draw-command frustum/LoD culling and compaction, plus the vegetation, SDF-cube, bounding-box and shadow-cascade streams emitted from the same dispatch. |
 | `octree/` | GPU Surface-Nets topology (`OctreeTriangles`), virtual QEF refinement (`OctreeVirtualRefine`) and raymarch payload derivation (`OctreeDerive`). |
 | `physics/` | Generic particle physics: spawn, integrate, spatial-hash passes, contacts/solve and finalize (`ParticlePhysics.comp`). |

@@ -18,6 +18,7 @@ analysis, octree topology and water-droplet physics.
 | `AudioAnalyzer.hpp` / `.cpp`, `AudioFeatures.hpp`, `AudioWindowType.hpp` | Real-time radix-2 FFT analyser (512–4096 samples) with windowing, smoothed spectrum/amplitude, bass/mid/high energy, beat detection, waveform history and an idle-aware decay that skips all work once settled. |
 | `OctreeTopologyCompute.hpp` / `.cpp`, `OctreeGpuNode.hpp`, `OctreeTopologyInput.hpp`, `OctreeTopologyTarget.hpp`, `OctreeTopologyDemand.hpp`, `OctreeTopologyResidentResult.hpp`, `OctreeTopologyCapacity.hpp`, `OctreeTopologyTypes.hpp` | GPU chunk-topology service: optional virtual-refinement pass, then `OctreeTriangles.comp` writing directly into the renderer's packed vertex/index pools. Also holds the CPU capacity bounds and per-thread lane registry. |
 | `ParticlePhysicsSim.hpp` / `.cpp` | GPU water droplets: spawn, integrate, spatial hash, contact solve and finalize passes, colliding against the octree's trilinear SDF region. |
+| `CompositeBrushCompute.hpp` / `.cpp` | Synchronous compute evaluator for a compiled recursive brush program; reuses the brush descriptor set and the shared GLSL interpreter. |
 
 ## Notes
 

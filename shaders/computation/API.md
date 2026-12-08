@@ -1,6 +1,6 @@
 # `shaders/computation/` API
 
-Compute-pass index: the root texture-array layer generator plus the per-subsystem compute interfaces under `indirect/`, `octree/`, `physics/`, `vegetation/`, `video/` and `wind/`.
+Compute-pass index: the root texture-array layer generator plus the per-subsystem compute interfaces under `brush/`, `indirect/`, `octree/`, `physics/`, `vegetation/`, `video/` and `wind/`.
 
 ## Entry points
 
@@ -12,6 +12,7 @@ Compute-pass index: the root texture-array layer generator plus the per-subsyste
 
 | Folder | API | Interface summary |
 |--------|-----|-------------------|
+| `brush/` | [brush/API.md](brush/API.md) | Evaluate a compiled recursive brush program at an array of world positions. |
 | `indirect/` | [indirect/API.md](indirect/API.md) | Solid/vegetation/SDF/bbox frustum culling and compaction into indirect `DrawCmd` streams. |
 | `octree/` | [octree/API.md](octree/API.md) | GPU octree virtual refinement, Surface-Nets topology into packed pools and raymarch payload derivation. |
 | `physics/` | [physics/API.md](physics/API.md) | Generic particle simulation: spawn/integrate, spatial hash, contacts and solve/finalize. |

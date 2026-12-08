@@ -118,6 +118,14 @@ GPU water-droplet simulation (spawn/integrate/spatial hash/contact solve/finaliz
 - `bool ready() const`
 - `VkBuffer stateBuffer() const`
 
+### `CompositeBrushCompute` (`CompositeBrushCompute.hpp`)
+Synchronous compute evaluator for the cached compiled recursive brush program.
+- `static constexpr uint32_t kMaxSamples = 4096`
+- `void init(VulkanApp* app, VkDescriptorSetLayout brushSetLayout, VkDescriptorSet brushSet)` — creates the pipeline (set 0 = positions/distances, set 1 = the shared brush set) and host-visible buffers. Typically passed `BrushSdfRenderer::getParamsDescriptorSet(frameIndex)` and the brush layout.
+- `void destroy(VulkanApp* app)`
+- `bool ready() const`
+- `std::vector<float> evaluate(std::span<const glm::vec4> positions)` — one signed distance per sample; empty on error/too many samples. Blocks on a one-shot command buffer.
+
 ## Structs and enums
 
 | Type | Header | Fields / values | Notes |
