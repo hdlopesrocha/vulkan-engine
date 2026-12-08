@@ -129,12 +129,16 @@ the shading normal, ROUGH/OCC drive the snow roughness and ambient lift, and
 `sky.snowColor` remains the user tint. The fixed scale is deliberately
 independent of the per-node terrain mapping scale (`fragUV`), whose octree-cell
 seams would otherwise tile the snow texture brightness per cell. A smoothstep
-on the coverage makes a thin snow layer read as snow instead of a 25%-white
-wash over the underlying rock. Coverage is evaluated from the smooth
-screen-space geometric normal, flipped to face the shading normal, for both
-the raster and raymarch paths; the per-cell hit normal jumped at octree seams
-and switched whole cells between snow and bare ground. The raster fallback
-gets the same albedo/normal treatment without the geometric offset.
+on the coverage blends the snow material over the whole 0..1 range, and the
+coverage ramp is anti-aliased by its screen-space derivative, so partial snow
+does not dither into the dark base texture. Coverage is evaluated from the
+analytic shading normal rather than the screen-space derivative: the
+derivative jitters on the marched snow shell, while the shading normal is
+stable across cells. The temperature jitter uses one low-frequency noise
+octave; high-frequency variation belongs to the authored Snow_001 texture.
+The default slope gate is cos 0.35..0.60 (bare above ~69°, full snow below
+~53°), so ordinary mountain faces stay covered and only steep cliffs break
+the field. The raster fallback gets the same treatment without the offset.
 
 The shadow march evaluates the **base terrain field without the snow shell**;
 snow is a thin positive offset, and tracing it from the snow surface produced

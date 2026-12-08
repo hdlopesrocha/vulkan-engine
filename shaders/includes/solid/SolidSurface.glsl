@@ -177,9 +177,13 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // the shading normal by the same snow-height gradient.
     float snowCoverage = fragSnowCoverage;
     if (snowCoverage < 0.0) {
-        snowCoverage = snowPresence(fragPosWorld, geomN);
+        // The screen-space derivative normal jitters on the marched snow
+        // surface; the analytic shading normal is stable across cells and is
+        // the correct base for the slope gate.
+        vec3 snowBaseN = normalize(worldNormal);
+        snowCoverage = snowPresence(fragPosWorld, snowBaseN);
         if (snowCoverage > 0.001) {
-            worldNormal = snowAdjustNormal(fragPosWorld, geomN, worldNormal);
+            worldNormal = snowAdjustNormal(fragPosWorld, snowBaseN, worldNormal);
         }
     }
     if (snowCoverage > 0.001) {
@@ -188,7 +192,13 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         // than letting the underlying rock/grass patches dominate. The
         // smoothstep keeps the coverage edge organic while making the
         // interior snow opaque.
-        float snowOpacity = smoothstep(0.005, 0.15, snowCoverage);
+        // Blend over the whole coverage range and anti-alias the boundary by
+        // the screen-space coverage derivative. The old 0.005..0.15 ramp made
+        // partial snow almost binary, so per-pixel coverage noise read as
+        // dark speckles inside the snowfield.
+        float coverageAA = clamp(fwidth(snowCoverage), 1.0e-4, 0.25);
+        float snowOpacity =
+            smoothstep(0.02 - coverageAA, 0.45 + coverageAA, snowCoverage);
         // Use the authored Snow_001 material for the visible snow surface.
         // The dynamic layer owns the depth/silhouette; the texture supplies
         // albedo detail, normal breakup, roughness and AO. World-space
@@ -222,7 +232,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         // white rather than taking the texture's raw mid-grey value.
         float snowLuma = clamp(
             dot(snowAlbedo, vec3(0.299, 0.587, 0.114)) / 0.45, 0.0, 1.0);
-        vec3 snowTint = sky.snowColor * mix(0.78, 1.22, snowLuma);
+        vec3 snowTint = sky.snowColor * mix(0.85, 1.15, snowLuma);
         albedoColor = mix(albedoColor, snowTint, snowOpacity);
         roughnessValue = mix(
             roughnessValue,

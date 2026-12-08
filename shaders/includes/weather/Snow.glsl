@@ -30,10 +30,12 @@ bool snowActive() {
            sky.snowMaxHeight > 0.0;
 }
 
-// Single two-octave sample drives both the organic temperature boundary and
-// the accumulation-depth variation. 0..1.
+// One smooth, low-frequency sample drives both the organic temperature
+// boundary and the accumulation-depth variation. The old two-octave field
+// added sub-cell detail that made the partial-snow edge speckle at the coarse
+// terrain leaf sizes; the albedo texture provides the fine detail instead.
 float snowNoise01(vec3 p) {
-    float n = fbm(p * max(sky.snowNoiseScale, 1.0e-5), 2, 0.5, 2.0);
+    float n = fbm(p * max(sky.snowNoiseScale, 1.0e-5), 1, 0.5, 2.0);
     return clamp(0.5 + 0.5 * n, 0.0, 1.0);
 }
 
@@ -78,7 +80,7 @@ void snowSample(vec3 p, vec3 n, out float presence, out float height,
     // organic depth variation from the same noise field.
     float flatness = mix(0.55, 1.0, clamp(n.y, 0.0, 1.0));
     height = sky.snowMaxHeight * amount * coverage *
-             (0.65 + 0.70 * noise01) * flatness;
+             (0.85 + 0.30 * noise01) * flatness;
 }
 
 float snowPresence(vec3 p, vec3 n) {

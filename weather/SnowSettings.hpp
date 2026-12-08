@@ -26,8 +26,8 @@ struct SnowSettings {
     float maxHeight = 1.5f;       // max SDF offset (m)
     float meltTempC = 2.0f;       // no snow at/above this temperature
     float freezeTempC = -2.0f;    // complete coverage at/below this temperature
-    float slopeStart = 0.55f;     // cos(angle) where snow starts to stick
-    float slopeFull = 0.78f;      // cos(angle) for full snow
+    float slopeStart = 0.35f;     // cos(angle) where snow starts to stick
+    float slopeFull = 0.60f;      // cos(angle) for full snow (up to ~53 deg)
     float temperatureJitterC = 3.0f; // organic temperature noise amplitude
     float noiseScale = 0.008f;    // 1/m; smaller = larger organic patches
     glm::vec3 color = glm::vec3(0.93f, 0.95f, 1.0f);

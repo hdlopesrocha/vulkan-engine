@@ -121,7 +121,7 @@ authored look.
 ### `Snow.glsl`
 
 - `bool snowActive()` — true when `sky.snowEnabled != 0`, `snowAmount > 0` and `snowMaxHeight > 0`.
-- `float snowNoise01(vec3 p)` — two-octave organic 0..1 sample at `sky.snowNoiseScale`.
+- `float snowNoise01(vec3 p)` — one smooth low-frequency organic 0..1 sample at `sky.snowNoiseScale`; fine detail comes from the Snow_001 texture instead of a second noise octave.
 - `void snowSample(vec3 p, vec3 n, out float presence, out float height, out float noise01)` — one full sample; `n` is the base terrain normal.
 - `float snowPresence(vec3 p, vec3 n)` — albedo coverage in [0,1] (amount applied).
 - `float snowHeight(vec3 p, vec3 n)` — outward geometric offset in metres.
