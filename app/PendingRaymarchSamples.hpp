@@ -1,0 +1,24 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "../utils/OctreeRaymarchTable.hpp"
+#include "../utils/RaymarchDirtyRegion.hpp"
+#include "VegetationSampler.hpp"
+
+namespace app {
+
+// An in-flight stage-2 sampling job: the table revision it samples, the
+// previous immutable buckets to reuse outside the dirty region, and the dirty
+// region itself. A newer table supersedes the pending job.
+struct PendingRaymarchSamples {
+    std::shared_ptr<const OctreeRaymarchTable> table;
+    std::shared_ptr<const std::vector<VegetationBucket>> previous;
+    RaymarchDirtyRegion dirty;
+    uint64_t generation = 0;
+    bool scoped = false;
+};
+
+} // namespace app

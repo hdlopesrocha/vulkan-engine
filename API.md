@@ -37,8 +37,13 @@ the live agent API.
 ## `MyApp`
 
 `class MyApp : public VulkanApp, public IEventHandler, public scene::SceneHost`
-(`MyApp.cpp`). Owns application state and records the frame; `VulkanApp` owns the
-device, swapchain and frame loop.
+(declared in `MyApp.hpp`, with its frame orchestration and `main()` in
+`MyApp.cpp`). Owns application state and records the frame; `VulkanApp` owns the
+device, swapchain and frame loop. The public POD records it used to nest now
+live one-per-header in [`app/API.md`](app/API.md) (raymarch/sampling results,
+foliage ranges), [`scenes/API.md`](scenes/API.md) (`LandmarkLayer`) and
+[`vulkan/renderer/sceneview/API.md`](vulkan/renderer/sceneview/API.md)
+(`SceneViewState`).
 
 - `bool setup() override` — compatibility path: pumps `setupStep()` until the
   staged bring-up completes.

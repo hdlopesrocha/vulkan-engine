@@ -32,8 +32,11 @@ pipeline. Not a `Renderer` subclass; the scene-window manager calls it directly.
 
 ## Structs and enums
 
-No public structs or enums are declared; the private `TargetSet` is an
-implementation detail.
+| Type | Header | Fields | Notes |
+|---|---|---|---|
+| `SceneViewState` | `SceneViewState.hpp` | `const scene::SceneTab* tab`; `std::unique_ptr<SceneViewRenderer> renderer`; `std::array<ImTextureID, SceneViewRenderer::FRAMES> textures`; `targetW/H`, `desiredW/H`, `desiredSince`, `tableReady`, `sourceTableVersion` | One pane of the scene-window workspace; the app owns the vector of these. |
+
+The private `SceneViewRenderer::TargetSet` is an implementation detail.
 
 ## Free functions
 

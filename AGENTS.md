@@ -55,7 +55,7 @@ Compiler is `g++` (`-std=c++23 -pthread`). Dependencies via `pkg-config`: glfw3,
 
 ## Architecture
 
-Two entry points: `MyApp.cpp` (class `MyApp` extends `VulkanApp`) and `server.cpp` (headless).
+Two entry points: `MyApp.hpp`/`MyApp.cpp` (class `MyApp` extends `VulkanApp`) and `server.cpp` (headless).
 
 - `app/` — application-level controllers composed by `MyApp`: frame/job controllers, CPU helpers and the agent command dispatch (`app::AgentController` with a borrowed `app::AgentContext`); none implement UI or scene loading; see `app/README.md`
 - `vulkan/` — Vulkan setup, resource management, renderers (`vulkan/renderer/`)

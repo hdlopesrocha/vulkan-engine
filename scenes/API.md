@@ -348,6 +348,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
+| `LandmarkLayer` | `LandmarkLayer.hpp` | `Layer::Id id`; `const char* name` | One Lisbon landmark layer entry; the constexpr table lives in `MyApp.cpp`. |
 | `Scene::ChunkTopologyStatus` | `Scene.hpp` | `Ready`, `UpToDate`, `Unavailable` | Whether the GPU topology pass should run, skip, or cannot flatten the scene. |
 | `SceneCameraPose` | `SceneCameraPose.hpp` | `bool valid = false`; `glm::vec3 position{0.0f}`; `glm::quat orientation{1,0,0,0}`; `float farPlane = 0.0f` | Invalid keeps the current camera; `farPlane > 0` applies a scene-specific far plane. |
 | `Scene` layer ids | `Scene.hpp` | `constexpr Layer::Id LAYER_OPAQUE = 0`, `LAYER_TRANSPARENT = 1`, `LAYER_VIDEO = 2`, `LAYER_TREES = 3`, `LAYER_CORK_YOUNG = 3`, `LAYER_CORK_MIDDLE_AGED = 4`, `LAYER_CORK_OLD = 5`, `LAYER_EUCALYPTUS_YOUNG = 6`, `LAYER_EUCALYPTUS_MATURE = 7`, `LAYER_EUCALYPTUS_OLD = 8`, `LAYER_PINE_YOUNG = 9`, `LAYER_PINE_MATURE = 10`, `LAYER_PINE_OLD = 11`, `LAYER_TREES_LAST = LAYER_PINE_OLD`; `constexpr size_t kTreeFamilyCount = 3`, `kTreeGenerations = 3` | Tree layers are three families x three generations (ids 3..11). Main/Open World share the app-global `GlobalTrees` layers; Lisbon/Madeira build scene-local layers with the same ids and names on their own DEM; `LAYER_TREES` aliases the first cork layer for saved-scene compatibility. |

@@ -8,6 +8,9 @@ Application-level controllers composed by `MyApp`: deterministic benchmark camer
 
 These modules were moved out of `MyApp.cpp` to keep the entry point an
 orchestrator. All dependencies are injected explicitly; none names `MyApp`.
+- `RaymarchBuildResult`, `RaymarchSamplesResult`, `PendingRaymarchSamples` and
+  `FoliageLayerRange` (own headers): header-only stage results and per-layer
+  card ranges lifted out of `MyApp`; no behaviour, so no `.cpp`.
 - `AgentController` (`AgentController.hpp`, `AgentContext.hpp`): constructor `(AgentContext)`, `installHandlers(SceneServer&)`, `text(const std::string&)`, `render(const AgentRenderRequest&, AgentRenderResult&, std::string&)`, `drainTasks()`, `processBrushTasks()`, `fovDegrees() const`; owns the queued command dispatch previously in `MyApp`.
 - `CommandLine` (`CommandLine.hpp`): `CommandLineOptions parseCommandLine(int, char**)`, `void applyCommandLineToEnvironment(const CommandLineOptions&)`, `void raiseRealtimePriorityLimit()`.
 - `AgentJsonHelpers` (`AgentJsonHelpers.hpp`): free functions `agentVec3`, `agentQuat`, `agentReadNumber`, `agentReadVec3`, `agentReadQuat`, `agentBoolish`, `agentLower`, `agentOkResult`, `agentErrorResult`, `agentErrorJson`, `agentLookAtQuat`, `agentLayerJson`, `agentBrushJson`, `agentApplyBrushFields` in `namespace app::agent_helpers`.
@@ -109,6 +112,10 @@ Exclusive cross-process application lock built on `flock(2)`; `main()` acquires 
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
+| `RaymarchBuildResult` | `RaymarchBuildResult.hpp` | `bool ok`, `uint64_t generation`, `double buildMs`, `RaymarchBuildMode mode`, `size_t dirtyBuckets`, shared immutable `sampleTable` / `previousSamples`, `RaymarchDirtyRegion dirty`, `bool scoped` | Stage-1 build result. |
+| `RaymarchSamplesResult` | `RaymarchSamplesResult.hpp` | `generation`, `sampleMs`, `totalSamples`, `grassPatches`, `sampledPatches`, `dirtyBuckets`, `replacedBuckets`, `bucketCount`, `reusedPrevious`, shared immutable `buckets` | Stage-2 sampling result. |
+| `PendingRaymarchSamples` | `PendingRaymarchSamples.hpp` | shared immutable `table` / `previous`, `RaymarchDirtyRegion dirty`, `generation`, `scoped` | In-flight stage-2 job. |
+| `FoliageLayerRange` | `FoliageLayerRange.hpp` | `Layer::Id layer = -1`, `uint32_t count = 0` | Per-layer card range; the hidden tail is trimmed by one visible-instance count. |
 | `AgentContext` | `AgentContext.hpp` | borrowed `Camera`, `World*`, `unique_ptr<SceneManager>`, `SceneRenderer*`, `Brush3dManager`, `BrushUndoHistory`, `MaterialMixLibrary`, `Settings`, `SceneTypeRegistry`, `TestShape`, dirty flags; `std::function` callbacks for render-thread and capture operations | Owned by `MyApp`; the controller only borrows it. |
 | `AgentController::AgentResult` | `AgentController.hpp` | `mutex`, `cv`, `done`, `response` | One-shot reply shared between transport and render threads. |
 | `AgentController::AgentTask` | `AgentController.hpp` | `json`, `result` | Queued command plus its reply slot. |

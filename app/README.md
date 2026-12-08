@@ -19,6 +19,8 @@ scene loading.
 | `SingleInstanceLock.hpp/.cpp` | Process-wide application lock: an exclusive `flock` on a per-user runtime file (`$XDG_RUNTIME_DIR`, else `/tmp`) so only one app instance runs at a time; a second launch logs the owner PID and blocks until the first exits. |
 | `CommandLine.hpp/.cpp` | Argument and `VULKAN_*` environment parsing for `main()`; the entry point only applies the options and runs `MyApp`. |
 | `AgentController.hpp/.cpp`, `AgentContext.hpp` | Owns the agent command queues, JSON dispatch and one-shot replies; `AgentContext` borrows the app state and MyApp-owned callbacks. Drained from `update`/`updateBoot` and `postSubmit`. See [docs/agent-api.md](../docs/agent-api.md). |
+| `RaymarchBuildResult.hpp`, `RaymarchSamplesResult.hpp`, `PendingRaymarchSamples.hpp` | Header-only POD results of the two-stage raymarch-table / vegetation-sampling pipeline extracted from `MyApp`. |
+| `FoliageLayerRange.hpp` | Header-only per-layer card range in the flat `FoliageRenderer` instance buffer, extracted from `MyApp`. |
 | `AgentJsonHelpers.hpp/.cpp` | Stateless JSON/vector/quaternion readers and result builders shared by the agent command and render handlers. |
 | `BrushSdfFactory.hpp/.cpp` | Primitive SDF creation (delegates to the single dispatch in `sdf/composition`), SVG cache, effect application and conservative brush bounds. |
 | `BrushUndoHistory.hpp/.cpp` | Per-layer compressed base snapshots and ordered brush events; owns the data used by CPU undo/replay. |
@@ -29,6 +31,8 @@ scene loading.
 
 ## Notes
 
+- The raymarch/sampling result records and `FoliageLayerRange` are PODs: they
+  stay header-only, with no `.cpp` invented just to match the pattern.
 - `AgentController` never touches Vulkan or ImGui directly: transport threads
   park commands in its queues, `drainTasks()` runs before input in
   `update`/`updateBoot`, and brush edits are applied by `processBrushTasks()`
