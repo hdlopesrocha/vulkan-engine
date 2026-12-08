@@ -29,10 +29,17 @@ layout(std140, set = 1, binding = 0) uniform BrushSdfBlock {
     vec4  xTargetSweepStart;
     uvec4 xTargetFlags;    // x = sdfType, w = sweepMode
     vec4  xBevel;          // x = current tetra bevel, y = target tetra bevel
+    uvec4 xComposite;      // x = enabled, y = instruction count, z = result slot, w = parameter count
 } brush;
 ```
 
-Include order: `BrushSdf.glsl` pulls `../noise/Perlin.glsl`, `../sdf/SdfNoise.glsl` and `../sdf/effects/Effects.glsl` itself. It requires no other include.
+Composite program buffers declared in `CompositeBrushSdf.glsl` (all `std430`,
+set 1): binding 1 `CompositeInstruction[]`, binding 2 `vec4[]` smooth
+parameters, binding 3 `CompositePrimitiveGpu[]`. The three are always bound;
+when `xComposite.x == 0` `brushDistance()` keeps the original single-primitive
+path.
+
+Include order: `BrushSdf.glsl` pulls `../noise/Perlin.glsl`, `../sdf/SdfNoise.glsl` and `../sdf/effects/Effects.glsl` itself, then includes `CompositeBrushSdf.glsl` at the end. It requires no other include.
 
 ## Functions
 
@@ -65,7 +72,9 @@ Include order: `BrushSdf.glsl` pulls `../noise/Perlin.glsl`, `../sdf/SdfNoise.gl
 - `float brushRawDistance(vec3 p)` — `brushRawDistanceShape()` using the source brush entry.
 - `float brushTargetRawDistance(vec3 p)` — target operand for two-SDF interpolation.
 - `float brushRawDistanceMixed(vec3 p)` — source field, or `mix(source, target, clamp(xInterp.x, 0, 1))` when `xInterp.y >= 0.5`.
-- `float brushDistance(vec3 p)` — world-space brush field with the effect stack and its conservative Lipschitz divisor applied.
+- `void brushEffectWarp(vec3 p, vec3 localP, vec4 effect0, vec4 effect1, uint effect, out vec3 sampleP, out float bias, out float divisor)` — shared effect warp used by both the single brush and composite primitives.
+- `float brushDistance(vec3 p)` — world-space brush field with the effect stack and its conservative Lipschitz divisor applied; delegates to `compositeBrushDistance(p)` when `xComposite.x != 0`.
+- `float compositeBrushDistance(vec3 p)` — linear evaluation of the compiled instruction buffer over a local `float[256]` stack; reuses `sdfCombine` and `brushRawDistanceShape`.
 - `bool brushInsideBounds(vec3 p)` — bounding-sphere early-out; false when `xBounds.w <= 0`.
 
 ## Types

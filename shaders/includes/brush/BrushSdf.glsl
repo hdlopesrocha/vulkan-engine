@@ -46,7 +46,13 @@ layout(std140, set = 1, binding = 0) uniform BrushSdfBlock {
     vec4  xTargetSweepStart;
     uvec4 xTargetFlags;  // x = sdfType, w = sweepMode
     vec4  xBevel;        // x = current tetra bevel, y = target tetra bevel
+    // Recursive composite program control (appended, existing offsets stable):
+    // x = enabled, y = instruction count, z = result stack slot, w = parameter count
+    uvec4 xComposite;
 } brush;
+
+// Defined in CompositeBrushSdf.glsl, included at the end of this file.
+float compositeBrushDistance(vec3 p);
 
 // ── Transform helpers (CPU parity: inverse(quat) * (p - translate)) ─────────
 vec3 brushRotate(vec3 v, vec4 q) {
@@ -346,48 +352,41 @@ float brushRawDistanceMixed(vec3 p) {
     return mix(d, brushTargetRawDistance(p), t);
 }
 
-// ── Public field evaluation ─────────────────────────────────────────────────
-// World-space signed distance of the brush volume. Effects wrap the primitive
-// (or its sweep) exactly like applyBrushWithEffect does on the CPU.
-//
-// Every effect arm selects only the sample point and an affine correction
-// (bias, divisor) for the raw field; the field itself is evaluated at ONE call
-// site at the end. Written as per-arm calls, the driver's inliner clones the
-// whole brush primitive dispatch once per arm, which dominated the compiled
-// size of every fragment shader that includes this file.
-float brushDistance(vec3 p) {
-    uint effect = brush.xFlags.y;
+// ── Effect warp shared by the single brush and composite primitives ────────
+// Selects only the sample point and an affine correction (bias, divisor) for
+// the raw field. Keeping this in one function avoids cloning the effect maths
+// in every shader that evaluates a composite brush.
+void brushEffectWarp(vec3 p, vec3 localP, vec4 effect0, vec4 effect1, uint effect,
+                     out vec3 sampleP, out float bias, out float divisor) {
+    vec3 translate = p - localP;
+    float amp = effect0.x;
+    float freq = max(effect0.y, 1e-6);
+    float brightness = effect1.x;
+    float contrast = effect1.y;
 
-    vec3 translate = brush.xTranslate.xyz;
-    vec3 localP = p - translate;
-    float amp = brush.xEffect0.x;
-    float freq = max(brush.xEffect0.y, 1e-6);
-    float brightness = brush.xEffect1.x;
-    float contrast = brush.xEffect1.y;
-
-    vec3 sampleP = p;
-    float bias = 0.0;   // added to the raw field before scaling
-    float divisor = 1.0; // Lipschitz bound of the warped field
+    sampleP = p;
+    bias = 0.0;    // added to the raw field before scaling
+    divisor = 1.0; // Lipschitz bound of the warped field
 
     if (effect == 1u) {  // PerlinDistort
         vec3 n = sdfEffectPerlinDistort(localP, freq, brightness, contrast);
         sampleP = localP + amp * n + translate;
         divisor = 1.0 + 18.0 * amp * freq;
     } else if (effect == 2u) {  // PerlinCarve
-        float noise = sdfEffectBc(sdfEffectCarveFractal(localP, brush.xEffect0.z, freq), brightness, contrast);
+        float noise = sdfEffectBc(sdfEffectCarveFractal(localP, effect0.z, freq), brightness, contrast);
         bias = noise * amp;
         divisor = 1.0 + amp * freq * 6.0;
     } else if (effect == 3u) {  // SineDistort
         vec3 np = localP + (amp * 0.5) * sdfEffectSineDisplacement(localP, freq);
         sampleP = np + translate;
         divisor = 1.0 + 1.5 * amp * freq;
-    } else if (effect != 0u && brush.xEffect0.w > 1e-6) {
+    } else if (effect != 0u && effect0.w > 1e-6) {
         // VoronoiCarve: conservative world-space SDF (matches the CPU
         // VoronoiCarveDistanceEffect). The 1/sqrt(3) Voronoi value gradient and
         // the 0.3 Perlin domain warp (bounded by 2x) both scale the carve; the
         // contrast also scales the noise, so it must be part of the Lipschitz
         // bound. Brightness is only an offset.
-        float cell = brush.xEffect0.w;
+        float cell = effect0.w;
         float noise = sdfEffectBc(sdfEffectVoronoi3D(localP, cell), brightness, contrast);
         float maxGrad = abs(amp * contrast) * 2.0 / (sqrt(3.0) * cell);
         bias = -amp * noise;
@@ -395,9 +394,25 @@ float brushDistance(vec3 p) {
     }
     // effect == 0 (off) and a zero-cell VoronoiCarve fall through with no
     // distortion: sampleP = p, bias = 0, divisor = 1 (the old early returns).
+}
 
+// ── Public field evaluation ─────────────────────────────────────────────────
+// World-space signed distance of the brush volume. Effects wrap the primitive
+// (or its sweep) exactly like applyBrushWithEffect does on the CPU. A
+// composite program, when enabled, is evaluated from its flattened instruction
+// buffer instead of the single-primitive UBO path.
+float brushDistance(vec3 p) {
+    if (brush.xComposite.x != 0u) return compositeBrushDistance(p);
+
+    vec3 sampleP;
+    float bias;
+    float divisor;
+    brushEffectWarp(p, p - brush.xTranslate.xyz, brush.xEffect0, brush.xEffect1,
+                    brush.xFlags.y, sampleP, bias, divisor);
     return (brushRawDistanceMixed(sampleP) + bias) / divisor;
 }
+
+#include "CompositeBrushSdf.glsl"
 
 // Bounding-sphere early-out shared by the preview, the solid PAINT/REMOVE
 // test and the gradient taps.
