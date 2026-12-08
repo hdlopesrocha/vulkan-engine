@@ -1,6 +1,7 @@
 #include "InlandWaterStamp.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <memory>
 #include <span>
 #include <vector>
@@ -20,8 +21,17 @@ namespace {
 
 constexpr float kWaterThickness = 2.0f;
 constexpr float kSurfaceLift = 1.0f;
+constexpr float kDefaultRadiusBoost = 4.0f;
 
 }  // namespace
+
+float osmWaterRadiusBoost() {
+    if (const char* env = std::getenv("VULKAN_OSM_WATER_RADIUS")) {
+        const float metres = static_cast<float>(std::atof(env));
+        return std::clamp(metres, 0.0f, 1000.0f);
+    }
+    return kDefaultRadiusBoost;
+}
 
 size_t stampInlandWater(const OsmWaterAreas& water,
                         const HeightFieldSurface& height,
@@ -32,6 +42,7 @@ size_t stampInlandWater(const OsmWaterAreas& water,
                         Octree::OctreeNodeDataHandler& opaqueUpdateHandler,
                         Octree::OctreeNodeDataHandler& opaqueDeleteHandler,
                         const BrushPainter& terrainBrush,
+                        float radiusBoost,
                         float minSize,
                         const Simplifier& simplifier) {
     const SimpleBrush waterBrush(1);
@@ -65,10 +76,18 @@ size_t stampInlandWater(const OsmWaterAreas& water,
         contour.closed = true;
         shape->contours.push_back(std::move(contour));
 
-        const float level =
-            height.sampleColumn(center.x, center.y).height + kSurfaceLift;
+        // Fill to the highest sampled shore so a sloping DEM cannot bury the
+        // water surface inside the lake footprint.
+        float shore = height.sampleColumn(center.x, center.y).height;
+        for (const glm::vec2& p : ring)
+            shore = std::max(shore, height.sampleColumn(p.x, p.y).height);
+        const float level = shore + kSurfaceLift;
+        // The contour is normalised with the original half extents; scaling
+        // the prism by the boosted half extents expands every edge by
+        // radiusBoost metres. The carve uses the same boosted silhouette.
+        const glm::vec2 waterHalf = half + glm::vec2(radiusBoost);
         const Transformation model(
-            glm::vec3(half.x, kWaterThickness * 0.5f, half.y),
+            glm::vec3(waterHalf.x, kWaterThickness * 0.5f, waterHalf.y),
             glm::vec3(center.x, level - kWaterThickness * 0.5f, center.y),
             0.0f, 0.0f, 0.0f);
         SvgPolygonDistanceFunction lake(std::shared_ptr<const SvgShape>(shape),
@@ -80,7 +99,8 @@ size_t stampInlandWater(const OsmWaterAreas& water,
         // Same ring and level as the water prism, padded sideways and in Y so
         // the carved lake bed sits below the visible water plane.
         const Transformation cutModel(
-            glm::vec3(half.x + carveMargin, carveExtent, half.y + carveMargin),
+            glm::vec3(waterHalf.x + carveMargin, carveExtent,
+                      waterHalf.y + carveMargin),
             glm::vec3(center.x, level, center.y), 0.0f, 0.0f, 0.0f);
         SvgPolygonDistanceFunction lakeCut(shape, cutModel, bias);
         opaqueLayer.apply(carve, lakeCut, terrainBrush, painter, minSize,
@@ -104,11 +124,14 @@ size_t stampInlandWater(const OsmWaterAreas& water,
             cutControls.emplace_back(glm::vec3(p.x, y + cutOffset, p.y), up);
         }
         if (controls.size() < 2) return;
+        // radiusBoost widens each bank, so the full ribbon grows by twice
+        // that amount; the carve inherits the same width plus its own margin.
+        const float waterWidth = std::max(width + 2.0f * radiusBoost, minSize);
         RoadSpline spline(controls);
         const BoundingSphere bound =
-            spline.boundingSphereInRange(0.0f, 1.0f, width * 0.5f + bias);
+            spline.boundingSphereInRange(0.0f, 1.0f, waterWidth * 0.5f + bias);
         RoadDistanceFunction river(
-            &spline, std::max(width, minSize), kWaterThickness,
+            &spline, waterWidth, kWaterThickness,
             0.0f, 1.0f, true, true, bound.center, bound.radius,
             Transformation(), bias);
         transparentLayer.apply(add, river, waterBrush, painter, minSize,
@@ -117,10 +140,11 @@ size_t stampInlandWater(const OsmWaterAreas& water,
         // The cut follows the same sampled centreline; it is wider and taller
         // than the ribbon so higher DEM cells inside the river cannot cover it.
         RoadSpline cutSpline(cutControls);
+        const float cutWidth = waterWidth + 2.0f * carveMargin;
         const BoundingSphere cutBound = cutSpline.boundingSphereInRange(
-            0.0f, 1.0f, (width + 2.0f * carveMargin) * 0.5f + bias);
+            0.0f, 1.0f, cutWidth * 0.5f + bias);
         RoadDistanceFunction riverCut(
-            &cutSpline, width + 2.0f * carveMargin, 2.0f * carveExtent,
+            &cutSpline, cutWidth, 2.0f * carveExtent,
             0.0f, 1.0f, true, true, cutBound.center, cutBound.radius,
             Transformation(), bias);
         opaqueLayer.apply(carve, riverCut, terrainBrush, painter, minSize,

@@ -39,12 +39,17 @@ reader:
   leaves).
 
 `scenes/InlandWaterStamp` turns each lake ring into a thin polygon prism and
-each river centreline into a ribbon at the sampled DEM water level. All
+each river centreline into a ribbon at the sampled DEM water level. Lake
+level is the highest shore sample, not the ring-centre sample: a single
+centre height left sloping Madeira reservoirs buried. All
 features are stamped into the scene's **transparent** layer with
 `SimpleBrush(1)`. The same rings/centrelines (padded sideways and one terrain
 leaf tall) are then subtracted from the opaque terrain with
 `DeleteSignedDistanceOperation`, leaving a hollow so the water surface is
-visible; the terrain material stays woodland/LandBrush.
+visible; the terrain material stays woodland/LandBrush. A 4 m radius boost
+(default, `VULKAN_OSM_WATER_RADIUS=<metres>` to override) widens every lake
+edge and river bank on both the water and the carve so the features survive
+the 125/200 m terrain leaves.
 
 ## Regeneration
 

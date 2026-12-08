@@ -92,7 +92,7 @@ projects the lake/reservoir/riverbank polygons and the river/stream/canal
 centrelines, drops features at or below 1 m DEM height (the Tagus estuary and
 the Atlantic stay on the sea slab) and union-fills them into a 100 m
 `WaterMask` for coverage stats. The rings and centrelines are stamped into
-the **transparent** layer by `scenes/InlandWaterStamp` as thin water SDFs with
+the **transparent** layer by `scenes/InlandWaterStamp` as thin water SDFs (lakes fill to their highest sampled shore) with
 `SimpleBrush(1)`; the same rings/centrelines cut one-leaf-deep hollows out of
 opaque terrain with `DeleteSignedDistanceOperation`, while its material stays
 woodland / LandBrush.
@@ -219,7 +219,7 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 | `osm/heightmaps/lisbon/N*.zip` | Runtime EU-DEM source tiles (25 m, LAEA), opened one by one through GDAL `/vsizip/`. |
 | `models/infrastructure/OsmForestAreas.hpp/.cpp` | Woodland polygon reader and `ForestMask` rasterizer. |
 | `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer. |
-| `scenes/InlandWaterStamp.hpp/.cpp` | Thin water SDF stamper for the transparent layer (`SimpleBrush(1)`) plus matching opaque-terrain carve. |
+| `scenes/InlandWaterStamp.hpp/.cpp` | Thin water SDF stamper for the transparent layer (`SimpleBrush(1)`) plus matching opaque-terrain carve; 4 m radius boost, overridable with `VULKAN_OSM_WATER_RADIUS`. |
 | `osm/forest/lisbon_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |
 | `osm/water/lisbon_water.geojson` | OSM lake/reservoir/riverbank and river/stream/canal extract loaded at runtime (ODbL). |
 | `osm/heightmaps/README.md` | Provenance, licence, encoding and regeneration. |

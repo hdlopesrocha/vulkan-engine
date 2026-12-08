@@ -321,13 +321,16 @@ public:
 
             if (!waterAreas->empty()) {
                 const auto inlandStart = std::chrono::steady_clock::now();
+                const float radiusBoost = osmWaterRadiusBoost();
                 const size_t stamped = stampInlandWater(
                     *waterAreas, *satellite, transparentLayer,
                     transparentUpdateHandler, transparentDeleteHandler,
                     opaqueLayer, opaqueUpdateHandler, opaqueDeleteHandler,
-                    terrainBrush, std::max(tileSize, 100.0f), simplifier);
+                    terrainBrush, radiusBoost, std::max(tileSize, 100.0f),
+                    simplifier);
                 std::cout << "\tLisbon.loadScene: " << stamped
-                          << " inland water bodies stamped in "
+                          << " inland water bodies stamped (+"
+                          << radiusBoost << " m radius) in "
                           << std::chrono::duration<double>(
                                  std::chrono::steady_clock::now() - inlandStart)
                                  .count()
