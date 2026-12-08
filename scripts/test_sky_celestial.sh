@@ -2,7 +2,7 @@
 # Real night sky (equirectangular Milky Way photograph) + moon regression test.
 #
 # Guards the celestial-sphere feature:
-#   * the all-sky photo (textures/sky/milkyway.jpg) is loaded and sampled in
+#   * the all-sky photo (assets/textures/sky/milkyway.jpg) is loaded and sampled in
 #     direction space — a night frame must show far more lit pixels than the
 #     procedural fallback, and a missing asset must not break the binding,
 #   * the moon is visible in DAYLIGHT (a bright disc against the blue sky),
@@ -73,7 +73,7 @@ capture night_nomoon_low  $NIGHT_SUN VULKAN_MOON=135,2  VULKAN_MOON_OFF=1 VULKAN
 
 # 1. The real all-sky photograph must actually be the source of the night sky.
 if ! grep -q 'star map 6000x3000' "${OUT}/night_map.log"; then
-    fail "textures/sky/milkyway.jpg was not loaded (see ${OUT}/night_map.log)"
+    fail "assets/textures/sky/milkyway.jpg was not loaded (see ${OUT}/night_map.log)"
 fi
 
 # 1b. The isolated TestScene must not adopt the app-global forest: its nine

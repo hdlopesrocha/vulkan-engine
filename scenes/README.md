@@ -27,7 +27,7 @@ the saved `.scene` bundle directory: bundles are read and written through
 | `OpenWorldLoader.hpp` | Inigo Quilez-style open world: a 30.7 km square island height field with ridged mountains and an exact shoreline water clip. |
 | `LisbonLoader.hpp` | Real-world Lisbon scene: a 40 x 50 km UTM 29N crop built at runtime by opening the zipped EU-DEM tiles one by one through GDAL and warping the mosaic in memory, the Tagus/Atlantic water volume, OSM inland-water stamped into the transparent layer, a terrain paint and a scene-local nine-layer biome forest both driven by the OSM woodland mask (terrain: `LisbonBrush`, density-weighted groves) and the five per-scene landmark layers (`Cristo Rei`, `Ponte 25 de Abril`, `Castelo de São Jorge`, `Aqueduto das Águas Livres`, `Padrão dos Descobrimentos`); forest and landmark layers use near-SDF/far-impostor hand-off. |
 | `LisbonGeoreference.hpp` | UTM crop bounds, landmark coordinates/yaw and bridge bearing shared by the loader and `models/`. |
-| `MadeiraLoader.hpp` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles under `osm/heightmaps/madeira/`, opened one by one through GDAL and warped to UTM 28N at 200 m; terrain painted by `MadeiraBrush` from the OSM woodland mask, OSM inland water stamped into the transparent layer, Atlantic water and a scene-local nine-layer biome forest placed inside the same mapped woods, with grove density following the local OSM cover. |
+| `MadeiraLoader.hpp` | Madeira archipelago scene: three Copernicus GLO-30 DSM tiles under `assets/osm/heightmaps/madeira/`, opened one by one through GDAL and warped to UTM 28N at 200 m; terrain painted by `MadeiraBrush` from the OSM woodland mask, OSM inland water stamped into the transparent layer, Atlantic water and a scene-local nine-layer biome forest placed inside the same mapped woods, with grove density following the local OSM cover. |
 | `MadeiraGeoreference.hpp` | UTM 28N centre, 112 x 88 km crop, 200 m grid, elevation range and `utmToWorld`. |
 | `TestSceneLoader.hpp`, `TestScene.hpp` | Test-object loader and its document: single-shape mode stamps the selected `TestShape` (the enum itself stays in `utils/TestShape.hpp`) at the origin, with per-shape camera framing. |
 | `TestObjectCatalog.hpp` | Shared catalogue that stamps every test shape (including generated trees) into layer octrees, used by the Main and Test loaders. |
@@ -136,7 +136,7 @@ the saved `.scene` bundle directory: bundles are read and written through
   `LayerImpostorAtlas` data is shared by Main, Lisbon and Madeira; each layer
   keeps only its own `LayerImpostorInstance` list and `LayerFoliage` cards.
   Lisbon and Madeira point `BuildSettings::forestMask` at the 100 m
-  `ForestMask` built from their `osm/forest/<scene>_forest.geojson`, so the
+  `ForestMask` built from their `assets/osm/forest/<scene>_forest.geojson`, so the
   groves follow the mapped woodland instead of the grass-material bands; the
   mask replaces the grass gate with a land/slope gate, and each grove's quota
   follows the local OSM cover so solid forest blocks are dense and thin strips

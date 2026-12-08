@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-out="osm/heightmaps/madeira"
+out="assets/osm/heightmaps/madeira"
 base="https://copernicus-dem-30m.s3.amazonaws.com"
 mkdir -p "$out"
 

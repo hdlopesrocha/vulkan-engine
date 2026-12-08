@@ -9,8 +9,8 @@ the geometry agree.
 
 ## Star photograph
 
-`textures/sky/milkyway.jpg` is ESO's *The Milky Way panorama* (ESO/S. Brunier,
-CC BY 4.0 — see `textures/sky/README.md`). It is a 6000×3000 all-sky
+`assets/textures/sky/milkyway.jpg` is ESO's *The Milky Way panorama* (ESO/S. Brunier,
+CC BY 4.0 — see `assets/textures/sky/README.md`). It is a 6000×3000 all-sky
 equirectangular image: the Milky Way is the bright band, the south celestial
 pole is at the bottom edge.
 
@@ -79,7 +79,7 @@ computed per pixel from the scene light direction.
 
 The `moon.tint` defaults to neutral white; the visible colour comes from the
 LROC albedo and atmospheric extinction on top of it. The real-map assets and
-their licences are documented in [`textures/sky/README.md`](../textures/sky/README.md);
+their licences are documented in [`assets/textures/sky/README.md`](../assets/textures/sky/README.md);
 the normal/surface maps are regenerated from the LOLA elevation with
 `scripts/generate_moon_maps.py`.
 

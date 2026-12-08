@@ -23,8 +23,8 @@ class TextureArrayManager;
 // material texture arrays.
 //
 // Video clips are loaded from the Videos widget (or programmatically with
-// loadVideo) into a fixed-capacity array of slots; `videos/base/` holds the 3
-// clips MyApp loads at setup, `videos/extra/` is the optional local library.
+// loadVideo) into a fixed-capacity array of slots; `assets/videos/base/` holds the 3
+// clips MyApp loads at setup, `assets/videos/extra/` is the optional local library.
 //
 // Decoding backend (runtime detected per clip, best first):
 //   1. Vulkan Video  - libavcodec's `vulkan` hwaccel, requires
@@ -100,7 +100,7 @@ public:
     };
 
     // One clip discovered on disk. `category` is "base" (comes from
-    // videos/base/, loaded by MyApp at setup) or "extra" (videos/extra/, local
+    // assets/videos/base/, loaded by MyApp at setup) or "extra" (assets/videos/extra/, local
     // library). `path` is the converted asset when one exists, else the source.
     struct AvailableVideo {
         std::string path;
@@ -119,9 +119,9 @@ public:
     // Sorted list of video files in `directory` (empty when missing).
     static std::vector<std::string> listVideoFiles(const std::string& directory);
 
-    // Discover loadable clips from videos/base and videos/extra; with the app
+    // Discover loadable clips from assets/videos/base and assets/videos/extra; with the app
     // started from bin/ the same relative paths resolve to the converted clips
-    // (preferred), and ../videos/... to the sources.
+    // (preferred), and ../assets/videos/... to the sources.
     static std::vector<AvailableVideo> listAvailableVideos();
 
     // Create the compute pipeline, the video texture array (slotCount layers,

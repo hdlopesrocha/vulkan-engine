@@ -1,8 +1,8 @@
 #!/bin/sh
 # Rebuild the leaf-card atlas from the CC0 AmbientCG source maps.
 #
-# Sources (1K PNG, CC0): textures/foliage/source/Leaf001..Leaf003
-# Outputs:               textures/foliage/atlas/leaf_atlas_{color,normal,params}.png
+# Sources (1K PNG, CC0): assets/textures/foliage/source/Leaf001..Leaf003
+# Outputs:               assets/textures/foliage/atlas/leaf_atlas_{color,normal,params}.png
 #
 # The source sheets each contain two leaves. Each half is cropped to its alpha
 # bounds and turned into a ten-leaf spray around a short stem, so one card
@@ -18,8 +18,8 @@ command -v convert >/dev/null 2>&1 || {
     exit 1
 }
 
-SRC=textures/foliage/source
-OUT=textures/foliage/atlas
+SRC=assets/textures/foliage/source
+OUT=assets/textures/foliage/atlas
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$OUT"

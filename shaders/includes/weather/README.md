@@ -69,7 +69,7 @@ amplitude; this file evaluates the resulting geometry only.
 ## Snow model
 
 Snow is **not** stored in the octree, but its visible surface is textured with
-the authored `textures/Snow_001` material. The raymarch folds a procedural
+the authored `assets/textures/Snow_001` material. The raymarch folds a procedural
 depth offset into the field:
 
 ```

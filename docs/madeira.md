@@ -22,7 +22,7 @@ python3 scripts/agent_client.py cmd '{"cmd":"scene.generate","type":"madeira"}'
 ## Data pipeline
 
 ```text
-osm/heightmaps/madeira/N32W018.tif, N32W017.tif, N33W017.tif
+assets/osm/heightmaps/madeira/N32W018.tif, N32W017.tif, N33W017.tif
    Copernicus DEM GLO-30, 30 m DSM, WGS 84, 1 x 1 degree COGs
         │  runtime libgdal: GDALOpen each tile one by one,
         │  GDALBuildVRT mosaic, GDALWarp to UTM zone 28N at 200 m
@@ -41,12 +41,12 @@ octree water layer (Atlantic, y = 0 surface)
 OpenStreetMap Overpass (landuse=forest / natural=wood)
         │  scripts/fetch_osm_forest.py --site madeira (bbox + UTM 28N crop + multipolygons)
         ▼
-osm/forest/madeira_forest.geojson (ODbL, staged to bin/osm/forest/)
+assets/osm/forest/madeira_forest.geojson (ODbL, staged to bin/assets/osm/forest/)
 
 OpenStreetMap Overpass (reservoirs/lakes + river/stream/levada centrelines)
         │  scripts/fetch_osm_water.py --site madeira
         ▼
-osm/water/madeira_water.geojson (ODbL, staged to bin/osm/water/)
+assets/osm/water/madeira_water.geojson (ODbL, staged to bin/assets/osm/water/)
         │  OsmWaterAreas: DEM filter > 1 m, UTM 28N, 100 m union mask
         ▼
 InlandWaterStamp: lake prisms + river ribbons in the transparent layer
@@ -58,7 +58,7 @@ nine scene-local forest roots, with no pruning (77.7% of the 4.19M table cap). T
 prebuilt wide GeoTIFF: `MadeiraLoader` passes
 the three source tiles to `RasterHeightFunction`, which opens them one by one,
 mosaics them in a VRT and performs the UTM 28N warp in memory. The files live in
-[`osm/heightmaps/madeira/`](../osm/heightmaps/madeira/README.md); the reproducible
+[`assets/osm/heightmaps/madeira/`](../assets/osm/heightmaps/madeira/README.md); the reproducible
 download is `scripts/fetch_madeira_dem.sh`.
 
 ## Georeference
@@ -86,7 +86,7 @@ crop; the terrain occludes it over the islands.
 The DSM includes vegetation and buildings. At 200 m the difference from a
 bare-earth DTM is small; Madeira is predominantly natural terrain.
 
-Inland water is loaded from `osm/water/madeira_water.geojson`: the reservoirs
+Inland water is loaded from `assets/osm/water/madeira_water.geojson`: the reservoirs
 and lakes plus the island's river, stream and levada/canal centrelines are
 projected to UTM 28N, filtered to features above 1 m DEM height and
 union-filled into a 100 m `WaterMask` for coverage stats. The rings and
@@ -106,7 +106,7 @@ and the scene renders exactly as with LandBrush.
 
 `MyApp` creates the nine scene-local biome layers (ids 3..11) before the
 content build because `SceneType::sceneForest` is true for Madeira. After the
-terrain, `MadeiraLoader` loads `osm/forest/madeira_forest.geojson` through
+terrain, `MadeiraLoader` loads `assets/osm/forest/madeira_forest.geojson` through
 `OsmForestAreas`: the 749 mapped `landuse=forest` / `natural=wood` areas
 (~160 km²) are projected to UTM 28N and rasterized into a 100 m `ForestMask`.
 That mask is handed to `sceneforest::build` as `BuildSettings::forestMask`, so
@@ -155,18 +155,18 @@ archipelago is visible and the ocean reaches the horizon.
 | `models/infrastructure/OsmForestAreas.hpp/.cpp` | Woodland polygon reader and `ForestMask` rasterizer. |
 | `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer. |
 | `scenes/InlandWaterStamp.hpp/.cpp` | Thin water SDF stamper for the transparent layer (`SimpleBrush(1)`) plus matching opaque-terrain carve; 4 m radius boost, overridable with `VULKAN_OSM_WATER_RADIUS`. |
-| `osm/forest/madeira_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |
-| `osm/water/madeira_water.geojson` | OSM lake/reservoir/riverbank and river/stream/canal extract loaded at runtime (ODbL). |
-| `osm/heightmaps/madeira/N32W018.tif` | Copernicus GLO-30 tile, western Madeira. |
-| `osm/heightmaps/madeira/N32W017.tif` | Copernicus GLO-30 tile, central/eastern Madeira and Desertas. |
-| `osm/heightmaps/madeira/N33W017.tif` | Copernicus GLO-30 tile, Porto Santo. |
-| `osm/heightmaps/madeira/README.md` | Provenance, checksums and regeneration. |
+| `assets/osm/forest/madeira_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |
+| `assets/osm/water/madeira_water.geojson` | OSM lake/reservoir/riverbank and river/stream/canal extract loaded at runtime (ODbL). |
+| `assets/osm/heightmaps/madeira/N32W018.tif` | Copernicus GLO-30 tile, western Madeira. |
+| `assets/osm/heightmaps/madeira/N32W017.tif` | Copernicus GLO-30 tile, central/eastern Madeira and Desertas. |
+| `assets/osm/heightmaps/madeira/N33W017.tif` | Copernicus GLO-30 tile, Porto Santo. |
+| `assets/osm/heightmaps/madeira/README.md` | Provenance, checksums and regeneration. |
 | `scripts/fetch_madeira_dem.sh` | Reproducible tile download and checksum check. |
 | `scripts/fetch_osm_forest.py --site madeira` | Reproducible Overpass download, crop and multipolygon assembly for the woodland extract. |
 | `scripts/fetch_osm_water.py --site madeira` | Reproducible Overpass download, crop and conversion for the inland-water extract. |
 
-See also [osm/heightmaps/README.md](../osm/heightmaps/README.md),
-[osm/forest/README.md](../osm/forest/README.md),
+See also [assets/osm/heightmaps/README.md](../assets/osm/heightmaps/README.md),
+[assets/osm/forest/README.md](../assets/osm/forest/README.md),
 [math/README.md](../math/README.md),
 [sdf/primitives/README.md](../sdf/primitives/README.md) and
 [scenes/README.md](../scenes/README.md).

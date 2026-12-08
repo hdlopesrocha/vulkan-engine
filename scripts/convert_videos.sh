@@ -5,25 +5,25 @@
 # "engine-video-texture" metadata tag written by this script. Raw masters stay
 # out of the runtime folders:
 #
-#   videos/raw/base/*  (optional local masters, ignored by git)
-#   videos/raw/extra/* (optional local masters, ignored by git)
+#   assets/videos/raw/base/*  (optional local masters, ignored by git)
+#   assets/videos/raw/extra/* (optional local masters, ignored by git)
 #        │
-#        ├─ scripts/convert_videos.sh ──> videos/base/*.mp4   (committed)
-#        └─ scripts/convert_videos.sh --extra ──> videos/extra/*.mp4 (ignored)
+#        ├─ scripts/convert_videos.sh ──> assets/videos/base/*.mp4   (committed)
+#        └─ scripts/convert_videos.sh --extra ──> assets/videos/extra/*.mp4 (ignored)
 #
-# A raw clip dropped directly into videos/base or videos/extra is converted in
-# place, with the master preserved under videos/raw/<cat>/ first.
-# `make` runs `--stage`, which copies the converted clips into bin/videos/ so
+# A raw clip dropped directly into assets/videos/base or assets/videos/extra is converted in
+# place, with the master preserved under assets/videos/raw/<cat>/ first.
+# `make` runs `--stage`, which copies the converted clips into bin/assets/videos/ so
 # the app always sees texture-ready assets; the build itself never invokes
 # ffmpeg.
 #
 # Usage:
-#   scripts/convert_videos.sh            convert videos/base, then stage bin/videos
-#   scripts/convert_videos.sh --extra    also convert videos/extra
+#   scripts/convert_videos.sh            convert assets/videos/base, then stage bin/assets/videos
+#   scripts/convert_videos.sh --extra    also convert assets/videos/extra
 #   scripts/convert_videos.sh --all      same as --extra
 #   scripts/convert_videos.sh --stage    copy converted clips only (used by make)
 #   scripts/convert_videos.sh --force    re-encode even already converted clips
-#   scripts/convert_videos.sh --clean    remove bin/videos
+#   scripts/convert_videos.sh --clean    remove bin/assets/videos
 #
 # Environment:
 #   VIDEO_SIZE    output edge length (default 1024, the texture-array size)
@@ -39,23 +39,23 @@ VIDEO_CRF="${VIDEO_CRF:-26}"
 VIDEO_PRESET="${VIDEO_PRESET:-veryfast}"
 VIDEO_MARKER="engine-video-texture"
 VIDEO_EXTS=(mp4 mov mkv webm)
-BASE_DIR="videos/base"
-EXTRA_DIR="videos/extra"
-RAW_BASE_DIR="videos/raw/base"
-RAW_EXTRA_DIR="videos/raw/extra"
-STAGE_DIR="bin/videos"
+BASE_DIR="assets/videos/base"
+EXTRA_DIR="assets/videos/extra"
+RAW_BASE_DIR="assets/videos/raw/base"
+RAW_EXTRA_DIR="assets/videos/raw/extra"
+STAGE_DIR="bin/assets/videos"
 
 usage() {
     cat <<'EOF'
 Convert video clips into texture-ready engine assets.
 
 Usage:
-  scripts/convert_videos.sh            convert videos/base, then stage bin/videos
-  scripts/convert_videos.sh --extra    also convert videos/extra
+  scripts/convert_videos.sh            convert assets/videos/base, then stage bin/assets/videos
+  scripts/convert_videos.sh --extra    also convert assets/videos/extra
   scripts/convert_videos.sh --all      same as --extra
   scripts/convert_videos.sh --stage    copy converted clips only (used by make)
   scripts/convert_videos.sh --force    re-encode even already converted clips
-  scripts/convert_videos.sh --clean    remove bin/videos
+  scripts/convert_videos.sh --clean    remove bin/assets/videos
 
 Environment:
   VIDEO_SIZE    output edge length (default 1024)
@@ -98,7 +98,7 @@ command -v ffprobe >/dev/null 2>&1 && have_ffprobe=1
 
 # True when the file carries the conversion tag. Without ffprobe we cannot
 # inspect the tag, so callers trust the folder convention (the committed clips
-# in videos/base are converted by definition).
+# in assets/videos/base are converted by definition).
 is_converted() {
     local file=$1
     (( have_ffprobe )) || return 0
@@ -157,7 +157,7 @@ process_category() {
         if (( force )) || ! is_converted "$src"; then
             case "$src" in
                 *.mp4)
-                    # Preserve the master under videos/raw/<category>/ before
+                    # Preserve the master under assets/videos/raw/<category>/ before
                     # replacing the runtime-file copy with the converted clip.
                     file="$(basename "$src")"
                     mkdir -p "$raw_dir"
@@ -181,7 +181,7 @@ process_category() {
         fi
     done < <(list_videos "$dir")
 
-    # 2. Local masters in videos/raw/<category>/: convert when the runtime copy
+    # 2. Local masters in assets/videos/raw/<category>/: convert when the runtime copy
     #    is missing, stale, not converted, or --force was given.
     while IFS= read -r -d '' src; do
         base="$(basename "${src%.*}")"
@@ -215,7 +215,7 @@ stage_category() {
     done < <(list_videos "$dir")
 
     # Drop clips that no longer exist in the source folder so a removed clip
-    # cannot linger in bin/videos and appear in the widget.
+    # cannot linger in bin/assets/videos and appear in the widget.
     for dst in "$dst_dir"/*; do
         [[ -f "$dst" ]] || continue
         if [[ ! -f "$dir/$(basename "$dst")" ]]; then

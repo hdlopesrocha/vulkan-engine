@@ -25,11 +25,11 @@
 /bin/
 /dist/
 *.scene
-# Video sources: videos/base (committed) and videos/extra (local, can be very
-# large). Converted clips are written by `make videos` into bin/videos/
-# (already ignored with bin/); see videos/README.md and docs/videos.md.
-/videos/extra/*
-!/videos/extra/.gitkeep
+# Video sources: assets/videos/base (committed) and assets/videos/extra (local, can be very
+# large). Converted clips are written by `make videos` into bin/assets/videos/
+# (already ignored with bin/); see assets/videos/README.md and docs/videos.md.
+/assets/videos/extra/*
+!/assets/videos/extra/.gitkeep
 
 # Logs and runtime files (captures and machine-readable summaries are
 # per-run artifacts; see README "Agent workflow: logs and captures")

@@ -136,7 +136,7 @@ authored look.
 - `float snowFeatureWavelength()` — `0.5 / snowNoiseScale`, the march feature band.
 
 `Snow.glsl` also declares `const int SNOW_MATERIAL_INDEX = 9`, the authored
-`textures/Snow_001` material. `SolidSurface.glsl` samples its COLOR/NORMAL/
+`assets/textures/Snow_001` material. `SolidSurface.glsl` samples its COLOR/NORMAL/
 ROUGH/OCC maps with triplanar mapping for the visible snow surface; the dynamic
 layer still owns the procedural depth field.
 

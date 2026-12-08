@@ -143,7 +143,7 @@ top-level API index are in [API.md](API.md).
 | ImGui widgets | [widgets/README.md](widgets/README.md) |
 | Headless/streaming server and agent API | [server/README.md](server/README.md) |
 | Test scripts and acceptance sweeps | [scripts/README.md](scripts/README.md), [tests/README.md](tests/README.md) |
-| Textures, video, sounds and other assets | [textures/README.md](textures/README.md), [osm/heightmaps/README.md](osm/heightmaps/README.md), [osm/forest/README.md](osm/forest/README.md), [videos/README.md](videos/README.md), [sounds/README.md](sounds/README.md), [fonts/README.md](fonts/README.md), [svg/README.md](svg/README.md) |
+| Textures, video, sounds and other assets | [assets/textures/README.md](assets/textures/README.md), [assets/osm/heightmaps/README.md](assets/osm/heightmaps/README.md), [assets/osm/forest/README.md](assets/osm/forest/README.md), [assets/videos/README.md](assets/videos/README.md), [sounds/README.md](sounds/README.md), [assets/fonts/README.md](assets/fonts/README.md), [assets/svg/README.md](assets/svg/README.md) |
 | Release notes | [changelogs/README.md](changelogs/README.md) |
 | Build/run logs and capture convention | [logs/README.md](logs/README.md) |
 | Agent/contributor instructions | [AGENTS.md](AGENTS.md) |

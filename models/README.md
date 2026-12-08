@@ -48,7 +48,7 @@ include `Scene`, scene loaders, renderers, widgets or `MyApp`.
 `infrastructure/OsmForestAreas` is the non-composition source here: it parses
 the OSM GeoJSON extract and rasterizes woodland polygons into a placement mask.
 It keeps the same Vulkan-free boundary and adds no runtime assets beyond the
-staged `osm/forest/` data.
+staged `assets/osm/forest/` data.
 
 ## See also
 

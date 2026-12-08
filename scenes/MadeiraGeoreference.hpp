@@ -27,7 +27,7 @@ inline constexpr float kMinY = -300.0f;
 inline constexpr float kMaxY = 2300.0f;
 inline constexpr float kMapRootSize = 262'144.0f;  // power-of-two cube
 inline constexpr const char *kTargetSrs = "EPSG:32628";
-inline constexpr const char *kHeightmapDirectory = "osm/heightmaps/madeira";
+inline constexpr const char *kHeightmapDirectory = "assets/osm/heightmaps/madeira";
 
 inline glm::vec3 utmToWorld(double easting, double northing,
                             float y = 0.0f) {

@@ -38,7 +38,7 @@
 
 // Madeira archipelago scene: Madeira, the Desertas and Porto Santo.
 //
-// The three Copernicus GLO-30 DSM tiles in osm/heightmaps/madeira/ are opened one
+// The three Copernicus GLO-30 DSM tiles in assets/osm/heightmaps/madeira/ are opened one
 // by one through GDAL (plain GeoTIFFs; no /vsizip wrapper), the VRT mosaic is
 // warped to UTM zone 28N (EPSG:32628) and read as a 112 x 88 km grid at 200 m.
 // Layer 0 is the terrain; layer 1 is the Atlantic slab from the seabed up to
@@ -149,7 +149,7 @@ public:
         {
             std::string forestError;
             const std::string forestPath =
-                OsmForestAreas::resolveDataPath("osm/forest/madeira_forest.geojson");
+                OsmForestAreas::resolveDataPath("assets/osm/forest/madeira_forest.geojson");
             if (forestAreas->load(forestPath, forestError)) {
                 const OsmForestAreas::Stats &stats = forestAreas->stats();
                 std::cout << "\tMadeira.loadScene: woodland from " << forestPath
@@ -174,7 +174,7 @@ public:
         {
             std::string waterError;
             const std::string waterPath = OsmWaterAreas::resolveDataPath(
-                "osm/water/madeira_water.geojson");
+                "assets/osm/water/madeira_water.geojson");
             if (waterAreas->load(waterPath, waterError)) {
                 const OsmWaterAreas::Stats &stats = waterAreas->stats();
                 std::cout << "\tMadeira.loadScene: inland water from "
@@ -420,8 +420,8 @@ private:
     static std::vector<std::string> heightmapSources() {
         constexpr const char *kDirectories[] = {
             madeira::kHeightmapDirectory,
-            "bin/osm/heightmaps/madeira",
-            "../osm/heightmaps/madeira",
+            "bin/assets/osm/heightmaps/madeira",
+            "../assets/osm/heightmaps/madeira",
         };
         namespace fs = std::filesystem;
         for (const char *directory : kDirectories) {

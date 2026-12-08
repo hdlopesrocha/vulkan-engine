@@ -353,10 +353,10 @@ void WebServer::start() {
     if (running_) return;
     if (textureRoot_.empty()) {
         static const char* kTextureCandidates[] = {
-            "textures",        // CWD = bin/ (make copies the folder)
-            "../textures",     // CWD = bin/, source tree
-            "bin/textures",    // CWD = repo root
-            "./textures",
+            "assets/textures",       // CWD = bin/ (make copies assets/)
+            "../assets/textures",    // CWD = bin/, source tree
+            "bin/assets/textures",   // CWD = repo root
+            "./assets/textures",
         };
         for (const char* p : kTextureCandidates) {
             std::error_code ec;

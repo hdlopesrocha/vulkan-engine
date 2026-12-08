@@ -211,6 +211,8 @@ on + Impostor off for real geometry at every distance.
 | `brush.stroke` | `from`, `to`, plus brush fields (swept stamp) |
 | `brush.undo` | `layer`, optional `group` |
 | `brush.clearHistory` | — |
+| `mixer.list` | — (shared explicit-weight mixers and their material/weight pairs) |
+| `mixer.set` | `id` (optional, `-1` creates), `name`, `materials`: `[[materialId, weight], …]` or `[{"material": id, "weight": w}, …]`; binds the mixer to the selected brush |
 
 Brush fields accepted by `brush.add`/`brush.set`/`brush.stroke`:
 
@@ -220,6 +222,8 @@ Brush fields accepted by `brush.add`/`brush.set`/`brush.stroke`:
 - `mode`: `add`, `remove`, `paint` (or `brushMode`: `0/1/2`)
 - `layer`: target layer id (default `0`)
 - `material` / `materialIndex`
+- `textureMixer`: shared explicit mixer id (`-1` disables); `textureMixerBlend`:
+  fraction of an incoming mixer blended with an existing node composition (`0..1`)
 - `position` / `translate` `[x,y,z]`
 - `scale`: number or `[x,y,z]`; `radius` sets a uniform sphere radius
 - `minSize` (octree sampling size), `opacity`, `hsv:[h,s,v]`
@@ -237,6 +241,14 @@ Example — stamp a yellow swept sphere across the opaque layer:
 {"cmd": "brush.stroke", "from": [-90, 0, 0], "to": [90, 0, 0],
  "radius": 26, "minSize": 8, "mode": "add", "layer": 0,
  "material": 0, "hsv": [30, 0.6, 0.8]}
+```
+
+Paint an exact 50/50 Grass/Sand blend (materials 3 and 4) with a reusable mixer:
+
+```json
+{"cmd": "mixer.set", "name": "GrassSand", "materials": [[3, 0.5], [4, 0.5]]}
+{"cmd": "brush.set", "textureMixer": 0, "textureMixerBlend": 0.5}
+{"cmd": "brush.apply"}
 ```
 
 Use the scene's world coordinates: camera positions and brush stamps share the

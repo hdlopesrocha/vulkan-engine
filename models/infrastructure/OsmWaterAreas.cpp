@@ -102,7 +102,7 @@ bool OsmWaterAreas::load(const std::string &path, std::string &error) {
 
     geojson::Value root;
     if (!geojson::parseFile(path, root, error)) {
-        error += " (run scripts/fetch_osm_water.py; osm/ is staged to bin/)";
+        error += " (run scripts/fetch_osm_water.py; assets/osm/ is staged to bin/)";
         return false;
     }
     const geojson::Value *features = root.find("features");

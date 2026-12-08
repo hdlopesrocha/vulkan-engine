@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Import downloaded texture packs into the engine layout.
 
-Each `textures/*.zip` contains one Poly Haven-style material pack whose maps use
+Each `assets/textures/*.zip` contains one Poly Haven-style material pack whose maps use
 vendor names (`baseColor`, `normal`, `roughness`, `height`, `ambientOcclusion`,
 or `COLOR`, `NRM`, `ROUGH`, `DISP`, `OCC`, ...). This script renames them to the
 engine's fixed five-map layout:
 
-    textures/<Pack>/COLOR.jpg    albedo
-    textures/<Pack>/NORMAL.jpg   tangent-space normal
-    textures/<Pack>/HEIGHT.jpg   height / displacement
-    textures/<Pack>/ROUGH.jpg    roughness
-    textures/<Pack>/OCC.jpg      ambient occlusion
+    assets/textures/<Pack>/COLOR.jpg    albedo
+    assets/textures/<Pack>/NORMAL.jpg   tangent-space normal
+    assets/textures/<Pack>/HEIGHT.jpg   height / displacement
+    assets/textures/<Pack>/ROUGH.jpg    roughness
+    assets/textures/<Pack>/OCC.jpg      ambient occlusion
 
 Pack folders are named in the engine's `Title_Snake_Case` style. All maps are
 converted to JPEG (quality 92, normal maps 95) so the repository stays small and
@@ -20,7 +20,7 @@ gets `ROUGH.jpg` from the inverted grayscale specular.
 
 Usage
 -----
-    ./scripts/import_textures.py                 # import every textures/*.zip
+    ./scripts/import_textures.py                 # import every assets/textures/*.zip
     ./scripts/import_textures.py --keep-zips     # keep the source archives
     ./scripts/import_textures.py --dry-run       # print the plan only
 
@@ -177,7 +177,7 @@ def import_archive(zip_path: str, textures_dir: str, overwrite: bool,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    parser.add_argument("--textures", default=os.path.join(root, "textures"))
+    parser.add_argument("--textures", default=os.path.join(root, "assets", "textures"))
     parser.add_argument("--keep-zips", action="store_true")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -188,7 +188,7 @@ def main() -> int:
         for name in os.listdir(args.textures)
         if name.lower().endswith(".zip"))
     if not archives:
-        print("[textures] no textures/*.zip to import")
+        print("[textures] no assets/textures/*.zip to import")
         return 0
 
     imported: list[str] = []

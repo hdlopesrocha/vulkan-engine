@@ -11,7 +11,8 @@ class VulkanApp;
 #include <vector>
 
 // Vulkan-only helper that manages the Perlin generation compute pipeline and
-// its descriptor set. UI is handled by `widgets::TextureMixerWidget`.
+// its descriptor set. The baked-texture editor UI was removed; live material
+// blending is authored through MaterialMixLibrary / TextureMaterialMixer.
 
 
 class TextureMixer {

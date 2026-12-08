@@ -254,7 +254,7 @@ def main() -> int:
                 json.dump(payload, handle)
             print(f"[osm] raw response: {path}")
         output = convert_water(payload, site)
-        out = args.out or os.path.join(root, "osm", "water", f"{key}_water.geojson")
+        out = args.out or os.path.join(root, "assets", "osm", "water", f"{key}_water.geojson")
         write_collection(out, output)
         report(out, output)
     return 0

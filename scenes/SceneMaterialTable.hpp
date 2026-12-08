@@ -37,22 +37,22 @@ constexpr uint32_t kSceneExtraMaterialCount = kSceneVideoMaterialCount + 1;
 
 // Stable source-pack layers used by scene content. New packs are appended to
 // sceneTextureTriples(), never inserted, so these indices stay valid.
-inline constexpr int kSceneLayerBark005 = 28;      // textures/Bark_005
-inline constexpr int kSceneLayerBark006 = 29;      // textures/Bark_006
-inline constexpr int kSceneLayerBark006Grey = 30;  // textures/Bark_006_Grey
-inline constexpr int kSceneLayerBarkPine003 = 31;  // textures/Bark_Pine_003
+inline constexpr int kSceneLayerBark005 = 28;      // assets/textures/Bark_005
+inline constexpr int kSceneLayerBark006 = 29;      // assets/textures/Bark_006
+inline constexpr int kSceneLayerBark006Grey = 30;  // assets/textures/Bark_006_Grey
+inline constexpr int kSceneLayerBarkPine003 = 31;  // assets/textures/Bark_Pine_003
 
 // Ground-cover packs painted by the OSM terrain brushes (stable because new
 // packs append).
-inline constexpr int kSceneLayerForestFloor004 = 67;    // textures/Forest_Floor_004
-inline constexpr int kSceneLayerGroundForest003 = 69;   // textures/Ground_Forest_003
+inline constexpr int kSceneLayerForestFloor004 = 67;    // assets/textures/Forest_Floor_004
+inline constexpr int kSceneLayerGroundForest003 = 69;   // assets/textures/Ground_Forest_003
 
 // Source packs used by the Lisbon landmarks (stable because new packs append).
-inline constexpr int kSceneLayerMetalPattern008 = 5;     // textures/Metal_Pattern_008
-inline constexpr int kSceneLayerConcreteBlocks013 = 12;  // textures/Concrete_Blocks_013
-inline constexpr int kSceneLayerAsphalt001 = 13;         // textures/Asphalt_001
-inline constexpr int kSceneLayerStoneFloor002 = 14;      // textures/Stone_Floor_002
-inline constexpr int kSceneLayerCrystalMetal001 = 18;    // textures/Crystal_Metal_001
+inline constexpr int kSceneLayerMetalPattern008 = 5;     // assets/textures/Metal_Pattern_008
+inline constexpr int kSceneLayerConcreteBlocks013 = 12;  // assets/textures/Concrete_Blocks_013
+inline constexpr int kSceneLayerAsphalt001 = 13;         // assets/textures/Asphalt_001
+inline constexpr int kSceneLayerStoneFloor002 = 14;      // assets/textures/Stone_Floor_002
+inline constexpr int kSceneLayerCrystalMetal001 = 18;    // assets/textures/Crystal_Metal_001
 
 // The 113 hard-coded texture triples, in layer order (index = vector position).
 std::vector<SceneTextureTriple> sceneTextureTriples();

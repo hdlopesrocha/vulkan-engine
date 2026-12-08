@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Generate the lunar normal and packed surface maps from NASA LOLA elevation.
 
-Input:  textures/sky/moon/ldem_3_8bit.jpg  (NASA CGI Moon Kit displacement)
-Output: textures/sky/moon/moon_normal.png
-        textures/sky/moon/moon_surface.png
+Input:  assets/textures/sky/moon/ldem_3_8bit.jpg  (NASA CGI Moon Kit displacement)
+Output: assets/textures/sky/moon/moon_normal.png
+        assets/textures/sky/moon/moon_surface.png
 
 The normal map is tangent-space for the shader's east/north tangent basis:
 x = -dh/du, y = +dh/dv, z = 1. The packed surface map stores
@@ -21,9 +21,9 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "textures/sky/moon/ldem_3_8bit.jpg"
-OUT_NORMAL = ROOT / "textures/sky/moon/moon_normal.png"
-OUT_SURFACE = ROOT / "textures/sky/moon/moon_surface.png"
+SRC = ROOT / "assets/textures/sky/moon/ldem_3_8bit.jpg"
+OUT_NORMAL = ROOT / "assets/textures/sky/moon/moon_normal.png"
+OUT_SURFACE = ROOT / "assets/textures/sky/moon/moon_surface.png"
 W, H = 2048, 1024
 # Stylistic gain: the 8-bit LDEM preview has no physical vertical scale, so
 # this controls how pronounced the crater relief appears. The equirectangular

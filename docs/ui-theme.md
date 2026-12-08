@@ -34,4 +34,4 @@ the existing first-frame path. `applyImGuiTheme()` switches `io.FontDefault`:
 
 The switch takes effect on the next ImGui frame. Panel content, icon
 codepoints and the 3D viewport are untouched. Font files, sources and the
-SIL OFL licence live in [`fonts/`](../fonts/README.md).
+SIL OFL licence live in [`assets/fonts/`](../assets/fonts/README.md).

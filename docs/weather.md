@@ -122,7 +122,7 @@ F(p) = F_terrain(p) - snowHeight(p, baseNormal)
 ```
 
 so depth, silhouette, shadows and SDF occlusion all sit on the snow surface.
-The visible surface samples the authored `textures/Snow_001` material
+The visible surface samples the authored `assets/textures/Snow_001` material
 (`SNOW_MATERIAL_INDEX = 9`, scene texture-array layer 9) with a **fixed
 world-space triplanar scale**: COLOR supplies albedo detail, NORMAL breaks up
 the shading normal, ROUGH/OCC drive the snow roughness and ambient lift, and

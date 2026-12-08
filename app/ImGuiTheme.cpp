@@ -29,7 +29,7 @@ bool fileExists(const char* path) {
 }
 
 void mergeIconFont() {
-    static const char* kIconFontPath = "fonts/fa-solid-900.ttf";
+    static const char* kIconFontPath = "assets/fonts/fa-solid-900.ttf";
     if (!fileExists(kIconFontPath)) {
         std::printf("[ImGuiTheme] Icon font not found at %s; using placeholder glyphs\n",
                     kIconFontPath);
@@ -168,14 +168,14 @@ void loadImGuiThemeFonts() {
     // Rajdhani is a narrow technical sans; 16 px matches the stock font's
     // visual height while staying compact enough for the weather/settings
     // columns. SemiBold is reserved for boot/section headings.
-    g_bodyFont = addRajdhani("fonts/Rajdhani-Medium.ttf", 16.0f);
+    g_bodyFont = addRajdhani("assets/fonts/Rajdhani-Medium.ttf", 16.0f);
     if (g_bodyFont != nullptr) {
         mergeIconFont();
     } else {
         g_bodyFont = g_classicFont;
     }
 
-    g_headingFont = addRajdhani("fonts/Rajdhani-SemiBold.ttf", 19.0f);
+    g_headingFont = addRajdhani("assets/fonts/Rajdhani-SemiBold.ttf", 19.0f);
     if (g_headingFont == nullptr) {
         g_headingFont = g_bodyFont;
     } else {

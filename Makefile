@@ -204,7 +204,7 @@ IMGUI_CORE_OBJS := $(patsubst third_party/imgui/%.cpp,$(OBJ_DIR)/imgui/%.o,$(IMG
 IMGUI_BACKEND_OBJS := $(patsubst third_party/imgui/backends/%.cpp,$(OBJ_DIR)/imgui/backends/%.o,$(IMGUI_BACKEND_SRCS))
 IMGUI_OBJS := $(IMGUI_CORE_OBJS) $(IMGUI_BACKEND_OBJS)
 # shader sources and generated SPIR-V
-SRCS := $(wildcard MyApp.cpp app/*.cpp materials/*.cpp vegetation/*.cpp painters/brush/*.cpp painters/textureCoordinates/*.cpp models/*/*.cpp models/tree/foliage/*.cpp scenes/*.cpp world/*.cpp utils/*.cpp vulkan/*.cpp vulkan/core/*.cpp vulkan/resources/*.cpp vulkan/pipeline/*.cpp vulkan/renderer/*.cpp vulkan/renderer/*/*.cpp vulkan/streaming/*.cpp widgets/*.cpp widgets/components/*.cpp widgets/weather/*.cpp widgets/weather/components/*.cpp weather/*.cpp events/*.cpp math/*.cpp math/geometry/*.cpp sdf/*.cpp sdf/core/*.cpp sdf/composition/*.cpp sdf/gpu/*.cpp sdf/primitives/*.cpp sdf/operations/*.cpp sdf/effects/*.cpp sdf/types/*.cpp space/*.cpp services/*.cpp server/*.cpp) third_party/miniaudio/miniaudio_impl.cpp
+SRCS := $(wildcard MyApp.cpp app/*.cpp materials/*.cpp vegetation/*.cpp painters/brush/*.cpp painters/textureCoordinates/*.cpp models/*/*.cpp models/tree/foliage/*.cpp scenes/*.cpp world/*.cpp utils/*.cpp vulkan/*.cpp vulkan/core/*.cpp vulkan/resources/*.cpp vulkan/pipeline/*.cpp vulkan/renderer/*.cpp vulkan/renderer/*/*.cpp vulkan/streaming/*.cpp widgets/*.cpp widgets/components/*.cpp widgets/weather/*.cpp widgets/weather/components/*.cpp widgets/mixer/*.cpp widgets/mixer/components/*.cpp weather/*.cpp events/*.cpp math/*.cpp math/geometry/*.cpp sdf/*.cpp sdf/core/*.cpp sdf/composition/*.cpp sdf/gpu/*.cpp sdf/primitives/*.cpp sdf/operations/*.cpp sdf/effects/*.cpp sdf/types/*.cpp space/*.cpp services/*.cpp server/*.cpp) third_party/miniaudio/miniaudio_impl.cpp
 
 # Build-mode stamp. The binary path is shared (bin/app) by both modes, so
 # switching modes has to force a relink: make cannot see that bin/app was
@@ -375,11 +375,13 @@ server: $(SERVER_OBJS) web
 	@mkdir -p $(OUT_DIR)
 	@$(CC) $(CFLAGS) $(SERVER_INCLUDES) server.cpp $(SERVER_OBJS) -o $(OUT_DIR)/server $(SERVER_LIBS) $(LDFLAGS)
 	@if [ -d server/web/dist ]; then mkdir -p $(OUT_DIR)/web && cp -a server/web/dist/. $(OUT_DIR)/web/ || true; fi
-	@if [ -d textures ]; then cp -a textures $(OUT_DIR)/ || true; fi
-	@if [ -d osm ]; then cp -a osm $(OUT_DIR)/ || true; fi
 	@if [ -d scripts ]; then mkdir -p $(OUT_DIR)/scripts && cp -a scripts/. $(OUT_DIR)/scripts/ || true; fi
-	@if [ -d svg ]; then cp -a svg $(OUT_DIR)/ || true; fi
-	@if [ -d assets ]; then cp -a assets $(OUT_DIR)/ || true; fi
+	@mkdir -p $(OUT_DIR)/assets
+	@for d in models fonts osm svg textures; do \
+		if [ -d assets/$$d ]; then cp -a assets/$$d $(OUT_DIR)/assets/ || true; fi; \
+	done
+	@if [ -f assets/README.md ]; then cp -a assets/README.md $(OUT_DIR)/assets/ || true; fi
+	@if [ -f assets/videos/README.md ]; then mkdir -p $(OUT_DIR)/assets/videos && cp -a assets/videos/README.md $(OUT_DIR)/assets/videos/ || true; fi
 
 $(OUT): $(BUILD_MODE_STAMP) $(OBJS)
 	@echo "Linking: $(OUT)"
@@ -387,12 +389,13 @@ $(OUT): $(BUILD_MODE_STAMP) $(OBJS)
 
 	@echo "Copying runtime resources to $(OUT_DIR)/"
 	@mkdir -p $(OUT_DIR)/shaders
-	@if [ -d textures ]; then cp -a textures $(OUT_DIR)/ || true; fi
-	@if [ -d osm ]; then cp -a osm $(OUT_DIR)/ || true; fi
-	@if [ -d fonts ]; then cp -a fonts $(OUT_DIR)/ || true; fi
-	@if [ -d assets ]; then cp -a assets $(OUT_DIR)/ || true; fi
+	@mkdir -p $(OUT_DIR)/assets
+	@for d in models fonts osm svg textures; do \
+		if [ -d assets/$$d ]; then cp -a assets/$$d $(OUT_DIR)/assets/ || true; fi; \
+	done
+	@if [ -f assets/README.md ]; then cp -a assets/README.md $(OUT_DIR)/assets/ || true; fi
+	@if [ -f assets/videos/README.md ]; then mkdir -p $(OUT_DIR)/assets/videos && cp -a assets/videos/README.md $(OUT_DIR)/assets/videos/ || true; fi
 	@if [ -d scripts ]; then mkdir -p $(OUT_DIR)/scripts && cp -a scripts/. $(OUT_DIR)/scripts/ || true; fi
-	@if [ -d svg ]; then cp -a svg $(OUT_DIR)/ || true; fi
 	@if [ -f imgui.ini ]; then cp imgui.ini $(OUT_DIR)/ || true; fi
 	@date "+%Y-%m-%d %H:%M:%S" > $(OUT_DIR)/build_timestamp.txt
 
@@ -511,13 +514,13 @@ valgrind: debug
 # scripts/convert_videos.sh owns every video operation:
 #   - conversion: square 1024^2 center crop, H.264 with a short keyframe
 #     interval, yuv420p, no audio, +faststart, tagged "engine-video-texture";
-#   - staging: copy the converted clips into $(OUT_DIR)/videos/<base|extra>/.
-# Raw masters live in videos/raw/<base|extra>/ (local, ignored); the runtime
-# folders videos/<base|extra>/ only ever hold converted clips (base/ is
+#   - staging: copy the converted clips into $(OUT_DIR)/assets/videos/<base|extra>/.
+# Raw masters live in assets/videos/raw/<base|extra>/ (local, ignored); the runtime
+# folders assets/videos/<base|extra>/ only ever hold converted clips (base/ is
 # committed, extra/ is the optional ignored library). Every build runs
 # `videos-stage`, which copies converted clips only and never invokes ffmpeg,
 # so the app always sees texture-ready assets. `make videos` converts
-# videos/base (plus any raw master in videos/raw/base), `make videos-extra`
+# assets/videos/base (plus any raw master in assets/videos/raw/base), `make videos-extra`
 # also converts the optional local library.
 VIDEO_SIZE ?= 1024
 VIDEO_CRF ?= 26

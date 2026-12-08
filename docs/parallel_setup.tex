@@ -532,7 +532,7 @@ undefined behavior. Give each group its own cache and merge them
 \begin{enumerate}[leftmargin=1.5em,itemsep=3pt]
 \item \textbf{Instance $\rightarrow$ device $\rightarrow$ swapchain
 $\rightarrow$ ImGui.} Hard dependency; nothing to overlap.
-\item \textbf{Descriptor layout $\rightarrow$ textures/materials
+\item \textbf{Descriptor layout $\rightarrow$ assets/textures/materials
 $\rightarrow$ renderer descriptors.} The static set-0 writes need the final
 texture array views and the material buffer, so
 \texttt{SceneRenderer::init()} cannot finish before \texttt{setupTextures()}.

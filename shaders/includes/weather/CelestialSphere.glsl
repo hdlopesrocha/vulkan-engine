@@ -8,7 +8,7 @@
 //
 // Star photo
 //   The Milky Way / real stars come from an equirectangular photograph of the
-//   whole celestial sphere (textures/sky/milkyway.jpg, ESO/S. Brunier). The
+//   whole celestial sphere (assets/textures/sky/milkyway.jpg, ESO/S. Brunier). The
 //   image is a *galactic* panorama, so the direction is first rotated into the
 //   photo's frame: `starMapTilt` inclines the galactic plane to the real
 //   ~62.6° angle it has over a mid-latitude observer, and `starMapYaw` spins

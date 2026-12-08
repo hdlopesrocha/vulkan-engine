@@ -50,7 +50,7 @@
 // water volume, and five per-scene landmark layers.
 //
 // Terrain is a 40 x 50 km UTM 29N crop built from the EU-DEM zip tiles under
-// osm/heightmaps/lisbon/ and read through libgdal; the zips are the only source
+// assets/osm/heightmaps/lisbon/ and read through libgdal; the zips are the only source
 // (no prebuilt wide GeoTIFF). The same raster supplies the ground height under
 // Cristo Rei; the bridge is placed from the real tower coordinates and its
 // documented 355.2-degree bearing.
@@ -173,8 +173,8 @@ public:
             lisbon::kMaxElevation);
         if (!satellite->isLoaded()) {
             std::cerr << "LisbonLoader: " << satellite->error()
-                      << " (stage the EU-DEM zips under osm/heightmaps/lisbon; run from bin/ or "
-                         "keep osm/heightmaps/lisbon/ next to it)" << std::endl;
+                      << " (stage the EU-DEM zips under assets/osm/heightmaps/lisbon; run from bin/ or "
+                         "keep assets/osm/heightmaps/lisbon/ next to it)" << std::endl;
             return;
         }
 
@@ -193,7 +193,7 @@ public:
         {
             std::string forestError;
             const std::string forestPath =
-                OsmForestAreas::resolveDataPath("osm/forest/lisbon_forest.geojson");
+                OsmForestAreas::resolveDataPath("assets/osm/forest/lisbon_forest.geojson");
             if (forestAreas->load(forestPath, forestError)) {
                 const OsmForestAreas::Stats &stats = forestAreas->stats();
                 std::cout << "\tLisbon.loadScene: woodland from " << forestPath
@@ -218,7 +218,7 @@ public:
         {
             std::string waterError;
             const std::string waterPath =
-                OsmWaterAreas::resolveDataPath("osm/water/lisbon_water.geojson");
+                OsmWaterAreas::resolveDataPath("assets/osm/water/lisbon_water.geojson");
             if (waterAreas->load(waterPath, waterError)) {
                 const OsmWaterAreas::Stats &stats = waterAreas->stats();
                 std::cout << "\tLisbon.loadScene: inland water from " << waterPath
@@ -403,8 +403,8 @@ private:
     // The zips are the only source; an empty result makes the load fail loudly.
     static std::vector<std::string> heightmapSources() {
         constexpr const char *kDirectories[] = {
-            "osm/heightmaps/lisbon", "bin/osm/heightmaps/lisbon",
-            "../osm/heightmaps/lisbon"};
+            "assets/osm/heightmaps/lisbon", "bin/assets/osm/heightmaps/lisbon",
+            "../assets/osm/heightmaps/lisbon"};
         namespace fs = std::filesystem;
         for (const char *directory : kDirectories) {
             std::error_code error;

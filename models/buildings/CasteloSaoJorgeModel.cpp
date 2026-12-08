@@ -25,7 +25,7 @@ namespace {
 using Handler = Octree::OctreeNodeDataHandler;
 
 constexpr float kSqrt2 = 1.41421356237f;
-constexpr int kWoodMaterial = 32;  // textures/Wood_015, stable source layer
+constexpr int kWoodMaterial = 32;  // assets/textures/Wood_015, stable source layer
 
 // ---------------------------------------------------------------------------
 // Plan

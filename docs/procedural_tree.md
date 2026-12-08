@@ -388,7 +388,7 @@ are unchanged by the tier. `GlobalTrees::publish` attaches the nine assets
 directly to the shared layers, so every layer owns both its real SDF geometry
 and its far-distance representation. The bake draws the branch
 skeleton and sampled leaf-card sprites from
-`textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`; it does not bake
+`assets/textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`; it does not bake
 SDF leaf volumes. Both the bake and the real leaf-card pass read the same leaf
 art and per-card tint, and the runtime re-lights the captured normals with the
 live sun so the hand-off does not depend on the time of day.

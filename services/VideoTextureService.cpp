@@ -1433,13 +1433,13 @@ std::vector<std::string> VideoTextureService::listVideoFiles(const std::string& 
 std::vector<VideoTextureService::AvailableVideo> VideoTextureService::listAvailableVideos() {
     std::vector<AvailableVideo> result;
 
-    // The working directory is bin/: videos/<category> there holds the clips
+    // The working directory is bin/: assets/videos/<category> there holds the clips
     // staged by the build (converted by scripts/convert_videos.sh), while
-    // ../videos/<category> holds the converted clips committed in the
+    // ../assets/videos/<category> holds the converted clips committed in the
     // repository. Scanning the staged folder first (and deduplicating by name)
     // prefers the copy next to the executable; both folders carry the
     // base/extra category directly from their name. Raw masters in
-    // videos/raw/ are intentionally never scanned.
+    // assets/videos/raw/ are intentionally never scanned.
     std::unordered_set<std::string> seen;
     auto scan = [&](const char* dir, const char* category) {
         for (const std::string& file : listVideoFiles(dir)) {
@@ -1451,10 +1451,16 @@ std::vector<VideoTextureService::AvailableVideo> VideoTextureService::listAvaila
             result.push_back(std::move(clip));
         }
     };
-    scan("videos/base", "base");
-    scan("../videos/base", "base");
-    scan("videos/extra", "extra");
-    scan("../videos/extra", "extra");
+    // Post-assets/ layout: staged copies live under bin/assets/videos/<category>,
+    // repository copies under ../assets/videos/<category> when CWD is bin/.
+    constexpr const char* kStagedBase = "assets/videos/base";
+    constexpr const char* kSourceBase = "../assets/videos/base";
+    constexpr const char* kStagedExtra = "assets/videos/extra";
+    constexpr const char* kSourceExtra = "../assets/videos/extra";
+    scan(kStagedBase, "base");
+    scan(kSourceBase, "base");
+    scan(kStagedExtra, "extra");
+    scan(kSourceExtra, "extra");
 
     // base first, then name
     std::sort(result.begin(), result.end(), [](const AvailableVideo& a, const AvailableVideo& b) {

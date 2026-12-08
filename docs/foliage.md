@@ -21,8 +21,8 @@ transform, so they line up without a separate placement pass.
 ## Atlas
 
 `scripts/build_leaf_atlas.sh` reads the CC0 AmbientCG source sheets in
-`textures/foliage/source/Leaf001..Leaf003` and writes
-`textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`:
+`assets/textures/foliage/source/Leaf001..Leaf003` and writes
+`assets/textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`:
 
 - 2048x1024 RGBA, 4x2 cells of 512 px; cells 0-5 are populated.
 - One card is a deterministic ten-leaf spray around a short stem, not a single

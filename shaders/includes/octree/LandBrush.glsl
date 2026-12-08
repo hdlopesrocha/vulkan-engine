@@ -27,9 +27,9 @@ const int LAND_SOURCE_COUNT   = 113;
 const int LAND_MIXER_FIRST    = LAND_SOURCE_COUNT;
 
 const int LAND_UNDERGROUND    = -1;
-const int LAND_ROCK           = 7;   // textures/Rough_rock_021
-const int LAND_SAND           = 8;   // textures/Sand_007
-const int LAND_SOFT_SAND      = 10;  // textures/Sand_002
+const int LAND_ROCK           = 7;   // assets/textures/Rough_rock_021
+const int LAND_SAND           = 8;   // assets/textures/Sand_007
+const int LAND_SOFT_SAND      = 10;  // assets/textures/Sand_002
 
 // Generated land-transition layers (sceneMixerDescs order). Mixers 1
 // (grass/snow) and 3 (rock/snow) stay in the table because the layer slots are
@@ -62,21 +62,21 @@ float landBiomeShape(vec2 p, vec2 warpP) {
 // Ground_Forest_003, Ground_Forest_002, Forest_Floor_004, Dead_leaves_001,
 // Ground_Dirt_007, Dirt_006, Ground_Dirt_008, Pebbles_005, Pebbles_006,
 // Canyon_Rock_001.
-const int LAND_GROUND_GRASS        = 3;   // textures/Grass_001
-const int LAND_GROUND_GRASS_003    = 63;  // textures/Grass_003
-const int LAND_GROUND_GRASS_004    = 64;  // textures/Grass_004
-const int LAND_GROUND_GRASS_005    = 65;  // textures/Grass_005
-const int LAND_GROUND_GROUND_GRASS = 22;  // textures/Ground_Grass_001
-const int LAND_GROUND_FOREST_003   = 69;  // textures/Ground_Forest_003
-const int LAND_GROUND_FOREST_002   = 68;  // textures/Ground_Forest_002
-const int LAND_GROUND_FOREST_FLOOR = 67;  // textures/Forest_Floor_004
-const int LAND_GROUND_LEAVES       = 2;   // textures/Dead_leaves_001
-const int LAND_GROUND_DIRT         = 1;   // textures/Ground_Dirt_007
-const int LAND_GROUND_DIRT_006     = 66;  // textures/Dirt_006
-const int LAND_GROUND_BARE_DIRT    = 21;  // textures/Ground_Dirt_008
-const int LAND_GROUND_PEBBLES_005  = 49;  // textures/Pebbles_005
-const int LAND_GROUND_PEBBLES_006  = 50;  // textures/Pebbles_006
-const int LAND_GROUND_CANYON       = 15;  // textures/Canyon_Rock_001
+const int LAND_GROUND_GRASS        = 3;   // assets/textures/Grass_001
+const int LAND_GROUND_GRASS_003    = 63;  // assets/textures/Grass_003
+const int LAND_GROUND_GRASS_004    = 64;  // assets/textures/Grass_004
+const int LAND_GROUND_GRASS_005    = 65;  // assets/textures/Grass_005
+const int LAND_GROUND_GROUND_GRASS = 22;  // assets/textures/Ground_Grass_001
+const int LAND_GROUND_FOREST_003   = 69;  // assets/textures/Ground_Forest_003
+const int LAND_GROUND_FOREST_002   = 68;  // assets/textures/Ground_Forest_002
+const int LAND_GROUND_FOREST_FLOOR = 67;  // assets/textures/Forest_Floor_004
+const int LAND_GROUND_LEAVES       = 2;   // assets/textures/Dead_leaves_001
+const int LAND_GROUND_DIRT         = 1;   // assets/textures/Ground_Dirt_007
+const int LAND_GROUND_DIRT_006     = 66;  // assets/textures/Dirt_006
+const int LAND_GROUND_BARE_DIRT    = 21;  // assets/textures/Ground_Dirt_008
+const int LAND_GROUND_PEBBLES_005  = 49;  // assets/textures/Pebbles_005
+const int LAND_GROUND_PEBBLES_006  = 50;  // assets/textures/Pebbles_006
+const int LAND_GROUND_CANYON       = 15;  // assets/textures/Canyon_Rock_001
 const int LAND_GROUND_COUNT        = 15;
 
 int landGroundBase(int band) {
@@ -113,14 +113,14 @@ int landGroundSeam(int band) {
 // line (<= LAND_WET_MAX_LEVEL). The palette runs wet -> dry so a shoreline
 // transitions from mud into pebbles and beach sand before the dry highland
 // palette takes over above the sand band.
-const int LAND_SHORE_MUD        = 70;  // textures/Mud_001
-const int LAND_SHORE_WET_002    = 71;  // textures/Ground_Wet_002
-const int LAND_SHORE_WET_003    = 73;  // textures/Ground_Wet_003
-const int LAND_SHORE_MUD_ROCKS  = 48;  // textures/Mud_Rocks_001
-const int LAND_SHORE_WET_PEBBLES = 72; // textures/Ground_Wet_Pebbles_001
-const int LAND_SHORE_PEBBLES    = 49;  // textures/Pebbles_005
-const int LAND_SHORE_SAND       = 8;   // textures/Sand_007
-const int LAND_SHORE_SOFT_SAND  = 10;  // textures/Sand_002
+const int LAND_SHORE_MUD        = 70;  // assets/textures/Mud_001
+const int LAND_SHORE_WET_002    = 71;  // assets/textures/Ground_Wet_002
+const int LAND_SHORE_WET_003    = 73;  // assets/textures/Ground_Wet_003
+const int LAND_SHORE_MUD_ROCKS  = 48;  // assets/textures/Mud_Rocks_001
+const int LAND_SHORE_WET_PEBBLES = 72; // assets/textures/Ground_Wet_Pebbles_001
+const int LAND_SHORE_PEBBLES    = 49;  // assets/textures/Pebbles_005
+const int LAND_SHORE_SAND       = 8;   // assets/textures/Sand_007
+const int LAND_SHORE_SOFT_SAND  = 10;  // assets/textures/Sand_002
 const int LAND_SHORE_COUNT      = 8;
 
 const float LAND_WET_MAX_LEVEL = 6.0; // metres above the water line
@@ -189,12 +189,12 @@ int landBiomeMaterial(vec2 xz) {
 // material table. Palette order (soft -> hard): Rough_rock_021,
 // Rough_rock_006, Rough_rock_018, Rough_rock_001, Rock_Moss_001,
 // Ground_Wet_Rocks_001, Canyon_Rock_001.
-const int LAND_ROCK_BIOME_006 = 17;  // textures/Rough_rock_006
-const int LAND_ROCK_BIOME_018 = 24;  // textures/Rough_rock_018
-const int LAND_ROCK_BIOME_001 = 25;  // textures/Rough_rock_001
-const int LAND_ROCK_MOSS      = 74;  // textures/Rock_Moss_001
-const int LAND_ROCK_WET       = 47;  // textures/Ground_Wet_Rocks_001
-const int LAND_ROCK_CANYON    = 15;  // textures/Canyon_Rock_001
+const int LAND_ROCK_BIOME_006 = 17;  // assets/textures/Rough_rock_006
+const int LAND_ROCK_BIOME_018 = 24;  // assets/textures/Rough_rock_018
+const int LAND_ROCK_BIOME_001 = 25;  // assets/textures/Rough_rock_001
+const int LAND_ROCK_MOSS      = 74;  // assets/textures/Rock_Moss_001
+const int LAND_ROCK_WET       = 47;  // assets/textures/Ground_Wet_Rocks_001
+const int LAND_ROCK_CANYON    = 15;  // assets/textures/Canyon_Rock_001
 const int LAND_ROCK_COUNT     = 7;
 
 int landRockBase(int band) {

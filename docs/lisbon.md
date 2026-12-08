@@ -24,7 +24,7 @@ python3 scripts/agent_client.py cmd '{"cmd":"scene.generate","type":"lisbon"}'
 ## Data pipeline
 
 ```text
-osm/heightmaps/lisbon/N*.zip (16 EU-DEM v1.1 tiles, 50 km x 50 km, 25 m, ETRS89-LAEA)
+assets/osm/heightmaps/lisbon/N*.zip (16 EU-DEM v1.1 tiles, 50 km x 50 km, 25 m, ETRS89-LAEA)
         │  runtime libgdal: GDALOpen each tile through /vsizip/,
         │  GDALBuildVRT mosaic, GDALWarp to UTM 29N at 125 m
         ▼
@@ -42,12 +42,12 @@ octree water layer (Tagus + Atlantic, y = 0 surface)
 OpenStreetMap Overpass (landuse=forest / natural=wood)
         │  scripts/fetch_osm_forest.py --site lisbon
         ▼
-osm/forest/lisbon_forest.geojson (ODbL, staged to bin/osm/forest/)
+assets/osm/forest/lisbon_forest.geojson (ODbL, staged to bin/assets/osm/forest/)
 
 OpenStreetMap Overpass (lakes/reservoirs/riverbanks + river/stream/canal)
         │  scripts/fetch_osm_water.py --site lisbon
         ▼
-osm/water/lisbon_water.geojson (ODbL, staged to bin/osm/water/)
+assets/osm/water/lisbon_water.geojson (ODbL, staged to bin/assets/osm/water/)
         │  OsmWaterAreas: DEM filter > 1 m, UTM 29N, 100 m union mask
         ▼
 InlandWaterStamp: lake prisms + river ribbons in the transparent layer
@@ -55,7 +55,7 @@ InlandWaterStamp: lake prisms + river ribbons in the transparent layer
 ```
 
 The raster extent, vertical range, landmark coordinates and regeneration
-command are documented in [`osm/heightmaps/README.md`](../osm/heightmaps/README.md);
+command are documented in [`assets/osm/heightmaps/README.md`](../assets/osm/heightmaps/README.md);
 the shared constants live in `scenes/LisbonGeoreference.hpp`. The app links
 libgdal when `pkg-config --exists gdal`, opens the 16 staged zips one by one,
 builds a VRT mosaic and warps it to the scene grid at startup. The zips are the
@@ -87,7 +87,7 @@ the `y = 0` surface. The opaque terrain is above the slab wherever there is
 land, so it occludes the water naturally, while the slab top is the visible
 Tagus/Atlantic surface. Layer 2 stays the video layer.
 
-Inland water comes from `osm/water/lisbon_water.geojson`: `OsmWaterAreas`
+Inland water comes from `assets/osm/water/lisbon_water.geojson`: `OsmWaterAreas`
 projects the lake/reservoir/riverbank polygons and the river/stream/canal
 centrelines, drops features at or below 1 m DEM height (the Tagus estuary and
 the Atlantic stay on the sea slab) and union-fills them into a 100 m
@@ -162,7 +162,7 @@ renders exactly as with LandBrush.
 content build because `SceneType::sceneForest` is true for Lisbon. The loader
 then calls `sceneforest::build` with the same `SatelliteDistance` that stamped
 the terrain, and with `BuildSettings::forestMask` pointing at the 100 m
-`ForestMask` built from `osm/forest/lisbon_forest.geojson` (4,023 mapped
+`ForestMask` built from `assets/osm/forest/lisbon_forest.geojson` (4,023 mapped
 `landuse=forest` / `natural=wood` areas, ~252 km²). Placement is restricted to
 mapped woodland, the grass-material gate becomes a land/slope gate, and the
 local cover weights both the grove selection and its tree quota, so the dense
@@ -216,13 +216,13 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 | `sdf/primitives/SatelliteDistance.*` | Raster-backed heightfield SDF (`SignedDistanceFunction` + `HeightFieldSurface`). |
 | `sdf/primitives/CrenellatedWallDistanceFunction.*` | Crenellated curtain-wall primitive used by the castle. |
 | `math/RasterHeightFunction.*` | GDAL `/vsizip/` tile mosaic + warp, GeoTIFF/PNG decode, world mapping, bilinear sampling and pixel footprint. |
-| `osm/heightmaps/lisbon/N*.zip` | Runtime EU-DEM source tiles (25 m, LAEA), opened one by one through GDAL `/vsizip/`. |
+| `assets/osm/heightmaps/lisbon/N*.zip` | Runtime EU-DEM source tiles (25 m, LAEA), opened one by one through GDAL `/vsizip/`. |
 | `models/infrastructure/OsmForestAreas.hpp/.cpp` | Woodland polygon reader and `ForestMask` rasterizer. |
 | `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer. |
 | `scenes/InlandWaterStamp.hpp/.cpp` | Thin water SDF stamper for the transparent layer (`SimpleBrush(1)`) plus matching opaque-terrain carve; 4 m radius boost, overridable with `VULKAN_OSM_WATER_RADIUS`. |
-| `osm/forest/lisbon_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |
-| `osm/water/lisbon_water.geojson` | OSM lake/reservoir/riverbank and river/stream/canal extract loaded at runtime (ODbL). |
-| `osm/heightmaps/README.md` | Provenance, licence, encoding and regeneration. |
+| `assets/osm/forest/lisbon_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |
+| `assets/osm/water/lisbon_water.geojson` | OSM lake/reservoir/riverbank and river/stream/canal extract loaded at runtime (ODbL). |
+| `assets/osm/heightmaps/README.md` | Provenance, licence, encoding and regeneration. |
 | `scripts/fetch_osm_forest.py` | Reproducible Overpass download, crop and multipolygon assembly for the woodland extracts. |
 | `scripts/fetch_osm_water.py` | Reproducible Overpass download, crop and conversion for the inland-water extracts. |
 

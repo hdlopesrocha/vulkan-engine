@@ -28,9 +28,9 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
-ATLAS_COLOR = os.path.join(ROOT, "textures", "foliage", "atlas",
+ATLAS_COLOR = os.path.join(ROOT, "assets", "textures", "foliage", "atlas",
                            "leaf_atlas_color.png")
-ATLAS_PARAMS = os.path.join(ROOT, "textures", "foliage", "atlas",
+ATLAS_PARAMS = os.path.join(ROOT, "assets", "textures", "foliage", "atlas",
                             "leaf_atlas_params.png")
 CELL = 512
 ATLAS_COLS = 4

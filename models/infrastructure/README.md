@@ -20,8 +20,8 @@ inland-water terrain paint.
 
 ## Woodland mask
 
-`OsmForestAreas` reads a scene's woodland extract (`osm/forest/lisbon_forest.geojson`
-or `osm/forest/madeira_forest.geojson`), projects the standard GeoJSON
+`OsmForestAreas` reads a scene's woodland extract (`assets/osm/forest/lisbon_forest.geojson`
+or `assets/osm/forest/madeira_forest.geojson`), projects the standard GeoJSON
 `Polygon`/`MultiPolygon` rings (holes kept) from WGS84 to the scene's UTM zone
 and rasterizes them into a 100 m `ForestMask`. `LisbonLoader` and
 `MadeiraLoader` pass that mask to `sceneforest::build` through
@@ -38,7 +38,7 @@ the historical biome placement is unchanged.
 
 ## Inland water
 
-`OsmWaterAreas` reads `osm/water/<scene>_water.geojson`, projects lake rings
+`OsmWaterAreas` reads `assets/osm/water/<scene>_water.geojson`, projects lake rings
 and river centrelines to the scene UTM crop and drops features at or below 1 m
 DEM height (the sea slabs already cover the Tagus and the Atlantic). Lakes and
 buffered corridors are union-filled into a 100 m `WaterMask` for coverage
@@ -50,6 +50,6 @@ polygon/ribbon SDFs stamped into the scene's transparent layer with
 covered by terrain; its material stays woodland/LandBrush. River widths are dilated to 160-400 m so the
 mapped reaches survive the 125/200 m terrain leaves.
 
-See [osm/forest/README.md](../../osm/forest/README.md) and
-[osm/water/README.md](../../osm/water/README.md) for extract provenance, counts
+See [assets/osm/forest/README.md](../../assets/osm/forest/README.md) and
+[assets/osm/water/README.md](../../assets/osm/water/README.md) for extract provenance, counts
 and regeneration commands.

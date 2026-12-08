@@ -11,10 +11,10 @@ the playback clock asks for, converted to RGBA8 on the GPU and written into the
 clip's video-array slot together with a derived normal/bump/roughness map.
 
 ```
-  raw masters (videos/raw/…)
+  raw masters (assets/videos/raw/…)
         │  scripts/convert_videos.sh (square, short GOP, tagged)
         ▼
-  videos/base|extra/*.mp4  ── make (staging, copy only) ──>  bin/videos/base|extra/*.mp4
+  assets/videos/base|extra/*.mp4  ── make (staging, copy only) ──>  bin/assets/videos/base|extra/*.mp4
                                                                      │
   material: kind=Video, textureIndex=N ──────────────────────────────┤
                                                                      ▼
@@ -32,16 +32,16 @@ clip's video-array slot together with a derived normal/bump/roughness map.
 
 ## Assets
 
-`videos/base/` holds the 3 committed **converted** clips loaded by `MyApp` at
-setup. `videos/extra/` is the optional local **converted** library (ignored by
-git because it can be large). Raw masters live in `videos/raw/base/` and
-`videos/raw/extra/` (ignored) and are never read by the engine.
+`assets/videos/base/` holds the 3 committed **converted** clips loaded by `MyApp` at
+setup. `assets/videos/extra/` is the optional local **converted** library (ignored by
+git because it can be large). Raw masters live in `assets/videos/raw/base/` and
+`assets/videos/raw/extra/` (ignored) and are never read by the engine.
 
 `scripts/convert_videos.sh` does all conversion. `make videos` converts the
 default set and `make videos-extra` adds the local library. Every normal build
-then stages the converted clips into `bin/videos/` (a copy, no ffmpeg), so the
+then stages the converted clips into `bin/assets/videos/` (a copy, no ffmpeg), so the
 app always sees texture-ready assets and never a raw master. `make clean`
-removes `bin/`; the next build restores `bin/videos/` automatically.
+removes `bin/`; the next build restores `bin/assets/videos/` automatically.
 
 | Setting | Value | Why |
 |---|---|---|
@@ -52,10 +52,10 @@ removes `bin/`; the next build restores `bin/videos/` automatically.
 | audio | dropped (`-an`) | not sampled |
 
 At runtime `VideoTextureService::listAvailableVideos()` discovers clips from
-the folders `videos/base` and `videos/extra` relative to the working directory.
+the folders `assets/videos/base` and `assets/videos/extra` relative to the working directory.
 With the app started from `bin/` those are the staged converted clips; the same
-folders in `../videos/...` are scanned second (deduplicated by name) and hold
-the converted clips committed in the repository. `videos/raw/` is never
+folders in `../assets/videos/...` are scanned second (deduplicated by name) and hold
+the converted clips committed in the repository. `assets/videos/raw/` is never
 scanned. `VideoTextureService::listVideoFiles` and `findAssetDirectory` remain
 available for simple directory scans.
 

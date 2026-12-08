@@ -45,7 +45,7 @@ SITES = {
         "image_h": 400,
         "pixel": 125.0,
         "bbox": "38.47,-9.31,38.93,-8.84",
-        "out": ("osm", "forest", "lisbon_forest.geojson"),
+        "out": ("assets", "osm", "forest", "lisbon_forest.geojson"),
         "description": (
             "OpenStreetMap landuse=forest and natural=wood areas clipped to the "
             "Lisbon satellite scene crop (UTM 29N 473600-513600 E, "
@@ -61,7 +61,7 @@ SITES = {
         "image_h": 440,
         "pixel": 200.0,
         "bbox": "32.30,-17.40,33.20,-16.20",
-        "out": ("osm", "forest", "madeira_forest.geojson"),
+        "out": ("assets", "osm", "forest", "madeira_forest.geojson"),
         "description": (
             "OpenStreetMap landuse=forest and natural=wood areas clipped to the "
             "Madeira satellite scene crop (UTM 28N 277000-389000 E, "

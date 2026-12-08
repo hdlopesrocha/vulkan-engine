@@ -19,7 +19,7 @@
 
 #include "../noise/Perlin.glsl"
 
-// Authored snow material (textures/Snow_001) in the scene texture array.
+// Authored snow material (assets/textures/Snow_001) in the scene texture array.
 // Dynamic snow keeps its procedural depth field, but the visible surface
 // samples this material's COLOR/NORMAL/ROUGH/OCC maps so the snowfield has
 // authored detail instead of a flat sky.snowColor wash.
