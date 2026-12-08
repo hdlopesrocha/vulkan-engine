@@ -14,6 +14,7 @@ functions: the caller owns the `GroupMixerSettings` record and the dirty flag.
 | `VoronoiMixControls.hpp` | Analytic Voronoi cell scale, jitter, border and distance metric, plus shared shaping. |
 | `BumpMixControls.hpp` | Bump-height blend region: centre, width and influence. |
 | `MixerNoiseControls.hpp` | Single 3-way Mixing Function selector (Perlin / Voronoi / Bump height), dispatches to the matching panel and draws the shared world-height gate. |
+| `MixerTexturePreview.hpp` | Weighted albedo thumbnail for one `TextureMaterialMixer`, drawn from borrowed per-layer ImGui descriptors. |
 
 ## Related documentation
 

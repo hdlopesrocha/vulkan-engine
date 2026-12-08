@@ -628,11 +628,18 @@ projection introduced a cross-term (`P · ds/dp`) that compressed or reversed
 the pattern inside a triangle and made the texture swim at cell seams.
 `fragUV` remains the averaged scale for debug views and displacement.
 
+The window's Preview tab shows **all** explicit mixers at once as a grid of
+2D results: the albedo layers of each mixer's contributions are stacked with
+alpha derived from their normalized weights, using the existing per-layer ImGui
+descriptors. It is a
+cheap sRGB-space authoring aid, not the shader's linear-space result, and it
+skips material ids whose layers have no baked image (mixer/brush/video slots).
+
 The legacy baked `TextureMixerWidget` and two-SDF `BrushInterpolationWidget`
 were removed; the reusable material mixer UI lives in `widgets/mixer/MixerWidget`
-with its noise-specific panels in `widgets/mixer/components/`
-(`PerlinMixControls`, `VoronoiMixControls`, `BumpMixControls`,
-`MixerNoiseControls`).
+with its components in `widgets/mixer/components/` (`PerlinMixControls`,
+`VoronoiMixControls`, `BumpMixControls`, `MixerNoiseControls` and
+`MixerTexturePreview`).
 
 ---
 

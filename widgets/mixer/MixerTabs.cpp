@@ -8,9 +8,22 @@
 #include "../../materials/GroupMixerSettings.hpp"
 #include "../../materials/MaterialMixLibrary.hpp"
 #include "../../materials/TextureMaterialMixer.hpp"
+#include "../../vulkan/resources/TextureArrayManager.hpp"
 #include "components/MixerNoiseControls.hpp"
+#include "components/MixerTexturePreview.hpp"
 
 namespace mixer_ui {
+
+namespace {
+// Albedo previews reuse the per-layer ImGui descriptors from the live texture
+// array; only source-pack material ids have a baked albedo image.
+MixerTexturePreview::AlbedoProvider albedoProvider(const Context& context) {
+    return [&context](uint32_t material) -> ImTextureID {
+        if (!context.textures || material >= context.textures->layerAmount) return 0;
+        return context.textures->getImTexture(static_cast<size_t>(material), 0);
+    };
+}
+} // namespace
 
 GroupMixerSettings* Context::selectedSettings() const {
     if (targetKind == 0) {
@@ -30,6 +43,7 @@ bool drawMixersTab(Context& context) {
         return false;
     }
     bool changed = false;
+    const MixerTexturePreview::AlbedoProvider albedo = albedoProvider(context);
     ImGui::TextDisabled("Reusable Texture Mixer (material ids + normalized weights)");
     int mixerId = entry->textureMixerId;
     if (ImGui::InputInt("Mixer id", &mixerId)) {
@@ -57,16 +71,52 @@ bool drawMixersTab(Context& context) {
             changed = true;
         }
     }
+    ImGui::SeparatorText("Current mixer preview");
+    if (entry->textureMixerId >= 0 &&
+        static_cast<size_t>(entry->textureMixerId) < context.library.textureMixerCount()) {
+        const TextureMaterialMixer& current =
+            context.library.textureMixer(static_cast<uint32_t>(entry->textureMixerId));
+        MixerTexturePreview::draw("currentMixerPreview", current, albedo, 160.0f);
+    } else {
+        ImGui::TextDisabled("No mixer assigned to this brush.");
+    }
+
     ImGui::SeparatorText("Shared mixers");
     for (size_t i = 0; i < context.library.textureMixerCount(); ++i) {
         const TextureMaterialMixer& mixer =
             context.library.textureMixer(static_cast<uint32_t>(i));
         const std::string label = std::to_string(i) + ": " + mixer.name;
         if (!ImGui::CollapsingHeader(label.c_str())) continue;
+        MixerTexturePreview::draw(("preview" + std::to_string(i)).c_str(), mixer,
+                                  albedo, 128.0f);
         for (const TextureMaterialMixer::Entry& e : mixer.entries)
             ImGui::Text("material %u  weight %.3f", e.material, e.weight);
     }
     return changed;
+}
+
+bool drawPreviewTab(Context& context) {
+    ImGui::TextDisabled("Every shared mixer's weighted albedo result");
+    const uint32_t count = context.library.textureMixerCount();
+    if (count == 0) {
+        ImGui::TextDisabled("No mixers yet — create one in the Mixers tab.");
+        return false;
+    }
+
+    const MixerTexturePreview::AlbedoProvider albedo = albedoProvider(context);
+    constexpr float kThumb = 128.0f;
+    const int columns = std::max(1, static_cast<int>(
+        ImGui::GetContentRegionAvail().x / (kThumb + 20.0f)));
+
+    for (uint32_t i = 0; i < count; ++i) {
+        if (i % static_cast<uint32_t>(columns) != 0) ImGui::SameLine();
+        ImGui::BeginGroup();
+        ImGui::Text("mixer %u", i);
+        MixerTexturePreview::draw(("allMixerPreview" + std::to_string(i)).c_str(),
+                                  context.library.textureMixer(i), albedo, kThumb);
+        ImGui::EndGroup();
+    }
+    return false;
 }
 
 bool drawNoiseTab(Context& context) {

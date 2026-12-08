@@ -2301,7 +2301,8 @@ public:
         // Recursive composite SDF editor and the dedicated Texture Mixer window.
         compositeBrushWidget = std::make_shared<CompositeBrushWidget>(brushManager);
         widgetManager.addWidget(compositeBrushWidget);
-        mixerWidget = std::make_shared<MixerWidget>(brushManager, materialMixLibrary);
+        mixerWidget = std::make_shared<MixerWidget>(brushManager, materialMixLibrary,
+                                                    textureArrayManager);
         widgetManager.addWidget(mixerWidget);
 
         // Dynamic scene layers + per-layer renderer selection.

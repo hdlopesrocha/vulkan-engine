@@ -5,9 +5,11 @@
 #include "MixerTabs.hpp"
 #include "../components/WindowGuard.hpp"
 #include "../../materials/MaterialMixLibrary.hpp"
+#include "../../vulkan/resources/TextureArrayManager.hpp"
 
-MixerWidget::MixerWidget(Brush3dManager& manager, MaterialMixLibrary& library)
-    : Widget("Texture Mixer", u8"\uf0c3"), context_{manager, library} {
+MixerWidget::MixerWidget(Brush3dManager& manager, MaterialMixLibrary& library,
+                         TextureArrayManager& textures)
+    : Widget("Texture Mixer", u8"\uf0c3"), context_{manager, library, &textures} {
     isOpen = false;
 }
 
@@ -21,6 +23,10 @@ void MixerWidget::render() {
     if (!ImGui::BeginTabBar("MixerTabs")) return;
     if (ImGui::BeginTabItem("Mixers")) {
         mixer_ui::drawMixersTab(context_);
+        ImGui::EndTabItem();
+    }
+    if (ImGui::BeginTabItem("Preview")) {
+        mixer_ui::drawPreviewTab(context_);
         ImGui::EndTabItem();
     }
     if (ImGui::BeginTabItem("Noise / Bump")) {
