@@ -629,9 +629,10 @@ the pattern inside a triangle and made the texture swim at cell seams.
 `fragUV` remains the averaged scale for debug views and displacement.
 
 The Texture Mixer window is a single panel (`widgets/mixer/MixerPanel.cpp`).
-Its navigator uses the same full-width tile grid as the Textures Groups tab
-for **all three mixer families** — material groups, terrain mixers and
-explicit texture mixers — each with a live CPU **mask** thumbnail: black selects the source, white the target and grey is the blend.
+Its navigator uses the same paginated texture picker as the Textures panel
+(three rows per page with page navigation) for **all three mixer families** —
+material groups, terrain mixers and explicit texture mixers — each with a live
+CPU **mask** thumbnail: black selects the source, white the target and grey is the blend.
 The mask comes from the selected Perlin, Voronoi or Bump setting; the panel's
 controls change to match that mask type. Each side of the mixer is chosen in a
 material selector that shows every material's albedo thumbnail; a side can be a

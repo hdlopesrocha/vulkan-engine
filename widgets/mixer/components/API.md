@@ -12,7 +12,7 @@ public:
 };
 namespace MaterialPicker {
 bool draw(const char* id, TextureArrayManager& textures, MaterialMixLibrary& library,
-          uint32_t& material, uint32_t& group, bool& isGroup, float thumb = 40.0f);
+          uint32_t& material, uint32_t& group, bool& isGroup, int& page);
 }
 namespace MixerNoiseControls {
 int maskType(const GroupMixerSettings& settings);  // 0 Perlin, 1 Voronoi, 2 Bump

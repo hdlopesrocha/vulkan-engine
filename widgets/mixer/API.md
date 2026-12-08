@@ -38,7 +38,8 @@ bool mixer_ui::drawMixerPanel(Context& ctx);
 ```
 
 Returns true when an authored record changed; `MixerWidget::render()` calls
-`MaterialMixLibrary::touch()`. The panel contains a full-width navigator grid
+`MaterialMixLibrary::touch()`. The navigator uses
+`ImGuiComponents::PaginatedTexturePicker` with custom mask tiles.
 (same layout as the Textures Groups tab), both source/target columns, the
 selected record's full editor and the mask preview.
 

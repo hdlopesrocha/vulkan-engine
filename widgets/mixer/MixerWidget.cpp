@@ -10,7 +10,7 @@
 MixerWidget::MixerWidget(Brush3dManager& manager, MaterialMixLibrary& library,
                          TextureArrayManager& textures)
     : Widget("Texture Mixer", u8"\uf0c3"),
-      context_{manager, library, &textures, nullptr, maskSettings_, noise_, heights_, 0, 0, -1} {
+      context_{manager, library, &textures, nullptr, maskSettings_, noise_, heights_, pickerPages_, navigatorPage_, 0, 0, -1} {
     isOpen = false;
 }
 

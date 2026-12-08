@@ -6,12 +6,14 @@
 #include <array>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "../../materials/MaterialGroup.hpp"
 #include "../../materials/MaterialMixLibrary.hpp"
 #include "../../materials/TextureMaterialMixer.hpp"
 #include "../../materials/TerrainGroupEntry.hpp"
 #include "../../materials/TerrainGroupMixer.hpp"
+#include "../components/PaginatedTexturePicker.hpp"
 #include "../textures/components/MaterialGroupEditor.hpp"
 #include "../../vulkan/resources/TextureArrayManager.hpp"
 #include "components/MaskPreview.hpp"
@@ -33,10 +35,6 @@ uint32_t groupMaterial(const MaterialMixLibrary& library, uint32_t groupId) {
     if (groupId >= library.groupCount()) return 0;
     const MaterialGroup& group = library.group(groupId);
     return group.variations.empty() ? 0 : group.variations.front().materialIndex;
-}
-
-const char* kindName(int kind) {
-    return kind == GroupKind ? "group" : kind == TerrainKind ? "terrain" : "texture";
 }
 
 } // namespace
@@ -84,52 +82,63 @@ bool drawMixerPanel(Context& ctx) {
         return true;
     }
 
-    // Same full-width tile grid as the Textures Groups tab.
-    const int columns = std::max(1, static_cast<int>(
-        ImGui::GetContentRegionAvail().x / 140.0f));
-    ImGui::Columns(columns, "mixerGrid", false);
-
-    const auto tile = [&](int kind, size_t index, const std::string& name,
-                          const GroupMixerSettings& mask,
-                          uint32_t source, uint32_t target, size_t entries) {
-        const bool selected = ctx.selectedKind == kind &&
-                              ctx.selectedMixer == static_cast<int>(index);
-        const std::string id = std::to_string(kind) + "_" + std::to_string(index);
-        if (ctx.textures) {
-            MaskPreview::draw(("mixerMask" + id).c_str(), mask, ctx.noise,
-                              ctx.heights, source, target, 128.0f);
-        }
-        if (selected) ImGui::TextColored(ImVec4(0.1f, 0.9f, 0.8f, 1.0f), "%s", name.c_str());
-        else ImGui::TextUnformatted(name.c_str());
-        ImGui::TextDisabled("%s (%zu)", kindName(kind), entries);
-        if (ImGui::Button(("Select##" + id).c_str())) {
-            ctx.selectedKind = kind;
-            ctx.selectedMixer = static_cast<int>(index);
-        }
-        ImGui::NextColumn();
+    // Same paginated picker as the Textures panel, with mask tiles instead of
+    // texture images: three rows per page and page navigation.
+    struct Tile {
+        int kind;
+        size_t index;
+        std::string label;
+        const GroupMixerSettings* mask;
+        uint32_t source;
+        uint32_t target;
+        size_t entries;
     };
-
+    std::vector<Tile> tiles;
     for (size_t i = 0; i < groupCount; ++i) {
         const MaterialGroup& g = ctx.library.group(static_cast<uint32_t>(i));
         const uint32_t src = groupMaterial(ctx.library, g.id);
         const uint32_t dst = g.variations.size() > 1 ? g.variations[1].materialIndex : src;
-        tile(GroupKind, i, g.name, g.mixer, src, dst, g.variations.size());
+        tiles.push_back({GroupKind, i, "G: " + g.name, &g.mixer, src, dst, g.variations.size()});
     }
     for (size_t i = 0; i < terrainCount; ++i) {
         const TerrainGroupMixer& m = ctx.library.terrainMixer(static_cast<uint32_t>(i));
         const uint32_t a = m.groups.empty() ? 0 : m.groups[0].group;
         const uint32_t b = m.groups.size() > 1 ? m.groups[1].group : a;
-        tile(TerrainKind, i, m.name, m.mixer, groupMaterial(ctx.library, a),
-             groupMaterial(ctx.library, b), m.groups.size());
+        tiles.push_back({TerrainKind, i, "T: " + m.name, &m.mixer,
+                         groupMaterial(ctx.library, a), groupMaterial(ctx.library, b),
+                         m.groups.size()});
     }
     for (size_t i = 0; i < textureCount; ++i) {
         const TextureMaterialMixer& m = ctx.library.textureMixer(static_cast<uint32_t>(i));
         const uint32_t a = m.entries.empty() ? 0 : m.entries[0].material;
         const uint32_t b = m.entries.size() > 1 ? m.entries[1].material : a;
-        tile(TextureKind, i, m.name, maskFor(ctx, static_cast<uint32_t>(i)), a, b,
-             m.entries.size());
+        tiles.push_back({TextureKind, i, "M: " + m.name,
+                         &maskFor(ctx, static_cast<uint32_t>(i)), a, b, m.entries.size()});
     }
-    ImGui::Columns(1);
+
+    size_t selected = 0;
+    for (size_t i = 0; i < tiles.size(); ++i) {
+        if (tiles[i].kind == ctx.selectedKind &&
+            tiles[i].index == static_cast<size_t>(std::max(0, ctx.selectedMixer))) {
+            selected = i;
+            break;
+        }
+    }
+    std::vector<std::string> navLabels;
+    navLabels.reserve(tiles.size());
+    for (const Tile& t : tiles)
+        navLabels.push_back(t.label + " (" + std::to_string(t.entries) + ")");
+    const auto labelAt = [&navLabels](size_t i) -> const char* { return navLabels[i].c_str(); };
+    const auto drawMask = [&tiles, &ctx](size_t i, const ImVec2& pos, const ImVec2& max) {
+        const Tile& t = tiles[i];
+        MaskPreview::drawTile(ImGui::GetWindowDrawList(), pos, max, *t.mask,
+                              ctx.noise, ctx.heights, t.source, t.target);
+    };
+    if (ImGuiComponents::PaginatedTexturePicker("mixerNavigator", tiles.size(),
+            selected, ctx.navigatorPage, {}, labelAt, drawMask, 56.0f, 3)) {
+        ctx.selectedKind = tiles[selected].kind;
+        ctx.selectedMixer = static_cast<int>(tiles[selected].index);
+    }
 
     const size_t kindCount = ctx.selectedKind == GroupKind ? groupCount
         : ctx.selectedKind == TerrainKind ? terrainCount : textureCount;
@@ -192,7 +201,7 @@ bool drawMixerPanel(Context& ctx) {
         bool isGroup = ctx.selectedKind == TerrainKind;
         ImGui::SeparatorText(labels[side]);
         if (MaterialPicker::draw(labels[side], *ctx.textures, ctx.library,
-                                 material, groupId, isGroup)) {
+                                 material, groupId, isGroup, ctx.pickerPages[side])) {
             if (ctx.selectedKind == GroupKind) {
                 ctx.library.group(index).variations[side].materialIndex = material;
             } else if (ctx.selectedKind == TerrainKind) {

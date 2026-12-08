@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <functional>
 #include <string>
 #include <unordered_map>
@@ -25,6 +26,8 @@ struct Context {
     std::unordered_map<uint32_t, GroupMixerSettings>& maskSettings;
     NoiseFieldCpu& noise;
     MaskHeightCache& heights;
+    std::array<int, 2>& pickerPages;
+    int& navigatorPage;
     size_t materialIndex = 0;
     int selectedKind = 0;  // 0 group, 1 terrain mixer, 2 texture mixer
     int selectedMixer = -1;

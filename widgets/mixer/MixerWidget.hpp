@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <unordered_map>
 
 #include "../Widget.hpp"
@@ -21,6 +22,8 @@ public:
 
 private:
     std::unordered_map<uint32_t, GroupMixerSettings> maskSettings_;
+    std::array<int, 2> pickerPages_{};
+    int navigatorPage_ = 0;
     NoiseFieldCpu noise_{NoiseFieldCpu::kDefaultResolution,
                          NoiseFieldCpu::kDefaultSliceCount};
     MaskHeightCache heights_;

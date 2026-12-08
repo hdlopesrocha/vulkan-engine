@@ -76,17 +76,12 @@ float sampleMask(const GroupMixerSettings& mask, const NoiseFieldCpu& noise,
 
 namespace MaskPreview {
 
-void draw(const char* id, const GroupMixerSettings& mask,
-          const NoiseFieldCpu& noise, MaskHeightCache& heights,
-          uint32_t source, uint32_t target, float size) {
-    const float dim = std::max(32.0f, size);
-    const ImVec2 pos = ImGui::GetCursorScreenPos();
-    const ImVec2 max(pos.x + dim, pos.y + dim);
-    ImGui::InvisibleButton(id, ImVec2(dim, dim));
-
+void drawTile(ImDrawList* drawList, const ImVec2& pos, const ImVec2& max,
+              const GroupMixerSettings& mask, const NoiseFieldCpu& noise,
+              MaskHeightCache& heights, uint32_t source, uint32_t target) {
+    const float dim = max.x - pos.x;
     const int cells = dim >= 80 ? 64 : 32;
     const float cell = dim / cells;
-    ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->PushClipRect(pos, max, true);
     for (int y = 0; y < cells; ++y) {
         for (int x = 0; x < cells; ++x) {
@@ -101,6 +96,16 @@ void draw(const char* id, const GroupMixerSettings& mask,
         }
     }
     drawList->PopClipRect();
+}
+
+void draw(const char* id, const GroupMixerSettings& mask,
+          const NoiseFieldCpu& noise, MaskHeightCache& heights,
+          uint32_t source, uint32_t target, float size) {
+    const float dim = std::max(32.0f, size);
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    const ImVec2 max(pos.x + dim, pos.y + dim);
+    ImGui::InvisibleButton(id, ImVec2(dim, dim));
+    drawTile(ImGui::GetWindowDrawList(), pos, max, mask, noise, heights, source, target);
 }
 
 } // namespace MaskPreview

@@ -8,11 +8,12 @@
 #include "../../../materials/MaterialGroup.hpp"
 #include "../../../materials/MaterialMixLibrary.hpp"
 #include "../../../vulkan/resources/TextureArrayManager.hpp"
+#include "../../components/PaginatedTexturePicker.hpp"
 
 namespace MaterialPicker {
 
 bool draw(const char* id, TextureArrayManager& textures, MaterialMixLibrary& library,
-          uint32_t& material, uint32_t& group, bool& isGroup, float thumb) {
+          uint32_t& material, uint32_t& group, bool& isGroup, int& page) {
     ImGui::PushID(id);
     bool changed = false;
 
@@ -24,35 +25,24 @@ bool draw(const char* id, TextureArrayManager& textures, MaterialMixLibrary& lib
     }
 
     if (isGroup) {
-        for (size_t i = 0; i < library.groupCount(); ++i) {
-            const bool selected = group == i;
-            if (ImGui::Selectable((std::to_string(i) + ": " + library.group(i).name).c_str(), selected)) {
-                group = static_cast<uint32_t>(i);
-                const MaterialGroup& g = library.group(static_cast<uint32_t>(i));
-                if (!g.variations.empty()) material = g.variations.front().materialIndex;
-                changed = true;
-            }
+        const size_t count = library.groupCount();
+        const auto label = [&library](size_t i) -> const char* {
+            return library.group(static_cast<uint32_t>(i)).name.c_str();
+        };
+        size_t selected = group;
+        if (ImGuiComponents::PaginatedTexturePicker(id, count, selected, page,
+                                                    {}, label)) {
+            group = static_cast<uint32_t>(selected);
+            const MaterialGroup& g = library.group(group);
+            if (!g.variations.empty()) material = g.variations.front().materialIndex;
+            changed = true;
         }
     } else {
-        const int columns = std::max(1, static_cast<int>(
-            ImGui::GetContentRegionAvail().x / (thumb + 6.0f)));
-        for (uint32_t i = 0; i < textures.layerAmount; ++i) {
-            if (i % static_cast<uint32_t>(columns) != 0) ImGui::SameLine();
-            const ImTextureID tex = textures.getImTexture(i, 0);
-            ImGui::PushID(static_cast<int>(i));
-            bool clicked = false;
-            if (tex) clicked = ImGui::ImageButton("material", tex, ImVec2(thumb, thumb));
-            else clicked = ImGui::Button("empty", ImVec2(thumb, thumb));
-            if (clicked) {
-                material = i;
-                changed = true;
-            }
-            if (material == i) {
-                ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(),
-                    ImGui::GetItemRectMax(), IM_COL32(0, 255, 200, 255));
-            }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("material %u", i);
-            ImGui::PopID();
+        size_t selected = material;
+        if (ImGuiComponents::PaginatedTexturePicker(id, textures.layerAmount, selected, page,
+                [&textures](size_t i) { return textures.getImTexture(i, 0); })) {
+            material = static_cast<uint32_t>(selected);
+            changed = true;
         }
     }
     ImGui::TextDisabled("Selected: %s %u", isGroup ? "group" : "material",
