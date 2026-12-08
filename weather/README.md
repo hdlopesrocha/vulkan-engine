@@ -9,6 +9,8 @@ values.
 The authored settings blocks it drives are plain POD structs that live here
 (`SkySettings`, `NightSettings`, `StarSettings`, `MoonSettings`,
 `CloudSettings`, `AtmosphereSettings`, `WindSettings`, `SnowSettings`). The
+live sun `Light` also lives here (`Light.hpp/.cpp`), next to the system that
+authors it. The
 renderers keep pointers to the single live instances that the app owns; the
 editor tabs under `widgets/weather/` bind to the same objects.
 
@@ -18,6 +20,7 @@ editor tabs under `widgets/weather/` bind to the same objects.
 
 | File | Purpose |
 |---|---|
+| `Light.hpp/.cpp` | Directional sun light: normalized direction, colour, intensity and spherical azimuth/elevation setters in the light-to-scene direction space. `WeatherSystem` writes its colour/intensity/direction; `MyApp` uploads `colour * intensity` to the UBO. |
 | `WeatherSeason.hpp/.cpp` | `Season` enum, `kSeasonNames`/`kSeasonCount` and `builtInSeasonState()`, the built-in palette for each season. |
 | `WeatherPreset.hpp/.cpp` | `Preset` enum, `kPresetNames`/`kPresetCount` and `applyPreset()`, the cloud/fog/light/wind/snow modifiers applied on top of a season. |
 | `WeatherTimeOfDay.hpp/.cpp` | `TimeOfDay` enum, `kTimeOfDayNames`/`kTimeOfDayCount` and `applyTimeOfDay()`, the diurnal sun/sky/star/temperature profile. |
@@ -39,7 +42,8 @@ editor tabs under `widgets/weather/` bind to the same objects.
 `weather/` is the first folder migrated to the project's one-type-per-header
 rule ([`../docs/coding-rules.md`](../docs/coding-rules.md)):
 
-- Every public struct, class or enum owns one `.hpp`; non-trivial behaviour
+- Every public struct, class or enum owns one `.hpp` (`Light` included, in the
+  global namespace like the other authored blocks); non-trivial behaviour
   (`lerp*`, `apply*`, the built-in palettes) lives in the matching `.cpp`.
 - Blend helpers sit next to the type they blend: `lerpNight` in
   `NightSettings.hpp`, `lerpStars` in `StarSettings.hpp`, `lerpMoon` in
@@ -85,7 +89,7 @@ edits in the editor tabs stick.
 
 | Target | Fields |
 |---|---|
-| `Light` | Direction (from azimuth/elevation), colour, intensity. `MyApp` uploads `colour * intensity` as the scene UBO `lightColor`, so the sun disc and every lit surface share one authored colour. |
+| `Light` (`Light.hpp`) | Direction (from azimuth/elevation), colour, intensity. `MyApp` uploads `colour * intensity` as the scene UBO `lightColor`, so the sun disc and every lit surface share one authored colour. |
 | `SkySettings` | `horizonColor`, `zenithColor`, `warmth`, `exponent`, `sunFlare`; `night.horizon`/`night.zenith`/`night.intensity`; `stars.intensity`, `stars.mapEnabled`/`mapIntensity`/`mapTiltDeg`/`mapYawDeg`; `moon.enabled`/`azimuthDeg`/`elevationDeg`/`distanceKm`/`distanceVariationKm`/`autoOrbit`/`orbitInclinationDeg`/`orbitSpeed`/`brightness`/`earthshine`/`tint`. `moon.orbitPhaseDeg` stays live and is never authored. |
 | `CloudSettings` | `cloudTint` (final radiance multiplier), `exposure`, `densityScale`, per-tier coverage/density, shadow strength, silver lining, ambient boost, forward-scattering `g`. |
 | `AtmosphereSettings` | Fog colour, height/distance density, Rayleigh/Mie scale, sun scattering and ambient tinting. Quality/step budget and `raysEnabled` stay user-owned (weather never writes them). |

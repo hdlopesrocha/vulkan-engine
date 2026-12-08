@@ -126,7 +126,7 @@ top-level API index are in [API.md](API.md).
 | Renderer inventory, pass order, culling | [vulkan/renderer/README.md](vulkan/renderer/README.md) |
 | Terrain/water raymarch and SDF shadows | [vulkan/renderer/octree/README.md](vulkan/renderer/octree/README.md) |
 | Sky, atmosphere, clouds, celestial sphere | [vulkan/renderer/sky/README.md](vulkan/renderer/sky/README.md) |
-| Weather, seasons and time of day | [weather/README.md](weather/README.md) |
+| Light, weather, seasons and time of day | [weather/README.md](weather/README.md) |
 | Post-processing composite | [vulkan/renderer/post/README.md](vulkan/renderer/post/README.md) |
 | Vegetation and impostors | [vulkan/renderer/vegetation/README.md](vulkan/renderer/vegetation/README.md) |
 | GLSL sources and shared includes | [shaders/README.md](shaders/README.md) |
@@ -137,7 +137,7 @@ top-level API index are in [API.md](API.md).
 | Scene tabs, loaders and document model | [scenes/README.md](scenes/README.md), [utils/README.md](utils/README.md) |
 | Hierarchical material mixing and vegetation rules | [materials/README.md](materials/README.md), [vegetation/README.md](vegetation/README.md), [docs/material_mixing.md](docs/material_mixing.md) |
 | Input, events, controllers | [events/README.md](events/README.md) |
-| Camera, lights, height fields, geometry | [math/README.md](math/README.md) |
+| Camera, height fields, geometry | [math/README.md](math/README.md) |
 | Shared plain-data types and settings | [types/README.md](types/README.md) |
 | 3D models, trees and foliage | [models/README.md](models/README.md), [models/tree/README.md](models/tree/README.md) |
 | ImGui widgets | [widgets/README.md](widgets/README.md) |

@@ -1,7 +1,7 @@
 # `weather/` API
 
 Season, weather and time-of-day model plus the system that applies/blends it
-into the live renderer settings. Every type lives in its own header (the
+into the live renderer settings, including the sun `Light`. Every type lives in its own header (the
 one-type-per-header rule in [`../docs/coding-rules.md`](../docs/coding-rules.md));
 include the owning header directly rather than an umbrella.
 
@@ -24,6 +24,22 @@ inline constexpr int kSeasonCount;    // 4
 inline constexpr int kPresetCount;    // 7
 inline constexpr int kTimeOfDayCount; // 6
 ```
+
+## Classes
+
+### `Light` (`Light.hpp`)
+
+Directional sun light in the global namespace, declared here next to the
+weather system that authors it. The GLM depth-range define at the top of the
+header keeps the Vulkan `[0,1]` projection convention.
+
+- `Light(const glm::vec3 &dir, const glm::vec3 &col = glm::vec3(1.0f, 1.0f, 1.0f), float intensity_ = 1.0f)` — normalizes `dir`.
+- `glm::vec3 getDirection() const` — normalized direction (from the light toward the scene).
+- `glm::vec3 getColor() const`, `float getIntensity() const`
+- `void setDirection(const glm::vec3 &dir)` — normalizes the input.
+- `void setColor(const glm::vec3 &col)`, `void setIntensity(float i)`
+- `void setFromSpherical(float azimuthDeg, float elevationDeg)` — sets the light **direction**; a sun above the horizon has a negative elevation here, while the Light widget and `weather/` author elevation above the horizon and negate at the boundary.
+- `void getSpherical(float &azimuthDeg, float &elevationDeg) const` — extracts the direction-space angles (same inverted-sign convention).
 
 ## Structs
 

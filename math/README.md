@@ -1,6 +1,6 @@
 # `math/`
 
-Camera and lighting state, procedural noise and height fields, SDF painting
+Camera state, procedural noise and height fields, SDF painting
 interfaces and small numeric utilities shared by the octree, tessellator and
 renderers.
 
@@ -11,7 +11,6 @@ renderers.
 | File / folder | Purpose |
 | --- | --- |
 | `Camera.hpp` / `Camera.cpp` | Event-driven camera (`IEventHandler`): view/projection matrices, absolute pose, forward/up/right accessors, translate/rotate controls and `getFovYDegrees`. |
-| `Light.hpp` / `Light.cpp` | Directional light with color/intensity and spherical azimuth/elevation setters. Forces GLM's Vulkan `[0,1]` depth range. |
 | `HeightFunction.hpp`, `HeightMap.hpp` / `HeightMap.cpp`, `HeightFieldColumn.hpp` | Pure `y = f(x, z)` interface, its finite bounding box plus SDF conversion, and the cached height+normal column sample used by the octree. |
 | `RasterHeightFunction.hpp` / `RasterHeightFunction.cpp` | Image/tile-backed height field: mosaics GeoTIFF tiles (`/vsizip/` EU-DEM zips) through libgdal, or reads a single GeoTIFF / 16-bit PNG, maps values to world-metre elevation, samples bilinearly and reports the pixel footprint as the minimum usable tile size. |
 | `PerlinSurface.*`, `GradientPerlinSurface.*`, `OpenWorldSurface.*` | Procedural height fields: single Perlin, gradient-weighted multi-octave Perlin with a beach flattening, and the open-world fBm/domain-warp/ridged-mountain composition. |

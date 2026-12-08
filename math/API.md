@@ -1,6 +1,6 @@
 # `math/` API
 
-Camera/light state, procedural noise and height fields, brush painting interfaces, wind sampling and the small numeric helpers shared by the octree, tessellator and renderers.
+Camera state, procedural noise and height fields, brush painting interfaces, wind sampling and the small numeric helpers shared by the octree, tessellator and renderers.
 
 ## Classes
 
@@ -19,16 +19,6 @@ Event-driven view camera; inherits `IEventHandler`.
 - `void rotateEuler(float yawDeg, float pitchDeg, float rollDeg)` — immediate yaw/pitch/roll applied in that order.
 - `void onEvent(const EventPtr &event) override` — handles `TranslateCameraEvent` and `RotateCameraEvent`.
 - Public fields: `float speed = 512.0f`, `float angularSpeedRad = glm::radians(45.0f)`.
-
-### `Light` (`Light.hpp`)
-Directional light with color and intensity.
-- `Light(const glm::vec3 &dir, const glm::vec3 &col = glm::vec3(1.0f, 1.0f, 1.0f), float intensity_ = 1.0f)` — normalizes `dir`.
-- `glm::vec3 getDirection() const` — normalized direction.
-- `glm::vec3 getColor() const`, `float getIntensity() const`
-- `void setDirection(const glm::vec3 &dir)` — normalizes the input.
-- `void setColor(const glm::vec3 &col)`, `void setIntensity(float i)`
-- `void setFromSpherical(float azimuthDeg, float elevationDeg)` — sets the light **direction** (from the light toward the scene). Because that vector points down for a sun above the horizon, its `y` (and this elevation) is negative there; the Light widget and `weather/` author sun elevation above the horizon and negate at the boundary.
-- `void getSpherical(float &azimuthDeg, float &elevationDeg) const` — extracts the direction-space spherical angles (same inverted-sign convention).
 
 ### `Math` (`Math.hpp`)
 Static numeric and stream helpers.
@@ -149,7 +139,7 @@ CPU mirror of the precomputed seamless noise array (`services/NoiseTextureLibrar
 
 ## Contracts
 
-- `Camera` and `Light` control state only; rendering consumers read the matrices/vectors each frame.
+- `Camera` controls view state only; rendering consumers read its matrices each frame. The sun light lives in [`../weather/API.md`](../weather/API.md).
 - `HeightMap` references the `HeightFunction`; the function must outlive the map. `HeightMapDistanceFunction` uses `sampleColumn`/`distance` so the octree can cache one column per `(x, z)`.
 - `BrushPainter` and `TextureCoordPainter` receive `OctreeNode`, not `Vertex`; they must not compute an exact surface position. `BrushPainter::paint(o, nodeCenter)` may use the node cube centre for georeferenced lookups. `TextureCoordPainter.hpp` also includes the concrete painters in `../painters/textureCoordinates/`.
 - `TextureType` values and the brush sentinels are wire/ABI constants shared with GLSL; change both sides together.

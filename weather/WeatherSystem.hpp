@@ -6,7 +6,7 @@
 
 #include <glm/glm.hpp>
 
-#include "../math/Light.hpp"
+#include "Light.hpp"
 #include "../types/WaterSettings.hpp"
 #include "AtmosphereSettings.hpp"
 #include "CloudSettings.hpp"

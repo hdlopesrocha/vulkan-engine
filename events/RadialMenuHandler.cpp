@@ -9,7 +9,7 @@
 #include "../utils/Brush3dManager.hpp"
 #include "types/BrushEntry.hpp"
 #include "../vulkan/resources/TextureArrayManager.hpp"
-#include "../math/Light.hpp"
+#include "../weather/Light.hpp"
 #include "SetBrushTextureEvent.hpp"
 #include "SetBrushControlEvent.hpp"
 #include "SetBrushPaintModeEvent.hpp"

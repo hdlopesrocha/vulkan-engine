@@ -66,7 +66,7 @@ the sun disc, so the disc and the lit scene can never disagree. Seasons author
 the base colour, time of day tints it (warm at dawn/sunset, cold at night) and
 weather dims it. The Light tab edits the same values directly.
 
-The `Light` class stores the direction *from* the light toward the scene, so a
+The `Light` class (`weather/Light.hpp`) stores the direction *from* the light toward the scene, so a
 sun above the horizon has a negative direction-space elevation. The weather
 model and the Light tab both use the intuitive "elevation above the horizon"
 and negate at the boundary; the headless `VULKAN_SUN` override keeps the
