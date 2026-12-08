@@ -26,6 +26,7 @@
 #include "../sdf/operations/DeleteSignedDistanceOperation.hpp"
 #include "../sdf/operations/PaintSignedDistanceOperation.hpp"
 #include "../sdf/operations/IntersectedDistanceFunction.hpp"
+#include "../sdf/operations/SubtractedDistanceFunction.hpp"
 #include "../painters/brush/LandBrush.hpp"
 #include "../painters/brush/NormalBrush.hpp"
 
@@ -272,7 +273,6 @@ public:
 
 
         glm::vec3 fireSpotPosition(0.0f, 64.0f, 0.0f);
-        float fireSpotHeight = 64.0f;
         float fireSpotRadius = 128.0f;
 
         {
@@ -285,37 +285,22 @@ public:
 
         {
             std::cout << "\topaqueLayer.add(fireSpot)"<< std::endl;
-            std::vector<RoadSpline::ControlPoint> ctrlPts;
-            glm::vec3 up(0.0f, 1.0f, 0.0f);
-            int numPts = 32;
-            for (int i = 0; i <= numPts; ++i) {
-                float t = (float)i / (float)numPts;
-                float angle = t * 2.0f * glm::pi<float>();
-                float x = fireSpotRadius * glm::cos(angle);
-                float y = fireSpotHeight;
-                float z = fireSpotRadius * glm::sin(angle);
-                ctrlPts.emplace_back(fireSpotPosition + glm::vec3(x, y, z), up);
-            }
 
-            RoadSpline fireSpotSpline(ctrlPts);
-            int numSegs = 24;
-            float overlap = 0.05f;
-            float halfDiag = glm::length(glm::vec2(fireSpotRadius, fireSpotRadius)) * 0.5f;
-            for (int i = 0; i < numSegs; ++i) {
-                float t0 = (float)i / (float)numSegs;
-                float t1 = (float)(i + 1) / (float)numSegs;
-                float tMin = std::max(0.0f, t0 - overlap / (float)numSegs);
-                float tMax = std::min(1.0f, t1 + overlap / (float)numSegs);
-                bool startCap = false;
-                bool endCap   = false;
-                BoundingSphere segSphere = fireSpotSpline.boundingSphereInRange(tMin, tMax, halfDiag);
-                RoadDistanceFunction roadFunc(&fireSpotSpline, 32.0f, 96.0f,
-                                              tMin, tMax, startCap, endCap,
-                                              segSphere.center, segSphere.radius, Transformation(), tileSize);
-                opaqueLayer.apply(AddSignedDistanceOperation(), roadFunc,
-                                  SimpleBrush(14), TriplanarMappingPainter(),
-                                  tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
-            }
+            BoundingSphere outSphere = BoundingSphere(fireSpotPosition, fireSpotRadius);
+            BoundingSphere inSphere = BoundingSphere(fireSpotPosition, fireSpotRadius*0.5f);
+            BoundingBox cutBox = BoundingBox(fireSpotPosition - glm::vec3(fireSpotRadius), fireSpotPosition + glm::vec3(fireSpotRadius));
+            cutBox.setMaxY(cutBox.getMaxY() - 0.5f * fireSpotRadius);
+            Transformation sphereModel(outSphere, 0, 0, 0);
+            Transformation boxModel(cutBox, 0, 0, 0);
+            SphereDistanceFunction outSphereFunc(outSphere, tileSize);
+            SphereDistanceFunction inSphereFunc(inSphere, tileSize);
+            BoxDistanceFunction boxFunc(boxModel, tileSize);
+            IntersectedDistanceFunction intersectFunc(outSphereFunc, boxFunc);
+            SubtractedDistanceFunction fireFunc(intersectFunc, inSphereFunc);
+            opaqueLayer.apply(AddSignedDistanceOperation(), fireFunc,
+                                SimpleBrush(14), TriplanarMappingPainter(),
+                                tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+            
         }
         logLoadPhase("fire+road");
 
