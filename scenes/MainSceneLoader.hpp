@@ -145,50 +145,39 @@ public:
             // Main terrain: the infinite heightmap limited to the map ball.
             {
                 std::cout << "\topaqueLayer.add(heightmap ^ mapBoundingVolume)"<< std::endl;
-                Transformation model = Transformation(glm::vec3(mapBoundingVolume.radius), mapBoundingVolume.center, 0, 0, 0);
+                Transformation model = Transformation(mapBoundingVolume, 0, 0, 0);
                 SphereDistanceFunction sphere = SphereDistanceFunction(model, tileSize);
                 IntersectedDistanceFunction function = IntersectedDistanceFunction(heightMapFunction, sphere);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function, landBrush, painter, tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
             }
         }
         logLoadPhase("terrain");
-
+        glm::vec3 minTestObject = glm::vec3(1500,0,500);
+        glm::vec3 lenTestObject = glm::vec3(512.0f);
         {
             std::cout << "\topaqueLayer.add(box)"<< std::endl;
-            glm::vec3 min = glm::vec3(1500,0,500);
-            glm::vec3 len = glm::vec3(512.0f);
-            BoundingBox box = BoundingBox(min,min+len);
-            Transformation model = Transformation(box.getLength()*0.5f, box.getCenter(), 0, 0, 0);
+            Transformation model = Transformation(BoundingBox(minTestObject, lenTestObject), 0, 0, 0);
             BoxDistanceFunction function = BoxDistanceFunction(model, tileSize);
             opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(0), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
 
         {
             std::cout << "\topaqueLayer.add(sphere)"<< std::endl;
-            glm::vec3 min = glm::vec3(1500,0,500);
-            glm::vec3 len = glm::vec3(512.0f);
-            BoundingSphere sphere = BoundingSphere(min+3.0f*len/4.0f, 256);
-            Transformation model = Transformation(glm::vec3(sphere.radius), sphere.center, 0, 0, 0);
+            Transformation model = Transformation(BoundingSphere(minTestObject+3.0f*lenTestObject/4.0f, 256), 0, 0, 0);
             SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
             opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(5), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
 
         {
             std::cout << "\topaqueLayer.del(sphere)"<< std::endl;
-            glm::vec3 min = glm::vec3(1500,0,500);
-            glm::vec3 len = glm::vec3(512.0f);
-            BoundingSphere sphere = BoundingSphere(min+len, 128);
-            Transformation model = Transformation(glm::vec3(sphere.radius), sphere.center, 0, 0, 0);
+            Transformation model = Transformation(BoundingSphere(minTestObject+lenTestObject, 128), 0, 0, 0);
             SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
             opaqueLayer.apply(DeleteSignedDistanceOperation(), function, SimpleBrush(20), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
 
         {
             std::cout << "\topaqueLayer.del(sphere)"<< std::endl;
-            glm::vec3 min = glm::vec3(1500,0,500);
-            glm::vec3 len = glm::vec3(512.0f);
-            BoundingSphere sphere = BoundingSphere(min+3.0f*len/4.0f, 128);
-            Transformation model = Transformation(glm::vec3(sphere.radius), sphere.center, 0, 0, 0);
+            Transformation model = Transformation(BoundingSphere(minTestObject+3.0f*lenTestObject/4.0f, 128), 0, 0, 0);
             SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
             opaqueLayer.apply(DeleteSignedDistanceOperation(), function, SimpleBrush(4), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
@@ -196,11 +185,23 @@ public:
         {
             Transformation model = Transformation();
             std::cout << "\topaqueLayer.del(capsule)"<< std::endl;
-            glm::vec3 a = glm::vec3(0,0, -3000);
-            glm::vec3 b = glm::vec3(0,500,0);
-            float r = 256.0f;
-            CapsuleDistanceFunction function(a, b, r, model, tileSize);
-            PerlinDistortDistanceEffect distortedFunction = PerlinDistortDistanceEffect(function, 64.0f, 0.1f/32.0f, kEffectOffset, kEffectBrightness, kEffectContrast, model, tileSize);
+            CapsuleDistanceFunction function(
+                glm::vec3(0,0, -3000), 
+                glm::vec3(0,500,0), 
+                128.0f, 
+                model, 
+                tileSize
+            );
+            PerlinDistortDistanceEffect distortedFunction = PerlinDistortDistanceEffect(
+                function, 
+                64.0f, 
+                0.1f/32.0f, 
+                kEffectOffset, 
+                kEffectBrightness, 
+                kEffectContrast, 
+                model, 
+                tileSize
+            );
             opaqueLayer.apply(DeleteSignedDistanceOperation(), distortedFunction, SimpleBrush(7), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
         logLoadPhase("props");
@@ -208,8 +209,7 @@ public:
         if (hasTransparent) {
             std::cout << "\ttransparentLayer.add(sphere)"<< std::endl;
             glm::vec3 center = glm::vec3(1500+512.0f,512.0f,500+512.0f);
-            BoundingSphere sphere = BoundingSphere(center, 64);
-            Transformation model = Transformation(glm::vec3(sphere.radius), sphere.center, 0, 0, 0);
+            Transformation model = Transformation(BoundingSphere(center, 64), 0, 0, 0);
             SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
             transparentLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(1), TriplanarMappingPainter(), tileSize, simplifier, transparentUpdateHandler, transparentDeleteHandler);
         }
@@ -217,8 +217,7 @@ public:
         if (hasTransparent) {
             std::cout << "\ttransparentLayer.add(sphere)"<< std::endl;
             glm::vec3 center = glm::vec3(1500+256.0f,256.0f,500+512.0f + 256.0f);
-            BoundingSphere sphere = BoundingSphere(center, 128);
-            Transformation model = Transformation(glm::vec3(sphere.radius), sphere.center, 0, 0, 0);
+            Transformation model = Transformation(BoundingSphere(center, 128), 0, 0, 0);
             SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
             transparentLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(2), TriplanarMappingPainter(), tileSize, simplifier, transparentUpdateHandler, transparentDeleteHandler);
         }
@@ -227,8 +226,7 @@ public:
             std::cout << "\topaqueLayer.add(box)"<< std::endl;
             glm::vec3 min = glm::vec3(1500,0,-1000);
             glm::vec3 len = glm::vec3(512.0f);
-            BoundingBox box = BoundingBox(min,min+len);
-            Transformation model = Transformation(box.getLength()*0.5f, box.getCenter(), 0, 0, 0);
+            Transformation model = Transformation(BoundingBox(min,min+len), 0, 0, 0);
             BoxDistanceFunction function = BoxDistanceFunction(model, tileSize);
             opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(0), TriplanarMappingPainter(), tileSize*4, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
@@ -237,8 +235,7 @@ public:
             std::cout << "\topaqueLayer.add(box)"<< std::endl;
             glm::vec3 min = glm::vec3(2500,0,-1000);
             glm::vec3 len = glm::vec3(512.0f);
-            BoundingBox box = BoundingBox(min,min+len);
-            Transformation model = Transformation(box.getLength()*0.5f, box.getCenter(), 0, 0, 0);
+            Transformation model = Transformation(BoundingBox(min,min+len), 0, 0, 0);
             BoxDistanceFunction function = BoxDistanceFunction(model, tileSize);
             opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(0), TriplanarMappingPainter(), tileSize*0.25, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
@@ -261,8 +258,7 @@ public:
                 glm::vec3(mapBoundingVolume.center.x + mapBoundingVolume.radius,
                           waterLevel,
                           mapBoundingVolume.center.z + mapBoundingVolume.radius));
-            Transformation seaModel(seaLevelBox.getLength()*0.5f,
-                                    seaLevelBox.getCenter(), 0, 0, 0);
+            Transformation seaModel(seaLevelBox, 0, 0, 0);
             BoxDistanceFunction seaLevel(seaModel, tileSize);
             OctreeDifferenceFunction belowTerrain(&opaqueLayer, waterVolume, bias);
             IntersectedDistanceFunction function(belowTerrain, seaLevel);
@@ -281,8 +277,7 @@ public:
 
         {
             std::cout << "\topaqueLayer.add(fire)"<< std::endl;
-            BoundingSphere sphere = BoundingSphere(fireSpotPosition, fireSpotRadius);
-            Transformation model = Transformation(glm::vec3(sphere.radius,fireSpotHeight,sphere.radius), sphere.center, 0, 0, 0);
+            Transformation model = Transformation(BoundingSphere(fireSpotPosition, fireSpotRadius), 0, 0, 0);
             SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
             opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(4), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
@@ -335,10 +330,8 @@ public:
             const BoundingSphere sphere(diskCenter, diskDim.x * 0.5f);
             const BoundingBox box(diskCenter - 0.5f * diskDim,
                                   diskCenter + 0.5f * diskDim);
-            const Transformation sphereModel(glm::vec3(sphere.radius),
-                                             diskCenter, 0, 0, 0);
-            const Transformation boxModel(box.getLength() * 0.5f,
-                                          box.getCenter(), 0, 0, 0);
+            const Transformation sphereModel(sphere, 0, 0, 0);
+            const Transformation boxModel(box, 0, 0, 0);
             // IntersectedDistanceFunction references its operands; keep them
             // alive until apply() returns (temporary operands dangle here).
             SphereDistanceFunction sphereFunction(sphereModel, ringTileSize);
@@ -354,8 +347,7 @@ public:
             std::cout << "\topaqueLayer.paint(box)"<< std::endl;
             glm::vec3 min = glm::vec3(2500+128,256-128,-1000+128);
             glm::vec3 len = glm::vec3(256.0f, 512.0f, 512.0f);
-            BoundingBox box = BoundingBox(min,min+len);
-            Transformation model = Transformation(box.getLength()*0.5f, box.getCenter(), 0, 0, 0);
+            Transformation model = Transformation(BoundingBox(min,min+len), 0, 0, 0);
             BoxDistanceFunction function = BoxDistanceFunction(model, tileSize);
             opaqueLayer.apply(PaintSignedDistanceOperation(), function, SimpleBrush(1), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
@@ -364,8 +356,7 @@ public:
             std::cout << "\topaqueLayer.paint(box)"<< std::endl;
             glm::vec3 min = glm::vec3(1500+128,256-128,-1000+128);
             glm::vec3 len = glm::vec3(256.0f, 512.0f, 512.0f);
-            BoundingBox box = BoundingBox(min,min+len);
-            Transformation model = Transformation(box.getLength()*0.5f, box.getCenter(), 0, 0, 0);
+            Transformation model = Transformation(BoundingBox(min,min+len), 0, 0, 0);
             BoxDistanceFunction function = BoxDistanceFunction(model, tileSize);
             opaqueLayer.apply(PaintSignedDistanceOperation(), function, SimpleBrush(1), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
         }
