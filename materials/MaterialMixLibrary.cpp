@@ -12,6 +12,24 @@ uint32_t MaterialMixLibrary::addGroup(MaterialGroup group) {
     return id;
 }
 
+int MaterialMixLibrary::findTextureMixer(std::string_view name) const {
+    for (size_t i = 0; i < textureMixers_.size(); ++i)
+        if (textureMixers_[i].name == name) return static_cast<int>(i);
+    return -1;
+}
+
+TextureMaterialMixer& MaterialMixLibrary::textureMixer(uint32_t id) {
+    if (id >= textureMixers_.size())
+        throw std::out_of_range("MaterialMixLibrary::textureMixer");
+    return textureMixers_[id];
+}
+
+const TextureMaterialMixer& MaterialMixLibrary::textureMixer(uint32_t id) const {
+    if (id >= textureMixers_.size())
+        throw std::out_of_range("MaterialMixLibrary::textureMixer");
+    return textureMixers_[id];
+}
+
 int MaterialMixLibrary::findGroup(std::string_view name) const {
     for (size_t i = 0; i < groups_.size(); ++i)
         if (groups_[i].name == name) return static_cast<int>(i);
@@ -44,6 +62,54 @@ uint32_t MaterialMixLibrary::addMixDefinition(MaterialMixDefinition definition) 
     mixDefinitions_.push_back(std::move(definition));
     touch();
     return id;
+}
+
+namespace {
+
+// Reuse the authored Material Group data for vegetation and tint instead of
+// duplicating it inside a Texture Mixer. A material belongs to the group whose
+// variation list contains it; unregistered materials keep neutral signals.
+void decorateTextureMaterialMixer(TextureMaterialMixer& mixer,
+                          const std::vector<MaterialGroup>& groups) {
+    for (TextureMaterialMixer::Entry& entry : mixer.entries) {
+        entry.group = 0;
+        entry.vegetation = glm::vec4(0.0f);
+        entry.tintCanopy = glm::vec4(1.0f, 1.0f, 1.0f, 0.0f);
+        for (const MaterialGroup& group : groups) {
+            bool found = false;
+            for (const MaterialVariation& variation : group.variations)
+                if (variation.materialIndex == entry.material) { found = true; break; }
+            if (!found) continue;
+            entry.group = group.id;
+            entry.vegetation = group.vegetationDensity;
+            entry.tintCanopy = group.vegetationTint;
+            break;
+        }
+    }
+}
+
+} // namespace
+
+uint32_t MaterialMixLibrary::addTextureMixer(TextureMaterialMixer mixer) {
+    if (textureMixers_.size() >= kMaxTextureMixers)
+        throw std::out_of_range("MaterialMixLibrary::addTextureMixer: budget");
+    decorateTextureMaterialMixer(mixer, groups_);
+    const uint32_t id = static_cast<uint32_t>(textureMixers_.size());
+    mixer.id = id;
+    textureMixers_.push_back(std::move(mixer));
+    textureMixerKeys_[textureMixers_.back().contentKey()] = id;
+    touch();
+    return id;
+}
+
+int MaterialMixLibrary::getOrCreateTextureMixer(const TextureMaterialMixer& mixer) {
+    TextureMaterialMixer copy = mixer;
+    if (!copy.normalize()) return -1;
+    const std::string key = copy.contentKey();
+    const auto it = textureMixerKeys_.find(key);
+    if (it != textureMixerKeys_.end()) return static_cast<int>(it->second);
+    if (textureMixers_.size() >= kMaxTextureMixers) return -1;
+    return static_cast<int>(addTextureMixer(std::move(copy)));
 }
 
 MaterialGroup& MaterialMixLibrary::group(uint32_t id) {
@@ -116,6 +182,45 @@ void MaterialMixLibrary::setBrushMix(uint32_t brush, uint32_t definitionId) {
     touch();
 }
 
+void MaterialMixLibrary::setBrushTextureMix(uint32_t brush, uint32_t mixerId,
+                                             uint32_t primaryMaterial) {
+    if (mixerId >= textureMixers_.size())
+        throw std::out_of_range("MaterialMixLibrary::setBrushTextureMix: mixer");
+    const size_t need = static_cast<size_t>(brush) + 1u;
+    if (need > brushRefs_.size()) resizeBrushes(need);
+    brushRefs_[brush] = MaterialMixReference{MaterialMixMode::TextureMix, mixerId,
+                                              primaryMaterial, 0u};
+    touch();
+}
+
+void MaterialMixLibrary::setTextureMixerBrushRange(uint32_t first, uint32_t count) {
+    mixerBrushFirst_ = first;
+    mixerBrushCount_ = count;
+    mixerBrushUsed_.assign(count, false);
+    mixerBrushMap_.clear();
+    touch();
+}
+
+int MaterialMixLibrary::textureMixerBrush(uint32_t mixerId) const {
+    const auto it = mixerBrushMap_.find(mixerId);
+    return it == mixerBrushMap_.end() ? -1 : it->second;
+}
+
+int MaterialMixLibrary::bindTextureMixer(uint32_t mixerId) {
+    if (mixerId >= textureMixers_.size()) return -1;
+    const int existing = textureMixerBrush(mixerId);
+    if (existing >= 0) return existing;
+    for (uint32_t i = 0; i < mixerBrushCount_; ++i) {
+        if (mixerBrushUsed_[i]) continue;
+        const uint32_t brush = mixerBrushFirst_ + i;
+        mixerBrushUsed_[i] = true;
+        mixerBrushMap_[mixerId] = static_cast<int>(brush);
+        setBrushTextureMix(brush, mixerId, textureMixers_[mixerId].entries.front().material);
+        return static_cast<int>(brush);
+    }
+    return -1;
+}
+
 void MaterialMixLibrary::setBrushDirect(uint32_t brush, uint32_t material) {
     const size_t need = static_cast<size_t>(brush) + 1u;
     if (need > brushRefs_.size()) resizeBrushes(need);
@@ -150,6 +255,18 @@ std::vector<std::string> MaterialMixLibrary::validate(uint32_t noiseLayerCount) 
             problems.push_back(where + ": heightMax < heightMin");
         if (noiseLayerCount > 0u && m.noiseLayer >= noiseLayerCount)
             problems.push_back(where + ": noiseLayer out of range");
+        if (!(m.voronoiCellScale > 0.0f) || !std::isfinite(m.voronoiCellScale))
+            problems.push_back(where + ": voronoi cellScale must be finite and > 0");
+        if (m.voronoiJitter < 0.0f || m.voronoiJitter > 1.0f)
+            problems.push_back(where + ": voronoi jitter must be in [0,1]");
+        if (!(m.voronoiBorder > 0.0f) || m.voronoiBorder > 1.0f)
+            problems.push_back(where + ": voronoi border must be in (0,1]");
+        if (m.voronoiMetric > 1u)
+            problems.push_back(where + ": voronoi metric must be 0 or 1");
+        if (m.regionWidth <= 0.0f || m.regionWidth > 1.0f)
+            problems.push_back(where + ": region width must be in (0,1]");
+        if (m.bumpInfluence < 0.0f || m.bumpInfluence > 1.0f)
+            problems.push_back(where + ": bumpInfluence must be in [0,1]");
     };
 
     for (const MaterialGroup& g : groups_) {
@@ -214,6 +331,20 @@ std::vector<std::string> MaterialMixLibrary::validate(uint32_t noiseLayerCount) 
         checkMixer(t.mixer, where);
     }
 
+    for (const TextureMaterialMixer& t : textureMixers_) {
+        const std::string where = "texture mixer '" + t.name + "'";
+        if (!t.valid(materialCount_)) problems.push_back(where + ": invalid or empty contributions");
+        bool duplicates = false;
+        for (size_t i = 0; i < t.entries.size(); ++i)
+            for (size_t j = i + 1; j < t.entries.size(); ++j)
+                duplicates = duplicates || t.entries[i].material == t.entries[j].material;
+        if (duplicates) problems.push_back(where + ": duplicate material references");
+        float sum = 0.0f;
+        for (const TextureMaterialMixer::Entry& e : t.entries) sum += e.weight;
+        if (sum > 1.0e-6f && std::fabs(sum - 1.0f) > 1.0e-3f)
+            problems.push_back(where + ": weights are not normalized");
+    }
+
     for (const MaterialMixDefinition& d : mixDefinitions_) {
         if (d.terrainMixer >= terrainMixers_.size())
             problems.push_back("mix definition '" + d.name + "': terrain mixer out of range");
@@ -244,6 +375,10 @@ std::vector<std::string> MaterialMixLibrary::validate(uint32_t noiseLayerCount) 
             case MaterialMixMode::TerrainMix:
                 if (r.index >= terrainMixers_.size())
                     problems.push_back(where.str() + ": terrain mixer index out of range");
+                break;
+            case MaterialMixMode::TextureMix:
+                if (r.index >= textureMixers_.size())
+                    problems.push_back(where.str() + ": texture mixer index out of range");
                 break;
             default:
                 problems.push_back(where.str() + ": unknown mix mode");

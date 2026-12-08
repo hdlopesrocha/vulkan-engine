@@ -10,4 +10,7 @@ enum class MaterialMixMode : uint32_t {
     Group = 1,
     // Evaluate a Terrain Group Mixer (level 2, with level 1 inside).
     TerrainMix = 2,
+    // Explicit weighted blend of material ids in a shared TextureMixer record.
+    // No noise and no third mixing level: weights are authored constants.
+    TextureMix = 3,
 };

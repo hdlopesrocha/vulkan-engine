@@ -28,15 +28,17 @@ precomputed seamless noise slices.
 
 | File | Purpose |
 |---|---|
-| `GroupMixerSettings.hpp` | Shared settings for one noise-driven level: `noiseLayer`, `noiseScale`, `noiseOffset`, `blendIntensity`, `blendContrast`, `blendWidth`, `octaves`, `persistence` and the optional `heightInfluence`/`heightMin`/`heightMax` gate; `active()` reports whether the settings produce spatial variation. |
+| `GroupMixerSettings.hpp` | Shared settings for one mixing level: noise layer/scale/offset, intensity/contrast/width, octaves/persistence, height gate, plus `noiseType` (Perlin or analytic Voronoi with cell scale/jitter/border/metric) and `blendMode` (Noise or Bump height with region centre/width/influence); `active()` reports spatial variation. |
+| `MixingNoiseType.hpp`, `MixerBlendMode.hpp` | Enums selecting the mask source and whether bump maps decide which texture is visible. |
 | `MaterialVariation.hpp` | One explicitly authored member of a Material Group: existing `materialIndex`, relative `weight`, signed `bias` and reserved `flags`. |
 | `MaterialGroup.hpp` | Level-1 family (Grass, Rock, Soil, Sand, Mud, Forest Floor, Moss, Gravel, Leaves, Snow, Paving, ...): authored `variations`, its `mixer`, `variationInfluence`, `textureScale`, stable group `id`, aggregate `vegetationDensity` and `vegetationTint`/canopy vector. |
 | `TerrainGroupEntry.hpp` | One participating Material Group in a Terrain Group Mixer: `group`, pinned `primaryMaterial`, relative `weight`, reserved `flags`. |
 | `TerrainGroupMixer.hpp` | Level-2 mixer: up to `kMaxGroups` (4) `TerrainGroupEntry` entries and its own `GroupMixerSettings` noise. |
 | `MaterialMixDefinition.hpp` | Compact reusable definition used by brush registration: `terrainMixer`, `fallbackMaterial`, reserved `flags`, stable `id` and a name. |
-| `MaterialMixMode.hpp` | Resolution paths (`Direct`, `Group`, `TerrainMix`). |
+| `MaterialMixMode.hpp` | Resolution paths (`Direct`, `Group`, `TerrainMix`, `TextureMix`). |
+| `TextureMaterialMixer.hpp` / `.cpp` | Reusable explicit-weight blend of existing material ids (≤4 contributions), with add/remove/weight/normalize/query/merge/replace and content-key dedup. No texture data. |
 | `MaterialMixReference.hpp` | CPU resolution record `MaterialMixReference` (`mode`, `index`, `primary`, `flags`, `direct()`). |
-| `MaterialMixLibrary.hpp` / `MaterialMixLibrary.cpp` | Authoring registry of groups, terrain mixers and mix definitions, the per-brush resolution table, `findGroup`, `revision()`/`touch()` change tracking and `validate()`. |
+| `MaterialMixLibrary.hpp` / `MaterialMixLibrary.cpp` | Authoring registry of groups, terrain mixers, mix definitions and shared Texture Material Mixers, the per-brush resolution table, `find*`, `bindTextureMixer`, `revision()`/`touch()` change tracking and `validate()`. |
 | `MaterialMixContributionCpu.hpp` | One resolved CPU contribution (`material`, `group`, `weight`, `scale`). |
 | `MaterialMixSampleCpu.hpp` | Up to four normalized CPU contributions. |
 | `MaterialMixEvaluator.hpp` / `MaterialMixEvaluator.cpp` | CPU twin of `MaterialMixCore.glsl`: evaluates the same two-level hierarchy from `MaterialMixLibrary` and `NoiseFieldCpu`, returning up to four normalized contributions. |
@@ -53,13 +55,17 @@ table resolves it to one of three modes:
 | `Direct` | material index | Samples the material's own texture layer; the legacy one-material path. |
 | `Group` | group id + primary material | Runs the group's level-1 mixer only. |
 | `TerrainMix` | terrain mixer id + fallback material | Runs the level-2 mixer, which runs each group's level-1 mixer internally. |
+| `TextureMix` | shared explicit mixer id | Uses authored material weights directly; position-independent, continuous across nodes and LODs. |
 
 The same resolution exists on both sides: `MaterialMixLibrary::resolve()` on the
 CPU and `MaterialMixRefGpu` (set 0, binding 17) on the GPU. Mix definitions can
 be reused when binding many brushes, and terrain mixers are shared: every brush
 bound to the same mixer resolves through the same small record, so editing a
 mixer rewrites a few host-visible SSBO entries through `MaterialMixManager` and
-never touches geometry or the octree.
+never touches geometry or the octree. Explicit `TextureMix` records are shared
+the same way (set 0, binding 18); consecutive Land Brush strokes blend with the
+node's existing mixer and the combined weights are deduplicated into the same
+bounded table, so no per-node material data is allocated.
 
 ## Invariants
 

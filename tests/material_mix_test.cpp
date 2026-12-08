@@ -25,6 +25,7 @@
 #include "../materials/MaterialGroup.hpp"
 #include "../materials/MaterialMixEvaluator.hpp"
 #include "../materials/MaterialMixLibrary.hpp"
+#include "../types/MaterialProperties.hpp"
 #include "../scenes/SceneMaterialGroups.hpp"
 #include "../scenes/SceneVegetationRules.hpp"
 #include "../vegetation/ForestConfiguration.hpp"
@@ -99,10 +100,10 @@ void testNoise() {
 
 void testGpuLayout() {
     check(sizeof(MaterialVariationGpu) == 16, "variation GPU record is 16 bytes");
-    check(sizeof(GroupMixerGpu) == 64, "mixer GPU record is 64 bytes");
-    check(sizeof(MaterialGroupGpu) == 192, "group GPU record is 192 bytes");
+    check(sizeof(GroupMixerGpu) == 96, "mixer GPU record is 96 bytes");
+    check(sizeof(MaterialGroupGpu) == 224, "group GPU record is 224 bytes");
     check(sizeof(TerrainGroupEntryGpu) == 16, "terrain entry is 16 bytes");
-    check(sizeof(TerrainMixerGpu) == 144, "terrain mixer is 144 bytes");
+    check(sizeof(TerrainMixerGpu) == 176, "terrain mixer is 176 bytes");
     check(sizeof(MaterialMixRefGpu) == 16, "mix ref is 16 bytes");
     // The octree keeps exactly one material index per vertex.
     check(sizeof(int) == 4, "octree brush index stays a single int");
@@ -378,8 +379,58 @@ void testVegetation(const MaterialMixLibrary& library) {
 
 } // namespace
 
+void testVoronoiAndBump() {
+    MaterialMixLibrary lib;
+    lib.setMaterialCount(8);
+    MaterialGroup group;
+    group.name = "VoronoiGroup";
+    group.variations.push_back({3u, 1.0f, 0.0f, 0u});
+    group.variations.push_back({4u, 1.0f, 0.0f, 0u});
+    group.variationInfluence = 0.7f;
+    group.mixer.noiseType = MixingNoiseType::Voronoi;
+    group.mixer.voronoiCellScale = 1.0f;
+    group.mixer.voronoiJitter = 0.8f;
+    lib.addGroup(group);
+    lib.resizeBrushes(8);
+    lib.setBrushGroup(3, 0, 3);
+    check(lib.validate(8).empty(), "voronoi mixer validates");
+
+    NoiseFieldCpu noise(256u, 8u, 1u);
+    MaterialMixEvaluator evaluator(lib, noise);
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    float low = 1.0f, high = 0.0f;
+    for (int i = 0; i < 64; ++i) {
+        const MaterialMixSampleCpu s = evaluator.evaluate(
+            3, glm::vec3(i * 11.0f, 40.0f, i * 7.0f), up);
+        check(s.count >= 1 && s.count <= 4, "voronoi contributions bounded");
+        float sum = 0.0f;
+        for (int c = 0; c < s.count; ++c) sum += s.contributions[c].weight;
+        check(std::fabs(sum - 1.0f) < 2.0e-3f, "voronoi contributions normalized");
+        if (s.count > 1) {
+            low = std::min(low, s.contributions[1].weight);
+            high = std::max(high, s.contributions[1].weight);
+        }
+    }
+    check(high - low > 0.05f, "voronoi mask varies across terrain");
+
+    // Bump mode is a shading-only dominance override: the CPU contributions
+    // used by vegetation are intentionally unchanged.
+    const MaterialMixSampleCpu noiseMode = evaluator.evaluate(3, glm::vec3(10, 40, 20), up);
+    lib.group(0).mixer.blendMode = MixerBlendMode::Bump;
+    const MaterialMixSampleCpu bumpMode = evaluator.evaluate(3, glm::vec3(10, 40, 20), up);
+    check(noiseMode.count == bumpMode.count, "bump mode keeps vegetation contributions");
+    MaterialProperties props;
+    props.bumpMixScale = 2.0f;
+    props.bumpMixBias = 0.1f;
+    props.bumpMixTransition = 0.5f;
+    check(props.bumpMixScale == 2.0f && props.bumpMixBias == 0.1f &&
+              props.bumpMixTransition == 0.5f,
+          "per-material bump parameters are authorable");
+}
+
 int main() {
     testNoise();
+    testVoronoiAndBump();
     testGpuLayout();
 
     constexpr uint32_t kMaterialCount = 128;

@@ -13,6 +13,7 @@ SOURCES=(
     math/TileablePerlinNoise.cpp
     math/NoiseFieldCpu.cpp
     materials/MaterialMixLibrary.cpp
+    materials/TextureMaterialMixer.cpp
     materials/MaterialMixEvaluator.cpp
     scenes/SceneMaterialGroups.cpp
     scenes/SceneVegetationRules.cpp

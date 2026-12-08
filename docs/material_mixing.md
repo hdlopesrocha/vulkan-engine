@@ -83,7 +83,7 @@ Everything else is table lookup plus noise.
 
  shading                                           placement
  ───────                                           ─────────
- SolidSurface.glsl                                 MyApp::buildVegetationSamples()
+ SolidSurface.glsl                                 app::VegetationSampler::buildVegetationSamples()
    evaluateCornerMix() per patch corner              MaterialVegetationContext
      mixEvaluateBrush(brush, worldPos, geomN)          MaterialMixEvaluator  (same math)
        level 2 -> mixEvaluateGroup() per group         VegetationDistribution (rules)
@@ -105,7 +105,7 @@ All records are `std430`-safe and sized so a shader loop is statically bounded.
 The CPU and GPU mirrors are asserted by `static_assert` in `vulkan/ssbo/*.hpp`
 and by `tests/material_mix_test.cpp`.
 
-### Material Group (`MaterialGroup`, `MaterialGroupGpu`, 192 B)
+### Material Group (`MaterialGroup`, `MaterialGroupGpu`, 224 B)
 
 | CPU field (`materials/MaterialGroup.hpp`) | GPU field | Meaning |
 |---|---|---|
@@ -137,7 +137,7 @@ Variations are authored, never sampled randomly. `MaterialMixLibrary::validate()
 reports variations past the four-entry upload budget instead of silently
 truncating them.
 
-### Terrain Group Mixer (`TerrainGroupMixer`, `TerrainMixerGpu`, 144 B)
+### Terrain Group Mixer (`TerrainGroupMixer`, `TerrainMixerGpu`, 176 B)
 
 | CPU field | GPU field | Meaning |
 |---|---|---|
@@ -161,7 +161,7 @@ cannot evaluate the hierarchy (the Blender exporter).
 
 | Field | Meaning |
 |---|---|
-| `mode` | `0` direct (legacy single material), `1` group (level 1 only), `2` terrain mix (level 2 with level 1 inside) |
+| `mode` | `0` direct (legacy single material), `1` group (level 1 only), `2` terrain mix (level 2 with level 1 inside), `3` explicit Texture Mixer weights |
 | `index` | Group id or terrain mixer id |
 | `primary` | Material index whose layer and shading parameters stay authoritative |
 | `flags` | Reserved |
@@ -356,7 +356,7 @@ spelling of the blend weights.
 
 ```
 OctreeRaymarchTable (surface nodes)
-  -> MyApp::buildVegetationSamples(): resolveVertexMaterial + sceneGrassBrushMask
+  -> app::VegetationSampler::buildVegetationSamples(): resolveVertexMaterial + sceneGrassBrushMask
        (+ existing n.y >= 0.35 cliff gate)
   -> MaterialVegetationContext::sampleAt(brush, position, normal)
        MaterialMixEvaluator  (same two-level masks as the shader)
@@ -494,8 +494,8 @@ Reading the numbers:
   that normal cutoff, was 23.0 ms (+117%); skipping low-weight normal samples
   recovered ~6 ms. Trivial patches that resolve to one contribution cost one
   fetch per map, exactly like before.
-- Memory cost is O(palette), not O(terrain): 15 groups × 192 B + 37 mixers ×
-  144 B + brushes × 16 B of tables, plus one 256×256×8 R8 noise array. There is
+- Memory cost is O(palette), not O(terrain): 15 groups × 224 B + 37 mixers ×
+  176 B + brushes × 16 B of tables, plus one 256×256×8 R8 noise array. There is
   no per-vertex or per-chunk growth and no generated combined texture.
 - The A/B switch is headless and data-only, so it can be used to re-measure any
   change to the mix core without editing shaders.
@@ -544,12 +544,93 @@ the GPU shader relies on:
 - LandBrush places mud, mud rocks and every wet material only at or below 6 m
   above the water line, and never classifies the stone-path materials.
 
-Current result: **3715 mix checks + 56004 land-brush checks, 0 failures**.
+Current result: **3847 mix checks + 56004 land-brush checks, 0 failures**.
 
 Shader correctness on the GPU is verified by eye through the debug views above,
 plus the usual validation-layer run (`make run-debug`, and
 `VULKAN_GPU_ASSISTED=1 make run-debug` for descriptor/bounds checks on the new
 bindings).
+
+---
+
+## Explicit Texture Material Mixers (`TextureMix`)
+
+The noise-driven hierarchy is ideal for natural seams, but some authored
+surfaces need exact weights (“50% Grass + 50% Sand”, “40% Sand + 35% Grass +
+25% Rock”). `TextureMaterialMixer` (`materials/TextureMaterialMixer.hpp`) is a
+reusable definition of those weights with **no texture data**: entries are
+existing material ids plus normalized weights (≤4). Each entry inherits its
+Material Group, vegetation density and tint from the group that owns the
+material, so the GPU still samples only the existing texture arrays.
+
+The octree representation does not change: a node stores one `int` brush index.
+`MaterialMixLibrary::bindTextureMixer()` allocates a bounded shared brush index
+(32 slots in the app) per mixer and writes a `MaterialMixReference` with
+`mode == TextureMix`, `index == mixer id`. `MaterialMixCore.glsl` evaluates that
+mode from a new shared record at set 0 binding 18; the result is folded into the
+same four-contribution `MaterialMixResult`, so albedo/normal/roughness/AO,
+triplanar mapping, vegetation density and debug views need no second path.
+Because weights are constants, neighbouring nodes and LOD levels see identical
+values — transitions come from the existing barycentric corner blend, not from
+geometry changes.
+
+Consecutive strokes are predictable: when the node already carries a texture
+mix, `painters/brush/TextureMixerBrush` blends the existing weights with the
+incoming mixer (default factor 0.5) and registers the combined definition via
+`MaterialMixLibrary::getOrCreateTextureMixer()`. Identical combinations share
+one record; the mixer budget (128 definitions) bounds the table. Painting over
+a normal single-material node replaces its index with the mixer's index.
+
+Memory comparison (per terrain node): an inline `uint32_t[4] + float[4]` would
+cost 32 bytes *per node*; the shared mixer table costs 208 bytes *per unique
+combination* plus 16 bytes in the existing per-brush reference table — with
+hundreds of thousands of nodes and a bounded mixer budget, the shared form is
+cheaper and avoids per-node allocations and serialization changes.
+
+CPU vegetation uses the same contributions: `MaterialMixEvaluator` emits the
+authored materials with their weights, so `VegetationDistribution::sample()`
+applies each group's grass/tree rules proportionally (70/30 grass/sand differs
+from 30/70). GPU `mixVegetationDensity()` and `mixPrimaryGroup()` read the
+mixer record directly, keeping grass density and blade tint consistent.
+
+`scripts/test_texture_mixer.sh` covers validation, normalization, dedup and
+lifetime, consecutive blends, weighted vegetation density and CPU/GPU layout
+parity; `scripts/test_material_mix.sh` still passes unchanged.
+
+---
+
+## Noise selection, bump dominance and multi-scale UVs
+
+`GroupMixerSettings::noiseType` selects either the precomputed Perlin fBm slices
+(default) or an analytic **Voronoi** F1 mask. Voronoi keeps all of its knobs
+per mixer — cell scale, seed jitter, border width and distance metric (Euclidean
+or Manhattan) — and reuses the same contrast/width/intensity shaping as Perlin.
+`MixNoise.glsl` implements both and `MaterialMixEvaluator::shapedNoise()` mirrors
+them; the CPU and GPU formulas use the same hash and smoothstep curves. The
+`MixerNoiseControls` widget component dispatches to `PerlinMixControls` or
+`VoronoiMixControls` so only the active noise's parameters are shown.
+
+`GroupMixerSettings::blendMode` can select **Bump height** instead of noise. In
+that mode the shader samples `heightArray` for every contribution at its own
+scaled UVs, applies the material's `bumpMixScale` / `bumpMixBias` /
+`bumpMixTransition`, and uses the mixer's `regionCenter` / `regionWidth` /
+`bumpInfluence` to decide which texture is visibly higher. This is a
+shading-only dominance override: `MaterialMixSampleCpu` weights — and therefore
+vegetation density and forest rules — stay driven by the authored mixer.
+
+Corner UV scales are no longer blended before projection. `rmBlendAtHit()`
+publishes each unique corner scale through `RmSurfaceBlend::uvScales[3]`;
+`shadeSolidSurface()` projects each corner with its own scale and blends the
+sampled results barycentrically. Interpolating two different scales before
+projection introduced a cross-term (`P · ds/dp`) that compressed or reversed
+the pattern inside a triangle and made the texture swim at cell seams.
+`fragUV` remains the averaged scale for debug views and displacement.
+
+The legacy baked `TextureMixerWidget` and two-SDF `BrushInterpolationWidget`
+were removed; the reusable material mixer UI lives in `widgets/mixer/MixerWidget`
+with its noise-specific panels in `widgets/mixer/components/`
+(`PerlinMixControls`, `VoronoiMixControls`, `BumpMixControls`,
+`MixerNoiseControls`).
 
 ---
 

@@ -15,6 +15,9 @@ struct MaterialNamed {
     float tessHeightScale;
     float specularStrength;
     float shininess;
+    float bumpMixScale;       // per-texture height scale for bump-driven mixing
+    float bumpMixBias;        // per-texture height bias
+    float bumpMixTransition;  // per-texture transition width
     bool flipNormalY;
     bool swapNormalXZ;
     bool invertWidth;

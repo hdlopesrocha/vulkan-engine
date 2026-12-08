@@ -42,6 +42,9 @@ Dependency-free procedural noise: integer-hash gradient noise, 3D/4D Perlin with
 
 - `vec2 mixNoiseProject(vec3 worldPos, vec3 geomN)` — 2D world projection matching the surface orientation: `xz` for floors, `zy` when X dominates, `xy` otherwise. Keeps cliffs from stretching the mask and matches the triplanar basis.
 - `float mixNoiseShaped(vec3 worldPos, vec3 geomN, vec4 noise, vec4 blend, vec4 height, float coordIndex)` — one shaped fBm mask in [0,1]. `noise` = `{layer, scale, offsetX, offsetY}`; `blend` = `{intensity, contrast, width, octaves}`; `height.w` is reused as the octave falloff (the height gate itself is applied by the caller). `coordIndex` offsets the sample position by a fixed pair (`37.17`, `-19.31`) to decorrelate the second partition coordinate of >2-way mixes without a second texture.
+- `float mixVoronoiValue(vec2 p, vec4 voronoi, float seed)` — analytic F1 Voronoi mask in [0,1]. `voronoi` = `{cellScale, jitter, border, metric}` (`metric` 0 = Euclidean, 1 = Manhattan). No texture array is used.
+- `float mixNoiseShapedVoronoi(...)` — applies the same contrast/width/intensity shaping to the Voronoi mask.
+- `float mixNoiseShapedSelected(vec3 worldPos, vec3 geomN, vec4 noise, vec4 blend, vec4 height, vec4 voronoi, uvec4 flags, float coordIndex)` — dispatches on `flags.y`: `0` Perlin, `1` Voronoi. Both mixing levels call this wrapper.
 
 
 ## Types
@@ -54,7 +57,7 @@ Dependency-free procedural noise: integer-hash gradient noise, 3D/4D Perlin with
 
 - `Perlin.glsl` uses bit-mixing instead of `fract(sin(dot(...)))`; it is exact at large coordinates and has no vendor-specific behaviour.
 - Include `Perlin.glsl` before [`../weather/WindField.glsl`](../weather/WindField.glsl) and [`../weather/Clouds.glsl`](../weather/Clouds.glsl), which require `perlinNoise3D`. `Perlin2D.glsl` can be included first.
-- `MixNoise.glsl` uses only the precomputed array: no procedural noise is evaluated in the mixing path. The mask is world-space and chunk-independent (`worldPos` in, same mask out), so neighbouring chunks agree at their border.
+- `MixNoise.glsl` uses the precomputed array for Perlin; Voronoi is evaluated analytically per mixer so its cell/jitter/border/metric parameters stay editable. In both cases the mask is world-space and chunk-independent. The mask is world-space and chunk-independent (`worldPos` in, same mask out), so neighbouring chunks agree at their border.
 - Include `MixNoise.glsl` exactly once per module; it is included by [`../solid/MaterialMixCore.glsl`](../solid/MaterialMixCore.glsl) and re-exported through [`../solid/MaterialMixSample.glsl`](../solid/MaterialMixSample.glsl). It declares a set-0 binding, so it is only valid in stages whose pipeline layout carries the scene set (fragment shading, retained vegetation placement compute).
 - `pcgHash()` / `uintToUnitFloat()` are the shared PCG helpers used by other libraries (for example stars and SDF hash noise); they are guarded separately from the rest of `Perlin.glsl`.
 - `fbm()` divides by the accumulated amplitude, so its output stays bounded for any octave count. Octaves are a runtime loop bound; keep it small (≤ 6 in the shared wind field, ≤ 4 in the mixing mask).

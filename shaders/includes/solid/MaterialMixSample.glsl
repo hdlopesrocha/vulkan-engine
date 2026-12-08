@@ -53,8 +53,8 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
     result.vegetation = vec4(0.0);
     result.canopy = 0.0;
 
-    const MaterialMixResult mix = mixEvaluateBrush(brush, pos, geomN, pos.y);
-    result.contributionCount = mix.count;
+    const MaterialMixResult mixResult = mixEvaluateBrush(brush, pos, geomN, pos.y);
+    result.contributionCount = mixResult.count;
 
     // Non-triplanar normals use the screen-space TBN established by the
     // existing shading path; triplanar normals use the shared projection basis.
@@ -66,52 +66,98 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         T = normalize(cross(B, surfaceN));
     }
 
+    // Optional bump-driven dominance. The mix weights themselves stay untouched
+    // (vegetation uses them); only the visible texture contribution is reshaped
+    // by each material's height/bump and the authored blend region.
+    float weights[4];
+    const bool bumpMode = mixUsesBump(brush);
+    const vec4 region = mixBumpRegion(brush);
+    if (bumpMode) {
+        float bumpHeights[4];
+        float lowest = 1.0e9;
+        float highest = -1.0e9;
+        for (int i = 0; i < mixResult.count; ++i) {
+            const MixContribution bc = mixResult.contributions[i];
+            const vec2 bsx = uvX * bc.scale;
+            const vec2 bsy = uvY * bc.scale;
+            const vec2 bsz = uvZ * bc.scale;
+            const vec2 buv = dominantMappingUV(mw, bsx, bsy, bsz);
+            const MaterialNamed bmat = materialNamed(materials[bc.material]);
+            const float h = texture(heightArray, vec3(buv, float(brushLayer(bc.material)))).r;
+            bumpHeights[i] = clamp(h, 0.0, 1.0) * max(bmat.bumpMixScale, 0.0) +
+                             bmat.bumpMixBias;
+            lowest = min(lowest, bumpHeights[i]);
+            highest = max(highest, bumpHeights[i]);
+        }
+        const float span = max(highest - lowest, 1.0e-4);
+        float sum = 0.0;
+        for (int i = 0; i < mixResult.count; ++i) {
+            const float d = (bumpHeights[i] - lowest) / span;
+            const float t = smoothstep(region.x - region.y, region.x + region.y, d);
+            const MaterialNamed cmat = materialNamed(materials[mixResult.contributions[i].material]);
+            const float ownWidth = clamp(cmat.bumpMixTransition, 0.01, 1.0);
+            const float shaped = smoothstep(0.5 - ownWidth, 0.5 + ownWidth, t);
+            weights[i] = mixResult.contributions[i].weight *
+                         mix(1.0, shaped * float(mixResult.count), clamp(region.z, 0.0, 1.0));
+            sum += weights[i];
+        }
+        const float original = max(1.0e-6,
+            dot(vec4(mixResult.contributions[0].weight, mixResult.contributions[1].weight,
+                     mixResult.contributions[2].weight, mixResult.contributions[3].weight), vec4(1.0)));
+        // Re-normalize only the four live slots; loop bound matches the cap.
+        sum = max(sum, 1.0e-6);
+        for (int i = 0; i < mixResult.count; ++i) weights[i] *= original / sum;
+    } else {
+        for (int i = 0; i < mixResult.count; ++i) weights[i] = mixResult.contributions[i].weight;
+    }
+
     vec3 normalAccum = vec3(0.0);
     float dominantWeight = -1.0;
     int dominantMaterial = brush;
     // Find the dominant contribution first: normal maps are only sampled for
     // contributions carrying a meaningful share, which keeps the mixed path at
     // ~2 normal fetches while albedo still blends all four variations.
-    for (int i = 0; i < mix.count; ++i) {
-        if (mix.contributions[i].weight > dominantWeight)
-            dominantWeight = mix.contributions[i].weight;
+    for (int i = 0; i < mixResult.count; ++i) {
+        if (weights[i] > dominantWeight)
+            dominantWeight = weights[i];
     }
     const float normalCutoff = max(dominantWeight * 0.35, 0.02);
 
-    for (int i = 0; i < mix.count; ++i) {
-        const MixContribution c = mix.contributions[i];
+    for (int i = 0; i < mixResult.count; ++i) {
+        const MixContribution c = mixResult.contributions[i];
         const int m = c.material;
         const float s = c.scale;
+        const float cw = weights[i];
         const vec2 sx = uvX * s;
         const vec2 sy = uvY * s;
         const vec2 sz = uvZ * s;
 
-        result.albedo += computeTriplanarAlbedoUVs(mw, m, sx, sy, sz) * c.weight;
+        result.albedo += computeTriplanarAlbedoUVs(mw, m, sx, sy, sz) * cw;
 
-        if (sampleNormal && c.weight >= normalCutoff) {
+        if (sampleNormal && cw >= normalCutoff) {
             if (triplanar) {
                 normalAccum += computeTriplanarNormalBlended(mw, m, surfaceN,
-                                                             sx, sy, sz) * c.weight;
+                                                             sx, sy, sz) * cw;
             } else {
                 const vec2 nuv = dominantMappingUV(mw, sx, sy, sz);
                 vec3 ntex = texture(normalArray,
                                     vec3(nuv, float(brushLayer(m)))).rgb * 2.0 - 1.0;
                 ntex = applyNormalConvention(normalize(ntex),
                                              materials[m].normalParams);
-                normalAccum += normalize(mat3(T, B, surfaceN) * ntex) * c.weight;
+                normalAccum += normalize(mat3(T, B, surfaceN) * ntex) * cw;
             }
         }
 
         const Material mat = materials[m];
-        result.materialFlags += mat.materialFlags * c.weight;
-        result.roughnessAOParams += mat.roughnessAOParams * c.weight;
-        result.specularParams += mat.specularParams * c.weight;
-        result.mappingEnabled += mat.mappingParams.x * c.weight;
-        result.reflectionStrength += materialNamed(mat).reflectionStrength * c.weight;
-        if (materialNamed(mat).kind == 3) result.foliageWeight += c.weight;
+        result.materialFlags += mat.materialFlags * cw;
+        result.roughnessAOParams += mat.roughnessAOParams * cw;
+        result.specularParams += mat.specularParams * cw;
+        result.mappingEnabled += mat.mappingParams.x * cw;
+        result.reflectionStrength += materialNamed(mat).reflectionStrength * cw;
+        if (materialNamed(mat).kind == 3) result.foliageWeight += cw;
 
-        if (c.weight > dominantWeight) {
-            dominantWeight = c.weight;
+        if (cw > dominantWeight) {
+            dominantWeight = cw;
             dominantMaterial = m;
             result.dominantMaterial = m;
             result.dominantGroup = c.group;

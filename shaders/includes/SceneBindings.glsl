@@ -32,6 +32,8 @@ MaterialNamed materialNamed(Material m) {
     n.tessHeightScale = m.mappingParams.w;
     n.specularStrength = m.specularParams.x;
     n.shininess = m.specularParams.y;
+    n.bumpMixScale = m.specularParams.z;
+    n.bumpMixBias = m.specularParams.w;
     n.flipNormalY = m.normalParams.x > 0.5;
     n.swapNormalXZ = m.normalParams.y > 0.5;
     n.invertWidth = m.normalParams.z > 0.5;
@@ -41,6 +43,7 @@ MaterialNamed materialNamed(Material m) {
     n.roughnessFactor = m.roughnessAOParams.x;
     n.aoFactor = m.roughnessAOParams.y;
     n.useAO = m.roughnessAOParams.z > 0.5;
+    n.bumpMixTransition = m.roughnessAOParams.w;
     n.kind = int(m.layerParams.x + 0.5);
     n.textureIndex = int(m.layerParams.y + (m.layerParams.y >= 0.0 ? 0.5 : -0.5));
     n.blendMode = int(m.layerParams.w + 0.5);

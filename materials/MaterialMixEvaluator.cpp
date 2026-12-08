@@ -14,6 +14,37 @@ glm::vec2 noiseProject(const glm::vec3& position, const glm::vec3& normal) {
     return glm::vec2(position.x, position.y);
 }
 
+// CPU twin of mixVoronoiHash / mixVoronoiValue in MixNoise.glsl.
+float voronoiHash(glm::vec2 cell, float seed) {
+    glm::vec3 p = glm::fract(glm::vec3(cell.x, cell.y, cell.x) *
+                                 glm::vec3(0.1031f, 0.1030f, 0.0973f) + seed);
+    p += glm::dot(p, glm::vec3(p.y, p.z, p.x) + 33.33f);
+    return glm::fract((p.x + p.y) * p.z);
+}
+
+float voronoiValue(glm::vec2 p, const GroupMixerSettings& m, float seed) {
+    glm::vec2 q = p * std::max(m.voronoiCellScale, 1.0e-5f) +
+                  glm::vec2(seed * 13.17f, seed * -7.31f);
+    glm::vec2 base = glm::floor(q);
+    float best = 8.0f;
+    for (int j = -1; j <= 1; ++j) {
+        for (int i = -1; i <= 1; ++i) {
+            glm::vec2 cell = base + glm::vec2(static_cast<float>(i), static_cast<float>(j));
+            glm::vec2 h(voronoiHash(cell, seed),
+                        voronoiHash(cell + glm::vec2(17.3f, 9.7f), seed));
+            glm::vec2 site = cell + 0.5f + (h - 0.5f) *
+                             std::clamp(m.voronoiJitter, 0.0f, 1.0f);
+            glm::vec2 d = glm::abs(q - site);
+            const float dist = m.voronoiMetric != 0u ? d.x + d.y : glm::length(d);
+            best = std::min(best, dist);
+        }
+    }
+    const float half = std::clamp(m.voronoiBorder, 0.01f, 1.0f) * 0.5f;
+    const float t = std::clamp((best - (0.5f - half)) / std::max(half * 2.0f, 1.0e-6f),
+                               0.0f, 1.0f);
+    return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+
 float heightGate(const GroupMixerSettings& m, float worldY) {
     if (m.heightInfluence <= 0.0f) return 1.0f;
     const float denom = std::max(m.heightMax, m.heightMin + 1.0e-3f);
@@ -33,25 +64,31 @@ float MaterialMixEvaluator::shapedNoise(const glm::vec3& position,
                   mixer.noiseOffset;
     p += glm::vec2(coordIndex * 37.17f, coordIndex * -19.31f);
 
-    const uint32_t layerCount = std::max(1u, noise_.sliceCount());
-    const uint32_t layer = std::min(mixer.noiseLayer, layerCount - 1u);
-    const int octaves = std::clamp(static_cast<int>(mixer.octaves), 1, 4);
-    const float resolution = static_cast<float>(noise_.resolution());
+    float n = 0.0f;
+    if (mixer.noiseType == MixingNoiseType::Voronoi) {
+        n = voronoiValue(p, mixer, static_cast<float>(mixer.noiseLayer) +
+                                       coordIndex * 3.7f);
+    } else {
+        const uint32_t layerCount = std::max(1u, noise_.sliceCount());
+        const uint32_t layer = std::min(mixer.noiseLayer, layerCount - 1u);
+        const int octaves = std::clamp(static_cast<int>(mixer.octaves), 1, 4);
+        const float resolution = static_cast<float>(noise_.resolution());
 
-    float sum = 0.0f;
-    float norm = 0.0f;
-    float amplitude = 1.0f;
-    float frequency = 1.0f;
-    for (int i = 0; i < 4; ++i) {
-        if (i >= octaves) break;
-        // Pixel coordinates because NoiseFieldCpu wraps at texel resolution.
-        const glm::vec2 texel = p * frequency * resolution;
-        sum += amplitude * noise_.sample(layer, texel.x, texel.y);
-        norm += amplitude;
-        frequency *= 2.03f;
-        amplitude *= std::clamp(mixer.persistence, 0.0f, 1.0f);
+        float sum = 0.0f;
+        float norm = 0.0f;
+        float amplitude = 1.0f;
+        float frequency = 1.0f;
+        for (int i = 0; i < 4; ++i) {
+            if (i >= octaves) break;
+            // Pixel coordinates because NoiseFieldCpu wraps at texel resolution.
+            const glm::vec2 texel = p * frequency * resolution;
+            sum += amplitude * noise_.sample(layer, texel.x, texel.y);
+            norm += amplitude;
+            frequency *= 2.03f;
+            amplitude *= std::clamp(mixer.persistence, 0.0f, 1.0f);
+        }
+        n = sum / std::max(norm, 1.0e-5f);
     }
-    float n = sum / std::max(norm, 1.0e-5f);
     n = std::clamp((n - 0.5f) * std::max(mixer.blendContrast, 0.0f) + 0.5f,
                    0.0f, 1.0f);
     const float halfWidth = std::clamp(mixer.blendWidth, 0.001f, 1.0f) * 0.5f;
@@ -164,6 +201,24 @@ MaterialMixSampleCpu MaterialMixEvaluator::evaluate(uint32_t brush,
         for (int i = 0; i < out.count; ++i) sum += out.contributions[i].weight;
         if (sum > 1.0e-6f)
             for (int i = 0; i < out.count; ++i) out.contributions[i].weight /= sum;
+        return out;
+    }
+    if (ref.mode == MaterialMixMode::TextureMix) {
+        if (ref.index >= library_.textureMixerCount()) {
+            accumulate(out, ref.primary != 0u ? ref.primary : brush, -1, 1.0f, 1.0f);
+            return out;
+        }
+        const TextureMaterialMixer& mixer = library_.textureMixer(ref.index);
+        float total = 0.0f;
+        for (const TextureMaterialMixer::Entry& entry : mixer.entries)
+            total += std::max(entry.weight, 0.0f);
+        if (total <= 1.0e-6f) {
+            accumulate(out, ref.primary != 0u ? ref.primary : brush, -1, 1.0f, 1.0f);
+            return out;
+        }
+        for (const TextureMaterialMixer::Entry& entry : mixer.entries)
+            accumulate(out, entry.material, static_cast<int>(entry.group),
+                       std::max(entry.weight, 0.0f) / total, 1.0f);
         return out;
     }
 

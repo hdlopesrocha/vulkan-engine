@@ -35,6 +35,8 @@ Vertex::brushIndex
       │
       ▼
 MaterialMixEvaluator::evaluate(brush, pos, normal)      (materials/)
+  ├─ Direct / Group / TerrainMix noise hierarchy
+  └─ TextureMix: authored material weights, position-independent
       │  MaterialMixSampleCpu { material, group, weight, scale } × 1..4
       ▼
 VegetationDistribution::sample(mix, pos, normal)

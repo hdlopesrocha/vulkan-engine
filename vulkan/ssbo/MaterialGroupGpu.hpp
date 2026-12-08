@@ -17,4 +17,4 @@ struct alignas(16) MaterialGroupGpu {
     glm::vec4 vegetation;                      // x grass, y bush, z ground, w tree
     glm::vec4 vegetationTint;                  // rgb tint, w canopy coverage
 };
-static_assert(sizeof(MaterialGroupGpu) == 192, "MaterialGroupGpu must be 192 bytes");
+static_assert(sizeof(MaterialGroupGpu) == 224, "MaterialGroupGpu must be 224 bytes");

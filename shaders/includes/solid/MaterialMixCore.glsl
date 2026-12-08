@@ -32,7 +32,9 @@ struct GroupMixerGpu {
     vec4 noise;   // x layer, y scale, z offsetX, w offsetY
     vec4 blend;   // x intensity, y contrast, z width, w octaves
     vec4 height;  // x influence, y min, z max, w persistence
-    uvec4 flags;  // x enabled
+    uvec4 flags;  // x enabled, y noiseType, z blendMode
+    vec4 voronoi; // x cellScale, y jitter, z border, w metric
+    vec4 region;  // x center, y width, z bumpInfluence
 };
 
 struct MaterialGroupGpu {
@@ -58,10 +60,26 @@ struct TerrainMixerGpu {
 };
 
 struct MaterialMixRefGpu {
-    uint mode;     // 0 direct, 1 group, 2 terrain mix
+    uint mode;     // 0 direct, 1 group, 2 terrain mix, 3 explicit texture mix
     uint index;
     uint primary;
     uint flags;
+};
+
+// Explicit weighted blend of existing materials. Shared by many brush indices;
+// no noise and no third mixing level.
+struct TextureMixerEntryGpu {
+    uint material;
+    float weight;
+    uint group;
+    uint flags;
+    vec4 vegetation;   // x grass, y bush, z ground, w tree
+    vec4 tintCanopy;   // rgb tint, w canopy coverage
+};
+
+struct TextureMixerGpu {
+    TextureMixerEntryGpu entries[4];
+    uvec4 counts;      // x = contribution count
 };
 
 layout(set = 0, binding = 15) readonly buffer MaterialGroups {
@@ -72,6 +90,9 @@ layout(std430, set = 0, binding = 16) readonly buffer TerrainMixers {
 };
 layout(std430, set = 0, binding = 17) readonly buffer MaterialMixRefs {
     MaterialMixRefGpu materialMixRefs[];
+};
+layout(std430, set = 0, binding = 18) readonly buffer TextureMixers {
+    TextureMixerGpu textureMixers[];
 };
 
 const int MATERIAL_MIX_MAX_CONTRIBUTIONS = 4;
@@ -186,12 +207,12 @@ void mixEvaluateGroup(uint groupId, uint pin, vec3 worldPos, vec3 geomN,
     if (g.mixer.flags.x == 0u || count == 1) {
         for (int i = 0; i < 4; ++i) w[i] = (i == 0) ? 1.0 : 0.0;
     } else {
-        float a = mixNoiseShaped(worldPos, geomN, g.mixer.noise, g.mixer.blend,
-                                 g.mixer.height, 0.0);
+        float a = mixNoiseShapedSelected(worldPos, geomN, g.mixer.noise, g.mixer.blend,
+                                         g.mixer.height, g.mixer.voronoi, g.mixer.flags, 0.0);
         float b = 0.0;
         if (count > 2)
-            b = mixNoiseShaped(worldPos, geomN, g.mixer.noise, g.mixer.blend,
-                               g.mixer.height, 1.0);
+            b = mixNoiseShapedSelected(worldPos, geomN, g.mixer.noise, g.mixer.blend,
+                                       g.mixer.height, g.mixer.voronoi, g.mixer.flags, 1.0);
         mixPartition(a, b, count, w);
     }
 
@@ -255,6 +276,25 @@ MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN,
         mixNormalize(r);
         return r;
     }
+    if (ref.mode == 3u) {
+        // Explicit authored weights, position-independent by design. The same
+        // result is produced everywhere, so neighbouring nodes and LOD levels
+        // stay continuous without any geometry change.
+        TextureMixerGpu mixer = textureMixers[clamp(int(ref.index), 0,
+                                                    int(textureMixers.length()) - 1)];
+        int count = clamp(int(mixer.counts.x), 0, MATERIAL_MIX_MAX_CONTRIBUTIONS);
+        float total = 0.0;
+        for (int i = 0; i < count; ++i) total += max(mixer.entries[i].weight, 0.0);
+        if (total <= 1.0e-6) {
+            mixAccumulate(r, int(ref.primary), -1, 1.0, 1.0);
+            return r;
+        }
+        for (int i = 0; i < count; ++i)
+            mixAccumulate(r, int(mixer.entries[i].material), int(mixer.entries[i].group),
+                          max(mixer.entries[i].weight, 0.0) / total, 1.0);
+        mixNormalize(r);
+        return r;
+    }
 
     TerrainMixerGpu mixer = terrainMixers[ref.index];
     int groupCount = clamp(int(mixer.counts.x), 1, 4);
@@ -263,12 +303,12 @@ MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN,
     if (mixer.mixer.flags.x == 0u || groupCount == 1) {
         for (int i = 0; i < 4; ++i) w[i] = (i == 0) ? 1.0 : 0.0;
     } else {
-        float a = mixNoiseShaped(worldPos, geomN, mixer.mixer.noise,
-                                 mixer.mixer.blend, mixer.mixer.height, 0.0);
+        float a = mixNoiseShapedSelected(worldPos, geomN, mixer.mixer.noise,
+                                  mixer.mixer.blend, mixer.mixer.height, mixer.mixer.voronoi, mixer.mixer.flags, 0.0);
         float b = 0.0;
         if (groupCount > 2)
-            b = mixNoiseShaped(worldPos, geomN, mixer.mixer.noise,
-                               mixer.mixer.blend, mixer.mixer.height, 1.0);
+            b = mixNoiseShapedSelected(worldPos, geomN, mixer.mixer.noise,
+                                  mixer.mixer.blend, mixer.mixer.height, mixer.mixer.voronoi, mixer.mixer.flags, 1.0);
         mixPartition(a, b, groupCount, w);
     }
 
@@ -300,6 +340,24 @@ MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN,
     return r;
 }
 
+// Bump-driven mix mode: the mixer's blendMode flag decides whether shading
+// should favour the contribution whose height/bump map is visibly higher.
+bool mixUsesBump(int brush) {
+    int idx = clamp(brush, 0, int(materialMixRefs.length()) - 1);
+    MaterialMixRefGpu ref = materialMixRefs[idx];
+    if (ref.mode == 1u) return materialGroups[ref.index].mixer.flags.z == 1u;
+    if (ref.mode == 2u) return terrainMixers[ref.index].mixer.flags.z == 1u;
+    return false;
+}
+
+vec4 mixBumpRegion(int brush) {
+    int idx = clamp(brush, 0, int(materialMixRefs.length()) - 1);
+    MaterialMixRefGpu ref = materialMixRefs[idx];
+    if (ref.mode == 1u) return materialGroups[ref.index].mixer.region;
+    if (ref.mode == 2u) return terrainMixers[ref.index].mixer.region;
+    return vec4(0.5, 0.35, 0.0, 0.0);
+}
+
 // Primary Material Group of a brush (-1 for direct materials). Consumers such
 // as the grass tint read the group's authored vegetation tint without
 // re-running the full mix.
@@ -308,6 +366,9 @@ int mixPrimaryGroup(int brush) {
     MaterialMixRefGpu ref = materialMixRefs[idx];
     if (ref.mode == 1u) return int(ref.index);
     if (ref.mode == 2u) return int(terrainMixers[ref.index].groups[0].group);
+    if (ref.mode == 3u) return int(textureMixers[clamp(int(ref.index), 0,
+                                                       int(textureMixers.length()) - 1)]
+                                       .entries[0].group);
     return -1;
 }
 
@@ -330,11 +391,11 @@ vec4 mixTerrainGroupWeights(int brush, vec3 worldPos, vec3 geomN, float worldY) 
     if (mixer.mixer.flags.x == 0u || groupCount == 1) {
         for (int i = 0; i < 4; ++i) w[i] = (i == 0) ? 1.0 : 0.0;
     } else {
-        float a = mixNoiseShaped(worldPos, geomN, mixer.mixer.noise,
-                                 mixer.mixer.blend, mixer.mixer.height, 0.0);
+        float a = mixNoiseShapedSelected(worldPos, geomN, mixer.mixer.noise,
+                                  mixer.mixer.blend, mixer.mixer.height, mixer.mixer.voronoi, mixer.mixer.flags, 0.0);
         float b = groupCount > 2
-            ? mixNoiseShaped(worldPos, geomN, mixer.mixer.noise,
-                             mixer.mixer.blend, mixer.mixer.height, 1.0)
+            ? mixNoiseShapedSelected(worldPos, geomN, mixer.mixer.noise,
+                                  mixer.mixer.blend, mixer.mixer.height, mixer.mixer.voronoi, mixer.mixer.flags, 1.0)
             : 0.0;
         mixPartition(a, b, groupCount, w);
     }
@@ -366,11 +427,11 @@ vec4 mixGroupVariationWeights(int brush, vec3 worldPos, vec3 geomN, float worldY
     if (g.mixer.flags.x == 0u || count == 1) {
         for (int i = 0; i < 4; ++i) w[i] = (i == 0) ? 1.0 : 0.0;
     } else {
-        float a = mixNoiseShaped(worldPos, geomN, g.mixer.noise, g.mixer.blend,
-                                 g.mixer.height, 0.0);
+        float a = mixNoiseShapedSelected(worldPos, geomN, g.mixer.noise, g.mixer.blend,
+                                         g.mixer.height, g.mixer.voronoi, g.mixer.flags, 0.0);
         float b = count > 2
-            ? mixNoiseShaped(worldPos, geomN, g.mixer.noise, g.mixer.blend,
-                             g.mixer.height, 1.0)
+            ? mixNoiseShapedSelected(worldPos, geomN, g.mixer.noise, g.mixer.blend,
+                                     g.mixer.height, g.mixer.voronoi, g.mixer.flags, 1.0)
             : 0.0;
         mixPartition(a, b, count, w);
     }
@@ -402,6 +463,19 @@ vec4 mixGroupVariationWeights(int brush, vec3 worldPos, vec3 geomN, float worldY
 vec4 mixVegetationDensity(int brush, vec3 worldPos, vec3 geomN, float worldY) {
     MaterialMixResult r = mixEvaluateBrush(brush, worldPos, geomN, worldY);
     vec4 d = vec4(0.0);
+    int idx = clamp(brush, 0, int(materialMixRefs.length()) - 1);
+    MaterialMixRefGpu ref = materialMixRefs[idx];
+    if (ref.mode == 3u) {
+        TextureMixerGpu mixer = textureMixers[clamp(int(ref.index), 0,
+                                                   int(textureMixers.length()) - 1)];
+        int count = clamp(int(mixer.counts.x), 0, MATERIAL_MIX_MAX_CONTRIBUTIONS);
+        float total = 0.0;
+        for (int i = 0; i < count; ++i) total += max(mixer.entries[i].weight, 0.0);
+        if (total <= 1.0e-6) return d;
+        for (int i = 0; i < count; ++i)
+            d += mixer.entries[i].vegetation * (max(mixer.entries[i].weight, 0.0) / total);
+        return d;
+    }
     for (int i = 0; i < r.count; ++i) {
         int g = r.contributions[i].group;
         if (g >= 0)

@@ -16,7 +16,12 @@ GroupMixerGpu toGpu(const GroupMixerSettings& s) {
                         static_cast<float>(s.octaves));
     g.height = glm::vec4(s.heightInfluence, s.heightMin, s.heightMax,
                          s.persistence);
-    g.flags = glm::uvec4(s.active() ? 1u : 0u, 0u, 0u, 0u);
+    g.flags = glm::uvec4(s.active() ? 1u : 0u,
+                         static_cast<uint32_t>(s.noiseType),
+                         static_cast<uint32_t>(s.blendMode), 0u);
+    g.voronoi = glm::vec4(s.voronoiCellScale, s.voronoiJitter,
+                          s.voronoiBorder, static_cast<float>(s.voronoiMetric));
+    g.region = glm::vec4(s.regionCenter, s.regionWidth, s.bumpInfluence, 0.0f);
     return g;
 }
 
@@ -29,7 +34,7 @@ void MaterialMixManager::initialize(VulkanApp* app, const MaterialMixLibrary& li
                 NoiseTextureLibrary::kDefaultSliceCount);
 
     ensureCapacity(app, library.groupCount(), library.terrainMixerCount(),
-                   library.brushCount());
+                   library.brushCount(), library.textureMixerCount());
     ready_ = true;
     uploadedRevision_ = 0;
     uploadIfDirty(app, library);
@@ -41,16 +46,18 @@ void MaterialMixManager::uploadIfDirty(VulkanApp* app,
     if (uploadedRevision_ == library.revision()) return;
     if (library.groupCount() > groupCount_ ||
         library.terrainMixerCount() > terrainMixerCount_ ||
-        library.brushCount() > mixRefCount_) {
+        library.brushCount() > mixRefCount_ ||
+        library.textureMixerCount() > textureMixerCount_) {
         ensureCapacity(app, library.groupCount(), library.terrainMixerCount(),
-                       library.brushCount());
+                       library.brushCount(), library.textureMixerCount());
     }
     buildAndUpload(app, library);
     uploadedRevision_ = library.revision();
 }
 
 void MaterialMixManager::ensureCapacity(VulkanApp* app, size_t groups,
-                                        size_t terrainMixers, size_t refs) {
+                                        size_t terrainMixers, size_t refs, size_t textureMixers) {
+    textureMixers = std::max<size_t>(textureMixers, 1u);
     // Grow-only: a mixer edit (the common case) writes into the existing
     // buffers; only adding groups/mixers reallocates.
     groups = std::max<size_t>(groups, 1u);
@@ -86,6 +93,14 @@ void MaterialMixManager::ensureCapacity(VulkanApp* app, size_t groups,
         mixRefBuffer_ = app->createBuffer(bytes, usage, host);
         mixRefBufferSize_ = bytes;
         mixRefCount_ = refs;
+    }
+    if (needs(textureMixerCount_, textureMixers)) {
+        const size_t bytes = sizeof(TextureMixerGpu) * textureMixers;
+        VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        if (app->useDescriptorBuffer()) usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        textureMixerBuffer_ = app->createBuffer(bytes, usage, host);
+        textureMixerBufferSize_ = bytes;
+        textureMixerCount_ = textureMixers;
     }
 }
 
@@ -153,6 +168,27 @@ void MaterialMixManager::buildAndUpload(VulkanApp* app,
         refs[i].flags = 0;
     }
 
+    std::vector<TextureMixerGpu> textureMixers(textureMixerCount_);
+    for (size_t i = 0; i < library.textureMixerCount(); ++i) {
+        const TextureMaterialMixer& src = library.textureMixer(i);
+        TextureMixerGpu& dst = textureMixers[i];
+        dst.counts = glm::uvec4(
+            static_cast<uint32_t>(std::min<size_t>(
+                src.entries.size(), TextureMaterialMixer::kMaxContributions)), 0u, 0u, 0u);
+        for (size_t e = 0; e < TextureMaterialMixer::kMaxContributions; ++e) {
+            TextureMixerEntryGpu& ge = dst.entries[e];
+            if (e < src.entries.size()) {
+                const TextureMaterialMixer::Entry& se = src.entries[e];
+                ge.material = se.material;
+                ge.weight = se.weight;
+                ge.group = se.group;
+                ge.flags = se.flags;
+                ge.vegetation = se.vegetation;
+                ge.tintCanopy = se.tintCanopy;
+            }
+        }
+    }
+
     if (groupBuffer_.mappedData)
         std::memcpy(groupBuffer_.mappedData, groups.data(),
                     sizeof(MaterialGroupGpu) * groups.size());
@@ -162,4 +198,7 @@ void MaterialMixManager::buildAndUpload(VulkanApp* app,
     if (mixRefBuffer_.mappedData)
         std::memcpy(mixRefBuffer_.mappedData, refs.data(),
                     sizeof(MaterialMixRefGpu) * refs.size());
+    if (textureMixerBuffer_.mappedData)
+        std::memcpy(textureMixerBuffer_.mappedData, textureMixers.data(),
+                    sizeof(TextureMixerGpu) * textureMixers.size());
 }

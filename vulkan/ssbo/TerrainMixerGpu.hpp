@@ -12,4 +12,4 @@ struct alignas(16) TerrainMixerGpu {
     TerrainGroupEntryGpu groups[4];            // 64 bytes
     glm::uvec4 counts;                         // x = group count
 };
-static_assert(sizeof(TerrainMixerGpu) == 144, "TerrainMixerGpu must be 144 bytes");
+static_assert(sizeof(TerrainMixerGpu) == 176, "TerrainMixerGpu must be 176 bytes");

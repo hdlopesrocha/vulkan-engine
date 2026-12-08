@@ -13,7 +13,7 @@ Reusable GPU resource helpers built on `VulkanApp` and VMA. `Buffer` is the comm
 | `TextureTriple.hpp` | Source paths for one material's albedo/normal/bump (plus optional roughness/AO) textures. |
 | `TextureArrayManager.hpp`, `.cpp` | Five `sampler2DArray` textures (albedo, normal, bump, roughness, AO), samplers, per-layer views/ImGui ids, layout tracking, versioning and allocation listeners. |
 | `MaterialManager.hpp`, `.cpp` | Material palette SSBO plus the per-brush `{type,index}` image-source table; converts `MaterialProperties` to the shared `Material` layout. |
-| `MaterialMixManager.hpp`, `.cpp` | GPU owner of the hierarchical material-mixing data: host-visible Material Group, Terrain Group Mixer and per-brush `MaterialMixRef` SSBOs plus the `NoiseTextureLibrary` array. Re-uploads only when `MaterialMixLibrary::revision()` changes. |
+| `MaterialMixManager.hpp`, `.cpp` | GPU owner of the hierarchical material-mixing data: host-visible Material Group, Terrain Group Mixer, shared explicit-weight Texture Mixer and per-brush `MaterialMixRef` SSBOs plus the `NoiseTextureLibrary` array. Re-uploads only when `MaterialMixLibrary::revision()` changes. |
 | `SkySphere.hpp`, `.cpp` | Packs and uploads the `SkyUniform` buffer (sky gradient, clouds incl. `cloudTint`, atmosphere, celestial and dynamic snow blocks); the moon's angular radius is derived from its distance. No geometry is owned here. |
 | `StagingRingBuffer.hpp`, `.cpp` | VMA-backed host-visible ring with a free list, used by one-shot buffer uploads. |
 | `VertexBufferObject.hpp`, `.cpp` | Vertex buffer + index buffer + index count bundle; the `.cpp` is a translation-unit stub. |

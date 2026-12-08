@@ -40,18 +40,18 @@ Owns the material-palette storage buffer and the per-brush `{type, index}` image
 
 ### `MaterialMixManager` (`MaterialMixManager.hpp`)
 
-GPU owner of the hierarchical material-mixing data: Material Group records, Terrain Group Mixer records, the per-brush `MaterialMixRef` table and the shared `NoiseTextureLibrary`. All SSBOs are host-visible and capacity-sized.
+GPU owner of the hierarchical material-mixing data: Material Group records, Terrain Group Mixer records, shared explicit-weight Texture Mixer records, the per-brush `MaterialMixRef` table and the shared `NoiseTextureLibrary`. All SSBOs are host-visible and capacity-sized.
 
 - `MaterialMixManager() = default`; `~MaterialMixManager() = default`.
-- `void initialize(VulkanApp* app, const MaterialMixLibrary& library)` — creates the noise array (`256×256`, 8 slices by default), sizes the three SSBOs for the current library counts, then uploads once. Throws `std::runtime_error` when `app` is null.
+- `void initialize(VulkanApp* app, const MaterialMixLibrary& library)` — creates the noise array (`256×256`, 8 slices by default), sizes the four SSBOs for the current library counts, then uploads once. Throws `std::runtime_error` when `app` is null.
 - `void uploadIfDirty(VulkanApp* app, const MaterialMixLibrary& library)` — no-op unless `library.revision()` differs from `uploadedRevision()`; grows capacity when counts increased and rebuilds the mapped records.
 - `bool ready() const` — set after `initialize`.
-- `Buffer& groupBuffer()`, `Buffer& terrainMixerBuffer()`, `Buffer& mixRefBuffer()` — host-visible `VK_BUFFER_USAGE_STORAGE_BUFFER_BIT` buffers (plus `SHADER_DEVICE_ADDRESS_BIT` when descriptor buffers are enabled).
-- `size_t groupBufferSize() const`, `size_t terrainMixerBufferSize() const`, `size_t mixRefBufferSize() const` — byte sizes.
+- `Buffer& groupBuffer()`, `Buffer& terrainMixerBuffer()`, `Buffer& mixRefBuffer()`, `Buffer& textureMixerBuffer()` — host-visible `VK_BUFFER_USAGE_STORAGE_BUFFER_BIT` buffers (plus `SHADER_DEVICE_ADDRESS_BIT` when descriptor buffers are enabled).
+- `size_t groupBufferSize() const`, `size_t terrainMixerBufferSize() const`, `size_t mixRefBufferSize() const`, `size_t textureMixerBufferSize() const` — byte sizes.
 - `NoiseTextureLibrary& noise()`, `const NoiseTextureLibrary& noise() const`.
-- `size_t groupCount() const`, `size_t terrainMixerCount() const`, `size_t mixRefCount() const` — buffer capacities, not the live library counts.
+- `size_t groupCount() const`, `size_t terrainMixerCount() const`, `size_t mixRefCount() const`, `size_t textureMixerCount() const` — buffer capacities, not the live library counts.
 - `uint64_t uploadedRevision() const`.
-- Private `void ensureCapacity(VulkanApp* app, size_t groups, size_t terrainMixers, size_t refs)` and `void buildAndUpload(VulkanApp* app, const MaterialMixLibrary& library)`.
+- Private `void ensureCapacity(VulkanApp* app, size_t groups, size_t terrainMixers, size_t refs, size_t textureMixers)` and `void buildAndUpload(VulkanApp* app, const MaterialMixLibrary& library)`.
 
 ### `SkySphere` (`SkySphere.hpp`)
 

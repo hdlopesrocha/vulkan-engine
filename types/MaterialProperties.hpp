@@ -27,6 +27,11 @@ struct MaterialProperties {
 
     float specularStrength = 0.5f;
     float shininess = 32.0f;
+    // Bump-driven material mixing: per-texture height scale/bias and the
+    // width of the transition used when deciding which texture is on top.
+    float bumpMixScale = 1.0f;
+    float bumpMixBias = 0.0f;
+    float bumpMixTransition = 0.35f;
     // Mirror amount [0..1]: 1 = full environment mirror at every viewing
     // angle, 0 = no reflection. Terrain materials keep the 0 default so they
     // stay matte; reflective objects opt in with explicit values (e.g. the

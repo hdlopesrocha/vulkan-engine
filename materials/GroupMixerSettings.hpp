@@ -4,6 +4,9 @@
 
 #include <glm/glm.hpp>
 
+#include "MixerBlendMode.hpp"
+#include "MixingNoiseType.hpp"
+
 // Shared configuration for one noise-driven mixing level. Both levels use the
 // same knobs: the group mixer consumes it to blend texture variations inside a
 // Material Group, and the Terrain Group Mixer consumes it to blend the final
@@ -32,6 +35,22 @@ struct GroupMixerSettings {
     float heightInfluence = 0.0f;
     float heightMin = -1.0e9f;
     float heightMax = 1.0e9f;
+
+    // ── Noise selection ──────────────────────────────────────────────────────
+    MixingNoiseType noiseType = MixingNoiseType::Perlin;
+    // Analytic Voronoi mask (used only when noiseType == Voronoi).
+    float voronoiCellScale = 1.0f;   // cells per noise-space unit (noiseScale still applies)
+    float voronoiJitter = 0.85f;     // how far cell seeds move from the centre
+    float voronoiBorder = 0.35f;     // transition band around the cell boundary
+    uint32_t voronoiMetric = 0;      // 0 = Euclidean, 1 = Manhattan
+
+    // ── Bump-height dominance ────────────────────────────────────────────────
+    MixerBlendMode blendMode = MixerBlendMode::Noise;
+    // Smoothstep region applied to the height difference. Moving the centre
+    // below 0.5 favours the incoming texture; above 0.5 favours the existing one.
+    float regionCenter = 0.5f;
+    float regionWidth = 0.35f;
+    float bumpInfluence = 1.0f;      // 0 disables the bump override
 
     // True when the settings would produce any spatial variation. A disabled
     // mixer is resolved to a single material on the CPU and costs no fetches.

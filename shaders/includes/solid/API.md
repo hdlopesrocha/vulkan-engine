@@ -17,6 +17,7 @@ Bindings declared by the mixing core:
 | `MaterialMixCore.glsl` | set 0 binding 15 | `layout(std430, set = 0, binding = 15) readonly buffer MaterialGroups { MaterialGroupGpu materialGroups[]; }` |
 | `MaterialMixCore.glsl` | set 0 binding 16 | `layout(std430, set = 0, binding = 16) readonly buffer TerrainMixers { TerrainMixerGpu terrainMixers[]; }` |
 | `MaterialMixCore.glsl` | set 0 binding 17 | `layout(std430, set = 0, binding = 17) readonly buffer MaterialMixRefs { MaterialMixRefGpu materialMixRefs[]; }` |
+| `MaterialMixCore.glsl` | set 0 binding 18 | `layout(std430, set = 0, binding = 18) readonly buffer TextureMixers { TextureMixerGpu textureMixers[]; }` |
 
 Required before inclusion:
 
@@ -53,16 +54,16 @@ Required before inclusion:
 - `float mixHeightGate(vec4 height, float worldY)` — `smoothstep(heightMin, heightMax)` faded by `heightInfluence`; influence `0` disables the gate and returns 1.
 - `void mixPartition(float a, float b, int count, out float w[4])` — smooth 2/3/4-way partition whose weights sum to 1 by construction.
 - `void mixEvaluateGroup(uint groupId, uint pin, vec3 worldPos, vec3 geomN, float worldY, float terrainWeight, inout MaterialMixResult r)` — level 1: shaped noise → partition → per-variation `weight * 2^(2*bias)` → the pinned variation is raised to at least 0.5 and the others scaled by `variationInfluence`, then height-gated and accumulated with the group's `textureScale`.
-- `MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN, float worldY)` — full resolution of one brush: direct (one contribution), group (level 1) or terrain mix (level 2 → level 1 per participating group). Returns normalized, at most four contributions.
-- `int mixPrimaryGroup(int brush)` — primary Material Group id of a brush (`-1` for direct materials); used by the grass tint without re-running the mix.
+- `MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN, float worldY)` — full resolution of one brush: direct (one contribution), group (level 1), terrain mix (level 2 → level 1 per participating group) or texture mix (explicit authored weights from binding 18). Returns normalized, at most four contributions.
+- `int mixPrimaryGroup(int brush)` — primary Material Group id of a brush (`-1` for direct materials; first entry's group for a texture mix); used by the grass tint without re-running the mix.
 - `uvec2 mixDebugIds(int brush)` — `{mode, index}` of a brush: mode `0` direct, `1` group (index = group id), `2` terrain mix (index = terrain mixer id).
 - `vec4 mixTerrainGroupWeights(int brush, vec3 worldPos, vec3 geomN, float worldY)` — level-2 partition weights (debug view 67); `vec4(0)` for non-terrain-mix brushes.
 - `vec4 mixGroupVariationWeights(int brush, vec3 worldPos, vec3 geomN, float worldY)` — level-1 variation weights of the primary group (debug view 66); `vec4(0)` for direct brushes.
-- `vec4 mixVegetationDensity(int brush, vec3 worldPos, vec3 geomN, float worldY)` — `{grass, bush, ground, tree}` density weighted by the resolved contributions; the retained GPU placement path uses component `x`.
+- `vec4 mixVegetationDensity(int brush, vec3 worldPos, vec3 geomN, float worldY)` — `{grass, bush, ground, tree}` density weighted by the resolved contributions (for texture mixes the mixer entry's own vegetation vector is used); the retained GPU placement path uses component `x`.
 
 ### Per-corner sampling (`MaterialMixSample.glsl`)
 
-- `CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw, bool triplanar, vec3 pos, vec3 geomN, vec3 surfaceN, bool sampleNormal)` — resolves the brush once and returns blended albedo, blended normal, dominant roughness/AO, weighted material parameters (`materialFlags`, `roughnessAOParams`, `specularParams`, `mappingEnabled`, `reflectionStrength`, `foliageWeight`) plus the debug/vegetation fields (`dominantMaterial`, `dominantGroup`, `contributionCount`, `groupCount`, `groupWeights`, `groupIds`, `vegetation`, `canopy`). Albedo blends every contribution; normals are sampled for contributions with `weight >= max(dominantWeight * 0.35, 0.02)` and renormalized; roughness/AO use the dominant contribution.
+- `CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw, bool triplanar, vec3 pos, vec3 geomN, vec3 surfaceN, bool sampleNormal)` — resolves the brush once and returns blended albedo, blended normal, dominant roughness/AO, weighted material parameters (`materialFlags`, `roughnessAOParams`, `specularParams`, `mappingEnabled`, `reflectionStrength`, `foliageWeight`) plus the debug/vegetation fields (`dominantMaterial`, `dominantGroup`, `contributionCount`, `groupCount`, `groupWeights`, `groupIds`, `vegetation`, `canopy`). Albedo blends every contribution; normals are sampled for contributions with `weight >= max(dominantWeight * 0.35, 0.02)` and renormalized; roughness/AO use the dominant contribution. When the resolving mixer selects `MixerBlendMode::Bump`, each contribution's `heightArray` value is first scaled/biased by its material's bump parameters and the shared blend region decides which texture is visibly higher; the resolved weights used by vegetation are unchanged (shading-only override).
 - `vec3 mixGroupDebugColor(int group)` — stable golden-ratio hue per group id (grey for `-1`), used by debug views 65 and 69.
 
 ### Triplanar sampling (`Triplanar.glsl`)
@@ -87,10 +88,10 @@ Mixing records (std430, sizes asserted by the C++ mirrors in `vulkan/ssbo/`):
 | Type | Fields | Notes |
 |------|--------|-------|
 | `MaterialVariationGpu` | `uint materialIndex`, `float weight`, `float bias`, `uint flags` | 16 B; varies the assigned material's family |
-| `GroupMixerGpu` | `vec4 noise` (layer/scale/offsetX/offsetY), `vec4 blend` (intensity/contrast/width/octaves), `vec4 height` (influence/min/max/persistence), `uvec4 flags` (x = enabled) | 64 B; shared by both levels |
-| `MaterialGroupGpu` | `GroupMixerGpu mixer`, `MaterialVariationGpu variations[4]`, `uvec4 counts` (x = variation count), `vec4 params` (x = variationInfluence, y = textureScale), `vec4 vegetation` (grass/bush/ground/tree), `vec4 vegetationTint` (rgb tint, w canopy) | 192 B |
+| `GroupMixerGpu` | `vec4 noise`, `vec4 blend`, `vec4 height`, `uvec4 flags` (x enabled, y noiseType, z blendMode), `vec4 voronoi` (cellScale/jitter/border/metric), `vec4 region` (center/width/bumpInfluence) | 96 B; shared by both levels |
+| `MaterialGroupGpu` | `GroupMixerGpu mixer`, `MaterialVariationGpu variations[4]`, `uvec4 counts` (x = variation count), `vec4 params` (x = variationInfluence, y = textureScale), `vec4 vegetation` (grass/bush/ground/tree), `vec4 vegetationTint` (rgb tint, w canopy) | 224 B |
 | `TerrainGroupEntryGpu` | `uint group`, `uint primaryMaterial`, `float weight`, `uint flags` | 16 B |
-| `TerrainMixerGpu` | `GroupMixerGpu mixer`, `TerrainGroupEntryGpu groups[4]`, `uvec4 counts` (x = group count) | 144 B |
+| `TerrainMixerGpu` | `GroupMixerGpu mixer`, `TerrainGroupEntryGpu groups[4]`, `uvec4 counts` (x = group count) | 176 B |
 | `MaterialMixRefGpu` | `uint mode` (0 direct, 1 group, 2 terrain mix), `uint index`, `uint primary`, `uint flags` | 16 B; one per brush index |
 | `MixContribution` | `int material`, `int group` (`-1` = direct), `float weight`, `float scale` | contribution of the resolved result |
 | `MaterialMixResult` | `MixContribution contributions[4]`, `int count` | at most `MATERIAL_MIX_MAX_CONTRIBUTIONS` = 4 |
@@ -101,6 +102,7 @@ The stage interfaces use the location constants from [`../Locations.glsl`](../Lo
 ## Contracts
 
 - `SolidTesc.glsl` must see `SceneBindings.glsl` and `Locations.glsl`; it declares the `vertices = 3` layout itself. `SolidTese.glsl` must see `Textures.glsl`, `Common.glsl` and `Displacement.glsl`; it declares the `triangles` layout itself.
+- Per-corner UV scales (`fragUVScale0/1/2`) are projected with their own scale before the barycentric colour blend; the legacy `fragUV` is the averaged scale and is kept only for debug/displacement consumers. Blending scales before projection creates a cross-term that compresses/stretches the pattern and makes it swim at cell seams.
 - `shadeSolidSurface()` requires the caller's varyings, `ubo`, textures, `solidShadowTrace()` and the triplanar helpers in scope. It writes `outColor` and can return early for debug views.
 - Raster and octree paths must evaluate the same displacement: the TES applies `(height - 0.5) * tessHeightScale`; `materialDisplacementLod()` is the explicit-LOD twin used where implicit derivatives are invalid.
 - `Triplanar.glsl` UV math must match [`../Common.glsl`](../Common.glsl) (`sampleHeightTriplanarW`) so height and albedo align.

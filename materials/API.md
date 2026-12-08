@@ -16,14 +16,54 @@ How one brush/material index resolves.
 | `Direct` | `0` | Sample the material's own texture layer (legacy path). |
 | `Group` | `1` | Blend the variations of one Material Group (level 1 only). |
 | `TerrainMix` | `2` | Evaluate a Terrain Group Mixer (level 2, with level 1 inside). |
+| `TextureMix` | `3` | Explicit weighted blend from a shared `TextureMaterialMixer` record (no noise). |
 
 ```cpp
 enum class MaterialMixMode : uint32_t {
     Direct = 0,
     Group = 1,
     TerrainMix = 2,
+    TextureMix = 3,
 };
 ```
+
+### `TextureMaterialMixer` (`TextureMaterialMixer.hpp`)
+
+```cpp
+struct TextureMaterialMixer {
+    struct Entry {
+        uint32_t material; float weight; uint32_t group; uint32_t flags;
+        glm::vec4 vegetation;   // grass, bush, ground, tree
+        glm::vec4 tintCanopy;   // rgb tint, canopy coverage
+    };
+    static constexpr uint32_t kMaxContributions = 4;
+    std::string name;
+    std::vector<Entry> entries;
+    uint32_t id = 0;
+    int addMaterial(uint32_t material, float weight);
+    bool removeMaterial(uint32_t material);
+    bool setWeight(uint32_t material, float weight);
+    float weightOf(uint32_t material) const;
+    const Entry* entryFor(uint32_t material) const;
+    bool normalize();
+    bool valid(uint32_t materialCount = 0) const;
+    void replace(const TextureMaterialMixer& other);
+    void merge(const TextureMaterialMixer& other, float factor = 0.5f);
+    static TextureMaterialMixer blended(const TextureMaterialMixer&,
+                                        const TextureMaterialMixer&, float factor = 0.5f);
+    std::string contentKey() const;
+};
+```
+
+### `MixingNoiseType` (`MixingNoiseType.hpp`) / `MixerBlendMode` (`MixerBlendMode.hpp`)
+
+```cpp
+enum class MixingNoiseType : uint32_t { Perlin = 0, Voronoi = 1 };
+enum class MixerBlendMode : uint32_t { Noise = 0, Bump = 1 };
+```
+
+`TextureMix` explicit-weight mixers do not use either knob: they are authored
+constants. Noise settings belong to Material Groups and Terrain Group Mixers.
 
 ## Structs
 
@@ -45,6 +85,15 @@ Shared configuration for one noise-driven mixing level; consumed by both
 | `heightInfluence` | `float` | `0.0f` | World-height gate influence `[0, 1]`. |
 | `heightMin` | `float` | `-1.0e9f` | Gate lower edge in world metres. |
 | `heightMax` | `float` | `1.0e9f` | Gate upper edge in world metres. |
+| `noiseType` | `MixingNoiseType` | `Perlin` | `Perlin` reads precomputed fBm slices; `Voronoi` is analytic. |
+| `voronoiCellScale` | `float` | `1.0f` | Voronoi cells per noise-space unit. |
+| `voronoiJitter` | `float` | `0.85f` | Cell-seed displacement `[0, 1]`. |
+| `voronoiBorder` | `float` | `0.35f` | Cell-boundary transition width `[0.01, 1]`. |
+| `voronoiMetric` | `uint32_t` | `0` | `0` Euclidean, `1` Manhattan. |
+| `blendMode` | `MixerBlendMode` | `Noise` | `Bump` uses height maps to decide which texture is visible. |
+| `regionCenter` | `float` | `0.5f` | Bump blend-region centre; below 0.5 favours the incoming material. |
+| `regionWidth` | `float` | `0.35f` | Width of the bump blend region. |
+| `bumpInfluence` | `float` | `1.0f` | Strength of the bump dominance override. |
 
 ```cpp
 bool active() const; // blendIntensity > 0 && blendWidth > 0 && octaves > 0
@@ -179,6 +228,8 @@ MaterialMixLibrary(); // implicit default constructor (no user-declared ctor)
 uint32_t addGroup(MaterialGroup group);
 uint32_t addTerrainMixer(TerrainGroupMixer mixer);
 uint32_t addMixDefinition(MaterialMixDefinition definition);
+uint32_t addTextureMixer(TextureMaterialMixer mixer);
+int getOrCreateTextureMixer(const TextureMaterialMixer& mixer);
 
 MaterialGroup& group(uint32_t id);
 const MaterialGroup& group(uint32_t id) const;
@@ -186,21 +237,30 @@ TerrainGroupMixer& terrainMixer(uint32_t id);
 const TerrainGroupMixer& terrainMixer(uint32_t id) const;
 MaterialMixDefinition& mixDefinition(uint32_t id);
 const MaterialMixDefinition& mixDefinition(uint32_t id) const;
+TextureMaterialMixer& textureMixer(uint32_t id);
+const TextureMaterialMixer& textureMixer(uint32_t id) const;
 
 [[nodiscard]] int findGroup(std::string_view name) const;
 [[nodiscard]] int findTerrainMixer(std::string_view name) const;
 [[nodiscard]] int findMixDefinition(std::string_view name) const;
+[[nodiscard]] int findTextureMixer(std::string_view name) const;
 
 [[nodiscard]] size_t groupCount() const;
 [[nodiscard]] size_t terrainMixerCount() const;
 [[nodiscard]] size_t mixDefinitionCount() const;
+[[nodiscard]] size_t textureMixerCount() const;
+static constexpr uint32_t kMaxTextureMixers = 128;
 
 void resizeBrushes(size_t count);
 [[nodiscard]] size_t brushCount() const;
 
 void setBrushGroup(uint32_t brush, uint32_t groupId, uint32_t primaryMaterial);
 void setBrushMix(uint32_t brush, uint32_t definitionId);
+void setBrushTextureMix(uint32_t brush, uint32_t mixerId, uint32_t primaryMaterial);
 void setBrushDirect(uint32_t brush, uint32_t material);
+void setTextureMixerBrushRange(uint32_t first, uint32_t count);
+int bindTextureMixer(uint32_t mixerId);
+[[nodiscard]] int textureMixerBrush(uint32_t mixerId) const;
 [[nodiscard]] MaterialMixReference resolve(uint32_t brush) const;
 
 void setMaterialCount(uint32_t count);
@@ -216,7 +276,14 @@ void touch();
 Behaviour:
 
 - `addGroup` assigns `group.id = groups_.size()` and returns it; same pattern
-  for `addTerrainMixer` and `addMixDefinition`.
+  for `addTerrainMixer`, `addMixDefinition` and `addTextureMixer`.
+- `addTextureMixer` decorates each entry with the group/vegetation/tint of the
+  owning Material Group, so a mixer references existing materials only.
+  `getOrCreateTextureMixer` deduplicates by normalized material/weight content,
+  reuses an id when possible and returns `-1` at `kMaxTextureMixers`.
+- `setTextureMixerBrushRange` reserves a bounded brush-index range;
+  `bindTextureMixer` allocates one shared index per mixer (idempotent) and
+  `setBrushTextureMix` makes that index resolve to `MaterialMixMode::TextureMix`.
 - `group`/`terrainMixer`/`mixDefinition` throw `std::out_of_range` for an
   unknown id. `findGroup`, `findTerrainMixer` and `findMixDefinition` return
   `-1` when the name is absent.
