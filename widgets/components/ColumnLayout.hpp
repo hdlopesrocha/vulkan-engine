@@ -118,6 +118,11 @@ inline void LayoutSections(const std::vector<ColumnSection>& sections,
     for (int i = 0; i < n; ++i) {
         const float h = cachedH[i] > 1.0f ? cachedH[i] : 170.0f;
         int best = -1;
+        if (sections[i].forceNewColumn) {
+            best = static_cast<int>(colH.size());
+            colH.emplace_back(0.0f);
+            colW.emplace_back(0.0f);
+        }
         float bestRem = 1e30f;
         for (int c = 0; c < static_cast<int>(colH.size()); ++c) {
             const float rem = flowH - colH[c];

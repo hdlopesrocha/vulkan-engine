@@ -14,6 +14,7 @@ edited value changed.
 | `ColumnSection.hpp` | Column layout section fed to `LayoutSections`: `kColumnWidth` and the `draw`/`width` pair. |
 | `ColumnLayout.hpp` | Multi-column panel layout: `BeginColumnWindow`, separators, labelled fields/sliders/colour rows and `LayoutSections`. |
 | `FilePicker.hpp/.cpp` | Popup file picker with extension filter, directory navigation, bookmarks, save mode and an optional header line. |
+| `PaginatedTexturePicker.hpp/.cpp` | Page-limited (3 rows by default) texture grid spanning the available width, with page navigation and optional item labels. |
 | `ScrollablePicker.hpp/.cpp` | Horizontally scrollable thumbnail picker with rows, centring and optional index tooltips. |
 | `MaterialEditor.hpp` | Shared `MaterialProperties` editor (material kind, Angular origin, blend mode, video slot); used by the Textures, Mixer and Video panels. |
 | `TexturePreview.hpp/.cpp` | Square texture preview with checkerboard background, resolution and format text. |

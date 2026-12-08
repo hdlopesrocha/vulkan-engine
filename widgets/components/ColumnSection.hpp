@@ -12,10 +12,13 @@ constexpr float kColumnWidth = 256.0f;
 struct ColumnSection {
     std::function<void()> draw;
     float width = kColumnWidth;
+    // Start this section in a fresh column, regardless of remaining height.
+    bool forceNewColumn = false;
 
     ColumnSection() = default;
-    ColumnSection(std::function<void()> fn, float w = kColumnWidth)
-        : draw(std::move(fn)), width(w) {}
+    ColumnSection(std::function<void()> fn, float w = kColumnWidth,
+                  bool newColumn = false)
+        : draw(std::move(fn)), width(w), forceNewColumn(newColumn) {}
 };
 
 } // namespace ImGuiComponents

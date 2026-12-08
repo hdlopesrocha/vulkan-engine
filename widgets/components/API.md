@@ -47,8 +47,9 @@ RAII guard for an ImGui window: calls `Begin` on construction and `End` on destr
 - `float EstimateSectionHeight(int controlRows)` — height estimate for column packing.
 - `void LayoutSections(const std::vector<ColumnSection>& sections, std::vector<float>& cachedH, const std::vector<float>& estimates)` — flows sections into balanced columns and updates `cachedH` from measured heights.
 
-### `ImGuiComponents` (`ScrollablePicker.hpp`, `TexturePreview.hpp`, `TexturePreviewTabs.hpp`)
+### `ImGuiComponents` (`ScrollablePicker.hpp`, `PaginatedTexturePicker.hpp`, `TexturePreview.hpp`, `TexturePreviewTabs.hpp`)
 
+- `bool PaginatedTexturePicker(const char* id, size_t count, size_t& selected, int& page, const std::function<ImTextureID(size_t)>& texture, const std::function<const char*(size_t)>& label = {}, const std::function<void(size_t, const ImVec2&, const ImVec2&)>& itemDraw = {}, float thumb = 56.0f, int rows = 3, float width = 0.0f)` — 3-row page-limited grid spanning the available width; `page` is caller-owned, labels list groups and `itemDraw` paints custom tiles (e.g. mixer mask thumbnails).
 - `bool ScrollableTexturePicker(const char* id, size_t count, size_t& currentIndex, std::function<ImTextureID(size_t)> getTexture, float thumb = 48.0f, int rows = 1, bool centerOnSelection = false, bool showTooltip = true, float width = 0.0f)` — horizontally scrolling thumbnail picker; returns true when the selection changed.
 - `void RenderTexturePreview(ImTextureID texID, float previewSize, uint32_t width, uint32_t height, const char* format)` — square checkerboard preview plus resolution/format text; draws a placeholder when `texID` is null.
 - `void RenderTexturePreviewTabs(const char* id, std::shared_ptr<TextureMixer> textures, std::vector<MixerParameters>& mixerParams, size_t& currentMixerIndex, int& previewSource, int& activeMap, bool showNoise)` — Albedo/Normal/Bump tab bar; updates the three in/out references in place.
@@ -80,6 +81,7 @@ Moved to [`../mixer/components/API.md`](../mixer/components/API.md):
 - **Build gating:** the folder is compiled only with `-DUSE_IMGUI`; nothing here is linked into the headless server.
 - **Linkage:** `ColumnLayout`, `MaterialEditor`, `SecondarySdfControls`, `ImGuiHelpers` and `QueueNames` are header-only; `FilePicker`, `ScrollablePicker`, `TexturePreview` and `TexturePreviewTabs` have a `.cpp` and must be linked.
 - **Ownership:** no component owns or stores renderers, scenes, managers or textures. Callers own the edited storage and their own dirty flag; inputs are references, pointers, callbacks or ImGui handles.
+- **Columns:** `ColumnSection::forceNewColumn` starts a section in a fresh column via `LayoutSections`; used by the Textures panel to put all material fields after the preview.
 - **IDs:** `FilePicker` takes a unique popup ID; `MaterialEditor::render` namespaces with `idPrefix`; `ScrollableTexturePicker` and `RenderTexturePreviewTabs` require a unique `id` so they can be embedded in several panels.
 - **Window lifetime:** keep the `WindowGuard` (including the one from `BeginColumnWindow`) alive for the whole panel body and return early when `visible()` is false.
 - **Compatibility include:** `ImGuiHelpers.hpp` includes `WindowGuard.hpp` so code that only included the helpers still names `ImGuiHelpers::WindowGuard`; include `WindowGuard.hpp` directly in new code.
