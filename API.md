@@ -56,7 +56,9 @@ device, swapchain and frame loop.
   fullscreen and graphics-quality events.
 
 Key owned state: `Settings settings`, `SceneRenderer* sceneRenderer`,
-`std::unique_ptr<scene::SceneManager> sceneManager_`, `World* world`, the layer
+`std::unique_ptr<scene::SceneManager> sceneManager_`, `World* world`,
+`std::unique_ptr<app::AgentController> agent_` (JSON command queues, with
+`app::AgentContext` borrowing the live state and MyApp callbacks), the layer
 documents and the `RemoteScene`/`LocalScene` selection. Public helpers exposed
 to widgets and loaders are documented in the folder API files for `scenes/`,
 `utils/` and `vulkan/renderer/`.

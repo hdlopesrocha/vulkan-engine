@@ -57,6 +57,7 @@ Compiler is `g++` (`-std=c++23 -pthread`). Dependencies via `pkg-config`: glfw3,
 
 Two entry points: `MyApp.cpp` (class `MyApp` extends `VulkanApp`) and `server.cpp` (headless).
 
+- `app/` — application-level controllers composed by `MyApp`: frame/job controllers, CPU helpers and the agent command dispatch (`app::AgentController` with a borrowed `app::AgentContext`); none implement UI or scene loading; see `app/README.md`
 - `vulkan/` — Vulkan setup, resource management, renderers (`vulkan/renderer/`)
 - `vulkan/renderer/` — renderers grouped by subsystem (`water/`, `solid/`, `video/`, `sdf/`, `sky/`, `tree/`, `vegetation/`, `octree/`, `debug/`, `post/`, `sceneview/`, `indirect/`, `brush/`, `wind/`); scene infrastructure (SceneRenderer, SceneDescriptorLayout, descriptors/allocators/queues) stays at the root
 - `vulkan/ubo/` — GPU uniform buffer structs; `vulkan/ssbo/` — GPU storage-buffer element structs; `vulkan/includes/` — shared shader-interface headers (`shader/` locations + vertex layouts, `debug/` DebugModes)

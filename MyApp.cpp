@@ -110,7 +110,7 @@
 #include "sdf/operations/InterpolatedDistanceFunction.hpp"
 #include "sdf/composition/CompositeBrushCompiler.hpp"
 #include "sdf/composition/CompositeBrushSdf.hpp"
-#include "app/AgentJsonHelpers.hpp"
+#include "app/AgentController.hpp"
 #include "app/BenchCameraController.hpp"
 #include "app/BrushMaterialSync.hpp"
 #include "app/BrushPreviewController.hpp"
@@ -189,7 +189,6 @@
 #include "services/OctreeTopologyTypes.hpp"
 #include "space/ThreadPool.hpp"
 #include "space/Octree.hpp"
-
 // Build the {onAdded, onDeleted} renderer lambdas for one main-scene space
 // (solid or water). Returns the pair of renderer-side lambdas; the caller
 // wires them behind a UniqueChangeCollector dedup stage and dispatches on the
@@ -653,30 +652,9 @@ public:
     // live octree edit, same protocol as bin/server.
     std::unique_ptr<SceneServer> sceneServer;
 
-    // ── Agent control API ─────────────────────────────────────────────────
-    // The WebSocket text handler and GET /render run on transport threads;
-    // every scene mutation is marshalled through this queue onto the render
-    // thread (drainAgentTasks, called from update/updateBoot). Brush applies
-    // are deferred to postSubmit so an octree edit can never split a frame.
-    struct AgentResult {
-        std::mutex mutex;
-        std::condition_variable cv;
-        bool done = false;
-        std::string response;
-    };
-    struct AgentTask {
-        std::string json;
-        std::shared_ptr<AgentResult> result;
-    };
-    struct AgentBrushTask {
-        BrushEntry entry;
-        glm::vec3 sweepStart = glm::vec3(0.0f);
-        std::shared_ptr<AgentResult> result;
-    };
-    std::mutex agentMutex_;
-    std::deque<AgentTask> agentTasks_;
-    std::deque<AgentBrushTask> agentBrushTasks_;
-    float agentFovDegrees_ = 60.0f;
+    // Agent command queues and JSON dispatch (app/AgentController): transport
+    // threads park work there; update/updateBoot and postSubmit pump it.
+    std::unique_ptr<app::AgentController> agent_;
     std::vector<MaterialProperties> materials;
     // First of the nine secondary-SDF pattern materials (materialCount - 9).
     // MusicScene reconfigures this range; other loads restore the defaults.
@@ -1529,7 +1507,7 @@ public:
         // Agent commands are safe to answer while the app is still bringing
         // renderers up: state/camera/layer queries work, scene mutations are
         // rejected with a "not ready" response until setup completes.
-        drainAgentTasks();
+        if (agent_) agent_->drainTasks();
         if (!getWindow()) return;
         if (glfwGetKey(getWindow(), GLFW_KEY_ESCAPE) == GLFW_PRESS) requestClose();
     }
@@ -2154,6 +2132,51 @@ public:
         camera = sceneManager_->activeCamera();
         sceneRenderer->setWorld(world);
 
+        // Agent API: the controller borrows the live app state and calls back
+        // for render-thread operations that belong to MyApp/VulkanApp.
+        if (!agent_) {
+            app::AgentContext ctx{
+                .camera = camera,
+                .world = world,
+                .useRemote = useRemote,
+                .sceneManager = sceneManager_,
+                .sceneRenderer = sceneRenderer,
+                .brushManager = brushManager,
+                .brushUndo = brushUndo_,
+                .materialMixLibrary = materialMixLibrary,
+                .settings = settings,
+                .sceneTypes = sceneTypes_,
+                .selectedTestShape = selectedTestShape_,
+                .raymarchDirty = raymarchDirty_,
+                .raymarchDirtyTime = raymarchDirtyTime_,
+                .contentLoading = [this] { return sceneContentLoading(); },
+                .syncLayers = [this] { syncLayers(); },
+                .markRaymarchWorldDirty = [this] { markRaymarchWorldDirty(); },
+                .refreshTreeImpostorAssets = [this] { refreshTreeImpostorAssets(); },
+                .dispatchAllEvents = [this] { dispatchAllEvents(); },
+                .undoBrushLayer = [this](Layer::Id layer, bool group) { undoBrushLayer(layer, group); },
+                .repopulateLayer = [this](Layer::Id layer) { repopulateLayer(layer); },
+                .applyBrushEvent = [this](const BrushEntry& entry, const glm::vec3& sweepStart,
+                                          Layer::Id layer) {
+                    applyBrushEventToLayer(entry, sweepStart, layer);
+                },
+                .captureFrame = [this](const AgentRenderRequest& request, AgentRenderResult& out,
+                                       std::string& error) {
+                    FrameCaptureParams params;
+                    params.format = request.format;
+                    params.includeUi = request.includeUi;
+                    return captureFrameImage(params, out.bytes, out.contentType,
+                                             out.width, out.height, error, 20000);
+                },
+                .renderInfo = [this](int& width, int& height, bool& captureAvailable) {
+                    width = static_cast<int>(getWidth());
+                    height = static_cast<int>(getHeight());
+                    captureAvailable = supportsFrameCapture();
+                },
+            };
+            agent_ = std::make_unique<app::AgentController>(std::move(ctx));
+        }
+
         // VULKAN_GENERATE_SCENE=main|openworld|lisbon|madeira|test:
         // build the procedural landscape headlessly (the File > Generate Scene
         // menu entry) so
@@ -2658,30 +2681,6 @@ public:
     // running. Called before tessellation dispatch so the server sees every
     // chunk event of a fresh content build.
     void startSceneServerIfEnabled();
-    // ── Agent control API ─────────────────────────────────────────────────
-    // Wire the JSON text handler and /render handler into the SceneServer.
-    void installAgentHandlers();
-    // Transport-thread entry points. Self-contained JSON responses; never throw.
-    std::string agentText(const std::string& payload);
-    bool agentRender(const AgentRenderRequest& request, AgentRenderResult& out,
-                     std::string& error);
-    // Render-thread command pump (update/updateBoot) and deferred brush apply
-    // (postSubmit). `deferred` is set when the command parked a continuation
-    // (the brush tasks) instead of producing its response immediately.
-    void drainAgentTasks();
-    std::string executeAgentCommand(const std::string& payload,
-                                    const std::shared_ptr<AgentResult>& result,
-                                    bool& deferred);
-    void processAgentBrushTasks();
-    // Shared helpers for the render/WS entry points.
-    bool enqueueAgentCommand(const std::string& payload, std::string& response,
-                             int timeoutMs = 30000);
-    bool parseAgentRenderRequest(const agentjson::Value& command,
-                                 AgentRenderRequest& request) const;
-    bool captureAgentFrame(const AgentRenderRequest& request, AgentRenderResult& out,
-                           std::string& error);
-    void applyAgentCameraPose(const glm::vec3& position, const glm::quat& orientation);
-    void agentCameraSnapshot(agentjson::Value& out) const;
     // Builds the GPU droplet sim + renderer for the active scene (once).
     void ensureDroplets();
     void action();
@@ -2850,7 +2849,7 @@ public:
 
         // Agent queue first: camera/scene/layer commands must be applied
         // before input and before this frame's camera-derived state is built.
-        drainAgentTasks();
+        if (agent_) agent_->drainTasks();
 
         if (deltaTime > 0.0f) profiler_.times().fps = 1.0f / deltaTime;
         auto cpuUpdateT0 = std::chrono::high_resolution_clock::now();
@@ -3330,7 +3329,7 @@ public:
         // Rebuild projection matrix FIRST so viewProj below reflects current near/far settings
         {
             float aspectRatio = static_cast<float>(getWidth()) / static_cast<float>(getHeight());
-            const float fovDegrees = std::clamp(agentFovDegrees_, 10.0f, 150.0f);
+            const float fovDegrees = std::clamp(agent_ ? agent_->fovDegrees() : 60.0f, 10.0f, 150.0f);
             glm::mat4 proj = glm::perspective(glm::radians(fovDegrees), aspectRatio, settings.nearPlane, settings.farPlane);
             proj[1][1] *= -1; // Vulkan Y-flip
             camera.setProjection(proj);
@@ -5682,8 +5681,6 @@ public:
     void postSubmit() override;
 };
 
-
-
 int main(int argc, char** argv) {
     app::raiseRealtimePriorityLimit();
     const app::CommandLineOptions options = app::parseCommandLine(argc, argv);
@@ -5706,6 +5703,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 }
+
 
 uint64_t MyApp::raymarchLayerSignature() const {
     if (!world) return 0;
@@ -7228,10 +7226,6 @@ void MyApp::ensureLisbonLayers(Scene& scene) {
     // Landmarks keep ids 12..16 and are appended before the scene forest so
     // the nine forest roots are the trailing root entries. The visibility
     // gate can then trim the root count when the camera is outside the groves.
-    struct LandmarkLayer {
-        Layer::Id id;
-        const char* name;
-    };
     constexpr LandmarkLayer kLayers[] = {
         {12, LisbonLoader::kCristoReiLayerName},
         {13, LisbonLoader::kBridgeLayerName},
@@ -8160,7 +8154,7 @@ void MyApp::startSceneServerIfEnabled() {
     if (auto* local = dynamic_cast<LocalScene*>(&world->activeScene())) {
         sceneServer = std::make_unique<SceneServer>(
             *local, static_cast<uint16_t>(std::clamp(settings.serveScenePort, 1024, 65535)));
-        installAgentHandlers();
+        if (agent_) agent_->installHandlers(*sceneServer);
         try {
             sceneServer->start();
         } catch (const std::exception& e) {
@@ -8511,7 +8505,7 @@ void MyApp::postSubmit() {
     // Agent brush tasks are likewise applied after present; each one replies to
     // its waiting WebSocket/HTTP client once the octree edit has completed. The
     // SDF raymarch table refresh follows in the next update().
-    processAgentBrushTasks();
+    if (agent_) agent_->processBrushTasks();
 
     if (remoteLoadPending && !sceneContentLoading()) {
         remoteLoadPending = false;
@@ -8527,927 +8521,4 @@ void MyApp::postSubmit() {
         contentStreaming_.store(false, std::memory_order_relaxed);
         if (layersWidget) layersWidget->setAllowStructureEdit(!useRemote);
     }
-}
-
-// ── Agent control API ────────────────────────────────────────────────────────
-//
-// The engine is driven from tools (LLM agents, scripts) over the same web
-// server that already streams the chunk ladder:
-//
-//   GET  /state   -> JSON snapshot (scene, camera, layers, brush)
-//   GET  /render  -> one captured frame (PNG/JPEG) with optional camera query
-//   WS   text     -> JSON commands, one response per command
-//
-// Commands mutate the scene only on the render thread: the transport thread
-// parks a task in agentTasks_ and blocks on the result; update()/updateBoot()
-// drains the queue. Brush edits additionally park in agentBrushTasks_ and are
-// applied from postSubmit(), after the current frame is presented.
-
-using namespace app::agent_helpers;
-
-void MyApp::installAgentHandlers() {
-    if (!sceneServer) return;
-    sceneServer->setTextHandler([this](const std::string& payload) {
-        return agentText(payload);
-    });
-    sceneServer->setRenderHandler([this](const AgentRenderRequest& request,
-                                         AgentRenderResult& out,
-                                         std::string& error) {
-        return agentRender(request, out, error);
-    });
-}
-
-bool MyApp::enqueueAgentCommand(const std::string& payload, std::string& response, int timeoutMs) {
-    auto result = std::make_shared<AgentResult>();
-    {
-        std::lock_guard<std::mutex> lock(agentMutex_);
-        agentTasks_.push_back(AgentTask{payload, result});
-    }
-    std::unique_lock<std::mutex> lock(result->mutex);
-    if (!result->cv.wait_for(lock, std::chrono::milliseconds(std::max(0, timeoutMs)),
-                             [&]() { return result->done; })) {
-        response = agentErrorJson("timed out waiting for the render thread (is the app loading?)");
-        return false;
-    }
-    response = result->response;
-    return true;
-}
-
-void MyApp::drainAgentTasks() {
-    for (;;) {
-        AgentTask task;
-        {
-            std::lock_guard<std::mutex> lock(agentMutex_);
-            if (agentTasks_.empty()) break;
-            task = std::move(agentTasks_.front());
-            agentTasks_.pop_front();
-        }
-        bool deferred = false;
-        std::string response;
-        try {
-            response = executeAgentCommand(task.json, task.result, deferred);
-        } catch (const std::exception& e) {
-            response = agentErrorJson(std::string("command failed: ") + e.what());
-        } catch (...) {
-            response = agentErrorJson("command failed with an unknown error");
-        }
-        if (deferred) continue;
-        {
-            std::lock_guard<std::mutex> lock(task.result->mutex);
-            task.result->response = std::move(response);
-            task.result->done = true;
-        }
-        task.result->cv.notify_all();
-    }
-}
-
-void MyApp::processAgentBrushTasks() {
-    for (;;) {
-        AgentBrushTask task;
-        {
-            std::lock_guard<std::mutex> lock(agentMutex_);
-            if (agentBrushTasks_.empty()) break;
-            task = std::move(agentBrushTasks_.front());
-            agentBrushTasks_.pop_front();
-        }
-
-        agentjson::Value out = agentjson::Value::object();
-        out["ok"] = agentjson::Value(false);
-        std::string error;
-        if (!world || !sceneRenderer) {
-            error = "no active scene";
-        } else if (useRemote) {
-            error = "the active scene is remote; the server owns its octree";
-        } else if (sceneContentLoading()) {
-            error = "scene content is loading; retry after contentReady";
-        } else {
-            const Layer::Id layer = task.entry.targetLayer;
-            Layer* layerPtr = world->activeScene().findLayer(layer);
-            Octree* tree = layerPtr ? layerPtr->octree() : nullptr;
-            if (!tree) {
-                error = "target layer has no octree";
-            } else {
-                brushUndo_.ensureBase(layer, *tree);
-                app::BrushHistoryEvent event;
-                event.entry = task.entry;
-                event.sweepStart = task.sweepStart;
-                event.timestamp = glfwGetTime();
-                computeBrushBounds(task.entry, task.sweepStart,
-                                   event.boundsCenter, event.boundsRadius);
-                brushUndo_.record(layer, event);
-                applyBrushEventToLayer(task.entry, task.sweepStart, layer);
-                dispatchAllEvents();
-                // postSubmit is after this frame's submit; the raymarch table
-                // upload must wait for the next frame slot's fence wait in
-                // update(). applyBrushEventToLayer() already marks the table
-                // dirty; the immediate timestamp bypasses the debounce so the
-                // very next recorded frame contains the stroke.
-                raymarchDirty_ = true;
-                raymarchDirtyTime_ = 1.0f;
-                out["ok"] = agentjson::Value(true);
-                out["layer"] = agentjson::Value(static_cast<double>(layer));
-                out["brushMode"] = agentjson::Value(static_cast<double>(task.entry.brushMode));
-                out["position"] = agentVec3(task.entry.translate);
-                out["sweepStart"] = agentVec3(task.sweepStart);
-            }
-        }
-        if (!error.empty()) out["error"] = agentjson::Value(error);
-
-        {
-            std::lock_guard<std::mutex> lock(task.result->mutex);
-            task.result->response = agentjson::dump(out);
-            task.result->done = true;
-        }
-        task.result->cv.notify_all();
-    }
-}
-
-std::string MyApp::agentText(const std::string& payload) {
-    std::string parseError;
-    const agentjson::Value command = agentjson::parse(payload, parseError);
-    if (!parseError.empty() || !command.isObject())
-        return agentErrorJson(parseError.empty() ? "command must be a JSON object" : parseError);
-
-    if (command.getString("cmd") == "render") {
-        // The render-thread half applies the camera override (if any); the
-        // actual capture is queued by this transport thread afterwards, so the
-        // camera is guaranteed to be current.
-        std::string ack;
-        if (!enqueueAgentCommand(payload, ack, 15000)) return ack;
-        {
-            std::string ackError;
-            const agentjson::Value ackValue = agentjson::parse(ack, ackError);
-            if (!ackError.empty() || !ackValue.getBool("ok", false)) return ack;
-        }
-        AgentRenderRequest request;
-        if (!parseAgentRenderRequest(command, request))
-            return agentjson::dump(agentErrorResult(command, "invalid render request"));
-        AgentRenderResult result;
-        std::string error;
-        if (!captureAgentFrame(request, result, error))
-            return agentjson::dump(agentErrorResult(command, error));
-        agentjson::Value out = agentOkResult(command);
-        out["cmd"] = agentjson::Value("render");
-        out["width"] = agentjson::Value(static_cast<double>(result.width));
-        out["height"] = agentjson::Value(static_cast<double>(result.height));
-        out["mime"] = agentjson::Value(result.contentType);
-        out["image_base64"] = agentjson::Value(agentjson::base64Encode(result.bytes));
-        return agentjson::dump(out);
-    }
-
-    std::string response;
-    enqueueAgentCommand(payload, response);
-    return response;
-}
-
-bool MyApp::parseAgentRenderRequest(const agentjson::Value& command,
-                                    AgentRenderRequest& request) const {
-    request.format = agentLower(command.getString("format", "png"));
-    if (request.format == "jpg" || request.format == "jpeg") request.format = "jpeg";
-    else request.format = "png";
-    request.includeUi = agentBoolish(command.find("ui"),
-                                     agentBoolish(command.find("includeUi"), false));
-
-    const agentjson::Value* cameraOverride = command.find("camera");
-    const agentjson::Value& source =
-        (cameraOverride && cameraOverride->isObject()) ? *cameraOverride : command;
-
-    const agentjson::Value* position = source.find("position");
-    if (!position) position = source.find("pos");
-    if (position) {
-        glm::vec3 v;
-        if (!agentReadVec3(position, v)) return false;
-        request.position[0] = v.x;
-        request.position[1] = v.y;
-        request.position[2] = v.z;
-        request.hasPosition = true;
-    }
-    const agentjson::Value* orientation = source.find("orientation");
-    if (!orientation) orientation = source.find("quat");
-    if (orientation) {
-        if (!orientation->isArray() || orientation->items().size() < 4) return false;
-        for (int i = 0; i < 4; ++i) {
-            if (!orientation->items()[i].isNumber()) return false;
-            request.orientation[i] = static_cast<float>(orientation->items()[i].asNumber());
-        }
-        request.hasOrientation = true;
-    }
-    const agentjson::Value* target = source.find("target");
-    if (target) {
-        glm::vec3 v;
-        if (!agentReadVec3(target, v)) return false;
-        request.target[0] = v.x;
-        request.target[1] = v.y;
-        request.target[2] = v.z;
-        request.hasTarget = true;
-    }
-    const agentjson::Value* up = source.find("up");
-    if (up) {
-        glm::vec3 v;
-        if (!agentReadVec3(up, v)) return false;
-        request.up[0] = v.x;
-        request.up[1] = v.y;
-        request.up[2] = v.z;
-        request.hasUp = true;
-    }
-    const agentjson::Value* fov = source.find("fov");
-    if (!fov) fov = command.find("fov");
-    if (fov) {
-        if (!fov->isNumber()) return false;
-        request.fov = static_cast<float>(fov->asNumber());
-        request.hasFov = true;
-    }
-    return true;
-}
-
-bool MyApp::agentRender(const AgentRenderRequest& request, AgentRenderResult& out,
-                        std::string& error) {
-    // Apply the optional camera override on the render thread first. Sending
-    // this as a normal queued command keeps the same FIFO ordering as WS
-    // camera commands: /render always captures the pose the agent just set.
-    agentjson::Value prep = agentjson::Value::object();
-    prep["cmd"] = agentjson::Value("render");
-    if (request.hasPosition) {
-        agentjson::Value v = agentjson::Value::array();
-        for (float f : request.position) v.push(agentjson::Value(f));
-        prep["position"] = v;
-    }
-    if (request.hasOrientation) {
-        agentjson::Value v = agentjson::Value::array();
-        for (float f : request.orientation) v.push(agentjson::Value(f));
-        prep["orientation"] = v;
-    }
-    if (request.hasTarget) {
-        agentjson::Value v = agentjson::Value::array();
-        for (float f : request.target) v.push(agentjson::Value(f));
-        prep["target"] = v;
-    }
-    if (request.hasUp) {
-        agentjson::Value v = agentjson::Value::array();
-        for (float f : request.up) v.push(agentjson::Value(f));
-        prep["up"] = v;
-    }
-    if (request.hasFov) prep["fov"] = agentjson::Value(request.fov);
-
-    std::string ack;
-    if (!enqueueAgentCommand(agentjson::dump(prep), ack, 15000)) {
-        error = ack;
-        return false;
-    }
-    {
-        std::string ackError;
-        const agentjson::Value ackValue = agentjson::parse(ack, ackError);
-        if (!ackError.empty() || !ackValue.getBool("ok", false)) {
-            error = ackValue.getString("error", ack);
-            return false;
-        }
-    }
-    return captureAgentFrame(request, out, error);
-}
-
-bool MyApp::captureAgentFrame(const AgentRenderRequest& request, AgentRenderResult& out,
-                              std::string& error) {
-    FrameCaptureParams params;
-    params.format = request.format;
-    params.includeUi = request.includeUi;
-    if (!captureFrameImage(params, out.bytes, out.contentType,
-                           out.width, out.height, error, 20000)) {
-        return false;
-    }
-    return true;
-}
-
-void MyApp::applyAgentCameraPose(const glm::vec3& position, const glm::quat& orientation) {
-    glm::quat q = orientation;
-    if (!(glm::length(q) > 1.0e-6f)) q = glm::quat(1, 0, 0, 0);
-    q = glm::normalize(q);
-    camera.setPose(position, q);
-    // Keep the active tab's stored camera in sync so switching tabs away and
-    // back does not restore the pre-agent pose.
-    if (sceneManager_) sceneManager_->activeCamera().setPose(position, q);
-}
-
-void MyApp::agentCameraSnapshot(agentjson::Value& out) const {
-    out["position"] = agentVec3(camera.getPosition());
-    out["orientation"] = agentQuat(camera.getOrientation());
-    out["forward"] = agentVec3(camera.getForward());
-    out["up"] = agentVec3(camera.getUp());
-    out["fov"] = agentjson::Value(agentFovDegrees_);
-    out["nearPlane"] = agentjson::Value(settings.nearPlane);
-    out["farPlane"] = agentjson::Value(settings.farPlane);
-}
-
-std::string MyApp::executeAgentCommand(const std::string& payload,
-                                       const std::shared_ptr<AgentResult>& result,
-                                       bool& deferred) {
-    deferred = false;
-    std::string parseError;
-    const agentjson::Value command = agentjson::parse(payload, parseError);
-    if (!parseError.empty() || !command.isObject())
-        return agentErrorJson(parseError.empty() ? "command must be a JSON object" : parseError);
-
-    const std::string name = command.getString("cmd");
-    if (name.empty()) return agentErrorJson("missing cmd");
-    auto error = [&](const std::string& message) {
-        return agentjson::dump(agentErrorResult(command, message));
-    };
-
-    agentjson::Value out = agentOkResult(command);
-    out["cmd"] = agentjson::Value(name);
-
-    // Applies the common camera fields (position/pos, orientation/quat, yaw/
-    // pitch/roll, target/up, fov) from an object. Returns an error string.
-    auto applyCameraObject = [&](const agentjson::Value& src) -> std::string {
-        glm::vec3 position = camera.getPosition();
-        glm::quat orientation = camera.getOrientation();
-        bool changed = false;
-
-        const agentjson::Value* pos = src.find("position");
-        if (!pos) pos = src.find("pos");
-        if (pos) {
-            if (!agentReadVec3(pos, position)) return "position must be [x,y,z]";
-            changed = true;
-        }
-        const agentjson::Value* quat = src.find("orientation");
-        if (!quat) quat = src.find("quat");
-        if (quat) {
-            if (!agentReadQuat(quat, orientation)) return "orientation must be [x,y,z,w]";
-            changed = true;
-        }
-        const agentjson::Value* yaw = src.find("yaw");
-        const agentjson::Value* pitch = src.find("pitch");
-        const agentjson::Value* roll = src.find("roll");
-        if (yaw || pitch || roll) {
-            const float y = yaw ? static_cast<float>(yaw->asNumber(0.0)) : 0.0f;
-            const float p = pitch ? static_cast<float>(pitch->asNumber(0.0)) : 0.0f;
-            const float r = roll ? static_cast<float>(roll->asNumber(0.0)) : 0.0f;
-            orientation = Math::eulerToQuat(y, p, r);
-            changed = true;
-        }
-        const agentjson::Value* target = src.find("target");
-        if (target) {
-            glm::vec3 t;
-            if (!agentReadVec3(target, t)) return "target must be [x,y,z]";
-            glm::vec3 up(0.0f, 1.0f, 0.0f);
-            if (const agentjson::Value* upValue = src.find("up")) {
-                if (!agentReadVec3(upValue, up)) return "up must be [x,y,z]";
-            }
-            orientation = agentLookAtQuat(position, t, up);
-            changed = true;
-        }
-        if (const agentjson::Value* fov = src.find("fov")) {
-            if (!fov->isNumber()) return "fov must be a number";
-            agentFovDegrees_ = glm::clamp(static_cast<float>(fov->asNumber()), 10.0f, 150.0f);
-            changed = true;
-        }
-        if (changed) applyAgentCameraPose(position, orientation);
-        return {};
-    };
-
-    auto layerById = [&](int id) -> Layer* {
-        if (!world) return nullptr;
-        return world->activeScene().findLayer(static_cast<Layer::Id>(id));
-    };
-
-    auto editableError = [&]() -> std::string {
-        if (!world || !sceneRenderer) return "no active renderable scene";
-        if (useRemote) return "the active scene is remote; the server owns its octree";
-        if (sceneContentLoading()) return "scene content is loading; retry when contentReady is true";
-        return {};
-    };
-
-    auto sceneState = [&]() -> agentjson::Value {
-        agentjson::Value scene = agentjson::Value::object();
-        scene["tabCount"] = agentjson::Value(static_cast<double>(sceneManager_ ? sceneManager_->tabCount() : 0));
-        scene["activeIndex"] = agentjson::Value(static_cast<double>(sceneManager_ ? sceneManager_->activeIndex() : 0));
-        scene["contentReady"] = agentjson::Value(sceneManager_ ? sceneManager_->contentReady() : false);
-        scene["contentLoading"] = agentjson::Value(sceneManager_ ? sceneManager_->contentLoading() : false);
-        scene["contentBusy"] = agentjson::Value(sceneManager_ ? sceneManager_->contentBusy() : false);
-        scene["remote"] = agentjson::Value(useRemote);
-        if (sceneManager_) {
-            const scene::SceneTab& tab = sceneManager_->activeTab();
-            scene["type"] = agentjson::Value(tab.typeId());
-            scene["name"] = agentjson::Value(tab.name());
-            scene["path"] = agentjson::Value(tab.sourcePath());
-            if (const scene::SceneType* type = sceneManager_->activeType())
-                scene["typeName"] = agentjson::Value(type->displayName);
-            scene["contentError"] = agentjson::Value(sceneManager_->contentError());
-            scene["contentPath"] = agentjson::Value(sceneManager_->contentPath());
-        }
-        if (world) {
-            scene["layerCount"] = agentjson::Value(static_cast<double>(world->activeScene().layerCount()));
-        }
-        return scene;
-    };
-
-    auto layersArray = [&]() -> agentjson::Value {
-        agentjson::Value layers = agentjson::Value::array();
-        if (!world) return layers;
-        Scene& scene = world->activeScene();
-        for (size_t i = 0; i < scene.layerCount(); ++i) {
-            if (const Layer* layer = scene.layerAt(i))
-                layers.push(agentLayerJson(*layer, i, sceneRenderer));
-        }
-        return layers;
-    };
-
-    auto brushState = [&]() -> agentjson::Value {
-        agentjson::Value brush = agentjson::Value::object();
-        brush["selectedIndex"] = agentjson::Value(static_cast<double>(brushManager.getSelectedIndex()));
-        brush["count"] = agentjson::Value(static_cast<double>(brushManager.entries.size()));
-        agentjson::Value entries = agentjson::Value::array();
-        for (size_t i = 0; i < brushManager.entries.size(); ++i)
-            entries.push(agentBrushJson(brushManager.entries[i], static_cast<int>(i),
-                                        static_cast<int>(i) == brushManager.getSelectedIndex()));
-        brush["entries"] = entries;
-        return brush;
-    };
-
-    auto deferBrush = [&](const BrushEntry& entry, const glm::vec3& sweepStart) -> std::string {
-        if (!result) return "internal error: no deferred result slot";
-        AgentBrushTask task;
-        task.entry = entry;
-        task.sweepStart = sweepStart;
-        task.result = result;
-        {
-            std::lock_guard<std::mutex> lock(agentMutex_);
-            agentBrushTasks_.push_back(std::move(task));
-        }
-        deferred = true;
-        return {};
-    };
-
-    if (name == "ping") {
-        out["pong"] = agentjson::Value(true);
-        return agentjson::dump(out);
-    }
-
-    if (name == "capabilities" || name == "help") {
-        static const char* kCommands[] = {
-            "state", "ping", "capabilities",
-            "camera.get", "camera.set", "camera.lookAt", "camera.translate",
-            "camera.rotate", "camera.fov",
-            "scene.info", "scene.list", "scene.types", "scene.switch", "scene.close",
-            "scene.load", "scene.generate", "scene.new", "scene.save",
-            "layers.list", "layer.add", "layer.remove", "layer.setEnabled",
-            "layer.rename", "layer.setRenderer", "layer.setImpostorEnabled",
-            "brush.list", "brush.add", "brush.select", "brush.set", "brush.apply",
-            "brush.stroke", "brush.undo", "brush.clearHistory",
-            "mixer.set", "mixer.list",
-            "render",
-        };
-        agentjson::Value commands = agentjson::Value::array();
-        for (const char* cmd : kCommands) commands.push(agentjson::Value(cmd));
-        out["commands"] = commands;
-        out["http"] = agentjson::Value("/state, /render[?format=png|jpg&pos=x,y,z&target=x,y,z&fov=60&ui=0]");
-        out["scene"] = sceneState();
-        agentjson::Value cam = agentjson::Value::object();
-        agentCameraSnapshot(cam);
-        out["camera"] = cam;
-        out["brush"] = brushState();
-        return agentjson::dump(out);
-    }
-
-    if (name == "state" || name == "scene.info") {
-        out["app"] = agentjson::Value("vulkan-engine");
-        out["scene"] = sceneState();
-        agentjson::Value cam = agentjson::Value::object();
-        agentCameraSnapshot(cam);
-        out["camera"] = cam;
-        out["layers"] = layersArray();
-        out["brush"] = brushState();
-        out["render"] = agentjson::Value::object();
-        out["render"]["width"] = agentjson::Value(static_cast<double>(getWidth()));
-        out["render"]["height"] = agentjson::Value(static_cast<double>(getHeight()));
-        out["render"]["captureAvailable"] = agentjson::Value(supportsFrameCapture());
-        return agentjson::dump(out);
-    }
-
-    // ── Camera ────────────────────────────────────────────────────────────
-    if (name == "camera.get") {
-        agentjson::Value cam = agentjson::Value::object();
-        agentCameraSnapshot(cam);
-        out["camera"] = cam;
-        return agentjson::dump(out);
-    }
-    if (name == "camera.set" || name == "camera.lookAt") {
-        if (name == "camera.lookAt" && !command.find("target"))
-            return error("camera.lookAt requires target [x,y,z]");
-        const std::string e = applyCameraObject(command);
-        if (!e.empty()) return error(e);
-        agentjson::Value cam = agentjson::Value::object();
-        agentCameraSnapshot(cam);
-        out["camera"] = cam;
-        return agentjson::dump(out);
-    }
-    if (name == "camera.translate") {
-        glm::vec3 delta;
-        if (!agentReadVec3(command.find("delta"), delta)) return error("delta must be [x,y,z]");
-        camera.translate(delta);
-        applyAgentCameraPose(camera.getPosition(), camera.getOrientation());
-        agentjson::Value cam = agentjson::Value::object();
-        agentCameraSnapshot(cam);
-        out["camera"] = cam;
-        return agentjson::dump(out);
-    }
-    if (name == "camera.rotate") {
-        const float yaw = static_cast<float>(command.getNumber("yaw", 0.0));
-        const float pitch = static_cast<float>(command.getNumber("pitch", 0.0));
-        const float roll = static_cast<float>(command.getNumber("roll", 0.0));
-        camera.rotateEuler(yaw, pitch, roll);
-        applyAgentCameraPose(camera.getPosition(), camera.getOrientation());
-        agentjson::Value cam = agentjson::Value::object();
-        agentCameraSnapshot(cam);
-        out["camera"] = cam;
-        return agentjson::dump(out);
-    }
-    if (name == "camera.fov") {
-        const agentjson::Value* fov = command.find("fov");
-        if (!fov || !fov->isNumber()) return error("fov must be a number");
-        agentFovDegrees_ = glm::clamp(static_cast<float>(fov->asNumber()), 10.0f, 150.0f);
-        out["fov"] = agentjson::Value(agentFovDegrees_);
-        return agentjson::dump(out);
-    }
-
-    // ── Scene documents ───────────────────────────────────────────────────
-    if (name == "scene.list") {
-        agentjson::Value tabs = agentjson::Value::array();
-        if (sceneManager_) {
-            for (size_t i = 0; i < sceneManager_->tabCount(); ++i) {
-                const scene::SceneTab* tab = sceneManager_->tabAt(i);
-                if (!tab) continue;
-                agentjson::Value entry = agentjson::Value::object();
-                entry["index"] = agentjson::Value(static_cast<double>(i));
-                entry["type"] = agentjson::Value(tab->typeId());
-                entry["name"] = agentjson::Value(tab->name());
-                entry["path"] = agentjson::Value(tab->sourcePath());
-                entry["active"] = agentjson::Value(i == sceneManager_->activeIndex());
-                entry["contentReady"] = agentjson::Value(tab->contentReady());
-                tabs.push(entry);
-            }
-        }
-        out["tabs"] = tabs;
-        return agentjson::dump(out);
-    }
-    if (name == "scene.types") {
-        agentjson::Value types = agentjson::Value::array();
-        for (const scene::SceneType& type : sceneTypes_.all()) {
-            agentjson::Value entry = agentjson::Value::object();
-            entry["id"] = agentjson::Value(type.id);
-            entry["name"] = agentjson::Value(type.displayName);
-            entry["testShapePicker"] = agentjson::Value(type.testShapePicker);
-            entry["musicReactive"] = agentjson::Value(type.musicReactive);
-            entry["editable"] = agentjson::Value(type.editable);
-            types.push(entry);
-        }
-        out["types"] = types;
-        return agentjson::dump(out);
-    }
-    if (name == "scene.switch") {
-        if (!sceneManager_) return error("no scene manager");
-        const int index = command.getInt("index", -1);
-        if (index < 0 || static_cast<size_t>(index) >= sceneManager_->tabCount())
-            return error("index out of range");
-        sceneManager_->requestSwitch(static_cast<size_t>(index));
-        out["index"] = agentjson::Value(index);
-        out["requested"] = agentjson::Value(true);
-        return agentjson::dump(out);
-    }
-    if (name == "scene.close") {
-        if (!sceneManager_) return error("no scene manager");
-        const int index = command.getInt("index", -1);
-        if (index < 0 || static_cast<size_t>(index) >= sceneManager_->tabCount())
-            return error("index out of range");
-        if (sceneManager_->tabCount() <= 1) return error("cannot close the only scene");
-        sceneManager_->requestClose(static_cast<size_t>(index));
-        out["index"] = agentjson::Value(index);
-        out["requested"] = agentjson::Value(true);
-        return agentjson::dump(out);
-    }
-    if (name == "scene.load") {
-        if (!sceneManager_) return error("no scene manager");
-        if (sceneManager_->contentLoading() || sceneManager_->contentBusy())
-            return error("scene content is busy; retry when contentLoading is false");
-        const std::string path = command.getString("path");
-        if (path.empty()) return error("path is required");
-        sceneManager_->requestLoadFile(path);
-        out["path"] = agentjson::Value(path);
-        out["requested"] = agentjson::Value(true);
-        return agentjson::dump(out);
-    }
-    if (name == "scene.generate" || name == "scene.new") {
-        if (!sceneManager_) return error("no scene manager");
-        if (sceneManager_->contentLoading() || sceneManager_->contentBusy())
-            return error("scene content is busy; retry when contentLoading is false");
-        const std::string typeId = command.getString("type", scene::kMainType);
-        if (!sceneTypes_.find(typeId)) return error("unknown scene type: " + typeId);
-        scene::LoadOptions options;
-        const int shape = command.getInt("shape", static_cast<int>(selectedTestShape_));
-        if (shape >= 0 && shape < static_cast<int>(TestShape::Count))
-            options.testShape = static_cast<TestShape>(shape);
-        options.keepCamera = command.getBool("keepCamera", false);
-        if (name == "scene.new")
-            sceneManager_->requestNewTab(typeId, options, true);
-        else
-            sceneManager_->requestGenerate(typeId, options);
-        out["type"] = agentjson::Value(typeId);
-        out["requested"] = agentjson::Value(true);
-        return agentjson::dump(out);
-    }
-    if (name == "scene.save") {
-        const std::string e = editableError();
-        if (!e.empty()) return error(e);
-        auto* local = dynamic_cast<LocalScene*>(&world->activeScene());
-        if (!local) return error("only a local scene can be saved");
-        const std::string path = command.getString("path");
-        if (path.empty()) return error("path is required");
-        local->save(path, &settings);
-        std::error_code ec;
-        if (!std::filesystem::exists(path, ec))
-            return error("save did not produce " + path);
-        out["path"] = agentjson::Value(path);
-        out["saved"] = agentjson::Value(true);
-        return agentjson::dump(out);
-    }
-
-    // ── Layers ────────────────────────────────────────────────────────────
-    if (name == "layers.list" || name == "layer.list") {
-        out["layers"] = layersArray();
-        return agentjson::dump(out);
-    }
-    if (name == "layer.add") {
-        const std::string e = editableError();
-        if (!e.empty()) return error(e);
-        const std::string rendererName = agentLower(command.getString("renderer", "solid"));
-        LayerRendererType rendererType = LayerRendererType::Solid;
-        if (rendererName == "solid") rendererType = LayerRendererType::Solid;
-        else if (rendererName == "water") rendererType = LayerRendererType::Water;
-        else if (rendererName == "video") rendererType = LayerRendererType::Video;
-        else return error("renderer must be solid, water or video");
-        Scene& scene = world->activeScene();
-        const std::string layerName = command.getString("name", "Layer");
-        Layer* added = scene.addLayer(layerName, rendererType);
-        if (!added) return error("failed to add layer");
-        sceneRenderer->ensureLayerStates(static_cast<size_t>(added->id()) + 1);
-        syncLayers();
-        out["layer"] = agentLayerJson(*added, scene.layerCount() - 1, sceneRenderer);
-        return agentjson::dump(out);
-    }
-    if (name == "layer.remove") {
-        const std::string e = editableError();
-        if (!e.empty()) return error(e);
-        const int id = command.getInt("id", -1);
-        Layer* layer = layerById(id);
-        if (!layer) return error("unknown layer id");
-        if (layer->isGlobal()) return error("global layers are owned by the app");
-        if (world->activeScene().layerCount() <= 1) return error("cannot remove the only layer");
-        const Layer::Id removedId = layer->id();
-        sceneRenderer->removeAllLayerMeshes(removedId);
-        if (!world->activeScene().removeLayer(*layer)) return error("failed to remove layer");
-        syncLayers();
-        out["id"] = agentjson::Value(static_cast<double>(removedId));
-        out["removed"] = agentjson::Value(true);
-        return agentjson::dump(out);
-    }
-    if (name == "layer.setEnabled") {
-        const std::string e = editableError();
-        if (!e.empty()) return error(e);
-        const int id = command.getInt("id", -1);
-        Layer* layer = layerById(id);
-        if (!layer) return error("unknown layer id");
-        const bool enabled = agentBoolish(command.find("enabled"), true);
-        // Impostor-backed layers are raymarched and have no chunk meshes to
-        // free/repopulate; their gate changes only the real/billboard mode.
-        const bool impostorBacked = layer->impostor() != nullptr;
-        if (!enabled) {
-            if (!impostorBacked) sceneRenderer->removeAllLayerMeshes(layer->id());
-            layer->setEnabled(false);
-        } else {
-            layer->setEnabled(true);
-            if (!impostorBacked) repopulateLayer(layer->id());
-        }
-        // Global tree layers are raymarched: their table membership depends on
-        // enabled/impostor state, so force the next revision.
-        if (layer->isGlobal()) {
-            markRaymarchWorldDirty();
-            raymarchDirty_ = true;
-            raymarchDirtyTime_ = 1.0f;
-        }
-        out["id"] = agentjson::Value(static_cast<double>(layer->id()));
-        out["enabled"] = agentjson::Value(enabled);
-        return agentjson::dump(out);
-    }
-    if (name == "layer.setImpostorEnabled") {
-        const int id = command.getInt("id", -1);
-        Layer* layer = layerById(id);
-        if (!layer) return error("unknown layer id");
-        if (!layer->impostor()) return error("layer has no impostor asset");
-        const bool enabled = agentBoolish(command.find("enabled"), true);
-        layer->setImpostorEnabled(enabled);
-        refreshTreeImpostorAssets();
-        out["id"] = agentjson::Value(static_cast<double>(layer->id()));
-        out["impostorEnabled"] = agentjson::Value(enabled);
-        return agentjson::dump(out);
-    }
-    if (name == "layer.rename") {
-        const int id = command.getInt("id", -1);
-        Layer* layer = layerById(id);
-        if (!layer) return error("unknown layer id");
-        const std::string newName = command.getString("name");
-        if (newName.empty()) return error("name is required");
-        layer->setName(newName);
-        out["id"] = agentjson::Value(static_cast<double>(layer->id()));
-        out["name"] = agentjson::Value(layer->name());
-        return agentjson::dump(out);
-    }
-    if (name == "layer.setRenderer") {
-        const std::string e = editableError();
-        if (!e.empty()) return error(e);
-        const int id = command.getInt("id", -1);
-        Layer* layer = layerById(id);
-        if (!layer) return error("unknown layer id");
-        if (layer->isGlobal()) return error("global layers are always solid");
-        const std::string rendererName = agentLower(command.getString("renderer", "solid"));
-        LayerRendererType rendererType = LayerRendererType::Solid;
-        if (rendererName == "solid") rendererType = LayerRendererType::Solid;
-        else if (rendererName == "water") rendererType = LayerRendererType::Water;
-        else if (rendererName == "video") rendererType = LayerRendererType::Video;
-        else return error("renderer must be solid, water or video");
-        sceneRenderer->removeAllLayerMeshes(layer->id());
-        layer->setRenderer(rendererType);
-        repopulateLayer(layer->id());
-        out["id"] = agentjson::Value(static_cast<double>(layer->id()));
-        out["renderer"] = agentjson::Value(rendererName);
-        return agentjson::dump(out);
-    }
-
-    // ── Reusable explicit-weight Texture Mixers ──────────────────────────
-    if (name == "mixer.list") {
-        agentjson::Value materialPairs = agentjson::Value::array();
-        for (size_t i = 0; i < materialMixLibrary.textureMixerCount(); ++i) {
-            const TextureMaterialMixer& mixer = materialMixLibrary.textureMixer(static_cast<uint32_t>(i));
-            agentjson::Value item = agentjson::Value::object();
-            item["id"] = agentjson::Value(static_cast<double>(i));
-            item["name"] = agentjson::Value(mixer.name);
-            agentjson::Value pairArray = agentjson::Value::array();
-            for (const TextureMaterialMixer::Entry& entry : mixer.entries) {
-                agentjson::Value pair = agentjson::Value::array();
-                pair.push(agentjson::Value(static_cast<double>(entry.material)));
-                pair.push(agentjson::Value(static_cast<double>(entry.weight)));
-                pairArray.push(std::move(pair));
-            }
-            item["materials"] = std::move(pairArray);
-            materialPairs.push(std::move(item));
-        }
-        out["mixers"] = std::move(materialPairs);
-        return agentjson::dump(out);
-    }
-    if (name == "mixer.set") {
-        const int requested = command.getInt("id", -1);
-        TextureMaterialMixer mixer;
-        if (requested >= 0 && static_cast<size_t>(requested) < materialMixLibrary.textureMixerCount())
-            mixer = materialMixLibrary.textureMixer(static_cast<uint32_t>(requested));
-        if (const agentjson::Value* nm = command.find("name"))
-            if (nm->isString()) mixer.name = nm->asString();
-        if (const agentjson::Value* mats = command.find("materials")) {
-            if (!mats->isArray()) return error("materials must be an array");
-            mixer.entries.clear();
-            for (const agentjson::Value& item : mats->items()) {
-                uint32_t material = 0;
-                float weight = 0.0f;
-                if (item.isArray() && item.items().size() >= 2) {
-                    material = static_cast<uint32_t>(item.items()[0].asNumber());
-                    weight = static_cast<float>(item.items()[1].asNumber());
-                } else if (item.isObject()) {
-                    const agentjson::Value* m = item.find("material");
-                    const agentjson::Value* w = item.find("weight");
-                    if (!m || !w || !m->isNumber() || !w->isNumber())
-                        return error("each material needs material and weight");
-                    material = static_cast<uint32_t>(m->asNumber());
-                    weight = static_cast<float>(w->asNumber());
-                } else {
-                    return error("materials entries must be [material,weight] or objects");
-                }
-                if (material >= materialMixLibrary.materialCount())
-                    return error("material index out of range");
-                if (mixer.addMaterial(material, weight) < 0)
-                    return error("invalid material weight or too many contributions");
-            }
-        }
-        if (mixer.entries.empty()) return error("mixer has no materials");
-        mixer.normalize();
-        int mixerId = requested;
-        if (mixerId >= 0 && static_cast<size_t>(mixerId) < materialMixLibrary.textureMixerCount()) {
-            materialMixLibrary.textureMixer(static_cast<uint32_t>(mixerId)).replace(mixer);
-            materialMixLibrary.touch();
-        } else {
-            mixerId = static_cast<int>(materialMixLibrary.addTextureMixer(std::move(mixer)));
-        }
-        BrushEntry* selected = brushManager.getSelectedEntry();
-        if (selected) {
-            selected->textureMixerId = mixerId;
-            selected->textureMixerBrush = materialMixLibrary.bindTextureMixer(
-                static_cast<uint32_t>(mixerId));
-        }
-        out["id"] = agentjson::Value(static_cast<double>(mixerId));
-        out["mixer"] = agentjson::Value(mixerId >= 0 ? "ok" : "budget exhausted");
-        return agentjson::dump(out);
-    }
-
-    // ── Brush ─────────────────────────────────────────────────────────────
-    if (name == "brush.list") {
-        out["brush"] = brushState();
-        return agentjson::dump(out);
-    }
-    if (name == "brush.add") {
-        brushManager.addEntry();
-        BrushEntry* entry = brushManager.getSelectedEntry();
-        if (!entry) return error("failed to add brush");
-        std::string e;
-        if (!agentApplyBrushFields(command, *entry, e)) return error(e);
-        out["index"] = agentjson::Value(static_cast<double>(brushManager.getSelectedIndex()));
-        out["brush"] = agentBrushJson(*entry, brushManager.getSelectedIndex(), true);
-        return agentjson::dump(out);
-    }
-    if (name == "brush.select") {
-        const int index = command.getInt("index", -1);
-        if (index < 0 || static_cast<size_t>(index) >= brushManager.entries.size())
-            return error("index out of range");
-        brushManager.setSelectedIndex(index);
-        out["index"] = agentjson::Value(index);
-        return agentjson::dump(out);
-    }
-    if (name == "brush.set") {
-        BrushEntry* entry = brushManager.getSelectedEntry();
-        if (!entry) return error("no brush entries");
-        std::string e;
-        if (!agentApplyBrushFields(command, *entry, e)) return error(e);
-        out["brush"] = agentBrushJson(*entry, brushManager.getSelectedIndex(), true);
-        return agentjson::dump(out);
-    }
-    if (name == "brush.apply" || name == "brush.stroke") {
-        const std::string e = editableError();
-        if (!e.empty()) return error(e);
-        BrushEntry entry;
-        glm::vec3 sweepStart(0.0f);
-        if (name == "brush.stroke") {
-            std::string parseErr;
-            if (!agentApplyBrushFields(command, entry, parseErr)) return error(parseErr);
-            glm::vec3 from, to;
-            const bool hasFrom = agentReadVec3(command.find("from"), from);
-            const bool hasTo = agentReadVec3(command.find("to"), to) ||
-                               agentReadVec3(command.find("position"), to);
-            if (!hasTo) return error("brush.stroke requires to or position [x,y,z]");
-            if (!hasFrom) from = to;
-            entry.translate = to;
-            entry.previousTranslate = from;
-            entry.sweepMode = true;
-            sweepStart = from;
-        } else {
-            const BrushEntry* selected = brushManager.getSelectedEntry();
-            if (!selected) return error("no brush entries");
-            entry = *selected;
-            sweepStart = entry.sweepMode ? entry.previousTranslate : entry.translate;
-            if (entry.useInterpolation)
-                entry.interpolationTarget.previousTranslate = entry.interpolationTarget.translate;
-        }
-        if (!world->activeScene().validLayer(entry.targetLayer))
-            return error("target layer does not exist");
-        if (entry.brushMode < 0 || entry.brushMode > 2)
-            return error("brushMode must be 0 (add), 1 (remove) or 2 (paint)");
-        const std::string deferError = deferBrush(entry, sweepStart);
-        if (!deferError.empty()) return error(deferError);
-        return {};
-    }
-    if (name == "brush.undo") {
-        const std::string e = editableError();
-        if (!e.empty()) return error(e);
-        const int layer = command.getInt("layer", -1);
-        if (!world->activeScene().validLayer(layer)) return error("unknown layer id");
-        undoBrushLayer(static_cast<Layer::Id>(layer), command.getBool("group", false));
-        out["layer"] = agentjson::Value(layer);
-        out["undone"] = agentjson::Value(true);
-        return agentjson::dump(out);
-    }
-    if (name == "brush.clearHistory") {
-        brushUndo_.clear();
-        out["cleared"] = agentjson::Value(true);
-        return agentjson::dump(out);
-    }
-
-    // ── Render preparation ────────────────────────────────────────────────
-    // The actual capture is performed by the transport thread (HTTP /render or
-    // the WS render handler) after this ack. Applying the optional camera here
-    // keeps it ordered behind earlier camera commands and in front of capture.
-    if (name == "render") {
-        const agentjson::Value* cameraObj = command.find("camera");
-        const agentjson::Value& source =
-            (cameraObj && cameraObj->isObject()) ? *cameraObj : command;
-        const std::string e = applyCameraObject(source);
-        if (!e.empty()) return error(e);
-        out["queued"] = agentjson::Value(true);
-        return agentjson::dump(out);
-    }
-
-    return error("unknown cmd: " + name);
 }

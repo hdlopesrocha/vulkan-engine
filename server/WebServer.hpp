@@ -16,9 +16,10 @@
 // streams live upserts/deletes as the octree changes.
 //
 // WebSocket *text* frames are UTF-8 JSON commands for the agent API. The
-// transport is independent of what the handlers do: SceneServer/MyApp install
-// a text handler that applies camera/layer/brush/scene commands on the render
-// thread and a render handler that captures a Vulkan frame on demand.
+// transport is independent of what the handlers do: the owning app installs a
+// text handler (app::AgentController) that marshals camera/layer/brush/scene
+// commands onto its render thread and a render handler that captures a Vulkan
+// frame on demand.
 
 #include "AgentRenderRequest.hpp"
 #include "AgentRenderResult.hpp"

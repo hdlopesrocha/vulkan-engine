@@ -18,6 +18,7 @@ scene loading.
 | `ImGuiTheme.hpp/.cpp` | Project editor themes: the default futuristic navy/cyan style with Rajdhani body/heading fonts and the classic stock ImGui dark style/font, switchable at runtime. |
 | `SingleInstanceLock.hpp/.cpp` | Process-wide application lock: an exclusive `flock` on a per-user runtime file (`$XDG_RUNTIME_DIR`, else `/tmp`) so only one app instance runs at a time; a second launch logs the owner PID and blocks until the first exits. |
 | `CommandLine.hpp/.cpp` | Argument and `VULKAN_*` environment parsing for `main()`; the entry point only applies the options and runs `MyApp`. |
+| `AgentController.hpp/.cpp`, `AgentContext.hpp` | Owns the agent command queues, JSON dispatch and one-shot replies; `AgentContext` borrows the app state and MyApp-owned callbacks. Drained from `update`/`updateBoot` and `postSubmit`. See [docs/agent-api.md](../docs/agent-api.md). |
 | `AgentJsonHelpers.hpp/.cpp` | Stateless JSON/vector/quaternion readers and result builders shared by the agent command and render handlers. |
 | `BrushSdfFactory.hpp/.cpp` | Primitive SDF creation (delegates to the single dispatch in `sdf/composition`), SVG cache, effect application and conservative brush bounds. |
 | `BrushUndoHistory.hpp/.cpp` | Per-layer compressed base snapshots and ordered brush events; owns the data used by CPU undo/replay. |
@@ -28,6 +29,12 @@ scene loading.
 
 ## Notes
 
+- `AgentController` never touches Vulkan or ImGui directly: transport threads
+  park commands in its queues, `drainTasks()` runs before input in
+  `update`/`updateBoot`, and brush edits are applied by `processBrushTasks()`
+  from `postSubmit()` after the frame is presented. Each command wakes exactly
+  one waiting transport thread; the JSON wire format is unchanged (see
+  [docs/agent-api.md](../docs/agent-api.md)).
 - `BenchCameraController` holds the start pose while content is still building
   (`update(..., frozen)`), so A/B runs align on the ready period.
 - `DropletController::destroy()` drops only the simulation on a scene or tab

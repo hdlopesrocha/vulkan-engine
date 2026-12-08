@@ -124,6 +124,12 @@ means the edit has been applied. Brush applies are deferred to the end of the
 current frame (after present); the response is sent once the octree edit is
 complete and the next frame can render it.
 
+The queues and JSON dispatch live in
+[`app/AgentController`](../app/API.md#agentcontroller-agentcontrollerhpp);
+`MyApp` only wires the handlers, pumps the queues at the documented frame
+phases, and supplies the render-thread operations through `app::AgentContext`.
+The wire format is unchanged.
+
 ### Camera
 
 | Command | Fields |

@@ -8,6 +8,7 @@ Application-level controllers composed by `MyApp`: deterministic benchmark camer
 
 These modules were moved out of `MyApp.cpp` to keep the entry point an
 orchestrator. All dependencies are injected explicitly; none names `MyApp`.
+- `AgentController` (`AgentController.hpp`, `AgentContext.hpp`): constructor `(AgentContext)`, `installHandlers(SceneServer&)`, `text(const std::string&)`, `render(const AgentRenderRequest&, AgentRenderResult&, std::string&)`, `drainTasks()`, `processBrushTasks()`, `fovDegrees() const`; owns the queued command dispatch previously in `MyApp`.
 - `CommandLine` (`CommandLine.hpp`): `CommandLineOptions parseCommandLine(int, char**)`, `void applyCommandLineToEnvironment(const CommandLineOptions&)`, `void raiseRealtimePriorityLimit()`.
 - `AgentJsonHelpers` (`AgentJsonHelpers.hpp`): free functions `agentVec3`, `agentQuat`, `agentReadNumber`, `agentReadVec3`, `agentReadQuat`, `agentBoolish`, `agentLower`, `agentOkResult`, `agentErrorResult`, `agentErrorJson`, `agentLookAtQuat`, `agentLayerJson`, `agentBrushJson`, `agentApplyBrushFields` in `namespace app::agent_helpers`.
 - `BrushSdfFactory` (`BrushSdfFactory.hpp`): `loadSvgShapeCached`, templated `forEachBrushSDF` (delegates to the single primitive switch in `sdf/composition`), `applyBrushWithEffect`, `brushEntryBounds`, `unionBoundingSpheres`, `computeBrushBounds` in `namespace app::brush`.
@@ -16,6 +17,22 @@ orchestrator. All dependencies are injected explicitly; none names `MyApp`.
 - `BrushPreviewController` (`BrushPreviewController.hpp`): `configure(VulkanApp*, SceneRenderer*, Brush3dManager&, glm::vec3& sweepStart, glm::vec3& targetSweepStart)`, `update(uint32_t frameIndex)`; owns the revision-cached `CompiledCompositeBrush`.
 - `SceneMaterialOverrides` (`SceneMaterialOverrides.hpp`): constructor `(std::vector<MaterialProperties>&, MaterialManager&, VulkanApp*, std::size_t patternBase, scene::SceneMaterialController*)`; `configurePatterns(bool)`, `applyPatternTest()`, `applyBlendTest()`.
 - `VegetationSampler` (`VegetationSampler.hpp`): `VegetationBucketData` / `VegetationBucket` records and pure `buildVegetationSamples(...)` over the raymarch table.
+
+### `AgentController` (`AgentController.hpp`)
+
+Owns the agent JSON command queues and dispatch. Transport threads enqueue a
+command and block on its one-shot result; the render thread drains commands
+before input and applies deferred brush edits after present. All app/VulkanApp
+operations are injected through [`AgentContext`](AgentContext.hpp), so it never
+names `MyApp` and the wire protocol stays unchanged
+([docs/agent-api.md](../docs/agent-api.md)). Copy-disabled.
+- `explicit AgentController(AgentContext context)` — borrows the supplied live state and callbacks.
+- `void installHandlers(SceneServer& server)` — installs the JSON text and `/render` callbacks; the server remains owned by the caller.
+- `std::string text(const std::string& payload)` — WS text entry point; returns a self-contained JSON reply and never throws.
+- `bool render(const AgentRenderRequest& request, AgentRenderResult& out, std::string& error)` — HTTP `/render` entry point; applies the camera override on the render thread, then the injected capture callback.
+- `void drainTasks()` — FIFO command pump called from `update`/`updateBoot`; a command that parked a brush edit sets `deferred` and produces no immediate reply.
+- `void processBrushTasks()` — applies deferred brush edits from `postSubmit()` and wakes each waiter once.
+- `float fovDegrees() const` — current agent-controlled vertical FOV in degrees (clamped to `[10, 150]` when applied by the projection).
 
 ### `BenchCameraController` (`BenchCameraController.hpp`)
 
@@ -92,6 +109,10 @@ Exclusive cross-process application lock built on `flock(2)`; `main()` acquires 
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
+| `AgentContext` | `AgentContext.hpp` | borrowed `Camera`, `World*`, `unique_ptr<SceneManager>`, `SceneRenderer*`, `Brush3dManager`, `BrushUndoHistory`, `MaterialMixLibrary`, `Settings`, `SceneTypeRegistry`, `TestShape`, dirty flags; `std::function` callbacks for render-thread and capture operations | Owned by `MyApp`; the controller only borrows it. |
+| `AgentController::AgentResult` | `AgentController.hpp` | `mutex`, `cv`, `done`, `response` | One-shot reply shared between transport and render threads. |
+| `AgentController::AgentTask` | `AgentController.hpp` | `json`, `result` | Queued command plus its reply slot. |
+| `AgentController::AgentBrushTask` | `AgentController.hpp` | `entry`, `sweepStart`, `result` | Brush edit deferred to `postSubmit`. |
 | `BenchCameraController::Path` | `BenchCameraController.hpp` | `None`, `Static`, `Pan5`, `Pan60`, `Dolly`, `Strafe` | Path selector. |
 | `GpuProfiler::Times` | `GpuProfiler.hpp` | `depthPrepass`, `sky`, `solidDraw`, `vegetation`, `water`, `postProcess`, `imgui`, `sdf`, `sdfCpu`, `video`, `cull`, `brush`, `cards`, `impostors`, `octreeTraversal`, `octreeShading`, `octreeMarch`, `cpuUpdate`, `cpuRecord`, `cpuRecordCull`, `cpuRecordUbo`, `cpuRecordDesc`, `cpuRecordBarrier`, `fps` (all `float`); `float gpuTotal() const` | `gpuTotal()` sums traversal, sky, solid, vegetation, SDF, post, ImGui, cull, brush and video; `solidDraw` already contains shading/impostors/droplets, so `octreeShading`, `cards` and `impostors` are informational (cards/impostors are not added twice) and `octreeMarch` is traversal + shading for the compact column. `depthPrepass` and `water` are retained only for the stats overlay and remain 0 because those intervals are no longer recorded or read. `cpuRecordCull` (cull task join), `cpuRecordUbo` (projection + `uboStatic` build/upload + per-window UBO), `cpuRecordDesc` (main-thread descriptor-set refresh) and `cpuRecordBarrier` (async pass record/submit/join block, including the recorded layout transitions and pipeline barriers, plus the video pass) are attribution buckets inside `cpuRecord`; small gaps between them are in neither. |
 
@@ -102,4 +123,9 @@ Exclusive cross-process application lock built on `flock(2)`; `main()` acquires 
 - `DropletController::destroy()` drops only the simulation; `shutdown()` also releases the renderer. See [docs/water_droplets.md](../docs/water_droplets.md).
 - `BlenderExportController` hands the finished `blender_export::Stats` to the UI exactly once through `takeStatus()`; the file set is documented in [docs/blender_export.md](../docs/blender_export.md).
 - `SingleInstanceLock` uses `flock`, so the kernel drops the lock on any exit (including a crash) and the lock file is intentionally left on disk. The descriptor is `O_CLOEXEC`, so child processes cannot extend the lock's lifetime; the lock is per user, not per working directory, so a release build, a debug build and `--serve` all serialize against each other.
+- `AgentController` marshals every mutation onto the render thread: transport
+  threads park a task and wait (30 s default, 15 s for render preparation,
+  20 s for the capture callback); `drainTasks()` answers immediately and
+  `processBrushTasks()` answers after the octree edit. The command names and
+  JSON schema are defined in [docs/agent-api.md](../docs/agent-api.md).
 - Controller ownership follows `MyApp`: none of these classes implement UI or scene loading.
