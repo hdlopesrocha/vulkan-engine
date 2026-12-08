@@ -99,7 +99,7 @@ Name & Value & Purpose\\
 \code{TASK\_STACK} & 256 & interval stack\\
 \code{POS\_MEMO} & 8 & QEF memo\\
 \code{kInstanceStride} & 32 & vegetation instance\\
-\code{kMaxVegChunks} & 4096 & vegetation chunk cap\\
+\code{kMaxVegChunks} & 65536 & vegetation chunk cap (raymarch placement buckets reach ~36k)\\
 \code{kPlacementScratchPerChunk} & 131072 & vegetation coarse cap\\
 \bottomrule
 \end{tabular}

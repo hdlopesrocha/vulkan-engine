@@ -35,7 +35,9 @@ Procedural grass rendering. `VegetationRenderer` builds a per-chunk instance str
   `mixVegetationDensity()`.
 - `VegetationRenderer` drains pending chunk instances into device-local instance
   buffers over several frames; the GPU bake path writes them straight from the
-  packed chunk span.
+  packed chunk span. The fixed reservation is 65,536 chunks x 128 instances
+  (8.4M total, ~576 MB double-buffered): the chunk ceiling must cover the
+  raymarch placement buckets, which reach ~36k in a full Madeira forest.
 - Instance records stay 32 bytes: `vec4(position, variant + rotationFraction)`
   and `vec4(normal, float(dominantBrush))`. The blade fragment uses that material
   to sample `albedoArray` at the tuft's world XZ and to read the owning Material

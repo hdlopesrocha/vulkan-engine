@@ -250,13 +250,16 @@ public:
     // instance buffer, and every vertex-input declaration (binding 1).
     static constexpr VkDeviceSize kInstanceStride = sizeof(glm::vec4) * 2;
     // Worst-case vegetation capacities, sized ONCE at startup so no runtime
-    // vmaCreateBuffer calls occur after the first frame. 4096 matches the
-    // solid slotted-mode chunk ceiling (every veg chunk keys off a solid chunk
-    // id). The instance figure is the TOTAL concatenated budget divided
-    // evenly across chunks; an individual coarse rung can carry more tufts
-    // (placement sizes each persistent buffer from its measured count).
-    static constexpr uint32_t kMaxVegChunks = 4096;
-    static constexpr uint32_t kMaxVegInstancesPerChunk = 2048;
+    // vmaCreateBuffer calls occur after the first frame. Raymarch placement
+    // emits one bucket per sampled SDF region, not one per solid mesh chunk:
+    // Madeira generates >36k buckets, so the chunk ceiling must be well above
+    // that (the old 4096 tripped the consolidation capacity assert). The
+    // instance-per-chunk figure is only the TOTAL concatenated budget divided
+    // evenly across chunks; placement sizes each persistent buffer from its
+    // measured count, so raising the chunk count and lowering this divisor
+    // keeps the same 8.4M-instance / ~576 MB reservation.
+    static constexpr uint32_t kMaxVegChunks = 65536;
+    static constexpr uint32_t kMaxVegInstancesPerChunk = 128;
     // GPU placement scratch: the dispatch writes into a generously sized slice
     // of one shared ring buffer, then the exact per-chunk instance buffer is
     // allocated from the measured count and the slice is copied into it. This

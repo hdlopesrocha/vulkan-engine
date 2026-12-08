@@ -720,7 +720,7 @@ void VegetationRenderer::prepareCull() {
 }
 
 void VegetationRenderer::ensureChunkInfo(VulkanApp* app) {
-    // Fixed-capacity table, reserved once via preallocate() (default 4096).
+    // Fixed-capacity table, reserved once via preallocate() (default kMaxVegChunks).
     // Never grown at runtime: overflow is a sizing bug (assert), so the
     // steady state issues zero vmaCreateBuffer calls.
     if (vegChunkInfoBuffer.buffer == VK_NULL_HANDLE) {

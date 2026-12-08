@@ -53,7 +53,7 @@ Per-chunk bladed-grass instance renderer with its own offscreen targets and the 
 
 Public fields: `float billboardScale = 10.0f`, `uint32_t billboardCount = 3` (blade variants: meadow, lawn, dry).
 
-Public constants: `static constexpr uint32_t VEG_FRAMES = VulkanApp::MAX_FRAMES_IN_FLIGHT`, `kVegSkipWarmupFrames = 3`, `kInstanceStride = sizeof(glm::vec4) * 2`, `kMaxVegChunks = 4096`, `kMaxVegInstancesPerChunk = 2048`, `kMaxVegInstances = kMaxVegChunks * kMaxVegInstancesPerChunk`.
+Public constants: `static constexpr uint32_t VEG_FRAMES = VulkanApp::MAX_FRAMES_IN_FLIGHT`, `kVegSkipWarmupFrames = 3`, `kInstanceStride = sizeof(glm::vec4) * 2`, `kMaxVegChunks = 65536`, `kMaxVegInstancesPerChunk = 128`, `kMaxVegInstances = kMaxVegChunks * kMaxVegInstancesPerChunk` (the total 8.4M-instance reservation is unchanged; the chunk ceiling now covers raymarch placement buckets, which reach ~36k in Madeira).
 
 ### `ImpostorCapture` (`ImpostorCapture.hpp`)
 
