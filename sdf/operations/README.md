@@ -18,6 +18,7 @@ ones.
 | `InterpolatedDistanceFunction.*` | Linear blend of two referenced fields; conservative 1-Lipschitz result with the union of both bounds. |
 | `IntersectedDistanceFunction.*` | Hard intersection (`max`) that forwards a single operand's heightfield column cache and clip bounds. |
 | `SubtractedDistanceFunction.*` | Hard subtraction (`max(base, -cut)`); the result inherits the base's centre, conservative bounds and infinity. |
+| `UnitedDistanceFunction.*` | Hard union (`min(a, b)`) with the union of both bounds; infinite when either operand is infinite. |
 | `SweepSignedDistanceFunction.hpp` | Template that sweeps a primitive type between two placements, interpolating rotation/scale along the segment and returning a conservative bound around the whole sweep. |
 | `ExtrudeDistanceFunction.*` | Extrudes a normalized `SignedDistance2D` profile along local Z; the model supplies profile scale and half thickness. |
 | `RevolveDistanceFunction.*` | Revolving a 2D profile around local Y; profile X is radial distance and Y is axial height. |
@@ -27,5 +28,5 @@ ones.
 
 - Add/Delete keep geometry only; Paint also carries material, HSV, texture technique and UV data through the traversal.
 - The operation flags let `Octree::shape` skip empty or solid subtrees safely; changing them changes pruning behavior.
-- `Interpolated`, `Intersected` and `Subtracted` reference their operands and are meant for synchronous apply calls. `Extrude` and `Revolve` share ownership of their profile.
+- `Interpolated`, `Intersected`, `Subtracted` and `United` reference their operands and are meant for synchronous apply calls. `Extrude` and `Revolve` share ownership of their profile.
 - The brush path composes these wrappers in `MyApp`; the test catalogue exercises sweep, interpolation, bend, twist, extrusion and revolution in `scenes/TestObjectCatalog.hpp`.

@@ -65,6 +65,18 @@ The result is a subset of `base`, so its centre and conservative bound come from
 - `bool isInfinite() const override` — follows the base.
 - `glm::vec3 getCenter() const override`, `BoundingSphere getSphere(const Transformation &model, float bias) const override` — base centre and base sphere plus `bias`.
 
+### `UnitedDistanceFunction` (`UnitedDistanceFunction.hpp`)
+
+Hard union (`min(a, b)`) of two referenced fields. The result contains both
+operands, so its centre and conservative bound enclose both bounds, and it is
+infinite when either operand is infinite.
+- `UnitedDistanceFunction(const SignedDistanceFunction &a, const SignedDistanceFunction &b)`
+- `float distance(const glm::vec3 &p) const override`
+- `ContainmentType check(const BoundingCube &cube) const override` — contains when either operand contains the cube; disjoint only when both are disjoint.
+- `bool isContained(const BoundingCube &cube) const override` — both operands must fit.
+- `bool isInfinite() const override` — true when either operand is infinite.
+- `glm::vec3 getCenter() const override`, `BoundingSphere getSphere(const Transformation &model, float bias) const override` — the smallest sphere enclosing both operand spheres, plus `bias`.
+
 ### `SweepSignedDistanceFunction<T>` (`SweepSignedDistanceFunction.hpp`)
 Template that sweeps a primitive between two placements; inherits `SignedDistanceFunction`.
 - `SweepSignedDistanceFunction(const T &f1, const T &f2, const Transformation &model, float bias)` — stores both placements by value.
@@ -121,7 +133,7 @@ None.
 ## Contracts
 
 - `Add`/`Delete` operate on geometry only; `Paint` also carries material, HSV, texture technique and UV data through the traversal. The operation flags drive `Octree::shape` pruning, so changing them changes which subtrees are skipped.
-- `InterpolatedDistanceFunction`, `IntersectedDistanceFunction`, `SubtractedDistanceFunction` reference both operands; the caller must keep them alive for the wrapper's lifetime (the brush path builds and applies them synchronously). Their result is a conservative 1-Lipschitz field, not an exact Euclidean distance.
+- `InterpolatedDistanceFunction`, `IntersectedDistanceFunction`, `SubtractedDistanceFunction` and `UnitedDistanceFunction` reference both operands; the caller must keep them alive for the wrapper's lifetime (the brush path builds and applies them synchronously). Their result is a conservative 1-Lipschitz field, not an exact Euclidean distance.
 - `IntersectedDistanceFunction` with one infinite heightfield keeps the heightfield's column cache while the finite clip supplies `check()`/`isContained()` and bounds.
 - `ExtrudeDistanceFunction`, `RevolveDistanceFunction` and `SvgPolygonDistanceFunction` share ownership of their 2D profile through `std::shared_ptr<const SignedDistance2D>`.
 - `SweepSignedDistanceFunction<T>` stores both `T` placements by value; `T` must be copyable and usable as a signed distance function with a `distance()` method.
