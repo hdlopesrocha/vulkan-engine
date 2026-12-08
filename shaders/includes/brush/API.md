@@ -34,7 +34,7 @@ layout(std140, set = 1, binding = 0) uniform BrushSdfBlock {
 ```
 
 Composite program buffers declared in `CompositeBrushSdf.glsl` (all `std430`,
-set 1): binding 1 `CompositeInstruction[]`, binding 2 `vec4[]` smooth
+set 1): binding 1 `CompositeInstruction[]`, binding 2 `vec4[]` operation (smooth/blend)
 parameters, binding 3 `CompositePrimitiveGpu[]`. The three are always bound;
 when `xComposite.x == 0` `brushDistance()` keeps the original single-primitive
 path.

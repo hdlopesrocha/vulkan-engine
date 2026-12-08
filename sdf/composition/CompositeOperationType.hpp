@@ -12,6 +12,8 @@ enum class CompositeOperationType : uint32_t {
     SmoothUnion = 3,
     SmoothIntersection = 4,
     SmoothSubtraction = 5,
+    // Linear interpolation of exactly two operands (reuses SDF_OP_INTERPOLATION).
+    Blend = 6,
 };
 
 constexpr bool isSmoothOperation(CompositeOperationType type) {
@@ -28,6 +30,7 @@ constexpr std::string_view compositeOperationName(CompositeOperationType type) {
         case CompositeOperationType::SmoothUnion: return "SmoothUnion";
         case CompositeOperationType::SmoothIntersection: return "SmoothIntersection";
         case CompositeOperationType::SmoothSubtraction: return "SmoothSubtraction";
+        case CompositeOperationType::Blend: return "Blend";
     }
     return "Unknown";
 }

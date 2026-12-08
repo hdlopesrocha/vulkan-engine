@@ -13,4 +13,6 @@ enum class CompositeOpcode : uint32_t {
     SmoothUnion = 4,
     SmoothIntersection = 5,
     SmoothSubtraction = 6,
+    // Linear mix; maps to SDF_OP_INTERPOLATION in the GLSL combinator.
+    Blend = 7,
 };

@@ -58,6 +58,7 @@ uint32_t addOp(CompositeBrush& brush, CompositeOperationType type,
     if (type == CompositeOperationType::Intersection) parameters = IntersectionParameters{};
     if (type == CompositeOperationType::Subtraction) parameters = SubtractionParameters{};
     if (isSmoothOperation(type)) parameters = SmoothOperationParameters{k};
+    if (type == CompositeOperationType::Blend) parameters = BlendParameters{k};
     return brush.addOperation(type, std::span<const BrushOperand>(operands.begin(), operands.size()),
                               parameters);
 }
@@ -164,6 +165,9 @@ float interpretGpu(const CompiledCompositeBrush& program, glm::vec3 p) {
                 break;
             case CompositeOpcode::SmoothSubtraction:
                 result = smoothSubtract(stack[start], stack[start + 1], k);
+                break;
+            case CompositeOpcode::Blend:
+                result = glm::mix(stack[start], stack[start + 1], glm::clamp(k, 0.0f, 1.0f));
                 break;
             default: break;
         }
@@ -286,6 +290,31 @@ int main() {
               brush.revision() > 0, "operation revisions tracked");
     }
 
+    {
+        // Blend is a linear mix of two shape fields with an independent factor.
+        CompositeBrush brush;
+        uint32_t a = addP(brush, 0, glm::vec3(0), glm::vec3(20));
+        uint32_t b = addP(brush, 1, glm::vec3(30, 0, 0), glm::vec3(20));
+        uint32_t blend = addOp(brush, CompositeOperationType::Blend,
+                               {BrushOperand::primitive(a), BrushOperand::primitive(b)}, 0.25f);
+        brush.setRoot(BrushOperand::operation(blend));
+        CompositeBrushEvaluator evaluator(brush);
+        const glm::vec3 p(30, 0, 0);
+        const float da = evaluator.evaluate(p);
+        brush.setParameters(blend, BlendParameters{0.75f});
+        const float db = evaluator.evaluate(p);
+        check(std::isfinite(da) && std::isfinite(db) && std::fabs(db - da) > 1.0e-3f,
+              "blend: factor changes the field");
+        CompiledCompositeBrush program = compileCompositeBrush(brush);
+        check(program.valid && program.parameters.size() == 1, "blend: one parameter record");
+        near(program.parameters[0].x, 0.75f, 1e-6f,
+             "blend: factor stored in GPU parameters");
+        check(program.instructions.back().opcode ==
+                  static_cast<uint32_t>(CompositeOpcode::Blend) &&
+              program.instructions.back().operandCount == 2,
+              "blend: opcode and two operands");
+    }
+
     // ── Compilation ─────────────────────────────────────────────────────────
     {
         CompositeBrush brush;
@@ -386,6 +415,14 @@ int main() {
     }
     {
         CompositeBrush brush;
+        uint32_t a = addP(brush, 0, glm::vec3(0), glm::vec3(10));
+        uint32_t bad = addOp(brush, CompositeOperationType::Blend,
+                             {BrushOperand::primitive(a)});
+        brush.setRoot(BrushOperand::operation(bad));
+        check(!validateCompositeBrush(brush), "validation: one-operand blend rejected");
+    }
+    {
+        CompositeBrush brush;
         uint32_t op = addOp(brush, CompositeOperationType::Union,
                             {BrushOperand::primitive(99), BrushOperand::primitive(98)});
         brush.setRoot(BrushOperand::operation(op));
@@ -444,7 +481,10 @@ int main() {
         uint32_t c = addP(brush, 0, glm::vec3(20), glm::vec3(4));
         uint32_t sub = addOp(brush, CompositeOperationType::Subtraction,
                              {BrushOperand::operation(u), BrushOperand::primitive(c)});
-        brush.setRoot(BrushOperand::operation(sub));
+        uint32_t d = addP(brush, 7, glm::vec3(0, 30, 0), glm::vec3(8));
+        uint32_t blend = addOp(brush, CompositeOperationType::Blend,
+                               {BrushOperand::operation(sub), BrushOperand::primitive(d)}, 0.3f);
+        brush.setRoot(BrushOperand::operation(blend));
 
         std::vector<uint8_t> bytes = serializeCompositeBrush(brush);
         CompositeBrush loaded;
@@ -499,6 +539,19 @@ int main() {
                            {BrushOperand::operation(u), BrushOperand::primitive(c)}, 0.75f);
         brush.setRoot(BrushOperand::operation(s));
         compareCpuGpu(brush, "GPU mirror: smooth operations agree with CPU");
+    }
+
+    {
+        CompositeBrush brush;
+        uint32_t a = addP(brush, 0, glm::vec3(0), glm::vec3(20));
+        uint32_t b = addP(brush, 1, glm::vec3(10, 0, 0), glm::vec3(20));
+        uint32_t u = addOp(brush, CompositeOperationType::Union,
+                           {BrushOperand::primitive(a), BrushOperand::primitive(b)});
+        uint32_t c = addP(brush, 7, glm::vec3(-10, 0, 0), glm::vec3(14));
+        uint32_t root = addOp(brush, CompositeOperationType::Blend,
+                              {BrushOperand::operation(u), BrushOperand::primitive(c)}, 0.4f);
+        brush.setRoot(BrushOperand::operation(root));
+        compareCpuGpu(brush, "GPU mirror: blend agrees with CPU");
     }
 
     std::printf("composite brush test: %d checks, %d failure(s)\n", checks, failures);

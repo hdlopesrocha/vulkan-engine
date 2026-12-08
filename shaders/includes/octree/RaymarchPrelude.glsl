@@ -165,6 +165,10 @@ float fragIndirectAO = 1.0;
 // no vertex stage, so the march result fills them instead. Same names/types as
 // SolidRenderer.frag's inputs so the shared shading body compiles unchanged.
 vec2 fragUV;
+// Per-slot corner UV scales (no cross-term blending before projection).
+vec2 fragUVScale0;
+vec2 fragUVScale1;
+vec2 fragUVScale2;
 vec3 fragNormal;
 vec3 fragPosWorld;
 ivec3 fragTexIndices;
@@ -810,7 +814,11 @@ struct RmSurfaceBlend {
     ivec3 indices; // up to three unique material indices (unused = index 0)
     ivec3 types;   // parallel per-vertex texture types
     vec3 weights;  // slot blend weights (sum = 1)
-    vec2 uv;       // interpolated per-vertex UV scale
+    vec2 uv;       // legacy barycentric blend of the corner UV scales
+    // Per-slot corner UV scales. Each is projected with its own scale before
+    // the three results are blended, avoiding the cross-term artifact caused
+    // by blending scales before projection.
+    vec2 uvScales[3];
     vec3 hsv;      // interpolated per-vertex HSV tint
     vec3 normal;   // interpolated per-vertex base normal (zero = use march normal)
 };
@@ -959,6 +967,9 @@ RmSurfaceBlend rmDefaultBlend(uint id) {
     b.types = ivec3(int(rmNodes[id].hsv0.w + 0.5));
     b.weights = vec3(1.0, 0.0, 0.0);
     b.uv = rmNodes[id].hsv1.xy;
+    b.uvScales[0] = rmNodes[id].hsv1.xy;
+    b.uvScales[1] = rmNodes[id].hsv1.xy;
+    b.uvScales[2] = rmNodes[id].hsv1.xy;
     b.hsv = rmNodes[id].hsv0.xyz;
     b.normal = vec3(0.0); // caller keeps the march's analytic normal
     return b;
@@ -1212,7 +1223,12 @@ RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit, vec3 displacedH
     outBlend.types = ivec3(type0, (u1 >= 0) ? type1 : type0,
                            (u2 >= 0) ? type2 : type0);
     outBlend.weights = slotW;
+    // Keep the legacy averaged scale for debug/displacement consumers, but
+    // expose each unique slot's own scale for shading.
     outBlend.uv = uvs[0] * w.x + uvs[1] * w.y + uvs[2] * w.z;
+    outBlend.uvScales[0] = uvs[0];
+    outBlend.uvScales[1] = u1 >= 0 ? (mats[1] == u1 ? uvs[1] : uvs[2]) : uvs[0];
+    outBlend.uvScales[2] = u2 >= 0 ? uvs[2] : uvs[0];
     outBlend.hsv = hsvs[0] * w.x + hsvs[1] * w.y + hsvs[2] * w.z;
     // Raster fragNormal is the barycentric interpolation of the per-vertex
     // cell normals; blend the same corner normals here.
@@ -2063,6 +2079,9 @@ void rmWriteFragGlobals(vec3 hitPos, RmHitShading h) {
     // Interpolated per-vertex UV scale (OctreeNode::data), matching the
     // raster's interpolated fragUV.
     fragUV = h.blend.uv;
+    fragUVScale0 = h.blend.uvScales[0];
+    fragUVScale1 = h.blend.uvScales[1];
+    fragUVScale2 = h.blend.uvScales[2];
     // Same feed the TES writes (tess levels / 16, clamped to the heat range).
     // The raster's tess levels are per base cell, not per bumped hit.
     fragTessLevel = vec3(rmTessLevel(h.blendCell, rmCachedBrush(h.blendCell), h.basePos));

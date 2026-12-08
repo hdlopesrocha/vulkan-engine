@@ -6,6 +6,7 @@
 enum class CompositeOperationType : uint32_t {
     Union = 0, Intersection = 1, Subtraction = 2,
     SmoothUnion = 3, SmoothIntersection = 4, SmoothSubtraction = 5,
+    Blend = 6,
 };
 constexpr bool isSmoothOperation(CompositeOperationType);
 constexpr std::string_view compositeOperationName(CompositeOperationType);
@@ -14,6 +15,7 @@ struct UnionParameters {};
 struct IntersectionParameters {};
 struct SubtractionParameters {};
 struct SmoothOperationParameters { float k = 0.5f; };
+struct BlendParameters { float factor = 0.5f; };
 
 struct BrushOperand {
     uint32_t index = 0;
@@ -28,7 +30,8 @@ BrushEntry brushEntryFromCompositePrimitive(const CompositePrimitive&);
 
 struct OperationNode {
     using Parameters = std::variant<UnionParameters, IntersectionParameters,
-                                    SubtractionParameters, SmoothOperationParameters>;
+                                    SubtractionParameters, SmoothOperationParameters,
+                                    BlendParameters>;
     CompositeOperationType type;
     Parameters parameters;
     std::vector<BrushOperand> operands;

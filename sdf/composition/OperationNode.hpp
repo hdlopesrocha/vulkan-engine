@@ -3,6 +3,7 @@
 #include <variant>
 #include <vector>
 
+#include "BlendParameters.hpp"
 #include "BrushOperand.hpp"
 #include "CompositeOperationType.hpp"
 #include "IntersectionParameters.hpp"
@@ -14,7 +15,8 @@
 // no settings live directly on the node itself.
 struct OperationNode {
     using Parameters = std::variant<UnionParameters, IntersectionParameters,
-                                    SubtractionParameters, SmoothOperationParameters>;
+                                    SubtractionParameters, SmoothOperationParameters,
+                                    BlendParameters>;
 
     CompositeOperationType type = CompositeOperationType::Union;
     Parameters parameters = UnionParameters{};

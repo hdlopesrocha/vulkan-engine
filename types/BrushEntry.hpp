@@ -24,6 +24,13 @@ struct BrushEntry {
     int targetLayer = 0;
     // Material (texture index for SimpleBrush)
     int materialIndex = 0;
+    // Reusable explicit-weight Texture Mixer (index into MaterialMixLibrary).
+    // -1 keeps the original single-material / classifier behaviour.
+    int textureMixerId = -1;
+    // Brush index allocated for the mixer; cached so undo/replay is stable.
+    int textureMixerBrush = -1;
+    // How much of an incoming mixer is blended with an existing node mixer.
+    float textureMixerBlend = 0.5f;
     // Transform
     glm::vec3 scale = glm::vec3(64.0f);
     glm::vec3 translate = glm::vec3(0.0f, 0.0f, 0.0f);
@@ -120,7 +127,7 @@ struct BrushEntry {
     glm::vec3 hsv = glm::vec3(0.0f, 0.5f, 0.5f);
     // SVG extrusion (sdfType 10): uploaded SVG file and whether each vertex
     // takes the fill colour of the SVG contour containing it.
-    std::string svgPath = "svg/test_logo.svg";
+    std::string svgPath = "assets/svg/test_logo.svg";
     bool svgTintFromFill = true;
 
     // ── Two-SDF interpolation ──────────────────────────────────────────────

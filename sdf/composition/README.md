@@ -9,8 +9,8 @@ Signature reference: [`API.md`](API.md).
 
 | File | Role |
 |---|---|
-| `CompositeOperationType.hpp` | Operation ids (union, intersection, subtraction + smooth variants), shared with the GLSL combinators |
-| `UnionParameters.hpp`, `IntersectionParameters.hpp`, `SubtractionParameters.hpp`, `SmoothOperationParameters.hpp` | Dedicated per-operation parameter structures |
+| `CompositeOperationType.hpp` | Operation ids (union, intersection, subtraction, smooth variants and linear Blend), shared with the GLSL combinators |
+| `UnionParameters.hpp`, `IntersectionParameters.hpp`, `SubtractionParameters.hpp`, `SmoothOperationParameters.hpp`, `BlendParameters.hpp` | Dedicated per-operation parameter structures |
 | `BrushOperand.hpp` | Index-based reference to a primitive or an operation |
 | `CompositePrimitive.hpp` / `.cpp` | Existing brush parameters; conversion to/from `BrushEntry` |
 | `OperationNode.hpp` | One operation: type, own parameter variant, operand list, revision |

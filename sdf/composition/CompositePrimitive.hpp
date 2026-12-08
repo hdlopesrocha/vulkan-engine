@@ -38,7 +38,7 @@ struct CompositePrimitive {
     glm::vec3 previousTranslate = glm::vec3(0.0f);
 
     glm::vec3 hsv = glm::vec3(0.0f, 0.5f, 0.5f);
-    std::string svgPath = "svg/test_logo.svg";
+    std::string svgPath = "assets/svg/test_logo.svg";
     bool svgTintFromFill = true;
 };
 

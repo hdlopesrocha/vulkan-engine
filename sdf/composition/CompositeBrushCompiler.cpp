@@ -18,6 +18,22 @@ float operationSmoothK(const OperationNode& node) {
     return 0.0f;
 }
 
+float operationBlendFactor(const OperationNode& node) {
+    if (const auto* blend = std::get_if<BlendParameters>(&node.parameters))
+        return blend->factor;
+    return 0.0f;
+}
+
+// Both smooth operations and Blend store one scalar in the GPU parameter array.
+bool hasOperationParameter(CompositeOperationType type) {
+    return isSmoothOperation(type) || type == CompositeOperationType::Blend;
+}
+
+float operationScalar(const OperationNode& node) {
+    return isSmoothOperation(node.type) ? operationSmoothK(node)
+                                         : operationBlendFactor(node);
+}
+
 // CompositeOperationType uses SDF_OP_* ids (Union = 0), while opcode 0 is
 // reserved for EVAL_PRIMITIVE in the GPU program.
 CompositeOpcode opcodeFor(CompositeOperationType type) {
@@ -84,6 +100,8 @@ struct Validator {
         if (node.type == CompositeOperationType::Subtraction ||
             node.type == CompositeOperationType::SmoothSubtraction) {
             if (count != 2) return fail("subtraction requires exactly two operands", index);
+        } else if (node.type == CompositeOperationType::Blend) {
+            if (count != 2) return fail("blend requires exactly two operands", index);
         } else if (count < 2) {
             return fail("union/intersection requires at least two operands", index);
         }
@@ -91,9 +109,10 @@ struct Validator {
     }
 
     bool parameters(const OperationNode& node, uint32_t index) {
-        if (isSmoothOperation(node.type)) {
-            const float k = operationSmoothK(node);
-            if (!std::isfinite(k)) return fail("smooth parameter is not finite", index);
+        if (hasOperationParameter(node.type)) {
+            const float scalar = operationScalar(node);
+            if (!std::isfinite(scalar))
+                return fail("operation parameter is not finite", index);
         }
         return true;
     }
@@ -213,10 +232,10 @@ struct Flattener {
         }
 
         uint32_t parameterIndex = 0;
-        if (isSmoothOperation(node->type)) {
+        if (hasOperationParameter(node->type)) {
             parameterIndex = static_cast<uint32_t>(compiled.parameters.size());
             compiled.parameters.push_back(
-                glm::vec4(operationSmoothK(*node), 0.0f, 0.0f, 0.0f));
+                glm::vec4(operationScalar(*node), 0.0f, 0.0f, 0.0f));
         }
         compiled.instructions.push_back(
             {static_cast<uint32_t>(opcodeFor(node->type)), firstSlot,

@@ -15,9 +15,10 @@ edited or serialized.
 
 `CompositePrimitive` carries the SDF-relevant subset of `BrushEntry` (primitive
 id, transform, radii, effect, sweep, SVG path, material). Every operation owns
-its own parameter structure as a `std::variant`: `UnionParameters` and
+its own parameter structure as a `std::variant`: `UnionParameters`,
 `IntersectionParameters` and `SubtractionParameters` have no tunable fields;
-`SmoothOperationParameters` holds the blend radius `k`. Operands are
+`SmoothOperationParameters` holds the blend radius `k` and `BlendParameters`
+holds the linear mix factor. Operands are
 `BrushOperand { index, isOperation }` references into the primitive/operation
 arenas, so editing one record does not rebuild unrelated branches, and copying
 a `BrushEntry` for undo is cheap and deep.
@@ -32,6 +33,7 @@ wrappers), then folds operands in order:
 | Intersection | `max(a, b, ...)` |
 | Subtraction | `max(base, -cut)` — exactly two operands |
 | Smooth variants | polynomial IQ `smin/smax` with per-node `k`, clamped to `[0, 2]` by the GLSL combinators |
+| Blend | `mix(a, b, clamp(factor, 0, 1))` — exactly two operands, reuses `opInterpolation` |
 
 `CompositeBrushSdf` adapts the evaluator to `SignedDistanceFunction` so the
 existing `Octree::apply` / effect / painter pipeline is reused unchanged.
@@ -42,9 +44,10 @@ single-primitive behaviour is exactly preserved.
 
 `validateCompositeBrush()` checks root and operand references, requires at
 least two operands for union/intersection and exactly two for subtraction,
-rejects non-finite smoothing radii, invalid primitive ids (`sdfType` outside
-0..11) and cycles (three-state depth-first walk with a configurable depth
-limit of 64). Compilation refuses any invalid composition.
+rejects non-finite smoothing radii/blend factors, invalid primitive ids
+(`sdfType` outside 0..11) and cycles (three-state depth-first walk with a
+configurable depth limit of 64). Subtraction and Blend require exactly two
+operands. Compilation refuses any invalid composition.
 
 ## CPU-to-GPU compilation
 
@@ -124,8 +127,8 @@ so existing primitive parameters survive unchanged.
 
 ## Tests and limitations
 
-`scripts/test_composite_brush.sh` runs `tests/composite_brush_test.cpp` (53
-checks): CPU evaluation of all operation shapes and nesting, compilation order
+`scripts/test_composite_brush.sh` runs `tests/composite_brush_test.cpp` (60
+checks): CPU evaluation of all operation shapes (including Blend) and nesting, compilation order
 and ranges, validation/cycles, serialization round-trip, dirty caching, and a
 line-by-line CPU twin of the GLSL evaluator compared against CPU evaluation.
 
@@ -137,7 +140,9 @@ Current limitations:
 * SVG primitives are CPU-only; the GPU primitive table falls back to the
   existing tapered-capsule behaviour for `sdfType == 10`, matching the current
   single-brush preview.
-* The two-SDF interpolation and secondary-SDF material pattern of `BrushEntry`
-  apply to the single primitive path and are not nested into compositions.
+* The legacy two-SDF interpolation fields of `BrushEntry` and the secondary-SDF
+  material pattern still apply to the single primitive path; linear shape
+  blending is now available as the nested `Blend` composite operation, and the
+  separate interpolation window and baked Texture Mixer editor were removed.
 * The compute evaluator is synchronous/tool-oriented; the per-frame preview
   uses the same GLSL evaluator from fragment shaders.

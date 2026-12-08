@@ -39,6 +39,12 @@ float smoothK(const OperationNode& node) {
     return 0.0f;
 }
 
+float blendFactor(const OperationNode& node) {
+    if (const auto* blend = std::get_if<BlendParameters>(&node.parameters))
+        return blend->factor;
+    return 0.0f;
+}
+
 } // namespace
 
 CompositeBrushEvaluator::CompositeBrushEvaluator(const CompositeBrush& brush,
@@ -103,6 +109,12 @@ float CompositeBrushEvaluator::evaluateOperand(const BrushOperand& operand,
                     break;
                 case CompositeOperationType::SmoothSubtraction:
                     if (i == 1) result = smoothSubtraction(result, next, smoothK(*node));
+                    break;
+                case CompositeOperationType::Blend:
+                    if (i == 1) {
+                        const float t = std::clamp(blendFactor(*node), 0.0f, 1.0f);
+                        result = glm::mix(result, next, t);
+                    }
                     break;
             }
         }

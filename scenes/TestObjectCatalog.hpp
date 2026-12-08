@@ -44,6 +44,11 @@
 #include "../sdf/primitives/Circle2DDistanceFunction.hpp"
 #include "../sdf/primitives/Box2DDistanceFunction.hpp"
 #include "../sdf/operations/AddSignedDistanceOperation.hpp"
+#include "../sdf/composition/CompositeBrush.hpp"
+#include "../sdf/composition/CompositeBrushCompiler.hpp"
+#include "../sdf/composition/CompositeBrushSdf.hpp"
+#include "../sdf/composition/CompositeOperationType.hpp"
+#include "../sdf/composition/CompositePrimitive.hpp"
 #include "../sdf/effects/PerlinDistortDistanceEffect.hpp"
 #include "../sdf/effects/PerlinCarveDistanceEffect.hpp"
 #include "../sdf/effects/SineDistortDistanceEffect.hpp"
@@ -89,6 +94,9 @@ public:
     // Brush index of the solid-layer cube demonstrating SdfGiven coordinates.
     int sdfGivenBrushIndex = -1;
     void setSdfGivenBrushIndex(int index) { sdfGivenBrushIndex = index; }
+    // Brush index bound to the shared Grass/Sand TextureMaterialMixer.
+    int textureMixerBrushIndex = -1;
+    void setTextureMixerBrushIndex(int index) { textureMixerBrushIndex = index; }
     // Live tree-generation inputs, snapshotted from the UI before the content
     // build (test scene only; ignored by the other catalogue entries).
     tree::TreeParameters treeParams;
@@ -253,7 +261,7 @@ public:
                 SvgShape svgShape;
                 std::string svgError;
                 std::string svgResolved;
-                if (SvgShape::loadFromFileResolved("svg/test_logo.svg", svgShape, svgError, &svgResolved)) {
+                if (SvgShape::loadFromFileResolved("assets/svg/test_logo.svg", svgShape, svgError, &svgResolved)) {
                     auto svgShapePtr = std::make_shared<const SvgShape>(std::move(svgShape));
                     std::cout << "\t\tsvg '" << svgResolved << "': " << svgShapePtr->contours.size()
                               << " contours" << std::endl;
@@ -542,6 +550,87 @@ public:
                 std::cout << "\topaqueLayer.add(starHexahedron)" << std::endl;
                 StarHexahedronDistanceFunction function(model, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(7), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                break;
+            }
+            case TestShape::CompositeBrush: {
+                // Two primitive brushes combined by a recursive smooth union.
+                // The composition is applied to the octree through the shared
+                // CompositeBrushSdf adapter, not a bespoke SDF implementation.
+                std::cout << "\topaqueLayer.add(composite brush)" << std::endl;
+                CompositeBrush composite;
+                CompositePrimitive sphere;
+                sphere.sdfType = 0; // sphere
+                sphere.translate = center + glm::vec3(-30.0f, 0.0f, 0.0f);
+                sphere.scale = glm::vec3(52.0f);
+                sphere.materialIndex = 3;
+                CompositePrimitive box;
+                box.sdfType = 1; // box
+                box.translate = center + glm::vec3(30.0f, 0.0f, 0.0f);
+                box.scale = glm::vec3(44.0f);
+                box.materialIndex = 7;
+                const uint32_t a = composite.addPrimitive(sphere);
+                const uint32_t b = composite.addPrimitive(box);
+                const BrushOperand operands[] = {BrushOperand::primitive(a),
+                                                 BrushOperand::primitive(b)};
+                const uint32_t op = composite.addOperation(
+                    CompositeOperationType::SmoothUnion, operands,
+                    SmoothOperationParameters{16.0f});
+                composite.setRoot(BrushOperand::operation(op));
+                if (validateCompositeBrush(composite)) {
+                    CompositeBrushSdf function(composite);
+                    opaqueLayer.apply(AddSignedDistanceOperation(), function,
+                                      SimpleBrush(7), TriplanarMappingPainter(),
+                                      tileSize, simplifier, opaqueUpdateHandler,
+                                      opaqueDeleteHandler);
+                }
+                break;
+            }
+            case TestShape::GrassSandSphere: {
+                // A sphere painted with the app-owned 50/50 Grass/Sand
+                // TextureMaterialMixer brush: one material per node is enough,
+                // because the mixer record supplies both weights to the GPU.
+                std::cout << "\topaqueLayer.add(grass/sand sphere)" << std::endl;
+                const int brush = textureMixerBrushIndex >= 0 ? textureMixerBrushIndex : 7;
+                SphereDistanceFunction function(model, tileSize);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function,
+                                  SimpleBrush(brush), TriplanarMappingPainter(),
+                                  tileSize, simplifier, opaqueUpdateHandler,
+                                  opaqueDeleteHandler);
+                break;
+            }
+            case TestShape::CompositeBlend: {
+                // Linear blend of two different primitive brushes (sphere and
+                // box), each authored with its own material id, at factor 0.5.
+                std::cout << "\topaqueLayer.add(composite blend)" << std::endl;
+                CompositeBrush composite;
+                CompositePrimitive sphere;
+                sphere.sdfType = 0;
+                sphere.translate = center + glm::vec3(-26.0f, 0.0f, 0.0f);
+                sphere.scale = glm::vec3(56.0f);
+                sphere.materialIndex = 3; // grass
+                CompositePrimitive box;
+                box.sdfType = 1;
+                box.translate = center + glm::vec3(26.0f, 0.0f, 0.0f);
+                box.scale = glm::vec3(48.0f);
+                box.materialIndex = 8; // sand
+                const uint32_t a = composite.addPrimitive(sphere);
+                const uint32_t b = composite.addPrimitive(box);
+                const BrushOperand operands[] = {BrushOperand::primitive(a),
+                                                 BrushOperand::primitive(b)};
+                const uint32_t op = composite.addOperation(
+                    CompositeOperationType::Blend, operands, BlendParameters{0.5f});
+                composite.setRoot(BrushOperand::operation(op));
+                if (validateCompositeBrush(composite)) {
+                    CompositeBrushSdf function(composite);
+                    // Paint the blended field with the shared Grass/Sand mixer
+                    // brush when available, so two different material brushes
+                    // contribute to the final surface.
+                    const int brush = textureMixerBrushIndex >= 0 ? textureMixerBrushIndex : 7;
+                    opaqueLayer.apply(AddSignedDistanceOperation(), function,
+                                      SimpleBrush(brush), TriplanarMappingPainter(),
+                                      tileSize, simplifier, opaqueUpdateHandler,
+                                      opaqueDeleteHandler);
+                }
                 break;
             }
             default:

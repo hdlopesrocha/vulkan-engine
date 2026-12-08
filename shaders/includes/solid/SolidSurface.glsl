@@ -94,9 +94,12 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     vec3 mw0 = vec3(1.0, 0.0, 0.0);
     vec3 mw1 = vec3(1.0, 0.0, 0.0);
     vec3 mw2 = vec3(1.0, 0.0, 0.0);
-    if (w.x > 0.0) computeMaterialUVs(texTypes.x, texIndices.x, fragPosWorldNotDisplaced, geomN, uv, ubo.triplanarThreshold, ubo.triplanarExponent, uv0X, uv0Y, uv0Z, mw0);
-    if (w.y > 0.0) computeMaterialUVs(texTypes.y, texIndices.y, fragPosWorldNotDisplaced, geomN, uv, ubo.triplanarThreshold, ubo.triplanarExponent, uv1X, uv1Y, uv1Z, mw1);
-    if (w.z > 0.0) computeMaterialUVs(texTypes.z, texIndices.z, fragPosWorldNotDisplaced, geomN, uv, ubo.triplanarThreshold, ubo.triplanarExponent, uv2X, uv2Y, uv2Z, mw2);
+    // Each corner keeps its own scale. Projecting first and blending the
+    // sampled results (barycentric blend below) avoids the cross-term produced
+    // by interpolating two different scales before the world-space projection.
+    if (w.x > 0.0) computeMaterialUVs(texTypes.x, texIndices.x, fragPosWorldNotDisplaced, geomN, fragUVScale0, ubo.triplanarThreshold, ubo.triplanarExponent, uv0X, uv0Y, uv0Z, mw0);
+    if (w.y > 0.0) computeMaterialUVs(texTypes.y, texIndices.y, fragPosWorldNotDisplaced, geomN, fragUVScale1, ubo.triplanarThreshold, ubo.triplanarExponent, uv1X, uv1Y, uv1Z, mw1);
+    if (w.z > 0.0) computeMaterialUVs(texTypes.z, texIndices.z, fragPosWorldNotDisplaced, geomN, fragUVScale2, ubo.triplanarThreshold, ubo.triplanarExponent, uv2X, uv2Y, uv2Z, mw2);
 
     // Normal mapping is enabled per material or globally. The effective flag
     // is the corner-weight blend of the participating materials' settings.

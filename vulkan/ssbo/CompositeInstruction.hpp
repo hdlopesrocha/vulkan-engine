@@ -11,7 +11,7 @@
 //   operandStart  : primitive record index, or first operand stack slot
 //   operandCount  : 0 for primitives, otherwise number of contiguous operands
 //   destination   : stack slot that receives this instruction's result
-//   parameterIndex: index into the composite parameter array (smooth ops)
+//   parameterIndex: index into the composite parameter array (smooth/blend ops)
 struct CompositeInstruction {
     uint32_t opcode = 0;
     uint32_t operandStart = 0;

@@ -23,9 +23,17 @@ Returns `NORMAL_BRUSH_INDEX`; the GPU keeps only nodes whose solved normal faces
 ### `LandBrush` (`LandBrush.hpp`)
 
 Terrain material classifier sentinel; the GPU classifies height, slope and Perlin biome per vertex in `shaders/includes/octree/LandBrush.glsl`.
-- `LandBrush() = default` — construction.
-- `int paint(const OctreeNode& o) const override` — returns `LAND_BRUSH_INDEX`.
-- `glm::vec3 paintHSV(const OctreeNode& o) const override` — returns the land-brush tint.
+- `LandBrush() = default` — construction (original GPU-classifier behaviour).
+- `explicit LandBrush(int textureMixerBrush, glm::vec3 hsv = {0, 0.5, 0.5})` — optional shared explicit mixer brush index.
+- `void setTextureMixerBrush(int brush, glm::vec3 hsv = {0, 0.5, 0.5})`, `int textureMixerBrush() const`.
+- `int paint(const OctreeNode& o) const override` — returns the mixer brush when set, otherwise `LAND_BRUSH_INDEX`.
+- `glm::vec3 paintHSV(const OctreeNode& o) const override` — returns the mixer tint or the neutral land-brush tint.
+
+### `TextureMixerBrush` (`TextureMixerBrush.hpp`)
+
+- `TextureMixerBrush(MaterialMixLibrary& library, uint32_t mixerId, int fallbackBrush, glm::vec3 hsv = {0, 0.5, 0.5}, float blendFactor = 0.5f)`.
+- `int paint(const OctreeNode&) const override` / `int paint(const OctreeNode&, const glm::vec3&) const override` — resolve the mixer brush; if the node already carries a texture mix, blend weights (incoming fraction `blendFactor`) and reuse the deduplicated shared mixer.
+- `glm::vec3 paintHSV(const OctreeNode&) const override`.
 
 ### `OsmBrush` (`OsmBrush.hpp`)
 

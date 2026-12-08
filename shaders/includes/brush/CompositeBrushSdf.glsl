@@ -74,8 +74,13 @@ float compositeBrushDistance(vec3 p) {
         // Opcode 0 is EVAL_PRIMITIVE; the SDF_OP_* ids start at union = 0.
         const uint sdfOp = ins.opcode - 1u;
         float result = stack[start];
-        if (ins.opcode == COMPOSITE_OP_SUBTRACTION ||
-            ins.opcode == COMPOSITE_OP_SMOOTH_SUBTRACTION) {
+        if (ins.opcode == COMPOSITE_OP_BLEND) {
+            // Linear mix of two shapes. The compiler enforces two operands;
+            // opInterpolation clamps k to [0,1] so the field stays Lipschitz.
+            result = sdfCombine(stack[start], stack[start + 1u],
+                                SDF_OP_INTERPOLATION, k);
+        } else if (ins.opcode == COMPOSITE_OP_SUBTRACTION ||
+                   ins.opcode == COMPOSITE_OP_SMOOTH_SUBTRACTION) {
             // CPU convention: base - cut = max(base, -cut). The existing GLSL
             // combinator subtracts its first argument from the second.
             result = sdfCombine(stack[start + 1u], stack[start],

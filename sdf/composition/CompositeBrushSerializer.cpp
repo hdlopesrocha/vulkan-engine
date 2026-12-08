@@ -51,6 +51,7 @@ struct Reader {
 };
 
 uint8_t parameterKind(const OperationNode& node) {
+    if (std::holds_alternative<BlendParameters>(node.parameters)) return 4;
     if (std::holds_alternative<SmoothOperationParameters>(node.parameters)) return 3;
     if (std::holds_alternative<SubtractionParameters>(node.parameters)) return 2;
     if (std::holds_alternative<IntersectionParameters>(node.parameters)) return 1;
@@ -106,6 +107,8 @@ std::vector<uint8_t> serializeCompositeBrush(const CompositeBrush& brush) {
         float k = 0.0f;
         if (const auto* smooth = std::get_if<SmoothOperationParameters>(&node.parameters))
             k = smooth->k;
+        if (const auto* blend = std::get_if<BlendParameters>(&node.parameters))
+            k = blend->factor;
         w.value(k);
         w.value(static_cast<uint32_t>(node.operands.size()));
         for (const BrushOperand& operand : node.operands) {
@@ -182,7 +185,7 @@ bool deserializeCompositeBrush(std::span<const uint8_t> data, CompositeBrush& ou
 
     for (const CompositePrimitive& p : primitives) result.addPrimitive(p);
     for (const SerializedNode& node : nodes) {
-        if (node.type > static_cast<uint32_t>(CompositeOperationType::SmoothSubtraction))
+        if (node.type > static_cast<uint32_t>(CompositeOperationType::Blend))
             return false;
         OperationNode::Parameters parameters;
         switch (node.parameterKind) {
@@ -190,6 +193,7 @@ bool deserializeCompositeBrush(std::span<const uint8_t> data, CompositeBrush& ou
             case 1: parameters = IntersectionParameters{}; break;
             case 2: parameters = SubtractionParameters{}; break;
             case 3: parameters = SmoothOperationParameters{node.k}; break;
+            case 4: parameters = BlendParameters{node.k}; break;
             default: return false;
         }
         result.addOperation(static_cast<CompositeOperationType>(node.type),
