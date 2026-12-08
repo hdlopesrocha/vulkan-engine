@@ -26,7 +26,7 @@ void StarWidget::renderContent() {
     ImGui::Checkbox("Real Star Map (Milky Way)", &settings.mapEnabled);
     ImGuiHelpers::SetTooltipIfHovered(
         "Uses the equirectangular all-sky photo\n"
-        "(textures/sky/milkyway.jpg) instead of the procedural lattice.");
+        "(assets/textures/sky/milkyway.jpg) instead of the procedural lattice.");
 
     ImGui::SliderFloat("Star Map Intensity", &settings.mapIntensity, 0.0f, 4.0f, "%.2f");
     ImGuiHelpers::SetTooltipIfHovered("Radiance multiplier on the all-sky photo.");
@@ -39,7 +39,7 @@ void StarWidget::renderContent() {
     ImGuiHelpers::SetTooltipIfHovered("Spin of the celestial sphere around the zenith.");
 
     ImGui::Spacing();
-    ImGui::TextDisabled("The real map requires textures/sky/milkyway.jpg;");
+    ImGui::TextDisabled("The real map requires assets/textures/sky/milkyway.jpg;");
     ImGui::TextDisabled("without it the procedural star field is drawn.");
     ImGui::TextDisabled(
         "Low-altitude airmass/haze magnifies the Milky Way and stars near the\n"

@@ -216,7 +216,7 @@ void SkyRenderer::loadStarMap(VulkanApp* app) {
     int width = 0;
     int height = 0;
     int channels = 0;
-    stbi_uc* loaded = stbi_load("textures/sky/milkyway.jpg", &width, &height, &channels, STBI_rgb_alpha);
+    stbi_uc* loaded = stbi_load("assets/textures/sky/milkyway.jpg", &width, &height, &channels, STBI_rgb_alpha);
     const bool fallback = (loaded == nullptr || width <= 0 || height <= 0);
     // A 1x1 black image keeps the binding valid even when the photo is missing:
     // the shader's star-map flag selects the procedural star field, but
@@ -224,7 +224,7 @@ void SkyRenderer::loadStarMap(VulkanApp* app) {
     stbi_uc blackPixel[4] = { 0u, 0u, 0u, 255u };
     stbi_uc* pixels = fallback ? blackPixel : loaded;
     if (fallback) {
-        std::cerr << "[SkyRenderer] textures/sky/milkyway.jpg not found — "
+        std::cerr << "[SkyRenderer] assets/textures/sky/milkyway.jpg not found — "
                      "falling back to the procedural star field" << std::endl;
         width = 1;
         height = 1;
@@ -343,7 +343,7 @@ void SkyRenderer::loadStarMap(VulkanApp* app) {
     starMapPlaceholder = fallback;
     if (!fallback) {
         std::cout << "[SkyRenderer] star map " << width << "x" << height
-                  << " (" << mipLevels << " mips) loaded from textures/sky/milkyway.jpg" << std::endl;
+                  << " (" << mipLevels << " mips) loaded from assets/textures/sky/milkyway.jpg" << std::endl;
     }
 }
 
@@ -533,13 +533,13 @@ void SkyRenderer::loadMoonMaps(VulkanApp* app) {
     const uint32_t white[4] = {255u, 255u, 255u, 255u};
     const uint32_t flatNormal[4] = {128u, 128u, 255u, 255u};
     const uint32_t neutralSurface[4] = {230u, 255u, 128u, 255u};
-    loadSkyTexture(app, "textures/sky/moon/lroc_color_2k.jpg",
+    loadSkyTexture(app, "assets/textures/sky/moon/lroc_color_2k.jpg",
                    VK_FORMAT_R8G8B8A8_SRGB, white,
                    "SkyRenderer: moonAlbedo", moonAlbedo);
-    loadSkyTexture(app, "textures/sky/moon/moon_normal.png",
+    loadSkyTexture(app, "assets/textures/sky/moon/moon_normal.png",
                    VK_FORMAT_R8G8B8A8_UNORM, flatNormal,
                    "SkyRenderer: moonNormal", moonNormal);
-    loadSkyTexture(app, "textures/sky/moon/moon_surface.png",
+    loadSkyTexture(app, "assets/textures/sky/moon/moon_surface.png",
                    VK_FORMAT_R8G8B8A8_UNORM, neutralSurface,
                    "SkyRenderer: moonSurface", moonSurface);
 }

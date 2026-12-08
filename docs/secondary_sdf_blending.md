@@ -31,7 +31,7 @@ The relevant path before this change was:
 
 - `MaterialProperties::displacementPattern` / `BrushEntry::secondarySdfType`
   selected a pattern id.
-- `MyApp::syncBrushMaterialDisplacement()` copied brush fields into the
+- `app::BrushMaterialSync::sync()` copied brush fields into the
   material and uploaded the packed `Material` palette.
 - `shaders/includes/octree/DisplacementField.glsl` evaluated the scale masks,
   noise fields, five Platonic solids and the shared sphere/cone/cylinder
@@ -257,7 +257,7 @@ The existing editor block was extended rather than duplicated:
 - The source pattern combo now includes the stellated icosahedron.
 - The brush supports fixed, stroke-velocity and Aim-surface-normal axes; the
   surface-normal mode is still resolved on the CPU before upload.
-- `MyApp::syncBrushMaterialDisplacement` copies the blend fields with the
+- `app::BrushMaterialSync::sync` copies the blend fields with the
   existing brush-to-material synchronization.
 
 The material palette is uploaded through `MaterialManager`; settings are
@@ -271,7 +271,7 @@ secondary-SDF fields).
 
 `scenes/BlendTestLoader.hpp` registers the `blend-test` scene. It stamps five
 primary spheres at five adjacent pattern cell centres and paints them with the
-last five reserved pattern materials. `MyApp::applyBlendTestOverrides()` then
+last five reserved pattern materials. `app::SceneMaterialOverrides::applyBlendTest()` then
 sets:
 
 - blend `0.00`, `0.25`, `0.50`, `0.75`, `1.00`;

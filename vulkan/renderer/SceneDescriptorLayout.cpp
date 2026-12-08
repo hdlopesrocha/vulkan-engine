@@ -177,11 +177,12 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
         moonMapBindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     }
 
-    // Hierarchical material mixing (bindings 14-17).
+    // Hierarchical material mixing (bindings 14-18).
     // 14: precomputed seamless noise array sampled by both mixing levels.
     // 15: Material Group records (level-1 mixer + variations).
     // 16: Terrain Group Mixer records (level-2 mixer + group entries).
-    // 17: per-brush resolution table (direct / group / terrain mix).
+    // 17: per-brush resolution table (direct / group / terrain / texture mix).
+    // 18: shared explicit-weight Texture Mixer records.
     VkDescriptorSetLayoutBinding mixNoiseBinding{};
     mixNoiseBinding.binding = 14;
     mixNoiseBinding.descriptorCount = 1;
@@ -198,9 +199,17 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
         mixBufferBindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     }
 
+    VkDescriptorSetLayoutBinding textureMixerBinding{};
+    textureMixerBinding.binding = 18;
+    textureMixerBinding.descriptorCount = 1;
+    textureMixerBinding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    textureMixerBinding.pImmutableSamplers = nullptr;
+    textureMixerBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT |
+                                     VK_SHADER_STAGE_COMPUTE_BIT;
+
     // Binding numbers are sparse by design: 11 (legacy 360 cubemap) is
     // intentionally absent.
-    std::array<VkDescriptorSetLayoutBinding, 22> bindings = {
+    std::array<VkDescriptorSetLayoutBinding, 23> bindings = {
         uboLayoutBinding, samplerLayoutBinding, normalSamplerBinding, heightSamplerBinding,
         materialBinding, skyBinding, waterParamsBinding, waterRenderUBOBinding,
         roughnessSamplerBinding, aoSamplerBinding,
@@ -208,7 +217,7 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
         windFieldBinding, brushMapBinding, starMapBinding,
         moonMapBindings[0], moonMapBindings[1], moonMapBindings[2],
         mixNoiseBinding, mixBufferBindings[0], mixBufferBindings[1],
-        mixBufferBindings[2]
+        mixBufferBindings[2], textureMixerBinding
     };
 
     const uint32_t layoutBindingCount = static_cast<uint32_t>(bindings.size());

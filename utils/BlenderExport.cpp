@@ -486,7 +486,7 @@ void appendGeometry(MeshBuffers& out, const Geometry& geometry,
 std::string materialLabel(const std::vector<SceneTextureTriple>& triples,
                           const std::vector<SceneMixerDesc>& mixers, int index) {
     if (index >= 0 && static_cast<size_t>(index) < triples.size()) {
-        // Folder-per-texture layout: textures/<name>/COLOR.jpg, so the material
+        // Folder-per-texture layout: assets/textures/<name>/COLOR.jpg, so the material
         // name is the parent directory. Fall back to the flat layout (strip the
         // "_COLOR" suffix from the stem) if the file is not inside a folder.
         const fs::path file = triples[index].albedo;

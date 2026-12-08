@@ -69,7 +69,7 @@ transparent cell border.
 The renderer is deliberately not constructed by `MyApp`. The integrator adds it
 to `SceneRenderer` and calls it from the solid pass; the exact steps are in
 [API.md](API.md#integration-contract). Assets resolve relative to `bin/`:
-`textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`, staged by the
+`assets/textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`, staged by the
 normal `cp -a textures bin/` build rule, and shaders load from
 `shaders/renderer/foliage/Foliage.{vert,frag}.spv`.
 

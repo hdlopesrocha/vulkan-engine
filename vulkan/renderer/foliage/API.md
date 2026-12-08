@@ -9,7 +9,7 @@ Instanced alpha-cutout leaf cards for procedural trees.
 Owns the three leaf-atlas arrays, sampler, set-1 descriptor set, instanced quad
 pipeline and one static instance buffer.
 - `FoliageRenderer() = default` / `~FoliageRenderer() override = default` — no GPU state in the destructor.
-- `bool init(VulkanApp* app)` — loads `textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`, splits the six populated 512 px cells into 2D-array layers with full mip chains, creates the sampler, descriptor set, pipeline and quad; returns false and leaves the renderer clean on failure.
+- `bool init(VulkanApp* app)` — loads `assets/textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`, splits the six populated 512 px cells into 2D-array layers with full mip chains, creates the sampler, descriptor set, pipeline and quad; returns false and leaves the renderer clean on failure.
 - `void cleanup(VulkanApp* app) override` — releases the instance buffer, descriptor pool/set/layout, sampler, atlas images/views, pipeline/layout and quad buffers.
 - `void setSettings(const foliage::FoliageSettings& settings)` — stores the renderer copy; `settings.windStrength` is a user multiplier applied on top of the ambient strength passed to `update()`.
 - `const foliage::FoliageSettings& settings() const` — current renderer copy.

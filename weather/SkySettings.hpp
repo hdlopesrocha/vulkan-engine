@@ -26,7 +26,7 @@ struct SkySettings {
     // Night gradient (shader fades into it as the sun sets).
     NightSettings night;
 
-    // Procedural stars + real Milky Way photograph (textures/sky/milkyway.jpg).
+    // Procedural stars + real Milky Way photograph (assets/textures/sky/milkyway.jpg).
     StarSettings stars;
 
     // Physically lit moon sphere.

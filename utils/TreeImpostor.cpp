@@ -39,11 +39,11 @@ constexpr float kTwoPi = 6.28318530717958647692f;
 constexpr int kSupersample = 1;
 
 constexpr const char* kLeafColorPath =
-    "textures/foliage/atlas/leaf_atlas_color.png";
+    "assets/textures/foliage/atlas/leaf_atlas_color.png";
 constexpr const char* kLeafNormalPath =
-    "textures/foliage/atlas/leaf_atlas_normal.png";
+    "assets/textures/foliage/atlas/leaf_atlas_normal.png";
 constexpr const char* kLeafParamsPath =
-    "textures/foliage/atlas/leaf_atlas_params.png";
+    "assets/textures/foliage/atlas/leaf_atlas_params.png";
 
 uint32_t hashU32(uint32_t x) {
     x ^= x >> 16;

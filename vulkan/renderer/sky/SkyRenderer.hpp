@@ -95,7 +95,7 @@ public:
     }
 
 private:
-    // Load the equirectangular all-sky photo (textures/sky/milkyway.jpg) into
+    // Load the equirectangular all-sky photo (assets/textures/sky/milkyway.jpg) into
     // a mipmapped device-local image + clap/repeat sampler. Called once from
     // init(app); a missing file logs and leaves the procedural fallback active.
     void loadStarMap(VulkanApp* app);

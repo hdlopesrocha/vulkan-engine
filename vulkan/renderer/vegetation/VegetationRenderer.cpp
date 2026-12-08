@@ -1940,21 +1940,21 @@ void VegetationRenderer::ensurePlacementPipeline(VulkanApp* app) {
     if (vegPlacementPipeline != VK_NULL_HANDLE) return;
     VkDevice device = app->getDevice();
 
-    VkDescriptorSetLayoutBinding bindings[8] = {};
+    VkDescriptorSetLayoutBinding bindings[9] = {};
     for (int b = 0; b < 4; ++b) {
         bindings[b].binding = b;
         bindings[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         bindings[b].descriptorCount = 1;
         bindings[b].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     }
-    // Bindings 14-17: hierarchical material mixing (noise + group tables).
+    // Bindings 14-18: hierarchical material mixing (noise + group tables).
     // The GPU placement shader reuses the exact terrain blend masks so grass
     // thins out across a grass->rock transition instead of ending abruptly.
     bindings[4].binding = 14;
     bindings[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     bindings[4].descriptorCount = 1;
     bindings[4].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-    for (int b = 0; b < 3; ++b) {
+    for (int b = 0; b < 4; ++b) {
         bindings[5 + b].binding = 15u + static_cast<uint32_t>(b);
         bindings[5 + b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         bindings[5 + b].descriptorCount = 1;
@@ -1962,7 +1962,7 @@ void VegetationRenderer::ensurePlacementPipeline(VulkanApp* app) {
     }
     VkDescriptorSetLayoutCreateInfo dli{};
     dli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dli.bindingCount = 8;
+    dli.bindingCount = 9;
     dli.pBindings = bindings;
     if (vkCreateDescriptorSetLayout(device, &dli, nullptr, &vegPlacementDescSetLayout) != VK_SUCCESS)
         throw std::runtime_error("VegetationRenderer: placement descriptor set layout");
@@ -1996,7 +1996,7 @@ void VegetationRenderer::ensurePlacementPipeline(VulkanApp* app) {
 
     VkDescriptorPoolSize ps[2] = {};
     ps[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    ps[0].descriptorCount = 7 * kMaxVegPlacementSets;
+    ps[0].descriptorCount = 8 * kMaxVegPlacementSets;
     ps[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     ps[1].descriptorCount = kMaxVegPlacementSets;
     VkDescriptorPoolCreateInfo dpi{};
@@ -2232,13 +2232,13 @@ void VegetationRenderer::processPendingChunksGPU(VulkanApp* app, uint32_t maxChu
             app->destroyBuffer(w.counterBuf); w.counterBuf = {};
             continue;
         }
-        VkDescriptorBufferInfo infos[7];
+        VkDescriptorBufferInfo infos[8];
         infos[0] = { solidVerts, w.vertOffset, w.vertRange };
         infos[1] = { solidIndices, w.idxOffset, w.idxRange };
         infos[2] = { scratch.buffer, w.scratchOffset, scratchSliceBytes };
         infos[3] = { w.counterBuf.buffer, 0, VK_WHOLE_SIZE };
-        VkBuffer mixBuffers[3] = { solidVerts, solidVerts, solidVerts };
-        VkDeviceSize mixRanges[3] = { VK_WHOLE_SIZE, VK_WHOLE_SIZE, VK_WHOLE_SIZE };
+        VkBuffer mixBuffers[4] = { solidVerts, solidVerts, solidVerts, solidVerts };
+        VkDeviceSize mixRanges[4] = { VK_WHOLE_SIZE, VK_WHOLE_SIZE, VK_WHOLE_SIZE, VK_WHOLE_SIZE };
         if (materialMixManager_ && materialMixManager_->ready()) {
             if (materialMixManager_->groupBufferSize() > 0) {
                 mixBuffers[0] = materialMixManager_->groupBuffer().buffer;
@@ -2252,11 +2252,15 @@ void VegetationRenderer::processPendingChunksGPU(VulkanApp* app, uint32_t maxChu
                 mixBuffers[2] = materialMixManager_->mixRefBuffer().buffer;
                 mixRanges[2] = static_cast<VkDeviceSize>(materialMixManager_->mixRefBufferSize());
             }
+            if (materialMixManager_->textureMixerBufferSize() > 0) {
+                mixBuffers[3] = materialMixManager_->textureMixerBuffer().buffer;
+                mixRanges[3] = static_cast<VkDeviceSize>(materialMixManager_->textureMixerBufferSize());
+            }
         }
-        for (int b = 0; b < 3; ++b)
+        for (int b = 0; b < 4; ++b)
             infos[4 + b] = { mixBuffers[b], 0, mixRanges[b] };
-        VkWriteDescriptorSet writes[7] = {};
-        for (int b = 0; b < 7; ++b) {
+        VkWriteDescriptorSet writes[8] = {};
+        for (int b = 0; b < 8; ++b) {
             writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[b].dstSet = w.descSet;
             writes[b].dstBinding = (b < 4) ? static_cast<uint32_t>(b)

@@ -24,6 +24,6 @@ struct BrushSdfTarget {
     glm::vec2 taperedCapsuleRadii = glm::vec2(0.5f, 0.25f);
     bool sweepMode = false;
     glm::vec3 previousTranslate = glm::vec3(0.0f);
-    std::string svgPath = "svg/test_logo.svg";
+    std::string svgPath = "assets/svg/test_logo.svg";
     bool svgTintFromFill = true;
 };

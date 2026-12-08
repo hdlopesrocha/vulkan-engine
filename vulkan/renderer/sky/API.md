@@ -9,7 +9,7 @@ Public surface of the sky renderer: fullscreen sky pipelines, the shared sky uni
 Fullscreen sky pass with procedural gradient/grid modes, clouds, atmosphere and the all-sky photograph; derives from `Renderer`.
 - `explicit SkyRenderer()` — constructs an empty renderer; call `init()` before use.
 - `~SkyRenderer()` — calls `cleanup(nullptr)`; GPU objects are released by the app's resource registry.
-- `void init(VulkanApp* app)` — creates the fullscreen gradient and grid pipelines, loads the star map (`textures/sky/milkyway.jpg`) and the lunar albedo/normal/surface maps (`textures/sky/moon/`), with procedural/neutral fallbacks when missing.
+- `void init(VulkanApp* app)` — creates the fullscreen gradient and grid pipelines, loads the star map (`assets/textures/sky/milkyway.jpg`) and the lunar albedo/normal/surface maps (`assets/textures/sky/moon/`), with procedural/neutral fallbacks when missing.
 - `void init(VulkanApp* app, SkySettings& skySettings, VkDescriptorSet descriptorSet)` — creates (or rewires) the internal `SkySphere` uniform owner for the given descriptor set; no sky-sphere geometry is built.
 - `void render(VulkanApp* app, VkCommandBuffer &cmd, VkDescriptorSet descriptorSet, SkySettings::Mode skyMode)` — draws the sky into the active rendering scope with the gradient or grid pipeline.
 - `void renderOffscreen(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex, VkDescriptorSet descriptorSet, Buffer &uniformBuffer, const UniformObject &ubo)` — records the equirectangular sky probe into the target for `frameIndex`, updating `uniformBuffer` with a sky-specific `UniformObject` copy.

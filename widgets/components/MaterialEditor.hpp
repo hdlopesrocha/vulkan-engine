@@ -86,6 +86,19 @@ inline bool render(MaterialProperties& mat,
         changed = true;
     }
 
+    FieldLabel("Bump Mix Scale", "Per-texture height multiplier when this material participates in a bump-driven mix.");
+    ImGui::SetNextItemWidth(kColumnWidth);
+    if (ImGui::DragFloat("##material_bump_mix_scale", &mat.bumpMixScale,
+                         0.05f, 0.0f, 100.0f, "%.3f")) changed = true;
+    FieldLabel("Bump Mix Bias", "Constant added to this material's sampled height before comparison.");
+    ImGui::SetNextItemWidth(kColumnWidth);
+    if (ImGui::DragFloat("##material_bump_mix_bias", &mat.bumpMixBias,
+                         0.01f, -1.0f, 1.0f, "%.3f")) changed = true;
+    FieldLabel("Bump Mix Transition", "Width of this material's own visibility transition.");
+    ImGui::SetNextItemWidth(kColumnWidth);
+    if (ImGui::SliderFloat("##material_bump_mix_transition", &mat.bumpMixTransition,
+                           0.01f, 1.0f, "%.3f")) changed = true;
+
     ImGui::PopID();
     return changed;
 }

@@ -146,13 +146,13 @@ bool FoliageRenderer::init(VulkanApp* app) {
     }
 
     const bool loaded =
-        loadAtlas(app, "textures/foliage/atlas/leaf_atlas_color.png",
+        loadAtlas(app, "assets/textures/foliage/atlas/leaf_atlas_color.png",
                   VK_FORMAT_R8G8B8A8_SRGB, "FoliageRenderer: colour atlas",
                   true, colorAtlas_) &&
-        loadAtlas(app, "textures/foliage/atlas/leaf_atlas_normal.png",
+        loadAtlas(app, "assets/textures/foliage/atlas/leaf_atlas_normal.png",
                   VK_FORMAT_R8G8B8A8_UNORM, "FoliageRenderer: normal atlas",
                   false, normalAtlas_) &&
-        loadAtlas(app, "textures/foliage/atlas/leaf_atlas_params.png",
+        loadAtlas(app, "assets/textures/foliage/atlas/leaf_atlas_params.png",
                   VK_FORMAT_R8G8B8A8_UNORM, "FoliageRenderer: params atlas",
                   false, paramsAtlas_);
     if (!loaded) {

@@ -37,7 +37,7 @@ Star field editor bound to the `StarSettings` block.
 
 - `explicit StarWidget(StarSettings& settings)` — binds the settings block.
 - `void render() override` — draws the standalone panel.
-- `void renderContent()` — procedural star intensity, real star-map enable, map intensity, galactic tilt and map yaw (Weather panel's Stars tab). Notes that the real map requires `textures/sky/milkyway.jpg`.
+- `void renderContent()` — procedural star intensity, real star-map enable, map intensity, galactic tilt and map yaw (Weather panel's Stars tab). Notes that the real map requires `assets/textures/sky/milkyway.jpg`.
 
 ### `MoonWidget` (`MoonWidget.hpp`)
 

@@ -694,9 +694,11 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
         Buffer groupBuffer{};
         Buffer terrainBuffer{};
         Buffer refBuffer{};
+        Buffer textureMixerBuffer{};
         VkDeviceSize groupSize = 0;
         VkDeviceSize terrainSize = 0;
         VkDeviceSize refSize = 0;
+        VkDeviceSize textureMixerSize = 0;
         if (materialMixManagerPtr && materialMixManagerPtr->ready() &&
             materialMixManagerPtr->noise().valid()) {
             noiseSampler = materialMixManagerPtr->noise().sampler();
@@ -704,9 +706,11 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
             groupBuffer = materialMixManagerPtr->groupBuffer();
             terrainBuffer = materialMixManagerPtr->terrainMixerBuffer();
             refBuffer = materialMixManagerPtr->mixRefBuffer();
+            textureMixerBuffer = materialMixManagerPtr->textureMixerBuffer();
             groupSize = static_cast<VkDeviceSize>(materialMixManagerPtr->groupBufferSize());
             terrainSize = static_cast<VkDeviceSize>(materialMixManagerPtr->terrainMixerBufferSize());
             refSize = static_cast<VkDeviceSize>(materialMixManagerPtr->mixRefBufferSize());
+            textureMixerSize = static_cast<VkDeviceSize>(materialMixManagerPtr->textureMixerBufferSize());
         }
         if (noiseSampler == VK_NULL_HANDLE || noiseView == VK_NULL_HANDLE) {
             if (textureArrayManager) {
@@ -739,6 +743,8 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
         addMixBuffer(15, groupBuffer, groupSize > 0 ? groupSize : fallbackSize);
         addMixBuffer(16, terrainBuffer, terrainSize > 0 ? terrainSize : fallbackSize);
         addMixBuffer(17, refBuffer, refSize > 0 ? refSize : fallbackSize);
+        addMixBuffer(18, textureMixerBuffer,
+                     textureMixerSize > 0 ? textureMixerSize : fallbackSize);
     }
 
     // Initialize WaterRenderer early and allocate a params SSBO sized to texture layers.
@@ -1000,7 +1006,7 @@ void SceneRenderer::initDescriptorBuffers(VulkanApp* app) {
     // cubemap); querying them violates
     // VUID-vkGetDescriptorSetLayoutBindingOffsetEXT-binding-08021.
     static constexpr uint32_t kSet0Bindings[] = {
-        0u, 1u, 2u, 3u, 5u, 6u, 7u, 10u, 12u, 13u, 14u, 15u, 16u, 17u,
+        0u, 1u, 2u, 3u, 5u, 6u, 7u, 10u, 12u, 13u, 14u, 15u, 16u, 17u, 18u,
         19u, 20u, 27u, 28u, 29u, 30u, 31u, 32u
     };
     for (uint32_t binding : kSet0Bindings) {
@@ -1163,6 +1169,10 @@ void SceneRenderer::writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArray
                 wBuf(17, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                      materialMixManagerPtr->mixRefBuffer().buffer,
                      static_cast<VkDeviceSize>(materialMixManagerPtr->mixRefBufferSize()));
+            if (materialMixManagerPtr->textureMixerBufferSize() > 0)
+                wBuf(18, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                     materialMixManagerPtr->textureMixerBuffer().buffer,
+                     static_cast<VkDeviceSize>(materialMixManagerPtr->textureMixerBufferSize()));
         } else if (materialsSize > 0) {
             if (textureArrayManager)
                 wImg(14, textureArrayManager->albedoSampler,
@@ -1171,6 +1181,7 @@ void SceneRenderer::writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArray
             wBuf(15, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, materialsBuffer.buffer, materialsSize);
             wBuf(16, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, materialsBuffer.buffer, materialsSize);
             wBuf(17, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, materialsBuffer.buffer, materialsSize);
+            wBuf(18, ssboSize, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, materialsBuffer.buffer, materialsSize);
         }
     }
     if (failures > 0)
@@ -1238,6 +1249,7 @@ StaticTextureSignature SceneRenderer::currentStaticSignature(TextureArrayManager
         sig.materialGroups = materialMixManagerPtr->groupBuffer().buffer;
         sig.terrainMixers = materialMixManagerPtr->terrainMixerBuffer().buffer;
         sig.materialMixRefs = materialMixManagerPtr->mixRefBuffer().buffer;
+        sig.textureMixers = materialMixManagerPtr->textureMixerBuffer().buffer;
     }
     sig.valid = true;
     return sig;
@@ -1397,6 +1409,8 @@ void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManag
                           materialMixManagerPtr->terrainMixerBufferSize());
                 mixBuffer(17, materialMixManagerPtr->mixRefBuffer(),
                           materialMixManagerPtr->mixRefBufferSize());
+                mixBuffer(18, materialMixManagerPtr->textureMixerBuffer(),
+                          materialMixManagerPtr->textureMixerBufferSize());
             } else {
                 // Two spare SSBOs do not exist; alias the valid materials
                 // buffer until the manager is initialized. Shaders never read
@@ -1438,7 +1452,7 @@ void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManag
                 copies.push_back(c);
             }
             // Binding 5, 7, 28 (storage buffers), 6 (Sky UBO), 10 (Water render UBO)
-            for (uint32_t b : {5u, 6u, 7u, 10u, 28u, 15u, 16u, 17u}) {
+            for (uint32_t b : {5u, 6u, 7u, 10u, 28u, 15u, 16u, 17u, 18u}) {
                 VkCopyDescriptorSet c{};
                 c.sType = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
                 c.srcSet = staticDs; c.srcBinding = b; c.srcArrayElement = 0;

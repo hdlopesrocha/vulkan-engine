@@ -11,10 +11,12 @@ static Material toGPU(const MaterialProperties &m) {
                                   m.ambientFactor,
                                   static_cast<float>(m.displacementPatternOperation));
     out.mappingParams = glm::vec4(m.mappingMode ? 1.0f : 0.0f, m.tessLevel, m.invertHeight ? 1.0f : 0.0f, m.tessHeightScale);
-    out.specularParams = glm::vec4(m.specularStrength, m.shininess, 0.0f, 0.0f);
+    out.specularParams = glm::vec4(m.specularStrength, m.shininess,
+                                   m.bumpMixScale, m.bumpMixBias);
     out.normalParams = glm::vec4(m.normalFlipY ? 1.0f : 0.0f, m.normalSwapXZ ? 1.0f : 0.0f, m.invertWidth ? 1.0f : 0.0f, 0.0f);
     out.tessLevelParams = glm::vec4(m.tessMinLevel, m.tessMaxLevel, m.reflectionStrength, 0.0f);
-    out.roughnessAOParams = glm::vec4(m.roughnessFactor, m.aoFactor, m.useAO ? 1.0f : 0.0f, 0.0f);
+    out.roughnessAOParams = glm::vec4(m.roughnessFactor, m.aoFactor,
+                                      m.useAO ? 1.0f : 0.0f, m.bumpMixTransition);
     // layerParams.z (coordinate technique) is reserved: the technique is a
     // per-vertex value now (Vertex::textureType).
     out.layerParams = glm::vec4(static_cast<float>(m.kind), static_cast<float>(m.textureIndex),

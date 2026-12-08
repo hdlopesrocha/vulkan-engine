@@ -212,7 +212,7 @@ void VideoTextureWidget::render() {
         ImGuiComponents::ColSeparator();
         if (ImGui::Button("Rescan clips")) available = VideoTextureService::listAvailableVideos();
         if (available.empty()) {
-            ImGui::TextDisabled("No clips found. Add converted clips to videos/base or videos/extra.");
+            ImGui::TextDisabled("No clips found. Add converted clips to assets/videos/base or assets/videos/extra.");
         } else if (ImGui::BeginTable("video-library", 2,
                                      ImGuiTableFlags_SizingStretchProp |
                                          ImGuiTableFlags_BordersInnerV |
