@@ -105,15 +105,28 @@ compared. It opens with `Changes since \`v0.1.9\` (N commits)` and ends with:
 ## Release descriptions
 
 Every release also has a `vX.Y.Z-description.md` file containing the GitHub
-release description verbatim. Images, bullet markers, blank lines and trailing
-whitespace are preserved; only line endings are normalized to LF, and no
-heading is added because the tag is already in the file name.
+release description, normalized to one style across all releases: an
+`<img ... />` screenshot on line 1, a blank line, then bullets of the form
+`- **Theme** — one or two full sentences.` with no blank lines between them, and
+no trailing whitespace. No heading is added because the tag is already in the
+file name.
+
+Each description ends, after a blank line, with a link to the full changelog on
+`master`, so the short GitHub release body leads to the complete notes:
+
+```markdown
+[Full changelog](https://github.com/hdlopesrocha/vulkan-engine/blob/master/changelogs/vX.Y.Z.md)
+```
+
+The full changelog lives in this repository for every release, including the
+lithos-engine ones, so the link always points here regardless of which
+repository hosts the release.
 
 - `v0.0.1`–`v0.1.9` come from the lithos-engine releases.
 - `v0.2.0` onward come from the vulkan-engine releases.
 
-Treat these as immutable snapshots. To correct one, update the GitHub release
-and re-fetch the body:
+Keep these files in sync with the GitHub release bodies. To correct one,
+update both the release body and its snapshot, then verify with:
 
 ```sh
 curl -sL "https://api.github.com/repos/hdlopesrocha/lithos-engine/releases?per_page=100"
