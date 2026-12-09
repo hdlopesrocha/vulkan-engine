@@ -91,9 +91,10 @@ and lakes plus the island's river, stream and levada/canal centrelines are
 projected to UTM 28N, filtered to features above 1 m DEM height and
 union-filled into a 100 m `WaterMask` for coverage stats. The rings and
 centrelines are stamped into the **transparent** layer by
-`scenes/InlandWaterStamp` as thin water SDFs (lakes fill to their highest sampled shore) with `SimpleBrush(1)`, and the same rings cut matching hollows out of the opaque
-terrain with `DeleteSignedDistanceOperation` (its material stays woodland). River corridors are dilated to 160–400 m
-to remain visible at the 200 m terrain leaves.
+`scenes/InlandWaterStamp` on 8 m stamp tiles (lakes fill to their highest sampled shore) with `SimpleBrush(1)`, and the same rings cut matching one-tile-deep hollows out of the opaque
+terrain with `DeleteSignedDistanceOperation` (its material stays woodland). River channels keep their typical OSM width (6–16 m; `width` tags win), and
+`InlandWaterStamp` adds the 28 m visibility radius on each bank before
+stamping the ribbon on 8 m tiles.
 
 ## Forest
 
@@ -154,7 +155,7 @@ archipelago is visible and the ocean reaches the horizon.
 | `scenes/SceneTypeRegistry.cpp` | Registers the `madeira` scene type. |
 | `models/infrastructure/OsmForestAreas.hpp/.cpp` | Woodland polygon reader and `ForestMask` rasterizer. |
 | `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer. |
-| `scenes/InlandWaterStamp.hpp/.cpp` | Thin water SDF stamper for the transparent layer (`SimpleBrush(1)`) plus matching opaque-terrain carve; 4 m radius boost, overridable with `VULKAN_OSM_WATER_RADIUS`. |
+| `scenes/InlandWaterStamp.hpp/.cpp` | Thin water SDF stamper on 8 m tiles for the transparent layer (`SimpleBrush(1)`), lakes filled to the highest shore sample and rivers to the highest terrain sample across the ribbon; no opaque carve. 28 m lake radius boost (4 m base + 24 m extra), 4 m river banks, overridable with `VULKAN_OSM_WATER_RADIUS`. |
 | `assets/osm/forest/madeira_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |
 | `assets/osm/water/madeira_water.geojson` | OSM lake/reservoir/riverbank and river/stream/canal extract loaded at runtime (ODbL). |
 | `assets/osm/heightmaps/madeira/N32W018.tif` | Copernicus GLO-30 tile, western Madeira. |

@@ -267,10 +267,14 @@ const int RM_DISPLACEMENT_STEPS = 512;
 // cannot burn the same worst case as the camera per pixel.
 const int RM_SECONDARY_STEPS = 512;
 const int RM_SHADOW_STEPS = 256;
-// The flattened table's measured maximum stored depth is 12 (the node cap
-// truncates deeper levels); 16 leaves margin without paying for a 40-entry
-// per-invocation scratch stack.
-const int RM_MAX_STACK = 16;
+// The flattened table's stored depth is bounded by log2(rootLength/minSize).
+// The inland-water layer roots at 1,048,576 m (the Atlantic slab must contain
+// the 480 km ocean square) and stamps 8 m leaves, i.e. 17 levels; Lisbon's
+// 200 km water root plus a carved 8 m river reaches 15. 16 was measured before
+// those layers existed and silently clamped deeper descents to the parent
+// field, which flattened water bodies into large slabs and left the carved
+// terrain unreachable. 24 keeps margin over the current maximum.
+const int RM_MAX_STACK = 24;
 // Root-interval sort budget (T7). Lisbon published exactly 16 roots at the old
 // limit, i.e. zero headroom for one more landmark, while the node table still
 // had 42.7% free. 32 doubles the root slots and still fits the one 32-bit

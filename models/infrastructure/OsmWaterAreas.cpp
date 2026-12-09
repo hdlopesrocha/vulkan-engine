@@ -19,9 +19,13 @@ using WorldRing = std::vector<glm::vec2>;
 
 constexpr float kMinLakeAreaKm2 = 0.002f;
 constexpr float kMinRiverLengthKm = 0.30f;
-constexpr float kDefaultRiverWidth = 400.0f;
-constexpr float kDefaultStreamWidth = 300.0f;
-constexpr float kDefaultCanalWidth = 350.0f;
+// Typical OSM channel widths in metres. The previous 400/300/350 m defaults
+// existed to keep the WaterMask visible at 125/200 m terrain leaves; the
+// 8 m stamp lattice in InlandWaterStamp now resolves a real channel and adds
+// its visibility radius on top, so the base width stays realistic.
+constexpr float kDefaultRiverWidth = 16.0f;
+constexpr float kDefaultStreamWidth = 6.0f;
+constexpr float kDefaultCanalWidth = 5.0f;
 
 float ringArea(const WorldRing &ring) {
     double twice = 0.0;
@@ -203,7 +207,7 @@ bool OsmWaterAreas::load(const std::string &path, std::string &error) {
                     const geojson::Value *v = properties->find("width");
                     return v ? v->asString() : nullptr;
                 }()));
-            width = std::clamp(width, 160.0f, 800.0f);
+            width = std::clamp(width, 1.0f, 120.0f);
             mask_.addCorridor(
                 std::span<const glm::vec2>(line.data(), line.size()), width);
             features_.push_back({false, line, width});

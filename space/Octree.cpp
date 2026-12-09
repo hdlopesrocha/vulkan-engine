@@ -699,7 +699,17 @@ void Octree::shape(
                 process = check != ContainmentType::Disjoint;
             }
             if(!process && frame.node == NULL && frame.type == SpaceType::Surface) {
-                process = true;
+                // Materialize an interpolated surface only where the shape
+                // itself crosses this cell. The old unconditional force
+                // rebuilt every node-less inherited Surface leaf down to
+                // minSize: one 8 m water stamp over a single 1024 m ocean
+                // leaf visited 2.4M cells. When the eight shape corners are
+                // all positive and the center test above already failed, the
+                // shape is outside this cell by the SDF's Lipschitz bound, so
+                // there is no frontier to resolve and the coarse field stays.
+                if(SDF::eval(r.shapeSDF) != SpaceType::Empty) {
+                    process = true;
+                }
             }
             if(process) {    
                 shapeChildren(frame, args, threadContext, children, updateHandler, deleteHandler);

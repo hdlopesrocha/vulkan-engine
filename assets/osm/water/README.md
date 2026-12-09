@@ -34,22 +34,24 @@ reader:
 - drops features whose DEM height is at or below 1 m, so the Tagus estuary and
   the Atlantic are left to the existing sea slabs,
 - union-fills lakes and buffered river corridors into a 100 m `WaterMask`
-  (`scripts/fetch_osm_water.py` stores the geometry; the runtime mask dilates
-  river widths to 160–400 m so they remain visible at the 125/200 m terrain
-  leaves).
+  (`scripts/fetch_osm_water.py` stores the geometry; river widths default to
+  typical OSM channels of 6–16 m, with `width` tags winning and clamped to
+  1–120 m).
 
-`scenes/InlandWaterStamp` turns each lake ring into a thin polygon prism and
-each river centreline into a ribbon at the sampled DEM water level. Lake
+`scenes/InlandWaterStamp` turns each lake ring into a water polygon prism and
+each river centreline into a ribbon, all stamped on 8 m tiles. Lake
 level is the highest shore sample, not the ring-centre sample: a single
-centre height left sloping Madeira reservoirs buried. All
+centre height left sloping Madeira reservoirs buried. River level is the
+highest terrain sample across the ribbon (its slope, clamped to 45°, times the
+half width), filled to the highest of the three surrounding sections, so the
+coarse 125/200 m terrain leaves cannot poke through the water. All
 features are stamped into the scene's **transparent** layer with
-`SimpleBrush(1)`. The same rings/centrelines (padded sideways and one terrain
-leaf tall) are then subtracted from the opaque terrain with
-`DeleteSignedDistanceOperation`, leaving a hollow so the water surface is
-visible; the terrain material stays woodland/LandBrush. A 4 m radius boost
-(default, `VULKAN_OSM_WATER_RADIUS=<metres>` to override) widens every lake
-edge and river bank on both the water and the carve so the features survive
-the 125/200 m terrain leaves.
+`SimpleBrush(1)`; the opaque terrain is not cut (subtracting the footprint from
+the octree makes the SDF raymarch drop the whole refined region and reveal the
+sea slab underneath). Lakes get the full 28 m radius boost (4 m base + 24 m
+extra; `VULKAN_OSM_WATER_RADIUS=<metres>` to override) so small features cover
+a stamp tile; rivers are clamped to 4 m of bank because a 1027 km extract
+boosted by 28 m would be a 62 m-wide ribbon, four times the octree node budget.
 
 ## Regeneration
 

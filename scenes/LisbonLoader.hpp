@@ -325,9 +325,7 @@ public:
                 const size_t stamped = stampInlandWater(
                     *waterAreas, *satellite, transparentLayer,
                     transparentUpdateHandler, transparentDeleteHandler,
-                    opaqueLayer, opaqueUpdateHandler, opaqueDeleteHandler,
-                    terrainBrush, radiusBoost, std::max(tileSize, 100.0f),
-                    simplifier);
+                    radiusBoost, tileSize, simplifier);
                 std::cout << "\tLisbon.loadScene: " << stamped
                           << " inland water bodies stamped (+"
                           << radiusBoost << " m radius) in "

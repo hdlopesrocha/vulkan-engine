@@ -92,12 +92,13 @@ projects the lake/reservoir/riverbank polygons and the river/stream/canal
 centrelines, drops features at or below 1 m DEM height (the Tagus estuary and
 the Atlantic stay on the sea slab) and union-fills them into a 100 m
 `WaterMask` for coverage stats. The rings and centrelines are stamped into
-the **transparent** layer by `scenes/InlandWaterStamp` as thin water SDFs (lakes fill to their highest sampled shore) with
-`SimpleBrush(1)`; the same rings/centrelines cut one-leaf-deep hollows out of
+the **transparent** layer by `scenes/InlandWaterStamp` on 8 m stamp tiles (lakes fill to their highest sampled shore) with
+`SimpleBrush(1)`; the same rings/centrelines cut matching one-tile-deep hollows out of
 opaque terrain with `DeleteSignedDistanceOperation`, while its material stays
 woodland / LandBrush.
-River corridors are dilated to 160–400 m so the network survives the 125 m
-terrain leaves.
+River channels keep their typical OSM width (6–16 m; `width` tags win), and
+`InlandWaterStamp` adds the 28 m visibility radius on each bank before
+stamping the ribbon on 8 m tiles.
 
 ## Landmark layers
 
@@ -193,7 +194,7 @@ Terrain, water, the five landmark layers and the nine forest layers are
 sixteen raymarch roots; the shader's `RM_MAX_ROOTS` is now 32 (T7), so the
 scene sits at 50% root headroom. A
 scene-forest Lisbon build publishes about 2.1M nodes, well below the current
-`OctreeRaymarchRenderer::NODE_CAP = 4,194,304`.
+`OctreeRaymarchRenderer::NODE_CAP = 6,291,456`.
 
 ## Camera
 
@@ -219,7 +220,7 @@ crop is visible. An explicit `VULKAN_CAMERA` override still wins.
 | `assets/osm/heightmaps/lisbon/N*.zip` | Runtime EU-DEM source tiles (25 m, LAEA), opened one by one through GDAL `/vsizip/`. |
 | `models/infrastructure/OsmForestAreas.hpp/.cpp` | Woodland polygon reader and `ForestMask` rasterizer. |
 | `models/infrastructure/OsmWaterAreas.hpp/.cpp` | Lake/river reader, DEM filter and union `WaterMask` rasterizer. |
-| `scenes/InlandWaterStamp.hpp/.cpp` | Thin water SDF stamper for the transparent layer (`SimpleBrush(1)`) plus matching opaque-terrain carve; 4 m radius boost, overridable with `VULKAN_OSM_WATER_RADIUS`. |
+| `scenes/InlandWaterStamp.hpp/.cpp` | Thin water SDF stamper on 8 m tiles for the transparent layer (`SimpleBrush(1)`), lakes filled to the highest shore sample and rivers to the highest terrain sample across the ribbon; no opaque carve. 28 m lake radius boost (4 m base + 24 m extra), 4 m river banks, overridable with `VULKAN_OSM_WATER_RADIUS`. |
 | `assets/osm/forest/lisbon_forest.geojson` | OSM woodland extract loaded at runtime (ODbL). |
 | `assets/osm/water/lisbon_water.geojson` | OSM lake/reservoir/riverbank and river/stream/canal extract loaded at runtime (ODbL). |
 | `assets/osm/heightmaps/README.md` | Provenance, licence, encoding and regeneration. |

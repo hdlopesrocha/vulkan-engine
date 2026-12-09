@@ -2,35 +2,37 @@
 
 #include "../math/BrushPainter.hpp"
 #include "../models/infrastructure/OsmWaterAreas.hpp"
+#include "../math/HeightFieldColumn.hpp"
 #include "../sdf/core/HeightFieldSurface.hpp"
 #include "../space/Octree.hpp"
 #include "../space/Simplifier.hpp"
 
-// Stamps the OSM inland-water extract into a scene's TRANSPARENT layer and
-// carves the matching hollow out of its OPAQUE layer.
+// Stamps the OSM inland-water extract into a scene's TRANSPARENT layer.
 //
-// Lakes become thin polygon prisms at the highest DEM shore in their ring
-// (a single centre sample buried sloping Madeira reservoirs); rivers become
-// short RoadDistanceFunction ribbons following the sampled DEM. Every feature
-// uses SimpleBrush(1), so the water is rendered by the water pass just like
-// the sea slab. The carve reuses the same rings/spline, slightly widened and
-// deepened to the terrain leaf size, so the solid cannot cover the water.
-// `radiusBoost` is extra metres added to each lake edge and river bank (both
-// the transparent water and its solid carve); it makes small inland features
-// visible at the coarse terrain leaf resolution.
+// Lakes become thin polygon prisms filled to the highest DEM shore in their
+// ring (a single centre sample buries sloping Madeira reservoirs); rivers
+// become RoadDistanceFunction ribbons whose surface follows the highest
+// terrain sample across their own width, so the coarse terrain leaves can
+// never poke through them. Every feature uses SimpleBrush(1), so the water is
+// rendered by the water pass just like the sea slab, and every feature is
+// stamped on 8 m tiles (or the terrain tile when that is finer) instead of the
+// coarse terrain leaves Lisbon (125 m) and Madeira (200 m) use.
+//
+// The solid terrain is deliberately left alone: deleting the water footprint
+// out of the opaque octree breaks the SDF raymarch over the whole refined
+// region (the carved cells stop rendering and the ocean slab shows through),
+// so the water volumes are sized to be visible without cutting the terrain.
+// `radiusBoost` is extra metres added to each lake edge and river bank.
 size_t stampInlandWater(const OsmWaterAreas& water,
                         const HeightFieldSurface& height,
                         Octree& transparentLayer,
                         Octree::OctreeNodeDataHandler& transparentUpdateHandler,
                         Octree::OctreeNodeDataHandler& transparentDeleteHandler,
-                        Octree& opaqueLayer,
-                        Octree::OctreeNodeDataHandler& opaqueUpdateHandler,
-                        Octree::OctreeNodeDataHandler& opaqueDeleteHandler,
-                        const BrushPainter& terrainBrush,
                         float radiusBoost,
-                        float minSize,
+                        float terrainTileSize,
                         const Simplifier& simplifier);
 
-// Runtime radius boost (metres). Defaults to 4 m; headless captures can
-// override it with VULKAN_OSM_WATER_RADIUS=<metres>.
+// Runtime radius boost (metres). Defaults to 28 m (4 m base + 24 m extra for
+// visibility at the coarse terrain leaves); headless captures can override it
+// with VULKAN_OSM_WATER_RADIUS=<metres>.
 float osmWaterRadiusBoost();
