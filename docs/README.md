@@ -28,12 +28,13 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `water_droplets.md` | GPU water-droplet particle simulation and ray-marched rendering. |
 | `octree.tex`, `gpu_octree_meshing.tex`, `tessellation_pipeline.tex` | Octree/SDF data structure, GPU-resident Surface Nets meshing and the tessellation/LoD/stitching pipeline. |
 | `qef_gpu.tex`, `raymarch-octree.tex` | QEF payload caching and reuse of octree traversal information in the SDF raymarcher. |
+| `raymarch_pipeline.tex` | How the SDF ray marcher renders solid and water: CPU dispatch, per-pixel ray generation and ray counts, octree traversal, step budgets, LOD and the important shading/weather/debug algorithms. |
 | `atmosphere.tex` | Fog, aerial perspective, Rayleigh/Mie scattering and cloud-shadow transmittance report. |
 | `parallel_setup.tex` | Startup parallelism and the sequential bring-up path. |
 | `dead_code_01.tex`, `dead_code_02.tex` | Linker-level dead-code audits at two commits. |
 | `performance.tex` | Consolidated CPU/GPU performance audit: the eight-case steady matrix, load and first-interactive budgets, callgrind/RenderDoc evidence, T1–T13 repair prompts with expected gains and the final classification. |
 | `performance.md` | Iteration-3 audit archive, reusable report template and evidence rules; the current consolidated report is `performance.tex`. |
-| `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `performance`, `hydraulic-erosion`, `forest_density_limits`, `renderdoc/scene_forest_performance`, `renderdoc/performance_iteration4`); ignored build artifacts. |
+| `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `performance`, `hydraulic-erosion`, `forest_density_limits`, `raymarch_pipeline`, `renderdoc/scene_forest_performance`, `renderdoc/performance_iteration4`); ignored build artifacts. |
 | `*.aux`, `*.log`, `*.out`, `*.toc` | LaTeX intermediates from local report builds; ignored. |
 | `pass_dependency_chart.svg` | Chart of per-frame render pass parallelism and dependencies. |
 | `folder_dependency_graph.svg` | Directed graph of dependencies between source folders and their subfolders, derived from resolved `#include` paths across the codebase; arrow weights are include counts. |

@@ -1,0 +1,715 @@
+%% ============================================================================
+%%  docs/raymarch_pipeline.tex
+%%
+%%  How the SDF ray marcher renders solid and water: data layout, per-pixel
+%%  ray generation, octree traversal, LOD, and the important algorithms.
+%%  Source-driven report; no engine file is modified.
+%% ============================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\definecolor{evS}{RGB}{20,90,150}
+\definecolor{evM}{RGB}{20,130,70}
+\definecolor{evR}{RGB}{150,80,20}
+\definecolor{evE}{RGB}{170,40,40}
+\newcommand{\evS}{\textsf{\textbf{\color{evS}[S]}}}
+\newcommand{\evM}{\textsf{\textbf{\color{evM}[M]}}}
+\newcommand{\evR}{\textsf{\textbf{\color{evR}[R]}}}
+\newcommand{\evE}{\textsf{\textbf{\color{evE}[E]}}}
+\DeclareRobustCommand{\fpath}[1]{\path{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\s}{\,s}
+\newcommand{\ms}{\,ms}
+\newcommand{\px}{\,\mathrm{px}}
+
+\sloppy
+\setlength{\emergencystretch}{3em}
+\setlength{\parskip}{2pt}
+
+\title{\textbf{Ray Marching Solid and Water}\\[2mm]
+\large Octree traversal, ray budgets, LOD and the algorithms behind the
+shaded hit}
+\author{Vulkan Engine Technical Report}
+\date{9 December 2026}
+
+\begin{document}
+\sloppy
+\maketitle
+
+\begin{abstract}
+The engine renders its signed-distance-field (SDF) scene with one primary ray
+per output pixel and a small, fixed suite of secondary marches for shadows,
+refraction and reflection. At 1280$\times$720 that is exactly 921{,}600
+primary rays per frame, with no jitter, MSAA or temporal reprojection; a fully
+water-covered frame can issue up to six octree marches per pixel. All solid and
+water layers share one raymarch table: 96-byte nodes, 48-byte roots, a
+7.34M-node cap and three in-flight revisions. Traversal is an explicit
+24-entry stack over root intervals, with a screen-space cell-size LOD gate
+(8 pixels for solid, 2 pixels for water), a 1024-step primary budget, a 512-step
+secondary budget and a 256-step shadow budget. This report derives the ray
+counts, walks through the CPU-to-GLSL pipeline, documents the field hit and
+refinement rules, and explains LOD, material/shading, weather coupling, the
+incremental table build and the debug views. Evidence labels: \evS{} source,
+\evM{} measured, \evR{} earlier report, \evE{} arithmetic estimate.
+\end{abstract}
+
+\section{Scope and evidence}
+\label{sec:scope}
+
+This report describes the implementation in the working tree at commit
+\texttt{5e5cc8d3}. The three GLSL entry points are
+\fpath{shaders/renderer/octree/OctreeRaymarch.frag} (single pass),
+\fpath{shaders/renderer/octree/OctreeRaymarchTrace.frag} and
+\fpath{shaders/renderer/octree/OctreeRaymarchShade.frag} (split R1 pass); they
+share \fpath{shaders/includes/octree/RaymarchPrelude.glsl}. CPU publication is
+\fpath{vulkan/renderer/octree/OctreeRaymarchRenderer.cpp}; table construction
+is \fpath{scenes/LocalScene.cpp}. The scene's solid and water geometry are
+stamped into the same octree layers, so the marcher sees both through one root
+table. Solid versus water is a \textbf{root-level} flag
+(\code{RaymarchRoot.kind}, 0 solid / 1 water); the 96-byte node stores no
+water bit. Its SpaceType bits describe absent children.
+
+\evS{} means a constant or control flow read directly from source with a
+\fpath{file:line} citation. \evM{} is a number from an engine timer or log;
+\evR{} is quoted from an earlier report in \fpath{docs/}; \evE{} is arithmetic
+whose operands are cited. Where the older \fpath{docs/raymarch-octree.tex}
+disagrees with the code (for example \code{RM\_MAX\_STACK = 16} versus the
+current 24, or the 48 MiB per-slot node buffer versus the current 672 MiB), the
+source wins and the discrepancy is noted.
+
+\section{The shared raymarch table}
+\label{sec:table}
+
+\subsection{Node record: 96 bytes}
+
+\code{OctreeRaymarchNode} is six 16-byte vectors,
+\verb|static_assert(sizeof == 96)|
+(\fpath{utils/OctreeRaymarchNode.hpp:23-36}); the GLSL mirror is
+\fpath{shaders/includes/octree/RaymarchNodeRecord.glsl:20-28}. Table~
+\ref{tab:node} lists the fields.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}r l X@{}}
+\toprule
+Offset & Field & Contents \\
+\midrule
+0 & \code{sdf0} & corner SDFs 0--3 \\
+16 & \code{sdf1} & corner SDFs 4--7 \\
+32 & \code{cubeMinSize} & \code{xyz} = cube minimum, \code{w} = edge length \\
+48 & \code{meta} & \code{x} = lod (host) / resolved material (derived),
+\code{y} = childBase, \code{z} = brushIndex, \code{w} = flags \\
+64 & \code{hsv0} & \code{hsv.xyz}, textureType \\
+80 & \code{hsv1} & \code{data.xy} UV scale, \code{z} = $1/L$ (derived),
+\code{w} = 8-bit child presence mask \\
+\bottomrule
+\end{tabularx}
+\caption{The 96-byte node. Child slots are implicit: Surface children are
+contiguous from \code{childBase}.}
+\label{tab:node}
+\end{table}
+
+\code{meta.w} packs \code{RM\_FLAG\_LEAF=1}, \code{RM\_FLAG\_PAYLOAD=2},
+\code{RM\_FLAG\_QEF=4}, an 8-bit pruned-child mask in bits 8--15 and two-bit
+SpaceTypes for non-surface children in bits 16--31
+(\fpath{utils/OctreeRaymarchTable.hpp:15-31}; GLSL
+\fpath{shaders/includes/octree/RaymarchTable.glsl:49-66}). A child is addressed
+as \code{childBase + bitCount(mask \& ((1 << s) - 1))}
+(\fpath{RaymarchTable.glsl:57-66}): no per-slot index array, which is why a
+node fits in 96 B. A derived 32-B payload (\code{vec4 qef}, \code{vec4 normal})
+is keyed by the same node index (\fpath{shaders/includes/octree/RaymarchPayload.glsl:4-14}).
+
+\subsection{Roots, caps and memory}
+
+A root entry is 48 B:
+\code{node,layerId,kind,pad,surfaceMin,surfaceMax}
+(\fpath{shaders/includes/octree/RaymarchTable.glsl:22-35}; host mirror with
+\verb|static_assert(sizeof == 48)| in
+\fpath{utils/OctreeRaymarchRoot.hpp:15-26}). \code{kind} 0 is Solid, 1 is
+Water. The AABB is the union of stored surface cells, not the layer cube, which
+keeps root rejection tight. Table~\ref{tab:caps} gives the exact limits.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}l r X@{}}
+\toprule
+Constant & Value & Meaning / source \\
+\midrule
+\code{NODE\_CAP} & 7{,}340{,}032 & Global surface-node cap,
+\fpath{OctreeRaymarchRenderer.hpp:91} \\
+\code{SHADER\_MAX\_ROOTS} & 32 & GLSL root array bound,
+\fpath{...hpp:108}; \code{RM\_MAX\_ROOTS} in
+\fpath{RaymarchPrelude.glsl:286} \\
+\code{ROOT\_CAP} & 256 & Reserved paged-root ceiling (inactive),
+\fpath{...hpp:113} \\
+\code{RAYMARCH\_FRAMES} & 3 & In-flight revisions,
+\fpath{...hpp:61}; \fpath{VulkanApp.hpp:156} \\
+Node buffer & 672 MiB/slot & $7{,}340{,}032\times96=704{,}643{,}072$ B;
+2{,}016 MiB across three slots \evE \\
+Payload buffer & 224 MiB/slot & $7{,}340{,}032\times32=234{,}881{,}024$ B
+\evE \\
+Root buffer & 1{,}536 B & $32\times48$; device range checked at
+\fpath{...cpp:183-200} \\
+\bottomrule
+\end{tabularx}
+\caption{Table capacities. The effective cap is
+\code{min(NODE\_CAP, maxStorageBufferRange()/96)}
+(\fpath{...cpp:166-167}).}
+\label{tab:caps}
+\end{table}
+
+Partial uploads use 64 KiB pages ($\approx683$ records per page), at most 256
+changed ranges, and fall back to a full upload above 75\% changed bytes
+(\fpath{...cpp:26-36}).
+
+\subsection{Descriptors and the 40-byte push constant}
+
+Set 2 binds three storage buffers: nodes, roots, payload
+(\fpath{...cpp:258-282}; GLSL \fpath{RaymarchTable.glsl:37-48}). Fragment can
+read all three; compute also binds nodes and payload because
+\code{OctreeDerive.comp} writes derived fields. Set 3 carries the three R1 hit-record images (\fpath{...cpp:446-469}). The 40-byte push constant is pinned on both sides:
+
+\begin{lstlisting}[basicstyle=\ttfamily\small,frame=single]
+vec4 viewport;       // offset 0:  xy = solid target extent
+uint rootCount;      // 16
+uint tableVersion;   // 20
+uint nodeCount;      // 24
+uint flags;          // 28: bit1 cheap child exit, bit2 water distance caps
+uint hiddenRootMask; // 32: per-root visibility
+uint primarySteps;   // 36: clamp(VULKAN_PRIMARY_STEPS, 64, 1024)
+\end{lstlisting}
+
+Source: \fpath{...hpp:135-154}, \fpath{RaymarchPrelude.glsl:112-124}, with
+\verb|static_assert(offsetof(hiddenRootMask)==32)| and
+\verb|(primarySteps)==36|. Every draw uses
+\code{rootCount = min(rev.rootCount, visibleRootCount_)}
+(\fpath{...cpp:1454}); \code{MyApp} trims a hidden trailing forest-root tail to
+stay within 32 roots (\fpath{MyApp.cpp:708-719}).
+
+\section{From a scene edit to a shaded pixel}
+\label{sec:pipeline}
+
+The raymarch renderer keeps a shared, immutable \code{SharedRevision} per
+publish, with a user count and three frame slots
+(\fpath{...hpp:285-307}; \fpath{...cpp:670-749}). Revisions are byte-identical
+adoptions when nothing changed, otherwise a 64 KiB page diff against a
+persistent host staging arena; unchanged ranges are copied from the previous
+revision's device buffer and all is submitted in one transfer with
+\code{vkCmdPipelineBarrier2}
+(\fpath{...cpp:909-943,976-1164}). \code{upload()} refuses roots $>32$, nodes
+$>$ cap, or nodes above \code{maxNodes\_}, logs one \code{REFUSED revision=}
+line and keeps the previous revision (\fpath{...cpp:1283-1316}).
+
+Scene edits take an incremental path: \code{MyApp} copies the published table
+into a ping-pong target and calls
+\code{LocalScene::buildRaymarchTableIncremental} in \code{std::async}
+(\fpath{MyApp.cpp:463-475,487-529}). Only the dirty layer's contiguous BFS slice
+is rebuilt, spliced in, and shifted absolute \code{meta.y} child bases and later
+root indices are patched; the build falls back to a full rebuild on cap,
+signature or non-surface-root failure. A 0.4 s debounce groups edits, and
+\code{VULKAN\_RAYMARCH\_VERIFY=1} compares incremental against full
+(\fpath{MyApp.cpp:448-451}).
+
+Once per revision, \code{OctreeDerive.comp} (workgroup 64) resolves the QEF
+position/normal, material and $1/\max(L,10^{-3})$ into the dead node bytes and
+sets \code{RM\_FLAG\_PAYLOAD|RM\_FLAG\_QEF}; it is dispatched once outside
+dynamic rendering with a compute-write $\rightarrow$ fragment-read
+\code{vkCmdPipelineBarrier2} (\fpath{...cpp:1371-1426}). Missing payload falls
+back to a trilinear QEF approximation and fixed $1/L=0.5$.
+
+The default R1 split renders two dynamic-rendering scopes: pass 1 writes three
+RGBA32F hit records plus \code{gl\_FragDepth} with depth test/write on
+(\code{VK\_COMPARE\_OP\_LESS}); pass 2 reads those records with depth disabled
+(\code{VK\_COMPARE\_OP\_ALWAYS}) to shade the hit
+(\fpath{...cpp:409-513}; \fpath{...hpp:21-36}). The split avoids re-tracing for
+shading and is also where water's extra refraction/reflection marches live.
+\code{VULKAN\_OCTREE\_SINGLE\_PASS=1} forces the original single-pass shader.
+
+\section{Ray generation and ray counts}
+\label{sec:rays}
+
+Both trace shaders construct one ray per fragment. With
+$\texttt{extent}=\max(\texttt{pc.viewport.xy},1)$:
+
+\begin{lstlisting}[basicstyle=\ttfamily\small,frame=single]
+ndc      = gl_FragCoord.xy / extent * 2 - 1;
+farPoint = ubo.invViewProjection * vec4(ndc, 1, 1);
+ro       = ubo.viewPosition;
+rd       = normalize(farPoint.xyz / farPoint.w - ro);
+\end{lstlisting}
+
+(\fpath{OctreeRaymarchTrace.frag:44-67}; identical in
+\fpath{OctreeRaymarch.frag:36-42}). The hit is projected back to clip space for
+\code{gl\_FragDepth}. There is \textbf{no jitter, Halton sequence, blue noise,
+MSAA, TAA or reprojection} in this path \evR{} (\fpath{docs/raymarch-octree.tex:522-530,1648-1650}); render scale applies to
+offscreen water/vegetation passes, not to the raymarch
+(\fpath{types/Settings.hpp:236}). Table~\ref{tab:rays} counts rays.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}l r r@{}}
+\toprule
+Resolution & Primary rays/frame & With 6 marches per water pixel \\
+\midrule
+1280$\times$720 & 921{,}600 & 5{,}529{,}600 \\
+1920$\times$1080 & 2{,}073{,}600 & 12{,}441{,}600 \\
+3840$\times$2160 & 8{,}294{,}400 & 49{,}766{,}400 \\
+\bottomrule
+\end{tabular}
+\caption{One primary fullscreen-triangle fragment per output pixel; the right
+column is the upper bound when every pixel is water and takes all six marches.
+\evE}
+\label{tab:rays}
+\end{table}
+
+The six-march upper bound is the primary ray plus five secondary marches for a
+water hit: the surface shadow, refraction (512 steps), reflection (512--256
+steps) and one shadow march for each of the two secondary hits
+(\fpath{docs/performance.tex:946-950,1457-1464}; \S\ref{sec:water}). Actual
+counts follow water coverage and the early-outs in \S\ref{sec:lod}. The R1 hit records cost
+$3\times16=48$ B/pixel, i.e.\ 44.24 MB per write or read at 1280$\times$720,
+around 132.7 MB per frame for clear + write + read against a 3.7 MB colour
+target \evR{} (\fpath{docs/performance.tex:893-897}). Measured trace cost
+\evM{} (\fpath{docs/performance.tex:863-875}) is 40.02 ms / 43.4 ns/px (Main,
+683,522 nodes, 11 roots), 60.68 ms / 65.8 ns/px (Test, 898 nodes, 2 roots),
+122.59 ms / 133.0 ns/px (Lisbon, 2,403,722 nodes, 16 roots) and 66.25 ms /
+71.9 ns/px (Madeira, 2,195,168 nodes, 11 roots): node count does not predict
+trace time.
+
+\section{Octree traversal}
+\label{sec:traversal}
+
+\code{rmTraversePrimary} (\fpath{RaymarchPrelude.glsl:3048-3177}) sorts root
+intervals front-to-back, rejects roots whose stored surface AABB misses the
+ray using the slab test \code{rmRayBoxInv}, and calls \code{rmMarchRoot} for
+each interval. The per-root state is an explicit stack:
+
+\begin{lstlisting}[basicstyle=\ttfamily\small,frame=single]
+uint  stackNode[RM_MAX_STACK];   // RM_MAX_STACK = 24
+float stackExit[RM_MAX_STACK];
+int   depth = 0;                 // state = (node, nodeExit, t)
+\end{lstlisting}
+
+(\fpath{...:277,1458-1460}). The step loop
+(\fpath{...:1434-1926}) is:
+
+\begin{enumerate}[leftmargin=1.5em]
+\item Stop on $t \ge t_{\max}$ (a nearer hit from an earlier root) or
+  $t \ge \texttt{nodeExit}$ (pop the stack or finish).
+\item LOD gate: descend only while the node is not a leaf and
+  \code{nodeSize > rmLodCellSize(t)} (for water the cell target is quartered);
+  otherwise sample the coarser trilinear field directly.
+\item Select the child at a forward nudge
+  $\eta=\max(\texttt{nodeSize}\cdot10^{-5},10^{-4})$, compute octant
+  \code{slot = cell.x*4 + cell.y*2 + cell.z} and its slab intersection;
+  \code{stepLen} is clamped to the child exit so thin shells are not skipped.
+\item Descend into a Surface child (push); skip an Empty or Solid child to its
+  exit unless displacement or snow can move the surface across the border; a
+  pruned Surface child or exhausted stack keeps sampling the parent field.
+\item Sample the trilinear corner field with finite-corner renormalisation
+  ($\sum w_i d_i / \sum w_i$ over finite corners; \texttt{INF} sentinel),
+  reusing the previous $(node,t)$ sample when unchanged. \texttt{NaN} becomes
+  $d=1$.
+\item Accept $|d|\le\varepsilon$ with
+  $\varepsilon=\max(\texttt{nodeSize}\cdot2\cdot10^{-3},10^{-4})$, widened by
+  \code{raymarchScreenEps} or tightened for sharp CSG; refine with a two-step
+  secant and validate the normal (back-face cull for solid, non-horizontal for
+  water).
+\item Otherwise sphere-trace with inverse Lipschitz $1/L$ (derived payload or
+  fixed 0.5), with special half-distance ramps for CSG and displacement bands;
+  clamp the next sample to the cell exit.
+\item A sign change $d>0 \wedge d_{\mathrm{next}}\le0$ triggers 16 safeguarded
+  bisection/refinement steps (\code{RM\_REFINE\_STEPS=16}, first two forced
+  bisection), which stores the hit node, $t$, brush, normal and the ancestor
+  stack for the shadow pass.
+\end{enumerate}
+
+Primary work is capped at \code{RM\_MAX\_STEPS=1024} with a floor of 64 and a
+distance ramp from 300 to 3000 m (\fpath{...:230-231,255-257,2992-3011}).
+Secondary work uses \code{RM\_SECONDARY\_STEPS=512};
+\code{RM\_SHADOW\_STEPS=256} with a minimum of 16 and a 48-step descent margin.
+The refined hit's cell size is inherited as \code{rmInheritedLodSize} so shadow
+rays can march at the same LOD rather than reselecting it. There is no ray-cone
+tracing in this core; the only `Cone' is an SDF primitive.
+
+\section{From a solid hit to a shaded pixel}
+\label{sec:solid}
+
+The trace pass writes the hit's node, $t$, brush, normal and the ancestor stack
+into three RGBA32F records; the shading pass fetches the record at its own pixel
+and reconstructs the same ray without marching again
+(\fpath{OctreeRaymarchShade.frag:36-43,78-89}). Material identity at the hit is
+a reconstruction, not a stored texture lookup: \code{rmResolveHitShading}
+(\fpath{RaymarchPrelude.glsl:1980-2103}) blends up to three distinct material
+slots with barycentric weights over the nearest sign-changing cell edge and four
+quadrant cells (owner rotation ensures the same blend on adjacent cells,
+\fpath{...:805-1254}). This is the raymarch equivalent of Surface Nets ring
+material reconstruction, and it is skipped when
+$\texttt{nodeSize}\le \texttt{rmLodCellSize}\cdot0.5$ (\S\ref{sec:lod}).
+
+The base normal is the analytic trilinear gradient of the eight corner samples
+(\fpath{shaders/includes/sdf/SdfCell.glsl:69-98}); displaced surfaces use a
+four-tap tetrahedron stencil on $\nabla(\text{base}-\text{disp})$, and CSG hits
+a finite difference of the combined field (\fpath{RaymarchPrelude.glsl:666-803}).
+Snow offsets both the field and the normal. Shading then applies
+three-corner barycentric texturing, hierarchical Material Group mixing capped at
+four contributions, seasonal foliage tint and dynamic snow
+(\fpath{shaders/includes/solid/SolidSurface.glsl:46-162,169-252};
+\fpath{shaders/includes/solid/MaterialMixCore.glsl:98-165}), plus ambient,
+diffuse, specular and a procedural sky reflection; cloud shadow is combined as
+$1-(1-S)(1-C)$ (\fpath{SolidSurface.glsl:254-362,626-661}).
+
+Table~\ref{tab:secondary} counts the rays created after the primary hit. A
+solid pixel normally traces one shadow ray; a water pixel can trace all six
+marches, which is why the water chapter matters for the frame budget.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}l r r X@{}}
+\toprule
+Lobe & Marches & Steps & Gate / source \\
+\midrule
+Sun shadow & 1 & $\le256$ & skip if $N\!\cdot\!L\le0.01$;
+\fpath{RaymarchPrelude.glsl:2788-2918} \\
+Water shadow & 1 & $\le256$ & inherited LOD;
+\fpath{RaymarchShadeBody.glsl:218-228} \\
+Refraction (bed) & 1 & 512 & water enable flag;
+\fpath{...:289-295} \\
+Reflection (mirror) & 1 & $512\to256$ & distance ramp 400--2000 m;
+\fpath{...:96-118,289-295} \\
+Secondary-hit shadows & 2 & $\le256$ each & one per refraction/reflection hit;
+\fpath{...:123-136,297-303} \\
+SDF AO & 0 & 4 probes & four hemisphere taps, no traversal;
+\fpath{RaymarchPrelude.glsl:1951-1978} \\
+Diffuse GI & 0 & $4\times48$ & off by default;
+\fpath{...:2292-2293,2369-2433} \\
+\bottomrule
+\end{tabularx}
+\caption{Secondary work per primary hit. The shadow step cap is
+\code{min(clamp(shadowMaxSteps,1,256), max(16, ceil(rayLimit/lodCell)+48))};
+the settings default is 64 and the UBO default 256 before the settings are
+applied (\fpath{types/Settings.hpp:54}, \fpath{vulkan/ubo/UniformObject.hpp:60},
+\fpath{MyApp.hpp:3276}).}
+\label{tab:secondary}
+\end{table}
+
+Hard shadows are not shadow maps or PCF: for each occluder sample, visibility is
+tightened as $\min(V,\,k\,d/\max(t,10^{-4}))$ with $k$ from the softness setting,
+and the first occluder terminates the march
+(\fpath{RaymarchPrelude.glsl:2666-2673}). The shadow descent LOD is locked to
+the hit's inherited cell size; a missing or mismatched level is flagged rather
+than silently reselected (`:2436-2467,2543-2622`). A one-bounce cosine-weighted
+GI mode exists but is off by default: 4 samples $\times$ 48 steps over 128 m
+with golden-angle azimuth and a per-pixel rotation
+(`:2369-2433`). Solid mirror reflections are analytic sky/cloud, not extra
+octree marches (\fpath{shaders/includes/solid/SolidSurface.glsl:327-362}).
+
+Whole tree layers can disappear without rebuilding the table:
+\code{MyApp::updateTreeRealLayer} recomputes a 32-bit \code{hiddenRootMask}
+each frame with a 0.9$\times$ reveal / 1.3$\times$ hide hand-off hysteresis and
+trims the trailing hidden roots through \code{setVisibleRootCount}
+(\fpath{MyApp.cpp:589-719}; \fpath{OctreeRaymarchRenderer.hpp:177-189}). The
+near SDF remains resident, so the billboard hand-off costs only a push-constant
+change.
+
+\section{Water: one shared traversal, then shading lobes}
+\label{sec:water}
+
+\subsection{Where water geometry lives}
+
+Water is not a separate raster pass. \code{LocalScene} creates layer 0 Opaque
+(\code{Solid}), layer 1 Transparent (\code{Water}) and layer 2 Video
+(\fpath{scenes/LocalScene.cpp:644-651}); the table builder admits only Solid
+and Water layers (\fpath{...:1009-1033}) and sets \code{rootKind} from the
+layer's renderer type (`:387-391`). \code{WaterRenderer} owns no geometry pass,
+only parameters (\fpath{vulkan/renderer/water/WaterRenderer.hpp:13-18}). The
+marcher treats water and solid roots identically during traversal; only hit
+acceptance and shading differ.
+
+Inland water is stamped as SDF prisms into the water layer
+(\fpath{scenes/InlandWaterStamp.cpp}). Table~\ref{tab:waterstamp} gives the
+constants. A lake is one \code{SvgPolygonDistanceFunction} applied in a single
+\code{Octree::apply}; a river is one \code{RoadDistanceFunction} ribbon over a
+centreline resampled every 10 m, with no end caps. The opaque terrain is
+deliberately not carved: deleting the footprint would remove refined terrain
+cells from the raymarch table
+(\fpath{scenes/InlandWaterStamp.hpp:23-27}).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}l r X@{}}
+\toprule
+Constant & Value & Role \\
+\midrule
+\code{kStampTileSize} & 8 m & lake leaf; min(terrain tile, 8 m) \\
+\code{kRiverWaterWidth} & 48 m & minimum river width \\
+River prism & 16 m & $\max(\text{thickness},16)$ (\code{:129-133}) \\
+\code{kDefaultRadiusBoost} & 28 m & lake shore expansion \\
+\code{kRiverSampleSpacing} & 10 m & centreline densification \\
+\code{kLevelWindow} & $\pm3$ samples & $\pm30$ m max envelope over dips \\
+\code{kMinStampedRiverLength} & 500 m & short-river rejection \\
+\bottomrule
+\end{tabularx}
+\caption{Inland-water stamp constants
+(\fpath{scenes/InlandWaterStamp.cpp:21-187}); rivers thus become continuous
+48 m $\times$ 16 m prisms at 8 m stamps.}
+\label{tab:waterstamp}
+\end{table}
+
+Ocean volumes are also Water roots: Main clips the map ball at $y=0$ with a
+$-300$ m floor; Lisbon uses a 40$\times$50 km slab from $-300$ m to 0 with a
+65,536 m root cube; Madeira uses a 400$\times$400 km slab with 2 km leaves, a
+$-2000$ m floor and a 1,048,576 m root cube
+(\fpath{scenes/MainSceneLoader.hpp:245-271},
+\fpath{scenes/LisbonLoader.hpp:248-254,292-336},
+\fpath{scenes/MadeiraLoader.hpp:221-276}).
+
+\subsection{Primary hit and secondary rays}
+
+All visible roots, solid and water, enter one front-to-back traversal; a water
+root sets the \code{waterRoot} flag for that root march
+(\fpath{RaymarchPrelude.glsl:3152-3155}). Water hit acceptance differs:
+\texttt{abs(normalize(baseNormal).y) > 1e-3}, which keeps the horizontal top
+and underside of the prism for an underwater camera and rejects the near
+vertical sides that used to appear as water walls (`:1385-1404`). Water roots
+skip material displacement, snow and the displacement-bounds root expansion
+(`:541-567,603-609,2180-2189`), and they are excluded from shadow traversal
+because water is not an opaque caster (`:2838-2852`).
+
+The primary march \textbf{stops at the nearest hit}, water or solid, and writes
+opaque colour and depth; there is no transparent blend between water and the
+bed. Continuing past the surface is done by secondary rays that traverse
+\textbf{solid roots only}: \code{rmMarchSolidRoots} filters out \code{kind!=0}
+(\fpath{...:2196-2281}). Refraction starts at \code{hitPos - N*0.02} with a
+Snell direction; reflection starts above the wave crest with its mirror
+direction clamped to the horizon
+(\fpath{RaymarchShadeBody.glsl:239-259,632-635}). Both secondary hits are
+shaded as solids, adding their own shadow ray.
+
+Let $N$ be the pixel count, $S$ solid-hit pixels, $W$ water-hit pixels and $M$
+misses, $N=S+W+M$. With all lobes and shadows enabled:
+
+\begin{equation}
+  R_{\text{octree rays}} = \underbrace{N}_{\text{pass 1}}
+  + \underbrace{S}_{\text{solid shadow}}
+  + \underbrace{5W}_{\text{water: 1 shadow + refraction + reflection + 2 shadows}}
+  = 2N + 4W - M .
+\end{equation}
+
+At 1280$\times$720 with the measured 11.6\,\% water fraction
+(\fpath{docs/renderdoc/renderdoc_analysis.tex:186}) this is about
+\textbf{2.27M octree rays}; with no lobes it is exactly 921,600, and with every
+pixel showing fully exercised water it is 5,529,600. \evE{} Iterations are not
+extra rays: each ray loops over roots and spends up to its step budget.
+The hit-record traffic is 48 B/px = 42.19 MiB per frame slot and 126.56 MiB
+across three slots (\fpath{OctreeRaymarchRenderer.hpp:63-67}).
+
+\subsection{Water shading and animation}
+
+Schlick Fresnel uses
+$f=\operatorname{clamp}(0.02+0.98(1-N\!\cdot\!V)^{p},0,1)$ with
+$p$ from \code{fresnelPower} (default 5); the mirror weight is
+$\code{reflMix}=0.7f+0.3$ at the default reflection strength 0.3
+(\fpath{RaymarchShadeBody.glsl:168-208}; \fpath{types/WaterSettings.hpp:8,32}).
+Refraction uses $\eta=1/1.333$ with a total-internal-reflection fallback and
+Beer--Lambert absorption
+$\exp(-\min(\text{absorption}\cdot\text{thickness}\cdot\text{scale},2.5))$;
+at a 64 m bed the defaults give transmittance $\approx(0.082,0.100,0.215)$
+(\fpath{...:239-318}; \fpath{types/WaterSettings.hpp:33-35}). Final
+compositing is refraction, then Fresnel mix with reflection, then surface
+shadow multiplication (`:339-347`). Reflection misses fall back to a
+procedural sky gradient and cloud approximation; no screen-space reflection is
+used for water (`:325-335`).
+
+Waves are evaluated analytically at the hit, not stamped into the SDF. One
+Gerstner swell with period 512 m, amplitude 8 m and steepness 0.9 is modulated
+by the shared wind field; a three-octave tangent-space FBM ripple uses the
+current wind direction and a footprint derived from
+$2t/(|UBO.viewProjection[1][1]|\cdot\text{viewport.y})$ because ray hits have
+no screen derivatives (\fpath{RaymarchPrelude.glsl:2920-2984};
+\fpath{shaders/includes/weather/Gerstner.glsl:17-169}). The live clock is
+\code{sky.windTime}. Foam, caustics, glitter and volumetric scattering are
+\emph{not} evaluated in this path: their \code{WaterParams} fields are unused
+by the octree shaders. The water branch reads \texttt{waterParams[0]}
+hard-coded (\fpath{RaymarchShadeBody.glsl:611}).
+
+\subsection{Water LOD}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+Rule & Behaviour \\
+\midrule
+Primary cell & \texttt{RM\_WATER\_LOD\_SCALE}=0.25: an 8-px target becomes
+2 px; keeps 8 m river prisms continuous
+(\fpath{RaymarchPrelude.glsl:366-372,1519-1523}) \\
+Primary steps & Full 1024 budget; the displaced-solid 512 cap does not apply
+to water (`:3143-3147`) \\
+Reflection steps & Always 512 to 400 m, ceil-ramp to 256 by 2000 m
+(\fpath{RaymarchShadeBody.glsl:70-118,284-290}) \\
+Ripple detail & Full FBM to 200 m, faded to none by 1000 m;
+Gerstner swell always runs (`:617-629`) \\
+Opt-in caps & \code{VULKAN\_WATER\_DISTANCE\_CAPS}: reflection 900 m, shadow
+fade 1000--1400 m; off by default \\
+Debug & Views 50 (layer/cell), 64 (iterations) and 77 (hit LOD) expose the
+water bands; displacement telemetry is \texttt{!isWater}-gated \\
+\bottomrule
+\end{tabularx}
+\caption{Water LOD rules. The always-on reflection half-budget is the
+quality-preserving alternative to the hard caps: the caps reduce Lisbon shading
+from 123.18 ms toward 3.67 ms but flatten the water
+(\fpath{docs/performance.tex:1442-1484}).}
+\label{tab:waterlod}
+\end{table}
+
+\section{Level of detail}
+\label{sec:lod}
+
+LOD is a \emph{cell-size target}, not a mesh LOD or a ray cone. The world size
+of one pixel at distance $t$ is
+
+\begin{equation}
+  \texttt{pixelWorldSize}(t)=t\cdot\frac{2}
+  {\max(|UBO.viewProjection[1][1]|\cdot\max(\texttt{viewport.y},1),10^{-6})},
+\end{equation}
+
+and the target cell is
+$\texttt{rmLodCellSize}(t)=\max(\texttt{pixelWorldSize}(t)\cdot
+\texttt{raymarchLodPixels},10^{-4})$ with a default of 8 pixels
+(\fpath{RaymarchPrelude.glsl:332-364}; \fpath{vulkan/ubo/UniformObject.hpp:89}).
+Traversal descends only while $\texttt{nodeSize}>\texttt{rmLodCellSize}(t)$;
+below that size the node's trilinear corner field is evaluated directly, so a
+pruned child or a full stack never produces a hole. Water uses
+$\texttt{RM\_WATER\_LOD\_SCALE}=0.25$ (effectively a 2-pixel cell), because
+the 8 m water prisms are thin (`:372`; see \S\ref{sec:water}).
+
+Four other mechanisms interact with that gate:
+
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Step-budget ramp (T1).} The primary budget is full to 300 m,
+  falls to at least 512 steps by 3000 m and interpolates in between; displaced
+  solid roots are capped at 512 (\fpath{...:255-257,2992-3011,3082-3084}).
+\item \textbf{Ring-detail gate (R3).} Surface Nets ring material reconstruction
+  is skipped when the hit cell is smaller than half a LOD cell
+  (\texttt{RM\_RING\_LOD\_FACTOR}=0.5, `:374-384,2019-2026`).
+\item \textbf{Shadow LOD contract.} Shadow rays never reselect LOD: they descend
+  only while $\texttt{nodeSize}>\texttt{inheritedLod}\pm
+  \max(\texttt{lod}\cdot10^{-3},10^{-5})$, giving a provable horizon early-out
+  at the exact inherited level (`:2490-2523,2722-2755`).
+\item \textbf{Weather coupling.} Snow and wind change the field and the
+  acceptance test, not the LOD selection: the snow shell is excluded from
+  shadow fields to avoid coarse-LOD self-shadowing
+  (`:184-189,606-610`; \fpath{docs/weather.md:114-147}).
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+Debug mode & What the raymarch path shows \\
+\midrule
+64 & Primary-march iteration heat: blue $\to$ green $\to$ red over $iter/1024$
+(\fpath{OctreeRaymarchShade.frag:62-76}) \\
+65--69 & Dominant Material Group / mixer mask / variation (hue palettes) \\
+70--75 & Vegetation density layers and vegetation type \\
+76 & Forest coverage: green for hits in the Forest Floor group painted by the
+OSM woodland brushes (\fpath{SolidSurface.glsl:526-620}) \\
+77 & Hit LOD: hue for $\log_2(\texttt{rootSize}/\texttt{hitSize})$ clamped to
+0--24, darkened with depth, hatched for non-leaf hits
+(\fpath{RaymarchShadeBody.glsl:579-603}) \\
+\bottomrule
+\end{tabularx}
+\caption{Debug views 64--77. IDs are mirrored in
+\fpath{shaders/includes/DebugModes.glsl:69-96},
+\fpath{vulkan/includes/debug/DebugMode.hpp:96-123} and
+\fpath{docs/material_mixing.md:425-444}.}
+\label{tab:debug}
+\end{table}
+
+\section{Other important algorithms}
+\label{sec:other}
+
+\textbf{Culling and early-outs.} A miss is a \code{discard}; there is no depth
+prepass, and early-Z is disabled because the trace shader writes
+\code{gl\_FragDepth} (\fpath{docs/performance.tex:897-901}). The marcher skips
+rays escaping upward, roots whose surface AABB misses, empty roots, and
+Empty/Solid children whose traversal can be proved unnecessary
+(\fpath{RaymarchPrelude.glsl:1605-1638,3030-3114}); the shadow pass has its own
+horizon proof. Culling is separately computed on the GPU outside the march;
+sparse binding is detected but not used for these buffers.
+
+\textbf{No hardware ray queries, no cone tracing.} The bindings declare
+\code{ssrColorTex}/\code{ssrDepthTex} but the octree shaders do not sample them,
+and no \code{rayQueryEXT} remains in the shipped path. `Cone' exists only as an
+SDF primitive.
+
+\textbf{Instrumentation.} The counter hook \code{rmCount(idx)} is an empty
+macro: the atomic profiler was removed with the profile shader variants
+(\fpath{RaymarchPrelude.glsl:138-140}) while call sites remain. Only
+\code{rmDebugIterations}, step, residual, displacement, refine and shadow-step
+values are carried; in split mode only iterations cross into the hit record
+(\fpath{OctreeRaymarchTrace.frag:17-23,73-81}). Telemetry modes force the
+single-pass shader.
+
+\textbf{Shader variants and knobs.} Five SPIR-V modules are fingerprinted and
+cached (fullscreen vertex, three raymarch fragments, one derive compute);
+\code{VULKAN\_PRIMARY\_STEPS} ($\in[64,1024]$), \code{VULKAN\_SHADOW\_STEPS},
+\code{VULKAN\_OCTREE\_SINGLE\_PASS}, \code{VULKAN\_WATER\_DISTANCE\_CAPS},
+\code{VULKAN\_OCTREE\_SCREEN\_EPS}, \code{VULKAN\_RAYMARCH\_VERIFY} and
+\code{VULKAN\_OCTREE\_PARTIAL\_UPLOAD} control the path at startup
+(\fpath{OctreeRaymarchRenderer.cpp:296-331}; \fpath{MyApp.hpp:1758-1766}).
+Budget lines are logged once per revision, with a warning at $\ge80\%$
+(\fpath{...cpp:794-816}): for example Madeira's terrain+water table reached
+\code{roots=11/32 nodes=5358295/7340032 (73.0\%)} before the forest attached.
+
+\textbf{Measured sensitivity.} Removing reflections saved 56.46 ms of the
+123.18 ms Lisbon solid pass and 51.51 ms on Madeira; removing shadows saved
+38.58 ms on Lisbon (\fpath{docs/performance.tex:941-951,1457-1464}).
+Secondary lobes, not the node count, dominate the trace/shade time of complex
+scenes.
+
+\section{Related documents and reproduction}
+
+\begin{itemize}[leftmargin=1.4em]
+  \item \fpath{docs/raymarch-octree.tex}: QEF/traversal-cache investigation;
+        some numbers predate the 7.34M cap and the 24-entry stack.
+  \item \fpath{docs/performance.tex}: per-scene trace/shade timings, lobe
+        A/Bs and the hit-record traffic analysis.
+  \item \fpath{docs/material_mixing.md}: Material Groups, mixers, debug views
+        65--77 and the Forest Floor group used by view 76.
+  \item \fpath{docs/weather.md}, \fpath{docs/foliage.md},
+        \fpath{docs/forest_density_limits.tex}: weather field offsets, card
+        hand-off and the cost of stamping forest SDF into this table.
+  \item Reproduction: run \code{make run-debug} (logs in \fpath{logs/run.log}),
+        use \code{debug.set 64}, \code{debug.set 77} and the agent API's
+        \code{debug.list}/\code{debug.set} to switch views, and read the
+        \code{budget revision=} line after a scene load.
+\end{itemize}
+
+\end{document}
