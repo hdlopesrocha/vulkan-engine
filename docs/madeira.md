@@ -117,30 +117,28 @@ That mask is handed to `sceneforest::build` as `BuildSettings::forestMask`, so
 - only coarse cells and final trunks inside mapped woodland are accepted,
 - the grass-material gate is replaced by a land/slope gate, because the
   laurisilva sits on steep slopes the material gate classifies as rock,
-- the local woodland density (a summed-area query over a 600 m window) adds
-  +0.8/-0.8 to the grove potential, so solid cover passes and thin strips do not,
-- each grove is anchored on the densest cell of its OSM component (a component
-  can span kilometres), keeps its trees in a 220 m core and picks them with a
-  density tournament, so dense forest stays dense instead of smearing over
-  clearings and rims,
-- the tree budget is distributed by grove weight (component size x potential x
-  cover) instead of an equal quota: the top laurisilva groves receive 45-48
-  trees while thin strips keep 1-7, and
-- the mapped woodland is scattered one tree per 64 m cell (jittered, hash-split across the three families) instead of clustered into groves, and the total budget rises to 2400 trees per family (up to 7,200 instances, logged as
+- the mapped woodland is covered by a **full-density scatter**: every eligible
+  64 m cell produces one jittered candidate, the three family passes split the
+  cells with a deterministic hash so together they cover each cell exactly once,
+  and candidates are visited in hash order so a capped budget spreads over the
+  whole region instead of filling the grid row by row, and
+- the total budget is 2400 trees per family (up to 7,200 instances, logged as
   `[MadeiraForest] <n> instances across 3 families x 3 generations`; the mapped
-  cover and grove capacity decide the exact count) unless
-  `VULKAN_TREES_PER_FAMILY` overrides it.
+  cover decides the exact count) unless `VULKAN_TREES_PER_FAMILY` overrides it.
 
-The groves therefore follow the real north-slope laurisilva and the island's
+The scatter therefore follows the real north-slope laurisilva and the island's
 plantations rather than a noise field, while the DEM supplies the terrain and
 the billboards/cards follow the same near/far hand-off as the other scenes. The
 thirty-six-per-family default (108 instances) remains the shared default used by
 Main. `VULKAN_NO_TREES=1` skips the forest entirely.
 
 The nine forest roots are the trailing raymarch roots, so the per-frame
-visibility pass trims the shader root count at the default camera. The scene
-publishes 11 roots / 3.26M nodes with no pruning; the forest alone places and
-stamps in ~60 s with a warm `BiomeTreeCache`.
+visibility pass trims the shader root count at the default camera. At 7,200
+instances the scene's terrain + water table is 5.36M nodes / 73 % of the 7.34M
+cap before the forest SDF attaches, and the forest stamp is the dominant build
+item (>11 minutes, still running when the run was stopped). See
+[`forest_density_limits.tex`](forest_density_limits.tex) for the measured scaling,
+the node/memory/card walls and the options to raise the ceiling.
 
 ## Camera
 

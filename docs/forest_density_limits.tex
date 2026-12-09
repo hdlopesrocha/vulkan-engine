@@ -1,0 +1,491 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+% Evidence labels shared with the other reports:
+%   [M] measured engine timestamp / phase timer
+%   [S] static source / Git observation
+%   [E] estimate with arithmetic shown
+\definecolor{evM}{RGB}{0,110,180}
+\definecolor{evS}{RGB}{70,130,70}
+\definecolor{evE}{RGB}{150,80,60}
+\newcommand{\evM}{\textcolor{evM}{[M]}}
+\newcommand{\evS}{\textcolor{evS}{[S]}}
+\newcommand{\evE}{\textcolor{evE}{[E]}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\fpath}[1]{\path{#1}}
+\newcommand{\s}{\,s}
+\newcommand{\ms}{\,ms}
+
+\title{\textbf{Forest Density Limits}\\[2mm]
+\large Why the OSM woodland stops at $\sim$7{,}200 tree instances,\\
+and what would raise the ceiling}
+\author{OpenCode engine analysis}
+\date{9 December 2026}
+
+\begin{document}
+\sloppy
+\setlength{\emergencystretch}{2em}
+\maketitle
+
+\begin{abstract}
+The Madeira and Lisbon loaders place a scene-local biome forest inside the OSM
+woodland mask. Placement is already a full-density scatter: one candidate per
+eligible 64\,m woodland cell, hash-split across the three families. On Madeira's
+161\,km$^2$ of mapped woodland that is $\sim$39{,}300 candidates, yet the
+default stops at 2{,}400 trees per family (7{,}200 instances). This report
+shows that the limit is not the placement algorithm but the per-instance SDF
+stamp, the 7.34M-node raymarch table, and the leaf-card memory/vertex budget.
+A stamped tree costs $\sim$200 independent \code{Octree::apply} calls at a 6\,m
+leaf and adds roughly 1{,}150 octree nodes. At 1{,}080 trees the forest already
+adds 1.24M nodes and pushes Madeira's table to 96\,\% of the then-current cap;
+at 7{,}200 the stamp runs for more than 11 minutes and the linear node cost is
+8.3M, so the table must prune. Full leaf cards would be $\sim$9.95M instances
+(796\,MB per side, $\sim$40M vertices per frame, up to 10.8M / 861\,MB if every
+model keeps all 16 ranks). Five repairs are evaluated:
+a 10--12\,m forest leaf (largest cheap win), distance-tiered card LOD, batched
+applies, spatially split stamp units, and instanced canonical tree SDFs, with a
+streamed near ring as the long-term design. The recommended ladder reaches
+$\sim$12--15k trees with the first two, 20--25k with batching, and the full
+39.3k only after canonical tree instancing or streaming.
+\end{abstract}
+
+\section{Scope and method}
+
+The subject is the scene-local biome forest used by Madeira and Lisbon:
+\code{sceneforest::build} in \fpath{scenes/BiomeForestBuilder.cpp}, placement in
+\fpath{utils/TreeImpostor.cpp}, and the nine tree layers owned by the scene.
+The app-global Main/Open~World forest uses the same builder but a smaller
+budget; the conclusions about per-tree SDF cost and node budget apply to both.
+
+All measurements are from the Renoir test host (integrated GPU, 9.6\,GB
+device-local memory) on 9 December 2026, engine at commit \code{70a0ef29} plus
+the 64\,m scatter. Runs used \code{bin/app --serve --headless --local} and the
+agent API; log lines are quoted verbatim. Labels follow the other reports:
+\evM{} measured by an engine timer or log counter, \evS{} static source
+observation, \evE{} arithmetic estimate from measured values.
+
+\section{What one tree costs}
+\label{sec:cost}
+
+A tree is three assets in one (Table~\ref{tab:assets}). Only the first scales
+badly with the number of placements.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}p{2.4cm} p{4.2cm} X@{}}
+\toprule
+Representation & Scope & Per-instance cost today \\
+\midrule
+Branch SDF & One world-space octree per family $\times$ generation
+(9 layers), capsules stamped at a 6\,m leaf &
+$\sim$200 \code{Octree::apply} calls, $\sim$1{,}150 added table nodes; the
+apply takes the layer write lock \\
+Impostor billboard & One 12$\times$4 atlas per family $\times$ generation,
+shared by every scene & 48\,B instance, no per-tree bake; 171\,MiB of atlases
+for all nine models \\
+Leaf cards & One flat instance vector per layer &
+1{,}056--1{,}760 cards per tree, 80\,B each (84--141\,kB); 4 vertices per card,
+one instanced draw \\
+\bottomrule
+\end{tabularx}
+\caption{The three per-tree representations. The impostor is effectively free;
+the SDF and the cards are the walls.}
+\label{tab:assets}
+\end{table}
+
+\subsection{Branch SDF: one octree apply per segment}
+
+\code{TreeHandler::applyToOctree} stamps \textbf{every branch segment as its own
+tapered capsule} (\fpath{models/tree/TreeHandler.hpp:67}), and
+\code{Octree::apply} takes the layer's write lock
+(\fpath{space/Octree.cpp:353}). A 126--220 segment tree therefore performs
+126--220 independent traversals of a world-scale octree. Each apply
+\evS:
+
+\begin{enumerate}[leftmargin=1.4em]
+  \item takes \code{treeMutex} exclusively,
+  \item configures the per-apply shape cache,
+  \item descends from the 262\,km forest-layer root to the capsule,
+  \item refines the capsule volume down to \code{meshMinSize}, and
+  \item rewrites/re-simplifies any leaf cells shared with a previous tree.
+\end{enumerate}
+
+\code{meshMinSize} for the forest is set by \code{treebiome::parameters}
+(\fpath{utils/TreeBiomeCatalog.hpp:223}) to \textbf{6\,m}, already a
+deliberately coarse forest LOD. Branch radii are floored at
+\code{minSize * 0.5 / scale} (\fpath{models/tree/TreeHandler.hpp:73}), so every
+twig becomes a $\sim$3\,m-radius capsule. At 6\,m leaves a tree fills a few
+thousand candidate cells, and overlapping neighbours rewrite the same cells
+again.
+
+One \code{node-stamp} in the log is \textbf{one apply}, not one written node:
+\code{nodeStamps = instances $\times$ branch segments}
+(\fpath{scenes/BiomeForestBuilder.cpp:388}). The measured cost is
+\textbf{2.1--3.0\ms{} per node-stamp}, i.e.\ 328--473 node-stamps/s per worker
+and 0.27--0.67\s{} per tree. \evM{} The allocator is the hidden cost: every
+materialized node takes the allocator's unique lock and \code{setChildren}
+resolves eight child indices with an $O(\#\text{blocks})$ scan
+(\fpath{space/Allocator.tpp:33-35,75-87}), so an apply that touches only a
+handful of 6\,m cells still pays the lock and the scan. A single octree edit
+stream also cannot parallelize internally: each \code{Octree} owns a
+\code{ThreadPool} sized to \code{hardware\_concurrency}, and an 11-root scene
+has 11--12 pools (about 290 threads on Madeira), so extra stamp workers only
+oversubscribe. \evS
+
+Only nine units run in parallel, because a unit is family $\times$ generation
+(\fpath{scenes/BiomeForestBuilder.cpp:250}). Inside a unit the 800 trees at the
+current default are stamped \textbf{serially}, since every apply needs the same
+write lock. The observed effective concurrency at 1{,}080 trees was 6.19 of 9
+workers (\code{[load] Madeira forest stamp ... effective concurrency 6.19338 of
+9}), so the slowest unit gates the wall time. \evM
+
+\subsection{Impostor: paid once per model}
+
+\code{LayerImpostor} stores a 12$\times$4 view atlas per family $\times$
+generation (\fpath{utils/LayerImpostor.hpp:62}): 16\,MiB colour with mips plus
+3\,MiB shading per model, 171\,MiB for the nine models on the CPU and again on
+the GPU. The atlas is baked once by \code{BiomeTreeCache} and shared by every
+scene; one more placed tree adds only a 48\,B \code{LayerImpostorInstance}
+(\fpath{utils/LayerImpostorInstance.hpp:13}). \evS
+
+\subsection{Leaf cards: 80 bytes each, one instanced draw}
+
+Every tree appends \code{clusters $\times$ cardsPerCluster $\times$ density}
+cards (\fpath{scenes/BiomeForestBuilder.cpp:378}). Measured cards per tree range
+from 1{,}056 (Pine -- Young: 66 clusters $\times$ 16) to 1{,}760 (Pine -- Old:
+110 $\times$ 16). A \code{FoliageInstance} is exactly 80\,B
+(\fpath{models/tree/foliage/FoliageInstance.hpp:23}) and renders as a 4-vertex,
+6-index quad through a single instanced draw
+(\fpath{vulkan/renderer/foliage/FoliageRenderer.cpp:449,675}). \evS
+
+Card build cost is small: 1.6M cards build in $\sim$80\ms{} and upload in
+$\sim$150\ms. \evM{} The measured mean over a 2{,}196-tree stamped run is
+\textbf{1{,}382 cards per tree}, so 9{,}950{,}000 cards at 7{,}200 trees
+($\sim$796\,MB CPU $+$ 796\,MB GPU); a full-rank set of the nine models gives
+up to 1{,}495 per tree, or 10.8M (861\,MB per side). The cost is
+\emph{memory and vertex throughput}, not CPU generation. Peak memory is higher
+still: \code{MyApp} concatenates the nine layer vectors into one instance
+vector and \code{FoliageRenderer::setInstances} converts it to an 80\,B
+\code{GpuInstance} vector of the same size, so a refresh can hold roughly
+$3\times$ the resident card bytes on the CPU before the old GPU buffer is
+retired (\fpath{MyApp.cpp:769-846},
+\fpath{vulkan/renderer/foliage/FoliageRenderer.cpp:533-575}). \evS
+
+\code{VULKAN\_FOLIAGE\_CARD\_LOD} and \code{VULKAN\_FOLIAGE\_CARD\_RANKS}
+already cut the rank set per tree (\fpath{scenes/BiomeForestBuilder.cpp:74}),
+but the default keeps all 16 ranks.
+
+\section{Measured scaling}
+\label{sec:measured}
+
+\subsection{1{,}080 trees (120/family), sparse cover}
+
+The full build completed in 100\s{} wall time. Table~\ref{tab:1080} lists the
+per-family-generation stamp measurements. \evM
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Layer & Segments & Node-stamps & Stamp & inst/s & node-stamps/s & Cards \\
+\midrule
+Cork Oak -- Young       & 180 & 21{,}600 & 44.8\s & 2.68 & 483 & 155{,}520 \\
+Cork Oak -- Middle      & 205 & 24{,}600 & 58.1\s & 2.06 & 423 & 211{,}200 \\
+Cork Oak -- Old         & 202 & 24{,}240 & 77.5\s & 1.55 & 313 & 172{,}800 \\
+Eucalyptus -- Young     & 210 & 24{,}990 & 49.7\s & 2.39 & 503 & 159{,}936 \\
+Eucalyptus -- Mature    & 220 & 26{,}400 & 63.9\s & 1.88 & 413 & 176{,}640 \\
+Eucalyptus -- Old       & 212 & 25{,}652 & 71.7\s & 1.69 & 358 & 193{,}600 \\
+Pine -- Young           & 126 & 15{,}120 & 30.6\s & 3.93 & 495 & 126{,}720 \\
+Pine -- Mature          & 210 & 24{,}990 & 52.7\s & 2.26 & 474 & 207{,}536 \\
+Pine -- Old             & 219 & 26{,}280 & 86.4\s & 1.39 & 304 & 211{,}200 \\
+\midrule
+Total                   &     & 213{,}872 & 100\s (wall) & & & 1{,}615{,}152 \\
+\bottomrule
+\end{tabular}
+\caption{Madeira at 1{,}080 trees: per-unit stamp cost and the card set the
+nine layers build.}
+\label{tab:1080}
+\end{table}
+
+Attaching the stamped forest raised the raymarch table from
+\textbf{4{,}816{,}994} to \textbf{6{,}061{,}887} nodes (11 roots), i.e.\ the
+forest at 1{,}080 trees adds \textbf{1{,}244{,}893 nodes}, about 1{,}150 nodes
+and 110\,kB of node buffer per tree per frame slot. \evM{} The old 6.29M cap
+was at 96\,\%, so the table rebuilt with the equal per-layer budget and
+\textbf{pruned 1{,}380{,}520 nodes}. Even at one tree per $\sim$150\,m of
+woodland, the SDF is already a major budget item.
+
+A second run corroborates the wall at a larger count: 2{,}196 trees stamped
+across five units produced 3{,}034{,}576 cards and took 296\s{} of stamping at
+3.56/9 effective concurrency before it was cancelled; the per-tree rate was
+0.27--0.67\s{} and 328--473 node-stamps/s. \evM
+
+\subsection{7{,}200 trees (2{,}400/family), 64\,m scatter}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+Metric & Value \\
+\midrule
+Placement (\code{findBiomeForests}) & $\sim$1.7\s{} (hash sort + height samples) \\
+Leaf-card assets for all 9 layers & 63.7\ms{} build, 131.9\ms{} upload \\
+First unit completed & 337\s{} (Pine -- Young, 800 trees) \\
+Second/third units completed & 626\s{} / 652\s{} (Cork/Eucalyptus -- Young) \\
+Remaining units & still stamping when the measurement run ended \\
+Node-stamp throughput & 230--300 node-stamps/s (vs 300--500 at 1{,}080) \\
+Table before forest attach & 5{,}358{,}295 nodes / 73\,\% of 7.34M \\
+Cards at full build & $\sim$9.95M (796\,MB CPU $+$ 796\,MB GPU; 10.8M / 861\,MB
+at the full 16 ranks) \\
+\bottomrule
+\end{tabularx}
+\caption{Madeira at the current default, measured from the 7{,}200-tree run.}
+\label{tab:7200}
+\end{table}
+
+Per-tree stamping time grows with density, not just count. Cork Oak -- Young
+went from 44.8\s{} per 120 trees to 626\s{} per 800 trees: 14$\times$ wall time
+for 6.7$\times$ trees, i.e.\ \textbf{$\sim$2.1$\times$ slower per tree}. \evM{}
+Neighbouring trees at 64\,m spacing keep rewriting the same 6\,m leaf cells, so
+the same octree volume is paid for again and again. Raising
+\code{treesPerFamily} alone therefore scales worse than linearly.
+
+Extrapolating the measured 230--300 node-stamps/s to a full 39{,}300-tree cover
+(about 8M node-stamps) gives \textbf{7--10 hours of stamping} on the current
+nine-unit layout, before any table pressure is considered. \evE
+
+\section{The four walls}
+\label{sec:walls}
+
+\subsection{Build time: per-segment applies, serialized per unit}
+
+Cost per tree is \code{segments $\times$ apply cost}, with apply cost rising as
+neighbours overlap. At 7{,}200 trees the default build is over 11 minutes; at
+39{,}300 it is hours. The nine-way family $\times$ generation split also leaves
+cores idle whenever one model is heavier (Pine -- Old is 1.39\,inst/s versus
+Pine -- Young at 3.93). \evM
+
+\subsection{Raymarch node budget: 7.34M nodes, 96\,B each, three slots}
+
+\code{NODE\_CAP = 7'340'032}
+(\fpath{vulkan/renderer/octree/OctreeRaymarchRenderer.hpp:91}) is a memory cap,
+not a shader limit: 96\,B/node across three in-flight slots is roughly 2\,GiB
+of node buffers. When the uniform build exceeds it, \code{LocalScene} rebuilds
+with \code{maxNodes / layers} per layer and prunes the deepest nodes
+(\fpath{scenes/LocalScene.cpp:970}). That fallback prunes terrain and trees
+together (the 1{,}080-tree run dropped 1.38M nodes), so crossing the cap
+\textbf{thins the forest exactly where it is densest}. At 1{,}080 trees the
+forest already added 1.24M nodes; at 7{,}200 even a 4$\times$ density-sharing
+discount puts it at $\sim$2M new nodes on top of Madeira's 5.36M terrain and
+water table, over the cap. The per-layer budget (667k for 11 layers) is below
+what a dense tree layer needs. \evM/\evE
+
+\subsection{Memory: cards, not impostors}
+
+At 7{,}200 trees the card set is $\sim$9.95M $\times$ 80\,B =
+\textbf{796\,MB CPU $+$ 796\,MB GPU} at the measured 1{,}382 cards/tree
+(861\,MB per side at the full 1{,}495), plus a $\sim$40M-vertex-per-frame draw.
+At 39{,}300 it is $\sim$4.3--4.7\,GB per side and $\sim$217--235M vertices per
+frame. \evE{} A refresh can transiently hold another two copies on the CPU
+(concatenation plus the \code{GpuInstance} conversion), so the peak is the
+real budget. The 171\,MiB of impostor atlases is negligible next to that. The
+measured Madeira run used \textbf{6{,}455 / 9{,}596\,MB} device-local memory with
+only the first forest unit attached, and 3{,}040\,MB of that is the static
+material texture array set. \evM
+
+\subsection{Load-time policy: one deferred revision, no tree SDF until the end}
+
+A forest unit can only attach after its whole layer is stamped. The near-first
+unit publishes its cards and impostors immediately, but the SDF table revision
+is deliberately deferred until all nine units finish (\code{drainSceneForest},
+\fpath{scenes/LocalScene.cpp:1628-1670}), so the whole forest SDF appears in
+one revision. Until then the scene draws billboards and cards but no tree SDF.
+The table build at 11 layers measured 1.9--10\s{} and the upload 0.5--1.5\s.
+\evM{} The near-first order therefore improves what the user sees early, but it
+does not make the build cheaper and it does not shorten the time to a complete
+forest.
+
+\section{What would actually raise the limit}
+\label{sec:options}
+
+Table~\ref{tab:options} orders the options by payoff per unit of risk. Gains
+are \evE{} unless marked measured; each is testable with the environment
+variables in \S\ref{sec:reproduce}.
+
+\begin{longtable}{@{}p{0.5cm}p{3.4cm}p{6.2cm}p{3.4cm}@{}}
+\toprule
+\# & Change & Effect & Expected \\
+\midrule
+\endhead
+A & Coarser forest SDF leaf, 6\,m $\rightarrow$ 10--12\,m &
+Octree surface nodes and apply cells scale roughly with surface area; branches
+are floored at half a leaf, so only the trunk and main limbs stay in the SDF &
+\textbf{2--4$\times$ fewer nodes and faster stamping}; 7{,}200 $\rightarrow$
+12--15k within the cap \\
+B & Distance-tiered leaf cards as the default &
+\code{VULKAN\_FOLIAGE\_CARD\_LOD} already keeps a rank subset beyond a
+distance; 4 of 16 ranks is a 4$\times$ cut in cards and vertices &
+$\sim$10M $\rightarrow$ 2.5M cards, $\sim$200\,MB per side \\
+C & One apply per tree (or per main branch) instead of per segment &
+Share one write lock, shape cache and root descent across a batch; the
+composite brush can flatten a composition &
+\textbf{1.5--3$\times$} stamp speed, node count unchanged \\
+D & Split stamp units spatially &
+The nine family $\times$ generation units leave $\sim$2.8 cores idle and the
+heaviest model gates the wall; needs per-slice layers or intra-octree
+parallelism &
+\textbf{1.3--2$\times$} wall time; no node/memory gain \\
+E & Instance one canonical tree SDF per family $\times$ generation &
+Keep nine small octrees and give the raymarcher per-instance transforms;
+removes per-instance apply time and per-instance SDF nodes &
+Full 39.3k for the SDF memory of nine trees; build becomes placement + cards \\
+F & Stamp only a near ring (streaming) &
+The SDF only matters inside the 512\,m impostor distance; stamp/upload trees
+as the camera approaches and retire them behind it &
+Decouples build time and SDF memory from total tree count; largest design
+change \\
+G & Raise \code{NODE\_CAP} &
+7.34M $\rightarrow$ 12M costs $\sim$1.5\,GB across three slots and buys
+$\sim$2--4k more SDF trees at the current leaf size &
+Last resort; does not touch build time or cards \\
+H & Reduce skeleton detail &
+\code{VULKAN\_TREE\_NODES} / \code{VULKAN\_TREE\_CLUSTERS} lower
+\code{maxNodes} and the cluster count &
+Stopgap at a visible silhouette cost \\
+\bottomrule
+\caption{Options to raise the forest ceiling. A and B are configuration-level;
+C--F are code changes in increasing order of architectural reach.}
+\label{tab:options}
+\end{longtable}
+
+\subsection*{Why A is the first move}
+
+At a 6\,m leaf the branch SDF stores a surface that is almost entirely
+sub-leaf detail: every twig is widened to a 3\,m radius, then sampled on a 6\,m
+grid. At 10--12\,m the same silhouette is carried by the trunk and main limbs,
+which is what a viewer sees before the billboard takes over at 512\,m. The node
+count and stamp time fall by roughly the surface-area ratio, and the
+\code{VULKAN\_TREE\_MIN\_SIZE=10} experiment needs no rebuild of the scene
+description. If the A/B holds visually, 10\,m should become the scene-forest
+default; the editor keeps the 2\,m preset.
+
+\subsection*{Why E is the real fix}
+
+The forest always uses nine tree models. Stamping every placement into a
+world-space octree stores the same nine shapes tens of thousands of times.
+Keeping one canonical octree per model and instancing it -- the way the
+billboard already instances its atlas -- makes SDF memory and stamp time
+independent of tree count. The engine already evaluates transformed capsules
+(\code{TaperedCapsuleDistanceFunction} takes a model transform) and has
+GPU-only secondary SDF primitives, so the missing piece is an instanced root
+record and the matching ray/march-space transform in the raymarcher. Until
+that lands, A--C are the practical path.
+
+\section{Recommended ladder}
+\label{sec:ladder}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}l X r r r r@{}}
+\toprule
+Stage & Changes & Capacity & Build & SDF nodes & Cards \\
+\midrule
+Today & 6\,m leaf, all cards, per-segment apply & 7{,}200 & $>$11\,min &
+$\sim$2--8M (over cap) & $\sim$10M \\
+1 & A $+$ B & $\sim$12--15k & 4--5\,min & $\sim$2M (fits) & $\sim$2.7M \\
+2 & $+$ C $+$ D & $\sim$20--25k & 6--8\,min & $\sim$3--4M & $\sim$3M \\
+3 & $+$ E & full 39.3k & 1--2\,min & $\sim$flat & distance-tiered \\
+4 & $+$ F & unbounded & near ring only & near ring only & distance-tiered \\
+\bottomrule
+\end{tabularx}
+\caption{Capacity ladder. Build and node columns are estimates until each stage
+is measured with the same log lines.}
+\label{tab:ladder}
+\end{table}
+
+Acceptance for each stage: \code{make -j8 debug} clean, no validation errors,
+\code{debug.set 77} shows terrain and water in their expected LOD bands, the
+forest mask still matches the OSM polygons (\code{debug.set 76}), and the full
+Madeira run logs no \code{budget} pruning beyond the intended per-layer budget.
+
+\section{If all you want is more trees today}
+\label{sec:reproduce}
+
+These knobs exist now and need no code change:
+
+\begin{lstlisting}[basicstyle=\ttfamily\small,frame=single]
+# fewer, coarser SDF branches (largest immediate win)
+VULKAN_TREE_MIN_SIZE=10
+
+# cut far cards to 4 of 16 ranks beyond 400 m
+VULKAN_FOLIAGE_CARD_LOD=400:4
+
+# more placements; watch the stamp time and the table percentage
+VULKAN_TREES_PER_FAMILY=3000
+
+# quick diagnostics while tuning
+VULKAN_TREE_STAMP_UNITS=9
+\end{lstlisting}
+
+Watch \code{[MadeiraForest] <n> instances}, the per-unit
+\code{stamped in ... s} lines, \code{[LocalScene] SDF raymarch table: <n>
+nodes}, and the \code{budget revision=} line ($\ge$80\,\% means the fallback is
+close). \code{debug.set 76} shows whether the increased density still follows
+the OSM woodland; \code{debug.set 77} shows whether the extra SDF content is
+being pruned into coarse LOD bands.
+
+The numbers in this report come from:
+
+\begin{itemize}[leftmargin=1.4em]
+  \item \fpath{/tmp/opencode/water/forest1.log} and \code{forest2.log}:
+        120/family Madeira runs with all nine unit timings, the 1.24M-node
+        forest attach, the cap fallback and its 1.38M pruned nodes.
+  \item \fpath{/tmp/opencode/water/scatter.log}: the 2{,}400/family
+        (7{,}200-tree) run with unit completion times, the first unit's
+        844{,}800 cards, and the 5.36M-node table before forest attach.
+  \item \fpath{/tmp/opencode/water/limit.log}: the 7{,}200-tree
+        forest-attachment experiment (table node delta and pruning result).
+  \item \fpath{docs/renderdoc/scene_forest_performance.tex}: earlier
+        720-tree measurements, the shared-atlas cache and the per-frame forest
+        cost (+5.3\,\% Main, +19.6\,\% Lisbon, +22.2\,\% Madeira at
+        1280$\times$720).
+\end{itemize}
+
+\section{Related documents}
+
+\begin{itemize}[leftmargin=1.4em]
+  \item \fpath{docs/madeira.md}, \fpath{docs/lisbon.md}: scene woodland setup
+        and current placement numbers.
+  \item \fpath{docs/foliage.md}: card atlas, wind and \code{FoliageRenderer}
+        instancing.
+  \item \fpath{docs/renderdoc/scene_forest_performance.tex}: frame cost and
+        tree-model cache.
+  \item \fpath{docs/material_mixing.md}: the Forest Floor Material Group the
+        woodland brushes paint and debug views 65--77.
+  \item \fpath{space/}, \fpath{models/tree/}: octree apply and tree skeleton
+        implementation.
+\end{itemize}
+
+\end{document}

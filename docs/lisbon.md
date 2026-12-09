@@ -168,19 +168,24 @@ then calls `sceneforest::build` with the same `SatelliteDistance` that stamped
 the terrain, and with `BuildSettings::forestMask` pointing at the 100 m
 `ForestMask` built from `assets/osm/forest/lisbon_forest.geojson` (4,023 mapped
 `landuse=forest` / `natural=wood` areas, ~252 km²). Placement is restricted to
-mapped woodland, the grass-material gate becomes a land/slope gate, and the
-local cover weights both the grove selection and its tree quota, so the dense
-plantations and oak woods grow dense groves while thin strips stay sparse. The nine tree models and impostor atlases come from the
-app-owned `BiomeTreeCache`: the first forest (Main, Lisbon or Madeira) builds
-them once, and later scenes only create instance lists and stamp the SDF. On
-the measured Renoir host Lisbon's forest drops from 25.4 s (full bake) to
-16.2 s when the cache is warm. Each layer keeps its own `LayerImpostor`
-instances and `LayerFoliage` cards over the shared atlas; the near SDF stays
-resident and the billboard takes over at `Settings::impostorDistance`. The
-mapped woodland is scattered one tree per 64 m cell (jittered, hash-split across the families) and the default budget is 1600 trees per family (4,800 total), quota-weighted by the local
-cover; `VULKAN_TREES_PER_FAMILY` changes it and `VULKAN_NO_TREES=1` skips the
-forest entirely. The cache build and stamp phase use the bounded
-`VULKAN_TREE_BAKE_UNITS` / `VULKAN_TREE_STAMP_UNITS` slots.
+mapped woodland and the grass-material gate becomes a land/slope gate. The
+mapped woodland is covered by a **full-density scatter**: every eligible 64 m
+cell produces one jittered candidate, the three family passes split the cells
+with a deterministic hash so together they cover each cell exactly once, and a
+capped budget is spread over the whole region by visiting the cells in hash
+order. The nine tree models and impostor atlases come from the app-owned
+`BiomeTreeCache`: the first forest (Main, Lisbon or Madeira) builds them once,
+and later scenes only create instance lists and stamp the SDF. On the measured
+Renoir host Lisbon's forest drops from 25.4 s (full bake) to 16.2 s when the
+cache is warm. Each layer keeps its own `LayerImpostor` instances and
+`LayerFoliage` cards over the shared atlas; the near SDF stays resident and the
+billboard takes over at `Settings::impostorDistance`. The default budget is
+1600 trees per family (4,800 total); `VULKAN_TREES_PER_FAMILY` changes it and
+`VULKAN_NO_TREES=1` skips the forest entirely. The cache build and stamp phase
+use the bounded `VULKAN_TREE_BAKE_UNITS` / `VULKAN_TREE_STAMP_UNITS` slots.
+[`forest_density_limits.tex`](forest_density_limits.tex) covers why the stamp,
+the raymarch node cap and the leaf-card set -- not the placement -- decide how
+far this budget can go.
 
 The nine forest layers are appended after the five landmarks (ids stay 3..11),
 so their roots form a contiguous tail. At the default camera the per-frame

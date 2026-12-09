@@ -17,7 +17,8 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `procedural_tree.md` | Space-colonization tree archetypes stamped into the scene octree as SDF geometry. |
 | `foliage_variations.md` | Foliage parameters, presets and distance functions layered on the procedural trees. |
 | `foliage.md` | Instanced leaf-card foliage: the CC0 spray atlas, deterministic cluster scatter, `FoliageRenderer`, wind, layer attachment and editor. |
-| `material_mixing.md` | Hierarchical material mixing (Material Groups, Terrain Group Mixers, mix references, precomputed noise) and its vegetation coupling: data model, octree impact, shader flow, debug views 65–75, measured A/B, extension guide and known limits. |
+| `material_mixing.md` | Hierarchical material mixing (Material Groups, Terrain Group Mixers, mix references, precomputed noise) and its vegetation coupling: data model, octree impact, shader flow, debug views 65–77, measured A/B, extension guide and known limits. |
+| `forest_density_limits.tex` | Why the OSM woodland forest stops at ~7,200 instances: per-tree SDF stamping, raymarch node cap, leaf-card memory/vertex throughput, measured scaling, and the options (coarser tree leaf, card LOD, apply batching, instanced canonical trees, streamed near ring) that raise the ceiling. |
 | `raymarch-displacement.md` | True raymarched displacement mapping folded into the octree SDF. |
 | `scene-windows.md` | Tiled multi-scene workspace and the scene tab bar controls. |
 | `secondary_sdf_primitives.md`, `secondary_sdf_blending.md` | GPU-only secondary SDF relief primitives and smooth source-to-target blending. |
@@ -32,7 +33,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `dead_code_01.tex`, `dead_code_02.tex` | Linker-level dead-code audits at two commits. |
 | `performance.tex` | Consolidated CPU/GPU performance audit: the eight-case steady matrix, load and first-interactive budgets, callgrind/RenderDoc evidence, T1–T13 repair prompts with expected gains and the final classification. |
 | `performance.md` | Iteration-3 audit archive, reusable report template and evidence rules; the current consolidated report is `performance.tex`. |
-| `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `performance`, `hydraulic-erosion`, `renderdoc/scene_forest_performance`, `renderdoc/performance_iteration4`); ignored build artifacts. |
+| `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `performance`, `hydraulic-erosion`, `forest_density_limits`, `renderdoc/scene_forest_performance`, `renderdoc/performance_iteration4`); ignored build artifacts. |
 | `*.aux`, `*.log`, `*.out`, `*.toc` | LaTeX intermediates from local report builds; ignored. |
 | `pass_dependency_chart.svg` | Chart of per-frame render pass parallelism and dependencies. |
 | `folder_dependency_graph.svg` | Directed graph of dependencies between source folders and their subfolders, derived from resolved `#include` paths across the codebase; arrow weights are include counts. |
