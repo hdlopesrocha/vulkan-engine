@@ -196,7 +196,7 @@ Terrain, water, the five landmark layers and the nine forest layers are
 sixteen raymarch roots; the shader's `RM_MAX_ROOTS` is now 32 (T7), so the
 scene sits at 50% root headroom. A
 scene-forest Lisbon build publishes about 2.1M nodes, well below the current
-`OctreeRaymarchRenderer::NODE_CAP = 6,291,456`.
+`OctreeRaymarchRenderer::NODE_CAP = 7,340,032`.
 
 ## Camera
 

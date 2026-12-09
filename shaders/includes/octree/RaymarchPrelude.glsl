@@ -363,6 +363,14 @@ float rmLodCellSize(float t) {
     return max(rmPixelWorldSize(t) * pixels, 1.0e-4);
 }
 
+// Water layers hold thin prisms (one 8 m stamp tile tall for rivers), and a
+// coarse LOD cell samples straight over them: with the solid target a river
+// breaks into a chain of dots a couple of kilometres out. Water roots keep a
+// finer screen-space target so the slab is still crossed; their trees are
+// shallow (the ocean leaf is 2 km) and cover little screen area, so the extra
+// node visits are cheap.
+const float RM_WATER_LOD_SCALE = 0.25;
+
 // Hit-time ring gate (R3). The march stops descending at the first cell no
 // larger than rmLodCellSize(t), i.e. a cell covering at most the 8-pixel
 // screen-space target, and that coarsened cell is the one that shades the hit.
@@ -1490,7 +1498,11 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
         // the stored children. The children remain available to the hit-time
         // ring reconstruction; only the march itself is coarsened. At close
         // range the target is below the leaf size, so lod 0 is still reached.
-        bool descend = !rmNodeIsLeaf(node) && nodeSize > rmLodCellSize(t);
+        // Water roots use a finer target (RM_WATER_LOD_SCALE): their prisms are
+        // only a few metres thick and a solid-rate cell samples over them.
+        const float lodCell =
+            rmLodCellSize(t) * (waterRoot ? RM_WATER_LOD_SCALE : 1.0);
+        bool descend = !rmNodeIsLeaf(node) && nodeSize > lodCell;
 
         // Descend into the child cell containing p. Select the cell at a small
         // forward nudge: after a cell skip/exit t lands exactly on a shared

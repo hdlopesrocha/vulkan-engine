@@ -66,7 +66,7 @@ public:
     static constexpr uint32_t HIT_RECORD_ATTACHMENTS = 3;
     static constexpr VkFormat HIT_RECORD_FORMAT = VK_FORMAT_R32G32B32A32_SFLOAT;
 
-    // Hard CPU-side cap: NODE_CAP nodes * 96 B ≈ 576 MiB per frame slot, plus
+    // Hard CPU-side cap: NODE_CAP nodes * 96 B ≈ 672 MiB per frame slot, plus
     // derived QEF payload. The wide Lisbon map (40 x 50 km at 125 m), its water
     // slab and the five landmark layers need ~1.9M nodes; the nine tree layers
     // add ~220k (about 2.1M total). The breadth-first walk stores the shallow
@@ -83,9 +83,12 @@ public:
     // groves. The OSM inland-water extract (58 lakes + 1024 rivers stamped on
     // 8 m tiles) then added ~1.9M water nodes on its own: with the forest that
     // is ~4.9M, so 4.19M was no longer enough and the table would have been
-    // refused outright. 6.29M keeps the full scene at ~77% while Lisbon stays
-    // at ~2.1M (and 3 x 576 MiB of node buffers still fits the target GPUs).
-    static constexpr size_t NODE_CAP = 6'291'456;
+    // refused outright. The 48 m wide, 16 m deep river prisms that keep the
+    // ribbons continuous through the distance LOD add another ~0.6M, so the
+    // full Madeira extract now stores ~5.4M nodes. 7.34M keeps it at ~73%
+    // while Lisbon stays at ~2.1M (and 3 x 672 MiB of node buffers still fits
+    // the target GPUs).
+    static constexpr size_t NODE_CAP = 7'340'032;
     // Hard shader root limit: mirrors RM_MAX_ROOTS in
     // shaders/includes/octree/RaymarchPrelude.glsl, whose root-interval arrays
     // are sized RM_MAX_ROOTS at compile time. The two constants must match:

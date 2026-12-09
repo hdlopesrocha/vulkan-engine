@@ -121,21 +121,46 @@ size_t stampInlandWater(const OsmWaterAreas& water,
             length += glm::length(points[i] - points[i - 1]);
         if (length < kMinStampedRiverLength) return;
         std::vector<RoadSpline::ControlPoint> controls;
-        controls.reserve(points.size());
         // Every river is at least kRiverWaterWidth wide (48 m = six 8 m stamp
         // tiles), so it reads as a river from the air instead of a hairline;
         // a wider OSM `width` tag still wins.
         const float waterWidth = std::max(width, kRiverWaterWidth);
         const float halfWidth = waterWidth * 0.5f;
+        // Rivers are long and thin, so the march's distance LOD samples over
+        // them much sooner than over a lake. A deeper prism (top still at the
+        // water level) keeps the ribbon continuous further out without
+        // changing the visible surface.
+        const float riverThickness = std::max(waterThickness, 16.0f);
+        // Densify the OSM polyline before the level pass. OSM ways carry
+        // vertices every 10-100 m, and a Catmull-Rom through such sparse
+        // heights dips below the fused terrain between them, which is what
+        // broke a river into separate dots of water. Resampling at
+        // kRiverSampleSpacing lets the ribbon follow the ground closely enough
+        // that the level envelope stays above it for the whole run.
+        constexpr float kRiverSampleSpacing = 10.0f;
+        std::vector<glm::vec2> path;
+        path.reserve(points.size() * 4);
+        path.push_back(points.front());
+        for (size_t i = 1; i < points.size(); ++i) {
+            const glm::vec2 a = points[i - 1];
+            const glm::vec2 b = points[i];
+            const float segment = glm::length(b - a);
+            const int steps = std::max(
+                1, static_cast<int>(std::ceil(segment / kRiverSampleSpacing)));
+            for (int step = 1; step <= steps; ++step) {
+                path.push_back(glm::mix(a, b, static_cast<float>(step) /
+                                                 static_cast<float>(steps)));
+            }
+        }
         // Water level of every cross-section: the DEM the terrain was stamped
         // from is coarser (125/200 m) than the OSM centreline, so a terrain
         // cell can rise several metres above the interpolated centre height.
         // Filling to the highest terrain across the ribbon (centre height plus
         // slope times half width) keeps the ribbon visible instead of letting
         // the fused terrain cells poke through it.
-        std::vector<float> tops(points.size(), 0.0f);
-        for (size_t i = 0; i < points.size(); ++i) {
-            const glm::vec2& p = points[i];
+        std::vector<float> tops(path.size(), 0.0f);
+        for (size_t i = 0; i < path.size(); ++i) {
+            const glm::vec2& p = path[i];
             const HeightFieldColumn column = height.sampleColumn(p.x, p.y);
             // Clamp to 45 degrees: a near-vertical cliff sample would
             // otherwise lift the ribbon by hundreds of metres into a floating
@@ -146,21 +171,25 @@ size_t stampInlandWater(const OsmWaterAreas& water,
                 1.0f);
             tops[i] = column.height + halfWidth * slope + kSurfaceLift;
         }
-        // A spline dips between control points; filling to the highest of the
-        // three surrounding sections keeps the surface above the terrain along
-        // the whole span, not only at the sampled points.
+        // A spline still dips between control points, and the trilinear terrain
+        // cell the water is stamped over is not exactly the sampled DEM. Fill
+        // to the highest section within a short longitudinal window so the
+        // surface bridges those dips instead of vanishing for a few metres and
+        // reappearing further down the valley.
+        constexpr size_t kLevelWindow = 3;  // samples each side (10 m each)
         std::vector<float> levels(tops.size(), 0.0f);
         for (size_t i = 0; i < tops.size(); ++i) {
-            const float prev = tops[i > 0 ? i - 1 : i];
-            const float next = tops[i + 1 < tops.size() ? i + 1 : i];
-            levels[i] = std::max(tops[i], std::max(prev, next));
+            float level = tops[i];
+            const size_t last = std::min(tops.size() - 1, i + kLevelWindow);
+            const size_t first = i > kLevelWindow ? i - kLevelWindow : 0;
+            for (size_t j = first; j <= last; ++j) level = std::max(level, tops[j]);
+            levels[i] = level;
         }
         const glm::vec3 up(0.0f, 1.0f, 0.0f);
-        for (size_t i = 0; i < points.size(); ++i) {
+        for (size_t i = 0; i < path.size(); ++i) {
             controls.emplace_back(
-                glm::vec3(points[i].x,
-                          levels[i] - waterThickness * 0.5f,
-                          points[i].y),
+                glm::vec3(path[i].x, levels[i] - riverThickness * 0.5f,
+                          path[i].y),
                 up);
         }
         if (controls.size() < 2) return;
@@ -173,7 +202,7 @@ size_t stampInlandWater(const OsmWaterAreas& water,
         // spline clamps to tMin/tMax, so the ribbon already ends on a flat
         // perpendicular cross-section.
         RoadDistanceFunction river(
-            &spline, waterWidth, waterThickness,
+            &spline, waterWidth, riverThickness,
             0.0f, 1.0f, false, false, bound.center, bound.radius,
             Transformation(), bias);
         transparentLayer.apply(add, river, waterBrush, painter, tileSize,

@@ -11,9 +11,11 @@
 //
 // Lakes become thin polygon prisms filled to the highest DEM shore in their
 // ring (a single centre sample buries sloping Madeira reservoirs); rivers
-// become RoadDistanceFunction ribbons whose surface follows the highest
-// terrain sample across their own width, so the coarse terrain leaves can
-// never poke through them. Every feature uses SimpleBrush(1), so the water is
+// become RoadDistanceFunction (road SDF) ribbons. The OSM centreline is first
+// resampled every 10 m and each section is filled to the highest terrain
+// across the ribbon (45-degree-clamped slope times half width) plus a
+// longitudinal max window, so the surface bridges the terrain cells between
+// samples instead of breaking into dots. Every feature uses SimpleBrush(1), so the water is
 // rendered by the water pass just like the sea slab, and every feature is
 // stamped on 8 m tiles (or the terrain tile when that is finer) instead of the
 // coarse terrain leaves Lisbon (125 m) and Madeira (200 m) use.

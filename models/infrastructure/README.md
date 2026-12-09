@@ -49,9 +49,9 @@ polygon/ribbon SDFs stamped into the scene's transparent layer with
 terrain sample across their width, so the coarse terrain leaves cannot bury
 them). The opaque terrain is left alone: subtracting the footprint makes the
 octree SDF raymarch drop the refined region. River widths use
-typical OSM channel sizes (6–16 m, `width` tags win, clamped to 1–120 m);
-`InlandWaterStamp` adds up to 4 m of bank on each side at stamp time, while
-lakes get the full 28 m visibility radius.
+typical OSM channel sizes (6–16 m, `width` tags win, clamped to 1–120 m) for the
+water mask; `InlandWaterStamp` stamps the ribbon at a fixed 48 m width (a wider
+tag wins), while lakes get the full 28 m visibility radius.
 
 See [assets/osm/forest/README.md](../../assets/osm/forest/README.md) and
 [assets/osm/water/README.md](../../assets/osm/water/README.md) for extract provenance, counts
