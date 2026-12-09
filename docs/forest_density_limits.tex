@@ -56,8 +56,9 @@ stamp, the 7.34M-node raymarch table, and the leaf-card memory/vertex budget.
 A stamped tree costs $\sim$200 independent \code{Octree::apply} calls at a 6\,m
 leaf and adds roughly 1{,}150 octree nodes. At 1{,}080 trees the forest already
 adds 1.24M nodes and pushes Madeira's table to 96\,\% of the then-current cap;
-at 7{,}200 the stamp runs for more than 11 minutes and the linear node cost is
-8.3M, so the table must prune. Full leaf cards would be $\sim$9.95M instances
+at 7{,}200 the stamp runs for 37.7 minutes and the table reaches
+\textbf{100\,\% of the 7.34M cap}, pruning 9.02M nodes; the linear node cost is
+8.3M. Full leaf cards would be $\sim$9.95M instances
 (796\,MB per side, $\sim$40M vertices per frame, up to 10.8M / 861\,MB if every
 model keeps all 16 ranks). Five repairs are evaluated:
 a 10--12\,m forest leaf (largest cheap win), distance-tiered card LOD, batched
@@ -253,9 +254,12 @@ Placement (\code{findBiomeForests}) & $\sim$1.7\s{} (hash sort + height samples)
 Leaf-card assets for all 9 layers & 63.7\ms{} build, 131.9\ms{} upload \\
 First unit completed & 337\s{} (Pine -- Young, 800 trees) \\
 Second/third units completed & 626\s{} / 652\s{} (Cork/Eucalyptus -- Young) \\
-Remaining units & still stamping when the measurement run ended \\
+All units completed & 9/9 at 2{,}264{,}060\s{} (37.7\,min); late binding
+complete \\
 Node-stamp throughput & 230--300 node-stamps/s (vs 300--500 at 1{,}080) \\
 Table before forest attach & 5{,}358{,}295 nodes / 73\,\% of 7.34M \\
+Table after forest attach & \textbf{7{,}340{,}025 / 7{,}340{,}032 nodes
+(100.0\,\%); 9{,}023{,}432 pruned} \\
 Cards at full build & $\sim$9.95M (796\,MB CPU $+$ 796\,MB GPU; 10.8M / 861\,MB
 at the full 16 ranks) \\
 \bottomrule
@@ -281,8 +285,8 @@ nine-unit layout, before any table pressure is considered. \evE
 \subsection{Build time: per-segment applies, serialized per unit}
 
 Cost per tree is \code{segments $\times$ apply cost}, with apply cost rising as
-neighbours overlap. At 7{,}200 trees the default build is over 11 minutes; at
-39{,}300 it is hours. The nine-way family $\times$ generation split also leaves
+neighbours overlap. At 7{,}200 trees the full nine-unit build takes
+\textbf{37.7 minutes} before late binding completes; at 39{,}300 it is hours. The nine-way family $\times$ generation split also leaves
 cores idle whenever one model is heavier (Pine -- Old is 1.39\,inst/s versus
 Pine -- Young at 3.93). \evM
 
@@ -296,10 +300,11 @@ with \code{maxNodes / layers} per layer and prunes the deepest nodes
 (\fpath{scenes/LocalScene.cpp:970}). That fallback prunes terrain and trees
 together (the 1{,}080-tree run dropped 1.38M nodes), so crossing the cap
 \textbf{thins the forest exactly where it is densest}. At 1{,}080 trees the
-forest already added 1.24M nodes; at 7{,}200 even a 4$\times$ density-sharing
-discount puts it at $\sim$2M new nodes on top of Madeira's 5.36M terrain and
-water table, over the cap. The per-layer budget (667k for 11 layers) is below
-what a dense tree layer needs. \evM/\evE
+forest already added 1.24M nodes. At 7{,}200 the full attach measured
+\textbf{7{,}340{,}025 / 7{,}340{,}032 nodes (100.0\,\%)} with
+\textbf{9{,}023{,}432 nodes pruned}: the forest saturates the cap and the
+per-layer budget (667k for 11 layers) is below what a dense tree layer needs.
+\evM/\evE
 
 \subsection{Memory: cards, not impostors}
 
@@ -412,8 +417,8 @@ that lands, A--C are the practical path.
 \toprule
 Stage & Changes & Capacity & Build & SDF nodes & Cards \\
 \midrule
-Today & 6\,m leaf, all cards, per-segment apply & 7{,}200 & $>$11\,min &
-$\sim$2--8M (over cap) & $\sim$10M \\
+Today & 6\,m leaf, all cards, per-segment apply & 7{,}200 & 37.7\,min &
+7.34M cap, 9.0M pruned & $\sim$10M \\
 1 & A $+$ B & $\sim$12--15k & 4--5\,min & $\sim$2M (fits) & $\sim$2.7M \\
 2 & $+$ C $+$ D & $\sim$20--25k & 6--8\,min & $\sim$3--4M & $\sim$3M \\
 3 & $+$ E & full 39.3k & 1--2\,min & $\sim$flat & distance-tiered \\
@@ -465,8 +470,9 @@ The numbers in this report come from:
   \item \fpath{/tmp/opencode/water/scatter.log}: the 2{,}400/family
         (7{,}200-tree) run with unit completion times, the first unit's
         844{,}800 cards, and the 5.36M-node table before forest attach.
-  \item \fpath{/tmp/opencode/water/limit.log}: the 7{,}200-tree
-        forest-attachment experiment (table node delta and pruning result).
+  \item \fpath{/tmp/opencode/water/limit.log}: the completed 7{,}200-tree run:
+        9/9 units at 2{,}264{,}060\s{}, the 100.0\,\% table and the
+        9{,}023{,}432 pruned nodes.
   \item \fpath{docs/renderdoc/scene_forest_performance.tex}: earlier
         720-tree measurements, the shared-atlas cache and the per-frame forest
         cost (+5.3\,\% Main, +19.6\,\% Lisbon, +22.2\,\% Madeira at
