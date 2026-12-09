@@ -862,17 +862,20 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
     constexpr float kMargin = 384.0f;
     constexpr float kCellSize = 64.0f;
     constexpr float kPatchThreshold = 0.10f;
-    constexpr float kForestCoreRadius = 220.0f;
-    constexpr size_t kMaxPatches = 10;
-    constexpr size_t kMinPatchCells = 3;
+    // Groves may span more of their OSM block and hold more trees: the mapped
+    // laurisilva/plantation cover is the placement source, so a solid block
+    // should read as a closed stand rather than a few isolated clumps.
+    constexpr float kForestCoreRadius = 300.0f;
+    constexpr size_t kMaxPatches = 14;
+    constexpr size_t kMinPatchCells = 2;
     // Dense mapped groves may grow past the biome default: the OSM cover
     // decides where the forest is thick, so a large laurisilva block gets the
-    // 48-tree quota instead of the flat 24 every grove used to share.
-    constexpr size_t kMaxTreesPerPatch = 48;
-    constexpr float kMinTreeSpacing = 26.0f;
+    // 96-tree quota instead of the flat 24 every grove used to share.
+    constexpr size_t kMaxTreesPerPatch = 96;
+    constexpr float kMinTreeSpacing = 18.0f;
     // Leaf-litter groves use a tighter spacing, so the dense biome reads as a
     // closed stand instead of the same count with wider gaps.
-    constexpr float kDenseTreeSpacing = 16.0f;
+    constexpr float kDenseTreeSpacing = 10.0f;
     constexpr float kFamilySeparation = 460.0f;
     // Woodland-density kernel: coverage is the fraction of mask cells inside a
     // +/- `kDensityRadius` square, so a 600 m window separates a solid forest

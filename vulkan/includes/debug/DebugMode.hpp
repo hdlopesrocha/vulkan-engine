@@ -117,6 +117,9 @@ enum class DebugMode : int {
     VegetationTreeDensity,   // tree density
     VegetationCanopy,        // canopy coverage (understory attenuation)
     VegetationType,          // dominant vegetation kind (grass/bush/ground/tree)
+    // ── Forest / LOD inspection ────────────────────────────────────────
+    ForestCoverage,  // green = hit material is the Forest Floor group (OSM woodland)
+    HitLod,          // accepted raymarch hit cell level, one hue per level
     Count
 };
 
@@ -197,6 +200,8 @@ inline constexpr const char* kDebugModeNames[] = {
     "Vegetation Tree Density",
     "Vegetation Canopy Coverage",
     "Vegetation Type",
+    "Forest Coverage (green = Forest Floor group)",
+    "Raymarch Hit LOD (hue per cell level)",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])

@@ -1269,6 +1269,24 @@ vec3 rmLodHeat(float t) {
     return mix(heat, vec3(1.0, 0.15, 0.0), clamp(t * 2.0 - 1.0, 0.0, 1.0));
 }
 
+// One hue per stored-cell level, cycling every eight levels. Used by the
+// "Raymarch Hit LOD" view: adjacent levels are unmistakable (a continuous
+// ramp hides them), so the distance LOD gate and RM_WATER_LOD_SCALE show up
+// as flat colour bands across the terrain and water.
+vec3 rmLevelColor(float level) {
+    const vec3 bands[8] = vec3[](
+        vec3(0.10, 0.25, 0.95),  // +0 root level: blue
+        vec3(0.10, 0.75, 0.95),  // +1 cyan
+        vec3(0.10, 0.90, 0.45),  // +2 green
+        vec3(0.65, 0.95, 0.10),  // +3 lime
+        vec3(1.00, 0.90, 0.10),  // +4 yellow
+        vec3(1.00, 0.45, 0.10),  // +5 orange
+        vec3(0.95, 0.10, 0.10),  // +6 red
+        vec3(0.85, 0.15, 0.85)); // +7 magenta
+    const int band = int(mod(level + 0.5, 8.0));
+    return bands[clamp(band, 0, 7)];
+}
+
 // Cheap integer hash in [0,1) so adjacent leaf cells get different tints.
 float rmHash01(uint x) {
     x ^= x >> 16;

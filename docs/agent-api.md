@@ -173,6 +173,19 @@ The server toggle and port belong to the running process (not to the scene
 document), so a loaded file can never move the agent API off the port it was
 started on; an explicit `--serve=PORT` / `VULKAN_SERVE_PORT` always wins.
 
+### Debug views
+
+| Command | Fields |
+|---------|--------|
+| `debug.list` | — (returns `index` + `name` for every `DebugMode`) |
+| `debug.set` | `mode` (index into `DebugMode`/`kDebugModeNames`) |
+
+`debug.set` writes `Settings::debugMode`, i.e. the same selection the Settings
+widget exposes; the next `/render` shows that view. Useful headless modes:
+`50` per-layer octree SDF, `59` primary-ray effective LOD, `76` forest
+coverage (green = Forest Floor group / OSM woodland), `77` raymarch hit LOD
+(one hue per stored-cell level).
+
 ### Layers
 
 | Command | Fields |

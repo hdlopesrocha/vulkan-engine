@@ -19,6 +19,7 @@
 #include "../scenes/SceneTypeRegistry.hpp"
 #include "../types/BrushEntry.hpp"
 #include "../types/Settings.hpp"
+#include "../vulkan/includes/debug/DebugMode.hpp"
 #include "../utils/Layer.hpp"
 #include "../utils/Brush3dManager.hpp"
 #include "../math/Camera.hpp"
@@ -485,6 +486,7 @@ std::string AgentController::execute(const std::string& payload,
             "brush.list", "brush.add", "brush.select", "brush.set", "brush.apply",
             "brush.stroke", "brush.undo", "brush.clearHistory",
             "mixer.set", "mixer.list",
+            "debug.set", "debug.list",
             "render",
         };
         agentjson::Value commands = agentjson::Value::array();
@@ -701,6 +703,26 @@ std::string AgentController::execute(const std::string& payload,
         ctx_.syncLayers();
         out["id"] = agentjson::Value(static_cast<double>(removedId));
         out["removed"] = agentjson::Value(true);
+        return agentjson::dump(out);
+    }
+    if (name == "debug.list") {
+        agentjson::Value modes = agentjson::Value::array();
+        for (int i = 0; i < static_cast<int>(DebugMode::Count); ++i) {
+            agentjson::Value entry = agentjson::Value::object();
+            entry["index"] = agentjson::Value(static_cast<double>(i));
+            entry["name"] = agentjson::Value(kDebugModeNames[i]);
+            modes.push(entry);
+        }
+        out["modes"] = modes;
+        return agentjson::dump(out);
+    }
+    if (name == "debug.set") {
+        const int mode = command.getInt("mode", 0);
+        if (mode < 0 || mode >= static_cast<int>(DebugMode::Count))
+            return error("unknown debug mode index");
+        ctx_.settings.debugMode = mode;
+        out["mode"] = agentjson::Value(static_cast<double>(mode));
+        out["name"] = agentjson::Value(kDebugModeNames[mode]);
         return agentjson::dump(out);
     }
     if (name == "layer.setEnabled") {

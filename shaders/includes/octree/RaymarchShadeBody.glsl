@@ -576,6 +576,32 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
         return;
     }
 
+    // Raymarch hit LOD: one hue per stored-cell level of the accepted hit.
+    // Level 0 is the layer root and each subdivision adds one, so the flat
+    // colour bands show exactly which LOD the distance gate (solid) or
+    // RM_WATER_LOD_SCALE (water) stopped the descent at. Adjacent bands differ
+    // by a factor of two in cell size.
+    if (ubo.debugMode == DEBUG_MODE_HIT_LOD) {
+        const float rootSize =
+            max(rmNodeSize(rmRoots[nearestRoot].node), 1.0e-6);
+        const float hitSize = max(rmNodeSize(nearestNode), 1.0e-6);
+        const float level = clamp(log2(rootSize / hitSize), 0.0, 24.0);
+        // The eight hues repeat every eight levels; darkening with the absolute
+        // level keeps a deep (fine) cell from looking like a shallow one.
+        vec3 levelColor =
+            rmLevelColor(level) * (0.45 + 0.55 * clamp(level / 24.0, 0.0, 1.0));
+        // Non-leaf hits are the pruned/stack-exhausted fallback: hatch them so
+        // a coarsened region cannot be mistaken for a real leaf level.
+        if (!rmNodeIsLeaf(nearestNode)) {
+            const vec3 cell = rmCellLocal(nearestNode, hitPos);
+            const float hatch =
+                step(0.5, fract((cell.x + cell.y + cell.z) * 8.0));
+            levelColor = mix(levelColor, vec3(1.0), 0.35 + 0.35 * hatch);
+        }
+        outColor = vec4(levelColor, 1.0);
+        return;
+    }
+
     // Water layers: the octree stores the water volume, so the marched hit is
     // its top surface. Shade it with the same wind-driven swell + raymarched
     // reflection/refraction response as the raster water surface. The SDF path

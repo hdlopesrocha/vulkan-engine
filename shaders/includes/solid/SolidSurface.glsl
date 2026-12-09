@@ -558,6 +558,30 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         return;
     }
 
+    // ── Forest coverage ──
+    // Green where the shaded material is one of the Forest Floor Material
+    // Group's packs, which is exactly what the OSM woodland brushes paint
+    // (InlandWaterStamp's sibling OsmBrush: Forest_Floor_004, Ground_Forest_002,
+    // Ground_Forest_003). Dark red = not forest, so the mapped woodland
+    // boundary and the painted coverage can be compared with the OSM mask.
+    if (debugMode == DEBUG_MODE_FOREST) {
+        const float weightSum = max(w.x + w.y + w.z, 1.0e-4);
+        float forest = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            const int material = brushLayer(
+                i == 0 ? texIndices.x : (i == 1 ? texIndices.y : texIndices.z));
+            const float weight = i == 0 ? w.x : (i == 1 ? w.y : w.z);
+            const bool isForest = (material == 67 || material == 68 ||
+                                   material == 69);
+            forest += isForest ? weight : 0.0;
+        }
+        forest = clamp(forest / weightSum, 0.0, 1.0);
+        // Green = forest, dark red = outside. The green channel carries the
+        // coverage so a mixed fragment reads as a blend instead of a binary.
+        outColor = vec4(0.35 * (1.0 - forest), 0.15 + 0.85 * forest, 0.10, 1.0);
+        return;
+    }
+
     // ── Material-driven vegetation diagnostics ──
     // The densities are exactly the group-compatibility values the placement
     // pass consumes, so a mismatch between this view and the visible tufts

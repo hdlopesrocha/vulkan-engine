@@ -422,7 +422,7 @@ and because the material records it consumes are already bound.
 
 ## Debug modes
 
-IDs 65–75 are appended after every earlier view so saved mode numbers keep
+IDs 65–77 are appended after every earlier view so saved mode numbers keep
 their meaning. Host-side names live in `vulkan/includes/debug/DebugMode.hpp`;
 the shader constants live in `shaders/includes/DebugModes.glsl`; the solid
 dispatch is in `SolidSurface.glsl`.
@@ -440,6 +440,8 @@ dispatch is in `SolidSurface.glsl`.
 | 73 | `VegetationTreeDensity` | Tree density. |
 | 74 | `VegetationCanopy` | Canopy coverage that attenuates understory growth. |
 | 75 | `VegetationType` | Dominant vegetation kind as a flat colour: grass green, bush dark green, ground-cover yellow-green, tree brown. |
+| 76 | `ForestCoverage` | Green where the shaded material is one of the Forest Floor Material Group packs (67/68/69) that the OSM woodland brushes paint, dark red outside; the green channel carries the blended coverage so a mixed fragment reads as a blend. Works on both the raster and the raymarch solid path. |
+| 77 | `HitLod` | Octree raymarch only: the accepted hit's stored-cell level (`log2(rootSize / hitSize)`) as one hue per level, darkened with depth and hatched for the non-leaf (pruned/stack-exhausted) fallback. Shows the distance LOD gate and `RM_WATER_LOD_SCALE` as flat bands (terrain leaves read as one band, water cells another). |
 
 **Distinguishing mixing bugs from placement bugs.** The density views (70–75)
 show exactly the group-compatibility values the placement path consumes, but

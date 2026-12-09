@@ -88,3 +88,9 @@ const int DEBUG_MODE_VEGETATION_GROUND_DENSITY = 72;
 const int DEBUG_MODE_VEGETATION_TREE_DENSITY = 73;
 const int DEBUG_MODE_VEGETATION_CANOPY = 74;
 const int DEBUG_MODE_VEGETATION_TYPE = 75;
+// Forest / LOD inspection.
+//   FOREST: green = the hit's dominant material is one of the Forest Floor
+//           Material Group packs (67/68/69), i.e. the OSM woodland brush.
+//   HIT_LOD: one hue per stored-cell level of the accepted raymarch hit.
+const int DEBUG_MODE_FOREST = 76;
+const int DEBUG_MODE_HIT_LOD = 77;

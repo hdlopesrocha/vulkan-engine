@@ -358,14 +358,15 @@ private:
             sceneforest::makeBuildSettings(forestFoliage_);
         // The mapped woodland covers the whole island, not a few grass
         // shelves, so the scene forest gets a much denser default budget than
-        // the shared one (720 instead of 240 per family: the OSM woodland now
-        // paints the whole Forest Floor group, so its groves carry more
-        // instances). Placement then weights the budget by the local OSM
+        // the shared one (1440 instead of 240 per family: the OSM woodland
+        // paints the whole Forest Floor group and the grove caps allow closed
+        // stands, so its groves carry many more instances). Placement then
+        // weights the budget by the local OSM
         // cover, so the solid laurisilva blocks are dense while the thin
         // strips stay sparse. The environment still wins.
         if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
             std::getenv("VULKAN_NO_TREES") == nullptr) {
-            settings.treesPerFamily = 720;
+            settings.treesPerFamily = 1440;
         }
 
         // The woodland mask loaded before the terrain stamp: placement is

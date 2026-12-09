@@ -126,7 +126,7 @@ That mask is handed to `sceneforest::build` as `BuildSettings::forestMask`, so
 - the tree budget is distributed by grove weight (component size x potential x
   cover) instead of an equal quota: the top laurisilva groves receive 45-48
   trees while thin strips keep 1-7, and
-- the total budget rises to 720 trees per family (up to 2,160 instances, logged as
+- the total budget rises to 1440 trees per family (up to 4,320 instances, logged as
   `[MadeiraForest] <n> instances across 3 families x 3 generations`; the mapped
   cover and grove capacity decide the exact count) unless
   `VULKAN_TREES_PER_FAMILY` overrides it.
