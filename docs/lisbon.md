@@ -177,7 +177,7 @@ the measured Renoir host Lisbon's forest drops from 25.4 s (full bake) to
 16.2 s when the cache is warm. Each layer keeps its own `LayerImpostor`
 instances and `LayerFoliage` cards over the shared atlas; the near SDF stays
 resident and the billboard takes over at `Settings::impostorDistance`. The
-default budget is 960 trees per family (2,880 total), quota-weighted by the local
+mapped woodland is scattered one tree per 64 m cell (jittered, hash-split across the families) and the default budget is 1600 trees per family (4,800 total), quota-weighted by the local
 cover; `VULKAN_TREES_PER_FAMILY` changes it and `VULKAN_NO_TREES=1` skips the
 forest entirely. The cache build and stamp phase use the bounded
 `VULKAN_TREE_BAKE_UNITS` / `VULKAN_TREE_STAMP_UNITS` slots.

@@ -978,6 +978,80 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
 
     if (cells.empty()) return layout;
 
+    // ── Full-density scatter (mapped woodland) ──────────────────────────
+    // The OSM mask already says exactly where the forest is, so the grove
+    // search is unnecessary there: place one candidate per 64 m woodland cell
+    // instead. The three family passes split the cells with a deterministic
+    // hash, so together they cover every eligible cell exactly once and the
+    // forest reads as a uniform stand instead of a few clumps. The budget
+    // (treesPerFamily) still caps each pass; candidates are visited in hash
+    // order so a capped budget spreads over the whole region rather than
+    // filling the grid row by row.
+    if (mappedForest) {
+        std::vector<size_t> order(cells.size());
+        for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+        const auto cellKey = [&](size_t index) {
+            const ForestCell& cell = cells[index];
+            return hashU32(static_cast<uint32_t>(cell.ix) * 73856093u ^
+                           static_cast<uint32_t>(cell.iz) * 19349663u);
+        };
+        std::stable_sort(order.begin(), order.end(),
+                         [&](size_t a, size_t b) { return cellKey(a) < cellKey(b); });
+
+        const size_t familyCount = static_cast<size_t>(treebiome::kFamilyCount);
+        layout.spots.reserve(maxTrees);
+        for (size_t index : order) {
+            if (layout.spots.size() >= maxTrees) break;
+            const uint32_t key = cellKey(index);
+            // Family slot: each cell belongs to exactly one family pass.
+            if (familyCount > 1 && (key % familyCount) !=
+                    static_cast<uint32_t>(family)) {
+                continue;
+            }
+            const ForestCell& cell = cells[index];
+            uint32_t rng = key | 1u;
+            // Scatter inside the cell: the jitter keeps the 64 m lattice from
+            // reading as a grid while the density stays uniform.
+            const float x = cell.xz.x + (random01(rng) - 0.5f) * kCellSize;
+            const float z = cell.xz.y + (random01(rng) - 0.5f) * kCellSize;
+            if (!forestMask->contains(x, z)) continue;
+            const HeightFieldColumn column = heightMap.sampleColumn(x, z);
+            if (column.normal.y < minNormalY) continue;
+            const glm::vec3 position(x, column.height, z);
+            if (!mapVolume.contains(position)) continue;
+            const int material = landbrush::materialIndex(position, column.normal);
+            if (rejected(x, z, column.height, column.normal, material)) continue;
+
+            Spot spot;
+            spot.position = position;
+            spot.normal = column.normal;
+            spot.material = material;
+            spot.yaw = random01(rng) * kTwoPi;
+            spot.scale = 0.8f + 0.4f * random01(rng);
+            spot.generation = static_cast<int>(
+                (layout.spots.size() + key) % treebiome::kGenerations);
+            layout.spots.push_back(spot);
+        }
+
+        ForestPatch summary;
+        summary.cells = cells.size();
+        summary.trees = layout.spots.size();
+        if (!layout.spots.empty()) {
+            glm::vec2 centroid(0.0f);
+            for (const Spot& spot : layout.spots) centroid += glm::vec2(spot.position.x, spot.position.z);
+            centroid /= static_cast<float>(layout.spots.size());
+            summary.center = centroid;
+            summary.centerHeight = heightMap.sampleColumn(centroid.x, centroid.y).height;
+            float radius = 0.0f;
+            for (const Spot& spot : layout.spots) {
+                radius = std::max(radius, glm::distance(glm::vec2(spot.position.x, spot.position.z), centroid));
+            }
+            summary.radius = radius;
+        }
+        layout.patches.push_back(summary);
+        return layout;
+    }
+
     // Flood-fill the accepted cells into cohesive patches. Eight-neighbour
     // connectivity keeps diagonal grove rims attached instead of splitting a
     // single forest into chessboard fragments.
