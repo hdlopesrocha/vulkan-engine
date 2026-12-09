@@ -40,16 +40,17 @@ Terrain material classifier sentinel; the GPU classifies height, slope and Perli
 Base class for the scene terrain brushes. `Octree::apply` calls the
 position-aware overload with the node cube centre, so the brush can consult a
 georeferenced OSM mask at stamp time.
-- `OsmBrush(const ForestMask& mask, int forestMaterial)` — mask and material painted inside it.
+- `OsmBrush(const ForestMask& mask, int forestMaterial)` — mask and the single material painted inside it.
+- `OsmBrush(const ForestMask& mask, std::span<const int> forestMaterials)` — mask and the Material Group members painted inside it; the pick is an FNV-1a hash of the node centre modulo the list size, so neighbouring cells alternate between the group's packs and the woodland reads as the blended group. Pass a list whose members share one group (mixer, vegetation rules, tree-density band).
 - `int paint(const OctreeNode& o) const override` — returns `LAND_BRUSH_INDEX` (no position, so no mask lookup).
-- `int paint(const OctreeNode& o, const glm::vec3& nodeCenter) const override` — returns `forestMaterial` when the node centre is inside the mask, otherwise `LAND_BRUSH_INDEX`.
+- `int paint(const OctreeNode& o, const glm::vec3& nodeCenter) const override` — returns the painted material (the list's single entry, or the hashed member) when the node centre is inside the mask, otherwise `LAND_BRUSH_INDEX`.
 - `glm::vec3 paintHSV(const OctreeNode& o) const override` — neutral land tint.
 
 ### `MadeiraBrush` (`MadeiraBrush.hpp`)
-- `explicit MadeiraBrush(const ForestMask& mask)` — paints mapped woodland as `kSceneLayerForestFloor004` (`Forest_Floor_004`), falling back to LandBrush elsewhere.
+- `explicit MadeiraBrush(const ForestMask& mask)` — paints mapped woodland with the Forest Floor Material Group (`kSceneLayerForestFloor004`, `kSceneLayerGroundForest002`, `kSceneLayerGroundForest003` picked per node), falling back to LandBrush elsewhere.
 
 ### `LisbonBrush` (`LisbonBrush.hpp`)
-- `explicit LisbonBrush(const ForestMask& mask)` — paints mapped woodland as `kSceneLayerGroundForest003` (`Ground_Forest_003`), falling back to LandBrush elsewhere.
+- `explicit LisbonBrush(const ForestMask& mask)` — paints mapped woodland with the Forest Floor Material Group (`kSceneLayerGroundForest003`, `kSceneLayerGroundForest002`, `kSceneLayerForestFloor004` picked per node), falling back to LandBrush elsewhere.
 
 ### `SvgBrush` (`SvgBrush.hpp`)
 

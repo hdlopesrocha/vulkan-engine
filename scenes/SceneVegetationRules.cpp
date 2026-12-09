@@ -61,22 +61,24 @@ std::vector<MaterialVegetationRules> buildSceneVegetationRules(
     }
 
     // Forest floor: trees plus a shade-tolerant understory. The forest
-    // configuration is the adjustable density/species block.
+    // configuration is the adjustable density/species block; the mapped OSM
+    // woodland is painted with this group, so it is the densest authored
+    // combination (dense archetype, tight spacing, dense fern/ground cover).
     if (MaterialVegetationRules* forest = add("Forest Floor", {
-            rule(VegetationType::Tree, 1.00f, 0.08f, 1.0f,
+            rule(VegetationType::Tree, 1.00f, 0.05f, 1.0f,
                  glm::vec3(0.96f, 1.00f, 0.92f), 0.25f),
-            rule(VegetationType::Bush, 0.65f, 0.08f, 1.1f,
+            rule(VegetationType::Bush, 0.85f, 0.08f, 1.1f,
                  glm::vec3(0.88f, 0.98f, 0.84f), 0.3f),
-            rule(VegetationType::Fern, 0.55f, 0.18f, 1.4f,
+            rule(VegetationType::Fern, 0.80f, 0.15f, 1.3f,
                  glm::vec3(0.86f, 0.96f, 0.82f), 0.3f),
-            rule(VegetationType::GroundPlant, 0.85f, 0.05f, 1.0f,
+            rule(VegetationType::GroundPlant, 1.00f, 0.05f, 1.0f,
                  glm::vec3(0.90f, 0.96f, 0.84f), 0.35f),
-            rule(VegetationType::Moss, 0.35f, 0.20f, 1.5f,
+            rule(VegetationType::Moss, 0.45f, 0.20f, 1.5f,
                  glm::vec3(0.82f, 0.94f, 0.78f), 0.3f),
-            rule(VegetationType::Grass, 0.30f, 0.25f, 1.6f,
+            rule(VegetationType::Grass, 0.25f, 0.25f, 1.6f,
                  glm::vec3(0.92f, 1.00f, 0.86f), 0.4f),
         })) {
-        forest->forest = mediumForestConfiguration();
+        forest->forest = denseForestConfiguration();
         forest->tint = glm::vec3(0.95f, 1.00f, 0.94f);
     }
 

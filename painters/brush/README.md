@@ -16,9 +16,9 @@ brushes (OSM masks).
 | `NormalBrush.hpp` / `.cpp` | Returns `NORMAL_BRUSH_INDEX`; the GPU keeps only nodes whose solved normal faces the painter's +Y and resolves them to the configured material (used for water). |
 | `LandBrush.hpp` / `.cpp` | Default returns `LAND_BRUSH_INDEX`; the GPU classifies terrain material from height, slope and Perlin biome in `shaders/includes/octree/LandBrush.glsl`. With an optional mixer brush index it paints a shared `TextureMaterialMixer` instead. |
 | `TextureMixerBrush.hpp` / `.cpp` | Paints a shared explicit-weight mixer; blends with an existing node mixer for predictable consecutive strokes and deduplicates the combined weights in `MaterialMixLibrary`. |
-| `OsmBrush.hpp` / `.cpp` | Base class for the scene terrain brushes: a node whose cube centre falls inside a scene's OSM woodland mask is painted with the brush's forest material, every other node keeps `LAND_BRUSH_INDEX` so the per-vertex LandBrush classifier paints it. |
-| `MadeiraBrush.hpp` / `.cpp` | Madeira terrain brush: mapped laurisilva/plantation woodland paints `Forest_Floor_004`; everything else falls back to LandBrush. |
-| `LisbonBrush.hpp` / `.cpp` | Lisbon terrain brush: mapped woodland paints `Ground_Forest_003`; everything else falls back to LandBrush. |
+| `OsmBrush.hpp` / `.cpp` | Base class for the scene terrain brushes: a node whose cube centre falls inside a scene's OSM woodland mask is painted with the brush's forest material, every other node keeps `LAND_BRUSH_INDEX` so the per-vertex LandBrush classifier paints it. With a material list it paints the whole Material Group, picking one member per node from a hash of the cube centre. |
+| `MadeiraBrush.hpp` / `.cpp` | Madeira terrain brush: mapped laurisilva/plantation woodland paints the Forest Floor group (`Forest_Floor_004` / `Ground_Forest_002` / `Ground_Forest_003` per node); everything else falls back to LandBrush. |
+| `LisbonBrush.hpp` / `.cpp` | Lisbon terrain brush: mapped woodland paints the Forest Floor group (`Ground_Forest_003` / `Ground_Forest_002` / `Forest_Floor_004` per node); everything else falls back to LandBrush. |
 | `SvgBrush.hpp` / `.cpp` | Returns the brush's material index and a fallback HSV tint for SVG-extruded chunks. |
 
 ## Notes

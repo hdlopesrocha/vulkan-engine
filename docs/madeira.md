@@ -98,11 +98,13 @@ stamping the ribbon on 8 m tiles.
 
 ## Forest
 
-The same mask paints the terrain: `MadeiraBrush` assigns
-`Forest_Floor_004` to every node whose centre falls inside mapped woodland and
-returns the `LAND_BRUSH_INDEX` sentinel everywhere else, so the per-vertex
-LandBrush classifier still paints the island's height/slope biomes outside the
-woods. Without the extract (or with an empty one) the brush paints no override
+The same mask paints the terrain: `MadeiraBrush` paints the **Forest Floor
+Material Group** on every node whose centre falls inside mapped woodland
+(`Forest_Floor_004`, `Ground_Forest_002` and `Ground_Forest_003` picked per node
+from a hash of the cube centre, so the woods show all of the group's variations
+and its group mixer instead of one repeating pack) and returns the
+`LAND_BRUSH_INDEX` sentinel everywhere else, so the per-vertex LandBrush
+classifier still paints the island's height/slope biomes outside the woods. Without the extract (or with an empty one) the brush paints no override
 and the scene renders exactly as with LandBrush.
 
 `MyApp` creates the nine scene-local biome layers (ids 3..11) before the
@@ -124,8 +126,9 @@ That mask is handed to `sceneforest::build` as `BuildSettings::forestMask`, so
 - the tree budget is distributed by grove weight (component size x potential x
   cover) instead of an equal quota: the top laurisilva groves receive 45-48
   trees while thin strips keep 1-7, and
-- the total budget rises to 240 trees per family (720 instances, logged as
-  `[MadeiraForest] 720 instances across 3 families x 3 generations`) unless
+- the total budget rises to 720 trees per family (up to 2,160 instances, logged as
+  `[MadeiraForest] <n> instances across 3 families x 3 generations`; the mapped
+  cover and grove capacity decide the exact count) unless
   `VULKAN_TREES_PER_FAMILY` overrides it.
 
 The groves therefore follow the real north-slope laurisilva and the island's

@@ -122,7 +122,10 @@ MaterialMixLibrary buildSceneMaterialMixLibrary(uint32_t materialCount,
                               var(kGroundForest002), var(kDeadLeaves)};
     forestFloor.mixer = mixer(5u, 0.012f, 1.05f, 0.65f, 3u);
     forestFloor.variationInfluence = 0.65f;
-    forestFloor.vegetationDensity = glm::vec4(0.35f, 0.70f, 0.90f, 1.00f);
+    // The OSM woodland brushes paint this whole group, so it also carries the
+    // densest understory: leaf litter, ferns and ground plants (the tree band
+    // is already 1.0).
+    forestFloor.vegetationDensity = glm::vec4(0.35f, 0.85f, 1.00f, 1.00f);
     forestFloor.vegetationTint = glm::vec4(0.92f, 1.00f, 0.86f, 0.80f);
     const uint32_t forestId = lib.addGroup(forestFloor);
 

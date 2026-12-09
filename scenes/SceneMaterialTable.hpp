@@ -43,8 +43,12 @@ inline constexpr int kSceneLayerBark006Grey = 30;  // assets/textures/Bark_006_G
 inline constexpr int kSceneLayerBarkPine003 = 31;  // assets/textures/Bark_Pine_003
 
 // Ground-cover packs painted by the OSM terrain brushes (stable because new
-// packs append).
+// packs append). They are the members of the Forest Floor Material Group
+// (scenes/SceneMaterialGroups), so painting the trio paints that whole group:
+// every pack resolves to the same group mixer, and the mapped woodland shows
+// all of its variations instead of one tiled pack.
 inline constexpr int kSceneLayerForestFloor004 = 67;    // assets/textures/Forest_Floor_004
+inline constexpr int kSceneLayerGroundForest002 = 68;   // assets/textures/Ground_Forest_002
 inline constexpr int kSceneLayerGroundForest003 = 69;   // assets/textures/Ground_Forest_003
 
 // Source packs used by the Lisbon landmarks (stable because new packs append).

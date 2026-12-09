@@ -152,10 +152,13 @@ height (OSM/PT infobox) rather than the 1960 sheet's 56 m, which includes the
 
 ## Forest
 
-The same 100 m mask paints the terrain: `LisbonBrush` assigns
-`Ground_Forest_003` to every node whose centre falls inside mapped woodland and
-returns the `LAND_BRUSH_INDEX` sentinel everywhere else, so the per-vertex
-LandBrush classifier still paints height, slope and biome outside the woods. A
+The same 100 m mask paints the terrain: `LisbonBrush` paints the **Forest
+Floor Material Group** on every node whose centre falls inside mapped woodland
+(`Ground_Forest_003`, `Ground_Forest_002` and `Forest_Floor_004` picked per node
+from a hash of the cube centre, so the woods show all of the group's variations
+and its group mixer instead of one repeating pack) and returns the
+`LAND_BRUSH_INDEX` sentinel everywhere else, so the per-vertex LandBrush
+classifier still paints height, slope and biome outside the woods. A
 missing or empty extract simply means "no OSM override" — the whole scene then
 renders exactly as with LandBrush.
 
@@ -174,10 +177,9 @@ the measured Renoir host Lisbon's forest drops from 25.4 s (full bake) to
 16.2 s when the cache is warm. Each layer keeps its own `LayerImpostor`
 instances and `LayerFoliage` cards over the shared atlas; the near SDF stays
 resident and the billboard takes over at `Settings::impostorDistance`. The
-default budget is 192 trees per family (576 total), quota-weighted by the local
+default budget is 480 trees per family (1,440 total), quota-weighted by the local
 cover; `VULKAN_TREES_PER_FAMILY` changes it and `VULKAN_NO_TREES=1` skips the
-forest entirely. A synchronous scene-forest build publishes 2.86M nodes across
-the 16 roots (68.2% of the 4.19M cap), no pruning. The cache build and stamp phase use the bounded
+forest entirely. The cache build and stamp phase use the bounded
 `VULKAN_TREE_BAKE_UNITS` / `VULKAN_TREE_STAMP_UNITS` slots.
 
 The nine forest layers are appended after the five landmarks (ids stay 3..11),

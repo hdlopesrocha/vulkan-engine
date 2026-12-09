@@ -27,6 +27,10 @@ constexpr float kStampTileSize = 8.0f;
 // 4 m base + 24 m extra so small OSM features still cover a whole stamp tile
 // and stay readable at terrain scale.
 constexpr float kDefaultRadiusBoost = 28.0f;
+// Rivers are stamped at a fixed visible width instead of their OSM channel
+// width (6-16 m), which is below one 8 m stamp tile across most of the
+// extract and reads as a hairline from the air. A wider tag still wins.
+constexpr float kRiverWaterWidth = 48.0f;
 
 }  // namespace
 
@@ -118,14 +122,10 @@ size_t stampInlandWater(const OsmWaterAreas& water,
         if (length < kMinStampedRiverLength) return;
         std::vector<RoadSpline::ControlPoint> controls;
         controls.reserve(points.size());
-        // Rivers are kilometres long, so the lake boost would turn a 6 m stream
-        // into a 62 m slab: on the Madeira extract that is 1027 km of 62 m
-        // ribbon, ~4x the octree node budget for this layer and minutes of
-        // stamping. A bank of a few metres is enough to cover one 8 m tile and
-        // keep the ribbon visible, so the boost is clamped separately.
-        const float riverBoost = std::min(radiusBoost, 4.0f);
-        const float waterWidth =
-            std::max(width + 2.0f * riverBoost, tileSize);
+        // Every river is at least kRiverWaterWidth wide (48 m = six 8 m stamp
+        // tiles), so it reads as a river from the air instead of a hairline;
+        // a wider OSM `width` tag still wins.
+        const float waterWidth = std::max(width, kRiverWaterWidth);
         const float halfWidth = waterWidth * 0.5f;
         // Water level of every cross-section: the DEM the terrain was stamped
         // from is coarser (125/200 m) than the OSM centreline, so a terrain
