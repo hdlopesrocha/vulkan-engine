@@ -30,7 +30,7 @@ service pointers where noted).
 | `ImpostorWidget.hpp/.cpp` | `ImpostorService` capture/inspection of Fibonacci-sphere grass billboard views, plus a read-only tree-impostor atlas browser (layer combo, view grid, zoom preview, wind controls) attached through `setTreeImpostorRenderer()`. |
 | `GrassWidget.hpp/.cpp` | `VegetationRenderer` grass tufts (scale, colour, impostor hand-off). |
 | `FoliageWidget.hpp/.cpp` | Tree leaf-card controls (density, card size, atlas leaf pair, wind/flutter/branch sway, cull distance, tint) plus a CPU atlas preview; mirrors edits into `FoliageRenderer` and can request a rebuild. |
-| `RaymarchWidget.hpp/.cpp` | SDF effect controls (surface/volume/emissive/transparent, fire and smoke) bound directly to `SdfEffectConfig`. |
+| `RaymarchWidget.hpp/.cpp` | SDF effect controls (surface/volume/emissive/transparent, fire and smoke) bound directly to `SdfEffectConfig`, plus the terrain-octree section: screen-space hit epsilon and the distance-adaptive raymarch LOD (cell target in pixels, near/far step-budget ramp). |
 | `TreeWidget.hpp/.cpp`, `TestSceneWidget.hpp/.cpp` | Generated-tree parameters with a local skeleton preview and deferred rebuild; Test tab shape dropdown. |
 | `MusicWidget.hpp/.cpp` | Music loading/decoding, transport, FFT/waveform display and compact audio features for music-reactive water. |
 | `OctreeExplorerWidget.hpp/.cpp` | Recursive octree/layer browser with node flags and optional debug-cube output. |

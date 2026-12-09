@@ -37,7 +37,7 @@ Block overview:
 | Tessellation | `float tessNearDist` @200; `float tessFarDist` @204; `float tessellationFactor` @208; `uint32_t tessellationEnabled` @212 |
 | Clipping | `float nearPlane` @216; `float farPlane` @220 |
 | Brush | `uint32_t brushTextureIndex` @224; `uint32_t brushMode` @228 (0 overlay, 1 remove, 2 PAINT); `float brushPhase` @232; `glm::vec3 brushHsv` @240 |
-| Raymarch / displacement | `float raymarchScreenEps` @252; `uint32_t displacementEnabled` @256; `uint32_t displacementAOEnabled` @260; `float displacementMaxBound` @264 |
+| Raymarch / displacement | `float raymarchScreenEps` @252; `uint32_t displacementEnabled` @256; `uint32_t displacementAOEnabled` @260; `float displacementMaxBound` @264; `float raymarchLodPixels` @308, `raymarchLodFullDist` @312, `raymarchLodFarDist` @316 (octree LOD cell target in pixels and the primary step-budget ramp distances) |
 | SDF shadow | `float shadowSoftness` @268; `float shadowMaxDistance` @272; `uint32_t shadowMaxSteps = 256u` @276 |
 | Secondary rays | `uint32_t reflectionsEnabled = 1u` @280; `uint32_t refractionsEnabled = 1u` @284 |
 | Diffuse GI | `uint32_t diffuseGIEnabled` @288; `uint32_t diffuseGISamples = 4u` @292; `float diffuseGIDistance = 128.0f` @296; `float diffuseGIIntensity = 1.0f` @300; `uint32_t diffuseGISteps = 48u` @304 |

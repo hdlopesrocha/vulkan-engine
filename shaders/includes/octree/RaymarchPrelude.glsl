@@ -353,10 +353,14 @@ float rmHitEpsilon(float nodeSize, float t) {
 // once a cell covers only a few pixels. Past this target the march samples the
 // current node's parent-like trilinear field instead of its stored children.
 // Eight pixels keeps near cells at leaf detail while cutting the distant node
-// count by several hierarchy levels.
+// count by several hierarchy levels. ubo.raymarchLodPixels overrides it at
+// runtime (RaymarchWidget terrain section): larger = the march coarsens
+// closer, smaller = it keeps leaf detail further out.
 const float RM_LOD_CELL_PIXELS = 8.0;
 float rmLodCellSize(float t) {
-    return max(rmPixelWorldSize(t) * RM_LOD_CELL_PIXELS, 1.0e-4);
+    float pixels = ubo.raymarchLodPixels > 0.0 ? ubo.raymarchLodPixels
+                                               : RM_LOD_CELL_PIXELS;
+    return max(rmPixelWorldSize(t) * pixels, 1.0e-4);
 }
 
 // Hit-time ring gate (R3). The march stops descending at the first cell no
@@ -2956,15 +2960,20 @@ RmWaterSurface rmWaterSurface(WaterParamsNamed wp, vec3 p, vec3 N, float detail,
 // march is identical every frame the root entry distance is: no temporal
 // flicker, and the near tiers are the historical budget exactly.
 int rmPrimaryStepBudget(int budget, float t0) {
+    // Runtime override (RaymarchWidget): an invalid pair keeps the constants.
+    const bool lodOverride = ubo.raymarchLodFullDist > 0.0 &&
+                             ubo.raymarchLodFarDist > ubo.raymarchLodFullDist;
+    const float fullDist = lodOverride ? ubo.raymarchLodFullDist
+                                       : RM_PRIMARY_LOD_FULL_DIST;
+    const float farDist = lodOverride ? ubo.raymarchLodFarDist
+                                      : RM_PRIMARY_LOD_FAR_DIST;
     // Near root, or a NaN/absent entry: keep the caller's budget untouched.
-    if (!(t0 > RM_PRIMARY_LOD_FULL_DIST)) return budget;
+    if (!(t0 > fullDist)) return budget;
     // The LOD may only ever REDUCE the primary budget. min() also keeps a
     // lowered VULKAN_PRIMARY_STEPS A/B intact (at <= 512 nothing changes).
     const int farBudget = min(budget, max(budget / 2, RM_PRIMARY_LOD_MIN_STEPS));
-    if (t0 >= RM_PRIMARY_LOD_FAR_DIST) return farBudget;
-    const float k = clamp((t0 - RM_PRIMARY_LOD_FULL_DIST) /
-                          (RM_PRIMARY_LOD_FAR_DIST - RM_PRIMARY_LOD_FULL_DIST),
-                          0.0, 1.0);
+    if (t0 >= farDist) return farBudget;
+    const float k = clamp((t0 - fullDist) / (farDist - fullDist), 0.0, 1.0);
     // ceil(): a root that just crossed the near boundary keeps the full budget
     // (the ramp leaves an integer step only once it has really lost one).
     return clamp(int(ceil(mix(float(budget), float(farBudget), k))),

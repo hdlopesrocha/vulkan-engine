@@ -16,7 +16,8 @@
 //   displacementMaxBound 264, shadowSoftness 268,
 //   shadowMaxDistance 272, shadowMaxSteps 276, reflectionsEnabled 280,
 //   refractionsEnabled 284, diffuseGIEnabled 288, diffuseGISamples 292,
-//   diffuseGIDistance 296, diffuseGIIntensity 300, diffuseGISteps 304.
+//   diffuseGIDistance 296, diffuseGIIntensity 300, diffuseGISteps 304,
+//   raymarchLodPixels 308, raymarchLodFullDist 312, raymarchLodFarDist 316.
 // Block size 320.
 // Flags are uint (compare with == 0u / != 0u); debugMode is int.
 struct UniformObject {
@@ -59,6 +60,11 @@ struct UniformObject {
     float diffuseGIDistance;       // offset 296  max bounce-ray length (m)
     float diffuseGIIntensity;      // offset 300  bounce light multiplier
     uint diffuseGISteps;           // offset 304  trace steps per bounce ray (8..128)
+    // Octree raymarch LOD: screen-space cell target in pixels and the primary
+    // step-budget ramp distances (see the C++ twin).
+    float raymarchLodPixels;       // offset 308  LOD cell target (px, <= 0 = shader default)
+    float raymarchLodFullDist;     // offset 312  full primary budget (m)
+    float raymarchLodFarDist;      // offset 316  half budget floor (m)
     // Seasonal foliage tint (weather/Foliage.glsl).
     vec3 foliageTint;              // offset 320  target seasonal colour
     float foliageTintStrength;     // offset 332  0 = authored vegetation colour

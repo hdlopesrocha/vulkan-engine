@@ -192,6 +192,18 @@ public:
     // start; larger values cut distant/grazing march steps at a sub-pixel
     // accuracy cost.
     float octreeRaymarchScreenEps = 0.0f;
+    // Distance-adaptive octree raymarch LOD, exposed in the Raymarch widget.
+    // `octreeRaymarchLodPixels` is the screen-space cell target: the march
+    // stops descending into children once a cell covers at most that many
+    // pixels, so it is the distance where LOD coarsening starts (8 px default;
+    // larger = coarsen closer = faster/blockier, smaller = finer/further).
+    // The two distances shape the per-root primary step-budget ramp: roots
+    // entered before `octreeRaymarchLodFullDist` keep the full budget, roots
+    // past `octreeRaymarchLodFarDist` get the half-budget floor, linear in
+    // between (300 m / 3000 m defaults).
+    float octreeRaymarchLodPixels = 8.0f;
+    float octreeRaymarchLodFullDist = 300.0f;
+    float octreeRaymarchLodFarDist = 3000.0f;
     // True raymarched displacement master switches (material fields live in
     // MaterialProperties; these gate the new path globally).
     bool displacementEnabled = true;

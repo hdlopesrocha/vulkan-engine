@@ -1,6 +1,7 @@
 #include "RaymarchWidget.hpp"
 
 #include <imgui.h>
+#include <algorithm>
 #include <functional>
 #include <vector>
 
@@ -131,6 +132,59 @@ void RaymarchWidget::render() {
                 "Screen-space hit tolerance in pixels (0 = off). 0.25 removes "
                 "over-resolution at distance and on grazing rays; hit positions "
                 "move by at most this many pixels.");
+        }
+        {
+            // Geometric LOD: the march stops descending into stored children
+            // once a cell covers at most this many pixels, so this single
+            // number decides the distance at which terrain coarsens.
+            ImGuiComponents::FieldLabel("LOD cell",
+                "Screen-space cell target in pixels: the march samples the "
+                "parent field instead of descending once a cell covers at most "
+                "this many pixels. Larger coarsens closer (faster, blockier "
+                "distant terrain), smaller keeps leaf detail further out.");
+            float pixels = settings->octreeRaymarchLodPixels;
+            ImGui::SetNextItemWidth(kRaymarchColWidth);
+            ImGui::PushID("LODCell##octree");
+            if (ImGui::SliderFloat("##v", &pixels, 1.0f, 32.0f, "%.1f px")) {
+                settings->octreeRaymarchLodPixels = pixels;
+            }
+            ImGui::PopID();
+            ImGuiComponents::TooltipOnHover(
+                "Screen-space cell target in pixels (8 px default). The march "
+                "stops descending into children once a cell covers at most this "
+                "many pixels, so this is the distance where LOD coarsening "
+                "starts. Lower = finer detail further away and more node "
+                "visits; higher = faster, coarser distance.");
+        }
+        {
+            // Step-budget LOD: distance ramp for the per-root primary budget.
+            ImGuiComponents::FieldLabel("LOD distance",
+                "Primary step-budget ramp in metres: roots entered before the "
+                "near distance keep the full budget, roots past the far "
+                "distance get the half-budget floor, linear in between.");
+            float nearDist = settings->octreeRaymarchLodFullDist;
+            float farDist = settings->octreeRaymarchLodFarDist;
+            ImGui::SetNextItemWidth(kRaymarchColWidth);
+            ImGui::PushID("LODFull##octree");
+            if (ImGui::DragFloat("##v", &nearDist, 5.0f, 0.0f, 20000.0f,
+                                 "near %.0f m")) {
+                settings->octreeRaymarchLodFullDist =
+                    std::clamp(nearDist, 0.0f, settings->octreeRaymarchLodFarDist);
+            }
+            ImGui::PopID();
+            ImGui::SetNextItemWidth(kRaymarchColWidth);
+            ImGui::PushID("LODFar##octree");
+            if (ImGui::DragFloat("##v", &farDist, 25.0f, 1.0f, 100000.0f,
+                                 "far %.0f m")) {
+                settings->octreeRaymarchLodFarDist =
+                    std::max(farDist, settings->octreeRaymarchLodFullDist + 1.0f);
+            }
+            ImGui::PopID();
+            ImGuiComponents::TooltipOnHover(
+                "Distance ramp for the per-root primary step budget (300 m / "
+                "3000 m default). Near roots keep the full budget; past the "
+                "far distance the budget drops to half (never below the "
+                "measured-safe floor), linear in between.");
         }
     });
 

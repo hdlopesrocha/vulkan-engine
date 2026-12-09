@@ -1767,6 +1767,27 @@ public:
             settings.octreeRaymarchScreenEps =
                 std::clamp(static_cast<float>(std::atof(env)), 0.0f, 8.0f);
         }
+        // VULKAN_OCTREE_LOD_PIXELS=<px>: A/B the raymarch LOD cell target
+        // (the Raymarch widget's "LOD cell" slider).
+        if (const char* env = std::getenv("VULKAN_OCTREE_LOD_PIXELS")) {
+            settings.octreeRaymarchLodPixels =
+                std::clamp(static_cast<float>(std::atof(env)), 1.0f, 64.0f);
+        }
+        // VULKAN_OCTREE_LOD_DIST=<near,far>: A/B the primary step-budget ramp
+        // distances in metres (the widget's "LOD distance" fields).
+        if (const char* env = std::getenv("VULKAN_OCTREE_LOD_DIST")) {
+            const std::string text(env);
+            const size_t comma = text.find(',');
+            const float nearDist = std::clamp(
+                static_cast<float>(std::atof(text.c_str())), 0.0f, 100000.0f);
+            const float farDist = comma == std::string::npos
+                ? std::max(nearDist + 1.0f, 3000.0f)
+                : std::clamp(static_cast<float>(
+                                 std::atof(text.c_str() + comma + 1)),
+                             0.0f, 100000.0f);
+            settings.octreeRaymarchLodFullDist = nearDist;
+            settings.octreeRaymarchLodFarDist = std::max(farDist, nearDist + 1.0f);
+        }
         // VULKAN_BENCH_EXIT_AFTER=<frames>: request a clean exit (and the
         // normal exit screenshot) after N frames rendered once content is
         // ready. Used by scripts/compare_raymarch_eps.sh; 0 disables.
@@ -3168,6 +3189,11 @@ public:
         uboStatic.tessellationEnabled = settings.tessellationEnabled ? 1u : 0u;
         // Screen-space octree raymarch hit tolerance (0 = off, see Settings).
         uboStatic.raymarchScreenEps = settings.octreeRaymarchScreenEps;
+        // Distance-adaptive octree raymarch LOD (Raymarch widget): the
+        // screen-space cell target and the primary step-budget ramp.
+        uboStatic.raymarchLodPixels = settings.octreeRaymarchLodPixels;
+        uboStatic.raymarchLodFullDist = settings.octreeRaymarchLodFullDist;
+        uboStatic.raymarchLodFarDist = settings.octreeRaymarchLodFarDist;
         // The new path is only globally active when at least one uploaded
         // material actually configures it. This keeps the default renderer
         // (no material displacement) bit-identical to the old path: the root

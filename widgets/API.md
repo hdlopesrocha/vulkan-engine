@@ -180,7 +180,7 @@ Radial HUD with page/subpage/texture/label/HSV rings and a navigation stack.
 SDF raymarch effect editor bound directly to `SdfRenderer`'s `SdfEffectConfig`.
 
 - `RaymarchWidget(SdfRenderer* sdf, Camera* cam, VegetationRenderer* veg, Settings* settings = nullptr)` — binds the renderer, camera, vegetation renderer and optional settings (none owned).
-- `void render() override` — draws the surface/volume/emissive/transparent and fire/smoke sections.
+- `void render() override` — draws the terrain-octree, surface/volume/emissive/transparent and fire/smoke sections. The terrain section also edits the distance-adaptive octree LOD: `LOD cell` (`Settings::octreeRaymarchLodPixels`, 1..32 px, the screen-space cell target that sets the distance where the march stops descending into children) and `LOD distance` (`Settings::octreeRaymarchLodFullDist` / `octreeRaymarchLodFarDist`, the near/far ramp for the per-root primary step budget, kept with near < far).
 - `float timeScale = 1.0f` — authored effect time scale.
 
 ### `RenderTargetsWidget` (`RenderTargetsWidget.hpp`)

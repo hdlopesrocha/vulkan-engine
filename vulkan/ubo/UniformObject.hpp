@@ -77,6 +77,18 @@ struct alignas(16) UniformObject {
     float diffuseGIDistance = 128.0f;     // offset 296  max bounce-ray length (m)
     float diffuseGIIntensity = 1.0f;      // offset 300  bounce light multiplier
     uint32_t diffuseGISteps = 48u;        // offset 304  steps per bounce ray
+    // Distance-adaptive octree raymarch LOD (see RaymarchWidget's terrain
+    // section). `raymarchLodPixels` is the screen-space cell target: the march
+    // stops descending into children once a cell covers at most that many
+    // pixels, so it is the distance at which LOD coarsening starts (8 px
+    // default; <= 0 keeps the shader default). The two distances shape the
+    // per-root primary step-budget ramp: roots entered before `LodFullDist`
+    // keep the full budget, roots entered past `LodFarDist` get the half
+    // budget floor, linear in between (300 m / 3000 m default; an invalid
+    // pair falls back to the shader constants).
+    float raymarchLodPixels = 8.0f;       // offset 308  LOD cell target (px)
+    float raymarchLodFullDist = 300.0f;   // offset 312  full primary budget (m)
+    float raymarchLodFarDist = 3000.0f;   // offset 316  half budget floor (m)
     // Seasonal foliage tint (weather/). Applied by the shared Foliage.glsl to
     // grass blades, grass/foliage material-kind surfaces and tree impostors.
     // The target colour replaces the albedo hue by `strength`; 0 leaves the
@@ -123,5 +135,8 @@ static_assert(offsetof(UniformObject, diffuseGISamples) == 292, "diffuseGISample
 static_assert(offsetof(UniformObject, diffuseGIDistance) == 296, "diffuseGIDistance offset");
 static_assert(offsetof(UniformObject, diffuseGIIntensity) == 300, "diffuseGIIntensity offset");
 static_assert(offsetof(UniformObject, diffuseGISteps) == 304, "diffuseGISteps offset");
+static_assert(offsetof(UniformObject, raymarchLodPixels) == 308, "raymarchLodPixels offset");
+static_assert(offsetof(UniformObject, raymarchLodFullDist) == 312, "raymarchLodFullDist offset");
+static_assert(offsetof(UniformObject, raymarchLodFarDist) == 316, "raymarchLodFarDist offset");
 static_assert(offsetof(UniformObject, foliageTint) == 320, "foliageTint offset");
 static_assert(offsetof(UniformObject, foliageTintStrength) == 332, "foliageTintStrength offset");

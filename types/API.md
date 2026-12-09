@@ -18,6 +18,7 @@ Global runtime settings written as a raw struct into `.scene` bundles.
 - Debug: `bool showBoundingBoxes = false`, `showSDFDebug = false`; `int debugMode = 0`.
 - Mapping/LoD: `float triplanarThreshold = 0.12f`, `triplanarExponent = 1.0f`, `lodBias = 8.0f`; `int maxTargetLod = 16`.
 - Tessellation/displacement: `bool tessellationEnabled = false`, `displacementEnabled = true`, `displacementAOEnabled = true`; `float octreeRaymarchScreenEps = 0.0f`, `tessellationFactor = 1.0f`, `tessMaxDistance = 512.0f`, `tessMinDistance = 1.0f`.
+- Octree raymarch LOD (Raymarch widget): `float octreeRaymarchLodPixels = 8.0f` (screen-space cell target; the distance where the march stops descending into children), `float octreeRaymarchLodFullDist = 300.0f` and `octreeRaymarchLodFarDist = 3000.0f` (the per-root primary step-budget ramp in metres). `VULKAN_OCTREE_LOD_PIXELS` / `VULKAN_OCTREE_LOD_DIST=<near,far>` override them for headless A/B.
 - Camera/misc: `float nearPlane = 0.1f`, `farPlane = 8092.0f`, `impostorDistance = 512.0f`, `vegetationRenderScale = 1.0f`; `bool infiniteTerrainEnabled = true`; `float infiniteTerrainRadius = 1024.0f`; `int textureArraySize = 1024`.
 
 ### `BrushMap` (`BrushMap.hpp`)
