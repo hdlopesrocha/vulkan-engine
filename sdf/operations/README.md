@@ -19,6 +19,7 @@ ones.
 | `IntersectedDistanceFunction.*` | Hard intersection (`max`) that forwards a single operand's heightfield column cache and clip bounds. |
 | `SubtractedDistanceFunction.*` | Hard subtraction (`max(base, -cut)`); the result inherits the base's centre, conservative bounds and infinity. |
 | `UnitedDistanceFunction.*` | Hard union (`min(a, b)`) with the union of both bounds; infinite when either operand is infinite. |
+| `MultiUnionDistanceFunction.*` | Hard union of any number of referenced fields with a BVH-accelerated `distance()`/`check()`, one AABB around all finite operands and `shapeCount()`. Used to stamp a whole procedural tree in one `Octree::apply`. |
 | `SweepSignedDistanceFunction.hpp` | Template that sweeps a primitive type between two placements, interpolating rotation/scale along the segment and returning a conservative bound around the whole sweep. |
 | `ExtrudeDistanceFunction.*` | Extrudes a normalized `SignedDistance2D` profile along local Z; the model supplies profile scale and half thickness. |
 | `RevolveDistanceFunction.*` | Revolving a 2D profile around local Y; profile X is radial distance and Y is axial height. |
@@ -28,5 +29,6 @@ ones.
 
 - Add/Delete keep geometry only; Paint also carries material, HSV, texture technique and UV data through the traversal.
 - The operation flags let `Octree::shape` skip empty or solid subtrees safely; changing them changes pruning behavior.
-- `Interpolated`, `Intersected`, `Subtracted` and `United` reference their operands and are meant for synchronous apply calls. `Extrude` and `Revolve` share ownership of their profile.
+- `Interpolated`, `Intersected`, `Subtracted`, `United` and `MultiUnion` reference their operands and are meant for synchronous apply calls. `Extrude` and `Revolve` share ownership of their profile.
+- `MultiUnionDistanceFunction` is one N-input union, not a chain of binary wrappers: it copies only the operand pointers, builds a flat BVH and the single enclosing AABB at construction, and has no mutable state, so octree workers can query it concurrently.
 - The brush path composes these wrappers in `MyApp`; the test catalogue exercises sweep, interpolation, bend, twist, extrusion and revolution in `scenes/TestObjectCatalog.hpp`.

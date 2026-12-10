@@ -77,6 +77,23 @@ infinite when either operand is infinite.
 - `bool isInfinite() const override` — true when either operand is infinite.
 - `glm::vec3 getCenter() const override`, `BoundingSphere getSphere(const Transformation &model, float bias) const override` — the smallest sphere enclosing both operand spheres, plus `bias`.
 
+### `MultiUnionDistanceFunction` (`MultiUnionDistanceFunction.hpp`)
+
+Hard union of any number of referenced fields:
+`distance(p) = min(shape_0.distance(p), ..., shape_n.distance(p))`. One genuine
+N-input combine (no binary-wrapper chain), so a whole procedural tree is
+stamped with a single `Octree::apply` and no intermediate SDF geometry.
+A flat BVH over the operand bounds accelerates `distance()` and `check()`; it
+is immutable after construction and safe for concurrent octree workers.
+- `explicit MultiUnionDistanceFunction(std::vector<const SignedDistanceFunction*> shapes)` — copies the operand pointers (not the shapes), builds the BVH and the single AABB.
+- `float distance(const glm::vec3 &p) const override` — exact `min` over the operands for fields whose reported value is no smaller than the signed distance to their AABB (exact primitives and the tree's uniform-scale capsules); pruned by the BVH box lower bounds. A strongly under-reporting field can return a less negative value than the full min, but sign/occupancy stays exact.
+- `ContainmentType check(const BoundingCube &cube) const override` — contains when any operand contains the cube; disjoint only when every operand is disjoint.
+- `bool isContained(const BoundingCube &cube) const override` — every finite operand must fit; an infinite operand never fits.
+- `bool isInfinite() const override` — true when any operand is infinite.
+- `glm::vec3 getCenter() const override`, `BoundingSphere getSphere(const Transformation &model, float bias) const override` — centre of the AABB and a sphere enclosing it, plus `bias`.
+- `const BoundingBox & bounds() const` — the one AABB enclosing every finite operand. A hard union adds no blend extent; a smooth-union variant must widen this box by its blend radius.
+- `std::size_t shapeCount() const` — number of referenced operands (including infinite ones).
+
 ### `SweepSignedDistanceFunction<T>` (`SweepSignedDistanceFunction.hpp`)
 Template that sweeps a primitive between two placements; inherits `SignedDistanceFunction`.
 - `SweepSignedDistanceFunction(const T &f1, const T &f2, const Transformation &model, float bias)` — stores both placements by value.
@@ -133,7 +150,8 @@ None.
 ## Contracts
 
 - `Add`/`Delete` operate on geometry only; `Paint` also carries material, HSV, texture technique and UV data through the traversal. The operation flags drive `Octree::shape` pruning, so changing them changes which subtrees are skipped.
-- `InterpolatedDistanceFunction`, `IntersectedDistanceFunction`, `SubtractedDistanceFunction` and `UnitedDistanceFunction` reference both operands; the caller must keep them alive for the wrapper's lifetime (the brush path builds and applies them synchronously). Their result is a conservative 1-Lipschitz field, not an exact Euclidean distance.
+- `InterpolatedDistanceFunction`, `IntersectedDistanceFunction`, `SubtractedDistanceFunction`, `UnitedDistanceFunction` and `MultiUnionDistanceFunction` reference their operands; the caller must keep them alive for the wrapper's lifetime (the brush path builds and applies them synchronously, the tree path keeps the capsules in `tree::TreeGeometry`). Their result is a conservative 1-Lipschitz field, not an exact Euclidean distance.
+- `MultiUnionDistanceFunction` evaluates `min` over its operands; the BVH only skips operands whose box lower bound cannot beat the current minimum under the value-exactness precondition above, so pruning never changes a value for exact or uniform-scale operands and never changes occupancy.
 - `IntersectedDistanceFunction` with one infinite heightfield keeps the heightfield's column cache while the finite clip supplies `check()`/`isContained()` and bounds.
 - `ExtrudeDistanceFunction`, `RevolveDistanceFunction` and `SvgPolygonDistanceFunction` share ownership of their 2D profile through `std::shared_ptr<const SignedDistance2D>`.
 - `SweepSignedDistanceFunction<T>` stores both `T` placements by value; `T` must be copyable and usable as a signed distance function with a `distance()` method.

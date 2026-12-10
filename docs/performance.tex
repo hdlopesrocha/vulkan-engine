@@ -690,6 +690,12 @@ was present in that run and has since been removed. \evM/\evS}
 \label{tab:cpu-hotspots}
 \end{table}
 
+Row~1 records the pre-union baseline. The current tree path packs the complete
+tree into one \code{MultiUnionDistanceFunction} and issues one
+\code{Octree::apply} per tree, which measured 1.2--2.7$\times$ faster than the
+per-segment loop on the development host; see
+\fpath{docs/procedural_tree.md}.
+
 \paragraph{Threading.} Each \code{Octree} owns a
 \code{ThreadPool(hardware\_concurrency)} (\fpath{space/Octree.hpp:34}) and each
 \code{SceneLayerState} owns a second pool at half that size
@@ -712,7 +718,11 @@ link lookups. That is the scaling cost behind the 490--645 node-stamps/s stamp
 throughput. \code{Octree::apply} also holds \code{treeMutex} uniquely for the
 entire walk (\fpath{space/Octree.cpp:363}), so a table build or any reader
 blocks for the whole edit. This is the edit-latency floor and the reason a
-first brush stroke is expensive.
+first brush stroke is expensive. The current tree path takes that lock once per
+tree instead of once per branch: the trunk and every branch are packed into one
+\code{MultiUnionDistanceFunction} and applied as a single composite, which
+measured 1.2--2.7$\times$ faster than the per-segment baseline on the
+development host (see \fpath{docs/procedural_tree.md}).
 
 \paragraph{Edit and streaming path.} An incremental table revision copies the
 current table into the ping-pong target and then makes a second

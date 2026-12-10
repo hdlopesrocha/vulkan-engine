@@ -129,9 +129,11 @@ Decay, Bell and Spikes. Changes:
 `getSphere()` now uses the half-extent diagonal
 `sqrt(halfX² + halfY² + halfZ²)` and the operator norm `max(|scale.x|,
 |scale.y|, |scale.z|)` of the model transform, plus the amplitude margin. This
-covers the rotated, anisotropic, deformed volume. `TreeHandler::applyToOctree`
-still applies one branch capsule or one foliage cluster per `Octree::apply`,
-so the octree never evaluates a giant union of the whole tree.
+covers the rotated, anisotropic, deformed volume. Since the branch-only change,
+`TreeHandler::applyToOctree` collects every branch capsule into one
+`TreeGeometry` union and applies the complete tree once; foliage clusters are
+instanced leaf cards, not SDF volumes (see
+[procedural_tree.md](procedural_tree.md#whole-tree-sdf-union)).
 
 ### 2.7 Colors and material
 
@@ -230,11 +232,12 @@ branch topology for the unchanged branch parameters.
 
 ## 5. SDF and octree integration
 
-Each generated `FoliageCluster` is still a single `FoliageDistanceFunction`
-inserted through `TreeHandler::applyToOctree`, with its own brush
-(`materialIndex`) and HSV tint. No leaf meshes or GPU-generated foliage were
-introduced. The cluster's local axes are orthonormal and the world transform is
-the same model as the branch capsules.
+Each generated `FoliageCluster` is a source for instanced leaf cards, not an
+SDF volume: `TreeHandler::applyToOctree` now packs the branch skeleton into one
+`TreeGeometry` union and stamps that complete tree once. No leaf meshes or
+GPU-generated foliage were introduced. The cluster's local axes are orthonormal
+and the world transform is the same model as the branch capsules; the retained
+`FoliageDistanceFunction` primitive keeps the same frame.
 
 The bounding sphere is now conservative for elongated volumes. This matters
 for `Octree::shape()`, which calls `function.check(cube)` after evaluating the
@@ -256,9 +259,11 @@ re-stamp and compared it with a fresh tree; node counts matched exactly.
 - **SDF cost**: two square roots for the base profile, optional `atan2`/`cos`
   only for Lobed, and the selected bump function. Perlin evaluates
   `stb_perlin_noise3`; all other modes are cheaper.
-- **Octree**: one `Octree::apply` per cluster, preserving local bounding-sphere
-  culling. The previous over-inflated `maxHalf` sphere was replaced by the
-  exact box diagonal and max scale, reducing unnecessary checks.
+- **Octree**: the branch skeleton is packed into one `TreeGeometry` union and
+  stamped with one `Octree::apply` per tree; the union's BVH preserves local
+  query culling inside that single apply. Foliage clusters add no SDF volumes.
+  The previous over-inflated `maxHalf` sphere was replaced by the exact box
+  diagonal and max scale, reducing unnecessary checks.
 - **Regeneration**: editing foliage currently re-stamps branches and foliage
   (the existing loader semantics), not just foliage. The branch work is
   deterministic and unavoidable with the current octree reset path.
@@ -326,7 +331,10 @@ Additional harness results:
 
 A second harness used the production `Octree` and
 `TreeHandler::applyToOctree` path with the full preset parameters, a 512-unit
-root, 32-unit chunks, model scale 64 and 2-unit leaves.
+root, 32-unit chunks, model scale 64 and 2-unit leaves. These numbers predate
+the branch-only stamp and the single-union packing; the current path stamps
+branches only, once per tree, as documented in
+[procedural_tree.md](procedural_tree.md#whole-tree-sdf-union).
 
 | Preset | Branch nodes | Foliage clusters | Octree nodes | Surface nodes | Foliage-material nodes | CPU time |
 | --- | --- | --- | --- | --- | --- | --- |

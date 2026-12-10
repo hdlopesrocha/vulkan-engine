@@ -113,12 +113,21 @@ the SDF and the cards are the walls.}
 \label{tab:assets}
 \end{table}
 
-\subsection{Branch SDF: one octree apply per segment}
+\subsection{Branch SDF: the pre-union apply-per-segment baseline}
 
-\code{TreeHandler::applyToOctree} stamps \textbf{every branch segment as its own
-tapered capsule} (\fpath{models/tree/TreeHandler.hpp:67}), and
+\emph{This subsection records the pre-union baseline. The current
+implementation collects the trunk and every branch in one
+\code{tree::TreeGeometry}, combines them with a single
+\code{MultiUnionDistanceFunction} and stamps the complete tree with one
+\code{Octree::apply}; see \fpath{docs/procedural_tree.md}. On the development
+host the single-union stamp is 1.2--2.7$\times$ faster than the per-segment
+loop below (test-scene LOD, 2\,m{} leaf: 922-branch cork oak 459\ms{} to
+173\ms; 471-branch conical pine 277\ms{} to 109\ms).}
+
+In the baseline, \code{TreeHandler::applyToOctree} stamped \textbf{every branch
+segment as its own tapered capsule} (\fpath{models/tree/TreeHandler.hpp}), and
 \code{Octree::apply} takes the layer's write lock
-(\fpath{space/Octree.cpp:353}). A 126--220 segment tree therefore performs
+(\fpath{space/Octree.cpp:353}). A 126--220 segment tree therefore performed
 126--220 independent traversals of a world-scale octree. Each apply
 \evS:
 
@@ -133,14 +142,15 @@ tapered capsule} (\fpath{models/tree/TreeHandler.hpp:67}), and
 \code{meshMinSize} for the forest is set by \code{treebiome::parameters}
 (\fpath{utils/TreeBiomeCatalog.hpp:223}) to \textbf{6\,m}, already a
 deliberately coarse forest LOD. Branch radii are floored at
-\code{minSize * 0.5 / scale} (\fpath{models/tree/TreeHandler.hpp:73}), so every
+\code{minSize * 0.5 / scale} (\fpath{models/tree/TreeHandler.cpp}), so every
 twig becomes a $\sim$3\,m-radius capsule. At 6\,m leaves a tree fills a few
 thousand candidate cells, and overlapping neighbours rewrite the same cells
 again.
 
-One \code{node-stamp} in the log is \textbf{one apply}, not one written node:
+One \code{node-stamp} in the baseline log was \textbf{one apply}, not one
+written node:
 \code{nodeStamps = instances $\times$ branch segments}
-(\fpath{scenes/BiomeForestBuilder.cpp:388}). The measured cost is
+(\fpath{scenes/BiomeForestBuilder.cpp}). The measured cost was
 \textbf{2.1--3.0\ms{} per node-stamp}, i.e.\ 328--473 node-stamps/s per worker
 and 0.27--0.67\s{} per tree. \evM{} The allocator is the hidden cost: every
 materialized node takes the allocator's unique lock and \code{setChildren}

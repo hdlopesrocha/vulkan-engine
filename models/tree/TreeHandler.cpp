@@ -1,0 +1,49 @@
+#include "TreeHandler.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "../../painters/brush/SimpleBrush.hpp"
+#include "../../painters/textureCoordinates/TriplanarMappingPainter.hpp"
+#include "../../sdf/operations/AddSignedDistanceOperation.hpp"
+
+namespace tree {
+
+namespace {
+
+// Keep knife-thin tips representable at coarse leaf sizes: a branch thinner
+// than ~half a leaf can fall between SDF corner samples and visually
+// disconnect. This only raises radii, never lowers them.
+float radiusFloorFor(const Transformation& model, float meshMinSize) {
+    const float minSize = std::max(0.01f, meshMinSize);
+    const float maxScale = std::max(
+        {std::abs(model.scale.x), std::abs(model.scale.y),
+         std::abs(model.scale.z), 1e-4f});
+    return (minSize * 0.5f) / maxScale;
+}
+
+} // namespace
+
+TreeGeometry TreeHandler::buildGeometry(const Transformation& model) const {
+    return TreeGeometry(segments(), model,
+                        radiusFloorFor(model, params.meshMinSize));
+}
+
+void TreeHandler::applyToOctree(Octree& octree,
+                                Octree::OctreeNodeDataHandler& updateHandler,
+                                Octree::OctreeNodeDataHandler& deleteHandler,
+                                const Transformation& model,
+                                int materialIndex,
+                                const Simplifier& simplifier) const {
+    const TreeGeometry geometry = buildGeometry(model);
+    if (geometry.shapeCount() == 0) return;
+    const float minSize = std::max(0.01f, params.meshMinSize);
+    // One apply for the complete tree. The union's own AABB/BVH bound the
+    // traversal and its distance queries, so the octree never evaluates every
+    // branch at every voxel.
+    octree.apply(AddSignedDistanceOperation(), geometry.sdf(),
+                 SimpleBrush(materialIndex), TriplanarMappingPainter(),
+                 minSize, simplifier, updateHandler, deleteHandler);
+}
+
+} // namespace tree

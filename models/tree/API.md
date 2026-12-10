@@ -1,6 +1,6 @@
 # `tree/` API
 
-Procedural tree generation and octree integration: crown sampling, space-colonization growth, foliage-cluster placement, branch-only octree stamping and the paper/cork-oak presets.
+Procedural tree generation and octree integration: crown sampling, space-colonization growth, foliage-cluster placement, whole-tree SDF packing and branch-only octree stamping, plus the paper/cork-oak presets.
 
 Every public type lives in its own header (the one-type-per-header rule in
 [`../../docs/coding-rules.md`](../../docs/coding-rules.md)); include the owning
@@ -34,8 +34,21 @@ Owns one generated tree and turns its skeleton into octree geometry.
 - `TreeParameters params` / `TreeGenerator generator` / `TreeGenerator::Stats stats` — public generation state.
 - `void generate()` — rebuilds the crown from scratch and regenerates the tree.
 - `const std::vector<TreeNode>& nodes() const` — generated skeleton nodes.
-- `std::vector<Segment> segments() const` — one segment (parent to child) per non-root node, with both radii.
-- `void applyToOctree(Octree& octree, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, const Transformation& model, int materialIndex, const Simplifier& simplifier) const` — stamps every branch as a tapered capsule, one octree apply per segment. The tree SDF is branches only; leaves are instanced cards.
+- `std::vector<TreeSegment> segments() const` — one segment (parent to child) per non-root node, with both radii.
+- `TreeGeometry buildGeometry(const Transformation& model) const` — collects every non-degenerate branch segment as one tapered capsule and returns the complete tree as one multi-input union plus its single AABB. `params.meshMinSize` sets the radius floor exactly as the stamp does.
+- `void applyToOctree(Octree& octree, Octree::OctreeNodeDataHandler& updateHandler, Octree::OctreeNodeDataHandler& deleteHandler, const Transformation& model, int materialIndex, const Simplifier& simplifier) const` — builds the complete `TreeGeometry` and stamps it with one `Octree::apply`; the complete tree is applied at most once. The tree SDF is branches only; leaves are instanced cards.
+
+### `TreeGeometry` (`TreeGeometry.hpp`)
+
+One complete procedural tree as a single SDF, independent of the tree species (a generator only decides which segments exist).
+- `TreeGeometry(std::span<const TreeSegment> segments, const Transformation& model, float radiusFloor)` — every non-zero-length segment becomes one `TaperedCapsuleDistanceFunction` in one owned collection; `radiusFloor` raises both radii, `model` maps normalized tree space to the scene. Copy and move are deleted because the union references the capsule addresses; construct in place (factory prvalues use guaranteed elision).
+- `const MultiUnionDistanceFunction& sdf() const` — the one multi-input union referencing every capsule.
+- `const BoundingBox& bounds() const` — the one AABB enclosing the complete union (computed from every capsule's bounds).
+- `std::size_t shapeCount() const` — number of branch capsules in the union.
+
+### `TreeSegment` (`TreeSegment.hpp`)
+
+- `glm::vec3 start`, `end`; `float r1`, `r2`; `int depth` — flat parent→child branch segment in normalized generator space, used by renderers and by `TreeGeometry`.
 
 ### `FoliageDistanceFunction` (`FoliageDistanceFunction.hpp`)
 
@@ -59,7 +72,7 @@ Standalone oriented leaf-volume SDF primitive (`TreeHandler` no longer stamps it
 | `Attractor` | `Attractor.hpp` | `glm::vec3 position`; `int nearest = 0`; `bool alive = true` | Attractor plus cached nearest node. |
 | `TreeGenerator::Stats` | `TreeGenerator.hpp` | `int nodes`, `segments`, `attractors`, `aliveAttractors`, `iterations`, `maxDepth`, `foliageClusters`; `bool capped` | `capped` reports hitting `TreeParameters::maxNodes`. |
 | `FoliageCluster` | `FoliageCluster.hpp` | `glm::vec3 center`, `axisX`, `axisY`, `axisZ`; `float halfX = 0.1f`, `halfY = 0.06f`, `halfZ = 0.03f`, `tint = 0.5f` | Unit axes in normalized space; `tint` is the primary→secondary blend. |
-| `TreeHandler::Segment` | `TreeHandler.hpp` | `glm::vec3 start`, `end`; `float r1`, `r2`; `int depth` | Flat renderer-friendly branch segment. |
+| `TreeSegment` | `TreeSegment.hpp` | `glm::vec3 start`, `end`; `float r1`, `r2`; `int depth` | Flat renderer-friendly branch segment. |
 | `TreePreset` | `TreePresets.hpp` | `Generic = 0`, `Paper3a`, `Paper3b`, `Paper3c`, `Paper3d`, `Paper4a`, `Paper4b`, `Paper5a`, `Paper5b`, `Paper6a`, `Paper6b`, `Paper7`, `Paper8`, `Paper9`, `Paper12`, `CorkYoung`, `CorkMiddleAged`, `CorkOld`, `Count` | Paper archetypes plus the cork-oak age series. |
 
 ## Free functions
@@ -79,5 +92,5 @@ Standalone oriented leaf-volume SDF primitive (`TreeHandler` no longer stamps it
 - Generation is pure CPU work with a fixed seed; the scene loader runs it on the content build thread, never while the renderer reads the tree.
 - Growth is deterministic for a given `TreeParameters::seed`; changing the seed or crown sliders repopulates the attractor field.
 - Foliage distances are deliberate lower bounds: under-estimation costs extra octree subdivision, over-estimation would punch holes in the surface.
-- Each branch is applied separately so its queries stay inside that branch's bounding sphere. `TreeHandler::applyToOctree` raises radii to at least half the leaf size so thin tips stay representable.
+- Each tree is one `TreeGeometry`: one capsule collection, one `MultiUnionDistanceFunction` over the trunk and every branch, and one `AABB` around that union. `TreeHandler::applyToOctree` issues exactly one `Octree::apply` per tree; the union's BVH keeps distance/check queries local to the branches near them. Radii are raised to at least half the leaf size so thin tips stay representable.
 - See [docs/procedural_tree.md](../../docs/procedural_tree.md) and [docs/foliage_variations.md](../../docs/foliage_variations.md); the loaders that stamp trees are documented in [../../utils/API.md](../../utils/API.md).

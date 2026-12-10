@@ -385,21 +385,23 @@ Assets build(const HeightFunction& heightFunction,
             const double stampSeconds = std::chrono::duration<double>(
                 std::chrono::steady_clock::now() - stampUnitStart).count();
             unit.cards = foliageAsset->instances.size();
-            const size_t nodeStamps =
-                instanceCount * treeHandler.stats.nodes;
+            const size_t branchCapsules =
+                instanceCount * static_cast<size_t>(
+                    std::max(0, treeHandler.stats.segments));
             std::ostringstream log;
             log << "\t[" << name << "] "
                 << treebiome::layerName(familyId, generation) << ": "
-                << instanceCount << " instances, " << nodeStamps
-                << " node-stamps, " << treeHandler.stats.nodes
+                << instanceCount << " instances, " << instanceCount
+                << " tree unions (" << branchCapsules
+                << " branch capsules), " << treeHandler.stats.nodes
                 << " source nodes, " << treeHandler.stats.foliageClusters
                 << " foliage clusters, " << unit.cards << " cards, height "
                 << treebiome::worldHeight(familyId, generation) << " m, leaf "
                 << treeHandler.params.meshMinSize << " m, stamped in "
                 << stampSeconds << " s (" << ratePerSecond(instanceCount,
                                                           stampSeconds)
-                << " inst/s, " << ratePerSecond(nodeStamps, stampSeconds)
-                << " node-stamps/s)\n";
+                << " inst/s, " << ratePerSecond(branchCapsules, stampSeconds)
+                << " capsules/s)\n";
             unit.stampSeconds = stampSeconds;
             unit.log = log.str();
             return true;

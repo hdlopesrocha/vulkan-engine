@@ -41,8 +41,8 @@ Capsule between two local points; inherits `SignedDistanceFunction`.
 
 ### `TaperedCapsuleDistanceFunction` (`TaperedCapsuleDistanceFunction.hpp`)
 Capsule with per-end radii; inherits `SignedDistanceFunction`.
-- Public fields: `glm::vec3 a`, `glm::vec3 b`, `float r1` (at `a`), `float r2` (at `b`).
-- `TaperedCapsuleDistanceFunction(glm::vec3 a_ = glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3 b_ = glm::vec3(0.0f, 1.0f, 0.0f), float r1_ = 0.5f, float r2_ = 0.25f, const Transformation &model = Transformation(), float bias = 0.0f)`
+- Public fields: `glm::vec3 a`, `glm::vec3 b`, `float r1` (at `a`), `float r2` (at `b`) — local-space capsule parameters; treat them as read-only after construction (the constructor caches derived rotation/axis/scale for `distance()`).
+- `TaperedCapsuleDistanceFunction(glm::vec3 a_ = glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3 b_ = glm::vec3(0.0f, 1.0f, 0.0f), float r1_ = 0.5f, float r2_ = 0.25f, const Transformation &model = Transformation(), float bias = 0.0f)` — caches the inverse model rotation, the axis and its squared length, and the minimum scale from the immutable transform, so repeated distance queries (the tree union) do not rebuild them.
 - `virtual ~TaperedCapsuleDistanceFunction() = default`
 - `float distance(const glm::vec3 &p) const override`
 - `BoundingSphere getSphere(const Transformation &model, float bias) const override`

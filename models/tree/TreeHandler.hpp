@@ -1,20 +1,14 @@
 #pragma once
 
-#include <glm/glm.hpp>
-
-#include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <vector>
 
-#include "../../painters/brush/SimpleBrush.hpp"
-#include "../../sdf/operations/AddSignedDistanceOperation.hpp"
-#include "../../sdf/primitives/TaperedCapsuleDistanceFunction.hpp"
 #include "../../space/Octree.hpp"
 #include "../../space/Simplifier.hpp"
-#include "../../painters/textureCoordinates/TriplanarMappingPainter.hpp"
 #include "TreeGenerator.hpp"
+#include "TreeGeometry.hpp"
 #include "TreeParameters.hpp"
+#include "TreeSegment.hpp"
 #include "TreeNode.hpp"
 
 namespace tree {
@@ -24,14 +18,6 @@ namespace tree {
 // thread, never while the renderer is reading the tree.
 class TreeHandler {
 public:
-    struct Segment {
-        glm::vec3 start{0.0f};
-        glm::vec3 end{0.0f};
-        float     r1 = 0.0f;
-        float     r2 = 0.0f;
-        int       depth = 0;
-    };
-
     TreeParameters params;
     TreeGenerator  generator;
     TreeGenerator::Stats stats;
@@ -46,8 +32,8 @@ public:
 
     const std::vector<TreeNode>& nodes() const { return generator.nodes; }
 
-    std::vector<Segment> segments() const {
-        std::vector<Segment> out;
+    std::vector<TreeSegment> segments() const {
+        std::vector<TreeSegment> out;
         out.reserve(generator.nodes.size());
         for (size_t i = 1; i < generator.nodes.size(); ++i) {
             const TreeNode& child = generator.nodes[i];
@@ -59,35 +45,21 @@ public:
         return out;
     }
 
-    // Stamp every branch as a tapered capsule. Foliage is not part of the SDF:
-    // the leaves are instanced cards built from generator.foliage, so the
-    // octree carries only the branch skeleton. One octree apply per primitive
-    // keeps each query local to that branch's bounding sphere; a single union
-    // would evaluate the whole tree at every voxel.
+    // Collects the trunk and every branch as one capsule collection and builds
+    // the complete tree as a single multi-input union plus its one AABB. The
+    // generator decides which segments exist; this packing is species-neutral.
+    TreeGeometry buildGeometry(const Transformation& model) const;
+
+    // Stamps the complete tree once: one multi-input union of every branch,
+    // one Octree::apply. Foliage is not part of the SDF: the leaves are
+    // instanced cards built from generator.foliage, so the octree carries only
+    // the branch skeleton.
     void applyToOctree(Octree& octree,
                        Octree::OctreeNodeDataHandler& updateHandler,
                        Octree::OctreeNodeDataHandler& deleteHandler,
                        const Transformation& model,
                        int materialIndex,
-                       const Simplifier& simplifier) const {
-        const float minSize = std::max(0.01f, params.meshMinSize);
-        // Keep knife-thin tips representable at coarse leaf sizes: a branch
-        // thinner than ~half a leaf can fall between SDF corner samples and
-        // visually disconnect. This only raises radii, never lowers them.
-        const float maxScale = std::max(
-            {std::abs(model.scale.x), std::abs(model.scale.y),
-             std::abs(model.scale.z), 1e-4f});
-        const float radiusFloor = (minSize * 0.5f) / maxScale;
-        for (const Segment& seg : segments()) {
-            if (glm::dot(seg.end - seg.start, seg.end - seg.start) <= 1e-10f) continue;
-            TaperedCapsuleDistanceFunction function(
-                seg.start, seg.end, std::max(seg.r1, radiusFloor),
-                std::max(seg.r2, radiusFloor), model, 0.0f);
-            octree.apply(AddSignedDistanceOperation(), function,
-                         SimpleBrush(materialIndex), TriplanarMappingPainter(),
-                         minSize, simplifier, updateHandler, deleteHandler);
-        }
-    }
+                       const Simplifier& simplifier) const;
 };
 
 } // namespace tree
