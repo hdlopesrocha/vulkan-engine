@@ -15,7 +15,7 @@ Vulkan-free and can be tested on the build thread.
 | `FoliageTreeFamily.hpp` | Cork oak / eucalyptus / pine family enum, family-to-cell mapping and default family tint. |
 | `FoliageCardLod.hpp` | Optional per-tree card-rank caps (`nearRanks`, `farRanks`, `distance`) used by the build-time card LOD. Default keeps every card. |
 | `FoliageSettings.hpp` | Shared builder + renderer settings: density, size/jitter, cards per cluster, card LOD, leaf override, wind, cull distance, tint. |
-| `FoliageInstance.hpp` | 80-byte world-space leaf-card POD (center, size, axes, stiffness, phase, tint, packed atlas cell + card rank). |
+| `FoliageInstance.hpp` | 80-byte world-space leaf-card POD and the verbatim GPU instance layout (center+size, axisX+stiffness, axisY+phase, axisZ+packed atlas cell/rank, tint+fade). |
 | `FoliageTreeInstance.hpp` | One generated tree placed in the world (handler, transform, family, seed, tint). |
 | `FoliageSystem.hpp`, `.cpp` | Deterministic card scatter around clusters, orientation, height-based stiffness, the optional rank cap and the multi-spot `buildAll()` path. |
 

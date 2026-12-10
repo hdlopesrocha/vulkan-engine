@@ -82,7 +82,7 @@ void main() {
 
     // atlasCell packs the array layer in the low three bits and the
     // per-cluster card rank above it (see foliage/FoliageLeafType.hpp).
-    const int packedCell = int(inAxisZCell.w + 0.5);
+    const int packedCell = max(int(inAxisZCell.w + 0.5), 0);
     const int atlasCell = foliageClampCell(foliageCardCell(packedCell));
     const int cardRank = foliageCardRank(packedCell);
 

@@ -36,7 +36,7 @@ CELL = 512
 ATLAS_COLS = 4
 CELL_COUNT = 6
 
-# Vertex-input component layout (FoliageRenderer::GpuInstance, 80 bytes).
+# Vertex-input component layout (foliage::FoliageInstance, 80 bytes).
 FLOATS = 20
 
 

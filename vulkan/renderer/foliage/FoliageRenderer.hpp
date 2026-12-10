@@ -90,16 +90,9 @@ private:
         uint32_t mipLevels = 1;
     };
 
-    // Matches the five vec4 instance attributes in Foliage.vert.
-    struct GpuInstance {
-        glm::vec4 centerSize;
-        glm::vec4 axisXStiffness;
-        glm::vec4 axisYPhase;
-        glm::vec4 axisZCell;
-        glm::vec4 tintFade;
-    };
-    static_assert(sizeof(GpuInstance) == 80, "Foliage GPU instance stride");
-
+    // Matches the five vec4 instance attributes in Foliage.vert. The CPU
+    // FoliageInstance layout is uploaded verbatim; the shared unit quad lives
+    // in quadVertexBuffer_/quadIndexBuffer_, not in the instance stream.
     bool loadAtlas(VulkanApp* app, const char* path, VkFormat format,
                    const char* debugName, bool makePreview, AtlasImage& out);
     void destroyAtlas(VulkanApp* app, AtlasImage& atlas);

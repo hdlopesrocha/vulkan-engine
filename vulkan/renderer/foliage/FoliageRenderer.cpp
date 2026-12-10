@@ -393,23 +393,26 @@ bool FoliageRenderer::createPipeline(VulkanApp* app) {
 
     VkVertexInputBindingDescription bindings[2]{};
     bindings[0] = {0, sizeof(QuadVertex), VK_VERTEX_INPUT_RATE_VERTEX};
-    bindings[1] = {1, sizeof(GpuInstance), VK_VERTEX_INPUT_RATE_INSTANCE};
+    bindings[1] = {1, sizeof(foliage::FoliageInstance),
+                   VK_VERTEX_INPUT_RATE_INSTANCE};
 
     VkVertexInputAttributeDescription attributes[7]{};
     attributes[0] = {0, 0, VK_FORMAT_R32G32_SFLOAT,
                      static_cast<uint32_t>(offsetof(QuadVertex, position))};
     attributes[1] = {1, 0, VK_FORMAT_R32G32_SFLOAT,
                      static_cast<uint32_t>(offsetof(QuadVertex, uv))};
+    // FoliageInstance is the GPU layout: each attribute reads four consecutive
+    // floats, starting at the named field (xyz + the scalar that follows it).
     attributes[2] = {2, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(GpuInstance, centerSize))};
+                     static_cast<uint32_t>(offsetof(foliage::FoliageInstance, center))};
     attributes[3] = {3, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(GpuInstance, axisXStiffness))};
+                     static_cast<uint32_t>(offsetof(foliage::FoliageInstance, axisX))};
     attributes[4] = {4, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(GpuInstance, axisYPhase))};
+                     static_cast<uint32_t>(offsetof(foliage::FoliageInstance, axisY))};
     attributes[5] = {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(GpuInstance, axisZCell))};
+                     static_cast<uint32_t>(offsetof(foliage::FoliageInstance, axisZ))};
     attributes[6] = {6, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(GpuInstance, tintFade))};
+                     static_cast<uint32_t>(offsetof(foliage::FoliageInstance, tint))};
 
     VkPushConstantRange range{};
     range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -530,22 +533,13 @@ bool FoliageRenderer::setInstances(VulkanApp* app,
         return true;
     }
 
-    std::vector<GpuInstance> gpu;
-    gpu.resize(instances.size());
-    for (std::size_t i = 0; i < instances.size(); ++i) {
-        const foliage::FoliageInstance& source = instances[i];
-        // atlasCell carries the packed cell + 0..15 per-cluster card rank; the
-        // vertex shader extracts both. Keep the packed value intact and only
-        // guard against a negative field. The value is small enough (<= 0x7F)
-        // that the float conversion is exact.
-        const int packedCell = std::max(source.atlasCell, 0);
-        GpuInstance& target = gpu[i];
-        target.centerSize = glm::vec4(source.center, source.size);
-        target.axisXStiffness = glm::vec4(source.axisX, source.stiffness);
-        target.axisYPhase = glm::vec4(source.axisY, source.windPhase);
-        target.axisZCell = glm::vec4(source.axisZ, static_cast<float>(packedCell));
-        target.tintFade = glm::vec4(source.tint, source.fade);
-    }
+    // FoliageInstance is the shader's instance layout (five 16-byte vec4
+    // attributes), so the completed CPU vector is uploaded verbatim: no
+    // duplicate per-card buffer and no per-field repack. The shared unit quad
+    // (4 vertices / 6 indices) lives in its own buffers and is never repeated
+    // per tree.
+    const VkDeviceSize instanceBytes =
+        static_cast<VkDeviceSize>(instances.size() * sizeof(foliage::FoliageInstance));
 
     // Debug-only dump for the offline overdraw heatmap (no per-frame cost
     // when the variable is unset). Writes the exact GPU instance records the
@@ -554,9 +548,9 @@ bool FoliageRenderer::setInstances(VulkanApp* app,
     if (const char* dumpPath = std::getenv("VULKAN_DUMP_FOLIAGE")) {
         const std::string file = std::string(dumpPath) + ".bin";
         if (FILE* f = std::fopen(file.c_str(), "wb")) {
-            const uint32_t n = static_cast<uint32_t>(gpu.size());
+            const uint32_t n = static_cast<uint32_t>(instances.size());
             std::fwrite(&n, sizeof(n), 1, f);
-            std::fwrite(gpu.data(), sizeof(GpuInstance), n, f);
+            std::fwrite(instances.data(), sizeof(foliage::FoliageInstance), n, f);
             std::fclose(f);
         }
     }
@@ -568,10 +562,9 @@ bool FoliageRenderer::setInstances(VulkanApp* app,
     }
 
     instanceBuffer_ = app->createDeviceLocalBuffer(
-        gpu.data(), static_cast<VkDeviceSize>(gpu.size() * sizeof(GpuInstance)),
-        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        instances.data(), instanceBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
     instanceCount_ = instanceBuffer_.buffer != VK_NULL_HANDLE
-                         ? static_cast<uint32_t>(gpu.size())
+                         ? static_cast<uint32_t>(instances.size())
                          : 0u;
     visibleInstanceCount_ = instanceCount_;
     if (instanceCount_ == 0) return false;

@@ -83,9 +83,12 @@ first.
 
 ## Contracts
 
-- Instance stride is 80 bytes; the renderer's `GpuInstance` and the five
-  `vec4` attributes must stay in lockstep.
+- Instance stride is 80 bytes; the CPU `foliage::FoliageInstance` is the GPU
+  layout and the five `vec4` attributes must stay in lockstep with it.
 - `axisZCell.w` is clamped to 0..5 before use; layers 6-7 are never sampled.
+- Card geometry is the shared unit quad (binding 0); every card is an instance
+  of it, and no per-tree geometry exists. Species identity is the atlas layer in
+  `axisZCell.w`, not a separate template.
 - The stage is a cutout: no blending, depth write on, `VK_CULL_MODE_NONE`.
 - `render.yzw` are reserved and currently ignored.
 - Compile with `make shaders` (`glslc --target-env=vulkan1.3 -Ishaders/includes`).

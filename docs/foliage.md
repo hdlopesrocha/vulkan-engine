@@ -98,8 +98,20 @@ instanced quad pipeline, and draws inside the solid colour+depth scope after
 the tree impostors. Cards are two-sided alpha cutouts: depth test and depth
 write, no blending, so they composite with terrain like the SDF tree.
 
-The vertex shader expands a unit quad around each world-space card and applies
-two wind terms:
+The leaf-card template is shared by every tree and species: one unit quad with
+4 vertices (`position.xy + uv`, 64 B) and 6 `uint32` indices (24 B) is created
+once, and each card is an 80-byte instance (`FoliageInstance`) carrying its
+world centre/frame, size, tint, packed atlas cell/rank, stiffness and wind
+phase. `FoliageInstance` is byte-for-byte the vertex-shader instance layout, so
+`setInstances()` uploads the CPU vector verbatim; no per-tree or per-species
+vertex/index buffer exists. The whole scene's cards are one global instance
+list, one indexed instanced draw (`vkCmdDrawIndexed(6, visibleCards, 0, 0, 0)`),
+and the static geometry stays 88 B while only the instance buffer grows with
+the tree/card count. Different leaf types are atlas array layers selected by
+`atlasCell`, not separate geometry templates.
+
+The vertex shader expands the shared unit quad around each world-space card and
+applies two wind terms:
 
 - a height/stiffness-based sway around the static branch SDF, and
 - a per-card flutter driven by the live time, wind direction/strength and the

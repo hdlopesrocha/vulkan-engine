@@ -252,7 +252,8 @@ void FoliageSystem::appendTree(std::vector<FoliageInstance>& out,
             instance.axisZ = normal;
             instance.fade = 1.0f;
             instance.tint = globalTint * shade;
-            instance.atlasCell = packCardCellAndRank(leafCell, cardRank);
+            instance.atlasCell =
+                static_cast<float>(packCardCellAndRank(leafCell, cardRank));
             // The cap is applied after every RNG draw for the card, so the
             // retained cards keep the same centres, sizes, tints and ranks as
             // the uncapped build; only whole ranks disappear.

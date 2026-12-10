@@ -13,7 +13,7 @@ pipeline and one static instance buffer.
 - `void cleanup(VulkanApp* app) override` — releases the instance buffer, descriptor pool/set/layout, sampler, atlas images/views, pipeline/layout and quad buffers.
 - `void setSettings(const foliage::FoliageSettings& settings)` — stores the renderer copy; `settings.windStrength` is a user multiplier applied on top of the ambient strength passed to `update()`.
 - `const foliage::FoliageSettings& settings() const` — current renderer copy.
-- `bool setInstances(VulkanApp* app, std::span<const foliage::FoliageInstance> instances)` — converts the CPU cards to the 80-byte GPU layout and uploads one device-local vertex buffer; `atlasCell` is forwarded packed (cell + per-cluster rank) so the vertex LOD can extract both; empty input clears.
+- `bool setInstances(VulkanApp* app, std::span<const foliage::FoliageInstance> instances)` — uploads the CPU cards verbatim: `FoliageInstance` is the 80-byte GPU instance layout, so no duplicate per-card buffer or repack is built. `atlasCell` stays packed (cell + per-cluster rank) so the vertex LOD can extract both; empty input clears.
 - `void clearInstances(VulkanApp* app)` / `void clear(VulkanApp* app)` — drops the instance buffer, keeps atlas/pipeline.
 - `void update(float timeSeconds, const glm::vec3& windDirection, float windStrength)` — stores the frame clock, normalizes the XZ wind direction and clamps the ambient strength; call before recording. `draw()` uses `windStrength * settings.windStrength`.
 - `void draw(VulkanApp* app, VkCommandBuffer commandBuffer, uint32_t frameIndex, VkDescriptorSet mainSet)` — records the instanced draw into an active solid colour+depth scope using scene set 0; `frameIndex` is accepted for call symmetry and currently unused. Draws only `visibleInstanceCount()` cards.
@@ -25,9 +25,15 @@ pipeline and one static instance buffer.
 
 ## GPU interface
 
-Instance buffer stride is 80 bytes, matching `Foliage.vert`:
-`vec4 centerSize`, `vec4 axisXStiffness`, `vec4 axisYPhase`, `vec4 axisZCell`,
-`vec4 tintFade`. `axisZCell.w` is the packed `FoliageInstance::atlasCell`
+Vertex binding 0 is the shared unit-quad template: 4 vertices of
+`position.xy + uv` (16 B each = 64 B) plus 6 `uint32` indices (24 B), created
+once per renderer. Every tree instance references it; only the 80-byte
+per-card instance stream grows with foliage.
+
+Instance buffer stride is 80 bytes, matching `Foliage.vert` and the CPU
+`FoliageInstance` byte-for-byte: `vec4 centerSize`, `vec4 axisXStiffness`,
+`vec4 axisYPhase`, `vec4 axisZCell`, `vec4 tintFade`. `axisZCell.w` is the
+packed `FoliageInstance::atlasCell`
 (atlas array layer in the low three bits, deterministic 0..15 per-cluster card
 rank above it) as a float; the vertex shader extracts cell and rank and drops
 high ranks by projected card size (see
@@ -84,7 +90,7 @@ Exact wiring, kept outside this folder so other agents can land it:
 
 - `init()` and `setInstances()` are main-thread, outside-frame-recording calls. `setInstances()` destroys the previous buffer immediately; wait for the device to go idle if a prior frame can still read it.
 - `draw()` requires an active solid colour+depth scope whose colour format is the swapchain format (the current solid target) and depth format `VK_FORMAT_D32_SFLOAT`.
-- `atlasCell` is forwarded packed; the shader masks the cell out of the low three bits and clamps it to 0..5, so invalid cells never sample padding. The upload only guards against a negative field. A builder-side rank cap (`FoliageSettings::cardLod`) can reduce the uploaded card count before this call; `instanceCount()` is the reduced count.
+- `atlasCell` is uploaded packed; the shader clamps it at 0, masks the cell out of the low three bits and clamps the cell to 0..5, so invalid cells never sample padding. A builder-side rank cap (`FoliageSettings::cardLod`) can reduce the uploaded card count before this call; `instanceCount()` is the reduced count.
 - The per-card LOD is evaluated in the vertex shader from the packed rank and the projected card height; the renderer does not reorder, sort or filter the instance buffer.
 - The pipeline is two-sided (`VK_CULL_MODE_NONE`), depth test/write `LESS`, no blending. Alpha-to-coverage is intentionally omitted because the shared pipeline builder targets a single-sample attachment.
 - `cleanup()` must run while the device is valid and may be called after a failed `init()`.
