@@ -20,7 +20,6 @@
 
 namespace {
 constexpr size_t kNodeBytes = sizeof(OctreeRaymarchNode);
-constexpr size_t kPayloadBytes = sizeof(OctreeRaymarchPayload);
 constexpr size_t kRootBytes = sizeof(OctreeRaymarchRoot);
 
 // T8 diff granularity: one page per 64 KiB of node records (~683 records).
@@ -257,25 +256,23 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
 
     DescriptorAllocator descAlloc{app->getDevice(), app};
 
-    // Set=2: binding 0 = node table, binding 1 = layer roots, binding 2 =
-    // derived QEF payload. Bindings 0 and 2 are read by the fragment march and
-    // written by the payload derive compute pass, so their stage masks span
-    // both stages; binding 1 stays fragment-only.
-    VkDescriptorSetLayoutBinding bindings[3]{};
-    for (uint32_t b = 0; b < 3; ++b) {
+    // Set=2: binding 0 = node table, binding 1 = layer roots. The node table is
+    // read by the fragment march and written by the payload derive compute
+    // pass, so its stage mask spans both stages; binding 1 stays fragment-only.
+    VkDescriptorSetLayoutBinding bindings[2]{};
+    for (uint32_t b = 0; b < 2; ++b) {
         bindings[b].binding = b;
         bindings[b].descriptorCount = 1;
         bindings[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         bindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     }
     bindings[0].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
-    bindings[2].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
-    setLayout_ = descAlloc.createLayout(bindings, 3, 0, nullptr,
+    setLayout_ = descAlloc.createLayout(bindings, 2, 0, nullptr,
                                         "OctreeRaymarchRenderer: set2 layout");
 
     VkDescriptorPoolSize poolSize{};
     poolSize.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    poolSize.descriptorCount = 3u * RAYMARCH_FRAMES;
+    poolSize.descriptorCount = 2u * RAYMARCH_FRAMES;
     VkDescriptorPool pool = descAlloc.createPool(
         &poolSize, 1, RAYMARCH_FRAMES, 0, "OctreeRaymarchRenderer: pool");
     descAlloc.allocateSets(pool, setLayout_, RAYMARCH_FRAMES, sets_.data(),
@@ -546,7 +543,8 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
     // set-2 layout (sets 0/1 are declared only for index compatibility with the
     // shader's set=2 binding and are never accessed) and carries an 8-byte
     // compute push constant. A missing module or pipeline is non-fatal: the
-    // fragment march keeps its QEF / fixed-0.5 fallback.
+    // fragment march classifies at the cell centre and uses the fixed-0.5
+    // fallback.
     if (setLayout_ != VK_NULL_HANDLE) {
         try {
             VkShaderModule deriveModule =
@@ -673,8 +671,7 @@ bool OctreeRaymarchRenderer::bindSlotRevision(uint32_t fi, int revision) {
     if (slotRevision_[fi] == revision) return true;
 
     SharedRevision& rev = revisions_[revision];
-    if (rev.node.buffer == VK_NULL_HANDLE || rev.root.buffer == VK_NULL_HANDLE ||
-        rev.payload.buffer == VK_NULL_HANDLE)
+    if (rev.node.buffer == VK_NULL_HANDLE || rev.root.buffer == VK_NULL_HANDLE)
         return false;
 
     // Descriptor updates happen on the frame thread after this slot's fence,
@@ -687,9 +684,6 @@ bool OctreeRaymarchRenderer::bindSlotRevision(uint32_t fi, int revision) {
         .writeBuffer(sets_[fi], 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                      rev.root.buffer, 0,
                      app_->getClampedWholeSizeRange(rev.root.buffer))
-        .writeBuffer(sets_[fi], 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                     rev.payload.buffer, 0,
-                     app_->getClampedWholeSizeRange(rev.payload.buffer))
         .flush();
 
     if (slotRevision_[fi] >= 0) {
@@ -734,11 +728,9 @@ void OctreeRaymarchRenderer::destroyRevisionBuffers(SharedRevision& revision) {
     if (app_) {
         if (revision.node.buffer != VK_NULL_HANDLE) app_->destroyBuffer(revision.node);
         if (revision.root.buffer != VK_NULL_HANDLE) app_->destroyBuffer(revision.root);
-        if (revision.payload.buffer != VK_NULL_HANDLE) app_->destroyBuffer(revision.payload);
     }
     revision.node = Buffer{};
     revision.root = Buffer{};
-    revision.payload = Buffer{};
     revision.version = 0;
     revision.nodeCount = 0;
     revision.rootCount = 0;
@@ -1002,15 +994,8 @@ int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
     // covered by the copies below. The legacy fallback (no host arena) goes
     // through the engine's createDeviceLocalBuffer() exactly as before; it
     // cannot support partial uploads and has no host mirror.
-    const size_t payloadNodes =
-        (derivePipeline_ != VK_NULL_HANDLE && deriveLayout_ != VK_NULL_HANDLE)
-            ? nodeCount : 1;
     SharedRevision fresh;
     try {
-        fresh.payload = app_->createBuffer(
-            static_cast<VkDeviceSize>(payloadNodes * kPayloadBytes),
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, /*zeroInit=*/false);
         if (hostStaged) {
             fresh.node = app_->createBuffer(
                 nodeBytes,
@@ -1038,8 +1023,6 @@ int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
         if (app_) {
             if (fresh.node.buffer != VK_NULL_HANDLE) app_->destroyBuffer(fresh.node);
             if (fresh.root.buffer != VK_NULL_HANDLE) app_->destroyBuffer(fresh.root);
-            if (fresh.payload.buffer != VK_NULL_HANDLE)
-                app_->destroyBuffer(fresh.payload);
         }
         return -1;
     }
@@ -1173,8 +1156,6 @@ int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
                     app_->destroyBuffer(fresh.node);
                 if (fresh.root.buffer != VK_NULL_HANDLE)
                     app_->destroyBuffer(fresh.root);
-                if (fresh.payload.buffer != VK_NULL_HANDLE)
-                    app_->destroyBuffer(fresh.payload);
             }
             return -1;
         }
@@ -1195,15 +1176,12 @@ int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
         if (app_) {
             if (fresh.node.buffer != VK_NULL_HANDLE) app_->destroyBuffer(fresh.node);
             if (fresh.root.buffer != VK_NULL_HANDLE) app_->destroyBuffer(fresh.root);
-            if (fresh.payload.buffer != VK_NULL_HANDLE)
-                app_->destroyBuffer(fresh.payload);
         }
         return -1;
     }
     SharedRevision& rev = revisions_[static_cast<size_t>(revision)];
     rev.node = fresh.node;
     rev.root = fresh.root;
-    rev.payload = fresh.payload;
     rev.version = table.version;
     rev.nodeCount = static_cast<uint32_t>(nodeCount);
     rev.rootCount = static_cast<uint32_t>(rootCount);
@@ -1379,8 +1357,7 @@ void OctreeRaymarchRenderer::recordDerive(VkCommandBuffer cmd, uint32_t frameInd
     }
     SharedRevision& rev = revisions_[slotRevision_[fi]];
     if (derivePipeline_ == VK_NULL_HANDLE || deriveLayout_ == VK_NULL_HANDLE ||
-        sets_[fi] == VK_NULL_HANDLE || rev.payload.buffer == VK_NULL_HANDLE ||
-        rev.nodeCount == 0) {
+        sets_[fi] == VK_NULL_HANDLE || rev.nodeCount == 0) {
         recordHostWriteBarrier(cmd);
         return;
     }

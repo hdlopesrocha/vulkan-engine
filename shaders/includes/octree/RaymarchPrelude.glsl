@@ -205,8 +205,10 @@ float fragSnowCoverage = -1.0;
 bool roughnessEnabled = (ubo.roughnessEnabled != 0u);
 bool aoEnabled = (ubo.ambientOcclusionEnabled != 0u);
 
-// GPU SDF cell solver (QEF position + analytic normal) and the LandBrush /
-// NormalBrush material resolver used by the octree topology pass.
+// Shared SDF cell helpers (the raster QEF vertex solver and the analytic
+// normal) plus the LandBrush / NormalBrush material resolver. The raymarch
+// itself only uses the analytic normal and trilinear field; its surface
+// position/normal come from the direct ray hit.
 #include "../../includes/octree/SdfCell.glsl"
 #include "../../includes/octree/LandBrush.glsl"
 // Material + Lipschitz helpers shared with the once-per-revision payload pass
@@ -374,8 +376,8 @@ const float RM_WATER_LOD_SCALE = 0.25;
 // Hit-time ring gate (R3). The march stops descending at the first cell no
 // larger than rmLodCellSize(t), i.e. a cell covering at most the 8-pixel
 // screen-space target, and that coarsened cell is the one that shades the hit.
-// The finer Surface-Nets ring under it can only redistribute material / QEF /
-// normal detail inside the same few pixels, so rmResolveHitShading() skips the
+// The finer Surface-Nets ring under it can only redistribute material / normal
+// detail inside the same few pixels, so rmResolveHitShading() skips the
 // descent and uses the cell's stored payload instead. The factor is a fidelity
 // knob: 1.0 is exactly the march's own stop test (largest win, cell-sized
 // material/normal snapping on distant terrain), 0.5 only gates hits whose cell
@@ -383,13 +385,16 @@ const float RM_WATER_LOD_SCALE = 0.25;
 // delta), 0.0 disables the gate.
 const float RM_RING_LOD_FACTOR = 0.5;
 
-// Resolve a node's shading material at a given QEF position. Shared by the
-// march's cache (position solved from the node) and the hit-time material
-// blend (positions solved once for every ring cell). The classifier itself
+vec3 rmCellCenter(uint id) {
+    return rmNodeMin(id) + vec3(0.5 * rmNodeSize(id));
+}
+
+// Resolve a node's shading material at its cell centre. The classifier itself
 // lives in RaymarchMaterial.glsl so OctreeDerive.comp resolves the identical
-// index into meta.x. The no-fallback variant compiles this classifier out.
+// index into meta.x. Only sentinel (LAND/NORMAL) brushes need the classifier.
+// The no-fallback variant compiles this classifier out.
 #ifndef OCTREE_NO_FALLBACK
-int rmResolveMaterialAt(uint id, vec3 qefPos) {
+int rmResolveMaterialAt(uint id) {
     int raw = rmNodes[id].meta.z;
     if (raw != LAND_BRUSH_INDEX && raw != NORMAL_BRUSH) return raw;
 
@@ -398,34 +403,11 @@ int rmResolveMaterialAt(uint id, vec3 qefPos) {
     for (int i = 0; i < 8; ++i) sdf[i] = rmNodeSdf(id, i);
     vec3 mn = rmNodeMin(id);
     float sz = rmNodeSize(id);
-    vec3 n = sdfCellNormal(sdf, mn, sz, qefPos);
-    return rmResolveMaterialAtCorners(raw, sdf, mn, sz, qefPos, n);
+    vec3 center = rmCellCenter(id);
+    vec3 n = sdfCellNormal(sdf, mn, sz, center);
+    return rmResolveMaterialAtCorners(raw, center, n);
 }
 #endif
-
-bool rmQefCached(uint id) {
-    return (uint(rmNodes[id].meta.w) & RM_FLAG_QEF) != 0u;
-}
-
-// Node QEF vertex position (the same value the raster vertex payload carries).
-// OctreeDerive.comp computed it once per revision; the fragment only solves it
-// when the payload is unavailable (derive module missing / allocation failure).
-vec3 rmCellQef(uint id) {
-    if (rmQefCached(id)) {
-        rmCount(RM_COUNTER_QEF_PAYLOAD);
-        return rmPayload[id].qef.xyz;
-    }
-#ifdef OCTREE_NO_FALLBACK
-    // Defined degradation without the solver. The renderer only selects this
-    // variant when the derive pass is available, so this path is defensive.
-    return rmNodeMin(id) + 0.5 * rmNodeSize(id);
-#else
-    rmCount(RM_COUNTER_QEF_SOLVES);
-    float sdf[8];
-    for (int i = 0; i < 8; ++i) sdf[i] = rmNodeSdf(id, i);
-    return sdfCellPosition(sdf, rmNodeMin(id), rmNodeSize(id));
-#endif
-}
 
 // Final material of a node, bit-for-bit the OctreeTriangles.comp
 // nodeResolvedBrush() + writeVertexOnce() rule. A LAND cell that classifies as
@@ -436,7 +418,7 @@ vec3 rmCellQef(uint id) {
 int rmResolvedBrush(uint id) {
     // Payload cache: OctreeDerive.comp already resolved the material into
     // meta.x once per revision. Only slots whose derive pass never ran (module
-    // missing) or nodes without the flag take the QEF fallback below.
+    // missing) or nodes without the flag take the centre classification below.
     if ((uint(rmNodes[id].meta.w) & RM_FLAG_PAYLOAD) != 0u) return rmNodes[id].meta.x;
     int raw = rmNodes[id].meta.z;
     if (raw != LAND_BRUSH_INDEX && raw != NORMAL_BRUSH) return raw;
@@ -446,22 +428,21 @@ int rmResolvedBrush(uint id) {
     // fall back to material 0 rather than an out-of-range sentinel index.
     return 0;
 #else
-    return rmResolveMaterialAt(id, rmCellQef(id));
+    return rmResolveMaterialAt(id);
 #endif
 }
 
 // Ring material lookup. The payload pass resolved the identical LandBrush /
 // NormalBrush classifier result into meta.x, so the hit ring must not rerun the
 // branchy Perlin classifier per quadrant cell. Cells without a payload (derive
-// unavailable) keep the fragment-side classifier, using the ring's already
-// solved QEF position instead of solving it again.
-int rmRingMaterial(uint id, vec3 qp) {
+// unavailable) keep the fragment-side centre classifier.
+int rmRingMaterial(uint id) {
     if ((uint(rmNodes[id].meta.w) & RM_FLAG_PAYLOAD) != 0u) return rmNodes[id].meta.x;
 #ifdef OCTREE_NO_FALLBACK
     int raw = rmNodes[id].meta.z;
     return (raw == LAND_BRUSH_INDEX || raw == NORMAL_BRUSH) ? 0 : raw;
 #else
-    return rmResolveMaterialAt(id, qp);
+    return rmResolveMaterialAt(id);
 #endif
 }
 
@@ -472,17 +453,9 @@ vec3 rmNodeNormal(uint id, vec3 p) {
     return sdfCellNormal(sdf, rmNodeMin(id), rmNodeSize(id), p);
 }
 
-// Normal at the node's QEF vertex. Exact consumers (the ring) can use the
-// stored vector; hit-point consumers keep rmNodeNormal() because their sample
-// position differs from the QEF vertex.
-vec3 rmNodeNormalAtQef(uint id, vec3 qp) {
-    if (rmQefCached(id)) return rmPayload[id].normal.xyz;
-    return rmNodeNormal(id, qp);
-}
-
-// Per-invocation material cache. rmResolvedBrush() runs the QEF solver
-// (sdfCellPosition + sdfCellNormal), so resolve it once per visited node instead
-// of once per march step. GLSL globals here are invocation-local.
+// Per-invocation material cache. rmResolvedBrush() may run the classifier and
+// a cell gradient, so resolve it once per visited node instead of once per
+// march step. GLSL globals here are invocation-local.
 uint rmBrushNode = 0xFFFFFFFFu;
 int rmBrushValue = RAYMARCH_DISCARD_BRUSH;
 int rmCachedBrush(uint id) {
@@ -810,12 +783,13 @@ vec3 rmDisplacedNormal(uint id, int material, vec3 p, vec3 baseNormal,
 //   * find the cell edge nearest the hit that carries a sign change,
 //   * sample the four quadrant cells around it exactly like sampleQuadrants()
 //     in OctreeTriangles.comp,
-//   * use their QEF vertices — displaced by the same per-vertex tessellation
-//     offset the raster TES applies — as the triangle corners and barycentric
-//     weights, falling back to inverse-distance blending when the hit lands
-//     slightly off the dual mesh.
-// This makes material transitions across cell boundaries as smooth as the
-// raster mesh instead of snapping to the hit cell's brush.
+//   * use each cell's centre as the triangle corner and barycentric weight,
+//     falling back to inverse-distance blending when the hit lands slightly
+//     off the dual mesh. The direct march hit and its gradient normal remain
+//     the shaded surface; the ring only blends the neighbouring cell payloads.
+// This smooths material transitions across cell boundaries instead of snapping
+// to the hit cell's brush. The corner weights are cell-centre barycentrics,
+// not the raster QEF triangle.
 
 const uint RM_INVALID_NODE = 0xFFFFFFFFu;
 
@@ -991,12 +965,7 @@ RmSurfaceBlend rmDefaultBlend(uint id) {
     return b;
 }
 
-// `applyDisplacement` mirrors rmField's gate: the water layer's NormalBrush
-// cells resolve to material 0, but the raster water surface never receives the
-// solid material height-map displacement, so its ring corners must stay on the
-// flat interface.
-RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit, vec3 displacedHit,
-                            bool applyDisplacement) {
+RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit) {
     RmSurfaceBlend outBlend = rmDefaultBlend(hitId);
 
     float sz = rmNodeSize(hitId);
@@ -1058,11 +1027,10 @@ RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit, vec3 displacedH
     }
 
     // sampleQuadrants(): four cells around the edge, deduped by node/position.
-    // Each corner keeps the raster vertex payload (QEF position, material,
-    // type, UV scale, HSV) and its per-vertex tessellation-displaced position,
-    // which is what the raster triangle's corners actually are.
+    // Each corner keeps the cell payload (material, type, UV scale, HSV) and
+    // its centre, which weights the blend. The surface position and normal are
+    // the march's direct hit and gradient, not a reconstructed vertex.
     uint ringId[4];
-    vec3 ringBase[4];
     vec3 ringPos[4];
     vec3 ringNormal[4];
     int ringMat[4];
@@ -1083,10 +1051,10 @@ RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit, vec3 displacedH
         bool nonSurfaceStop;
         uint id = rmFindNodeFromStack(root, hitId, sp, nonSurfaceStop);
         if (nonSurfaceStop || id == RM_INVALID_NODE || !rmBlendCellValid(id)) continue;
-        vec3 qp = rmCellQef(id);
+        vec3 cp = rmCellCenter(id);
         bool duplicate = false;
         for (int k = 0; k < ringCount; ++k) {
-            vec3 dq = qp - ringBase[k];
+            vec3 dq = cp - ringPos[k];
             if (ringId[k] == id || dot(dq, dq) <= dedupEps * dedupEps) {
                 rmCount(RM_COUNTER_RING_DUPLICATES);
                 duplicate = true;
@@ -1094,14 +1062,10 @@ RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit, vec3 displacedH
             }
         }
         if (!duplicate && ringCount < 4) {
-            int m = rmRingMaterial(id, qp);
-            vec3 n = rmNodeNormalAtQef(id, qp);
-            float disp = applyDisplacement ? rmDisplacementN(id, m, qp, n) : 0.0;
             ringId[ringCount] = id;
-            ringBase[ringCount] = qp;
-            ringPos[ringCount] = qp + n * disp;
-            ringNormal[ringCount] = n;
-            ringMat[ringCount] = m;
+            ringPos[ringCount] = cp;
+            ringNormal[ringCount] = rmNodeNormal(id, cp);
+            ringMat[ringCount] = rmRingMaterial(id);
             ringType[ringCount] = int(rmNodes[id].hsv0.w + 0.5);
             ringUv[ringCount] = rmNodes[id].hsv1.xy;
             ringHsv[ringCount] = rmNodes[id].hsv0.xyz;
@@ -1118,12 +1082,11 @@ RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit, vec3 displacedH
         if (rmOwnerLess(ringId[i], ringId[owner])) owner = i;
     }
     if (owner > 0) {
-        uint rid[4]; vec3 rbase[4]; vec3 rpos[4]; vec3 rnorm[4];
+        uint rid[4]; vec3 rpos[4]; vec3 rnorm[4];
         int rmat[4]; int rtype[4]; vec2 ruv[4]; vec3 rhsv[4];
         for (int i = 0; i < ringCount; ++i) {
             int k = (i + owner) % ringCount;
             rid[i] = ringId[k];
-            rbase[i] = ringBase[k];
             rpos[i] = ringPos[k];
             rnorm[i] = ringNormal[k];
             rmat[i] = ringMat[k];
@@ -1133,7 +1096,6 @@ RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit, vec3 displacedH
         }
         for (int i = 0; i < ringCount; ++i) {
             ringId[i] = rid[i];
-            ringBase[i] = rbase[i];
             ringPos[i] = rpos[i];
             ringNormal[i] = rnorm[i];
             ringMat[i] = rmat[i];
@@ -1150,11 +1112,11 @@ RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit, vec3 displacedH
     vec3 triW = vec3(1.0, 0.0, 0.0);
     bool haveWeights = false;
     if (ringCount == 3) {
-        haveWeights = rmBary(displacedHit, ringPos[0], ringPos[1], ringPos[2], triW);
+        haveWeights = rmBary(baseHit, ringPos[0], ringPos[1], ringPos[2], triW);
     } else {
         vec3 w0, w1;
-        bool ok0 = rmBary(displacedHit, ringPos[0], ringPos[1], ringPos[2], w0);
-        bool ok1 = rmBary(displacedHit, ringPos[0], ringPos[2], ringPos[3], w1);
+        bool ok0 = rmBary(baseHit, ringPos[0], ringPos[1], ringPos[2], w0);
+        bool ok1 = rmBary(baseHit, ringPos[0], ringPos[2], ringPos[3], w1);
         float min0 = ok0 ? min(min(w0.x, w0.y), w0.z) : -1e9;
         float min1 = ok1 ? min(min(w1.x, w1.y), w1.z) : -1e9;
         if (ok0 && (min0 >= -0.02 || min1 < min0)) {
@@ -1177,7 +1139,7 @@ RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit, vec3 displacedH
         float dw[4];
         float eps2 = dedupEps * dedupEps;
         for (int i = 0; i < ringCount; ++i) {
-            vec3 dq = ringPos[i] - displacedHit;
+            vec3 dq = ringPos[i] - baseHit;
             dw[i] = 1.0 / (dot(dq, dq) + eps2);
         }
         // Keep the three strongest quadrants (the raster never blends four).
@@ -1246,8 +1208,9 @@ RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit, vec3 displacedH
     outBlend.uvScales[1] = u1 >= 0 ? (mats[1] == u1 ? uvs[1] : uvs[2]) : uvs[0];
     outBlend.uvScales[2] = u2 >= 0 ? uvs[2] : uvs[0];
     outBlend.hsv = hsvs[0] * w.x + hsvs[1] * w.y + hsvs[2] * w.z;
-    // Raster fragNormal is the barycentric interpolation of the per-vertex
-    // cell normals; blend the same corner normals here.
+    // Smooth the per-cell analytic normals across the same fan. The solid
+    // path keeps the direct hit gradient; the water shader consumes this
+    // blend to avoid flat-shaded facets on curved water bodies.
     outBlend.normal = ringNormal[ci0] * w.x + ringNormal[ci1] * w.y + ringNormal[ci2] * w.z;
     return outBlend;
 }
@@ -1967,7 +1930,7 @@ float rmSdfAO(uint rootNode, uint hitNode, vec3 p, vec3 n, int material,
         bool nonSurface;
         uint id = rmFindNodeFromStack(rootNode, hitNode, q, nonSurface);
         if (id == RM_INVALID_NODE || nonSurface) continue;
-        int probeMat = rmRingMaterial(id, q);
+        int probeMat = rmRingMaterial(id);
         float bBase, bMax;
         float f = rmField(id, q, probeMat, false, bBase, bMax);
         if (!rmIsFinite(f)) continue;
@@ -2032,12 +1995,12 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
         if (blendCell == RM_INVALID_NODE || baseCellNonSurface) blendCell = node;
         // A CSG hit has no undisplaced base point; the ring must not apply the
         // surface-displacement corner offset.
-        h.blend = rmBlendAtHit(rootNode, blendCell, h.basePos, hitPos, !csg);
+        h.blend = rmBlendAtHit(rootNode, blendCell, h.basePos);
     }
 
     // True displacement: use normal(grad(base - disp)) computed by
-    // rmDisplacedNormal at the accepted hit. The ring's per-vertex base
-    // normals are only a raster-parity fallback for the undisplaced path.
+    // rmDisplacedNormal at the accepted hit. The ring supplies only the
+    // material payload blend, so the fallback is the direct gradient.
     if (csg) {
         // rmHitAllowed already solved the combined-field gradient.
         h.normal = (dot(acceptedNormal, acceptedNormal) > 1e-12)
@@ -2050,12 +2013,12 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
         h.normal = (dot(acceptedNormal, acceptedNormal) > 1.0e-12)
             ? normalize(acceptedNormal) : baseNormal;
     } else {
+        // Direct ray-march normal: the trilinear field gradient at the hit.
         vec3 fallbackNormal = baseNormal;
         if (dot(fallbackNormal, fallbackNormal) <= 1e-12) {
             fallbackNormal = rmNodeNormal(node, hitPos);
         }
-        h.normal = (dot(h.blend.normal, h.blend.normal) > 1e-12)
-            ? normalize(h.blend.normal) : fallbackNormal;
+        h.normal = fallbackNormal;
     }
     if (dot(h.normal, rd) > 0.0) h.normal = -h.normal; // front surface only
     h.blendCell = blendCell;

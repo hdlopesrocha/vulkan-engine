@@ -1,6 +1,6 @@
 # `shaders/includes/octree/` API
 
-Octree raymarch infrastructure: the node table and payload layout, table traversal, bit-exact cell solving, terrain material classification, the true-displacement field, the primary/shadow marches and the shared shading body.
+Octree raymarch infrastructure: the node table, table traversal, bit-exact cell solving (shared with the raster mesher), terrain material classification, the true-displacement field, the primary/shadow marches and the shared shading body. The raymarch hit position and normal are the direct ray hit and field gradient; no QEF vertex is solved in the march.
 
 ## Entry points / bindings
 
@@ -12,7 +12,6 @@ Bindings declared here:
 |------|---------|-------------|
 | `RaymarchTable.glsl` | set 2 binding 0 | `readonly buffer RaymarchNodes { RaymarchNode rmNodes[]; }` |
 | `RaymarchTable.glsl` | set 2 binding 1 | `readonly buffer RaymarchRoots { RaymarchRoot rmRoots[]; }` |
-| `RaymarchTable.glsl` | set 2 binding 2 | `readonly buffer RaymarchPayloads { RaymarchPayload rmPayload[]; }` |
 | `RaymarchPrelude.glsl` | set 0 binding 19 | `sampler2D ssrColorTex` |
 | `RaymarchPrelude.glsl` | set 0 binding 20 | `sampler2D ssrDepthTex` |
 | `RaymarchPrelude.glsl` | set 1 binding 0 | brush block, via [`../brush/BrushSdf.glsl`](../brush/BrushSdf.glsl) |
@@ -42,10 +41,10 @@ Include order: `RaymarchTable.glsl` first; `RaymarchPrelude.glsl` then pulls `Lo
 - `bool sdfIsFinite(float v)` — sentinel-safe finite test.
 - `vec3 sdfCellCorner(vec3 mn, float sz, int idx)` — corner position; bit2 = x, bit1 = y, bit0 = z.
 - `int sdfEvalType(float sdf[8])` — `SDF_TYPE_EMPTY` / `SURFACE` / `SOLID`.
-- `vec3 sdfCellNormal(float sdf[8], vec3 mn, float sz, vec3 position)` — QEF/analytic normal.
+- `vec3 sdfCellNormal(float sdf[8], vec3 mn, float sz, vec3 position)` — analytic trilinear gradient normal (also used at every QEF edge plane).
 - `float sdfDet3(mat3 m)` — GLM-order 3×3 determinant.
 - `vec3 sdfSolveLinearSystem(mat3 A, vec3 b)` — Cramer solve in GLM order.
-- `vec3 sdfCellPosition(float sdf[8], vec3 mn, float sz)` — QEF vertex position.
+- `vec3 sdfCellPosition(float sdf[8], vec3 mn, float sz)` — QEF vertex position for the raster/virtual-refinement mesher; the raymarch does not call it.
 
 ### Material classification (`LandBrush.glsl`, `RaymarchMaterial.glsl`)
 
@@ -56,7 +55,7 @@ Include order: `RaymarchTable.glsl` first; `RaymarchPrelude.glsl` then pulls `Lo
 - `int landRockBase(int band)` / `int landRockSeam(int band)` / `float landRockField(vec2 xz)` / `int landRockMaterial(vec2 xz)` — seven-entry steep-face palette (Rough_rock_021/006/018/001, rock moss, wet rocks, canyon rock) with seams; the field runs at ~830 m.
 - `int landMaterialIndex(in vec3 pos, in vec3 normal)` — full height/slope/biome classifier.
 - `int resolveLandBrush(in int brush, in vec3 pos, in vec3 normal)` — resolve land/normal sentinels.
-- `int rmResolveMaterialAtCorners(int raw, float sdf[8], vec3 mn, float sz, vec3 qefPos, vec3 n)` — cached-payload material resolution.
+- `int rmResolveMaterialAtCorners(int raw, vec3 pos, vec3 n)` — cached-payload material resolution at a surface sample.
 - `float rmLipBound(float sdf[8], float sz)` — conservative Lipschitz bound; 2.0 for non-finite corners.
 
 ### Displacement field (`DisplacementField.glsl`)
@@ -110,7 +109,7 @@ Internal pattern helpers (not consumer-facing): `rmSdHexagon2`, `rmTriangleScale
 - `void rmInsertRootInterval(inout RmRootInterval iv[RM_MAX_ROOTS], inout int count, uint root, float t0, float t1)` — stable front-to-back insertion.
 - `bool rmRootBoxIsCube()` / `void rmRootTestBox(uint root, out vec3 mn, out vec3 mx)` — root rejection box.
 
-Internal march helpers: `rmResolveMaterialAt`, `rmQefCached`, `rmCellQef`, `rmResolvedBrush`, `rmRingMaterial`, `rmNodeNormal`, `rmNodeNormalAtQef`, `rmCachedBrush`, `rmDisplacementN`, `rmDisplacement` (two overloads), `rmDisplacementWavelengthForNode`, `rmRejectStep`, `rmCsgNormal`, `rmTessLevel`, `rmDescendFrom`, `rmNodeContains`, `rmNodeContainsInterior`, `rmFindNodeAtImpl`, `rmFindNodeFromStack`, `rmBlendCellValid`, `rmOwnerLess`, `rmEdgeAxes`, `rmQuadrantSigns`, `rmBary`, `rmDefaultBlend`, `rmLayerDebugColor`, `rmLodHeat`, `rmHash01`, `rmCellLocal`, `rmCellEdge`, `rmCellDepth`, `rmRefineCrossing`, `rmHitAllowed`, `rmIndirectDistance`, `rmIndirectAlbedo`.
+Internal march helpers: `rmCellCenter`, `rmResolveMaterialAt`, `rmResolvedBrush`, `rmRingMaterial`, `rmNodeNormal`, `rmCachedBrush`, `rmDisplacementN`, `rmDisplacement` (two overloads), `rmDisplacementWavelengthForNode`, `rmRejectStep`, `rmCsgNormal`, `rmTessLevel`, `rmDescendFrom`, `rmNodeContains`, `rmNodeContainsInterior`, `rmFindNodeAtImpl`, `rmFindNodeFromStack`, `rmBlendCellValid`, `rmOwnerLess`, `rmEdgeAxes`, `rmQuadrantSigns`, `rmBary`, `rmDefaultBlend`, `rmLayerDebugColor`, `rmLodHeat`, `rmHash01`, `rmCellLocal`, `rmCellEdge`, `rmCellDepth`, `rmRefineCrossing`, `rmHitAllowed`, `rmIndirectDistance`, `rmIndirectAlbedo`.
 
 ### Shading body (`RaymarchShadeBody.glsl`)
 
@@ -126,7 +125,6 @@ Internal march helpers: `rmResolveMaterialAt`, `rmQefCached`, `rmCellQef`, `rmRe
 |------|--------|-------------------|
 | `RaymarchRoot` | `uint node`, `int layerId`, `uint kind`, `uint pad`, `vec4 surfaceMin`, `vec4 surfaceMax` | std430, 48 B; `kind` 0 solid, 1 water. CPU twin `OctreeRaymarchRoot` (`utils/OctreeRaymarchTable.hpp`). |
 | `RaymarchNode` | `vec4 sdf0`, `vec4 sdf1`, `vec4 cubeMinSize` (xyz min, w edge), `ivec4 meta` (x lod/material, y childBase, z brush, w flags), `vec4 hsv0` (hsv.xyz, textureType), `vec4 hsv1` (data.xy, 1/Lipschitz, w child mask) | std430, 96 B. CPU twin `OctreeRaymarchNode`. |
-| `RaymarchPayload` | `vec4 qef` (xyz position, w = 1), `vec4 normal` (xyz normal, w = 0) | 32 B, one sector per node. CPU twin `OctreeRaymarchPayload`. |
 | `RmDisplacement` | `bool enabled`, `bool legacy`, `int material`, `int textureIndex`, `float amplitude`, `frequency`, `offset`, `strength`, `bounds`, `maxAbs`, `int pattern`, `bool voronoiCells`, `int operation`, `float patternDisplacement`, `patternRepeat`, `patternTime`, `vec3 patternVelocity`, `float patternIntensity`, `patternRadius`, `patternHeight`, `patternTopRadius`, `patternVariation`, `vec3 patternAxis`, `int patternAxisMode`, `bool patternCaps`, `int patternTarget`, `float patternBlend`, `patternBlendEasing`, `patternBlendRamp`, `patternBlendRampOffset`, `patternBlendRampLength`, `patternTargetRadius`, `patternTargetHeight`, `patternTargetTopRadius` | Resolved material displacement config; local value. |
 | `RmShape` | `int type`, `float radius`, `height`, `topRadius`, `size`, `bool openShell` | Pattern shape description. |
 | `RmPatternFrame` | `vec3 axis`, `bitangent`, `normal`, `cell`, `local`; `float repeat`, `age`, `intensity` | Per-cell pattern frame. |
@@ -135,14 +133,14 @@ Internal march helpers: `rmResolveMaterialAt`, `rmQefCached`, `rmCellQef`, `rmRe
 | `RmRootInterval` | `uint root`, `float t0`, `float t1` | Root sort entry. |
 | `RmWaterSurface` | `vec3 normal`, `float height` | SDF water interface sample. |
 
-Constants: `RM_FLAG_LEAF 1u`, `RM_FLAG_PAYLOAD 2u`, `RM_FLAG_QEF 4u`; `RM_TYPE_EMPTY 0`, `RM_TYPE_SURFACE 1`, `RM_TYPE_SOLID 2`; `RM_SECONDARY_DISPLACE 0`, `UNION 1`, `INTERSECTION 2`, `SUBTRACT 3`; `RM_PATTERN_TEXTURE 0` through `RM_PATTERN_STAR_ICOSAHEDRON 13` (14 patterns); `RM_INF` (positive-infinity sentinel); `RM_INVALID_NODE 0xFFFFFFFFu`; `RM_MATERIAL_DISCARD -1`.
+Constants: `RM_FLAG_LEAF 1u`, `RM_FLAG_PAYLOAD 2u`; `RM_TYPE_EMPTY 0`, `RM_TYPE_SURFACE 1`, `RM_TYPE_SOLID 2`; `RM_SECONDARY_DISPLACE 0`, `UNION 1`, `INTERSECTION 2`, `SUBTRACT 3`; `RM_PATTERN_TEXTURE 0` through `RM_PATTERN_STAR_ICOSAHEDRON 13` (14 patterns); `RM_INF` (positive-infinity sentinel); `RM_INVALID_NODE 0xFFFFFFFFu`; `RM_MATERIAL_DISCARD -1`.
 
 Budget constants: `RM_MAX_STEPS 1024` (default `pc.primarySteps`), `RM_PRIMARY_MIN_STEPS 64`, `RM_PRIMARY_LOD_FULL_DIST 300.0`, `RM_PRIMARY_LOD_FAR_DIST 3000.0`, `RM_PRIMARY_LOD_MIN_STEPS 512`, `RM_DISPLACEMENT_STEPS 512`, `RM_SECONDARY_STEPS 512`, `RM_SHADOW_STEPS 256`, `RM_MAX_STACK 24` (all raymarch LOD knobs are UBO values at runtime: `ubo.raymarchLodPixels` is the screen-space cell target used by `rmLodCellSize`, `ubo.raymarchLodFullDist`/`raymarchLodFarDist` drive `rmPrimaryStepBudget`; the `RM_LOD_CELL_PIXELS`/`RM_PRIMARY_LOD_*` constants are the defaults when the UBO values are unset; `RM_WATER_LOD_SCALE` (0.25) multiplies the LOD cell target for water roots, because their prisms are only a few metres thick and a solid-rate cell samples over them and breaks rivers into dots), `RM_MAX_ROOTS 32`; water reflection LOD `RM_WATER_REFLECTION_LOD_FULL_DIST 400.0`, `RM_WATER_REFLECTION_LOD_FAR_DIST 2000.0`, `RM_WATER_REFLECTION_LOD_MIN_STEPS 256`. The full/near distance must stay below the corresponding far distance in both ramps.
 
 ## Contracts
 
 - The node table stores surface cells only, flattened breadth-first per layer; absent non-surface children are encoded in the parent (`meta.w` bits 16..31) and are skipped. Pruned surface children fall back to the parent trilinear field.
-- `meta.w` packing is shared with `utils/OctreeRaymarchTable.hpp`: bit 0 leaf, bit 1 derived payload, bit 2 QEF payload, bits 8..15 pruned mask, bits 16..31 two-bit child SpaceType. Do not reuse bits.
+- `meta.w` packing is shared with `utils/OctreeRaymarchTable.hpp`: bit 0 leaf, bit 1 derived payload (material + Lipschitz), bits 8..15 pruned mask, bits 16..31 two-bit child SpaceType. Do not reuse bits.
 - `SdfCell.glsl` is the runtime's only Cartesian cell solver; sensitive expressions are marked `precise` and spelled out to stay bit-identical to the CPU walker.
 - The displaced surface is `F(p) = d_original(p) - h(p)`, the zero level set. Camera and shadow rays include the same `DisplacementField.glsl`, so they cannot drift. Dynamic snow adds `- snowHeight(p, baseNormal)` on top of that field. Shadow rays set `rmShadowFieldPass`, which skips the snow offset and traces the base terrain; near the origin a negative sample skips the owning cell (`max(biasDist*2, nodeSize)`) and the shadow bias floor is `lodCell*0.05` to remove cell-shaped self-shadow blocks at coarse inherited LODs.
 - Every shadow ray inherits the hit's `rmInheritedLodSize`; the primary and shadow LOD must match for every shaded pixel (`DEBUG_MODE_PRIMARY_LOD`/`SHADOW_LOD`).
@@ -155,4 +153,4 @@ Budget constants: `RM_MAX_STEPS 1024` (default `pc.primarySteps`), `RM_PRIMARY_M
 - Primary distance LOD (T1): `rmTraversePrimary` reduces the budget only for roots entered beyond `RM_PRIMARY_LOD_FULL_DIST` (300 m), reaching `RM_PRIMARY_LOD_MIN_STEPS` (512) at `RM_PRIMARY_LOD_FAR_DIST` (3000 m); the near tier is exactly `pc.primarySteps`, and an A/B at or below 512 is unchanged. The reduction is an iteration ceiling only: `rmMarchRoot` still writes the full hit record for any accepted distance. The sky/horizon early-out (`rmPrimaryRayEscapesUpward`) and the empty-interval early-out return the cleared record, i.e. they behave exactly like a march that found nothing.
 - `RM_MAX_ROOTS` is 32 (T7; the renderer's `SHADER_MAX_ROOTS` must match). It sizes `RmRootInterval iv[RM_MAX_ROOTS]` in the primary, shadow and water-bed root lists and is exactly the width of `hiddenRootMask`; roots past it use the unsorted fallback loop and disable the sky/horizon early-out (which needs to scan every root).
 - `rmDebugIterations` is per-invocation telemetry. The split trace is the only path that persists it (record `meta.w`); the shading pass restores it for `DEBUG_MODE_PRIMARY_MARCH_ITERATIONS`, while the single-pass entry point reads its own global directly (that is what `needsMarchTelemetry()` guards).
-- Related API: [`../brush/API.md`](../brush/API.md), [`../solid/API.md`](../solid/API.md), [`../weather/API.md`](../weather/API.md), [`../physics/API.md`](../physics/API.md), [`../../types/API.md`](../../types/API.md), [`../../../docs/raymarch-octree.tex`](../../../docs/raymarch-octree.tex), [`../../../docs/raymarch-displacement.md`](../../../docs/raymarch-displacement.md), [`../../../docs/qef_gpu.tex`](../../../docs/qef_gpu.tex).
+- Related API: [`../brush/API.md`](../brush/API.md), [`../solid/API.md`](../solid/API.md), [`../weather/API.md`](../weather/API.md), [`../physics/API.md`](../physics/API.md), [`../../types/API.md`](../../types/API.md), [`../../../docs/raymarch-octree.tex`](../../../docs/raymarch-octree.tex), [`../../../docs/raymarch-displacement.md`](../../../docs/raymarch-displacement.md), [the historical `../../../docs/qef_gpu.tex`](../../../docs/qef_gpu.tex).

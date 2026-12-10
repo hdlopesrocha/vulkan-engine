@@ -1,6 +1,6 @@
 # `shaders/computation/octree/` API
 
-GPU octree geometry interface: a per-node virtual-refinement pre-pass, a per-scan-cell Surface-Nets topology pass that writes the packed vertex/index pools, and a once-per-revision raymarch payload cache.
+GPU octree geometry interface: a per-node virtual-refinement pre-pass, a per-scan-cell Surface-Nets topology pass that writes the packed vertex/index pools, and a once-per-revision raymarch material/Lipschitz cache.
 
 ## Entry points
 
@@ -8,7 +8,7 @@ GPU octree geometry interface: a per-node virtual-refinement pre-pass, a per-sca
 |------|------------|----------------|----------------|
 | `OctreeVirtualRefine.comp` | `64 x 1 x 1` | [`OctreeTopologyCompute.cpp`](../../../services/OctreeTopologyCompute.cpp) | Reads set 0 bindings 0-3 (node SDF corners, cubes and metadata). Writes binding 12 `refinedPos` (`vec4[]`; `w = 1` only for a usable refined position) and binding 13 diagnostic `stats` (`uint[]`). Dispatching `ceil(nodeCount / 64)`; called only when virtual refinement is enabled, before `OctreeTriangles.comp`. |
 | `OctreeTriangles.comp` | `64 x 1 x 1` | [`OctreeTopologyCompute.cpp`](../../../services/OctreeTopologyCompute.cpp) | Reads set 0 bindings 0-7 (node table and compacted `cellIds`), optionally binding 12 (`refinedPos` when `pc.refine = 1`). Writes binding 8 `Counters`, binding 9 `nodeWritten`, binding 10 packed vertex pool and binding 11 packed index pool. Dispatching `ceil(cellCount / 64)`. |
-| `OctreeDerive.comp` | `64 x 1 x 1` | [`OctreeRaymarchRenderer.cpp`](../../../vulkan/renderer/octree/OctreeRaymarchRenderer.cpp) | Set 2: reads/writes `RaymarchNodes` (binding 0) and writes `RaymarchPayloads` (binding 2). The node record gains resolved material, Lipschitz bound and the `RM_FLAG_PAYLOAD`/`RM_FLAG_QEF` flags; the payload gains QEF position/normal. Dispatching `ceil(nodeCount / 64)` once per table revision. |
+| `OctreeDerive.comp` | `64 x 1 x 1` | [`OctreeRaymarchRenderer.cpp`](../../../vulkan/renderer/octree/OctreeRaymarchRenderer.cpp) | Set 2: reads/writes `RaymarchNodes` (binding 0). The node record gains resolved material, Lipschitz bound and the `RM_FLAG_PAYLOAD` flag. Dispatching `ceil(nodeCount / 64)` once per table revision. |
 
 ## Parameters
 
@@ -16,7 +16,7 @@ GPU octree geometry interface: a per-node virtual-refinement pre-pass, a per-sca
 
 `OctreeVirtualRefine.comp` and `OctreeTriangles.comp` consume the flattened node table mirrored by [`OctreeGpuNode`](../../../services/OctreeGpuNode.hpp): `sdf0`/`sdf1` (8 corner samples, may carry `INFINITY`), `cubeMinSize` (`xyz` min, `w` edge length), `meta` (`lod`, `type`, `brushIndex`, `flags`; `flags` bit 0 = leaf, bits 1+ = `(vertexSlot + 1) << 1`), `nodeHsv` (2 `vec4` per node), `child03`/`child47` (8 child indices, `-1` absent) and `cellIds` (compacted scan-cell node indices).
 
-`OctreeDerive.comp` consumes the 96 B raymarch record from [`RaymarchNodeRecord.glsl`](../../includes/octree/RaymarchNodeRecord.glsl) and writes the 32 B [`RaymarchPayload`](../../includes/octree/RaymarchPayload.glsl): `vec4 qef` (`xyz` position, `w = 1`) and `vec4 normal` (`xyz`, `w = 0`). Material resolution and the Lipschitz bound come from [`RaymarchMaterial.glsl`](../../includes/octree/RaymarchMaterial.glsl) (`rmResolveMaterialAtCorners`, `rmLipBound`).
+`OctreeDerive.comp` consumes the 96 B raymarch record from [`RaymarchNodeRecord.glsl`](../../includes/octree/RaymarchNodeRecord.glsl) and writes the resolved material and inverse Lipschitz bound back into its dead fields. The classifier samples the cell centre and its analytic gradient; no QEF vertex is solved. Material resolution and the Lipschitz bound come from [`RaymarchMaterial.glsl`](../../includes/octree/RaymarchMaterial.glsl) (`rmResolveMaterialAtCorners`, `rmLipBound`).
 
 ### `OctreeVirtualRefine.comp` — push constant `PC`, 32 B
 
@@ -92,15 +92,13 @@ Packed pool element layout — 64 B `Vertex`, 4 x `vec4` ([`Vertex.hpp`](../../.
 | `OctreeTriangles.comp` | 0 | 11 | `OutIdx` | `uint poolIdx[]` (write) |
 | `OctreeTriangles.comp` | 0 | 12 | `InRefinedPos` | `vec4 refinedPos[]` (read) |
 | `OctreeDerive.comp` | 2 | 0 | `RaymarchNodes` | `RaymarchNode nodes[]` (read/write) |
-| `OctreeDerive.comp` | 2 | 2 | `RaymarchPayloads` | `RaymarchPayload payloads[]` (write) |
 
 ## Contracts
 
-- `OctreeVirtualRefine.comp` and `OctreeTriangles.comp` use set 0 and scalar block layout; `OctreeDerive.comp` uses set 2 and the raymarch node/payload declarations. The node-table binding numbers differ between the topology set (0-6) and the generic world-SDF set (4-9), but the records are identical; see [`WorldSdf.glsl`](../../includes/physics/WorldSdf.glsl).
+- `OctreeVirtualRefine.comp` and `OctreeTriangles.comp` use set 0 and scalar block layout; `OctreeDerive.comp` uses set 2 and the raymarch node/root declarations. The node-table binding numbers differ between the topology set (0-6) and the generic world-SDF set (4-9), but the records are identical; see [`WorldSdf.glsl`](../../includes/physics/WorldSdf.glsl).
 - The refinement pass writes exactly one `vec4` per node: `w = 1` and a usable position when refinement succeeded, otherwise `vec4(0)` so the topology pass keeps the exact `sdfCellPosition()` fallback.
 - `OctreeTriangles.comp` must run after the refinement dispatch with a compute-to-compute buffer barrier on `refinedPos`; it reads that buffer only when `pc.refine = 1`. `nodeWritten` must be filled to zero before the topology dispatch and published to the compute stage.
 - The topology pass appends 3 indices per attempted triangle (even when the span is exhausted) so `indexCount` reports the exact retry size. Indices are written only when both `indexCapacity` and `vertexCapacity` fit; otherwise `indexOverflow`/`vertexOverflow` and `droppedCount` are incremented. `vertexExtent` is the high-water slot count.
 - Cell math is bit-exact with the CPU walker: `sdfCellPosition`, `sdfCellNormal`, the edge tables and the Cramer solve in [`SdfCell.glsl`](../../includes/octree/SdfCell.glsl); terrain material classification uses [`LandBrush.glsl`](../../includes/octree/LandBrush.glsl). Do not reorder those float operations.
-- `OctreeDerive.comp` is idempotent once per table revision and needs no atomics: it writes `meta.x` (resolved material), `hsv1.z` (`1 / Lipschitz bound`, floor `1e-3`), sets `meta.w |= RM_FLAG_PAYLOAD | RM_FLAG_QEF`, and writes the parallel payload. The 96 B node-record size is unchanged. Records that predate the pass keep the fragment-side QEF fallback.
-- The derived payload is 32 B (`vec4 qef` + `vec4 normal`), one entry per node; `qef.w = 1` and `normal.w = 0` are the validity tags.
-- Related: [`README.md`](README.md), [`../API.md`](../API.md), [`../../includes/octree/README.md`](../../includes/octree/README.md), [`../../../services/OctreeTopologyCompute.cpp`](../../../services/OctreeTopologyCompute.cpp), [`../../../docs/gpu_octree_meshing.tex`](../../../docs/gpu_octree_meshing.tex), [`../../../docs/qef_gpu.tex`](../../../docs/qef_gpu.tex), [`../../../docs/virtual_refinement.md`](../../../docs/virtual_refinement.md), [`../../../docs/raymarch-octree.tex`](../../../docs/raymarch-octree.tex).
+- `OctreeDerive.comp` is idempotent once per table revision and needs no atomics: it writes `meta.x` (resolved material), `hsv1.z` (`1 / Lipschitz bound`, floor `1e-3`) and sets `meta.w |= RM_FLAG_PAYLOAD`. The 96 B node-record size is unchanged. Records that predate the pass keep the fragment-side centre classifier.
+- Related: [`README.md`](README.md), [`../API.md`](../API.md), [`../../includes/octree/README.md`](../../includes/octree/README.md), [`../../../services/OctreeTopologyCompute.cpp`](../../../services/OctreeTopologyCompute.cpp), [`../../../docs/gpu_octree_meshing.tex`](../../../docs/gpu_octree_meshing.tex), [the historical `../../../docs/qef_gpu.tex`](../../../docs/qef_gpu.tex), [`../../../docs/virtual_refinement.md`](../../../docs/virtual_refinement.md), [`../../../docs/raymarch-octree.tex`](../../../docs/raymarch-octree.tex).

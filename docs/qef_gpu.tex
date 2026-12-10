@@ -4,6 +4,8 @@
 %%  Caching the QEF: per-frame recomputation versus stored position/normal
 %%  in the octree SDF ray marcher.
 %%
+%%  Historical note: the QEF side payload analysed here was later removed from
+%%  the active ray marcher; the box after \maketitle records the current code.
 %%  Impact analysis.  No engine source file is modified by this report.
 %% ============================================================================
 \documentclass[11pt,a4paper]{article}
@@ -97,10 +99,29 @@ in the Octree SDF Ray Marcher}\\[8pt]
 
 \maketitle
 
+
+\begin{tcolorbox}[colback=red!4,colframe=red!45!black,
+  title={Implementation update: the raymarch QEF payload is gone}]
+The active SDF ray marcher no longer solves, caches or reads a QEF. The direct
+ray hit and its trilinear field gradient are the shaded position and normal.
+\fpath{OctreeDerive.comp} caches only the resolved material (sampled at the cell
+centre) and the inverse Lipschitz bound in the 96\,B node record; the 32\,B
+\code{RaymarchPayloads} buffer, \code{RM\_FLAG\_QEF}, the set\,2 binding\,2 and
+the fragment QEF fallback were removed. The raster mesher and the offline CPU
+export still use the QEF solvers in \fpath{SdfCell.glsl} / \fpath{sdf/core/SDF.cpp}
+for vertex placement. This report is retained as the impact analysis for the
+cache that was subsequently removed. The removed payload was 32\,B/node; on
+the 2,605,963-node Main table that is 79.5\,MiB per revision. A 180-frame
+1280$\times$720 static-camera A/B on the development host measured a median
+octree-pass time of 172.3\,ms before versus 162.6\,ms after (two runs each),
+and total frame time 185.9\,ms versus 175.6\,ms, with no validation errors.
+\end{tcolorbox}
+
 \begin{abstract}
-The octree SDF ray marcher re-solves the dual-contouring QEF for every surface
-hit, every frame. The result is a pure function of the eight stored corner
-samples and the node cube, so it is constant for a table revision. The raster
+At the time of this analysis the octree SDF ray marcher re-solved the
+dual-contouring QEF for every surface hit, every frame. The result is a pure
+function of the eight stored corner samples and the node cube, so it was
+constant for a table revision. The raster
 terrain path already computes it once per vertex; the raymarch path does not
 store it. This report compares the current per-frame recomputation with a
 payload that stores the QEF position and normal once, when the node table is

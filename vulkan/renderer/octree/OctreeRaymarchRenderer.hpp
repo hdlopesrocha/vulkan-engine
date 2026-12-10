@@ -14,9 +14,9 @@
 
 // Octree SDF raymarch terrain path (the ONLY solid/water renderer).
 //
-// Owns the set-2 descriptor layout (node table + layer roots + derived QEF
-// payload), the revision-shared node/root/payload buffers, the fullscreen
-// raymarch pipeline and the R1 split pair (traversal + shading).
+// Owns the set-2 descriptor layout (node table + layer roots), the
+// revision-shared node/root buffers, the fullscreen raymarch pipeline and the
+// R1 split pair (traversal + shading).
 //
 // R1 split: the shipped path is two fullscreen passes.
 //   1. OctreeRaymarchTrace.frag marches the octree (rmTraversePrimary), writes
@@ -66,8 +66,8 @@ public:
     static constexpr uint32_t HIT_RECORD_ATTACHMENTS = 3;
     static constexpr VkFormat HIT_RECORD_FORMAT = VK_FORMAT_R32G32B32A32_SFLOAT;
 
-    // Hard CPU-side cap: NODE_CAP nodes * 96 B ≈ 672 MiB per frame slot, plus
-    // derived QEF payload. The wide Lisbon map (40 x 50 km at 125 m), its water
+    // Hard CPU-side cap: NODE_CAP nodes * 96 B ≈ 672 MiB per frame slot. The
+    // wide Lisbon map (40 x 50 km at 125 m), its water
     // slab and the five landmark layers need ~1.9M nodes; the nine tree layers
     // add ~220k (about 2.1M total). The breadth-first walk stores the shallow
     // levels whole and prunes the deepest surface children when a scene exceeds
@@ -289,7 +289,6 @@ private:
     struct SharedRevision {
         Buffer node;
         Buffer root;
-        Buffer payload;
         uint64_t version = 0;
         uint32_t nodeCount = 0;
         uint32_t rootCount = 0;
@@ -429,9 +428,9 @@ private:
 
     // Once-per-revision payload derive pass (OctreeDerive.comp): writes the
     // resolved material, 1/Lipschitz bound and the payload flag into the
-    // record's dead bytes, and the QEF position/normal into the shared
-    // revision payload. Null when the module/pipeline was unavailable; the
-    // fragment march then keeps its QEF / fixed-0.5 fallback.
+    // record's dead bytes. Null when the module/pipeline was unavailable; the
+    // fragment march then classifies at the cell centre and uses the fixed
+    // 0.5 step factor.
     VkPipeline derivePipeline_ = VK_NULL_HANDLE;
     VkPipelineLayout deriveLayout_ = VK_NULL_HANDLE;
 

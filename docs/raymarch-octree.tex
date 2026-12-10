@@ -7,6 +7,8 @@
 %%  Second iteration.  The first edition was written before the payload cache
 %%  existed; this edition re-reads the shipped implementation, including the
 %%  QEF position/normal side payload analysed in docs/qef_gpu.tex.
+%%  Historical note: that QEF side payload was later removed from the active
+%%  ray marcher; the box after \maketitle records the current behaviour.
 %%  No engine source file is modified by this report.
 %% ============================================================================
 \documentclass[11pt,a4paper]{article}
@@ -103,6 +105,23 @@ in the Vulkan Engine's SDF Ray Marcher}\\[6pt]
 \begin{document}
 
 \maketitle
+
+
+\begin{tcolorbox}[colback=red!4,colframe=red!45!black,
+  title={Implementation update: QEF removed from the ray marcher}]
+The current engine no longer uses QEF in the active ray-marching path. The
+direct march hit (\(p = ro + rd\,t\)) and its trilinear field gradient are the
+shaded position and normal. \fpath{OctreeDerive.comp} still caches the resolved material (sampled at the
+cell centre) and the inverse Lipschitz bound in the node record, but it no
+longer solves or stores a QEF position/normal. The 32\,B
+\code{RaymarchPayloads} buffer, the \code{RM\_FLAG\_QEF} flag and the fragment
+QEF fallback were removed; \fpath{OctreeRaymarchRenderer} now binds only the
+node table and the layer roots in set\,2. The raster mesher
+(\fpath{OctreeTriangles.comp}, \fpath{OctreeVirtualRefine.comp}) and the
+offline CPU export still use QEF for vertex placement, which is unchanged.
+The analysis below is kept as the historical record that led to the removed
+cache.
+\end{tcolorbox}
 
 \begin{abstract}
 The first edition of this report asked whether the engine's signed-distance-field

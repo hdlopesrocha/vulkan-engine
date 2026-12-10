@@ -128,15 +128,15 @@ contiguous from \code{childBase}.}
 \label{tab:node}
 \end{table}
 
-\code{meta.w} packs \code{RM\_FLAG\_LEAF=1}, \code{RM\_FLAG\_PAYLOAD=2},
-\code{RM\_FLAG\_QEF=4}, an 8-bit pruned-child mask in bits 8--15 and two-bit
+\code{meta.w} packs \code{RM\_FLAG\_LEAF=1}, \code{RM\_FLAG\_PAYLOAD=2}, an
+8-bit pruned-child mask in bits 8--15 and two-bit
 SpaceTypes for non-surface children in bits 16--31
 (\fpath{utils/OctreeRaymarchTable.hpp:15-31}; GLSL
 \fpath{shaders/includes/octree/RaymarchTable.glsl:49-66}). A child is addressed
 as \code{childBase + bitCount(mask \& ((1 << s) - 1))}
 (\fpath{RaymarchTable.glsl:57-66}): no per-slot index array, which is why a
-node fits in 96 B. A derived 32-B payload (\code{vec4 qef}, \code{vec4 normal})
-is keyed by the same node index (\fpath{shaders/includes/octree/RaymarchPayload.glsl:4-14}).
+node fits in 96 B. The derived material and inverse Lipschitz bound live in the
+record's dead bytes; there is no separate QEF payload.
 
 \subsection{Roots, caps and memory}
 
@@ -230,12 +230,12 @@ signature or non-surface-root failure. A 0.4 s debounce groups edits, and
 \code{VULKAN\_RAYMARCH\_VERIFY=1} compares incremental against full
 (\fpath{MyApp.cpp:448-451}).
 
-Once per revision, \code{OctreeDerive.comp} (workgroup 64) resolves the QEF
-position/normal, material and $1/\max(L,10^{-3})$ into the dead node bytes and
-sets \code{RM\_FLAG\_PAYLOAD|RM\_FLAG\_QEF}; it is dispatched once outside
+Once per revision, \code{OctreeDerive.comp} (workgroup 64) resolves the material
+at the cell centre and $1/\max(L,10^{-3})$ into the dead node bytes and sets
+\code{RM\_FLAG\_PAYLOAD}; no QEF vertex is solved. It is dispatched once outside
 dynamic rendering with a compute-write $\rightarrow$ fragment-read
 \code{vkCmdPipelineBarrier2} (\fpath{...cpp:1371-1426}). Missing payload falls
-back to a trilinear QEF approximation and fixed $1/L=0.5$.
+back to the fragment centre classifier and fixed $1/L=0.5$.
 
 The default R1 split renders two dynamic-rendering scopes: pass 1 writes three
 RGBA32F hit records plus \code{gl\_FragDepth} with depth test/write on
@@ -697,7 +697,7 @@ scenes.
 \section{Related documents and reproduction}
 
 \begin{itemize}[leftmargin=1.4em]
-  \item \fpath{docs/raymarch-octree.tex}: QEF/traversal-cache investigation;
+  \item \fpath{docs/raymarch-octree.tex}: historical QEF/traversal-cache investigation;
         some numbers predate the 7.34M cap and the 24-entry stack.
   \item \fpath{docs/performance.tex}: per-scene trace/shade timings, lobe
         A/Bs and the hit-record traffic analysis.

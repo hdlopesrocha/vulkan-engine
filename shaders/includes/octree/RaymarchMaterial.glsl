@@ -14,17 +14,15 @@
 // OctreeRaymarch.frag).
 const int RM_MATERIAL_DISCARD = -1;
 
-// Resolve a node's shading material. `sdf`/`mn`/`sz` describe the node cube so
-// a caller that already solved the QEF can pass its position and normal
-// (`qefPos`, `n`) instead of recomputing them. Same rule as the original
-// rmResolveMaterialAt(): only sentinel brushes need the classifier.
-int rmResolveMaterialAtCorners(int raw, float sdf[8], vec3 mn, float sz,
-                               vec3 qefPos, vec3 n) {
+// Resolve a node's shading material at a surface sample. `pos`/`n` are the
+// sample position and gradient normal. Only sentinel brushes need the
+// classifier.
+int rmResolveMaterialAtCorners(int raw, vec3 pos, vec3 n) {
     if (raw != LAND_BRUSH_INDEX && raw != NORMAL_BRUSH) return raw;
     if (raw == LAND_BRUSH_INDEX) {
         // Mirror writeVertexOnce(): LAND_UNDERGROUND is a shading fallback,
         // not a topology discard.
-        int land = landMaterialIndex(qefPos, n);
+        int land = landMaterialIndex(pos, n);
         return (land == LAND_UNDERGROUND) ? LAND_ROCK : land;
     }
     // NormalBrush keeps only +Y-facing cells, like the old CPU painter.

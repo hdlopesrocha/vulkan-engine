@@ -398,10 +398,8 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
             uint blendCell = rmFindNodeFromStack(rootNode, nearestNode, hitPos,
                                                  nonSurfaceStop);
             if (blendCell == RM_INVALID_NODE || nonSurfaceStop) blendCell = nearestNode;
-            // Displacement/material payload is irrelevant here; only the
-            // interpolated normal is consumed.
-            RmSurfaceBlend waterBlend = rmBlendAtHit(rootNode, blendCell, hitPos,
-                                                     hitPos, false);
+            // Only the interpolated per-cell normals are consumed here.
+            RmSurfaceBlend waterBlend = rmBlendAtHit(rootNode, blendCell, hitPos);
             if (dot(waterBlend.normal, waterBlend.normal) > 1e-12) {
                 normal = normalize(waterBlend.normal);
                 if (dot(normal, rd) > 0.0) normal = -normal;
