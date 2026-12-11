@@ -32,8 +32,9 @@
 //   B   = bump/height (the frame luma);
 //   A   = roughness: smooth/high-contrast edges become glossier while flat
 //         areas keep the material's default roughness.
-// The video layer fragment shader uses these maps with the material's normal
-// lighting parameters (albedo stays the video; every other value defaults).
+// The video layer fragment shader uses only the roughness channel from this
+// map; the surface relief now comes from the Albedo-derived bump/carving height
+// field, and the normal/height channels remain available to the previews.
 layout(local_size_x = 16, local_size_y = 16) in;
 
 // R8 packed YUV plane (Y rows, then interleaved UV rows).

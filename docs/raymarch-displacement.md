@@ -81,9 +81,10 @@ is enabled independently per material by a non-zero
 
 The packed `Material` carries `displacementParams`, `patternParams`,
 `segmentParams`, the three primitive parameter vectors and two blend vectors,
-and is 256 bytes. Two previously reserved floats carry the texture bounds clamp
-and texture index. A material with `displacementStrength == 0` (the default)
-behaves exactly as before.
+and is 320 bytes (four further `vec4` blocks carry the Albedo-derived video
+bump/carving parameters). Two previously reserved floats carry the texture
+bounds clamp and texture index. A material with `displacementStrength == 0`
+(the default) behaves exactly as before.
 
 Smooth blending is documented in `docs/secondary_sdf_blending.md`. The source
 is `displacementPattern`, the destination is `displacementPatternTarget`, and

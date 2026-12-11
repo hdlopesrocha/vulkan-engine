@@ -50,7 +50,8 @@ Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.
 
 - `bool mappingUsesTriplanar(in int mode)` — true for the triplanar mapping id.
 - `vec2 textureMappingUV(in int axis, in vec3 pos, in vec3 geomN, in vec2 scale)` — world-space projection UV for X/Y/Z.
-- `vec2 textureMappingAngularUV(in MaterialNamed m, in vec3 pos)` — spherical UV around `m.mappingOrigin`.
+- `vec2 textureMappingAngularUVTiled(in MaterialNamed m, in vec3 pos, in float tiling)` — spherical UV around `m.mappingOrigin` with an explicit wrap count (used by the world-unit video bump path).
+- `vec2 textureMappingAngularUV(in MaterialNamed m, in vec3 pos)` — spherical UV around `m.mappingOrigin` with the legacy material tiling.
 - `vec3 computeMappingTriplanarWeights(in vec3 geomN, in float threshold, in float exponent)` — parameterized weights (no UBO dependency).
 - `vec2 dominantMappingUV(in vec3 weights, in vec2 uvX, in vec2 uvY, in vec2 uvZ)` — UV of the largest-weight projection.
 - `void computeMaterialUVs(in int mode, in int brushIndex, in vec3 pos, in vec3 geomN, in vec2 fragUV, in float threshold, in float exponent, out vec2 uvX, out vec2 uvY, out vec2 uvZ, out vec3 weights)` — per-corner UVs/weights for one vertex's mapping mode.

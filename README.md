@@ -56,7 +56,8 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
   count, tree density, spacing, clustering and scale range follow the
   Material Group rules of the terrain under them.
 - **Editor and tools** — ImGui panels (release builds), Blender export,
-  video textures and a multi-scene workspace.
+  video textures with a configurable Albedo-derived bump/carving pipeline and a
+  multi-scene workspace.
 - **Agent control** — headless HTTP/WebSocket server with live render capture
   and scene editing.
 

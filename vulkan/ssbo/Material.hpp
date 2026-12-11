@@ -46,8 +46,21 @@ struct Material {
     // Target dimensions: x = radius/circumradius, y = height, z = top radius,
     // w = reserved. World units for x..z.
     glm::vec4 patternTargetShapeParams;
+    // Albedo-derived video bump/carving (Video Textures widget). x = enabled
+    // (0/1), y = VideoBumpExtractionMode, z = VideoBumpTransform,
+    // w = power exponent.
+    glm::vec4 videoBumpParams0;
+    // x = smoothstep edge 0, y = smoothstep edge 1, z = threshold,
+    // w = normalized height offset.
+    glm::vec4 videoBumpParams1;
+    // x = levels minimum, y = levels maximum, z = contrast multiplier,
+    // w = bump strength.
+    glm::vec4 videoBumpParams2;
+    // x = signed world height scale (metres), y = world-space spatial scale
+    // (metres), z/w = reserved.
+    glm::vec4 videoBumpParams3;
 };
-static_assert(sizeof(Material) == 256, "Material must be 256 bytes");
+static_assert(sizeof(Material) == 320, "Material must be 320 bytes");
 static_assert(offsetof(Material, materialFlags) == 0, "materialFlags offset");
 static_assert(offsetof(Material, mappingParams) == 16, "mappingParams offset");
 static_assert(offsetof(Material, specularParams) == 32, "specularParams offset");
@@ -64,3 +77,7 @@ static_assert(offsetof(Material, patternOrientationParams) == 192, "patternOrien
 static_assert(offsetof(Material, patternOptionsParams) == 208, "patternOptionsParams offset");
 static_assert(offsetof(Material, patternBlendParams) == 224, "patternBlendParams offset");
 static_assert(offsetof(Material, patternTargetShapeParams) == 240, "patternTargetShapeParams offset");
+static_assert(offsetof(Material, videoBumpParams0) == 256, "videoBumpParams0 offset");
+static_assert(offsetof(Material, videoBumpParams1) == 272, "videoBumpParams1 offset");
+static_assert(offsetof(Material, videoBumpParams2) == 288, "videoBumpParams2 offset");
+static_assert(offsetof(Material, videoBumpParams3) == 304, "videoBumpParams3 offset");

@@ -76,6 +76,22 @@ struct MaterialNamed {
     float displacementPatternTargetRadius;
     float displacementPatternTargetHeight;
     float displacementPatternTargetTopRadius;
+    // Albedo-derived video bump/carving (Video Textures widget). Extraction
+    // and transform are VideoBumpExtractionMode / VideoBumpTransform ids.
+    bool videoBumpEnabled;
+    int videoBumpExtraction;
+    int videoBumpTransform;
+    float videoBumpPower;
+    float videoBumpSmoothstepEdge0;
+    float videoBumpSmoothstepEdge1;
+    float videoBumpThreshold;
+    float videoBumpHeightOffset;
+    float videoBumpLevelsMin;
+    float videoBumpLevelsMax;
+    float videoBumpContrast;
+    float videoBumpStrength;
+    float videoBumpWorldHeightScale;
+    float videoBumpSpatialScale;
 };
 
 #endif // MATERIAL_NAMED_GLSL

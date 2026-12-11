@@ -9,7 +9,7 @@ Canonical storage-buffer element structs. These are the packed records uploaded 
 | File / folder | Purpose |
 |---------------|---------|
 | `DrawCmd.glsl` | `DrawCmd`, the engine's `VkDrawIndexedIndirectCommand` mirror (`indexCount`, `instanceCount`, `firstIndex`, `vertexOffset`, `firstInstance`). Used by the indirect culling pass and every consumer of its output. |
-| `Material.glsl` | Packed per-material data as a std430 `vec4` stride: flags, mapping/tess params, specular, normal conventions, tess levels and roughness/AO. Matches `vulkan/ssbo/Material.hpp`; decoded by `MaterialNamed` and `materialNamed()`. |
+| `Material.glsl` | Packed per-material data as a std430 `vec4` stride: flags, mapping/tess params, specular, normal conventions, tess levels, roughness/AO, displacement/pattern blocks and the Albedo-derived video bump/carving parameters. Matches `vulkan/ssbo/Material.hpp`; decoded by `MaterialNamed` and `materialNamed()`. |
 | `WaterParams.glsl` | Packed per-water-material parameters (refraction/Fresnel/transparency, noise, glitter, blur, waves). Matches `vulkan/ssbo/WaterParams.hpp`; decoded by `WaterParamsNamed` and `waterParamsNamed()`. |
 
 ## Notes

@@ -14,7 +14,7 @@ Compute shader passes. Each subfolder mirrors the C++ system that dispatches it,
 | `octree/` | GPU Surface-Nets topology (`OctreeTriangles`), the legacy no-op refinement dispatch (`OctreeVirtualRefine`) and raymarch payload derivation (`OctreeDerive`). |
 | `physics/` | Generic particle physics: spawn, integrate, spatial-hash passes, contacts/solve and finalize (`ParticlePhysics.comp`). |
 | `vegetation/` | GPU grass placement from chunk geometry (`VegetationPlacement`) and the per-instance height-scale bake (`VegetationRendererBake`). |
-| `video/` | Packed 4:2:0 to RGBA8 video frame conversion and derived normal/height/roughness maps (`VideoYuvToRgba.comp`). |
+| `video/` | Packed 4:2:0 to RGBA8 video frame conversion and derived normal/height/roughness maps (`VideoYuvToRgba.comp`; the video layer uses the roughness channel, relief comes from the Albedo bump path). |
 | `wind/` | Wind-trail particle simulation advanced in the shared fBm wind field (`WindParticles.comp`). |
 
 ## Notes

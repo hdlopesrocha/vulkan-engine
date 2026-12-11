@@ -10,7 +10,7 @@ This folder declares no classes.
 
 | Type | Header | Size / stride | Binding | GLSL twin |
 |---|---|---|---|---|
-| `Material` | `Material.hpp` | 256 B | set 0, binding 5 | `../../shaders/ssbo/Material.glsl` |
+| `Material` | `Material.hpp` | 320 B | set 0, binding 5 | `../../shaders/ssbo/Material.glsl` |
 | `WaterParams` | `WaterParams.hpp` | 42 x `glm::vec4` = 672 B | set 0, binding 7 | `../../shaders/ssbo/WaterParams.glsl` |
 | `MaterialGroupGpu` | `MaterialGroupGpu.hpp` | 224 B | set 0, binding 15 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `TerrainMixerGpu` | `TerrainMixerGpu.hpp` | 176 B | set 0, binding 16 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
@@ -45,7 +45,7 @@ struct CompositePrimitiveGpu {
 Smooth-operation parameters are a separate array of `glm::vec4` bound at set 1,
 binding 2 (`.x` = smoothing radius). See `docs/composite_brush.md`.
 
-### `Material` (256 B)
+### `Material` (320 B)
 
 Every field is a `glm::vec4`; offsets are sequential from 0 in 16-byte steps.
 
@@ -67,8 +67,12 @@ Every field is a `glm::vec4`; offsets are sequential from 0 in 16-byte steps.
 | `patternOptionsParams` | 208 | x capped-cylinder flag, y blend-ramp world offset, z blend-ramp world length (0 = one repeat), w reserved. |
 | `patternBlendParams` | 224 | x target pattern id (0 none, 5..13 solid), y blend [0..1], z easing [0..1], w ramp [0..1]. |
 | `patternTargetShapeParams` | 240 | x radius/circumradius, y height, z top radius, w reserved. |
+| `videoBumpParams0` | 256 | x enabled (0/1), y `VideoBumpExtractionMode`, z `VideoBumpTransform`, w power exponent. |
+| `videoBumpParams1` | 272 | x smoothstep edge 0, y smoothstep edge 1, z threshold, w normalized height offset. |
+| `videoBumpParams2` | 288 | x levels minimum, y levels maximum, z contrast multiplier, w bump strength. |
+| `videoBumpParams3` | 304 | x signed world height scale (metres), y world-space spatial scale (metres), z/w reserved. |
 
-`static_assert` pins the size to 256 bytes and every listed offset. Shaders read the struct through `MaterialNamed` (`shaders/types/MaterialNamed.glsl`).
+`static_assert` pins the size to 320 bytes and every listed offset. Shaders read the struct through `MaterialNamed` (`shaders/types/MaterialNamed.glsl`). The four `videoBump*` blocks are edited by the Video Textures widget; the shader clamps them to the widget ranges.
 
 ### `WaterParams` (672 B)
 

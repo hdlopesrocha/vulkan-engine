@@ -55,6 +55,20 @@ static Material toGPU(const MaterialProperties &m) {
         m.displacementPatternTargetTopRadius, 0.0f);
     // The reserved tessLevelParams.w carries the displacement clamp bound.
     out.tessLevelParams.w = m.displacementBounds;
+    // Video bump/carving parameters. The shader consumes these directly; the
+    // UI and GPU therefore share one set of defaults and ranges.
+    out.videoBumpParams0 = glm::vec4(m.videoBump.enabled ? 1.0f : 0.0f,
+                                     static_cast<float>(m.videoBump.extraction),
+                                     static_cast<float>(m.videoBump.transform),
+                                     m.videoBump.powerExponent);
+    out.videoBumpParams1 = glm::vec4(m.videoBump.smoothstepEdge0,
+                                     m.videoBump.smoothstepEdge1,
+                                     m.videoBump.threshold,
+                                     m.videoBump.heightOffset);
+    out.videoBumpParams2 = glm::vec4(m.videoBump.levelsMin, m.videoBump.levelsMax,
+                                     m.videoBump.contrast, m.videoBump.bumpStrength);
+    out.videoBumpParams3 = glm::vec4(m.videoBump.worldHeightScale,
+                                     m.videoBump.spatialScale, 0.0f, 0.0f);
     return out;
 }
 

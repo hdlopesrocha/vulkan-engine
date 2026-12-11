@@ -23,7 +23,7 @@ Index of the graphics-stage interfaces exposed by the per-subsystem renderer sha
 | `solid/` | [solid/API.md](solid/API.md) | Solid terrain vertex/TCS/TES family and the non-tessellated vertex variant. |
 | `tree/` | [tree/API.md](tree/API.md) | Far-distance tree impostor billboards. |
 | `vegetation/` | [vegetation/API.md](vegetation/API.md) | Bladed grass, grass/impostor depth prepasses and impostor capture. |
-| `video/` | [video/API.md](video/API.md) | Video-material layer shading with the blend mode packed in alpha. |
+| `video/` | [video/API.md](video/API.md) | Video-material layer shading with the Albedo-derived bump/carving normal and the blend mode packed in alpha. |
 | `water/` | [water/API.md](water/API.md) | Analytic water-droplet lens pass. |
 | `wind/` | [wind/API.md](wind/API.md) | Wind trail ribbons and wind-speed isosurface raymarch. |
 

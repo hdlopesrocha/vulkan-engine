@@ -408,7 +408,7 @@ primary envelope and does not exhibit that fill.
 |---|---|
 | `types/SecondarySdfPattern.hpp` | pattern ids, names and blend target list |
 | `types/MaterialProperties.hpp`, `types/BrushEntry.hpp` | authoring fields |
-| `vulkan/ssbo/Material.hpp`, `shaders/ssbo/Material.glsl` | packed material, now 256 bytes |
+| `vulkan/ssbo/Material.hpp`, `shaders/ssbo/Material.glsl` | packed material, now 320 bytes (the later video bump/carving blocks are appended) |
 | `vulkan/resources/MaterialManager.cpp` | CPU -> GPU packing |
 | `shaders/types/MaterialNamed.glsl`, `shaders/includes/SceneBindings.glsl` | named material view |
 | `shaders/includes/octree/DisplacementField.glsl` | shape fields, blend math, star SDF, bounds |

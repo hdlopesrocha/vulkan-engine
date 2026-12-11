@@ -13,7 +13,7 @@ Shared GLSL value types: the canonical SDF scene structs, smoke/bullet state, wa
 | `Smoke.glsl`, `Bullet.glsl`, `SmokeFragBullet.glsl` | Canonical smoke tuning block, bullet path state and the combined per-instance smoke/bullet block (the latter is std430, 656 B). CPU twins in `sdf/types/`. |
 | `SmokeSample.glsl`, `SmokeBulletState.glsl`, `SmokeBulletFX.glsl` | Shader-internal value types returned by the smoke evaluation (density sample, per-bullet runtime state, bullet field magnitudes); no CPU mirror. |
 | `WaterParamsNamed.glsl`, `WaterWaveField.glsl` | Named view over the packed `WaterParams` and the Gerstner wave-field result (height, gradient, foam, contact, swell). |
-| `MaterialNamed.glsl` | Named view over the packed `Material` (flags, mapping, specular, tess, roughness/AO). |
+| `MaterialNamed.glsl` | Named view over the packed `Material` (flags, mapping, specular, tess, roughness/AO, displacement/pattern and Albedo-derived video bump/carving). |
 | `DebugCubeInstanceData.glsl` / `...Named.glsl`, `DebugSdfInstanceData.glsl` / `...Named.glsl` | Instance payloads for the debug cube and debug SDF renderers: a packed struct plus a named view over the same bytes (model matrix, colour, or eight SDF corner values and brush index). |
 
 ## Notes

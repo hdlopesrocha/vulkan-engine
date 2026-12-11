@@ -263,7 +263,7 @@ Per-clip video panel with transport, live previews and video-slot material assig
 - `explicit VideoTextureWidget(std::shared_ptr<VideoTextureService> videos)` — shares the video service.
 - `void setMaterials(std::vector<MaterialProperties>* mats)` — material array edited by the shared material editor (not owned).
 - `void setOnMaterialChanged(std::function<void(size_t)> cb)` — called with the edited material index.
-- `void render() override` — draws the clip list, transport and previews.
+- `void render() override` — draws the clip list, transport, previews, the shared material editor and the **Bump & Carving** section (master enable, extraction mode, transformation + parameters, independent contrast, height offset, bump strength, signed world height scale in 0.1 m steps and world-space spatial scale). Every edit packs into the material's `VideoBumpSettings` and calls the material-changed callback, so the shader updates live.
 
 ### `VulkanResourcesManagerWidget` (`VulkanResourcesManagerWidget.hpp`)
 

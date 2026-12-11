@@ -26,7 +26,7 @@ service pointers where noted).
 | `mixer/` | Texture Mixer editor window, tabs and noise-specific panels; see [`mixer/README.md`](mixer/README.md). |
 | `textures/` | Textures editor window: Materials and Groups tabs, group previews and group editing; see [`textures/README.md`](textures/README.md). |
 | ~~`TextureMixerWidget.hpp/.cpp`~~ | Removed: the baked-texture mixer editor is superseded by `MaterialMixLibrary` / `TextureMaterialMixer` (see `mixer/` and the `mixer.set` agent command). |
-| `VideoTextureWidget.hpp/.cpp` | Clip list, load/unload, transport/seek/loop, live previews and the material bound to each video slot. |
+| `VideoTextureWidget.hpp/.cpp` | Clip list, load/unload, transport/seek/loop, live previews, the material bound to each video slot and the full Albedo-derived **Bump & Carving** control set (enable, extraction, transformation, contrast, offset, strength, signed world height scale, spatial scale). |
 | `ImpostorWidget.hpp/.cpp` | `ImpostorService` capture/inspection of Fibonacci-sphere grass billboard views, plus a read-only tree-impostor atlas browser (layer combo, view grid, zoom preview, wind controls) attached through `setTreeImpostorRenderer()`. |
 | `GrassWidget.hpp/.cpp` | `VegetationRenderer` grass tufts (scale, colour, impostor hand-off). |
 | `FoliageWidget.hpp/.cpp` | Tree leaf-card controls (density, card size, atlas leaf pair, wind/flutter/branch sway, cull distance, tint) plus a CPU atlas preview; mirrors edits into `FoliageRenderer` and can request a rebuild. |

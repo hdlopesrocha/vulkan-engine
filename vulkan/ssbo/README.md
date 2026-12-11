@@ -8,7 +8,7 @@ CPU mirrors of `std430` storage-buffer element structs. Each file mirrors one GL
 
 | File | Purpose |
 |---|---|
-| `Material.hpp` | 256-byte material palette entry bound at set 0 binding 5; flags, mapping, specular, normal, tessellation, roughness/AO, layer kind, displacement and secondary-pattern blocks. |
+| `Material.hpp` | 320-byte material palette entry bound at set 0 binding 5; flags, mapping, specular, normal, tessellation, roughness/AO, layer kind, displacement, secondary-pattern and Albedo-derived video bump/carving blocks. |
 | `WaterParams.hpp` | 42 x `vec4` (672 B) water element per layer: optical params, blur, waves, caustics, absorption, refraction, shore zones, region colours and music-reactive audio. |
 | `GroupMixerGpu.hpp` | 96-byte mixer record shared by both levels: noise layer/scale/offset, blend intensity/contrast/width/octaves, height gate/persistence, enabled/noiseType/blendMode flags, Voronoi cell params and bump blend region. |
 | `MaterialVariationGpu.hpp` | 16-byte `{materialIndex, weight, bias, flags}` variation record embedded in `MaterialGroupGpu`. |

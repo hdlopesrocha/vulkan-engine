@@ -39,6 +39,18 @@ struct Material {
     // Target dimensions: x = radius/circumradius, y = height, z = top radius,
     // w = reserved. World units for x..z.
     vec4 patternTargetShapeParams;
+    // Albedo-derived video bump/carving (Video Textures widget). x = enabled
+    // (0/1), y = extraction mode, z = transformation, w = power exponent.
+    vec4 videoBumpParams0;
+    // x = smoothstep edge 0, y = smoothstep edge 1, z = threshold,
+    // w = normalized height offset.
+    vec4 videoBumpParams1;
+    // x = levels minimum, y = levels maximum, z = contrast multiplier,
+    // w = bump strength.
+    vec4 videoBumpParams2;
+    // x = signed world height scale (metres), y = world-space spatial scale
+    // (metres), z/w = reserved.
+    vec4 videoBumpParams3;
 };
 
 #endif // MATERIAL_GLSL

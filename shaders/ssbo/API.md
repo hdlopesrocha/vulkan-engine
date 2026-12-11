@@ -20,7 +20,7 @@ None. Decoders and layout helpers live in `SceneBindings.glsl` and [`../types/`]
 
 ## Types
 
-### `Material` — 256 B, std430, CPU twin `vulkan/ssbo/Material.hpp`
+### `Material` — 320 B, std430, CPU twin `vulkan/ssbo/Material.hpp`
 
 Every field is a `vec4`; offsets are `index * 16`.
 
@@ -42,6 +42,10 @@ Every field is a `vec4`; offsets are `index * 16`.
 | `patternOptionsParams` (208) | x = capped-cylinder flag, y = blend-ramp world offset, z = blend-ramp world length, w = reserved |
 | `patternBlendParams` (224) | x = target pattern id, y = blend [0,1], z = easing [0,1], w = ramp [0,1] |
 | `patternTargetShapeParams` (240) | x = radius/circumradius, y = height, z = top radius, w = reserved |
+| `videoBumpParams0` (256) | x = enabled (0/1), y = `VideoBumpExtractionMode`, z = `VideoBumpTransform`, w = power exponent |
+| `videoBumpParams1` (272) | x = smoothstep edge 0, y = smoothstep edge 1, z = threshold, w = normalized height offset |
+| `videoBumpParams2` (288) | x = levels minimum, y = levels maximum, z = contrast multiplier, w = bump strength |
+| `videoBumpParams3` (304) | x = signed world height scale (metres), y = world-space spatial scale (metres), z/w reserved |
 
 Decoded field names and booleans are in `MaterialNamed` ([`../types/API.md`](../types/API.md)).
 
@@ -105,7 +109,7 @@ Decoded field names and booleans are in `MaterialNamed` ([`../types/API.md`](../
 ## Contracts
 
 - `Material` and `WaterParams` must not change without updating the CPU header, the decoder and the C++ `static_assert` offset/size checks. The arrays are read-only in shaders.
-- `Material` stays at a 256 B/16-float stride and `WaterParams` at a 672 B/42-vec4 stride; packing fields tighter would break the std430 array stride.
+- `Material` stays at a 320 B/20-vec4 stride and `WaterParams` at a 672 B/42-vec4 stride; packing fields tighter would break the std430 array stride.
 - `DrawCmd` must keep the exact `VkDrawIndexedIndirectCommand` layout; the indirect cull pass and every indirect draw stream share this one 20 B record.
 - `MaterialKind` is 0 texture, 1 video, 2 water, 3 foliage; `MaterialBlendMode` indices are 0 normal and 1..19 for the shader blend modes in [`../includes/BlendModes.glsl`](../includes/BlendModes.glsl).
 - Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../includes/API.md`](../includes/API.md).

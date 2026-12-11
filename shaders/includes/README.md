@@ -11,7 +11,7 @@ Shared GLSL include library used by both entry-point families. Files here declar
 | `SceneBindings.glsl` | Canonical set 0 layout: `UniformObject` UBO (binding 0), `Material` SSBO (5), `SkyUniform` (6), `WaterParams` (7), `WaterRenderUBO` (10) and the `BrushMap` include, plus `materialNamed()` / `waterParamsNamed()` decoders. |
 | `Locations.glsl` | Attribute, varying and fragment-output location constants matching the C++ pipeline vertex layouts and attachment order. |
 | `Textures.glsl` | Texture-array bindings for albedo, normal, height, roughness and AO. |
-| `TextureMapping.glsl` | Per-vertex texture-coordinate technique: triplanar, X/Y/Z projection, angular and custom UV. |
+| `TextureMapping.glsl` | Per-vertex texture-coordinate technique: triplanar, X/Y/Z projection, angular (legacy and explicit-tiling) and custom UV. |
 | `BrushMap.glsl` | Per-brush image source table (binding 28) resolving a brush index to an Image, TextureMixer or Video layer. |
 | `Common.glsl` | Small shared helpers such as `sampleHeight()` with per-material inversion flags. |
 | `BlendModes.glsl` | Nineteen W3C-style blend modes used by the video layer composite; indices match `MaterialBlendMode` in `types/MaterialProperties.hpp`. |

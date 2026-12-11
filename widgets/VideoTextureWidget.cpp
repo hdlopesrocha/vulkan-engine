@@ -10,6 +10,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -64,7 +65,7 @@ void VideoTextureWidget::render() {
     const auto current = videos->state(static_cast<size_t>(selected));
 
     std::vector<ImGuiComponents::ColumnSection> sections;
-    sections.reserve(6);
+    sections.reserve(7);
 
     // ── Material (shared editor, same as the Textures / Texture Mixer panels) ──
     sections.push_back({[&]() {
@@ -88,6 +89,145 @@ void VideoTextureWidget::render() {
                                         "Material edited by this panel.");
         MaterialProperties& mat = (*materials)[materialIndex];
         if (MaterialEditor::render(mat, /*videoSlotNames=*/{}, "video_mat")) onMaterialChanged(materialIndex);
+    }});
+
+    // ── Albedo-derived bump / carving ─────────────────────────────────────
+    // Every parameter of the height-generation pipeline lives here: the shader
+    // reads the same values from the material SSBO, so edits apply live.
+    sections.push_back({[&]() {
+        ImGui::Text("Bump & Carving");
+        ImGuiComponents::ColSeparator();
+        if (!materials || materials->empty()) {
+            ImGui::TextDisabled("No materials available.");
+            return;
+        }
+        if (materialIndex < 0 || static_cast<size_t>(materialIndex) >= materials->size()) {
+            materialIndex = 0;
+        }
+        VideoBumpSettings& bump = (*materials)[materialIndex].videoBump;
+        bool changed = false;
+        if ((*materials)[materialIndex].kind != MaterialKind::Video) {
+            ImGui::TextDisabled("The selected material is not Video; bump is shaded only by the video layer.");
+        }
+
+        changed |= ImGuiComponents::CheckboxField(
+            "Enable Bump", &bump.enabled,
+            "Master switch for the Albedo-derived bump/carving. Off uses the original geometric normal.");
+
+        constexpr int extractionCount = static_cast<int>(VideoBumpExtractionMode::Count);
+        const char* extractionItems[extractionCount];
+        for (int i = 0; i < extractionCount; ++i) {
+            extractionItems[i] =
+                videoBumpExtractionModeName(static_cast<VideoBumpExtractionMode>(i));
+        }
+        int extraction = static_cast<int>(bump.extraction);
+        ImGuiComponents::FieldLabel(
+            "Extraction Mode", "Scalar information taken from the Albedo frame for the height field.");
+        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+        ImGui::PushID("video_bump_extraction");
+        if (ImGui::Combo("##v", &extraction, extractionItems, extractionCount)) {
+            bump.extraction = static_cast<VideoBumpExtractionMode>(extraction);
+            changed = true;
+        }
+        ImGui::PopID();
+
+        constexpr int transformCount = static_cast<int>(VideoBumpTransform::Count);
+        const char* transformItems[transformCount];
+        for (int i = 0; i < transformCount; ++i) {
+            transformItems[i] = videoBumpTransformName(static_cast<VideoBumpTransform>(i));
+        }
+        int transform = static_cast<int>(bump.transform);
+        ImGuiComponents::FieldLabel(
+            "Transformation", "Height transformation applied to the extracted Albedo value.");
+        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+        ImGui::PushID("video_bump_transform");
+        if (ImGui::Combo("##v", &transform, transformItems, transformCount)) {
+            bump.transform = static_cast<VideoBumpTransform>(transform);
+            changed = true;
+        }
+        ImGui::PopID();
+
+        switch (bump.transform) {
+            case VideoBumpTransform::Power:
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Power Exponent", &bump.powerExponent, 0.1f, 8.0f, "%.3f",
+                    "Exponent applied to the extracted height value.");
+                break;
+            case VideoBumpTransform::Smoothstep:
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Smoothstep Edge 1", &bump.smoothstepEdge0, 0.0f, 1.0f, "%.3f",
+                    "First smoothstep edge. Edges may be reversed for an inverted ramp.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Smoothstep Edge 2", &bump.smoothstepEdge1, 0.0f, 1.0f, "%.3f",
+                    "Second smoothstep edge. Edges may be reversed for an inverted ramp.");
+                break;
+            case VideoBumpTransform::Threshold:
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Threshold Value", &bump.threshold, 0.0f, 1.0f, "%.3f",
+                    "Values below the threshold become 0, values at/above it become 1.");
+                break;
+            case VideoBumpTransform::Levels:
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Levels Minimum", &bump.levelsMin, 0.0f, 1.0f, "%.3f",
+                    "Input value mapped to the bottom of the height range.");
+                changed |= ImGuiComponents::SliderFloatField(
+                    "Levels Maximum", &bump.levelsMax, 0.0f, 1.0f, "%.3f",
+                    "Input value mapped to the top of the height range.");
+                break;
+            case VideoBumpTransform::Contrast:
+                // Contrast is the shared independent stage below; selecting the
+                // Contrast function keeps that stage as the only adjustment.
+                ImGui::TextDisabled("Contrast multiplier applies below.");
+                break;
+            case VideoBumpTransform::Linear:
+            default:
+                break;
+        }
+
+        changed |= ImGuiComponents::SliderFloatField(
+            "Contrast Multiplier", &bump.contrast, 0.0f, 4.0f, "%.3f",
+            "Independent contrast around 0.5. Shifts height distribution, not relief amplitude.");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Height Offset", &bump.heightOffset, -1.0f, 1.0f, "%.3f",
+            "Baseline added to the transformed height before strength and world scale.");
+
+        ImGui::Spacing();
+        ImGui::Text("Surface");
+        changed |= ImGuiComponents::SliderFloatField(
+            "Bump Strength", &bump.bumpStrength, 0.0f, 4.0f, "%.3f",
+            "Relief multiplier. 1 = the authored height; independent of contrast.");
+
+        ImGuiComponents::FieldLabel(
+            "World Height Scale (m)",
+            "Signed relief amplitude in metres. Positive raises details, negative carves; 0 m disables the bump.");
+        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+        ImGui::PushID("video_bump_world_height");
+        if (ImGui::DragFloat("##v", &bump.worldHeightScale, 0.1f, -100.0f, 100.0f,
+                             "%.1f m", ImGuiSliderFlags_AlwaysClamp)) {
+            // The control's adjustment step is exactly 0.1 m.
+            bump.worldHeightScale = std::round(bump.worldHeightScale * 10.0f) * 0.1f;
+            changed = true;
+        }
+        ImGui::PopID();
+
+        ImGuiComponents::FieldLabel(
+            "Spatial Scale (m)",
+            "World-space size of one Albedo repeat in metres (pattern feature size, not height amplitude).");
+        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+        ImGui::PushID("video_bump_spatial_scale");
+        if (ImGui::DragFloat("##v", &bump.spatialScale, 0.1f, 0.1f, 1000.0f,
+                             "%.2f m", ImGuiSliderFlags_AlwaysClamp)) {
+            changed = true;
+        }
+        ImGui::PopID();
+
+        if (!bump.enabled) {
+            ImGui::TextDisabled("Bump disabled: shading uses the geometric normal.");
+        } else if (std::abs(bump.worldHeightScale) < 1e-6f) {
+            ImGui::TextDisabled("World height scale is 0 m: no raise or carve.");
+        }
+
+        if (changed && onMaterialChanged) onMaterialChanged(materialIndex);
     }});
 
     // ── Live preview + selected-clip controls ─────────────────────────────
@@ -260,11 +400,13 @@ void VideoTextureWidget::render() {
 
     static std::vector<float> cachedH;
     const std::vector<float> estimates = {
-        430.0f,                                   // Preview (image + controls)
-        ImGuiComponents::EstimateSectionHeight(8), // Transport
-        ImGuiComponents::EstimateSectionHeight(10),// Loaded clips
-        ImGuiComponents::EstimateSectionHeight(9), // Details
-        ImGuiComponents::EstimateSectionHeight(12),// Library
+        ImGuiComponents::EstimateSectionHeight(12), // Material (shared editor)
+        560.0f,                                     // Bump & Carving
+        430.0f,                                     // Preview (image + controls)
+        ImGuiComponents::EstimateSectionHeight(8),  // Transport
+        ImGuiComponents::EstimateSectionHeight(10), // Loaded clips
+        ImGuiComponents::EstimateSectionHeight(9),  // Details
+        ImGuiComponents::EstimateSectionHeight(12), // Library
     };
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
 }

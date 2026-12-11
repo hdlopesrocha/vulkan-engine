@@ -8,7 +8,9 @@ touching the material texture arrays.
 
 The source file stays compressed; frames are decoded on demand for the timestamp
 the playback clock asks for, converted to RGBA8 on the GPU and written into the
-clip's video-array slot together with a derived normal/bump/roughness map.
+clip's video-array slot together with a derived roughness map. The video layer's
+relief is generated separately in the fragment shader from Albedo (see
+[Albedo-derived bump and carving](#albedo-derived-bump-and-carving)).
 
 ```
   raw masters (assets/videos/raw/…)
@@ -100,6 +102,7 @@ current frame.
 | `textureIndex` | layer/slot the material samples; `-1` = the material's own layer |
 | `mappingOrigin` | `Angular` sphere: xyz center, w radius |
 | `blendMode` | `Normal` + 19 Photoshop-style modes |
+| `videoBump` | `VideoBumpSettings`: enable, extraction, transformation + parameters, contrast, offset, strength, signed world height scale and world-space spatial scale |
 
 The texture-coordinate technique is a **per-vertex** value
 (`Vertex::textureType`, `TextureType` in `math/TextureType.hpp`) painted by the
@@ -125,26 +128,85 @@ one shape.
 
 The Materials widget (Textures panel) edits the material kind, the video slot,
 the Angular center/radius and the blend mode. UV scale is not a material
-property: it is painted per vertex by the scene's TextureCoordPainter.
+property: it is painted per vertex by the scene's TextureCoordPainter. The
+**Bump & Carving** controls live in the Video Textures widget; see below.
 
 ### Per-frame material maps
 
-A video material's albedo is the current video frame; normal, bump/height and
-roughness/specular are derived from that frame once per uploaded frame by
-`VideoYuvToRgba.comp` (image analysis of the luma channel, no per-pixel decode
-cost). They live in a second array with the same slots:
+A video material's albedo is the current video frame; a roughness/specular map
+is derived from that frame once per uploaded frame by `VideoYuvToRgba.comp`
+(image analysis of the luma channel, no per-pixel decode cost). It lives in a
+second array with the same slots:
 
 | Channel | Map | Use |
 |---|---|---|
-| `RG` | tangent-space normal XY (0.5 = flat) | reconstructed normal `sqrt(1 - x² - y²)` in the video shader |
-| `B` | bump/height (frame luma) | ambient height modulation |
+| `RG` | tangent-space normal XY (0.5 = flat) | legacy preview channel; not used for lighting |
+| `B` | bump/height (frame luma) | legacy preview channel; not used for lighting |
 | `A` | roughness (high-contrast detail becomes glossier) | specular exponent/strength multiplier |
 
 Everything else keeps the material defaults (`ambientFactor` 0.4,
 `specularStrength` 0.5, `shininess` 32, `roughnessFactor` 1, AO on), so the
-video surface is lit like a normal solid material. The video fragment shader
-builds a tangent frame from the UV mapping derivatives, so the derived normal
-works for triplanar, projection and SDF-spherical coordinates.
+video surface is lit like a normal solid material.
+
+### Albedo-derived bump and carving
+
+Albedo is the only original texture input for the relief. The fragment shader
+generates one scalar height value per Albedo sample, transforms it, then
+reconstructs the world-space shading normal from the central differences of the
+final height field. No new bump, height, normal, roughness or displacement
+source texture is introduced, and the Albedo colour itself is preserved.
+
+The full pipeline is:
+
+1. World-space surface position (`fragPosWorld`) with one world unit = one metre.
+2. Sample Albedo at the material's slot.
+3. Extract a scalar: Rec. 709 **Luminance**, **Red**, **Green**, **Blue**,
+   **Maximum RGB**, **Minimum RGB** or HSV **Saturation**.
+4. Apply the selected transformation: **Linear**, **Power** (exponent),
+   **Smoothstep** (edge 1/edge 2), **Threshold** (value), **Levels** (minimum/
+   maximum) or **Contrast**.
+5. Apply the independent **Contrast Multiplier** around the 0.5 midpoint.
+6. Add **Height Offset**, multiply by **Bump Strength** (default 1.0), then by
+   the signed **World Height Scale** (default +10 m, range -100..100 m in 0.1 m
+   steps). The result is the final scalar height field in metres.
+7. Sample the field at `worldPos ± eps * tangent` and
+   `worldPos ± eps * bitangent` (`eps` = 2 % of the spatial scale) and form the
+   central differences `dH/du`, `dH/dv`.
+8. `shadingN = normalize(geomN - tangent * dH/du - bitangent * dH/dv)`; this
+   normal feeds the existing diffuse, specular and half-vector lighting terms.
+   Positive height raises, negative world scale carves, and a zero scale or the
+   disabled toggle keeps the geometric normal. The ambient height modulation
+   already present in the video shader now reads the final height field, so
+   Height Offset shifts the baseline visibly.
+
+The **Spatial Scale** control (default 10 m) is the world-space size of one
+Albedo repeat: the pattern is metric, stable while the camera moves and
+independent of screen resolution or object dimensions. It is deliberately
+separate from the signed **World Height Scale**, which is the relief amplitude.
+Triplanar evaluates the weighted sum of the three projection height fields with
+the geometric-normal weights; projection X/Y/Z use their single projection;
+Angular uses arc-length tiling; Custom UV falls back to the world-space
+triplanar projections so the bump stays metric. Albedo colour mapping is
+unchanged.
+
+| Control | Default | Range / step |
+|---|---:|---|
+| Enable Bump | On | On/Off |
+| Extraction Mode | Luminance | Luminance, Red, Green, Blue, Maximum RGB, Minimum RGB, Saturation |
+| Transformation | Linear | Linear, Power, Smoothstep, Threshold, Levels, Contrast |
+| Power Exponent | 1.0 | 0.1..8.0 |
+| Smoothstep Edge 1 / Edge 2 | 0.0 / 1.0 | 0..1 each, reversible |
+| Threshold Value | 0.5 | 0..1 |
+| Levels Minimum / Maximum | 0.0 / 1.0 | 0..1 each |
+| Contrast Multiplier | 1.0 | 0..4 |
+| Height Offset | 0.0 | -1..1 |
+| Bump Strength | 1.0 | 0..4 |
+| World Height Scale | +10 m | -100..+100 m, 0.1 m step |
+| Spatial Scale | 10 m | 0.1..1000 m |
+
+Every control is in the Video Textures widget, updates the packed Material SSBO
+immediately and preserves each transformation's parameters while switching
+modes. Ambient occlusion is unchanged and independent of this system.
 
 In the Textures panel a Video material shows the **live** video frame in the
 Albedo tab, the derived Normal/Height/Roughness maps in the other tabs, and the
@@ -186,9 +248,10 @@ mode is needed.
 draws the scene's `LayerRendererType::Video` layer (an octree layer populated by
 `MainSceneLoader`; layer 2 of `LocalScene`). It reuses the engine's octree mesh
 format and the non-tessellated solid vertex shader; the fragment shader samples
-the video array at the material's slot and writes:
+the video array at the material's slot, shades it with the Albedo-derived
+bump/carving normal and writes:
 
-- `rgb` = the video color (linear, like the albedo arrays),
+- `rgb` = the lit video color (linear, like the albedo arrays),
 - `a` = `(blendMode + 1) / 32`, with `0` meaning "no video" (cleared pixels).
 
 The post-process composite (`PostProcessRenderer.frag`) decodes the mode,
@@ -259,9 +322,11 @@ Uploads are recorded on the main thread and submitted through
 The **Video Textures** widget lists the loadable clips (`Load`/`Unload`), the
 loaded clips with their slot, backend, codec, resolution, clock, instrumentation,
 and offers play/pause, loop, rate, seek, "Play all"/"Pause all", a shared clock
-for synchronizing several clips, and "Log diagnostics". The same operations exist
-on the service (`setPlaying`, `togglePlaying`, `setPlayingAll`, `setLooping`,
-`setRate`, `seek`, `seekAll`, `loadVideo`, `unloadVideo`).
+for synchronizing several clips, and "Log diagnostics". The same panel also hosts
+the **Bump & Carving** section that edits the selected material's
+`VideoBumpSettings` live. The same playback operations exist on the service
+(`setPlaying`, `togglePlaying`, `setPlayingAll`, `setLooping`, `setRate`, `seek`,
+`seekAll`, `loadVideo`, `unloadVideo`).
 
 ## Diagnostics
 

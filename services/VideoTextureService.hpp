@@ -16,7 +16,9 @@ class TextureArrayManager;
 // on demand for the timestamp its playback clock asks for, converted to RGBA8
 // on the GPU (shaders/computation/video/VideoYuvToRgba.comp) and written into
 // one layer of the engine's dedicated **video texture array**, next to a packed
-// per-frame normal/bump/roughness map (RG normal XY, B height, A roughness).
+// per-frame derived map (RG normal XY, B height, A roughness). The video layer
+// now uses only the roughness channel from that map; the surface relief is
+// generated from Albedo in VideoRenderer.frag.
 // Materials of kind MaterialKind::Video sample those arrays through
 // textureIndex (the video slot), so several materials can reference the same
 // clip and clips can be loaded/unloaded at runtime without touching the
@@ -152,8 +154,8 @@ public:
     uint32_t videoArrayWidth() const;
 
     // Derived per-frame material maps (same slots): RG = tangent-space normal
-    // XY, B = bump/height, A = roughness. Used by the video layer shading and
-    // by the Textures panel previews.
+    // XY, B = bump/height, A = roughness. The video layer uses the roughness
+    // channel; the Textures panel previews the full packed map.
     VkImageView videoDerivedArrayView() const;
     VkSampler videoDerivedArraySampler() const;
 

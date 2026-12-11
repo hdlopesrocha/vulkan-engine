@@ -29,8 +29,10 @@ class VideoTextureService;
 // Geometry uses the engine's standard octree mesh format (IndirectRenderer),
 // the non-tessellated solid vertex shader and a dedicated fragment shader that
 // samples the video texture array through the material's textureIndex. The
-// second set binding carries the per-frame derived normal/bump/roughness array,
-// so the layer is shaded with the material's default lighting values.
+// second set binding carries the per-frame derived map array (its roughness
+// channel feeds the lighting). Surface relief comes from the Albedo-derived
+// bump/carving height field stored in the packed Material parameters, so the
+// layer is shaded with the material's default lighting values.
 class VideoRenderer : public Renderer {
 public:
     static constexpr uint32_t VIDEO_FRAMES = VulkanApp::MAX_FRAMES_IN_FLIGHT;

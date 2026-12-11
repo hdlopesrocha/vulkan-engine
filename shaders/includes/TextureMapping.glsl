@@ -48,16 +48,24 @@ vec2 textureMappingUV(in int axis, in vec3 pos, in vec3 geomN, in vec2 scale) {
     return uv * scale;
 }
 
-// Angular mode: spherical coordinates around the material's mapping origin. The
-// volume radius (mappingOrigin.w) sets the tiling; a zero radius falls back to a
-// single wrap around the sphere so the UV never collapses to a single texel.
-vec2 textureMappingAngularUV(in MaterialNamed m, in vec3 pos) {
+// Angular mode: spherical coordinates around the material's mapping origin with
+// an explicit tiling. Callers that need world-unit control (the video bump
+// path) pass the number of wraps directly; the volume radius version below
+// keeps the legacy material tiling.
+vec2 textureMappingAngularUVTiled(in MaterialNamed m, in vec3 pos, in float tiling) {
     vec3 d = pos - m.mappingOrigin.xyz;
     float r = max(length(d), 1e-5);
     vec2 uv = vec2(0.5 + atan(d.z, d.x) / 6.28318530718,
                    acos(clamp(d.y / r, -1.0, 1.0)) / 3.14159265359);
-    float tiling = (m.mappingOrigin.w > 0.0) ? m.mappingOrigin.w * 0.01 : 1.0;
     return uv * tiling;
+}
+
+// Angular mode: spherical coordinates around the material's mapping origin. The
+// volume radius (mappingOrigin.w) sets the tiling; a zero radius falls back to a
+// single wrap around the sphere so the UV never collapses to a single texel.
+vec2 textureMappingAngularUV(in MaterialNamed m, in vec3 pos) {
+    float tiling = (m.mappingOrigin.w > 0.0) ? m.mappingOrigin.w * 0.01 : 1.0;
+    return textureMappingAngularUVTiled(m, pos, tiling);
 }
 
 // Triplanar blend weights from the geometric normal, using the caller's

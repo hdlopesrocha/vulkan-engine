@@ -8,6 +8,7 @@
 #include "MaterialKind.hpp"
 #include "MaterialBlendMode.hpp"
 #include "SecondarySdfOperation.hpp"
+#include "VideoBumpSettings.hpp"
 
 // Material properties per texture (extracted from TextureManager.hpp)
 struct MaterialProperties {
@@ -167,4 +168,10 @@ struct MaterialProperties {
     // Displace mode keeps the 2D cellular mask. All patterns are GPU-only;
     // nothing is baked into the octree.
     bool voronoiGeometric = false;
+
+    // ── Albedo-derived video bump / carving ───────────────────────────────
+    // Video materials derive their surface-height field exclusively from the
+    // Albedo frame. All values are edited in the Video Textures widget and
+    // uploaded through the packed Material SSBO (see VideoBumpSettings).
+    VideoBumpSettings videoBump;
 };

@@ -171,8 +171,8 @@ material panel shows the resolved fixed axis.
 - `types/SecondarySdfPattern.hpp` — pattern ids, names and category helpers.
 - `types/MaterialProperties.hpp`, `types/BrushEntry.hpp` — authoring fields.
 - `vulkan/ssbo/Material.hpp`, `shaders/ssbo/Material.glsl` — packed material
-  layout, now 256 bytes (three primitive `vec4` blocks plus two blend
-  blocks).
+  layout, now 320 bytes (three primitive `vec4` blocks, two blend blocks and
+  the later video bump/carving blocks).
 - `shaders/types/MaterialNamed.glsl`,
   `shaders/includes/SceneBindings.glsl` — named material view.
 - `vulkan/resources/MaterialManager.cpp` — CPU-to-GPU packing.
@@ -255,8 +255,8 @@ not a measurement of the primitive SDF alone. The per-sample primitive path
 adds the shared frame (a few hashes/trig operations) plus one sphere or frustum
 distance; it adds no octree nodes, no draw calls, no descriptor updates and no
 per-frame CPU allocations. The material block grew from 176 to 224 bytes for
-the primitives and is now 256 bytes with the blend vectors; the star/blend
-performance is covered in `docs/secondary_sdf_blending.md`.
+the primitives and is now 320 bytes with the blend and video bump vectors; the
+star/blend performance is covered in `docs/secondary_sdf_blending.md`.
 
 ## Remaining limitations
 
