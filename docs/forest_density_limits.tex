@@ -16,6 +16,10 @@
 \usepackage{xcolor}
 \usepackage{listings}
 \usepackage{url}
+\usepackage{tcolorbox}
+\usepackage{pgfplots}
+\usepgfplotslibrary{groupplots}
+\pgfplotsset{compat=1.18}
 \usepackage[hidelinks]{hyperref}
 \usepackage{cleveref}
 
@@ -44,6 +48,17 @@ and what would raise the ceiling}
 \sloppy
 \setlength{\emergencystretch}{2em}
 \maketitle
+
+\begin{tcolorbox}[colback=blue!4,colframe=blue!45!black,
+  title={Update: December 2026 scaling re-run}]
+The measured baseline in this report predates the current single-union tree
+stamp and the QEF-free raymarch. Section~\ref{sec:scaling-2026} re-runs the
+current implementation at the requested 7{,}200--39{,}300-instance levels with
+only \code{VULKAN\_TREES\_PER\_FAMILY} changed; its tables and figures
+supersede the 7{,}200 numbers below where they differ. The historical analysis
+of the four walls (stamp, node table, cards, placement) is still the correct
+explanation.
+\end{tcolorbox}
 
 \begin{abstract}
 The Madeira and Lisbon loaders place a scene-local biome forest inside the OSM
@@ -503,5 +518,261 @@ The numbers in this report come from:
   \item \fpath{space/}, \fpath{models/tree/}: octree apply and tree skeleton
         implementation.
 \end{itemize}
+
+
+% ============================================================================
+\section{December 2026 scaling re-run}\label{sec:scaling-2026}
+
+This section re-runs the current implementation at the requested densities. The
+only changing input is \code{VULKAN\_TREES\_PER\_FAMILY}; the 64\,m OSM scatter,
+the 6\,m forest SDF leaf, the nine family$\times$generation models, the leaf
+card settings, the octree/node limits and the raymarch pipeline are unchanged.
+Runs use the Madeira scene (\code{VULKAN\_GENERATE\_SCENE=madeira}) with
+\code{VULKAN\_TREE\_SYNC\_FOREST=1} so the loader waits for the complete
+late-binding forest before the bench frames and the final raymarch table. The
+sync switch changes only the wait, not placement, generation or stamping. The
+camera is the deterministic \code{static} pose, UI hidden, target
+1280$\times$720, 60 ready frames after the forest. Each level is one process;
+the log is preserved under \fpath{logs/forest\_scaling/}. All numbers are
+\evM{} engine timers, log counters or \fpath{/usr/bin/time -v} samples unless
+marked \evE.
+
+\subsection{Generation and placement}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+Requested/family & Requested total & Generated & Cards & Placement & Stamp & Forest total & Wall \\
+\midrule
+2{,}400 & 7{,}200 & 7{,}200 & 10{,}777{,}600 & 1.16\,s & 407.9\,s & 419.4\,s & 14:20 \\
+5{,}000 & 15{,}000 & 15{,}000 & 22{,}453{,}296 & 1.21\,s & 930.2\,s & 941.4\,s & 23:06 \\
+7{,}500 & 22{,}500 & 18{,}839 & 28{,}200{,}176 & 1.20\,s & 1{,}270.8\,s & 1{,}282.7\,s & 28:38$^\ast$ \\
+10{,}000 & 30{,}000 & 18{,}839 & 28{,}200{,}176 & 1.30\,s & 1{,}267.2\,s & 1{,}279.8\,s & 28:44$^\ast$ \\
+13{,}100 & 39{,}300 & 18{,}839 & 28{,}200{,}176 & 1.20\,s & 1{,}274.1\,s & 1{,}285.9\,s & 28:51$^\ast$ \\
+\midrule
+6{,}000 (extra) & 18{,}000 & 18{,}000 & 26{,}944{,}000 & 1.20\,s & 1{,}195.6\,s & 1{,}209.0\,s & 27:20$^\ast$ \\
+\bottomrule
+\end{tabular}
+\caption{Measured forest generation. The 7{,}200 and 15{,}000 rows completed and
+rendered. The 7{,}500+ requests are clamped by the existing placement pool to
+18{,}839 instances; all three were killed by signal 9 after generation, before
+the raymarch table was built. The extra 18{,}000 row is the closest successful
+comparison below that ceiling: it uploaded all cards but was killed before the
+table rebuild. $^\ast$No completed rendering; wall time ends at the kill.\evM}
+\label{tab:scaling-gen}
+\end{table}
+
+Placement itself is not the bottleneck: it takes 1.2--1.3\,s at every level.
+The stamp does the work. A second run of the two successful levels with two
+extra timers around \code{TreeHandler::applyToOctree} (tree SDF) and
+\code{FoliageSystem::appendTree} (leaf cards) measured:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+Generated & Stamp wall & SDF busy & Foliage busy & SDF share \\
+\midrule
+7{,}200 & 428.1\,s & 2{,}723.6\,s & 47.0\,s & 98.3\,\% \\
+15{,}000 & 955.4\,s & 5{,}851.1\,s & 92.9\,s & 98.4\,\% \\
+\bottomrule
+\end{tabular}
+\caption{Measured per-phase split. Busy times are summed over the nine stamp
+workers; divide by the phase's effective concurrency (6.47 and 6.22 of 9) to
+compare with stamp wall. The tree SDF union is $\sim$98\,\% of the stamp; the
+leaf-card builder is $\sim$2\,\%. The earlier run's totals differ by 5\,\%
+from Table~\ref{tab:scaling-gen} because these are separate runs on the same
+host.\evM}
+\label{tab:scaling-split}
+\end{table}
+
+The requested 22{,}500/30{,}000/39{,}300 levels all place exactly
+\textbf{18{,}839} trees: the existing 64\,m woodland pool/cover weighting has
+no more eligible placements. Per unit the pool gives 2{,}063--2{,}111 trees
+(about 6{,}280 per family). The requested count above that is simply clamped;
+the implementation never reports a placement error.
+
+\subsection{Octree and SDF representation}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+Generated & Table nodes & No-tree & Forest stored & Forest linear & Pruned & Completeness \\
+\midrule
+0 & 5{,}358{,}286 & 5{,}358{,}286 & 0 & 0 & 0 & -- \\
+7{,}200 & 7{,}340{,}025 & 5{,}358{,}286 & 1{,}981{,}739 & 10{,}118{,}991 & 8{,}137{,}261 & 19.6\,\% \\
+15{,}000 & 7{,}340{,}025 & 5{,}358{,}286 & 1{,}981{,}739 & 15{,}943{,}854 & 13{,}962{,}124 & 12.4\,\% \\
+18{,}839 & -- & -- & -- & -- & -- & not reached \\
+\bottomrule
+\end{tabular}
+\caption{Measured raymarch table after the forest attaches. The cap is
+7{,}340{,}032 nodes (96\,B each). Terrain alone uses 5{,}358{,}286
+(73.0\,\%), leaving only 1{,}981{,}746 nodes for all nine forest layers. The
+table is at 100.0\,\% for both completed configurations; ``forest stored'' is
+the cap minus the no-tree table, ``forest linear'' is the pre-prune
+\code{surfaceSeen} delta, and completeness is stored/linear. Pruned surface
+children fall back to the parent trilinear field, so the surface stays
+continuous but loses detail.\evM}
+\label{tab:scaling-nodes}
+\end{table}
+
+The node limit is reached at the existing 7{,}200 baseline. Doubling to 15{,}000
+adds no represented forest detail; it only increases pruning from 8.14M to
+13.96M surface children. The 18{,}839-instance levels never build the table, so
+their SDF representation is unmeasured; their linear need is above 15.9M
+forest surface nodes by the 15{,}000 trend.
+
+\subsection{Memory and rendering}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+Generated & Cards & CPU RSS & GPU VRAM & Avg FPS & Min FPS & Frame time & Status \\
+\midrule
+0 & 0 & 2.36\,GiB & 6{,}008\,MB & 3.23 & 3.23 & 309.3\,ms & no forest \\
+7{,}200 & 10.78M & 7.25\,GiB & 7{,}086\,MB & 3.22 & 3.19 & 316.8\,ms & complete \\
+15{,}000 & 22.45M & 12.10\,GiB & 7{,}977\,MB & 3.00 & 3.00 & 320.1\,ms & complete \\
+18{,}000$^\dagger$ & 26.94M & 12.71\,GiB & 8{,}319\,MB & -- & -- & -- & killed at table \\
+18{,}839$^\ddagger$ & 28.20M & 10.75\,GiB & 6{,}008\,MB & -- & -- & -- & killed after gen. \\
+\bottomrule
+\end{tabular}
+\caption{Measured memory and rendering. CPU RSS is the process peak from
+\code{/usr/bin/time -v}; GPU VRAM is the largest \code{[VRAM]} sample before
+exit. $^\dagger$The extra 18{,}000 run uploaded all cards (VRAM 8{,}319 of
+8{,}621\,MB, 96.5\,\%) and was killed by signal 9 before/at the raymarch table
+rebuild. $^\ddagger$The 18{,}839 runs were killed after generation and before
+the card upload; 10.75\,GiB and 6{,}008\,MB are the last completed samples, not
+a completed peak. The FPS row is the sampled \code{[gpu]} average; min is the
+lowest captured sample.\evM}
+\label{tab:scaling-memory}
+\end{table}
+
+Card memory is 80\,B per instance: 0.80\,GiB at 7{,}200, 1.67\,GiB at 15{,}000,
+2.01\,GiB at 18{,}000 and 2.10\,GiB at 18{,}839 on both CPU and GPU. The draw
+call shape is unchanged: one instanced foliage draw, the split raymarch pair and
+the impostor draw; only their instance counts grow. GPU utilization counters
+were not available in the headless run; \fpath{/usr/bin/time -v} measured
+about 10 cores busy (1009\,\% of one core) during the 18{,}000 build. The table
+adds 7{,}340{,}025$\times$96\,B $\approx$ 0.66\,GiB per side, plus the nine
+impostor atlases (about 171\,MiB) and the existing 3\,GB terrain textures. The
+CPU peak also includes the per-layer card vectors and a transient global upload
+vector, so it rises faster than the card bytes alone. The GPU budget is
+8{,}621\,MB on this host; the 18{,}000 run is the measured failure point at
+96.5\,\% after the card upload, with the table still to be built.
+
+Attribution of the measured CPU delta over the no-tree run (\evE, from the
+measured peaks and the 80\,B/96\,B record sizes): at 7{,}200 the delta is
+4.89\,GiB; the 0.80\,GiB of cards is held once per layer and again in the
+transient upload vector (1.60\,GiB), the raymarch table is 0.66\,GiB, leaving
+about 2.6\,GiB for the nine octrees, staging and assets. At 15{,}000 the delta
+is 9.74\,GiB: 3.35\,GiB of cards (two copies), 0.66\,GiB of table and about
+5.7\,GiB of octree/staging/assets. These are derived shares, not separately
+instrumented allocations.
+
+\subsection{Graphs}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=3 by 1,horizontal sep=1.1cm},
+  width=0.31\textwidth,height=0.24\textwidth,
+  tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  title style={font=\small}, every axis plot/.append style={thick},
+  ymajorgrids=true, xmajorgrids=true,
+]
+\nextgroupplot[title={Trees vs generation time},xlabel={Generated trees},
+  ylabel={Forest total (s)},xtick={0,5000,10000,15000,20000}]
+\addplot[mark=*] coordinates {(7200,419.4) (15000,941.4) (18839,1282.7)};
+\addplot[only marks,mark=x] coordinates {(18000,1209.0)};
+\nextgroupplot[title={Trees vs octree nodes},xlabel={Generated trees},
+  ylabel={Table nodes (M)},xtick={0,5000,10000,15000,20000},ymin=4.8,ymax=7.6]
+\addplot[mark=*] coordinates {(0,5.3583) (7200,7.3400) (15000,7.3400)};
+\addplot[dashed,domain=0:20000] {7.3400};
+\nextgroupplot[title={Trees vs CPU memory},xlabel={Generated trees},
+  ylabel={Peak RSS (GiB)},xtick={0,5000,10000,15000,20000}]
+\addplot[mark=*] coordinates {(0,2.36) (7200,7.25) (15000,12.10)};
+\addplot[only marks,mark=x] coordinates {(18000,12.71) (18839,10.75)};
+\end{groupplot}
+\end{tikzpicture}
+\caption{Measured generation, node and CPU-memory scaling. Crosses are
+incomplete runs; the 18{,}839 CPU value is the last sample before the kill, not
+a peak.\evM}
+\label{fig:scaling-a}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+  group style={group size=3 by 1,horizontal sep=1.1cm},
+  width=0.31\textwidth,height=0.24\textwidth,
+  tick label style={font=\scriptsize}, label style={font=\scriptsize},
+  title style={font=\small}, every axis plot/.append style={thick},
+  ymajorgrids=true, xmajorgrids=true,
+]
+\nextgroupplot[title={Trees vs GPU memory},xlabel={Generated trees},
+  ylabel={VRAM (MB)},xtick={0,5000,10000,15000,20000},ymin=5800,ymax=8800]
+\addplot[mark=*] coordinates {(0,6008) (7200,7086) (15000,7977)};
+\addplot[only marks,mark=x] coordinates {(18000,8319) (18839,6008)};
+\addplot[dashed,domain=0:20000] {8621};
+\nextgroupplot[title={Trees vs average FPS},xlabel={Generated trees},
+  ylabel={Average FPS},xtick={0,5000,10000,15000,20000},ymin=2.8,ymax=3.3]
+\addplot[mark=*] coordinates {(0,3.225) (7200,3.219) (15000,2.995)};
+\nextgroupplot[title={Trees vs frame time},xlabel={Generated trees},
+  ylabel={Frame time (ms)},xtick={0,5000,10000,15000,20000},ymin=300,ymax=335]
+\addplot[mark=*] coordinates {(0,309.3) (7200,316.8) (15000,320.1)};
+\end{groupplot}
+\end{tikzpicture}
+\caption{Measured GPU-memory and rendering scaling. The dashed line in the
+first panel is the 8{,}621\,MB device-local budget; the 18{,}000 cross is the
+last sample before the table rebuild, and the 18{,}839 cross is the last sample
+before the kill. Only completed frames contribute to the FPS/frame panels.\evM}
+\label{fig:scaling-b}
+\end{figure}
+
+\subsection{What the limits are}
+
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Generation:} 18{,}839 trees is the existing placement ceiling
+        (the 64\,m pool/cover weighting), not the requested 39{,}300. Requests
+        above it are clamped silently.\evM
+  \item \textbf{SDF representation:} the 7{,}340{,}032-node cap is already
+        reached at 7{,}200 trees because terrain alone uses 5{,}358{,}286.
+        Only 1{,}981{,}739 forest nodes fit, so 19.6\,\% of the forest's
+        linear surface detail is stored at 7{,}200 and 12.4\,\% at 15{,}000.
+        The node limit is the main SDF bottleneck and the reason higher counts
+        do not improve forest detail.\evM
+  \item \textbf{Rendering:} 15{,}000 trees (22.45M cards, 7{,}977/8{,}621\,MB)
+        is the highest fully rendered configuration. 18{,}000 gets the cards
+        uploaded but dies at the table rebuild at 8{,}319/8{,}621\,MB;
+        18{,}839 dies even earlier. The card instance buffer and the table
+        together cross the device-local budget, not the tree placement or the
+        CPU alone.\evM
+  \item \textbf{CPU memory:} 2.36\,GiB (no forest), 7.25\,GiB (7{,}200),
+        12.10\,GiB (15{,}000), 12.71\,GiB (18{,}000) and 10.75\,GiB at the
+        18{,}839 kill. The per-card bytes are 0.82/1.67/2.01/2.10\,GiB; the
+        rest is terrain, octree/table data, the per-layer card vectors and the
+        transient global upload copy.\evM
+  \item \textbf{Rendering speed:} 3.23 FPS without forest, 3.22 at 7{,}200 and
+        3.00 at 15{,}000. The table is capped in both forest runs, so the
+        forest adds only $\sim$7\,\% frame time; the extra trees mostly affect
+        generation and memory, not the raymarch traversal.\evM
+\end{itemize}
+
+No configuration at or above 7{,}200 is fully represented at its native SDF
+detail. The maximum fully generated count is 18{,}839; the maximum rendered
+count is 15{,}000; the maximum with the table below its cap is below 7{,}200
+(the historical 1{,}080-tree run added 1.24M forest nodes and stayed under the
+cap, but that level was not part of this run). The node cap is the primary
+representation limit, the 8.6\,GB device-local budget is the rendering limit,
+and the 64\,m placement pool is the generation limit.
 
 \end{document}

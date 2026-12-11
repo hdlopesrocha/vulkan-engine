@@ -45,8 +45,12 @@ struct Unit {
     std::vector<treeimpostor::Spot> spots;
     std::shared_ptr<LayerFoliage> foliage;
     std::string log;
-    // Stamp measurement, filled by the worker that owns the unit.
+    // Stamp measurement, filled by the worker that owns the unit. The tree
+    // SDF apply and the leaf-card builder are timed separately; their sum is
+    // the unit's stamp time.
     double stampSeconds = 0.0;
+    double sdfSeconds = 0.0;
+    double foliageSeconds = 0.0;
     size_t cards = 0;
 };
 
@@ -371,9 +375,11 @@ Assets build(const HeightFunction& heightFunction,
                 const Transformation treeModel(
                     glm::vec3(inst.scale), inst.position,
                     glm::degrees(inst.yaw), 0.0f, 0.0f);
+                const auto sdfStart = std::chrono::steady_clock::now();
                 treeHandler.applyToOctree(
                     treeLayer, noop, noop, treeModel,
                     treebiome::trunkMaterial(familyId), Simplifier(0.05f));
+                const auto foliageStart = std::chrono::steady_clock::now();
                 foliageAsset->transforms.push_back(treeModel);
                 foliage::FoliageSystem::appendTree(
                     foliageAsset->instances, treeHandler, treeModel,
@@ -381,6 +387,11 @@ Assets build(const HeightFunction& heightFunction,
                     foliageAsset->seedBase + static_cast<uint32_t>(i), -1,
                     glm::vec3(1.0f),
                     glm::distance(inst.position, settings.preferredCenter));
+                const auto foliageEnd = std::chrono::steady_clock::now();
+                unit.sdfSeconds += std::chrono::duration<double>(
+                    foliageStart - sdfStart).count();
+                unit.foliageSeconds += std::chrono::duration<double>(
+                    foliageEnd - foliageStart).count();
             }
             const double stampSeconds = std::chrono::duration<double>(
                 std::chrono::steady_clock::now() - stampUnitStart).count();
@@ -398,8 +409,9 @@ Assets build(const HeightFunction& heightFunction,
                 << " foliage clusters, " << unit.cards << " cards, height "
                 << treebiome::worldHeight(familyId, generation) << " m, leaf "
                 << treeHandler.params.meshMinSize << " m, stamped in "
-                << stampSeconds << " s (" << ratePerSecond(instanceCount,
-                                                          stampSeconds)
+                << stampSeconds << " s (sdf " << unit.sdfSeconds
+                << " s, foliage " << unit.foliageSeconds << " s, "
+                << ratePerSecond(instanceCount, stampSeconds)
                 << " inst/s, " << ratePerSecond(branchCapsules, stampSeconds)
                 << " capsules/s)\n";
             unit.stampSeconds = stampSeconds;
@@ -531,12 +543,16 @@ Assets build(const HeightFunction& heightFunction,
         // the floor when every unit can start at once.
         double busySeconds = 0.0;
         double worstUnitSeconds = 0.0;
+        double sdfSeconds = 0.0;
+        double foliageSeconds = 0.0;
         size_t stampedUnits = 0;
         size_t totalCards = 0;
         for (const Unit& unit : units) {
             if (unit.stampSeconds <= 0.0) continue;
             busySeconds += unit.stampSeconds;
             worstUnitSeconds = std::max(worstUnitSeconds, unit.stampSeconds);
+            sdfSeconds += unit.sdfSeconds;
+            foliageSeconds += unit.foliageSeconds;
             totalCards += unit.cards;
             ++stampedUnits;
         }
@@ -554,7 +570,9 @@ Assets build(const HeightFunction& heightFunction,
             std::chrono::steady_clock::now() - start).count();
         std::cout << "[" << name << "] placed and stamped in " << totalSeconds
                   << " s (instances " << instanceSeconds << " s, stamp "
-                  << stampSeconds << " s, cards " << totalCards << ")"
+                  << stampSeconds << " s, cards " << totalCards
+                  << ", sdf " << sdfSeconds << " s (busy), foliage "
+                  << foliageSeconds << " s (busy))"
                   << std::endl;
         std::cout << "[load] " << phase << " total "
                   << totalSeconds * 1000.0 << " ms" << std::endl;
