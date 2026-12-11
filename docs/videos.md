@@ -32,6 +32,13 @@ clip's video-array slot together with a derived normal/bump/roughness map.
 
 ## Assets
 
+The video path needs the FFmpeg **development** libraries
+(`libavformat-dev`, `libavcodec-dev`, `libavutil-dev`, `libswscale-dev`; the
+`make install` target installs them). The build probes them through
+`pkg-config`: without them `VideoTextureService` compiles to a stub, the demo
+video cube is disabled and the `VideoSphere` test shapes are skipped with an
+explicit log error — they are never painted with a rock stand-in.
+
 `assets/videos/base/` holds the 3 committed **converted** clips loaded by `MyApp` at
 setup. `assets/videos/extra/` is the optional local **converted** library (ignored by
 git because it can be large). Raw masters live in `assets/videos/raw/base/` and
@@ -107,10 +114,11 @@ topology packer too. There is no per-material technique field.
 All shapes in `MainSceneLoader` keep triplanar mapping (the default painter
 type). The demo `TestShape::VideoCube` in the video layer uses the first video
 material with `SimpleBrush` painting triplanar coordinates and `Screen`
-blending. `TestShape::VideoSpheres` stamps three triplanar spheres (radius 40,
-centres at x = -88/0/+88) into the video layer, one per reserved video
-material, so each sphere samples a different slot (0..2, the three base
-clips).
+blending. `TestShape::VideoSphere1`, `VideoSphere2` and `VideoSphere3` are three
+separate catalogue entries; each stamps one triplanar sphere (radius 40) at the
+origin with its own reserved video material, so the Test dropdown shows one
+sphere per clip (slots 0..2, the three base clips) instead of three spheres in
+one shape.
 
 The Materials widget (Textures panel) edits the material kind, the video slot,
 the Angular center/radius and the blend mode. UV scale is not a material

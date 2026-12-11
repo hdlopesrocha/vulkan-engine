@@ -590,6 +590,7 @@ install:
 						libshaderc-dev \
 						libstb-dev \
 						libbluetooth-dev \
+						libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
 						vulkan-tools
 	# Wiimote support uses the vendored wiiuse library (third_party/wiiuse)
 	# 2. Clone Dear ImGui
