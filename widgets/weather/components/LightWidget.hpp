@@ -1,36 +1,41 @@
 #pragma once
 
 #include "../../Widget.hpp"
-#include "../../../weather/Light.hpp"
-#include <glm/glm.hpp>
-#include <glm/gtc/constants.hpp>
+#include "../../../lighting/LightCollection.hpp"
+
+#include <cstdint>
+
 #include <imgui.h>
 
+// Scene-owned light editor. The widget never owns or copies lights: it edits
+// the active scene's LightCollection in place. Scene switches call
+// setCollection(); a selection whose id is not in the new collection is
+// dropped, so no reference into the previous scene survives.
 class LightWidget : public Widget {
-private:
-    Light* light;
-
-    // Sun spherical coordinates in degrees. `elevation` is measured ABOVE the
-    // horizon (0 = horizon, +90 = zenith), matching the weather/season model;
-    // Light::setFromSpherical stores the light direction, whose elevation has
-    // the opposite sign (it points from the light toward the scene).
-    float azimuth = 45.0f;   // Horizontal angle (0° = North/+Z, 90° = East/+X)
-    float elevation = 45.0f; // Vertical angle (0° = horizon, 90° = zenith)
-
-    // Light properties
-    float color[3] = {1.0f, 1.0f, 1.0f};
-    float intensity = 1.0f;
-
-    // Convert spherical coordinates to direction vector
-    void updateLight();
-    void calculateAnglesFromDirection();
-
 public:
-    LightWidget(Light* light);
+    explicit LightWidget(lighting::LightCollection* lights = nullptr);
+
+    // Rebinds to another scene's collection (null is allowed for headless).
+    void setCollection(lighting::LightCollection* lights);
 
     void render() override;
     // Draws the controls without opening a window, for the Weather widget's
-    // Light tab. Also refreshes the cached angles from the live light, so
-    // weather/time-of-day changes are reflected immediately.
+    // Lights tab.
     void renderContent();
+
+private:
+    void syncSelection();
+    void drawLightList();
+    void drawSelectedLight();
+    void createLight();
+    void deleteSelected();
+    void duplicateSelected();
+
+    lighting::LightCollection* lights_ = nullptr;
+    uint32_t selectedId_ = 0;
+    int createType_ = 0;
+
+    // Rename buffer, re-synced whenever the selection changes.
+    char nameBuffer_[128] = {};
+    uint32_t nameBufferId_ = 0;
 };

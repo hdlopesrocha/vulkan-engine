@@ -157,7 +157,9 @@
 #include "widgets/WidgetManager.hpp"
 #include "widgets/RadialMenu.hpp"
 #include "math/Camera.hpp"
-#include "weather/Light.hpp"
+#include "lighting/DirectionalLight.hpp"
+#include "lighting/LightCollection.hpp"
+#include "vulkan/ubo/LightingUpload.hpp"
 #include "events/EventManager.hpp"
 #include "events/KeyboardPublisher.hpp"
 #include "events/GamepadPublisher.hpp"
@@ -592,11 +594,29 @@ public:
     int sceneWindowActionFrame_ = 0;
     std::string sceneWindowAction_;
     void applyBenchCameraPath();
-    Light light = Light(glm::vec3(-1.0f, -1.0f, -1.0f),
-                        glm::vec3(1.0f, 1.0f, 0.9f));
-    // Weather/season/time-of-day driver. Configured in createUiWidgets() once
-    // the sky/cloud/atmosphere/water targets exist.
-    weather::WeatherSystem weatherSystem;
+    // The active scene's light collection (null before the first world exists).
+    lighting::LightCollection* activeLightCollection();
+    lighting::DirectionalLight* activeDirectionalLight();
+    // Scene-owned weather: the active tab's WeatherSystem/document.
+    weather::WeatherSystem* activeWeather() { return activeWeather_; }
+    SceneEnvironment& activeEnvironment();
+    // Rebinds the weather system, Light widget and radial menu to the active
+    // scene's lights/environment. Called on scene creation/switch/content load,
+    // never per frame (a rebind cancels an in-flight weather transition).
+    void bindSceneLighting();
+    // Per-frame pointer refresh only (light create/delete); does not disturb
+    // weather transitions.
+    void refreshPrimaryLightBinding();
+    // Live renderer/widget environment blocks <-> the scene document.
+    void captureLiveEnvironment(SceneEnvironment& environment);
+    void restoreLiveEnvironment(const SceneEnvironment& environment);
+    weather::WeatherSystem::Targets makeWeatherTargets();
+    void uploadWaterParams();
+    bool hasEnvironmentEnvOverrides() const;
+    void applyPersistentEnvOverrides();
+    weather::WeatherSystem* activeWeather_ = nullptr;
+    // Weather/season/time-of-day driver: each scene owns its own instance in
+    // its SceneEnvironment; activeWeather_ points at the active scene's system.
     EventManager eventManager;
     // Loader-owned listener for the active procedural tab (Main's infinite
     // terrain). Subscribed only while that tab is active and its content is
@@ -1425,6 +1445,10 @@ public:
     void applyGraphicsPreset(GraphicsQuality quality) {
         GraphicsSettingsCommand command(quality);
         command.execute(settings);
+        // Headless shadow gates win over the preset (applySetupEnvOverrides
+        // runs before the Minimal preset at boot).
+        if (std::getenv("VULKAN_NO_SHADOWS") != nullptr) settings.enableShadows = false;
+        if (std::getenv("VULKAN_SHADOWS") != nullptr) settings.enableShadows = true;
         if (!sceneRenderer) return;
         const bool maximum = quality == GraphicsQuality::Maximum;
         sceneRenderer->getAtmosphereSettings().raysEnabled = maximum;
@@ -1475,8 +1499,11 @@ public:
     void applySunEnvOverride() {
         if (const char* sun = std::getenv("VULKAN_SUN")) {
             float azi = 0.0f, elev = 0.0f;
-            if (std::sscanf(sun, "%f,%f", &azi, &elev) == 2)
-                light.setFromSpherical(azi, elev);
+            if (std::sscanf(sun, "%f,%f", &azi, &elev) == 2) {
+                if (lighting::DirectionalLight* primary = activeDirectionalLight()) {
+                    primary->setFromSpherical(azi, elev);
+                }
+            }
         }
     }
 
@@ -1735,6 +1762,11 @@ public:
         if (std::getenv("VULKAN_NO_FOLIAGE") != nullptr) settings.foliage.enabled = false;
         if (std::getenv("VULKAN_NO_DROPLETS") != nullptr) settings.dropletsEnabled = false;
         if (std::getenv("VULKAN_NO_SHADOWS") != nullptr) settings.enableShadows = false;
+        // Generic headless enable (the default Minimal preset starts with
+        // shadows off); useful for lighting/shadow captures and the lighting
+        // scene sweep. An explicit VULKAN_NO_SHADOWS still wins when it is the
+        // only one set.
+        if (std::getenv("VULKAN_SHADOWS") != nullptr) settings.enableShadows = true;
         if (std::getenv("VULKAN_NO_REFLECTIONS") != nullptr) settings.enableReflections = false;
         // Headless tree-family gates (same toggles as the Settings widget).
         if (const char* env = std::getenv("VULKAN_CORK_TREES"))
@@ -2015,6 +2047,8 @@ public:
                 scene::LoadOptions options;
                 options.testShape = selectedTestShape_;
                 sceneManager_->requestGenerate(scene::kTestType, options);
+            } else if (kind == "lighting") {
+                sceneManager_->requestGenerate(scene::kLightingTestType, {});
             }
             std::cout << "[MyApp] headless scene generation requested: "
                       << kind << std::endl;
@@ -2151,45 +2185,31 @@ public:
     }
 
     void createUiWidgets() {
-        // ── Weather system: bind every environment target it drives and push
-        // the initial look. The default selection (Summer / Partly Cloudy /
-        // Afternoon) reproduces the engine's original values, so a fresh scene
-        // is unchanged until a different season/weather/time is selected.
-        weather::WeatherSystem::Targets weatherTargets;
-        weatherTargets.light = &light;
-        weatherTargets.sky = &sceneRenderer->getSkySettings();
-        weatherTargets.clouds = &sceneRenderer->getCloudSettings();
-        weatherTargets.atmosphere = &sceneRenderer->getAtmosphereSettings();
-        weatherTargets.water = &waterParams;
-        if (sceneRenderer->vegetationRenderer) {
-            weatherTargets.wind =
-                &sceneRenderer->vegetationRenderer->getWindSettings();
-        }
-        // Water layer params live on the app; the renderer only mirrors them.
-        weatherTargets.onWaterChanged = [this]() {
-            if (!sceneRenderer || !sceneRenderer->waterRenderer) return;
-            for (uint32_t i = 0; i < waterParams.size(); ++i) {
-                sceneRenderer->waterRenderer->updateGPUParamsForLayer(
-                    i, waterParams[i]);
-            }
-        };
-        weatherSystem.configure(weatherTargets);
+        // ── Scene-owned weather: activate the initial tab's WeatherSystem and
+        // bind it to the live renderer blocks. The default selection (Summer /
+        // Partly Cloudy / Afternoon) reproduces the engine's original values,
+        // so a fresh scene is unchanged until a different look is selected.
+        activeWeather_ = &activeEnvironment().weather;
+        activeWeather_->rebindTargets(makeWeatherTargets());
         // The sky UBO owns the snow block; give SkySphere a stable pointer to
-        // the weather system's live SnowSettings before the first upload.
+        // the ACTIVE scene's live SnowSettings before the first upload.
         if (sceneRenderer->skyRenderer) {
-            sceneRenderer->skyRenderer->setSnowSettings(&weatherSystem.snowSettings());
+            sceneRenderer->skyRenderer->setSnowSettings(
+                &activeWeather_->snowSettings());
         }
-        weatherSystem.applyImmediately();
+        activeWeather_->applyImmediately();
         // Headless look selection (VULKAN_SEASON / VULKAN_WEATHER /
         // VULKAN_TIME / VULKAN_SNOW*); must run after the default look so an
         // explicit request wins.
-        weatherSystem.applyEnvOverrides();
+        activeWeather_->applyEnvOverrides();
         // Headless overrides were parsed before this boot stage; re-assert
         // them so the weather defaults never mask an explicit env request.
         applyAtmosphereEnvOverrides();
         applyCloudEnvOverrides();
         applySkyEnvOverrides();
         applySunEnvOverride();
+        // Seed the initial scene document with the look it is actually showing.
+        captureLiveEnvironment(activeEnvironment());
 
         physicsWidget = std::make_shared<PhysicsWidget>(settings);
         widgetManager.addWidget(physicsWidget);
@@ -2199,8 +2219,10 @@ public:
             &sceneRenderer->getCloudSettings(), &sceneRenderer->getSkySettings());
         // One weather window with tabs for the light/sky/stars/clouds/
         // atmosphere/water/wind blocks (their standalone windows are gone).
+        // The widget is rebound to each active scene's own WeatherSystem.
         weatherWidget = std::make_shared<WeatherWidget>(
-            weatherSystem, light, sceneRenderer->getSkySettings(),
+            activeWeather_, activeLightCollection(),
+            sceneRenderer->getSkySettings(),
             sceneRenderer->getCloudSettings(),
             sceneRenderer->getAtmosphereSettings(),
             sceneRenderer->waterRenderer.get(), &waterParams,
@@ -2266,8 +2288,11 @@ public:
         radialMenuHandler = std::make_unique<RadialMenuHandler>(
             getWindow(), &eventManager, radialMenu.get(),
             &nunchukPublisher, &gamepadPublisher, &controllerManager,
-            &brushManager, &textureArrayManager, &light);
+            &brushManager, &textureArrayManager, activeDirectionalLight());
         radialMenuHandler->setupPages();
+        // Bind the weather system/widget/radial menu to the active scene's
+        // owned lights (the initial tab may already have a preset).
+        bindSceneLighting();
   // Create octree explorer widget bound to loaded scene
     }
 
@@ -2384,6 +2409,9 @@ public:
         } else if (std::getenv("VULKAN_DISPLACEMENT_TEST") != nullptr) {
             sceneManager_->requestGenerate(scene::kDisplacementTestType, {});
             std::cout << "[MyApp::setup] Displacement test scene selected\n";
+        } else if (std::getenv("VULKAN_LIGHTING_TEST") != nullptr) {
+            sceneManager_->requestGenerate(scene::kLightingTestType, {});
+            std::cout << "[MyApp::setup] Lighting test scene selected\n";
         } else if (std::getenv("VULKAN_MUSIC_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kMusicType, {});
             std::cout << "[MyApp::setup] Music scene selected\n";
@@ -2885,8 +2913,11 @@ public:
         mainTime += deltaTime;
         lastFrameDelta = deltaTime;
         // Weather transitions (season/time-of-day/preset) write the live
-        // settings blocks before the sky/cloud/atmosphere uploads below.
-        weatherSystem.update(deltaTime);
+        // scene's directional light and settings blocks before the sky/cloud/
+        // atmosphere uploads below. The active scene owns its WeatherSystem;
+        // only its primary-light widget binding is refreshed per frame.
+        refreshPrimaryLightBinding();
+        if (activeWeather_) activeWeather_->update(deltaTime);
         if (sceneRenderer && sceneRenderer->vegetationRenderer) {
             sceneRenderer->vegetationRenderer->setWindTime(mainTime);
             sceneRenderer->vegetationRenderer->setImpostorDistance(settings.impostorDistance);
@@ -3171,15 +3202,23 @@ public:
             }
         }
         uboStatic.viewPosition = camera.getPosition();
-        uboStatic.lightDirection = glm::vec3(light.getDirection());
-        uboStatic.lightElevation = uboStatic.lightDirection.y;
-        // Sun colour * intensity drives every lit surface (and the sky disc);
-        // the WeatherSystem authors both, the Light tab edits them directly.
-        uboStatic.lightColor = light.getColor() * light.getIntensity();
+        // Scene-owned lighting: only the active scene's collection is packed.
+        // The first enabled directional also fills the legacy single-sun
+        // fields used by the sky, raster, water and GI paths.
+        if (lighting::LightCollection* lights = activeLightCollection()) {
+            fillLightingUniform(uboStatic, *lights);
+        } else {
+            uboStatic.lightDirection = glm::vec3(0.0f, 1.0f, 0.0f);
+            uboStatic.lightElevation = 1.0f;
+            uboStatic.lightColor = glm::vec3(0.0f);
+            uboStatic.lightCounts = glm::uvec4(0u);
+        }
         // Seasonal foliage target shared by grass, solid foliage materials and
         // tree impostors (weather/Foliage.glsl).
-        uboStatic.foliageTint = weatherSystem.foliageTint();
-        uboStatic.foliageTintStrength = weatherSystem.foliageTintStrength();
+        uboStatic.foliageTint = activeWeather_
+            ? activeWeather_->foliageTint() : glm::vec3(0.25f, 0.48f, 0.14f);
+        uboStatic.foliageTintStrength = activeWeather_
+            ? activeWeather_->foliageTintStrength() : 0.0f;
         // Canonical scene UBO fields (see vulkan/ubo/UniformObject.hpp)
         uboStatic.debugMode = settings.debugMode;
         uboStatic.roughnessEnabled = settings.roughnessEnabled ? 1u : 0u;
@@ -3689,7 +3728,16 @@ public:
         {
             const SkySettings& sky = this->sceneRenderer->getSkySettings();
             const CloudSettings& clouds = this->sceneRenderer->getCloudSettings();
-            const glm::vec3 skyLightDir = glm::normalize(light.getDirection());
+            const glm::vec3 skyLightDir = [&]() {
+                lighting::DirectionalLight* sun = activeDirectionalLight();
+                return sun ? glm::normalize(sun->getDirection())
+                           : glm::vec3(0.0f, 1.0f, 0.0f);
+            }();
+            const glm::vec3 skyLightColor = [&]() {
+                lighting::DirectionalLight* sun = activeDirectionalLight();
+                return sun ? sun->getColor() * sun->getIntensity()
+                           : glm::vec3(0.0f);
+            }();
             const bool cloudsActive = settings.cloudsEnabled && clouds.enabled;
             // Quantize cloud time: 0.5 s steps balance drift smoothness vs cache hits.
             const float cloudT = settings.cloudsEnabled && clouds.enabled
@@ -3710,9 +3758,7 @@ public:
                 sky.moon.orbitInclinationDeg, sky.moon.orbitSpeed,
                 sky.moon.brightness, sky.moon.earthshine,
                 skyLightDir.x, skyLightDir.y, skyLightDir.z,
-                light.getColor().r * light.getIntensity(),
-                light.getColor().g * light.getIntensity(),
-                light.getColor().b * light.getIntensity(),
+                skyLightColor.r, skyLightColor.g, skyLightColor.b,
                 settings.cloudsEnabled && clouds.enabled ? 1.0f : 0.0f,
                 clouds.lowEnabled ? 1.0f : 0.0f, clouds.midEnabled ? 1.0f : 0.0f, clouds.highEnabled ? 1.0f : 0.0f,
                 clouds.lowCoverage, clouds.midCoverage, clouds.highCoverage, cloudT,
@@ -4513,7 +4559,9 @@ public:
             options.billboardCount = sceneRenderer->vegetationRenderer->billboardCount;
             options.billboardScale = sceneRenderer->vegetationRenderer->billboardScale;
         }
-        options.lightDirection = light.getDirection();
+        if (lighting::DirectionalLight* sun = activeDirectionalLight()) {
+            options.lightDirection = sun->getDirection();
+        }
         // Carry the live engine view into the Blender scene: the generated
         // camera starts exactly where the app camera is looking.
         options.haveCamera = true;
@@ -4593,6 +4641,9 @@ public:
                     if (ImGui::MenuItem("Music Scene")) {
                         sceneManager_->requestGenerate(scene::kMusicType, {});
                     }
+                    if (ImGui::MenuItem("Lighting Test")) {
+                        sceneManager_->requestGenerate(scene::kLightingTestType, {});
+                    }
                     ImGui::EndMenu();
                 }
                 if (ImGui::BeginMenu("Scene Tabs",
@@ -4614,6 +4665,8 @@ public:
                     }
                     if (ImGui::MenuItem("New Music Tab"))
                         sceneManager_->requestNewTab(scene::kMusicType, {}, true);
+                    if (ImGui::MenuItem("New Lighting Test Tab"))
+                        sceneManager_->requestNewTab(scene::kLightingTestType, {}, true);
                     ImGui::Separator();
                     if (ImGui::MenuItem("Close Current Tab", nullptr, false,
                                         sceneManager_->tabCount() > 1))
@@ -4784,6 +4837,8 @@ public:
                     }
                     if (ImGui::MenuItem("Music Scene"))
                         sceneManager_->requestNewTab(scene::kMusicType, {}, true);
+                    if (ImGui::MenuItem("Lighting Test"))
+                        sceneManager_->requestNewTab(scene::kLightingTestType, {}, true);
                     ImGui::EndPopup();
                 }
                 sceneTabBarHeight = ImGui::GetWindowSize().y;
@@ -5493,12 +5548,14 @@ public:
             return;
         }
         if (auto lightEvent = std::dynamic_pointer_cast<SetLightEvent>(event)) {
+            lighting::DirectionalLight* sun = activeDirectionalLight();
+            if (!sun) return;
             float azi, ele;
-            light.getSpherical(azi, ele);
+            sun->getSpherical(azi, ele);
             if (lightEvent->component == "Azimuth") {
-                light.setFromSpherical(lightEvent->value - 180.0f, ele);
+                sun->setFromSpherical(lightEvent->value - 180.0f, ele);
             } else if (lightEvent->component == "Elevation") {
-                light.setFromSpherical(azi, lightEvent->value - 90.0f);
+                sun->setFromSpherical(azi, lightEvent->value - 90.0f);
             }
             return;
         }

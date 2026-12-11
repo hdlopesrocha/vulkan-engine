@@ -34,6 +34,9 @@ uint32_t readU32LE(const uint8_t* p) {
 } // namespace
 
 RemoteScene::RemoteScene() {
+    // Remote geometry still renders locally, so the scene owns a default sun.
+    lights_.addDirectional("Sun", glm::vec3(-1.0f, -1.0f, -1.0f),
+                           glm::vec3(1.0f, 1.0f, 0.9f), 1.0f);
     std::lock_guard<std::mutex> lock(layersMutex_);
     layers_.reserve(2);
     layers_.push_back(std::make_shared<Layer>(0, "Opaque", LayerRendererType::Solid, nullptr));

@@ -18,7 +18,7 @@ service pointers where noted).
 | `ControllerParametersWidget.hpp/.cpp`, `GamepadWidget.hpp/.cpp` | Per-controller page/subpage navigation, brush apply mode, and live gamepad/joystick plus Wiimote/Nunchuk state. |
 | `GraphicsQualityWidget.hpp/.cpp` | Right-edge preset buttons (Minimal is the startup default); only queues `SetGraphicsQualityEvent` so `MyApp` applies the settings command plus the atmospheric-rays and wind masters. |
 | `weather/` | Weather editor window and all weather-specific tabs; see [weather/README.md](weather/README.md). |
-| `weather/components/` | The ten weather component panels (Light, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind, Wind Trails); each keeps a standalone `render()` and exposes `renderContent()` for the Weather tabs. See [weather/components/README.md](weather/components/README.md). |
+| `weather/components/` | The ten weather component panels (Lights, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind, Wind Trails); each keeps a standalone `render()` and exposes `renderContent()` for the Weather tabs. See [weather/components/README.md](weather/components/README.md). |
 | `PhysicsWidget.hpp/.cpp` | GPU droplet simulation settings from `Settings` plus the one-shot `resetRequested` flag. |
 | `LayersWidget.hpp/.cpp` | Active `Scene` layer list: independent Render/Impostor gates, renderer kind, add/remove; notifies the app to repopulate chunk layers and rebuild handlers. Renders the app-global shared layers (the biome trees) in a separate, read-only-structure section with Render/Impostor gates. |
 | `Brush3dWidget.hpp/.cpp` | Brush entry editor: target layer, SDF type, material/brush map, file-backed SVG/extrusion inputs and secondary-SDF controls. |

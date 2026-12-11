@@ -20,6 +20,7 @@ class WindParticlesWidget;
 class WaterRenderer;
 class VegetationRenderer;
 class Settings;
+namespace lighting { class LightCollection; }
 
 // Single weather editor: one window with tabs for the look presets/season,
 // the light, the day sky, the night dome, stars, moon, clouds, atmosphere,
@@ -29,8 +30,8 @@ class Settings;
 // windows never need to be registered.
 class WeatherWidget : public Widget {
 public:
-    WeatherWidget(weather::WeatherSystem& weather,
-                  Light& light,
+    WeatherWidget(weather::WeatherSystem* weather,
+                  lighting::LightCollection* lights,
                   SkySettings& sky,
                   CloudSettings& clouds,
                   AtmosphereSettings& atmosphere,
@@ -42,8 +43,14 @@ public:
 
     void render() override;
 
+    // Rebinds the whole weather editor to the active scene: the scene-owned
+    // WeatherSystem plus its light collection. Called on every scene switch.
+    void setActiveScene(weather::WeatherSystem* weather,
+                        lighting::LightCollection* lights);
+    void setLightCollection(lighting::LightCollection* lights);
+
 private:
-    weather::WeatherSystem& weather;
+    weather::WeatherSystem* weather = nullptr;
 
     std::unique_ptr<LightWidget> lightWidget;
     std::unique_ptr<SkyWidget> skyWidget;

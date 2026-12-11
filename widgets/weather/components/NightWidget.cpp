@@ -14,7 +14,7 @@ void NightWidget::render() {
 void NightWidget::renderContent() {
     ImGui::TextWrapped(
         "Night dome tint. Seasons, time of day and weather blend these values; "
-        "the sun direction itself is on the Light tab.");
+        "the sun direction itself is on the Lights tab.");
     ImGui::Separator();
 
     float horizon[3] = { settings.horizon.r, settings.horizon.g, settings.horizon.b };
@@ -37,6 +37,6 @@ void NightWidget::renderContent() {
         "How dark/strong the night colors are. Fades in as the sun sets.");
 
     ImGui::Spacing();
-    ImGui::TextDisabled("Sun direction is on the Light tab;");
+    ImGui::TextDisabled("Sun direction is on the Lights tab;");
     ImGui::TextDisabled("season/time of day/weather drive these values.");
 }

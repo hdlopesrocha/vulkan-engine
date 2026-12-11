@@ -6,7 +6,7 @@
 
 #include <glm/glm.hpp>
 
-#include "Light.hpp"
+#include "../lighting/DirectionalLight.hpp"
 #include "../types/WaterSettings.hpp"
 #include "AtmosphereSettings.hpp"
 #include "CloudSettings.hpp"
@@ -18,16 +18,18 @@
 #include "WeatherTimeOfDay.hpp"
 #include "WindSettings.hpp"
 
+namespace lighting { class LightCollection; }
+
 namespace weather {
 
-// Application-owned weather/season/time-of-day driver.
+// Scene-owned weather/season/time-of-day driver (one instance per Scene).
 //
 // The system owns the authored season palettes and the active
-// Season/Preset/TimeOfDay selection. On configure() it initialises the
-// palettes from the built-in defaults; applyImmediately() / apply() then push
-// a look into the live settings blocks:
+// Season/Preset/TimeOfDay selection. On configure()/first rebindTargets() it
+// initialises the palettes from the built-in defaults; applyImmediately() /
+// apply() then push a look into the live settings blocks:
 //
-//   Light              sun direction, colour, intensity
+//   DirectionalLight   sun direction, colour, intensity
 //   SkySettings        day/night gradient, star field, Milky Way photo, moon
 //   CloudSettings      per-tier coverage/density, tint, exposure, lighting
 //   AtmosphereSettings fog colour/density, scattering terms
@@ -42,7 +44,11 @@ namespace weather {
 class WeatherSystem {
 public:
     struct Targets {
-        Light* light = nullptr;
+        // The active scene's collection. Weather drives its first directional
+        // light, resolved under the collection lock on every capture/write so
+        // creating, deleting or replacing lights can never leave a dangling
+        // target behind.
+        lighting::LightCollection* lights = nullptr;
         SkySettings* sky = nullptr;
         CloudSettings* clouds = nullptr;
         AtmosphereSettings* atmosphere = nullptr;
@@ -66,6 +72,12 @@ public:
     // palettes. Does not write to the targets; call applyImmediately() for the
     // initial look.
     void configure(Targets targets);
+
+    // Rebinds the live targets (scene switch/reload). Keeps the authored
+    // season palettes and selection state; initializes them on the first bind.
+    // Cancels any in-flight transition so the incoming scene's independent
+    // environment is not overwritten by the outgoing scene's blend.
+    void rebindTargets(Targets targets);
 
     bool enabled() const { return enabled_; }
     void setEnabled(bool value);
@@ -129,6 +141,9 @@ public:
 private:
     void capture(State& out) const;
     void write(const State& state);
+    // Builds the editable season palettes and captures the water base. Called
+    // by configure() and by the first rebindTargets() of a scene-owned system.
+    void initializePalettes();
 
     static State builtInSeason(Season value);
 
@@ -158,6 +173,7 @@ private:
     bool enabled_ = true;
     bool transitioning_ = false;
     float transitionT_ = 0.0f;
+    bool configured_ = false;
     State from_{};
     State to_{};
 };

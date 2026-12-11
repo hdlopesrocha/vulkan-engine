@@ -12,6 +12,8 @@
 #include "../space/Octree.hpp"
 #include "../space/OctreeNodeData.hpp"
 #include "../services/OctreeTopologyTypes.hpp"
+#include "../lighting/LightCollection.hpp"
+#include "SceneEnvironment.hpp"
 
 // Dynamic scene layers: each Scene owns a list of Layer objects, and each
 // Layer owns its octree + renderer selection (utils/Layer.hpp). Layer ids are
@@ -79,6 +81,19 @@ public:
     virtual size_t layerCount() const = 0;
     virtual Layer* addLayer(const std::string& name, LayerRendererType renderer) = 0;
     virtual bool removeLayer(Layer& layer) = 0;
+
+    // ── Scene-owned lighting ──
+    // Every Scene document owns exactly one independent collection. Renderers
+    // and the Light widget obtain lighting only through the active scene;
+    // there is no global light collection. The collection survives scene
+    // switching, is replaced by a scene load and is serialized with the scene.
+    virtual lighting::LightCollection& lights() = 0;
+    virtual const lighting::LightCollection& lights() const = 0;
+
+    // Scene-owned weather/environment document (weather system state plus the
+    // authored sky/cloud/atmosphere/water/wind blocks). Independent per Scene.
+    virtual SceneEnvironment& environment() = 0;
+    virtual const SceneEnvironment& environment() const = 0;
 
     // App-owned layers shared by every scene (the procedural tree layers).
     // They appear in the positional list as well; this accessor exposes only

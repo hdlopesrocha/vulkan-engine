@@ -6,8 +6,9 @@ its own standalone `render()` window for compatibility, plus the
 `renderContent()` entry point the Weather tabs call: the tab shell owns the
 window and the components draw only their controls.
 
-The panels never own the state they edit. They borrow the live `Light`, the
-`SkySettings`/`CloudSettings`/`AtmosphereSettings` blocks (now in
+The panels never own the state they edit. `LightWidget` borrows the active
+scene's `lighting::LightCollection` (owned by the `Scene`), the other panels
+borrow the live `SkySettings`/`CloudSettings`/`AtmosphereSettings` blocks (in
 [`weather/`](../../../weather/README.md)), the `WaterRenderer` plus its
 `std::vector<WaterSettings>`, and the `VegetationRenderer` that owns the shared
 wind field, with `Settings` supplying the wind-trail presentation and raymarch
@@ -21,9 +22,9 @@ options. The celestial panels bind the `NightSettings`, `StarSettings` and
 
 | File | Purpose |
 |---|---|
-| `LightWidget.hpp/.cpp` | Sun azimuth/elevation, direction, colour and intensity; refreshes its cached values from the live `Light` every frame. |
+| `LightWidget.hpp/.cpp` | Full scene light manager for the active scene's `LightCollection`: list with type/enabled/colour, create (type selector), delete, duplicate, rename, enable/disable and type-specific directional/point properties (direction, position, colour, intensity, attenuation, range, shadow opt-in). Rebindable on scene switch; no light is owned or copied. |
 | `SkyWidget.hpp/.cpp` | Day sky gradient: mode, horizon/zenith colours, warmth, exponent and sun flare (`renderContent()`). |
-| `NightWidget.hpp/.cpp` | Night dome: horizon/zenith colours and intensity (`renderContent()`). Sun direction stays on the Light tab. |
+| `NightWidget.hpp/.cpp` | Night dome: horizon/zenith colours and intensity (`renderContent()`). Sun direction stays on the Lights tab. |
 | `StarWidget.hpp/.cpp` | Procedural star intensity plus the real Milky-Way photo (enable, map intensity, galactic tilt, map yaw); notes the `assets/textures/sky/milkyway.jpg` requirement and the near-horizon atmospheric magnification. |
 | `MoonWidget.hpp/.cpp` | Moon enable, base azimuth/elevation, real distance and eccentricity, orbit phase/speed/inclination, brightness, earthshine and tint, with a live apparent-diameter readout and a note that atmospheric haze magnifies the disc near the horizon. |
 | `CloudWidget.hpp/.cpp` | Three altitude cloud tiers, global wind response, detail, density/shadow strength, cloud tint and lighting. |
@@ -34,7 +35,7 @@ options. The celestial panels bind the `NightSettings`, `StarSettings` and
 
 ## Tabs
 
-`WeatherWidget` maps one tab to each panel: Light, Sky, Night, Stars, Moon,
+`WeatherWidget` maps one tab to each panel: Lights, Sky, Night, Stars, Moon,
 Clouds, Atmosphere, Water, Wind and Wind Trails. See
 [`../README.md`](../README.md) for the full tab table.
 

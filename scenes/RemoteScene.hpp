@@ -58,6 +58,12 @@ public:
     RemoteScene();
     ~RemoteScene();
 
+    // A remote scene renders locally, so it owns its own light collection too.
+    lighting::LightCollection& lights() override { return lights_; }
+    const lighting::LightCollection& lights() const override { return lights_; }
+    SceneEnvironment& environment() override { return environment_; }
+    const SceneEnvironment& environment() const override { return environment_; }
+
     RemoteScene(const RemoteScene&) = delete;
     RemoteScene& operator=(const RemoteScene&) = delete;
 
@@ -68,6 +74,8 @@ public:
     void disconnect();
     bool failed() const { return failed_.load(); } // set when socket dies mid-loadScene
     // Scene interface --------------------------------------------------
+    lighting::LightCollection lights_;
+    SceneEnvironment environment_;
     // Dynamic layers: handlers are indexed by Layer (vector position).
     void loadScene(SceneLoaderCallback& callback,
                    std::vector<Octree::OctreeNodeDataHandler> updateHandlers,

@@ -47,6 +47,6 @@ void SkyWidget::renderContent() {
     ImGuiHelpers::SetTooltipIfHovered("Sun disc / glow intensity. The disc colour follows the Light colour.");
 
     ImGui::Spacing();
-    ImGui::TextDisabled("Sun direction is on the Light tab;");
+    ImGui::TextDisabled("Sun direction is on the Lights tab;");
     ImGui::TextDisabled("season/weather drive all of these values.");
 }

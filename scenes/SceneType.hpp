@@ -23,6 +23,7 @@ inline constexpr const char* kMusicType = "music";
 inline constexpr const char* kPatternTestType = "pattern-test";
 inline constexpr const char* kBlendTestType = "blend-test";
 inline constexpr const char* kDisplacementTestType = "displacement-test";
+inline constexpr const char* kLightingTestType = "lighting-test";
 
 // One registered procedural scene type. A type is a factory + presentation
 // metadata, not a class hierarchy: new scenes are added by registering a

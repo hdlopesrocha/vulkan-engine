@@ -53,7 +53,7 @@ float applyTimeOfDay(TimeOfDay value, State& s) {
     // Stars and the Milky Way are revealed by the actual sun elevation in the
     // sky shader (dayFactor), not by the selected time-of-day preset. Do not
     // zero their authored radiance here: moving the sun below the horizon from
-    // the Light tab or VULKAN_SUN must show the night sky even when the last
+    // the Lights tab or VULKAN_SUN must show the night sky even when the last
     // preset was a daytime one. Weather still dims the stars.
     s.stars.intensity = std::max(s.stars.intensity, 0.0f);
     s.stars.mapIntensity = std::max(s.stars.mapIntensity, 0.0f);

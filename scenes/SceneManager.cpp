@@ -3,6 +3,7 @@
 #include "../models/tree/TreeParameters.hpp"
 #include "LoadContext.hpp"
 #include "LoadOptions.hpp"
+#include "SceneLightPresets.hpp"
 #include "SceneType.hpp"
 #include "SceneTypeRegistry.hpp"
 
@@ -30,6 +31,7 @@ void SceneManager::createInitialTab() {
     tabs_.push_back(std::make_unique<SceneTab>(
         kEmptyType, "Scene 1", std::make_unique<World>(), liveCamera_));
     tabs_.front()->setContentReady(true);
+    applySceneLightPreset(tabs_.front()->world().scene().lights(), kEmptyType);
     activeIndex_ = 0;
     liveWorld_ = &tabs_.front()->world();
     liveCamera_ = tabs_.front()->camera();
@@ -265,6 +267,10 @@ void SceneManager::createTab(const std::string& typeId,
                                           std::make_unique<World>(), liveCamera_);
     tab->setTestShape(options.testShape);
     tab->setTreeParams(options.treeParams);
+    // A new tab starts with the preset for its type. Regenerating the same tab
+    // with the same type keeps its (possibly edited) collection; switching the
+    // type replaces it in startLoad().
+    applySceneLightPreset(tab->world().scene().lights(), typeId);
     if (host_) host_->tabCreated(*tab);
 
     tabs_.push_back(std::move(tab));
@@ -326,6 +332,7 @@ void SceneManager::startLoad(const PendingLoad& load) {
 
     // Names are updated when a tab is regenerated in place (e.g. TestShape
     // dropdown) or a file is loaded into the current tab.
+    const std::string previousTypeId = tab.typeId();
     if (fromFile) {
         const std::string stem =
             std::filesystem::path(load.filePath).stem().string();
@@ -341,6 +348,16 @@ void SceneManager::startLoad(const PendingLoad& load) {
         tab.setName(name);
         tab.setTypeId(load.typeId);
         tab.setSourcePath(std::string());
+    }
+
+    if (fromFile) {
+        // A bundle may be V1-V3 (no light block): start from the neutral
+        // default; LocalScene::load() replaces this atomically when the bundle
+        // carries a V4 light collection. Never inherit the previous tab's
+        // lights into a file.
+        applySceneLightPreset(tab.world().scene().lights(), kEmptyType);
+    } else if (previousTypeId != load.typeId) {
+        applySceneLightPreset(tab.world().scene().lights(), load.typeId);
     }
 
     if (host_) host_->prepareContentLoad(tab);

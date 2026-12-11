@@ -131,7 +131,7 @@ the environment map.
 
 The weather/season system (`weather/`) drives these same `SkySettings` fields:
 the season palette owns star/Milky-Way radiance and moon brightness, the live
-sun elevation (whether set by a time-of-day preset, the Light tab or
+sun elevation (whether set by a time-of-day preset, the Lights tab or
 `VULKAN_SUN`) drives the day factor that reveals them, and the weather preset
 dims them under cloud. See [weather.md](weather.md).
 

@@ -2017,6 +2017,20 @@ void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
         std::cout << "[MyApp] scene tabs are local-only in remote mode\n";
         return;
     }
+    // Persist the outgoing scene's live weather/environment before the GPU is
+    // torn down. The WeatherSystem itself is owned by the scene document and
+    // keeps its season/preset/time state.
+    {
+        SceneEnvironment& environment =
+            from.world().activeScene().environment();
+        if (environment.initialized) {
+            // Capture exactly what is visible. Do NOT re-apply the weather
+            // target here: that would overwrite manual Lights/Season edits made
+            // after the last transition. An in-flight transition is simply
+            // frozen and cancelled by rebindTargets() when the scene returns.
+            captureLiveEnvironment(environment);
+        }
+    }
     if (sceneProcessThread.joinable()) sceneProcessThread.join();
     sceneDispatchRunning_.store(false);
     stopRemoteDispatch();
@@ -2075,6 +2089,127 @@ int MyApp::sceneTabIndex(const scene::SceneTab* tab) const {
 scene::SceneTab* MyApp::activeSceneTab() {
     if (!sceneManager_ || sceneManager_->tabCount() == 0) return nullptr;
     return sceneManager_->tabAt(sceneManager_->activeIndex());
+}
+
+lighting::LightCollection* MyApp::activeLightCollection() {
+    return world ? &world->activeScene().lights() : nullptr;
+}
+
+lighting::DirectionalLight* MyApp::activeDirectionalLight() {
+    lighting::LightCollection* lights = activeLightCollection();
+    return lights ? lights->firstDirectional() : nullptr;
+}
+
+SceneEnvironment& MyApp::activeEnvironment() {
+    return world->activeScene().environment();
+}
+
+void MyApp::captureLiveEnvironment(SceneEnvironment& environment) {
+    if (!sceneRenderer) return;
+    // If the wind renderer is absent, preserve the scene's authored block.
+    const weather::WindSettings& wind =
+        sceneRenderer->vegetationRenderer
+            ? sceneRenderer->vegetationRenderer->getWindSettings()
+            : environment.wind;
+    copyLiveToSceneEnvironment(
+        environment, sceneRenderer->getSkySettings(),
+        sceneRenderer->getCloudSettings(),
+        sceneRenderer->getAtmosphereSettings(), waterParams, wind);
+}
+
+void MyApp::uploadWaterParams() {
+    if (!sceneRenderer || !sceneRenderer->waterRenderer) return;
+    for (uint32_t i = 0; i < waterParams.size(); ++i) {
+        sceneRenderer->waterRenderer->updateGPUParamsForLayer(i, waterParams[i]);
+    }
+}
+
+void MyApp::restoreLiveEnvironment(const SceneEnvironment& environment) {
+    if (!sceneRenderer) return;
+    copySceneEnvironmentToLive(
+        environment, sceneRenderer->getSkySettings(),
+        sceneRenderer->getCloudSettings(),
+        sceneRenderer->getAtmosphereSettings(), waterParams,
+        sceneRenderer->vegetationRenderer
+            ? sceneRenderer->vegetationRenderer->getWindSettings()
+            : activeEnvironment().wind);
+    uploadWaterParams();
+}
+
+weather::WeatherSystem::Targets MyApp::makeWeatherTargets() {
+    weather::WeatherSystem::Targets targets;
+    targets.lights = activeLightCollection();
+    if (sceneRenderer) {
+        targets.sky = &sceneRenderer->getSkySettings();
+        targets.clouds = &sceneRenderer->getCloudSettings();
+        targets.atmosphere = &sceneRenderer->getAtmosphereSettings();
+        targets.water = &waterParams;
+        if (sceneRenderer->vegetationRenderer) {
+            targets.wind = &sceneRenderer->vegetationRenderer->getWindSettings();
+        }
+    }
+    targets.onWaterChanged = [this]() { uploadWaterParams(); };
+    return targets;
+}
+
+void MyApp::bindSceneLighting() {
+    lighting::LightCollection* lights = activeLightCollection();
+    lighting::DirectionalLight* sun = activeDirectionalLight();
+    activeWeather_ = world ? &activeEnvironment().weather : nullptr;
+    if (activeWeather_) {
+        // Per-scene weather states always write the live renderer blocks while
+        // the scene is active. The first bind initializes that scene's palettes.
+        activeWeather_->rebindTargets(makeWeatherTargets());
+        if (sceneRenderer && sceneRenderer->skyRenderer) {
+            sceneRenderer->skyRenderer->setSnowSettings(
+                &activeWeather_->snowSettings());
+        }
+    }
+    if (radialMenuHandler) radialMenuHandler->setLight(sun);
+    if (weatherWidget) weatherWidget->setActiveScene(activeWeather_, lights);
+}
+
+void MyApp::refreshPrimaryLightBinding() {
+    // Light create/delete can change which directional light is the weather
+    // and radial-menu target. Resolution is by collection (weather) / by first
+    // directional (menu), so this only refreshes the borrowed menu pointer.
+    if (radialMenuHandler) radialMenuHandler->setLight(activeDirectionalLight());
+}
+
+bool MyApp::hasEnvironmentEnvOverrides() const {
+    static const bool any = [] {
+        const char* names[] = {
+            "VULKAN_SEASON", "VULKAN_SEASON_SCROLL", "VULKAN_WEATHER",
+            "VULKAN_TIME", "VULKAN_SNOW", "VULKAN_SNOW_AMOUNT",
+            "VULKAN_SNOW_TEMP", "VULKAN_SNOW_HEIGHT", "VULKAN_SUN",
+            "VULKAN_ATMOSPHERE", "VULKAN_ATMOSPHERE_RAYS",
+            "VULKAN_ATMOSPHERE_QUALITY", "VULKAN_FOG_DENSITY",
+            "VULKAN_FOG_DISTANCE", "VULKAN_FOG_ALTITUDE", "VULKAN_FOG_FALLOFF",
+            "VULKAN_FOG_COLOR", "VULKAN_FOG_NOISE", "VULKAN_SCATTER",
+            "VULKAN_SCATTER_STRENGTH", "VULKAN_MIE_G", "VULKAN_CLOUD_SOFTNESS",
+            "VULKAN_SKY_WARMTH", "VULKAN_CLOUD_COVERAGE", "VULKAN_CLOUD_SHADOW",
+            "VULKAN_CLOUD_TIME", "VULKAN_CLOUD_DRIFT", "VULKAN_SKY_MAP",
+            "VULKAN_SKY_MAP_INTENSITY", "VULKAN_SKY_MAP_TILT",
+            "VULKAN_SKY_MAP_YAW", "VULKAN_MOON", "VULKAN_MOON_DIAMETER",
+            "VULKAN_MOON_DISTANCE", "VULKAN_MOON_BRIGHTNESS",
+            "VULKAN_MOON_EARTHSHINE", "VULKAN_MOON_OFF", "VULKAN_CLOUDS"};
+        for (const char* name : names) {
+            if (std::getenv(name) != nullptr) return true;
+        }
+        return false;
+    }();
+    return any;
+}
+
+void MyApp::applyPersistentEnvOverrides() {
+    if (!hasEnvironmentEnvOverrides() || !activeWeather_) return;
+    // Headless captures request one deterministic look; reassert it after a
+    // scene switch/load restored that scene's authored environment.
+    activeWeather_->applyEnvOverrides();
+    applyAtmosphereEnvOverrides();
+    applyCloudEnvOverrides();
+    applySkyEnvOverrides();
+    applySunEnvOverride();
 }
 
 MyApp::SceneViewState* MyApp::findSceneView(const scene::SceneTab* tab) {
@@ -2371,7 +2506,12 @@ void MyApp::prepareSceneViewFrame(uint32_t frameIdx) {
             glm::radians(60.0f), aspect, settings.nearPlane, settings.farPlane);
         projection[1][1] *= -1.0f;
         const glm::mat4 viewProj = projection * viewCamera.getViewMatrix();
-        state.renderer->writeFrameUbo(frameIdx, uboStatic, viewProj,
+        // Each pane renders its own scene, so it must upload that scene's
+        // lighting, not the active tab's. The base UBO already carries the
+        // active scene; overwrite the light block from the pane's collection.
+        UniformObject paneUbo = uboStatic;
+        fillLightingUniform(paneUbo, state.tab->world().activeScene().lights());
+        state.renderer->writeFrameUbo(frameIdx, paneUbo, viewProj,
                                       viewCamera.getPosition());
         state.renderer->uploadTable(frameIdx);
     }
@@ -2554,6 +2694,18 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
     sceneRenderer->setWorld(world);
     world->setActiveScene(nullptr);
     useRemote = false;
+    // Restore this tab's independent weather/environment document into the
+    // live renderer blocks. A never-activated tab inherits the current look.
+    SceneEnvironment& environment = activeEnvironment();
+    if (environment.initialized) {
+        restoreLiveEnvironment(environment);
+    } else {
+        captureLiveEnvironment(environment);
+    }
+    // Rebind the weather system, Light widget and radial menu to this tab's
+    // independent light collection, then reassert deterministic env overrides.
+    bindSceneLighting();
+    applyPersistentEnvOverrides();
 
     // The manager already swapped the shared camera value; the material slots
     // are app-global, so re-point them at this tab's scene type.
@@ -2671,6 +2823,9 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     // A file load replaces the per-scene layer list; keep the app-global tree
     // layers present in non-Madeira tabs.
     installGlobalLayersForTab(tab);
+    // A V4 bundle replaced the scene's light collection on the content thread;
+    // rebind the weather target/widget to the now-current set.
+    bindSceneLighting();
 
     Settings loaded;
     if (sceneManager_ && sceneManager_->takeLoadedSettings(loaded)) {

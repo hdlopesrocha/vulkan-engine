@@ -9,7 +9,6 @@
 #include "../utils/Brush3dManager.hpp"
 #include "types/BrushEntry.hpp"
 #include "../vulkan/resources/TextureArrayManager.hpp"
-#include "../weather/Light.hpp"
 #include "SetBrushTextureEvent.hpp"
 #include "SetBrushControlEvent.hpp"
 #include "SetBrushPaintModeEvent.hpp"
@@ -18,6 +17,7 @@
 #include "SetBrushSdfTypeEvent.hpp"
 #include "SetLightEvent.hpp"
 #include "SetPageEvent.hpp"
+#include "../lighting/DirectionalLight.hpp"
 #include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <cmath>
@@ -31,7 +31,7 @@ RadialMenuHandler::RadialMenuHandler(
     ControllerManager* controllerManager,
     Brush3dManager* brushManager,
     TextureArrayManager* textureArrayManager,
-    Light* light)
+    lighting::DirectionalLight* light)
     : window_(window)
     , em_(eventManager)
     , menu_(radialMenu)
@@ -345,12 +345,12 @@ bool RadialMenuHandler::update(uint32_t loadedTextureLayers) {
                         menu_->SetCurrentItem(-1);
                     }
                     // Light page (index 2): subpage 0=Azimuth, 1=Elevation
-                    else if (stackPage == 2 && hs == 0) {
+                    else if (stackPage == 2 && hs == 0 && light_ != nullptr) {
                         float azi, ele;
                         light_->getSpherical(azi, ele);
                         menu_->PushHSVSliderRing("Azimuth", azi + 180.0f, 0.0f, 360.0f);
                         textureSelectPrev = true;
-                    } else if (stackPage == 2 && hs == 1) {
+                    } else if (stackPage == 2 && hs == 1 && light_ != nullptr) {
                         float azi, ele;
                         light_->getSpherical(azi, ele);
                         menu_->PushHSVSliderRing("Elevation", ele + 90.0f, 0.0f, 180.0f);

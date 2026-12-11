@@ -13,8 +13,8 @@
 #include "components/WindParticlesWidget.hpp"
 #include "../components/ColumnLayout.hpp"
 
-WeatherWidget::WeatherWidget(weather::WeatherSystem& weatherSystem,
-                             Light& light,
+WeatherWidget::WeatherWidget(weather::WeatherSystem* weatherSystem,
+                             lighting::LightCollection* lights,
                              SkySettings& sky,
                              CloudSettings& clouds,
                              AtmosphereSettings& atmosphere,
@@ -23,7 +23,7 @@ WeatherWidget::WeatherWidget(weather::WeatherSystem& weatherSystem,
                              VegetationRenderer* vegetationRenderer,
                              Settings* settings)
     : Widget("Weather", u8"\uf185"), weather(weatherSystem) {
-    lightWidget = std::make_unique<LightWidget>(&light);
+    lightWidget = std::make_unique<LightWidget>(lights);
     skyWidget = std::make_unique<SkyWidget>(sky);
     nightWidget = std::make_unique<NightWidget>(sky.night);
     starWidget = std::make_unique<StarWidget>(sky.stars);
@@ -38,12 +38,23 @@ WeatherWidget::WeatherWidget(weather::WeatherSystem& weatherSystem,
 
 WeatherWidget::~WeatherWidget() = default;
 
+void WeatherWidget::setActiveScene(weather::WeatherSystem* weatherSystem,
+                                   lighting::LightCollection* lights) {
+    weather = weatherSystem;
+    if (lightWidget) lightWidget->setCollection(lights);
+}
+
+void WeatherWidget::setLightCollection(lighting::LightCollection* lights) {
+    if (lightWidget) lightWidget->setCollection(lights);
+}
+
 void WeatherWidget::render() {
+    if (!weather) return;
     auto wg = ImGuiComponents::BeginColumnWindow(displayTitle().c_str(), &isOpen,
                                                  ImVec2(1360.0f, 760.0f));
     if (!wg.visible()) return;
 
-    weather_ui::Context ctx{weather,      *lightWidget,         *skyWidget,
+    weather_ui::Context ctx{*weather,      *lightWidget,         *skyWidget,
                             *nightWidget, *starWidget,        *moonWidget,
                             *cloudWidget, *atmosphereWidget,   *waterWidget,
                             *windWidget,  *windParticlesWidget, livePreview};
@@ -61,7 +72,7 @@ void WeatherWidget::render() {
             weather_ui::drawSnowTab(ctx);
             ImGui::EndTabItem();
         }
-        if (ImGui::BeginTabItem("Light")) {
+        if (ImGui::BeginTabItem("Lights")) {
             weather_ui::drawLightTab(ctx);
             ImGui::EndTabItem();
         }

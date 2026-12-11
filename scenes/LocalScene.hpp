@@ -56,6 +56,10 @@ public:
     Layer* addLayerWithId(Layer::Id id, const std::string& name,
                           LayerRendererType renderer);
     bool removeLayer(Layer& layer) override;
+    lighting::LightCollection& lights() override { return lights_; }
+    const lighting::LightCollection& lights() const override { return lights_; }
+    SceneEnvironment& environment() override { return environment_; }
+    const SceneEnvironment& environment() const override { return environment_; }
     size_t globalLayerCount() const override;
     Layer* globalLayerAt(size_t index) override;
     const Layer* globalLayerAt(size_t index) const override;
@@ -178,6 +182,10 @@ private:
     // become table roots, errors above the root table limit and warns at 80%.
     void verifySceneRootBudget() const;
 
+    // Scene-owned lighting. Replaced as a whole by SceneLightPresets on scene
+    // creation/type change and by a V4 bundle load; never shared between tabs.
+    lighting::LightCollection lights_;
+    SceneEnvironment environment_;
     std::vector<std::shared_ptr<Layer>> layers_;
     // MyApp-owned shared layers, also present in layers_. Kept separately for
     // save/reset/stop filtering and for the Layers widget's global section.

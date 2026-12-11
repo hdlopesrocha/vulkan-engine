@@ -91,7 +91,8 @@ Publishes the full state of a Wiimote and any attached Nunchuk through wiiuse, w
 ### `RadialMenuHandler` (`RadialMenuHandler.hpp`)
 
 Controller-agnostic radial-menu driver: toggle detection, input routing and ring interaction for keyboard, gamepad, nunchuk and mouse.
-- `RadialMenuHandler(GLFWwindow* window, EventManager* eventManager, RadialMenu* radialMenu, NunchukPublisher* nunchuk, GamepadPublisher* gamepad, ControllerManager* controllerManager, Brush3dManager* brushManager, TextureArrayManager* textureArrayManager, Light* light)` — binds the menu and input sources.
+- `RadialMenuHandler(GLFWwindow* window, EventManager* eventManager, RadialMenu* radialMenu, NunchukPublisher* nunchuk, GamepadPublisher* gamepad, ControllerManager* controllerManager, Brush3dManager* brushManager, TextureArrayManager* textureArrayManager, lighting::DirectionalLight* light)` — binds the menu and input sources.
+- `void setLight(lighting::DirectionalLight* light)` — rebinds the Light page to the active scene's primary directional light (null when the scene has none).
 - `bool update(uint32_t loadedTextureLayers)` — processes the toggle and input for the frame; returns true while the menu is visible (callers should suppress normal input).
 - `void setupPages()` — builds and sets the page tree on the radial menu.
 

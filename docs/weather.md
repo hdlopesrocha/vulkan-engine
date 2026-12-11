@@ -2,7 +2,7 @@
 
 The weather system (`weather/`) turns a single authored look into every sky,
 light, cloud, fog, water, wind and ground-snow parameter. It never renders
-anything itself: it writes the `Light`, `SkySettings`, `CloudSettings`,
+anything itself: it writes the active scene's first `DirectionalLight`, `SkySettings`, `CloudSettings`,
 `AtmosphereSettings`, per-layer `WaterSettings`, the shared `WindSettings`
 block and the live `SnowSettings` block that the existing renderers consume.
 This keeps the weather path validation-identical to the hand-authored path.
@@ -20,7 +20,7 @@ their profiles live in `WeatherSeason.hpp`, `WeatherPreset.hpp` and
 | Layer | What it changes |
 |---|---|
 | **Season** | The colour identity: sun tint/intensity, horizon/zenith day and night colours, star and Milky-Way radiance, moon brightness/distance, cloud tint, fog tint/density, water tint/caustics, wind strength, base snow temperature/amount. |
-| **Time of day** | Sun azimuth/elevation, sun tint and intensity multiplier, additive sky warmth, air-temperature offset. The shader reveals stars and the Milky Way from the live sun elevation, so lowering the sun (Light tab or `VULKAN_SUN`) also shows the night sky. |
+| **Time of day** | Sun azimuth/elevation, sun tint and intensity multiplier, additive sky warmth, air-temperature offset. The shader reveals stars and the Milky Way from the live sun elevation, so lowering the sun (Lights tab or `VULKAN_SUN`) also shows the night sky. |
 | **Weather** | Cloud coverage/density/exposure/tint, sunlight dimming, sky desaturation/darkening, fog scale, wind scale, star visibility, water/caustic dimming, snow accumulation/temperature. |
 
 The default selection (Summer / Partly Cloudy / Afternoon) reproduces the
@@ -40,7 +40,7 @@ exact peak, so authoring and headless captures keep their named looks.
 Changing season, weather or time of day captures the current live values,
 computes the new `State`, and blends every field with smoothstep over
 `transitionSeconds` (default 1.5 s, 0 = instant). Once the transition ends the
-system stops writing, so hand edits in the Light/Sky/Night/Stars/Moon/Clouds/
+system stops writing, so hand edits in the Lights/Sky/Night/Stars/Moon/Clouds/
 Atmosphere/Water/Wind/Snow tabs persist until the next weather selection. Water, snow and
 the moon phase are the exceptions that remain live: water/snow read their live
 blocks every frame, and the moon phase advances continuously.
@@ -59,16 +59,17 @@ callback.
 
 ## Sun colour
 
-`MyApp` uploads `light.getColor() * light.getIntensity()` as
-`UniformObject::lightColor`. That single value is the direct-light colour for
-terrain, water, vegetation, video and SDF volumes, and the sky passes use it for
-the sun disc, so the disc and the lit scene can never disagree. Seasons author
-the base colour, time of day tints it (warm at dawn/sunset, cold at night) and
-weather dims it. The Light tab edits the same values directly.
+`fillLightingUniform()` uploads the active scene's first enabled directional
+light's colour × intensity as `UniformObject::lightColor`. That single value is
+the direct-light colour for terrain, water, vegetation, video and SDF volumes,
+and the sky passes use it for the sun disc, so the disc and the lit scene can
+never disagree. Seasons author the base colour, time of day tints it (warm at
+dawn/sunset, cold at night) and weather dims it. The Lights tab edits the same
+scene-owned values directly.
 
-The `Light` class (`weather/Light.hpp`) stores the direction *from* the light toward the scene, so a
+The `lighting::DirectionalLight` class (`lighting/DirectionalLight.hpp`) stores the direction *from* the light toward the scene, so a
 sun above the horizon has a negative direction-space elevation. The weather
-model and the Light tab both use the intuitive "elevation above the horizon"
+model and the Lights tab both use the intuitive "elevation above the horizon"
 and negate at the boundary; the headless `VULKAN_SUN` override keeps the
 direction-space convention used by the test scripts.
 
@@ -187,7 +188,7 @@ seasonal foliage tint, uploaded in the scene UBO:
 | Weather | enabled toggle, season / time-of-day / weather buttons, continuous Season Slide scrubber, transition time, progress, re-apply, summary. |
 | Season | editable palette for the selected season (sun, day/night sky, Milky Way, moon, clouds, fog, water, wind, foliage, snow). |
 | Snow | dynamic snow: enable/amount, temperature/lapse/reference, melt/freeze, max SDF height, slope thresholds, organic noise, colour/roughness and altitude preview. |
-| Light | sun direction (elevation above the horizon), colour, intensity and presets. |
+| Lights | Active scene's light collection. The weather system authors the first directional light; the tab manages every directional/point light (list, create, delete, duplicate, type properties). |
 | Sky | day gradient, warmth/exponent/flare. |
 | Night | night horizon/zenith colours and intensity. |
 | Stars | procedural star intensity and the Milky Way photo controls. |
@@ -198,8 +199,18 @@ seasonal foliage tint, uploaded in the scene UBO:
 | Wind | shared fBm field, tornado slots, per-blade sway and optional wind isosurface. The `enabled` master also zeroes the shared field for clouds, water and fire. |
 | Wind Trails | trail count/duration/width/opacity/spawn volume for the GPU wind visualisation. |
 
-The former standalone Light/Sky/Clouds/Atmosphere/Water/Vegetation-Wind windows
+The former standalone Lights/Sky/Clouds/Atmosphere/Water/Vegetation-Wind windows
 are no longer registered; their content is composed in these tabs.
+
+## Scene ownership
+
+Each scene tab owns a `SceneEnvironment` (`scenes/SceneEnvironment.hpp`) with
+its own `WeatherSystem` and its own sky/cloud/atmosphere/water/wind blocks.
+Switching tabs mirrors the live renderer blocks into the outgoing scene, copies
+the incoming scene's blocks back, then rebinds that scene's weather system to
+the live blocks and the active light collection. Inactive scenes keep their
+season, preset, time of day, palettes, snow and edited environment; no weather
+state or light collection is shared between tabs.
 
 ## Headless overrides
 

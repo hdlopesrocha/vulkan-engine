@@ -9,11 +9,15 @@ here is owned.
 
 ### `LightWidget` (`LightWidget.hpp`)
 
-Sun azimuth/elevation, direction, colour and intensity editor.
+Active-scene light collection manager. It edits the scene's owned
+`lighting::LightCollection` in place and owns no light.
 
-- `LightWidget(Light* light)` — binds the light (not owned) and reads its current direction/colour.
+- `explicit LightWidget(lighting::LightCollection* lights = nullptr)` — binds the active collection (nullable for headless).
+- `void setCollection(lighting::LightCollection* lights)` — rebinds on scene switch; clears a selection that does not belong to the incoming scene.
 - `void render() override` — draws the standalone panel.
-- `void renderContent()` — draws the controls without opening a window (Weather panel's Light tab) and refreshes the cached azimuth/elevation/colour/intensity from the live light each frame. Elevation is authored **above the horizon** (`+90` = zenith); `Light::setFromSpherical` stores the direction from the light toward the scene, so the boundary negates it.
+- `void renderContent()` — draws the list/create controls and the selected light's type-specific properties. Directional: direction, azimuth/elevation above the horizon, colour, intensity and presets. Point: position, colour, intensity, `(kc, kl, kq)` attenuation, range, falloff readout. Both expose name, enabled and per-light "Cast Shadows".
+- `void createLight()` / `void deleteSelected()` / `void duplicateSelected()` — mutate only the bound scene's collection; duplication clones all properties with a fresh id and a ` Copy` name.
+- `void syncSelection()` — re-resolves the selected id each frame; a deleted/foreign id falls back to the first light (or none).
 
 ### `SkyWidget` (`SkyWidget.hpp`)
 
@@ -29,7 +33,7 @@ Night-dome tint editor bound to the `NightSettings` block.
 
 - `explicit NightWidget(NightSettings& settings)` — binds the settings block.
 - `void render() override` — draws the standalone panel.
-- `void renderContent()` — night horizon/zenith colours and night intensity (Weather panel's Night tab); notes that sun direction lives on the Light tab and that season/time-of-day/weather drive the values.
+- `void renderContent()` — night horizon/zenith colours and night intensity (Weather panel's Night tab); notes that sun direction lives on the Lights tab and that season/time-of-day/weather drive the values.
 
 ### `StarWidget` (`StarWidget.hpp`)
 
@@ -90,7 +94,8 @@ Wind-trail particle editor; presentation comes from `Settings::windParticles`, w
 
 ## Contracts
 
-- Components never own the state they edit: `Light`, the settings blocks
+- Components never own the state they edit: the scene's `LightCollection`,
+  the settings blocks
   (`SkySettings` and its nested `night`/`stars`/`moon`, `CloudSettings`,
   `AtmosphereSettings`), renderers and the `WaterSettings` vector are borrowed.
 - Only `WeatherWidget` is registered with `WidgetManager`; the components'

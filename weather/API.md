@@ -1,7 +1,8 @@
 # `weather/` API
 
 Season, weather and time-of-day model plus the system that applies/blends it
-into the live renderer settings, including the sun `Light`. Every type lives in its own header (the
+into the live renderer settings, including the active scene's directional
+light. Every type lives in its own header (the
 one-type-per-header rule in [`../docs/coding-rules.md`](../docs/coding-rules.md));
 include the owning header directly rather than an umbrella.
 
@@ -27,19 +28,10 @@ inline constexpr int kTimeOfDayCount; // 6
 
 ## Classes
 
-### `Light` (`Light.hpp`)
-
-Directional sun light in the global namespace, declared here next to the
-weather system that authors it. The GLM depth-range define at the top of the
-header keeps the Vulkan `[0,1]` projection convention.
-
-- `Light(const glm::vec3 &dir, const glm::vec3 &col = glm::vec3(1.0f, 1.0f, 1.0f), float intensity_ = 1.0f)` — normalizes `dir`.
-- `glm::vec3 getDirection() const` — normalized direction (from the light toward the scene).
-- `glm::vec3 getColor() const`, `float getIntensity() const`
-- `void setDirection(const glm::vec3 &dir)` — normalizes the input.
-- `void setColor(const glm::vec3 &col)`, `void setIntensity(float i)`
-- `void setFromSpherical(float azimuthDeg, float elevationDeg)` — sets the light **direction**; a sun above the horizon has a negative elevation here, while the Light widget and `weather/` author elevation above the horizon and negate at the boundary.
-- `void getSpherical(float &azimuthDeg, float &elevationDeg) const` — extracts the direction-space angles (same inverted-sign convention).
+The directional light type moved to [`../lighting/API.md`](../lighting/API.md)
+(`lighting::DirectionalLight` / `lighting::LightCollection`). `WeatherSystem`
+borrows the active scene's collection and authors its first directional light;
+it never owns a light instance.
 
 ## Structs
 
@@ -117,7 +109,7 @@ water may be null/empty.
 
 ```cpp
 struct Targets {
-    Light* light;
+    lighting::LightCollection* lights; // borrows the ACTIVE scene's collection
     SkySettings* sky;
     CloudSettings* clouds;
     AtmosphereSettings* atmosphere;
@@ -167,6 +159,7 @@ public:
     explicit WeatherSystem(Targets targets);
 
     void configure(Targets targets); // binds targets + rebuilds built-in palettes
+    void rebindTargets(Targets targets); // scene activation: keeps palettes/state
 
     bool enabled() const;
     void setEnabled(bool value);     // enabling applies the active look at once
@@ -209,6 +202,12 @@ public:
 - `configure()` copies the built-in palettes (`builtInSeasonState()`) into the
   editable per-season states and binds the targets. It does **not** write to
   the scene.
+- `rebindTargets()` sets the live targets for an already-configured scene-owned
+  system, initializes the palettes on its first bind, keeps the selection and
+  cancels any in-flight transition. `MyApp` calls it on every scene activation;
+  the first directional light of `Targets::lights` is resolved under the
+  collection lock for every capture/write, so light creation/deletion cannot
+  leave a dangling target.
 - `apply()` captures the live target values into `from_`, computes `to_`, and
   blends with smoothstep over `transitionSeconds`; a value of 0 goes straight
   to `applyImmediately()`.

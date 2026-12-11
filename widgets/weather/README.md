@@ -11,10 +11,10 @@ and Snow layouts and wraps the ten shared panels in
 
 | File | Purpose |
 |---|---|
-| `WeatherWidget.hpp/.cpp` | Window shell: owns the shared sub-panels, builds the `weather_ui::Context` and draws the tab bar. |
+| `WeatherWidget.hpp/.cpp` | Window shell: owns the shared sub-panels, builds the `weather_ui::Context` and draws the tab bar. Rebinds the whole editor to the active scene's own `WeatherSystem` and light collection on a scene switch. |
 | `Context.hpp` | `weather_ui::Context`: borrowed references the window assembles for the tab draw functions. |
 | `WeatherTabs.hpp/.cpp` | Tab content: look selection, editable season palette, dynamic-snow editor and the thin wrappers that call each shared panel's `renderContent()`. |
-| `components/` | The ten weather component panels owned by the window: Light, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind and Wind Trails. See [components/README.md](components/README.md). |
+| `components/` | The ten weather component panels owned by the window: Lights, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind and Wind Trails. See [components/README.md](components/README.md). |
 
 ## Tabs
 
@@ -23,7 +23,7 @@ and Snow layouts and wraps the ten shared panels in
 | Weather | `weather_ui::drawWeatherTab` — enable, season/time/weather buttons, the continuous Season Slide scrubber, transition, progress, summary. |
 | Season | `weather_ui::drawSeasonTab` — editable base palette for the active season. |
 | Snow | `weather_ui::drawSnowTab` — dynamic snow temperature/lapse, melt/freeze, slope, SDF height, organic noise, colour/roughness and an altitude preview. |
-| Light | `LightWidget::renderContent()` |
+| Lights | `LightWidget::renderContent()` — active scene's light collection: create/delete/duplicate/rename, enable/disable and type-specific directional/point properties. |
 | Sky | `SkyWidget::renderContent()` — day gradient only (mode, horizon/zenith, warmth, exponent, sun flare). |
 | Night | `NightWidget::renderContent()` — night horizon/zenith colours and night intensity. |
 | Stars | `StarWidget::renderContent()` — procedural star intensity and the real Milky-Way photo (enable, intensity, galactic tilt, yaw). |
@@ -39,7 +39,10 @@ The three celestial tabs edit the matching `NightSettings`, `StarSettings` and
 `sky.moon`), so the weather system can blend each group independently.
 
 Season and Snow edits call `WeatherSystem::notifySeasonEdited()` while Live
-Preview is on; otherwise they wait for Apply Now.
+Preview is on; otherwise they wait for Apply Now. Lights and the weather panels
+always edit the active scene's own document; switching tabs preserves each
+scene's light and weather configuration and clears any selected-light reference
+into the outgoing scene.
 
 ## Related documentation
 

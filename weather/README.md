@@ -1,6 +1,6 @@
 # `weather/`
 
-Application-owned weather, season and time-of-day model. One `State` captures
+Scene-owned weather, season and time-of-day model. One `State` captures
 every atmosphere parameter a look drives, `WeatherSystem` blends between
 states and writes them into the live settings blocks the renderers already
 read. There is no parallel rendering path: the weather system only authors
@@ -8,11 +8,14 @@ values.
 
 The authored settings blocks it drives are plain POD structs that live here
 (`SkySettings`, `NightSettings`, `StarSettings`, `MoonSettings`,
-`CloudSettings`, `AtmosphereSettings`, `WindSettings`, `SnowSettings`). The
-live sun `Light` also lives here (`Light.hpp/.cpp`), next to the system that
-authors it. The
-renderers keep pointers to the single live instances that the app owns; the
-editor tabs under `widgets/weather/` bind to the same objects.
+`CloudSettings`, `AtmosphereSettings`, `WindSettings`, `SnowSettings`). Each
+`Scene` owns one `SceneEnvironment` (`scenes/SceneEnvironment.hpp`) containing
+its own `WeatherSystem`, those blocks and the scene's independent
+`LightCollection`; there is no application-global weather system or sun. On a
+tab switch the live renderer blocks are mirrored back into the outgoing scene
+and restored from the incoming scene, then that scene's weather system is
+rebound to the live blocks. The editor tabs under `widgets/weather/` always edit
+the active scene through the live mirror.
 
 **API reference:** [API.md](API.md)
 
@@ -20,7 +23,6 @@ editor tabs under `widgets/weather/` bind to the same objects.
 
 | File | Purpose |
 |---|---|
-| `Light.hpp/.cpp` | Directional sun light: normalized direction, colour, intensity and spherical azimuth/elevation setters in the light-to-scene direction space. `WeatherSystem` writes its colour/intensity/direction; `MyApp` uploads `colour * intensity` to the UBO. |
 | `WeatherSeason.hpp/.cpp` | `Season` enum, `kSeasonNames`/`kSeasonCount` and `builtInSeasonState()`, the built-in palette for each season. |
 | `WeatherPreset.hpp/.cpp` | `Preset` enum, `kPresetNames`/`kPresetCount` and `applyPreset()`, the cloud/fog/light/wind/snow modifiers applied on top of a season. |
 | `WeatherTimeOfDay.hpp/.cpp` | `TimeOfDay` enum, `kTimeOfDayNames`/`kTimeOfDayCount` and `applyTimeOfDay()`, the diurnal sun/sky/star/temperature profile. |
@@ -34,7 +36,7 @@ editor tabs under `widgets/weather/` bind to the same objects.
 | `AtmosphereQuality.hpp` | `AtmosphereQuality` enum (`Low`/`Medium`/`High`) mirrored into `SkyUniform.atmosphereQuality`. |
 | `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier, volumetric step budget and the `raysEnabled` master for the cloud-shadow ray quadrature. Read by the sky UBO fill and the Atmosphere tab. |
 | `WindSettings.hpp` | Shared ambient wind block: `enabled` master plus fBm velocity field terms and per-blade sway detail. Owned here, instanced by `VegetationRenderer` and driven by weather; a false master also zeroes the shared WindField UBO. |
-| `WeatherSystem.hpp/.cpp` | Orchestrator: selection state, capture/write of the live settings, transitions, dynamic snow block and the moon orbit. |
+| `WeatherSystem.hpp/.cpp` | Orchestrator: per-scene selection state, capture/write of the live settings, transitions, dynamic snow block and the moon orbit. `rebindTargets()` switches the live blocks/light collection on scene activation without resetting the scene's authored palettes. |
 | `detail/WeatherLerp.hpp` | Internal, header-only scalar/vector/flag/shortest-arc primitives shared by the per-type blend helpers. Not part of the public API. |
 
 ## File organisation
@@ -42,9 +44,11 @@ editor tabs under `widgets/weather/` bind to the same objects.
 `weather/` is the first folder migrated to the project's one-type-per-header
 rule ([`../docs/coding-rules.md`](../docs/coding-rules.md)):
 
-- Every public struct, class or enum owns one `.hpp` (`Light` included, in the
-  global namespace like the other authored blocks); non-trivial behaviour
+- Every public struct, class or enum owns one `.hpp`; non-trivial behaviour
   (`lerp*`, `apply*`, the built-in palettes) lives in the matching `.cpp`.
+  The directional light type moved to [`../lighting/`](../lighting/README.md)
+  (`DirectionalLight`/`LightCollection`), because light ownership is now a
+  scene concern; `WeatherSystem` only borrows the scene's collection.
 - Blend helpers sit next to the type they blend: `lerpNight` in
   `NightSettings.hpp`, `lerpStars` in `StarSettings.hpp`, `lerpMoon` in
   `MoonSettings.hpp`, `lerpSnow` in `SnowSettings.hpp` and `lerpState` in
@@ -78,18 +82,20 @@ system on a fresh scene changes nothing until another selection is made.
 
 `State` is deliberately GPU-independent and groups the celestial/snow values
 into the same POD blocks the renderers read. `WeatherSystem::capture()` samples
-the current `Light`, `SkySettings`, `CloudSettings`, `AtmosphereSettings`,
-water layer 0 and the shared `WindSettings` into a `State`; `write()` pushes a
-`State` back. A selection change captures the current look, computes the
-target, and blends every field with smoothstep over `transitionSeconds`
-(0 = instant). Once a transition finishes the system stops writing, so manual
-edits in the editor tabs stick.
+the active scene's first directional light (`LightCollection`), `SkySettings`,
+`CloudSettings`, `AtmosphereSettings`, water layer 0 and the shared
+`WindSettings` into a `State`; `write()` pushes a `State` back. A selection
+change captures the current look, computes the target, and blends every field
+with smoothstep over `transitionSeconds` (0 = instant). Once a transition
+finishes the system stops writing, so manual edits in the editor tabs stick.
+Each scene owns its own system: switching tabs preserves that scene's season,
+preset, time of day, palettes, snow and transition state.
 
 ## What it writes
 
 | Target | Fields |
 |---|---|
-| `Light` (`Light.hpp`) | Direction (from azimuth/elevation), colour, intensity. `MyApp` uploads `colour * intensity` as the scene UBO `lightColor`, so the sun disc and every lit surface share one authored colour. |
+| `DirectionalLight` (active scene's `LightCollection`) | Direction (from azimuth/elevation), colour, intensity. `MyApp` uploads `colour * intensity` as the scene UBO `lightColor`, so the sun disc and every lit surface share one authored colour. Weather writes the scene's first directional light only. |
 | `SkySettings` | `horizonColor`, `zenithColor`, `warmth`, `exponent`, `sunFlare`; `night.horizon`/`night.zenith`/`night.intensity`; `stars.intensity`, `stars.mapEnabled`/`mapIntensity`/`mapTiltDeg`/`mapYawDeg`; `moon.enabled`/`azimuthDeg`/`elevationDeg`/`distanceKm`/`distanceVariationKm`/`autoOrbit`/`orbitInclinationDeg`/`orbitSpeed`/`brightness`/`earthshine`/`tint`. `moon.orbitPhaseDeg` stays live and is never authored. |
 | `CloudSettings` | `cloudTint` (final radiance multiplier), `exposure`, `densityScale`, per-tier coverage/density, shadow strength, silver lining, ambient boost, forward-scattering `g`. |
 | `AtmosphereSettings` | Fog colour, height/distance density, Rayleigh/Mie scale, sun scattering and ambient tinting. Quality/step budget and `raysEnabled` stay user-owned (weather never writes them). |
@@ -105,10 +111,13 @@ quality/look choices authored in their tabs.
 ## Editing
 
 `widgets/weather/WeatherWidget` is a single window with tabs for Weather,
-Season, Snow, Light, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind
-and Wind Trails. The former standalone Light/Sky/Clouds/Atmosphere/Water/Wind
+Season, Snow, Lights, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind
+and Wind Trails. The former standalone Lights/Sky/Clouds/Atmosphere/Water/Wind
 windows are no longer registered; their content lives in
-`widgets/weather/components/` and is reused inside the weather tabs. Season
+`widgets/weather/components/` and is reused inside the weather tabs. The Lights
+tab edits the active scene's whole `LightCollection` (list, create, delete,
+duplicate, rename, enable/disable and type-specific properties). The Weather
+window is rebound to each scene's own `WeatherSystem` on a tab switch. Season
 palette edits preview live through `notifySeasonEdited()` and can be reset per
 season.
 
@@ -129,13 +138,16 @@ never resets a running orbit.
 `WeatherSystem::applyEnvOverrides()` reads `VULKAN_SEASON`, `VULKAN_WEATHER`
 and `VULKAN_TIME` to select a look at boot, plus `VULKAN_SNOW`,
 `VULKAN_SNOW_AMOUNT`, `VULKAN_SNOW_TEMP` and `VULKAN_SNOW_HEIGHT` to force the
-ground-snow block for captures.
+ground-snow block for captures. With scene-owned weather the active scene is
+initialized at boot and the same overrides are reasserted after every scene
+switch/load, so headless captures remain deterministic.
 
 ## Related documentation
 
+- [../lighting/README.md](../lighting/README.md) — scene-owned light types and collections.
 - [../widgets/weather/README.md](../widgets/weather/README.md) — the Weather widget tabs.
 - [../shaders/includes/weather/README.md](../shaders/includes/weather/README.md) — the sky/cloud/snow/wind/water shader modules.
-- [../widgets/README.md](../widgets/README.md) — widget index, including the shared Light/Sky/Night/Stars/Moon/Clouds/Atmosphere/Water/Wind components.
+- [../widgets/README.md](../widgets/README.md) — widget index, including the shared Lights/Sky/Night/Stars/Moon/Clouds/Atmosphere/Water/Wind components.
 - [../vulkan/renderer/sky/README.md](../vulkan/renderer/sky/README.md) — sky renderer and the `SkyUniform` inputs.
 - [../docs/weather.md](../docs/weather.md) — design notes and tuning guide.
 - [../docs/celestial-sky.md](../docs/celestial-sky.md) — Milky Way photograph and moon model.

@@ -1,5 +1,7 @@
 #include "WeatherSystem.hpp"
 
+#include "../lighting/LightCollection.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -25,6 +27,11 @@ WeatherSystem::WeatherSystem(Targets targets) { configure(std::move(targets)); }
 
 void WeatherSystem::configure(Targets targets) {
     targets_ = std::move(targets);
+    initializePalettes();
+    configured_ = true;
+}
+
+void WeatherSystem::initializePalettes() {
     for (int i = 0; i < kSeasonCount; ++i) {
         seasons_[static_cast<size_t>(i)] = builtInSeason(static_cast<Season>(i));
     }
@@ -48,6 +55,20 @@ void WeatherSystem::configure(Targets targets) {
                                   water.reflectionStrength});
         }
     }
+}
+
+void WeatherSystem::rebindTargets(Targets targets) {
+    targets_ = std::move(targets);
+    if (!configured_) {
+        initializePalettes();
+        configured_ = true;
+    }
+    // Scene switch/reload: never leak the outgoing scene's blend into the
+    // incoming environment.
+    transitioning_ = false;
+    transitionT_ = 1.0f;
+    from_ = State{};
+    to_ = State{};
 }
 
 State WeatherSystem::builtInSeason(Season value) { return builtInSeasonState(value); }
@@ -79,15 +100,18 @@ State WeatherSystem::computeTarget() const {
 
 void WeatherSystem::capture(State& out) const {
     out = State{};
-    if (targets_.light) {
-        out.sunColor = targets_.light->getColor();
-        out.sunIntensity = targets_.light->getIntensity();
-        float azimuth = 0.0f, elevation = 0.0f;
-        targets_.light->getSpherical(azimuth, elevation);
-        out.sunAzimuthDeg = azimuth;
-        // Light stores the direction FROM the light toward the scene, so the
-        // stored elevation is negative for a sun above the horizon.
-        out.sunElevationDeg = -elevation;
+    if (targets_.lights) {
+        targets_.lights->withFirstDirectional([&](const lighting::DirectionalLight& light) {
+            out.sunColor = light.getColor();
+            out.sunIntensity = light.getIntensity();
+            float azimuth = 0.0f, elevation = 0.0f;
+            light.getSpherical(azimuth, elevation);
+            out.sunAzimuthDeg = azimuth;
+            // DirectionalLight stores the direction FROM the light toward the
+            // scene, so the stored elevation is negative for a sun above the
+            // horizon.
+            out.sunElevationDeg = -elevation;
+        });
     }
     if (targets_.sky) {
         const SkySettings& sky = *targets_.sky;
@@ -149,12 +173,14 @@ void WeatherSystem::capture(State& out) const {
 }
 
 void WeatherSystem::write(const State& state) {
-    if (targets_.light) {
-        targets_.light->setColor(state.sunColor);
-        targets_.light->setIntensity(state.sunIntensity);
-        // Weather authors elevation above the horizon; Light stores the
-        // direction from the light toward the scene (inverted Y).
-        targets_.light->setFromSpherical(state.sunAzimuthDeg, -state.sunElevationDeg);
+    if (targets_.lights) {
+        targets_.lights->withFirstDirectional([&](lighting::DirectionalLight& light) {
+            light.setColor(state.sunColor);
+            light.setIntensity(state.sunIntensity);
+            // Weather authors elevation above the horizon; DirectionalLight
+            // stores the direction from the light toward the scene (inverted Y).
+            light.setFromSpherical(state.sunAzimuthDeg, -state.sunElevationDeg);
+        });
     }
     if (targets_.sky) {
         SkySettings& sky = *targets_.sky;

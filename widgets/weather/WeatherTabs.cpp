@@ -240,7 +240,7 @@ void drawSeasonTab(Context& ctx) {
         floatField("Sun Intensity", &s.sunIntensity, 0.0f, 4.0f, "%.2f",
                    "Direct-light strength. Also scales the sky sun disc.");
         ImGui::TextDisabled("Direction: Weather tab -> Time of Day,");
-        ImGui::TextDisabled("or the Light tab.");
+        ImGui::TextDisabled("or the Lights tab.");
     });
 
     // 1: Day sky

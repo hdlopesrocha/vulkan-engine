@@ -17,7 +17,7 @@ void MoonWidget::render() {
 void MoonWidget::renderContent() {
     ImGui::TextWrapped(
         "Lit lunar sphere at the real apparent size. Its phase follows the sun "
-        "direction (Light tab), so moving the light waxes/wanes the disc.");
+        "direction (Lights tab), so moving the light waxes/wanes the disc.");
     ImGui::Separator();
 
     ImGui::Checkbox("Moon Enabled", &moon.enabled);

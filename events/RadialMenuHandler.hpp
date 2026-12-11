@@ -14,7 +14,7 @@ class GamepadPublisher;
 class ControllerManager;
 class Brush3dManager;
 class TextureArrayManager;
-class Light;
+namespace lighting { class DirectionalLight; }
 
 // Controller-agnostic radial menu input handler.
 // Encapsulates toggle detection, input routing, and ring interaction
@@ -32,8 +32,12 @@ public:
         ControllerManager* controllerManager,
         Brush3dManager* brushManager,
         TextureArrayManager* textureArrayManager,
-        Light* light
+        lighting::DirectionalLight* light
     );
+
+    // Rebinds the radial Light page to the active scene's primary directional
+    // light (null when the scene has none).
+    void setLight(lighting::DirectionalLight* light) { light_ = light; }
 
     // Process radial menu toggle and input for the current frame.
     // Returns true if the radial menu is visible (callers should suppress
@@ -59,7 +63,7 @@ private:
     ControllerManager* cm_;
     Brush3dManager* brush_;
     TextureArrayManager* texArray_;
-    Light* light_;
+    lighting::DirectionalLight* light_;
 
     // Edge-detection state
     bool homePrev = false;

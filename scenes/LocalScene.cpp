@@ -47,7 +47,10 @@ constexpr uint32_t kSceneBundleVersionV2 = 2;
 // into the bundle. Legacy V2 bundles still carry them at positions 3..11 and
 // are skipped on load.
 constexpr uint32_t kSceneBundleVersionV3 = 3;
-constexpr uint32_t kSceneBundleVersion = kSceneBundleVersionV3;
+// V4: adds the scene-owned light collection after the layer list. Older
+// bundles remain readable; their scenes get the type/neutral preset instead.
+constexpr uint32_t kSceneBundleVersionV4 = 4;
+constexpr uint32_t kSceneBundleVersion = kSceneBundleVersionV4;
 
 bool cubeIntersectsCube(const glm::vec3& aMin, const glm::vec3& aMax, const glm::vec3& bMin, const glm::vec3& bMax) {
     for (int i = 0; i < 3; ++i) {
@@ -1793,6 +1796,11 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
         saver.writeToStream(raw);
     }
 
+    // V4: scene-owned lights. Written after the layers and before the raw
+    // Settings blob; a V1-V3 reader stops before this block, a V4 reader parses
+    // it in the same order.
+    lights_.save(raw);
+
     if (settings) {
         raw.write(reinterpret_cast<const char*>(settings), sizeof(Settings));
     }
@@ -1801,7 +1809,8 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
     gzipCompressToOfstream(input, file);
     file.close();
 
-    std::cout << "LocalScene::save('" << filePath << "') Ok! layers=" << layerCount << std::endl;
+    std::cout << "LocalScene::save('" << filePath << "') Ok! layers=" << layerCount
+              << " lights=" << lights_.size() << std::endl;
 }
 
 void LocalScene::load(const std::string& filePath, Settings* settings) {
@@ -1824,7 +1833,8 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
     }
     if (header.version != kSceneBundleVersionV1 &&
         header.version != kSceneBundleVersionV2 &&
-        header.version != kSceneBundleVersionV3) {
+        header.version != kSceneBundleVersionV3 &&
+        header.version != kSceneBundleVersionV4) {
         std::cerr << "LocalScene::load() Unsupported bundle version " << header.version << " in " << filePath << std::endl;
         return;
     }
@@ -1938,6 +1948,20 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
         nextLayerId_ = std::max<Layer::Id>(nextLayerId_, firstExtraId);
     }
 
+    // V4 light block (layers -> lights -> optional Settings). Older bundles do
+    // not contain it and keep the preset applied by SceneManager::startLoad().
+    if (header.version >= kSceneBundleVersionV4) {
+        if (!lights_.load(raw)) {
+            std::cerr << "LocalScene::load() invalid light block in "
+                      << filePath << "; keeping preset lighting" << std::endl;
+            // The light block is malformed; the remaining Settings blob cannot
+            // be located safely, so stop here. Scene content (layers) loaded
+            // above is still valid.
+            file.close();
+            return;
+        }
+    }
+
     if (header.hasSettings != 0u) {
         Settings loadedSettings = {};
         raw.read(reinterpret_cast<char*>(&loadedSettings), sizeof(Settings));
@@ -1947,7 +1971,8 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
     }
 
     file.close();
-    std::cout << "LocalScene::load('" << filePath << "') Ok! layers=" << layerCount() << std::endl;
+    std::cout << "LocalScene::load('" << filePath << "') Ok! layers=" << layerCount()
+              << " lights=" << lights_.size() << std::endl;
 }
 
 static void notifyChunkNodes(OctreeNode* node, const BoundingCube& cube, uint level,
