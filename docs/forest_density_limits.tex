@@ -39,8 +39,8 @@
 \newcommand{\ms}{\,ms}
 
 \title{\textbf{Forest Density Limits}\\[2mm]
-\large Why the OSM woodland stops at $\sim$7{,}200 tree instances,\\
-and what would raise the ceiling}
+\large Scaling the OSM woodland from 7{,}200 to 15{,}000 tree instances,\\
+and where the current implementation stops}
 \author{OpenCode engine analysis}
 \date{9 December 2026}
 
@@ -55,7 +55,10 @@ The measured baseline in this report predates the current single-union tree
 stamp and the QEF-free raymarch. Section~\ref{sec:scaling-2026} re-runs the
 current implementation at the requested 7{,}200--39{,}300-instance levels with
 only \code{VULKAN\_TREES\_PER\_FAMILY} changed; its tables and figures
-supersede the 7{,}200 numbers below where they differ. The historical analysis
+supersede the 7{,}200 numbers below where they differ. The shipped Madeira and
+Lisbon defaults are now 5{,}000 trees per family (15{,}000 instances), the
+highest fully rendered level in Section~\ref{sec:scaling-2026}; the
+2{,}400/7{,}200 rows below are the historical baseline. The historical analysis
 of the four walls (stamp, node table, cards, placement) is still the correct
 explanation.
 \end{tcolorbox}
@@ -774,5 +777,14 @@ count is 15{,}000; the maximum with the table below its cap is below 7{,}200
 cap, but that level was not part of this run). The node cap is the primary
 representation limit, the 8.6\,GB device-local budget is the rendering limit,
 and the 64\,m placement pool is the generation limit.
+
+\paragraph{Shipped defaults.} Both scene loaders now request
+\textbf{5{,}000 trees per family} (15{,}000 instances). Madeira at that level
+completed at 7{,}977/8{,}621\,MB, 3.00\,FPS and 12.10\,GiB CPU RSS; Lisbon
+also completed at 7{,}977\,MB and 2.14\,FPS (16 roots, 5{,}465{,}947 table
+nodes, 10{,}990{,}775 pruned children). The 18{,}000 step is the first measured
+failure point, so 5{,}000/family is deliberately the ceiling, not a headroom
+estimate; lower-memory devices should override it with
+\code{VULKAN\_TREES\_PER\_FAMILY}.
 
 \end{document}

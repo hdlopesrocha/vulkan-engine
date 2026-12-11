@@ -467,11 +467,15 @@ private:
             sceneforest::makeBuildSettings(forestFoliage_);
         // The mapped woodland covers the crop's plantations, oak woods and
         // Monsanto; the density-weighted budget keeps the solid blocks dense
-        // (1600 instead of 192 per family: the mapped woodland is scattered
-        // one tree per 64 m cell, so the budget is what covers the region).
+        // (5000 per family = 15,000 instances: the highest fully rendered
+        // configuration measured by the density scaling run; 18,000 already
+        // exhausts the 8.6 GB device-local budget). The mapped woodland is
+        // scattered one tree per 64 m cell, so the budget is what covers the
+        // region. Placement weights the budget by the local OSM cover, so the
+        // solid blocks stay dense while the thin strips stay sparse.
         if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
             std::getenv("VULKAN_NO_TREES") == nullptr) {
-            settings.treesPerFamily = 1600;
+            settings.treesPerFamily = 5000;
         }
 
         // The woodland mask loaded before the terrain stamp: placement is

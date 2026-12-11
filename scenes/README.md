@@ -141,7 +141,7 @@ the saved `.scene` bundle directory: bundles are read and written through
   forest follows the mapped woodland instead of the grass-material bands; the
   mask replaces the grass gate with a land/slope gate, and the mapped woodland
   is covered by a 64 m cell scatter whose three family passes split the cells by
-  hash (defaults: Lisbon 1600, Madeira 2400 trees per family). The forest's SDF
+  hash (defaults: Lisbon and Madeira 5000 trees per family, 15,000 total). The forest's SDF
   stamp, node budget and card memory, not the placement, bound that budget; see
   `docs/forest_density_limits.tex`.
   The forest layers are appended after the Lisbon landmarks, so their roots

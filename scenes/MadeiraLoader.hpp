@@ -358,16 +358,16 @@ private:
             sceneforest::makeBuildSettings(forestFoliage_);
         // The mapped woodland covers the whole island, not a few grass
         // shelves, so the scene forest gets a much denser default budget than
-        // the shared one (2400 instead of 240 per family: the mapped woodland
-        // is scattered one tree per 64 m cell, so the budget is what covers the
-        // region). The leaf-card pool and the per-instance octree stamp are the
-        // limits here, not the raymarch table. Placement then weights the
-        // budget by the local OSM
-        // cover, so the solid laurisilva blocks are dense while the thin
-        // strips stay sparse. The environment still wins.
+        // the shared one (5000 per family = 15,000 instances: the highest
+        // fully rendered configuration measured by the density scaling run;
+        // the next step, 18,000, already exhausts the 8.6 GB device-local
+        // budget). The mapped woodland is scattered one tree per 64 m cell, so
+        // the budget is what covers the region. Placement weights the budget
+        // by the local OSM cover, so the solid laurisilva blocks are dense
+        // while the thin strips stay sparse. The environment still wins.
         if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
             std::getenv("VULKAN_NO_TREES") == nullptr) {
-            settings.treesPerFamily = 2400;
+            settings.treesPerFamily = 5000;
         }
 
         // The woodland mask loaded before the terrain stamp: placement is

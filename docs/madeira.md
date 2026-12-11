@@ -122,7 +122,8 @@ That mask is handed to `sceneforest::build` as `BuildSettings::forestMask`, so
   cells with a deterministic hash so together they cover each cell exactly once,
   and candidates are visited in hash order so a capped budget spreads over the
   whole region instead of filling the grid row by row, and
-- the total budget is 2400 trees per family (up to 7,200 instances, logged as
+- the total budget is 5000 trees per family (15,000 instances, the highest
+  fully rendered density measured by the scaling run; logged as
   `[MadeiraForest] <n> instances across 3 families x 3 generations`; the mapped
   cover decides the exact count) unless `VULKAN_TREES_PER_FAMILY` overrides it.
 
@@ -133,12 +134,13 @@ thirty-six-per-family default (108 instances) remains the shared default used by
 Main. `VULKAN_NO_TREES=1` skips the forest entirely.
 
 The nine forest roots are the trailing raymarch roots, so the per-frame
-visibility pass trims the shader root count at the default camera. At 7,200
-instances the scene's terrain + water table is 5.36M nodes / 73 % of the 7.34M
-cap before the forest SDF attaches, and the forest stamp is the dominant build
-item (>11 minutes, still running when the run was stopped). See
-[`forest_density_limits.tex`](forest_density_limits.tex) for the measured scaling,
-the node/memory/card walls and the options to raise the ceiling.
+visibility pass trims the shader root count at the default camera. At the
+15,000-instance default the scene's terrain + water table is 5.36M nodes /
+73 % of the 7.34M cap before the forest SDF attaches; the forest stamp takes
+about 16 minutes and the final capped table is 7.34M nodes (100 %, 13.96M
+pruned surface children). See
+[`forest_density_limits.tex`](forest_density_limits.tex) for the measured
+scaling, the node/memory/card walls and the options to raise the ceiling.
 
 ## Camera
 
