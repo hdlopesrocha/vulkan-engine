@@ -1,8 +1,11 @@
 #include "WeatherSystem.hpp"
 
 #include "../lighting/LightCollection.hpp"
+#include "detail/WeatherSerialize.hpp"
 
 #include <algorithm>
+#include <istream>
+#include <ostream>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -467,6 +470,94 @@ void WeatherSystem::notifySeasonEdited() {
 void WeatherSystem::resetSeason(Season value) {
     seasonState(value) = builtInSeason(value);
     if (value == season_ && enabled_) applyImmediately();
+}
+
+void WeatherSystem::save(std::ostream& out) const {
+    using detail::writeBlock;
+    using detail::writeValue;
+    constexpr uint32_t kSaveVersion = 1;
+    writeValue(out, kSaveVersion);
+    writeValue(out, static_cast<uint8_t>(enabled_ ? 1u : 0u));
+    writeValue(out, static_cast<int32_t>(season_));
+    writeValue(out, static_cast<int32_t>(preset_));
+    writeValue(out, static_cast<int32_t>(timeOfDay_));
+    writeValue(out, seasonScroll_);
+    writeValue(out, transitionSeconds_);
+    writeBlock(out, seasons_);
+    writeBlock(out, snow_);
+    writeValue(out, foliageTint_);
+    writeValue(out, foliageTintStrength_);
+}
+
+bool WeatherSystem::load(std::istream& in) {
+    using detail::readBlock;
+    using detail::readValue;
+    static_assert(std::is_trivially_copyable_v<State>,
+                  "weather::State must be a POD for scene serialization");
+    uint32_t version = 0;
+    uint8_t enabled = 1;
+    int32_t season = 0;
+    int32_t preset = 0;
+    int32_t timeOfDay = 0;
+    float seasonScroll = 0.0f;
+    float transitionSeconds = 0.0f;
+    std::array<State, kSeasonCount> seasons{};
+    SnowSettings snow{};
+    glm::vec3 foliageTint(0.25f, 0.48f, 0.14f);
+    float foliageTintStrength = 0.0f;
+
+    if (!readValue(in, version) || version != 1) return false;
+    if (!readValue(in, enabled) || !readValue(in, season) ||
+        !readValue(in, preset) || !readValue(in, timeOfDay) ||
+        !readValue(in, seasonScroll) || !readValue(in, transitionSeconds)) {
+        return false;
+    }
+    if (season < 0 || season >= kSeasonCount || preset < 0 ||
+        preset >= kPresetCount || timeOfDay < 0 ||
+        timeOfDay >= kTimeOfDayCount) {
+        return false;
+    }
+    if (!readBlock(in, seasons) || !readBlock(in, snow) ||
+        !readValue(in, foliageTint) ||
+        !readValue(in, foliageTintStrength)) {
+        return false;
+    }
+
+    enabled_ = enabled != 0;
+    season_ = static_cast<Season>(season);
+    preset_ = static_cast<Preset>(preset);
+    timeOfDay_ = static_cast<TimeOfDay>(timeOfDay);
+    seasonScroll_ = std::clamp(seasonScroll, 0.0f,
+                               static_cast<float>(kSeasonCount));
+    transitionSeconds_ = std::clamp(transitionSeconds, 0.0f, 30.0f);
+    // A live blend is transient: settle it on load rather than resuming a
+    // partial palette across save/load (also keeps resaves bit-identical).
+    transitioning_ = false;
+    transitionT_ = 1.0f;
+    from_ = State{};
+    to_ = State{};
+    seasons_ = seasons;
+    snow_ = snow;
+    foliageTint_ = foliageTint;
+    foliageTintStrength_ = std::clamp(foliageTintStrength, 0.0f, 1.0f);
+    configured_ = true;
+    // Derived from the live water targets on the next write; the authored
+    // per-layer look is captured again when the scene is rebound.
+    waterBase_.clear();
+
+    // Keep the snow ramp well-formed even if the file was hand-edited.
+    if (snow_.meltTempC <= snow_.freezeTempC + 0.01f) {
+        snow_.meltTempC = snow_.freezeTempC + 0.01f;
+    }
+    if (snow_.slopeStart >= snow_.slopeFull) {
+        if (snow_.slopeStart < 1.0f) {
+            snow_.slopeFull = snow_.slopeStart + 0.01f;
+        } else {
+            snow_.slopeStart = 0.99f;
+            snow_.slopeFull = 1.0f;
+        }
+    }
+    return true;
 }
 
 } // namespace weather

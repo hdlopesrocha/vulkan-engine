@@ -35,13 +35,14 @@ instance between scenes.
 
 ## Serialization
 
-`.scene` V4 bundles write the collection after the layer list and before the
-raw `Settings` blob. The block is versioned, type-tagged and self-describing:
-type, id, name, enabled, shadow flag and type properties. Unknown types or
-truncated blocks are rejected as a whole and the live collection is kept, so a
-bad file cannot destroy the current scene's lighting. V1-V3 bundles remain
-readable and receive the scene type's preset (or the neutral default for a
-file) instead.
+`.scene` V4 introduced the versioned light block after the layer list; V5 keeps
+it and appends the complete scene weather document (see
+[`../scenes/SceneEnvironment.hpp`](../scenes/SceneEnvironment.hpp)). The light
+block is type-tagged and self-describing: type, id, name, enabled, shadow flag
+and type properties. Unknown types or truncated blocks are rejected as a whole
+and the live collection is kept, so a bad file cannot destroy the current
+scene's lighting. V1-V3 bundles remain readable and receive the scene type's
+preset (or the neutral default for a file) instead.
 
 ## Rendering
 

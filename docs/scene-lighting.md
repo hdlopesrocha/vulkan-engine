@@ -140,12 +140,24 @@ initial data; runtime control remains the Light widget.
 
 ## Serialization
 
-`.scene` V4 writes the scene light collection after the layers and before the
-raw `Settings` blob. Each light stores type, id, name, enabled/shadow flags and
-its type properties (direction/colour/intensity or position/colour/intensity/
-attenuation/range). V1-V3 files remain readable; they receive the preset for
-the scene type or the neutral default for a loaded file. A malformed light block
-is rejected without replacing the current collection.
+`.scene` V5 writes the scene light collection and the complete weather document
+after the layers and before the raw `Settings` blob. Each light stores type, id,
+name, enabled/shadow flags and its type properties (direction/colour/intensity
+or position/colour/intensity/attenuation/range). The weather document stores the
+authored `SkySettings`, `CloudSettings`, `AtmosphereSettings`, per-layer
+`WaterSettings`, `WindSettings`, the `initialized` flag and the scene's
+`WeatherSystem` state: enabled, season/scroll/preset/time of day, transition
+settings, the four editable season palettes, snow block and foliage tint/
+strength. Borrowed renderer targets are not serialized; the live blocks are
+restored and the scene's weather system is rebound after activation.
+
+V4 files remain readable and restore lights only; V1-V3 receive the preset for
+the scene type or the neutral default for a loaded file. A malformed or
+size-mismatched light/weather block is rejected without replacing the current
+collection/document. The weather document is deserialized on the content thread
+into a pending buffer and moved into the scene on the main thread after the
+build join, so the active `WeatherSystem` is never mutated while a frame may be
+reading it.
 
 ## Validation
 
@@ -166,6 +178,11 @@ Madeira also load with `VULKAN_NO_TREES=1 VULKAN_NO_VEG=1`; the full Lisbon
 forest run reached content-ready but hit the host's existing heavy-forest
 device-lost/watchdog limit on the debug build, which is independent of the
 lighting path.
+
+V5 persistence was checked end-to-end through the agent API: save the Lighting
+Test scene, load the bundle, save again, and compare — the decompressed bundles
+were byte-identical (including lights, weather palettes/settings, water layers
+and layer renderer types).
 
 ## Performance
 

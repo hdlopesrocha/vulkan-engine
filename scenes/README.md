@@ -184,13 +184,15 @@ the saved `.scene` bundle directory: bundles are read and written through
   scene's own `weather::WeatherSystem` and the Light widget. Inactive tabs keep
   their independent light and weather configuration; no collection or weather
   system is shared between tabs.
-- `.scene` V4 bundles store the scene-owned light collection after the layer
-  list and before the raw `Settings` blob. V3 bundles no longer store the nine
-  tree layers; V2 bundles that do are still readable (their positions 3..11 are
-  consumed and discarded because the forest is rebuilt at startup). V1-V3
-  light-less bundles receive the scene-type preset (or the neutral default for
-  a loaded file) and remain readable. The lights always belong to the loaded
-  scene; saving one tab cannot overwrite another tab's collection.
+- `.scene` V5 bundles store the scene-owned light collection and the complete
+  scene weather document (sky/cloud/atmosphere/water/wind plus the scene's
+  WeatherSystem state) after the layer list and before the raw `Settings` blob.
+  V4 bundles store lights only; V3 bundles no longer store the nine tree layers;
+  V2 bundles that do are still readable (their positions 3..11 are consumed and
+  discarded because the forest is rebuilt at startup). V1-V3 light-less bundles
+  receive the scene-type preset (or the neutral default for a loaded file) and
+  remain readable. The lights and weather always belong to the loaded scene;
+  saving one tab cannot overwrite another tab's configuration.
 - `SceneTab` keeps its `SceneLoaderCallback` alive so a loader-owned event
   listener (for example the Main scene's infinite terrain) outlives the content
   build.

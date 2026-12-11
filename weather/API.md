@@ -178,6 +178,9 @@ public:
     void setTransitionSeconds(float seconds); // clamped to [0,30]
     float transitionSeconds() const;
 
+    void save(std::ostream& out) const; // complete authored state for .scene V5
+    bool load(std::istream& in);
+
     void applyEnvOverrides(); // VULKAN_SEASON/SEASON_SCROLL/WEATHER/TIME/SNOW* at boot
 
     void apply();             // capture current -> compute target -> blend
@@ -219,6 +222,11 @@ public:
   orbital phase (real sidereal month scaled by `moon.orbitSpeed`). Snow is
   uploaded as the live `snowSettings()` block; `write()` copies `State::snow`
   into it and sanitises the melt/freeze and slope thresholds.
+- `save()`/`load()` persist the complete authored scene system state: enabled,
+  season/scroll/preset/time of day, transition settings, the four season
+  palettes, snow block and foliage tint/strength. Targets are borrowed live
+  pointers and are not serialized; `load()` marks the system configured and
+  recaptures the water base from the live targets on the next write.
 - `write()` copies `State::night`, `State::stars` and `State::moon` wholesale,
   but saves and restores `SkySettings::moon.orbitPhaseDeg` around the copy: the
   phase is live state advanced by `update()`, never a palette value, so a

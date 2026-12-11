@@ -50,7 +50,10 @@ constexpr uint32_t kSceneBundleVersionV3 = 3;
 // V4: adds the scene-owned light collection after the layer list. Older
 // bundles remain readable; their scenes get the type/neutral preset instead.
 constexpr uint32_t kSceneBundleVersionV4 = 4;
-constexpr uint32_t kSceneBundleVersion = kSceneBundleVersionV4;
+// V5: adds the complete scene weather/environment document (sky, clouds,
+// atmosphere, per-layer water, wind and the scene's WeatherSystem state).
+constexpr uint32_t kSceneBundleVersionV5 = 5;
+constexpr uint32_t kSceneBundleVersion = kSceneBundleVersionV5;
 
 bool cubeIntersectsCube(const glm::vec3& aMin, const glm::vec3& aMax, const glm::vec3& bMin, const glm::vec3& bMax) {
     for (int i = 0; i < 3; ++i) {
@@ -824,6 +827,7 @@ bool LocalScene::removeLayer(Layer& layer) {
 void LocalScene::resetAllLayers() {
     // A running scene forest would stamp into the octrees this reset clears.
     stopSceneForestDrain();
+    clearPendingEnvironment();
     std::vector<std::shared_ptr<Layer>> layers;
     {
         std::lock_guard<std::mutex> lock(layersMutex_);
@@ -1495,6 +1499,7 @@ void LocalScene::loadScene(SceneLoaderCallback& callback, std::vector<Octree::Oc
     // A forest build from a previous load must not stamp into octrees this load
     // (or its loader) is about to reset.
     stopSceneForestDrain();
+    clearPendingEnvironment();
     auto startTime = std::chrono::steady_clock::now();
     std::vector<Octree*> octrees;
     std::vector<SceneLoaderCallback::SceneLayerInfo> layerInfos;
@@ -1796,10 +1801,12 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
         saver.writeToStream(raw);
     }
 
-    // V4: scene-owned lights. Written after the layers and before the raw
-    // Settings blob; a V1-V3 reader stops before this block, a V4 reader parses
-    // it in the same order.
+    // V4: scene-owned lights. V5 appends the complete weather/environment
+    // document after the lights. Both are written before the raw Settings blob;
+    // a V4 reader stops before the weather block, a V5 reader parses them in
+    // this order.
     lights_.save(raw);
+    environment_.save(raw);
 
     if (settings) {
         raw.write(reinterpret_cast<const char*>(settings), sizeof(Settings));
@@ -1810,13 +1817,16 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
     file.close();
 
     std::cout << "LocalScene::save('" << filePath << "') Ok! layers=" << layerCount
-              << " lights=" << lights_.size() << std::endl;
+              << " lights=" << lights_.size()
+              << " weather=" << (environment_.initialized ? 1 : 0)
+              << std::endl;
 }
 
 void LocalScene::load(const std::string& filePath, Settings* settings) {
     // A bundle load replaces the scene layers; a running scene forest would
     // stamp octrees that are no longer in the scene.
     stopSceneForestDrain();
+    clearPendingEnvironment();
     std::ifstream file(filePath, std::ios::binary);
     if (!file) {
         std::cerr << "LocalScene::load() Error opening file: " << filePath << std::endl;
@@ -1834,7 +1844,8 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
     if (header.version != kSceneBundleVersionV1 &&
         header.version != kSceneBundleVersionV2 &&
         header.version != kSceneBundleVersionV3 &&
-        header.version != kSceneBundleVersionV4) {
+        header.version != kSceneBundleVersionV4 &&
+        header.version != kSceneBundleVersionV5) {
         std::cerr << "LocalScene::load() Unsupported bundle version " << header.version << " in " << filePath << std::endl;
         return;
     }
@@ -1918,9 +1929,12 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
             const Layer::Id id = i < 3u
                 ? static_cast<Layer::Id>(i)
                 : nextLayerId_++;
+            const LayerRendererType rendererType =
+                rend == 1 ? LayerRendererType::Water
+                          : (rend == 2 ? LayerRendererType::Video
+                                       : LayerRendererType::Solid);
             auto layer = std::make_shared<Layer>(
-                id, layerName,
-                (rend == 1) ? LayerRendererType::Water : LayerRendererType::Solid,
+                id, layerName, rendererType,
                 std::make_shared<Octree>());
             layer->setEnabled(en != 0);
             OctreeFile loader(layer->octree(), layerName);
@@ -1948,8 +1962,9 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
         nextLayerId_ = std::max<Layer::Id>(nextLayerId_, firstExtraId);
     }
 
-    // V4 light block (layers -> lights -> optional Settings). Older bundles do
-    // not contain it and keep the preset applied by SceneManager::startLoad().
+    // V4 light block (layers -> lights -> optional V5 weather -> Settings).
+    // Older bundles do not contain it and keep the preset applied by
+    // SceneManager::startLoad().
     if (header.version >= kSceneBundleVersionV4) {
         if (!lights_.load(raw)) {
             std::cerr << "LocalScene::load() invalid light block in "
@@ -1957,6 +1972,17 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
             // The light block is malformed; the remaining Settings blob cannot
             // be located safely, so stop here. Scene content (layers) loaded
             // above is still valid.
+            file.close();
+            return;
+        }
+    }
+
+    std::unique_ptr<SceneEnvironment> loadedEnvironment;
+    if (header.version >= kSceneBundleVersionV5) {
+        loadedEnvironment = std::make_unique<SceneEnvironment>();
+        if (!loadedEnvironment->load(raw)) {
+            std::cerr << "LocalScene::load() invalid weather block in "
+                      << filePath << "; keeping current scene weather" << std::endl;
             file.close();
             return;
         }
@@ -1970,9 +1996,29 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
         }
     }
 
+    if (loadedEnvironment) {
+        std::lock_guard<std::mutex> lock(pendingEnvironmentMutex_);
+        pendingEnvironment_ = std::move(loadedEnvironment);
+    }
+
     file.close();
     std::cout << "LocalScene::load('" << filePath << "') Ok! layers=" << layerCount()
-              << " lights=" << lights_.size() << std::endl;
+              << " lights=" << lights_.size()
+              << " weather=" << (header.version >= kSceneBundleVersionV5 ? 1 : 0)
+              << std::endl;
+}
+
+void LocalScene::clearPendingEnvironment() {
+    std::lock_guard<std::mutex> lock(pendingEnvironmentMutex_);
+    pendingEnvironment_.reset();
+}
+
+bool LocalScene::takeLoadedEnvironment(SceneEnvironment& out) {
+    std::lock_guard<std::mutex> lock(pendingEnvironmentMutex_);
+    if (!pendingEnvironment_) return false;
+    out = std::move(*pendingEnvironment_);
+    pendingEnvironment_.reset();
+    return true;
 }
 
 static void notifyChunkNodes(OctreeNode* node, const BoundingCube& cube, uint level,

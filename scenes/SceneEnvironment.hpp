@@ -1,5 +1,6 @@
 #pragma once
 
+#include <iosfwd>
 #include <vector>
 
 #include "../types/WaterSettings.hpp"
@@ -31,6 +32,11 @@ struct SceneEnvironment {
     // False until MyApp has captured a live look into this document. A new tab
     // inherits the look that was current when it was created.
     bool initialized = false;
+
+    // Complete document persistence for `.scene` V5: the authored sky/cloud/
+    // atmosphere/water/wind blocks plus the scene's WeatherSystem state.
+    void save(std::ostream& out) const;
+    bool load(std::istream& in);
 };
 
 // Captures the live renderer/widget blocks into a scene environment. Used when

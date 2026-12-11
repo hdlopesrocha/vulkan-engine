@@ -36,7 +36,8 @@ the active scene through the live mirror.
 | `AtmosphereQuality.hpp` | `AtmosphereQuality` enum (`Low`/`Medium`/`High`) mirrored into `SkyUniform.atmosphereQuality`. |
 | `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier, volumetric step budget and the `raysEnabled` master for the cloud-shadow ray quadrature. Read by the sky UBO fill and the Atmosphere tab. |
 | `WindSettings.hpp` | Shared ambient wind block: `enabled` master plus fBm velocity field terms and per-blade sway detail. Owned here, instanced by `VegetationRenderer` and driven by weather; a false master also zeroes the shared WindField UBO. |
-| `WeatherSystem.hpp/.cpp` | Orchestrator: per-scene selection state, capture/write of the live settings, transitions, dynamic snow block and the moon orbit. `rebindTargets()` switches the live blocks/light collection on scene activation without resetting the scene's authored palettes. |
+| `weather/detail/WeatherSerialize.hpp` | Internal binary helpers for the scene weather block (POD value/block read-write with a byte-size guard). Not part of the public API. |
+| `WeatherSystem.hpp/.cpp` | Orchestrator: per-scene selection state, capture/write of the live settings, transitions, dynamic snow block, the moon orbit and the versioned scene-bundle save/load of the complete authored state. `rebindTargets()` switches the live blocks/light collection on scene activation without resetting the scene's authored palettes. |
 | `detail/WeatherLerp.hpp` | Internal, header-only scalar/vector/flag/shortest-arc primitives shared by the per-type blend helpers. Not part of the public API. |
 
 ## File organisation
@@ -89,7 +90,9 @@ change captures the current look, computes the target, and blends every field
 with smoothstep over `transitionSeconds` (0 = instant). Once a transition
 finishes the system stops writing, so manual edits in the editor tabs stick.
 Each scene owns its own system: switching tabs preserves that scene's season,
-preset, time of day, palettes, snow and transition state.
+preset, time of day, palettes, snow and transition state. The complete authored
+state is also written into V5 `.scene` bundles by `WeatherSystem::save()` and
+restored by `load()`; borrowed renderer targets are not serialized.
 
 ## What it writes
 
@@ -134,7 +137,6 @@ restores `moon.orbitPhaseDeg` around the copy, so a season/preset/time change
 never resets a running orbit.
 
 ## Headless selection
-
 `WeatherSystem::applyEnvOverrides()` reads `VULKAN_SEASON`, `VULKAN_WEATHER`
 and `VULKAN_TIME` to select a look at boot, plus `VULKAN_SNOW`,
 `VULKAN_SNOW_AMOUNT`, `VULKAN_SNOW_TEMP` and `VULKAN_SNOW_HEIGHT` to force the

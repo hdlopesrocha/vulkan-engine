@@ -125,6 +125,12 @@ public:
     void load(const std::string& filePath, Settings* settings = nullptr);
     void load(const std::string& filePath, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers, Settings* settings = nullptr);
 
+    // V5 bundles deserialize the complete scene weather document on the
+    // content thread. The main thread takes it here after the build join, so
+    // the live WeatherSystem is replaced outside frame recording (and without a
+    // concurrent read of the outgoing scene environment).
+    bool takeLoadedEnvironment(SceneEnvironment& out);
+
     // True while a scene-local forest (Lisbon/Madeira) is still running its far
     // units after loadScene() returned. loadScene() no longer waits for the
     // whole forest: the loader starts the build, the scene attaches the first
@@ -181,11 +187,16 @@ private:
     // Logs the loader-side raymarch root budget (T7): counts the layers that can
     // become table roots, errors above the root table limit and warns at 80%.
     void verifySceneRootBudget() const;
+    void clearPendingEnvironment();
 
     // Scene-owned lighting. Replaced as a whole by SceneLightPresets on scene
     // creation/type change and by a V4 bundle load; never shared between tabs.
     lighting::LightCollection lights_;
     SceneEnvironment environment_;
+    // A V5 file load parses the weather document off-thread here; MyApp takes
+    // it on the main thread after the build join (see takeLoadedEnvironment).
+    std::mutex pendingEnvironmentMutex_;
+    std::unique_ptr<SceneEnvironment> pendingEnvironment_;
     std::vector<std::shared_ptr<Layer>> layers_;
     // MyApp-owned shared layers, also present in layers_. Kept separately for
     // save/reset/stop filtering and for the Layers widget's global section.

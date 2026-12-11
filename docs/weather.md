@@ -212,6 +212,13 @@ the live blocks and the active light collection. Inactive scenes keep their
 season, preset, time of day, palettes, snow and edited environment; no weather
 state or light collection is shared between tabs.
 
+`.scene` V5 saves and restores the complete document: the four authored blocks,
+per-layer water, wind, the `initialized` flag and the scene's WeatherSystem
+state (selection, palettes, transition settings, snow and foliage tint). The
+document is parsed on the content thread into a pending buffer and moved into
+the scene on the main thread after the build join, so an active frame never
+reads a half-replaced WeatherSystem. Borrowed renderer pointers are not saved.
+
 ## Headless overrides
 
 The weather system applies its default look before the UI exists. `MyApp`

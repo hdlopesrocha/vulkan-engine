@@ -2823,9 +2823,19 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
     // A file load replaces the per-scene layer list; keep the app-global tree
     // layers present in non-Madeira tabs.
     installGlobalLayersForTab(tab);
-    // A V4 bundle replaced the scene's light collection on the content thread;
-    // rebind the weather target/widget to the now-current set.
+    // A V5 bundle deserialized its complete weather document off-thread. Apply
+    // it here, on the main thread after the build join, then restore the live
+    // blocks before rebinding the scene-owned WeatherSystem. V4 bundles only
+    // replace the lights (handled by LightCollection's locked load).
+    LocalScene& local = tab.world().scene();
+    SceneEnvironment loadedEnvironment;
+    if (local.takeLoadedEnvironment(loadedEnvironment)) {
+        local.environment() = std::move(loadedEnvironment);
+    }
+    SceneEnvironment& environment = local.environment();
+    if (environment.initialized) restoreLiveEnvironment(environment);
     bindSceneLighting();
+    applyPersistentEnvOverrides();
 
     Settings loaded;
     if (sceneManager_ && sceneManager_->takeLoadedSettings(loaded)) {

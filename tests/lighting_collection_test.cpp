@@ -418,6 +418,92 @@ void testSceneEnvironments() {
     check(!a.weather.transitioning(), "rebind cancels a stale transition");
 }
 
+void testEnvironmentSerialization() {
+    SceneEnvironment source;
+    source.initialized = true;
+    source.sky.horizonColor = glm::vec3(0.71f, 0.42f, 0.23f);
+    source.sky.zenithColor = glm::vec3(0.11f, 0.22f, 0.53f);
+    source.clouds.lowCoverage = 0.63f;
+    source.clouds.cloudTint = glm::vec3(0.8f, 0.7f, 0.6f);
+    source.atmosphere.density = 0.00031f;
+    source.atmosphere.color = glm::vec3(0.4f, 0.5f, 0.6f);
+    source.water.resize(2);
+    source.water[0].waterColor = glm::vec3(0.03f, 0.31f, 0.12f);
+    source.water[1].reflectionStrength = 0.77f;
+    source.wind.fbmAmplitude = 13.5f;
+    source.wind.enabled = false;
+
+    lighting::LightCollection lights;
+    lights.addDirectional("Sun", glm::vec3(0.0f, -1.0f, 0.0f));
+    SkySettings liveSky;
+    CloudSettings liveClouds;
+    AtmosphereSettings liveAtmosphere;
+    std::vector<WaterSettings> liveWater(2);
+    weather::WindSettings liveWind;
+    weather::WeatherSystem::Targets targets;
+    targets.lights = &lights;
+    targets.sky = &liveSky;
+    targets.clouds = &liveClouds;
+    targets.atmosphere = &liveAtmosphere;
+    targets.water = &liveWater;
+    targets.wind = &liveWind;
+    source.weather.rebindTargets(targets);
+    source.weather.setTransitionSeconds(0.0f);
+    source.weather.setSeason(weather::Season::Winter);
+    source.weather.setPreset(weather::Preset::Storm);
+    source.weather.setTimeOfDay(weather::TimeOfDay::Night);
+    source.weather.snowSettings().amount = 0.42f;
+    source.weather.snowSettings().color = glm::vec3(0.91f, 0.92f, 0.95f);
+
+    std::stringstream stream(std::ios::in | std::ios::out | std::ios::binary);
+    source.save(stream);
+    SceneEnvironment restored;
+    stream.seekg(0);
+    check(restored.load(stream), "scene environment saves and loads");
+    check(restored.initialized, "scene environment initialized flag round-trips");
+    check(near(restored.sky.horizonColor, source.sky.horizonColor),
+          "scene environment sky block round-trips");
+    check(near(restored.sky.zenithColor, source.sky.zenithColor),
+          "scene environment sky zenith round-trips");
+    check(near(restored.clouds.lowCoverage, source.clouds.lowCoverage),
+          "scene environment cloud block round-trips");
+    check(near(restored.atmosphere.density, source.atmosphere.density),
+          "scene environment atmosphere block round-trips");
+    check(restored.water.size() == 2, "scene environment water layer count round-trips");
+    check(near(restored.water[0].waterColor, source.water[0].waterColor),
+          "scene environment water layer round-trips");
+    check(near(restored.water[1].reflectionStrength, source.water[1].reflectionStrength),
+          "scene environment water reflection round-trips");
+    check(near(restored.wind.fbmAmplitude, source.wind.fbmAmplitude),
+          "scene environment wind block round-trips");
+    check(!restored.wind.enabled, "scene environment wind enabled flag round-trips");
+    check(restored.weather.season() == weather::Season::Winter,
+          "scene weather season round-trips");
+    check(restored.weather.preset() == weather::Preset::Storm,
+          "scene weather preset round-trips");
+    check(restored.weather.timeOfDay() == weather::TimeOfDay::Night,
+          "scene weather time of day round-trips");
+    check(near(restored.weather.snowSettings().amount, 0.42f),
+          "scene weather snow round-trips");
+    check(near(restored.weather.snowSettings().color,
+               glm::vec3(0.91f, 0.92f, 0.95f)),
+          "scene weather snow colour round-trips");
+    check(near(restored.weather.seasonState(weather::Season::Winter).sunColor,
+               source.weather.seasonState(weather::Season::Winter).sunColor),
+          "scene weather season palette round-trips");
+
+    // A truncated weather block is rejected and leaves the live document alone.
+    std::string bytes = stream.str();
+    bytes.resize(bytes.size() / 2);
+    std::stringstream truncated(bytes, std::ios::in | std::ios::binary);
+    SceneEnvironment kept;
+    kept.sky.horizonColor = glm::vec3(0.12f, 0.34f, 0.56f);
+    SceneEnvironment keptBefore = kept;
+    check(!kept.load(truncated), "truncated scene weather is rejected");
+    check(near(kept.sky.horizonColor, keptBefore.sky.horizonColor),
+          "rejected weather load keeps the current document");
+}
+
 } // namespace
 
 int main() {
@@ -428,6 +514,7 @@ int main() {
     testGpuPacking();
     testScenePresets();
     testSceneEnvironments();
+    testEnvironmentSerialization();
 
     std::cout << checks << " checks, " << failures << " failures\n";
     return failures == 0 ? 0 : 1;

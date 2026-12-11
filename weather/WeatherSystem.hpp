@@ -2,6 +2,7 @@
 
 #include <array>
 #include <functional>
+#include <iosfwd>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -108,6 +109,12 @@ public:
 
     void setTransitionSeconds(float seconds);
     float transitionSeconds() const { return transitionSeconds_; }
+
+    // Complete authored weather-system state for the scene bundle. Targets are
+    // borrowed live pointers and are deliberately not serialized; the live
+    // blocks are restored/rebound after scene activation.
+    void save(std::ostream& out) const;
+    bool load(std::istream& in);
 
     // Recompute the target from Season + Preset + TimeOfDay and start (or
     // skip) the blend. applyImmediately() is used for the initial state and
