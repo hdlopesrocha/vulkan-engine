@@ -23,8 +23,8 @@ Fragment interface for video-material octree geometry, writing the frame colour 
 3. Apply the selected transformation: linear, power, smoothstep (edge 0/1), threshold, levels (min/max) or the contrast pass-through.
 4. Apply the independent contrast stage `(h - 0.5) * contrast + 0.5`.
 5. Add the normalized height offset, multiply by bump strength, then by the signed world height scale (metres). The result is the final height field.
-6. Sample the height field at `worldPos ± eps * tangent` and `worldPos ± eps * bitangent`; `eps = 2%` of the spatial scale. Central differences give `dH/du` and `dH/dv`.
-7. `shadingN = normalize(geomN - tangent * dH/du - bitangent * dH/dv)`. Positive height raises, a negative world scale carves, and a zero height scale or disabled toggle keeps `geomN`. The final field's normalized value also drives the existing subtle ambient height modulation (`heightTerm`), so Height Offset shifts the baseline visibly even though a constant baseline cannot change the derivatives.
+6. Sample the height field at `worldPos ± eps * tangent` and `worldPos ± eps * bitangent`; `eps = 10%` of the spatial scale (broad relief, not per-texel noise). Central differences give `dH/du` and `dH/dv`.
+7. `shadingN = normalize(geomN - tangent * dH/du - bitangent * dH/dv)`. Positive height raises, a negative world scale carves, and a zero height scale or disabled toggle keeps `geomN`. The final field's normalized value also drives the existing subtle ambient height modulation (`heightTerm`); the centre value is the mean of the four taps already fetched (their first-order terms cancel), so the baseline is visible without a fifth height-field fetch.
 
 ## Mapping
 

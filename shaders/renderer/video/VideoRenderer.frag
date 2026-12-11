@@ -236,23 +236,15 @@ void main() {
 
         // World-space central-difference step: a fixed fraction of the pattern
         // feature size, so derivatives stay consistent across spatial scales.
-        const float eps = clamp(mat.videoBumpSpatialScale, 0.1, 1000.0) * 0.02;
+        // 10% spans the broad relief of a video frame instead of amplifying
+        // per-texel noise into near-vertical normals at large height scales.
+        const float eps = clamp(mat.videoBumpSpatialScale, 0.1, 1000.0) * 0.10;
         // `weights` already holds the triplanar weights from
         // computeMaterialUVs; only the Custom fallback needs the world-space
         // triplanar blend and has to compute them.
         const vec3 triWeights = fragTextureTypes.x == TEXTURE_MAPPING_CUSTOM
             ? computeMappingTriplanarWeights(geomN, ubo.triplanarThreshold, ubo.triplanarExponent)
             : weights;
-
-        // Normalized height at the fragment (offset/strength included) for the
-        // ambient term; the sign cancels, so raised and carved relief shade
-        // symmetrically while Height Offset shifts the baseline.
-        const float hCenter = videoBumpHeightField(videoArray, slot, fragTextureTypes.x,
-                                                   fragPosWorld, geomN, triWeights, mat);
-        const float normalizedHeight = hCenter /
-            (clamp(mat.videoBumpWorldHeightScale, -100.0, 100.0) *
-             clamp(mat.videoBumpStrength, 0.0, 4.0));
-        heightTerm = mix(0.85, 1.0, clamp(normalizedHeight, 0.0, 1.0));
 
         const float hTp = videoBumpHeightField(videoArray, slot, fragTextureTypes.x,
                                                fragPosWorld + tangent * eps,
@@ -268,6 +260,18 @@ void main() {
                                                geomN, triWeights, mat);
         const float dHdu = (hTp - hTm) / (2.0 * eps);
         const float dHdv = (hBp - hBm) / (2.0 * eps);
+
+        // Normalized height at the fragment (offset/strength included) for the
+        // ambient term. The mean of the four central-difference taps reuses the
+        // neighbour samples already fetched: their first-order terms cancel, so
+        // it estimates the centre height without a fifth height-field fetch.
+        // The sign cancels too, so raised and carved relief shade symmetrically
+        // while Height Offset shifts the baseline.
+        const float hCenter = 0.25 * (hTp + hTm + hBp + hBm);
+        const float normalizedHeight = hCenter /
+            (clamp(mat.videoBumpWorldHeightScale, -100.0, 100.0) *
+             clamp(mat.videoBumpStrength, 0.0, 4.0));
+        heightTerm = mix(0.85, 1.0, clamp(normalizedHeight, 0.0, 1.0));
 
         // World-space equivalent of normalize(-dH/du, -dH/dv, 1): positive
         // heights raise along geomN, negative world scale carves.

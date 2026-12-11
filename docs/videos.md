@@ -170,7 +170,7 @@ The full pipeline is:
    the signed **World Height Scale** (default +10 m, range -100..100 m in 0.1 m
    steps). The result is the final scalar height field in metres.
 7. Sample the field at `worldPos ± eps * tangent` and
-   `worldPos ± eps * bitangent` (`eps` = 2 % of the spatial scale) and form the
+   `worldPos ± eps * bitangent` (`eps` = 10 % of the spatial scale) and form the
    central differences `dH/du`, `dH/dv`.
 8. `shadingN = normalize(geomN - tangent * dH/du - bitangent * dH/dv)`; this
    normal feeds the existing diffuse, specular and half-vector lighting terms.
