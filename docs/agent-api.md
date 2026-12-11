@@ -158,10 +158,10 @@ hundreds of units above the terrain looking down.
 | `scene.types` | — | registered procedural types (`main`, `open-world`, `test`, `music`, …) |
 | `scene.switch` | `index` | deferred tab switch |
 | `scene.close` | `index` | closes a tab (never the last one) |
-| `scene.load` | `path` | loads a `.scene` file; content builds asynchronously |
+| `scene.load` | `path` | loads a `.scene` file (V4 also restores its scene-owned lights); content builds asynchronously |
 | `scene.generate` | `type`, optional `shape`, `keepCamera` | regenerates the active tab |
 | `scene.new` | `type`, optional `shape` | opens a new tab |
-| `scene.save` | `path` | saves the active local scene |
+| `scene.save` | `path` | saves the active local scene, including its own light collection |
 
 `contentReady` / `contentLoading` in `/state` or `scene.info` report build
 progress. In-place `scene.load`/`scene.generate` rebuilds keep the transport and

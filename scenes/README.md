@@ -16,7 +16,9 @@ the saved `.scene` bundle directory: bundles are read and written through
 
 | File / folder | Purpose |
 |---|---|
-| `Scene.hpp/.cpp` | Abstract scene: dynamic layer list, loader entry point, chunk-topology flattening, SDF region/raymarch tables, debug cube walks and layer id constants. |
+| `Scene.hpp/.cpp` | Abstract scene: dynamic layer list, loader entry point, chunk-topology flattening, SDF region/raymarch tables, debug cube walks, layer id constants, scene-owned `LightCollection`, and the per-scene `SceneEnvironment` (weather system + sky/cloud/atmosphere/water/wind blocks). |
+| `SceneEnvironment.hpp/.cpp` | Scene-owned weather document: `SkySettings`, `CloudSettings`, `AtmosphereSettings`, per-layer `WaterSettings`, `WindSettings`, the scene's own `weather::WeatherSystem`, and an `initialized` flag. `copyLiveToSceneEnvironment` / `copySceneEnvironmentToLive` mirror the live renderer/widget blocks on deactivate/activate so every tab keeps its own look. |
+| `SceneLightPresets.hpp/.cpp` | Authored per-scene light configurations (`applySceneLightPreset`), including the neutral default, terrain-scene suns and the Lighting Test's directional + five point lights. Presets replace, never append. |
 | `LocalScene.hpp/.cpp` | Octree-backed `Scene`: owns a `ThreadPool` and shared `Layer` objects, saves/loads `.scene` bundles and deduplicates chunk revisions already on the GPU. It adopts the app-global tree layers through `addGlobalLayers` and preserves them across reset/save/load/pool shutdown; `removeGlobalLayers` drops them from a single scene (Lisbon/Madeira and the isolated test/music/pattern scenes do not adopt the shared forest; Lisbon/Madeira build their own scene-local forests instead). Its raymarch-table build has an incremental path that rebuilds only one dirty layer's contiguous BFS slice and splices it into the previous revision. It also owns the scene-local forest late-binding drain: `loadScene` takes a loader's still-running `sceneforest::SceneForestBuild`, attaches the finished units to the matching layers on a scene thread, exposes `sceneForestBuilding()` as the poll and bumps `sceneForestRevision()` once after the far batch so the host rebuilds the SDF table. `loadScene` logs the loader-side raymarch root budget (`kSceneRootBudget = 32`, `kRendererRootLimit = 32`) so a scene cannot silently exceed it. |
 | `GlobalTrees.hpp/.cpp` | App-global procedural biome forest for Main/Open World: owns the nine shared tree `Layer`s (ids 3..11), starts its background build lazily when a terrain tab adopts it, uses the shared `BiomeTreeCache`, builds near-first and publishes each finished family/generation unit onto its shared layer as it completes (the host's per-frame asset sync and raymarch signature then show it), keeps `publish()` as the final main-thread completion step and stops the octree pools at shutdown. Vulkan-free. |
 | `BiomeForestBuilder.hpp/.cpp`, `BiomeForestBuildSettings.hpp`, `BiomeForestAssets.hpp` | Shared forest build used by `GlobalTrees` and the Lisbon/Madeira loaders: places the forest with `treeimpostor::findBiomeForests` (32 m cell scatter inside an OSM mask, grove patches otherwise), takes the cached nine tree models, creates one shared local-space leaf-card set per unit (reused by every tree transform) plus the per-place impostor instances, and stamps the SDF into the target octrees. The scene path resets each target to the terrain's root cube and uses the scene's own DEM height function. `BuildSettings::prioritizeView` + `preferredCenter` start the units nearest the view first and `UnitCompleteCallback` reports each finished unit while the far ones still stamp; placement, per-layer instance order, stamp work and the returned assets are unchanged. Each unit log carries the stamp split `sdf <busy> s, foliage <busy> s` (tree SDF apply vs leaf-card builder), added only as benchmark instrumentation. `BuildSettings::forestMask` optionally constrains placement to an OSM woodland mask (Lisbon/Madeira). `SceneForestBuild` is the off-thread wrapper: `launch()` resets the target roots on the calling (content) thread and starts the build; `waitForUnit`/`takeCompleted`/`finish` hand the finished units and the final `Assets` to the owning drain, which is what makes the scene load stop blocking on the far families. |
@@ -34,6 +36,7 @@ the saved `.scene` bundle directory: bundles are read and written through
 | `TestObjectCatalog.hpp` | Shared catalogue that stamps every test shape (including generated trees and the three one-sphere video entries) into layer octrees; inherited by the Main and Test loaders, with the Test loader stamping the selected entry. |
 | `MusicSceneLoader.hpp`, `MusicScene.hpp` | Music-reactive scene: seven horizontal capsules on nine secondary-SDF pattern slots, with its descriptor and camera pose. |
 | `PatternTestLoader.hpp`, `BlendTestLoader.hpp`, `DisplacementTestLoader.hpp` | Focused deterministic test scenes for pattern displacement, smooth blending and true displacement without the full catalogue build. |
+| `LightingTestLoader.hpp` | Dedicated ray-marched lighting scene: a 1200 m ground slab plus sphere, boxes, capsule, cylinder and torus at different heights/orientations, framed to show directional/point illumination, attenuation and overlapping shadows. Its `lighting-test` preset owns one directional key and five coloured point lights (different positions, colours, intensities and attenuation models); all runtime control is the normal Light widget. |
 | `InfiniteTerrainListener.hpp/.cpp` | Extends the Main height field around the camera: one smooth heightmap volume per update after an occupancy probe (coverage radius horizontally, map-ball radius vertically), using the initial map sphere for the probe height and plane, deferred until after submission. |
 | `InlandWaterStamp.hpp/.cpp` | Stamps OSM lake/reservoir polygons and river/stream/canal ribbons into a scene's TRANSPARENT octree as water SDFs applied on 8 m stamp tiles with `SimpleBrush(1)`. Lakes fill to their highest shore sample; rivers are road-SDF ribbons over a 10 m resampled centreline, each section filled to the highest terrain across the ribbon (45°-clamped slope times half width) plus a ±30 m longitudinal max window, and stamped as a 16 m deep prism (top at the water level) so the march's distance LOD cannot sample over them. The opaque layer is not carved: subtracting the footprint makes the SDF raymarch drop the refined region. Lakes get a 28 m radius boost (4 m base + 24 m extra; override with `VULKAN_OSM_WATER_RADIUS`); rivers are stamped 48 m wide (a wider OSM `width` tag wins). |
 | `SceneMaterialTable.hpp/.cpp`, `SceneTextureTriple.hpp`, `SceneMixerDesc.hpp` | Built-in 113 texture triples, 33 terrain-mix brush slots (the old generated mixer layers are now evaluated by `SceneMaterialGroups`), stable `kSceneLayerBark*` and ground-cover indices (the Forest Floor group members 67/68/69 that the OSM woodland brushes paint) and the default `MaterialProperties` table shared with the headless paths. |
@@ -43,7 +46,7 @@ the saved `.scene` bundle directory: bundles are read and written through
 | `SceneHost.hpp` | Application-side hooks implemented by `MyApp`: quiesce/rebuild GPU state, fill load options, snapshot layer handlers and switch tabs. |
 | `LoadContext.hpp` | Per-build snapshot of layer handlers, material slots and settings handed to the content build thread. |
 | `SceneTab.hpp/.cpp` | One scene document: owned `World`, persisted `Camera`, type id, selected `TestShape`, tree parameters, source path, ready flag and the loader kept alive for persistent listeners. |
-| `SceneType.hpp` | Built-in type ids (`empty`, `main`, `open-world`, `lisbon`, `madeira`, `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`), factory/presentation metadata (`testShapePicker`, `musicReactive`, `editable`, `globalForest`, `sceneForest`) and the `SceneType` value. |
+| `SceneType.hpp` | Built-in type ids (`empty`, `main`, `open-world`, `lisbon`, `madeira`, `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`, `lighting-test`), factory/presentation metadata (`testShapePicker`, `musicReactive`, `editable`, `globalForest`, `sceneForest`) and the `SceneType` value. |
 | `LoadOptions.hpp` | Loader parameters resolved on the main thread (selected test shape, material slots, settings pointer, tree inputs, foliage snapshot, keep-camera flag). |
 | `SceneTypeRegistry.hpp/.cpp` | Registry of procedural scene factories and `SceneTypeRegistry::builtins()`. |
 | `SceneMaterialController.hpp/.cpp` | Owns the nine secondary-SDF pattern material slots: authored catalogue defaults vs MusicScene axis/displacement setup, plus per-frame music modulation from `MusicAudioFrame`. |
@@ -172,9 +175,22 @@ the saved `.scene` bundle directory: bundles are read and written through
   layer. The check runs before the tab is marked ready, and the late forest
   units only set impostors on already-counted layers, so a new landmark cannot
   grow the root count invisibly.
-- `.scene` V3 bundles no longer store the nine tree layers; V2 bundles that do
-  are still readable (their positions 3..11 are consumed and discarded because
-  the forest is rebuilt at startup).
+- Every `Scene` owns its own lighting and weather document. `Scene::lights()`
+  and `Scene::environment()` return the tab's `LightCollection` and
+  `SceneEnvironment`; `SceneManager` applies the type's light preset when a tab
+  is created or changes type, while an in-place regenerate keeps edited lights.
+  `MyApp` mirrors the live sky/cloud/atmosphere/water/wind blocks into the
+  outgoing scene and restores the incoming one on a tab switch, then rebinds the
+  scene's own `weather::WeatherSystem` and the Light widget. Inactive tabs keep
+  their independent light and weather configuration; no collection or weather
+  system is shared between tabs.
+- `.scene` V4 bundles store the scene-owned light collection after the layer
+  list and before the raw `Settings` blob. V3 bundles no longer store the nine
+  tree layers; V2 bundles that do are still readable (their positions 3..11 are
+  consumed and discarded because the forest is rebuilt at startup). V1-V3
+  light-less bundles receive the scene-type preset (or the neutral default for
+  a loaded file) and remain readable. The lights always belong to the loaded
+  scene; saving one tab cannot overwrite another tab's collection.
 - `SceneTab` keeps its `SceneLoaderCallback` alive so a loader-owned event
   listener (for example the Main scene's infinite terrain) outlives the content
   build.

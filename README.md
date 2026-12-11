@@ -23,15 +23,16 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
 - **Octree SDF terrain and water** — one raymarch over all terrain layers,
   LOD-locked SDF sun shadows, no shadow maps, and a split trace/shade path.
 - **Procedural and real-world worlds** — Main, Open World, Lisbon, Madeira,
-  Test Shape and Music scenes with heightfield terrain, monument/bridge SDFs,
-  GPU droplets, trees and grass; Lisbon samples a wide multi-tile EU-DEM
-  satellite DEM at 125 m, places a scene-local biome forest inside the mapped
-  OSM woodland and includes Cristo Rei, the Ponte 25 de Abril, the Castelo de
-  São Jorge, the Aqueduto das Águas Livres and the Padrão dos Descobrimentos;
-  Madeira builds the archipelago from three Copernicus GLO-30 DSM tiles and
-  places the scene-local forest inside the mapped OSM woodland — dense where
-  the mapped cover is dense — over Atlantic water. Both scenes paint their
-  mapped OSM lakes and river/stream networks into the transparent water layer.
+  Test Shape, Music and Lighting Test scenes with heightfield terrain,
+  monument/bridge SDFs, GPU droplets, trees and grass; Lisbon samples a wide
+  multi-tile EU-DEM satellite DEM at 125 m, places a scene-local biome forest
+  inside the mapped OSM woodland and includes Cristo Rei, the Ponte 25 de
+  Abril, the Castelo de São Jorge, the Aqueduto das Águas Livres and the Padrão
+  dos Descobrimentos; Madeira builds the archipelago from three Copernicus
+  GLO-30 DSM tiles and places the scene-local forest inside the mapped OSM
+  woodland — dense where the mapped cover is dense — over Atlantic water. Both
+  scenes paint their mapped OSM lakes and river/stream networks into the
+  transparent water layer.
 - **Full SDF library** — primitives, CSG/blends, sweeps, extrusions, noise
   effects, SVG extrusion and height-map terrain.
 - **Sky and atmosphere** — Rayleigh/Mie scattering, height fog, volumetric
@@ -39,9 +40,11 @@ Voronoi, polyhedra) combined by union, intersection or subtraction; see
 - **Weather and seasons** — spring/summer/autumn/winter palettes, time-of-day
   lighting, clear/overcast/rain/storm/fog/snow presets, dynamic altitude-
   temperature ground snow, seasonal grass/foliage/tree colour, a physically-
-  sized orbiting moon with real lunar maps and one Weather panel with Light,
+  sized orbiting moon with real lunar maps and one Weather panel with Lights,
   Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind, Wind Trails and
-  Snow tabs.
+  Snow tabs. Every scene tab owns its own light collection and WeatherSystem;
+  a dedicated Lighting Test scene exercises directional/point lights,
+  attenuation and ray-marched point-light shadows.
 - **Editor theme** — default futuristic navy/cyan ImGui style set in Rajdhani,
   with a lossless switch back to the classic ImGui dark theme and stock font.
 - **Hierarchical terrain materials** — Material Groups blend up to four
@@ -119,6 +122,7 @@ top-level API index are in [API.md](API.md).
 
 | Area | Start here |
 |------|-----------|
+| Scene-owned lighting and weather | [docs/scene-lighting.md](docs/scene-lighting.md) |
 | Documentation index, reports and design notes | [docs/README.md](docs/README.md) |
 | Octree meshing book (LaTeX chapters) | [docs/parts/README.md](docs/parts/README.md) |
 | RenderDoc capture analysis | [docs/renderdoc/README.md](docs/renderdoc/README.md) |
@@ -126,7 +130,7 @@ top-level API index are in [API.md](API.md).
 | Renderer inventory, pass order, culling | [vulkan/renderer/README.md](vulkan/renderer/README.md) |
 | Terrain/water raymarch and SDF shadows | [vulkan/renderer/octree/README.md](vulkan/renderer/octree/README.md) |
 | Sky, atmosphere, clouds, celestial sphere | [vulkan/renderer/sky/README.md](vulkan/renderer/sky/README.md) |
-| Light, weather, seasons and time of day | [weather/README.md](weather/README.md) |
+| Light, weather, seasons and time of day | [weather/README.md](weather/README.md), [lighting/README.md](lighting/README.md) |
 | Post-processing composite | [vulkan/renderer/post/README.md](vulkan/renderer/post/README.md) |
 | Vegetation and impostors | [vulkan/renderer/vegetation/README.md](vulkan/renderer/vegetation/README.md) |
 | GLSL sources and shared includes | [shaders/README.md](shaders/README.md) |

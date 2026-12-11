@@ -13,6 +13,8 @@ Abstract scene: a dynamic layer list, loader entry point, chunk-topology flatten
 - `virtual size_t layerCount() const` — layer count.
 - `virtual Layer* addLayer(const std::string& name, LayerRendererType renderer)` — appends a layer.
 - `virtual bool removeLayer(Layer& layer)` — removes a layer.
+- `virtual lighting::LightCollection& lights()` / `virtual const lighting::LightCollection& lights() const` — this scene's independent light collection (scene-owned; never shared).
+- `virtual SceneEnvironment& environment()` / `virtual const SceneEnvironment& environment() const` — this scene's independent weather document (own `WeatherSystem` plus sky/cloud/atmosphere/water/wind blocks).
 - `virtual size_t globalLayerCount() const` / `virtual Layer* globalLayerAt(size_t index)` / `virtual const Layer* globalLayerAt(size_t index) const` — app-owned shared layers (the biome trees); default 0/null.
 - `bool validLayer(Layer::Id id) const` — `findLayer(id) != nullptr`.
 |- `virtual void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers)` — loads content into the layer octrees.
@@ -39,7 +41,7 @@ Octree-backed `Scene` owning a `ThreadPool` and shared `Layer` objects; saves/lo
 - `static constexpr size_t kSceneRootBudget = 32` — loader-side raymarch root ceiling (matches shader `RM_MAX_ROOTS`); `loadScene` reports the eligible layer count, errors above it and warns at 80%.
 - `static constexpr size_t kRendererRootLimit = 32` — mirror of `OctreeRaymarchRenderer::SHADER_MAX_ROOTS`; `static_assert(kSceneRootBudget <= kRendererRootLimit)` keeps the loader budget from outgrowing the root table. Keep the constant in sync with the renderer/shader header (the Vulkan-free scene cannot include it).
 - `LocalScene()` / `~LocalScene()` — construction/destruction; the destructor cancels and joins the scene-forest drain and builder before the layers it stamps are destroyed.
-- All `Scene` overrides: `layerAt`, `findLayer`, `layerCount`, `addLayer`, `removeLayer`, `globalLayerCount`, `globalLayerAt`, `buildChunkTopology`, `commitChunkTopology`, `buildSdfRegionTable`, `buildRaymarchTable`, `requestSDFCubes`, `requestBoundingBoxes`, `isNodeUpToDate`, `maxChunkLod`, `lodRootMin`, `lodRootSize`, `loadScene`, `reemitLayer`, `invalidateTessellationCache`.
+- All `Scene` overrides: `layerAt`, `findLayer`, `layerCount`, `addLayer`, `removeLayer`, `lights`, `environment`, `globalLayerCount`, `globalLayerAt`, `buildChunkTopology`, `commitChunkTopology`, `buildSdfRegionTable`, `buildRaymarchTable`, `requestSDFCubes`, `requestBoundingBoxes`, `isNodeUpToDate`, `maxChunkLod`, `lodRootMin`, `lodRootSize`, `loadScene`, `reemitLayer`, `invalidateTessellationCache`.
 - `Layer* addLayerWithId(Layer::Id id, const std::string& name, LayerRendererType renderer)` — appends a layer with an explicit id; the scene-local forest uses the stable tree ids 3..11. Returns `nullptr` when the id already exists; `addLayer` delegates to the same lock-free builder with the next free id.
 - `void addGlobalLayers(const std::vector<std::shared_ptr<Layer>>& layers)` — adopts MyApp-owned shared layers, keeping their reserved ids 3..11 at positions 3..11 and setting `nextLayerId_` to 12; idempotent. They are skipped by `resetAllLayers`, `stopPools`, `save` and `removeLayer`.
 - `void removeGlobalLayers()` — drops the shared layers from this scene only and sets `nextLayerId_` to one past the highest remaining id (3 when only the base layers remain); the Layer objects stay alive in `GlobalTrees`, so other tabs keep their forest.
@@ -49,11 +51,27 @@ Octree-backed `Scene` owning a `ThreadPool` and shared `Layer` objects; saves/lo
 - `bool sceneForestBuilding() const` — true while the scene-local forest taken in `loadScene` still has far units running; the flag clears when the drain attached every unit (it is the poll for a host that wants a settled forest, for example captures, benchmarks or the agent's content gate). Thread-safe.
 - `std::uint64_t sceneForestRevision() const` — monotonic counter bumped once after the late-bound far batch attaches. The host mixes it into `raymarchLayerSignature()` so the SDF table rebuilds after the background-stamped tree octrees are settled; the near unit's cards/impostors attach earlier without needing a table revision. Thread-safe (acquire load).
 - `void loadScene(SceneLoaderCallback&, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers) override` — snapshots the layer octrees, runs the loader, attaches its `layerImpostors()`/`layerFoliage()` bindings, then hands the loader's pending `sceneforest::SceneForestBuild` (if any) to the late-binding drain, and finally calls the root-budget check. The content thread no longer waits for the scene-local forest: the drain attaches the first finished (near-first) unit's cards/impostors on its own thread, batches the remaining units when the build ends, and bumps `sceneForestRevision()` once for the host's SDF table rebuild. Layers are resolved by octree identity, so a unit whose layer was removed is dropped. Prints `LocalScene::loadScene Ok! <s>` and `[LocalScene] raymarch root budget: N/32`.
-- `void save(const std::string& filePath, const Settings* settings = nullptr)` — writes a `.scene` bundle (V3: global tree layers omitted). Layers carrying an impostor are saved as enabled because the atlas is not serialized; a reload shows their real SDF.
-- `void load(const std::string& filePath, Settings* settings = nullptr)` — loads a `.scene` bundle, keeping the live global layers and installing saved per-scene layers after the reserved tree-id range; V2 bundles' legacy tree positions 3..11 are consumed and discarded. Cancels and joins a running scene-local forest drain first, because the reload replaces its target layers.
+- `void save(const std::string& filePath, const Settings* settings = nullptr)` — writes a V4 `.scene` bundle: layers, then the scene-owned light collection, then the optional raw `Settings` blob. Global tree layers are omitted. Layers carrying an impostor are saved as enabled because the atlas is not serialized; a reload shows their real SDF.
+- `void load(const std::string& filePath, Settings* settings = nullptr)` — loads a `.scene` bundle, keeping the live global layers and installing saved per-scene layers after the reserved tree-id range; V2 bundles' legacy tree positions 3..11 are consumed and discarded. V4 replaces the scene's light collection atomically; V1-V3 have no light block and keep the preset applied by `SceneManager`. A malformed light block is rejected without destroying the current collection. Cancels and joins a running scene-local forest drain first, because the reload replaces its target layers.
 - `void load(const std::string& filePath, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers, Settings* settings = nullptr)` — loads with change handlers installed.
 - `void resetAllLayers()` — resets every non-global layer octree (the shared forest persists); cancels and joins a running scene-local forest drain first, because the reset clears the octrees it stamps.
 - `void noteDeletedNode(uintptr_t nodeId)` — forgets a deleted node's tessellation record.
+
+### `SceneEnvironment` (`SceneEnvironment.hpp`)
+
+Scene-owned weather document, one per `Scene`.
+- Fields: `SkySettings sky`; `CloudSettings clouds`; `AtmosphereSettings atmosphere`; `std::vector<WaterSettings> water`; `weather::WindSettings wind`; `weather::WeatherSystem weather`; `bool initialized = false`.
+- `void copyLiveToSceneEnvironment(SceneEnvironment&, const SkySettings&, const CloudSettings&, const AtmosphereSettings&, const std::vector<WaterSettings>&, const weather::WindSettings&)` — captures the live renderer/widget blocks on tab deactivation (or seeds a new tab) and sets `initialized`.
+- `void copySceneEnvironmentToLive(const SceneEnvironment&, SkySettings&, CloudSettings&, AtmosphereSettings&, std::vector<WaterSettings>&, weather::WindSettings&)` — restores the document on activation. A not-yet-initialized document is left alone.
+- The scene's `weather::WeatherSystem` is not copied: it is the scene's live orchestration state and is rebound to the live blocks via `WeatherSystem::rebindTargets()` on activation.
+
+### `SceneLightPresets` (`SceneLightPresets.hpp`)
+
+```cpp
+void applySceneLightPreset(lighting::LightCollection& lights,
+                           const std::string& typeId);
+```
+Replaces the collection with the authored preset for a scene type: neutral default, per-terrain sun, neutral test studio + fill, music stage key + magenta fill, and the Lighting Test's directional + five point lights. Re-applying replaces, never appends.
 
 ### `GlobalTrees` (`GlobalTrees.hpp`)
 
@@ -164,6 +182,13 @@ Madeira archipelago scene: Madeira, the Desertas and Porto Santo, derived from `
 - `static std::vector<std::string> heightmapSources()` (private) — resolves `assets/osm/heightmaps/madeira`, `bin/assets/osm/heightmaps/madeira` or `../assets/osm/heightmaps/madeira` and returns the sorted GeoTIFFs.
 - `scenes/MadeiraGeoreference.hpp` — UTM 28N centre `(333000, 3626500)`, 112 x 88 km crop, 560 x 440 at 200 m, elevation −200…2000 m, map root 131,072 m and `utmToWorld`.
 - Data: `assets/osm/heightmaps/madeira/N32W018.tif`, `N32W017.tif`, `N33W017.tif` (downloaded by `scripts/fetch_madeira_dem.sh`), `assets/osm/forest/madeira_forest.geojson` (downloaded by `scripts/fetch_osm_forest.py --site madeira`) and `assets/osm/water/madeira_water.geojson` (downloaded by `scripts/fetch_osm_water.py --site madeira`).
+
+### `LightingTestLoader` (`LightingTestLoader.hpp`)
+
+Dedicated ray-marched lighting scene (`scene::kLightingTestType`).
+- `void loadScene(...) override` — rebases the octree root to `[-1024,1024]`, then stamps a 1200 x 40 x 1200 ground slab, a 72-radius sphere, a centre box, a yaw/pitch-tilted box, a vertical capsule, a horizontal cylinder and an upright torus at different heights. The layout gives each object a ground shadow and several overlapping object-on-object shadows.
+- `SceneCameraPose cameraPose() const override` — `(0, 320, 980)` looking at the origin with a 8000 m far plane.
+- Lights are **not** created here: the scene's collection comes from `applySceneLightPreset(kLightingTestType)` (one directional key + Red Key, Green Rim, Blue Top, Warm Low and Cyan Side point lights). All runtime control is the normal Light widget; there is no test-only lighting path.
 
 ### `TestSceneLoader` (`TestSceneLoader.hpp`)
 
@@ -344,7 +369,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 - `void add(SceneType type)` — registers a type; throws `std::invalid_argument` for an empty or duplicate id.
 - `const SceneType* find(const std::string& id) const` — registered type or `nullptr`.
 - `const std::vector<SceneType>& all() const` / `bool empty() const` — iteration helpers.
-- `static SceneTypeRegistry builtins()` — the engine's built-in procedural scenes (empty, main, open world, Lisbon, test, music, pattern/blend/displacement test).
+- `static SceneTypeRegistry builtins()` — the engine's built-in procedural scenes (empty, main, open world, Lisbon, Madeira, test, music, pattern/blend/displacement test, lighting test).
 
 ## Structs and enums
 
@@ -394,7 +419,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 - Layer ids are stable keys (wire protocol, GPU per-layer arrays, settings/undo), while layer positions are list order; use `Scene::findLayer()` for ids and `Scene::layerAt()` for positions.
 - `LocalScene` keeps removed layers alive in a retired list until the next controlled reset because worker tasks may still hold a `Layer*`; call `stopPools()` before destroying objects captured by enqueued tasks.
 - Chunk ids and revisions are deduplicated by `LocalScene`; `buildChunkTopology` returns `UpToDate` for a revision already resident on the GPU.
-- Built-in type ids are the string constants `scene::kEmptyType` (`"empty"`), `kMainType` (`"main"`), `kOpenWorldType` (`"open-world"`), `kLisbonType` (`"lisbon"`), `kMadeiraType` (`"madeira"`), `kTestType` (`"test"`), `kMusicType` (`"music"`), `kPatternTestType` (`"pattern-test"`), `kBlendTestType` (`"blend-test"`) and `kDisplacementTestType` (`"displacement-test"`).
+- Built-in type ids are the string constants `scene::kEmptyType` (`"empty"`), `kMainType` (`"main"`), `kOpenWorldType` (`"open-world"`), `kLisbonType` (`"lisbon"`), `kMadeiraType` (`"madeira"`), `kTestType` (`"test"`), `kMusicType` (`"music"`), `kPatternTestType` (`"pattern-test"`), `kBlendTestType` (`"blend-test"`), `kDisplacementTestType` (`"displacement-test"`) and `kLightingTestType` (`"lighting-test"`).
 - `SceneHost` is implemented by `MyApp`: it quiesces GPU state before a build, snapshots layer handlers and material slots, and finalizes or switches tabs on the main thread. `SceneManager` itself stays CPU-only and testable.
 - `SceneTab` keeps its `SceneLoaderCallback` alive so a loader-owned event listener (for example the Main scene's infinite terrain) outlives the content build.
 - `SceneManager::stopPools()` is terminal because thread pools cannot restart; it is only for shutdown or the device-lost path.

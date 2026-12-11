@@ -1,6 +1,6 @@
 # `scripts/`
 
-Helper scripts for validation, benchmarking, visual comparison, asset conversion and remote control. Most test and capture scripts run the real application headlessly through `VULKAN_BENCH_EXIT_AFTER`, so they exit cleanly after a fixed number of ready frames and write evidence under `logs/<area>/`; the CPU-only exceptions are `test_atmosphere_math.sh` and `test_material_mix.sh`.
+Helper scripts for validation, benchmarking, visual comparison, asset conversion and remote control. Most test and capture scripts run the real application headlessly through `VULKAN_BENCH_EXIT_AFTER`, so they exit cleanly after a fixed number of ready frames and write evidence under `logs/<area>/`; the CPU-only exceptions are `test_atmosphere_math.sh`, `test_scene_lights.sh` and `test_material_mix.sh`.
 
 ## Contents
 
@@ -14,6 +14,8 @@ Helper scripts for validation, benchmarking, visual comparison, asset conversion
 | `test_forests.sh`, `test_trees.sh` | Forest patch placement and nine-layer cork/eucalyptus/pine tree biome regressions. |
 | `bench_forest_scaling.sh` | Forest density stress harness: runs the Madeira scene-local forest at each `VULKAN_TREES_PER_FAMILY` level (default 2400/5000/7500/10000/13100), with synchronous forest attachment and a fixed camera/frame count, and writes one log per level under `logs/forest_scaling/`. |
 | `test_grass.sh` | Bladed-grass cull regression: ground-level Main scene with `VULKAN_GRASS=1` vs `VULKAN_NO_VEG=1`, placement and image A/B checks. |
+| `test_scene_lights.sh` | Fast CPU-only scene lighting/weather test: light ownership, isolation, duplication, attenuation, per-scene WeatherSystem state, presets, GPU packing and `.scene` light serialization. Compiles `tests/lighting_collection_test.cpp` with the Vulkan-free lighting/scene/weather sources; no app, GPU, assets or window. |
+| `test_lighting_scene.sh` | Lighting Test performance/correctness sweep: runs the dedicated scene with `VULKAN_LIGHT_PROFILE=directional/point/points/mixed` and optional point counts 1..32, checks validation-clean logs and records the steady-state `[Bench]` GPU/CPU times under `logs/lighting-scene/`. |
 | `test_material_mix.sh` | Fast CPU-only validation of the hierarchical material mixing and vegetation distribution, plus the LandBrush wet/shore palette rules. Compiles `tests/material_mix_test.cpp` with the Vulkan-free `math/`, `materials/`, `vegetation/` and `scenes/SceneMaterialGroups` / `scenes/SceneVegetationRules` sources and `tests/land_brush_test.cpp` with `utils/LandBrush.cpp` / `utils/GrassPlacement.cpp`, then runs both (3715 + 56004 checks). No app, GPU, assets or window. |
 | `atmosphere_reference.sh`, `atmosphere_ref_table.py` | Runs the report's reference scene/configuration matrix and renders `summary.csv` as LaTeX table rows. |
 | `png_diff.py`, `png_region_stats.py`, `png_stars.py`, `png_celestial.py` | Dependency-free PNG statistics: A/B difference, fixed-region luminance, star counts/runs and moon colour. |

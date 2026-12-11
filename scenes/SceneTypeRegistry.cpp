@@ -5,6 +5,7 @@
 #include "BlendTestLoader.hpp"
 #include "DisplacementTestLoader.hpp"
 #include "LisbonLoader.hpp"
+#include "LightingTestLoader.hpp"
 #include "MadeiraLoader.hpp"
 #include "LoadOptions.hpp"
 #include "MainSceneLoader.hpp"
@@ -203,6 +204,22 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         },
         [](const LoadOptions&) {
             DisplacementTestLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+        false,
+    });
+
+    registry.add(SceneType{
+        kLightingTestType,
+        "Lighting Test",
+        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<LightingTestLoader>();
+        },
+        [](const LoadOptions&) {
+            LightingTestLoader loader;
             return loader.cameraPose();
         },
         false,
