@@ -31,6 +31,12 @@ public:
     Camera& camera() { return camera_; }
     const Camera& camera() const { return camera_; }
 
+    // Camera pose captured when this tab's scene content was first framed
+    // (the loader's camera pose, or the camera at tab creation for file/empty
+    // tabs). The camera widget's Reset Camera restores it.
+    const Camera& initialCamera() const { return initialCamera_; }
+    void setInitialCamera(const Camera& camera) { initialCamera_ = camera; }
+
     const std::string& typeId() const { return typeId_; }
     void setTypeId(std::string typeId) { typeId_ = std::move(typeId); }
 
@@ -67,6 +73,7 @@ private:
     std::string sourcePath_;
     std::unique_ptr<World> world_;
     Camera camera_;
+    Camera initialCamera_;
     TestShape testShape_ = TestShape::Octrahedron;
     tree::TreeParameters treeParams_;
     std::unique_ptr<SceneLoaderCallback> loader_;

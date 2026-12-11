@@ -50,8 +50,9 @@ Replaces the removed `BrushInterpolationWidget`. Edits the selected brush's recu
 
 Camera move/angular-speed editor with a live position and Euler readout.
 
-- `CameraWidget(Camera* cam)` — binds the camera (not owned).
-- `void render() override` — draws the panel; `Reset Orientation` replaces the camera with a default-constructed one at the current pose.
+- `using ResetCameraCallback = std::function<void()>` — invoked by the `Reset Camera` button; `MyApp` binds it to `SceneManager::resetActiveCameraToInitial()`.
+- `CameraWidget(Camera* cam, ResetCameraCallback resetCamera = {})` — binds the camera (not owned) and the optional scene-camera reset callback.
+- `void render() override` — draws the panel. `Reset Camera` restores the active scene's initial loader/tab camera pose (position and orientation only; projection, far plane and speed settings stay); `Reset Orientation` replaces the camera with a default-constructed one at the current pose.
 
 ### `ControllerParametersWidget` (`ControllerParametersWidget.hpp`)
 

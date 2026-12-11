@@ -1,7 +1,11 @@
 #include "CameraWidget.hpp"
 #include "components/WindowGuard.hpp"
 
-CameraWidget::CameraWidget(Camera* cam) : Widget("Camera", u8"\uf030"), camera(cam) {}
+#include <utility>
+
+CameraWidget::CameraWidget(Camera* cam, ResetCameraCallback callback)
+    : Widget("Camera", u8"\uf030"), camera(cam),
+      resetCameraCallback(std::move(callback)) {}
 
 void CameraWidget::render() {
 	ImGuiHelpers::WindowGuard wg(displayTitle().c_str(), &isOpen);
@@ -17,6 +21,13 @@ void CameraWidget::render() {
 	glm::quat orient = camera->getOrientation();
 	glm::vec3 euler = glm::degrees(glm::eulerAngles(orient));
 	ImGui::Text("Euler (deg): X=%.1f Y=%.1f Z=%.1f", euler.x, euler.y, euler.z);
+	if (ImGui::Button("Reset Camera") && resetCameraCallback) {
+		resetCameraCallback();
+	}
+	if (ImGui::IsItemHovered()) {
+		ImGui::SetTooltip("Restore the camera pose the active scene was first framed with.");
+	}
+	ImGui::SameLine();
 	if (ImGui::Button("Reset Orientation")) {
 		*camera = Camera(camera->getPosition(), camera->getOrientation());
 	}

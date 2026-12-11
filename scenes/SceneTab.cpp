@@ -9,7 +9,8 @@ SceneTab::SceneTab(std::string typeId, std::string name,
     : typeId_(std::move(typeId)),
       name_(std::move(name)),
       world_(std::move(world)),
-      camera_(camera) {
+      camera_(camera),
+      initialCamera_(camera) {
     if (!world_) {
         world_ = std::make_unique<World>();
     }

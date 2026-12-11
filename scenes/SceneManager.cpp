@@ -68,6 +68,16 @@ const SceneTab& SceneManager::activeTab() const {
 World& SceneManager::activeWorld() { return activeTab().world(); }
 Camera& SceneManager::activeCamera() { return liveCamera_; }
 
+void SceneManager::resetActiveCameraToInitial() {
+    SceneTab& tab = activeTab();
+    const Camera& initial = tab.initialCamera();
+    liveCamera_.setPose(initial.getPosition(), initial.getOrientation());
+    tab.camera() = liveCamera_;
+    std::cout << "[SceneManager] camera reset to scene pose ("
+              << initial.getPosition().x << ", " << initial.getPosition().y
+              << ", " << initial.getPosition().z << ")\n";
+}
+
 const SceneType* SceneManager::typeFor(const SceneTab& tab) const {
     return registry_.find(tab.typeId());
 }
@@ -306,6 +316,7 @@ void SceneManager::startLoad(const PendingLoad& load) {
         if (pose.valid) {
             liveCamera_.setPose(pose.position, pose.orientation);
             tab.camera() = liveCamera_;
+            tab.setInitialCamera(liveCamera_);
             requestedFarPlane = pose.farPlane;
             std::cout << "[SceneManager] scene camera: (" << pose.position.x
                       << ", " << pose.position.y << ", " << pose.position.z

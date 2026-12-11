@@ -14,7 +14,7 @@ service pointers where noted).
 |---|---|
 | `Widget.hpp/.cpp`, `WidgetManager.hpp/.cpp` | Panel base (title, icon, visibility, `render()`) and the registry that renders visible panels and fills the `Windows` menu sorted by title. |
 | `SettingsWidget.hpp/.cpp` | Global `Settings` editor plus pointers to the atmosphere/cloud/sky blocks and the Classic/Futuristic editor-theme selector; `resetToDefaults()` restores the application defaults. |
-| `CameraWidget.hpp/.cpp` | Camera move/angular-speed editor with a live position and Euler readout. |
+| `CameraWidget.hpp/.cpp` | Camera move/angular-speed editor with a live position and Euler readout, plus `Reset Camera` (restores the active scene's initial pose) and `Reset Orientation`. |
 | `ControllerParametersWidget.hpp/.cpp`, `GamepadWidget.hpp/.cpp` | Per-controller page/subpage navigation, brush apply mode, and live gamepad/joystick plus Wiimote/Nunchuk state. |
 | `GraphicsQualityWidget.hpp/.cpp` | Right-edge preset buttons (Minimal is the startup default); only queues `SetGraphicsQualityEvent` so `MyApp` applies the settings command plus the atmospheric-rays and wind masters. |
 | `weather/` | Weather editor window and all weather-specific tabs; see [weather/README.md](weather/README.md). |

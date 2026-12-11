@@ -74,6 +74,11 @@ public:
     // An explicit VULKAN_CAMERA pose wins over loader-provided poses.
     void setCameraPoseOverride(bool enabled) { cameraPoseOverride_ = enabled; }
 
+    // Restore the active scene's initial camera pose (the pose its loader
+    // applied when the tab was first framed). Position and orientation only:
+    // the current projection, far plane and camera speed settings stay.
+    void resetActiveCameraToInitial();
+
     // ── Content state ─────────────────────────────────────────────────────
     bool contentLoading() const {
         return loading_.load(std::memory_order_acquire);

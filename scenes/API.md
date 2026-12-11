@@ -266,6 +266,7 @@ Owns the dynamic scene documents and their cameras, the deferred tab/content req
 - `void requestTestShape(TestShape shape, const tree::TreeParameters& treeParams)` — same, snapshotting the tree inputs for the rebuild.
 - `void setActiveTreeParams(const tree::TreeParameters& treeParams)` — stores live tree inputs on the active Test tab without rebuilding.
 - `void setCameraPoseOverride(bool enabled)` — an explicit `VULKAN_CAMERA` pose wins over loader-provided poses.
+- `void resetActiveCameraToInitial()` — restores the active tab's `initialCamera()` position/orientation in both the live camera and the tab copy; projection, far plane and speed settings stay.
 - `bool contentLoading() const` — content build thread active.
 - `bool contentReady() const` — active tab content is ready.
 - `bool contentBusy() const` — loading or another blocking application-side job is in progress.
@@ -297,6 +298,7 @@ One independently owned scene document: CPU octrees/chunk state, persisted camer
 - `SceneTab(const SceneTab&) = delete` / `SceneTab& operator=(const SceneTab&) = delete` — no copying.
 - `World& world()` / `const World& world() const` — owned world.
 - `Camera& camera()` / `const Camera& camera() const` — persisted camera.
+- `const Camera& initialCamera() const` / `void setInitialCamera(const Camera& camera)` — pose captured when the tab's scene was first framed; `SceneManager` refreshes it when a loader camera pose is applied and the camera widget's Reset Camera restores it.
 - `const std::string& typeId() const` / `void setTypeId(std::string typeId)` — registered scene type id.
 - `const std::string& name() const` / `void setName(std::string name)` — tab display name.
 - `TestShape testShape() const` / `void setTestShape(TestShape shape)` — selected test shape.

@@ -2214,7 +2214,10 @@ public:
             sceneRenderer, sceneRenderer->solidRenderer.get(), sceneRenderer->skyRenderer.get());
         if (renderTargetsWidget) renderTargetsWidget->setFrameInfo(getCurrentFrame(), getWidth(), getHeight());
 
-        cameraWidget = std::make_shared<CameraWidget>(&camera);
+        cameraWidget = std::make_shared<CameraWidget>(
+            &camera, [this]() {
+                if (sceneManager_) sceneManager_->resetActiveCameraToInitial();
+            });
         controllerParametersWidget = std::make_shared<ControllerParametersWidget>(&controllerManager, &brushManager);
         gamepadWidget = std::make_shared<GamepadWidget>(&controllerManager, &nunchukPublisher);
         // Auto-connect to a Wiimote (with or without Nunchuk) on startup.
