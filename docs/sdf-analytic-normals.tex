@@ -1,0 +1,2409 @@
+%% ============================================================================
+%%  docs/sdf-analytic-normals.tex
+%%
+%%  Feasibility of replacing delta-derived SDF normals with a true analytic
+%%  derivative exposed as SignedDistanceFunction::normal(p).
+%%
+%%  Analysis only: no engine source file is modified by this report.
+%%  Evidence base: commit f0f72347 (December 2026).
+%% ============================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[left=2.3cm,right=2.3cm,top=2.5cm,bottom=2.7cm]{geometry}
+
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tcolorbox}
+\tcbuselibrary{breakable}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\usepackage{cleveref}
+
+\definecolor{ok}{RGB}{25,120,70}
+\definecolor{warn}{RGB}{170,105,20}
+\definecolor{bad}{RGB}{165,45,45}
+\definecolor{info}{RGB}{30,85,150}
+
+\newtcolorbox{verdict}[1][]{
+  colback=info!4!white, colframe=info!65!black,
+  fonttitle=\bfseries, title={#1},
+  left=6pt,right=6pt,top=5pt,bottom=5pt,
+  before skip=8pt,after skip=8pt, breakable
+}
+\newtcolorbox{note}[1][]{
+  colback=warn!5!white, colframe=warn!70!black,
+  fonttitle=\bfseries, title={#1},
+  left=6pt,right=6pt,top=4pt,bottom=4pt,
+  before skip=6pt,after skip=6pt, breakable
+}
+\newtcolorbox{evidence}[1][]{
+  colback=ok!4!white, colframe=ok!60!black,
+  fonttitle=\bfseries, title={#1},
+  left=6pt,right=6pt,top=4pt,bottom=4pt,
+  before skip=6pt,after skip=6pt, breakable
+}
+
+\newcommand{\vect}[1]{\mathbf{#1}}
+\newcommand{\mat}[1]{\mathbf{#1}}
+\newcommand{\norm}[1]{\lVert #1\rVert}
+\newcommand{\abs}[1]{\lvert #1\rvert}
+\newcommand{\clamp}{\operatorname{clamp}}
+\newcommand{\sgn}{\operatorname{sgn}}
+\newcommand{\diag}{\operatorname{diag}}
+\newcommand{\argmin}{\operatorname*{arg\,min}}
+\newcommand{\argmax}{\operatorname*{arg\,max}}
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\T}{^{\mathsf T}}
+\newcommand{\fpath}[1]{\path{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\good}{\textcolor{ok}{\textbf{A}}}
+\newcommand{\medium}{\textcolor{warn}{\textbf{B}}}
+\newcommand{\hard}{\textcolor{bad}{\textbf{C}}}
+\newcommand{\fallback}{\textcolor{bad}{\textbf{D}}}
+
+\lstdefinestyle{cpp}{
+  language=C++,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{blue!65!black}\bfseries,
+  commentstyle=\color{green!35!black}\itshape,
+  stringstyle=\color{red!55!black},
+  numbers=left, numberstyle=\tiny\color{gray}, numbersep=6pt,
+  frame=single, rulecolor=\color{gray!45},
+  backgroundcolor=\color{gray!5},
+  breaklines=true, tabsize=4, showstringspaces=false
+}
+\lstset{style=cpp}
+
+\theoremstyle{plain}
+\newtheorem{proposition}{Proposition}
+\newtheorem{lemma}{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\hypersetup{
+  pdftitle={Analytic SDF Normals},
+  pdfsubject={Feasibility of a true derivative on SignedDistanceFunction},
+  pdfkeywords={SDF, signed distance field, normal, gradient, octree, dual contouring}
+}
+
+\title{\textbf{Analytic SDF Normals}\\[4pt]
+\large Feasibility of replacing delta-derived gradients with\\
+\texttt{virtual glm::vec3 normal(const glm::vec3\& p) const = 0;}}
+\author{Vulkan Engine --- SDF subsystem}
+\date{December 2026 \quad\textbullet\quad evidence base \code{f0f72347}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+The engine currently derives SDF normals from differences of already-sampled
+values: a trilinear gradient of the eight stored cell corners in the octree/QEF
+path, a central difference of the heightfield in the terrain path, and a
+four- or three-tap finite difference in the fragment raymarcher. This report
+asks whether those approximations can be replaced by a true analytic derivative,
+exposed as \texttt{SignedDistanceFunction::normal(const glm::vec3\&)}.
+
+The answer is: \emph{mathematically yes for almost every primitive and operation,
+but not uniformly, and not for free}. Closed-form gradients exist for all twelve
+brush primitives, for every hard and smooth CSG combination, for the
+mesh-derived polyhedra, and for the warp operations. Nine implementations need
+new derivative support from a dependency (2D profiles, height functions, Perlin
+noise, spline frames), and one---the octree-difference field---is defined by a
+piecewise-trilinear reconstruction, so its only meaningful derivative \emph{is}
+the lattice gradient. The dominant cost is not the formula: it is that the
+current trilinear normal costs no field evaluation, while an analytic normal
+either adds arithmetic to a query the caller already has or costs a second
+closest-feature search/evaluation. In the QEF path that is eight
+extra normal queries per surface cell. A pure virtual \code{normal()} would
+therefore force a performance and semantics decision on every subclass,
+including those that cannot honestly provide a better derivative. The
+recommendation is a two-stage contract: a non-pure, documented finite-difference
+default, closed-form overrides for the brush/CSG set first, a fused
+\code{sample(p, d, n)} query to avoid duplicate work, and only then an audit of
+whether the QEF and the GPU raymarcher should switch.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{Scope, evidence and verdict}
+% ============================================================================
+
+\subsection{What is being proposed}
+
+The proposal is to add a pure virtual member to the SDF base class:
+
+\begin{lstlisting}
+class SignedDistanceFunction {
+public:
+    virtual float distance(const glm::vec3 &p) const = 0;
+    // Proposed: unit world-space normal of the zero set at p.
+    virtual glm::vec3 normal(const glm::vec3 &p) const = 0;
+};
+\end{lstlisting}
+
+\noindent
+The declaration in the request returns \code{float}; a normal is a direction, so
+the contract has to return \code{glm::vec3}. That is the first correction this
+report assumes.
+
+The intended meaning is the true derivative of the distance field, not a
+difference of samples. In formulae, for a scalar field $f(\vect p)$,
+\begin{equation}
+  \vect n(\vect p) \;=\; \frac{\nabla f(\vect p)}{\norm{\nabla f(\vect p)}}.
+  \label{eq:normal-def}
+\end{equation}
+For an exact signed distance function $\abs{\nabla f}=1$ almost everywhere, so
+$\vect n=\nabla f$. For the conservative fields this engine also uses
+($f=g/L$ with a Lipschitz divisor, or an approximate distance under
+non-uniform scale), the zero set is unchanged and \cref{eq:normal-def} still
+gives the correct surface normal wherever $\nabla f\neq 0$.
+
+\subsection{What ``delta-based'' means today}
+
+The phrase covers four different code paths. They do not share an
+implementation and they do not have the same cost.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.35cm}>{\raggedright\arraybackslash}p{3.55cm}X>{\raggedright\arraybackslash}p{1.55cm}@{}}
+\toprule
+Path & File & Method & Field evaluations \\
+\midrule
+Octree QEF corner normals & \texttt{SDF.cpp} &
+Trilinear gradient of the eight stored corner values at each cell corner &
+0 (values already stored) \\
+GPU cell solver & \texttt{SdfCell.glsl} &
+Bit-exact port of the same trilinear gradient &
+0 (values already stored) \\
+Heightfield column & \texttt{HeightMap.cpp} &
+Central difference of $h(x,z)$ with the constructor's \code{step} &
+4 height samples \\
+Fragment raymarcher, near & \texttt{SdfRenderer.frag} &
+Tetrahedral four-tap finite difference &
+4 field evaluations \\
+Fragment raymarcher, far & \texttt{SdfRenderer.frag} &
+Three-tap forward difference reusing the hit sample &
+3 field evaluations \\
+\bottomrule
+\end{tabularx}
+\caption{The four normal producers in the current engine. The CPU
+\code{SignedDistanceFunction::normal()} proposed here affects the first three
+(and the offline exporters/vegetation sampler that reuse the QEF normal), not
+the GLSL raymarcher.}
+\label{tab:normal-producers}
+\end{table}
+
+The important asymmetry is in the first row. The octree already has the eight
+corner distances when it solves a cell. The trilinear gradient is pure
+arithmetic on those eight numbers; it never asks the shape for another sample.
+An analytic \code{normal()} does ask---unless the query is fused with the
+distance sample. This is the single largest feasibility issue in the whole
+proposal, and it is independent of how elegant the formulae are.
+
+\subsection{Verdict at a glance}
+
+\begin{verdict}[Verdict]
+\begin{itemize}[leftmargin=1.1em,itemsep=2pt]
+\item \textbf{Mathematically feasible.} Every brush primitive has a closed-form
+gradient, as do all hard and smooth CSG operations, the mesh-derived
+polyhedra, the triangle strip, the SVG extrusion and the bend/twist warps.
+The formulae are collected in \cref{sec:primitives,sec:operations}.
+\item \textbf{Not uniformly analytic.} Heightmap terrain, Perlin/Voronoi
+effects and the spline road need derivative support from a dependency that
+currently exposes only a value (or only a delta-based normal). The octree
+difference field is a piecewise-trilinear reconstruction; its only exact
+derivative is the lattice gradient the engine already computes.
+\item \textbf{Performance is path-dependent.} For a cheap primitive the
+analytic gradient is comparable to the trilinear gradient's arithmetic, and
+much cheaper than four extra field evaluations. For an expensive field
+(mesh BVH, heightmap, noise carve) a separate \code{normal()} call roughly
+doubles the query cost; in the QEF that happens eight times per surface cell.
+A fused \code{sample()} removes most of that penalty.
+\item \textbf{Pure virtual is the wrong first step.} It forces a normal onto
+classes that cannot provide a better one, and it breaks every subclass at
+once. A non-pure default with the existing tetrahedral difference, plus
+closed-form overrides, is the same contract with a migration path.
+\item \textbf{The QEF and the GPU raymarcher should not switch blindly.} The
+QEF uses corner normals as plane constraints; more accurate normals improve
+vertex placement, but the current normal is nearly free and already
+first-order accurate in the cell size. The GPU raymarcher does not use the CPU
+classes at all; it would need its own analytic shader work.
+\end{itemize}
+\end{verdict}
+
+\subsection{Method and evidence}
+
+The analysis is based on the actual implementations, not on the textbook
+definitions of the shapes:
+\begin{itemize}[leftmargin=1.1em,itemsep=1pt]
+\item every concrete subclass of \code{SignedDistanceFunction} in
+\fpath{sdf/} was read, including the composition adapters;
+\item each gradient was derived from the implemented formula, including the
+model transform, the scale factor and the bevel offsets;
+\item the closed forms for the simple primitives, the triangle strip and a
+fold-free robe were checked against central differences of the implemented
+\code{distance()} at random points in non-uniformly scaled frames; the worst
+angular error away from branch seams was $<3\times10^{-7}$ radians
+(Section~\ref{sec:numerical-evidence});
+\item the trilinear normal error was measured against the exact sphere normal
+to establish the baseline being replaced.
+\end{itemize}
+
+No engine source file is modified by this report. All file references are to
+the evidence commit.
+
+% ============================================================================
+\section{The current delta-derived normals}
+% ============================================================================
+
+\subsection{Trilinear gradient of a cell}
+
+Let a cell be the cube $[m_x,m_x+h]\times[m_y,m_y+h]\times[m_z,m_z+h]$ with
+corner values $f_{ijk}$, $i,j,k\in\{0,1\}$, indexed so that bit 2 is $x$, bit 1
+is $y$ and bit 0 is $z$ (the \texttt{CUBE\_CORNERS} convention). With local
+coordinates
+\begin{equation}
+  x=\frac{p_x-m_x}{h},\qquad y=\frac{p_y-m_y}{h},\qquad z=\frac{p_z-m_z}{h},
+\end{equation}
+the trilinear interpolant is
+\begin{equation}
+  f_h(x,y,z)=\sum_{i,j,k\in\{0,1\}} f_{ijk}\,
+  (1-x)^{1-i}x^{i}(1-y)^{1-j}y^{j}(1-z)^{1-k}z^{k}.
+\end{equation}
+Its gradient is the code in \fpath{sdf/core/SDF.cpp} and
+\fpath{shaders/includes/octree/SdfCell.glsl}:
+\begin{align}
+  \frac{\partial f_h}{\partial x}
+  &=\frac{1}{h}\Big[(1-y)(1-z)(f_{100}-f_{000})
+        +(1-y)z(f_{101}-f_{001}) \nonumber\\
+  &\qquad\qquad +y(1-z)(f_{110}-f_{010})+yz(f_{111}-f_{011})\Big],\\
+  \frac{\partial f_h}{\partial y}
+  &=\frac{1}{h}\Big[(1-x)(1-z)(f_{010}-f_{000})
+        +x(1-z)(f_{110}-f_{100}) \nonumber\\
+  &\qquad\qquad +(1-x)z(f_{011}-f_{001})+xz(f_{111}-f_{101})\Big],\\
+  \frac{\partial f_h}{\partial z}
+  &=\frac{1}{h}\Big[(1-x)(1-y)(f_{001}-f_{000})
+        +(1-x)y(f_{011}-f_{010}) \nonumber\\
+  &\qquad\qquad +x(1-y)(f_{101}-f_{100})+xy(f_{111}-f_{110})\Big].
+\end{align}
+The result is normalized; when the length is below $10^{-6}$ or non-finite, the
+code returns $+Y$.
+
+\paragraph{Accuracy.}
+For a smooth field, trilinear interpolation is second-order accurate in value,
+but its gradient is only first-order accurate. At a cell corner it degenerates
+to a one-sided difference of the three incident face neighbours. This is visible
+in the measured error on a unit sphere (Table~\ref{tab:trilinear-error}): the
+normal error halves when the cell size halves, exactly the $O(h)$ signature.
+At a $0.5$\,m cell on a $1$\,m sphere the mean error is $9^\circ$; at a
+$0.125$\,m cell it is $2.2^\circ$. The error is largest where the surface
+curvature is large relative to the cell.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}rrrr@{}}
+\toprule
+Cell size $h$ & Mean error & 95th percentile & Maximum \\
+\midrule
+0.5000 & $8.96^\circ$ & $14.64^\circ$ & $18.67^\circ$ \\
+0.2500 & $4.45^\circ$ & $7.37^\circ$  & $9.88^\circ$ \\
+0.1250 & $2.24^\circ$ & $3.71^\circ$  & $4.98^\circ$ \\
+0.0625 & $1.11^\circ$ & $1.83^\circ$  & $2.44^\circ$ \\
+0.03125& $0.56^\circ$ & $0.92^\circ$  & $1.22^\circ$ \\
+\bottomrule
+\end{tabular}
+\caption{Angular error of the trilinear cell gradient against the exact normal
+of a unit sphere, sampled at surface points with random cells. The linear
+decrease with $h$ is the expected first-order behaviour.}
+\label{tab:trilinear-error}
+\end{table}
+
+\paragraph{Cost.}
+The trilinear normal is roughly 40--60 floating-point operations and, crucially,
+\emph{zero} calls to \code{distance()}. The eight corner values are already in
+registers or in the node record. It is also resolution-consistent: the normal is
+the normal of the same piecewise-trilinear field the tessellator uses for sign
+classification, so the shaded surface and the reconstructed surface cannot
+disagree at cell scale.
+
+\subsection{QEF corner normals}
+
+\code{SDF::getPosition()} evaluates \code{getNormalFromPosition()} at each of
+the eight cell corners, then interpolates the corner normals linearly along each
+straddling edge:
+\begin{equation}
+  \vect n_e=(1-t)\vect n_0+t\vect n_1,\qquad
+  \vect n_e\leftarrow\frac{\vect n_e}{\norm{\vect n_e}},
+\end{equation}
+and accumulates the plane constraints
+\begin{equation}
+  \min_{\vect v}\sum_{e}\norm{\vect n_e\T(\vect v-\vect p_e)}^2
+  +\lambda\norm{\vect v-\bar{\vect p}}^2,
+  \qquad \lambda=0.1.
+  \label{eq:qef}
+\end{equation}
+The corner normals are therefore not a display detail: they bias the vertex
+position. An $O(h)$ normal error enters the plane constraint, and the resulting
+position error scales with the cell size times the angular error. At coarse
+cells this is a real contribution to the ``scalloped'' look the bevel logic in
+the tetrahedron, pyramid, convex and star primitives is trying to control.
+
+\subsection{Heightfield central differences}
+
+\code{HeightMap::sampleColumn()} computes
+\begin{equation}
+  h_x\approx\frac{h(x+\delta,z)-h(x-\delta,z)}{2\delta},\qquad
+  h_z\approx\frac{h(x,z+\delta)-h(x,z-\delta)}{2\delta},
+  \qquad
+  \vect n=\frac{(-h_x,1,-h_z)}{\sqrt{1+h_x^2+h_z^2}},
+  \label{eq:height-central}
+\end{equation}
+with $\delta$ the constructor's \code{step}. The 3D field is then
+\begin{equation}
+  f(\vect p)=\vect d\cdot\vect n,\qquad
+  \vect d=\vect p-(p_x,h(x,z),p_z),
+  \label{eq:height-field}
+\end{equation}
+so \emph{on the surface} $f=0$ and $\nabla f=\vect n$ exactly, provided
+$h_x,h_z$ are exact. Off the surface, \cref{eq:height-field} is not the
+Euclidean distance and its true gradient includes second derivatives of $h$
+(Section~\ref{sec:heightmap}). The current implementation is therefore
+delta-based twice: the field is a first-order approximation away from the
+surface, and the normal itself is a central difference.
+
+\subsection{Fragment raymarcher}
+
+The GLSL path is independent of the CPU classes. Near the camera it uses four
+tetrahedral taps
+\begin{equation}
+  \vect n=\sum_{i=0}^{3}k_i f(\vect p+e k_i),\qquad
+  k_0=(1,-1,-1),\ k_1=(-1,-1,1),\ k_2=(-1,1,-1),\ k_3=(1,1,1),
+  \label{eq:tetra}
+\end{equation}
+and far away it uses three forward taps and reuses the hit value
+(\code{sdfSurfaceNormalFD}). Both are $O(e^2)$ accurate for a smooth field,
+with $e=\max(2\varepsilon,0.004)$ in world units. They cost three or four field
+evaluations per shaded pixel; for an expensive procedural primitive this is
+often the dominant shading cost.
+
+\begin{note}[This report does not change the shader path]
+The proposed \code{normal()} lives on the CPU \code{SignedDistanceFunction}
+hierarchy. The octree triangular mesh is generated by GLSL, and the SDF
+raymarcher evaluates its own GPU primitive records. Adding a CPU virtual does
+not automatically improve either. A GPU parity project is a separate decision
+(Section~\ref{sec:gpu-parity}).
+\end{note}
+
+\subsection{Why the delta approach was chosen}
+
+It is worth stating the advantages plainly, because a replacement has to keep
+them:
+\begin{enumerate}[leftmargin=1.3em,itemsep=2pt]
+\item \textbf{Zero extra field evaluations in the QEF.} This is the big one.
+The octree is built on the CPU over millions of cells; adding one evaluation
+per corner normal is a measurable build-time change.
+\item \textbf{Resolution consistency.} The normal is the exact normal of the
+interpolated field used for sign classification and QEF placement. It cannot
+disagree with the mesh at cell scale.
+\item \textbf{Crease smoothing.} At a hard CSG seam or a polyhedral edge the
+true field is not differentiable. The trilinear normal blends the two sides
+over one cell, which hides the discontinuity. An analytic normal has to choose
+a subgradient and will expose the crease (which may be desirable, but is a
+visible change).
+\item \textbf{Sentinel robustness.} The QEF code already has to skip
+\code{INFINITY} corners. The trilinear formula is local and easy to guard; an
+analytic \code{normal()} on a partially unknown field must define what it
+returns near a sentinel.
+\item \textbf{No new dependency surface.} It works for every subclass,
+including the ones whose underlying data only exposes a value.
+\end{enumerate}
+
+% ============================================================================
+\section{The proposed contract}
+% ============================================================================
+
+\subsection{Signature and semantics}
+
+\begin{lstlisting}
+class SignedDistanceFunction {
+public:
+    virtual ~SignedDistanceFunction() = default;
+    virtual float distance(const glm::vec3 &p) const = 0;
+
+    // Unit world-space normal of the zero set, pointing from negative
+    // (inside) to positive (outside). Undefined exactly on the medial
+    // axis; implementations return a documented fallback there.
+    virtual glm::vec3 normal(const glm::vec3 &p) const;
+};
+\end{lstlisting}
+
+The contract needs five sentences that the current code does not have:
+\begin{enumerate}[leftmargin=1.3em,itemsep=2pt]
+\item \textbf{World space.} \code{distance()} takes a world point; \code{normal()}
+must return a world-space direction, not a local-space one. Every implementation
+must apply the model rotation and the inverse scale (Section~\ref{sec:chain}).
+\item \textbf{Unit length.} Callers should not have to normalize. The
+implementation normalizes once, with a guard for a near-zero gradient.
+\item \textbf{Outward.} The sign convention matches \code{distance()}: negative
+inside, positive outside, normal points from negative to positive. This is the
+opposite of the gradient of a field that is positive inside; the engine's fields
+are all negative inside, so \cref{eq:normal-def} is correct.
+\item \textbf{Gradient of the implemented field.} The normal must be the normal
+of the zero set of \code{distance()}, not of an idealized shape that
+\code{distance()} only bounds. For exact primitives the two coincide. For a
+non-uniformly scaled capsule, a Perlin carve or a swept brush they do not, and
+using the idealized normal would make shading disagree with the mesh.
+\item \textbf{Degenerate fallback.} On the medial axis, at a sharp vertex, or
+where the gradient is non-finite, return a documented constant (the existing
+code uses $+Y$). Do not return NaN.
+\end{enumerate}
+
+If a caller needs the unnormalized gradient (for a Lipschitz estimate, a Newton
+step, or to detect how close a query is to the medial axis), expose
+\texttt{virtual glm::vec3 gradient(const glm::vec3\&) const} and define
+\code{normal()} as its normalization. The QEF only consumes the direction; the
+fused query discussed below can return value and gradient together.
+
+\subsection{Why ``gradient of the implemented field'' matters}
+
+Three examples show the distinction.
+
+\paragraph{Non-uniform scale.}
+\code{CapsuleDistanceFunction} evaluates the capsule in the normalized local
+frame $q=p/s$ and multiplies by $r_{\min}=\min(s_x,s_y,s_z)$. The resulting
+field is not the Euclidean distance to the world-space capsule when the scale is
+non-uniform. Its level sets, however, are still the transformed capsule, and the
+gradient formula in \cref{sec:capsule} gives their exact normal. The ``ideal''
+world-space capsule normal would be a different vector.
+
+\paragraph{Conservative deformations.}
+\code{BendDistanceFunction} returns $g(\vect b)/L$ with the p-dependent
+Lipschitz divisor $L=\max(1+\abs{\rho_{\rm bend}}\rho_{yz},10^{-4})$. On the
+zero set the divisor's derivative term vanishes, so the surface normal is the
+gradient of the unnormalized bent field. Away from the surface (where the QEF
+evaluates corners) the exact gradient includes $-g\nabla L/L^2$; dropping it
+biases the QEF plane. The contract must say which one \code{normal()} returns,
+or the two call sites will disagree. The current effects use a constant
+divisor, so for them the term is zero.
+
+\paragraph{Heightfield.}
+\cref{eq:height-field} is a first-order distance, not an exact SDF. Its true
+gradient away from the surface includes the curvature of $h$
+(\cref{sec:heightmap}). The surface normal at the projection is simply
+$(-h_x,1,-h_z)/\sqrt{1+h_x^2+h_z^2}$. If \code{normal()} is documented as
+``gradient of \code{distance()} everywhere'', the heightfield implementation
+needs second derivatives; if it is documented as ``surface normal at the
+closest surface point'', it needs only first derivatives. The second is cheaper
+and is what the QEF actually wants near an edge crossing.
+
+\subsection{Pure virtual or default?}
+
+A pure virtual \code{normal() = 0} is the cleanest statement of intent, but it
+has three consequences:
+\begin{itemize}[leftmargin=1.1em,itemsep=2pt]
+\item every one of the 38 concrete \code{distance()} overrides must implement it
+in the same change, including the ones whose dependency cannot provide a true
+derivative;
+\item the classes that cannot do better than a finite difference are forced to
+return one anyway, so the pure virtual does not guarantee ``true'' derivatives;
+\item a single missed override is a compile error in a subsystem that is not
+otherwise being touched.
+\end{itemize}
+
+The recommended alternative is a non-pure default with the same documentation
+and the same call sites, and an explicit migration table:
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}l X l@{}}
+\toprule
+Option & Consequence & Recommendation \\
+\midrule
+Pure virtual & Forces all 38 implementations; compile break across \fpath{sdf/} &
+Only after every class has a real override \\
+Default finite difference & Build stays green; every class works on day one;
+per-class overrides are incremental & \textbf{Start here} \\
+Pure virtual + capability flag & Honest about which normals are analytic, but
+two contracts to maintain & If callers must branch \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+A capability query such as \code{virtual bool normalIsAnalytic() const} is
+cheap and lets the QEF or the exporter decide whether to use the analytic
+normal or keep the trilinear one. It also makes the report's classification
+testable.
+
+\subsection{Numerical policy}
+
+The implementation should follow four rules:
+\begin{enumerate}[leftmargin=1.3em,itemsep=2pt]
+\item Compute in \code{float} (the rest of the SDF code does), but do the
+normalization in a way that cannot overflow: normalize the largest component
+first, or use \code{glm::normalize} after checking the squared length.
+\item Guard every division by a distance that can vanish: capsule axis, torus
+core circle, cone apex, cylinder axis, polygon vertex, spline degenerate frame.
+Return the documented fallback, not NaN.
+\item Do not call \code{distance()} from \code{normal()} unless the default
+finite difference is the intended implementation. A closed-form override should
+reuse the same local variables as \code{distance()} (or be fused with it);
+otherwise an Obj or heightfield normal doubles the query cost.
+\item Respect the sentinel. If a composed field can contain \code{INFINITY}
+corners, \code{normal()} on a sentinel returns the fallback rather than
+propagating a non-finite direction.
+\end{enumerate}
+
+\subsection{Threading and allocation}
+
+\code{normal()} is \code{const} and must not allocate. All the primitives
+already precompute their geometry (triangles, face normals, BVH, spline
+samples); the normal should read those members only. This preserves the
+existing property that octree workers can query a shape concurrently.
+
+\subsection{GPU parity}
+\label{sec:gpu-parity}
+
+The GPU has three consumers of normals: the octree cell solver
+(\texttt{SdfCell}), the virtual-refinement normal estimator, and the SDF
+raymarcher (\texttt{SdfRenderer}). None of them can call a C++ virtual. A CPU
+\code{normal()} therefore does not change the rendered image unless the shader
+records or the shader primitive library are extended too:
+\begin{itemize}[leftmargin=1.1em,itemsep=2pt]
+\item the octree triangles are generated from stored corner values; the shader
+would need a per-corner normal attribute or a second evaluation;
+\item the SDF raymarcher evaluates \code{SdfDefinition} records, not the CPU
+\code{SignedDistanceFunction} hierarchy; its primitives would need analytic
+GLSL gradients (a separate, self-contained project);
+\item the virtual-refinement pass already uses a feature-preserving normal
+estimator over cell values; it is a different algorithm from the trilinear
+normal and is not touched by this proposal.
+\end{itemize}
+
+% ============================================================================
+\section{Mathematical framework}
+% ============================================================================
+
+\subsection{Gradient, normal and the exact-SDF property}
+
+\begin{definition}[Signed distance function]
+A function $f:\R^3\to\R$ is a signed distance function of a set $\Omega$ when
+$f(\vect p)<0$ inside $\Omega$, $f(\vect p)>0$ outside, and
+$\abs{f(\vect p)}=\operatorname{dist}(\vect p,\partial\Omega)$.
+\end{definition}
+
+For such a function, the eikonal equation holds almost everywhere:
+\begin{equation}
+  \norm{\nabla f(\vect p)}=1.
+\end{equation}
+The normal of the zero set is $\vect n=\nabla f$. The set of points where
+$\nabla f$ is undefined is the medial axis (the points with more than one
+closest boundary point); on a polyhedron it also includes the edges and
+vertices, where the distance function has a subgradient cone rather than a
+gradient.
+
+The engine's fields are not all exact SDFs. A field of the form
+\begin{equation}
+  f(\vect p)=\frac{g(\vect p)}{L(\vect p)},\qquad L>0,
+  \label{eq:conservative}
+\end{equation}
+has the same zero set as $g$ and is a conservative (1-Lipschitz) field if
+$\norm{\nabla g}\le L$. Its gradient is
+\begin{equation}
+  \nabla f=\frac{\nabla g}{L}-\frac{g\,\nabla L}{L^2}.
+  \label{eq:conservative-grad}
+\end{equation}
+On the zero set the second term vanishes, so
+$\vect n=\nabla g/\norm{\nabla g}$. Away from it (for example at a QEF cell
+corner) the second term is generally non-zero. This is the reason the contract
+must distinguish ``surface normal at the projection'' from ``gradient of the
+stored field''; both are defensible, but not simultaneously.
+
+\subsection{Model transform chain rule}
+\label{sec:chain}
+
+Almost every primitive is evaluated in a local frame. Let
+\begin{equation}
+  \vect q=\mat R\T(\vect p-\vect c),\qquad
+  \vect u=\vect q\oslash\vect s,
+  \label{eq:local}
+\end{equation}
+where $\mat R$ is the model rotation, $\vect s$ the scale and $\vect c$ the
+local origin used by the implementation (usually \code{getCenter()}, but the
+capsule family uses \code{model.translate}). If the primitive is defined as
+$F(\vect u)$ in normalized local coordinates, then
+\begin{equation}
+  \nabla_{\vect p}F
+  =\mat R\left(\nabla_{\vect u}F\oslash\vect s\right),
+  \label{eq:chain}
+\end{equation}
+because $\partial\vect u/\partial\vect p=\diag(1/\vect s)\mat R\T$. If the
+implementation additionally multiplies by $r_{\min}=\min_i s_i$, that is a
+positive constant and cancels in the normalization:
+\begin{equation}
+  \vect n=\operatorname{normalize}\!\left(\mat R\left(\nabla_{\vect u}F
+  \oslash\vect s\right)\right).
+  \label{eq:chain-normal}
+\end{equation}
+For the box and the SVG polygon the local frame is \emph{not} divided by the
+scale (the scale is the half extent or the profile scale), so the chain rule is
+just $\mat R\nabla_{\vect q}F$; each catalogue entry states which convention it
+uses.
+
+\begin{note}[The most common implementation bug]
+Forgetting the $\oslash\vect s$ factor. It is invisible under uniform scale
+(the normal is rotated only) and wrong under non-uniform scale, which is common
+for brushes. A test that compares analytic and central-difference normals in a
+non-uniformly scaled frame catches it immediately.
+\end{note}
+
+\subsection{CSG selection and subgradients}
+
+For hard operations the field is a pointwise minimum or maximum:
+\begin{align}
+  f_{\cup}&=\min(f_a,f_b), &
+  \nabla f_{\cup}&=\begin{cases}\nabla f_a,&f_a<f_b\\
+  \nabla f_b,&f_b<f_a\end{cases},
+  \label{eq:union-grad}\\
+  f_{\cap}&=\max(f_a,f_b), &
+  \nabla f_{\cap}&=\begin{cases}\nabla f_a,&f_a>f_b\\
+  \nabla f_b,&f_b>f_a\end{cases},
+  \label{eq:intersection-grad}\\
+  f_{\setminus}&=\max(f_a,-f_b), &
+  \nabla f_{\setminus}&=\begin{cases}\nabla f_a,&f_a>-f_b\\
+  -\nabla f_b,&-f_b>f_a\end{cases}.
+  \label{eq:subtraction-grad}
+\end{align}
+At a tie the field is not differentiable; any convex combination of the two
+gradients is a valid subgradient. A deterministic tie-break (``first operand
+wins'') is enough for a stable implementation, but it produces a hard normal
+switch along the seam. If a smooth seam is wanted, use the blend weights of
+\cref{app:smooth}.
+
+For the smooth polynomial operations used by the composite brush:
+\begin{align}
+  h&=\clamp\!\left(\tfrac12+\tfrac12\frac{f_b-f_a}{k},0,1\right), &
+  f_{\cup}^{s}&=\operatorname{mix}(f_b,f_a,h)-k h(1-h),
+  \label{eq:smooth-union}\\
+  h&=\clamp\!\left(\tfrac12-\tfrac12\frac{f_b-f_a}{k},0,1\right), &
+  f_{\cap}^{s}&=\operatorname{mix}(f_b,f_a,h)+k h(1-h),
+  \label{eq:smooth-intersection}\\
+  h&=\clamp\!\left(\tfrac12-\tfrac12\frac{f_a+f_b}{k},0,1\right), &
+  f_{\setminus}^{s}&=\operatorname{mix}(f_a,-f_b,h)+k h(1-h).
+  \label{eq:smooth-subtraction}
+\end{align}
+Differentiating the first two gives the useful envelope identities
+\begin{equation}
+  \nabla f_{\cup}^{s}=h\nabla f_a+(1-h)\nabla f_b,\qquad
+  \nabla f_{\cap}^{s}=h\nabla f_a+(1-h)\nabla f_b,
+  \label{eq:smooth-weights}
+\end{equation}
+and the subtraction is
+\begin{equation}
+  \nabla f_{\setminus}^{s}=h\nabla f_a-(1-h)\nabla f_b.
+  \label{eq:smooth-sub-weights}
+\end{equation}
+In the blend band the weights sum to one; outside it $h\in\{0,1\}$ and the
+operation reduces to the hard selection. These identities are verified in
+Appendix~\ref{app:smooth}.
+
+\subsection{Deformation chain rule}
+
+For a warp $W:\R^3\to\R^3$ with Jacobian $\mat J_W=\partial W/\partial\vect p$,
+a field $f(\vect p)=g(W(\vect p))$ has
+\begin{equation}
+  \nabla f(\vect p)=\mat J_W\T\nabla g(W(\vect p)).
+  \label{eq:warp-chain}
+\end{equation}
+Bend, twist, sweep, Perlin distort and sine distort are all instances of this
+formula. The Jacobians are given in \cref{sec:bend,sec:twist,sec:sweep,sec:effects}.
+
+\subsection{Error of the delta approximations}
+
+Let $f$ be $C^2$ with bounded second derivative. Trilinear interpolation on a
+cell of size $h$ has value error $O(h^2)$ but gradient error $O(h)$; the
+measured sphere data in Table~\ref{tab:trilinear-error} confirms the linear
+decay. A central difference with step $\delta$ has truncation error
+$O(\delta^2)$ and round-off error $O(\epsilon/\delta)$; with IEEE single
+precision the optimal step is $\delta\sim\epsilon^{1/3}\approx 6\times10^{-4}$
+relative to the field scale, giving a relative error around $10^{-6}$. The
+four-tap tetrahedral stencil is also $O(\delta^2)$ and has no axis bias, which
+is why the shader uses it. The analytic forms are exact up to floating-point
+rounding, except at the non-differentiable loci described above.
+
+% ============================================================================
+\section{Primitive catalogue}
+\label{sec:primitives}
+% ============================================================================
+
+This section gives the implemented field and the closed-form normal for every
+concrete primitive. The notation is the one of \cref{sec:chain}: $\vect q$ is
+the rotated local point, $\vect u=\vect q\oslash\vect s$, and
+$r_{\min}=\min(s_x,s_y,s_z)$. All normals are world-space and unit length;
+$\operatorname{normalize}$ is omitted only where the vector is already unit.
+The A/B/C/D feasibility ratings used in the tables and notes are defined in
+\cref{sec:feasibility}.
+
+\subsection{Sphere and ellipsoid}
+
+\paragraph{Implemented field.}
+\begin{equation}
+  f(\vect p)=r_{\min}\left(\norm{\vect u}-1\right),
+  \qquad \vect u=\frac{\mat R\T(\vect p-\vect c)}{\vect s}.
+\end{equation}
+\paragraph{Gradient.}
+\begin{equation}
+  \nabla_{\vect u}F=\frac{\vect u}{\norm{\vect u}},\qquad
+  \boxed{\;\vect n=\operatorname{normalize}\!\left(
+  \mat R\,\frac{\vect q}{\vect s\odot\vect s}\right)\;}
+  \label{eq:normal-sphere}
+\end{equation}
+because $\vect u/\vect s=\vect q/(\vect s\odot\vect s)$.
+\paragraph{Degeneracies.} $\vect q=0$ (sphere centre / ellipsoid centre) is the
+medial axis; the normal is undefined. Return $+Y$ or the model's local $+Y$.
+For a uniform scale this is the exact sphere normal. For a non-uniform scale the
+field is not the Euclidean distance, but \cref{eq:normal-sphere} is the exact
+normal of its ellipsoidal level sets.
+
+\subsection{Box}
+
+\paragraph{Implemented field.} With $\vect q=\mat R\T(\vect p-\vect c)$ and
+half extents $\vect b=\vect s$ (the box uses the scale directly, not a
+normalized local frame),
+\begin{equation}
+  \vect v=\abs{\vect q}-\vect b,\qquad
+  f(\vect p)=\norm{\max(\vect v,0)}+\min\!\left(\max_i v_i,0\right).
+  \label{eq:box}
+\end{equation}
+\paragraph{Gradient.} Let $\vect v_+=\max(\vect v,0)$ and let
+$\vect w=\sgn(\vect q)\odot\vect v_+$ (component-wise sign, with $\sgn(0)=+1$).
+Then
+\begin{equation}
+  \boxed{\;\vect n=\operatorname{normalize}\!\left(\mat R\,\vect g\right),
+  \qquad
+  \vect g=\begin{cases}
+  \vect w/\norm{\vect w}, & \norm{\vect w}>0,\\[1mm]
+  \sgn(q_k)\,\vect e_k,\quad k=\argmax_i v_i, & \text{otherwise}.
+  \end{cases}\;}
+  \label{eq:normal-box}
+\end{equation}
+\paragraph{Why the sign factor.} The field is written in terms of
+$\abs{\vect q}$, so the derivative of $v_i=\abs{q_i}-b_i$ is
+$\sgn(q_i)$ outside. Omitting it flips the normal on the negative side of the
+box, a bug that is easy to miss because a sphere-like test at $q>0$ passes.
+\paragraph{Degeneracies.} At an edge or corner two or three $v_i$ tie; the
+normal is a subgradient. The $k=\argmax v_i$ rule picks the nearest face, which
+is stable and matches the ``inside'' branch of the field. At a face interior
+outside, $\vect g$ is the face normal.
+
+\subsection{Capsule}
+\label{sec:capsule}
+
+\paragraph{Implemented field.} With $\vect u=\vect q\oslash\vect s$,
+segment endpoints $\vect a,\vect b$ in the normalized frame, $\vect d=\vect b-\vect a$,
+\begin{equation}
+  h=\clamp\!\left(\frac{(\vect u-\vect a)\cdot\vect d}{\norm{\vect d}^2},0,1\right),
+  \qquad
+  \vect v=\vect u-\vect a-h\vect d,
+\end{equation}
+\begin{equation}
+  f(\vect p)=r_{\min}\left(\norm{\vect v}-r\right).
+\end{equation}
+\paragraph{Gradient.}
+\begin{equation}
+  \boxed{\;\vect n=\operatorname{normalize}\!\left(
+  \mat R\left(\frac{\vect v}{\norm{\vect v}}\oslash\vect s\right)\right).\;}
+  \label{eq:normal-capsule}
+\end{equation}
+The same expression holds at $h=0$ and $h=1$: there $\vect v=\vect u-\vect a$ or
+$\vect v=\vect u-\vect b$, which is the spherical cap normal.
+\paragraph{Degeneracies.} $\norm{\vect v}=0$ is the capsule axis (medial
+axis). Return a fallback. If the segment is degenerate
+($\norm{\vect d}=0$), the capsule reduces to a sphere and the normal is the
+sphere normal.
+
+\subsection{Tapered capsule}
+
+\paragraph{Implemented field.} Same as the capsule, with
+$r(h)=r_1+(r_2-r_1)h$:
+\begin{equation}
+  f(\vect p)=r_{\min}\left(\norm{\vect v}-r(h)\right).
+\end{equation}
+\paragraph{Gradient.} In the interior $0<h<1$, $\vect v\perp\vect d$, and
+\begin{equation}
+  \nabla_{\vect u}F
+  =\frac{\vect v}{\norm{\vect v}}-\frac{(r_2-r_1)\vect d}{\norm{\vect d}^2},
+  \qquad
+  \boxed{\;\vect n=\operatorname{normalize}\!\left(
+  \mat R\left(\nabla_{\vect u}F\oslash\vect s\right)\right).\;}
+  \label{eq:normal-tapered-capsule}
+\end{equation}
+At $h=0$ or $h=1$ the second term is absent and the normal is the cap radial.
+The gradient magnitude in the interior is
+\begin{equation}
+  \norm{\nabla_{\vect u}F}
+  =\sqrt{1+\left(\frac{r_2-r_1}{\norm{\vect d}}\right)^2},
+\end{equation}
+so it is not a unit vector; normalization is mandatory.
+\paragraph{Degeneracies.} Same axis and degenerate-segment cases as the
+capsule; additionally $r_1=r_2$ reduces to the capsule formula.
+
+\subsection{Cylinder}
+
+\paragraph{Implemented field.} With $\vect u=\vect q\oslash\vect s$,
+$\rho=\sqrt{u_x^2+u_z^2}$,
+\begin{equation}
+  \vect d=\left(\rho-\tfrac12,\ \abs{u_y}-1\right),\qquad
+  f=r_{\min}\left[\norm{\max(\vect d,0)}
+  +\min\!\left(\max(d_x,d_y),0\right)\right].
+\end{equation}
+\paragraph{Gradient.} Define
+\begin{equation}
+  \vect e_r=\frac{(u_x,0,u_z)}{\rho},\qquad
+  \vect e_y=(0,\sgn u_y,0).
+\end{equation}
+Outside at least one of $d_x,d_y$ is positive:
+\begin{equation}
+  \vect g=\frac{d_x^+\,\vect e_r+d_y^+\,\vect e_y}
+  {\sqrt{(d_x^+)^2+(d_y^+)^2}}.
+\end{equation}
+Inside both are non-positive and the field is $\max(d_x,d_y)$:
+\begin{equation}
+  \vect g=\begin{cases}
+  \vect e_r,& d_x\ge d_y,\\
+  \vect e_y,& d_y>d_x.
+  \end{cases}
+\end{equation}
+Then
+\begin{equation}
+  \boxed{\;\vect n=\operatorname{normalize}\!\left(
+  \mat R(\vect g\oslash\vect s)\right).\;}
+  \label{eq:normal-cylinder}
+\end{equation}
+\paragraph{Degeneracies.} $\rho=0$ on the cylinder axis: the radial direction is
+undefined (infinitely many closest side points). Return the fallback, or
+$\vect e_y$ if the caps are selected. At the rim $\rho=1/2$, $u_y=\pm1$ the
+normal is the $45^\circ$ rim direction.
+
+\subsection{Cone}
+
+\paragraph{Implemented field.} The code subtracts one from the scaled $y$ so
+the apex is at the local origin and the base is at $u_y=-1$ with radius one.
+Let
+\begin{equation}
+  \vect u=\vect q\oslash\vect s-(0,1,0),\qquad
+  \vect w=(\rho,u_y),\qquad \vect k=(1,-1),
+\end{equation}
+\begin{equation}
+  \vect a=\vect w-\vect k\,\clamp\!\left(\frac{\vect w\cdot\vect k}{2},0,1\right),
+  \qquad
+  \vect b=\vect w-\vect k\odot\left(\clamp(w_x,0,1),1\right).
+\end{equation}
+Here $\norm{\vect a}$ is the distance to the slanted side segment (apex to base
+rim) and $\norm{\vect b}$ is the distance to the base segment. The field is
+\begin{equation}
+  f=r_{\min}\,\sgn(\pi)\sqrt{\min(\norm{\vect a}^2,\norm{\vect b}^2)},
+  \qquad
+  \pi=\max(w_x+w_y,\,-w_y-1).
+  \label{eq:cone}
+\end{equation}
+\paragraph{Gradient.} The nearest of the two features wins:
+\begin{equation}
+  \vect g_2=\sgn(\pi)\begin{cases}
+  \vect a/\norm{\vect a},& \norm{\vect a}\le\norm{\vect b},\\
+  \vect b/\norm{\vect b},& \text{otherwise},
+  \end{cases}
+\end{equation}
+and the radial coordinate contributes through
+$\partial\rho/\partial(u_x,u_z)=(u_x,u_z)/\rho$:
+\begin{equation}
+  \boxed{\;\vect g=\left(\frac{g_{2x}u_x}{\rho},\,g_{2y},\,
+  \frac{g_{2x}u_z}{\rho}\right),\qquad
+  \vect n=\operatorname{normalize}\!\left(\mat R(\vect g\oslash\vect s)\right).\;}
+  \label{eq:normal-cone}
+\end{equation}
+\paragraph{Degeneracies.} At $\rho=0$ the radial term is undefined; use
+$(0,g_{2y},0)$. At the apex the closest feature is the apex point, and
+$\vect a$ has zero length; the side/base selection falls through to $\vect b$.
+At the base rim the two features tie and the normal is the average of the side
+and base directions. The $\sgn(\pi)$ factor is the inside/outside sign; it is
+continuous across the surface because $\pi$ changes sign there.
+
+\subsection{Torus}
+
+\paragraph{Implemented field.} With $\rho=\sqrt{u_x^2+u_z^2}$,
+\begin{equation}
+  \vect w=(\rho-R,u_y),\qquad
+  f=r_{\min}\left(\norm{\vect w}-r\right).
+\end{equation}
+\paragraph{Gradient.}
+\begin{equation}
+  \boxed{\;\vect g=\left(
+  \frac{w_xu_x}{\rho\norm{\vect w}},\,\frac{u_y}{\norm{\vect w}},\,
+  \frac{w_xu_z}{\rho\norm{\vect w}}\right),\qquad
+  \vect n=\operatorname{normalize}\!\left(\mat R(\vect g\oslash\vect s)\right).\;}
+  \label{eq:normal-torus}
+\end{equation}
+\paragraph{Degeneracies.} $\norm{\vect w}=0$ is the core circle (medial axis);
+$\rho=0$ is the torus axis. Both need a fallback.
+
+\subsection{Tapered cylinder}
+
+\paragraph{Implemented field.} With $\vect u=\vect q/\vect s$,
+$\rho=\sqrt{u_x^2+u_z^2}$, $h=\tfrac12$,
+\begin{equation}
+  \vect w=(\rho,u_y),\quad
+  \vect k_1=(r_2,h),\quad
+  \vect k_2=(r_2-r_1,2h),
+\end{equation}
+\begin{equation}
+  \vect c_a=\left(w_x-\min(w_x,r_{\rm side}(w_y)),\ \abs{w_y}-h\right),
+  \quad
+  r_{\rm side}(w_y)=\begin{cases}r_1,&w_y<0\\r_2,&w_y\ge0\end{cases},
+\end{equation}
+\begin{equation}
+  \vect c_b=\vect w-\vect k_1
+  +\vect k_2\,\clamp\!\left(
+  \frac{(\vect k_1-\vect w)\cdot\vect k_2}{\norm{\vect k_2}^2},0,1\right),
+\end{equation}
+\begin{equation}
+  \sigma=\begin{cases}-1,&c_{b,x}<0\ \land\ c_{a,y}<0,\\
+  +1,&\text{otherwise},
+  \end{cases}\qquad
+  f=r_{\min}\,\sigma\sqrt{\min(\norm{\vect c_a}^2,\norm{\vect c_b}^2)}.
+\end{equation}
+\paragraph{Gradient.} The selected feature is $\vect c_a$ (cap) or $\vect c_b$
+(side). For $\vect c_b$ the projection is orthogonal, so
+$\nabla\norm{\vect c_b}=\vect c_b/\norm{\vect c_b}$ (the clamp derivative is zero
+at its ends). For $\vect c_a$ the absolute value and the $\min$ must be
+differentiated:
+\begin{equation}
+  \nabla_{\vect w}\norm{\vect c_a}
+  =\frac{1}{\norm{\vect c_a}}
+  \left(c_{a,x}\,\mathbf{1}[w_x\ge r_{\rm side}],\ c_{a,y}\,\sgn(w_y)\right).
+\end{equation}
+Let $\vect g_2=\sigma\,\nabla_{\vect w}\norm{\vect c}$ for the winning
+$\vect c\in\{\vect c_a,\vect c_b\}$. Then
+\begin{equation}
+  \boxed{\;\vect g=\left(\frac{g_{2x}u_x}{\rho},\,g_{2y},\,
+  \frac{g_{2x}u_z}{\rho}\right),\qquad
+  \vect n=\operatorname{normalize}\!\left(\mat R(\vect g\oslash\vect s)\right).\;}
+  \label{eq:normal-tapered-cylinder}
+\end{equation}
+\paragraph{Degeneracies.} $\rho=0$; $\norm{\vect c_a}=0$ (a point on the cap
+rim); $\norm{\vect c_b}=0$ (a point on the side). All need guards. The sign
+$\sigma$ makes the field negative inside the capped cone; it is continuous
+across the surface.
+
+\subsection{Octahedron}
+
+\paragraph{Implemented field.} The code uses the folded IQ formula. With
+$\vect u=\vect q\oslash\vect s$, $\vect p=\abs{\vect u}$ and
+$m=\sum_i p_i-1$:
+\begin{equation}
+  f=r_{\min}\begin{cases}
+  \dfrac{m}{\sqrt3}, & \text{face region},\\[2mm]
+  \norm{\vect e}, & \text{edge region},
+  \end{cases}
+\end{equation}
+where the face region is $3p_i\ge m$ for all $i$. Otherwise the smallest
+coordinate is permuted to the front:
+\begin{equation}
+  \vect r=\begin{cases}
+  (p_x,p_y,p_z),&3p_x<m,\\
+  (p_y,p_z,p_x),&3p_y<m,\\
+  (p_z,p_x,p_y),&3p_z<m,
+  \end{cases}
+  \qquad
+  k=\clamp\!\left(\frac{r_z-r_y+1}{2},0,1\right),
+\end{equation}
+\begin{equation}
+  \vect e=(r_x,\ r_y-1+k,\ r_z-k).
+\end{equation}
+\paragraph{Gradient.} In the face region the field is
+$(\sum_i\abs{u_i}-1)/\sqrt3$, so
+\begin{equation}
+  \vect g=\frac{\sgn(\vect u)}{\sqrt3}.
+\end{equation}
+In the edge region, when $0<k<1$ the two last components of $\vect e$ are equal,
+and
+\begin{equation}
+  \vect g_r=\frac{1}{\norm{\vect e}}
+  \left(r_x,\ \frac{r_y+r_z-1}{2},\ \frac{r_y+r_z-1}{2}\right).
+\end{equation}
+When $k$ is clamped to $0$ or $1$, $\partial k/\partial\vect r=0$ and
+$\vect g_r=\vect e/\norm{\vect e}$ (a vertex normal). Map $\vect g_r$ back
+through the inverse permutation and multiply each component by
+$\sgn(u_i)$:
+\begin{equation}
+  \boxed{\;\vect n=\operatorname{normalize}\!\left(
+  \mat R(\vect g\oslash\vect s)\right).\;}
+  \label{eq:normal-octahedron}
+\end{equation}
+\paragraph{Degeneracies.} The branch boundaries are the octahedron's edges
+(where the nearest feature changes from a face to an edge) and vertices. The
+normal is continuous across a face/edge boundary for a convex polyhedron (the
+radial direction approaches the face normal), but the derivative is not. The
+clamped-$k$ case covers vertices; at a vertex the normal is the radial
+direction from the vertex.
+
+\subsection{Pyramid, tetrahedron and general convex polyhedron}
+
+\paragraph{Implemented field.} The pyramid and tetrahedron build world-space
+triangles from unit meshes, inset them by a bevel $\beta$, and evaluate
+\begin{equation}
+  f(\vect p)=\sigma(\vect p)\min_{t}\operatorname{dist}(\vect p,T_t)-\beta,
+  \label{eq:polyhedron}
+\end{equation}
+where $\sigma=-1$ if $\vect p$ is inside every original face plane and $+1$
+otherwise. The convex polyhedron (dodecahedron, icosahedron) is the same
+construction with the mesh's face triangulation and face planes. The bevel is
+constant, so it does not change the gradient.
+\paragraph{Gradient.} Let $k$ be the triangle with the smallest distance,
+$\vect c_k$ its closest point, and $d_k=\norm{\vect p-\vect c_k}$. Then
+\begin{equation}
+  \boxed{\;\vect g=\sigma(\vect p)\,
+  \frac{\vect p-\vect c_k}{d_k}\;}
+  \label{eq:normal-polyhedron}
+\end{equation}
+for $d_k>0$. This single formula covers face, edge and vertex closest features:
+on a face it reduces to the face normal, on an edge to the radial direction
+from the edge, and on a vertex to the radial direction from the vertex. It is
+also the exact normal of the rounded (beveled) zero set, because the zero set is
+the inset polyhedron offset outward by $\beta$.
+\paragraph{On-surface case.} At $d_k=0$ the unsigned distance is not
+differentiable. Use the face normal if the query is in a face interior, and the
+stored edge/vertex pseudo-normal otherwise. For rendering, the pseudo-normal is
+usually the better choice even when $d_k>0$ but small, because it is the
+surface normal rather than the direction to the closest feature.
+\paragraph{Degeneracies.} Exact ties between triangles (a point on a shared
+edge or vertex) give a subgradient. The implementation should break ties by
+triangle index so the result is deterministic.
+
+\subsection{Star polyhedron and OBJ mesh}
+
+\paragraph{Star polyhedron.} The star is a union of convex pieces (the base
+polyhedron plus one pyramid per face). For each piece $i$ the code computes
+\begin{equation}
+  d_i=\sigma_i\norm{\vect p-\vect c_i}-\beta,
+\end{equation}
+then
+\begin{equation}
+  f(\vect p)=\begin{cases}
+  -\min_i\abs{d_i},& \exists i:d_i<0,\\
+  +\min_i\abs{d_i},& \text{otherwise}.
+  \end{cases}
+\end{equation}
+Let $k=\argmin_i\abs{d_i}$ and $s_u=-1$ if the point is inside any piece,
+$+1$ otherwise. Then
+\begin{equation}
+  \boxed{\;\vect g=s_u\,\sgn(d_k)\,
+  \sigma_k\frac{\vect p-\vect c_k}{\norm{\vect p-\vect c_k}}.\;}
+  \label{eq:normal-star}
+\end{equation}
+This is the gradient of the conservative ``nearest magnitude'' field, not of
+the exact union SDF; that is consistent with the contract of
+Section~3.1. At the concave seams between adjacent spikes the field is not
+differentiable; the nearest-magnitude selection is the deterministic
+subgradient.
+
+\paragraph{OBJ mesh.} The OBJ field is
+\begin{equation}
+  f(\vect p)=\sigma_{\rm pn}(\vect p)\,
+  \min_t\operatorname{dist}(\vect p,T_t),
+\end{equation}
+where $\sigma_{\rm pn}$ is the sign from the angle-weighted pseudo-normal test
+(face normal in a triangle interior, summed incident face normals on an edge,
+angle-weighted vertex normal at a vertex). Let $\vect c$ be the closest point
+and $d=\norm{\vect p-\vect c}$. Then
+\begin{equation}
+  \boxed{\;\vect g=\sigma_{\rm pn}(\vect p)\,
+  \frac{\vect p-\vect c}{d}\;}
+  \label{eq:normal-obj}
+\end{equation}
+for $d>0$. At $d=0$ use the stored pseudo-normal. Note that the pseudo-normal
+is \emph{not} the gradient at a crease: the gradient of the unsigned distance is
+radial to the edge/vertex, while the pseudo-normal is the shading normal. Both
+are useful; the report recommends returning the radial gradient from
+\code{normal()} and keeping the pseudo-normal for shading, or documenting the
+pseudo-normal choice explicitly.
+
+\subsection{Triangle strip}
+
+\paragraph{Implemented field.} With $\vect u=\vect q\oslash\vect s$,
+\begin{equation}
+  f(\vect p)=\max\!\left(r_{\min}\min(d_0,d_1),\ 
+  \norm{\vect p-\vect c_s}-r_s\right),
+  \label{eq:strip}
+\end{equation}
+where $d_0,d_1$ are the thick-triangle distances to the two strip triangles and
+$\vect c_s,r_s$ are the strip's bounding sphere.
+
+\paragraph{Zero-thickness triangle.}
+\code{triangleDistance()} returns $\abs{\pi}$ when the
+planar projection is inside the triangle, and the closest edge/vertex distance
+otherwise. Its gradient is the face normal $\vect n$ in the face interior and
+$(\vect p-\vect c)/d$ on an edge or vertex (where $\vect c$ is the closest
+point); at $d=0$ use the face normal or the edge/vertex pseudo-normal.
+
+\paragraph{Thick-triangle gradient.} For one triangle with unit normal
+$\vect n$, let
+\begin{equation}
+  \pi=(\vect u-\vect a)\cdot\vect n,\qquad
+  \vect q=\vect u-\pi\vect n,\qquad
+  d_\pi=\max(\abs{\pi}-h,0).
+\end{equation}
+If the planar projection $\vect q$ is inside the triangle,
+\begin{equation}
+  d=\abs{\pi}-h,\qquad \nabla_{\vect u}d=\sgn(\pi)\vect n.
+\end{equation}
+Otherwise, with $d_e=\operatorname{dist}(\vect q,\partial T)$ and
+$\vect u_e=(\vect q-\vect c_e)/d_e$ the in-plane direction to the closest edge
+point,
+\begin{equation}
+  d=\sqrt{d_e^2+d_\pi^2},\qquad
+  \nabla_{\vect u}d=\frac{d_e\vect u_e+d_\pi\sgn(\pi)\vect n}{d}.
+  \label{eq:thick-grad}
+\end{equation}
+If $d_\pi=0$ (the point is within the slab outside the triangle footprint), the
+gradient is $\vect u_e$. If $d_e=0$ the query projects onto the edge itself; the
+unsigned distance is not differentiable there, so use the average of the two
+incident face normals (or any subgradient).
+\paragraph{Normal.} The $\min$ selects the nearer strip triangle; the $\max$
+selects the strip field or the sphere field:
+\begin{equation}
+  \boxed{\;\vect g=\begin{cases}
+  r_{\min}\mat R\left(\nabla_{\vect u}d_k\oslash\vect s\right),
+  & r_{\min}d_k>\norm{\vect p-\vect c_s}-r_s,\\[1mm]
+  \dfrac{\vect p-\vect c_s}{\norm{\vect p-\vect c_s}},& \text{otherwise},
+  \end{cases}\;}
+  \label{eq:normal-strip}
+\end{equation}
+normalized. At the shared strip edge the two $d_i$ tie; either gives the same
+normal because both thick-triangle fields share the same edge feature there
+(the two faces need not be coplanar).
+
+\subsection{Crenellated wall}
+
+\paragraph{Implemented field.} The wall is a hard union of axis-aligned boxes in
+the normalized frame $\vect q=\vect p_{\rm local}\oslash\abs{\vect s}$:
+the body, one box per merlon and an optional inner parapet. With
+$B(\vect q;\vect h,\vect o)$ the box field of \cref{eq:box} translated to
+$\vect o$,
+\begin{equation}
+  f(\vect p)=r_{\min}\min_{k}B_k(\vect q).
+\end{equation}
+\paragraph{Gradient.} Select the box with the smallest field and apply the box
+gradient \cref{eq:normal-box} in the $\vect q$ frame:
+\begin{equation}
+  \boxed{\;\vect g=\nabla_{\vect q}B_k,\qquad
+  \vect n=\operatorname{normalize}\!\left(\mat R(\vect g\oslash\abs{\vect s})\right).\;}
+  \label{eq:normal-wall}
+\end{equation}
+\paragraph{Degeneracies.} At a merlon/wall intersection two boxes tie; this is
+a crease in the union and the subgradient switches between the two face
+normals. The merlon layout is constant per instance, so the selection is cheap.
+
+\subsection{SVG polygon extrusion}
+
+\paragraph{Implemented field.} The polygon is pre-scaled into the local
+$(x,z)$ plane by $\vect s$, and the local point is
+$\vect L=\mat R\T(\vect p-\vect c)$ (no division by the scale). Let
+$f_{2D}(L_x,L_z)$ be the even-odd signed distance to the polygon boundary, with
+$f_{2D}<0$ inside. Then
+\begin{equation}
+  f(\vect p)=\max\!\left(f_{2D}(L_x,L_z),\ \abs{L_y}-s_y\right).
+  \label{eq:svg}
+\end{equation}
+\paragraph{Gradient.} Let $\vect c_e$ be the closest boundary point in the
+$(x,z)$ plane, $d_{2D}=\norm{(L_x,L_z)-\vect c_e}$, and
+$\vect u_{2D}=((L_x,L_z)-\vect c_e)/d_{2D}$ (pointing from the boundary to the
+query). The outward gradient is
+\begin{equation}
+  \vect g_{2D}=\begin{cases}
+  -\vect u_{2D},& \text{inside},\\
+  +\vect u_{2D},& \text{outside}.
+  \end{cases}
+\end{equation}
+The 3D selection is
+\begin{equation}
+  \boxed{\;\vect g=\begin{cases}
+  (g_{2D,x},0,g_{2D,z}),& f_{2D}>\abs{L_y}-s_y,\\
+  (0,\sgn(L_y),0),& \text{otherwise},
+  \end{cases}\qquad
+  \vect n=\operatorname{normalize}(\mat R\vect g).\;}
+  \label{eq:normal-svg}
+\end{equation}
+\paragraph{Degeneracies.} Polygon vertices (the closest point is a corner) and
+the lateral/slab seam. At a concave corner the signed distance is not
+differentiable; the closest-segment selection is deterministic.
+
+\subsection{Robe}
+
+\paragraph{Implemented field.} With $\vect u=\vect q\oslash\vect s$,
+$t=\clamp(u_y+\tfrac12,0,1)$, $\rho=\sqrt{u_x^2+u_z^2}$,
+$\theta=\operatorname{atan2}(u_z,u_x)$:
+\begin{equation}
+  R_0(t)=\begin{cases}
+  \operatorname{mix}(R_b,R_w,S(t/w)),&t\le w,\\
+  \operatorname{mix}(R_w,R_t,S((t-w)/(1-w))),&t>w,
+  \end{cases}
+  \qquad S(x)=x^2(3-2x),
+\end{equation}
+\begin{equation}
+  H(t)=\begin{cases}1+0.08(1-t/0.07),&t<0.07,\\1,&\text{otherwise},\end{cases}
+  \qquad
+  \Phi(t,\theta)=1+A_f\sin(n\theta+\tau t),
+\end{equation}
+where $n$ is the fold count (the code's \code{foldCount}) and $\tau$ the fold
+twist.
+\begin{equation}
+  R(t,\theta)=R_0(t)H(t)\Phi(t,\theta),\qquad
+  A=(\rho-R)\min(s_x,s_z),\qquad
+  B=(\abs{u_y}-\tfrac12)s_y,
+\end{equation}
+\begin{equation}
+  f=\max(A,B)\,\kappa,\qquad
+  \kappa=\frac{1}{\sqrt{1+(A_fn)^2}}.
+\end{equation}
+\paragraph{Gradient.} The fold factor $\kappa$ is constant. Let
+\begin{equation}
+  \partial_tR=\big(R_0'H+R_0H'\big)\Phi+R_0H\,\partial_t\Phi,
+  \qquad
+  \partial_t\Phi=A_f\tau\cos(n\theta+\tau t),
+\end{equation}
+\begin{equation}
+  \partial_xR=R_0H\,A_fn\cos(n\theta+\tau t)\left(-\frac{u_z}{\rho^2}\right),
+  \qquad
+  \partial_zR=R_0H\,A_fn\cos(n\theta+\tau t)\left(\frac{u_x}{\rho^2}\right).
+\end{equation}
+Then
+\begin{equation}
+  \nabla_{\vect u}A=\min(s_x,s_z)\left(\vect e_r-
+  (\partial_xR,\ \partial_tR,\ \partial_zR)\right),
+  \qquad
+  \nabla_{\vect u}B=(0,\ s_y\sgn(u_y),\ 0),
+\end{equation}
+\begin{equation}
+  \boxed{\;\vect g=\kappa\begin{cases}
+  \nabla_{\vect u}A,&A\ge B,\\
+  \nabla_{\vect u}B,&B>A,
+  \end{cases}\qquad
+  \vect n=\operatorname{normalize}\!\left(\mat R(\vect g\oslash\vect s)\right).\;}
+  \label{eq:normal-robe}
+\end{equation}
+\paragraph{Degeneracies.} $\rho=0$ (the robe axis) makes $\theta$ and
+$\vect e_r$ undefined; return the $+Y$/$-Y$ cap normal. At $t=0$ or $t=1$ the
+profile derivative is one-sided and the cap term dominates; the clamps make the
+derivative zero outside the interval. The hem multiplier is active only for
+$t<0.07$.
+
+\subsection{Road spline}
+
+\paragraph{Implemented field.} The road is evaluated in world space. Let
+$\vect c=\vect S(t)$ be the closest point on the spline in $[t_{\min},t_{\max}]$,
+$\vect T$ the tangent, $\vect U$ the up vector, $\vect R=\vect T\times\vect U$
+normalized (with the code's fallback when the cross product degenerates),
+$\vect q=\vect p-\vect c$, $l=\vect q\cdot\vect R$,
+$v=\vect q\cdot\vect U$, and
+\begin{equation}
+  \vect d=\left(\abs{l}-\frac{w}{2},\ \abs{v}-\frac{h}{2}\right),\qquad
+  \text{road}=\norm{\max(\vect d,0)}+\min\!\left(\max(d_x,d_y),0\right).
+\end{equation}
+The field is
+\begin{equation}
+  f=\max(\text{road},\ \text{cap}_0,\ \text{cap}_1,\ 
+  \norm{\vect p-\vect c_s}-r_s),
+\end{equation}
+where the caps are optional spheres at the spline ends. (The code uses the
+circle radius $w/2$ for each cap.)
+\paragraph{Gradient.} Treating the frame as frozen at the closest point,
+\begin{equation}
+  \vect g_{\rm road}=a_l\vect R+a_v\vect U,
+\end{equation}
+with
+\begin{equation}
+  (a_l,a_v)=\begin{cases}
+  \left(\dfrac{\sgn(l)d_x^+}{\norm{\vect d_+}},
+        \dfrac{\sgn(v)d_y^+}{\norm{\vect d_+}}\right),&
+  d_x>0\ \text{or}\ d_y>0,\\[2mm]
+  (\sgn(l),0),& d_x\ge d_y,\ d_x\le 0,\\
+  (0,\sgn(v)),& d_y>d_x.
+  \end{cases}
+\end{equation}
+The cap gradients are $(\vect p-\vect c_{\rm cap})/\norm{\cdot}$ and the sphere
+gradient is radial; the $\max$ selects the largest field. Normalize the selected
+gradient.
+\paragraph{The frame derivative.} The exact derivative also contains the
+dependence of $\vect c$, $\vect T$ and $\vect U$ on $\vect p$. For the spline
+projection,
+\begin{equation}
+  \frac{\dd t}{\dd\vect p}
+  =\frac{\vect S'(t)\T}{\norm{\vect S'(t)}^2
+  -(\vect p-\vect S(t))\cdot\vect S''(t)},
+  \qquad
+  \frac{\partial\vect c}{\partial\vect p}=\vect S'(t)\frac{\dd t}{\dd\vect p}\T
+  \label{eq:road-dt}
+\end{equation}
+in the interior; at the parameter clamps $\dd t/\dd\vect p=0$. The full gradient
+is
+\begin{equation}
+  \nabla f=\nabla_{\vect p}\text{road}\big|_{\vect c}
+  +\left(\frac{\partial\text{road}}{\partial\vect c}\right)\frac{\partial\vect c}{\partial\vect p}
+  +\left(\frac{\partial\text{road}}{\partial\vect T}\right)\frac{\partial\vect T}{\partial\vect p}
+  +\left(\frac{\partial\text{road}}{\partial\vect U}\right)\frac{\partial\vect U}{\partial\vect p}.
+  \label{eq:road-full}
+\end{equation}
+This is implementable, but it needs \code{RoadSpline} to expose $\vect S''$ and
+the frame derivatives. The frozen-frame gradient is exact on the zero set when
+the cross-section is aligned with the spline normal plane; it is a first-order
+approximation elsewhere. This is a C-level item.
+
+\subsection{Heightmap and satellite terrain}
+\label{sec:heightmap}
+
+\paragraph{Implemented field.} For a height function $h(x,z)$,
+\begin{equation}
+  f(x,y,z)=\frac{y-h(x,z)}{s(x,z)},\qquad
+  s=\sqrt{1+h_x^2+h_z^2}.
+  \label{eq:heightmap-f}
+\end{equation}
+\paragraph{Exact gradient.}
+\begin{align}
+  \frac{\partial f}{\partial x}
+  &=-\frac{h_x}{s}
+  -\frac{(y-h)\,(h_xh_{xx}+h_z h_{xz})}{s^3},\\
+  \frac{\partial f}{\partial y}&=\frac{1}{s},\\
+  \frac{\partial f}{\partial z}
+  &=-\frac{h_z}{s}
+  -\frac{(y-h)\,(h_xh_{xz}+h_z h_{zz})}{s^3}.
+  \label{eq:heightmap-grad}
+\end{align}
+On the surface $y=h$ the second term vanishes and
+\begin{equation}
+  \boxed{\;\vect n=\frac{(-h_x,\ 1,\ -h_z)}{\sqrt{1+h_x^2+h_z^2}}.\;}
+  \label{eq:normal-heightmap}
+\end{equation}
+\paragraph{What is missing.} The engine's \code{HeightFunction} interface
+exposes only \code{getHeightAt(x,z)}; \code{getNormal(x,z,delta)} is a
+finite-difference helper, and \code{HeightMap::sampleColumn()} uses a central
+difference with \code{step}. To make \cref{eq:normal-heightmap} truly analytic,
+each height function needs an analytic gradient:
+\begin{itemize}[leftmargin=1.1em,itemsep=2pt]
+\item \code{RasterHeightFunction}: bilinear interpolation has an exact gradient
+inside a texel; it jumps at texel boundaries. A bicubic interpolation would be
+$C^1$ and is the better long-term choice for normals.
+\item \code{PerlinSurface} and \code{GradientPerlinSurface}: need the analytic
+gradient of the same noise lattice. \texttt{stb\_perlin} exposes only the value;
+the derivative has to be implemented alongside it (the cubic interpolation is
+differentiable) or approximated by a finite difference \emph{inside} the noise.
+\item \code{OpenWorldSurface}: chain rule through the fBm, the two domain-warp
+passes, the ridged multifractal and the radial island mask. Doable, but it is a
+second implementation of the terrain field and must match the value exactly.
+\end{itemize}
+\code{SatelliteDistance} delegates to its internal \code{HeightMap}, so it
+inherits the same requirement. This is the largest dependency project in the
+report; it is C-level.
+
+\subsection{Octree difference}
+
+\paragraph{Implemented field.}
+\begin{equation}
+  f(\vect p)=\max\!\left(\text{outer}(\vect p),\ 
+  -\big(\text{treeSdf}(\vect p)+\beta\big)\right),
+\end{equation}
+where \code{outer} is a box or sphere field and \code{treeSdf} is
+\code{Octree::getSdfAt()}.
+\paragraph{Gradient.} The outer part has a closed form
+(\cref{eq:normal-box} or the sphere radial). The tree part is
+\code{SDF::interpolate(node->sdf, p, nodeCube)}, a piecewise-trilinear
+reconstruction. Its exact gradient \emph{is} \code{SDF::getNormalFromPosition()}
+on the containing leaf; there is no other analytic source in the current
+architecture. So:
+\begin{equation}
+  \nabla f=\begin{cases}
+  \nabla\text{outer},& \text{outer}>-(\text{tree}+\beta),\\
+  -\nabla\text{treeSdf},& \text{otherwise}.
+  \end{cases}
+\end{equation}
+A \code{Octree::getSdfGradientAt()} helper could return the trilinear gradient
+of the leaf, but that is still a delta-based reconstruction of the stored
+field. If the contract is ``gradient of the implemented field'', this is exact
+and cheap. If the contract is ``true analytic gradient of the original brush'',
+it is impossible without re-evaluating the original shape, which the octree no
+longer stores. This distinction should be documented, not hidden.
+
+% ============================================================================
+\section{Operation catalogue}
+\label{sec:operations}
+% ============================================================================
+
+\subsection{Hard CSG}
+
+The formulas are \cref{eq:union-grad,eq:intersection-grad,eq:subtraction-grad}.
+Implementation details:
+\begin{itemize}[leftmargin=1.1em,itemsep=2pt]
+\item \code{UnitedDistanceFunction}: select the operand with the smaller
+distance; at a tie use the first operand.
+\item \code{IntersectedDistanceFunction}: select the operand with the larger
+distance; at a tie use the first operand. The heightfield column cache path can
+reuse the cached column normal for the heightfield operand.
+\item \code{SubtractedDistanceFunction}: select the base gradient if
+$f_{\rm base}>-f_{\rm cut}$, otherwise negate the cut gradient.
+\item \texttt{Multi\-Union\-Distance\-Function}: the BVH already computes the minimum;
+the normal is the gradient of the argmin operand. The BVH traversal can carry
+the winning operand index at no extra cost.
+\item The add/delete/paint per-corner operations: add uses $\min$, delete
+uses $\max(a,-b)$, and paint's combine is algebraically the identity,
+$\min(a,\max(a,b))=a$, so paint changes material attributes only and the normal
+is the existing gradient.
+\end{itemize}
+
+\subsection{Interpolated blend}
+
+\begin{equation}
+  f=(1-\alpha)f_a+\alpha f_b,\qquad
+  \boxed{\;\nabla f=(1-\alpha)\nabla f_a+\alpha\nabla f_b.\;}
+  \label{eq:normal-interpolated}
+\end{equation}
+If both inputs are unit gradients, the result is the normalized linear blend
+(``nlerp'') of the two normals, not a spherical interpolation. That is the
+natural normal of the blended level set; document it, because artists may
+expect slerp-like behaviour at large angles.
+
+\subsection{Extrude}
+
+\paragraph{Implemented field.} With $\vect L=\mat R\T(\vect p-\vect c)$ (no
+scale division), a 2D profile $P$ and the wrapper scale
+$\vect s=(s_x,s_y,s_z)$:
+\begin{equation}
+  d_2=P\!\left(\frac{L_x}{s_x},\frac{L_y}{s_y}\right)\min(s_x,s_y),\qquad
+  d_z=\abs{L_z}-s_z,\qquad
+  f=\max(d_2,d_z).
+\end{equation}
+\paragraph{Gradient.} Let $\vect g_2=\nabla P$ at the scaled profile point.
+Then
+\begin{equation}
+  \nabla_{L_{xy}}d_2
+  =\min(s_x,s_y)\left(\frac{g_{2x}}{s_x},\frac{g_{2y}}{s_y}\right),
+\end{equation}
+\begin{equation}
+  \boxed{\;\vect g=\begin{cases}
+  \left(\min(s_x,s_y)\dfrac{g_{2x}}{s_x},\ 
+  \min(s_x,s_y)\dfrac{g_{2y}}{s_y},\ 0\right),& d_2>d_z,\\
+  (0,0,\sgn(L_z)),& d_z>d_2,
+  \end{cases}\qquad
+  \vect n=\operatorname{normalize}(\mat R\vect g).\;}
+  \label{eq:normal-extrude}
+\end{equation}
+This requires \code{SignedDistance2D} to expose a gradient. The two profiles in
+the tree are trivial: \code{Circle2DDistanceFunction} has
+$\nabla P=\vect p/\norm{\vect p}$; \code{Box2DDistanceFunction} has the 2D box
+formula (the same as \cref{eq:normal-box} with a 2-vector).
+
+\subsection{Revolve}
+
+\paragraph{Implemented field.} With $\vect L=\mat R\T(\vect p-\vect c)$,
+$\rho=\sqrt{L_x^2+L_z^2}$ and the same profile:
+\begin{equation}
+  d_2=P\!\left(\frac{\rho}{s_x},\frac{L_y}{s_y}\right)\min(s_x,s_y),\qquad
+  f=d_2.
+\end{equation}
+\paragraph{Gradient.} Let $\vect g_2=\nabla P$ at
+$(\rho/s_x,L_y/s_y)$. Then
+\begin{equation}
+  \boxed{\;\vect g=\left(
+  \frac{\min(s_x,s_y)g_{2x}}{s_x}\frac{L_x}{\rho},\ 
+  \frac{\min(s_x,s_y)g_{2y}}{s_y},\ 
+  \frac{\min(s_x,s_y)g_{2x}}{s_x}\frac{L_z}{\rho}\right),\qquad
+  \vect n=\operatorname{normalize}(\mat R\vect g).\;}
+  \label{eq:normal-revolve}
+\end{equation}
+At $\rho=0$ the radial term is zero; the profile's $x=0$ boundary decides
+whether the normal is axial.
+
+\subsection{Bend}
+\label{sec:bend}
+
+\paragraph{Implemented field.} With $\vect q=\vect p-\vect c$,
+$a=\rho_{\rm bend}q_x$, $C=\cos a$, $S=\sin a$,
+\begin{equation}
+  \vect b=\big(q_x,\ C q_y-S q_z,\ S q_y+C q_z\big),\qquad
+  f=\frac{g(\vect c+\vect b)}{L},\qquad
+  L=\max(1+\abs{\rho_{\rm bend}}\sqrt{q_y^2+q_z^2},\,10^{-4}).
+\end{equation}
+\paragraph{Jacobian.} Differentiating $\vect b$ with respect to $\vect q$:
+\begin{equation}
+  \mat J_b=
+  \begin{pmatrix}
+  1&0&0\\
+  -\rho_{\rm bend}b_z&C&-S\\
+  \rho_{\rm bend}b_y&S&C
+  \end{pmatrix}.
+  \label{eq:bend-jacobian}
+\end{equation}
+On the zero set the $L$ derivative term vanishes, so
+\begin{equation}
+  \boxed{\;\vect n=\operatorname{normalize}\!\left(\mat J_b\T
+  \nabla g(\vect c+\vect b)\right).\;}
+  \label{eq:normal-bend}
+\end{equation}
+Away from the surface, include the quotient rule:
+$\nabla f=\mat J_b\T\nabla g/L-g\nabla L/L^2$.
+\paragraph{Degeneracies.} At $q_y=q_z=0$ the Lipschitz factor is one and the
+bend map is a pure shear; the Jacobian is still well-defined.
+
+\subsection{Twist}
+\label{sec:twist}
+
+\paragraph{Implemented field.} With $a=\rho_{\rm twist}q_y$, $C=\cos a$,
+$S=\sin a$,
+\begin{equation}
+  \vect b=(C q_x-S q_z,\ q_y,\ S q_x+C q_z),\qquad
+  f=\frac{g(\vect c+\vect b)}{L},\qquad
+  L=\max(1+\abs{\rho_{\rm twist}}\sqrt{q_x^2+q_z^2},\,10^{-4}).
+\end{equation}
+\paragraph{Jacobian.}
+\begin{equation}
+  \mat J_b=
+  \begin{pmatrix}
+  C&0&S\\
+  -\rho_{\rm twist}b_z&1&\rho_{\rm twist}b_x\\
+  -S&0&C
+  \end{pmatrix}.
+  \label{eq:twist-jacobian}
+\end{equation}
+On the zero set,
+\begin{equation}
+  \boxed{\;\vect n=\operatorname{normalize}\!\left(\mat J_b\T
+  \nabla g(\vect c+\vect b)\right).\;}
+  \label{eq:normal-twist}
+\end{equation}
+The same quotient-rule caveat applies away from the surface.
+
+\subsection{Sweep}
+\label{sec:sweep}
+
+\paragraph{Implemented field.} The sweep interpolates between two instances of
+the same primitive, $\vect A=\vect c_1$, $\vect B=\vect c_2$,
+$\vect d=\vect B-\vect A$:
+\begin{equation}
+  t=\clamp\!\left(\frac{(\vect p-\vect A)\cdot\vect d}{\norm{\vect d}^2},0,1\right),
+  \quad
+  \vect C=\vect A+t\vect d,\quad
+  \vect u=\vect p-\vect C,
+\end{equation}
+\begin{equation}
+  \mat R_t=\operatorname{slerp}(\mat R_1,\mat R_2,t),\qquad
+  \vect s_t=(1-t)\vect s_1+t\vect s_2,\qquad
+  \vect q=\vect A+\mat R_1\left[
+  \left(\vect s_1\oslash\vect s_t\right)\odot
+  \left(\mat R_t\T\vect u\right)\right],
+\end{equation}
+\begin{equation}
+  f(\vect p)=g(\vect q)\,\frac{m_t}{m_1},\qquad
+  m_t=\min(\vect s_t),\quad m_1=\min(\vect s_1).
+\end{equation}
+\paragraph{Jacobian.} The projection gives
+$\nabla t=\vect d/\norm{\vect d}^2$ in the interior and $0$ at the clamps, and
+$\partial\vect u/\partial\vect p=\mat I-\vect d\nabla t\T$. With
+$\mat D=\diag(\vect s_1/\vect s_t)$ and
+$\mat D_t=-\mat D\diag((\vect s_2-\vect s_1)/\vect s_t)$,
+\begin{equation}
+  \mat J_q=\mat R_1\left[
+  \mat D\mat R_t\T\left(\mat I-\vect d\nabla t\T\right)
+  +\left(\mat D_t\mat R_t\T\vect u
+  +\mat D\frac{\dd\mat R_t\T}{\dd t}\vect u\right)\nabla t\T
+  \right].
+  \label{eq:sweep-jacobian}
+\end{equation}
+Then
+\begin{equation}
+  \boxed{\;\nabla f=\frac{m_t}{m_1}\mat J_q\T\nabla g(\vect q)
+  +\frac{g(\vect q)}{m_1}\nabla m_t,\qquad
+  \nabla m_t=\frac{\dd m_t}{\dd t}\nabla t.\;}
+  \label{eq:normal-sweep}
+\end{equation}
+On the zero set the second term vanishes and the normal is the normalized first
+term.
+\paragraph{The slerp derivative.} For unit quaternions
+$Q_t=Q_1(Q_1^{-1}Q_2)^t$,
+\begin{equation}
+  \frac{\dd Q_t}{\dd t}=Q_t\,\log(Q_1^{-1}Q_2),
+\end{equation}
+where the logarithm is the quaternion logarithm (axis-angle). The corresponding
+rotation derivative is the skew matrix of the angular velocity. This is
+closed-form but has to be implemented carefully (shortest-arc sign, near-zero
+angle, antipodal case). It is the hardest of the operation formulae; a
+C-level item. If the sweep is not used in a path that needs analytic normals,
+leave it on the finite-difference default.
+
+\subsection{Composite brush and smooth operations}
+
+The recursive \code{CompositeBrushEvaluator} combines operands with
+\cref{eq:union-grad,eq:intersection-grad,eq:subtraction-grad,eq:smooth-weights}.
+A normal pass can be a second recursive walk that returns
+$(\text{value},\text{gradient})$ pairs, using the same tree. The smooth
+operations need the $h$ weights above; the hard ones need the argmin/argmax
+selection. \code{CompositeBrushSdf::normal()} can delegate to that walk.
+\code{BrushSdfFunctionBundle} should expose the primitive/effect normal so the
+walk does not have to downcast.
+
+The remaining composition detail is the effect wrapper. A primitive with
+\code{useEffect} in the composite brush is a \code{SignedDistanceEffect}; its
+normal must use the effect chain rule of \cref{sec:effects}, not the base
+primitive's normal.
+
+% ============================================================================
+\section{Effects}
+\label{sec:effects}
+% ============================================================================
+
+All effects return a field of the form $f=g/L$ (some add a displacement before
+the division). On the zero set, \cref{eq:conservative-grad} reduces to the
+gradient of the numerator. The general normal is therefore
+\begin{equation}
+  \vect n=\operatorname{normalize}\!\left(\nabla g-\frac{g}{L}\nabla L\right)
+  =\operatorname{normalize}\!\left(L\nabla g-g\nabla L\right).
+  \label{eq:effect-normal}
+\end{equation}
+For the current effects $L$ is a constant bound, so $\nabla L=0$ and
+\cref{eq:effect-normal} reduces to $\nabla g$ everywhere; the $g\nabla L$ term
+would matter only for a future position-dependent Lipschitz bound. The
+implementations below give the numerator gradient; the constant divisor cancels
+in the normalization.
+
+\subsection{Perlin distort}
+
+\paragraph{Field.} With $\vect W(\vect p)=\vect p+\vect A\odot N(\vect p)$
+(the code uses one scalar amplitude and a vector-valued fBm),
+\begin{equation}
+  f(\vect p)=\frac{g(\vect W(\vect p))}{L},\qquad
+  \mat J_W=\mat I+\vect A\odot\mat J_N.
+\end{equation}
+\paragraph{Normal.}
+\begin{equation}
+  \boxed{\;\vect n=\operatorname{normalize}\!\left(
+  \mat J_W\T\nabla g(\vect W)\right).\;}
+\end{equation}
+The effect uses six octaves, lacunarity 2 and gain 0.5. Here
+$L=1+18Af$ is a constant conservative bound, so it cancels in the normalized
+normal; the gradient above is exact for the stored field.
+
+\subsection{Perlin carve}
+
+\paragraph{Field.} With $c(\vect p)=\max(0,\operatorname{fbm}(\vect p)-\theta)$
+and the brightness/contrast map $B$,
+\begin{equation}
+  f=\frac{g(\vect p)+A\,B(c(\vect p))}{L}.
+\end{equation}
+\paragraph{Normal.}
+\begin{equation}
+  \boxed{\;\vect n=\operatorname{normalize}\!\left(
+  \nabla g+A\,B'(c)\,\mathbf{1}[c>0]\,\nabla\operatorname{fbm}\right).\;}
+\end{equation}
+$B$ is a clamp/scale map; its derivative is the contrast $C$ where the clamp is
+inactive and zero outside. The threshold branch is discontinuous in the second
+derivative but continuous in value and gradient at $c=0$ (the derivative jumps
+from $0$ to $A C\nabla\operatorname{fbm}$), so a surface crossing the threshold
+has a normal discontinuity. This is a property of the field, not of the normal
+implementation.
+
+\subsection{Sine distort}
+
+\paragraph{Field.} With $\vect s(\vect p)$ the product-of-sines vector in the
+code and
+\begin{equation}
+  \vect W=\vect p+\frac{A}{2}\vect s(\vect p),\qquad
+  f=\frac{g(\vect W)}{L}.
+\end{equation}
+\paragraph{Jacobian.} Each component is a product of one sine and two cosines.
+For example
+\begin{equation}
+  \vect s_x=\sin(f p_x)\cos(f p_y)\sin(f p_z),
+\end{equation}
+so
+\begin{equation}
+  \begin{aligned}
+  \partial_{p_x}s_x&=f\cos(f p_x)\cos(f p_y)\sin(f p_z),\\
+  \partial_{p_y}s_x&=-f\sin(f p_x)\sin(f p_y)\sin(f p_z),\\
+  \partial_{p_z}s_x&=f\sin(f p_x)\cos(f p_y)\cos(f p_z).
+  \end{aligned}
+\end{equation}
+The other two components follow by the cyclic pattern. Then
+\begin{equation}
+  \boxed{\;\vect n=\operatorname{normalize}\!\left(
+  \left(\mat I+\frac{A}{2}\mat J_s\right)\T\nabla g(\vect W)\right).\;}
+\end{equation}
+This is a B-level item: the Jacobian is elementary, but it must be written out
+for all three components to avoid sign errors.
+
+\subsection{Voronoi carve}
+
+\paragraph{Field.} With $q=\vect p/\text{cellSize}$ plus a $0.3$ Perlin domain
+warp, and
+\begin{equation}
+  V(q)=\frac{1}{\sqrt3}\min_{\text{27 neighbours}}
+  \norm{q-\vect c_{\rm seed}},
+\end{equation}
+the field is $f=(g-A\,B(V))/L$.
+\paragraph{Gradient.} Let $k$ be the winning seed and
+$\vect u=(q-\vect c_k)/\norm{q-\vect c_k}$. The value gradient in $q$ is
+$\vect u/\sqrt3$. The domain warp contributes its Jacobian
+$\mat I+0.3\mat J_{\rm perlin}$; the chain through $q=\vect p/\text{cellSize}$
+contributes $1/\text{cellSize}$. Then
+\begin{equation}
+  \boxed{\;\nabla V=\frac{1}{\sqrt3\,\text{cellSize}}
+  \left(\mat I+0.3\mat J_{\rm perlin}\right)\T\vect u,\qquad
+  \vect n=\operatorname{normalize}\!\left(\nabla g-A B'(V)\nabla V\right).\;}
+  \label{eq:normal-voronoi}
+\end{equation}
+\paragraph{Degeneracies.} The Voronoi value is not differentiable at cell
+boundaries (two seeds tie) or at a seed (zero distance). The 27-cell search
+makes the winning seed available; the normal switches hard at a boundary. The
+code's conservative Lipschitz factor includes the $0.3$ warp and the contrast;
+it is a constant divisor, so it cancels in the normalized normal. The gradient
+above is the numerator's gradient. For the QEF, document which convention is
+used.
+
+\subsection{Rock chop}
+
+\paragraph{Field.} The rock is a chain of polynomial smooth maxima with
+half-space cuts, followed by an fBm displacement:
+\begin{equation}
+  d_0=g(\vect p),\qquad
+  d_{i+1}=\operatorname{smax}(d_i,\ \vect n_i\cdot(\vect p-\vect c)-\text{offset}_i,\ k),
+\end{equation}
+\begin{equation}
+  f=\frac{d_{\rm last}+A\operatorname{fbm}(\vect p)}{1+G}.
+\end{equation}
+The polynomial smooth max is
+\begin{equation}
+  \operatorname{smax}(a,b,k)=\max(a,b)+\frac{h^2k}{4},\qquad
+  h=\frac{\max(k-\abs{a-b},0)}{k}.
+\end{equation}
+\paragraph{Gradient.} For $\abs{a-b}\ge k$, the gradient is the gradient of the
+larger operand. For $\abs{a-b}<k$,
+\begin{equation}
+  \partial_a\operatorname{smax}
+  =\frac12+\frac{a-b}{2k},\qquad
+  \partial_b\operatorname{smax}
+  =\frac12-\frac{a-b}{2k},
+\end{equation}
+so the chain rule propagates the two operand gradients with these weights;
+the half-space operand has constant gradient $\vect n_i$. The fBm term adds
+$A\nabla\operatorname{fbm}$; the divisor $1+G$ is constant. This is a C-level
+item only because of the fBm gradient; the smooth-max part is elementary.
+
+% ============================================================================
+\section{Feasibility assessment}
+\label{sec:feasibility}
+% ============================================================================
+
+\subsection{Criteria and ratings}
+
+Each implementation is rated on four axes: whether a closed form exists, what
+new dependency it needs, what it costs per query, and whether the result is
+meaningful under the engine's conservative fields.
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+Rating & Meaning \\
+\midrule
+\good & Closed form, direct implementation, reuses existing members. \\
+\medium & Closed form with branch/feature selection or a modest derivation;
+needs careful ties and degeneracy guards. \\
+\hard & Feasible only after extending a dependency (2D profile, height
+function, noise, spline frame) or implementing a complex Jacobian. \\
+\fallback & The field is itself a discrete reconstruction; the only exact
+derivative is the lattice gradient. Document the fallback rather than
+claim a true derivative. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Per-implementation matrix}
+
+\begingroup
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{7.2cm}>{\raggedright\arraybackslash}p{1.9cm}>{\raggedright\arraybackslash}p{1.3cm}>{\raggedright\arraybackslash}p{0.9cm}@{}}
+\caption{Feasibility of an analytic \code{normal()} for every concrete
+\code{distance()} implementation in \texttt{sdf/}. The \code{DistanceFunction}
+and \code{DistanceEffect} suffixes are omitted. ``Cost'' is the marginal cost
+of one normal relative to one \code{distance()} call: \emph{arith} means only
+arithmetic on values the caller already has, \emph{1 eval} means a second
+field/closest-feature query, \emph{search} means a BVH or spline search.}
+\label{tab:matrix}\\
+\toprule
+Implementation & Closed form / required work & Dependency & Cost & Class \\
+\midrule
+\endfirsthead
+\toprule
+Implementation & Closed form / required work & Dependency & Cost & Class \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+Sphere &
+$\vect n=\operatorname{normalize}(\mat R\,\vect q/(\vect s\odot\vect s))$;
+centre is the only degeneracy & none & arith & \good \\
+Box &
+\cref{eq:normal-box}; sign of $\vect q$ and the nearest-face argmax &
+none & arith & \good \\
+Capsule &
+\cref{eq:normal-capsule}; axis is the only degeneracy &
+none & arith & \good \\
+Tapered capsule &
+\cref{eq:normal-tapered-capsule}; subtract the taper term; axis &
+none & arith & \good \\
+Cylinder &
+\cref{eq:normal-cylinder}; radial/cap selection; axis &
+none & arith & \good \\
+Cone &
+\cref{eq:normal-cone}; side/base selection, sign plane, apex &
+none & arith & \medium \\
+Torus &
+\cref{eq:normal-torus}; core circle and axis degeneracies &
+none & arith & \good \\
+Tapered cylinder &
+\cref{eq:normal-tapered-cylinder}; cap/side selection, $\abs{w_y}$ chain &
+none & arith & \medium \\
+Octahedron &
+\cref{eq:normal-octahedron}; face/edge/vertex branches and permutation &
+none & arith & \medium \\
+Pyramid &
+\cref{eq:normal-polyhedron}; closest triangle, bevel, half-space sign &
+none & search & \medium \\
+Tetrahedron &
+\cref{eq:normal-polyhedron}; inset triangles retained &
+none & search & \medium \\
+Convex polyhedron &
+\cref{eq:normal-polyhedron}; dodecahedron/icosahedron reuse it &
+mesh data & search & \medium \\
+Star polyhedron &
+\cref{eq:normal-star}; per-piece nearest magnitude and union sign &
+mesh data & search & \medium \\
+OBJ mesh &
+\cref{eq:normal-obj}; closest triangle from the existing BVH; pseudo-normal
+at $d=0$ & BVH & search & \medium \\
+Triangle strip &
+\cref{eq:normal-strip,eq:thick-grad}; thick-triangle feature selection &
+none & arith & \medium \\
+Crenellated wall &
+\cref{eq:normal-wall}; nearest box in the union &
+none & arith & \good \\
+SVG polygon &
+\cref{eq:normal-svg}; closest 2D segment, even-odd sign, slab selection &
+none & search & \medium \\
+Robe &
+\cref{eq:normal-robe}; profile derivative, fold phase, hem &
+none & arith & \medium \\
+Road spline &
+frozen-frame gradient \cref{eq:road-full}; exact frame needs $\vect S''$ &
+spline & search & \hard \\
+Heightmap &
+\cref{eq:normal-heightmap}; needs $h_x,h_z$ analytic &
+height fn & 4 samples & \hard \\
+Satellite &
+delegates to its \code{HeightMap}; same requirement &
+raster & 4 samples & \hard \\
+Octree difference &
+outer part closed form; tree part is the trilinear gradient of the stored
+leaf (no analytic source) & \code{Octree} & arith & \fallback \\
+Union &
+\cref{eq:union-grad}; argmin & none & arith & \good \\
+Intersection &
+\cref{eq:intersection-grad}; argmax; heightfield column reuse &
+none & arith & \good \\
+Subtraction &
+\cref{eq:subtraction-grad}; max with negated cut &
+none & arith & \good \\
+Interpolated &
+\cref{eq:normal-interpolated}; weighted sum of operand gradients &
+none & arith & \good \\
+Multi-union &
+argmin over the same BVH leaves; carry the winning index &
+BVH & search & \good \\
+Extrude &
+\cref{eq:normal-extrude}; needs $\nabla P$ &
+2D profile & arith & \medium \\
+Revolve &
+\cref{eq:normal-revolve}; needs $\nabla P$ &
+2D profile & arith & \medium \\
+Bend &
+\cref{eq:normal-bend,eq:bend-jacobian} &
+none & arith & \medium \\
+Twist &
+\cref{eq:normal-twist,eq:twist-jacobian} &
+none & arith & \medium \\
+Sweep &
+\cref{eq:normal-sweep,eq:sweep-jacobian}; slerp derivative &
+none (math) & 1 eval & \hard \\
+Composite brush &
+recursive gradient walk with \cref{eq:smooth-weights}; bundles expose normals &
+composite & 1 eval & \medium \\
+Perlin distort &
+$\mat J_W\T\nabla g$; needs $\mat J_N$ &
+\texttt{stb\_perlin} & 1 eval & \hard \\
+Perlin carve &
+$\nabla g+A B'\nabla\text{fbm}$; needs $\nabla\text{fbm}$ &
+\texttt{stb\_perlin} & 1 eval & \hard \\
+Sine distort &
+closed-form product-of-sines Jacobian &
+none & arith & \medium \\
+Voronoi carve &
+\cref{eq:normal-voronoi}; nearest seed + warp Jacobian &
+\texttt{stb\_perlin} & 1 eval & \hard \\
+Rock chop &
+smooth-max weights + fBm gradient &
+\texttt{stb\_perlin} & 1 eval & \hard \\
+\end{longtable}
+\endgroup
+
+\subsection{Summary by rating}
+
+Counting the concrete classes (the five star specialisations share the star
+implementation; the two 2D profiles are counted under extrude/revolve):
+\begin{center}
+\small
+\begin{tabular}{@{}lr>{\raggedright\arraybackslash}p{10.6cm}@{}}
+\toprule
+Rating & Count & Examples \\
+\midrule
+\good & 12 & sphere, box, capsule, tapered capsule, cylinder, torus,
+crenellated wall, all hard CSG, interpolated, multi-union \\
+\medium & 17 & cone, tapered cylinder, octahedron, polyhedra, OBJ, strip,
+SVG, robe, extrude, revolve, bend, twist, composite, sine \\
+\hard & 8 & road, heightmap, satellite, sweep, Perlin distort/carve, Voronoi,
+rock chop \\
+\fallback & 1 & octree difference \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{What the brush catalogue actually needs}
+
+The composite brush factory (\fpath{sdf/composition/BrushPrimitiveFactory.hpp})
+constructs exactly twelve primitive types: sphere, box, capsule, octahedron,
+pyramid, torus, cone, cylinder, tapered cylinder, tapered capsule, SVG polygon
+and tetrahedron. Every one of them is \good{} or \medium{}. With the hard CSG
+operations and the composite evaluator, a first phase covers the primitive and
+hard-CSG brush authoring surface. The effect wrappers and
+\code{SweepSignedDistanceFunction} (which wraps any primitive when
+\code{sweepMode} is on) remain in the C/D group. That is a strong argument for
+a phased
+implementation: the visible authoring path is the easy path.
+
+\subsection{Performance model}
+
+\paragraph{Cost per normal.}
+The analytic normal is one of three things:
+\begin{enumerate}[leftmargin=1.3em,itemsep=2pt]
+\item \textbf{Arithmetic on values the caller already has} (sphere, box,
+capsule, cylinder, torus, cone, wall, bend, twist, hard CSG). The cost is
+20--80 floating-point operations plus one normalize, comparable to the
+trilinear gradient's 40--60 operations. For these, analytic and trilinear are
+in the same cost class.
+\item \textbf{A second closest-feature search} (OBJ BVH, triangle strip, SVG
+segments, star pieces, road spline). The cost is one more search, not one more
+full field sample; many searches are cheaper than the distance evaluation
+because the distance already did the same search and could share it.
+\item \textbf{A second full field evaluation} (heightmap column, noise effects,
+sweep). This roughly doubles the query cost if \code{normal()} is called in
+addition to \code{distance()}.
+\end{enumerate}
+
+\paragraph{The QEF multiplier.}
+The octree calls the normal at eight cell corners for every surface cell. In
+the current code those eight normals cost zero extra field evaluations. The
+analytic version costs eight normal calls. For the first category that is
+eight times a small arithmetic block; for the third it is eight full field
+evaluations. A fused \code{sample(p, d, n)} that computes both in one traversal
+cuts the third category to roughly the cost of the distance sample plus the
+gradient chain, but it is still more than zero.
+
+\paragraph{Where the time actually goes.}
+The octree build is dominated by distance evaluations at corners and by node
+management, not by the QEF normal. An eight-normal increase on surface cells is
+a fraction of the surface-cell cost; the fraction is largest for cheap
+primitives with many surface cells and smallest for expensive fields. The
+honest answer is that the build-time impact must be measured, not assumed:
+instrument the QEF path with a counter and compare
+\code{make -j8 debug} runs on the same scene. The report's qualitative
+prediction is a low-single-digit percentage for cheap primitives and a
+double-digit percentage for OBJ/heightmap/effect-heavy scenes, unless sampling
+is fused.
+
+\paragraph{The GPU raymarcher.}
+It already pays 3--4 field evaluations per shaded pixel. An analytic GLSL
+gradient would usually be cheaper there, but it is a separate shader project
+and does not follow from the CPU API. The octree mesh path is also GLSL; a CPU
+normal does not change the generated vertex normals unless the octree stores
+them or the shader recomputes them.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.2cm}X>{\raggedright\arraybackslash}p{5.1cm}@{}}
+\toprule
+Property & Trilinear / lattice normal & Analytic \code{normal()} \\
+\midrule
+Smooth-surface accuracy & first order in cell size $h$ (9$^\circ$ mean at
+$h=0.5$ on a unit sphere) & exact up to rounding \\
+Creases and CSG seams & smoothed over one cell & exact subgradient; hard switch \\
+Resolution dependence & yes, follows the octree & no \\
+Extra field evaluations in the QEF & 0 (reuses eight corner values) &
+8 normal queries per surface cell (arithmetic for cheap primitives, a full
+query for expensive fields), unless fused with the corner sample \\
+Extra field evaluations outside the QEF & 0 & 0--1 depending on the class \\
+Cost for a cheap primitive & $\sim$40--60 FLOPs & $\sim$20--80 FLOPs \\
+Cost for an expensive field & $\sim$40--60 FLOPs & one search or one full
+evaluation per normal \\
+Class coverage & every subclass, automatically & 12 A, 17 B, 8 C, 1 fallback \\
+GPU parity & already implemented in GLSL & separate shader project \\
+\bottomrule
+\end{tabularx}
+\caption{Analytic versus delta-derived normals at a glance. The analytic
+column is the proposed contract; the trilinear column is the current octree
+behaviour.}
+\label{tab:comparison}
+\end{table}
+
+\subsection{Quality and numerical evidence}
+\label{sec:numerical-evidence}
+
+\paragraph{The simple-primitive formulae are correct.}
+The closed forms for sphere, box, capsule, tapered capsule, cylinder, torus,
+tapered cylinder, cone, octahedron, a fold-free robe and the thick triangle
+were checked against central differences of the implemented \code{distance()}
+in a non-uniformly scaled frame. The worst angular error away from branch
+seams was $<3\times10^{-7}$ radians; the cone's worst case was
+$4\times10^{-5}$ near a seam, consistent with the finite-difference check
+straddling a branch. This is evidence that the formulae in
+\cref{sec:primitives} match the code, not just the textbook shapes.
+
+\paragraph{The delta baseline is first-order.}
+Table~\ref{tab:trilinear-error} shows the trilinear error falling linearly with
+cell size. A central-difference normal with $e=0.004$ on the same unit sphere
+has a mean error around $0.07^\circ$, and the four-tap tetrahedral stencil is
+similar. So the analytic normal is a genuine accuracy improvement over the
+trilinear path, and a modest one over a well-tuned finite difference near the
+surface. The real win is at low resolution, at creases, and in the QEF where
+the normal is evaluated at corners rather than on the surface.
+
+\paragraph{Creases are a design choice.}
+The analytic normal is discontinuous at a hard CSG seam or a polyhedral edge.
+The trilinear normal averages the two sides over a cell. Switching to analytic
+normals will make creases crisper (good for architecture) and faceted (bad for
+organic blends). The smooth operations already provide the answer for organic
+seams; for hard seams, the bevel in the polyhedra and the vertex pseudo-normals
+in the OBJ path are the existing mitigations. A renderer-side normal blend or a
+small normal-averaging window can restore the soft look without changing the
+field.
+
+\paragraph{Non-uniform scale is the hidden test.}
+The analytic formulae are exact level-set normals under non-uniform scale only
+if the inverse-scale factor is applied. The trilinear normal automatically
+respects the sampled field. A test at, say, scale $(3,0.4,1.7)$ is mandatory
+for every implementation; the simple numerical check used for this report is a
+good template.
+
+\paragraph{Conservative fields need a convention.}
+For effects and non-uniform primitives, the analytic normal is the gradient of
+the implemented field, not the radial direction to the ideal surface. That is
+the right choice for mesh consistency, but it means the normal can differ from
+the ``obvious'' geometric normal away from the surface. The QEF only cares
+about the zero set, so this is acceptable if documented.
+
+\subsection{Risks}
+
+\begin{enumerate}[leftmargin=1.3em,itemsep=3pt]
+\item \textbf{API break.} A pure virtual breaks all 38 implementations and any
+external subclass. A default avoids this.
+\item \textbf{Double evaluation.} A naive \code{normal()} that calls
+\code{distance()} four times is slower than the current trilinear normal and
+can regress the octree build. Fused sampling is the mitigation.
+\item \textbf{Semantic drift.} If some classes return the gradient of the
+stored field and others return the ideal surface normal, shading and QEF
+disagree. The contract has to pick one.
+\item \textbf{Noise/height derivative projects.} The C-level items are real
+work, not just formula transcription; the terrain and effects paths are the
+largest.
+\item \textbf{Crease appearance.} Artist-visible change; needs a before/after
+capture and a decision on smooth blending.
+\item \textbf{GPU divergence.} CPU normals do not fix the shader; the mesh
+normals and the raymarcher normals can move in different directions unless the
+GPU path is updated too.
+\item \textbf{Testing surface.} 38 implementations times (uniform,
+non-uniform, creases, degeneracies, sentinels) is a large matrix. A shared
+test harness that compares analytic vs central differences at random points is
+essential.
+\end{enumerate}
+
+\subsection{Migration plan}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}p{1.1cm}p{4.6cm}X p{2.0cm}@{}}
+\toprule
+Phase & Scope & Work & Estimate \\
+\midrule
+0 & Contract & Add non-pure \code{normal()} with a tetrahedral default;
+document semantics and fallback; add the test harness; update
+\fpath{sdf/core/API.md} and the folder READMEs & 2 days \\
+1 & Brush set & Sphere, box, capsule, tapered capsule, cylinder, cone, torus,
+tapered cylinder, octahedron, pyramid, tetrahedron, SVG polygon; hard CSG;
+composite hard operations & 5--7 days \\
+2 & Mesh/ops & OBJ, convex/star, triangle strip, crenellated wall, robe,
+extrude, revolve, bend, twist, interpolated, multi-union & 5--7 days \\
+3 & Terrain/effects & \code{HeightFunction} gradients, raster bilinear,
+Perlin/OpenWorld chain rule, effect Jacobians, road frame & 8--12 days \\
+4 & Sweep & Slerp/scale Jacobian, tests at clamps and degenerate axes &
+3--4 days \\
+5 & Integration & QEF wiring experiment, fused sample, build-time measurement,
+Blender export, vegetation sampler, documentation & 4--6 days \\
+\midrule
+ & CPU total & & 5--8 engineer-weeks \\
+6 & GPU parity & Shader primitive gradients / octree normal payload; optional &
+2--4 weeks \\
+\bottomrule
+\end{tabularx}
+\caption{Phased migration estimate. The estimates assume one engineer familiar
+with the SDF code, include tests for each phase, and exclude GPU parity.}
+\label{tab:plan}
+\end{table}
+
+\paragraph{Minimum viable slice.}
+Phase 0 plus phase 1 covers the entire brush catalogue except swept brushes.
+If the goal is better brush shading and export normals, that is the slice to
+fund first. It avoids the terrain/noise projects and the slerp derivative.
+
+\paragraph{What to do about the QEF.}
+Run an A/B experiment before committing to analytic corner normals: keep the
+trilinear normal for the QEF plane constraints, but compute the analytic normal
+at the final vertex for shading/export. This gets most of the quality benefit
+without eight extra normal queries per surface cell. If the A/B shows a meaningful
+vertex-placement improvement, switch the QEF too, with fused sampling.
+
+\subsection{Recommendation}
+
+\begin{verdict}[Recommended decision]
+\begin{enumerate}[leftmargin=1.3em,itemsep=3pt]
+\item Add \texttt{virtual glm::vec3 normal(const glm::vec3\&) const} as a
+\emph{non-pure} member with a documented tetrahedral finite-difference
+default. Do not make it pure virtual in the first change.
+\item Define it as the unit world-space normal of the zero set of
+\code{distance()}, pointing from negative to positive, with a documented
+fallback on the medial axis. State explicitly whether off-surface calls return
+the gradient of the stored field or the surface normal at the projection.
+\item Implement the closed forms in the order of \cref{tab:plan}. The brush
+catalogue is the highest-value, lowest-risk slice.
+\item Add a fused \code{sample(p, d, n)} (or a protected
+\code{distanceAndNormal} helper) before wiring the QEF, so the octree does not
+pay for two traversals per corner.
+\item Keep the trilinear normal for QEF constraints until an A/B measurement
+shows a build-time/quality trade-off worth taking; use the analytic normal for
+final vertex shading, Blender export and vegetation sampling in the meantime.
+\item Treat heightmap, noise effects, road and sweep as separate derivative
+projects. They are feasible, but they are not formula transcription and should
+not block the brush work.
+\item Leave the GPU raymarcher out of scope for this change. Its normals are a
+shader project with its own cost/quality trade-off.
+\end{enumerate}
+\end{verdict}
+
+% ============================================================================
+\appendix
+\section{Derivations}
+% ============================================================================
+
+\subsection{Transform chain rule}
+
+With $\vect u=\vect s^{-1}\odot\mat R\T(\vect p-\vect c)$,
+\begin{equation}
+  \frac{\partial\vect u}{\partial\vect p}
+  =\diag(\vect s^{-1})\mat R\T,
+\end{equation}
+so for $F(\vect u)$,
+\begin{equation}
+  \nabla_{\vect p}F
+  =\left(\frac{\partial\vect u}{\partial\vect p}\right)\T\nabla_{\vect u}F
+  =\mat R\,\diag(\vect s^{-1})\nabla_{\vect u}F
+  =\mat R\left(\nabla_{\vect u}F\oslash\vect s\right).
+\end{equation}
+The positive factor $r_{\min}$ in $f=r_{\min}F$ cancels in the normalization.
+
+\subsection{Box gradient}
+
+For $v_i=\abs{q_i}-b_i$, $\partial v_i/\partial q_i=\sgn(q_i)$. Outside the
+box, $f=\norm{\vect v_+}$ and
+\begin{equation}
+  \nabla_{\vect q}f
+  =\frac{1}{\norm{\vect v_+}}\sum_i v_{i,+}\sgn(q_i)\vect e_i
+  =\frac{\sgn(\vect q)\odot\vect v_+}{\norm{\vect v_+}}.
+\end{equation}
+Inside, $f=\max_i v_i$ and the gradient is $\sgn(q_k)\vect e_k$ for the
+maximal $v_k$. The two branches agree on a face.
+
+\subsection{Capsule gradient}
+
+$\vect v=(\mat I-\vect d\vect d\T/\norm{\vect d}^2)(\vect u-\vect a)$ is the
+component of $\vect u-\vect a$ perpendicular to $\vect d$. In the interior,
+$\vect v\perp\vect d$ and $\partial\vect v/\partial\vect u=\mat I-\vect d\vect d\T/\norm{\vect d}^2$,
+so
+\begin{equation}
+  \nabla_{\vect u}\norm{\vect v}
+  =\frac{\vect v}{\norm{\vect v}}.
+\end{equation}
+At the clamps the projection is inactive and the same expression reduces to the
+cap radial.
+
+\subsection{Tapered capsule gradient}
+
+$f=\norm{\vect v}-r(h)$ with $r(h)=r_1+(r_2-r_1)h$ and
+$\nabla_{\vect u}h=\vect d/\norm{\vect d}^2$ in the interior. Since
+$\vect v\perp\vect d$,
+\begin{equation}
+  \nabla_{\vect u}f
+  =\frac{\vect v}{\norm{\vect v}}-(r_2-r_1)\frac{\vect d}{\norm{\vect d}^2}.
+\end{equation}
+The magnitude follows from the orthogonality.
+
+\subsection{Cone gradient}
+
+The field is the signed distance to the union of the side segment and the base
+segment in the $(\rho,u_y)$ plane. For a point whose closest feature is a
+segment, the gradient is the unit vector from the closest point to the query,
+multiplied by the sign of the plane test. The chain rule to $(u_x,u_z)$ is the
+radial projection $\partial\rho/\partial(u_x,u_z)=(u_x,u_z)/\rho$. The base
+segment uses $w_y+1$ (no absolute value), while the side uses the projection of
+$\vect w$ onto $\vect k=(1,-1)$.
+
+\subsection{Smooth minimum weights}
+\label{app:smooth}
+
+For $h=\tfrac12+\tfrac12(f_b-f_a)/k$ and
+$F=\operatorname{mix}(f_b,f_a,h)-kh(1-h)$,
+\begin{equation}
+  \partial_{f_a}F
+  =(f_a-f_b)\partial_{f_a}h+h-k(1-2h)\partial_{f_a}h
+  =h+\partial_{f_a}h\big[(f_a-f_b)+k(2h-1)\big].
+\end{equation}
+With $\partial_{f_a}h=-1/(2k)$ and $2h-1=(f_b-f_a)/k$,
+\begin{equation}
+  \partial_{f_a}F=h-\frac{1}{2k}\left[(f_a-f_b)+\frac{k(f_b-f_a)}{k}\right]
+  =h.
+\end{equation}
+The other weight follows by symmetry (or by $\partial_{f_b}F=1-h$). The smooth
+intersection has the opposite sign in $h$; the same cancellation gives the same
+weights. The subtraction applies the cut weight with a minus sign.
+
+\subsection{Sweep Jacobian}
+
+Let $\vect u=\vect p-\vect C(t)$ with $t$ the clamped projection. The projection
+gives $\vect u\perp\vect d$ in the interior and
+$\nabla t=\vect d/\norm{\vect d}^2$, so
+$\partial\vect u/\partial\vect p=\mat I-\vect d\nabla t\T$. The map
+$\vect q=\vect A+\mat R_1[\mat D(t)\mat R_t\T\vect u]$ has the differential
+\begin{equation}
+  \dd\vect q=\mat R_1\Big[\mat D\mat R_t\T\dd\vect u
+  +\big(\mat D_t\mat R_t\T\vect u
+  +\mat D\,\dd\mat R_t\T\vect u\big)\dd t\Big],
+\end{equation}
+which is \cref{eq:sweep-jacobian}. The quaternion derivative is the standard
+slerp derivative; the rotation derivative is its skew matrix.
+
+\subsection{Trilinear gradient error}
+
+For a $C^2$ function, the trilinear interpolant $f_h$ satisfies
+$\norm{f-f_h}_\infty=O(h^2)$ and
+$\norm{\nabla f-\nabla f_h}_\infty=O(h)$ on a cell of size $h$. At a cell
+corner the interpolant's gradient is a one-sided difference of the three
+incident face neighbours, which is also $O(h)$. The measured sphere errors in
+Table~\ref{tab:trilinear-error} show the expected halving.
+
+% ============================================================================
+\section{Test plan}
+% ============================================================================
+
+A shared harness should compare every implementation against a high-accuracy
+central difference of its own \code{distance()}:
+\begin{enumerate}[leftmargin=1.3em,itemsep=2pt]
+\item \textbf{Random points.} Sample uniformly in a box around the shape,
+excluding the medial axis and the exact surface.
+\item \textbf{Non-uniform scale.} Run every primitive with at least one
+anisotropic transform, e.g.\ $(3,0.4,1.7)$, and with a rotation that is not
+axis-aligned.
+\item \textbf{Branch seams.} Sample near CSG seams, polyhedral edges, the cone
+base rim, the cylinder rim and the torus core. Check that the normal is finite
+and that the two one-sided limits are the expected subgradients.
+\item \textbf{Degeneracies.} Query the exact centre, axis, core circle and
+vertices; assert the documented fallback (not NaN).
+\item \textbf{Normalization.} Assert $\abs{\norm{\vect n}-1}<10^{-5}$ for every
+finite result.
+\item \textbf{Consistency.} Compare the analytic normal with the trilinear
+normal on a cell grid; report the angular difference distribution. This is the
+number that predicts the visual change.
+\item \textbf{Heightfield.} Compare the analytic $h_x,h_z$ with central
+differences of \code{getHeightAt()} at several steps; a bilinear raster should
+agree to rounding inside a texel.
+\item \textbf{Effects.} Compare with a small-step central difference only where
+the noise is $C^1$ (away from cell boundaries and the Voronoi seam).
+\item \textbf{Performance.} Time the octree build with the QEF normal unchanged,
+with the analytic normal, and with the fused sample. Use the same scene and
+report the delta.
+\end{enumerate}
+
+% ============================================================================
+\section{Documentation and API changes}
+% ============================================================================
+
+If the contract is adopted, the following documentation must change in the same
+commit:
+\begin{itemize}[leftmargin=1.1em,itemsep=2pt]
+\item \fpath{sdf/core/API.md}: add \code{normal()} and, if adopted,
+\code{sample()} to the \code{SignedDistanceFunction} signature block, with the
+world-space/unit/outward/fallback semantics.
+\item \fpath{sdf/core/README.md}: explain the two normal conventions (stored
+field vs surface projection) and link this report.
+\item \fpath{sdf/README.md}: add a note that the CPU normals are analytic for
+the covered classes and finite-difference for the rest.
+\item \fpath{sdf/primitives/API.md}, \fpath{sdf/operations/API.md},
+\fpath{sdf/effects/API.md}: add the per-class override signatures as they land.
+\item \fpath{space/README.md} and \fpath{docs/octree.tex}: record whether the
+QEF uses analytic or trilinear corner normals, and why.
+\item \fpath{docs/README.md}: index this report.
+\end{itemize}
+
+% ============================================================================
+\section*{Acknowledgements and artefact note}
+% ============================================================================
+
+The numerical checks in this report were run outside the engine on
+re-implementations of the exact C++ formulae, with central differences of the
+same formulae as the reference. They are a consistency check for the
+derivations, not a replacement for the engine's validation layer. The report
+does not modify the engine; it is a design input for a future change.
+
+\end{document}

@@ -26,3 +26,4 @@ negative inside the solid.
 - Effect and operation wrappers reference their operands; the caller must keep them alive for the lifetime of the wrapper.
 - Infinite heightfields are clipped by composing `IntersectedDistanceFunction` with a finite shape, and the octree caches one column sample per (x, z).
 - See `docs/octree.tex`, `docs/raymarch-displacement.md` and `docs/secondary_sdf_blending.md` for the terrain and in-shader displacement paths.
+- See [`docs/sdf-analytic-normals.tex`](../docs/sdf-analytic-normals.tex) for the feasibility analysis of true analytic gradients (`SignedDistanceFunction::normal`) versus the current lattice, heightfield and fragment finite differences, including per-primitive formulae.
