@@ -344,6 +344,10 @@ private:
     // swapchain resize).
     bool createHitRecordTargets(VulkanApp* app, uint32_t width, uint32_t height);
     void destroyHitRecordTargets(VulkanApp* app);
+    // Builds the single-pass fallback pipeline on first use. It is deliberately
+    // deferred: normal frames run the split pair, and compiling this large
+    // shader eagerly made cold startup consume minutes and several GB on RADV.
+    bool ensureSinglePassPipeline(VulkanApp* app);
     // True when the split pair can run for this slot/size this frame (pipelines,
     // descriptors, images, a bound table revision and a non-telemetry view).
     bool splitPathReady(uint32_t fi, uint32_t width, uint32_t height,

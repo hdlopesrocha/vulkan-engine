@@ -381,27 +381,19 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         cfg.depthFormat = VK_FORMAT_D32_SFLOAT;
 
         // This fragment is the engine's largest module (octree march + SDF
-        // shadows + water lobes + solid shading). The driver inlines every
-        // call site, so duplicate march/shade helpers multiply the compiled
-        // size; keep helper call sites single (see the shader's loop comments).
-        // The first pipeline build after a shader edit can take minutes on
-        // RADV, so announce it before the call instead of only reporting the
-        // elapsed time afterwards: a run log that stops here otherwise looks
-        // like a hang (see the split pair below).
-        std::cout << "[OctreeRaymarchRenderer] compiling single-pass raymarch "
-                     "pipeline..." << std::endl;
-        const auto compileStart = std::chrono::steady_clock::now();
-        pipeline_ = app->createGraphicsPipelineWithLayout(
-            { vertStage.info, fragStage.info },
-            std::vector<VkVertexInputBindingDescription>{},
-            std::vector<VkVertexInputAttributeDescription>{},
-            setLayouts, &pushRange, cfg, pipelineLayout_);
-        const double compileMs = std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - compileStart).count();
-
-        std::cout << "[OctreeRaymarchRenderer] pipeline=" << pipeline_
-                  << " layout=" << pipelineLayout_
-                  << " (compiled in " << compileMs << " ms)" << std::endl;
+        // shadows + water lobes + solid shading). Normal frames use the split
+        // trace/shade pair below; building the single-pass module eagerly cost
+        // minutes and several GB on RADV after every shader edit. Compile it on
+        // first use (telemetry view or split fallback) instead.
+        if (forceSinglePass_) {
+            if (!ensureSinglePassPipeline(app)) {
+                throw std::runtime_error("single-pass raymarch pipeline failed");
+            }
+        } else {
+            std::cout << "[OctreeRaymarchRenderer] single-pass pipeline deferred "
+                         "(compiled only for march telemetry/fallback)"
+                      << std::endl;
+        }
 
         // ── R1 pass 1: traversal (march -> hit record + depth) ─────────────
         // Its fragment writes the three RGBA32F record attachments (locations
@@ -532,11 +524,11 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                           : "; SDF raymarch disabled.")
                   << std::endl;
     }
-    if (pipeline_ != VK_NULL_HANDLE &&
-        (tracePipeline_ == VK_NULL_HANDLE || shadingPipeline_ == VK_NULL_HANDLE ||
-         shadingLayout_ == VK_NULL_HANDLE)) {
+    if (tracePipeline_ == VK_NULL_HANDLE || shadingPipeline_ == VK_NULL_HANDLE ||
+        shadingLayout_ == VK_NULL_HANDLE) {
         std::cerr << "[OctreeRaymarchRenderer] split traversal/shading unavailable; "
-                     "using the single-pass raymarch." << std::endl;
+                     "the single-pass fallback will compile on first draw."
+                  << std::endl;
     }
 
     // Once-per-revision payload derive pass (OctreeDerive.comp). It reuses the
@@ -1402,18 +1394,83 @@ void OctreeRaymarchRenderer::recordDerive(VkCommandBuffer cmd, uint32_t frameInd
     vkCmdPipelineBarrier2(cmd, &deriveDep);
 }
 
+bool OctreeRaymarchRenderer::ensureSinglePassPipeline(VulkanApp* app) {
+    if (pipeline_ != VK_NULL_HANDLE) return true;
+    if (!app || pipelineLayout_ == VK_NULL_HANDLE ||
+        app->getDescriptorSetLayout() == VK_NULL_HANDLE ||
+        app->getBrushParamsDescriptorSetLayout() == VK_NULL_HANDLE) {
+        return false;
+    }
+    try {
+        ShaderStage vertStage(
+            app->getOrCreateShaderModule("shaders/renderer/Fullscreen.vert.spv"),
+            VK_SHADER_STAGE_VERTEX_BIT);
+        ShaderStage fragStage(
+            app->getOrCreateShaderModule(
+                "shaders/renderer/octree/OctreeRaymarch.frag.spv"),
+            VK_SHADER_STAGE_FRAGMENT_BIT);
+        if (vertStage.info.module == VK_NULL_HANDLE ||
+            fragStage.info.module == VK_NULL_HANDLE) {
+            return false;
+        }
+
+        std::vector<VkDescriptorSetLayout> setLayouts = {
+            app->getDescriptorSetLayout(),
+            app->getBrushParamsDescriptorSetLayout(),
+            setLayout_
+        };
+        VkPushConstantRange pushRange{};
+        pushRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        pushRange.offset = 0;
+        pushRange.size = sizeof(PushConstants);
+
+        GraphicsPipelineConfig cfg{};
+        cfg.cullMode = VK_CULL_MODE_NONE;
+        cfg.depthTestEnable = true;
+        cfg.depthWriteEnable = true;
+        cfg.depthCompareOp = VK_COMPARE_OP_LESS;
+        cfg.colorFormats = { app->getSwapchainImageFormat() };
+        cfg.depthFormat = VK_FORMAT_D32_SFLOAT;
+
+        std::cout << "[OctreeRaymarchRenderer] compiling single-pass raymarch "
+                     "pipeline on first use..." << std::endl;
+        const auto compileStart = std::chrono::steady_clock::now();
+        pipeline_ = app->createGraphicsPipelineWithLayout(
+            { vertStage.info, fragStage.info },
+            std::vector<VkVertexInputBindingDescription>{},
+            std::vector<VkVertexInputAttributeDescription>{},
+            setLayouts, &pushRange, cfg, pipelineLayout_);
+        const double compileMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - compileStart).count();
+
+        // The app owns the shader modules; do not destroy them with the stage
+        // holders.
+        vertStage.info.module = VK_NULL_HANDLE;
+        fragStage.info.module = VK_NULL_HANDLE;
+
+        std::cout << "[OctreeRaymarchRenderer] single-pass pipeline=" << pipeline_
+                  << " (compiled in " << compileMs << " ms)" << std::endl;
+        return pipeline_ != VK_NULL_HANDLE;
+    } catch (const std::exception& e) {
+        std::cerr << "[OctreeRaymarchRenderer] single-pass pipeline failed ("
+                  << e.what() << ")" << std::endl;
+        return false;
+    }
+}
+
 void OctreeRaymarchRenderer::draw(VkCommandBuffer cmd, VulkanApp* app,
                                   uint32_t frameIndex, uint32_t width,
                                   uint32_t height, VkDescriptorSet mainSet,
                                   VkDescriptorSet brushSet) {
     const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
     if (!app || cmd == VK_NULL_HANDLE || width == 0 || height == 0 ||
-        pipeline_ == VK_NULL_HANDLE || sets_[fi] == VK_NULL_HANDLE ||
+        sets_[fi] == VK_NULL_HANDLE ||
         slotRevision_[fi] < 0 ||
         static_cast<size_t>(slotRevision_[fi]) >= revisions_.size() ||
         mainSet == VK_NULL_HANDLE || brushSet == VK_NULL_HANDLE) {
         return;
     }
+    if (pipeline_ == VK_NULL_HANDLE && !ensureSinglePassPipeline(app)) return;
     const SharedRevision& rev = revisions_[slotRevision_[fi]];
     if (rev.rootCount == 0 || rev.node.buffer == VK_NULL_HANDLE ||
         rev.root.buffer == VK_NULL_HANDLE) {

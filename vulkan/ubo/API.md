@@ -12,7 +12,9 @@ Block overview:
 
 | Type | Header | Size | Binding | GLSL twin |
 |---|---|---|---|---|
-| `UniformObject` | `UniformObject.hpp` | 336 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
+| `UniformObject` | `UniformObject.hpp` | 2080 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
+| `DirectionalLightUniform` | `DirectionalLightUniform.hpp` | 48 B | embedded array in `UniformObject` | `../../shaders/ubo/UniformObject.glsl` |
+| `PointLightUniform` | `PointLightUniform.hpp` | 48 B | embedded array in `UniformObject` | `../../shaders/ubo/UniformObject.glsl` |
 | `SkyUniform` | `SkyUniform.hpp` | 496 B | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
 | `WaterUBO` | `WaterUBO.hpp` | 176 B | post-process set 0, binding 5 | `../../shaders/ubo/WaterUBO.glsl` |
 | `WaterRenderUBO` | `WaterRenderUBO.hpp` | 32 B | set 0, binding 10 | `../../shaders/ubo/WaterRenderUBO.glsl` |
@@ -27,7 +29,7 @@ Block overview:
 | `TornadoSettings` | `TornadoSettings.hpp` | CPU-only | none | none (packed into `WindTornado`) |
 | `WindFieldSettings` | `WindFieldSettings.hpp` | CPU-only | none | none (packed into `WindField`) |
 
-### `UniformObject` (336 B)
+### `UniformObject` (2080 B)
 
 | Group | Fields / offsets |
 |---|---|
@@ -42,8 +44,28 @@ Block overview:
 | Secondary rays | `uint32_t reflectionsEnabled = 1u` @280; `uint32_t refractionsEnabled = 1u` @284 |
 | Diffuse GI | `uint32_t diffuseGIEnabled` @288; `uint32_t diffuseGISamples = 4u` @292; `float diffuseGIDistance = 128.0f` @296; `float diffuseGIIntensity = 1.0f` @300; `uint32_t diffuseGISteps = 48u` @304 |
 | Foliage | `glm::vec3 foliageTint` @320; `float foliageTintStrength` @332 (0 = authored vegetation colour) |
+| Scene lights | `glm::uvec4 lightCounts` @336 (x directional count, y point count); `DirectionalLightUniform directionalLights[4]` @352; `PointLightUniform pointLights[32]` @544 |
 
-`static_assert` pins the size to 336 bytes and every listed offset.
+`static_assert` pins the size to 2080 bytes and every listed offset.
+
+### `DirectionalLightUniform` (48 B)
+
+| Field | Type / offset |
+|---|---|
+| `directionEnabled` | `glm::vec4` @0 — xyz normalized direction FROM light toward scene, w enabled |
+| `colorShadow` | `glm::vec4` @16 — rgb colour × intensity, w `castShadows` |
+| `params` | `glm::vec4` @32 — x intensity, yzw reserved |
+
+### `PointLightUniform` (48 B)
+
+| Field | Type / offset |
+|---|---|
+| `positionRange` | `glm::vec4` @0 — xyz world position, w effective range (0 = unlimited) |
+| `colorShadow` | `glm::vec4` @16 — rgb colour × intensity, w `castShadows` |
+| `attenuation` | `glm::vec4` @32 — x constant, y linear, z quadratic, w enabled |
+
+`fillLightingUniform()` (`LightingUpload.hpp/.cpp`) writes these arrays every
+frame from the active scene's `LightCollection`; only enabled lights are packed.
 
 ### `SkyUniform` (496 B)
 
@@ -210,7 +232,15 @@ All fields are `glm::vec4` unless noted; offsets are sequential from 0 in 16-byt
 
 ## Free functions
 
-This folder declares no free functions.
+```cpp
+void fillLightingUniform(UniformObject& ubo,
+                         const lighting::LightCollection& lights);
+```
+
+`LightingUpload.hpp/.cpp`: packs only enabled lights (up to 4 directional/32
+point), fills `lightCounts`, and mirrors the first enabled directional into
+`lightDirection`/`lightElevation`/`lightColor`. With no enabled directional it
+writes zero colour and a night-safe `(0, 1, 0)` direction.
 
 ## Contracts
 

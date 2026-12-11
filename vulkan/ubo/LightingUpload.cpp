@@ -1,0 +1,74 @@
+#include "LightingUpload.hpp"
+
+#include <algorithm>
+
+#include "DirectionalLightUniform.hpp"
+#include "PointLightUniform.hpp"
+#include "../../lighting/DirectionalLight.hpp"
+#include "../../lighting/LightCollection.hpp"
+#include "../../lighting/PointLight.hpp"
+
+void fillLightingUniform(UniformObject& ubo,
+                         const lighting::LightCollection& lights) {
+    uint32_t directionalCount = 0;
+    uint32_t pointCount = 0;
+
+    lights.forEach([&](const lighting::Light& light) {
+        if (!light.enabled()) return;
+        switch (light.type()) {
+            case lighting::LightType::Directional: {
+                if (directionalCount >= kMaxDirectionalLights) break;
+                const auto& source =
+                    static_cast<const lighting::DirectionalLight&>(light);
+                DirectionalLightUniform& out =
+                    ubo.directionalLights[directionalCount];
+                out.directionEnabled =
+                    glm::vec4(source.getDirection(), 1.0f);
+                out.colorShadow =
+                    glm::vec4(source.getColor() * source.getIntensity(),
+                              source.castShadows() ? 1.0f : 0.0f);
+                out.params = glm::vec4(source.getIntensity(), 0.0f, 0.0f, 0.0f);
+                if (directionalCount == 0) {
+                    // Legacy single-sun consumers: sky disc, raster surfaces,
+                    // water reflection lobes and diffuse GI.
+                    ubo.lightDirection = source.getDirection();
+                    ubo.lightElevation = ubo.lightDirection.y;
+                    ubo.lightColor =
+                        source.getColor() * source.getIntensity();
+                }
+                ++directionalCount;
+                break;
+            }
+            case lighting::LightType::Point: {
+                if (pointCount >= kMaxPointLights) break;
+                const auto& source =
+                    static_cast<const lighting::PointLight&>(light);
+                PointLightUniform& out = ubo.pointLights[pointCount];
+                out.positionRange =
+                    glm::vec4(source.getPosition(), source.getRange());
+                out.colorShadow =
+                    glm::vec4(source.getColor() * source.getIntensity(),
+                              source.castShadows() ? 1.0f : 0.0f);
+                const glm::vec3 attenuation = source.getAttenuation();
+                out.attenuation = glm::vec4(attenuation.x, attenuation.y,
+                                            attenuation.z, 1.0f);
+                ++pointCount;
+                break;
+            }
+            default:
+                break;
+        }
+    });
+
+    // No enabled directional light: make the legacy day/night test read night
+    // (sunElevation = -lightElevation negative) and kill the direct sun colour.
+    // Shadow/disc consumers then see a dark key instead of a stale previous
+    // scene's sun.
+    if (directionalCount == 0) {
+        ubo.lightDirection = glm::vec3(0.0f, 1.0f, 0.0f);
+        ubo.lightElevation = 1.0f;
+        ubo.lightColor = glm::vec3(0.0f);
+    }
+
+    ubo.lightCounts = glm::uvec4(directionalCount, pointCount, 0u, 0u);
+}

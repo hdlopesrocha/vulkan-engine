@@ -7,6 +7,7 @@
 #include "../weather/Foliage.glsl"
 #include "../TextureMapping.glsl"
 #include "MaterialMixSample.glsl"
+#include "../lighting/SceneLighting.glsl"
 // Snow coverage computed by the raymarch hit (base-normal driven). The raster
 // path leaves this at -1 and computes it from the geometry normal below.
 #ifndef FRAG_SNOW_COVERAGE_DECLARED
@@ -251,37 +252,28 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
                                     snowOpacity * 0.6));
     }
 
-    // Lighting calculation
+    // ── Scene-owned lighting ─────────────────────────────────────────────
+    // The UBO carries every enabled light of the scene being rendered. The
+    // legacy single-sun fields hold its first enabled directional, so the sky,
+    // environment-reflection and raster paths keep their fast path; direct
+    // shading below iterates the full directional + point set.
     vec3 toLight = -normalize(ubo.lightDirection);
     float NdotL = max(dot(worldNormal, toLight), 0.0);
 
-    // Shadow calculation. SDF-raymarched surfaces evaluate direct sun
-    // visibility against the SAME octree representation that produced the hit
-    // (solidShadowTrace, defined by OctreeRaymarch.frag). The raster solid
-    // shader has no SDF primary ray / inherited LOD, so it keeps ambient and
-    // cloud shadowing but does not fabricate a sun-shadow approximation.
+    // Primary directional visibility, kept for the shadow debug views. The
+    // actual march happens once in the unified light loop below; this variable
+    // is filled with that loop's primary-light result.
     float shadow = 0.0;
-    if (ubo.shadowsEnabled != 0u) {
-        if (NdotL > 0.01) {
-#ifdef SOLID_SHADOW_TRACE
-            int solidShadowHint = 0;
-            shadow = solidShadowTrace(fragPosWorld, worldNormal, toLight, solidShadowHint);
-#else
-            shadow = 0.0;
-#endif
-        } else {
-            shadow = 1.0;
-        }
+    if (ubo.lightCounts.x > 0u && NdotL <= 0.01) {
+        shadow = 1.0;
     }
-    float totalShadow = shadow;
-    // Volumetric cloud shadows: project the fragment along the sun direction
-    // onto the three cloud slabs and attenuate direct light. Independent from
-    // the SDF sun visibility (clouds never brighten the shadow term).
-    // When the surface faces away (NdotL == 0) full shadow = 1.0 is kept.
+    float totalShadow = 0.0;
+    // Volumetric cloud shadows: project the fragment along the scene's primary
+    // sun onto the three cloud slabs. Clouds only attenuate that sun, not local
+    // point lights.
     float cloudShadow = 0.0;
-    if ((sky.cloudsEnabled != 0u) && NdotL > 0.01) {
+    if (ubo.lightCounts.x > 0u && (sky.cloudsEnabled != 0u) && NdotL > 0.01) {
         cloudShadow = cloudShadowAt(fragPosWorld);
-        totalShadow = 1.0 - (1.0 - totalShadow) * (1.0 - cloudShadow);
     }
 
     // Blend material parameters (ambient/specular) by barycentric weights.
@@ -298,7 +290,6 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     float aoBlend = (useAOf > 0.5 && aoEnabled) ? ambientOcclusion : 1.0;
     aoBlend = mix(1.0, aoBlend, aoFactor);
     vec3 ambient = albedoColor * blendedMatFlags.z * aoBlend;
-    vec3 diffuse = albedoColor * ubo.lightColor * NdotL * (1.0 - totalShadow);
 
     // Publish the inputs of the one-bounce diffuse GI term. The octree entry
     // point adds the bounce once after this function returns (see
@@ -310,19 +301,93 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     fragIndirectAO = aoBlend;
 #endif
 
-    // Specular
+    // Specular parameters shared by every light. Gate specular on NdotL to
+    // prevent non-physical specular on dark-side surfaces (normal-mapped
+    // worldNormal can make NdotL == 0 while still reflecting toward the
+    // viewer). Clamp shininess to >= 1.0 so pow(x, 0) == 1 never fires.
     vec3 viewDir = normalize(ubo.viewPosition - fragPosWorld);
-    vec3 reflectDir = reflect(-toLight, worldNormal);
     vec4 blendedSpec = c0.specularParams * w.x + c1.specularParams * w.y + c2.specularParams * w.z;
-    // Gate specular on NdotL to prevent non-physical specular on dark-side surfaces
-    // (normal-mapped worldNormal can make NdotL == 0 while still reflecting toward viewer).
-    // Clamp shininess to >= 1.0 so pow(x, 0) == 1 never fires.
     float shininess = max(blendedSpec.y, 1.0);
-    // Roughness modulates specular exponent: 0 = smooth (glossy), 1 = rough (diffuse)
+    // Roughness modulates specular exponent: 0 = smooth (glossy), 1 = rough.
     float specPower = mix(shininess, 1.0, roughnessValue * roughnessFactor);
     specPower = max(specPower, 1.0);
-    float spec = (NdotL > 0.0) ? pow(max(dot(viewDir, reflectDir), 0.0), specPower) : 0.0;
-    vec3 specular = ubo.lightColor * spec * (1.0 - totalShadow) * blendedSpec.x;
+
+    vec3 directDiffuse = vec3(0.0);
+    vec3 directSpecular = vec3(0.0);
+
+    // Directional lights. Index 0 is the scene's primary sun and is the only
+    // one that receives the volumetric cloud shadow (the cloud model is
+    // authored for that direction). Each light owns its shadow opt-in.
+    // Host-side packing guarantees directionalCount <= LIGHT_MAX_DIRECTIONAL
+    // and pointCount <= LIGHT_MAX_POINT. Do NOT wrap these in min(count, const):
+    // that gives the driver a compile-time trip bound and it may unroll the
+    // loop, duplicating the (very large) shadow march per light.
+    uint directionalCount = ubo.lightCounts.x;
+    uint pointCount = ubo.lightCounts.y;
+    uint lightCount = directionalCount + pointCount;
+
+    // One shared loop for both light types. Keeping a single
+    // solidShadowTraceRange call site is deliberate: the SDF shadow march is
+    // the largest inlined helper in this module, and cloning it per type made
+    // the RADV cold compile much slower.
+    for (uint i = 0u; i < lightCount; ++i) {
+        vec3 L;
+        vec3 radiance;
+        float shadowMaxT = 0.0;
+        bool castShadows = false;
+        bool primaryDirectional = false;
+
+        if (i < directionalCount) {
+            DirectionalLightData light = ubo.directionalLights[i];
+            L = -normalize(light.directionEnabled.xyz);
+            radiance = light.colorShadow.rgb;
+            castShadows = light.colorShadow.w > 0.5;
+            primaryDirectional = (i == 0u);
+            // Directional shadows use the scene's shadow-distance bound.
+            shadowMaxT = (ubo.shadowMaxDistance > 0.0)
+                ? min(ubo.shadowMaxDistance, max(ubo.farPlane, 1.0))
+                : max(ubo.farPlane, 1.0);
+        } else {
+            PointLightData light = ubo.pointLights[i - directionalCount];
+            vec3 delta = light.positionRange.xyz - fragPosWorld;
+            float distanceSquared = dot(delta, delta);
+            if (distanceSquared < 1.0e-8) continue;
+            float distanceToLight = sqrt(distanceSquared);
+            float range = light.positionRange.w;
+            if (range > 0.0 && distanceToLight > range) continue;
+            L = delta / distanceToLight;
+            radiance = light.colorShadow.rgb *
+                       sceneLightAttenuation(light.attenuation.xyz,
+                                             distanceToLight);
+            castShadows = light.colorShadow.w > 0.5;
+            // Finite shadow ray: stop at the light. The 1 mm trim keeps the
+            // endpoint from self-intersecting while still allowing occluders
+            // right up to the light to register.
+            shadowMaxT = max(distanceToLight - 1.0e-3, 0.0);
+        }
+
+        float ndl = max(dot(worldNormal, L), 0.0);
+        if (ndl <= 0.0) continue;
+
+        float visibility = 0.0;
+        if (ubo.shadowsEnabled != 0u && castShadows && shadowMaxT > 0.0) {
+#ifdef SOLID_SHADOW_TRACE
+            int shadowHint = 0;
+            visibility = solidShadowTraceRange(fragPosWorld, worldNormal, L,
+                                               shadowMaxT, shadowHint);
+#endif
+        }
+        if (primaryDirectional) {
+            shadow = visibility;
+            visibility = 1.0 - (1.0 - visibility) * (1.0 - cloudShadow);
+        }
+        float lit = 1.0 - visibility;
+        directDiffuse += albedoColor * radiance * ndl * lit;
+        vec3 reflectDir = reflect(-L, worldNormal);
+        float spec = (ndl > 0.0) ? pow(max(dot(viewDir, reflectDir), 0.0), specPower) : 0.0;
+        directSpecular += radiance * spec * lit * blendedSpec.x;
+    }
+    totalShadow = 1.0 - (1.0 - shadow) * (1.0 - cloudShadow);
 
     // Environment reflection: procedural sky gradient plus the cheap
     // single-sample cloud approximation, evaluated along the mirror direction.
@@ -626,7 +691,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // Energy-conserving blend between lit color and environment reflection.
     // reflectionStrength=0 → lit color only; =1 → physical Fresnel mirror
     // (~4% at normal incidence, full mirror at grazing angles).
-    vec3 litColor = ambient + diffuse + specular;
+    vec3 litColor = ambient + directDiffuse + directSpecular;
     vec3 finalColor = mix(litColor, envReflection, envFresnelFactor);
 
     // REMOVE mode: smoothly fade between red tint and brush texture at 1Hz

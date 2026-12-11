@@ -1,7 +1,7 @@
 #ifndef UNIFORM_OBJECT_GLSL
 #define UNIFORM_OBJECT_GLSL
 
-// Canonical scene UBO (std140, 336 B). Single definition shared with the CPU:
+// Canonical scene UBO (std140, 2080 B). Single definition shared with the CPU:
 // vulkan/ubo/UniformObject.hpp — same names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
 //   viewProjection 0, invViewProjection 64, viewPosition 128,
@@ -17,9 +17,25 @@
 //   shadowMaxDistance 272, shadowMaxSteps 276, reflectionsEnabled 280,
 //   refractionsEnabled 284, diffuseGIEnabled 288, diffuseGISamples 292,
 //   diffuseGIDistance 296, diffuseGIIntensity 300, diffuseGISteps 304,
-//   raymarchLodPixels 308, raymarchLodFullDist 312, raymarchLodFarDist 316.
-// Block size 320.
+//   raymarchLodPixels 308, raymarchLodFullDist 312, raymarchLodFarDist 316,
+//   foliageTint 320, foliageTintStrength 332, lightCounts 336,
+//   directionalLights 352, pointLights 544.
 // Flags are uint (compare with == 0u / != 0u); debugMode is int.
+const uint LIGHT_MAX_DIRECTIONAL = 4u;
+const uint LIGHT_MAX_POINT = 32u;
+
+struct DirectionalLightData {
+    vec4 directionEnabled; // xyz FROM light toward scene, w enabled
+    vec4 colorShadow;      // rgb colour*intensity, w castShadows
+    vec4 params;           // x intensity, yzw reserved
+};
+
+struct PointLightData {
+    vec4 positionRange;    // xyz world position, w range (0 = unlimited)
+    vec4 colorShadow;      // rgb colour*intensity, w castShadows
+    vec4 attenuation;      // x constant, y linear, z quadratic, w enabled
+};
+
 struct UniformObject {
     mat4 viewProjection;        // offset   0
     mat4 invViewProjection;     // offset  64
@@ -68,6 +84,10 @@ struct UniformObject {
     // Seasonal foliage tint (weather/Foliage.glsl).
     vec3 foliageTint;              // offset 320  target seasonal colour
     float foliageTintStrength;     // offset 332  0 = authored vegetation colour
+    // Scene-owned lighting (packed from the rendered scene's LightCollection).
+    uvec4 lightCounts;             // offset 336  x directional, y point
+    DirectionalLightData directionalLights[LIGHT_MAX_DIRECTIONAL]; // offset 352
+    PointLightData pointLights[LIGHT_MAX_POINT];                   // offset 544
 };
 
 #endif // UNIFORM_OBJECT_GLSL

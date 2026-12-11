@@ -21,6 +21,7 @@ None of these files is a stage entry point; they are included by entry-point sha
 | `solid/MaterialMixCore.glsl` | set 0 binding 17 | `layout(std430) readonly buffer MaterialMixRefs { MaterialMixRefGpu materialMixRefs[]; }` |
 
 Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.glsl`, `Common.glsl`) declare no bindings.
+`lighting/SceneLighting.glsl` declares no bindings; it only provides `float sceneLightAttenuation(vec3 coefficients, float distanceToLight)`.
 
 ## Functions
 

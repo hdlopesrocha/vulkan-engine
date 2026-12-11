@@ -4,7 +4,10 @@
 
 #include <glm/glm.hpp>
 
-// Canonical scene UBO (std140, 336 B). Single definition shared with the GLSL
+#include "DirectionalLightUniform.hpp"
+#include "PointLightUniform.hpp"
+
+// Canonical scene UBO (std140, 2080 B). Single definition shared with the GLSL
 // twin shaders/ubo/UniformObject.glsl — same names, fields and offsets;
 // uploaded verbatim (memcpy) by MyApp/ImpostorCapture.
 // Matrices and position/light/colour vectors keep their conceptual grouping;
@@ -95,8 +98,19 @@ struct alignas(16) UniformObject {
     // authored vegetation colour untouched.
     alignas(16) glm::vec3 foliageTint{1.0f}; // offset 320
     float foliageTintStrength = 0.0f;        // offset 332
+    // Scene-owned lighting packed from the rendered scene's LightCollection.
+    // x = directional count (<= kMaxDirectionalLights),
+    // y = point count (<= kMaxPointLights), zw reserved.
+    // The first enabled directional also fills lightDirection/lightColor above
+    // for every legacy single-sun consumer (sky, raster, water, GI).
+    alignas(16) glm::uvec4 lightCounts{0u, 0u, 0u, 0u}; // offset 336
+    alignas(16) DirectionalLightUniform
+        directionalLights[kMaxDirectionalLights]{}; // offset 352
+    alignas(16) PointLightUniform
+        pointLights[kMaxPointLights]{}; // offset 544
 };
-static_assert(sizeof(UniformObject) == 336, "UniformObject must be 336 bytes (std140)");
+static_assert(sizeof(UniformObject) == 2080,
+              "UniformObject must be 2080 bytes (std140)");
 static_assert(offsetof(UniformObject, viewProjection) == 0, "viewProjection offset");
 static_assert(offsetof(UniformObject, invViewProjection) == 64, "invViewProjection offset");
 static_assert(offsetof(UniformObject, viewPosition) == 128, "viewPosition offset");
@@ -140,3 +154,8 @@ static_assert(offsetof(UniformObject, raymarchLodFullDist) == 312, "raymarchLodF
 static_assert(offsetof(UniformObject, raymarchLodFarDist) == 316, "raymarchLodFarDist offset");
 static_assert(offsetof(UniformObject, foliageTint) == 320, "foliageTint offset");
 static_assert(offsetof(UniformObject, foliageTintStrength) == 332, "foliageTintStrength offset");
+static_assert(offsetof(UniformObject, lightCounts) == 336, "lightCounts offset");
+static_assert(offsetof(UniformObject, directionalLights) == 352,
+              "directionalLights offset");
+static_assert(offsetof(UniformObject, pointLights) == 544,
+              "pointLights offset");

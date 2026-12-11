@@ -99,7 +99,8 @@ Internal pattern helpers (not consumer-facing): `rmSdHexagon2`, `rmTriangleScale
 - `bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps, out vec3 hitPos, out uint hitNode, out vec3 hitNormal)` — one-bounce GI ray.
 - `vec3 solidIndirectDiffuse(vec3 p, vec3 n, vec3 albedo, float ao)` — diffuse bounce term.
 - `bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax, float lodCell, float biasDist, int stepBudget, out float occlT, inout float visibility)` — LOD-locked shadow march.
-- `float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint)` — terrain sun visibility.
+- `float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint)` — terrain sun visibility, bounded by `ubo.shadowMaxDistance`/far plane.
+- `float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float maxT, out int shadowHint)` — finite-length variant used by point lights; traversal never considers geometry past `maxT`, so an occluder beyond the light cannot shadow it.
 - `float rmSdfAO(uint rootNode, uint hitNode, vec3 p, vec3 n, int material, float radius)` — SDF ambient occlusion of the displaced surface.
 - `RmHitShading rmResolveHitShading(uint rootNode, uint node, int material, vec3 hitPos, vec3 rd, vec3 acceptedNormal)` — reconstruct base point/material blend/normal for a hit.
 - `void rmWriteFragGlobals(vec3 hitPos, RmHitShading h)` — fill the shared fragment globals consumed by `shadeSolidSurface()`.

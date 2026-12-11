@@ -2,6 +2,19 @@
 
 Octree SDF raymarch terrain path and the only solid/water terrain renderer. `OctreeRaymarchRenderer` owns the set-2 node-table descriptors, the revision-shared node/root buffers and the fullscreen raymarch pipelines. The CPU builds an `OctreeRaymarchTable`; `upload()` publishes it into immutable device-local node/root buffers for a frame slot only when its revision differs, gathering only changed node ranges from a persistent host mirror and device-copying the rest, and the fragment pass marches every terrain layer, keeping the nearest solid or water hit.
 
+The shaded surface consumes the active scene's light collection from the shared
+`UniformObject`: every enabled directional and point light is accumulated in
+`shadeSolidSurface()` (`shaders/includes/solid/SolidSurface.glsl`) with the
+material diffuse/specular response. Directional lights use the SDF sun shadow;
+point lights use the finite-length `solidShadowTraceRange()` and their
+position/distance attenuation, so a light moved near or into geometry behaves
+correctly. There is no global sun fallback.
+
+The single-pass `OctreeRaymarch.frag` pipeline is built lazily on first use
+(march-telemetry debug views or a split-path fallback). Normal frames use the
+split trace/shade pair, and deferring the single-pass module avoids a long,
+memory-heavy cold compile at startup after a shader edit.
+
 **API reference:** [API.md](API.md)
 
 ## Contents

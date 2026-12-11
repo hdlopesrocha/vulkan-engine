@@ -143,6 +143,10 @@ bool rmRootVisible(uint root) {
 // the shared shading body, defined below once the march helpers exist.
 #define SOLID_SHADOW_TRACE 1
 float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint);
+// Finite-length variant used by point lights: the ray stops at maxT, so
+// geometry beyond the light never occludes it.
+float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float maxT,
+                            out int shadowHint);
 
 // One-bounce diffuse GI. shadeSolidSurface() publishes the albedo / shading
 // normal / ambient occlusion it actually used; the octree entry point applies
@@ -2748,7 +2752,8 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
 // light is blocked, 0.0 when it is visible (the convention used by
 // shadeSolidSurface). No raster CSM term is sampled: terrain shadows are
 // evaluated against the same octree representation that rendered the surface.
-float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint) {
+float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float rangeLimit,
+                            out int shadowHint) {
     shadowHint = 0;
     if (ubo.shadowsEnabled == 0u) return 0.0;
 
@@ -2794,9 +2799,10 @@ float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint) {
     vec3 rd = toSun;
     vec3 invRd = vec3(rmInvComp(rd.x), rmInvComp(rd.y), rmInvComp(rd.z));
 
-    float maxT = (ubo.shadowMaxDistance > 0.0)
-        ? min(ubo.shadowMaxDistance, max(ubo.farPlane, 1.0))
-        : max(ubo.farPlane, 1.0);
+    float maxT = rangeLimit;
+    if (!(maxT > 0.0)) {
+        maxT = max(ubo.farPlane, 1.0);
+    }
 
     // Front-to-back root intervals among SOLID roots only: water is
     // transparent and must not cast an opaque shadow.
@@ -2878,6 +2884,14 @@ float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint) {
     }
     rmShadowFieldPass = false;
     return clamp(1.0 - visibility, 0.0, 1.0);
+}
+
+// Directional-sun wrapper: same march bounded by the scene shadow distance.
+float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint) {
+    float maxT = (ubo.shadowMaxDistance > 0.0)
+        ? min(ubo.shadowMaxDistance, max(ubo.farPlane, 1.0))
+        : max(ubo.farPlane, 1.0);
+    return solidShadowTraceRange(p, n, l, maxT, shadowHint);
 }
 
 // ── Ray-marched water surface waves ───────────────────────────────────────

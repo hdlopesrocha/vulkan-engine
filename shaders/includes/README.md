@@ -16,6 +16,7 @@ Shared GLSL include library used by both entry-point families. Files here declar
 | `Common.glsl` | Small shared helpers such as `sampleHeight()` with per-material inversion flags. |
 | `BlendModes.glsl` | Nineteen W3C-style blend modes used by the video layer composite; indices match `MaterialBlendMode` in `types/MaterialProperties.hpp`. |
 | `DebugModes.glsl` | Debug view ids mirroring `vulkan/includes/debug/DebugMode.hpp`, shared by solid, water, sky, vegetation and octree paths (including the hierarchical material-mixing views 65–69 and the material-driven vegetation views 70–75). |
+| `lighting/SceneLighting.glsl` | Scene-light helpers shared by the solid/raymarch shading: `sceneLightAttenuation()` for the `(kc, kl, kq)` point-light falloff. The light arrays themselves are in `UniformObject`. |
 | `Hsv.glsl` | HSV to RGB and RGB to HSV conversion in the engine's H range [0, 360]. |
 | `brush/` | CPU brush-stack SDF mirror used by the brush preview and paint/remove tests. |
 | `foliage/` | Leaf-atlas grid/UV helpers, card wind functions and the shared foliage push-constant block. |
