@@ -587,6 +587,16 @@ clean:
 debug: BUILD = debug
 debug: all
 	
+# FFmpeg development libraries for services/VideoTextureService (video
+# materials and the VideoSphere test shapes). Optional: without them the
+# service compiles to a stub, but no clip can decode. This installs only the
+# video dependencies; `make install` includes the same packages plus the rest
+# of the toolchain. Builds never run sudo on their own.
+.PHONY: video-deps
+video-deps:
+	sudo apt install -y libavformat-dev libavcodec-dev libavutil-dev \
+		libswscale-dev libswresample-dev
+
 install:
 	sudo apt install vulkan-validationlayers
 	sudo apt install glslang-tools
