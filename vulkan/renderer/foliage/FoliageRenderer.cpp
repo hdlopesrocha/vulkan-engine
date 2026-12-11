@@ -26,8 +26,11 @@ struct FoliagePushConstants {
     glm::vec4 flutter;
     // x = alpha cutoff; yzw reserved for future LOD controls.
     glm::vec4 render;
+    // x = first shared card, y = cards in this model, z = first tree
+    // transform, w = tree transforms in this draw.
+    glm::uvec4 layer;
 };
-static_assert(sizeof(FoliagePushConstants) == 48, "Foliage push constant size");
+static_assert(sizeof(FoliagePushConstants) == 64, "Foliage push constant size");
 
 struct QuadVertex {
     glm::vec2 position;
@@ -118,24 +121,32 @@ bool FoliageRenderer::init(VulkanApp* app) {
         return false;
     }
 
-    VkDescriptorSetLayoutBinding bindings[3]{};
+    VkDescriptorSetLayoutBinding bindings[5]{};
     for (uint32_t i = 0; i < 3; ++i) {
         bindings[i].binding = i;
         bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         bindings[i].descriptorCount = 1;
         bindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     }
+    for (uint32_t i = 3; i < 5; ++i) {
+        bindings[i].binding = i;
+        bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        bindings[i].descriptorCount = 1;
+        bindings[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    }
 
     try {
         DescriptorAllocator allocator{device, app};
         descriptorSetLayout_ = allocator.createLayout(
-            bindings, 3, 0, nullptr, "FoliageRenderer: descriptor set layout");
+            bindings, 5, 0, nullptr, "FoliageRenderer: descriptor set layout");
 
-        VkDescriptorPoolSize poolSize{};
-        poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        poolSize.descriptorCount = 3;
+        VkDescriptorPoolSize poolSizes[2]{};
+        poolSizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        poolSizes[0].descriptorCount = 3;
+        poolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        poolSizes[1].descriptorCount = 2;
         descriptorPool_ = allocator.createPool(
-            &poolSize, 1, 1, 0, "FoliageRenderer: descriptor pool");
+            poolSizes, 2, 1, 0, "FoliageRenderer: descriptor pool");
         descriptorSet_ = allocator.allocateSet(
             descriptorPool_, descriptorSetLayout_,
             "FoliageRenderer: descriptor set");
@@ -391,28 +402,14 @@ bool FoliageRenderer::createPipeline(VulkanApp* app) {
     stages[1].module = fragment;
     stages[1].pName = "main";
 
-    VkVertexInputBindingDescription bindings[2]{};
+    VkVertexInputBindingDescription bindings[1]{};
     bindings[0] = {0, sizeof(QuadVertex), VK_VERTEX_INPUT_RATE_VERTEX};
-    bindings[1] = {1, sizeof(foliage::FoliageInstance),
-                   VK_VERTEX_INPUT_RATE_INSTANCE};
 
-    VkVertexInputAttributeDescription attributes[7]{};
+    VkVertexInputAttributeDescription attributes[2]{};
     attributes[0] = {0, 0, VK_FORMAT_R32G32_SFLOAT,
                      static_cast<uint32_t>(offsetof(QuadVertex, position))};
     attributes[1] = {1, 0, VK_FORMAT_R32G32_SFLOAT,
                      static_cast<uint32_t>(offsetof(QuadVertex, uv))};
-    // FoliageInstance is the GPU layout: each attribute reads four consecutive
-    // floats, starting at the named field (xyz + the scalar that follows it).
-    attributes[2] = {2, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(foliage::FoliageInstance, center))};
-    attributes[3] = {3, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(foliage::FoliageInstance, axisX))};
-    attributes[4] = {4, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(foliage::FoliageInstance, axisY))};
-    attributes[5] = {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(foliage::FoliageInstance, axisZ))};
-    attributes[6] = {6, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
-                     static_cast<uint32_t>(offsetof(foliage::FoliageInstance, tint))};
 
     VkPushConstantRange range{};
     range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -430,9 +427,9 @@ bool FoliageRenderer::createPipeline(VulkanApp* app) {
 
     auto [pipeline, layout] = app->createGraphicsPipeline(
         {stages[0], stages[1]},
-        std::vector<VkVertexInputBindingDescription>{bindings[0], bindings[1]},
+        std::vector<VkVertexInputBindingDescription>{bindings[0]},
         std::vector<VkVertexInputAttributeDescription>(
-            attributes, attributes + 7),
+            attributes, attributes + 2),
         std::vector<VkDescriptorSetLayout>{app->getDescriptorSetLayout(),
                                            descriptorSetLayout_},
         &range, config);
@@ -487,8 +484,11 @@ void FoliageRenderer::destroyPipeline(VulkanApp* app) {
 
 void FoliageRenderer::cleanup(VulkanApp* app) {
     if (app) {
-        if (instanceBuffer_.buffer != VK_NULL_HANDLE) {
-            app->destroyBuffer(instanceBuffer_);
+        if (cardBuffer_.buffer != VK_NULL_HANDLE) {
+            app->destroyBuffer(cardBuffer_);
+        }
+        if (treeBuffer_.buffer != VK_NULL_HANDLE) {
+            app->destroyBuffer(treeBuffer_);
         }
         // Reverse creation order: the pipeline layout refers to the descriptor
         // set layout, so it must be destroyed first.
@@ -511,8 +511,11 @@ void FoliageRenderer::cleanup(VulkanApp* app) {
         destroyAtlas(app, paramsAtlas_);
     }
 
-    instanceBuffer_ = {};
+    cardBuffer_ = {};
+    treeBuffer_ = {};
+    layers_.clear();
     instanceCount_ = 0;
+    visibleInstanceCount_ = 0;
     descriptorPool_ = VK_NULL_HANDLE;
     descriptorSet_ = VK_NULL_HANDLE;
     descriptorSetLayout_ = VK_NULL_HANDLE;
@@ -523,60 +526,129 @@ void FoliageRenderer::cleanup(VulkanApp* app) {
     initialized_ = false;
 }
 
-bool FoliageRenderer::setInstances(VulkanApp* app,
-                                   std::span<const foliage::FoliageInstance> instances) {
+bool FoliageRenderer::setForest(VulkanApp* app,
+                                std::span<const CardLayer> layers) {
     if (!app) return false;
     if (!initialized_ && !init(app)) return false;
 
-    if (instances.empty()) {
+    std::vector<foliage::FoliageInstance> cards;
+    std::vector<GpuTree> trees;
+    std::vector<LayerDraw> draws;
+    draws.reserve(layers.size());
+
+    for (const CardLayer& layer : layers) {
+        if (layer.cards.empty() || layer.trees.empty()) continue;
+        LayerDraw draw;
+        draw.cardOffset = static_cast<uint32_t>(cards.size());
+        draw.cardCount = static_cast<uint32_t>(layer.cards.size());
+        draw.treeOffset = static_cast<uint32_t>(trees.size());
+        draw.treeCount = static_cast<uint32_t>(layer.trees.size());
+        cards.insert(cards.end(), layer.cards.begin(), layer.cards.end());
+        trees.reserve(trees.size() + layer.trees.size());
+        for (const Transformation& tree : layer.trees) {
+            const glm::quat q = glm::normalize(tree.quaternion);
+            GpuTree gpu;
+            gpu.position = glm::vec4(tree.translate, 0.0f);
+            gpu.scale = glm::vec4(tree.scale, 0.0f);
+            gpu.rotation = glm::vec4(q.x, q.y, q.z, q.w);
+            trees.push_back(gpu);
+        }
+        draws.push_back(draw);
+    }
+
+    if (cards.empty() || trees.empty() || draws.empty()) {
         clearInstances(app);
         return true;
     }
 
-    // FoliageInstance is the shader's instance layout (five 16-byte vec4
-    // attributes), so the completed CPU vector is uploaded verbatim: no
-    // duplicate per-card buffer and no per-field repack. The shared unit quad
-    // (4 vertices / 6 indices) lives in its own buffers and is never repeated
-    // per tree.
-    const VkDeviceSize instanceBytes =
-        static_cast<VkDeviceSize>(instances.size() * sizeof(foliage::FoliageInstance));
-
-    // Debug-only dump for the offline overdraw heatmap (no per-frame cost
-    // when the variable is unset). Writes the exact GPU instance records the
-    // vertex shader consumes, so tools/overdraw_heatmap.py can replay the
-    // cards at the captured camera without touching the renderer.
+    // Debug-only world-space expansion for the offline overdraw heatmap. The
+    // runtime renderer never expands the shared cards; this preserves the old
+    // dump format for tools/overdraw_heatmap.py when the variable is set.
     if (const char* dumpPath = std::getenv("VULKAN_DUMP_FOLIAGE")) {
         const std::string file = std::string(dumpPath) + ".bin";
         if (FILE* f = std::fopen(file.c_str(), "wb")) {
-            const uint32_t n = static_cast<uint32_t>(instances.size());
+            std::vector<foliage::FoliageInstance> expanded;
+            for (const CardLayer& layer : layers) {
+                for (const Transformation& tree : layer.trees) {
+                    const glm::quat q = glm::normalize(tree.quaternion);
+                    const float sizeScale = std::max(
+                        {std::abs(tree.scale.x), std::abs(tree.scale.y),
+                         std::abs(tree.scale.z), 0.0f});
+                    for (const foliage::FoliageInstance& card : layer.cards) {
+                        foliage::FoliageInstance out = card;
+                        out.center = tree.translate +
+                            q * (tree.scale * card.center);
+                        out.size = card.size * sizeScale;
+                        out.axisX = glm::normalize(q * (tree.scale * card.axisX));
+                        out.axisY = glm::normalize(q * (tree.scale * card.axisY));
+                        out.axisZ = glm::normalize(q * (tree.scale * card.axisZ));
+                        expanded.push_back(out);
+                    }
+                }
+            }
+            const uint32_t n = static_cast<uint32_t>(expanded.size());
             std::fwrite(&n, sizeof(n), 1, f);
-            std::fwrite(instances.data(), sizeof(foliage::FoliageInstance), n, f);
+            std::fwrite(expanded.data(), sizeof(foliage::FoliageInstance), n, f);
             std::fclose(f);
         }
     }
 
-    if (instanceBuffer_.buffer != VK_NULL_HANDLE) {
-        app->destroyBuffer(instanceBuffer_);
-        instanceBuffer_ = {};
-        instanceCount_ = 0;
+    if (cardBuffer_.buffer != VK_NULL_HANDLE) {
+        app->destroyBuffer(cardBuffer_);
+        cardBuffer_ = {};
+    }
+    if (treeBuffer_.buffer != VK_NULL_HANDLE) {
+        app->destroyBuffer(treeBuffer_);
+        treeBuffer_ = {};
+    }
+    layers_.clear();
+    instanceCount_ = 0;
+
+    const VkDeviceSize cardBytes = static_cast<VkDeviceSize>(
+        cards.size() * sizeof(foliage::FoliageInstance));
+    const VkDeviceSize treeBytes =
+        static_cast<VkDeviceSize>(trees.size() * sizeof(GpuTree));
+    cardBuffer_ = app->createDeviceLocalBuffer(
+        cards.data(), cardBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    treeBuffer_ = app->createDeviceLocalBuffer(
+        trees.data(), treeBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    if (cardBuffer_.buffer == VK_NULL_HANDLE || treeBuffer_.buffer == VK_NULL_HANDLE) {
+        clearInstances(app);
+        return false;
     }
 
-    instanceBuffer_ = app->createDeviceLocalBuffer(
-        instances.data(), instanceBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-    instanceCount_ = instanceBuffer_.buffer != VK_NULL_HANDLE
-                         ? static_cast<uint32_t>(instances.size())
-                         : 0u;
+    size_t rendered = 0;
+    for (const LayerDraw& draw : draws) {
+        rendered += static_cast<size_t>(draw.cardCount) * draw.treeCount;
+    }
+    instanceCount_ = static_cast<uint32_t>(rendered);
     visibleInstanceCount_ = instanceCount_;
-    if (instanceCount_ == 0) return false;
-    std::cout << "[FoliageRenderer] " << instanceCount_ << " leaf cards\n";
+    layers_ = std::move(draws);
+
+    DescriptorWriter(app->getDevice())
+        .writeBuffer(descriptorSet_, 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                     cardBuffer_.buffer, 0, cardBytes)
+        .writeBuffer(descriptorSet_, 4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                     treeBuffer_.buffer, 0, treeBytes)
+        .flush();
+
+    std::cout << "[FoliageRenderer] " << layers_.size()
+              << " shared card sets, " << trees.size()
+              << " tree transforms, " << instanceCount_
+              << " rendered cards\n";
     return true;
 }
 
 void FoliageRenderer::clearInstances(VulkanApp* app) {
-    if (app && instanceBuffer_.buffer != VK_NULL_HANDLE) {
-        app->destroyBuffer(instanceBuffer_);
+    if (app && cardBuffer_.buffer != VK_NULL_HANDLE) {
+        app->destroyBuffer(cardBuffer_);
     }
-    instanceBuffer_ = {};
+    if (app && treeBuffer_.buffer != VK_NULL_HANDLE) {
+        app->destroyBuffer(treeBuffer_);
+    }
+    cardBuffer_ = {};
+    treeBuffer_ = {};
+    layers_.clear();
     instanceCount_ = 0;
     visibleInstanceCount_ = 0;
 }
@@ -630,13 +702,10 @@ void FoliageRenderer::draw(VulkanApp* app, VkCommandBuffer commandBuffer,
                              std::max(settings_.cullDistance, 0.0f));
     push.render = glm::vec4(
         std::clamp(settings_.alphaCutoff, 0.01f, 0.99f), 0.0f, 0.0f, 0.0f);
-    vkCmdPushConstants(commandBuffer, pipelineLayout_,
-                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                       0, sizeof(push), &push);
 
-    VkBuffer vertexBuffers[2] = {quadVertexBuffer_.buffer, instanceBuffer_.buffer};
-    VkDeviceSize offsets[2] = {0, 0};
-    vkCmdBindVertexBuffers(commandBuffer, 0, 2, vertexBuffers, offsets);
+    VkBuffer vertexBuffer = quadVertexBuffer_.buffer;
+    VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer, &offset);
     vkCmdBindIndexBuffer(commandBuffer, quadIndexBuffer_.buffer, 0,
                          VK_INDEX_TYPE_UINT32);
 
@@ -665,8 +734,25 @@ void FoliageRenderer::draw(VulkanApp* app, VkCommandBuffer commandBuffer,
             std::fclose(f);
         }
     }
-    vkCmdDrawIndexed(commandBuffer, quadIndexCount_, visibleInstanceCount_, 0,
-                     0, 0);
+    // One draw per shared card set. gl_InstanceIndex restarts at 0 for each
+    // draw; the shader splits it into card and tree indices with the layer
+    // push constant. A partial trailing visibility trim limits the first
+    // draws and then stops.
+    uint32_t remaining = visibleInstanceCount_;
+    for (const LayerDraw& draw : layers_) {
+        if (remaining == 0) break;
+        const uint32_t total = draw.cardCount * draw.treeCount;
+        if (total == 0) continue;
+        const uint32_t count = std::min(total, remaining);
+        push.layer = glm::uvec4(draw.cardOffset, draw.cardCount,
+                                draw.treeOffset, draw.treeCount);
+        vkCmdPushConstants(commandBuffer, pipelineLayout_,
+                           VK_SHADER_STAGE_VERTEX_BIT |
+                               VK_SHADER_STAGE_FRAGMENT_BIT,
+                           0, sizeof(push), &push);
+        vkCmdDrawIndexed(commandBuffer, quadIndexCount_, count, 0, 0, 0);
+        remaining -= count;
+    }
 }
 
 glm::u8vec4 FoliageRenderer::atlasPreviewPixel(uint32_t x, uint32_t y) const {

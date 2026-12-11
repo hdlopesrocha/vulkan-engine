@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -19,7 +20,8 @@ class TreeHandler;
 // Deterministic CPU card builder. It reads the foliage clusters that
 // TreeGenerator already placed on the outer branches and expands each cluster
 // into a handful of textured leaf cards. No GPU work happens here; the
-// resulting vector is uploaded once with FoliageRenderer::setInstances().
+// resulting vector or the shared buildTemplate() set is uploaded once with
+// FoliageRenderer::setForest().
 //
 // Branch geometry stays static. The cards use a height-based stiffness ramp so
 // cluster cards near the crown sway more than cards near the trunk; the SDF
@@ -45,6 +47,18 @@ public:
         int leafTypeOverride = -1,
         const glm::vec3& tint = glm::vec3(1.0f),
         float viewDistance = 0.0f);
+
+    // Builds one shared card arrangement for a tree model in normalized tree
+    // space. Every instance of the model references this set and applies its
+    // own Transformation on the GPU; the per-instance seed is deliberately not
+    // used here. The returned vector is immutable after construction.
+    static std::shared_ptr<const std::vector<FoliageInstance>> buildTemplate(
+        const tree::TreeHandler& tree,
+        TreeFamily family,
+        const FoliageSettings& settings,
+        std::uint32_t seed = 0u,
+        int leafTypeOverride = -1,
+        const glm::vec3& tint = glm::vec3(1.0f));
 
     // Append variant used by buildAll() and by loaders that already own the
     // destination vector. See buildTree() for the card-LOD distance.

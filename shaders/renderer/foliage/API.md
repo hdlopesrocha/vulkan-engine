@@ -6,17 +6,25 @@ Graphics-stage interface for the instanced leaf-card pipeline.
 
 ### `Foliage.vert` — vertex
 
-Attributes:
+Vertex attributes (only the shared quad; card/tree data are storage buffers):
 
 | Location | Binding | Format | Meaning |
 |---|---|---|---|
 | 0 | 0 | `vec2` | quad position, x/y in `[-0.5, 0.5]` |
 | 1 | 0 | `vec2` | card UV in `[0, 1]` |
-| 2 | 1 | `vec4` | `centerSize` (xyz center, w size) |
-| 3 | 1 | `vec4` | `axisXStiffness` (xyz card right, w stiffness) |
-| 4 | 1 | `vec4` | `axisYPhase` (xyz card up, w wind phase) |
-| 5 | 1 | `vec4` | `axisZCell` (xyz card normal, w packed atlas cell + card rank) |
-| 6 | 1 | `vec4` | `tintFade` (rgb tint, a fade) |
+
+The per-card and per-tree data are read from set 1:
+
+| Binding | Declaration |
+|---|---|
+| 3 | `readonly buffer FoliageCards { FoliageCard cards[]; }` — 80 B local-space card: `centerSize`, `axisXStiffness`, `axisYPhase`, `axisZCell`, `tintFade` |
+| 4 | `readonly buffer FoliageTrees { FoliageTree trees[]; }` — 48 B tree: `position`, `scale`, `rotation` |
+
+`gl_InstanceIndex` is split with the `pc.layer` push constant
+(`cardBase, cardCount, treeBase, treeCount`): the card index selects the shared
+card, the tree index supplies the transform. The shader composes the world
+centre/axes/size, adds a per-tree phase offset and then runs the same cull/LOD/
+wind path. There is no per-tree copy of the card set.
 
 Varyings: `vec2 outUV`, `vec3 outWorldPos`, `vec3 outTangent`, `vec3
 outBitangent`, `vec3 outNormal`, `vec3 outTint`, `flat uint outCell`.
@@ -28,7 +36,7 @@ shrinks the card. Wind combines `foliageSwayOffset()` and
 
 ### Per-card LOD
 
-`axisZCell.w` packs the atlas array layer in the low three bits
+`card.axisZCell.w` packs the atlas array layer in the low three bits
 (`FOLIAGE_CARD_CELL_MASK`) and a deterministic 0..15 rank inside the card's
 cluster above it (`FOLIAGE_CARD_RANK_SHIFT`, `FOLIAGE_CARD_RANK_COUNT`), matching
 `models/tree/foliage/FoliageLeafType.hpp`. The macros and the `foliageCardCell()` /

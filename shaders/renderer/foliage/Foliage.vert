@@ -1,8 +1,11 @@
 #version 450
 
-// Instanced leaf cards. The unit quad (binding 0) is expanded around each
-// world-space card instance (binding 1). Wind is evaluated here from the live
-// time/direction/strength push constants and the per-card stiffness/phase.
+// Instanced leaf cards. The unit quad (binding 0) is expanded from one shared
+// local-space card set per tree model (set 1 binding 3) and the compact
+// per-tree transforms that reuse it (binding 4). A draw's push constant gives
+// the card and tree ranges; gl_InstanceIndex splits into card/tree indices.
+// Wind is evaluated here from the live time/direction/strength push constants
+// and the per-card stiffness/phase plus a per-tree phase offset.
 #include "../../ubo/UniformObject.glsl"
 #include "../../includes/foliage/LeafAtlas.glsl"
 #include "../../includes/foliage/Wind.glsl"
@@ -10,11 +13,35 @@
 
 layout(location = 0) in vec2 inPosition; // x/y in [-0.5, 0.5]
 layout(location = 1) in vec2 inTexCoord;
-layout(location = 2) in vec4 inCenterSize;     // xyz = world center, w = size
-layout(location = 3) in vec4 inAxisXStiffness; // xyz = card right, w = stiffness
-layout(location = 4) in vec4 inAxisYPhase;     // xyz = card up, w = wind phase
-layout(location = 5) in vec4 inAxisZCell;      // xyz = normal, w = cell + rank
-layout(location = 6) in vec4 inTintFade;       // rgb = tint, a = fade
+
+// FoliageInstance is the 80-byte CPU card record: five vec4s. Unlike the old
+// per-instance stream this is one shared set per tree model, stored in the
+// tree's normalized space.
+struct FoliageCard {
+    vec4 centerSize;     // xyz = local center, w = size
+    vec4 axisXStiffness; // xyz = local right, w = stiffness
+    vec4 axisYPhase;     // xyz = local up, w = wind phase
+    vec4 axisZCell;      // xyz = local normal, w = atlas cell + rank
+    vec4 tintFade;       // rgb = tint, a = fade
+};
+layout(std430, set = 1, binding = 3) readonly buffer FoliageCards {
+    FoliageCard cards[];
+};
+
+// One compact transform per tree instance: position, scale and rotation.
+struct FoliageTree {
+    vec4 position; // xyz = world position
+    vec4 scale;    // xyz = model scale
+    vec4 rotation; // quaternion xyzw
+};
+layout(std430, set = 1, binding = 4) readonly buffer FoliageTrees {
+    FoliageTree trees[];
+};
+
+vec3 foliageRotateQuat(vec4 q, vec3 v) {
+    // q.xyz = vector part, q.w = scalar part. q is normalized on the CPU.
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
 
 layout(location = 0) out vec2 outUV;
 layout(location = 1) out vec3 outWorldPos;
@@ -76,17 +103,37 @@ void foliageCulledVertex(vec3 center) {
 }
 
 void main() {
-    const vec3 center = inCenterSize.xyz;
+    const uint cardCount = max(pc.layer.y, 1u);
+    const uint cardIndex = gl_InstanceIndex % cardCount;
+    const uint treeIndex = gl_InstanceIndex / cardCount;
+    const FoliageCard card = cards[pc.layer.x + cardIndex];
+    const FoliageTree tree = trees[pc.layer.z + treeIndex];
+
+    const vec3 treeScale = tree.scale.xyz;
+    const float sizeScale =
+        max(treeScale.x, max(treeScale.y, treeScale.z));
+    const vec3 center =
+        tree.position.xyz + foliageRotateQuat(tree.rotation,
+                                              card.centerSize.xyz * treeScale);
+    vec3 axisX = foliageRotateQuat(tree.rotation,
+                                   card.axisXStiffness.xyz * treeScale);
+    vec3 axisY = foliageRotateQuat(tree.rotation,
+                                   card.axisYPhase.xyz * treeScale);
+    vec3 axisZ = foliageRotateQuat(tree.rotation,
+                                   card.axisZCell.xyz * treeScale);
+    // Non-uniform tree scale can skew the local frame; re-orthonormalize
+    // below before it is used for the card corner offsets.
     const float cullDistance = pc.flutter.w;
     const float cameraDistance = distance(center, ubo.viewPosition);
 
     // atlasCell packs the array layer in the low three bits and the
     // per-cluster card rank above it (see foliage/FoliageLeafType.hpp).
-    const int packedCell = max(int(inAxisZCell.w + 0.5), 0);
+    const int packedCell = max(int(card.axisZCell.w + 0.5), 0);
     const int atlasCell = foliageClampCell(foliageCardCell(packedCell));
     const int cardRank = foliageCardRank(packedCell);
 
-    float size = inCenterSize.w * clamp(inTintFade.a, 0.0, 1.0);
+    float size = card.centerSize.w * sizeScale *
+                 clamp(card.tintFade.a, 0.0, 1.0);
     if (size <= 1e-5 ||
         (cullDistance > 0.0 && cameraDistance >= cullDistance)) {
         foliageCulledVertex(center);
@@ -117,17 +164,21 @@ void main() {
         }
     }
 
-    const vec3 axisX = foliageSafeNormalize(inAxisXStiffness.xyz,
-                                           vec3(1.0, 0.0, 0.0));
-    vec3 axisY = foliageSafeNormalize(inAxisYPhase.xyz, vec3(0.0, 1.0, 0.0));
+    axisX = foliageSafeNormalize(axisX, vec3(1.0, 0.0, 0.0));
     axisY = foliageSafeNormalize(axisY - axisX * dot(axisY, axisX),
                                  vec3(0.0, 1.0, 0.0));
-    vec3 axisZ = foliageSafeNormalize(inAxisZCell.xyz, cross(axisX, axisY));
+    axisZ = foliageSafeNormalize(cross(axisX, axisY),
+                                 foliageSafeNormalize(axisZ,
+                                                      cross(axisX, axisY)));
     axisZ = foliageSafeNormalize(cross(axisX, axisY), axisZ);
     axisY = foliageSafeNormalize(cross(axisZ, axisX), axisY);
 
-    const float stiffness = clamp(inAxisXStiffness.w, 0.0, 1.0);
-    const float phase = inAxisYPhase.w;
+    const float stiffness = clamp(card.axisXStiffness.w, 0.0, 1.0);
+    const float treePhase =
+        fract(sin(dot(tree.position.xyz,
+                      vec3(12.9898, 78.233, 37.719))) * 43758.5453) *
+        6.2831853;
+    const float phase = card.axisYPhase.w + treePhase;
     const float time = pc.wind.x;
     const float strength = max(pc.wind.w, 0.0);
     const vec3 windDirection = foliageWindDirection(pc.wind.y, pc.wind.z);
@@ -148,7 +199,7 @@ void main() {
     outTangent = axisX;
     outBitangent = axisY;
     outNormal = axisZ;
-    outTint = max(inTintFade.rgb, vec3(0.0));
+    outTint = max(card.tintFade.rgb, vec3(0.0));
     outCell = uint(atlasCell);
     gl_Position = ubo.viewProjection * vec4(worldPosition, 1.0);
 }

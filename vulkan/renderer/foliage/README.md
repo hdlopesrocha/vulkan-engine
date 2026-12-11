@@ -2,9 +2,10 @@
 
 Instanced leaf-card renderer for the procedural trees. `FoliageRenderer` owns
 the three leaf-atlas arrays, the sampled-image descriptor set, the instanced
-unit-quad pipeline and one static instance buffer. It draws into an
-already-begun solid colour+depth scope, after the terrain and tree impostors, so
-cards depth-test and depth-write against the same scene depth.
+unit-quad pipeline, one shared card set per tree model and the compact per-tree
+transforms. It draws into an already-begun solid colour+depth scope, after the
+terrain and tree impostors, so cards depth-test and depth-write against the same
+scene depth.
 
 **API reference:** [API.md](API.md)
 
@@ -26,62 +27,50 @@ solid dynamic-rendering scope (colour + D32 depth)
 end
 ```
 
-The draw is one indexed instanced call (`6` indices, `instanceCount` cards).
+The draw is one indexed instanced call per shared card set (`6` indices, `cardCount × treeCount` instances).
 No blend state: alpha cutoff discards, so the cards write depth and are
 composited before the post-process pass. Set
 `FoliageSettings::cullDistance` to the same hand-off distance used by
 `TreeImpostorRenderer` so nearby cards and far billboards meet without a gap.
 
-## Shared leaf-card template
+## Shared leaf cards per tree model
 
-The only leaf-card geometry in GPU memory is one unit quad: 4 vertices
-(`QuadVertex` = position xy + UV, 16 B each = 64 B) and 6 `uint32` indices
-(24 B), 88 B total. `FoliageRenderer::createPipeline()` creates those two
-buffers once; every tree instance references them and no per-tree or
-per-species vertex/index buffer exists. Species identity is the atlas array
-layer stored in the per-card `atlasCell`, so cork oak, eucalyptus and pine share
-the same geometry while sampling different 512 px leaf sprays.
+The leaf-card geometry and the per-card arrangement are shared. A model owns
+one local-space `FoliageInstance` set (80 B/card, 1,056-1,760 cards for the
+nine forest models); every instance of that model reuses the same set and
+supplies only its 48 B tree transform (position, scale, rotation). The nine
+forest models therefore have nine shared card sets, not one per tree. The unit
+quad (4 vertices / 6 indices, 88 B) remains one immutable template for all
+leaf types; the atlas layer in `axisZCell.w` selects the species.
 
-Only the instance buffer grows with foliage. `FoliageInstance` is 80 B (five
-16-byte vec4 groups: center+size, axisX+stiffness, axisY+windPhase,
-axisZ+atlasCell, tint+fade) and is uploaded verbatim, with no second CPU
-record copy. The renderer keeps one global list for the scene and draws it with
-one `vkCmdDrawIndexed(6, visibleCards, 0, 0, 0)`; the static 88 B of geometry is
-independent of tree count.
-
-Memory scaling for `N` cards over `T` trees:
+`FoliageRenderer::setForest()` uploads the concatenated card sets and tree
+transforms once per forest publish. `draw()` issues one indexed instanced draw
+per shared card set with `instanceCount = cardCount × treeCount`; the vertex
+shader splits `gl_InstanceIndex` into card and tree indices and composes the
+world card. A tree instance only contributes its transform, so increasing the
+number of instances grows the compact tree buffer, not the shared card data.
 
 | Item | Size | Grows with |
 | --- | ---: | --- |
 | Quad vertices + indices | 88 B | never |
-| Card instance buffer | 80 B x `N` | cards |
-| Draw calls | 1 | never |
+| Shared card sets | 80 B x model cards | distinct models |
+| Tree transforms | 48 B x trees | instances |
+| Draw calls | one per shared card set | distinct models |
 | Leaf atlases (3 x 6 layers) | fixed | never |
 
-For the measured forest sizes that is about 13 MB of instances at the
-161,664-card overdraw capture, 129 MB at 1,080 trees (1.6M cards) and 796 MB at
-the 7,200-tree / 9.95M-card cap, while the static geometry stays 88 B. Before
-this upload path `setInstances()` allocated a second 80 B-per-card vector and
-repacked every field into it; that extra buffer and pack measured about 75 ms
-for 1.6M cards on the development host and are gone, while the staging copy
-that actually reaches the device is unchanged.
+Measured at the shipped 15,000-tree Madeira default: nine shared card sets
+(13,472 cards = 1.03 MiB), 15,000 tree transforms (0.69 MiB) and 22,453,296
+rendered cards. The previous per-instance card stream would have stored
+22,453,296 × 80 B = 1.67 GiB on CPU and GPU; the renderer now uploads ~1.7 MiB
+of card/tree data. See the forest density report for the scene-level numbers.
 
-The per-card instance is a leaf card, not a tree: a tree's cards share the
-whole-tree SDF skeleton and the same quad, but keep per-card position, card
-frame, size, tint and wind phase so species scatter, wind flutter and the
-per-card LOD survive. Different leaf types are atlas array layers in
-`atlasCell`, not separate geometry buffers, so all species share the template;
-a future species with a genuinely different card shape would get its own
-template buffer and an instance range/draw per batch.
-
-`setInstances()` forwards the packed cell + rank in `axisZCell.w`; the vertex
-shader masks the cell and uses the rank for a per-card LOD (16/8/4 cards by
-projected height). The renderer itself never sorts or filters the buffer, so
-the same settings/seed keep the same card order and ranks. A builder-side rank
-cap (`FoliageSettings::cardLod`, see
-[`docs/foliage.md`](../../../docs/foliage.md#build-time-card-lod)) can already
-have removed whole ranks before upload; the renderer draws exactly what was
-uploaded and `instanceCount()` reports that reduced count.
+The shared card set is built in normalized tree space (`FoliageSystem::
+buildTemplate()`); the per-tree transform rotates/scales it into the scene. The
+per-card atlas cell/rank, stiffness and phase survive; a per-tree phase offset
+in the vertex shader keeps neighbouring trees from swaying in lockstep. The
+renderer never sorts or filters the shared sets; the build-time card LOD is
+applied once to the template, and the shader's 16/8/4 projected-height tiers
+still drop distant ranks.
 
 ## Wind
 
@@ -110,14 +99,14 @@ transparent cell border.
 
 The renderer is deliberately not constructed by `MyApp`. The integrator adds it
 to `SceneRenderer` and calls it from the solid pass; the exact steps are in
-[API.md](API.md#integration-contract). Assets resolve relative to `bin/`:
+[API.md](API.md#integration). Assets resolve relative to `bin/`:
 `assets/textures/foliage/atlas/leaf_atlas_{color,normal,params}.png`, staged by the
 normal `cp -a textures bin/` build rule, and shaders load from
 `shaders/renderer/foliage/Foliage.{vert,frag}.spv`.
 
 ## Notes
 
-- `setInstances()` uploads a static device-local buffer; call it at scene
+- `setForest()` uploads static device-local card/tree buffers; call it at scene
   publish, not every frame. Replacing a live buffer requires an idle device.
 - `setSettings()` keeps a renderer copy; `FoliageWidget` mirrors edits through
   it. `update()` is the live wind source.

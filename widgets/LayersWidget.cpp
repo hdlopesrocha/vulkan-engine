@@ -262,9 +262,14 @@ void LayersWidget::renderGlobalLayers() {
         ImGui::TextUnformatted(layer->name().c_str());
         ImGui::SameLine();
         const std::shared_ptr<const LayerFoliage> foliage = layer->foliage();
-        ImGui::TextDisabled("| %zu billboards, %zu cards",
+        const size_t sharedCards =
+            foliage && foliage->cards ? foliage->cards->size() : 0u;
+        const size_t renderedCards =
+            sharedCards * (foliage ? foliage->transforms.size() : 0u);
+        ImGui::TextDisabled("| %zu billboards, %zu cards (%zu shared x %zu)",
                             impostor ? impostor->instances.size() : 0u,
-                            foliage ? foliage->instances.size() : 0u);
+                            renderedCards, sharedCards,
+                            foliage ? foliage->transforms.size() : 0u);
 
         ImGui::Unindent();
         ImGui::PopID();

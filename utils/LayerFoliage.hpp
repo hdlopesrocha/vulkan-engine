@@ -21,21 +21,19 @@ class TreeHandler;
 // are the exact world transforms used by the SDF tree and the impostor bake,
 // so cards, branches and billboards line up.
 //
-// instances is the flat card vector the stamp workers build from exactly these
-// transforms and the loader's FoliageSettings snapshot. An enabled
-// FoliageSettings::cardLod can make it smaller than
-// transforms.size() * clusters * cardsPerCluster (whole ranks are omitted at
-// build time); the layer order and the surviving cards' data are unchanged.
-// When the asset is current and the editor settings are clean MyApp publishes
-// it verbatim instead of walking the trees again on the render thread; a layer
-// that only carries transforms (TestSceneLoader) is rebuilt from tree as a
-// fallback.
+// cards is ONE shared local-space card arrangement for this tree model. Every
+// transform in `transforms` reuses it; the renderer composes a card with its
+// tree's Transformation on the GPU. The vector is built once per model from
+// the loader's FoliageSettings snapshot and never per instance. It may be
+// empty for a transform-only asset (TestSceneLoader); MyApp then builds a
+// template once on the render thread. `settingsHash` covers the template
+// settings.
 struct LayerFoliage {
     std::shared_ptr<const tree::TreeHandler> tree;
     std::vector<Transformation> transforms;
     foliage::TreeFamily family = foliage::TreeFamily::CorkOak;
     uint32_t seedBase = 0;
-    std::vector<foliage::FoliageInstance> instances;
+    std::shared_ptr<const std::vector<foliage::FoliageInstance>> cards;
     // foliage::hashSettings() of the loader's builder snapshot. MyApp reuses
     // `instances` only when this matches the current settings and the asset is
     // otherwise current; 0 marks a transform-only asset (TestSceneLoader).

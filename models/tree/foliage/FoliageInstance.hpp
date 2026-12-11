@@ -4,11 +4,11 @@
 
 #include <glm/glm.hpp>
 
-// One textured leaf card in world space. The CPU struct IS the GPU instance
-// layout: five 16-byte attributes (center+size, axisX+stiffness,
-// axisY+windPhase, axisZ+atlasCell, tint+fade) uploaded verbatim, so no
-// duplicate per-card buffer is built on the CPU. Foliage.vert declares the
-// same five vec4 inputs.
+// One textured leaf card in local tree space. The CPU struct is the shared
+// card layout uploaded once per tree model: five 16-byte records
+// (center+size, axisX+stiffness, axisY+windPhase, axisZ+atlasCell,
+// tint+fade) read by Foliage.vert from the FoliageCards storage buffer. Every
+// tree instance reuses this set and supplies only its own transform.
 //
 // The axes are unit vectors: axisX/axisY span the card, axisZ is its front
 // normal. stiffness is 1 at the trunk and approaches 0.1 near the crown tips;
@@ -20,8 +20,8 @@
 // rank inside its cluster, used by the vertex-shader card LOD. Use the helpers
 // in FoliageLeafType.hpp (packCardCellAndRank / cardCellFromPacked /
 // cardRankFromPacked) instead of reading the field directly. It is stored as a
-// float because the vertex attribute is a float vec4; the packed range 0..127
-// converts exactly.
+// float because the shader card record is a float vec4; the packed range
+// 0..127 converts exactly.
 namespace foliage {
 
 struct FoliageInstance {

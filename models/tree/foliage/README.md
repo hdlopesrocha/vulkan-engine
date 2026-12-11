@@ -15,9 +15,9 @@ Vulkan-free and can be tested on the build thread.
 | `FoliageTreeFamily.hpp` | Cork oak / eucalyptus / pine family enum, family-to-cell mapping and default family tint. |
 | `FoliageCardLod.hpp` | Optional per-tree card-rank caps (`nearRanks`, `farRanks`, `distance`) used by the build-time card LOD. Default keeps every card. |
 | `FoliageSettings.hpp` | Shared builder + renderer settings: density, size/jitter, cards per cluster, card LOD, leaf override, wind, cull distance, tint. |
-| `FoliageInstance.hpp` | 80-byte world-space leaf-card POD and the verbatim GPU instance layout (center+size, axisX+stiffness, axisY+phase, axisZ+packed atlas cell/rank, tint+fade). |
+| `FoliageInstance.hpp` | 80-byte leaf-card POD shared in local tree space (center+size, axisX+stiffness, axisY+phase, axisZ+packed atlas cell/rank, tint+fade); the renderer composes it with per-tree transforms. |
 | `FoliageTreeInstance.hpp` | One generated tree placed in the world (handler, transform, family, seed, tint). |
-| `FoliageSystem.hpp`, `.cpp` | Deterministic card scatter around clusters, orientation, height-based stiffness, the optional rank cap and the multi-spot `buildAll()` path. |
+| `FoliageSystem.hpp`, `.cpp` | Deterministic card scatter around clusters, orientation, height-based stiffness, the optional rank cap, the shared per-model `buildTemplate()` path and the legacy multi-spot `buildAll()` path. |
 
 ## Atlas cells
 
@@ -70,14 +70,14 @@ their mip chains cannot bleed into a neighbouring spray.
 
 ## Card LOD tiers
 
-`FoliageCardLod` (in `FoliageSettings::cardLod`) selects a rank limit per tree:
-`nearRanks` within `distance` metres of the build view and `farRanks` beyond
-it. The scene forest builder passes the per-tree trunk distance;
-`buildAll()` and the render-thread rebuild pass 0, so they use the near tier.
-The knobs (`VULKAN_FOLIAGE_CARD_RANKS`, `VULKAN_FOLIAGE_CARD_LOD`) are
-documented in [`docs/foliage.md`](../../../docs/foliage.md#build-time-card-lod).
-No GPU or renderer change is involved: a capped build simply uploads fewer
-`FoliageInstance` records.
+`FoliageCardLod` (in `FoliageSettings::cardLod`) selects a rank limit per
+model: `nearRanks` within `distance` metres of the build view and `farRanks`
+beyond it. Because one card set is now shared by every instance of a model,
+`buildTemplate()` uses the near tier; the shader's per-card projected-height
+LOD still drops distant ranks. The knobs (`VULKAN_FOLIAGE_CARD_RANKS`,
+`VULKAN_FOLIAGE_CARD_LOD`) are documented in
+[`docs/foliage.md`](../../../docs/foliage.md#build-time-card-lod). A capped
+template uploads fewer shared `FoliageInstance` records.
 
 ### Runtime card LOD (default) and the T13 decision
 
@@ -119,21 +119,24 @@ is unchanged on purpose.
 
 ## Integration path
 
-1. Build a card vector for every tree spot (same transforms as the SDF trees):
-   fill `std::vector<FoliageTreeInstance>` and call
-   `FoliageSystem::buildAll(spots, settings)`, or call `buildTree()` per asset.
+1. Build one shared card set per tree model:
+   `auto cards = FoliageSystem::buildTemplate(tree, family, settings, seed);`
+   and keep one `Transformation` per tree instance. The forest builder stores
+   the shared set in `LayerFoliage::cards`; `MyApp` uploads it with the
+   transforms.
 2. Publish it once at scene load:
    `sceneRenderer->foliageRenderer->setSettings(settings);`
-   `sceneRenderer->foliageRenderer->setInstances(app, system.instances());`
+   `sceneRenderer->foliageRenderer->setForest(app, cardLayers);`
 3. Per frame call `update(time, windDirection, windStrength)` before recording,
    then `draw(app, solidCmd, frameIdx, mainSet)` inside the solid colour+depth
    scope after the terrain and tree impostors.
 4. Edit the shared settings from `FoliageWidget`. The panel mirrors edits into
    the renderer and can trigger a rebuild through its changed callback.
 
-`MainSceneLoader` builds one asset per tree layer on its parallel workers and
-attaches it through `SceneLoaderCallback::layerFoliage`; `MyApp` uploads the
-rebuilt cards and draws them in the solid pass. The exact wiring is listed in
+`BiomeForestBuilder` builds one shared card template per family×generation
+layer; `MainSceneLoader`/`MyApp` attach the layer assets and `MyApp` uploads
+the shared card sets plus one transform per tree, then draws them in the solid
+pass. The exact wiring is listed in
 [../../../vulkan/renderer/foliage/API.md](../../../vulkan/renderer/foliage/API.md).
 
 ## Limits

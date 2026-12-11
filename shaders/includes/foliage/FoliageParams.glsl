@@ -2,7 +2,7 @@
 #define FOLIAGE_PARAMS_GLSL
 
 // Push-constant block shared by Foliage.vert and Foliage.frag, matching
-// FoliageRenderer::FoliagePushConstants (48 bytes, vertex+fragment).
+// FoliageRenderer::FoliagePushConstants (64 bytes, vertex+fragment).
 layout(push_constant) uniform FoliagePushConstants {
     // x = time (s), y = wind X, z = wind Z, w = strength.
     vec4 wind;
@@ -11,6 +11,9 @@ layout(push_constant) uniform FoliagePushConstants {
     vec4 flutter;
     // x = alpha cutoff; yzw reserved.
     vec4 render;
+    // x = first shared card, y = cards in this model, z = first tree
+    // transform, w = tree transforms in this draw.
+    uvec4 layer;
 } pc;
 
 #endif // FOLIAGE_PARAMS_GLSL

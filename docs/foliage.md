@@ -7,7 +7,8 @@ and `MyApp.cpp`.
 
 The procedural trees already own a foliage-cluster description: `tree::TreeHandler`
 exposes the clusters that `TreeGenerator` placed on the outer branches. The
-instanced leaf-card pass turns those clusters into world-space cards, so the
+builder turns those clusters into one local-space card set per tree model; the
+instanced leaf-card pass applies each instance's transform on the GPU, so the
 same tree has:
 
 - SDF branch capsules for the near raymarched mesh (no SDF leaf volumes),
@@ -51,8 +52,12 @@ light into the albedo.
 
 `foliage::FoliageSystem` is Vulkan-free and deterministic:
 
-- `buildTree()` / `appendTree()` walk `tree.generator.foliage`; each selected
-  cluster emits `cardsPerCluster` cards. `density` thins whole clusters.
+- `buildTemplate()` walks `tree.generator.foliage` once per model with the
+  identity transform; each selected cluster emits `cardsPerCluster` local-space
+  cards. `density` thins whole clusters. `buildTree()` / `appendTree()` remain
+  the explicit-transform variant for one-off assets.
+- Every instance of a model reuses that one card set and supplies only its
+  `Transformation`; the renderer composes the two on the GPU.
 - Card centres are scattered through the cluster ellipsoid. The card basis is
   re-orthonormalised after the model transform, tilted, and given a
   deterministic phase. `stiffness` falls from ~1 at the trunk to ~0.1 at the
@@ -65,11 +70,11 @@ light into the albedo.
   rank repeats (`card * 16 / cardsPerCluster`); with fewer it still spans 0..15
   so the same LOD thresholds thin every cluster proportionally.
 - `FoliageSettings::cardLod` can drop the highest ranks at build time, so those
-  cards never reach the instance buffer (see "Build-time card LOD" below). The
+  cards never reach the shared template (see "Build-time card LOD" below). The
   default keeps every card.
-- `buildAll()` repeats the per-spot path into one flat vector; the static
-  helpers are re-entrant, so scene loaders can build tree layers on parallel
-  workers.
+- `buildAll()` repeats the per-spot path into one flat vector for callers that
+  explicitly need expanded cards; the static helpers are re-entrant, so scene
+  loaders can build tree layers on parallel workers.
 - The same settings/seed produce the same cards in the same order, including
   the ranks.
 
@@ -80,15 +85,16 @@ the impostor bake, the family and a seed. `GlobalTrees::publish` attaches the
 nine global assets directly to the shared layers (they are app-owned, not
 loader bindings); `TestSceneLoader` still uses
 `SceneLoaderCallback::layerFoliage()`.
-The stamp workers also fill `LayerFoliage::instances` for the same transforms.
-`MyApp::refreshTreeFoliageAssets` publishes those vectors verbatim when the
-asset is current and the builder settings are clean (the normal content-ready
-path). It walks the retained trees again only when `foliageSettingsDirty_` says
-the editor changed a builder value, when the asset's `settingsHash`
-(`foliage::hashSettings()`) no longer matches the live settings (the load-time
-race), or when an asset carries transforms without cards (the Test loader).
-The rebuild stays on the render thread but is now the editor-change path only.
-The flat vector is uploaded through `FoliageRenderer::setInstances()`.
+The stamp workers fill `LayerFoliage::cards` with the one shared card set for
+that model and `LayerFoliage::transforms` with one transform per tree.
+`MyApp::refreshTreeFoliageAssets` uploads those shared sets and transforms when
+the asset is current and the builder settings are clean (the normal
+content-ready path). It builds a template from the retained tree only when
+`foliageSettingsDirty_` says the editor changed a builder value, when the
+asset's `settingsHash` (`foliage::hashSettings()`) no longer matches the live
+settings (the load-time race), or when an asset carries transforms without
+cards (the Test loader). The rebuild stays on the render thread but is now the
+editor-change path only. The upload is `FoliageRenderer::setForest()`.
 
 ## Rendering
 
@@ -98,17 +104,16 @@ instanced quad pipeline, and draws inside the solid colour+depth scope after
 the tree impostors. Cards are two-sided alpha cutouts: depth test and depth
 write, no blending, so they composite with terrain like the SDF tree.
 
-The leaf-card template is shared by every tree and species: one unit quad with
-4 vertices (`position.xy + uv`, 64 B) and 6 `uint32` indices (24 B) is created
-once, and each card is an 80-byte instance (`FoliageInstance`) carrying its
-world centre/frame, size, tint, packed atlas cell/rank, stiffness and wind
-phase. `FoliageInstance` is byte-for-byte the vertex-shader instance layout, so
-`setInstances()` uploads the CPU vector verbatim; no per-tree or per-species
-vertex/index buffer exists. The whole scene's cards are one global instance
-list, one indexed instanced draw (`vkCmdDrawIndexed(6, visibleCards, 0, 0, 0)`),
-and the static geometry stays 88 B while only the instance buffer grows with
-the tree/card count. Different leaf types are atlas array layers selected by
-`atlasCell`, not separate geometry templates.
+The leaf-card template is shared per tree model: one unit quad with 4 vertices
+(`position.xy + uv`, 64 B) and 6 `uint32` indices (24 B) is created once, plus
+one 80-byte local-space `FoliageInstance` set for each of the nine models
+(13,472 cards total in the forest LOD). Each tree instance supplies a 48-byte
+transform (position, scale, rotation); the renderer uploads the card sets once
+and draws each set instanced over its trees
+(`vkCmdDrawIndexed(6, cardCount × treeCount, 0, 0, 0)`). The shared card bytes
+therefore grow with the number of models, not with the number of instances.
+Different leaf types remain atlas array layers selected by `atlasCell`, not
+separate geometry templates.
 
 The vertex shader expands the shared unit quad around each world-space card and
 applies two wind terms:
@@ -119,9 +124,9 @@ applies two wind terms:
 
 ### Per-card LOD
 
-The cards are all uploaded as one 161k-instance draw; the LOD happens in the
-vertex stage so dropped cards never rasterise (no extra compute or indirect
-pipeline). `axisZCell.w` carries the packed cell + rank from
+Each shared card set is drawn instanced over its tree transforms; the LOD
+happens per card in the vertex stage so dropped cards never rasterise (no extra
+compute or indirect pipeline). `axisZCell.w` carries the packed cell + rank from
 `models/tree/foliage/FoliageLeafType.hpp`; the shader extracts both. It computes the card's
 projected height as a fraction of the viewport:
 
@@ -150,23 +155,23 @@ limit and 10,778 at the 4-card limit, so **74,150 cards (45.9%) are dropped
 before rasterisation**, with the nearest crowns untouched. The 0.010/0.003 pair
 is deliberately conservative: looser pairs such as 0.015/0.005 (56.9% dropped)
 or 0.020/0.006 (61.5%) remove more cards but also thin larger mid-distance
-crowns. The choice only changes fragments, not the uploaded instance buffer,
-the card order or the ranks.
+crowns. The choice only changes fragments, not the shared card set, the card order or
+the ranks.
 
 ### Build-time card LOD
 
-The vertex LOD above never removes a card from the instance buffer, so the
+The vertex LOD above never removes a card from the shared set, so the
 near-crown layers stay dense. `FoliageSettings::cardLod`
 (`models/tree/foliage/FoliageCardLod.hpp`) is the complementary CPU-side cap
 added for the iteration-4 crown-overdraw item (T13): it decides which ranks the
-builder emits at all. `sceneforest::build` passes each tree's trunk distance
-from `BuildSettings::preferredCenter` (the loader camera for Lisbon/Madeira, the
-Main map origin for the app-global forest) and reads two diagnostic overrides:
+builder emits at all. `buildTemplate()` applies the near tier once per model;
+the per-card projected-height LOD still thins distant instances at draw time.
+The forest builder reads two diagnostic overrides:
 
 | Knob | Default | Effect |
 |---|---|---|
 | `VULKAN_FOLIAGE_CARD_RANKS` | unset = 16 | Global rank cap, 1..16. 8 keeps half of every cluster's cards, 4 a quarter. |
-| `VULKAN_FOLIAGE_CARD_LOD` | unset = off | `<metres>[:<far ranks>]`. Trunks at or beyond the distance use the far cap; the bare distance implies 4 ranks, e.g. `VULKAN_FOLIAGE_CARD_LOD=250` or `VULKAN_FOLIAGE_CARD_LOD=250:6`. |
+| `VULKAN_FOLIAGE_CARD_LOD` | unset = off | `<metres>[:<far ranks>]`. The near rank cap applies to the shared template; the far tier remains available to explicit `buildTree()` callers but cannot vary per instance of a shared model. |
 
 The T13 decision is to keep the build-time cap opt-in: the runtime 16/8/4
 projected-size LOD is already the default, and the p99 overdraw tail is the
@@ -174,13 +179,10 @@ near crowns that deliberately keep all 16 ranks. The measured evidence and the
 visual gate are in [`performance.tex`](performance.tex) T13 and
 [`../models/tree/foliage/README.md`](../models/tree/foliage/README.md).
 
-The distance is measured from the build view centre, not the live camera: Main
-has no loader camera and uses its map origin, Lisbon/Madeira use their
-`cameraPose().position` at load. A tree that was far at load therefore stays
-capped when the player walks up to it, so a view-independent gate should use the
-global cap, and a distance ring should sit well outside the content the default
-camera keeps. The runtime impostor hand-off (`impostorDistance`) is untouched
-and still owns the far range.
+Because one card set serves every instance of a model, the build-time distance
+tier cannot differ between those instances; the runtime per-card projected-size
+LOD is the distance control. The runtime impostor hand-off (`impostorDistance`)
+is untouched and still owns the far range.
 
 The cap is applied after the card's RNG draws, so the surviving vector is
 exactly the uncapped vector minus whole ranks: same order, same centre, size,
@@ -245,13 +247,12 @@ Main/Open World adopts them; Lisbon/Madeira build the same nine assets as
 scene-local layers through `sceneforest::build` on their own DEM. All three
 reuse one `BiomeTreeCache`: the first forest generates the nine `TreeHandler`s
 and bakes their shared `LayerImpostorAtlas` data, and later scenes only create
-per-scene billboard/leaf-card instances. With the
-default sixteen cards per cluster and the denser foliage clusters, the first
-publish produces about **161,664 card instances** (10,104 clusters × 16) in one
-instanced draw for the shared forest (a scene forest builds the same bottom-up
-card vectors for its own layers). That count assumes the build-time card LOD is
-off; an enabled cap reduces it and the `[foliage] tree cards:` / per-unit
-`cards` fields report the reduced number.
+per-scene billboard instances plus the per-layer card templates and transforms.
+Each forest model now owns **one** local-space card set (its clusters ×
+`cardsPerCluster`); every placed tree reuses that set, so the shared card
+memory is independent of the number of trees. An enabled build-time card LOD
+reduces the template, and the `[foliage] tree cards:` / per-unit `cards` fields
+report the rendered count (shared cards × trees).
 `FoliageSettings::cullDistance` (default 2500 m) shrinks cards at the edge so
 the cutout disappears without a hard alpha pop; `MyApp` caps it at
 `Settings::impostorDistance` so cards hand over to the billboards at the same
@@ -276,16 +277,15 @@ off-axis silhouette coverage differs from the full bake by less than 0.1%.
 `VULKAN_BAKE_FULL_QUALITY=1` forces all four rows to full resolution; the
 pre-top-row control measured **9.9 s** bake on the same host. The `GlobalTrees`
 split keeps the bake out of the octree stamp pools. The publish frame no longer
-rebuilds the cards: it
-concatenates the nine worker-built `LayerFoliage::instances` vectors and
-uploads them. On the debug binary that path measures **8–14 ms build** (the
-concatenate), **0.1–0.2 ms drain** and **14–23 ms upload** for 161,664 cards,
-versus the previous **316 ms** render-thread rebuild. The rebuild now only runs
-when `foliageSettingsDirty_` or a `settingsHash` mismatch reports an editor
-change after the loader's snapshot, or for the Test loader's transform-only
-asset. `MyApp` still drains the frame slots before replacing the buffer; the
-build/drain/upload timers stay in the `[foliage] tree cards:` log line, which
-also reports how many layers were reused vs rebuilt.
+rebuilds the cards: it uploads the nine shared card templates and one compact
+transform per tree, not a per-card world-space vector. The old 161,664-card
+concatenate/upload timings are historical; the current upload is a few MiB of
+card/tree data. The rebuild now only runs when `foliageSettingsDirty_` or a
+`settingsHash` mismatch reports an editor change after the loader's snapshot,
+or for the Test loader's transform-only asset. `MyApp` still drains the frame
+slots before replacing the buffers; the build/drain/upload timers stay in the
+`[foliage] tree cards:` log line, which also reports shared sets, tree
+transforms and the rendered-card count.
 
 On the GPU the card cost is view-dependent. At the Main benchmark camera the
 whole forest adds about **0.35 ms** per frame; inside the cork grove the cards

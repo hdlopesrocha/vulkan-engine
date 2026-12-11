@@ -93,6 +93,22 @@ std::vector<FoliageInstance> FoliageSystem::buildTree(
     return out;
 }
 
+std::shared_ptr<const std::vector<FoliageInstance>>
+FoliageSystem::buildTemplate(const tree::TreeHandler& tree,
+                             TreeFamily family,
+                             const FoliageSettings& settings,
+                             std::uint32_t seed,
+                             int leafTypeOverride,
+                             const glm::vec3& tint) {
+    // Identity model: the card centres, axes, size and stiffness stay in the
+    // generator's normalized space. The GPU composes them with each tree
+    // instance's Transformation.
+    auto cards = std::make_shared<std::vector<FoliageInstance>>();
+    *cards = buildTree(tree, Transformation(), family, settings, seed,
+                       leafTypeOverride, tint);
+    return cards;
+}
+
 void FoliageSystem::appendTree(std::vector<FoliageInstance>& out,
                                const tree::TreeHandler& tree,
                                const Transformation& model,

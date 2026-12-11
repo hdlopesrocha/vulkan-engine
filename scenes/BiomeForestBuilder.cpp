@@ -342,33 +342,22 @@ Assets build(const HeightFunction& heightFunction,
             const auto& impostor = assets.impostors[unit.index];
             const size_t instanceCount =
                 std::min(impostor->instances.size(), unit.spots.size());
-            const size_t clusters = treeHandler.generator.foliage.size();
-            const size_t cardsPerCluster = static_cast<size_t>(
-                std::clamp(foliageSettings.cardsPerCluster, 0, 32));
-            const float density =
-                std::clamp(foliageSettings.density, 0.0f, 1.0f);
-            // Reserve up front: these vectors have this worker as their only
-            // writer, so regrowing them would spend time in the allocator and
-            // copy the cards again. The estimate follows the per-tree card-LOD
-            // tier, so an enabled cap does not leave the asset with full-card
-            // capacity.
-            size_t expectedCards = 0;
-            for (size_t i = 0; i < instanceCount; ++i) {
-                const float ranks = static_cast<float>(
-                    foliageSettings.cardLod.rankLimit(glm::distance(
-                        impostor->instances[i].position,
-                        settings.preferredCenter)));
-                const double perTree =
-                    static_cast<double>(clusters) *
-                    static_cast<double>(cardsPerCluster) *
-                    static_cast<double>(density) *
-                    (ranks / static_cast<float>(foliage::kCardRankCount));
-                expectedCards += static_cast<size_t>(std::ceil(perTree));
-            }
-            foliageAsset->transforms.reserve(instanceCount);
-            foliageAsset->instances.reserve(expectedCards);
 
+            // One local-space card set for this tree model. Every instance
+            // below reuses it through its own Transformation; the per-instance
+            // seed no longer creates a private copy of the cards.
             const auto stampUnitStart = std::chrono::steady_clock::now();
+            const auto foliageStart = std::chrono::steady_clock::now();
+            foliageAsset->cards = foliage::FoliageSystem::buildTemplate(
+                treeHandler, foliageAsset->family, foliageSettings,
+                foliageAsset->seedBase);
+            const auto foliageEnd = std::chrono::steady_clock::now();
+            unit.foliageSeconds += std::chrono::duration<double>(
+                foliageEnd - foliageStart).count();
+            const size_t sharedCards =
+                foliageAsset->cards ? foliageAsset->cards->size() : 0;
+
+            foliageAsset->transforms.reserve(instanceCount);
             for (size_t i = 0; i < instanceCount; ++i) {
                 if (cancelled(cancel)) return false;
                 const LayerImpostorInstance& inst = impostor->instances[i];
@@ -379,23 +368,13 @@ Assets build(const HeightFunction& heightFunction,
                 treeHandler.applyToOctree(
                     treeLayer, noop, noop, treeModel,
                     treebiome::trunkMaterial(familyId), Simplifier(0.05f));
-                const auto foliageStart = std::chrono::steady_clock::now();
-                foliageAsset->transforms.push_back(treeModel);
-                foliage::FoliageSystem::appendTree(
-                    foliageAsset->instances, treeHandler, treeModel,
-                    foliageAsset->family, foliageSettings,
-                    foliageAsset->seedBase + static_cast<uint32_t>(i), -1,
-                    glm::vec3(1.0f),
-                    glm::distance(inst.position, settings.preferredCenter));
-                const auto foliageEnd = std::chrono::steady_clock::now();
                 unit.sdfSeconds += std::chrono::duration<double>(
-                    foliageStart - sdfStart).count();
-                unit.foliageSeconds += std::chrono::duration<double>(
-                    foliageEnd - foliageStart).count();
+                    std::chrono::steady_clock::now() - sdfStart).count();
+                foliageAsset->transforms.push_back(treeModel);
             }
             const double stampSeconds = std::chrono::duration<double>(
                 std::chrono::steady_clock::now() - stampUnitStart).count();
-            unit.cards = foliageAsset->instances.size();
+            unit.cards = sharedCards * instanceCount;
             const size_t branchCapsules =
                 instanceCount * static_cast<size_t>(
                     std::max(0, treeHandler.stats.segments));
@@ -406,7 +385,9 @@ Assets build(const HeightFunction& heightFunction,
                 << " tree unions (" << branchCapsules
                 << " branch capsules), " << treeHandler.stats.nodes
                 << " source nodes, " << treeHandler.stats.foliageClusters
-                << " foliage clusters, " << unit.cards << " cards, height "
+                << " foliage clusters, " << sharedCards
+                << " shared cards x " << instanceCount << " = "
+                << unit.cards << " rendered cards, height "
                 << treebiome::worldHeight(familyId, generation) << " m, leaf "
                 << treeHandler.params.meshMinSize << " m, stamped in "
                 << stampSeconds << " s (sdf " << unit.sdfSeconds

@@ -766,32 +766,20 @@ void MyApp::refreshTreeFoliageAssets() {
     foliageSettingsDirty_ = false;
 
     foliageLayerRanges_.clear();
-    std::vector<foliage::FoliageInstance> instances;
+    struct PendingLayer {
+        Layer::Id id = -1;
+        const std::vector<foliage::FoliageInstance>* cards = nullptr;
+        const std::vector<Transformation>* trees = nullptr;
+    };
+    std::vector<PendingLayer> pending;
+    pending.reserve(scene.layerCount());
+    std::vector<std::shared_ptr<const std::vector<foliage::FoliageInstance>>>
+        rebuiltCards;
+    rebuiltCards.reserve(scene.layerCount());
     size_t treeLayers = 0;
     size_t reusedLayers = 0;
     size_t rebuiltLayers = 0;
-
-    // Reserve from the reusable vectors plus a builder estimate for the layers
-    // that must be regenerated (dirty settings or transform-only assets).
-    const size_t cardsPerCluster = static_cast<size_t>(
-        std::clamp(settings.foliage.cardsPerCluster, 0, 32));
-    size_t cardEstimate = 0;
-    for (size_t i = 0; i < scene.layerCount(); ++i) {
-        Layer* layer = scene.layerAt(i);
-        if (!layer) continue;
-        const std::shared_ptr<const LayerFoliage> asset = layer->foliage();
-        if (!asset || !asset->tree || asset->transforms.empty()) continue;
-        const bool canReuse = !settingsDirty && !asset->instances.empty() &&
-                              asset->settingsHash == currentSettingsHash;
-        if (canReuse) {
-            cardEstimate += asset->instances.size();
-        } else {
-            cardEstimate += asset->transforms.size() *
-                            asset->tree->generator.foliage.size() *
-                            cardsPerCluster;
-        }
-    }
-    instances.reserve(cardEstimate);
+    size_t treeInstances = 0;
 
     const auto cardBuildStart = std::chrono::steady_clock::now();
     for (size_t i = 0; i < scene.layerCount(); ++i) {
@@ -800,57 +788,67 @@ void MyApp::refreshTreeFoliageAssets() {
         const std::shared_ptr<const LayerFoliage> asset = layer->foliage();
         if (!asset || !asset->tree || asset->transforms.empty()) continue;
         ++treeLayers;
-        // TestSceneLoader supplies transforms without cards; that layer takes
-        // the rebuild path even when the settings are clean. The loader hash
-        // must also match the live builder settings.
-        const bool canReuse = !settingsDirty && !asset->instances.empty() &&
+        // A forest layer carries one shared card set for its model. TestScene
+        // layers carry only transforms and get a canonical template here.
+        const bool canReuse = !settingsDirty && asset->cards &&
+                              !asset->cards->empty() &&
                               asset->settingsHash == currentSettingsHash;
-        const size_t rangeStart = instances.size();
+        const std::vector<foliage::FoliageInstance>* cards = nullptr;
         if (canReuse) {
-            instances.insert(instances.end(), asset->instances.begin(),
-                             asset->instances.end());
+            cards = asset->cards.get();
             ++reusedLayers;
         } else {
+            auto built = foliage::FoliageSystem::buildTemplate(
+                *asset->tree, asset->family, settings.foliage,
+                asset->seedBase);
+            cards = built.get();
+            rebuiltCards.push_back(std::move(built));
             ++rebuiltLayers;
-            for (size_t t = 0; t < asset->transforms.size(); ++t) {
-                foliage::FoliageSystem::appendTree(
-                    instances, *asset->tree, asset->transforms[t],
-                    asset->family, settings.foliage,
-                    asset->seedBase + static_cast<uint32_t>(t), -1,
-                    glm::vec3(1.0f));
-            }
         }
-        const size_t layerCards = instances.size() - rangeStart;
-        if (layerCards > 0) {
-            foliageLayerRanges_.push_back(
-                {layer->id(), static_cast<uint32_t>(layerCards)});
-        }
+        pending.push_back({layer->id(), cards, &asset->transforms});
+        treeInstances += asset->transforms.size();
     }
-
     const double cardBuildMs = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - cardBuildStart).count();
 
-    // The previous instance buffer may still be referenced by the frame in
-    // flight; drain the frame slots before replacing it.
+    std::vector<FoliageRenderer::CardLayer> cardLayers;
+    cardLayers.reserve(pending.size());
+    size_t totalCards = 0;
+    for (const PendingLayer& layer : pending) {
+        const size_t rendered = layer.cards->size() * layer.trees->size();
+        totalCards += rendered;
+        foliageLayerRanges_.push_back(
+            {layer.id, static_cast<uint32_t>(rendered)});
+        cardLayers.push_back(
+            {std::span<const foliage::FoliageInstance>(
+                 layer.cards->data(), layer.cards->size()),
+             std::span<const Transformation>(
+                 layer.trees->data(), layer.trees->size())});
+    }
+
+    // The previous card/tree buffers may still be referenced by the frame in
+    // flight; drain the frame slots before replacing them.
     const auto drainStart = std::chrono::steady_clock::now();
     waitForFrameFences();
     waitForAllPendingCommandBuffers();
     const double drainMs = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - drainStart).count();
     const auto uploadStart = std::chrono::steady_clock::now();
-    if (!sceneRenderer->foliageRenderer->setInstances(this, instances)) {
-        std::cerr << "[foliage] instance upload failed" << std::endl;
+    if (!sceneRenderer->foliageRenderer->setForest(this, cardLayers)) {
+        std::cerr << "[foliage] shared card upload failed" << std::endl;
         return;
     }
     const double uploadMs = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - uploadStart).count();
-    if (!instances.empty()) {
-        std::cout << "[foliage] tree cards: " << instances.size()
-                  << " instances across " << treeLayers << " tree layer(s) ("
-                  << reusedLayers << " reused, " << rebuiltLayers
-                  << " rebuilt), build " << cardBuildMs << " ms, drain "
-                  << drainMs << " ms, upload " << uploadMs << " ms"
-                  << std::endl;
+    if (totalCards > 0) {
+        std::cout << "[foliage] tree cards: " << totalCards
+                  << " rendered cards from " << cardLayers.size()
+                  << " shared card sets and " << treeInstances
+                  << " tree transforms across " << treeLayers
+                  << " tree layer(s) (" << reusedLayers << " reused, "
+                  << rebuiltLayers << " rebuilt), build " << cardBuildMs
+                  << " ms, drain " << drainMs << " ms, upload " << uploadMs
+                  << " ms" << std::endl;
     }
 }
 

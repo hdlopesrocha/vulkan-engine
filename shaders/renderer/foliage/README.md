@@ -1,9 +1,9 @@
 # `shaders/renderer/foliage/`
 
-Leaf-card stages for `FoliageRenderer`. `Foliage.vert` expands a unit quad
-around each world-space card and applies wind; `Foliage.frag` samples the
-colour/normal/params atlas layers, discards cutout texels and shades a
-two-sided leaf.
+Leaf-card stages for `FoliageRenderer`. `Foliage.vert` expands a unit quad from
+one shared local-space card set per tree model and a compact per-tree transform
+set, then applies wind; `Foliage.frag` samples the colour/normal/params atlas
+layers, discards cutout texels and shades a two-sided leaf.
 
 **API reference:** [API.md](API.md)
 
@@ -11,7 +11,7 @@ two-sided leaf.
 
 | File | Stage | Purpose |
 |---|---|---|
-| `Foliage.vert` | Vertex | Expands `[-0.5, 0.5]` quad by `centerSize`, rebuilds the card frame from the instance axes, applies height-based sway + flutter, culls past `cullDistance`, applies the per-card rank LOD by projected height, emits tangent basis and atlas cell. |
+| `Foliage.vert` | Vertex | Reads a shared local-space card and a tree transform from set 1, composes the world card, expands `[-0.5, 0.5]`, applies height-based sway + flutter, culls past `cullDistance`, applies the per-card rank LOD by projected height, emits tangent basis and atlas cell. |
 | `Foliage.frag` | Fragment | Samples the three array atlases, alpha-cutouts, tangent-space normal mapping, sun + hemisphere ambient + weak back-light/specular, applies the shared weather foliage tint. |
 
 ## Bindings
@@ -20,7 +20,10 @@ two-sided leaf.
 - Set 1, binding 0: `sampler2DArray colorAtlas` (sRGB).
 - Set 1, binding 1: `sampler2DArray normalAtlas` (linear).
 - Set 1, binding 2: `sampler2DArray paramsAtlas` (linear; R=AO, G=roughness, B=opacity).
-- Push constants (48 B, vertex+fragment): `wind`, `flutter`, `render`; the block lives in [`../../includes/foliage/FoliageParams.glsl`](../../includes/foliage/FoliageParams.glsl).
+- Set 1, binding 3: `FoliageCards` shared local-space card stream (80 B/card).
+- Set 1, binding 4: `FoliageTrees` per-tree transform stream (48 B/tree).
+- Push constants (64 B, vertex+fragment): `wind`, `flutter`, `render`, `layer`;
+  the block lives in [`../../includes/foliage/FoliageParams.glsl`](../../includes/foliage/FoliageParams.glsl).
 
 ## Notes
 
