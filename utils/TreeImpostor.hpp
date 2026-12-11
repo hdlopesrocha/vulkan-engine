@@ -48,7 +48,9 @@ namespace treeimpostor {
 // grass-biome material gate is replaced by a land/slope gate (real woodland
 // covers steep and high ground the biome bands do not) and placement becomes a
 // full-density 32 m woodland-cell scatter; the procedural potential only
-// shapes clearings inside the mapped areas.
+// shapes clearings inside the mapped areas. `fullDensity` extends the same
+// 32 m candidate lattice to the unmasked Main/Open World map, using the
+// procedural material/forest-potential gates instead of an OSM mask.
 // `vegetation` is optional. When provided, the material-driven distribution
 // replaces the legacy hard-coded landbrush::treeDensity table and supplies the
 // per-grove spacing/clustering/clearing parameters, so forest type follows the
@@ -57,7 +59,8 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
                               const BoundingSphere& mapVolume,
                               size_t treesPerFamily,
                               const ForestMask* forestMask = nullptr,
-                              const MaterialVegetationContext* vegetation = nullptr);
+                              const MaterialVegetationContext* vegetation = nullptr,
+                              bool fullDensity = false);
 
 // Rasterizes the generated tree into a view atlas. The atlas is independent
 // of the world placements, so one baked model can be shared by Main, Lisbon

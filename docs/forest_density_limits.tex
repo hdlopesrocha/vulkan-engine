@@ -857,7 +857,11 @@ have stored 1.67/2.01\,GiB of cards; the shared set is 1.03\,MiB.\evM}
 The mapped OSM lattice is now 32\,m and both loaders request 13{,}100 trees per
 family (39{,}300 instances). A placement probe on Madeira reports exactly
 39{,}300 instances; the 39{,}300 render is bounded by per-tree SDF/CPU memory,
-not by the card stream. The historical 15{,}000/18{,}000 rows above use the
+not by the card stream. The app-global Main/Open World forest uses the same
+32\,m candidate lattice through \code{BuildSettings::fullDensity}. Main's
+procedural gates expose about 760 eligible cells; the default fills them with
+713 trees (one per eligible 32\,m cell), 9 shared card sets and 1{,}066{,}688
+rendered cards, at 2.9\,GiB peak RSS and 2:53 total load in the current run. The historical 15{,}000/18{,}000 rows above use the
 older 64\,m scatter so they remain comparable with the pre-sharing baseline.
 
 \paragraph{Historical shipped default (pre-sharing).} Both scene loaders

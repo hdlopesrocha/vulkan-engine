@@ -17,6 +17,11 @@ namespace sceneforest {
 struct BuildSettings {
     foliage::FoliageSettings foliage;
     size_t treesPerFamily = 36;
+    // Use the uniform 32 m candidate lattice even without an OSM mask. The
+    // app-global Main/Open World forest sets this so its density is one
+    // candidate per eligible 32 m cell rather than a few procedurally
+    // selected groves; masked scene forests already use the lattice.
+    bool fullDensity = false;
     float treeLeafSize = 0.0f;
     int treeNodeCap = 0;
     int treeClusterCap = 0;

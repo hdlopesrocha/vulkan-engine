@@ -854,7 +854,8 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
                               size_t maxTrees,
                               std::vector<glm::vec2>& occupiedCenters,
                               const ForestMask* forestMask,
-                              const MaterialVegetationContext* vegetation) {
+                              const MaterialVegetationContext* vegetation,
+                              bool fullDensity) {
     FamilyForest layout;
     layout.family = family;
     if (maxTrees == 0) return layout;
@@ -897,7 +898,8 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
     const treebiome::PlacementProfile profile =
         treebiome::placementProfile(family);
     const bool mappedForest = forestMask != nullptr && !forestMask->empty();
-    const float cellSize = mappedForest ? kMappedCellSize : kProceduralCellSize;
+    const bool latticeForest = mappedForest || fullDensity;
+    const float cellSize = latticeForest ? kMappedCellSize : kProceduralCellSize;
     const float minNormalY = mappedForest ? 0.90f : 0.985f;
     const float patchThreshold = mappedForest ? -0.25f : kPatchThreshold;
     const auto rejected = [&](float x, float z, float y,
@@ -983,15 +985,15 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
     if (cells.empty()) return layout;
 
     // ── Full-density scatter (mapped woodland) ──────────────────────────
-    // The OSM mask already says exactly where the forest is, so the grove
-    // search is unnecessary there: place one candidate per 32 m woodland cell
-    // instead. The three family passes split the cells with a deterministic
-    // hash, so together they cover every eligible cell exactly once and the
-    // forest reads as a uniform stand instead of a few clumps. The budget
-    // (treesPerFamily) still caps each pass; candidates are visited in hash
-    // order so a capped budget spreads over the whole region rather than
-    // filling the grid row by row.
-    if (mappedForest) {
+    // A mask says exactly where the forest is, and the app-global Main map
+    // opts into the same lattice through `fullDensity`: place one candidate per
+    // 32 m cell instead of running the grove search. The three family passes
+    // split the cells with a deterministic hash, so together they cover every
+    // eligible cell exactly once and the forest reads as a uniform stand
+    // instead of a few clumps. The budget (treesPerFamily) still caps each
+    // pass; candidates are visited in hash order so a capped budget spreads
+    // over the whole region rather than filling the grid row by row.
+    if (latticeForest) {
         std::vector<size_t> order(cells.size());
         for (size_t i = 0; i < order.size(); ++i) order[i] = i;
         const auto cellKey = [&](size_t index) {
@@ -1018,7 +1020,9 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             // reading as a grid while the density stays uniform.
             const float x = cell.xz.x + (random01(rng) - 0.5f) * cellSize;
             const float z = cell.xz.y + (random01(rng) - 0.5f) * cellSize;
-            if (!forestMask->contains(x, z)) continue;
+            // The unmasked Main/Open World lattice uses only the material and
+            // slope gates; mapped scenes still test the OSM mask after jitter.
+            if (mappedForest && !forestMask->contains(x, z)) continue;
             const HeightFieldColumn column = heightMap.sampleColumn(x, z);
             if (column.normal.y < minNormalY) continue;
             const glm::vec3 position(x, column.height, z);
@@ -1040,6 +1044,9 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
         ForestPatch summary;
         summary.cells = cells.size();
         summary.trees = layout.spots.size();
+        std::cout << "\t" << treebiome::familyName(family)
+                  << " 32 m lattice: eligible cells=" << cells.size()
+                  << ", trees=" << layout.spots.size() << std::endl;
         if (!layout.spots.empty()) {
             glm::vec2 centroid(0.0f);
             for (const Spot& spot : layout.spots) centroid += glm::vec2(spot.position.x, spot.position.z);
@@ -1338,7 +1345,8 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             const float z = cell.xz.y + (random01(rng) - 0.5f) * cellSize;
 
             // The jitter can leave the mapped area; the mask is a cheap grid
-            // lookup, so it is tested before the raster taps again.
+            // lookup, so it is tested before the raster taps again. The
+            // unmasked Main lattice relies on the material/slope gates only.
             if (mappedForest && !forestMask->contains(x, z)) continue;
             const HeightFieldColumn column = heightMap.sampleColumn(x, z);
             if (column.normal.y < minNormalY) continue;
@@ -1441,14 +1449,16 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
                               const BoundingSphere& mapVolume,
                               size_t treesPerFamily,
                               const ForestMask* forestMask,
-                              const MaterialVegetationContext* vegetation) {
+                              const MaterialVegetationContext* vegetation,
+                              bool fullDensity) {
     ForestLayout layout{};
     std::vector<glm::vec2> occupiedCenters;
     occupiedCenters.reserve(treebiome::kFamilyCount * 4);
     for (size_t family = 0; family < treebiome::kFamilyCount; ++family) {
         layout[family] = findFamilyForest(
             heightMap, mapVolume, static_cast<treebiome::Family>(family),
-            treesPerFamily, occupiedCenters, forestMask, vegetation);
+            treesPerFamily, occupiedCenters, forestMask, vegetation,
+            fullDensity);
     }
     return layout;
 }

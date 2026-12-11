@@ -67,6 +67,15 @@ void GlobalTrees::start(const Settings &settings) {
     parameters.prioritizeView = true;
     parameters.preferredCenter = glm::vec3(0.0f);
     parameters.vegetation = vegetationContext_;
+    // Main/Open World use the same one-candidate-per-32 m-cell density as the
+    // mapped scene forests. The app-global map has no OSM mask, so the
+    // material/forest-potential gates select the lattice cells. Keep the
+    // environment override authoritative.
+    parameters.fullDensity = true;
+    if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
+        std::getenv("VULKAN_NO_TREES") == nullptr) {
+        parameters.treesPerFamily = 5000;
+    }
     // Progressive publish is the T3 default; the override restores the single
     // post-completion attach for captures that compare partial-frame timing.
     const bool progressive =

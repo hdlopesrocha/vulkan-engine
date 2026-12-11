@@ -54,8 +54,9 @@ public:
     const std::vector<std::shared_ptr<Layer>> &layers() const { return layers_; }
 
     // Starts the CPU build once. Reads only the foliage settings from
-    // `settings`; tree counts and size caps come from the same VULKAN_TREE_*
-    // environment overrides as the old Main loader. The units are ordered
+    // `settings`; Main/Open World use a uniform 32 m candidate lattice with a
+    // 5,000/family default (15,000 trees). Tree counts and size caps still
+    // come from the same VULKAN_TREE_* environment overrides. The units are ordered
     // near-first from the Main framing point (the map origin: the app-global
     // forest has no loader camera of its own) and each finished unit is
     // published as it completes. VULKAN_TREE_NO_PROGRESSIVE_PUBLISH restores
