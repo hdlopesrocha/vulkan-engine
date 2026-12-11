@@ -23,6 +23,7 @@
 \usepackage{xcolor}
 \usepackage{listings}
 \usepackage{url}
+\usepackage{tcolorbox}
 \usepackage[hidelinks]{hyperref}
 \usepackage{cleveref}
 
@@ -48,11 +49,24 @@
 \large Octree traversal, ray budgets, LOD and the algorithms behind the
 shaded hit}
 \author{Vulkan Engine Technical Report}
-\date{9 December 2026}
+\date{11 December 2026}
 
 \begin{document}
 \sloppy
 \maketitle
+
+\begin{tcolorbox}[colback=blue!4,colframe=blue!45!black,
+  title={Current structure at a glance}]
+The march is direct and QEF-free: the shaded position is the ray hit
+\(p=ro+rd\,t\) and the normal is the trilinear field gradient. The derive
+pass caches only the resolved material and \(1/L\) in the node record; set 2
+now binds two storage buffers (nodes and roots), and the former 32\,B/node
+QEF payload stream is gone. The raster mesher
+(\code{OctreeTriangles.comp}, \code{OctreeVirtualRefine.comp}) still uses QEF
+for vertex placement, but it is not on the raymarch hit path. Madeira and
+Lisbon now default to 15{,}000 forest instances; see
+\fpath{docs/forest_density_limits.tex}.
+\end{tcolorbox}
 
 \begin{abstract}
 The engine renders its signed-distance-field (SDF) scene with one primary ray
@@ -74,8 +88,8 @@ incremental table build and the debug views. Evidence labels: \evS{} source,
 \section{Scope and evidence}
 \label{sec:scope}
 
-This report describes the implementation in the working tree at commit
-\texttt{5e5cc8d3}. The three GLSL entry points are
+This report describes the current working tree (December 2026, after the
+QEF-free raymarch and the single-union tree stamp). The three GLSL entry points are
 \fpath{shaders/renderer/octree/OctreeRaymarch.frag} (single pass),
 \fpath{shaders/renderer/octree/OctreeRaymarchTrace.frag} and
 \fpath{shaders/renderer/octree/OctreeRaymarchShade.frag} (split R1 pass); they
@@ -166,8 +180,6 @@ Constant & Value & Meaning / source \\
 \fpath{...hpp:61}; \fpath{VulkanApp.hpp:156} \\
 Node buffer & 672 MiB/slot & $7{,}340{,}032\times96=704{,}643{,}072$ B;
 2{,}016 MiB across three slots \evE \\
-Payload buffer & 224 MiB/slot & $7{,}340{,}032\times32=234{,}881{,}024$ B
-\evE \\
 Root buffer & 1{,}536 B & $32\times48$; device range checked at
 \fpath{...cpp:183-200} \\
 \bottomrule
@@ -184,10 +196,10 @@ changed ranges, and fall back to a full upload above 75\% changed bytes
 
 \subsection{Descriptors and the 40-byte push constant}
 
-Set 2 binds three storage buffers: nodes, roots, payload
-(\fpath{...cpp:258-282}; GLSL \fpath{RaymarchTable.glsl:37-48}). Fragment can
-read all three; compute also binds nodes and payload because
-\code{OctreeDerive.comp} writes derived fields. Set 3 carries the three R1 hit-record images (\fpath{...cpp:446-469}). The 40-byte push constant is pinned on both sides:
+Set 2 binds two storage buffers: nodes and roots
+(\fpath{...cpp:258-282}; GLSL \fpath{RaymarchTable.glsl:37-48}). The fragment
+reads both; the derive pass binds the node buffer and rewrites its dead fields
+(material and \(1/L\)). There is no QEF payload buffer. Set 3 carries the three R1 hit-record images (\fpath{...cpp:446-469}). The 40-byte push constant is pinned on both sides:
 
 \begin{lstlisting}[basicstyle=\ttfamily\small,frame=single]
 vec4 viewport;       // offset 0:  xy = solid target extent
@@ -234,8 +246,8 @@ Once per revision, \code{OctreeDerive.comp} (workgroup 64) resolves the material
 at the cell centre and $1/\max(L,10^{-3})$ into the dead node bytes and sets
 \code{RM\_FLAG\_PAYLOAD}; no QEF vertex is solved. It is dispatched once outside
 dynamic rendering with a compute-write $\rightarrow$ fragment-read
-\code{vkCmdPipelineBarrier2} (\fpath{...cpp:1371-1426}). Missing payload falls
-back to the fragment centre classifier and fixed $1/L=0.5$.
+\code{vkCmdPipelineBarrier2} (\fpath{...cpp:1371-1426}). Nodes without the
+derived flag fall back to the fragment centre classifier and fixed $1/L=0.5$.
 
 The default R1 split renders two dynamic-rendering scopes: pass 1 writes three
 RGBA32F hit records plus \code{gl\_FragDepth} with depth test/write on
@@ -687,6 +699,9 @@ cached (fullscreen vertex, three raymarch fragments, one derive compute);
 Budget lines are logged once per revision, with a warning at $\ge80\%$
 (\fpath{...cpp:794-816}): for example Madeira's terrain+water table reached
 \code{roots=11/32 nodes=5358295/7340032 (73.0\%)} before the forest attached.
+At the shipped 15{,}000-tree default the final table is
+\code{7{,}340{,}025/7{,}340{,}032 (100.0\%)} with 13{,}962{,}124 pruned
+surface children on Madeira (see \fpath{docs/forest_density_limits.tex}).
 
 \textbf{Measured sensitivity.} Removing reflections saved 56.46 ms of the
 123.18 ms Lisbon solid pass and 51.51 ms on Madeira; removing shadows saved
