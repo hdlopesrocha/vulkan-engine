@@ -71,6 +71,8 @@ enum class TestShape {
     CompositeBrush,
     GrassSandSphere,
     CompositeBlend,
+    // Three triplanar spheres, each sampling its own video-array slot.
+    VideoSpheres,
     Count
 };
 // Dropdown labels for TestShape, in enum order.
@@ -95,7 +97,8 @@ inline constexpr const char* kTestShapeNames[] = {
     "Tree 6b: Conical", "Shrub 7: Envelope (flowers)", "Tree 8: Mature",
     "Tree 9: Pendulous", "Tree 12: Leafy",
     "Cork Oak: Young", "Cork Oak: Middle-Aged", "Cork Oak: Old & Wide",
-    "Composite Brush", "Grass/Sand Sphere", "Composite Blend"
+    "Composite Brush", "Grass/Sand Sphere", "Composite Blend",
+    "Video Spheres"
 };
 static_assert(sizeof(kTestShapeNames) / sizeof(kTestShapeNames[0]) ==
               static_cast<size_t>(TestShape::Count),

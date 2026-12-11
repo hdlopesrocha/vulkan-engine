@@ -633,6 +633,42 @@ public:
                 }
                 break;
             }
+            case TestShape::VideoSpheres: {
+                // Three spheres, one per reserved video material, so each one
+                // samples its own clip slot of the video texture array. The
+                // brushes are the app's MaterialKind::Video slots (their
+                // brush-map entries map brush -> video slot 0..2) and the
+                // coordinates are world-position triplanar. The first reserved
+                // material keeps its demo Screen blend; the next two are
+                // Normal. Without a video service the spheres fall back to the
+                // default rock material on the opaque layer so the shape stays
+                // visible.
+                const bool hasVideo = videoBrushIndex >= 0;
+                Octree& layer = hasVideo ? videoLayer : opaqueLayer;
+                Octree::OctreeNodeDataHandler& updateHandler =
+                    hasVideo ? videoUpdateHandler : opaqueUpdateHandler;
+                Octree::OctreeNodeDataHandler& removeHandler =
+                    hasVideo ? videoDeleteHandler : opaqueDeleteHandler;
+                std::cout << "\t" << (hasVideo ? "videoLayer" : "opaqueLayer")
+                          << ".add(video spheres)" << std::endl;
+                constexpr float kSphereRadius = 40.0f;
+                constexpr float kSphereSpacing = 88.0f;
+                for (int i = 0; i < 3; ++i) {
+                    const glm::vec3 sphereCenter =
+                        center + glm::vec3(
+                            (static_cast<float>(i) - 1.0f) * kSphereSpacing,
+                            0.0f, 0.0f);
+                    Transformation sphereModel(glm::vec3(kSphereRadius),
+                                               sphereCenter, 0.0f, 0.0f, 0.0f);
+                    SphereDistanceFunction function(sphereModel, tileSize);
+                    const int brush = hasVideo ? videoBrushIndex + i : 7;
+                    layer.apply(AddSignedDistanceOperation(), function,
+                                SimpleBrush(brush), TriplanarMappingPainter(),
+                                tileSize, simplifier, updateHandler,
+                                removeHandler);
+                }
+                break;
+            }
             default:
                 std::cerr << "\tunknown test shape " << static_cast<int>(shape) << std::endl;
                 break;

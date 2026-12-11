@@ -441,8 +441,8 @@ public:
     // asynchronous (one worker per clip) and the render loop never waits.
     std::shared_ptr<VideoTextureService> videoTextureService;
     std::shared_ptr<VideoTextureWidget> videoTextureWidget;
-    int videoCubeMaterialIndex = -1;   // material used by MainSceneLoader's video cube
-    int sdfGivenMaterialIndex = -1;    // material used by MainSceneLoader's SdfGiven cube
+    int videoCubeMaterialIndex = -1;   // first video material (demo cube + video spheres)
+    int sdfGivenMaterialIndex = -1;    // material used by the catalogue's SdfGiven cube
     // S3: one topology service per scene layer. Each lane owns its input
     // buffers, descriptor set and submission slot; getGlobal() binds each
     // layer worker to one lane, removing the old process-wide mutex convoy.

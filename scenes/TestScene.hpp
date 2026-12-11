@@ -34,6 +34,13 @@ public:
             return makeSceneCameraPose(glm::vec3(0.0f, 10.0f, 205.0f),
                                        0.0f, -3.0f, 0.0f);
         }
+        // Three video spheres span ~256 units sideways (centres at
+        // x = -88/0/+88, radius 40), so they need a wider frame than the
+        // single 128-unit catalogue box.
+        if (shape == TestShape::VideoSpheres) {
+            return makeSceneCameraPose(glm::vec3(0.0f, 24.0f, 320.0f),
+                                       0.0f, -5.0f, 0.0f);
+        }
         return makeSceneCameraPose(glm::vec3(0.0f, 14.0f, 150.0f),
                                    0.0f, -5.0f, 0.0f);
     }
