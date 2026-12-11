@@ -77,6 +77,8 @@ placement ceiling; and the 7{,}340{,}032-node raymarch cap is already reached at
 or above the old baseline. The historical sections explain the four walls
 (stamp, node table, cards, placement) and the optimizations evaluated at the
 7{,}200 baseline; Section~\ref{sec:scaling-2026} supersedes their numbers.
+Section~\ref{sec:push} ranks the levers that can push the current 15{,}000
+default higher.
 \end{abstract}
 
 \section{Scope and method}
@@ -833,5 +835,76 @@ children; see Table~\ref{tab:lisbon-15k}). The 18{,}000 step is the first measur
 failure point, so 5{,}000/family is deliberately the ceiling, not a headroom
 estimate; lower-memory devices should override it with
 \code{VULKAN\_TREES\_PER\_FAMILY}.
+
+
+% ============================================================================
+\section{Pushing past the 15{,}000 default}\label{sec:push}
+
+The current ceiling has three separate walls, so no single change moves all
+of them:
+
+\begin{itemize}[leftmargin=1.4em]
+  \item \textbf{Placement} stops at 18{,}839 ($+25\,\%$ over 15{,}000); the
+        64\,m woodland pool has no more eligible cells under the current
+        cover weighting.
+  \item \textbf{SDF detail} is already capped at 7{,}200: terrain alone uses
+        5{,}358{,}286 of the 7{,}340{,}032 nodes, leaving 1{,}981{,}746 for
+        all nine forest layers. More trees increase pruning, not stored
+        detail.
+  \item \textbf{Render memory} is the immediate wall above 15{,}000: the
+        18{,}000 run uploaded all 26.94M cards and reached 8{,}319 of
+        8{,}621\,MB, then died as the 7.34M-node table was added. The 15{,}000
+        run has only 644\,MB of headroom at 720p.
+\end{itemize}
+
+Table~\ref{tab:push} ranks the practical levers. ``Card bytes'' means the
+80\,B-per-card instance stream on CPU and GPU; ``forest nodes'' means the
+SDF table entries and stamp work.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}p{0.4cm}p{3.1cm}X X@{}}
+\toprule
+\# & Lever & What it buys & Cost / risk \\
+\midrule
+1 & Build-time card LOD (existing \code{FoliageSettings::cardLod} / \code{VULKAN\_FOLIAGE\_CARD\_LOD}) & Fewer card instances in the distance tier; roughly 25--50\,\% of card bytes and vertices, no shader change & Distant crowns are thinner; visual setting already exposed \\
+2 & Lower \code{cardsPerCluster} / \code{density} & Linear cut in card bytes, vertices and generation time & Direct visual thinning; no code \\
+3 & Compress the 80\,B \code{FoliageInstance} to 64\,B (pack tint/cell) & 20\,\% instance bytes: $\sim$360\,MB at 15{,}000, $\sim$430\,MB at 18{,}000 & Instance-layout and shader change; 8-bit tint quantization \\
+4 & Coarser forest SDF leaf, 6\,m $\to$ 10--12\,m & Forest linear nodes and stamp work drop by roughly $(6/10)^2$--$(6/12)^2$; more trees fit the 7.34M cap & Coarser tree silhouette; card bytes unchanged, so combine with 1--3 \\
+5 & Reduce or stream the terrain table & Frees node headroom and 96\,B/node; terrain already owns 73\,\% of the cap & Terrain detail or streaming complexity \\
+6 & Stream a near forest ring & Keeps only nearby units in the table and card buffer; the only route that reduces both SDF and card bytes with density & Largest engineering effort; visibility/hand-off rules must stay continuous \\
+7 & Canonical tree SDF instancing & One shared tree SDF + per-instance transforms; removes per-tree stamping and forest table nodes & Requires SDF instancing in the renderer; different representation from the current world-space stamp \\
+8 & Larger VRAM or lower render resolution & Immediate: the 18{,}000 failure is device-local; 4K hit records add $\sim$1.1\,GB over 720p & Hardware or image-quality trade, not a software fix \\
+9 & Smaller 64\,m scatter spacing & Raises the 18{,}839 placement ceiling toward the 39{,}300 target & Changes the density/placement rule; not a free capacity gain \\
+\bottomrule
+\end{tabularx}
+\caption{Levers to push the forest beyond 15{,}000. Card-byte and node figures
+are arithmetic from the measured 80\,B/card and 96\,B/node records; the card
+LOD and coarser-leaf gains are estimates, not measured here.\evE}
+\label{tab:push}
+\end{table}
+
+\paragraph{Recommended sequence.}
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{No code, immediate:} enable the existing build-time card LOD
+        and/or lower \code{cardsPerCluster} to recover the $\sim$0.4\,GB
+        needed for 18{,}000; re-run the 18{,}000 test at 720p and 1080p.
+  \item \textbf{Small code change:} pack the card instance to 64\,B and test
+        the combination with the card LOD; this is the cheapest way to make
+        18{,}000--20{,}000 fit without changing the forest representation.
+  \item \textbf{SDF headroom:} try the 10--12\,m forest leaf on one family
+        first; it reduces both table pressure and stamp time, but does not
+        reduce card memory. Keep the 6\,m leaf if the tree silhouettes matter.
+  \item \textbf{For 30{,}000--39{,}300:} the current world-space-per-tree
+        table and 80\,B cards do not fit. Stream a near ring and/or instance
+        canonical tree SDFs; then revisit the scatter spacing only if the
+        target really is 39{,}300 instances.
+\end{enumerate}
+
+The 15{,}000 default is deliberately the measured ceiling, not a
+headroom-tested production default. The first 18{,}000 A/B should be the
+gate before raising the default further; lower-memory devices should keep
+\code{VULKAN\_TREES\_PER\_FAMILY} at 5{,}000 or below.
 
 \end{document}
