@@ -39,7 +39,7 @@
 \newcommand{\ms}{\,ms}
 
 \title{\textbf{Forest Density Limits}\\[2mm]
-\large Scaling the OSM woodland from 7{,}200 to 15{,}000 tree instances,\\
+\large Scaling the OSM woodland from 7{,}200 to 39{,}300 tree instances,\\
 and where the current implementation stops}
 \author{OpenCode engine analysis}
 \date{11 December 2026}
@@ -52,33 +52,33 @@ and where the current implementation stops}
 \begin{tcolorbox}[colback=blue!4,colframe=blue!45!black,
   title={Update: December 2026 scaling re-run}]
 The measured baseline in Sections~\ref{sec:cost}--\ref{sec:reproduce}
-predates the current single-union tree stamp and the QEF-free raymarch. Those
-sections are the 9 December per-segment baseline; Section~\ref{sec:scaling-2026}
-re-runs the current implementation at the requested 7{,}200--39{,}300 levels
-with only \code{VULKAN\_TREES\_PER\_FAMILY} changed. The shipped Madeira and
-Lisbon defaults are now 5{,}000 trees per family (15{,}000 instances), the
-highest fully rendered level in Section~\ref{sec:scaling-2026}. The historical
-analysis of the four walls (stamp, node table, cards, placement) still explains
-the failure modes; treat its 2{,}400/7{,}200 numbers as the old baseline.
+predates the current single-union tree stamp, the QEF-free raymarch and the
+shared per-model leaf cards. Those sections are the 9 December per-segment
+baseline; Section~\ref{sec:scaling-2026} re-runs the current implementation at
+the requested 7{,}200--39{,}300 levels. The shipped Madeira and Lisbon defaults
+are now \textbf{13{,}100 trees per family (39{,}300 instances)} on a 32\,m
+mapped-woodland lattice. The historical analysis of the four walls (stamp,
+node table, cards, placement) still explains the failure modes; treat its
+2{,}400/7{,}200 numbers and the pre-sharing card measurements as the old
+baseline.
 \end{tcolorbox}
 
 \begin{abstract}
 The Madeira and Lisbon loaders place a scene-local biome forest inside the OSM
-woodland mask: one candidate per eligible 64\,m woodland cell, hash-split
-across the three families. The shipped default now requests \textbf{5{,}000
-trees per family (15{,}000 instances)} in both scenes. This report combines
-the original 9 December per-segment baseline with a December 2026 re-run of the
-current single-union, QEF-free implementation. The current measurements:
-15{,}000 trees is the highest fully rendered level (7{,}977 of 8{,}621\,MB
-device-local; 3.00\,FPS Madeira, 2.14\,FPS Lisbon); 18{,}000 exhausts the
-device-local budget before the raymarch table is rebuilt; 18{,}839 is the
-placement ceiling; and the 7{,}340{,}032-node raymarch cap is already reached at
-7{,}200, so the forest's native SDF detail is pruned at every tested level at
-or above the old baseline. The historical sections explain the four walls
-(stamp, node table, cards, placement) and the optimizations evaluated at the
-7{,}200 baseline; Section~\ref{sec:scaling-2026} supersedes their numbers.
-Section~\ref{sec:push} ranks the levers that can push the current 15{,}000
-default higher.
+woodland mask: one candidate per eligible 32\,m woodland cell, hash-split
+across the three families. The shipped default now requests \textbf{13{,}100
+trees per family (39{,}300 instances)} in both scenes. The renderer keeps one
+shared local-space card set per tree model, so leaf-card bytes grow with the
+number of models, not with the number of instances. This report combines the
+original 9 December per-segment baseline with a December 2026 re-run of the
+current single-union, QEF-free, shared-card implementation. The 7{,}340{,}032-node
+raymarch cap is already reached at 7{,}200, so the forest's native SDF detail is
+pruned at every tested level at or above the old baseline. The historical
+sections explain the four walls (stamp, node table, cards, placement) and the
+optimizations evaluated at the 7{,}200 baseline;
+Section~\ref{sec:scaling-2026} supersedes their numbers and reports the
+shared-card and 32\,m update. Section~\ref{sec:push} ranks the remaining
+levers.
 \end{abstract}
 
 \section{Scope and method}
@@ -791,6 +791,9 @@ panels; Lisbon at the shipped default is Table~\ref{tab:lisbon-15k}.\evM}
 
 \subsection{What the limits are}
 
+The following bullets are the pre-sharing 64\,m baseline; the shared-card and
+32\,m update above supersedes the card-bytes and placement bullets.
+
 \begin{itemize}[leftmargin=1.4em]
   \item \textbf{Generation:} 18{,}839 trees is the existing placement ceiling
         (the 64\,m pool/cover weighting), not the requested 39{,}300. Requests
@@ -826,15 +829,43 @@ cap, but that level was not part of this run). The node cap is the primary
 representation limit, the 8.6\,GB device-local budget is the rendering limit,
 and the 64\,m placement pool is the generation limit.
 
-\paragraph{Shipped defaults.} Both scene loaders now request
-\textbf{5{,}000 trees per family} (15{,}000 instances). Madeira at that level
-completed at 7{,}977/8{,}621\,MB, 3.00\,FPS and 12.10\,GiB CPU RSS; Lisbon
-also completed in 967.2\,s at 7{,}977\,MB, 2.14\,FPS / 486.2\,ms and
-11.63\,GiB CPU RSS (16 roots, 5{,}465{,}947 table nodes, 10{,}990{,}775 pruned
-children; see Table~\ref{tab:lisbon-15k}). The 18{,}000 step is the first measured
-failure point, so 5{,}000/family is deliberately the ceiling, not a headroom
-estimate; lower-memory devices should override it with
-\code{VULKAN\_TREES\_PER\_FAMILY}.
+\subsection{Shared cards and the 32\,m update}\label{sec:shared-32m}
+
+The leaf-card renderer now uploads one shared local-space card set per tree
+model and one 48-byte transform per instance. The old 80-byte per-card
+world-space stream is gone; card bytes therefore grow with the nine models,
+not with the 15{,}000--39{,}300 placements. The measured post-sharing runs
+are:
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+Trees & Shared sets & Shared cards & Rendered cards & VRAM & CPU RSS & FPS & Result \\
+\midrule
+15{,}000 & 9 & 13{,}472 & 22{,}453{,}296 & 6{,}264\,MB & 10.50\,GiB & 3.06 & complete \\
+18{,}000 & 9 & 13{,}472 & 26{,}944{,}000 & 6{,}264\,MB & 11.68\,GiB & 2.83 & complete \\
+\bottomrule
+\end{tabular}
+\caption{Measured Madeira runs after the shared-card change (identical card
+sets, 64\,m scatter for these two rows). The previous per-instance stream would
+have stored 1.67/2.01\,GiB of cards; the shared set is 1.03\,MiB.\evM}
+\label{tab:shared-cards}
+\end{table}
+
+The mapped OSM lattice is now 32\,m and both loaders request 13{,}100 trees per
+family (39{,}300 instances). A placement probe on Madeira reports exactly
+39{,}300 instances; the 39{,}300 render is bounded by per-tree SDF/CPU memory,
+not by the card stream. The historical 15{,}000/18{,}000 rows above use the
+older 64\,m scatter so they remain comparable with the pre-sharing baseline.
+
+\paragraph{Historical shipped default (pre-sharing).} Both scene loaders
+previously requested \textbf{5{,}000 trees per family} (15{,}000 instances).
+Madeira at that level completed at 7{,}977/8{,}621\,MB, 3.00\,FPS and
+12.10\,GiB CPU RSS; Lisbon also completed in 967.2\,s at 7{,}977\,MB,
+2.14\,FPS / 486.2\,ms and 11.63\,GiB CPU RSS (16 roots, 5{,}465{,}947 table
+nodes, 10{,}990{,}775 pruned children; see Table~\ref{tab:lisbon-15k}).
 
 
 % ============================================================================

@@ -46,8 +46,9 @@ namespace treeimpostor {
 //
 // `forestMask` may be null. When set, groves grow only inside the mask, the
 // grass-biome material gate is replaced by a land/slope gate (real woodland
-// covers steep and high ground the biome bands do not) and the procedural
-// potential only shapes clearings inside the mapped areas.
+// covers steep and high ground the biome bands do not) and placement becomes a
+// full-density 32 m woodland-cell scatter; the procedural potential only
+// shapes clearings inside the mapped areas.
 // `vegetation` is optional. When provided, the material-driven distribution
 // replaces the legacy hard-coded landbrush::treeDensity table and supplies the
 // per-grove spacing/clustering/clearing parameters, so forest type follows the

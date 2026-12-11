@@ -18,7 +18,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `foliage_variations.md` | Foliage parameters, presets and distance functions layered on the procedural trees. |
 | `foliage.md` | Instanced leaf-card foliage: the CC0 spray atlas, deterministic cluster scatter, `FoliageRenderer`, wind, layer attachment and editor. |
 | `material_mixing.md` | Hierarchical material mixing (Material Groups, Terrain Group Mixers, mix references, precomputed noise) and its vegetation coupling: data model, octree impact, shader flow, debug views 65–77, measured A/B, extension guide and known limits. |
-| `forest_density_limits.tex` | Forest density limits: the historical 7,200-instance per-segment baseline plus the December 2026 re-run to the shipped 15,000-instance default. Covers generation/placement, the 7.34M-node raymarch cap, leaf-card memory/vertex throughput, the measured 18,000-instance VRAM failure, Lisbon at 15,000, and the options that raise the ceiling. |
+| `forest_density_limits.tex` | Forest density limits: the historical 7,200-instance per-segment baseline plus the December 2026 32 m/39,300-instance update. Covers generation/placement, the shared-card renderer, the 7.34M-node raymarch cap, Lisbon/Madeira measurements and the options that raise the ceiling. |
 | `raymarch-displacement.md` | True raymarched displacement mapping folded into the octree SDF. |
 | `scene-windows.md` | Tiled multi-scene workspace and the scene tab bar controls. |
 | `secondary_sdf_primitives.md`, `secondary_sdf_blending.md` | GPU-only secondary SDF relief primitives and smooth source-to-target blending. |

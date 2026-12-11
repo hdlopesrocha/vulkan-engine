@@ -860,7 +860,10 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
     if (maxTrees == 0) return layout;
 
     constexpr float kMargin = 384.0f;
-    constexpr float kCellSize = 64.0f;
+    // Mapped OSM woodland uses one candidate per 32 m cell; the unmasked
+    // procedural grove search keeps the historical 64 m coarse lattice.
+    constexpr float kMappedCellSize = 32.0f;
+    constexpr float kProceduralCellSize = 64.0f;
     constexpr float kPatchThreshold = 0.10f;
     // Groves may span more of their OSM block and hold more trees: the mapped
     // laurisilva/plantation cover is the placement source, so a solid block
@@ -894,6 +897,7 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
     const treebiome::PlacementProfile profile =
         treebiome::placementProfile(family);
     const bool mappedForest = forestMask != nullptr && !forestMask->empty();
+    const float cellSize = mappedForest ? kMappedCellSize : kProceduralCellSize;
     const float minNormalY = mappedForest ? 0.90f : 0.985f;
     const float patchThreshold = mappedForest ? -0.25f : kPatchThreshold;
     const auto rejected = [&](float x, float z, float y,
@@ -923,8 +927,8 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
     const float innerMaxZ = mapVolume.center.z + innerRadius;
     if (innerMaxX <= innerMinX || innerMaxZ <= innerMinZ) return layout;
 
-    const int nx = std::max(1, static_cast<int>((innerMaxX - innerMinX) / kCellSize));
-    const int nz = std::max(1, static_cast<int>((innerMaxZ - innerMinZ) / kCellSize));
+    const int nx = std::max(1, static_cast<int>((innerMaxX - innerMinX) / cellSize));
+    const int nz = std::max(1, static_cast<int>((innerMaxZ - innerMinZ) / cellSize));
     const size_t gridSize = static_cast<size_t>(nx) * static_cast<size_t>(nz);
 
     std::vector<ForestCell> cells;
@@ -935,8 +939,8 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
     // patch discovery cheap; the actual tree positions are jittered afterwards.
     for (int iz = 0; iz < nz; ++iz) {
         for (int ix = 0; ix < nx; ++ix) {
-            const float x = innerMinX + (static_cast<float>(ix) + 0.5f) * kCellSize;
-            const float z = innerMinZ + (static_cast<float>(iz) + 0.5f) * kCellSize;
+            const float x = innerMinX + (static_cast<float>(ix) + 0.5f) * cellSize;
+            const float z = innerMinZ + (static_cast<float>(iz) + 0.5f) * cellSize;
             const glm::vec2 offset(x - mapCenterXZ.x, z - mapCenterXZ.y);
             if (glm::dot(offset, offset) > innerRadius * innerRadius) continue;
             // Rust-free early reject: the mapped mask is a constant-time grid
@@ -980,7 +984,7 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
 
     // ── Full-density scatter (mapped woodland) ──────────────────────────
     // The OSM mask already says exactly where the forest is, so the grove
-    // search is unnecessary there: place one candidate per 64 m woodland cell
+    // search is unnecessary there: place one candidate per 32 m woodland cell
     // instead. The three family passes split the cells with a deterministic
     // hash, so together they cover every eligible cell exactly once and the
     // forest reads as a uniform stand instead of a few clumps. The budget
@@ -1010,10 +1014,10 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
             }
             const ForestCell& cell = cells[index];
             uint32_t rng = key | 1u;
-            // Scatter inside the cell: the jitter keeps the 64 m lattice from
+            // Scatter inside the cell: the jitter keeps the 32 m lattice from
             // reading as a grid while the density stays uniform.
-            const float x = cell.xz.x + (random01(rng) - 0.5f) * kCellSize;
-            const float z = cell.xz.y + (random01(rng) - 0.5f) * kCellSize;
+            const float x = cell.xz.x + (random01(rng) - 0.5f) * cellSize;
+            const float z = cell.xz.y + (random01(rng) - 0.5f) * cellSize;
             if (!forestMask->contains(x, z)) continue;
             const HeightFieldColumn column = heightMap.sampleColumn(x, z);
             if (column.normal.y < minNormalY) continue;
@@ -1147,7 +1151,7 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
                     patch.radius = std::max(
                         patch.radius, glm::distance(patch.center, cells[idx].xz));
                 }
-                patch.radius += kCellSize * 0.75f;
+                patch.radius += cellSize * 0.75f;
                 patch.coreRadius = std::min(patch.radius, kForestCoreRadius);
                 patch.coreCellIndices.reserve(patch.cellIndices.size());
                 for (size_t idx : patch.cellIndices) {
@@ -1330,8 +1334,8 @@ FamilyForest findFamilyForest(const HeightMap& heightMap,
                 }
             }
             const ForestCell& cell = cells[candidate.coreCellIndices[pick]];
-            const float x = cell.xz.x + (random01(rng) - 0.5f) * kCellSize;
-            const float z = cell.xz.y + (random01(rng) - 0.5f) * kCellSize;
+            const float x = cell.xz.x + (random01(rng) - 0.5f) * cellSize;
+            const float z = cell.xz.y + (random01(rng) - 0.5f) * cellSize;
 
             // The jitter can leave the mapped area; the mask is a cheap grid
             // lookup, so it is tested before the raster taps again.
