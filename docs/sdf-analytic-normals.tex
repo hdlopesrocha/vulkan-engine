@@ -2141,9 +2141,8 @@ good template.
 For effects and non-uniform primitives, the analytic normal is the gradient of
 the implemented field, not the radial direction to the ideal surface. That is
 the right choice for mesh consistency, but it means the normal can differ from
-the ``obvious'' geometric normal away from the surface. The raster-mesher
-The raster mesher only cares about the zero set, so this is acceptable if
-documented.
+the ``obvious'' geometric normal away from the surface. The raster mesher only
+cares about the zero set, so this is acceptable if documented.
 
 \subsection{Risks}
 
@@ -2381,7 +2380,7 @@ differences of \code{getHeightAt()} at several steps; a bilinear raster should
 agree to rounding inside a texel.
 \item \textbf{Effects.} Compare with a small-step central difference only where
 the noise is $C^1$ (away from cell boundaries and the Voronoi seam).
-\item \textbf{Performance.} Time the octree build with the raster-mesher corner normal unchanged,
+\item \textbf{Performance.} Time the mesher with the trilinear vertex normal unchanged,
 with the analytic normal, and with the fused sample. Use the same scene and
 report the delta.
 \end{enumerate}
