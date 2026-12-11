@@ -35,8 +35,8 @@ Capability interface for heightfield-backed fields.
 
 ### `SDF` (`SDF.hpp`)
 Shape-agnostic lattice helpers; the class is never instantiated.
-- `static glm::vec3 getPosition(float sdf[8], const BoundingCube &cube)` — QEF surface point; offline Blender export only.
-- `static glm::vec3 getNormalFromPosition(float sdf[8], const BoundingCube &cube, const glm::vec3 &position)` — QEF normal; offline export only.
+- `static glm::vec3 getPosition(float sdf[8], const BoundingCube &cube)` — Surface-Nets mass point (average of the finite edge crossings); offline Blender export only.
+- `static glm::vec3 getNormalFromPosition(float sdf[8], const BoundingCube &cube, const glm::vec3 &position)` — trilinear gradient normal; offline export only.
 - `static void getChildSDF(const float sdf[8], unsigned int i, float result[8])` — interpolates the eight corner samples of child `i` from the parent field.
 - `static void copySDF(const float src[8], float dst[8])`
 - `static float interpolate(const float sdf[8], const glm::vec3 &position, const BoundingCube &cube)` — trilinear interpolation that handles `INFINITY` sentinels without producing NaN (an unknown endpoint dominates interior samples).
@@ -56,6 +56,6 @@ None.
 
 - Derived primitives fill `m_sphere` in their constructor body (after the base exists) because `getSphere()` may read `getCenter()`.
 - `INFINITY` marks a corner with no data (pruned or outside the domain); `interpolate` and `eval` deliberately skip such corners.
-- `getPosition`/`getNormalFromPosition` are CPU-only reference code for `utils/BlenderExport.cpp`. The runtime solves cell vertices in `shaders/computation/octree/OctreeTriangles.comp`; the QEF regularization must match `shaders/includes/octree/SdfCell.glsl`.
+- `getPosition`/`getNormalFromPosition` are CPU-only reference code for `utils/BlenderExport.cpp`. The runtime computes the same mass point and trilinear gradient in `shaders/computation/octree/OctreeTriangles.comp`; the two implementations must match `shaders/includes/octree/SdfCell.glsl`.
 - `HeightFieldColumn` lives in `math/HeightFieldColumn.hpp`; the per-apply cache is `space/ShapeSdfCache.hpp`.
 - Shape families are in [../primitives/API.md](../primitives/API.md), [../operations/API.md](../operations/API.md) and [../effects/API.md](../effects/API.md); the scene records are in [../types/API.md](../types/API.md).

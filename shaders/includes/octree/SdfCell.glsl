@@ -1,12 +1,11 @@
 // Bit-exact ports of the CPU cell functions the offline Blender exporter uses:
 //
 //   SDF::eval()                  -> sdfEvalType()
-//   SDF::getPosition()           -> sdfCellPosition()
-//   SDF::getNormalFromPosition() -> sdfCellNormal()
-//   Math::solveLinearSystem()    -> sdfSolveLinearSystem() (Cramer, glm::det order)
+//   SDF::getPosition()           -> sdfCellPosition()  (Surface-Nets mass point)
+//   SDF::getNormalFromPosition() -> sdfCellNormal()      (trilinear gradient)
 //
-// This is the runtime's ONLY Cartesian cell solver (OctreeTriangles.comp and
-// OctreeVirtualRefine.comp call it). The CPU implementations exist for the
+// This is the runtime's ONLY Cartesian cell solver (OctreeTriangles.comp calls
+// it). The CPU implementations exist for the
 // offline Blender exporter only; the engine never solves a chunk vertex on the
 // host and never reads one back.
 //
@@ -15,9 +14,7 @@
 //
 // Two details make the results bit-identical to the CPU rather than merely
 // close:
-//   * `precise` on the sensitive expressions, so the compiler may not
-//     fuse/reassociate them (the QEF below is near-singular for cells with a
-//     single negative corner, which amplifies last-bit differences);
+//   * `precise` on the accumulation, so the compiler may not reassociate it;
 //   * GLSL builtins are only required to be accurate to a few ulp, so
 //     dot/length/outerProduct are spelled out exactly as GLM evaluates them.
 
@@ -37,7 +34,7 @@ const vec3 SDF_CELL_CORNERS[8] = vec3[](
     vec3(0, 0, 0), vec3(0, 0, 1), vec3(0, 1, 0), vec3(0, 1, 1),
     vec3(1, 0, 0), vec3(1, 0, 1), vec3(1, 1, 0), vec3(1, 1, 1)
 );
-// SDF_EDGES (sdf/core/SDF.hpp) — same order as the CPU QEF loop.
+// SDF_EDGES (sdf/core/SDF.hpp) — same order as the CPU edge loop.
 const ivec2 SDF_CELL_EDGES[12] = ivec2[](
     ivec2(0, 1), ivec2(1, 3), ivec2(2, 3), ivec2(0, 2),
     ivec2(4, 5), ivec2(5, 7), ivec2(6, 7), ivec2(4, 6),
@@ -97,32 +94,8 @@ vec3 sdfCellNormal(float sdf[8], vec3 mn, float sz, vec3 position) {
     return normal / nl;
 }
 
-// glm::determinant(mat3) — column-major indexing m[col][row].
-float sdfDet3(mat3 m) {
-    return m[0][0] * (m[1][1] * m[2][2] - m[2][1] * m[1][2])
-         - m[1][0] * (m[0][1] * m[2][2] - m[2][1] * m[0][2])
-         + m[2][0] * (m[0][1] * m[1][2] - m[1][1] * m[0][2]);
-}
-
-// Math::solveLinearSystem (Cramer's rule, first column replaced).
-vec3 sdfSolveLinearSystem(mat3 A, vec3 b) {
-    precise float detA = sdfDet3(A);
-    if (abs(detA) < 1e-6) {
-        return vec3(0.0);
-    }
-    mat3 A1 = A;
-    mat3 A2 = A;
-    mat3 A3 = A;
-    A1[0] = b;
-    A2[1] = b;
-    A3[2] = b;
-    precise float x = sdfDet3(A1) / detA;
-    precise float y = sdfDet3(A2) / detA;
-    precise float z = sdfDet3(A3) / detA;
-    return vec3(x, y, z);
-}
-
-// SDF::getPosition — QEF with corner snap, sentinel guard and fallbacks.
+// SDF::getPosition — Surface-Nets mass point with corner snap, sentinel
+// guards and fallbacks. No linear system is solved.
 vec3 sdfCellPosition(float sdf[8], vec3 mn, float sz) {
     if (sdfEvalType(sdf) != SDF_TYPE_SURFACE) {
         return mn + vec3(sz * 0.5); // cube centre
@@ -135,100 +108,37 @@ vec3 sdfCellPosition(float sdf[8], vec3 mn, float sz) {
         }
     }
 
-    vec3 normals[8];
-    for (int i = 0; i < 8; ++i) {
-        normals[i] = sdfCellNormal(sdf, mn, sz, sdfCellCorner(mn, sz, i));
-    }
-
-    precise mat3 ATA = mat3(0.0);
-    precise vec3 ATb = vec3(0.0);
+    // Average the crossings on the finite, straddling edges. This is the
+    // mass-point vertex rule: it is C0, but it needs no linear solve and cannot
+    // be underconstrained.
     precise vec3 massPoint = vec3(0.0);
     int count = 0;
-
     for (int i = 0; i < 12; ++i) {
         ivec2 edge = SDF_CELL_EDGES[i];
         float d0 = sdf[edge.x];
         float d1 = sdf[edge.y];
-        // Sentinels: INFINITY marks corners with no SDF data. A crossing
-        // against a sentinel corner yields t ~ 1.0 (vertex parked at the
-        // corner) with a wild plane normal, so both are skipped.
+        // Sentinels: INFINITY marks corners with no SDF data.
         if (!sdfIsFinite(d0) || !sdfIsFinite(d1)) {
-            continue;
-        }
-        if (abs(d0) > SDF_INF * 0.5f || abs(d1) > SDF_INF * 0.5f) {
             continue;
         }
         bool sign0 = d0 < 0.0;
         bool sign1 = d1 < 0.0;
-        if (sign0 != sign1) {
-            vec3 p0 = sdfCellCorner(mn, sz, edge.x);
-            vec3 p1 = sdfCellCorner(mn, sz, edge.y);
-            float denom = d0 - d1;
-            precise float t = (denom != 0.0) ? clamp(d0 / denom, 0.0, 1.0) : 0.5;
-            precise vec3 p = p0 * (1.0 - t) + p1 * t;
-            precise vec3 nm = normals[edge.x] * (1.0 - t) + normals[edge.y] * t;
-            precise float nl = sqrt(nm.x * nm.x + nm.y * nm.y + nm.z * nm.z);
-            if (!sdfIsFinite(nl) || nl < 1e-6) {
-                continue;
-            }
-            precise vec3 n = nm / nl;
-            // glm::outerProduct(n, n) and glm::dot(n, p) written out: builtins
-            // are only accurate to a few ulp, which the near-singular QEF below
-            // amplifies into visible position drift.
-            ATA += mat3(n * n.x, n * n.y, n * n.z);
-            ATb += n * (n.x * p.x + n.y * p.y + n.z * p.z);
-            massPoint += p;
-            count++;
+        if (sign0 == sign1) {
+            continue;
         }
+        float denom = d0 - d1;
+        precise float t = (denom != 0.0) ? clamp(d0 / denom, 0.0, 1.0) : 0.5;
+        massPoint += sdfCellCorner(mn, sz, edge.x) * (1.0 - t)
+                   + sdfCellCorner(mn, sz, edge.y) * t;
+        ++count;
     }
 
     if (count == 0) {
-        // No usable QEF crossing (only diagonal corners straddle and every edge
-        // pair is blocked by a sentinel): average the finite straddling edges so
-        // the vertex sits ON the real surface segment.
-        vec3 fallback = vec3(0.0);
-        int n = 0;
-        for (int i = 0; i < 12; ++i) {
-            ivec2 edge = SDF_CELL_EDGES[i];
-            float d0 = sdf[edge.x];
-            float d1 = sdf[edge.y];
-            if (!sdfIsFinite(d0) || !sdfIsFinite(d1)) continue;
-            bool sign0 = d0 < 0.0;
-            bool sign1 = d1 < 0.0;
-            if (sign0 == sign1) continue;
-            float denom = d0 - d1;
-            precise float t = (denom != 0.0) ? clamp(d0 / denom, 0.0, 1.0) : 0.5;
-            fallback += sdfCellCorner(mn, sz, edge.x) * (1.0 - t) + sdfCellCorner(mn, sz, edge.y) * t;
-            ++n;
-        }
-        if (n > 0) {
-            return fallback / float(n);
-        }
         return mn + vec3(sz * 0.5);
     }
 
-    massPoint /= float(count);
-
-    // Regularize toward the mass point so an underconstrained QEF does not
-    // spike. 0.1 (was 1e-2): keeps each vertex near its own crossing centroid
-    // instead of letting neighbouring cells park on the same cube corner on
-    // surfaces nearly parallel to a lattice plane (beaches, waterline), where
-    // they formed long thin triangles. MUST match sdf/core/SDF.cpp.
-    ATA[0][0] += 1e-1;
-    ATA[1][1] += 1e-1;
-    ATA[2][2] += 1e-1;
-    ATb += massPoint * 1e-1;
-
-    precise vec3 result = sdfSolveLinearSystem(ATA, ATb);
-
-    if (any(isnan(result)) || any(isinf(result))) {
-        return massPoint;
-    }
-    if (any(isnan(massPoint)) || any(isinf(massPoint))) {
-        return mn + vec3(sz * 0.5);
-    }
-    precise vec3 clamped = clamp(result, mn, mn + vec3(sz));
-    return clamped;
+    precise vec3 result = massPoint / float(count);
+    return clamp(result, mn, mn + vec3(sz));
 }
 
 #endif // SDF_CELL_GLSL

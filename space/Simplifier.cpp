@@ -108,7 +108,7 @@ SimplificationResult Simplifier::simplify(
     // the whole cell, not just its surface children.  Solid/empty children must
     // be checked too: a cliff, crease or thin feature can cross their corners
     // (the coarse interpolation is then wrong there), and skipping them lets
-    // the simplifier collapse the cell and place a QEF vertex on the wrong side
+    // the simplifier collapse the cell and place a cell vertex on the wrong side
     // of the feature, which the mesh bridges with long spike triangles.
     const float threshold = cube.getLengthX() * toleranceMultiplier;
     for(uint i = 0; i < 8; ++i) {

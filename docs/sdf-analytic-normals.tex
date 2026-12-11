@@ -130,8 +130,9 @@ piecewise-trilinear reconstruction, so its only meaningful derivative \emph{is}
 the lattice gradient. The dominant cost is not the formula: it is that the
 current trilinear normal costs no field evaluation, while an analytic normal
 either adds arithmetic to a query the caller already has or costs a second
-closest-feature search/evaluation. In the raster mesher that is eight
-extra normal queries per surface cell. A pure virtual \code{normal()} would
+closest-feature search/evaluation. The mesher and exporter evaluate one normal
+per vertex; the raymarcher pays three or four field evaluations per shaded
+pixel. A pure virtual \code{normal()} would
 therefore force a performance and semantics decision on every subclass,
 including those that cannot honestly provide a better derivative. The
 recommendation is a two-stage contract: a non-pure, documented finite-difference
@@ -191,8 +192,8 @@ differences (Section~\ref{sec:raymarcher}).
 \toprule
 Path & File & Method & Field evaluations \\
 \midrule
-Raster mesher cell-corner normals & \texttt{SDF.cpp} &
-Trilinear gradient of the eight stored corner values at each cell corner &
+Raster mesher vertex normals & \texttt{SDF.cpp} &
+Trilinear gradient at the vertex, from the eight stored corner values &
 0 (values already stored) \\
 Raster mesher cell solver & \texttt{SdfCell.glsl} &
 Bit-exact port of the same trilinear gradient &
@@ -210,14 +211,14 @@ Three-tap forward difference reusing the hit sample &
 \end{tabularx}
 \caption{The four normal producers in the current engine. The CPU
 \code{SignedDistanceFunction::normal()} proposed here affects the first three
-(and the offline exporters/vegetation sampler that reuse the cell-corner
-normal), not the GLSL raymarcher, which uses its own finite differences
+(and the offline exporters/vegetation sampler that reuse the vertex normal),
+not the GLSL raymarcher, which uses its own finite differences
 (Section~\ref{sec:raymarcher}).}
 \label{tab:normal-producers}
 \end{table}
 
 The important asymmetry is in the first row. The octree already has the eight
-corner distances when it solves a cell. The trilinear gradient is pure
+corner distances when it visits a cell. The trilinear gradient is pure
 arithmetic on those eight numbers; it never asks the shape for another sample.
 An analytic \code{normal()} does ask---unless the query is fused with the
 distance sample. This is the single largest feasibility issue in the whole
@@ -240,18 +241,18 @@ derivative is the lattice gradient the engine already computes.
 analytic gradient is comparable to the trilinear gradient's arithmetic, and
 much cheaper than four extra field evaluations. For an expensive field
 (mesh BVH, heightmap, noise carve) a separate \code{normal()} call roughly
-doubles the query cost; in the raster mesher that happens eight times per
-surface cell.
-A fused \code{sample()} removes most of that penalty.
+doubles the query cost; in the raster mesher that happens once per
+shaded/exported vertex. A fused \code{sample()} removes most of that penalty.
 \item \textbf{Pure virtual is the wrong first step.} It forces a normal onto
 classes that cannot provide a better one, and it breaks every subclass at
 once. A non-pure default with the existing tetrahedral difference, plus
 closed-form overrides, is the same contract with a migration path.
 \item \textbf{The raster mesher and the GPU raymarcher should not switch
-blindly.} The raster mesher uses corner normals for vertex placement; more
-accurate normals improve that placement, but the current normal is nearly free
-and already first-order accurate in the cell size. The GPU raymarcher does not use
-the CPU classes at all; it would need its own analytic shader work.
+blindly.} The raster mesher computes one trilinear normal per vertex for
+shading; vertex placement uses the mass-point average and no longer depends on
+the normal. The current normal is nearly free and already first-order accurate
+in the cell size. The GPU raymarcher does not use the CPU classes at all; it
+would need its own analytic shader work.
 \end{itemize}
 \end{verdict}
 
@@ -351,17 +352,25 @@ the normal of the same piecewise-trilinear field the tessellator uses for sign
 classification, so the shaded surface and the reconstructed surface cannot
 disagree at cell scale.
 
-\subsection{Cell-corner normals in the raster mesher and export}
+\paragraph{Vertex placement.}
+The raster mesher does not solve a linear system. It places each cell vertex at
+the average of the finite edge crossings (the Surface-Nets mass point), clamped
+to the cell. The mass point is independent of the normal; the normal is
+evaluated afterwards at that position for shading and export. The offline
+exporter uses the same mass point.
+
+\subsection{Vertex normals in the raster mesher and export}
 
 The raster mesher and the offline exporter evaluate
-\code{getNormalFromPosition()} (GPU twin: \code{sdfCellNormal()}) at the eight
-corners of a cell. Each corner normal is the trilinear gradient of the eight
-stored corner values from Section~2.1. The mesher consumes those normals for
-vertex placement and shading; the exporter writes them to the mesh. An $O(h)$
-normal error therefore feeds the vertex normal and the exported shading normal
-directly. At coarse cells this is visible as the ``scalloped'' look the bevel
-logic in the tetrahedron, pyramid, convex and star primitives is trying to
-control.
+\code{getNormalFromPosition()} (GPU twin: \code{sdfCellNormal()}) at the vertex
+position. The value is the trilinear gradient of the eight stored corner values
+from Section~2.1, not a finite difference. The mesher writes it into the vertex
+payload for shading; the exporter writes it to the mesh. Vertex placement uses
+the mass-point average from Section~2.1, so the normal no longer drives the
+position---it only shades or exports it. An $O(h)$ normal error therefore feeds
+the shaded and exported normal directly. At coarse cells this is visible as the
+``scalloped'' look the bevel logic in the tetrahedron, pyramid, convex and star
+primitives is trying to control.
 
 \subsection{Heightfield central differences}
 
@@ -2032,23 +2041,22 @@ sweep). This roughly doubles the query cost if \code{normal()} is called in
 addition to \code{distance()}.
 \end{enumerate}
 
-\paragraph{The raster-mesher multiplier.}
-The raster mesher calls the normal at eight cell corners for every surface
-cell. In the current code those eight normals cost zero extra field
-evaluations. The
-analytic version costs eight normal calls. For the first category that is
-eight times a small arithmetic block; for the third it is eight full field
-evaluations. A fused \code{sample(p, d, n)} that computes both in one traversal
-cuts the third category to roughly the cost of the distance sample plus the
-gradient chain, but it is still more than zero.
+\paragraph{One normal per vertex.}
+The raster mesher computes one trilinear normal per vertex for shading; the
+offline exporter does the same per exported vertex. There is no per-cell
+multiplier: the analytic version replaces one 40--60 FLOPs trilinear gradient
+with one analytic query per vertex. For a cheap primitive the two are
+comparable; for an expensive field it is one extra query per vertex, not one
+per cell corner. A fused \code{sample(p, d, n)} removes even that duplicate
+traversal when the same query already evaluates the distance.
 
 \paragraph{Where the time actually goes.}
 The octree build is dominated by distance evaluations at corners and by node
-management, not by the corner normal. An eight-normal increase on surface cells is
-a fraction of the surface-cell cost; the fraction is largest for cheap
-primitives with many surface cells and smallest for expensive fields. The
-honest answer is that the build-time impact must be measured, not assumed:
-instrument the raster-mesher path with a counter and compare
+management, not by the per-vertex normal. The mesher evaluates one normal per
+emitted vertex, which is a small fraction of the surface-cell cost; the
+fraction is largest for cheap primitives with many vertices and smallest for
+expensive fields. The honest answer is that the meshing impact must be
+measured, not assumed: instrument the mesher's normal path with a counter and compare
 \code{make -j8 debug} runs on the same scene. The report's qualitative
 prediction is a low-single-digit percentage for cheap primitives and a
 double-digit percentage for OBJ/heightmap/effect-heavy scenes, unless sampling
@@ -2072,10 +2080,10 @@ Smooth-surface accuracy & first order in cell size $h$ (9$^\circ$ mean at
 $h=0.5$ on a unit sphere) & exact up to rounding \\
 Creases and CSG seams & smoothed over one cell & exact subgradient; hard switch \\
 Resolution dependence & yes, follows the octree & no \\
-Extra field evaluations in the raster mesher & 0 (reuses eight corner values) &
-8 normal queries per surface cell (arithmetic for cheap primitives, a full
-query for expensive fields), unless fused with the corner sample \\
-Extra field evaluations outside the raster mesher & 0 & 0--1 depending on the class \\
+Extra field evaluations per mesher vertex & 0 (reuses eight corner values) &
+0--1 (arithmetic for cheap primitives, one query for expensive fields), unless
+fused with the vertex sample \\
+Extra field evaluations outside the mesher & 0 & 0--1 depending on the class \\
 Cost for a cheap primitive & $\sim$40--60 FLOPs & $\sim$20--80 FLOPs \\
 Cost for an expensive field & $\sim$40--60 FLOPs & one search or one full
 evaluation per normal \\
@@ -2201,13 +2209,13 @@ Phase 0 plus phase 1 covers the entire brush catalogue except swept brushes.
 If the goal is better brush shading and export normals, that is the slice to
 fund first. It avoids the terrain/noise projects and the slerp derivative.
 
-\paragraph{What to do about the raster-mesher cell corners.}
-Run an A/B experiment before committing to analytic corner normals: keep the
-trilinear normal for the raster-mesher vertex constraints, but compute the
-analytic normal at the final vertex for shading/export. This gets most of the
-quality benefit without eight extra normal queries per surface cell. If the A/B
-shows a meaningful vertex-placement improvement, switch the raster mesher too,
-with fused sampling.
+\paragraph{What to do about raster-mesher vertex normals.}
+Run an A/B experiment before committing to analytic vertex normals: keep the
+trilinear normal for the raster mesher's shading/export, and compute the
+analytic normal at the final vertex in the same pass. This isolates the quality
+benefit without adding a second traversal per vertex. If the A/B shows a
+meaningful improvement, switch the mesher's normal path too, with fused
+sampling.
 
 \subsection{Recommendation}
 
@@ -2225,7 +2233,7 @@ catalogue is the highest-value, lowest-risk slice.
 \item Add a fused \code{sample(p, d, n)} (or a protected
 \code{distanceAndNormal} helper) before wiring the raster mesher, so the octree does not
 pay for two traversals per corner.
-\item Keep the trilinear normal for raster-mesher constraints until an A/B measurement
+\item Keep the trilinear normal for raster-mesher vertex shading and export until an A/B measurement
 shows a build-time/quality trade-off worth taking; use the analytic normal for
 final vertex shading, Blender export and vegetation sampling in the meantime.
 \item Treat heightmap, noise effects, road and sweep as separate derivative

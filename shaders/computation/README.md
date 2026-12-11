@@ -11,7 +11,7 @@ Compute shader passes. Each subfolder mirrors the C++ system that dispatches it,
 | `TextureMixer.comp` | 16x16 workgroups; blends a primary and a secondary texture-array layer (albedo, normal, bump, roughness, AO) into a target layer through single-layer views. Dispatched by [`services/TextureMixer.cpp`](../../services/TextureMixer.cpp). |
 | `brush/` | `CompositeBrushEvaluate.comp` evaluates a compiled recursive brush program at an array of world positions; dispatched by [`services/CompositeBrushCompute.cpp`](../../services/CompositeBrushCompute.cpp). |
 | `indirect/` | Solid draw-command frustum/LoD culling and compaction, plus the vegetation, SDF-cube, bounding-box and shadow-cascade streams emitted from the same dispatch. |
-| `octree/` | GPU Surface-Nets topology (`OctreeTriangles`), virtual QEF refinement (`OctreeVirtualRefine`) and raymarch payload derivation (`OctreeDerive`). |
+| `octree/` | GPU Surface-Nets topology (`OctreeTriangles`), the legacy no-op refinement dispatch (`OctreeVirtualRefine`) and raymarch payload derivation (`OctreeDerive`). |
 | `physics/` | Generic particle physics: spawn, integrate, spatial-hash passes, contacts/solve and finalize (`ParticlePhysics.comp`). |
 | `vegetation/` | GPU grass placement from chunk geometry (`VegetationPlacement`) and the per-instance height-scale bake (`VegetationRendererBake`). |
 | `video/` | Packed 4:2:0 to RGBA8 video frame conversion and derived normal/height/roughness maps (`VideoYuvToRgba.comp`). |
@@ -21,5 +21,5 @@ Compute shader passes. Each subfolder mirrors the C++ system that dispatches it,
 
 - Workgroup sizes are declared in each shader (`local_size_x = 64` for most, 16x16 for `TextureMixer`); host dispatch counts derive from them.
 - Dispatches are recorded on the application's compute queue and pools, not the graphics queue; the consumer renderer or service is named in each row.
-- The octree passes are bit-exactness-sensitive ports of CPU code; see [`docs/gpu_octree_meshing.tex`](../../docs/gpu_octree_meshing.tex), [`docs/qef_gpu.tex`](../../docs/qef_gpu.tex) and [`docs/virtual_refinement.md`](../../docs/virtual_refinement.md).
+- The octree passes are bit-exactness-sensitive ports of CPU code; see [`docs/gpu_octree_meshing.tex`](../../docs/gpu_octree_meshing.tex) and [`docs/virtual_refinement.md`](../../docs/virtual_refinement.md).
 - Passes that produce frame data (indirect, wind, vegetation) keep persistent device-local state instead of per-frame copies; their buffer layouts are declared in [`../includes/`](../includes/) and [`../ubo/`](../ubo/).

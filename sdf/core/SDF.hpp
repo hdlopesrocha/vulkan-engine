@@ -35,10 +35,11 @@ public:
     // Offline Blender export ONLY (utils/BlenderExport.cpp): the exporter has
     // no GPU, so it must solve the cell's surface point/normal on the host.
     // The engine runtime never calls these: chunk Cartesian vertices are
-    // written by shaders/computation/octree/OctreeTriangles.comp (optionally
-    // positioned by OctreeVirtualRefine.comp) and are never read back. Do not
-    // add other CPU call sites.
+    // written by shaders/computation/octree/OctreeTriangles.comp and are never
+    // read back. Do not add other CPU call sites.
+    // Surface-Nets mass point (average of the finite edge crossings).
     static glm::vec3 getPosition(float sdf[8], const BoundingCube &cube);
+    // Trilinear gradient normal at position.
     static glm::vec3 getNormalFromPosition(float sdf[8], const BoundingCube &cube, const glm::vec3 &position);
     static void getChildSDF(const float sdf[8], unsigned int i, float result[8]);
     static void copySDF(const float src[8], float dst[8]);

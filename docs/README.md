@@ -24,7 +24,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `secondary_sdf_primitives.md`, `secondary_sdf_blending.md` | GPU-only secondary SDF relief primitives and smooth source-to-target blending. |
 | `composite_brush.md` | Recursive composite SDF brushes: CPU composition model, CPU→GPU compilation, flattened instruction execution, caching and serialization. |
 | `videos.md` | Video texture array, on-demand decode, video materials and playback. |
-| `virtual_refinement.md` | GPU adaptive refinement used before dual-contouring triangle generation. |
+| `virtual_refinement.md` | Legacy no-op vertex-refinement dispatch; the mesher uses the Surface-Nets mass point. |
 | `water_droplets.md` | GPU water-droplet particle simulation and ray-marched rendering. |
 | `octree.tex`, `gpu_octree_meshing.tex`, `tessellation_pipeline.tex` | Octree/SDF data structure, GPU-resident Surface Nets meshing and the tessellation/LoD/stitching pipeline. |
 | `qef_gpu.tex`, `raymarch-octree.tex` | Historical QEF payload caching analysis and reuse of octree traversal information in the SDF raymarcher. The current march no longer uses QEF: hit position/normal come from the direct ray and field gradient. |

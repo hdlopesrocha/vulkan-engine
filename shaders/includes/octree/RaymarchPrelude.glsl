@@ -205,7 +205,7 @@ float fragSnowCoverage = -1.0;
 bool roughnessEnabled = (ubo.roughnessEnabled != 0u);
 bool aoEnabled = (ubo.ambientOcclusionEnabled != 0u);
 
-// Shared SDF cell helpers (the raster QEF vertex solver and the analytic
+// Shared SDF cell helpers (the raster mass-point vertex solver and the analytic
 // normal) plus the LandBrush / NormalBrush material resolver. The raymarch
 // itself only uses the analytic normal and trilinear field; its surface
 // position/normal come from the direct ray hit.
@@ -789,7 +789,7 @@ vec3 rmDisplacedNormal(uint id, int material, vec3 p, vec3 baseNormal,
 //     the shaded surface; the ring only blends the neighbouring cell payloads.
 // This smooths material transitions across cell boundaries instead of snapping
 // to the hit cell's brush. The corner weights are cell-centre barycentrics,
-// not the raster QEF triangle.
+// not the raster mesh triangle.
 
 const uint RM_INVALID_NODE = 0xFFFFFFFFu;
 

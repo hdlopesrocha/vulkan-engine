@@ -25,8 +25,8 @@ using OctreeTopologyTargetProvider =
 using OctreeTopologyReleaseCallback = std::function<void(uint32_t slotIndex)>;
 
 // GPU triangle-topology service: optionally dispatches
-// shaders/computation/octree/OctreeVirtualRefine.comp to refine the QEF
-// position of each surface node, then dispatches
+// shaders/computation/octree/OctreeVirtualRefine.comp (a legacy no-op) and then
+// dispatches
 // shaders/computation/octree/OctreeTriangles.comp (the exact port of the
 // adaptive surface-nets walker) over a flattened octree neighborhood and
 // writes straight into the renderer's packed pools. There is no arena,

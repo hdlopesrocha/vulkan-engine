@@ -1,5 +1,4 @@
 #include "SDF.hpp"
-#include "../../math/Math.hpp"
 #include <cmath>
 #include <cstring>
 
@@ -11,122 +10,52 @@ glm::vec3 SDF::getPosition(float sdf[8], const BoundingCube &cube) {
 
     // Exact-zero corner: the surface passes through a cell corner (e.g. a
     // shape exactly tangent to the cell, like a sphere rim touching a shared
-    // corner). Neighboring cells then solve slightly different QEF systems
-    // (different normals/crossings), so their near-corner vertices differ in
-    // the low bits and the shared edges split into two n=1 edges — a crack.
-    // Snap onto the corner instead: every cell sharing the corner stores the
-    // same bit-exact zero, so all emit the identical position.
+    // corner). Neighbouring cells then produce slightly different vertex
+    // averages, so their near-corner vertices differ in the low bits and the
+    // shared edges split into two n=1 edges — a crack. Snap onto the corner
+    // instead: every cell sharing the corner stores the same bit-exact zero,
+    // so all emit the identical position.
     for(int i = 0; i < 8; ++i) {
         if(sdf[i] == 0.0f) {
             return cube.getCorner(i);
         }
     }
 
-    glm::vec3 normals[8];
-    for (int i = 0; i < 8; ++i) {
-        normals[i] = SDF::getNormalFromPosition(sdf, cube, cube.getCorner(i));
-    }
-
-    glm::mat3 ATA(0.0f);
-    glm::vec3 ATb(0.0f);
+    // Surface-Nets mass point: average the crossings on the finite, straddling
+    // edges. This is the mass-point vertex rule. It is C0, but it needs no linear
+    // system and has no underconstrained-direction failure.
     glm::vec3 massPoint(0.0f);
     int count = 0;
-
     for (int i = 0; i < 12; ++i) {
         glm::ivec2 edge = SDF_EDGES[i];
         float d0 = sdf[edge[0]];
         float d1 = sdf[edge[1]];
 
-        // Sentinels: INFINITY marks corners with no SDF data (untouched /
-        // pruned / outside the domain). A crossing against a sentinel corner
-        // yields t ≈ 1.0, parking the contour vertex at the corner, and its
-        // plane normal is wild — both corrupt the QEF/massPoint. Only
-        // interpolate across corners that carry a real, finite sample.
+        // Sentinels: INFINITY marks corners with no SDF data. A crossing
+        // against a sentinel corner yields t ~ 1.0 (vertex parked at the
+        // corner) and a wild plane normal, so both are skipped.
         if (!std::isfinite(d0) || !std::isfinite(d1)) {
             continue;
         }
 
         bool sign0 = d0 < 0.0f;
         bool sign1 = d1 < 0.0f;
-
-        if (sign0 != sign1) {
-            glm::vec3 p0 = cube.getCorner(edge[0]);
-            glm::vec3 p1 = cube.getCorner(edge[1]);
-            float denom = d0 - d1;
-            float t = (denom != 0.0f) ? glm::clamp(d0 / denom, 0.0f, 1.0f) : 0.5f;
-            glm::vec3 p = glm::mix(p0, p1, t);
-            glm::vec3 nm = glm::mix(normals[edge[0]], normals[edge[1]], t);
-            float nl = glm::length(nm);
-            if (!std::isfinite(nl) || nl < 1e-6f) {
-                continue;
-            }
-            glm::vec3 n = nm / nl;
-
-            ATA += glm::outerProduct(n, n);
-            ATb += n * glm::dot(n, p);
-
-            massPoint += p;
-            count++;
+        if (sign0 == sign1) {
+            continue;
         }
+
+        float denom = d0 - d1;
+        float t = (denom != 0.0f) ? glm::clamp(d0 / denom, 0.0f, 1.0f) : 0.5f;
+        massPoint += glm::mix(cube.getCorner(edge[0]), cube.getCorner(edge[1]), t);
+        ++count;
     }
 
     if (count == 0) {
-        // No usable QEF crossing: this happens when the only straddling
-        // corners are diagonal and every edge pair is blocked by a sentinel
-        // (INFINITY) corner. Parking the vertex at the cell center would
-        // float garbage triangles in mid-air/buried ground, so instead
-        // average the crossings of the finite straddling edges — the vertex
-        // then sits ON the real surface segment.
-        glm::vec3 fallback(0.0f);
-        int n = 0;
-        for (int i = 0; i < 12; ++i) {
-            glm::ivec2 edge = SDF_EDGES[i];
-            float d0 = sdf[edge[0]];
-            float d1 = sdf[edge[1]];
-            if (!std::isfinite(d0) || !std::isfinite(d1)) continue;
-            bool sign0 = d0 < 0.0f;
-            bool sign1 = d1 < 0.0f;
-            if (sign0 == sign1) continue;
-            float denom = d0 - d1;
-            float t = (denom != 0.0f) ? glm::clamp(d0 / denom, 0.0f, 1.0f) : 0.5f;
-            fallback += glm::mix(cube.getCorner(edge[0]), cube.getCorner(edge[1]), t);
-            ++n;
-        }
-        if (n > 0) {
-            return fallback / (float)n;
-        }
         return cube.getCenter();
     }
 
-    massPoint /= (float)count;
-
-    // Regularize toward the mass point so an underconstrained QEF (few edge
-    // crossings or near-parallel normals) cannot spike. 0.1 (was 1e-2): the
-    // weak pull let neighbouring cells park their vertices near the same cube
-    // corner on surfaces nearly parallel to a lattice plane (beaches and the
-    // waterline). Three such vertices form a long thin triangle along the
-    // shore, which reads as a fin. The stronger pull keeps each vertex near its
-    // own crossing centroid instead, which cuts the worst simplifier edges by
-    // ~20-27% without adding geometry. MUST match SdfCell.glsl.
-    ATA[0][0] += 1e-1f;
-    ATA[1][1] += 1e-1f;
-    ATA[2][2] += 1e-1f;
-    ATb += massPoint * 1e-1f;
-
-    glm::vec3 result = Math::solveLinearSystem(ATA, ATb);
-
-    if (glm::any(glm::isnan(result)) || glm::any(glm::isinf(result))) {
-        return massPoint;
-    }
-    if (glm::any(glm::isnan(massPoint)) || glm::any(glm::isinf(massPoint))) {
-        return cube.getCenter();
-    }
-
-    glm::vec3 min = cube.getMin();
-    glm::vec3 max = cube.getMax();
-    result = glm::clamp(result, min, max);
-
-    return result;
+    massPoint /= float(count);
+    return glm::clamp(massPoint, cube.getMin(), cube.getMax());
 }
 
 glm::vec3 SDF::getNormalFromPosition(float sdf[8], const BoundingCube& cube, const glm::vec3& position) {

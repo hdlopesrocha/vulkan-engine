@@ -12,7 +12,7 @@ negative inside the solid.
 
 | File / folder | Purpose |
 | --- | --- |
-| `core/` | `SignedDistanceFunction` (distance, bounds, cube containment, infinite and heightfield capabilities), `SignedDistance2D` profiles, `HeightFieldSurface`, and the `SDF` lattice helpers (QEF vertex, trilinear sampling, child corners, Empty/Surface/Solid classification). |
+| `core/` | `SignedDistanceFunction` (distance, bounds, cube containment, infinite and heightfield capabilities), `SignedDistance2D` profiles, `HeightFieldSurface`, and the `SDF` lattice helpers (mass-point vertex, trilinear sampling, child corners, Empty/Surface/Solid classification). |
 | `primitives/` | Concrete fields: box, sphere, capsule, cylinder, cone, torus, tapered capsule/cylinder, pyramid, tetrahedron, octahedron, dodecahedron, icosahedron, convex and stellated polyhedra, triangle/triangle-strip, crenellated curtain walls, extruded SVG polygons, road splines, heightmap terrain and octree-difference volumes; plus 2D box/circle profiles and shared mesh/spline/SVG helpers. |
 | `operations/` | Per-corner CSG operations (`Add`, `Delete`, `Paint`) and wrapper fields: `Interpolated`, `Intersected`, `Subtracted`, `United`, `MultiUnion`, `Sweep`, `Extrude`, `Revolve`, `Bend`, `Twist`. |
 | `composition/` | Recursive editable composite brushes (primitives + nested union/intersection/subtraction with per-operation parameters), recursive evaluation, validation, CPU→GPU flattening, serialization and caching. See [`docs/composite_brush.md`](../docs/composite_brush.md). |

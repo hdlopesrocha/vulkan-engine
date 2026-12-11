@@ -1,6 +1,6 @@
 # `shaders/includes/octree/` API
 
-Octree raymarch infrastructure: the node table, table traversal, bit-exact cell solving (shared with the raster mesher), terrain material classification, the true-displacement field, the primary/shadow marches and the shared shading body. The raymarch hit position and normal are the direct ray hit and field gradient; no QEF vertex is solved in the march.
+Octree raymarch infrastructure: the node table, table traversal, bit-exact cell solving (shared with the raster mesher), terrain material classification, the true-displacement field, the primary/shadow marches and the shared shading body. The raymarch hit position and normal are the direct ray hit and field gradient; no cell vertex is solved in the march.
 
 ## Entry points / bindings
 
@@ -41,10 +41,8 @@ Include order: `RaymarchTable.glsl` first; `RaymarchPrelude.glsl` then pulls `Lo
 - `bool sdfIsFinite(float v)` — sentinel-safe finite test.
 - `vec3 sdfCellCorner(vec3 mn, float sz, int idx)` — corner position; bit2 = x, bit1 = y, bit0 = z.
 - `int sdfEvalType(float sdf[8])` — `SDF_TYPE_EMPTY` / `SURFACE` / `SOLID`.
-- `vec3 sdfCellNormal(float sdf[8], vec3 mn, float sz, vec3 position)` — analytic trilinear gradient normal (also used at every QEF edge plane).
-- `float sdfDet3(mat3 m)` — GLM-order 3×3 determinant.
-- `vec3 sdfSolveLinearSystem(mat3 A, vec3 b)` — Cramer solve in GLM order.
-- `vec3 sdfCellPosition(float sdf[8], vec3 mn, float sz)` — QEF vertex position for the raster/virtual-refinement mesher; the raymarch does not call it.
+- `vec3 sdfCellNormal(float sdf[8], vec3 mn, float sz, vec3 position)` — analytic trilinear gradient normal.
+- `vec3 sdfCellPosition(float sdf[8], vec3 mn, float sz)` — Surface-Nets mass-point vertex for the raster mesher; the raymarch does not call it.
 
 ### Material classification (`LandBrush.glsl`, `RaymarchMaterial.glsl`)
 
@@ -153,4 +151,4 @@ Budget constants: `RM_MAX_STEPS 1024` (default `pc.primarySteps`), `RM_PRIMARY_M
 - Primary distance LOD (T1): `rmTraversePrimary` reduces the budget only for roots entered beyond `RM_PRIMARY_LOD_FULL_DIST` (300 m), reaching `RM_PRIMARY_LOD_MIN_STEPS` (512) at `RM_PRIMARY_LOD_FAR_DIST` (3000 m); the near tier is exactly `pc.primarySteps`, and an A/B at or below 512 is unchanged. The reduction is an iteration ceiling only: `rmMarchRoot` still writes the full hit record for any accepted distance. The sky/horizon early-out (`rmPrimaryRayEscapesUpward`) and the empty-interval early-out return the cleared record, i.e. they behave exactly like a march that found nothing.
 - `RM_MAX_ROOTS` is 32 (T7; the renderer's `SHADER_MAX_ROOTS` must match). It sizes `RmRootInterval iv[RM_MAX_ROOTS]` in the primary, shadow and water-bed root lists and is exactly the width of `hiddenRootMask`; roots past it use the unsorted fallback loop and disable the sky/horizon early-out (which needs to scan every root).
 - `rmDebugIterations` is per-invocation telemetry. The split trace is the only path that persists it (record `meta.w`); the shading pass restores it for `DEBUG_MODE_PRIMARY_MARCH_ITERATIONS`, while the single-pass entry point reads its own global directly (that is what `needsMarchTelemetry()` guards).
-- Related API: [`../brush/API.md`](../brush/API.md), [`../solid/API.md`](../solid/API.md), [`../weather/API.md`](../weather/API.md), [`../physics/API.md`](../physics/API.md), [`../../types/API.md`](../../types/API.md), [`../../../docs/raymarch-octree.tex`](../../../docs/raymarch-octree.tex), [`../../../docs/raymarch-displacement.md`](../../../docs/raymarch-displacement.md), [the historical `../../../docs/qef_gpu.tex`](../../../docs/qef_gpu.tex).
+- Related API: [`../brush/API.md`](../brush/API.md), [`../solid/API.md`](../solid/API.md), [`../weather/API.md`](../weather/API.md), [`../physics/API.md`](../physics/API.md), [`../../types/API.md`](../../types/API.md), [`../../../docs/raymarch-octree.tex`](../../../docs/raymarch-octree.tex), [`../../../docs/raymarch-displacement.md`](../../../docs/raymarch-displacement.md).

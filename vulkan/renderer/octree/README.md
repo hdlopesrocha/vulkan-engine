@@ -12,16 +12,16 @@ Octree SDF raymarch terrain path and the only solid/water terrain renderer. `Oct
 
 ## Notes
 
-- **No QEF in the march.** The direct hit (`ro + rd * t`) and the trilinear
-  field gradient are the shaded position and normal. The former 32 B/node
-  `RaymarchPayloads` stream, `RM_FLAG_QEF` and set-2 binding 2 are gone;
+- **No cell vertex in the march.** The direct hit (`ro + rd * t`) and the
+  trilinear field gradient are the shaded position and normal. The former
+  32 B/node `RaymarchPayloads` stream and set-2 binding 2 are gone;
   `OctreeDerive.comp` now only caches the cell-centre material and inverse
-  Lipschitz bound in the 96 B record. The raster mesher
-  (`OctreeTriangles.comp`/`OctreeVirtualRefine.comp`) and the offline CPU
-  export still use QEF for vertex placement. Measured on the Main static
-  benchmark (1280x720, 180 frames, 2,605,963-node table): octree pass median
-  172.3 ms before vs 162.6 ms after (two runs each) and total median 185.9 ms
-  vs 175.6 ms; the removed payload is 79.5 MiB for that revision. No
+  Lipschitz bound in the 96 B record. The raster mesher places vertices with
+  the Surface-Nets mass point, and the offline CPU export uses the same mass
+  point; the vertex normal is the trilinear gradient. Measured on the Main
+  static benchmark (1280x720, 180 frames, 2,605,963-node table): octree pass
+  median 172.3 ms before vs 162.6 ms after (two runs each) and total median
+  185.9 ms vs 175.6 ms; the removed payload is 79.5 MiB for that revision. No
   validation errors.
 - Shipped path is two passes: `OctreeRaymarchTrace.frag` marches and writes `gl_FragDepth` plus a per-pixel hit record; `OctreeRaymarchShade.frag` reads that record and runs the shared shading body. A single-pass `OctreeRaymarch.frag` remains for debug views that need march telemetry.
 - The primary camera-march budget is a push constant (`PushConstants::primarySteps`), read once from `VULKAN_PRIMARY_STEPS` in `init()` and clamped to `[kPrimaryStepsMin, kPrimaryStepsMax]` = `[64, 1024]`. The default `kPrimaryStepsDefault = 1024` equals the shader's `RM_MAX_STEPS`, so an unset run is byte-identical to the historical march; the displaced band keeps its 512 cap and the shadow budget is separate. This is the T1 step-budget A/B knob: it needs no shader edit, so the RADV pipeline cache stays warm.
@@ -139,7 +139,7 @@ Octree SDF raymarch terrain path and the only solid/water terrain renderer. `Oct
   publish peak is unchanged; between publishes it is one extra host allocation.
   Every `OctreeRaymarchRenderer` instance (one per scene-view pane) owns its own
   arena, so tiled panes each hold one mirror.
-- Shaders: `../../../shaders/renderer/octree/`, with the march/shading body in `../../../shaders/includes/octree/`. Design notes: `../../../docs/raymarch-octree.tex`, `../../../docs/gpu_octree_meshing.tex` and the historical `../../../docs/qef_gpu.tex`.
+- Shaders: `../../../shaders/renderer/octree/`, with the march/shading body in `../../../shaders/includes/octree/`. Design notes: `../../../docs/raymarch-octree.tex` and `../../../docs/gpu_octree_meshing.tex`.
 
 ## SDF raymarched shadows
 

@@ -12,7 +12,7 @@
 //   meta.w |= RM_FLAG_PAYLOAD
 //
 // The classifier samples the cell centre and its analytic gradient normal.
-// No QEF vertex is solved: the raymarch's surface position and normal are the
+// No cell vertex is solved: the raymarch's surface position and normal are the
 // direct ray hit and field gradient. Nodes that predate the pass (or slots
 // whose pipeline failed to build) keep the fragment-side centre classifier and
 // the fixed 0.5 factor. The node record itself stays 96 bytes.
