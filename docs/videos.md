@@ -105,9 +105,12 @@ and video-layer shaders; the per-vertex type is threaded through the GPU octree
 topology packer too. There is no per-material technique field.
 
 All shapes in `MainSceneLoader` keep triplanar mapping (the default painter
-type). The extra demo cube in the video layer uses the first video material with
-its `SimpleBrush` painting `Angular` coordinates centered on the cube and
-`Screen` blending.
+type). The demo `TestShape::VideoCube` in the video layer uses the first video
+material with `SimpleBrush` painting triplanar coordinates and `Screen`
+blending. `TestShape::VideoSpheres` stamps three triplanar spheres (radius 40,
+centres at x = -88/0/+88) into the video layer, one per reserved video
+material, so each sphere samples a different slot (0..2, the three base
+clips).
 
 The Materials widget (Textures panel) edits the material kind, the video slot,
 the Angular center/radius and the blend mode. UV scale is not a material

@@ -178,14 +178,14 @@ Test-object loader; in single-shape mode it clears the target layers and stamps 
 One selected `TestShape` rendered at the world origin.
 - `explicit TestScene(TestShape shape = TestShape::Octrahedron)` — construction.
 - `TestShape shape() const` / `void setShape(TestShape shape)` — selected shape.
-- `static SceneCameraPose cameraPose(TestShape shape)` — per-shape framing pose (swept octahedron, rock and trees have taller/wider frames).
+- `static SceneCameraPose cameraPose(TestShape shape)` — per-shape framing pose (swept octahedron, rock, three-sphere video shape and trees have taller/wider frames).
 
 ### `TestObjectCatalog` (`TestObjectCatalog.hpp`)
 
-Data/helper base (not a `SceneLoaderCallback`) that stamps catalogue shapes into octrees, shared by `MainSceneLoader` and `TestSceneLoader`.
+Data/helper base (not a `SceneLoaderCallback`) that stamps catalogue shapes into octrees, inherited by `MainSceneLoader` and `TestSceneLoader` (the Test loader stamps the selected entry).
 - `static constexpr float kEffectBrightness = 0.0f`, `kEffectContrast = 1.0f`; `inline static const glm::vec3 kEffectOffset{0.0f}` — identity effect parameters.
 - `Simplifier simplifier = Simplifier(0.05f)` — tessellation simplifier.
-- `int videoBrushIndex = -1` / `void setVideoBrushIndex(int index)` — first `MaterialKind::Video` material; negative disables the demo video cube.
+- `int videoBrushIndex = -1` / `void setVideoBrushIndex(int index)` — first `MaterialKind::Video` material; negative disables the demo video cube and turns the video spheres into opaque rock. `TestShape::VideoSpheres` paints three triplanar spheres with `videoBrushIndex + 0..2`, one per reserved video slot.
 - `int sdfGivenBrushIndex = -1` / `void setSdfGivenBrushIndex(int index)` — material for the SdfGiven-coordinate cube.
 - `int textureMixerBrushIndex = -1` / `void setTextureMixerBrushIndex(int index)` — brush index bound to the shared 50/50 Grass/Sand `TextureMaterialMixer`, used by `TestShape::GrassSandSphere`.
 - `tree::TreeParameters treeParams` / `void setTreeParams(const tree::TreeParameters& params)` — live tree inputs (test scene only).
