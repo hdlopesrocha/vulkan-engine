@@ -424,6 +424,20 @@ $(OBJ_DIR)/wiiuse/%.o: third_party/wiiuse/src/%.c
 	@echo "Compiling wiiuse: $<"
 	@gcc -O2 -Wall -Wno-unused-parameter -Wno-unused-variable -Wno-unused-function -Wno-unused-but-set-variable -Ithird_party/wiiuse/src $(shell pkg-config --cflags bluez) -DWIIUSE_STATIC -DWIIUSE_COMPILE_LIB -c $< -o $@
 
+# Optional-dependency probes (FFmpeg, GDAL) are part of CFLAGS and LIBS, but
+# make cannot see flag changes. Remember the probe results and rebuild the only
+# TUs that consume them when a probe flips, so installing libav*-dev or GDAL
+# after a build cannot leave the stub objects linked and silently disable
+# video textures / GeoTIFF terrain.
+OPTIONAL_DEPS := ffmpeg=$(HAVE_FFMPEG) gdal=$(HAVE_GDAL)
+OPTIONAL_DEPS_STAMP := $(OBJ_DIR)/.optional-deps
+$(OPTIONAL_DEPS_STAMP): FORCE
+	@mkdir -p $(dir $@)
+	@if [ "`cat $@ 2>/dev/null`" != "$(OPTIONAL_DEPS)" ]; then echo "$(OPTIONAL_DEPS)" > $@; fi
+
+$(OBJ_DIR)/services/VideoTextureService.o: $(OPTIONAL_DEPS_STAMP)
+$(OBJ_DIR)/math/RasterHeightFunction.o: $(OPTIONAL_DEPS_STAMP)
+
 
 # Shader-compilation phase with its own voice alerts. `make -q` decides
 # whether any .spv is stale (exit 1 = needs rebuild): if the tree is up to

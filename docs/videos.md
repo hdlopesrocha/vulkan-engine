@@ -37,7 +37,9 @@ The video path needs the FFmpeg **development** libraries
 `make install` target installs them). The build probes them through
 `pkg-config`: without them `VideoTextureService` compiles to a stub, the demo
 video cube is disabled and the `VideoSphere` test shapes are skipped with an
-explicit log error — they are never painted with a rock stand-in.
+explicit log error — they are never painted with a rock stand-in. After
+installing the packages, the next build recompiles the video service
+automatically (the Makefile remembers the optional-dependency probe results).
 
 `assets/videos/base/` holds the 3 committed **converted** clips loaded by `MyApp` at
 setup. `assets/videos/extra/` is the optional local **converted** library (ignored by
