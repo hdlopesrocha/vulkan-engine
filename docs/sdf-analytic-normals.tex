@@ -114,9 +114,9 @@
 \noindent
 The engine currently derives SDF normals from differences of already-sampled
 values: a trilinear gradient of the eight stored cell corners in the raster
-mesher's dual-contouring QEF and offline exporter, a central difference of the
-heightfield in the terrain path, and a four- or three-tap finite difference in
-the QEF-free fragment raymarcher. This report
+mesher and offline exporter, a central difference of the heightfield in the
+terrain path, and a four- or three-tap finite difference in the fragment
+raymarcher. This report
 asks whether those approximations can be replaced by a true analytic derivative,
 exposed as \texttt{SignedDistanceFunction::normal(const glm::vec3\&)}.
 
@@ -130,14 +130,14 @@ piecewise-trilinear reconstruction, so its only meaningful derivative \emph{is}
 the lattice gradient. The dominant cost is not the formula: it is that the
 current trilinear normal costs no field evaluation, while an analytic normal
 either adds arithmetic to a query the caller already has or costs a second
-closest-feature search/evaluation. In the raster-mesher QEF that is eight
+closest-feature search/evaluation. In the raster mesher that is eight
 extra normal queries per surface cell. A pure virtual \code{normal()} would
 therefore force a performance and semantics decision on every subclass,
 including those that cannot honestly provide a better derivative. The
 recommendation is a two-stage contract: a non-pure, documented finite-difference
 default, closed-form overrides for the brush/CSG set first, a fused
 \code{sample(p, d, n)} query to avoid duplicate work, and only then an audit of
-whether the raster-mesher QEF and the GPU raymarcher should switch.
+whether the raster mesher and the GPU raymarcher should switch.
 \end{abstract}
 
 \tableofcontents
@@ -180,9 +180,9 @@ gives the correct surface normal wherever $\nabla f\neq 0$.
 \subsection{What ``delta-based'' means today}
 
 The phrase covers four different code paths. They do not share an
-implementation and they do not have the same cost. ``QEF'' here means the
-raster mesher and the offline exporter; the SDF raymarch has been QEF-free since
-commit \code{d812700b} and is listed separately (Section~\ref{sec:raymarcher}).
+implementation and they do not have the same cost. The raster mesher and the
+raymarcher are separate paths; the latter has its own fragment finite
+differences (Section~\ref{sec:raymarcher}).
 
 \begin{table}[H]
 \centering
@@ -191,7 +191,7 @@ commit \code{d812700b} and is listed separately (Section~\ref{sec:raymarcher}).
 \toprule
 Path & File & Method & Field evaluations \\
 \midrule
-Raster mesher QEF corner normals & \texttt{SDF.cpp} &
+Raster mesher cell-corner normals & \texttt{SDF.cpp} &
 Trilinear gradient of the eight stored corner values at each cell corner &
 0 (values already stored) \\
 Raster mesher cell solver & \texttt{SdfCell.glsl} &
@@ -210,8 +210,9 @@ Three-tap forward difference reusing the hit sample &
 \end{tabularx}
 \caption{The four normal producers in the current engine. The CPU
 \code{SignedDistanceFunction::normal()} proposed here affects the first three
-(and the offline exporters/vegetation sampler that reuse the QEF normal), not
-the GLSL raymarcher. QEF is no longer used by the raymarch (Section~\ref{sec:raymarcher}).}
+(and the offline exporters/vegetation sampler that reuse the cell-corner
+normal), not the GLSL raymarcher, which uses its own finite differences
+(Section~\ref{sec:raymarcher}).}
 \label{tab:normal-producers}
 \end{table}
 
@@ -239,17 +240,17 @@ derivative is the lattice gradient the engine already computes.
 analytic gradient is comparable to the trilinear gradient's arithmetic, and
 much cheaper than four extra field evaluations. For an expensive field
 (mesh BVH, heightmap, noise carve) a separate \code{normal()} call roughly
-doubles the query cost; in the raster-mesher QEF that happens eight times per
+doubles the query cost; in the raster mesher that happens eight times per
 surface cell.
 A fused \code{sample()} removes most of that penalty.
 \item \textbf{Pure virtual is the wrong first step.} It forces a normal onto
 classes that cannot provide a better one, and it breaks every subclass at
 once. A non-pure default with the existing tetrahedral difference, plus
 closed-form overrides, is the same contract with a migration path.
-\item \textbf{The raster-mesher QEF and the GPU raymarcher should not switch
-blindly.} The QEF uses corner normals as plane constraints; more accurate
-normals improve vertex placement, but the current normal is nearly free and
-already first-order accurate in the cell size. The GPU raymarcher does not use
+\item \textbf{The raster mesher and the GPU raymarcher should not switch
+blindly.} The raster mesher uses corner normals for vertex placement; more
+accurate normals improve that placement, but the current normal is nearly free
+and already first-order accurate in the cell size. The GPU raymarcher does not use
 the CPU classes at all; it would need its own analytic shader work.
 \end{itemize}
 \end{verdict}
@@ -350,36 +351,17 @@ the normal of the same piecewise-trilinear field the tessellator uses for sign
 classification, so the shaded surface and the reconstructed surface cannot
 disagree at cell scale.
 
-\subsection{QEF corner normals (raster mesher and offline export)}
-\label{sec:qef-normals}
+\subsection{Cell-corner normals in the raster mesher and export}
 
-\emph{Scope note.} QEF is no longer part of the SDF raymarch: commit
-\code{d812700b} removed the per-node QEF payload and the fragment fallback, and
-the current march shades the direct ray hit and its field gradient
-(Section~\ref{sec:raymarcher}). QEF \emph{is} still the vertex-placement solver
-of the raster mesher (\fpath{OctreeTriangles.comp} and
-\fpath{OctreeVirtualRefine.comp}) and of the offline Blender exporter
-(\code{SDF::getPosition}). The analysis below is about those paths only.
-
-\code{SDF::getPosition()} evaluates \code{getNormalFromPosition()} at each of
-the eight cell corners, then interpolates the corner normals linearly along each
-straddling edge:
-\begin{equation}
-  \vect n_e=(1-t)\vect n_0+t\vect n_1,\qquad
-  \vect n_e\leftarrow\frac{\vect n_e}{\norm{\vect n_e}},
-\end{equation}
-and accumulates the plane constraints
-\begin{equation}
-  \min_{\vect v}\sum_{e}\norm{\vect n_e\T(\vect v-\vect p_e)}^2
-  +\lambda\norm{\vect v-\bar{\vect p}}^2,
-  \qquad \lambda=0.1.
-  \label{eq:qef}
-\end{equation}
-The corner normals are therefore not a display detail: they bias the vertex
-position. An $O(h)$ normal error enters the plane constraint, and the resulting
-position error scales with the cell size times the angular error. At coarse
-cells this is a real contribution to the ``scalloped'' look the bevel logic in
-the tetrahedron, pyramid, convex and star primitives is trying to control.
+The raster mesher and the offline exporter evaluate
+\code{getNormalFromPosition()} (GPU twin: \code{sdfCellNormal()}) at the eight
+corners of a cell. Each corner normal is the trilinear gradient of the eight
+stored corner values from Section~2.1. The mesher consumes those normals for
+vertex placement and shading; the exporter writes them to the mesh. An $O(h)$
+normal error therefore feeds the vertex normal and the exported shading normal
+directly. At coarse cells this is visible as the ``scalloped'' look the bevel
+logic in the tetrahedron, pyramid, convex and star primitives is trying to
+control.
 
 \subsection{Heightfield central differences}
 
@@ -404,7 +386,7 @@ Euclidean distance and its true gradient includes second derivatives of $h$
 delta-based twice: the field is a first-order approximation away from the
 surface, and the normal itself is a central difference.
 
-\subsection{Fragment raymarcher (QEF-free)}
+\subsection{Fragment raymarcher}
 \label{sec:raymarcher}
 
 The GLSL path is independent of the CPU classes. Near the camera it uses four
@@ -428,34 +410,25 @@ not automatically improve either. A GPU parity project is a separate decision
 (Section~\ref{sec:gpu-parity}).
 \end{note}
 
-\begin{note}[QEF scope after commit \code{d812700b}]
-QEF was removed from the active SDF raymarch on 10 December 2026. The march now
-shades the direct ray hit with the tetrahedral/forward field gradient in
-Section~\ref{sec:raymarcher}. QEF remains in the raster mesher
-(\fpath{OctreeTriangles.comp}, \fpath{OctreeVirtualRefine.comp}) and in the
-offline exporter (\code{SDF::getPosition} / \code{getNormalFromPosition}). This
-report discusses QEF only for those paths; it does not claim that the raymarcher
-still solves or caches a QEF.
-\end{note}
-
 \subsection{Why the delta approach was chosen}
 
 It is worth stating the advantages plainly, because a replacement has to keep
 them:
 \begin{enumerate}[leftmargin=1.3em,itemsep=2pt]
-\item \textbf{Zero extra field evaluations in the raster-mesher QEF.} This is
+\item \textbf{Zero extra field evaluations in the raster mesher.} This is
 the big one.
 The octree is built on the CPU over millions of cells; adding one evaluation
 per corner normal is a measurable build-time change.
 \item \textbf{Resolution consistency.} The normal is the exact normal of the
-interpolated field used for sign classification and QEF placement. It cannot
+interpolated field used for sign classification and raster-mesh vertex
+placement. It cannot
 disagree with the mesh at cell scale.
 \item \textbf{Crease smoothing.} At a hard CSG seam or a polyhedral edge the
 true field is not differentiable. The trilinear normal blends the two sides
 over one cell, which hides the discontinuity. An analytic normal has to choose
 a subgradient and will expose the crease (which may be desirable, but is a
 visible change).
-\item \textbf{Sentinel robustness.} The QEF code already has to skip
+\item \textbf{Sentinel robustness.} The cell solver already has to skip
 \code{INFINITY} corners. The trilinear formula is local and easy to guard; an
 analytic \code{normal()} on a partially unknown field must define what it
 returns near a sentinel.
@@ -506,7 +479,7 @@ code uses $+Y$). Do not return NaN.
 If a caller needs the unnormalized gradient (for a Lipschitz estimate, a Newton
 step, or to detect how close a query is to the medial axis), expose
 \texttt{virtual glm::vec3 gradient(const glm::vec3\&) const} and define
-\code{normal()} as its normalization. The raster-mesher QEF only consumes the
+\code{normal()} as its normalization. The raster mesher only consumes the
 direction; the
 fused query discussed below can return value and gradient together.
 
@@ -527,8 +500,8 @@ world-space capsule normal would be a different vector.
 Lipschitz divisor $L=\max(1+\abs{\rho_{\rm bend}}\rho_{yz},10^{-4})$. On the
 zero set the divisor's derivative term vanishes, so the surface normal is the
 gradient of the unnormalized bent field. Away from the surface (where the
-raster-mesher QEF evaluates corners) the exact gradient includes $-g\nabla L/L^2$; dropping it
-biases the QEF plane. The contract must say which one \code{normal()} returns,
+raster mesher evaluates corners) the exact gradient includes $-g\nabla L/L^2$;
+dropping it biases the vertex normal. The contract must say which one \code{normal()} returns,
 or the two call sites will disagree. The current effects use a constant
 divisor, so for them the term is zero.
 
@@ -540,7 +513,7 @@ $(-h_x,1,-h_z)/\sqrt{1+h_x^2+h_z^2}$. If \code{normal()} is documented as
 ``gradient of \code{distance()} everywhere'', the heightfield implementation
 needs second derivatives; if it is documented as ``surface normal at the
 closest surface point'', it needs only first derivatives. The second is cheaper
-and is what the raster-mesher QEF actually wants near an edge crossing.
+and is what the raster mesher actually wants near an edge crossing.
 
 \subsection{Pure virtual or default?}
 
@@ -575,7 +548,7 @@ two contracts to maintain & If callers must branch \\
 \end{center}
 
 A capability query such as \code{virtual bool normalIsAnalytic() const} is
-cheap and lets the raster-mesher QEF or the exporter decide whether to use the
+cheap and lets the raster mesher or the exporter decide whether to use the
 analytic normal or keep the trilinear one. It also makes the report's classification
 testable.
 
@@ -659,7 +632,7 @@ $\norm{\nabla g}\le L$. Its gradient is
 \end{equation}
 On the zero set the second term vanishes, so
 $\vect n=\nabla g/\norm{\nabla g}$. Away from it (for example at a
-raster-mesher QEF cell corner) the second term is generally non-zero. This is the reason the contract
+raster-mesher cell corner) the second term is generally non-zero. This is the reason the contract
 must distinguish ``surface normal at the projection'' from ``gradient of the
 stored field''; both are defensible, but not simultaneously.
 
@@ -1807,7 +1780,7 @@ boundaries (two seeds tie) or at a seed (zero distance). The 27-cell search
 makes the winning seed available; the normal switches hard at a boundary. The
 code's conservative Lipschitz factor includes the $0.3$ warp and the contrast;
 it is a constant divisor, so it cancels in the normalized normal. The gradient
-above is the numerator's gradient. For the raster-mesher QEF, document which
+above is the numerator's gradient. For the raster mesher, document which
 convention is used.
 
 \subsection{Rock chop}
@@ -2059,8 +2032,8 @@ sweep). This roughly doubles the query cost if \code{normal()} is called in
 addition to \code{distance()}.
 \end{enumerate}
 
-\paragraph{The raster-mesher QEF multiplier.}
-The raster mesher's QEF calls the normal at eight cell corners for every surface
+\paragraph{The raster-mesher multiplier.}
+The raster mesher calls the normal at eight cell corners for every surface
 cell. In the current code those eight normals cost zero extra field
 evaluations. The
 analytic version costs eight normal calls. For the first category that is
@@ -2071,11 +2044,11 @@ gradient chain, but it is still more than zero.
 
 \paragraph{Where the time actually goes.}
 The octree build is dominated by distance evaluations at corners and by node
-management, not by the QEF normal. An eight-normal increase on surface cells is
+management, not by the corner normal. An eight-normal increase on surface cells is
 a fraction of the surface-cell cost; the fraction is largest for cheap
 primitives with many surface cells and smallest for expensive fields. The
 honest answer is that the build-time impact must be measured, not assumed:
-instrument the raster-mesher QEF path with a counter and compare
+instrument the raster-mesher path with a counter and compare
 \code{make -j8 debug} runs on the same scene. The report's qualitative
 prediction is a low-single-digit percentage for cheap primitives and a
 double-digit percentage for OBJ/heightmap/effect-heavy scenes, unless sampling
@@ -2099,10 +2072,10 @@ Smooth-surface accuracy & first order in cell size $h$ (9$^\circ$ mean at
 $h=0.5$ on a unit sphere) & exact up to rounding \\
 Creases and CSG seams & smoothed over one cell & exact subgradient; hard switch \\
 Resolution dependence & yes, follows the octree & no \\
-Extra field evaluations in the raster-mesher QEF & 0 (reuses eight corner values) &
+Extra field evaluations in the raster mesher & 0 (reuses eight corner values) &
 8 normal queries per surface cell (arithmetic for cheap primitives, a full
 query for expensive fields), unless fused with the corner sample \\
-Extra field evaluations outside the raster-mesher QEF & 0 & 0--1 depending on the class \\
+Extra field evaluations outside the raster mesher & 0 & 0--1 depending on the class \\
 Cost for a cheap primitive & $\sim$40--60 FLOPs & $\sim$20--80 FLOPs \\
 Cost for an expensive field & $\sim$40--60 FLOPs & one search or one full
 evaluation per normal \\
@@ -2136,7 +2109,7 @@ has a mean error around $0.07^\circ$, and the four-tap tetrahedral stencil is
 similar. So the analytic normal is a genuine accuracy improvement over the
 trilinear path, and a modest one over a well-tuned finite difference near the
 surface. The real win is at low resolution, at creases, and in the
-raster-mesher QEF where the normal is evaluated at corners rather than on the
+raster mesher where the normal is evaluated at corners rather than on the
 surface.
 
 \paragraph{Creases are a design choice.}
@@ -2161,7 +2134,8 @@ For effects and non-uniform primitives, the analytic normal is the gradient of
 the implemented field, not the radial direction to the ideal surface. That is
 the right choice for mesh consistency, but it means the normal can differ from
 the ``obvious'' geometric normal away from the surface. The raster-mesher
-QEF only cares about the zero set, so this is acceptable if documented.
+The raster mesher only cares about the zero set, so this is acceptable if
+documented.
 
 \subsection{Risks}
 
@@ -2173,7 +2147,7 @@ external subclass. A default avoids this.
 can regress the octree build. Fused sampling is the mitigation.
 \item \textbf{Semantic drift.} If some classes return the gradient of the
 stored field and others return the ideal surface normal, shading and
-raster-mesher QEF disagree. The contract has to pick one.
+raster mesher disagree. The contract has to pick one.
 \item \textbf{Noise/height derivative projects.} The C-level items are real
 work, not just formula transcription; the terrain and effects paths are the
 largest.
@@ -2209,7 +2183,7 @@ extrude, revolve, bend, twist, interpolated, multi-union & 5--7 days \\
 Perlin/OpenWorld chain rule, effect Jacobians, road frame & 8--12 days \\
 4 & Sweep & Slerp/scale Jacobian, tests at clamps and degenerate axes &
 3--4 days \\
-5 & Integration & Raster-mesher QEF wiring experiment, fused sample, build-time measurement,
+5 & Integration & Raster-mesher wiring experiment, fused sample, build-time measurement,
 Blender export, vegetation sampler, documentation & 4--6 days \\
 \midrule
  & CPU total & & 5--8 engineer-weeks \\
@@ -2227,12 +2201,13 @@ Phase 0 plus phase 1 covers the entire brush catalogue except swept brushes.
 If the goal is better brush shading and export normals, that is the slice to
 fund first. It avoids the terrain/noise projects and the slerp derivative.
 
-\paragraph{What to do about the raster-mesher QEF.}
+\paragraph{What to do about the raster-mesher cell corners.}
 Run an A/B experiment before committing to analytic corner normals: keep the
-trilinear normal for the QEF plane constraints, but compute the analytic normal
-at the final vertex for shading/export. This gets most of the quality benefit
-without eight extra normal queries per surface cell. If the A/B shows a meaningful
-vertex-placement improvement, switch the QEF too, with fused sampling.
+trilinear normal for the raster-mesher vertex constraints, but compute the
+analytic normal at the final vertex for shading/export. This gets most of the
+quality benefit without eight extra normal queries per surface cell. If the A/B
+shows a meaningful vertex-placement improvement, switch the raster mesher too,
+with fused sampling.
 
 \subsection{Recommendation}
 
@@ -2248,9 +2223,9 @@ the gradient of the stored field or the surface normal at the projection.
 \item Implement the closed forms in the order of \cref{tab:plan}. The brush
 catalogue is the highest-value, lowest-risk slice.
 \item Add a fused \code{sample(p, d, n)} (or a protected
-\code{distanceAndNormal} helper) before wiring the raster-mesher QEF, so the octree does not
+\code{distanceAndNormal} helper) before wiring the raster mesher, so the octree does not
 pay for two traversals per corner.
-\item Keep the trilinear normal for raster-mesher QEF constraints until an A/B measurement
+\item Keep the trilinear normal for raster-mesher constraints until an A/B measurement
 shows a build-time/quality trade-off worth taking; use the analytic normal for
 final vertex shading, Blender export and vegetation sampling in the meantime.
 \item Treat heightmap, noise effects, road and sweep as separate derivative
@@ -2398,7 +2373,7 @@ differences of \code{getHeightAt()} at several steps; a bilinear raster should
 agree to rounding inside a texel.
 \item \textbf{Effects.} Compare with a small-step central difference only where
 the noise is $C^1$ (away from cell boundaries and the Voronoi seam).
-\item \textbf{Performance.} Time the octree build with the raster-mesher QEF normal unchanged,
+\item \textbf{Performance.} Time the octree build with the raster-mesher corner normal unchanged,
 with the analytic normal, and with the fused sample. Use the same scene and
 report the delta.
 \end{enumerate}
@@ -2420,7 +2395,7 @@ the covered classes and finite-difference for the rest.
 \item \fpath{sdf/primitives/API.md}, \fpath{sdf/operations/API.md},
 \fpath{sdf/effects/API.md}: add the per-class override signatures as they land.
 \item \fpath{space/README.md} and \fpath{docs/octree.tex}: record whether the
-raster-mesher QEF uses analytic or trilinear corner normals, and why.
+raster mesher uses analytic or trilinear corner normals, and why.
 \item \fpath{docs/README.md}: index this report.
 \end{itemize}
 
