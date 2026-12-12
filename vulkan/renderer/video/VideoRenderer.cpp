@@ -436,9 +436,9 @@ void VideoRenderer::draw(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameInde
         testPipelineLayout.handle != VK_NULL_HANDLE &&
         sceneSet != VK_NULL_HANDLE && videoSet != VK_NULL_HANDLE) {
         // TestScene places the three video spheres at the origin with a 40 m
-        // radius; 0.1 triplanar UVs are one 10 m Albedo repeat.
+        // radius. Their material's Spatial Scale is 40 m, so the colour and
+        // bump fields share one Albedo repeat per sphere radius.
         constexpr float kTestSphereRadius = 40.0f;
-        constexpr float kTestSphereUvScale = 0.1f;
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                           testPipeline.handle);
         VkDescriptorSet sets[2] = {sceneSet, videoSet};
@@ -449,7 +449,6 @@ void VideoRenderer::draw(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameInde
                                 static_cast<float>(renderHeight), 0.0f, 0.0f);
         pc.sphere = glm::vec4(0.0f, 0.0f, 0.0f, kTestSphereRadius);
         pc.params = glm::ivec4(testSphereSlot_, testSphereMaterial_, 0, 0);
-        pc.uvScale = glm::vec4(kTestSphereUvScale, kTestSphereUvScale, 0.0f, 0.0f);
         vkCmdPushConstants(cmd, testPipelineLayout.handle,
                            VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
         vkCmdDraw(cmd, 3, 1, 0, 0);

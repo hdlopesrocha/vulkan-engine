@@ -119,17 +119,18 @@ and video-layer shaders; the per-vertex type is threaded through the GPU octree
 topology packer too. There is no per-material technique field.
 
 All shapes in `MainSceneLoader` keep triplanar mapping (the default painter
-type). The video test shapes use a `0.1` triplanar UV scale (one 10 m Albedo
-repeat), matching the default bump **Spatial Scale** so the raymarched relief
-follows the visible video pattern.
+type). The VideoSphere test materials use one Albedo repeat per sphere radius
+(40 m): their **Spatial Scale** defaults to 40 m and the colour UV scale is
+derived from that same value, so the visible video pattern and the raymarched
+relief align at one repeat per radius.
 
 `TestShape::VideoSphere1`, `VideoSphere2` and `VideoSphere3` are three separate
 catalogue entries; each selects a dedicated **Normal-blended** video material
 for slots 0..2 and the analytic-SDF test-sphere pass in `VideoRenderer`. The
 catalogue stamps no octree geometry for these entries: the pass ray-marches the
-displaced sphere (radius 40 at the origin, triplanar `0.1` colour UVs) and
-writes its colour and real depth into the video target, so the silhouette itself
-changes with the height field. The demo `TestShape::VideoCube` stays on the
+displaced sphere (radius 40 at the origin, one triplanar colour repeat per 40 m
+radius) and writes its colour and real depth into the video target, so the
+silhouette itself changes with the height field. The demo `TestShape::VideoCube` stays on the
 octree raster path with a separate `Screen`-blended video material appended at
 the end of the material palette; keeping it separate means the cube's Screen
 compositing no longer washes out Video Sphere 1 (they share video slot 0).
@@ -203,8 +204,9 @@ pass is described under [Video layer](#video-layer). The default Height Offset
 of -0.5 centres the field on the base sphere, so changing World Height Scale
 adds visible bumps and grooves instead of only inflating the radius.
 
-The **Spatial Scale** control (default 10 m) is the world-space size of one
-Albedo repeat: the pattern is metric, stable while the camera moves and
+The **Spatial Scale** control (default 10 m; the VideoSphere test materials
+default to 40 m so one repeat spans the sphere radius) is the world-space size
+of one Albedo repeat: the pattern is metric, stable while the camera moves and
 independent of screen resolution or object dimensions. It is deliberately
 separate from the signed **World Height Scale**, which is the relief amplitude.
 The raymarch and the normal reconstruction use the same field: triplanar and
@@ -225,7 +227,7 @@ tiling. Albedo colour mapping is unchanged.
 | Height Offset | -0.5 | -1..1 |
 | Bump Strength | 1.0 | 0..4 |
 | World Height Scale | +10 m | -100..+100 m, 0.1 m step |
-| Spatial Scale | 10 m | 0.1..1000 m |
+| Spatial Scale | 10 m (40 m for VideoSphere = radius) | 0.1..1000 m |
 
 Every control is in the Video Textures widget, updates the packed Material SSBO
 immediately and preserves each transformation's parameters while switching

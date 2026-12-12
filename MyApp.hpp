@@ -913,8 +913,11 @@ public:
             m.kind = MaterialKind::Video;
             m.textureIndex = static_cast<int>(i - (static_cast<size_t>(firstPaintLayer) + 1));
             // Normal blending keeps the reconstructed bump lighting readable on
-            // the VideoSphere test shapes.
+            // the VideoSphere test shapes. One Albedo repeat spans the sphere
+            // radius (40 m), so the visible texture and the bump field share the
+            // same world-space scale.
             m.blendMode = MaterialBlendMode::Normal;
+            m.videoBump.spatialScale = 40.0f;
         }
         videoSphereMaterialIndex = videoTextureService
             ? static_cast<int>(firstPaintLayer) + 1 : -1;
