@@ -173,8 +173,9 @@ The full pipeline is:
    **Smoothstep** (edge 1/edge 2), **Threshold** (value), **Levels** (minimum/
    maximum) or **Contrast**.
 5. Apply the independent **Contrast Multiplier** around the 0.5 midpoint.
-6. Add **Height Offset**, multiply by **Bump Strength** (default 1.0), then by
-   the signed **World Height Scale** (default +10 m, range -100..100 m in 0.1 m
+6. Add **Height Offset** (default -0.5, which centres the relief around the
+   base surface), multiply by **Bump Strength** (default 1.0), then by the
+   signed **World Height Scale** (default +10 m, range -100..100 m in 0.1 m
    steps). The result is the final scalar height field in metres.
 7. **Ray-march the final field (raster video layer).** Because the raster layer
    has no displacement mesh/tessellation, the fragment shader marches the view
@@ -196,7 +197,9 @@ dedicated fragment pass intersects the displaced implicit sphere
 `F(p) = length(p - centre) - radius - H(p)`, so the hit position,
 `gl_FragDepth` and shading normal all come from the same displaced surface.
 Positive heights raise the silhouette and negative heights carve it; the Sphere
-pass is described under [Video layer](#video-layer).
+pass is described under [Video layer](#video-layer). The default Height Offset
+of -0.5 centres the field on the base sphere, so changing World Height Scale
+adds visible bumps and grooves instead of only inflating the radius.
 
 The **Spatial Scale** control (default 10 m) is the world-space size of one
 Albedo repeat: the pattern is metric, stable while the camera moves and
@@ -217,7 +220,7 @@ tiling. Albedo colour mapping is unchanged.
 | Threshold Value | 0.5 | 0..1 |
 | Levels Minimum / Maximum | 0.0 / 1.0 | 0..1 each |
 | Contrast Multiplier | 1.0 | 0..4 |
-| Height Offset | 0.0 | -1..1 |
+| Height Offset | -0.5 | -1..1 |
 | Bump Strength | 1.0 | 0..4 |
 | World Height Scale | +10 m | -100..+100 m, 0.1 m step |
 | Spatial Scale | 10 m | 0.1..1000 m |

@@ -150,28 +150,29 @@ void main() {
 
     const vec3 hitPos = ro + rd * tHit;
     const vec3 baseN = videoTestNormal(hitPos);
-    const float f0 = length(hitPos - pc.sphere.xyz) - pc.sphere.w -
-                     videoTestHeight(hitPos, baseN, mat);
+    const float heightAtHit = videoTestHeight(hitPos, baseN, mat);
 
-    // Normal of the displaced implicit surface: n(base sphere) - grad(H).
-    // Regular-tetrahedron finite difference, same stencil convention as the
-    // octree raymarch displacement normal.
+    // Normal of the displaced sphere: the exact implicit-surface gradient is
+    // d(length(p - c)) - grad(H) = baseNormal - grad(H). Estimate grad(H) with
+    // the regular-tetrahedron stencil so the shading normal follows the actual
+    // bump slopes instead of the (noisy) derivative of the base-sphere term.
     const vec3 kTetra[4] = vec3[4](
         vec3( 0.57735026919,  0.57735026919,  0.57735026919),
         vec3( 0.57735026919, -0.57735026919, -0.57735026919),
         vec3(-0.57735026919,  0.57735026919, -0.57735026919),
         vec3(-0.57735026919, -0.57735026919,  0.57735026919));
-    const float h = max(0.02 * clamp(mat.videoBumpSpatialScale, 0.1, 1000.0), 0.01);
-    vec3 gradDisp = vec3(0.0);
+    // Match the raster shader's 10%-of-spatial-scale derivative span: it
+    // averages compression/texel noise so the broad Albedo pattern drives the
+    // shading normal instead of per-texel static.
+    const float h = max(0.10 * clamp(mat.videoBumpSpatialScale, 0.1, 1000.0), 0.01);
+    vec3 gradHeight = vec3(0.0);
     for (int i = 0; i < 4; ++i) {
         const vec3 q = hitPos + kTetra[i] * h;
-        const vec3 nq = videoTestNormal(q);
-        const float fq = length(q - pc.sphere.xyz) - pc.sphere.w -
-                         videoTestHeight(q, nq, mat);
-        gradDisp += (fq - f0) * kTetra[i];
+        const float hq = videoTestHeight(q, videoTestNormal(q), mat);
+        gradHeight += (hq - heightAtHit) * kTetra[i];
     }
-    gradDisp *= 3.0 / (4.0 * h);
-    vec3 N = baseN - gradDisp;
+    gradHeight *= 3.0 / (4.0 * h);
+    vec3 N = baseN - gradHeight;
     if (dot(N, N) < 1e-12) N = baseN;
     N = normalize(N);
 
@@ -188,9 +189,8 @@ void main() {
         textureLod(videoDerivedArray, vec3(uv, float(pc.params.x)), 0.0).a,
         0.0, 1.0);
 
-    // Same ambient height modulation as the raster video shader, derived from
-    // the height field already evaluated at the hit (F = d - r - H).
-    const float heightAtHit = length(hitPos - pc.sphere.xyz) - pc.sphere.w - f0;
+    // Same ambient height modulation as the raster video shader, using the
+    // height field already evaluated at the hit.
     const float normalizedHeight = bumpActive && abs(amplitude) > 1e-6
         ? heightAtHit / amplitude : 0.0;
     const float heightTerm = bumpActive

@@ -34,7 +34,7 @@ struct VideoBumpSettings {
     float contrast = 1.0f;
 
     // Height-field controls.
-    float heightOffset = 0.0f;       // normalized baseline added before scaling
+    float heightOffset = -0.5f;      // normalized baseline added before scaling
     float bumpStrength = 1.0f;       // relief multiplier, 1 = authored height
     float worldHeightScale = 10.0f;  // metres; sign carves/raises
     float spatialScale = 10.0f;      // metres per Albedo repeat in world space
