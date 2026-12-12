@@ -321,13 +321,17 @@ void VideoRenderer::createPipelines(VulkanApp* app) {
     pipeline = created;
     pipelineLayout = layout;
 
-    // Dedicated analytic-SDF raymarch for VideoSphere1/2/3. It shares set 0
-    // (scene/material UBO/SSBO) and set 1 (video arrays) with the raster path.
+    // Dedicated analytic-SDF raymarch for VideoSphere1/2/3 and VideoCube1/2/3.
+    // Both pipelines share set 0 (scene/material UBO/SSBO) and set 1 (video
+    // arrays), and the same push-constant block, with the raster path.
     ShaderStage testVert(
         app->getOrCreateShaderModule("shaders/renderer/Fullscreen.vert.spv"),
         VK_SHADER_STAGE_VERTEX_BIT);
     ShaderStage testFrag(
         app->getOrCreateShaderModule("shaders/renderer/video/VideoTestShape.frag.spv"),
+        VK_SHADER_STAGE_FRAGMENT_BIT);
+    ShaderStage cubeFrag(
+        app->getOrCreateShaderModule("shaders/renderer/video/VideoTestCube.frag.spv"),
         VK_SHADER_STAGE_FRAGMENT_BIT);
     if (testVert.info.module && testFrag.info.module) {
         VkPushConstantRange testPush{};
@@ -343,16 +347,28 @@ void VideoRenderer::createPipelines(VulkanApp* app) {
             setLayouts, &testPush, testCfg);
         testPipeline = testPipe;
         testPipelineLayout = testLayout;
+        if (cubeFrag.info.module && testLayout != VK_NULL_HANDLE) {
+            cubePipeline.handle = app->createGraphicsPipelineWithLayout(
+                {testVert.info, cubeFrag.info},
+                std::vector<VkVertexInputBindingDescription>{},
+                std::vector<VkVertexInputAttributeDescription>{},
+                setLayouts, &testPush, testCfg, testLayout);
+        }
     }
     if (testPipeline.handle == VK_NULL_HANDLE) {
-        std::cerr << "[VideoRenderer] test-sphere raymarch pipeline unavailable\n";
+        std::cerr << "[VideoRenderer] test-shape raymarch pipeline unavailable\n";
+    }
+    if (cubePipeline.handle == VK_NULL_HANDLE) {
+        std::cerr << "[VideoRenderer] test-cube raymarch pipeline unavailable\n";
     }
 }
 
-void VideoRenderer::setTestSphere(bool enabled, int materialIndex, int slot) {
-    testSphereEnabled_ = enabled && materialIndex >= 0 && slot >= 0;
-    testSphereMaterial_ = testSphereEnabled_ ? materialIndex : -1;
-    testSphereSlot_ = testSphereEnabled_ ? slot : -1;
+void VideoRenderer::setTestShape(VideoTestShapeKind kind, int materialIndex, int slot) {
+    const bool enabled = kind != VideoTestShapeKind::None &&
+                         materialIndex >= 0 && slot >= 0;
+    testShapeKind_ = enabled ? kind : VideoTestShapeKind::None;
+    testShapeMaterial_ = enabled ? materialIndex : -1;
+    testShapeSlot_ = enabled ? slot : -1;
 }
 
 bool VideoRenderer::beginPass(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex) {
@@ -432,23 +448,27 @@ void VideoRenderer::draw(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameInde
     if (indirectRenderer.getMeshCount() > 0) {
         indirectRenderer.drawPrepared(cmd);
     }
-    if (testSphereEnabled_ && testPipeline.handle != VK_NULL_HANDLE &&
+    const VkPipeline testShapePipeline =
+        testShapeKind_ == VideoTestShapeKind::Sphere ? testPipeline.handle :
+        testShapeKind_ == VideoTestShapeKind::Cube ? cubePipeline.handle :
+        VK_NULL_HANDLE;
+    if (testShapePipeline != VK_NULL_HANDLE &&
         testPipelineLayout.handle != VK_NULL_HANDLE &&
         sceneSet != VK_NULL_HANDLE && videoSet != VK_NULL_HANDLE) {
-        // TestScene places the three video spheres at the origin with a 40 m
-        // radius. Their material's Spatial Scale is 40 m, so the colour and
-        // bump fields share one Albedo repeat per sphere radius.
-        constexpr float kTestSphereRadius = 40.0f;
+        // TestScene places the video spheres and cubes at the origin. Spheres
+        // have a 40 m radius; cubes have a 40 m half extent. Their material's
+        // Spatial Scale is 40 m, so colour and bump share one Albedo repeat.
+        constexpr float kTestShapeExtent = 40.0f;
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                          testPipeline.handle);
+                          testShapePipeline);
         VkDescriptorSet sets[2] = {sceneSet, videoSet};
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                 testPipelineLayout.handle, 0, 2, sets, 0, nullptr);
         VideoTestShapePushConstants pc{};
         pc.viewport = glm::vec4(static_cast<float>(renderWidth),
                                 static_cast<float>(renderHeight), 0.0f, 0.0f);
-        pc.sphere = glm::vec4(0.0f, 0.0f, 0.0f, kTestSphereRadius);
-        pc.params = glm::ivec4(testSphereSlot_, testSphereMaterial_, 0, 0);
+        pc.sphere = glm::vec4(0.0f, 0.0f, 0.0f, kTestShapeExtent);
+        pc.params = glm::ivec4(testShapeSlot_, testShapeMaterial_, 0, 0);
         vkCmdPushConstants(cmd, testPipelineLayout.handle,
                            VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
         vkCmdDraw(cmd, 3, 1, 0, 0);

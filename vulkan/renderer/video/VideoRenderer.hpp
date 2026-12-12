@@ -35,11 +35,11 @@ class VideoTextureService;
 // bump/carving height field stored in the packed Material parameters, so the
 // layer is shaded with the material's default lighting values.
 //
-// The Test scene's VideoSphere1/2/3 entries have no octree geometry: the same
-// pass draws them with a dedicated fullscreen analytic-SDF fragment shader that
-// intersects the displaced sphere F(p) = length(p - centre) - radius - H(p).
-// setTestSphere() selects that path; its hit colour and depth land in the same
-// color/depth targets as the raster video layer.
+// The Test scene's VideoSphere1/2/3 and VideoCube1/2/3 entries have no octree
+// geometry: the same pass draws them with dedicated fullscreen analytic-SDF
+// fragment shaders that intersect the displaced sphere or cube. setTestShape()
+// selects that path; its hit colour and depth land in the same color/depth
+// targets as the raster video layer.
 class VideoRenderer : public Renderer {
 public:
     static constexpr uint32_t VIDEO_FRAMES = VulkanApp::MAX_FRAMES_IN_FLIGHT;
@@ -58,14 +58,17 @@ public:
     // 1x1 black texture (no video service: the layer clears to "no video").
     void setVideoTexture(VulkanApp* app, VideoTextureService* service);
 
-    // Configure the analytic-SDF raymarched video test sphere. The Test scene
-    // forwards VideoSphere1/2/3 here; materialIndex selects the reserved video
-    // material and slot selects the video-array layer. Disabled when the
-    // active shape is not a video sphere.
-    void setTestSphere(bool enabled, int materialIndex, int slot);
+    // Which analytic-SDF test shape the video pass should draw.
+    enum class VideoTestShapeKind { None, Sphere, Cube };
+
+    // Configure the analytic-SDF raymarched video test shape. The Test scene
+    // forwards VideoSphere1/2/3 (spheres) and VideoCube1/2/3 (cubes) here;
+    // materialIndex selects the reserved video material and slot selects the
+    // video-array layer. Disabled when no test shape is active.
+    void setTestShape(VideoTestShapeKind kind, int materialIndex, int slot);
 
     // Record the whole video pass: GPU-cull the layer's chunks, clear the
-    // target, draw every visible mesh, optionally raymarch the test sphere and
+    // target, draw every visible mesh, optionally raymarch the test shape and
     // transition the targets back to SHADER_READ_ONLY.
     void draw(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
               VkDescriptorSet sceneSet, const glm::mat4& viewProjection,
@@ -94,9 +97,10 @@ private:
     TrackedHandle<VkPipelineLayout> pipelineLayout;
     TrackedHandle<VkPipeline> testPipeline;
     TrackedHandle<VkPipelineLayout> testPipelineLayout;
-    bool testSphereEnabled_ = false;
-    int testSphereMaterial_ = -1;
-    int testSphereSlot_ = -1;
+    TrackedHandle<VkPipeline> cubePipeline;
+    VideoTestShapeKind testShapeKind_ = VideoTestShapeKind::None;
+    int testShapeMaterial_ = -1;
+    int testShapeSlot_ = -1;
     TrackedHandle<VkDescriptorSetLayout> videoSetLayout;
     TrackedHandle<VkDescriptorPool> videoSetPool;
     VkDescriptorSet videoSet = VK_NULL_HANDLE;

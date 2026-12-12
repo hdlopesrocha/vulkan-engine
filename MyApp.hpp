@@ -444,8 +444,8 @@ public:
     std::shared_ptr<VideoTextureService> videoTextureService;
     std::shared_ptr<VideoTextureWidget> videoTextureWidget;
     // First dedicated Normal-blended video-array material, used by the three
-    // VideoSphere test shapes (one per clip slot).
-    int videoSphereMaterialIndex = -1;
+    // VideoSphere and three VideoCube test shapes (one per clip slot).
+    int videoTestMaterialIndex = -1;
     // Dedicated Screen-blended material for the VideoCube test shape, appended
     // after the pattern block so the sphere materials keep the low indices.
     int videoCubeMaterialIndex = -1;
@@ -913,13 +913,13 @@ public:
             m.kind = MaterialKind::Video;
             m.textureIndex = static_cast<int>(i - (static_cast<size_t>(firstPaintLayer) + 1));
             // Normal blending keeps the reconstructed bump lighting readable on
-            // the VideoSphere test shapes. One Albedo repeat spans the sphere
-            // radius (40 m), so the visible texture and the bump field share the
-            // same world-space scale.
+            // the VideoSphere/VideoCube test shapes. One Albedo repeat spans the
+            // 40 m sphere radius or cube half extent, so the visible texture and
+            // the bump field share the same world-space scale.
             m.blendMode = MaterialBlendMode::Normal;
             m.videoBump.spatialScale = 40.0f;
         }
-        videoSphereMaterialIndex = videoTextureService
+        videoTestMaterialIndex = videoTextureService
             ? static_cast<int>(firstPaintLayer) + 1 : -1;
         // Dedicated Screen-blended demo cube material. It shares video slot 0
         // with VideoSphere1 but has its own material record, so changing the
@@ -4525,12 +4525,14 @@ public:
             // own cull dispatch and the 1280x720 draw/clear/transitions.
             profiler_.resetSlot(commandBuffer, frameIdx, 20, 2);
             profiler_.markTop(commandBuffer, frameIdx, 20);
-            // VideoSphere1/2/3 are analytic-SDF raymarched video test shapes.
-            // Forward the active Test-scene shape and its reserved material so
-            // VideoRenderer can intersect the displaced sphere in this pass.
-            bool videoTestSphere = false;
+            // VideoSphere1/2/3 and VideoCube1/2/3 are analytic-SDF raymarched
+            // video test shapes. Forward the active Test-scene shape and its
+            // reserved material so VideoRenderer can intersect the displaced
+            // sphere or cube in this pass.
+            VideoRenderer::VideoTestShapeKind videoTestKind =
+                VideoRenderer::VideoTestShapeKind::None;
             int videoTestSlot = -1;
-            if (sceneManager_ && videoSphereMaterialIndex >= 0) {
+            if (sceneManager_ && videoTestMaterialIndex >= 0) {
                 const scene::SceneType* activeType = sceneManager_->activeType();
                 if (activeType && activeType->id == scene::kTestType) {
                     const TestShape shape = sceneManager_->activeTab().testShape();
@@ -4538,13 +4540,19 @@ public:
                         shape <= TestShape::VideoSphere3) {
                         videoTestSlot = static_cast<int>(shape) -
                                         static_cast<int>(TestShape::VideoSphere1);
-                        videoTestSphere = true;
+                        videoTestKind = VideoRenderer::VideoTestShapeKind::Sphere;
+                    } else if (shape >= TestShape::VideoCube1 &&
+                               shape <= TestShape::VideoCube3) {
+                        videoTestSlot = static_cast<int>(shape) -
+                                        static_cast<int>(TestShape::VideoCube1);
+                        videoTestKind = VideoRenderer::VideoTestShapeKind::Cube;
                     }
                 }
             }
-            sceneRenderer->videoRenderer->setTestSphere(
-                videoTestSphere,
-                videoTestSphere ? videoSphereMaterialIndex + videoTestSlot : -1,
+            sceneRenderer->videoRenderer->setTestShape(
+                videoTestKind,
+                videoTestKind != VideoRenderer::VideoTestShapeKind::None
+                    ? videoTestMaterialIndex + videoTestSlot : -1,
                 videoTestSlot);
             sceneRenderer->videoRenderer->draw(commandBuffer, this, frameIdx,
                                                getMainDescriptorSet(),

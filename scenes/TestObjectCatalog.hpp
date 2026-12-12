@@ -676,6 +676,25 @@ public:
                 // layer avoids a second, undisplaced rendering.
                 break;
             }
+            case TestShape::VideoCube1:
+            case TestShape::VideoCube2:
+            case TestShape::VideoCube3: {
+                // Cube counterpart of the analytic video spheres: one reserved
+                // Normal-blended video material/slot per entry. The catalogue
+                // stamps no geometry; VideoRenderer's cube SDF raymarch pass is
+                // the only draw.
+                const int slot = static_cast<int>(shape) -
+                    static_cast<int>(TestShape::VideoCube1);
+                if (videoBrushIndex < 0) {
+                    std::cerr << "\tvideo cube " << (slot + 1)
+                              << " skipped: no MaterialKind::Video material "
+                                 "(rebuild with the FFmpeg dev libraries)\n";
+                    break;
+                }
+                std::cout << "\tvideo cube " << (slot + 1)
+                          << " (dedicated video raymarch pass)" << std::endl;
+                break;
+            }
             default:
                 std::cerr << "\tunknown test shape " << static_cast<int>(shape) << std::endl;
                 break;

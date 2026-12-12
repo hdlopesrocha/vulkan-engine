@@ -22,6 +22,12 @@ public:
             return makeSceneCameraPose(glm::vec3(0.0f, 64.0f, 290.0f),
                                        0.0f, -4.0f, 0.0f);
         }
+        // The analytic video cubes need a three-quarter view; the default
+        // head-on frame would show only the front face.
+        if (shape >= TestShape::VideoCube1 && shape <= TestShape::VideoCube3) {
+            return makeSceneCameraPose(glm::vec3(120.0f, 100.0f, 150.0f),
+                                       38.7f, -27.5f, 0.0f);
+        }
         // A chopped cube's corner spans the cube diagonal (~1.7x the face
         // size), so the 128-unit frame is too tight for the rock.
         if (shape == TestShape::Rock) {

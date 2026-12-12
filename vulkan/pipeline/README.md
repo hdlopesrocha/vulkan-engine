@@ -11,7 +11,7 @@ Small shader-side contract helpers shared by renderers and compute services. `Sh
 | `ShaderStage.hpp`, `ShaderStage.cpp` | `VkPipelineShaderStageCreateInfo` wrapper: sets `sType`, stage flag, module and entry point `"main"`. |
 | `PerlinPushConstants.hpp` | 40-byte CPU mirror of the push-constant block in `shaders/computation/TextureMixer.comp`. |
 | `VideoConvertPushConstants.hpp` | 96-byte CPU mirror of the YUV-to-RGBA block in `shaders/computation/video/VideoYuvToRgba.comp`: luma/chroma and destination sizes, colour matrix and offset. |
-| `VideoTestShapePushConstants.hpp` | 48-byte CPU mirror of the `VideoTestPush` block in `shaders/renderer/video/VideoTestShape.frag`: viewport, sphere centre/radius and video slot/material index. |
+| `VideoTestShapePushConstants.hpp` | 48-byte CPU mirror of the `VideoTestPush` blocks in `shaders/renderer/video/VideoTestShape.frag` and `VideoTestCube.frag`: viewport, shape centre/extent and video slot/material index. |
 
 ## Notes
 

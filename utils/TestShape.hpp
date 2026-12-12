@@ -71,10 +71,13 @@ enum class TestShape {
     CompositeBrush,
     GrassSandSphere,
     CompositeBlend,
-    // One triplanar sphere per reserved video-array slot (0..2).
+    // One analytic video test shape per reserved video-array slot (0..2).
     VideoSphere1,
     VideoSphere2,
     VideoSphere3,
+    VideoCube1,
+    VideoCube2,
+    VideoCube3,
     Count
 };
 // Dropdown labels for TestShape, in enum order.
@@ -100,7 +103,8 @@ inline constexpr const char* kTestShapeNames[] = {
     "Tree 9: Pendulous", "Tree 12: Leafy",
     "Cork Oak: Young", "Cork Oak: Middle-Aged", "Cork Oak: Old & Wide",
     "Composite Brush", "Grass/Sand Sphere", "Composite Blend",
-    "Video Sphere 1", "Video Sphere 2", "Video Sphere 3"
+    "Video Sphere 1", "Video Sphere 2", "Video Sphere 3",
+    "Video Cube 1", "Video Cube 2", "Video Cube 3"
 };
 static_assert(sizeof(kTestShapeNames) / sizeof(kTestShapeNames[0]) ==
               static_cast<size_t>(TestShape::Count),

@@ -1,21 +1,22 @@
 # `shaders/renderer/video/` API
 
-Fragment interfaces for the video layer: ray-marched Albedo-derived geometric relief, the analytic displaced test sphere, and the material blend mode in alpha.
+Fragment interfaces for the video layer: ray-marched Albedo-derived geometric relief, the analytic displaced test sphere/cube, and the material blend mode in alpha.
 
 ## Entry points
 
 | File | Stage | Defines/variants | Interface |
 |------|-------|------------------|-----------|
 | `VideoRenderer.frag` | Fragment (vertex: [`../solid/SolidRenderer.vert`](../solid/SolidRenderer.vert) compiled with `SOLID_NO_TESS` as `SolidRendererNoTess.vert.spv`) | none | Inputs: `VARY_UV` (7, vec2), `VARY_NORMAL` (8, vec3), `VARY_POSWORLD` (9, world position), `VARY_LOCALPOS` (undisplaced world position), `VARY_BRUSHPATCH` (10, flat `ivec3` texture indices), `VARY_TEXTURETYPE` (24, flat `ivec3` texture types); set 0 scene layout (`SolidParamsBlock` 0, `Materials` 5, texture arrays 1/2/3/12/13, `BrushMapBuffer` 28); set 1 `videoArray` (0, `sampler2DArray`), `videoDerivedArray` (1, `sampler2DArray`). Output: location 0 `vec4 outColor` + `gl_FragDepth`. No push constants. |
-| `VideoTestShape.frag` | Fragment (vertex: [`../Fullscreen.vert`](../Fullscreen.vert), vertex-buffer-free triangle) | `VideoSphere1/2/3` select the material/slot via push constants | Push constants `VideoTestPush` (48 B): `vec4 viewport` (target extent), `vec4 sphere` (xyz centre, w radius), `ivec4 params` (x video slot, y material index). Set 0 scene layout; set 1 `videoArray` (0) and `videoDerivedArray` (1). Output: location 0 `vec4 outColor` + `gl_FragDepth`; pixels outside the displaced sphere are discarded. |
+| `VideoTestShape.frag` | Fragment (vertex: [`../Fullscreen.vert`](../Fullscreen.vert), vertex-buffer-free triangle) | `VideoSphere1/2/3` select the material/slot via push constants | Push constants `VideoTestPush` (48 B): `vec4 viewport` (target extent), `vec4 sphere` (xyz centre, w radius for spheres / half extent for cubes), `ivec4 params` (x video slot, y material index). Set 0 scene layout; set 1 `videoArray` (0) and `videoDerivedArray` (1). Output: location 0 `vec4 outColor` + `gl_FragDepth`; pixels outside the displaced sphere are discarded. |
+| `VideoTestCube.frag` | Fragment (vertex: [`../Fullscreen.vert`](../Fullscreen.vert), vertex-buffer-free triangle) | `VideoCube1/2/3` select the material/slot via the same push constants | Same sets and push block as `VideoTestShape.frag`; `sphere.w` is the cube half extent. Intersects `sdBox(p - centre, halfExtent) - H(dir(p))`, outputs colour + `gl_FragDepth`, and discards rays outside the displaced cube. |
 
 ## Parameters
 
-- Set 1 binding 0 `videoArray`: albedo frames as a `sampler2DArray`. `VideoRenderer.frag` derives the slot from `brushVideoSlot(brushIndex)` when the brush is a Video source, otherwise `materialNamed(materials[brushIndex]).textureIndex` when non-negative, otherwise the material index; `VideoTestShape.frag` reads the slot from push constant `params.x`.
+- Set 1 binding 0 `videoArray`: albedo frames as a `sampler2DArray`. `VideoRenderer.frag` derives the slot from `brushVideoSlot(brushIndex)` when the brush is a Video source, otherwise `materialNamed(materials[brushIndex]).textureIndex` when non-negative, otherwise the material index; the test-shape fragments read the slot from push constant `params.x`.
 - Set 1 binding 1 `videoDerivedArray`: per-frame derived maps packed as RG = tangent-space normal XY, B = height, A = roughness, produced by `VideoYuvToRgba.comp`; sampled at LOD 0. Only the roughness channel feeds lighting.
 - Packed Material `videoBump*` blocks (offsets 256..319) are decoded by [`../../includes/VideoBump.glsl`](../../includes/VideoBump.glsl): enable, extraction mode, transformation, power, smoothstep edges, threshold, height offset, levels, contrast, bump strength, signed world height scale and world-space spatial scale.
 - Scene block, material packing and brush/video map helpers: [`../../ubo/UniformObject.glsl`](../../ubo/UniformObject.glsl), [`../../ssbo/Material.glsl`](../../ssbo/Material.glsl), [`../../includes/SceneBindings.glsl`](../../includes/SceneBindings.glsl), [`../../includes/TextureMapping.glsl`](../../includes/TextureMapping.glsl).
-- `VideoTestShape.frag` uses the 48-byte `VideoTestPush` block mirrored by `vulkan/pipeline/VideoTestShapePushConstants.hpp`; `VideoRenderer.frag` has no push constants.
+- `VideoTestShape.frag` and `VideoTestCube.frag` use the 48-byte `VideoTestPush` block mirrored by `vulkan/pipeline/VideoTestShapePushConstants.hpp`; `VideoRenderer.frag` has no push constants.
 
 ## Ray-marched displacement
 
@@ -35,9 +36,19 @@ Fragment interfaces for the video layer: ray-marched Albedo-derived geometric re
 4. Sample the same Albedo array at the base-sphere position with the material's triplanar colour UVs (`1 / Spatial Scale`; the VideoSphere materials default to 40 m, one repeat per radius) and the derived roughness. Colour uses the generated mip chain with implicit derivatives; the height field uses an explicit LOD (`log2(0.10 * textureSize)`) so the broad pattern survives and texel static is filtered. Apply the material defaults and the same ambient height modulation as the raster path.
 5. Honor `videoBumpEnabled`, zero strength/scale and every extraction/transformation/height parameter; pixels outside the displaced sphere are discarded. Alpha stays `(blendMode + 1) / 32`.
 
+## Analytic test cube
+
+`VideoTestCube.frag` is the cube counterpart for `VideoCube1/2/3` and reuses the same push-constant block, sets, height field and lighting.
+
+1. Rebuild the camera ray exactly as the sphere pass.
+2. Bound the march by the cube corner radius (`halfExtent * sqrt(3)`) plus the largest positive height. March the full chord with 256 uniform steps and 8 bisection refinements, evaluating `F(p) = sdBox(p - centre, halfExtent) - H(dir(p))`.
+3. Project each sample onto the undisplaced box surface along `dir(p)` and use the matching face/edge/corner normal; the height field, colour UV and normal stay locked to the cube faces. The normal is the tangent-plane central difference of `H`, and the hit position drives lighting and `gl_FragDepth`.
+4. Colour/roughness use the same base-cube position and material Spatial Scale (`1 / Spatial Scale`; 40 m on the test materials), with the mip chain for colour and the explicit height LOD.
+5. Honor the same bump controls; rays that miss the displaced cube are discarded and alpha stays `(blendMode + 1) / 32`.
+
 ## Contracts
 
 - Output alpha encodes the blend mode as `(materialNamed(material).blendMode + 1) / 32`; 0 means "no video" and is the cleared target value, so untouched pixels are transparent to the composite. [`../post/PostProcessRenderer.frag`](../post/PostProcessRenderer.frag) decodes `alpha * 32 - 1` and applies the mode from [`../../includes/BlendModes.glsl`](../../includes/BlendModes.glsl) against the already-composited solid+water colour.
 - The raymarched Albedo height field is the only source of geometric relief and additional normal variation; no derived normal/height or RGB gradient is used. Ambient occlusion is unchanged and independent of the bump.
-- `VideoRenderer.frag` writes `gl_FragDepth` on every path (base depth when disabled/no hit). `VideoTestShape.frag` writes the displaced hit depth and discards rays that miss the displaced sphere; the composite and in-layer depth test therefore see the same surface the colour was sampled from.
-- Both shaders write the offscreen colour+depth target; the raster entry uses the non-tessellated solid vertex stage and the test entry `Fullscreen.vert`. Composite order is Solid → Water → Video. CPU owner: [`../../../vulkan/renderer/video/VideoRenderer.hpp`](../../../vulkan/renderer/video/VideoRenderer.hpp); clip pipeline: [`../../../docs/videos.md`](../../../docs/videos.md).
+- `VideoRenderer.frag` writes `gl_FragDepth` on every path (base depth when disabled/no hit). `VideoTestShape.frag` and `VideoTestCube.frag` write the displaced hit depth and discard rays that miss the displaced sphere/cube; the composite and in-layer depth test therefore see the same surface the colour was sampled from.
+- All three shaders write the offscreen colour+depth target; the raster entry uses the non-tessellated solid vertex stage and the analytic entries use `Fullscreen.vert`. Composite order is Solid → Water → Video. CPU owner: [`../../../vulkan/renderer/video/VideoRenderer.hpp`](../../../vulkan/renderer/video/VideoRenderer.hpp); clip pipeline: [`../../../docs/videos.md`](../../../docs/videos.md).

@@ -119,10 +119,10 @@ and video-layer shaders; the per-vertex type is threaded through the GPU octree
 topology packer too. There is no per-material technique field.
 
 All shapes in `MainSceneLoader` keep triplanar mapping (the default painter
-type). The VideoSphere test materials use one Albedo repeat per sphere radius
-(40 m): their **Spatial Scale** defaults to 40 m and the colour UV scale is
-derived from that same value, so the visible video pattern and the raymarched
-relief align at one repeat per radius.
+type). The VideoSphere and VideoCube test materials use one Albedo repeat per
+40 m (the sphere radius / cube half extent): their **Spatial Scale** defaults to
+40 m and the colour UV scale is derived from that same value, so the visible
+video pattern and the raymarched relief align.
 
 `TestShape::VideoSphere1`, `VideoSphere2` and `VideoSphere3` are three separate
 catalogue entries; each selects a dedicated **Normal-blended** video material
@@ -130,10 +130,18 @@ for slots 0..2 and the analytic-SDF test-sphere pass in `VideoRenderer`. The
 catalogue stamps no octree geometry for these entries: the pass ray-marches the
 displaced sphere (radius 40 at the origin, one triplanar colour repeat per 40 m
 radius) and writes its colour and real depth into the video target, so the
-silhouette itself changes with the height field. The demo `TestShape::VideoCube` stays on the
-octree raster path with a separate `Screen`-blended video material appended at
-the end of the material palette; keeping it separate means the cube's Screen
-compositing no longer washes out Video Sphere 1 (they share video slot 0).
+silhouette itself changes with the height field.
+
+`TestShape::VideoCube1`, `VideoCube2` and `VideoCube3` are the cube counterparts:
+each selects the same dedicated Normal-blended material/slot as the matching
+sphere and the analytic-SDF cube pass in `VideoRenderer`. The catalogue stamps
+no geometry; the pass ray-marches a displaced cube (half extent 40 at the
+origin) with `sdBox` offset by the Albedo height field, so cube faces show the
+same video-driven bumps and the silhouette is displaced. The original demo
+`TestShape::VideoCube` stays on the octree raster path with a separate
+`Screen`-blended video material appended at the end of the material palette;
+keeping it separate means its Screen compositing no longer washes out Video
+Sphere 1 (they share video slot 0).
 
 The Materials widget (Textures panel) edits the material kind, the video slot,
 the Angular center/radius and the blend mode. UV scale is not a material
@@ -194,18 +202,21 @@ The full pipeline is:
    keeps the base surface and geometric normal. The ambient height modulation
    reads the final field, so Height Offset shifts the baseline visibly.
 
-The three VideoSphere test entries do not use that tangent-frame proxy. Their
-dedicated fragment pass intersects the displaced implicit sphere
-`F(p) = length(p - centre) - radius - H(dir(p))` (with `H` anchored to the
-undisplaced base sphere), so the hit position, `gl_FragDepth` and shading normal
-all come from the same displaced surface.
-Positive heights raise the silhouette and negative heights carve it; the Sphere
-pass is described under [Video layer](#video-layer). The default Height Offset
-of -0.5 centres the field on the base sphere, so changing World Height Scale
-adds visible bumps and grooves instead of only inflating the radius.
+The three VideoSphere and three VideoCube test entries do not use that
+tangent-frame proxy. Their dedicated fragment passes intersect the displaced
+implicit sphere or box (`F(p) = length(p - centre) - radius - H(dir(p))` and
+`F(p) = sdBox(p - centre, halfExtent) - H(dir(p))`, with `H` anchored to the
+undisplaced base sphere or cube face), so the hit position, `gl_FragDepth` and
+shading normal all come from the same displaced surface.
+Positive heights raise the silhouette and negative heights carve it; both test
+passes are described under [Video layer](#video-layer). The default Height
+Offset of -0.5 centres the field on the base surface, so changing World Height
+Scale adds visible bumps and grooves instead of only inflating the radius or
+half extent.
 
-The **Spatial Scale** control (default 10 m; the VideoSphere test materials
-default to 40 m so one repeat spans the sphere radius) is the world-space size
+The **Spatial Scale** control (default 10 m; the VideoSphere and VideoCube test
+materials default to 40 m so one repeat spans the sphere radius or cube half
+extent) is the world-space size
 of one Albedo repeat: the pattern is metric, stable while the camera moves and
 independent of screen resolution or object dimensions. It is deliberately
 separate from the signed **World Height Scale**, which is the relief amplitude.
@@ -280,22 +291,23 @@ Albedo-derived bump/carving normal and writes:
 - `a` = `(blendMode + 1) / 32`, with `0` meaning "no video" (cleared pixels),
 - depth = the ray-marched height-field surface, not the undisplaced raster mesh.
 
-The same pass also owns the three VideoSphere test entries. `MyApp` forwards
-the active Test-scene shape and its reserved material through
-`VideoRenderer::setTestSphere()`; after the layer's indirect draw the renderer
-binds `VideoTestShape.frag` on a fullscreen triangle and intersects
-`F(p) = length(p - centre) - radius - H(dir(p))` with the camera ray. The hit
-point, depth and normal come from that displaced implicit surface; `H` is
-sampled on the undisplaced base sphere so the bump and colour patterns stay
-locked to it, and it uses the same Albedo extraction/transformation pipeline.
-The march is bounded by the material's exact height interval (outer `radius +
-hMax`, inner `radius + hMin` when it is positive), so the 256 samples stay
-concentrated on the displaced shell for both positive and negative World Height
-Scale. Colour uses the video array's generated mip chain; the height field uses
-an explicit LOD of `log2(0.10 * textureSize)` so the broad pattern drives the
-bumps without texel static. Because the catalogue stamps no octree geometry for
-these three shapes, this pass is their only draw; the raster POM path remains
-the fallback for every other Video material (including `VideoCube`).
+The same pass also owns the three VideoSphere and three VideoCube test entries.
+`MyApp` forwards the active Test-scene shape and its reserved material through
+`VideoRenderer::setTestShape()`; after the layer's indirect draw the renderer
+binds `VideoTestShape.frag` or `VideoTestCube.frag` on a fullscreen triangle. It
+intersects the displaced sphere `F(p) = length(p - centre) - radius - H(dir(p))`
+or cube `F(p) = sdBox(p - centre, halfExtent) - H(dir(p))` with the camera ray.
+The hit point, depth and normal come from that displaced implicit surface; `H`
+is sampled on the undisplaced base sphere/cube so the bump and colour patterns
+stay locked to the surface, and it uses the same Albedo
+extraction/transformation pipeline. The sphere march is bounded by the
+material's exact height interval (outer `radius + hMax`, inner `radius + hMin`
+when positive); the cube marches the bound-sphere chord. Colour uses the video
+array's generated mip chain; the height field uses an explicit LOD of
+`log2(0.10 * textureSize)` so the broad pattern drives the bumps without texel
+static. Because the catalogue stamps no octree geometry for these six shapes,
+this pass is their only draw; the raster POM path remains the fallback for every
+other Video material (including the demo `VideoCube`).
 
 The post-process composite (`PostProcessRenderer.frag`) decodes the mode,
 occludes the video fragment against the solid/vegetation depth, and applies the
