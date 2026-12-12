@@ -2835,6 +2835,55 @@ void VegetationRenderer::createRenderTargets(VulkanApp* app, uint32_t width, uin
         }
     }
 
+    // The composite samples these targets even on frames where the vegetation
+    // task is skipped (empty/disabled layer), so initialize them now. A freshly
+    // allocated depth image contains undefined data; most drivers return 0,
+    // which the composite reads as "vegetation at depth 0" and uses as an
+    // occluder for the video layer. Clear colour to transparent and depth to
+    // 1.0 once, leaving both back in SHADER_READ_ONLY for sampling.
+    app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
+        for (uint32_t i = 0; i < VEG_FRAMES; ++i) {
+            if (vegColorImages[i] == VK_NULL_HANDLE || vegDepthImages[i] == VK_NULL_HANDLE) continue;
+            app->recordTransitionImageLayoutLayer(cmd, vegColorImages[i],
+                app->getSwapchainImageFormat(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 1, 0, 1);
+            app->recordTransitionImageLayoutLayer(cmd, vegDepthImages[i],
+                VK_FORMAT_D32_SFLOAT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 1, 0, 1);
+
+            VkRenderingAttachmentInfo color{};
+            color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+            color.imageView = vegColorImageViews[i];
+            color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            color.clearValue.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+            VkRenderingAttachmentInfo depth{};
+            depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+            depth.imageView = vegDepthImageViews[i];
+            depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            depth.clearValue.depthStencil = {1.0f, 0};
+            VkRenderingInfo info{};
+            info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+            info.renderArea = {{0, 0}, {width, height}};
+            info.layerCount = 1;
+            info.colorAttachmentCount = 1;
+            info.pColorAttachments = &color;
+            info.pDepthAttachment = &depth;
+            vkCmdBeginRendering(cmd, &info);
+            vkCmdEndRendering(cmd);
+
+            app->recordTransitionImageLayoutLayer(cmd, vegColorImages[i],
+                app->getSwapchainImageFormat(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 0, 1);
+            app->recordTransitionImageLayoutLayer(cmd, vegDepthImages[i],
+                VK_FORMAT_D32_SFLOAT, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 0, 1);
+        }
+    });
+
     std::cout << "[VegetationRenderer] Created offscreen render targets " << width << "x" << height << std::endl;
 }
 

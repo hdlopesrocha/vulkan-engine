@@ -26,3 +26,6 @@ Final scene composite. `PostProcessRenderer` records one fullscreen pass that re
   dummy view.
 - Set data goes through a descriptor-buffer set when the device supports it,
   with a per-slot write cache that skips unchanged descriptor writes.
+- `setRenderSize()` invalidates that cache so a swapchain resize always rewrites
+  the image bindings, even if the driver reuses a destroyed `VkImageView` handle
+  value for a recreated offscreen target.

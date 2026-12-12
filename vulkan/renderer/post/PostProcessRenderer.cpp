@@ -48,6 +48,11 @@ void PostProcessRenderer::cleanup(VulkanApp* app) {
 void PostProcessRenderer::setRenderSize(uint32_t width, uint32_t height) {
     renderWidth = width;
     renderHeight = height;
+    // Offscreen views are recreated at the new size; force the per-slot
+    // descriptor caches to rewrite even if a driver reuses a VkImageView
+    // handle value, which would otherwise leave bindings pointing at the
+    // destroyed target and make the layer composite as empty.
+    for (auto& cached : descriptorWriteCache) cached.valid = false;
 }
 
 // ─── Sampler ──────────────────────────────────────────────────────────────────
