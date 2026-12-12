@@ -206,8 +206,9 @@ The three VideoSphere and three VideoCube test entries do not use that
 tangent-frame proxy. Their dedicated fragment passes intersect the displaced
 implicit sphere or box (`F(p) = length(p - centre) - radius - H(dir(p))` and
 `F(p) = sdBox(p - centre, halfExtent) - H(dir(p))`, with `H` anchored to the
-undisplaced base sphere or cube face), so the hit position, `gl_FragDepth` and
-shading normal all come from the same displaced surface.
+undisplaced base sphere or cube face), so the hit position and `gl_FragDepth`
+come from the displaced surface; the shading normal samples the same field at
+the displayed colour mip.
 Positive heights raise the silhouette and negative heights carve it; both test
 passes are described under [Video layer](#video-layer). The default Height
 Offset of -0.5 centres the field on the base surface, so changing World Height
@@ -297,15 +298,16 @@ The same pass also owns the three VideoSphere and three VideoCube test entries.
 binds `VideoTestShape.frag` or `VideoTestCube.frag` on a fullscreen triangle. It
 intersects the displaced sphere `F(p) = length(p - centre) - radius - H(dir(p))`
 or cube `F(p) = sdBox(p - centre, halfExtent) - H(dir(p))` with the camera ray.
-The hit point, depth and normal come from that displaced implicit surface; `H`
-is sampled on the undisplaced base sphere/cube so the bump and colour patterns
-stay locked to the surface, and it uses the same Albedo
-extraction/transformation pipeline. The sphere march is bounded by the
-material's exact height interval (outer `radius + hMax`, inner `radius + hMin`
-when positive); the cube marches the bound-sphere chord. Colour uses the video
-array's generated mip chain; the height field uses an explicit LOD of
-`log2(0.10 * textureSize)` so the broad pattern drives the bumps without texel
-static. Because the catalogue stamps no octree geometry for these six shapes,
+The hit point and depth come from that displaced implicit surface; `H` is
+sampled on the undisplaced base sphere/cube so the bump and colour patterns stay
+locked to the surface, and it uses the same Albedo extraction/transformation
+pipeline. The sphere march is bounded by the material's exact height interval
+(outer `radius + hMax`, inner `radius + hMin` when positive); the cube marches
+the bound-sphere chord. The geometry march uses a stable LOD of
+`log2(0.10 * textureSize)` so texel static cannot fold into the silhouette; the
+shading normal instead reuses the colour sample's queried screen-space mip
+(two-texel span, clamped to 2%-10% of the Spatial Scale), so slot n is bumped and
+shaded from exactly the video n texels that are displayed. Because the catalogue stamps no octree geometry for these six shapes,
 this pass is their only draw; the raster POM path remains the fallback for every
 other Video material (including the demo `VideoCube`).
 

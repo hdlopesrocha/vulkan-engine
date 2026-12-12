@@ -12,8 +12,11 @@
 // silhouette changes (raised features extend it, negative scales carve it),
 // unlike a normal-only bump. The hit position, depth and normal all come from
 // the same field. Colour and bump share the material Spatial Scale (40 m on the
-// test materials, one repeat per sphere radius). The video array's mip chain
-// filters colour; the height field uses an explicit LOD to avoid texel static.
+// test materials, one repeat per cube half extent). The geometry march uses a
+// stable LOD (10% of the Spatial Scale) so texel/compression static cannot fold
+// into needles, while the shading normal and the colour sample use the same
+// screen-space LOD: the bump is shaded from exactly the mip that is displayed,
+// so video slot n always bumps with video n.
 
 #include "../../includes/SceneBindings.glsl"
 #include "../../includes/Locations.glsl"
@@ -86,11 +89,12 @@ void main() {
     const bool bumpActive = videoTestBumpActive(mat);
     const float worldScale = clamp(mat.videoBumpWorldHeightScale, -100.0, 100.0);
     const float strength = clamp(mat.videoBumpStrength, 0.0, 4.0);
-    // The video array has a generated mip chain. Sample the height field at a
-    // LOD that averages ~10% of the material Spatial Scale (4 m at the 40 m
-    // test-shape repeat): this keeps the broad Albedo pattern while removing
-    // texel/compression static and folded micro-geometry.
-    const float heightLod = log2(max(0.10 * float(textureSize(videoArray, 0).x), 1.0));
+    const float spatialScale = clamp(mat.videoBumpSpatialScale, 0.1, 1000.0);
+    // The geometry march samples a stable LOD averaging ~10% of the material
+    // Spatial Scale (4 m at the 40 m test repeat): broad Albedo features drive
+    // the displaced silhouette without texel/compression static folding into
+    // micro-geometry. Shading uses the displayed colour LOD (detailLod below).
+    const float geometryLod = log2(max(0.10 * float(textureSize(videoArray, 0).x), 1.0));
     // Exact height range: extraction/transformation is in [0,1], Height Offset
     // adds its clamped [-1,1] before the signed amplitude.
     const float offsetN = clamp(mat.videoBumpHeightOffset, -1.0, 1.0);
@@ -128,7 +132,7 @@ void main() {
     const int kRefine = 8;
     float tPrev = t0;
     float fPrev = videoTestSdBox(ro + rd * t0) -
-                  videoTestHeight(ro + rd * t0, mat, heightLod);
+                  videoTestHeight(ro + rd * t0, mat, geometryLod);
     float tHit = 0.0;
     bool hit = false;
     if (fPrev <= 0.0) discard;
@@ -136,7 +140,7 @@ void main() {
         const float t = mix(t0, tEnd, float(i) / float(kSteps));
         const vec3 p = ro + rd * t;
         const float f = videoTestSdBox(p) -
-                        videoTestHeight(p, mat, heightLod);
+                        videoTestHeight(p, mat, geometryLod);
         if (f <= 0.0) {
             float a = tPrev;
             float bb = t;
@@ -144,7 +148,7 @@ void main() {
                 const float m = 0.5 * (a + bb);
                 const vec3 pm = ro + rd * m;
                 const float fm = videoTestSdBox(pm) -
-                                 videoTestHeight(pm, mat, heightLod);
+                                 videoTestHeight(pm, mat, geometryLod);
                 if (fm > 0.0) a = m; else bb = m;
             }
             tHit = 0.5 * (a + bb);
@@ -159,31 +163,43 @@ void main() {
     const vec3 hitDir = videoTestDir(hitPos);
     const vec3 baseN = videoTestBoxNormal(hitDir);
     const vec3 basePoint = pc.box.xyz + hitDir * videoTestBoxDistance(hitDir);
-    const float heightAtHit = videoTestHeight(hitPos, mat, heightLod);
-
-    // Tangent-plane normal of the radial height field on the cube face.
-    const vec3 tangentAxis = abs(baseN.y) < 0.99 ? vec3(0.0, 1.0, 0.0)
-                                                 : vec3(1.0, 0.0, 0.0);
-    const vec3 tangent = normalize(cross(tangentAxis, baseN));
-    const vec3 bitangent = cross(baseN, tangent);
-    const float eps = max(0.10 * clamp(mat.videoBumpSpatialScale, 0.1, 1000.0), 0.01);
-    const float hTp = videoTestHeight(basePoint + tangent * eps, mat, heightLod);
-    const float hTm = videoTestHeight(basePoint - tangent * eps, mat, heightLod);
-    const float hBp = videoTestHeight(basePoint + bitangent * eps, mat, heightLod);
-    const float hBm = videoTestHeight(basePoint - bitangent * eps, mat, heightLod);
-    const float dHdu = (hTp - hTm) / (2.0 * eps);
-    const float dHdv = (hBp - hBm) / (2.0 * eps);
-    const vec3 N = normalize(baseN - tangent * dHdu - bitangent * dHdv);
 
     // Colour / roughness use the same base-cube position and world-space scale
-    // as the height field. Mip selection runs on the stable base UV.
-    const vec2 colourScale = vec2(1.0 / max(mat.videoBumpSpatialScale, 0.1));
+    // as the height field. The colour's screen-space mip becomes the bump mip:
+    // slot n is shaded from exactly the video n texels that are displayed, so a
+    // filtered-away detail level can no longer read as a different clip.
+    const vec2 colourScale = vec2(1.0 / spatialScale);
     vec2 uvX, uvY, uvZ;
     vec3 w;
     computeMaterialUVs(TEXTURE_MAPPING_TRIPLANAR, pc.params.y, basePoint, baseN,
                        colourScale, ubo.triplanarThreshold,
                        ubo.triplanarExponent, uvX, uvY, uvZ, w);
     const vec2 uv = dominantMappingUV(w, uvX, uvY, uvZ);
+    const float detailLod = clamp(
+        textureQueryLod(videoArray, uv).x,
+        0.0, geometryLod);
+    const float heightAtHit = videoTestHeight(hitPos, mat, detailLod);
+
+    // Tangent-plane normal of the radial height field on the cube face. The
+    // span covers ~two texels of the displayed mip, clamped to 2%/10% of the
+    // Spatial Scale so close-up detail stays stable and distant slopes do not
+    // alias.
+    const vec3 tangentAxis = abs(baseN.y) < 0.99 ? vec3(0.0, 1.0, 0.0)
+                                                 : vec3(1.0, 0.0, 0.0);
+    const vec3 tangent = normalize(cross(tangentAxis, baseN));
+    const vec3 bitangent = cross(baseN, tangent);
+    const float texelWorld = spatialScale * exp2(detailLod) /
+        max(float(textureSize(videoArray, 0).x), 1.0);
+    const float eps = clamp(2.0 * texelWorld, 0.02 * spatialScale,
+                            0.10 * spatialScale);
+    const float hTp = videoTestHeight(basePoint + tangent * eps, mat, detailLod);
+    const float hTm = videoTestHeight(basePoint - tangent * eps, mat, detailLod);
+    const float hBp = videoTestHeight(basePoint + bitangent * eps, mat, detailLod);
+    const float hBm = videoTestHeight(basePoint - bitangent * eps, mat, detailLod);
+    const float dHdu = (hTp - hTm) / (2.0 * eps);
+    const float dHdv = (hBp - hBm) / (2.0 * eps);
+    const vec3 N = normalize(baseN - tangent * dHdu - bitangent * dHdv);
+
     const vec3 albedo = texture(videoArray, vec3(uv, float(pc.params.x))).rgb;
     const float roughness = clamp(
         textureLod(videoDerivedArray, vec3(uv, float(pc.params.x)), 0.0).a,
