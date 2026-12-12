@@ -24,6 +24,8 @@
 #include "../../includes/SceneBindings.glsl"
 #include "../../includes/Locations.glsl"
 #include "../../includes/TextureMapping.glsl"
+
+layout(set = 1, binding = 0) uniform sampler2DArray videoArray;
 #include "../../includes/VideoBump.glsl"
 
 layout(location = VARY_UV) in vec2 fragUV;

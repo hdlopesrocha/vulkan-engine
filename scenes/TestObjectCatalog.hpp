@@ -647,13 +647,13 @@ public:
             case TestShape::VideoSphere1:
             case TestShape::VideoSphere2:
             case TestShape::VideoSphere3: {
-                // One triplanar sphere per reserved video material. The shape
-                // itself selects the video-array slot (0..2) from its enum
-                // position, so the Test dropdown exposes one catalogue entry
-                // per clip instead of a single entry containing a row of
-                // spheres. The brushes are the app's MaterialKind::Video slots
-                // (their brush-map entries map brush -> video slot 0..2) and
-                // the coordinates are world-position triplanar.
+                // One reserved video material per clip. The shape itself
+                // selects the video-array slot (0..2) from its enum position,
+                // so the Test dropdown exposes one catalogue entry per clip
+                // instead of a single entry containing a row of spheres. The
+                // dedicated pass in VideoRenderer reads the same brush-map slot
+                // and draws the displaced analytic sphere; no octree geometry
+                // is stamped here.
                 //
                 // Without the video service there is no clip to sample: skip
                 // the shape with an explicit error instead of silently
@@ -667,20 +667,13 @@ public:
                                  "(rebuild with the FFmpeg dev libraries)\n";
                     break;
                 }
-                std::cout << "\tvideoLayer.add(video sphere " << (slot + 1)
-                          << ")" << std::endl;
-                constexpr float kSphereRadius = 40.0f;
-                Transformation sphereModel(glm::vec3(kSphereRadius), center,
-                                           0.0f, 0.0f, 0.0f);
-                SphereDistanceFunction function(sphereModel, tileSize);
-                // 0.1 UV scale = one 10 m Albedo repeat, matching the default
-                // bump Spatial Scale so the sphere's relief follows its video
-                // pattern instead of adding an unrelated finer layer.
-                videoLayer.apply(AddSignedDistanceOperation(), function,
-                                 SimpleBrush(videoBrushIndex + slot),
-                                 TriplanarMappingPainter(glm::vec2(0.1f)), tileSize,
-                                 simplifier, videoUpdateHandler,
-                                 videoDeleteHandler);
+                std::cout << "\tvideo sphere " << (slot + 1)
+                          << " (dedicated video raymarch pass)" << std::endl;
+                // No octree/raster geometry: VideoRenderer's dedicated
+                // fullscreen raymarch pass draws the analytic sphere, folds the
+                // Albedo height field into the SDF (silhouette included) and
+                // samples the video material. Keeping the sphere out of the
+                // layer avoids a second, undisplaced rendering.
                 break;
             }
             default:

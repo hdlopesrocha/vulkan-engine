@@ -58,7 +58,7 @@ Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.
 
 ### Video bump / carver (`VideoBump.glsl`)
 
-Requires `SceneBindings.glsl` and `TextureMapping.glsl`. Declares `layout(set = 1, binding = 0) uniform sampler2DArray videoArray`.
+Requires `SceneBindings.glsl` and `TextureMapping.glsl`, and the caller must declare its own `videoArray` sampler at the shader's set/binding before including the file (the raster video shader uses set 1 binding 0; the test-sphere shader declares both set 1 arrays itself).
 
 - `float videoBumpExtract(vec3 albedo, int mode)` — luminance, R/G/B, max/min RGB or HSV saturation.
 - `float videoBumpTransformValue(float v, MaterialNamed mat)` / `float videoBumpContrastValue(float v, MaterialNamed mat)` — selected transformation and the independent contrast stage.

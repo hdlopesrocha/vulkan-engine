@@ -4522,6 +4522,27 @@ public:
             // own cull dispatch and the 1280x720 draw/clear/transitions.
             profiler_.resetSlot(commandBuffer, frameIdx, 20, 2);
             profiler_.markTop(commandBuffer, frameIdx, 20);
+            // VideoSphere1/2/3 are analytic-SDF raymarched video test shapes.
+            // Forward the active Test-scene shape and its reserved material so
+            // VideoRenderer can intersect the displaced sphere in this pass.
+            bool videoTestSphere = false;
+            int videoTestSlot = -1;
+            if (sceneManager_ && videoSphereMaterialIndex >= 0) {
+                const scene::SceneType* activeType = sceneManager_->activeType();
+                if (activeType && activeType->id == scene::kTestType) {
+                    const TestShape shape = sceneManager_->activeTab().testShape();
+                    if (shape >= TestShape::VideoSphere1 &&
+                        shape <= TestShape::VideoSphere3) {
+                        videoTestSlot = static_cast<int>(shape) -
+                                        static_cast<int>(TestShape::VideoSphere1);
+                        videoTestSphere = true;
+                    }
+                }
+            }
+            sceneRenderer->videoRenderer->setTestSphere(
+                videoTestSphere,
+                videoTestSphere ? videoSphereMaterialIndex + videoTestSlot : -1,
+                videoTestSlot);
             sceneRenderer->videoRenderer->draw(commandBuffer, this, frameIdx,
                                                getMainDescriptorSet(),
                                                camera.getViewProjectionMatrix(),

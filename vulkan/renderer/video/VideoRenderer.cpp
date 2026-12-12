@@ -320,6 +320,39 @@ void VideoRenderer::createPipelines(VulkanApp* app) {
         cfg);
     pipeline = created;
     pipelineLayout = layout;
+
+    // Dedicated analytic-SDF raymarch for VideoSphere1/2/3. It shares set 0
+    // (scene/material UBO/SSBO) and set 1 (video arrays) with the raster path.
+    ShaderStage testVert(
+        app->getOrCreateShaderModule("shaders/renderer/Fullscreen.vert.spv"),
+        VK_SHADER_STAGE_VERTEX_BIT);
+    ShaderStage testFrag(
+        app->getOrCreateShaderModule("shaders/renderer/video/VideoTestShape.frag.spv"),
+        VK_SHADER_STAGE_FRAGMENT_BIT);
+    if (testVert.info.module && testFrag.info.module) {
+        VkPushConstantRange testPush{};
+        testPush.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        testPush.offset = 0;
+        testPush.size = sizeof(VideoTestShapePushConstants);
+        GraphicsPipelineConfig testCfg = cfg;
+        testCfg.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+        auto [testPipe, testLayout] = app->createGraphicsPipeline(
+            {testVert.info, testFrag.info},
+            std::vector<VkVertexInputBindingDescription>{},
+            std::vector<VkVertexInputAttributeDescription>{},
+            setLayouts, &testPush, testCfg);
+        testPipeline = testPipe;
+        testPipelineLayout = testLayout;
+    }
+    if (testPipeline.handle == VK_NULL_HANDLE) {
+        std::cerr << "[VideoRenderer] test-sphere raymarch pipeline unavailable\n";
+    }
+}
+
+void VideoRenderer::setTestSphere(bool enabled, int materialIndex, int slot) {
+    testSphereEnabled_ = enabled && materialIndex >= 0 && slot >= 0;
+    testSphereMaterial_ = testSphereEnabled_ ? materialIndex : -1;
+    testSphereSlot_ = testSphereEnabled_ ? slot : -1;
 }
 
 bool VideoRenderer::beginPass(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex) {
@@ -398,6 +431,28 @@ void VideoRenderer::draw(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameInde
     }
     if (indirectRenderer.getMeshCount() > 0) {
         indirectRenderer.drawPrepared(cmd);
+    }
+    if (testSphereEnabled_ && testPipeline.handle != VK_NULL_HANDLE &&
+        testPipelineLayout.handle != VK_NULL_HANDLE &&
+        sceneSet != VK_NULL_HANDLE && videoSet != VK_NULL_HANDLE) {
+        // TestScene places the three video spheres at the origin with a 40 m
+        // radius; 0.1 triplanar UVs are one 10 m Albedo repeat.
+        constexpr float kTestSphereRadius = 40.0f;
+        constexpr float kTestSphereUvScale = 0.1f;
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                          testPipeline.handle);
+        VkDescriptorSet sets[2] = {sceneSet, videoSet};
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                testPipelineLayout.handle, 0, 2, sets, 0, nullptr);
+        VideoTestShapePushConstants pc{};
+        pc.viewport = glm::vec4(static_cast<float>(renderWidth),
+                                static_cast<float>(renderHeight), 0.0f, 0.0f);
+        pc.sphere = glm::vec4(0.0f, 0.0f, 0.0f, kTestSphereRadius);
+        pc.params = glm::ivec4(testSphereSlot_, testSphereMaterial_, 0, 0);
+        pc.uvScale = glm::vec4(kTestSphereUvScale, kTestSphereUvScale, 0.0f, 0.0f);
+        vkCmdPushConstants(cmd, testPipelineLayout.handle,
+                           VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
     }
     endPass(cmd, app, frameIndex);
 }

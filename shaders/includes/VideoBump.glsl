@@ -7,10 +7,8 @@
 //
 // Requires SceneBindings.glsl and TextureMapping.glsl to be included first:
 // these helpers read materials[] / materialNamed(), ubo, the mapping enums and
-// textureMappingUV(). The sampler below is the same set 1 binding 0 used by the
-// fragment stage; all samples use explicit LODs.
-
-layout(set = 1, binding = 0) uniform sampler2DArray videoArray;
+// textureMappingUV(). The caller declares `videoArray` at its own set/binding
+// before including this file; all samples use explicit LODs.
 
 // ── Albedo-derived bump / carving ─────────────────────────────────────────
 // Ids mirror VideoBumpExtractionMode / VideoBumpTransform in types/.

@@ -11,9 +11,10 @@ Small shader-side contract helpers shared by renderers and compute services. `Sh
 | `ShaderStage.hpp`, `ShaderStage.cpp` | `VkPipelineShaderStageCreateInfo` wrapper: sets `sType`, stage flag, module and entry point `"main"`. |
 | `PerlinPushConstants.hpp` | 40-byte CPU mirror of the push-constant block in `shaders/computation/TextureMixer.comp`. |
 | `VideoConvertPushConstants.hpp` | 96-byte CPU mirror of the YUV-to-RGBA block in `shaders/computation/video/VideoYuvToRgba.comp`: luma/chroma and destination sizes, colour matrix and offset. |
+| `VideoTestShapePushConstants.hpp` | 64-byte CPU mirror of the `VideoTestPush` block in `shaders/renderer/video/VideoTestShape.frag`: viewport, sphere centre/radius, video slot/material index and triplanar colour scale. |
 
 ## Notes
 
-- Both push-constant blocks stay within the 128-byte guaranteed Vulkan limit; `VideoConvertPushConstants` is 96 bytes and `PerlinPushConstants` 40 bytes.
-- Field order and padding are part of the shader contract: change the C++ struct and the `.comp` file together.
+- All three push-constant blocks stay within the 128-byte guaranteed Vulkan limit; `VideoConvertPushConstants` is 96 bytes, `VideoTestShapePushConstants` 64 bytes and `PerlinPushConstants` 40 bytes.
+- Field order and padding are part of the shader contract: change the C++ struct and the matching `.comp`/`.frag` block together.
 - Pipeline objects themselves are not created here; renderers call `VulkanApp::createGraphicsPipeline*` and compile under `core/PipelineCompileLock.hpp`.

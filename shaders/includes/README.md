@@ -12,7 +12,7 @@ Shared GLSL include library used by both entry-point families. Files here declar
 | `Locations.glsl` | Attribute, varying and fragment-output location constants matching the C++ pipeline vertex layouts and attachment order. |
 | `Textures.glsl` | Texture-array bindings for albedo, normal, height, roughness and AO. |
 | `TextureMapping.glsl` | Per-vertex texture-coordinate technique: triplanar, X/Y/Z projection, angular (legacy and explicit-tiling) and custom UV. |
-| `VideoBump.glsl` | Albedo-derived video bump/carving height field shared by the video fragment shader: extraction/transformation/contrast, world-space projection and angular sampling, dominant-axis raymarch helpers and colour-UV hit sampling. Declares the set 1 binding 0 video array sampler. |
+| `VideoBump.glsl` | Albedo-derived video bump/carving height field shared by the video fragment shaders: extraction/transformation/contrast, world-space projection and angular sampling, dominant-axis raymarch helpers and colour-UV hit sampling. The caller declares its own `videoArray` sampler at the shader's set/binding before including the file. |
 | `BrushMap.glsl` | Per-brush image source table (binding 28) resolving a brush index to an Image, TextureMixer or Video layer. |
 | `Common.glsl` | Small shared helpers such as `sampleHeight()` with per-material inversion flags. |
 | `BlendModes.glsl` | Nineteen W3C-style blend modes used by the video layer composite; indices match `MaterialBlendMode` in `types/MaterialProperties.hpp`. |

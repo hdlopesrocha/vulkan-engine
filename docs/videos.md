@@ -123,12 +123,15 @@ repeat), matching the default bump **Spatial Scale** so the raymarched relief
 follows the visible video pattern.
 
 `TestShape::VideoSphere1`, `VideoSphere2` and `VideoSphere3` are three separate
-catalogue entries; each stamps one triplanar sphere (radius 40) at the origin
-with a dedicated **Normal-blended** video material for slots 0..2, so the Test
-dropdown shows one sphere per clip. The demo `TestShape::VideoCube` uses a
-separate `Screen`-blended video material appended at the end of the material
-palette; keeping it separate means the cube's Screen compositing no longer
-washes out Video Sphere 1 (they share video slot 0).
+catalogue entries; each selects a dedicated **Normal-blended** video material
+for slots 0..2 and the analytic-SDF test-sphere pass in `VideoRenderer`. The
+catalogue stamps no octree geometry for these entries: the pass ray-marches the
+displaced sphere (radius 40 at the origin, triplanar `0.1` colour UVs) and
+writes its colour and real depth into the video target, so the silhouette itself
+changes with the height field. The demo `TestShape::VideoCube` stays on the
+octree raster path with a separate `Screen`-blended video material appended at
+the end of the material palette; keeping it separate means the cube's Screen
+compositing no longer washes out Video Sphere 1 (they share video slot 0).
 
 The Materials widget (Textures panel) edits the material kind, the video slot,
 the Angular center/radius and the blend mode. UV scale is not a material
@@ -173,20 +176,27 @@ The full pipeline is:
 6. Add **Height Offset**, multiply by **Bump Strength** (default 1.0), then by
    the signed **World Height Scale** (default +10 m, range -100..100 m in 0.1 m
    steps). The result is the final scalar height field in metres.
-7. **Ray-march the final field.** Because the video layer has no displacement
-   mesh/tessellation, the fragment shader marches the view ray from above the
-   maximum height down through the base surface. The first crossing is the
-   visible surface; its base position drives the colour UV, its world position
-   drives lighting and `gl_FragDepth`. Custom UV keeps the base surface because
-   its painted UV cannot be re-projected from world space. Triplanar/Custom use
-   the dominant projection during the march (one Albedo fetch per step), while
-   Projection X/Y/Z and Angular use their own mapping.
-8. Reconstruct the shading normal from the same field at the hit:
+7. **Ray-march the final field (raster video layer).** Because the raster layer
+   has no displacement mesh/tessellation, the fragment shader marches the view
+   ray from above the maximum height down through the base surface. The first
+   crossing is the visible surface; its base position drives the colour UV, its
+   world position drives lighting and `gl_FragDepth`. Custom UV keeps the base
+   surface because its painted UV cannot be re-projected from world space.
+   Triplanar/Custom use the dominant projection during the march (one Albedo
+   fetch per step), while Projection X/Y/Z and Angular use their own mapping.
+8. Reconstruct the raster shading normal from the same field at the hit:
    `shadingN = normalize(geomN - tangent * dH/du - bitangent * dH/dv)` with
    central differences over `eps` = 10 % of the spatial scale. Positive height
    raises, negative world scale carves, and a zero scale or the disabled toggle
    keeps the base surface and geometric normal. The ambient height modulation
    reads the final field, so Height Offset shifts the baseline visibly.
+
+The three VideoSphere test entries do not use that tangent-frame proxy. Their
+dedicated fragment pass intersects the displaced implicit sphere
+`F(p) = length(p - centre) - radius - H(p)`, so the hit position,
+`gl_FragDepth` and shading normal all come from the same displaced surface.
+Positive heights raise the silhouette and negative heights carve it; the Sphere
+pass is described under [Video layer](#video-layer).
 
 The **Spatial Scale** control (default 10 m) is the world-space size of one
 Albedo repeat: the pattern is metric, stable while the camera moves and
@@ -255,13 +265,27 @@ mode is needed.
 `vulkan/renderer/video/VideoRenderer` owns a color+depth target per frame and
 draws the scene's `LayerRendererType::Video` layer (an octree layer populated by
 `MainSceneLoader`; layer 2 of `LocalScene`). It reuses the engine's octree mesh
-format and the non-tessellated solid vertex shader; the fragment shader samples
-the video array at the material's slot, shades it with the Albedo-derived
-bump/carving normal and writes:
+format and the non-tessellated solid vertex shader for that layer; the fragment
+shader samples the video array at the material's slot, shades it with the
+Albedo-derived bump/carving normal and writes:
 
 - `rgb` = the lit video color (linear, like the albedo arrays),
 - `a` = `(blendMode + 1) / 32`, with `0` meaning "no video" (cleared pixels),
 - depth = the ray-marched height-field surface, not the undisplaced raster mesh.
+
+The same pass also owns the three VideoSphere test entries. `MyApp` forwards
+the active Test-scene shape and its reserved material through
+`VideoRenderer::setTestSphere()`; after the layer's indirect draw the renderer
+binds `VideoTestShape.frag` on a fullscreen triangle and intersects
+`F(p) = length(p - centre) - radius - H(p)` with the camera ray. The hit point,
+depth and normal come from that displaced implicit surface, and the height field
+is the same Albedo extraction/transformation pipeline. The march is bounded by
+the material's exact height interval (outer `radius + hMax`, inner `radius +
+hMin` when it is positive), so the 256 samples stay concentrated on the
+displaced shell for both positive and negative World Height Scale. Because the
+catalogue stamps no octree geometry for these three shapes, this pass is their
+only draw; the raster POM path remains the fallback for every other Video
+material (including `VideoCube`).
 
 The post-process composite (`PostProcessRenderer.frag`) decodes the mode,
 occludes the video fragment against the solid/vegetation depth, and applies the
