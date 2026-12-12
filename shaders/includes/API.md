@@ -66,7 +66,8 @@ Requires `SceneBindings.glsl` and `TextureMapping.glsl`, and the caller must dec
 - `vec2 videoBumpProjectedUV(int axis, vec3 p, vec3 geomN, float spatialScale)` / `vec2 videoBumpAngularUV(MaterialNamed mat, vec3 p, float spatialScale)` — world-unit height-mapping UVs.
 - `float videoBumpHeightField(...)` — weighted triplanar/single-projection height field used by legacy callers.
 - `int videoBumpDominantAxis(vec3 triWeights)` — dominant projection (X, then Y ties).
-- `float videoBumpHeightForRay(sampler2DArray albedoArray, int slot, int mode, int dominantAxis, vec3 p, vec3 geomN, MaterialNamed mat)` — one-fetch height sample used by the raymarch and normal derivatives.
+- `float videoBumpSampleProjectedLod(sampler2DArray albedoArray, int slot, int axis, vec3 p, vec3 geomN, float spatialScale, MaterialNamed mat, float albedoLod)` — projected height sample with an explicit albedo LOD; `videoBumpSampleProjected(...)` is the LOD-0 wrapper.
+- `float videoBumpHeightForRayLod(sampler2DArray albedoArray, int slot, int mode, int dominantAxis, vec3 p, vec3 geomN, MaterialNamed mat, float albedoLod)` — one-fetch height sample with an explicit albedo LOD, used by the test-sphere raymarch and its tangent normal; `videoBumpHeightForRay(...)` is the LOD-0 wrapper used by the raster path.
 - `vec2 videoBumpColorUVAt(int mode, int dominantAxis, vec3 p, vec3 geomN, vec2 fragUV, MaterialNamed mat)` — colour UV at a raymarch hit.
 
 ### Blend modes (`BlendModes.glsl`)

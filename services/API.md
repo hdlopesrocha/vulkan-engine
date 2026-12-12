@@ -38,7 +38,7 @@ Owns the precomputed, seamless noise texture array sampled by both material-mixi
 - Private `void release(VulkanApp* app)` — unregisters/removes sampler, views and image; used before regeneration and not part of the public API.
 
 ### `VideoTextureService` (`VideoTextureService.hpp`)
-On-demand video decoding into the dedicated video texture array plus derived normal/bump/roughness maps (the video layer reads roughness; the Albedo bump path generates the relief).
+On-demand video decoding into the dedicated video texture array plus derived normal/bump/roughness maps (the video layer reads roughness; the Albedo bump path generates the relief). The albedo array carries a full mip chain regenerated with every uploaded frame; `videoArraySampler()` exposes linear mip filtering for minified colour and explicit-LOD height sampling.
 - `static constexpr uint32_t kDefaultSlotCount = 8`
 - `VideoTextureService()`, `~VideoTextureService()`
 - Copy construction/assignment deleted.

@@ -5,13 +5,15 @@
 // fragment reconstructs the camera ray, folds the Albedo-derived height field
 // into the sphere SDF:
 //
-//     F(p) = length(p - center) - radius - H(p)
+//     F(p) = length(p - center) - radius - H(dir(p))
 //
-// and intersects that displaced implicit surface. The hit point therefore
-// changes the actual silhouette (raised features extend it, negative scales
-// carve it), unlike a normal-only bump. The hit position, depth and normal all
-// come from the same field. The sphere uses triplanar 0.1 UVs (one 10 m Albedo
-// repeat, matching the default Spatial Scale).
+// where H is sampled on the undisplaced base sphere. The ray therefore hits a
+// true displaced surface, the pattern stays locked to the sphere, and the
+// silhouette changes (raised features extend it, negative scales carve it),
+// unlike a normal-only bump. The hit position, depth and normal all come from
+// the same field. The sphere uses triplanar 0.1 UVs (one 10 m Albedo repeat,
+// matching the default Spatial Scale). The video array's mip chain filters
+// colour; the height field uses an explicit LOD to avoid texel static.
 
 #include "../../includes/SceneBindings.glsl"
 #include "../../includes/Locations.glsl"
@@ -42,13 +44,20 @@ bool videoTestBumpActive(MaterialNamed mat) {
            abs(clamp(mat.videoBumpWorldHeightScale, -100.0, 100.0)) > 1e-6;
 }
 
-float videoTestHeight(vec3 p, vec3 n, MaterialNamed mat) {
+float videoTestHeight(vec3 p, MaterialNamed mat, float albedoLod) {
     if (!videoTestBumpActive(mat)) return 0.0;
+    // Anchor the height field to the undisplaced sphere: the world position is
+    // projected onto the base sphere first. The bump pattern, colour UV and
+    // normal therefore stay locked to the sphere instead of sliding with the
+    // displaced hit point.
+    const vec3 dir = videoTestNormal(p);
+    const vec3 basePoint = pc.sphere.xyz + dir * pc.sphere.w;
     const vec3 w = computeMappingTriplanarWeights(
-        n, ubo.triplanarThreshold, ubo.triplanarExponent);
+        dir, ubo.triplanarThreshold, ubo.triplanarExponent);
     const int axis = videoBumpDominantAxis(w);
-    return videoBumpHeightForRay(videoArray, pc.params.x,
-                                 TEXTURE_MAPPING_TRIPLANAR, axis, p, n, mat);
+    return videoBumpHeightForRayLod(videoArray, pc.params.x,
+                                    TEXTURE_MAPPING_TRIPLANAR, axis, basePoint,
+                                    dir, mat, albedoLod);
 }
 
 void main() {
@@ -56,6 +65,11 @@ void main() {
     const bool bumpActive = videoTestBumpActive(mat);
     const float worldScale = clamp(mat.videoBumpWorldHeightScale, -100.0, 100.0);
     const float strength = clamp(mat.videoBumpStrength, 0.0, 4.0);
+    // The video array has a generated mip chain. Sample the height field at a
+    // LOD that averages ~10% of the Spatial Scale (1 m at the default 10 m):
+    // this keeps the broad Albedo pattern while removing texel/compression
+    // static and folded micro-geometry.
+    const float heightLod = log2(max(0.10 * float(textureSize(videoArray, 0).x), 1.0));
     // Exact height range: extraction/transformation is in [0,1], Height Offset
     // adds its clamped [-1,1] before the signed amplitude. The bound radius and
     // the empty inner radius both follow from this interval.
@@ -115,8 +129,7 @@ void main() {
     const int kRefine = 8;
     float tPrev = t0;
     float fPrev = length(ro + rd * t0 - pc.sphere.xyz) - pc.sphere.w -
-                  videoTestHeight(ro + rd * t0,
-                                  videoTestNormal(ro + rd * t0), mat);
+                  videoTestHeight(ro + rd * t0, mat, heightLod);
     float tHit = 0.0;
     bool hit = false;
     if (fPrev <= 0.0) {
@@ -126,18 +139,16 @@ void main() {
     for (int i = 1; i <= kSteps; ++i) {
         const float t = mix(t0, tEnd, float(i) / float(kSteps));
         const vec3 p = ro + rd * t;
-        const vec3 n = videoTestNormal(p);
         const float f = length(p - pc.sphere.xyz) - pc.sphere.w -
-                        videoTestHeight(p, n, mat);
+                        videoTestHeight(p, mat, heightLod);
         if (f <= 0.0) {
             float a = tPrev;
             float bb = t;
             for (int k = 0; k < kRefine; ++k) {
                 const float m = 0.5 * (a + bb);
                 const vec3 pm = ro + rd * m;
-                const vec3 nm = videoTestNormal(pm);
                 const float fm = length(pm - pc.sphere.xyz) - pc.sphere.w -
-                                 videoTestHeight(pm, nm, mat);
+                                 videoTestHeight(pm, mat, heightLod);
                 if (fm > 0.0) a = m; else bb = m;
             }
             tHit = 0.5 * (a + bb);
@@ -150,37 +161,32 @@ void main() {
 
     const vec3 hitPos = ro + rd * tHit;
     const vec3 baseN = videoTestNormal(hitPos);
-    const float heightAtHit = videoTestHeight(hitPos, baseN, mat);
+    const vec3 basePoint = pc.sphere.xyz + baseN * pc.sphere.w;
+    const float heightAtHit = videoTestHeight(basePoint, mat, heightLod);
 
-    // Normal of the displaced sphere: the exact implicit-surface gradient is
-    // d(length(p - c)) - grad(H) = baseNormal - grad(H). Estimate grad(H) with
-    // the regular-tetrahedron stencil so the shading normal follows the actual
-    // bump slopes instead of the (noisy) derivative of the base-sphere term.
-    const vec3 kTetra[4] = vec3[4](
-        vec3( 0.57735026919,  0.57735026919,  0.57735026919),
-        vec3( 0.57735026919, -0.57735026919, -0.57735026919),
-        vec3(-0.57735026919,  0.57735026919, -0.57735026919),
-        vec3(-0.57735026919, -0.57735026919,  0.57735026919));
-    // Match the raster shader's 10%-of-spatial-scale derivative span: it
-    // averages compression/texel noise so the broad Albedo pattern drives the
-    // shading normal instead of per-texel static.
-    const float h = max(0.10 * clamp(mat.videoBumpSpatialScale, 0.1, 1000.0), 0.01);
-    vec3 gradHeight = vec3(0.0);
-    for (int i = 0; i < 4; ++i) {
-        const vec3 q = hitPos + kTetra[i] * h;
-        const float hq = videoTestHeight(q, videoTestNormal(q), mat);
-        gradHeight += (hq - heightAtHit) * kTetra[i];
-    }
-    gradHeight *= 3.0 / (4.0 * h);
-    vec3 N = baseN - gradHeight;
-    if (dot(N, N) < 1e-12) N = baseN;
-    N = normalize(N);
+    // Tangent-plane normal of the radial height field. The height is anchored
+    // to the base sphere, so central differences of H along the base tangent
+    // frame give stable bump slopes without per-texel noise.
+    const vec3 tangentAxis = abs(baseN.y) < 0.99 ? vec3(0.0, 1.0, 0.0)
+                                                 : vec3(1.0, 0.0, 0.0);
+    const vec3 tangent = normalize(cross(tangentAxis, baseN));
+    const vec3 bitangent = cross(baseN, tangent);
+    const float eps = max(0.10 * clamp(mat.videoBumpSpatialScale, 0.1, 1000.0), 0.01);
+    const float hTp = videoTestHeight(basePoint + tangent * eps, mat, heightLod);
+    const float hTm = videoTestHeight(basePoint - tangent * eps, mat, heightLod);
+    const float hBp = videoTestHeight(basePoint + bitangent * eps, mat, heightLod);
+    const float hBm = videoTestHeight(basePoint - bitangent * eps, mat, heightLod);
+    const float dHdu = (hTp - hTm) / (2.0 * eps);
+    const float dHdv = (hBp - hBm) / (2.0 * eps);
+    vec3 N = normalize(baseN - tangent * dHdu - bitangent * dHdv);
 
-    // Colour / roughness at the hit position with the material's triplanar
-    // mapping (0.1 = 10 m repeat on the video test shapes).
+    // Colour / roughness use the same base-sphere position as the height field
+    // (0.1 = 10 m repeat). The implicit mip selection runs on the stable base
+    // UV, so the video colours filter with the pixel footprint instead of the
+    // displaced hit derivatives.
     vec2 uvX, uvY, uvZ;
     vec3 w;
-    computeMaterialUVs(TEXTURE_MAPPING_TRIPLANAR, pc.params.y, hitPos, N,
+    computeMaterialUVs(TEXTURE_MAPPING_TRIPLANAR, pc.params.y, basePoint, baseN,
                        pc.uvScale.xy, ubo.triplanarThreshold,
                        ubo.triplanarExponent, uvX, uvY, uvZ, w);
     const vec2 uv = dominantMappingUV(w, uvX, uvY, uvZ);

@@ -87,10 +87,11 @@ action in the Video Textures widget.
 
 Memory: the video-specific cost per clip is one packed YUV image (≈1.5 MiB at
 1024²) plus two host-visible staging buffers of the same size. The video array
-is `slots × RGBA8` shared by all clips (≈4 MiB per slot at 1024², base level
-only). Every upload writes the frame into the base level and the sampler reads
-that level directly; there is no generated mip chain whose levels could lag the
-current frame.
+is `slots × RGBA8` shared by all clips with a full mip chain (≈5.3 MiB per slot
+at 1024²). Every upload writes the frame into the base level and regenerates the
+chain on the same upload command buffer, so the colour and the ray-marched
+height field sample filtered levels instead of aliasing single texels. The
+derived roughness/normal/preview array stays base-level only.
 
 ## Materials
 
@@ -194,8 +195,9 @@ The full pipeline is:
 
 The three VideoSphere test entries do not use that tangent-frame proxy. Their
 dedicated fragment pass intersects the displaced implicit sphere
-`F(p) = length(p - centre) - radius - H(p)`, so the hit position,
-`gl_FragDepth` and shading normal all come from the same displaced surface.
+`F(p) = length(p - centre) - radius - H(dir(p))` (with `H` anchored to the
+undisplaced base sphere), so the hit position, `gl_FragDepth` and shading normal
+all come from the same displaced surface.
 Positive heights raise the silhouette and negative heights carve it; the Sphere
 pass is described under [Video layer](#video-layer). The default Height Offset
 of -0.5 centres the field on the base sphere, so changing World Height Scale
@@ -280,15 +282,18 @@ The same pass also owns the three VideoSphere test entries. `MyApp` forwards
 the active Test-scene shape and its reserved material through
 `VideoRenderer::setTestSphere()`; after the layer's indirect draw the renderer
 binds `VideoTestShape.frag` on a fullscreen triangle and intersects
-`F(p) = length(p - centre) - radius - H(p)` with the camera ray. The hit point,
-depth and normal come from that displaced implicit surface, and the height field
-is the same Albedo extraction/transformation pipeline. The march is bounded by
-the material's exact height interval (outer `radius + hMax`, inner `radius +
-hMin` when it is positive), so the 256 samples stay concentrated on the
-displaced shell for both positive and negative World Height Scale. Because the
-catalogue stamps no octree geometry for these three shapes, this pass is their
-only draw; the raster POM path remains the fallback for every other Video
-material (including `VideoCube`).
+`F(p) = length(p - centre) - radius - H(dir(p))` with the camera ray. The hit
+point, depth and normal come from that displaced implicit surface; `H` is
+sampled on the undisplaced base sphere so the bump and colour patterns stay
+locked to it, and it uses the same Albedo extraction/transformation pipeline.
+The march is bounded by the material's exact height interval (outer `radius +
+hMax`, inner `radius + hMin` when it is positive), so the 256 samples stay
+concentrated on the displaced shell for both positive and negative World Height
+Scale. Colour uses the video array's generated mip chain; the height field uses
+an explicit LOD of `log2(0.10 * textureSize)` so the broad pattern drives the
+bumps without texel static. Because the catalogue stamps no octree geometry for
+these three shapes, this pass is their only draw; the raster POM path remains
+the fallback for every other Video material (including `VideoCube`).
 
 The post-process composite (`PostProcessRenderer.frag`) decodes the mode,
 occludes the video fragment against the solid/vegetation depth, and applies the

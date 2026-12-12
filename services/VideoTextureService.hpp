@@ -42,9 +42,12 @@ class TextureArrayManager;
 //   * compressed: the source file on disk, never fully loaded.
 //   * per clip  : one packed YUV R8 image (~1.5 bytes/pixel) + two host-visible
 //                 staging buffers of the same size.
-//   * shared    : the video array (slotCount × RGBA8, base level) and the
+//   * shared    : the video array (slotCount × RGBA8, full mip chain) and the
 //                 derived map array (slotCount × RGBA8, base level), sampled
-//                 by the video layer renderer.
+//                 by the video layer renderer. The albedo chain is regenerated
+//                 on the same upload command buffer as the base frame, so
+//                 minified colour and the ray-marched height field filter
+//                 instead of aliasing single texels.
 // A "decode everything" implementation would hold width*height*4 bytes for
 // every frame of every clip; logDiagnostics prints that comparison.
 //

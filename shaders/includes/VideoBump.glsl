@@ -116,12 +116,19 @@ vec2 videoBumpAngularUV(MaterialNamed mat, vec3 p, float spatialScale) {
     return textureMappingAngularUVTiled(mat, p, tiling);
 }
 
+float videoBumpSampleProjectedLod(sampler2DArray albedoArray, int slot, int axis,
+                                  vec3 p, vec3 geomN, float spatialScale,
+                                  MaterialNamed mat, float albedoLod) {
+    const vec2 uv = videoBumpProjectedUV(axis, p, geomN, spatialScale);
+    const vec3 albedo = textureLod(albedoArray, vec3(uv, float(slot)), albedoLod).rgb;
+    return videoBumpHeightFromAlbedo(albedo, mat);
+}
+
 float videoBumpSampleProjected(sampler2DArray albedoArray, int slot, int axis,
                                vec3 p, vec3 geomN, float spatialScale,
                                MaterialNamed mat) {
-    const vec2 uv = videoBumpProjectedUV(axis, p, geomN, spatialScale);
-    const vec3 albedo = textureLod(albedoArray, vec3(uv, float(slot)), 0.0).rgb;
-    return videoBumpHeightFromAlbedo(albedo, mat);
+    return videoBumpSampleProjectedLod(albedoArray, slot, axis, p, geomN,
+                                       spatialScale, mat, 0.0);
 }
 
 // Height field at an arbitrary world position using the material's coordinate
@@ -174,29 +181,36 @@ int videoBumpDominantAxis(vec3 triWeights) {
 // world projection (one fetch per march step); the single-projection and
 // angular modes use their own mapping. The ray-marched surface and the
 // reconstructed shading normal therefore share the same height field.
-float videoBumpHeightForRay(sampler2DArray albedoArray, int slot, int mode,
-                            int dominantAxis, vec3 p, vec3 geomN,
-                            MaterialNamed mat) {
+float videoBumpHeightForRayLod(sampler2DArray albedoArray, int slot, int mode,
+                               int dominantAxis, vec3 p, vec3 geomN,
+                               MaterialNamed mat, float albedoLod) {
     const float spatialScale = mat.videoBumpSpatialScale;
     if (mode == TEXTURE_MAPPING_PROJECTION_X) {
-        return videoBumpSampleProjected(albedoArray, slot, TEXTURE_AXIS_X,
-                                        p, geomN, spatialScale, mat);
+        return videoBumpSampleProjectedLod(albedoArray, slot, TEXTURE_AXIS_X,
+                                           p, geomN, spatialScale, mat, albedoLod);
     }
     if (mode == TEXTURE_MAPPING_PROJECTION_Y) {
-        return videoBumpSampleProjected(albedoArray, slot, TEXTURE_AXIS_Y,
-                                        p, geomN, spatialScale, mat);
+        return videoBumpSampleProjectedLod(albedoArray, slot, TEXTURE_AXIS_Y,
+                                           p, geomN, spatialScale, mat, albedoLod);
     }
     if (mode == TEXTURE_MAPPING_PROJECTION_Z) {
-        return videoBumpSampleProjected(albedoArray, slot, TEXTURE_AXIS_Z,
-                                        p, geomN, spatialScale, mat);
+        return videoBumpSampleProjectedLod(albedoArray, slot, TEXTURE_AXIS_Z,
+                                           p, geomN, spatialScale, mat, albedoLod);
     }
     if (mode == TEXTURE_MAPPING_ANGULAR) {
         const vec2 uv = videoBumpAngularUV(mat, p, spatialScale);
-        const vec3 albedo = textureLod(albedoArray, vec3(uv, float(slot)), 0.0).rgb;
+        const vec3 albedo = textureLod(albedoArray, vec3(uv, float(slot)), albedoLod).rgb;
         return videoBumpHeightFromAlbedo(albedo, mat);
     }
-    return videoBumpSampleProjected(albedoArray, slot, dominantAxis,
-                                    p, geomN, spatialScale, mat);
+    return videoBumpSampleProjectedLod(albedoArray, slot, dominantAxis,
+                                       p, geomN, spatialScale, mat, albedoLod);
+}
+
+float videoBumpHeightForRay(sampler2DArray albedoArray, int slot, int mode,
+                            int dominantAxis, vec3 p, vec3 geomN,
+                            MaterialNamed mat) {
+    return videoBumpHeightForRayLod(albedoArray, slot, mode, dominantAxis,
+                                    p, geomN, mat, 0.0);
 }
 
 // Colour UV at a ray-march hit position using the material's colour mapping.

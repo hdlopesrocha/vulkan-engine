@@ -421,10 +421,13 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
     bool createVideoArray(uint32_t width, uint32_t height) {
         videoWidth = std::max(1u, width);
         videoHeight = std::max(1u, height);
-        // Base level only: the frame is uploaded every tick, and sampling the
-        // level just written avoids both stale-mip driver paths and the
-        // per-frame blit/layout chain across array layers.
+        // Full mip chain. The frame is uploaded into the base level and the
+        // chain is regenerated on the same upload command buffer, so sampling
+        // minified video (the sphere raymarch and the triplanar raster path)
+        // filters instead of aliasing single texels.
         videoMips = 1;
+        for (uint32_t dim = std::max(videoWidth, videoHeight); dim > 1; dim >>= 1)
+            ++videoMips;
 
         VkImageCreateInfo imageInfo{};
         imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -495,15 +498,16 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
         samplerInfo.magFilter = VK_FILTER_LINEAR;
         samplerInfo.minFilter = VK_FILTER_LINEAR;
-        // The array has one level (the frame just uploaded); nearest mip mode
-        // is explicit so no driver can select a stale generated level.
-        samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        // The full chain is regenerated with every uploaded frame. Linear mip
+        // filtering removes the texel static from minified video; the color and
+        // height paths can also select explicit LODs for a stable bump field.
+        samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
         // Wrap: video materials project UVs from world position (triplanar /
         // SDF-spherical), so coordinates outside [0,1] must tile the clip.
         samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
         samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
         samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-        samplerInfo.maxLod = 0.0f;
+        samplerInfo.maxLod = static_cast<float>(videoMips - 1);
         if (vkCreateSampler(app->getDevice(), &samplerInfo, nullptr, &videoSampler) != VK_SUCCESS) {
             warn("failed to create the video array sampler");
             return false;
@@ -1268,10 +1272,10 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
                                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 0, 1);
 
-        // video array slot: SHADER_READ_ONLY -> GENERAL, dispatch, mip chain,
-        // back (the same sequence TextureMixer uses for generated layers).
+        // video array slot: base level SHADER_READ_ONLY -> GENERAL, dispatch,
+        // then rebuild the mip chain from the freshly written base level.
         app->recordTransitionImageLayoutLayer(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
-                                              slotLayouts[slotIndex], VK_IMAGE_LAYOUT_GENERAL, mips, slotIndex, 1);
+                                              slotLayouts[slotIndex], VK_IMAGE_LAYOUT_GENERAL, 1, slotIndex, 1);
         app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8G8B8A8_UNORM,
                                               derivedLayouts[slotIndex], VK_IMAGE_LAYOUT_GENERAL, 1, slotIndex, 1);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
@@ -1282,12 +1286,11 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
                                               VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                               1, slotIndex, 1);
         app->recordTransitionImageLayoutLayer(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
-                                              VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, mips, slotIndex, 1);
-        // Single base level: finish in SHADER_READ_ONLY. No mip blits, no
-        // per-level layout changes for the video array.
-        app->recordTransitionImageLayoutLayer(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
-                                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, mips, slotIndex, 1);
+                                              VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                              1, slotIndex, 1);
+        app->recordGenerateMipmaps(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
+                                   static_cast<int32_t>(videoWidth), static_cast<int32_t>(videoHeight),
+                                   mips, 1, slotIndex);
         slotLayouts[slotIndex] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         derivedLayouts[slotIndex] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
@@ -1501,8 +1504,8 @@ bool VideoTextureService::initialize(VulkanApp* app, TextureArrayManager* arrays
         return false;
     }
     std::cout << "[VideoTextureService] video array: " << impl.slotCount << " slots at "
-              << impl.videoWidth << "^2 (base level, "
-              << (static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight * 4ull * impl.slotCount / (1024 * 1024))
+              << impl.videoWidth << "^2 (" << impl.videoMips << " mips, "
+              << (static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight * 4ull * 4ull / 3ull * impl.slotCount / (1024 * 1024))
               << " MiB total)" << std::endl;
     impl.initialized = true;
     return true;
