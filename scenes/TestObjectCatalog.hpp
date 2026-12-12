@@ -87,10 +87,13 @@ public:
     // angle=0.95 (cos≈18°): normals within 18° → flat surface → full distance tolerance.
     // distance=0.2: flat patches may have up to 20% cube-size SDF error (curved gets 10%).
     Simplifier simplifier = Simplifier(0.05f);
-    // Brush index of the first MaterialKind::Video material (set by MyApp after
-    // the material palette is built). Negative disables the demo video cube.
+    // First dedicated Normal-blended VideoSphere material (video slot 0); the
+    // three sphere shapes use videoBrushIndex + 0/1/2.
     int videoBrushIndex = -1;
     void setVideoBrushIndex(int index) { videoBrushIndex = index; }
+    // Dedicated Screen-blended VideoCube material (video slot 0).
+    int videoCubeBrushIndex = -1;
+    void setVideoCubeBrushIndex(int index) { videoCubeBrushIndex = index; }
     // Brush index of the solid-layer cube demonstrating SdfGiven coordinates.
     int sdfGivenBrushIndex = -1;
     void setSdfGivenBrushIndex(int index) { sdfGivenBrushIndex = index; }
@@ -286,11 +289,19 @@ public:
             }
 
             case TestShape::VideoCube: {
+                if (videoCubeBrushIndex < 0) {
+                    std::cerr << "\tvideo cube skipped: no dedicated video material\n";
+                    break;
+                }
                 std::cout << "\tvideoLayer.add(cube)" << std::endl;
                 BoxDistanceFunction function = BoxDistanceFunction(model, tileSize);
-                videoLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(videoBrushIndex), TriplanarMappingPainter(),
+                // 0.1 UV scale = one 10 m Albedo repeat, matching the default
+                // world-space bump Spatial Scale so the relief follows the
+                // visible video pattern.
+                videoLayer.apply(AddSignedDistanceOperation(), function,
+                                 SimpleBrush(videoCubeBrushIndex),
+                                 TriplanarMappingPainter(glm::vec2(0.1f)),
                                  tileSize, simplifier, videoUpdateHandler, videoDeleteHandler);
-            
                 break;
             }
             case TestShape::SweptOctrahedron: {
@@ -662,9 +673,12 @@ public:
                 Transformation sphereModel(glm::vec3(kSphereRadius), center,
                                            0.0f, 0.0f, 0.0f);
                 SphereDistanceFunction function(sphereModel, tileSize);
+                // 0.1 UV scale = one 10 m Albedo repeat, matching the default
+                // bump Spatial Scale so the sphere's relief follows its video
+                // pattern instead of adding an unrelated finer layer.
                 videoLayer.apply(AddSignedDistanceOperation(), function,
                                  SimpleBrush(videoBrushIndex + slot),
-                                 TriplanarMappingPainter(), tileSize,
+                                 TriplanarMappingPainter(glm::vec2(0.1f)), tileSize,
                                  simplifier, videoUpdateHandler,
                                  videoDeleteHandler);
                 break;

@@ -118,13 +118,17 @@ and video-layer shaders; the per-vertex type is threaded through the GPU octree
 topology packer too. There is no per-material technique field.
 
 All shapes in `MainSceneLoader` keep triplanar mapping (the default painter
-type). The demo `TestShape::VideoCube` in the video layer uses the first video
-material with `SimpleBrush` painting triplanar coordinates and `Screen`
-blending. `TestShape::VideoSphere1`, `VideoSphere2` and `VideoSphere3` are three
-separate catalogue entries; each stamps one triplanar sphere (radius 40) at the
-origin with its own reserved video material, so the Test dropdown shows one
-sphere per clip (slots 0..2, the three base clips) instead of three spheres in
-one shape.
+type). The video test shapes use a `0.1` triplanar UV scale (one 10 m Albedo
+repeat), matching the default bump **Spatial Scale** so the raymarched relief
+follows the visible video pattern.
+
+`TestShape::VideoSphere1`, `VideoSphere2` and `VideoSphere3` are three separate
+catalogue entries; each stamps one triplanar sphere (radius 40) at the origin
+with a dedicated **Normal-blended** video material for slots 0..2, so the Test
+dropdown shows one sphere per clip. The demo `TestShape::VideoCube` uses a
+separate `Screen`-blended video material appended at the end of the material
+palette; keeping it separate means the cube's Screen compositing no longer
+washes out Video Sphere 1 (they share video slot 0).
 
 The Materials widget (Textures panel) edits the material kind, the video slot,
 the Angular center/radius and the blend mode. UV scale is not a material
@@ -169,25 +173,29 @@ The full pipeline is:
 6. Add **Height Offset**, multiply by **Bump Strength** (default 1.0), then by
    the signed **World Height Scale** (default +10 m, range -100..100 m in 0.1 m
    steps). The result is the final scalar height field in metres.
-7. Sample the field at `worldPos ± eps * tangent` and
-   `worldPos ± eps * bitangent` (`eps` = 10 % of the spatial scale) and form the
-   central differences `dH/du`, `dH/dv`.
-8. `shadingN = normalize(geomN - tangent * dH/du - bitangent * dH/dv)`; this
-   normal feeds the existing diffuse, specular and half-vector lighting terms.
-   Positive height raises, negative world scale carves, and a zero scale or the
-   disabled toggle keeps the geometric normal. The ambient height modulation
-   already present in the video shader now reads the final height field, so
-   Height Offset shifts the baseline visibly.
+7. **Ray-march the final field.** Because the video layer has no displacement
+   mesh/tessellation, the fragment shader marches the view ray from above the
+   maximum height down through the base surface. The first crossing is the
+   visible surface; its base position drives the colour UV, its world position
+   drives lighting and `gl_FragDepth`. Custom UV keeps the base surface because
+   its painted UV cannot be re-projected from world space. Triplanar/Custom use
+   the dominant projection during the march (one Albedo fetch per step), while
+   Projection X/Y/Z and Angular use their own mapping.
+8. Reconstruct the shading normal from the same field at the hit:
+   `shadingN = normalize(geomN - tangent * dH/du - bitangent * dH/dv)` with
+   central differences over `eps` = 10 % of the spatial scale. Positive height
+   raises, negative world scale carves, and a zero scale or the disabled toggle
+   keeps the base surface and geometric normal. The ambient height modulation
+   reads the final field, so Height Offset shifts the baseline visibly.
 
 The **Spatial Scale** control (default 10 m) is the world-space size of one
 Albedo repeat: the pattern is metric, stable while the camera moves and
 independent of screen resolution or object dimensions. It is deliberately
 separate from the signed **World Height Scale**, which is the relief amplitude.
-Triplanar evaluates the weighted sum of the three projection height fields with
-the geometric-normal weights; projection X/Y/Z use their single projection;
-Angular uses arc-length tiling; Custom UV falls back to the world-space
-triplanar projections so the bump stays metric. Albedo colour mapping is
-unchanged.
+The raymarch and the normal reconstruction use the same field: triplanar and
+Custom evaluate the dominant world projection for one-fetch steps/derivatives,
+Projection X/Y/Z use their single projection, and Angular uses arc-length
+tiling. Albedo colour mapping is unchanged.
 
 | Control | Default | Range / step |
 |---|---:|---|
@@ -252,7 +260,8 @@ the video array at the material's slot, shades it with the Albedo-derived
 bump/carving normal and writes:
 
 - `rgb` = the lit video color (linear, like the albedo arrays),
-- `a` = `(blendMode + 1) / 32`, with `0` meaning "no video" (cleared pixels).
+- `a` = `(blendMode + 1) / 32`, with `0` meaning "no video" (cleared pixels),
+- depth = the ray-marched height-field surface, not the undisplaced raster mesh.
 
 The post-process composite (`PostProcessRenderer.frag`) decodes the mode,
 occludes the video fragment against the solid/vegetation depth, and applies the

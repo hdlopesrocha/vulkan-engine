@@ -34,6 +34,7 @@ private:
     bool scanned = false;
     int selected = 0;
     int materialIndex = 0;
+    int lastAutoSlot = -1; // re-select a matching material only when the clip changes
     float seekSeconds = 0.0f;
     float rate = 1.0f;
     bool loopAll = true;

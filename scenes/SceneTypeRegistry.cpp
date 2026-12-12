@@ -56,6 +56,7 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
             auto loader = std::make_unique<MainSceneLoader>(options.settings);
             loader->setVideoBrushIndex(options.videoBrushIndex);
+            loader->setVideoCubeBrushIndex(options.videoCubeBrushIndex);
             loader->setSdfGivenBrushIndex(options.sdfGivenBrushIndex);
             return loader;
         },
@@ -125,6 +126,7 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
             auto loader = std::make_unique<TestSceneLoader>();
             loader->setVideoBrushIndex(options.videoBrushIndex);
+            loader->setVideoCubeBrushIndex(options.videoCubeBrushIndex);
             loader->setSdfGivenBrushIndex(options.sdfGivenBrushIndex);
             loader->setTextureMixerBrushIndex(options.textureMixerBrushIndex);
             loader->setSelectedShape(options.testShape);

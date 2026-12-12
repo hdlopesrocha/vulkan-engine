@@ -443,7 +443,12 @@ public:
     // asynchronous (one worker per clip) and the render loop never waits.
     std::shared_ptr<VideoTextureService> videoTextureService;
     std::shared_ptr<VideoTextureWidget> videoTextureWidget;
-    int videoCubeMaterialIndex = -1;   // first video material (demo cube + video sphere shapes)
+    // First dedicated Normal-blended video-array material, used by the three
+    // VideoSphere test shapes (one per clip slot).
+    int videoSphereMaterialIndex = -1;
+    // Dedicated Screen-blended material for the VideoCube test shape, appended
+    // after the pattern block so the sphere materials keep the low indices.
+    int videoCubeMaterialIndex = -1;
     int sdfGivenMaterialIndex = -1;    // material used by the catalogue's SdfGiven cube
     // S3: one topology service per scene layer. Each lane owns its input
     // buffers, descriptor set and submission slot; getGlobal() binds each
@@ -840,6 +845,12 @@ public:
         // Pattern slots follow the source/mix materials, the editable paint
         // layer, the app-only extra materials and the texture-mixer slots.
         patternMaterialBase_ = firstTextureMixerBrush_ + kTextureMixerBrushCount;
+        // One extra material is appended after the pattern block for the
+        // Screen-blended VideoCube demo. Appending keeps every existing
+        // material/brush index stable, including the three Normal-blended
+        // VideoSphere materials (+1..+3) and the exported scene table.
+        const size_t videoCubeMaterial = materialCount;
+        ++materialCount;
         // Same per-layer overrides the Blender exporter publishes.
         materials = sceneMaterialProperties(materialCount, patternMaterialBase_);
         // Headless pattern A/B (used by the secondary-SDF validation scene):
@@ -901,17 +912,24 @@ public:
             MaterialProperties& m = materials[i];
             m.kind = MaterialKind::Video;
             m.textureIndex = static_cast<int>(i - (static_cast<size_t>(firstPaintLayer) + 1));
+            // Normal blending keeps the reconstructed bump lighting readable on
+            // the VideoSphere test shapes.
             m.blendMode = MaterialBlendMode::Normal;
         }
-        // First video material: the demo cube, spherical SDF coordinates around
-        // its bounding volume and Screen blending (Solid -> Water -> Video).
-        if (videoTextureService) {
-            MaterialProperties& videoMat = materials[static_cast<size_t>(firstPaintLayer) + 1];
+        videoSphereMaterialIndex = videoTextureService
+            ? static_cast<int>(firstPaintLayer) + 1 : -1;
+        // Dedicated Screen-blended demo cube material. It shares video slot 0
+        // with VideoSphere1 but has its own material record, so changing the
+        // cube's blend mode no longer washes out the sphere.
+        videoCubeMaterialIndex = videoTextureService
+            ? static_cast<int>(videoCubeMaterial) : -1;
+        if (videoCubeMaterialIndex >= 0) {
+            MaterialProperties& videoMat =
+                materials[static_cast<size_t>(videoCubeMaterialIndex)];
             videoMat.kind = MaterialKind::Video;
             videoMat.textureIndex = 0;
             videoMat.mappingOrigin = glm::vec4(0.0f, 512.0f, 512.0f * 8.0f, 320.0f);
             videoMat.blendMode = MaterialBlendMode::Screen;
-            videoCubeMaterialIndex = static_cast<int>(firstPaintLayer) + 1;
         }
         // Extra demo material: a Texture-kind material using Angular spherical
         // coordinates around the solid demo cube's bounding volume.
@@ -1110,6 +1128,10 @@ public:
         for (size_t k = 0; k < kVideoMaterialCount; ++k) {
             const size_t brush = static_cast<size_t>(firstPaintLayer) + 1 + k;
             brushMap[brush] = BrushImage{ImageType::Video, static_cast<uint32_t>(k)};
+        }
+        if (videoCubeMaterialIndex >= 0) {
+            brushMap[static_cast<size_t>(videoCubeMaterialIndex)] =
+                BrushImage{ImageType::Video, 0u};
         }
         if (sdfGivenMaterialIndex >= 0)
             brushMap[static_cast<size_t>(sdfGivenMaterialIndex)] = BrushImage{ImageType::Image, 6};

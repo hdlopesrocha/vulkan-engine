@@ -16,6 +16,7 @@ struct LoadContext {
     std::vector<Octree::OctreeNodeDataHandler> updateHandlers;
     std::vector<Octree::OctreeNodeDataHandler> deleteHandlers;
     int videoBrushIndex = -1;
+    int videoCubeBrushIndex = -1;
     int sdfGivenBrushIndex = -1;
     size_t patternMaterialBase = 0;
     Settings* settings = nullptr; // current settings (file loads write it back)

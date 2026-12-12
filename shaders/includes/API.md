@@ -56,6 +56,19 @@ Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.
 - `vec2 dominantMappingUV(in vec3 weights, in vec2 uvX, in vec2 uvY, in vec2 uvZ)` — UV of the largest-weight projection.
 - `void computeMaterialUVs(in int mode, in int brushIndex, in vec3 pos, in vec3 geomN, in vec2 fragUV, in float threshold, in float exponent, out vec2 uvX, out vec2 uvY, out vec2 uvZ, out vec3 weights)` — per-corner UVs/weights for one vertex's mapping mode.
 
+### Video bump / carver (`VideoBump.glsl`)
+
+Requires `SceneBindings.glsl` and `TextureMapping.glsl`. Declares `layout(set = 1, binding = 0) uniform sampler2DArray videoArray`.
+
+- `float videoBumpExtract(vec3 albedo, int mode)` — luminance, R/G/B, max/min RGB or HSV saturation.
+- `float videoBumpTransformValue(float v, MaterialNamed mat)` / `float videoBumpContrastValue(float v, MaterialNamed mat)` — selected transformation and the independent contrast stage.
+- `float videoBumpHeightFromAlbedo(vec3 albedo, MaterialNamed mat)` — final height in metres from one Albedo sample.
+- `vec2 videoBumpProjectedUV(int axis, vec3 p, vec3 geomN, float spatialScale)` / `vec2 videoBumpAngularUV(MaterialNamed mat, vec3 p, float spatialScale)` — world-unit height-mapping UVs.
+- `float videoBumpHeightField(...)` — weighted triplanar/single-projection height field used by legacy callers.
+- `int videoBumpDominantAxis(vec3 triWeights)` — dominant projection (X, then Y ties).
+- `float videoBumpHeightForRay(sampler2DArray albedoArray, int slot, int mode, int dominantAxis, vec3 p, vec3 geomN, MaterialNamed mat)` — one-fetch height sample used by the raymarch and normal derivatives.
+- `vec2 videoBumpColorUVAt(int mode, int dominantAxis, vec3 p, vec3 geomN, vec2 fragUV, MaterialNamed mat)` — colour UV at a raymarch hit.
+
 ### Blend modes (`BlendModes.glsl`)
 
 `vec3 blendNormal`, `blendDarken`, `blendMultiply`, `blendColorBurn`, `blendLinearBurn`, `blendDarkerColor`, `blendLighten`, `blendScreen`, `blendColorDodge`, `blendLighterColor`, `blendOverlay`, `blendDifference`, `blendExclusion`, `blendSubtract`, `blendDivide`, `blendHue`, `blendSaturation`, `blendColor`, `blendLuminosity` — all `(vec3 base, vec3 blend)`, returning a non-premultiplied colour in [0,1].

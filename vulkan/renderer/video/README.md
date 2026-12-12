@@ -12,7 +12,7 @@ Video-material scene layer. `VideoRenderer` draws octree geometry whose material
 
 ## Notes
 
-- The fragment shader samples the video texture array through the material's `textureIndex`; the second set carries the derived map array, whose roughness channel feeds the material's default lighting values. Surface relief comes from the Albedo-derived bump/carving height field in `VideoRenderer.frag` (parameters packed in `Material`), not from the derived normal channels.
+- The fragment shader samples the video texture array through the material's `textureIndex`; the second set carries the derived map array, whose roughness channel feeds the material's default lighting values. The fragment shader ray-marches the Albedo-derived height field (parameters packed in `Material`) for geometric relief and writes `gl_FragDepth`; the derived normal channels are not used.
 - With no `VideoTextureService`, set 1 keeps a 1x1 black dummy and the target clears to "no video".
 - Shaders: `../../../shaders/renderer/video/VideoRenderer.frag` with the non-tessellated solid vertex stage.
 - Decoding, asset layout and material conventions are documented in `../../../docs/videos.md`.
