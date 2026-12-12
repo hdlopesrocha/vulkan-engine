@@ -86,7 +86,7 @@ Clips start playing and looping as soon as they load; pausing is an explicit
 action in the Video Textures widget.
 
 Memory: the video-specific cost per clip is one packed YUV image (≈1.5 MiB at
-1024²) plus two host-visible staging buffers of the same size. The video array
+1024²) plus four host-visible staging buffers of the same size. The video array
 is `slots × RGBA8` shared by all clips with a full mip chain (≈5.3 MiB per slot
 at 1024²). Every upload writes the frame into the base level and regenerates the
 chain on the same upload command buffer, so the colour and the ray-marched
@@ -339,14 +339,18 @@ once per clip.
 
 * A clip is never fully decoded: only the codec's reference frames and the
   packed YUV image of the last published frame exist.
-* The clock advances by `frameDelta × rate`. A newer timestamp request does not
-  restart the worker: it adopts the newest target and keeps decoding forward, so
-  the material always tracks the current clock. Only a backwards target (or one
-  more than ~0.5 s ahead, where a real seek is cheaper than decoding that run)
-  makes the worker seek.
+* The clock advances by `frameDelta × rate`. Requests are capped at 30 Hz so a
+  60 fps clip cannot supersede every worker attempt before it decodes a frame.
+  A small forward update keeps the current target, finishes the frame already in
+  flight and publishes it, then serves the newest target. Only a backwards
+  target (loop wrap) or one more than ~0.5 s ahead makes the worker seek; a real
+  seek is cheaper than decoding that run.
 * A seek maps to the closest preceding keyframe (`AVSEEK_FLAG_BACKWARD` +
   `avcodec_flush_buffers`) and decodes forward to the requested timestamp;
   forward playback needs no seek.
+* Up to two published frames wait in a per-clip queue and two uploads may be
+  in flight (four staging slots); decode, pack and upload therefore overlap
+  instead of serializing on one fence round-trip.
 * Requests for an already materialized timestamp are answered from the
   published frame (cache hits).
 * VFR is handled through `best_effort_timestamp`: the materialized timestamp,

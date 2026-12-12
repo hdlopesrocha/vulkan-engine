@@ -16,12 +16,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <iostream>
 #include <memory>
 #include <mutex>
 #include <thread>
 #include <unordered_set>
+#include <vector>
 
 #ifdef HAVE_FFMPEG
 extern "C" {
@@ -116,7 +118,7 @@ struct ColourConversion {
     }
 };
 
-constexpr int kSlots = 2;  // staging buffers per video: decoder thread <-> GPU
+constexpr int kSlots = 4;  // staging buffers per video: decoder thread <-> GPU
 
 struct Video {
     // identity
@@ -159,13 +161,15 @@ struct Video {
     uint64_t servedSeq = 0;
     int64_t requestPts = 0;
     bool forceSeek = false;
-    bool hasPublished = false;
-    int publishedSlot = -1;
-    int64_t publishedPts = 0;
+    struct PublishedFrame {
+        int slot = -1;
+        int64_t pts = 0;
+    };
+    std::deque<PublishedFrame> publishedQueue;
     int64_t materializedPts = INT64_MIN;
-    bool uploadInFlight = false;
+    int uploadsInFlight = 0;
     int slotCursor = 0;
-    bool slotInUse[kSlots] = {false, false};
+    bool slotInUse[kSlots] = {};
 
     // GPU
     Buffer slots[kSlots];
@@ -785,18 +789,17 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
     }
 
     // Decode forward until a frame at or after `target` is available; it lands
-    // in v.swFrame. A superseding request does not throw the work away: the
-    // newest target is adopted and decoding continues forward. That lets the
-    // main thread keep the material on the current clock (it may supersede
-    // every frame) without the worker restarting a seek, which is exactly what
-    // stalled the loop wrap before. Returns false on EOF/error, when the newest
-    // target moved backwards (the caller then seeks), or when the target
-    // outruns the decoder.
-    bool decodeUntil(Video& v, int64_t& target, uint64_t& seq, bool checkSupersede, bool& superseded, uint64_t* decodedCount = nullptr) {
+    // in v.swFrame. A superseding request does not throw the work away: a small
+    // forward update keeps the current target so the frame already in flight is
+    // published, then the worker serves the newest target. A backwards target
+    // (loop wrap) or a jump beyond `forwardLimit` is handed back to the caller,
+    // which seeks. Returns false on EOF/error or when the target outruns the
+    // decoder.
+    bool decodeUntil(Video& v, int64_t& target, uint64_t& seq, bool checkSupersede, bool& superseded, int64_t forwardLimit, uint64_t* decodedCount = nullptr) {
         superseded = false;
         // Bound a single chase to this many seconds of video: a very high
         // playback rate must not trap the worker in an endless decode.
-        const int64_t maxChase = std::max<int64_t>(1, static_cast<int64_t>(std::llround(2.0 / std::max(1e-9, v.frameDuration))));
+        const int64_t maxChase = std::max<int64_t>(1, static_cast<int64_t>(std::llround(4.0 / std::max(1e-9, v.frameDuration))));
         int64_t chaseFrames = 0;
         while (true) {
             if (checkSupersede && requestSuperseded(v, seq)) {
@@ -811,15 +814,26 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
                     seq = v.requestSeq;
                     v.servedSeq = seq;
                 }
-                if (newest < target) {
-                    superseded = true;  // backwards: the caller has to seek
+                // Only hand the request back when the clock moved backwards
+                // (loop wrap) or jumped beyond the forward-decode budget. A
+                // small forward update keeps the current target: finish the
+                // frame already being decoded, publish it, then serve the
+                // newest request. Chasing the moving target here made a 60 fps
+                // clip decode the whole backlog between two publications.
+                if (newest < target ||
+                    (forwardLimit > 0 && (newest - target) > forwardLimit)) {
+                    target = newest;
+                    superseded = true;
                     return false;
                 }
-                target = newest;
             }
             if (v.flushSent && v.eof) return false;
             if (chaseFrames > maxChase) {
-                superseded = true;  // target outran the decoder; re-evaluate/seek
+                // Hand the current clock back to the caller; its gap to
+                // positionPts decides whether the next step seeks.
+                std::lock_guard<std::mutex> g(v.mutex);
+                target = v.requestPts;
+                superseded = true;
                 return false;
             }
 
@@ -887,7 +901,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         return true;
     }
 
-    bool acquireSlot(Video& v, int& outSlot, uint64_t seq) {
+    bool acquireSlot(Video& v, int& outSlot) {
         std::unique_lock<std::mutex> lk(v.mutex);
         while (alive && !v.quit) {
             for (int i = 0; i < kSlots; ++i) {
@@ -899,7 +913,11 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
                     return true;
                 }
             }
-            if (v.requestSeq != seq) return false;  // superseded while waiting
+            // A newer request may have arrived while this frame waited for a
+            // staging slot. Publish it anyway: dropping it here let a fast
+            // clock (60 fps clips) supersede every attempt before any frame
+            // could reach the GPU, freezing the clip on one image. The newer
+            // request is served immediately after this publish.
             v.slotCv.wait_for(lk, std::chrono::milliseconds(5));
         }
         return false;
@@ -962,17 +980,15 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
             }
 
             uint64_t decoded = 0;
-            if (decodeUntil(v, target, seq, true, superseded, &decoded)) {
+            if (decodeUntil(v, target, seq, true, superseded, jump, &decoded)) {
                 positionPts = v.swFrame->pts;
                 int slot = -1;
-                if (acquireSlot(v, slot, seq)) {
+                if (acquireSlot(v, slot)) {
                     if (scratch.size() < static_cast<size_t>(v.packedBytes)) scratch.resize(static_cast<size_t>(v.packedBytes));
                     if (packFrame(v, v.swFrame, scratch.data()) && v.slots[slot].mappedData) {
                         std::memcpy(v.slots[slot].mappedData, scratch.data(), static_cast<size_t>(v.packedBytes));
                         std::lock_guard<std::mutex> g(v.mutex);
-                        v.hasPublished = true;
-                        v.publishedSlot = slot;
-                        v.publishedPts = v.swFrame->pts;
+                        v.publishedQueue.push_back({slot, v.swFrame->pts});
                         published = true;
                     } else {
                         std::lock_guard<std::mutex> g(v.mutex);
@@ -1240,7 +1256,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
             warn("no command buffer for a video upload");
             std::lock_guard<std::mutex> lk(v.mutex);
             v.slotInUse[slot] = false;
-            v.uploadInFlight = false;
+            v.uploadsInFlight = std::max(0, v.uploadsInFlight - 1);
             v.slotCv.notify_all();
             return;
         }
@@ -1251,7 +1267,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
             warn("vkBeginCommandBuffer failed for a video upload");
             std::lock_guard<std::mutex> lk(v.mutex);
             v.slotInUse[slot] = false;
-            v.uploadInFlight = false;
+            v.uploadsInFlight = std::max(0, v.uploadsInFlight - 1);
             v.slotCv.notify_all();
             return;
         }
@@ -1309,7 +1325,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
             warn("video upload submit failed for " + v.path);
             std::lock_guard<std::mutex> lk(v.mutex);
             v.slotInUse[slot] = false;
-            v.uploadInFlight = false;
+            v.uploadsInFlight = std::max(0, v.uploadsInFlight - 1);
             v.slotCv.notify_all();
             return;
         }
@@ -1331,7 +1347,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
                 {
                     std::lock_guard<std::mutex> lk(vv.mutex);
                     vv.slotInUse[slot] = false;
-                    vv.uploadInFlight = false;
+                    vv.uploadsInFlight = std::max(0, vv.uploadsInFlight - 1);
                 }
                 vv.slotCv.notify_all();
             }
@@ -1339,9 +1355,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
     }
 
     void updateVideo(Video& v, size_t index, float dt) {
-        bool submitSlot = false;
-        int slot = -1;
-        int64_t pts = 0;
+        std::vector<Video::PublishedFrame> submitSlots;
         {
             std::lock_guard<std::mutex> lk(v.mutex);
             if (v.st.playing) {
@@ -1370,35 +1384,39 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
 
             const int64_t desired = secondsToPts(v, v.st.clock);
             const int64_t halfFrame = std::max<int64_t>(1, frameTicks(v) / 2);
+            // A 60 fps clip needs two frames of clock movement per 1/30 s;
+            // requesting more often makes every worker attempt superseded
+            // before it can decode and publish. Cap the request rate at 30 Hz
+            // (or the native frame interval when it is slower).
+            const int64_t requestInterval = std::max<int64_t>(halfFrame,
+                std::max<int64_t>(1, static_cast<int64_t>(
+                    std::llround((1.0 / 30.0) / std::max(1e-9, av_q2d(v.timeBase))))));
             // forceSeek marks a loop wrap/seek: request it even when the
             // materialized timestamp happens to be close to the new clock, so
             // playback restarts immediately at the loop point.
             const bool stale = v.forceSeek || (v.materializedPts == INT64_MIN) ||
-                               std::llabs(desired - v.materializedPts) > halfFrame;
+                               std::llabs(desired - v.materializedPts) > requestInterval;
             // A clock-driven request supersedes whatever the worker is decoding
-            // (the worker adopts the newest target instead of restarting, see
-            // decodeUntil), so the material always tracks the current clock
-            // rather than a stale request target. Issuing it while the previous
-            // frame is still uploading lets the next decode overlap that upload
-            // instead of waiting a whole upload round-trip for it; the worker
-            // has a second staging slot for exactly this. Only one publish may
-            // be queued at a time (!hasPublished) so a slot is never orphaned.
-            if (stale && !v.hasPublished) {
+            // (the worker finishes the frame in flight and then adopts the
+            // newest target, see decodeUntil), so the material tracks the
+            // current clock. Keep a small published queue so decode/pack can
+            // overlap more than one upload round-trip; uploadsInFlight bounds
+            // the GPU work while leaving free staging slots for the worker.
+            if (stale && v.publishedQueue.size() < 2) {
                 v.requestPts = desired;
                 ++v.requestSeq;
                 v.hasRequest = true;
                 v.st.decodePending = true;
                 v.requestCv.notify_one();
             }
-            if (v.hasPublished && !v.uploadInFlight) {
-                v.hasPublished = false;
-                v.uploadInFlight = true;
-                submitSlot = true;
-                slot = v.publishedSlot;
-                pts = v.publishedPts;
+            submitSlots.clear();
+            while (!v.publishedQueue.empty() && v.uploadsInFlight < 2) {
+                submitSlots.push_back(v.publishedQueue.front());
+                v.publishedQueue.pop_front();
+                ++v.uploadsInFlight;
             }
         }
-        if (submitSlot && slot >= 0) submitUpload(v, slot, pts, index);
+        for (const auto& frame : submitSlots) submitUpload(v, frame.slot, frame.pts, index);
     }
 };
 
@@ -1794,7 +1812,11 @@ void VideoTextureService::seek(size_t index, double seconds) {
     v.requestPts = impl.secondsToPts(v, v.st.clock);
     ++v.requestSeq;
     v.hasRequest = true;
-    v.hasPublished = false;
+    for (const auto& frame : v.publishedQueue) {
+        if (frame.slot >= 0) v.slotInUse[frame.slot] = false;
+    }
+    v.publishedQueue.clear();
+    v.slotCv.notify_all();
     v.requestCv.notify_all();
 }
 
@@ -1858,7 +1880,7 @@ void VideoTextureService::runBenchmark(size_t videosToTest, size_t seeksPerVideo
         for (uint64_t f = 0; f < frames; ++f) {
             int64_t target = static_cast<int64_t>(f + 1) * tick;
             uint64_t seq = 0;
-            if (!impl.decodeUntil(v, target, seq, false, superseded, &decoded)) break;
+            if (!impl.decodeUntil(v, target, seq, false, superseded, 0, &decoded)) break;
             av_frame_unref(v.swFrame);
         }
         const double decodeMs = nowMs() - t0;
@@ -1875,7 +1897,7 @@ void VideoTextureService::runBenchmark(size_t videosToTest, size_t seeksPerVideo
             if (!impl.seekTo(v, pts)) continue;
             int64_t decodeTarget = pts;
             uint64_t seq = 0;
-            if (impl.decodeUntil(v, decodeTarget, seq, false, superseded)) {
+            if (impl.decodeUntil(v, decodeTarget, seq, false, superseded, 0)) {
                 seekMsSum += nowMs() - start;
                 ++seekCount;
                 av_frame_unref(v.swFrame);
