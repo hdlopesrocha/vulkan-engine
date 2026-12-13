@@ -17,7 +17,7 @@ ids. They carry no Vulkan, renderer or widget dependency.
 | `BrushImage.hpp`, `BrushMap.hpp`, `ImageType.hpp` | Which texture source a brush samples (base image, TextureMixer output or video slot) and the per-brush map uploaded to the GPU. |
 | `MaterialProperties.hpp`, `MaterialKind.hpp`, `MaterialBlendMode.hpp` | Per-material mapping/tessellation, normal conventions, roughness/specular/reflection controls; whether a material samples textures, video, water or seasonal foliage; and the Photoshop-style blend modes used by the video composite. Includes `VideoBumpSettings` for the Albedo-derived video bump/carving pipeline. |
 | `VideoBumpSettings.hpp`, `VideoBumpExtractionMode.hpp`, `VideoBumpTransform.hpp` | Video Widget parameters for the Albedo-derived height field (enable, extraction, transformation + parameters, contrast, offset, strength, signed world height scale, world-space spatial scale) and the two selectors uploaded to the packed Material SSBO. |
-| `SecondarySdfOperation.hpp`, `SecondarySdfPattern.hpp` | How a GPU-only secondary SDF combines with the primary field (displace/union/intersection/subtraction), the pattern ids shared with `DisplacementField.glsl`, names and blend-target helpers. |
+| `SecondarySdfOperation.hpp`, `SecondarySdfPattern.hpp` | How a GPU-only secondary SDF combines with the primary field (displace/union/intersection/subtraction), the pattern ids shared with `DisplacementField.glsl`, names and blend-target helpers (including the ridged-noise mask). |
 | `GraphicsQuality.hpp`, `BootStage.hpp` | Maximum/Minimal quality preset selector (Minimal is the startup default) and the staged application bring-up sequence. |
 
 ## Notes

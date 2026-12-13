@@ -27,6 +27,22 @@ Fractal Perlin carve that contributes only above a threshold, producing eroded p
 - `float distance(const glm::vec3 &p) const override`
 - `threshold` is not a constructor argument; assign the member to override the default.
 
+### `RidgedNoiseDistortDistanceEffect` (`RidgedNoiseDistortDistanceEffect.hpp`)
+Six-octave ridged-noise domain warp, one decorrelated field per axis, applied as a query-space offset; inherits `SignedDistanceEffect`.
+- Public fields: `float amplitude`, `float frequency`, `glm::vec3 offset`, `float brightness`, `float contrast`.
+- `RidgedNoiseDistortDistanceEffect(SignedDistanceFunction &function_, float amplitude_, float frequency_, glm::vec3 offset_, float brightness_, float contrast_, const Transformation &model, float bias)`
+- `float distance(const glm::vec3 &p) const override`
+- Each octave contributes `amp * (1 - |Perlin|)^2`; the normalized field is remapped to `[-1, 1]` per axis before the amplitude is applied.
+- The conservative Lipschitz divisor is `1 + 36.6 * |amplitude| * |frequency| * max(1, |contrast|)` (the `[-1, 1]` remap doubles the `18.3` gradient bound of the raw ridge field).
+
+### `RidgedNoiseCarveDistanceEffect` (`RidgedNoiseCarveDistanceEffect.hpp`)
+Thresholded ridged-noise carve: only crests above `threshold` add distance; inherits `SignedDistanceEffect`.
+- Public fields: `float amplitude`, `float frequency`, `float threshold = 0.1f`, `glm::vec3 offset`, `float brightness`, `float contrast`.
+- `RidgedNoiseCarveDistanceEffect(SignedDistanceFunction &function_, float amplitude_, float frequency_, glm::vec3 offset_, float brightness_, float contrast_, const Transformation &model, float bias)`
+- `float distance(const glm::vec3 &p) const override`
+- `threshold` is not a constructor argument; assign the member to override the default.
+- The conservative Lipschitz divisor is `1 + 18.3 * |amplitude| * |frequency| * max(1, |contrast|)`.
+
 ### `SineDistortDistanceEffect` (`SineDistortDistanceEffect.hpp`)
 Sinusoidal displacement at a fixed frequency and offset; inherits `SignedDistanceEffect`.
 - Public fields: `float amplitude`, `float frequency`, `glm::vec3 offset`.
@@ -56,6 +72,7 @@ None.
 ## Contracts
 
 - Every effect returns a conservative (1-Lipschitz-normalized) field: the zero set is preserved while the octree and sphere tracing remain valid.
+- The ridged effects use `sum(amp * (1 - |Perlin|)^2) / sum(amp)` with six octaves (lacunarity 2, gain 0.5); the raw field's conservative gradient bound is `18.3` per unit frequency, doubled to `36.6` once the distort signal is remapped to `[-1, 1]`. Both divisor formulas also include `max(1, |contrast|)` because brightness/contrast scales the field before the final clamp.
 - The source `SignedDistanceFunction` is referenced, not owned; it must outlive the effect wrapper.
 - `SignedDistanceEffect` stores the source's center at construction; `check()`/`isContained()` use the effect's own conservative sphere, and `isInfinite()` forwards the source.
 - `RockChopDistanceEffect` is deterministic for a given world position, so repeated stamps reproduce the same silhouette.

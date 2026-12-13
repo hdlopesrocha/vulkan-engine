@@ -470,8 +470,9 @@ public:
     // threads park work there; update/updateBoot and postSubmit pump it.
     std::unique_ptr<app::AgentController> agent_;
     std::vector<MaterialProperties> materials;
-    // First of the nine secondary-SDF pattern materials (materialCount - 9).
-    // MusicScene reconfigures this range; other loads restore the defaults.
+    // First of the fourteen secondary-SDF pattern materials
+    // (materialCount - 14). MusicScene reconfigures this range; other loads
+    // restore the defaults.
     size_t patternMaterialBase_ = 0;
     // Shared 50/50 Grass/Sand explicit mixer brush used by the Test scene.
     int grassSandMixerBrush_ = -1;
@@ -825,18 +826,18 @@ public:
         // material arrays. MainSceneLoader's cubes paint with these slots.
         const size_t kVideoMaterialCount = kSceneVideoMaterialCount;
         const size_t kExtraMaterialCount = kSceneExtraMaterialCount;
-        // Thirteen dedicated secondary-SDF pattern materials (two scale
-        // patterns, Perlin, Voronoi, five Platonic solids and the shared
-        // sphere/cone/cylinder/stellated primitives) for the catalogue/test
-        // scenes. They are real Texture materials whose brush-map entry points
-        // them at a valid base layer.
+        // Fourteen dedicated secondary-SDF pattern materials (two scale
+        // patterns, Perlin, Voronoi, five Platonic solids, the shared
+        // sphere/cone/cylinder/stellated primitives and ridged noise) for the
+        // catalogue/test scenes. They are real Texture materials whose
+        // brush-map entry points them at a valid base layer.
         const size_t kPatternMaterialCount = secondary_sdf::kCount - 1;
         // Mix-material slots are real materials now (each resolves through the
         // brush map to a terrain-mix definition), so they stay in the range.
         const size_t mixMaterialCount = kSceneMixerCount;
         // Shared explicit-weight Texture Mixers are bound to a bounded range of
         // brush indices. Nodes still store one int; the mixer records are shared.
-        const size_t kTextureMixerBrushCount = 32;
+        const size_t kTextureMixerBrushCount = kSceneTextureMixerBrushCount;
         firstTextureMixerBrush_ = static_cast<uint32_t>(sourceCount + mixMaterialCount + 1 +
                                                        kExtraMaterialCount);
         size_t materialCount = static_cast<size_t>(sourceCount) + mixMaterialCount + 1 +

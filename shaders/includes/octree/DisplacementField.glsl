@@ -53,7 +53,8 @@ const int RM_PATTERN_SPHERE = 10;
 const int RM_PATTERN_CONE = 11;
 const int RM_PATTERN_CYLINDER = 12;
 const int RM_PATTERN_STAR_ICOSAHEDRON = 13;
-const int RM_PATTERN_COUNT = 14;
+const int RM_PATTERN_RIDGED_NOISE = 14;
+const int RM_PATTERN_COUNT = 15;
 
 // Solid shapes that can participate in the smooth blend. Masks are excluded:
 // they are 2D/relief fields without a well-defined signed interior.
@@ -963,6 +964,28 @@ float rmVoronoi2D(vec2 uv) {
     return 1.0 - smoothstep(0.0, 0.72, minDist);
 }
 
+// Normalized ridged noise in [0, 1]: three octaves of (1 - |Perlin|)^2. The
+// abs fold produces sharp crests (unlike the smooth fBm of the Perlin
+// pattern) while the octave sum keeps the field continuous across cells.
+// The finest octave has a repeat/4 lattice cell, so the generic
+// repeat * 0.10 step band still resolves it.
+float rmRidgedNoise(vec3 p) {
+    float total = 0.0;
+    float norm = 0.0;
+    float freq = 1.0;
+    float amp = 1.0;
+    for (int i = 0; i < 3; ++i) {
+        float n = perlinNoise3D(p * freq);
+        float ridge = 1.0 - abs(n);
+        ridge *= ridge;
+        total += amp * ridge;
+        norm += amp;
+        freq *= 2.0;
+        amp *= 0.5;
+    }
+    return total / max(norm, 1e-6);
+}
+
 // Pattern mask in [0,1]; 1 = solid interior / peak.
 float rmNoisePatternShape(RmDisplacement d, vec3 p) {
     float repeat = max(d.patternRepeat, 1.0e-4);
@@ -985,6 +1008,15 @@ float rmNoisePatternShape(RmDisplacement d, vec3 p) {
         float n = fbm(q, 2, 0.5, 2.0);
         // Boost the low-contrast normalized FBM into a full 0..1 relief.
         return smoothstep(-0.35, 0.35, n);
+    }
+
+    if (d.pattern == RM_PATTERN_RIDGED_NOISE) {
+        // Ridged noise: advect with the same trail frame as the Perlin mask,
+        // then remap the ridge crests into a sharp 0..1 relief. Three octaves
+        // keep the per-sample cost bounded while leaving repeat/4 features.
+        vec3 q = p / repeat + d.patternVelocity * (motion / repeat)
+                 + vec3(age * 0.035);
+        return smoothstep(0.30, 0.80, rmRidgedNoise(q));
     }
 
     // Voronoi: a 2D cellular field in the same cylindrical frame as the scale
@@ -1283,16 +1315,34 @@ float rmDisplacementWavelength(RmDisplacement d, vec2 uvScale,
     return 1.0 / scale;
 }
 
-// Extra step correction for the spatial blend ramp. A constant blend is a
-// convex combination of two 1-Lipschitz fields, but a ramp adds
-// |B-A| * dt/ds. Clamp the ramp length to at least one repeat and divide the
-// CSG step by the resulting conservative Lipschitz estimate.
+// Extra step correction for the spatial blend ramp and the ridged-noise CSG
+// mask. A constant solid blend is a convex combination of two 1-Lipschitz
+// fields, but a ramp adds |B-A| * dt/ds. The ridged mask is not a distance
+// field either: its (1 - |Perlin|)^2 crests and the smoothstep remap make its
+// world gradient exceed 1 at the authored scale. Clamp the ramp length to at
+// least one repeat and divide the CSG step by the resulting conservative
+// Lipschitz estimate.
 float rmSecondaryStepScale(RmDisplacement d) {
-    if (!rmBlendActive(d) || d.patternBlendRamp <= 0.001) return 1.0;
+    float scale = 1.0;
+    if (d.pattern == RM_PATTERN_RIDGED_NOISE) {
+        // Three-octave normalized ridge: max |grad q| =
+        // sum(amp * freq) * 6 / sum(amp) = 10.2857. q = p / repeat, the
+        // smoothstep(0.30, 0.80) remap peaks at 3, and the mask is scaled by
+        // |patternDisplacement| * strength * intensity.
+        float repeat = max(d.patternRepeat, 1.0e-4);
+        float maskGrad = (10.2857 / repeat) * 3.0 *
+                         abs(d.patternDisplacement) *
+                         max(d.strength, 0.0) *
+                         max(d.patternIntensity, 0.0);
+        // The caller steps by abs(d) * 0.5 * scale; require that step to stay
+        // below abs(d) / maskGrad.
+        scale = min(1.0, 2.0 / max(maskGrad, 1.0e-6));
+    }
+    if (!rmBlendActive(d) || d.patternBlendRamp <= 0.001) return scale;
     float repeat = max(d.patternRepeat, 1.0e-4);
     float len = max(d.patternBlendRampLength, repeat);
     float lip = 1.0 + 1.75 * repeat * d.patternBlendRamp / len;
-    return 1.0 / max(1.0, 0.5 * lip);
+    return scale * (1.0 / max(1.0, 0.5 * lip));
 }
 
 #endif // OCTREE_DISPLACEMENT_FIELD_GLSL

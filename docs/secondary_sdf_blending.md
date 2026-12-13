@@ -270,8 +270,8 @@ secondary-SDF fields).
 ### Blend test scene
 
 `scenes/BlendTestLoader.hpp` registers the `blend-test` scene. It stamps five
-primary spheres at five adjacent pattern cell centres and paints them with the
-last five reserved pattern materials. `app::SceneMaterialOverrides::applyBlendTest()` then
+primary spheres at five adjacent pattern cell centres and paints them with
+pattern material slots 8..12 (five of the fourteen reserved pattern materials). `app::SceneMaterialOverrides::applyBlendTest()` then
 sets:
 
 - blend `0.00`, `0.25`, `0.50`, `0.75`, `1.00`;
@@ -295,9 +295,9 @@ Headless overrides (applied after the catalogue defaults):
 The normal `VULKAN_CAMERA`, `VULKAN_HIDE_UI`, `VULKAN_DEBUG_MODE`,
 `VULKAN_SHADOW_SOFTNESS` and `VULKAN_BENCH_EXIT_AFTER` controls apply.
 
-The pattern test scene (`VULKAN_PATTERN_TEST=1`) now stamps 13 swept spheres,
-including the stellated icosahedron. `VULKAN_PATTERN_DISABLE_STAR=1` is an A/B
-switch for performance and regression checks.
+The pattern test scene (`VULKAN_PATTERN_TEST=1`) now stamps 14 swept spheres,
+including the stellated icosahedron and ridged noise. `VULKAN_PATTERN_DISABLE_STAR=1`
+is an A/B switch for performance and regression checks.
 
 ## 7. Validation
 
@@ -311,7 +311,7 @@ VULKAN_TEST_FRAMES=4 ./scripts/test_raymarch_displacement.sh
 
 The extended script covers:
 
-- all existing displacement cases and the 13 pattern objects;
+- all existing displacement cases and the 14 pattern objects;
 - primitive A/B, fixed axis, zero displacement amplitude;
 - Union / Intersection / Subtraction;
 - the five blend values for sphere -> cylinder;
@@ -354,12 +354,13 @@ deterministic camera, 12 exit frames (medians after startup):
 | Blend scene, 5 spheres, target disabled | ~271 ms |
 | Blend scene, sphere -> cylinder | ~294 ms |
 | Blend scene, sphere -> star | ~354 ms |
-| Pattern test, 13 objects, star disabled | ~333 ms |
-| Pattern test, 13 objects, star enabled | ~525 ms |
+| Pattern test from the blend extension, 13 objects, star disabled | ~333 ms |
+| Pattern test from the blend extension, 13 objects, star enabled | ~525 ms |
 
 The blend scene's baseline already includes the full-screen raymarch and the
 slab; the cylinder blend adds roughly 8%, the star blend roughly 31%. In the
-13-object pattern test, one star object adds roughly 190 ms because the star
+13-object pattern test from the blend extension, one star object adds roughly
+190 ms because the star
 field evaluates 80 planes plus 20 sphere bounds and is visible over a large
 screen area. The star is still GPU-only and adds no octree nodes; future
 optimization could replace the plane loop with a symmetry-reduced or
@@ -418,6 +419,6 @@ primary envelope and does not exhibit that fill.
 | `widgets/Brush3dWidget.cpp`, `widgets/textures/MaterialsTab.cpp` | editor integration |
 | `MyApp.cpp` | brush sync, bounds, blend-test overrides |
 | `scenes/SceneMaterialController.cpp`, `scenes/SceneMaterialTable.cpp` | catalogue pattern materials |
-| `scenes/PatternTestLoader.hpp` | 13-object pattern test scene |
+| `scenes/PatternTestLoader.hpp` | 14-object pattern test scene |
 | `scenes/BlendTestLoader.hpp`, `scenes/SceneTypeRegistry.cpp` | five-value blend-test scene |
 | `scripts/test_raymarch_displacement.sh` | headless acceptance sweep |

@@ -7,6 +7,7 @@
 #include "Scene.hpp"
 #include "SceneMaterialTable.hpp"
 #include "../utils/TestShape.hpp"
+#include "../types/SecondarySdfPattern.hpp"
 #include "../space/Octree.hpp"
 
 // math types
@@ -51,6 +52,8 @@
 #include "../sdf/composition/CompositePrimitive.hpp"
 #include "../sdf/effects/PerlinDistortDistanceEffect.hpp"
 #include "../sdf/effects/PerlinCarveDistanceEffect.hpp"
+#include "../sdf/effects/RidgedNoiseDistortDistanceEffect.hpp"
+#include "../sdf/effects/RidgedNoiseCarveDistanceEffect.hpp"
 #include "../sdf/effects/SineDistortDistanceEffect.hpp"
 #include "../sdf/effects/VoronoiCarveDistanceEffect.hpp"
 #include "../sdf/effects/RockChopDistanceEffect.hpp"
@@ -235,6 +238,24 @@ public:
                 opaqueLayer.apply(AddSignedDistanceOperation(), carvedFunction, SimpleBrush(15), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
                 break;
             }
+            case TestShape::RidgedNoiseDistort: {
+                std::cout << "\topaqueLayer.add(ridgedNoiseDistort)"<< std::endl;
+                SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
+                RidgedNoiseDistortDistanceEffect distortedFunction = RidgedNoiseDistortDistanceEffect(function, noiseAmp, noiseFreq, kEffectOffset, kEffectBrightness, kEffectContrast, model, tileSize);
+                opaqueLayer.apply(AddSignedDistanceOperation(), distortedFunction, SimpleBrush(15), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                break;
+            }
+            case TestShape::RidgedNoiseCarve: {
+                std::cout << "\topaqueLayer.add(ridgedNoiseCarve)"<< std::endl;
+                SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
+                // Only the sharp ridge crests carve into the sphere; the
+                // shared brush default (0.1) would keep almost the whole
+                // normalized ridge field and read as a uniform roughening.
+                RidgedNoiseCarveDistanceEffect carvedFunction = RidgedNoiseCarveDistanceEffect(function, noiseAmp, noiseFreq, kEffectOffset, kEffectBrightness, kEffectContrast, model, tileSize);
+                carvedFunction.threshold = 0.45f;
+                opaqueLayer.apply(AddSignedDistanceOperation(), carvedFunction, SimpleBrush(15), TriplanarMappingPainter(), tileSize, simplifier, opaqueUpdateHandler, opaqueDeleteHandler);
+                break;
+            }
             case TestShape::SineDistort: {
                 std::cout << "\topaqueLayer.add(sineDistort)"<< std::endl;
                 SphereDistanceFunction function = SphereDistanceFunction(model, tileSize);
@@ -312,26 +333,48 @@ public:
             case TestShape::DirectionalSphereCube:
             case TestShape::DirectionalSphereOctahedron:
             case TestShape::DirectionalSphereDodecahedron:
-            case TestShape::DirectionalSphereIcosahedron: {
+            case TestShape::DirectionalSphereIcosahedron:
+            case TestShape::DirectionalSphereRidged: {
                 const int patternIndex = static_cast<int>(shape) -
                     static_cast<int>(TestShape::DirectionalSphereTriangles);
                 static const char* patternLabels[] = {
                     "triangles", "hexagons", "perlin", "voronoi",
                     "tetrahedron", "cube", "octahedron", "dodecahedron",
-                    "icosahedron"
+                    "icosahedron", "ridged noise"
                 };
+                // Pattern materials are laid out in secondary_sdf id order
+                // (id 1 at slot 0). The catalogue only has entries for these
+                // ten ids, so map explicitly instead of assuming the enum is
+                // contiguous with the full pattern list.
+                static const int patternIds[] = {
+                    secondary_sdf::kTriangles, secondary_sdf::kHexagons,
+                    secondary_sdf::kPerlin, secondary_sdf::kVoronoi,
+                    secondary_sdf::kTetrahedron, secondary_sdf::kCube,
+                    secondary_sdf::kOctahedron, secondary_sdf::kDodecahedron,
+                    secondary_sdf::kIcosahedron, secondary_sdf::kRidgedNoise
+                };
+                static_assert(
+                    sizeof(patternIds) / sizeof(patternIds[0]) ==
+                        static_cast<size_t>(TestShape::DirectionalSphereRidged) -
+                            static_cast<size_t>(TestShape::DirectionalSphereTriangles) + 1,
+                    "directional-sphere pattern map must cover the enum group");
+                static_assert(
+                    sizeof(patternLabels) / sizeof(patternLabels[0]) ==
+                        sizeof(patternIds) / sizeof(patternIds[0]),
+                    "directional-sphere labels must match the pattern map");
                 std::cout << "\topaqueLayer.add(directional sphere, "
                           << patternLabels[patternIndex] << ")" << std::endl;
 
                 Transformation trailModel(objectSize * 0.5f, center, 0.0f, 0.0f, 0.0f);
                 SphereDistanceFunction trail(trailModel, static_cast<float>(tileSize));
-                // Dedicated pattern materials (the first thirteen slots after
+                // Dedicated pattern materials (the first fourteen slots after
                 // the app-only video/demo materials) are configured in the
                 // shared scene material table. Every pattern, including the
-                // animated Voronoi cells, is evaluated live on the GPU; the
-                // octree stores only the base swept sphere.
+                // animated Voronoi cells and ridged noise, is evaluated live
+                // on the GPU; the octree stores only the base swept sphere.
                 const int patternMaterial =
-                    static_cast<int>(scenePatternMaterialBase()) + patternIndex;
+                    static_cast<int>(scenePatternMaterialBase()) +
+                    patternIds[patternIndex] - 1;
                 opaqueLayer.apply(AddSignedDistanceOperation(), trail,
                                   SimpleBrush(patternMaterial), TriplanarMappingPainter(),
                                   static_cast<float>(tileSize), simplifier,

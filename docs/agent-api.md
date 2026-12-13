@@ -249,9 +249,11 @@ Brush fields accepted by `brush.add`/`brush.set`/`brush.stroke`:
 - `sweepMode` for `brush.apply` (uses `previousPosition`)
 - `yaw`, `pitch`, `roll` or a quaternion in `orientation`
 - `useInterpolation` + `interpolationFactor`
-- `useEffect`, `effectType` (`0..3` Perlin/Voronoi/Sine variants),
+- `useEffect`, `effectType` (`0` PerlinDistort, `1` PerlinCarve,
+  `2` SineDistort, `3` VoronoiCarve, `4` RidgedNoiseDistort,
+  `5` RidgedNoiseCarve),
   `effectAmplitude`, `effectFrequency`, `effectThreshold`, `effectCellSize`
-- `useSecondarySdf`, `secondarySdfType`, `secondarySdfDisplacement`,
+- `useSecondarySdf`, `secondarySdfType` (`0..14`), `secondarySdfDisplacement`,
   `secondarySdfRepeat`
 
 Example — stamp a yellow swept sphere across the opaque layer:

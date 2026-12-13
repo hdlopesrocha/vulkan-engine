@@ -8,10 +8,13 @@ GLSL mirrors of the CPU brush distance effects in [`sdf/effects/`](../../../../s
 
 | File / folder | Purpose |
 |---------------|---------|
-| `Effects.glsl` | Umbrella include that pulls in the common helper and all four effect mirrors. |
+| `Effects.glsl` | Umbrella include that pulls in the common helper and all effect mirrors. |
 | `EffectsCommon.glsl` | Shared brightness/contrast transfer `sdfEffectBc()` matching the CPU effect base. |
 | `PerlinDistort.glsl` | Six-octave vector Perlin domain warp used by `PerlinDistortDistanceEffect`. |
 | `PerlinCarve.glsl` | Positive-only thresholded fractal noise added to the distance, mirroring `PerlinCarveDistanceEffect`. |
+| `RidgedNoiseCommon.glsl` | Normalized six-octave ridged field `(1 - abs(Perlin))^2`, shared by the ridged distort/carve mirrors. |
+| `RidgedNoiseDistort.glsl` | Three decorrelated ridged fields remapped to `[-1, 1]` and used as a domain warp by `RidgedNoiseDistortDistanceEffect`. |
+| `RidgedNoiseCarve.glsl` | Positive-only thresholded ridged field added to the distance, mirroring `RidgedNoiseCarveDistanceEffect`. |
 | `SineDistort.glsl` | Three separable sine/cosine products used as a domain warp by `SineDistortDistanceEffect`. |
 | `VoronoiCarve.glsl` | Voronoi cell carve; the CPU `stb_perlin` cell offsets are replaced by a documented deterministic integer hash. |
 

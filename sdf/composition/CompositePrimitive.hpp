@@ -19,7 +19,9 @@ struct CompositePrimitive {
     float minSize = 30.0f;
 
     bool useEffect = false;
-    int effectType = 0; // 0 PerlinDistort, 1 PerlinCarve, 2 SineDistort, 3 VoronoiCarve
+    int effectType = 0; // 0 PerlinDistort, 1 PerlinCarve, 2 SineDistort,
+                        // 3 VoronoiCarve, 4 RidgedNoiseDistort,
+                        // 5 RidgedNoiseCarve.
     float effectAmplitude = 48.0f;
     float effectFrequency = 0.003f;
     float effectThreshold = 0.1f;

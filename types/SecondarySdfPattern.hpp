@@ -6,8 +6,9 @@
 //
 // Types 1..4 are mask patterns (scales / noise), 5..9 are the five Platonic
 // solids, 10..12 are the shared geometric-primitive patterns introduced with
-// the sphere/cone/cylinder extension, and 13 is the stellated icosahedron
-// reused from StarIcosahedronDistanceFunction.
+// the sphere/cone/cylinder extension, 13 is the stellated icosahedron
+// reused from StarIcosahedronDistanceFunction, and 14 is the ridged-noise
+// mask added after the solids so existing ids stay stable.
 namespace secondary_sdf {
 
 inline constexpr int kTexture = 0;
@@ -24,7 +25,8 @@ inline constexpr int kSphere = 10;
 inline constexpr int kCone = 11;
 inline constexpr int kCylinder = 12;
 inline constexpr int kStarIcosahedron = 13;
-inline constexpr int kCount = 14;
+inline constexpr int kRidgedNoise = 14;
+inline constexpr int kCount = 15;
 
 inline constexpr const char* kNames[kCount] = {
     "Texture",
@@ -40,7 +42,8 @@ inline constexpr const char* kNames[kCount] = {
     "Sphere",
     "Cone",
     "Cylinder",
-    "Stellated Icosahedron"};
+    "Stellated Icosahedron",
+    "Ridged Noise"};
 
 // Destination choices for the smooth primitive-to-primitive blend. Index 0 is
 // "no blend"; the remaining entries are the solid shapes that share the local
@@ -86,7 +89,7 @@ inline bool isSolid(int type) {
 }
 
 inline bool isGeometric(int type) {
-    return type >= kTetrahedron && type < kCount;
+    return type >= kTetrahedron && type <= kStarIcosahedron;
 }
 
 // Map a blend-destination combo index (0 = None) to a pattern id.

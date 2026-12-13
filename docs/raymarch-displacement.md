@@ -62,7 +62,7 @@ is enabled independently per material by a non-zero
 | Offset | `displacementOffset` | Normalized height bias (+0.5 raises the neutral surface by half the amplitude) |
 | Bounds | `displacementBounds` | Optional clamp on `|h|` in world units (0 = `|amplitude| * strength`) |
 | Texture | `displacementTexture` | Height layer used for displacement (-1 = the material's own layer, otherwise resolved through the brush map) |
-| Pattern | `displacementPattern` | 0 = texture, 1 = triangles, 2 = hexagons, 3 = Perlin, 4 = Voronoi, 5..9 = Platonic solids, 10 = sphere, 11 = cone, 12 = cylinder, 13 = stellated icosahedron |
+| Pattern | `displacementPattern` | 0 = texture, 1 = triangles, 2 = hexagons, 3 = Perlin, 4 = Voronoi, 5..9 = Platonic solids, 10 = sphere, 11 = cone, 12 = cylinder, 13 = stellated icosahedron, 14 = ridged noise |
 | Pattern operation | `displacementPatternOperation` | `Displace` (surface offset) or `Union` / `Intersection` / `Subtraction` against the primary octree SDF |
 | Pattern scale | `displacementPatternDisplacement` | Peak world-unit scale displacement / secondary-SDF feature scale (Voronoi: the carved border gap); in Displace mode it is the peak surface offset |
 | Pattern repeat | `displacementPatternRepeat` | World-unit size of one pattern cell |
@@ -216,8 +216,12 @@ octree. A material selects it with `displacementPattern`:
   tip points along `-velocity`; its base is on the trailing side.
 * **Hexagonal scales** — a staggered grid of pointed hexagons using the same
   `-velocity` orientation.
-* **Perlin noise** — animated 4-octave 3D FBM, advected by the full segment
+* **Perlin noise** — animated 2-octave 3D FBM, advected by the full segment
   velocity vector.
+* **Ridged noise** — animated 3-octave `(1 - |Perlin|)^2` field. The abs fold
+  produces sharp ridge crests instead of the smooth Perlin undulation; the
+  field is advected by the segment velocity and uses the same repeat/wavelength
+  contract as the Perlin mask.
 * **Voronoi cells** — animated cellular field. In the CSG modes it is a true
   3D jittered lattice evaluated live on the GPU: the sign is inverted relative
   to a wall Voronoi, so the cell interiors are solid and the border gap is
@@ -251,15 +255,20 @@ the original source and destination geometry is reproduced exactly. The star,
 Platonic reference circumradii and the blend math are detailed in
 `docs/secondary_sdf_blending.md`.
 
-The mask patterns (triangles, hexagons, Perlin, Voronoi) use a cylindrical
+The scale masks (triangles, hexagons) and the Voronoi mask use a cylindrical
 frame around the brush segment velocity:
 `u = dot(p, axis)`, `v = angle(p - axis * dot(p, axis)) * radius`. Using a
 stable world-frame cylinder instead of a per-sample tangent frame is what
 keeps the scalar field continuous across octree cells. `u` animates from
 `appTime - segmentTime` and `v` uses the local radius, so triangles/hexagons
-stay cell-sized around the trail. The pattern height is multiplied by
-`displacementPatternDisplacement`, `displacementStrength` and the segment
-intensity, then clamped to the same conservative bound used by the march.
+stay cell-sized around the trail. The Perlin and ridged-noise masks use a 3D
+domain `q = p / repeat + velocity * age / repeat` with the same age drift, so
+the noise travels along the stroke and remains continuous across cells. The
+pattern height is multiplied by `displacementPatternDisplacement`,
+`displacementStrength` and the segment intensity, then clamped to the same
+conservative bound used by the march. The CSG step applies an extra
+conservative scale for the sharp ridged mask so its crests cannot overstep the
+half-distance bound.
 
 The solid patterns (Platonic and the new primitives) share one world-space
 cell lattice and orientation frame. Local `+Y` follows the selected axis, the
@@ -307,12 +316,13 @@ widget. Applying the brush synchronizes the fields into the material's packed
 GPU block; selecting a different brush does not retroactively change an
 already-painted material until it is applied.
 
-The catalogue contains `SweptDirectionalSphereTriangles` and
-`SweptDirectionalSphereHexagons`: a tapered capsule from zero radius to the
-usual test-object radius, painted with dedicated pattern materials 38/39. The
-focused `VULKAN_PATTERN_TEST=1` scene uses thirteen swept spheres over a slab,
+The catalogue's Directional Sphere test shapes paint the dedicated pattern
+materials through `scenePatternMaterialBase() + pattern id - 1`, covering the
+mask patterns and the Platonic solids; their material slots live in the
+runtime pattern block, not at hard-coded indices. The
+focused `VULKAN_PATTERN_TEST=1` scene uses fourteen swept spheres over a slab,
 covering all patterns including sphere, cone, cylinder, the stellated
-icosahedron and the live animated Voronoi cells. The `VULKAN_BLEND_TEST=1`
+icosahedron, ridged noise and the live animated Voronoi cells. The `VULKAN_BLEND_TEST=1`
 scene stamps five primary envelopes with blend values `0/0.25/0.5/0.75/1` for
 the mandatory pairings. Both scenes show the pattern/field clearly in debug
 view 52. All patterns are GPU-only: the octree stores just the swept-sphere
@@ -498,11 +508,11 @@ sphere test scene, geometry filling the view):
 | Blend scene, 5 envelopes, target disabled | ~271 ms |
 | Blend scene, sphere -> cylinder | ~294 ms |
 | Blend scene, sphere -> star | ~354 ms |
-| Pattern test, 13 objects, star disabled | ~333 ms |
-| Pattern test, 13 objects, star enabled | ~525 ms |
+| Pattern test from the blend extension, 13 objects, star disabled | ~333 ms |
+| Pattern test from the blend extension, 13 objects, star enabled | ~525 ms |
 
 The star field evaluates 80 planes plus 20 bounding-sphere lower bounds per
-sample; the one star object adds roughly 190 ms to the crowded 13-object test
+sample; the one star object adds roughly 190 ms to that crowded 13-object test
 scene. It adds no octree nodes or draw calls. The blend scene's cylinder
 transition adds about 8% over the no-target baseline, while the star target
 adds about 31%.
@@ -522,7 +532,7 @@ VULKAN_TEST_FRAMES=24 ./scripts/test_raymarch_displacement.sh
 ```
 
 It covers baseline, positive/negative amplitude, high frequency, offset/bounds,
-procedural source, AO off, the displaced-normal debug view, the 13-pattern
+procedural source, AO off, the displaced-normal debug view, the 14-pattern
 scene, CSG modes, the five blend values, the mandatory blend pairings, fixed
 axis, stroke ramp, subtraction and the full-map smoke case. It fails on any
 validation error or device loss. `VULKAN_DEBUG_MODE=<id>` selects any debug

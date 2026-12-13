@@ -14,7 +14,8 @@ is folded into the SDF (`F(p) = d(p) - h(p)`), so camera and shadow rays hit the
 actual displaced zero set without tessellating or subdividing the octree. See
 [docs/raymarch-displacement.md](docs/raymarch-displacement.md). Displacement can
 come from a height texture or from a GPU-only secondary SDF (scales, Perlin,
-Voronoi, polyhedra) combined by union, intersection or subtraction; see
+ridged noise, Voronoi, polyhedra) combined by union, intersection or
+subtraction; see
 [docs/secondary_sdf_primitives.md](docs/secondary_sdf_primitives.md) and
 [docs/secondary_sdf_blending.md](docs/secondary_sdf_blending.md).
 

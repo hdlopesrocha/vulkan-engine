@@ -2,6 +2,8 @@
 
 #include "../effects/PerlinCarveDistanceEffect.hpp"
 #include "../effects/PerlinDistortDistanceEffect.hpp"
+#include "../effects/RidgedNoiseCarveDistanceEffect.hpp"
+#include "../effects/RidgedNoiseDistortDistanceEffect.hpp"
 #include "../effects/SineDistortDistanceEffect.hpp"
 #include "../effects/VoronoiCarveDistanceEffect.hpp"
 
@@ -40,6 +42,19 @@ BrushSdfFunctionBundle::BrushSdfFunctionBundle(const CompositePrimitive& primiti
                 *base_, primitive.effectAmplitude, primitive.effectCellSize, glm::vec3(0),
                 primitive.effectBrightness, primitive.effectContrast, model, minSize);
             break;
+        case 4:
+            effect_ = std::make_unique<RidgedNoiseDistortDistanceEffect>(
+                *base_, primitive.effectAmplitude, primitive.effectFrequency, glm::vec3(0),
+                primitive.effectBrightness, primitive.effectContrast, model, minSize);
+            break;
+        case 5: {
+            auto carve = std::make_unique<RidgedNoiseCarveDistanceEffect>(
+                *base_, primitive.effectAmplitude, primitive.effectFrequency, glm::vec3(0),
+                primitive.effectBrightness, primitive.effectContrast, model, minSize);
+            carve->threshold = primitive.effectThreshold;
+            effect_ = std::move(carve);
+            break;
+        }
         default: break;
     }
     if (effect_) function_ = effect_.get();

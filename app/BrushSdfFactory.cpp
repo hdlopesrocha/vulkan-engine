@@ -9,6 +9,8 @@
 #include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
 #include "../sdf/effects/PerlinCarveDistanceEffect.hpp"
 #include "../sdf/effects/PerlinDistortDistanceEffect.hpp"
+#include "../sdf/effects/RidgedNoiseCarveDistanceEffect.hpp"
+#include "../sdf/effects/RidgedNoiseDistortDistanceEffect.hpp"
 #include "../sdf/effects/SineDistortDistanceEffect.hpp"
 #include "../sdf/effects/VoronoiCarveDistanceEffect.hpp"
 #include "../space/Octree.hpp"
@@ -87,6 +89,25 @@ void applyBrushWithEffect(const BrushEntry& entry, SignedDistanceFunction& func,
                 octree.apply(op, effect, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
                 break;
             }
+            case 4: {
+                RidgedNoiseDistortDistanceEffect effect(func,
+                    entry.effectAmplitude, entry.effectFrequency,
+                    glm::vec3(0), entry.effectBrightness, entry.effectContrast,
+                    model, minSize);
+                octree.apply(op, effect, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
+                break;
+            }
+            case 5: {
+                RidgedNoiseCarveDistanceEffect effect(func,
+                    entry.effectAmplitude, entry.effectFrequency,
+                    glm::vec3(0), entry.effectBrightness, entry.effectContrast,
+                    model, minSize);
+                // Keep the brush's UI threshold in effect while the
+                // constructor stays aligned with the other carve effects.
+                effect.threshold = entry.effectThreshold;
+                octree.apply(op, effect, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
+                break;
+            }
             default:
                 octree.apply(op, func, brush, TriplanarMappingPainter(), minSize, simplifier, updateHandler, deleteHandler);
                 break;
@@ -157,6 +178,10 @@ void computeBrushBounds(const BrushEntry& entry, const glm::vec3& sweepStart,
         float pad = entry.effectAmplitude * 1.97f;
         if (entry.effectType == 2) pad = entry.effectAmplitude * 0.5f;
         else if (entry.effectType == 3) pad = std::abs(entry.effectAmplitude * entry.effectContrast);
+        else if (entry.effectType == 4 || entry.effectType == 5) {
+            pad = std::abs(entry.effectAmplitude) *
+                  std::max(1.0f, std::abs(entry.effectContrast));
+        }
         bounds.radius += pad;
     }
     boundsRadius = std::max(bounds.radius, 0.1f) * 1.05f;

@@ -20,8 +20,8 @@ struct Material {
     vec4 displacementParams;
     // Secondary SDF pattern: x = type (0 texture, 1 triangles, 2 hexagons,
     // 3 Perlin, 4 Voronoi, 5..9 platonic solids, 10..12 sphere/cone/cylinder,
-    // 13 stellated icosahedron), y = peak displacement, z = world-unit repeat,
-    // w = segment time.
+    // 13 stellated icosahedron, 14 ridged noise), y = peak displacement,
+    // z = world-unit repeat, w = segment time.
     vec4 patternParams;
     // Dragged segment: xyz = world-space velocity (m/s), w = intensity [0..1].
     vec4 segmentParams;

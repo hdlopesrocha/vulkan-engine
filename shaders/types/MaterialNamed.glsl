@@ -45,8 +45,8 @@ struct MaterialNamed {
     int displacementTexture;    // -1 = material's own height layer
     // Secondary SDF pattern (0 = texture, 1 = triangles, 2 = hexagons,
     // 3 = Perlin, 4 = Voronoi, 5..9 = platonic solids, 10..12 =
-    // sphere/cone/cylinder, 13 = stellated icosahedron), peak displacement,
-    // world-unit repeat, segment time/velocity/intensity.
+    // sphere/cone/cylinder, 13 = stellated icosahedron, 14 = ridged noise),
+    // peak displacement, world-unit repeat, segment time/velocity/intensity.
     int displacementPattern;
     // Pattern 4 in the CSG modes evaluates the live animated 3D Voronoi cell
     // field instead of the 2D wall noise.

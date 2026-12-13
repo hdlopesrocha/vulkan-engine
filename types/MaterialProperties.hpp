@@ -107,7 +107,8 @@ struct MaterialProperties {
     // by the brush segment velocity. 0 = texture path, 1 = triangular scales,
     // 2 = hexagonal scales, 3 = animated Perlin, 4 = animated Voronoi,
     // 5..9 = tetrahedron/cube/octahedron/dodecahedron/icosahedron reliefs,
-    // 10..12 = sphere/cone/cylinder primitives, 13 = stellated icosahedron.
+    // 10..12 = sphere/cone/cylinder primitives, 13 = stellated icosahedron,
+    // 14 = ridged noise.
     // The pattern is never stored in the octree.
     int displacementPattern = 0;
     // How the pattern combines with the primary octree SDF. Displace keeps the

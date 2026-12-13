@@ -45,7 +45,8 @@ struct BrushEntry {
     float minSize = 30.0f;
     // Optional SDF effect
     bool useEffect = false;
-    // Effect type: 0=PerlinDistort, 1=PerlinCarve, 2=SineDistort, 3=VoronoiCarve
+    // Effect type: 0=PerlinDistort, 1=PerlinCarve, 2=SineDistort,
+    // 3=VoronoiCarve, 4=RidgedNoiseDistort, 5=RidgedNoiseCarve.
     int effectType = 0;
     float effectAmplitude = 48.0f;
     float effectFrequency = 0.003f;
@@ -77,7 +78,7 @@ struct BrushEntry {
     // material state.
     // 0 = texture, 1 = triangles, 2 = hexagons, 3 = Perlin, 4 = Voronoi,
     // 5..9 = platonic solids, 10..12 = sphere/cone/cylinder primitives,
-    // 13 = stellated icosahedron.
+    // 13 = stellated icosahedron, 14 = ridged noise.
     bool useSecondarySdf = false;
     int secondarySdfType = 1;
     // Displace folds the pattern into the surface; Union/Intersection/

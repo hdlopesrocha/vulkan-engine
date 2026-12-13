@@ -19,7 +19,8 @@
 // destination geometry instead of a sphere-clipped or a periodic union.
 //
 // The loader uses pattern material slots 8..12 (icosahedron..stellated
-// icosahedron) because those are the last five of the reserved pattern range.
+// icosahedron), five of the fourteen reserved pattern materials. The later
+// ridged-noise slot (13) is not part of this five-value blend set.
 // app::SceneMaterialOverrides::applyBlendTest() overwrites their source/target/dimensions
 // after the normal catalogue defaults; this class only owns geometry and the
 // material indices.

@@ -29,9 +29,15 @@
 constexpr uint32_t kSceneMixerCount = 33;
 constexpr uint32_t kScenePaintMargin = 2;  // editable placeholder + spare
 
+// Shared explicit-weight Texture Mixer brush slots placed between the app-only
+// extra materials and the secondary-SDF pattern block. MyApp allocates this
+// many mixer brushes before the pattern materials.
+constexpr uint32_t kSceneTextureMixerBrushCount = 32;
+
 // Extra material slots the app appends after the editable paint layer: four
-// video materials plus one demo material. The secondary-SDF pattern materials
-// follow them, so both ranges must stay outside the source/mixer layers.
+// video materials plus one demo material. The shared texture-mixer brush slots
+// and then the secondary-SDF pattern materials follow them, so both ranges
+// must stay outside the source/mixer layers.
 constexpr uint32_t kSceneVideoMaterialCount = 4;
 constexpr uint32_t kSceneExtraMaterialCount = kSceneVideoMaterialCount + 1;
 
@@ -67,9 +73,10 @@ std::vector<SceneTextureTriple> sceneTextureTriples();
 std::vector<SceneMixerDesc> sceneMixerDescs();
 
 // First secondary-SDF pattern material when the full app material list is
-// built (source triples + mixers + paint margin + extra slots). Scene content
-// that paints the catalogue patterns must derive its index from this instead
-// of a literal, or a texture import shifts the pattern range.
+// built (source triples + mixers + paint margin + extra slots + the shared
+// texture-mixer brush slots). Scene content that paints the catalogue
+// patterns must derive its index from this instead of a literal, or a texture
+// import shifts the pattern range.
 size_t scenePatternMaterialBase();
 
 // Bit i set = material i seeds grass-blade placement. Covers the LandBrush

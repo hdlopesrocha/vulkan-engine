@@ -85,7 +85,8 @@ void SceneMaterialOverrides::applyPatternTest() {
         const size_t index = patternBase_ + i;
         MaterialProperties& m = materials_[index];
         if (disableNewPrimitives &&
-            i >= static_cast<size_t>(secondary_sdf::kSphere - 1)) {
+            (secondary_sdf::isPrimitive(m.displacementPattern) ||
+             secondary_sdf::isStar(m.displacementPattern))) {
             m.displacementPattern = secondary_sdf::kTexture;
             m.displacementStrength = 0.0f;
         }

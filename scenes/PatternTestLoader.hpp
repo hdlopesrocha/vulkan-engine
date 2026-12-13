@@ -12,7 +12,7 @@
 #include "../types/SecondarySdfPattern.hpp"
 
 // Focused deterministic scene for secondary-SDF displacement: a neutral slab
-// and two swept directional spheres (triangular and hexagonal patterns). The
+// and fourteen swept directional spheres, one per non-texture pattern. The
 // objects use the same swept-envelope construction as the catalogue entries;
 // the patterns themselves are GPU-only material state.
 class PatternTestLoader : public SceneLoaderCallback {
@@ -44,9 +44,12 @@ public:
             "triangles", "hexagons", "perlin", "voronoi",
             "tetrahedron", "cube", "octahedron", "dodecahedron",
             "icosahedron", "sphere", "cone", "cylinder",
-            "stellated icosahedron"
+            "stellated icosahedron", "ridged noise"
         };
-        // Thirteen swept spheres in a 3x5 grid, ordered like the pattern enum.
+        static_assert(sizeof(labels) / sizeof(labels[0]) ==
+                          static_cast<size_t>(secondary_sdf::kCount - 1),
+                      "pattern test labels must cover every non-texture pattern");
+        // Fourteen swept spheres in a 3x5 grid, ordered like the pattern enum.
         for (int i = 0; i < secondary_sdf::kCount - 1; ++i) {
             const float x = static_cast<float>(i % 3 - 1) * 150.0f;
             const float z = static_cast<float>(i / 3 - 2) * 140.0f;

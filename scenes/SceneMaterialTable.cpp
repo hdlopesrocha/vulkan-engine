@@ -136,10 +136,11 @@ std::vector<SceneTextureTriple> sceneTextureTriples() {
 }
 
 size_t scenePatternMaterialBase() {
-    // Source + generated mixers, then the editable paint layer, the spare and
-    // the app-only video/demo slots. Mirrors MyApp::setupTexturesFinish().
+    // Source + generated mixers, then the editable paint layer, the spare,
+    // the app-only video/demo slots and the shared texture-mixer brush slots.
+    // Mirrors MyApp::setupTexturesFinish().
     return sceneTextureTriples().size() + kSceneMixerCount + 1 +
-           kSceneExtraMaterialCount;
+           kSceneExtraMaterialCount + kSceneTextureMixerBrushCount;
 }
 
 std::vector<SceneMixerDesc> sceneMixerDescs() {
@@ -340,6 +341,7 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount,
         setPattern(11u, secondary_sdf::kCylinder, "cylinder");
         setPattern(12u, secondary_sdf::kStarIcosahedron,
                    "stellated icosahedron");
+        setPattern(13u, secondary_sdf::kRidgedNoise, "ridged noise");
     }
 
     // Grass/foliage biome layers receive the weather/season foliage tint in

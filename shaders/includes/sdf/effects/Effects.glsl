@@ -7,5 +7,8 @@
 #include "PerlinCarve.glsl"
 #include "SineDistort.glsl"
 #include "VoronoiCarve.glsl"
+#include "RidgedNoiseCommon.glsl"
+#include "RidgedNoiseDistort.glsl"
+#include "RidgedNoiseCarve.glsl"
 
 #endif // SDF_EFFECTS_GLSL

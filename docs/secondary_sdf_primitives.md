@@ -7,8 +7,9 @@ The secondary SDF pattern system previously supported two scale masks
 solids. This change adds **sphere**, **cone** and **cylinder** primitives to
 the same GPU-only secondary field. They share one cell lattice, one orientation
 frame, one variation mechanism and one CSG path with the existing solids. A
-later extension adds the existing **stellated icosahedron** and smooth
-solid-to-solid blending; see `docs/secondary_sdf_blending.md`.
+later extension adds the existing **stellated icosahedron**, smooth
+solid-to-solid blending (`docs/secondary_sdf_blending.md`) and the
+**ridged-noise** mask (pattern id 14).
 
 The primary octree SDF is unchanged. The new shapes are never stored in the
 octree and do not add per-primitive nodes: the raymarcher evaluates them from
@@ -183,18 +184,18 @@ material panel shows the resolved fixed axis.
 - `MyApp.cpp` — brush/material sync, pattern count, headless overrides.
 - `scenes/SceneMaterialController.cpp`, `scenes/SceneMaterialTable.cpp` — the
   pattern materials for the catalogue/test scenes (including the stellated
-  icosahedron).
-- `scenes/PatternTestLoader.hpp` — 3x5 test grid with sphere/cone/cylinder and
-  the stellated icosahedron.
+  icosahedron and ridged noise).
+- `scenes/PatternTestLoader.hpp` — 3x5 test grid with sphere/cone/cylinder,
+  the stellated icosahedron and ridged noise.
 - `scenes/BlendTestLoader.hpp` — five-value smooth-blend scene.
 - `events/NunchukPublisher.cpp`, `space/Octree.*` — Aim surface-normal capture
   for surface-aligned orientation.
 
 ## Test scene and headless controls
 
-`VULKAN_PATTERN_TEST=1` now stamps thirteen swept directional spheres over the
-slab: the original nine patterns plus sphere, cone, cylinder and the stellated
-icosahedron. The pattern
+`VULKAN_PATTERN_TEST=1` now stamps fourteen swept directional spheres over the
+slab: the original nine patterns plus sphere, cone, cylinder, the stellated
+icosahedron and ridged noise. The pattern
 materials are configured at the runtime pattern base, so the test scene follows
 texture-load changes instead of relying on hard-coded indices.
 
@@ -246,8 +247,8 @@ possible without changing the scene. Using the same camera and 20 exit frames:
 
 | Scene | Median frame |
 |---|---|
-| 12 pattern objects (new primitives enabled) | ~637 ms |
-| new primitive objects disabled | ~309 ms |
+| 12-object A/B from the primitive extension (new primitives enabled) | ~637 ms |
+| same A/B, new primitive objects disabled | ~309 ms |
 
 This difference is mostly scene complexity: disabling the three foreground
 objects removes their patterned silhouettes and the extra raymarch work. It is

@@ -380,7 +380,7 @@ void brushEffectWarp(vec3 p, vec3 localP, vec4 effect0, vec4 effect1, uint effec
         vec3 np = localP + (amp * 0.5) * sdfEffectSineDisplacement(localP, freq);
         sampleP = np + translate;
         divisor = 1.0 + 1.5 * amp * freq;
-    } else if (effect != 0u && effect0.w > 1e-6) {
+    } else if (effect == 4u && effect0.w > 1e-6) {
         // VoronoiCarve: conservative world-space SDF (matches the CPU
         // VoronoiCarveDistanceEffect). The 1/sqrt(3) Voronoi value gradient and
         // the 0.3 Perlin domain warp (bounded by 2x) both scale the carve; the
@@ -391,6 +391,21 @@ void brushEffectWarp(vec3 p, vec3 localP, vec4 effect0, vec4 effect1, uint effec
         float maxGrad = abs(amp * contrast) * 2.0 / (sqrt(3.0) * cell);
         bias = -amp * noise;
         divisor = 1.0 + maxGrad;
+    } else if (effect == 5u) {  // RidgedNoiseDistort
+        // Conservative bound: the normalized ridge field has an analytic
+        // gradient bound of 18.3 per unit frequency; remapping it to [-1, 1]
+        // doubles that to 36.6.
+        vec3 n = sdfEffectRidgedDistort(localP, freq, brightness, contrast);
+        sampleP = localP + amp * n + translate;
+        divisor = 1.0 + 36.6 * abs(amp) * freq *
+                        max(1.0, abs(contrast));
+    } else if (effect == 6u) {  // RidgedNoiseCarve
+        float noise = sdfEffectBc(
+            sdfEffectRidgedCarveFractal(localP, effect0.z, freq),
+            brightness, contrast);
+        bias = noise * amp;
+        divisor = 1.0 + 18.3 * abs(amp) * freq *
+                        max(1.0, abs(contrast));
     }
     // effect == 0 (off) and a zero-cell VoronoiCarve fall through with no
     // distortion: sampleP = p, bias = 0, divisor = 1 (the old early returns).

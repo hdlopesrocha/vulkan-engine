@@ -25,7 +25,8 @@ const char* Brush3dWidget::sdfTypeNames[] = {
 const char* Brush3dWidget::brushModeNames[] = { "Add", "Remove", "Paint" };
 const char* Brush3dWidget::layerNames[] = { "Opaque", "Transparent" };
 const char* Brush3dWidget::effectTypeNames[] = {
-    "Perlin Distort", "Perlin Carve", "Sine Distort", "Voronoi Carve"
+    "Perlin Distort", "Perlin Carve", "Sine Distort", "Voronoi Carve",
+    "Ridged Noise Distort", "Ridged Noise Carve"
 };
 
 static const char* brushControlModeNames[] = {
@@ -414,8 +415,8 @@ void Brush3dWidget::renderEntry(int index) {
         if (ImGui::DragFloat("Amplitude", &e.effectAmplitude, 0.5f, 0.0f, 1000.0f)) dirty = true;
         if (ImGui::DragFloat("Frequency", &e.effectFrequency, 0.0001f, 0.0001f, 1.0f, "%.4f")) dirty = true;
 
-        // PerlinCarve threshold
-        if (e.effectType == 1) {
+        // PerlinCarve / RidgedNoiseCarve threshold
+        if (e.effectType == 1 || e.effectType == 5) {
             if (ImGui::DragFloat("Threshold", &e.effectThreshold, 0.01f, 0.0f, 1.0f)) dirty = true;
         }
         // Voronoi cell size

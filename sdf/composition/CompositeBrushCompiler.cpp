@@ -77,7 +77,7 @@ CompositePrimitiveGpu toGpu(const CompositePrimitive& primitive) {
     gpu.sweepStart = glm::vec4(primitive.previousTranslate, 1.0f);
     gpu.flags = glm::uvec4(
         static_cast<uint32_t>(std::clamp(primitive.sdfType, 0, 11)),
-        primitive.useEffect ? static_cast<uint32_t>(std::clamp(primitive.effectType, 0, 3)) + 1u : 0u,
+        primitive.useEffect ? static_cast<uint32_t>(std::clamp(primitive.effectType, 0, 5)) + 1u : 0u,
         static_cast<uint32_t>(std::max(primitive.materialIndex, 0)),
         primitive.sweepMode ? 1u : 0u);
     gpu.bevel = glm::vec4(tetraBevel(primitive), 0.0f, 0.0f, 0.0f);

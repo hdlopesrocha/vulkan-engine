@@ -93,7 +93,7 @@ run_case secondary_sdf_zero_scale \
 # 7c2. Secondary SDF CSG modes: union, intersection and subtraction against
 # the primary octree field. All three must remain validation-clean and keep
 # the inherited-LOD shadow path. Union uses a larger repeat: the union of all
-# thirteen periodic solids fills the full-screen test view, and the default
+# fourteen periodic patterns fills the full-screen test view, and the default
 # 48-unit repeat can cross the integrated GPU watchdog. The larger repeat is
 # the stable coverage case; the primitive/Platonic union path is unchanged.
 run_case secondary_sdf_union VULKAN_PATTERN_TEST=1 VULKAN_SECONDARY_SDF_OP=1 \
@@ -175,6 +175,11 @@ for n in secondary_sdf secondary_sdf_primitives secondary_sdf_fixed_axis \
     if ! grep -q "pattern test: swept sphere stellated icosahedron" \
         "logs/run-displacement-${n}.log"; then
         echo "FAIL: stellated icosahedron pattern object missing in ${n}" >&2
+        exit 1
+    fi
+    if ! grep -q "pattern test: swept sphere ridged noise" \
+        "logs/run-displacement-${n}.log"; then
+        echo "FAIL: ridged-noise pattern object missing in ${n}" >&2
         exit 1
     fi
 done

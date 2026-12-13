@@ -5,6 +5,7 @@
 
 #include "../server/AgentApi.hpp"
 #include "../types/BrushEntry.hpp"
+#include "../types/SecondarySdfPattern.hpp"
 #include "../utils/Layer.hpp"
 #include "../vulkan/renderer/SceneRenderer.hpp"
 
@@ -264,7 +265,7 @@ bool agentApplyBrushFields(const agentjson::Value& src, BrushEntry& e, std::stri
         e.useEffect = agentBoolish(useEffect, e.useEffect);
     if (const agentjson::Value* effectType = src.find("effectType"))
         if (effectType->isNumber())
-            e.effectType = std::clamp(static_cast<int>(effectType->asNumber()), 0, 3);
+            e.effectType = std::clamp(static_cast<int>(effectType->asNumber()), 0, 5);
     if (const agentjson::Value* amplitude = src.find("effectAmplitude"))
         if (amplitude->isNumber()) e.effectAmplitude = static_cast<float>(amplitude->asNumber());
     if (const agentjson::Value* frequency = src.find("effectFrequency"))
@@ -277,7 +278,9 @@ bool agentApplyBrushFields(const agentjson::Value& src, BrushEntry& e, std::stri
         e.useSecondarySdf = agentBoolish(useSecondary, e.useSecondarySdf);
     if (const agentjson::Value* secondaryType = src.find("secondarySdfType"))
         if (secondaryType->isNumber())
-            e.secondarySdfType = std::clamp(static_cast<int>(secondaryType->asNumber()), 0, 9);
+            e.secondarySdfType = std::clamp(
+                static_cast<int>(secondaryType->asNumber()), 0,
+                secondary_sdf::kCount - 1);
     if (const agentjson::Value* secondaryDisp = src.find("secondarySdfDisplacement"))
         if (secondaryDisp->isNumber())
             e.secondarySdfDisplacement = static_cast<float>(secondaryDisp->asNumber());

@@ -10,7 +10,7 @@
 namespace scene {
 
 // Owns the application-global secondary-SDF pattern material range. MusicScene
-// and the catalogue scenes share the same nine slots, so this class is the one
+// uses the first nine of the fourteen catalogue slots; this class is the one
 // place that decides their direction/operation and the music modulation.
 class SceneMaterialController {
 public:
@@ -21,7 +21,7 @@ public:
     SceneMaterialController(std::vector<MaterialProperties>& materials,
                             UploadFn upload);
 
-    // First of the nine pattern material slots (materialCount - 9).
+    // First of the fourteen pattern material slots.
     void setPatternBase(size_t base) { patternBase_ = base; }
     size_t patternBase() const { return patternBase_; }
 

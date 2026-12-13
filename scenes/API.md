@@ -240,7 +240,7 @@ Layout of the music-reactive capsule scene.
 
 ### `PatternTestLoader` (`PatternTestLoader.hpp`)
 
-Focused deterministic scene for secondary-SDF displacement: a neutral slab and thirteen swept directional spheres. Derives from `SceneLoaderCallback`.
+Focused deterministic scene for secondary-SDF displacement: a neutral slab and fourteen swept directional spheres. Derives from `SceneLoaderCallback`.
 - `void setPatternMaterialBase(size_t base)` — first pattern material slot.
 - `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — stamps the slab and swept spheres.
 - `SceneCameraPose cameraPose() const override` — framing pose.
@@ -336,12 +336,12 @@ One independently owned scene document: CPU octrees/chunk state, persisted camer
 
 ### `SceneMaterialController` (`SceneMaterialController.hpp`)
 
-Owns the application-global nine secondary-SDF pattern material slots shared by `MusicScene` and the catalogue scenes.
+Owns the application-global fourteen secondary-SDF pattern material slots; `MusicScene` uses the first nine and the catalogue scenes use all fourteen.
 - `using UploadFn = std::function<void(size_t, const MaterialProperties&)>` — uploads one material index to the GPU.
 - `SceneMaterialController(std::vector<MaterialProperties>& materials, UploadFn upload)` — binds the material array and upload callback.
-- `void setPatternBase(size_t base)` / `size_t patternBase() const` — first of the nine pattern slots (`materialCount - 9`).
+- `void setPatternBase(size_t base)` / `size_t patternBase() const` — first of the fourteen pattern slots.
 - `void configurePatterns(bool musicScene)` — `true` points the patterns along the `MusicScene` capsule axes and enables displacement; `false` restores the authored catalogue defaults.
-- `void updateMusic(const MusicAudioFrame& frame)` — modulates the nine pattern materials; no-op while the frame is not playing.
+- `void updateMusic(const MusicAudioFrame& frame)` — modulates the nine music-reactive pattern materials; no-op while the frame is not playing.
 
 ### `SceneDebugOverlayController` (`SceneDebugOverlayController.hpp`)
 
@@ -403,7 +403,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 
 - `std::vector<SceneTextureTriple> sceneTextureTriples()` — the 113 hard-coded texture triples in layer order (new packs append; existing layer indices stay stable).
 - `std::vector<SceneMixerDesc> sceneMixerDescs()` — the thirty-three legacy mixer-slot descriptions (source pair + perlin parameters); `buildSceneMaterialMixLibrary` registers one Terrain Group Mixer per slot in this order, so the targets still continue after the source triples.
-- `size_t scenePatternMaterialBase()` — first secondary-SDF pattern material for the full app material list (source triples + mixers + paint margin + `kSceneExtraMaterialCount`); content that paints catalogue patterns must use it instead of a literal.
+- `size_t scenePatternMaterialBase()` — first secondary-SDF pattern material for the full app material list (source triples + mixers + paint margin + `kSceneExtraMaterialCount` + the shared `kSceneTextureMixerBrushCount` slots); content that paints catalogue patterns must use it instead of a literal.
 - `std::array<uint64_t, 2> sceneGrassBrushMask()` — bit `i` set means material `i` seeds grass-blade placement; two words cover material indices 0-127.
 - `std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount, size_t patternMaterialBase = 0)` — default material properties for `materialCount` layers; `patternMaterialBase` configures the pattern block, and 0 skips it for export tables without the app-only extra materials.
 - `MaterialMixLibrary buildSceneMaterialMixLibrary(uint32_t materialCount, uint32_t firstMixerLayer, uint32_t mixerCount)` — builds the built-in 13-group / 33-terrain-mixer library (`SceneMaterialGroups.hpp`). Groups keep the authored names (Grass, Rock, Soil, Sand, Mud, Forest Floor, Moss, Gravel, Leaves, Snow, Paving, Canyon Rock, Ground Grass), up to four `MaterialVariation`s, one `GroupMixerSettings` mixer and aggregate `vegetationDensity = {grass, bush, ground, tree}` / `vegetationTint = {rgb, canopy}`. Plain terrain materials are registered as level-1 brushes pinned to their assigned variation, so LandBrush and scene brush indices are unchanged; mixer slot `firstMixerLayer + i` resolves to the Terrain Group Mixer authored for `sceneMixerDescs()[i]`. `materialCount` bounds the material indices, and `mixerCount` caps the registered definitions.
@@ -414,7 +414,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 - `constexpr Layer::Id treeLayerId(size_t family, size_t generation)` — layer id for a tree family/generation.
 - `constexpr bool isTreeLayer(Layer::Id id)` — true for the nine global tree layers.
 - `constexpr size_t treeFamilyOfLayer(Layer::Id id)` — family index of a tree layer.
-- `constexpr uint32_t kSceneMixerCount = 33`, `kScenePaintMargin = 2` — material-table layout constants.
+- `constexpr uint32_t kSceneMixerCount = 33`, `kScenePaintMargin = 2`, `kSceneTextureMixerBrushCount = 32` — material-table layout constants (texture-mixer brush slots sit before the secondary-SDF pattern block).
 
 ## Contracts
 

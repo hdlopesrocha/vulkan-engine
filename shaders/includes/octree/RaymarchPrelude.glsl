@@ -1631,8 +1631,10 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
         // Cap the tolerance for a CSG field that includes the star; the real
         // spike surface is still resolved by the bracket refinement.
         if (csgD && material >= 0 &&
-            (materials[material].patternParams.x > 12.5 ||
-             materials[material].patternBlendParams.x > 12.5)) {
+            (int(materials[material].patternParams.x) ==
+                 RM_PATTERN_STAR_ICOSAHEDRON ||
+             int(materials[material].patternBlendParams.x) ==
+                 RM_PATTERN_STAR_ICOSAHEDRON)) {
             eps = min(eps, max(nodeSize * 5.0e-4, 1.0e-4));
         }
 
@@ -1748,10 +1750,14 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
             // wide area) crawl the whole step budget a fraction of a pixel at
             // a time. Detail below this floor is filtered, not resolved.
             // A spatial blend ramp adds |B-A| * dt/ds to the field gradient.
-            // Keep the half-distance step conservative for that case; a
-            // constant blend leaves the scale at 1 and is unchanged.
+            // The ridged-noise mask also exceeds the half-distance gradient
+            // bound at its crests. Keep the half-distance step conservative in
+            // both cases; every other pattern leaves the scale at 1.
             float blendScale = 1.0;
-            if (material >= 0 && materials[material].patternBlendParams.x > 0.5) {
+            if (material >= 0 &&
+                (materials[material].patternBlendParams.x > 0.5 ||
+                 int(materials[material].patternParams.x) ==
+                     RM_PATTERN_RIDGED_NOISE)) {
                 blendScale = rmSecondaryStepScale(rmDisplacementParams(material));
             }
             stepLen = clamp(abs(d) * 0.5 * blendScale,
@@ -2650,10 +2656,13 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                 wavelength = nodeSize * 0.5;
             float feature = clamp(wavelength, nodeSize * 1.0e-4,
                                   nodeSize * 0.5);
-            // Same 1/8-feature band floor and blend-ramp correction as the
-            // camera march.
+            // Same 1/8-feature band floor and conservative mask/blend-ramp
+            // correction as the camera march.
             float blendScale = 1.0;
-            if (material >= 0 && materials[material].patternBlendParams.x > 0.5) {
+            if (material >= 0 &&
+                (materials[material].patternBlendParams.x > 0.5 ||
+                 int(materials[material].patternParams.x) ==
+                     RM_PATTERN_RIDGED_NOISE)) {
                 blendScale = rmSecondaryStepScale(rmDisplacementParams(material));
             }
             stepLen = clamp(abs(d) * 0.5 * blendScale,

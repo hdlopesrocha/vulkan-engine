@@ -38,6 +38,7 @@ Brush-entry editor: target layer, SDF type, material/brush map and file-backed S
 - `void setOnBrushMapChanged(std::function<void(size_t)> cb)` — called with the edited brush index so the app re-uploads it.
 - `static constexpr int kSdfTypeCount = 12` — number of SDF primitive labels.
 - `static const char* sdfTypeNames[]` — primitive labels indexed by `BrushEntry::sdfType`.
+- `static const char* effectTypeNames[]` — effect labels indexed by `BrushEntry::effectType` (Perlin/Voronoi/Sine plus ridged-noise distort/carve).
 
 ### `CompositeBrushWidget` (`CompositeBrushWidget.hpp`)
 

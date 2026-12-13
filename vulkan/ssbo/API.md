@@ -60,7 +60,7 @@ Every field is a `glm::vec4`; offsets are sequential from 0 in 16-byte steps.
 | `layerParams` | 96 | x MaterialKind, y textureIndex (-1 = own layer), z displacement texture layer (-1 = own), w MaterialBlendMode. |
 | `mappingOrigin` | 112 | xyz sphere center, w radius. |
 | `displacementParams` | 128 | x signed amplitude (world units), y frequency/UV scale, z signed height offset (0.5 neutral), w strength [0..1]. |
-| `patternParams` | 144 | x pattern type (0 texture, 1 triangles, 2 hexagons, 3 Perlin, 4 Voronoi, 5..9 platonic solids, 10..12 sphere/cone/cylinder, 13 stellated icosahedron), y peak displacement, z world-unit repeat, w segment time. |
+| `patternParams` | 144 | x pattern type (0 texture, 1 triangles, 2 hexagons, 3 Perlin, 4 Voronoi, 5..9 platonic solids, 10..12 sphere/cone/cylinder, 13 stellated icosahedron, 14 ridged noise), y peak displacement, z world-unit repeat, w segment time. |
 | `segmentParams` | 160 | xyz world-space velocity (m/s), w intensity [0..1]. |
 | `patternShapeParams` | 176 | x radius, y height, z top radius, w per-cell variation [0..1] (world units for x..z). |
 | `patternOrientationParams` | 192 | xyz axis, w mode (0 stroke velocity, 1 fixed). |

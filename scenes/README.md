@@ -49,7 +49,7 @@ the saved `.scene` bundle directory: bundles are read and written through
 | `SceneType.hpp` | Built-in type ids (`empty`, `main`, `open-world`, `lisbon`, `madeira`, `test`, `music`, `pattern-test`, `blend-test`, `displacement-test`, `lighting-test`), factory/presentation metadata (`testShapePicker`, `musicReactive`, `editable`, `globalForest`, `sceneForest`) and the `SceneType` value. |
 | `LoadOptions.hpp` | Loader parameters resolved on the main thread (selected test shape, material slots, settings pointer, tree inputs, foliage snapshot, keep-camera flag). |
 | `SceneTypeRegistry.hpp/.cpp` | Registry of procedural scene factories and `SceneTypeRegistry::builtins()`. |
-| `SceneMaterialController.hpp/.cpp` | Owns the nine secondary-SDF pattern material slots: authored catalogue defaults vs MusicScene axis/displacement setup, plus per-frame music modulation from `MusicAudioFrame`. |
+| `SceneMaterialController.hpp/.cpp` | Owns the fourteen secondary-SDF pattern material slots: authored catalogue defaults vs MusicScene axis/displacement setup (first nine slots), plus per-frame music modulation from `MusicAudioFrame`. |
 | `MusicAudioFrame.hpp` | Compact per-frame music analysis (amplitude, bass/mid/high, beat, playing) consumed by the material layer. |
 | `SceneDebugOverlayController.hpp/.cpp` | Keeps SDF-cube and mesh bounding-box debug overlays in sync with their settings; toggling on performs the one-shot chunk collection. |
 | `SceneWindowLayout.hpp` | Header-only binary split-tree layout for tiled scene panes: open/close/focus/maximize, flattened pane rectangles and draggable splitter handles. |

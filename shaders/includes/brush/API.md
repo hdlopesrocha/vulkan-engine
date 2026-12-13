@@ -96,7 +96,7 @@ Include order: `BrushSdf.glsl` pulls `../noise/Perlin.glsl`, `../sdf/SdfNoise.gl
 | 10 | SVG extrusion (CPU-only; preview uses the tapered-capsule fallback) |
 | 11 | Tetrahedron |
 
-`xFlags.y` effect ids: 0 off, 1 PerlinDistort, 2 PerlinCarve, 3 SineDistort, 4+ VoronoiCarve.
+`xFlags.y` effect ids: 0 off, 1 PerlinDistort, 2 PerlinCarve, 3 SineDistort, 4 VoronoiCarve, 5 RidgedNoiseDistort, 6 RidgedNoiseCarve.
 
 ## Contracts
 
