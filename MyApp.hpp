@@ -4520,7 +4520,8 @@ public:
             // centre/extent so VideoRenderer can intersect it in this pass.
             VideoRenderer::VideoTestShapeKind videoTestKind =
                 VideoRenderer::VideoTestShapeKind::None;
-            int videoTestSlot = -1;
+            int videoTestSlot = -1;      // logical slot (material index selection)
+            int videoTestLayer = -1;     // physical upload-ring layer the shape samples
             int videoTestMaterial = -1;
             glm::vec3 videoTestCenter(0.0f);
             float videoTestExtent = 40.0f;
@@ -4561,8 +4562,17 @@ public:
                 videoTextureService->setVisible(
                     videoTestKind != VideoRenderer::VideoTestShapeKind::None);
             }
+            // R8: the material stays on the logical slot, but the shape samples
+            // the physical upload-ring layer published by the most recently
+            // completed upload (the base layer before the first upload). The
+            // SDF shaders take it as push-constant params.x, so the shader and
+            // material ABI are unchanged.
+            if (videoTextureService && videoTestSlot >= 0) {
+                videoTestLayer = static_cast<int>(videoTextureService->sampleLayer(
+                    static_cast<uint32_t>(videoTestSlot)));
+            }
             sceneRenderer->videoRenderer->setTestShape(
-                videoTestKind, videoTestMaterial, videoTestSlot,
+                videoTestKind, videoTestMaterial, videoTestLayer,
                 videoTestCenter, videoTestExtent);
 
             // Video pass interval (20/21): owned by the main command buffer and

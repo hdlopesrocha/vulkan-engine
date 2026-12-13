@@ -662,15 +662,19 @@ Each recommendation lists problem, mechanism, expected gain, cost, quality,
 complexity and measurement. Gains are labelled \textbf{[E]}/\textbf{[H]}; no
 measured gain is claimed.
 
-\textbf{Implementation status.} R1, R7, R9 and R10 are implemented in
+\textbf{Implementation status.} R1, R7, R8, R9 and R10 are implemented in
 \file{services/VideoTextureService.*} and wired into \file{MyApp.hpp}: per-clip
 upload/stage counters and CPU/fence-callback timings, newest-frame upload
 coalescing, a visibility gate that stops all off-screen decode/upload work, a
-loop-frame cache with an adaptive request cadence, and stable-id deferred upload
-release with a deferred unload clear. GPU timestamp intervals for the conversion
-dispatch, the mip chain and the upload copy remain future work: the profiler's
-\code{video} interval still covers only the video render pass, so no upload GPU
-time is reported or estimated.
+loop-frame cache with an adaptive request cadence, stable-id deferred upload
+release with a deferred unload clear, and three physical video-array layers per
+logical slot that let a frame sample the last completed upload while the next is
+converted. GPU timestamp intervals for the conversion dispatch, the mip chain
+and the upload copy remain future work: the profiler's \code{video} interval
+still covers only the video render pass, so no upload GPU time is reported or
+estimated; the ring publishes through a persistent upload timeline instead of a
+per-upload binary semaphore. On the single-graphics-queue RADV Renoir used for
+the measurements uploads remain queued between frames (no hardware overlap).
 
 \subsection{R1. Instrument the video path first (P0)}
 
@@ -807,6 +811,23 @@ R8/7 levels). \textbf{Quality.} None. \textbf{Complexity.} Medium--high.
 \item \textbf{Measurement.} New upload GPU interval, frame-time variance,
 \code{avgDecode}.
 \end{itemize}
+
+\textbf{Implemented as}: each logical clip slot owns three physical layers in the
+albedo and R8 roughness arrays; uploads rotate through them (never the published
+layer, at most two busy) and signal one persistent upload timeline. The deferred
+fence callback records completion; \code{updateVideo} registers the timeline wait
+for that exact value with the next frame submit, then publishes the layer through
+\code{VideoTextureService::sampleLayer()} (logical slot and material
+\code{textureIndex} unchanged, physical layer passed as push constant
+\code{params.x}). The upload still waits on the newest frame-timeline value, but
+it is submitted after that frame on the same queue, so the wait costs nothing and
+is the conservative read-before-write; the next frame no longer waits on the
+upload. The 1--2 layer alternative was rejected because publication lag can keep
+one layer current across more than three frames, so a fixed
+\code{kRing}-updates-ago wait does not bound the frames that sampled it. The
+upload remains on the graphics queue: on devices with a single graphics queue
+(the test Renoir) it cannot overlap the render pass in hardware, and a concurrent
+queue would need cross-family ownership transfers.
 
 \subsection{R9. Fix decode scheduling and prefetch loops (P1)}
 

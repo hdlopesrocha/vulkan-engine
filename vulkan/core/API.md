@@ -30,7 +30,7 @@ Frame and submission:
 
 - `uint32_t getCurrentFrame() const` — CPU frame slot in `[0, MAX_FRAMES_IN_FLIGHT)`.
 - `VkSemaphore getFrameTimelineSemaphore() const`; `uint64_t getFrameTimelineValue() const`.
-- `VkFence submitCommandBufferAsyncToQueue(VkCommandBuffer commandBuffer, VkQueue targetQueue, VkSemaphore* outSemaphore = nullptr, const std::vector<VkSemaphore>& waitSemaphores = {}, bool registerSignal = true, const std::vector<VkSemaphore>& extraSignalSemaphores = {}, const std::vector<uint64_t>& waitSemaphoreValues = {}, uint64_t signalValue = 0, const std::vector<uint64_t>& extraSignalValues = {}, bool persistentSignal = false)` — records registration of the submission fence and returns it.
+- `VkFence submitCommandBufferAsyncToQueue(VkCommandBuffer commandBuffer, VkQueue targetQueue, VkSemaphore* outSemaphore = nullptr, const std::vector<VkSemaphore>& waitSemaphores = {}, bool registerSignal = true, const std::vector<VkSemaphore>& extraSignalSemaphores = {}, const std::vector<uint64_t>& waitSemaphoreValues = {}, uint64_t signalValue = 0, const std::vector<uint64_t>& extraSignalValues = {}, bool persistentSignal = false)` — records registration of the submission fence and returns it. Output semaphores signal after all graphics, compute and transfer (copy/blit/resolve) stages of the submission.
 - `VkSemaphore createTimelineSemaphore(uint64_t initialValue = 0)`.
 - `std::mutex& getQueueSubmitMutex(VkQueue q)` — process-wide submit mutex keyed by queue handle; aliased handles share it.
 - `void submitCommandBufferAndWait(VkCommandBuffer commandBuffer)`; `VkResult deviceWaitIdle()`; `void waitForFrameFences()`.
@@ -43,6 +43,7 @@ Frame and submission:
 - `VkFence runSingleTimeCommandsAsyncOnTransfer(const std::function<void(VkCommandBuffer)>& fn, VkSemaphore* outSemaphore = nullptr)`; `void runSingleTimeCommandsOnTransfer(const std::function<void(VkCommandBuffer)>& fn)`; `void runSingleTimeCommands(const std::function<void(VkCommandBuffer)>& fn)`.
 - `void deferDestroyUntilAllPending(std::function<void()> destroyFn)`; `void deferDestroyUntilFence(VkFence fence, std::function<void()> destroyFn)`.
 - `void addExtraWaitSemaphore(VkSemaphore sem, VkPipelineStageFlags2 stage)`.
+- `void addCompositeTimelineWait(VkSemaphore sem, uint64_t value)` — queue a persistent timeline-semaphore wait for the next frame submit (consumed before recording; the semaphore is owned by the producer and never destroyed there). Used by `VideoTextureService` to make the first frame that samples a published upload ring layer wait on that upload exactly once.
 - `VkCommandBuffer allocatePrimaryCommandBuffer()`; `void freeCommandBuffer(VkCommandBuffer cmd)` — in debug builds the allocation backtrace of each async command buffer is captured only when `VULKAN_ALLOC_TRACE=1`, and only for the first 256 command buffers per session; the effective mode is logged once at the first allocation. After the bound is reached the ring slot's stored trace is erased when that slot is reused, so a reused buffer never reports an older allocation; the double-submit diagnostic still reports the previous submit id, and the double-submit / `VK_ERROR_DEVICE_LOST` paths print the stored backtrace whenever capture was on for that buffer.
 
 Frame capture:

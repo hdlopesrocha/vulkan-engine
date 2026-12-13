@@ -1,14 +1,18 @@
 # Video Textures
 
-Video clips become **animated materials**. Every clip owns one layer of the
-engine's dedicated **video texture array**; materials of kind `Video` sample
-that array through their `textureIndex` (the video slot), so several materials
-can reference the same clip and clips can be loaded/unloaded at runtime without
-touching the material texture arrays.
+Video clips become **animated materials**. Every clip owns one logical slot of
+the engine's dedicated **video texture array**; materials of kind `Video` sample
+that array through their `textureIndex` (the logical video slot), so several
+materials can reference the same clip and clips can be loaded/unloaded at
+runtime without touching the material texture arrays. Each logical slot owns
+three physical array layers (the **upload ring**, R8 in
+`video_performance_analysis.tex`): a frame samples the layer published by the
+most recently completed upload while the next upload converts into a different
+layer, so an upload never overwrites the layer a frame is reading.
 
 The source file stays compressed; frames are decoded on demand for the timestamp
 the playback clock asks for, converted to RGBA8 on the GPU and written into the
-clip's video-array slot together with a derived roughness map. Every video shape
+clip's next ring layer together with a derived roughness map. Every video shape
 is an analytic SDF whose surface is displaced by the Albedo-derived height field
 (see [Albedo-derived bump and carving](#albedo-derived-bump-and-carving)).
 
@@ -26,10 +30,11 @@ is an analytic SDF whose surface is displaced by the Albedo-derived height field
   │ (vulkan/vaapi/sw)   │──────────>│ newest frame, submit │─────>│ (R8, 1.5 B/px)   │
   │ seek = keyframe +   │   slot    │ the upload (never    │      │        │         │
   │ decode to timestamp │           │ blocks)              │      │ compute shader   │
-  └─────────────────────┘           └──────────────────────┘      │ video array slot │
+  └─────────────────────┘           └──────────────────────┘      │ next ring layer  │
                                                                   └──────────────────┘
                                                                            │
-                       video shape pass (after solid + water) samples it ──┘
+                       video shape pass (after solid + water) samples the ─┘
+                       published ring layer through push-constant params.x
 ```
 
 ## Assets
@@ -76,7 +81,7 @@ Environment switches:
 | Switch | Effect |
 |---|---|
 | `VULKAN_NO_VIDEO=1` | do not create the video service/array |
-| `VULKAN_VIDEO_SLOTS=<n>` | video array capacity (default 8, max 32) |
+| `VULKAN_VIDEO_SLOTS=<n>` | logical video-slot capacity (default 8, max 32); the array allocates `n × 3` physical ring layers |
 | `VULKAN_VIDEO_DEBUG=1` | diagnostics every 5 s |
 | `VULKAN_VIDEO_BENCH=1` | decode/seek benchmark at startup |
 | `VULKAN_VIDEO_BACKEND=auto\|vulkan\|vaapi\|software` | force a decode backend |
@@ -88,13 +93,15 @@ action in the Video Textures widget.
 Memory: the video-specific cost per clip is one packed YUV image (≈1.5 MiB at
 1024²) plus four host-visible staging buffers of the same size and, while
 looping, the packed loop-frame cache (one more ≈1.5 MiB). The video array
-is `slots × RGBA8` shared by all clips with a mip chain capped at 8 levels
-(≈5.3 MiB per slot at 1024²; 1024² stops at 8×8). Every upload writes the frame
-into the base level and regenerates the chain on the same upload command
-buffer, so the colour and the ray-marched height field sample filtered levels
-instead of aliasing single texels. The derived roughness array is one R8_UNORM
-channel per slot with no mips (8 MiB at 8 slots / 1024²) and is sampled through
-a `(R,R,R,R)` view, so the video shaders keep reading `.a` for roughness.
+is `slots × 3 ring layers × RGBA8` shared by all clips with a mip chain capped
+at 8 levels (≈5.3 MiB per physical layer at 1024²; 1024² stops at 8×8; ≈127 MiB
+for 8 slots × 3 layers). Every upload writes the frame into one ring layer's
+base level and regenerates that layer's chain on the same upload command buffer,
+so the colour and the ray-marched height field sample filtered levels instead of
+aliasing single texels. The derived roughness array is one R8_UNORM channel per
+physical layer with no mips (≈24 MiB at 8 slots × 3 layers / 1024²) and is
+sampled through a `(R,R,R,R)` view, so the video shaders keep reading `.a` for
+roughness.
 
 The albedo array stays `RGBA8_UNORM` (linear values): sRGB storage images are
 not expressible in SPIR-V/GLSL (`rgba8_srgb` is not a storage-image format
@@ -166,17 +173,17 @@ property: it is painted per vertex by the scene's TextureCoordPainter. The
 A video material's albedo is the current video frame; a roughness/specular map
 is derived from that frame once per uploaded frame by `VideoYuvToRgba.comp`
 (image analysis of the luma channel, no per-pixel decode cost). It lives in a
-second array with the same slots:
+second array with the same logical slots and physical ring layers:
 
 | Channel | Map | Use |
 |---|---|---|
 | `R` | roughness (high-contrast detail becomes glossier) | specular exponent/strength multiplier |
 
-The array is `R8_UNORM`, one mip, one channel per slot. The sampled array view
-remaps `(R,R,R,R)`, so `VideoTestShape.frag` / `VideoTestCube.frag` keep reading
-`.a` unchanged; the storage views keep the identity mapping for `imageStore`.
-The Textures panel's Roughness tab previews the same channel; there is no
-derived normal or height map.
+The array is `R8_UNORM`, one mip, one channel per physical layer. The sampled
+array view remaps `(R,R,R,R)`, so `VideoTestShape.frag` / `VideoTestCube.frag`
+keep reading `.a` unchanged; the storage views keep the identity mapping for
+`imageStore`. The Textures panel's Roughness tab previews the same channel of
+the currently sampled ring layer; there is no derived normal or height map.
 
 Everything else keeps the material defaults (`ambientFactor` 0.4,
 `specularStrength` 0.5, `shininess` 32, `roughnessFactor` 1, AO on), so the
@@ -307,8 +314,13 @@ draws the active video shape after solid and water. Video materials are no
 longer rasterized as octree geometry: the original `VideoCube` and the
 `VideoSphere1/2/3` / `VideoCube1/2/3` entries are all analytic displaced SDFs
 drawn with `VideoTestShape.frag` or `VideoTestCube.frag` on a fullscreen
-triangle. `MyApp` forwards the active Test-scene shape, material/slot and its
-centre/extent through `VideoRenderer::setTestShape()`.
+triangle. `MyApp` forwards the active Test-scene shape, material and logical
+slot through `VideoRenderer::setTestShape()`; for the slot it forwards the
+**physical** ring layer returned by `VideoTextureService::sampleLayer()`, so the
+shape samples the layer published by the most recent completed upload while the
+material still references the logical slot. The SDF shaders read that layer
+from push-constant `params.x` exactly as they read the material's slot before
+the ring; neither the shader interface nor the material ABI changed.
 
 The pass intersects the displaced sphere
 `F(p) = length(p - centre) - radius - H(dir(p))` or cube
@@ -330,8 +342,9 @@ bisections when bump is off, where there are no fetches). The geometry march
 uses a stable LOD of
 `log2(0.10 * textureSize)` so texel static cannot fold into the silhouette; the
 shading normal instead reuses the colour sample's queried screen-space mip
-(two-texel span, clamped to 2%-10% of the Spatial Scale), so slot n is bumped
-and shaded from exactly the video n texels that are displayed. It writes:
+(two-texel span, clamped to 2%-10% of the Spatial Scale), so the sampled ring
+layer is bumped and shaded from exactly the video texels that are displayed. It
+writes:
 
 - `rgb` = the lit video colour (linear, like the albedo arrays),
 - `a` = `(blendMode + 1) / 32`, with `0` meaning "no video" (cleared pixels),
@@ -358,7 +371,10 @@ appear after switching to one without a shape, and the benchmark reports
 
 The layer is drawn on the main command buffer after all async passes have been
 submitted (their timeline waits are part of the main submit), so it sees the
-uploaded frames of the current frame and the frame's scene uniforms.
+ring layer published by the last completed upload and the frame's scene
+uniforms. It does not wait for an upload that is still converting; that upload
+becomes visible through `sampleLayer()` once its fence retires and the next
+`update()` publishes it.
 
 ## Decoding backend
 
@@ -435,32 +451,66 @@ pause point is exact, and hiding/showing a paused clip never stalls the
 transition. The widget preview samples the video array, so it only animates
 while a video shape is visible.
 
-## Synchronization and lifetimes
+## Upload ring and synchronization
 
-Uploads are recorded on the main thread and submitted through
-`submitCommandBufferAsyncToQueue` on the graphics queue:
+Each logical slot owns three physical array layers (`VideoTextureService::
+kLayerRing`). Uploads rotate through them; a frame samples the layer published
+by the most recently completed upload, and a new upload never targets that layer
+or a layer another upload still writes (`ringBusy`, at most two uploads in
+flight). The material ABI is unchanged: `VideoState::slot` and a material's
+`textureIndex` stay logical, and `sampleLayer(slot)` maps them to
+`slot * kLayerRing + ring` for `MyApp` and the previews.
 
-* **write-before-read** — the submit signals a binary semaphore registered in
-  `m_extraWaitSemaphores`; the next frame waits on it before recording/sampling.
-* **read-before-write** — the submit waits on the frame timeline at the last
-  submitted value, so the conversion cannot overlap a frame that still samples
-  the slot.
+Uploads are recorded on the main thread (`update()`, after present) and
+submitted through `submitCommandBufferAsyncToQueue` on the graphics queue:
+
+* **read-before-write** — the submit waits on the newest frame-timeline value
+  recorded by `update()`, so the conversion cannot overlap any frame submitted
+  so far (and therefore cannot overwrite a layer an in-flight frame samples).
+  The upload is queued after the current frame, so this wait is already
+  satisfied by queue order and adds no GPU bubble. An older history entry is
+  *not* safe: publication lag can keep one ring layer current for more than
+  three frames, so `kRing`-updates-ago does not bound which frames sampled it.
+* **write-before-read** — an upload signals the service's persistent
+  `uploadTimeline` at a fresh value instead of a per-upload binary semaphore.
+  The deferred fence callback records the completion (and clears `ringBusy`);
+  `updateVideo()` then registers the timeline wait for that exact value with
+  the next frame submit and publishes the ring layer as `currentRing`. The
+  first frame that can sample the new layer therefore waits on the upload that
+  produced it, while the frames in between sample the previous layer without
+  waiting. The per-upload binary semaphore and its `m_extraWaitSemaphores`
+  frame-wait registration are gone; the submit keeps its fence for the
+  stable-id staging release and completion record.
+* The frame submission dependency is registered through
+  `VulkanApp::addCompositeTimelineWait()`; publication is delayed to the main
+  thread (instead of the deferred callback) so a frame can never observe a new
+  layer between its upload completing and its timeline dependency being queued.
 * The staging slot is released from a `deferDestroyUntilFence` callback that
   resolves the clip by a stable `Video::id`, not by its position in the loaded
   vector. A load/unload between submit and fence retirement therefore releases
   the correct clip's staging slot exactly once; a callback that finds its clip
-  retired (or the service shut down) is a no-op. The slot's tracked layout is
+  retired (or the service shut down) is a no-op. The layer's tracked layout is
   set at record time, so a layer reused by a newer clip is never touched by an
   older callback.
 * The command buffer transitions the packed image
-  `SHADER_READ_ONLY → TRANSFER_DST → SHADER_READ_ONLY` and the video-array slot
-  `SHADER_READ_ONLY → GENERAL → TRANSFER_DST → SHADER_READ_ONLY`.
+  `SHADER_READ_ONLY → TRANSFER_DST → SHADER_READ_ONLY` and the target ring layer
+  `SHADER_READ_ONLY → GENERAL → TRANSFER_DST → SHADER_READ_ONLY`; each physical
+  layer has its own albedo/derived storage views, layouts and conversion
+  descriptor set.
 * Unloading joins the worker first. If one of the clip's uploads is still in
-  flight, the black clear of its layer is deferred until that upload retires
-  and is skipped entirely when a newer clip already claimed the layer (the new
-  clip primes it on load). The clip's GPU objects stay registered with the
-  app's resource manager and its `Video` object stays alive until the service
-  is destroyed, so no deferred callback can observe a dangling slot.
+  flight, the black clear of all three ring layers is deferred until that
+  upload retires and is skipped entirely when a newer clip already claimed the
+  slot (the new clip primes the whole ring on load). The clear is synchronous
+  on the graphics queue, so it executes after the clip's last submitted upload.
+  The clip's GPU objects stay registered with the app's resource manager and
+  its `Video` object stays alive until the service is destroyed, so no deferred
+  callback can observe a dangling slot.
+
+On a device with a single graphics queue (for example the RADV Renoir used for
+the R8 measurements) the upload is still queued between two frames, so the
+ring removes the per-upload frame wait and object churn but cannot overlap the
+upload with a render pass in hardware; a concurrent queue would be needed for
+that and is not part of this change.
 
 ## Playback control
 
@@ -476,11 +526,12 @@ the **Bump & Carving** section that edits the selected material's
 
 ## Diagnostics
 
-* `VULKAN_VIDEO_DEBUG=1` — per-clip line + total every 5 s: backend, clock,
-  visibility, decoded/submitted/completed frames and uploads/s, seeks, cache
-  hits (including loop-cache hits), coalesced frames, skipped work (invisible /
-  paused), superseded requests, average decode/seek latency, CPU stage timings,
-  last upload CPU time and GPU/staging bytes.
+* `VULKAN_VIDEO_DEBUG=1` — per-clip line + total every 5 s: logical slot and
+  currently sampled physical `layer`, backend, clock, visibility,
+  decoded/submitted/completed frames and uploads/s, seeks, cache hits (including
+  loop-cache hits), coalesced frames, skipped work (invisible / paused),
+  superseded requests, average decode/seek latency, CPU stage timings, last
+  upload CPU time and GPU/staging bytes.
 * `VideoTextureService::logDiagnostics()` — the same dump on demand, including
   a second stage line per clip (`convert`, `mip`, `submit`, `uploadLatency`)
   and the comparison against a naive all-frames-resident RGBA implementation.

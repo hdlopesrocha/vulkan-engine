@@ -126,10 +126,26 @@ struct Video {
     // identity
     std::string path;
     uint64_t id = 0;     // stable identity for deferred upload callbacks (R10)
-    uint32_t slot = 0;   // layer of the video texture array
+    uint32_t slot = 0;   // logical slot; physical layers are slot*kRing + ring
 
     // published state, guarded by `mutex`
     VideoTextureService::VideoState st;
+
+    // ── upload ring (R8) ──────────────────────────────────────────────────
+    // Each logical slot owns kRing physical array layers. The main thread
+    // marks the layer an upload targets busy; the deferred fence callback
+    // clears it and records the completion. `currentRing` is only published by
+    // the main thread in updateVideo(), after the upload timeline wait for that
+    // completion has been registered for the next frame submit, so no frame can
+    // sample a layer whose write has no GPU-side dependency. `completedRing` /
+    // `completedValue` are written by the fence callback under `mutex`;
+    // `publishedValue` is main-thread only.
+    bool ringBusy[VideoTextureService::kLayerRing] = {};
+    uint32_t completedRing = 0;                     // guarded by mutex
+    uint64_t completedValue = 0;                    // guarded by mutex
+    uint64_t publishedValue = 0;                    // main thread
+    std::atomic<uint32_t> currentRing{0};           // sampled physical ring layer
+    std::array<VkDescriptorSet, VideoTextureService::kLayerRing> descSets{};
 
     // decoded geometry
     int width = 0, height = 0;
@@ -196,7 +212,6 @@ struct Video {
     VkImage yuvImage = VK_NULL_HANDLE;
     VmaAllocation yuvAlloc = VK_NULL_HANDLE;
     VkImageView yuvView = VK_NULL_HANDLE;
-    VkDescriptorSet descSet = VK_NULL_HANDLE;
     VkImageLayout yuvLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     uint64_t yuvBytes = 0;
     uint64_t stagingBytes = 0;
@@ -254,35 +269,58 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
     VkDescriptorPool descPool = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
 
-    // Dedicated video texture array: slotCount RGBA8 layers with a mip chain
-    // (capped by kMaxMips), sampled by the video layer renderer. Each clip owns
-    // one layer and materials reference it through textureIndex; the material
-    // texture arrays are never touched by the video path.
+    // Dedicated video texture array: slotCount logical slots, each owning
+    // kLayerRing physical RGBA8 layers with a mip chain (capped by kMaxMips),
+    // sampled by the video layer renderer. Each clip owns one logical slot and
+    // materials reference it through textureIndex; the material texture arrays
+    // are never touched by the video path. Frames sample the physical layer
+    // published by the newest completed upload, uploads write the next free
+    // ring layer (R8).
     uint32_t slotCount = 0;
     static constexpr uint32_t kMaxSlots = 32;
-    // Active owner of each video-array layer (main thread only). A deferred
-    // unload clear only primes a layer no new clip has claimed since.
+    static constexpr uint32_t kRing = VideoTextureService::kLayerRing;
+    static constexpr uint32_t kMaxLayers = kMaxSlots * kRing;
+    // Active owner of each logical slot (main thread only). A deferred unload
+    // clear only primes a slot no new clip has claimed since.
     std::array<uint64_t, kMaxSlots> slotOwner{};
+    // Physical layer currently sampled per logical slot (physical =
+    // logical*kRing + ring). Written by updateVideo() on the main thread,
+    // read by sampleLayer()/previews, so it must be atomic.
+    std::array<std::atomic<uint32_t>, kMaxSlots> slotCurrentRing{};
     // The displaced-SDF raymarch samples heavily minified levels; more than
     // 8 levels (1024² -> 8×8) only adds blits/barriers without visible gain.
     static constexpr uint32_t kMaxMips = 8;
     TextureImage videoArray;
     VkSampler videoSampler = VK_NULL_HANDLE;
-    // Derived roughness for the same slots: one R8_UNORM channel, one mip.
-    // The sampled array view remaps (R,R,R,R), so the shape shaders keep
+    // Derived roughness for the same slots/layers: one R8_UNORM channel, one
+    // mip. The sampled array view remaps (R,R,R,R), so the shape shaders keep
     // reading `.a` for roughness while storage views keep the identity mapping.
     TextureImage derivedArray;
-    std::array<VkImageView, kMaxSlots> derivedStorageViews{};
-    std::array<VkImageView, kMaxSlots> derivedPreviewViews{};
-    std::array<ImTextureID, kMaxSlots> derivedPreviews{};
-    std::array<VkImageLayout, kMaxSlots> derivedLayouts{};
-    std::array<VkImageView, kMaxSlots> slotStorageViews{};
-    std::array<VkImageView, kMaxSlots> slotPreviewViews{};
-    std::array<ImTextureID, kMaxSlots> slotPreviews{};
-    std::array<VkImageLayout, kMaxSlots> slotLayouts{};
+    std::array<VkImageView, kMaxLayers> derivedStorageViews{};
+    std::array<VkImageView, kMaxLayers> derivedPreviewViews{};
+    std::array<ImTextureID, kMaxLayers> derivedPreviews{};
+    std::array<VkImageLayout, kMaxLayers> derivedLayouts{};
+    std::array<VkImageView, kMaxLayers> slotStorageViews{};
+    std::array<VkImageView, kMaxLayers> slotPreviewViews{};
+    std::array<ImTextureID, kMaxLayers> slotPreviews{};
+    std::array<VkImageLayout, kMaxLayers> slotLayouts{};
     uint32_t videoWidth = 0;
     uint32_t videoHeight = 0;
     uint32_t videoMips = 1;
+    // Persistent upload timeline (R8): each upload signals the next value and
+    // the frame that first samples the published layer waits on it, replacing
+    // the per-upload binary semaphore that used to serialize the next frame.
+    VkSemaphore uploadTimeline = VK_NULL_HANDLE;
+    uint64_t nextUploadValue = 1;  // main thread only
+    // One frame-timeline value per update() (main thread). submitUpload waits
+    // on the newest entry: uploads are submitted on the graphics queue after
+    // the current frame, so that wait is already satisfied by queue order and
+    // therefore free, while it still proves that no in-flight frame can be
+    // sampling any layer the upload overwrites (publication lag makes an older
+    // history entry unsafe: a layer can stay current longer than kRing frames).
+    std::array<uint64_t, kRing> frameTimelineHistory{};
+    uint32_t frameTimelineCursor = 0;
+    uint32_t frameTimelineCount = 0;
     // VULKAN_VIDEO_HASH=1: read mip 0 and mip 2 of slot 0 back and hash them.
 
     std::vector<std::unique_ptr<Video>> retired;  // unloaded clips freed at shutdown
@@ -537,7 +575,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         imageInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
         imageInfo.extent = {videoWidth, videoHeight, 1};
         imageInfo.mipLevels = videoMips;
-        imageInfo.arrayLayers = slotCount;
+        imageInfo.arrayLayers = slotCount * kRing;
         imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
         imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
         imageInfo.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
@@ -555,13 +593,14 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         arrayView.image = videoArray.image;
         arrayView.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
         arrayView.format = VK_FORMAT_R8G8B8A8_UNORM;
-        arrayView.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, videoMips, 0, slotCount};
+        arrayView.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, videoMips, 0, slotCount * kRing};
         if (vkCreateImageView(app->getDevice(), &arrayView, nullptr, &videoArray.view) != VK_SUCCESS) return false;
         app->resources.addImageView(videoArray.view, "VideoTextureService: video array view");
 
-        // Derived roughness array (same slots, R8, base level only). The
-        // sampled view remaps every channel to R so `.a` reads roughness; the
-        // per-slot storage views below keep the identity mapping for imageStore.
+        // Derived roughness array (same logical slots and physical layers, R8,
+        // base level only). The sampled view remaps every channel to R so `.a`
+        // reads roughness; the per-layer storage views below keep the identity
+        // mapping for imageStore.
         VkImageCreateInfo derivedInfo = imageInfo;
         derivedInfo.format = VK_FORMAT_R8_UNORM;
         derivedInfo.mipLevels = 1;
@@ -577,11 +616,11 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         derivedView.format = VK_FORMAT_R8_UNORM;
         derivedView.components = {VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R,
                                   VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R};
-        derivedView.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, slotCount};
+        derivedView.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, slotCount * kRing};
         if (vkCreateImageView(app->getDevice(), &derivedView, nullptr, &derivedArray.view) != VK_SUCCESS) return false;
         app->resources.addImageView(derivedArray.view, "VideoTextureService: derived roughness array view");
 
-        for (uint32_t i = 0; i < slotCount; ++i) {
+        for (uint32_t i = 0; i < slotCount * kRing; ++i) {
             VkImageViewCreateInfo slotView{};
             slotView.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
             slotView.image = videoArray.image;
@@ -600,7 +639,10 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
 
             slotLayouts[i] = VK_IMAGE_LAYOUT_UNDEFINED;
             derivedLayouts[i] = VK_IMAGE_LAYOUT_UNDEFINED;
-            primeSlot(i);
+        }
+        for (uint32_t slot = 0; slot < slotCount; ++slot) {
+            slotCurrentRing[slot].store(0, std::memory_order_relaxed);
+            primeSlot(slot);
         }
 
         VkSamplerCreateInfo samplerInfo{};
@@ -625,52 +667,58 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         return true;
     }
 
-    // Clear one slot to opaque black and leave it sampleable. A
-    // material pointing at an empty/loading slot therefore samples a defined
-    // color that contributes nothing to the layer blend.
+    // Clear every physical ring layer of one logical slot to opaque black and
+    // leave it sampleable. A material pointing at an empty/loading slot
+    // therefore samples a defined color that contributes nothing to the layer
+    // blend. The slot's sampled ring layer resets to the base layer; a clip
+    // that reuses the slot starts from a fully cleared ring.
     void primeSlot(uint32_t slot) {
         if (videoArray.image == VK_NULL_HANDLE || slot >= slotCount) return;
         app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
-            app->recordTransitionImageLayoutLayer(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
-                                                  slotLayouts[slot], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                                  videoMips, slot, 1);
-            VkImageSubresourceRange range{};
-            range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-            range.baseMipLevel = 0;
-            range.levelCount = videoMips;
-            range.baseArrayLayer = slot;
-            range.layerCount = 1;
-            VkClearColorValue value{};
-            value.float32[0] = 0.0f;
-            value.float32[1] = 0.0f;
-            value.float32[2] = 0.0f;
-            value.float32[3] = 1.0f;
-            vkCmdClearColorImage(cmd, videoArray.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &value, 1, &range);
-            app->recordTransitionImageLayoutLayer(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
-                                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, videoMips, slot, 1);
+            for (uint32_t ring = 0; ring < kRing; ++ring) {
+                const uint32_t layer = slot * kRing + ring;
+                app->recordTransitionImageLayoutLayer(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
+                                                      slotLayouts[layer], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                                      videoMips, layer, 1);
+                VkImageSubresourceRange range{};
+                range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                range.baseMipLevel = 0;
+                range.levelCount = videoMips;
+                range.baseArrayLayer = layer;
+                range.layerCount = 1;
+                VkClearColorValue value{};
+                value.float32[0] = 0.0f;
+                value.float32[1] = 0.0f;
+                value.float32[2] = 0.0f;
+                value.float32[3] = 1.0f;
+                vkCmdClearColorImage(cmd, videoArray.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &value, 1, &range);
+                app->recordTransitionImageLayoutLayer(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
+                                                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, videoMips, layer, 1);
 
-            // Neutral derived map: mid roughness, so an unloaded slot
-            // contributes no fake gloss or relief.
-            app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8_UNORM,
-                                                  derivedLayouts[slot], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                                  1, slot, 1);
-            VkImageSubresourceRange derivedRange{};
-            derivedRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-            derivedRange.baseMipLevel = 0;
-            derivedRange.levelCount = 1;
-            derivedRange.baseArrayLayer = slot;
-            derivedRange.layerCount = 1;
-            VkClearColorValue derivedValue{};
-            derivedValue.float32[0] = 0.5f;
-            vkCmdClearColorImage(cmd, derivedArray.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &derivedValue,
-                                 1, &derivedRange);
-            app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8_UNORM,
-                                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, slot, 1);
+                // Neutral derived map: mid roughness, so an unloaded slot
+                // contributes no fake gloss or relief.
+                app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8_UNORM,
+                                                      derivedLayouts[layer], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                                      1, layer, 1);
+                VkImageSubresourceRange derivedRange{};
+                derivedRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                derivedRange.baseMipLevel = 0;
+                derivedRange.levelCount = 1;
+                derivedRange.baseArrayLayer = layer;
+                derivedRange.layerCount = 1;
+                VkClearColorValue derivedValue{};
+                derivedValue.float32[0] = 0.5f;
+                vkCmdClearColorImage(cmd, derivedArray.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &derivedValue,
+                                     1, &derivedRange);
+                app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8_UNORM,
+                                                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, layer, 1);
+                slotLayouts[layer] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                derivedLayouts[layer] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            }
         });
-        slotLayouts[slot] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        derivedLayouts[slot] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        slotCurrentRing[slot].store(0, std::memory_order_release);
     }
 
     // ── open / decode (worker thread, plus startup benchmark while idle) ──
@@ -1304,16 +1352,18 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
 
         VkDescriptorPoolSize poolSizes[2] = {};
         poolSizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        poolSizes[0].descriptorCount = 64;
+        poolSizes[0].descriptorCount = 256;
         poolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-        poolSizes[1].descriptorCount = 128;
+        poolSizes[1].descriptorCount = 512;
         VkDescriptorPoolCreateInfo poolInfo{};
         poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        // The per-video descriptor sets are only (re)written while the device is
-        // idle (registration, array rebuild), so no update-after-bind features
-        // are needed here.
+        // The per-video ring descriptor sets are only (re)written while the
+        // device is idle (registration, array rebuild), so no update-after-bind
+        // features are needed here. A clip allocates kRing sets and unload
+        // retires them without freeing (the Video object stays alive for
+        // deferred callbacks), so the pool leaves headroom for reload cycles.
         poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-        poolInfo.maxSets = 64;
+        poolInfo.maxSets = 256;
         poolInfo.poolSizeCount = 2;
         poolInfo.pPoolSizes = poolSizes;
         if (vkCreateDescriptorPool(app->getDevice(), &poolInfo, nullptr, &descPool) != VK_SUCCESS) {
@@ -1324,10 +1374,11 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         return true;
     }
 
-    bool writeDescriptors(Video& v) {
-        if (v.descSet == VK_NULL_HANDLE || v.yuvView == VK_NULL_HANDLE) return false;
-        if (v.slot >= slotCount || slotStorageViews[v.slot] == VK_NULL_HANDLE) return false;
-        const VkImageView target = slotStorageViews[v.slot];
+    bool writeDescriptors(Video& v, uint32_t ring) {
+        if (ring >= kRing || v.descSets[ring] == VK_NULL_HANDLE || v.yuvView == VK_NULL_HANDLE) return false;
+        if (v.slot >= slotCount) return false;
+        const uint32_t layer = v.slot * kRing + ring;
+        const VkImageView target = slotStorageViews[layer];
         if (target == VK_NULL_HANDLE) return false;
 
         VkDescriptorImageInfo yuvInfo{};
@@ -1338,24 +1389,24 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         targetInfo.imageView = target;
         targetInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
         VkDescriptorImageInfo derivedInfo{};
-        derivedInfo.imageView = derivedStorageViews[v.slot];
+        derivedInfo.imageView = derivedStorageViews[layer];
         derivedInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 
         VkWriteDescriptorSet writes[3] = {};
         writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[0].dstSet = v.descSet;
+        writes[0].dstSet = v.descSets[ring];
         writes[0].dstBinding = 0;
         writes[0].descriptorCount = 1;
         writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         writes[0].pImageInfo = &yuvInfo;
         writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[1].dstSet = v.descSet;
+        writes[1].dstSet = v.descSets[ring];
         writes[1].dstBinding = 1;
         writes[1].descriptorCount = 1;
         writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         writes[1].pImageInfo = &targetInfo;
         writes[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[2].dstSet = v.descSet;
+        writes[2].dstSet = v.descSets[ring];
         writes[2].dstBinding = 2;
         writes[2].descriptorCount = 1;
         writes[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
@@ -1412,35 +1463,48 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         VkDescriptorSetAllocateInfo allocInfo{};
         allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         allocInfo.descriptorPool = descPool;
-        allocInfo.descriptorSetCount = 1;
-        allocInfo.pSetLayouts = &descLayout;
-        if (vkAllocateDescriptorSets(app->getDevice(), &allocInfo, &v.descSet) != VK_SUCCESS) return false;
-        app->resources.addDescriptorSet(v.descSet, "VideoTextureService: per-video set");
-        return writeDescriptors(v);
+        allocInfo.descriptorSetCount = kRing;
+        VkDescriptorSetLayout setLayouts[kRing];
+        for (uint32_t ring = 0; ring < kRing; ++ring) setLayouts[ring] = descLayout;
+        allocInfo.pSetLayouts = setLayouts;
+        if (vkAllocateDescriptorSets(app->getDevice(), &allocInfo, v.descSets.data()) != VK_SUCCESS) return false;
+        for (uint32_t ring = 0; ring < kRing; ++ring) {
+            app->resources.addDescriptorSet(v.descSets[ring], "VideoTextureService: per-video ring set");
+            if (!writeDescriptors(v, ring)) return false;
+        }
+        v.currentRing.store(0, std::memory_order_relaxed);
+        return true;
     }
 
     // Record and submit one frame: staging -> packed YUV image -> compute
-    // conversion into the video's albedo layer (+ mip chain), on the graphics
-    // queue. Two orderings make this safe without ever blocking the CPU:
-    //  * the submit waits on the frame timeline semaphore at its current value,
-    //    so the write cannot race a frame that still samples the previous
-    //    contents (every frame submitted so far has finished executing);
-    //  * the completion semaphore is registered with the app, so the following
-    //    frames wait for the new contents before sampling them.
-    // Record and submit one frame: staging -> packed YUV image -> compute
-    // conversion into the video's albedo layer (+ mip chain), on the graphics
-    // queue. Two orderings make this safe without ever blocking the CPU:
-    //  * the submit waits on the frame timeline semaphore at its current value,
-    //    so the write cannot race a frame that still samples the previous
-    //    contents (every frame submitted so far has finished executing);
-    //  * the completion semaphore is registered with the app, so the following
-    //    frames wait for the new contents before sampling them.
-    // `stageSlot` is the host-visible staging buffer index of this clip; the
-    // video-array layer is v.slot. The deferred callback captures the clip id
-    // (R10) so a load/unload between submit and retirement can never release
-    // another clip's staging slot.
+    // conversion into one physical layer of the clip's upload ring (+ mip
+    // chain), on the graphics queue. The frame keeps sampling the previously
+    // published layer, so the upload never overwrites a layer a frame can be
+    // reading:
+    //  * the target ring layer is the next one that is neither the published
+    //    layer nor busy with an upload (at most two uploads in flight);
+    //  * the submit waits on the newest frame timeline value recorded in
+    //    update(). Uploads are submitted on the graphics queue after the
+    //    current frame, so queue order already guarantees that wait; it is the
+    //    documented read-before-write and covers every layer, including the
+    //    cases where publication lag keeps one layer current for several
+    //    frames (an older history value would not bound which frames sampled
+    //    it);
+    //  * the upload signals the persistent upload timeline instead of a fresh
+    //    binary semaphore. Nothing waits on it until the deferred fence
+    //    callback records the completion; updateVideo() then registers the
+    //    timeline wait for the exact value with the next frame submit and
+    //    publishes the layer (write-before-read). The frame that samples the
+    //    new layer therefore waits on its upload, but frames in between never
+    //    do, which removes the per-upload frame serialization.
+    // `stageSlot` is the host-visible staging buffer index of this clip. The
+    // deferred callback captures the clip id (R10) so a load/unload between
+    // submit and retirement can never release another clip's staging slot.
     void submitUpload(Video& v, int stageSlot, int64_t pts) {
-        const uint32_t slotIndex = v.slot;
+        // A fence callback can retire between updateVideo()'s publication pass
+        // and this call (worker-thread pumps). Publish it now so the ring
+        // selection below cannot overwrite the layer the next frame will sample.
+        publishCompleted(v);
         const uint32_t mips = std::max(1u, videoMips);
         VideoConvertPushConstants pc = v.pc;
         pc.dstWidth = static_cast<int32_t>(videoWidth);
@@ -1448,12 +1512,48 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         const int32_t dstW = pc.dstWidth;
         const int32_t dstH = pc.dstHeight;
         const uint64_t videoId = v.id;
+
+        // Pick the next free ring layer and reserve it. Starting one past the
+        // published layer keeps uploads away from the layer frames sample;
+        // ringBusy keeps them away from each other. A completed-but-unpublished
+        // layer (`completedRing` newer than `publishedValue`) is the one the
+        // next updateVideo() will publish, so it is reserved too: a worker-thread
+        // pump can retire the fence callback between publication and this call,
+        // and overwriting that layer would let the next frame sample a write.
+        uint32_t ring = kRing;
+        uint64_t uploadValue = 0;
+        {
+            std::lock_guard<std::mutex> lk(v.mutex);
+            const uint32_t current = v.currentRing.load(std::memory_order_relaxed);
+            const bool hasUnpublished = v.completedValue > v.publishedValue;
+            for (uint32_t candidate = 0; candidate < kRing; ++candidate) {
+                const uint32_t r = (current + 1 + candidate) % kRing;
+                if (v.ringBusy[r]) continue;
+                if (hasUnpublished && r == v.completedRing) continue;
+                ring = r;
+                break;
+            }
+            if (ring < kRing) {
+                v.ringBusy[ring] = true;
+                uploadValue = nextUploadValue++;
+            }
+        }
         auto releaseFailed = [&]() {
             std::lock_guard<std::mutex> lk(v.mutex);
+            if (ring < kRing) v.ringBusy[ring] = false;
             v.slotInUse[stageSlot] = false;
             v.uploadsInFlight = std::max(0, v.uploadsInFlight - 1);
             v.slotCv.notify_all();
         };
+        if (ring >= kRing) {
+            // Only possible if a fence callback never ran (device loss) or a
+            // caller bypassed the uploadsInFlight cap: drop this frame rather
+            // than overwrite a layer that may still be in use.
+            warn("no free video ring layer for " + v.path);
+            releaseFailed();
+            return;
+        }
+        const uint32_t layer = v.slot * kRing + ring;
 
         const double t0 = nowMs();
         VkCommandBuffer cmd = app->allocatePrimaryCommandBuffer();
@@ -1487,47 +1587,46 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
                                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 0, 1);
 
-        // video array slot: base level SHADER_READ_ONLY -> GENERAL, dispatch,
+        // video array layer: base level SHADER_READ_ONLY -> GENERAL, dispatch,
         // then rebuild the mip chain from the freshly written base level.
         // R1 timing: the conversion covers the dispatch plus the transitions
-        // that make the slot sampleable; the mip chain is measured separately.
+        // that make the layer sampleable; the mip chain is measured separately.
         const double convertStart = nowMs();
         app->recordTransitionImageLayoutLayer(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
-                                              slotLayouts[slotIndex], VK_IMAGE_LAYOUT_GENERAL, 1, slotIndex, 1);
+                                              slotLayouts[layer], VK_IMAGE_LAYOUT_GENERAL, 1, layer, 1);
         app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8_UNORM,
-                                              derivedLayouts[slotIndex], VK_IMAGE_LAYOUT_GENERAL, 1, slotIndex, 1);
+                                              derivedLayouts[layer], VK_IMAGE_LAYOUT_GENERAL, 1, layer, 1);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &v.descSet, 0, nullptr);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &v.descSets[ring], 0, nullptr);
         vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
         vkCmdDispatch(cmd, (static_cast<uint32_t>(dstW) + 15) / 16, (static_cast<uint32_t>(dstH) + 15) / 16, 1);
         app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8_UNORM,
                                               VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                              1, slotIndex, 1);
+                                              1, layer, 1);
         app->recordTransitionImageLayoutLayer(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
                                               VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                              1, slotIndex, 1);
+                                              1, layer, 1);
         const double convertMs = nowMs() - convertStart;
 
         const double mipStart = nowMs();
         app->recordGenerateMipmaps(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
                                    static_cast<int32_t>(videoWidth), static_cast<int32_t>(videoHeight),
-                                   mips, 1, slotIndex);
+                                   mips, 1, layer);
         const double mipMs = nowMs() - mipStart;
-        slotLayouts[slotIndex] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        derivedLayouts[slotIndex] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        slotLayouts[layer] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        derivedLayouts[layer] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
         std::vector<VkSemaphore> waits;
         std::vector<uint64_t> waitValues;
         const VkSemaphore timeline = app->getFrameTimelineSemaphore();
-        const uint64_t timelineValue = app->getFrameTimelineValue();
         if (timeline != VK_NULL_HANDLE) {
             waits.push_back(timeline);
-            waitValues.push_back(timelineValue);
+            waitValues.push_back(frameWaitValue());
         }
-        VkSemaphore completion = VK_NULL_HANDLE;
+        VkSemaphore timelineSignal = uploadTimeline;
         const double submitStart = nowMs();
-        VkFence fence = app->submitCommandBufferAsyncToQueue(cmd, app->getGraphicsQueue(), &completion, waits, true, {},
-                                                             waitValues);
+        VkFence fence = app->submitCommandBufferAsyncToQueue(cmd, app->getGraphicsQueue(), &timelineSignal, waits,
+                                                             false, {}, waitValues, uploadValue);
         const double submitMs = nowMs() - submitStart;
         if (fence == VK_NULL_HANDLE) {
             warn("video upload submit failed for " + v.path);
@@ -1545,14 +1644,17 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
             v.submitMsSum += submitMs;
             ++v.uploadMsCount;
         }
-        // The staging slot is released once the GPU consumed the upload. The
-        // callback resolves the clip by id (not by vector position) and
-        // records upload completion + fence latency; the layer layouts are
-        // already tracked at record time above, so a clip that unloaded and
-        // had its layer reused is never touched here.
+        // The staging slot and the ring layer are released once the GPU
+        // consumed the upload. The callback resolves the clip by id (not by
+        // vector position), records upload completion + fence latency and
+        // stores the completed ring layer; updateVideo() publishes it after
+        // registering the upload-timeline wait, so the sampled layer is never
+        // newer than its dependency. The layer layouts are already tracked at
+        // record time above, so a clip that unloaded and had its slot reused is
+        // never touched here.
         const double submitTimestamp = submitStart;
         std::weak_ptr<Impl> weak = weak_from_this();
-        app->deferDestroyUntilFence(fence, [weak, videoId, stageSlot, submitTimestamp]() {
+        app->deferDestroyUntilFence(fence, [weak, videoId, stageSlot, ring, uploadValue, submitTimestamp]() {
             auto impl = weak.lock();
             if (!impl || !impl->alive) return;
             Video* vp = impl->findVideo(videoId);
@@ -1564,12 +1666,57 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
                 vp->uploadsInFlight = std::max(0, vp->uploadsInFlight - 1);
                 ++vp->st.framesUploaded;
                 vp->uploadLatencyMsSum += latencyMs;
+                if (ring < kRing) {
+                    vp->ringBusy[ring] = false;
+                    if (uploadValue > vp->completedValue) {
+                        vp->completedValue = uploadValue;
+                        vp->completedRing = ring;
+                    }
+                }
             }
             vp->slotCv.notify_all();
         });
     }
 
+    // The newest frame timeline value recorded by update() (main thread).
+    // submitUpload waits on it before writing a ring layer.
+    uint64_t frameWaitValue() const {
+        if (frameTimelineCount == 0) return app ? app->getFrameTimelineValue() : 0;
+        const uint32_t last = (frameTimelineCursor + kRing - 1) % kRing;
+        return frameTimelineHistory[last];
+    }
+
+    // Publish the newest completed upload of one clip (main thread, called at
+    // the start of updateVideo). The upload fence has already signaled, so the
+    // timeline wait is satisfied; registering it before storing currentRing
+    // guarantees the next frame submit waits on the upload of the exact layer
+    // it samples. Publication is delayed to this main-thread point instead of
+    // the deferred callback so no frame can observe the layer between its
+    // completion and the registration of its dependency.
+    void publishCompleted(Video& v) {
+        uint32_t ring = 0;
+        uint64_t value = 0;
+        {
+            std::lock_guard<std::mutex> lk(v.mutex);
+            if (v.completedValue <= v.publishedValue) return;
+            ring = v.completedRing;
+            value = v.completedValue;
+        }
+        if (uploadTimeline == VK_NULL_HANDLE) return;  // shutdown: keep it unpublished
+        if (v.slot >= slotCount || ring >= kRing) return;
+        app->addCompositeTimelineWait(uploadTimeline, value);
+        // Advance the clip's own ring cursor (used by submitUpload to pick the
+        // next free layer) together with the sampled layer seen by consumers.
+        v.currentRing.store(ring, std::memory_order_release);
+        slotCurrentRing[v.slot].store(ring, std::memory_order_release);
+        {
+            std::lock_guard<std::mutex> lk(v.mutex);
+            v.publishedValue = value;
+        }
+    }
+
     void updateVideo(Video& v, float dt) {
+        publishCompleted(v);
         std::vector<Video::PublishedFrame> submitSlots;
         {
             std::lock_guard<std::mutex> lk(v.mutex);
@@ -1791,17 +1938,24 @@ bool VideoTextureService::initialize(VulkanApp* app, TextureArrayManager* arrays
     std::cout << "[VideoTextureService] ffmpeg " << av_version_info() << std::endl;
 
     if (!impl.createPipeline()) return false;
+    // Persistent upload timeline (R8): one signal per upload, one wait per
+    // publication when the next frame samples the new layer.
+    impl.uploadTimeline = app->createTimelineSemaphore(0);
+    for (uint32_t slot = 0; slot < Impl::kMaxSlots; ++slot)
+        impl.slotCurrentRing[slot].store(0, std::memory_order_relaxed);
     // The video array is dedicated to clips and sized like the material arrays
-    // (same texel density as a normal material layer), with slotCount layers.
+    // (same texel density as a normal material layer), with slotCount logical
+    // slots of kLayerRing physical layers.
     if (!impl.createVideoArray(arrays->width, arrays->height)) {
         std::cerr << "[VideoTextureService] failed to create the video texture array\n";
         return false;
     }
-    std::cout << "[VideoTextureService] video array: " << impl.slotCount << " slots at "
+    std::cout << "[VideoTextureService] video array: " << impl.slotCount << " slots x "
+              << Impl::kRing << " upload-ring layers at "
               << impl.videoWidth << "x" << impl.videoHeight << " (" << impl.videoMips << " mips, "
-              << (static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight * 4ull * 4ull / 3ull * impl.slotCount / (1024 * 1024))
+              << (static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight * 4ull * 4ull / 3ull * impl.slotCount * Impl::kRing / (1024 * 1024))
               << " MiB albedo, "
-              << (static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight * impl.slotCount / (1024 * 1024))
+              << (static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight * impl.slotCount * Impl::kRing / (1024 * 1024))
               << " MiB R8 roughness)" << std::endl;
     impl.initialized = true;
     return true;
@@ -1931,6 +2085,16 @@ void VideoTextureService::shutdown() {
     impl.derivedStorageViews.fill(VK_NULL_HANDLE);
     impl.derivedPreviewViews.fill(VK_NULL_HANDLE);
     impl.derivedPreviews.fill(0);
+    impl.slotLayouts.fill(VK_IMAGE_LAYOUT_UNDEFINED);
+    impl.derivedLayouts.fill(VK_IMAGE_LAYOUT_UNDEFINED);
+    for (auto& ring : impl.slotCurrentRing) ring.store(0, std::memory_order_relaxed);
+    // The upload timeline itself stays registered with the app's resource
+    // manager: a frame submit may already hold a wait on it (device teardown
+    // destroys it with the other tracked semaphores).
+    impl.uploadTimeline = VK_NULL_HANDLE;
+    impl.nextUploadValue = 1;
+    impl.frameTimelineCount = 0;
+    impl.frameTimelineCursor = 0;
     impl.initialized = false;
 }
 
@@ -1945,31 +2109,44 @@ VkSampler VideoTextureService::videoArraySampler() const { return impl_->videoSa
 VkImageView VideoTextureService::videoDerivedArrayView() const { return impl_->derivedArray.view; }
 VkSampler VideoTextureService::videoDerivedArraySampler() const { return impl_->videoSampler; }
 uint32_t VideoTextureService::videoArrayWidth() const { return impl_->videoWidth; }
+uint32_t VideoTextureService::sampleLayer(uint32_t slot) const {
+    Impl& impl = *impl_;
+    // An uninitialized service or a material pointing past the array has no
+    // physical layer of its own; layer 0 is always primed and sampleable, so
+    // the shader never indexes outside the array view.
+    if (!impl.initialized || impl.slotCount == 0 || slot >= impl.slotCount) return 0;
+    const uint32_t ring = impl.slotCurrentRing[slot].load(std::memory_order_acquire);
+    return slot * Impl::kRing + (ring < Impl::kRing ? ring : 0);
+}
+
 ImTextureID VideoTextureService::previewTexture(uint32_t slot) {
     Impl& impl = *impl_;
     if (!impl.initialized || slot >= impl.slotCount) return 0;
-    if (impl.slotPreviews[slot]) return impl.slotPreviews[slot];
+    // Map the logical slot to the currently published physical layer so the
+    // preview follows a ring wrap instead of freezing on the first layer.
+    const uint32_t layer = sampleLayer(slot);
+    if (impl.slotPreviews[layer]) return impl.slotPreviews[layer];
     if (impl.videoArray.image == VK_NULL_HANDLE || impl.videoSampler == VK_NULL_HANDLE) return 0;
 
-    // Separate per-slot 2D view with the capped mip chain (the compute-target
+    // Separate per-layer 2D view with the capped mip chain (the compute-target
     // storage view is mip-0 only); created on first preview use.
-    if (impl.slotPreviewViews[slot] == VK_NULL_HANDLE) {
+    if (impl.slotPreviewViews[layer] == VK_NULL_HANDLE) {
         VkImageViewCreateInfo viewInfo{};
         viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         viewInfo.image = impl.videoArray.image;
         viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
         viewInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
-        viewInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, impl.videoMips, slot, 1};
+        viewInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, impl.videoMips, layer, 1};
         if (vkCreateImageView(impl.app->getDevice(), &viewInfo, nullptr,
-                              &impl.slotPreviewViews[slot]) != VK_SUCCESS) {
+                              &impl.slotPreviewViews[layer]) != VK_SUCCESS) {
             return 0;
         }
-        impl.app->resources.addImageView(impl.slotPreviewViews[slot],
+        impl.app->resources.addImageView(impl.slotPreviewViews[layer],
                                          "VideoTextureService: preview view");
     }
-    impl.slotPreviews[slot] = (ImTextureID)ImGui_ImplVulkan_AddTexture(
-        impl.videoSampler, impl.slotPreviewViews[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    return impl.slotPreviews[slot];
+    impl.slotPreviews[layer] = (ImTextureID)ImGui_ImplVulkan_AddTexture(
+        impl.videoSampler, impl.slotPreviewViews[layer], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    return impl.slotPreviews[layer];
 }
 
 ImTextureID VideoTextureService::derivedPreviewTexture(uint32_t slot, uint32_t map) {
@@ -1978,10 +2155,11 @@ ImTextureID VideoTextureService::derivedPreviewTexture(uint32_t slot, uint32_t m
     // channel so cached callers (Normal/Height tabs) cannot show stale data.
     (void)map;
     if (!impl.initialized || slot >= impl.slotCount) return 0;
-    if (impl.derivedPreviews[slot]) return impl.derivedPreviews[slot];
+    const uint32_t layer = sampleLayer(slot);
+    if (impl.derivedPreviews[layer]) return impl.derivedPreviews[layer];
     if (impl.derivedArray.image == VK_NULL_HANDLE || impl.videoSampler == VK_NULL_HANDLE) return 0;
 
-    VkImageView& view = impl.derivedPreviewViews[slot];
+    VkImageView& view = impl.derivedPreviewViews[layer];
     if (view == VK_NULL_HANDLE) {
         // R8 roughness swizzled into RGB with an opaque alpha for the panel.
         VkComponentMapping components{};
@@ -1994,15 +2172,15 @@ ImTextureID VideoTextureService::derivedPreviewTexture(uint32_t slot, uint32_t m
         viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
         viewInfo.format = VK_FORMAT_R8_UNORM;
         viewInfo.components = components;
-        viewInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, slot, 1};
+        viewInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, layer, 1};
         if (vkCreateImageView(impl.app->getDevice(), &viewInfo, nullptr, &view) != VK_SUCCESS) {
             return 0;
         }
         impl.app->resources.addImageView(view, "VideoTextureService: derived preview view");
     }
-    impl.derivedPreviews[slot] = (ImTextureID)ImGui_ImplVulkan_AddTexture(
+    impl.derivedPreviews[layer] = (ImTextureID)ImGui_ImplVulkan_AddTexture(
         impl.videoSampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    return impl.derivedPreviews[slot];
+    return impl.derivedPreviews[layer];
 }
 
 void VideoTextureService::invalidatePreviews() {
@@ -2020,6 +2198,7 @@ VideoTextureService::VideoState VideoTextureService::state(size_t index) const {
     std::lock_guard<std::mutex> lk(v.mutex);
     out = v.st;
     out.visible = impl.visible;
+    out.layer = sampleLayer(v.slot);
     const auto average = [](double sum, uint64_t n) { return n ? sum / static_cast<double>(n) : 0.0; };
     out.avgDecodeMs = average(v.decodeMsSum, v.decodeMsCount);
     out.avgSeekMs = average(v.seekMsSum, v.seekMsCount);
@@ -2054,6 +2233,14 @@ void VideoTextureService::update(float dt) {
             }
         }
         return;
+    }
+    // One frame-timeline value per update (R8): update() runs after present,
+    // so this is the value of the frame just submitted. submitUpload() waits on
+    // the newest entry before writing a ring layer.
+    if (impl.app) {
+        impl.frameTimelineHistory[impl.frameTimelineCursor] = impl.app->getFrameTimelineValue();
+        impl.frameTimelineCursor = (impl.frameTimelineCursor + 1) % Impl::kRing;
+        impl.frameTimelineCount = std::min(impl.frameTimelineCount + 1, Impl::kRing);
     }
     for (size_t i = 0; i < impl.videos.size(); ++i) {
         impl.updateVideo(*impl.videos[i], dt);
@@ -2114,12 +2301,13 @@ void VideoTextureService::onArraysRecreated() {
     if (!impl.initialized) return;
     // The video array keeps its own size across material-array rebuilds, so the
     // slots and their views stay valid: only refresh the conversion push
-    // constants and rebind the descriptors (defensive; views are unchanged).
+    // constants and rebind the per-ring descriptor sets (defensive; views are
+    // unchanged).
     for (auto& video : impl.videos) {
         if (!video) continue;
         video->pc.dstWidth = static_cast<int32_t>(impl.videoWidth);
         video->pc.dstHeight = static_cast<int32_t>(impl.videoHeight);
-        impl.writeDescriptors(*video);
+        for (uint32_t ring = 0; ring < Impl::kRing; ++ring) impl.writeDescriptors(*video, ring);
     }
 }
 
@@ -2187,9 +2375,11 @@ void VideoTextureService::logDiagnostics() const {
     if (impl.videos.empty()) return;
     // Shared arrays: the albedo chain holds the uploaded frames (RGBA8, 4/3 of
     // the base level for the capped mip chain); the derived array is one R8
-    // roughness channel per slot and has no mips (8 MiB at 8 slots / 1024²).
+    // roughness channel per physical layer and has no mips. Both are sized for
+    // slotCount logical slots × kRing physical upload-ring layers (R8).
     const uint64_t layerBytes = static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight * 4ull;
-    const uint64_t derivedBytes = static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight * impl.slotCount;
+    const uint64_t derivedBytes = static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight *
+                                  impl.slotCount * Impl::kRing;
     uint64_t compressed = 0, gpu = 0, staging = 0, naive = 0, decoded = 0, submitted = 0, uploaded = 0;
     uint64_t seeks = 0, hits = 0, loopHits = 0, coalesced = 0, skipInvisible = 0, skipPaused = 0, superseded = 0;
     for (size_t i = 0; i < impl.videos.size(); ++i) {
@@ -2209,7 +2399,8 @@ void VideoTextureService::logDiagnostics() const {
         skipPaused += s.uploadsSkippedPaused;
         superseded += s.requestsSuperseded;
         naive += videoNaive;
-        std::cout << "[VideoTexture::diag] " << s.name << " slot=" << s.slot << " backend=" << s.backend
+        std::cout << "[VideoTexture::diag] " << s.name << " slot=" << s.slot << " layer=" << s.layer
+                  << " backend=" << s.backend
                   << " codec=" << s.codec << " " << s.width << "x" << s.height << " clock=" << s.clock << "/"
                   << s.duration << " playing=" << (s.playing ? 1 : 0) << " visible=" << (s.visible ? 1 : 0)
                   << " rate=" << s.rate << " frameT=" << s.frameTime
@@ -2241,7 +2432,7 @@ void VideoTextureService::logDiagnostics() const {
               << " compressed=" << (compressed / (1024 * 1024)) << "MiB"
               << " gpuYuv=" << (gpu / (1024 * 1024)) << "MiB"
               << " staging=" << (staging / (1024 * 1024)) << "MiB"
-              << " sharedAlbedo=" << (layerBytes * impl.slotCount * 4ull / 3ull / (1024 * 1024)) << "MiB"
+              << " sharedAlbedo=" << (layerBytes * impl.slotCount * Impl::kRing * 4ull / 3ull / (1024 * 1024)) << "MiB"
               << " derivedRoughness=" << (derivedBytes / (1024 * 1024)) << "MiB"
               << " naiveRgbaAllFrames=" << (naive / (1024 * 1024)) << "MiB (" << ratio
               << "% of a fully decoded copy)" << std::endl;
@@ -2328,6 +2519,7 @@ VkSampler VideoTextureService::videoArraySampler() const { return VK_NULL_HANDLE
 VkImageView VideoTextureService::videoDerivedArrayView() const { return VK_NULL_HANDLE; }
 VkSampler VideoTextureService::videoDerivedArraySampler() const { return VK_NULL_HANDLE; }
 uint32_t VideoTextureService::videoArrayWidth() const { return 0; }
+uint32_t VideoTextureService::sampleLayer(uint32_t) const { return 0; }
 ImTextureID VideoTextureService::previewTexture(uint32_t) { return 0; }
 ImTextureID VideoTextureService::derivedPreviewTexture(uint32_t, uint32_t) { return 0; }
 void VideoTextureService::invalidatePreviews() {}

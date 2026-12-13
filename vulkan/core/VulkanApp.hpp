@@ -382,6 +382,14 @@ public:
         void deferDestroyUntilFence(VkFence fence, std::function<void()> destroyFn);
         // Add a semaphore that the next frame submission must wait on (for async uploads)
         void addExtraWaitSemaphore(VkSemaphore sem, VkPipelineStageFlags2 stage);
+        // Add a persistent (monotonic) timeline semaphore the next frame
+        // submission must wait on at `value`. Unlike addExtraWaitSemaphore the
+        // semaphore is owned by the producer and is never destroyed by the
+        // frame submit; the wait is consumed by the next submit. The producer
+        // may signal it before the registration (a completed upload), so the
+        // wait never adds GPU work in that case. Used by the video service to
+        // publish an uploaded ring layer to the first frame that samples it.
+        void addCompositeTimelineWait(VkSemaphore sem, uint64_t value);
         ~VulkanApp();
 
     void cleanupSwapchain();

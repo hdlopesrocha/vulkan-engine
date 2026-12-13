@@ -15,8 +15,9 @@ class TextureArrayManager;
 // A video texture is an animated material: a compressed source file is decoded
 // on demand for the timestamp its playback clock asks for, converted to RGBA8
 // on the GPU (shaders/computation/video/VideoYuvToRgba.comp) and written into
-// one layer of the engine's dedicated **video texture array**, next to a
-// per-frame R8 roughness map. The video layer and the video shape shaders read
+// one ring layer of its logical slot in the engine's dedicated **video texture
+// array**, next to a per-frame R8 roughness map. The video layer and the video
+// shape shaders read
 // only roughness from that map (sampled through a (R,R,R,R) view so `.a`
 // returns it); the surface relief is generated from Albedo by the video SDF
 // shape shaders (VideoTestShape.frag / VideoTestCube.frag).
@@ -24,6 +25,13 @@ class TextureArrayManager;
 // textureIndex (the video slot), so several materials can reference the same
 // clip and clips can be loaded/unloaded at runtime without touching the
 // material texture arrays.
+//
+// Every logical clip slot owns kLayerRing physical array layers (an upload
+// ring). A clip's `slot` and a material's textureIndex stay logical; frames
+// sample the physical layer published by the most recently completed upload
+// (sampleLayer()), while the next frame is converted into another ring layer.
+// Uploads therefore never overwrite the layer the current frame samples, and a
+// frame no longer waits for the upload it does not sample.
 //
 // Video clips are loaded from the Videos widget (or programmatically with
 // loadVideo) into a fixed-capacity array of slots; `assets/videos/base/` holds the 3
@@ -44,12 +52,15 @@ class TextureArrayManager;
 //   * per clip  : one packed YUV R8 image (~1.5 bytes/pixel), four host-visible
 //                 staging buffers of the same size and, while looping, one
 //                 packed loop-start frame (the loop-frame cache).
-//   * shared    : the video array (slotCount × RGBA8, mip chain capped at 8
-//                 levels) and the derived roughness array (slotCount × R8,
-//                 base level), sampled by the video layer renderer. The albedo
+//   * shared    : the video array (slotCount × kLayerRing physical layers of
+//                 RGBA8, mip chain capped at 8 levels) and the derived
+//                 roughness array (slotCount × kLayerRing R8 layers, base
+//                 level), sampled by the video layer renderer. The albedo
 //                 chain is regenerated on the same upload command buffer as the
 //                 base frame, so minified colour and the ray-marched height
-//                 field filter instead of aliasing single texels.
+//                 field filter instead of aliasing single texels. Only one of
+//                 the kLayerRing layers per slot is sampled at a time, so the
+//                 cost is the upload overlap headroom.
 // A "decode everything" implementation would hold width*height*4 bytes for
 // every frame of every clip; logDiagnostics prints that comparison.
 //
@@ -67,7 +78,8 @@ class TextureArrayManager;
 //
 // Environment switches:
 //   VULKAN_NO_VIDEO=1              do not create the video service/array
-//   VULKAN_VIDEO_SLOTS=<n>         video array capacity (default 8)
+//   VULKAN_VIDEO_SLOTS=<n>         logical video-slot capacity (default 8; the
+//                                  array allocates n*kLayerRing physical layers)
 //   VULKAN_VIDEO_BACKEND=auto|vulkan|vaapi|software
 //   (clips always start playing and looping; pause them in the widget)
 //   VULKAN_VIDEO_DEBUG=1           diagnostics every 5 s
@@ -75,6 +87,13 @@ class TextureArrayManager;
 class VideoTextureService {
 public:
     static constexpr uint32_t kDefaultSlotCount = 8;
+
+    // Physical array layers per logical clip slot (R8 upload ring). A logical
+    // slot n owns array layers [n*kLayerRing, (n+1)*kLayerRing); uploads rotate
+    // through them so the layer a frame samples is never the layer the next
+    // upload writes. Three layers cover the three frames in flight: one is
+    // sampled, at most two uploads are in flight (uploadsInFlight < 2).
+    static constexpr uint32_t kLayerRing = 3;
 
     // Runtime state of one clip; a snapshot for the widget and diagnostics.
     struct VideoState {
@@ -89,7 +108,8 @@ public:
         int64_t frameCount = 0;     // from the container index when known
         int64_t keyframeCount = 0;
         int64_t compressedBytes = 0;
-        uint32_t slot = 0;          // video-array layer (material textureIndex)
+        uint32_t slot = 0;          // logical video slot (material textureIndex)
+        uint32_t layer = 0;         // physical array layer currently sampled
 
         // Playback
         bool playing = false;
@@ -181,16 +201,28 @@ public:
     VkSampler videoArraySampler() const;
     uint32_t videoArrayWidth() const;
 
-    // Derived per-frame roughness (same slots): one R8_UNORM channel, no mips.
-    // The video layer reads it through the (R,R,R,R) sampled view; the Textures
-    // panel previews the same channel.
+    // Physical array layer to sample for a logical clip slot: the layer written
+    // by the most recently completed upload (the base layer of the slot before
+    // the first upload). The material's textureIndex and VideoState::slot stay
+    // logical; MyApp forwards this value as the video shape push constant while
+    // the video-array view still spans every physical layer. The returned layer
+    // only changes after its upload completed, and the cross-submission
+    // dependency that makes its contents visible was registered with the
+    // frame submission; callers cannot observe a layer mid-upload.
+    uint32_t sampleLayer(uint32_t logicalSlot) const;
+
+    // Derived per-frame roughness (same logical slots and physical layers): one
+    // R8_UNORM channel, no mips. The video layer reads it through the
+    // (R,R,R,R) sampled view; the Textures panel previews the same channel.
     VkImageView videoDerivedArrayView() const;
     VkSampler videoDerivedArraySampler() const;
 
-    // ImGui preview of one video slot: samples the slot's current frame live.
-    // The descriptor is created on first use and cached. Returns 0 when the
-    // slot or the video array is unavailable. Call invalidatePreviews() when
-    // the ImGui descriptor pool is recreated (swapchain rebuild/shutdown).
+    // ImGui preview of one video slot: samples the slot's current physical
+    // layer live. The descriptor is created on first use and cached per
+    // physical layer, so a ring wrap shows the newly published frame. Returns 0
+    // when the slot or the video array is unavailable. Call
+    // invalidatePreviews() when the ImGui descriptor pool is recreated
+    // (swapchain rebuild/shutdown).
     ImTextureID previewTexture(uint32_t slot);
     // Live preview of a slot's derived roughness. The array stores roughness
     // only, so every map id returns the same channel; kept for the preview-tab

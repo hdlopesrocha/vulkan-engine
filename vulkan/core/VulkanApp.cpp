@@ -1858,11 +1858,17 @@ VkFence VulkanApp::submitCommandBufferAsyncToQueue(VkCommandBuffer commandBuffer
 
     // Determine stage mask based on the target queue family.
     // Graphics and vegetation (compute) queues support graphics + compute stages;
-    // transfer queues only support COPY and related stages.
+    // transfer queues only support COPY and related stages. Include the transfer
+    // stages on graphics/compute queues too: async passes may end with blits or
+    // copies (the video upload ends with its mip chain), and a semaphore signal
+    // must not fire before those writes are complete for a consumer that samples
+    // the result (video upload timeline -> frame).
     VkPipelineStageFlags2 signalStageMask =
         (targetQueue == transferQueue)
             ? VkPipelineStageFlags2(VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT | VK_PIPELINE_STAGE_2_RESOLVE_BIT)
-            : VkPipelineStageFlags2(VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+            : VkPipelineStageFlags2(VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                                    VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT |
+                                    VK_PIPELINE_STAGE_2_RESOLVE_BIT);
 
     std::vector<VkSemaphoreSubmitInfo> signalSemaphoreInfos;
     signalSemaphoreInfos.reserve((semaphore != VK_NULL_HANDLE ? 1u : 0u) + extraSignalSemaphores.size());
@@ -3211,6 +3217,15 @@ void VulkanApp::deferDestroyUntilFence(VkFence fence, std::function<void()> dest
 void VulkanApp::addExtraWaitSemaphore(VkSemaphore sem, VkPipelineStageFlags2 stage) {
     std::lock_guard<std::recursive_mutex> lk(m_submissionMutex);
     m_extraWaitSemaphores.emplace_back(sem, stage);
+}
+
+void VulkanApp::addCompositeTimelineWait(VkSemaphore sem, uint64_t value) {
+    if (sem == VK_NULL_HANDLE) return;
+    // Persistent timeline waits are consumed by the next frame submit before
+    // recording and are not destroyed there (resources tracks the producer's
+    // semaphore for device teardown).
+    std::lock_guard<std::recursive_mutex> lk(m_submissionMutex);
+    m_compositeTimelineWaits.emplace_back(sem, value);
 }
 
 
