@@ -662,7 +662,13 @@ Each recommendation lists problem, mechanism, expected gain, cost, quality,
 complexity and measurement. Gains are labelled \textbf{[E]}/\textbf{[H]}; no
 measured gain is claimed.
 
-\textbf{Implementation status.} R1, R7, R8, R9 and R10 are implemented in
+\textbf{Implementation status.} R2 (pass/composite gating), R3 (LOD-coherent
+displaced-SDF march), R4 (R8 derived roughness) and R6 (8-level mip cap) are
+implemented in \file{vulkan/renderer/video/} and the video shape shaders; R5 was
+not applied because SPIR-V/GLSL has no \code{rgba8_srgb} storage-image format and
+the measured RADV Renoir does not expose
+\code{VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT} for \code{R8G8B8A8_SRGB}, so the
+explicit sRGB-to-linear step stays. R1, R7, R8, R9 and R10 are implemented in
 \file{services/VideoTextureService.*} and wired into \file{MyApp.hpp}: per-clip
 upload/stage counters and CPU/fence-callback timings, newest-frame upload
 coalescing, a visibility gate that stops all off-screen decode/upload work, a
@@ -675,6 +681,9 @@ still covers only the video render pass, so no upload GPU time is reported or
 estimated; the ring publishes through a persistent upload timeline instead of a
 per-upload binary semaphore. On the single-graphics-queue RADV Renoir used for
 the measurements uploads remain queued between frames (no hardware overlap).
+Measured on the merged tree (160-frame runs): the displaced-SDF shape pass is
+0.40--1.27\,ms for \code{VideoSphere1}/\code{VideoCube1}/the original cube, down
+from 10--16\,ms before R3, and a non-video scene reports \code{video=0.000}.
 
 \subsection{R1. Instrument the video path first (P0)}
 
