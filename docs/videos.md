@@ -142,7 +142,7 @@ same video-driven bumps and the silhouette is displaced.
 The original demo `TestShape::VideoCube` uses the same analytic cube pass. It
 keeps its separate `Screen`-blended video material (slot 0), its 128 m
 catalogue box (centre at the origin, half extent 64) and its default camera, but
-the old octree raster/POM path is gone: the catalogue stamps no geometry for it
+the old octree raster path is gone: the catalogue stamps no geometry for it
 either, and the cube pass intersects the displaced box and writes colour plus
 true depth. Keeping its material separate means its Screen compositing does not
 wash out Video Sphere 1 (they share video slot 0).
@@ -199,8 +199,8 @@ The full pipeline is:
    steps plus 8 bisections, bounded by the exact height interval for the sphere
    and by the corner radius for the cube); the first crossing is the visible
    surface. Its base position drives the colour/roughness UV, its world position
-   drives lighting and `gl_FragDepth`. There is no raster mesh, POM layer,
-   parallax UV offset or base-depth fallback.
+   drives lighting and `gl_FragDepth`. There is no raster mesh or base-depth
+   fallback.
 8. Reconstruct the shading normal from the same field at the hit:
    `shadingN = normalize(baseNormal - tangent * dH/du - bitangent * dH/dv)` with
    central differences over two texels of the displayed colour mip, clamped to
@@ -310,7 +310,7 @@ The original `VideoCube` uses half extent 64, the origin and its Screen-blended
 material (video slot 0); the six analytic entries use radius/half extent 40 and
 their reserved Normal-blended materials. Because the catalogue stamps no octree
 geometry for any video shape, this pass is their only draw. There is no raster
-POM path or fallback.
+path or fallback.
 
 The post-process composite (`PostProcessRenderer.frag`) decodes the mode,
 occludes the video fragment against the solid/vegetation depth, and applies the

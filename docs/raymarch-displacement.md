@@ -8,7 +8,7 @@ effective LOD.
 
 This is real geometric displacement: the ray/surface intersection is moved, so
 silhouettes, depth, shadows, normals, AO and secondary rays all see the same
-displaced zero set. It is not normal mapping, bump mapping or parallax
+displaced zero set. It is not normal mapping or bump mapping
 occlusion mapping, and it does not require tessellated meshes or permanent
 octree subdivision.
 

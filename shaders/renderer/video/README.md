@@ -1,6 +1,6 @@
 # `shaders/renderer/video/`
 
-Every video shape is an analytic-SDF true-displacement surface. The video pass draws one fullscreen triangle with `VideoTestShape.frag` (spheres) or `VideoTestCube.frag` (cubes) and writes the displaced hit colour and depth into its own offscreen colour+depth target, which the post-process composite blends after solid and water. There is no raster video mesh, no POM path and no parallax UV offset.
+Every video shape is an analytic-SDF true-displacement surface. The video pass draws one fullscreen triangle with `VideoTestShape.frag` (spheres) or `VideoTestCube.frag` (cubes) and writes the displaced hit colour and depth into its own offscreen colour+depth target, which the post-process composite blends after solid and water. There is no raster video mesh and no base-depth fallback.
 
 **API reference:** [API.md](API.md)
 

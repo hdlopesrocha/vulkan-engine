@@ -4548,7 +4548,7 @@ public:
                         // The original demo cube keeps its Screen-blended
                         // material, video slot 0 and 128 m catalogue box; it is
                         // now intersected as a displaced box SDF instead of the
-                        // retired raster POM path.
+                        // retired raster path.
                         videoTestKind = VideoRenderer::VideoTestShapeKind::Cube;
                         videoTestSlot = 0;
                         videoTestMaterial = videoCubeMaterialIndex;

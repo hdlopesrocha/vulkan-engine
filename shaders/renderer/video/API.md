@@ -1,6 +1,6 @@
 # `shaders/renderer/video/` API
 
-Fragment interfaces for the video layer: analytic-SDF true displacement driven by the Albedo-derived height field, and the material blend mode in alpha. There is no raster video shader and no POM/parallax path.
+Fragment interfaces for the video layer: analytic-SDF true displacement driven by the Albedo-derived height field, and the material blend mode in alpha. There is no raster video shader and no base-depth fallback.
 
 ## Entry points
 
@@ -49,5 +49,5 @@ Fragment interfaces for the video layer: analytic-SDF true displacement driven b
 
 - Output alpha encodes the blend mode as `(materialNamed(material).blendMode + 1) / 32`; 0 means "no video" and is the cleared target value, so untouched pixels are transparent to the composite. [`../post/PostProcessRenderer.frag`](../post/PostProcessRenderer.frag) decodes `alpha * 32 - 1` and applies the mode from [`../../includes/BlendModes.glsl`](../../includes/BlendModes.glsl) against the already-composited solid+water colour.
 - The raymarched Albedo height field is the only source of geometric relief and additional normal variation; no derived normal/height or RGB gradient is used. Ambient occlusion is unchanged and independent of the bump.
-- Both shaders write the displaced hit depth and discard rays that miss the displaced sphere/cube; the composite and in-layer depth test therefore see the same surface the colour was sampled from. There is no base-depth fallback and no POM/parallax path.
+- Both shaders write the displaced hit depth and discard rays that miss the displaced sphere/cube; the composite and in-layer depth test therefore see the same surface the colour was sampled from. There is no base-depth fallback.
 - Both shaders write the offscreen colour+depth target with `Fullscreen.vert`. Composite order is Solid -> Water -> Video. CPU owner: [`../../../vulkan/renderer/video/VideoRenderer.hpp`](../../../vulkan/renderer/video/VideoRenderer.hpp); clip pipeline: [`../../../docs/videos.md`](../../../docs/videos.md).

@@ -6,7 +6,7 @@ Public surface of the video-material layer renderer and its offscreen color/dept
 
 ### `VideoRenderer` (`VideoRenderer.hpp`)
 
-Draws every video shape as an analytic-SDF true-displacement surface into its own offscreen targets for post-process blending; derives from `Renderer`. There is no raster video mesh, indirect cull or POM path.
+Draws every video shape as an analytic-SDF true-displacement surface into its own offscreen targets for post-process blending; derives from `Renderer`. There is no raster video mesh, indirect cull or base-depth fallback.
 - `static constexpr uint32_t VIDEO_FRAMES = VulkanApp::MAX_FRAMES_IN_FLIGHT`.
 - `VideoRenderer()` / `~VideoRenderer() override` — constructs/destroys the renderer; teardown expects `cleanup(app)`.
 - `void init(VulkanApp* app)` — retained for the renderer lifecycle; pipelines are created separately by `createPipelines()`.
