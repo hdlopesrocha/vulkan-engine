@@ -15,5 +15,5 @@ Final single-pass compositing for the tabbed single-scene view: sky background p
 - Vertex stage: the shared [`../Fullscreen.vert`](../Fullscreen.vert); the fragment samples depth textures instead of attaching a depth buffer.
 - Inputs include the raymarched solid colour/depth, the water body/column pair used by the optional depth-guided blur, brush colour/depth, vegetation colour/depth, the SDF volume colour, debug cube colour/depth and the video layer colour/depth. Binding 21 re-binds the scene/atmosphere block; the wind-field binding 27 comes with that layout.
 - A 32 B per-command-buffer push constant carries `windTime`, `sunDirection` and `dayFactor` for the wind debug views.
-- Video blend modes come from [`BlendModes.glsl`](../../includes/BlendModes.glsl); [`VideoRenderer.frag`](../video/VideoRenderer.frag) stores the mode in the colour alpha for this pass to decode.
+- Video blend modes come from [`BlendModes.glsl`](../../includes/BlendModes.glsl); the video SDF shape shaders store the mode in the colour alpha for this pass to decode.
 - CPU owner: [`PostProcessRenderer`](../../../vulkan/renderer/post/PostProcessRenderer.hpp).

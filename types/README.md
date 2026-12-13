@@ -25,5 +25,5 @@ ids. They carry no Vulkan, renderer or widget dependency.
 - These are value types copied into commands and snapshots; the scene loader deliberately takes copies (for example `LoadOptions`) instead of reading live UI state.
 - `Settings` is written as a raw struct into `.scene` bundles by `LocalScene::save`/`load`; changing its layout changes the saved-scene format, so the bundle header carries a settings-present flag and a format version.
 - `SecondarySdfPattern.hpp` ids and names must stay in sync with `shaders/includes/octree/DisplacementField.glsl`.
-- `VideoBumpExtractionMode` / `VideoBumpTransform` ids and names must stay in sync with the `BUMP_EXTRACT_*` / `BUMP_TRANSFORM_*` constants in `shaders/renderer/video/VideoRenderer.frag`; `VideoBumpSettings` defaults mirror the Video Widget sliders and the shader clamps.
+- `VideoBumpExtractionMode` / `VideoBumpTransform` ids and names must stay in sync with the `BUMP_EXTRACT_*` / `BUMP_TRANSFORM_*` constants in `shaders/includes/VideoBump.glsl`; `VideoBumpSettings` defaults mirror the Video Widget sliders and the shader clamps.
 - `MaterialProperties` reuses `TextureType` from `math/TextureType.hpp`; material mapping modes and the per-vertex painter enum intentionally share values.

@@ -91,9 +91,6 @@ public:
     // three sphere shapes use videoBrushIndex + 0/1/2.
     int videoBrushIndex = -1;
     void setVideoBrushIndex(int index) { videoBrushIndex = index; }
-    // Dedicated Screen-blended VideoCube material (video slot 0).
-    int videoCubeBrushIndex = -1;
-    void setVideoCubeBrushIndex(int index) { videoCubeBrushIndex = index; }
     // Brush index of the solid-layer cube demonstrating SdfGiven coordinates.
     int sdfGivenBrushIndex = -1;
     void setSdfGivenBrushIndex(int index) { sdfGivenBrushIndex = index; }
@@ -289,19 +286,11 @@ public:
             }
 
             case TestShape::VideoCube: {
-                if (videoCubeBrushIndex < 0) {
-                    std::cerr << "\tvideo cube skipped: no dedicated video material\n";
-                    break;
-                }
-                std::cout << "\tvideoLayer.add(cube)" << std::endl;
-                BoxDistanceFunction function = BoxDistanceFunction(model, tileSize);
-                // 0.1 UV scale = one 10 m Albedo repeat, matching the default
-                // world-space bump Spatial Scale so the relief follows the
-                // visible video pattern.
-                videoLayer.apply(AddSignedDistanceOperation(), function,
-                                 SimpleBrush(videoCubeBrushIndex),
-                                 TriplanarMappingPainter(glm::vec2(0.1f)),
-                                 tileSize, simplifier, videoUpdateHandler, videoDeleteHandler);
+                // No octree geometry: VideoRenderer's analytic displaced-box
+                // pass is the only draw. It preserves the original 128 m
+                // catalogue box, Screen-blended material and video slot 0.
+                std::cout << "\tvideo cube (dedicated video raymarch pass)"
+                          << std::endl;
                 break;
             }
             case TestShape::SweptOctrahedron: {

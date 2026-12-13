@@ -2,27 +2,19 @@
 
 #include "../RendererUtils.hpp"
 #include "../../pipeline/ShaderStage.hpp"
-#include "../../includes/shader/locations.hpp"
-#include "../../includes/shader/vertex_layouts.hpp"
-#include "../../../math/geometry/Vertex.hpp"
 #include "../../../services/VideoTextureService.hpp"
 
-#include <algorithm>
 #include <iostream>
 #include <vector>
 
 VideoRenderer::VideoRenderer() = default;
 VideoRenderer::~VideoRenderer() = default;
 
-void VideoRenderer::init(VulkanApp* app) {
-    (void)app;
-    indirectRenderer.init();
-}
+void VideoRenderer::init(VulkanApp* app) { (void)app; }
 
 void VideoRenderer::cleanup(VulkanApp* app) {
     if (!app) return;
     destroyRenderTargets(app);
-    indirectRenderer.cleanup(app);
 }
 
 void VideoRenderer::createRenderTargets(VulkanApp* app, uint32_t width, uint32_t height) {
@@ -291,15 +283,6 @@ void VideoRenderer::createPipelines(VulkanApp* app) {
     if (!app) return;
     if (!createVideoDescriptorSet(app)) return;
 
-    ShaderStage vertexShader(app->getOrCreateShaderModule("shaders/renderer/solid/SolidRendererNoTess.vert.spv"),
-                             VK_SHADER_STAGE_VERTEX_BIT);
-    ShaderStage fragmentShader(app->getOrCreateShaderModule("shaders/renderer/video/VideoRenderer.frag.spv"),
-                               VK_SHADER_STAGE_FRAGMENT_BIT);
-    if (!vertexShader.info.module || !fragmentShader.info.module) {
-        std::cerr << "[VideoRenderer] shader modules missing (run `make shaders`)\n";
-        return;
-    }
-
     std::vector<VkDescriptorSetLayout> setLayouts = {app->getDescriptorSetLayout(), videoSetLayout.handle};
     GraphicsPipelineConfig cfg{};
     cfg.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
@@ -307,23 +290,10 @@ void VideoRenderer::createPipelines(VulkanApp* app) {
     cfg.colorFormats = {app->getSwapchainImageFormat()};
     cfg.depthFormat = VK_FORMAT_D32_SFLOAT;
 
-    auto [created, layout] = app->createGraphicsPipeline(
-        {vertexShader.info, fragmentShader.info},
-        std::vector<VkVertexInputBindingDescription>{VkVertexInputBindingDescription{0, sizeof(Vertex),
-                                                                                    VK_VERTEX_INPUT_RATE_VERTEX}},
-        // The non-tessellated solid VS prunes ATTR_COLOR; declaring it here
-        // would raise the "vertex attribute not consumed" performance warning.
-        vk_layouts::defaultAttributesFiltered(
-            {ATTR_POS, ATTR_UV, ATTR_NORMAL, ATTR_BRUSH_INDEX, ATTR_TEXTURE_TYPE, ATTR_HSV}),
-        setLayouts,
-        nullptr,
-        cfg);
-    pipeline = created;
-    pipelineLayout = layout;
-
-    // Dedicated analytic-SDF raymarch for VideoSphere1/2/3 and VideoCube1/2/3.
-    // Both pipelines share set 0 (scene/material UBO/SSBO) and set 1 (video
-    // arrays), and the same push-constant block, with the raster path.
+    // Analytic-SDF true-displacement pipelines for every video shape (the
+    // original VideoCube, VideoSphere1/2/3 and VideoCube1/2/3). Both pipelines
+    // share set 0 (scene/material UBO/SSBO), set 1 (video arrays) and the same
+    // push-constant block.
     ShaderStage testVert(
         app->getOrCreateShaderModule("shaders/renderer/Fullscreen.vert.spv"),
         VK_SHADER_STAGE_VERTEX_BIT);
@@ -363,16 +333,19 @@ void VideoRenderer::createPipelines(VulkanApp* app) {
     }
 }
 
-void VideoRenderer::setTestShape(VideoTestShapeKind kind, int materialIndex, int slot) {
+void VideoRenderer::setTestShape(VideoTestShapeKind kind, int materialIndex, int slot,
+                                 const glm::vec3& center, float extent) {
     const bool enabled = kind != VideoTestShapeKind::None &&
-                         materialIndex >= 0 && slot >= 0;
+                         materialIndex >= 0 && slot >= 0 && extent > 0.0f;
     testShapeKind_ = enabled ? kind : VideoTestShapeKind::None;
     testShapeMaterial_ = enabled ? materialIndex : -1;
     testShapeSlot_ = enabled ? slot : -1;
+    testShapeCenter_ = center;
+    testShapeExtent_ = extent;
 }
 
 bool VideoRenderer::beginPass(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex) {
-    if (!app || cmd == VK_NULL_HANDLE || pipeline.handle == VK_NULL_HANDLE) return false;
+    if (!app || cmd == VK_NULL_HANDLE) return false;
     if (frameIndex >= VIDEO_FRAMES || colorImages[frameIndex] == VK_NULL_HANDLE) return false;
 
     // Offscreen target transitions (tracked per frame slot).
@@ -413,7 +386,6 @@ bool VideoRenderer::beginPass(VkCommandBuffer cmd, VulkanApp* app, uint32_t fram
     VkRect2D scissor{{0, 0}, {renderWidth, renderHeight}};
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &scissor);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle);
     return true;
 }
 
@@ -431,43 +403,28 @@ void VideoRenderer::endPass(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameI
 }
 
 void VideoRenderer::draw(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
-                         VkDescriptorSet sceneSet, const glm::mat4& viewProjection,
-                         const glm::vec3& cameraPos, float lodBias, int maxTargetLod) {
+                         VkDescriptorSet sceneSet) {
     if (!app || cmd == VK_NULL_HANDLE) return;
-    // The layer's own cull pass writes the compact draw commands and applies the
-    // buffer barriers; the video geometry is small so this is a single dispatch.
-    indirectRenderer.setCullFrame(frameIndex);
-    indirectRenderer.prepareCull(cmd, viewProjection, cameraPos, lodBias, maxTargetLod,
-                                 nullptr, false, true, false, 0, 1);
-
     if (!beginPass(cmd, app, frameIndex)) return;
-    if (sceneSet != VK_NULL_HANDLE && videoSet != VK_NULL_HANDLE) {
-        VkDescriptorSet sets[2] = {sceneSet, videoSet};
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout.handle, 0, 2, sets, 0, nullptr);
-    }
-    if (indirectRenderer.getMeshCount() > 0) {
-        indirectRenderer.drawPrepared(cmd);
-    }
-    const VkPipeline testShapePipeline =
+
+    const VkPipeline shapePipeline =
         testShapeKind_ == VideoTestShapeKind::Sphere ? testPipeline.handle :
         testShapeKind_ == VideoTestShapeKind::Cube ? cubePipeline.handle :
         VK_NULL_HANDLE;
-    if (testShapePipeline != VK_NULL_HANDLE &&
+    if (shapePipeline != VK_NULL_HANDLE &&
         testPipelineLayout.handle != VK_NULL_HANDLE &&
         sceneSet != VK_NULL_HANDLE && videoSet != VK_NULL_HANDLE) {
-        // TestScene places the video spheres and cubes at the origin. Spheres
-        // have a 40 m radius; cubes have a 40 m half extent. Their material's
-        // Spatial Scale is 40 m, so colour and bump share one Albedo repeat.
-        constexpr float kTestShapeExtent = 40.0f;
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                          testShapePipeline);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shapePipeline);
         VkDescriptorSet sets[2] = {sceneSet, videoSet};
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                 testPipelineLayout.handle, 0, 2, sets, 0, nullptr);
         VideoTestShapePushConstants pc{};
         pc.viewport = glm::vec4(static_cast<float>(renderWidth),
                                 static_cast<float>(renderHeight), 0.0f, 0.0f);
-        pc.sphere = glm::vec4(0.0f, 0.0f, 0.0f, kTestShapeExtent);
+        // Sphere radius / cube half extent. The original VideoCube keeps its
+        // 128 m catalogue box (half extent 64); the analytic test shapes use
+        // 40 m so colour and relief share one Albedo repeat.
+        pc.sphere = glm::vec4(testShapeCenter_, testShapeExtent_);
         pc.params = glm::ivec4(testShapeSlot_, testShapeMaterial_, 0, 0);
         vkCmdPushConstants(cmd, testPipelineLayout.handle,
                            VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);

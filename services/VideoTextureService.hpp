@@ -17,8 +17,9 @@ class TextureArrayManager;
 // on the GPU (shaders/computation/video/VideoYuvToRgba.comp) and written into
 // one layer of the engine's dedicated **video texture array**, next to a packed
 // per-frame derived map (RG normal XY, B height, A roughness). The video layer
-// now uses only the roughness channel from that map; the surface relief is
-// generated from Albedo in VideoRenderer.frag.
+// uses only the roughness channel from that map; the surface relief is
+// generated from Albedo by the video SDF shape shaders (VideoTestShape.frag /
+// VideoTestCube.frag).
 // Materials of kind MaterialKind::Video sample those arrays through
 // textureIndex (the video slot), so several materials can reference the same
 // clip and clips can be loaded/unloaded at runtime without touching the

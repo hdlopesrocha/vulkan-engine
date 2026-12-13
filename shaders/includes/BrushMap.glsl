@@ -20,7 +20,7 @@ const uint IMAGE_TYPE_VIDEO = 2u;
 
 // The sampled texture-array layer for a brush. Image and TextureMixer both live
 // in the 5-map material array; Video is sampled from the dedicated video array
-// (handled by the video layer / VideoRenderer.frag, which reads brushVideoSlot()).
+// (the video SDF shape shaders read their slot from the push constants).
 // A Video brush that reaches the solid/water path falls back to base layer 0 so
 // the lookup can never go out of range.
 int brushLayer(in int brush) {

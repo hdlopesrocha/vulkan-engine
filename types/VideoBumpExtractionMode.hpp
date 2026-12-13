@@ -4,7 +4,7 @@
 
 // Scalar information extracted from the video Albedo frame for the
 // albedo-derived bump/carving height field. The ids are uploaded in the packed
-// Material record and decoded by VideoRenderer.frag; keep them in sync with the
+// Material record and decoded by VideoBump.glsl; keep them in sync with the
 // BUMP_EXTRACT_* constants there.
 enum class VideoBumpExtractionMode : uint32_t {
     Luminance = 0,

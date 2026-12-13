@@ -4,7 +4,6 @@
 #include "../../core/VulkanApp.hpp"
 #include "../../core/TrackedHandle.hpp"
 #include "../../resources/TextureImage.hpp"
-#include "../indirect/IndirectRenderer.hpp"
 #include "../CommandBufferState.hpp"
 #include "../../pipeline/VideoTestShapePushConstants.hpp"
 
@@ -16,9 +15,10 @@
 class VideoTextureService;
 
 // ── Video layer renderer ──────────────────────────────────────────────────
-// Renders the video scene layer: octree geometry whose materials are
-// MaterialKind::Video. The layer is drawn after solid and water (the composite
-// order is Solid -> Water -> Video) into its own offscreen color+depth target.
+// Renders the video scene layer: every video material is drawn as an analytic
+// SDF whose surface is displaced by the Albedo-derived height field, after
+// solid and water (the composite order is Solid -> Water -> Video) into its own
+// offscreen color+depth target.
 //
 // The color target stores the material albedo in rgb and the material blend
 // mode in alpha, encoded as (mode + 1) / 32 with 0 meaning "no video". The
@@ -27,19 +27,19 @@ class VideoTextureService;
 // scene color, which is why the video layer needs a separate pass: a forward
 // draw cannot read the destination it blends with.
 //
-// Geometry uses the engine's standard octree mesh format (IndirectRenderer),
-// the non-tessellated solid vertex shader and a dedicated fragment shader that
-// samples the video texture array through the material's textureIndex. The
-// second set binding carries the per-frame derived map array (its roughness
-// channel feeds the lighting). Surface relief comes from the Albedo-derived
-// bump/carving height field stored in the packed Material parameters, so the
-// layer is shaded with the material's default lighting values.
+// The video shapes are true-displacement implicit surfaces:
+//   sphere: F(p) = length(p - centre) - radius - H(dir(p))
+//   cube:   F(p) = sdBox(p - centre, halfExtent) - H(dir(p))
+// H is the signed world-space height extracted from the video Albedo and
+// sampled on the undisplaced base surface, so colour and relief stay locked to
+// the shape. The camera ray is marched against F, the hit depth is written to
+// gl_FragDepth, and the shading normal is reconstructed from the spatial
+// derivatives of the same field. There is no raster displacement fallback.
 //
-// The Test scene's VideoSphere1/2/3 and VideoCube1/2/3 entries have no octree
-// geometry: the same pass draws them with dedicated fullscreen analytic-SDF
-// fragment shaders that intersect the displaced sphere or cube. setTestShape()
-// selects that path; its hit colour and depth land in the same color/depth
-// targets as the raster video layer.
+// The Test scene's original VideoCube plus VideoSphere1/2/3 and
+// VideoCube1/2/3 are drawn this way. setTestShape() selects the active shape,
+// its material/slot and its centre/extent; the hit colour and depth land in the
+// same color/depth targets as the composited video layer.
 class VideoRenderer : public Renderer {
 public:
     static constexpr uint32_t VIDEO_FRAMES = VulkanApp::MAX_FRAMES_IN_FLIGHT;
@@ -58,23 +58,22 @@ public:
     // 1x1 black texture (no video service: the layer clears to "no video").
     void setVideoTexture(VulkanApp* app, VideoTextureService* service);
 
-    // Which analytic-SDF test shape the video pass should draw.
+    // Which analytic-SDF video shape the pass should draw.
     enum class VideoTestShapeKind { None, Sphere, Cube };
 
-    // Configure the analytic-SDF raymarched video test shape. The Test scene
-    // forwards VideoSphere1/2/3 (spheres) and VideoCube1/2/3 (cubes) here;
-    // materialIndex selects the reserved video material and slot selects the
-    // video-array layer. Disabled when no test shape is active.
-    void setTestShape(VideoTestShapeKind kind, int materialIndex, int slot);
+    // Configure the analytic-SDF raymarched video shape. The Test scene
+    // forwards the original VideoCube (Cube, centre at the origin, half extent
+    // 64) plus VideoSphere1/2/3 (Spheres, radius 40) and VideoCube1/2/3
+    // (Cubes, half extent 40). materialIndex selects the video material and
+    // slot selects the video-array layer. Disabled when no shape is active.
+    void setTestShape(VideoTestShapeKind kind, int materialIndex, int slot,
+                      const glm::vec3& center = glm::vec3(0.0f),
+                      float extent = 40.0f);
 
-    // Record the whole video pass: GPU-cull the layer's chunks, clear the
-    // target, draw every visible mesh, optionally raymarch the test shape and
-    // transition the targets back to SHADER_READ_ONLY.
+    // Record the whole video pass: clear the target, draw the active analytic
+    // displaced shape and transition the targets back to SHADER_READ_ONLY.
     void draw(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
-              VkDescriptorSet sceneSet, const glm::mat4& viewProjection,
-              const glm::vec3& cameraPos, float lodBias, int maxTargetLod);
-
-    IndirectRenderer& getIndirectRenderer() { return indirectRenderer; }
+              VkDescriptorSet sceneSet);
 
     VkImageView colorView(uint32_t frameIndex) const {
         return (frameIndex < VIDEO_FRAMES) ? colorViews[frameIndex] : VK_NULL_HANDLE;
@@ -92,15 +91,14 @@ private:
     void writeVideoDescriptor(VulkanApp* app, VkImageView albedoView, VkSampler albedoSampler,
                               VkImageView derivedView, VkSampler derivedSampler);
 
-    IndirectRenderer indirectRenderer;
-    TrackedHandle<VkPipeline> pipeline;
-    TrackedHandle<VkPipelineLayout> pipelineLayout;
     TrackedHandle<VkPipeline> testPipeline;
     TrackedHandle<VkPipelineLayout> testPipelineLayout;
     TrackedHandle<VkPipeline> cubePipeline;
     VideoTestShapeKind testShapeKind_ = VideoTestShapeKind::None;
     int testShapeMaterial_ = -1;
     int testShapeSlot_ = -1;
+    glm::vec3 testShapeCenter_{0.0f};
+    float testShapeExtent_ = 40.0f;
     TrackedHandle<VkDescriptorSetLayout> videoSetLayout;
     TrackedHandle<VkDescriptorPool> videoSetPool;
     VkDescriptorSet videoSet = VK_NULL_HANDLE;

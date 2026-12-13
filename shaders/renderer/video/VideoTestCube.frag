@@ -1,9 +1,10 @@
 #version 450
 
-// Analytic-SDF raymarched video test cube. The Test scene forwards
-// VideoCube1/2/3 here (one fixed cube of half extent 40 at the origin); the
-// fragment reconstructs the camera ray, folds the Albedo-derived height field
-// into the box SDF:
+// Analytic-SDF raymarched video cube. The Test scene forwards the original
+// VideoCube (half extent 64 at the origin, Screen-blended material) and
+// VideoCube1/2/3 (half extent 40 at the origin, Normal-blended materials) here;
+// the fragment reconstructs the camera ray, folds the Albedo-derived height
+// field into the box SDF:
 //
 //     F(p) = sdBox(p - center, halfExtent) - H(dir(p))
 //
@@ -11,8 +12,8 @@
 // hits a true displaced surface, the pattern stays locked to each face, and the
 // silhouette changes (raised features extend it, negative scales carve it),
 // unlike a normal-only bump. The hit position, depth and normal all come from
-// the same field. Colour and bump share the material Spatial Scale (40 m on the
-// test materials, one repeat per cube half extent). The geometry march uses a
+// the same field. Colour and bump share the material Spatial Scale (10 m on the
+// original demo cube, 40 m on the test materials). The geometry march uses a
 // stable LOD (10% of the Spatial Scale) so texel/compression static cannot fold
 // into needles, while the shading normal and the colour sample use the same
 // screen-space LOD: the bump is shaded from exactly the mip that is displayed,
@@ -108,7 +109,7 @@ void main() {
         hMax = max(lo, hi);
     }
 
-    // Camera ray from the same scene matrices the raster passes use.
+    // Camera ray from the same scene matrices the other scene passes use.
     const vec2 extent = max(pc.viewport.xy, vec2(1.0));
     const vec2 ndc = gl_FragCoord.xy / extent * 2.0 - 1.0;
     const vec4 farPoint = ubo.invViewProjection * vec4(ndc, 1.0, 1.0);
@@ -205,7 +206,7 @@ void main() {
         textureLod(videoDerivedArray, vec3(uv, float(pc.params.x)), 0.0).a,
         0.0, 1.0);
 
-    // Same ambient height modulation as the raster video shader.
+    // Same ambient height modulation as the shared video bump model.
     const float normalizedHeight = bumpActive && abs(amplitude) > 1e-6
         ? heightAtHit / amplitude : 0.0;
     const float heightTerm = bumpActive

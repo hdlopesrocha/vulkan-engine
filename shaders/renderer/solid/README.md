@@ -15,5 +15,5 @@ Tessellation shader family for the solid terrain mesh: a vertex stage with two c
 ## Notes
 
 - The stage bodies live in [`SolidTesc.glsl`](../../includes/solid/SolidTesc.glsl) and [`SolidTese.glsl`](../../includes/solid/SolidTese.glsl); displacement uses [`Displacement.glsl`](../../includes/solid/Displacement.glsl) and the shared material helpers.
-- The Makefile compiles `SolidRenderer.vert` with `-DSOLID_NO_TESS=1` to `shaders/renderer/solid/SolidRendererNoTess.vert.spv`, which [`VideoRenderer`](../../../vulkan/renderer/video/VideoRenderer.hpp) pairs with [`VideoRenderer.frag`](../video/VideoRenderer.frag).
+- The Makefile compiles `SolidRenderer.vert` with `-DSOLID_NO_TESS=1` to `shaders/renderer/solid/SolidRendererNoTess.vert.spv`; no live pipeline currently loads that variant (video shapes are analytic displaced SDFs).
 - No current C++ pipeline loads the tessellated vertex/TCS/TES trio: [`SolidRenderer.hpp`](../../../vulkan/renderer/solid/SolidRenderer.hpp) documents that the octree SDF raymarch replaced the raster terrain pass. The `SHADOW_PASS` TES variant was retired with the CSM shadow maps.

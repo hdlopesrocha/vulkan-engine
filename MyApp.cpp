@@ -1963,7 +1963,6 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
 
 void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
     options.videoBrushIndex = videoTestMaterialIndex;
-    options.videoCubeBrushIndex = videoCubeMaterialIndex;
     options.sdfGivenBrushIndex = sdfGivenMaterialIndex;
     options.textureMixerBrushIndex = grassSandMixerBrush_;
     options.patternMaterialBase = patternMaterialBase_;
@@ -2003,7 +2002,6 @@ scene::LoadContext MyApp::makeLoadContext(scene::SceneTab& tab) {
         }
     }
     context.videoBrushIndex = videoTestMaterialIndex;
-    context.videoCubeBrushIndex = videoCubeMaterialIndex;
     context.sdfGivenBrushIndex = sdfGivenMaterialIndex;
     context.patternMaterialBase = patternMaterialBase_;
     context.settings = &settings;

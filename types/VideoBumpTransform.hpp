@@ -4,7 +4,7 @@
 
 // Height transformation applied to the scalar extracted from Albedo before the
 // bump/carving height field is generated. The ids are uploaded in the packed
-// Material record and decoded by VideoRenderer.frag; keep them in sync with the
+// Material record and decoded by VideoBump.glsl; keep them in sync with the
 // BUMP_TRANSFORM_* constants there. Contrast is also an independent stage for
 // every transform (the Contrast selection is a pass-through, so the shared
 // contrast multiplier is applied exactly once).

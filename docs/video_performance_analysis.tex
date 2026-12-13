@@ -1,0 +1,2089 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+% Inline code: typewriter, breaks at punctuation, underscores are literal.
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\file}[1]{\nolinkurl{#1}}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  breaklines=true,
+  showstringspaces=false
+}
+
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.15em,topsep=0.25em}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=0.15em,topsep=0.25em}
+
+\title{\textbf{Video Texture Pipeline}\\[2pt]
+\large Independent Performance Analysis}
+\author{Independent review}
+\date{2026-12-12}
+
+\begin{document}
+\setlength{\tabcolsep}{2.5pt}
+\makeatletter
+\g@addto@macro\UrlBreaks{\do\A\do\B\do\C\do\D\do\E\do\F\do\G\do\H\do\I\do\J\do\K\do\L\do\M\do\N\do\O\do\P\do\Q\do\R\do\S\do\T\do\U\do\V\do\W\do\X\do\Y\do\Z\do\_}
+\makeatother
+\setlength{\emergencystretch}{3em}
+\maketitle
+
+\begin{abstract}
+\noindent
+This report is a line-level, independent investigation of the video texture pipeline:
+FFmpeg/VAAPI decode, worker scheduling, frame packing, staging uploads, the YUV-to-RGBA
+compute conversion, derived maps, mipmap regeneration, the raster and analytic
+displacement shaders, the video layer pass, the post-process composite and the widget.
+It evaluates the claims attributed to a prior ChatGPT analysis, finds that those claims
+describe only the raster 32/5 shader while the measured hotspot is the 256/8 analytic
+test path, and separates the two disjoint cost centres of the pipeline. It then documents
+additional bottlenecks (back-face shading, always-on clears, no occlusion test, upload
+serialization and duplication, derived-map waste, LOD incoherence) and gives prioritized,
+independently derived recommendations with measurement plans.
+\end{abstract}
+
+\paragraph{Post-migration status (2026-12-13).}
+The raster POM path analysed in this report has since been removed. Every video
+shape (including the original \code{VideoCube}) now uses the analytic-SDF
+true-displacement path described in Section 3.7; the raster-POM findings
+and recommendations in Sections 3.6, 5.1--5.2 and 7 (R4/R7/R16) describe the
+pre-migration implementation and are retained as historical analysis.
+
+\tableofcontents
+\newpage
+\setcounter{section}{-1}
+
+\section{Scope, method and evidence labels}
+
+\subsection{What this report is}
+
+A static, line-level investigation of the complete video texture path, from opening a clip
+to the final composite, plus an independent evaluation of the claims and candidate
+optimizations attributed to a prior ChatGPT analysis.
+
+No application run, build, shader compile inside the repository, benchmark, or profiling
+capture was performed for this report. All evidence is either:
+
+\begin{longtable}{@{}L{0.10\textwidth}L{0.84\textwidth}@{}}
+\toprule
+Label & Meaning \\
+\midrule
+\endhead
+\textbf{[M]} & \textbf{Measured} --- a number produced by an existing engine facility and
+recorded in a log or document that predates this report. Provenance is always given. \\
+\textbf{[E]} & \textbf{Estimated} --- derived arithmetically from source code, constants and
+defaults. The derivation is shown or referenced. \\
+\textbf{[H]} & \textbf{Hypothesis} --- a plausible mechanism that requires a specific
+experiment to confirm. Never presented as fact. \\
+\textbf{[U]} & \textbf{Unverified / unavailable} --- no reliable data exists in the
+repository or the available logs. \\
+\bottomrule
+\end{longtable}
+
+\subsection{The prior analysis was not available as a document --- claim set reconstructed}
+
+The task states that a previous ChatGPT performance analysis exists. \textbf{That document
+was not present} in the repository, in \file{docs/}, in \file{logs/}, in
+\file{/tmp/opencode}, or in the home directory (searched for ``ChatGPT'', the step counts,
+``ray marching 32'', ``refinement'', etc.). Consequently:
+
+\begin{itemize}
+\item The ``prior claims'' evaluated in Section~\ref{sec:claims} are the specific claims
+enumerated by the task brief, quoted as briefed (e.g.\ ``reported 32 ray-marching steps'',
+``reported 5 refinement steps'').
+\item The candidate optimizations listed in the task brief are evaluated on their technical
+merits. Where the brief attributes one to the prior analysis, it is treated as a prior
+recommendation; where it is merely a candidate, it is treated as a candidate.
+\item If the original document's wording differs from this reconstruction, the corresponding
+verdicts must be re-checked. \textbf{The findings about the code stand independently.}
+\end{itemize}
+
+This limitation matters: several of the most important conclusions below are about
+\emph{scope} (which shader the 32/5 numbers describe) and \emph{measurement provenance}
+(which backend was actually used), and those are exactly the things a summary could easily
+get wrong.
+
+\subsection{Working-tree / history caveat}
+
+During the investigation the working tree changed and was committed by the user as
+\code{9d2aedc4}. Earlier uncommitted debug edits (a forced post-process descriptor rewrite
+every frame, a debug depth visualization, a \code{VideoTestCube.frag} early-out) were
+\textbf{not} part of \code{176a4ad6} and are \textbf{not} part of \code{9d2aedc4} except
+for legitimate resize fixes. All line references below are against \code{9d2aedc4}.
+
+The prior-session logs used for measured data predate \code{176a4ad6}; at that time
+\code{kSlots} was 2 (the current code has 4). This affects staging memory/queue depth but
+\textbf{not} the shader code or the GPU pass cost the measurements are used for. This is
+stated at each measurement.
+
+\subsection{Structural facts used throughout}
+
+\begin{itemize}
+\item The engine decodes video with FFmpeg and \textbf{VAAPI on the development machine} ---
+not Vulkan Video, not software (see Section~\ref{sec:flow}, Section~\ref{sec:claims}
+C24/C25 and Section~\ref{sec:critique}). The log line
+\code{[VideoTexture] +... backend=vaapi} is the authoritative field; the benchmark
+header's \code{backend=vulkan-video} is misleading.
+\item The video array is \textbf{1024$\times$1024 $\times$ 8 slots $\times$ RGBA8 with 11
+mips = 42 MiB} at the default material-array size (\code{textureArraySize = 1024},
+\file{types/Settings.hpp:255}); it is created from the material-array size at initialization
+(\file{logs/run.log:37}, \file{services/VideoTextureService.cpp:425-461}).
+\item Three base clips are loaded at startup (\file{MyApp.hpp:777-816},
+\file{logs/run.log:41-43}); capacity is 8 slots by default
+(\file{services/VideoTextureService.hpp:68}).
+\item \textbf{Only the Test scene renders video geometry.} Main/Lisbon/Madeira create an
+empty Video layer; the measured 10--17\,ms video pass comes from the Test scene's analytic
+VideoCube/VideoSphere entries (256-step shaders), not from the raster 32-step shader.
+\item The video pass is recorded on the main command buffer \textbf{every frame}, with no
+idle gating (\file{MyApp.hpp:4522-4563}; \file{docs/performance.tex:1044-1048}).
+\end{itemize}
+
+\section{Executive summary}
+
+\subsection{The pipeline has two completely different cost centres}
+
+\textbf{(a) When video geometry is visible, the fragment shader dominates by an order of
+magnitude.}
+
+\begin{longtable}{@{}L{0.27\textwidth}L{0.31\textwidth}L{0.36\textwidth}@{}}
+\toprule
+Scenario & Video pass GPU time & Evidence \\
+\midrule
+\endhead
+Test scene, visible analytic video cube, 1280$\times$720 & \textbf{9.7--16.9\,ms mean} (most
+logs 12.2--16.9\,ms), max 26\,ms & [M] prior-session logs, Section~\ref{sec:measured} \\
+Empty video layer, Main scene, 1280$\times$720 & \textbf{0.008\,ms} & [M]
+\file{docs/performance.tex:774}, \code{:1044-1045} \\
+Empty video layer, 1280$\times$720 after scene switch & \textbf{0.02\,ms} & [M]
+\file{logs/run.log:311}, \code{:335} \\
+Empty video layer, 1920$\times$1008 & \textbf{0.258\,ms} & [M] \file{logs/run.log} tail
+(\code{[gpu] ... video=0.25812}) \\
+\bottomrule
+\end{longtable}
+
+The 10--17\,ms case is the \textbf{256-step} analytic test shader
+(\file{VideoTestShape.frag:130}, \file{VideoTestCube.frag:131}), not the 32-step raster
+shader. It is about 25--32\,\% of a about 45\,ms frame in those runs. The empty-pass case is
+the always-on clear/transition/cull cost.
+
+\textbf{(b) When video is not visible, the background decode/upload path still runs and can
+collapse.}
+
+\begin{itemize}
+\item Idle decoder throughput: \textbf{3.2--4.8\,ms/frame} (206--310\,fps) [M]
+\file{vbench.log}; docs report 5.5--5.8\,ms/frame (173--183\,fps) on a Radeon 680M [M]
+\file{docs/videos.md:402-412}.
+\item Under the measured render load: \textbf{174--890\,ms per published frame} and only
+\textbf{about 3.7--3.9 uploaded frames/s per clip} [M] prior-session diagnostics. That is a
+about 40--280$\times$ collapse relative to idle.
+\item The upload path is \textbf{serialized between frames} by design: each upload waits on
+the frame timeline at the last submitted value, and the next frame waits on every upload
+semaphore (\file{services/VideoTextureService.cpp:1313-1323},
+\file{vulkan/core/VulkanApp.cpp:4371-4390}; documented at \file{docs/videos.md:361-371}).
+\item Two queued frames are both uploaded in the same \code{updateVideo}, but only the
+newest can ever be sampled --- the first upload is invisible work
+(\file{services/VideoTextureService.cpp:1413-1419}).
+\item On the CPU, a naive profile is dominated by the video decode worker
+(\file{docs/renderdoc/iteration4_callgrind.tex:14-17};
+\file{docs/renderdoc/performance_iteration4.tex:83,97,549-551}).
+\end{itemize}
+
+\subsection{Verdict on the prior analysis (as briefed)}
+
+\begin{longtable}{@{}L{0.23\textwidth}L{0.71\textwidth}@{}}
+\toprule
+Area & Verdict \\
+\midrule
+\endhead
+``32 ray-marching steps'' & \textbf{Correct for one file only.}
+\code{VideoRenderer.frag:101-102} is 32/5. The test shapes that are actually measured use
+\textbf{256/8} (\file{VideoTestShape.frag:130-131}, \file{VideoTestCube.frag:131-132}).
+The brief's step counts therefore describe the \emph{smaller, unmeasured} path. \\
+``5 refinement steps'' & Same scope problem. The test path uses 8. \\
+``Excessive albedo sampling'' & \textbf{Imprecise diagnosis.} There is exactly one albedo
+colour fetch; of the 13--44 fetches (38 on a miss), 36--42 are height-field evaluations.
+The cost is real, but the label is wrong and it leads to the wrong fix. \\
+``Reduce the step count'' & \textbf{Rejected as stated.} The raster march is
+\emph{under}-sampling an LOD-0 field (about 125 texels per step at defaults) while using a
+height bound 2--4$\times$ larger than the true interval. Cutting 32$\rightarrow$8 would make
+quality worse. The correct fix is coherence (bound + LOD + adaptive/batched sampling), after
+which fewer steps are justified. \\
+``Redundant height evaluations'' & \textbf{Correct}, and understated:
+\file{VideoRenderer.frag:140-142} re-samples the height at \code{sHit}, duplicating the final
+bisection sample at \code{:126-128}; \code{hPrev} at \code{:105-108} is dead. \\
+``Use hardware decoding'' & \textbf{Already implemented (VAAPI).} Vulkan Video is unavailable
+on this machine (\file{logs/run.log:38-40}). A recommendation to ``enable hardware decode''
+is a no-op. \\
+``Mipmaps are regenerated too often'' & \textbf{Correct}, and the cost is unmeasured; the
+chain was already removed once for exactly this reason (\code{git show daa472c5}). \\
+``The upload path is the bottleneck'' & \textbf{Only when video is off-screen or the GPU is
+saturated.} When video is visible, the fragment shader is roughly 550--1500$\times$ the
+empty-pass cost at the same resolution (12.4\,ms vs 0.008--0.0225\,ms at 1280$\times$720).
+The prior analysis appears to treat these as one problem. \\
+``Preview/widget overhead'' & \textbf{Minor.} One 256$\times$256 image, cached descriptors;
+the real UI cost is $O(\text{clips}^2)$ \code{state()} calls per frame
+(\file{VideoTextureWidget.cpp:371-376}). \\
+\bottomrule
+\end{longtable}
+
+\subsection{Strongest independent opportunities}
+
+\begin{enumerate}
+\item \textbf{Make the raster march coherent} (exact height interval, footprint-matched LOD,
+step count tied to the sampled detail, batching to hide dependent-fetch latency). Estimated
+2--3$\times$ on the raster path with \emph{better} quality [E].
+\item \textbf{Fix the analytic test-shape march} (256 fixed steps; sphere: about 100 steps per
+sampled texel over a 10\,m shell; cube: about 0.58\,m steps over a 148\,m chord at a about
+4\,m sampled LOD; conservative sphere tracing / 16--32 LOD-coherent steps). Estimated
+4--10$\times$ on the measured 10--17\,ms pass [E/H].
+\item \textbf{Enable back-face culling for video materials.} The raster pipeline uses
+\code{VK_CULL_MODE_NONE} (\file{VideoRenderer.cpp:306}) and writes \code{gl_FragDepth}
+(\file{VideoRenderer.frag:70,198}), so closed raster video geometry is shaded twice before
+the late depth test. Up to 2$\times$ on the raster path [E]; the analytic test shapes are
+fullscreen and unaffected.
+\item \textbf{Stop uploading invisible work}: coalesce the published queue to the newest
+frame, skip decode/upload when no video material is visible, and gate the pass. Removes up to
+2$\times$ of upload work under lag and all of it when video is off-screen [E].
+\item \textbf{Remove the per-upload GPU bubble}: ring-buffer video layers and/or record the
+conversion+mips in the frame command buffer; stop creating a fence + semaphore per upload.
+[E/H]
+\item \textbf{Delete the 4-channel derived array} (only \code{.a} is consumed) and store
+roughness in the albedo alpha; keep height in an R8 array. Removes 32 MiB and adds 8 MiB (net
+$-24$ MiB), and removes about 120 MiB/s of writes at 30\,fps [E].
+\item \textbf{Store the video frame in sRGB and let the sampler linearize}, removing three
+\code{pow()} per pixel and improving 8-bit shadow precision [E].
+\end{enumerate}
+
+\section{Existing video pipeline architecture}
+
+\subsection{File map}
+
+\begin{longtable}{@{}L{0.35\textwidth}L{0.59\textwidth}@{}}
+\toprule
+Path & Role \\
+\midrule
+\endhead
+\file{services/VideoTextureService.hpp} / \file{.cpp} & Per-clip worker threads, FFmpeg
+decode/seek, pack, staging buffers, GPU upload, compute conversion dispatch, mip
+regeneration, playback clock, diagnostics (\code{VideoState}, \code{logDiagnostics},
+\code{runBenchmark}). \\
+\file{shaders/computation/video/VideoYuvToRgba.comp} & YUV 4:2:0 $\rightarrow$ linear RGBA8
+into the video array slot; derives RG = normal XY, B = luma/height, A = roughness. \\
+\file{vulkan/renderer/video/VideoRenderer.hpp} / \file{.cpp} & Owns the color+depth targets
+(3 frames $\times$ 2 images), pipelines, descriptor set for \code{videoArray}/
+\code{videoDerivedArray}, the per-frame cull + clear + draw, analytic test-shape draw. \\
+\file{shaders/renderer/video/VideoRenderer.frag} & Raster video layer: material/UV
+resolution, POM ray-march of the albedo-derived height field, normal reconstruction,
+lighting, depth write, blend-mode alpha. \\
+\file{shaders/includes/VideoBump.glsl} & Height extraction/transform/contrast, world
+projections, angular mapping, per-ray height sampling, colour UV at hit. \\
+\file{shaders/renderer/video/VideoTestShape.frag} & Analytic displaced sphere
+(VideoSphere1/2/3): SDF ray-march, normal, colour, depth. \\
+\file{shaders/renderer/video/VideoTestCube.frag} & Analytic displaced cube (VideoCube1/2/3). \\
+\file{shaders/renderer/post/PostProcessRenderer.frag} / \file{.cpp} & Decodes the blend-mode
+alpha and composites video over the solid/water/vegetation result, depth-occluded by
+solid/vegetation depth. \\
+\file{widgets/VideoTextureWidget.hpp} / \file{.cpp} & Clip library, playback controls,
+preview, bump controls, diagnostics display. \\
+\file{types/VideoBumpSettings.hpp}, \file{types/VideoBumpExtractionMode.hpp},
+\file{types/VideoBumpTransform.hpp} & CPU-side parameters packed into the Material SSBO. \\
+\file{vulkan/resources/MaterialManager.cpp} & Packs \code{videoBumpParams0..3}
+(\code{:60-71}). \\
+\file{MyApp.cpp:3139-3141} & \code{VideoTextureService::update()} call. \\
+\file{MyApp.hpp:4522-4563} & Video pass recording, GPU timestamp interval 20/21, test-shape
+selection. \\
+\file{app/GpuProfiler.*} & The only GPU timing facility (\code{video} field, slots 20/21). \\
+\file{docs/videos.md} & Architecture, memory model, playback and sync documentation, measured
+decode table. \\
+\file{docs/performance.tex} & Empty video-pass timing (0.008\,ms) and ``no idle elision''
+note. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Resource model}
+
+\begin{longtable}{@{}L{0.21\textwidth}L{0.37\textwidth}L{0.36\textwidth}@{}}
+\toprule
+Resource & Size / count & Notes \\
+\midrule
+\endhead
+Video array & 8 slots $\times$ 1024$^2$ $\times$ RGBA8 $\times$ (4/3 mip chain)
+$\approx$ \textbf{42 MiB} & \file{VideoTextureService.cpp:425-461},
+\file{logs/run.log:37} \\
+Derived array & 8 slots $\times$ 1024$^2$ $\times$ RGBA8, 1 mip = \textbf{32 MiB} &
+\code{:465-472}; only \code{.a} is sampled by scene shaders \\
+Per-clip packed YUV image & 1024 $\times$ 1536 R8 = \textbf{1.5 MiB} & \code{:1185-1202} \\
+Staging & 4 $\times$ 1.5 MiB = \textbf{6 MiB} per clip & \code{kSlots = 4}, \code{:121},
+\code{:1215-1222} \\
+Video pass targets & 3 color + 3 D32, swapchain-sized & \file{VideoRenderer.cpp:41-68},
+\file{VideoRenderer.hpp:117-127} \\
+Default clip & 20\,s @ 30\,fps = 600 frames & \file{logs/run.log:41} \\
+Naive all-frames RGBA & 600 $\times$ 4 MiB = \textbf{2400 MiB per clip} &
+\file{VideoTextureService.cpp:1830-1859}, \file{v3_60s.log:252} \\
+\bottomrule
+\end{longtable}
+
+The memory design is sound: compressed source stays on disk, one YUV frame + staging per
+clip, one shared array. The waste is the derived array (4 channels computed, 1 consumed) and
+the 4/3 mip chain that the height path never reads.
+
+\subsection{Threading and queues}
+
+\begin{lstlisting}
+main thread                       per-clip worker thread                 GPU
+-----------                       ----------------------                 ---
+postSubmit() [after present]
+  update(dt)
+    advance clock
+    maybe request(seq, pts)  --->  decodeUntil(target)
+                                      avcodec_receive_frame
+                                      downloadFrame (VAAPI: GPU->CPU)
+                                      packFrame (NV12/420 -> packed R8)
+                                      memcpy into staging slot
+                                      push PublishedFrame
+    pop up to 2 published     <---
+    submitUpload()  ------------------------------------------------>  wait frame timeline
+      record: YUV copy, compute convert, mip chain                   copy + dispatch + blits
+      submit async, new fence + semaphore                            signal completion
+    next frame waits on upload semaphore
+\end{lstlisting}
+
+\begin{itemize}
+\item One worker thread per clip (\code{startWorker}, \code{:1029-1040}).
+\item Up to 2 published frames queued and 2 uploads in flight; 4 staging slots
+(\code{:1405}, \code{:1413}).
+\item Uploads are submitted on the \textbf{graphics queue} (\code{app->getGraphicsQueue()},
+\code{:1322}).
+\item The clock is advanced in \code{updateVideo} (\code{:1357-1420}) with \code{dt} clamped
+to 0.25\,s (\file{MyApp.cpp:3140}).
+\end{itemize}
+
+\subsection{Pass order and composite}
+
+Solid $\rightarrow$ Water $\rightarrow$ Video (separate color+depth target) $\rightarrow$
+Post-process composite $\rightarrow$ ImGui. The video layer cannot be drawn forward because
+its blend mode reads the composed scene colour (\file{VideoRenderer.hpp:18-36},
+\file{docs/videos.md:268-272}). The composite samples \code{videoColorTex} unconditionally
+and \code{videoDepthTex} only when the alpha-decoded mode is $\ge 0$
+(\file{PostProcessRenderer.frag:367-374}), and rejects the video fragment if
+solid/vegetation depth is in front.
+
+\section{Detailed execution flow}
+\label{sec:flow}
+
+\subsection{From clip open to first uploaded frame}
+
+\begin{enumerate}
+\item \textbf{Startup} --- \code{MyApp} creates the service unless \code{VULKAN_NO_VIDEO}
+is set, initializes it with the material array size, and loads up to three \code{base} clips
+(\file{MyApp.hpp:777-816}; \code{VideoTextureService::initialize}, \code{:1496-1530};
+\code{loadVideo}, \code{:1532-1580}).
+\item \textbf{Backend probe} --- Vulkan Video then VAAPI are tried (\code{probeBackend},
+\code{:329-367}). In \file{logs/run.log:38-40}, Vulkan Video is advertised but fails
+(\code{VK_KHR_video_decode_queue} missing), VAAPI is selected for all three clips
+(\code{:41-43}).
+\item \textbf{Open + confirm hardware} --- \code{openDecoder} (\code{:575-719}) opens the
+stream, tries each hardware config, and confirms with \code{probeHardwareFrame}
+(\code{:386-418}) that the negotiated pixel format really is the hardware one. The frame
+geometry, colour matrix (BT.601/709/2020, limited/full), fps, duration, keyframe count and
+file size are recorded (\code{:658-698}, \code{ColourConversion::build}, \code{:83-119}).
+\item \textbf{GPU resources} --- \code{createVideoArray} creates the shared albedo array +
+derived array + per-slot storage views (\code{:425-521}); \code{createVideoResources} creates
+the packed YUV image, four persistently mapped staging buffers, and the per-clip compute
+descriptor set (\code{:1181-1234}).
+\item \textbf{Prime} --- the target slot is cleared to black and neutral derived values
+(\code{primeSlot}, \code{:526-572}), so a material never samples uninitialized memory.
+\item \textbf{Worker start} --- \code{startWorker} posts an initial forced-seek request
+(\code{:1029-1040}).
+\end{enumerate}
+
+\subsection{Decode and publish (worker thread)}
+
+\begin{enumerate}
+\item \code{workerLoop} waits for a request (\code{:932}), adopts the newest
+sequence/target, marks pending, and starts the timer (\code{:934-940}).
+\item It seeks when the request is forced, when the decoder has no position yet, when the
+target is behind the current position, or when it is more than \code{jump} ahead, where
+\code{jump} is \code{max(frameTicks, 0.5 s in ticks)} (\code{:951-952}). Backward or
+$>0.5$\,s forward jumps seek; small forward jumps decode.
+\item A cache hit is possible when the materialized timestamp already covers the request
+within one frame (\code{:954-965}).
+\item \code{seekTo} = \code{av_seek_frame(AVSEEK_FLAG_BACKWARD)} +
+\code{avcodec_flush_buffers} (\code{:893-902}).
+\item \code{decodeUntil} receives frames, skipping those before the target; on
+\code{EAGAIN} it reads and sends packets; at EOF it flushes once (\code{:798-891}). A chase
+is bounded to 4\,s of video and supersession is polled each iteration (\code{:802-838}).
+\item The frame that reaches the target is brought to CPU memory by \code{downloadFrame}
+(\code{:722-756}): hardware frames go through \code{av_hwframe_transfer_data} (VAAPI
+GPU$\rightarrow$CPU), rare software formats through \code{sws_scale}.
+\item \code{packFrame} copies luma rows and either copies NV12 chroma rows or interleaves
+planar U/V (\code{:761-789}).
+\item \code{packFrame} writes into a \code{scratch} vector, then \code{memcpy} copies the
+whole frame into the mapped staging slot (\code{:987-989}) --- \textbf{two full-frame CPU
+copies}.
+\item The published slot is pushed to \code{publishedQueue} (\code{:991}); the per-request
+latency is accumulated into \code{avgDecodeMs}/\code{avgSeekMs} (\code{:1008-1021}).
+\end{enumerate}
+
+\subsection{Upload (main thread, inside postSubmit after present)}
+
+\file{MyApp.cpp:3139-3141} $\rightarrow$ \code{VideoTextureService::update}
+(\code{:1736-1759}) $\rightarrow$ \code{updateVideo} (\code{:1357-1420}):
+
+\begin{enumerate}
+\item Clock advanced (\code{:1361-1383}).
+\item Request cadence: \code{requestInterval = max(halfFrame, 1/30 s in ticks)}; a request
+is issued when the materialized timestamp is farther than that, and at most 2 published
+frames are queued (\code{:1385-1411}).
+\item Up to 2 published frames are popped and uploaded while \code{uploadsInFlight < 2}
+(\code{:1412-1419}).
+\item \code{submitUpload} (\code{:1244-1355}) records on a ring command buffer:
+\begin{itemize}
+\item transition packed YUV $\rightarrow$ \code{TRANSFER_DST},
+\code{vkCmdCopyBufferToImage}, transition $\rightarrow$ \code{SHADER_READ_ONLY}
+(\code{:1276-1289});
+\item video slot \code{SHADER_READ_ONLY} $\rightarrow$ \code{GENERAL}, derived slot
+$\rightarrow$ \code{GENERAL} (\code{:1293-1296});
+\item bind compute pipeline, push constants, dispatch \code{(w+15)/16} $\times$ \code{(h+15)/16}
+(\code{:1297-1300});
+\item derived \code{GENERAL} $\rightarrow$ \code{SHADER_READ_ONLY}, video slot
+\code{GENERAL} $\rightarrow$ \code{TRANSFER_DST} (\code{:1301-1306});
+\item \code{recordGenerateMipmaps} for all 11 levels (\code{:1307-1309}).
+\end{itemize}
+\item It waits on the frame timeline at the \textbf{last submitted value} (\code{:1313-1320}),
+submits asynchronously on the graphics queue, and gets a new fence + binary semaphore
+(\code{:1322}; \file{VulkanApp.cpp:1826-1853}).
+\item The completion semaphore is registered in \code{m_extraWaitSemaphores}
+(\file{VulkanApp.cpp:2045-2062}), and the next frame's submit waits on all of them
+(\code{:4371-4390}).
+\item Staging slot and layout are released from a \code{deferDestroyUntilFence} callback
+(\code{:1342-1354}).
+\end{enumerate}
+
+\subsection{GPU conversion}
+
+\code{VideoYuvToRgba.comp} (16$\times$16 local size, \code{:38}):
+
+\begin{itemize}
+\item For each output pixel: manual bilinear luma (4 \code{texelFetch}), manual bilinear U
+(4) and V (4) = \textbf{12 fetches} (\code{:56-97}).
+\item Colour matrix + offset (\code{:116-119}), sRGB$\rightarrow$linear (\code{pow},
+\code{:99-104}), store RGBA8 (\code{:121}).
+\item Derived map: four more luma fetches for central differences (\code{:128-133}), normal
+XY (\code{:136}), luma as B (\code{:142}), roughness from gradient magnitude
+(\code{:139-140}), store RGBA8 (\code{:142}).
+\item Total $\approx$ \textbf{16 texel fetches + 3 \code{pow} + about 40 ALU per output
+pixel} [E].
+\end{itemize}
+
+\subsection{Mip regeneration}
+
+\code{VulkanApp::recordGenerateMipmaps} (\file{vulkan/core/VulkanApp.cpp:1405-1520}) does,
+per uploaded frame:
+
+\begin{itemize}
+\item initial base-level transition;
+\item for each of the 10 lower levels: barrier mip $i$ \code{UNDEFINED} $\rightarrow$ \code{TRANSFER_DST},
+barrier mip $i-1$ \code{DST} $\rightarrow$ \code{SRC}, \code{vkCmdBlitImage} with linear filter,
+barrier mip $i-1$ \code{SRC} $\rightarrow$ \code{SHADER_READ_ONLY};
+\item a final barrier for the last level.
+\end{itemize}
+
+That is \textbf{10 blits and about 32 pipeline barriers per uploaded frame per clip} [E]. It
+runs on the graphics queue inside the between-frames upload submission
+(Section~\ref{sec:flow}).
+
+\subsection{Raster fragment path (VideoRenderer.frag)}
+
+\begin{enumerate}
+\item Resolve material and slot (\code{:45-52}).
+\item Per-vertex mapping $\rightarrow$ \code{computeMaterialUVs} $\rightarrow$ \code{baseUV}
+(\code{:57-62}); geometric normal, base/target positions (\code{:64-68}).
+\item Early gate: bump enabled, strength $>0$, $|$world scale$|>10^{-6}$ (\code{:74-75}). If
+not: 2 texture samples total (\code{:180-182}).
+\item Build a world-space tangent frame from the geometric normal (\code{:76-81}), clamp
+height scale/strength, compute the dominant projection axis (\code{:82-84}).
+\item Ray march (\code{:94-148}):
+\begin{itemize}
+\item \code{canRaymarch = mapping != Custom}; \code{viewNormal = dot(view, geomN)} must
+exceed 0.15 (\code{:94-97}).
+\item the bound \code{maxHeight} is twice the absolute amplitude (minimum 0.01), \code{rayStart =
+maxHeight/viewNormal}, \code{rayEnd = -maxHeight/viewNormal} (\code{:98-100}).
+\item 32 linear steps (\code{:101}, \code{:111-137}), first \code{diff = s*viewNormal - h
+<= 0} triggers \textbf{5 bisections} (\code{:102}, \code{:124-132}).
+\item On hit: \code{shadingBasePos} = base position at the hit, \code{shadingPos} = that
+plus \code{geomN*h} (\code{:138-147}), colour UV re-projected (\code{:145-146}) --- but
+\code{hitHeight} is re-sampled at \code{:140-142}, duplicating the final bisection sample.
+\end{itemize}
+\item Normal (\code{:152-175}): 4 height taps at $\pm$\code{eps}, \code{eps =
+0.10*clamp(spatialScale)} (1\,m at the default 10\,m repeat), central differences,
+\code{shadingN = normalize(geomN - tangent*dH/du - bitangent*dH/dv)}; the four taps are
+averaged for the ambient height term (\code{:170-172}).
+\item Shade: one albedo \code{texture()} sample at \code{shadingUV} (\code{:180}), one
+derived \code{textureLod(...,0.0).a} (\code{:181-182}), Blinn-Phong-ish lighting
+(\code{:186-193}).
+\item Depth: \code{gl_FragDepth = clip.z/clip.w} (\code{:197-198}); write lit colour +
+blend-mode alpha (\code{:203}).
+\end{enumerate}
+
+\textbf{Exact texture-sample count per raster fragment} [E, derived from the call sites]:
+
+\begin{longtable}{@{}L{0.58\textwidth}R{0.34\textwidth}@{}}
+\toprule
+Configuration & Samples \\
+\midrule
+\endhead
+Bump disabled / zero strength / zero scale & \textbf{2} (albedo + roughness) \\
+Bump enabled, Custom UV or \code{viewNormal} $\le$ 0.15 & \textbf{6} (4 taps + albedo +
+roughness) \\
+March, miss & \textbf{38} (32 steps + 4 taps + albedo + roughness) \\
+March, hit at step $i$ & \textbf{12 + $i$} $\rightarrow$ 13\ldots44 \\
+Typical hit near mid-depth ($i \approx 16$) & \textbf{about 28} \\
+\bottomrule
+\end{longtable}
+
+\code{hPrev} (\code{:105-108}) is dead and is normally eliminated by the driver; it is not
+counted. The roughness fetch is always LOD 0 and ignores footprint.
+
+\subsection{Analytic test-shape path (VideoTestShape.frag, VideoTestCube.frag)}
+
+\begin{itemize}
+\item Camera ray from \code{ubo.invViewProjection} (\code{:92-95} sphere, \code{:114-120}
+cube).
+\item Bounds: sphere uses the exact height interval $[hMin,hMax]$ and an inner cutoff
+(\code{:100-124}); cube uses the corner radius plus \code{max(hMax,0)} (\code{:123-132}).
+\item \textbf{256 uniform steps} along the chord (\code{:130}, \code{:141-162} /
+\code{:131}, \code{:139-163}), first sign change, then \textbf{8 bisections} (\code{:131},
+\code{:149-155} / \code{:132}, \code{:147-157}).
+\item Height sampling uses a \textbf{fixed geometry LOD} $=\log_2(0.10 \cdot
+\text{textureSize}) \approx \textbf{6.68 for 1024}^2$ (\file{VideoTestShape.frag:74},
+\file{VideoTestCube.frag:97}).
+\item On hit: colour UV at the base surface (\code{textureQueryLod} $\rightarrow$
+\code{detailLod}, \code{:179-181}), \code{heightAtHit} at \code{detailLod} (\code{:182}), 4
+derivative taps (\code{:196-199}), albedo \code{texture()} (\code{:204}), roughness LOD0
+(\code{:205-207}), depth (\code{:227}).
+\item \textbf{Samples per fragment:} 1 initial + $i$ steps + 8 refine + 1 \code{heightAtHit}
++ 4 taps + 2 = \textbf{16 + $i$}, up to \textbf{272}. A hit is reached at $i \approx 60$ for
+the cube (the march spans the about 148\,m bounding-sphere chord in 256 steps of about
+0.58\,m) and $i \approx 114$ for the sphere (the 10\,m height shell in 256 steps of about
+3.9\,cm), so about 76 samples (cube) to about 130 (sphere) per hit [E].
+\item \textbf{Cost per height sample in the test path is higher than one fetch:}
+\code{videoTestHeight} recomputes the base projection and
+\texttt{computeMapping\allowbreak{}Triplanar\allowbreak{}Weights} (\code{normalize}, threshold, optional \code{pow},
+sum/divide) every step (\file{VideoTestShape.frag:48-62}, \file{VideoTestCube.frag:72-85};
+weights at \file{TextureMapping.glsl:74-81}). The weights are used \emph{only} to pick the
+dominant axis (\file{VideoBump.glsl:172-178}), which is simply the largest \code{abs(dir)}
+component --- the entire weight computation is avoidable.
+\end{itemize}
+
+\subsection{Composite}
+
+\file{PostProcessRenderer.frag:367-374} samples the video colour unconditionally, decodes
+\code{mode = round(a*32)-1}, samples video depth only for video pixels, rejects fragments
+behind \code{obstacleDepth}, and applies the blend mode. The composite is 0.26--0.40\,ms
+total including all layers [M] \file{docs/performance.tex:774}.
+
+\section{Critical evaluation of the prior analysis (as reconstructed)}
+\label{sec:critique}
+
+\subsection{Methodological issues}
+
+\begin{enumerate}
+\item \textbf{Wrong file scope.} The 32/5 constants exist in exactly one shader
+(\file{VideoRenderer.frag:101-102}), introduced by \code{22db9a8d}. The analytic test
+shapes --- introduced later by \code{608b9896} (sphere) and \code{d52ab1b0} (cube) --- are
+256/8, and those are the shaders that produce the measured 10--17\,ms pass. A pipeline-level
+statement ``the video pipeline uses 32 ray-march steps'' is false.
+\item \textbf{Backend provenance.} The benchmark header prints \code{impl.backendName}, which
+is the \emph{first probed candidate} (``vulkan-video''), while the per-clip field reports
+\code{vaapi} (\file{VideoTextureService.cpp:1870-1871} vs \code{:655};
+\file{v3_60s.log:252}). An analysis reading the header would conclude that Vulkan Video or
+hardware decode is or is not in use incorrectly. The per-clip \code{backend=} field and the
+\code{[h264] ... VK_KHR_video_decode_queue} failure line are the truth.
+\item \textbf{Cost-centre conflation.} The decode/upload path and the fragment shader were
+discussed as one budget. They are almost disjoint: when video is visible the shader is
+about 550--1500$\times$ the empty pass at the same resolution; when it is not visible the
+shader costs 0.008--0.26\,ms and the decode worker is the dominant background CPU. The
+optimization priority is scene-dependent.
+\item \textbf{No measurement plan.} None of the claims in the brief is paired with a counter
+that isolates it. The engine has exactly one video GPU interval (20/21,
+\file{MyApp.hpp:4526-4563}), no conversion/mip/upload interval, and \code{seeks} is never
+incremented (\file{VideoTextureService.cpp} has no write to \code{st.seeks}). The prior
+analysis could not have separated conversion, mip generation, upload and fragment cost from
+the available data.
+\item \textbf{Recommendation without a coherence check.} The step count cannot be evaluated
+without the sampled LOD and the ray bound. The raster path samples LOD 0 but steps about 125
+texels at a time; the test path samples mip $\approx 6.7$ but takes about 0.58\,m (cube) to
+about 3.9\,cm (sphere) steps. All these combinations are internally inconsistent, and they
+point to \emph{different} fixes than ``reduce steps''.
+\end{enumerate}
+
+\subsection{What the prior analysis is likely right about (conditional on the brief's claims)}
+
+\begin{itemize}
+\item \file{VideoRenderer.frag} really is 32/5.
+\item The raster march does re-evaluate the height field many times, and one of those
+evaluations per hit is redundant.
+\item The derived map really is mostly unused.
+\item The mip chain really is regenerated on every uploaded frame, with a long blit/barrier
+chain.
+\item Per-upload staging is not reallocated (so any claim of per-frame staging allocation
+would be wrong, but the brief does not assert that).
+\item The preview is not a significant cost; the widget is not the bottleneck.
+\end{itemize}
+
+\section{Claim-by-claim verification}
+\label{sec:claims}
+
+Legend: \textbf{C} = confirmed, \textbf{P} = partially confirmed, \textbf{R} = refuted,
+\textbf{U} = unverified.
+
+\subsection{Ray marching}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.035\textwidth}L{0.15\textwidth}L{0.13\textwidth}L{0.605\textwidth}@{}}
+\toprule
+\# & Claim (as briefed) & Verdict & Evidence and correction \\
+\midrule
+\endhead
+C1 & 32 ray-marching steps & \textbf{P (file-scoped)} & \file{VideoRenderer.frag:101}
+\code{kRaySteps = 32}. False as a pipeline statement: \file{VideoTestShape.frag:130} and
+\file{VideoTestCube.frag:131} use 256. Introduced by \code{22db9a8d} (raster) vs
+\code{608b9896}/\code{d52ab1b0} (test shapes). Docs repeat both
+(\file{shaders/renderer/video/README.md:20-21}, \file{API.md:25,34,44}). \\
+C2 & 5 refinement steps & \textbf{P (file-scoped)} & \file{VideoRenderer.frag:102}
+\code{kRefineSteps = 5}; test shapes are 8 (\code{:131}/\code{:132}). \\
+C3 & The resulting sample count per fragment & \textbf{U as stated; the arithmetic refutes
+``about 32''} & Raster: 38 on a miss, 12+$i$ (13--44) on a hit, 6 without a march, 2 with
+bump off. Test: 16+$i$ up to 272. See Sections 3.6--3.7. \\
+C4 & Redundant height-field evaluations & \textbf{C} & (a) \file{VideoRenderer.frag:140-142}
+re-samples at \code{sHit}, but the last bisection iteration (\code{:124-132}) already
+evaluated exactly $m = 0.5(a+b) = sHit$; store \code{hm}. (b) \code{hPrev}
+(\code{:105-108}) is dead (SPIR-V stores it and never loads it). (c) The 4 derivative taps
+are \emph{not} redundant with \code{hCenter}, which reuses them (\code{:170}). \\
+C5 & Miss/intersection paths are inefficient & \textbf{C} & Fixed 32-trip loop regardless of
+ray length; a miss pays all 38 samples; no empty-space skip; the initial sample is not
+tested, and the loop only tests $i \ge 1$ (\code{:111-137}); at grazing incidence
+(\code{viewNormal} just above 0.15) the ray spans $2\cdot maxHeight/0.15 \approx 267$\,m in
+32 steps $\rightarrow$ 8\,m per step. \\
+C6 & Adaptive stepping is possible & \textbf{C} & But the correct adaptation must use the
+exact height interval and the sampled LOD. See R4/R5. \\
+C7 & Intersection accuracy is questionable & \textbf{P} & Bisection itself is fine (1/32 of
+the bracket), but the bracket is one 1.25\,m step at defaults while the field is sampled at
+LOD 0 (1\,cm texels): a feature thinner than 1.25\,m can be skipped. The exact height
+interval is 2--4$\times$ tighter than \code{maxHeight} (\code{:98} vs
+\file{VideoBump.glsl:91-99} + default offset $-0.5$), so most steps are in empty space. The
+test path over-refines (8 bisections $\rightarrow$ 0.15\,mm on a 4\,m-LOD field). \\
+\bottomrule
+\end{longtable}
+}
+
+\textbf{The height bound is wrong by a factor of 2--4.}
+\code{videoBumpHeightFromAlbedo} returns \code{((v + offset)*strength*worldScale)} with
+$v\in[0,1]$, so the exact interval is $[a\cdot o, a\cdot(1+o)]$ with
+$a = worldScale\cdot strength$, $o = offset$. At the default $offset = -0.5$, $a = 10$\,m,
+the height lies in $[-5, +5]$\,m, but \file{VideoRenderer.frag:98} uses \code{maxHeight = 20
+m} and marches $s \in [-20/vn, +20/vn]$. The test shaders compute the exact interval
+(\file{VideoTestShape.frag:100-112}) --- the raster path never got that fix. This is the
+single clearest quality/efficiency defect in the raster march.
+
+\subsection{Bump and displacement}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.035\textwidth}L{0.15\textwidth}L{0.13\textwidth}L{0.605\textwidth}@{}}
+\toprule
+\# & Claim & Verdict & Evidence \\
+\midrule
+\endhead
+C8 & Albedo is sampled too often & \textbf{P} & There is exactly \textbf{one} albedo colour
+fetch (\file{VideoRenderer.frag:180}). Of the 13--44 fetches (38 on a miss), 36--42 are
+height samples of the same texture (\code{:106-164}). The cost is real; the diagnosis
+mislabels it and obscures that the fix is height-field-specific (R8/LOD). \\
+C9 & Height extraction and transformation are expensive & \textbf{P} &
+\file{VideoBump.glsl:32-47} (extraction branches), \code{:53-78} (transform branches incl.
+\code{pow}), \code{:83-86} (contrast), \code{:91-99} (offset/strength/scale + 6 clamps) run
+on \textbf{every} height sample. The branches are material-uniform (no divergence), but the
+work is repeated 13--44$\times$ (raster) or about 76--130$\times$ (test) per fragment. No
+measurement isolates it; the texture fetch is likely larger. \\
+C10 & World-space coordinate calculations are expensive & \textbf{C} &
+\code{videoBumpProjectedUV} (\file{VideoBump.glsl:104-107}) does a clamp + divide + a 3-way
+axis branch (\code{textureMappingUV}, \file{TextureMapping.glsl:39-52}) per sample. The test
+path additionally re-normalizes the direction and recomputes triplanar weights per sample
+(\file{VideoTestShape.frag:56-60}, \file{VideoTestCube.frag:79-81}), which is avoidable
+(Section 3.7). \\
+C11 & Texture LOD selection is missing/wrong & \textbf{C} & Every height/derivative sample
+is LOD 0 (\file{VideoBump.glsl:209-214}, used at \file{VideoRenderer.frag:106-164}); the
+raster path has no footprint LOD. The test path's geometry LOD is a fixed
+$\log_2(0.1\cdot\text{size})$ (\code{:74}/\code{:97}), not tied to the step size. The docs'
+claim that the height field samples filtered levels (\file{docs/videos.md:91-93}) is
+\textbf{false for the current code}. \\
+C12 & Triplanar costs three samples per evaluation & \textbf{R for current shaders} & Both
+render paths call \code{videoBumpHeightForRayLod(..., dominantAxis, ...)}, which takes
+\textbf{one} sample (\file{VideoBump.glsl:184-207}). The 3-sample \code{videoBumpHeightField}
+(\code{:139-167}) has no live callers and is dead. (The dominant-axis approximation creates
+seams at axis changes --- a quality issue, not a cost one.) \\
+C13 & Finite-difference normal costs 4 extra samples & \textbf{C} & Raster \code{:153-166},
+test \code{:196-200}. The 4 taps are independent and cheaper than the march, but they are a
+fixed 4-sample overhead on every bump-enabled fragment (including misses). \\
+C14 & Sample reuse is possible & \textbf{P} & Already partly done: \code{hCenter} reuses the
+4 taps (\code{:170}). Not done: the hit height (\code{:140}) duplicates the last bisection
+sample; the derivative along the view tangent is available from the march bracket and could
+replace one of the two finite-difference axes; hardware \code{dFdx/dFdy} of the hit
+position/height could replace the other. \\
+C15 & Displaced geometry and reconstructed normals are inconsistent & \textbf{P} & Raster:
+the field and projection are consistent, but the derivative span is
+\code{eps = 0.1*spatialScale} (1\,m = about 102 texels at the default 10\,m repeat), so the
+shading normal is a very low-frequency estimate while the geometry march steps 1.25\,m and
+the albedo shows 1\,cm detail --- coherent at the LOD level only by accident. Test: geometry
+uses LOD $\approx 6.7$ while the normal/albedo use the displayed LOD (\code{:179-181}),
+deliberately different; the silhouette is from the blurred field while the shading detail
+comes from a sharper mip. Additionally, the raster colour UV scale comes from the per-vertex
+painter, while the height uses \code{spatialScale}; they match in the authored Test
+materials (\code{TriplanarMappingPainter(0.1)} at \file{TestObjectCatalog.hpp:303} + default
+\code{spatialScale = 10}) but nothing enforces it. \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Video conversion}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.035\textwidth}L{0.15\textwidth}L{0.13\textwidth}L{0.605\textwidth}@{}}
+\toprule
+\# & Claim & Verdict & Evidence \\
+\midrule
+\endhead
+C16 & YUV$\rightarrow$RGBA conversion is a major cost / has unnecessary work & \textbf{P} &
+The per-pixel work is real: 12 fetches for bilinear Y/U/V, 4 for the gradient, 3 \code{pow},
+2 RGBA8 stores (\file{VideoYuvToRgba.comp:56-142}). At 1024$^2\times$30\,fps this is about
+31\,Mpx/s; relative to a 10--17\,ms fragment pass it is small. \textbf{No conversion timing
+exists.} Unnecessary work is confirmed: when source and destination sizes match (the normal
+case, 1024$\rightarrow$1024) the 12 taps are exactly 1:1 and could be 3 fetches; the gradient
+can reuse the bilinear taps. \\
+C17 & Derived texture channels are wasteful & \textbf{C} & Only \code{.a} is consumed by the
+scene (\file{VideoRenderer.frag:181-182}, \file{VideoTestShape.frag:205-207},
+\file{VideoTestCube.frag:204-206}); RG/B are computed, written and only used by previews
+(\file{VideoTextureService.cpp:1670-1707}). The array is 32 MiB and receives 4 MiB per
+uploaded frame per clip. The B height is computed but the march recomputes height from albedo
+instead of reading it. \\
+C18 & GPU memory bandwidth is a bottleneck & \textbf{U / likely false} & No bandwidth counter
+exists. The fragment path re-reads a 4 MiB layer with high spatial locality; the write path
+is about 8 MiB per uploaded frame (albedo+derived) plus 2.7 MiB of mips at $\le 30$\,Hz. The
+plausible bottleneck is texture-instruction/latency, not DRAM bandwidth. \\
+C19 & Alternative representations would help & \textbf{C (as opportunity)} & See R8/R9/R15
+and Section 8.2. \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Mipmaps}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.035\textwidth}L{0.15\textwidth}L{0.13\textwidth}L{0.605\textwidth}@{}}
+\toprule
+\# & Claim & Verdict & Evidence \\
+\midrule
+\endhead
+C20 & Mipmaps are regenerated too often & \textbf{C} & Every uploaded frame regenerates all
+11 levels (\file{VideoTextureService.cpp:1307-1309}; \file{VulkanApp.cpp:1405-1520}). At
+30\,fps $\times$ 3 clips that is 900 blits/s and about 2,700 barriers/s [E]. The chain was
+removed once for exactly this reason (\code{git show daa472c5}) and re-added by
+\code{83f5542e}. \\
+C21 & The actual GPU cost is significant & \textbf{U} & Not covered by the GPU profiler
+(interval 20/21 covers only the render pass). CPU recording is inside \code{lastUploadMs} =
+0.6--2.7\,ms [M] (\file{v3_60s.log:301-303}), which includes 10 blits + about 32 barriers.
+GPU cost needs a new timestamp interval. \\
+C22 & Fewer mip levels are needed & \textbf{P} & The albedo at 1024$^2$ over a 10\,m repeat
+is sampled at LOD $\approx 0$--8 in practice; the last three levels (4$\times$4,
+2$\times$2, 1$\times$1) contribute $<0.01$\,\% of memory but 3 blits + 9 barriers. Levels
+8--10 add nothing visible. The height path only reads LOD 0, so it needs no mips at all. The
+test path reads LOD $\approx 6.7$ for geometry and up to \code{detailLod} for shading, so
+about 7 levels suffice. \\
+C23 & Alternative generation strategies exist & \textbf{C} & Compute-chain generation, fewer
+levels, or sampling albedo with anisotropic filtering. See Section 8.3. \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Video decoding}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.035\textwidth}L{0.15\textwidth}L{0.13\textwidth}L{0.605\textwidth}@{}}
+\toprule
+\# & Claim & Verdict & Evidence \\
+\midrule
+\endhead
+C24 & FFmpeg software decoding is the bottleneck & \textbf{R on this machine} & All three
+clips report \code{backend=vaapi} (\file{logs/run.log:41-43}; \file{v3_60s.log:252-254}).
+Software is the fallback (\code{openDecoder}, \code{:633-642}). The observed collapse is a
+\emph{scheduling/contention} problem, not a codec problem. \\
+C25 & Hardware decoding should be used & \textbf{R as a new optimization} & VAAPI is already
+used (\code{probeBackend}, \code{:329-367}; \code{probeHardwareFrame}, \code{:386-418}).
+Vulkan Video cannot engage: \code{Device does not support the
+VK_KHR_video_decode_queue extension!} (\file{logs/run.log:38}). Note the benchmark's
+misleading header (C25/Section 4.1 item 2 above). \\
+C26 & Frame conversion/transfers add copies & \textbf{C} & VAAPI: decode on GPU
+$\rightarrow$ \code{av_hwframe_transfer_data} to CPU (\code{:725-733}) $\rightarrow$ pack
+(\code{:761-789}) $\rightarrow$ \code{memcpy} into staging (\code{:988-989}) $\rightarrow$
+GPU copy (\code{:1285}). That is GPU$\rightarrow$CPU$\rightarrow$GPU plus a redundant
+full-frame CPU copy (scratch $\rightarrow$ staging). \\
+C27 & Worker scheduling / frame queue causes latency and dropped frames & \textbf{C} &
+Worker loop \code{:926-1027}; queue depth 2 (\code{:1405}), uploads in flight $\le 2$
+(\code{:1413}); request cap 30\,Hz (\code{:1391-1393}). Measured per-publish latency
+174--890\,ms and about 3.7--3.9 uploads/s under load [M] (\file{v3_60s.log} diagnostics);
+clock-to-frame lag 0.27--0.49\,s (\code{:301}, \code{:330}, \code{:356}). \\
+C28 & Full pre-decode / frame cache & \textbf{R for full pre-decode} & 20\,s @ 30\,fps at
+1024$^2$ RGBA = 2400 MiB per clip [E/M, \file{v3_60s.log:252}], YUV420 = 900 MiB. Not viable
+alongside a 3.9\,GB texture-array budget (\file{logs/run.log:55}). A bounded LRU / loop
+prefetch is viable (R13). \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Vulkan resources}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.035\textwidth}L{0.15\textwidth}L{0.13\textwidth}L{0.605\textwidth}@{}}
+\toprule
+\# & Claim & Verdict & Evidence \\
+\midrule
+\endhead
+C29 & Staging buffers are reallocated/mapped per frame & \textbf{R} & Four persistently
+mapped, host-coherent buffers per clip, reused (\code{:1215-1222}). Good. \\
+C30 & Image transitions are excessive & \textbf{P} & Per upload: 2 transitions for the YUV
+image, 2 for the video slot, 2 for the derived slot, plus about 32 in the mip chain
+(\code{:1276-1309}; \file{VulkanApp.cpp:1405-1520}). Necessary given the current design; the
+mip chain dominates. \\
+C31 & Queue submissions\slash{}fences\slash{}semaphores stall & \textbf{C} & A new \code{VkFence} +
+\code{VkSemaphore} per upload (\file{VulkanApp.cpp:1826-1853}); the upload waits on the frame
+timeline at the last submitted value (\code{:1313-1320}); the next frame waits on all upload
+semaphores (\code{:4371-4390}). Because \code{update()} runs in \code{postSubmit}
+\textbf{after present} (\file{MyApp.cpp:3139-3141}, \file{VulkanApp.cpp:4819,4849}), the GPU
+order is \code{frame N} $\rightarrow$ upload(s) $\rightarrow$ \code{frame N+1}: a bubble with no
+overlap [E]. \\
+C32 & Descriptor updates per frame & \textbf{R for video} & The video set is written once at
+init/array rebuild (\file{VideoRenderer.cpp:236-288};
+\code{VideoTextureService::writeDescriptors} \code{:1141-1179}). The post-process descriptor
+cache is signature-based and only invalidated on resize (\file{PostProcessRenderer.cpp:565-590};
+commit \code{9d2aedc4}). \\
+C33 & Resource lifetime issues & \textbf{P} & Retired clips are kept until shutdown
+(\code{:1595-1599}), which is safe but holds memory. \textbf{Latent bug:} the deferred
+callback captures the video \emph{index} and later does \code{impl->videos[index]}
+(\code{:1342-1346}); if \code{unloadVideo} erases an earlier clip while an upload is in
+flight, the index now names a different clip or is out of range, so the staging slot/layout
+can be released in the wrong video or never released. \code{primeSlot} also runs while an
+in-flight upload may still write the slot. \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Video widget}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.035\textwidth}L{0.15\textwidth}L{0.13\textwidth}L{0.605\textwidth}@{}}
+\toprule
+\# & Claim & Verdict & Evidence \\
+\midrule
+\endhead
+C34 & Preview rendering is expensive & \textbf{R} & One 256$\times$256 image for the selected
+slot (\file{VideoTextureWidget.cpp:245-246}); views/ImGui textures are created lazily and
+cached (\file{VideoTextureService.cpp:1643-1707}). The Textures panel can create one preview
+per slot on first open (\file{MaterialsTab.cpp:122-131}), not per frame. \\
+C35 & Duplicate uploads / unnecessary frame updates & \textbf{C} & Two queued frames are both
+uploaded (\code{:1413-1419}) even though only the newest can be sampled. All clips
+decode/upload regardless of visibility (\code{update} is unconditional,
+\file{MyApp.cpp:3139-3141}). Opening the widget force-starts playback
+(\file{VideoTextureWidget.cpp:41-46}). \\
+C36 & Material updates per frame & \textbf{R} & Only on UI change
+(\file{VideoTextureWidget.cpp:237} calls \code{onMaterialChanged}; the callback is registered
+at \file{MyApp.hpp:800-802}), via \code{MaterialManager::update}. \\
+C37 & Playback scheduling is wrong & \textbf{P} & Deliberate 30\,Hz request cap drops every
+other frame of 60\,fps clips (\code{:1385-1398}, documented \file{docs/videos.md:341-343});
+requests are tied to rendered frames; no loop prefetch; measured lag 0.27--0.49\,s under
+load. \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Net verdict}
+
+The prior analysis is \textbf{directionally right about the existence of waste} and
+\textbf{right about a few concrete defects} (redundant sample, unused derived channels,
+per-frame mip regeneration), but it is \textbf{wrong or unsupported on scope, backend, cost
+attribution and the primary optimization}. Its likely headline recommendation (reduce the
+ray-march step count) is the one change that would most plausibly \emph{degrade} quality
+without addressing the measured hotspot.
+
+\subsection{Consolidated comparison with the prior analysis}
+
+The task asks for a single comparison. Because the original document was unavailable
+(Section 0.2), this section compares the \textbf{briefed claim set} with the code findings;
+it is the report's best reconstruction, not a verdict on unquoted text.
+
+\textbf{Where the prior analysis was correct (given the brief):}
+
+\begin{itemize}
+\item The raster video shader is 32 steps / 5 refinements (\file{VideoRenderer.frag:101-102}).
+\item The raster march re-evaluates the same height field many times, and one evaluation per
+hit is redundant (\code{:140-142} vs \code{:124-132}).
+\item The derived map is mostly unused (only \code{.a} is read by scene shaders).
+\item The mip chain is regenerated on every uploaded frame, with a long blit/barrier chain.
+\item The preview/widget is not the dominant cost (if the analysis said so, it is right).
+\item Staging buffers are reused and persistently mapped (if the analysis said so, it is
+right).
+\end{itemize}
+
+\textbf{Where it was partially correct:}
+
+\begin{itemize}
+\item ``Excessive sampling'': the sample count is high (13--44 raster, 16--272 test), but it
+is height sampling, not albedo sampling; the raster path is simultaneously
+\emph{under}-resolving LOD 0 and stepping over it.
+\item ``Redundant height evaluations'': correct, but only one sample per hit is truly
+redundant; the four derivative taps are not (and \code{hCenter} reuses them).
+\item ``LOD selection is wrong'': correct in substance, but the fix is coherence (bound +
+footprint LOD), not simply fewer steps.
+\item ``Mipmaps are expensive'': the regeneration frequency is real, but the GPU cost is
+unmeasured and the historical stale-level bugs (\code{daa472c5}, \code{e63ae5fe}) make a
+careless removal risky.
+\item ``Decode/transfer path has copies'': correct (GPU$\rightarrow$CPU$\rightarrow$GPU plus
+a redundant CPU copy), but the decode backend is VAAPI, not software.
+\end{itemize}
+
+\textbf{Where it was wrong or unsupported:}
+
+\begin{itemize}
+\item ``The video pipeline uses 32/5'': false as a pipeline statement; the measured analytic
+shapes use 256/8.
+\item ``FFmpeg software decoding is the bottleneck'': false on this machine; all clips use
+VAAPI.
+\item ``Enable hardware decoding'' as an optimization: already enabled (VAAPI); Vulkan Video
+is unavailable.
+\item Any claim that the upload path dominates while video is visible: the measured pass is
+10--17\,ms while uploads run at about 3.8/s per clip with 0.6--2.7\,ms of CPU recording each
+plus a small conversion/mip GPU cost; the fragment shader dominates whenever video covers
+the screen.
+\item Any ``about 32 samples per fragment'' inference: the correct counts are 38 (miss),
+13--44 (hit), 6 (no march), 2 (bump off); test shapes 16--272.
+\item Any claim that the height field samples filtered mips: current height samples are LOD
+0 (docs are wrong).
+\end{itemize}
+
+\textbf{Bottlenecks it overlooked:}
+
+\begin{enumerate}
+\item Back-face shading of closed raster video geometry (\code{CULL_NONE} +
+\code{gl_FragDepth}).
+\item The always-on pass and full-resolution clears (0.008--0.26\,ms/frame; no idle elision).
+\item No occlusion test against the scene depth: hidden video fragments march in full.
+\item The raster ray bound is 2--4$\times$ larger than the exact height interval.
+\item LOD incoherence in both marches (128 texels/step; 7--100 steps per sampled texel).
+\item Per-step projection/triplanar-weight recomputation in the test shaders (the weights
+only pick \code{argmax(abs(dir))}).
+\item Serial dependent fetches in the refinement loops (5/8 dependent samples).
+\item The upload/next-frame serialization (\code{frame N} $\rightarrow$ upload $\rightarrow$ \code{frame N+1}) and per-upload fence/semaphore churn.
+\item Both queued frames uploaded although only the newest can be sampled.
+\item Decode/upload running for invisible clips; no visibility gating.
+\item The 30\,Hz request cap halving 60\,fps content and no loop prefetch.
+\item The derived array's 32 MiB + 4 MiB/frame/clip write cost.
+\item The latent unload/index bug that can leak a staging slot permanently.
+\item The benchmark printing the \emph{candidate} backend, \code{seeks} never incrementing,
+and the absence of per-stage upload timing.
+\end{enumerate}
+
+\textbf{Candidate recommendations accepted, with changes:}
+
+\begin{itemize}
+\item Reduce redundant height evaluations --- accept (save the hit sample; delete
+\code{hPrev}).
+\item Improve LOD selection --- accept, but implement footprint-aware LOD + exact bounds
+first.
+\item Remove the unused derived channels --- accept (R8), with roughness in alpha or a
+separate R8 array.
+\item Reduce mip work --- accept (fewer levels / fewer barriers), not ``no mips'' for albedo.
+\item Async uploads --- accept, but the right mechanism is a per-layer ring + persistent
+resources, not more async submits on the same serialized path.
+\item Preview/widget attention --- deprioritize; it is minor.
+\end{itemize}
+
+\textbf{Candidate recommendations rejected as stated:}
+
+\begin{itemize}
+\item Cut the ray-march steps without changing the bound/LOD --- reject; it would degrade
+quality and leave the measured hotspot untouched.
+\item Full pre-decode / ``keep every frame'' caching --- reject; 2400 MiB RGBA (900 MiB YUV)
+per 20\,s clip is incompatible with the 3.9\,GB texture budget.
+\item Switch to hardware decode --- reject as a new fix; VAAPI is already active and Vulkan
+Video cannot engage here.
+\item Remove mipmaps entirely --- reject for albedo; the stale-mip history shows the
+content-validity risk, and minified albedo aliases. Accept ``no mips for the height array''.
+\item Move the work to the transfer queue as the primary fix --- reject as first step; the
+upload's dependency chain (compute conversion + mips) still needs a compute/graphics queue,
+and the ring removes the bubble more directly.
+\end{itemize}
+
+\textbf{Completely different approaches recommended here:}
+
+\begin{itemize}
+\item Ring-buffered video layers with per-layer timelines and in-frame recording, eliminating
+the between-frame GPU bubble (R12).
+\item Coalesce uploads to the newest frame and gate decode/upload on visibility (R11).
+\item Exact height-interval bounds + footprint-matched LOD + batched march + secant
+refinement (R4/R5).
+\item Conservative sphere tracing for the analytic shapes (R6).
+\item A dedicated R8 height array and sRGB albedo storage (R8/R9).
+\item Loop prefetch and a software-vs-VAAPI A/B under load (R13).
+\item GPU-resident DMA-BUF decode and shader-side YUV as a strategic path (R15).
+\item Tessellated displacement as an alternative to POM for the raster layer (R16).
+\end{itemize}
+
+\section{Additional bottlenecks discovered}
+\label{sec:extra}
+
+These were not in the brief's claim list.
+
+\subsection{Back faces of closed video geometry are fully shaded (CULL\_NONE + late depth
+test)}
+
+\code{VideoRenderer::createPipelines} sets \code{cfg.cullMode = VK_CULL_MODE_NONE}
+(\file{vulkan/renderer/video/VideoRenderer.cpp:306}). The fragment shader writes
+\code{gl_FragDepth} (\file{VideoRenderer.frag:70,198}), which disables early fragment tests
+on current hardware unless the written value equals \code{gl_FragCoord.z}. For a closed
+video mesh (the Test \code{VideoCube} is an octree surface-net box,
+\file{TestObjectCatalog.hpp:291-305}), the far-side triangles are rasterized and run the full
+32-step march before the late depth test rejects them. Expected cost: up to 2$\times$
+fragment invocations for convex closed video geometry [E].
+
+\subsection{The pass always runs, even with no video geometry}
+
+\file{MyApp.hpp:4522-4563} calls \code{VideoRenderer::draw} whenever the renderer exists;
+\code{draw} unconditionally transitions, clears a full-resolution colour+depth target,
+dispatches the cull and ends the pass (\file{VideoRenderer.cpp:433-477}). There is no
+\code{empty()}/visibility check. Measured 0.008\,ms in Main at 1280$\times$720
+(\file{docs/performance.tex:774}) and 0.258\,ms at 1920$\times$1008 (\file{logs/run.log}
+tail), consistent with clearing about 15.5\,MB of color+depth [E]. The docs already flag the
+missing idle elision (\file{docs/performance.tex:1044-1048}).
+
+\subsection{Occluded video fragments are shaded in full}
+
+The video pass has its own depth target, cleared each frame
+(\file{VideoRenderer.cpp:397-402}), and no scene depth is bound. Video geometry hidden
+behind solid geometry is still rasterized and marched; the composite rejects it afterwards
+using the solid/vegetation depth (\file{PostProcessRenderer.frag:367-374}). There is no
+depth prepass or Hi-Z/occlusion test for video. Cost is proportional to hidden video coverage
+--- potentially the whole pass for a video object behind a wall [E/H].
+
+\subsection{The raster height bound is 2--4$\times$ larger than the exact interval
+(Section 5.1)}
+
+At defaults, \code{maxHeight = 20 m} vs a true $[-5, +5]$\,m range. Consequences: about
+75\,\% of the 32 steps sample empty space; the effective vertical resolution is 1.25\,m;
+thin features are missed; the march start is far above the surface. This is both a quality
+and a performance defect, and it invalidates ``reduce the steps'' as a standalone fix.
+
+\subsection{LOD incoherence in both marches}
+
+\begin{itemize}
+\item Raster: each step moves $\approx 1.25$\,m at defaults while the height is sampled at
+LOD 0 (0.98\,cm texels) --- \textbf{about 128 texels per step} [E]. The 32-step march cannot
+resolve the field it samples; it is an expensive random-access blur.
+\item Test, sphere: the field is sampled at mip $\approx 6.7$ ($\approx 4$\,m texels over the
+40\,m repeat) but the ray steps $\approx 3.9$\,cm over the 10\,m height shell, i.e.
+\textbf{about 100 steps per sampled texel} [E].
+\item Test, cube: the march spans the whole about 148\,m bounding-sphere chord in 256 steps
+of about 0.58\,m, while the field is sampled at mip $\approx 6.7$ ($\approx 4$\,m texels) and
+the displaced surface occupies a narrow band around the box --- \textbf{about 7 steps per
+sampled texel}, over a chord that is mostly irrelevant to the surface [E].
+\end{itemize}
+
+Either sample a coarser LOD that matches the step (cheap, smooth, cache-friendly) or
+reduce/bound the steps to match the sampled LOD and the actual surface band. The current
+combinations pay for both.
+
+\subsection{Per-step projection and triplanar-weight recomputation in the test shaders}
+
+\code{videoTestHeight} recomputes the base projection, the geometric normal and
+\texttt{computeMapping\allowbreak{}Triplanar\allowbreak{}Weights} (\code{normalize} + subtract + optional \code{pow} +
+sum + divide) on every one of up to 256 steps (\file{VideoTestShape.frag:48-62},
+\file{VideoTestCube.frag:72-85}). The weights are used only to select the dominant axis
+(\file{VideoBump.glsl:172-178}), which is \code{argmax(abs(dir))}; the whole weight
+computation is unnecessary. Hoisting/using the axis directly removes about 15--20 ALU ops per
+step [E].
+
+\subsection{Serial dependent texture fetches}
+
+The march loop exits on a data-dependent branch, so each iteration's height fetch is
+serialized behind the previous comparison; the bisection is strictly serial by construction
+(5 or 8 dependent fetches). The 4 normal taps are independent, but the refinement chain is
+not. Batched marching (fetch 4--8 heights, then test them without early exit) and a 2--3
+iteration secant would shorten the dependency chain [H, needs ISA/counter evidence].
+
+\subsection{Derived array: 4 channels computed and written, 1 consumed}
+
+\file{VideoYuvToRgba.comp:123-142} computes RG normal, B height, A roughness; scene shaders
+read only \code{.a} (\file{VideoRenderer.frag:181-182}). Costs: 32 MiB of GPU memory, 4 MiB
+written per uploaded frame per clip ($\approx 120$\,MiB/s at 30\,fps for one clip), a second
+texture binding and sampler, extra transitions, and 4 gradient fetches per pixel in the
+conversion. The B height duplicates what the fragment shader later recomputes from albedo.
+
+\subsection{Eleven-level mip chain per upload with about 32 barriers}
+
+\code{recordGenerateMipmaps} (\file{VulkanApp.cpp:1405-1520}) blits level by level with
+three pipeline barriers each. The height path samples LOD 0 only, and albedo rarely needs
+levels below 8$\times$8. The chain is regenerated even when the video is not visible, and
+even when the material samples with \code{textureLod(...,0.0)} for the height. It was removed
+once for driver-dependent stale-level bugs (\code{daa472c5}), briefly re-added while sampling
+only the base level (\code{e63ae5fe}, \code{cb7dd1bc}), and re-enabled with filtering by
+\code{83f5542e}.
+
+\subsection{Uploads serialize the frame pipeline and duplicate work}
+
+\begin{itemize}
+\item \code{update()} runs after present (\file{MyApp.cpp:3139-3141};
+\file{VulkanApp.cpp:4819,4849}).
+\item Each upload waits for the frame timeline at the last submitted value, so it starts only
+after the current frame's GPU work completes
+(\file{VideoTextureService.cpp:1313-1320}).
+\item The next frame waits on all upload completion semaphores
+(\file{VulkanApp.cpp:4371-4390}).
+\item Therefore uploads insert a GPU bubble between frames; they cannot overlap the render
+pass [E].
+\item Up to 2 published frames are uploaded per clip per update (\code{:1413-1419}), but no
+submitted frame can sample the intermediate one --- the first upload is always invisible work
+[E].
+\item Every upload creates a fence + semaphore + command-buffer ring slot and a
+deferred-destroy closure (\file{VulkanApp.cpp:1826-1853}, \code{:1342-1354}).
+\end{itemize}
+
+\subsection{Decode stalls are caused by the render load, not decode throughput}
+
+Idle decode is 3.2--4.8\,ms/frame [M]; under a 45\,ms render frame the per-publish latency is
+174--890\,ms [M]. The most plausible mechanisms are VAAPI contention with the saturated
+render GPU and the GPU$\rightarrow$CPU download (\code{av_hwframe_transfer_data}) waiting
+on the render queue [H]. If confirmed, reducing the 10--17\,ms video pass would likely also
+improve decode throughput --- a coupling absent from the prior analysis.
+
+\subsection{Request cadence is tied to the render frame rate}
+
+\code{updateVideo} issues at most one request per rendered frame (it is called once per frame
+from \code{postSubmit}), with a 30\,Hz floor on the interval (\code{:1391-1393}). At 20\,fps
+rendering the clip can get at most 20 requests/s; 60\,fps clips are deliberately downsampled
+to 30 requests/s. There is no loop prefetch: the wrap sets \code{forceSeek}
+(\code{:1365-1368}), so the first frame of the next loop is decoded after the wrap, producing
+the measured 0.27--0.49\,s lag.
+
+\subsection{Diagnostics cannot support a performance analysis}
+
+\begin{itemize}
+\item \code{VideoState::seeks} is never incremented (no write to \code{st.seeks}), so
+diagnostics always show \code{seeks=0} (\file{VideoTextureService.cpp:1840,1847}).
+\item The benchmark prints \code{backendName}, the first \emph{candidate}, not the confirmed
+per-clip backend (\code{:1870-1871}).
+\item \code{framesUploaded} counts submissions, not completed uploads (\code{:1337}).
+\item No counter for displayed frames/s, dropped/superseded frames, upload GPU time,
+conversion time, mip time, or clock-to-display latency.
+\item The GPU profiler's ``video'' interval covers only the render pass; uploads are separate
+submits and are invisible to it (\file{MyApp.hpp:4526-4563},
+\file{app/GpuProfiler.cpp:178-189}).
+\item \file{docs/performance.tex} profiles with \code{VULKAN_NO_VIDEO=1} because the decode
+worker dominates otherwise (\file{docs/renderdoc/performance_iteration4.tex:549-551}) --- the
+CPU cost of the video path is real but deliberately excluded from the main audit.
+\end{itemize}
+
+\subsection{Latent slot/index bug on unload}
+
+See C33. The practical performance symptom is that a staging slot can leak permanently, after
+which \code{acquireSlot} waits in a 5\,ms loop forever and that clip stops updating
+(\code{:904-924}).
+
+\subsection{UI $O(n^2)$ state locking and string copies}
+
+The widget calls \code{videos->state(i)} for every loaded clip
+(\file{VideoTextureWidget.cpp:317}) and again for every available clip $\times$ loaded clip
+in the library table (\code{:371-376}). Each call takes the clip mutex and copies four
+\code{std::string}s. With 8 slots this is dozens of locks and heap allocations per UI frame.
+The Textures material tab also calls \code{states()} every frame via \file{MyApp.hpp:2180}
+while open. This is small compared to the GPU but avoidable.
+
+\subsection{8-bit linear storage costs precision and a pow per pixel}
+
+\file{VideoYuvToRgba.comp:121} converts to linear and stores UNORM8. This quantizes linear
+light into 8 bits (visible banding in shadows) and pays three \code{pow} per pixel. Storing
+sRGB and sampling through an \code{_SRGB} view would linearize in hardware and quantize
+perceptually (better quality, less compute). Caveat: mip blits would then filter in sRGB
+space, and the roughness channel would be decoded as sRGB if co-located.
+
+\subsection{Dead/duplicated height code}
+
+\code{hPrev} (dead, DCE'd), \code{videoBumpHeightField} + \code{videoBumpSampleProjected}
+(3-axis path, no live callers), and the derived B height (computed then ignored) are three
+separate copies of ``how to get height''. This inflates maintenance and makes the docs
+describe paths the shaders do not take (\file{VideoBump.glsl:134-167} vs actual use).
+
+\section{Independent optimization recommendations}
+\label{sec:recs}
+
+Each recommendation lists: problem, why the current code is inefficient, mechanism, expected
+gain, GPU/CPU cost, quality/correctness, complexity, measurement. Gains are labelled
+\textbf{[E]}/\textbf{[H]}; no measured gain is claimed.
+
+\subsection{R1. Instrument the video path before optimizing it (P0)}
+
+\begin{itemize}
+\item \textbf{Problem.} Conversion, mip generation, upload and fragment cost are not
+separable; the profiler covers only the render pass.
+\item \textbf{Why now.} Every recommendation below needs an A/B; without it, ``optimizations''
+are guesses.
+\item \textbf{Mechanism.} Add GPU timestamp intervals around (a) the conversion dispatch, (b)
+the mip chain, (c) the whole upload submit, and (d) sub-ranges of the fragment shader via
+specialization constants (bump off / march only / +normals). Add counters: displayed
+frames/s, superseded frames, uploads coalesced, skipped uploads, clock-frame lag, upload
+completion latency. Fix \code{seeks}, the benchmark backend field, and \code{framesUploaded}.
+\item \textbf{Gain.} No direct gain; it unlocks 2--10$\times$ decisions with confidence.
+\item \textbf{Cost.} About 32 more query slots (or reuse); negligible.
+\item \textbf{Quality.} None.
+\item \textbf{Complexity.} Low (profiler plumbing exists: \file{app/GpuProfiler.*}).
+\item \textbf{Measurement.} \code{VULKAN_BENCH_REPORT=1} and \code{VULKAN_BENCH_EXIT_AFTER=<n>}
+with \code{VULKAN_TEST_SCENE=1} and \code{VULKAN_TEST_SHAPE=<index>}; the Test scene video shapes
+are selected via \file{MyApp.hpp:2444-2451}, the shape enum is in \file{utils/TestShape.hpp}.
+For the raster path use \code{TestShape::VideoCube}.
+\end{itemize}
+
+\subsection{R2. Cull back faces on video materials (P0, tiny)}
+
+\begin{itemize}
+\item \textbf{Problem.} \code{CULL_NONE} + \code{gl_FragDepth} shades both sides of closed
+video meshes (B1).
+\item \textbf{Why inefficient.} Up to 2$\times$ fragment work for a closed surface; the far
+side is guaranteed to fail the late depth test.
+\item \textbf{Mechanism.} Set \code{cfg.cullMode = VK_CULL_MODE_BACK_BIT} (and verify
+\code{frontFace}) for the video pipeline only; keep a fallback if the octree mesh winding is
+inconsistent. Alternatively add a two-sided material flag.
+\item \textbf{Gain.} Up to 2$\times$ on the \textbf{raster} video pass for closed geometry
+[E]; the analytic test shapes (fullscreen triangle) are unaffected. Measure the actual
+coverage.
+\item \textbf{Cost.} None.
+\item \textbf{Quality.} None if winding is correct; artifacts if it is not --- gate on a
+visual A/B.
+\item \textbf{Complexity.} Very low.
+\item \textbf{Measurement.} \code{[Bench] ... video=} with the raster \code{VideoCube}
+before/after; check for holes.
+\end{itemize}
+
+\subsection{R3. Gate the video pass and its clears on actual visibility (P0, tiny)}
+
+\begin{itemize}
+\item \textbf{Problem.} The pass always runs (B2).
+\item \textbf{Why inefficient.} 0.008--0.26\,ms/frame of clears/transitions/cull with no
+video, plus a full-screen depth store; and the composite samples an empty target.
+\item \textbf{Mechanism.} Skip \code{VideoRenderer::draw} when the Video layer has no visible
+chunks and no test shape is active (the cull result or \code{getMeshCount()}/frustum state is
+available after the cull; the test-shape flag is \code{testShapeKind_}). The composite must
+then treat ``no pass'' as ``no video'': keep the target cleared once, or bind a
+1$\times$1 dummy and skip the video sampling in the composite with a uniform.
+\item \textbf{Gain.} 0.008--0.26\,ms/frame [M/E]; the 0.258\,ms case is a measurable fraction
+of a 60\,fps budget.
+\item \textbf{Cost.} None.
+\item \textbf{Quality.} None if the composite semantics are preserved.
+\item \textbf{Complexity.} Low.
+\item \textbf{Measurement.} \code{[Bench] ... video=} in Main/Lisbon with no video
+geometry.
+\end{itemize}
+
+\subsection{R4. Make the raster march coherent (P0, highest shader value)}
+
+\begin{itemize}
+\item \textbf{Problem.} The raster march samples LOD 0 with 1.25\,m steps, over a bound
+2--4$\times$ too large (B4/B5).
+\item \textbf{Why inefficient.} About 128 texels per step; most steps are empty; the normal
+span (1\,m) is 100 texels. The 32 samples are simultaneously too many for the useful field
+and too few for LOD 0.
+\item \textbf{Mechanism.}
+\begin{enumerate}
+\item Compute the exact height interval from the material (\code{a = worldScale*strength},
+\code{o = offset}): $[\min(a\cdot o, a\cdot(1+o)), \max(...)]$, as the test shaders already do
+(\file{VideoTestShape.frag:100-112}).
+\item Choose the ray bound from that interval plus a small margin, not $2\cdot|a|$.
+\item Derive a sampling LOD from the step footprint:
+\[
+\text{LOD} \approx \log_2\!\left(\frac{\text{stepWorld}\cdot\text{textureWidth}}{\text{spatialScale}}\right)
+\]
+(and the derivative LOD from \code{epsWorld}). Sample the height at that LOD, so the march
+and the fetched data agree.
+\item Then reduce the step count to what that LOD supports (typically 8--16) and keep 2--3
+refinements.
+\item Reuse the final bisection height for \code{shadingPos}; delete \code{hPrev}.
+\end{enumerate}
+\item \textbf{Gain.} 2--3$\times$ fewer samples with better quality [E]; more cache-friendly
+(coarser mips), fewer empty steps.
+\item \textbf{Cost.} Slightly more ALU for the bound/LOD; no memory.
+\item \textbf{Quality.} Improves thin-feature detection (4$\times$ finer steps at the same
+count) and removes the geometry/normal LOD mismatch; the coarse LOD can soften
+high-frequency relief --- expose a ``detail'' control and clamp the LOD to the displayed
+albedo LOD.
+\item \textbf{Complexity.} Medium.
+\item \textbf{Measurement.} A/B \code{video=} with fixed camera and bump settings; visual A/B
+at grazing angles; capture the marched step count via a debug mode (the engine already has
+debug modes).
+\end{itemize}
+
+\subsection{R5. Adapt and batch the march (P1)}
+
+\begin{itemize}
+\item \textbf{Problem.} Fixed 32 steps for every ray; data-dependent branch serializes
+fetches; 5 serial bisections (B7).
+\item \textbf{Mechanism.}
+\begin{itemize}
+\item Unroll the march in batches of 4--8 samples with no early exit inside the batch, then
+test all \code{diff} values; this overlaps texture latency.
+\item Start with a coarse linear scan (4--8 steps) over the exact interval, then a
+secant/regula-falsi refinement (2--3 iterations), falling back to bisection if the secant
+leaves the bracket.
+\item For grazing rays, scale the step count with the ray length (bounded), or clamp
+\code{viewNormal} to a higher minimum and fade the relief.
+\end{itemize}
+\item \textbf{Gain.} 1.5--3$\times$ on the march [H/E]; fewer serial dependencies.
+\item \textbf{Cost.} Slightly more registers; no memory.
+\item \textbf{Quality.} Secant is as accurate as bisection for smooth fields; batched
+early-exit may take one extra sample past the crossing (negligible).
+\item \textbf{Complexity.} Medium.
+\item \textbf{Measurement.} GPU time + visual A/B; count height evaluations in a debug view.
+\end{itemize}
+
+\subsection{R6. Fix the analytic test-shape march (P0 for the measured 10--17\,ms)}
+
+\begin{itemize}
+\item \textbf{Problem.} 256 fixed steps on a field sampled at mip $\approx 6.7$; 8 bisections
+refine to 0.15\,mm (sphere) / 2.3\,mm (cube); per-step projection/weights (B5/B6).
+\item \textbf{Why inefficient.} About 7 (cube) to about 100 (sphere) steps per sampled texel;
+about 76--272 samples per fragment; measured 10--17\,ms.
+\item \textbf{Mechanism.}
+\begin{itemize}
+\item Conservative sphere tracing on $F(p) = \text{SDF}(p) - H(\text{proj}(p))$ with a
+Lipschitz bound from the sampled LOD:
+$\text{step} = \max(|\text{SDF}| - hMax, \varepsilon) / L$,
+$L \approx 1 + 2\cdot hMax\cdot\text{textureWidth}/(\text{spatialScale}\cdot 2^{\text{LOD}})$;
+clamp steps to the shell. This is the same idea already used by the octree displacement
+marcher (\file{docs/raymarch-displacement.md:95-150}).
+\item If conservative tracing is too complex initially, reduce to 24--48 steps after matching
+the sampled LOD to the step, and 2--3 refinements.
+\item Compute the dominant axis as \code{argmax(abs(direction))}; drop
+\texttt{computeMapping\allowbreak{}Triplanar\allowbreak{}Weights} from the inner loop.
+\item Hoist the clamped material parameters into a compact local struct once per fragment.
+\item Batch samples as in R5.
+\end{itemize}
+\item \textbf{Gain.} 4--10$\times$ on the measured pass [E/H]; 10--17\,ms $\rightarrow$ about
+1.5--4\,ms is a plausible target, but it must be measured.
+\item \textbf{Cost.} None; possibly fewer registers.
+\item \textbf{Quality.} Matching the sampled LOD to the step makes the silhouette smoother
+(less texel static), at the cost of fine silhouette detail below the LOD; expose a quality
+setting. Sphere tracing is exact to the field's Lipschitz bound.
+\item \textbf{Complexity.} Medium--high.
+\item \textbf{Measurement.} \code{[Bench] ... video=} with \code{VULKAN_TEST_SHAPE} =
+VideoCube1 / VideoSphere1; visual A/B at the same camera; compare 256/8 vs 32/3 vs traced.
+\end{itemize}
+
+\subsection{R7. Reduce and LOD-adapt the normal reconstruction (P1)}
+
+\begin{itemize}
+\item \textbf{Problem.} 4 fixed taps, \code{eps} = 10\,\% of \code{spatialScale} in the raster path
+(1\,m), not footprint-aware; 4 taps in the test path are correct but could be cheaper.
+\item \textbf{Mechanism.} (a) In the raster path derive one directional derivative from the
+march bracket (the height change along \code{viewTangent}) and take only one perpendicular
+pair, cutting 4 taps to 2; (b) or use \code{dFdx/dFdy} of the hit height/position (hardware
+derivatives, no fetches) with a guard at silhouettes; (c) set \code{eps} from the sampled LOD
+(two texels of the displayed mip, as the test path already does at \code{:194-197}).
+\item \textbf{Gain.} 2--4 samples of about 30 (5--10\,\%) plus better normals [E].
+\item \textbf{Cost.} None.
+\item \textbf{Quality.} Hardware derivatives can be noisy at depth discontinuities; the
+bracket derivative is smoother.
+\item \textbf{Complexity.} Low--medium.
+\item \textbf{Measurement.} Sample count + visual A/B; keep the ambient height term using the
+average of the remaining taps.
+\end{itemize}
+
+\subsection{R8. Collapse the derived array (P1)}
+
+\begin{itemize}
+\item \textbf{Problem.} 4 channels written, 1 read (B8).
+\item \textbf{Why inefficient.} 32 MiB + 4 MiB/frame/clip of writes + a second
+binding/sampler/transitions + 4 gradient fetches per pixel in the conversion.
+\item \textbf{Mechanism.}
+\begin{itemize}
+\item Store roughness in the albedo alpha (currently constant 1.0 at
+\file{VideoYuvToRgba.comp:121}) and delete the derived store for RGB; or keep a small
+\code{R8} roughness array.
+\item For the height, add a dedicated \code{R8} luma/height array (1 MiB/slot) that the march
+samples instead of RGBA. It is 4$\times$ smaller per fetch and cache line.
+\item Keep the normal/height preview channels only in a debug build (or compute the preview
+on demand).
+\end{itemize}
+\item \textbf{Gain.} $-32$ MiB derived array, $+8$ MiB R8 height array (net \textbf{$-24$
+MiB}); $-4$ MiB per uploaded frame per clip ($\approx 120$\,MiB/s at 30\,fps); 4$\times$
+smaller height working set; one fewer sampler binding [E].
+\item \textbf{Cost.} One more (small) array if roughness is kept separate; the conversion
+writes 1 byte instead of 4 for the derived map.
+\item \textbf{Quality.} None for lighting (the normal/height channels are unused); the preview
+loses the derived normal/height unless kept as a debug path.
+\item \textbf{Complexity.} Low--medium (shader + descriptors + conversion + previews).
+\item \textbf{Measurement.} GPU memory report (\code{[memutil]}), upload \code{video=} A/B,
+fragment \code{video=} A/B.
+\end{itemize}
+
+\subsection{R9. Store sRGB and remove the per-pixel pow (P1)}
+
+\begin{itemize}
+\item \textbf{Problem.} Linear 8-bit storage + 3 \code{pow} per pixel (B16).
+\item \textbf{Mechanism.} Create the video array as \code{VK_FORMAT_R8G8B8A8_SRGB} (or an
+sRGB view), store the converted matrix result without \code{srgbToLinear}, and let the
+sampler linearize. If roughness is in alpha, store \code{srgbEncode(roughness)} or keep
+roughness in a separate R8 array.
+\item \textbf{Gain.} Removes about 3 \code{pow} per pixel ($\approx 95$\,M \code{pow}/s per
+clip at 1024$^2\times$30\,fps); better shadow precision [E].
+\item \textbf{Cost.} None.
+\item \textbf{Quality.} Better quantization; mip blits filter in sRGB (slightly wrong but
+standard); preview and composite stay linear.
+\item \textbf{Complexity.} Low.
+\item \textbf{Measurement.} Conversion GPU time (new interval) + visual banding comparison.
+\end{itemize}
+
+\subsection{R10. Cut the mip chain to what is sampled (P1)}
+
+\begin{itemize}
+\item \textbf{Problem.} 11 levels, 10 blits, about 32 barriers per upload (B9); levels below
+8$\times$8 are rarely useful.
+\item \textbf{Mechanism.} Generate levels down to 4$\times$4 (9 levels, 8 blits) or
+8$\times$8 (8 levels, 7 blits), or generate the chain with a compute shader that writes each
+level with one barrier (or use \code{vkCmdBlitImage} per level with a single barrier between
+levels instead of three). Never generate mips for the R8 height array (it is sampled at an
+explicit LOD). If the albedo uses an explicit LOD derived from footprint, generate only up to
+that LOD $+1$.
+\item \textbf{Gain.} 20--30\,\% fewer blits/barriers and slightly less memory/bandwidth per
+upload [E].
+\item \textbf{Cost.} None.
+\item \textbf{Quality.} None visible; keep the sampler \code{maxLod} consistent.
+\item \textbf{Complexity.} Low.
+\item \textbf{Measurement.} Upload CPU (\code{lastUploadMs}) + new mip GPU interval; visual
+check of minified video.
+\end{itemize}
+
+\subsection{R11. Coalesce uploads and skip invisible work (P0, cheap)}
+
+\begin{itemize}
+\item \textbf{Problem.} Up to 2 queued frames are both uploaded although only the newest can
+be sampled; all clips decode/upload even when no video material is visible (B10/B12).
+\item \textbf{Mechanism.}
+\begin{itemize}
+\item In \code{updateVideo}, keep only the newest \code{PublishedFrame} per clip (release the
+older staging slot) --- or submit only the last entry.
+\item Plumb a \code{videoVisible} flag from the scene (layer frustum/visibility or
+\code{getMeshCount()} + test-shape active) into the service; when false, do not
+request/decode/upload, but keep the clock advancing so playback resumes at the right time.
+\item Skip uploads when the material is paused.
+\end{itemize}
+\item \textbf{Gain.} Up to 2$\times$ fewer uploads under lag [E]; 100\,\% of the
+decode/upload background work removed when video is off-screen (Main/Lisbon) [M for ``decode
+worker dominates a naive profile'', E for the gain].
+\item \textbf{Cost.} None.
+\item \textbf{Quality.} None; playback may display fewer intermediate frames under lag (they
+were never visible).
+\item \textbf{Complexity.} Low.
+\item \textbf{Measurement.} Uploads/s, \code{avgDecode}, CPU callgrind with video on, frame
+time.
+\end{itemize}
+
+\subsection{R12. Remove the upload/frame serialization (P1, architectural)}
+
+\begin{itemize}
+\item \textbf{Problem.} Uploads wait for the last submitted frame and the next frame waits on
+all uploads, inserting a bubble between frames; one fence + semaphore per upload (B10/C31).
+\item \textbf{Why inefficient.} No overlap between conversion/mips and rendering; CPU
+recording (0.6--2.7\,ms/upload [M]) sits in \code{postSubmit}.
+\item \textbf{Mechanism.} Give each clip a \textbf{ring of 2--3 video-array layers}. Frame $k$
+samples layer $k \bmod N$; the upload targets the next free layer and waits only on the frame
+that last sampled it (three frames ago), using a per-layer timeline value. The frame waits
+only on the layer it samples. Stop creating per-upload fences/semaphores: use a persistent
+timeline semaphore per clip/layer and a preallocated upload command-buffer ring. Record the
+conversion and mip chain in the same submission, or better, at the end of the main frame
+command buffer before the frame's signal (so the GPU performs it while the next frame is
+being recorded).
+\item \textbf{Gain.} Removes the inter-frame bubble (upload GPU time about 1.5--3\,ms per
+upload [E]) and object churn; improves decode scheduling because \code{postSubmit} returns
+sooner [H].
+\item \textbf{Cost.} 1--2 extra layers per clip: 5.3--10.7 MiB with the full RGBA chain at
+1024$^2$, or about 1.3--2.7 MiB per layer with R8/7 levels; more complex layout tracking.
+\item \textbf{Quality.} None.
+\item \textbf{Complexity.} Medium--high.
+\item \textbf{Measurement.} New upload GPU interval; frame-time variance; \code{avgDecode};
+uploads/s.
+\end{itemize}
+
+\subsection{R13. Fix decode scheduling and prefetch loops (P1)}
+
+\begin{itemize}
+\item \textbf{Problem.} Per-publish latency collapses under load; 60\,fps clips are halved;
+loop wraps stall (B11/B12).
+\item \textbf{Mechanism.}
+\begin{itemize}
+\item Prefetch the loop's first frame about 0.5\,s before the wrap (issue a request for
+\code{pts=0} in addition to the current target and keep it in a 1-frame ``next loop'' slot).
+\item Decouple request cadence from the rendered frame rate for short intervals (allow up to
+the display rate when the decoder keeps up); keep the 30\,Hz cap only as an overload guard.
+\item A/B \code{VULKAN_VIDEO_BACKEND=software} against VAAPI under the same render load. If
+software decode is faster end-to-end (no GPU contention/download stalls), prefer it when the
+GPU frame time is high; make it adaptive.
+\item Keep a small decoded-frame LRU (e.g.\ 4--8 YUV frames = 6--12 MiB) to absorb loop wraps
+and rate changes; do \textbf{not} pre-decode entire clips (2400 MiB RGBA / 900 MiB YUV per
+20\,s clip).
+\end{itemize}
+\item \textbf{Gain.} Removes the 0.27--0.49\,s loop lag [M/E]; possibly restores 30/60\,fps
+display rates; decode latency improvement unknown until measured.
+\item \textbf{Cost.} 6--12 MiB RAM; more decode work if the cadence rises.
+\item \textbf{Quality.} Smoother playback; 60\,fps clips can display every frame if uploads
+allow.
+\item \textbf{Complexity.} Medium.
+\item \textbf{Measurement.} \code{avgDecode}, uploads/s, clock-frame lag, dropped-frame
+counter; A/B backends under a fixed scene.
+\end{itemize}
+
+\subsection{R14. Fix the lifetime bug and diagnostic gaps (P1, correctness)}
+
+\begin{itemize}
+\item \textbf{Problem.} Deferred callback indexes \code{videos} by position (B14);
+\code{seeks} never increments; benchmark backend misleading (B13).
+\item \textbf{Mechanism.} Capture a stable clip id (slot or a shared \code{Video*}/weak
+identity) in \code{submitUpload}'s callback, not the vector index; guard \code{unloadVideo}
+against in-flight uploads for the slot (or wait for them); increment \code{seeks} in
+\code{seekTo}/\code{seek}; print the confirmed per-clip backend in the benchmark header;
+count displayed vs superseded frames.
+\item \textbf{Gain.} Prevents permanent staging-slot leaks and wrong-slot releases; makes the
+data trustworthy.
+\item \textbf{Cost.} None.
+\item \textbf{Quality.} Correctness.
+\item \textbf{Complexity.} Low.
+\item \textbf{Measurement.} Long soak with load/unload; diagnostics parity.
+\end{itemize}
+
+\subsection{R15. (Strategic) GPU-resident decode via DMA-BUF + shader-side YUV}
+
+\begin{itemize}
+\item \textbf{Problem.} VAAPI decode is followed by GPU$\rightarrow$CPU download, CPU pack,
+CPU$\rightarrow$GPU upload (C26) and a conversion pass; decode contends with rendering.
+\item \textbf{Mechanism.} Export the VAAPI surface as a DMA-BUF and import it into Vulkan
+(\code{VK_EXT_external_memory_dma_buf},
+\code{VK_KHR_external_semaphore_fd}), sample NV12 directly in the fragment shader (Y
+full-res, interleaved UV half-res with hardware bilinear), and generate mips only for Y/UV.
+Keep the current path as the portable fallback.
+\item \textbf{Gain.} Removes 3 MiB of copies per frame per clip and the conversion dispatch;
+removes the download stall; likely the largest decode-side win [H].
+\item \textbf{Cost.} Two R8/R8G8 arrays (1.5 bytes/px = 1.5 MiB/slot + mips); fragment
+sampling +1 fetch for chroma; Linux/VAAPI-specific code.
+\item \textbf{Quality.} Chroma upsampling via hardware bilinear at half res is equivalent to
+the current manual bilinear; sRGB handling must be done in the shader (or store a linear RGB
+conversion).
+\item \textbf{Complexity.} High; portability and driver-modifier risk.
+\item \textbf{Measurement.} Decode latency, upload bandwidth, fragment cost; validate on a
+second vendor.
+\end{itemize}
+
+\subsection{R16. (Strategic) Tessellated displacement instead of POM for the raster layer}
+
+\begin{itemize}
+\item \textbf{Problem.} POM pays 30--44 samples per fragment and only fakes a single-layer
+height field.
+\item \textbf{Mechanism.} Use the engine's existing tessellation/displacement pipeline
+(already supports height-texture displacement for solid materials) with the video height
+texture sampled in the tessellation evaluation stage; keep the per-pixel normal detail from a
+cheap 2-tap derivative. The raster video layer becomes displaced geometry with a true
+silhouette.
+\item \textbf{Gain.} Moves cost from per-pixel to per-vertex; at 1080p a 64$\times$64
+tessellated surface is about 4k vertices vs about 1M fragments $\times$ 30 samples [E].
+Potentially large.
+\item \textbf{Cost.} Tessellation pipeline, vertex processing, cracks/stitching, max
+tessellation limits the detail (64$\times$64 over 10\,m $\approx 15$\,cm vs 1\,cm texels);
+POM still needed for close-up detail.
+\item \textbf{Quality.} True silhouette and self-occlusion; lower geometric resolution than
+POM at close range.
+\item \textbf{Complexity.} High.
+\item \textbf{Measurement.} A/B visual + GPU time at multiple distances; tessellation factor
+sweep.
+\end{itemize}
+
+\section{Technical comparison of alternative approaches}
+
+\subsection{Displacement strategies}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.15\textwidth}L{0.09\textwidth}L{0.09\textwidth}L{0.13\textwidth}L{0.21\textwidth}L{0.27\textwidth}@{}}
+\toprule
+Approach & Per-frag.\ samples & Silhouette & Self-occlusion & Cost model & Verdict \\
+\midrule
+\endhead
+Current raster POM (32/5) & 13--44 & No (depth is marched, silhouette unchanged) &
+Single layer along view ray & Per pixel $\times$ coverage & Works, but incoherent bound/LOD;
+fix before extending \\
+Current analytic SDF test & 16--272 & \textbf{Yes} & Yes (true displaced surface) & Per pixel
+$\times$ steps; 256 & Correct output, far too many steps for the sampled LOD \\
+Batched POM + exact bounds + LOD & about 8--16 & No & Single layer & Per pixel $\times$
+coverage & Best near-term raster fix \\
+Conservative POM (cone/min-max mip) & 4--10 & No & Single layer & Per pixel; needs a
+max-height pyramid & Strong, needs a second pyramid \\
+Sphere-traced SDF (test shapes) & about 8--24 & Yes & Yes & Per pixel $\times$
+distance/Lipschitz & Best for the test shapes \\
+Tessellated displacement & 0 (per-vertex) + normal taps & Yes & Geometry & Per vertex +
+raster & Strategic; detail limited by tessellation \\
+Compute-generated displaced mesh & 0 + normal taps & Yes & Geometry & Per vertex + compute &
+Strategic; rebuild per frame is costly (video changes 30$\times$/s) \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Texture representations}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.24\textwidth}L{0.09\textwidth}L{0.14\textwidth}L{0.19\textwidth}L{0.28\textwidth}@{}}
+\toprule
+Representation & Bytes/px (base) & March fetch & Conversion & Notes \\
+\midrule
+\endhead
+Current: RGBA8 linear + derived RGBA8 & 8 & 4 B/texel & compute pass + 16 fetches & 2 arrays,
+74 MiB total \\
+RGBA8 sRGB (roughness in A) + R8 height & 4 + 1 = 5 & 1 B (height) / 4 B (colour) &
+compute pass, no \code{pow} & Best incremental step \\
+RGBA8 + roughness in alpha, no derived & 4 & 4 B & compute pass (no derived) & Simplest
+memory win; height still RGB \\
+NV12 planes sampled in shader & 1.5 & 1 B Y / 2 B UV & none & Requires DMA-BUF or YUV upload;
+1 extra fetch for colour \\
+Decode to R8 luma + RGB & 1 + 3 & 1 B (height) & two uploads & Chroma quality trade-off \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Mip strategies}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.24\textwidth}L{0.22\textwidth}L{0.14\textwidth}L{0.34\textwidth}@{}}
+\toprule
+Strategy & Per-upload work & Memory & Risk \\
+\midrule
+\endhead
+Current: 11 levels, blit+3 barriers/level & 10 blits + 32 barriers & 4/3 $\times$ base &
+Driver stale-level history (\code{daa472c5}, \code{e63ae5fe}) \\
+8--9 levels (down to 8$\times$8 / 4$\times$4) & 7--8 blits + 21--24 barriers & about
+1.33$\times$ base & Levels below 8$\times$8 rarely needed \\
+Compute chain, one barrier/level & 7--8 dispatches & same & New code; needs a compute view of
+the array \\
+Base level only + anisotropic albedo & 0 & 1$\times$ base & Aliasing when minified;
+historically caused freezes/static \\
+Explicit LOD for height, mips only for colour & same as chosen & height array needs 0 mips &
+Height must be an R8 array \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Upload synchronization}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.34\textwidth}L{0.22\textwidth}L{0.20\textwidth}L{0.18\textwidth}@{}}
+\toprule
+Strategy & Frame overlap & Object churn & Complexity \\
+\midrule
+\endhead
+Current: wait on frame timeline, signal per upload, next frame waits & None (bubble) &
+Fence+semaphore+CB per upload & Low (existing) \\
+Ring layers + per-layer timeline & Yes ($N-1$ frames) & Persistent objects & Medium \\
+Record in frame CB, barrier before sampling & Yes (same frame; conversion on the critical
+path) & None & Low--medium \\
+Dedicated transfer/compute queue + ownership transfer & Yes & Medium & High (queue
+families) \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Decode backends (on the development machine)}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.16\textwidth}L{0.26\textwidth}L{0.17\textwidth}L{0.17\textwidth}L{0.18\textwidth}@{}}
+\toprule
+Backend & Status & Idle throughput & Under load & Verdict \\
+\midrule
+\endhead
+Vulkan Video & unavailable (\code{VK_KHR_video_decode_queue} missing) & --- & --- & Not an
+option here \\
+VAAPI & active & 3.2--4.8\,ms/frame [M] & 174--890\,ms/publish [M] & Works, but contends with
+render; needs scheduling fix / A/B \\
+Software & fallback & unknown (the documented 5.5--5.8\,ms/frame figure does not state its
+backend) & unknown & Must be A/B-tested under load; may win when the GPU is saturated \\
+DMA-BUF import & not implemented & --- & --- & Strategic; removes copies; platform-specific \\
+\bottomrule
+\end{longtable}
+}
+
+\section{Prioritized optimization opportunities}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.07\textwidth}L{0.25\textwidth}L{0.10\textwidth}L{0.22\textwidth}L{0.15\textwidth}L{0.15\textwidth}@{}}
+\toprule
+Priority & Recommendation & Effort & Expected impact & Confidence & Depends on \\
+\midrule
+\endhead
+P0 & R1 Instrument conversion/mips/upload/pass & Low & Enables everything & High & --- \\
+P0 & R2 Back-face culling & Very low & $\le 2\times$ raster video pass & High [E] & Winding
+check \\
+P0 & R11 Coalesce uploads + visibility gating & Low & $\le 2\times$ upload work; 100\,\% when
+off-screen & High [E] & Visibility flag \\
+P0 & R3 Gate the pass/clears & Low & 0.008--0.26\,ms/frame & High [M] & Composite ``no
+video'' path \\
+P0 & R6 Test-shape march (32--48 steps or traced) & Medium & 4--10$\times$ on 10--17\,ms &
+Medium--high [E/H] & R1 for proof \\
+P0 & R4 Raster bound + LOD coherence & Medium & 2--3$\times$ raster march, better quality &
+Medium [E] & R1 \\
+P1 & R12 Ring layers / remove upload bubble & Medium--high & Removes 1.5--3\,ms
+bubble/upload & Medium [E/H] & Upload timeline design \\
+P1 & R8 Collapse derived array & Low--medium & $-32$ MiB / $+8$ MiB (net $-24$ MiB), $-120$
+MiB/s writes & High [E] & Shader/descriptor changes \\
+P1 & R10 Mip chain trim & Low & 20--30\,\% of mip work & High [E] & R8 if height separated \\
+P1 & R5 Batched/adaptive march & Medium & 1.5--3$\times$ & Medium [H] & R4 \\
+P1 & R7 Normal taps/eps & Low--medium & 5--10\,\% + quality & Medium [E] & R4 \\
+P1 & R13 Loop prefetch + backend A/B & Medium & Removes 0.27--0.49\,s loop lag & High for lag
+[M] & --- \\
+P1 & R14 Lifetime/diagnostics & Low & Correctness + trustworthy data & High & --- \\
+P1 & R9 sRGB storage & Low & Small GPU win + quality & High [E] & R8 (roughness) \\
+P2 & R15 DMA-BUF GPU decode & High & Removes copies + download stall & Low--medium [H] &
+Platform work \\
+P2 & R16 Tessellated displacement & High & Large potential & Low [H] & Pipeline work \\
+P2 & B15 UI state caching & Low & Small CPU & High [E] & --- \\
+\bottomrule
+\end{longtable}
+}
+
+Suggested implementation order: \textbf{R1 $\rightarrow$ R2 $\rightarrow$ R11 $\rightarrow$
+R3 $\rightarrow$ R4 $\rightarrow$ R6 $\rightarrow$ R8 $\rightarrow$ R10 $\rightarrow$ R12
+$\rightarrow$ R5/R7/R9/R13 $\rightarrow$ R14 $\rightarrow$ strategic R15/R16.}
+
+\section{Performance measurements and evidence}
+\label{sec:measured}
+
+\subsection{Measured data used in this report}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.20\textwidth}L{0.22\textwidth}L{0.28\textwidth}L{0.24\textwidth}@{}}
+\toprule
+Measurement & Value & Provenance & Caveats \\
+\midrule
+\endhead
+Video pass, Test scene, video cube visible, 1280$\times$720 & \textbf{mean 9.7--16.9\,ms}
+across logs (most 12.2--16.9); individual min 9, max 26 & [M] \file{/tmp/opencode/v3_60s.log},
+\file{v3_final3.log}, \file{v3_fix*.log}, \file{cube_run.log}, \file{detail_run.log} ---
+\code{[gpu] ... video=} lines & Prior-session logs outside the repo; \code{video}
+interval includes cull + clears + the analytic shape; printed every 32nd frame and only when
+total $>$ 40\,ms (\file{GpuProfiler.cpp:261-266}); kSlots was 2 then \\
+Empty video pass, Main scene, 1280$\times$720 & \textbf{0.008\,ms} & [M]
+\file{docs/performance.tex:774}, \code{:1044-1045} & Includes two full-resolution clears; no
+video content \\
+Empty video pass, 1280$\times$720 & \textbf{0.0208--0.0225\,ms} & [M]
+\file{logs/run.log:311,335} & Same run, Test/Lisbon scenes \\
+Empty video pass, 1920$\times$1008 & \textbf{0.258\,ms} & [M] \file{logs/run.log} tail &
+Scales with resolution; consistent with about 15.5\,MB of clears [E] \\
+Sequential decode at idle & \textbf{3.23 / 4.84 / 4.66\,ms/frame}
+(309.6/206.7/214.4\,fps) & [M] \file{/tmp/opencode/vbench.log} & Three clips; VAAPI; measured
+with workers idle; header mislabels backend \\
+Random seek + decode at idle & \textbf{37.3 / 34.4 / 40.6\,ms} & [M] \file{vbench.log} & 8
+seeks/clip \\
+Documented decode & 173--183\,fps (5.5--5.8\,ms/frame), 92--112\,ms seek & [M]
+\file{docs/videos.md:402-412} & Radeon 680M; backend not stated \\
+Per-published-frame worker latency under load & \textbf{174--890\,ms} & [M]
+\file{v3_60s.log:301-303}, \code{330-333}, \code{356-359}; other logs 174--856\,ms &
+\code{avgDecode} includes slot waits and supersession; not pure decode \\
+Uploads/s under load & \textbf{about 3.7--3.9 per clip} & [M] \file{v3_60s.log:252-254},
+\code{279-281}, \code{301-303}, \code{330-333}, \code{356-359} (uploaded/clock deltas) &
+Derivable from \code{uploaded} + clock/duration; about 19 uploads per 5\,s window \\
+Clock-to-frame lag & \textbf{0.27--0.49\,s} & [M] \file{v3_60s.log:301,330,356}
+(\code{clock} vs \code{frameT}) & Loop wrap contributes; not a pure latency measure \\
+CPU time to record/submit one upload & \textbf{0.6--2.7\,ms} & [M]
+\file{v3_60s.log:301-303} (\code{lastUpload}) & Includes 10 blits + about 32 barriers; CPU
+only \\
+Video array & \textbf{8 slots, 1024$^2$, 11 mips, 42 MiB} & [M] \file{logs/run.log:37} &
+Math: 8$\cdot$4 MiB$\cdot$4/3 \\
+Resident per clip & 1.5 MiB YUV + 6 MiB staging (current code) & [M/E] \file{logs/run.log}
+diag (3 MiB staging with 2 slots) + \code{kSlots=4} & Current code is 4 slots \\
+Naive RGBA all frames & 2400 MiB per 20\,s clip & [M/E] \file{v3_60s.log:252};
+\file{VideoTextureService.cpp:1830-1859} & Confirms pre-decode infeasibility \\
+Video worker dominates a naive CPU profile & Qualitative & [M]
+\file{docs/renderdoc/iteration4_callgrind.tex:14-17};
+\file{docs/renderdoc/performance_iteration4.tex:549-551} & The profile was re-run with
+\code{VULKAN_NO_VIDEO=1} \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Code-derived estimates}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.28\textwidth}L{0.66\textwidth}@{}}
+\toprule
+Estimate & Derivation \\
+\midrule
+\endhead
+Raster samples/fragment & 38 on miss; 12+$i$ (13--44) on hit; 6 without a march; 2 with bump
+off. Section 3.6. \\
+Test-shape samples/fragment & 16+$i$ up to 272; about 76 (cube) to about 130 (sphere)
+typical. Section 3.7. \\
+Height fetch footprint per raster step & 1.25\,m step / 0.98\,cm LOD-0 texel $\approx$ 128
+texels. Section 6, B5. \\
+Test step vs sampled texel & Sphere: 3.9\,cm step / 4\,m mip-6.7 texel $\approx$ 1/100 texel
+per step. Cube: 0.58\,m step over the 148\,m chord / 4\,m texel $\approx$ 1/7 texel per step.
+Section 6, B5. \\
+Mip work per upload & 10 blits + about 32 barriers; 1.33$\times$ base read/write $\approx$
+2.8\,MB. \file{VulkanApp.cpp:1405-1520}. \\
+Conversion per pixel & 16 \code{texelFetch}, 3 \code{pow}, 2 RGBA8 stores.
+\file{VideoYuvToRgba.comp:56-142}. \\
+Upload object churn & 1 fence + 1 semaphore + 1 CB ring slot + 1 deferred closure per
+uploaded frame. \file{VulkanApp.cpp:1826-1853}, \code{:1342-1354}. \\
+Upload bubble & \code{frame N} $\rightarrow$ upload $\rightarrow$ \code{frame N+1}; no overlap.
+Section 6, B10. \\
+Derived array waste & 32 MiB; 4 MiB/frame/clip written, 1 MiB (A) consumed. Section 6, B8. \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Hypotheses that require measurement}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.34\textwidth}L{0.60\textwidth}@{}}
+\toprule
+Hypothesis & Experiment \\
+\midrule
+\endhead
+The measured 10--17\,ms is dominated by the 256-step loop, not the 8 bisections or the normal
+taps & Specialize \code{kSteps} to 8/16/32/64/128/256 and measure \code{[Bench] ...
+video=}; also specialize the normal taps out \\
+The raster march cost is dominated by LOD-0 fetches, not ALU & A/B LOD clamp (0 vs footprint
+LOD) and bump on/off; measure \code{video=} \\
+Back faces are about 50\,\% of the raster video shader invocations & A/B \code{CULL_NONE} vs
+\code{BACK} on the closed \code{VideoCube}; measure \code{video=} \\
+Uploads insert a GPU bubble of about 1.5--3\,ms & Add a timestamp interval around the upload
+submit; compare frame time with uploads disabled (hold the last frame) \\
+Decode latency is caused by GPU contention/download, not codec throughput & A/B
+\code{VULKAN_VIDEO_BACKEND=software} vs \code{vaapi} under the same scene; compare
+\code{avgDecode} and uploads/s \\
+Batching the march hides fetch latency & Prototype 4-sample batches; compare \code{video=}
+and visual output \\
+Mip generation costs more than the conversion & New GPU intervals around both in the upload
+submission \\
+\bottomrule
+\end{longtable}
+}
+
+\subsection{Measurement protocol for the follow-up task}
+
+\begin{lstlisting}
+# Agent build (per AGENTS.md)
+make -j8 debug
+
+# Test scene, analytic video cube, deterministic camera; clean exit after 120 ready frames.
+VULKAN_TEST_SCENE=1 VULKAN_TEST_SHAPE=<VideoCube1 enum index> \
+VULKAN_VIDEO_DEBUG=1 VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=120 \
+./bin/app
+
+# Raster path (octree VideoCube):
+VULKAN_TEST_SCENE=1 VULKAN_TEST_SHAPE=<VideoCube enum index> ... ./bin/app
+
+# Main scene with no video geometry (empty-pass + background decode):
+VULKAN_VIDEO_DEBUG=1 VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=120 ./bin/app
+\end{lstlisting}
+
+\begin{itemize}
+\item Shape selection: \file{MyApp.hpp:2444-2451} (\code{VULKAN_TEST_SHAPE} is the
+\code{TestShape} enum index; \file{utils/TestShape.hpp:20-81}).
+\item \code{[Bench] ... video=} is the mean of the GPU interval
+(\file{MyApp.hpp:5328}); \code{[gpu]} lines are throttled
+(\file{GpuProfiler.cpp:261-266}).
+\item Keep the camera and material settings fixed; record the camera
+(\code{[Camera Exit]}) so the A/B is pixel-comparable.
+\item Add the intervals/counters from R1 before drawing conclusions from the estimates in
+Section 10.2.
+\item Do \textbf{not} measure with the uncommitted debug stubs that were present on
+2026-12-12 21:00--21:23 (forced descriptor rewrites, debug depth output, cube early-out).
+\end{itemize}
+
+\section{Remaining uncertainties}
+
+\begin{enumerate}
+\item \textbf{Prior analysis content.} The original document was unavailable; Section 5
+evaluates the briefed claims. Any claim not listed there is not covered.
+\item \textbf{Attribution inside the 10--17\,ms pass.} The profiler gives one interval for
+cull + clears + test-shape march. The split between the 256-step loop, the 8 bisections, the
+normal taps and the projection arithmetic is unknown.
+\item \textbf{Upload/mip GPU cost.} Not measured. The 0.6--2.7\,ms \code{lastUploadMs} is CPU
+recording only.
+\item \textbf{Why decode latency collapses.} GPU contention, VAAPI download synchronization,
+and the upload/frame serialization are all plausible; the A/B experiments in Section 10.3 are
+needed.
+\item \textbf{Coverage of the measured video pass.} The fraction of the 1280$\times$720 frame
+covered by the video cube is not logged; the per-pixel cost cannot be derived from the pass
+time alone.
+\item \textbf{Raster path GPU cost.} No \code{[gpu]} lines exist for the raster
+\code{VideoCube} scene (the logs with \code{[gpu]} all show the analytic shape). The 32/5
+path is \textbf{unmeasured}.
+\item \textbf{Shader compiler behaviour.} Whether \code{hPrev}, the dead 3-axis function, and
+the per-sample clamps are eliminated depends on the driver; the SPIR-V has no Private
+variables, but register pressure/spills require ISA inspection.
+\item \textbf{VAAPI/Vulkan-Video availability.} Vulkan Video is unavailable on this machine;
+conclusions about ``hardware decode'' do not generalize to machines where it engages.
+\item \textbf{Mip stale-level history.} The stale-mip freezes documented in
+\code{git show e63ae5fe}/\code{cb7dd1bc} may still occur on some drivers; any mip-policy
+change must keep the content-validity guarantee.
+\end{enumerate}
+
+\section{Final technical conclusions}
+
+\begin{enumerate}
+\item \textbf{The video pipeline has two disjoint cost centres and they must be optimized
+separately.} Visible video: the fragment shader (10--17\,ms measured for the 256-step
+analytic shapes; 0.008--0.26\,ms for an empty pass). Invisible video: the decode/upload
+worker (3--5\,ms/frame idle, 174--890\,ms/publish under load; uploads serialized between
+frames).
+\item \textbf{The prior analysis's 32/5 figures are file-scoped to \code{VideoRenderer.frag}
+and do not describe the measured hotspot.} The analytic test shapes use 256/8
+(\file{VideoTestShape.frag:130-131}, \file{VideoTestCube.frag:131-132}) and are the only
+video geometry measured in the available logs.
+\item \textbf{The raster march is under-sampling, not over-sampling.} It samples LOD 0 with
+about 1.25\,m steps (about 128 texels/step) and uses a height bound 2--4$\times$ larger than
+the true interval. Reducing the step count without fixing the bound and LOD would degrade
+quality.
+\item \textbf{The test-shape march is over-sampling relative to the LOD it reads} --- 256
+steps of 3.9\,cm over the sphere's 10\,m height shell (about 100 steps per sampled texel), or
+256 steps of about 0.58\,m over the cube's about 148\,m bounding chord (about 7 steps per
+sampled texel, most of it empty space) --- and it recomputes unnecessary projection/triplanar
+weights per step. This is the largest single optimization opportunity in the measured data.
+\item \textbf{Back-face culling, pass gating and upload coalescing are the cheapest
+high-value fixes.} \code{CULL_NONE} + late depth shading can double the raster video cost; the
+pass runs unconditionally; two queued frames are both uploaded although only the newest can
+be sampled.
+\item \textbf{The upload path serializes the frame pipeline} (wait-for-frame $\rightarrow$
+upload $\rightarrow$ next-frame-waits), creates a fence + semaphore per upload, and holds
+6 MiB of staging per clip. A ring of 2--3 layers with per-layer timelines removes the bubble;
+a dedicated upload interval is needed to prove the gain.
+\item \textbf{The derived RGBA array is 75\,\% waste}, and the mip chain regenerates 11
+levels with about 32 barriers per upload even though the height path reads LOD 0 and albedo
+rarely needs levels below 8$\times$8. Together these are the clearest memory/bandwidth wins
+after the shader fixes.
+\item \textbf{The 8-bit linear storage both costs compute and loses precision}; sRGB storage
+with hardware linearization removes three \code{pow} per pixel and improves shadow
+quantization.
+\item \textbf{The decode backend is VAAPI, not software, and Vulkan Video is unavailable on
+this machine.} The benchmark's ``backend=vulkan-video'' header is a diagnostics bug. The real
+decode problem is scheduling/contention, not codec choice; a software-vs-VAAPI A/B under load
+is the decisive experiment.
+\item \textbf{Do not pre-decode whole clips.} 2400 MiB RGBA (900 MiB YUV) per 20\,s clip is
+incompatible with the existing 3.9\,GB texture budget. A bounded LRU and loop prefetch are the
+viable caching strategies.
+\item \textbf{The diagnostics are not yet sufficient to support a performance campaign}:
+\code{seeks} is always 0, the benchmark mislabels the backend, \code{framesUploaded} counts
+submissions, and there is no counter for displayed/superseded frames or per-stage upload cost.
+R1/R14 must land before the rest is tuned.
+\item \textbf{Overall verdict on the prior analysis:} it found real waste but mis-scoped the
+ray-march numbers, may have misidentified the backend, conflated shader and decode costs, and
+proposed the one change (fewer steps) that is unsafe without the bound/LOD fixes. Its useful
+residue is the redundant-sample observation, the derived-map observation and the
+mip-regeneration observation --- all confirmed here and re-prioritized.
+\end{enumerate}
+
+\appendix
+
+\section{Exact sample-count derivations}
+
+\textbf{Raster (\file{VideoRenderer.frag}, bump active):}
+
+\begin{lstlisting}
+initial hPrev            : 1 call, dead (DCE'd)              -> runtime 0
+march loop               : i samples, i = 1..32              -> i
+refine loop              : 5 samples                         -> 5
+hit height               : 1 sample (duplicate of last refine) -> 1
+normal taps              : hTp,hTm,hBp,hBm                   -> 4
+albedo                   : texture(videoArray, ...)          -> 1
+roughness                : textureLod(videoDerivedArray,...) -> 1
+---------------------------------------------------------------
+miss: 32 + 4 + 1 + 1 = 38
+hit : i + 5 + 1 + 4 + 1 + 1 = 12 + i  (13..44)
+no march (Custom / viewNormal<=0.15): 4 + 1 + 1 = 6
+bump off: 1 + 1 = 2
+\end{lstlisting}
+
+\textbf{Analytic test shapes (\file{VideoTestShape.frag} / \file{VideoTestCube.frag}):}
+
+\begin{lstlisting}
+initial fPrev            : 1 (used for the inside-surface discard)
+march loop               : i samples, i = 1..256
+refine loop              : 8 samples
+heightAtHit              : 1 sample (different LOD/position)
+normal taps              : 4 samples
+albedo                   : 1 sample
+roughness                : 1 sample
+---------------------------------------------------------------
+hit : 1 + i + 8 + 1 + 4 + 1 + 1 = 16 + i  (max 272)
+typical: i~60 (cube, ~148 m chord) -> ~76; i~114 (sphere, 10 m shell) -> ~130
+\end{lstlisting}
+
+\code{videoTestHeight} additionally performs, per sample: base-sphere/cube projection,
+\texttt{computeMapping\allowbreak{}Triplanar\allowbreak{}Weights} (normalize + threshold + optional \code{pow} + sum +
+divide) and the extraction/transform chain (\file{VideoBump.glsl:32-99}).
+
+\section{Memory arithmetic}
+
+{\footnotesize
+\begin{longtable}{@{}L{0.34\textwidth}L{0.36\textwidth}R{0.24\textwidth}@{}}
+\toprule
+Item & Math & Bytes \\
+\midrule
+\endhead
+Video albedo array & 8 $\times$ 1024$^2$ $\times$ 4 B $\times$ 4/3 & 44,739,243 (42.7 MiB) \\
+Derived array & 8 $\times$ 1024$^2$ $\times$ 4 B & 33,554,432 (32 MiB) \\
+Packed YUV / clip & 1024 $\times$ 1536 $\times$ 1 B & 1,572,864 (1.5 MiB) \\
+Staging / clip (current) & 4 $\times$ 1,572,864 & 6,291,456 (6 MiB) \\
+Naive RGBA, 20\,s @ 30\,fps / clip & 600 $\times$ 4,194,304 & 2,516,582,400 (2400 MiB) \\
+Naive YUV420 / clip & 600 $\times$ 1,572,864 & 943,718,400 (900 MiB) \\
+R8 height array (proposed) & 8 $\times$ 1024$^2$ $\times$ 1 B & 8,388,608 (8 MiB) \\
+\bottomrule
+\end{longtable}
+}
+
+\section{File-modification verification}
+
+This report is the only repository file created or modified by the analysis.
+
+\begin{itemize}
+\item No C++, header, shader, build, asset or existing documentation file was changed.
+\item No commit or push was made; no Git state was altered.
+\item Temporary shader compilations and disassembly were written outside the repository
+(\file{/tmp/opencode}).
+\item The \file{docs/} directory already existed; no directory was created.
+\item The Markdown version was replaced by this LaTeX source at the user's request; this
+\file{.tex} file is the single deliverable.
+\end{itemize}
+
+\end{document}

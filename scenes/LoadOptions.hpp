@@ -23,8 +23,6 @@ struct LoadOptions {
     // First dedicated Normal-blended VideoSphere material (slot 0); sphere N
     // uses videoBrushIndex + N.
     int videoBrushIndex = -1;
-    // Dedicated Screen-blended VideoCube material.
-    int videoCubeBrushIndex = -1;
     int sdfGivenBrushIndex = -1;
     // Brush index bound to the shared 50/50 Grass/Sand TextureMaterialMixer.
     int textureMixerBrushIndex = -1;

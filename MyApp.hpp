@@ -2867,13 +2867,6 @@ public:
         if (sceneRenderer && !isLoading && !sceneContentLoading()) {
             // Dynamic layers: pick up LayersWidget add/remove without restart.
             syncLayers();
-            // Video-layer mesh uploads stage their indirect commands into the
-            // renderer's per-frame cull slot, so the slot must already match the
-            // frame being prepared (solid/water set theirs in preRenderPass; the
-            // video pass only culls later, after the uploads).
-            if (sceneRenderer->videoRenderer) {
-                sceneRenderer->videoRenderer->getIndirectRenderer().setCullFrame(getCurrentFrame());
-            }
             std::deque<PendingMeshData> pendingBatch;
             sceneRenderer->drainPendingMeshes(pendingBatch, 16);
             sceneRenderer->processPendingMeshes(this, pendingBatch);
@@ -4521,18 +4514,20 @@ public:
         // while this pass samples it.
         if (sceneRenderer && sceneRenderer->videoRenderer) {
             // Video pass interval (20/21): owned by the main command buffer and
-            // reset here exactly once per frame. It includes the video layer's
-            // own cull dispatch and the 1280x720 draw/clear/transitions.
+            // reset here exactly once per frame. It includes the clear, the
+            // displaced-shape draw and the target transitions.
             profiler_.resetSlot(commandBuffer, frameIdx, 20, 2);
             profiler_.markTop(commandBuffer, frameIdx, 20);
-            // VideoSphere1/2/3 and VideoCube1/2/3 are analytic-SDF raymarched
-            // video test shapes. Forward the active Test-scene shape and its
-            // reserved material so VideoRenderer can intersect the displaced
-            // sphere or cube in this pass.
+            // Every video shape is an analytic-SDF true-displacement surface.
+            // Forward the active Test-scene shape, material/slot and its
+            // centre/extent so VideoRenderer can intersect it in this pass.
             VideoRenderer::VideoTestShapeKind videoTestKind =
                 VideoRenderer::VideoTestShapeKind::None;
             int videoTestSlot = -1;
-            if (sceneManager_ && videoTestMaterialIndex >= 0) {
+            int videoTestMaterial = -1;
+            glm::vec3 videoTestCenter(0.0f);
+            float videoTestExtent = 40.0f;
+            if (sceneManager_ && videoTextureService) {
                 const scene::SceneType* activeType = sceneManager_->activeType();
                 if (activeType && activeType->id == scene::kTestType) {
                     const TestShape shape = sceneManager_->activeTab().testShape();
@@ -4541,25 +4536,31 @@ public:
                         videoTestSlot = static_cast<int>(shape) -
                                         static_cast<int>(TestShape::VideoSphere1);
                         videoTestKind = VideoRenderer::VideoTestShapeKind::Sphere;
+                        videoTestMaterial = videoTestMaterialIndex + videoTestSlot;
                     } else if (shape >= TestShape::VideoCube1 &&
                                shape <= TestShape::VideoCube3) {
                         videoTestSlot = static_cast<int>(shape) -
                                         static_cast<int>(TestShape::VideoCube1);
                         videoTestKind = VideoRenderer::VideoTestShapeKind::Cube;
+                        videoTestMaterial = videoTestMaterialIndex + videoTestSlot;
+                    } else if (shape == TestShape::VideoCube &&
+                               videoCubeMaterialIndex >= 0) {
+                        // The original demo cube keeps its Screen-blended
+                        // material, video slot 0 and 128 m catalogue box; it is
+                        // now intersected as a displaced box SDF instead of the
+                        // retired raster POM path.
+                        videoTestKind = VideoRenderer::VideoTestShapeKind::Cube;
+                        videoTestSlot = 0;
+                        videoTestMaterial = videoCubeMaterialIndex;
+                        videoTestExtent = 64.0f;
                     }
                 }
             }
             sceneRenderer->videoRenderer->setTestShape(
-                videoTestKind,
-                videoTestKind != VideoRenderer::VideoTestShapeKind::None
-                    ? videoTestMaterialIndex + videoTestSlot : -1,
-                videoTestSlot);
+                videoTestKind, videoTestMaterial, videoTestSlot,
+                videoTestCenter, videoTestExtent);
             sceneRenderer->videoRenderer->draw(commandBuffer, this, frameIdx,
-                                               getMainDescriptorSet(),
-                                               camera.getViewProjectionMatrix(),
-                                               camera.getPosition(),
-                                               settings.lodBias,
-                                               settings.maxTargetLod);
+                                               getMainDescriptorSet());
             profiler_.markBottom(commandBuffer, frameIdx, 21);
         }
 

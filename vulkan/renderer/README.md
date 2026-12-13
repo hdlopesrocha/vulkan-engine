@@ -40,7 +40,7 @@ Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk 
 | [`tree/`](tree/README.md) | Instanced tree-impostor quads drawn inside the solid pass. |
 | [`foliage/`](foliage/README.md) | Instanced leaf-card foliage with atlas arrays, wind and alpha cutout, drawn inside the solid pass. |
 | [`vegetation/`](vegetation/README.md) | Procedural grass blades and impostor capture. |
-| [`video/`](video/README.md) | Video-material geometry layer rendered to its own targets. |
+| [`video/`](video/README.md) | Analytic displaced video shapes rendered to their own targets. |
 | [`water/`](water/README.md) | Water parameter service and ray-marched droplet billboards. |
 | [`wind/`](wind/README.md) | Wind-trail particles and the wind-magnitude isosurface overlay. |
 
@@ -69,7 +69,7 @@ queue roles below when the device exposes them.
    vegetation targets.
 5. **SDF effects and debug** — the generic SDF renderer and debug SDF cubes on
    the SDF queue; bounding boxes on the bbox queue.
-6. **Video layer** — video materials into their own color/depth targets.
+6. **Video layer** — analytic displaced video shapes into their own color/depth targets.
 7. **Composite** — `PostProcessRenderer` resolves solid, vegetation, SDF/debug,
    video and brush layers into the swapchain.
 8. **Overlays** — wind trails or the wind isosurface after the composite, then
@@ -92,7 +92,7 @@ falls back to the single graphics queue when fewer queues are exposed.
 | `solid` | On-screen sky, octree raymarch, tree impostors and droplets |
 | `sky` | Offscreen equirectangular sky probe |
 
-Culling, the video layer and the final composite run on the graphics queue.
+Culling, the video shape pass and the final composite run on the graphics queue.
 
 ## Scene descriptor set
 

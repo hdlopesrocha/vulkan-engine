@@ -41,9 +41,9 @@ its passes from `preRenderPass()`/`draw()`.
 - `ThreadPool& layerGenPool(Layer::Id layer)`
 - `size_t getLayerModelCount(Layer::Id layer) const`
 - `LayerRendererType layerRendererType(Layer::Id layer) const` — routing from the active scene; falls back to water for layer 1 and solid otherwise.
-- `IndirectRenderer* indirectForLayer(Layer::Id layer)` — the renderer currently serving that layer.
+- `IndirectRenderer* indirectForLayer(Layer::Id layer)` — the renderer currently serving that layer, or `nullptr` for the SDF-raymarched Water and Video layers.
 - `size_t getRegisteredModelCount() const` — solid/opaque count across Solid-mapped layers.
-- `size_t getStreamedMeshCount()` — published chunk entries across solid, water and video pools; main thread only.
+- `size_t getStreamedMeshCount()` — published chunk entries across solid and water pools; main thread only.
 - `size_t getPendingMeshCount() const` — results awaiting the main-thread drain.
 - `StreamStats streamStats() const` — snapshot of the streaming diagnostics counters.
 - `std::shared_ptr<const ChunkMeshProfileSnapshot> chunkMeshProfileSnapshot() const` — versioned, cached per-chunk build-profile snapshot.

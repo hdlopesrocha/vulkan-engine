@@ -86,7 +86,7 @@ void main() {
         hMax = max(lo, hi);
     }
 
-    // Camera ray from the same scene matrices the raster passes use.
+    // Camera ray from the same scene matrices the other scene passes use.
     const vec2 extent = max(pc.viewport.xy, vec2(1.0));
     const vec2 ndc = gl_FragCoord.xy / extent * 2.0 - 1.0;
     const vec4 farPoint = ubo.invViewProjection * vec4(ndc, 1.0, 1.0);
@@ -206,7 +206,7 @@ void main() {
         textureLod(videoDerivedArray, vec3(uv, float(pc.params.x)), 0.0).a,
         0.0, 1.0);
 
-    // Same ambient height modulation as the raster video shader, using the
+    // Same ambient height modulation as the shared video bump model, using the
     // height field already evaluated at the hit.
     const float normalizedHeight = bumpActive && abs(amplitude) > 1e-6
         ? heightAtHit / amplitude : 0.0;

@@ -427,7 +427,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         videoHeight = std::max(1u, height);
         // Full mip chain. The frame is uploaded into the base level and the
         // chain is regenerated on the same upload command buffer, so sampling
-        // minified video (the sphere raymarch and the triplanar raster path)
+        // minified video (the displaced-SDF shape raymarches)
         // filters instead of aliasing single texels.
         videoMips = 1;
         for (uint32_t dim = std::max(videoWidth, videoHeight); dim > 1; dim >>= 1)

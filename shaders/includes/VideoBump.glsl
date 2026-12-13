@@ -1,9 +1,10 @@
 #ifndef VIDEO_BUMP_GLSL
 #define VIDEO_BUMP_GLSL
 
-// Albedo-derived video bump/carving height field. The video fragment stage
-// ray-marches this field for geometric displacement/depth and reconstructs the
-// shading normal from its derivatives.
+// Albedo-derived video bump/carving height field. Every video shape is an
+// analytic SDF whose surface is offset by this field; the SDF ray march
+// intersects that displaced surface and reconstructs the shading normal from
+// the field's spatial derivatives.
 //
 // Requires SceneBindings.glsl and TextureMapping.glsl to be included first:
 // these helpers read materials[] / materialNamed(), ubo, the mapping enums and
@@ -124,49 +125,6 @@ float videoBumpSampleProjectedLod(sampler2DArray albedoArray, int slot, int axis
     return videoBumpHeightFromAlbedo(albedo, mat);
 }
 
-float videoBumpSampleProjected(sampler2DArray albedoArray, int slot, int axis,
-                               vec3 p, vec3 geomN, float spatialScale,
-                               MaterialNamed mat) {
-    return videoBumpSampleProjectedLod(albedoArray, slot, axis, p, geomN,
-                                       spatialScale, mat, 0.0);
-}
-
-// Height field at an arbitrary world position using the material's coordinate
-// technique. Triplanar (and Custom, which falls back to the world-space
-// projections to stay metric) blends the three projection fields with the
-// geometric-normal weights; the same weights are used for every finite-
-// difference sample, so the derivative is that of the blended height field.
-float videoBumpHeightField(sampler2DArray albedoArray, int slot, int mode,
-                           vec3 p, vec3 geomN, vec3 triWeights,
-                           MaterialNamed mat) {
-    const float spatialScale = mat.videoBumpSpatialScale;
-    if (mode == TEXTURE_MAPPING_PROJECTION_X) {
-        return videoBumpSampleProjected(albedoArray, slot, TEXTURE_AXIS_X,
-                                        p, geomN, spatialScale, mat);
-    }
-    if (mode == TEXTURE_MAPPING_PROJECTION_Y) {
-        return videoBumpSampleProjected(albedoArray, slot, TEXTURE_AXIS_Y,
-                                        p, geomN, spatialScale, mat);
-    }
-    if (mode == TEXTURE_MAPPING_PROJECTION_Z) {
-        return videoBumpSampleProjected(albedoArray, slot, TEXTURE_AXIS_Z,
-                                        p, geomN, spatialScale, mat);
-    }
-    if (mode == TEXTURE_MAPPING_ANGULAR) {
-        const vec2 uv = videoBumpAngularUV(mat, p, spatialScale);
-        const vec3 albedo = textureLod(albedoArray, vec3(uv, float(slot)), 0.0).rgb;
-        return videoBumpHeightFromAlbedo(albedo, mat);
-    }
-    const float hx = videoBumpSampleProjected(albedoArray, slot, TEXTURE_AXIS_X,
-                                              p, geomN, spatialScale, mat);
-    const float hy = videoBumpSampleProjected(albedoArray, slot, TEXTURE_AXIS_Y,
-                                              p, geomN, spatialScale, mat);
-    const float hz = videoBumpSampleProjected(albedoArray, slot, TEXTURE_AXIS_Z,
-                                              p, geomN, spatialScale, mat);
-    return hx * triWeights.x + hy * triWeights.y + hz * triWeights.z;
-}
-
-
 // Dominant triplanar axis for the colour mapping (ties: X, then Y). The
 // raymarch uses one projection so its per-step cost stays one Albedo fetch.
 int videoBumpDominantAxis(vec3 triWeights) {
@@ -204,33 +162,6 @@ float videoBumpHeightForRayLod(sampler2DArray albedoArray, int slot, int mode,
     }
     return videoBumpSampleProjectedLod(albedoArray, slot, dominantAxis,
                                        p, geomN, spatialScale, mat, albedoLod);
-}
-
-float videoBumpHeightForRay(sampler2DArray albedoArray, int slot, int mode,
-                            int dominantAxis, vec3 p, vec3 geomN,
-                            MaterialNamed mat) {
-    return videoBumpHeightForRayLod(albedoArray, slot, mode, dominantAxis,
-                                    p, geomN, mat, 0.0);
-}
-
-// Colour UV at a ray-march hit position using the material's colour mapping.
-// Custom UV cannot be re-derived from world space, so it keeps the fragment UV.
-vec2 videoBumpColorUVAt(int mode, int dominantAxis, vec3 p, vec3 geomN,
-                        vec2 fragUV, MaterialNamed mat) {
-    if (mode == TEXTURE_MAPPING_PROJECTION_X) {
-        return textureMappingUV(TEXTURE_AXIS_X, p, geomN, fragUV);
-    }
-    if (mode == TEXTURE_MAPPING_PROJECTION_Y) {
-        return textureMappingUV(TEXTURE_AXIS_Y, p, geomN, fragUV);
-    }
-    if (mode == TEXTURE_MAPPING_PROJECTION_Z) {
-        return textureMappingUV(TEXTURE_AXIS_Z, p, geomN, fragUV);
-    }
-    if (mode == TEXTURE_MAPPING_ANGULAR) {
-        return textureMappingAngularUV(mat, p);
-    }
-    if (mode == TEXTURE_MAPPING_CUSTOM) return fragUV;
-    return textureMappingUV(dominantAxis, p, geomN, fragUV);
 }
 
 #endif // VIDEO_BUMP_GLSL

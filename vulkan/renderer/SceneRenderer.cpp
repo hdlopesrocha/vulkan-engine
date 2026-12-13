@@ -238,9 +238,9 @@ LayerRendererType SceneRenderer::layerRendererType(Layer::Id layer) const {
 
 IndirectRenderer* SceneRenderer::indirectForLayer(Layer::Id layer) {
     const LayerRendererType type = layerRendererType(layer);
-    if (type == LayerRendererType::Video) return videoRenderer ? &videoRenderer->getIndirectRenderer() : nullptr;
-    // Solid and Water are SDF-raymarched: neither owns a mesh indirect stream.
-    if (type == LayerRendererType::Water) return nullptr;
+    // Solid, Water and Video are SDF-raymarched: none owns a mesh indirect
+    // stream. Video shapes are analytic displaced SDFs drawn by VideoRenderer.
+    if (type == LayerRendererType::Water || type == LayerRendererType::Video) return nullptr;
     return solidRenderer ? &solidRenderer->getIndirectRenderer() : nullptr;
 }
 
@@ -270,7 +270,6 @@ size_t SceneRenderer::getRegisteredModelCount() const {
 size_t SceneRenderer::getStreamedMeshCount() {
     size_t total = 0;
     if (solidRenderer) total += solidRenderer->getIndirectRenderer().getMeshCount();
-    if (videoRenderer) total += videoRenderer->getIndirectRenderer().getMeshCount();
     return total;
 }
 
@@ -310,7 +309,6 @@ void SceneRenderer::removeAllLayerMeshes(Layer::Id layer) {
 
 void SceneRenderer::removeAllMeshes() {
     if (solidRenderer) solidRenderer->getIndirectRenderer().removeAllMeshes();
-    if (videoRenderer) videoRenderer->getIndirectRenderer().removeAllMeshes();
     chunkMeshProfiles_.clear();
     std::lock_guard<std::mutex> lock(layerStatesMutex_);
     for (auto& st : layerStates_) {
@@ -1839,16 +1837,8 @@ void SceneRenderer::initSlottedMode(VulkanApp* app, uint32_t maxSolidChunks,
     solidRenderer->getIndirectRenderer().initSlots(app, maxSolidChunks,
                                                        static_cast<uint32_t>(solidVertBytes),
                                                        static_cast<uint32_t>(solidIdxBytes));
-    // Video layer pool: small (a handful of SDF objects painted with video
-    // materials), rendered by its own indirect draw after water.
-    constexpr uint32_t kVideoPoolSlots = 128;
-    const uint64_t videoVertBytes = static_cast<uint64_t>(kVideoPoolSlots) * vertexBytesPerChunk;
-    const uint64_t videoIdxBytes = static_cast<uint64_t>(kVideoPoolSlots) * indexBytesPerChunk;
-    if (videoRenderer) {
-        videoRenderer->getIndirectRenderer().initSlots(app, kVideoPoolSlots,
-                                                       static_cast<uint32_t>(videoVertBytes),
-                                                       static_cast<uint32_t>(videoIdxBytes));
-    }
+    // Video shapes are analytic displaced SDFs drawn by VideoRenderer; there
+    // is no video mesh pool or indirect stream.
     // Validate the worst-case reservation once at init (slotted-mode
     // ensureCapacity is a pure check — it asserts instead of growing).
     {
