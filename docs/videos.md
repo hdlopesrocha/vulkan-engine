@@ -86,7 +86,8 @@ Clips start playing and looping as soon as they load; pausing is an explicit
 action in the Video Textures widget.
 
 Memory: the video-specific cost per clip is one packed YUV image (≈1.5 MiB at
-1024²) plus four host-visible staging buffers of the same size. The video array
+1024²) plus four host-visible staging buffers of the same size and, while
+looping, the packed loop-frame cache (one more ≈1.5 MiB). The video array
 is `slots × RGBA8` shared by all clips with a mip chain capped at 8 levels
 (≈5.3 MiB per slot at 1024²; 1024² stops at 8×8). Every upload writes the frame
 into the base level and regenerates the chain on the same upload command
@@ -378,25 +379,61 @@ once per clip.
 ## Decoding and seeking
 
 * A clip is never fully decoded: only the codec's reference frames and the
-  packed YUV image of the last published frame exist.
-* The clock advances by `frameDelta × rate`. Requests are capped at 30 Hz so a
-  60 fps clip cannot supersede every worker attempt before it decodes a frame.
+  packed YUV image of the last published frame exist. A looping clip also keeps
+  one packed frame near the clip start (the **loop-frame cache**, ≈1.5 MiB at
+  1024²): on a loop wrap the worker publishes it straight from CPU memory (one
+  non-blocking staging slot) and then seeks/decodes in the background, so the
+  loop point no longer waits out the keyframe seek. The cache never grows with
+  the clip length and is only filled while looping is enabled.
+* The clock advances by `frameDelta × rate`. While the decoder is behind,
+  requests are capped at 30 Hz so a 60 fps clip cannot supersede every worker
+  attempt before it decodes a frame.
   A small forward update keeps the current target, finishes the frame already in
   flight and publishes it, then serves the newest target. Only a backwards
-  target (loop wrap) or one more than ~0.5 s ahead makes the worker seek; a real
-  seek is cheaper than decoding that run.
+  target more than one frame behind the last decoded position (loop wrap, user
+  seek) or one more than ~0.5 s ahead makes the worker seek; a target up to one
+  frame behind is covered by decoding the next frame. That tolerance removed the
+  seek storm where alternating requests landed just behind the frame the worker
+  had decoded ahead to (each such seek cost ~0.1–0.4 s in practice). A real seek
+  is cheaper than decoding a long run. When the decoder is fully caught up
+  (no request outstanding, no queued frame and no upload in flight) the request
+  interval drops to the clip's native frame interval, so 60 fps playback is no
+  longer halved by the 30 Hz floor; a pending request is not superseded by a
+  target it already covers.
 * A seek maps to the closest preceding keyframe (`AVSEEK_FLAG_BACKWARD` +
   `avcodec_flush_buffers`) and decodes forward to the requested timestamp;
-  forward playback needs no seek.
-* Up to two published frames wait in a per-clip queue and two uploads may be
-  in flight (four staging slots); decode, pack and upload therefore overlap
-  instead of serializing on one fence round-trip.
+  forward playback needs no seek. `VideoState::seeks` counts the seeks that
+  actually executed (worker seek branch, explicit seek or benchmark seek).
+* Only the newest published frame is uploaded: if decode/pack outran the GPU,
+  the older queued frames are dropped and their staging slots returned
+  (`uploadsCoalesced`). Two uploads may still be in flight (four staging slots),
+  so decode, pack and upload overlap instead of serializing on one fence
+  round-trip.
 * Requests for an already materialized timestamp are answered from the
   published frame (cache hits).
 * VFR is handled through `best_effort_timestamp`: the materialized timestamp,
   not the clock, drives the next staleness test.
 * While a frame is not ready the material keeps sampling the previous one — the
   render loop never waits.
+
+### Visibility
+
+`MyApp::preRenderPass` forwards whether a video shape is active through
+`VideoTextureService::setVisible()` (the Test video sphere/cube entries are the
+only ones that draw through the video layer). While no video shape is visible —
+Main, Lisbon, or any Test shape without a video material — every clip keeps
+advancing its playback clock but requests, decodes and uploads nothing, and
+queued frames are dropped with their staging slots released. The per-clip
+`uploadsSkippedInvisible` counter records that skipped work (dropped frames and
+suppressed clock requests). Becoming visible again issues one fresh request per
+clip for its current clock, so a clip that ran off-screen resumes at the right
+timestamp with a single seek instead of a clock-length decode run.
+
+Pausing is independent of visibility: a paused clip starts no new decode work
+(`uploadsSkippedPaused`) but still uploads the frame it already requested so the
+pause point is exact, and hiding/showing a paused clip never stalls the
+transition. The widget preview samples the video array, so it only animates
+while a video shape is visible.
 
 ## Synchronization and lifetimes
 
@@ -408,15 +445,22 @@ Uploads are recorded on the main thread and submitted through
 * **read-before-write** — the submit waits on the frame timeline at the last
   submitted value, so the conversion cannot overlap a frame that still samples
   the slot.
-* The staging slot and the slot's tracked layout are released from a
-  `deferDestroyUntilFence` callback holding a weak reference to the service (a
-  no-op after `shutdown()`).
+* The staging slot is released from a `deferDestroyUntilFence` callback that
+  resolves the clip by a stable `Video::id`, not by its position in the loaded
+  vector. A load/unload between submit and fence retirement therefore releases
+  the correct clip's staging slot exactly once; a callback that finds its clip
+  retired (or the service shut down) is a no-op. The slot's tracked layout is
+  set at record time, so a layer reused by a newer clip is never touched by an
+  older callback.
 * The command buffer transitions the packed image
   `SHADER_READ_ONLY → TRANSFER_DST → SHADER_READ_ONLY` and the video-array slot
   `SHADER_READ_ONLY → GENERAL → TRANSFER_DST → SHADER_READ_ONLY`.
-* Unloaded clips keep their GPU objects until shutdown (they are registered with
-  the app's resource manager), so no deferred callback can observe a dangling
-  slot; the slot itself is cleared to black on unload.
+* Unloading joins the worker first. If one of the clip's uploads is still in
+  flight, the black clear of its layer is deferred until that upload retires
+  and is skipped entirely when a newer clip already claimed the layer (the new
+  clip primes it on load). The clip's GPU objects stay registered with the
+  app's resource manager and its `Video` object stays alive until the service
+  is destroyed, so no deferred callback can observe a dangling slot.
 
 ## Playback control
 
@@ -427,17 +471,32 @@ for synchronizing several clips, and "Log diagnostics". The same panel also host
 the **Bump & Carving** section that edits the selected material's
 `VideoBumpSettings` live. The same playback operations exist on the service
 (`setPlaying`, `togglePlaying`, `setPlayingAll`, `setLooping`, `setRate`, `seek`,
-`seekAll`, `loadVideo`, `unloadVideo`).
+`seekAll`, `loadVideo`, `unloadVideo`). Visibility is driven by the renderer
+(`setVisible`), not by the widget.
 
 ## Diagnostics
 
 * `VULKAN_VIDEO_DEBUG=1` — per-clip line + total every 5 s: backend, clock,
-  decoded/uploaded frames, seeks, cache hits, average decode/seek latency, last
-  upload CPU time, GPU/staging bytes.
+  visibility, decoded/submitted/completed frames and uploads/s, seeks, cache
+  hits (including loop-cache hits), coalesced frames, skipped work (invisible /
+  paused), superseded requests, average decode/seek latency, CPU stage timings,
+  last upload CPU time and GPU/staging bytes.
 * `VideoTextureService::logDiagnostics()` — the same dump on demand, including
-  the comparison against a naive all-frames-resident RGBA implementation.
+  a second stage line per clip (`convert`, `mip`, `submit`, `uploadLatency`)
+  and the comparison against a naive all-frames-resident RGBA implementation.
 * `VULKAN_VIDEO_BENCH=1` — sequential decode throughput, random seek+decode
-  latency, resident bytes vs. a fully decoded copy.
+  latency, the confirmed per-clip backend/codec, resident bytes vs. a fully
+  decoded copy.
+
+Upload counters are split at the submit boundary: `framesSubmitted` increments
+when the upload command buffer is handed to the queue, `framesUploaded` when its
+fence retires (the point at which the material can sample the frame). The
+`convert` / `mip` / `submit` / `uploadLatency` timings are **CPU-side**: record
+time of the conversion dispatch, record time of the mip chain, the submit call
+and the latency until the deferred fence callback. GPU timestamps for the
+conversion dispatch, the mip blits and the upload copy are not measured yet —
+the profiler's `video` interval only covers the video render pass, so no
+upload GPU time is reported (and none is estimated).
 
 ### Measured on the development machine
 

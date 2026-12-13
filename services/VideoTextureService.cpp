@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -22,6 +23,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -123,6 +125,7 @@ constexpr int kSlots = 4;  // staging buffers per video: decoder thread <-> GPU
 struct Video {
     // identity
     std::string path;
+    uint64_t id = 0;     // stable identity for deferred upload callbacks (R10)
     uint32_t slot = 0;   // layer of the video texture array
 
     // published state, guarded by `mutex`
@@ -132,6 +135,7 @@ struct Video {
     int width = 0, height = 0;
     int chromaWidth = 0, chromaHeight = 0;
     int64_t packedBytes = 0;
+    int64_t startPts = 0;            // first stream timestamp (loop-cache window)
     double frameDuration = 1.0 / 30.0;
     VideoConvertPushConstants pc{};
 
@@ -149,6 +153,15 @@ struct Video {
     AVFrame* swFrame = nullptr;
     AVPacket* pkt = nullptr;
 
+    // Loop-frame cache (R9, worker thread only): packed bytes of a frame near
+    // the start of a looping clip. On a loop wrap the worker publishes it
+    // straight from here (non-blocking staging-slot acquisition) and then
+    // seeks/decodes in the background, so the visible gap at the loop point no
+    // longer waits for the keyframe seek.
+    std::vector<uint8_t> loopCache;
+    int64_t loopCachePts = INT64_MIN;
+    bool loopCacheValid = false;
+
     // worker <-> main thread
     std::thread worker;
     std::mutex mutex;
@@ -161,6 +174,7 @@ struct Video {
     uint64_t servedSeq = 0;
     int64_t requestPts = 0;
     bool forceSeek = false;
+    int64_t lastSuppressedPts = INT64_MIN;  // diagnostics: last skipped target
     struct PublishedFrame {
         int slot = -1;
         int64_t pts = 0;
@@ -170,6 +184,12 @@ struct Video {
     int uploadsInFlight = 0;
     int slotCursor = 0;
     bool slotInUse[kSlots] = {};
+
+    // Unload/retire (main thread): `primePending` defers the black clear until
+    // the clip's in-flight uploads retired, and `secondsSinceLoad` is the
+    // uploads/s window carried in VideoState.
+    bool primePending = false;
+    double secondsSinceLoad = 0.0;
 
     // GPU
     Buffer slots[kSlots];
@@ -186,6 +206,11 @@ struct Video {
     uint64_t decodeMsCount = 0;
     double seekMsSum = 0.0;
     uint64_t seekMsCount = 0;
+    double convertMsSum = 0.0;
+    double mipMsSum = 0.0;
+    double submitMsSum = 0.0;
+    double uploadLatencyMsSum = 0.0;
+    uint64_t uploadMsCount = 0;
 
     ~Video() {
         if (worker.joinable()) worker.join();
@@ -204,9 +229,23 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
     VulkanApp* app = nullptr;
     TextureArrayManager* arrays = nullptr;
     bool initialized = false;
-    bool alive = true;  // false after shutdown(): deferred callbacks become no-ops
+    // Read by worker threads (worker loop, deferred upload callbacks) and
+    // written once by shutdown(), so it must be atomic.
+    std::atomic<bool> alive{true};
+    bool visible = false;  // main-thread visibility gate (R7); read by updateVideo
 
     std::vector<std::unique_ptr<Video>> videos;
+
+    // Stable upload identity (R10): deferred callbacks resolve the video by id
+    // instead of the vector index, so a load/unload between submit and fence
+    // retirement cannot release the wrong clip's staging slot. Videos stay
+    // alive in `retired` until the Impl is destroyed, and the map is only
+    // erased once the clip has no uploads in flight, so a resolved pointer is
+    // always valid. Access from deferred (possibly worker-thread) callbacks is
+    // serialized by `idMutex`.
+    std::mutex idMutex;
+    std::unordered_map<uint64_t, Video*> idVideos;
+    uint64_t nextVideoId = 1;
 
     // compute pipeline, shared by every video
     VkDescriptorSetLayout descLayout = VK_NULL_HANDLE;
@@ -221,6 +260,9 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
     // texture arrays are never touched by the video path.
     uint32_t slotCount = 0;
     static constexpr uint32_t kMaxSlots = 32;
+    // Active owner of each video-array layer (main thread only). A deferred
+    // unload clear only primes a layer no new clip has claimed since.
+    std::array<uint64_t, kMaxSlots> slotOwner{};
     // The displaced-SDF raymarch samples heavily minified levels; more than
     // 8 levels (1024² -> 8×8) only adds blits/barriers without visible gain.
     static constexpr uint32_t kMaxMips = 8;
@@ -285,6 +327,56 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
     bool requestSuperseded(Video& v, uint64_t seq) {
         std::lock_guard<std::mutex> lk(v.mutex);
         return !alive || v.quit || v.requestSeq != seq;
+    }
+
+    // ── upload identity (R10) ─────────────────────────────────────────────
+    void registerVideo(Video& v) {
+        std::lock_guard<std::mutex> lk(idMutex);
+        v.id = nextVideoId++;
+        idVideos.emplace(v.id, &v);
+        slotOwner[v.slot] = v.id;
+    }
+
+    // Resolve a deferred callback's video. Returns nullptr once the clip was
+    // retired (its uploads drained and its layer released) or the service shut
+    // down; the Video object itself stays alive in `retired` until ~Impl, so a
+    // returned pointer is always dereferenceable.
+    Video* findVideo(uint64_t id) {
+        std::lock_guard<std::mutex> lk(idMutex);
+        const auto it = idVideos.find(id);
+        return it == idVideos.end() ? nullptr : it->second;
+    }
+
+    void forgetVideo(Video& v) {
+        std::lock_guard<std::mutex> lk(idMutex);
+        idVideos.erase(v.id);
+    }
+
+    // Release one queued published frame back to the worker. Caller holds the
+    // video mutex; the notification is deferred to the caller's exit so a
+    // batch of drops wakes the worker once.
+    static void releasePublished(Video& v, const Video::PublishedFrame& frame) {
+        if (frame.slot >= 0 && frame.slot < kSlots) v.slotInUse[frame.slot] = false;
+    }
+
+    // Main-thread retire pump: a clip unloaded while an upload was still in
+    // flight is cleared to black only after that upload retired, and only if
+    // no new clip claimed the layer since. This is the "guard unloadVideo
+    // against in-flight uploads" half of R10: no permanent staging-slot leak,
+    // no black clear racing an upload, and no clear wiping a newer clip.
+    void pumpRetired() {
+        for (auto& video : retired) {
+            if (!video || !video->primePending) continue;
+            bool drained = false;
+            {
+                std::lock_guard<std::mutex> lk(video->mutex);
+                drained = video->uploadsInFlight == 0;
+            }
+            if (!drained) continue;
+            if (video->slot < slotCount && slotOwner[video->slot] == 0) primeSlot(video->slot);
+            video->primePending = false;
+            forgetVideo(*video);
+        }
     }
 
     void log(const std::string& msg) const { std::cout << "[VideoTexture] " << msg << std::endl; }
@@ -599,6 +691,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         }
         AVStream* stream = v.fmt->streams[v.streamIndex];
         v.timeBase = stream->time_base;
+        v.startPts = (stream->start_time != AV_NOPTS_VALUE) ? stream->start_time : 0;
 
         v.dec = avcodec_alloc_context3(codec);
         if (!v.dec) return false;
@@ -908,6 +1001,12 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         avcodec_flush_buffers(v.dec);
         v.eof = false;
         v.flushSent = false;
+        {
+            // R10: count only seeks that actually executed (worker needSeek
+            // branch or an explicit seek), never a superseded request.
+            std::lock_guard<std::mutex> lk(v.mutex);
+            ++v.st.seeks;
+        }
         return true;
     }
 
@@ -933,6 +1032,23 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         return false;
     }
 
+    // Non-blocking variant for the loop-cache fast path (R9): a cache hit is a
+    // latency win, never a reason for the worker to wait for the GPU.
+    bool tryAcquireSlot(Video& v, int& outSlot) {
+        std::lock_guard<std::mutex> lk(v.mutex);
+        if (!alive || v.quit) return false;
+        for (int i = 0; i < kSlots; ++i) {
+            const int idx = (v.slotCursor + i) % kSlots;
+            if (!v.slotInUse[idx]) {
+                v.slotInUse[idx] = true;
+                v.slotCursor = (idx + 1) % kSlots;
+                outSlot = idx;
+                return true;
+            }
+        }
+        return false;
+    }
+
     void workerLoop(Video* vp) {
         Video& v = *vp;
         std::unique_lock<std::mutex> lk(v.mutex);
@@ -944,6 +1060,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
             uint64_t seq = v.requestSeq;
             int64_t target = v.requestPts;
             const bool forced = v.forceSeek;
+            const bool looping = v.st.looping;
             v.forceSeek = false;
             v.servedSeq = seq;
             v.st.decodePending = true;
@@ -959,7 +1076,44 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
             // served, so a tight budget made the worker seek on essentially
             // every request, which is what dragged playback behind real time.
             const int64_t jump = std::max<int64_t>(frameTicks(v), static_cast<int64_t>(std::llround(0.5 / std::max(1e-9, av_q2d(v.timeBase)))));
-            const bool needSeek = forced || positionPts == INT64_MIN || target < positionPts || (target - positionPts) > jump;
+            // A backwards target up to one frame behind the decoder position is
+            // covered by decoding the next frame, not by a keyframe seek. This
+            // small tolerance removes the seek storm where every other request
+            // landed just behind the frame the worker had decoded ahead to
+            // (each such seek costs ~0.1-0.4 s and was the main source of the
+            // observed playback lag). Real backwards jumps (loop wrap, user
+            // seek) are still handed to seekTo().
+            const int64_t frameTol = std::max<int64_t>(1, frameTicks(v));
+            const bool slightlyBehind = positionPts != INT64_MIN && target < positionPts &&
+                                        (positionPts - target) <= frameTol;
+            const bool needSeek = forced || positionPts == INT64_MIN ||
+                                  (target < positionPts && !slightlyBehind) ||
+                                  (target - positionPts) > jump;
+
+            // R9 loop prefetch: when a backwards jump lands on the cached
+            // loop-start frame, publish it straight from CPU memory (one
+            // non-blocking staging slot, never a wait) and continue with the
+            // seek below so the frames that follow are decoded normally. The
+            // material therefore sees the loop point immediately instead of
+            // waiting out the keyframe seek.
+            if (needSeek && looping && v.loopCacheValid) {
+                const int64_t tolerance = 2 * std::max<int64_t>(1, frameTicks(v));
+                if (v.loopCachePts - target <= tolerance && target - v.loopCachePts <= tolerance) {
+                    int cacheSlot = -1;
+                    if (tryAcquireSlot(v, cacheSlot) && v.slots[cacheSlot].mappedData) {
+                        std::memcpy(v.slots[cacheSlot].mappedData, v.loopCache.data(),
+                                    static_cast<size_t>(v.packedBytes));
+                        std::lock_guard<std::mutex> g(v.mutex);
+                        v.publishedQueue.push_back({cacheSlot, v.loopCachePts});
+                        ++v.st.loopCacheHits;
+                        published = true;
+                    } else if (cacheSlot >= 0) {
+                        std::lock_guard<std::mutex> g(v.mutex);
+                        v.slotInUse[cacheSlot] = false;
+                        v.slotCv.notify_all();
+                    }
+                }
+            }
 
             if (!needSeek) {
                 // the frame the material already samples may still cover this request
@@ -996,9 +1150,26 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
                 if (acquireSlot(v, slot)) {
                     if (scratch.size() < static_cast<size_t>(v.packedBytes)) scratch.resize(static_cast<size_t>(v.packedBytes));
                     if (packFrame(v, v.swFrame, scratch.data()) && v.slots[slot].mappedData) {
+                        const int64_t pts = v.swFrame->pts;
                         std::memcpy(v.slots[slot].mappedData, scratch.data(), static_cast<size_t>(v.packedBytes));
+                        // R9: retain the first frame of a looping clip so a
+                        // wrap can be served without a seek. Only the start of
+                        // the clip is cached (one packed YUV frame); the cache
+                        // never grows with the clip length.
+                        bool cachedNow = false;
+                        if (looping && pts >= v.startPts &&
+                            pts - v.startPts <= 2 * std::max<int64_t>(1, frameTicks(v)) &&
+                            (!v.loopCacheValid || pts < v.loopCachePts)) {
+                            if (v.loopCache.size() < static_cast<size_t>(v.packedBytes))
+                                v.loopCache.resize(static_cast<size_t>(v.packedBytes));
+                            std::memcpy(v.loopCache.data(), scratch.data(), static_cast<size_t>(v.packedBytes));
+                            v.loopCachePts = pts;
+                            v.loopCacheValid = true;
+                            cachedNow = true;
+                        }
                         std::lock_guard<std::mutex> g(v.mutex);
-                        v.publishedQueue.push_back({slot, v.swFrame->pts});
+                        v.publishedQueue.push_back({slot, pts});
+                        if (cachedNow) v.st.loopCacheBytes = static_cast<uint64_t>(v.packedBytes);
                         published = true;
                     } else {
                         std::lock_guard<std::mutex> g(v.mutex);
@@ -1042,11 +1213,16 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         {
             std::lock_guard<std::mutex> lk(v.mutex);
             v.requestPts = 0;
-            ++v.requestSeq;
-            v.hasRequest = true;
             v.forceSeek = true;
+            // Off-screen clips are not decoded at all (R7): the first request
+            // is issued when the clip becomes visible again.
+            if (visible) {
+                ++v.requestSeq;
+                v.hasRequest = true;
+            }
         }
         v.worker = std::thread([this, &v]() { workerLoop(&v); });
+        if (visible) v.requestCv.notify_one();
     }
 
     // ── GPU resources ─────────────────────────────────────────────────────
@@ -1251,7 +1427,19 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
     //    contents (every frame submitted so far has finished executing);
     //  * the completion semaphore is registered with the app, so the following
     //    frames wait for the new contents before sampling them.
-    void submitUpload(Video& v, int slot, int64_t pts, size_t index) {
+    // Record and submit one frame: staging -> packed YUV image -> compute
+    // conversion into the video's albedo layer (+ mip chain), on the graphics
+    // queue. Two orderings make this safe without ever blocking the CPU:
+    //  * the submit waits on the frame timeline semaphore at its current value,
+    //    so the write cannot race a frame that still samples the previous
+    //    contents (every frame submitted so far has finished executing);
+    //  * the completion semaphore is registered with the app, so the following
+    //    frames wait for the new contents before sampling them.
+    // `stageSlot` is the host-visible staging buffer index of this clip; the
+    // video-array layer is v.slot. The deferred callback captures the clip id
+    // (R10) so a load/unload between submit and retirement can never release
+    // another clip's staging slot.
+    void submitUpload(Video& v, int stageSlot, int64_t pts) {
         const uint32_t slotIndex = v.slot;
         const uint32_t mips = std::max(1u, videoMips);
         VideoConvertPushConstants pc = v.pc;
@@ -1259,15 +1447,19 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         pc.dstHeight = static_cast<int32_t>(videoHeight);
         const int32_t dstW = pc.dstWidth;
         const int32_t dstH = pc.dstHeight;
+        const uint64_t videoId = v.id;
+        auto releaseFailed = [&]() {
+            std::lock_guard<std::mutex> lk(v.mutex);
+            v.slotInUse[stageSlot] = false;
+            v.uploadsInFlight = std::max(0, v.uploadsInFlight - 1);
+            v.slotCv.notify_all();
+        };
 
         const double t0 = nowMs();
         VkCommandBuffer cmd = app->allocatePrimaryCommandBuffer();
         if (cmd == VK_NULL_HANDLE) {
             warn("no command buffer for a video upload");
-            std::lock_guard<std::mutex> lk(v.mutex);
-            v.slotInUse[slot] = false;
-            v.uploadsInFlight = std::max(0, v.uploadsInFlight - 1);
-            v.slotCv.notify_all();
+            releaseFailed();
             return;
         }
         VkCommandBufferBeginInfo beginInfo{};
@@ -1275,10 +1467,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         if (vkBeginCommandBuffer(cmd, &beginInfo) != VK_SUCCESS) {
             warn("vkBeginCommandBuffer failed for a video upload");
-            std::lock_guard<std::mutex> lk(v.mutex);
-            v.slotInUse[slot] = false;
-            v.uploadsInFlight = std::max(0, v.uploadsInFlight - 1);
-            v.slotCv.notify_all();
+            releaseFailed();
             return;
         }
 
@@ -1292,7 +1481,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         region.imageOffset = {0, 0, 0};
         region.imageExtent = {static_cast<uint32_t>(v.width), static_cast<uint32_t>(v.height + v.chromaHeight), 1};
-        vkCmdCopyBufferToImage(cmd, v.slots[slot].buffer, v.yuvImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        vkCmdCopyBufferToImage(cmd, v.slots[stageSlot].buffer, v.yuvImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
         v.yuvLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         app->recordTransitionImageLayoutLayer(cmd, v.yuvImage, VK_FORMAT_R8_UNORM,
                                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -1300,6 +1489,9 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
 
         // video array slot: base level SHADER_READ_ONLY -> GENERAL, dispatch,
         // then rebuild the mip chain from the freshly written base level.
+        // R1 timing: the conversion covers the dispatch plus the transitions
+        // that make the slot sampleable; the mip chain is measured separately.
+        const double convertStart = nowMs();
         app->recordTransitionImageLayoutLayer(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
                                               slotLayouts[slotIndex], VK_IMAGE_LAYOUT_GENERAL, 1, slotIndex, 1);
         app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8_UNORM,
@@ -1314,9 +1506,13 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         app->recordTransitionImageLayoutLayer(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
                                               VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                               1, slotIndex, 1);
+        const double convertMs = nowMs() - convertStart;
+
+        const double mipStart = nowMs();
         app->recordGenerateMipmaps(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
                                    static_cast<int32_t>(videoWidth), static_cast<int32_t>(videoHeight),
                                    mips, 1, slotIndex);
+        const double mipMs = nowMs() - mipStart;
         slotLayouts[slotIndex] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         derivedLayouts[slotIndex] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
@@ -1329,14 +1525,13 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
             waitValues.push_back(timelineValue);
         }
         VkSemaphore completion = VK_NULL_HANDLE;
+        const double submitStart = nowMs();
         VkFence fence = app->submitCommandBufferAsyncToQueue(cmd, app->getGraphicsQueue(), &completion, waits, true, {},
                                                              waitValues);
+        const double submitMs = nowMs() - submitStart;
         if (fence == VK_NULL_HANDLE) {
             warn("video upload submit failed for " + v.path);
-            std::lock_guard<std::mutex> lk(v.mutex);
-            v.slotInUse[slot] = false;
-            v.uploadsInFlight = std::max(0, v.uploadsInFlight - 1);
-            v.slotCv.notify_all();
+            releaseFailed();
             return;
         }
         {
@@ -1344,30 +1539,41 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
             v.materializedPts = pts;
             v.st.frameTime = ptsToSeconds(v, pts);
             v.st.lastUploadMs = nowMs() - t0;
-            ++v.st.framesUploaded;
+            ++v.st.framesSubmitted;
+            v.convertMsSum += convertMs;
+            v.mipMsSum += mipMs;
+            v.submitMsSum += submitMs;
+            ++v.uploadMsCount;
         }
-        // The staging slot and the layer layout are released once the GPU has
-        // consumed the upload (deferred callbacks run before the fence retires).
+        // The staging slot is released once the GPU consumed the upload. The
+        // callback resolves the clip by id (not by vector position) and
+        // records upload completion + fence latency; the layer layouts are
+        // already tracked at record time above, so a clip that unloaded and
+        // had its layer reused is never touched here.
+        const double submitTimestamp = submitStart;
         std::weak_ptr<Impl> weak = weak_from_this();
-        app->deferDestroyUntilFence(fence, [weak, index, slot]() {
-            if (auto impl = weak.lock()) {
-                if (index >= impl->videos.size()) return;
-                Video& vv = *impl->videos[index];
-                if (vv.slot < impl->slotCount) impl->slotLayouts[vv.slot] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                {
-                    std::lock_guard<std::mutex> lk(vv.mutex);
-                    vv.slotInUse[slot] = false;
-                    vv.uploadsInFlight = std::max(0, vv.uploadsInFlight - 1);
-                }
-                vv.slotCv.notify_all();
+        app->deferDestroyUntilFence(fence, [weak, videoId, stageSlot, submitTimestamp]() {
+            auto impl = weak.lock();
+            if (!impl || !impl->alive) return;
+            Video* vp = impl->findVideo(videoId);
+            if (!vp) return;  // clip retired and its uploads drained, or unloaded
+            const double latencyMs = nowMs() - submitTimestamp;
+            {
+                std::lock_guard<std::mutex> lk(vp->mutex);
+                if (stageSlot >= 0 && stageSlot < kSlots) vp->slotInUse[stageSlot] = false;
+                vp->uploadsInFlight = std::max(0, vp->uploadsInFlight - 1);
+                ++vp->st.framesUploaded;
+                vp->uploadLatencyMsSum += latencyMs;
             }
+            vp->slotCv.notify_all();
         });
     }
 
-    void updateVideo(Video& v, size_t index, float dt) {
+    void updateVideo(Video& v, float dt) {
         std::vector<Video::PublishedFrame> submitSlots;
         {
             std::lock_guard<std::mutex> lk(v.mutex);
+            v.secondsSinceLoad += static_cast<double>(dt);
             if (v.st.playing) {
                 v.st.clock += static_cast<double>(dt) * v.st.rate;
                 const double duration = v.st.duration;
@@ -1394,39 +1600,99 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
 
             const int64_t desired = secondsToPts(v, v.st.clock);
             const int64_t halfFrame = std::max<int64_t>(1, frameTicks(v) / 2);
-            // A 60 fps clip needs two frames of clock movement per 1/30 s;
-            // requesting more often makes every worker attempt superseded
-            // before it can decode and publish. Cap the request rate at 30 Hz
-            // (or the native frame interval when it is slower).
-            const int64_t requestInterval = std::max<int64_t>(halfFrame,
+            const int64_t floorInterval = std::max<int64_t>(halfFrame,
                 std::max<int64_t>(1, static_cast<int64_t>(
                     std::llround((1.0 / 30.0) / std::max(1e-9, av_q2d(v.timeBase))))));
+            // R9 cadence: when the decoder is fully caught up (no request
+            // outstanding, no frame queued, no upload in flight) a clip may be
+            // requested once per native frame instead of the 30 Hz floor, so a
+            // 60 fps clip is no longer halved. While the worker is behind, the
+            // floor returns to bound supersession storms.
+            const bool caughtUp = !v.st.decodePending && v.publishedQueue.empty() &&
+                                  v.uploadsInFlight == 0;
+            const int64_t requestInterval = caughtUp
+                ? std::max<int64_t>(1, frameTicks(v))
+                : floorInterval;
             // forceSeek marks a loop wrap/seek: request it even when the
             // materialized timestamp happens to be close to the new clock, so
             // playback restarts immediately at the loop point.
             const bool stale = v.forceSeek || (v.materializedPts == INT64_MIN) ||
                                std::llabs(desired - v.materializedPts) > requestInterval;
-            // A clock-driven request supersedes whatever the worker is decoding
-            // (the worker finishes the frame in flight and then adopts the
-            // newest target, see decodeUntil), so the material tracks the
-            // current clock. Keep a small published queue so decode/pack can
-            // overlap more than one upload round-trip; uploadsInFlight bounds
-            // the GPU work while leaving free staging slots for the worker.
-            if (stale && v.publishedQueue.size() < 2) {
-                v.requestPts = desired;
-                ++v.requestSeq;
-                v.hasRequest = true;
-                v.st.decodePending = true;
-                v.requestCv.notify_one();
-            }
-            submitSlots.clear();
-            while (!v.publishedQueue.empty() && v.uploadsInFlight < 2) {
-                submitSlots.push_back(v.publishedQueue.front());
-                v.publishedQueue.pop_front();
-                ++v.uploadsInFlight;
+
+            if (!visible) {
+                // R7: off-screen clips advance their clock but decode, queue
+                // and upload nothing. Queued frames are handed back to the
+                // worker so its staging pool stays available for the moment
+                // the clip becomes visible again.
+                while (!v.publishedQueue.empty()) {
+                    releasePublished(v, v.publishedQueue.front());
+                    v.publishedQueue.pop_front();
+                    ++v.st.uploadsSkippedInvisible;
+                }
+                if (stale && std::llabs(desired - v.lastSuppressedPts) > requestInterval) {
+                    v.lastSuppressedPts = desired;
+                    ++v.st.uploadsSkippedInvisible;
+                }
+                v.slotCv.notify_all();
+                v.st.decodePending = v.hasRequest && v.requestSeq != v.servedSeq;
+                submitSlots.clear();
+            } else {
+                // R7: only the newest published frame can be sampled this
+                // tick, so a backlog is dropped (staging slots returned)
+                // instead of uploaded and immediately superseded on the GPU.
+                bool dropped = false;
+                while (v.publishedQueue.size() > 1) {
+                    releasePublished(v, v.publishedQueue.front());
+                    v.publishedQueue.pop_front();
+                    ++v.st.uploadsCoalesced;
+                    dropped = true;
+                }
+                if (dropped) v.slotCv.notify_all();
+
+                if (stale) {
+                    const bool pending = v.hasRequest && v.requestSeq != v.servedSeq;
+                    // Do not supersede a pending request with a target it
+                    // already covers: that was the request storm.
+                    const bool needsNewerTarget = !pending || v.forceSeek ||
+                                                  desired < v.requestPts ||
+                                                  (desired - v.requestPts) > requestInterval;
+                    if (!v.st.playing && !v.forceSeek) {
+                        // R7: a paused clip starts no new decode work; the
+                        // frame it already requested still uploads so the
+                        // pause lands on the requested timestamp.
+                        if (std::llabs(desired - v.lastSuppressedPts) > requestInterval) {
+                            v.lastSuppressedPts = desired;
+                            ++v.st.uploadsSkippedPaused;
+                        }
+                    } else if (needsNewerTarget && v.publishedQueue.size() < 2) {
+                        // A clock-driven request supersedes whatever the
+                        // worker is decoding (it finishes the frame in flight
+                        // and then adopts the newest target, see decodeUntil),
+                        // so the material tracks the current clock. Keep a
+                        // small published queue so decode/pack can overlap
+                        // more than one upload round-trip; uploadsInFlight
+                        // bounds the GPU work while leaving free staging slots
+                        // for the worker.
+                        v.requestPts = desired;
+                        ++v.requestSeq;
+                        v.hasRequest = true;
+                        v.lastSuppressedPts = INT64_MIN;
+                        v.st.decodePending = true;
+                        v.requestCv.notify_one();
+                    }
+                }
+                submitSlots.clear();
+                // Coalescing leaves at most one queued frame; submitting it
+                // only (never a batch) keeps one upload per frame and leaves
+                // staging slots for the decoder.
+                while (!v.publishedQueue.empty() && v.uploadsInFlight < 2) {
+                    submitSlots.push_back(v.publishedQueue.front());
+                    v.publishedQueue.pop_front();
+                    ++v.uploadsInFlight;
+                }
             }
         }
-        for (const auto& frame : submitSlots) submitUpload(v, frame.slot, frame.pts, index);
+        for (const auto& frame : submitSlots) submitUpload(v, frame.slot, frame.pts);
     }
 };
 
@@ -1586,6 +1852,8 @@ int VideoTextureService::loadVideo(const std::string& path, const std::string& n
               << video->st.keyframeCount << " keyframes, " << (video->st.compressedBytes / (1024 * 1024))
               << " MiB compressed)\n";
 
+    impl.registerVideo(*video);
+    video->st.visible = impl.visible;
     impl.videos.push_back(std::move(video));
     if (!impl.benchPending) impl.startWorker(*impl.videos.back());
     return static_cast<int>(slot);
@@ -1597,6 +1865,10 @@ void VideoTextureService::unloadVideo(uint32_t slot) {
         if (!impl.videos[i] || impl.videos[i]->slot != slot) continue;
         std::unique_ptr<Video> video = std::move(impl.videos[i]);
         impl.videos.erase(impl.videos.begin() + static_cast<std::ptrdiff_t>(i));
+        // Free the layer for reuse immediately; the old clip keeps its id in
+        // the upload map until its in-flight uploads retired so their deferred
+        // callbacks can still release the staging slots exactly once.
+        impl.slotOwner[slot] = 0;
         {
             std::lock_guard<std::mutex> lk(video->mutex);
             video->quit = true;
@@ -1604,12 +1876,21 @@ void VideoTextureService::unloadVideo(uint32_t slot) {
         video->requestCv.notify_all();
         video->slotCv.notify_all();
         if (video->worker.joinable()) video->worker.join();
-        impl.primeSlot(slot);
-        // Free the per-clip GPU objects with the rest at shutdown (they are
-        // registered with the app's resource manager); keep them alive until
-        // then so no in-flight deferred callback can observe a dangling slot.
+        // R10: never clear the layer while one of the clip's uploads may still
+        // write it. The clear (and the upload-map erasure) is deferred to the
+        // retire pump once uploadsInFlight reaches zero; if a new clip already
+        // claimed the layer, that clip owns (and primed) it and the deferred
+        // clear is skipped.
+        bool busy = false;
+        {
+            std::lock_guard<std::mutex> lk(video->mutex);
+            busy = video->uploadsInFlight > 0;
+        }
+        video->primePending = true;
         impl.retired.push_back(std::move(video));
-        std::cout << "[VideoTexture] -slot " << slot << " unloaded\n";
+        if (!busy) impl.pumpRetired();
+        std::cout << "[VideoTexture] -slot " << slot << " unloaded" << (busy ? " (layer clear deferred)" : "")
+                  << "\n";
         return;
     }
 }
@@ -1627,8 +1908,20 @@ void VideoTextureService::shutdown() {
         video->slotCv.notify_all();
         if (video->worker.joinable()) video->worker.join();
     }
+    // Move the active clips into `retired` instead of destroying them: a
+    // deferred upload callback may already have resolved a Video* through the
+    // id map (callbacks run on worker threads), so every Video object must
+    // stay alive until the Impl is destroyed. The map is cleared before the
+    // move, so later callbacks find no clip and become no-ops.
+    {
+        std::lock_guard<std::mutex> lk(impl.idMutex);
+        impl.idVideos.clear();
+    }
+    for (auto& video : impl.videos) {
+        if (video) impl.retired.push_back(std::move(video));
+    }
     impl.videos.clear();
-    impl.retired.clear();
+    impl.slotOwner.fill(0);
     impl.videoArray = TextureImage{};
     impl.derivedArray = TextureImage{};
     impl.videoSampler = VK_NULL_HANDLE;
@@ -1726,9 +2019,17 @@ VideoTextureService::VideoState VideoTextureService::state(size_t index) const {
     Video& v = *impl.videos[index];
     std::lock_guard<std::mutex> lk(v.mutex);
     out = v.st;
+    out.visible = impl.visible;
     const auto average = [](double sum, uint64_t n) { return n ? sum / static_cast<double>(n) : 0.0; };
     out.avgDecodeMs = average(v.decodeMsSum, v.decodeMsCount);
     out.avgSeekMs = average(v.seekMsSum, v.seekMsCount);
+    out.avgConvertMs = average(v.convertMsSum, v.uploadMsCount);
+    out.avgMipMs = average(v.mipMsSum, v.uploadMsCount);
+    out.avgSubmitMs = average(v.submitMsSum, v.uploadMsCount);
+    out.avgUploadLatencyMs = average(v.uploadLatencyMsSum, v.st.framesUploaded);
+    out.uploadsPerSecond = v.secondsSinceLoad > 0.05
+                               ? static_cast<double>(v.st.framesSubmitted) / v.secondsSinceLoad
+                               : 0.0;
     return out;
 }
 
@@ -1755,12 +2056,56 @@ void VideoTextureService::update(float dt) {
         return;
     }
     for (size_t i = 0; i < impl.videos.size(); ++i) {
-        impl.updateVideo(*impl.videos[i], i, dt);
+        impl.updateVideo(*impl.videos[i], dt);
     }
+    impl.pumpRetired();
     impl.diagTimer += dt;
     if (impl.debugLog && impl.diagTimer >= 5.0) {
         impl.diagTimer = 0.0;
         logDiagnostics();
+    }
+}
+
+void VideoTextureService::setVisible(bool visible) {
+    Impl& impl = *impl_;
+    if (!impl.initialized || impl.visible == visible) return;
+    impl.visible = visible;
+    for (auto& video : impl.videos) {
+        if (!video) continue;
+        Video& v = *video;
+        {
+            std::lock_guard<std::mutex> lk(v.mutex);
+            v.st.visible = visible;
+            // Frames decoded while the previous state was active are stale
+            // either way: when hiding they must not upload, when showing they
+            // are behind the current clock. Hand their staging slots back.
+            while (!v.publishedQueue.empty()) {
+                Impl::releasePublished(v, v.publishedQueue.front());
+                v.publishedQueue.pop_front();
+                ++v.st.uploadsSkippedInvisible;
+            }
+            v.slotCv.notify_all();
+            if (visible) {
+                // Fresh request for the current clock (R7). The worker's
+                // positionPts decides between a forward decode and a seek, so
+                // a long off-screen period resolves with one seek instead of a
+                // clock-length decode run.
+                v.requestPts = impl.secondsToPts(v, v.st.clock);
+                ++v.requestSeq;
+                v.hasRequest = true;
+                v.st.decodePending = true;
+                v.requestCv.notify_one();
+            } else {
+                // Cancel any request that has not reached the worker yet and
+                // supersede one already decoding: decodeUntil sees the newer
+                // request sequence and abandons its chase, so hiding the video
+                // stops decode work immediately instead of after one frame.
+                ++v.requestSeq;
+                v.servedSeq = v.requestSeq;
+                v.hasRequest = false;
+                v.st.decodePending = false;
+            }
+        }
     }
 }
 
@@ -1815,14 +2160,21 @@ void VideoTextureService::seek(size_t index, double seconds) {
     v.st.clock = std::max(0.0, seconds);
     if (v.st.duration > 0.0) v.st.clock = std::min(v.st.clock, v.st.duration);
     v.forceSeek = true;
-    v.requestPts = impl.secondsToPts(v, v.st.clock);
-    ++v.requestSeq;
-    v.hasRequest = true;
     for (const auto& frame : v.publishedQueue) {
         if (frame.slot >= 0) v.slotInUse[frame.slot] = false;
     }
     v.publishedQueue.clear();
     v.slotCv.notify_all();
+    if (!impl.visible) {
+        // Off-screen: keep the requested clock, but let setVisible(true) issue
+        // the one request that settles it instead of decoding now.
+        ++v.st.uploadsSkippedInvisible;
+        return;
+    }
+    v.requestPts = impl.secondsToPts(v, v.st.clock);
+    ++v.requestSeq;
+    v.hasRequest = true;
+    v.st.decodePending = true;
     v.requestCv.notify_all();
 }
 
@@ -1838,7 +2190,8 @@ void VideoTextureService::logDiagnostics() const {
     // roughness channel per slot and has no mips (8 MiB at 8 slots / 1024²).
     const uint64_t layerBytes = static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight * 4ull;
     const uint64_t derivedBytes = static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight * impl.slotCount;
-    uint64_t compressed = 0, gpu = 0, staging = 0, naive = 0, decoded = 0, uploaded = 0, seeks = 0, hits = 0;
+    uint64_t compressed = 0, gpu = 0, staging = 0, naive = 0, decoded = 0, submitted = 0, uploaded = 0;
+    uint64_t seeks = 0, hits = 0, loopHits = 0, coalesced = 0, skipInvisible = 0, skipPaused = 0, superseded = 0;
     for (size_t i = 0; i < impl.videos.size(); ++i) {
         const VideoState s = state(i);
         const uint64_t videoNaive = layerBytes * static_cast<uint64_t>(std::max<int64_t>(0, s.frameCount));
@@ -1846,23 +2199,45 @@ void VideoTextureService::logDiagnostics() const {
         gpu += s.gpuYuvBytes;
         staging += s.stagingBytes;
         decoded += s.framesDecoded;
+        submitted += s.framesSubmitted;
         uploaded += s.framesUploaded;
         seeks += s.seeks;
         hits += s.cacheHits;
+        loopHits += s.loopCacheHits;
+        coalesced += s.uploadsCoalesced;
+        skipInvisible += s.uploadsSkippedInvisible;
+        skipPaused += s.uploadsSkippedPaused;
+        superseded += s.requestsSuperseded;
         naive += videoNaive;
         std::cout << "[VideoTexture::diag] " << s.name << " slot=" << s.slot << " backend=" << s.backend
                   << " codec=" << s.codec << " " << s.width << "x" << s.height << " clock=" << s.clock << "/"
-                  << s.duration << " playing=" << (s.playing ? 1 : 0) << " rate=" << s.rate
-                  << " frameT=" << s.frameTime << " decoded=" << s.framesDecoded
-                  << " uploaded=" << s.framesUploaded << " seeks=" << s.seeks << " hits=" << s.cacheHits
+                  << s.duration << " playing=" << (s.playing ? 1 : 0) << " visible=" << (s.visible ? 1 : 0)
+                  << " rate=" << s.rate << " frameT=" << s.frameTime
+                  << " decoded=" << s.framesDecoded << " submitted=" << s.framesSubmitted
+                  << " uploaded=" << s.framesUploaded << " up/s=" << s.uploadsPerSecond
+                  << " seeks=" << s.seeks << " hits=" << s.cacheHits << " loopHits=" << s.loopCacheHits
+                  << " coalesced=" << s.uploadsCoalesced << " skipVis=" << s.uploadsSkippedInvisible
+                  << " skipPaused=" << s.uploadsSkippedPaused << " superseded=" << s.requestsSuperseded
                   << " keyframes=" << s.keyframeCount << " avgDecode=" << s.avgDecodeMs
                   << "ms avgSeek=" << s.avgSeekMs << "ms lastUpload=" << s.lastUploadMs
                   << "ms yuv=" << (s.gpuYuvBytes / 1024) << "KiB staging=" << (s.stagingBytes / 1024)
                   << "KiB naiveRgba=" << (videoNaive / (1024 * 1024)) << "MiB" << std::endl;
+        // R1 stage timings are CPU-side: recording the conversion dispatch,
+        // recording the mip chain, the submit call and the latency until the
+        // deferred fence callback. GPU timestamps for convert/mips/upload are
+        // not measured (the profiler's `video` interval covers the render
+        // pass only).
+        std::cout << "[VideoTexture::diag]   stage convert=" << s.avgConvertMs << "ms mip=" << s.avgMipMs
+                  << "ms submit=" << s.avgSubmitMs << "ms uploadLatency=" << s.avgUploadLatencyMs
+                  << "ms (cpu/fence-callback) loopCache=" << (s.loopCacheBytes / 1024) << "KiB"
+                  << std::endl;
     }
     const double ratio = naive ? (100.0 * static_cast<double>(gpu + staging) / static_cast<double>(naive)) : 0.0;
     std::cout << "[VideoTexture::diag] total videos=" << impl.videos.size() << " decoded=" << decoded
-              << " uploaded=" << uploaded << " seeks=" << seeks << " cacheHits=" << hits
+              << " submitted=" << submitted << " uploaded=" << uploaded << " seeks=" << seeks
+              << " cacheHits=" << hits << " loopCacheHits=" << loopHits << " coalesced=" << coalesced
+              << " skipVis=" << skipInvisible << " skipPaused=" << skipPaused
+              << " superseded=" << superseded
               << " compressed=" << (compressed / (1024 * 1024)) << "MiB"
               << " gpuYuv=" << (gpu / (1024 * 1024)) << "MiB"
               << " staging=" << (staging / (1024 * 1024)) << "MiB"
@@ -1879,8 +2254,9 @@ void VideoTextureService::runBenchmark(size_t videosToTest, size_t seeksPerVideo
         return;
     }
     const size_t countToTest = std::min(videosToTest, impl.videos.size());
-    std::cout << "[VideoTexture::bench] measuring decode/seek behaviour (backend=" << impl.backendName
-              << ", " << countToTest << " video(s), " << seeksPerVideo << " seek(s) each)" << std::endl;
+    std::cout << "[VideoTexture::bench] measuring decode/seek behaviour (first candidate=" << impl.backendName
+              << ", " << countToTest << " video(s), " << seeksPerVideo << " seek(s) each; the per-clip line "
+              << "reports the confirmed backend)" << std::endl;
     for (size_t i = 0; i < countToTest; ++i) {
         Video& v = *impl.videos[i];
         bool superseded = false;
@@ -1920,11 +2296,13 @@ void VideoTextureService::runBenchmark(size_t videosToTest, size_t seeksPerVideo
         const double layerMiB = static_cast<double>(layerBytes) / (1024.0 * 1024.0);
         const double naiveMiB = layerMiB * static_cast<double>(v.st.frameCount);
         const double streamingMiB = (static_cast<double>(v.st.gpuYuvBytes) + static_cast<double>(v.st.stagingBytes)) / (1024.0 * 1024.0);
-        std::cout << "[VideoTexture::bench] " << v.st.name << " sequential decode " << fps << " fps ("
+        std::cout << "[VideoTexture::bench] " << v.st.name << " backend=" << v.st.backend << " codec=" << v.st.codec
+                  << " sequential decode " << fps << " fps ("
                   << (fps > 0.0 ? 1000.0 / fps : 0.0) << " ms/frame), seek+decode avg="
                   << (seekCount ? seekMsSum / static_cast<double>(seekCount) : 0.0) << " ms over " << seekCount
                   << " seeks; resident per-frame bytes " << streamingMiB << " MiB vs " << naiveMiB
                   << " MiB fully decoded (" << (100.0 * streamingMiB / std::max(0.001, naiveMiB)) << "%)"
+                  << " seeksCounted=" << v.st.seeks << " superseded=" << v.st.requestsSuperseded
                   << std::endl;
     }
     impl.benchPending = false;
@@ -1959,6 +2337,7 @@ bool VideoTextureService::empty() const { return true; }
 VideoTextureService::VideoState VideoTextureService::state(size_t) const { return {}; }
 std::vector<VideoTextureService::VideoState> VideoTextureService::states() const { return {}; }
 void VideoTextureService::update(float) {}
+void VideoTextureService::setVisible(bool) {}
 void VideoTextureService::onArraysRecreated() {}
 void VideoTextureService::setPlaying(size_t, bool) {}
 void VideoTextureService::setPlayingAll(bool) {}

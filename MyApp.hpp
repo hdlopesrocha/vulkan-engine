@@ -4553,6 +4553,14 @@ public:
                     }
                 }
             }
+            // R7: the service only decodes/uploads while a video shape is on
+            // screen. Main/Lisbon (no video shape) therefore stop all video
+            // work; a Test video shape starts a fresh request for the current
+            // clock. Pausing is handled inside the service and is orthogonal.
+            if (videoTextureService) {
+                videoTextureService->setVisible(
+                    videoTestKind != VideoRenderer::VideoTestShapeKind::None);
+            }
             sceneRenderer->videoRenderer->setTestShape(
                 videoTestKind, videoTestMaterial, videoTestSlot,
                 videoTestCenter, videoTestExtent);

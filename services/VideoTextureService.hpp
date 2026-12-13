@@ -41,8 +41,9 @@ class TextureArrayManager;
 //
 // Memory model (see logDiagnostics):
 //   * compressed: the source file on disk, never fully loaded.
-//   * per clip  : one packed YUV R8 image (~1.5 bytes/pixel) + two host-visible
-//                 staging buffers of the same size.
+//   * per clip  : one packed YUV R8 image (~1.5 bytes/pixel), four host-visible
+//                 staging buffers of the same size and, while looping, one
+//                 packed loop-start frame (the loop-frame cache).
 //   * shared    : the video array (slotCount × RGBA8, mip chain capped at 8
 //                 levels) and the derived roughness array (slotCount × R8,
 //                 base level), sampled by the video layer renderer. The albedo
@@ -55,7 +56,14 @@ class TextureArrayManager;
 // Playback is timestamp driven: the clock advances with the frame delta times
 // the playback rate, seeks map to the preceding keyframe plus a bounded decode
 // run, and the render loop never blocks on the decoder - until a new frame is
-// ready the material keeps sampling the previous one.
+// ready the material keeps sampling the previous one. Only the newest published
+// frame is uploaded (older ones are coalesced away) and a looping clip serves a
+// loop wrap from its cached first frame while the worker seeks in the
+// background.
+//
+// Visibility: setVisible(false) (no video shape on screen) keeps the clocks
+// running but stops all decode/upload work; becoming visible again issues one
+// fresh request per clip.
 //
 // Environment switches:
 //   VULKAN_NO_VIDEO=1              do not create the video service/array
@@ -91,18 +99,34 @@ public:
         double frameTime = 0.0;     // timestamp of the frame the material sees
         bool decodePending = false;
 
-        // Instrumentation
+        // Instrumentation (R1/R10). Upload counters are split at the submit
+        // boundary: `framesSubmitted` increments when the upload is handed to
+        // the queue, `framesUploaded` when its fence retires (the point at
+        // which the material can actually sample the frame). Coalescing and
+        // visibility counters count work the service refused to do.
+        bool visible = false;          // a video shape is currently on screen
         uint64_t framesDecoded = 0;
-        uint64_t framesUploaded = 0;
-        uint64_t seeks = 0;
+        uint64_t framesSubmitted = 0;  // uploads handed to the GPU
+        uint64_t framesUploaded = 0;   // uploads observed complete at their fence
+        uint64_t uploadsCoalesced = 0; // queued frames dropped for a newer one
+        uint64_t uploadsSkippedInvisible = 0; // work skipped while off-screen
+        uint64_t uploadsSkippedPaused = 0;    // clock requests suppressed by a pause
+        uint64_t seeks = 0;            // seeks that actually executed
         uint64_t requestsServed = 0;
         uint64_t requestsSuperseded = 0;
-        uint64_t cacheHits = 0;      // request satisfied without decoding
-        double avgDecodeMs = 0.0;    // per request served by decoding forward
-        double avgSeekMs = 0.0;      // per request served by seeking first
-        double lastUploadMs = 0.0;   // CPU time to record one frame upload
-        uint64_t gpuYuvBytes = 0;    // packed YUV image
-        uint64_t stagingBytes = 0;   // host-visible staging slots
+        uint64_t cacheHits = 0;        // request covered by the materialized frame
+        uint64_t loopCacheHits = 0;    // loop-start frame served from the cache
+        uint64_t loopCacheBytes = 0;   // packed loop-frame cache (0 while empty)
+        double avgDecodeMs = 0.0;      // per request served by decoding forward
+        double avgSeekMs = 0.0;        // per request served by seeking first
+        double avgConvertMs = 0.0;     // CPU record time of the YUV conversion
+        double avgMipMs = 0.0;         // CPU record time of the mip chain
+        double avgSubmitMs = 0.0;      // CPU time of the upload submit
+        double avgUploadLatencyMs = 0.0; // submit -> deferred fence callback
+        double lastUploadMs = 0.0;     // CPU time to record one frame upload
+        double uploadsPerSecond = 0.0; // framesSubmitted over the clip's lifetime
+        uint64_t gpuYuvBytes = 0;      // packed YUV image
+        uint64_t stagingBytes = 0;     // host-visible staging slots
     };
 
     // One clip discovered on disk. `category` is "base" (comes from
@@ -184,6 +208,15 @@ public:
     // Per-frame pump: advances the clocks, issues/cancels decode requests,
     // submits finished frames. Never blocks on decoding.
     void update(float dt);
+
+    // Main-thread visibility gate (R7): MyApp calls this every frame with
+    // whether a video shape is active. While invisible the clocks keep
+    // advancing but no clip requests, decodes or uploads; queued frames are
+    // dropped and their staging slots released. Becoming visible again issues
+    // one fresh request for each clip's current clock. Pausing is independent:
+    // a paused clip also stops issuing clock requests but keeps settling the
+    // frame it already requested, so visibility changes never strand playback.
+    void setVisible(bool visible);
 
     // The material arrays were recreated (resolution change): the video array
     // keeps its own size, so this only refreshes the conversion push constants

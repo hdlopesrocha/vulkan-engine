@@ -662,6 +662,16 @@ Each recommendation lists problem, mechanism, expected gain, cost, quality,
 complexity and measurement. Gains are labelled \textbf{[E]}/\textbf{[H]}; no
 measured gain is claimed.
 
+\textbf{Implementation status.} R1, R7, R9 and R10 are implemented in
+\file{services/VideoTextureService.*} and wired into \file{MyApp.hpp}: per-clip
+upload/stage counters and CPU/fence-callback timings, newest-frame upload
+coalescing, a visibility gate that stops all off-screen decode/upload work, a
+loop-frame cache with an adaptive request cadence, and stable-id deferred upload
+release with a deferred unload clear. GPU timestamp intervals for the conversion
+dispatch, the mip chain and the upload copy remain future work: the profiler's
+\code{video} interval still covers only the video render pass, so no upload GPU
+time is reported or estimated.
+
 \subsection{R1. Instrument the video path first (P0)}
 
 \begin{itemize}

@@ -340,13 +340,27 @@ void VideoTextureWidget::render() {
                     formatSeconds(current.clock).c_str(), formatSeconds(current.duration).c_str(),
                     formatSeconds(current.frameTime).c_str(),
                     current.decodePending ? "  (decoding)" : "");
-        ImGui::Text("decoded %llu  uploaded %llu  seeks %llu  cache hits %llu",
+        ImGui::Text("decoded %llu  submitted %llu  uploaded %llu  up/s %.1f",
                     static_cast<unsigned long long>(current.framesDecoded),
+                    static_cast<unsigned long long>(current.framesSubmitted),
                     static_cast<unsigned long long>(current.framesUploaded),
+                    current.uploadsPerSecond);
+        ImGui::Text("seeks %llu  hits %llu  loop hits %llu  superseded %llu",
                     static_cast<unsigned long long>(current.seeks),
-                    static_cast<unsigned long long>(current.cacheHits));
-        ImGui::Text("avg decode %.2f ms  avg seek %.2f ms  last upload %.2f ms",
-                    current.avgDecodeMs, current.avgSeekMs, current.lastUploadMs);
+                    static_cast<unsigned long long>(current.cacheHits),
+                    static_cast<unsigned long long>(current.loopCacheHits),
+                    static_cast<unsigned long long>(current.requestsSuperseded));
+        ImGui::Text("coalesced %llu  skipped invisible %llu  paused %llu  %s",
+                    static_cast<unsigned long long>(current.uploadsCoalesced),
+                    static_cast<unsigned long long>(current.uploadsSkippedInvisible),
+                    static_cast<unsigned long long>(current.uploadsSkippedPaused),
+                    current.visible ? "(visible)" : "(off-screen)");
+        ImGui::Text("avg decode %.2f ms  avg seek %.2f ms", current.avgDecodeMs, current.avgSeekMs);
+        ImGui::Text("avg convert %.2f  mip %.2f  submit %.2f  upload lat. %.2f ms",
+                    current.avgConvertMs, current.avgMipMs, current.avgSubmitMs,
+                    current.avgUploadLatencyMs);
+        ImGui::Text("last upload %.2f ms  loop cache %.1f MiB", current.lastUploadMs,
+                    current.loopCacheBytes / 1048576.0);
         ImGui::Text("yuv %.1f MiB  staging %.1f MiB  source %.1f MiB  naive RGBA %.1f MiB",
                     current.gpuYuvBytes / 1048576.0, current.stagingBytes / 1048576.0,
                     static_cast<double>(current.compressedBytes) / 1048576.0,
