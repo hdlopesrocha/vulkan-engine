@@ -70,6 +70,12 @@ public:
                       const glm::vec3& center = glm::vec3(0.0f),
                       float extent = 40.0f);
 
+    // True only while setTestShape() has an enabled shape. When false the
+    // caller must not record draw() (nothing samples the target anyway) and
+    // must bind dummyColorView() to the composite, because the real targets
+    // may still hold the last active frame.
+    bool hasActiveShape() const { return testShapeKind_ != VideoTestShapeKind::None; }
+
     // Record the whole video pass: clear the target, draw the active analytic
     // displaced shape and transition the targets back to SHADER_READ_ONLY.
     void draw(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
@@ -81,6 +87,14 @@ public:
     VkImageView depthView(uint32_t frameIndex) const {
         return (frameIndex < VIDEO_FRAMES) ? depthViews[frameIndex] : VK_NULL_HANDLE;
     }
+    // 1x1 black-with-alpha-0 layer in SHADER_READ_ONLY_OPTIMAL. The composite
+    // decodes alpha 0 as "no video", so binding this view for both video
+    // inputs makes an inactive/absent pass indistinguishable from a cleared
+    // pass without touching the full-resolution targets. Valid once
+    // createPipelines() (or setVideoTexture()) has created the descriptor set;
+    // both color and depth inputs must use it (the stale depth target is still
+    // in DEPTH_STENCIL_ATTACHMENT_OPTIMAL and is not sampleable as-is).
+    VkImageView dummyColorView() const { return dummyVideo.view; }
 
 private:
     // Opens the dynamic-rendering scope with a cleared color (0,0,0,0) and

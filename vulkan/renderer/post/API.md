@@ -32,6 +32,6 @@ None.
 
 - **Composite contract** — the pass adds no tonemapping or bloom; it resolves and blends layers directly into the sRGB swapchain image, and it is the last scene pass before ImGui and the wind overlays.
 - **Depth layering** — vegetation and effect layers are depth-tested against the solid depth. Water is already opaque in the solid target, so the legacy water inputs collapse to a dummy view and the depth-guided water blur can be disabled.
-- **Video encoding** — video color stores material albedo in RGB and the encoded blend mode in A; the composite decodes it with `../../../shaders/includes/BlendModes.glsl`.
+- **Video encoding** — video color stores material albedo in RGB and the encoded blend mode in A; the composite decodes it with `../../../shaders/includes/BlendModes.glsl`. A video layer the caller reports as inactive is passed as the 1×1 alpha-0 dummy for both video inputs (`VideoRenderer::dummyColorView()`), so the decode yields "no video" and no stale target is sampled.
 - **Descriptors** — set data goes through a descriptor-buffer set when the device supports it, with a per-frame-slot write cache that skips unchanged writes; the classic path falls back to `vkUpdateDescriptorSets`. Per-frame UBO contents stream via mapped `memcpy` into the already-bound buffer.
 - **Related API** — [`../API.md`](../API.md), [`../brush/API.md`](../brush/API.md), [`../sdf/API.md`](../sdf/API.md), [`../vegetation/API.md`](../vegetation/API.md), [`../video/API.md`](../video/API.md); overview in [`README.md`](README.md).

@@ -316,6 +316,15 @@ The post-process composite (`PostProcessRenderer.frag`) decodes the mode,
 occludes the video fragment against the solid/vegetation depth, and applies the
 blend mode. Water is intentionally composited before the video layer.
 
+The pass is gated on `VideoRenderer::hasActiveShape()` (R2 in
+`video_performance_analysis.tex`): while no video shape is selected the pass is
+not recorded at all — no full-resolution clear, no layout transitions, no draw —
+and `MyApp` binds the renderer's 1x1 alpha-0 dummy (laid out
+`SHADER_READ_ONLY_OPTIMAL`) for both composite video inputs. Alpha 0 decodes as
+"no video", so a target left over from a scene that had an active shape cannot
+appear after switching to one without a shape, and the benchmark reports
+`video=0` for the skipped interval.
+
 The layer is drawn on the main command buffer after all async passes have been
 submitted (their timeline waits are part of the main submit), so it sees the
 uploaded frames of the current frame and the frame's scene uniforms.

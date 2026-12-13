@@ -13,7 +13,7 @@ Final scene composite. `PostProcessRenderer` records one fullscreen pass that re
 ## Notes
 
 - The pass depth-tests vegetation and effect layers against the solid depth; water is already composed into the solid target by the octree raymarch, so the water inputs collapse to a dummy view and the depth-guided water blur can be disabled.
-- Video color stores the material albedo in RGB and the encoded blend mode in A; the composite decodes it and applies `../../../shaders/includes/BlendModes.glsl`.
+- Video color stores the material albedo in RGB and the encoded blend mode in A; the composite decodes it and applies `../../../shaders/includes/BlendModes.glsl`. When the video pass is inactive (`VideoRenderer::hasActiveShape()` false) the video inputs are the renderer's 1x1 alpha-0 dummy, so the decode takes the "no video" branch and a stale target from a previous scene is never sampled.
 - Shader: `../../../shaders/renderer/post/PostProcessRenderer.frag`; vertex stage is the shared `../../../shaders/renderer/Fullscreen.vert`.
 - `WaterUBO` (`../../ubo/WaterUBO.hpp`) carries screen size, brush mode/alpha, water-blur and vegetation-scale flags for the shader.
 

@@ -69,7 +69,7 @@ queue roles below when the device exposes them.
    vegetation targets.
 5. **SDF effects and debug** — the generic SDF renderer and debug SDF cubes on
    the SDF queue; bounding boxes on the bbox queue.
-6. **Video layer** — analytic displaced video shapes into their own color/depth targets.
+6. **Video layer** — analytic displaced video shapes into their own color/depth targets; skipped entirely while no video shape is active.
 7. **Composite** — `PostProcessRenderer` resolves solid, vegetation, SDF/debug,
    video and brush layers into the swapchain.
 8. **Overlays** — wind trails or the wind isosurface after the composite, then

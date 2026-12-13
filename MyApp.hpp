@@ -4513,11 +4513,6 @@ public:
         // so the composite sees current frames and no upload writes the array
         // while this pass samples it.
         if (sceneRenderer && sceneRenderer->videoRenderer) {
-            // Video pass interval (20/21): owned by the main command buffer and
-            // reset here exactly once per frame. It includes the clear, the
-            // displaced-shape draw and the target transitions.
-            profiler_.resetSlot(commandBuffer, frameIdx, 20, 2);
-            profiler_.markTop(commandBuffer, frameIdx, 20);
             // Every video shape is an analytic-SDF true-displacement surface.
             // Forward the active Test-scene shape, material/slot and its
             // centre/extent so VideoRenderer can intersect it in this pass.
@@ -4559,9 +4554,21 @@ public:
             sceneRenderer->videoRenderer->setTestShape(
                 videoTestKind, videoTestMaterial, videoTestSlot,
                 videoTestCenter, videoTestExtent);
-            sceneRenderer->videoRenderer->draw(commandBuffer, this, frameIdx,
-                                               getMainDescriptorSet());
-            profiler_.markBottom(commandBuffer, frameIdx, 21);
+
+            // Video pass interval (20/21): owned by the main command buffer and
+            // reset here exactly once per frame. R2: with no active shape the
+            // full-resolution clear, the target transitions and the draw are
+            // skipped entirely (nothing would be written and the composite
+            // binds VideoRenderer::dummyColorView()), so the interval only
+            // resets its queries and writes no timestamp; readback then reports
+            // video=0 instead of the last frame that had a shape.
+            profiler_.resetSlot(commandBuffer, frameIdx, 20, 2);
+            if (sceneRenderer->videoRenderer->hasActiveShape()) {
+                profiler_.markTop(commandBuffer, frameIdx, 20);
+                sceneRenderer->videoRenderer->draw(commandBuffer, this, frameIdx,
+                                                   getMainDescriptorSet());
+                profiler_.markBottom(commandBuffer, frameIdx, 21);
+            }
         }
 
         profiler_.times().cpuRecordBarrier = cpuRecordMsSince(cpuRecordBarrierT0);
@@ -5189,10 +5196,23 @@ public:
                 fireColorView = sceneRenderer->sdfRenderer->getSdfColorView(frameIdx);
                 fireDepthView = sceneRenderer->sdfRenderer->getSdfDepthView(frameIdx);
             }
-            VkImageView videoColorView = sceneRenderer->videoRenderer
-                                             ? sceneRenderer->videoRenderer->colorView(frameIdx) : VK_NULL_HANDLE;
-            VkImageView videoDepthView = sceneRenderer->videoRenderer
-                                             ? sceneRenderer->videoRenderer->depthView(frameIdx) : VK_NULL_HANDLE;
+            // R2: the video pass is only recorded while a shape is active.
+            // With no active shape bind the 1x1 alpha-0 dummy for both inputs
+            // so the composite's "no video" branch always wins, including
+            // right after switching away from a scene whose real target still
+            // holds the last active frame (and whose depth target is not in a
+            // sampleable layout).
+            VkImageView videoColorView = VK_NULL_HANDLE;
+            VkImageView videoDepthView = VK_NULL_HANDLE;
+            if (sceneRenderer->videoRenderer) {
+                if (sceneRenderer->videoRenderer->hasActiveShape()) {
+                    videoColorView = sceneRenderer->videoRenderer->colorView(frameIdx);
+                    videoDepthView = sceneRenderer->videoRenderer->depthView(frameIdx);
+                } else {
+                    videoColorView = sceneRenderer->videoRenderer->dummyColorView();
+                    videoDepthView = videoColorView;
+                }
+            }
             float brushAlpha = 0.5f;
             float brushMode = 0.0f;
             const BrushEntry* brushEntry = brushManager.getSelectedEntry();

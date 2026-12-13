@@ -8,13 +8,14 @@ Video-material scene layer. `VideoRenderer` draws every video shape after solid 
 
 | File | Purpose |
 |---|---|
-| `VideoRenderer.hpp`, `.cpp` | Owns the offscreen targets, the two analytic-SDF pipelines, the video texture array binding and the layer descriptor set; `draw()` clears the target, binds the active displaced shape and restores the layout. There is no raster mesh, no indirect cull and no base-depth fallback. |
+| `VideoRenderer.hpp`, `.cpp` | Owns the offscreen targets, the two analytic-SDF pipelines, the video texture array binding and the layer descriptor set; `draw()` clears the target, binds the active displaced shape and restores the layout. `hasActiveShape()` lets `MyApp` skip the whole pass when no shape is set. There is no raster mesh, no indirect cull and no base-depth fallback. |
 
 ## Notes
 
+- The pass is gated on `hasActiveShape()` (R2 in `docs/video_performance_analysis.tex`): with no active shape nothing is cleared, transitioned or drawn, the profiler slot is reset without timestamps and the composite binds the 1x1 alpha-0 dummy for both video inputs. A video target left over from a previous scene therefore never reaches the composite, and the next active frame transitions from the tracked `SHADER_READ_ONLY_OPTIMAL` layout as before.
 - `VideoRenderer` no longer owns an `IndirectRenderer`. Video layers are SDF-raymarched; `SceneRenderer::indirectForLayer()` returns `nullptr` for `LayerRendererType::Video`, and no video mesh pool exists.
 - `setTestShape()` selects the active shape: `Sphere` for `VideoSphere1/2/3`, `Cube` for `VideoCube1/2/3` and the original `VideoCube`. It forwards the material, the video-array slot and the shape's centre/extent. The original cube keeps its 128 m catalogue box (half extent 64), origin, Screen-blended material and video slot 0; the six analytic test shapes use half extent/radius 40 and their reserved Normal-blended materials.
 - Both pipelines draw one fullscreen triangle with the shared `Fullscreen.vert`: `VideoTestShape.frag` intersects `F(p) = length(p - centre) - radius - H(dir(p))` and `VideoTestCube.frag` intersects `F(p) = sdBox(p - centre, halfExtent) - H(dir(p))`, sampling `H` on the undisplaced base surface. Both write colour plus the true hit depth into the same targets. The video array carries a full mip chain, so colour filters implicitly; the geometry march uses a stable `log2(0.10 * textureSize)` LOD, and the bump normal reuses the colour's queried mip so slot n is shaded from the displayed video n. The shared 48-byte push constants live in `../../pipeline/VideoTestShapePushConstants.hpp`.
-- With no `VideoTextureService`, set 1 keeps a 1x1 black dummy and the target clears to "no video".
+- With no `VideoTextureService`, set 1 keeps a 1x1 black dummy; an active shape then samples black instead of a clip, and an inactive layer never samples the full-resolution target at all.
 - Shaders: `../../../shaders/renderer/video/VideoTestShape.frag` and `VideoTestCube.frag` with `../../../shaders/renderer/Fullscreen.vert`. The old `VideoRenderer.frag` raster shader was removed.
 - Decoding, asset layout, bump controls and material conventions are documented in `../../../docs/videos.md`.
