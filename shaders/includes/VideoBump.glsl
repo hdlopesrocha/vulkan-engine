@@ -7,9 +7,9 @@
 // the field's spatial derivatives.
 //
 // Requires SceneBindings.glsl and TextureMapping.glsl to be included first:
-// these helpers read materials[] / materialNamed(), ubo, the mapping enums and
-// textureMappingUV(). The caller declares `videoArray` at its own set/binding
-// before including this file; all samples use explicit LODs.
+// these helpers read materials[] / materialNamed() and the mapping enums, and
+// call textureMappingUV(). The caller declares `videoArray` at its own
+// set/binding before including this file; all samples use explicit LODs.
 
 // ── Albedo-derived bump / carving ─────────────────────────────────────────
 // Ids mirror VideoBumpExtractionMode / VideoBumpTransform in types/.
@@ -27,6 +27,52 @@ const int BUMP_TRANSFORM_SMOOTHSTEP = 2;
 const int BUMP_TRANSFORM_THRESHOLD = 3;
 const int BUMP_TRANSFORM_LEVELS = 4;
 const int BUMP_TRANSFORM_CONTRAST = 5;
+
+// ── Hoisted material parameters ───────────────────────────────────────────
+// The packed material is constant for a whole video draw, so the displaced
+// SDF shaders decode it and clamp every bump control once per fragment and
+// pass this struct through the march. The old code re-read `MaterialNamed`
+// and re-clamped strength/scale/transform values for every height sample.
+struct VideoBumpParams {
+    bool enabled;
+    int extraction;
+    int transform;
+    float power;
+    float edge0;
+    float edge1;
+    float threshold;
+    float levelsMin;
+    float levelsMax;
+    float contrast;
+    float heightOffset;
+    float strength;
+    float worldHeightScale;
+    float spatialScale;    // metres per Albedo repeat (clamped)
+    float invSpatialScale; // 1 / spatialScale precomputed for every sample
+};
+
+VideoBumpParams videoBumpParams(MaterialNamed mat) {
+    VideoBumpParams p;
+    p.extraction = mat.videoBumpExtraction;
+    p.transform = mat.videoBumpTransform;
+    p.power = clamp(mat.videoBumpPower, 0.1, 8.0);
+    p.edge0 = clamp(mat.videoBumpSmoothstepEdge0, 0.0, 1.0);
+    p.edge1 = clamp(mat.videoBumpSmoothstepEdge1, 0.0, 1.0);
+    p.threshold = clamp(mat.videoBumpThreshold, 0.0, 1.0);
+    p.levelsMin = clamp(mat.videoBumpLevelsMin, 0.0, 1.0);
+    p.levelsMax = clamp(mat.videoBumpLevelsMax, 0.0, 1.0);
+    p.contrast = clamp(mat.videoBumpContrast, 0.0, 4.0);
+    p.heightOffset = clamp(mat.videoBumpHeightOffset, -1.0, 1.0);
+    p.strength = clamp(mat.videoBumpStrength, 0.0, 4.0);
+    p.worldHeightScale = clamp(mat.videoBumpWorldHeightScale, -100.0, 100.0);
+    p.spatialScale = clamp(mat.videoBumpSpatialScale, 0.1, 1000.0);
+    p.invSpatialScale = 1.0 / p.spatialScale;
+    // Same enable gate as the material controls: no relief when the toggle is
+    // off, the strength is zero or the signed world scale is zero.
+    p.enabled = mat.videoBumpEnabled && p.strength > 0.0 &&
+               abs(p.worldHeightScale) > 1e-6;
+    return p;
+}
 
 // One scalar height input from an Albedo sample. Albedo is linear-space RGBA,
 // the same values the material colour uses.
@@ -51,28 +97,23 @@ float videoBumpExtract(vec3 albedo, int mode) {
 // to [0,1]; the contrast stage below is independent of this selection. The
 // Contrast function is a pass-through so the shared contrast multiplier is
 // applied exactly once for every transform.
-float videoBumpTransformValue(float v, MaterialNamed mat) {
-    const int transform = mat.videoBumpTransform;
-    if (transform == BUMP_TRANSFORM_POWER) {
-        return pow(clamp(v, 0.0, 1.0), clamp(mat.videoBumpPower, 0.1, 8.0));
+float videoBumpTransformValue(float v, in VideoBumpParams params) {
+    if (params.transform == BUMP_TRANSFORM_POWER) {
+        return pow(clamp(v, 0.0, 1.0), params.power);
     }
-    if (transform == BUMP_TRANSFORM_SMOOTHSTEP) {
-        const float e0 = clamp(mat.videoBumpSmoothstepEdge0, 0.0, 1.0);
-        const float e1 = clamp(mat.videoBumpSmoothstepEdge1, 0.0, 1.0);
-        const float d = e1 - e0;
-        if (abs(d) < 1e-5) return v >= e1 ? 1.0 : 0.0;
-        const float t = clamp((v - e0) / d, 0.0, 1.0);
+    if (params.transform == BUMP_TRANSFORM_SMOOTHSTEP) {
+        const float d = params.edge1 - params.edge0;
+        if (abs(d) < 1e-5) return v >= params.edge1 ? 1.0 : 0.0;
+        const float t = clamp((v - params.edge0) / d, 0.0, 1.0);
         return t * t * (3.0 - 2.0 * t);
     }
-    if (transform == BUMP_TRANSFORM_THRESHOLD) {
-        return v >= clamp(mat.videoBumpThreshold, 0.0, 1.0) ? 1.0 : 0.0;
+    if (params.transform == BUMP_TRANSFORM_THRESHOLD) {
+        return v >= params.threshold ? 1.0 : 0.0;
     }
-    if (transform == BUMP_TRANSFORM_LEVELS) {
-        const float lo = clamp(mat.videoBumpLevelsMin, 0.0, 1.0);
-        const float hi = clamp(mat.videoBumpLevelsMax, 0.0, 1.0);
-        const float d = hi - lo;
-        if (abs(d) < 1e-5) return v >= hi ? 1.0 : 0.0;
-        return clamp((v - lo) / d, 0.0, 1.0);
+    if (params.transform == BUMP_TRANSFORM_LEVELS) {
+        const float d = params.levelsMax - params.levelsMin;
+        if (abs(d) < 1e-5) return v >= params.levelsMax ? 1.0 : 0.0;
+        return clamp((v - params.levelsMin) / d, 0.0, 1.0);
     }
     // Linear and the Contrast pass-through.
     return clamp(v, 0.0, 1.0);
@@ -81,87 +122,52 @@ float videoBumpTransformValue(float v, MaterialNamed mat) {
 // Independent contrast stage around the extraction midpoint. This must stay
 // separate from bump strength and world height scale: it reshapes the height
 // distribution, while those control the relief amplitude.
-float videoBumpContrastValue(float v, MaterialNamed mat) {
-    const float contrast = clamp(mat.videoBumpContrast, 0.0, 4.0);
-    return clamp((v - 0.5) * contrast + 0.5, 0.0, 1.0);
+float videoBumpContrastValue(float v, in VideoBumpParams params) {
+    return clamp((v - 0.5) * params.contrast + 0.5, 0.0, 1.0);
 }
 
 // Final scalar height field in world units (metres):
 // extraction -> transformation -> contrast -> baseline -> strength -> signed
 // world height scale. Albedo is the only input.
-float videoBumpHeightFromAlbedo(vec3 albedo, MaterialNamed mat) {
-    float v = videoBumpExtract(albedo, mat.videoBumpExtraction);
-    v = videoBumpTransformValue(v, mat);
-    v = videoBumpContrastValue(v, mat);
-    v += clamp(mat.videoBumpHeightOffset, -1.0, 1.0);
-    v *= clamp(mat.videoBumpStrength, 0.0, 4.0);
-    v *= clamp(mat.videoBumpWorldHeightScale, -100.0, 100.0);
+float videoBumpHeightFromAlbedo(vec3 albedo, in VideoBumpParams params) {
+    float v = videoBumpExtract(albedo, params.extraction);
+    v = videoBumpTransformValue(v, params);
+    v = videoBumpContrastValue(v, params);
+    v += params.heightOffset;
+    v *= params.strength;
+    v *= params.worldHeightScale;
     return v;
 }
 
-// World-space projection UV for the bump pattern. The spatial scale is metres
-// per Albedo repeat, independent of the per-vertex colour UV scale, so the
-// relief pattern stays anchored in world space and is resolution-independent.
-vec2 videoBumpProjectedUV(int axis, vec3 p, vec3 geomN, float spatialScale) {
-    const float invScale = 1.0 / clamp(spatialScale, 0.1, 1000.0);
-    return textureMappingUV(axis, p, geomN, vec2(invScale));
+// World-space projection UV for the bump pattern. `invSpatialScale` is the
+// precomputed 1 / Spatial Scale (metres per Albedo repeat), independent of the
+// per-vertex colour UV scale, so the relief pattern stays anchored in world
+// space and is resolution-independent.
+vec2 videoBumpProjectedUV(int axis, vec3 p, vec3 geomN, float invSpatialScale) {
+    return textureMappingUV(axis, p, geomN, vec2(invSpatialScale));
 }
 
-// Angular bump UV: arc length around the material sphere sets the world-space
-// tiling, so the same spatial scale produces the same feature size.
-vec2 videoBumpAngularUV(MaterialNamed mat, vec3 p, float spatialScale) {
-    const vec3 d = p - mat.mappingOrigin.xyz;
-    const float radius = mat.mappingOrigin.w > 0.0 ? mat.mappingOrigin.w : max(length(d), 1.0);
-    const float tiling = 6.28318530718 * max(radius, 1e-4) /
-                         clamp(spatialScale, 0.1, 1000.0);
-    return textureMappingAngularUVTiled(mat, p, tiling);
-}
-
-float videoBumpSampleProjectedLod(sampler2DArray albedoArray, int slot, int axis,
-                                  vec3 p, vec3 geomN, float spatialScale,
-                                  MaterialNamed mat, float albedoLod) {
-    const vec2 uv = videoBumpProjectedUV(axis, p, geomN, spatialScale);
-    const vec3 albedo = textureLod(albedoArray, vec3(uv, float(slot)), albedoLod).rgb;
-    return videoBumpHeightFromAlbedo(albedo, mat);
-}
-
-// Dominant triplanar axis for the colour mapping (ties: X, then Y). The
-// raymarch uses one projection so its per-step cost stays one Albedo fetch.
-int videoBumpDominantAxis(vec3 triWeights) {
-    if (triWeights.x >= triWeights.y && triWeights.x >= triWeights.z) {
-        return TEXTURE_AXIS_X;
-    }
-    if (triWeights.y >= triWeights.z) return TEXTURE_AXIS_Y;
+// Dominant triplanar projection axis of a geometric normal. The triplanar
+// weight pipeline (threshold shift, exponent, normalization) preserves the
+// component order, so the axis selection reduces to the largest |component|:
+// the displaced-SDF march never needs the per-sample pow/normalize weight
+// computation. Tie order matches dominantMappingUV (X, then Y).
+int videoBumpDominantAxis(vec3 geomN) {
+    const vec3 a = abs(geomN);
+    if (a.x >= a.y && a.x >= a.z) return TEXTURE_AXIS_X;
+    if (a.y >= a.z) return TEXTURE_AXIS_Y;
     return TEXTURE_AXIS_Z;
 }
 
-// Height field evaluated for the raymarch. Triplanar/Custom use the dominant
-// world projection (one fetch per march step); the single-projection and
-// angular modes use their own mapping. The ray-marched surface and the
-// reconstructed shading normal therefore share the same height field.
-float videoBumpHeightForRayLod(sampler2DArray albedoArray, int slot, int mode,
-                               int dominantAxis, vec3 p, vec3 geomN,
-                               MaterialNamed mat, float albedoLod) {
-    const float spatialScale = mat.videoBumpSpatialScale;
-    if (mode == TEXTURE_MAPPING_PROJECTION_X) {
-        return videoBumpSampleProjectedLod(albedoArray, slot, TEXTURE_AXIS_X,
-                                           p, geomN, spatialScale, mat, albedoLod);
-    }
-    if (mode == TEXTURE_MAPPING_PROJECTION_Y) {
-        return videoBumpSampleProjectedLod(albedoArray, slot, TEXTURE_AXIS_Y,
-                                           p, geomN, spatialScale, mat, albedoLod);
-    }
-    if (mode == TEXTURE_MAPPING_PROJECTION_Z) {
-        return videoBumpSampleProjectedLod(albedoArray, slot, TEXTURE_AXIS_Z,
-                                           p, geomN, spatialScale, mat, albedoLod);
-    }
-    if (mode == TEXTURE_MAPPING_ANGULAR) {
-        const vec2 uv = videoBumpAngularUV(mat, p, spatialScale);
-        const vec3 albedo = textureLod(albedoArray, vec3(uv, float(slot)), albedoLod).rgb;
-        return videoBumpHeightFromAlbedo(albedo, mat);
-    }
-    return videoBumpSampleProjectedLod(albedoArray, slot, dominantAxis,
-                                       p, geomN, spatialScale, mat, albedoLod);
+// One projected height sample with an explicit albedo LOD: the single Albedo
+// fetch per march step (the displaced-SDF surface and its tangent-plane normal
+// share this same field).
+float videoBumpSampleProjectedLod(sampler2DArray albedoArray, int slot, int axis,
+                                  vec3 p, vec3 geomN, in VideoBumpParams params,
+                                  float albedoLod) {
+    const vec2 uv = videoBumpProjectedUV(axis, p, geomN, params.invSpatialScale);
+    const vec3 albedo = textureLod(albedoArray, vec3(uv, float(slot)), albedoLod).rgb;
+    return videoBumpHeightFromAlbedo(albedo, params);
 }
 
 #endif // VIDEO_BUMP_GLSL

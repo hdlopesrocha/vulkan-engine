@@ -16,6 +16,11 @@
 // texel/compression static cannot fold into needles; the shading normal and
 // colour share the displayed screen-space LOD, so video slot n always bumps
 // with video n.
+//
+// The march is LOD-coherent: the exact height interval bounds the search to
+// the front half of the displaced shell, four height samples are batched per
+// iteration so their fetch latency overlaps, and the step budget matches the
+// sampled geometry LOD instead of resolving detail far below it.
 
 #include "../../includes/SceneBindings.glsl"
 #include "../../includes/Locations.glsl"
@@ -39,49 +44,61 @@ vec3 videoTestNormal(vec3 p) {
     return len > 1e-5 ? d / len : vec3(0.0, 1.0, 0.0);
 }
 
-bool videoTestBumpActive(MaterialNamed mat) {
-    return mat.videoBumpEnabled &&
-           clamp(mat.videoBumpStrength, 0.0, 4.0) > 0.0 &&
-           abs(clamp(mat.videoBumpWorldHeightScale, -100.0, 100.0)) > 1e-6;
+// Bump UV and base SDF distance for one ray sample. The world position is
+// projected onto the base sphere first, so the pattern stays locked to the
+// sphere instead of sliding with the displaced hit point. The dominant
+// projection axis is selected directly from |dir|: the triplanar weights only
+// pick an axis, so the per-sample weight pipeline is unnecessary.
+vec2 videoTestBumpUV(vec3 p, in VideoBumpParams bump, out float baseDist) {
+    const vec3 d = p - pc.sphere.xyz;
+    const float len = length(d);
+    const vec3 dir = len > 1e-5 ? d / len : vec3(0.0, 1.0, 0.0);
+    baseDist = len - pc.sphere.w;
+    const vec3 basePoint = pc.sphere.xyz + dir * pc.sphere.w;
+    return videoBumpProjectedUV(videoBumpDominantAxis(dir), basePoint, dir,
+                                bump.invSpatialScale);
 }
 
-float videoTestHeight(vec3 p, MaterialNamed mat, float albedoLod) {
-    if (!videoTestBumpActive(mat)) return 0.0;
-    // Anchor the height field to the undisplaced sphere: the world position is
-    // projected onto the base sphere first. The bump pattern, colour UV and
-    // normal therefore stay locked to the sphere instead of sliding with the
-    // displaced hit point.
-    const vec3 dir = videoTestNormal(p);
-    const vec3 basePoint = pc.sphere.xyz + dir * pc.sphere.w;
-    const vec3 w = computeMappingTriplanarWeights(
-        dir, ubo.triplanarThreshold, ubo.triplanarExponent);
-    const int axis = videoBumpDominantAxis(w);
-    return videoBumpHeightForRayLod(videoArray, pc.params.x,
-                                    TEXTURE_MAPPING_TRIPLANAR, axis, basePoint,
-                                    dir, mat, albedoLod);
+// Height field anchored to the base sphere, sampled with an explicit LOD.
+float videoTestHeight(vec3 p, in VideoBumpParams bump, int slot, float albedoLod) {
+    if (!bump.enabled) return 0.0;
+    float baseDist;
+    const vec2 uv = videoTestBumpUV(p, bump, baseDist);
+    const vec3 albedo = textureLod(videoArray, vec3(uv, float(slot)), albedoLod).rgb;
+    return videoBumpHeightFromAlbedo(albedo, bump);
+}
+
+// Displaced field F(p) = baseSDF(p) - H(proj(p)) at one ray position.
+float videoTestField(vec3 p, in VideoBumpParams bump, int slot, float albedoLod) {
+    if (!bump.enabled) return length(p - pc.sphere.xyz) - pc.sphere.w;
+    float baseDist;
+    const vec2 uv = videoTestBumpUV(p, bump, baseDist);
+    const vec3 albedo = textureLod(videoArray, vec3(uv, float(slot)), albedoLod).rgb;
+    return baseDist - videoBumpHeightFromAlbedo(albedo, bump);
 }
 
 void main() {
     const MaterialNamed mat = materialNamed(materials[pc.params.y]);
-    const bool bumpActive = videoTestBumpActive(mat);
-    const float worldScale = clamp(mat.videoBumpWorldHeightScale, -100.0, 100.0);
-    const float strength = clamp(mat.videoBumpStrength, 0.0, 4.0);
-    const float spatialScale = clamp(mat.videoBumpSpatialScale, 0.1, 1000.0);
+    // Material-independent bump controls are decoded and clamped once; the
+    // march and the normal reconstruction below never re-read the material.
+    const VideoBumpParams bump = videoBumpParams(mat);
+    const int slot = pc.params.x;
+    const float spatialScale = bump.spatialScale;
     // The geometry march samples a stable LOD averaging ~10% of the material
     // Spatial Scale (4 m at the 40 m test repeat): broad Albedo features drive
     // the displaced silhouette without texel/compression static folding into
     // micro-geometry. Shading uses the displayed colour LOD (detailLod below).
-    const float geometryLod = log2(max(0.10 * float(textureSize(videoArray, 0).x), 1.0));
+    const float videoSize = max(float(textureSize(videoArray, 0).x), 1.0);
+    const float geometryLod = log2(max(0.10 * videoSize, 1.0));
     // Exact height range: extraction/transformation is in [0,1], Height Offset
     // adds its clamped [-1,1] before the signed amplitude. The bound radius and
     // the empty inner radius both follow from this interval.
-    const float offsetN = clamp(mat.videoBumpHeightOffset, -1.0, 1.0);
-    const float amplitude = worldScale * strength;
+    const float amplitude = bump.worldHeightScale * bump.strength;
     float hMin = 0.0;
     float hMax = 0.0;
-    if (bumpActive) {
-        const float lo = amplitude * offsetN;
-        const float hi = amplitude * (1.0 + offsetN);
+    if (bump.enabled) {
+        const float lo = amplitude * bump.heightOffset;
+        const float hi = amplitude * (1.0 + bump.heightOffset);
         hMin = min(lo, hi);
         hMax = max(lo, hi);
     }
@@ -113,7 +130,7 @@ void main() {
     // When hMin carves through the centre there is no inner boundary and the
     // march continues to the outer exit.
     const float innerRadius = pc.sphere.w + hMin;
-    if (bumpActive && innerRadius > 1e-4) {
+    if (bump.enabled && innerRadius > 1e-4) {
         const float cInner = dot(oc, oc) - innerRadius * innerRadius;
         const float discInner = b * b - cInner;
         if (discInner > 0.0) {
@@ -123,41 +140,94 @@ void main() {
     }
     if (tEnd <= t0) discard;
 
-    // Fixed world-space march with a final bisection. The outer/inner bounds
-    // enclose the whole surface shell, so raised/carved features cannot be
-    // skipped; 256 samples resolve the 40 m test-sphere feature band even at the
-    // maximum 100 m signed amplitude.
-    const int kSteps = 256;
-    const int kRefine = 8;
+    // The closest-approach truncation is only conservative for rays that reach
+    // the minimum surface radius (R + hMin): the inner-sphere cutoff above then
+    // already ends the march at or before the closest approach. Negative
+    // carving makes the displaced surface non-convex, so a ray that only grazes
+    // the outer shell can pass outside a raised front lobe and still hit a
+    // raised back-side lobe after the closest approach. Those rays keep the
+    // full outer-sphere chord.
+    if (bump.enabled && innerRadius > 1e-4 &&
+        dot(oc, oc) - b * b <= innerRadius * innerRadius) {
+        const float tClosest = -b;
+        if (tClosest > t0) tEnd = min(tEnd, tClosest);
+    }
+    if (tEnd <= t0) discard;
+
+    // Fixed four-sample batches: the four height fetches are issued before any
+    // of their results is consumed, so their latency overlaps; the first
+    // crossing inside the batch is selected afterwards. The 32-sample budget is
+    // matched to the stable geometry LOD (the shell/inner bounds above keep the
+    // step below a geometry texel for rays through the shell; grazing rays keep
+    // the full chord) plus 4 bisections for the final depth. Without bump there
+    // are no fetches, so the dense march stays.
+    const int kSamples = bump.enabled ? 32 : 256;
+    const int kRefine = bump.enabled ? 4 : 8;
+    const float stepT = (tEnd - t0) / float(kSamples);
     float tPrev = t0;
-    float fPrev = length(ro + rd * t0 - pc.sphere.xyz) - pc.sphere.w -
-                  videoTestHeight(ro + rd * t0, mat, geometryLod);
+    float fPrev = videoTestField(ro + rd * t0, bump, slot, geometryLod);
     float tHit = 0.0;
     bool hit = false;
     if (fPrev <= 0.0) {
         // Camera already inside the displaced surface; no front intersection.
         discard;
     }
-    for (int i = 1; i <= kSteps; ++i) {
-        const float t = mix(t0, tEnd, float(i) / float(kSteps));
-        const vec3 p = ro + rd * t;
-        const float f = length(p - pc.sphere.xyz) - pc.sphere.w -
-                        videoTestHeight(p, mat, geometryLod);
-        if (f <= 0.0) {
-            float a = tPrev;
-            float bb = t;
-            for (int k = 0; k < kRefine; ++k) {
-                const float m = 0.5 * (a + bb);
-                const vec3 pm = ro + rd * m;
-                const float fm = length(pm - pc.sphere.xyz) - pc.sphere.w -
-                                 videoTestHeight(pm, mat, geometryLod);
-                if (fm > 0.0) a = m; else bb = m;
-            }
-            tHit = 0.5 * (a + bb);
-            hit = true;
-            break;
+    for (int i = 0; i < kSamples; i += 4) {
+        const float tA = tPrev + stepT;
+        const float tB = tPrev + 2.0 * stepT;
+        const float tC = tPrev + 3.0 * stepT;
+        const float tD = tPrev + 4.0 * stepT;
+        const vec3 pA = ro + rd * tA;
+        const vec3 pB = ro + rd * tB;
+        const vec3 pC = ro + rd * tC;
+        const vec3 pD = ro + rd * tD;
+        float fA, fB, fC, fD;
+        if (bump.enabled) {
+            float dA, dB, dC, dD;
+            const vec2 uvA = videoTestBumpUV(pA, bump, dA);
+            const vec2 uvB = videoTestBumpUV(pB, bump, dB);
+            const vec2 uvC = videoTestBumpUV(pC, bump, dC);
+            const vec2 uvD = videoTestBumpUV(pD, bump, dD);
+            const vec3 albedoA = textureLod(videoArray, vec3(uvA, float(slot)), geometryLod).rgb;
+            const vec3 albedoB = textureLod(videoArray, vec3(uvB, float(slot)), geometryLod).rgb;
+            const vec3 albedoC = textureLod(videoArray, vec3(uvC, float(slot)), geometryLod).rgb;
+            const vec3 albedoD = textureLod(videoArray, vec3(uvD, float(slot)), geometryLod).rgb;
+            fA = dA - videoBumpHeightFromAlbedo(albedoA, bump);
+            fB = dB - videoBumpHeightFromAlbedo(albedoB, bump);
+            fC = dC - videoBumpHeightFromAlbedo(albedoC, bump);
+            fD = dD - videoBumpHeightFromAlbedo(albedoD, bump);
+        } else {
+            fA = length(pA - pc.sphere.xyz) - pc.sphere.w;
+            fB = length(pB - pc.sphere.xyz) - pc.sphere.w;
+            fC = length(pC - pc.sphere.xyz) - pc.sphere.w;
+            fD = length(pD - pc.sphere.xyz) - pc.sphere.w;
         }
-        tPrev = t;
+        float a = 0.0;
+        float bb = 0.0;
+        if (fA <= 0.0) {
+            a = tPrev;
+            bb = tA;
+        } else if (fB <= 0.0) {
+            a = tA;
+            bb = tB;
+        } else if (fC <= 0.0) {
+            a = tB;
+            bb = tC;
+        } else if (fD <= 0.0) {
+            a = tC;
+            bb = tD;
+        } else {
+            tPrev = tD;
+            continue;
+        }
+        for (int k = 0; k < kRefine; ++k) {
+            const float m = 0.5 * (a + bb);
+            const float fm = videoTestField(ro + rd * m, bump, slot, geometryLod);
+            if (fm > 0.0) a = m; else bb = m;
+        }
+        tHit = 0.5 * (a + bb);
+        hit = true;
+        break;
     }
     if (!hit) discard;
 
@@ -179,7 +249,7 @@ void main() {
     const float detailLod = clamp(
         textureQueryLod(videoArray, uv).x,
         0.0, geometryLod);
-    const float heightAtHit = videoTestHeight(basePoint, mat, detailLod);
+    const float heightAtHit = videoTestHeight(basePoint, bump, slot, detailLod);
 
     // Tangent-plane normal of the radial height field. The height is anchored
     // to the base sphere, so central differences of H along the base tangent
@@ -189,28 +259,27 @@ void main() {
                                                  : vec3(1.0, 0.0, 0.0);
     const vec3 tangent = normalize(cross(tangentAxis, baseN));
     const vec3 bitangent = cross(baseN, tangent);
-    const float texelWorld = spatialScale * exp2(detailLod) /
-        max(float(textureSize(videoArray, 0).x), 1.0);
+    const float texelWorld = spatialScale * exp2(detailLod) / videoSize;
     const float eps = clamp(2.0 * texelWorld, 0.02 * spatialScale,
                             0.10 * spatialScale);
-    const float hTp = videoTestHeight(basePoint + tangent * eps, mat, detailLod);
-    const float hTm = videoTestHeight(basePoint - tangent * eps, mat, detailLod);
-    const float hBp = videoTestHeight(basePoint + bitangent * eps, mat, detailLod);
-    const float hBm = videoTestHeight(basePoint - bitangent * eps, mat, detailLod);
+    const float hTp = videoTestHeight(basePoint + tangent * eps, bump, slot, detailLod);
+    const float hTm = videoTestHeight(basePoint - tangent * eps, bump, slot, detailLod);
+    const float hBp = videoTestHeight(basePoint + bitangent * eps, bump, slot, detailLod);
+    const float hBm = videoTestHeight(basePoint - bitangent * eps, bump, slot, detailLod);
     const float dHdu = (hTp - hTm) / (2.0 * eps);
     const float dHdv = (hBp - hBm) / (2.0 * eps);
     vec3 N = normalize(baseN - tangent * dHdu - bitangent * dHdv);
 
-    const vec3 albedo = texture(videoArray, vec3(uv, float(pc.params.x))).rgb;
+    const vec3 albedo = texture(videoArray, vec3(uv, float(slot))).rgb;
     const float roughness = clamp(
-        textureLod(videoDerivedArray, vec3(uv, float(pc.params.x)), 0.0).a,
+        textureLod(videoDerivedArray, vec3(uv, float(slot)), 0.0).a,
         0.0, 1.0);
 
     // Same ambient height modulation as the shared video bump model, using the
     // height field already evaluated at the hit.
-    const float normalizedHeight = bumpActive && abs(amplitude) > 1e-6
+    const float normalizedHeight = bump.enabled && abs(amplitude) > 1e-6
         ? heightAtHit / amplitude : 0.0;
-    const float heightTerm = bumpActive
+    const float heightTerm = bump.enabled
         ? mix(0.85, 1.0, clamp(normalizedHeight, 0.0, 1.0)) : 1.0;
 
     const vec3 L = normalize(-ubo.lightDirection);

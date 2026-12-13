@@ -207,12 +207,19 @@ The full pipeline is:
    (`VideoTestShape.frag` sphere, `VideoTestCube.frag` cube) whose zero level
    set is `F(p) = baseSDF(p) - H(proj(p))`. `H` is the final signed height in
    metres; it is sampled on the undisplaced base surface so the pattern stays
-   locked to the shape. The camera ray is marched through `F` (256 uniform
-   steps plus 8 bisections, bounded by the exact height interval for the sphere
-   and by the corner radius for the cube); the first crossing is the visible
-   surface. Its base position drives the colour/roughness UV, its world position
-   drives lighting and `gl_FragDepth`. There is no raster mesh or base-depth
-   fallback.
+   locked to the shape. The camera ray is marched through `F` in four-sample
+   batches (32 samples plus 4 bisections when bump is active; 256 plus 8 when
+   it is off), bounded by the exact height interval for the sphere (outer
+   `radius + hMax`, inner `radius + hMin`; the closest-approach clamp applies
+   only when the ray reaches `radius + hMin`) and by the outer box
+   `halfExtent + max(hMax, 0)` for the cube (plus the `halfExtent + hMin`
+   inner cutoff only when `hMin > 0`); the first crossing is the visible
+   surface. The four height
+   fetches of a batch are issued before any result is used, the clamped bump
+   controls are decoded once per fragment, and the projection axis comes
+   directly from the largest `|normal|` component. Its base position drives
+   the colour/roughness UV, its world position drives lighting and
+   `gl_FragDepth`. There is no raster mesh or base-depth fallback.
 8. Reconstruct the shading normal from the same field at the hit:
    `shadingN = normalize(baseNormal - tangent * dH/du - bitangent * dH/dv)` with
    central differences over two texels of the displayed colour mip, clamped to
@@ -309,8 +316,17 @@ point and depth come from that displaced implicit surface; `H` is sampled on
 the undisplaced base sphere/cube so the bump and colour patterns stay locked to
 the surface, and it uses the same Albedo extraction/transformation pipeline.
 The sphere march is bounded by the material's exact height interval (outer
-`radius + hMax`, inner `radius + hMin` when positive); the cube marches the
-corner-radius chord. The geometry march uses a stable LOD of
+`radius + hMax`, inner `radius + hMin` when positive); the closest-approach
+clamp only applies when the ray reaches that minimum surface radius, because
+carving makes the surface non-convex and a grazing ray can still hit a raised
+back-side lobe. The cube march is bounded by the outer box
+(`halfExtent + max(hMax, 0)`), with the inner box (`halfExtent + hMin`) as an
+extra cutoff only for raised shells (`hMin > 0`); with carving it marches to
+the outer box exit instead of the corner-radius chord. Both march in four-sample
+batches (32 samples with 4 bisections when bump is active, so the fetches
+overlap; for raised shapes the bounds match the sampled LOD; 256 samples with 8
+bisections when bump is off, where there are no fetches). The geometry march
+uses a stable LOD of
 `log2(0.10 * textureSize)` so texel static cannot fold into the silhouette; the
 shading normal instead reuses the colour sample's queried screen-space mip
 (two-texel span, clamped to 2%-10% of the Spatial Scale), so slot n is bumped

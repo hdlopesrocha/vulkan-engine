@@ -60,13 +60,14 @@ Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.
 
 Requires `SceneBindings.glsl` and `TextureMapping.glsl`, and the caller must declare its own `videoArray` sampler at the shader's set/binding before including the file (the video SDF shape shaders declare set 1 bindings 0 and 1 themselves).
 
+- `struct VideoBumpParams { bool enabled; int extraction; int transform; float power; float edge0; float edge1; float threshold; float levelsMin; float levelsMax; float contrast; float heightOffset; float strength; float worldHeightScale; float spatialScale; float invSpatialScale; }` — the packed material bump controls clamped once per fragment (the SDF march passes it to every sample instead of re-clamping `MaterialNamed` per step).
+- `VideoBumpParams videoBumpParams(MaterialNamed mat)` — decode/clamp the material once and derive the enable gate (`videoBumpEnabled && strength > 0 && |worldHeightScale| > 1e-6`).
 - `float videoBumpExtract(vec3 albedo, int mode)` — luminance, R/G/B, max/min RGB or HSV saturation.
-- `float videoBumpTransformValue(float v, MaterialNamed mat)` / `float videoBumpContrastValue(float v, MaterialNamed mat)` — selected transformation and the independent contrast stage.
-- `float videoBumpHeightFromAlbedo(vec3 albedo, MaterialNamed mat)` — final height in metres from one Albedo sample.
-- `vec2 videoBumpProjectedUV(int axis, vec3 p, vec3 geomN, float spatialScale)` / `vec2 videoBumpAngularUV(MaterialNamed mat, vec3 p, float spatialScale)` — world-unit height-mapping UVs.
-- `int videoBumpDominantAxis(vec3 triWeights)` — dominant projection (X, then Y ties).
-- `float videoBumpSampleProjectedLod(sampler2DArray albedoArray, int slot, int axis, vec3 p, vec3 geomN, float spatialScale, MaterialNamed mat, float albedoLod)` — projected height sample with an explicit albedo LOD.
-- `float videoBumpHeightForRayLod(sampler2DArray albedoArray, int slot, int mode, int dominantAxis, vec3 p, vec3 geomN, MaterialNamed mat, float albedoLod)` — one-fetch height sample with an explicit albedo LOD, used by the displaced-SDF raymarches and their tangent normals.
+- `float videoBumpTransformValue(float v, in VideoBumpParams params)` / `float videoBumpContrastValue(float v, in VideoBumpParams params)` — selected transformation and the independent contrast stage.
+- `float videoBumpHeightFromAlbedo(vec3 albedo, in VideoBumpParams params)` — final height in metres from one Albedo sample.
+- `vec2 videoBumpProjectedUV(int axis, vec3 p, vec3 geomN, float invSpatialScale)` — world-unit projection UV with the precomputed inverse Spatial Scale.
+- `int videoBumpDominantAxis(vec3 geomN)` — dominant projection axis taken directly from `abs(geomN)` (ties: X, then Y); the triplanar weight pipeline preserves that ordering, so the march never needs `computeMappingTriplanarWeights`.
+- `float videoBumpSampleProjectedLod(sampler2DArray albedoArray, int slot, int axis, vec3 p, vec3 geomN, in VideoBumpParams params, float albedoLod)` — one-fetch projected height sample with an explicit albedo LOD, used by the displaced-SDF raymarches and their tangent normals.
 
 ### Blend modes (`BlendModes.glsl`)
 
