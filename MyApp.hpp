@@ -2198,9 +2198,11 @@ public:
             if (!videoTextureService) return 0;
             switch (map) {
                 case 0: return videoTextureService->previewTexture(slot);
-                case 1: return videoTextureService->derivedPreviewTexture(slot, 0); // normal
-                case 2: return videoTextureService->derivedPreviewTexture(slot, 1); // height/bump
-                case 3: return videoTextureService->derivedPreviewTexture(slot, 2); // roughness/spec
+                // The derived array stores roughness only; every derived tab
+                // (normal/height/roughness ids) previews the same channel.
+                case 1:
+                case 2:
+                case 3: return videoTextureService->derivedPreviewTexture(slot, 2);
                 default: return 0;
             }
         });

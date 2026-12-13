@@ -87,11 +87,19 @@ action in the Video Textures widget.
 
 Memory: the video-specific cost per clip is one packed YUV image (≈1.5 MiB at
 1024²) plus four host-visible staging buffers of the same size. The video array
-is `slots × RGBA8` shared by all clips with a full mip chain (≈5.3 MiB per slot
-at 1024²). Every upload writes the frame into the base level and regenerates the
-chain on the same upload command buffer, so the colour and the ray-marched
-height field sample filtered levels instead of aliasing single texels. The
-derived roughness/normal/preview array stays base-level only.
+is `slots × RGBA8` shared by all clips with a mip chain capped at 8 levels
+(≈5.3 MiB per slot at 1024²; 1024² stops at 8×8). Every upload writes the frame
+into the base level and regenerates the chain on the same upload command
+buffer, so the colour and the ray-marched height field sample filtered levels
+instead of aliasing single texels. The derived roughness array is one R8_UNORM
+channel per slot with no mips (8 MiB at 8 slots / 1024²) and is sampled through
+a `(R,R,R,R)` view, so the video shaders keep reading `.a` for roughness.
+
+The albedo array stays `RGBA8_UNORM` (linear values): sRGB storage images are
+not expressible in SPIR-V/GLSL (`rgba8_srgb` is not a storage-image format
+qualifier) and `VK_FORMAT_R8G8B8A8_SRGB` does not advertise
+`VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT` on RADV, so `VideoYuvToRgba.comp` keeps
+its explicit sRGB-to-linear step.
 
 ## Materials
 
@@ -161,9 +169,13 @@ second array with the same slots:
 
 | Channel | Map | Use |
 |---|---|---|
-| `RG` | tangent-space normal XY (0.5 = flat) | legacy preview channel; not used for lighting |
-| `B` | bump/height (frame luma) | legacy preview channel; not used for lighting |
-| `A` | roughness (high-contrast detail becomes glossier) | specular exponent/strength multiplier |
+| `R` | roughness (high-contrast detail becomes glossier) | specular exponent/strength multiplier |
+
+The array is `R8_UNORM`, one mip, one channel per slot. The sampled array view
+remaps `(R,R,R,R)`, so `VideoTestShape.frag` / `VideoTestCube.frag` keep reading
+`.a` unchanged; the storage views keep the identity mapping for `imageStore`.
+The Textures panel's Roughness tab previews the same channel; there is no
+derived normal or height map.
 
 Everything else keeps the material defaults (`ambientFactor` 0.4,
 `specularStrength` 0.5, `shininess` 32, `roughnessFactor` 1, AO on), so the
@@ -245,8 +257,10 @@ immediately and preserves each transformation's parameters while switching
 modes. Ambient occlusion is unchanged and independent of this system.
 
 In the Textures panel a Video material shows the **live** video frame in the
-Albedo tab, the derived Normal/Height/Roughness maps in the other tabs, and the
-Texture column lists the loaded clips as live thumbnails. Clicking a thumbnail
+Albedo tab and the derived **Roughness** map in the Roughness tab (the
+Normal/Height tabs are hidden for Video materials because those maps are not
+stored), and the Texture column lists the loaded clips as live thumbnails.
+Clicking a thumbnail
 assigns that clip to the current material (kind becomes Video) and starts it
 with looping enabled; Play/Pause/Loop controls sit next to the list, and
 **Select video cube material** jumps to the demo cube whose video-layer

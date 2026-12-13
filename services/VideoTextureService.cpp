@@ -215,21 +215,24 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
     VkDescriptorPool descPool = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
 
-    // Dedicated video texture array: slotCount RGBA8 layers with a full mip
-    // chain, sampled by the video layer renderer. Each clip owns one layer and
-    // materials reference it through textureIndex; the material texture arrays
-    // are never touched by the video path.
+    // Dedicated video texture array: slotCount RGBA8 layers with a mip chain
+    // (capped by kMaxMips), sampled by the video layer renderer. Each clip owns
+    // one layer and materials reference it through textureIndex; the material
+    // texture arrays are never touched by the video path.
     uint32_t slotCount = 0;
     static constexpr uint32_t kMaxSlots = 32;
+    // The displaced-SDF raymarch samples heavily minified levels; more than
+    // 8 levels (1024² -> 8×8) only adds blits/barriers without visible gain.
+    static constexpr uint32_t kMaxMips = 8;
     TextureImage videoArray;
     VkSampler videoSampler = VK_NULL_HANDLE;
-    // Derived material maps for the same slots: RG = tangent-space normal XY,
-    // B = bump/height, A = roughness. One mip level (normal/height data must
-    // not be averaged; the video shader samples LOD 0 explicitly).
+    // Derived roughness for the same slots: one R8_UNORM channel, one mip.
+    // The sampled array view remaps (R,R,R,R), so the shape shaders keep
+    // reading `.a` for roughness while storage views keep the identity mapping.
     TextureImage derivedArray;
     std::array<VkImageView, kMaxSlots> derivedStorageViews{};
-    std::array<std::array<VkImageView, 3>, kMaxSlots> derivedPreviewViews{};
-    std::array<std::array<ImTextureID, 3>, kMaxSlots> derivedPreviews{};
+    std::array<VkImageView, kMaxSlots> derivedPreviewViews{};
+    std::array<ImTextureID, kMaxSlots> derivedPreviews{};
     std::array<VkImageLayout, kMaxSlots> derivedLayouts{};
     std::array<VkImageView, kMaxSlots> slotStorageViews{};
     std::array<VkImageView, kMaxSlots> slotPreviewViews{};
@@ -418,20 +421,23 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
     }
 
     // ── video array + slot priming ────────────────────────────────────────
-    // The video array is dedicated to clips: slotCount RGBA8 layers, base level
-    // only, sampled by the video layer renderer. Materials of kind Video
-    // reference a slot through textureIndex; the material texture arrays are
-    // untouched.
+    // The video array is dedicated to clips: slotCount RGBA8 layers, with a
+    // mip chain capped at kMaxMips, sampled by the video layer renderer.
+    // Materials of kind Video reference a slot through textureIndex; the
+    // material texture arrays are untouched.
     bool createVideoArray(uint32_t width, uint32_t height) {
         videoWidth = std::max(1u, width);
         videoHeight = std::max(1u, height);
-        // Full mip chain. The frame is uploaded into the base level and the
-        // chain is regenerated on the same upload command buffer, so sampling
-        // minified video (the displaced-SDF shape raymarches)
-        // filters instead of aliasing single texels.
+        // Mip chain. The frame is uploaded into the base level and the chain
+        // is regenerated on the same upload command buffer, so sampling
+        // minified video (the displaced-SDF shape raymarches) filters instead
+        // of aliasing single texels. Cap at kMaxMips: 1024² stops at 8×8,
+        // because lower levels are never sampled and every extra level costs
+        // two barriers plus a blit per uploaded frame.
         videoMips = 1;
         for (uint32_t dim = std::max(videoWidth, videoHeight); dim > 1; dim >>= 1)
             ++videoMips;
+        videoMips = std::min(videoMips, kMaxMips);
 
         VkImageCreateInfo imageInfo{};
         imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -461,21 +467,27 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         if (vkCreateImageView(app->getDevice(), &arrayView, nullptr, &videoArray.view) != VK_SUCCESS) return false;
         app->resources.addImageView(videoArray.view, "VideoTextureService: video array view");
 
-        // Derived normal/bump/roughness array (same slots, base level only).
+        // Derived roughness array (same slots, R8, base level only). The
+        // sampled view remaps every channel to R so `.a` reads roughness; the
+        // per-slot storage views below keep the identity mapping for imageStore.
         VkImageCreateInfo derivedInfo = imageInfo;
+        derivedInfo.format = VK_FORMAT_R8_UNORM;
         derivedInfo.mipLevels = 1;
         derivedInfo.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
                             VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         app->createImageWithVma(derivedInfo, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, derivedArray.image,
-                                derivedArray.allocation, memory, "VideoTextureService: derived map array");
+                                derivedArray.allocation, memory, "VideoTextureService: derived roughness array");
         if (derivedArray.image == VK_NULL_HANDLE) return false;
         derivedArray.mipLevels = 1;
 
         VkImageViewCreateInfo derivedView = arrayView;
         derivedView.image = derivedArray.image;
+        derivedView.format = VK_FORMAT_R8_UNORM;
+        derivedView.components = {VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R,
+                                  VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R};
         derivedView.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, slotCount};
         if (vkCreateImageView(app->getDevice(), &derivedView, nullptr, &derivedArray.view) != VK_SUCCESS) return false;
-        app->resources.addImageView(derivedArray.view, "VideoTextureService: derived map array view");
+        app->resources.addImageView(derivedArray.view, "VideoTextureService: derived roughness array view");
 
         for (uint32_t i = 0; i < slotCount; ++i) {
             VkImageViewCreateInfo slotView{};
@@ -489,6 +501,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
 
             VkImageViewCreateInfo derivedSlotView = slotView;
             derivedSlotView.image = derivedArray.image;
+            derivedSlotView.format = VK_FORMAT_R8_UNORM;  // identity mapping: imageStore writes R
             if (vkCreateImageView(app->getDevice(), &derivedSlotView, nullptr, &derivedStorageViews[i]) != VK_SUCCESS)
                 return false;
             app->resources.addImageView(derivedStorageViews[i], "VideoTextureService: derived slot storage view");
@@ -502,7 +515,7 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
         samplerInfo.magFilter = VK_FILTER_LINEAR;
         samplerInfo.minFilter = VK_FILTER_LINEAR;
-        // The full chain is regenerated with every uploaded frame. Linear mip
+        // The mip chain is regenerated with every uploaded frame. Linear mip
         // filtering removes the texel static from minified video; the color and
         // height paths can also select explicit LODs for a stable bump field.
         samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
@@ -545,9 +558,9 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
                                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, videoMips, slot, 1);
 
-            // Neutral derived maps: flat normal (0.5, 0.5), mid bump and
-            // roughness, so an unloaded slot contributes no fake relief.
-            app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8G8B8A8_UNORM,
+            // Neutral derived map: mid roughness, so an unloaded slot
+            // contributes no fake gloss or relief.
+            app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8_UNORM,
                                                   derivedLayouts[slot], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                                   1, slot, 1);
             VkImageSubresourceRange derivedRange{};
@@ -558,12 +571,9 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
             derivedRange.layerCount = 1;
             VkClearColorValue derivedValue{};
             derivedValue.float32[0] = 0.5f;
-            derivedValue.float32[1] = 0.5f;
-            derivedValue.float32[2] = 0.5f;
-            derivedValue.float32[3] = 0.5f;
             vkCmdClearColorImage(cmd, derivedArray.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &derivedValue,
                                  1, &derivedRange);
-            app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8G8B8A8_UNORM,
+            app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8_UNORM,
                                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, slot, 1);
         });
@@ -1292,13 +1302,13 @@ struct VideoTextureService::Impl : public std::enable_shared_from_this<VideoText
         // then rebuild the mip chain from the freshly written base level.
         app->recordTransitionImageLayoutLayer(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
                                               slotLayouts[slotIndex], VK_IMAGE_LAYOUT_GENERAL, 1, slotIndex, 1);
-        app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8G8B8A8_UNORM,
+        app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8_UNORM,
                                               derivedLayouts[slotIndex], VK_IMAGE_LAYOUT_GENERAL, 1, slotIndex, 1);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &v.descSet, 0, nullptr);
         vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
         vkCmdDispatch(cmd, (static_cast<uint32_t>(dstW) + 15) / 16, (static_cast<uint32_t>(dstH) + 15) / 16, 1);
-        app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8G8B8A8_UNORM,
+        app->recordTransitionImageLayoutLayer(cmd, derivedArray.image, VK_FORMAT_R8_UNORM,
                                               VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                               1, slotIndex, 1);
         app->recordTransitionImageLayoutLayer(cmd, videoArray.image, VK_FORMAT_R8G8B8A8_UNORM,
@@ -1522,9 +1532,11 @@ bool VideoTextureService::initialize(VulkanApp* app, TextureArrayManager* arrays
         return false;
     }
     std::cout << "[VideoTextureService] video array: " << impl.slotCount << " slots at "
-              << impl.videoWidth << "^2 (" << impl.videoMips << " mips, "
+              << impl.videoWidth << "x" << impl.videoHeight << " (" << impl.videoMips << " mips, "
               << (static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight * 4ull * 4ull / 3ull * impl.slotCount / (1024 * 1024))
-              << " MiB total)" << std::endl;
+              << " MiB albedo, "
+              << (static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight * impl.slotCount / (1024 * 1024))
+              << " MiB R8 roughness)" << std::endl;
     impl.initialized = true;
     return true;
 }
@@ -1624,8 +1636,8 @@ void VideoTextureService::shutdown() {
     impl.slotPreviewViews.fill(VK_NULL_HANDLE);
     impl.slotPreviews.fill(0);
     impl.derivedStorageViews.fill(VK_NULL_HANDLE);
-    for (auto& views : impl.derivedPreviewViews) views.fill(VK_NULL_HANDLE);
-    for (auto& previews : impl.derivedPreviews) previews.fill(0);
+    impl.derivedPreviewViews.fill(VK_NULL_HANDLE);
+    impl.derivedPreviews.fill(0);
     impl.initialized = false;
 }
 
@@ -1646,7 +1658,7 @@ ImTextureID VideoTextureService::previewTexture(uint32_t slot) {
     if (impl.slotPreviews[slot]) return impl.slotPreviews[slot];
     if (impl.videoArray.image == VK_NULL_HANDLE || impl.videoSampler == VK_NULL_HANDLE) return 0;
 
-    // Separate per-slot 2D view with the full mip chain (the compute-target
+    // Separate per-slot 2D view with the capped mip chain (the compute-target
     // storage view is mip-0 only); created on first preview use.
     if (impl.slotPreviewViews[slot] == VK_NULL_HANDLE) {
         VkImageViewCreateInfo viewInfo{};
@@ -1669,31 +1681,25 @@ ImTextureID VideoTextureService::previewTexture(uint32_t slot) {
 
 ImTextureID VideoTextureService::derivedPreviewTexture(uint32_t slot, uint32_t map) {
     Impl& impl = *impl_;
-    if (!impl.initialized || slot >= impl.slotCount || map > 2) return 0;
-    if (impl.derivedPreviews[slot][map]) return impl.derivedPreviews[slot][map];
+    // The derived array stores roughness only; every map id previews the same
+    // channel so cached callers (Normal/Height tabs) cannot show stale data.
+    (void)map;
+    if (!impl.initialized || slot >= impl.slotCount) return 0;
+    if (impl.derivedPreviews[slot]) return impl.derivedPreviews[slot];
     if (impl.derivedArray.image == VK_NULL_HANDLE || impl.videoSampler == VK_NULL_HANDLE) return 0;
 
-    VkImageView& view = impl.derivedPreviewViews[slot][map];
+    VkImageView& view = impl.derivedPreviewViews[slot];
     if (view == VK_NULL_HANDLE) {
-        // Swizzle the packed derived map into the channel the preview tab
-        // shows: normal = RG + constant blue, bump = B, roughness = A.
+        // R8 roughness swizzled into RGB with an opaque alpha for the panel.
         VkComponentMapping components{};
-        if (map == 0) {
-            components = {VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_G,
-                          VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_ONE};
-        } else if (map == 1) {
-            components = {VK_COMPONENT_SWIZZLE_B, VK_COMPONENT_SWIZZLE_B,
-                          VK_COMPONENT_SWIZZLE_B, VK_COMPONENT_SWIZZLE_ONE};
-        } else {
-            components = {VK_COMPONENT_SWIZZLE_A, VK_COMPONENT_SWIZZLE_A,
-                          VK_COMPONENT_SWIZZLE_A, VK_COMPONENT_SWIZZLE_ONE};
-        }
+        components = {VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R,
+                      VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_ONE};
 
         VkImageViewCreateInfo viewInfo{};
         viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         viewInfo.image = impl.derivedArray.image;
         viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        viewInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
+        viewInfo.format = VK_FORMAT_R8_UNORM;
         viewInfo.components = components;
         viewInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, slot, 1};
         if (vkCreateImageView(impl.app->getDevice(), &viewInfo, nullptr, &view) != VK_SUCCESS) {
@@ -1701,16 +1707,16 @@ ImTextureID VideoTextureService::derivedPreviewTexture(uint32_t slot, uint32_t m
         }
         impl.app->resources.addImageView(view, "VideoTextureService: derived preview view");
     }
-    impl.derivedPreviews[slot][map] = (ImTextureID)ImGui_ImplVulkan_AddTexture(
+    impl.derivedPreviews[slot] = (ImTextureID)ImGui_ImplVulkan_AddTexture(
         impl.videoSampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    return impl.derivedPreviews[slot][map];
+    return impl.derivedPreviews[slot];
 }
 
 void VideoTextureService::invalidatePreviews() {
     // Only drop the cached handles: the ImGui descriptor pool they came from has
     // already been (or is about to be) recreated, so RemoveTexture is not valid.
     impl_->slotPreviews.fill(0);
-    for (auto& previews : impl_->derivedPreviews) previews.fill(0);
+    impl_->derivedPreviews.fill(0);
 }
 
 VideoTextureService::VideoState VideoTextureService::state(size_t index) const {
@@ -1827,7 +1833,11 @@ void VideoTextureService::seekAll(double seconds) {
 void VideoTextureService::logDiagnostics() const {
     Impl& impl = *impl_;
     if (impl.videos.empty()) return;
+    // Shared arrays: the albedo chain holds the uploaded frames (RGBA8, 4/3 of
+    // the base level for the capped mip chain); the derived array is one R8
+    // roughness channel per slot and has no mips (8 MiB at 8 slots / 1024²).
     const uint64_t layerBytes = static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight * 4ull;
+    const uint64_t derivedBytes = static_cast<uint64_t>(impl.videoWidth) * impl.videoHeight * impl.slotCount;
     uint64_t compressed = 0, gpu = 0, staging = 0, naive = 0, decoded = 0, uploaded = 0, seeks = 0, hits = 0;
     for (size_t i = 0; i < impl.videos.size(); ++i) {
         const VideoState s = state(i);
@@ -1856,6 +1866,8 @@ void VideoTextureService::logDiagnostics() const {
               << " compressed=" << (compressed / (1024 * 1024)) << "MiB"
               << " gpuYuv=" << (gpu / (1024 * 1024)) << "MiB"
               << " staging=" << (staging / (1024 * 1024)) << "MiB"
+              << " sharedAlbedo=" << (layerBytes * impl.slotCount * 4ull / 3ull / (1024 * 1024)) << "MiB"
+              << " derivedRoughness=" << (derivedBytes / (1024 * 1024)) << "MiB"
               << " naiveRgbaAllFrames=" << (naive / (1024 * 1024)) << "MiB (" << ratio
               << "% of a fully decoded copy)" << std::endl;
 }

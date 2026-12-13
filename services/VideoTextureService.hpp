@@ -15,11 +15,11 @@ class TextureArrayManager;
 // A video texture is an animated material: a compressed source file is decoded
 // on demand for the timestamp its playback clock asks for, converted to RGBA8
 // on the GPU (shaders/computation/video/VideoYuvToRgba.comp) and written into
-// one layer of the engine's dedicated **video texture array**, next to a packed
-// per-frame derived map (RG normal XY, B height, A roughness). The video layer
-// uses only the roughness channel from that map; the surface relief is
-// generated from Albedo by the video SDF shape shaders (VideoTestShape.frag /
-// VideoTestCube.frag).
+// one layer of the engine's dedicated **video texture array**, next to a
+// per-frame R8 roughness map. The video layer and the video shape shaders read
+// only roughness from that map (sampled through a (R,R,R,R) view so `.a`
+// returns it); the surface relief is generated from Albedo by the video SDF
+// shape shaders (VideoTestShape.frag / VideoTestCube.frag).
 // Materials of kind MaterialKind::Video sample those arrays through
 // textureIndex (the video slot), so several materials can reference the same
 // clip and clips can be loaded/unloaded at runtime without touching the
@@ -43,12 +43,12 @@ class TextureArrayManager;
 //   * compressed: the source file on disk, never fully loaded.
 //   * per clip  : one packed YUV R8 image (~1.5 bytes/pixel) + two host-visible
 //                 staging buffers of the same size.
-//   * shared    : the video array (slotCount × RGBA8, full mip chain) and the
-//                 derived map array (slotCount × RGBA8, base level), sampled
-//                 by the video layer renderer. The albedo chain is regenerated
-//                 on the same upload command buffer as the base frame, so
-//                 minified colour and the ray-marched height field filter
-//                 instead of aliasing single texels.
+//   * shared    : the video array (slotCount × RGBA8, mip chain capped at 8
+//                 levels) and the derived roughness array (slotCount × R8,
+//                 base level), sampled by the video layer renderer. The albedo
+//                 chain is regenerated on the same upload command buffer as the
+//                 base frame, so minified colour and the ray-marched height
+//                 field filter instead of aliasing single texels.
 // A "decode everything" implementation would hold width*height*4 bytes for
 // every frame of every clip; logDiagnostics prints that comparison.
 //
@@ -157,9 +157,9 @@ public:
     VkSampler videoArraySampler() const;
     uint32_t videoArrayWidth() const;
 
-    // Derived per-frame material maps (same slots): RG = tangent-space normal
-    // XY, B = bump/height, A = roughness. The video layer uses the roughness
-    // channel; the Textures panel previews the full packed map.
+    // Derived per-frame roughness (same slots): one R8_UNORM channel, no mips.
+    // The video layer reads it through the (R,R,R,R) sampled view; the Textures
+    // panel previews the same channel.
     VkImageView videoDerivedArrayView() const;
     VkSampler videoDerivedArraySampler() const;
 
@@ -168,8 +168,9 @@ public:
     // slot or the video array is unavailable. Call invalidatePreviews() when
     // the ImGui descriptor pool is recreated (swapchain rebuild/shutdown).
     ImTextureID previewTexture(uint32_t slot);
-    // Live preview of one derived channel for a slot:
-    //   0 = normal (RG + blue Z), 1 = bump/height, 2 = roughness/specular.
+    // Live preview of a slot's derived roughness. The array stores roughness
+    // only, so every map id returns the same channel; kept for the preview-tab
+    // call sites.
     ImTextureID derivedPreviewTexture(uint32_t slot, uint32_t map);
     void invalidatePreviews();
 

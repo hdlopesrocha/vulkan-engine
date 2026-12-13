@@ -75,10 +75,13 @@ bool textures_ui::drawMaterialsTab(Context& ctx) {
         if (ImGui::BeginTabBar(tabBarId.c_str())) {
             for (size_t tabIndex = 0; tabIndex < std::size(kPreviewTabs); ++tabIndex) {
                 const PreviewTab &tab = kPreviewTabs[tabIndex];
+                MaterialProperties& previewMat = (*materials)[currentIndex];
+                const bool videoMat = previewMat.kind == MaterialKind::Video && videoPreviewProvider;
+                // Video materials store roughness only; there is no derived
+                // normal or height map to preview, so those tabs are hidden.
+                if (videoMat && (tab.mapIndex == 1 || tab.mapIndex == 2)) continue;
                 if (ImGui::BeginTabItem(tab.label)) {
                     const int map = tab.mapIndex;
-                    MaterialProperties& previewMat = (*materials)[currentIndex];
-                    const bool videoMat = previewMat.kind == MaterialKind::Video && videoPreviewProvider;
                     ImTextureID tex = 0;
                     if (videoMat) {
                         if (map <= 3) {
@@ -114,8 +117,8 @@ bool textures_ui::drawMaterialsTab(Context& ctx) {
                     ImGui::Spacing();
                     if (videoMat) {
                         ImGui::TextDisabled(
-                            "Video material: albedo is the live video slot; Normal/Height/"
-                            "Roughness are derived from the current frame.");
+                            "Video material: albedo is the live video slot and roughness is "
+                            "derived from the current frame. Normal/height maps are not stored.");
                         if (map > 3) {
                             ImGui::TextDisabled("AO keeps the material default for video.");
                         }

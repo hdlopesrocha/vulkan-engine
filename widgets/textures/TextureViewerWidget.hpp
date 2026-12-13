@@ -28,7 +28,8 @@ public:
     void setVideoSlotNamesProvider(std::function<std::vector<std::string>()> fn) { videoSlotNamesProvider = std::move(fn); }
     // Live preview for Video materials: (slot, map index) -> ImGui texture.
     // map index matches the PreviewTab order (0 albedo, 1 normal, 2 height,
-    // 3 roughness, 4 AO); derived maps are produced from the current frame.
+    // 3 roughness, 4 AO); video materials store roughness only, so the derived
+    // ids all map to the same derived roughness channel.
     void setVideoPreviewProvider(std::function<ImTextureID(uint32_t, int)> fn) { videoPreviewProvider = std::move(fn); }
     // Full video service: lets this panel list clips, assign one to the
     // current material, and expose play/pause/loop so playback is verifiable

@@ -38,7 +38,7 @@ Owns the precomputed, seamless noise texture array sampled by both material-mixi
 - Private `void release(VulkanApp* app)` — unregisters/removes sampler, views and image; used before regeneration and not part of the public API.
 
 ### `VideoTextureService` (`VideoTextureService.hpp`)
-On-demand video decoding into the dedicated video texture array plus derived normal/bump/roughness maps (the video layer reads roughness; the Albedo bump path generates the relief). The albedo array carries a full mip chain regenerated with every uploaded frame; `videoArraySampler()` exposes linear mip filtering for minified colour and explicit-LOD height sampling.
+On-demand video decoding into the dedicated video texture array plus a derived R8 roughness array (the video layer reads roughness; the Albedo bump path generates the relief). The albedo array carries a mip chain capped at 8 levels regenerated with every uploaded frame; `videoArraySampler()` exposes linear mip filtering for minified colour and explicit-LOD height sampling.
 - `static constexpr uint32_t kDefaultSlotCount = 8`
 - `VideoTextureService()`, `~VideoTextureService()`
 - Copy construction/assignment deleted.
@@ -51,8 +51,8 @@ On-demand video decoding into the dedicated video texture array plus derived nor
 - `void unloadVideo(uint32_t slot)`
 - `uint32_t slotCapacity() const`
 - `VkImageView videoArrayView() const`, `VkSampler videoArraySampler() const`, `uint32_t videoArrayWidth() const`
-- `VkImageView videoDerivedArrayView() const`, `VkSampler videoDerivedArraySampler() const`
-- `ImTextureID previewTexture(uint32_t slot)`, `ImTextureID derivedPreviewTexture(uint32_t slot, uint32_t map)`
+- `VkImageView videoDerivedArrayView() const`, `VkSampler videoDerivedArraySampler() const` — derived `R8_UNORM` roughness, same slots, no mips; the view remaps `(R,R,R,R)` so `.a` reads roughness.
+- `ImTextureID previewTexture(uint32_t slot)`, `ImTextureID derivedPreviewTexture(uint32_t slot, uint32_t map)` — `derivedPreviewTexture` ignores `map` and previews the single roughness channel.
 - `void invalidatePreviews()`
 - `size_t count() const`, `bool empty() const`
 - `VideoState state(size_t index) const`, `std::vector<VideoState> states() const`

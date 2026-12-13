@@ -17,7 +17,7 @@ Compute-pass index: the root texture-array layer generator plus the per-subsyste
 | `octree/` | [octree/API.md](octree/API.md) | GPU octree virtual refinement, Surface-Nets topology into packed pools and raymarch payload derivation. |
 | `physics/` | [physics/API.md](physics/API.md) | Generic particle simulation: spawn/integrate, spatial hash, contacts and solve/finalize. |
 | `vegetation/` | [vegetation/API.md](vegetation/API.md) | GPU grass placement from packed chunk geometry and the per-instance height bake. |
-| `video/` | [video/API.md](video/API.md) | Packed NV12 frame to RGBA8 layer conversion plus derived normal/height/roughness maps. |
+| `video/` | [video/API.md](video/API.md) | Packed NV12 frame to RGBA8 layer conversion plus a derived R8 roughness map. |
 | `wind/` | [wind/API.md](wind/API.md) | Persistent wind-trail particle advection in the shared `windSVF` field. |
 
 ## Parameters

@@ -25,24 +25,20 @@
 // linear exactly like every other albedo upload in TextureArrayManager (the
 // arrays store linear values, and the material shaders sample them raw).
 //
-// Besides albedo, the same dispatch derives a packed material map from the
-// current frame's luma (image analysis, no extra CPU work):
-//   R,G = tangent-space normal XY (RGBA8, 0.5 = flat), reconstructed Z in the
-//         video shader as sqrt(1 - x^2 - y^2);
-//   B   = bump/height (the frame luma);
-//   A   = roughness: smooth/high-contrast edges become glossier while flat
-//         areas keep the material's default roughness.
-// The video layer fragment shader uses only the roughness channel from this
-// map; the surface relief now comes from the Albedo-derived bump/carving height
-// field, and the normal/height channels remain available to the previews.
+// Besides albedo, the same dispatch derives a roughness value from the current
+// frame's luma (image analysis, no extra CPU work) and writes it into a
+// single-channel R8 array. The video layer fragment shader and the preview
+// tabs read roughness only; the sampled view remaps (R,R,R,R) so shaders that
+// read `.a` (the video shape fragments) keep working unchanged. Surface relief
+// comes from the Albedo-derived bump/carving height field, not from this map.
 layout(local_size_x = 16, local_size_y = 16) in;
 
 // R8 packed YUV plane (Y rows, then interleaved UV rows).
 layout(set = 0, binding = 0) uniform sampler2D yuvPlane;
 // Albedo array layer this frame belongs to (single-layer 2D view).
 layout(set = 0, binding = 1, rgba8) uniform image2D targetLayer;
-// Derived normal/bump/roughness array layer (single-layer 2D view, no mips).
-layout(set = 0, binding = 2, rgba8) uniform image2D derivedLayer;
+// Derived roughness array layer (single R8 channel, no mips).
+layout(set = 0, binding = 2, r8) uniform image2D derivedLayer;
 
 layout(push_constant) uniform VideoConvert {
     ivec4 lumaSize;    // .xy = luma w/h, .zw = chroma w/h (in chroma samples)
@@ -120,10 +116,11 @@ void main() {
 
     imageStore(targetLayer, dst, vec4(srgbToLinear(clamp(rgb, 0.0, 1.0)), 1.0));
 
-    // ── Derived material maps from the current frame ───────────────────────
+    // ── Derived roughness from the current frame ──────────────────────────
     // Central differences of luma in output-texel space. The frame is one
     // image, so this is image analysis at video resolution, once per decoded
-    // frame (not per rendered pixel).
+    // frame (not per rendered pixel). Strong edges read as glossy detail,
+    // smooth regions keep a matte default.
     const vec2 texel = 1.0 / vec2(pc.dstSize.xy);
     const float l = sampleLuma(uv - vec2(texel.x, 0.0));
     const float r = sampleLuma(uv + vec2(texel.x, 0.0));
@@ -132,12 +129,9 @@ void main() {
     const float gx = (r - l) * 0.5;
     const float gy = (b - t) * 0.5;
 
-    // Tangent-space normal (0.5 = flat); strength tuned for 1024^2 frames.
-    const vec2 nxy = clamp(vec2(-gx, -gy) * 8.0, vec2(-1.0), vec2(1.0));
-    // Bump = height (luma). Roughness = flat/complex contrast: strong edges
-    // read as glossy detail, smooth regions keep a matte default.
     const float contrast = sqrt(gx * gx + gy * gy);
     const float roughness = clamp(1.0 - contrast * 16.0, 0.15, 1.0);
 
-    imageStore(derivedLayer, dst, vec4(nxy * 0.5 + 0.5, clamp(Y, 0.0, 1.0), roughness));
+    // R8 storage: only the red component is written.
+    imageStore(derivedLayer, dst, vec4(roughness, 0.0, 0.0, 0.0));
 }

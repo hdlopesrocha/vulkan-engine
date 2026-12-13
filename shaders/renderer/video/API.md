@@ -12,7 +12,7 @@ Fragment interfaces for the video layer: analytic-SDF true displacement driven b
 ## Parameters
 
 - Set 1 binding 0 `videoArray`: albedo frames as a `sampler2DArray`. Both fragments read the slot from push constant `params.x` and the material from `params.y`.
-- Set 1 binding 1 `videoDerivedArray`: per-frame derived maps packed as RG = tangent-space normal XY, B = height, A = roughness, produced by `VideoYuvToRgba.comp`; sampled at LOD 0. Only the roughness channel feeds lighting.
+- Set 1 binding 1 `videoDerivedArray`: per-frame derived roughness as an R8 map, produced by `VideoYuvToRgba.comp` and sampled through a `(R,R,R,R)` view so `.a` carries the scalar value; sampled at LOD 0. Only roughness feeds lighting.
 - Packed Material `videoBump*` blocks (offsets 256..319) are decoded by [`../../includes/VideoBump.glsl`](../../includes/VideoBump.glsl): enable, extraction mode, transformation, power, smoothstep edges, threshold, height offset, levels, contrast, bump strength, signed world height scale and world-space spatial scale.
 - Scene block, material packing and brush/video map helpers: [`../../ubo/UniformObject.glsl`](../../ubo/UniformObject.glsl), [`../../ssbo/Material.glsl`](../../ssbo/Material.glsl), [`../../includes/SceneBindings.glsl`](../../includes/SceneBindings.glsl), [`../../includes/TextureMapping.glsl`](../../includes/TextureMapping.glsl).
 - The 48-byte `VideoTestPush` block is mirrored by `vulkan/pipeline/VideoTestShapePushConstants.hpp`.

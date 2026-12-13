@@ -8,11 +8,11 @@ Video frame conversion for the video material layer. One dispatch per uploaded f
 
 | File / folder | Purpose |
 |---------------|---------|
-| `VideoYuvToRgba.comp` | Reads the packed plane (luma rows followed by interleaved U/V chroma pairs, the NV12 byte layout), converts with the host-supplied colour matrix and limited/full range scaling, and writes `targetLayer` (RGBA8). A second `derivedLayer` image receives the tangent-space normal XY, height and roughness derived from the frame. |
+| `VideoYuvToRgba.comp` | Reads the packed plane (luma rows followed by interleaved U/V chroma pairs, the NV12 byte layout), converts with the host-supplied colour matrix and limited/full range scaling, and writes `targetLayer` (RGBA8). A second `derivedLayer` image receives one R8 roughness value derived from the frame's luma contrast. |
 
 ## Notes
 
 - Sampling is `texelFetch` plus manual bilinear filtering: the packed plane is one texture, so hardware filtering would mix luma and chroma at the plane boundary, and interleaved chroma needs per-channel filtering.
 - Planar `yuv420p` frames are interleaved into the NV12 layout by the uploader, so the shader has a single layout to handle; the negotiated pixel format is confirmed per clip by the host.
-- Bindings are set 0: binding 0 `yuvPlane` (sampler2D), binding 1 `targetLayer`, binding 2 `derivedLayer` (both rgba8 images).
-- The video layer reads only the derived roughness channel; its normal/height channels remain available to the Textures panel previews. Surface relief is generated from Albedo in [`vulkan/renderer/video/`](../../../vulkan/renderer/video/); see [`services/VideoTextureService.hpp`](../../../services/VideoTextureService.hpp).
+- Bindings are set 0: binding 0 `yuvPlane` (sampler2D), binding 1 `targetLayer` (`rgba8`), binding 2 `derivedLayer` (`r8`).
+- The derived array is a single roughness channel, sampled through a `(R,R,R,R)` view so the video layer and shape shaders keep reading `.a`. There is no derived normal or height map. Surface relief is generated from Albedo in [`vulkan/renderer/video/`](../../../vulkan/renderer/video/); see [`services/VideoTextureService.hpp`](../../../services/VideoTextureService.hpp).
