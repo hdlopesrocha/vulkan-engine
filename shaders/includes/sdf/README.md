@@ -16,11 +16,11 @@ Generic SDF framework shared by the SDF raymarcher, the procedural cloud shader 
 | `SdfSmoke.glsl` | Procedural smoke-bomb domain and bullet interaction: growth envelope, layered density, wind, tunnel/wake/ripple/shock fields and per-bullet time state. |
 | `effects/` | CPU brush effect mirrors (Perlin/Voronoi carve, Perlin/Sine distort). |
 | `operations/` | One file per CSG/blend operation plus `Repeat`, `EulerMat` and the `Combine` dispatcher. |
-| `primitives/` | One file per primitive plus the typed `Dispatcher`. |
+| `primitives/` | One file per primitive plus the typed `Dispatcher`; `TextGlyph.glsl` is a special atlas-backed primitive called directly by the SDF renderer. |
 
 ## Notes
 
 - Primitives never transform points themselves: `SdfModel` maps world to local and the evaluator passes local coordinates down; `SdfInstance` carries position, euler rotation and scale.
 - Operator, primitive, deform and material ids come from [`../../types/SdfOpType.glsl`](../../types/SdfOpType.glsl), [`SdfPrimitiveType.glsl`](../../types/SdfPrimitiveType.glsl), [`SdfDeformFlags.glsl`](../../types/SdfDeformFlags.glsl) and [`SdfMaterialType.glsl`](../../types/SdfMaterialType.glsl).
 - Consumers: [`renderer/sdf/SdfRenderer.frag`](../../renderer/sdf/SdfRenderer.frag), [`includes/weather/Clouds.glsl`](../weather/Clouds.glsl) and [`includes/brush/BrushSdf.glsl`](../brush/BrushSdf.glsl).
-- Descriptor layout for the generic renderer is declared by its own shaders: set 0 camera UBO, set 1 scene SSBOs, params UBO, scene depth and the smoke block.
+- Descriptor layout for the generic renderer is declared by its own shaders: set 0 camera UBO, set 1 scene SSBOs, params UBO, scene/water depth, the smoke block, glyph records (binding 11) and the glyph SDF atlas (binding 12).

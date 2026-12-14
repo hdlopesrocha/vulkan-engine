@@ -5,8 +5,8 @@
 // CPU scene builder: sdf/types/SdfContainer.hpp — identical layout, names
 // and offsets.
 // Offset table (verified against the C++ static_asserts):
-//   boundsMin 0, boundsMax 16, resX 28, resY 32, resZ 36, cellStart 40.
-// boundsMax starts at 16 (std430 vec3 alignment); 44..48 is std140-style size rounding to 16.
+//   boundsMin 0, boundsMax 16, resX 28, resY 32, resZ 36, cellStart 40, flags 44.
+// boundsMax starts at 16 (std430 vec3 alignment).
 // Per-container instance membership is CPU-only and not part of this struct.
 struct SdfContainer {
     vec3 boundsMin; // offset  0  world AABB min
@@ -15,6 +15,11 @@ struct SdfContainer {
     uint resY;      // offset 32
     uint resZ;      // offset 36
     uint cellStart; // offset 40  global cell-buffer start
+    uint flags;     // offset 44  SDF_CONTAINER_* hints
 };
+
+// Opaque text glyph container: the smoke march-start dither must not apply
+// (it can skip a thin glyph entirely).
+#define SDF_CONTAINER_TEXT 1u
 
 #endif // SDF_CONTAINER_GLSL

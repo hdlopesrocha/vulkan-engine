@@ -455,6 +455,40 @@ std::string AgentController::execute(const std::string& payload,
         return brush;
     };
 
+    auto textState = [&]() -> agentjson::Value {
+        agentjson::Value t = agentjson::Value::object();
+        if (!ctx_.sceneRenderer || !ctx_.sceneRenderer->sdfRenderer) return t;
+        const text::TextObject& object = ctx_.sceneRenderer->sdfRenderer->textObject();
+        const text::TextObject::Config& cfg = object.config();
+        const text::TextStats& st = object.stats();
+        t["enabled"] = agentjson::Value(cfg.enabled);
+        t["text"] = agentjson::Value(cfg.text);
+        t["font"] = agentjson::Value(cfg.fontPath);
+        t["height"] = agentjson::Value(cfg.heightMeters);
+        t["width"] = agentjson::Value(cfg.widthMeters);
+        t["depth"] = agentjson::Value(cfg.depthMeters);
+        t["letterSpacing"] = agentjson::Value(cfg.letterSpacingEm);
+        t["wordSpacing"] = agentjson::Value(cfg.wordSpacingEm);
+        t["lineSpacing"] = agentjson::Value(cfg.lineSpacing);
+        t["position"] = agentVec3(cfg.position);
+        t["rotation"] = agentVec3(glm::degrees(cfg.rotation));
+        t["scale"] = agentjson::Value(cfg.scale);
+        t["color"] = agentVec3(glm::vec3(cfg.color));
+        t["roughness"] = agentjson::Value(cfg.roughness);
+        t["metallic"] = agentjson::Value(cfg.metallic);
+        t["emission"] = agentjson::Value(cfg.emissionIntensity);
+        t["glyphs"] = agentjson::Value(static_cast<unsigned>(st.glyphCount));
+        t["uniqueGlyphs"] = agentjson::Value(static_cast<unsigned>(st.uniqueGlyphCount));
+        t["pixelsPerEm"] = agentjson::Value(static_cast<unsigned>(st.pixelsPerEm));
+        t["atlasWidth"] = agentjson::Value(static_cast<unsigned>(st.atlasWidth));
+        t["atlasHeight"] = agentjson::Value(static_cast<unsigned>(st.atlasHeight));
+        t["boundsWidth"] = agentjson::Value(st.widthMeters);
+        t["boundsHeight"] = agentjson::Value(st.heightMeters);
+        t["xStretch"] = agentjson::Value(st.xStretch);
+        t["error"] = agentjson::Value(object.error());
+        return t;
+    };
+
     auto deferBrush = [&](const BrushEntry& entry, const glm::vec3& sweepStart) -> std::string {
         if (!result) return "internal error: no deferred result slot";
         AgentBrushTask task;
@@ -487,6 +521,7 @@ std::string AgentController::execute(const std::string& payload,
             "brush.stroke", "brush.undo", "brush.clearHistory",
             "mixer.set", "mixer.list",
             "debug.set", "debug.list",
+            "text.state", "text.set", "text.clear",
             "render",
         };
         agentjson::Value commands = agentjson::Value::array();
@@ -516,6 +551,131 @@ std::string AgentController::execute(const std::string& payload,
         out["render"]["width"] = agentjson::Value(static_cast<double>(width));
         out["render"]["height"] = agentjson::Value(static_cast<double>(height));
         out["render"]["captureAvailable"] = agentjson::Value(captureAvailable);
+        out["text"] = textState();
+        return agentjson::dump(out);
+    }
+
+    // ── Font-to-SDF text ─────────────────────────────────────────────────
+    if (name == "text.state") {
+        out["text"] = textState();
+        return agentjson::dump(out);
+    }
+    if (name == "text.clear") {
+        if (!ctx_.sceneRenderer || !ctx_.sceneRenderer->sdfRenderer)
+            return error("no active SDF renderer");
+        text::TextObject::Config& cfg =
+            ctx_.sceneRenderer->sdfRenderer->textObject().config();
+        cfg.text.clear();
+        ctx_.sceneRenderer->sdfRenderer->applyText();
+        out["text"] = textState();
+        return agentjson::dump(out);
+    }
+    if (name == "text.set") {
+        if (!ctx_.sceneRenderer || !ctx_.sceneRenderer->sdfRenderer)
+            return error("no active SDF renderer");
+        auto& object = ctx_.sceneRenderer->sdfRenderer->textObject();
+        text::TextObject::Config& cfg = object.config();
+        bool changed = false;
+        if (const auto* v = command.find("enabled")) {
+            if (!v->isBool()) return error("enabled must be a boolean");
+            cfg.enabled = v->asBool();
+            changed = true;
+        }
+        if (const auto* v = command.find("text")) {
+            if (!v->isString()) return error("text must be a string");
+            cfg.text = v->asString();
+            cfg.enabled = true;
+            changed = true;
+        }
+        const auto* font = command.find("font");
+        if (!font) font = command.find("fontPath");
+        if (font) {
+            if (!font->isString()) return error("font must be a string path");
+            cfg.fontPath = font->asString();
+            changed = true;
+        }
+        if (command.getBool("reloadFont", false)) {
+            object.reloadFont();
+            changed = true;
+        }
+        const auto* height = command.find("height");
+        if (height) {
+            if (!height->isNumber()) return error("height must be a number (metres)");
+            cfg.heightMeters = std::clamp(static_cast<float>(height->asNumber()), 0.01f, 100.0f);
+            changed = true;
+        }
+        const auto* width = command.find("width");
+        if (width) {
+            if (!width->isNumber()) return error("width must be a number (metres, 0 = auto)");
+            cfg.widthMeters = std::clamp(static_cast<float>(width->asNumber()), 0.0f, 100.0f);
+            changed = true;
+        }
+        const auto* depth = command.find("depth");
+        if (depth) {
+            if (!depth->isNumber()) return error("depth must be a number (metres)");
+            cfg.depthMeters = std::clamp(static_cast<float>(depth->asNumber()), 0.001f, 10.0f);
+            changed = true;
+        }
+        const auto* spacing = command.find("letterSpacing");
+        if (spacing) {
+            cfg.letterSpacingEm = static_cast<float>(spacing->asNumber());
+            changed = true;
+        }
+        const auto* wordSpacing = command.find("wordSpacing");
+        if (wordSpacing) {
+            cfg.wordSpacingEm = static_cast<float>(wordSpacing->asNumber());
+            changed = true;
+        }
+        const auto* lineSpacing = command.find("lineSpacing");
+        if (lineSpacing) {
+            cfg.lineSpacing = std::clamp(static_cast<float>(lineSpacing->asNumber()), 0.5f, 3.0f);
+            changed = true;
+        }
+        const auto* position = command.find("position");
+        if (position) {
+            if (!agentReadVec3(position, cfg.position)) return error("position must be [x,y,z]");
+            changed = true;
+        }
+        const auto* rotation = command.find("rotation");
+        if (rotation) {
+            glm::vec3 degrees;
+            if (!agentReadVec3(rotation, degrees)) return error("rotation must be [x,y,z] degrees");
+            cfg.rotation = glm::radians(degrees);
+            changed = true;
+        }
+        const auto* scale = command.find("scale");
+        if (scale) {
+            cfg.scale = std::clamp(static_cast<float>(scale->asNumber()), 0.01f, 100.0f);
+            changed = true;
+        }
+        const auto* color = command.find("color");
+        if (color) {
+            if (!color->isArray() || color->items().size() < 3)
+                return error("color must be [r,g,b] or [r,g,b,a]");
+            cfg.color = glm::vec4(
+                static_cast<float>(color->items()[0].asNumber()),
+                static_cast<float>(color->items()[1].asNumber()),
+                static_cast<float>(color->items()[2].asNumber()),
+                color->items().size() > 3 ? static_cast<float>(color->items()[3].asNumber()) : 1.0f);
+            changed = true;
+        }
+        const auto* roughness = command.find("roughness");
+        if (roughness) {
+            cfg.roughness = std::clamp(static_cast<float>(roughness->asNumber()), 0.0f, 1.0f);
+            changed = true;
+        }
+        const auto* metallic = command.find("metallic");
+        if (metallic) {
+            cfg.metallic = std::clamp(static_cast<float>(metallic->asNumber()), 0.0f, 1.0f);
+            changed = true;
+        }
+        const auto* emission = command.find("emission");
+        if (emission) {
+            cfg.emissionIntensity = std::max(0.0f, static_cast<float>(emission->asNumber()));
+            changed = true;
+        }
+        if (changed) ctx_.sceneRenderer->sdfRenderer->applyText();
+        out["text"] = textState();
         return agentjson::dump(out);
     }
 

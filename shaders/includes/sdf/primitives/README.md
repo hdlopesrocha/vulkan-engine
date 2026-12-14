@@ -15,9 +15,10 @@ One file per SDF primitive plus the typed dispatcher. Every primitive shares the
 | `Torus.glsl` / `Plane.glsl` | Torus around Y (major/minor radii) and a normal/offset plane. |
 | `Flame.glsl` | Tapered base-anchored flame: round cone with two different cap radii, used by the flame instances. |
 | `Smoke.glsl` | Smoke's static maximum-radius sphere; growth over time is applied by the smoke march, not the primitive. |
+| `TextGlyph.glsl` | `sdTextGlyph(p, record, halfDepth, axisScale, atlas)`: samples the R16 glyph SDF atlas through `SdfGlyphRecord`, scales the 2D/Z terms per axis into a world-unit distance and combines them with the local-Z slab. Not part of `sdfPrimitive()` (it needs the record + sampler bound in `SdfRenderer.frag`). |
 
 ## Notes
 
 - Primitive ids live in [`../../../types/SdfPrimitiveType.glsl`](../../../types/SdfPrimitiveType.glsl) (`SDF_PRIM_*`) and mirror `sdf/types/SdfPrimitiveType.hpp`; ids are stable, and retired values such as the old rock primitive are left as gaps.
 - Parameter packing (`p0`/`p1` per primitive) matches `sdf/types/SdfDefinition.hpp` and `sdf/types/SdfScene.cpp`; each file documents its own component letters.
-- Consumers: the generic SDF renderer and the volumetric cloud shader through [`../SdfPrimitives.glsl`](../SdfPrimitives.glsl), plus the brush stack for its brush shape.
+- Consumers: the generic SDF renderer and the volumetric cloud shader through [`../SdfPrimitives.glsl`](../SdfPrimitives.glsl), plus the brush stack for its brush shape. `TextGlyph.glsl` is included directly by `SdfRenderer.frag` after the set=1 binding 11/12 declarations.

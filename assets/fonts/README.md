@@ -1,7 +1,9 @@
 # `assets/fonts/`
 
-Runtime font assets copied into `bin/assets/fonts/` by the build. The folder holds
-the two ImGui font families plus the Font Awesome icon font.
+Runtime font assets copied into `bin/assets/fonts/` by the build. The folder
+holds the two ImGui font families plus the Font Awesome icon font; the same
+TTF/OTF files are valid inputs for the font-to-SDF text object, which can also
+load any other font path available to the process.
 
 ## Contents
 
@@ -23,6 +25,10 @@ the two ImGui font families plus the Font Awesome icon font.
 - `widgets/RadialMenuIcons.hpp` maps radial-menu icons to codepoints from the
   Font Awesome font.
 - The Makefile copies `assets/fonts/` next to the executable during a build.
+- `text::FontFace` (Font-to-SDF 3D text) loads TTF/OTF outlines through
+  FreeType and shapes with HarfBuzz. The default text font is
+  `assets/fonts/Rajdhani-Medium.ttf`; the text widget/agent may point at any
+  other font file. See [`../../docs/text-sdf.md`](../../docs/text-sdf.md).
 
 ## Sources
 

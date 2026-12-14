@@ -147,6 +147,11 @@ bool VulkanResourceManager::removeDeviceMemory(VkDeviceMemory mem) {
 }
 bool VulkanResourceManager::removeImage(VkImage img) { std::lock_guard<std::mutex> lk(mtx); return images.erase((uintptr_t)img) > 0; }
 bool VulkanResourceManager::removeImageView(VkImageView iv) { std::lock_guard<std::mutex> lk(mtx); return imageViews.erase((uintptr_t)iv) > 0; }
+bool VulkanResourceManager::removeImageVma(VkImage img) {
+    std::lock_guard<std::mutex> lk(mtx);
+    vmaImageAllocations.erase((uintptr_t)img);
+    return images.erase((uintptr_t)img) > 0;
+}
 bool VulkanResourceManager::removeSampler(VkSampler s) { std::lock_guard<std::mutex> lk(mtx); return samplers.erase((uintptr_t)s) > 0; }
 bool VulkanResourceManager::removeBuffer(VkBuffer b) {
     std::lock_guard<std::mutex> lk(mtx);

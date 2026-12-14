@@ -4,6 +4,7 @@
 #include "../../types/SdfContainer.glsl"
 #include "../../types/SdfDefinition.glsl"
 #include "../../types/SdfDeformFlags.glsl"
+#include "../../types/SdfGlyphRecord.glsl"
 #include "../../types/SdfGridCell.glsl"
 #include "../../types/SdfInstance.glsl"
 #include "../../types/SdfMaterial.glsl"
@@ -84,6 +85,16 @@ layout(std140, set = 1, binding = 6) uniform SdfParamsBlock {
 };
 layout(set = 1, binding = 7) uniform sampler2D sdfSceneDepth;
 layout(set = 1, binding = 9) uniform sampler2D sdfWaterDepth;
+// Text glyphs: one atlas for the whole text object (set=1 binding=12) and one
+// record per unique glyph (binding=11). TextGlyph instances carry the record
+// index in SdfInstance::glyphIdx.
+layout(set = 1, binding = 12) uniform sampler2D sdfGlyphAtlas;
+layout(std430, set = 1, binding = 11) readonly buffer SdfGlyphBuffer {
+    SdfGlyphRecord sdfGlyphs[];
+};
+// Needs the atlas sampler + record, so it is not part of sdfPrimitive()'s
+// (p, p0, p1) dispatcher; sdfEvalInstance() calls it for SDF_PRIM_TEXT_GLYPH.
+#include "../../includes/sdf/primitives/TextGlyph.glsl"
 // SDF march counters (SdfProfileCounters, set=1 binding 10): fragment-atomic
 // target written ONLY while the profiler gate is non-zero, so the default
 // path pays a uniform branch and no atomics. Layout shared with
@@ -200,6 +211,18 @@ float sdfEvalInstance(vec3 wpos, SdfInstance inst, SdfDefinition def,
     // performs any transform itself.
     float ds;
     vec3 q = sdfWorldToLocal(wpos, inst, ds);
+    if (def.prim == SDF_PRIM_TEXT_GLYPH) {
+        // Text returns an exact world-unit distance from its two anisotropic
+        // terms, so it bypasses the generic `d * ds` min-axis conversion.
+        vec3 axisScale = vec3(
+            max(inst.scale, 1e-4) * max(inst.radiusScale, 1e-4),
+            max(inst.scale, 1e-4) * max(inst.heightScale, 1e-4),
+            max(inst.scale, 1e-4) * max(inst.radiusScale, 1e-4));
+        uint glyphIndex = inst.glyphIdx;
+        return (glyphIndex < uint(sdfGlyphs.length()))
+            ? sdTextGlyph(q, sdfGlyphs[glyphIndex], def.params0.x, axisScale, sdfGlyphAtlas)
+            : 1e5;
+    }
     if (def.prim == SDF_PRIM_SMOKE) {
         return smokeMarchSDF(q, def, time) * ds;
     }
@@ -422,7 +445,7 @@ void main() {
     // the coherent per-pixel step phase that drew dashed rings along cloud
     // silhouettes (each ray entered the volume at the same step offset).
     // Scaled by the noise wavelength so small/flame scenes stay unaffected.
-    {
+    if ((cont.flags & SDF_CONTAINER_TEXT) == 0u) {
         float wlJ = 1.0 / clamp(smokeGpu.tuning.noiseScale, 0.001, 0.5);
         float jU = float(sdfHashU(uvec3(uvec2(gl_FragCoord.xy), 7u))) * (1.0 / 4294967295.0);
         tEnter += jU * 0.125 * wlJ;
@@ -721,7 +744,10 @@ void main() {
         // render mode.
         bool smokeSolid = (bestDef.prim == SDF_PRIM_SMOKE) &&
                           (smokeGpu.tuning.shape > 0.5);
-        if (dBest < eps && (renderMode == 0u || renderMode == 3u || smokeSolid)) {
+        // Text is an opaque surface in every render mode: the volumetric modes
+        // belong to the fire/smoke effect path, not to typography.
+        bool textSolid = (bestDef.prim == SDF_PRIM_TEXT_GLYPH);
+        if (dBest < eps && (renderMode == 0u || renderMode == 3u || smokeSolid || textSolid)) {
             if (sdfProf) atomicAdd(sdfCounters[4], 1u);
             float e = max(eps * 2.0, 0.004);
             // H7: tiered normal reconstruction on the C3 distance uniforms
@@ -934,6 +960,11 @@ void main() {
             // Volume already resolved behind us (or a surface mode, handled
             // by the zero-crossing hit above): sphere-trace through without
             // accumulating so fire ahead still marches normally.
+            dt = clamp(dBest * safety, minStep, maxStep);
+        } else if (bestDef.prim == SDF_PRIM_TEXT_GLYPH) {
+            // Text is an opaque surface only. In volume/emissive modes a
+            // sample that has not reached the hit epsilon must keep
+            // sphere-tracing instead of falling into the fire density path.
             dt = clamp(dBest * safety, minStep, maxStep);
         } else {
         if (dBest < eps) {

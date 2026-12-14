@@ -25,6 +25,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `secondary_sdf_primitives.md`, `secondary_sdf_blending.md` | GPU-only secondary SDF relief primitives and smooth source-to-target blending. |
 | `composite_brush.md` | Recursive composite SDF brushes: CPU composition model, CPU→GPU compilation, flattened instruction execution, caching and serialization. |
 | `videos.md` | Video texture array, on-demand decode, video materials and playback. |
+| `text-sdf.md` | Font-to-SDF 3D text: FreeType outlines, HarfBuzz shaping, per-glyph R16 SDFs, extrusion, bounding volumes, caching and GPU atlas/binding integration. |
 | `video_performance_analysis.tex` | Independent performance analysis of the current displaced-SDF video pipeline: decode/upload, SDF march/LOD, derived maps, mipmaps with prioritized recommendations. |
 | `virtual_refinement.md` | Legacy no-op vertex-refinement dispatch; the mesher uses the Surface-Nets mass point. |
 | `water_droplets.md` | GPU water-droplet particle simulation and ray-marched rendering. |

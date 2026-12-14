@@ -177,6 +177,10 @@ Radial HUD with page/subpage/texture/label/HSV rings and a navigation stack.
 - `int GetHoveredLabel() const` / `void SetCurrentItem(int index)` — label-ring hover and active item.
 - `float GetHSVSliderValue() const` / `std::string GetHSVSliderName() const` — HSV-ring value and name.
 
+### `TextWidget` (`TextWidget.hpp`) — public `Widget`
+- `explicit TextWidget(SdfRenderer* sdf)` — binds the SDF renderer (not owned).
+- `void render() override` — edits `TextObject::Config`; any change calls `SdfRenderer::applyText()`. `Reload font` calls `TextObject::reloadFont()` first. Shows glyph count, unique glyphs, atlas size, SDF px/em and text bounds.
+
 ### `RaymarchWidget` (`RaymarchWidget.hpp`)
 
 SDF raymarch effect editor bound directly to `SdfRenderer`'s `SdfEffectConfig`.

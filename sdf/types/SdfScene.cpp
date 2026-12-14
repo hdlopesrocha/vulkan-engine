@@ -106,6 +106,12 @@ glm::vec3 localHalfExtents(SdfPrimitiveType prim, const glm::vec4& p0,
             // SDF grass retired (bladed grass in VegetationRenderer). No instances.
             return glm::vec3(0.001f);
         }
+        case SdfPrimitiveType::TextGlyph: {
+            // Exact bounds come from the SdfGlyphRecord in
+            // computeInstanceBounds(); this fallback only keeps the switch
+            // exhaustive.
+            return glm::vec3(std::max(uni * 0.5f, 0.001f));
+        }
     }
     return glm::vec3(0.5f * uni);
 }
@@ -132,12 +138,18 @@ uint32_t SdfScene::addDefinition(const SdfDefinition& d) {
     return static_cast<uint32_t>(definitions_.size() - 1);
 }
 
+uint32_t SdfScene::addGlyph(const SdfGlyphRecord& glyph) {
+    glyphs_.push_back(glyph);
+    return static_cast<uint32_t>(glyphs_.size() - 1);
+}
+
 uint32_t SdfScene::addMaterial(const SdfMaterial& m) {
     materials_.push_back(m);
     return static_cast<uint32_t>(materials_.size() - 1);
 }
 
-uint32_t SdfScene::addContainer(const glm::vec3& minp, const glm::vec3& maxp, glm::uvec3 res) {
+uint32_t SdfScene::addContainer(const glm::vec3& minp, const glm::vec3& maxp,
+                                glm::uvec3 res, uint32_t flags) {
     SdfContainer c;
     c.boundsMin = minp;
     c.boundsMax = maxp;
@@ -145,6 +157,7 @@ uint32_t SdfScene::addContainer(const glm::vec3& minp, const glm::vec3& maxp, gl
     c.resY = std::max(res.y, 1u);
     c.resZ = std::max(res.z, 1u);
     c.cellStart = 0u;
+    c.flags = flags;
     containers_.push_back(c);
     return static_cast<uint32_t>(containers_.size() - 1);
 }
@@ -161,6 +174,8 @@ uint32_t SdfScene::addInstance(const SdfInstance& in) {
 void SdfScene::clear() {
     definitions_.clear();
     materials_.clear();
+    glyphs_.clear();
+    glyphAtlas_.reset();
     instances_.clear();
     containers_.clear();
     cells_.clear();
@@ -177,13 +192,30 @@ BoundingBox SdfScene::computeInstanceBounds(const SdfInstance& in) const {
         const float uni = std::max(in.scale, 0.0001f);
         const float radial = uni * std::max(in.radiusScale, 0.0001f);
         const float height = uni * std::max(in.heightScale, 0.0001f);
-        half = localHalfExtents(def.prim, def.params0, radial, height, uni);
-        pad = deformationPadding(def, turbulence);
-        if (def.prim == SdfPrimitiveType::Flame) {
-            // Spike displacement is spikiness (local) * instance scale in
-            // world units; without this, giant spiky flames escape their
-            // bounds and get wrongly culled by the bound test / grid.
-            pad += std::max(def.params1.y, 0.0f) * uni;
+        if (def.prim == SdfPrimitiveType::TextGlyph &&
+            in.glyphIdx < glyphs_.size()) {
+            // The glyph record is the authoritative geometry extent:
+            // params.yz are the tight outline half extents and params0.x is
+            // the local half depth. localBounds is larger (it covers the SDF
+            // distance padding) and is only used for atlas UV mapping. No
+            // deformation padding: a text glyph is an undeformed extrusion.
+            // The small epsilon keeps the surface strictly inside the AABB
+            // under float rounding at the entry/exit faces.
+            const SdfGlyphRecord& g = glyphs_[in.glyphIdx];
+            half = glm::vec3(
+                std::max(g.params.y * radial, 0.0f),
+                std::max(g.params.z * height, 0.0f),
+                std::max(def.params0.x * radial, 0.0f));
+            pad = std::max(uni * 1.0e-4f, 1.0e-5f);
+        } else {
+            half = localHalfExtents(def.prim, def.params0, radial, height, uni);
+            pad = deformationPadding(def, turbulence);
+            if (def.prim == SdfPrimitiveType::Flame) {
+                // Spike displacement is spikiness (local) * instance scale in
+                // world units; without this, giant spiky flames escape their
+                // bounds and get wrongly culled by the bound test / grid.
+                pad += std::max(def.params1.y, 0.0f) * uni;
+            }
         }
     } else {
         half = glm::vec3(0.5f * std::max(in.scale, 0.0001f));
@@ -291,6 +323,14 @@ SdfScene SdfScene::merge(const SdfScene& a, const SdfScene& b) {
     out.definitions_.insert(out.definitions_.end(), b.definitions_.begin(), b.definitions_.end());
     out.materials_ = a.materials_;
     out.materials_.insert(out.materials_.end(), b.materials_.begin(), b.materials_.end());
+    // Glyph records are referenced by TextGlyph instances through glyphIdx.
+    // Concatenate them and rebase the appended instances below. A merged scene
+    // carries one atlas; only the text scene owns one, so the first non-null
+    // atlas wins (the text builder is the sole producer).
+    const uint32_t glyphBase = static_cast<uint32_t>(a.glyphs_.size());
+    out.glyphs_ = a.glyphs_;
+    out.glyphs_.insert(out.glyphs_.end(), b.glyphs_.begin(), b.glyphs_.end());
+    out.glyphAtlas_ = a.glyphAtlas_ ? a.glyphAtlas_ : b.glyphAtlas_;
     const uint32_t defBase = static_cast<uint32_t>(a.definitions_.size());
     const uint32_t matBase = static_cast<uint32_t>(a.materials_.size());
     const uint32_t contBase = static_cast<uint32_t>(a.containers_.size());
@@ -306,6 +346,12 @@ SdfScene SdfScene::merge(const SdfScene& a, const SdfScene& b) {
         ni.defIdx += defBase;
         ni.matIdx += matBase;
         ni.containerIdx += contBase;
+        // Only TextGlyph reads glyphIdx; rebase it against the concatenated
+        // record array after the definition remap.
+        if (ni.defIdx < out.definitions_.size() &&
+            out.definitions_[ni.defIdx].prim == SdfPrimitiveType::TextGlyph) {
+            ni.glyphIdx += glyphBase;
+        }
         out.instances_.push_back(ni);
     }
     return out;

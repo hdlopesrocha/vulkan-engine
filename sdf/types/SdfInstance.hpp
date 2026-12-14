@@ -7,9 +7,11 @@
 //
 // position/rotation are conceptual vectors (SdfModel transform);
 // scale/heightScale/radiusScale/intensity/seed and the palette indices are
-// independent scalars. boundsMin/boundsMax are the precomputed (rotated)
-// world AABB used by the shader's bound test and the CPU grid build, so the
-// same struct can be uploaded without any conversion.
+// independent scalars. glyphIdx selects a SdfGlyphRecord for
+// SdfPrimitiveType::TextGlyph (unused by other primitives). boundsMin/boundsMax
+// are the precomputed (rotated) world AABB used by the shader's bound test and
+// the CPU grid build, so the same struct can be uploaded without any
+// conversion.
 //
 // Member alignment is pinned with alignas to the std430 vector rules
 // (vec2 -> 8, vec3/vec4 -> 16) so the layout never depends on glm packing.
@@ -29,7 +31,10 @@ struct SdfInstance {
     uint32_t defIdx = 0u;                   // offset 44  definition index
     uint32_t matIdx = 0u;                   // offset 48  material index
     uint32_t containerIdx = 0u;             // offset 52  owning container (CPU grid build)
-    // offset 56..64 is padding: boundsMin must start at a 16-byte boundary.
+    // Index into the merged SdfScene glyph record array. Only TextGlyph reads
+    // it; it fills std430 padding, so sizeof stays 96 bytes.
+    uint32_t glyphIdx = 0u;                 // offset 56
+    // offset 60..64 is padding: boundsMin must start at a 16-byte boundary.
     alignas(16) glm::vec3 boundsMin{0.0f};  // offset 64  world AABB min
     // offset 76..80 is padding: boundsMax must start at a 16-byte boundary.
     alignas(16) glm::vec3 boundsMax{0.0f};  // offset 80  world AABB max
@@ -46,5 +51,6 @@ static_assert(offsetof(SdfInstance, seed) == 40, "seed offset");
 static_assert(offsetof(SdfInstance, defIdx) == 44, "defIdx offset");
 static_assert(offsetof(SdfInstance, matIdx) == 48, "matIdx offset");
 static_assert(offsetof(SdfInstance, containerIdx) == 52, "containerIdx offset");
+static_assert(offsetof(SdfInstance, glyphIdx) == 56, "glyphIdx offset");
 static_assert(offsetof(SdfInstance, boundsMin) == 64, "boundsMin offset");
 static_assert(offsetof(SdfInstance, boundsMax) == 80, "boundsMax offset");

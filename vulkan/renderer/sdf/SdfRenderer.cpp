@@ -27,6 +27,7 @@ void SdfRenderer::init(VulkanApp* app) {
     createCubeBuffers(app);
     createDescriptorSet(app);
     depthSampler = app->createSamplerLinearClamp("SdfRenderer: sceneDepthSampler");
+    glyphAtlasSampler = app->createSamplerLinearClamp("SdfRenderer: glyphAtlasSampler");
     // Params UBOs: one per slot, created once (fixed size, never regrown).
     // SdfParamsUBO natural fields; defaults match the fragment shader
     // fallbacks so a zero time still raymarches sanely.
@@ -63,6 +64,9 @@ void SdfRenderer::init(VulkanApp* app) {
         if (profileBuffers_[s].mappedData)
             std::memset(profileBuffers_[s].mappedData, 0, sizeof(SdfProfileCounters));
         writeSlotBinding(s, 10, profileBuffers_[s], VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+        // Binding 12 must be valid before the first draw even when no text is
+        // enabled: use a 1x1 "surface everywhere" placeholder atlas.
+        createGlyphAtlasPlaceholder(s);
     }
     profileCountersSupported_ = app->fragmentStoresAndAtomicsSupported;
     sceneDirtySlots_.fill(true);
@@ -150,15 +154,98 @@ void SdfRenderer::createCubeBuffers(VulkanApp* app) {
     indexCount = static_cast<uint32_t>(indices.size());
 }
 
+void SdfRenderer::createGlyphAtlasPlaceholder(uint32_t slot) {
+    if (!app_ || slot >= SDF_FRAMES) return;
+    SdfFrameSlot& f = slots[slot];
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    RendererUtils::createImage2DWithVma(
+        app_->getDevice(), app_, 1u, 1u, VK_FORMAT_R16_UNORM,
+        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        VK_IMAGE_ASPECT_COLOR_BIT, "SdfRenderer: glyphAtlasPlaceholder",
+        f.glyphAtlasImage, f.glyphAtlasAllocation, memory, f.glyphAtlasView);
+    f.glyphAtlasWidth = 1u;
+    f.glyphAtlasHeight = 1u;
+    f.glyphAtlasLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    f.glyphAtlasRevision = 0u;
+    // 0 encodes +range (empty space): a slot whose real atlas has not been
+    // staged yet must not render a solid placeholder box.
+    const uint16_t value = 0u;
+    Buffer staging = app_->createBuffer(sizeof(value), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (staging.mappedData) std::memcpy(staging.mappedData, &value, sizeof(value));
+    app_->transitionImageLayout(f.glyphAtlasImage, VK_FORMAT_R16_UNORM,
+        VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, 1);
+    app_->copyBufferToImage(staging.buffer, f.glyphAtlasImage, 1u, 1u);
+    app_->transitionImageLayout(f.glyphAtlasImage, VK_FORMAT_R16_UNORM,
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 1);
+    f.glyphAtlasLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    app_->destroyBuffer(staging);
+    if (f.glyphAtlasView != VK_NULL_HANDLE && sdfSets[slot] != VK_NULL_HANDLE &&
+        glyphAtlasSampler != VK_NULL_HANDLE) {
+        DescriptorWriter writer(app_->getDevice());
+        writer.writeImage(sdfSets[slot], 12, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            glyphAtlasSampler, f.glyphAtlasView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        writer.flush();
+    }
+}
+
+void SdfRenderer::ensureGlyphAtlasSlot(uint32_t slot, uint32_t width, uint32_t height) {
+    if (!app_ || slot >= SDF_FRAMES || width == 0u || height == 0u) return;
+    SdfFrameSlot& f = slots[slot];
+    if (f.glyphAtlasImage != VK_NULL_HANDLE &&
+        f.glyphAtlasWidth == width && f.glyphAtlasHeight == height) {
+        return;
+    }
+    // The slot's previous frame is fenced before prepareCull/flush runs, so
+    // the old per-slot image and view can be released immediately.
+    if (f.glyphAtlasView != VK_NULL_HANDLE) {
+        app_->resources.removeImageView(f.glyphAtlasView);
+        vkDestroyImageView(app_->getDevice(), f.glyphAtlasView, nullptr);
+        f.glyphAtlasView = VK_NULL_HANDLE;
+    }
+    if (f.glyphAtlasImage != VK_NULL_HANDLE) {
+        app_->resources.removeImageVma(f.glyphAtlasImage);
+        vmaDestroyImage(app_->getVmaAllocator(), f.glyphAtlasImage, f.glyphAtlasAllocation);
+        f.glyphAtlasImage = VK_NULL_HANDLE;
+        f.glyphAtlasAllocation = VK_NULL_HANDLE;
+    }
+    if (f.glyphAtlasStaging.buffer != VK_NULL_HANDLE) app_->destroyBuffer(f.glyphAtlasStaging);
+    f.glyphAtlasStagingSize = 0u;
+
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    RendererUtils::createImage2DWithVma(
+        app_->getDevice(), app_, width, height, VK_FORMAT_R16_UNORM,
+        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        VK_IMAGE_ASPECT_COLOR_BIT, "SdfRenderer: glyphAtlas",
+        f.glyphAtlasImage, f.glyphAtlasAllocation, memory, f.glyphAtlasView);
+    f.glyphAtlasWidth = width;
+    f.glyphAtlasHeight = height;
+    f.glyphAtlasLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    f.glyphAtlasRevision = 0u;
+    f.glyphAtlasStagingSize = static_cast<VkDeviceSize>(width) * height * sizeof(uint16_t);
+    f.glyphAtlasStaging = app_->createBuffer(
+        f.glyphAtlasStagingSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (f.glyphAtlasView != VK_NULL_HANDLE && sdfSets[slot] != VK_NULL_HANDLE &&
+        glyphAtlasSampler != VK_NULL_HANDLE) {
+        DescriptorWriter writer(app_->getDevice());
+        writer.writeImage(sdfSets[slot], 12, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            glyphAtlasSampler, f.glyphAtlasView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        writer.flush();
+    }
+}
+
 void SdfRenderer::createDescriptorSet(VulkanApp* app) {
     DescriptorAllocator descAlloc{app->getDevice(), app};
 
-    // set=1 bindings 0..10: 0 instances, 1 definitions, 2 materials,
+    // set=1 bindings 0..12: 0 instances, 1 definitions, 2 materials,
     // 3 containers, 4 gridCells, 5 gridIndices, 6 params UBO, 7 sceneDepth,
     // 8 smoke state (tuning + bullets + H4 tracer sphere, fragment only), 9 waterDepth
     // (rasterized water surface, fragment only), 10 march counters
-    // (SdfProfileCounters, fragment atomics, gated by counters[5]).
-    VkDescriptorSetLayoutBinding bindings[11]{};
+    // (SdfProfileCounters, fragment atomics, gated by counters[5]),
+    // 11 glyph records (SdfGlyphRecord), 12 glyph SDF atlas (R16_UNORM).
+    VkDescriptorSetLayoutBinding bindings[13]{};
     auto storage = [&](uint32_t b, VkShaderStageFlags stages) {
         bindings[b].binding = b;
         bindings[b].descriptorCount = 1;
@@ -173,6 +260,7 @@ void SdfRenderer::createDescriptorSet(VulkanApp* app) {
     storage(4, VK_SHADER_STAGE_FRAGMENT_BIT);
     storage(5, VK_SHADER_STAGE_FRAGMENT_BIT);
     storage(8, VK_SHADER_STAGE_FRAGMENT_BIT); // smoke tuning + bullets
+    storage(11, VK_SHADER_STAGE_FRAGMENT_BIT); // per-glyph atlas records
     bindings[6].binding = 6;
     bindings[6].descriptorCount = 1;
     bindings[6].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -191,14 +279,19 @@ void SdfRenderer::createDescriptorSet(VulkanApp* app) {
     // gated by the CPU-written `enabled` word so the default path pays only
     // a cached load + uniform branch.
     storage(10, VK_SHADER_STAGE_FRAGMENT_BIT);
+    // Glyph SDF atlas: one R16_UNORM texture per frame slot.
+    bindings[12].binding = 12;
+    bindings[12].descriptorCount = 1;
+    bindings[12].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    bindings[12].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
     descriptorSetLayout = descAlloc.createLayout(
-        bindings, 11, 0, nullptr, "SdfRenderer: descriptorSetLayout");
+        bindings, 13, 0, nullptr, "SdfRenderer: descriptorSetLayout");
 
     VkDescriptorPoolSize poolSizes[3] = {
-        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8 * SDF_FRAMES},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 9 * SDF_FRAMES},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1 * SDF_FRAMES},
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * SDF_FRAMES},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 * SDF_FRAMES},
     };
     descriptorPool = descAlloc.createPool(
         poolSizes, 3, SDF_FRAMES, VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
@@ -301,10 +394,12 @@ void SdfRenderer::refreshMergedLocked() {
     // smoke shapes, future effects) share one GPU upload and one march. It
     // stores the canonical GPU-layout structs, so rebuild() only refreshes
     // AABBs/grids and the upload memcpys the vectors verbatim.
-    pendingScene_ = sdf_gpu::SdfScene::merge(lavaScene_, smokeScene_);
+    pendingScene_ = sdf_gpu::SdfScene::merge(
+        sdf_gpu::SdfScene::merge(lavaScene_, smokeScene_), textObject_.scene());
     pendingScene_.rebuild();
-    // SDF grass retired: merged scene is lava + smoke only.
+    // SDF grass retired: merged scene is lava + smoke + text.
     stats_.containerCount = static_cast<uint32_t>(pendingScene_.containers().size());
+    stats_.textGlyphs = textObject_.stats().glyphCount;
     stats_.definitionCount = static_cast<uint32_t>(pendingScene_.definitions().size());
     stats_.materialCount = static_cast<uint32_t>(pendingScene_.materials().size());
     stats_.gridCellCount = static_cast<uint32_t>(pendingScene_.cells().size());
@@ -366,6 +461,28 @@ void SdfRenderer::refreshMergedLocked() {
             b0.velocity.x, b0.velocity.y, b0.velocity.z, b0.pathLength,
             b0.radiusEnd, b0.loopDuration, b0.intensity, b0.phase);
     }
+}
+
+void SdfRenderer::applyText() {
+    std::lock_guard<std::mutex> lock(sceneMutex);
+    textObject_.markDirty();
+    rebuildTextLocked();
+}
+
+void SdfRenderer::rebuildTextLocked() {
+    const bool ok = textObject_.ensureBuilt();
+    if (!ok && !textObject_.error().empty()) {
+        std::cerr << "[SdfRenderer] text: " << textObject_.error() << std::endl;
+    }
+    const text::TextStats& st = textObject_.stats();
+    textMarching_.store(textObject_.config().enabled && st.glyphCount > 0u,
+                        std::memory_order_relaxed);
+    fprintf(stderr, "[SdfRenderer] text: enabled=%d glyphs=%u unique=%u atlas=%ux%u "
+        "containers=%zu instances=%zu glyphRecords=%zu\n",
+        textObject_.config().enabled ? 1 : 0, st.glyphCount, st.uniqueGlyphCount,
+        st.atlasWidth, st.atlasHeight, textObject_.scene().containers().size(),
+        textObject_.scene().instances().size(), textObject_.scene().glyphs().size());
+    refreshMergedLocked();
 }
 
 void SdfRenderer::ensureSmokeScene() {
@@ -1343,6 +1460,7 @@ void SdfRenderer::ensureSlotCapacity(uint32_t slot) {
     growPair(f.container, f.gpuContainer, f.containerCap, sizeof(SdfContainer), pendingScene_.containers().size(), 3);
     growPair(f.gridCell, f.gpuGridCell, f.gridCellCap, sizeof(SdfGridCell), pendingScene_.cells().size(), 4);
     growPair(f.gridIndex, f.gpuGridIndex, f.gridIndexCap, sizeof(uint32_t), pendingScene_.indices().size(), 5);
+    growPair(f.glyph, f.gpuGlyph, f.glyphCap, sizeof(SdfGlyphRecord), pendingScene_.glyphs().size(), 11);
 }
 
 void SdfRenderer::flushSlotUploads(uint32_t slot) {
@@ -1363,6 +1481,7 @@ void SdfRenderer::flushSlotUploads(uint32_t slot) {
         copy(f.container, pendingScene_.containers().data(), pendingScene_.containers().size() * sizeof(SdfContainer));
         copy(f.gridCell, pendingScene_.cells().data(), pendingScene_.cells().size() * sizeof(SdfGridCell));
         copy(f.gridIndex, pendingScene_.indices().data(), pendingScene_.indices().size() * sizeof(uint32_t));
+        copy(f.glyph, pendingScene_.glyphs().data(), pendingScene_.glyphs().size() * sizeof(SdfGlyphRecord));
         stagedBytes_[slot] = {
             static_cast<VkDeviceSize>(pendingScene_.instances().size() * sizeof(SdfInstance)),
             static_cast<VkDeviceSize>(pendingScene_.definitions().size() * sizeof(SdfDefinition)),
@@ -1370,6 +1489,7 @@ void SdfRenderer::flushSlotUploads(uint32_t slot) {
             static_cast<VkDeviceSize>(pendingScene_.containers().size() * sizeof(SdfContainer)),
             static_cast<VkDeviceSize>(pendingScene_.cells().size() * sizeof(SdfGridCell)),
             static_cast<VkDeviceSize>(pendingScene_.indices().size() * sizeof(uint32_t)),
+            static_cast<VkDeviceSize>(pendingScene_.glyphs().size() * sizeof(SdfGlyphRecord)),
         };
         copiesPendingSlots_[slot] = true;
         sceneDirtySlots_[slot] = false;
@@ -1380,6 +1500,24 @@ void SdfRenderer::flushSlotUploads(uint32_t slot) {
             std::memcpy(f.params.mappedData, &params_, sizeof(params_));
         paramsFlushedFrame_[slot] = currentFrameIndex_;
         paramsDirtySlots_[slot] = false;
+    }
+    // Glyph atlas: copy the complete R16_UNORM image into this slot's staging
+    // buffer only when the text build produced a new revision. The actual
+    // image copy is recorded in recordSlotCopies() (transfer queue stage).
+    if (const std::shared_ptr<const SdfGlyphAtlas>& atlas = pendingScene_.glyphAtlas()) {
+        if (atlas->width > 0u && atlas->height > 0u &&
+            f.glyphAtlasRevision != atlas->revision) {
+            ensureGlyphAtlasSlot(slot, atlas->width, atlas->height);
+            const size_t bytes = static_cast<size_t>(atlas->width) *
+                                 static_cast<size_t>(atlas->height) * sizeof(uint16_t);
+            if (f.glyphAtlasStaging.mappedData != nullptr &&
+                f.glyphAtlasStagingSize >= bytes &&
+                atlas->pixels.size() >= bytes / sizeof(uint16_t)) {
+                std::memcpy(f.glyphAtlasStaging.mappedData, atlas->pixels.data(), bytes);
+                f.glyphAtlasCopyPending = true;
+                f.glyphAtlasRevision = atlas->revision;
+            }
+        }
     }
 }
 
@@ -1404,18 +1542,25 @@ void SdfRenderer::flushSmokeUpload(uint32_t slot) {
 // barriers are illegal inside vkCmdBeginRendering scope).
 void SdfRenderer::recordSlotCopies(VkCommandBuffer cmd, uint32_t slot) {
     if (slot >= SDF_FRAMES || cmd == VK_NULL_HANDLE) return;
-    if (!copiesPendingSlots_[slot]) return;
-    copiesPendingSlots_[slot] = false;
     SdfFrameSlot& f = slots[slot];
-    const VkBuffer stages[6] = {f.instance.buffer, f.definition.buffer, f.material.buffer,
-                                f.container.buffer, f.gridCell.buffer, f.gridIndex.buffer};
-    const VkBuffer gpus[6] = {f.gpuInstance.buffer, f.gpuDefinition.buffer, f.gpuMaterial.buffer,
-                              f.gpuContainer.buffer, f.gpuGridCell.buffer, f.gpuGridIndex.buffer};
+    const bool sceneCopy = copiesPendingSlots_[slot];
+    const bool atlasCopy = f.glyphAtlasCopyPending &&
+        f.glyphAtlasStaging.buffer != VK_NULL_HANDLE &&
+        f.glyphAtlasImage != VK_NULL_HANDLE;
+    if (!sceneCopy && !atlasCopy) return;
+    if (sceneCopy) copiesPendingSlots_[slot] = false;
+
+    const VkBuffer stages[7] = {f.instance.buffer, f.definition.buffer, f.material.buffer,
+                                f.container.buffer, f.gridCell.buffer, f.gridIndex.buffer,
+                                f.glyph.buffer};
+    const VkBuffer gpus[7] = {f.gpuInstance.buffer, f.gpuDefinition.buffer, f.gpuMaterial.buffer,
+                              f.gpuContainer.buffer, f.gpuGridCell.buffer, f.gpuGridIndex.buffer,
+                              f.gpuGlyph.buffer};
     // (1) HOST -> TRANSFER availability for the staging sources just memcpyd.
-    {
-        VkBufferMemoryBarrier2 avail[6]{};
+    if (sceneCopy) {
+        VkBufferMemoryBarrier2 avail[7]{};
         uint32_t n = 0;
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < 7; ++i) {
             if (stages[i] == VK_NULL_HANDLE || stagedBytes_[slot][i] == 0) continue;
             avail[n].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
             avail[n].srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
@@ -1434,22 +1579,64 @@ void SdfRenderer::recordSlotCopies(VkCommandBuffer cmd, uint32_t slot) {
             dep.pBufferMemoryBarriers = avail;
             vkCmdPipelineBarrier2(cmd, &dep);
         }
+        // The copies themselves (staged byte counts captured under sceneMutex).
+        for (int i = 0; i < 7; ++i) {
+            if (stages[i] == VK_NULL_HANDLE || gpus[i] == VK_NULL_HANDLE) continue;
+            const VkDeviceSize bytes = stagedBytes_[slot][i];
+            if (bytes == 0) continue;
+            VkBufferCopy region{};
+            region.srcOffset = 0;
+            region.dstOffset = 0;
+            region.size = bytes;
+            vkCmdCopyBuffer(cmd, stages[i], gpus[i], 1, &region);
+        }
+        sceneCopiedFrame_[slot] = currentFrameIndex_;
     }
-    // The copies themselves (staged byte counts captured under sceneMutex).
-    for (int i = 0; i < 6; ++i) {
-        if (stages[i] == VK_NULL_HANDLE || gpus[i] == VK_NULL_HANDLE) continue;
-        const VkDeviceSize bytes = stagedBytes_[slot][i];
-        if (bytes == 0) continue;
-        VkBufferCopy region{};
-        region.srcOffset = 0;
-        region.dstOffset = 0;
-        region.size = bytes;
-        vkCmdCopyBuffer(cmd, stages[i], gpus[i], 1, &region);
+
+    if (atlasCopy) {
+        // HOST -> TRANSFER for the atlas staging buffer, then layout
+        // transitions bracket the buffer->image copy. The final transition
+        // also provides the TRANSFER -> FRAGMENT dependency for the sample.
+        VkBufferMemoryBarrier2 avail{};
+        avail.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
+        avail.srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+        avail.srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT;
+        avail.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        avail.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+        avail.buffer = f.glyphAtlasStaging.buffer;
+        avail.offset = 0;
+        avail.size = VK_WHOLE_SIZE;
+        VkDependencyInfo dep{};
+        dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dep.bufferMemoryBarrierCount = 1;
+        dep.pBufferMemoryBarriers = &avail;
+        vkCmdPipelineBarrier2(cmd, &dep);
+
+        app_->recordTransitionImageLayoutLayer(cmd, f.glyphAtlasImage,
+            VK_FORMAT_R16_UNORM, f.glyphAtlasLayout,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, 0, 1);
+        f.glyphAtlasLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+
+        VkBufferImageCopy region{};
+        region.bufferOffset = 0;
+        region.bufferRowLength = 0;
+        region.bufferImageHeight = 0;
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageOffset = {0, 0, 0};
+        region.imageExtent = {f.glyphAtlasWidth, f.glyphAtlasHeight, 1};
+        vkCmdCopyBufferToImage(cmd, f.glyphAtlasStaging.buffer, f.glyphAtlasImage,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+        app_->recordTransitionImageLayoutLayer(cmd, f.glyphAtlasImage,
+            VK_FORMAT_R16_UNORM, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 0, 1);
+        f.glyphAtlasLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        f.glyphAtlasCopyPending = false;
     }
-    sceneCopiedFrame_[slot] = currentFrameIndex_;
-    // (2) TRANSFER -> SHADER visibility is recorded in
-    // recordHostToShaderBarrier below (same CB, right after the copies),
-    // and re-recorded by every later CB of this frame from copiedFrame_.
+    // (2) TRANSFER -> SHADER visibility for the scene buffers is recorded in
+    // recordHostToShaderBarrier below (same CB, right after the copies), and
+    // re-recorded by every later CB of this frame from copiedFrame_. The atlas
+    // copy carries its own final transition.
 }
 
 void SdfRenderer::refreshDepthBinding(uint32_t slot) {
@@ -1491,13 +1678,14 @@ void SdfRenderer::recordHostToShaderBarrier(VkCommandBuffer cmd, uint32_t slot) 
     const bool sceneFresh = (sceneCopiedFrame_[slot] == currentFrameIndex_);
     if (!paramsFresh && !smokeFresh && !sceneFresh) return;
     const SdfFrameSlot& f = slots[slot];
-    // 2 small host-visible entries (params UBO + smoke SSBO) + 6
+    // 2 small host-visible entries (params UBO + smoke SSBO) + 7
     // device-local scene entries (transfer copies, not host writes).
     VkBuffer hostBufs[2] = {f.params.buffer, f.smoke.buffer};
     const bool hostFresh[2] = {paramsFresh, smokeFresh};
-    VkBuffer gpuBufs[6] = {f.gpuInstance.buffer, f.gpuDefinition.buffer, f.gpuMaterial.buffer,
-                           f.gpuContainer.buffer, f.gpuGridCell.buffer, f.gpuGridIndex.buffer};
-    VkBufferMemoryBarrier2 barriers[8]{};
+    VkBuffer gpuBufs[7] = {f.gpuInstance.buffer, f.gpuDefinition.buffer, f.gpuMaterial.buffer,
+                           f.gpuContainer.buffer, f.gpuGridCell.buffer, f.gpuGridIndex.buffer,
+                           f.gpuGlyph.buffer};
+    VkBufferMemoryBarrier2 barriers[9]{};
     uint32_t n = 0;
     for (int i = 0; i < 2; ++i) {
         if (!hostFresh[i] || hostBufs[i] == VK_NULL_HANDLE) continue;
@@ -1512,11 +1700,11 @@ void SdfRenderer::recordHostToShaderBarrier(VkCommandBuffer cmd, uint32_t slot) 
         ++n;
     }
     if (sceneFresh) {
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < 7; ++i) {
             if (gpuBufs[i] == VK_NULL_HANDLE) continue;
             // H6 (report 27): only vectors copied this frame need the
             // TRANSFER -> shader barrier (material-only uploads copy one
-            // twin); full uploads stage all six, so they are unaffected.
+            // twin); full uploads stage all seven, so they are unaffected.
             if (stagedBytes_[slot][i] == 0) continue;
             barriers[n].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
             barriers[n].srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
@@ -1643,7 +1831,9 @@ void SdfRenderer::render(VulkanApp* app, VkCommandBuffer& cmd, VkDescriptorSet m
     // including the slot-buffer null check.
     const uint32_t instanceCount = stats_.containerCount;
     SdfFrameSlot& f = slots[slot];
-    const bool marching = enabled && rayMarchingEnabled_.load(std::memory_order_relaxed) &&
+    const bool marching = enabled &&
+        (rayMarchingEnabled_.load(std::memory_order_relaxed) ||
+         textMarching_.load(std::memory_order_relaxed)) &&
         pipeline != VK_NULL_HANDLE && instanceCount > 0 &&
         vertexBuffer.buffer != VK_NULL_HANDLE && indexBuffer.buffer != VK_NULL_HANDLE && indexCount > 0 &&
         f.gpuInstance.buffer != VK_NULL_HANDLE;
@@ -1899,12 +2089,23 @@ void SdfRenderer::cleanup(VulkanApp* app) {
         s.container = {};
         s.gridCell = {};
         s.gridIndex = {};
+        s.glyph = {};
+        s.gpuGlyph = {};
         s.params = {};
         s.smoke = {};
+        s.glyphAtlasStaging = {};
+        s.glyphAtlasImage = VK_NULL_HANDLE;
+        s.glyphAtlasAllocation = VK_NULL_HANDLE;
+        s.glyphAtlasView = VK_NULL_HANDLE;
+        s.glyphAtlasWidth = s.glyphAtlasHeight = 0u;
+        s.glyphAtlasRevision = 0u;
+        s.glyphAtlasStagingSize = 0u;
+        s.glyphAtlasCopyPending = false;
         s.instanceCap = s.definitionCap = s.materialCap = 0;
-        s.containerCap = s.gridCellCap = s.gridIndexCap = 0;
+        s.containerCap = s.gridCellCap = s.gridIndexCap = s.glyphCap = 0;
     }
     depthSampler = VK_NULL_HANDLE;
+    glyphAtlasSampler = VK_NULL_HANDLE;
     for (auto& pb : profileBuffers_) pb = {};
     stats_ = SdfStats{};
     app_ = nullptr;

@@ -149,6 +149,28 @@ VK_SDK_INCLUDE = -Ithird_party/Vulkan-Headers/include
 INCLUDES = $(VK_SDK_INCLUDE) `pkg-config --cflags glfw3 vulkan` -I. -isystem third_party/imgui -isystem third_party/imgui/backends -I/usr/include/stb
 LIBS = `pkg-config --libs glfw3 vulkan` -lstb -ljpeg -lz
 
+# Font-to-SDF text. FreeType extracts the original vector outlines and
+# HarfBuzz shapes the string; both are required by text/ and the SDF renderer.
+# Prefer system development packages, otherwise use the vendored headers in
+# third_party/ and link the versioned runtime sonames (present on every
+# FreeType/HarfBuzz host). make install installs the -dev packages.
+HAVE_FREETYPE_PC := $(shell pkg-config --exists freetype2 && echo 1)
+ifeq ($(HAVE_FREETYPE_PC),1)
+INCLUDES += $(shell pkg-config --cflags freetype2)
+LIBS += $(shell pkg-config --libs freetype2)
+else
+INCLUDES += -Ithird_party/freetype/include/freetype2
+LIBS += -l:libfreetype.so.6
+endif
+HAVE_HARFBUZZ_PC := $(shell pkg-config --exists harfbuzz && echo 1)
+ifeq ($(HAVE_HARFBUZZ_PC),1)
+INCLUDES += $(shell pkg-config --cflags harfbuzz)
+LIBS += $(shell pkg-config --libs harfbuzz)
+else
+INCLUDES += -Ithird_party/harfbuzz/include/harfbuzz
+LIBS += -l:libharfbuzz.so.0
+endif
+
 # Video textures (services/VideoTextureService): FFmpeg demux + decode with
 # hardware decoding where the device provides it (libavcodec's Vulkan Video
 # hwaccel when VK_KHR_video_decode_queue is present, else VAAPI), software
@@ -204,7 +226,7 @@ IMGUI_CORE_OBJS := $(patsubst third_party/imgui/%.cpp,$(OBJ_DIR)/imgui/%.o,$(IMG
 IMGUI_BACKEND_OBJS := $(patsubst third_party/imgui/backends/%.cpp,$(OBJ_DIR)/imgui/backends/%.o,$(IMGUI_BACKEND_SRCS))
 IMGUI_OBJS := $(IMGUI_CORE_OBJS) $(IMGUI_BACKEND_OBJS)
 # shader sources and generated SPIR-V
-SRCS := $(wildcard MyApp.cpp app/*.cpp materials/*.cpp vegetation/*.cpp painters/brush/*.cpp painters/textureCoordinates/*.cpp models/*/*.cpp models/tree/foliage/*.cpp scenes/*.cpp world/*.cpp utils/*.cpp vulkan/*.cpp vulkan/core/*.cpp vulkan/resources/*.cpp vulkan/pipeline/*.cpp vulkan/renderer/*.cpp vulkan/renderer/*/*.cpp vulkan/streaming/*.cpp vulkan/ubo/*.cpp lighting/*.cpp widgets/*.cpp widgets/components/*.cpp widgets/weather/*.cpp widgets/weather/components/*.cpp widgets/mixer/*.cpp widgets/mixer/components/*.cpp widgets/textures/*.cpp widgets/textures/components/*.cpp weather/*.cpp events/*.cpp math/*.cpp math/geometry/*.cpp sdf/*.cpp sdf/core/*.cpp sdf/composition/*.cpp sdf/gpu/*.cpp sdf/primitives/*.cpp sdf/operations/*.cpp sdf/effects/*.cpp sdf/types/*.cpp space/*.cpp services/*.cpp server/*.cpp) third_party/miniaudio/miniaudio_impl.cpp
+SRCS := $(wildcard MyApp.cpp app/*.cpp materials/*.cpp vegetation/*.cpp painters/brush/*.cpp painters/textureCoordinates/*.cpp models/*/*.cpp models/tree/foliage/*.cpp scenes/*.cpp world/*.cpp utils/*.cpp vulkan/*.cpp vulkan/core/*.cpp vulkan/resources/*.cpp vulkan/pipeline/*.cpp vulkan/renderer/*.cpp vulkan/renderer/*/*.cpp vulkan/streaming/*.cpp vulkan/ubo/*.cpp lighting/*.cpp widgets/*.cpp widgets/components/*.cpp widgets/weather/*.cpp widgets/weather/components/*.cpp widgets/mixer/*.cpp widgets/mixer/components/*.cpp widgets/textures/*.cpp widgets/textures/components/*.cpp weather/*.cpp events/*.cpp math/*.cpp math/geometry/*.cpp sdf/*.cpp sdf/core/*.cpp sdf/composition/*.cpp sdf/gpu/*.cpp sdf/primitives/*.cpp sdf/operations/*.cpp sdf/effects/*.cpp sdf/types/*.cpp space/*.cpp services/*.cpp server/*.cpp text/*.cpp) third_party/miniaudio/miniaudio_impl.cpp
 
 # Build-mode stamp. The binary path is shared (bin/app) by both modes, so
 # switching modes has to force a relink: make cannot see that bin/app was
@@ -332,7 +354,7 @@ define make-obj-dirs
 	@mkdir -p $(OBJ_DIR)
 	@mkdir -p $(OBJ_DIR)/imgui
 	@mkdir -p $(OBJ_DIR)/imgui/backends
-	@find painters/brush painters/textureCoordinates models world utils vulkan widgets weather events math sdf space services server scenes lighting -type d 2>/dev/null | while read dir; do \
+	@find painters/brush painters/textureCoordinates models world utils vulkan widgets weather events math sdf space services server scenes lighting text -type d 2>/dev/null | while read dir; do \
 		mkdir -p $(OBJ_DIR)/$$dir; \
 	done
 endef
@@ -607,6 +629,8 @@ install:
 	sudo apt install -y build-essential \
 						git cmake pkg-config \
 						libglfw3-dev \
+						libfreetype-dev \
+						libharfbuzz-dev \
 						libvulkan-dev \
 						vulkan-validationlayers \
 						glslang-tools \

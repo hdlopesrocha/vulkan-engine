@@ -7,6 +7,7 @@
 // Independent from space/Octree, from sdf/primitives/*DistanceFunction, and from
 // vulkan/ (no Vulkan headers here).
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -15,6 +16,8 @@
 #include "sdf/types/SdfDefinition.hpp"
 #include "sdf/types/SdfFlameAnchor.hpp"
 #include "sdf/types/SdfFlameShape.hpp"
+#include "sdf/types/SdfGlyphAtlas.hpp"
+#include "sdf/types/SdfGlyphRecord.hpp"
 #include "sdf/types/SdfGridCell.hpp"
 #include "sdf/types/SdfInstance.hpp"
 #include "sdf/types/SdfMaterial.hpp"
@@ -30,10 +33,15 @@ public:
 
     uint32_t addDefinition(const SdfDefinition& d);
     uint32_t addMaterial(const SdfMaterial& m);
+    // Per-unique-glyph atlas record. Must be added before any TextGlyph
+    // instance that references it so computeInstanceBounds() sees the local
+    // bounds, exactly like definitions/materials.
+    uint32_t addGlyph(const SdfGlyphRecord& glyph);
     uint32_t addContainer(const glm::vec3& minp, const glm::vec3& maxp,
-                          glm::uvec3 res = glm::uvec3(8u, 8u, 8u));
+                          glm::uvec3 res = glm::uvec3(8u, 8u, 8u),
+                          uint32_t flags = 0u);
     // Stores the instance and recomputes its world AABB immediately (the
-    // definition/material must already exist for an exact bound).
+    // definition/material/glyph must already exist for an exact bound).
     uint32_t addInstance(const SdfInstance& in);
     void clear();
 
@@ -42,6 +50,13 @@ public:
     std::vector<SdfDefinition>& definitions() { return definitions_; }
     const std::vector<SdfMaterial>& materials() const { return materials_; }
     std::vector<SdfMaterial>& materials() { return materials_; }
+    const std::vector<SdfGlyphRecord>& glyphs() const { return glyphs_; }
+    std::vector<SdfGlyphRecord>& glyphs() { return glyphs_; }
+    // Shared R16_UNORM glyph SDF atlas. A merged effect scene carries ONE
+    // atlas; the text builder is the only producer, so at most one merge input
+    // owns a non-null atlas (merge keeps the first one it sees).
+    const std::shared_ptr<const SdfGlyphAtlas>& glyphAtlas() const { return glyphAtlas_; }
+    void setGlyphAtlas(std::shared_ptr<const SdfGlyphAtlas> atlas) { glyphAtlas_ = std::move(atlas); }
     const std::vector<SdfInstance>& instances() const { return instances_; }
     std::vector<SdfInstance>& instances() { return instances_; }
     const std::vector<SdfContainer>& containers() const { return containers_; }
@@ -87,6 +102,8 @@ public:
 private:
     std::vector<SdfDefinition> definitions_;
     std::vector<SdfMaterial> materials_;
+    std::vector<SdfGlyphRecord> glyphs_;
+    std::shared_ptr<const SdfGlyphAtlas> glyphAtlas_;
     std::vector<SdfInstance> instances_;
     std::vector<SdfContainer> containers_;
     std::vector<SdfGridCell> cells_;

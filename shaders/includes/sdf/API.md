@@ -17,13 +17,14 @@ layout(std430, set = 1, binding = 8) readonly buffer SmokeBlock {
 };
 ```
 
-The generic SDF renderer's descriptor layout is declared by its own shaders: set 0 binding 0 camera `UniformObject`, set 1 bindings 0..5 scene SSBOs (instances, definitions, materials, containers, grid cells, grid indices), 6 params UBO, 7 scene depth, 8 smoke block, 9 water depth.
+The generic SDF renderer's descriptor layout is declared by its own shaders: set 0 binding 0 camera `UniformObject`, set 1 bindings 0..5 scene SSBOs (instances, definitions, materials, containers, grid cells, grid indices), 6 params UBO, 7 scene depth, 8 smoke block, 9 water depth, 10 profile counters, 11 glyph records and 12 the R16 glyph SDF atlas. `TextGlyph.glsl` is included after those binding declarations and is called directly by `sdfEvalInstance()`, not through `sdfPrimitive()`.
 
 ## Functions
 
 ### `SdfPrimitives.glsl`
 
-- `float sdfPrimitive(vec3 p, uint primType, vec4 p0, vec4 p1)` — dispatch over `SDF_PRIM_*`; unknown ids return `1e5` (empty space).
+- `float sdfPrimitive(vec3 p, uint primType, vec4 p0, vec4 p1)` — dispatch over `SDF_PRIM_*`; unknown ids return `1e5` (empty space). `SDF_PRIM_TEXT_GLYPH` bypasses this dispatcher.
+- `float sdTextGlyph(vec3 p, SdfGlyphRecord rec, float halfDepth, vec3 axisScale, sampler2D atlas)` — atlas-backed text primitive (`primitives/TextGlyph.glsl`); returns a world-unit distance from the anisotropic 2D/Z terms.
 
 ### `SdfOps.glsl`
 

@@ -20,6 +20,10 @@
 
 // Evaluates the primitive selected by primType. Unknown types return a large
 // distance (treated as empty space, never as a surface).
+// SDF_PRIM_TEXT_GLYPH is intentionally not dispatched here: a glyph needs the
+// per-instance SdfGlyphRecord and the atlas sampler, both of which are bound in
+// SdfRenderer.frag. It is evaluated by sdTextGlyph() in primitives/TextGlyph.glsl
+// from sdfEvalInstance() before this dispatcher is reached.
 float sdfPrimitive(vec3 p, uint primType, vec4 p0, vec4 p1) {
     if (primType == SDF_PRIM_SPHERE) {
         return sdSphere(p, p0, p1);

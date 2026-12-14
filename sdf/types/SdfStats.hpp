@@ -18,4 +18,5 @@ struct SdfStats {
     uint64_t lastHits = 0;           // shaded surface hits
     uint32_t lavaAnchors = 0;    // flame anchors from brush-4 lava chunks
     uint32_t lavaChunks = 0;     // lava-bearing chunks currently tracked
+    uint32_t textGlyphs = 0;     // placed glyph volumes in the current text
 };

@@ -8,8 +8,8 @@ with per-frame slot buffers, offscreen targets and lava/smoke effect state.
 ### `SdfRenderer` (`SdfRenderer.hpp`) — public `Renderer`
 
 Owns the proxy-cube pipelines (generic + surface variant), per-frame slot
-buffers/descriptor sets, profile counters, lava/smoke scene state and the
-offscreen color/depth targets.
+buffers/descriptor sets, profile counters, lava/smoke/text scene state, the
+per-slot glyph atlas and the offscreen color/depth targets.
 
 - `enum class RenderMode : uint32_t { Surface = 0, Volume = 1, Emissive = 2, Transparent = 3 }`
 - `SdfRenderer()` / `~SdfRenderer() override`
@@ -66,13 +66,17 @@ offscreen color/depth targets.
 - `void readProfile(uint32_t frameIdx)` — copy the slot's last completed GPU counters into the snapshot returned by `getStats()`; frame-thread call.
 - `void setProfileCounters(bool on)` / `bool profileCountersSupported() const` — shader counter gate; unsupported when the device lacks fragment stores/atomics.
 - `SdfEffectConfig& config()` / `const SdfEffectConfig& config() const` — shared effect tuning used by the renderer and widgets.
+- `text::TextObject& textObject()` / `const text::TextObject& textObject() const` — live font-to-SDF text object (config, cache, scene, atlas).
+- `void applyText()` — marks the text object dirty, rebuilds its glyph SDFs/layout and re-merges the text scene with lava/smoke. Main thread.
+- Private: `void rebuildTextLocked()`, `void ensureGlyphAtlasSlot(uint32_t slot, uint32_t width, uint32_t height)`, `void createGlyphAtlasPlaceholder(uint32_t slot)`.
+- `std::atomic<bool> textMarching_` forces the SDF pass to march when text is enabled even if `setRayMarchingEnabled(false)` is set.
 
 ## Structs and enums
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
 | `SdfRenderer::RenderMode` | `SdfRenderer.hpp` | `Surface = 0`, `Volume = 1`, `Emissive = 2`, `Transparent = 3` | All modes share traversal; only shading changes. Surface/Transparent prefer the surface pipeline variant. |
-| `SdfFrameSlot` | `SdfFrameSlot.hpp` | Staging `instance`, `definition`, `material`, `container`, `gridCell`, `gridIndex`; device-local `gpuInstance`, `gpuDefinition`, `gpuMaterial`, `gpuContainer`, `gpuGridCell`, `gpuGridIndex`; `params`, `smoke`; `instanceCap`, `definitionCap`, `materialCap`, `containerCap`, `gridCellCap`, `gridIndexCap` | One slot per frame in flight; every buffer a draw reads is slot-local. Staging buffers are `TRANSFER_SRC`, `gpu*` twins are `TRANSFER_DST | STORAGE`, `params`/`smoke` stay host-visible. |
+| `SdfFrameSlot` | `SdfFrameSlot.hpp` | Staging `instance`, `definition`, `material`, `container`, `gridCell`, `gridIndex`, `glyph`; device-local `gpuInstance`, `gpuDefinition`, `gpuMaterial`, `gpuContainer`, `gpuGridCell`, `gpuGridIndex`, `gpuGlyph`; `params`, `smoke`; glyph atlas `glyphAtlasStaging`, `glyphAtlasStagingSize`, `glyphAtlasImage`, `glyphAtlasAllocation`, `glyphAtlasView`, `glyphAtlasLayout`, `glyphAtlasWidth`, `glyphAtlasHeight`, `glyphAtlasRevision`, `glyphAtlasCopyPending`; capacities `instanceCap`, `definitionCap`, `materialCap`, `containerCap`, `gridCellCap`, `gridIndexCap`, `glyphCap` | One slot per frame in flight; every buffer/image a draw reads is slot-local. Staging buffers are `TRANSFER_SRC`, `gpu*` twins are `TRANSFER_DST | STORAGE`, `params`/`smoke` stay host-visible. The atlas image is `R16_UNORM`, sampled from `SHADER_READ_ONLY_OPTIMAL`. |
 
 ## Free functions
 
@@ -88,4 +92,5 @@ None. GPU-layout structs (`SdfScene`, `SdfDefinition`, `SdfInstance`,
 - **Recording order** — `prepareCull()` outside a render pass, before `render()`; `render()` ends the targets `SHADER_READ_ONLY_OPTIMAL` for `PostProcessRenderer`.
 - **Pipeline variants** — the generic `SdfRenderer.frag` and the surface variant (`SdfRendererSurface.frag`, `-DSDF_VARIANT=1`) share the vertex module, descriptor layout and pipeline layout. Surface/Transparent use the variant when its SPIR-V exists and fall back to the generic pipeline otherwise.
 - **Lava collection** — anchors are collected per chunk from published brush-4 geometry/SDFs on the main thread and coalesced into one rebuild per frame; replace/remove semantics keep edits and deletions consistent.
+- **Text** — `TextObject` produces one container + instance per glyph and one record per unique glyph. `refreshMergedLocked()` merges lava + smoke + text (glyph indices remapped). The atlas is uploaded per slot when `SdfGlyphAtlas::revision` changes; text containers skip the smoke march dither (`SDF_CONTAINER_TEXT`) and shade opaquely in every render mode.
 - **Related API** — [`../API.md`](../API.md), [`../post/API.md`](../post/API.md), [`../brush/API.md`](../brush/API.md); GLSL interface mirrored in [`../../../shaders/types/`](../../../shaders/types/) and [`../../../shaders/includes/sdf/`](../../../shaders/includes/sdf/); overview in [`README.md`](README.md).

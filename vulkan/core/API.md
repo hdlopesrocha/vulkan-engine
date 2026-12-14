@@ -123,7 +123,7 @@ Handle registry that tracks created Vulkan objects and destroys them in dependen
 - `std::vector<std::pair<uintptr_t, std::pair<VkDeviceMemory, std::string>>> getDeviceMemorySnapshot() const`.
 - `void cleanup(VkDevice device)` — destroys every tracked object; the device must be valid.
 - `bool removeDeviceMemory(VkDeviceMemory)`; `removeImage(VkImage)`; `removeImageView(VkImageView)`; `removeSampler(VkSampler)`; `removeBuffer(VkBuffer)`; `removePipeline(VkPipeline)`; `removePipelineLayout(VkPipelineLayout)`; `removeDescriptorPool(VkDescriptorPool)`; `removeDescriptorSetLayout(VkDescriptorSetLayout)`; `removeSemaphore(VkSemaphore)`; `removeFence(VkFence)`; `removeCommandPool(VkCommandPool)` — return `true` when the handle was tracked and erased.
-- `void setAllocator(VmaAllocator alloc)`; `void addBufferVma(VkBuffer buf, VmaAllocation alloc, const char* desc = nullptr)`; `bool removeBufferVma(VkBuffer buf, VmaAllocation alloc = VK_NULL_HANDLE)`; `void addImageVma(VkImage img, VmaAllocation alloc, const char* desc = nullptr)`.
+- `void setAllocator(VmaAllocator alloc)`; `void addBufferVma(VkBuffer buf, VmaAllocation alloc, const char* desc = nullptr)`; `bool removeBufferVma(VkBuffer buf, VmaAllocation alloc = VK_NULL_HANDLE)`; `void addImageVma(VkImage img, VmaAllocation alloc, const char* desc = nullptr)`; `bool removeImageVma(VkImage img)` — erases the image and its VMA allocation record; the caller then calls `vmaDestroyImage` (mirrors `removeBufferVma`).
 
 ### `VmaContext` (`VmaContext.hpp`)
 

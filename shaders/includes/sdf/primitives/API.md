@@ -19,6 +19,7 @@ None. `Dispatcher.glsl` includes every primitive and [`../../../types/SdfPrimiti
 - `float sdPlane(vec3 p, vec4 p0, vec4 p1)` — plane; `p0.xyz` = normal (normalized internally), `p0.w` = offset, distance = `dot(p, n) - offset`.
 - `float sdTaperedFlame(vec3 p, vec4 p0, vec4 p1)` — base-anchored round cone with two cap radii; `p0.x` = base radius, `p0.y` = height, `p1.x` = tip radius.
 - `float sdSmoke(vec3 p, vec4 p0, vec4 p1)` — static maximum-radius sphere (`p0.x` = radius); growth is applied by `smokeMarchSDF()`, not here.
+- `float sdTextGlyph(vec3 p, SdfGlyphRecord rec, float halfDepth, vec3 axisScale, sampler2D atlas)` — samples the R16 glyph atlas at the record rectangle, decodes `d2`, scales the 2D term by `min(axisScale.xy)` and the Z slab by `axisScale.z`, and combines them. Called from `SdfRenderer.frag` for `SDF_PRIM_TEXT_GLYPH`, not through `sdfPrimitive()`. `halfDepth` is `SdfDefinition::params0.x`; `p` is glyph-local (em); the result is a world-unit distance.
 
 ## Types
 
@@ -36,6 +37,7 @@ No structs; parameter packing per primitive:
 | Plane | `.xyz` normal, `.w` offset | unused |
 | Flame | `.x` base radius, `.y` height | `.x` tip radius |
 | Smoke | `.x` maximum radius | unused |
+| Text glyph | `.x` local half depth | unused; `SdfGlyphRecord` (binding 11) + atlas (binding 12) supply geometry |
 
 ## Contracts
 

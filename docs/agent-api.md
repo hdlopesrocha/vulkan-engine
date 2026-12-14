@@ -186,6 +186,24 @@ widget exposes; the next `/render` shows that view. Useful headless modes:
 coverage (green = Forest Floor group / OSM woodland), `77` raymarch hit LOD
 (one hue per stored-cell level).
 
+### Text (font-to-SDF)
+
+| Command | Fields |
+|---------|--------|
+| `text.state` | — (returns the live text state and glyph/atlas stats) |
+| `text.set` | optional `text`, `enabled`, `font`/`fontPath`, `reloadFont`, `height`, `width`, `depth`, `letterSpacing`, `wordSpacing`, `lineSpacing`, `position`, `rotation` (degrees), `scale`, `color:[r,g,b(,a)]`, `roughness`, `metallic`, `emission` |
+| `text.clear` | — (empties the string) |
+
+`height` is the typographic em size in metres; `width:0` preserves the font's
+natural proportions; `depth` is the full extrusion. Each placed glyph gets its
+own extruded SDF volume, container, world AABB and atlas record; repeated
+characters reuse one cached SDF. The text object is app-global (like the
+fire/smoke effect scene) and enabling it forces the SDF march on. Example:
+
+```json
+{"cmd":"text.set","text":"Vulkan","height":1.5,"depth":0.2,"position":[0,2,0],"color":[0.9,0.7,0.2,1]}
+```
+
 ### Layers
 
 | Command | Fields |

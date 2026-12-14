@@ -91,6 +91,9 @@ public:
     bool removeDescriptorSetLayout(VkDescriptorSetLayout dsl);
     // VMA-aware image tracking
     void addImageVma(VkImage img, VmaAllocation alloc, const char* desc = nullptr);
+    // Removes both the image and its VMA allocation record; the caller then
+    // calls vmaDestroyImage (mirrors removeBufferVma).
+    bool removeImageVma(VkImage img);
     bool removeSemaphore(VkSemaphore s);
     bool removeFence(VkFence f);
     bool removeCommandPool(VkCommandPool cp);

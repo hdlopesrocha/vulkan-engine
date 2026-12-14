@@ -89,6 +89,7 @@
 #include "widgets/VulkanResourcesManagerWidget.hpp"
 #include "widgets/QueueTimelineWidget.hpp"
 #include "widgets/RaymarchWidget.hpp"
+#include "widgets/TextWidget.hpp"
 #include "widgets/GrassWidget.hpp"
 #include "widgets/StatsOverlay.hpp"
 #include "widgets/StatsOverlayData.hpp"
@@ -394,6 +395,7 @@ public:
     // marching widget covers the generic traversal plus the fire and
     // smoke shapes, which are just SDF primitives inside the renderer.
     std::shared_ptr<RaymarchWidget> raymarchWidget;
+    std::shared_ptr<TextWidget> textWidget;
     std::shared_ptr<GrassWidget> grassWidget;
     std::shared_ptr<TestSceneWidget> testSceneWidget;
     // Generated-tree editor: live space-colonization parameters, applied as an
@@ -2279,6 +2281,7 @@ public:
         raymarchWidget = std::make_shared<RaymarchWidget>(
             sceneRenderer->sdfRenderer.get(), &camera,
             sceneRenderer->vegetationRenderer.get(), &settings);
+        textWidget = std::make_shared<TextWidget>(sceneRenderer->sdfRenderer.get());
         // Bladed grass tufts (triangle blades + captured impostors).
         grassWidget = std::make_shared<GrassWidget>(sceneRenderer->vegetationRenderer.get());
         // TestScene shape selector: only drawn while a TestObjects tab is
@@ -2336,6 +2339,7 @@ public:
         widgetManager.addWidget(vulkanResourcesManagerWidget);
         widgetManager.addWidget(queueTimelineWidget);
         widgetManager.addWidget(raymarchWidget);
+        widgetManager.addWidget(textWidget);
         widgetManager.addWidget(grassWidget);
         widgetManager.addWidget(testSceneWidget);
         widgetManager.addWidget(treeWidget);

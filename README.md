@@ -36,6 +36,11 @@ subtraction; see
   transparent water layer.
 - **Full SDF library** — primitives, CSG/blends, sweeps, extrusions, noise
   effects, SVG extrusion and height-map terrain.
+- **Font-to-SDF 3D text** — TTF/OTF outlines through FreeType, HarfBuzz
+  shaping (ligatures, kerning, accents, non-Latin scripts), one extruded,
+  tightly bounded SDF volume per required glyph, a shared per-glyph SDF cache
+  and R16 atlas, and free text/font/size/depth editing in the Text SDF widget
+  and agent API. See [docs/text-sdf.md](docs/text-sdf.md).
 - **Sky and atmosphere** — Rayleigh/Mie scattering, height fog, volumetric
   clouds, a real Milky Way panorama, and a physically lit moon.
 - **Weather and seasons** — spring/summer/autumn/winter palettes, time-of-day
@@ -65,8 +70,10 @@ subtraction; see
 ## Build and Run
 
 Prerequisites: Linux, a Vulkan 1.3+ GPU/driver, `g++` with C++23 support,
-GLFW 3, libjpeg, GDAL, zlib, `pkg-config`, the Khronos validation layers and
-`glslc` (or `glslangValidator`).
+GLFW 3, libjpeg, GDAL, zlib, `pkg-config`, the Khronos validation layers,
+`glslc` (or `glslangValidator`), and FreeType + HarfBuzz development/runtime
+libraries for the font-to-SDF text path (`make install` installs the `-dev`
+packages; vendored headers under `third_party/` cover hosts without them).
 
 | Command | Action |
 |---------|--------|
@@ -146,6 +153,7 @@ top-level API index are in [API.md](API.md).
 | Camera, height fields, geometry | [math/README.md](math/README.md) |
 | Shared plain-data types and settings | [types/README.md](types/README.md) |
 | 3D models, trees and foliage | [models/README.md](models/README.md), [models/tree/README.md](models/tree/README.md) |
+| Font-to-SDF 3D text | [text/README.md](text/README.md), [docs/text-sdf.md](docs/text-sdf.md) |
 | ImGui widgets | [widgets/README.md](widgets/README.md) |
 | Headless/streaming server and agent API | [server/README.md](server/README.md) |
 | Test scripts and acceptance sweeps | [scripts/README.md](scripts/README.md), [tests/README.md](tests/README.md) |

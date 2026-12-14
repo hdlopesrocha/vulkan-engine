@@ -26,6 +26,9 @@
 //               params1.x = curvature (tip offset fraction of height),
 //               params1.y = maximum wind lean (radians), params1.z = wind
 //               gain (lean radians per m/s), params1.w = tip width fraction
+//   TextGlyph:  params0.x = extrusion half depth in local (em) units;
+//               params1 unused. The 2D field lives in the glyph atlas and the
+//               per-glyph record comes from SdfInstance::glyphIdx.
 //
 // prim/op/deformFlags/smoothK are independent scalars (no artificial vec4).
 #include <cstddef>

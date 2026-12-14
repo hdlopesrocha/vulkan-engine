@@ -8,7 +8,7 @@ Shared GLSL value types: the canonical SDF scene structs, smoke/bullet state, wa
 
 | File / folder | Purpose |
 |---------------|---------|
-| `SdfContainer.glsl`, `SdfDefinition.glsl`, `SdfInstance.glsl`, `SdfMaterial.glsl`, `SdfGridCell.glsl`, `SdfModel.glsl` | Canonical SDF scene records (std430) consumed by the generic raymarcher: container bounds, primitive definition, instance transform, material, uniform-grid cell and the local-to-world model. The first five mirror `sdf/types/*.hpp`; `SdfModel` is a GLSL-side transform type with helpers in `includes/sdf/SdfModel.glsl`. |
+| `SdfContainer.glsl`, `SdfDefinition.glsl`, `SdfInstance.glsl`, `SdfMaterial.glsl`, `SdfGridCell.glsl`, `SdfGlyphRecord.glsl`, `SdfModel.glsl` | Canonical SDF scene records (std430) consumed by the generic raymarcher: container bounds/hint flags, primitive definition, instance transform + glyph index, material, uniform-grid cell, per-glyph atlas record and the local-to-world model. The first six mirror `sdf/types/*.hpp`; `SdfModel` is a GLSL-side transform type with helpers in `includes/sdf/SdfModel.glsl`. |
 | `SdfPrimitiveType.glsl`, `SdfOpType.glsl`, `SdfDeformFlags.glsl`, `SdfMaterialType.glsl` | Enum ids for primitives, CSG operators, deform flags and material shading modes; mirrored by `sdf/types/*.hpp` and used by the primitive/operation dispatchers. |
 | `Smoke.glsl`, `Bullet.glsl`, `SmokeFragBullet.glsl` | Canonical smoke tuning block, bullet path state and the combined per-instance smoke/bullet block (the latter is std430, 656 B). CPU twins in `sdf/types/`. |
 | `SmokeSample.glsl`, `SmokeBulletState.glsl`, `SmokeBulletFX.glsl` | Shader-internal value types returned by the smoke evaluation (density sample, per-bullet runtime state, bullet field magnitudes); no CPU mirror. |
@@ -18,7 +18,7 @@ Shared GLSL value types: the canonical SDF scene structs, smoke/bullet state, wa
 
 ## Notes
 
-- Every canonical header documents its byte offsets and names the CPU twin; the C++ side verifies the layout with `static_assert`. Examples: `SdfInstance` 96 B, `SdfContainer` 48 B, `SdfDefinition` 48 B, `SdfGridCell` 8 B, `SmokeFragBullet` 656 B.
+- Every canonical header documents its byte offsets and names the CPU twin; the C++ side verifies the layout with `static_assert`. Examples: `SdfInstance` 96 B, `SdfContainer` 48 B, `SdfDefinition` 48 B, `SdfGridCell` 8 B, `SdfGlyphRecord` 48 B, `SmokeFragBullet` 656 B.
 - The `*Named` views are built once at the point where the packed value is obtained and passed by value; the compiler keeps them in registers and drops unread fields, so the SSBO layout is untouched.
 - Primitive and operation ids are stable: retired values (for example the old rock primitive) stay as gaps so the remaining ids do not shift.
 - Consumers: [`shaders/renderer/sdf/`](../renderer/sdf/), [`includes/sdf/`](../includes/sdf/), [`includes/weather/`](../includes/weather/) and the debug renderers.

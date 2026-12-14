@@ -25,5 +25,10 @@ negative inside the solid.
 - The `sdf/types` records are uploaded verbatim and have GLSL twins in `shaders/types/`; sizes and offsets are pinned with `static_assert`.
 - Effect and operation wrappers reference their operands; the caller must keep them alive for the lifetime of the wrapper.
 - Infinite heightfields are clipped by composing `IntersectedDistanceFunction` with a finite shape, and the octree caches one column sample per (x, z).
-- See `docs/octree.tex`, `docs/raymarch-displacement.md` and `docs/secondary_sdf_blending.md` for the terrain and in-shader displacement paths.
+- Font glyphs are a text-subsystem model (`text/GlyphDistanceFunction`,
+  `text/TextDistanceFunction`) that implements this same CPU
+  `SignedDistanceFunction` contract; the GPU text path adds
+  `SdfPrimitiveType::TextGlyph`, per-glyph containers and the R16 glyph atlas
+  to the existing `SdfScene`/`SdfRenderer`. See [`../docs/text-sdf.md`](../docs/text-sdf.md).
+- See `docs/octree.tex`, `docs/raymarch-displacement.md`, `docs/secondary_sdf_blending.md` and `docs/text-sdf.md` for the terrain, in-shader displacement and font-to-SDF text paths.
 - See [`docs/sdf-analytic-normals.tex`](../docs/sdf-analytic-normals.tex) for the feasibility analysis of true analytic gradients (`SignedDistanceFunction::normal`) versus the current lattice, heightfield and fragment finite differences, including per-primitive formulae.

@@ -27,18 +27,21 @@
 // these structs directly and the upload memcpys them verbatim.
 #include "sdf/types/SdfScene.hpp"
 #include "sdf/types/SdfDefinition.hpp"
+#include "sdf/types/SdfGlyphRecord.hpp"
 #include "sdf/types/SdfInstance.hpp"
 #include "sdf/types/SdfMaterial.hpp"
 #include "sdf/types/SdfContainer.hpp"
 #include "sdf/types/SdfGridCell.hpp"
 #include "vulkan/ubo/SdfParamsUBO.hpp"
 #include "sdf/types/SmokeFragBullet.hpp"
+#include "text/TextObject.hpp"
 
 // ─── GPU types (canonical std430 contract, one file per struct) ────────────
 // SdfDefinition / SdfInstance / SdfMaterial / SdfContainer /
-// SdfGridCell / SdfParamsUBO / SmokeFragBullet define the contract
-// consumed by shaders/SdfRenderer.vert(.frag) at set=1 bindings 0..9
-// (9 = rasterized water-surface depth for the solid+water march clamp).
+// SdfGridCell / SdfGlyphRecord / SdfParamsUBO / SmokeFragBullet define the
+// contract consumed by shaders/SdfRenderer.vert(.frag) at set=1 bindings 0..12
+// (9 = rasterized water-surface depth for the solid+water march clamp,
+// 11 = glyph records, 12 = R16 glyph SDF atlas).
 
 // Generic GPU-driven SDF renderer: one instanced proxy-cube draw per SDF
 // container; the fragment shader traverses definitions/materials/grid for the
@@ -269,6 +272,17 @@ public:
     SdfEffectConfig& config() { return config_; }
     const SdfEffectConfig& config() const { return config_; }
 
+    // ── Font-to-SDF text ─────────────────────────────────────────────────
+    // The UI/agent edit TextObject::config() and call applyText(); the text
+    // object shapes the string, regenerates only missing glyph SDFs and
+    // replaces textObject_.scene() (one container + instance per glyph). The
+    // merged effect scene then carries the glyph records and atlas to the GPU.
+    text::TextObject& textObject() { return textObject_; }
+    const text::TextObject& textObject() const { return textObject_; }
+    // Rebuilds the text scene (if dirty) and re-merges it with the fire/smoke
+    // scenes. Main thread only; no GPU idle.
+    void applyText();
+
 private:
     std::array<SdfFrameSlot, SDF_FRAMES> slots;
 
@@ -294,6 +308,7 @@ private:
     // blindly per frame — so a set is never updated while a CB using it is pending.
     std::array<VkDescriptorSet, SDF_FRAMES> sdfSets{};
     VkSampler depthSampler = VK_NULL_HANDLE;
+    VkSampler glyphAtlasSampler = VK_NULL_HANDLE;
 
     // SDF march counters (set=1 binding 10): one host-visible mapped buffer per
     // frame slot. render() resets + gates it; readProfile() reads the last
@@ -307,6 +322,10 @@ private:
     // Ray-marching master gate (Settings::rayMarchingEnabled); atomic so the
     // frame thread can flip it while the async tasks read it.
     std::atomic<bool> rayMarchingEnabled_{true};
+    // Text is an explicit scene object: enabling it must render even when the
+    // optional fire/smoke raymarch setting is off (the SDF pass is otherwise
+    // idle). Updated under sceneMutex from rebuildTextLocked().
+    std::atomic<bool> textMarching_{false};
     // M10 occlusion gate: latest frame view-projection for the CPU 2D
     // container-overlap test (guarded by sceneMutex; render() takes it under
     // the same lock that reads the pending depth image).
@@ -320,9 +339,10 @@ private:
     // load path). The merged scene stores the canonical GPU-layout structs,
     // so the upload memcpys its vectors verbatim (no CPU->GPU conversion).
     mutable std::mutex sceneMutex;
-    sdf_gpu::SdfScene pendingScene_; // merged lava + smoke (uploaded directly)
+    sdf_gpu::SdfScene pendingScene_; // merged lava + smoke + text (uploaded directly)
     sdf_gpu::SdfScene lavaScene_;    // fire scene from lava anchors
     sdf_gpu::SdfScene smokeScene_;   // static-topology smoke/flame shape scene
+    text::TextObject textObject_;    // font-to-SDF text scene + glyph cache
     SdfParamsUBO params_ = {};
     RenderMode renderMode_ = RenderMode::Surface;
     uint32_t debugFlags_ = 0;
@@ -356,7 +376,7 @@ private:
     // per-container budgets need per-draw push constants + near/far passes
     // with A/B. Tier-only until then.
     std::array<bool, SDF_FRAMES> copiesPendingSlots_{false, false, false};
-    std::array<std::array<VkDeviceSize, 6>, SDF_FRAMES> stagedBytes_{};
+    std::array<std::array<VkDeviceSize, 7>, SDF_FRAMES> stagedBytes_{};
     std::array<uint32_t, SDF_FRAMES> sceneCopiedFrame_{};
     std::array<uint32_t, SDF_FRAMES> paramsFlushedFrame_{};
     std::array<uint32_t, SDF_FRAMES> smokeFlushedFrame_{};
@@ -413,9 +433,17 @@ private:
     void createCubeBuffers(VulkanApp* app);
     void createDescriptorSet(VulkanApp* app);
     void createPipeline(VulkanApp* app);
-    // Re-merge lava + smoke scenes into pendingScene_, rebuild its
+    // Re-merge lava + smoke + text scenes into pendingScene_, rebuild its
     // bounds and grids (caller holds sceneMutex). Marks all scene slots dirty.
     void refreshMergedLocked();
+    // Rebuild the text object when dirty, log font/outline errors and re-merge.
+    // Caller holds sceneMutex.
+    void rebuildTextLocked();
+    // (Re)create one slot's glyph atlas image/staging buffer for the requested
+    // dimensions and repoint descriptor binding 12. Caller holds sceneMutex and
+    // the slot's previous frame is fenced.
+    void ensureGlyphAtlasSlot(uint32_t slot, uint32_t width, uint32_t height);
+    void createGlyphAtlasPlaceholder(uint32_t slot);
     // M10: true when any merged container can cover a pixel (conservative:
     // true until the first view-projection arrives). Takes sceneMutex.
     bool containersOverlapScreen();

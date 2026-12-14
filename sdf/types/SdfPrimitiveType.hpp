@@ -30,5 +30,12 @@ enum class SdfPrimitiveType : uint32_t {
     // Grass clump (retired): SDF grass is removed; bladed grass renders as
     // triangle tufts in VegetationRenderer. Kept as an unused enum value so
     // other primitive IDs stay stable; the SDF evaluator returns a miss.
-    Grass = 11
+    Grass = 11,
+    // Extruded font glyph. The 2D signed distance comes from the glyph SDF
+    // atlas (set=1 binding=12) through SdfInstance::glyphIdx; local space is
+    // em units, XY is the glyph plane and Z is the extrusion axis
+    // (params0.x = half depth in local units). One instance per glyph keeps a
+    // dedicated world AABB and a dedicated container/grid cell, so the march
+    // rejects each glyph independently.
+    TextGlyph = 12
 };
