@@ -801,6 +801,22 @@ std::string AgentController::execute(const std::string& payload,
         const int shape = command.getInt("shape", static_cast<int>(ctx_.selectedTestShape));
         if (shape >= 0 && shape < static_cast<int>(TestShape::Count))
             options.testShape = static_cast<TestShape>(shape);
+        if (const auto* text = command.find("text")) {
+            if (!text->isObject()) return error("text must be an object");
+            TestTextConfig config = ctx_.testTextConfig;
+            config.character = text->getString("character", config.character);
+            const std::string font = text->getString("font",
+                text->getString("fontPath", config.fontPath));
+            if (!font.empty()) config.fontPath = font;
+            config.heightMeters = static_cast<float>(
+                text->getNumber("height", config.heightMeters));
+            config.widthMeters = static_cast<float>(
+                text->getNumber("width", config.widthMeters));
+            config.depthMeters = static_cast<float>(
+                text->getNumber("depth", config.depthMeters));
+            ctx_.testTextConfig = config;
+        }
+        options.testText = ctx_.testTextConfig;
         options.keepCamera = command.getBool("keepCamera", false);
         if (name == "scene.new")
             ctx_.sceneManager->requestNewTab(typeId, options, true);

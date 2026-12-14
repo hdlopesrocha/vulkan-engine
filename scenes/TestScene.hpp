@@ -1,5 +1,8 @@
 #pragma once
 
+#include <algorithm>
+
+#include "../types/TestTextConfig.hpp"
 #include "../utils/TestShape.hpp"
 #include "SceneCameraPose.hpp"
 #include "../utils/TreeShapeCatalog.hpp"
@@ -13,7 +16,19 @@ public:
     TestShape shape() const { return shape_; }
     void setShape(TestShape shape) { shape_ = shape; }
 
-    static SceneCameraPose cameraPose(TestShape shape) {
+    static SceneCameraPose cameraPose(
+        TestShape shape, const TestTextConfig& text = TestTextConfig{}) {
+        // The single text glyph is centred at the origin; frame the requested
+        // world dimensions instead of the fixed catalogue box.
+        if (shape == TestShape::Text) {
+            const float h = std::max(text.heightMeters, 0.1f);
+            const float w = (text.widthMeters > 0.0f)
+                ? text.widthMeters : h * 1.3f;
+            const float extent = std::max(std::max(h, w), text.depthMeters);
+            return makeSceneCameraPose(
+                glm::vec3(0.0f, extent * 0.1f, std::max(150.0f, extent * 2.2f)),
+                0.0f, -5.0f, 0.0f);
+        }
         // Most shapes fit the 128-unit catalogue box: a ~150-unit eye
         // distance fills the 60-degree view with a small margin. The swept
         // octahedron stacks a second copy above the centre (y in [-64,192]),

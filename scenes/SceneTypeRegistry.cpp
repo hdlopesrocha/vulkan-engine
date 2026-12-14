@@ -129,11 +129,13 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
             loader->setTextureMixerBrushIndex(options.textureMixerBrushIndex);
             loader->setSelectedShape(options.testShape);
             loader->setTreeParams(options.treeParams);
+            loader->setTextConfig(options.testText);
             return loader;
         },
         [](const LoadOptions& options) {
             TestSceneLoader loader;
             loader.setSelectedShape(options.testShape);
+            loader.setTextConfig(options.testText);
             return loader.cameraPose();
         },
         true,

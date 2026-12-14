@@ -546,6 +546,8 @@ public:
     // UI snapshot for the next test scene load; the active tab keeps its own
     // copy so tabs remember their tree.
     tree::TreeParameters treeParams_;
+    // UI snapshot for TestShape::Text; the active tab keeps its own copy.
+    TestTextConfig testTextConfig_;
 
     // Camera and input
     Camera camera = Camera(glm::vec3(-512.0f, 2048.0f, 0.0f), Math::eulerToQuat(-90.0f, 0.0f, 0.0f));
@@ -2024,6 +2026,7 @@ public:
                 .settings = settings,
                 .sceneTypes = sceneTypes_,
                 .selectedTestShape = selectedTestShape_,
+                .testTextConfig = testTextConfig_,
                 .raymarchDirty = raymarchDirty_,
                 .raymarchDirtyTime = raymarchDirtyTime_,
                 .contentLoading = [this] { return sceneContentLoading(); },
@@ -2074,6 +2077,7 @@ public:
             } else if (kind == "test") {
                 scene::LoadOptions options;
                 options.testShape = selectedTestShape_;
+                options.testText = testTextConfig_;
                 sceneManager_->requestGenerate(scene::kTestType, options);
             } else if (kind == "lighting") {
                 sceneManager_->requestGenerate(scene::kLightingTestType, {});
@@ -2287,7 +2291,10 @@ public:
         // TestScene shape selector: only drawn while a TestObjects tab is
         // active; the callback defers the rebuild to postSubmit.
         testSceneWidget = std::make_shared<TestSceneWidget>(
-            [this](TestShape shape) { selectTestShape(shape); });
+            [this](TestShape shape) { selectTestShape(shape); },
+            [this](const TestTextConfig& config) {
+                onTestTextConfigChanged(config);
+            });
         // Live tree editor. The apply callback stores the snapshot on the active
         // tab and asks for a rebuild only while the tree itself is on screen;
         // parameter edits made under another shape are kept for later.
@@ -2463,6 +2470,7 @@ public:
             }
             scene::LoadOptions options;
             options.testShape = selectedTestShape_;
+            options.testText = testTextConfig_;
             sceneManager_->requestGenerate(scene::kTestType, options);
             std::cout << "[MyApp::setup] Test Objects scene selected: "
                       << kTestShapeNames[static_cast<size_t>(selectedTestShape_)]
@@ -2542,6 +2550,7 @@ public:
     // Applies a TestShape selection: records the UI preference and asks the
     // manager for a rebuild using the current tree snapshot.
     void selectTestShape(TestShape shape);
+    void onTestTextConfigChanged(const TestTextConfig& config);
     bool gpuBusy() const override;
     // Owns the secondary-SDF pattern / blend-test material overrides. Created
     // once the material table and SceneMaterialController exist.
@@ -2810,6 +2819,7 @@ public:
                 options.testShape = selectedTestShape_ == TestShape::DirectionalSphereVoronoi
                     ? TestShape::DirectionalSpherePerlin
                     : TestShape::DirectionalSphereVoronoi;
+                options.testText = testTextConfig_;
                 sceneManager_->requestNewTab(scene::kTestType, options, true);
                 std::cout << "[SceneWindows] second Test tab requested\n";
             } else if (sceneWindowTestPhase_ == 1 &&

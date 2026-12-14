@@ -197,15 +197,16 @@ Dedicated ray-marched lighting scene (`scene::kLightingTestType`).
 Test-object loader; in single-shape mode it clears the target layers and stamps exactly one `TestShape` at the origin. Derives from `SceneLoaderCallback` and `TestObjectCatalog`.
 - `void setSelectedShape(TestShape shape)` — selects the shape.
 - `TestShape selectedShape() const` — selected shape.
+- `void setTextConfig(const TestTextConfig& config)` / `const TestTextConfig& textConfig() const` — single-glyph inputs for `TestShape::Text`, forwarded to `TestObjectCatalog`.
 - `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — rebases the octree root and stamps the selected shape.
-- `SceneCameraPose cameraPose() const override` — per-shape framing from `TestScene::cameraPose`.
+- `SceneCameraPose cameraPose() const override` — per-shape framing from `TestScene::cameraPose(shape, textConfig)`.
 
 ### `TestScene` (`TestScene.hpp`)
 
 One selected `TestShape` rendered at the world origin.
 - `explicit TestScene(TestShape shape = TestShape::Octrahedron)` — construction.
 - `TestShape shape() const` / `void setShape(TestShape shape)` — selected shape.
-- `static SceneCameraPose cameraPose(TestShape shape)` — per-shape framing pose (swept octahedron, rock and trees have taller/wider frames).
+- `static SceneCameraPose cameraPose(TestShape shape, const TestTextConfig& text = TestTextConfig{})` — per-shape framing pose (swept octahedron, rock and trees have taller/wider frames; Text frames the requested glyph dimensions).
 
 ### `TestObjectCatalog` (`TestObjectCatalog.hpp`)
 
@@ -216,6 +217,8 @@ Data/helper base (not a `SceneLoaderCallback`) that stamps catalogue shapes into
 - `int sdfGivenBrushIndex = -1` / `void setSdfGivenBrushIndex(int index)` — material for the SdfGiven-coordinate cube.
 - `int textureMixerBrushIndex = -1` / `void setTextureMixerBrushIndex(int index)` — brush index bound to the shared 50/50 Grass/Sand `TextureMaterialMixer`, used by `TestShape::GrassSandSphere`.
 - `tree::TreeParameters treeParams` / `void setTreeParams(const tree::TreeParameters& params)` — live tree inputs (test scene only).
+- `TestTextConfig testText` / `void setTextConfig(const TestTextConfig& config)` — live single-glyph inputs (`TestShape::Text`).
+- `void applyTextGlyph(const glm::vec3& center, Octree& opaqueLayer, Octree::OctreeNodeDataHandler& opaqueUpdateHandler, Octree::OctreeNodeDataHandler& opaqueDeleteHandler)` — shapes the configured character with HarfBuzz, extracts its outline through FreeType, builds one `text::GlyphDistanceFunction` with the requested world height/width/depth and stamps it into the octree.
 - `TestObjectCatalog() = default` / `~TestObjectCatalog() = default` — construction/destruction.
 - `inline static const glm::vec3 kObjectSize{128.0f, 128.0f, 128.0f}`, `kObjectMargin{32.0f, 32.0f, 32.0f}`, `kObjectGridOrigin{0.0f, 256.0f, 0.0f}`; `static constexpr int kTileSize = 8` — grid constants.
 - `glm::vec3 getCenter(TestShape shape, const glm::vec3& testObjectOrigin, const glm::vec3& size, const glm::vec3& margin)` — grid placement (4 per row along X, rows along Z, a new Y layer every 16 entries).
@@ -291,7 +294,9 @@ Owns the dynamic scene documents and their cameras, the deferred tab/content req
 - `void requestLoadFile(std::string path)` — defer loading a `.scene` bundle.
 - `void requestTestShape(TestShape shape)` — rebuilds the active Test tab with the selected shape; ignored for other types and deferred while content is busy.
 - `void requestTestShape(TestShape shape, const tree::TreeParameters& treeParams)` — same, snapshotting the tree inputs for the rebuild.
+- `void requestTestShape(TestShape shape, const tree::TreeParameters& treeParams, const TestTextConfig& testText)` — same, also snapshotting the single-glyph text inputs.
 - `void setActiveTreeParams(const tree::TreeParameters& treeParams)` — stores live tree inputs on the active Test tab without rebuilding.
+- `void setActiveTestTextConfig(const TestTextConfig& testText)` — stores live text-glyph inputs on the active Test tab without rebuilding.
 - `void setCameraPoseOverride(bool enabled)` — an explicit `VULKAN_CAMERA` pose wins over loader-provided poses.
 - `void resetActiveCameraToInitial()` — restores the active tab's `initialCamera()` position/orientation in both the live camera and the tab copy; projection, far plane and speed settings stay.
 - `bool contentLoading() const` — content build thread active.
@@ -330,6 +335,7 @@ One independently owned scene document: CPU octrees/chunk state, persisted camer
 - `const std::string& name() const` / `void setName(std::string name)` — tab display name.
 - `TestShape testShape() const` / `void setTestShape(TestShape shape)` — selected test shape.
 - `const tree::TreeParameters& treeParams() const` / `void setTreeParams(const tree::TreeParameters& params)` — tree-generation inputs.
+- `const TestTextConfig& testTextConfig() const` / `void setTestTextConfig(const TestTextConfig& config)` — single-glyph inputs for TestShape::Text.
 - `bool contentReady() const` / `void setContentReady(bool ready)` — atomic content-ready flag.
 - `const std::string& sourcePath() const` / `void setSourcePath(std::string path)` — file this tab was loaded from, empty for procedural tabs.
 - `SceneLoaderCallback* loader() const` / `void setLoader(std::unique_ptr<SceneLoaderCallback> loader)` — loader kept alive so a persistent event listener stays valid; file/empty tabs have no loader.
@@ -389,7 +395,8 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 | `SceneLoaderCallback::LayerFoliageBinding` | `SceneLoaderCallback.hpp` | `size_t layerIndex = 0`; `std::shared_ptr<const LayerFoliage> foliage` | Attached to the live layer after the build. |
 | `SceneLoaderCallback::SceneLayerInfo` | `SceneLoaderCallback.hpp` | `Layer::Id id = -1`; `std::string name` | Positional layer identity delivered before `loadScene` so a loader can find named layers. |
 | `MusicAudioFrame` | `MusicAudioFrame.hpp` | `float amplitude`, `bass`, `mid`, `high`, `beat`; `bool playing` | Compact per-frame music analysis consumed by the material layer. |
-| `LoadOptions` | `LoadOptions.hpp` | `TestShape testShape`; `int videoBrushIndex`; `int sdfGivenBrushIndex`; `int textureMixerBrushIndex`; `size_t patternMaterialBase`; `Settings* settings`; `tree::TreeParameters treeParams`; `foliage::FoliageSettings foliage`; `std::shared_ptr<sceneforest::BiomeTreeCache> treeCache`; `bool keepCamera` | Parameters a loader may need from the app; `foliage` is the main-thread snapshot used by scene forests, `treeCache` shares the baked nine models, and `keepCamera` keeps the live camera instead of applying the loader pose. |
+| `LoadOptions` | `LoadOptions.hpp` | `TestShape testShape`; `int videoBrushIndex`; `int sdfGivenBrushIndex`; `int textureMixerBrushIndex`; `size_t patternMaterialBase`; `Settings* settings`; `tree::TreeParameters treeParams`; `TestTextConfig testText`; `foliage::FoliageSettings foliage`; `std::shared_ptr<sceneforest::BiomeTreeCache> treeCache`; `bool keepCamera` | Parameters a loader may need from the app; `foliage` is the main-thread snapshot used by scene forests, `treeCache` shares the baked nine models, `testText` carries the single-glyph TestShape::Text inputs, and `keepCamera` keeps the live camera instead of applying the loader pose. |
+
 | `SceneType` | `SceneType.hpp` | `std::string id`, `displayName`; `std::function<std::unique_ptr<SceneLoaderCallback>(const LoadOptions&)> makeLoader`; `std::function<SceneCameraPose(const LoadOptions&)> cameraPose`; `bool testShapePicker`, `musicReactive`, `editable`, `globalForest`, `sceneForest` | A type is a factory + presentation metadata, not a class hierarchy. `globalForest` adopts the shared Main/Open World biome layers; `sceneForest` builds nine local layers on the scene's own DEM (Lisbon, Madeira). Test/Music/pattern types set both false. |
 | `LoadContext` | `LoadContext.hpp` | `std::vector<Octree::OctreeNodeDataHandler> updateHandlers`, `deleteHandlers`; `int videoBrushIndex`, `sdfGivenBrushIndex`; `size_t patternMaterialBase`; `Settings* settings` | Everything the manager needs for one content build; snapshot on the main thread. |
 | `MusicScene::Capsule` | `MusicScene.hpp` | `glm::vec3 a{0.0f}`, `b{0.0f}`; `float radius = 24.0f`; `int pattern = 1` | `pattern` is 1..9. |

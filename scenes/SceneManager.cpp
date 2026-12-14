@@ -140,11 +140,20 @@ void SceneManager::requestLoadFile(std::string path) {
 void SceneManager::requestTestShape(TestShape shape) {
     const SceneType* type = activeType();
     if (!type || !type->testShapePicker) return;
-    requestTestShape(shape, activeTab().treeParams());
+    requestTestShape(shape, activeTab().treeParams(),
+                     activeTab().testTextConfig());
 }
 
 void SceneManager::requestTestShape(TestShape shape,
                                     const tree::TreeParameters& treeParams) {
+    const SceneType* type = activeType();
+    if (!type || !type->testShapePicker) return;
+    requestTestShape(shape, treeParams, activeTab().testTextConfig());
+}
+
+void SceneManager::requestTestShape(TestShape shape,
+                                    const tree::TreeParameters& treeParams,
+                                    const TestTextConfig& testText) {
     const SceneType* type = activeType();
     if (!type || !type->testShapePicker) return;
     // A parameter-only edit of the shape already on screen should not yank the
@@ -152,6 +161,7 @@ void SceneManager::requestTestShape(TestShape shape,
     pendingTestKeepCamera_ = activeTab().testShape() == shape;
     activeTab().setTestShape(shape);
     activeTab().setTreeParams(treeParams);
+    activeTab().setTestTextConfig(testText);
     // Do not clear contentReady here: the request can sit behind a streaming
     // tab and a tab switch drops it. startLoad() marks the tab unready when the
     // rebuild actually begins, so an abandoned request leaves the old tree
@@ -169,12 +179,19 @@ void SceneManager::setActiveTreeParams(const tree::TreeParameters& treeParams) {
     activeTab().setTreeParams(treeParams);
 }
 
+void SceneManager::setActiveTestTextConfig(const TestTextConfig& testText) {
+    const SceneType* type = activeType();
+    if (!type || !type->testShapePicker) return;
+    activeTab().setTestTextConfig(testText);
+}
+
 void SceneManager::queueTestShapeReload() {
     const SceneType* type = activeType();
     if (!type || !type->testShapePicker) return;
     LoadOptions options;
     options.testShape = activeTab().testShape();
     options.treeParams = activeTab().treeParams();
+    options.testText = activeTab().testTextConfig();
     options.keepCamera = pendingTestKeepCamera_;
     pendingTestKeepCamera_ = false;
     pendingLoad_ = PendingLoad{activeIndex_, activeTab().typeId(), std::string(),
@@ -267,6 +284,7 @@ void SceneManager::createTab(const std::string& typeId,
                                           std::make_unique<World>(), liveCamera_);
     tab->setTestShape(options.testShape);
     tab->setTreeParams(options.treeParams);
+    tab->setTestTextConfig(options.testText);
     // A new tab starts with the preset for its type. Regenerating the same tab
     // with the same type keeps its (possibly edited) collection; switching the
     // type replaces it in startLoad().
@@ -303,8 +321,10 @@ void SceneManager::startLoad(const PendingLoad& load) {
     if (type && type->testShapePicker) {
         tab.setTestShape(options.testShape);
         tab.setTreeParams(options.treeParams);
+        tab.setTestTextConfig(options.testText);
     } else {
         options.testShape = tab.testShape();
+        options.testText = tab.testTextConfig();
     }
     if (!fromFile && (!type || !type->makeLoader)) {
         contentError_ = "unknown scene type " + load.typeId;
@@ -369,6 +389,7 @@ void SceneManager::startLoad(const PendingLoad& load) {
     if (type && type->testShapePicker) {
         tab.setTestShape(options.testShape);
         tab.setTreeParams(options.treeParams);
+        tab.setTestTextConfig(options.testText);
     }
     LoadContext context = host_ ? host_->makeLoadContext(tab) : LoadContext{};
     // Loaders that install persistent listeners (Main's infinite terrain) keep

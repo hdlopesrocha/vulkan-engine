@@ -67,9 +67,14 @@ public:
     void requestTestShape(TestShape shape);
     // Same, but snapshots the tree inputs for the rebuild (live tree editor).
     void requestTestShape(TestShape shape, const tree::TreeParameters& treeParams);
+    // Same, plus the single-glyph text inputs for TestShape::Text.
+    void requestTestShape(TestShape shape, const tree::TreeParameters& treeParams,
+                          const TestTextConfig& testText);
     // Stores the live tree inputs on the active Test tab without rebuilding;
     // a later shape selection or Regenerate then uses them.
     void setActiveTreeParams(const tree::TreeParameters& treeParams);
+    // Stores the live text inputs on the active Test tab without rebuilding.
+    void setActiveTestTextConfig(const TestTextConfig& testText);
 
     // An explicit VULKAN_CAMERA pose wins over loader-provided poses.
     void setCameraPoseOverride(bool enabled) { cameraPoseOverride_ = enabled; }

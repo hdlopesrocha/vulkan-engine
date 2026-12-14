@@ -81,6 +81,26 @@ fire/smoke raymarch setting is off.
   dither, which would otherwise skip thin glyphs.
 - `SdfInstance::glyphIdx` — selects the record for `SDF_PRIM_TEXT_GLYPH`.
 
+## Test Shape integration
+
+`TestShape::Text` reuses the same font-to-SDF core rather than a second text
+path. `TestObjectCatalog::applyTextGlyph()` shapes the configured character
+with `text::FontFace`, extracts the vector outline, and builds one
+`text::GlyphDistanceFunction` with:
+
+- actual glyph bounding-box height in metres (`heightMeters`),
+- actual width in metres (`widthMeters`, 0 = natural aspect),
+- full Z extrusion depth (`depthMeters`).
+
+The function is stamped into the test octree with `AddSignedDistanceOperation`,
+so it is rendered, lit and shadowed by the existing SDF pipeline. Its
+`bounds()` is the exact rotated outline extent plus depth; the octree minimum
+cell is derived from the requested height (~20 cells across the glyph), not a
+fixed world size. The Test Scene widget exposes character, font
+(discovered TTF/OTF files or a custom path), height, width and depth. The
+`scene.generate` agent command accepts the same fields through its `text`
+object.
+
 ## Limits
 
 - One atlas is carried by a merged SDF scene; the current SDF renderer owns one

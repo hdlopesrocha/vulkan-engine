@@ -154,22 +154,26 @@ LIBS = `pkg-config --libs glfw3 vulkan` -lstb -ljpeg -lz
 # Prefer system development packages, otherwise use the vendored headers in
 # third_party/ and link the versioned runtime sonames (present on every
 # FreeType/HarfBuzz host). make install installs the -dev packages.
+FONT_INCLUDES :=
+FONT_LIBS :=
 HAVE_FREETYPE_PC := $(shell pkg-config --exists freetype2 && echo 1)
 ifeq ($(HAVE_FREETYPE_PC),1)
-INCLUDES += $(shell pkg-config --cflags freetype2)
-LIBS += $(shell pkg-config --libs freetype2)
+FONT_INCLUDES += $(shell pkg-config --cflags freetype2)
+FONT_LIBS += $(shell pkg-config --libs freetype2)
 else
-INCLUDES += -Ithird_party/freetype/include/freetype2
-LIBS += -l:libfreetype.so.6
+FONT_INCLUDES += -Ithird_party/freetype/include/freetype2
+FONT_LIBS += -l:libfreetype.so.6
 endif
 HAVE_HARFBUZZ_PC := $(shell pkg-config --exists harfbuzz && echo 1)
 ifeq ($(HAVE_HARFBUZZ_PC),1)
-INCLUDES += $(shell pkg-config --cflags harfbuzz)
-LIBS += $(shell pkg-config --libs harfbuzz)
+FONT_INCLUDES += $(shell pkg-config --cflags harfbuzz)
+FONT_LIBS += $(shell pkg-config --libs harfbuzz)
 else
-INCLUDES += -Ithird_party/harfbuzz/include/harfbuzz
-LIBS += -l:libharfbuzz.so.0
+FONT_INCLUDES += -Ithird_party/harfbuzz/include/harfbuzz
+FONT_LIBS += -l:libharfbuzz.so.0
 endif
+INCLUDES += $(FONT_INCLUDES)
+LIBS += $(FONT_LIBS)
 
 # Video textures (services/VideoTextureService): FFmpeg demux + decode with
 # hardware decoding where the device provides it (libavcodec's Vulkan Video
@@ -259,7 +263,7 @@ SERVER_OBJS += $(OBJ_DIR)/services/OctreeTopologyTypes.o
 
 # Server-specific link flags: now include glfw and vulkan libs for ImGui backends
 SERVER_LIBS := $(LIBS)
-SERVER_INCLUDES := -isystem third_party/imgui -isystem third_party/imgui/backends -I/usr/include/stb -I.
+SERVER_INCLUDES := -isystem third_party/imgui -isystem third_party/imgui/backends -I/usr/include/stb -I. $(FONT_INCLUDES)
 
 # Header dependencies generated per-TU by -MMD -MP (see DEPFLAGS above).
 # MUST stay after OBJS is defined; otherwise the list expands empty and

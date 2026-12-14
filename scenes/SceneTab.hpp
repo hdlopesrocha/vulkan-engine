@@ -6,6 +6,7 @@
 
 #include "../models/tree/TreeParameters.hpp"
 #include "../math/Camera.hpp"
+#include "../types/TestTextConfig.hpp"
 #include "../utils/TestShape.hpp"
 #include "../world/World.hpp"
 
@@ -49,6 +50,9 @@ public:
     const tree::TreeParameters& treeParams() const { return treeParams_; }
     void setTreeParams(const tree::TreeParameters& params) { treeParams_ = params; }
 
+    const TestTextConfig& testTextConfig() const { return testTextConfig_; }
+    void setTestTextConfig(const TestTextConfig& config) { testTextConfig_ = config; }
+
     bool contentReady() const {
         return contentReady_.load(std::memory_order_acquire);
     }
@@ -76,6 +80,7 @@ private:
     Camera initialCamera_;
     TestShape testShape_ = TestShape::Octrahedron;
     tree::TreeParameters treeParams_;
+    TestTextConfig testTextConfig_;
     std::unique_ptr<SceneLoaderCallback> loader_;
     std::atomic<bool> contentReady_{false};
 };

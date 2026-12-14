@@ -1,11 +1,19 @@
 #pragma once
 
+#include <algorithm>
 #include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
 
 #include "Scene.hpp"
 #include "SceneMaterialTable.hpp"
+#include "../types/TestTextConfig.hpp"
+#include "../text/FontFace.hpp"
+#include "../text/GlyphDistanceFunction.hpp"
 #include "../utils/TestShape.hpp"
 #include "../types/SecondarySdfPattern.hpp"
 #include "../space/Octree.hpp"
@@ -104,6 +112,9 @@ public:
     // build (test scene only; ignored by the other catalogue entries).
     tree::TreeParameters treeParams;
     void setTreeParams(const tree::TreeParameters& params) { treeParams = params; }
+    // Single-glyph inputs for TestShape::Text (font/character/dimensions).
+    TestTextConfig testText;
+    void setTextConfig(const TestTextConfig& config) { testText = config; }
     TestObjectCatalog() = default;
     ~TestObjectCatalog() = default;
 
@@ -129,6 +140,90 @@ public:
         return testObjectOrigin + step * glm::vec3(x, y, z);
     }
 
+
+    // Build one extruded glyph from the existing font-to-SDF subsystem and
+    // stamp it into the octree exactly like the other TestShapes. The glyph
+    // keeps its own SDF and tight AABB; no triangle mesh or parallel font path
+    // is introduced.
+    void applyTextGlyph(
+        const glm::vec3& center,
+        Octree& opaqueLayer,
+        Octree::OctreeNodeDataHandler& opaqueUpdateHandler,
+        Octree::OctreeNodeDataHandler& opaqueDeleteHandler
+    ) {
+        if (testText.character.empty()) {
+            std::cerr << "\ttext glyph skipped: empty character\n";
+            return;
+        }
+        text::FontFace font;
+        std::string error;
+        if (!font.load(testText.fontPath, error)) {
+            std::cerr << "\ttext glyph skipped: " << error << "\n";
+            return;
+        }
+
+        std::vector<text::ShapedGlyph> shaped;
+        if (!font.shapeLine(testText.character, shaped, error)) {
+            std::cerr << "\ttext glyph skipped: " << error << "\n";
+            return;
+        }
+        text::GlyphOutline outline;
+        glm::vec2 outlineCenter{0.0f};
+        uint32_t glyphId = 0;
+        for (const text::ShapedGlyph& glyph : shaped) {
+            if (glyph.glyphId == 0u) continue; // .notdef
+            if (font.glyphOutline(glyph.glyphId, outline, error) &&
+                !outline.empty()) {
+                glyphId = glyph.glyphId;
+                outlineCenter = outline.center();
+                break;
+            }
+        }
+        if (glyphId == 0u) {
+            std::cerr << "\ttext glyph skipped: no vector outline for '"
+                      << testText.character << "'\n";
+            return;
+        }
+
+        const glm::vec2 half = outline.halfExtent();
+        const float naturalHeight = std::max(half.y * 2.0f, 1.0e-4f);
+        const float naturalWidth = std::max(half.x * 2.0f, 1.0e-4f);
+        const float height = std::max(testText.heightMeters, 0.01f);
+        const float uniform = height / naturalHeight;
+        // width=0 preserves the font's natural aspect; a positive width is an
+        // explicit horizontal stretch. Both are actual glyph bounding-box
+        // dimensions in metres.
+        float xStretch = 1.0f;
+        if (testText.widthMeters > 0.0f) {
+            xStretch = testText.widthMeters / (naturalWidth * uniform);
+            xStretch = std::clamp(xStretch, 1.0e-3f, 1.0e3f);
+        }
+        const float depth = std::max(testText.depthMeters, 0.01f);
+        // Local Z maps [-1,1] onto the requested full depth, so depth stays
+        // independent of the horizontal/vertical glyph scale.
+        const Transformation model(
+            glm::vec3(uniform * xStretch, uniform, depth * 0.5f), center,
+            0.0f, 0.0f, 0.0f);
+        // A glyph needs more detail than the generic 8 m test tile, but the
+        // octree surface cost grows as 1/tile². Target ~20 cells across the
+        // glyph height, clamped to 0.05..8 m: enough for counters/holes while
+        // a very small requested glyph still gets resolvable cells.
+        const float textTile = std::clamp(height / 20.0f, 0.05f,
+                                          static_cast<float>(kTileSize));
+        auto outlinePtr = std::make_shared<text::GlyphOutline>(std::move(outline));
+        // No bias padding: the glyph AABB is already the exact rotated
+        // outline extent plus the requested extrusion depth.
+        text::GlyphDistanceFunction function(outlinePtr, outlineCenter, model,
+                                             1.0f, 0.0f);
+
+        const glm::vec3 extent = function.bounds().getLength();
+        std::cout << "\topaqueLayer.add(text glyph '" << testText.character
+                  << "' id=" << glyphId << " bounds=" << extent.x << "x"
+                  << extent.y << "x" << extent.z << " m)" << std::endl;
+        opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(7),
+                          TriplanarMappingPainter(), textTile, simplifier,
+                          opaqueUpdateHandler, opaqueDeleteHandler);
+    }
 
     // Apply one catalogue entry. All test objects share the same grid layout
     // (getCenter()); the material and SDF primitive differ per shape.
@@ -725,6 +820,11 @@ public:
                 }
                 std::cout << "\tvideo cube " << (slot + 1)
                           << " (dedicated video raymarch pass)" << std::endl;
+                break;
+            }
+            case TestShape::Text: {
+                applyTextGlyph(center, opaqueLayer, opaqueUpdateHandler,
+                               opaqueDeleteHandler);
                 break;
             }
             default:

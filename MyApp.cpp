@@ -1946,6 +1946,8 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
         ? sceneManager_->typeFor(tab) : nullptr;
     materialOverrides_->configurePatterns(type != nullptr && type->musicReactive);
     selectedTestShape_ = tab.testShape();
+    testTextConfig_ = tab.testTextConfig();
+    if (testSceneWidget) testSceneWidget->setTextConfig(testTextConfig_);
     installGlobalLayersForTab(tab);
     // Lisbon landmarks go in first; the scene forest is appended last so its
     // nine roots can be trimmed from the raymarch root count as a tail.
@@ -1971,6 +1973,7 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
     // The tree editor snapshot is the UI source of truth for a Test build
     // (the tab's copy is restored on tab switches, which keeps this in sync).
     options.treeParams = treeParams_;
+    options.testText = testTextConfig_;
 }
 
 scene::LoadContext MyApp::makeLoadContext(scene::SceneTab& tab) {
@@ -2677,14 +2680,34 @@ void MyApp::selectTestShape(TestShape shape) {
         // build (the tab copy is only written when an edit is applied).
         treeParams_ = treeWidget->params();
     }
-    if (testSceneWidget) testSceneWidget->setSelected(shape);
-    if (sceneManager_) sceneManager_->requestTestShape(shape, treeParams_);
+    if (testSceneWidget) {
+        testSceneWidget->setSelected(shape);
+        testSceneWidget->setTextConfig(testTextConfig_);
+    }
+    if (sceneManager_)
+        sceneManager_->requestTestShape(shape, treeParams_, testTextConfig_);
     if (treeWidget) {
         treeWidget->setPreset(preset);
         treeWidget->setDefaults(treeShape && preset != tree::TreePreset::Count
                                     ? tree::treePresetParameters(preset)
                                     : tree::TreeParameters{});
         if (treeShape && !treeWidget->isVisible()) treeWidget->show();
+    }
+}
+
+void MyApp::onTestTextConfigChanged(const TestTextConfig& config) {
+    testTextConfig_ = config;
+    if (testSceneWidget) testSceneWidget->setTextConfig(config);
+    if (!sceneManager_) return;
+    const scene::SceneType* type = sceneManager_->activeType();
+    if (!type || !type->testShapePicker) return;
+    if (sceneManager_->activeTab().testShape() == TestShape::Text) {
+        // Regenerate only when the text glyph is the shape on screen; use the
+        // same in-place path as the tree editor so the camera is preserved.
+        sceneManager_->requestTestShape(TestShape::Text, treeParams_, config);
+    } else {
+        // Keep the inputs for the next time Text is selected.
+        sceneManager_->setActiveTestTextConfig(config);
     }
 }
 
@@ -2714,6 +2737,7 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
     materialOverrides_->configurePatterns(type != nullptr && type->musicReactive);
     selectedTestShape_ = to.testShape();
     treeParams_ = to.treeParams();
+    testTextConfig_ = to.testTextConfig();
     const bool testScene = type != nullptr && type->testShapePicker;
     contentChunksExpected_.store(0);
     contentStreaming_.store(false);
@@ -2746,6 +2770,7 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
     refreshTreeFoliageAssets();
     if (testSceneWidget) {
         testSceneWidget->setSelected(selectedTestShape_);
+        testSceneWidget->setTextConfig(testTextConfig_);
         testSceneWidget->setSceneActive(testScene);
         if (testScene && !testSceneWidget->isVisible()) testSceneWidget->show();
     }
@@ -2866,6 +2891,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
 
     selectedTestShape_ = tab.testShape();
     treeParams_ = tab.treeParams();
+    testTextConfig_ = tab.testTextConfig();
 
     // The TestScene is the single-object material/shape showcase. Keep the
     // deterministic view the headless captures use (VULKAN_TEST_SCENE_CLEAN):
@@ -2930,6 +2956,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
             ? sceneManager_->activeType() : nullptr;
         const bool testScene = type != nullptr && type->testShapePicker;
         testSceneWidget->setSelected(selectedTestShape_);
+        testSceneWidget->setTextConfig(testTextConfig_);
         testSceneWidget->setSceneActive(testScene);
         if (testScene && !testSceneWidget->isVisible()) testSceneWidget->show();
     }

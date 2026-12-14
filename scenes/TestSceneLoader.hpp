@@ -15,6 +15,11 @@ class TestSceneLoader : public SceneLoaderCallback, public TestObjectCatalog {
 public:
     void setSelectedShape(TestShape shape) { scene_.setShape(shape); }
     TestShape selectedShape() const { return scene_.shape(); }
+    void setTextConfig(const TestTextConfig& config) {
+        textConfig_ = config;
+        TestObjectCatalog::setTextConfig(config);
+    }
+    const TestTextConfig& textConfig() const { return textConfig_; }
 
     void loadScene(
         std::vector<Octree*>& octrees,
@@ -90,7 +95,7 @@ public:
     }
 
     SceneCameraPose cameraPose() const override {
-        return TestScene::cameraPose(scene_.shape());
+        return TestScene::cameraPose(scene_.shape(), textConfig_);
     }
 
 private:
@@ -107,6 +112,7 @@ private:
     }
 
     TestScene scene_;
+    TestTextConfig textConfig_;
     // Leaves are instanced cards, not SDF volumes. The asset retains the
     // generated tree and the exact stamp transform so MyApp can rebuild cards
     // from the shared foliage settings.

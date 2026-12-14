@@ -81,6 +81,8 @@ enum class TestShape {
     VideoCube1,
     VideoCube2,
     VideoCube3,
+    // One extruded font glyph (TestTextConfig selects character/font/dimensions).
+    Text,
     Count
 };
 // Dropdown labels for TestShape, in enum order.
@@ -109,7 +111,7 @@ inline constexpr const char* kTestShapeNames[] = {
     "Cork Oak: Young", "Cork Oak: Middle-Aged", "Cork Oak: Old & Wide",
     "Composite Brush", "Grass/Sand Sphere", "Composite Blend",
     "Video Sphere 1", "Video Sphere 2", "Video Sphere 3",
-    "Video Cube 1", "Video Cube 2", "Video Cube 3"
+    "Video Cube 1", "Video Cube 2", "Video Cube 3", "Text"
 };
 static_assert(sizeof(kTestShapeNames) / sizeof(kTestShapeNames[0]) ==
               static_cast<size_t>(TestShape::Count),

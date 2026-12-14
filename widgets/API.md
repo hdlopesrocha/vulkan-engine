@@ -218,13 +218,15 @@ Draws the top-left performance overlay from an app-filled snapshot (`StatsOverla
 
 ### `TestSceneWidget` (`TestSceneWidget.hpp`)
 
-`TestShape` dropdown for the active TestScene tab.
+`TestShape` dropdown plus the single-glyph inputs for the active TestScene tab.
 
-- `using ShapeCallback = std::function<void(TestShape)>` — selection callback type.
-- `explicit TestSceneWidget(ShapeCallback onShapeSelected)` — stores the callback (not owned); it only records the request.
-- `void render() override` — draws the dropdown.
+- `using ShapeCallback = std::function<void(TestShape)>` — shape selection callback type.
+- `using TextConfigCallback = std::function<void(const TestTextConfig&)>` — text-glyph edit callback type.
+- `TestSceneWidget(ShapeCallback onShapeSelected, TextConfigCallback onTextConfigChanged = {})` — stores the callbacks (not owned); they only record the request.
+- `void render() override` — draws the dropdown; when `TestShape::Text` is selected, also draws the character, font (discovered `assets/fonts/` TTF/OTF plus a custom path), height, width (0 = auto) and extrusion depth controls. Edits are deferred until the control is released.
 - `void setSelected(TestShape shape)` — current selection.
 - `void setSceneActive(bool active)` — gates the panel to an active TestScene tab.
+- `void setTextConfig(const TestTextConfig& config)` / `const TestTextConfig& textConfig() const` — current text-glyph inputs.
 
 ### `TextureViewerWidget` (`textures/TextureViewerWidget.hpp`)
 

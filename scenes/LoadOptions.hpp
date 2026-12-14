@@ -5,6 +5,7 @@
 
 #include "../models/tree/TreeParameters.hpp"
 #include "../models/tree/foliage/FoliageSettings.hpp"
+#include "../types/TestTextConfig.hpp"
 #include "../utils/TestShape.hpp"
 
 class Settings;
@@ -34,6 +35,9 @@ struct LoadOptions {
     // Procedural-tree inputs, copied from the tab/UI before the build thread
     // starts. Ignored unless the Test scene stamps TestShape::GeneratedTree.
     tree::TreeParameters treeParams;
+    // Single-glyph inputs for TestShape::Text, copied from the tab/UI before
+    // the build thread starts.
+    TestTextConfig testText;
     // Foliage settings snapshot for scene-specific biome forests (Lisbon,
     // Madeira). Copied on the main thread so the content build never reads the
     // live Settings object.

@@ -159,9 +159,24 @@ hundreds of units above the terrain looking down.
 | `scene.switch` | `index` | deferred tab switch |
 | `scene.close` | `index` | closes a tab (never the last one) |
 | `scene.load` | `path` | loads a `.scene` file (V5 restores its scene-owned lights and complete weather document); content builds asynchronously |
-| `scene.generate` | `type`, optional `shape`, `keepCamera` | regenerates the active tab |
-| `scene.new` | `type`, optional `shape` | opens a new tab |
+| `scene.generate` | `type`, optional `shape`, `keepCamera`, optional `text` | regenerates the active tab; `text` (`character`, `font`/`fontPath`, `height`, `width`, `depth`) configures TestShape::Text |
+| `scene.new` | `type`, optional `shape`, optional `text` | opens a new tab; `text` as above |
 | `scene.save` | `path` | saves the active local scene, including its own light collection and complete weather document |
+
+For `type:"test"`, `shape` is the `TestShape` index (the `Text` entry is the
+last one). The optional `text` object selects that single glyph:
+
+```json
+{"cmd":"scene.generate","type":"test","shape":75,
+ "text":{"character":"É","font":"assets/fonts/Rajdhani-Medium.ttf",
+         "height":80,"width":0,"depth":24}}
+```
+
+`height`/`width` are actual glyph bounding-box metres (`width:0` preserves the
+font aspect), `depth` is the full Z extrusion, and `character` is shaped by
+HarfBuzz. The glyph is stamped through `text::GlyphDistanceFunction`, with its
+own SDF and exact AABB, then rendered by the normal octree SDF path and test
+scene material/lighting/shadows.
 
 `contentReady` / `contentLoading` in `/state` or `scene.info` report build
 progress. In-place `scene.load`/`scene.generate` rebuilds keep the transport and

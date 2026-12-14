@@ -6,6 +6,7 @@
 
 #include <glm/glm.hpp>
 
+#include "../types/TestTextConfig.hpp"
 #include "../utils/Layer.hpp"
 
 class Brush3dManager;
@@ -42,6 +43,7 @@ struct AgentContext {
     Settings& settings;
     scene::SceneTypeRegistry& sceneTypes;
     TestShape& selectedTestShape;
+    TestTextConfig& testTextConfig;
     bool& raymarchDirty;
     float& raymarchDirtyTime;
 

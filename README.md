@@ -39,8 +39,9 @@ subtraction; see
 - **Font-to-SDF 3D text** — TTF/OTF outlines through FreeType, HarfBuzz
   shaping (ligatures, kerning, accents, non-Latin scripts), one extruded,
   tightly bounded SDF volume per required glyph, a shared per-glyph SDF cache
-  and R16 atlas, and free text/font/size/depth editing in the Text SDF widget
-  and agent API. See [docs/text-sdf.md](docs/text-sdf.md).
+  and R16 atlas, and free text/font/size/depth editing in the Text SDF widget,
+  the Test Shape `Text` entry and the agent API. See
+  [docs/text-sdf.md](docs/text-sdf.md).
 - **Sky and atmosphere** — Rayleigh/Mie scattering, height fog, volumetric
   clouds, a real Milky Way panorama, and a physically lit moon.
 - **Weather and seasons** — spring/summer/autumn/winter palettes, time-of-day
