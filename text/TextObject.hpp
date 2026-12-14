@@ -74,6 +74,7 @@ public:
         float letterSpacingEm = 0.0f;
         float wordSpacingEm = 0.0f;
         float lineSpacing = 1.0f;
+        // World centre of the laid-out glyph bounds (not the baseline).
         glm::vec3 position{0.0f, 1.0f, 0.0f};
         // XYZ euler radians, R = Rx * Ry * Rz (the SdfModel convention).
         glm::vec3 rotation{0.0f};

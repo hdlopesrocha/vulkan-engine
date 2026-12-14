@@ -69,7 +69,8 @@ fire/smoke raymarch setting is off.
 - `depthMeters` is the full front-to-back thickness, centred on the object's
   local Z plane.
 - `position`, `rotation` (XYZ euler radians) and `scale` are the object
-  transform. Each glyph instance carries its own world position and AABB.
+  transform. `position` is the world centre of the laid-out glyph bounds (not
+  the baseline). Each glyph instance carries its own world position and AABB.
 
 ## GPU interface
 

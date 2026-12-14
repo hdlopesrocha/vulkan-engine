@@ -152,6 +152,8 @@ void StatsOverlay::render(const StatsOverlayData& data) {
                         ImGui::Text("GPU pass: %.2f ms   CPU task*: %.2f ms", data.sdf, data.sdfCpu);
                         ImGui::Text("containers: %u  defs: %u  mats: %u  cells: %u",
                             st.containerCount, st.definitionCount, st.materialCount, st.gridCellCount);
+                        if (st.textGlyphs > 0u)
+                            ImGui::Text("text glyph volumes: %u", st.textGlyphs);
                         ImGui::Text("draw instances: %u (proxy cubes)", st.lastDrawInstances);
                         // March counters (opt-in fragment atomics; gated by the
                         // CPU-written enabled word so the off path stays free).

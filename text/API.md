@@ -62,7 +62,7 @@ Immutable R16 SDF of one glyph. `0.5 - d/(2*rangeEm)` encoding, row 0 = local bo
 ### `TextObject` (`TextObject.hpp`)
 Logical text object; one GPU container + instance and one CPU glyph SDF per placed glyph.
 - `struct Config { bool enabled; std::string fontPath; std::string text; float heightMeters; float widthMeters; float depthMeters; float letterSpacingEm; float wordSpacingEm; float lineSpacing; glm::vec3 position; glm::vec3 rotation; float scale; glm::vec4 color; float roughness; float metallic; float emissionIntensity; }`
-  - `heightMeters` = typographic em size in metres; `widthMeters = 0` = natural width; `rotation` is XYZ euler radians (`R = Rx*Ry*Rz`).
+  - `heightMeters` = typographic em size in metres; `widthMeters = 0` = natural width; `position` is the world centre of the laid-out glyph bounds (not the baseline); `rotation` is XYZ euler radians (`R = Rx*Ry*Rz`); `scale` multiplies the em size.
 - `TextObject()` / `~TextObject()` (not copyable)
 - `Config& config()` / `const Config& config() const`
 - `void markDirty()`, `bool dirty() const`, `void reloadFont()`
