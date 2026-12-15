@@ -6,7 +6,9 @@ consolidated CPU/GPU report is [`performance.tex`](performance.tex); the
 RenderDoc + callgrind iteration lives in
 [`renderdoc/performance_iteration4.tex`](renderdoc/performance_iteration4.tex)
 with its actionable plan in
-[`renderdoc/iteration4_plan.md`](renderdoc/iteration4_plan.md).
+[`renderdoc/iteration4_plan.md`](renderdoc/iteration4_plan.md). The newer
+rendering-techniques inventory and same-detail ray-marcher culling/occlusion
+plan is [`performance_report.md`](performance_report.md).
 
 **Iteration-3 audit:** 20 pages, five issues found and fixed. The post-fix clean
 run is a `-O0 -g -DDEBUG` Main scene after the iteration-1 remediation

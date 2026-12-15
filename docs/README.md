@@ -39,6 +39,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `dead_code_01.tex`, `dead_code_02.tex` | Linker-level dead-code audits at two commits. |
 | `performance.tex` | Consolidated CPU/GPU performance audit: the eight-case steady matrix, load and first-interactive budgets, callgrind/RenderDoc evidence, T1–T13 repair prompts with expected gains and the final classification. |
 | `performance.md` | Iteration-3 audit archive, reusable report template and evidence rules; the current consolidated report is `performance.tex`. |
+| `performance_report.md` | Rendering performance report: complete techniques/effects inventory, measured pass budgets and ray counts, confirmed culling defects, and an exact same-detail optimization plan for the octree raymarcher (root interval reuse, dead fast paths, split-shade stack restore, shadow carry-forward, depth/stencil miss rejection, root/tile masks, coarse-LOD child skipping, hit-record traffic) plus broader effect culling. |
 | `*.pdf` | Locally built report PDFs (`atmosphere`, `gpu_octree_meshing`, `qef_gpu`, `raymarch-octree`, `performance`, `hydraulic-erosion`, `forest_density_limits`, `raymarch_pipeline`, `sdf-analytic-normals`, `renderdoc/scene_forest_performance`, `renderdoc/performance_iteration4`); ignored build artifacts. |
 | `*.aux`, `*.log`, `*.out`, `*.toc` | LaTeX intermediates from local report builds; ignored. |
 | `pass_dependency_chart.svg` | Chart of per-frame render pass parallelism and dependencies. |
