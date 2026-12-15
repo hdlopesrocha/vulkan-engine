@@ -1,0 +1,869 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{textcomp}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+
+\definecolor{evM}{RGB}{0,110,180}
+\definecolor{evS}{RGB}{70,130,70}
+\definecolor{evC}{RGB}{160,70,160}
+\definecolor{evD}{RGB}{190,110,0}
+\definecolor{evE}{RGB}{150,80,60}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=4pt,
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  backgroundcolor=\color{gray!8},
+  rulecolor=\color{gray!45},
+  aboveskip=6pt,
+  belowskip=6pt,
+}
+
+\setlength{\emergencystretch}{3em}
+\sloppy
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+
+\title{\textbf{Rendering Performance Report: Techniques, Effects and Ray-Marcher Culling/Occlusion Plan}}
+\author{}
+\date{15 December 2026}
+
+\begin{document}
+\maketitle
+\noindent \textbf{Date:} 15 December 2026\par
+\noindent \textbf{Current tree:} \texttt{d48a6233} (plus local working-tree content edits noted below)\par
+\noindent \textbf{Scope:} the complete active rendering pipeline, every effect/debug/presentation path, the measured GPU/CPU budget, and a concrete plan to speed up the octree SDF ray marcher without reducing visual detail by culling and occluding more aggressively.\par
+\tableofcontents
+\medskip
+
+This report separates \textbf{measured evidence} from \textbf{source observations} and \textbf{proposals}. Evidence tags:
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.278\textwidth}L{0.689\textwidth}@{}}
+\toprule
+\textbf{Tag} & \textbf{Meaning} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Tag} & \textbf{Meaning} \\
+\midrule
+\endhead
+\texttt{[M]} & Measured on the reference host (engine timestamps / phase timers) \\
+\texttt{[M*]} & Fresh spot-check measured for this report on 15 Dec 2026 \\
+\texttt{[S]} & Static source/Git observation with \texttt{file:\allowbreak{}line} \\
+\texttt{[C]} & Decoded from a RenderDoc capture (historical iteration-4 capture) \\
+\texttt{[D]} & Decoded from a shipped debug view / CPU replay \\
+\texttt{[E]} & Arithmetic estimate or proposal expectation; not yet measured \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\medskip
+\section{\texorpdfstring{Executive Summary}{Executive Summary}}
+
+The engine is not draw-call bound. Its steady-state frame is dominated by the \textbf{two fullscreen octree SDF passes} --- traversal (\texttt{OctreeRaymarchTrace.\allowbreak{}frag}) and shading (\texttt{OctreeRaymarchShade.\allowbreak{}frag}). On the historical eight-case debug matrix (AMD Ryzen 9 6900HX / Radeon 680M, RADV/Mesa 25.2.8, \texttt{-\allowbreak{}O0 -\allowbreak{}g -\allowbreak{}DDEBUG}, 1280\texttimes{}720, hidden UI) those two passes were \textbf{98.1--99.8 \%} of the GPU frame:
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.194\textwidth}R{0.184\textwidth}R{0.176\textwidth}R{0.199\textwidth}R{0.176\textwidth}@{}}
+\toprule
+\textbf{Case} & \textbf{GPU frame} & \textbf{Trace} & \textbf{Solid (shade + cards)} & \textbf{Trace share} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Case} & \textbf{GPU frame} & \textbf{Trace} & \textbf{Solid (shade + cards)} & \textbf{Trace share} \\
+\midrule
+\endhead
+Main default & 45.25 ms & 40.02 ms & 4.58 ms & 88.4 \% \\
+Test & 65.49 ms & 60.68 ms & 4.01 ms & 92.7 \% \\
+Lisbon default & 246.29 ms & 122.59 ms & 123.18 ms & 49.8 \% \\
+Madeira default & 195.41 ms & 66.25 ms & 128.58 ms & 33.9 \% \\
+Main cork & 168.17 ms & 107.36 ms & 57.70 ms & 63.8 \% \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\texttt{[M]} These numbers are from the pre-QEF-removal, pre-Minimal-preset iteration-4 baseline; they still prove the \emph{structural} dominance of the ray marcher and its trace pass, but are \textbf{not} a substitute for a fresh full matrix because content, forest density, lighting and default graphics gates changed after 7 December 2026.
+
+Fresh spot checks on the current tree with the \textbf{default \texttt{Minimal} preset} (only the primary octree march is enabled; shadows, reflections, refractions, GI, clouds, generic SDF, wind surface, droplets and grass are off) \texttt{[M*]}:
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.234\textwidth}R{0.189\textwidth}R{0.125\textwidth}R{0.125\textwidth}L{0.256\textwidth}@{}}
+\toprule
+\textbf{Current-tree Test case (debug, 720p, 16 ready frames)} & \textbf{GPU mean / median} & \textbf{Trace mean} & \textbf{Solid mean} & \textbf{Notes} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Current-tree Test case (debug, 720p, 16 ready frames)} & \textbf{GPU mean / median} & \textbf{Trace mean} & \textbf{Solid mean} & \textbf{Notes} \\
+\midrule
+\endhead
+\texttt{default} (\texttt{Minimal}) & 53.998 / 60.434 ms & 48.454 ms & 3.960 ms & post 0.729 ms, sky 0.197 ms \\
+\texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}SHADOWS=1} & 54.362 / 60.571 ms & 48.957 ms & 3.973 ms & within noise; shadows already off \\
+\texttt{VULKAN\_\allowbreak{}PRIMARY\_\allowbreak{}STEPS=512} & 54.153 / 60.497 ms & 48.803 ms & 3.930 ms & within noise; Test rays finish below 512 \\
+\texttt{VULKAN\_\allowbreak{}OCTREE\_\allowbreak{}SINGLE\_\allowbreak{}PASS=1} & 126.927 / 144.114 ms & --- & --- & split path is \textasciitilde{}2.3\texttimes{} faster here; cold single-pass compile \textbf{426 s} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+The ray-marcher bottleneck is \textbf{not node count}. Test has 898 table nodes and was slower than 683k-node Main in the historical matrix; the trace cost is set by full-screen invocation count \texttimes{} per-pixel traversal work \texttimes{} step budget \texttimes{} roots tested, not by total table size. The opposing water-heavy cases show the other half of the cost: when shadows/reflections/refractions are enabled, a single water pixel can spawn up to \textbf{six octree marches} (primary, surface shadow, refraction, reflection and one shadow per secondary hit), and the historical water-view A/Bs attributed \textbf{56--61 ms} to reflections and \textbf{41 ms} to shadows on Lisbon. \texttt{[M/\allowbreak{}S]}
+
+\subsection{\texorpdfstring{Key conclusion for optimization}{Key conclusion for optimization}}
+
+Preserving the exact image means optimizing the \textbf{per-pixel wasted work}, not cutting the image quality knobs. There are several high-confidence, exact culling/occlusion opportunities in the current code that are not yet exploited:
+
+\begin{enumerate}
+  \item \textbf{Tight root intervals are thrown away on the default path.} \texttt{rmRootTestBox()} computes a tight conservative surface AABB (expanded for displacement/snow), but \texttt{rmMarchRoot()} only reuses that interval when \texttt{rmRootBoxIsCube()} is true (displacement or tessellation enabled). In the default non-displaced path it re-tests the full root cube and marches through the larger root-cube interval. The same issue exists in \texttt{rmMarchSolidRoots()}. Fixing this is exact and applies to the primary, water-refraction and water-reflection marches. \texttt{[S]}
+  \item \textbf{The fast child-exit code is dead.} The renderer never sets \texttt{pc.\allowbreak{}flags} bit 1 (\texttt{pc.\allowbreak{}flags = waterDistanceCaps ? 4 :\allowbreak{} 0}), so the bit-identical far-plane child-exit branch in \texttt{rmMarchRoot()} is never executed. Setting it by default (and adding it to the shadow march) removes a full slab test from every descent. \texttt{[S]}
+  \item \textbf{Miss pixels in the shade pass can be rejected by the existing depth buffer.} Pass 1 already writes \texttt{gl\_\allowbreak{}FragDepth \textless{} 1} for hits and leaves cleared depth \texttt{1.\allowbreak{}0} for misses. Running the full-screen shade draw with depth test \texttt{GREATER}, depth write off, and a dynamic viewport depth range pinned to \texttt{1.\allowbreak{}0} rejects every miss before fragment shading and its three \texttt{texelFetch} calls, without changing any hit pixel (handle the degenerate \texttt{gl\_\allowbreak{}FragDepth == 1.\allowbreak{}0} hit clamp as noted in \S{}6). With that mask, the three hit-record attachments need \texttt{loadOp = DONT\_\allowbreak{}CARE} (saves the 44 MB clear per frame at 720p). A stencil root-coverage/hit-mask path can additionally skip trace fragments outside conservative root boxes where the driver permits early stencil tests; otherwise an in-shader primary tile root mask provides the same conservative skip. \texttt{[S/\allowbreak{}E]}
+  \item \textbf{Hoist per-frame root-visibility work out of every pixel.} The upward sky/horizon early-out scans visible roots per upward pixel. A CPU-computed ``camera above every visible root'' flag makes that test O(1); a separate primary-only root visibility mask can skip off-frustum roots without touching \texttt{hiddenRootMask}, which must remain global for shadow/reflection rays. \texttt{[S]}
+  \item \textbf{Coarse-LOD traversal still visits child metadata only when descending.} When the LOD gate stops descent (cell $\leq$ 8 px solid / 2 px water), the march samples the parent trilinear field even through child cells whose stored metadata proves they are Empty or Solid. Skipping those cells at the LOD level is exact for non-displaced fields (and Solid children remain exact while snow is active because snow is a non-negative offset). \texttt{[S/\allowbreak{}E]}
+  \item \textbf{Collapse pure descent iterations and restore the split shading stack cache.} The traversal consumes one loop iteration per hierarchy level before it samples a field; batching descents keeps the same geometry decisions while reducing loop overhead and budget pressure. The trace pass copies the accepted hit's ancestor stack into a local array that the split trace shader never consumes, while the separate shade invocation starts with \texttt{rmHitStackDepth = 0}, so every base-point/ring/AO lookup that misses the hit node falls back to a root descent. Guarding out the dead trace copy and rebuilding the ancestor chain once in the shade pass restores the intended ancestor-start cache. \texttt{[S/\allowbreak{}E]}
+  \item \textbf{The shadow march recomputes its own field sample every step.} Unlike the primary march, \texttt{rmShadowMarchRoot} evaluates \texttt{rmField} at \texttt{tNext} at the end of an iteration and then re-evaluates the same \texttt{(node,\allowbreak{} t)} at the top of the next iteration. Adding the same carry-forward cache as the primary march removes roughly half of the shadow field evaluations (exact; valuable when shadows are enabled). \texttt{[S/\allowbreak{}E]}
+  \item \textbf{Reduce hit-record traffic.} Three RGBA32F attachments are 48 B/px (44.24 MB per write/read direction at 720p; 132.7 MB/frame including the clear). The hit position can be reconstructed from the stored \texttt{t}, and metadata can be packed; with the depth/stencil hit mask the clears disappear too. \texttt{[S/\allowbreak{}E]}
+  \item \textbf{Secondary-ray and maintenance cleanups}: reuse the tight root interval in \texttt{rmMarchSolidRoots()}, pass the already-tested root interval into the shadow march, enable the cheap child-exit path there, skip child occupancy checks for snow in the shadow pass where snow is already excluded from the shadow field, fix the GI hidden-root test, and keep the reflection/refraction gates. Do \textbf{not} turn on the all-or-nothing water distance caps for the same-detail target: they save up to 124.6 ms on Lisbon but visibly flatten the water. \texttt{[M/\allowbreak{}S]}
+\end{enumerate}
+
+A second track addresses effects outside the primary march: tree/plant impostors and leaf cards currently have no frustum/Hi-Z instance culling, the GPU cull dispatches over allocated slot capacity, the equirect sky probe re-renders whenever clouds or aurora are active, and cloud shadows perform per-pixel SDF projections. Those are lower priority for the default view but matter for dense forests/grass, Maximum preset and 4K.
+
+\subsection{\texorpdfstring{Recommended order}{Recommended order}}
+
+\begin{enumerate}
+  \item \textbf{Correctness-preserving fixes first}: split-shade ancestor-stack restore plus guarded trace stack copy, shadow carry-forward cache, root interval reuse, enable cheap child-exit bit, shadow root-interval reuse, snow shadow child skip, GI hidden-root test. These are cheap, exact and make the next measurements cleaner.
+  \item \textbf{Shade-pass depth rejection + record clear removal} (no format change required) and optionally stencil root-coverage for trace where early tests are effective.
+  \item \textbf{Primary-only root frustum mask + CPU sky flag + per-tile conservative root coverage mask}, then \textbf{coarse-LOD child skipping and batched descent}.
+  \item \textbf{Hit-record traffic reduction}, \textbf{per-root displacement bounds}, derived node flags / finite-corner fast path / tightened snow bound, and primary horizon early-out.
+  \item \textbf{Broader effect culling} (foliage/impostors/vegetation Hi-Z/frustum, active cull dispatch count, cloud-shadow/probe caching).
+  \item \textbf{Shader specialization / register-pressure work} only after a fresh RenderDoc/ACO profile confirms the current split shaders still spill or sit at low occupancy; historical R5 specialization measured only \textasciitilde{}1 \% on the old monolith after the split. \texttt{[M]}
+\end{enumerate}
+
+\medskip
+\section{\texorpdfstring{Method, Evidence and Current-Tree Caveats}{Method, Evidence and Current-Tree Caveats}}
+
+\subsection{\texorpdfstring{Evidence sources}{Evidence sources}}
+
+\begin{itemize}
+  \item \textbf{Current source read} at \texttt{d48a6233} with line-level citations throughout this report.
+  \item \textbf{Historical measured matrix and A/Bs} from \texttt{docs/\allowbreak{}performance.\allowbreak{}tex}, \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}performance\_\allowbreak{}iteration4.\allowbreak{}tex}, \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}iteration4\_\allowbreak{}plan.\allowbreak{}md} and \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}data/\allowbreak{}iteration4/\allowbreak{}*}: AMD Ryzen 9 6900HX (8C/16T), Radeon 680M (Rembrandt iGPU), RADV/Mesa 25.2.8/Vulkan 1.4.318, 1280\texttimes{}720, hidden UI, local scene, \texttt{make -\allowbreak{}j8 debug} (\texttt{-\allowbreak{}O0 -\allowbreak{}g -\allowbreak{}DDEBUG}). Absolute times are debug build times on one host; \textbf{counts, shares and ratios are the portable results}.
+  \item \textbf{Historical ray-marcher analysis} in \texttt{docs/\allowbreak{}raymarch\_\allowbreak{}pipeline.\allowbreak{}tex}, \texttt{docs/\allowbreak{}raymarch-\allowbreak{}octree.\allowbreak{}tex}, \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}renderdoc\_\allowbreak{}analysis.\allowbreak{}tex} and \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}iteration4\_\allowbreak{}callgrind.\allowbreak{}tex}.
+  \item \textbf{Fresh current-tree spot checks} \texttt{[M*]} (15 Dec 2026): headless debug runs of \texttt{bin/\allowbreak{}app} from \texttt{bin/\allowbreak{}}, 1280\texttimes{}720, hidden UI, \texttt{VULKAN\_\allowbreak{}CAMERA\_\allowbreak{}PATH=static}, \texttt{VULKAN\_\allowbreak{}BENCH\_\allowbreak{}REPORT=1}, \texttt{VULKAN\_\allowbreak{}BENCH\_\allowbreak{}EXIT\_\allowbreak{}AFTER=16}, \texttt{VULKAN\_\allowbreak{}GENERATE\_\allowbreak{}SCENE=test}. Test was chosen because its content is deterministic and unaffected by the local OpenWorld tile edits; a current Main run was dominated by those unrelated content edits (4,059,225 nodes and a 62.9 s debug load instead of the committed 683,522-node baseline) and is therefore excluded from comparison tables.
+  \item \textbf{No engine source files were modified for this report.} It records what the code does today and what to change next.
+\end{itemize}
+
+\subsection{\texorpdfstring{Current default is \texttt{Minimal}}{Current default is Minimal}}
+
+Boot explicitly applies \texttt{GraphicsQuality:\allowbreak{}:\allowbreak{}Minimal} (\texttt{MyApp.\allowbreak{}hpp:\allowbreak{}1937-\allowbreak{}1940}). In that preset (\texttt{types/\allowbreak{}Settings.\allowbreak{}hpp:\allowbreak{}25-\allowbreak{}61,\allowbreak{}183-\allowbreak{}210}, \texttt{utils/\allowbreak{}GraphicsSettingsCommand.\allowbreak{}hpp:\allowbreak{}91-\allowbreak{}119}):
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.572\textwidth}L{0.395\textwidth}@{}}
+\toprule
+\textbf{Technique} & \textbf{Default (Minimal)} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Technique} & \textbf{Default (Minimal)} \\
+\midrule
+\endhead
+Octree SDF primary solid+water march & \textbf{ON} --- the only terrain renderer \\
+Sky gradient, stars/Milky Way, moon, sun disc/flare, equirect probe & \textbf{ON} \\
+Analytic atmosphere (fog/scattering) & \textbf{ON} \\
+Leaf cards, tree/plant SDF geometry, tree/plant impostors & \textbf{ON} \\
+Water surface Gerstner waves & \textbf{ON} for layer 0 \\
+SDF sun/point shadows (\texttt{enableShadows}) & OFF \\
+Water reflection/refraction lobes (\texttt{enableReflections}/\texttt{enableRefractions}) & OFF \\
+Diffuse GI & OFF \\
+Volumetric clouds + cloud shadows/reflections & OFF \\
+Generic SDF raymarch (fire/smoke), wind isosurface, droplets, grass & OFF \\
+Atmospheric cloud-shadow quadrature (\texttt{raysEnabled}) & OFF \\
+Weather effects: atmospheric SDF, ground dust, dynamic snow, aurora & OFF (season defaults; Winter enables aurora, Storm/Fog presets force dust) \\
+Wind trails, debug SDF cubes, bounding boxes & OFF \\
+Brush preview pass & Recorded every frame; radius 0 fast-discard when no brush \\
+Video shape pass & Skipped when no active video shape \\
+Scene-view panes & Only when panes are open; each pane owns a private raymarch renderer \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+The \textbf{Maximum} preset enables tessellation, shadows, reflections, refractions, diffuse GI, clouds, generic SDF marching, wind isosurface, droplets and bladed grass (\texttt{utils/\allowbreak{}GraphicsSettingsCommand.\allowbreak{}hpp:\allowbreak{}56-\allowbreak{}88}). Most of the expensive ray marcher secondary work therefore lives behind explicit gates; the default frame is a pure primary-march workload, making primary trace culling the highest-value target.
+
+\subsection{\texorpdfstring{Measurement gaps to close before/after optimization}{Measurement gaps to close before/after optimization}}
+
+\begin{enumerate}
+  \item No fresh eight-case matrix or RenderDoc capture after QEF removal, single-union/shared forest cards, material mixing, scene lighting, video R3/R2 and the weather features.
+  \item The march's counter calls are compiled out (\texttt{\#define rmCount(idx)} in \texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}130-\allowbreak{}131}), so root-test, node-visit, field-eval and empty-skip counts cannot currently be read; the proposals below need those counters behind an opt-in benchmark path.
+  \item No current shader ACO/register statistics for the split trace/shade modules (the historical 256-VGPR/89 KB-scratch profile was the pre-split monolith).
+  \item No standalone timings for atmospheric SDF, ground dust, aurora compute, dynamic snow, tree light emission, or the desert plant biome; their cost is folded into post/sky/solid or has only single frame samples.
+  \item There is no headless environment switch to turn on reflections/refractions (only \texttt{VULKAN\_\allowbreak{}SHADOWS=1} exists for shadows); a Maximum-style or water-lobe A/B requires exposing a headless flag, otherwise water-heavy optimization cannot be measured reproducibly.
+\end{enumerate}
+
+\medskip
+\section{\texorpdfstring{Rendering Techniques and Effects Inventory}{Rendering Techniques and Effects Inventory}}
+
+\subsection{\texorpdfstring{Frame graph, queues and pass order}{Frame graph, queues and pass order}}
+
+The frame is a DAG of async command buffers synchronized by persistent timeline semaphores (\texttt{tlAurora}, \texttt{tlCull}, \texttt{tlSky}, \texttt{tlSolid}, \texttt{tlBrush}, \texttt{tlVeg}, \texttt{tlSdf}, \texttt{tlBbox}, \texttt{tlViews}) and up to three frames in flight (\texttt{MyApp.\allowbreak{}hpp:\allowbreak{}3600-\allowbreak{}4625}; \texttt{vulkan/\allowbreak{}core/\allowbreak{}VulkanApp.\allowbreak{}cpp:\allowbreak{}4435-\allowbreak{}4452}). \texttt{SceneQueues} maps roles to parallel graphics queues when the device exposes them and aliases the main graphics queue otherwise (\texttt{vulkan/\allowbreak{}renderer/\allowbreak{}SceneQueues.\allowbreak{}hpp:\allowbreak{}29-\allowbreak{}38}).
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.093\textwidth}L{0.171\textwidth}L{0.093\textwidth}L{0.156\textwidth}L{0.179\textwidth}L{0.226\textwidth}@{}}
+\toprule
+\textbf{\#} & \textbf{Pass / task} & \textbf{Queue} & \textbf{Target / output} & \textbf{Draw / dispatch} & \textbf{Key source} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{\#} & \textbf{Pass / task} & \textbf{Queue} & \textbf{Target / output} & \textbf{Draw / dispatch} & \textbf{Key source} \\
+\midrule
+\endhead
+1 & Aurora compute (conditional) & sky & 256\texttimes{}256\texttimes{}3 RGBA32F array, bins SSBO & 4096 + 256 compute groups & \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}3653-\allowbreak{}3668}; \texttt{SkyRenderer.\allowbreak{}cpp:\allowbreak{}942-\allowbreak{}990} \\
+2 & GPU cull (solid/veg/SDF/bbox) & graphics & compact indirect + visible LODs & 1 dispatch, \texttt{ceil(dispatchCount/\allowbreak{}64)} & \texttt{IndirectRenderer.\allowbreak{}cpp:\allowbreak{}1433-\allowbreak{}1445}; \texttt{IndirectRenderer.\allowbreak{}comp:\allowbreak{}646-\allowbreak{}695} \\
+3 & Brush preview (conditional radius) & brush & brush colour + front depth & 1 fullscreen & \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}3816-\allowbreak{}3843}; \texttt{BrushSdf.\allowbreak{}frag:\allowbreak{}157-\allowbreak{}180} \\
+4 & Sky equirect probe & sky & 2048\texttimes{}1024 colour \texttimes{}3 slots & 1 fullscreen if dirty/cloudy/aurora & \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}3865-\allowbreak{}3950}; \texttt{SkyRendererEquirect.\allowbreak{}frag} \\
+5 & Scene-view panes (conditional) & graphics & per pane colour/depth/final & fullscreen raymarch + composite per pane & \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}4015-\allowbreak{}4041}; \texttt{SceneViewRenderer.\allowbreak{}cpp:\allowbreak{}371-\allowbreak{}468} \\
+6a & Octree derive (new revision) & solid & node payload fields & 1 compute dispatch \texttt{ceil(nodes/\allowbreak{}64)} & \texttt{OctreeRaymarchRenderer.\allowbreak{}cpp:\allowbreak{}1341-\allowbreak{}1372}; \texttt{OctreeDerive.\allowbreak{}comp} \\
+6b & \textbf{Octree trace} & solid & 3\texttimes{} RGBA32F hit record + D32 depth & 1 fullscreen & \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}4163-\allowbreak{}4183}; \texttt{OctreeRaymarchTrace.\allowbreak{}frag:\allowbreak{}44-\allowbreak{}81} \\
+6c & \textbf{Octree shade + sky + cards/impostors/droplets} & solid & solid colour; depth loaded from trace & sky 1 fullscreen; shade 1 fullscreen; impostors/foliage/droplets instanced & \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}4184-\allowbreak{}4265}; \texttt{OctreeRaymarchShade.\allowbreak{}frag:\allowbreak{}35-\allowbreak{}89} \\
+7 & Vegetation (conditional) & vegetation & veg colour + depth & blade depth/colour indirect; impostor draw & \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}4405-\allowbreak{}4510}; \texttt{VegetationRenderer.\allowbreak{}cpp} \\
+8 & SDF debug cubes / bounding boxes (conditional) & sdf/bbox & debug colour + depth & indirect indexed draws & \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}4529-\allowbreak{}4623}; \texttt{DebugSDFRenderer.\allowbreak{}cpp}; \texttt{DebugCubeRenderer.\allowbreak{}cpp} \\
+9 & Generic SDF volume (conditional) & sdf & SDF colour + depth & instanced proxy cubes, fullscreen fragment & \texttt{SdfRenderer.\allowbreak{}cpp:\allowbreak{}1825-\allowbreak{}1956}; \texttt{SdfRenderer.\allowbreak{}frag:\allowbreak{}388-\allowbreak{}1129} \\
+10 & Video layer (conditional) & main & video colour + depth & 1 fullscreen per active shape & \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}4696-\allowbreak{}4742}; \texttt{VideoTestShape.\allowbreak{}frag}; \texttt{VideoTestCube.\allowbreak{}frag} \\
+11 & \textbf{Final composite} & main & swapchain colour & 1 fullscreen & \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}5403-\allowbreak{}5459}; \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}181-\allowbreak{}668} \\
+12 & Wind isosurface / trails (conditional) & main & swapchain overlay & 1 fullscreen / particles \texttimes{} segments quads & \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}5474-\allowbreak{}5488}; \texttt{WindRaymarchRenderer.\allowbreak{}frag}; \texttt{WindTrail.\allowbreak{}vert} \\
+13 & ImGui (release only) & main & swapchain & draw data & \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}5490-\allowbreak{}5510} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+The solid pass is split into two dynamic-rendering scopes because the hit-record attachment layout transition needs a pipeline barrier, which is illegal inside one rendering scope (\texttt{OctreeRaymarchRenderer.\allowbreak{}hpp:\allowbreak{}31-\allowbreak{}36}; \texttt{OctreeRaymarchRenderer.\allowbreak{}cpp:\allowbreak{}1722-\allowbreak{}1827}). The trace pass is recorded first, clears the three record attachments and depth, writes \texttt{gl\_\allowbreak{}FragDepth} on hits and discards misses; the shading scope loads depth with depth test/write off (\texttt{OctreeRaymarchRenderer.\allowbreak{}cpp:\allowbreak{}415-\allowbreak{}497}).
+
+\subsection{\texorpdfstring{Core octree raymarcher}{Core octree raymarcher}}
+
+\begin{itemize}
+  \item \textbf{Table}: flat storage buffers of 96 B surface nodes (8 corner SDFs, cube min/size, metadata, material/UV/HSV, inverse Lipschitz) and 48 B roots (node index, layer id, solid/water kind, conservative surface AABB) (\texttt{RaymarchTable.\allowbreak{}glsl:\allowbreak{}20-\allowbreak{}48}; \texttt{utils/\allowbreak{}OctreeRaymarchNode.\allowbreak{}hpp}; \texttt{utils/\allowbreak{}OctreeRaymarchRoot.\allowbreak{}hpp}). Caps: \texttt{NODE\_\allowbreak{}CAP = 7,\allowbreak{}340,\allowbreak{}032}, \texttt{SHADER\_\allowbreak{}MAX\_\allowbreak{}ROOTS = 32}, \texttt{RM\_\allowbreak{}MAX\_\allowbreak{}ROOTS = 32}, \texttt{RM\_\allowbreak{}MAX\_\allowbreak{}STACK = 24} (\texttt{OctreeRaymarchRenderer.\allowbreak{}hpp:\allowbreak{}69-\allowbreak{}118}; \texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}283-\allowbreak{}292}). Revisions are immutable and shared across frame slots; partial 64 KiB-page publish copies unchanged ranges from the previous revision (\texttt{OctreeRaymarchRenderer.\allowbreak{}cpp:\allowbreak{}25-\allowbreak{}35,\allowbreak{}954-\allowbreak{}1320}).
+  \item \textbf{Primary trace}: one full-screen fragment per output pixel; no jitter, MSAA, TAA or reprojection. 1280\texttimes{}720 = 921,600 primary rays; 1080p = 2,073,600; 4K = 8,294,400 (\texttt{docs/\allowbreak{}raymarch\_\allowbreak{}pipeline.\allowbreak{}tex:\allowbreak{}260-\allowbreak{}310}). The pass:
+\begin{enumerate}
+  \item reconstructs the camera ray from \texttt{invViewProjection};
+  \item runs the upward sky/horizon early-out;
+  \item builds root intervals from \texttt{rmRootTestBox}, skips hidden/missed roots, insertion-sorts by entry \texttt{t0};
+  \item marches roots front-to-back; a hit clamps later roots through \texttt{tMax = nearestT};
+  \item writes a 48 B/px hit record (hit position + \texttt{t}, normal + node, root + material + flag + iterations) and \texttt{gl\_\allowbreak{}FragDepth}; discards misses. Primary budget defaults to 1024 (\texttt{VULKAN\_\allowbreak{}PRIMARY\_\allowbreak{}STEPS} clamps 64..1024); per-root distance ramp keeps full budget before 300 m, floor 512 after 3000 m; displaced solid cap 512 (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}232-\allowbreak{}275,\allowbreak{}2978-\allowbreak{}2997}).
+\end{enumerate}
+  \item \textbf{Traversal (\texttt{rmMarchRoot})}: explicit stack of 24 nodes/exits; distance LOD gate stops descent when cell $\leq$ \texttt{rmLodCellSize(t)} (8 px solid; water uses 0.25\texttimes{} target = 2 px) (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}356-\allowbreak{}390,\allowbreak{}1488-\allowbreak{}1490}); child slot chosen by local cube coordinate with a forward nudge; stored Surface child is descended; absent Empty/Solid child is skipped to its exit when no bump is active; pruned Surface falls back to parent field; carries forward the last sample; evaluates \texttt{rmFieldEx} (base trilinear + material displacement/CSG + snow) and steps by \texttt{\textbar{}d\textbar{} /\allowbreak{} L} from the derived 1/L payload; refinement uses safeguarded secant/bisection; hit acceptance applies solid back-face culling and water horizontal-face filtering.
+  \item \textbf{Shading}: \texttt{OctreeRaymarchShade.\allowbreak{}frag} reads the hit record, reconstructs the ray and calls \texttt{rmShadeResolvedHit}. Solid hits reconstruct up to three-brush barycentric material payloads and run \texttt{shadeSolidSurface} (texture arrays, lighting loop, cloud shadow, optional SDF shadow, snow/material AO). Water hits reconstruct the interface normal and call \texttt{shadeRaymarchWaterSDF} (Gerstner waves + FBM ripples, Fresnel, refraction bed, reflection mirror, surface shadow).
+  \item \textbf{Secondary rays (when enabled)}:
+\begin{itemize}
+  \item solid: one SDF shadow march per shadow-casting light, LOD locked to the primary hit cell size, \texttt{shadowMaxSteps} default 64/hard cap 256, per-ray distance bound \texttt{shadowMaxDistance} default 2048 m, \texttt{N.\allowbreak{}L \textless{}= 0.\allowbreak{}01} skip, front-to-back root sort, horizon early-out and first-occluder exit (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}2441-\allowbreak{}2895}; \texttt{SolidSurface.\allowbreak{}glsl:\allowbreak{}318-\allowbreak{}389});
+  \item water: surface SDF shadow, refraction bed march (512 steps), reflection march (512$\rightarrow$256 by camera distance 400--2000 m), and each secondary hit shades as solid (its own shadow ray) --- up to six marches per water pixel (\texttt{RaymarchShadeBody.\allowbreak{}glsl:\allowbreak{}70-\allowbreak{}118,\allowbreak{}184-\allowbreak{}347}); global/per-layer gates remove disabled lobes entirely (R4 skip weight + distance caps opt-in);
+  \item diffuse GI: optional 4 cosine-hemisphere rays \texttimes{} 48 steps in a compact traversal, default off (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}2256-\allowbreak{}2407}; \texttt{Settings.\allowbreak{}hpp:\allowbreak{}34-\allowbreak{}43}).
+\end{itemize}
+  \item \textbf{Special states}: dynamic snow adds \texttt{-\allowbreak{}snowHeight(p,\allowbreak{} normal)} to the solid field and widens root test boxes (not water); displacement folds material height/CSG into the field; \texttt{hiddenRootMask} hides tree SDF roots when their impostors own the distance (per-frame bit recomputation; trailing hidden roots are trimmed from the loop) (\texttt{MyApp.\allowbreak{}cpp:\allowbreak{}594-\allowbreak{}724}).
+\end{itemize}
+
+\subsection{\texorpdfstring{Other techniques and effects}{Other techniques and effects}}
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.144\textwidth}L{0.225\textwidth}L{0.116\textwidth}L{0.456\textwidth}@{}}
+\toprule
+\textbf{Effect / subsystem} & \textbf{Entry point / source} & \textbf{Default} & \textbf{Cost driver and existing culling/early-outs} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Effect / subsystem} & \textbf{Entry point / source} & \textbf{Default} & \textbf{Cost driver and existing culling/early-outs} \\
+\midrule
+\endhead
+Sky gradient, stars, Milky Way, moon, sun & \texttt{SkyRenderer.\allowbreak{}frag}; \texttt{SkyRendererFullscreen.\allowbreak{}vert}; \texttt{SkyRenderer.\allowbreak{}cpp:\allowbreak{}92-\allowbreak{}105} & ON & Fullscreen depth-tested background; analytic + texture samples; no per-pixel sky culling needed beyond depth test. \\
+Equirect sky probe & \texttt{SkyRendererEquirect.\allowbreak{}frag}; \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}3865-\allowbreak{}3950} & ON & 2048\texttimes{}1024 probe rendered when sky signature changes or clouds/aurora active; cached otherwise while sky parameter signature is unchanged. Clouds/aurora force every frame; half cloud steps; aurora compute lacks CPU day gate. Feeds composite/droplets, not solid/water reflection (those use procedural gradient). \\
+Volumetric clouds & \texttt{Clouds.\allowbreak{}glsl:\allowbreak{}326-\allowbreak{}421}; \texttt{SkyRenderer.\allowbreak{}frag:\allowbreak{}109-\allowbreak{}115} & OFF & 3 altitude slabs, 4--24 steps/tier (default 8), 1--6 light steps (default 3), SDF empty-space skip, density threshold, transmittance \textless{}0.02 break; \texttt{raycastPixelSize} quantizes ray direction only (fragments still run full-screen); each sample computes \texttt{cloudPuffSDF} twice (\texttt{:\allowbreak{}379-\allowbreak{}389,\allowbreak{}248}); cloud shadow projects into 3 slabs per lit surface and per post quadrant tap; reflection approximation one sample/tier. \\
+Analytic atmosphere / fog / scattering & \texttt{Atmosphere.\allowbreak{}glsl}; \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}634-\allowbreak{}666} & ON & Closed-form height/distance fog + Rayleigh/Mie; applied once to finite-depth pixels; optional cloud-shadow quadrature (\texttt{raysEnabled}, steps 0..8) and noise; Minimal turns rays off. \\
+Atmospheric SDF & \texttt{AtmosphericSdf.\allowbreak{}glsl:\allowbreak{}317-\allowbreak{}440}; \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}559-\allowbreak{}583} & OFF & Lattice repetitions of brush SDF, 16--128 steps (default 64), 2\texttimes{}2\texttimes{}2 candidates, conservative bound pruning, distance fade priority hash, obstacle-depth clip, 4-tap gradient on hit; optional FBM positions 3 scalar fBm/cell/step and wind/organic toggles. \\
+Ground dust & \texttt{Dust.\allowbreak{}glsl:\allowbreak{}70-\allowbreak{}235}; \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}612-\allowbreak{}632} & OFF (Storm/Fog presets force on) & Ground slab march 8--64 steps (default 20), domain warp (3 noise) + octave loop 1--6 (default 3), shared wind probe once per ray, height-profile skip, transmittance \textless{}0.02 early-out, obstacle-depth clip. \\
+Aurora & \texttt{AuroraAccumulate.\allowbreak{}comp}; \texttt{AuroraResolve.\allowbreak{}comp}; \texttt{Aurora.\allowbreak{}glsl} & OFF (Winter palette enables) & 262,144 accumulate threads (4096 groups \texttimes{}64), 4 chains, 8--48 chaos-game iterations + 256 resolve groups every enabled frame; forces sky probe refresh; no timestamps. \\
+Dynamic snow & \texttt{Snow.\allowbreak{}glsl}; \texttt{SolidSurface.\allowbreak{}glsl}; \texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}550-\allowbreak{}590} & OFF & Field offset affects every solid sample/shadow/root AABB; shading samples snow material when coverage \textgreater{}0.001; slope/temperature early rejects; no separate pass. \\
+Tree light emission / halo & \texttt{TreeLightEmitter}; \texttt{SolidSurface}; \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}585-\allowbreak{}610} & OFF & One extra point light in the light array when enabled (adds diffuse/specular and optional shadow march); post additive halo with depth occlusion; Test tree shapes only. \\
+Trees / plants SDF geometry & \texttt{LocalScene.\allowbreak{}cpp:\allowbreak{}359-\allowbreak{}540}; \texttt{GlobalTrees.\allowbreak{}cpp}; \texttt{PlantCache}; raymarch table roots & ON (tree families; plants in Desert) & Stamped into octree roots; participates in primary/shadow/water marches; impostor hand-off hides roots via \texttt{hiddenRootMask}; impacts table size and load. \\
+Tree/plant impostors & \texttt{TreeImpostorRenderer.\allowbreak{}cpp:\allowbreak{}585-\allowbreak{}658}; \texttt{TreeImpostor.\allowbreak{}vert:\allowbreak{}46-\allowbreak{}168} & ON & One instanced 6-index quad per asset layer; vertex stage culls inside hand-off distance, \textgreater{}20 km or height$\leq$0; fragment 4 atlas samples + lighting. No CPU/GPU frustum or occlusion cull. \\
+Leaf-card foliage & \texttt{FoliageRenderer.\allowbreak{}cpp:\allowbreak{}681-\allowbreak{}753}; \texttt{Foliage.\allowbreak{}vert:\allowbreak{}120-\allowbreak{}170} & ON & Instanced shared card template \texttt{cardCount x treeCount}; vertex stage culls distance $\geq$2500 m and rank LOD 16/8/4 by projected height; fragment 3 texture-array samples + lighting + alpha cutout; no per-tree frustum/Hi-Z cull. \\
+Bladed grass + impostors & \texttt{VegetationRenderer.\allowbreak{}*}; \texttt{VegetationRenderer.\allowbreak{}vert}; \texttt{ImpostorCapture} & OFF (Minimal) & Terrain-chunk AABB frustum cull in GPU cull; per-instance hand-off/density thinning in vertex shader; depth prepass + colour pass; impostor 60-layer atlas with 20-view search; GPU placement/bake shaders exist but live path is CPU placement. \\
+Water surface shading & \texttt{RaymarchShadeBody.\allowbreak{}glsl:\allowbreak{}138-\allowbreak{}347}; \texttt{Gerstner.\allowbreak{}glsl} & ON for primary water; lobes OFF Minimal & Gerstner + FBM ripple normal; reflection/refraction/shadow lobes as above; R4 skip weight and optional distance caps; dependency on \texttt{WaterParams} layer 0; water surface shadow has no default distance LOD; refraction always 512 steps regardless of \texttt{maxThickness}. \\
+Droplets & \texttt{ParticlePhysicsSim}; \texttt{DropletRenderer.\allowbreak{}*} & OFF & Six compute passes (spawn/integrate/grid/contacts/finalize) + billboard draws; fragment 32-step sphere trace + refraction/reflection; depth test against solid, no write. Not timed by profiler. \\
+Generic SDF / fire / smoke & \texttt{SdfRenderer.\allowbreak{}*}; \texttt{SdfRenderer.\allowbreak{}frag:\allowbreak{}388-\allowbreak{}1129} & OFF (text can force) & Instanced proxy cubes over full-res target; \texttt{raycastPixelSize} (4 Minimal/2 Max) quantizes ray direction but fragments still run full-res; container AABB/depth clip, uniform-grid DDA empty skip, surface/volume/smoke modes; all containers drawn instanced; no per-container frustum draw cull; full-res depth copy when marching. \\
+Text SDF & \texttt{text/\allowbreak{}} + \texttt{SdfRenderer} & Only when text exists & Glyph SDF atlas; polygonization not into octree; rendered through generic SDF/text path; no standalone perf timing. \\
+Brush preview / composite brush & \texttt{BrushSdfRenderer.\allowbreak{}*}; \texttt{BrushSdf.\allowbreak{}frag}; \texttt{BrushSdf.\allowbreak{}glsl} & Every frame when renderer exists & Fullscreen raymarch into brush targets, radius/ray-sphere early discard; composite brush flattened instruction program; no brush still records full-res clears/transitions/barriers/fullscreen draw (radius 0 discard inside shader). \\
+Video layer & \texttt{VideoRenderer.\allowbreak{}*}; \texttt{VideoTestShape/\allowbreak{}Cube.\allowbreak{}frag} & Skipped without active shape & Analytic displaced SDF fullscreen, 32/256 samples + bisection; own colour/depth; pass entirely skipped when no shape; upload ring and decode on worker. \\
+Wind trails / isosurface & \texttt{WindRenderer.\allowbreak{}*}; \texttt{WindRaymarchRenderer.\allowbreak{}*}; \texttt{WindParticles.\allowbreak{}comp} & OFF & Particle RK2 advection + trail draw; fullscreen isosurface 48/128 steps with depth clip + bracket/bisection; inline legacy wind debug overlay in post (\texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}429-\allowbreak{}557}). \\
+Debug overlays & \texttt{DebugCubeRenderer}, \texttt{DebugSDFRenderer} & OFF & Indirect-indexed draws from GPU cull; frustum-only; bbox task elided after warmup when disabled, but DebugSDF still clears its full-res colour/depth whenever the SDF task runs. \\
+Post-process composite & \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}181-\allowbreak{}668} & ON & One fullscreen pass; layers gated; inactive layers still sample bound dummy/full-res depth/color at fixed bindings; depth-tested overlays; atmosphere last; fixed cost \textasciitilde{}0.26--0.40 ms historical. \\
+Scene-view panes & \texttt{SceneViewRenderer.\allowbreak{}cpp:\allowbreak{}371-\allowbreak{}468}; \texttt{SceneViewComposite.\allowbreak{}frag:\allowbreak{}33-\allowbreak{}49} & OFF unless panes & Per-pane private raymarch renderer/table mirror, single-pass terrain + sky composite; composite fetches sky/ray for every pixel; main graph still runs cull/brush/veg/video tasks while panes are active; no vegetation/video/SDF/brush overlays. \\
+ImGui / overlays & \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}5490-\allowbreak{}5510} & Release only & Dynamic UI draw. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\medskip
+\section{\texorpdfstring{Measured Performance Baseline}{Measured Performance Baseline}}
+
+\subsection{\texorpdfstring{Historical steady-state budgets (committed iteration-4 baseline)}{Historical steady-state budgets (committed iteration-4 baseline)}}
+
+All numbers are \texttt{ms} on the debug host described in \S{}2.1; \texttt{Solid} contains the octree shade pass and its sub-intervals (cards/impostors) but not the trace.
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.121\textwidth}R{0.110\textwidth}R{0.110\textwidth}R{0.110\textwidth}R{0.110\textwidth}R{0.110\textwidth}R{0.110\textwidth}R{0.112\textwidth}@{}}
+\toprule
+\textbf{Case} & \textbf{GPU} & \textbf{Trace} & \textbf{Solid} & \textbf{Veg} & \textbf{Sky} & \textbf{Post} & \textbf{Cards / impostors} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Case} & \textbf{GPU} & \textbf{Trace} & \textbf{Solid} & \textbf{Veg} & \textbf{Sky} & \textbf{Post} & \textbf{Cards / impostors} \\
+\midrule
+\endhead
+Main default & 45.25 & \textbf{40.02} & 4.58 & 0.21 & 0.10 & 0.26 & 0 / 0 \\
+Main cork & 168.17 & \textbf{107.36} & 57.70 & 2.53 & 0.11 & 0.40 & 0.421 / 0.348 \\
+Test & 65.49 & \textbf{60.68} & 4.01 & 0.003 & 0.11 & 0.29 & 0 / 0 \\
+Lisbon default & 246.29 & \textbf{122.59} & \textbf{123.18} & 0.006 & 0.11 & 0.34 & 0 / 0 \\
+Madeira default & 195.41 & 66.25 & \textbf{128.58} & 0.006 & 0.12 & 0.35 & 0 / 0 \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+Secondary passes were tiny: cull 0.007--0.010 ms, brush 0.05--0.08 ms (0.375 ms Test), video 0.008--0.009 ms when a shape was active, SDF debug 0.004 ms, ImGui 0.00004 ms; forest default-view GPU delta +0.46/+0.22/+7.24 ms on Main/Lisbon/Madeira (\texttt{[M]} \texttt{docs/\allowbreak{}performance.\allowbreak{}tex:\allowbreak{}796-\allowbreak{}856}).
+
+\subsection{\texorpdfstring{Trace cost is not node-count bound}{Trace cost is not node-count bound}}
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.178\textwidth}R{0.218\textwidth}R{0.178\textwidth}R{0.178\textwidth}R{0.178\textwidth}@{}}
+\toprule
+\textbf{Case} & \textbf{Nodes / roots} & \textbf{Trace} & \textbf{ns/pixel (720p)} & \textbf{Trace share} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Case} & \textbf{Nodes / roots} & \textbf{Trace} & \textbf{ns/pixel (720p)} & \textbf{Trace share} \\
+\midrule
+\endhead
+Main default & 683,522 / 11 & 40.02 ms & 43.4 & 88.4 \% \\
+Main cork & 683,522 / 11 & 107.36 ms & 116.5 & 63.8 \% \\
+Test & \textbf{898 / 2} & \textbf{60.68 ms} & 65.8 & 92.7 \% \\
+Lisbon & 2,403,722 / 16 & 122.59 ms & 133.0 & 49.8 \% \\
+Madeira & 2,195,168 / 11 & 66.25 ms & 71.9 & 33.9 \% \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+Test's 898 nodes making the trace \textbf{slower than Main's 683k nodes} was the clearest sign that the pass cost is per-pixel loop work, root intervals, descents and over-marching, not table indexing (\texttt{docs/\allowbreak{}performance.\allowbreak{}tex:\allowbreak{}862-\allowbreak{}940}). The old over-march map showed near ground at 8--40 steps while the distant ridge and horizon band saturated the 128-step display clamp; sky pixels are misses.
+
+\subsection{\texorpdfstring{Isolation A/Bs and effect costs}{Isolation A/Bs and effect costs}}
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.283\textwidth}R{0.464\textwidth}L{0.208\textwidth}@{}}
+\toprule
+\textbf{Measurement} & \textbf{Result} & \textbf{Type / source} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Measurement} & \textbf{Result} & \textbf{Type / source} \\
+\midrule
+\endhead
+Main no shadows & GPU 45.25 $\rightarrow$ 42.66 ($-$2.59), solid 4.58 $\rightarrow$ 1.62 & \texttt{[M]} \\
+Test no shadows & GPU 65.49 $\rightarrow$ 62.61 ($-$2.88), solid 4.01 $\rightarrow$ 1.42 & \texttt{[M]} \\
+Lisbon no shadows & GPU 246.29 $\rightarrow$ 204.99 ($-$41.31), solid 123.18 $\rightarrow$ 84.60 & \texttt{[M]} \\
+Lisbon no reflections & GPU 246.29 $\rightarrow$ 185.56 ($-$60.73), solid 123.18 $\rightarrow$ 66.72 & \texttt{[M]} \\
+Madeira no reflections & GPU 195.41 $\rightarrow$ 142.10 ($-$53.31), solid 128.58 $\rightarrow$ 77.07 & \texttt{[M]} \\
+Lisbon opt-in water distance caps & GPU 121.73, solid 3.67 ($-$124.6 ms) but flat cyan water; default off & \texttt{[M]} \\
+Primary steps 1024/512/256 (Test trace) & 60.25 / 60.30 / 31.54 ms & \texttt{[M]} \\
+Primary steps 1024/512/256 (Main trace) & 39.96 / 39.68 / 49.03 ms (256 regressed) & \texttt{[M]} \\
+Historical RenderDoc octree pass & 244.5 ms vs 2.2 ms all other passes; shadows off 167.5 ($-$77.0); march-only 110.1; shadow steps 32 205.26 ($-$39.3); shadow dist 256 m 225.21 ($-$19.3) & \texttt{[M/\allowbreak{}C/\allowbreak{}D]} \\
+Historical ACO shader & 256 VGPRs, 4,896 B VGPR spills, 89,088 B scratch, 334,269 instructions, one wave/SIMD & \texttt{[C]} \\
+R1 split traversal/shading outcome & 262.7 $\rightarrow$ 216.3 ms combined R1--R5 ($-$17.7 \%); R1 $-$15.0 \%, R2 $-$10.0 \%, R3 $-$4.2 \%, R5 \textasciitilde{}1 \% & \texttt{[M]} historical \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}renderdoc\_\allowbreak{}analysis.\allowbreak{}tex:\allowbreak{}1578-\allowbreak{}1696} \\
+Main/Lisbon/Madeira load & 15.35 / 64.59 / 40.87 s debug; forest +8.30/+22.66/+23.48 s; table 683k/2.40M/2.20M nodes & \texttt{[M]} old content \\
+Atmosphere post cost (Scene D dense fog High) & post 0.376 baseline $\rightarrow$ 0.426 (+0.050) with scatter, 0.738 (+0.362) with clouds+shadow; cloud sky dominates GPU 17.1 $\rightarrow$ 43.5 ms & \texttt{[M]} old docs/atmosphere.tex \\
+Lighting Test scale & GPU 232.6 / 404.7 / 1238.6 ms at 1/8/32 point lights with shadows; solid 47.1 / 222.9 / 1026.1 ms; traversal 179--211 ms & \texttt{[M]} docs/scene-lighting.md \\
+Material mixing (grass camera) & solid 8.8 $\rightarrow$ 17.0 ms; frame 104.4 $\rightarrow$ 112.3 ms (+7.6 \%) & \texttt{[M]} old docs/material\_mixing.md \\
+Video current implementation & empty pass 0.000 ms; active displaced SDF shape pass 0.40--1.27 ms (old table 10--16 ms superseded) & \texttt{[M]} \texttt{docs/video\_\allowbreak{}performance\_\allowbreak{}analysis.\allowbreak{}tex} \\
+Video array memory & 8 slots \texttimes{} 3 ring layers @1024\textsuperscript{2}, 8 mips: 127 MiB albedo + 24 MiB R8 roughness & \texttt{[S]} logs/docs/videos.md \\
+Desert plants & load 4.19--4.67 s with plants vs 0.301 s without; table 96--101k nodes / 10 roots vs 30.9k / 2; 80 instances, 10,880 cards; one 169 ms frame sample & \texttt{[M]} logs/desert \\
+Weather additions (aurora/dust/atmospheric SDF/tree light) & default off; no GPU timing; cost formulas in \S{}3.3 & \texttt{[S]} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{\texorpdfstring{Historical ray-march decomposition (context, not current absolute times)}{Historical ray-march decomposition (context, not current absolute times)}}
+
+The pre-split RenderDoc/Vega6 analysis decomposed a 244.5 ms octree pass into \textasciitilde{}110.1 ms primary march + hit resolution, \textasciitilde{}57 ms surface/water shading without shadows, and \textasciitilde{}77.0 ms LOD-locked sun-shadow marching; measured loop iterations were 53.4 per hit pixel (median 50, p99 111, display-clamped at 128), i.e. \textasciitilde{}18.96M march iterations in that frame. \texttt{[M/\allowbreak{}D]} \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}renderdoc\_\allowbreak{}analysis.\allowbreak{}tex:\allowbreak{}730-\allowbreak{}850}. The current split pair moves shading into a smaller second fragment pipeline and shows 48.45 ms trace + 3.96 ms solid on current Test, but the structural lesson is unchanged: \textbf{the trace pass is a per-pixel latency/step chain and is the dominant share} on default views.
+
+\subsection{\texorpdfstring{Ray counts and memory traffic}{Ray counts and memory traffic}}
+
+\begin{itemize}
+  \item Primary rays: \textbf{921,600} at 720p; \textbf{2,073,600} at 1080p; \textbf{8,294,400} at 4K. With all water lobes enabled, a fully water-covered frame is upper-bounded by \textbf{6 marches/pixel}: 5,529,600 / 12,441,600 / 49,766,400 rays; the historical 11.6 \% water capture corresponds to \textasciitilde{}2.27M octree rays at 720p. \texttt{[S/\allowbreak{}E]} \texttt{docs/\allowbreak{}raymarch\_\allowbreak{}pipeline.\allowbreak{}tex:\allowbreak{}260-\allowbreak{}310}.
+  \item Hit record: 3 \texttimes{} RGBA32F = \textbf{48 B/px} = 44.24 MB per write/read direction at 720p (42.19 MiB per frame slot across 3 slots); clear + write + read is \textbf{\textasciitilde{}132.7 MB/frame} at 720p, \textasciitilde{}298.6 MB/frame at 1080p, \textasciitilde{}1.19 GB/frame at 4K. \texttt{[S/\allowbreak{}E]}
+  \item Node table: 96 B/node; \texttt{NODE\_\allowbreak{}CAP=7.\allowbreak{}34M} $\Rightarrow$ 672 MiB per revision at the cap (2.4M-node Lisbon $\approx$ 230 MiB; 683k-node Main $\approx$ 65.6 MiB); roots 32 \texttimes{} 48 B = 1,536 B. Revisions are shared across frame slots; staging mirrors add one host copy; traversal reads random nodes, so large tables add cache/memory pressure. \texttt{[S/\allowbreak{}E]}
+\end{itemize}
+
+\medskip
+\section{\texorpdfstring{Ray-Marcher Cost Model and Current Culling/Occlusion Gaps}{Ray-Marcher Cost Model and Current Culling/Occlusion Gaps}}
+
+\subsection{\texorpdfstring{Per-pixel cost chain (trace pass)}{Per-pixel cost chain (trace pass)}}
+
+For every output pixel (\texttt{OctreeRaymarchTrace.\allowbreak{}frag:\allowbreak{}44-\allowbreak{}81}):
+
+\begin{enumerate}
+  \item \textbf{Ray reconstruction} (\textasciitilde{}1 matrix-vector + normalize) and sky/horizon check. \texttt{rmPrimaryRayEscapesUpward()} loops \texttt{pc.\allowbreak{}rootCount} roots and calls \texttt{rmRootTestBox()} for each until a root reaches camera height (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}3016-\allowbreak{}3026}).
+  \item \textbf{Root interval construction}: for every visible root, compute expanded surface AABB, full slab test, stable insertion-sort into \texttt{RmRootInterval iv[32]} (32 \texttimes{} 12 B = \textbf{384 B local array}). Even off-screen roots are tested here; only trailing hidden roots are trimmed (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}3072-\allowbreak{}3100}; \texttt{MyApp.\allowbreak{}cpp:\allowbreak{}713-\allowbreak{}724}).
+  \item \textbf{Per-root march (\texttt{rmMarchRoot})}:
+\begin{itemize}
+  \item root interval handling: in the default path it \textbf{re-tests the larger root cube} because \texttt{rmRootBoxIsCube()} is false unless displacement/tessellation is active (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}1401-\allowbreak{}1418,\allowbreak{}2143-\allowbreak{}2167,\allowbreak{}3138-\allowbreak{}3141});
+  \item explicit stack \texttt{stackNode[24]} + \texttt{stackExit[24]} (\textbf{192 B local});
+  \item each iteration: check \texttt{t\textgreater{}=tMax}/\texttt{t\textgreater{}=nodeExit}; compute \texttt{p}, \texttt{nodeSize}, LOD gate; if descending, select child, compute child exit (the fast bit-identical far-plane path at \texttt{:\allowbreak{}1512-\allowbreak{}1544} is \textbf{never enabled} because \texttt{pc.\allowbreak{}flags} bit 1 is never set), push child or skip Empty/Solid child;
+  \item field evaluation: 8 corner SDF loads + finite-corner trilinear interpolation + material/CSG/displacement/snow logic; per-node material classification cached via derive payload; carry-forward skips duplicate \texttt{(node,\allowbreak{}t)} evaluation;
+  \item hit test/refinement: epsilon, hit acceptance gradient/back-face test, secant/bisection up to 16 steps; on acceptance copies ancestor stack into \texttt{rmHitStackNode[24]} (\textbf{96 B local}, dead in split trace pass);
+  \item loop is bounded by \texttt{rootBudget} (default 1024; distance ramp 512 far floor).
+\end{itemize}
+  \item \textbf{Record write + depth}: 3 RGBA32F stores (16 B each) and \texttt{gl\_\allowbreak{}FragDepth}, or \texttt{discard} on miss. Pass clear precedes all pixels.
+\end{enumerate}
+
+\subsection{\texorpdfstring{Shading pass cost chain}{Shading pass cost chain}}
+
+\texttt{OctreeRaymarchShade.\allowbreak{}frag:\allowbreak{}35-\allowbreak{}89} runs full-screen even for misses:
+
+\begin{enumerate}
+  \item 3 \texttt{texelFetch} loads of the hit record for every pixel, then \texttt{discard} if \texttt{meta.\allowbreak{}z \textless{} 0.\allowbreak{}5};
+  \item ray reconstruction (same as trace) to recover \texttt{ro/\allowbreak{}rd};
+  \item \texttt{rmShadeResolvedHit}: material/ring reconstruction, up to 3-brush blend, texture-array samples, lighting loop, optional SDF shadow per shadow-casting light and optional water lobes (each marching + shading solid hits).
+\end{enumerate}
+
+On default Minimal, shading is small (\textasciitilde{}3.96 ms current Test, \textasciitilde{}4.0--4.6 ms old Main/Test) compared with trace (48--60 ms), because shadows/reflections are off. On Maximum/water views it becomes the dominant pass (historical 123--129 ms on Lisbon/Madeira) due to six-march water work. On both paths, misses still pay the full-screen invocation and 3 texture fetches, and hit-record attachments are cleared unconditionally (\texttt{OctreeRaymarchRenderer.\allowbreak{}cpp:\allowbreak{}1740-\allowbreak{}1760}). Also, because the trace pass's invocation-local ancestor stack is not carried in the hit record, the split shade pass starts with \texttt{rmHitStackDepth = 0} and its base/ring /AO lookups that miss the hit node fall back to root descents (G8; fixed by P0.4).
+
+\subsection{\texorpdfstring{Confirmed gaps and defects in the current culling/occlusion logic}{Confirmed gaps and defects in the current culling/occlusion logic}}
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.076\textwidth}L{0.172\textwidth}L{0.366\textwidth}L{0.327\textwidth}@{}}
+\toprule
+\textbf{ID} & \textbf{Observation} & \textbf{Evidence} & \textbf{Consequence} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ID} & \textbf{Observation} & \textbf{Evidence} & \textbf{Consequence} \\
+\midrule
+\endhead
+G1 & \textbf{Tight root interval not reused} on default path & \texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}2141-\allowbreak{}2167} returns expanded surface AABB; \texttt{:\allowbreak{}1407-\allowbreak{}1418} only reuses \texttt{rootT0/\allowbreak{}rootT1} when \texttt{rmRootBoxIsCube()} (\texttt{:\allowbreak{}2143-\allowbreak{}2145}, true only displacement/tessellation); callers pass it at \texttt{:\allowbreak{}3139}, \texttt{:\allowbreak{}2243}. & \texttt{rmMarchRoot} re-slab-tests the root cube and marches from root-cube entry/exit instead of the tight surface-AABB interval; wasted empty-space steps on tree/plant/landmark/water layers where surface AABB is tighter than root cube. \\
+G2 & \textbf{Cheap child-exit fast path is dead} & \texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}1512} requires \texttt{pc.\allowbreak{}flags \& 2u}; all three \texttt{pc.\allowbreak{}flags} assignments in \texttt{OctreeRaymarchRenderer.\allowbreak{}cpp:\allowbreak{}1491,\allowbreak{}1780,\allowbreak{}1855} set only \texttt{0} or \texttt{kFlagsWaterDistanceCaps = 4u}; no code sets bit 1. & Every descent executes the full \texttt{rmRayBoxInv} instead of the bit-identical far-plane exit test; also not used by \texttt{rmShadowMarchRoot} (which has its own full slab test at \texttt{:\allowbreak{}2508-\allowbreak{}2514}). \\
+G3 & \textbf{Sky early-out scans roots per pixel} & \texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}3016-\allowbreak{}3026} loops all roots on upward rays; \texttt{rmRootTestBox} also checks displacement/snow each time. & Upward sky pixels pay a root scan before returning false/true; CPU can compute the camera-above-all-roots predicate once per frame from the same expanded boxes. \\
+G4 & \textbf{No primary-only frustum mask} & \texttt{hiddenRootMask} is global for camera/shadow/water (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}134-\allowbreak{}136}, all root loops); \texttt{visibleRootCount} only trims hidden trailing roots (\texttt{MyApp.\allowbreak{}cpp:\allowbreak{}713-\allowbreak{}724}). & Off-screen roots still enter the per-pixel root interval loop/sort; using \texttt{hiddenRootMask} naively for frustum culling would break shadows/reflections from visible surfaces onto off-frustum geometry. \\
+G5 & \textbf{No per-tile root coverage / no hardware visibility mask} & Fullscreen trace/shade draws cover all pixels (\texttt{OctreeRaymarchRenderer.\allowbreak{}cpp:\allowbreak{}1783-\allowbreak{}1793}, \texttt{1858-\allowbreak{}1859}); shade depth test off (\texttt{:\allowbreak{}487-\allowbreak{}490}); no tile/root prepass. & Sky/void pixels outside every root box and miss pixels in the shade pass still launch fragment shaders; record attachments are cleared every frame. \\
+G6 & \textbf{Coarse LOD ignores child occupancy} & \texttt{descend} requires \texttt{nodeSize \textgreater{} lodCell} (\texttt{:\allowbreak{}1488-\allowbreak{}1500}); Empty/Solid child skip is inside \texttt{if (descend)} (\texttt{:\allowbreak{}1572-\allowbreak{}1608}); when LOD stops descent the parent field is sampled across all child cells. & Distant/horizon band with LOD-coarsened cells spends field samples/iterations traversing empty/solid child cells whose type is already stored in parent metadata. \\
+G7 & \textbf{Snow disables all solid child skipping in primary/shadow} & \texttt{bumpActive = .\allowbreak{}.\allowbreak{}.\allowbreak{} snowActive() .\allowbreak{}.\allowbreak{}.\allowbreak{}} (\texttt{:\allowbreak{}1589-\allowbreak{}1601}); shadow \texttt{displaced = snowActive() \textbar{}\textbar{} .\allowbreak{}.\allowbreak{}.\allowbreak{}} (\texttt{:\allowbreak{}2543-\allowbreak{}2560}). Snow is a non-negative field offset (\texttt{F=base-\allowbreak{}snow}; \texttt{base\textless{}0 => F\textless{}0}), and the shadow field pass explicitly skips snow (\texttt{rmShadowFieldPass}). & With snow active, every Empty/Solid child on solids falls back to parent sampling; Solid-child skip remains exact under snow, and shadow child skip is unaffected by snow at all. \\
+G8 & \textbf{Trace copies dead ancestor stack; split shade loses the stack cache} & \texttt{rmMarchRoot} copies \texttt{stackNode} into \texttt{rmHitStackNode} on every accepted hit (\texttt{:\allowbreak{}1668-\allowbreak{}1671,\allowbreak{}1708-\allowbreak{}1710,\allowbreak{}1876-\allowbreak{}1877}); split trace calls no shading/ring helper (\texttt{OctreeRaymarchTrace.\allowbreak{}frag:\allowbreak{}44-\allowbreak{}81}); the split shade invocation starts with \texttt{rmHitStackDepth = 0}, and the hit record carries no stack (\texttt{OctreeRaymarchTrace.\allowbreak{}frag:\allowbreak{}38-\allowbreak{}40,\allowbreak{}78-\allowbreak{}81}). & Trace pays dead local stores/register/scratch pressure; shade's \texttt{rmFindNodeFromStack} falls back to root descents for base-point/ring/AO lookups not contained in the hit node (up to \textasciitilde{}5 descents per solid hit, \textasciitilde{}15 per curved water hit). Rebuild the ancestor chain once in the shade pass instead. \\
+G9 & \textbf{Shadow march has no carry-forward cache} & Shadow loop evaluates \texttt{dNext = rmField(.\allowbreak{}.\allowbreak{}.\allowbreak{})} at \texttt{tNext} (\texttt{:\allowbreak{}2740-\allowbreak{}2742}) then recomputes \texttt{rmFieldEx(node,\allowbreak{} p)} at the same \texttt{t}/node on the next iteration (\texttt{:\allowbreak{}2597-\allowbreak{}2601}); primary march reuses cached sample (\texttt{:\allowbreak{}1437-\allowbreak{}1442,\allowbreak{}1615-\allowbreak{}1625}). & Roughly doubles shadow field evaluations per step (when shadows are enabled). \\
+G10 & \textbf{Shadow root duplicate test and snow-confused box/gate} & \texttt{rmShadowMarchRoot} re-tests its root box (\texttt{:\allowbreak{}2446-\allowbreak{}2452}) after \texttt{solidShadowTraceRange} already computed an interval (\texttt{:\allowbreak{}2828-\allowbreak{}2841}); caller \texttt{rmRootTestBox} adds snow bound while shadow box excludes it; \texttt{displaced = snowActive() \textbar{}\textbar{} .\allowbreak{}.\allowbreak{}.\allowbreak{}} (\texttt{:\allowbreak{}2543-\allowbreak{}2545}) disables Empty/Solid child skip even though \texttt{rmShadowFieldPass} excludes snow (\texttt{:\allowbreak{}583-\allowbreak{}586}). & Duplicate slab tests, wider-than-necessary roots and lost exact child skips on snowy shadow rays. \\
+G11 & \textbf{GI ray ignores \texttt{rmRootVisible()}} & \texttt{rmMarchIndirectRay} loops solid roots without checking root visibility (\texttt{:\allowbreak{}2285-\allowbreak{}2291}) despite the visibility contract (\texttt{:\allowbreak{}134-\allowbreak{}136}); GI default off. & Hidden impostor-handoff roots can still contribute bounce hits when GI is enabled. \\
+G12 & \textbf{Water secondary-ray limitations} & Water surface shadow uses full \texttt{solidShadowTrace} whenever shadows are enabled and caps are off (\texttt{RaymarchShadeBody.\allowbreak{}glsl:\allowbreak{}218-\allowbreak{}228}); refraction runs its full 512-step budget regardless of \texttt{maxThickness} (\texttt{:\allowbreak{}247,\allowbreak{}289-\allowbreak{}295}); water hard-codes \texttt{waterParams[0]} (\texttt{:\allowbreak{}609}). & Water-heavy Maximum views spend most time in these lobes; distance/contribution bounds are quality-gated, not exact. \\
+G13 & \textbf{Scene-view panes bypass split path and root visibility} & \texttt{SceneViewRenderer} calls single-pass \texttt{draw()} (\texttt{SceneViewRenderer.\allowbreak{}cpp:\allowbreak{}419-\allowbreak{}440}) and does not propagate \texttt{hiddenRootMask}/visible root count; each pane owns its own table mirror. & Panes pay single-pass cost/compile and cannot use impostor root hiding; multi-pane cost multiplies. \\
+G14 & \textbf{Counters are compiled out; silent budget misses} & \texttt{\#define rmCount(idx)} (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}130-\allowbreak{}131}); \texttt{rmMarchRoot} returns false after budget exhaustion with no telemetry (\texttt{:\allowbreak{}1898-\allowbreak{}1899}). & Root tests / node visits / field evals / skips and budget-overflow holes cannot be attributed without an opt-in counter build. \\
+G15 & \textbf{Absent child slots decode as \texttt{RM\_\allowbreak{}TYPE\_\allowbreak{}EMPTY}} & \texttt{rmNodeChildType} returns 0 (\texttt{RM\_\allowbreak{}TYPE\_\allowbreak{}EMPTY}) for absent slots (\texttt{RaymarchTable.\allowbreak{}glsl:\allowbreak{}66-\allowbreak{}70}); \texttt{LocalScene:\allowbreak{}:\allowbreak{}buildRaymarchLayerSlice} does not write a type for a \texttt{nullptr} child (\texttt{LocalScene.\allowbreak{}cpp:\allowbreak{}453-\allowbreak{}469}). & Normally materialized non-surface nodes make this safe, but a malformed non-leaf Solid slot would be skipped as Empty in primary/shadow. Keep build diagnostics/validation and consider explicit Solid/unknown encoding if table format changes. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\medskip
+\section{\texorpdfstring{Exact Culling and Occlusion Optimization Plan (Same Visual Detail)}{Exact Culling and Occlusion Optimization Plan (Same Visual Detail)}}
+
+The following proposals preserve the output \textbf{exactly} (or under an explicit pixel-equality/pixel-diff gate where reconstruction changes). Each lists the mechanism, exactness argument, expected impact, risk and validation. Estimates are marked \texttt{[E]}; they are not measured until the phase is benchmarked.
+
+\subsection{\texorpdfstring{P0 --- Low-risk exact fixes (land first)}{P0 - Low-risk exact fixes (land first)}}
+
+\phantomsection\subsubsection*{\texorpdfstring{P0.1 Reuse the tight conservative root interval in \texttt{rmMarchRoot}}{P0.1 Reuse the tight conservative root interval in rmMarchRoot}}
+\addcontentsline{toc}{subsubsection}{P0.1 Reuse the tight conservative root interval in rmMarchRoot}
+
+\textbf{Problem (G1):} \texttt{rmRootTestBox} returns the expanded surface AABB; default \texttt{rmRootBoxIsCube()} is false, so \texttt{rmMarchRoot} re-tests \texttt{rmNodeMin(root)} / \texttt{rmNodeSize(root)} and starts/ends at the root cube. For layers whose surface AABB is much tighter (tree/plant/landmark roots in the Main logs), this is empty-space traversal; for Test layer 1, the root cube is 30 m and surface AABB matches, for many tree layers the cube is 7.7--30 km while AABB is smaller in several axes. \texttt{[S]} (see \texttt{logs}/\texttt{LocalScene} root logs quoted in \S{}2; exact boxes depend on scene content).
+
+\textbf{Fix:} Make \texttt{rmMarchRoot} always use the caller's already-computed conservative interval when \texttt{rootT0/\allowbreak{}rootT1} came from \texttt{rmRootTestBox}:
+
+\begin{itemize}
+  \item remove/replace the stale \texttt{rmRootBoxIsCube()} gate (or rename it to reflect that \texttt{rmRootTestBox} always now returns the tight conservative box), and pass \texttt{haveRootInterval = true} from \texttt{rmTraversePrimary} and \texttt{rmMarchSolidRoots};
+  \item keep \texttt{t1 = min(rootT1,\allowbreak{} tMax)}; if a future path still has only the root cube interval, keep explicit \texttt{haveRootInterval} false behavior for that caller;
+  \item apply the same rule to \texttt{rmMarchSolidRoots} for water refraction/reflection.
+  \item optionally pass \texttt{rootT0/\allowbreak{}rootT1} into \texttt{rmShadowMarchRoot} after computing the loader-side interval with the shadow-pass box definition (excluding snow).
+\end{itemize}
+
+\textbf{Exactness:} expanded surface AABB is constructed to bound every sampled surface point (displacement max bound + snow bound for solids; exact surface AABB for water); clipping the root march to it cannot skip a crossing. Surface AABB is inside the root cube; starting at \texttt{max(t0,\allowbreak{}0)} and ending at \texttt{min(t1,\allowbreak{} tMax)} is a subset of root-cube sampling with no crossing outside the bound.
+
+\textbf{Expected effect:} \texttt{[E]} removes redundant root slab tests and empty-space root-cube traversal per root march; largest on multi-layer/tree/water scenes and any layer whose root cube is much larger than its stored surface AABB. Likely modest (\textless{}1--5 \% trace per typical terrain-heavy view; higher on sparse layers/cork/forest), but nearly free to implement. \textbf{Validation:} pixel-diff identical on fixed cameras; debug views 50/64/77 (layer/hit LOD/shadow LOD) unchanged; compare table hash; measure \texttt{octreeT}/\texttt{solid} and a counter for root march iterations.
+
+\phantomsection\subsubsection*{\texorpdfstring{P0.2 Enable the bit-identical fast child-exit path}{P0.2 Enable the bit-identical fast child-exit path}}
+\addcontentsline{toc}{subsubsection}{P0.2 Enable the bit-identical fast child-exit path}
+
+\textbf{Problem (G2):} \texttt{rmMarchRoot} already contains the Phase-4 F5 child exit optimization (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}1512-\allowbreak{}1544}) that computes only the far-plane exit because the nudged point is already inside the child cell; code comment states the arithmetic matches the slab's \texttt{a/\allowbreak{}b} values and is bit-identical. But the renderer only ever sets bit 2 for water caps (\texttt{OctreeRaymarchRenderer.\allowbreak{}cpp:\allowbreak{}1491,\allowbreak{}1780,\allowbreak{}1855}), so bit 1 is dead.
+
+\textbf{Fix:} Set \texttt{pc.\allowbreak{}flags} bit 1 unconditionally (e.g. \texttt{2u \textbar{} (waterDistanceCaps\_\allowbreak{} ? 4u :\allowbreak{} 0u)}) in all raymarch push constants; add the same fast path (or a shared helper) to \texttt{rmShadowMarchRoot}'s child exit at \texttt{:\allowbreak{}2508-\allowbreak{}2514} (same pn-inside-cell precondition, with its own \texttt{lodCell}/nudge logic). Update docs/push-constant comment if bit semantics change.
+
+\textbf{Exactness:} stated bit-identical; verify by pixel diff on Test/Main/Desert and shadow debug views. Note \texttt{rmRayBoxInv} does the same computations including entry; when pn is inside, \texttt{c1} exit is mathematically identical. Watch for degenerate ray-plane \texttt{valid/\allowbreak{}haveAxis} fallback behavior (already handled).
+
+\textbf{Expected effect:} \texttt{[E]} removes a full 3-axis slab test from every descent; the old static analysis estimated F5 at 1--3 \% of the march (\texttt{docs/\allowbreak{}raymarch-\allowbreak{}octree.\allowbreak{}tex:\allowbreak{}1849}); this is free because the code already exists and adds no risk beyond enabling it.
+
+\phantomsection\subsubsection*{\texorpdfstring{P0.3 CPU-precomputed sky/horizon predicate and primary-only frustum mask}{P0.3 CPU-precomputed sky/horizon predicate and primary-only frustum mask}}
+\addcontentsline{toc}{subsubsection}{P0.3 CPU-precomputed sky/horizon predicate and primary-only frustum mask}
+
+\textbf{Mechanism:}
+
+\begin{itemize}
+  \item Extend push constants (there are spare bytes in the 128 B limit; current push block is 40 B) or use unused flag bits:
+\begin{itemize}
+  \item \texttt{primarySkyClear}: true when \texttt{pc.\allowbreak{}rootCount \textless{}= RM\_\allowbreak{}MAX\_\allowbreak{}ROOTS} and the camera origin \texttt{ro.\allowbreak{}y} is strictly above the max Y of every \textbf{visible} expanded root test box for this frame. Because \texttt{ro} is camera position and root boxes change only with revision/snow/displacement settings, compute on CPU each frame (or on revision/hand-off change) and update \texttt{rmPrimaryRayEscapesUpward} to a single O(1) check (\texttt{rd.\allowbreak{}y \textgreater{} 0} \&\& flag). Keep the per-pixel scan as a fallback when flag false.
+  \item \texttt{primaryRootMask}: a separate 32-bit mask of roots whose expanded surface AABB intersects the view frustum (conservative 6-plane AABB test; include any root crossing near plane or with unknown bounds). Use this \textbf{only} in \texttt{rmTraversePrimary}'s root loop (and sky predicate), not in \texttt{hiddenRootMask} because \texttt{hiddenRootMask} hides roots from shadow/water-bed marches too (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}134-\allowbreak{}136}). Keep \texttt{hiddenRootMask} for impostor/trailing root trimming.
+\end{itemize}
+  \item Optionally build a \textbf{per-tile root bitmask} in CPU/compute: 16\texttimes{}16 pixel tiles, conservative tile frustum (four side planes + near/far) vs each root expanded box; store a 32-bit mask per tile in a small storage buffer (or compute on the fly per tile in compute). In the shader, fetch the tile mask and iterate only set bits instead of all roots; if mask == 0 return cleared record before root slab tests. For roots behind/around near plane, mark all tiles conservatively (safe). This is a root-coverage mask, not the previously rejected octree-node closed-cut tile cache (\texttt{docs/\allowbreak{}raymarch-\allowbreak{}octree.\allowbreak{}tex:\allowbreak{}156,\allowbreak{}1830-\allowbreak{}1865}); its conservative test is much simpler and cost is only one mask lookup.
+\end{itemize}
+
+\textbf{Exactness:} off-frustum root cannot contribute a primary hit; conservative AABB/frustum/tile tests must include near-plane crossing as ``potential hit''. The separate primary mask cannot hide roots needed by secondary shadows/water rays. Sky flag uses the same expanded boxes as \texttt{rmRootTestBox} with current snow/displacement bounds; conservative fallback when counts \textgreater{}32.
+
+\textbf{Expected effect:} \texttt{[E]} O(1) sky early-out removes per-sky-pixel root scans (historical T1 early-out itself measured $-$1.6 \% Main / $-$6.0 \% Test trace with the scan; the flag makes the predicate cheaper); primary-only frustum mask removes off-screen root slab tests and interval sort entries (largest for multi-layer Lisbon/Desert/landmark/scene roots); tile mask additionally reduces the per-pixel root loop/sort to the roots covering that tile (11--16 roots historically). All are exact; measure root-test counter and \texttt{octreeT}.
+
+\phantomsection\subsubsection*{\texorpdfstring{P0.4 Trace/shade ancestor-stack handling, snow/shadow child skip and GI visibility}{P0.4 Trace/shade ancestor-stack handling, snow/shadow child skip and GI visibility}}
+\addcontentsline{toc}{subsubsection}{P0.4 Trace/shade ancestor-stack handling, snow/shadow child skip and GI visibility}
+
+\begin{itemize}
+  \item \textbf{Dead trace stack copy:} Define a trace-only macro in \texttt{OctreeRaymarchTrace.\allowbreak{}frag} (for example \texttt{OCTREE\_\allowbreak{}TRACE\_\allowbreak{}ONLY 1}) and guard the three \texttt{rmHitStackNode} copies in \texttt{rmMarchRoot} (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}1670-\allowbreak{}1671,\allowbreak{}1708-\allowbreak{}1710,\allowbreak{}1876-\allowbreak{}1877}) plus the global array declaration when tracing. The split trace never calls shading/ring/AO helpers; single-pass keeps the copy for debug fallback views. Verify via ACO stats whether the compiler already dead-code eliminates; if so no change, if not it removes local stores and scratch.
+  \item \textbf{Restore the ancestor-stack cache in the split shade pass:} The split shade invocation starts with \texttt{rmHitStackDepth = 0} and the hit record carries no stack, so \texttt{rmFindNodeFromStack()} falls back to a full root descent whenever the hit node does not contain the queried base point / ring quadrant / AO probe (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}876-\allowbreak{}887,\allowbreak{}972-\allowbreak{}1220,\allowbreak{}1924-\allowbreak{}2074}). Before \texttt{rmShadeResolvedHit}, reconstruct the ancestor chain once from \texttt{rmRoots[nearestRoot].\allowbreak{}node} down to \texttt{nearestNode} with the same child-slot descent, filling \texttt{rmHitStackNode[]}/\texttt{rmHitStackDepth}. (Do not try to carry invocation-local trace globals into the shade pass; the record has no stack channel.) Exact: same descent/containment semantics; validate split output against single-pass/debug views and pixel diff.
+  \item \textbf{Snow solid-child skip:} In \texttt{rmMarchRoot}, when \texttt{snowActive()} is true and material displacement is not active, keep the \texttt{RM\_\allowbreak{}TYPE\_\allowbreak{}SOLID} child skip (\texttt{base \textless{} 0} everywhere in child $\Rightarrow$ \texttt{base -\allowbreak{} snowHeight \textless{} 0} since \texttt{snowHeight \textgreater{}= 0}); only Empty children need conservative sampling because snow can move the surface into an outside child. In \texttt{rmShadowMarchRoot}, \texttt{rmFieldEx} runs with \texttt{rmShadowFieldPass = true} and skips snow altogether, so remove \texttt{snowActive()} from the \texttt{displaced} gate at \texttt{:\allowbreak{}2544-\allowbreak{}2545} (keep material displacement gating). This restores both Empty and Solid child skips for snowy shadow rays. Snow AO (\texttt{rmSdfAO}) is also enabled by \texttt{snowActive()} via \texttt{rmFieldDisplacementActive} (\texttt{:\allowbreak{}510-\allowbreak{}512}); see P1.5 for its cost.
+  \item \textbf{GI hidden-root fix:} \texttt{rmMarchIndirectRay()} does not call \texttt{rmRootVisible()} (\texttt{:\allowbreak{}2285-\allowbreak{}2291}); add the same check as every other root loop so an impostor hand-off cannot make hidden SDF roots contribute GI hits. Exact; default GI is off but the contract at \texttt{:\allowbreak{}134-\allowbreak{}136} requires it.
+\end{itemize}
+
+\textbf{Exactness:} all conditions derive from the same field expressions; snow non-negativity is structural (\texttt{Snow.\allowbreak{}glsl} returns non-negative height factors); shadow pass already excludes snow from the field, so its \texttt{snowActive()} gate was conservative-only. Pixel-diff gates and snow-on debug captures validate.
+
+\phantomsection\subsubsection*{\texorpdfstring{P0.5 Shade-pass depth rejection + no hit-record clear (no format change)}{P0.5 Shade-pass depth rejection + no hit-record clear (no format change)}}
+\addcontentsline{toc}{subsubsection}{P0.5 Shade-pass depth rejection + no hit-record clear (no format change)}
+
+\textbf{Mechanism:} pass 1 writes \texttt{gl\_\allowbreak{}FragDepth \textless{} 1} for accepted hits and leaves the cleared depth attachment at \texttt{1.\allowbreak{}0} for misses. Configure the shade pass with:
+
+\begin{itemize}
+  \item depth test enabled, depth write disabled, compare \texttt{VK\_\allowbreak{}COMPARE\_\allowbreak{}OP\_\allowbreak{}GREATER};
+  \item dynamic viewport \texttt{minDepth = maxDepth = 1.\allowbreak{}0} in \texttt{drawShading()} (the fullscreen triangle rasterizes at depth 1.0);
+  \item no \texttt{gl\_\allowbreak{}FragDepth} write in \texttt{OctreeRaymarchShade.\allowbreak{}frag} (currently it never writes depth), and ideally \texttt{layout(early\_\allowbreak{}fragment\_\allowbreak{}tests) in;} / remove the early \texttt{meta.\allowbreak{}z} discard so the depth test can reject misses before the shader runs;
+  \item hit-record colour attachments \texttt{loadOp = DONT\_\allowbreak{}CARE} (and stencil-free), since shade never reads miss pixels; depth still clears in pass 1.
+\end{itemize}
+
+For hit pixels, depth \texttt{\textless{} 1.\allowbreak{}0} so \texttt{1.\allowbreak{}0 \textgreater{} depth} passes; miss pixels have \texttt{depth = 1.\allowbreak{}0}, so \texttt{1.\allowbreak{}0 \textgreater{} 1.\allowbreak{}0} fails early. This removes the three \texttt{texelFetch} loads and full-screen shade setup for sky/miss pixels and removes the 44 MB clear of hit-record targets at 720p.
+
+\textbf{Edge case / exactness:} a hit clamped to exactly \texttt{gl\_\allowbreak{}FragDepth == 1.\allowbreak{}0} (far-plane degenerate) would be rejected by \texttt{GREATER}; either clamp hit depth to \texttt{1.\allowbreak{}0 -\allowbreak{} epsilon} in the trace pass (matching far-plane policy) or exclude those pixels in a fallback path. Also keep \texttt{meta.\allowbreak{}z} discard as a defensive fallback for debug/single-pass compatibility. Verify with pixel diff, especially horizon/far pixels, sky-only frames, and derivative-dependent shading around silhouette edges. If an early depth test is blocked by some shader discard/derivative, measure and adjust (\texttt{early\_\allowbreak{}fragment\_\allowbreak{}tests}).
+
+\phantomsection\subsubsection*{\texorpdfstring{P0.6 Optional hardware stencil root-coverage culling for trace}{P0.6 Optional hardware stencil root-coverage culling for trace}}
+\addcontentsline{toc}{subsubsection}{P0.6 Optional hardware stencil root-coverage culling for trace}
+
+\textbf{Mechanism:} extend P0.5's early-depth idea to skip trace fragments outside all root boxes. Rasterize conservative expanded root rejection boxes (or CPU screen-space conservative quads; full-screen for near-plane crossings) into a stencil bit before trace, require that bit in the trace stencil test, and mark accepted hits in a second stencil bit for a stencil-based shade mask. This requires a depth+stencil format and feature detection/fallback, and must preserve the sampled depth aspect contract for composite/droplets/SDF.
+
+\textbf{Important caveat:} \texttt{OctreeRaymarchTrace.\allowbreak{}frag} writes \texttt{gl\_\allowbreak{}FragDepth}, so a later depth test is forced; whether the stencil test also stays early on a given GPU/driver must be verified (\texttt{early\_\allowbreak{}fragment\_\allowbreak{}tests}, shader stats). If hardware still executes the trace fragment for rejected pixels, the stencil proxy buys little; in that case rely on P0.3's per-tile primary root mask and P0.5's shade depth rejection, and keep the proxy pass as a no-risk fallback experiment. A simpler alternative that avoids format changes is the per-tile root bitmask in P0.3 plus in-shader early return when the tile mask is zero.
+
+\textbf{Exactness:} conservative root boxes cannot hide a valid hit; stencil hit bit is exact for accepted hits. Pixel-diff must be identical.
+
+\textbf{Expected effect:} \texttt{[E]} on a mostly-sky view (historical capture \textasciitilde{}49.9 \% sky) skipping trace fragments outside root boxes can remove fragment invocations and per-pixel root scans outside geometry; on terrain-filling views (cork/water) the union of root boxes often covers most of the screen, so the shade miss rejection in P0.5 is the larger reliable win. Need measure covered-pixel fraction and A/B GPU timestamps; plumbing/format risk moderate.
+
+\subsection{\texorpdfstring{P1 --- Exact traversal and traffic optimizations}{P1 - Exact traversal and traffic optimizations}}
+
+\phantomsection\subsubsection*{\texorpdfstring{P1.1 Coarse-LOD child occupancy skipping}{P1.1 Coarse-LOD child occupancy skipping}}
+\addcontentsline{toc}{subsubsection}{P1.1 Coarse-LOD child occupancy skipping}
+
+\textbf{Mechanism:} In \texttt{rmMarchRoot}, when \texttt{descend == false} because \texttt{nodeSize \textless{}= lodCell} (LOD gate) but the node is not a leaf, still compute the child cube containing \texttt{t+nudge} and its exit. If the child slot has no stored index and is not pruned and its \texttt{rmNodeChildType} is Empty (or Solid with the same safe-bump rule as the descend branch), skip \texttt{t} to \texttt{max(cellExit,\allowbreak{} t+nudge)} and \texttt{continue} without evaluating \texttt{rmFieldEx} on the parent field. If the child is a stored Surface or pruned Surface, sample the parent field as now (with \texttt{cellExit} clamped to that child so the ray visits children in order). Apply the same logic to \texttt{rmShadowMarchRoot} when \texttt{!descend} due \texttt{coarser == false} (the inherited LOD cell size is reached), using the shadow-safe rules.
+
+\textbf{Exactness:} Empty/Solid child classification is the same invariant already used when descending: the unbumped isosurface cannot cross an all-outside or all-inside child. The LOD gate previously skipped \emph{descending} into children but did not change field values; adding child skip only removes field samples that are provably on the non-crossing side of the surface. For bump-active fields, keep the existing conservative fallback (sample parent unless confined-CSG empty skip applies); for snow primary keep Solid skip as in P0.4. Clamp \texttt{cellExit} so skipping does not jump over a Surface child.
+
+\textbf{Expected effect:} \texttt{[E]} targets the distant/horizon band that the old over-march map showed saturating the step clamp; at LOD-coarsened nodes the parent field may otherwise be sphere-traced through many empty/solid child cells. Exact; measure field-eval and iteration counters plus pixel diff.
+
+\phantomsection\subsubsection*{\texorpdfstring{P1.2 Batched hierarchy descent}{P1.2 Batched hierarchy descent}}
+\addcontentsline{toc}{subsubsection}{P1.2 Batched hierarchy descent}
+
+\textbf{Mechanism:} Inside \texttt{rmMarchRoot} (and \texttt{rmShadowMarchRoot}), collapse the consecutive descent iterations into an inner loop: while the node is non-leaf, coarser than LOD/shadow cell, and the child slot is a stored Surface child, push/update node and cellExit and recompute \texttt{p}/nudge for the next level without returning to the outer field-sample loop. Empty/Solid skips can also update \texttt{t} and restart descent from the parent as needed. Preserve the same nudge, child slot, slab arithmetic and iteration-budget accounting (or explicitly count each inner descent against the budget to keep the step-limit semantics identical for edge cases).
+
+\textbf{Exactness:} The pure descent iterations currently perform no field sample and no hit acceptance; they only update \texttt{(node,\allowbreak{}nodeExit,\allowbreak{}stack)}. Batching produces the same state before the first sampled field, provided the child selection/slab math and budget count are preserved bit-for-bit. Water depths up to 17 and terrain depths 13--16 mean many loops are pure descent. \texttt{[E]} Expected 2--8 \% trace reduction; pixel-diff identical.
+
+\phantomsection\subsubsection*{\texorpdfstring{P1.3 Shadow-march carry-forward cache, root interval and cheap child exit}{P1.3 Shadow-march carry-forward cache, root interval and cheap child exit}}
+\addcontentsline{toc}{subsubsection}{P1.3 Shadow-march carry-forward cache, root interval and cheap child exit}
+
+\textbf{Mechanism:} \texttt{rmShadowMarchRoot} currently evaluates \texttt{rmField} at \texttt{tNext} at the end of an iteration (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}2740-\allowbreak{}2742}) and re-evaluates \texttt{rmFieldEx} at the same \texttt{(node,\allowbreak{} t)} at the top of the next iteration (\texttt{:\allowbreak{}2597-\allowbreak{}2601}). Mirror the primary march's carry-forward cache (\texttt{cachedNode/\allowbreak{}cachedT/\allowbreak{}cachedD/\allowbreak{}cachedBase/\allowbreak{}cachedMaxDisp/\allowbreak{}cachedCsg}, \texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}1437-\allowbreak{}1442,\allowbreak{}1615-\allowbreak{}1625,\allowbreak{}1886-\allowbreak{}1891}) in the shadow march; invalidate on every \texttt{continue}/skip/pop path exactly as the primary march does. Also pass the already-tested shadow root interval into \texttt{rmShadowMarchRoot} with a \texttt{haveRootInterval} flag (remove the duplicate \texttt{rmRayBoxInv} at \texttt{:\allowbreak{}2446-\allowbreak{}2452}), with the shadow box definition excluding snow bound (since shadow field skips snow via \texttt{rmShadowFieldPass}), and add the cheap far-plane child-exit path to its descent at \texttt{:\allowbreak{}2508-\allowbreak{}2514}.
+
+\textbf{Exactness:} same \texttt{(node,\allowbreak{}t)} field expression and same NaN/skip policy; carry-forward caching is bit-exact by construction. Shadow rejection boxes with displacement-only expansion are exact for the shadow field that explicitly skips snow (\texttt{:\allowbreak{}583-\allowbreak{}586}); ensure the caller's sorted interval uses the same shadow box definition and keep \texttt{rmRootTestBox} snow-expanded for camera/water primary. Validate hard/soft shadow debug views and pixel diff, including snow and displacement materials.
+
+\textbf{Expected effect:} \texttt{[E]} roughly halves shadow field evaluations per step (one of the largest exact wins when shadows are enabled; historical Lisbon shadow-off delta was 38.58 ms solid), plus one slab test per shadow root and faster descents. Zero effect when shadows are off (default Minimal).
+
+\phantomsection\subsubsection*{\texorpdfstring{P1.4 Reduce hit-record bandwidth and remove clears}{P1.4 Reduce hit-record bandwidth and remove clears}}
+\addcontentsline{toc}{subsubsection}{P1.4 Reduce hit-record bandwidth and remove clears}
+
+\textbf{Mechanism:} After P0.5 (depth rejection of miss pixels; also true for the P0.6 stencil hit mask), no miss pixels are shaded, so hit-record clears can be removed (\texttt{loadOp = DONT\_\allowbreak{}CARE}). Optionally compress the record from 48 B/px to 32 B/px (two RGBA32F attachments) or a packed layout:
+
+\begin{itemize}
+  \item reconstruct \texttt{hitPos = ro + rd * t} in the shading pass from the exact stored \texttt{t}, the camera ray, and the same \texttt{ro/\allowbreak{}rd} formula; verify bit/pixel equality;
+  \item pack \texttt{root}/\texttt{brush}/\texttt{flags}/\texttt{marchIterations} into one RGBA32F or integer 32-bit field (node index is \textless{}2\textasciicircum{}24; root/brush small; iterations $\leq$1023) while keeping \texttt{t} and normal in full float precision;
+  \item or keep three attachments for ease and only remove clears; compare risk vs bandwidth savings.
+\end{itemize}
+
+\textbf{Exactness:} if \texttt{hitPos} reconstruction is identical (same FMA formula), two attachment compaction preserves all values used by shading; packing integer metadata is exact; validate pixel diff on all scenes and debug view 64 (step heat uses \texttt{meta.\allowbreak{}w}). Expected traffic reduction: 132.7 MB/frame $\rightarrow$ \textasciitilde{}59 MB/frame at 720p with 32 B write+read and no clear ($\approx$56 \%), \texttt{[E]} likely 1--3 ms on the iGPU bandwidth; larger relative at 1080p/4K.
+
+\phantomsection\subsubsection*{\texorpdfstring{P1.5 Derived node flags, finite-corner fast path, snow bound and AO}{P1.5 Derived node flags, finite-corner fast path, snow bound and AO}}
+\addcontentsline{toc}{subsubsection}{P1.5 Derived node flags, finite-corner fast path, snow bound and AO}
+
+\textbf{Mechanism:} Use the free \texttt{meta.\allowbreak{}w} bits 2..7 (\texttt{RaymarchNodeRecord.\allowbreak{}glsl:\allowbreak{}36-\allowbreak{}37}; bits 0/1 are leaf/payload, bits 8..15 pruned mask, bits 16..31 child types) in \texttt{OctreeDerive.\allowbreak{}comp} to cache per-node classes:
+
+\begin{itemize}
+  \item \texttt{all-\allowbreak{}finite corners} flag: fast \texttt{rmTrilinearSdf()} path without the per-corner finite sentinel checks/renormalization loop (\texttt{RaymarchTable.\allowbreak{}glsl:\allowbreak{}93-\allowbreak{}117}); keep identical weighted-sum order/parity for exactness and verify pixel diff plus table hash/revision handling.
+  \item resolved material-displacement/CSG class and confinement flags so skip gates avoid recomputing \texttt{rmDisplacementParams()} and branchy material classification per sample (\texttt{DisplacementField.\allowbreak{}glsl:\allowbreak{}112-\allowbreak{}273}); cache material displacement parameters and wavelength per node/material like \texttt{rmCachedBrush} (\texttt{:\allowbreak{}460-\allowbreak{}471}).
+  \item Tighten \texttt{snowHeightBound()} from \texttt{1.\allowbreak{}35} to its actual structural upper bound \texttt{1.\allowbreak{}15 x maxHeight} (\texttt{Snow.\allowbreak{}glsl} factors \texttt{0.\allowbreak{}85 + 0.\allowbreak{}30*noise01} and flatness), or prove the exact maximum, reducing root test box and snow band slack (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}580-\allowbreak{}598,\allowbreak{}2160-\allowbreak{}2165}).
+\end{itemize}
+
+For snow AO (\texttt{rmSdfAO}, \texttt{:\allowbreak{}1924-\allowbreak{}1975}): all 4 probes currently run whenever snow is active because \texttt{rmFieldDisplacementActive()} includes snow (\texttt{:\allowbreak{}510-\allowbreak{}512}); the exact parts are restored ancestor-stack reuse (P0.4) and cached material parameters. A probe-count reduction at far/coarse LOD must be pixel-diff-gated (see \S{}6.3), not treated as exact.
+
+\textbf{Expected effect:} \texttt{[E]} fewer branches/loads per field sample; moderate on all scenes, larger on displacement/snow scenes. Table record/flag changes need full vs incremental hash verification and partial-publish tests.
+
+\phantomsection\subsubsection*{\texorpdfstring{P1.6 Conservative primary horizon/near-exit early-out}{P1.6 Conservative primary horizon/near-exit early-out}}
+\addcontentsline{toc}{subsubsection}{P1.6 Conservative primary horizon/near-exit early-out}
+
+\textbf{Mechanism:} The shadow march has a conservative horizon early-out (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}2698-\allowbreak{}2731}: if the field's conservative span covers the rest of the root interval, no crossing is possible and the root returns). \texttt{rmMarchRoot} lacks the equivalent. Add it only where the proof is valid:
+
+\begin{itemize}
+  \item only for the pure trilinear / payload \texttt{1/\allowbreak{}L} path with no active displacement, CSG in-band floor or other non-Lipschitz step branch;
+  \item only when the node is the effective LOD cell (no child descent pending), or when the bound is valid over the entire node/root interval;
+  \item use \texttt{min(stepLen,\allowbreak{} abs(d)*invLip)} and check \texttt{t + safeSpan \textgreater{}= nodeExit/\allowbreak{}rootEnd}; otherwise keep normal sphere stepping. Do not apply to displaced/CSG in-band regions where feature floors shorten steps.
+\end{itemize}
+
+\textbf{Exactness:} same conservative-distance argument as the shipped shadow proof; gate strictly on preconditions and validate primary-step heat (debug mode 64), horizon/grazing rays and displaced scenes by pixel diff.
+
+\textbf{Expected effect:} \texttt{[E]} skip remaining field samples/iterations on distant empty/horizon rays without changing accepted hits; targets the over-march band shown by the historical heat map. Keep the default budget unchanged.
+
+\phantomsection\subsubsection*{\texorpdfstring{P1.7 Root ordering, compact masks and root-field reuse}{P1.7 Root ordering, compact masks and root-field reuse}}
+\addcontentsline{toc}{subsubsection}{P1.7 Root ordering, compact masks and root-field reuse}
+
+\begin{itemize}
+  \item \textbf{Root ordering for shadow/water:} Primary sorts root intervals front-to-back per pixel. Shadow and water-bed loops do the same but sort arrays repeatedly. Precompute per-frame root order/masks on CPU (visible/solid/water root masks, distance-ordered root index list) and use compact bitmasks in the loop, avoiding per-pixel \texttt{kind}/\texttt{rmRootVisible} branches (\texttt{:\allowbreak{}2194-\allowbreak{}2208,\allowbreak{}2828-\allowbreak{}2841}). Exact: all candidate roots still tested; only iteration order/membership of provably hidden roots changes. For overlapping root ties, keep stable order if nearest-hit equality behavior matters.
+  \item \textbf{Root spare fields:} \texttt{RaymarchRoot.\allowbreak{}pad} and \texttt{surfaceMin.\allowbreak{}w/\allowbreak{}surfaceMax.\allowbreak{}w} are unused (\texttt{RaymarchTable.\allowbreak{}glsl:\allowbreak{}26-\allowbreak{}33}); use them for per-root displacement-bound expansion (P1.5) or pre-expanded bounds/quantized root metadata to avoid per-pixel expansion arithmetic.
+  \item \textbf{Scene-view pane parity:} \texttt{SceneViewRenderer} uses single-pass \texttt{draw()} and does not propagate hidden roots/visible count (\texttt{SceneViewRenderer.\allowbreak{}cpp:\allowbreak{}419-\allowbreak{}440}); either route panes through the split/shade depth trick (P0.5) and root masks, or accept the single-pass cost explicitly. Panes also own separate table mirrors; sharing immutable revision buffers across panes would cut memory.
+\end{itemize}
+
+\phantomsection\subsubsection*{\texorpdfstring{P1.8 Hot/cold node record layout (larger cache/latency investment)}{P1.8 Hot/cold node record layout (larger cache/latency investment)}}
+\addcontentsline{toc}{subsubsection}{P1.8 Hot/cold node record layout (larger cache/latency investment)}
+
+The 96 B node record spans two cache lines; traversal needs corner SDFs, cube min/size, metadata and \texttt{1/\allowbreak{}L}, while HSV/UV/material payload is only needed on shading/displacement (\texttt{RaymarchNodeRecord.\allowbreak{}glsl:\allowbreak{}20-\allowbreak{}28}). Consider splitting a 64 B hot traversal record from cold shading payload or a SoA cold buffer indexed by node id; keep sibling contiguity and optionally test DFS/Morton ordering for subtree locality. This changes the table layout, derive pass, partial upload, hash/verify scripts and scene-view mirrors; validate byte/hash equivalence and pixel-identical output. Effort high; measure cache/latency benefit before committing.
+
+\phantomsection\subsubsection*{\texorpdfstring{P1.9 Secondary-ray and water cleanups (quality considerations)}{P1.9 Secondary-ray and water cleanups (quality considerations)}}
+\addcontentsline{toc}{subsubsection}{P1.9 Secondary-ray and water cleanups (quality considerations)}
+
+\begin{itemize}
+  \item Apply P0.1/P0.2/P0.4/P1.3/P1.4 to \texttt{rmMarchSolidRoots} and \texttt{rmShadowMarchRoot}; add exact carry-forward to shadow; keep existing R4 reflection skip weight and distance-ramp reflection step LOD (\texttt{RaymarchShadeBody.\allowbreak{}glsl:\allowbreak{}70-\allowbreak{}118,\allowbreak{}184-\allowbreak{}208}).
+  \item Do not enable \texttt{VULKAN\_\allowbreak{}WATER\_\allowbreak{}DISTANCE\_\allowbreak{}CAPS} by default for same-detail; it is a measured 124.6 ms Lisbon saving but visibly removes far water reflection/shadow. If a larger water win is needed, evaluate bounded-contribution pruning with explicit error bounds (below \S{}6.3): e.g. skip/limit the refraction march when worst-case Beer--Lambert+tint contribution is below a pixel threshold, skip secondary-hit shadow rays when weighted contribution is below threshold, or add a faded far-shadow budget for water; all require pixel-diff gates and must preserve near-water images.
+  \item \texttt{rmMarchIndirectRay} (GI) should reuse tighter root boxes/cheap child exit and root visibility; GI default off.
+\end{itemize}
+
+\phantomsection\subsubsection*{\texorpdfstring{P1.10 Per-root displacement bounds using unused root padding}{P1.10 Per-root displacement bounds using unused root padding}}
+\addcontentsline{toc}{subsubsection}{P1.10 Per-root displacement bounds using unused root padding}
+
+\textbf{Mechanism:} \texttt{RaymarchRoot.\allowbreak{}pad} is an unused 32-bit word (\texttt{OctreeRaymarchRoot.\allowbreak{}hpp:\allowbreak{}15-\allowbreak{}23}; \texttt{RaymarchTable.\allowbreak{}glsl:\allowbreak{}26-\allowbreak{}35}). During table build, store a conservative maximum displacement extent for each root's materials (zero for water and non-displaced layers; max over solid cells/materials, or global bound fallback if unknown). In \texttt{rmRootTestBox}, expand a solid root by its per-root bound instead of the global \texttt{ubo.\allowbreak{}displacementMaxBound} (still add snow bound when snow active). In shadow march use the same per-root bound (shadow skips snow).
+
+\textbf{Exactness:} per-root bound must be a true upper bound over every material present in the root; conservative fallback to global bound if unavailable. Smaller boxes only reject rays that cannot hit reachable surface points. Expected: tighter root intervals/less empty root cube on scenes where some layers are non-displaced while global displacement is enabled; exact, low effort.
+
+\subsection{\texorpdfstring{P2 --- Conditional / measured-before-shipping}{P2 - Conditional / measured-before-shipping}}
+
+\begin{itemize}
+  \item \textbf{Water bounded-contribution pruning (quality-gated):} extend the R4 reflection skip-weight pattern to refraction/secondary-hit shadows with an explicit error bound: precompute an upper bound on the transmitted bed contribution from \texttt{absorption}, \texttt{maxThickness}, \texttt{transparency}, \texttt{waterTint} and \texttt{depthFalloff}, skip or distance-limit the 512-step refraction march when the worst-case contribution is below a pixel threshold; skip secondary-hit shadow rays when \texttt{reflMix}/transmittance weights their contribution below the threshold; add a faded far-shadow LOD for the water surface shadow (the optional caps already have a fade; reflection does not). Define numeric pixel-diff gates and validate near-water screenshots; do not classify this as exact culling. Also consider a screen-footprint/shadow-LOD budget for the refraction lobe only after pixel-diff validation (it currently always uses 512 steps while reflection scales 512$\rightarrow$256).
+  \item \textbf{Conservative coarse depth/HZB or previous-frame depth for primary root occlusion (high risk, experimental):} render a low-resolution coarse trace or use dilated previous-frame solid depth (already bound as \texttt{ssrDepthTex} at set 0 bindings 19/20 but unused by the octree shader) as a conservative maximum-depth bound to skip roots starting behind a nearer surface. Must use farthest/dilated depth with motion/disocclusion guards; validate camera-motion sweeps and pixel diff. Could be negative net benefit; measure only after the exact P0/P1 work.
+  \item \textbf{Shader variant specialization:} separate trace/shade variants or specialization constants for snow off/on, displacement/CSG off/on, debug off, secondary lobes off/on. This preserves exact math when the flags match the uniform values. The old monolith was 256 VGPR/89 KB scratch and R5 measured \textasciitilde{}1 \% after split; the current split shaders likely have lower pressure, so obtain fresh ACO/RenderDoc stats first. If still near the 256-VGPR cap, this is a high-payoff low-visual-risk lever. Coordinate with T10 pipeline-cache work because cold compilation of the raymarch monolith is \textbf{426 s} on the current Test single-pass fallback (and 354+249 s reported earlier).
+  \item \textbf{Compile out fallback classifiers} (\texttt{OCTREE\_\allowbreak{}NO\_\allowbreak{}FALLBACK}) when the derive pass is guaranteed to have run; verify table revision/derive contract first.
+  \item \textbf{Root interval array optimization:} \texttt{RmRootInterval iv[32]} is 384 B of local state; if ACO stats show it spills, consider a compact fixed array or splitting the fast path for root counts $\leq$16/$\leq$8 via specialization. Do not sacrifice root-sort correctness.
+  \item \textbf{Shadow-bundle tile pruning / soft-penumbra early-out:} per-tile conservative AABB of hit positions + light direction could skip roots outside a tile's shadow-ray bundle; soft-shadow visibility could stop once the composed visibility error is below a quantisation threshold. Both need conservative proofs and pixel-diff gates; hard shadows already return on first occluder.
+  \item \textbf{AO probe reduction at coarse/far LOD:} \texttt{rmSdfAO} runs four hemisphere probes whenever displacement or snow is active (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}1924-\allowbreak{}1975}). Keep exact stack/material reuse; only reduce far/coarse probe counts behind an explicit debug-view/pixel-diff gate. First deduplicate snow samples (below \S{}7).
+  \item \textbf{Scene-view pane split/unified path:} move panes off the single-pass shader to the split trace/shade pipeline (or at least propagate root masks); this is an architecture change with compile/cache impact, not a one-line fix.
+\end{itemize}
+
+\subsection{\texorpdfstring{Rejected / not-recommended for the same-detail goal}{Rejected / not-recommended for the same-detail goal}}
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.342\textwidth}L{0.625\textwidth}@{}}
+\toprule
+\textbf{Approach} & \textbf{Why not for this goal} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Approach} & \textbf{Why not for this goal} \\
+\midrule
+\endhead
+Lowering default step budget globally (e.g. 512/256) & Test improved at 256, but Main regressed +9.07 ms at 256 and can leave holes on grazing rays; adaptive per-root/distance budgets are already in place and exact culling should remove wasted steps first. \\
+Hard water distance caps (\texttt{VULKAN\_\allowbreak{}WATER\_\allowbreak{}DISTANCE\_\allowbreak{}CAPS}) & Saves 124.6 ms on old Lisbon water view but flattens far water; needs visual gate/fade and is a quality tier, not same-detail. \\
+Half-resolution primary trace / shade & Changes silhouettes, thin rivers/leaves and sub-pixel hit records; would not preserve visual detail. (SDF block raycast/cloud block ray are already opt-in quality knobs for their own effects.) \\
+Temporal reprojection / previous-frame node caches & Unproven prefix condition; can miss geometry/disocclusion; old report rejected temporal/tile closed-cut caches for primary traversal (\texttt{docs/\allowbreak{}raymarch-\allowbreak{}octree.\allowbreak{}tex:\allowbreak{}1156-\allowbreak{}1235,\allowbreak{}1830-\allowbreak{}1865}). \\
+Per-pixel/neighbor traversal sharing as a first step & Old analysis measured small expected gains (\textless{}1--6 \%) and high complexity; root/tile visibility and exact occupancy skips are simpler and directly target known waste. \\
+Using \texttt{hiddenRootMask} for primary frustum culling & Would also hide off-frustum roots from shadow/water secondary marches, losing shadows/reflections; use separate primary-only mask. \\
+Screen-space hit epsilon / LOD pixel reductions & These are explicit sub-pixel approximations (\texttt{Settings.\allowbreak{}hpp:\allowbreak{}191-\allowbreak{}206}); keep as optional quality controls with pixel-diff thresholds, not exact culling. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\medskip
+\section{\texorpdfstring{Broader Culling/Occlusion Opportunities Across Effects}{Broader Culling/Occlusion Opportunities Across Effects}}
+
+These do not change the primary ray marcher but matter for the ``all rendering techniques and effects'' budget, especially at Maximum/4K/dense forest. Exact items are marked exact; low-res/probe changes are quality-gated.
+
+\begin{enumerate}
+  \item \textbf{Sky/equirect probe}: 2048\texttimes{}1024 probe is cached while cloudless/aurora-off but re-rendered every frame while clouds or aurora are active (\texttt{MyApp.\allowbreak{}hpp:\allowbreak{}3878-\allowbreak{}3941}; \texttt{SkyRenderer.\allowbreak{}cpp:\allowbreak{}1014-\allowbreak{}1175}). \textbf{Exact:} gate aurora compute/probe refresh by day when the shader's night mask is zero (the shader already returns zero by day, \texttt{Aurora.\allowbreak{}glsl:\allowbreak{}31-\allowbreak{}35}); avoid the empty CB submit on cached probe frames. \textbf{Quality-gated:} refresh the probe at half-resolution or reduced cadence while clouds/aurora animate; on-screen sky stays full res. On-screen sky is depth-tested against traversal depth and only shades background pixels (\texttt{SkyRenderer.\allowbreak{}cpp:\allowbreak{}96-\allowbreak{}103}).
+  \item \textbf{Volumetric clouds}: each sample calls \texttt{cloudPuffSDF} twice (once for the skip test, once inside \texttt{cloudSlabDensity}, \texttt{Clouds.\allowbreak{}glsl:\allowbreak{}379-\allowbreak{}389,\allowbreak{}248}) --- pass the computed \texttt{sdfW} through for a bit-identical saving. \texttt{raycastPixelSize} currently only quantizes the ray direction to a block center while every fragment still runs \texttt{raymarchClouds} (\texttt{SkyRenderer.\allowbreak{}frag:\allowbreak{}96-\allowbreak{}115}); render the cloud layer to a true lower-resolution target and upsample (the pixelated look is already documented). Share a low-res cloud-shadow transmittance field among solid shading, grass, water reflection fallback and fog quadrature instead of each lighting/shadow query evaluating 3 cloud slabs (\texttt{Clouds.\allowbreak{}glsl:\allowbreak{}479-\allowbreak{}517}; \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}155-\allowbreak{}167}). Skip light-march samples once \texttt{lightTrans}/density is negligible and avoid evaluating all 3 tiers per cheap light tap. Cloud shadows are penumbra-soft; validate with \texttt{scripts/\allowbreak{}test\_\allowbreak{}cloud\_\allowbreak{}shadow\_\allowbreak{}consistency.\allowbreak{}sh}.
+  \item \textbf{Atmosphere}: closed-form and cheap (historical post 0.26--0.40 ms; cloud-shadow quadrature adds \textasciitilde{}0.36 ms on dense High scene). Add a uniform fast path when extinction/scatter terms are zero, skip chromaticity when \texttt{sunScatterIntensity \textless{}= 0} or cloud transmittance \textless{}= 0 (\texttt{Atmosphere.\allowbreak{}glsl:\allowbreak{}153-\allowbreak{}203}), and reuse the shared cloud shadow field for the quadrature; exact for the zero terms, quality-gated for the shared shadow field.
+  \item \textbf{Atmospheric SDF}: \textbf{exact} optimization: cell offsets (Fibonacci/blue noise/Perlin FBM), wind-driven positions and organic rotation depend only on the integer cell (plus seed/time); cache them when \texttt{floor(p/\allowbreak{}spacing)} is unchanged across march steps instead of recomputing all 8 candidate cells every step (\texttt{AtmosphericSdf.\allowbreak{}glsl:\allowbreak{}219-\allowbreak{}261}). Move the 10-vec4 finiteness check to CPU packing (\texttt{SkySphere.\allowbreak{}cpp} already sanitizes) so disabled/normal cost is one compare. Quality-gated: render the effect into a half-resolution offscreen layer with depth-aware composite, or scale step budget over the fade interval. Default off.
+  \item \textbf{Ground dust}: default off; \texttt{Storm}/\texttt{Fog} presets force it on. \textbf{Exact:} skip domain-warp samples when \texttt{warpAmount == 0} (already), early-out height profile before noise (already), and avoid steps wasted over thin slabs by stepping by a world-space or min-step count scaled by \texttt{(t1-\allowbreak{}t0)} (current \texttt{dt=(t1-\allowbreak{}t0)/\allowbreak{}steps}, \texttt{Dust.\allowbreak{}glsl:\allowbreak{}176-\allowbreak{}188}). \textbf{Quality-gated:} half/quarter-res offscreen dust composite (soft volume) and a coarse-grid shared wind probe (wind frequency is \textasciitilde{}0.002 1/m, far larger than a pixel). Keep depth clip and transmittance early-out.
+  \item \textbf{Aurora}: default off (Winter only). \textbf{Exact:} CPU day gate as above. Quality-gated: compute at 30 Hz/every N frames and reuse last layer (pattern animates slowly via twist time); reduce probe refresh cadence tied to aurora. Accumulate dominates resolve (262k threads \texttimes{} 8--48 iterations with atomics); optimise cadence/gating before glow convolution.
+  \item \textbf{Dynamic snow}: \textbf{exact} deduplication: \texttt{rmHitAllowed} computes \texttt{snowAdjustNormal} (5-tap gradient) and \texttt{rmResolveHitShading} recomputes \texttt{snowHeight}; \texttt{SolidSurface} re-evaluates \texttt{snowPresence} and \texttt{snowAdjustNormal} when coverage is deferred. Reuse one \texttt{snowSample} result and gradient across hit acceptance, displacement reconstruction and shading; skip the gradient when slope/temperature coverage is zero. Tighten \texttt{snowHeightBound} from 1.35\texttimes{} to the actual 1.15\texttimes{} structural bound (P1.5). Snow shadow rays already skip the snow field; fix the shadow child-skip gate (P0.4). Quality-gated: far-LOD gradient simplification / AO probe reduction.
+  \item \textbf{Vegetation grass/impostors}: GPU cull emits both blade and impostor command streams at full chunk \texttt{instanceCount} (\texttt{IndirectRenderer.\allowbreak{}comp:\allowbreak{}616-\allowbreak{}643}); split per-instance instance ranges by camera distance in cull so each stream only processes its range, exact same hand-off. Vertex shader runs \texttt{windSVF} + 3 Perlin2 per vertex \texttimes{}36 vertices \texttimes{} depth+colour passes (\texttt{VegetationRenderer.\allowbreak{}vert:\allowbreak{}84-\allowbreak{}142}): hoist wind terms per tuft/instance into a compute cache or constant across vertices (wind features are hundreds of metres; tuft variation is small, so per-tuft is low risk). Precompute the 20-view impostor layer per instance in compute instead of per vertex in both passes (\texttt{ImpostorViews.\allowbreak{}glsl:\allowbreak{}11-\allowbreak{}36}); keep exact view selection. Add solid-depth Hi-Z occlusion culling in a later frame (passes are decoupled; conservative depth/margin) and share cloud-shadow cache. Grass default off; vegetation render-scale 0.5 is existing quality knob (billboard coverage was an issue before composite closest-depth fix).
+  \item \textbf{Leaf-card foliage}: \texttt{FoliageRenderer} draws \texttt{cardCount x treeCount} instances per shared model; vertex LOD/distance culls each card but every instance is submitted (\texttt{FoliageRenderer.\allowbreak{}cpp:\allowbreak{}681-\allowbreak{}753}; \texttt{Foliage.\allowbreak{}vert:\allowbreak{}120-\allowbreak{}165}; dense current forests produce millions of cards). \textbf{Exact:} GPU/CPU frustum + distance cull of tree instances/card clusters via indirect draw/compact tree index buffer; per-layer draw ranges instead of only trimming a trailing hidden tail; move rank-LOD decision into cull/compaction (keep exact 16/8/4 thresholds) and front-to-back card ordering for depth-test overdraw. This is likely the largest non-raymarcher win on forest views.
+  \item \textbf{Tree/plant impostors}: one instanced quad draw per asset layer over all instances with only vertex-stage distance/height cull (\texttt{TreeImpostorRenderer.\allowbreak{}cpp:\allowbreak{}585-\allowbreak{}658}; \texttt{TreeImpostor.\allowbreak{}vert:\allowbreak{}48-\allowbreak{}67}). \textbf{Exact:} GPU frustum/distance compaction + indirect-count draw (near hand-off and \textgreater{}far-plane rejection unchanged); use scene far plane/per-layer visibility distance instead of fixed 20 km. Optional near-cell fast path in fragment when one atlas weight is \textasciitilde{}1 (pixel-diff gate).
+  \item \textbf{Cull dispatch capacity}: \texttt{getCullDispatchCountLocked()} returns allocated slot capacity (\texttt{IndirectRenderer.\allowbreak{}cpp:\allowbreak{}71-\allowbreak{}72}) and dispatch includes full \texttt{numCmds} (\texttt{:\allowbreak{}1433-\allowbreak{}1445}); empty slots still execute an invocation. Maintain an active list/count or dispatch active ranges only; exact, low effort.
+  \item \textbf{Generic SDF renderer}: default off. Instanced proxy cubes draw every container (\texttt{SdfRenderer.\allowbreak{}cpp:\allowbreak{}1944-\allowbreak{}1956}); \texttt{raycastPixelSize} only quantizes ray direction, fragments still execute full-res (\texttt{SdfRenderer.\allowbreak{}frag:\allowbreak{}399-\allowbreak{}412}). Add container frustum/GPU indirect cull, make raycast pixel size a true lower-resolution target + upsample, copy/preload solid depth at the coarse resolution (TODO \texttt{SdfRenderer.\allowbreak{}cpp:\allowbreak{}1843-\allowbreak{}1846}), skip full-res clears and transitions when marching/debug are disabled, and use active bullet counts to skip fixed 8-bullet smoke loops (\texttt{SdfSmoke.\allowbreak{}glsl:\allowbreak{}281-\allowbreak{}330,\allowbreak{}430-\allowbreak{}508}).
+  \item \textbf{Post-process composite}: feature-flag texture fetches with push/UBO bits (inactive video/SDF/debug/bbox/brush/fire/vegetation still sample full-res dummy/full targets; \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}185-\allowbreak{}427}), defer sky-probe fetch until needed when solid alpha is opaque, and move expensive inline volumes (wind debug, atmospheric SDF, dust) to independent offscreen passes when resolution scaling is enabled. Keep atmosphere applied once last.
+  \item \textbf{Video layers}: active shape pass is already 0.40--1.27 ms; skipped without a shape. Add conservative screen-space scissor from outer bounds, solid-depth reject before the march/shading (currently full march runs behind terrain and is discarded in composite, \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}367-\allowbreak{}383}), bounded clears of only the shape screen area, and move the pass to an async queue.
+  \item \textbf{Droplets}: default off. Replace 32-step SDF sphere trace with analytic sphere root (drop is a known sphere; keep fallback only for camera-inside), GPU frustum/visibility compaction for billboards, depth reject before 3 sky taps, and simulation cost controls (skip terrain SDF query for airborne particles with conservative bound; generation-stamp grid clear instead of clearing all 8192 buckets every substep; lower default substeps/iterations under Minimal).
+  \item \textbf{Wind trails / isosurface / debug overlay}: default off. Skip wind isosurface fullscreen pass when wind master is disabled; early-out when visible depth/fade makes alpha zero before gradient/flow taps; reduce bisection 8$\rightarrow$5 with validation; compact valid trail segments into indirect draw and use 4-vertex indexed quads (current 6 vertices \texttimes{} 48 segments \texttimes{} 2,000 particles = 576k vertices). Extend post wind debug mode 2 to use scene depth and lower diagnostic overlay resolution; half/quarter-res diagnostic.
+  \item \textbf{Brush preview}: pass is recorded every frame while renderer exists, with full-res colour/depth clear, transitions, barriers and full-screen draw even when no brush is selected (radius 0 discard; \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}3794-\allowbreak{}3844}; \texttt{BrushSdfRenderer.\allowbreak{}cpp:\allowbreak{}375-\allowbreak{}460}). Skip the clear/draw when radius/bounds are absent (or offscreen) and emit the timeline signal via minimal CB; scissor draw/clear to projected brush bounds; keep exact output.
+  \item \textbf{Debug overlay scans}: bounding-box task already idles after warmup, but \texttt{DebugSDFRenderer:\allowbreak{}:\allowbreak{}render} still clears full-res colour+depth every frame when SDF content exists though debug is disabled (\texttt{DebugSDFRenderer.\allowbreak{}cpp:\allowbreak{}230-\allowbreak{}261}). Bind dummy 1\texttimes{}1 views and skip clears/fetches with a uniform gate; exact.
+  \item \textbf{Point-light shadows}: \texttt{shadeSolidSurface} loops all enabled lights and runs a finite-range SDF shadow march per shadow-casting light (\texttt{SolidSurface.\allowbreak{}glsl:\allowbreak{}318-\allowbreak{}389}); Lighting Test scales strongly with point count (solid 47$\rightarrow$1026 ms from 1$\rightarrow$32 points with shadows). A per-tile light cluster / range-and-NDL cull that skips lights with no contribution is exact and is the main scaling lever for multi-light scenes.
+  \item \textbf{Scene-view panes}: each pane owns a private raymarch renderer/table mirror and uses single-pass draw (\texttt{SceneViewRenderer.\allowbreak{}cpp:\allowbreak{}419-\allowbreak{}440}); main graph still submits cull/brush/veg/SDF/video when panes are active. \textbf{Exact:} branch composite on \texttt{sceneColor.\allowbreak{}a} before reconstructing sky/ray fetch (\texttt{SceneViewComposite.\allowbreak{}frag:\allowbreak{}33-\allowbreak{}49}), remove \texttt{final} target clear (full triangle overwrites), skip main-only tasks when panes are active, cache per-pane composite descriptors, and share immutable revision buffers across panes; use split trace/shade for panes or propagate root masks. Resolution scaling during pane drag is a quality-gated interaction improvement.
+\end{enumerate}
+
+\medskip
+\section{\texorpdfstring{Implementation Roadmap, Expected Deltas and Validation}{Implementation Roadmap, Expected Deltas and Validation}}
+
+\subsection{\texorpdfstring{Phased roadmap}{Phased roadmap}}
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.114\textwidth}L{0.330\textwidth}L{0.262\textwidth}L{0.236\textwidth}@{}}
+\toprule
+\textbf{Phase} & \textbf{Items} & \textbf{Why this order} & \textbf{Exit criteria} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Phase} & \textbf{Items} & \textbf{Why this order} & \textbf{Exit criteria} \\
+\midrule
+\endhead
+0. Instrument & Re-enable \texttt{rmCount} counters behind opt-in SSBO/debug mode (root tests, early roots, root marches, node visits, field evals, carry hits, descents, skip counts, shadow steps, water lobes); refresh RenderDoc/ACO stats; add a headless reflections/refractions switch for water A/B & Need attribution before changing traversal; current counters are no-ops, old RenderDoc predates split/current content, and only shadows have a headless enable switch & Counters reproducible on Test/Main/Desert; ACO stats recorded; water A/B configurable \\
+1. Exact bug/dead-path fixes & P0.1 root interval reuse; P0.2 cheap child-exit bit; P0.4 split-shade stack restore + dead trace stack guard + snow solid-child/shadow skip + GI root visibility; P1.3 shadow carry-forward/root interval/cheap exit & Cheap exact changes remove known wasted work and make later A/B trustworthy; shadow cache is a large win when Maximum is enabled & Pixel-diff identical; \texttt{octreeT/\allowbreak{}octreeS} improve or unchanged; validation clean; shadow debug views match \\
+2. Shade/visibility culling & P0.5 shade-pass depth rejection + no hit-record clear; P0.6 optional stencil root coverage (feature-detect, early-test check) & Exact full-screen miss rejection without changing any format; trace root coverage only if early stencil is effective & Pixel-diff identical; trace/shade/record traffic A/B; GPU-assisted + sync validation clean; fallback path tested \\
+3. Root/tile visibility & P0.3 CPU sky flag + primary-only frustum mask + per-tile root mask & Largest exact per-pixel root-loop reduction; scales with root count/open-sky/multi-root scenes & Pixel-diff identical; root-test counter and \texttt{octreeT} A/B \\
+4. Traversal & P1.1 coarse-LOD child skip; P1.2 batched descent; P1.5 derived flags/finite-corner/snow bound; P1.6 primary horizon early-out; P1.10 per-root displacement bound; P1.7 root masks/order & Targets distant/horizon over-march, per-sample field cost and sparse layers & Pixel-diff identical; step/field counters reduced; benchmark all fixed cameras \\
+5. Record/shader & P1.4 record compaction/reconstruct hitPos; P1.8 hot/cold node layout if measured; P2 specialization if ACO justifies & Reduces bandwidth and register/scratch pressure; requires pixel/ACO/hash gates & Pixel-diff within 0 (or documented) threshold; debug view 64 unchanged; cold compile measured \\
+6. Broader effects & Tree/plant impostor and foliage frustum/Hi-Z culling; cull active count; vegetation instance-range split/wind cache; light tiling; cloud/aurora/probe gating; SDF/video/brush/debug/post/scene-view cleanup & Improves dense forest/grass/Maximum/4K scenes without changing primary look & A/B on forest/grass/Desert; visual captures unchanged where exact \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{\texorpdfstring{Expected impact ledger (all estimates, to be replaced by measurements)}{Expected impact ledger (all estimates, to be replaced by measurements)}}
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.204\textwidth}L{0.166\textwidth}L{0.273\textwidth}L{0.097\textwidth}L{0.189\textwidth}@{}}
+\toprule
+\textbf{Change} & \textbf{Scope} & \textbf{Expected effect \texttt{[E]}} & \textbf{Confidence} & \textbf{Visual risk} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Change} & \textbf{Scope} & \textbf{Expected effect \texttt{[E]}} & \textbf{Confidence} & \textbf{Visual risk} \\
+\midrule
+\endhead
+P0.1 root interval reuse & Primary, water lobes, shadows & 1--5 \% trace on multi-layer scenes; more on sparse tree/plant roots & High & Zero (exact conservative interval) \\
+P0.2 cheap child exit bit & All marches & 1--3 \% trace (already coded; dead flag) & High & Zero (bit-identical stated) \\
+P0.3 CPU sky flag + primary root mask/tile mask & Primary trace & 2--10 \% trace on open-sky/multi-root views; more root-loop save on Lisbon/landmark scenes & Medium-high & Zero (conservative frustum/tile box) \\
+P0.4 split-shade stack restore + trace dead-copy guard & Shade hit path (5 solid / 15 curved-water descents); trace pressure & Hit-path/shade reduction on near/ring dense terrain/water; exact & Medium-high & Zero (same descent semantics) \\
+P0.4 snow/shadow skip + GI visibility & Snow shadow/primary; GI & Restores exact Empty/Solid skips under snow; fixes hidden-root GI; modest on snow/Maximum & High & Zero \\
+P0.5 shade depth rejection + no record clear & Shade + traffic & Skips all miss fragments and 3 texel fetches; clear traffic $-$44 MB/frame at 720p & High & Zero except \texttt{gl\_\allowbreak{}FragDepth==1} clamp gate \\
+P0.6 stencil root coverage & Trace outside root boxes & Open-sky fragment skip; limited on terrain-filling views and driver-dependent early stencil & Medium & Zero if conservative; format/plumbing risk \\
+P1.1 coarse-LOD child occupancy skip & Distant/horizon band, all marches & 3--10 \% trace on LOD-coarsened views; larger on water/shadow & Medium & Zero for non-bump; conservative fallback for bump \\
+P1.2 batched descent & All marches & 2--8 \% trace; depth-17 water benefits most & Medium & Zero with preserved budget counting \\
+P1.3 shadow carry-forward + root interval/cheap exit & Maximum shadowed views & Roughly halves shadow field evals per step; large when shadows enabled & High & Zero (same field/skip policy) \\
+P1.4 record compaction/no clears & Split pass bandwidth & 35--56 \% record traffic reduction; \textasciitilde{}1--3 ms at 720p iGPU & Medium & Low-medium (pixel-diff reconstruct) \\
+P1.5 derived flags/finite fast path/snow bound & All samples, snow/displacement & Fewer branches/loads per sample; tighter snow bounds & Medium & Low (bit/pixel diff/table hash) \\
+P1.6 primary horizon early-out & Distant/horizon trace & Removes remaining over-march steps without changing accepted hits & Medium & Zero under strict preconditions \\
+P1.7/P1.10 root masks/order + per-root bounds & Multi-root / sparse layers & Smaller root loops/boxes; exact & Medium & Zero \\
+P1.8 hot/cold node layout & Trace/shade cache locality & Unknown until measured; larger engineering effort & Medium & Zero (layout change/hash gate) \\
+P1.9/P2 water bounded pruning & Water-heavy Maximum views & Largest quality-gated saving (refraction/shadow lobes); needs pixel gate & Medium & Explicit error/pixel gate \\
+P2 specialization & Trace/shade shader & Unknown until current ACO stats; historical R5 \textasciitilde{}1 \% after split, potentially higher if spills remain & Low-medium & Zero if uniform flags match \\
+Non-terrain culling (cards/impostors/grass/SDF/lighting/post/video/brush/debug) & Dense forest/grass/Maximum/4K & Large on dense scenes; brush/debug-empty and probe/cull-count items are cheap exact wins & Medium-high & Zero for conservative culling; probe/low-res items quality-gated \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\textbf{Combined conservative target for exact P0+P1 primary-culling work:} a \textbf{10--30 \% reduction in trace cost on trace-bound Main/Test-type views}, plus direct shade/bandwidth savings (miss rejection, no record clear), i.e. roughly \textbf{1.05--1.25\texttimes{} frame} on the default Minimal path, with larger wins on sparse multi-root or water-heavy views; actual numbers must come from the fresh matrix. When shadows/reflections are enabled, P1.3 and P1.9/P0 cleanups target the secondary lobe cost separately; large water reductions still need a quality-gated contribution bound or visual LOD. This is deliberately conservative because historical T1 early-out alone delivered only 1.6 \%/6.0 \% on Main/Test, and the major historical gains came from removing secondary lobes (which changes image/quality gates) or from reducing step budgets (which risks holes). The exact culling plan targets only work that provably cannot affect the visible first hit.
+
+\subsection{\texorpdfstring{Validation gates for every phase}{Validation gates for every phase}}
+
+\begin{itemize}
+  \item \texttt{make -\allowbreak{}j8 debug} clean; \texttt{make shaders} clean; normal validation + GPU-assisted validation (\texttt{VULKAN\_\allowbreak{}GPU\_\allowbreak{}ASSISTED=1}) + synchronization validation clean.
+  \item Pixel-diff fixed-camera captures on Main default/cork, Test, Desert (plants), Lisbon/Madeira water views (with lobes enabled via a new headless flag if needed), snow-on/off and displacement/CSG scenes, and debug views 50/64/77 (layer/hit LOD/shadow LOD), plus shadow/visibility debug views; exact phases require zero pixel change, record/compression/quality-gated phases gate on a documented max/mean threshold.
+  \item For table-layout/derived-flag changes compare full vs incremental table hash (\texttt{VULKAN\_\allowbreak{}RAYMARCH\_\allowbreak{}VERIFY=1}, \texttt{VULKAN\_\allowbreak{}OCTREE\_\allowbreak{}PUBLISH\_\allowbreak{}HASH=1}) and run \texttt{scripts/\allowbreak{}verify\_\allowbreak{}octree\_\allowbreak{}partial\_\allowbreak{}publish.\allowbreak{}py} before claiming equivalence.
+  \item Hash/table checks (\texttt{VULKAN\_\allowbreak{}OCTREE\_\allowbreak{}PUBLISH\_\allowbreak{}HASH=1}) unchanged for pure shader changes; node/root counts unchanged.
+  \item Benchmarks: \texttt{VULKAN\_\allowbreak{}BENCH\_\allowbreak{}REPORT=1 VULKAN\_\allowbreak{}BENCH\_\allowbreak{}EXIT\_\allowbreak{}AFTER=N} with \texttt{VULKAN\_\allowbreak{}HIDE\_\allowbreak{}UI=1}, static camera, at least 3 repeats; report mean/median/p95 from the \texttt{[Bench]} line and A/B one change at a time; use existing \texttt{scripts/\allowbreak{}check\_\allowbreak{}bench\_\allowbreak{}log.\allowbreak{}py} for frame-count hygiene.
+  \item Add counter-only build flag for \texttt{rmCount}; compare root tests, root marches, node visits, field evals, skip counts, shadow steps and water-lobe counts before/after each phase.
+\end{itemize}
+
+\medskip
+\phantomsection\section*{\texorpdfstring{Appendix A --- Key Source Map}{Appendix A - Key Source Map}}
+\addcontentsline{toc}{section}{Appendix A - Key Source Map}
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.271\textwidth}L{0.696\textwidth}@{}}
+\toprule
+\textbf{Concern} & \textbf{Files} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Concern} & \textbf{Files} \\
+\midrule
+\endhead
+Frame orchestration/queues & \texttt{MyApp.\allowbreak{}hpp}, \texttt{MyApp.\allowbreak{}cpp}, \texttt{vulkan/\allowbreak{}core/\allowbreak{}VulkanApp.\allowbreak{}cpp}, \texttt{vulkan/\allowbreak{}renderer/\allowbreak{}SceneQueues.\allowbreak{}hpp} \\
+Octree raymarcher & \texttt{vulkan/\allowbreak{}renderer/\allowbreak{}octree/\allowbreak{}OctreeRaymarchRenderer.\allowbreak{}\{hpp,\allowbreak{}cpp\}}, \texttt{shaders/\allowbreak{}renderer/\allowbreak{}octree/\allowbreak{}OctreeRaymarch\{Trace,\allowbreak{}Shade,\allowbreak{}\}.\allowbreak{}frag}, \texttt{shaders/\allowbreak{}includes/\allowbreak{}octree/\allowbreak{}*.\allowbreak{}glsl} \\
+Table build/data & \texttt{scenes/\allowbreak{}LocalScene.\allowbreak{}cpp}, \texttt{utils/\allowbreak{}OctreeRaymarch\{Table,\allowbreak{}Node,\allowbreak{}Root\}.\allowbreak{}hpp/\allowbreak{}.\allowbreak{}cpp}, \texttt{shaders/\allowbreak{}computation/\allowbreak{}octree/\allowbreak{}OctreeDerive.\allowbreak{}comp} \\
+Shared shading/lighting & \texttt{shaders/\allowbreak{}includes/\allowbreak{}octree/\allowbreak{}RaymarchShadeBody.\allowbreak{}glsl}, \texttt{shaders/\allowbreak{}includes/\allowbreak{}solid/\allowbreak{}SolidSurface.\allowbreak{}glsl}, \texttt{vulkan/\allowbreak{}ubo/\allowbreak{}UniformObject.\allowbreak{}hpp} \\
+Sky/clouds/atmosphere & \texttt{vulkan/\allowbreak{}renderer/\allowbreak{}sky/\allowbreak{}SkyRenderer.\allowbreak{}cpp}, \texttt{shaders/\allowbreak{}renderer/\allowbreak{}sky/\allowbreak{}*}, \texttt{shaders/\allowbreak{}includes/\allowbreak{}weather/\allowbreak{}\{Clouds,\allowbreak{}Atmosphere,\allowbreak{}SkyView,\allowbreak{}CelestialSphere,\allowbreak{}Stars,\allowbreak{}Aurora\}.\allowbreak{}glsl}, \texttt{shaders/\allowbreak{}includes/\allowbreak{}weather/\allowbreak{}WindField.\allowbreak{}glsl} \\
+Post effects & \texttt{vulkan/\allowbreak{}renderer/\allowbreak{}post/\allowbreak{}PostProcessRenderer.\allowbreak{}cpp}, \texttt{shaders/\allowbreak{}renderer/\allowbreak{}post/\allowbreak{}PostProcessRenderer.\allowbreak{}frag}, \texttt{shaders/\allowbreak{}includes/\allowbreak{}weather/\allowbreak{}\{AtmosphericSdf,\allowbreak{}Dust,\allowbreak{}Snow\}.\allowbreak{}glsl} \\
+Geometry/effects & \texttt{vulkan/\allowbreak{}renderer/\allowbreak{}\{foliage,\allowbreak{}tree,\allowbreak{}vegetation,\allowbreak{}indirect,\allowbreak{}water,\allowbreak{}sdf,\allowbreak{}brush,\allowbreak{}video,\allowbreak{}wind,\allowbreak{}debug,\allowbreak{}sceneview\}/\allowbreak{}*}, matching shaders \\
+Measured evidence & \texttt{docs/\allowbreak{}performance.\allowbreak{}tex}, \texttt{docs/\allowbreak{}performance.\allowbreak{}md}, \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}*}, \texttt{docs/\allowbreak{}raymarch\_\allowbreak{}pipeline.\allowbreak{}tex}, \texttt{docs/\allowbreak{}raymarch-\allowbreak{}octree.\allowbreak{}tex}, \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}data/\allowbreak{}iteration4/\allowbreak{}*} \\
+Current defaults & \texttt{types/\allowbreak{}Settings.\allowbreak{}hpp}, \texttt{utils/\allowbreak{}GraphicsSettingsCommand.\allowbreak{}hpp}, \texttt{weather/\allowbreak{}*Settings.\allowbreak{}hpp} \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\phantomsection\section*{\texorpdfstring{Appendix B --- Reproducible Measurement Commands}{Appendix B - Reproducible Measurement Commands}}
+\addcontentsline{toc}{section}{Appendix B - Reproducible Measurement Commands}
+
+Historical iteration-4 baseline (debug build, from repo root and \texttt{bin/\allowbreak{}}):
+
+\begin{lstlisting}
+make -j8 debug
+cd bin
+VULKAN_GENERATE_SCENE=main VULKAN_HIDE_UI=1 VULKAN_REMOTE=off \
+  VULKAN_CAMERA_PATH=static VULKAN_BENCH_REPORT=1 \
+  VULKAN_BENCH_EXIT_AFTER=128 ./app --local
+\end{lstlisting}
+Fresh current-tree Test spot check used in this report:
+
+\begin{lstlisting}
+cd bin
+VULKAN_GENERATE_SCENE=test VULKAN_HIDE_UI=1 VULKAN_CAMERA_PATH=static \
+  VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=16 ./app
+# A/B variants:
+#   VULKAN_NO_SHADOWS=1
+#   VULKAN_PRIMARY_STEPS=512
+#   VULKAN_OCTREE_SINGLE_PASS=1   (cold compile was 426 s; avoid for routine A/B)
+\end{lstlisting}
+Useful existing controls: \texttt{VULKAN\_\allowbreak{}PRIMARY\_\allowbreak{}STEPS} (64..1024), \texttt{VULKAN\_\allowbreak{}WATER\_\allowbreak{}DISTANCE\_\allowbreak{}CAPS=1} (opt-in quality trade-off), \texttt{VULKAN\_\allowbreak{}SHADOWS=1} (headless shadow enable; reflections/refractions need a preset/headless switch), \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}TREES=1}, \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}PLANTS=1}, \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}FOLIAGE=1}, \texttt{VULKAN\_\allowbreak{}GRASS=1}, \texttt{VULKAN\_\allowbreak{}CLOUDS=1}, \texttt{VULKAN\_\allowbreak{}DUST=0\textbar{}1}, \texttt{VULKAN\_\allowbreak{}AURORA=0\textbar{}1}, \texttt{VULKAN\_\allowbreak{}OCTREE\_\allowbreak{}PUBLISH\_\allowbreak{}HASH=1}, \texttt{scripts/\allowbreak{}check\_\allowbreak{}bench\_\allowbreak{}log.\allowbreak{}py}, \texttt{scripts/\allowbreak{}pipeline\_\allowbreak{}cache\_\allowbreak{}snapshot.\allowbreak{}sh}.
+
+
+\end{document}
