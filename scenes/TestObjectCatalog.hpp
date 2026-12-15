@@ -14,6 +14,7 @@
 #include "../types/TestTextConfig.hpp"
 #include "../text/FontFace.hpp"
 #include "../text/GlyphDistanceFunction.hpp"
+#include "../text/GlyphProfile2D.hpp"
 #include "../utils/TestShape.hpp"
 #include "../types/SecondarySdfPattern.hpp"
 #include "../space/Octree.hpp"
@@ -42,6 +43,12 @@
 #include "../sdf/primitives/CylinderDistanceFunction.hpp"
 #include "../sdf/primitives/TaperedCylinderDistanceFunction.hpp"
 #include "../sdf/primitives/TaperedCapsuleDistanceFunction.hpp"
+#include "../sdf/primitives/TriangularPrismDistanceFunction.hpp"
+#include "../sdf/primitives/HexagonalPrismDistanceFunction.hpp"
+#include "../sdf/primitives/CappedTorusDistanceFunction.hpp"
+#include "../sdf/primitives/ChainLinkDistanceFunction.hpp"
+#include "../sdf/primitives/Vesica2DDistanceFunction.hpp"
+#include "../sdf/primitives/RevolvedVesicaDistanceFunction.hpp"
 
 // SDF constructions
 #include "../sdf/operations/SweepSignedDistanceFunction.hpp"
@@ -222,6 +229,67 @@ public:
                   << extent.y << "x" << extent.z << " m)" << std::endl;
         opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(7),
                           TriplanarMappingPainter(), textTile, simplifier,
+                          opaqueUpdateHandler, opaqueDeleteHandler);
+    }
+
+    // Revolve the font glyph "X" around its local vertical axis. The 2D
+    // profile is the glyph's centered em outline (GlyphProfile2D); profile
+    // radial x samples the right half of the symmetric X, and the model scale
+    // maps the glyph box onto the 128 m catalogue object.
+    void applyRevolveX(
+        const glm::vec3& center,
+        Octree& opaqueLayer,
+        Octree::OctreeNodeDataHandler& opaqueUpdateHandler,
+        Octree::OctreeNodeDataHandler& opaqueDeleteHandler
+    ) {
+        text::FontFace font;
+        std::string error;
+        if (!font.load(testText.fontPath, error)) {
+            std::cerr << "\trevolved text glyph skipped: " << error << "\n";
+            return;
+        }
+        std::vector<text::ShapedGlyph> shaped;
+        if (!font.shapeLine("X", shaped, error)) {
+            std::cerr << "\trevolved text glyph skipped: " << error << "\n";
+            return;
+        }
+        text::GlyphOutline outline;
+        glm::vec2 outlineCenter{0.0f};
+        uint32_t glyphId = 0;
+        for (const text::ShapedGlyph& glyph : shaped) {
+            if (glyph.glyphId == 0u) continue;
+            if (font.glyphOutline(glyph.glyphId, outline, error) &&
+                !outline.empty()) {
+                glyphId = glyph.glyphId;
+                outlineCenter = outline.center();
+                break;
+            }
+        }
+        if (glyphId == 0u) {
+            std::cerr << "\trevolved text glyph skipped: no vector outline for 'X'\n";
+            return;
+        }
+
+        auto outlinePtr = std::make_shared<text::GlyphOutline>(std::move(outline));
+        auto profile = std::make_shared<text::GlyphProfile2D>(outlinePtr, outlineCenter);
+        const glm::vec2 half = outlinePtr->halfExtent();
+        const float hx = std::max(half.x, 1.0e-4f);
+        const float hy = std::max(half.y, 1.0e-4f);
+        // scale.x maps the radial profile coordinate, scale.y the axial one;
+        // keep the glyph's natural aspect ratio and fit its tallest axis into
+        // the catalogue box.
+        const float glyphScale = std::min((kObjectSize.x * 0.5f) / hx,
+                                          (kObjectSize.y * 0.5f) / hy);
+        const Transformation revolveModel(
+            glm::vec3(glyphScale, glyphScale, 1.0f),
+            center, 0.0f, 0.0f, 0.0f);
+        const float tile = static_cast<float>(kTileSize) * 0.5f;
+        RevolveDistanceFunction function(profile, revolveModel, tile,
+                                         glm::vec3(0.0f, 1.0f, 0.0f));
+        std::cout << "\topaqueLayer.add(revolved text glyph 'X' id=" << glyphId
+                  << ")" << std::endl;
+        opaqueLayer.apply(AddSignedDistanceOperation(), function, SimpleBrush(11),
+                          TriplanarMappingPainter(), tile, simplifier,
                           opaqueUpdateHandler, opaqueDeleteHandler);
     }
 
@@ -519,16 +587,16 @@ public:
                 break;
             }
             case TestShape::Twist: {
-                std::cout << "\topaqueLayer.add(twist box)" << std::endl;
-                Transformation twistBoxModel(
-                    glm::vec3(objectSize.x * 0.25f, objectSize.y * 0.5f,
-                              objectSize.z * 0.25f),
-                    center, 0, 0, 0);
-                BoxDistanceFunction base(twistBoxModel, tileSize);
-                // Half a turn over the full object height, measured from the
-                // primitive center (q.y in [-64, 64]).
+                std::cout << "\topaqueLayer.add(twisted cube)" << std::endl;
+                // A cube 3/4 of the catalogue box, twisted half a turn over
+                // its full height around its vertical center axis.
+                const float halfExtent = objectSize.x * 0.375f;
+                Transformation twistCubeModel(
+                    glm::vec3(halfExtent), center, 0, 0, 0);
+                BoxDistanceFunction base(twistCubeModel, tileSize);
+                const float fullHeight = 2.0f * halfExtent;
                 TwistDistanceFunction function(
-                    base, glm::radians(180.0f) / objectSize.y, model, tileSize);
+                    base, glm::radians(180.0f) / fullHeight, model, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
                                   SimpleBrush(7), TriplanarMappingPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
@@ -576,6 +644,65 @@ public:
                 RevolveDistanceFunction function(profile, revolveModel, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
                                   SimpleBrush(11), TriplanarMappingPainter(),
+                                  tileSize, simplifier, opaqueUpdateHandler,
+                                  opaqueDeleteHandler);
+                break;
+            }
+            case TestShape::RevolveX: {
+                applyRevolveX(center, opaqueLayer, opaqueUpdateHandler,
+                              opaqueDeleteHandler);
+                break;
+            }
+            case TestShape::RevolvedVesica: {
+                std::cout << "\topaqueLayer.add(revolved vesica)" << std::endl;
+                const Transformation revolveModel(
+                    glm::vec3(objectSize.x * 0.5f, objectSize.y * 0.5f, 1.0f),
+                    center, 0, 0, 0);
+                RevolvedVesicaDistanceFunction function(
+                    1.0f, 0.5f, revolveModel, tileSize,
+                    glm::vec3(0.0f, 1.0f, 0.0f));
+                opaqueLayer.apply(AddSignedDistanceOperation(), function,
+                                  SimpleBrush(11), TriplanarMappingPainter(),
+                                  tileSize, simplifier, opaqueUpdateHandler,
+                                  opaqueDeleteHandler);
+                break;
+            }
+            case TestShape::TriangularPrism: {
+                std::cout << "\topaqueLayer.add(triangular prism)" << std::endl;
+                TriangularPrismDistanceFunction function(
+                    1.0f, 1.0f, model, tileSize);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function,
+                                  SimpleBrush(7), TriplanarMappingPainter(),
+                                  tileSize, simplifier, opaqueUpdateHandler,
+                                  opaqueDeleteHandler);
+                break;
+            }
+            case TestShape::HexagonalPrism: {
+                std::cout << "\topaqueLayer.add(hexagonal prism)" << std::endl;
+                HexagonalPrismDistanceFunction function(
+                    1.0f, 1.0f, model, tileSize);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function,
+                                  SimpleBrush(4), TriplanarMappingPainter(),
+                                  tileSize, simplifier, opaqueUpdateHandler,
+                                  opaqueDeleteHandler);
+                break;
+            }
+            case TestShape::CappedTorus: {
+                std::cout << "\topaqueLayer.add(capped torus)" << std::endl;
+                CappedTorusDistanceFunction function(
+                    glm::vec2(0.5f, 0.2f), glm::radians(270.0f), model, tileSize);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function,
+                                  SimpleBrush(11), TriplanarMappingPainter(),
+                                  tileSize, simplifier, opaqueUpdateHandler,
+                                  opaqueDeleteHandler);
+                break;
+            }
+            case TestShape::ChainLink: {
+                std::cout << "\topaqueLayer.add(chain link)" << std::endl;
+                ChainLinkDistanceFunction function(
+                    0.42f, 0.28f, 0.16f, model, tileSize);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function,
+                                  SimpleBrush(7), TriplanarMappingPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,
                                   opaqueDeleteHandler);
                 break;

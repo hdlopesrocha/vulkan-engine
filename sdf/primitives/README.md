@@ -13,6 +13,10 @@ sampling them.
 | --- | --- |
 | `BoxDistanceFunction.*`, `Box2DDistanceFunction.hpp`, `Circle2DDistanceFunction.hpp` | Axis-aligned box field (with a reusable `boxDistance` helper) and normalized 2D box/circle profiles for extrude/revolve. |
 | `SphereDistanceFunction.*`, `CapsuleDistanceFunction.*`, `TaperedCapsuleDistanceFunction.*`, `CylinderDistanceFunction.*`, `TaperedCylinderDistanceFunction.*`, `ConeDistanceFunction.*`, `TorusDistanceFunction.*` | Closed-form analytic solids with their parameters stored directly on the class. |
+| `CappedTorusDistanceFunction.*` | Torus arc around local Y (ring in XZ, centered on +X) with rounded sweep-sphere end caps; `sweepAngle = 2*pi` is a full torus. |
+| `ChainLinkDistanceFunction.*` | Stadium-centerline chain link in the local XY plane with a round tube (`halfStraight`, `bendRadius`, `tubeRadius`). |
+| `TriangularPrismDistanceFunction.*`, `HexagonalPrismDistanceFunction.*` | Regular triangular (vertex +Y) and hexagonal (flat top/bottom) cross-sections in XY extruded along local Z; exact 2D convex-polygon distance combined with the Z slab. |
+| `Vesica2DDistanceFunction.*`, `RevolvedVesicaDistanceFunction.*` | Normalized vertical vesica piscis 2D profile and its 360° revolution around an arbitrary local axis (default Y). |
 | `PyramidDistanceFunction.*`, `TetrahedronDistanceFunction.*`, `OctahedronDistanceFunction.*`, `DodecahedronDistanceFunction.*`, `IcosahedronDistanceFunction.*` | Polyhedral solids; pyramid/tetrahedron use cached world-space faces, octahedron uses a local closed form, and dodecahedron/icosahedron delegate to `ConvexPolyhedronDistanceFunction`. |
 | `ConvexPolyhedronDistanceFunction.*`, `ConvexPolyhedronMesh.hpp`, `RegularPolyhedronMeshes.*` | Exact convex hull field with cached face planes and a sampling-bias bevel; provides the Platonic meshes and hull-face extraction. |
 | `StarPolyhedronDistanceFunction.*`, `Star*DistanceFunction.*` | Stellated polyhedra: a convex base plus one pyramid per face, evaluated as a union of convex pieces. |
@@ -29,7 +33,7 @@ sampling them.
 ## Notes
 
 - `bias` is the octree leaf size: sharp polyhedra bevel their edges by roughly one cell so the trilinear lattice can reproduce the silhouette.
-- Sphere and capsule fields multiply their local distance by the minimum model scale under non-uniform scaling; the box field evaluates `boxDistance` in scaled local space. Cached world-space polyhedra stay exact for affine transforms.
+- Sphere, capsule, prism, capped-torus and chain-link fields multiply their local distance by the minimum model scale under non-uniform scaling; the box field evaluates `boxDistance` in scaled local space. Prism circumradius/half-depth, torus major/minor radii and chain-link centerline/tube parameters are normalized local units scaled by the model transform. Cached world-space polyhedra stay exact for affine transforms.
 - `ObjDistanceFunction` and `SvgShape` load from disk and leave the field empty on failure, making the apply a no-op; the SVG loader also tries `bin/<path>` and `../<path>`.
 - `SatelliteDistance` owns its `RasterHeightFunction` and `HeightMap` by value, so it is not copyable or movable. Its tile-mosaic constructor accepts a list of GDAL sources, a target SRS and pixel size. It reports `isLoaded() == false` and an infinite distance when the raster cannot be decoded; the Lisbon loader checks it before applying. The field is infinite and must be clipped with a finite `IntersectedDistanceFunction`.
 - `BoxDistanceFunction::boxDistance` is shared by the heightmap and the box-volume octree-difference clamp; the sphere-volume `OctreeDifferenceFunction` uses `length(p - center) - radius`.

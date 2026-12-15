@@ -22,6 +22,7 @@ volumes, and it feeds both the CPU `SignedDistanceFunction` path and the GPU
 | `GlyphCurve.hpp` / `.cpp` | Line/quadratic/cubic curve with point/derivative evaluation; the original vector representation is never replaced by a mesh. |
 | `GlyphContour.hpp` | Closed contour holding the curves in font order (outer boundary or hole). |
 | `GlyphOutline.hpp` / `.cpp` | Em-space outline, tight bounds, exact signed distance (nonzero winding) and the small flattened winding cache used only for inside/outside. |
+| `GlyphProfile2D.hpp` / `.cpp` | `SignedDistance2D` profile view centred on the outline bounds, so the same glyph distance can be revolved (profile x = radial, y = axial) without a mesh or parallel font path. |
 | `FontFace.hpp` / `.cpp` | FreeType face + HarfBuzz face/font; path resolution, metrics, shaping, outline decomposition, advances/kerning/cmap. |
 | `GlyphSdf.hpp` / `.cpp` | Single-channel R16 SDF generated from one outline (exact per-texel vector distance, padding and range), with a bilinear `sample()` for CPU validation. |
 | `GlyphCache.hpp` / `.cpp` | Geometry cache keyed by font content hash, glyph id, SDF resolution, requested height and extrusion depth; repeated glyphs reuse one immutable SDF. |

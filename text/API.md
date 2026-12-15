@@ -30,6 +30,13 @@ Vector outline in em units.
 - `float distance(const glm::vec2& p) const` — signed distance to the line/quadratic/cubic curves; negative inside; nonzero winding.
 - `int windingNumber(const glm::vec2& p) const`
 
+### `GlyphProfile2D` (`GlyphProfile2D.hpp`) — public `SignedDistance2D`
+2D profile view of a finalized glyph outline in em units, centred on the outline bounding-box centre; `x` is radial and `y` axial when revolved.
+- `GlyphProfile2D(std::shared_ptr<const GlyphOutline> outline, glm::vec2 outlineCenterEm)`
+- `float distance(const glm::vec2& p) const override` — `outline->distance(p + centerEm)`; far fallback `1e5` when empty.
+- `float maxRadius() const override` — `length(halfExtentEm)`, clamped to at least `1e-4`.
+- `const std::shared_ptr<const GlyphOutline>& outline() const`, `glm::vec2 centerEm() const`, `glm::vec2 halfExtentEm() const`
+
 ### `GlyphSdf` (`GlyphSdf.hpp`)
 Immutable R16 SDF of one glyph. `0.5 - d/(2*rangeEm)` encoding, row 0 = local bottom.
 - `static std::shared_ptr<const GlyphSdf> generate(std::shared_ptr<const GlyphOutline> outline, float pixelsPerEm, uint32_t paddingPx)`

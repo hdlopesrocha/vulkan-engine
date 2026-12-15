@@ -101,6 +101,16 @@ fixed world size. The Test Scene widget exposes character, font
 `scene.generate` agent command accepts the same fields through its `text`
 object.
 
+## 2D profile / revolve
+
+The same vector outline can also be consumed as a 2D `SignedDistance2D`
+profile through `text::GlyphProfile2D`. It centres the finalized outline on
+its bounding-box centre in em units and forwards distance queries directly to
+`GlyphOutline::distance()`. Wrapped in `RevolveDistanceFunction`, profile x is
+the radial coordinate and profile y the axial coordinate, so a glyph symmetric
+across the vertical axis (such as the Revolve X test shape) is revolved from
+its right half. No triangles or parallel font path are introduced.
+
 ## Limits
 
 - One atlas is carried by a merged SDF scene; the current SDF renderer owns one

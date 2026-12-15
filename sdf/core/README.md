@@ -11,7 +11,7 @@ containment and heightfield queries declared here.
 | File / folder | Purpose |
 | --- | --- |
 | `SignedDistanceFunction.hpp` | Abstract shape: `distance`, center/rotation/scale, conservative bounding sphere, `check`/`isContained` for `BoundingCube`, `isInfinite`, and the optional `heightFieldSurface()` capability. |
-| `SignedDistance2D.hpp` | Minimal 2D profile interface (`distance`, `maxRadius`) consumed by the extrude and revolve wrappers; profiles carry no model transform. |
+| `SignedDistance2D.hpp` | Minimal 2D profile interface (`distance`, `maxRadius`) consumed by the extrude and revolve wrappers and by 2D glyph profile views; profiles carry no model transform. |
 | `HeightFieldSurface.hpp` | Capability interface for heightfield-backed fields: expensive `sampleColumn(x, z)` plus cheap `distanceFromColumn(p, column)` so the octree can cache terrain columns per apply. |
 | `SDF.hpp` / `SDF.cpp` | Generic lattice helpers: child-corner extraction, trilinear interpolation with INFINITY sentinels, corner classification, and the mass-point vertex and trilinear-gradient normal helpers used by the offline Blender exporter. |
 

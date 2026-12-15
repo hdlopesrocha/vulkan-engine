@@ -34,8 +34,10 @@ subtraction; see
   woodland — dense where the mapped cover is dense — over Atlantic water. Both
   scenes paint their mapped OSM lakes and river/stream networks into the
   transparent water layer.
-- **Full SDF library** — primitives, CSG/blends, sweeps, extrusions, noise
-  effects, SVG extrusion and height-map terrain.
+- **Full SDF library** — primitives (including prisms, capped tori, chain
+  links and a revolved vesica), arbitrary-axis revolution, twisted-cube twist
+  deformation, CSG/blends, sweeps, extrusions, noise effects, SVG extrusion,
+  glyph outlines revolved into solids and height-map terrain.
 - **Font-to-SDF 3D text** — TTF/OTF outlines through FreeType, HarfBuzz
   shaping (ligatures, kerning, accents, non-Latin scripts), one extruded,
   tightly bounded SDF volume per required glyph, a shared per-glyph SDF cache

@@ -77,6 +77,50 @@ Torus in the local XZ plane; inherits `SignedDistanceFunction`.
 - `float distance(const glm::vec3 &p) const override`
 - `BoundingSphere getSphere(const Transformation &model, float bias) const override`
 
+### `CappedTorusDistanceFunction` (`CappedTorusDistanceFunction.hpp`)
+Torus arc in the local XZ plane around local Y, centered on +X and spanning `sweepAngle` radians (`phi` in `[-sweepAngle/2, +sweepAngle/2]`, measured from +X toward +Z) with rounded sweep-sphere caps; inherits `SignedDistanceFunction`.
+- Public fields: `glm::vec2 radius` (`x` major radius, `y` tube radius), `float sweepAngle` (radians, clamped to `[0, 2*pi]`); radius components are clamped to at least `1e-4`.
+- `CappedTorusDistanceFunction(glm::vec2 radius_ = glm::vec2(0.5f, 0.25f), float sweepAngle_ = 3.14159265358979323846f, const Transformation &model = Transformation(), float bias = 0.0f)`
+- `virtual ~CappedTorusDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override` — exact distance to the arc centerline minus the tube radius, scaled by the minimum model scale.
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override` — conservative bound around the full `(major + minor)` radial extent and tube height.
+
+### `ChainLinkDistanceFunction` (`ChainLinkDistanceFunction.hpp`)
+Chain link around a stadium (racetrack) centerline in the local XY plane: straight segments at `x = +/-bendRadius` from `y = -halfStraight` to `+halfStraight`, joined by semicircular caps of radius `bendRadius` centered at `(0, +/-halfStraight, 0)`, swept by a tube of radius `tubeRadius`; inherits `SignedDistanceFunction`.
+- Public fields: `float halfStraight`, `float bendRadius`, `float tubeRadius`.
+- `ChainLinkDistanceFunction(float halfStraight_ = 0.45f, float bendRadius_ = 0.30f, float tubeRadius_ = 0.12f, const Transformation &model = Transformation(), float bias = 0.0f)` — clamps `halfStraight >= 0` and radii to at least `1e-4`.
+- `virtual ~ChainLinkDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override` — `length(vec2(length(vec2(x, max(|y| - halfStraight, 0))) - bendRadius, z)) - tubeRadius`, scaled by the minimum model scale.
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override` — conservative bound from the normalized outer extents.
+
+### `TriangularPrismDistanceFunction` (`TriangularPrismDistanceFunction.hpp`)
+Regular triangular prism in normalized local coordinates: equilateral triangle in XY with circumradius `radius` (vertex at `+Y`, vertices at 90°/210°/330°), extruded along local Z from `-halfDepth` to `+halfDepth`; inherits `SignedDistanceFunction`.
+- Public fields: `float radius = 1.0f`, `float halfDepth = 1.0f` (clamped to at least `1e-4`).
+- `TriangularPrismDistanceFunction(float radius = 1.0f, float halfDepth = 1.0f, const Transformation &model = Transformation(), float bias = 0.0f)`
+- `virtual ~TriangularPrismDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override` — exact 2D convex-polygon distance combined with the Z slab (`outside + inside`), scaled by the minimum model scale.
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+
+### `HexagonalPrismDistanceFunction` (`HexagonalPrismDistanceFunction.hpp`)
+Regular hexagonal prism in normalized local coordinates: regular hexagon in XY with circumradius `radius` (vertices at 0°/60°/…/300°, flat top/bottom edges), extruded along local Z from `-halfDepth` to `+halfDepth`; inherits `SignedDistanceFunction`.
+- Public fields: `float radius = 1.0f`, `float halfDepth = 1.0f` (clamped to at least `1e-4`).
+- `HexagonalPrismDistanceFunction(float radius = 1.0f, float halfDepth = 1.0f, const Transformation &model = Transformation(), float bias = 0.0f)`
+- `virtual ~HexagonalPrismDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override` — exact 2D convex-polygon distance combined with the Z slab, scaled by the minimum model scale.
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override`
+
+### `Vesica2DDistanceFunction` (`Vesica2DDistanceFunction.hpp`)
+Normalized vertical vesica piscis (lens) 2D profile: intersection of circles of `radius` centered at `(-offset, 0)` and `(+offset, 0)`; inherits `SignedDistance2D`.
+- `Vesica2DDistanceFunction(float radius = 1.0f, float offset = 0.5f)` — `radius` uses `max(abs(radius), 1e-4)`; `offset` is clamped to `[0, 0.999*radius]`.
+- `float distance(const glm::vec2 &p) const override` — exact vesica field (top-vertex branch / circle distance).
+- `float maxRadius() const override` — conservative enclosing radius `radius`.
+- `float radius() const`, `float offset() const`
+
+### `RevolvedVesicaDistanceFunction` (`RevolvedVesicaDistanceFunction.hpp`)
+360° revolution of the vesica piscis profile around an arbitrary local axis (default Y); derives `RevolveDistanceFunction`.
+- `RevolvedVesicaDistanceFunction(float radius = 1.0f, float offset = 0.5f, const Transformation &model = Transformation(), float bias = 0.0f, const glm::vec3 &axis = glm::vec3(0.0f, 1.0f, 0.0f))` — constructs `RevolveDistanceFunction` with an owned `Vesica2DDistanceFunction` profile; `scale.x` maps radial extent and `scale.y` axial extent.
+- Inherits `distance`, `getSphere`, `check`, `isContained`, `getCenter`, `getAxis`.
+
 ### `PyramidDistanceFunction` (`PyramidDistanceFunction.hpp`)
 Unit square-base pyramid with cached world-space faces; inherits `SignedDistanceFunction`.
 - `PyramidDistanceFunction(const Transformation &model, float bias)`
@@ -273,7 +317,7 @@ Dependency-free SVG loader for paths, primitives, transforms and fills.
 ## Contracts
 
 - `bias` is the octree leaf size: sharp polyhedra bevel their edges by roughly one cell so the trilinear lattice can reproduce the silhouette.
-- Sphere, capsule, tapered capsule and tapered cylinder fields multiply their local distance by the minimum model scale under non-uniform scaling; the box field evaluates `boxDistance` in scaled local space. Cached world-space polyhedra stay exact for affine transforms.
+- Sphere, capsule, tapered capsule, tapered cylinder, prism, capped-torus and chain-link fields multiply their local distance by the minimum model scale under non-uniform scaling; the box field evaluates `boxDistance` in scaled local space. Prism, torus and chain-link parameters are normalized local units scaled by the model transform. Cached world-space polyhedra stay exact for affine transforms.
 - `ObjDistanceFunction` and `SvgShape` load from disk and leave the field empty on failure, making the apply a no-op. The SVG loader also tries `bin/<path>` and `../<path>`.
 - `HeightMapDistanceFunction` references its `HeightMap`; `SatelliteDistance` owns its raster and `HeightMap`; `OctreeDifferenceFunction` references its `Octree`; `RoadDistanceFunction` references its `RoadSpline`; `SvgPolygonDistanceFunction` shares ownership of its `SvgShape`. All referenced objects must outlive the field.
 - `HeightMapDistanceFunction` and `SatelliteDistance` are infinite and unbounded; clip them with a finite `IntersectedDistanceFunction` before use as an octree root bound.

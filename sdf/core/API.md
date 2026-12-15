@@ -22,7 +22,7 @@ Abstract placed signed distance field; all CPU primitives and wrappers derive fr
 - `const BoundingSphere& getBoundingSphere() const` — conservative bound filled by the constructor.
 
 ### `SignedDistance2D` (`SignedDistance2D.hpp`)
-Minimal normalized 2D profile interface used by extrude/revolve.
+Minimal normalized 2D profile interface used by extrude/revolve and 2D glyph profile views.
 - `virtual ~SignedDistance2D() = default`
 - `virtual float distance(const glm::vec2 &p) const = 0`
 - `virtual float maxRadius() const = 0` — conservative distance from the profile origin to its farthest point.

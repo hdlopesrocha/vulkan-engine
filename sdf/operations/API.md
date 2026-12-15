@@ -113,13 +113,14 @@ Extrudes a normalized `SignedDistance2D` profile along local Z; inherits `Signed
 - `glm::vec3 getCenter() const override`
 
 ### `RevolveDistanceFunction` (`RevolveDistanceFunction.hpp`)
-Revolves a normalized `SignedDistance2D` profile 360° around local Y; inherits `SignedDistanceFunction`.
-- `RevolveDistanceFunction(std::shared_ptr<const SignedDistance2D> profile, const Transformation &model, float bias)` — profile `x` is radial distance, `y` axial height.
+Revolves a normalized `SignedDistance2D` profile 360° around an arbitrary local axis (default local Y); inherits `SignedDistanceFunction`.
+- `RevolveDistanceFunction(std::shared_ptr<const SignedDistance2D> profile, const Transformation &model, float bias, const glm::vec3 &axis = glm::vec3(0.0f, 1.0f, 0.0f))` — `axis` is a direction in the primitive's local model space (it rotates with `model.quaternion`) and is normalized at construction; a near-zero axis falls back to local Y. Profile `x` is radial distance from the axis, `y` is axial coordinate; `scale.x` scales the radial profile coordinate, `scale.y` scales the axial profile coordinate, and `scale.z` is unused for the revolved solid. `bias` only pads the bound.
 - `~RevolveDistanceFunction() override = default`
 - `float distance(const glm::vec3 &p) const override`
 - `BoundingSphere getSphere(const Transformation &model, float bias) const override`
 - `ContainmentType check(const BoundingCube &cube) const override`, `bool isContained(const BoundingCube &cube) const override`
 - `glm::vec3 getCenter() const override`
+- `glm::vec3 getAxis() const` — normalized stored local axis.
 
 ### `BendDistanceFunction` (`BendDistanceFunction.hpp`)
 Rotates every YZ slice around local X by `bendRate * localX`; inherits `SignedDistanceFunction`.
@@ -131,13 +132,14 @@ Rotates every YZ slice around local X by `bendRate * localX`; inherits `SignedDi
 - `glm::vec3 getCenter() const override`
 
 ### `TwistDistanceFunction` (`TwistDistanceFunction.hpp`)
-Twists around world Y through the wrapped primitive's center by `twistRate * localY`; inherits `SignedDistanceFunction`.
-- `TwistDistanceFunction(const SignedDistanceFunction &function, float twistRate, const Transformation &model, float bias)`
+Twists around an arbitrary local axis through the wrapped primitive's center by `twistRate * axial`; inherits `SignedDistanceFunction`.
+- `TwistDistanceFunction(const SignedDistanceFunction &function, float twistRate, const Transformation &model, float bias, const glm::vec3 &axis = glm::vec3(0.0f, 1.0f, 0.0f))` — `axis` is a local direction (default local Y), normalized at construction; a near-zero axis falls back to local Y. `bias` only pads the bound.
 - `~TwistDistanceFunction() override = default`
 - `float distance(const glm::vec3 &p) const override` — divided by a conservative Lipschitz factor.
 - `BoundingSphere getSphere(const Transformation &model, float bias) const override`
 - `ContainmentType check(const BoundingCube &cube) const override`, `bool isContained(const BoundingCube &cube) const override`
 - `glm::vec3 getCenter() const override`
+- `glm::vec3 getAxis() const` — normalized stored local axis.
 
 ## Structs and enums
 

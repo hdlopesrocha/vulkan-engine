@@ -83,6 +83,15 @@ enum class TestShape {
     VideoCube3,
     // One extruded font glyph (TestTextConfig selects character/font/dimensions).
     Text,
+    // Font glyph "X" outline revolved around its vertical axis (font path from
+    // TestTextConfig).
+    RevolveX,
+    // Analytic SDF primitives and revolution shapes.
+    RevolvedVesica,
+    TriangularPrism,
+    HexagonalPrism,
+    CappedTorus,
+    ChainLink,
     Count
 };
 // Dropdown labels for TestShape, in enum order.
@@ -101,7 +110,7 @@ inline constexpr const char* kTestShapeNames[] = {
     "Directional Sphere: Dodecahedron", "Directional Sphere: Icosahedron",
     "Directional Sphere: Ridged Noise",
     "Cube Projection X", "Cube Projection Y", "Cube Projection Z",
-    "Cube Angular", "Interpolation", "OBJ Mesh", "Twist", "Bend",
+    "Cube Angular", "Interpolation", "OBJ Mesh", "Twisted Cube", "Bend",
     "Extrude", "Revolve", "Rock", "Generated Tree",
     "Tree 3a: Dense", "Tree 3b: Open", "Tree 3c: Smooth Sparse",
     "Tree 3d: Very Sparse", "Shrub 4a: Fan", "Shrub 4b: Fan Wiggly",
@@ -111,7 +120,9 @@ inline constexpr const char* kTestShapeNames[] = {
     "Cork Oak: Young", "Cork Oak: Middle-Aged", "Cork Oak: Old & Wide",
     "Composite Brush", "Grass/Sand Sphere", "Composite Blend",
     "Video Sphere 1", "Video Sphere 2", "Video Sphere 3",
-    "Video Cube 1", "Video Cube 2", "Video Cube 3", "Text"
+    "Video Cube 1", "Video Cube 2", "Video Cube 3", "Text",
+    "Revolve X (Text)", "Revolved Vesica", "Triangular Prism",
+    "Hexagonal Prism", "Capped Torus", "Chain Link"
 };
 static_assert(sizeof(kTestShapeNames) / sizeof(kTestShapeNames[0]) ==
               static_cast<size_t>(TestShape::Count),
