@@ -11,7 +11,7 @@ folder owns only the light math that multiple passes can share.
 
 | File | Purpose |
 |---|---|
-| `SceneLighting.glsl` | `sceneLightAttenuation()`: the `1 / (kc + kl*d + kq*d²)` point-light falloff with a finite epsilon at zero distance. It declares no bindings and is included by the solid/raymarch shading body. |
+| `SceneLighting.glsl` | `sceneLightAttenuation()`: the `1 / (kc + kl*d + kq*d²)` point-light falloff with a finite epsilon at zero distance. It declares no bindings and is included by the solid/raymarch shading body, the leaf-card fragment shader and the tree-impostor fragment shader. |
 
 ## Related documentation
 

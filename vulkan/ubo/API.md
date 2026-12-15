@@ -15,7 +15,7 @@ Block overview:
 | `UniformObject` | `UniformObject.hpp` | 2080 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
 | `DirectionalLightUniform` | `DirectionalLightUniform.hpp` | 48 B | embedded array in `UniformObject` | `../../shaders/ubo/UniformObject.glsl` |
 | `PointLightUniform` | `PointLightUniform.hpp` | 48 B | embedded array in `UniformObject` | `../../shaders/ubo/UniformObject.glsl` |
-| `SkyUniform` | `SkyUniform.hpp` | 704 B (44 x `vec4`) | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
+| `SkyUniform` | `SkyUniform.hpp` | 800 B (50 x `vec4`) | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
 | `WaterUBO` | `WaterUBO.hpp` | 176 B | post-process set 0, binding 5 | `../../shaders/ubo/WaterUBO.glsl` |
 | `WaterRenderUBO` | `WaterRenderUBO.hpp` | 32 B | set 0, binding 10 | `../../shaders/ubo/WaterRenderUBO.glsl` |
 | `BrushSdfUBO` | `BrushSdfUBO.hpp` | 352 B (22 x `vec4`) | set 1, binding 0 | `../../shaders/includes/brush/BrushSdf.glsl` |
@@ -66,8 +66,13 @@ Block overview:
 
 `fillLightingUniform()` (`LightingUpload.hpp/.cpp`) writes these arrays every
 frame from the active scene's `LightCollection`; only enabled lights are packed.
+A non-zero `extraPointRadiance` appends one extra unshadowed point light (the
+tree emitter) at `pointLights[pointCount]` when `pointCount < kMaxPointLights`:
+`positionRange = (extraPointPosition, extraPointRange)`,
+`colorShadow = (extraPointRadiance, 0)`, and
+`attenuation = (1.0, 0.09, 0.032, 1.0)`.
 
-### `SkyUniform` (704 B)
+### `SkyUniform` (800 B)
 
 | Group | Fields / offsets |
 |---|---|
@@ -84,8 +89,9 @@ frame from the active scene's `LightCollection`; only enabled lights are packed.
 | Lunar maps | `uint32_t moonTexturesEnabled` @480 (real albedo/normal/surface bound at 30/31/32) |
 | Aurora | `glm::vec3 auroraColorLow` @496; `float auroraIntensity` @508; `glm::vec3 auroraColorHigh` @512; `float auroraCoverage` @524 (density threshold); `auroraHeight` @528 (elevation top fade); `auroraSpeed` @532; `auroraTwist` @536 (nonlinear twist rotation); `auroraIterations` @540 (chaos-game steps 8..48); `auroraGlow` @544 (5×5 Gaussian halo weight); `auroraTime` @548 (global sky clock); `uint32_t auroraEnabled` @552; `float auroraFrame` @556 (per-frame aurora texture layer 0..2; 484..495 is std140 padding before the first `vec3`) |
 | Atmospheric SDF | `glm::vec4 atmSdfMode` @560 (x enabled 0/1, y infiniteRepetition 0/1, z sdfType 0..12, w steps 16..128); `atmSdfLayout` @576 (x spacing, y jitter 0..0.25, z maxDistance, w fadeStart); `atmSdfMaterial` @592 (x fadeEnd, y opacity 0..1, z emission, w roughness 0..1); `atmSdfColor` @608 (rgb colour, w boundRadius); `atmSdfScale` @624 (xyz shapeScale, w rotationSpeed); `atmSdfRotation` @640 (quaternion xyzw from yaw/pitch/roll); `atmSdfPrimitive0` @656; `atmSdfPrimitive1` @672; `atmSdfExtras` @688 (x seed, y positionMode 0 Fibonacci / 1 blue noise / 2 Perlin FBM, z fbmFrequency 0.01..8, w fbmOctaves 1..8) |
+| Ground flying dust | `glm::vec4 dustMode` @704 (x enabled 0/1, y steps 8..64, z maxDistance m, w baseHeight m); `dustShape` @720 (x height m, y coverage 0..1, z noiseScale 1/m, w fbmOctaves 1..6); `dustWarp` @736 (x domainWarp 0..4, y turbulence 0..1, z windResponse 0..4, w speed 0..5); `dustMaterial` @752 (x density 0..2, y brightness 0..3, zw reserved 0); `dustColor` @768 (rgb colour, w reserved 0); `dustWind` @784 (xy host-integrated shared-wind drift m, zw reserved 0) |
 
-`static_assert` pins the size to 704 bytes (44 x `vec4`) and every listed offset. `SkySphere::fillSkyUniform` packs the aurora block from `SkySettings::aurora` (`weather/AuroraSettings.hpp`); `auroraCoverage`, `auroraTwist`, `auroraIterations` and `auroraGlow` drive the GPU chaos-game compute passes, `auroraTime` is the global sky clock (`setCloudTime`) scaled by `auroraSpeed`, and `auroraFrame` selects the per-frame layer (0..2) of the 3-layer 256×256 RGBA32F aurora texture array sampled at binding 33 (4 coincident sample chains per bin; resolve normalises by `samples * AURORA_CHAINS` with 3×3 smoothing blended 0.4 raw + 0.6 smoothed before coverage/sqrt shaping and a 5×5 separable Gaussian glow). `SkySphere::init`/`update` set `auroraFrame` from `app->getCurrentFrame() % 3` after `fillSkyUniform`. It also packs the atmospheric SDF block from `AtmosphereSettings::atmosphericSdf` (`weather/AtmosphericSdfSettings.hpp`) whenever `AtmosphereSettings` are attached, even when `AtmosphereSettings::enabled` is false, sanitising every value (including `positionMode` 0..2, `fbmFrequency` 0.01..8, `fbmOctaves` 1..8) and packing the primitive parameters with the shared brush conventions (`params0`/`params1`); without attached settings the block stays zero/disabled.
+`static_assert` pins the size to 800 bytes (50 x `vec4`) and every listed offset. `SkySphere::fillSkyUniform` packs the aurora block from `SkySettings::aurora` (`weather/AuroraSettings.hpp`); `auroraCoverage`, `auroraTwist`, `auroraIterations` and `auroraGlow` drive the GPU chaos-game compute passes, `auroraTime` is the global sky clock (`setCloudTime`) scaled by `auroraSpeed`, and `auroraFrame` selects the per-frame layer (0..2) of the 3-layer 256×256 RGBA32F aurora texture array sampled at binding 33 (4 coincident sample chains per bin; resolve normalises by `samples * AURORA_CHAINS` with 3×3 smoothing blended 0.4 raw + 0.6 smoothed before coverage/sqrt shaping and a 5×5 separable Gaussian glow). `SkySphere::init`/`update` set `auroraFrame` from `app->getCurrentFrame() % 3` after `fillSkyUniform`. It also packs the atmospheric SDF block from `AtmosphereSettings::atmosphericSdf` (`weather/AtmosphericSdfSettings.hpp`) whenever `AtmosphereSettings` are attached, even when `AtmosphereSettings::enabled` is false, sanitising every value (including `positionMode` 0..2, `fbmFrequency` 0.01..8, `fbmOctaves` 1..8) and packing the primitive parameters with the shared brush conventions (`params0`/`params1`); without attached settings the block stays zero/disabled. The ground flying-dust block is packed from the attached `DustSettings` (`weather/DustSettings.hpp`) with every value sanitised (steps 8..64, coverage 0..1, height >= 0.1, octaves 1..6, domainWarp/windResponse 0..4, turbulence 0..1, speed 0..5, maxDistance >= 1, density/brightness/colour >= 0, `baseHeight` pass-through, `enabled` preserved); `dustWind` carries the host-integrated shared-wind drift (`setDustWindDrift`) regardless of the settings pointer. Without attached settings all dust fields stay zero/disabled.
 
 ### `WaterUBO` (176 B)
 
@@ -236,13 +242,23 @@ All fields are `glm::vec4` unless noted; offsets are sequential from 0 in 16-byt
 
 ```cpp
 void fillLightingUniform(UniformObject& ubo,
-                         const lighting::LightCollection& lights);
+                         const lighting::LightCollection& lights,
+                         const glm::vec3& extraPointPosition = glm::vec3(0.0f),
+                         const glm::vec3& extraPointRadiance = glm::vec3(0.0f),
+                         float extraPointRange = 0.0f);
 ```
 
 `LightingUpload.hpp/.cpp`: packs only enabled lights (up to 4 directional/32
 point), fills `lightCounts`, and mirrors the first enabled directional into
 `lightDirection`/`lightElevation`/`lightColor`. With no enabled directional it
-writes zero colour and a night-safe `(0, 1, 0)` direction.
+writes zero colour and a night-safe `(0, 1, 0)` direction. If any component of
+`extraPointRadiance` is positive and a point slot is free, one extra point
+light is appended after the scene-owned point lights with
+`positionRange = (extraPointPosition, extraPointRange)`,
+`colorShadow = (extraPointRadiance, 0)` (no shadow rays) and fixed attenuation
+`(1.0, 0.09, 0.032)` (`attenuation.w = 1`); `pointCount` is incremented. The
+extra arguments default to disabled, so existing two-argument callers are
+unchanged.
 
 ## Contracts
 

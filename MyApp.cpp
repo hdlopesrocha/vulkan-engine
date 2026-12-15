@@ -1,5 +1,9 @@
 #include "MyApp.hpp"
 
+#include "math/geometry/Transformation.hpp"
+#include "models/tree/TreeLightEmitter.hpp"
+#include "scenes/TestObjectCatalog.hpp"
+
 
 // Build the {onAdded, onDeleted} renderer lambdas for one main-scene space
 // (solid or water). Returns the pair of renderer-side lambdas; the caller
@@ -2103,6 +2107,30 @@ lighting::DirectionalLight* MyApp::activeDirectionalLight() {
     return lights ? lights->firstDirectional() : nullptr;
 }
 
+TreeLightEmitter MyApp::treeLightEmitterForTab(
+    const scene::SceneTab& tab) const {
+    if (!sceneManager_) return {};
+    const scene::SceneType* type = sceneManager_->typeFor(tab);
+    if (!type || !type->testShapePicker || !isTreeShape(tab.testShape())) {
+        return {};
+    }
+    // Same model transform as TestSceneLoader/TestObjectCatalog: the tree's
+    // normalized root sits on the bottom face of the 128-unit test box.
+    const glm::vec3 treeRoot(
+        0.0f, -TestObjectCatalog::kObjectSize.y * 0.5f, 0.0f);
+    const Transformation treeModel(
+        TestObjectCatalog::kObjectSize * 0.5f, treeRoot, 0.0f, 0.0f, 0.0f);
+    return treeLightEmitter(tab.treeParams(), treeModel);
+}
+
+TreeLightEmitter MyApp::activeTreeLightEmitter() const {
+    if (!sceneManager_) return {};
+    const scene::SceneTab* tab =
+        sceneManager_->tabAt(sceneManager_->activeIndex());
+    if (!tab) return {};
+    return treeLightEmitterForTab(*tab);
+}
+
 SceneEnvironment& MyApp::activeEnvironment() {
     return world->activeScene().environment();
 }
@@ -2166,6 +2194,8 @@ void MyApp::bindSceneLighting() {
         if (sceneRenderer && sceneRenderer->skyRenderer) {
             sceneRenderer->skyRenderer->setSnowSettings(
                 &activeWeather_->snowSettings());
+            sceneRenderer->skyRenderer->setDustSettings(
+                &activeWeather_->dustSettings());
         }
     }
     if (radialMenuHandler) radialMenuHandler->setLight(sun);
@@ -2196,7 +2226,8 @@ bool MyApp::hasEnvironmentEnvOverrides() const {
             "VULKAN_SKY_MAP_YAW", "VULKAN_MOON", "VULKAN_MOON_DIAMETER",
             "VULKAN_MOON_DISTANCE", "VULKAN_MOON_BRIGHTNESS",
             "VULKAN_MOON_EARTHSHINE", "VULKAN_MOON_OFF", "VULKAN_CLOUDS",
-            "VULKAN_AURORA", "VULKAN_AURORA_INTENSITY"};
+            "VULKAN_AURORA", "VULKAN_AURORA_INTENSITY", "VULKAN_DUST",
+            "VULKAN_DUST_DENSITY"};
         for (const char* name : names) {
             if (std::getenv(name) != nullptr) return true;
         }
@@ -2514,7 +2545,14 @@ void MyApp::prepareSceneViewFrame(uint32_t frameIdx) {
         // lighting, not the active tab's. The base UBO already carries the
         // active scene; overwrite the light block from the pane's collection.
         UniformObject paneUbo = uboStatic;
-        fillLightingUniform(paneUbo, state.tab->world().activeScene().lights());
+        const TreeLightEmitter emitter =
+            treeLightEmitterForTab(*state.tab);
+        fillLightingUniform(
+            paneUbo, state.tab->world().activeScene().lights(),
+            emitter.enabled ? emitter.position : glm::vec3(0.0f),
+            emitter.enabled ? emitter.color * emitter.intensity
+                            : glm::vec3(0.0f),
+            emitter.enabled ? emitter.range : 0.0f);
         state.renderer->writeFrameUbo(frameIdx, paneUbo, viewProj,
                                       viewCamera.getPosition());
         state.renderer->uploadTable(frameIdx);

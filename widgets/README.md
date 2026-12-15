@@ -32,7 +32,7 @@ service pointers where noted).
 | `FoliageWidget.hpp/.cpp` | Tree leaf-card controls (density, card size, atlas leaf pair, wind/flutter/branch sway, cull distance, tint) plus a CPU atlas preview; mirrors edits into `FoliageRenderer` and can request a rebuild. |
 | `RaymarchWidget.hpp/.cpp` | SDF effect controls (surface/volume/emissive/transparent, fire and smoke) bound directly to `SdfEffectConfig`, plus the terrain-octree section: screen-space hit epsilon and the distance-adaptive raymarch LOD (cell target in pixels, near/far step-budget ramp). |
 | `TextWidget.hpp/.cpp` | Font-to-SDF text editor: enable, font path/reload, UTF-8 text, em height, width, extrusion depth, spacing, world transform, material and glyph/atlas diagnostics; edits call `SdfRenderer::applyText()`. |
-| `TreeWidget.hpp/.cpp`, `TestSceneWidget.hpp/.cpp` | Generated-tree parameters with a local skeleton preview and deferred rebuild; Test tab shape dropdown plus the `Text` glyph inputs (character, discovered TTF/OTF font or custom path, height/width/extrusion depth in metres). |
+| `TreeWidget.hpp/.cpp`, `TestSceneWidget.hpp/.cpp` | Generated-tree parameters with a local skeleton preview and deferred rebuild, including the default-off **Light emission** toggle/controls (crown-center point light + halo; light-only edits skip rebuilds); Test tab shape dropdown plus the `Text` glyph inputs (character, discovered TTF/OTF font or custom path, height/width/extrusion depth in metres). |
 | `MusicWidget.hpp/.cpp` | Music loading/decoding, transport, FFT/waveform display and compact audio features for music-reactive water. |
 | `OctreeExplorerWidget.hpp/.cpp` | Recursive octree/layer browser with node flags and optional debug-cube output. |
 | `RenderTargetsWidget.hpp/.cpp` | Thumbnails of sky, solid colour/depth, water colour/depth and offscreen brush previews, with a depth-linearize pipeline. |
@@ -49,7 +49,8 @@ service pointers where noted).
 - `WeatherWidget` is the single entry point for environment editing: the twelve
   panels under [weather/components/](weather/components/README.md) are composed
   as tabs and are no longer registered with `WidgetManager`. The
-  weather-specific tabs and window live in [weather/](weather/README.md).
+  weather-specific tabs (Weather, Season, Snow, Dust) and window live in
+  [weather/](weather/README.md).
 - `WidgetManager` does not own the edited state, and nothing here owns a
   renderer, `Scene`, `Settings` or `Camera`; those lifetimes stay with `MyApp`.
   `ImpostorWidget` and `VideoTextureWidget` hold `shared_ptr` services.

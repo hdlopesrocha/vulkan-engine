@@ -49,7 +49,7 @@ of the same type keeps edited lights.
   mirrors the live sky/cloud/atmosphere/water/wind blocks into its
   `SceneEnvironment`.
 - `finishTabSwitch` restores the incoming scene's blocks into the live renderer
-  widgets and rebinds that scene's `WeatherSystem`, snow pointer and Light
+  widgets and rebinds that scene's `WeatherSystem`, snow/dust pointers and Light
   widget to the active light collection.
 - The Light widget resolves its selection by id every frame; an id from the
   outgoing scene is dropped and the list is refreshed from the incoming
@@ -147,8 +147,8 @@ or position/colour/intensity/attenuation/range). The weather document stores the
 authored `SkySettings`, `CloudSettings`, `AtmosphereSettings`, per-layer
 `WaterSettings`, `WindSettings`, the `initialized` flag and the scene's
 `WeatherSystem` state: enabled, season/scroll/preset/time of day, transition
-settings, the four editable season palettes, snow block and foliage tint/
-strength. Borrowed renderer targets are not serialized; the live blocks are
+settings, the four editable season palettes (with their aurora and dust
+blocks), snow block, live dust block and foliage tint/strength. Borrowed renderer targets are not serialized; the live blocks are
 restored and the scene's weather system is rebound after activation.
 
 V4 files remain readable and restore lights only; V1-V3 receive the preset for

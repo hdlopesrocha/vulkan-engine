@@ -1,6 +1,7 @@
 #include "SkySphere.hpp"
 #include "../../math/geometry/Transformation.hpp"
 #include "../../weather/AtmosphericSdfSettings.hpp"
+#include "../../weather/DustSettings.hpp"
 #include "../../weather/SnowSettings.hpp"
 #include "../../weather/SkySettings.hpp"
 #include "../../weather/AuroraSettings.hpp"
@@ -350,6 +351,41 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
     // outside the cloudSettings branch: the curtains keep their pace when the
     // clouds are absent, and the shader scales it by auroraSpeed.
     out.auroraTime = cloudTime;
+
+    // ── Ground flying dust (weather/DustSettings) ──
+    // Defaults are zero/disabled so a scene without a weather system keeps the
+    // exact pre-dust post-process output. Every packed value is sanitised here.
+    out.dustMode = glm::vec4(0.0f);
+    out.dustShape = glm::vec4(0.0f);
+    out.dustWarp = glm::vec4(0.0f);
+    out.dustMaterial = glm::vec4(0.0f);
+    out.dustColor = glm::vec4(0.0f);
+    // Host-integrated shared-wind drift is always published so the shader sees
+    // the live wind direction even when the dust layer is currently disabled.
+    out.dustWind = glm::vec4(dustWindDrift, 0.0f, 0.0f);
+    if (dustSettings) {
+        const weather::DustSettings& d = *dustSettings;
+        out.dustMode = glm::vec4(
+            d.enabled ? 1.0f : 0.0f,
+            static_cast<float>(std::clamp(d.steps, 8, 64)),
+            std::max(d.maxDistance, 1.0f),
+            d.baseHeight);
+        out.dustShape = glm::vec4(
+            std::max(d.height, 0.1f),
+            std::clamp(d.coverage, 0.0f, 1.0f),
+            std::max(d.noiseScale, 1.0e-5f),
+            static_cast<float>(std::clamp(d.octaves, 1, 6)));
+        out.dustWarp = glm::vec4(
+            std::clamp(d.domainWarp, 0.0f, 4.0f),
+            std::clamp(d.turbulence, 0.0f, 1.0f),
+            std::clamp(d.windResponse, 0.0f, 4.0f),
+            std::clamp(d.speed, 0.0f, 5.0f));
+        out.dustMaterial = glm::vec4(
+            std::max(d.density, 0.0f),
+            std::max(d.brightness, 0.0f),
+            0.0f, 0.0f);
+        out.dustColor = glm::vec4(glm::max(d.color, glm::vec3(0.0f)), 0.0f);
+    }
 }
 
 void SkySphere::update(VulkanApp* app) {

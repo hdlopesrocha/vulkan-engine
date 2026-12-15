@@ -20,7 +20,9 @@
 //
 // A small 2D skeleton + foliage preview is regenerated locally, so the tree
 // responds as soon as an edit settles even while the (slower) octree restamp
-// and tessellation are still running.
+// and tessellation are still running. Light-emission edits are geometry-neutral
+// (see TreeParameters::sameGeometry): they update live without rebuilding the
+// skeleton preview or restamping the octree.
 class TreeWidget : public Widget {
 public:
     using ApplyCallback = std::function<void(const tree::TreeParameters&)>;

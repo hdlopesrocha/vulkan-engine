@@ -27,32 +27,35 @@ struct PresetProfile {
     float snowAmountMul;        // multiplier on the season snow amount
     float snowTemperatureDelta; // air temperature offset (C)
     bool snowEnable;            // weather forces snow on even in a warm season
+    float dustDensityMul;       // multiplier on the season dust density
+    bool dustEnable;            // weather forces the ground dust layer on
 };
 
 constexpr PresetProfile kPresets[kPresetCount] = {
     // Clear - fewer clouds, brighter sun, drier air.
     {0.35f, 0.90f, 1.02f, 1.05f, 0.00f, 1.00f, 0.85f, 0.85f, 1.05f, 1.02f,
-     {1.02f, 1.02f, 1.03f}, 1.00f, 1.0f, false},
+     {1.02f, 1.02f, 1.03f}, 1.00f, 1.0f, false, 0.50f, false},
     // Partly Cloudy - the authored baseline.
     {1.00f, 1.00f, 1.00f, 1.00f, 0.00f, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f,
-     {1.00f, 1.00f, 1.00f}, 1.00f, 0.0f, false},
+     {1.00f, 1.00f, 1.00f}, 1.00f, 0.0f, false, 1.00f, false},
     // Overcast - a closed grey deck, flat light, slightly breezy.
     {1.25f, 1.15f, 0.82f, 0.72f, 0.35f, 0.90f, 1.15f, 1.10f, 0.70f, 0.90f,
-     {0.93f, 0.95f, 0.98f}, 1.00f, -1.0f, false},
+     {0.93f, 0.95f, 0.98f}, 1.00f, -1.0f, false, 0.90f, false},
     // Rain - thick low cloud, dark grey-blue, stronger wind and fog. Warm rain
     // melts most of the ground snow.
     {1.45f, 1.35f, 0.65f, 0.52f, 0.60f, 0.76f, 1.60f, 1.50f, 0.30f, 0.82f,
-     {0.78f, 0.82f, 0.88f}, 0.30f, 8.0f, false},
-    // Storm - the darkest deck, strongest wind, heavy haze.
+     {0.78f, 0.82f, 0.88f}, 0.30f, 8.0f, false, 0.70f, false},
+    // Storm - the darkest deck, strongest wind, heavy haze and wind-blown dust.
     {1.60f, 1.60f, 0.48f, 0.35f, 0.75f, 0.62f, 2.00f, 2.40f, 0.15f, 0.72f,
-     {0.62f, 0.67f, 0.75f}, 0.60f, 2.0f, false},
-    // Fog - clouds largely irrelevant, the height fog does the work.
+     {0.62f, 0.67f, 0.75f}, 0.60f, 2.0f, false, 1.80f, true},
+    // Fog - clouds largely irrelevant, the height fog does the work; the still
+    // humid air also carries a light ground dust layer.
     {1.10f, 1.00f, 0.92f, 0.82f, 0.55f, 0.94f, 6.00f, 0.40f, 0.50f, 0.95f,
-     {0.92f, 0.94f, 0.97f}, 1.00f, 0.0f, false},
+     {0.92f, 0.94f, 0.97f}, 1.00f, 0.0f, false, 1.20f, true},
     // Snow - bright cold cloud, pale sky, crisp but hazy air. The large
     // negative temperature offset makes the preset snow even in a warm season.
     {1.35f, 1.10f, 1.05f, 0.62f, 0.45f, 0.97f, 1.80f, 1.30f, 0.60f, 0.90f,
-     {1.04f, 1.06f, 1.09f}, 1.50f, -25.0f, true},
+     {1.04f, 1.06f, 1.09f}, 1.50f, -25.0f, true, 0.60f, false},
 };
 
 static_assert(sizeof(kPresets) / sizeof(kPresets[0]) == kPresetCount,
@@ -101,6 +104,12 @@ void applyPreset(Preset value, State& s, float airTemperatureDeltaC) {
     // zero (Summer); give it a real accumulation.
     if (p.snowEnable) s.snow.amount = std::max(s.snow.amount, 1.0f);
     s.snow.temperatureC += p.snowTemperatureDelta + airTemperatureDeltaC;
+
+    s.dust.enabled = s.dust.enabled || p.dustEnable;
+    s.dust.density = std::max(s.dust.density * p.dustDensityMul, 0.0f);
+    // Storm/Fog must produce visible dust even when the season base density
+    // is zero; lift it to the authored baseline like the Snow preset.
+    if (p.dustEnable && s.dust.density <= 0.0f) s.dust.density = 0.35f;
 
     s.windAmplitude = std::max(s.windAmplitude * p.windScale, 0.0f);
 }

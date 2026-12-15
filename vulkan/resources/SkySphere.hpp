@@ -8,6 +8,7 @@ struct SkySettings;
 struct CloudSettings;
 struct AtmosphereSettings;
 namespace weather { struct SnowSettings; }
+namespace weather { struct DustSettings; }
 
 class SkySphere {
 public:
@@ -25,6 +26,11 @@ public:
     // Dynamic ground snow block (weather/SnowSettings). Shares the sky UBO;
     // null disables snow.
     void setSnowSettings(weather::SnowSettings* snow) { snowSettings = snow; }
+    // Procedural ground flying-dust block (weather/DustSettings). Shares the
+    // sky UBO; null disables dust.
+    void setDustSettings(weather::DustSettings* dust) { dustSettings = dust; }
+    // Host-integrated shared-wind drift (world metres) for the dust layer.
+    void setDustWindDrift(const glm::vec2& d) { dustWindDrift = d; }
     void setCloudTime(float t) { cloudTime = t; }
     // Accumulated cloud wind displacement (world metres), integrated on the
     // host from the shared wind field; drives the cloud pattern drift.
@@ -62,9 +68,12 @@ private:
     CloudSettings* cloudSettings = nullptr;
     AtmosphereSettings* atmosphereSettings = nullptr;
     weather::SnowSettings* snowSettings = nullptr;
+    weather::DustSettings* dustSettings = nullptr;
     float cloudTime = 0.0f;
     // Host-integrated cloud drift (world metres) from the shared wind field.
     glm::vec2 cloudWindDrift{0.0f};
+    // Host-integrated dust drift (world metres) from the shared wind field.
+    glm::vec2 dustWindDrift{0.0f};
     bool cloudsEnabledOverride = true;
     bool hasCloudsOverride = false;
     // Settings::raycastPixelSize mirror (cloud march block size).

@@ -254,8 +254,8 @@ Generated-tree parameter editor with a local skeleton/foliage preview and deferr
 - `using ShapeCallback = std::function<void(TestShape)>` — shape selection.
 - `using PresetCallback = std::function<void(tree::TreePreset)>` — preset selection.
 - `TreeWidget(ApplyCallback onApply, ShapeCallback onSelectShape, PresetCallback onPresetSelected)` — stores the callbacks (none owned).
-- `void render() override` — draws the editor and preview.
-- `void setParams(const tree::TreeParameters& params)` — adopts a tab/content snapshot.
+- `void render() override` — draws the editor and preview, including the **Light emission** section (`Emit light from center` toggle plus, when enabled, light color, intensity, range and glow controls; edits clamp to valid ranges).
+- `void setParams(const tree::TreeParameters& params)` — adopts a tab/content snapshot; a light-only difference keeps the cached skeleton/foliage preview valid and only refreshes the light fields.
 - `const tree::TreeParameters& params() const` — current parameters.
 - `void setDefaults(const tree::TreeParameters& defaults)` — values used by Reset.
 - `void setPreset(tree::TreePreset preset)` — active preset; `Count` maps to `Generic`.
@@ -284,7 +284,8 @@ Instance/device/swapchain/queue/descriptor/pipeline views plus per-queue in-flig
 
 The weather window and its tabs live in [`weather/`](weather/API.md)
 (`WeatherWidget`, `weather_ui::Context` in [`weather/Context.hpp`](weather/Context.hpp)
-and the per-tab draw functions). The
+and the per-tab draw functions, including `drawDustTab` for the procedural
+dust palette). The
 twelve panels it composes — `LightWidget`, `SkyWidget`, `NightWidget`,
 `StarWidget`, `MoonWidget`, `AuroraWidget`, `CloudWidget`, `AtmosphereWidget`,
 `AtmosphericSdfWidget`, `WaterWidget`, `WindWidget` and
@@ -321,7 +322,7 @@ None; every public entry point is a class or struct member listed above.
 - **Weather composition:** [`weather/WeatherWidget`](weather/API.md) owns its `LightWidget`/`SkyWidget`/`NightWidget`/`StarWidget`/`MoonWidget`/`AuroraWidget`/`CloudWidget`/`AtmosphereWidget`/`AtmosphericSdfWidget`/`WaterWidget`/`WindWidget`/`WindParticlesWidget` children ([`weather/components/`](weather/components/API.md)) as `std::unique_ptr` and calls their `renderContent()` entry points inside tabs; those child windows are not registered separately.
 - **Registry lifetime:** `WidgetManager::addWidget` takes `shared_ptr` and is the owner of the panel objects; it still does not own the edited application state.
 - **Initial visibility:** `Widget` starts hidden; panels that must be visible on startup (e.g. `GraphicsQualityWidget`) set `isOpen` themselves.
-- **Deferred rebuilds:** `TreeWidget` coalesces edits and publishes through `ApplyCallback`; `SceneManager` owns the in-place rebuild.
+- **Deferred rebuilds:** `TreeWidget` coalesces edits and publishes through `ApplyCallback`; `SceneManager` owns the in-place rebuild. Light-only edits (`TreeParameters::sameGeometry`) skip the local preview regeneration and the skeleton/octree rebuild.
 - **Remote scene:** `LayersWidget::setAllowStructureEdit(false)` disables add/remove while the remote stream is shown.
 - **ImGui descriptor ownership:** `RenderTargetsWidget` only removes descriptors whose `*Owned` flag it set, and defers removal through `VulkanApp::deferDestroyUntilAllPending`; call `invalidateImGuiDescriptors()` after ImGui is re-initialized.
 - **No stored app pointer:** `QueueTimelineWidget` and `VulkanResourcesManagerWidget` refresh through `updateWithApp` each frame rather than retaining `VulkanApp*`.

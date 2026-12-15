@@ -204,7 +204,8 @@ void PostProcessRenderer::createPipeline(VulkanApp* app) {
         nullptr,
         "PostProcessRenderer: descriptorSetLayout");
 
-    // Pipeline layout (+ fragment push range carrying the wind debug clock)
+    // Pipeline layout (+ fragment push range carrying the wind debug clock,
+    // atmosphere inputs and tree-emitter halo block)
     VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
     pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     pipelineLayoutInfo.setLayoutCount = 1;
@@ -212,7 +213,7 @@ void PostProcessRenderer::createPipeline(VulkanApp* app) {
     VkPushConstantRange windPushRange{};
     windPushRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     windPushRange.offset = 0;
-    windPushRange.size = 32; // windTime + sunDirection + dayFactor (16-B aligned)
+    windPushRange.size = 64; // windTime + sun/atmosphere + emitter halo (64-B aligned)
     pipelineLayoutInfo.pushConstantRangeCount = 1;
     pipelineLayoutInfo.pPushConstantRanges = &windPushRange;
 
@@ -441,7 +442,11 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
                                    float windTime,
                                    VkBuffer skyBuffer,
                                    const glm::vec3& sunDirection,
-                                   float dayFactor) {
+                                   float dayFactor,
+                                   const glm::vec3& emitterPosition,
+                                   const glm::vec3& emitterColor,
+                                   float emitterIntensity,
+                                   float emitterRadius) {
     assert(skyView != VK_NULL_HANDLE);
     if (pipeline == VK_NULL_HANDLE) {
         std::cerr << "[PostProcessRenderer::render] pipeline is VK_NULL_HANDLE, skipping." << std::endl;
@@ -741,18 +746,27 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
     }
 
     // Fragment push block: wind debug clock + the two atmosphere inputs the
-    // WaterUBO does not carry (sun direction toward the sun, day factor).
-    // std140-compatible offsets: 0, 16, 28; 32 B total (matches the shader's
-    // layout(push_constant) block and the pipeline range below).
+    // WaterUBO does not carry (sun direction toward the sun, day factor) +
+    // the optional tree-emitter halo (world centre/radius, colour/intensity).
+    // std140-compatible offsets: 0, 16, 28, 32, 48; 64 B total (matches the
+    // shader's layout(push_constant) block and the pipeline range above).
     struct PostPush {
         float windTime;
         float pad0[3];
         glm::vec3 sunDirection;
         float dayFactor;
+        glm::vec4 emitterPositionRadius;    // xyz world center, w halo radius
+        glm::vec4 emitterColorIntensity;    // rgb color, w glow/intensity
     } push{};
+    static_assert(sizeof(PostPush) == 64, "PostPush must match the 64 B shader push block");
     push.windTime = windTime;
     push.sunDirection = sunDirection;
     push.dayFactor = dayFactor;
+    push.emitterPositionRadius =
+        glm::vec4(emitterPosition, glm::max(emitterRadius, 0.0f));
+    push.emitterColorIntensity =
+        glm::vec4(glm::max(emitterColor, glm::vec3(0.0f)),
+                  glm::max(emitterIntensity, 0.0f));
     vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PostPush), &push);
 
     // Draw fullscreen triangle (3 vertices, no vertex buffer needed)

@@ -55,13 +55,20 @@ TreeWidget::TreeWidget(ApplyCallback onApply, ShapeCallback onSelectShape,
 }
 
 void TreeWidget::setParams(const tree::TreeParameters& params) {
-    const bool same = previewValid_ && params == previewParams_;
+    const bool same =
+        previewValid_ && params.sameGeometry(previewParams_);
     params_ = params;
     dirty_ = false;
     lastChangeTime_ = -1.0;
     // Regenerated lazily when the preview section is actually drawn: tab
     // switches and non-Test content loads must not spend CPU on a hidden tree.
-    if (!same) previewValid_ = false;
+    if (same) {
+        // Geometry unchanged (only light fields differ): keep the preview and
+        // refresh the snapshot so the light fields stay current.
+        previewParams_ = params_;
+    } else {
+        previewValid_ = false;
+    }
 }
 
 void TreeWidget::markDirty() {
@@ -78,8 +85,12 @@ void TreeWidget::applyNow() {
 void TreeWidget::rebuildPreview() {
     // The preview only needs the skeleton; generating it directly (rather
     // than waiting for the octree stamp) is a few tens of milliseconds and
-    // makes the widget respond while the scene is still rebuilding.
-    if (previewValid_ && params_ == previewParams_) return;
+    // makes the widget respond while the scene is still rebuilding. Light-only
+    // edits reuse the existing skeleton/foliage preview.
+    if (previewValid_ && params_.sameGeometry(previewParams_)) {
+        previewParams_ = params_;
+        return;
+    }
 
     tree::TreeGenerator generator;
     generator.params = params_;
@@ -594,6 +605,35 @@ void TreeWidget::render() {
     if (ImGui::CollapsingHeader("Foliage", ImGuiTreeNodeFlags_DefaultOpen)) {
         drawFoliageControls(changed);
     }
+
+    if (ImGui::CollapsingHeader("Light emission",
+                                ImGuiTreeNodeFlags_DefaultOpen)) {
+        changed |= ImGuiComponents::CheckboxField(
+            "Emit light from center", &params_.emitLight,
+            "Emit a point light plus a visible halo at the crown center "
+            "(0, crownCenterY, 0). Disabled by default; trees outside the "
+            "Test scene/shape ignore it.");
+        if (params_.emitLight) {
+            changed |= ImGuiComponents::ColorEdit3Field(
+                "Light color", &params_.lightColor.x,
+                "Warm color of the emitted point light and halo.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Light intensity", &params_.lightIntensity, 0.0f, 2000.0f,
+                "%.1f", "Point-light radiance multiplier.");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Light range", &params_.lightRange, 0.0f, 3000.0f, "%.0f m",
+                "Point-light cutoff in world units (0 = unlimited).");
+            changed |= ImGuiComponents::SliderFloatField(
+                "Light glow", &params_.lightGlow, 0.0f, 5.0f, "%.2f",
+                "Visible halo radiance multiplier (0..5).");
+        }
+    }
+
+    // Defensive clamps after UI: keep the light fields in valid ranges.
+    params_.lightIntensity = std::max(params_.lightIntensity, 0.0f);
+    params_.lightRange = std::max(params_.lightRange, 0.0f);
+    params_.lightGlow = std::clamp(params_.lightGlow, 0.0f, 5.0f);
+    params_.lightColor = glm::max(params_.lightColor, glm::vec3(0.0f));
 
     ImGui::EndDisabled();
 

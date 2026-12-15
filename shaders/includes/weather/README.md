@@ -2,8 +2,8 @@
 
 The complete weather and environment shader library: the shared sky/atmosphere
 model, clouds, stars and celestial sphere, the IFS aurora curtains, the wind
-field that drives clouds, vegetation and water, the Gerstner water surface, and
-the dynamic ground-snow layer. The CPU authoring blocks live in
+field that drives clouds, vegetation and water, the Gerstner water surface, the
+procedural ground flying-dust volume, and the dynamic ground-snow layer. The CPU authoring blocks live in
 [`weather/`](../../../weather/) and are uploaded through the canonical
 `SkyUniform` block (set 0 binding 6) and the shared `WindFieldBlock` (set 0
 binding 27).
@@ -25,6 +25,7 @@ binding 27).
 | `Snow.glsl` | Dynamic ground snow: altitude/lapse temperature, organic temperature noise, slope gating, SDF height, base/field normal correction, coverage for albedo. |
 | `Foliage.glsl` | Seasonal foliage tint shared by grass blades/impostors, solid `MaterialKind::Foliage` surfaces and tree impostors. |
 | `WindField.glsl` | Shared wind-field sampling contract (set 0 binding 27): `windFbm3`, `windAmbient`, `tornadoVelocity`, `windSVF`. Declares the `WindFieldBlock`; requires `Perlin.glsl` first. Consumed by the vegetation vertex shader, clouds, SDF smoke, octree water composition, post-process and the wind particle/isosurface passes. |
+| `Dust.glsl` | Procedural ground flying-dust volumetric raymarch (no particle simulation): animated domain warp (`dustDomainWarp`) plus combined 3D value-noise FBM/turbulence in a ground slab, driven by the shared `windSVF` velocity and host-integrated `sky.dustWind` drift. `raymarchGroundDust()` returns premultiplied radiance + opacity for the post-process composite. Fragment-only (uses `gl_FragCoord` for dither). Requires `sky` and `windField` (set 0 binding 27). |
 | `Gerstner.glsl` | Gerstner sum returning a `WaterWaveField` (height, exact gradient, horizontal displacement, swell profile/slope, calm mask) plus `waterRippleNormal()` for the sub-tessellation shading normal. Wave direction and amplitude are caller-supplied, already wind-blended. |
 
 ## Sky and atmosphere model
@@ -119,6 +120,62 @@ Documented approximations and limitations:
   blue-noise texture.
 - The 0.7 step factor and fixed step budget trade some thin-shape accuracy for
   bounded cost.
+
+## Ground flying dust
+
+`Dust.glsl` adds a procedural flying-dust volumetric layer above the ground,
+composited by the post-process pass as step 7.7 between the tree-emitter halo
+(step 7.6) and the atmosphere/fog step 8, so fog applies to the dust too. It
+simulates no particles: every sample is a pure function of world position and
+the shared clocks, evaluated along the view ray.
+
+- **Shape:** a horizontal slab `[baseHeight, baseHeight + height]` with
+  `base = sky.dustMode.w` and `height = max(sky.dustShape.x, 0.1)` metres. The
+  ray/slab intersection handles horizontal rays inside the slab, clamps the
+  entry to `t >= 0` and the exit to `min(maxT, sky.dustMode.z)`, and returns
+  zero on a miss or empty interval.
+- **Shared wind:** the shared wind field is sampled once per ray at a probe
+  inside the slab (`t0 + min(t1 - t0, height) * 0.25`, y clamped inside the
+  layer) with `windSVF(probe, windTime)` (m/s). `windSpeed` and
+  `sky.dustWarp.z` (windResponse, clamped 0..4) modulate lift/density through
+  `windGain = mix(0.2, 1.0, smoothstep(0, 1, clamp(windSpeed * windResponse *
+  0.12, 0, 1)))`: calm air keeps faint ground dust, strong wind and tornadoes
+  lift more. The local direction (`windDir`, fallback `(1, 0, 0.15)`) stretches
+  the noise domain along the flow into wind-aligned streaks.
+- **Advection and warp:** `sky.dustWind.xy` is the host-integrated shared-wind
+  drift in metres; the noise domain is `q = (p.x - drift.x, p.y - base,
+  p.z - drift.y) * noiseScale` (`noiseScale = sky.dustShape.z`, 1/m), stretched
+  along `windDir`, then warped by `dustDomainWarp(q, windTime * max(speed, 0),
+  sky.dustWarp.x)`. `dustDomainWarp` uses three decorrelated, time-scrolled
+  `sdfNoise` samples (zero samples when the warp amount is 0).
+- **Noise:** one octave loop evaluates a single `sdfNoise` per octave (budget
+  `octaves = clamp(int(sky.dustShape.w + 0.5), 1, 6)`) and accumulates both
+  signed FBM (`n * amp`) and turbulence (`abs(n) * amp`), normalized and mixed
+  by `sky.dustWarp.y`. Coverage is `smoothstep(1 - coverage * 0.9, 1 -
+  coverage * 0.9 + 0.35, field)` with `coverage = clamp(sky.dustShape.y, 0, 1)`.
+  The vertical profile `smoothstep(0, 0.08, h) * pow(max(1 - h, 0), 1.35)`
+  keeps density near the ground with a soft ground fade and a top fade to 0 at
+  `h = 1`.
+- **March and budget:** front-to-back over `steps = clamp(int(sky.dustMode.y +
+  0.5), 8, 64)` with a `gl_FragCoord` hash dither on the start offset, a
+  transmittance early-out at 0.02, and `dt = (t1 - t0) / steps`. Extinction is
+  `sigma = shape * heightProfile * windGain * density * 0.6` (1/m; default
+  density 0.35 gives up to 0.21 1/m) and `sigma * dt` is integrated as
+  `a = 1 - exp(-sigma * dt)`. The returned `vec4(accum, 1 - trans)` is
+  premultiplied, composited as `finalColor = finalColor * (1 - dust.a) +
+  dust.rgb`. Disabled mode costs one `sky.dustMode.x` compare in the consumer
+  plus an early-out.
+- **Lighting:** ambient mixes the sampled sky colour with a neutral dark
+  ambient and keeps a floor scaled by `dayFactor` so dust stays readable at
+  night; a sun forward-scattering lobe (`0.45 + 0.55 * pow(max(dot(dir, sun),
+  0), 4)`) scales with day. `sky.dustColor.rgb` and `sky.dustMaterial.y`
+  (brightness) tint and scale the result.
+- **Limitations:** fragment-stage only (`gl_FragCoord` dither); the cost per
+  pixel is `steps * (3 * warpSamples + octaves)` `sdfNoise` evaluations plus
+  one `windSVF` call per ray, default `steps = 20` and `octaves = 3-4`; lower
+  the budgets when the frame time is tight. The single wind probe per ray means
+  wind variation across the ray is represented by one local direction/speed
+  rather than integrated per step.
 
 ## Wind field
 

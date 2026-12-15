@@ -1,8 +1,8 @@
 #ifndef SKY_UNIFORM_GLSL
 #define SKY_UNIFORM_GLSL
 
-// Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF UBO
-// (std140, 704 B), set=0 binding=6.
+// Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
+// flying-dust UBO (std140, 800 B), set=0 binding=6.
 // Single definition shared with the CPU: vulkan/ubo/SkyUniform.hpp — same
 // names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
@@ -42,8 +42,10 @@
 //   then the atmospheric-SDF block (weather/AtmosphericSdfSettings):
 //   atmSdfMode 560, atmSdfLayout 576, atmSdfMaterial 592, atmSdfColor 608,
 //   atmSdfScale 624, atmSdfRotation 640, atmSdfPrimitive0 656,
-//   atmSdfPrimitive1 672, atmSdfExtras 688.
-// 704 is the std140 block size (multiple of 16, 44 x vec4).
+//   atmSdfPrimitive1 672, atmSdfExtras 688, then the ground flying-dust block
+//   (weather/DustSettings): dustMode 704, dustShape 720, dustWarp 736,
+//   dustMaterial 752, dustColor 768, dustWind 784.
+// 800 is the std140 block size (multiple of 16, 50 x vec4).
 // Flags are uint (compare with == 0u / != 0u).
 struct SkyUniform {
     vec3 horizonColor;      // offset   0
@@ -222,6 +224,17 @@ struct SkyUniform {
     vec4 atmSdfPrimitive0;       // offset 656  brush params0 packed by sdfType
     vec4 atmSdfPrimitive1;       // offset 672  brush params1 packed by sdfType
     vec4 atmSdfExtras;           // offset 688  x seed, y positionMode (0 Fibonacci, 1 blue noise, 2 Perlin FBM), z fbmFrequency, w fbmOctaves
+
+    // ── Ground flying dust (weather/DustSettings) ──
+    // Procedural volumetric dust layer ray marched in the post-process before
+    // the atmosphere and driven by the shared wind field. dustMode.x is the
+    // master gate; dustWind.xy is the host-integrated shared-wind drift (m).
+    vec4 dustMode;               // offset 704  x enabled 0/1, y steps (8..64), z maxDistance (m), w baseHeight (m)
+    vec4 dustShape;              // offset 720  x height (m), y coverage (0..1), z noiseScale (1/m), w fbmOctaves (1..6)
+    vec4 dustWarp;               // offset 736  x domainWarp (0..4), y turbulence (0..1), z windResponse (0..4), w speed (0..5)
+    vec4 dustMaterial;           // offset 752  x density (0..2), y brightness (0..3), zw reserved 0
+    vec4 dustColor;              // offset 768  rgb color, w reserved 0
+    vec4 dustWind;               // offset 784  xy host-integrated shared-wind drift (m), zw reserved 0
 };
 
 #endif // SKY_UNIFORM_GLSL

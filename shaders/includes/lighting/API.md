@@ -19,3 +19,5 @@ float sceneLightAttenuation(vec3 coefficients, float distanceToLight);
 
 - [`../../ubo/API.md`](../../ubo/API.md) — `UniformObject` light records.
 - [`../solid/API.md`](../solid/API.md) — `shadeSolidSurface()` light loop.
+- [`../../renderer/foliage/API.md`](../../renderer/foliage/API.md) — leaf-card point-light loop (unshadowed).
+- [`../../renderer/tree/API.md`](../../renderer/tree/API.md) — tree-impostor point-light loop (unshadowed).

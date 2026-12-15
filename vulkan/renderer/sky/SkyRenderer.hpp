@@ -12,6 +12,8 @@
 #include <array>
 #include "../CommandBufferState.hpp"
 
+namespace weather { struct DustSettings; }
+
 class SkyRenderer : public Renderer {
 public:
     explicit SkyRenderer();
@@ -34,6 +36,13 @@ public:
     // Attach the dynamic ground-snow block (weather/SnowSettings); shares the
     // sky UBO, no extra binding.
     void setSnowSettings(weather::SnowSettings* snow);
+    // Attach the procedural ground flying-dust block (weather/DustSettings);
+    // shares the sky UBO, no extra binding.
+    void setDustSettings(weather::DustSettings* dust);
+    // Accumulated dust wind drift (world metres): host-integrated from the
+    // shared wind field so the dust volume drifts with the live wind.
+    // Forwarded to the SkySphere UBO.
+    void setDustWindDrift(const glm::vec2& drift);
     void setCloudTime(float t);
     // Accumulated cloud wind drift (world metres): host-integrated from the
     // shared wind field's ambient velocity so the cloud pattern travels with
@@ -207,8 +216,10 @@ private:
     CloudSettings* pendingClouds = nullptr;
     AtmosphereSettings* pendingAtmosphere = nullptr;
     weather::SnowSettings* pendingSnow = nullptr;
+    weather::DustSettings* pendingDust = nullptr;
     float pendingCloudTime = 0.0f;
     glm::vec2 pendingCloudWindDrift{0.0f};
+    glm::vec2 pendingDustWindDrift{0.0f};
     bool pendingCloudsEnabled = true;
     bool hasPendingCloudsEnabled = false;
 

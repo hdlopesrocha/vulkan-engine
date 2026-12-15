@@ -38,6 +38,9 @@ public:
     /// vegetationScaled: pass (Settings::vegetationRenderScale < 1). When true
     /// the composite resolves the vegetation depth with the closest of the
     /// 2x2 taps instead of one bilinear sample (perf report 22 M12).
+    /// emitterPosition/emitterColor/emitterIntensity/emitterRadius: optional
+    /// additive tree-emitter halo (world centre, linear colour, glow strength,
+    /// halo radius in metres). Disabled when emitterIntensity <= 0.
     void render(VulkanApp* app, VkCommandBuffer cmd,
                 VkImageView sceneColorView, VkImageView sceneDepthView,
                 VkImageView waterColorView,
@@ -60,7 +63,11 @@ public:
                 float windTime = 0.0f,
                 VkBuffer skyBuffer = VK_NULL_HANDLE,
                 const glm::vec3& sunDirection = glm::vec3(0.0f, 1.0f, 0.0f),
-                float dayFactor = 1.0f);
+                float dayFactor = 1.0f,
+                const glm::vec3& emitterPosition = glm::vec3(0.0f),
+                const glm::vec3& emitterColor = glm::vec3(0.0f),
+                float emitterIntensity = 0.0f,
+                float emitterRadius = 0.0f);
 
     VkSampler getLinearSampler() const { return linearSampler; }
 

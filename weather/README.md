@@ -9,7 +9,7 @@ values.
 The authored settings blocks it drives are plain POD structs that live here
 (`SkySettings`, `NightSettings`, `StarSettings`, `MoonSettings`,
 `AuroraSettings`, `CloudSettings`, `AtmosphereSettings`,
-`AtmosphericSdfSettings`, `WindSettings`, `SnowSettings`). Each
+`AtmosphericSdfSettings`, `WindSettings`, `SnowSettings`, `DustSettings`). Each
 `Scene` owns one `SceneEnvironment` (`scenes/SceneEnvironment.hpp`) containing
 its own `WeatherSystem`, those blocks and the scene's independent
 `LightCollection`; there is no application-global weather system or sun. On a
@@ -25,10 +25,11 @@ the active scene through the live mirror.
 | File | Purpose |
 |---|---|
 | `WeatherSeason.hpp/.cpp` | `Season` enum, `kSeasonNames`/`kSeasonCount` and `builtInSeasonState()`, the built-in palette for each season. |
-| `WeatherPreset.hpp/.cpp` | `Preset` enum, `kPresetNames`/`kPresetCount` and `applyPreset()`, the cloud/fog/light/wind/snow modifiers applied on top of a season. |
+| `WeatherPreset.hpp/.cpp` | `Preset` enum, `kPresetNames`/`kPresetCount` and `applyPreset()`, the cloud/fog/light/wind/snow/dust modifiers applied on top of a season. |
 | `WeatherTimeOfDay.hpp/.cpp` | `TimeOfDay` enum, `kTimeOfDayNames`/`kTimeOfDayCount` and `applyTimeOfDay()`, the diurnal sun/sky/star/temperature profile. |
-| `WeatherState.hpp/.cpp` | The `State` POD (day sky, nested `night`/`stars`/`moon`/`aurora` blocks, clouds, fog, water, wind, foliage, `snow`) and `lerpState()`. |
+| `WeatherState.hpp/.cpp` | The `State` POD (day sky, nested `night`/`stars`/`moon`/`aurora` blocks, clouds, fog, water, wind, foliage, `snow`, `dust`) and `lerpState()`. |
 | `SnowSettings.hpp/.cpp` | Dynamic ground-snow block: temperature/lapse, melt/freeze, slope, organic noise, SDF height, colour and roughness; `lerpSnow()`. |
+| `DustSettings.hpp/.cpp` | Procedural ground flying-dust block: master enable, extinction density, coverage, layer height/base altitude, 3D noise scale/octaves/turbulence/domain warp, wind response/speed, raymarch steps/max distance, brightness and albedo colour; `lerpDust()`. |
 | `SkySettings.hpp` | Sky dome authoring block: day gradient plus the nested `NightSettings night`, `StarSettings stars`, `MoonSettings moon` and `AuroraSettings aurora` blocks. Read by the sky renderer and the Sky/Night/Stars/Moon/Aurora tabs. |
 | `NightSettings.hpp/.cpp` | Night gradient (horizon/zenith colour and intensity) the shader fades into as the sun sets; `lerpNight()`. |
 | `StarSettings.hpp/.cpp` | Procedural star intensity and the real Milky Way photo (enable, radiance, galactic tilt/yaw); `lerpStars()`. |
@@ -40,7 +41,7 @@ the active scene through the live mirror.
 | `AtmosphericSdfSettings.hpp/.cpp` | Atmospheric SDF weather-mode block: master `enabled`, infinite/distance-fade repetition, `sdfType` (BrushEntry ids 0..12), shape scale/rotation/rotation speed, brush primitive parameters (capsule, torus, tapered cylinder/capsule, prism), configurable positioning (`positionMode`: 0 Fibonacci golden-ratio sequence, 1 procedural blue-noise IGN, 2 Perlin FBM; `jitter` 0..0.25 cell-unit offset amplitude for all modes, `seed` per-mode sequence/noise offset, `fbmFrequency` 0.01..8 cell-space frequency, `fbmOctaves` 1..8), spacing and distance range (`fadeStart`, `fadeEnd`, `maxDistance`, `steps`), appearance (`opacity`, `emission`, `roughness`, `color`) and the conservative `boundRadius()` used for raymarch pruning. |
 | `WindSettings.hpp` | Shared ambient wind block: `enabled` master plus fBm velocity field terms and per-blade sway detail. Owned here, instanced by `VegetationRenderer` and driven by weather; a false master also zeroes the shared WindField UBO. |
 | `weather/detail/WeatherSerialize.hpp` | Internal binary helpers for the scene weather block (POD value/block read-write with a byte-size guard). Not part of the public API. |
-| `WeatherSystem.hpp/.cpp` | Orchestrator: per-scene selection state, capture/write of the live settings, transitions, dynamic snow block, the moon orbit and the versioned scene-bundle save/load of the complete authored state. `rebindTargets()` switches the live blocks/light collection on scene activation without resetting the scene's authored palettes. |
+| `WeatherSystem.hpp/.cpp` | Orchestrator: per-scene selection state, capture/write of the live settings, transitions, live snow and dust blocks, the moon orbit and the versioned scene-bundle save/load of the complete authored state. `rebindTargets()` switches the live blocks/light collection on scene activation without resetting the scene's authored palettes. |
 | `detail/WeatherLerp.hpp` | Internal, header-only scalar/vector/flag/shortest-arc primitives shared by the per-type blend helpers. Not part of the public API. |
 
 ## File organisation
@@ -56,7 +57,8 @@ rule ([`../docs/coding-rules.md`](../docs/coding-rules.md)):
 - Blend helpers sit next to the type they blend: `lerpNight` in
   `NightSettings.hpp`, `lerpStars` in `StarSettings.hpp`, `lerpMoon` in
   `MoonSettings.hpp`, `lerpAurora` in `AuroraSettings.hpp`, `lerpSnow` in
-  `SnowSettings.hpp` and `lerpState` in `WeatherState.hpp`.
+  `SnowSettings.hpp`, `lerpDust` in `DustSettings.hpp` and `lerpState` in
+  `WeatherState.hpp`.
 - There is no umbrella re-export header. Include the owning header directly
   (`SkySettings.hpp`, `CloudSettings.hpp`, ... or `WeatherSystem.hpp` when the
   orchestrator is what you use). `WeatherSystem.hpp` is the composition point
@@ -72,7 +74,7 @@ A look is the product of three independent selections:
 |---|---|---|
 | **Season** | Spring, Summer, Autumn, Winter | Base sun colour/intensity, day/night sky gradients, star/Milky-Way radiance, moon, aurora enable/intensity (Winter only), cloud tint/coverage, fog colour/density, water tint/caustics, wind peak/evolution, ground-snow temperature/amount, foliage tint/strength. |
 | **Time of Day** | Dawn, Morning, Noon, Afternoon, Sunset, Night | Sun azimuth/elevation, sun tint and intensity multiplier, additive sky warmth, air-temperature offset. The sky shader fades stars/Milky Way and the aurora by the live sun elevation, so lowering the sun anywhere reveals them. |
-| **Weather** | Clear, Partly Cloudy, Overcast, Rain, Storm, Fog, Snow | Cloud coverage/density/exposure/tint, sunlight dimming, sky desaturation/darkening, fog scale, wind scale, star and aurora visibility, water/caustic dimming, snow amount/temperature. |
+| **Weather** | Clear, Partly Cloudy, Overcast, Rain, Storm, Fog, Snow | Cloud coverage/density/exposure/tint, sunlight dimming, sky desaturation/darkening, fog scale, wind scale, star and aurora visibility, water/caustic dimming, snow amount/temperature, dust enable/density (Storm and Fog enable it). |
 
 The Weather tab also exposes a continuous **Season Slide**: the scroll position
 0..4 blends Spring, Summer, Autumn and Winter palettes, while the season
@@ -84,8 +86,8 @@ weather modulates the rest. The default selection is **Summer / Partly Cloudy /
 Afternoon**, which reproduces the engine's pre-weather defaults, so enabling the
 system on a fresh scene changes nothing until another selection is made.
 
-`State` is deliberately GPU-independent and groups the celestial/snow values
-into the same POD blocks the renderers read. `WeatherSystem::capture()` samples
+`State` is deliberately GPU-independent and groups the celestial/snow/dust
+values into the same POD blocks the renderers read. `WeatherSystem::capture()` samples
 the active scene's first directional light (`LightCollection`), `SkySettings`,
 `CloudSettings`, `AtmosphereSettings` (only the fog/scattering fields; `atmosphericSdf` stays live/user-owned), water layer 0 and the shared
 `WindSettings` into a `State`; `write()` pushes a `State` back. A selection
@@ -93,14 +95,15 @@ change captures the current look, computes the target, and blends every field
 with smoothstep over `transitionSeconds` (0 = instant). Once a transition
 finishes the system stops writing, so manual edits in the editor tabs stick.
 Each scene owns its own system: switching tabs preserves that scene's season,
-preset, time of day, palettes, snow and transition state. The complete authored
-state is also written into V5 `.scene` bundles by `WeatherSystem::save()` and
-restored by `load()`; borrowed renderer targets are not serialized. The
-weather-system block is format version 2 (which added the aurora block) and the
-enclosing `SceneEnvironment` document is format version 4: version 2 added
-aurora, version 3 added the nested `AtmosphereSettings::atmosphericSdf` block,
-and version 4 adds its positioning fields (`positionMode`, `fbmFrequency`,
-`fbmOctaves`); older files are rejected instead of misread.
+preset, time of day, palettes, snow, dust and transition state. The complete
+authored state is also written into V5 `.scene` bundles by `WeatherSystem::save()`
+and restored by `load()`; borrowed renderer targets are not serialized. The
+weather-system block is format version 3 (version 2 added the aurora block,
+version 3 adds the dust block) and the enclosing `SceneEnvironment` document is
+format version 4 (version 2 added aurora, version 3 added the nested
+`AtmosphereSettings::atmosphericSdf` block, and version 4 adds its positioning
+fields `positionMode`, `fbmFrequency`, `fbmOctaves`); older files are rejected
+instead of misread.
 
 ## What it writes
 
@@ -112,6 +115,7 @@ and version 4 adds its positioning fields (`positionMode`, `fbmFrequency`,
 | `AtmosphereSettings` | Fog colour, height/distance density, Rayleigh/Mie scale, sun scattering and ambient tinting. Quality/step budget, `raysEnabled` and the nested `atmosphericSdf` block stay user-owned (weather never writes them; `atmosphericSdf` persists across transitions). |
 | `WaterSettings` | A tint relative to each layer's authored look: `waterColor *= waterTint`, `causticColor *= causticTint`, `reflectionStrength *= waterReflectionScale`, then the app re-uploads every layer's GPU parameters through the configured callback. |
 | Snow (`SnowSettings`) | Live block uploaded in the sky UBO: temperature/lapse/melt/freeze, amount, SDF height, slope thresholds, organic noise, colour/roughness. The raymarch folds it into the field and the solid shader blends the albedo. |
+| Dust (`DustSettings`) | Live block uploaded in the sky UBO (`dustMode`/`dustShape`/`dustWarp`/`dustMaterial`/`dustColor`/`dustWind`): procedural 3D noise + fBm + turbulence volume, animated domain warp, ground layer height/base altitude, shared-wind response, raymarch steps/range, brightness and colour. The post-process composites it before the atmosphere. |
 | Foliage | `foliageTint` and `foliageTintStrength` are uploaded in the scene UBO. `shaders/includes/weather/Foliage.glsl` applies them to grass blades/impostors, `MaterialKind::Foliage` solid materials (grass biome layers + tree leaves) and the captured leaf mask of tree impostors, preserving the albedo luminance. |
 | Wind (`WindSettings`) | `fbmAmplitude` (peak m/s) and `speed` (evolution) only; the rest of the block (`enabled`, fBm shape, per-blade sway) stays authored in the Wind tab. The single live instance is `VegetationRenderer::getWindSettings()` and feeds vegetation, clouds, water and fire; the Minimal graphics preset clears its `enabled` master. |
 
@@ -122,7 +126,7 @@ quality/look choices authored in their tabs.
 ## Editing
 
 `widgets/weather/WeatherWidget` is a single window with tabs for Weather,
-Season, Snow, Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere,
+Season, Snow, Dust, Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere,
 Atmospheric SDF, Water, Wind and Wind Trails. The former standalone Lights/Sky/Clouds/Atmosphere/Water/Wind
 windows are no longer registered; their content lives in
 `widgets/weather/components/` and is reused inside the weather tabs. The Lights
@@ -189,14 +193,55 @@ reveals it). `WeatherSystem::write()` clamps the live block: `intensity` and
 `speed` >= 0, `coverage`/`glow` in 0..1, `height` in 0.05..1, `twist` in 0..4,
 `iterations` in 8..48 and colours >= 0, preserving `enabled`.
 
+## Dust
+
+`State::dust` is a `DustSettings` block describing a **procedural volumetric
+ground flying-dust layer** (no particles). The shader builds the density field
+from 3D fBm/turbulence noise with animated domain warping over a ground-hugging
+layer and ray marches it in the post-process before the atmosphere composite,
+driven by the shared wind velocity field.
+
+| Field | Units / default | Meaning |
+|---|---|---|
+| `enabled` | `false` | Master toggle; off preserves the baseline. |
+| `density` | 0..2, `0.35` | Extinction multiplier. |
+| `coverage` | 0..1, `0.5` | Noise threshold/density coverage. |
+| `height` | m, `45` | Ground layer thickness. |
+| `baseHeight` | m, `0` | Ground reference altitude / world Y. |
+| `noiseScale` | 1/m, `0.018` | 3D noise frequency. |
+| `octaves` | int 1..6, `3` | fBm/turbulence octaves. |
+| `turbulence` | 0..1, `0.55` | Turbulence/ridged mixing. |
+| `domainWarp` | 0..4, `0.65` | Animated domain-warp amplitude. |
+| `windResponse` | 0..4, `1.0` | Shared-wind speed/direction gain. |
+| `speed` | 0..5, `1.0` | Dust animation/warp speed multiplier. |
+| `steps` | int 8..64, `20` | Raymarch steps. |
+| `maxDistance` | m, `350` | Raymarch reach cap. |
+| `brightness` | 0..3, `1.0` | Scattered radiance multiplier. |
+| `color` | RGB `(0.72, 0.62, 0.46)` | Dust albedo/tint. |
+
+`lerpDust()` blends fields linearly, switches `enabled` at the halfway point
+and rounds `octaves` (clamped 1..6) and `steps` (clamped 8..64).
+`WeatherSystem` captures/blends `State::dust` and writes the live `dust_` block
+exposed through `WeatherSystem::dustSettings()` (same pattern as
+`snowSettings()`). `write()` sanitises every live value while preserving
+`enabled`. Built-in seasons keep dust disabled (default). Weather presets apply
+`dustDensityMul` to the density; **Storm** (`1.8`) and **Fog** (`1.2`) force
+`enabled` on and lift a zero density to `0.35`, while the other presets never
+enable it and use multipliers `<= 1`. `applyPreset()` follows the same pattern
+as snow.
+
 ## Headless selection
 `WeatherSystem::applyEnvOverrides()` reads `VULKAN_SEASON`, `VULKAN_WEATHER`
 and `VULKAN_TIME` to select a look at boot, plus `VULKAN_SNOW`,
 `VULKAN_SNOW_AMOUNT`, `VULKAN_SNOW_TEMP`, `VULKAN_SNOW_HEIGHT`,
-`VULKAN_AURORA` and `VULKAN_AURORA_INTENSITY` to force the ground-snow and
-aurora blocks for captures. With scene-owned weather the active scene is
-initialized at boot and the same overrides are reasserted after every scene
-switch/load, so headless captures remain deterministic.
+`VULKAN_AURORA`, `VULKAN_AURORA_INTENSITY`, `VULKAN_DUST` and
+`VULKAN_DUST_DENSITY` to force the ground-snow, aurora and dust blocks for
+captures. `VULKAN_DUST=0` disables dust, any other value enables it (lifting a
+non-positive density to `0.35`), and `VULKAN_DUST_DENSITY=<x>` sets the live
+density (>= 0). The `[Weather]` log line reports `dust=<0|1>` and
+`dustDensity=<...>`. With scene-owned weather the active scene is initialized at
+boot and the same overrides are reasserted after every scene switch/load, so
+headless captures remain deterministic.
 
 ## Related documentation
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <glm/glm.hpp>
+
 #include "AttractorDistribution.hpp"
 #include "CrownShape.hpp"
 #include "FoliageParameters.hpp"
@@ -51,7 +53,27 @@ struct TreeParameters {
     // steep cost in nodes/mesh work; 2.0 is the visual sweet spot.
     float meshMinSize = 2.0f;
 
+    // ── Light emission (crown-center light; disabled by default) ─────────
+    bool emitLight = false;                    // master toggle
+    glm::vec3 lightColor{1.0f, 0.78f, 0.45f}; // warm golden light colour
+    float lightIntensity = 400.0f;             // point-light radiance multiplier
+    float lightRange = 500.0f;                 // point-light cutoff in world units (0 = unlimited)
+    float lightGlow = 1.0f;                    // visible halo radiance multiplier (0..5)
+
     bool operator==(const TreeParameters&) const = default;
+
+    // True when only the light-emission fields differ, so toggling light
+    // settings never rebuilds the skeleton or restamps the octree.
+    bool sameGeometry(const TreeParameters& other) const {
+        TreeParameters a = *this;
+        TreeParameters b = other;
+        a.emitLight = b.emitLight = false;
+        a.lightColor = b.lightColor = glm::vec3(0.0f);
+        a.lightIntensity = b.lightIntensity = 0.0f;
+        a.lightRange = b.lightRange = 0.0f;
+        a.lightGlow = b.lightGlow = 0.0f;
+        return a == b;
+    }
 };
 
 } // namespace tree

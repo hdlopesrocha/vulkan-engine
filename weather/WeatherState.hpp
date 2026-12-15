@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 
 #include "AuroraSettings.hpp"
+#include "DustSettings.hpp"
 #include "MoonSettings.hpp"
 #include "NightSettings.hpp"
 #include "SnowSettings.hpp"
@@ -11,10 +12,10 @@
 // GPU-independent look captured/blended by WeatherSystem.
 //
 // `State` is the set of atmosphere parameters a weather look drives. Day-sky
-// values are flat; the celestial and snow groups reuse the authored POD blocks
-// so capture/write stays one plain copy per group. WeatherSystem captures the
-// live values into a State, blends two States and writes the result back, so a
-// transition never depends on the UI-facing settings layout.
+// values are flat; the celestial, snow and dust groups reuse the authored POD
+// blocks so capture/write stays one plain copy per group. WeatherSystem
+// captures the live values into a State, blends two States and writes the
+// result back, so a transition never depends on the UI-facing settings layout.
 namespace weather {
 
 // Every value is authored in the same units as the settings struct it is
@@ -93,6 +94,9 @@ struct State {
 
     // ── Ground snow ──────────────────────────────────────────────────────
     SnowSettings snow;
+
+    // ── Ground flying dust ───────────────────────────────────────────────
+    DustSettings dust;
 };
 
 // Component-wise linear blend used by WeatherSystem transitions. Enumerated

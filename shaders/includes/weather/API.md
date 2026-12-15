@@ -2,8 +2,8 @@
 
 The complete weather/environment shader library: atmosphere and fog, three-tier
 SDF clouds, direction-space stars and the celestial star map/moon, IFS aurora
-curtains, the shared wind field, the Gerstner water surface and dynamic ground
-snow.
+curtains, the shared wind field, the Gerstner water surface, procedural ground
+flying dust and dynamic ground snow.
 
 ## Entry points / bindings
 
@@ -35,6 +35,10 @@ layout(set = 0, binding = 27) uniform WindFieldBlock {
 
 `Gerstner.glsl` is a pure function include with no descriptor bindings. Snow
 requires the canonical `SkyUniform` block as `sky` (set 0 binding 6).
+`Dust.glsl` requires the canonical `sky` block and the shared `windField`
+block (set 0 binding 27, declared by `WindField.glsl`, which `Dust.glsl`
+includes); it also includes `../noise/Perlin.glsl` and `../sdf/SdfNoise.glsl`
+itself and is fragment-stage only because its march dithers with `gl_FragCoord`.
 `Aurora.glsl` requires `sky` and `skyAuroraTex` (binding 33), and includes
 `AuroraIfs.glsl` itself (which pulls `noise/Perlin.glsl`);
 `AuroraIfs.glsl` has no descriptor bindings. `AtmosphericSdf.glsl`
@@ -96,6 +100,80 @@ opacity, z emission, w roughness), `atmSdfColor` (rgb colour, w boundRadius),
 `BrushSdfRenderer::updateParams`), `atmSdfExtras` (x seed, y positionMode
 0 Fibonacci / 1 blue noise / 2 Perlin FBM, z fbmFrequency 0.01..8, w
 fbmOctaves 1..8).
+
+### `Dust.glsl`
+
+Procedural ground flying-dust volume raymarched in the post-process composite
+(step 7.7, before atmosphere). No particle simulation: a world-space slab of
+animation-warped 3D value noise driven by the shared wind field. Includes
+`../noise/Perlin.glsl`, `../sdf/SdfNoise.glsl` and `WindField.glsl` itself
+(guard `DUST_GLSL`).
+
+- `bool dustFiniteScalar(float v)` / `bool dustFinite3(vec3 v)` /
+  `bool dustFinite4(vec4 v)` / `bool dustFiniteSettings()` — finite guards
+  (`!(isnan || isinf)`); `dustFiniteSettings()` checks `sky.dustMode`,
+  `dustShape`, `dustWarp`, `dustMaterial`, `dustColor` and `dustWind`.
+- `vec3 dustDomainWarp(vec3 q, float time, float amount)` — animated domain
+  warp: three decorrelated, time-scrolled `sdfNoise` samples at offsets
+  `(0, 0, time*0.11)`, `(17.3, 5.7, 41.1 + time*0.09)` and
+  `(-29.5, 43.2, 11.7 - time*0.07)` form `warp = vec3(n0, n1, n2) * 2 - 1` in
+  `[-1, 1]^3`; returns `q + warp * amount` (returns `q` without samples when
+  `amount <= 0`). `amount` is in noise-cell units.
+- `vec4 raymarchGroundDust(vec3 origin, vec3 dir, float maxT, vec3 skyRadiance,
+  vec3 sunDir, float dayFactor, float windTime)` — entry point. Returns
+  premultiplied scattered radiance (rgb) and opacity (a):
+  `finalColor = finalColor * (1.0 - dust.a) + dust.rgb`. Early-outs with
+  `vec4(0)` when `sky.dustMode.x < 0.5`, `max(sky.dustMaterial.x, 0) <= 0`,
+  `maxT <= 0`, any input/setting is non-finite, or the ray misses the slab.
+
+Slab intersection uses `base = sky.dustMode.w` and `height =
+max(sky.dustShape.x, 0.1)` (metres); horizontal rays inside the slab start at
+`t0 = 0`, otherwise the ray/slab interval is clamped to `t0 >= 0` and
+`t1 <= min(maxT, max(sky.dustMode.z, 0))`. The shared wind field is sampled
+once per ray at `probe = origin + rd * (t0 + min(t1 - t0, height) * 0.25)`
+(clamped into the slab) via `windSVF(probe, windTime)` (m/s):
+`windResponse = clamp(sky.dustWarp.z, 0, 4)`, `windGain = mix(0.2, 1.0,
+smoothstep(0, 1, clamp(windSpeed * windResponse * 0.12, 0, 1)))`, streak
+direction `windDir = windSpeed > 1e-4 ? localWind / windSpeed : (1, 0, 0.15)`.
+
+Domain and noise: `q = (p.x - sky.dustWind.x, p.y - base, p.z -
+sky.dustWind.y) * max(sky.dustShape.z, 1e-4)`, then `q -= windDir * (dot(q,
+windDir) * 0.45 * clamp(windSpeed * windResponse * 0.1, 0, 1))`, then
+`dustDomainWarp(q, windTime * max(sky.dustWarp.w, 0), clamp(sky.dustWarp.x, 0,
+4))`. One octave loop (`octaves = clamp(int(sky.dustShape.w + 0.5), 1, 6)`,
+one `sdfNoise` per octave) accumulates signed FBM `n * amp` and turbulence
+`abs(n) * amp` (n = `sdfNoise(q * frequency) * 2 - 1`), normalized:
+`fbm01 = clamp(fbmSigned * invNorm * 1.5 + 0.5, 0, 1)`, `turb01 =
+clamp(turbulence * invNorm * 1.6, 0, 1)`, `field = mix(fbm01, turb01,
+clamp(sky.dustWarp.y, 0, 1))`. Coverage `coverage = clamp(sky.dustShape.y, 0,
+1)` shapes `shape = smoothstep(1 - coverage * 0.9, 1 - coverage * 0.9 + 0.35,
+field)`. Vertical profile with `h = clamp((p.y - base) / height, 0, 1)`:
+`smoothstep(0, 0.08, h) * pow(max(1 - h, 0), 1.35)`.
+
+March: `steps = clamp(int(sky.dustMode.y + 0.5), 8, 64)`, `dt = (t1 - t0) /
+steps`, start dither `clamp(sdfHash(vec3(gl_FragCoord.xy * 0.61, 13.7)), 0,
+0.999)`, front-to-back with break at `trans < 0.02`. Extinction
+`sigma = shape * heightProfile * windGain * density * 0.6` (1/m, `density =
+max(sky.dustMaterial.x, 0)`; base coefficient 0.6 1/m per unit density, so the
+default 0.35 gives up to 0.21 1/m), `a = 1 - exp(-sigma * dt)`, `accum +=
+scatterColor * (a * trans)`, `trans *= 1 - a`. Lighting: `ambient =
+mix(vec3(0.055, 0.06, 0.075), max(skyRadiance, 0), 0.65) * (0.35 + 0.65 *
+dayFactor)`, forward lobe `0.45 + 0.55 * pow(max(dot(dir, sun), 0), 4)`,
+`scatterColor = sky.dustColor.rgb * max(sky.dustMaterial.y, 0) * (ambient +
+vec3(1, 0.96, 0.88) * forward * day * 1.1)`; the ambient floor keeps dust
+readable at night. Returns `vec4(accum, clamp(1 - trans, 0, 1))`.
+
+Units contract: world positions in metres, directions normalized internally,
+`maxT` and `dustMode.z`/`dustMode.w`/`dustShape.x` in metres, `dustShape.z`
+(noiseScale) in 1/m, `dustWind.xy` host-integrated drift in metres,
+`dustMaterial.x` density dimensionless (extinction coefficient scale 0.6 1/m),
+`dustMaterial.y` brightness dimensionless, `dustColor.rgb` linear tint,
+`dustWarp.w` speed scales `windTime` (dimensionless), `dustWarp.x`/`.y`/`.z`
+dimensionless. Performance: per pixel cost is one `windSVF` call plus
+`steps * (3 * warpSamples + octaves)` `sdfNoise` evaluations (warp skipped at
+amount 0); default budget 20 steps and 3-4 octaves, clamp 8..64 steps and 1..6
+octaves. Disabled mode (`sky.dustMode.x < 0.5`) costs one uniform compare in
+the post-process consumer. Fragment-stage only (`gl_FragCoord`).
 
 ### `Clouds.glsl`
 
@@ -277,6 +355,17 @@ Shared constants:
 - Cloud functions read `sky`; the tier order is 0 low, 1 mid, 2 high. `Clouds.glsl` owns the shared wind sampling (`windSVF`) and the SDF puff field.
 - Stars and the celestial map are functions of the **view direction**, never screen-space positions, so the sky dome and the equirectangular probe agree. `CelestialSphere.glsl` needs `skyStarMap` at binding 29 and the lunar albedo/normal/packed-surface maps at bindings 30/31/32.
 - `Aurora.glsl` is a pure function of `dir`, the `sky.aurora*` fields, the global sky clock (`sky.auroraTime`, scaled by `auroraSpeed`) and the frame's layer of `skyAuroraTex` (binding 33, layer `sky.auroraFrame`). The texture is produced before the sky pass by [`computation/weather/`](../../computation/weather/API.md); the 3-layer array is a frame-in-flight ring, not temporal accumulation, and each frame replays deterministic per-thread orbits, so the density is stable and only the twist phase animates it. Both sky shaders call `auroraRadiance(dir, 1 - dayFactor)` and add it before the cloud march. Zero is returned when `auroraEnabled == 0u`, by day, below the horizon or outside the texture patch, so an aurora-free sky is unchanged. Values are sanitised by `SkySphere::fillSkyUniform` (`weather/AuroraSettings.hpp`); the domain constants are duplicated in `SkyRenderer.cpp` and must match `AuroraIfs.glsl`. Limitations: fixed 256x256 single azimuth/elevation patch, 8-bit quantised per-bin mean address (colour bands are per cell), and the compute cost scales with `iterations` per thread (262144 accumulate threads at 256x256).
+- `Dust.glsl` is a pure procedural volume (no particle simulation, no
+  per-frame CPU state beyond the dust fields of `SkyUniform`). It requires the
+  canonical `sky` block and the shared `windField` block (set 0 binding 27,
+  declared by `WindField.glsl`), includes `Perlin.glsl` and `SdfNoise.glsl`
+  itself, is fragment-stage only (uses `gl_FragCoord` for the march dither),
+  and returns premultiplied radiance/opacity `(rgb, 1 - trans)` composited as
+  `finalColor = finalColor * (1 - a) + rgb`. Disabled mode
+  (`sky.dustMode.x < 0.5`) costs one uniform compare in the consumer. The
+  per-pixel cost scales with `steps * (3 + octaves)` noise evaluations
+  (defaults 20 steps, 3-4 octaves; clamps 8..64 steps, 1..6 octaves); the
+  single shared-wind probe per ray samples `windSVF` once.
 - `AtmosphericSdf.glsl` reuses `BrushSdfPrimitives.glsl` (no shape copies), includes `noise/Perlin.glsl` for the Perlin FBM positioning mode, requires the canonical `sky` block, and has no descriptor bindings of its own. Positioning is configurable via `positionMode` (0 Fibonacci golden-ratio sequence, 1 procedural blue-noise IGN projections — a procedural blue-noise-like hash, not a precomputed texture, 2 Perlin FBM); every mode produces offsets in `[-1, 1]^3 * jitter`, with jitter clamped to `<= 0.25` so the offset centers stay within the 2x2x2 cell neighborhood. Perlin FBM is expensive: three scalar fBm evaluations per candidate cell per ray-march step, with octaves scaling the cost. Shape `sdfType` 10 (SVG extrusion) renders the tapered-capsule fallback from the packed params exactly like the brush preview, `boundRadius` is assumed conservative for cell pruning, and a shape whose bound radius exceeds about half the spacing can spill outside the 2x2x2 candidate cells and be clipped (keep spacing comfortably larger than the bound radius). Disabled mode (`atmSdfMode.x < 0.5`) returns alpha 0; the post composite gates on the same field so disabled costs one uniform compare.
 - The wind field is a pure function of position and the caller's clock; there is no authored direction. Vegetation, clouds, SDF smoke, water and the wind passes must sample `windSVF()` rather than inventing a wind vector.
 - `windFbm3()` clamps frequencies and octave count (`WIND_FBM_MAX_OCTAVES`); keep the caller's octaves within the compile-time bound.

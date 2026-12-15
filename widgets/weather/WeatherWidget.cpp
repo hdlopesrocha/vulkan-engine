@@ -114,6 +114,10 @@ void WeatherWidget::render() {
             weather_ui::drawAtmosphericSdfTab(ctx);
             ImGui::EndTabItem();
         }
+        if (ImGui::BeginTabItem("Dust")) {
+            weather_ui::drawDustTab(ctx);
+            ImGui::EndTabItem();
+        }
         if (ImGui::BeginTabItem("Water")) {
             weather_ui::drawWaterTab(ctx);
             ImGui::EndTabItem();

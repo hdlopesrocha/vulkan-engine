@@ -1,6 +1,7 @@
 #include "WeatherTabs.hpp"
 #include "Context.hpp"
 
+#include "../../weather/DustSettings.hpp"
 #include "../../weather/WeatherSystem.hpp"
 #include "components/LightWidget.hpp"
 #include "components/SkyWidget.hpp"
@@ -17,6 +18,8 @@
 #include "../components/ColumnLayout.hpp"
 #include "../components/ColumnSection.hpp"
 #include "../components/ImGuiHelpers.hpp"
+
+#include <glm/glm.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -67,8 +70,9 @@ void drawWeatherTab(Context& ctx) {
     ImGui::TextWrapped(
         "One look drives the whole environment: sun direction/colour/intensity, "
         "day and night sky, the Milky Way, moon and aurora, cloud colour/coverage, "
-        "fog, water tint, the shared wind field and the dynamic ground snow. The "
-        "other tabs edit the same values directly for hand tuning.");
+        "fog, water tint, the shared wind field, the dynamic ground snow and the "
+        "procedural dust volume. The other tabs edit the same values directly "
+        "for hand tuning.");
     ImGui::Separator();
 
     bool enabled = weather.enabled();
@@ -77,7 +81,7 @@ void drawWeatherTab(Context& ctx) {
     }
     ImGuiHelpers::SetTooltipIfHovered(
         "Off = the weather system stops writing to the settings blocks.\n"
-        "The Light/Sky/Clouds/Atmosphere/Atmospheric SDF/Water/Wind/Snow tabs keep full manual control.");
+        "The Light/Sky/Clouds/Atmosphere/Atmospheric SDF/Water/Wind/Snow/Dust tabs keep full manual control.");
 
     ImGui::Spacing();
     ImGui::TextUnformatted("Season");
@@ -180,6 +184,9 @@ void drawWeatherTab(Context& ctx) {
                 target.snow.enabled ? "on" : "off", target.snow.amount,
                 target.snow.temperatureC, target.snow.maxHeight,
                 target.snow.temperatureJitterC);
+    ImGui::Text("Dust: %s, density %.2f, height %.0f m, coverage %.2f",
+                target.dust.enabled ? "on" : "off", target.dust.density,
+                target.dust.height, target.dust.coverage);
     ImGui::Text("Night: intensity %.2f, horizon (%.2f, %.2f, %.2f)",
                 target.night.intensity, target.night.horizon.r,
                 target.night.horizon.g, target.night.horizon.b);
@@ -203,8 +210,8 @@ void drawWeatherTab(Context& ctx) {
     }
     ImGui::TextDisabled(
         "Season owns the colour identity; Time of Day positions/tints the sun; "
-        "Weather modulates cloud/fog/wind/snow. Edit the bases in the Season "
-        "and Snow tabs, the night/stars/moon/aurora in their own tabs.");
+        "Weather modulates cloud/fog/wind/snow/dust. Edit the bases in the Season, "
+        "Snow and Dust tabs, the night/stars/moon/aurora in their own tabs.");
     ImGui::TextDisabled(
         "Atmospheric SDF is an independent live post-process layer: it is not "
         "blended by Season/Weather or stored in WeatherSystem State; edit it "
@@ -231,7 +238,7 @@ void drawSeasonTab(Context& ctx) {
 
     ImGui::TextDisabled(
         "Base values for %s. Time of Day adds warmth/sun tint and Weather "
-        "modulates clouds, fog, water, wind, snow and aurora on top.",
+        "modulates clouds, fog, water, wind, snow, dust and aurora on top.",
         weather::kSeasonNames[static_cast<int>(weather.season())]);
     ImGui::Separator();
 
@@ -585,6 +592,146 @@ void drawSnowTab(Context& ctx) {
     static std::vector<float> cachedH;
     static const std::vector<float> estimates = {440.0f, 300.0f, 180.0f, 180.0f};
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
+
+    if (edited && ctx.livePreview && weather.enabled()) {
+        weather.notifySeasonEdited();
+    }
+}
+
+void drawDustTab(Context& ctx) {
+    weather::WeatherSystem& weather = ctx.weather;
+    weather::State& s = weather.activeSeasonState();
+    weather::DustSettings& dust = s.dust;
+    bool edited = false;
+
+    ImGui::TextWrapped(
+        "Dust is a procedural post-process volume: 3D noise, FBM, turbulence "
+        "and animated domain warping, never particles. Density and streak "
+        "motion are driven by the current shared wind velocity and host wind "
+        "drift, and the volume is composited before the atmosphere.");
+    ImGui::Separator();
+
+    int seasonIndex = static_cast<int>(weather.season());
+    ImGui::SetNextItemWidth(200.0f);
+    if (ImGui::Combo("Season", &seasonIndex, weather::kSeasonNames,
+                     weather::kSeasonCount)) {
+        weather.setSeason(static_cast<weather::Season>(seasonIndex));
+    }
+    ImGui::SameLine();
+    ImGui::Checkbox("Live Preview", &ctx.livePreview);
+    ImGui::SameLine();
+    if (ImGui::Button("Apply Now")) weather.applyImmediately();
+    ImGui::TextDisabled(
+        "Editing the %s dust palette. Weather presets and transitions blend "
+        "this block (Storm and Fog enable dust).",
+        weather::kSeasonNames[static_cast<int>(weather.season())]);
+    ImGui::Separator();
+
+    auto floatField = [&](const char* label, float* value, float min, float max,
+                          const char* format, const char* tip = nullptr,
+                          ImGuiSliderFlags flags = 0) {
+        edited |= ImGuiComponents::SliderFloatField(label, value, min, max, format,
+                                                    tip, flags);
+    };
+    auto intField = [&](const char* label, int* value, int min, int max,
+                        const char* format, const char* tip = nullptr) {
+        edited |= ImGuiComponents::SliderIntField(label, value, min, max, format, tip);
+    };
+    auto boolField = [&](const char* label, bool* value, const char* tip = nullptr) {
+        edited |= ImGuiComponents::CheckboxField(label, value, tip);
+    };
+
+    std::vector<ImGuiComponents::ColumnSection> sections;
+    sections.reserve(4);
+
+    // 0: Density / appearance
+    sections.emplace_back([&]() {
+        ImGuiHelpers::SectionTitle("Density & Appearance");
+        ImGuiComponents::ColSeparator();
+        boolField("Dust Enabled", &dust.enabled,
+                  "Master gate for the procedural dust volume. Off by default;\n"
+                  "the Storm and Fog weather presets enable it.");
+        floatField("Density", &dust.density, 0.0f, 2.0f, "%.2f",
+                   "Overall dust optical density (0 = clear, 2 = thick).");
+        floatField("Coverage", &dust.coverage, 0.0f, 1.0f, "%.2f",
+                   "Fraction of the layer volume filled by dust; lower values\n"
+                   "leave thinner wisps and clear gaps.");
+        floatField("Brightness", &dust.brightness, 0.0f, 3.0f, "%.2f",
+                   "Radiance multiplier on the dust colour.");
+        edited |= ImGuiComponents::ColorEdit3Field(
+            "Dust Color", &dust.color.x,
+            "Scattered colour of the dust volume. Warm ochre reads as sand or\n"
+            "road dust; grey reads as haze or smoke.");
+    });
+
+    // 1: Layer / heights
+    sections.emplace_back([&]() {
+        ImGuiHelpers::SectionTitle("Layer & Heights");
+        ImGuiComponents::ColSeparator();
+        floatField("Base Height", &dust.baseHeight, -500.0f, 5000.0f, "%.0f m",
+                   "World Y of the ground reference the dust layer rests on.");
+        floatField("Height", &dust.height, 1.0f, 500.0f, "%.0f m",
+                   "Thickness of the ground-hugging dust layer. Dust fades out\n"
+                   "toward the top of this band.");
+        ImGui::TextDisabled("Dust hugs the base height and thins with");
+        ImGui::TextDisabled("altitude across the layer thickness.");
+    });
+
+    // 2: Noise / motion
+    sections.emplace_back([&]() {
+        ImGuiHelpers::SectionTitle("Noise & Motion");
+        ImGuiComponents::ColSeparator();
+        floatField("Noise Scale", &dust.noiseScale, 0.0005f, 0.2f, "%.5f 1/m",
+                   "Feature scale of the 3D noise. Smaller = larger, softer\n"
+                   "dust banks; larger = fine striations and wisps.",
+                   ImGuiSliderFlags_Logarithmic);
+        intField("Octaves", &dust.octaves, 1, 6, "%d",
+                 "FBM octave count (1 = smooth base noise, 6 = fine detail).");
+        floatField("Turbulence", &dust.turbulence, 0.0f, 1.0f, "%.2f",
+                   "Strength of the turbulence term folded into the FBM field.");
+        floatField("Domain Warp", &dust.domainWarp, 0.0f, 4.0f, "%.2f",
+                   "Animated domain-warping offset applied to the noise\n"
+                   "coordinates; bends streaks into swirling dust.");
+        floatField("Speed", &dust.speed, 0.0f, 5.0f, "%.2f",
+                   "Temporal evolution rate of the noise and domain warping.");
+        floatField("Wind Response", &dust.windResponse, 0.0f, 4.0f, "%.2f",
+                   "How strongly the shared wind velocity and host wind drift\n"
+                   "advect the dust streaks (0 = static volume).");
+    });
+
+    // 3: Quality
+    sections.emplace_back([&]() {
+        ImGuiHelpers::SectionTitle("Quality");
+        ImGuiComponents::ColSeparator();
+        intField("Steps", &dust.steps, 8, 64, "%d",
+                 "Raymarch step count through the dust volume (8..64).\n"
+                 "Higher = smoother volume and finer shadows, more GPU cost.");
+        floatField("Max Distance", &dust.maxDistance, 10.0f, 2000.0f, "%.0f m",
+                   "Maximum distance from the camera the dust volume is\n"
+                   "raymarched to.");
+        ImGui::TextDisabled("Procedural 3D noise + FBM + turbulence,");
+        ImGui::TextDisabled("animated with domain warping; no particles.");
+    });
+
+    static std::vector<float> cachedH;
+    static const std::vector<float> estimates = {360.0f, 220.0f, 560.0f, 240.0f};
+    ImGuiComponents::LayoutSections(sections, cachedH, estimates);
+
+    // Defensive clamps: hand-typed values or old scene bundles cannot push the
+    // volume into degenerate ranges.
+    dust.density = std::max(dust.density, 0.0f);
+    dust.coverage = std::clamp(dust.coverage, 0.0f, 1.0f);
+    dust.height = std::max(dust.height, 0.1f);
+    dust.noiseScale = std::max(dust.noiseScale, 1.0e-5f);
+    dust.octaves = std::clamp(dust.octaves, 1, 6);
+    dust.turbulence = std::clamp(dust.turbulence, 0.0f, 1.0f);
+    dust.domainWarp = std::clamp(dust.domainWarp, 0.0f, 4.0f);
+    dust.windResponse = std::clamp(dust.windResponse, 0.0f, 4.0f);
+    dust.speed = std::clamp(dust.speed, 0.0f, 5.0f);
+    dust.steps = std::clamp(dust.steps, 8, 64);
+    dust.maxDistance = std::max(dust.maxDistance, 1.0f);
+    dust.brightness = std::max(dust.brightness, 0.0f);
+    dust.color = glm::max(dust.color, glm::vec3(0.0f));
 
     if (edited && ctx.livePreview && weather.enabled()) {
         weather.notifySeasonEdited();

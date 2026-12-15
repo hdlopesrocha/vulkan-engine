@@ -8,13 +8,16 @@
 #include "../../includes/weather/WindField.glsl"
 #include "../../ubo/SkyUniform.glsl"
 
-// Wind debug clock (mainTime, seconds) + the atmosphere inputs that the
-// composite needs but the WaterUBO does not carry. Pushed per command buffer
-// (32 B), so neither the sky UBO nor a new descriptor is involved for these.
+// Wind debug clock (mainTime, seconds) + the atmosphere inputs and optional
+// tree-emitter halo that the composite needs but the WaterUBO does not carry.
+// Pushed per command buffer (64 B), so neither the sky UBO nor a new descriptor
+// is involved for these.
 layout(push_constant) uniform WindDebugPush {
     float windTime;        // offset  0
     vec3 sunDirection;     // offset 16  unit vector TOWARD the sun
     float dayFactor;       // offset 28  0 at night, 1 in full day
+    vec4 emitterPositionRadius;  // offset 32  xyz world center, w halo radius (m)
+    vec4 emitterColorIntensity;  // offset 48  rgb colour, w halo strength
 } windPush;
 
 // Final compositing pass: Sky + Solid + Water + Brush
@@ -22,6 +25,9 @@ layout(push_constant) uniform WindDebugPush {
 // Solid geometry pixels are used as-is.
 // Water is composited on top using water alpha.
 // Brush is composited on top with depth testing against both scene and water depth.
+// Full composite order: sky -> solid -> vegetation -> brush -> water -> video ->
+// generic SDF volume -> debug overlays -> wind debug overlay -> atmospheric SDF
+// (7.5) -> tree-emitter halo (7.6) -> ground flying dust (7.7) -> atmosphere (8).
 
 layout(set = 0, binding = 0) uniform sampler2D sceneColorTex;
 layout(set = 0, binding = 1) uniform sampler2D sceneDepthTex;
@@ -84,6 +90,7 @@ layout(std140, set = 0, binding = 21) uniform AtmosphereBlock {
 #define CLOUDS_NO_SCENE_UBO
 #include "../../includes/weather/Clouds.glsl"
 #include "../../includes/weather/AtmosphericSdf.glsl"
+#include "../../includes/weather/Dust.glsl"
 
 layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 
@@ -575,9 +582,59 @@ void main() {
         }
     }
 
+    // 7.6 Tree light halo: additive soft glow around an emitter world point,
+    // occluded softly by foreground solid/vegetation/water/brush depth.
+    // Runs before step 8 so atmosphere/fog also applies to the glow.
+    // Gated by intensity: disabled mode costs one compare.
+    if (windPush.emitterColorIntensity.w > 1.0e-4) {
+        vec3 emitterWorld = windPush.emitterPositionRadius.xyz;
+        float radius = max(windPush.emitterPositionRadius.w, 1.0e-3);
+        vec3 origin = ubo.viewPosition;
+        vec3 toEmitter = emitterWorld - origin;
+        float tEmitter = dot(toEmitter, viewDir);
+        if (tEmitter > 0.0) {
+            float perp2 = max(dot(toEmitter, toEmitter) - tEmitter * tEmitter, 0.0);
+            float x2 = perp2 / (radius * radius);
+            float core = exp(-1.8 * x2);
+            float halo = 1.0 / (1.0 + 3.0 * x2);
+            float glow = 0.55 * core + 0.45 * halo;
+            float visibility = 1.0;
+            if (sdfObstacleDepth < 1.0) {
+                vec3 occluder = atmosphereWorldAt(ndc, sdfObstacleDepth);
+                float occluderDist = length(occluder - origin);
+                visibility = smoothstep(tEmitter - radius, tEmitter + 0.5 * radius, occluderDist);
+            }
+            finalColor += windPush.emitterColorIntensity.rgb *
+                          (windPush.emitterColorIntensity.w * glow * visibility);
+        }
+    }
+
+    // 7.7 Ground flying dust: procedural 3D-noise/FBM/turbulence volume.
+    // Composited before step 8 so fog applies to the dust as well.
+    // Gated by sky.dustMode.x: disabled mode costs one uniform compare.
+    if (sky.dustMode.x > 0.5) {
+        vec3 dustDir = normalize(viewDir);
+        float dustMaxT = max(sky.dustMode.z, 0.0);
+        if (sdfObstacleDepth < 1.0) {
+            vec3 dustOccluder = atmosphereWorldAt(ndc, sdfObstacleDepth);
+            dustMaxT = min(dustMaxT, length(dustOccluder - ubo.viewPosition));
+        }
+        vec3 dustSun = windPush.sunDirection;
+        float dustSunLen = length(dustSun);
+        if (dustSunLen > 1.0e-4) dustSun /= dustSunLen; else dustSun = vec3(0.0, 1.0, 0.0);
+        vec4 dust = raymarchGroundDust(ubo.viewPosition, dustDir, dustMaxT,
+                                       skyColor, dustSun,
+                                       clamp(windPush.dayFactor, 0.0, 1.0),
+                                       windPush.windTime);
+        if (dust.a > 0.0) {
+            finalColor = finalColor * (1.0 - dust.a) + dust.rgb;
+        }
+    }
+
     // 8. Atmosphere: aerial perspective + cloud-shadowed volumetric in-scatter.
     // Applied exactly ONCE, here, on the fully composed scene colour (solid +
-    // vegetation + brush + water + overlays), so no surface is fogged twice and
+    // vegetation + brush + water + overlays, including the atmospheric SDF,
+    // tree halo and ground dust), so no surface is fogged twice and
     // the cost is independent of how many materials are on screen.
     // Sky pixels (nothing at finite depth) are skipped: the sky probe already
     // contains its own Rayleigh/Mie gradient, sun disc and raymarched clouds,

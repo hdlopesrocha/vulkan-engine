@@ -18,7 +18,8 @@ the tree SDF carries no leaf volumes.
 | `FoliageShape.hpp` | Foliage silhouette enum and its `foliageShapeName()` display names. |
 | `FoliageBump.hpp` | Foliage surface displacement enum and its `foliageBumpName()` display names. |
 | `FoliageParameters.hpp` | Foliage placement, silhouette, bump and palette value type. |
-| `TreeParameters.hpp` | Complete generator input value type: crown shape/distribution, attractor count and kill radius, taper function, trunk dimensions, foliage parameters and mesh leaf size. |
+| `TreeParameters.hpp` | Complete generator input value type: crown shape/distribution, attractor count and kill radius, taper function, trunk dimensions, foliage parameters, mesh leaf size and the optional crown-center light-emission block (`emitLight`, `lightColor`, `lightIntensity`, `lightRange`, `lightGlow`, disabled by default) plus `sameGeometry()`. |
+| `TreeLightEmitter.hpp/.cpp` | World-space tree light helper: `treeLightEmitter(params, model)` maps the crown center `(0, crownCenterY, 0)` through the SDF model transform and derives the halo radius from the crown envelope; returns a disabled emitter when `emitLight` is off. |
 | `Attractor.hpp` | One crown attractor plus its cached nearest skeleton node. |
 | `AttractorField.hpp` | Crown point cloud built by rejection sampling: ellipsoid, sphere, cylinder, cone, teardrop, umbrella, fan or box envelopes, with volume or shell distribution. |
 | `TreeNode.hpp` | One skeleton node: position, radius, parent index, depth and branch order. |
@@ -36,3 +37,4 @@ the tree SDF carries no leaf volumes.
 - Growth is deterministic for a given `TreeParameters::seed`; changing the seed or crown sliders repopulates the attractor field.
 - Foliage distances are deliberate lower bounds: under-estimation costs extra octree subdivision, over-estimation would punch holes in the surface.
 - `TreeHandler::applyToOctree` builds the complete tree first: one `TreeGeometry` collects every branch capsule, one multi-input union combines them, and one AABB encloses the result. The octree then receives a single `Octree::apply` per tree; the union's BVH bounds each query to the branches near it. See `docs/procedural_tree.md`.
+- Tree light emission is off by default and every preset keeps it off. Light-only parameter changes compare equal under `TreeParameters::sameGeometry`, so the editor updates them without regenerating the skeleton preview or restamping the octree; `treeLightEmitter()` turns the parameters and tree model transform into a world-space point light + halo description.

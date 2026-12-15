@@ -11,7 +11,7 @@ CPU mirrors of the engine's `std140` uniform blocks. The GPU block structs here 
 | `UniformObject.hpp` | Canonical scene UBO (2080 B, set 0 binding 0): view/projection, camera, light, triplanar, tessellation, brush, displacement, debug flags, seasonal foliage tint and the scene-owned light array (`DirectionalLightUniform[4]`, `PointLightUniform[32]`, counts). |
 | `DirectionalLightUniform.hpp` | GPU directional-light record (48 B) and `kMaxDirectionalLights = 4`, embedded in `UniformObject`. |
 | `PointLightUniform.hpp` | GPU point-light record (48 B) and `kMaxPointLights = 32`, embedded in `UniformObject`. |
-| `SkyUniform.hpp` | Sky, volumetric cloud, atmosphere, celestial, dynamic snow, GPU-accumulated chaos-game IFS aurora (256×256 3-layer array, incl. per-frame texture layer `auroraFrame`) and repeated atmospheric-SDF parameters (incl. positioning mode and FBM frequency/octaves; 704 B = 44 x `vec4`, set 0 binding 6); `SkySphere` packs it. |
+| `SkyUniform.hpp` | Sky, volumetric cloud, atmosphere, celestial, dynamic snow, GPU-accumulated chaos-game IFS aurora (256×256 3-layer array, incl. per-frame texture layer `auroraFrame`), repeated atmospheric-SDF parameters (incl. positioning mode and FBM frequency/octaves) and procedural ground flying-dust parameters (`dustMode`/`dustShape`/`dustWarp`/`dustMaterial`/`dustColor`/`dustWind`; 800 B = 50 x `vec4`, set 0 binding 6); `SkySphere` packs it. |
 | `WaterUBO.hpp` | Post-process composite block (176 B): view data, screen size, brush mode, water blur and vegetation-scale flags. |
 | `WaterRenderUBO.hpp` | Water shading parameters (32 B): time, refraction/reflection/blur gates and depth freshness. |
 | `BrushSdfUBO.hpp` | Per-frame brush SDF description (set 1 binding 0) shared by the brush preview and the solid PAINT/REMOVE test. |
@@ -25,7 +25,7 @@ CPU mirrors of the engine's `std140` uniform blocks. The GPU block structs here 
 | `WindParamsUBO.hpp` | Vegetation/impostor sway parameters (80 B, set 2 binding 0). |
 | `WindParticlesUBO.hpp` | Wind-trail particle parameters (224 B), read by both the simulation and the trail draw. |
 | `WindRaymarchUBO.hpp` | Wind-isosurface overlay parameters (112 B): target speed, march distance, steps, opacity. |
-| `LightingUpload.hpp/.cpp` | Packs a scene's `LightCollection` into `UniformObject` (enabled lights only, first enabled directional mirrored into the legacy single-sun fields). |
+| `LightingUpload.hpp/.cpp` | Packs a scene's `LightCollection` into `UniformObject` (enabled lights only, first enabled directional mirrored into the legacy single-sun fields), with optional extra unshadowed point light (tree emitter) appended when its radiance is non-zero and a slot is free. |
 
 ## Notes
 

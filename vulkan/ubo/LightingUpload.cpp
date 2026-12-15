@@ -9,7 +9,10 @@
 #include "../../lighting/PointLight.hpp"
 
 void fillLightingUniform(UniformObject& ubo,
-                         const lighting::LightCollection& lights) {
+                         const lighting::LightCollection& lights,
+                         const glm::vec3& extraPointPosition,
+                         const glm::vec3& extraPointRadiance,
+                         float extraPointRange) {
     uint32_t directionalCount = 0;
     uint32_t pointCount = 0;
 
@@ -59,6 +62,20 @@ void fillLightingUniform(UniformObject& ubo,
                 break;
         }
     });
+
+    // Optional extra point light (tree emitter). Appended after the scene's
+    // own point lights so scene-owned records stay at stable indices; it does
+    // not cast shadow rays and uses a fixed inverse-power falloff.
+    if (extraPointRadiance.x > 0.0f || extraPointRadiance.y > 0.0f ||
+        extraPointRadiance.z > 0.0f) {
+        if (pointCount < kMaxPointLights) {
+            PointLightUniform& out = ubo.pointLights[pointCount];
+            out.positionRange = glm::vec4(extraPointPosition, extraPointRange);
+            out.colorShadow = glm::vec4(extraPointRadiance, 0.0f);
+            out.attenuation = glm::vec4(1.0f, 0.09f, 0.032f, 1.0f);
+            ++pointCount;
+        }
+    }
 
     // No enabled directional light: make the legacy day/night test read night
     // (sunElevation = -lightElevation negative) and kill the direct sun colour.

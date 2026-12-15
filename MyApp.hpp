@@ -76,6 +76,7 @@
 #include "widgets/ImpostorWidget.hpp"
 #include "widgets/FoliageWidget.hpp"
 #include "models/tree/TreeParameters.hpp"
+#include "models/tree/TreeLightEmitter.hpp"
 #include "models/tree/foliage/FoliageSystem.hpp"
 #include "vulkan/renderer/foliage/FoliageRenderer.hpp"
 #include "services/ImpostorService.hpp"
@@ -280,6 +281,10 @@ public:
     // host from the shared wind field's ambient fBm velocity so the cloud
     // pattern travels with the wind (SkyUniform::cloudWindDrift).
     glm::vec2 cloudWindDrift_{0.0f};
+    // Accumulated ground-dust wind displacement (world metres) from the same
+    // shared wind field, scaled by DustSettings::windResponse and uploaded as
+    // SkyUniform::dustWind.xy.
+    glm::vec2 dustWindDrift_{0.0f};
     uint64_t raymarchLayerSignature_ = 0;
     bool raymarchSignaturePrimed_ = false;
     bool raymarchDirty_ = false;
@@ -607,6 +612,11 @@ public:
     // The active scene's light collection (null before the first world exists).
     lighting::LightCollection* activeLightCollection();
     lighting::DirectionalLight* activeDirectionalLight();
+    // Generated-tree emitter for a Test tab (disabled unless that tab's tree
+    // has emitLight enabled). Feeds the lighting UBO point slot and post halo.
+    TreeLightEmitter treeLightEmitterForTab(
+        const scene::SceneTab& tab) const;
+    TreeLightEmitter activeTreeLightEmitter() const;
     // Scene-owned weather: the active tab's WeatherSystem/document.
     weather::WeatherSystem* activeWeather() { return activeWeather_; }
     SceneEnvironment& activeEnvironment();
@@ -2225,11 +2235,13 @@ public:
         // so a fresh scene is unchanged until a different look is selected.
         activeWeather_ = &activeEnvironment().weather;
         activeWeather_->rebindTargets(makeWeatherTargets());
-        // The sky UBO owns the snow block; give SkySphere a stable pointer to
-        // the ACTIVE scene's live SnowSettings before the first upload.
+        // The sky UBO owns the snow and dust blocks; give SkySphere stable
+        // pointers to the ACTIVE scene's live blocks before the first upload.
         if (sceneRenderer->skyRenderer) {
             sceneRenderer->skyRenderer->setSnowSettings(
                 &activeWeather_->snowSettings());
+            sceneRenderer->skyRenderer->setDustSettings(
+                &activeWeather_->dustSettings());
         }
         activeWeather_->applyImmediately();
         // Headless look selection (VULKAN_SEASON / VULKAN_WEATHER /
@@ -2300,10 +2312,14 @@ public:
         // parameter edits made under another shape are kept for later.
         treeWidget = std::make_shared<TreeWidget>(
             [this](const tree::TreeParameters& params) {
+                const tree::TreeParameters previous = treeParams_;
                 treeParams_ = params;
                 if (!sceneManager_) return;
+                // Always update the active tab so light-only edits take effect
+                // live; only a geometry change needs a tree/octree rebuild.
                 sceneManager_->setActiveTreeParams(params);
-                if (isTreeShape(selectedTestShape_)) {
+                if (isTreeShape(selectedTestShape_) &&
+                    !previous.sameGeometry(params)) {
                     sceneManager_->requestTestShape(selectedTestShape_,
                                                     params);
                 }
@@ -2997,16 +3013,17 @@ public:
                 cloudWindDrift_ = cloudDriftValue_;
                 sceneRenderer->skyRenderer->setCloudWindDrift(cloudWindDrift_);
             }
-            // Cloud drift: integrate the shared wind field's ambient fBm
-            // velocity at a sky reference point so the cloud pattern travels
+            // Cloud and ground-dust drift: integrate the shared wind field's
+            // ambient fBm velocity at reference points so both patterns travel
             // with the SAME wind the vegetation/water/fire/trails sample. The
             // GPU samples the field per pixel; the bulk offset is a path
             // integral, so the host accumulates it with a CPU mirror of the
-            // field (math/WindFieldCpu.hpp). Reference = the camera's XZ at a
-            // mid-cloud altitude: a local, smooth sample; the accumulated
-            // offset keeps the drift continuous as the camera moves.
+            // field (math/WindFieldCpu.hpp). Cloud reference = the camera's XZ
+            // at a mid-cloud altitude; dust reference = the camera's XZ inside
+            // the live ground layer, scaled by dust.windResponse. The
+            // accumulated offsets keep the drift continuous as the camera moves.
+            sceneRenderer->skyRenderer->setDustWindDrift(dustWindDrift_);
             if (sceneRenderer->vegetationRenderer && cloudTimeFreeze_ < 0.0f &&
-                !cloudDriftOverride_ &&
                 sceneRenderer->vegetationRenderer->getWindSettings().enabled) {
                 const auto& ws = sceneRenderer->vegetationRenderer->getWindSettings();
                 WindFieldCpu::FbmParams fbm;
@@ -3018,13 +3035,34 @@ public:
                 fbm.seed = ws.fbmSeed;
                 fbm.speed = ws.speed;
                 fbm.octaves = ws.fbmOctaves;
-                const glm::vec3 refPoint(camera.getPosition().x, 3000.0f,
-                                         camera.getPosition().z);
-                const glm::vec3 windVec =
-                    WindFieldCpu::windAmbient(refPoint, mainTime, fbm);
-                cloudWindDrift_ += glm::vec2(windVec.x, windVec.z) *
-                                   std::max(deltaTime, 0.0f);
-                sceneRenderer->skyRenderer->setCloudWindDrift(cloudWindDrift_);
+                const float dt = std::max(deltaTime, 0.0f);
+                if (!cloudDriftOverride_) {
+                    const glm::vec3 refPoint(camera.getPosition().x, 3000.0f,
+                                             camera.getPosition().z);
+                    const glm::vec3 windVec =
+                        WindFieldCpu::windAmbient(refPoint, mainTime, fbm);
+                    cloudWindDrift_ += glm::vec2(windVec.x, windVec.z) * dt;
+                    sceneRenderer->skyRenderer->setCloudWindDrift(cloudWindDrift_);
+                }
+                if (activeWeather_) {
+                    const weather::DustSettings& dust =
+                        activeWeather_->dustSettings();
+                    const float response =
+                        std::clamp(dust.windResponse, 0.0f, 4.0f);
+                    if (response > 0.0f) {
+                        const float layerHeight = std::max(dust.height, 0.1f);
+                        const glm::vec3 dustRef(
+                            camera.getPosition().x,
+                            dust.baseHeight + layerHeight * 0.35f,
+                            camera.getPosition().z);
+                        const glm::vec3 dustWind =
+                            WindFieldCpu::windAmbient(dustRef, mainTime, fbm);
+                        dustWindDrift_ += glm::vec2(dustWind.x, dustWind.z) *
+                                          (response * dt);
+                        sceneRenderer->skyRenderer->setDustWindDrift(
+                            dustWindDrift_);
+                    }
+                }
             }
             sceneRenderer->skyRenderer->setCloudsEnabled(settings.cloudsEnabled);
             // Ray-cast quality also drives the sky cloud raymarch (one cloud
@@ -3241,7 +3279,14 @@ public:
         // The first enabled directional also fills the legacy single-sun
         // fields used by the sky, raster, water and GI paths.
         if (lighting::LightCollection* lights = activeLightCollection()) {
-            fillLightingUniform(uboStatic, *lights);
+            const TreeLightEmitter treeEmitter = activeTreeLightEmitter();
+            fillLightingUniform(
+                uboStatic, *lights,
+                treeEmitter.enabled ? treeEmitter.position : glm::vec3(0.0f),
+                treeEmitter.enabled
+                    ? treeEmitter.color * treeEmitter.intensity
+                    : glm::vec3(0.0f),
+                treeEmitter.enabled ? treeEmitter.range : 0.0f);
         } else {
             uboStatic.lightDirection = glm::vec3(0.0f, 1.0f, 0.0f);
             uboStatic.lightElevation = 1.0f;
@@ -5330,6 +5375,7 @@ public:
                 brushMode = static_cast<float>(brushEntry->brushMode);
             }
             profiler_.markTop(commandBuffer, frameIdx, 16);
+            const TreeLightEmitter treeEmitter = activeTreeLightEmitter();
             sceneRenderer->postProcessRenderer->render(
                 this,
                 commandBuffer,
@@ -5379,7 +5425,13 @@ public:
                 -glm::normalize(uboStatic.lightDirection),
                 // Day factor: identical smoothstep the sky shader uses, so the
                 // fog and the sky agree about when night falls.
-                glm::smoothstep(-0.2f, 0.2f, -uboStatic.lightDirection.y));
+                glm::smoothstep(-0.2f, 0.2f, -uboStatic.lightDirection.y),
+                // Generated-tree point emitter for the post-process halo:
+                // position, unpremultiplied colour, glow strength, glow radius.
+                treeEmitter.enabled ? treeEmitter.position : glm::vec3(0.0f),
+                treeEmitter.enabled ? treeEmitter.color : glm::vec3(0.0f),
+                treeEmitter.enabled ? treeEmitter.glow : 0.0f,
+                treeEmitter.enabled ? treeEmitter.glowRadius : 0.0f);
             profiler_.markBottom(commandBuffer, frameIdx, 17);
         }
 

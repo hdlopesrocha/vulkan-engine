@@ -1,5 +1,6 @@
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -10,12 +11,17 @@
 #include "lighting/DirectionalLight.hpp"
 #include "lighting/LightCollection.hpp"
 #include "lighting/PointLight.hpp"
+#include "math/geometry/Transformation.hpp"
+#include "models/tree/TreeLightEmitter.hpp"
+#include "models/tree/TreeParameters.hpp"
 #include "scenes/SceneEnvironment.hpp"
 #include "scenes/SceneLightPresets.hpp"
 #include "scenes/SceneType.hpp"
 #include "vulkan/ubo/LightingUpload.hpp"
+#include "vulkan/ubo/PointLightUniform.hpp"
 #include "weather/AtmosphericSdfSettings.hpp"
 #include "weather/AuroraSettings.hpp"
+#include "weather/DustSettings.hpp"
 #include "weather/WeatherSeason.hpp"
 #include "weather/WeatherSystem.hpp"
 
@@ -487,6 +493,390 @@ void testAuroraWeatherSystem() {
     check(near(sky.aurora.glow, 0.0f), "live aurora glow clamps to zero");
 }
 
+void testDustSettings() {
+    const weather::DustSettings defaults;
+    check(!defaults.enabled, "dust defaults to disabled");
+    check(near(defaults.density, 0.35f), "dust default density");
+    check(near(defaults.coverage, 0.5f), "dust default coverage");
+    check(near(defaults.height, 45.0f), "dust default height");
+    check(near(defaults.baseHeight, 0.0f), "dust default base height");
+    check(near(defaults.noiseScale, 0.018f), "dust default noise scale");
+    check(defaults.octaves == 3, "dust default octaves");
+    check(near(defaults.turbulence, 0.55f), "dust default turbulence");
+    check(near(defaults.domainWarp, 0.65f), "dust default domain warp");
+    check(near(defaults.windResponse, 1.0f), "dust default wind response");
+    check(near(defaults.speed, 1.0f), "dust default speed");
+    check(defaults.steps == 20, "dust default steps");
+    check(near(defaults.maxDistance, 350.0f), "dust default max distance");
+    check(near(defaults.brightness, 1.0f), "dust default brightness");
+    check(near(defaults.color, glm::vec3(0.72f, 0.62f, 0.46f)),
+          "dust default colour");
+
+    weather::DustSettings off = defaults;
+    weather::DustSettings on = defaults;
+    on.enabled = true;
+    on.density = 0.8f;
+    on.coverage = 0.2f;
+    on.height = 80.0f;
+    on.baseHeight = 12.5f;
+    on.noiseScale = 0.03f;
+    on.octaves = 5;
+    on.turbulence = 0.9f;
+    on.domainWarp = 1.5f;
+    on.windResponse = 2.5f;
+    on.speed = 0.5f;
+    on.steps = 40;
+    on.maxDistance = 500.0f;
+    on.brightness = 1.8f;
+    on.color = glm::vec3(0.2f, 0.4f, 0.6f);
+
+    const weather::DustSettings early = weather::lerpDust(off, on, 0.25f);
+    const weather::DustSettings mid = weather::lerpDust(off, on, 0.5f);
+    const weather::DustSettings late = weather::lerpDust(off, on, 0.75f);
+    check(!early.enabled, "dust flag stays off before halfway");
+    check(mid.enabled, "dust flag switches on at halfway");
+    check(late.enabled, "dust flag stays on after halfway");
+    check(near(mid.density, 0.575f), "dust density blends");
+    check(near(mid.coverage, 0.35f), "dust coverage blends");
+    check(near(mid.height, 62.5f), "dust height blends");
+    check(near(mid.baseHeight, 6.25f), "dust base height blends");
+    check(near(mid.noiseScale, 0.024f), "dust noise scale blends");
+    check(mid.octaves == 4, "dust octaves blend and round");
+    check(near(mid.turbulence, 0.725f), "dust turbulence blends");
+    check(near(mid.domainWarp, 1.075f), "dust domain warp blends");
+    check(near(mid.windResponse, 1.75f), "dust wind response blends");
+    check(near(mid.speed, 0.75f), "dust speed blends");
+    check(mid.steps == 30, "dust steps blend and round");
+    check(near(mid.maxDistance, 425.0f), "dust max distance blends");
+    check(near(mid.brightness, 1.4f), "dust brightness blends");
+    check(near(mid.color, glm::vec3(0.46f, 0.51f, 0.53f)),
+          "dust colour blends");
+
+    // Integer fields clamp to the authored ranges even when out of range.
+    weather::DustSettings wild = defaults;
+    wild.octaves = 100;
+    wild.steps = 200;
+    check(weather::lerpDust(wild, wild, 0.0f).octaves == 6,
+          "dust octaves clamp to 6");
+    check(weather::lerpDust(wild, wild, 0.0f).steps == 64,
+          "dust steps clamp to 64");
+    wild.octaves = -4;
+    wild.steps = 1;
+    check(weather::lerpDust(wild, wild, 0.0f).octaves == 1,
+          "dust octaves clamp to 1");
+    check(weather::lerpDust(wild, wild, 0.0f).steps == 8,
+          "dust steps clamp to 8");
+}
+
+void testDustWeatherSystem() {
+    lighting::LightCollection lights;
+    lights.addDirectional("Sun", glm::vec3(0.0f, -1.0f, 0.0f),
+                          glm::vec3(1.0f), 1.0f);
+    SkySettings sky;
+    CloudSettings clouds;
+    AtmosphereSettings atmosphere;
+    std::vector<WaterSettings> water(1);
+    weather::WindSettings wind;
+
+    weather::WeatherSystem system;
+    weather::WeatherSystem::Targets targets;
+    targets.lights = &lights;
+    targets.sky = &sky;
+    targets.clouds = &clouds;
+    targets.atmosphere = &atmosphere;
+    targets.water = &water;
+    targets.wind = &wind;
+    system.rebindTargets(targets);
+    system.setTransitionSeconds(0.0f);
+
+    for (int i = 0; i < weather::kSeasonCount; ++i) {
+        const weather::State season = weather::builtInSeasonState(
+            static_cast<weather::Season>(i));
+        check(!season.dust.enabled,
+              "built-in season palettes leave dust disabled");
+    }
+    check(!system.dustSettings().enabled,
+          "default season leaves the live dust block off");
+    check(near(system.dustSettings().density, 0.35f),
+          "default season keeps the authored dust density");
+
+    // Storm and Fog enable dust; other presets leave it disabled.
+    system.setPreset(weather::Preset::Storm);
+    check(system.dustSettings().enabled, "storm enables the live dust block");
+    check(system.dustSettings().density > 0.35f,
+          "storm increases the live dust density");
+    const float stormDensity = system.dustSettings().density;
+    system.setPreset(weather::Preset::Fog);
+    check(system.dustSettings().enabled, "fog enables the live dust block");
+    check(system.dustSettings().density > 0.35f &&
+              system.dustSettings().density < stormDensity,
+          "fog density sits between clear and storm");
+    system.setPreset(weather::Preset::Clear);
+    check(!system.dustSettings().enabled,
+          "clear leaves the live dust block disabled");
+    check(system.dustSettings().density < 0.35f,
+          "clear thins the dust density");
+
+    // Live palette edits preview immediately and are sanitised on write.
+    system.activeSeasonState().dust.enabled = true;
+    system.activeSeasonState().dust.density = -1.0f;
+    system.activeSeasonState().dust.coverage = 3.0f;
+    system.activeSeasonState().dust.height = 0.0f;
+    system.activeSeasonState().dust.noiseScale = 0.0f;
+    system.activeSeasonState().dust.octaves = 100;
+    system.activeSeasonState().dust.turbulence = -2.0f;
+    system.activeSeasonState().dust.domainWarp = 9.0f;
+    system.activeSeasonState().dust.windResponse = -1.0f;
+    system.activeSeasonState().dust.speed = 20.0f;
+    system.activeSeasonState().dust.steps = 100;
+    system.activeSeasonState().dust.maxDistance = 0.0f;
+    system.activeSeasonState().dust.brightness = -1.0f;
+    system.activeSeasonState().dust.color = glm::vec3(-1.0f, 0.5f, 2.0f);
+    system.notifySeasonEdited();
+    check(system.dustSettings().enabled,
+          "edited season dust enable reaches the live block");
+    check(near(system.dustSettings().density, 0.0f),
+          "live dust density clamps to zero");
+    check(near(system.dustSettings().coverage, 1.0f),
+          "live dust coverage clamps to one");
+    check(near(system.dustSettings().height, 0.1f),
+          "live dust height clamps to the floor");
+    check(near(system.dustSettings().noiseScale, 1.0e-5f),
+          "live dust noise scale clamps to the floor");
+    check(system.dustSettings().octaves == 6,
+          "live dust octaves clamp to 6");
+    check(near(system.dustSettings().turbulence, 0.0f),
+          "live dust turbulence clamps to zero");
+    check(near(system.dustSettings().domainWarp, 4.0f),
+          "live dust domain warp clamps to 4");
+    check(near(system.dustSettings().windResponse, 0.0f),
+          "live dust wind response clamps to zero");
+    check(near(system.dustSettings().speed, 5.0f),
+          "live dust speed clamps to 5");
+    check(system.dustSettings().steps == 64,
+          "live dust steps clamp to 64");
+    check(near(system.dustSettings().maxDistance, 1.0f),
+          "live dust max distance clamps to 1 m");
+    check(near(system.dustSettings().brightness, 0.0f),
+          "live dust brightness clamps to zero");
+    check(near(system.dustSettings().color, glm::vec3(0.0f, 0.5f, 2.0f)),
+          "live dust colour clamps to non-negative");
+
+    // Save/load version 3 round-trips the live dust block and sanitises a
+    // hand-edited out-of-range value on load.
+    system.dustSettings().enabled = true;
+    system.dustSettings().density = 0.77f;
+    system.dustSettings().coverage = 0.33f;
+    system.dustSettings().height = 62.0f;
+    system.dustSettings().baseHeight = 12.5f;
+    system.dustSettings().noiseScale = 0.025f;
+    system.dustSettings().octaves = 5;
+    system.dustSettings().turbulence = 0.72f;
+    system.dustSettings().domainWarp = 1.25f;
+    system.dustSettings().windResponse = 1.75f;
+    system.dustSettings().speed = 0.4f;
+    system.dustSettings().steps = 28;
+    system.dustSettings().maxDistance = 420.0f;
+    system.dustSettings().brightness = 1.3f;
+    system.dustSettings().color = glm::vec3(0.5f, 0.45f, 0.4f);
+    std::stringstream dustStream(std::ios::in | std::ios::out |
+                                 std::ios::binary);
+    system.save(dustStream);
+    weather::WeatherSystem restoredDust;
+    dustStream.seekg(0);
+    check(restoredDust.load(dustStream), "weather dust state saves and loads");
+    check(restoredDust.dustSettings().enabled, "weather dust enable round-trips");
+    check(near(restoredDust.dustSettings().density, 0.77f) &&
+              near(restoredDust.dustSettings().coverage, 0.33f) &&
+              near(restoredDust.dustSettings().height, 62.0f) &&
+              near(restoredDust.dustSettings().baseHeight, 12.5f),
+          "weather dust shape round-trips");
+    check(near(restoredDust.dustSettings().noiseScale, 0.025f) &&
+              restoredDust.dustSettings().octaves == 5 &&
+              near(restoredDust.dustSettings().turbulence, 0.72f),
+          "weather dust noise round-trips");
+    check(near(restoredDust.dustSettings().domainWarp, 1.25f) &&
+              near(restoredDust.dustSettings().windResponse, 1.75f) &&
+              near(restoredDust.dustSettings().speed, 0.4f),
+          "weather dust motion round-trips");
+    check(restoredDust.dustSettings().steps == 28 &&
+              near(restoredDust.dustSettings().maxDistance, 420.0f) &&
+              near(restoredDust.dustSettings().brightness, 1.3f) &&
+              near(restoredDust.dustSettings().color,
+                   glm::vec3(0.5f, 0.45f, 0.4f)),
+          "weather dust appearance round-trips");
+
+    system.dustSettings().steps = 200;
+    system.dustSettings().density = -2.0f;
+    std::stringstream wildStream(std::ios::in | std::ios::out |
+                                 std::ios::binary);
+    system.save(wildStream);
+    weather::WeatherSystem sanitized;
+    wildStream.seekg(0);
+    check(sanitized.load(wildStream),
+          "weather dust state with out-of-range values loads");
+    check(sanitized.dustSettings().steps == 64 &&
+              near(sanitized.dustSettings().density, 0.0f),
+          "loaded weather dust values are sanitised");
+
+    // Headless VULKAN_DUST* overrides write the live block.
+    struct ScopedEnv {
+        std::string name;
+        bool had = false;
+        std::string value;
+        ScopedEnv(const char* n, const char* v) : name(n) {
+            if (const char* old = std::getenv(n)) {
+                had = true;
+                value = old;
+            }
+            setenv(n, v, 1);
+        }
+        ~ScopedEnv() {
+            if (had) setenv(name.c_str(), value.c_str(), 1);
+            else unsetenv(name.c_str());
+        }
+    };
+    {
+        ScopedEnv dustEnv("VULKAN_DUST", "1");
+        {
+            ScopedEnv densityEnv("VULKAN_DUST_DENSITY", "0.61");
+            system.applyEnvOverrides();
+            check(system.dustSettings().enabled,
+                  "VULKAN_DUST enables the live dust block");
+            check(near(system.dustSettings().density, 0.61f),
+                  "VULKAN_DUST_DENSITY sets the live density");
+        }
+        system.dustSettings().density = 0.0f;
+        system.applyEnvOverrides();
+        check(near(system.dustSettings().density, 0.35f),
+              "VULKAN_DUST lifts a zero density to the authored baseline");
+    }
+}
+
+void testTreeLightEmitter() {
+    const tree::TreeParameters defaults;
+    check(!defaults.emitLight, "tree emitter defaults to disabled");
+    check(near(defaults.lightColor, glm::vec3(1.0f, 0.78f, 0.45f)),
+          "tree light default colour");
+    check(near(defaults.lightIntensity, 400.0f), "tree light default intensity");
+    check(near(defaults.lightRange, 500.0f), "tree light default range");
+    check(near(defaults.lightGlow, 1.0f), "tree light default glow");
+
+    // Light fields do not affect geometry equality, while the full value
+    // comparison still sees them so scene/tab snapshots detect light edits.
+    tree::TreeParameters lit = defaults;
+    lit.emitLight = true;
+    lit.lightColor = glm::vec3(0.2f, 0.4f, 0.6f);
+    lit.lightIntensity = 123.0f;
+    lit.lightRange = 456.0f;
+    lit.lightGlow = 0.7f;
+    check(defaults.sameGeometry(lit) && lit.sameGeometry(defaults),
+          "light-only edits keep geometry equal");
+    check(!(defaults == lit), "default equality detects light differences");
+
+    tree::TreeParameters otherSeed = defaults;
+    otherSeed.seed = defaults.seed + 1;
+    check(!defaults.sameGeometry(otherSeed),
+          "seed change breaks geometry equality");
+    tree::TreeParameters otherCrown = defaults;
+    otherCrown.crownRadiusXZ += 0.1f;
+    check(!defaults.sameGeometry(otherCrown),
+          "crown change breaks geometry equality");
+    check(defaults.sameGeometry(tree::TreeParameters{}),
+          "identical tree parameters share geometry");
+
+    // Disabled emitter: no light contribution.
+    const Transformation model(glm::vec3(64.0f),
+                               glm::vec3(0.0f, -64.0f, 0.0f),
+                               0.0f, 0.0f, 0.0f);
+    const TreeLightEmitter off = treeLightEmitter(defaults, model);
+    check(!off.enabled, "disabled tree parameters produce a disabled emitter");
+    check(near(off.position, glm::vec3(0.0f)), "disabled emitter position is zero");
+    check(near(off.intensity, 0.0f), "disabled emitter intensity is zero");
+    check(near(off.glow, 0.0f), "disabled emitter glow is zero");
+    check(near(off.glowRadius, 0.0f), "disabled emitter glow radius is zero");
+
+    // Enabled emitter: crown centre and glow radius follow the model transform.
+    const TreeLightEmitter on = treeLightEmitter(lit, model);
+    check(on.enabled, "emitLight enables the tree emitter");
+    const float expectedCrownY = -64.0f + 64.0f * defaults.crownCenterY;
+    check(near(on.position, glm::vec3(0.0f, expectedCrownY, 0.0f), 1.0e-3f),
+          "tree emitter position sits at the scaled crown centre");
+    check(on.glowRadius > 0.0f, "tree emitter glow radius is positive");
+    const float expectedGlowRadius =
+        std::max(defaults.crownRadiusXZ, defaults.crownRadiusY) * 64.0f * 0.8f;
+    check(near(on.glowRadius, expectedGlowRadius, 1.0e-2f),
+          "tree emitter glow radius derives from the crown radius and scale");
+    check(near(on.color, lit.lightColor), "tree emitter colour matches params");
+    check(near(on.intensity, lit.lightIntensity),
+          "tree emitter intensity matches params");
+    check(near(on.range, lit.lightRange), "tree emitter range matches params");
+    check(near(on.glow, lit.lightGlow), "tree emitter glow matches params");
+
+    // Rotated, non-uniformly scaled model: local scaled crown centre is
+    // (0, 1.3 * 20, 0) and a 90-degree roll about Z maps +Y to -X.
+    const Transformation rotated(glm::vec3(10.0f, 20.0f, 30.0f),
+                                 glm::vec3(5.0f, 6.0f, 7.0f),
+                                 0.0f, 0.0f, 90.0f);
+    const TreeLightEmitter rotatedEmitter =
+        treeLightEmitter(lit, rotated);
+    check(rotatedEmitter.enabled, "rotated model emitter stays enabled");
+    check(near(rotatedEmitter.position,
+               glm::vec3(-21.0f, 6.0f, 7.0f), 1.0e-3f),
+          "tree emitter position follows rotation, scale and translation");
+}
+
+void testExtraPointLightUpload() {
+    lighting::LightCollection lights;
+    lights.addDirectional("Sun", glm::vec3(0.0f, -1.0f, 0.0f),
+                          glm::vec3(1.0f), 1.0f);
+    lights.addPoint("Lamp", glm::vec3(3.0f, 4.0f, 5.0f),
+                    glm::vec3(1.0f, 0.5f, 0.25f), 10.0f,
+                    glm::vec3(1.0f, 0.09f, 0.032f), 100.0f);
+
+    UniformObject ubo;
+    fillLightingUniform(ubo, lights, glm::vec3(10.0f, 20.0f, 30.0f),
+                        glm::vec3(0.5f, 0.75f, 1.0f), 55.0f);
+    check(ubo.lightCounts.x == 1u, "directional count unchanged by extra point");
+    check(ubo.lightCounts.y == 2u, "extra point increments the point count");
+    const PointLightUniform& extra = ubo.pointLights[1];
+    check(near(glm::vec3(extra.positionRange),
+               glm::vec3(10.0f, 20.0f, 30.0f)),
+          "extra point position is packed");
+    check(near(extra.positionRange.w, 55.0f), "extra point range is packed");
+    check(near(glm::vec3(extra.colorShadow),
+               glm::vec3(0.5f, 0.75f, 1.0f)),
+          "extra point radiance is packed unpremultiplied");
+    check(near(extra.colorShadow.w, 0.0f),
+          "extra point never casts shadows");
+    check(near(glm::vec3(extra.attenuation),
+               glm::vec3(1.0f, 0.09f, 0.032f)),
+          "extra point uses the default attenuation");
+    check(near(extra.attenuation.w, 1.0f), "extra point is enabled");
+
+    // Zero radiance means no light: the slot is not appended.
+    fillLightingUniform(ubo, lights, glm::vec3(1.0f, 2.0f, 3.0f),
+                        glm::vec3(0.0f), 99.0f);
+    check(ubo.lightCounts.y == 1u,
+          "zero-radiance extra point is not appended");
+
+    // A full point array is never overflowed or overwritten by the extra.
+    lighting::LightCollection full;
+    for (uint32_t i = 0; i < kMaxPointLights; ++i) {
+        full.addPoint("P" + std::to_string(i),
+                      glm::vec3(static_cast<float>(i), 0.0f, 0.0f),
+                      glm::vec3(1.0f), 1.0f);
+    }
+    UniformObject fullUbo;
+    fillLightingUniform(fullUbo, full, glm::vec3(99.0f, 99.0f, 99.0f),
+                        glm::vec3(1.0f, 0.0f, 0.0f), 10.0f);
+    check(fullUbo.lightCounts.y == kMaxPointLights,
+          "extra point respects the point light budget");
+    check(near(glm::vec3(fullUbo.pointLights[kMaxPointLights - 1].positionRange),
+               glm::vec3(static_cast<float>(kMaxPointLights - 1), 0.0f, 0.0f)),
+          "full point array keeps its last slot intact");
+}
+
 void testAtmosphericSdfSettings() {
     const AtmosphericSdfSettings defaults;
     check(!defaults.enabled, "atmospheric sdf defaults to disabled");
@@ -683,6 +1073,21 @@ void testEnvironmentSerialization() {
     source.weather.snowSettings().color = glm::vec3(0.91f, 0.92f, 0.95f);
     source.weather.seasonState(weather::Season::Winter).aurora.intensity = 0.55f;
     source.weather.seasonState(weather::Season::Winter).aurora.iterations = 40;
+    source.weather.dustSettings().enabled = true;
+    source.weather.dustSettings().density = 0.77f;
+    source.weather.dustSettings().coverage = 0.33f;
+    source.weather.dustSettings().height = 62.0f;
+    source.weather.dustSettings().baseHeight = 12.5f;
+    source.weather.dustSettings().noiseScale = 0.025f;
+    source.weather.dustSettings().octaves = 5;
+    source.weather.dustSettings().turbulence = 0.72f;
+    source.weather.dustSettings().domainWarp = 1.25f;
+    source.weather.dustSettings().windResponse = 1.75f;
+    source.weather.dustSettings().speed = 0.4f;
+    source.weather.dustSettings().steps = 28;
+    source.weather.dustSettings().maxDistance = 420.0f;
+    source.weather.dustSettings().brightness = 1.3f;
+    source.weather.dustSettings().color = glm::vec3(0.5f, 0.45f, 0.4f);
 
     std::stringstream stream(std::ios::in | std::ios::out | std::ios::binary);
     source.save(stream);
@@ -822,6 +1227,16 @@ void testEnvironmentSerialization() {
     check(restored.weather.seasonState(weather::Season::Winter)
                   .aurora.iterations == 40,
           "scene weather winter aurora iterations round-trip");
+    check(restored.weather.dustSettings().enabled &&
+              near(restored.weather.dustSettings().density, 0.77f) &&
+              near(restored.weather.dustSettings().coverage, 0.33f) &&
+              restored.weather.dustSettings().octaves == 5,
+          "scene weather dust block round-trips");
+    check(restored.weather.dustSettings().steps == 28 &&
+              near(restored.weather.dustSettings().maxDistance, 420.0f) &&
+              near(restored.weather.dustSettings().color,
+                   glm::vec3(0.5f, 0.45f, 0.4f)),
+          "scene weather dust raymarch/appearance round-trips");
 
     // A truncated weather block is rejected and leaves the live document alone.
     std::string bytes = stream.str();
@@ -846,6 +1261,10 @@ int main() {
     testScenePresets();
     testAuroraSettings();
     testAuroraWeatherSystem();
+    testDustSettings();
+    testDustWeatherSystem();
+    testTreeLightEmitter();
+    testExtraPointLightUpload();
     testAtmosphericSdfSettings();
     testSceneEnvironments();
     testEnvironmentSerialization();

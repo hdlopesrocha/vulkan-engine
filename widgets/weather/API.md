@@ -34,7 +34,7 @@ gradient editor; `night`, `stars`, `moon` and `aurora` bind `sky.night`,
 `sky.stars`, `sky.moon` and `sky.aurora` respectively. `atmosphere` binds
 `AtmosphereSettings` and `atmosphericSdf` binds the nested
 `AtmosphereSettings::atmosphericSdf` block. `livePreview` controls whether
-Season/Snow edits call `notifySeasonEdited()` immediately.
+Season/Snow/Dust edits call `notifySeasonEdited()` immediately.
 
 ## Classes
 
@@ -46,7 +46,7 @@ Single weather editor window.
 - `~WeatherWidget() override` — destroys the composed sub-panels.
 - `void setActiveScene(weather::WeatherSystem* weather, lighting::LightCollection* lights)` — rebinds the editor to the incoming scene's own weather system and lights on a tab switch.
 - `void setLightCollection(lighting::LightCollection* lights)` — rebinds only the Lights tab (used by the per-frame light target refresh).
-- `void render() override` — draws the Weather, Season, Snow, Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere, Atmospheric SDF, Water, Wind and Wind Trails tabs.
+- `void render() override` — draws the Weather, Season, Snow, Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere, Atmospheric SDF, Dust, Water, Wind and Wind Trails tabs.
 
 ## Free functions
 
@@ -54,6 +54,7 @@ Single weather editor window.
 void weather_ui::drawWeatherTab(Context&);
 void weather_ui::drawSeasonTab(Context&);
 void weather_ui::drawSnowTab(Context&);
+void weather_ui::drawDustTab(Context&);
 void weather_ui::drawLightTab(Context&);
 void weather_ui::drawSkyTab(Context&);
 void weather_ui::drawNightTab(Context&);
@@ -89,13 +90,24 @@ per compute sample chain), low/high colours), and notes that the Aurora tab is
 the immediate live editor.
 `drawSnowTab` edits `WeatherSystem::activeSeasonState().snow` (dynamic snow,
 temperature/lapse, slope, SDF height, colour/roughness).
+`drawDustTab` edits `WeatherSystem::activeSeasonState().dust` (`weather::DustSettings`):
+master enable, density (0..2), coverage (0..1), brightness (0..3), colour,
+base height (-500..5000 m), layer height (1..500 m), noise scale
+(0.0005..0.2 1/m), octaves (1..6), turbulence (0..1), domain warp (0..4),
+speed (0..5), wind response (0..4), raymarch steps (8..64) and max distance
+(10..2000 m). Controls clamp to those ranges after editing. Dust is a
+procedural post-process volume (3D noise/FBM/turbulence/domain warping, no
+particles) driven by the shared wind field and composited before the
+atmosphere; it is blended by weather transitions and Sky presets (Storm and
+Fog enable it). `drawWeatherTab` also shows a Dust summary line from
+`computeTarget().dust` (enabled, density, height, coverage).
 
 ## Contracts
 
 - The window owns the twelve `components/` sub-panel objects; it never owns the
   settings they edit.
-- Season/Snow edits are applied through the weather system (live or Apply Now)
-  so transitions and the snow UBO stay consistent. Atmospheric SDF edits are
+- Season/Snow/Dust edits are applied through the weather system (live or Apply
+  Now) so transitions and the snow/dust blocks stay consistent. Atmospheric SDF edits are
   live user-owned settings outside `WeatherSystem::State` and season palettes.
 - The components keep their standalone `render()` entry points, but only this
   window is registered with `WidgetManager`.

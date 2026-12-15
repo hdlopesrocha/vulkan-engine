@@ -4,8 +4,8 @@
 
 #include <glm/glm.hpp>
 
-// Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF UBO
-// (std140, 704 B), set=0 binding=6.
+// Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
+// flying-dust UBO (std140, 800 B), set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -175,8 +175,19 @@ struct alignas(16) SkyUniform {
     alignas(16) glm::vec4 atmSdfPrimitive0{0.0f};  // offset 656  brush params0 packed by sdfType
     alignas(16) glm::vec4 atmSdfPrimitive1{0.0f};  // offset 672  brush params1 packed by sdfType
     alignas(16) glm::vec4 atmSdfExtras{0.0f};      // offset 688  x seed, y positionMode (0 Fibonacci, 1 blue noise, 2 Perlin FBM), z fbmFrequency, w fbmOctaves
+
+    // ── Ground flying dust (weather/DustSettings) ──
+    // Procedural volumetric dust layer ray marched in the post-process before
+    // the atmosphere and driven by the shared wind field. dustMode.x is the
+    // master gate; dustWind.xy is the host-integrated shared-wind drift (m).
+    alignas(16) glm::vec4 dustMode{0.0f};          // offset 704  x enabled 0/1, y steps (8..64), z maxDistance (m), w baseHeight (m)
+    alignas(16) glm::vec4 dustShape{0.0f};         // offset 720  x height (m), y coverage (0..1), z noiseScale (1/m), w fbmOctaves (1..6)
+    alignas(16) glm::vec4 dustWarp{0.0f};          // offset 736  x domainWarp (0..4), y turbulence (0..1), z windResponse (0..4), w speed (0..5)
+    alignas(16) glm::vec4 dustMaterial{0.0f};      // offset 752  x density (0..2), y brightness (0..3), zw reserved 0
+    alignas(16) glm::vec4 dustColor{0.0f};         // offset 768  rgb color, w reserved 0
+    alignas(16) glm::vec4 dustWind{0.0f};          // offset 784  xy host-integrated shared-wind drift (m), zw reserved 0
 };
-static_assert(sizeof(SkyUniform) == 704, "SkyUniform must be 704 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 800, "SkyUniform must be 800 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -291,3 +302,9 @@ static_assert(offsetof(SkyUniform, atmSdfRotation) == 640, "atmSdfRotation offse
 static_assert(offsetof(SkyUniform, atmSdfPrimitive0) == 656, "atmSdfPrimitive0 offset");
 static_assert(offsetof(SkyUniform, atmSdfPrimitive1) == 672, "atmSdfPrimitive1 offset");
 static_assert(offsetof(SkyUniform, atmSdfExtras) == 688, "atmSdfExtras offset");
+static_assert(offsetof(SkyUniform, dustMode) == 704, "dustMode offset");
+static_assert(offsetof(SkyUniform, dustShape) == 720, "dustShape offset");
+static_assert(offsetof(SkyUniform, dustWarp) == 736, "dustWarp offset");
+static_assert(offsetof(SkyUniform, dustMaterial) == 752, "dustMaterial offset");
+static_assert(offsetof(SkyUniform, dustColor) == 768, "dustColor offset");
+static_assert(offsetof(SkyUniform, dustWind) == 784, "dustWind offset");

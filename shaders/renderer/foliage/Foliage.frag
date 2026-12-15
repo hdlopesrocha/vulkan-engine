@@ -8,6 +8,7 @@
 #include "../../includes/foliage/LeafAtlas.glsl"
 #include "../../includes/foliage/Wind.glsl"
 #include "../../includes/foliage/FoliageParams.glsl"
+#include "../../includes/lighting/SceneLighting.glsl"
 
 layout(location = 0) in vec2 inUV;
 layout(location = 1) in vec3 inWorldPos;
@@ -103,8 +104,34 @@ void main() {
         pow(max(dot(normal, halfDirection), 0.0), specularPower) *
         (1.0 - roughness) * 0.18 * ao;
 
-    const vec3 lit = albedo * (sunColor * (sunAmount + backLight * 0.22) + ambient) +
-                     sunColor * specular;
+    vec3 lit = albedo * (sunColor * (sunAmount + backLight * 0.22) + ambient) +
+               sunColor * specular;
+
+    // Point lights (scene-owned lights plus the optional tree emitter). Cards
+    // are unshadowed: no shadow tracing, range cutoff then inverse-power
+    // attenuation. The back-lit transmission lobe matches the sun's.
+    for (uint i = 0u; i < ubo.lightCounts.y; ++i) {
+        PointLightData light = ubo.pointLights[i];
+        vec3 delta = light.positionRange.xyz - inWorldPos;
+        float d2 = dot(delta, delta);
+        if (d2 < 1.0e-8) continue;
+        float dist = sqrt(d2);
+        float range = light.positionRange.w;
+        if (range > 0.0 && dist > range) continue;
+        vec3 L = delta / dist;
+        vec3 radiance = light.colorShadow.rgb *
+                        sceneLightAttenuation(light.attenuation.xyz, dist);
+        float diffuse = max(dot(normal, L), 0.0);
+        float back = max(dot(-normal, L), 0.0) * 0.22;
+        float pointSpecular = 0.0;
+        if (diffuse > 0.0) {
+            vec3 hL = foliageSafeNormalize(L + viewDirection, normal);
+            pointSpecular = pow(max(dot(normal, hL), 0.0), specularPower) *
+                            (1.0 - roughness) * 0.18 * ao;
+        }
+        lit += albedo * radiance * (diffuse + back) +
+               radiance * pointSpecular;
+    }
 
     // Cutout only: the solid target is single-sample, so alpha-to-coverage is
     // not available; alpha stays 1 for the opaque composite.

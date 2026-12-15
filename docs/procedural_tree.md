@@ -167,6 +167,31 @@ instead of the shared layers. They are ordinary per-scene layers: a saved
 bundle stores their branch SDF, and a reload keeps the geometry but not the
 baked impostor/leaf-card assets (the loader is not re-run for a file load).
 
+## Tree light emission
+
+A generated tree can optionally emit a point light with a visible post-process
+halo from its crown center. Emission is **disabled by default**: every preset
+and the global forest presets keep `TreeParameters::emitLight = false`, and the
+defaults in `TreeParameters` are `lightColor = (1.0, 0.78, 0.45)`,
+`lightIntensity = 400`, `lightRange = 500` world units (`0` = unlimited) and
+`lightGlow = 1.0` (`0..5`).
+
+- **Placement:** `treeLightEmitter(params, model)` (`models/tree/TreeLightEmitter.*`)
+  maps the normalized crown center `(0, crownCenterY, 0)` through the SDF model
+  transform `translate + quat * (scale * localCenter)` and derives the
+  world-space halo radius from the crown envelope
+  (`max(crownRadiusXZ, crownRadiusY) * maxScale * 0.8`, at least 1 m). It returns
+  a disabled emitter when emission is off.
+- **Editor:** the Generated Tree widget's **Light emission** section (open by
+  default) toggles `Emit light from center` and exposes color, intensity,
+  range and glow sliders.
+- **Light-only edits skip rebuilds:** `TreeParameters::sameGeometry()` compares
+  everything except the light fields, so the widget's preview and the
+  scene rebuild path update light settings live without regenerating the
+  skeleton, rebuilding leaf cards or restamping the octree.
+- **Scope:** emission is a per-tree setting in `TreeParameters` consumed for the
+  Test scene tree shapes; the global biome forest presets stay off.
+
 ## Global biome forests
 
 `GlobalTrees` (`scenes/GlobalTrees.hpp/.cpp`) owns the **nine biome tree

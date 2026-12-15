@@ -11,6 +11,7 @@
 #include "../types/WaterSettings.hpp"
 #include "AtmosphereSettings.hpp"
 #include "CloudSettings.hpp"
+#include "DustSettings.hpp"
 #include "SkySettings.hpp"
 #include "SnowSettings.hpp"
 #include "WeatherPreset.hpp"
@@ -36,6 +37,8 @@ namespace weather {
 //   AtmosphereSettings fog colour/density, scattering terms
 //   WaterSettings      tint/caustic/reflection multipliers over every layer
 //   WindSettings       peak fBm speed and temporal evolution
+//   SnowSettings       live ground-snow block (temperature/amount/slope)
+//   DustSettings       live ground flying-dust block (procedural volume)
 //
 // A change to the selection blends every driven field over
 // `transitionSeconds`; manual edits made through the individual weather tabs
@@ -103,7 +106,8 @@ public:
     void setTimeOfDay(TimeOfDay value);
 
     // Headless validation overrides: VULKAN_SEASON / VULKAN_WEATHER /
-    // VULKAN_TIME select a look, and VULKAN_SNOW* tunes the live snow block.
+    // VULKAN_TIME select a look, and VULKAN_SNOW* / VULKAN_AURORA* /
+    // VULKAN_DUST* tune the live snow, aurora and dust blocks.
     // Applies the selection immediately (no transition) and logs one line.
     void applyEnvOverrides();
 
@@ -141,6 +145,10 @@ public:
     SnowSettings& snowSettings() { return snow_; }
     const SnowSettings& snowSettings() const { return snow_; }
 
+    // Live dust block uploaded to the sky UBO (same pattern as snowSettings).
+    DustSettings& dustSettings() { return dust_; }
+    const DustSettings& dustSettings() const { return dust_; }
+
     // Live seasonal foliage target/strength for the scene UBO.
     glm::vec3 foliageTint() const { return foliageTint_; }
     float foliageTintStrength() const { return foliageTintStrength_; }
@@ -168,6 +176,8 @@ private:
     std::vector<WaterBase> waterBase_;
     // Current ground-snow block (State::snow is the authored palette value).
     SnowSettings snow_{};
+    // Current ground flying-dust block (State::dust is the palette value).
+    DustSettings dust_{};
     glm::vec3 foliageTint_{0.25f, 0.48f, 0.14f};
     float foliageTintStrength_ = 0.0f;
 

@@ -19,6 +19,7 @@ layout(std140, set = 0, binding = 0) uniform SolidParamsBlock {
 
 #include "../../includes/DebugModes.glsl"
 #include "../../includes/weather/Foliage.glsl"
+#include "../../includes/lighting/SceneLighting.glsl"
 
 // Colour atlas: linear albedo premultiplied by coverage (RGB) + coverage (A).
 layout(set = 1, binding = 0) uniform sampler2D impostorAtlas;
@@ -141,5 +142,34 @@ void main() {
 
     vec3 lit = color * sunColor * (NdotL + backLight * 0.22) + ambient +
                sunColor * specular;
+
+    // Point lights (scene-owned lights plus the optional tree emitter).
+    // Impostors are unshadowed: range cutoff then inverse-power attenuation.
+    // Back-lit transmission is gated by foliageMask so trunks do not
+    // transmit, and specular uses the same roughness/coefficient pair as the
+    // sun term.
+    for (uint i = 0u; i < ubo.lightCounts.y; ++i) {
+        PointLightData light = ubo.pointLights[i];
+        vec3 delta = light.positionRange.xyz - inWorldPos;
+        float d2 = dot(delta, delta);
+        if (d2 < 1.0e-8) continue;
+        float dist = sqrt(d2);
+        float range = light.positionRange.w;
+        if (range > 0.0 && dist > range) continue;
+        vec3 L = delta / dist;
+        vec3 radiance = light.colorShadow.rgb *
+                        sceneLightAttenuation(light.attenuation.xyz, dist);
+        float diffuse = max(dot(N, L), 0.0);
+        float back = max(dot(-N, L), 0.0) * foliageMask * 0.22;
+        float pointSpecular = 0.0;
+        if (diffuse > 0.0) {
+            vec3 hL = impostorSafeNormalize(L + V, N);
+            pointSpecular = pow(max(dot(N, hL), 0.0),
+                                mix(64.0, 8.0, roughness)) *
+                            (1.0 - roughness) * 0.18 * ao;
+        }
+        lit += color * radiance * (diffuse + back) +
+               radiance * pointSpecular;
+    }
     outColor = vec4(lit, 1.0);
 }

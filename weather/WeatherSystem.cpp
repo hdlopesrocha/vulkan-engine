@@ -24,6 +24,27 @@ float safeRatio(float value, float base) {
     return base > 1.0e-6f ? value / base : 1.0f;
 }
 
+// Dust: the authored master toggle is preserved, while every continuous
+// parameter is clamped and the integer counts are bounded so a hand-edited
+// palette, a partially blended transition or a loaded scene bundle can never
+// feed the shader invalid ranges.
+DustSettings sanitizeDust(DustSettings dust) {
+    dust.density = std::max(dust.density, 0.0f);
+    dust.coverage = std::clamp(dust.coverage, 0.0f, 1.0f);
+    dust.height = std::max(dust.height, 0.1f);
+    dust.noiseScale = std::max(dust.noiseScale, 1.0e-5f);
+    dust.octaves = std::clamp(dust.octaves, 1, 6);
+    dust.turbulence = std::clamp(dust.turbulence, 0.0f, 1.0f);
+    dust.domainWarp = std::clamp(dust.domainWarp, 0.0f, 4.0f);
+    dust.windResponse = std::clamp(dust.windResponse, 0.0f, 4.0f);
+    dust.speed = std::clamp(dust.speed, 0.0f, 5.0f);
+    dust.steps = std::clamp(dust.steps, 8, 64);
+    dust.maxDistance = std::max(dust.maxDistance, 1.0f);
+    dust.brightness = std::max(dust.brightness, 0.0f);
+    dust.color = glm::max(dust.color, glm::vec3(0.0f));
+    return dust;
+}
+
 } // namespace
 
 WeatherSystem::WeatherSystem(Targets targets) { configure(std::move(targets)); }
@@ -43,6 +64,9 @@ void WeatherSystem::initializePalettes() {
     snow_ = seasons_[static_cast<size_t>(std::clamp(static_cast<int>(season_), 0,
                                                     kSeasonCount - 1))]
                 .snow;
+    dust_ = seasons_[static_cast<size_t>(std::clamp(static_cast<int>(season_), 0,
+                                                    kSeasonCount - 1))]
+                .dust;
     foliageTint_ = seasons_[static_cast<size_t>(std::clamp(
         static_cast<int>(season_), 0, kSeasonCount - 1))].foliageTint;
     foliageTintStrength_ = seasons_[static_cast<size_t>(std::clamp(
@@ -172,6 +196,7 @@ void WeatherSystem::capture(State& out) const {
         out.windSpeed = targets_.wind->speed;
     }
     out.snow = snow_;
+    out.dust = dust_;
     out.foliageTint = foliageTint_;
     out.foliageTintStrength = foliageTintStrength_;
 }
@@ -284,6 +309,7 @@ void WeatherSystem::write(const State& state) {
             snow_.slopeFull = 1.0f;
         }
     }
+    dust_ = sanitizeDust(state.dust);
 }
 
 void WeatherSystem::setEnabled(bool value) {
@@ -433,6 +459,15 @@ void WeatherSystem::applyEnvOverrides() {
         }
     }
 
+    // Dust overrides target the live block (like snow/aurora): enabling with a
+    // zero extinction would render nothing, so lift it to the authored baseline.
+    if (const char* v = std::getenv("VULKAN_DUST")) {
+        dust_.enabled = v[0] != '0';
+        if (dust_.enabled && dust_.density <= 0.0f) dust_.density = 0.35f;
+    }
+    if (const char* v = std::getenv("VULKAN_DUST_DENSITY"))
+        dust_.density = std::max(0.0f, static_cast<float>(std::atof(v)));
+
     const AuroraSettings* aurora = targets_.sky ? &targets_.sky->aurora : nullptr;
     std::cout << "[Weather] season=" << kSeasonNames[static_cast<int>(season_)]
               << " scroll=" << seasonScroll_
@@ -444,6 +479,8 @@ void WeatherSystem::applyEnvOverrides() {
               << " height=" << snow_.maxHeight
               << " aurora=" << ((aurora && aurora->enabled) ? 1 : 0)
               << " auroraIntensity=" << (aurora ? aurora->intensity : 0.0f)
+              << " dust=" << (dust_.enabled ? 1 : 0)
+              << " dustDensity=" << dust_.density
               << std::endl;
 }
 
@@ -516,9 +553,10 @@ void WeatherSystem::save(std::ostream& out) const {
     using detail::writeBlock;
     using detail::writeValue;
     // Version 2 added the aurora block to the season palettes (`State` grew an
-    // `AuroraSettings` member), so version 1 documents are rejected by load()
-    // instead of being misread.
-    constexpr uint32_t kSaveVersion = 2;
+    // `AuroraSettings` member); version 3 added the dust block (`State` grew a
+    // `DustSettings` member and the live `dust_` block is written). Older
+    // documents are rejected by load() instead of being misread.
+    constexpr uint32_t kSaveVersion = 3;
     writeValue(out, kSaveVersion);
     writeValue(out, static_cast<uint8_t>(enabled_ ? 1u : 0u));
     writeValue(out, static_cast<int32_t>(season_));
@@ -528,6 +566,7 @@ void WeatherSystem::save(std::ostream& out) const {
     writeValue(out, transitionSeconds_);
     writeBlock(out, seasons_);
     writeBlock(out, snow_);
+    writeBlock(out, dust_);
     writeValue(out, foliageTint_);
     writeValue(out, foliageTintStrength_);
 }
@@ -546,10 +585,11 @@ bool WeatherSystem::load(std::istream& in) {
     float transitionSeconds = 0.0f;
     std::array<State, kSeasonCount> seasons{};
     SnowSettings snow{};
+    DustSettings dust{};
     glm::vec3 foliageTint(0.25f, 0.48f, 0.14f);
     float foliageTintStrength = 0.0f;
 
-    if (!readValue(in, version) || version != 2) return false;
+    if (!readValue(in, version) || version != 3) return false;
     if (!readValue(in, enabled) || !readValue(in, season) ||
         !readValue(in, preset) || !readValue(in, timeOfDay) ||
         !readValue(in, seasonScroll) || !readValue(in, transitionSeconds)) {
@@ -561,7 +601,7 @@ bool WeatherSystem::load(std::istream& in) {
         return false;
     }
     if (!readBlock(in, seasons) || !readBlock(in, snow) ||
-        !readValue(in, foliageTint) ||
+        !readBlock(in, dust) || !readValue(in, foliageTint) ||
         !readValue(in, foliageTintStrength)) {
         return false;
     }
@@ -581,6 +621,7 @@ bool WeatherSystem::load(std::istream& in) {
     to_ = State{};
     seasons_ = seasons;
     snow_ = snow;
+    dust_ = sanitizeDust(dust);
     foliageTint_ = foliageTint;
     foliageTintStrength_ = std::clamp(foliageTintStrength, 0.0f, 1.0f);
     configured_ = true;

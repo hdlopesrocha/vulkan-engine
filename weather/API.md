@@ -39,9 +39,9 @@ it never owns a light instance.
 
 Flat, GPU-independent look. Every field is copied into a settings block by
 `WeatherSystem::write()`; the defaults reproduce the engine's original
-environment. The celestial and snow values reuse the authored POD blocks
+environment. The celestial, snow and dust values reuse the authored POD blocks
 (`NightSettings`, `StarSettings`, `MoonSettings`, `AuroraSettings`,
-`SnowSettings`), so capture and write are one copy per group. The water fields are **multipliers** over
+`SnowSettings`, `DustSettings`), so capture and write are one copy per group. The water fields are **multipliers** over
 each layer's authored look (`waterTint`, `causticTint`,
 `waterReflectionScale`), not absolute colours, so extra demo/special water
 layers keep their identity.
@@ -60,6 +60,7 @@ layers keep their identity.
 | Wind | `windAmplitude` (peak m/s), `windSpeed` (evolution) |
 | Foliage | `foliageTint` (`glm::vec3`), `foliageTintStrength` |
 | Snow | `snow` (`weather::SnowSettings`) |
+| Dust | `dust` (`weather::DustSettings`) |
 
 ### Settings blocks
 
@@ -77,6 +78,7 @@ renderers and editor tabs by path (`weather/SkySettings.hpp`, ...):
 | `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms, cloud-shadow softness, quality tier, volumetric budget, `raysEnabled` and the nested `AtmosphericSdfSettings atmosphericSdf` block. `SkySphere::fillSkyUniform` writes zero steps when rays are off, so the shader skips the whole quadrature. The nested SDF block is packed independently of `enabled` and is never captured/written by `WeatherSystem`, so it stays user-owned/live across weather transitions. |
 | `AtmosphericSdfSettings` | `AtmosphericSdfSettings.hpp` | Repeated brush-style SDF atmospheric weather mode: `enabled`, `infiniteRepetition`, `sdfType` (BrushEntry ids 0..12), shape/rotation, primitive parameters, configurable positioning (`positionMode` 0 Fibonacci / 1 blue-noise IGN / 2 Perlin FBM, `fbmFrequency`, `fbmOctaves`, `jitter`, `seed`), distance fade/march range, appearance and conservative `boundRadius()`. |
 | `WindSettings` | `WindSettings.hpp` | Shared ambient wind block; see below. |
+| `DustSettings` | `DustSettings.hpp` | Procedural ground flying-dust volume (3D noise/fBm/turbulence, animated domain warp, shared wind), raymarch reach/steps, brightness and colour; `lerpDust()`. |
 
 `AuroraSettings` is evaluated on the GPU. While `enabled` and `intensity > 0`,
 `shaders/computation/weather/AuroraAccumulate.comp` dispatches 256×256×4
@@ -120,6 +122,24 @@ the albedo. `lerpSnow()` provides the transition blend.
 | Temperature | `enabled` (`bool`), `amount`, `temperatureC`, `lapseRateCPerKm`, `referenceAltitude`, `meltTempC`, `freezeTempC`, `temperatureJitterC` |
 | Shape | `maxHeight` (m), `slopeStart`, `slopeFull` (cos-angle thresholds), `noiseScale` (1/m) |
 | Appearance | `color` (`glm::vec3`), `roughness` |
+
+### `weather::DustSettings` (`DustSettings.hpp`)
+
+Procedural ground flying-dust layer (no particles): a volumetric 3D noise
+field (fBm octaves, turbulence/ridged mixing, animated domain warping)
+confined to a ground-hugging layer, driven by the shared wind velocity field
+and composited in the post-process before the atmosphere. The block is copied
+into `State::dust`, blended by `WeatherSystem` transitions and owned live as
+`WeatherSystem::dust_` (exposed through `dustSettings()`), the same pattern as
+`SnowSettings`. `lerpDust()` provides the transition blend.
+
+| Group | Fields (types / units / range) |
+|---|---|
+| Master | `enabled` (`bool`, default false; off preserves baseline) |
+| Shape / density | `density` (extinction multiplier, 0..2, default 0.35), `coverage` (0..1 noise threshold/coverage, default 0.5), `height` (ground layer thickness m, default 45), `baseHeight` (ground reference altitude / world Y m, default 0), `noiseScale` (3D noise frequency 1/m, default 0.018) |
+| Noise / motion | `octaves` (`int` 1..6 fBm/turbulence octaves, default 3), `turbulence` (0..1 ridged mixing, default 0.55), `domainWarp` (animated warp amplitude 0..4, default 0.65), `windResponse` (shared-wind speed/direction gain 0..4, default 1.0), `speed` (animation/warp speed multiplier 0..5, default 1.0) |
+| Raymarch | `steps` (`int` 8..64, default 20), `maxDistance` (reach cap m, default 350) |
+| Appearance | `brightness` (scattered radiance multiplier 0..3, default 1.0), `color` (`glm::vec3` albedo/tint, default `(0.72, 0.62, 0.46)`) |
 
 ### `AtmosphericSdfSettings` (`AtmosphericSdfSettings.hpp`)
 
@@ -178,6 +198,7 @@ StarSettings    weather::lerpStars(const StarSettings& from, const StarSettings&
 MoonSettings    weather::lerpMoon(const MoonSettings& from, const MoonSettings& to, float t);
 AuroraSettings  weather::lerpAurora(const AuroraSettings& from, const AuroraSettings& to, float t);
 weather::SnowSettings weather::lerpSnow(const SnowSettings& from, const SnowSettings& to, float t);
+weather::DustSettings weather::lerpDust(const DustSettings& from, const DustSettings& to, float t);
 ```
 
 `builtInSeasonState()` owns the authored per-season palettes. `applyTimeOfDay()`
@@ -187,16 +208,17 @@ star/Milky-Way radiance: the sky shader fades those by the live sun elevation.
 `applyPreset()` applies the weather modifiers and folds that offset into the
 snow block.
 
-Every `lerp*` is a field-wise blend in `[0,1]`. The `night`, `stars`, `moon` and
-`aurora` groups go through their own helper; the moon azimuth and the State sun
-azimuth use the shared shortest-arc angle blend. Enum-like flags
-(`stars.mapEnabled`, `moon.enabled`, `moon.autoOrbit`, `aurora.enabled`,
-`snow.enabled`) switch at `t >= 0.5`; the snow amount fades continuously so the
-layer shrinks/expands instead of popping. `lerpAurora()` rounds the blended
-`iterations` and clamps it to 8..48, so an out-of-range palette value cannot
-leave the authored bounds. The helpers live in the `.cpp` of the type they blend
-and are declared in its header; the one-line primitives they share are in
-`detail/WeatherLerp.hpp`.
+Every `lerp*` is a field-wise blend in `[0,1]`. The `night`, `stars`, `moon`,
+`aurora`, `snow` and `dust` groups go through their own helper; the moon
+azimuth and the State sun azimuth use the shared shortest-arc angle blend.
+Enum-like flags (`stars.mapEnabled`, `moon.enabled`, `moon.autoOrbit`,
+`aurora.enabled`, `snow.enabled`, `dust.enabled`) switch at `t >= 0.5`; the
+snow amount and dust density fade continuously so the layers shrink/expand
+instead of popping. `lerpAurora()` rounds the blended `iterations` and clamps it
+to 8..48; `lerpDust()` rounds `octaves` (clamped 1..6) and `steps` (clamped
+8..64), so an out-of-range palette value cannot leave the authored bounds. The
+helpers live in the `.cpp` of the type they blend and are declared in its
+header; the one-line primitives they share are in `detail/WeatherLerp.hpp`.
 
 ## `WeatherSystem`
 
@@ -226,10 +248,10 @@ public:
     void setTransitionSeconds(float seconds); // clamped to [0,30]
     float transitionSeconds() const;
 
-    void save(std::ostream& out) const; // complete authored state; nested format version 2
-    bool load(std::istream& in);        // requires weather-state format version 2
+    void save(std::ostream& out) const; // complete authored state; nested format version 3
+    bool load(std::istream& in);        // requires weather-state format version 3
 
-    void applyEnvOverrides(); // VULKAN_SEASON/SEASON_SCROLL/WEATHER/TIME/SNOW*/AURORA* at boot
+    void applyEnvOverrides(); // VULKAN_SEASON/SEASON_SCROLL/WEATHER/TIME/SNOW*/AURORA*/DUST* at boot
 
     void apply();             // capture current -> compute target -> blend
     void applyImmediately();  // write the target now, no blend
@@ -245,6 +267,9 @@ public:
 
     SnowSettings& snowSettings();
     const SnowSettings& snowSettings() const;
+
+    DustSettings& dustSettings();
+    const DustSettings& dustSettings() const;
 };
 ```
 
@@ -267,18 +292,23 @@ public:
   then calls
   `applyTimeOfDay()` and then `applyPreset()`.
 - `update()` advances an active transition and, while enabled, the live moon
-  orbital phase (real sidereal month scaled by `moon.orbitSpeed`). Snow is
-  uploaded as the live `snowSettings()` block; `write()` copies `State::snow`
-  into it and sanitises the melt/freeze and slope thresholds.
+  orbital phase (real sidereal month scaled by `moon.orbitSpeed`). Snow and dust
+  are uploaded as the live `snowSettings()` and `dustSettings()` blocks;
+  `write()` copies `State::snow`/`State::dust` into them, sanitises the snow
+  melt/freeze and slope thresholds, and sanitises dust (`density` >= 0,
+  `coverage` 0..1, `height` >= 0.1, `baseHeight` pass-through, `noiseScale` >=
+  1e-5, `octaves` 1..6, `turbulence` 0..1, `domainWarp` 0..4, `windResponse`
+  0..4, `speed` 0..5, `steps` 8..64, `maxDistance` >= 1, `brightness` >= 0,
+  `color` >= 0) while preserving `enabled`.
 - `save()`/`load()` persist the complete authored scene system state: enabled,
   season/scroll/preset/time of day, transition settings, the four season
-  palettes (each carrying its `AuroraSettings`), snow block and foliage
-  tint/strength. The weather-system format is version 2: version 1 had no
-  aurora block, so a version 1 stream is rejected instead of misread. The
-  enclosing `SceneEnvironment` document is version 4 (version 4 adds the
-  atmospheric SDF positioning fields `positionMode`/`fbmFrequency`/`fbmOctaves`;
-  version 3 added the nested `AtmosphereSettings::atmosphericSdf` block;
-  version 2 added aurora).
+  palettes (each carrying its `AuroraSettings` and `DustSettings`), snow block,
+  dust block and foliage tint/strength. The weather-system format is version 3:
+  version 1 had no aurora block and version 2 had no dust block, so older
+  streams are rejected instead of misread. The enclosing `SceneEnvironment`
+  document is version 4 (version 4 adds the atmospheric SDF positioning fields
+  `positionMode`/`fbmFrequency`/`fbmOctaves`; version 3 added the nested
+  `AtmosphereSettings::atmosphericSdf` block; version 2 added aurora).
   Targets are borrowed live pointers and are not serialized; `load()` marks the
   system configured and recaptures the water base from the live targets on the
   next write.
@@ -297,8 +327,11 @@ public:
 - `applyEnvOverrides()` also reads `VULKAN_AURORA` (0/1) and
   `VULKAN_AURORA_INTENSITY` and writes them into the live `SkySettings::aurora`
   block; enabling with no radiance lifts `intensity` to 1.0 so a capture cannot
-  land on an invisible curtain. It logs the resulting
-  `aurora=`/`auroraIntensity=` on the `[Weather]` line.
+  land on an invisible curtain. It reads `VULKAN_DUST` (`0` disables, other
+  enables and lifts a non-positive density to 0.35) and `VULKAN_DUST_DENSITY`
+  (clamped >= 0) and writes them into the live `dustSettings()` block. It logs
+  the resulting `aurora=`/`auroraIntensity=`/`dust=`/`dustDensity=` fields on
+  the `[Weather]` line.
 - Water tint/caustic/reflection are multipliers over every layer's authored
   look (captured by `configure()`), so a weather change keeps per-layer
   identities; `onWaterChanged` is called after the write.

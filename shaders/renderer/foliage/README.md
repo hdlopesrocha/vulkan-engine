@@ -12,7 +12,7 @@ layers, discards cutout texels and shades a two-sided leaf.
 | File | Stage | Purpose |
 |---|---|---|
 | `Foliage.vert` | Vertex | Reads a shared local-space card and a tree transform from set 1, composes the world card, expands `[-0.5, 0.5]`, applies height-based sway + flutter, culls past `cullDistance`, applies the per-card rank LOD by projected height, emits tangent basis and atlas cell. |
-| `Foliage.frag` | Fragment | Samples the three array atlases, alpha-cutouts, tangent-space normal mapping, sun + hemisphere ambient + weak back-light/specular, applies the shared weather foliage tint. |
+| `Foliage.frag` | Fragment | Samples the three array atlases, alpha-cutouts, tangent-space normal mapping, sun + hemisphere ambient + weak back-light/specular, loops the scene point lights (`ubo.pointLights`, unshadowed, inverse-power falloff with range cutoff, same back-light and Blinn specular coefficients), applies the shared weather foliage tint. |
 
 ## Bindings
 

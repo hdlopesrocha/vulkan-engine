@@ -10,7 +10,7 @@ Fullscreen sky pass with procedural gradient/grid modes, clouds, atmosphere, the
 - `explicit SkyRenderer()` — constructs an empty renderer; call `init()` before use.
 - `~SkyRenderer()` — calls `cleanup(nullptr)`; GPU objects are released by the app's resource registry.
 - `void init(VulkanApp* app)` — creates the fullscreen gradient and grid pipelines; loads the star map (`assets/textures/sky/milkyway.jpg`) and the lunar albedo/normal/surface maps (`assets/textures/sky/moon/`) with procedural/neutral fallbacks when missing; creates the aurora resources: a 256x256 RGBA32F 3-layer 2D-array texture (cleared and left in `VK_IMAGE_LAYOUT_GENERAL`), linear clamp sampler, 512 KiB device-local bins SSBO (256*256*8 bytes), compute descriptor set layout/pool/set and the `AuroraAccumulate.comp`/`AuroraResolve.comp` compute pipelines. Throws `std::runtime_error` on creation failure and is idempotent for the aurora resources.
-- `void init(VulkanApp* app, SkySettings& skySettings, VkDescriptorSet descriptorSet)` — stores the live `SkySettings` pointer used by `recordAuroraCompute()`, and creates (or rewires) the internal `SkySphere` uniform owner for the given descriptor set; no sky-sphere geometry is built.
+- `void init(VulkanApp* app, SkySettings& skySettings, VkDescriptorSet descriptorSet)` — stores the live `SkySettings` pointer used by `recordAuroraCompute()`, and creates (or rewires) the internal `SkySphere` uniform owner for the given descriptor set, forwarding any pending cloud/atmosphere/snow/dust settings and wind drifts; no sky-sphere geometry is built.
 - `void render(VulkanApp* app, VkCommandBuffer &cmd, VkDescriptorSet descriptorSet, SkySettings::Mode skyMode)` — draws the sky into the active rendering scope with the gradient or grid pipeline.
 - `void renderOffscreen(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex, VkDescriptorSet descriptorSet, Buffer &uniformBuffer, const UniformObject &ubo)` — records the equirectangular sky probe into the target for `frameIndex`, updating `uniformBuffer` with a sky-specific `UniformObject` copy.
 - `void update(VulkanApp* app)` — advances `SkySphere` animation/uniform state.
@@ -21,8 +21,10 @@ Fullscreen sky pass with procedural gradient/grid modes, clouds, atmosphere, the
 - `void setCloudSettings(CloudSettings* clouds)` — attaches cloud settings (shared sky UBO); forwarded to `SkySphere` when it exists.
 - `void setAtmosphereSettings(AtmosphereSettings* atmosphere)` — attaches depth/height fog and scattering settings; the atmosphere block shares the sky UBO.
 - `void setSnowSettings(weather::SnowSettings* snow)` — attaches the dynamic ground-snow block; shares the sky UBO (no extra binding).
+- `void setDustSettings(weather::DustSettings* dust)` — attaches the procedural ground flying-dust block; shares the sky UBO (no extra binding); stored as `pendingDust` until `SkySphere` exists, then forwarded.
 - `void setCloudTime(float t)` — sets the cloud animation clock.
 - `void setCloudWindDrift(const glm::vec2& drift)` — sets the host-integrated cloud wind drift in world metres.
+- `void setDustWindDrift(const glm::vec2& drift)` — sets the host-integrated dust wind drift in world metres; stored as `pendingDustWindDrift` until `SkySphere` exists, then forwarded into `SkyUniform::dustWind`.
 - `void setCloudsEnabled(bool e)` — toggles cloud ray marching.
 - `void setRaycastPixelSize(int px)` — sets the cloud ray-cast block size (one ray per NxN screen pixels).
 - `VkImageView getSkyView(uint32_t frameIndex) const` — returns the offscreen sky color view for the slot, falling back to any allocated target, or `VK_NULL_HANDLE`.

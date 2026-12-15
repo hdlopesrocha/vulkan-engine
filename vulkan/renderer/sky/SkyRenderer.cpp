@@ -3,6 +3,7 @@
 
 #include "../../../utils/FileReader.hpp"
 #include "../../../weather/AuroraSettings.hpp"
+#include "../../../weather/DustSettings.hpp"
 #include "../../core/PipelineCompileLock.hpp"
 #include "../DescriptorWriter.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -193,8 +194,10 @@ void SkyRenderer::init(VulkanApp* app, SkySettings &settings, VkDescriptorSet de
         if (pendingClouds) skySphere->setCloudSettings(pendingClouds);
         if (pendingAtmosphere) skySphere->setAtmosphereSettings(pendingAtmosphere);
         if (pendingSnow) skySphere->setSnowSettings(pendingSnow);
+        if (pendingDust) skySphere->setDustSettings(pendingDust);
         skySphere->setCloudTime(pendingCloudTime);
         skySphere->setCloudWindDrift(pendingCloudWindDrift);
+        skySphere->setDustWindDrift(pendingDustWindDrift);
         if (hasPendingCloudsEnabled) skySphere->setCloudsEnabled(pendingCloudsEnabled);
         skySphere->init(app, settings, descriptorSet);
     } else if (descriptorSet != VK_NULL_HANDLE && skySphere) {
@@ -216,6 +219,16 @@ void SkyRenderer::setAtmosphereSettings(AtmosphereSettings* atmosphere) {
 void SkyRenderer::setSnowSettings(weather::SnowSettings* snow) {
     pendingSnow = snow;
     if (skySphere) skySphere->setSnowSettings(snow);
+}
+
+void SkyRenderer::setDustSettings(weather::DustSettings* dust) {
+    pendingDust = dust;
+    if (skySphere) skySphere->setDustSettings(dust);
+}
+
+void SkyRenderer::setDustWindDrift(const glm::vec2& drift) {
+    pendingDustWindDrift = drift;
+    if (skySphere) skySphere->setDustWindDrift(drift);
 }
 
 void SkyRenderer::setCloudTime(float t) {

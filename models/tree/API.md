@@ -50,6 +50,18 @@ One complete procedural tree as a single SDF, independent of the tree species (a
 
 - `glm::vec3 start`, `end`; `float r1`, `r2`; `int depth` — flat parent→child branch segment in normalized generator space, used by renderers and by `TreeGeometry`.
 
+### `TreeLightEmitter` (`TreeLightEmitter.hpp`)
+
+World-space light emitted from a tree's crown center (disabled by default), built by the free function `treeLightEmitter(params, model)`.
+- `bool enabled = false` — true only when `params.emitLight` is set and the model transform is finite.
+- `glm::vec3 position{0.0f}` — world-space crown center.
+- `glm::vec3 color{1.0f, 0.78f, 0.45f}` — clamped non-negative light color.
+- `float intensity = 0.0f` — point-light radiance multiplier (`>= 0`).
+- `float range = 0.0f` — point-light cutoff in meters (`0` = unlimited).
+- `float glow = 0.0f` — post-process halo strength, clamped to `0..5`.
+- `float glowRadius = 0.0f` — world-space halo radius in meters.
+- `TreeLightEmitter treeLightEmitter(const tree::TreeParameters& params, const Transformation& model)` — returns a default disabled emitter when `params.emitLight` is false (or non-finite transform inputs); otherwise places the light at `model.translate + model.quaternion * (model.scale * glm::vec3(0, params.crownCenterY, 0))` (the SDF model transform of the normalized crown center above the root) and sets `glowRadius = max(max(params.crownRadiusXZ, params.crownRadiusY) * maxScale * 0.8f, 1.0f)` with `maxScale = max(|scale.x|, |scale.y|, |scale.z|)`. Non-finite scalar inputs are treated as zero.
+
 ### `FoliageDistanceFunction` (`FoliageDistanceFunction.hpp`)
 
 Standalone oriented leaf-volume SDF primitive (`TreeHandler` no longer stamps it; kept as a reusable SDF shape).
@@ -67,7 +79,7 @@ Standalone oriented leaf-volume SDF primitive (`TreeHandler` no longer stamps it
 | `FoliageShape` | `FoliageShape.hpp` | `Round = 0`, `Elliptic`, `Lanceolate`, `Lobed`, `Needle`, `Count` | Silhouette of one foliage volume. |
 | `FoliageBump` | `FoliageBump.hpp` | `None = 0`, `Perlin`, `Sine`, `Saw`, `Decay`, `Bell`, `Spikes`, `Count` | Surface displacement function along a rotatable direction. |
 | `FoliageParameters` | `FoliageParameters.hpp` | `bool enabled = true`; `int materialIndex = 3`; placement `float density = 0.60f`, `minDepthFraction = 0.45f`, `size = 0.06f`, `sizeJitter = 0.45f`, `lengthScale = 1.3f`, `widthScale = 1.00f`, `thickness = 0.55f`, `outwardOffset = 0.04f`, `surfaceThreshold = 0.55f`, `int minBranchOrder = 1`, `maxClusters = 180`, `seed = 7`, `bool surfaceOnly = false`; `FoliageShape shape = FoliageShape::Elliptic`; `FoliageBump bump = FoliageBump::Perlin`; `float bumpFrequency = 5.0f`, `bumpAmplitude = 0.50f`, `bumpRotationDeg = 0.0f`; `glm::vec3 primaryColor{0.16f, 0.42f, 0.07f}`, `secondaryColor{0.45f, 0.68f, 0.12f}`; `float colorNoiseFrequency = 0.9f`, `colorVariation = 0.60f` | Foliage placement, silhouette, bump and palette. `enabled` now gates leaf-card generation; the tree SDF never stamps these clusters as volumes. `operator==` is defaulted. |
-| `TreeParameters` | `TreeParameters.hpp` | Crown: `CrownShape crownShape`, `AttractorDistribution crownDistribution`, `float crownCenterY = 1.30f`, `crownRadiusXZ = 0.72f`, `crownRadiusY = 0.62f`, `crownFlattenZ = 1.0f`, `crownShellThickness = 0.30f`, `int attractorCount = 1000`, `seed = 42`; growth: `float influenceRadius = 0.42f`, `killRadius = 0.16f`, `segmentLength = 0.15f`, `upwardBias = 0.06f`, `int maxIterations = 300`, `maxNodes = 1500`; taper: `TaperFunction taperFunction`, `float rootRadius = 0.045f`, `taper = 0.965f`, `taperRate = 0.06f`, `pipeExponent = 2.3f`, `minRadius = 0.020f`; `FoliageParameters foliage`; `float meshMinSize = 2.0f` | Complete generator input, snapshotted into `scene::LoadOptions`; `operator==` is defaulted. |
+| `TreeParameters` | `TreeParameters.hpp` | Crown: `CrownShape crownShape`, `AttractorDistribution crownDistribution`, `float crownCenterY = 1.30f`, `crownRadiusXZ = 0.72f`, `crownRadiusY = 0.62f`, `crownFlattenZ = 1.0f`, `crownShellThickness = 0.30f`, `int attractorCount = 1000`, `seed = 42`; growth: `float influenceRadius = 0.42f`, `killRadius = 0.16f`, `segmentLength = 0.15f`, `upwardBias = 0.06f`, `int maxIterations = 300`, `maxNodes = 1500`; taper: `TaperFunction taperFunction`, `float rootRadius = 0.045f`, `taper = 0.965f`, `taperRate = 0.06f`, `pipeExponent = 2.3f`, `minRadius = 0.020f`; `FoliageParameters foliage`; `float meshMinSize = 2.0f`; light emission: `bool emitLight = false`, `glm::vec3 lightColor{1.0f, 0.78f, 0.45f}`, `float lightIntensity = 400.0f`, `lightRange = 500.0f`, `lightGlow = 1.0f` | Complete generator input, snapshotted into `scene::LoadOptions`; `operator==` is defaulted. `lightIntensity` is a point-light radiance multiplier, `lightRange` a world-unit cutoff (`0` = unlimited) and `lightGlow` the halo multiplier (`0..5`); emission is off by default and presets keep it off. `bool sameGeometry(const TreeParameters& other) const` compares everything except the light fields, so light-only edits skip skeleton/octree rebuilds. |
 | `TreeNode` | `TreeNode.hpp` | `glm::vec3 position`; `float radius`; `int parent = -1`, `depth = 0`, `branchOrder = 0`; `TreeNode()`; `TreeNode(const glm::vec3& pos, float r, int p, int d, int order = 0)` | `parent` indexes `TreeGenerator::nodes`; the root uses -1. |
 | `Attractor` | `Attractor.hpp` | `glm::vec3 position`; `int nearest = 0`; `bool alive = true` | Attractor plus cached nearest node. |
 | `TreeGenerator::Stats` | `TreeGenerator.hpp` | `int nodes`, `segments`, `attractors`, `aliveAttractors`, `iterations`, `maxDepth`, `foliageClusters`; `bool capped` | `capped` reports hitting `TreeParameters::maxNodes`. |
@@ -86,6 +98,7 @@ Standalone oriented leaf-volume SDF primitive (`TreeHandler` no longer stamps it
 - `const char* treePresetSourceParams(TreePreset preset)` — original paper N/dk/di (or envelope) values shown by the editor.
 - `FoliageParameters treePresetFoliage(TreePreset preset)` — complete foliage configuration for a preset; `Generic` keeps the historical defaults.
 - `TreeParameters treePresetParameters(TreePreset preset)` — complete tree parameters for a preset.
+- `TreeLightEmitter treeLightEmitter(const tree::TreeParameters& params, const Transformation& model)` — world-space emitter for a tree stamped with `model`; see the `TreeLightEmitter` section above.
 
 ## Contracts
 

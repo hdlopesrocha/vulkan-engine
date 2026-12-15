@@ -87,7 +87,16 @@ silhouette instead of vanishing when transparent margins average into the leaf.
 The normal map is evaluated in the card tangent frame and mirrored for back
 faces. Lighting is `sunColor * (N·L + 0.22 * backLight) + hemisphere ambient *
 AO + weak Blinn specular`, with `applyFoliageTint()` applied to the atlas albedo
-first.
+first. Scene point lights (`for (i < ubo.lightCounts.y)`) add
+`albedo * radiance * (diffuse + 0.22 * backLight) + radiance * specular` with
+`radiance = colorShadow.rgb * sceneLightAttenuation(attenuation.xyz, dist)`
+(`SceneLighting.glsl`), skipping coincident lights (`d² < 1e-8`) and lights
+beyond `positionRange.w` when the range is positive. The point-light diffuse
+uses `max(dot(normal, L), 0)`, the back lobe `max(dot(-normal, L), 0) * 0.22`,
+and Blinn specular uses `normalize(L + viewDirection)` with the same
+`specularPower = mix(64, 8, roughness)` and `(1 - roughness) * 0.18 * ao`
+coefficient as the sun, gated on `diffuse > 0`. Cards are unshadowed (no shadow
+tracing); with `lightCounts.y == 0` output is unchanged.
 
 ## Contracts
 

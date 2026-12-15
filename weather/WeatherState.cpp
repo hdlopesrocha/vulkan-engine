@@ -5,6 +5,7 @@
 #include <glm/glm.hpp>
 
 #include "AuroraSettings.hpp"
+#include "DustSettings.hpp"
 #include "MoonSettings.hpp"
 #include "NightSettings.hpp"
 #include "SnowSettings.hpp"
@@ -65,6 +66,7 @@ State lerpState(const State& from, const State& to, float t) {
     out.foliageTintStrength =
         detail::mixf(from.foliageTintStrength, to.foliageTintStrength, t);
     out.snow = lerpSnow(from.snow, to.snow, t);
+    out.dust = lerpDust(from.dust, to.dust, t);
     return out;
 }
 

@@ -27,7 +27,7 @@ namespace lighting { class LightCollection; }
 
 // Single weather editor: one window with tabs for the look presets/season,
 // the light, the day sky, the night dome, stars, moon, aurora, clouds,
-// atmosphere, atmospheric SDF, water, wind, wind trails and snow. Tab content
+// atmosphere, atmospheric SDF, dust, water, wind, wind trails and snow. Tab content
 // lives in WeatherTabs.cpp; the shared Light/Sky/Night/Stars/Moon/Aurora/
 // Clouds/Atmosphere/AtmosphericSdf/Water/Wind/WindParticles components
 // (weather/components/) are composed here so their standalone windows never
@@ -69,6 +69,6 @@ private:
     std::unique_ptr<WindWidget> windWidget;
     std::unique_ptr<WindParticlesWidget> windParticlesWidget;
 
-    // Season/Snow palette edits preview on the live scene unless disabled.
+    // Season/Snow/Dust palette edits preview on the live scene unless disabled.
     bool livePreview = true;
 };

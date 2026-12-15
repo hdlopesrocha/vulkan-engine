@@ -48,7 +48,7 @@ None.
 
 Flags are `uint` compared with `== 0u` / `!= 0u`; `debugMode` is `int`.
 
-### `SkyUniform` — 704 B (44 x `vec4`), CPU twin `vulkan/ubo/SkyUniform.hpp`
+### `SkyUniform` — 800 B (50 x `vec4`), CPU twin `vulkan/ubo/SkyUniform.hpp`
 
 Field groups and offsets, in declaration order:
 
@@ -60,6 +60,7 @@ Field groups and offsets, in declaration order:
 - Dynamic snow: `uint snowEnabled` 416, `snowAmount` 420, `snowTemperatureC` 424, `snowLapseRateCPerKm` 428, `snowMaxHeight` 432, `snowMeltTempC` 436, `snowFreezeTempC` 440, `snowSlopeStart` 444, `snowSlopeFull` 448, `snowNoiseScale` 452, `snowTemperatureJitterC` 456, `snowReferenceAltitude` 460, `vec3 snowColor` 464, `snowRoughness` 476, `uint moonTexturesEnabled` 480.
 - Aurora: `vec3 auroraColorLow` 496, `auroraIntensity` 508, `vec3 auroraColorHigh` 512, `auroraCoverage` 524 (density threshold `(1-coverage)*2.5`), `auroraHeight` 528 (elevation top fade), `auroraSpeed` 532, `auroraTwist` 536 (nonlinear twist rotation), `auroraIterations` 540 (chaos-game steps 8..48 per sample chain), `auroraGlow` 544 (5×5 Gaussian halo weight), `auroraTime` 548 (global sky clock), `uint auroraEnabled` 552, `auroraFrame` 556 (per-frame aurora texture layer 0..2; 484..495 is std140 padding before the first `vec3`). Drives [`../computation/weather/AuroraAccumulate.comp`](../computation/weather/AuroraAccumulate.comp) and `AuroraResolve.comp`, which fill the 3-layer 256×256 RGBA32F aurora texture array (4 coincident sample chains per bin; resolve normalises by `samples * AURORA_CHAINS`, applies a 3×3 `[1,2,1]/4` density smoothing blended 0.4 raw + 0.6 smoothed before coverage/sqrt shaping and a 5×5 separable Gaussian glow `[0.0625,0.25,0.375,0.25,0.0625]`); read by [`../includes/weather/Aurora.glsl`](../includes/weather/Aurora.glsl) as `sky.aurora*`, sampling that texture array at binding 33 with `sky.auroraFrame`.
 - Atmospheric SDF: `vec4 atmSdfMode` 560 (x enabled, y infiniteRepetition, z sdfType, w steps), `vec4 atmSdfLayout` 576 (x spacing, y jitter, z maxDistance, w fadeStart), `vec4 atmSdfMaterial` 592 (x fadeEnd, y opacity, z emission, w roughness), `vec4 atmSdfColor` 608 (rgb colour, w boundRadius), `vec4 atmSdfScale` 624 (xyz shapeScale, w rotationSpeed), `vec4 atmSdfRotation` 640 (quaternion xyzw), `vec4 atmSdfPrimitive0` 656, `vec4 atmSdfPrimitive1` 672 (brush primitive packing by sdfType), `vec4 atmSdfExtras` 688 (x seed, y positionMode 0 Fibonacci / 1 blue noise / 2 Perlin FBM, z fbmFrequency 0.01..8 cell-space, w fbmOctaves 1..8).
+- Ground flying dust: `vec4 dustMode` 704 (x enabled 0/1, y steps 8..64, z maxDistance m, w baseHeight m), `vec4 dustShape` 720 (x height m, y coverage 0..1, z noiseScale 1/m, w fbmOctaves 1..6), `vec4 dustWarp` 736 (x domainWarp 0..4, y turbulence 0..1, z windResponse 0..4, w speed 0..5), `vec4 dustMaterial` 752 (x density 0..2, y brightness 0..3, zw reserved 0), `vec4 dustColor` 768 (rgb colour, w reserved 0), `vec4 dustWind` 784 (xy host-integrated shared-wind drift m, zw reserved 0).
 
 ### `SdfParamsUBO` — 80 B, CPU twin `vulkan/ubo/SdfParamsUBO.hpp`
 
