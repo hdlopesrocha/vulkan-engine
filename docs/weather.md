@@ -188,14 +188,15 @@ the shared brush SDF definitions and primitive parameter conventions (the same
 
 The block is an independent toggle: `enabled` defaults to **off**, preserving
 the baseline renderer, and it renders even when `AtmosphereSettings::enabled`
-is false. `SkySphere::fillSkyUniform` packs the nine `atmSdf*` `vec4` fields
-into the 800-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
+is false. `SkySphere::fillSkyUniform` packs the ten `atmSdf*` `vec4` fields
+into the 816-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
 `atmSdfMaterial` 592, `atmSdfColor` 608, `atmSdfScale` 624, `atmSdfRotation`
 640, `atmSdfPrimitive0` 656, `atmSdfPrimitive1` 672, `atmSdfExtras` 688:
-x seed, y `positionMode`, z `fbmFrequency`, w `fbmOctaves`) whenever
+x seed, y `positionMode`, z `fbmFrequency`, w `fbmOctaves`; `atmSdfMotion`
+800: x `windDrivenPositions`, y `organicRotation`, zw reserved 0) whenever
 `AtmosphereSettings` are attached, clamping every range (`positionMode` 0..2,
-`fbmFrequency` 0.01..8, `fbmOctaves` 1..8) and computing the conservative
-`boundRadius()` for raymarch pruning.
+`fbmFrequency` 0.01..8, `fbmOctaves` 1..8), packing the two motion toggles as
+0/1 and computing the conservative `boundRadius()` for raymarch pruning.
 
 Positioning is a configurable world-space cell lattice: `spacing` is the cell
 size in metres; every cell places one repetition center at
@@ -213,11 +214,33 @@ all modes `jitter` is the offset amplitude in cell units (clamped 0..0.25) and
 valid. Perlin FBM positioning is the expensive mode: it evaluates three scalar
 fBm fields per candidate cell per ray-march step (octaves scale the cost), so
 lower `steps`/`fbmOctaves` when the frame budget is tight; Fibonacci and
-blue-noise modes are pure arithmetic. `infiniteRepetition` true keeps every
+blue-noise modes are pure arithmetic.
+
+Two optional motion toggles, both **off by default**, extend the repetitions
+without changing baseline output:
+
+- `windDrivenPositions`: each candidate cell samples the shared wind velocity
+  field `windSVF(cellCenter, windTime)` — the same ambient vector-valued 3D
+  Perlin fBm + Rankine tornado field used by vegetation, clouds, dust and wind
+  trails. There is no mean flow; the local vector is the wind direction. The
+  cell offset blends toward `normalize(wind) * jitter` by
+  `windMix = clamp(|wind| / 8, 0, 1)`:
+  `offset' = offset * (1 - 0.5*windMix) + normalize(wind) * jitter * 0.5 * windMix`.
+  Per-axis magnitude stays `<= jitter <= 0.25`, so the 2x2x2 candidate
+  neighborhood remains valid while centers drift with the evolving wind.
+- `organicRotation`: replaces the uniform world-Y spin with a per-cell smoothly
+  tumbling quaternion built from three single-octave Perlin-noise axis taps at
+  the cell coordinate (drifting with `time * 0.15`), a deterministic per-cell
+  phase/rate from `hash33`, angular speed `rotationSpeed` (non-zero) or an
+  intrinsic 0.5 rad/s at 0, composed on the authored base rotation.
+
+Both add cost only when enabled: one `windSVF` sample or three Perlin taps per
+candidate cell per ray-march step. `infiniteRepetition` true keeps every
 repetition out to `maxDistance`; false fades the density from `fadeStart` to
 `fadeEnd` (and stops at `maxDistance`). Each repetition uses the same authored
 shape, `shapeScale`, yaw/pitch/roll `rotation` and constant `rotationSpeed`
-(rad/s around world Y). Per-`sdfType` primitive fields mirror `BrushEntry`:
+(rad/s around world Y; with `organicRotation` on, the per-cell tumble rate
+instead). Per-`sdfType` primitive fields mirror `BrushEntry`:
 capsule endpoints/radius, torus radii, tapered cylinder/capsule radii, and
 prism sides/radius/half-depth; SVG extrusion falls back to the GPU
 tapered-capsule packing. `steps` (clamped 16..128) is the ray-march budget, and
@@ -227,11 +250,12 @@ tapered-capsule packing. `steps` (clamped 16..128) is the ray-march budget, and
 user-owned/live and persists across season, weather and time-of-day
 transitions. Edit it in the **Atmospheric SDF** tab of
 `widgets/weather/WeatherWidget`. It is saved with the scene-environment
-document, which is format version **4**: version 2 added aurora, version 3
-added this nested `AtmosphericSdfSettings` block, and version 4 adds its
-positioning fields (`positionMode`, `fbmFrequency`, `fbmOctaves`); the nested
-`WeatherSystem` state uses its own format version **3** (version 2 added
-aurora, version 3 adds the dust block).
+document, which is format version **5**: version 2 added aurora, version 3
+added this nested `AtmosphericSdfSettings` block, version 4 added its
+positioning fields (`positionMode`, `fbmFrequency`, `fbmOctaves`), and version
+5 adds its `windDrivenPositions` and `organicRotation` motion toggles; the
+nested `WeatherSystem` state uses its own format version **3** (version 2
+added aurora, version 3 adds the dust block).
 
 ## Ground snow
 
@@ -310,7 +334,8 @@ and aerial perspective apply to it:
   @736 (x domainWarp, y turbulence, z windResponse, w speed), `dustMaterial`
   @752 (x density, y brightness, zw reserved), `dustColor` @768 (rgb colour, w
   reserved) and `dustWind` @784 (xy host-integrated shared-wind drift, zw
-  reserved). Total `SkyUniform` size is 800 bytes (50 × `vec4`).
+  reserved). Total `SkyUniform` size is 816 bytes (51 × `vec4`; the atmospheric
+  SDF `atmSdfMotion` field at @800 follows the dust block).
 
 `enabled` defaults **off**, so the baseline renderer is preserved. Every built-in
 season leaves dust disabled; edit it live in the **Dust** tab of the Weather
@@ -366,7 +391,7 @@ seasonal foliage tint, uploaded in the scene UBO:
 | Aurora | live editor for `SkySettings::aurora`: master enable toggle, intensity, animation speed, coverage density threshold, height fade, nonlinear IFS twist, iterations (8–48 chaos-game steps per compute sample chain), Gaussian glow and low/high ribbon colours. Season palettes keep their own aurora block in the Season tab. |
 | Clouds | all three tiers, wind response, detail, cloud tint and lighting. |
 | Atmosphere | fog, scattering, cloud-shadow quality and the atmospheric-rays toggle. |
-| Atmospheric SDF | live editor for `AtmosphereSettings::atmosphericSdf`: enable, infinite/fade repetition, configurable positioning mode (Fibonacci / Blue Noise / Perlin FBM) with seed/spacing/jitter and FBM Frequency/Octaves controls, primitive type and parameters, shape scale/rotation/spin, distance fade/march range/steps, opacity/emission/roughness/colour. Weather transitions never overwrite it. |
+| Atmospheric SDF | live editor for `AtmosphereSettings::atmosphericSdf`: enable, infinite/fade repetition, configurable positioning mode (Fibonacci / Blue Noise / Perlin FBM) with seed/spacing/jitter, Wind-Driven Positions toggle and FBM Frequency/Octaves controls, primitive type and parameters, shape scale/rotation/spin with Organic Rotation toggle, distance fade/march range/steps, opacity/emission/roughness/colour. Weather transitions never overwrite it. |
 | Water | per-layer water look, waves, foam, refraction, reflection and caustics. |
 | Wind | shared fBm field, tornado slots, per-blade sway and optional wind isosurface. The `enabled` master also zeroes the shared field for clouds, water and fire. |
 | Wind Trails | trail count/duration/width/opacity/spawn volume for the GPU wind visualisation. |
@@ -389,11 +414,12 @@ weather state or light collection is shared between tabs.
 per-layer water, wind, the `initialized` flag and the scene's WeatherSystem
 state (selection, palettes with their aurora and dust blocks, transition
 settings, snow, dust and foliage tint). The scene-environment block is format
-version 4, which adds the atmospheric SDF positioning fields (`positionMode`,
-`fbmFrequency`, `fbmOctaves`); version 3 added the nested atmospheric SDF block
-and version 2 added aurora. The nested weather-system state is format version 3
-(version 2 added aurora, version 3 adds dust), and older versions are rejected
-rather than misread. The
+version 5, which adds the atmospheric SDF `windDrivenPositions` and
+`organicRotation` motion toggles; version 4 added its positioning fields
+(`positionMode`, `fbmFrequency`, `fbmOctaves`), version 3 added the nested
+atmospheric SDF block and version 2 added aurora. The nested weather-system
+state is format version 3 (version 2 added aurora, version 3 adds dust), and
+older versions are rejected rather than misread. The
 document is parsed on the content thread into a pending buffer and moved into
 the scene on the main thread after the build join, so an active frame never
 reads a half-replaced WeatherSystem. Borrowed renderer pointers are not saved.

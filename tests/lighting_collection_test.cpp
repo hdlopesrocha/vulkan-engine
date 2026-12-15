@@ -890,6 +890,10 @@ void testAtmosphericSdfSettings() {
     check(defaults.positionMode == 0, "atmospheric sdf defaults to Fibonacci positioning");
     check(near(defaults.fbmFrequency, 0.35f), "atmospheric sdf default FBM frequency");
     check(defaults.fbmOctaves == 4, "atmospheric sdf default FBM octaves");
+    check(!defaults.windDrivenPositions,
+          "atmospheric sdf defaults wind-driven positions off");
+    check(!defaults.organicRotation,
+          "atmospheric sdf defaults organic rotation off");
     check(near(defaults.fadeStart, 120.0f), "atmospheric sdf default fade start");
     check(near(defaults.fadeEnd, 700.0f), "atmospheric sdf default fade end");
     check(near(defaults.maxDistance, 800.0f), "atmospheric sdf default max distance");
@@ -1042,6 +1046,8 @@ void testEnvironmentSerialization() {
     sdf.positionMode = 2;
     sdf.fbmFrequency = 0.65f;
     sdf.fbmOctaves = 6;
+    sdf.windDrivenPositions = true;
+    sdf.organicRotation = true;
     sdf.fadeStart = 90.0f;
     sdf.fadeEnd = 540.0f;
     sdf.maxDistance = 620.0f;
@@ -1188,6 +1194,8 @@ void testEnvironmentSerialization() {
               restoredSdf.fbmOctaves ==
                   source.atmosphere.atmosphericSdf.fbmOctaves,
           "scene environment atmospheric SDF positioning mode round-trips");
+    check(restoredSdf.windDrivenPositions && restoredSdf.organicRotation,
+          "scene environment atmospheric SDF motion toggles round-trip");
     check(near(restoredSdf.fadeStart,
                source.atmosphere.atmosphericSdf.fadeStart) &&
               near(restoredSdf.fadeEnd,

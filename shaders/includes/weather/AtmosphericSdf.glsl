@@ -24,6 +24,26 @@
 // candidate neighborhood for the ray point. A shape whose bound radius exceeds
 // about half the spacing can extend beyond that neighborhood and be clipped;
 // keep `spacing` comfortably larger than the shape's conservative bound radius.
+//
+// Optional motion (both disabled by default, `sky.atmSdfMotion`):
+//   * Wind-driven positions (`atmSdfMotion.x`): each cell samples the shared
+//     wind velocity field `windSVF(cellCenter, time)` — the same ambient
+//     vector-valued 3D Perlin fBm + Rankine tornado field used by vegetation,
+//     clouds, dust and wind trails. There is no authored mean flow: the local
+//     fBm vector IS the wind direction. The cell offset blends toward
+//     `normalize(wind) * jitter` by `windMix = clamp(|wind| / 8, 0, 1)`:
+//         offset' = offset * (1 - 0.5 * windMix)
+//                 + normalize(wind) * jitter * 0.5 * windMix
+//     Per-axis magnitude stays <= jitter <= 0.25, so the 2x2x2 candidate
+//     neighborhood stays valid while cell positions visibly drift with the
+//     live wind direction (which itself evolves with the wind clock).
+//   * Organic rotation (`atmSdfMotion.y`): instead of the uniform world-Y
+//     spin, every repetition gets its own smoothly tumbling quaternion from
+//     `atmosphericSdfOrganicQuat`: a 3D Perlin-noise axis evaluated at the
+//     cell coordinate plus a slow time drift, a deterministic per-cell phase
+//     and rate, and the angular speed `organicSpin` (`rotationSpeed` when
+//     non-zero, otherwise an intrinsic 0.5 rad/s). Composed on the authored
+//     base rotation per cell.
 // Infinite repetition keeps every cell; distance-fade mode gives each cell a
 // deterministic per-cell density fade between fadeStart and fadeEnd relative
 // to the camera, driven by a cheap priority hash, so shapes disappear smoothly
@@ -40,6 +60,10 @@
 //   * Perlin FBM positioning evaluates 3 scalar fBm fields per candidate cell
 //     per ray-march step (octaves scale the cost); lower Steps/octaves if the
 //     frame budget is tight. Blue-noise and Fibonacci are pure arithmetic.
+//   * Wind-driven positions sample windSVF once per candidate cell per
+//     ray-march step; organic rotation evaluates 3 single-octave Perlin taps
+//     per candidate cell per step. Both are off by default; lowering Steps
+//     reduces their cost when enabled.
 //   * Blue-noise mode is a procedural blue-noise-like hash (IGN), not a
 //     precomputed blue-noise texture.
 //   * Ray steps use a conservative 0.7 SDF factor; thin shapes can be stepped
@@ -47,10 +71,13 @@
 //     step count.
 //
 // Requires: the canonical `sky` SkyUniform block (set=0 binding=6 in the scene
-// set, binding=21 in the post-process set) and noise/Perlin.glsl for FBM mode.
+// set, binding=21 in the post-process set), noise/Perlin.glsl for FBM mode and
+// the shared wind field (WindField.glsl, set=0 binding=27) for wind-driven
+// positions.
 
 #include "../brush/BrushSdfPrimitives.glsl"
 #include "../noise/Perlin.glsl"
+#include "WindField.glsl"
 
 // Quaternion product in xyzw order (a applied after b: rotate by b, then a).
 vec4 atmosphericSdfQuatMul(vec4 a, vec4 b) {
@@ -59,6 +86,10 @@ vec4 atmosphericSdfQuatMul(vec4 a, vec4 b) {
 }
 
 bool atmosphericSdfFinite4(vec4 v) {
+    return !(any(isnan(v)) || any(isinf(v)));
+}
+
+bool atmosphericSdfFinite3(vec3 v) {
     return !(any(isnan(v)) || any(isinf(v)));
 }
 
@@ -71,7 +102,8 @@ bool atmosphericSdfFiniteSettings() {
            atmosphericSdfFinite4(sky.atmSdfRotation) &&
            atmosphericSdfFinite4(sky.atmSdfPrimitive0) &&
            atmosphericSdfFinite4(sky.atmSdfPrimitive1) &&
-           atmosphericSdfFinite4(sky.atmSdfExtras);
+           atmosphericSdfFinite4(sky.atmSdfExtras) &&
+           atmosphericSdfFinite4(sky.atmSdfMotion);
 }
 
 // Interleaved gradient noise (Jimenez): a cheap procedural blue-noise-like
@@ -131,15 +163,59 @@ vec3 atmosphericSdfCellOffset(ivec3 cell, int positionMode, float jitter,
     return offset * jitter;
 }
 
+// Wind-driven position adjustment: blend the selected positioning offset
+// toward the normalized local shared wind velocity at the nominal lattice
+// center. `windSVF` = windAmbient(p,t) (3D vector Perlin fBm scaled by the
+// wind amplitude, vertical component weighted) + up to 4 Rankine tornadoes.
+// The 0.5 factor keeps |offset'| <= jitter <= 0.25 per axis, preserving the
+// 2x2x2 candidate cell coverage.
+vec3 atmosphericSdfWindOffset(ivec3 cell, vec3 offset, float spacing,
+                              float jitter, float time) {
+    vec3 wind = windSVF(vec3(cell) * spacing, time);
+    if (!atmosphericSdfFinite3(wind)) return offset;
+    float speed = length(wind);
+    if (!(speed > 1.0e-5) || isinf(speed)) return offset;
+    float windMix = clamp(speed / 8.0, 0.0, 1.0);
+    vec3 windDir = wind / speed;
+    return offset * (1.0 - 0.5 * windMix) +
+           windDir * (jitter * 0.5 * windMix);
+}
+
+// Per-cell organic rotation quaternion: a smoothly drifting 3D Perlin-noise
+// axis plus a deterministic per-cell phase and rate. `spin` is the angular
+// rate in rad/s (rotationSpeed when non-zero; 0.5 rad/s at rotationSpeed 0).
+vec4 atmosphericSdfOrganicQuat(ivec3 cell, float seed, float time, float spin) {
+    vec3 q = vec3(cell) * 0.23 +
+             vec3(seed * 0.137, seed * 0.293, seed * 0.419);
+    float t = time * 0.15;
+    vec3 axis = vec3(
+        perlinNoise3D(q + vec3(0.0, 0.0, t)),
+        perlinNoise3D(q + vec3(17.31, 5.73, t)),
+        perlinNoise3D(q + vec3(-29.53, 43.19, t)));
+    float axisLen = length(axis);
+    vec3 n = (axisLen > 1.0e-4 && !isinf(axisLen))
+        ? axis / axisLen
+        : vec3(0.0, 1.0, 0.0);
+    vec3 h = hash33(vec3(cell) +
+                    vec3(seed * 0.137, seed * 0.293, seed * 0.419));
+    float phase = (h.x * 0.5 + 0.5) * 6.28318530717958647692;
+    float rate = 0.65 + 0.7 * (h.y * 0.5 + 0.5);
+    float halfAngle = 0.5 * (phase + time * spin * rate);
+    return vec4(n * sin(halfAngle), cos(halfAngle));
+}
+
 // Minimum over the 8 candidate cells around `p` (the floor cell and its +X/+Y/
 // +Z neighbors). `ro` is the camera origin for the per-cell distance fade.
 // Returns a large value when every cell is faded out so the marcher advances
-// past the field instead of registering a false hit.
+// past the field instead of registering a false hit. Wind-driven positions
+// and organic rotation are opt-in per-cell modifiers.
 float atmosphericSdfField(vec3 p, vec3 ro, float spacing, float jitter,
                           int positionMode, float fbmFrequency, int fbmOctaves,
-                          bool infinite, float fadeStart, float fadeEnd,
-                          float boundRadius, vec3 scale, vec4 rot,
-                          uint type, vec4 params0, vec4 params1, float seed) {
+                          bool windDrivenPositions, bool organicRotation,
+                          float organicSpin, bool infinite, float fadeStart,
+                          float fadeEnd, float boundRadius, vec3 scale,
+                          vec4 rot, uint type, vec4 params0, vec4 params1,
+                          float seed, float time) {
     ivec3 base = ivec3(floor(p / spacing));
     float best = 1.0e20;
 
@@ -151,11 +227,13 @@ float atmosphericSdfField(vec3 p, vec3 ro, float spacing, float jitter,
                 // hash; the positioning modes own the center offsets.
                 float fi = float(cell.x) + 57.0 * float(cell.y) +
                            113.0 * float(cell.z) + seed;
-                vec3 center = (vec3(cell) +
-                               atmosphericSdfCellOffset(cell, positionMode,
-                                                        jitter, seed,
-                                                        fbmFrequency,
-                                                        fbmOctaves)) * spacing;
+                vec3 offset = atmosphericSdfCellOffset(
+                    cell, positionMode, jitter, seed, fbmFrequency, fbmOctaves);
+                if (windDrivenPositions) {
+                    offset = atmosphericSdfWindOffset(cell, offset, spacing,
+                                                      jitter, time);
+                }
+                vec3 center = (vec3(cell) + offset) * spacing;
 
                 if (!infinite) {
                     float dCam = length(center - ro);
@@ -169,7 +247,17 @@ float atmosphericSdfField(vec3 p, vec3 ro, float spacing, float jitter,
                 float lowerBound = dCenter - boundRadius;
                 if (lowerBound >= best) continue;
 
-                float d = brushPrimitiveAt(p, center, scale, rot, type,
+                vec4 cellRot = rot;
+                if (organicRotation) {
+                    vec4 qOrganic = atmosphericSdfOrganicQuat(
+                        cell, seed, time, organicSpin);
+                    cellRot = atmosphericSdfQuatMul(qOrganic, rot);
+                    float rotLen = length(cellRot);
+                    if (rotLen > 1.0e-6 && !isinf(rotLen)) cellRot /= rotLen;
+                    else cellRot = rot;
+                }
+
+                float d = brushPrimitiveAt(p, center, scale, cellRot, type,
                                            params0, params1, 0.0);
                 best = min(best, d);
             }
@@ -182,30 +270,40 @@ float atmosphericSdfField(vec3 p, vec3 ro, float spacing, float jitter,
 // gradient is degenerate so the caller can fall back to -rd.
 vec3 atmosphericSdfGradient(vec3 p, vec3 ro, float h,
                             float spacing, float jitter, int positionMode,
-                            float fbmFrequency, int fbmOctaves, bool infinite,
-                            float fadeStart, float fadeEnd, float boundRadius,
-                            vec3 scale, vec4 rot, uint type, vec4 params0,
-                            vec4 params1, float seed) {
+                            float fbmFrequency, int fbmOctaves,
+                            bool windDrivenPositions, bool organicRotation,
+                            float organicSpin, bool infinite, float fadeStart,
+                            float fadeEnd, float boundRadius, vec3 scale,
+                            vec4 rot, uint type, vec4 params0, vec4 params1,
+                            float seed, float time) {
     const vec3 k0 = vec3( 1.0, -1.0, -1.0);
     const vec3 k1 = vec3(-1.0, -1.0,  1.0);
     const vec3 k2 = vec3(-1.0,  1.0, -1.0);
     const vec3 k3 = vec3( 1.0,  1.0,  1.0);
     vec3 g = k0 * atmosphericSdfField(p + k0 * h, ro, spacing, jitter,
                                       positionMode, fbmFrequency, fbmOctaves,
-                                      infinite, fadeStart, fadeEnd, boundRadius,
-                                      scale, rot, type, params0, params1, seed)
+                                      windDrivenPositions, organicRotation,
+                                      organicSpin, infinite, fadeStart,
+                                      fadeEnd, boundRadius, scale, rot, type,
+                                      params0, params1, seed, time)
            + k1 * atmosphericSdfField(p + k1 * h, ro, spacing, jitter,
                                       positionMode, fbmFrequency, fbmOctaves,
-                                      infinite, fadeStart, fadeEnd, boundRadius,
-                                      scale, rot, type, params0, params1, seed)
+                                      windDrivenPositions, organicRotation,
+                                      organicSpin, infinite, fadeStart,
+                                      fadeEnd, boundRadius, scale, rot, type,
+                                      params0, params1, seed, time)
            + k2 * atmosphericSdfField(p + k2 * h, ro, spacing, jitter,
                                       positionMode, fbmFrequency, fbmOctaves,
-                                      infinite, fadeStart, fadeEnd, boundRadius,
-                                      scale, rot, type, params0, params1, seed)
+                                      windDrivenPositions, organicRotation,
+                                      organicSpin, infinite, fadeStart,
+                                      fadeEnd, boundRadius, scale, rot, type,
+                                      params0, params1, seed, time)
            + k3 * atmosphericSdfField(p + k3 * h, ro, spacing, jitter,
                                       positionMode, fbmFrequency, fbmOctaves,
-                                      infinite, fadeStart, fadeEnd, boundRadius,
-                                      scale, rot, type, params0, params1, seed);
+                                      windDrivenPositions, organicRotation,
+                                      organicSpin, infinite, fadeStart,
+                                      fadeEnd, boundRadius, scale, rot, type,
+                                      params0, params1, seed, time);
     float gLen = length(g);
     if (!(gLen > 1.0e-8) || isinf(gLen)) return vec3(0.0);
     return g / gLen;
@@ -245,12 +343,15 @@ vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance,
     int positionMode = int(clamp(sky.atmSdfExtras.y + 0.5, 0.0, 2.0));
     float fbmFrequency = clamp(sky.atmSdfExtras.z, 0.01, 8.0);
     int fbmOctaves = int(clamp(sky.atmSdfExtras.w + 0.5, 1.0, 8.0));
+    bool windDrivenPositions = sky.atmSdfMotion.x > 0.5;
+    bool organicRotation = sky.atmSdfMotion.y > 0.5;
     vec3 color = max(sky.atmSdfColor.rgb, vec3(0.0));
     float emission = sky.atmSdfMaterial.z;
     float roughness = clamp(sky.atmSdfMaterial.w, 0.0, 1.0);
 
     // Authored xyzw quaternion, normalized defensively, optionally spun around
     // world Y by the shared clock (qSpin * base applies the spin in world space).
+    // Organic rotation replaces that uniform spin with a per-cell quaternion.
     vec4 baseRot = sky.atmSdfRotation;
     float baseLen = length(baseRot);
     if (!(baseLen > 1.0e-6) || isinf(baseLen)) {
@@ -261,13 +362,14 @@ vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance,
     vec4 rot = baseRot;
     float rotationSpeed = sky.atmSdfScale.w;
     float tClock = (isnan(time) || isinf(time)) ? 0.0 : time;
-    if (rotationSpeed != 0.0) {
+    if (!organicRotation && rotationSpeed != 0.0) {
         float halfAngle = 0.5 * tClock * rotationSpeed;
         vec4 qSpin = vec4(0.0, sin(halfAngle), 0.0, cos(halfAngle));
         rot = atmosphericSdfQuatMul(qSpin, baseRot);
         float rotLen = length(rot);
         rot = (rotLen > 1.0e-6 && !isinf(rotLen)) ? rot / rotLen : baseRot;
     }
+    float organicSpin = abs(rotationSpeed) > 1.0e-4 ? rotationSpeed : 0.5;
 
     float eps = max(0.02, spacing * 0.001);
     float t = 0.0;
@@ -279,9 +381,11 @@ vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance,
         if (t > maxDist) break;
         vec3 p = ro + dir * t;
         float d = atmosphericSdfField(p, ro, spacing, jitter, positionMode,
-                                      fbmFrequency, fbmOctaves, infinite,
-                                      fadeStart, fadeEnd, boundRadius, scale,
-                                      rot, type, params0, params1, seed);
+                                      fbmFrequency, fbmOctaves,
+                                      windDrivenPositions, organicRotation,
+                                      organicSpin, infinite, fadeStart, fadeEnd,
+                                      boundRadius, scale, rot, type, params0,
+                                      params1, seed, tClock);
         if (isnan(d)) break;
         if (d < eps) {
             hit = true;
@@ -297,8 +401,10 @@ vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance,
     float eps2 = max(eps, spacing * 0.002);
     vec3 n = atmosphericSdfGradient(hitP, ro, eps2, spacing, jitter,
                                     positionMode, fbmFrequency, fbmOctaves,
-                                    infinite, fadeStart, fadeEnd, boundRadius,
-                                    scale, rot, type, params0, params1, seed);
+                                    windDrivenPositions, organicRotation,
+                                    organicSpin, infinite, fadeStart, fadeEnd,
+                                    boundRadius, scale, rot, type, params0,
+                                    params1, seed, tClock);
     if (dot(n, n) < 1.0e-8) n = -dir;
 
     // Shading: ambient sky + sun diffuse + Blinn-Phong spec + emission/rim.

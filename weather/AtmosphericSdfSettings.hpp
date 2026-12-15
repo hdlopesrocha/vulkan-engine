@@ -50,6 +50,15 @@ struct AtmosphericSdfSettings {
     int positionMode = 0;
     float fbmFrequency = 0.35f;          // Perlin FBM cell-space frequency, clamp 0.01..8
     int fbmOctaves = 4;                  // Perlin FBM octaves, clamp 1..8
+    // Additional motion toggles (both disabled by default):
+    // - windDrivenPositions: displace each repetition center along the local
+    //   shared wind-field direction (windSVF = ambient vector fBm + tornadoes)
+    //   while keeping the center inside the existing jitter cell envelope.
+    // - organicRotation: replace the uniform world-Y spin with a per-cell
+    //   noise-driven 3D tumbling rotation (rotationSpeed scales the rate when
+    //   non-zero; an intrinsic 0.5 rad/s rate applies at 0).
+    bool windDrivenPositions = false;
+    bool organicRotation = false;
     float fadeStart = 120.0f;            // distance where density fade starts (m)
     float fadeEnd = 700.0f;              // distance where density reaches zero (m)
     float maxDistance = 800.0f;          // ray march reach (m)

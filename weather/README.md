@@ -38,7 +38,7 @@ the active scene through the live mirror.
 | `CloudSettings.hpp` | Three altitude cloud tiers, global wind response, detail, tint and lighting. Read by the sky/cloud passes and the Clouds tab. |
 | `AtmosphereQuality.hpp` | `AtmosphereQuality` enum (`Low`/`Medium`/`High`) mirrored into `SkyUniform.atmosphereQuality`. |
 | `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier, volumetric step budget, the `raysEnabled` master for the cloud-shadow ray quadrature and the nested `AtmosphericSdfSettings atmosphericSdf` block. Read by the sky UBO fill and the Atmosphere tab. |
-| `AtmosphericSdfSettings.hpp/.cpp` | Atmospheric SDF weather-mode block: master `enabled`, infinite/distance-fade repetition, `sdfType` (BrushEntry ids 0..12), shape scale/rotation/rotation speed, brush primitive parameters (capsule, torus, tapered cylinder/capsule, prism), configurable positioning (`positionMode`: 0 Fibonacci golden-ratio sequence, 1 procedural blue-noise IGN, 2 Perlin FBM; `jitter` 0..0.25 cell-unit offset amplitude for all modes, `seed` per-mode sequence/noise offset, `fbmFrequency` 0.01..8 cell-space frequency, `fbmOctaves` 1..8), spacing and distance range (`fadeStart`, `fadeEnd`, `maxDistance`, `steps`), appearance (`opacity`, `emission`, `roughness`, `color`) and the conservative `boundRadius()` used for raymarch pruning. |
+| `AtmosphericSdfSettings.hpp/.cpp` | Atmospheric SDF weather-mode block: master `enabled`, infinite/distance-fade repetition, `sdfType` (BrushEntry ids 0..12), shape scale/rotation/rotation speed, brush primitive parameters (capsule, torus, tapered cylinder/capsule, prism), configurable positioning (`positionMode`: 0 Fibonacci golden-ratio sequence, 1 procedural blue-noise IGN, 2 Perlin FBM; `jitter` 0..0.25 cell-unit offset amplitude for all modes, `seed` per-mode sequence/noise offset, `fbmFrequency` 0.01..8 cell-space frequency, `fbmOctaves` 1..8), optional motion toggles (`windDrivenPositions` default off: cell centers blend toward the shared `windSVF` wind direction inside the jitter envelope; `organicRotation` default off: per-cell noise-driven 3D tumbling replaces the uniform world-Y spin), spacing and distance range (`fadeStart`, `fadeEnd`, `maxDistance`, `steps`), appearance (`opacity`, `emission`, `roughness`, `color`) and the conservative `boundRadius()` used for raymarch pruning. |
 | `WindSettings.hpp` | Shared ambient wind block: `enabled` master plus fBm velocity field terms and per-blade sway detail. Owned here, instanced by `VegetationRenderer` and driven by weather; a false master also zeroes the shared WindField UBO. |
 | `weather/detail/WeatherSerialize.hpp` | Internal binary helpers for the scene weather block (POD value/block read-write with a byte-size guard). Not part of the public API. |
 | `WeatherSystem.hpp/.cpp` | Orchestrator: per-scene selection state, capture/write of the live settings, transitions, live snow and dust blocks, the moon orbit and the versioned scene-bundle save/load of the complete authored state. `rebindTargets()` switches the live blocks/light collection on scene activation without resetting the scene's authored palettes. |
@@ -100,9 +100,10 @@ authored state is also written into V5 `.scene` bundles by `WeatherSystem::save(
 and restored by `load()`; borrowed renderer targets are not serialized. The
 weather-system block is format version 3 (version 2 added the aurora block,
 version 3 adds the dust block) and the enclosing `SceneEnvironment` document is
-format version 4 (version 2 added aurora, version 3 added the nested
-`AtmosphereSettings::atmosphericSdf` block, and version 4 adds its positioning
-fields `positionMode`, `fbmFrequency`, `fbmOctaves`); older files are rejected
+format version 5 (version 2 added aurora, version 3 added the nested
+`AtmosphereSettings::atmosphericSdf` block, version 4 added its positioning
+fields `positionMode`, `fbmFrequency`, `fbmOctaves`, and version 5 adds the
+wind-driven positions and organic rotation toggles); older files are rejected
 instead of misread.
 
 ## What it writes

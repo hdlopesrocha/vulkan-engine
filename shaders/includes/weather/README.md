@@ -16,7 +16,7 @@ binding 27).
 |---|---|
 | `SkyView.glsl` | Pulls the canonical `SkyUniform` type for stages that read the sky block (set 0 binding 6). Include `SceneBindings.glsl` (and the matching `shaders/ubo/` block) first. |
 | `Atmosphere.glsl` | Exponential height fog, aerial perspective, Rayleigh/Mie in-scatter, sun transmittance and the `applyAtmosphere()` entry used by the composite and shading paths. |
-| `AtmosphericSdf.glsl` | "Atmospheric SDF" weather mode: raymarches repetitions of any brush SDF primitive with configurable positioning (Fibonacci golden-ratio, procedural blue-noise IGN, or Perlin FBM), using the shared `../brush/BrushSdfPrimitives.glsl` and `../noise/Perlin.glsl`, with infinite repetition or deterministic distance fading; `raymarchAtmosphericSdf()` returns rgb + alpha for the post-process composite. Driven by the `sky.atmSdf*` fields. |
+| `AtmosphericSdf.glsl` | "Atmospheric SDF" weather mode: raymarches repetitions of any brush SDF primitive with configurable positioning (Fibonacci golden-ratio, procedural blue-noise IGN, or Perlin FBM), optional wind-driven position motion (shared `windSVF`) and per-cell organic tumbling rotation, using the shared `../brush/BrushSdfPrimitives.glsl`, `../noise/Perlin.glsl` and `WindField.glsl`, with infinite repetition or deterministic distance fading; `raymarchAtmosphericSdf()` returns rgb + alpha for the post-process composite. Driven by the `sky.atmSdf*` fields. |
 | `Clouds.glsl` | Three-tier SDF volumetric clouds (low stratus/cumulus, mid altocumulus, high cirrus): tier parameters, puff SDF, slab density, cheap shadow field and the `cloudShadowAt()` query used by grass and terrain. The final cloud radiance is multiplied by `sky.cloudTint` (weather/season cloud colour). |
 | `Stars.glsl` | Direction-space star field (`starField`), so stars stay pinned to the celestial sphere while the camera moves. |
 | `CelestialSphere.glsl` | Real Milky Way panorama plus a physically lit moon: galactic-to-world rotation, airmass/transmittance and the atmospheric lens magnification, and the real lunar albedo/normal/packed-surface maps (bindings 30/31/32) with a procedural fallback. |
@@ -79,6 +79,28 @@ All modes produce offsets in `[-1, 1]^3 * jitter`; `jitter` is the offset
 amplitude in cell units for every mode, clamped to `<= 0.25`, so centers stay
 within ±0.25 cell and the 2x2x2 cells around the floor cell are the candidate
 neighborhood for the ray point. `seed` is the per-mode sequence/noise offset.
+
+Two optional motion toggles (`sky.atmSdfMotion`, both disabled by default) add
+time-varying cell motion without breaking that coverage:
+
+- **Wind-driven positions** (`atmSdfMotion.x`): each candidate cell samples
+  the shared wind field `windSVF(vec3(cell) * spacing, time)` (ambient
+  vector-valued 3D Perlin fBm plus active Rankine tornadoes; no authored mean
+  flow, so the local vector is the wind direction) and blends its offset:
+  `offset' = offset * (1 - 0.5 * windMix) + normalize(wind) * jitter * 0.5 *
+  windMix`, with `windMix = clamp(length(wind) / 8, 0, 1)`. Per-axis magnitude
+  stays `<= jitter <= 0.25`, so cell centers drift with the evolving wind while
+  remaining inside the 2x2x2 neighborhood.
+- **Organic rotation** (`atmSdfMotion.y`): instead of the uniform world-Y spin,
+  each repetition composes the authored base rotation with a per-cell
+  smooth-tumbling quaternion from `atmosphericSdfOrganicQuat`: three
+  single-octave `perlinNoise3D` axis taps at the cell coordinate drifting with
+  `time * 0.15`, a deterministic per-cell phase and rate from `hash33`, and
+  angular speed `rotationSpeed` when non-zero (otherwise an intrinsic
+  0.5 rad/s). Both toggles are off by default and add cost only when enabled:
+  one `windSVF` sample or three Perlin taps per candidate cell per ray-march
+  step.
+
 Infinite mode keeps every cell; distance-fade mode fades each cell by camera
 distance between `fadeStart` and `fadeEnd`, skipping it when a cheap
 deterministic per-cell priority hash exceeds the density. The marcher uses
@@ -93,11 +115,12 @@ Field controls (`SkyUniform`, set 0 binding 6 / post binding 21;
 sdfType 0..12, steps 16..128), `atmSdfLayout` (spacing, jitter, maxDistance,
 fadeStart), `atmSdfMaterial` (fadeEnd, opacity, emission, roughness),
 `atmSdfColor` (colour, boundRadius), `atmSdfScale` (shapeScale, rotationSpeed
-rad/s world-Y spin), `atmSdfRotation` (xyzw quaternion from authored
-yaw/pitch/roll), `atmSdfPrimitive0/1` (brush params packed per `sdfType` like
-`BrushSdfRenderer::updateParams`) and `atmSdfExtras` (x seed, y positionMode
-0 Fibonacci / 1 blue noise / 2 Perlin FBM, z fbmFrequency 0.01..8,
-w fbmOctaves 1..8).
+rad/s world-Y spin / organic per-cell tumble rate), `atmSdfRotation` (xyzw
+quaternion from authored yaw/pitch/roll), `atmSdfPrimitive0/1` (brush params
+packed per `sdfType` like `BrushSdfRenderer::updateParams`), `atmSdfExtras`
+(x seed, y positionMode 0 Fibonacci / 1 blue noise / 2 Perlin FBM,
+z fbmFrequency 0.01..8, w fbmOctaves 1..8) and `atmSdfMotion` (x
+windDrivenPositions, y organicRotation, zw reserved 0).
 
 Documented approximations and limitations:
 
@@ -115,7 +138,9 @@ Documented approximations and limitations:
 - Perlin FBM positioning is expensive: it evaluates 3 scalar fBm fields per
   candidate cell per ray-march step, and octaves scale the cost. Lower
   `steps`/octaves if the frame budget is tight; Fibonacci and blue-noise modes
-  are pure arithmetic.
+  are pure arithmetic. Wind-driven positions add one `windSVF` sample and
+  organic rotation three single-octave Perlin taps per candidate cell per step
+  when those toggles are enabled; both are off by default.
 - Blue-noise mode is a procedural blue-noise-like IGN hash, not a precomputed
   blue-noise texture.
 - The 0.7 step factor and fixed step budget trade some thin-shape accuracy for

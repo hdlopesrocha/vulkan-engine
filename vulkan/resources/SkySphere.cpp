@@ -208,6 +208,7 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
     out.atmSdfPrimitive0 = glm::vec4(0.0f);
     out.atmSdfPrimitive1 = glm::vec4(0.0f);
     out.atmSdfExtras = glm::vec4(0.0f);
+    out.atmSdfMotion = glm::vec4(0.0f);
     if (atmosphereSettings) {
         out.atmosphereEnabled = atmosphereSettings->enabled ? 1u : 0u;
         out.atmosphereQuality = static_cast<uint32_t>(atmosphereSettings->quality);
@@ -304,6 +305,11 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
             static_cast<float>(std::clamp(s.positionMode, 0, 2)),
             std::clamp(s.fbmFrequency, 0.01f, 8.0f),
             static_cast<float>(std::clamp(s.fbmOctaves, 1, 8)));
+        // x wind-driven positions, y organic per-cell rotation, zw reserved.
+        out.atmSdfMotion = glm::vec4(
+            s.windDrivenPositions ? 1.0f : 0.0f,
+            s.organicRotation ? 1.0f : 0.0f,
+            0.0f, 0.0f);
     }
 
     // ── Dynamic ground snow (weather/SnowSettings) ──

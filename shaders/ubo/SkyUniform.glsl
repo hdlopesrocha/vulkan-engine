@@ -2,7 +2,7 @@
 #define SKY_UNIFORM_GLSL
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
-// flying-dust UBO (std140, 800 B), set=0 binding=6.
+// flying-dust UBO (std140, 816 B), set=0 binding=6.
 // Single definition shared with the CPU: vulkan/ubo/SkyUniform.hpp — same
 // names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
@@ -44,8 +44,8 @@
 //   atmSdfScale 624, atmSdfRotation 640, atmSdfPrimitive0 656,
 //   atmSdfPrimitive1 672, atmSdfExtras 688, then the ground flying-dust block
 //   (weather/DustSettings): dustMode 704, dustShape 720, dustWarp 736,
-//   dustMaterial 752, dustColor 768, dustWind 784.
-// 800 is the std140 block size (multiple of 16, 50 x vec4).
+//   dustMaterial 752, dustColor 768, dustWind 784, then atmSdfMotion 800.
+// 816 is the std140 block size (multiple of 16, 51 x vec4).
 // Flags are uint (compare with == 0u / != 0u).
 struct SkyUniform {
     vec3 horizonColor;      // offset   0
@@ -235,6 +235,10 @@ struct SkyUniform {
     vec4 dustMaterial;           // offset 752  x density (0..2), y brightness (0..3), zw reserved 0
     vec4 dustColor;              // offset 768  rgb color, w reserved 0
     vec4 dustWind;               // offset 784  xy host-integrated shared-wind drift (m), zw reserved 0
+    // Motion toggles (both off by default): x = windDrivenPositions (cell
+    // offsets follow the local shared wind-field direction), y = organicRotation
+    // (per-cell noise-driven tumbling rotation), zw reserved 0.
+    vec4 atmSdfMotion;           // offset 800
 };
 
 #endif // SKY_UNIFORM_GLSL

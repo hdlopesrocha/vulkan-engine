@@ -130,6 +130,12 @@ void AtmosphericSdfWidget::renderContent() {
         floatField("Jitter", &settings.jitter, 0.0f, 0.25f, "%.3f",
                    "Repetition position offset amplitude in cell units\n"
                    "(0..0.25 for all positioning modes).");
+        ImGuiComponents::CheckboxField(
+            "Wind-Driven Positions", &settings.windDrivenPositions,
+            "On = repetition centers drift with the shared wind field\n"
+            "(windSVF: ambient vector fBm + tornadoes). Off by default.\n"
+            "Blends each cell offset toward the local wind direction while\n"
+            "staying inside the jitter cell envelope.");
 
         if (positionMode == 1) {
             ImGui::TextDisabled(
@@ -193,7 +199,14 @@ void AtmosphericSdfWidget::renderContent() {
                         -360.0f, 360.0f, "%.1f°",
                         "Yaw / Pitch / Roll in degrees (-360..360).");
         floatField("Rotation Speed", &settings.rotationSpeed, -5.0f, 5.0f,
-                   "%.2f rad/s", "Spin around world Y in radians per second.");
+                   "%.2f rad/s",
+                   "Spin around world Y in radians per second.\n"
+                   "When Organic Rotation is on, scales each cell's tumble\n"
+                   "rate instead (0 uses an intrinsic 0.5 rad/s rate).");
+        ImGuiComponents::CheckboxField(
+            "Organic Rotation", &settings.organicRotation,
+            "On = per-repetition noise-driven 3D tumbling rotation replaces\n"
+            "the uniform world-Y spin. Off by default.");
 
         if (type == 2) { // Capsule
             ImGui::TextDisabled("Capsule Parameters");

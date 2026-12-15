@@ -32,7 +32,7 @@ Snow and Dust layouts and wraps the twelve shared panels in
 | Aurora | `AuroraWidget::renderContent()` — master toggle plus the GPU chaos-game IFS-curtain intensity, speed, coverage, height, nonlinear twist, Gaussian glow, iterations (8..48 chaos-game steps per compute sample chain) and low/high address colours. |
 | Clouds | `CloudWidget::renderContent()` |
 | Atmosphere | `AtmosphereWidget::renderContent()` |
-| Atmospheric SDF | `AtmosphericSdfWidget::renderContent()` — repeated brush-style SDFs with configurable Positioning (Fibonacci / Blue Noise / Perlin FBM), seed/spacing/jitter, Perlin FBM Frequency (0.01..8) and Octaves (1..8), infinite/fade repetition (max distance/steps/fade), shape type plus scale, rotation and type-specific primitive parameters, and colour/opacity/emission/roughness. |
+| Atmospheric SDF | `AtmosphericSdfWidget::renderContent()` — repeated brush-style SDFs with configurable Positioning (Fibonacci / Blue Noise / Perlin FBM), seed/spacing/jitter, Wind-Driven Positions toggle (default off), Perlin FBM Frequency (0.01..8) and Octaves (1..8), infinite/fade repetition (max distance/steps/fade), shape type plus scale, rotation/rotation speed with Organic Rotation toggle (default off) and type-specific primitive parameters, and colour/opacity/emission/roughness. |
 | Water | `WaterWidget::renderContent()` |
 | Wind | `WindWidget::renderContent()` |
 | Wind Trails | `WindParticlesWidget::renderContent()` — trail presentation from `Settings::windParticles` plus the shared wind field. |

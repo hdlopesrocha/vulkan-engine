@@ -5,7 +5,7 @@
 #include <glm/glm.hpp>
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
-// flying-dust UBO (std140, 800 B), set=0 binding=6.
+// flying-dust UBO (std140, 816 B), set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -186,8 +186,12 @@ struct alignas(16) SkyUniform {
     alignas(16) glm::vec4 dustMaterial{0.0f};      // offset 752  x density (0..2), y brightness (0..3), zw reserved 0
     alignas(16) glm::vec4 dustColor{0.0f};         // offset 768  rgb color, w reserved 0
     alignas(16) glm::vec4 dustWind{0.0f};          // offset 784  xy host-integrated shared-wind drift (m), zw reserved 0
+    // Motion toggles (both off by default): x = windDrivenPositions (cell
+    // offsets follow the local shared wind-field direction), y = organicRotation
+    // (per-cell noise-driven tumbling rotation), zw reserved 0.
+    alignas(16) glm::vec4 atmSdfMotion{0.0f};      // offset 800
 };
-static_assert(sizeof(SkyUniform) == 800, "SkyUniform must be 800 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 816, "SkyUniform must be 816 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -308,3 +312,4 @@ static_assert(offsetof(SkyUniform, dustWarp) == 736, "dustWarp offset");
 static_assert(offsetof(SkyUniform, dustMaterial) == 752, "dustMaterial offset");
 static_assert(offsetof(SkyUniform, dustColor) == 768, "dustColor offset");
 static_assert(offsetof(SkyUniform, dustWind) == 784, "dustWind offset");
+static_assert(offsetof(SkyUniform, atmSdfMotion) == 800, "atmSdfMotion offset");

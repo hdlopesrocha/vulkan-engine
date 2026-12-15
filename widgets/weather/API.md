@@ -81,9 +81,12 @@ steps per compute sample chain), a live Atmospheric SDF summary from
 and derives the apparent moon diameter from the live `ctx.moon.settings()`
 (phase-eccentricity distance). The Atmospheric SDF tab edits the live block
 with configurable Positioning (Fibonacci / Blue Noise / Perlin FBM), Seed and
-Jitter for all modes, a Blue Noise note (procedural interleaved-gradient noise
-hash, no texture lookup), and Perlin FBM Frequency (0.01..8) / Octaves (1..8)
-controls when Perlin FBM is selected. `drawSeasonTab` edits `WeatherSystem::activeSeasonState()`,
+Jitter for all modes, a default-off Wind-Driven Positions toggle, a Blue Noise
+note (procedural interleaved-gradient noise hash, no texture lookup), Perlin
+FBM Frequency (0.01..8) / Octaves (1..8) controls when Perlin FBM is selected,
+and a default-off Organic Rotation toggle in the SDF Shape section whose
+per-cell noise-driven tumbling replaces the uniform world-Y spin
+(`Rotation Speed` then scales the tumble rate, 0 = intrinsic 0.5 rad/s). `drawSeasonTab` edits `WeatherSystem::activeSeasonState()`,
 including the selected palette's `aurora` block (enable, intensity, speed,
 coverage, height, twist, glow, clamped IFS iterations 8..48 (chaos-game steps
 per compute sample chain), low/high colours), and notes that the Aurora tab is
