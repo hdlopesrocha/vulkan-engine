@@ -54,6 +54,30 @@ constexpr size_t treeFamilyOfLayer(Layer::Id id) {
     return static_cast<size_t>(id - LAYER_TREES) / kTreeGenerations;
 }
 
+// Scene-local desert plant layers: four plant families x two generations,
+// owned by the Desert scene loader (never global; Main/Open World adopt only
+// the tree range 3..11). The reserved ids sit after the Lisbon landmark range
+// (12..16) so the two scene-local groups never collide.
+constexpr size_t kPlantFamilyCount = 4;
+constexpr size_t kPlantGenerations = 2;
+constexpr Layer::Id LAYER_PLANTS = 17;
+constexpr Layer::Id LAYER_PLANTS_LAST =
+    LAYER_PLANTS + static_cast<Layer::Id>(kPlantFamilyCount * kPlantGenerations) - 1;
+
+constexpr Layer::Id plantLayerId(size_t family, size_t generation) {
+    return LAYER_PLANTS +
+           static_cast<Layer::Id>(family * kPlantGenerations + generation);
+}
+constexpr bool isPlantLayer(Layer::Id id) {
+    return id >= LAYER_PLANTS && id <= LAYER_PLANTS_LAST;
+}
+constexpr size_t plantFamilyOfLayer(Layer::Id id) {
+    return static_cast<size_t>(id - LAYER_PLANTS) / kPlantGenerations;
+}
+constexpr size_t plantGenerationOfLayer(Layer::Id id) {
+    return static_cast<size_t>(id - LAYER_PLANTS) % kPlantGenerations;
+}
+
 #include "SceneLoaderCallback.hpp"
 
 // Forward declaration: optional pools may be supplied to the debug/SDF walks

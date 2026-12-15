@@ -16,6 +16,7 @@ Design notes, technical reports and supporting evidence for the engine. Topic do
 | `scene-lighting.md` | Scene-owned lighting/weather architecture: per-scene light collections and WeatherSystems, directional/point shading and finite shadows, the Lighting Test scene, reproducible configurations, serialization and validation. |
 | `ui-theme.md` | Futuristic/classic editor themes, palette, default selection and the runtime switch. |
 | `procedural_tree.md` | Space-colonization tree archetypes stamped into the scene octree as SDF geometry. |
+| `plants.md` | Desert plant system: Fibonacci-patterned cactus/agave/yucca/sunflower models, the Desert biome loader, scene-local plant layers (ids 17..24), shared `PlantCache` models, instances, leaf cards and baked impostors. |
 | `foliage_variations.md` | Foliage parameters, presets and distance functions layered on the procedural trees. |
 | `foliage.md` | Instanced leaf-card foliage: the CC0 spray atlas, deterministic cluster scatter, `FoliageRenderer`, wind, layer attachment and editor. |
 | `material_mixing.md` | Hierarchical material mixing (Material Groups, Terrain Group Mixers, mix references, precomputed noise) and its vegetation coupling: data model, octree impact, shader flow, debug views 65–77, measured A/B, extension guide and known limits. |

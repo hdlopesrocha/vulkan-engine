@@ -74,6 +74,13 @@ void applySceneLightPreset(lighting::LightCollection& lights,
                  glm::vec3(1.0f, 0.09f, 0.032f), 500.0f);
         return;
     }
+    if (typeId == kDesertType) {
+        // Hot high-noon desert sun: warm, bright and slightly low to rake the
+        // dunes and cast readable shadows from the plants and rocks.
+        addSun(lights, "Desert Sun", 230.0f, 52.0f, glm::vec3(1.0f, 0.95f, 0.82f),
+               1.22f);
+        return;
+    }
     if (typeId == kMusicType) {
         // Stage-like magenta key with a cool overhead fill.
         addSun(lights, "Stage Key", 300.0f, 25.0f, glm::vec3(1.0f, 0.72f, 0.95f),

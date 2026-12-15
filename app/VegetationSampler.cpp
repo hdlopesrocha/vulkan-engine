@@ -214,7 +214,7 @@ bool buildVegetationSamples(
         bool dirtyLayerFeedsGrass = false;
         for (const OctreeRaymarchRoot& root : table.layerRoots) {
             if (root.layerId == dirty.layer && root.kind == 0 &&
-                !isTreeLayer(root.layerId)) {
+                !isTreeLayer(root.layerId) && !isPlantLayer(root.layerId)) {
                 dirtyLayerFeedsGrass = true;
                 break;
             }
@@ -327,7 +327,7 @@ bool buildVegetationSamples(
         for (size_t r = 0; r < table.layerRoots.size(); ++r) {
             const OctreeRaymarchRoot& root = table.layerRoots[r];
             if (root.kind != 0) continue; // 0 = Solid
-            if (isTreeLayer(root.layerId)) continue;
+            if (isTreeLayer(root.layerId) || isPlantLayer(root.layerId)) continue;
             const uint32_t begin = root.nodeIndex;
             const uint32_t end = (r + 1 < table.layerRoots.size())
                 ? table.layerRoots[r + 1].nodeIndex
@@ -407,7 +407,7 @@ bool buildVegetationSamples(
     for (size_t r = 0; r < table.layerRoots.size(); ++r) {
         const OctreeRaymarchRoot& root = table.layerRoots[r];
         if (root.kind != 0) continue; // 0 = Solid
-        if (isTreeLayer(root.layerId)) continue;
+        if (isTreeLayer(root.layerId) || isPlantLayer(root.layerId)) continue;
         const uint32_t begin = root.nodeIndex;
         const uint32_t end = (r + 1 < table.layerRoots.size())
             ? table.layerRoots[r + 1].nodeIndex

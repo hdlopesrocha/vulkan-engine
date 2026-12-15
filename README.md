@@ -24,8 +24,9 @@ subtraction; see
 - **Octree SDF terrain and water** — one raymarch over all terrain layers,
   LOD-locked SDF sun shadows, no shadow maps, and a split trace/shade path.
 - **Procedural and real-world worlds** — Main, Open World, Lisbon, Madeira,
-  Test Shape, Music and Lighting Test scenes with heightfield terrain,
-  monument/bridge SDFs, GPU droplets, trees and grass; Lisbon samples a wide
+  Desert, Test Shape, Music and Lighting Test scenes with heightfield terrain,
+  monument/bridge SDFs, GPU droplets, trees, desert plants and grass; Lisbon
+  samples a wide
   multi-tile EU-DEM satellite DEM at 125 m, places a scene-local biome forest
   inside the mapped OSM woodland and includes Cristo Rei, the Ponte 25 de
   Abril, the Castelo de São Jorge, the Aqueduto das Águas Livres and the Padrão
@@ -33,7 +34,9 @@ subtraction; see
   GLO-30 DSM tiles and places the scene-local forest inside the mapped OSM
   woodland — dense where the mapped cover is dense — over Atlantic water. Both
   scenes paint their mapped OSM lakes and river/stream networks into the
-  transparent water layer.
+  transparent water layer. The Desert biome adds dunes, canyon-rock outcrops
+  and Fibonacci-patterned cacti, agave, yucca and sunflowers with the same
+  instanced-card and baked-impostor technique as the trees.
 - **Full SDF library** — primitives (including parameterized N-sided prisms,
   capped tori, chain links and a revolved vesica), arbitrary-axis revolution,
   twisted-cube twist deformation, CSG/blends, sweeps, extrusions, noise
@@ -65,10 +68,12 @@ subtraction; see
   authored variations per family (Grass, Rock, Soil, Sand, Mud, Forest Floor,
   Moss, Gravel, Leaves, Snow, Paving, ...) in two GPU-evaluated noise levels,
   and the same mix drives the grass and tree density of the terrain under them.
-- **Vegetation** — bladed grass, Fibonacci-captured impostors and procedural
-  trees with instanced leaf-card foliage and baked impostor atlases; grass
-  count, tree density, spacing, clustering and scale range follow the
-  Material Group rules of the terrain under them.
+- **Vegetation** — bladed grass, Fibonacci-captured impostors, procedural
+  trees and a desert plant system (Fibonacci-ribbed saguaro cactus, spiral
+  agave rosettes, flowering yucca spikes and Fibonacci-disc sunflowers) with
+  instanced leaf-card foliage and baked impostor atlases; grass count, tree
+  density, spacing, clustering and scale range follow the Material Group rules
+  of the terrain under them.
 - **Editor and tools** — ImGui panels (release builds), Blender export,
   video textures with a configurable Albedo-derived bump/carving pipeline and a
   multi-scene workspace.
@@ -156,6 +161,7 @@ top-level API index are in [API.md](API.md).
 | GPU services (mixer, video, audio, physics) | [services/README.md](services/README.md) |
 | Application controllers and profiling | [app/README.md](app/README.md) |
 | Scene tabs, loaders and document model | [scenes/README.md](scenes/README.md), [utils/README.md](utils/README.md) |
+| Desert plant system and biome | [docs/plants.md](docs/plants.md), [models/plants/README.md](models/plants/README.md) |
 | Hierarchical material mixing and vegetation rules | [materials/README.md](materials/README.md), [vegetation/README.md](vegetation/README.md), [docs/material_mixing.md](docs/material_mixing.md) |
 | Input, events, controllers | [events/README.md](events/README.md) |
 | Camera, height fields, geometry | [math/README.md](math/README.md) |

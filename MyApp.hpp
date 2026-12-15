@@ -138,6 +138,8 @@
 #include "scenes/SceneMaterialController.hpp"
 #include "scenes/GlobalTrees.hpp"
 #include "scenes/BiomeTreeCache.hpp"
+#include "scenes/PlantCache.hpp"
+#include "models/plants/PlantFamily.hpp"
 #include "vulkan/renderer/sceneview/SceneViewRenderer.hpp"
 #include "scenes/MainSceneLoader.hpp"
 #include "scenes/LisbonLoader.hpp"
@@ -510,6 +512,9 @@ public:
     // Main, Lisbon and Madeira forests. Declared before globalTrees_ so the
     // cache outlives the layers that reference it.
     std::shared_ptr<sceneforest::BiomeTreeCache> biomeTreeCache_;
+    // Shared baked desert plant models (four Fibonacci-patterned families x
+    // two generations), reused by every Desert scene load.
+    std::shared_ptr<PlantCache> plantCache_;
     // App-global tree layers: generated once during setup, then adopted by
     // every LocalScene. Declared before sceneManager_ so the tabs release their
     // shared references before the layer octrees/pools are destroyed.
@@ -2014,6 +2019,9 @@ public:
         if (!biomeTreeCache_) {
             biomeTreeCache_ = std::make_shared<sceneforest::BiomeTreeCache>();
         }
+        if (!plantCache_) {
+            plantCache_ = std::make_shared<PlantCache>();
+        }
         if (!globalTrees_) {
             globalTrees_ = std::make_unique<GlobalTrees>(biomeTreeCache_);
         }
@@ -2084,6 +2092,8 @@ public:
                 sceneManager_->requestGenerate(scene::kLisbonType, {});
             } else if (kind == "madeira") {
                 sceneManager_->requestGenerate(scene::kMadeiraType, {});
+            } else if (kind == "desert") {
+                sceneManager_->requestGenerate(scene::kDesertType, {});
             } else if (kind == "test") {
                 scene::LoadOptions options;
                 options.testShape = selectedTestShape_;
@@ -2491,6 +2501,9 @@ public:
             std::cout << "[MyApp::setup] Test Objects scene selected: "
                       << kTestShapeNames[static_cast<size_t>(selectedTestShape_)]
                       << "\n";
+        } else if (std::getenv("VULKAN_DESERT_SCENE") != nullptr) {
+            sceneManager_->requestGenerate(scene::kDesertType, {});
+            std::cout << "[MyApp::setup] Desert scene selected\n";
         } else if (std::getenv("VULKAN_OPEN_WORLD") != nullptr) {
             sceneManager_->requestGenerate(scene::kOpenWorldType, {});
             std::cout << "[MyApp::setup] Open World scene selected\n";
@@ -2627,6 +2640,10 @@ public:
     // by name.
     void ensureLisbonLayers(Scene& scene);
     void ensureSceneForestLayers(Scene& scene);
+    // Adds the eight scene-local desert plant layers (four families x two
+    // generations, reserved ids 17..24) before a Desert content load.
+    void ensureDesertPlantLayers(Scene& scene);
+    void removeDesertPlantLayers(LocalScene& scene);
     void pollGlobalTrees();
 
     // ── H3 (perf report 29): debug overlay collection gate ─────────────────
@@ -4849,6 +4866,9 @@ public:
                     if (ImGui::MenuItem("Madeira")) {
                         sceneManager_->requestGenerate(scene::kMadeiraType, {});
                     }
+                    if (ImGui::MenuItem("Desert")) {
+                        sceneManager_->requestGenerate(scene::kDesertType, {});
+                    }
                     if (ImGui::MenuItem("Test Shape")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;
@@ -4874,6 +4894,8 @@ public:
                         sceneManager_->requestNewTab(scene::kLisbonType, {}, true);
                     if (ImGui::MenuItem("New Madeira Tab"))
                         sceneManager_->requestNewTab(scene::kMadeiraType, {}, true);
+                    if (ImGui::MenuItem("New Desert Tab"))
+                        sceneManager_->requestNewTab(scene::kDesertType, {}, true);
                     if (ImGui::MenuItem("New Test Shape Tab")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;
@@ -5046,6 +5068,8 @@ public:
                         sceneManager_->requestNewTab(scene::kLisbonType, {}, true);
                     if (ImGui::MenuItem("Madeira"))
                         sceneManager_->requestNewTab(scene::kMadeiraType, {}, true);
+                    if (ImGui::MenuItem("Desert"))
+                        sceneManager_->requestNewTab(scene::kDesertType, {}, true);
                     if (ImGui::MenuItem("Test Shape")) {
                         scene::LoadOptions options;
                         options.testShape = selectedTestShape_;

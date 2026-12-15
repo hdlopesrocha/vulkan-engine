@@ -162,7 +162,9 @@ reading it.
 ## Validation
 
 - CPU: `scripts/test_scene_lights.sh` (ownership, isolation, duplication,
-  attenuation edge cases, per-scene weather state, preset coverage, GPU packing,
+  attenuation edge cases, tree emitter anchor/glow and extra point light,
+  aurora/dust blends and live sanitization, dust env overrides, per-scene
+  weather state, preset coverage including the Desert sun, GPU packing,
   serialization round-trip and malformed-input safety).
 - GPU/visual: run `VULKAN_LIGHTING_TEST=1 VULKAN_HIDE_UI=1 VULKAN_SHADOWS=1
   VULKAN_BENCH_EXIT_AFTER=<n>` from `bin/`, then use the Lights tab for the

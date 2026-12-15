@@ -13,6 +13,7 @@ class Settings;
 namespace sceneforest {
 class BiomeTreeCache;
 }
+class PlantCache;
 
 namespace scene {
 
@@ -45,6 +46,9 @@ struct LoadOptions {
     // App-owned cache of the nine baked tree models shared by Main, Lisbon and
     // Madeira. The loader only stamps instances and reuses the atlases.
     std::shared_ptr<sceneforest::BiomeTreeCache> treeCache;
+    // App-owned cache of the eight baked desert plant models, shared by every
+    // Desert scene load.
+    std::shared_ptr<PlantCache> plantCache;
     // Keep the live camera instead of applying the loader's framing pose.
     // Used by live TestShape edits (the user may already have orbited).
     bool keepCamera = false;

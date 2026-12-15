@@ -1463,10 +1463,12 @@ ForestLayout findBiomeForests(const HeightMap& heightMap,
     return layout;
 }
 
-std::shared_ptr<const LayerImpostorAtlas> bakeAtlas(
+namespace {
+
+std::shared_ptr<const LayerImpostorAtlas> bakeAtlasWithLeafBase(
     const tree::TreeHandler& handler, uint32_t seed,
     const glm::vec3& barkColor, const glm::vec3& foliageTint,
-    treebiome::Family family, const std::vector<Solid>& solids) {
+    int leafBase, const std::vector<Solid>& solids) {
     const auto segments = handler.segments();
     const auto& foliage = handler.generator.foliage;
     if (segments.empty() && foliage.empty() && solids.empty()) return nullptr;
@@ -1540,7 +1542,7 @@ std::shared_ptr<const LayerImpostorAtlas> bakeAtlas(
         static_cast<float>(ssTile) * LayerImpostor::kCellFill /
         std::max(0.01f, fitExtent);
     const LeafAtlas& leaves = leafAtlas();
-    const int leafBase = baseLeafCell(family);
+    leafBase = std::clamp(leafBase, 0, 4);
 
     // The 48 views are independent: render them in a few workers so a single
     // layer bake does not serialise 48 full rasterisations. The three pine
@@ -1817,6 +1819,24 @@ std::shared_ptr<const LayerImpostorAtlas> bakeAtlas(
     }
 
     return atlas;
+}
+
+} // namespace
+
+std::shared_ptr<const LayerImpostorAtlas> bakeAtlas(
+    const tree::TreeHandler& handler, uint32_t seed,
+    const glm::vec3& barkColor, const glm::vec3& foliageTint,
+    treebiome::Family family, const std::vector<Solid>& solids) {
+    return bakeAtlasWithLeafBase(handler, seed, barkColor, foliageTint,
+                                 baseLeafCell(family), solids);
+}
+
+std::shared_ptr<const LayerImpostorAtlas> bakeAtlas(
+    const tree::TreeHandler& handler, uint32_t seed,
+    const glm::vec3& barkColor, const glm::vec3& foliageTint,
+    int leafCellBase, const std::vector<Solid>& solids) {
+    return bakeAtlasWithLeafBase(handler, seed, barkColor, foliageTint,
+                                 leafCellBase, solids);
 }
 
 std::vector<LayerImpostorInstance> makeInstances(

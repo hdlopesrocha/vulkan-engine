@@ -3,6 +3,7 @@
 #include <stdexcept>
 
 #include "BlendTestLoader.hpp"
+#include "DesertLoader.hpp"
 #include "DisplacementTestLoader.hpp"
 #include "LisbonLoader.hpp"
 #include "LightingTestLoader.hpp"
@@ -211,6 +212,24 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         false,
         false,
         true,
+        false,
+    });
+
+    registry.add(SceneType{
+        kDesertType,
+        "Desert",
+        [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<DesertLoader>(options.foliage,
+                                                  options.plantCache);
+        },
+        [](const LoadOptions&) {
+            DesertLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+        false,
         false,
     });
 

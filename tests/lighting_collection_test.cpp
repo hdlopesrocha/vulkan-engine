@@ -304,8 +304,9 @@ void testScenePresets() {
     const std::vector<std::string> types = {
         scene::kEmptyType,         scene::kMainType,
         scene::kOpenWorldType,     scene::kLisbonType,
-        scene::kMadeiraType,       scene::kTestType,
-        scene::kMusicType,         scene::kPatternTestType,
+        scene::kMadeiraType,       scene::kDesertType,
+        scene::kTestType,          scene::kMusicType,
+        scene::kPatternTestType,
         scene::kBlendTestType,     scene::kDisplacementTestType,
         scene::kLightingTestType,  "custom-unknown"};
 

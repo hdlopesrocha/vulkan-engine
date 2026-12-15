@@ -17,9 +17,9 @@ public:
     const std::vector<SceneType>& all() const { return types_; }
     bool empty() const { return types_.empty(); }
 
-    // The engine's built-in procedural scenes (empty, main, open world, test,
-    // music, pattern/displacement test). Registration is deterministic and
-    // cheap.
+    // The engine's built-in procedural scenes (empty, main, open world,
+    // Lisbon, Madeira, desert, test, music, pattern/displacement/lighting
+    // test). Registration is deterministic and cheap.
     static SceneTypeRegistry builtins();
 
 private:

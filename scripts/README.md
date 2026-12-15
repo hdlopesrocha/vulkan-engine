@@ -1,6 +1,6 @@
 # `scripts/`
 
-Helper scripts for validation, benchmarking, visual comparison, asset conversion and remote control. Most test and capture scripts run the real application headlessly through `VULKAN_BENCH_EXIT_AFTER`, so they exit cleanly after a fixed number of ready frames and write evidence under `logs/<area>/`; the CPU-only exceptions are `test_atmosphere_math.sh`, `test_scene_lights.sh`, `test_material_mix.sh`, `test_text_sdf.sh` and `test_open_world_sdf.sh`.
+Helper scripts for validation, benchmarking, visual comparison, asset conversion and remote control. Most test and capture scripts run the real application headlessly through `VULKAN_BENCH_EXIT_AFTER`, so they exit cleanly after a fixed number of ready frames and write evidence under `logs/<area>/`; the CPU-only exceptions are `test_atmosphere_math.sh`, `test_scene_lights.sh`, `test_plants.sh`, `test_material_mix.sh`, `test_text_sdf.sh` and `test_open_world_sdf.sh`.
 
 ## Contents
 
@@ -12,6 +12,8 @@ Helper scripts for validation, benchmarking, visual comparison, asset conversion
 | `compare_raymarch_eps.sh`, `compare_raymarch_param.sh` | A/B captures for the screen-space hit epsilon and the parametric child-exit path, compared with ImageMagick. |
 | `test_droplets.sh` | Headless droplet-physics test on lavapipe/Xvfb, checking falling, collision, settling and reseeding. |
 | `test_forests.sh`, `test_trees.sh` | Forest patch placement and nine-layer cork/eucalyptus/pine tree biome regressions. |
+| `test_desert.sh` | Headless Desert biome regression: eight Fibonacci-patterned desert plant layers (ids 17..24), 80 instances across four families × two generations, baked impostors + leaf cards, validation-clean log and `logs/desert/desert.png`. |
+| `test_plants.sh` | Fast CPU-only desert plant test: Fibonacci helpers, catalogue metadata, deterministic generation for cactus/agave/yucca/sunflower, whole-plant capsule packaging and an octree stamp. Compiles `tests/plant_test.cpp` with the Vulkan-free plant/tree/octree sources; no app, GPU, assets or window. |
 | `bench_forest_scaling.sh` | Forest density stress harness: runs the Madeira scene-local forest at each `VULKAN_TREES_PER_FAMILY` level (default 2400/5000/7500/10000/13100), with synchronous forest attachment and a fixed camera/frame count, and writes one log per level under `logs/forest_scaling/`. |
 | `test_grass.sh` | Bladed-grass cull regression: ground-level Main scene with `VULKAN_GRASS=1` vs `VULKAN_NO_VEG=1`, placement and image A/B checks. |
 | `test_scene_lights.sh` | Fast CPU-only scene lighting/weather test: light ownership, isolation, duplication, attenuation, tree-light emitter and extra point light, per-scene WeatherSystem state, aurora/dust blocks and presets, GPU packing and `.scene` light/weather serialization. Compiles `tests/lighting_collection_test.cpp` with the Vulkan-free lighting/scene/weather sources; no app, GPU, assets or window. |

@@ -19,7 +19,7 @@ orchestrator. All dependencies are injected explicitly; none names `MyApp`.
 - `BrushMaterialSync` (`BrushMaterialSync.hpp`): `configure(SceneRenderer*, std::vector<MaterialProperties>&, MaterialManager&, VulkanApp*)`, `sync(const BrushEntry&)`.
 - `BrushPreviewController` (`BrushPreviewController.hpp`): `configure(VulkanApp*, SceneRenderer*, Brush3dManager&, glm::vec3& sweepStart, glm::vec3& targetSweepStart)`, `update(uint32_t frameIndex)`; owns the revision-cached `CompiledCompositeBrush`.
 - `SceneMaterialOverrides` (`SceneMaterialOverrides.hpp`): constructor `(std::vector<MaterialProperties>&, MaterialManager&, VulkanApp*, std::size_t patternBase, scene::SceneMaterialController*)`; `configurePatterns(bool)`, `applyPatternTest()`, `applyBlendTest()`.
-- `VegetationSampler` (`VegetationSampler.hpp`): `VegetationBucketData` / `VegetationBucket` records and pure `buildVegetationSamples(...)` over the raymarch table.
+- `VegetationSampler` (`VegetationSampler.hpp`): `VegetationBucketData` / `VegetationBucket` records and pure `buildVegetationSamples(...)` over the raymarch table. Roots whose layer id is a tree layer (`isTreeLayer`) or a desert plant layer (`isPlantLayer`) are skipped in the full and scoped walks.
 
 ### `AgentController` (`AgentController.hpp`)
 

@@ -1,4 +1,6 @@
 #include "LocalScene.hpp"
+
+#include "../models/plants/PlantFamily.hpp"
 #include "BiomeForestBuilder.hpp"
 #include "../utils/OctreeRaymarchTable.hpp"
 #include "../space/OctreeFile.hpp"
@@ -1926,9 +1928,17 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
                 continue;
             }
 
+            const int plantIndex = i < 3u ? -1
+                : plantbiome::plantLayerIndexForName(layerName.c_str());
             const Layer::Id id = i < 3u
                 ? static_cast<Layer::Id>(i)
-                : nextLayerId_++;
+                : (plantIndex >= 0
+                       ? LAYER_PLANTS + static_cast<Layer::Id>(plantIndex)
+                       : nextLayerId_++);
+            // Keep the reserved plant range from colliding with later extras.
+            if (plantIndex >= 0) {
+                nextLayerId_ = std::max(nextLayerId_, id + 1);
+            }
             const LayerRendererType rendererType =
                 rend == 1 ? LayerRendererType::Water
                           : (rend == 2 ? LayerRendererType::Video

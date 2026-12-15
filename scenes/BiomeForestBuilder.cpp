@@ -306,6 +306,7 @@ Assets build(const HeightFunction& heightFunction,
             foliageAsset->family =
                 static_cast<foliage::TreeFamily>(unit.family);
             foliageAsset->seedBase = model.seedBase;
+            foliageAsset->tint = glm::vec3(1.0f);
             // Hash the caller's snapshot, not `foliageSettings`: the env card
             // LOD overlay is a build override, so MyApp must see its live hash
             // unchanged and reuse the reduced worker-built vector instead of
@@ -351,7 +352,7 @@ Assets build(const HeightFunction& heightFunction,
             const auto foliageStart = std::chrono::steady_clock::now();
             foliageAsset->cards = foliage::FoliageSystem::buildTemplate(
                 treeHandler, foliageAsset->family, foliageSettings,
-                foliageAsset->seedBase);
+                foliageAsset->seedBase, -1, foliageAsset->tint);
             const auto foliageEnd = std::chrono::steady_clock::now();
             unit.foliageSeconds += std::chrono::duration<double>(
                 foliageEnd - foliageStart).count();

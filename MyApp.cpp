@@ -804,7 +804,7 @@ void MyApp::refreshTreeFoliageAssets() {
         } else {
             auto built = foliage::FoliageSystem::buildTemplate(
                 *asset->tree, asset->family, settings.foliage,
-                asset->seedBase);
+                asset->seedBase, -1, asset->tint);
             cards = built.get();
             rebuiltCards.push_back(std::move(built));
             ++rebuiltLayers;
@@ -1612,7 +1612,61 @@ bool isSceneForestLayerName(const std::string& name) {
     }
     return false;
 }
+
+bool isDesertPlantLayerName(const std::string& name) {
+    return plantbiome::plantLayerIndexForName(name.c_str()) >= 0;
+}
 } // namespace
+
+void MyApp::removeDesertPlantLayers(LocalScene& scene) {
+    for (size_t i = 0; i < scene.layerCount();) {
+        Layer* layer = scene.layerAt(i);
+        if (layer == nullptr || layer->isGlobal() ||
+            !isDesertPlantLayerName(layer->name())) {
+            ++i;
+            continue;
+        }
+        if (!scene.removeLayer(*layer)) break;
+    }
+}
+
+void MyApp::ensureDesertPlantLayers(Scene& scene) {
+    auto* local = dynamic_cast<LocalScene*>(&scene);
+    if (!local) return;
+    if (std::getenv("VULKAN_NO_PLANTS") != nullptr) return;
+    if (const char* env = std::getenv("VULKAN_PLANTS_PER_LAYER")) {
+        if (std::atoi(env) <= 0) return;
+    }
+    static_assert(plantbiome::kPlantFamilyCount == kPlantFamilyCount,
+                  "plant family count diverged from Scene constants");
+    static_assert(plantbiome::kPlantGenerations == kPlantGenerations,
+                  "plant generation count diverged from Scene constants");
+    for (size_t family = 0; family < plantbiome::kPlantFamilyCount; ++family) {
+        for (size_t generation = 0;
+             generation < plantbiome::kPlantGenerations; ++generation) {
+            const char* name = plantbiome::layerName(
+                static_cast<plantbiome::PlantFamily>(family), generation);
+            bool present = false;
+            for (size_t i = 0; i < local->layerCount(); ++i) {
+                const Layer* layer = local->layerAt(i);
+                if (layer && layer->name() == name) {
+                    present = true;
+                    break;
+                }
+            }
+            if (!present) {
+                if (local->addLayerWithId(
+                        plantLayerId(family, generation), name,
+                        LayerRendererType::Solid) == nullptr) {
+                    std::cerr << "[MyApp] desert plant layer '" << name
+                              << "' could not take id "
+                              << plantLayerId(family, generation)
+                              << " (already in use)\n";
+                }
+            }
+        }
+    }
+}
 
 void MyApp::removeSceneForestLayers(LocalScene& scene) {
     for (size_t i = 0; i < scene.layerCount();) {
@@ -1651,6 +1705,15 @@ void MyApp::installGlobalLayersForTab(scene::SceneTab& tab) {
     } else if (!keepSceneForest && local) {
         removeSceneForestLayers(*local);
     }
+    // Desert plant layers are scene-local and only belong to the Desert scene
+    // type (or a saved bundle that carries them). Drop stale ones when the
+    // same tab is regenerated as another type.
+    const bool loadedFileKeepPlants =
+        type != nullptr && type->id == scene::kEmptyType && loadedFile;
+    const bool keepPlants =
+        (type != nullptr && type->id == scene::kDesertType) ||
+        loadedFileKeepPlants;
+    if (!keepPlants && local) removeDesertPlantLayers(*local);
     bool adoptGlobal = type == nullptr || type->globalForest;
     if (type != nullptr && type->id == scene::kEmptyType && loadedFile &&
         !keepSceneForest) {
@@ -1957,6 +2020,8 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
     // nine roots can be trimmed from the raymarch root count as a tail.
     if (type != nullptr && type->id == scene::kLisbonType)
         ensureLisbonLayers(tab.world().scene());
+    if (type != nullptr && type->id == scene::kDesertType)
+        ensureDesertPlantLayers(tab.world().scene());
     if (type != nullptr && type->sceneForest)
         ensureSceneForestLayers(tab.world().scene());
 
@@ -1974,6 +2039,7 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
     options.patternMaterialBase = patternMaterialBase_;
     options.foliage = settings.foliage;
     options.treeCache = biomeTreeCache_;
+    options.plantCache = plantCache_;
     // The tree editor snapshot is the UI source of truth for a Test build
     // (the tab's copy is restored on tab switches, which keeps this in sync).
     options.treeParams = treeParams_;

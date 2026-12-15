@@ -32,6 +32,9 @@ struct LayerFoliage {
     std::shared_ptr<const tree::TreeHandler> tree;
     std::vector<Transformation> transforms;
     foliage::TreeFamily family = foliage::TreeFamily::CorkOak;
+    // Per-layer multiplicative card tint (desert plant blooms tint the shared
+    // leaf atlas cells); white keeps the authored tree-foliage look.
+    glm::vec3 tint{1.0f};
     uint32_t seedBase = 0;
     std::shared_ptr<const std::vector<foliage::FoliageInstance>> cards;
     // foliage::hashSettings() of the loader's builder snapshot. MyApp reuses

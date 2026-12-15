@@ -14,6 +14,7 @@ runtime assets stay outside this folder.
 |---|---|
 | `tree/` | Procedural tree model: parameters, presets, attractor field, generator, skeleton→octree stamping, biome catalogue hooks. |
 | `tree/foliage/` | Tree leaf representation: foliage settings, deterministic leaf-card builder, atlas/family types and card instance format. |
+| `plants/` | Desert plant system: four Fibonacci-patterned families (cactus, agave, yucca, sunflower) × two generations, golden-angle helpers, catalogue metadata and `TreeHandler`-compatible generation. |
 | `statues/` | Statue/monument compositions: Cristo Rei, Padrão dos Descobrimentos. |
 | `buildings/` | Building compositions: Castelo de São Jorge. |
 | `infrastructure/` | Large structures: Ponte 25 de Abril, Aqueduto das Águas Livres, the `OsmForestAreas` woodland-mask reader and its `ExtractSite`. |
@@ -53,6 +54,7 @@ staged `assets/osm/forest/` data.
 ## See also
 
 - [tree/README.md](tree/README.md), [tree/foliage/README.md](tree/foliage/README.md)
+- [plants/README.md](plants/README.md)
 - [statues/README.md](statues/README.md), [buildings/README.md](buildings/README.md), [infrastructure/README.md](infrastructure/README.md)
-- [docs/procedural_tree.md](../docs/procedural_tree.md), [docs/foliage.md](../docs/foliage.md)
+- [docs/procedural_tree.md](../docs/procedural_tree.md), [docs/foliage.md](../docs/foliage.md), [docs/plants.md](../docs/plants.md)
 - [docs/lisbon.md](../docs/lisbon.md)

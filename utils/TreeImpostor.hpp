@@ -75,6 +75,15 @@ std::shared_ptr<const LayerImpostorAtlas> bakeAtlas(
     treebiome::Family family = treebiome::Family::Cork,
     const std::vector<Solid>& solids = {});
 
+// Plant overload: same baker and atlas layout, with an explicit leaf-atlas
+// cell pair base (0/2/4, clamped to 0..4) instead of a tree family. Used by
+// the desert plant catalogue so cacti/succulents share the tree impostor
+// renderer and instance technique.
+std::shared_ptr<const LayerImpostorAtlas> bakeAtlas(
+    const tree::TreeHandler& handler, uint32_t seed,
+    const glm::vec3& barkColor, const glm::vec3& foliageTint,
+    int leafCellBase, const std::vector<Solid>& solids = {});
+
 // Builds one impostor instance per spot from a baked atlas. `worldHeight` is
 // the nominal world height of a spot with scale 1.
 std::vector<LayerImpostorInstance> makeInstances(
