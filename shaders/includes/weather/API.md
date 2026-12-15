@@ -1,8 +1,9 @@
 # `shaders/includes/weather/` API
 
 The complete weather/environment shader library: atmosphere and fog, three-tier
-SDF clouds, direction-space stars and the celestial star map/moon, the shared
-wind field, the Gerstner water surface and dynamic ground snow.
+SDF clouds, direction-space stars and the celestial star map/moon, IFS aurora
+curtains, the shared wind field, the Gerstner water surface and dynamic ground
+snow.
 
 ## Entry points / bindings
 
@@ -27,6 +28,8 @@ layout(set = 0, binding = 27) uniform WindFieldBlock {
 
 `Gerstner.glsl` is a pure function include with no descriptor bindings. Snow
 requires the canonical `SkyUniform` block as `sky` (set 0 binding 6).
+`Aurora.glsl` also requires `sky`, and includes `noise/Perlin.glsl` itself for
+its PCG hash; it needs no descriptor bindings of its own.
 
 Include order: `SkyView.glsl` after the block declaration; `Clouds.glsl` needs
 `ubo` declared (unless `CLOUDS_NO_SCENE_UBO` is defined), plus Perlin noise, the
@@ -80,6 +83,33 @@ transmittance without marching.
 - `float cloudShadowAt(vec3 worldPos)` — combined cloud shadow used by terrain/vegetation/water.
 - `vec3 cloudApproxForReflection(vec3 reflDir, vec3 sunDir, float dayFactor)` — single-sample cloud colour for the sky reflection term.
 - `vec3 cloudDebugView(vec3 camPos, vec3 viewDir, vec3 sunDir, int mode)` — debug visualisation.
+
+### `Aurora.glsl`
+
+`auroraRadiance` implements an IFS (iterated function system) "flame" after
+Inigo Quilez's IFS-fractal article: four affine contractions
+(`k0` axis squash, `k1` rotated squash, `k2`/`k3` sheared folds), selected by a
+per-iteration hash so the sequence is identical for every pixel, then a twist
+rotation before the orbit point is splatted in azimuth/elevation space.
+
+- `vec3 auroraRadiance(vec3 dir, float nightMask)` — aurora radiance along a
+  normalized view direction; `nightMask` is `1 - dayFactor`. Returns `vec3(0)`
+  when `sky.auroraEnabled == 0u`, `sky.auroraIntensity <= 0`, `nightMask <=
+  0.001` or `dir.y <= 0`, so an aurora-free sky is identical to the previous
+  shading. Reads the `sky.aurora*` fields only.
+
+Internal constants: `AURORA_MAX_ITERATIONS` (`48`, the loop bound; the live
+count is `sky.auroraIterations` clamped to 8..48), `AURORA_BURN_IN` (`4`),
+`AURORA_PI`/`AURORA_TWO_PI` (local pi, used for the azimuth wrap).
+
+Kernel and normalisation details: the delta is wrapped to `(-π, π]`; the splat
+is `core = exp(-dx² - dy²)` with `dx = du / 0.055` (narrow across) and
+`dy = dv / 0.45` (tall along), plus a wide halo
+`auroraGlow / (1 + 0.35·dx² + 0.15·dy²)`. The orbit is renormalised by
+`28 / (count - 4)`, gated by `density = max(weight - (1 - coverage)·0.6, 0) /
+max(coverage, 0.05)`, scaled by the display-referred `0.25` radiance gain, then
+faded by the horizon `smoothstep(0, 0.08, dir.y)`, a top fade ending at
+`sky.auroraHeight` (`dir.y`) and `nightMask`.
 
 ### `Stars.glsl`
 
@@ -170,6 +200,7 @@ Shared constants:
 - `Atmosphere.glsl` deliberately does not depend on `ubo`; it takes the sun direction and ray origin explicitly. It clamps optical depth so transmittance stays finite in [0,1].
 - Cloud functions read `sky`; the tier order is 0 low, 1 mid, 2 high. `Clouds.glsl` owns the shared wind sampling (`windSVF`) and the SDF puff field.
 - Stars and the celestial map are functions of the **view direction**, never screen-space positions, so the sky dome and the equirectangular probe agree. `CelestialSphere.glsl` needs `skyStarMap` at binding 29 and the lunar albedo/normal/packed-surface maps at bindings 30/31/32.
+- `Aurora.glsl` is a pure function of `dir`, the `sky.aurora*` fields and the global sky clock (`sky.auroraTime`, scaled by `auroraSpeed`). It samples no texture and no per-pixel randomness: the IFS transform sequence is hashed from the iteration index only, so every pixel sees the same attractor (a per-pixel sequence would turn the curtains into noise). Both sky shaders call it with `nightMask = 1 - dayFactor` and add it before the cloud march. Zero is returned when `auroraEnabled == 0u`, by day or below the horizon, so an aurora-free sky is unchanged. Values are sanitised by `SkySphere::fillSkyUniform` (`weather/AuroraSettings.hpp`).
 - The wind field is a pure function of position and the caller's clock; there is no authored direction. Vegetation, clouds, SDF smoke, water and the wind passes must sample `windSVF()` rather than inventing a wind vector.
 - `windFbm3()` clamps frequencies and octave count (`WIND_FBM_MAX_OCTAVES`); keep the caller's octaves within the compile-time bound.
 - Wave direction and amplitude are caller-supplied and already wind-blended; the train adds no direction of its own. The normal is the inverse-transpose Jacobian of the Gerstner sum (not finite differences), so the raster and raymarched paths agree. `waterRippleNormal()` uses the undisplaced base normal for its tangent frame. Do not treat `foam`/`contact` as produced here; wind/pressure growth is the caller's responsibility.

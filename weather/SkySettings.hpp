@@ -2,14 +2,16 @@
 
 #include <glm/glm.hpp>
 
+#include "AuroraSettings.hpp"
 #include "MoonSettings.hpp"
 #include "NightSettings.hpp"
 #include "StarSettings.hpp"
 
 // Plain-old-data settings for sky appearance. Intentionally public for easy UI
-// binding. The night gradient, the star field / Milky Way photo and the moon
-// are separate blocks (`night`, `stars`, `moon`) so each tab and each weather
-// helper can be shared without threading the whole sky through.
+// binding. The night gradient, the star field / Milky Way photo, the moon and
+// the aurora are separate blocks (`night`, `stars`, `moon`, `aurora`) so each
+// tab and each weather helper can be shared without threading the whole sky
+// through.
 struct SkySettings {
     // Mode
     enum class Mode { Gradient = 0, Grid = 1 } mode = Mode::Gradient;
@@ -31,4 +33,7 @@ struct SkySettings {
 
     // Physically lit moon sphere.
     MoonSettings moon;
+
+    // Procedural aurora curtain (winter season) blended into the night sky.
+    AuroraSettings aurora;
 };

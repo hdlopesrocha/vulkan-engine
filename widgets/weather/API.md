@@ -18,6 +18,7 @@ struct Context {
     NightWidget& night;
     StarWidget& stars;
     MoonWidget& moon;
+    AuroraWidget& aurora;
     CloudWidget& clouds;
     AtmosphereWidget& atmosphere;
     WaterWidget& water;
@@ -28,9 +29,9 @@ struct Context {
 ```
 
 Borrowed references assembled by `WeatherWidget::render()`. `sky` is the day
-gradient editor; `night`, `stars` and `moon` bind `sky.night`, `sky.stars` and
-`sky.moon` respectively. `livePreview` controls whether Season/Snow edits call
-`notifySeasonEdited()` immediately.
+gradient editor; `night`, `stars`, `moon` and `aurora` bind `sky.night`,
+`sky.stars`, `sky.moon` and `sky.aurora` respectively. `livePreview` controls
+whether Season/Snow edits call `notifySeasonEdited()` immediately.
 
 ## Classes
 
@@ -38,11 +39,11 @@ gradient editor; `night`, `stars` and `moon` bind `sky.night`, `sky.stars` and
 
 Single weather editor window.
 
-- `WeatherWidget(weather::WeatherSystem* weather, lighting::LightCollection* lights, SkySettings& sky, CloudSettings& clouds, AtmosphereSettings& atmosphere, WaterRenderer* waterRenderer, std::vector<WaterSettings>* waterParams, VegetationRenderer* vegetationRenderer, Settings* settings)` — binds the initial scene's system and light collection plus the live blocks; constructs the shared sub-panels, including `NightWidget(sky.night)`, `StarWidget(sky.stars)`, `MoonWidget(sky.moon)` and `WindParticlesWidget(settings, vegetationRenderer)`.
+- `WeatherWidget(weather::WeatherSystem* weather, lighting::LightCollection* lights, SkySettings& sky, CloudSettings& clouds, AtmosphereSettings& atmosphere, WaterRenderer* waterRenderer, std::vector<WaterSettings>* waterParams, VegetationRenderer* vegetationRenderer, Settings* settings)` — binds the initial scene's system and light collection plus the live blocks; constructs the shared sub-panels, including `NightWidget(sky.night)`, `StarWidget(sky.stars)`, `MoonWidget(sky.moon)`, `AuroraWidget(sky.aurora)` and `WindParticlesWidget(settings, vegetationRenderer)`.
 - `~WeatherWidget() override` — destroys the composed sub-panels.
 - `void setActiveScene(weather::WeatherSystem* weather, lighting::LightCollection* lights)` — rebinds the editor to the incoming scene's own weather system and lights on a tab switch.
 - `void setLightCollection(lighting::LightCollection* lights)` — rebinds only the Lights tab (used by the per-frame light target refresh).
-- `void render() override` — draws the Weather, Season, Snow, Lights, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind and Wind Trails tabs.
+- `void render() override` — draws the Weather, Season, Snow, Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere, Water, Wind and Wind Trails tabs.
 
 ## Free functions
 
@@ -55,6 +56,7 @@ void weather_ui::drawSkyTab(Context&);
 void weather_ui::drawNightTab(Context&);
 void weather_ui::drawStarTab(Context&);
 void weather_ui::drawMoonTab(Context&);
+void weather_ui::drawAuroraTab(Context&);
 void weather_ui::drawCloudsTab(Context&);
 void weather_ui::drawAtmosphereTab(Context&);
 void weather_ui::drawWaterTab(Context&);
@@ -63,19 +65,23 @@ void weather_ui::drawWindParticlesTab(Context&);
 ```
 
 `drawLightTab`/`drawSkyTab`/`drawNightTab`/`drawStarTab`/`drawMoonTab`/
-`drawCloudsTab`/`drawAtmosphereTab`/`drawWaterTab`/`drawWindTab`/
-`drawWindParticlesTab` call the matching shared panel's `renderContent()`
-entry point in [`components/`](components/API.md).
+`drawAuroraTab`/`drawCloudsTab`/`drawAtmosphereTab`/`drawWaterTab`/
+`drawWindTab`/`drawWindParticlesTab` call the matching shared panel's
+`renderContent()` entry point in [`components/`](components/API.md).
 
-`drawWeatherTab` shows the computed target's `night`, `stars` and `moon`
-groups and derives the apparent moon diameter from the live
-`ctx.moon.settings()` (phase-eccentricity distance). `drawSnowTab` edits
-`WeatherSystem::activeSeasonState().snow` (dynamic snow,
+`drawWeatherTab` shows the computed target's `night`, `stars`, `moon` and
+`aurora` groups (aurora enabled/intensity/iterations) and derives the apparent
+moon diameter from the live `ctx.moon.settings()` (phase-eccentricity
+distance). `drawSeasonTab` edits `WeatherSystem::activeSeasonState()`,
+including the selected palette's `aurora` block (enable, intensity, speed,
+coverage, height, twist, glow, clamped IFS iterations 8..48, low/high
+colours), and notes that the Aurora tab is the immediate live editor.
+`drawSnowTab` edits `WeatherSystem::activeSeasonState().snow` (dynamic snow,
 temperature/lapse, slope, SDF height, colour/roughness).
 
 ## Contracts
 
-- The window owns the ten `components/` sub-panel objects; it never owns the
+- The window owns the eleven `components/` sub-panel objects; it never owns the
   settings they edit.
 - Season/Snow edits are applied through the weather system (live or Apply Now)
   so transitions and the snow UBO stay consistent.

@@ -1,11 +1,12 @@
 # `shaders/includes/weather/`
 
 The complete weather and environment shader library: the shared sky/atmosphere
-model, clouds, stars and celestial sphere, the wind field that drives clouds,
-vegetation and water, the Gerstner water surface, and the dynamic ground-snow
-layer. The CPU authoring blocks live in [`weather/`](../../../weather/) and are
-uploaded through the canonical `SkyUniform` block (set 0 binding 6) and the
-shared `WindFieldBlock` (set 0 binding 27).
+model, clouds, stars and celestial sphere, the IFS aurora curtains, the wind
+field that drives clouds, vegetation and water, the Gerstner water surface, and
+the dynamic ground-snow layer. The CPU authoring blocks live in
+[`weather/`](../../../weather/) and are uploaded through the canonical
+`SkyUniform` block (set 0 binding 6) and the shared `WindFieldBlock` (set 0
+binding 27).
 
 **API reference:** [API.md](API.md)
 
@@ -18,6 +19,7 @@ shared `WindFieldBlock` (set 0 binding 27).
 | `Clouds.glsl` | Three-tier SDF volumetric clouds (low stratus/cumulus, mid altocumulus, high cirrus): tier parameters, puff SDF, slab density, cheap shadow field and the `cloudShadowAt()` query used by grass and terrain. The final cloud radiance is multiplied by `sky.cloudTint` (weather/season cloud colour). |
 | `Stars.glsl` | Direction-space star field (`starField`), so stars stay pinned to the celestial sphere while the camera moves. |
 | `CelestialSphere.glsl` | Real Milky Way panorama plus a physically lit moon: galactic-to-world rotation, airmass/transmittance and the atmospheric lens magnification, and the real lunar albedo/normal/packed-surface maps (bindings 30/31/32) with a procedural fallback. |
+| `Aurora.glsl` | IFS "flame" aurora curtains (`auroraRadiance`) after Inigo Quilez's IFS-fractal article: a deterministic chaos game over four affine contractions, a nonlinear twist, address-based colouring and anisotropic vertical-streak splats in azimuth/elevation space. Night-only, driven by the `sky.aurora*` fields. |
 | `Snow.glsl` | Dynamic ground snow: altitude/lapse temperature, organic temperature noise, slope gating, SDF height, base/field normal correction, coverage for albedo. |
 | `Foliage.glsl` | Seasonal foliage tint shared by grass blades/impostors, solid `MaterialKind::Foliage` surfaces and tree impostors. |
 | `WindField.glsl` | Shared wind-field sampling contract (set 0 binding 27): `windFbm3`, `windAmbient`, `tornadoVelocity`, `windSVF`. Declares the `WindFieldBlock`; requires `Perlin.glsl` first. Consumed by the vegetation vertex shader, clouds, SDF smoke, octree water composition, post-process and the wind particle/isosurface passes. |
@@ -33,7 +35,8 @@ sky and reflections.
 Consumers: [`renderer/sky/SkyRenderer.frag`](../../renderer/sky/SkyRenderer.frag),
 [`renderer/sky/SkyRendererEquirect.frag`](../../renderer/sky/SkyRendererEquirect.frag),
 [`renderer/post/PostProcessRenderer.frag`](../../renderer/post/PostProcessRenderer.frag)
-and the solid/vegetation/octree shading paths.
+and the solid/vegetation/octree shading paths. The aurora is drawn only by the
+two sky shaders, from [`Aurora.glsl`](Aurora.glsl).
 
 `Stars.glsl` and `CelestialSphere.glsl` exist so the sky dome and the reflection
 probe place a star at the same direction; do not hash screen-space positions for
@@ -65,6 +68,41 @@ amplitude; this file evaluates the resulting geometry only.
 - The train generates no foam: `foam` and `contact` are returned as 0 and the comment states that wind/pressure growth is the caller's responsibility. Do not document or use them as produced here.
 - Parameters are read through the named view of the packed water material ([`../../types/WaterParamsNamed.glsl`](../../types/WaterParamsNamed.glsl), CPU twin `vulkan/ssbo/WaterParams.hpp`); fields ending in `Scale` are 1/period and are converted at the upload boundary.
 - The normal comes from the inverse-transpose Jacobian of the Gerstner sum, not finite differences, and `waterRippleNormal()` builds its tangent frame from the undisplaced base normal so the raster and raymarched water paths match.
+
+## Aurora
+
+`Aurora.glsl` draws the aurora as an iterated function system (IFS) "flame"
+instead of noise: four affine contractions and an animated nonlinear twist run
+as a chaos game, and every orbit point is splatted into azimuth/elevation space
+with a narrow-across / tall-along kernel, so the visible structure is the
+attractor of the IFS.
+
+- Consumer: [`renderer/sky/SkyRenderer.frag`](../../renderer/sky/SkyRenderer.frag)
+  and [`renderer/sky/SkyRendererEquirect.frag`](../../renderer/sky/SkyRendererEquirect.frag)
+  both call `auroraRadiance(dir, 1.0 - dayFactor)` and add the result to the sky
+  background before the cloud march, so the probe and the on-screen dome agree.
+- The transform sequence is a hash of the iteration index only, never of the
+  pixel, so the attractor is one fixed point set shared by every pixel (a
+  per-pixel sequence would turn the curtains into noise).
+- Address colouring recombines `address * 0.25 + 0.25 * (k + 0.5)` each step and
+  feeds `mix(auroraColorLow, auroraColorHigh, ...)`, giving coherent colour
+  bands along a filament instead of random per-point colour.
+- The azimuth delta is wrapped to `(-π, π]`, so a splat straddling the ±π seam
+  does not replicate on the opposite side of the sky.
+- Burn-in: the first 4 steps settle the orbit onto the attractor and are not
+  splatted; the remaining splats are renormalized by `28 / (iterations - 4)`, so
+  changing the iteration count changes detail, not total brightness.
+- `auroraCoverage` raises a weight threshold (`density`) that trims sparse orbit
+  points, `auroraHeight` (a `dir.y`) ends the curtain with a top fade,
+  `auroraGlow` feeds the wide inverse-distance halo and `auroraSpeed` scales the
+  global sky clock (`sky.auroraTime`). All values are CPU-sanitised by
+  `SkySphere::fillSkyUniform`.
+- The `0.25` radiance gain is display-referred: the splat sum is HDR (knots can
+  reach several units), so the gain keeps the default curtain bright against the
+  near-black night gradient (~0.02..0.08) without clipping the whole band in an
+  8-bit target.
+- Disabled (`auroraEnabled == 0`), below the horizon or by day the function
+  returns zero, so the sky is unchanged when no aurora is authored.
 
 ## Snow model
 

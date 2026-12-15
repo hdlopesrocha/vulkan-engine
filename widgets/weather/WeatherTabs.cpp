@@ -7,6 +7,7 @@
 #include "components/NightWidget.hpp"
 #include "components/StarWidget.hpp"
 #include "components/MoonWidget.hpp"
+#include "components/AuroraWidget.hpp"
 #include "components/CloudWidget.hpp"
 #include "components/AtmosphereWidget.hpp"
 #include "components/WaterWidget.hpp"
@@ -57,8 +58,8 @@ void drawWeatherTab(Context& ctx) {
     weather::WeatherSystem& weather = ctx.weather;
     ImGui::TextWrapped(
         "One look drives the whole environment: sun direction/colour/intensity, "
-        "day and night sky, the Milky Way and moon, cloud colour/coverage, fog, "
-        "water tint, the shared wind field and the dynamic ground snow. The "
+        "day and night sky, the Milky Way, moon and aurora, cloud colour/coverage, "
+        "fog, water tint, the shared wind field and the dynamic ground snow. The "
         "other tabs edit the same values directly for hand tuning.");
     ImGui::Separator();
 
@@ -181,10 +182,13 @@ void drawWeatherTab(Context& ctx) {
                 target.moon.distanceKm,
                 apparentMoonDiameterDeg(ctx.moon.settings()),
                 target.moon.autoOrbit ? "on" : "off");
+    ImGui::Text("Aurora: %s, intensity %.2f, iterations %d",
+                target.aurora.enabled ? "enabled" : "disabled",
+                target.aurora.intensity, target.aurora.iterations);
     ImGui::TextDisabled(
         "Season owns the colour identity; Time of Day positions/tints the sun; "
         "Weather modulates cloud/fog/wind/snow. Edit the bases in the Season "
-        "and Snow tabs, the night/stars/moon in their own tabs.");
+        "and Snow tabs, the night/stars/moon/aurora in their own tabs.");
 }
 
 void drawSeasonTab(Context& ctx) {
@@ -207,7 +211,7 @@ void drawSeasonTab(Context& ctx) {
 
     ImGui::TextDisabled(
         "Base values for %s. Time of Day adds warmth/sun tint and Weather "
-        "modulates clouds, fog, water, wind and snow on top.",
+        "modulates clouds, fog, water, wind, snow and aurora on top.",
         weather::kSeasonNames[static_cast<int>(weather.season())]);
     ImGui::Separator();
 
@@ -228,7 +232,7 @@ void drawSeasonTab(Context& ctx) {
     };
 
     std::vector<ImGuiComponents::ColumnSection> sections;
-    sections.reserve(10);
+    sections.reserve(11);
 
     // 0: Sun
     sections.emplace_back([&]() {
@@ -316,7 +320,36 @@ void drawSeasonTab(Context& ctx) {
                    "Surface albedo tint of the lit lunar disc.");
     });
 
-    // 5: Clouds
+    // 5: Aurora
+    sections.emplace_back([&]() {
+        ImGuiHelpers::SectionTitle("Aurora");
+        ImGuiComponents::ColSeparator();
+        boolField("Aurora Enabled", &s.aurora.enabled,
+                  "Master toggle for the IFS aurora ribbons in this palette.");
+        floatField("Aurora Intensity", &s.aurora.intensity, 0.0f, 3.0f, "%.2f",
+                   "Overall ribbon radiance multiplier.");
+        floatField("Aurora Speed", &s.aurora.speed, 0.0f, 5.0f, "%.2f",
+                   "Temporal evolution rate of the curtain folds.");
+        floatField("Aurora Coverage", &s.aurora.coverage, 0.0f, 1.0f, "%.2f",
+                   "Fraction of the sky the ribbon field fills.");
+        floatField("Aurora Height", &s.aurora.height, 0.05f, 1.0f, "%.2f",
+                   "Vertical extent of the ribbons above the horizon.");
+        floatField("Aurora Twist", &s.aurora.twist, 0.0f, 4.0f, "%.2f",
+                   "Strength of the twist term folded into the affine transforms.");
+        floatField("Aurora Glow", &s.aurora.glow, 0.0f, 1.0f, "%.2f",
+                   "Soft halo around each ribbon.");
+        edited |= ImGuiComponents::SliderIntField(
+            "IFS Iterations", &s.aurora.iterations, 8, 48, "%d",
+            "Chaos-game folding iterations (clamped 8..48).");
+        s.aurora.iterations = std::clamp(s.aurora.iterations, 8, 48);
+        colorField("Aurora Color Low", s.aurora.colorLow,
+                   "Ribbon colour near the low/horizon end.");
+        colorField("Aurora Color High", s.aurora.colorHigh,
+                   "Ribbon colour near the high/zenith end.");
+        ImGui::TextDisabled("The immediate live editor is the Aurora tab.");
+    });
+
+    // 6: Clouds
     sections.emplace_back([&]() {
         ImGuiHelpers::SectionTitle("Clouds");
         ImGuiComponents::ColSeparator();
@@ -337,7 +370,7 @@ void drawSeasonTab(Context& ctx) {
         floatField("Forward g", &s.cloudSunForwardG, -0.9f, 0.9f, "%.2f");
     });
 
-    // 6: Fog / scattering
+    // 7: Fog / scattering
     sections.emplace_back([&]() {
         ImGuiHelpers::SectionTitle("Fog & Scattering");
         ImGuiComponents::ColSeparator();
@@ -362,7 +395,7 @@ void drawSeasonTab(Context& ctx) {
         floatField("Ambient Tint", &s.ambientTinting, 0.0f, 1.0f, "%.2f");
     });
 
-    // 7: Water
+    // 8: Water
     sections.emplace_back([&]() {
         ImGuiHelpers::SectionTitle("Water");
         ImGuiComponents::ColSeparator();
@@ -379,7 +412,7 @@ void drawSeasonTab(Context& ctx) {
         ImGui::TextDisabled("Per-layer editing stays in the Water tab.");
     });
 
-    // 8: Wind
+    // 9: Wind
     sections.emplace_back([&]() {
         ImGuiHelpers::SectionTitle("Wind");
         ImGuiComponents::ColSeparator();
@@ -391,7 +424,7 @@ void drawSeasonTab(Context& ctx) {
         ImGui::TextDisabled("Ground snow is in the Snow tab.");
     });
 
-    // 9: Foliage
+    // 10: Foliage
     sections.emplace_back([&]() {
         ImGuiHelpers::SectionTitle("Foliage");
         ImGuiComponents::ColSeparator();
@@ -407,7 +440,7 @@ void drawSeasonTab(Context& ctx) {
     static std::vector<float> cachedH;
     static const std::vector<float> estimates = {
         190.0f, 290.0f, 230.0f, 360.0f, 300.0f,
-        620.0f, 430.0f, 210.0f, 210.0f, 150.0f};
+        420.0f, 620.0f, 430.0f, 210.0f, 210.0f, 150.0f};
     ImGuiComponents::LayoutSections(sections, cachedH, estimates);
 
     if (edited && ctx.livePreview && weather.enabled()) {
@@ -543,6 +576,7 @@ void drawSkyTab(Context& ctx) { ctx.sky.renderContent(); }
 void drawNightTab(Context& ctx) { ctx.night.renderContent(); }
 void drawStarTab(Context& ctx) { ctx.stars.renderContent(); }
 void drawMoonTab(Context& ctx) { ctx.moon.renderContent(); }
+void drawAuroraTab(Context& ctx) { ctx.aurora.renderContent(); }
 void drawCloudsTab(Context& ctx) { ctx.clouds.renderContent(); }
 void drawAtmosphereTab(Context& ctx) { ctx.atmosphere.renderContent(); }
 void drawWaterTab(Context& ctx) { ctx.water.renderContent(); }

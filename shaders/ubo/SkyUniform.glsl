@@ -1,7 +1,8 @@
 #ifndef SKY_UNIFORM_GLSL
 #define SKY_UNIFORM_GLSL
 
-// Canonical sky + volumetric-cloud + snow UBO (std140, 496 B), set=0 binding=6.
+// Canonical sky + volumetric-cloud + snow + aurora UBO (std140, 560 B),
+// set=0 binding=6.
 // Single definition shared with the CPU: vulkan/ubo/SkyUniform.hpp — same
 // names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
@@ -33,8 +34,12 @@
 //   snowFreezeTempC 440, snowSlopeStart 444, snowSlopeFull 448,
 //   snowNoiseScale 452, snowTemperatureJitterC 456,
 //   snowReferenceAltitude 460, snowColor 464, snowRoughness 476,
-//   moonTexturesEnabled 480.
-// 496 is the std140 block size (multiple of 16).
+//   moonTexturesEnabled 480, then the aurora block (weather/AuroraSettings):
+//   auroraColorLow 496, auroraIntensity 508, auroraColorHigh 512,
+//   auroraCoverage 524, auroraHeight 528, auroraSpeed 532, auroraTwist 536,
+//   auroraIterations 540, auroraGlow 544, auroraTime 548, auroraEnabled 552,
+//   auroraPadding 556 (484..495 is std140 padding before the first vec3).
+// 560 is the std140 block size (multiple of 16).
 // Flags are uint (compare with == 0u / != 0u).
 struct SkyUniform {
     vec3 horizonColor;      // offset   0
@@ -180,6 +185,23 @@ struct SkyUniform {
 
     // 1 when the lunar albedo/normal/surface maps are bound at 30/31/32.
     uint moonTexturesEnabled;    // offset 480
+    // 12 B std140 pad (484..495) before the next vec3.
+
+    // ── Aurora (weather/AuroraSettings) ──
+    // Read by includes/weather/Aurora.glsl. auroraEnabled == 0u early-outs to
+    // black; auroraTime is the global sky clock (auroraSpeed scales it).
+    vec3 auroraColorLow;         // offset 496
+    float auroraIntensity;       // offset 508
+    vec3 auroraColorHigh;        // offset 512
+    float auroraCoverage;        // offset 524
+    float auroraHeight;          // offset 528  dir.y of the top fade
+    float auroraSpeed;           // offset 532
+    float auroraTwist;           // offset 536  IFS twist radians
+    float auroraIterations;      // offset 540  chaos-game splats (8..48)
+    float auroraGlow;            // offset 544
+    float auroraTime;            // offset 548  global sky clock (s)
+    uint auroraEnabled;          // offset 552
+    float auroraPadding;         // offset 556
 };
 
 #endif // SKY_UNIFORM_GLSL

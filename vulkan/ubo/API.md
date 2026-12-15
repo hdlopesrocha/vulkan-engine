@@ -15,7 +15,7 @@ Block overview:
 | `UniformObject` | `UniformObject.hpp` | 2080 B | set 0, binding 0 | `../../shaders/ubo/UniformObject.glsl` |
 | `DirectionalLightUniform` | `DirectionalLightUniform.hpp` | 48 B | embedded array in `UniformObject` | `../../shaders/ubo/UniformObject.glsl` |
 | `PointLightUniform` | `PointLightUniform.hpp` | 48 B | embedded array in `UniformObject` | `../../shaders/ubo/UniformObject.glsl` |
-| `SkyUniform` | `SkyUniform.hpp` | 496 B | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
+| `SkyUniform` | `SkyUniform.hpp` | 560 B | set 0, binding 6 | `../../shaders/ubo/SkyUniform.glsl` |
 | `WaterUBO` | `WaterUBO.hpp` | 176 B | post-process set 0, binding 5 | `../../shaders/ubo/WaterUBO.glsl` |
 | `WaterRenderUBO` | `WaterRenderUBO.hpp` | 32 B | set 0, binding 10 | `../../shaders/ubo/WaterRenderUBO.glsl` |
 | `BrushSdfUBO` | `BrushSdfUBO.hpp` | 352 B (22 x `vec4`) | set 1, binding 0 | `../../shaders/includes/brush/BrushSdf.glsl` |
@@ -67,7 +67,7 @@ Block overview:
 `fillLightingUniform()` (`LightingUpload.hpp/.cpp`) writes these arrays every
 frame from the active scene's `LightCollection`; only enabled lights are packed.
 
-### `SkyUniform` (496 B)
+### `SkyUniform` (560 B)
 
 | Group | Fields / offsets |
 |---|---|
@@ -82,8 +82,9 @@ frame from the active scene's `LightCollection`; only enabled lights are packed.
 | Cloud colour | `glm::vec3 cloudTint` @400 (final cloud radiance multiplier); `float cloudTintPadding` @412 |
 | Dynamic snow | `uint32_t snowEnabled` @416; `float snowAmount` @420; `snowTemperatureC` @424; `snowLapseRateCPerKm` @428; `snowMaxHeight` @432; `snowMeltTempC` @436; `snowFreezeTempC` @440; `snowSlopeStart` @444; `snowSlopeFull` @448; `snowNoiseScale` @452; `snowTemperatureJitterC` @456; `snowReferenceAltitude` @460; `glm::vec3 snowColor` @464; `snowRoughness` @476 |
 | Lunar maps | `uint32_t moonTexturesEnabled` @480 (real albedo/normal/surface bound at 30/31/32) |
+| Aurora | `glm::vec3 auroraColorLow` @496; `float auroraIntensity` @508; `glm::vec3 auroraColorHigh` @512; `float auroraCoverage` @524; `auroraHeight` @528; `auroraSpeed` @532; `auroraTwist` @536; `auroraIterations` @540; `auroraGlow` @544; `auroraTime` @548; `uint32_t auroraEnabled` @552; `float auroraPadding` @556 (484..495 is std140 padding before the first `vec3`) |
 
-`static_assert` pins the size to 496 bytes and every listed offset.
+`static_assert` pins the size to 560 bytes and every listed offset. `SkySphere::fillSkyUniform` packs the aurora block from `SkySettings::aurora` (`weather/AuroraSettings.hpp`); `auroraTime` is the global sky clock (`setCloudTime`), and the shader scales it by `auroraSpeed`.
 
 ### `WaterUBO` (176 B)
 

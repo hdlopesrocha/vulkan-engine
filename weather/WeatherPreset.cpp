@@ -77,6 +77,9 @@ void applyPreset(Preset value, State& s, float airTemperatureDeltaC) {
     s.stars.intensity = std::max(s.stars.intensity * p.starVisibility, 0.0f);
     s.stars.mapIntensity =
         std::max(s.stars.mapIntensity * p.starVisibility, 0.0f);
+    // The aurora is a night-sky emitter like the stars: weather dims its
+    // radiance with the same visibility but never toggles the authored enable.
+    s.aurora.intensity = std::max(s.aurora.intensity * p.starVisibility, 0.0f);
 
     s.cloudTint = glm::max(s.cloudTint * p.cloudTintMul, glm::vec3(0.0f));
     s.cloudExposure = std::max(s.cloudExposure * p.cloudExposure, 0.0f);

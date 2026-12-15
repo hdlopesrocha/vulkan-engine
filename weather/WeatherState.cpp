@@ -4,6 +4,7 @@
 
 #include <glm/glm.hpp>
 
+#include "AuroraSettings.hpp"
 #include "MoonSettings.hpp"
 #include "NightSettings.hpp"
 #include "SnowSettings.hpp"
@@ -29,6 +30,7 @@ State lerpState(const State& from, const State& to, float t) {
     out.night = lerpNight(from.night, to.night, t);
     out.stars = lerpStars(from.stars, to.stars, t);
     out.moon = lerpMoon(from.moon, to.moon, t);
+    out.aurora = lerpAurora(from.aurora, to.aurora, t);
 
     out.cloudTint = detail::mixv(from.cloudTint, to.cloudTint, t);
     out.cloudExposure = detail::mixf(from.cloudExposure, to.cloudExposure, t);

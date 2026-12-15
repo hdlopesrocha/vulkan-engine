@@ -1,6 +1,6 @@
 # `widgets/weather/components/` API
 
-The ten weather component panels. Every class derives `Widget`, keeps a
+The eleven weather component panels. Every class derives `Widget`, keeps a
 standalone `render()` window and exposes a window-less `renderContent()` entry
 point used by the Weather tabs. Constructors borrow their edited state; nothing
 here is owned.
@@ -52,6 +52,15 @@ Moon editor bound to the `MoonSettings` block.
 - `void renderContent()` — enable, base azimuth/elevation, distance, distance variation, auto orbit, orbit phase/speed/inclination, brightness, earthshine and tint (Weather panel's Moon tab). Draws a live apparent-diameter readout using `2*asin(kMoonRadiusKm/distance)` with the phase-eccentricity distance.
 - `const MoonSettings& settings() const` — live settings accessor used by the Weather look summary for the apparent diameter.
 
+### `AuroraWidget` (`AuroraWidget.hpp`)
+
+IFS aurora editor bound to the `AuroraSettings` block.
+
+- `explicit AuroraWidget(AuroraSettings& settings)` — binds the settings block.
+- `void render() override` — draws the standalone aurora panel.
+- `void renderContent()` — enable, intensity (0..3), speed (0..5), coverage (0..1), height (0.05..1), twist (0..4), IFS iterations (8..48), glow (0..1) and the low/high address colours (Weather panel's Aurora tab). Defensively clamps every edited value after the controls.
+- Notes that the fractal is four affine transforms plus a twist folded by a chaos game into address-coloured ribbons, gated by night and the horizon. Season palettes blend their own `aurora` block in the Season tab.
+
 ### `CloudWidget` (`CloudWidget.hpp`)
 
 Three-tier volumetric cloud editor bound to caller-owned settings.
@@ -96,8 +105,9 @@ Wind-trail particle editor; presentation comes from `Settings::windParticles`, w
 
 - Components never own the state they edit: the scene's `LightCollection`,
   the settings blocks
-  (`SkySettings` and its nested `night`/`stars`/`moon`, `CloudSettings`,
-  `AtmosphereSettings`), renderers and the `WaterSettings` vector are borrowed.
+  (`SkySettings` and its nested `night`/`stars`/`moon`/`aurora`,
+  `CloudSettings`, `AtmosphereSettings`), renderers and the `WaterSettings`
+  vector are borrowed.
 - Only `WeatherWidget` is registered with `WidgetManager`; the components'
   standalone `render()` windows are kept for compatibility and testing.
 - `renderContent()` is safe to call every frame inside an existing window and

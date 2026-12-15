@@ -9,7 +9,10 @@
 
 namespace {
 
-constexpr uint32_t kSceneEnvironmentSaveVersion = 1;
+// Version 2 added the nested `SkySettings::aurora` block (and the weather
+// `State` aurora member), so version 1 documents are rejected instead of being
+// misread with the wrong block sizes.
+constexpr uint32_t kSceneEnvironmentSaveVersion = 2;
 constexpr uint32_t kMaxSerializedWaterLayers = 64;
 
 } // namespace

@@ -40,8 +40,8 @@ it never owns a light instance.
 Flat, GPU-independent look. Every field is copied into a settings block by
 `WeatherSystem::write()`; the defaults reproduce the engine's original
 environment. The celestial and snow values reuse the authored POD blocks
-(`NightSettings`, `StarSettings`, `MoonSettings`, `SnowSettings`), so capture
-and write are one copy per group. The water fields are **multipliers** over
+(`NightSettings`, `StarSettings`, `MoonSettings`, `AuroraSettings`,
+`SnowSettings`), so capture and write are one copy per group. The water fields are **multipliers** over
 each layer's authored look (`waterTint`, `causticTint`,
 `waterReflectionScale`), not absolute colours, so extra demo/special water
 layers keep their identity.
@@ -53,6 +53,7 @@ layers keep their identity.
 | Night sky | `night` (`NightSettings`): `horizon`, `zenith` (`glm::vec3`), `intensity` (1 = full authored night gradient, 0 = black) |
 | Stars | `stars` (`StarSettings`): `intensity`, `mapEnabled` (`bool`), `mapIntensity`, `mapTiltDeg`, `mapYawDeg` |
 | Moon | `moon` (`MoonSettings`): `enabled` (`bool`), `azimuthDeg`, `elevationDeg` (base position), `distanceKm`, `distanceVariationKm`, `autoOrbit` (`bool`), `orbitPhaseDeg` (live, copied for bookkeeping only), `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint` (`glm::vec3`) |
+| Aurora | `aurora` (`AuroraSettings`): `enabled` (`bool`), `intensity`, `speed`, `coverage`, `height`, `twist`, `iterations` (`int`, 8..48), `glow`, `colorLow`, `colorHigh` (`glm::vec3`) |
 | Clouds | `cloudTint` (`glm::vec3`), `cloudExposure`, `cloudDensityScale`, `lowCoverage`, `midCoverage`, `highCoverage`, `lowDensity`, `midDensity`, `highDensity`, `cloudShadowStrength`, `cloudSilverLining`, `cloudAmbientBoost`, `cloudSunForwardG` |
 | Atmosphere | `fogColor` (`glm::vec3`), `fogDensity`, `fogDistanceDensity`, `scatteringScale`, `sunScattering`, `ambientTinting` |
 | Water | `waterTint`, `causticTint` (`glm::vec3`), `waterReflectionScale` |
@@ -67,10 +68,11 @@ renderers and editor tabs by path (`weather/SkySettings.hpp`, ...):
 
 | Type | Header | Summary |
 |---|---|---|
-| `SkySettings` | `SkySettings.hpp` | Sky mode, day gradient, sun flare, plus the nested `NightSettings night`, `StarSettings stars` and `MoonSettings moon` blocks. |
+| `SkySettings` | `SkySettings.hpp` | Sky mode, day gradient, sun flare, plus the nested `NightSettings night`, `StarSettings stars`, `MoonSettings moon` and `AuroraSettings aurora` blocks. |
 | `NightSettings` | `NightSettings.hpp` | Night gradient: `horizon`, `zenith` (`glm::vec3`), `intensity` (1 = full authored night gradient, 0 = black); `lerpNight()`. |
 | `StarSettings` | `StarSettings.hpp` | `intensity` (procedural field), `mapEnabled`, `mapIntensity`, `mapTiltDeg`, `mapYawDeg` (Milky Way photo); `lerpStars()`. |
 | `MoonSettings` | `MoonSettings.hpp` | `enabled`, `azimuthDeg`, `elevationDeg`, `distanceKm`, `distanceVariationKm`, `autoOrbit`, `orbitPhaseDeg`, `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint`; `inline constexpr float kMoonRadiusKm = 1737.4f`; `lerpMoon()`. |
+| `AuroraSettings` | `AuroraSettings.hpp` | `enabled` master, `intensity`, `speed`, `coverage`, `height`, `twist`, `iterations` (8..48), `glow`, `colorLow`/`colorHigh` (`glm::vec3`); `lerpAurora()`. |
 | `CloudSettings` | `CloudSettings.hpp` | Three altitude tiers (height/thickness/coverage/density/scale/wind speed multiplier), global wind response, time scale, detail/lighting terms, tint, exposure and step budgets. |
 | `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms, cloud-shadow softness, quality tier, volumetric budget and `raysEnabled`. `SkySphere::fillSkyUniform` writes zero steps when rays are off, so the shader skips the whole quadrature. |
 | `WindSettings` | `WindSettings.hpp` | Shared ambient wind block; see below. |
@@ -132,6 +134,7 @@ weather::State  weather::lerpState(const State& from, const State& to, float t);
 NightSettings   weather::lerpNight(const NightSettings& from, const NightSettings& to, float t);
 StarSettings    weather::lerpStars(const StarSettings& from, const StarSettings& to, float t);
 MoonSettings    weather::lerpMoon(const MoonSettings& from, const MoonSettings& to, float t);
+AuroraSettings  weather::lerpAurora(const AuroraSettings& from, const AuroraSettings& to, float t);
 weather::SnowSettings weather::lerpSnow(const SnowSettings& from, const SnowSettings& to, float t);
 ```
 
@@ -142,13 +145,16 @@ star/Milky-Way radiance: the sky shader fades those by the live sun elevation.
 `applyPreset()` applies the weather modifiers and folds that offset into the
 snow block.
 
-Every `lerp*` is a field-wise blend in `[0,1]`. The `night`, `stars` and `moon`
-groups go through their own helper; the moon azimuth and the State sun azimuth
-use the shared shortest-arc angle blend. Enum-like flags (`stars.mapEnabled`,
-`moon.enabled`, `moon.autoOrbit`, `snow.enabled`) switch at `t >= 0.5`; the snow
-amount fades continuously so the layer shrinks/expands instead of popping. The
-helpers live in the `.cpp` of the type they blend and are declared in its
-header; the one-line primitives they share are in `detail/WeatherLerp.hpp`.
+Every `lerp*` is a field-wise blend in `[0,1]`. The `night`, `stars`, `moon` and
+`aurora` groups go through their own helper; the moon azimuth and the State sun
+azimuth use the shared shortest-arc angle blend. Enum-like flags
+(`stars.mapEnabled`, `moon.enabled`, `moon.autoOrbit`, `aurora.enabled`,
+`snow.enabled`) switch at `t >= 0.5`; the snow amount fades continuously so the
+layer shrinks/expands instead of popping. `lerpAurora()` rounds the blended
+`iterations` and clamps it to 8..48, so an out-of-range palette value cannot
+leave the authored bounds. The helpers live in the `.cpp` of the type they blend
+and are declared in its header; the one-line primitives they share are in
+`detail/WeatherLerp.hpp`.
 
 ## `WeatherSystem`
 
@@ -179,9 +185,9 @@ public:
     float transitionSeconds() const;
 
     void save(std::ostream& out) const; // complete authored state for .scene V5
-    bool load(std::istream& in);
+    bool load(std::istream& in);        // requires format version 2
 
-    void applyEnvOverrides(); // VULKAN_SEASON/SEASON_SCROLL/WEATHER/TIME/SNOW* at boot
+    void applyEnvOverrides(); // VULKAN_SEASON/SEASON_SCROLL/WEATHER/TIME/SNOW*/AURORA* at boot
 
     void apply();             // capture current -> compute target -> blend
     void applyImmediately();  // write the target now, no blend
@@ -224,13 +230,24 @@ public:
   into it and sanitises the melt/freeze and slope thresholds.
 - `save()`/`load()` persist the complete authored scene system state: enabled,
   season/scroll/preset/time of day, transition settings, the four season
-  palettes, snow block and foliage tint/strength. Targets are borrowed live
+  palettes (each carrying its `AuroraSettings`), snow block and foliage
+  tint/strength. The format is version 2: version 1 had no aurora block, so a
+  version 1 stream is rejected instead of misread. Targets are borrowed live
   pointers and are not serialized; `load()` marks the system configured and
   recaptures the water base from the live targets on the next write.
-- `write()` copies `State::night`, `State::stars` and `State::moon` wholesale,
-  but saves and restores `SkySettings::moon.orbitPhaseDeg` around the copy: the
-  phase is live state advanced by `update()`, never a palette value, so a
-  season/preset/time change cannot reset a running orbit.
+- `write()` copies `State::night`, `State::stars`, `State::moon` and
+  `State::aurora` wholesale, but saves and restores
+  `SkySettings::moon.orbitPhaseDeg` around the copy: the phase is live state
+  advanced by `update()`, never a palette value, so a season/preset/time change
+  cannot reset a running orbit. The aurora block is sanitised on the way out
+  (`intensity`/`speed` >= 0, `coverage`/`glow` in 0..1, `height` in 0.05..1,
+  `twist` in 0..4, `iterations` in 8..48, colours >= 0) and its `enabled`
+  master is preserved.
+- `applyEnvOverrides()` also reads `VULKAN_AURORA` (0/1) and
+  `VULKAN_AURORA_INTENSITY` and writes them into the live `SkySettings::aurora`
+  block; enabling with no radiance lifts `intensity` to 1.0 so a capture cannot
+  land on an invisible curtain. It logs the resulting
+  `aurora=`/`auroraIntensity=` on the `[Weather]` line.
 - Water tint/caustic/reflection are multipliers over every layer's authored
   look (captured by `configure()`), so a weather change keeps per-layer
   identities; `onWaterChanged` is called after the write.

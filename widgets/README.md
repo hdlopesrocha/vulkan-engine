@@ -18,7 +18,7 @@ service pointers where noted).
 | `ControllerParametersWidget.hpp/.cpp`, `GamepadWidget.hpp/.cpp` | Per-controller page/subpage navigation, brush apply mode, and live gamepad/joystick plus Wiimote/Nunchuk state. |
 | `GraphicsQualityWidget.hpp/.cpp` | Right-edge preset buttons (Minimal is the startup default); only queues `SetGraphicsQualityEvent` so `MyApp` applies the settings command plus the atmospheric-rays and wind masters. |
 | `weather/` | Weather editor window and all weather-specific tabs; see [weather/README.md](weather/README.md). |
-| `weather/components/` | The ten weather component panels (Lights, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind, Wind Trails); each keeps a standalone `render()` and exposes `renderContent()` for the Weather tabs. See [weather/components/README.md](weather/components/README.md). |
+| `weather/components/` | The eleven weather component panels (Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere, Water, Wind, Wind Trails); each keeps a standalone `render()` and exposes `renderContent()` for the Weather tabs. See [weather/components/README.md](weather/components/README.md). |
 | `PhysicsWidget.hpp/.cpp` | GPU droplet simulation settings from `Settings` plus the one-shot `resetRequested` flag. |
 | `LayersWidget.hpp/.cpp` | Active `Scene` layer list: independent Render/Impostor gates, renderer kind, add/remove; notifies the app to repopulate chunk layers and rebuild handlers. Renders the app-global shared layers (the biome trees) in a separate, read-only-structure section with Render/Impostor gates. |
 | `Brush3dWidget.hpp/.cpp` | Brush entry editor: target layer, SDF type (including the generic Prism sides/radius/half-depth controls), material/brush map, file-backed SVG/extrusion inputs and secondary-SDF controls. |
@@ -46,7 +46,7 @@ service pointers where noted).
 - ImGui is a release-build feature (`-DUSE_IMGUI`); the standalone `bin/server`
   object set filters out `widgets/*.o`, so no panel is linked into the headless
   server.
-- `WeatherWidget` is the single entry point for environment editing: the ten
+- `WeatherWidget` is the single entry point for environment editing: the eleven
   panels under [weather/components/](weather/components/README.md) are composed
   as tabs and are no longer registered with `WidgetManager`. The
   weather-specific tabs and window live in [weather/](weather/README.md).

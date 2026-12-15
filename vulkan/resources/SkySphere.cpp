@@ -1,6 +1,7 @@
 #include "SkySphere.hpp"
 #include "../../weather/SnowSettings.hpp"
 #include "../../weather/SkySettings.hpp"
+#include "../../weather/AuroraSettings.hpp"
 #include "../../weather/CloudSettings.hpp"
 #include "../../weather/AtmosphereSettings.hpp"
 #include "../ubo/SkyUniform.hpp"
@@ -245,6 +246,30 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
         out.snowColor = glm::max(snowSettings->color, glm::vec3(0.0f));
         out.snowRoughness = std::clamp(snowSettings->roughness, 0.0f, 1.0f);
     }
+
+    // ── Aurora (weather/AuroraSettings) ──
+    // IFS curtain parameters for shaders/includes/weather/Aurora.glsl. The
+    // defaults above are zero/disabled, so a sky without aurora settings is
+    // bit-identical to the pre-aurora shading. Every value is sanitised here
+    // (the shader still uses defined forms for live-edited values).
+    out.auroraEnabled = 0u;
+    if (skySettings) {
+        const AuroraSettings& a = skySettings->aurora;
+        out.auroraEnabled = (a.enabled && a.intensity > 0.0f) ? 1u : 0u;
+        out.auroraColorLow = glm::max(a.colorLow, glm::vec3(0.0f));
+        out.auroraColorHigh = glm::max(a.colorHigh, glm::vec3(0.0f));
+        out.auroraIntensity = std::max(a.intensity, 0.0f);
+        out.auroraCoverage = std::clamp(a.coverage, 0.0f, 1.0f);
+        out.auroraHeight = std::clamp(a.height, 0.05f, 1.0f);
+        out.auroraSpeed = std::max(a.speed, 0.0f);
+        out.auroraTwist = std::clamp(a.twist, 0.0f, 4.0f);
+        out.auroraIterations = static_cast<float>(std::clamp(a.iterations, 8, 48));
+        out.auroraGlow = std::clamp(a.glow, 0.0f, 1.0f);
+    }
+    // Global sky clock (setCloudTime: real/main time, or frozen). Deliberately
+    // outside the cloudSettings branch: the curtains keep their pace when the
+    // clouds are absent, and the shader scales it by auroraSpeed.
+    out.auroraTime = cloudTime;
 }
 
 void SkySphere::update(VulkanApp* app) {

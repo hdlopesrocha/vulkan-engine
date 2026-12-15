@@ -1,6 +1,6 @@
 # `widgets/weather/components/`
 
-The ten environment panels composed by the Weather window
+The eleven environment panels composed by the Weather window
 ([`../WeatherWidget`](../README.md)). Each one is a full `Widget` subclass with
 its own standalone `render()` window for compatibility, plus the
 `renderContent()` entry point the Weather tabs call: the tab shell owns the
@@ -12,9 +12,9 @@ borrow the live `SkySettings`/`CloudSettings`/`AtmosphereSettings` blocks (in
 [`weather/`](../../../weather/README.md)), the `WaterRenderer` plus its
 `std::vector<WaterSettings>`, and the `VegetationRenderer` that owns the shared
 wind field, with `Settings` supplying the wind-trail presentation and raymarch
-options. The celestial panels bind the `NightSettings`, `StarSettings` and
-`MoonSettings` blocks nested in `SkySettings` (`sky.night`, `sky.stars`,
-`sky.moon`).
+options. The celestial panels bind the `NightSettings`, `StarSettings`,
+`MoonSettings` and `AuroraSettings` blocks nested in `SkySettings`
+(`sky.night`, `sky.stars`, `sky.moon`, `sky.aurora`).
 
 **API reference:** [API.md](API.md)
 
@@ -27,6 +27,7 @@ options. The celestial panels bind the `NightSettings`, `StarSettings` and
 | `NightWidget.hpp/.cpp` | Night dome: horizon/zenith colours and intensity (`renderContent()`). Sun direction stays on the Lights tab. |
 | `StarWidget.hpp/.cpp` | Procedural star intensity plus the real Milky-Way photo (enable, map intensity, galactic tilt, map yaw); notes the `assets/textures/sky/milkyway.jpg` requirement and the near-horizon atmospheric magnification. |
 | `MoonWidget.hpp/.cpp` | Moon enable, base azimuth/elevation, real distance and eccentricity, orbit phase/speed/inclination, brightness, earthshine and tint, with a live apparent-diameter readout and a note that atmospheric haze magnifies the disc near the horizon. |
+| `AuroraWidget.hpp/.cpp` | IFS aurora curtains: master enable, intensity, speed, coverage, height, twist, glow, chaos-game iterations (8..48) and the low/high address colours, with a note that the fractal is gated by night and the horizon. |
 | `CloudWidget.hpp/.cpp` | Three altitude cloud tiers, global wind response, detail, density/shadow strength, cloud tint and lighting. |
 | `AtmosphereWidget.hpp/.cpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier, volumetric budget and the atmospheric-rays toggle (the manual override of the graphics preset). |
 | `WaterWidget.hpp/.cpp` | `WaterRenderer` global controls and the authored per-layer `WaterSettings` vector; re-uploads the edited layer. |
@@ -36,7 +37,7 @@ options. The celestial panels bind the `NightSettings`, `StarSettings` and
 ## Tabs
 
 `WeatherWidget` maps one tab to each panel: Lights, Sky, Night, Stars, Moon,
-Clouds, Atmosphere, Water, Wind and Wind Trails. See
+Aurora, Clouds, Atmosphere, Water, Wind and Wind Trails. See
 [`../README.md`](../README.md) for the full tab table.
 
 ## Related documentation

@@ -16,6 +16,7 @@ void drawSkyTab(Context& ctx);
 void drawNightTab(Context& ctx);
 void drawStarTab(Context& ctx);
 void drawMoonTab(Context& ctx);
+void drawAuroraTab(Context& ctx);
 void drawCloudsTab(Context& ctx);
 void drawAtmosphereTab(Context& ctx);
 void drawWaterTab(Context& ctx);

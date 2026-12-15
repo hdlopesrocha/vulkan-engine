@@ -1,16 +1,18 @@
 # Weather, seasons and time of day
 
 The weather system (`weather/`) turns a single authored look into every sky,
-light, cloud, fog, water, wind and ground-snow parameter. It never renders
-anything itself: it writes the active scene's first `DirectionalLight`, `SkySettings`, `CloudSettings`,
+light, cloud, fog, water, wind, ground-snow and aurora parameter. It never
+renders anything itself: it writes the active scene's first `DirectionalLight`,
+`SkySettings`, `CloudSettings`,
 `AtmosphereSettings`, per-layer `WaterSettings`, the shared `WindSettings`
 block and the live `SnowSettings` block that the existing renderers consume.
 This keeps the weather path validation-identical to the hand-authored path.
 All of those settings structs are declared in `weather/`, one type per header
-(`SkySettings.hpp` with its `night`/`stars`/`moon` blocks from
-`NightSettings.hpp`, `StarSettings.hpp` and `MoonSettings.hpp`,
-`CloudSettings.hpp`, `AtmosphereSettings.hpp` plus `AtmosphereQuality.hpp`,
-`WindSettings.hpp`, `SnowSettings.hpp`). The season/preset/time-of-day types and
+(`SkySettings.hpp` with its `night`/`stars`/`moon`/`aurora` blocks from
+`NightSettings.hpp`, `StarSettings.hpp`, `MoonSettings.hpp` and
+`AuroraSettings.hpp`, `CloudSettings.hpp`, `AtmosphereSettings.hpp` plus
+`AtmosphereQuality.hpp`, `WindSettings.hpp`, `SnowSettings.hpp`). The
+season/preset/time-of-day types and
 their profiles live in `WeatherSeason.hpp`, `WeatherPreset.hpp` and
 `WeatherTimeOfDay.hpp`; `WeatherState.hpp` holds the `State` POD. See
 [`coding-rules.md`](coding-rules.md) for the project-wide file split rule.
@@ -19,9 +21,9 @@ their profiles live in `WeatherSeason.hpp`, `WeatherPreset.hpp` and
 
 | Layer | What it changes |
 |---|---|
-| **Season** | The colour identity: sun tint/intensity, horizon/zenith day and night colours, star and Milky-Way radiance, moon brightness/distance, cloud tint, fog tint/density, water tint/caustics, wind strength, base snow temperature/amount. |
+| **Season** | The colour identity: sun tint/intensity, horizon/zenith day and night colours, star and Milky-Way radiance, moon brightness/distance, aurora enable/intensity (Winter only), cloud tint, fog tint/density, water tint/caustics, wind strength, base snow temperature/amount. |
 | **Time of day** | Sun azimuth/elevation, sun tint and intensity multiplier, additive sky warmth, air-temperature offset. The shader reveals stars and the Milky Way from the live sun elevation, so lowering the sun (Lights tab or `VULKAN_SUN`) also shows the night sky. |
-| **Weather** | Cloud coverage/density/exposure/tint, sunlight dimming, sky desaturation/darkening, fog scale, wind scale, star visibility, water/caustic dimming, snow accumulation/temperature. |
+| **Weather** | Cloud coverage/density/exposure/tint, sunlight dimming, sky desaturation/darkening, fog scale, wind scale, star and aurora visibility, water/caustic dimming, snow accumulation/temperature. |
 
 The default selection (Summer / Partly Cloudy / Afternoon) reproduces the
 engine's original values exactly, so a scene does not change until the user
@@ -40,16 +42,17 @@ exact peak, so authoring and headless captures keep their named looks.
 Changing season, weather or time of day captures the current live values,
 computes the new `State`, and blends every field with smoothstep over
 `transitionSeconds` (default 1.5 s, 0 = instant). Once the transition ends the
-system stops writing, so hand edits in the Lights/Sky/Night/Stars/Moon/Clouds/
-Atmosphere/Water/Wind/Snow tabs persist until the next weather selection. Water, snow and
+system stops writing, so hand edits in the Lights/Sky/Night/Stars/Moon/Aurora/
+Clouds/Atmosphere/Water/Wind/Snow tabs persist until the next weather selection. Water, snow and
 the moon phase are the exceptions that remain live: water/snow read their live
 blocks every frame, and the moon phase advances continuously.
 
 `State` is a GPU-independent POD; the day-sky values are flat, while `night`,
-`stars` and `moon` reuse the authored blocks and `snow` keeps its
+`stars`, `moon` and `aurora` reuse the authored blocks and `snow` keeps its
 `SnowSettings`. `capture()` samples the live values, `lerpState()` blends two
-states (with `lerpNight`/`lerpStars`/`lerpMoon` declared next to their blocks in
-`NightSettings.hpp`/`StarSettings.hpp`/`MoonSettings.hpp`) and `write()` pushes
+states (with `lerpNight`/`lerpStars`/`lerpMoon`/`lerpAurora` declared next to
+their blocks in `NightSettings.hpp`/`StarSettings.hpp`/`MoonSettings.hpp`/
+`AuroraSettings.hpp`) and `write()` pushes
 the result back. Water is global but multi-layer: the system records each
 layer's authored look at configure time and applies
 `waterTint`/`causticTint`/`waterReflectionScale` as multipliers, so
@@ -81,10 +84,10 @@ It is the single artist "what colour are the clouds" control: warm white for a
 sunny summer, grey-blue for rain/storm, cold blue for winter. Weather presets
 multiply it; the Clouds tab and the Season tab expose it directly.
 
-## Sky, Milky Way and moon
+## Sky, Milky Way, moon and aurora
 
-All celestial parameters stay in `SkySettings` — the nested `night`, `stars`
-and `moon` blocks — and are driven by the season and time of day:
+All celestial parameters stay in `SkySettings` — the nested `night`, `stars`,
+`moon` and `aurora` blocks — and are driven by the season and time of day:
 
 - Day/night gradients and the sunset warmth (`SkySettings` day colours,
   `warmth`, `exponent`, `sunFlare`; `night.horizon`, `night.zenith`,
@@ -111,6 +114,32 @@ the authored base azimuth and the 5.145° inclination wobbles the elevation, so
 the moon actually crosses the sky instead of staying pinned. Weather writes
 every moon field except `moon.orbitPhaseDeg`, which it saves and restores around
 the copy so a look change never restarts the orbit.
+
+## Aurora
+
+The northern lights are a procedural night-sky curtain nested in
+`SkySettings::aurora` (`AuroraSettings.hpp`). The shader builds it from an
+iterated function system (chaos-game) point set: `iterations` steps (8..48)
+splat into a density/elevation field, `twist` deforms it, `coverage` thresholds
+the density, `height` fades the top, `glow` adds the soft halo and the column
+colour ramps from `colorLow` (green lower curtain) to `colorHigh` (violet upper
+address). `speed` scales the drift/twist animation and `intensity` is the
+radiance multiplier.
+
+`enabled` defaults to **off**, so the default look is the pre-aurora baseline.
+The Winter palette turns it on (`intensity = 1.0`); Spring, Summer and Autumn
+keep it disabled. Weather presets dim `intensity` with the same
+`starVisibility` factor as the stars and never toggle `enabled`, and time of
+day leaves the radiance authored because the sky shader fades the curtain by
+the live sun elevation (a Night look or a lowered sun reveals it). The live
+write sanitises the block (`intensity`/`speed` >= 0, `coverage`/`glow` in 0..1,
+`height` in 0.05..1, `twist` in 0..4, `iterations` in 8..48, colours >= 0) while
+preserving `enabled`.
+
+For headless captures, `VULKAN_AURORA=0|1` toggles the live block (enabling with
+non-positive intensity lifts it to 1.0) and `VULKAN_AURORA_INTENSITY=<x>` sets
+the radiance multiplier (clamped >= 0); both are re-asserted on scene switches
+like the other weather overrides.
 
 ## Ground snow
 
@@ -186,13 +215,14 @@ seasonal foliage tint, uploaded in the scene UBO:
 | Tab | Contents |
 |---|---|
 | Weather | enabled toggle, season / time-of-day / weather buttons, continuous Season Slide scrubber, transition time, progress, re-apply, summary. |
-| Season | editable palette for the selected season (sun, day/night sky, Milky Way, moon, clouds, fog, water, wind, foliage, snow). |
+| Season | editable palette for the selected season (sun, day/night sky, Milky Way, moon, aurora, clouds, fog, water, wind, foliage, snow). |
 | Snow | dynamic snow: enable/amount, temperature/lapse/reference, melt/freeze, max SDF height, slope thresholds, organic noise, colour/roughness and altitude preview. |
 | Lights | Active scene's light collection. The weather system authors the first directional light; the tab manages every directional/point light (list, create, delete, duplicate, type properties). |
 | Sky | day gradient, warmth/exponent/flare. |
 | Night | night horizon/zenith colours and intensity. |
 | Stars | procedural star intensity and the Milky Way photo controls. |
 | Moon | enable, base position, distance/eccentricity, orbit phase/speed/inclination, brightness, earthshine and tint. |
+| Aurora | live editor for `SkySettings::aurora`: master enable toggle, intensity, animation speed, coverage, height, IFS twist, iterations (8–48), glow and low/high ribbon colours. Season palettes keep their own aurora block in the Season tab. |
 | Clouds | all three tiers, wind response, detail, cloud tint and lighting. |
 | Atmosphere | fog, scattering, cloud-shadow quality and the atmospheric-rays toggle. |
 | Water | per-layer water look, waves, foam, refraction, reflection and caustics. |
@@ -212,9 +242,12 @@ the live blocks and the active light collection. Inactive scenes keep their
 season, preset, time of day, palettes, snow and edited environment; no weather
 state or light collection is shared between tabs.
 
-`.scene` V5 saves and restores the complete document: the four authored blocks,
-per-layer water, wind, the `initialized` flag and the scene's WeatherSystem
-state (selection, palettes, transition settings, snow and foliage tint). The
+`.scene` V5 saves and restores the complete document: the four authored blocks
+(including `SkySettings::aurora`), per-layer water, wind, the `initialized` flag
+and the scene's WeatherSystem state (selection, palettes with their aurora
+blocks, transition settings, snow and foliage tint). The scene-environment and
+weather-system blocks are format version 2, which added the aurora data;
+version 1 streams are rejected rather than misread. The
 document is parsed on the content thread into a pending buffer and moved into
 the scene on the main thread after the build join, so an active frame never
 reads a half-replaced WeatherSystem. Borrowed renderer pointers are not saved.
@@ -238,8 +271,11 @@ VULKAN_SNOW=0|1
 VULKAN_SNOW_AMOUNT=<x>
 VULKAN_SNOW_TEMP=<C>
 VULKAN_SNOW_HEIGHT=<m>
+VULKAN_AURORA=0|1
+VULKAN_AURORA_INTENSITY=<x>
 ```
 
-`WeatherSystem::applyEnvOverrides()` applies them once at boot; the snow
-overrides write the live block directly, so a capture can exercise the SDF
-snow layer without opening the UI.
+`WeatherSystem::applyEnvOverrides()` applies them once at boot; the snow and
+aurora overrides write the live blocks directly, so a capture can exercise the
+SDF snow layer or the aurora without opening the UI. The final `[Weather]` log
+line reports `aurora=<0|1>` and `auroraIntensity=<...>`.

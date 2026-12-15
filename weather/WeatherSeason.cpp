@@ -116,6 +116,10 @@ State builtInSeasonState(Season value) {
         s.stars.mapIntensity = 1.15f;
         s.moon.brightness = 1.20f;
         s.moon.tint = glm::vec3(0.90f, 0.95f, 1.00f);
+        // Winter is the aurora season: author it on here only. Every other
+        // season leaves the default (disabled), so Summer stays bit-identical.
+        s.aurora.enabled = true;
+        s.aurora.intensity = 1.0f;
         s.cloudTint = glm::vec3(0.88f, 0.93f, 1.00f);
         s.cloudExposure = 0.95f;
         s.fogColor = glm::vec3(0.78f, 0.82f, 0.89f);

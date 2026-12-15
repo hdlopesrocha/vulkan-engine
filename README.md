@@ -49,10 +49,11 @@ subtraction; see
   clouds, a real Milky Way panorama, and a physically lit moon.
 - **Weather and seasons** — spring/summer/autumn/winter palettes, time-of-day
   lighting, clear/overcast/rain/storm/fog/snow presets, dynamic altitude-
-  temperature ground snow, seasonal grass/foliage/tree colour, a physically-
-  sized orbiting moon with real lunar maps and one Weather panel with Lights,
-  Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind, Wind Trails and
-  Snow tabs. Every scene tab owns its own light collection and WeatherSystem;
+  temperature ground snow, an IFS-fractal aurora toggle, seasonal
+  grass/foliage/tree colour, a physically-sized orbiting moon with real lunar
+  maps and one Weather panel with Lights, Sky, Night, Stars, Aurora, Moon,
+  Clouds, Atmosphere, Water, Wind, Wind Trails and Snow tabs. Every scene tab
+  owns its own light collection and WeatherSystem;
   a dedicated Lighting Test scene exercises directional/point lights,
   attenuation and ray-marched point-light shadows.
 - **Editor theme** — default futuristic navy/cyan ImGui style set in Rajdhani,

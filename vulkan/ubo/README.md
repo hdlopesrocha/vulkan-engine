@@ -11,7 +11,7 @@ CPU mirrors of the engine's `std140` uniform blocks. The GPU block structs here 
 | `UniformObject.hpp` | Canonical scene UBO (2080 B, set 0 binding 0): view/projection, camera, light, triplanar, tessellation, brush, displacement, debug flags, seasonal foliage tint and the scene-owned light array (`DirectionalLightUniform[4]`, `PointLightUniform[32]`, counts). |
 | `DirectionalLightUniform.hpp` | GPU directional-light record (48 B) and `kMaxDirectionalLights = 4`, embedded in `UniformObject`. |
 | `PointLightUniform.hpp` | GPU point-light record (48 B) and `kMaxPointLights = 32`, embedded in `UniformObject`. |
-| `SkyUniform.hpp` | Sky, volumetric cloud, atmosphere, celestial and dynamic snow parameters (496 B, set 0 binding 6); `SkySphere` packs it. |
+| `SkyUniform.hpp` | Sky, volumetric cloud, atmosphere, celestial, dynamic snow and IFS aurora parameters (560 B, set 0 binding 6); `SkySphere` packs it. |
 | `WaterUBO.hpp` | Post-process composite block (176 B): view data, screen size, brush mode, water blur and vegetation-scale flags. |
 | `WaterRenderUBO.hpp` | Water shading parameters (32 B): time, refraction/reflection/blur gates and depth freshness. |
 | `BrushSdfUBO.hpp` | Per-frame brush SDF description (set 1 binding 0) shared by the brush preview and the solid PAINT/REMOVE test. |

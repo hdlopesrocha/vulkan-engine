@@ -2,6 +2,7 @@
 
 #include <glm/glm.hpp>
 
+#include "AuroraSettings.hpp"
 #include "MoonSettings.hpp"
 #include "NightSettings.hpp"
 #include "SnowSettings.hpp"
@@ -34,13 +35,15 @@ struct State {
     float skyExponent = 1.0f;   // gradient falloff
     float sunFlare = 1.0f;      // sun disc / glow intensity
 
-    // ── Night sky + stars + moon (SkySettings) ───────────────────────────
-    // The three celestial blocks are nested exactly as SkySettings stores
+    // ── Night sky + stars + moon + aurora (SkySettings) ──────────────────
+    // The four celestial blocks are nested exactly as SkySettings stores
     // them, so capture/write stay a plain copy per group. `moon.orbitPhaseDeg`
     // is live state (see WeatherSystem::write()): weather never authors it.
     NightSettings night;
     StarSettings stars;
     MoonSettings moon;
+    // Winter authors the aurora on; every other season leaves it disabled.
+    AuroraSettings aurora;
 
     // ── Clouds (CloudSettings) ───────────────────────────────────────────
     // `cloudTint` multiplies the final cloud radiance: the single artist

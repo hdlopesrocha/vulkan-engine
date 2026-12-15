@@ -6,6 +6,7 @@ class SkyWidget;
 class NightWidget;
 class StarWidget;
 class MoonWidget;
+class AuroraWidget;
 class CloudWidget;
 class AtmosphereWidget;
 class WaterWidget;
@@ -23,6 +24,7 @@ struct Context {
     NightWidget& night;
     StarWidget& stars;
     MoonWidget& moon;
+    AuroraWidget& aurora;
     CloudWidget& clouds;
     AtmosphereWidget& atmosphere;
     WaterWidget& water;

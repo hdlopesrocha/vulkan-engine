@@ -6,6 +6,7 @@
 #include "components/NightWidget.hpp"
 #include "components/StarWidget.hpp"
 #include "components/MoonWidget.hpp"
+#include "components/AuroraWidget.hpp"
 #include "components/CloudWidget.hpp"
 #include "components/AtmosphereWidget.hpp"
 #include "components/WaterWidget.hpp"
@@ -28,6 +29,7 @@ WeatherWidget::WeatherWidget(weather::WeatherSystem* weatherSystem,
     nightWidget = std::make_unique<NightWidget>(sky.night);
     starWidget = std::make_unique<StarWidget>(sky.stars);
     moonWidget = std::make_unique<MoonWidget>(sky.moon);
+    auroraWidget = std::make_unique<AuroraWidget>(sky.aurora);
     cloudWidget = std::make_unique<CloudWidget>(clouds);
     atmosphereWidget = std::make_unique<AtmosphereWidget>(atmosphere);
     waterWidget = std::make_unique<WaterWidget>(waterRenderer, waterParams);
@@ -54,10 +56,11 @@ void WeatherWidget::render() {
                                                  ImVec2(1360.0f, 760.0f));
     if (!wg.visible()) return;
 
-    weather_ui::Context ctx{*weather,      *lightWidget,         *skyWidget,
-                            *nightWidget, *starWidget,        *moonWidget,
-                            *cloudWidget, *atmosphereWidget,   *waterWidget,
-                            *windWidget,  *windParticlesWidget, livePreview};
+    weather_ui::Context ctx{*weather,       *lightWidget,         *skyWidget,
+                            *nightWidget,   *starWidget,          *moonWidget,
+                            *auroraWidget,  *cloudWidget,         *atmosphereWidget,
+                            *waterWidget,   *windWidget,          *windParticlesWidget,
+                            livePreview};
 
     if (ImGui::BeginTabBar("##WeatherTabs", ImGuiTabBarFlags_Reorderable)) {
         if (ImGui::BeginTabItem("Weather")) {
@@ -90,6 +93,10 @@ void WeatherWidget::render() {
         }
         if (ImGui::BeginTabItem("Moon")) {
             weather_ui::drawMoonTab(ctx);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Aurora")) {
+            weather_ui::drawAuroraTab(ctx);
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Clouds")) {

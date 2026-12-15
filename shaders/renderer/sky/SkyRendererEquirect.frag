@@ -13,6 +13,7 @@
 #include "../../includes/noise/Perlin.glsl"
 #include "../../includes/weather/Clouds.glsl"
 #include "../../includes/weather/CelestialSphere.glsl"
+#include "../../includes/weather/Aurora.glsl"
 
 // Push constant with equirect target resolution
 layout(push_constant) uniform PushConstants {
@@ -87,6 +88,9 @@ void main() {
     // pattern at the poles, and was aliased at a 1000x frequency.)
     float starMask = (1.0 - dayFactor) * starIntensity;
     vec3 stars = celestialStarMap(dir, starMask);
+    // Aurora: the same IFS curtains as the on-screen sky, between the stars and
+    // the moon so the reflection probe matches the visible sky.
+    vec3 aurora = auroraRadiance(dir, 1.0 - dayFactor);
 
     // --- Sun flare/glow ---
     vec3 sunDir = -normalize(ubo.lightDirection);
@@ -101,7 +105,7 @@ void main() {
     vec3 sunColor = mix(ubo.lightColor, ubo.lightColor * warmTint,
                         clamp(sunFactor * userWarmth * 0.5, 0.0, 1.0));
 
-    vec3 color = baseColor + stars + moon + sunColor * flare;
+    vec3 color = baseColor + stars + aurora + moon + sunColor * flare;
     // Volumetric clouds in the reflection probe, marched from the camera like
     // the on-screen sky (camera-dependent: MyApp bypasses the H8 cache and
     // re-renders every frame while clouds are active). No direction guard:

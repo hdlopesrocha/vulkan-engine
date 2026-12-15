@@ -11,6 +11,7 @@ layout(location = VARY_NORMAL) in vec3 fragNormal;
 #include "../../includes/DebugModes.glsl"
 #include "../../includes/weather/Clouds.glsl"
 #include "../../includes/weather/CelestialSphere.glsl"
+#include "../../includes/weather/Aurora.glsl"
 
 layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 
@@ -66,6 +67,9 @@ void main() {
     // camera rotation and streaked at the horizon.
     float starMask = (1.0 - dayFactor) * starIntensity;
     vec3 stars = celestialStarMap(viewDir, starMask);
+    // Aurora: IFS "flame" curtains (includes/weather/Aurora.glsl), night-only.
+    // Added to the sky background before the cloud march so clouds occlude it.
+    vec3 aurora = auroraRadiance(viewDir, 1.0 - dayFactor);
     // --- Sun flare/glow ---
     // Sun direction in world space (normalized)
     vec3 sunDir = -normalize(ubo.lightDirection); // flip sun direction in all axes
@@ -83,8 +87,8 @@ void main() {
     // a low sun only adds a mild extra reddening on top of it.
     vec3 sunColor = mix(ubo.lightColor, ubo.lightColor * warmTint,
                         clamp(sunFactor * userWarmth * 0.5, 0.0, 1.0));
-    // Sky background before clouds (gradient + stars + moon + sun disc).
-    vec3 color = baseColor + stars + moon + sunColor * flare;
+    // Sky background before clouds (gradient + stars + aurora + moon + sun disc).
+    vec3 color = baseColor + stars + aurora + moon + sunColor * flare;
     // Volumetric clouds: raymarched through the three altitude tiers from the
     // camera position. Slab intersection decides visibility, so this covers
     // every direction: from below, from above (cloud tops), from inside, and

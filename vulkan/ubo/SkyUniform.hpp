@@ -4,7 +4,8 @@
 
 #include <glm/glm.hpp>
 
-// Canonical sky + volumetric-cloud UBO (std140, 496 B), set=0 binding=6.
+// Canonical sky + volumetric-cloud + snow + aurora UBO (std140, 560 B),
+// set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -137,8 +138,29 @@ struct alignas(16) SkyUniform {
     // 1 when the real lunar albedo/normal/surface maps are loaded and bound
     // at 30/31/32; 0 uses the procedural moon disc.
     uint32_t moonTexturesEnabled = 0u;             // offset 480
+    // 12 B std140 pad (offsets 484..495): the next member is a vec3 and must
+    // start on a 16-byte boundary.
+
+    // ── Aurora (weather/AuroraSettings) ──
+    // IFS "flame" curtain radiance evaluated by
+    // shaders/includes/weather/Aurora.glsl from the authored colours, coverage,
+    // altitude band, twist and glow. auroraTime is the global sky clock scaled
+    // by auroraSpeed on the shader side. Enabled == 0 makes the shader
+    // early-out to black, so the sky is unchanged when aurora is off.
+    alignas(16) glm::vec3 auroraColorLow{0.16f, 1.0f, 0.45f};   // offset 496
+    float auroraIntensity = 0.0f;                  // offset 508
+    alignas(16) glm::vec3 auroraColorHigh{0.45f, 0.25f, 0.95f}; // offset 512
+    float auroraCoverage = 0.0f;                   // offset 524
+    float auroraHeight = 0.75f;                    // offset 528  dir.y of the top fade
+    float auroraSpeed = 0.0f;                      // offset 532
+    float auroraTwist = 0.0f;                      // offset 536  IFS twist radians
+    float auroraIterations = 0.0f;                 // offset 540  chaos-game splats (8..48)
+    float auroraGlow = 0.0f;                       // offset 544
+    float auroraTime = 0.0f;                       // offset 548  global sky clock (s)
+    uint32_t auroraEnabled = 0u;                   // offset 552
+    float auroraPadding = 0.0f;                    // offset 556
 };
-static_assert(sizeof(SkyUniform) == 496, "SkyUniform must be 496 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 560, "SkyUniform must be 560 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -232,3 +254,15 @@ static_assert(offsetof(SkyUniform, snowReferenceAltitude) == 460, "snowReference
 static_assert(offsetof(SkyUniform, snowColor) == 464, "snowColor offset");
 static_assert(offsetof(SkyUniform, snowRoughness) == 476, "snowRoughness offset");
 static_assert(offsetof(SkyUniform, moonTexturesEnabled) == 480, "moonTexturesEnabled offset");
+static_assert(offsetof(SkyUniform, auroraColorLow) == 496, "auroraColorLow offset");
+static_assert(offsetof(SkyUniform, auroraIntensity) == 508, "auroraIntensity offset");
+static_assert(offsetof(SkyUniform, auroraColorHigh) == 512, "auroraColorHigh offset");
+static_assert(offsetof(SkyUniform, auroraCoverage) == 524, "auroraCoverage offset");
+static_assert(offsetof(SkyUniform, auroraHeight) == 528, "auroraHeight offset");
+static_assert(offsetof(SkyUniform, auroraSpeed) == 532, "auroraSpeed offset");
+static_assert(offsetof(SkyUniform, auroraTwist) == 536, "auroraTwist offset");
+static_assert(offsetof(SkyUniform, auroraIterations) == 540, "auroraIterations offset");
+static_assert(offsetof(SkyUniform, auroraGlow) == 544, "auroraGlow offset");
+static_assert(offsetof(SkyUniform, auroraTime) == 548, "auroraTime offset");
+static_assert(offsetof(SkyUniform, auroraEnabled) == 552, "auroraEnabled offset");
+static_assert(offsetof(SkyUniform, auroraPadding) == 556, "auroraPadding offset");

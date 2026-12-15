@@ -14,6 +14,8 @@
 #include "scenes/SceneLightPresets.hpp"
 #include "scenes/SceneType.hpp"
 #include "vulkan/ubo/LightingUpload.hpp"
+#include "weather/AuroraSettings.hpp"
+#include "weather/WeatherSeason.hpp"
 #include "weather/WeatherSystem.hpp"
 
 namespace {
@@ -336,6 +338,154 @@ void testScenePresets() {
     check(lights.size() == first, "re-applying a preset does not duplicate");
 }
 
+void testAuroraSettings() {
+    const AuroraSettings defaults;
+    check(!defaults.enabled, "aurora defaults to disabled");
+    check(near(defaults.intensity, 1.0f), "aurora default intensity");
+    check(near(defaults.speed, 1.0f), "aurora default speed");
+    check(near(defaults.coverage, 0.65f), "aurora default coverage");
+    check(near(defaults.height, 0.75f), "aurora default height");
+    check(near(defaults.twist, 0.4f), "aurora default twist");
+    check(defaults.iterations == 32, "aurora default iterations");
+    check(near(defaults.glow, 0.35f), "aurora default glow");
+    check(near(defaults.colorLow, glm::vec3(0.16f, 1.0f, 0.45f)),
+          "aurora default low colour");
+    check(near(defaults.colorHigh, glm::vec3(0.45f, 0.25f, 0.95f)),
+          "aurora default high colour");
+
+    AuroraSettings off = defaults;
+    AuroraSettings on = defaults;
+    on.enabled = true;
+    on.intensity = 2.0f;
+    on.speed = 3.0f;
+    on.coverage = 0.25f;
+    on.height = 0.5f;
+    on.twist = 1.2f;
+    on.iterations = 40;
+    on.glow = 0.9f;
+    on.colorLow = glm::vec3(0.0f, 0.5f, 1.0f);
+    on.colorHigh = glm::vec3(1.0f, 0.0f, 0.5f);
+
+    const AuroraSettings early = weather::lerpAurora(off, on, 0.25f);
+    const AuroraSettings mid = weather::lerpAurora(off, on, 0.5f);
+    const AuroraSettings late = weather::lerpAurora(off, on, 0.75f);
+    check(!early.enabled, "aurora flag stays off before halfway");
+    check(mid.enabled, "aurora flag switches on at halfway");
+    check(late.enabled, "aurora flag stays on after halfway");
+    check(near(mid.intensity, 1.5f), "aurora intensity blends");
+    check(near(mid.speed, 2.0f), "aurora speed blends");
+    check(near(mid.coverage, 0.45f), "aurora coverage blends");
+    check(near(mid.height, 0.625f), "aurora height blends");
+    check(near(mid.twist, 0.8f), "aurora twist blends");
+    check(near(mid.glow, 0.625f), "aurora glow blends");
+    check(mid.iterations == 36, "aurora iterations blend and round");
+    check(near(mid.colorLow, glm::vec3(0.08f, 0.75f, 0.725f)),
+          "aurora low colour blends");
+    check(near(mid.colorHigh, glm::vec3(0.725f, 0.125f, 0.725f)),
+          "aurora high colour blends");
+
+    // Iterations are an authored integer: a blend rounds and never leaves
+    // 8..48, even when a hand-edited palette is out of range.
+    AuroraSettings lowIt = defaults;
+    lowIt.iterations = 8;
+    AuroraSettings highIt = defaults;
+    highIt.iterations = 48;
+    check(weather::lerpAurora(lowIt, highIt, 0.0f).iterations == 8,
+          "aurora iteration blend starts at the low bound");
+    check(weather::lerpAurora(lowIt, highIt, 0.5f).iterations == 28,
+          "aurora iteration blend hits the midpoint");
+    check(weather::lerpAurora(lowIt, highIt, 1.0f).iterations == 48,
+          "aurora iteration blend ends at the high bound");
+    AuroraSettings oddIt = defaults;
+    oddIt.iterations = 9;
+    check(weather::lerpAurora(lowIt, oddIt, 0.5f).iterations == 9,
+          "aurora iterations round half away from zero");
+    AuroraSettings wild = defaults;
+    wild.iterations = 100;
+    check(weather::lerpAurora(wild, wild, 1.0f).iterations == 48,
+          "aurora iterations clamp to 48");
+    wild.iterations = 1;
+    check(weather::lerpAurora(wild, wild, 0.0f).iterations == 8,
+          "aurora iterations clamp to 8");
+}
+
+void testAuroraWeatherSystem() {
+    lighting::LightCollection lights;
+    lights.addDirectional("Sun", glm::vec3(0.0f, -1.0f, 0.0f),
+                          glm::vec3(1.0f), 1.0f);
+    SkySettings sky;
+    CloudSettings clouds;
+    AtmosphereSettings atmosphere;
+    std::vector<WaterSettings> water(1);
+    weather::WindSettings wind;
+
+    weather::WeatherSystem system;
+    weather::WeatherSystem::Targets targets;
+    targets.lights = &lights;
+    targets.sky = &sky;
+    targets.clouds = &clouds;
+    targets.atmosphere = &atmosphere;
+    targets.water = &water;
+    targets.wind = &wind;
+    system.rebindTargets(targets);
+    system.setTransitionSeconds(0.0f);
+
+    const weather::State winter =
+        weather::builtInSeasonState(weather::Season::Winter);
+    const weather::State summer =
+        weather::builtInSeasonState(weather::Season::Summer);
+    check(winter.aurora.enabled, "winter palette enables the aurora");
+    check(near(winter.aurora.intensity, 1.0f), "winter palette aurora intensity");
+    check(!summer.aurora.enabled, "summer palette leaves the aurora disabled");
+    check(near(summer.aurora.intensity, 1.0f),
+          "summer palette keeps the default aurora intensity");
+
+    check(!sky.aurora.enabled, "summer default leaves the live aurora off");
+    system.setSeason(weather::Season::Winter);
+    check(sky.aurora.enabled, "winter season enables the live aurora");
+    check(near(sky.aurora.intensity,
+               system.seasonState(weather::Season::Winter).aurora.intensity),
+          "live aurora intensity matches the winter palette");
+
+    // Live palette edits preview immediately through notifySeasonEdited().
+    system.activeSeasonState().aurora.intensity = 0.6f;
+    system.notifySeasonEdited();
+    check(near(sky.aurora.intensity, 0.6f),
+          "edited season aurora intensity reaches the live sky");
+    system.activeSeasonState().aurora.enabled = false;
+    system.notifySeasonEdited();
+    check(!sky.aurora.enabled,
+          "edited season aurora enable reaches the live sky");
+    system.activeSeasonState().aurora.enabled = true;
+    system.activeSeasonState().aurora.intensity = 1.0f;
+    system.notifySeasonEdited();
+
+    // Weather dims the aurora radiance with the star visibility and never
+    // toggles the authored enable.
+    system.setPreset(weather::Preset::Clear);
+    const float clearIntensity = sky.aurora.intensity;
+    system.setPreset(weather::Preset::Storm);
+    const float stormIntensity = sky.aurora.intensity;
+    check(clearIntensity > 0.0f, "clear weather keeps the aurora lit");
+    check(stormIntensity < clearIntensity, "storm dims the aurora below clear");
+    check(sky.aurora.enabled, "presets never toggle the aurora enable");
+
+    // The live write sanitises hand-edited palette values.
+    system.activeSeasonState().aurora.intensity = -2.0f;
+    system.activeSeasonState().aurora.iterations = 100;
+    system.activeSeasonState().aurora.coverage = 2.0f;
+    system.activeSeasonState().aurora.height = 0.0f;
+    system.activeSeasonState().aurora.glow = -1.0f;
+    system.notifySeasonEdited();
+    check(near(sky.aurora.intensity, 0.0f),
+          "live aurora intensity is clamped to zero");
+    check(sky.aurora.iterations == 48, "live aurora iterations clamp to 48");
+    check(near(sky.aurora.coverage, 1.0f), "live aurora coverage clamps to one");
+    check(near(sky.aurora.height, 0.05f),
+          "live aurora height clamps to the floor");
+    check(near(sky.aurora.glow, 0.0f), "live aurora glow clamps to zero");
+}
+
 void testSceneEnvironments() {
     // Two independent scene documents: weather selections must not leak.
     SceneEnvironment a;
@@ -432,6 +582,16 @@ void testEnvironmentSerialization() {
     source.water[1].reflectionStrength = 0.77f;
     source.wind.fbmAmplitude = 13.5f;
     source.wind.enabled = false;
+    source.sky.aurora.enabled = true;
+    source.sky.aurora.intensity = 0.8f;
+    source.sky.aurora.speed = 1.4f;
+    source.sky.aurora.coverage = 0.42f;
+    source.sky.aurora.height = 0.66f;
+    source.sky.aurora.twist = 1.1f;
+    source.sky.aurora.iterations = 24;
+    source.sky.aurora.glow = 0.5f;
+    source.sky.aurora.colorLow = glm::vec3(0.1f, 0.9f, 0.4f);
+    source.sky.aurora.colorHigh = glm::vec3(0.5f, 0.2f, 0.9f);
 
     lighting::LightCollection lights;
     lights.addDirectional("Sun", glm::vec3(0.0f, -1.0f, 0.0f));
@@ -454,6 +614,8 @@ void testEnvironmentSerialization() {
     source.weather.setTimeOfDay(weather::TimeOfDay::Night);
     source.weather.snowSettings().amount = 0.42f;
     source.weather.snowSettings().color = glm::vec3(0.91f, 0.92f, 0.95f);
+    source.weather.seasonState(weather::Season::Winter).aurora.intensity = 0.55f;
+    source.weather.seasonState(weather::Season::Winter).aurora.iterations = 40;
 
     std::stringstream stream(std::ios::in | std::ios::out | std::ios::binary);
     source.save(stream);
@@ -477,6 +639,26 @@ void testEnvironmentSerialization() {
     check(near(restored.wind.fbmAmplitude, source.wind.fbmAmplitude),
           "scene environment wind block round-trips");
     check(!restored.wind.enabled, "scene environment wind enabled flag round-trips");
+    check(restored.sky.aurora.enabled,
+          "scene environment sky aurora flag round-trips");
+    check(near(restored.sky.aurora.intensity, source.sky.aurora.intensity),
+          "scene environment sky aurora intensity round-trips");
+    check(near(restored.sky.aurora.speed, source.sky.aurora.speed),
+          "scene environment sky aurora speed round-trips");
+    check(near(restored.sky.aurora.coverage, source.sky.aurora.coverage),
+          "scene environment sky aurora coverage round-trips");
+    check(near(restored.sky.aurora.height, source.sky.aurora.height),
+          "scene environment sky aurora height round-trips");
+    check(near(restored.sky.aurora.twist, source.sky.aurora.twist),
+          "scene environment sky aurora twist round-trips");
+    check(restored.sky.aurora.iterations == source.sky.aurora.iterations,
+          "scene environment sky aurora iterations round-trip");
+    check(near(restored.sky.aurora.glow, source.sky.aurora.glow),
+          "scene environment sky aurora glow round-trips");
+    check(near(restored.sky.aurora.colorLow, source.sky.aurora.colorLow),
+          "scene environment sky aurora low colour round-trips");
+    check(near(restored.sky.aurora.colorHigh, source.sky.aurora.colorHigh),
+          "scene environment sky aurora high colour round-trips");
     check(restored.weather.season() == weather::Season::Winter,
           "scene weather season round-trips");
     check(restored.weather.preset() == weather::Preset::Storm,
@@ -491,6 +673,15 @@ void testEnvironmentSerialization() {
     check(near(restored.weather.seasonState(weather::Season::Winter).sunColor,
                source.weather.seasonState(weather::Season::Winter).sunColor),
           "scene weather season palette round-trips");
+    check(restored.weather.seasonState(weather::Season::Winter).aurora.enabled,
+          "scene weather winter aurora enable round-trips");
+    check(near(restored.weather.seasonState(weather::Season::Winter)
+                   .aurora.intensity,
+               0.55f),
+          "scene weather winter aurora intensity round-trips");
+    check(restored.weather.seasonState(weather::Season::Winter)
+                  .aurora.iterations == 40,
+          "scene weather winter aurora iterations round-trip");
 
     // A truncated weather block is rejected and leaves the live document alone.
     std::string bytes = stream.str();
@@ -513,6 +704,8 @@ int main() {
     testSerializationRoundTrip();
     testGpuPacking();
     testScenePresets();
+    testAuroraSettings();
+    testAuroraWeatherSystem();
     testSceneEnvironments();
     testEnvironmentSerialization();
 

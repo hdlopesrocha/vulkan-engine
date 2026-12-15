@@ -128,6 +128,7 @@ void WeatherSystem::capture(State& out) const {
         // Includes the live orbit phase so a captured State is complete for
         // transition bookkeeping; the phase is never authored by weather.
         out.moon = sky.moon;
+        out.aurora = sky.aurora;
     }
     if (targets_.clouds) {
         const CloudSettings& clouds = *targets_.clouds;
@@ -201,6 +202,21 @@ void WeatherSystem::write(const State& state) {
         sky.stars = state.stars;
         sky.moon = state.moon;
         sky.moon.orbitPhaseDeg = liveOrbitPhaseDeg;
+        // Aurora: `enabled` is the authored master and is preserved; every
+        // other field is sanitised so a hand-edited palette (or a partially
+        // blended transition) can never feed the shader a negative radiance,
+        // an inverted coverage threshold or an out-of-range iteration count.
+        AuroraSettings aurora = state.aurora;
+        aurora.intensity = std::max(aurora.intensity, 0.0f);
+        aurora.speed = std::max(aurora.speed, 0.0f);
+        aurora.coverage = std::clamp(aurora.coverage, 0.0f, 1.0f);
+        aurora.height = std::clamp(aurora.height, 0.05f, 1.0f);
+        aurora.twist = std::clamp(aurora.twist, 0.0f, 4.0f);
+        aurora.iterations = std::clamp(aurora.iterations, 8, 48);
+        aurora.glow = std::clamp(aurora.glow, 0.0f, 1.0f);
+        aurora.colorLow = glm::max(aurora.colorLow, glm::vec3(0.0f));
+        aurora.colorHigh = glm::max(aurora.colorHigh, glm::vec3(0.0f));
+        sky.aurora = aurora;
     }
     if (targets_.clouds) {
         CloudSettings& clouds = *targets_.clouds;
@@ -397,6 +413,27 @@ void WeatherSystem::applyEnvOverrides() {
     if (const char* v = std::getenv("VULKAN_SNOW_HEIGHT"))
         snow_.maxHeight = std::max(0.0f, static_cast<float>(std::atof(v)));
 
+    // Aurora overrides target the live sky block: the per-season enable is an
+    // authored palette choice, while a capture needs one deterministic look.
+    if (const char* v = std::getenv("VULKAN_AURORA")) {
+        if (targets_.sky) {
+            targets_.sky->aurora.enabled = v[0] != '0';
+            // Enabling with no radiance would render an invisible curtain;
+            // lift it to the authored baseline.
+            if (targets_.sky->aurora.enabled &&
+                targets_.sky->aurora.intensity <= 0.0f) {
+                targets_.sky->aurora.intensity = 1.0f;
+            }
+        }
+    }
+    if (const char* v = std::getenv("VULKAN_AURORA_INTENSITY")) {
+        if (targets_.sky) {
+            targets_.sky->aurora.intensity =
+                std::max(0.0f, static_cast<float>(std::atof(v)));
+        }
+    }
+
+    const AuroraSettings* aurora = targets_.sky ? &targets_.sky->aurora : nullptr;
     std::cout << "[Weather] season=" << kSeasonNames[static_cast<int>(season_)]
               << " scroll=" << seasonScroll_
               << " weather=" << kPresetNames[static_cast<int>(preset_)]
@@ -404,7 +441,10 @@ void WeatherSystem::applyEnvOverrides() {
               << " snow=" << (snow_.enabled ? 1 : 0)
               << " amount=" << snow_.amount
               << " tempC=" << snow_.temperatureC
-              << " height=" << snow_.maxHeight << std::endl;
+              << " height=" << snow_.maxHeight
+              << " aurora=" << ((aurora && aurora->enabled) ? 1 : 0)
+              << " auroraIntensity=" << (aurora ? aurora->intensity : 0.0f)
+              << std::endl;
 }
 
 void WeatherSystem::apply() {
@@ -475,7 +515,10 @@ void WeatherSystem::resetSeason(Season value) {
 void WeatherSystem::save(std::ostream& out) const {
     using detail::writeBlock;
     using detail::writeValue;
-    constexpr uint32_t kSaveVersion = 1;
+    // Version 2 added the aurora block to the season palettes (`State` grew an
+    // `AuroraSettings` member), so version 1 documents are rejected by load()
+    // instead of being misread.
+    constexpr uint32_t kSaveVersion = 2;
     writeValue(out, kSaveVersion);
     writeValue(out, static_cast<uint8_t>(enabled_ ? 1u : 0u));
     writeValue(out, static_cast<int32_t>(season_));
@@ -506,7 +549,7 @@ bool WeatherSystem::load(std::istream& in) {
     glm::vec3 foliageTint(0.25f, 0.48f, 0.14f);
     float foliageTintStrength = 0.0f;
 
-    if (!readValue(in, version) || version != 1) return false;
+    if (!readValue(in, version) || version != 2) return false;
     if (!readValue(in, enabled) || !readValue(in, season) ||
         !readValue(in, preset) || !readValue(in, timeOfDay) ||
         !readValue(in, seasonScroll) || !readValue(in, transitionSeconds)) {

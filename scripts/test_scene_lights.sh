@@ -16,6 +16,7 @@ g++ -std=c++20 -O2 -Wall -Wextra -I. \
     scenes/SceneEnvironment.cpp \
     scenes/SceneLightPresets.cpp \
     vulkan/ubo/LightingUpload.cpp \
+    weather/AuroraSettings.cpp \
     weather/MoonSettings.cpp \
     weather/NightSettings.cpp \
     weather/SnowSettings.cpp \

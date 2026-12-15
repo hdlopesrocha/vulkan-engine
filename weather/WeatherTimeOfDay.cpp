@@ -57,6 +57,10 @@ float applyTimeOfDay(TimeOfDay value, State& s) {
     // preset was a daytime one. Weather still dims the stars.
     s.stars.intensity = std::max(s.stars.intensity, 0.0f);
     s.stars.mapIntensity = std::max(s.stars.mapIntensity, 0.0f);
+    // Same for the aurora: the sky shader fades it by the live sun elevation,
+    // so keep the authored radiance here (a Night look or VULKAN_SUN must be
+    // able to reveal it) and only clamp the multiplier.
+    s.aurora.intensity = std::max(s.aurora.intensity, 0.0f);
 
     return tod.temperatureDelta;
 }

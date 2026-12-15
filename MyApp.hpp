@@ -366,10 +366,10 @@ public:
     // swapchain-resize recreation.
     static constexpr uint32_t SKY_CACHE_WARMUP = 3; // frames in flight
     // The signature covers every SkySettings / CloudSettings input the
-    // equirect probe reads (incl. night colours, the star photo, the moon and
-    // the sun colour/intensity) plus the quantised cloud clock. 96 floats with
-    // the unused tail zeroed.
-    static constexpr size_t SKY_SIG_SIZE = 96;
+    // equirect probe reads (incl. night colours, the star photo, the moon,
+    // the aurora block and the sun colour/intensity) plus the quantised cloud
+    // clock. 128 floats with the unused tail zeroed.
+    static constexpr size_t SKY_SIG_SIZE = 128;
     uint32_t skyRenderRuns = 0;          // frames actually rendered so far
     float skySig[SKY_SIG_SIZE] = {};     // last rendered input signature (sky + clouds + quantized time)
     bool skySigValid = false;            // skySig holds a rendered frame's values
@@ -3774,6 +3774,10 @@ public:
                            : glm::vec3(0.0f);
             }();
             const bool cloudsActive = settings.cloudsEnabled && clouds.enabled;
+            // The aurora IFS fractal animates continuously through sky.auroraTime,
+            // so the equirect must refresh every frame while it is enabled (just
+            // like clouds); disabled aurora keeps the cloudless H8 cache.
+            const bool auroraActive = sky.aurora.enabled && sky.aurora.intensity > 0.0f;
             // Quantize cloud time: 0.5 s steps balance drift smoothness vs cache hits.
             const float cloudT = settings.cloudsEnabled && clouds.enabled
                 ? std::floor(mainTime * clouds.timeScale * 2.0f) / 2.0f : 0.0f;
@@ -3805,7 +3809,13 @@ public:
                 clouds.detailStrength, clouds.exposure,
                 clouds.cloudTint.r, clouds.cloudTint.g, clouds.cloudTint.b,
                 clouds.silverLining, clouds.ambientBoost, clouds.sunForwardG,
-                static_cast<float>(clouds.raymarchSteps), static_cast<float>(clouds.lightSteps)
+                static_cast<float>(clouds.raymarchSteps), static_cast<float>(clouds.lightSteps),
+                sky.aurora.enabled ? 1.0f : 0.0f, sky.aurora.intensity,
+                sky.aurora.speed, sky.aurora.coverage, sky.aurora.height,
+                sky.aurora.twist, static_cast<float>(sky.aurora.iterations),
+                sky.aurora.glow,
+                sky.aurora.colorLow.x, sky.aurora.colorLow.y, sky.aurora.colorLow.z,
+                sky.aurora.colorHigh.x, sky.aurora.colorHigh.y, sky.aurora.colorHigh.z
             }};
             bool skySigChanged = false;
             uint32_t skyRuns = 0;
@@ -3820,11 +3830,13 @@ public:
                 }
                 skyRuns = skyRenderRuns;
             }
-            // Clouds force a re-render every frame (see comment above):
-            // continuous time + camera-anchored origin. Cloudless skies keep
-            // the H8 cache (signature check only).
+            // Clouds and the animated aurora force a re-render every frame
+            // (see comments above): continuous time and, for clouds, the
+            // camera-anchored origin. Cloudless aurora-off skies keep the H8
+            // cache (signature check only).
             const bool skyNeedsRender = !this->sceneRenderer->skyRenderer
-                || skyRuns < SKY_CACHE_WARMUP || skySigChanged || cloudsActive;
+                || skyRuns < SKY_CACHE_WARMUP || skySigChanged ||
+                cloudsActive || auroraActive;
             if (skyNeedsRender) {
                 // NOTE: the signature commits only inside the task, after
                 // beginAsyncTask succeeds. Committing it here would mark a
