@@ -13,9 +13,9 @@ struct Set0DescriptorBuffers {
     std::vector<Buffer> buffers;                 // one per frame
     std::vector<VkDeviceAddress> addresses;      // device address per frame
     VkDeviceSize setSize = 0;                    // aligned set-0 byte size
-    // Highest set-0 binding is 32 (lunar packed surface); keep the array one
-    // past it so operator[] is always valid.
-    static constexpr uint32_t kMaxBinding = 32;
+    // Highest set-0 binding is 33 (GPU IFS aurora density texture); keep the
+    // array one past it so operator[] is always valid.
+    static constexpr uint32_t kMaxBinding = 33;
     std::array<VkDeviceSize, kMaxBinding + 1> bindingOffsets{}; // driver binding offsets
     bool ready = false;
 };

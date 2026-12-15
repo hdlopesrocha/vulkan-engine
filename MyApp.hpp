@@ -3505,6 +3505,16 @@ public:
         const bool grassImpostorsEnabled =
             settings.vegetationEnabled && settings.impostorDistance > 0.0f;
 
+        // GPU IFS aurora density compute: active when the sky renderer owns its
+        // aurora texture and the live AuroraSettings are enabled with positive
+        // intensity. Evaluated on the main thread so the launch decision and
+        // the sky/solid waits on tlAurora agree for this frame.
+        const bool auroraComputeActive =
+            sceneRenderer && sceneRenderer->skyRenderer &&
+            sceneRenderer->skyRenderer->getAuroraView() != VK_NULL_HANDLE &&
+            sceneRenderer->getSkySettings().aurora.enabled &&
+            sceneRenderer->getSkySettings().aurora.intensity > 0.0f;
+
         // ── Solid scene pass (sky offscreen + depth prepass + color pass) ──
         // Recorded on its OWN command buffer (solidCmd) and submitted to the
         // dedicated solidQueue. It waits on the cull task's visibleLods/brush
@@ -3525,6 +3535,8 @@ public:
         // Launch asynchronous recording+submit for independent offscreen passes
         // using a persistent thread pool to avoid per-frame std::thread creation overhead.
         // Dependency graph (timeline semaphores, one per producer):
+        //   aurora task    : IFS aurora density compute (when enabled) -> tlAurora
+        //                    (waited by the sky probe + solid sky draw -> tlSky/tlSolid)
         //   cull task      : brush early pass + all GPU culls -> tlCull
         //   vegetation task: own offscreen color+depth -> tlVeg
         //   sdf task       : own offscreen color+depth (debug SDF cubes) -> tlSdf
@@ -3539,6 +3551,7 @@ public:
         // monotonically increasing tlFrameValue. They are NOT destroyed per frame
         // (unlike the old binary semaphores) — ResourceManager owns them until teardown.
         static VkSemaphore tlCull = VK_NULL_HANDLE, tlSky = VK_NULL_HANDLE;
+        static VkSemaphore tlAurora = VK_NULL_HANDLE;
         static VkSemaphore tlSolid = VK_NULL_HANDLE, tlBrush = VK_NULL_HANDLE;
         static VkSemaphore tlVeg = VK_NULL_HANDLE, tlSdf = VK_NULL_HANDLE, tlBbox = VK_NULL_HANDLE;
         static VkSemaphore tlViews = VK_NULL_HANDLE;
@@ -3554,6 +3567,7 @@ public:
         if (!tlInit) {
             tlCull      = createTimelineSemaphore();
             tlSky       = createTimelineSemaphore();
+            tlAurora    = createTimelineSemaphore();
             tlSolid     = createTimelineSemaphore();
             tlBrush     = createTimelineSemaphore();
             tlVeg       = createTimelineSemaphore();
@@ -3566,6 +3580,32 @@ public:
         std::future<void> asyncCullFuture;
         std::future<void> asyncVegFuture, asyncSdfFuture, asyncBboxFuture;
         std::future<void> asyncSolidFuture, asyncSkyFuture, asyncViewsFuture;
+
+        // --- GPU IFS aurora density compute (signals tlAurora) ---
+        // Launched before the cull/sky/solid tasks so its submit is queued
+        // first. Joined immediately (GPU work stays asynchronous) so the submit
+        // happens and its persistent timeline wait is registered before the
+        // sky/solid tasks are enqueued and can wait on tlAurora@v.
+        bool auroraSubmitted = false;
+        if (auroraComputeActive) {
+            std::future<void> asyncAuroraFuture = asyncThreadPool.enqueue(
+                [this, frameIdx, v, &auroraSubmitted]() {
+                    MyApp* app = this;
+                    VkCommandBuffer auroraCmd = app->beginAsyncTask("aurora");
+                    if (auroraCmd == VK_NULL_HANDLE) return;
+                    CommandBufferState taskState;
+                    this->sceneRenderer->setCmdState(&taskState);
+                    this->sceneRenderer->skyRenderer->recordAuroraCompute(app, auroraCmd, frameIdx);
+                    this->sceneRenderer->setCmdState(&this->sceneRenderer->frameCmdState);
+                    // registerSignal=true + persistentSignal=true registers
+                    // (tlAurora, v) with the main composite's timeline waits.
+                    app->submitCommandBufferAsyncToQueue(auroraCmd, app->getSkyQueue(), &tlAurora,
+                        {}, true, {}, {}, v, {}, true);
+                    auroraSubmitted = true;
+                });
+            asyncAuroraFuture.get();
+        }
+        const bool auroraWaits = auroraComputeActive && auroraSubmitted;
 
         // --- Cull + early brush pass on its own command buffer (signals semMainCull) ---
         // T6 cull bucket: enqueue/record the indirect cull task and join it.
@@ -3847,7 +3887,8 @@ public:
                 // frame retries instead of caching stale contents.
                 std::array<float, SKY_SIG_SIZE> sigCopy{};
                 for (size_t i = 0; i < SKY_SIG_SIZE; ++i) sigCopy[i] = skySigNow[i];
-                asyncSkyFuture = asyncThreadPool.enqueue([this, frameIdx, v, sigCopy]() {
+                const bool auroraWait = auroraWaits;
+                asyncSkyFuture = asyncThreadPool.enqueue([this, frameIdx, v, sigCopy, auroraWait]() {
                     MyApp* app = this;
                     VkCommandBuffer skyCmd = app->beginAsyncTask("sky");
                     if (skyCmd == VK_NULL_HANDLE) return;
@@ -3863,12 +3904,20 @@ public:
                         this->sceneRenderer->skyRenderer->renderOffscreen(this, skyCmd, frameIdx,
                             getMainDescriptorSet(), this->sceneRenderer->mainUniformBuffers[frameIdx], this->uboStatic);
                     this->sceneRenderer->setCmdState(&this->sceneRenderer->frameCmdState);
+                    // Wait for this frame's aurora compute (tlAurora@v) before
+                    // the equirect sky probe samples the aurora texture array.
+                    std::vector<VkSemaphore> skyWaits;
+                    std::vector<uint64_t> skyWaitValues;
+                    if (auroraWait) {
+                        skyWaits.push_back(tlAurora);
+                        skyWaitValues.push_back(v);
+                    }
                     // submitCommandBufferAsyncToQueue ends the command buffer and submits
                     // it (do NOT call vkEndCommandBuffer here). registerSignal=true ->
                     // tlSky is auto-waited by the main composite; tlSky@v is also waited by
                     // the water/back-face pass (a timeline semaphore allows multiple waiters).
-                    app->submitCommandBufferAsyncToQueue(skyCmd, app->getSkyQueue(), &tlSky, {},
-                        true, {}, {}, v, {}, true);
+                    app->submitCommandBufferAsyncToQueue(skyCmd, app->getSkyQueue(), &tlSky, skyWaits,
+                        true, {}, skyWaitValues, v, {}, true);
                 });
             } else {
                 // Cached frame: no equirect render, but the timeline still needs
@@ -3886,9 +3935,16 @@ public:
                 cbegin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
                 cbegin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
                 if (vkBeginCommandBuffer(skyCmd, &cbegin) == VK_SUCCESS) {
-                    asyncSkyFuture = asyncThreadPool.enqueue([this, skyCmd, v]() {
-                        this->submitCommandBufferAsyncToQueue(skyCmd, this->getSkyQueue(), &tlSky, {},
-                            true, {}, {}, v, {}, true);
+                    const bool auroraWait = auroraWaits;
+                    asyncSkyFuture = asyncThreadPool.enqueue([this, skyCmd, v, auroraWait]() {
+                        std::vector<VkSemaphore> skyWaits;
+                        std::vector<uint64_t> skyWaitValues;
+                        if (auroraWait) {
+                            skyWaits.push_back(tlAurora);
+                            skyWaitValues.push_back(v);
+                        }
+                        this->submitCommandBufferAsyncToQueue(skyCmd, this->getSkyQueue(), &tlSky,
+                            skyWaits, true, {}, skyWaitValues, v, {}, true);
                     });
                 } else {
                     std::cerr << "[Sky] cached frame: vkBeginCommandBuffer failed" << std::endl;
@@ -3928,7 +3984,7 @@ public:
 
         if (sceneRenderer && sceneRenderer->solidRenderer) {
             const bool windowsActive = !sceneWindowLayout_.empty();
-            asyncSolidFuture = asyncThreadPool.enqueue([this, viewProj, frameIdx, v, octreeRaymarchActive, windowsActive]() {
+            asyncSolidFuture = asyncThreadPool.enqueue([this, viewProj, frameIdx, v, octreeRaymarchActive, windowsActive, auroraWaits]() {
                 MyApp* app = this;
                 VkCommandBuffer solidCmd = app->beginAsyncTask("solid");
                 if (solidCmd == VK_NULL_HANDLE) return;
@@ -4209,7 +4265,9 @@ public:
                 }
 
                 // Submit to the dedicated solid queue. Wait on the cull
-                // (visibleLods + brush depth) results, then signal tlSolid@v
+                // (visibleLods + brush depth) results — and this frame's aurora
+                // compute (tlAurora@v) when active, because the on-screen sky
+                // samples binding 33 in the color pass — then signal tlSolid@v
                 // (registered so the main composite CB waits on it).
                 // The brush preview is an independent offscreen pass; its signal
                 // (tlBrush) goes straight to the composite, not through the
@@ -4222,6 +4280,10 @@ public:
                 {
                     std::vector<VkSemaphore> solidWaitSemaphores = {tlCull};
                     std::vector<uint64_t> solidWaitValues = {v};
+                    if (auroraWaits) {
+                        solidWaitSemaphores.push_back(tlAurora);
+                        solidWaitValues.push_back(v);
+                    }
                     if (v > 0) {
                         solidWaitSemaphores.push_back(tlSolid);
                         solidWaitValues.push_back(v - 1);

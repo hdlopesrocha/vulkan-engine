@@ -1,6 +1,6 @@
 # `shaders/computation/` API
 
-Compute-pass index: the root texture-array layer generator plus the per-subsystem compute interfaces under `brush/`, `indirect/`, `octree/`, `physics/`, `vegetation/`, `video/` and `wind/`.
+Compute-pass index: the root texture-array layer generator plus the per-subsystem compute interfaces under `brush/`, `indirect/`, `octree/`, `physics/`, `vegetation/`, `video/`, `weather/` and `wind/`.
 
 ## Entry points
 
@@ -18,6 +18,7 @@ Compute-pass index: the root texture-array layer generator plus the per-subsyste
 | `physics/` | [physics/API.md](physics/API.md) | Generic particle simulation: spawn/integrate, spatial hash, contacts and solve/finalize. |
 | `vegetation/` | [vegetation/API.md](vegetation/API.md) | GPU grass placement from packed chunk geometry and the per-instance height bake. |
 | `video/` | [video/API.md](video/API.md) | Packed NV12 frame to RGBA8 layer conversion plus a derived R8 roughness map. |
+| `weather/` | [weather/API.md](weather/API.md) | Aurora IFS chaos-game density/address accumulation and resolve into the 3-layer RGBA32F sky texture (48 B push constants, set 0 bindings 0/1). |
 | `wind/` | [wind/API.md](wind/API.md) | Persistent wind-trail particle advection in the shared `windSVF` field. |
 
 ## Parameters

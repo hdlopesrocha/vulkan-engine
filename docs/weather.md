@@ -118,14 +118,46 @@ the copy so a look change never restarts the orbit.
 
 ## Aurora
 
-The northern lights are a procedural night-sky curtain nested in
-`SkySettings::aurora` (`AuroraSettings.hpp`). The shader builds it from an
-iterated function system (chaos-game) point set: `iterations` steps (8..48)
-splat into a density/elevation field, `twist` deforms it, `coverage` thresholds
-the density, `height` fades the top, `glow` adds the soft halo and the column
-colour ramps from `colorLow` (green lower curtain) to `colorHigh` (violet upper
-address). `speed` scales the drift/twist animation and `intensity` is the
-radiance multiplier.
+The northern lights are a night-sky curtain nested in `SkySettings::aurora`
+(`AuroraSettings.hpp`), built with Inigo Quilez's IFS-fractal technique
+(<https://iquilezles.org/articles/ifsfractals/>). The attractor is accumulated
+on the GPU rather than approximated per sky pixel: two compute passes fill an
+offscreen 3-layer 256×256 RGBA32F aurora texture array.
+
+- **Accumulate** (`shaders/computation/weather/AuroraAccumulate.comp`):
+  launches width × height × `AURORA_CHAINS` threads at 256×256 (`AURORA_CHAINS`
+  = 4 coincident sample chains per bin: 262144 accumulate threads = 4096
+  groups of 64). Four affine contractions (the seed maps scaled by 0.7 so the
+  deterministic sum |det| is ~0.50 < 1) are selected with probabilities
+  proportional to |det| (thresholds 0.255277/0.524694/0.784001). Each thread
+  runs one deterministic chain of `iterations` (8..48) chaos-game steps,
+  applies the nonlinear twist rotation
+  `angle = twist * (1.8*p.x + 0.65*sin(time*0.7 + i*0.9))`, carries a base-4
+  address and skips `burnIn = max(1, iterations/4)` burn-in steps, then
+  atomically accumulates density and quantised address into a bin SSBO.
+- **Resolve** (`shaders/computation/weather/AuroraResolve.comp`): dispatches
+  16×16 groups (256 groups at 256×256), normalises raw density by
+  `samples * AURORA_CHAINS` where `samples = max(iterations - burnIn, 1)`,
+  applies a 3×3 separable Gaussian `[1,2,1]/4` density smoothing
+  (`0.4 * rawCenter + 0.6 * smoothed`) before coverage/sqrt shaping with
+  `(1 - coverage) * 2.5`, blends a 5×5 separable Gaussian glow
+  `[0.0625,0.25,0.375,0.25,0.0625]` weighted by `glow` (default 0.35) and
+  stores R = display brightness, G = average address in one RGBA32F layer.
+- **Sky** (`shaders/includes/weather/Aurora.glsl`): samples the texture array
+  at binding 33 using `sky.auroraFrame` (the per-frame layer 0..2, set from
+  `app->getCurrentFrame() % 3`), maps the view direction to IFS plane
+  coordinates (`az / 2.4`, `(el - 0.5) / 0.45`, domain ±1.2), mixes `colorLow`
+  (green lower curtain) to `colorHigh` (violet upper address) with
+  `0.15 + 0.55*address + 0.35*el`, multiplies by density × `intensity` and
+  fades the horizon and everything above `height`.
+
+`speed` scales the drift/twist animation clock. While the aurora is enabled
+the compute dispatch (262144 threads = 4096 groups of 64 × `iterations` steps,
+plus the 16×16-group resolve with 3×3 smoothing and 5×5 glow) runs every frame
+before the sky passes, and the equirectangular sky cache stays bypassed so the
+sky re-renders each frame; cost rises with `iterations` (more GPU atomics).
+With `enabled` off the compute passes are skipped and the sky is the
+pre-aurora baseline.
 
 `enabled` defaults to **off**, so the default look is the pre-aurora baseline.
 The Winter palette turns it on (`intensity = 1.0`); Spring, Summer and Autumn
@@ -157,19 +189,35 @@ the baseline renderer, and it renders even when `AtmosphereSettings::enabled`
 is false. `SkySphere::fillSkyUniform` packs the nine `atmSdf*` `vec4` fields
 into the 704-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
 `atmSdfMaterial` 592, `atmSdfColor` 608, `atmSdfScale` 624, `atmSdfRotation`
-640, `atmSdfPrimitive0` 656, `atmSdfPrimitive1` 672, `atmSdfExtras` 688)
-whenever `AtmosphereSettings` are attached, clamping every range and computing
-the conservative `boundRadius()` for raymarch pruning.
+640, `atmSdfPrimitive0` 656, `atmSdfPrimitive1` 672, `atmSdfExtras` 688:
+x seed, y `positionMode`, z `fbmFrequency`, w `fbmOctaves`) whenever
+`AtmosphereSettings` are attached, clamping every range (`positionMode` 0..2,
+`fbmFrequency` 0.01..8, `fbmOctaves` 1..8) and computing the conservative
+`boundRadius()` for raymarch pruning.
 
-Repetition is a Fibonacci-offset world-space cell lattice: `spacing` is the
-cell size in metres, `jitter` the Fibonacci offset magnitude in cell units
-(clamped 0..0.25) and `seed` the Fibonacci sequence offset. `infiniteRepetition`
-true keeps every repetition out to `maxDistance`; false fades the density from
-`fadeStart` to `fadeEnd` (and stops at `maxDistance`). Each repetition uses the
-same authored shape, `shapeScale`, yaw/pitch/roll `rotation` and constant
-`rotationSpeed` (rad/s around world Y). Per-`sdfType` primitive fields mirror
-`BrushEntry`: capsule endpoints/radius, torus radii, tapered cylinder/capsule
-radii, and prism sides/radius/half-depth; SVG extrusion falls back to the GPU
+Positioning is a configurable world-space cell lattice: `spacing` is the cell
+size in metres; every cell places one repetition center at
+`(vec3(cell) + offset(cell) * jitter) * spacing`. `positionMode` selects the
+offset source: **0** is the default 3D Fibonacci/golden-ratio sequence, **1**
+is procedural blue-noise offsets from interleaved gradient noise (IGN)
+projections of the cell lattice (no texture lookup; a procedural
+blue-noise-like hash, not a precomputed blue-noise texture), and **2** is
+Perlin FBM: three decorrelated 3D `fbm` fields sampled at the cell coordinate
+using `fbmFrequency` (cell-space frequency, clamp 0.01..8, default 0.35) and
+`fbmOctaves` (clamp 1..8, default 4), scaled and clamped to `[-1, 1]^3`. In
+all modes `jitter` is the offset amplitude in cell units (clamped 0..0.25) and
+`seed` is the per-mode sequence/noise offset. Because every offset is
+`[-1, 1]^3 * jitter`, the 2×2×2 candidate cells around the ray point remain
+valid. Perlin FBM positioning is the expensive mode: it evaluates three scalar
+fBm fields per candidate cell per ray-march step (octaves scale the cost), so
+lower `steps`/`fbmOctaves` when the frame budget is tight; Fibonacci and
+blue-noise modes are pure arithmetic. `infiniteRepetition` true keeps every
+repetition out to `maxDistance`; false fades the density from `fadeStart` to
+`fadeEnd` (and stops at `maxDistance`). Each repetition uses the same authored
+shape, `shapeScale`, yaw/pitch/roll `rotation` and constant `rotationSpeed`
+(rad/s around world Y). Per-`sdfType` primitive fields mirror `BrushEntry`:
+capsule endpoints/radius, torus radii, tapered cylinder/capsule radii, and
+prism sides/radius/half-depth; SVG extrusion falls back to the GPU
 tapered-capsule packing. `steps` (clamped 16..128) is the ray-march budget, and
 `opacity`, `emission`, `roughness` and `color` control the shaded appearance.
 
@@ -177,9 +225,10 @@ tapered-capsule packing. `steps` (clamped 16..128) is the ray-march budget, and
 user-owned/live and persists across season, weather and time-of-day
 transitions. Edit it in the **Atmospheric SDF** tab of
 `widgets/weather/WeatherWidget`. It is saved with the scene-environment
-document, which is format version **3** (version 3 adds this nested block;
-version 2 added aurora; the nested `WeatherSystem` state stays at its own
-format version 2).
+document, which is format version **4**: version 2 added aurora, version 3
+added this nested `AtmosphericSdfSettings` block, and version 4 adds its
+positioning fields (`positionMode`, `fbmFrequency`, `fbmOctaves`); the nested
+`WeatherSystem` state stays at its own format version 2.
 
 ## Ground snow
 
@@ -262,10 +311,10 @@ seasonal foliage tint, uploaded in the scene UBO:
 | Night | night horizon/zenith colours and intensity. |
 | Stars | procedural star intensity and the Milky Way photo controls. |
 | Moon | enable, base position, distance/eccentricity, orbit phase/speed/inclination, brightness, earthshine and tint. |
-| Aurora | live editor for `SkySettings::aurora`: master enable toggle, intensity, animation speed, coverage, height, IFS twist, iterations (8–48), glow and low/high ribbon colours. Season palettes keep their own aurora block in the Season tab. |
+| Aurora | live editor for `SkySettings::aurora`: master enable toggle, intensity, animation speed, coverage density threshold, height fade, nonlinear IFS twist, iterations (8–48 chaos-game steps per compute sample chain), Gaussian glow and low/high ribbon colours. Season palettes keep their own aurora block in the Season tab. |
 | Clouds | all three tiers, wind response, detail, cloud tint and lighting. |
 | Atmosphere | fog, scattering, cloud-shadow quality and the atmospheric-rays toggle. |
-| Atmospheric SDF | live editor for `AtmosphereSettings::atmosphericSdf`: enable, infinite/fade repetition, primitive type and parameters, shape scale/rotation/spin, Fibonacci spacing/jitter/seed, distance fade/march range/steps, opacity/emission/roughness/colour. Weather transitions never overwrite it. |
+| Atmospheric SDF | live editor for `AtmosphereSettings::atmosphericSdf`: enable, infinite/fade repetition, configurable positioning mode (Fibonacci / Blue Noise / Perlin FBM) with seed/spacing/jitter and FBM Frequency/Octaves controls, primitive type and parameters, shape scale/rotation/spin, distance fade/march range/steps, opacity/emission/roughness/colour. Weather transitions never overwrite it. |
 | Water | per-layer water look, waves, foam, refraction, reflection and caustics. |
 | Wind | shared fBm field, tornado slots, per-blade sway and optional wind isosurface. The `enabled` master also zeroes the shared field for clouds, water and fire. |
 | Wind Trails | trail count/duration/width/opacity/spawn volume for the GPU wind visualisation. |
@@ -287,10 +336,11 @@ state or light collection is shared between tabs.
 (including `SkySettings::aurora` and `AtmosphereSettings::atmosphericSdf`),
 per-layer water, wind, the `initialized` flag and the scene's WeatherSystem
 state (selection, palettes with their aurora blocks, transition settings, snow
-and foliage tint). The scene-environment block is format version 3, which adds
-the nested atmospheric SDF block (version 2 added aurora); the nested
-weather-system state remains format version 2. Older versions are rejected
-rather than misread. The
+and foliage tint). The scene-environment block is format version 4, which
+adds the atmospheric SDF positioning fields (`positionMode`, `fbmFrequency`,
+`fbmOctaves`); version 3 added the nested atmospheric SDF block and version 2
+added aurora. The nested weather-system state remains format version 2. Older
+versions are rejected rather than misread. The
 document is parsed on the content thread into a pending buffer and moved into
 the scene on the main thread after the build join, so an active frame never
 reads a half-replaced WeatherSystem. Borrowed renderer pointers are not saved.

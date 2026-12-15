@@ -1,0 +1,88 @@
+#version 450
+
+// Aurora density accumulation pass (Inigo Quilez IFS fractal technique).
+// One invocation owns ONE deterministic chaos-game orbit seeded from its
+// unique global thread id only, so the attractor density is identical every
+// frame and across the 3 frames in flight. AURORA_CHAINS (4) coincident sample
+// chains per output bin are realised as width * height * AURORA_CHAINS threads
+// all histogramming into the same width x height density/address grid via
+// atomics. AuroraResolve.comp turns those bins into the RGBA32F aurora texture
+// sampled by the sky shaders.
+#include "../../includes/weather/AuroraIfs.glsl"
+
+layout(local_size_x = 64) in;
+
+struct AuroraBin {
+    uint density;
+    uint address;
+};
+
+layout(std430, set = 0, binding = 0) buffer AuroraBins {
+    AuroraBin bins[];
+};
+
+layout(push_constant) uniform AuroraPush {
+    uint width;
+    uint height;
+    uint iterations;
+    uint burnIn;
+    float twist;
+    float time;
+    float coverage;
+    float glow;
+    uint frameLayer;
+    uint pad0;
+    uint pad1;
+    uint pad2;
+} pc;
+
+void main() {
+    const uint thread = gl_GlobalInvocationID.x;
+    if (thread >= pc.width * pc.height * uint(AURORA_CHAINS)) {
+        return;
+    }
+
+    // Seed from the unique thread id only: every frame replays the same orbits
+    // so the accumulated density is temporally stable instead of shimmering
+    // noise. Extra chains land in whichever bin their orbit point maps to, so
+    // neighbouring bins share the 4x sample density.
+    uint rng = pcgHash(thread + 0x9E3779B9u);
+    vec2 p = (vec2(auroraIfsRand(rng), auroraIfsRand(rng)) * 2.0 - 1.0) * 0.85;
+    float address = 0.0;
+
+    // Hard loop bound = AURORA_MAX_ITERATIONS; pc.iterations is <= 48.
+    for (uint i = 0u; i < 48u; ++i) {
+        if (i >= pc.iterations) {
+            break;
+        }
+        const uint k = auroraIfsPick(auroraIfsRand(rng));
+        p = auroraIfsMap(k, p);
+        p = auroraIfsTwist(p, pc.twist,
+                           sin(pc.time * 0.7 + float(i) * 0.9));
+        address = auroraIfsAddress(address, k);
+        if (i < pc.burnIn) {
+            continue;
+        }
+
+        // p-space [-EXTENT, EXTENT]^2 -> uv [0, 1]^2 (same mapping as the
+        // sky sampler in Aurora.glsl).
+        const float u = (p.x + AURORA_EXTENT) / (2.0 * AURORA_EXTENT);
+        const float v = (p.y + AURORA_EXTENT) / (2.0 * AURORA_EXTENT);
+        if (u < 0.0 || u >= 1.0 || v < 0.0 || v >= 1.0) {
+            continue;
+        }
+        const int width = int(pc.width);
+        const int height = int(pc.height);
+        const ivec2 px = clamp(
+            ivec2(floor(u * float(pc.width)), floor(v * float(pc.height))),
+            ivec2(0), ivec2(width - 1, height - 1));
+        const uint idx = uint(px.y) * pc.width + uint(px.x);
+        atomicAdd(bins[idx].density, 1u);
+        // Quantize the address to 8 bits and accumulate it with the density so
+        // the resolve pass can recover the per-bin mean address. Worst case
+        // 255 * width * height * AURORA_CHAINS stays well inside uint at the
+        // 256x256 resolution (about 66.8M << 4.29G).
+        atomicAdd(bins[idx].address,
+                  uint(clamp(address, 0.0, 1.0) * 255.0 + 0.5));
+    }
+}

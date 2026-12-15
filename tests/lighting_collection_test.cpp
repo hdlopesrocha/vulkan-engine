@@ -496,6 +496,9 @@ void testAtmosphericSdfSettings() {
           "atmospheric sdf default scale");
     check(near(defaults.spacing, 64.0f), "atmospheric sdf default spacing");
     check(near(defaults.jitter, 0.25f), "atmospheric sdf default jitter");
+    check(defaults.positionMode == 0, "atmospheric sdf defaults to Fibonacci positioning");
+    check(near(defaults.fbmFrequency, 0.35f), "atmospheric sdf default FBM frequency");
+    check(defaults.fbmOctaves == 4, "atmospheric sdf default FBM octaves");
     check(near(defaults.fadeStart, 120.0f), "atmospheric sdf default fade start");
     check(near(defaults.fadeEnd, 700.0f), "atmospheric sdf default fade end");
     check(near(defaults.maxDistance, 800.0f), "atmospheric sdf default max distance");
@@ -645,6 +648,9 @@ void testEnvironmentSerialization() {
     sdf.spacing = 48.0f;
     sdf.jitter = 0.18f;
     sdf.seed = 37;
+    sdf.positionMode = 2;
+    sdf.fbmFrequency = 0.65f;
+    sdf.fbmOctaves = 6;
     sdf.fadeStart = 90.0f;
     sdf.fadeEnd = 540.0f;
     sdf.maxDistance = 620.0f;
@@ -769,6 +775,13 @@ void testEnvironmentSerialization() {
               near(restoredSdf.jitter, source.atmosphere.atmosphericSdf.jitter) &&
               restoredSdf.seed == source.atmosphere.atmosphericSdf.seed,
           "scene environment atmospheric SDF distribution round-trips");
+    check(restoredSdf.positionMode ==
+              source.atmosphere.atmosphericSdf.positionMode &&
+              near(restoredSdf.fbmFrequency,
+                   source.atmosphere.atmosphericSdf.fbmFrequency) &&
+              restoredSdf.fbmOctaves ==
+                  source.atmosphere.atmosphericSdf.fbmOctaves,
+          "scene environment atmospheric SDF positioning mode round-trips");
     check(near(restoredSdf.fadeStart,
                source.atmosphere.atmosphericSdf.fadeStart) &&
               near(restoredSdf.fadeEnd,

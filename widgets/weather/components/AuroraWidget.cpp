@@ -15,40 +15,45 @@ void AuroraWidget::render() {
 
 void AuroraWidget::renderContent() {
     ImGui::TextWrapped(
-        "Aurora is an IFS fractal: four affine transforms plus a twist folded "
-        "by a chaos game into address-coloured ribbons. It is gated by night "
-        "and the horizon, so it only shows after sunset near the skyline. "
-        "Season palettes blend their own aurora block; edit it in the Season tab.");
+        "Aurora is an IFS fractal accumulated on the GPU: every frame compute "
+        "passes run a chaos game over four determinant-weighted affine maps "
+        "plus a twist, building a 256x256 density/address texture. The sky "
+        "mixes low/high colours by base-4 address and elevation, applies a "
+        "Gaussian glow and fades the horizon and above Height. It is gated "
+        "by night, so it only shows after sunset. Season palettes blend their "
+        "own aurora block; edit it in the Season tab.");
     ImGui::Separator();
 
     ImGui::Checkbox("Aurora Enabled", &settings.enabled);
     ImGuiHelpers::SetTooltipIfHovered(
-        "Master toggle for the aurora ribbons. Off = nothing is drawn even at night.");
+        "Master toggle for the aurora. Off skips the compute passes and draws "
+        "nothing even at night.");
 
     ImGui::Separator();
     ImGui::SliderFloat("Intensity", &settings.intensity, 0.0f, 3.0f, "%.2f");
     ImGuiHelpers::SetTooltipIfHovered(
-        "Overall ribbon radiance multiplier.");
+        "Overall curtain radiance multiplier.");
     ImGui::SliderFloat("Speed", &settings.speed, 0.0f, 5.0f, "%.2f");
     ImGuiHelpers::SetTooltipIfHovered(
-        "Temporal evolution rate of the curtain folds and drift.");
+        "Temporal evolution rate of the chaos-game twist and sky drift.");
     ImGui::SliderFloat("Coverage", &settings.coverage, 0.0f, 1.0f, "%.2f");
     ImGuiHelpers::SetTooltipIfHovered(
-        "Fraction of the sky the ribbon field fills; higher = wider curtains.");
+        "Density threshold: higher shows more of the accumulated attractor.");
     ImGui::SliderFloat("Height", &settings.height, 0.05f, 1.0f, "%.2f");
     ImGuiHelpers::SetTooltipIfHovered(
-        "Vertical extent of the ribbons above the horizon.");
+        "Normalised elevation top fade above the horizon.");
     ImGui::SliderFloat("Twist", &settings.twist, 0.0f, 4.0f, "%.2f");
     ImGuiHelpers::SetTooltipIfHovered(
-        "Strength of the twist term folded into the affine transforms.");
+        "Strength of the nonlinear twist rotation applied during the chaos game.");
 
     ImGui::Separator();
     ImGui::SliderInt("IFS Iterations", &settings.iterations, 8, 48);
     ImGuiHelpers::SetTooltipIfHovered(
-        "Chaos-game folding iterations. Higher = finer ribbons at more GPU cost.");
+        "Chaos-game steps per compute sample chain (after burn-in). Higher = "
+        "finer, denser attractor detail with more GPU atomics.");
     ImGui::SliderFloat("Glow", &settings.glow, 0.0f, 1.0f, "%.2f");
     ImGuiHelpers::SetTooltipIfHovered(
-        "Soft bloom-like halo around each ribbon.");
+        "Weight of the 5x5 Gaussian halo blended around the accumulated density.");
 
     ImGui::Separator();
     float colorLow[3] = { settings.colorLow.r, settings.colorLow.g, settings.colorLow.b };
@@ -56,13 +61,13 @@ void AuroraWidget::renderContent() {
         settings.colorLow = glm::vec3(colorLow[0], colorLow[1], colorLow[2]);
     }
     ImGuiHelpers::SetTooltipIfHovered(
-        "Ribbon address colour near the low/horizon end of the curtain.");
+        "Curtain address colour near the low/horizon end of the curtain.");
     float colorHigh[3] = { settings.colorHigh.r, settings.colorHigh.g, settings.colorHigh.b };
     if (ImGui::ColorEdit3("Color High", colorHigh)) {
         settings.colorHigh = glm::vec3(colorHigh[0], colorHigh[1], colorHigh[2]);
     }
     ImGuiHelpers::SetTooltipIfHovered(
-        "Ribbon address colour near the high/zenith end of the curtain.");
+        "Curtain address colour near the high/zenith end of the curtain.");
 
     // Defensive clamp of values that may arrive from presets or text input.
     settings.intensity = std::clamp(settings.intensity, 0.0f, 3.0f);

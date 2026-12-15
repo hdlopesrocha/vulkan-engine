@@ -33,11 +33,11 @@ the active scene through the live mirror.
 | `NightSettings.hpp/.cpp` | Night gradient (horizon/zenith colour and intensity) the shader fades into as the sun sets; `lerpNight()`. |
 | `StarSettings.hpp/.cpp` | Procedural star intensity and the real Milky Way photo (enable, radiance, galactic tilt/yaw); `lerpStars()`. |
 | `MoonSettings.hpp/.cpp` | Moon enable, base position, physical distance/eccentricity, live orbit phase/rate/inclination, brightness, earthshine and tint; `kMoonRadiusKm`, `lerpMoon()`. |
-| `AuroraSettings.hpp/.cpp` | Procedural aurora curtain: enable, intensity, drift speed, coverage, elevation fade, twist, IFS iterations, halo glow and low/high colours; `lerpAurora()`. |
+| `AuroraSettings.hpp/.cpp` | GPU chaos-game IFS aurora: enable, intensity, drift speed, coverage density threshold, elevation fade, nonlinear twist, iterations (chaos-game steps per compute sample chain), 5×5 Gaussian glow and low/high address colours; `lerpAurora()`. |
 | `CloudSettings.hpp` | Three altitude cloud tiers, global wind response, detail, tint and lighting. Read by the sky/cloud passes and the Clouds tab. |
 | `AtmosphereQuality.hpp` | `AtmosphereQuality` enum (`Low`/`Medium`/`High`) mirrored into `SkyUniform.atmosphereQuality`. |
 | `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier, volumetric step budget, the `raysEnabled` master for the cloud-shadow ray quadrature and the nested `AtmosphericSdfSettings atmosphericSdf` block. Read by the sky UBO fill and the Atmosphere tab. |
-| `AtmosphericSdfSettings.hpp/.cpp` | Atmospheric SDF weather-mode block: master `enabled`, infinite/distance-fade repetition, `sdfType` (BrushEntry ids 0..12), shape scale/rotation/rotation speed, brush primitive parameters (capsule, torus, tapered cylinder/capsule, prism), Fibonacci distribution (`spacing`, `jitter`, `seed`), distance range (`fadeStart`, `fadeEnd`, `maxDistance`, `steps`), appearance (`opacity`, `emission`, `roughness`, `color`) and the conservative `boundRadius()` used for raymarch pruning. |
+| `AtmosphericSdfSettings.hpp/.cpp` | Atmospheric SDF weather-mode block: master `enabled`, infinite/distance-fade repetition, `sdfType` (BrushEntry ids 0..12), shape scale/rotation/rotation speed, brush primitive parameters (capsule, torus, tapered cylinder/capsule, prism), configurable positioning (`positionMode`: 0 Fibonacci golden-ratio sequence, 1 procedural blue-noise IGN, 2 Perlin FBM; `jitter` 0..0.25 cell-unit offset amplitude for all modes, `seed` per-mode sequence/noise offset, `fbmFrequency` 0.01..8 cell-space frequency, `fbmOctaves` 1..8), spacing and distance range (`fadeStart`, `fadeEnd`, `maxDistance`, `steps`), appearance (`opacity`, `emission`, `roughness`, `color`) and the conservative `boundRadius()` used for raymarch pruning. |
 | `WindSettings.hpp` | Shared ambient wind block: `enabled` master plus fBm velocity field terms and per-blade sway detail. Owned here, instanced by `VegetationRenderer` and driven by weather; a false master also zeroes the shared WindField UBO. |
 | `weather/detail/WeatherSerialize.hpp` | Internal binary helpers for the scene weather block (POD value/block read-write with a byte-size guard). Not part of the public API. |
 | `WeatherSystem.hpp/.cpp` | Orchestrator: per-scene selection state, capture/write of the live settings, transitions, dynamic snow block, the moon orbit and the versioned scene-bundle save/load of the complete authored state. `rebindTargets()` switches the live blocks/light collection on scene activation without resetting the scene's authored palettes. |
@@ -97,9 +97,10 @@ preset, time of day, palettes, snow and transition state. The complete authored
 state is also written into V5 `.scene` bundles by `WeatherSystem::save()` and
 restored by `load()`; borrowed renderer targets are not serialized. The
 weather-system block is format version 2 (which added the aurora block) and the
-enclosing `SceneEnvironment` document is format version 3 (which adds the
-nested `AtmosphereSettings::atmosphericSdf` block); older files are rejected
-instead of misread.
+enclosing `SceneEnvironment` document is format version 4: version 2 added
+aurora, version 3 added the nested `AtmosphereSettings::atmosphericSdf` block,
+and version 4 adds its positioning fields (`positionMode`, `fbmFrequency`,
+`fbmOctaves`); older files are rejected instead of misread.
 
 ## What it writes
 
@@ -145,13 +146,39 @@ never resets a running orbit.
 
 ## Aurora
 
-`SkySettings::aurora` is a procedural night-sky curtain based on an iterated
-function system (chaos game): `iterations` steps splat points into a
-density/height field, `twist` shears it, `coverage` thresholds the density,
-`height` fades the top and `glow` adds the soft halo, coloured from `colorLow`
-(green lower curtain) to `colorHigh` (violet upper address). `speed` scales the
-drift/twist animation and `intensity` multiplies the radiance. `enabled`
-defaults to **off**, so a fresh scene matches the pre-aurora baseline exactly.
+`SkySettings::aurora` is a GPU-accumulated IFS-fractal night-sky curtain after
+Inigo Quilez's IFS-fractal technique. While enabled, compute passes
+(`shaders/computation/weather/AuroraAccumulate.comp` and `AuroraResolve.comp`)
+fill an offscreen 3-layer 256×256 RGBA32F texture array each frame before the
+sky passes:
+
+- The accumulate pass launches 256×256×4 threads (4 coincident sample chains
+  per bin, `AURORA_CHAINS = 4`: 262144 threads = 4096 groups of 64). Each thread runs
+  one deterministic chain of `iterations` (8..48) chaos-game steps over four
+  affine contractions (seed maps scaled by 0.7 so sum |det| is ~0.50 < 1),
+  chosen with probabilities proportional to |det| (thresholds
+  0.255277/0.524694/0.784001), applies the nonlinear twist rotation
+  `angle = twist * (1.8*p.x + 0.65*sin(time*0.7 + i*0.9))`, carries a base-4
+  address, skips `max(1, iterations/4)` burn-in steps and atomically accumulates
+  density + quantised address into a bin SSBO.
+- The resolve pass (16×16 groups, 256 groups) normalises density by
+  `samples * AURORA_CHAINS` (`samples = max(iterations - burnIn, 1)`), applies
+  a 3×3 separable Gaussian `[1,2,1]/4` smoothing (`0.4 * raw + 0.6 *
+  smoothed`) before coverage/sqrt shaping with `(1 - coverage) * 2.5`, blends a
+  5×5 separable Gaussian glow `[0.0625,0.25,0.375,0.25,0.0625]` weighted by
+  `glow`, and writes R = display brightness, G = average address in one layer.
+- The sky shader samples the texture array at binding 33 with
+  `sky.auroraFrame` (per-frame layer 0..2, set from the app frame `% 3`), maps
+  the view direction to IFS plane coordinates, mixes `colorLow` (green lower
+  curtain) to `colorHigh` (violet upper address) by address and elevation,
+  multiplies by density × `intensity` and fades the horizon and above
+  `height`. `speed` scales the drift/twist animation clock.
+
+`iterations` is the chaos-game steps per compute sample chain, so higher values
+give finer, denser attractor detail at more GPU atomic cost. While the aurora
+is active the equirectangular sky cache is bypassed so the sky re-renders each
+frame. `enabled` defaults to **off**, so a fresh scene matches the pre-aurora
+baseline exactly.
 
 Only the **Winter** palette enables it (`enabled = true`, `intensity = 1.0`);
 Spring, Summer and Autumn leave the default disabled. Weather presets dim

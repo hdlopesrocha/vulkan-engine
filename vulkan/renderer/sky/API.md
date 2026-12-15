@@ -6,15 +6,16 @@ Public surface of the sky renderer: fullscreen sky pipelines, the shared sky uni
 
 ### `SkyRenderer` (`SkyRenderer.hpp`)
 
-Fullscreen sky pass with procedural gradient/grid modes, clouds, atmosphere and the all-sky photograph; derives from `Renderer`.
+Fullscreen sky pass with procedural gradient/grid modes, clouds, atmosphere, the all-sky photograph and the GPU IFS aurora density compute chain; derives from `Renderer`.
 - `explicit SkyRenderer()` — constructs an empty renderer; call `init()` before use.
 - `~SkyRenderer()` — calls `cleanup(nullptr)`; GPU objects are released by the app's resource registry.
-- `void init(VulkanApp* app)` — creates the fullscreen gradient and grid pipelines, loads the star map (`assets/textures/sky/milkyway.jpg`) and the lunar albedo/normal/surface maps (`assets/textures/sky/moon/`), with procedural/neutral fallbacks when missing.
-- `void init(VulkanApp* app, SkySettings& skySettings, VkDescriptorSet descriptorSet)` — creates (or rewires) the internal `SkySphere` uniform owner for the given descriptor set; no sky-sphere geometry is built.
+- `void init(VulkanApp* app)` — creates the fullscreen gradient and grid pipelines; loads the star map (`assets/textures/sky/milkyway.jpg`) and the lunar albedo/normal/surface maps (`assets/textures/sky/moon/`) with procedural/neutral fallbacks when missing; creates the aurora resources: a 256x256 RGBA32F 3-layer 2D-array texture (cleared and left in `VK_IMAGE_LAYOUT_GENERAL`), linear clamp sampler, 512 KiB device-local bins SSBO (256*256*8 bytes), compute descriptor set layout/pool/set and the `AuroraAccumulate.comp`/`AuroraResolve.comp` compute pipelines. Throws `std::runtime_error` on creation failure and is idempotent for the aurora resources.
+- `void init(VulkanApp* app, SkySettings& skySettings, VkDescriptorSet descriptorSet)` — stores the live `SkySettings` pointer used by `recordAuroraCompute()`, and creates (or rewires) the internal `SkySphere` uniform owner for the given descriptor set; no sky-sphere geometry is built.
 - `void render(VulkanApp* app, VkCommandBuffer &cmd, VkDescriptorSet descriptorSet, SkySettings::Mode skyMode)` — draws the sky into the active rendering scope with the gradient or grid pipeline.
 - `void renderOffscreen(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex, VkDescriptorSet descriptorSet, Buffer &uniformBuffer, const UniformObject &ubo)` — records the equirectangular sky probe into the target for `frameIndex`, updating `uniformBuffer` with a sky-specific `UniformObject` copy.
 - `void update(VulkanApp* app)` — advances `SkySphere` animation/uniform state.
-- `void cleanup(VulkanApp* app) override` — destroys the star map and the internal `SkySphere` and drops the tracked pipeline/module handles; `destroyStarMap(nullptr)` only clears handles because destruction is deferred by the app registry.
+- `void cleanup(VulkanApp* app) override` — destroys the aurora texture/sampler/bins and the star map and the internal `SkySphere` and drops the tracked pipeline/module handles; `destroyAuroraResources(nullptr)`/`destroyStarMap(nullptr)` only clear handles because destruction is deferred by the app registry. Registered aurora pipelines/layouts/pool/set are released by the manager.
+- `void recordAuroraCompute(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex)` — records the per-frame aurora compute pass when `SkySettings::aurora.enabled` and `intensity > 0` and the resources are ready: zero-fills the bins SSBO, dispatches `AuroraAccumulate.comp` (4 chaos-game sample chains per bin, 64-thread groups, 4096 groups for 256x256) then `AuroraResolve.comp` (16x16 thread groups, 16x16 groups in x/y; 3x3 density smoothing + 5x5 glow resolve) into layer `frameIndex % 3` of the RGBA32F storage image. Push constants are the fixed 48-byte block (`width=256`, `height=256`, clamped `iterations` 8..48, `burnIn = max(1, iterations/4)`, clamped `twist` 0..4, `time = pendingCloudTime * max(speed,0)`, clamped `coverage`/`glow` 0..1, `frameLayer = frameIndex % 3`, three padding words). Records: fill→compute barrier (transfer write→storage read/write), accumulate dispatch, compute→compute storage-barrier (bins write→read), resolve dispatch, compute→fragment sampled-read barrier. No-op when disabled or resources are missing.
 - `void createOffscreenTargets(VulkanApp* app)` — creates the per-frame 2048x1024 equirectangular color targets and builds the equirect pipeline.
 - `void destroyOffscreenTargets(VulkanApp* app)` — destroys the offscreen targets, resets their tracked layouts and drops the equirect pipeline handles.
 - `void setCloudSettings(CloudSettings* clouds)` — attaches cloud settings (shared sky UBO); forwarded to `SkySphere` when it exists.
@@ -31,6 +32,7 @@ Fullscreen sky pass with procedural gradient/grid modes, clouds, atmosphere and 
 - `VkImageView getMoonAlbedoView() const` / `VkSampler getMoonAlbedoSampler() const` — lunar albedo map at binding 30.
 - `VkImageView getMoonNormalView() const` / `VkSampler getMoonNormalSampler() const` — lunar normal map at binding 31.
 - `VkImageView getMoonSurfaceView() const` / `VkSampler getMoonSurfaceSampler() const` — packed lunar surface (roughness/AO/height) at binding 32.
+- `VkImageView getAuroraView() const` / `VkSampler getAuroraSampler() const` — 256x256 RGBA32F 3-layer 2D-array aurora density texture at binding 33 (same view used as the compute storage image; sampled at `VK_IMAGE_LAYOUT_GENERAL`) and its linear clamp sampler.
 - `bool moonTexturesAvailable() const` — true when all three lunar maps loaded (not 1x1 fallbacks).
 - `bool starMapAvailable() const` — true when a real photo (not the 1x1 fallback) is loaded.
 
@@ -46,7 +48,7 @@ None declared in this folder.
 
 ## Contracts
 
-- `cleanup()` must run while the device is valid and exactly once during teardown; `init()` must have created the on-screen pipelines, and `createOffscreenTargets()` the equirect pipeline, before the matching draw call.
+- `cleanup()` must run while the device is valid and exactly once during teardown; `init()` must have created the on-screen pipelines and the aurora resources, and `createOffscreenTargets()` the equirect pipeline, before the matching draw call.
 - Sky color targets are indexed by frame in flight; `renderOffscreen()` returns without recording when the slot image or equirect pipeline is missing.
-- Sky and cloud parameters share `SkyUniform` at set 0 binding 6; the all-sky photograph is binding 29 and the lunar albedo/normal/packed-surface maps are bindings 30/31/32. See [`../../ubo/SkyUniform.hpp`](../../ubo/SkyUniform.hpp) and [`../../resources/SkySphere.hpp`](../../resources/SkySphere.hpp).
+- Sky and cloud parameters share `SkyUniform` at set 0 binding 6; the all-sky photograph is binding 29, the lunar albedo/normal/packed-surface maps are bindings 30/31/32 and the aurora density array is binding 33. The aurora texture is a 256x256 RGBA32F 3-layer 2D array that stays in `VK_IMAGE_LAYOUT_GENERAL` (compute storage writes and sampled reads use the same layout, no per-frame transition). Its compute chain runs before the sky probe and solid sky draw in `MyApp` via timeline semaphore `tlAurora` (accumulate: 4 chains/bin, 64-thread groups, 4096 groups; resolve: 16x16 groups, 3x3 density smoothing + 5x5 glow resolve; both 48-byte push constants). See [`../../ubo/SkyUniform.hpp`](../../ubo/SkyUniform.hpp) and [`../../resources/SkySphere.hpp`](../../resources/SkySphere.hpp).
 - The offscreen probe is recorded on the sky queue and sampled by the composite and water/solid environment fallbacks; see [`README.md`](README.md), [`../solid/API.md`](../solid/API.md) and [`../../../docs/celestial-sky.md`](../../../docs/celestial-sky.md).

@@ -49,8 +49,9 @@ subtraction; see
   clouds, a real Milky Way panorama, and a physically lit moon.
 - **Weather and seasons** — spring/summer/autumn/winter palettes, time-of-day
   lighting, clear/overcast/rain/storm/fog/snow presets, dynamic altitude-
-  temperature ground snow, an IFS-fractal aurora toggle, an atmospheric SDF
-  mode that ray-marches Fibonacci-scattered repetitions of any brush SDF,
+  temperature ground snow, a GPU chaos-game IFS aurora, an atmospheric SDF
+  mode that ray-marches configurable Fibonacci/blue-noise/Perlin-FBM-scattered
+  repetitions of any brush SDF,
   seasonal grass/foliage/tree colour, a physically-sized orbiting moon with
   real lunar maps and one Weather panel with Lights, Sky, Night, Stars, Aurora,
   Moon, Clouds, Atmosphere, Atmospheric SDF, Water, Wind, Wind Trails and Snow

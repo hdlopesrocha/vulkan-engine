@@ -42,8 +42,14 @@ struct AtmosphericSdfSettings {
 
     // Repetition distribution / distance.
     float spacing = 64.0f;               // cell spacing (m)
-    float jitter = 0.25f;                // Fibonacci offset magnitude in cell units, clamp 0..0.25
-    int seed = 0;                        // Fibonacci sequence offset
+    float jitter = 0.25f;                // cell-offset magnitude in cell units, clamp 0..0.25
+    int seed = 0;                        // per-mode sequence / noise offset
+    // Repetition positioning mode: 0 = Fibonacci (golden-ratio sequence),
+    // 1 = procedural blue-noise (interleaved gradient noise, no texture),
+    // 2 = Perlin FBM (3D fBm cell offsets; fbmFrequency/fbmOctaves apply).
+    int positionMode = 0;
+    float fbmFrequency = 0.35f;          // Perlin FBM cell-space frequency, clamp 0.01..8
+    int fbmOctaves = 4;                  // Perlin FBM octaves, clamp 1..8
     float fadeStart = 120.0f;            // distance where density fade starts (m)
     float fadeEnd = 700.0f;              // distance where density reaches zero (m)
     float maxDistance = 800.0f;          // ray march reach (m)

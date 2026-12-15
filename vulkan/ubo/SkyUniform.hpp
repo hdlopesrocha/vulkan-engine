@@ -142,11 +142,13 @@ struct alignas(16) SkyUniform {
     // start on a 16-byte boundary.
 
     // ── Aurora (weather/AuroraSettings) ──
-    // IFS "flame" curtain radiance evaluated by
-    // shaders/includes/weather/Aurora.glsl from the authored colours, coverage,
-    // altitude band, twist and glow. auroraTime is the global sky clock scaled
-    // by auroraSpeed on the shader side. Enabled == 0 makes the shader
-    // early-out to black, so the sky is unchanged when aurora is off.
+    // IFS "flame" density accumulated by the GPU chaos-game compute passes
+    // (shaders/computation/weather/) and sampled by
+    // shaders/includes/weather/Aurora.glsl through binding 33. auroraCoverage,
+    // auroraTwist, auroraIterations and auroraGlow drive the compute passes;
+    // auroraTime is the global sky clock scaled by auroraSpeed. Enabled == 0
+    // makes the sky shader early-out to black. auroraFrame selects the
+    // per-frame layer of the 3-layer aurora texture array.
     alignas(16) glm::vec3 auroraColorLow{0.16f, 1.0f, 0.45f};   // offset 496
     float auroraIntensity = 0.0f;                  // offset 508
     alignas(16) glm::vec3 auroraColorHigh{0.45f, 0.25f, 0.95f}; // offset 512
@@ -154,11 +156,11 @@ struct alignas(16) SkyUniform {
     float auroraHeight = 0.75f;                    // offset 528  dir.y of the top fade
     float auroraSpeed = 0.0f;                      // offset 532
     float auroraTwist = 0.0f;                      // offset 536  IFS twist radians
-    float auroraIterations = 0.0f;                 // offset 540  chaos-game splats (8..48)
+    float auroraIterations = 0.0f;                 // offset 540  chaos-game steps (8..48)
     float auroraGlow = 0.0f;                       // offset 544
     float auroraTime = 0.0f;                       // offset 548  global sky clock (s)
     uint32_t auroraEnabled = 0u;                   // offset 552
-    float auroraPadding = 0.0f;                    // offset 556
+    float auroraFrame = 0.0f;                      // offset 556  aurora texture layer (0..2)
 
     // ── Atmospheric SDF (weather/AtmosphericSdfSettings) ──
     // Repeated brush-style SDFs ray marched in the post-process pass before
@@ -172,7 +174,7 @@ struct alignas(16) SkyUniform {
     alignas(16) glm::vec4 atmSdfRotation{0.0f};    // offset 640  quaternion xyzw from Rotation yaw/pitch/roll
     alignas(16) glm::vec4 atmSdfPrimitive0{0.0f};  // offset 656  brush params0 packed by sdfType
     alignas(16) glm::vec4 atmSdfPrimitive1{0.0f};  // offset 672  brush params1 packed by sdfType
-    alignas(16) glm::vec4 atmSdfExtras{0.0f};      // offset 688  x seed, yzw reserved 0
+    alignas(16) glm::vec4 atmSdfExtras{0.0f};      // offset 688  x seed, y positionMode (0 Fibonacci, 1 blue noise, 2 Perlin FBM), z fbmFrequency, w fbmOctaves
 };
 static_assert(sizeof(SkyUniform) == 704, "SkyUniform must be 704 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
@@ -279,7 +281,7 @@ static_assert(offsetof(SkyUniform, auroraIterations) == 540, "auroraIterations o
 static_assert(offsetof(SkyUniform, auroraGlow) == 544, "auroraGlow offset");
 static_assert(offsetof(SkyUniform, auroraTime) == 548, "auroraTime offset");
 static_assert(offsetof(SkyUniform, auroraEnabled) == 552, "auroraEnabled offset");
-static_assert(offsetof(SkyUniform, auroraPadding) == 556, "auroraPadding offset");
+static_assert(offsetof(SkyUniform, auroraFrame) == 556, "auroraFrame offset");
 static_assert(offsetof(SkyUniform, atmSdfMode) == 560, "atmSdfMode offset");
 static_assert(offsetof(SkyUniform, atmSdfLayout) == 576, "atmSdfLayout offset");
 static_assert(offsetof(SkyUniform, atmSdfMaterial) == 592, "atmSdfMaterial offset");

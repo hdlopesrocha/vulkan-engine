@@ -38,7 +38,7 @@
 //   auroraColorLow 496, auroraIntensity 508, auroraColorHigh 512,
 //   auroraCoverage 524, auroraHeight 528, auroraSpeed 532, auroraTwist 536,
 //   auroraIterations 540, auroraGlow 544, auroraTime 548, auroraEnabled 552,
-//   auroraPadding 556 (484..495 is std140 padding before the first vec3),
+//   auroraFrame 556 (484..495 is std140 padding before the first vec3),
 //   then the atmospheric-SDF block (weather/AtmosphericSdfSettings):
 //   atmSdfMode 560, atmSdfLayout 576, atmSdfMaterial 592, atmSdfColor 608,
 //   atmSdfScale 624, atmSdfRotation 640, atmSdfPrimitive0 656,
@@ -192,8 +192,10 @@ struct SkyUniform {
     // 12 B std140 pad (484..495) before the next vec3.
 
     // ── Aurora (weather/AuroraSettings) ──
-    // Read by includes/weather/Aurora.glsl. auroraEnabled == 0u early-outs to
-    // black; auroraTime is the global sky clock (auroraSpeed scales it).
+    // Read by includes/weather/Aurora.glsl and dispatched by the weather
+    // aurora compute passes. auroraEnabled == 0u early-outs to black;
+    // auroraTime is the global sky clock (auroraSpeed scales it); auroraFrame
+    // selects the per-frame layer of the 3-layer aurora texture array.
     vec3 auroraColorLow;         // offset 496
     float auroraIntensity;       // offset 508
     vec3 auroraColorHigh;        // offset 512
@@ -201,11 +203,11 @@ struct SkyUniform {
     float auroraHeight;          // offset 528  dir.y of the top fade
     float auroraSpeed;           // offset 532
     float auroraTwist;           // offset 536  IFS twist radians
-    float auroraIterations;      // offset 540  chaos-game splats (8..48)
+    float auroraIterations;      // offset 540  chaos-game steps (8..48)
     float auroraGlow;            // offset 544
     float auroraTime;            // offset 548  global sky clock (s)
     uint auroraEnabled;          // offset 552
-    float auroraPadding;         // offset 556
+    float auroraFrame;           // offset 556  aurora texture layer (0..2)
 
     // ── Atmospheric SDF (weather/AtmosphericSdfSettings) ──
     // Repeated brush-style SDFs ray marched in the post-process pass before
@@ -219,7 +221,7 @@ struct SkyUniform {
     vec4 atmSdfRotation;         // offset 640  quaternion xyzw from Rotation yaw/pitch/roll
     vec4 atmSdfPrimitive0;       // offset 656  brush params0 packed by sdfType
     vec4 atmSdfPrimitive1;       // offset 672  brush params1 packed by sdfType
-    vec4 atmSdfExtras;           // offset 688  x seed, yzw reserved 0
+    vec4 atmSdfExtras;           // offset 688  x seed, y positionMode (0 Fibonacci, 1 blue noise, 2 Perlin FBM), z fbmFrequency, w fbmOctaves
 };
 
 #endif // SKY_UNIFORM_GLSL

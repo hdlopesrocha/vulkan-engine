@@ -177,6 +177,17 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
         moonMapBindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     }
 
+    // binding 33: GPU IFS aurora density texture (256x256 RGBA32F 2D array,
+    // 3 layers, one per frame in flight) sampled by shaders/includes/weather/
+    // Aurora.glsl. Created by SkyRenderer and kept in GENERAL layout because
+    // the aurora compute resolve pass rewrites the current layer in place.
+    VkDescriptorSetLayoutBinding auroraBinding{};
+    auroraBinding.binding = 33;
+    auroraBinding.descriptorCount = 1;
+    auroraBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    auroraBinding.pImmutableSamplers = nullptr;
+    auroraBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
     // Hierarchical material mixing (bindings 14-18).
     // 14: precomputed seamless noise array sampled by both mixing levels.
     // 15: Material Group records (level-1 mixer + variations).
@@ -209,13 +220,14 @@ void SceneDescriptorLayout::create(VulkanApp& app) {
 
     // Binding numbers are sparse by design: 11 (legacy 360 cubemap) is
     // intentionally absent.
-    std::array<VkDescriptorSetLayoutBinding, 23> bindings = {
+    std::array<VkDescriptorSetLayoutBinding, 24> bindings = {
         uboLayoutBinding, samplerLayoutBinding, normalSamplerBinding, heightSamplerBinding,
         materialBinding, skyBinding, waterParamsBinding, waterRenderUBOBinding,
         roughnessSamplerBinding, aoSamplerBinding,
         ssrColorBinding, ssrDepthBinding,
         windFieldBinding, brushMapBinding, starMapBinding,
         moonMapBindings[0], moonMapBindings[1], moonMapBindings[2],
+        auroraBinding,
         mixNoiseBinding, mixBufferBindings[0], mixBufferBindings[1],
         mixBufferBindings[2], textureMixerBinding
     };

@@ -1,0 +1,118 @@
+#version 450
+
+// Aurora resolve pass: converts the per-bin chaos-game density/address counts
+// from AuroraAccumulate.comp into the RGBA32F aurora texture array that the sky
+// shaders sample (binding 33, layer = sky.auroraFrame).
+//
+// Output texel: r = glow-filtered density (display radiance factor), g = mean
+// base-4 address in [0, 1], b = 0, a = 1. The image is bound as
+// VK_IMAGE_LAYOUT_GENERAL by the Vulkan side (SkyRenderer) and stays in that
+// layout; this pass performs no layout transitions.
+#include "../../includes/weather/AuroraIfs.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+struct AuroraBin {
+    uint density;
+    uint address;
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer AuroraBins {
+    AuroraBin bins[];
+};
+
+layout(rgba32f, set = 0, binding = 1) writeonly uniform image2DArray auroraOut;
+
+layout(push_constant) uniform AuroraPush {
+    uint width;
+    uint height;
+    uint iterations;
+    uint burnIn;
+    float twist;
+    float time;
+    float coverage;
+    float glow;
+    uint frameLayer;
+    uint pad0;
+    uint pad1;
+    uint pad2;
+} pc;
+
+// Normalised raw density of a bin: hits / (samples * AURORA_CHAINS).
+float rawDensity(ivec2 q, int width, int height, float scale) {
+    q = clamp(q, ivec2(0), ivec2(width - 1, height - 1));
+    const uint idx = uint(q.y) * uint(width) + uint(q.x);
+    return float(bins[idx].density) / scale;
+}
+
+// Shaped density used by the glow taps: raw density thresholded by coverage
+// and normalised so coverage 1 is unfiltered.
+float glowValue(ivec2 q, int width, int height, float scale,
+                float threshold, float invCov) {
+    const float raw = rawDensity(q, width, height, scale);
+    return sqrt(max(raw - threshold, 0.0) * invCov);
+}
+
+void main() {
+    const ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    const int width = int(pc.width);
+    const int height = int(pc.height);
+    if (px.x >= width || px.y >= height) {
+        return;
+    }
+
+    // Normalisation: each bin can receive at most one hit per orbit per
+    // post-burn-in iteration, and AURORA_CHAINS orbits share the bins, so
+    // raw density is divided by samples * AURORA_CHAINS.
+    const float samples = max(float(int(pc.iterations) - int(pc.burnIn)), 1.0);
+    const float scale = samples * float(AURORA_CHAINS);
+    const float coverage = clamp(pc.coverage, 0.0, 1.0);
+    const float threshold = (1.0 - coverage) * 2.5;
+    const float invCov = 1.0 / max(coverage, 0.05);
+
+    // Core density: 3x3 separable [1, 2, 1] / 4 smoothing of the raw density
+    // blended 60/40 with the raw centre. The small smoothing removes per-bin
+    // speckle from the stochastic histogram while keeping the fractal
+    // filaments. Constant-bounded 9-tap loop.
+    const float sWeights[3] = float[3](0.25, 0.5, 0.25);
+    const float rawCenter = rawDensity(px, width, height, scale);
+    float smoothed = 0.0;
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            smoothed += sWeights[dx + 1] * sWeights[dy + 1]
+                      * rawDensity(px + ivec2(dx, dy), width, height, scale);
+        }
+    }
+    const float density = 0.4 * rawCenter + 0.6 * smoothed;
+    const float centerVal = sqrt(max(density - threshold, 0.0) * invCov);
+
+    // Glow: separable 5x5 Gaussian blur of the shaped (unsmoothed) raw density
+    // around px, weights [0.0625, 0.25, 0.375, 0.25, 0.0625] (sigma ~ 0.7
+    // texel), evaluated as a single 25-tap constant-bound loop.
+    const float w0 = 0.0625;
+    const float w1 = 0.25;
+    const float w2 = 0.375;
+    const float weights[5] = float[5](w0, w1, w2, w1, w0);
+    float blurred = 0.0;
+    for (int dy = -2; dy <= 2; ++dy) {
+        for (int dx = -2; dx <= 2; ++dx) {
+            blurred += weights[dx + 2] * weights[dy + 2]
+                     * glowValue(px + ivec2(dx, dy), width, height, scale,
+                                 threshold, invCov);
+        }
+    }
+
+    // Glow adds a fraction of the blurred neighbourhood around the core.
+    const float glow = clamp(pc.glow, 0.0, 1.0);
+    const float bright = 0.22 * (centerVal + 0.5 * glow * blurred);
+
+    // Mean address of the bin; 0 when empty.
+    const uint idx = uint(px.y) * pc.width + uint(px.x);
+    const AuroraBin center = bins[idx];
+    const float avgAddr = center.density > 0u
+        ? clamp(float(center.address) / float(center.density) / 255.0, 0.0, 1.0)
+        : 0.0;
+
+    imageStore(auroraOut, ivec3(px, int(pc.frameLayer)),
+               vec4(bright, avgAddr, 0.0, 1.0));
+}

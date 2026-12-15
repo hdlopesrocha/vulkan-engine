@@ -28,10 +28,10 @@ and Snow layouts and wraps the twelve shared panels in
 | Night | `NightWidget::renderContent()` — night horizon/zenith colours and night intensity. |
 | Stars | `StarWidget::renderContent()` — procedural star intensity and the real Milky-Way photo (enable, intensity, galactic tilt, yaw). |
 | Moon | `MoonWidget::renderContent()` — enable, base position, distance/eccentricity, orbit, brightness/earthshine/tint and a live apparent-diameter readout. |
-| Aurora | `AuroraWidget::renderContent()` — master toggle plus the IFS-curtain intensity, speed, coverage, height, twist, glow, iterations and low/high ribbon colours. |
+| Aurora | `AuroraWidget::renderContent()` — master toggle plus the GPU chaos-game IFS-curtain intensity, speed, coverage, height, nonlinear twist, Gaussian glow, iterations (8..48 chaos-game steps per compute sample chain) and low/high address colours. |
 | Clouds | `CloudWidget::renderContent()` |
 | Atmosphere | `AtmosphereWidget::renderContent()` |
-| Atmospheric SDF | `AtmosphericSdfWidget::renderContent()` — repeated brush-style SDFs (mode/repetition/seed/spacing/jitter/max distance/steps/fade), shape type plus scale, rotation and type-specific primitive parameters, and colour/opacity/emission/roughness. |
+| Atmospheric SDF | `AtmosphericSdfWidget::renderContent()` — repeated brush-style SDFs with configurable Positioning (Fibonacci / Blue Noise / Perlin FBM), seed/spacing/jitter, Perlin FBM Frequency (0.01..8) and Octaves (1..8), infinite/fade repetition (max distance/steps/fade), shape type plus scale, rotation and type-specific primitive parameters, and colour/opacity/emission/roughness. |
 | Water | `WaterWidget::renderContent()` |
 | Wind | `WindWidget::renderContent()` |
 | Wind Trails | `WindParticlesWidget::renderContent()` — trail presentation from `Settings::windParticles` plus the shared wind field. |

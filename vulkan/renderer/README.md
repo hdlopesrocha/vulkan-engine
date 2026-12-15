@@ -35,7 +35,7 @@ Scene rendering layer. `SceneRenderer` owns the shared scene state (layer chunk 
 | [`post/`](post/README.md) | Final composite of solid/water, vegetation, SDF, debug, video and brush targets. |
 | [`sceneview/`](sceneview/README.md) | Per-scene-window terrain and sky render path. |
 | [`sdf/`](sdf/README.md) | Generic GPU-driven SDF renderer (surface, volume, emissive, transparent). |
-| [`sky/`](sky/README.md) | Procedural sky, clouds, atmosphere, stars and moon. |
+| [`sky/`](sky/README.md) | Procedural sky, clouds, atmosphere, stars, moon and the GPU IFS aurora density compute chain. |
 | [`solid/`](solid/README.md) | Offscreen solid color/depth targets and the embedded culling `IndirectRenderer`. |
 | [`tree/`](tree/README.md) | Instanced tree-impostor quads drawn inside the solid pass. |
 | [`foliage/`](foliage/README.md) | Instanced leaf-card foliage with atlas arrays, wind and alpha cutout, drawn inside the solid pass. |
@@ -57,22 +57,30 @@ The main frame is split into independently recorded passes; the cull and
 composite run on the graphics queue, and the offscreen passes use the parallel
 queue roles below when the device exposes them.
 
-1. **Cull + early brush** — `IndirectRenderer.comp` frustum-culls and compacts the
+1. **Aurora compute** — when `SkySettings::aurora` is enabled with positive
+   intensity, `SkyRenderer::recordAuroraCompute()` runs `AuroraAccumulate.comp`
+   (4 chaos-game sample chains per bin, 64-thread groups, 4096 groups for the
+   256x256 grid into the 512 KiB bins SSBO) then `AuroraResolve.comp` (16x16
+   groups, 16x16 groups in x/y; 3x3 density smoothing + 5x5 glow resolve) into
+   layer `frameIndex % 3` of the 256x256 RGBA32F 3-layer aurora array on the sky
+   queue. It signals `tlAurora`; the sky probe and solid sky draw wait on it.
+2. **Cull + early brush** — `IndirectRenderer.comp` frustum-culls and compacts the
    terrain, vegetation, SDF-cube and bounding-box streams; the brush preview
    records right after the cull.
-2. **Sky probe** — `SkyRenderer` renders the 2048x1024 equirectangular probe on
-   the sky queue (cached while clouds are disabled).
-3. **Solid** — the fullscreen sky, the octree trace pass (depth + hit record),
+3. **Sky probe** — `SkyRenderer` renders the 2048x1024 equirectangular probe on
+   the sky queue (cached while clouds are disabled; waits `tlAurora` when the
+   aurora pass ran).
+4. **Solid** — the fullscreen sky, the octree trace pass (depth + hit record),
    the octree shade pass (color), tree impostors, leaf-card foliage and
-   droplets, all in the solid color/depth scope.
-4. **Vegetation** — blade color/depth and impostor color/depth into separate
+   droplets, all in the solid color/depth scope (waits `tlAurora` when active).
+5. **Vegetation** — blade color/depth and impostor color/depth into separate
    vegetation targets.
-5. **SDF effects and debug** — the generic SDF renderer and debug SDF cubes on
+6. **SDF effects and debug** — the generic SDF renderer and debug SDF cubes on
    the SDF queue; bounding boxes on the bbox queue.
-6. **Video layer** — analytic displaced video shapes into their own color/depth targets; skipped entirely while no video shape is active.
-7. **Composite** — `PostProcessRenderer` resolves solid, vegetation, SDF/debug,
+7. **Video layer** — analytic displaced video shapes into their own color/depth targets; skipped entirely while no video shape is active.
+8. **Composite** — `PostProcessRenderer` resolves solid, vegetation, SDF/debug,
    video and brush layers into the swapchain.
-8. **Overlays** — wind trails or the wind isosurface after the composite, then
+9. **Overlays** — wind trails or the wind isosurface after the composite, then
    ImGui in release builds.
 
 Passes synchronize through per-task timeline semaphores rather than a global
@@ -90,7 +98,7 @@ falls back to the single graphics queue when fewer queues are exposed.
 | `bbox` | Debug bounding-box overlay |
 | `brush` | SDF brush preview (color + front depth) |
 | `solid` | On-screen sky, octree raymarch, tree impostors and droplets |
-| `sky` | Offscreen equirectangular sky probe |
+| `sky` | Offscreen equirectangular sky probe + GPU IFS aurora density compute |
 
 Culling, the video shape pass and the final composite run on the graphics queue.
 
@@ -116,13 +124,17 @@ The main scene set is a fixed layout (no descriptor arrays). Bound resources:
 | 28 | Per-brush image-source table |
 | 29 | Equirectangular all-sky photograph |
 | 30, 31, 32 | Lunar albedo, normal and packed surface maps |
+| 33 | GPU IFS aurora density: 256x256 RGBA32F 3-layer 2D array, sampled at `GENERAL` layout (written in place by the resolve compute pass) |
 
 Binding 11 stays a deliberate hole (the retired 360° environment cubemap), which
 is why the mixing tables were appended at 14–17 instead of inserted: every
 existing descriptor-buffer offset and shadow-set comment assumes it. Bindings
 14–17 are written for **every** pipeline at init, with valid fallbacks (the
 texture arrays and the materials buffer) before `MaterialMixManager` is ready,
-and replaced by `updateTextureDescriptorSet()` once the tables exist.
+and replaced by `updateTextureDescriptorSet()` once the tables exist. Binding 33
+is the aurora density array: its sampled descriptor pins `VK_IMAGE_LAYOUT_GENERAL`
+because the compute resolve pass writes a layer in place each frame and the
+image is never layout-transitioned per frame.
 
 Set 0 is written through `VK_EXT_descriptor_buffer` when available (three
 host-visible buffers, one per frame) and falls back to classic descriptor sets

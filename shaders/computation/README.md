@@ -15,6 +15,7 @@ Compute shader passes. Each subfolder mirrors the C++ system that dispatches it,
 | `physics/` | Generic particle physics: spawn, integrate, spatial-hash passes, contacts/solve and finalize (`ParticlePhysics.comp`). |
 | `vegetation/` | GPU grass placement from chunk geometry (`VegetationPlacement`) and the per-instance height-scale bake (`VegetationRendererBake`). |
 | `video/` | Packed 4:2:0 to RGBA8 video frame conversion and a derived R8 roughness map (`VideoYuvToRgba.comp`; the video layer and shape shaders read the roughness channel, relief comes from the Albedo bump path). |
+| `weather/` | Fractal aurora generation: chaos-game density/address accumulation (`AuroraAccumulate.comp`) and Gaussian-glow resolve into the 3-layer `RGBA32F` aurora texture array (`AuroraResolve.comp`), sampled by the sky shaders at binding 33. |
 | `wind/` | Wind-trail particle simulation advanced in the shared fBm wind field (`WindParticles.comp`). |
 
 ## Notes

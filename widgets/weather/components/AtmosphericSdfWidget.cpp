@@ -19,6 +19,12 @@ const char* kSdfTypeNames[] = {
 constexpr int kSdfTypeCount =
     static_cast<int>(sizeof(kSdfTypeNames) / sizeof(kSdfTypeNames[0]));
 
+const char* kPositionModeNames[] = {
+    "Fibonacci", "Blue Noise", "Perlin FBM"
+};
+constexpr int kPositionModeCount =
+    static_cast<int>(sizeof(kPositionModeNames) / sizeof(kPositionModeNames[0]));
+
 } // namespace
 
 AtmosphericSdfWidget::AtmosphericSdfWidget(AtmosphericSdfSettings& settingsRef)
@@ -99,13 +105,54 @@ void AtmosphericSdfWidget::renderContent() {
             "Off = repetition density fades from Fade Start to Fade End\n"
             "using deterministic per-cell selection.");
 
+        int positionMode = std::clamp(settings.positionMode, 0,
+                                      kPositionModeCount - 1);
+        ImGuiComponents::FieldLabel(
+            "Positioning",
+            "Repetition positioning system: Fibonacci golden-ratio sequence,\n"
+            "procedural blue-noise offsets (IGN), or Perlin FBM 3D cell offsets.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::PushID("Positioning");
+        if (ImGui::Combo("##v", &positionMode, kPositionModeNames,
+                         kPositionModeCount)) {
+            settings.positionMode = positionMode;
+        }
+        ImGui::PopID();
+        ImGuiComponents::TooltipOnHover(
+            "0 = Fibonacci golden-ratio offsets; 1 = blue-noise (IGN)\n"
+            "offsets; 2 = Perlin FBM offsets driven by Frequency/Octaves.");
+
         dragIntField("Seed", &settings.seed, 1.0f, -1000000, 1000000, "%d",
-                     "Fibonacci sequence offset; change to reshuffle the\n"
-                     "repetition pattern and per-cell selection.");
+                     "Sequence / noise offset; reshuffles the repetition\n"
+                     "positions and per-cell density priority.");
         floatField("Spacing", &settings.spacing, 1.0f, 500.0f, "%.1f m",
                    "Cell spacing between repeated shapes (m).");
         floatField("Jitter", &settings.jitter, 0.0f, 0.25f, "%.3f",
-                   "Fibonacci repetition offset in cell units (0..0.25).");
+                   "Repetition position offset amplitude in cell units\n"
+                   "(0..0.25 for all positioning modes).");
+
+        if (positionMode == 1) {
+            ImGui::TextDisabled(
+                "Blue Noise: procedural interleaved-gradient noise offsets\n"
+                "(no texture lookup).");
+        } else if (positionMode == 2) {
+            ImGui::TextDisabled("Perlin FBM Positioning Parameters");
+            ImGuiComponents::FieldLabel(
+                "FBM Frequency",
+                "Perlin FBM frequency in cell units (0.01..8).\n"
+                "Lower = coherent sweeping offsets, higher = finer noise.");
+            ImGui::SetNextItemWidth(kSettingsColWidth);
+            ImGui::PushID("FBM Frequency");
+            ImGui::DragFloat("##v", &settings.fbmFrequency, 0.01f, 0.01f, 8.0f,
+                             "%.3f");
+            ImGui::PopID();
+            ImGuiComponents::TooltipOnHover(
+                "Perlin FBM frequency in cell units (0.01..8).");
+            ImGuiComponents::SliderIntField(
+                "FBM Octaves", &settings.fbmOctaves, 1, 8, "%d",
+                "Perlin FBM octaves (1..8).\n"
+                "More octaves = richer position detail at higher cost.");
+        }
         floatField("Max Distance", &settings.maxDistance, 10.0f, 5000.0f,
                    "%.0f m", "Ray march reach (m).");
         ImGuiComponents::SliderIntField(
@@ -245,6 +292,10 @@ void AtmosphericSdfWidget::renderContent() {
     settings.prismHalfDepth = std::clamp(settings.prismHalfDepth, 0.01f, 10.0f);
     settings.spacing = std::max(settings.spacing, 1.0f);
     settings.jitter = std::clamp(settings.jitter, 0.0f, 0.25f);
+    settings.positionMode = std::clamp(settings.positionMode, 0,
+                                      kPositionModeCount - 1);
+    settings.fbmFrequency = std::clamp(settings.fbmFrequency, 0.01f, 8.0f);
+    settings.fbmOctaves = std::clamp(settings.fbmOctaves, 1, 8);
     settings.maxDistance = std::max(settings.maxDistance, 1.0f);
     settings.fadeStart = std::clamp(settings.fadeStart, 0.0f, 5000.0f);
     settings.fadeEnd = std::clamp(settings.fadeEnd, 0.0f, 5000.0f);

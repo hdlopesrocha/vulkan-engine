@@ -94,6 +94,18 @@ public:
                moonSurface.view != VK_NULL_HANDLE && !moonSurface.placeholder;
     }
 
+    // GPU IFS aurora density texture (set 0 binding 33): RGBA32F 2D array,
+    // 256x256, one layer per frame in flight (3). Written in place each frame
+    // by the aurora compute resolve pass in VK_IMAGE_LAYOUT_GENERAL and sampled
+    // by the sky shaders at that same layout.
+    VkImageView getAuroraView() const { return auroraView; }
+    VkSampler getAuroraSampler() const { return auroraSampler; }
+
+    // Record the per-frame IFS aurora density compute pass (accumulate into
+    // bins, resolve into the current frame's array layer). No-op when the
+    // aurora is disabled or the compute resources are unavailable.
+    void recordAuroraCompute(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex);
+
 private:
     // Load the equirectangular all-sky photo (assets/textures/sky/milkyway.jpg) into
     // a mipmapped device-local image + clap/repeat sampler. Called once from
@@ -119,6 +131,44 @@ private:
                         SkyTexture& out);
     void destroySkyTexture(VulkanApp* app, SkyTexture& texture,
                            const char* debugName);
+
+    // GPU IFS aurora density compute pass (set 0 binding 33). Constants must
+    // match shaders/computation/weather/AuroraAccumulate.comp and
+    // AuroraResolve.comp (width = height = 256, AURORA_LAYERS = 3, 8-byte bins,
+    // 4 chaos-game sample chains accumulated into each bin).
+    static constexpr uint32_t kAuroraWidth = 256;
+    static constexpr uint32_t kAuroraHeight = 256;
+    static constexpr uint32_t kAuroraLayers = VulkanApp::MAX_FRAMES_IN_FLIGHT;
+    static constexpr uint32_t kAuroraChainsPerBin = 4;
+    static constexpr VkDeviceSize kAuroraBinBytes = 8;
+    static constexpr VkDeviceSize kAuroraBinsBytes =
+        static_cast<VkDeviceSize>(kAuroraWidth) * kAuroraHeight * kAuroraBinBytes;
+    // Domain constants matching shaders/includes/weather/AuroraIfs.glsl; keep
+    // both copies equal.
+    static constexpr float kAuroraExtent = 1.2f;
+    static constexpr float kAuroraAzSpan = 2.4f;
+    static constexpr float kAuroraElSpan = 0.45f;
+    static constexpr float kAuroraElCenter = 0.5f;
+    static constexpr uint32_t kAuroraMaxIterations = 48;
+
+    void createAuroraResources(VulkanApp* app);
+    void destroyAuroraResources(VulkanApp* app);
+
+    VkImage auroraImage = VK_NULL_HANDLE;
+    VmaAllocation auroraAllocation = VK_NULL_HANDLE;
+    VkDeviceMemory auroraMemory = VK_NULL_HANDLE;
+    VkImageView auroraView = VK_NULL_HANDLE;
+    VkSampler auroraSampler = VK_NULL_HANDLE;
+    Buffer auroraBins{};
+    VkDescriptorSetLayout auroraDescriptorSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout auroraPipelineLayout = VK_NULL_HANDLE;
+    VkDescriptorPool auroraDescriptorPool = VK_NULL_HANDLE;
+    VkDescriptorSet auroraDescriptorSet = VK_NULL_HANDLE;
+    VkPipeline auroraAccumulatePipeline = VK_NULL_HANDLE;
+    VkPipeline auroraResolvePipeline = VK_NULL_HANDLE;
+    // Live SkySettings (owned by SceneRenderer), stored by init(app, settings,
+    // descriptorSet) so recordAuroraCompute reads the current aurora block.
+    SkySettings* skySettings_ = nullptr;
 
     TrackedHandle<VkShaderModule> skyFragModule;
     TrackedHandle<VkShaderModule> skyGridFragModule;

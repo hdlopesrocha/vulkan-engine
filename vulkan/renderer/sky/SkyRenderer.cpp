@@ -2,6 +2,9 @@
 #include "../RendererUtils.hpp"
 
 #include "../../../utils/FileReader.hpp"
+#include "../../../weather/AuroraSettings.hpp"
+#include "../../core/PipelineCompileLock.hpp"
+#include "../DescriptorWriter.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <stb/stb_image.h>
@@ -10,9 +13,36 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 
 #include "../../includes/shader/locations.hpp"
 #include "../../includes/shader/vertex_layouts.hpp"
+
+namespace {
+
+// Push constants shared by AuroraAccumulate.comp and AuroraResolve.comp
+// (std430 scalar layout: 12 x 4 bytes = 48 bytes).
+struct AuroraPushConstants {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t iterations = 0;
+    uint32_t burnIn = 0;
+    float twist = 0.0f;
+    float time = 0.0f;
+    float coverage = 0.0f;
+    float glow = 0.0f;
+    uint32_t frameLayer = 0;
+    uint32_t pad0 = 0;
+    uint32_t pad1 = 0;
+    uint32_t pad2 = 0;
+};
+static_assert(sizeof(AuroraPushConstants) == 48,
+              "AuroraPushConstants must match the 48-byte compute push block");
+static_assert(VulkanApp::MAX_FRAMES_IN_FLIGHT == 3,
+              "Aurora shaders expect AURORA_LAYERS = 3");
+
+} // namespace
 
 SkyRenderer::SkyRenderer() {}
 
@@ -29,6 +59,10 @@ void SkyRenderer::init(VulkanApp* app) {
     loadStarMap(app);
     // Real lunar maps (bindings 30/31/32): albedo, normal and packed surface.
     loadMoonMaps(app);
+    // GPU IFS aurora density texture (binding 33) + compute pipelines.
+    // Created here so SceneRenderer can write binding 33 right after the
+    // async init group joins.
+    createAuroraResources(app);
 
     // --- Fullscreen sky pipelines (no vertex input, 3-vertex triangle) ---
     // These are used for on-screen rendering. The vertex shader reconstructs
@@ -133,8 +167,10 @@ void SkyRenderer::render(VulkanApp* app, VkCommandBuffer &cmd, VkDescriptorSet d
 }
 
 void SkyRenderer::cleanup(VulkanApp* app) {
+    destroyAuroraResources(app);
     destroyStarMap(app);
     destroyMoonMaps(app);
+    skySettings_ = nullptr;
     if (skySphere) {
         skySphere->cleanup();
         skySphere.reset();
@@ -143,6 +179,9 @@ void SkyRenderer::cleanup(VulkanApp* app) {
 
 void SkyRenderer::init(VulkanApp* app, SkySettings &settings, VkDescriptorSet descriptorSet) {
     if (!app) return;
+    // Remember the live SkySettings (owned by SceneRenderer) so the per-frame
+    // aurora compute pass reads the current aurora block.
+    skySettings_ = &settings;
     // SkySphere owns the dedicated SkyUBO (binding 6); the on-screen and
     // offscreen passes are fullscreen triangles with no sphere geometry (the
     // sphere VBO and pipelines were removed with Solid360Renderer, perf
@@ -589,6 +628,372 @@ void SkyRenderer::destroyMoonMaps(VulkanApp* app) {
     destroySkyTexture(app, moonAlbedo, "SkyRenderer: moonAlbedo");
     destroySkyTexture(app, moonNormal, "SkyRenderer: moonNormal");
     destroySkyTexture(app, moonSurface, "SkyRenderer: moonSurface");
+}
+
+// ---------- GPU IFS aurora density (binding 33) ----------
+
+void SkyRenderer::createAuroraResources(VulkanApp* app) {
+    if (!app || auroraView != VK_NULL_HANDLE) return;
+    const VkDevice device = app->getDevice();
+
+    // RGBA32F 2D array, 256x256, one layer per frame in flight. The same view
+    // serves as the sampled texture (binding 33) and as the resolve pass
+    // storage image; the image stays in GENERAL layout for the whole session.
+    VkImageCreateInfo imageInfo{};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.extent.width = kAuroraWidth;
+    imageInfo.extent.height = kAuroraHeight;
+    imageInfo.extent.depth = 1;
+    imageInfo.mipLevels = 1;
+    imageInfo.arrayLayers = kAuroraLayers;
+    imageInfo.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    imageInfo.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                      VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    app->createImageWithVma(imageInfo, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                            auroraImage, auroraAllocation, auroraMemory,
+                            "SkyRenderer: auroraImage");
+    if (auroraImage == VK_NULL_HANDLE)
+        throw std::runtime_error("SkyRenderer: aurora image allocation failed");
+
+    VkImageViewCreateInfo viewInfo{};
+    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    viewInfo.image = auroraImage;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+    viewInfo.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    viewInfo.subresourceRange.baseMipLevel = 0;
+    viewInfo.subresourceRange.levelCount = 1;
+    viewInfo.subresourceRange.baseArrayLayer = 0;
+    viewInfo.subresourceRange.layerCount = kAuroraLayers;
+    if (vkCreateImageView(device, &viewInfo, nullptr, &auroraView) != VK_SUCCESS) {
+        auroraView = VK_NULL_HANDLE;
+        app->destroyImageWithVma(auroraImage, auroraAllocation, auroraMemory);
+        auroraImage = VK_NULL_HANDLE;
+        auroraAllocation = VK_NULL_HANDLE;
+        auroraMemory = VK_NULL_HANDLE;
+        throw std::runtime_error("SkyRenderer: aurora image view creation failed");
+    }
+    app->resources.addImageView(auroraView, "SkyRenderer: auroraView");
+
+    // One-time initialization: transition every layer UNDEFINED -> GENERAL,
+    // clear to transparent black, then publish the clear to the compute
+    // resolve writes and the fragment sky samples. The image never leaves
+    // GENERAL afterwards: the storage image descriptor and the binding-33
+    // sampled descriptor both pin GENERAL, and the resolve pass rewrites the
+    // current frame's layer in place each frame (no per-frame layout barrier).
+    app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
+        VkImageMemoryBarrier2 toGeneral{};
+        toGeneral.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+        toGeneral.srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
+        toGeneral.srcAccessMask = 0;
+        // TRANSFER is in the destination scope so the clear below is ordered
+        // after the layout transition.
+        toGeneral.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                                 VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+        toGeneral.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT |
+                                  VK_ACCESS_2_SHADER_WRITE_BIT |
+                                  VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        toGeneral.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        toGeneral.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        toGeneral.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toGeneral.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toGeneral.image = auroraImage;
+        toGeneral.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, kAuroraLayers };
+        VkDependencyInfo toGeneralDep{};
+        toGeneralDep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        toGeneralDep.imageMemoryBarrierCount = 1;
+        toGeneralDep.pImageMemoryBarriers = &toGeneral;
+        vkCmdPipelineBarrier2(cmd, &toGeneralDep);
+
+        VkClearColorValue clearValue{};
+        clearValue.float32[0] = 0.0f;
+        clearValue.float32[1] = 0.0f;
+        clearValue.float32[2] = 0.0f;
+        clearValue.float32[3] = 0.0f;
+        VkImageSubresourceRange clearRange{};
+        clearRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        clearRange.baseMipLevel = 0;
+        clearRange.levelCount = 1;
+        clearRange.baseArrayLayer = 0;
+        clearRange.layerCount = kAuroraLayers;
+        vkCmdClearColorImage(cmd, auroraImage, VK_IMAGE_LAYOUT_GENERAL,
+                             &clearValue, 1, &clearRange);
+
+        // Why: make the cleared layers visible to both the compute resolve
+        // (storage writes) and the fragment sky shaders (sampled reads).
+        VkImageMemoryBarrier2 cleared{};
+        cleared.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+        cleared.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+        cleared.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        cleared.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                               VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        cleared.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT |
+                                VK_ACCESS_2_SHADER_WRITE_BIT;
+        cleared.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+        cleared.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        cleared.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cleared.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        cleared.image = auroraImage;
+        cleared.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, kAuroraLayers };
+        VkDependencyInfo clearedDep{};
+        clearedDep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        clearedDep.imageMemoryBarrierCount = 1;
+        clearedDep.pImageMemoryBarriers = &cleared;
+        vkCmdPipelineBarrier2(cmd, &clearedDep);
+    });
+
+    auroraSampler = app->createSamplerLinearClamp("SkyRenderer: auroraSampler");
+
+    // 8-byte bins {density, address}, one per 256x256 texel. TRANSFER_DST is
+    // required for the per-frame vkCmdFillBuffer reset before accumulation.
+    auroraBins = app->createBuffer(
+        kAuroraBinsBytes,
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (auroraBins.buffer == VK_NULL_HANDLE)
+        throw std::runtime_error("SkyRenderer: aurora bins buffer creation failed");
+
+    // Compute descriptor set layout: binding 0 bins SSBO, binding 1 storage
+    // image (the 3-layer aurora view, GENERAL layout).
+    VkDescriptorSetLayoutBinding bindings[2]{};
+    bindings[0].binding = 0;
+    bindings[0].descriptorCount = 1;
+    bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    bindings[0].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    bindings[1].binding = 1;
+    bindings[1].descriptorCount = 1;
+    bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    bindings[1].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    VkDescriptorSetLayoutCreateInfo dli{};
+    dli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    dli.bindingCount = 2;
+    dli.pBindings = bindings;
+    if (vkCreateDescriptorSetLayout(device, &dli, nullptr, &auroraDescriptorSetLayout) != VK_SUCCESS)
+        throw std::runtime_error("SkyRenderer: failed to create aurora descriptor set layout");
+    app->resources.addDescriptorSetLayout(auroraDescriptorSetLayout,
+                                           "SkyRenderer: auroraDescriptorSetLayout");
+
+    VkPushConstantRange pcr{};
+    pcr.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    pcr.offset = 0;
+    pcr.size = sizeof(AuroraPushConstants);
+    VkPipelineLayoutCreateInfo pli{};
+    pli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pli.setLayoutCount = 1;
+    pli.pSetLayouts = &auroraDescriptorSetLayout;
+    pli.pushConstantRangeCount = 1;
+    pli.pPushConstantRanges = &pcr;
+    if (vkCreatePipelineLayout(device, &pli, nullptr, &auroraPipelineLayout) != VK_SUCCESS)
+        throw std::runtime_error("SkyRenderer: failed to create aurora pipeline layout");
+    app->resources.addPipelineLayout(auroraPipelineLayout, "SkyRenderer: auroraPipelineLayout");
+
+    auto createPipeline = [&](const char* path, const char* name, VkPipeline& outPipeline) {
+        VkShaderModule module = app->getOrCreateShaderModule(path);
+        if (module == VK_NULL_HANDLE)
+            throw std::runtime_error(std::string("SkyRenderer: failed to load shader ") + path);
+        VkComputePipelineCreateInfo cpi{};
+        cpi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+        cpi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        cpi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        cpi.stage.module = module;
+        cpi.stage.pName = "main";
+        cpi.layout = auroraPipelineLayout;
+        if (withPipelineCompileLock([&] {
+                return vkCreateComputePipelines(device, app->getPipelineCache(), 1, &cpi,
+                                                nullptr, &outPipeline);
+            }) != VK_SUCCESS)
+            throw std::runtime_error(std::string("SkyRenderer: failed to create ") + name);
+        app->resources.addPipeline(outPipeline, name);
+    };
+    createPipeline("shaders/computation/weather/AuroraAccumulate.comp.spv",
+                   "SkyRenderer: auroraAccumulatePipeline", auroraAccumulatePipeline);
+    createPipeline("shaders/computation/weather/AuroraResolve.comp.spv",
+                   "SkyRenderer: auroraResolvePipeline", auroraResolvePipeline);
+
+    // Descriptor pool + single static set (bins SSBO + storage image view).
+    VkDescriptorPoolSize poolSizes[2]{};
+    poolSizes[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    poolSizes[0].descriptorCount = 1;
+    poolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    poolSizes[1].descriptorCount = 1;
+    VkDescriptorPoolCreateInfo dpi{};
+    dpi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    dpi.poolSizeCount = 2;
+    dpi.pPoolSizes = poolSizes;
+    dpi.maxSets = 1;
+    if (vkCreateDescriptorPool(device, &dpi, nullptr, &auroraDescriptorPool) != VK_SUCCESS)
+        throw std::runtime_error("SkyRenderer: failed to create aurora descriptor pool");
+    app->resources.addDescriptorPool(auroraDescriptorPool, "SkyRenderer: auroraDescriptorPool");
+
+    VkDescriptorSetAllocateInfo ai{};
+    ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    ai.descriptorPool = auroraDescriptorPool;
+    ai.descriptorSetCount = 1;
+    ai.pSetLayouts = &auroraDescriptorSetLayout;
+    if (app->allocateDescriptorSetsThreadSafe(&ai, &auroraDescriptorSet) != VK_SUCCESS)
+        throw std::runtime_error("SkyRenderer: failed to allocate aurora descriptor set");
+    app->resources.addDescriptorSet(auroraDescriptorSet, "SkyRenderer: auroraDescriptorSet");
+
+    DescriptorWriter(device)
+        .writeBuffer(auroraDescriptorSet, 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                     auroraBins.buffer, 0, VK_WHOLE_SIZE)
+        .writeImage(auroraDescriptorSet, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                    VK_NULL_HANDLE, auroraView, VK_IMAGE_LAYOUT_GENERAL)
+        .flush();
+}
+
+void SkyRenderer::destroyAuroraResources(VulkanApp* app) {
+    // Pipelines, layouts, pools and descriptor sets are registered with the
+    // VulkanResourceManager; drop the local handles so they are never used
+    // after cleanup and let the manager destroy them at device teardown.
+    auroraAccumulatePipeline = VK_NULL_HANDLE;
+    auroraResolvePipeline = VK_NULL_HANDLE;
+    auroraPipelineLayout = VK_NULL_HANDLE;
+    auroraDescriptorSet = VK_NULL_HANDLE;
+    auroraDescriptorPool = VK_NULL_HANDLE;
+    auroraDescriptorSetLayout = VK_NULL_HANDLE;
+
+    if (!app) {
+        auroraSampler = VK_NULL_HANDLE;
+        auroraView = VK_NULL_HANDLE;
+        auroraImage = VK_NULL_HANDLE;
+        auroraAllocation = VK_NULL_HANDLE;
+        auroraMemory = VK_NULL_HANDLE;
+        auroraBins = {};
+        return;
+    }
+    VkDevice device = app->getDevice();
+    if (auroraSampler != VK_NULL_HANDLE) {
+        VkSampler s = auroraSampler;
+        app->deferDestroyUntilAllPending([device, s, app]() {
+            if (app->resources.removeSampler(s)) vkDestroySampler(device, s, nullptr);
+        });
+        auroraSampler = VK_NULL_HANDLE;
+    }
+    if (auroraView != VK_NULL_HANDLE) {
+        VkImageView v = auroraView;
+        app->deferDestroyUntilAllPending([device, v, app]() {
+            if (app->resources.removeImageView(v)) vkDestroyImageView(device, v, nullptr);
+        });
+        auroraView = VK_NULL_HANDLE;
+    }
+    if (auroraImage != VK_NULL_HANDLE) {
+        VkImage img = auroraImage;
+        VmaAllocation alloc = auroraAllocation;
+        VkDeviceMemory mem = auroraMemory;
+        app->deferDestroyUntilAllPending([img, alloc, mem, app]() {
+            app->destroyImageWithVma(img, alloc, mem);
+        });
+        auroraImage = VK_NULL_HANDLE;
+        auroraAllocation = VK_NULL_HANDLE;
+        auroraMemory = VK_NULL_HANDLE;
+    }
+    if (auroraBins.buffer != VK_NULL_HANDLE)
+        app->destroyBuffer(auroraBins);
+    auroraBins = {};
+}
+
+void SkyRenderer::recordAuroraCompute(VulkanApp* app, VkCommandBuffer cmd, uint32_t frameIndex) {
+    if (!app || cmd == VK_NULL_HANDLE || !skySettings_) return;
+    if (auroraAccumulatePipeline == VK_NULL_HANDLE || auroraResolvePipeline == VK_NULL_HANDLE ||
+        auroraPipelineLayout == VK_NULL_HANDLE || auroraDescriptorSet == VK_NULL_HANDLE ||
+        auroraBins.buffer == VK_NULL_HANDLE)
+        return;
+    const AuroraSettings& a = skySettings_->aurora;
+    if (!a.enabled || a.intensity <= 0.0f) return;
+
+    const uint32_t iterations = static_cast<uint32_t>(
+        std::clamp(a.iterations, 8, static_cast<int>(kAuroraMaxIterations)));
+    const uint32_t burnIn = std::max(1u, iterations / 4u);
+    AuroraPushConstants pc{};
+    pc.width = kAuroraWidth;
+    pc.height = kAuroraHeight;
+    pc.iterations = iterations;
+    pc.burnIn = burnIn;
+    pc.twist = std::clamp(a.twist, 0.0f, 4.0f);
+    pc.time = pendingCloudTime * std::max(a.speed, 0.0f);
+    pc.coverage = std::clamp(a.coverage, 0.0f, 1.0f);
+    pc.glow = std::clamp(a.glow, 0.0f, 1.0f);
+    pc.frameLayer = frameIndex % kAuroraLayers;
+    static_assert(sizeof(pc) == 48, "Aurora push constants must be 48 bytes");
+
+    // Reset the bins SSBO before accumulation. The fill runs in the transfer
+    // stage; the barrier below makes the zeroed bins visible to the accumulate
+    // compute shader's storage reads/writes.
+    vkCmdFillBuffer(cmd, auroraBins.buffer, 0, kAuroraBinsBytes, 0u);
+    {
+        VkMemoryBarrier2 fillBarrier{};
+        fillBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        fillBarrier.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+        fillBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        fillBarrier.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        fillBarrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+        VkDependencyInfo dep{};
+        dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dep.memoryBarrierCount = 1;
+        dep.pMemoryBarriers = &fillBarrier;
+        vkCmdPipelineBarrier2(cmd, &dep);
+    }
+
+    // Accumulate: 4 chaos-game sample chains per bin (64 threads per group).
+    const uint32_t accumThreads = kAuroraWidth * kAuroraHeight * kAuroraChainsPerBin;
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, auroraAccumulatePipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, auroraPipelineLayout,
+                            0, 1, &auroraDescriptorSet, 0, nullptr);
+    vkCmdPushConstants(cmd, auroraPipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT,
+                       0, sizeof(pc), &pc);
+    vkCmdDispatch(cmd, (accumThreads + 63u) / 64u, 1, 1);
+
+    // Why: the resolve pass reads the bins the accumulate pass just wrote
+    // (compute -> compute storage-buffer dependency).
+    {
+        VkMemoryBarrier2 accumBarrier{};
+        accumBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        accumBarrier.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        accumBarrier.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+        accumBarrier.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        accumBarrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+        VkDependencyInfo dep{};
+        dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dep.memoryBarrierCount = 1;
+        dep.pMemoryBarriers = &accumBarrier;
+        vkCmdPipelineBarrier2(cmd, &dep);
+    }
+
+    // Resolve: 16x16 thread groups, 3x3 density smoothing + 5x5 glow resolve
+    // into the current frame's layer of the RGBA32F storage image.
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, auroraResolvePipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, auroraPipelineLayout,
+                            0, 1, &auroraDescriptorSet, 0, nullptr);
+    vkCmdPushConstants(cmd, auroraPipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT,
+                       0, sizeof(pc), &pc);
+    vkCmdDispatch(cmd, (kAuroraWidth + 15u) / 16u, (kAuroraHeight + 15u) / 16u, 1);
+
+    // Why: publish the resolve's storage-image writes to the fragment sky
+    // shaders (equirect probe + on-screen sky) that sample binding 33 after
+    // this command buffer's timeline signal. The image stays in GENERAL, so
+    // no layout transition is needed.
+    {
+        VkMemoryBarrier2 imageBarrier{};
+        imageBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        imageBarrier.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        imageBarrier.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+        imageBarrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        imageBarrier.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
+                                     VK_ACCESS_2_SHADER_READ_BIT;
+        VkDependencyInfo dep{};
+        dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dep.memoryBarrierCount = 1;
+        dep.pMemoryBarriers = &imageBarrier;
+        vkCmdPipelineBarrier2(cmd, &dep);
+    }
 }
 
 // ---------- Offscreen equirectangular sky rendering ----------

@@ -53,7 +53,7 @@ layers keep their identity.
 | Night sky | `night` (`NightSettings`): `horizon`, `zenith` (`glm::vec3`), `intensity` (1 = full authored night gradient, 0 = black) |
 | Stars | `stars` (`StarSettings`): `intensity`, `mapEnabled` (`bool`), `mapIntensity`, `mapTiltDeg`, `mapYawDeg` |
 | Moon | `moon` (`MoonSettings`): `enabled` (`bool`), `azimuthDeg`, `elevationDeg` (base position), `distanceKm`, `distanceVariationKm`, `autoOrbit` (`bool`), `orbitPhaseDeg` (live, copied for bookkeeping only), `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint` (`glm::vec3`) |
-| Aurora | `aurora` (`AuroraSettings`): `enabled` (`bool`), `intensity`, `speed`, `coverage`, `height`, `twist`, `iterations` (`int`, 8..48), `glow`, `colorLow`, `colorHigh` (`glm::vec3`) |
+| Aurora | `aurora` (`AuroraSettings`): `enabled` (`bool`), `intensity`, `speed`, `coverage` (density threshold), `height` (elevation top fade), `twist` (nonlinear twist rotation), `iterations` (`int`, 8..48 chaos-game steps per compute sample chain), `glow` (5×5 Gaussian halo weight), `colorLow`, `colorHigh` (`glm::vec3`) |
 | Clouds | `cloudTint` (`glm::vec3`), `cloudExposure`, `cloudDensityScale`, `lowCoverage`, `midCoverage`, `highCoverage`, `lowDensity`, `midDensity`, `highDensity`, `cloudShadowStrength`, `cloudSilverLining`, `cloudAmbientBoost`, `cloudSunForwardG` |
 | Atmosphere | `fogColor` (`glm::vec3`), `fogDensity`, `fogDistanceDensity`, `scatteringScale`, `sunScattering`, `ambientTinting` |
 | Water | `waterTint`, `causticTint` (`glm::vec3`), `waterReflectionScale` |
@@ -72,11 +72,27 @@ renderers and editor tabs by path (`weather/SkySettings.hpp`, ...):
 | `NightSettings` | `NightSettings.hpp` | Night gradient: `horizon`, `zenith` (`glm::vec3`), `intensity` (1 = full authored night gradient, 0 = black); `lerpNight()`. |
 | `StarSettings` | `StarSettings.hpp` | `intensity` (procedural field), `mapEnabled`, `mapIntensity`, `mapTiltDeg`, `mapYawDeg` (Milky Way photo); `lerpStars()`. |
 | `MoonSettings` | `MoonSettings.hpp` | `enabled`, `azimuthDeg`, `elevationDeg`, `distanceKm`, `distanceVariationKm`, `autoOrbit`, `orbitPhaseDeg`, `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint`; `inline constexpr float kMoonRadiusKm = 1737.4f`; `lerpMoon()`. |
-| `AuroraSettings` | `AuroraSettings.hpp` | `enabled` master, `intensity`, `speed`, `coverage`, `height`, `twist`, `iterations` (8..48), `glow`, `colorLow`/`colorHigh` (`glm::vec3`); `lerpAurora()`. |
+| `AuroraSettings` | `AuroraSettings.hpp` | GPU-accumulated chaos-game IFS aurora: `enabled` master, `intensity`, `speed`, `coverage` (threshold `(1-coverage)*2.5`), `height` (elevation top fade), `twist` (nonlinear rotation), `iterations` (8..48 steps per compute sample chain, after burn-in `max(1, iterations/4)`), `glow` (5×5 Gaussian halo weight), `colorLow`/`colorHigh` (`glm::vec3`); `lerpAurora()`. |
 | `CloudSettings` | `CloudSettings.hpp` | Three altitude tiers (height/thickness/coverage/density/scale/wind speed multiplier), global wind response, time scale, detail/lighting terms, tint, exposure and step budgets. |
 | `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms, cloud-shadow softness, quality tier, volumetric budget, `raysEnabled` and the nested `AtmosphericSdfSettings atmosphericSdf` block. `SkySphere::fillSkyUniform` writes zero steps when rays are off, so the shader skips the whole quadrature. The nested SDF block is packed independently of `enabled` and is never captured/written by `WeatherSystem`, so it stays user-owned/live across weather transitions. |
-| `AtmosphericSdfSettings` | `AtmosphericSdfSettings.hpp` | Repeated brush-style SDF atmospheric weather mode: `enabled`, `infiniteRepetition`, `sdfType` (BrushEntry ids 0..12), shape/rotation, primitive parameters, Fibonacci distribution, distance fade/march range, appearance and conservative `boundRadius()`. |
+| `AtmosphericSdfSettings` | `AtmosphericSdfSettings.hpp` | Repeated brush-style SDF atmospheric weather mode: `enabled`, `infiniteRepetition`, `sdfType` (BrushEntry ids 0..12), shape/rotation, primitive parameters, configurable positioning (`positionMode` 0 Fibonacci / 1 blue-noise IGN / 2 Perlin FBM, `fbmFrequency`, `fbmOctaves`, `jitter`, `seed`), distance fade/march range, appearance and conservative `boundRadius()`. |
 | `WindSettings` | `WindSettings.hpp` | Shared ambient wind block; see below. |
+
+`AuroraSettings` is evaluated on the GPU. While `enabled` and `intensity > 0`,
+`shaders/computation/weather/AuroraAccumulate.comp` dispatches 256×256×4
+threads (`AURORA_CHAINS = 4` coincident sample chains per bin; 262144 threads
+= 4096 groups of 64), each thread running one chaos-game sample chain over four
+determinant-weighted affine contractions (sum |det| ~0.50), applying the
+nonlinear twist, carrying a base-4 address and atomically accumulating
+density/address; `AuroraResolve.comp` (16×16 groups, 256 groups) normalises by
+`samples * AURORA_CHAINS` where `samples = max(iterations - burnIn, 1)`,
+applies the 3×3 separable Gaussian `[1,2,1]/4` smoothing (`0.4 * rawCenter +
+0.6 * smoothed`) before coverage/sqrt shaping with `(1 - coverage) * 2.5`,
+blends the 5×5 separable Gaussian glow `[0.0625,0.25,0.375,0.25,0.0625]` and
+writes R = display brightness, G = average address to a 3-layer 256×256
+RGBA32F texture array. The sky shaders sample the layer selected by
+`SkyUniform::auroraFrame` at binding 33 and combine it with the authored
+colours, height fade, intensity and sun-elevation night gate.
 
 ### `weather::WindSettings` (`WindSettings.hpp`)
 
@@ -118,7 +134,8 @@ and is copied verbatim with the scene-environment document.
 | Mode | `enabled` (`bool`), `infiniteRepetition` (`bool`; false = density fades by distance), `sdfType` (`int`, BrushEntry ids 0..12: 0 sphere, 1 box, 2 capsule, 3 octahedron, 4 pyramid, 5 torus, 6 cone, 7 cylinder, 8 tapered cylinder, 9 tapered capsule, 10 SVG extrusion/tapered-capsule fallback, 11 tetrahedron, 12 prism) |
 | Transform | `shapeScale` (`glm::vec3`, same meaning as `BrushEntry::scale`), `rotation` (`glm::vec3`, yaw/pitch/roll degrees matching `Transformation::getRotation`), `rotationSpeed` (`float`, rad/s around world Y) |
 | Primitive | `capsuleA`, `capsuleB` (`glm::vec3`), `capsuleRadius` (`float`), `torusRadii` (`glm::vec2`), `taperedCylinderRadii` (`glm::vec2`), `taperedCapsuleRadii` (`glm::vec2`), `prismSides` (`int`), `prismRadius` (`float`), `prismHalfDepth` (`float`) |
-| Repetition / distance | `spacing` (m), `jitter` (0..0.25 cell units), `seed` (`int`), `fadeStart`, `fadeEnd`, `maxDistance` (m), `steps` (`int`, 16..128) |
+| Positioning | `positionMode` (`int`, default 0: 0 = Fibonacci golden-ratio sequence, 1 = procedural blue-noise via interleaved gradient noise projections with no texture lookup, 2 = Perlin FBM 3D offsets), `fbmFrequency` (`float`, cell-space frequency, clamp 0.01..8, default 0.35), `fbmOctaves` (`int`, clamp 1..8, default 4); offsets are in `[-1,1]^3 * jitter` for all modes |
+| Repetition / distance | `spacing` (m), `jitter` (0..0.25 cell units, offset amplitude for all positioning modes), `seed` (`int`, per-mode sequence/noise offset), `fadeStart`, `fadeEnd`, `maxDistance` (m), `steps` (`int`, 16..128) |
 | Appearance | `opacity` (0..1), `emission`, `roughness` (0..1), `color` (`glm::vec3` albedo/emission tint) |
 
 ```cpp
@@ -258,8 +275,10 @@ public:
   palettes (each carrying its `AuroraSettings`), snow block and foliage
   tint/strength. The weather-system format is version 2: version 1 had no
   aurora block, so a version 1 stream is rejected instead of misread. The
-  enclosing `SceneEnvironment` document is version 3 (version 3 adds the
-  nested `AtmosphereSettings::atmosphericSdf` block; version 2 added aurora).
+  enclosing `SceneEnvironment` document is version 4 (version 4 adds the
+  atmospheric SDF positioning fields `positionMode`/`fbmFrequency`/`fbmOctaves`;
+  version 3 added the nested `AtmosphereSettings::atmosphericSdf` block;
+  version 2 added aurora).
   Targets are borrowed live pointers and are not serialized; `load()` marks the
   system configured and recaptures the water base from the live targets on the
   next write.

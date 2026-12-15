@@ -576,7 +576,7 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
     std::vector<VkWriteDescriptorSet> writes;
     std::vector<VkDescriptorImageInfo> writesImg;
     std::vector<VkDescriptorBufferInfo> writesBuf;
-    writesImg.reserve(16); // 5 texture arrays + 2 RT outputs + star map + 3 moon maps + mix noise (+4 spare; MUST exceed the emplace count — writes[] stores raw pImageInfo pointers into this vector, so any reallocation dangles them)
+    writesImg.reserve(20); // 5 texture arrays + 2 RT outputs + star map + 3 moon maps + aurora + mix noise (+7 spare; MUST exceed the emplace count — writes[] stores raw pImageInfo pointers into this vector, so any reallocation dangles them)
     writesBuf.reserve(14);  // materials + brush map + water params + water render UBO + wind-field UBO + 3 mix tables + RT params (+3 spare; same no-realloc requirement as writesImg)
 
     // Helper to add image write if valid. dstSet is set to the static descriptor set
@@ -641,6 +641,18 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
         moonImage(30, skyRenderer->getMoonAlbedoSampler(), skyRenderer->getMoonAlbedoView());
         moonImage(31, skyRenderer->getMoonNormalSampler(), skyRenderer->getMoonNormalView());
         moonImage(32, skyRenderer->getMoonSurfaceSampler(), skyRenderer->getMoonSurfaceView());
+    }
+    // Binding 33: 3-layer IFS aurora density texture (256x256 RGBA32F 2D
+    // array). The aurora compute resolve pass writes the current frame's
+    // layer in place, so the sampled descriptor pins VK_IMAGE_LAYOUT_GENERAL.
+    if (skyRenderer) {
+        if (skyRenderer->getAuroraView() != VK_NULL_HANDLE) {
+            addImageWrite(33, skyRenderer->getAuroraSampler(), skyRenderer->getAuroraView(),
+                          VK_IMAGE_LAYOUT_GENERAL);
+        } else {
+            std::cerr << "[SceneRenderer::init] Missing aurora texture for descriptor binding 33"
+                      << std::endl;
+        }
     }
     // Create and bind Materials SSBO at binding 5. Require an external MaterialManager.
     materialManagerPtr = materialManager;
@@ -1005,7 +1017,7 @@ void SceneRenderer::initDescriptorBuffers(VulkanApp* app) {
     // VUID-vkGetDescriptorSetLayoutBindingOffsetEXT-binding-08021.
     static constexpr uint32_t kSet0Bindings[] = {
         0u, 1u, 2u, 3u, 5u, 6u, 7u, 10u, 12u, 13u, 14u, 15u, 16u, 17u, 18u,
-        19u, 20u, 27u, 28u, 29u, 30u, 31u, 32u
+        19u, 20u, 27u, 28u, 29u, 30u, 31u, 32u, 33u
     };
     for (uint32_t binding : kSet0Bindings) {
         VkDeviceSize off = 0;
@@ -1107,6 +1119,10 @@ void SceneRenderer::writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArray
             moonImage(30, skyRenderer->getMoonAlbedoSampler(), skyRenderer->getMoonAlbedoView());
             moonImage(31, skyRenderer->getMoonNormalSampler(), skyRenderer->getMoonNormalView());
             moonImage(32, skyRenderer->getMoonSurfaceSampler(), skyRenderer->getMoonSurfaceView());
+            // Binding 33: 3-layer IFS aurora density texture, written in place
+            // by the compute resolve pass (GENERAL layout).
+            wImg(33, skyRenderer->getAuroraSampler(), skyRenderer->getAuroraView(),
+                 VK_IMAGE_LAYOUT_GENERAL);
         }
         // Binding 5: materials SSBO. Binding 7: water params SSBO.
         // NOTE: vkGetDescriptorEXT forbids VK_WHOLE_SIZE ranges
@@ -1220,9 +1236,10 @@ bool SceneRenderer::descriptorBufferBindActive(VulkanApp* app) const {
 }
 
 StaticTextureSignature SceneRenderer::currentStaticSignature(TextureArrayManager* textureArrayManager) const {
-    // Sky UBO binding 6 and image bindings 29-32 (star photo + lunar maps) are
-    // init-only: they are written once during SceneRenderer::init() and never
-    // rebound by the texture-array refresh path.
+    // Sky UBO binding 6 and image bindings 29-33 (star photo + lunar maps +
+    // aurora density array) are init-only: they are written once during
+    // SceneRenderer::init() and never rebound by the texture-array refresh
+    // path.
     StaticTextureSignature sig{};
     if (textureArrayManager) {
         sig.textureVersion = textureArrayManager->getVersion();

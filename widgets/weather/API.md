@@ -74,13 +74,19 @@ void weather_ui::drawWindParticlesTab(Context&);
 panel's `renderContent()` entry point in [`components/`](components/API.md).
 
 `drawWeatherTab` shows the computed target's `night`, `stars`, `moon` and
-`aurora` groups (aurora enabled/intensity/iterations), a live Atmospheric SDF
-summary from `ctx.atmosphericSdf.currentSettings()` (enabled, type name,
-spacing, opacity) and derives the apparent moon diameter from the live
-`ctx.moon.settings()` (phase-eccentricity distance). `drawSeasonTab` edits `WeatherSystem::activeSeasonState()`,
+`aurora` groups (aurora enabled/intensity/iterations, the last as chaos-game
+steps per compute sample chain), a live Atmospheric SDF summary from
+`ctx.atmosphericSdf.currentSettings()` (enabled, type name, spacing, opacity)
+and derives the apparent moon diameter from the live `ctx.moon.settings()`
+(phase-eccentricity distance). The Atmospheric SDF tab edits the live block
+with configurable Positioning (Fibonacci / Blue Noise / Perlin FBM), Seed and
+Jitter for all modes, a Blue Noise note (procedural interleaved-gradient noise
+hash, no texture lookup), and Perlin FBM Frequency (0.01..8) / Octaves (1..8)
+controls when Perlin FBM is selected. `drawSeasonTab` edits `WeatherSystem::activeSeasonState()`,
 including the selected palette's `aurora` block (enable, intensity, speed,
-coverage, height, twist, glow, clamped IFS iterations 8..48, low/high
-colours), and notes that the Aurora tab is the immediate live editor.
+coverage, height, twist, glow, clamped IFS iterations 8..48 (chaos-game steps
+per compute sample chain), low/high colours), and notes that the Aurora tab is
+the immediate live editor.
 `drawSnowTab` edits `WeatherSystem::activeSeasonState().snow` (dynamic snow,
 temperature/lapse, slope, SDF height, colour/roughness).
 

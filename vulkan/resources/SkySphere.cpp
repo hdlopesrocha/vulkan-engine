@@ -44,6 +44,7 @@ void SkySphere::init(VulkanApp* app, SkySettings& settings,
         const float w = static_cast<float>(std::max(app->getWidth(), 1));
         const float h = static_cast<float>(std::max(app->getHeight(), 1));
         data.invScreenSize = glm::vec2(1.0f / w, 1.0f / h);
+        data.auroraFrame = static_cast<float>(app->getCurrentFrame() % 3u);
     }
     memcpy(skyBuffer.mappedData, &data, static_cast<size_t>(sbSize));
 
@@ -295,7 +296,13 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
             default:
                 break;
         }
-        out.atmSdfExtras = glm::vec4(static_cast<float>(s.seed), 0.0f, 0.0f, 0.0f);
+        // x seed, y positioning mode (0 Fibonacci, 1 blue noise, 2 Perlin FBM),
+        // z cell-space FBM frequency, w FBM octaves.
+        out.atmSdfExtras = glm::vec4(
+            static_cast<float>(s.seed),
+            static_cast<float>(std::clamp(s.positionMode, 0, 2)),
+            std::clamp(s.fbmFrequency, 0.01f, 8.0f),
+            static_cast<float>(std::clamp(s.fbmOctaves, 1, 8)));
     }
 
     // ── Dynamic ground snow (weather/SnowSettings) ──
@@ -353,6 +360,7 @@ void SkySphere::update(VulkanApp* app) {
         const float w = static_cast<float>(std::max(app->getWidth(), 1));
         const float h = static_cast<float>(std::max(app->getHeight(), 1));
         skyData.invScreenSize = glm::vec2(1.0f / w, 1.0f / h);
+        skyData.auroraFrame = static_cast<float>(app->getCurrentFrame() % 3u);
     }
     memcpy(skyBuffer.mappedData, &skyData, static_cast<size_t>(skyBufferSize));
 }

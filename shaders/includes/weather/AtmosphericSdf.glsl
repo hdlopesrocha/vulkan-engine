@@ -3,21 +3,27 @@
 
 // ── Atmospheric SDF weather mode ────────────────────────────────────────────
 // Raymarches an infinite / distance-faded field of brush SDF primitives placed
-// with a 3D Fibonacci (golden-ratio) low-discrepancy sequence and composites
-// it in the final post pass before the scene atmosphere. The primitive shapes
-// come from the exact same include the brush preview and octree/brush field
-// use (../brush/BrushSdfPrimitives.glsl), driven by the sky.atmSdf* fields in
-// the canonical SkyUniform block (weather/AtmosphericSdfSettings).
+// by one of three configurable positioning systems and composites it in the
+// final post pass before the scene atmosphere. The primitive shapes come from
+// the exact same include the brush preview and octree/brush field use
+// (../brush/BrushSdfPrimitives.glsl), driven by the sky.atmSdf* fields in the
+// canonical SkyUniform block (weather/AtmosphericSdfSettings).
 //
 // Placement comes from integer lattice cells of size `spacing`. Every cell
 // owns one repetition center at
-//     (vec3(c) + fibOffset(c) * jitter) * spacing
-// where fibOffset() is a 3D golden-ratio sequence in [-1, 1]^3. Jitter is
-// clamped to <= 0.25, so every center stays within +/-0.25 cells of its
-// lattice point, so the 2x2x2 cells around the floor cell are the candidate
-// neighborhood for the ray point. A shape whose bound radius exceeds about
-// half the spacing can extend beyond that neighborhood and be clipped; keep
-// `spacing` comfortably larger than the shape's conservative bound radius.
+//     (vec3(c) + offset(c) * jitter) * spacing
+// where offset(c) is in [-1, 1]^3 and comes from:
+//   * positionMode 0 (default): 3D Fibonacci/golden-ratio low-discrepancy
+//     sequence, no rg... dependency (the original look);
+//   * positionMode 1: procedural blue-noise offsets from interleaved gradient
+//     noise (IGN) projections of the cell lattice, no texture lookup;
+//   * positionMode 2: 3D Perlin FBM offsets sampled at the cell coordinate
+//     (`fbmFrequency` cells^-1, `fbmOctaves`, `seed`), using noise/Perlin.glsl.
+// Jitter is clamped to <= 0.25, so every center stays within +/-0.25 cells of
+// its lattice point, and the 2x2x2 cells around the floor cell are the
+// candidate neighborhood for the ray point. A shape whose bound radius exceeds
+// about half the spacing can extend beyond that neighborhood and be clipped;
+// keep `spacing` comfortably larger than the shape's conservative bound radius.
 // Infinite repetition keeps every cell; distance-fade mode gives each cell a
 // deterministic per-cell density fade between fadeStart and fadeEnd relative
 // to the camera, driven by a cheap priority hash, so shapes disappear smoothly
@@ -31,15 +37,20 @@
 //     whole cells with a sphere test; a radius smaller than the true shape
 //     extent can clip shapes, and shapes larger than ~half of `spacing` can
 //     spill outside the 2x2x2 candidate neighborhood and be clipped there too.
+//   * Perlin FBM positioning evaluates 3 scalar fBm fields per candidate cell
+//     per ray-march step (octaves scale the cost); lower Steps/octaves if the
+//     frame budget is tight. Blue-noise and Fibonacci are pure arithmetic.
+//   * Blue-noise mode is a procedural blue-noise-like hash (IGN), not a
+//     precomputed blue-noise texture.
 //   * Ray steps use a conservative 0.7 SDF factor; thin shapes can be stepped
 //     over at large distances, so the march trades accuracy for the bounded
 //     step count.
 //
 // Requires: the canonical `sky` SkyUniform block (set=0 binding=6 in the scene
-// set, binding=21 in the post-process set). No Perlin / effects / composite
-// dependency is pulled in.
+// set, binding=21 in the post-process set) and noise/Perlin.glsl for FBM mode.
 
 #include "../brush/BrushSdfPrimitives.glsl"
+#include "../noise/Perlin.glsl"
 
 // Quaternion product in xyzw order (a applied after b: rotate by b, then a).
 vec4 atmosphericSdfQuatMul(vec4 a, vec4 b) {
@@ -63,11 +74,69 @@ bool atmosphericSdfFiniteSettings() {
            atmosphericSdfFinite4(sky.atmSdfExtras);
 }
 
+// Interleaved gradient noise (Jimenez): a cheap procedural blue-noise-like
+// dither pattern used for the blue-noise positioning mode.
+float atmosphericSdfIgn(vec2 uv) {
+    return fract(52.9829189 * fract(dot(uv, vec2(0.06711056, 0.00583715))));
+}
+
+// Blue-noise positioning: project the 3D cell lattice onto three rotated 2D
+// IGN planes (one per offset axis), offset by seed and channel so each axis has
+// a distinct high-frequency pattern. Returns a value in [0,1).
+float atmosphericSdfBlueNoise(ivec3 cell, int channel, float seed) {
+    vec3 f = vec3(cell) + vec3(seed * 0.137, seed * 0.293, seed * 0.419);
+    vec2 uv;
+    if (channel == 0) {
+        uv = f.xy;
+    } else if (channel == 1) {
+        uv = f.yz + vec2(17.31, 41.17);
+    } else {
+        uv = f.zx + vec2(-29.53, 11.71);
+    }
+    uv += float(channel) * vec2(73.1, 41.7);
+    return atmosphericSdfIgn(uv);
+}
+
+// Perlin FBM positioning: three decorrelated scalar fBm fields evaluated at the
+// cell coordinate (cell-space frequency, octaves) and clamped to [-1,1]^3.
+vec3 atmosphericSdfFbmOffset(ivec3 cell, float seed, float frequency,
+                             int octaves) {
+    float s = mod(seed, 4096.0);
+    vec3 q = vec3(cell) * frequency
+           + vec3(s * 0.137, s * 0.293, s * 0.419);
+    float nx = fbm(q, octaves, 0.5, 2.0);
+    float ny = fbm(q + vec3(17.31, 5.73, 41.17), octaves, 0.5, 2.0);
+    float nz = fbm(q + vec3(-29.53, 43.19, 11.71), octaves, 0.5, 2.0);
+    return clamp(vec3(nx, ny, nz) * 1.5, vec3(-1.0), vec3(1.0));
+}
+
+// Per-cell offset in [-jitter, jitter]^3 for the selected positioning system.
+vec3 atmosphericSdfCellOffset(ivec3 cell, int positionMode, float jitter,
+                              float seed, float fbmFrequency, int fbmOctaves) {
+    vec3 offset;
+    if (positionMode == 1) {
+        offset = vec3(atmosphericSdfBlueNoise(cell, 0, seed),
+                      atmosphericSdfBlueNoise(cell, 1, seed),
+                      atmosphericSdfBlueNoise(cell, 2, seed)) * 2.0 - 1.0;
+    } else if (positionMode == 2) {
+        offset = atmosphericSdfFbmOffset(cell, seed, fbmFrequency,
+                                         fbmOctaves);
+    } else {
+        // Fibonacci / golden-ratio low-discrepancy sequence.
+        float fi = float(cell.x) + 57.0 * float(cell.y) +
+                   113.0 * float(cell.z) + seed;
+        offset = fract(fi * vec3(0.61803398875, 0.75487766625,
+                                 0.56984029099)) * 2.0 - 1.0;
+    }
+    return offset * jitter;
+}
+
 // Minimum over the 8 candidate cells around `p` (the floor cell and its +X/+Y/
 // +Z neighbors). `ro` is the camera origin for the per-cell distance fade.
 // Returns a large value when every cell is faded out so the marcher advances
 // past the field instead of registering a false hit.
 float atmosphericSdfField(vec3 p, vec3 ro, float spacing, float jitter,
+                          int positionMode, float fbmFrequency, int fbmOctaves,
                           bool infinite, float fadeStart, float fadeEnd,
                           float boundRadius, vec3 scale, vec4 rot,
                           uint type, vec4 params0, vec4 params1, float seed) {
@@ -78,13 +147,15 @@ float atmosphericSdfField(vec3 p, vec3 ro, float spacing, float jitter,
         for (int dy = 0; dy <= 1; ++dy) {
             for (int dz = 0; dz <= 1; ++dz) {
                 ivec3 cell = base + ivec3(dx, dy, dz);
-                // Golden-ratio / Fibonacci sequence: the same scalar index
-                // drives the 3D placement offset and the density priority.
+                // Scalar cell index used by the per-cell density priority
+                // hash; the positioning modes own the center offsets.
                 float fi = float(cell.x) + 57.0 * float(cell.y) +
                            113.0 * float(cell.z) + seed;
-                vec3 offset = fract(fi * vec3(0.61803398875, 0.75487766625,
-                                              0.56984029099)) * 2.0 - 1.0;
-                vec3 center = (vec3(cell) + offset * jitter) * spacing;
+                vec3 center = (vec3(cell) +
+                               atmosphericSdfCellOffset(cell, positionMode,
+                                                        jitter, seed,
+                                                        fbmFrequency,
+                                                        fbmOctaves)) * spacing;
 
                 if (!infinite) {
                     float dCam = length(center - ro);
@@ -110,7 +181,8 @@ float atmosphericSdfField(vec3 p, vec3 ro, float spacing, float jitter,
 // Four-tap tetrahedral gradient of the shared field. Returns vec3(0) when the
 // gradient is degenerate so the caller can fall back to -rd.
 vec3 atmosphericSdfGradient(vec3 p, vec3 ro, float h,
-                            float spacing, float jitter, bool infinite,
+                            float spacing, float jitter, int positionMode,
+                            float fbmFrequency, int fbmOctaves, bool infinite,
                             float fadeStart, float fadeEnd, float boundRadius,
                             vec3 scale, vec4 rot, uint type, vec4 params0,
                             vec4 params1, float seed) {
@@ -118,18 +190,22 @@ vec3 atmosphericSdfGradient(vec3 p, vec3 ro, float h,
     const vec3 k1 = vec3(-1.0, -1.0,  1.0);
     const vec3 k2 = vec3(-1.0,  1.0, -1.0);
     const vec3 k3 = vec3( 1.0,  1.0,  1.0);
-    vec3 g = k0 * atmosphericSdfField(p + k0 * h, ro, spacing, jitter, infinite,
-                                      fadeStart, fadeEnd, boundRadius, scale, rot,
-                                      type, params0, params1, seed)
-           + k1 * atmosphericSdfField(p + k1 * h, ro, spacing, jitter, infinite,
-                                      fadeStart, fadeEnd, boundRadius, scale, rot,
-                                      type, params0, params1, seed)
-           + k2 * atmosphericSdfField(p + k2 * h, ro, spacing, jitter, infinite,
-                                      fadeStart, fadeEnd, boundRadius, scale, rot,
-                                      type, params0, params1, seed)
-           + k3 * atmosphericSdfField(p + k3 * h, ro, spacing, jitter, infinite,
-                                      fadeStart, fadeEnd, boundRadius, scale, rot,
-                                      type, params0, params1, seed);
+    vec3 g = k0 * atmosphericSdfField(p + k0 * h, ro, spacing, jitter,
+                                      positionMode, fbmFrequency, fbmOctaves,
+                                      infinite, fadeStart, fadeEnd, boundRadius,
+                                      scale, rot, type, params0, params1, seed)
+           + k1 * atmosphericSdfField(p + k1 * h, ro, spacing, jitter,
+                                      positionMode, fbmFrequency, fbmOctaves,
+                                      infinite, fadeStart, fadeEnd, boundRadius,
+                                      scale, rot, type, params0, params1, seed)
+           + k2 * atmosphericSdfField(p + k2 * h, ro, spacing, jitter,
+                                      positionMode, fbmFrequency, fbmOctaves,
+                                      infinite, fadeStart, fadeEnd, boundRadius,
+                                      scale, rot, type, params0, params1, seed)
+           + k3 * atmosphericSdfField(p + k3 * h, ro, spacing, jitter,
+                                      positionMode, fbmFrequency, fbmOctaves,
+                                      infinite, fadeStart, fadeEnd, boundRadius,
+                                      scale, rot, type, params0, params1, seed);
     float gLen = length(g);
     if (!(gLen > 1.0e-8) || isinf(gLen)) return vec3(0.0);
     return g / gLen;
@@ -166,6 +242,9 @@ vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance,
     vec4 params0 = sky.atmSdfPrimitive0;
     vec4 params1 = sky.atmSdfPrimitive1;
     float seed = sky.atmSdfExtras.x;
+    int positionMode = int(clamp(sky.atmSdfExtras.y + 0.5, 0.0, 2.0));
+    float fbmFrequency = clamp(sky.atmSdfExtras.z, 0.01, 8.0);
+    int fbmOctaves = int(clamp(sky.atmSdfExtras.w + 0.5, 1.0, 8.0));
     vec3 color = max(sky.atmSdfColor.rgb, vec3(0.0));
     float emission = sky.atmSdfMaterial.z;
     float roughness = clamp(sky.atmSdfMaterial.w, 0.0, 1.0);
@@ -199,7 +278,8 @@ vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance,
         if (i >= steps) break;
         if (t > maxDist) break;
         vec3 p = ro + dir * t;
-        float d = atmosphericSdfField(p, ro, spacing, jitter, infinite,
+        float d = atmosphericSdfField(p, ro, spacing, jitter, positionMode,
+                                      fbmFrequency, fbmOctaves, infinite,
                                       fadeStart, fadeEnd, boundRadius, scale,
                                       rot, type, params0, params1, seed);
         if (isnan(d)) break;
@@ -215,9 +295,10 @@ vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance,
 
     vec3 hitP = ro + dir * hitT;
     float eps2 = max(eps, spacing * 0.002);
-    vec3 n = atmosphericSdfGradient(hitP, ro, eps2, spacing, jitter, infinite,
-                                    fadeStart, fadeEnd, boundRadius, scale, rot,
-                                    type, params0, params1, seed);
+    vec3 n = atmosphericSdfGradient(hitP, ro, eps2, spacing, jitter,
+                                    positionMode, fbmFrequency, fbmOctaves,
+                                    infinite, fadeStart, fadeEnd, boundRadius,
+                                    scale, rot, type, params0, params1, seed);
     if (dot(n, n) < 1.0e-8) n = -dir;
 
     // Shading: ambient sky + sun diffuse + Blinn-Phong spec + emission/rim.
