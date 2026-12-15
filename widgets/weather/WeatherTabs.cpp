@@ -197,9 +197,16 @@ void drawWeatherTab(Context& ctx) {
                 target.moon.distanceKm,
                 apparentMoonDiameterDeg(ctx.moon.settings()),
                 target.moon.autoOrbit ? "on" : "off");
-    ImGui::Text("Aurora: %s, intensity %.2f, iterations %d",
+    ImGui::Text("Aurora: %s, type %s, intensity %.2f, iterations %d",
                 target.aurora.enabled ? "enabled" : "disabled",
+                kAuroraTypeNames[std::clamp(static_cast<int>(target.aurora.type),
+                                            0, kAuroraTypeCount - 1)],
                 target.aurora.intensity, target.aurora.iterations);
+    if (target.aurora.enabled && target.sunElevationDeg > 0.0f) {
+        ImGui::TextDisabled(
+            "  Aurora is night-only: select Night below (or lower the sun in "
+            "the Lights tab) to see it.");
+    }
     {
         const AtmosphericSdfSettings& sdf = ctx.atmosphericSdf.currentSettings();
         const int sdfType = std::clamp(sdf.sdfType, 0,
@@ -355,7 +362,17 @@ void drawSeasonTab(Context& ctx) {
         ImGuiHelpers::SectionTitle("Aurora");
         ImGuiComponents::ColSeparator();
         boolField("Aurora Enabled", &s.aurora.enabled,
-                  "Master toggle for the IFS aurora ribbons in this palette.");
+                  "Master toggle for the aurora ribbons in this palette.");
+        int auroraType = std::clamp(static_cast<int>(s.aurora.type), 0,
+                                    kAuroraTypeCount - 1);
+        if (ImGui::Combo("Aurora Type", &auroraType, kAuroraTypeNames,
+                         kAuroraTypeCount)) {
+            s.aurora.type = static_cast<AuroraType>(auroraType);
+            edited = true;
+        }
+        ImGuiHelpers::SetTooltipIfHovered(
+            "Aurora pattern: IFS Fractal, Ridged Noise, Plasma Curtain,\n"
+            "Plasma Vortex or Vertical Volumetric.");
         floatField("Aurora Intensity", &s.aurora.intensity, 0.0f, 3.0f, "%.2f",
                    "Overall ribbon radiance multiplier.");
         floatField("Aurora Speed", &s.aurora.speed, 0.0f, 5.0f, "%.2f",
@@ -376,6 +393,10 @@ void drawSeasonTab(Context& ctx) {
                    "Ribbon colour near the low/horizon end.");
         colorField("Aurora Color High", s.aurora.colorHigh,
                    "Ribbon colour near the high/zenith end.");
+        if (s.aurora.enabled && ctx.weather.computeTarget().sunElevationDeg > 0.0f) {
+            ImGui::TextDisabled(
+                "Aurora is night-only: select Night in the Weather tab to see it.");
+        }
         ImGui::TextDisabled("The immediate live editor is the Aurora tab.");
     });
 
@@ -746,7 +767,25 @@ void drawSkyTab(Context& ctx) { ctx.sky.renderContent(); }
 void drawNightTab(Context& ctx) { ctx.night.renderContent(); }
 void drawStarTab(Context& ctx) { ctx.stars.renderContent(); }
 void drawMoonTab(Context& ctx) { ctx.moon.renderContent(); }
-void drawAuroraTab(Context& ctx) { ctx.aurora.renderContent(); }
+void drawAuroraTab(Context& ctx) {
+    if (ctx.aurora.renderContent()) {
+        // The live Aurora tab is an immediate editor; keep the active season
+        // palette in sync so a type/enable/colour choice survives a later
+        // time-of-day, weather or season transition.
+        ctx.weather.activeSeasonState().aurora = ctx.aurora.currentSettings();
+        ctx.weather.notifySeasonEdited();
+    }
+    if (ctx.weather.enabled() &&
+        ctx.weather.computeTarget().sunElevationDeg > 0.0f) {
+        ImGui::Separator();
+        ImGui::TextWrapped(
+            "Aurora is night-only: lower the sun or switch Time of Day to Night "
+            "to see the selected pattern.");
+        if (ImGui::Button("Switch to Night")) {
+            ctx.weather.setTimeOfDay(weather::TimeOfDay::Night);
+        }
+    }
+}
 void drawCloudsTab(Context& ctx) { ctx.clouds.renderContent(); }
 void drawAtmosphereTab(Context& ctx) { ctx.atmosphere.renderContent(); }
 void drawAtmosphericSdfTab(Context& ctx) { ctx.atmosphericSdf.renderContent(); }

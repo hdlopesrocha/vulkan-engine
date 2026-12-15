@@ -7,7 +7,8 @@ Helper scripts for validation, benchmarking, visual comparison, asset conversion
 | File / folder | Purpose |
 |---|---|
 | `test_atmosphere.sh`, `test_atmosphere_math.sh`, `test_cloud_shadow_consistency.sh` | Atmosphere acceptance sweeps: fog, height fog, aerial perspective, scattering, cloud-shadow transmittance and drift consistency; the math test compiles `tests/atmosphere_math_test.cpp`. |
-| `test_sky_stars.sh`, `test_sky_celestial.sh` | Night-sky regressions: direction-space star field stability and the Milky Way photograph plus moon reddening/visibility. |
+| `test_sky_stars.sh`, `test_sky_celestial.sh` | Night-sky regressions: direction-space star field stability and the Milky Way photograph plus moon reddening/visibility. The switchable-aurora night-sky regression is `test_sky_aurora.sh`. |
+| `test_sky_aurora.sh` | Switchable-aurora night-sky capture regression: captures the night TestScene with aurora off and all five selectable types (`IFS Fractal`, `Ridged Noise`, `Plasma Curtain`, `Plasma Vortex`, `Vertical Volumetric`), checks A/B image differences versus off and pairwise type separation, verifies `VULKAN_AURORA_TYPE` reaches the live block via the logged `auroraType=<display name>`, and requires validation-clean logs; writes `logs/aurora/{off,ifs,ridged,plasma,vortex,vertical}.{png,log}`. |
 | `test_raymarch_displacement.sh`, `bench_raymarch_displacement.sh` | Acceptance sweep and deterministic A/B timing for true raymarched displacement. |
 | `compare_raymarch_eps.sh`, `compare_raymarch_param.sh` | A/B captures for the screen-space hit epsilon and the parametric child-exit path, compared with ImageMagick. |
 | `test_droplets.sh` | Headless droplet-physics test on lavapipe/Xvfb, checking falling, collision, settling and reseeding. |

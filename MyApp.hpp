@@ -66,6 +66,7 @@
 #include "utils/LayerFoliage.hpp"
 #include "scenes/RemoteScene.hpp"
 #include "widgets/SettingsWidget.hpp"
+#include "weather/AuroraType.hpp"
 #include "weather/CloudSettings.hpp"
 #include "weather/SkySettings.hpp"
 #include "weather/WeatherSystem.hpp"
@@ -3664,15 +3665,18 @@ public:
         const bool grassImpostorsEnabled =
             settings.vegetationEnabled && settings.impostorDistance > 0.0f;
 
-        // GPU IFS aurora density compute: active when the sky renderer owns its
-        // aurora texture and the live AuroraSettings are enabled with positive
-        // intensity. Evaluated on the main thread so the launch decision and
-        // the sky/solid waits on tlAurora agree for this frame.
+        // GPU IFS aurora density compute: active only for AuroraType::Ifs when
+        // the sky renderer owns its aurora texture and the live AuroraSettings
+        // are enabled with positive intensity. Types 1..4 are evaluated
+        // procedurally in the sky shader and skip the compute dispatch.
+        // Evaluated on the main thread so the launch decision and the
+        // sky/solid waits on tlAurora agree for this frame.
         const bool auroraComputeActive =
             sceneRenderer && sceneRenderer->skyRenderer &&
             sceneRenderer->skyRenderer->getAuroraView() != VK_NULL_HANDLE &&
             sceneRenderer->getSkySettings().aurora.enabled &&
-            sceneRenderer->getSkySettings().aurora.intensity > 0.0f;
+            sceneRenderer->getSkySettings().aurora.intensity > 0.0f &&
+            sceneRenderer->getSkySettings().aurora.type == AuroraType::Ifs;
 
         // ── Solid scene pass (sky offscreen + depth prepass + color pass) ──
         // Recorded on its OWN command buffer (solidCmd) and submitted to the
@@ -4009,7 +4013,9 @@ public:
                 clouds.cloudTint.r, clouds.cloudTint.g, clouds.cloudTint.b,
                 clouds.silverLining, clouds.ambientBoost, clouds.sunForwardG,
                 static_cast<float>(clouds.raymarchSteps), static_cast<float>(clouds.lightSteps),
-                sky.aurora.enabled ? 1.0f : 0.0f, sky.aurora.intensity,
+                sky.aurora.enabled ? 1.0f : 0.0f,
+                static_cast<float>(static_cast<int>(sky.aurora.type)),
+                sky.aurora.intensity,
                 sky.aurora.speed, sky.aurora.coverage, sky.aurora.height,
                 sky.aurora.twist, static_cast<float>(sky.aurora.iterations),
                 sky.aurora.glow,

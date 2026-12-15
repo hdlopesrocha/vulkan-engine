@@ -919,7 +919,9 @@ void SkyRenderer::recordAuroraCompute(VulkanApp* app, VkCommandBuffer cmd, uint3
         auroraBins.buffer == VK_NULL_HANDLE)
         return;
     const AuroraSettings& a = skySettings_->aurora;
-    if (!a.enabled || a.intensity <= 0.0f) return;
+    // Only the IFS pattern accumulates the texture array; types 1..4 are
+    // evaluated procedurally in shaders/includes/weather/Aurora.glsl.
+    if (!a.enabled || a.intensity <= 0.0f || a.type != AuroraType::Ifs) return;
 
     const uint32_t iterations = static_cast<uint32_t>(
         std::clamp(a.iterations, 8, static_cast<int>(kAuroraMaxIterations)));

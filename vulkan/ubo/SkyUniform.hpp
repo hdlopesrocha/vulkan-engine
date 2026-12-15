@@ -138,14 +138,18 @@ struct alignas(16) SkyUniform {
     // 1 when the real lunar albedo/normal/surface maps are loaded and bound
     // at 30/31/32; 0 uses the procedural moon disc.
     uint32_t moonTexturesEnabled = 0u;             // offset 480
-    // 12 B std140 pad (offsets 484..495): the next member is a vec3 and must
-    // start on a 16-byte boundary.
+    // Aurora pattern selector (weather/AuroraType.hpp), 0..4. This occupies the
+    // first 4 bytes of the former 12-byte std140 pad; the next vec3 still
+    // starts on its 16-byte boundary at offset 496.
+    float auroraType = 0.0f;                       // offset 484
+    // 8 B std140 pad (offsets 488..495).
 
     // ── Aurora (weather/AuroraSettings) ──
     // IFS "flame" density accumulated by the GPU chaos-game compute passes
     // (shaders/computation/weather/) and sampled by
-    // shaders/includes/weather/Aurora.glsl through binding 33. auroraCoverage,
-    // auroraTwist, auroraIterations and auroraGlow drive the compute passes;
+    // shaders/includes/weather/Aurora.glsl through binding 33; types 1..4 are
+    // evaluated procedurally in that shader from the same block. auroraCoverage,
+    // auroraTwist, auroraIterations and auroraGlow drive the IFS compute passes;
     // auroraTime is the global sky clock scaled by auroraSpeed. Enabled == 0
     // makes the sky shader early-out to black. auroraFrame selects the
     // per-frame layer of the 3-layer aurora texture array.
@@ -291,6 +295,7 @@ static_assert(offsetof(SkyUniform, snowReferenceAltitude) == 460, "snowReference
 static_assert(offsetof(SkyUniform, snowColor) == 464, "snowColor offset");
 static_assert(offsetof(SkyUniform, snowRoughness) == 476, "snowRoughness offset");
 static_assert(offsetof(SkyUniform, moonTexturesEnabled) == 480, "moonTexturesEnabled offset");
+static_assert(offsetof(SkyUniform, auroraType) == 484, "auroraType offset");
 static_assert(offsetof(SkyUniform, auroraColorLow) == 496, "auroraColorLow offset");
 static_assert(offsetof(SkyUniform, auroraIntensity) == 508, "auroraIntensity offset");
 static_assert(offsetof(SkyUniform, auroraColorHigh) == 512, "auroraColorHigh offset");

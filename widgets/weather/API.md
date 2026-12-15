@@ -75,8 +75,8 @@ void weather_ui::drawWindParticlesTab(Context&);
 panel's `renderContent()` entry point in [`components/`](components/API.md).
 
 `drawWeatherTab` shows the computed target's `night`, `stars`, `moon` and
-`aurora` groups (aurora enabled/intensity/iterations, the last as chaos-game
-steps per compute sample chain), a live Atmospheric SDF summary from
+`aurora` groups (aurora enabled/type display name/intensity/iterations, the
+last as chaos-game steps per compute sample chain), a live Atmospheric SDF summary from
 `ctx.atmosphericSdf.currentSettings()` (enabled, type name, spacing, opacity)
 and derives the apparent moon diameter from the live `ctx.moon.settings()`
 (phase-eccentricity distance). The Atmospheric SDF tab edits the live block
@@ -87,10 +87,18 @@ FBM Frequency (0.01..8) / Octaves (1..8) controls when Perlin FBM is selected,
 and a default-off Organic Rotation toggle in the SDF Shape section whose
 per-cell noise-driven tumbling replaces the uniform world-Y spin
 (`Rotation Speed` then scales the tumble rate, 0 = intrinsic 0.5 rad/s). `drawSeasonTab` edits `WeatherSystem::activeSeasonState()`,
-including the selected palette's `aurora` block (enable, intensity, speed,
-coverage, height, twist, glow, clamped IFS iterations 8..48 (chaos-game steps
-per compute sample chain), low/high colours), and notes that the Aurora tab is
-the immediate live editor.
+including the selected palette's `aurora` block (enable, **Aurora Type** combo
+over `kAuroraTypeNames`, intensity, speed, coverage, height, twist, glow,
+clamped IFS iterations 8..48 (chaos-game steps per compute sample chain),
+low/high colours), and notes that the Aurora tab is the immediate live editor.
+`drawAuroraTab` calls `ctx.aurora.renderContent()`; when it returns `true` it
+copies `ctx.aurora.currentSettings()` into
+`ctx.weather.activeSeasonState().aurora` and calls
+`ctx.weather.notifySeasonEdited()`, so live edits persist across transitions.
+When `ctx.weather.enabled()` and
+`ctx.weather.computeTarget().sunElevationDeg > 0` it also draws a night-only
+note and a **Switch to Night** button that calls
+`ctx.weather.setTimeOfDay(weather::TimeOfDay::Night)`.
 `drawSnowTab` edits `WeatherSystem::activeSeasonState().snow` (dynamic snow,
 temperature/lapse, slope, SDF height, colour/roughness).
 `drawDustTab` edits `WeatherSystem::activeSeasonState().dust` (`weather::DustSettings`):

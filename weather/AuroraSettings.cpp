@@ -11,6 +11,9 @@ AuroraSettings lerpAurora(const AuroraSettings& from, const AuroraSettings& to,
                           float t) {
     AuroraSettings out;
     out.enabled = detail::pickAtHalf(from.enabled, to.enabled, t);
+    const AuroraType switchedType = t < 0.5f ? from.type : to.type;
+    out.type = static_cast<AuroraType>(
+        std::clamp(static_cast<int>(switchedType), 0, kAuroraTypeCount - 1));
     out.intensity = detail::mixf(from.intensity, to.intensity, t);
     out.speed = detail::mixf(from.speed, to.speed, t);
     out.coverage = detail::mixf(from.coverage, to.coverage, t);

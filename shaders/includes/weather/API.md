@@ -1,9 +1,9 @@
 # `shaders/includes/weather/` API
 
 The complete weather/environment shader library: atmosphere and fog, three-tier
-SDF clouds, direction-space stars and the celestial star map/moon, IFS aurora
-curtains, the shared wind field, the Gerstner water surface, procedural ground
-flying dust and dynamic ground snow.
+SDF clouds, direction-space stars and the celestial star map/moon, switchable
+IFS/procedural aurora curtains, the shared wind field, the Gerstner water
+surface, procedural ground flying dust and dynamic ground snow.
 
 ## Entry points / bindings
 
@@ -39,9 +39,12 @@ requires the canonical `SkyUniform` block as `sky` (set 0 binding 6).
 block (set 0 binding 27, declared by `WindField.glsl`, which `Dust.glsl`
 includes); it also includes `../noise/Perlin.glsl` and `../sdf/SdfNoise.glsl`
 itself and is fragment-stage only because its march dithers with `gl_FragCoord`.
-`Aurora.glsl` requires `sky` and `skyAuroraTex` (binding 33), and includes
-`AuroraIfs.glsl` itself (which pulls `noise/Perlin.glsl`);
-`AuroraIfs.glsl` has no descriptor bindings. `AtmosphericSdf.glsl`
+`Aurora.glsl` requires `sky` and `skyAuroraTex` (binding 33, used only by
+type 0 IFS), and includes `AuroraIfs.glsl` and `AuroraVariants.glsl` itself
+(`AuroraIfs.glsl` pulls `noise/Perlin.glsl`); `AuroraIfs.glsl` and
+`AuroraVariants.glsl` have no descriptor bindings.
+`AuroraVariants.glsl` requires `sky` and includes `AuroraIfs.glsl` itself in
+its guard. `AtmosphericSdf.glsl`
 requires `sky` and includes `../brush/BrushSdfPrimitives.glsl`,
 `../noise/Perlin.glsl`, `WindField.glsl` and `Gerstner.glsl` itself; it also
 declares the post-process surface bindings 34..41 (scene UBO, four material
@@ -256,31 +259,134 @@ coincident chaos-game sample chains per bin). The domain constants
 `SkyRenderer.cpp`; keep both copies equal. Requires `../noise/Perlin.glsl`
 (`pcgHash`, `uintToUnitFloat`), included by this file.
 
+### `AuroraVariants.glsl`
+
+Procedural aurora variants (types 1..4) dispatched by `Aurora.glsl`, included
+by it after `AuroraIfs.glsl`. Requires the canonical `SkyUniform sky` block
+declared first, pulls `AuroraIfs.glsl` (and `noise/Perlin.glsl`) through its
+include guard and adds no descriptor bindings, textures, compute passes or
+screen-space inputs, so the on-screen sky and equirect reflection probe agree
+for the same view direction. Every variant consumes `sky.auroraColorLow/High`,
+`sky.auroraIntensity`, `sky.auroraCoverage`, `sky.auroraHeight`,
+`sky.auroraTwist` and `sky.auroraGlow` (plus the caller-provided `time =
+sky.auroraTime * max(sky.auroraSpeed, 0)` and `nightMask`); `auroraIterations`
+is IFS-only and not read here. All variants apply the shared horizon fade
+`smoothstep(0, 0.08, dir.y)`, top fade `1 - smoothstep(top*0.72, top, dir.y)`
+with `top = max(sky.auroraHeight, 0.05)`, scale by `auroraIntensity` and
+multiply by `nightMask`, returning additive linear RGB radiance. Directional
+domains use `dir.x/dir.y/dir.z` directly (the vortex uses a world-space
+tangent-plane projection instead of an azimuth angle) so the equirect azimuth
+seam stays continuous.
+
+- `float auroraShapeFade(float dirY)` — shared horizon/top fade product.
+- `float auroraCoverageCore(float field, float coverage)` — density threshold
+  on a `[0, 1]` field: `threshold = 1 - 0.92 * clamp(coverage, 0, 1)`, returns
+  `smoothstep(threshold, threshold + 0.18, field)`. Coverage 0 gives 0 for the
+  whole field range; coverage 1 gives threshold 0.08.
+- `float auroraCoverageHalo(float field, float coverage)` — wider
+  `smoothstep(threshold, threshold + 0.42, field)` halo at the same threshold,
+  gated by `smoothstep(0, 0.08, coverage)` so coverage 0 produces no halo.
+- `float auroraGlowBlend(float core, float halo, float glow)` — `core + 0.55 *
+  clamp(glow, 0, 1) * max(halo - core, 0)`: glow 0 keeps the core, glow 1 adds
+  up to 55% of the surrounding halo.
+- `float auroraRidgedFbm(vec3 p, int octaves)` — fixed 4-octave-bound ridged
+  fBm in `[0, 1]`: each octave `(1 - |perlinNoise3D(p * frequency)|)^2`,
+  amplitude 0.5, frequency 2×, normalised by the amplitude sum; called with
+  literal octave counts 1..4.
+- `vec3 auroraRidgedNoise(vec3 dir, float time, float nightMask)` — type 1
+  ("Ridged Noise"). Two `perlinNoise3D` domain-warp taps (`warpGain = 0.35 +
+  0.28 * twist`) plus a `sin` elevation fold with twist; a 4-octave ridged
+  curtain sheet sampled at `(q.x*1.35, q.y*0.42 + time*0.05, q.z*1.35)` and a
+  2-octave high-horizontal-frequency ray field at `(q.x*5.8, q.y*0.55 -
+  time*0.17, q.z*5.8)`; field `clamp(sheet^2 * mix(0.38, 1, rays^2.5) * 1.45,
+  0, 1)`; core/halo/glow density; colour mix by `clamp(0.12 + 0.5*address +
+  0.38*relElev, 0, 1)` with `address = clamp(0.55*sheet + 0.45*rayCrest, 0,
+  1)`; output `colour * density * 0.48 * intensity * fade * nightMask`.
+- `vec3 auroraPlasmaCurtain(vec3 dir, float time, float nightMask)` — type 2
+  ("Plasma Curtain"). Layered sine domain warp (`p = dir.xz + w * (0.06 +
+  0.085*twist) + flow drift`, `flow = time*0.13`), two cross-flowing ribbon
+  fields `bandA`/`bandB`, `plasma = smoothstep(0.18, 0.88, 0.5 + 0.5*(0.62*bandA
+  + 0.38*bandB))`, sharp vertical curtain ribs `pow(0.5 + 0.5*sin(ribPhase),
+  3)` with `ribPhase = p.x*27 + p.y*15 + 2.4*sin(p.y*9 + flow*1.4) + twist*1.25
+  * sin(p.x*4 + p.y*6 + flow*0.7) + elev*2`, field `clamp(plasma * mix(0.34, 1,
+  ribs) * 1.4, 0, 1)`, colour banding with `0.1 + 0.42*plasma + 0.34*relElev +
+  0.12*bandA + 0.12*ribs`; output scale 0.55.
+- `vec3 auroraPlasmaVortex(vec3 dir, float time, float nightMask)` — type 3
+  ("Plasma Vortex"). World-anchored forward/upper-sky axis
+  `normalize(0, 0.42, -1)` with tangent basis `right`/`up`; planar projection
+  `q = (dot(dir,right), dot(dir,up)) / max(dot(dir,axis), 0.18)`, `r =
+  length(q)`, `theta = atan(q.y, q.x + 1e-5)`, `spin = time*1.15`, localized
+  fade `smoothstep(0.10, 0.52, toward) * exp(-r*r*0.55)`; 2-arm outward spiral
+  `pow(0.5 + 0.5*sin(2*theta + 5.5*r - spin + warp), 2.4)` with twist warp, a
+  4-arm counter-wound swirl `pow(0.5 + 0.5*sin(4*theta - 3.2*r + 0.65*spin -
+  0.7*warp), 3.0)` and a faint outer ring at `r = 0.95`; field `clamp(fade *
+  (0.72*arms + 0.34*arms2 + 0.16*ring) * 1.35, 0, 1)`; colour mix with
+  arms/arms2/elevation; output scale 0.55. The projection uses world-space
+  direction vectors only (no azimuth angle), so the equirect seam is continuous.
+- `vec3 auroraVerticalVolumetric(vec3 dir, float time, float nightMask)` —
+  type 4 ("Vertical Volumetric"). Constant-bound 12-step front-to-back ray
+  march along `dir` over `t ∈ [0.26, 1.75]` (`dt = 1.49 / 12`) taking midpoint
+  samples `p = dir * t`; per step one `perlinNoise3D` ridged folded sheet
+  stretched along Y (`q = (p.x*2.8 + sway + 0.45*p.z, p.y*0.48 + 0.04*time,
+  p.z*2.8 - 0.6*sway + 0.35*p.x)` with twist-scaled `sway`) raised to `2.2`,
+  analytic vertical pillar striations `pow(0.5 + 0.5*sin(pillarPhase), 4)` with
+  `pillarPhase = p.x*24 + p.z*17 + ...`, a vertical profile
+  `smoothstep(0, 0.12, alt) * (1 - smoothstep(0.55, 1, alt))` with `alt =
+  clamp(p.y / top, 0, 1)`, field `clamp(crest * mix(0.22, 1, pillars) *
+  verticalProfile * 1.55, 0, 1)`, core/halo/glow density, per-step colour mix
+  by crest/alt/pillars, extinction `sigma = density*3.0`, `a = 1 -
+  exp(-sigma*dt)`, emission `trans * colour * a * 0.38`, transmittance
+  `trans *= 1 - a` with early break at `trans < 0.02`; returns `accum *
+  intensity * fade * nightMask`. Cost: 12 `perlinNoise3D` samples plus gating
+  per pixel.
+
 ### `Aurora.glsl`
 
-Samples the 3-layer `RGBA32F` aurora texture array at binding 33 (written each
-frame by [`computation/weather/`](../../computation/weather/API.md)) and
-converts its `r = density`, `g = mean address` texels into radiance.
+Switchable aurora sampler: type 0 samples the 3-layer `RGBA32F` aurora texture
+array at binding 33 (written each frame by
+[`computation/weather/`](../../computation/weather/API.md)) and converts its
+`r = density`, `g = mean address` texels into radiance; types 1..4 dispatch to
+the procedural `AuroraVariants.glsl` functions.
 
 - `vec3 auroraRadiance(vec3 dir, float nightMask)` — aurora radiance along a
   normalized view direction; `nightMask` is `1 - dayFactor`. Returns `vec3(0)`
   when `sky.auroraEnabled == 0u`, `sky.auroraIntensity <= 0`, `nightMask <=
-  0.001`, `dir.y <= 0`, when the mapped uv leaves `[0, 1]²`, or when the sampled
-  density is 0, so an aurora-free sky is unchanged. Reads `sky.auroraEnabled`,
+  0.001` or `dir.y <= 0`; the type 0 path also returns `vec3(0)` when the
+  mapped uv leaves `[0, 1]²` or the sampled density is 0, so an aurora-free sky
+  is unchanged. Reads `sky.auroraEnabled`, `sky.auroraType`,
   `sky.auroraIntensity`, `sky.auroraColorLow/High`, `sky.auroraHeight`,
-  `sky.auroraSpeed`, `sky.auroraTime` and `sky.auroraFrame`.
+  `sky.auroraCoverage`, `sky.auroraSpeed`, `sky.auroraTwist`, `sky.auroraGlow`,
+  `sky.auroraTime` and (type 0) `sky.auroraFrame`.
 
-Mapping and shading: `time = sky.auroraTime * max(sky.auroraSpeed, 0)`, `el =
-asin(clamp(dir.y, -1, 1))`, `az = atan(dir.z, dir.x) - time*0.06 +
-0.03*sin(el*5 + time*0.4)`, `p = (az/AURORA_AZ_SPAN, (el - AURORA_EL_CENTER) /
-AURORA_EL_SPAN)`, `uv = p / (2 * AURORA_EXTENT) + 0.5`, layer =
-`clamp(int(sky.auroraFrame + 0.5), 0, AURORA_LAYERS - 1)`. Colour =
-`mix(auroraColorLow, auroraColorHigh, clamp(0.15 + 0.55*address + 0.35*el, 0,
-1))`, radiance = `colour * density * auroraIntensity`, multiplied by
-`smoothstep(0, 0.08, dir.y)`, `1 - smoothstep(top*0.72, top, dir.y)` with
-`top = max(sky.auroraHeight, 0.05)` and `nightMask`. `auroraCoverage`,
-`auroraTwist`, `auroraIterations` and `auroraGlow` are consumed by the compute
-passes, not by this sampler.
+Dispatch: numeric type `int(sky.auroraType + 0.5)`; values outside
+`[-0.5, 4.5)` and non-finite values fall back to 0 (the pre-dispatch range
+test avoids `int(NaN/Inf)` while matching the numeric mapping).
+
+| Value | Type | Path | Look |
+|-------|------|------|------|
+| 0 | Ifs ("IFS Fractal") | texture array binding 33 | existing IFS curtains |
+| 1 | RidgedNoise ("Ridged Noise") | `auroraRidgedNoise` | ridged-fBm vertical curtains/rays, sharp crests |
+| 2 | Plasma ("Plasma Curtain") | `auroraPlasmaCurtain` | flowing sine plasma ribbons + vertical ribs |
+| 3 | PlasmaVortex ("Plasma Vortex") | `auroraPlasmaVortex` | swirling spiral/ring vortex around upper sky |
+| 4 | VerticalVolumetric ("Vertical Volumetric") | `auroraVerticalVolumetric` | 12-step ray-marched vertical volumetric curtains |
+| other | fallback | IFS (0) | existing IFS curtains |
+
+All types share `time = sky.auroraTime * max(sky.auroraSpeed, 0)` and the
+shared early-outs above; invalid values fall back to 0.
+
+Type 0 mapping and shading (unchanged): `el = asin(clamp(dir.y, -1, 1))`, `az
+= atan(dir.z, dir.x) - time*0.06 + 0.03*sin(el*5 + time*0.4)`, `p =
+(az/AURORA_AZ_SPAN, (el - AURORA_EL_CENTER) / AURORA_EL_SPAN)`, `uv = p / (2 *
+AURORA_EXTENT) + 0.5`, layer = `clamp(int(sky.auroraFrame + 0.5), 0,
+AURORA_LAYERS - 1)`. Colour = `mix(auroraColorLow, auroraColorHigh,
+clamp(0.15 + 0.55*address + 0.35*el, 0, 1))`, radiance = `colour * density *
+auroraIntensity`, multiplied by `smoothstep(0, 0.08, dir.y)`, `1 -
+smoothstep(top*0.72, top, dir.y)` with `top = max(sky.auroraHeight, 0.05)` and
+`nightMask`. For type 0, `auroraCoverage`, `auroraTwist`, `auroraIterations`
+and `auroraGlow` are consumed by the IFS compute passes, not by this sampler;
+for types 1..4 the sampler passes `time`/`nightMask` to the variant functions,
+which consume all shared `sky.aurora*` controls directly (`auroraIterations`
+stays IFS-only; `auroraFrame`/`skyAuroraTex` are unused by types 1..4).
 
 ### `Stars.glsl`
 
@@ -378,7 +484,7 @@ Shared constants:
 - `Atmosphere.glsl` deliberately does not depend on `ubo`; it takes the sun direction and ray origin explicitly. It clamps optical depth so transmittance stays finite in [0,1].
 - Cloud functions read `sky`; the tier order is 0 low, 1 mid, 2 high. `Clouds.glsl` owns the shared wind sampling (`windSVF`) and the SDF puff field.
 - Stars and the celestial map are functions of the **view direction**, never screen-space positions, so the sky dome and the equirectangular probe agree. `CelestialSphere.glsl` needs `skyStarMap` at binding 29 and the lunar albedo/normal/packed-surface maps at bindings 30/31/32.
-- `Aurora.glsl` is a pure function of `dir`, the `sky.aurora*` fields, the global sky clock (`sky.auroraTime`, scaled by `auroraSpeed`) and the frame's layer of `skyAuroraTex` (binding 33, layer `sky.auroraFrame`). The texture is produced before the sky pass by [`computation/weather/`](../../computation/weather/API.md); the 3-layer array is a frame-in-flight ring, not temporal accumulation, and each frame replays deterministic per-thread orbits, so the density is stable and only the twist phase animates it. Both sky shaders call `auroraRadiance(dir, 1 - dayFactor)` and add it before the cloud march. Zero is returned when `auroraEnabled == 0u`, by day, below the horizon or outside the texture patch, so an aurora-free sky is unchanged. Values are sanitised by `SkySphere::fillSkyUniform` (`weather/AuroraSettings.hpp`); the domain constants are duplicated in `SkyRenderer.cpp` and must match `AuroraIfs.glsl`. Limitations: fixed 256x256 single azimuth/elevation patch, 8-bit quantised per-bin mean address (colour bands are per cell), and the compute cost scales with `iterations` per thread (262144 accumulate threads at 256x256).
+- `Aurora.glsl` is a pure function of `dir`, the `sky.aurora*` fields and the global sky clock (`sky.auroraTime`, scaled by `auroraSpeed`); type 0 additionally reads the frame's layer of `skyAuroraTex` (binding 33, layer `sky.auroraFrame`). The texture is produced before the sky pass by [`computation/weather/`](../../computation/weather/API.md); the 3-layer array is a frame-in-flight ring, not temporal accumulation, and each frame replays deterministic per-thread orbits, so the density is stable and only the twist phase animates it. Both sky shaders call `auroraRadiance(dir, 1 - dayFactor)` and add it before the cloud march. Shared early-outs return zero when `auroraEnabled == 0u`, by day (`nightMask <= 0.001`), below the horizon (`dir.y <= 0`) or with `auroraIntensity <= 0`, so an aurora-free sky is unchanged; the type 0 sampler also returns zero outside the texture patch or when the sampled density is 0. Types 1..4 (`AuroraVariants.glsl`) are procedural sky-fragment functions with no extra bindings or textures and consume all shared controls directly in the sampler (`auroraCoverage`, `auroraTwist`, `auroraGlow`, `auroraHeight`, colours, intensity, speed/time), while `auroraIterations` remains IFS-only. Type dispatch is numeric `int(sky.auroraType + 0.5)` with 0 Ifs, 1 RidgedNoise, 2 Plasma, 3 PlasmaVortex, 4 VerticalVolumetric; invalid/out-of-range/non-finite values fall back to 0. All variants produce additive linear RGB radiance with the shared horizon fade `smoothstep(0, 0.08, dir.y)` and top fade `1 - smoothstep(top*0.72, top, dir.y)` (`top = max(sky.auroraHeight, 0.05)`) multiplied by `nightMask`; procedural direction domains avoid the equirect azimuth seam (the vortex uses a world-space tangent projection rather than an azimuth angle). Values are sanitised by `SkySphere::fillSkyUniform` (`weather/AuroraSettings.hpp`); the IFS domain constants are duplicated in `SkyRenderer.cpp` and must match `AuroraIfs.glsl`. Type 0 limitations: fixed 256x256 single azimuth/elevation patch, 8-bit quantised per-bin mean address (colour bands are per cell), and compute cost scales with `iterations` per thread (262144 accumulate threads at 256x256). Procedural limitations/costs: RidgedNoise evaluates two domain-warp Perlin taps plus 4- and 2-octave ridged fBm; Plasma and PlasmaVortex are sine-only; VerticalVolumetric evaluates 12 constant-bound `perlinNoise3D` samples per pixel (one per step) plus per-step coverage/glow gates. Types 1..4 have no texture-patch restriction and are plain direction/time functions safe in both the on-screen sky and equirect shaders.
 - `Dust.glsl` is a pure procedural volume (no particle simulation, no
   per-frame CPU state beyond the dust fields of `SkyUniform`). It requires the
   canonical `sky` block and the shared `windField` block (set 0 binding 27,

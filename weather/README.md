@@ -34,7 +34,8 @@ the active scene through the live mirror.
 | `NightSettings.hpp/.cpp` | Night gradient (horizon/zenith colour and intensity) the shader fades into as the sun sets; `lerpNight()`. |
 | `StarSettings.hpp/.cpp` | Procedural star intensity and the real Milky Way photo (enable, radiance, galactic tilt/yaw); `lerpStars()`. |
 | `MoonSettings.hpp/.cpp` | Moon enable, base position, physical distance/eccentricity, live orbit phase/rate/inclination, brightness, earthshine and tint; `kMoonRadiusKm`, `lerpMoon()`. |
-| `AuroraSettings.hpp/.cpp` | GPU chaos-game IFS aurora: enable, intensity, drift speed, coverage density threshold, elevation fade, nonlinear twist, iterations (chaos-game steps per compute sample chain), 5×5 Gaussian glow and low/high address colours; `lerpAurora()`. |
+| `AuroraType.hpp` | `AuroraType` enum (`Ifs = 0`, `RidgedNoise`, `Plasma`, `PlasmaVortex`, `VerticalVolumetric`, `Count`), display names `kAuroraTypeNames` (`"IFS Fractal"`, `"Ridged Noise"`, `"Plasma Curtain"`, `"Plasma Vortex"`, `"Vertical Volumetric"`) and `kAuroraTypeCount`; mirrored into `SkyUniform::auroraType`. |
+| `AuroraSettings.hpp/.cpp` | Selectable aurora pattern (`type`; IFS GPU chaos-game texture or procedural ridged-noise/plasma/plasma-vortex/vertical-volumetric): enable, intensity, drift speed, coverage density threshold, elevation fade, nonlinear twist/warp, IFS iterations (chaos-game steps per compute sample chain), glow and low/high colours; `lerpAurora()` switches `enabled`/`type` at halfway and clamps `type`. |
 | `CloudSettings.hpp` | Three altitude cloud tiers, global wind response, detail, tint and lighting. Read by the sky/cloud passes and the Clouds tab. |
 | `AtmosphereQuality.hpp` | `AtmosphereQuality` enum (`Low`/`Medium`/`High`) mirrored into `SkyUniform.atmosphereQuality`. |
 | `AtmosphericSdfSurfaceMode.hpp` | `AtmosphericSdfSurfaceMode` enum (`Solid = 0`, `Water = 1`) selecting the atmospheric-SDF surface shading (scene material/lighting response or the water palette/Fresnel response). Packed into `SkyUniform.atmSdfMotion.z`. |
@@ -74,7 +75,7 @@ A look is the product of three independent selections:
 
 | Layer | Values | Drives |
 |---|---|---|
-| **Season** | Spring, Summer, Autumn, Winter | Base sun colour/intensity, day/night sky gradients, star/Milky-Way radiance, moon, aurora enable/intensity (Winter only), cloud tint/coverage, fog colour/density, water tint/caustics, wind peak/evolution, ground-snow temperature/amount, foliage tint/strength. |
+| **Season** | Spring, Summer, Autumn, Winter | Base sun colour/intensity, day/night sky gradients, star/Milky-Way radiance, moon, aurora enable/type/intensity (Winter only), cloud tint/coverage, fog colour/density, water tint/caustics, wind peak/evolution, ground-snow temperature/amount, foliage tint/strength. |
 | **Time of Day** | Dawn, Morning, Noon, Afternoon, Sunset, Night | Sun azimuth/elevation, sun tint and intensity multiplier, additive sky warmth, air-temperature offset. The sky shader fades stars/Milky Way and the aurora by the live sun elevation, so lowering the sun anywhere reveals them. |
 | **Weather** | Clear, Partly Cloudy, Overcast, Rain, Storm, Fog, Snow | Cloud coverage/density/exposure/tint, sunlight dimming, sky desaturation/darkening, fog scale, wind scale, star and aurora visibility, water/caustic dimming, snow amount/temperature, dust enable/density (Storm and Fog enable it). |
 
@@ -100,21 +101,23 @@ Each scene owns its own system: switching tabs preserves that scene's season,
 preset, time of day, palettes, snow, dust and transition state. The complete
 authored state is also written into V5 `.scene` bundles by `WeatherSystem::save()`
 and restored by `load()`; borrowed renderer targets are not serialized. The
-weather-system block is format version 3 (version 2 added the aurora block,
-version 3 adds the dust block) and the enclosing `SceneEnvironment` document is
-format version 7 (version 2 added aurora, version 3 added the nested
-`AtmosphereSettings::atmosphericSdf` block, version 4 added its positioning
-fields `positionMode`, `fbmFrequency`, `fbmOctaves`, version 5 added the
-wind-driven positions and organic rotation toggles, version 6 added the
-atmospheric-SDF surface mode and brush index, and version 7 adds the
-repetition mask settings); older files are rejected instead of misread.
+weather-system block is format version 4 (version 2 added the aurora block,
+version 3 added the dust block, version 4 adds `AuroraSettings::type`) and the
+enclosing `SceneEnvironment` document is format version 8 (version 2 added
+aurora, version 3 added the nested `AtmosphereSettings::atmosphericSdf` block,
+version 4 added its positioning fields `positionMode`, `fbmFrequency`,
+`fbmOctaves`, version 5 added the wind-driven positions and organic rotation
+toggles, version 6 added the atmospheric-SDF surface mode and brush index,
+version 7 added the repetition mask settings, and version 8 adds
+`AuroraSettings::type` to the aurora blocks); older files are rejected instead
+of misread.
 
 ## What it writes
 
 | Target | Fields |
 |---|---|
 | `DirectionalLight` (active scene's `LightCollection`) | Direction (from azimuth/elevation), colour, intensity. `MyApp` uploads `colour * intensity` as the scene UBO `lightColor`, so the sun disc and every lit surface share one authored colour. Weather writes the scene's first directional light only. |
-| `SkySettings` | `horizonColor`, `zenithColor`, `warmth`, `exponent`, `sunFlare`; `night.horizon`/`night.zenith`/`night.intensity`; `stars.intensity`, `stars.mapEnabled`/`mapIntensity`/`mapTiltDeg`/`mapYawDeg`; `moon.enabled`/`azimuthDeg`/`elevationDeg`/`distanceKm`/`distanceVariationKm`/`autoOrbit`/`orbitInclinationDeg`/`orbitSpeed`/`brightness`/`earthshine`/`tint`; `aurora.enabled`/`intensity`/`speed`/`coverage`/`height`/`twist`/`iterations`/`glow`/`colorLow`/`colorHigh` (sanitised on write). `moon.orbitPhaseDeg` stays live and is never authored. |
+| `SkySettings` | `horizonColor`, `zenithColor`, `warmth`, `exponent`, `sunFlare`; `night.horizon`/`night.zenith`/`night.intensity`; `stars.intensity`, `stars.mapEnabled`/`mapIntensity`/`mapTiltDeg`/`mapYawDeg`; `moon.enabled`/`azimuthDeg`/`elevationDeg`/`distanceKm`/`distanceVariationKm`/`autoOrbit`/`orbitInclinationDeg`/`orbitSpeed`/`brightness`/`earthshine`/`tint`; `aurora.enabled`/`type`/`intensity`/`speed`/`coverage`/`height`/`twist`/`iterations`/`glow`/`colorLow`/`colorHigh` (sanitised on write, `type` clamped to a valid `AuroraType`). `moon.orbitPhaseDeg` stays live and is never authored. |
 | `CloudSettings` | `cloudTint` (final radiance multiplier), `exposure`, `densityScale`, per-tier coverage/density, shadow strength, silver lining, ambient boost, forward-scattering `g`. |
 | `AtmosphereSettings` | Fog colour, height/distance density, Rayleigh/Mie scale, sun scattering and ambient tinting. Quality/step budget, `raysEnabled` and the nested `atmosphericSdf` block stay user-owned (weather never writes them; `atmosphericSdf` persists across transitions). |
 | `WaterSettings` | A tint relative to each layer's authored look: `waterColor *= waterTint`, `causticColor *= causticTint`, `reflectionStrength *= waterReflectionScale`, then the app re-uploads every layer's GPU parameters through the configured callback. |
@@ -154,11 +157,24 @@ never resets a running orbit.
 
 ## Aurora
 
-`SkySettings::aurora` is a GPU-accumulated IFS-fractal night-sky curtain after
-Inigo Quilez's IFS-fractal technique. While enabled, compute passes
-(`shaders/computation/weather/AuroraAccumulate.comp` and `AuroraResolve.comp`)
-fill an offscreen 3-layer 256×256 RGBA32F texture array each frame before the
-sky passes:
+`SkySettings::aurora` is a selectable night-sky aurora. `AuroraSettings::type`
+(`AuroraType`) chooses one of five patterns: **IFS Fractal** (`Ifs = 0`, the
+default GPU-accumulated IFS-fractal curtain after Inigo Quilez's IFS-fractal
+technique), **Ridged Noise** (`RidgedNoise = 1`, procedural ridged-fBm vertical
+curtains), **Plasma Curtain** (`Plasma = 2`, layered plasma bands/curtain ribs),
+**Plasma Vortex** (`PlasmaVortex = 3`, swirling plasma vortex) and **Vertical
+Volumetric** (`VerticalVolumetric = 4`, ray-marched vertical volumetric
+curtains). Every type shares `enabled`, `intensity`, `speed`, `coverage`,
+`height`, `twist`, `glow` and the low/high colours, and is night-gated (horizon
+fade and top fade via `height`); `iterations` is IFS-only. Types 1..4 are
+evaluated procedurally in `shaders/includes/weather/Aurora.glsl` /
+`AuroraVariants.glsl` and do not dispatch compute or sample the aurora texture
+array.
+
+Only `AuroraType::Ifs` uses the GPU-accumulated texture path. While that type
+is enabled, compute passes (`shaders/computation/weather/AuroraAccumulate.comp`
+and `AuroraResolve.comp`) fill an offscreen 3-layer 256×256 RGBA32F texture
+array each frame before the sky passes:
 
 - The accumulate pass launches 256×256×4 threads (4 coincident sample chains
   per bin, `AURORA_CHAINS = 4`: 262144 threads = 4096 groups of 64). Each thread runs
@@ -182,20 +198,33 @@ sky passes:
   multiplies by density × `intensity` and fades the horizon and above
   `height`. `speed` scales the drift/twist animation clock.
 
-`iterations` is the chaos-game steps per compute sample chain, so higher values
-give finer, denser attractor detail at more GPU atomic cost. While the aurora
-is active the equirectangular sky cache is bypassed so the sky re-renders each
-frame. `enabled` defaults to **off**, so a fresh scene matches the pre-aurora
-baseline exactly.
+`iterations` is the chaos-game steps per compute sample chain used by `Ifs`, so
+higher values give finer, denser attractor detail at more GPU atomic cost.
+`SkyRenderer::recordAuroraCompute()` and the `MyApp` compute gating skip the
+passes for types other than `Ifs`. While any aurora type is enabled the
+equirectangular sky cache is bypassed and the sky re-renders each frame
+(`MyApp`'s sky cache signature includes the type and still refreshes every
+frame while enabled). `enabled` defaults to **off**, so a fresh scene matches
+the pre-aurora baseline exactly.
 
-Only the **Winter** palette enables it (`enabled = true`, `intensity = 1.0`);
-Spring, Summer and Autumn leave the default disabled. Weather presets dim
-`intensity` by the same `starVisibility` factor as the stars and never toggle
-`enabled`, and time of day keeps the authored radiance because the sky shader
-fades the aurora by the live sun elevation (so a Night look or a lowered sun
-reveals it). `WeatherSystem::write()` clamps the live block: `intensity` and
-`speed` >= 0, `coverage`/`glow` in 0..1, `height` in 0.05..1, `twist` in 0..4,
-`iterations` in 8..48 and colours >= 0, preserving `enabled`.
+Only the **Winter** palette enables it (`enabled = true`, `intensity = 1.0`,
+type defaults to `Ifs`); Spring, Summer and Autumn leave the default disabled.
+Weather presets dim `intensity` by the same `starVisibility` factor as the
+stars and never toggle `enabled`/`type`, and time of day keeps the authored
+radiance because the sky shader fades the aurora by the live sun elevation (so
+a Night look or a lowered sun reveals it). `WeatherSystem::write()` clamps the
+live block: `type` to 0..`kAuroraTypeCount - 1`, `intensity` and `speed` >= 0,
+`coverage`/`glow` in 0..1, `height` in 0.05..1, `twist` in 0..4, `iterations`
+in 8..48 and colours >= 0, preserving `enabled`.
+
+The **Aurora** tab is an immediate live editor: its edits are mirrored into
+`WeatherSystem::activeSeasonState().aurora` and call `notifySeasonEdited()`, so
+the selected type, enable state and tuning values persist across later
+time-of-day/weather/season transitions. The **Season** tab also exposes an
+**Aurora Type** combo in its Aurora section, and the Weather summary shows the
+selected type's display name. When the weather system is enabled and the target
+sun is above the horizon (`computeTarget().sunElevationDeg > 0`), the Aurora
+tab shows a night-only note and a **Switch to Night** button.
 
 ## Dust
 
@@ -238,12 +267,16 @@ as snow.
 `WeatherSystem::applyEnvOverrides()` reads `VULKAN_SEASON`, `VULKAN_WEATHER`
 and `VULKAN_TIME` to select a look at boot, plus `VULKAN_SNOW`,
 `VULKAN_SNOW_AMOUNT`, `VULKAN_SNOW_TEMP`, `VULKAN_SNOW_HEIGHT`,
-`VULKAN_AURORA`, `VULKAN_AURORA_INTENSITY`, `VULKAN_DUST` and
-`VULKAN_DUST_DENSITY` to force the ground-snow, aurora and dust blocks for
-captures. `VULKAN_DUST=0` disables dust, any other value enables it (lifting a
+`VULKAN_AURORA`, `VULKAN_AURORA_INTENSITY`, `VULKAN_AURORA_TYPE`,
+`VULKAN_DUST` and `VULKAN_DUST_DENSITY` to force the ground-snow, aurora and
+dust blocks for captures. `VULKAN_AURORA_TYPE` switches the pattern by name,
+synonym or numeric id: `ifs|fractal`, `ridged|noise`, `plasma|curtain`,
+`vortex|swirl`, `vertical|volumetric` (ids 0..4; invalid values are clamped).
+`VULKAN_DUST=0` disables dust, any other value enables it (lifting a
 non-positive density to `0.35`), and `VULKAN_DUST_DENSITY=<x>` sets the live
-density (>= 0). The `[Weather]` log line reports `dust=<0|1>` and
-`dustDensity=<...>`. With scene-owned weather the active scene is initialized at
+density (>= 0). The `[Weather]` log line reports `aurora=<0|1>`,
+`auroraIntensity=<...>`, `auroraType=<display name>` (after
+`auroraIntensity`), `dust=<0|1>` and `dustDensity=<...>`. With scene-owned weather the active scene is initialized at
 boot and the same overrides are reasserted after every scene switch/load, so
 headless captures remain deterministic.
 

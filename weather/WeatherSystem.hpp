@@ -108,6 +108,7 @@ public:
     // Headless validation overrides: VULKAN_SEASON / VULKAN_WEATHER /
     // VULKAN_TIME select a look, and VULKAN_SNOW* / VULKAN_AURORA* /
     // VULKAN_DUST* tune the live snow, aurora and dust blocks.
+    // VULKAN_AURORA_TYPE selects the aurora pattern by name or id.
     // Applies the selection immediately (no transition) and logs one line.
     void applyEnvOverrides();
 

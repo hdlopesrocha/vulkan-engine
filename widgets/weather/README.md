@@ -29,7 +29,7 @@ Snow and Dust layouts and wraps the twelve shared panels in
 | Night | `NightWidget::renderContent()` — night horizon/zenith colours and night intensity. |
 | Stars | `StarWidget::renderContent()` — procedural star intensity and the real Milky-Way photo (enable, intensity, galactic tilt, yaw). |
 | Moon | `MoonWidget::renderContent()` — enable, base position, distance/eccentricity, orbit, brightness/earthshine/tint and a live apparent-diameter readout. |
-| Aurora | `AuroraWidget::renderContent()` — master toggle plus the GPU chaos-game IFS-curtain intensity, speed, coverage, height, nonlinear twist, Gaussian glow, iterations (8..48 chaos-game steps per compute sample chain) and low/high address colours. |
+| Aurora | `AuroraWidget::renderContent()` — Type combo before tuning (IFS Fractal, Ridged Noise, Plasma Curtain, Plasma Vortex, Vertical Volumetric), master enable, intensity, speed, coverage, height, nonlinear twist/warp, Gaussian glow, IFS iterations (8..48 chaos-game steps per compute sample chain; IFS-only/disabled for procedural types) and low/high colours. Live edits sync back into the active season palette; the tab shows a night-only note and **Switch to Night** button when weather is enabled and the target sun is above the horizon. |
 | Clouds | `CloudWidget::renderContent()` |
 | Atmosphere | `AtmosphereWidget::renderContent()` |
 | Atmospheric SDF | `AtmosphericSdfWidget::renderContent()` — repeated brush-style SDFs with configurable Positioning (Fibonacci / Blue Noise / Perlin FBM), seed/spacing/jitter, Wind-Driven Positions toggle (default off), Perlin FBM Frequency (0.01..8) and Octaves (1..8), infinite/fade repetition (max distance/steps/fade), shape type plus scale, rotation/rotation speed with Organic Rotation toggle (default off) and type-specific primitive parameters, surface mode (Solid/Water) and brush index (0..255), Mask controls (Disabled / Perlin FBM / Ridged Perlin, Frequency 0.001..4, Octaves 1..8, Threshold 0..1, Min Scale 0.05..1), and colour/opacity/emission/roughness. |
@@ -41,14 +41,18 @@ The four celestial tabs edit the matching `NightSettings`, `StarSettings`,
 `MoonSettings` and `AuroraSettings` blocks nested in `SkySettings`
 (`sky.night`, `sky.stars`, `sky.moon`, `sky.aurora`), so the weather system can
 blend each group independently. The Season tab also exposes the selected
-palette's `aurora` block for blending; the Aurora tab is the immediate live
-editor. The Atmospheric SDF tab edits the independent
+palette's `aurora` block (including its **Aurora Type** combo) for blending;
+the Aurora tab is the immediate live editor whose edits are mirrored into the
+active season palette with `notifySeasonEdited()`, so type/enable/values
+survive time-of-day/weather/season transitions. The Atmospheric SDF tab edits the independent
 `AtmosphereSettings::atmosphericSdf` block live: it is not part of
 `WeatherSystem` state or the season palettes, and `SkySphere` reads it every
 frame.
 
 Season, Snow and Dust edits call `WeatherSystem::notifySeasonEdited()` while
-Live Preview is on; otherwise they wait for Apply Now. Weather presets and
+Live Preview is on; otherwise they wait for Apply Now. Aurora tab live edits
+sync into `activeSeasonState().aurora` and call `notifySeasonEdited()` directly;
+on a daytime target the tab offers a **Switch to Night** shortcut. Weather presets and
 transitions blend the dust block (Storm and Fog enable it; other presets leave
 it off), and the volume is driven by the shared wind field and composited
 before the atmosphere. Lights and the weather panels

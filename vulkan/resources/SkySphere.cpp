@@ -356,9 +356,12 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
     // bit-identical to the pre-aurora shading. Every value is sanitised here
     // (the shader still uses defined forms for live-edited values).
     out.auroraEnabled = 0u;
+    out.auroraType = 0.0f;
     if (skySettings) {
         const AuroraSettings& a = skySettings->aurora;
         out.auroraEnabled = (a.enabled && a.intensity > 0.0f) ? 1u : 0u;
+        out.auroraType = static_cast<float>(std::clamp(
+            static_cast<int>(a.type), 0, kAuroraTypeCount - 1));
         out.auroraColorLow = glm::max(a.colorLow, glm::vec3(0.0f));
         out.auroraColorHigh = glm::max(a.colorHigh, glm::vec3(0.0f));
         out.auroraIntensity = std::max(a.intensity, 0.0f);

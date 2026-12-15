@@ -227,11 +227,14 @@ void WeatherSystem::write(const State& state) {
         sky.stars = state.stars;
         sky.moon = state.moon;
         sky.moon.orbitPhaseDeg = liveOrbitPhaseDeg;
-        // Aurora: `enabled` is the authored master and is preserved; every
-        // other field is sanitised so a hand-edited palette (or a partially
-        // blended transition) can never feed the shader a negative radiance,
-        // an inverted coverage threshold or an out-of-range iteration count.
+        // Aurora: the authored pattern type is clamped to a valid AuroraType
+        // and every scalar is sanitised so a hand-edited palette (or a
+        // partially blended transition) can never feed the shader a negative
+        // radiance, an inverted coverage threshold or an out-of-range
+        // iteration count.
         AuroraSettings aurora = state.aurora;
+        aurora.type = static_cast<AuroraType>(std::clamp(
+            static_cast<int>(aurora.type), 0, kAuroraTypeCount - 1));
         aurora.intensity = std::max(aurora.intensity, 0.0f);
         aurora.speed = std::max(aurora.speed, 0.0f);
         aurora.coverage = std::clamp(aurora.coverage, 0.0f, 1.0f);
@@ -458,6 +461,37 @@ void WeatherSystem::applyEnvOverrides() {
                 std::max(0.0f, static_cast<float>(std::atof(v)));
         }
     }
+    // Switch the procedural aurora pattern by name or numeric id:
+    // ifs|fractal, ridged|noise, plasma|curtain, vortex|swirl, vertical|volumetric.
+    if (const char* v = std::getenv("VULKAN_AURORA_TYPE")) {
+        if (targets_.sky) {
+            int type = -1;
+            if (equals(v, "ifs") || equals(v, "fractal") ||
+                equals(v, "ifs-fractal") || equals(v, "ifs fractal")) {
+                type = static_cast<int>(AuroraType::Ifs);
+            } else if (equals(v, "ridged") || equals(v, "noise") ||
+                       equals(v, "ridged-noise") ||
+                       equals(v, "ridged noise")) {
+                type = static_cast<int>(AuroraType::RidgedNoise);
+            } else if (equals(v, "plasma") || equals(v, "curtain") ||
+                       equals(v, "plasma-curtain") ||
+                       equals(v, "plasma curtain")) {
+                type = static_cast<int>(AuroraType::Plasma);
+            } else if (equals(v, "vortex") || equals(v, "swirl") ||
+                       equals(v, "plasma-vortex") ||
+                       equals(v, "plasma vortex")) {
+                type = static_cast<int>(AuroraType::PlasmaVortex);
+            } else if (equals(v, "vertical") || equals(v, "volumetric") ||
+                       equals(v, "vertical-volumetric") ||
+                       equals(v, "vertical volumetric")) {
+                type = static_cast<int>(AuroraType::VerticalVolumetric);
+            } else {
+                type = std::atoi(v);
+            }
+            type = std::clamp(type, 0, kAuroraTypeCount - 1);
+            targets_.sky->aurora.type = static_cast<AuroraType>(type);
+        }
+    }
 
     // Dust overrides target the live block (like snow/aurora): enabling with a
     // zero extinction would render nothing, so lift it to the authored baseline.
@@ -479,6 +513,12 @@ void WeatherSystem::applyEnvOverrides() {
               << " height=" << snow_.maxHeight
               << " aurora=" << ((aurora && aurora->enabled) ? 1 : 0)
               << " auroraIntensity=" << (aurora ? aurora->intensity : 0.0f)
+              << " auroraType="
+              << (aurora
+                      ? kAuroraTypeNames[std::clamp(
+                            static_cast<int>(aurora->type), 0,
+                            kAuroraTypeCount - 1)]
+                      : kAuroraTypeNames[0])
               << " dust=" << (dust_.enabled ? 1 : 0)
               << " dustDensity=" << dust_.density
               << std::endl;
@@ -554,9 +594,10 @@ void WeatherSystem::save(std::ostream& out) const {
     using detail::writeValue;
     // Version 2 added the aurora block to the season palettes (`State` grew an
     // `AuroraSettings` member); version 3 added the dust block (`State` grew a
-    // `DustSettings` member and the live `dust_` block is written). Older
-    // documents are rejected by load() instead of being misread.
-    constexpr uint32_t kSaveVersion = 3;
+    // `DustSettings` member and the live `dust_` block is written); version 4
+    // adds `AuroraSettings::type`. Older documents are rejected by load()
+    // instead of being misread.
+    constexpr uint32_t kSaveVersion = 4;
     writeValue(out, kSaveVersion);
     writeValue(out, static_cast<uint8_t>(enabled_ ? 1u : 0u));
     writeValue(out, static_cast<int32_t>(season_));
@@ -589,7 +630,7 @@ bool WeatherSystem::load(std::istream& in) {
     glm::vec3 foliageTint(0.25f, 0.48f, 0.14f);
     float foliageTintStrength = 0.0f;
 
-    if (!readValue(in, version) || version != 3) return false;
+    if (!readValue(in, version) || version != 4) return false;
     if (!readValue(in, enabled) || !readValue(in, season) ||
         !readValue(in, preset) || !readValue(in, timeOfDay) ||
         !readValue(in, seasonScroll) || !readValue(in, transitionSeconds)) {
@@ -619,6 +660,10 @@ bool WeatherSystem::load(std::istream& in) {
     transitionT_ = 1.0f;
     from_ = State{};
     to_ = State{};
+    for (State& state : seasons) {
+        state.aurora.type = static_cast<AuroraType>(std::clamp(
+            static_cast<int>(state.aurora.type), 0, kAuroraTypeCount - 1));
+    }
     seasons_ = seasons;
     snow_ = snow;
     dust_ = sanitizeDust(dust);

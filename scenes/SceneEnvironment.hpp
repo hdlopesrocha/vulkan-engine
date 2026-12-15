@@ -34,7 +34,7 @@ struct SceneEnvironment {
     bool initialized = false;
 
     // Complete document persistence for the scene-environment block stored
-    // inside `.scene` V5 bundles (block format version 7): the authored
+    // inside `.scene` V5 bundles (block format version 8): the authored
     // sky/cloud/atmosphere/water/wind blocks plus the scene's WeatherSystem
     // state.
     void save(std::ostream& out) const;

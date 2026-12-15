@@ -355,6 +355,7 @@ void testScenePresets() {
 void testAuroraSettings() {
     const AuroraSettings defaults;
     check(!defaults.enabled, "aurora defaults to disabled");
+    check(defaults.type == AuroraType::Ifs, "aurora defaults to IFS type");
     check(near(defaults.intensity, 1.0f), "aurora default intensity");
     check(near(defaults.speed, 1.0f), "aurora default speed");
     check(near(defaults.coverage, 0.65f), "aurora default coverage");
@@ -370,6 +371,7 @@ void testAuroraSettings() {
     AuroraSettings off = defaults;
     AuroraSettings on = defaults;
     on.enabled = true;
+    on.type = AuroraType::PlasmaVortex;
     on.intensity = 2.0f;
     on.speed = 3.0f;
     on.coverage = 0.25f;
@@ -386,6 +388,10 @@ void testAuroraSettings() {
     check(!early.enabled, "aurora flag stays off before halfway");
     check(mid.enabled, "aurora flag switches on at halfway");
     check(late.enabled, "aurora flag stays on after halfway");
+    check(early.type == AuroraType::Ifs &&
+              mid.type == AuroraType::PlasmaVortex &&
+              late.type == AuroraType::PlasmaVortex,
+          "aurora type switches at halfway");
     check(near(mid.intensity, 1.5f), "aurora intensity blends");
     check(near(mid.speed, 2.0f), "aurora speed blends");
     check(near(mid.coverage, 0.45f), "aurora coverage blends");
@@ -421,6 +427,11 @@ void testAuroraSettings() {
     wild.iterations = 1;
     check(weather::lerpAurora(wild, wild, 0.0f).iterations == 8,
           "aurora iterations clamp to 8");
+    AuroraSettings badType = defaults;
+    badType.type = static_cast<AuroraType>(99);
+    check(weather::lerpAurora(badType, badType, 0.0f).type ==
+              static_cast<AuroraType>(kAuroraTypeCount - 1),
+          "aurora type clamps to the last valid type");
 }
 
 void testAuroraWeatherSystem() {
@@ -472,7 +483,10 @@ void testAuroraWeatherSystem() {
           "edited season aurora enable reaches the live sky");
     system.activeSeasonState().aurora.enabled = true;
     system.activeSeasonState().aurora.intensity = 1.0f;
+    system.activeSeasonState().aurora.type = AuroraType::RidgedNoise;
     system.notifySeasonEdited();
+    check(sky.aurora.type == AuroraType::RidgedNoise,
+          "edited season aurora type reaches the live sky");
 
     // Weather dims the aurora radiance with the star visibility and never
     // toggles the authored enable.
@@ -498,6 +512,56 @@ void testAuroraWeatherSystem() {
     check(near(sky.aurora.height, 0.05f),
           "live aurora height clamps to the floor");
     check(near(sky.aurora.glow, 0.0f), "live aurora glow clamps to zero");
+
+    system.activeSeasonState().aurora.type = AuroraType::RidgedNoise;
+    system.notifySeasonEdited();
+    struct ScopedEnv {
+        std::string name;
+        bool had = false;
+        std::string value;
+        ScopedEnv(const char* n, const char* v) : name(n) {
+            if (const char* old = std::getenv(n)) {
+                had = true;
+                value = old;
+            }
+            setenv(n, v, 1);
+        }
+        ~ScopedEnv() {
+            if (had) setenv(name.c_str(), value.c_str(), 1);
+            else unsetenv(name.c_str());
+        }
+    };
+    {
+        ScopedEnv typeEnv("VULKAN_AURORA_TYPE", "vortex");
+        system.applyEnvOverrides();
+        check(sky.aurora.type == AuroraType::PlasmaVortex,
+              "VULKAN_AURORA_TYPE selects the live aurora type by name");
+    }
+    {
+        ScopedEnv typeEnv("VULKAN_AURORA_TYPE", "4");
+        system.applyEnvOverrides();
+        check(sky.aurora.type == AuroraType::VerticalVolumetric,
+              "VULKAN_AURORA_TYPE accepts a numeric aurora type id");
+    }
+
+    // The Aurora tab's live edit path mirrors its block into the active season
+    // palette (drawAuroraTab in WeatherTabs.cpp) before any time/weather
+    // transition. Selecting Night afterwards must keep the enabled flag and
+    // selected type instead of reverting to the Summer palette defaults.
+    system.setSeason(weather::Season::Summer);
+    system.setPreset(weather::Preset::PartlyCloudy);
+    system.setTimeOfDay(weather::TimeOfDay::Afternoon);
+    check(!sky.aurora.enabled,
+          "summer afternoon leaves the live aurora disabled");
+    sky.aurora.enabled = true;
+    sky.aurora.type = AuroraType::RidgedNoise;
+    system.activeSeasonState().aurora = sky.aurora;
+    system.notifySeasonEdited();
+    system.setTimeOfDay(weather::TimeOfDay::Night);
+    check(sky.aurora.enabled,
+          "live aurora enable survives a time-of-day change via palette sync");
+    check(sky.aurora.type == AuroraType::RidgedNoise,
+          "live aurora type survives a time-of-day change via palette sync");
 }
 
 void testDustSettings() {
@@ -1030,6 +1094,7 @@ void testEnvironmentSerialization() {
     source.wind.fbmAmplitude = 13.5f;
     source.wind.enabled = false;
     source.sky.aurora.enabled = true;
+    source.sky.aurora.type = AuroraType::PlasmaVortex;
     source.sky.aurora.intensity = 0.8f;
     source.sky.aurora.speed = 1.4f;
     source.sky.aurora.coverage = 0.42f;
@@ -1102,6 +1167,8 @@ void testEnvironmentSerialization() {
     source.weather.snowSettings().color = glm::vec3(0.91f, 0.92f, 0.95f);
     source.weather.seasonState(weather::Season::Winter).aurora.intensity = 0.55f;
     source.weather.seasonState(weather::Season::Winter).aurora.iterations = 40;
+    source.weather.seasonState(weather::Season::Winter).aurora.type =
+        AuroraType::RidgedNoise;
     source.weather.dustSettings().enabled = true;
     source.weather.dustSettings().density = 0.77f;
     source.weather.dustSettings().coverage = 0.33f;
@@ -1142,6 +1209,8 @@ void testEnvironmentSerialization() {
     check(!restored.wind.enabled, "scene environment wind enabled flag round-trips");
     check(restored.sky.aurora.enabled,
           "scene environment sky aurora flag round-trips");
+    check(restored.sky.aurora.type == AuroraType::PlasmaVortex,
+          "scene environment sky aurora type round-trips");
     check(near(restored.sky.aurora.intensity, source.sky.aurora.intensity),
           "scene environment sky aurora intensity round-trips");
     check(near(restored.sky.aurora.speed, source.sky.aurora.speed),
@@ -1268,6 +1337,9 @@ void testEnvironmentSerialization() {
     check(restored.weather.seasonState(weather::Season::Winter)
                   .aurora.iterations == 40,
           "scene weather winter aurora iterations round-trip");
+    check(restored.weather.seasonState(weather::Season::Winter).aurora.type ==
+              AuroraType::RidgedNoise,
+          "scene weather winter aurora type round-trip");
     check(restored.weather.dustSettings().enabled &&
               near(restored.weather.dustSettings().density, 0.77f) &&
               near(restored.weather.dustSettings().coverage, 0.33f) &&

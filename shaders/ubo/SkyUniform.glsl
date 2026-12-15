@@ -34,11 +34,12 @@
 //   snowFreezeTempC 440, snowSlopeStart 444, snowSlopeFull 448,
 //   snowNoiseScale 452, snowTemperatureJitterC 456,
 //   snowReferenceAltitude 460, snowColor 464, snowRoughness 476,
-//   moonTexturesEnabled 480, then the aurora block (weather/AuroraSettings):
-//   auroraColorLow 496, auroraIntensity 508, auroraColorHigh 512,
-//   auroraCoverage 524, auroraHeight 528, auroraSpeed 532, auroraTwist 536,
-//   auroraIterations 540, auroraGlow 544, auroraTime 548, auroraEnabled 552,
-//   auroraFrame 556 (484..495 is std140 padding before the first vec3),
+//   moonTexturesEnabled 480, auroraType 484, then the aurora block
+//   (weather/AuroraSettings): auroraColorLow 496, auroraIntensity 508,
+//   auroraColorHigh 512, auroraCoverage 524, auroraHeight 528, auroraSpeed
+//   532, auroraTwist 536, auroraIterations 540, auroraGlow 544, auroraTime
+//   548, auroraEnabled 552, auroraFrame 556 (488..495 is std140 padding
+//   before the first vec3),
 //   then the atmospheric-SDF block (weather/AtmosphericSdfSettings):
 //   atmSdfMode 560, atmSdfLayout 576, atmSdfMaterial 592, atmSdfColor 608,
 //   atmSdfScale 624, atmSdfRotation 640, atmSdfPrimitive0 656,
@@ -192,13 +193,16 @@ struct SkyUniform {
 
     // 1 when the lunar albedo/normal/surface maps are bound at 30/31/32.
     uint moonTexturesEnabled;    // offset 480
-    // 12 B std140 pad (484..495) before the next vec3.
+    // Aurora pattern selector (weather/AuroraType.hpp): 0 IFS, 1 ridged noise,
+    // 2 plasma curtain, 3 plasma vortex, 4 vertical volumetric.
+    float auroraType;            // offset 484
+    // 8 B std140 pad (488..495) before the next vec3.
 
     // ── Aurora (weather/AuroraSettings) ──
-    // Read by includes/weather/Aurora.glsl and dispatched by the weather
-    // aurora compute passes. auroraEnabled == 0u early-outs to black;
-    // auroraTime is the global sky clock (auroraSpeed scales it); auroraFrame
-    // selects the per-frame layer of the 3-layer aurora texture array.
+    // Read by includes/weather/Aurora.glsl; the IFS compute passes also use
+    // the block. auroraEnabled == 0u early-outs to black; auroraTime is the
+    // global sky clock (auroraSpeed scales it); auroraFrame selects the
+    // per-frame layer of the 3-layer IFS aurora texture array.
     vec3 auroraColorLow;         // offset 496
     float auroraIntensity;       // offset 508
     vec3 auroraColorHigh;        // offset 512

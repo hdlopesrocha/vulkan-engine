@@ -148,7 +148,12 @@ authored `SkySettings`, `CloudSettings`, `AtmosphereSettings`, per-layer
 `WaterSettings`, `WindSettings`, the `initialized` flag and the scene's
 `WeatherSystem` state: enabled, season/scroll/preset/time of day, transition
 settings, the four editable season palettes (with their aurora and dust
-blocks), snow block, live dust block and foliage tint/strength. Borrowed renderer targets are not serialized; the live blocks are
+blocks, including `AuroraSettings::type`), snow block, live dust block and
+foliage tint/strength. The enclosing scene-environment document is format
+version 8 (version 7 added the atmospheric SDF repetition mask settings;
+version 8 adds `AuroraSettings::type` to the aurora blocks); the nested
+weather-system state is format version 4 (version 4 adds
+`AuroraSettings::type`, version 3 added the dust block). Borrowed renderer targets are not serialized; the live blocks are
 restored and the scene's weather system is rebound after activation.
 
 V4 files remain readable and restore lights only; V1-V3 receive the preset for

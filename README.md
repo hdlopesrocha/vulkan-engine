@@ -52,7 +52,7 @@ subtraction; see
   clouds, a real Milky Way panorama, and a physically lit moon.
 - **Weather and seasons** — spring/summer/autumn/winter palettes, time-of-day
   lighting, clear/overcast/rain/storm/fog/snow presets, dynamic altitude-
-  temperature ground snow, a GPU chaos-game IFS aurora, an atmospheric SDF
+  temperature ground snow, selectable aurora patterns (GPU chaos-game IFS fractal plus procedural ridged-noise, plasma-curtain, plasma-vortex and vertical-volumetric curtains), an atmospheric SDF
   mode that ray-marches configurable Fibonacci/blue-noise/Perlin-FBM-scattered
   repetitions of any brush SDF,
   seasonal grass/foliage/tree colour, a physically-sized orbiting moon with

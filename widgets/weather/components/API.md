@@ -54,12 +54,13 @@ Moon editor bound to the `MoonSettings` block.
 
 ### `AuroraWidget` (`AuroraWidget.hpp`)
 
-IFS aurora editor bound to the `AuroraSettings` block.
+Selectable aurora editor bound to the `AuroraSettings` block.
 
 - `explicit AuroraWidget(AuroraSettings& settings)` — binds the settings block.
 - `void render() override` — draws the standalone aurora panel.
-- `void renderContent()` — enable, intensity (0..3), speed (0..5), coverage (0..1), height (0.05..1), twist (0..4), IFS iterations (8..48), glow (0..1) and the low/high address colours (Weather panel's Aurora tab). Defensively clamps every edited value after the controls.
-- Notes that the fractal is four affine transforms plus a twist folded by a chaos game into address-coloured ribbons, gated by night and the horizon. Season palettes blend their own `aurora` block in the Season tab.
+- `bool renderContent()` — draws the **Type** combo before tuning (`kAuroraTypeNames`: IFS Fractal, Ridged Noise, Plasma Curtain, Plasma Vortex, Vertical Volumetric), enable, intensity (0..3), speed (0..5), coverage (0..1), height (0.05..1), twist (0..4), IFS iterations (8..48, disabled when the type is not `Ifs`), glow (0..1) and the low/high colours (Weather panel's Aurora tab). Defensively clamps the type to 0..`kAuroraTypeCount - 1` (invalid -> `Ifs`) and every edited value after the controls. Returns `true` when any field changed.
+- `const AuroraSettings& currentSettings() const` — live settings accessor used by `drawAuroraTab` to mirror edits into the active season palette (and by summaries).
+- Notes that IFS Fractal accumulates a GPU chaos-game texture while the other four patterns are evaluated procedurally in the sky shader; all types share intensity, speed, coverage, height, twist, glow and low/high colours, and are gated by night and the horizon. `iterations` is IFS-only. Season palettes blend their own `aurora` block in the Season tab, which also has an Aurora Type combo.
 
 ### `CloudWidget` (`CloudWidget.hpp`)
 

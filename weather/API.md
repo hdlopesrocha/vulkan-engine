@@ -13,6 +13,7 @@ include the owning header directly rather than an umbrella.
 | `weather::Season` | `WeatherSeason.hpp` | `Spring = 0`, `Summer`, `Autumn`, `Winter`, `Count` | Base palette index. `builtInSeasonState()` returns the authored look for a value. |
 | `weather::Preset` | `WeatherPreset.hpp` | `Clear = 0`, `PartlyCloudy`, `Overcast`, `Rain`, `Storm`, `Fog`, `Snow`, `Count` | Weather modifiers applied on top of the season by `applyPreset()`. |
 | `weather::TimeOfDay` | `WeatherTimeOfDay.hpp` | `Dawn = 0`, `Morning`, `Noon`, `Afternoon`, `Sunset`, `Night`, `Count` | Sun position/tint profiles applied by `applyTimeOfDay()`. |
+| `AuroraType` | `AuroraType.hpp` | `Ifs = 0`, `RidgedNoise = 1`, `Plasma = 2`, `PlasmaVortex = 3`, `VerticalVolumetric = 4`, `Count` | Selectable aurora pattern (IFS GPU chaos-game texture vs procedural ridged-noise/plasma/plasma-vortex/vertical-volumetric); mirrored into `SkyUniform::auroraType`. |
 | `AtmosphereQuality` | `AtmosphereQuality.hpp` | `Low = 0`, `Medium = 1`, `High = 2` | Mirrored into `SkyUniform.atmosphereQuality`; included by `AtmosphereSettings.hpp`. |
 | `AtmosphericSdfSurfaceMode` | `AtmosphericSdfSurfaceMode.hpp` | `Solid = 0`, `Water = 1` | Atmospheric-SDF surface shading mode; mirrored into `SkyUniform.atmSdfMotion.z` and included by `AtmosphericSdfSettings.hpp`. |
 | `AtmosphericSdfMaskMode` | `AtmosphericSdfMaskMode.hpp` | `Disabled = 0`, `Perlin = 1`, `RidgedPerlin = 2` | Cell-space SDF repetition mask mode; mirrored into `SkyUniform.atmSdfMask.x` and included by `AtmosphericSdfSettings.hpp`. |
@@ -23,9 +24,11 @@ Name tables (UI labels, same order as the enums):
 inline constexpr const char* kSeasonNames[];
 inline constexpr const char* kPresetNames[];
 inline constexpr const char* kTimeOfDayNames[];
+inline constexpr const char* kAuroraTypeNames[]; // "IFS Fractal", "Ridged Noise", "Plasma Curtain", "Plasma Vortex", "Vertical Volumetric"
 inline constexpr int kSeasonCount;    // 4
 inline constexpr int kPresetCount;    // 7
 inline constexpr int kTimeOfDayCount; // 6
+inline constexpr int kAuroraTypeCount; // 5
 ```
 
 ## Classes
@@ -55,7 +58,7 @@ layers keep their identity.
 | Night sky | `night` (`NightSettings`): `horizon`, `zenith` (`glm::vec3`), `intensity` (1 = full authored night gradient, 0 = black) |
 | Stars | `stars` (`StarSettings`): `intensity`, `mapEnabled` (`bool`), `mapIntensity`, `mapTiltDeg`, `mapYawDeg` |
 | Moon | `moon` (`MoonSettings`): `enabled` (`bool`), `azimuthDeg`, `elevationDeg` (base position), `distanceKm`, `distanceVariationKm`, `autoOrbit` (`bool`), `orbitPhaseDeg` (live, copied for bookkeeping only), `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint` (`glm::vec3`) |
-| Aurora | `aurora` (`AuroraSettings`): `enabled` (`bool`), `intensity`, `speed`, `coverage` (density threshold), `height` (elevation top fade), `twist` (nonlinear twist rotation), `iterations` (`int`, 8..48 chaos-game steps per compute sample chain), `glow` (5×5 Gaussian halo weight), `colorLow`, `colorHigh` (`glm::vec3`) |
+| Aurora | `aurora` (`AuroraSettings`): `enabled` (`bool`), `type` (`AuroraType`), `intensity`, `speed`, `coverage` (density threshold), `height` (elevation top fade), `twist` (nonlinear twist/warp), `iterations` (`int`, 8..48 chaos-game steps per compute sample chain; IFS only), `glow` (halo/softness weight), `colorLow`, `colorHigh` (`glm::vec3`) |
 | Clouds | `cloudTint` (`glm::vec3`), `cloudExposure`, `cloudDensityScale`, `lowCoverage`, `midCoverage`, `highCoverage`, `lowDensity`, `midDensity`, `highDensity`, `cloudShadowStrength`, `cloudSilverLining`, `cloudAmbientBoost`, `cloudSunForwardG` |
 | Atmosphere | `fogColor` (`glm::vec3`), `fogDensity`, `fogDistanceDensity`, `scatteringScale`, `sunScattering`, `ambientTinting` |
 | Water | `waterTint`, `causticTint` (`glm::vec3`), `waterReflectionScale` |
@@ -71,32 +74,43 @@ renderers and editor tabs by path (`weather/SkySettings.hpp`, ...):
 
 | Type | Header | Summary |
 |---|---|---|
-| `SkySettings` | `SkySettings.hpp` | Sky mode, day gradient, sun flare, plus the nested `NightSettings night`, `StarSettings stars`, `MoonSettings moon` and `AuroraSettings aurora` blocks. |
+| `SkySettings` | `SkySettings.hpp` | Sky mode, day gradient, sun flare, plus the nested `NightSettings night`, `StarSettings stars`, `MoonSettings moon` and `AuroraSettings aurora` blocks (including `aurora.type`). |
 | `NightSettings` | `NightSettings.hpp` | Night gradient: `horizon`, `zenith` (`glm::vec3`), `intensity` (1 = full authored night gradient, 0 = black); `lerpNight()`. |
 | `StarSettings` | `StarSettings.hpp` | `intensity` (procedural field), `mapEnabled`, `mapIntensity`, `mapTiltDeg`, `mapYawDeg` (Milky Way photo); `lerpStars()`. |
 | `MoonSettings` | `MoonSettings.hpp` | `enabled`, `azimuthDeg`, `elevationDeg`, `distanceKm`, `distanceVariationKm`, `autoOrbit`, `orbitPhaseDeg`, `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint`; `inline constexpr float kMoonRadiusKm = 1737.4f`; `lerpMoon()`. |
-| `AuroraSettings` | `AuroraSettings.hpp` | GPU-accumulated chaos-game IFS aurora: `enabled` master, `intensity`, `speed`, `coverage` (threshold `(1-coverage)*2.5`), `height` (elevation top fade), `twist` (nonlinear rotation), `iterations` (8..48 steps per compute sample chain, after burn-in `max(1, iterations/4)`), `glow` (5×5 Gaussian halo weight), `colorLow`/`colorHigh` (`glm::vec3`); `lerpAurora()`. |
+| `AuroraSettings` | `AuroraSettings.hpp` | Selectable aurora pattern: `enabled` master, `type` (`AuroraType`, default `Ifs`), `intensity`, `speed`, `coverage` (0..1 density threshold; IFS maps it to `(1-coverage)*2.5`, procedural types to their smoothstep core/halo), `height` (elevation top fade), `twist` (nonlinear/warp strength), `iterations` (8..48 IFS steps per compute sample chain, after burn-in `max(1, iterations/4)`; used only by `Ifs`), `glow` (halo/softness weight), `colorLow`/`colorHigh` (`glm::vec3`); `lerpAurora()`. |
 | `CloudSettings` | `CloudSettings.hpp` | Three altitude tiers (height/thickness/coverage/density/scale/wind speed multiplier), global wind response, time scale, detail/lighting terms, tint, exposure and step budgets. |
 | `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms, cloud-shadow softness, quality tier, volumetric budget, `raysEnabled` and the nested `AtmosphericSdfSettings atmosphericSdf` block. `SkySphere::fillSkyUniform` writes zero steps when rays are off, so the shader skips the whole quadrature. The nested SDF block is packed independently of `enabled` and is never captured/written by `WeatherSystem`, so it stays user-owned/live across weather transitions. |
 | `AtmosphericSdfSettings` | `AtmosphericSdfSettings.hpp` | Repeated brush-style SDF atmospheric weather mode: `enabled`, `infiniteRepetition`, `sdfType` (BrushEntry ids 0..12), shape/rotation, primitive parameters, configurable positioning (`positionMode` 0 Fibonacci / 1 blue-noise IGN / 2 Perlin FBM, `fbmFrequency`, `fbmOctaves`, `jitter`, `seed`), mask mode (`maskMode` Disabled/Perlin/RidgedPerlin, `maskFrequency`, `maskOctaves`, `maskThreshold`, `maskMinScale`), optional `windDrivenPositions` and `organicRotation` motion toggles (both default off), `surfaceMode` Solid/Water with `brushIndex` (scene material/brush index, 0..255), distance fade/march range, appearance and conservative `boundRadius()`. |
 | `WindSettings` | `WindSettings.hpp` | Shared ambient wind block; see below. |
 | `DustSettings` | `DustSettings.hpp` | Procedural ground flying-dust volume (3D noise/fBm/turbulence, animated domain warp, shared wind), raymarch reach/steps, brightness and colour; `lerpDust()`. |
 
-`AuroraSettings` is evaluated on the GPU. While `enabled` and `intensity > 0`,
-`shaders/computation/weather/AuroraAccumulate.comp` dispatches 256×256×4
-threads (`AURORA_CHAINS = 4` coincident sample chains per bin; 262144 threads
-= 4096 groups of 64), each thread running one chaos-game sample chain over four
-determinant-weighted affine contractions (sum |det| ~0.50), applying the
-nonlinear twist, carrying a base-4 address and atomically accumulating
-density/address; `AuroraResolve.comp` (16×16 groups, 256 groups) normalises by
-`samples * AURORA_CHAINS` where `samples = max(iterations - burnIn, 1)`,
-applies the 3×3 separable Gaussian `[1,2,1]/4` smoothing (`0.4 * rawCenter +
-0.6 * smoothed`) before coverage/sqrt shaping with `(1 - coverage) * 2.5`,
-blends the 5×5 separable Gaussian glow `[0.0625,0.25,0.375,0.25,0.0625]` and
-writes R = display brightness, G = average address to a 3-layer 256×256
-RGBA32F texture array. The sky shaders sample the layer selected by
-`SkyUniform::auroraFrame` at binding 33 and combine it with the authored
-colours, height fade, intensity and sun-elevation night gate.
+`AuroraSettings` is evaluated on the GPU. `type` is packed into
+`SkyUniform::auroraType` at offset 484 (0..`kAuroraTypeCount - 1`; invalid
+values are clamped) and selects the pattern evaluated by
+`shaders/includes/weather/Aurora.glsl` / `AuroraVariants.glsl`:
+
+- `Ifs = 0` (default): the GPU-accumulated IFS texture path. While `enabled`
+  and `intensity > 0`, `shaders/computation/weather/AuroraAccumulate.comp`
+  dispatches 256×256×4 threads (`AURORA_CHAINS = 4` coincident sample chains per
+  bin; 262144 threads = 4096 groups of 64), each thread running one chaos-game
+  sample chain over four determinant-weighted affine contractions (sum |det|
+  ~0.50), applying the nonlinear twist, carrying a base-4 address and
+  atomically accumulating density/address; `AuroraResolve.comp` (16×16 groups,
+  256 groups) normalises by `samples * AURORA_CHAINS` where
+  `samples = max(iterations - burnIn, 1)`, applies the 3×3 separable Gaussian
+  `[1,2,1]/4` smoothing (`0.4 * rawCenter + 0.6 * smoothed`) before
+  coverage/sqrt shaping with `(1 - coverage) * 2.5`, blends the 5×5 separable
+  Gaussian glow `[0.0625,0.25,0.375,0.25,0.0625]` and writes R = display
+  brightness, G = average address to a 3-layer 256×256 RGBA32F texture array.
+  The sky shaders sample the layer selected by `SkyUniform::auroraFrame` at
+  binding 33 and combine it with the authored colours, height fade, intensity
+  and sun-elevation night gate.
+- `RidgedNoise = 1`, `Plasma = 2`, `PlasmaVortex = 3` and
+  `VerticalVolumetric = 4`: procedural patterns evaluated in the sky shader;
+  they skip the compute passes and do not sample the binding-33 texture array,
+  and share the same intensity/speed/coverage/height/twist/glow/colour
+  controls and sun-elevation night gate. `iterations` is IFS-only.
 
 ### `weather::WindSettings` (`WindSettings.hpp`)
 
@@ -218,12 +232,14 @@ snow block.
 Every `lerp*` is a field-wise blend in `[0,1]`. The `night`, `stars`, `moon`,
 `aurora`, `snow` and `dust` groups go through their own helper; the moon
 azimuth and the State sun azimuth use the shared shortest-arc angle blend.
-Enum-like flags (`stars.mapEnabled`, `moon.enabled`, `moon.autoOrbit`,
-`aurora.enabled`, `snow.enabled`, `dust.enabled`) switch at `t >= 0.5`; the
-snow amount and dust density fade continuously so the layers shrink/expand
-instead of popping. `lerpAurora()` rounds the blended `iterations` and clamps it
-to 8..48; `lerpDust()` rounds `octaves` (clamped 1..6) and `steps` (clamped
-8..64), so an out-of-range palette value cannot leave the authored bounds. The
+Enum-like fields (`stars.mapEnabled`, `moon.enabled`, `moon.autoOrbit`,
+`aurora.enabled`, `aurora.type`, `snow.enabled`, `dust.enabled`) switch at
+`t >= 0.5`; `lerpAurora()` clamps the switched `type` to a valid `AuroraType`
+(0..`kAuroraTypeCount - 1`) and rounds the blended `iterations`, clamping it to
+8..48; the snow amount and dust density fade continuously so the layers
+shrink/expand instead of popping. `lerpDust()` rounds `octaves` (clamped 1..6)
+and `steps` (clamped 8..64), so an out-of-range palette value cannot leave the
+authored bounds. The
 helpers live in the `.cpp` of the type they blend and are declared in its
 header; the one-line primitives they share are in `detail/WeatherLerp.hpp`.
 
@@ -255,8 +271,8 @@ public:
     void setTransitionSeconds(float seconds); // clamped to [0,30]
     float transitionSeconds() const;
 
-    void save(std::ostream& out) const; // complete authored state; nested format version 3
-    bool load(std::istream& in);        // requires weather-state format version 3
+    void save(std::ostream& out) const; // complete authored state; nested format version 4
+    bool load(std::istream& in);        // requires weather-state format version 4
 
     void applyEnvOverrides(); // VULKAN_SEASON/SEASON_SCROLL/WEATHER/TIME/SNOW*/AURORA*/DUST* at boot
 
@@ -310,15 +326,16 @@ public:
 - `save()`/`load()` persist the complete authored scene system state: enabled,
   season/scroll/preset/time of day, transition settings, the four season
   palettes (each carrying its `AuroraSettings` and `DustSettings`), snow block,
-  dust block and foliage tint/strength. The weather-system format is version 3:
-  version 1 had no aurora block and version 2 had no dust block, so older
-  streams are rejected instead of misread. The enclosing `SceneEnvironment`
-  document is version 7 (version 7 adds the atmospheric SDF repetition mask
-  settings; version 6 added its surface mode and brush index; version 5 added
-  its wind-driven positions and organic rotation toggles; version 4 added its
-  positioning fields `positionMode`/`fbmFrequency`/`fbmOctaves`; version 3
-  added the nested `AtmosphereSettings::atmosphericSdf` block; version 2 added
-  aurora).
+  dust block and foliage tint/strength. The weather-system format is version 4:
+  version 1 had no aurora block, version 2 had no dust block and version 3 had
+  no `AuroraSettings::type`, so older streams are rejected instead of misread.
+  The enclosing `SceneEnvironment` document is version 8 (version 8 adds
+  `AuroraSettings::type` to the aurora blocks; version 7 added the atmospheric
+  SDF repetition mask settings; version 6 added its surface mode and brush
+  index; version 5 added its wind-driven positions and organic rotation
+  toggles; version 4 added its positioning fields
+  `positionMode`/`fbmFrequency`/`fbmOctaves`; version 3 added the nested
+  `AtmosphereSettings::atmosphericSdf` block; version 2 added aurora).
   Targets are borrowed live pointers and are not serialized; `load()` marks the
   system configured and recaptures the water base from the live targets on the
   next write.
@@ -331,17 +348,21 @@ public:
   `SkySettings::moon.orbitPhaseDeg` around the copy: the phase is live state
   advanced by `update()`, never a palette value, so a season/preset/time change
   cannot reset a running orbit. The aurora block is sanitised on the way out
-  (`intensity`/`speed` >= 0, `coverage`/`glow` in 0..1, `height` in 0.05..1,
-  `twist` in 0..4, `iterations` in 8..48, colours >= 0) and its `enabled`
-  master is preserved.
-- `applyEnvOverrides()` also reads `VULKAN_AURORA` (0/1) and
-  `VULKAN_AURORA_INTENSITY` and writes them into the live `SkySettings::aurora`
-  block; enabling with no radiance lifts `intensity` to 1.0 so a capture cannot
-  land on an invisible curtain. It reads `VULKAN_DUST` (`0` disables, other
-  enables and lifts a non-positive density to 0.35) and `VULKAN_DUST_DENSITY`
-  (clamped >= 0) and writes them into the live `dustSettings()` block. It logs
-  the resulting `aurora=`/`auroraIntensity=`/`dust=`/`dustDensity=` fields on
-  the `[Weather]` line.
+  (`type` clamped to 0..`kAuroraTypeCount - 1`, `intensity`/`speed` >= 0,
+  `coverage`/`glow` in 0..1, `height` in 0.05..1, `twist` in 0..4,
+  `iterations` in 8..48, colours >= 0) and its `enabled` master is preserved.
+- `applyEnvOverrides()` also reads `VULKAN_AURORA` (0/1),
+  `VULKAN_AURORA_INTENSITY` and `VULKAN_AURORA_TYPE` and writes them into the
+  live `SkySettings::aurora` block; enabling with no radiance lifts `intensity`
+  to 1.0 so a capture cannot land on an invisible curtain. `VULKAN_AURORA_TYPE`
+  accepts names/synonyms (`ifs|fractal`, `ridged|noise`, `plasma|curtain`,
+  `vortex|swirl`, `vertical|volumetric`) or numeric ids and clamps to a valid
+  type. It reads `VULKAN_DUST` (`0` disables, other enables and lifts a
+  non-positive density to 0.35) and `VULKAN_DUST_DENSITY` (clamped >= 0) and
+  writes them into the live `dustSettings()` block. It logs the resulting
+  `aurora=`/`auroraIntensity=`/`auroraType=<display name>`/`dust=`/
+  `dustDensity=` fields on the `[Weather]` line (the type name follows
+  `auroraIntensity`).
 - Water tint/caustic/reflection are multipliers over every layer's authored
   look (captured by `configure()`), so a weather change keeps per-layer
   identities; `onWaterChanged` is called after the write.
