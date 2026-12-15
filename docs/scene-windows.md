@@ -10,10 +10,10 @@ main single-scene stack remains the fallback when no pane is open.
 |---|---|
 | Open the active scene in a tiled window | View > Open Active Scene in Window |
 | Open every scene tab in a balanced tiling | View > Tile All Scenes in Windows |
-| Maximize the focused scene | Pane header `[]` / View > Maximize Focused Scene |
-| Restore the tiled layout | Pane header `[]` again / View > Restore Window Layout |
-| Minimize a scene back to the tab bar | Pane header `_` / View > Minimize Focused Scene |
-| Close a scene (and its tab) | Pane header `x` |
+| Maximize the focused scene | Pane header maximize (frame) icon / View > Maximize Focused Scene |
+| Restore the tiled layout | Pane header restore (overlapping frames) icon / View > Restore Window Layout |
+| Minimize a scene back to the tab bar | Pane header minimize (dash) icon / View > Minimize Focused Scene |
+| Close a scene (and its tab) | Pane header close (cross) icon |
 | Reopen a minimized scene | View > Scenes (the tab strip is hidden while tiling) |
 | Close every scene window (return to the tabbed renderer) | View > Close All Scene Windows |
 | Resize two neighbouring panes | Drag the divider between them |

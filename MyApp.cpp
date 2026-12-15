@@ -2662,39 +2662,92 @@ void MyApp::renderSceneWindowsUi() {
         ImGui::BeginChild(headerId, ImVec2(0.0f, kHeader), false,
                           ImGuiWindowFlags_NoScrollbar |
                           ImGuiWindowFlags_NoScrollWithMouse);
+        const ImVec2 headerPos = ImGui::GetWindowPos();
+        const float headerWidth = ImGui::GetWindowSize().x;
+        const float buttonSize = kHeader;
+        const float controlsWidth = buttonSize * 3.0f;
+
+        // Keep the title out from under the right-aligned controls.
+        ImGui::PushClipRect(headerPos,
+                            ImVec2(headerPos.x + headerWidth - controlsWidth,
+                                   headerPos.y + kHeader),
+                            true);
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(tab->name().c_str());
+        ImGui::PopClipRect();
 
-        const float buttonWidth = 24.0f;
-        ImGui::SameLine(std::max(ImGui::GetCursorPosX(),
-                                 ImGui::GetWindowWidth() - buttonWidth * 3.0f - 10.0f));
+        // Vector icon controls flush against the header's right edge.
+        float nextControlX = headerPos.x + headerWidth - controlsWidth;
+        auto controlButton = [&](const char* id, int icon, const char* tooltip) {
+            ImGui::SetCursorScreenPos(ImVec2(nextControlX, headerPos.y));
+            nextControlX += buttonSize;
+            ImGui::InvisibleButton(id, ImVec2(buttonSize, buttonSize));
+            const bool clicked = ImGui::IsItemClicked();
+            const bool hovered = ImGui::IsItemHovered();
+            const bool active = ImGui::IsItemActive();
+            ImDrawList* drawList = ImGui::GetWindowDrawList();
+            const ImVec2 p0 = ImGui::GetItemRectMin();
+            const ImVec2 p1 = ImGui::GetItemRectMax();
+            const ImVec4 bg = ImGui::GetStyleColorVec4(
+                active ? ImGuiCol_ButtonActive
+                       : (hovered ? ImGuiCol_ButtonHovered : ImGuiCol_Button));
+            drawList->AddRectFilled(p0, p1, ImGui::GetColorU32(bg), 2.0f);
+            const ImU32 fg = ImGui::GetColorU32(ImGuiCol_Text);
+            const float cx = (p0.x + p1.x) * 0.5f;
+            const float cy = (p0.y + p1.y) * 0.5f;
+            const float r = 4.0f;
+            const float thickness = 1.5f;
+            if (icon == 0) {
+                // Minimize: short bottom dash.
+                drawList->AddLine(ImVec2(cx - r, cy + 3.0f),
+                                  ImVec2(cx + r, cy + 3.0f), fg, thickness);
+            } else if (icon == 1) {
+                // Maximize: window frame.
+                drawList->AddRect(ImVec2(cx - r, cy - r),
+                                  ImVec2(cx + r, cy + r), fg, 0.0f, 0,
+                                  thickness);
+            } else if (icon == 2) {
+                // Restore: two overlapping window frames.
+                drawList->AddRect(ImVec2(cx - r, cy - r + 2.0f),
+                                  ImVec2(cx + r - 2.0f, cy + r), fg, 0.0f, 0,
+                                  thickness);
+                drawList->AddRect(ImVec2(cx - r + 2.0f, cy - r),
+                                  ImVec2(cx + r, cy + r - 2.0f), fg, 0.0f, 0,
+                                  thickness);
+            } else {
+                // Close: diagonal cross.
+                drawList->AddLine(ImVec2(cx - r, cy - r),
+                                  ImVec2(cx + r, cy + r), fg, thickness);
+                drawList->AddLine(ImVec2(cx + r, cy - r),
+                                  ImVec2(cx - r, cy + r), fg, thickness);
+            }
+            if (hovered) ImGui::SetTooltip("%s", tooltip);
+            return clicked;
+        };
+
         char minimizeId[48];
         char maximizeId[48];
         char closeId[48];
-        std::snprintf(minimizeId, sizeof(minimizeId), "_##min%d", index);
-        std::snprintf(maximizeId, sizeof(maximizeId), "[]##max%d", index);
-        std::snprintf(closeId, sizeof(closeId), "x##close%d", index);
-        if (ImGui::SmallButton(minimizeId)) {
+        std::snprintf(minimizeId, sizeof(minimizeId), "###min%d", index);
+        std::snprintf(maximizeId, sizeof(maximizeId), "###max%d", index);
+        std::snprintf(closeId, sizeof(closeId), "###close%d", index);
+        if (controlButton(minimizeId, 0, "Minimize to the tab switcher")) {
             ImGui::EndChild();
             ImGui::End();
             minimizeSceneWindow(tab);
             ImGui::PopStyleVar(3);
             return;
         }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Minimize to the tab switcher");
-        ImGui::SameLine();
         const bool maximized = sceneWindowLayout_.isMaximized(tab);
-        if (ImGui::SmallButton(maximized ? "[]##restore" : maximizeId)) {
+        if (controlButton(maximized ? "###restore" : maximizeId,
+                          maximized ? 2 : 1,
+                          maximized ? "Restore the tiled layout"
+                                    : "Maximize this scene")) {
             sceneWindowLayout_.maximize(maximized ? nullptr : tab);
             if (!maximized && static_cast<size_t>(index) != sceneManager_->activeIndex())
                 sceneManager_->requestSwitch(static_cast<size_t>(index));
         }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(maximized ? "Restore the tiled layout"
-                                        : "Maximize this scene");
-        ImGui::SameLine();
-        if (ImGui::SmallButton(closeId)) {
+        if (controlButton(closeId, 3, "Close this scene")) {
             ImGui::EndChild();
             ImGui::End();
             const int closeIndex = sceneTabIndex(tab);
@@ -2704,8 +2757,6 @@ void MyApp::renderSceneWindowsUi() {
             ImGui::PopStyleVar(3);
             return;
         }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Close this scene");
         ImGui::EndChild();
 
         SceneViewState* view = findSceneView(tab);
