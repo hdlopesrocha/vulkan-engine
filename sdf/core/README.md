@@ -17,7 +17,7 @@ containment and heightfield queries declared here.
 
 ## Notes
 
-- `SDF::getPosition` / `getNormalFromPosition` are CPU-only reference code for export; the engine runtime computes the same mass point and trilinear gradient in `OctreeTriangles.comp`. The two implementations must match `shaders/includes/octree/SdfCell.glsl`.
+- `SDF::getPosition` / `getNormalFromPosition` are CPU-only reference code for export; the engine runtime computes the same mass point and trilinear gradient in `OctreeTriangles.comp`. The two implementations must match `shaders/includes/octree/SdfCell.glsl`. Corner numbering follows `CUBE_CORNERS` (bit2 = x, bit1 = y, bit0 = z), so the trilinear y-derivative weights z-differences at `(1-x)z`/`x(1-z)` and x-differences at `(1-y)z`/`y(1-z)`; the mixed weights must not be swapped.
 - `INFINITY` marks corners with no data (pruned or outside the domain); interpolation and classification deliberately skip them.
 - Derived primitives fill `m_sphere` in their constructor, since `getSphere()` may read `getCenter()`.
 - `HeightFieldColumn` lives in `math/`; the cache that stores it is `space/ShapeSdfCache.hpp`.

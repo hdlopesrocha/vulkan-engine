@@ -304,7 +304,10 @@ now detects the cross-node case (`prevD > 0`, first sample in the new node
 destination faces and cylinder caps from being skipped when their plane lies
 near a cell face. The cross-node hit uses the same secondary field and the
 continuous trilinear primary field, so the camera, shadow, normal and depth
-paths still agree.
+paths still agree. The primary march also accepts entry-face crossings across
+node/LOD changes and after skipping an all-outside child for the base field,
+where the same-material gate is unnecessary; this keeps steep capped-cylinder
+terrain from tunnelling through coarse parent/child field mismatches.
 
 `BrushEntry` carries the authoring fields and the last segment
 `(secondarySdfSegmentTime, secondarySdfVelocity, secondarySdfIntensity)`, plus

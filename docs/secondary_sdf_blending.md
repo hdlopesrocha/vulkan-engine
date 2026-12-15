@@ -242,7 +242,10 @@ same-material CSG crossing across a node change (`prevD > 0`, current `d <= 0`)
 and accepts the node-entry sample as a front crossing. This is safe because the
 secondary field is world-global and the primary trilinear field is continuous
 across the shared cell face. It removed the missing cube faces and hollow
-cylinder caps in the validation scenes.
+cylinder caps in the validation scenes. The same entry-face acceptance is
+applied to the base field across node/LOD changes and after skipping an
+all-outside child (without the CSG same-material gate), preventing steep
+heightfield surfaces from tunnelling through coarse trilinear mismatches.
 
 ## 5. UI and configuration
 

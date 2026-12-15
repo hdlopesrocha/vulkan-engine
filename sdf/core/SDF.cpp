@@ -74,8 +74,8 @@ glm::vec3 SDF::getNormalFromPosition(float sdf[8], const BoundingCube& cube, con
     // dy: ∂f/∂y — y-differences (bit1) weighted by (x,z)
     float dy = (
         (1 - local.x) * (1 - local.z) * (sdf[2] - sdf[0]) +
-        local.x * (1 - local.z) * (sdf[3] - sdf[1]) +
-        (1 - local.x) * local.z * (sdf[6] - sdf[4]) +
+        (1 - local.x) * local.z * (sdf[3] - sdf[1]) +
+        local.x * (1 - local.z) * (sdf[6] - sdf[4]) +
         local.x * local.z * (sdf[7] - sdf[5])
     );
 

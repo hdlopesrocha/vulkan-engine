@@ -14,6 +14,7 @@
 #include "../math/geometry/BoundingCube.hpp"
 #include "../math/geometry/ContainmentType.hpp"
 #include "../math/geometry/Transformation.hpp"
+#include "../sdf/core/SDF.hpp"
 #include "../sdf/operations/IntersectedDistanceFunction.hpp"
 #include "../sdf/primitives/BoxDistanceFunction.hpp"
 
@@ -71,6 +72,8 @@ int main() {
     check(defaults.gain == 0.5f, "default: gain == 0.5");
     check(defaults.inflation == 0.1f, "default: inflation == 0.1");
     check(defaults.smoothness == 0.3f, "default: smoothness == 0.3");
+    check(defaults.baseShape == OpenWorldSurface::BaseShape::CappedCylinder,
+          "default: baseShape == CappedCylinder");
 
     OpenWorldSurface::Parameters custom;
     custom.octaves = 4;
@@ -78,8 +81,22 @@ int main() {
     const OpenWorldSurface customSurface(custom);
     check(customSurface.parameters().octaves == 4 &&
               customSurface.parameters().smoothness == 0.1f &&
-              customSurface.parameters().amplitude == defaults.amplitude,
+              customSurface.parameters().amplitude == defaults.amplitude &&
+              customSurface.parameters().baseShape ==
+                  OpenWorldSurface::BaseShape::CappedCylinder,
           "explicit Parameters are stored by the constructor");
+
+    OpenWorldSurface::Parameters sphereParams;
+    sphereParams.baseShape = OpenWorldSurface::BaseShape::Sphere;
+    const OpenWorldSurface sphereSurface(sphereParams);
+    check(sphereSurface.parameters().baseShape ==
+              OpenWorldSurface::BaseShape::Sphere,
+          "constructor stores explicit BaseShape::Sphere");
+
+    const BoundingBox testBounds(glm::vec3(-4096.0f, -1024.0f, -4096.0f),
+                                 glm::vec3(4096.0f, 4096.0f, 4096.0f));
+    const OpenWorldSurface boundedSurface(OpenWorldSurface::Parameters{},
+                                          testBounds, 16.0f);
 
     // ── SignedDistanceFunction behaviour ──────────────────────────────────
     check(surface.isInfinite(), "surface is infinite");
@@ -108,7 +125,7 @@ int main() {
         glm::vec2(-300.0f, 250.0f),
     };
     constexpr float kScanLow = -64.0f;
-    constexpr float kScanHigh = 800.0f;
+    constexpr float kScanHigh = 2048.0f;
     constexpr int kScanSteps = 64;
     bool scannedFinite = true;
     for (const glm::vec2& column : columns) {
@@ -175,6 +192,73 @@ int main() {
     const float third = fresh.distance(samplePoint);
     check(bits(first) == bits(second) && bits(first) == bits(third),
           "default field is deterministic (bit-exact across calls/instances)");
+    check(bits(sphereSurface.distance(samplePoint)) ==
+              bits(OpenWorldSurface(sphereParams).distance(samplePoint)),
+          "sphere field is deterministic across instances");
+    const glm::vec3 overhangPocket(0.0f, 297.4f, 0.0f);
+    check(sphereSurface.distance(overhangPocket) > 0.0f &&
+              surface.distance(overhangPocket) < 0.0f &&
+              boundedSurface.distance(overhangPocket) < 0.0f,
+          "capped-cylinder fills an overhang air pocket while sphere leaves it open");
+
+    // Capped-cylinder columns are capped and open toward -Y, so a vertical
+    // column is solid from the map bottom up to its top surface with no
+    // detached overhang/sign-change islands (the flyover failure mode of the
+    // sphere lattice). Smoke-check the map-center column at fine y spacing.
+    bool wasInside = surface.distance(glm::vec3(0.0f, -1024.0f, 0.0f)) < 0.0f;
+    int transitions = 0;
+    constexpr int kConnectivitySteps = 1024;
+    for (int step = 1; step <= kConnectivitySteps; ++step) {
+        const float y = -1024.0f + 3072.0f *
+            static_cast<float>(step) /
+            static_cast<float>(kConnectivitySteps);
+        const bool inside = surface.distance(glm::vec3(0.0f, y, 0.0f)) < 0.0f;
+        if (inside != wasInside) ++transitions;
+        wasInside = inside;
+    }
+    check(transitions == 1,
+          "capped-cylinder center column is contiguous solid-to-air (no detached layers)");
+
+    // The baked map-bounded column grid is the runtime path. Scan columns on
+    // grid nodes, inside grid cells and at the map border: each must be solid
+    // from the map bottom to the top and air above, with exactly one sign
+    // transition (residual overhang pockets above the fill height show up as
+    // extra transitions and render as holes).
+    const glm::vec2 heightColumns[] = {
+        glm::vec2(0.0f, 0.0f),
+        glm::vec2(17.0f, -9.0f),
+        glm::vec2(-103.0f, 111.0f),
+        glm::vec2(127.0f, 127.0f),
+        glm::vec2(-128.0f, -128.0f),
+        glm::vec2(3000.0f, -2500.0f),
+        glm::vec2(-3500.0f, 2000.0f),
+        glm::vec2(4070.0f, 0.0f),
+        glm::vec2(0.0f, -4070.0f),
+    };
+    bool boundedColumnsContiguous = true;
+    bool boundedHasAirAbove = true;
+    for (const glm::vec2& column : heightColumns) {
+        bool wasInside = boundedSurface.distance(
+            glm::vec3(column.x, -1024.0f, column.y)) < 0.0f;
+        if (!wasInside) boundedColumnsContiguous = false;
+        int columnTransitions = 0;
+        bool sawAirAbove = false;
+        for (int step = 1; step <= 512; ++step) {
+            const float y = -1024.0f + 5120.0f *
+                static_cast<float>(step) / 512.0f;
+            const bool inside =
+                boundedSurface.distance(glm::vec3(column.x, y, column.y)) < 0.0f;
+            if (inside != wasInside) ++columnTransitions;
+            if (!inside && y > 2048.0f) sawAirAbove = true;
+            wasInside = inside;
+        }
+        if (columnTransitions != 1) boundedColumnsContiguous = false;
+        if (!sawAirAbove) boundedHasAirAbove = false;
+    }
+    check(boundedColumnsContiguous,
+          "map-bounded capped-cylinder columns are contiguous solid-to-air (no holes)");
+    check(boundedHasAirAbove,
+          "map-bounded capped-cylinder columns have air above the terrain");
 
     const float originD = surface.distance(glm::vec3(0.0f));
     const float distantD = surface.distance(glm::vec3(1700.0f, 0.0f, 1700.0f));
@@ -294,6 +378,28 @@ int main() {
     check(!clipped.isInfinite() &&
               glm::length(clipped.getCenter() - box.getCenter()) <= 1.0e-5f,
           "clipped terrain is finite and centered on the clip box");
+
+    // ── CPU trilinear normal mirrors the GPU SdfCell convention ───────────
+    // Corner bit2=x, bit1=y, bit0=z. f(local) = y*(1 + x + 3z) has distinct
+    // y-edge differences along x/z, so swapping the mixed dy weights gives
+    // the wrong normal at an asymmetric local position.
+    float normalSdf[8];
+    for (int i = 0; i < 8; ++i) {
+        const float x = (i & 4) ? 1.0f : 0.0f;
+        const float y = (i & 2) ? 1.0f : 0.0f;
+        const float z = (i & 1) ? 1.0f : 0.0f;
+        normalSdf[i] = y * (1.0f + x + 3.0f * z);
+    }
+    const BoundingCube normalCube(glm::vec3(1.0f, -2.0f, 3.0f), 2.0f);
+    const glm::vec3 localPoint(0.25f, 0.5f, 0.75f);
+    const glm::vec3 worldPoint =
+        normalCube.getMin() + localPoint * normalCube.getLength();
+    const glm::vec3 normal = SDF::getNormalFromPosition(
+        normalSdf, normalCube, worldPoint);
+    const glm::vec3 expectedNormal =
+        glm::normalize(glm::vec3(0.5f, 3.5f, 1.5f));
+    check(glm::length(normal - expectedNormal) < 1.0e-4f,
+          "SDF trilinear normal weights y-differences by (x,z) correctly");
 
     std::printf("open world sdf test: %d checks, %d failure(s)\n",
                 checks, failures);

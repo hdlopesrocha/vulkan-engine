@@ -1,17 +1,32 @@
 #pragma once
 
+#include <vector>
+
 #include <glm/glm.hpp>
 
 #include "HeightFunction.hpp"
+#include "geometry/BoundingBox.hpp"
 #include "../sdf/core/SignedDistanceFunction.hpp"
 
 // Open World procedural terrain as a signed distance field, implementing
 // Inigo Quilez's "fBM SDF" construction (iquilezles.org/articles/fbmsdf):
 //
-//   - sdBase(p) is an infinite lattice of spheres with random radii on the
-//     corners of each unit grid cell (the eight nearest corners are enough
-//     because radii stay <= half a cell).
-//   - Each octave clips its sphere-grid field against the inflated host field
+//   - sdBase(p) is an infinite lattice of random-radius corner primitives (the
+//     eight nearest cell corners are enough because radii stay <= half a
+//     cell). `Parameters::baseShape` selects how the land solid is built:
+//       Sphere:         the original IQ random-sphere lattice field, which can
+//                       contain detached overhangs/flyovers above the main
+//                       land volume.
+//       CappedCylinder: a watertight heightfield whose top surface is sampled
+//                       from the topmost crossing of the sphere-lattice fBm
+//                       field on a baked column grid and interpolated between
+//                       samples. Every vertical column is solid below that
+//                       surface toward world -Y (bounded by the map box in
+//                       the scene), so detached overhangs/flyovers and enclosed
+//                       air pockets are filled without leaving holes.
+//     Add new shapes by extending BaseShape and the field construction in
+//     OpenWorldSurface.cpp.
+//   - Each octave clips its base-grid field against the inflated host field
 //     (smooth max) and unions it with the host (smooth min), then rotates and
 //     doubles the lattice frequency for the next octave while halving the
 //     amplitude. That keeps the result a well-behaved SDF instead of adding
@@ -25,7 +40,8 @@
 // tileSize = 16, 16 octaves and weight decay 0.5): amplitude 2048, frequency
 // 1/4096, offset -64, 16 octaves, gain 0.5. The default parameter values are
 // exposed as kMainHeightMap* constants below.
-class OpenWorldSurface : public HeightFunction, public SignedDistanceFunction {
+class OpenWorldSurface : public HeightFunction,
+                         public SignedDistanceFunction {
 public:
     // MainSceneLoader's HeightMap noise constants
     // (MainSceneLoader.hpp: GradientPerlinSurface(height, 1/(256*tileSize), -64),
@@ -37,6 +53,13 @@ public:
     static constexpr float kMainHeightMapOffset = -64.0f;
     static constexpr int kMainHeightMapOctaves = 16;
     static constexpr float kMainHeightMapWeightDecay = 0.5f;
+
+    // Land-shape construction. New shapes are added here and in the field
+    // distance switch in OpenWorldSurface.cpp.
+    enum class BaseShape {
+        Sphere,         // original IQ random-sphere fBm field (can have flyovers)
+        CappedCylinder, // same map top surface, vertical capped columns to -Y
+    };
 
     struct Parameters {
         // MainScene HeightMap noise parameters. `amplitude` is the world-space
@@ -52,15 +75,32 @@ public:
         float gain = kMainHeightMapWeightDecay;
 
         // IQ's fBM SDF layer controls, both proportional to the current
-        // octave scale s: clip the noise sphere field against the host
-        // inflated by `inflation * s`, then smooth-union the result with the
-        // host using smoothness `smoothness * s` (article defaults 0.1/0.3).
+        // octave scale s: clip the noise field against the host inflated by
+        // `inflation * s`, then smooth-union the result with the host using
+        // smoothness `smoothness * s` (article defaults 0.1/0.3).
         float inflation = 0.1f;
         float smoothness = 0.3f;
+
+        // Land-shape mode. CappedCylinder is the Open World default: it samples
+        // the fBm map top surface onto a column grid and extrudes every column
+        // down toward -Y (bounded by the map box), so detached overhangs/
+        // flyovers and air pockets are gone. Select Sphere for the original
+        // article field with overhangs, or add another BaseShape for more
+        // shapes.
+        BaseShape baseShape = BaseShape::CappedCylinder;
     };
 
     OpenWorldSurface();
     explicit OpenWorldSurface(const Parameters& parameters);
+    // Map-bounded construction for CappedCylinder: bakes the top-surface
+    // column grid over mapBounds XZ at columnStep spacing (parallelized across
+    // CPU threads) plus a conservative local slope bound, so the watertight
+    // heightfield query is O(1) and the octree never traces the source sphere
+    // field per column. Queries outside the grid keep the unchanged base field
+    // and are clipped by the map-box intersection.
+    OpenWorldSurface(const Parameters& parameters,
+                     const BoundingBox& mapBounds,
+                     float columnStep);
 
     // SignedDistanceFunction over the full 3D fBM field. Negative inside the
     // terrain (below the surface), positive above it. Infinite horizontally
@@ -70,14 +110,22 @@ public:
     ContainmentType check(const BoundingCube &cube) const override;
     bool isContained(const BoundingCube &cube) const override;
 
-    // Compatibility height-field query: traces the column from above with the
-    // SDF and returns the top surface height at (x, z). The primary OpenWorld
-    // path uses distance() directly, so this is only for height-map callers.
+    // Compatibility height-field query: returns the heightfield surface height
+    // at (x, z). For a map-bounded CappedCylinder that is the interpolated
+    // baked column grid; for Sphere and unbounded queries it traces the
+    // topmost crossing of the sphere-lattice fBm field.
     float getHeightAt(float x, float z) const override;
 
     const Parameters& parameters() const { return params_; }
 
 private:
+    float sphereFieldDistance(const glm::vec3 &p) const;
+    float cappedCylinderDistance(const glm::vec3 &p) const;
+    void bakeColumns(const BoundingBox &mapBounds, float columnStep);
+    void bakeSlopeBounds();
+    bool gridHeightAt(float x, float z, float &height) const;
+    bool gridColumnAt(float x, float z, float &height, float &slope) const;
+
     Parameters params_;
     float cellSize_ = 4096.0f;
     float radiusScale_ = 0.5f;
@@ -85,4 +133,17 @@ private:
     float smoothness_ = 0.3f;
     float inflation_ = 0.1f;
     int octaves_ = 16;
+
+    // Optional baked top-surface grid for CappedCylinder (constructor with
+    // map bounds). Empty when unbounded queries trace columns on demand.
+    glm::vec2 gridMin_{0.0f};
+    float gridStep_ = 0.0f;
+    int gridWidth_ = 0;
+    int gridHeight_ = 0;
+    std::vector<float> gridHeights_;
+    // Per-node upper bound on |grad H| in a neighborhood of the grid step
+    // scaled probe radius. Used to scale the vertical heightfield gap into a
+    // conservative lower bound on the 3D distance to the surface.
+    std::vector<float> gridSlopeMax_;
+    float gridProbeRadius_ = 0.0f;
 };

@@ -76,8 +76,8 @@ vec3 sdfCellNormal(float sdf[8], vec3 mn, float sz, vec3 position) {
     );
     precise float dy = (
         (1.0 - local.x) * (1.0 - local.z) * (s2 - s0) +
-        local.x * (1.0 - local.z) * (s3 - s1) +
-        (1.0 - local.x) * local.z * (s6 - s4) +
+        (1.0 - local.x) * local.z * (s3 - s1) +
+        local.x * (1.0 - local.z) * (s6 - s4) +
         local.x * local.z * (s7 - s5)
     );
     precise float dz = (

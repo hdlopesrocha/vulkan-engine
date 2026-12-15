@@ -1447,6 +1447,9 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
     uint prevNode = 0xFFFFFFFFu;
     float prevT = -1.0;
     float prevD = 0.0;
+    // True after skipping an all-outside child: the ray is known to approach
+    // the next sampled cell from air, even though no sample was taken there.
+    bool prevOutside = false;
 
     for (int iter = 0; iter < stepBudget; ++iter) {
         ++rmDebugShadowSteps; // reset by solidShadowTrace; debug telemetry only
@@ -1599,6 +1602,7 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                     rmCsgConfinedToBase(bumpBrush) &&
                     rmNodeChildType(node, slot) == RM_TYPE_EMPTY;
                 if (!bumpActive || emptySkip) {
+                    prevOutside = rmNodeChildType(node, slot) == RM_TYPE_EMPTY;
                     t = max(cellExit, t + nudge); // nudge guards a zero-length skip
                     continue;
                 }
@@ -1638,17 +1642,21 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
             eps = min(eps, max(nodeSize * 5.0e-4, 1.0e-4));
         }
 
-        // Cross-node CSG crossing. A cell boundary can fall between the last
-        // outside sample and the first sample in the next node; the within-node
-        // d>0 -> dNext<=0 path never sees that pair. For a secondary CSG field
-        // the secondary part is world-global and the finite-difference hit is
-        // safe, so accept the node-entry sample as a front crossing instead of
-        // silently skipping the front face and later hitting the back face.
-        // The same-material check avoids treating a material seam as a field
-        // crossing.
-        if (prevNode != 0xFFFFFFFFu && prevNode != node &&
-            prevD > 0.0 && d <= 0.0 && csgD &&
-            rmCachedBrush(prevNode) == material) {
+        // Cross-node front crossing. A cell boundary (including the LOD
+        // gate's parent/child switch) can fall between the last outside sample
+        // and the first sample in the next node, and skipping an all-outside
+        // child can enter a Surface cell whose coarse trilinear field already
+        // reads inside; the within-node d>0 -> dNext<=0 path never sees either
+        // pair. Accept the entry sample as a front crossing instead of
+        // silently skipping the surface and later hitting the back face. For a
+        // displaced/CSG field the secondary part is world-global and the
+        // finite-difference hit is safe; the same-material check avoids
+        // treating a material seam as a crossing there.
+        bool fromOutside = prevOutside ||
+            (prevNode != 0xFFFFFFFFu && prevNode != node && prevD > 0.0);
+        if (fromOutside && d <= 0.0 &&
+            (!csgD || (prevNode != 0xFFFFFFFFu &&
+                       rmCachedBrush(prevNode) == material))) {
             float tHit = t;
             float normalEps = clamp(rmPixelWorldSize(tHit) * 0.5,
                                     nodeSize * 2.0e-4, nodeSize * 0.05);
@@ -1672,6 +1680,7 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 return true;
             }
         }
+        prevOutside = false;
 
         if (abs(d) <= eps) {
             // Screen-space tolerance: the accepted sample can sit up to `eps`

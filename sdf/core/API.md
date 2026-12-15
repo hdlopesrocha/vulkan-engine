@@ -56,6 +56,6 @@ None.
 
 - Derived primitives fill `m_sphere` in their constructor body (after the base exists) because `getSphere()` may read `getCenter()`.
 - `INFINITY` marks a corner with no data (pruned or outside the domain); `interpolate` and `eval` deliberately skip such corners.
-- `getPosition`/`getNormalFromPosition` are CPU-only reference code for `utils/BlenderExport.cpp`. The runtime computes the same mass point and trilinear gradient in `shaders/computation/octree/OctreeTriangles.comp`; the two implementations must match `shaders/includes/octree/SdfCell.glsl`.
+- `getPosition`/`getNormalFromPosition` are CPU-only reference code for `utils/BlenderExport.cpp`. The runtime computes the same mass point and trilinear gradient in `shaders/computation/octree/OctreeTriangles.comp`; the two implementations must match `shaders/includes/octree/SdfCell.glsl`. Corner numbering is `CUBE_CORNERS` (bit2=x, bit1=y, bit0=z); `getNormalFromPosition` weights the y corner differences by the `(x,z)` bilinear factors and must keep the mixed x/z terms paired with the matching corner bit.
 - `HeightFieldColumn` lives in `math/HeightFieldColumn.hpp`; the per-apply cache is `space/ShapeSdfCache.hpp`.
 - Shape families are in [../primitives/API.md](../primitives/API.md), [../operations/API.md](../operations/API.md) and [../effects/API.md](../effects/API.md); the scene records are in [../types/API.md](../types/API.md).
