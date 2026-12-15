@@ -209,6 +209,8 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
     out.atmSdfPrimitive1 = glm::vec4(0.0f);
     out.atmSdfExtras = glm::vec4(0.0f);
     out.atmSdfMotion = glm::vec4(0.0f);
+    out.atmSdfMask = glm::vec4(0.0f);
+    out.atmSdfMaskParams = glm::vec4(0.0f);
     if (atmosphereSettings) {
         out.atmosphereEnabled = atmosphereSettings->enabled ? 1u : 0u;
         out.atmosphereQuality = static_cast<uint32_t>(atmosphereSettings->quality);
@@ -313,6 +315,17 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
             static_cast<float>(std::clamp(
                 static_cast<int>(s.surfaceMode), 0, 1)),
             static_cast<float>(std::clamp(s.brushIndex, 0, 255)));
+        // x maskMode (0 disabled, 1 Perlin FBM, 2 ridged Perlin),
+        // y maskFrequency (cell units), z maskOctaves, w maskThreshold.
+        out.atmSdfMask = glm::vec4(
+            static_cast<float>(std::clamp(
+                static_cast<int>(s.maskMode), 0, 2)),
+            std::clamp(s.maskFrequency, 0.001f, 4.0f),
+            static_cast<float>(std::clamp(s.maskOctaves, 1, 8)),
+            std::clamp(s.maskThreshold, 0.0f, 1.0f));
+        // x maskMinScale, yzw reserved 0.
+        out.atmSdfMaskParams = glm::vec4(
+            std::clamp(s.maskMinScale, 0.05f, 1.0f), 0.0f, 0.0f, 0.0f);
     }
 
     // ── Dynamic ground snow (weather/SnowSettings) ──

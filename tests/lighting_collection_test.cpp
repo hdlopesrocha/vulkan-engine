@@ -896,6 +896,15 @@ void testAtmosphericSdfSettings() {
     check(defaults.positionMode == 0, "atmospheric sdf defaults to Fibonacci positioning");
     check(near(defaults.fbmFrequency, 0.35f), "atmospheric sdf default FBM frequency");
     check(defaults.fbmOctaves == 4, "atmospheric sdf default FBM octaves");
+    check(defaults.maskMode == AtmosphericSdfMaskMode::Disabled,
+          "atmospheric sdf mask defaults to disabled");
+    check(near(defaults.maskFrequency, 0.25f),
+          "atmospheric sdf default mask frequency");
+    check(defaults.maskOctaves == 4, "atmospheric sdf default mask octaves");
+    check(near(defaults.maskThreshold, 0.45f),
+          "atmospheric sdf default mask threshold");
+    check(near(defaults.maskMinScale, 0.35f),
+          "atmospheric sdf default mask min scale");
     check(!defaults.windDrivenPositions,
           "atmospheric sdf defaults wind-driven positions off");
     check(!defaults.organicRotation,
@@ -1052,6 +1061,11 @@ void testEnvironmentSerialization() {
     sdf.positionMode = 2;
     sdf.fbmFrequency = 0.65f;
     sdf.fbmOctaves = 6;
+    sdf.maskMode = AtmosphericSdfMaskMode::RidgedPerlin;
+    sdf.maskFrequency = 0.14f;
+    sdf.maskOctaves = 5;
+    sdf.maskThreshold = 0.62f;
+    sdf.maskMinScale = 0.25f;
     sdf.windDrivenPositions = true;
     sdf.organicRotation = true;
     sdf.surfaceMode = AtmosphericSdfSurfaceMode::Water;
@@ -1208,6 +1222,12 @@ void testEnvironmentSerialization() {
               AtmosphericSdfSurfaceMode::Water &&
               restoredSdf.brushIndex == 17,
           "scene environment atmospheric SDF surface mode and brush index round-trip");
+    check(restoredSdf.maskMode == AtmosphericSdfMaskMode::RidgedPerlin &&
+              near(restoredSdf.maskFrequency, 0.14f) &&
+              restoredSdf.maskOctaves == 5 &&
+              near(restoredSdf.maskThreshold, 0.62f) &&
+              near(restoredSdf.maskMinScale, 0.25f),
+          "scene environment atmospheric SDF mask settings round-trip");
     check(near(restoredSdf.fadeStart,
                source.atmosphere.atmosphericSdf.fadeStart) &&
               near(restoredSdf.fadeEnd,

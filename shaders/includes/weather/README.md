@@ -16,7 +16,7 @@ binding 27).
 |---|---|
 | `SkyView.glsl` | Pulls the canonical `SkyUniform` type for stages that read the sky block (set 0 binding 6). Include `SceneBindings.glsl` (and the matching `shaders/ubo/` block) first. |
 | `Atmosphere.glsl` | Exponential height fog, aerial perspective, Rayleigh/Mie in-scatter, sun transmittance and the `applyAtmosphere()` entry used by the composite and shading paths. |
-| `AtmosphericSdf.glsl` | "Atmospheric SDF" weather mode: raymarches repetitions of any brush SDF primitive with configurable positioning (Fibonacci golden-ratio, procedural blue-noise IGN, or Perlin FBM), optional wind-driven position motion (shared `windSVF`) and per-cell organic tumbling rotation, using the shared `../brush/BrushSdfPrimitives.glsl`, `../noise/Perlin.glsl`, `WindField.glsl` and `Gerstner.glsl`; shades each hit as a scene material (Solid, selected by brush index) or a water surface (Water, selected water-palette layer), with infinite repetition or deterministic distance fading; `raymarchAtmosphericSdf()` returns rgb + alpha for the post-process composite. Driven by the `sky.atmSdf*` fields; requires the post-process surface bindings 34..41. |
+| `AtmosphericSdf.glsl` | "Atmospheric SDF" weather mode: raymarches repetitions of any brush SDF primitive with configurable positioning (Fibonacci golden-ratio, procedural blue-noise IGN, or normalized/phase-offset Perlin FBM), optional cell-space repetition mask (Disabled / Perlin FBM / Ridged Perlin) that gates and scales cells into blobs, optional wind-driven position motion (shared `windSVF`) and per-cell organic tumbling rotation, using the shared `../brush/BrushSdfPrimitives.glsl`, `../noise/Perlin.glsl`, `WindField.glsl` and `Gerstner.glsl`; shades each hit as a scene material (Solid, selected by brush index) or a water surface (Water, selected water-palette layer), with infinite repetition or deterministic distance fading; `raymarchAtmosphericSdf()` returns rgb + alpha for the post-process composite. Driven by the `sky.atmSdf*` fields; requires the post-process surface bindings 34..41. |
 | `Clouds.glsl` | Three-tier SDF volumetric clouds (low stratus/cumulus, mid altocumulus, high cirrus): tier parameters, puff SDF, slab density, cheap shadow field and the `cloudShadowAt()` query used by grass and terrain. The final cloud radiance is multiplied by `sky.cloudTint` (weather/season cloud colour). |
 | `Stars.glsl` | Direction-space star field (`starField`), so stars stay pinned to the celestial sphere while the camera moves. |
 | `CelestialSphere.glsl` | Real Milky Way panorama plus a physically lit moon: galactic-to-world rotation, airmass/transmittance and the atmospheric lens magnification, and the real lunar albedo/normal/packed-surface maps (bindings 30/31/32) with a procedural fallback. |
@@ -71,14 +71,37 @@ lattice cells of size `spacing` each place one repetition center at
   per axis), offset by `seed` and channel; no texture lookup. IGN is
   `fract(52.9829189 * fract(dot(uv, vec2(0.06711056, 0.00583715))))`.
 - `2` Perlin FBM 3D offsets: three decorrelated scalar `fbm(q, fbmOctaves,
-  0.5, 2.0)` fields sampled at `q = vec3(c) * fbmFrequency + seedOffsets`,
-  scaled by 1.5 and clamped to `[-1, 1]^3`; `fbmFrequency` is the cell-space
-  frequency (clamped 0.01..8).
+  0.5, 2.0)` fields sampled at `q = vec3(c) * fbmFrequency + phase + seedOffsets`,
+  normalized by 5× and clamped to `[-1, 1]^3`; `fbmFrequency` is the cell-space
+  frequency (clamped 0.01..8). The fixed non-integer phase avoids sampling the
+  Perlin lattice exactly when the frequency is an integer and seed is 0 (where
+  the noise is zero), and the 5× normalization maps the roughly [-0.2, 0.2]
+  fBm output onto the full jitter range so shapes spread across cells instead
+  of clustering near their lattice anchors. The phase also fixes the
+  corresponding phase in `atmosphericSdfFbmOffset`.
 
 All modes produce offsets in `[-1, 1]^3 * jitter`; `jitter` is the offset
 amplitude in cell units for every mode, clamped to `<= 0.25`, so centers stay
 within ±0.25 cell and the 2x2x2 cells around the floor cell are the candidate
 neighborhood for the ray point. `seed` is the per-mode sequence/noise offset.
+
+### Atmospheric SDF mask
+
+`sky.atmSdfMask` / `sky.atmSdfMaskParams` add an optional cell-space repetition
+mask. Mode `0` is disabled (all cells at full scale, one uniform compare); mode
+`1` is Perlin FBM coverage and mode `2` is ridged Perlin coverage
+(`(1 - |perlin|)^2` folded octaves). Coverage is evaluated once per candidate
+cell from `vec3(cell) * maskFrequency + phase + domainOffset + seedOffset`,
+remapped to `[0, 1]`, and gates/scales that repetition:
+
+- cells with coverage below `maskThreshold` are skipped;
+- surviving cells multiply the shape scale by `mix(maskMinScale, 1.0,
+  smoothstep(maskThreshold, 1.0, coverage))`, so shapes shrink to the edge
+  multiplier at the blob boundary and reach full scale in the core.
+
+Because the mask only shrinks shapes, the conservative `boundRadius` pruning is
+unchanged. Enabling a mask adds one scalar mask noise evaluation per candidate
+cell per ray-march step; disabled mode adds no noise work.
 
 Two optional motion toggles (`sky.atmSdfMotion`, both disabled by default) add
 time-varying cell motion without breaking that coverage:
@@ -134,7 +157,9 @@ packed per `sdfType` like `BrushSdfRenderer::updateParams`), `atmSdfExtras`
 (x seed, y positionMode 0 Fibonacci / 1 blue noise / 2 Perlin FBM,
 z fbmFrequency 0.01..8, w fbmOctaves 1..8) and `atmSdfMotion` (x
 windDrivenPositions, y organicRotation, z surfaceMode 0 solid / 1 water,
-w brushIndex 0..255).
+w brushIndex 0..255), `atmSdfMask` (x maskMode 0 disabled / 1 Perlin FBM /
+2 ridged Perlin, y maskFrequency cell units, z maskOctaves, w maskThreshold
+0..1) and `atmSdfMaskParams` (x maskMinScale 0.05..1, yzw reserved 0).
 
 Documented approximations and limitations:
 

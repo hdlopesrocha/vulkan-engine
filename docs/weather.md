@@ -12,8 +12,8 @@ All of those settings structs are declared in `weather/`, one type per header
 (`SkySettings.hpp` with its `night`/`stars`/`moon`/`aurora` blocks from
 `NightSettings.hpp`, `StarSettings.hpp`, `MoonSettings.hpp` and
 `AuroraSettings.hpp`, `CloudSettings.hpp`, `AtmosphereSettings.hpp` plus
-`AtmosphereQuality.hpp`, `AtmosphericSdfSettings.hpp` and
-`AtmosphericSdfSurfaceMode.hpp`, `WindSettings.hpp`, `SnowSettings.hpp`,
+`AtmosphereQuality.hpp`, `AtmosphericSdfSettings.hpp`, `AtmosphericSdfSurfaceMode.hpp` and
+`AtmosphericSdfMaskMode.hpp`, `WindSettings.hpp`, `SnowSettings.hpp`,
 `DustSettings.hpp`). The
 season/preset/time-of-day types and
 their profiles live in `WeatherSeason.hpp`, `WeatherPreset.hpp` and
@@ -189,16 +189,20 @@ the shared brush SDF definitions and primitive parameter conventions (the same
 
 The block is an independent toggle: `enabled` defaults to **off**, preserving
 the baseline renderer, and it renders even when `AtmosphereSettings::enabled`
-is false. `SkySphere::fillSkyUniform` packs the ten `atmSdf*` `vec4` fields
-into the 816-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
+is false. `SkySphere::fillSkyUniform` packs the twelve `atmSdf*` `vec4` fields
+into the 848-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
 `atmSdfMaterial` 592, `atmSdfColor` 608, `atmSdfScale` 624, `atmSdfRotation`
 640, `atmSdfPrimitive0` 656, `atmSdfPrimitive1` 672, `atmSdfExtras` 688:
 x seed, y `positionMode`, z `fbmFrequency`, w `fbmOctaves`; `atmSdfMotion`
 800: x `windDrivenPositions`, y `organicRotation`, z `surfaceMode` (0 solid,
-1 water), w `brushIndex` 0..255) whenever `AtmosphereSettings` are attached,
-clamping every range (`positionMode` 0..2, `fbmFrequency` 0.01..8,
-`fbmOctaves` 1..8, `brushIndex` 0..255), packing the two motion toggles as
-0/1 and computing the conservative `boundRadius()` for raymarch pruning.
+1 water), w `brushIndex` 0..255; `atmSdfMask` 816: x `maskMode` 0 disabled /
+1 Perlin FBM / 2 ridged Perlin, y `maskFrequency` cell units, z `maskOctaves`,
+w `maskThreshold` 0..1; `atmSdfMaskParams` 832: x `maskMinScale`, yzw reserved
+0) whenever `AtmosphereSettings` are attached, clamping every range
+(`positionMode` 0..2, `fbmFrequency` 0.01..8, `fbmOctaves` 1..8,
+`brushIndex` 0..255, `maskFrequency` 0.001..4, `maskOctaves` 1..8,
+`maskThreshold` 0..1, `maskMinScale` 0.05..1), packing the two motion toggles
+as 0/1 and computing the conservative `boundRadius()` for raymarch pruning.
 
 Positioning is a configurable world-space cell lattice: `spacing` is the cell
 size in metres; every cell places one repetition center at
@@ -208,15 +212,39 @@ is procedural blue-noise offsets from interleaved gradient noise (IGN)
 projections of the cell lattice (no texture lookup; a procedural
 blue-noise-like hash, not a precomputed blue-noise texture), and **2** is
 Perlin FBM: three decorrelated 3D `fbm` fields sampled at the cell coordinate
-using `fbmFrequency` (cell-space frequency, clamp 0.01..8, default 0.35) and
-`fbmOctaves` (clamp 1..8, default 4), scaled and clamped to `[-1, 1]^3`. In
-all modes `jitter` is the offset amplitude in cell units (clamped 0..0.25) and
-`seed` is the per-mode sequence/noise offset. Because every offset is
-`[-1, 1]^3 * jitter`, the 2×2×2 candidate cells around the ray point remain
-valid. Perlin FBM positioning is the expensive mode: it evaluates three scalar
-fBm fields per candidate cell per ray-march step (octaves scale the cost), so
-lower `steps`/`fbmOctaves` when the frame budget is tight; Fibonacci and
-blue-noise modes are pure arithmetic.
+plus a fixed non-integer domain phase and seed offset, using `fbmFrequency`
+(cell-space frequency, clamp 0.01..8, default 0.35) and `fbmOctaves` (clamp
+1..8, default 4), normalized by 5× and clamped to `[-1, 1]^3`. The fixed phase
+avoids sampling the Perlin lattice exactly (where integer frequencies plus seed
+0 yield zero noise); the 5× normalization maps the roughly [-0.2, 0.2] fBm
+output onto the full jitter range so shapes spread across cells instead of
+staying parked near their lattice anchors. In all modes `jitter` is the offset
+amplitude in cell units (clamped 0..0.25) and `seed` is the per-mode
+sequence/noise offset. Because every offset is `[-1, 1]^3 * jitter`, the 2×2×2
+candidate cells around the ray point remain valid. Perlin FBM positioning is
+the expensive mode: it evaluates three scalar fBm fields per candidate cell per
+ray-march step (octaves scale the cost), so lower `steps`/`fbmOctaves` when the
+frame budget is tight; Fibonacci and blue-noise modes are pure arithmetic.
+
+Repetition masking is an optional cell-space noise field (`maskMode`, default
+**Disabled**) that turns the repetition field into sparse blobs:
+
+- `Perlin` (1) samples smooth 3D fBm coverage (`clamp(fbm * 1.5 + 0.5, 0, 1)`)
+  at each lattice cell; `RidgedPerlin` (2) uses a ridged multifractal
+  (`(1 - |perlin|)^2` folded octaves, mapped as
+  `clamp((ridge - 0.45) * 2, 0, 1)`) for sharper, ridge-defined blobs. Both
+  are evaluated at `vec3(cell) * maskFrequency + phase + seed` with
+  `maskFrequency` in cell units (clamp 0.001..4, default 0.25; lower = larger
+  blobs), `maskOctaves` (1..8, default 4) and the same `seed` with a
+  decorrelated domain offset.
+- Cells whose coverage is below `maskThreshold` (0..1, default 0.45) are
+  skipped entirely. Surviving cells scale their shape smoothly from
+  `maskMinScale` (0.05..1, default 0.35) at the threshold boundary up to `1.0`
+  in the blob core. The mask only shrinks shapes, so the conservative
+  `boundRadius` pruning remains valid. Disabled mode costs one uniform compare
+  per cell and leaves the original field unchanged; enabled modes add one
+  scalar mask noise evaluation per candidate cell per ray-march step
+  (octaves scale the cost).
 
 Two optional motion toggles, both **off by default**, extend the repetitions
 without changing baseline output:
@@ -270,13 +298,13 @@ background rather than secondary rays.
 user-owned/live and persists across season, weather and time-of-day
 transitions. Edit it in the **Atmospheric SDF** tab of
 `widgets/weather/WeatherWidget`. It is saved with the scene-environment
-document, which is format version **6**: version 2 added aurora, version 3
+document, which is format version **7**: version 2 added aurora, version 3
 added this nested `AtmosphericSdfSettings` block, version 4 added its
 positioning fields (`positionMode`, `fbmFrequency`, `fbmOctaves`), version 5
-added its `windDrivenPositions` and `organicRotation` motion toggles, and
-version 6 adds `surfaceMode` and `brushIndex`; the nested `WeatherSystem`
-state uses its own format version **3** (version 2 added aurora, version 3
-adds the dust block).
+added its `windDrivenPositions` and `organicRotation` motion toggles, version
+6 added `surfaceMode` and `brushIndex`, and version 7 adds the repetition
+mask settings; the nested `WeatherSystem` state uses its own format version
+**3** (version 2 added aurora, version 3 adds the dust block).
 
 ## Ground snow
 
@@ -355,8 +383,9 @@ and aerial perspective apply to it:
   @736 (x domainWarp, y turbulence, z windResponse, w speed), `dustMaterial`
   @752 (x density, y brightness, zw reserved), `dustColor` @768 (rgb colour, w
   reserved) and `dustWind` @784 (xy host-integrated shared-wind drift, zw
-  reserved). Total `SkyUniform` size is 816 bytes (51 × `vec4`; the atmospheric
-  SDF `atmSdfMotion` field at @800 follows the dust block).
+  reserved). Total `SkyUniform` size is 848 bytes (53 × `vec4`; the atmospheric
+  SDF `atmSdfMotion` @800, `atmSdfMask` @816 and `atmSdfMaskParams` @832
+  fields follow the dust block).
 
 `enabled` defaults **off**, so the baseline renderer is preserved. Every built-in
 season leaves dust disabled; edit it live in the **Dust** tab of the Weather
@@ -412,7 +441,7 @@ seasonal foliage tint, uploaded in the scene UBO:
 | Aurora | live editor for `SkySettings::aurora`: master enable toggle, intensity, animation speed, coverage density threshold, height fade, nonlinear IFS twist, iterations (8–48 chaos-game steps per compute sample chain), Gaussian glow and low/high ribbon colours. Season palettes keep their own aurora block in the Season tab. |
 | Clouds | all three tiers, wind response, detail, cloud tint and lighting. |
 | Atmosphere | fog, scattering, cloud-shadow quality and the atmospheric-rays toggle. |
-| Atmospheric SDF | live editor for `AtmosphereSettings::atmosphericSdf`: enable, infinite/fade repetition, configurable positioning mode (Fibonacci / Blue Noise / Perlin FBM) with seed/spacing/jitter, Wind-Driven Positions toggle and FBM Frequency/Octaves controls, primitive type and parameters, shape scale/rotation/spin with Organic Rotation toggle, surface mode (Solid/Water) and brush index (0..255 scene material/water-palette index), distance fade/march range/steps, opacity/emission/roughness/colour. Weather transitions never overwrite it. |
+| Atmospheric SDF | live editor for `AtmosphereSettings::atmosphericSdf`: enable, infinite/fade repetition, configurable positioning mode (Fibonacci / Blue Noise / Perlin FBM) with seed/spacing/jitter, Wind-Driven Positions toggle and FBM Frequency/Octaves controls, Mask section (Disabled / Perlin FBM / Ridged Perlin, Frequency 0.001..4, Octaves 1..8, Threshold 0..1, Min Scale 0.05..1), primitive type and parameters, shape scale/rotation/spin with Organic Rotation toggle, surface mode (Solid/Water) and brush index (0..255 scene material/water-palette index), distance fade/march range/steps, opacity/emission/roughness/colour. Weather transitions never overwrite it. |
 | Water | per-layer water look, waves, foam, refraction, reflection and caustics. |
 | Wind | shared fBm field, tornado slots, per-blade sway and optional wind isosurface. The `enabled` master also zeroes the shared field for clouds, water and fire. |
 | Wind Trails | trail count/duration/width/opacity/spawn volume for the GPU wind visualisation. |
@@ -435,14 +464,14 @@ weather state or light collection is shared between tabs.
 per-layer water, wind, the `initialized` flag and the scene's WeatherSystem
 state (selection, palettes with their aurora and dust blocks, transition
 settings, snow, dust and foliage tint). The scene-environment block is format
-version 6, which adds the atmospheric SDF `surfaceMode` and `brushIndex`;
-version 5 added its `windDrivenPositions` and `organicRotation` motion
-toggles, version 4 added its positioning fields (`positionMode`,
-`fbmFrequency`, `fbmOctaves`), version 3 added the nested atmospheric SDF
-block and version 2 added aurora. The nested weather-system state is format
-version 3 (version 2 added aurora, version 3 adds dust), and older versions are
-rejected rather than misread. The
-document is parsed on the content thread into a pending buffer and moved into
+version 7, which adds the atmospheric SDF repetition mask settings; version 6
+added its `surfaceMode` and `brushIndex`, version 5 added its
+`windDrivenPositions` and `organicRotation` motion toggles, version 4 added
+its positioning fields (`positionMode`, `fbmFrequency`, `fbmOctaves`), version
+3 added the nested atmospheric SDF block and version 2 added aurora. The nested
+weather-system state is format version 3 (version 2 added aurora, version 3
+adds dust), and older versions are rejected rather than misread. The document
+is parsed on the content thread into a pending buffer and moved into
 the scene on the main thread after the build join, so an active frame never
 reads a half-replaced WeatherSystem. Borrowed renderer pointers are not saved.
 
@@ -472,6 +501,14 @@ VULKAN_DUST_DENSITY=<x>
 VULKAN_ATM_SDF=0|1
 VULKAN_ATM_SDF_SURFACE=solid|water
 VULKAN_ATM_SDF_BRUSH=<0..255>
+VULKAN_ATM_SDF_POSITION=0|1|2
+VULKAN_ATM_SDF_FBM_FREQ=<x>
+VULKAN_ATM_SDF_FBM_OCTAVES=<1..8>
+VULKAN_ATM_SDF_MASK=disabled|perlin|ridged
+VULKAN_ATM_SDF_MASK_FREQ=<x>
+VULKAN_ATM_SDF_MASK_OCTAVES=<1..8>
+VULKAN_ATM_SDF_MASK_THRESHOLD=<0..1>
+VULKAN_ATM_SDF_MASK_SCALE=<0.05..1>
 ```
 
 `WeatherSystem::applyEnvOverrides()` applies the weather selection; `MyApp`'s

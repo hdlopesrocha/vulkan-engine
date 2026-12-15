@@ -33,8 +33,10 @@ struct SceneEnvironment {
     // inherits the look that was current when it was created.
     bool initialized = false;
 
-    // Complete document persistence for `.scene` V6: the authored sky/cloud/
-    // atmosphere/water/wind blocks plus the scene's WeatherSystem state.
+    // Complete document persistence for the scene-environment block stored
+    // inside `.scene` V5 bundles (block format version 7): the authored
+    // sky/cloud/atmosphere/water/wind blocks plus the scene's WeatherSystem
+    // state.
     void save(std::ostream& out) const;
     bool load(std::istream& in);
 };

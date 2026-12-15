@@ -15,6 +15,7 @@ include the owning header directly rather than an umbrella.
 | `weather::TimeOfDay` | `WeatherTimeOfDay.hpp` | `Dawn = 0`, `Morning`, `Noon`, `Afternoon`, `Sunset`, `Night`, `Count` | Sun position/tint profiles applied by `applyTimeOfDay()`. |
 | `AtmosphereQuality` | `AtmosphereQuality.hpp` | `Low = 0`, `Medium = 1`, `High = 2` | Mirrored into `SkyUniform.atmosphereQuality`; included by `AtmosphereSettings.hpp`. |
 | `AtmosphericSdfSurfaceMode` | `AtmosphericSdfSurfaceMode.hpp` | `Solid = 0`, `Water = 1` | Atmospheric-SDF surface shading mode; mirrored into `SkyUniform.atmSdfMotion.z` and included by `AtmosphericSdfSettings.hpp`. |
+| `AtmosphericSdfMaskMode` | `AtmosphericSdfMaskMode.hpp` | `Disabled = 0`, `Perlin = 1`, `RidgedPerlin = 2` | Cell-space SDF repetition mask mode; mirrored into `SkyUniform.atmSdfMask.x` and included by `AtmosphericSdfSettings.hpp`. |
 
 Name tables (UI labels, same order as the enums):
 
@@ -77,7 +78,7 @@ renderers and editor tabs by path (`weather/SkySettings.hpp`, ...):
 | `AuroraSettings` | `AuroraSettings.hpp` | GPU-accumulated chaos-game IFS aurora: `enabled` master, `intensity`, `speed`, `coverage` (threshold `(1-coverage)*2.5`), `height` (elevation top fade), `twist` (nonlinear rotation), `iterations` (8..48 steps per compute sample chain, after burn-in `max(1, iterations/4)`), `glow` (5×5 Gaussian halo weight), `colorLow`/`colorHigh` (`glm::vec3`); `lerpAurora()`. |
 | `CloudSettings` | `CloudSettings.hpp` | Three altitude tiers (height/thickness/coverage/density/scale/wind speed multiplier), global wind response, time scale, detail/lighting terms, tint, exposure and step budgets. |
 | `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms, cloud-shadow softness, quality tier, volumetric budget, `raysEnabled` and the nested `AtmosphericSdfSettings atmosphericSdf` block. `SkySphere::fillSkyUniform` writes zero steps when rays are off, so the shader skips the whole quadrature. The nested SDF block is packed independently of `enabled` and is never captured/written by `WeatherSystem`, so it stays user-owned/live across weather transitions. |
-| `AtmosphericSdfSettings` | `AtmosphericSdfSettings.hpp` | Repeated brush-style SDF atmospheric weather mode: `enabled`, `infiniteRepetition`, `sdfType` (BrushEntry ids 0..12), shape/rotation, primitive parameters, configurable positioning (`positionMode` 0 Fibonacci / 1 blue-noise IGN / 2 Perlin FBM, `fbmFrequency`, `fbmOctaves`, `jitter`, `seed`) with optional `windDrivenPositions` and `organicRotation` motion toggles (both default off), `surfaceMode` Solid/Water with `brushIndex` (scene material/brush index, 0..255), distance fade/march range, appearance and conservative `boundRadius()`. |
+| `AtmosphericSdfSettings` | `AtmosphericSdfSettings.hpp` | Repeated brush-style SDF atmospheric weather mode: `enabled`, `infiniteRepetition`, `sdfType` (BrushEntry ids 0..12), shape/rotation, primitive parameters, configurable positioning (`positionMode` 0 Fibonacci / 1 blue-noise IGN / 2 Perlin FBM, `fbmFrequency`, `fbmOctaves`, `jitter`, `seed`), mask mode (`maskMode` Disabled/Perlin/RidgedPerlin, `maskFrequency`, `maskOctaves`, `maskThreshold`, `maskMinScale`), optional `windDrivenPositions` and `organicRotation` motion toggles (both default off), `surfaceMode` Solid/Water with `brushIndex` (scene material/brush index, 0..255), distance fade/march range, appearance and conservative `boundRadius()`. |
 | `WindSettings` | `WindSettings.hpp` | Shared ambient wind block; see below. |
 | `DustSettings` | `DustSettings.hpp` | Procedural ground flying-dust volume (3D noise/fBm/turbulence, animated domain warp, shared wind), raymarch reach/steps, brightness and colour; `lerpDust()`. |
 
@@ -155,7 +156,8 @@ and is copied verbatim with the scene-environment document.
 | Mode | `enabled` (`bool`), `infiniteRepetition` (`bool`; false = density fades by distance), `sdfType` (`int`, BrushEntry ids 0..12: 0 sphere, 1 box, 2 capsule, 3 octahedron, 4 pyramid, 5 torus, 6 cone, 7 cylinder, 8 tapered cylinder, 9 tapered capsule, 10 SVG extrusion/tapered-capsule fallback, 11 tetrahedron, 12 prism) |
 | Transform | `shapeScale` (`glm::vec3`, same meaning as `BrushEntry::scale`), `rotation` (`glm::vec3`, yaw/pitch/roll degrees matching `Transformation::getRotation`), `rotationSpeed` (`float`, rad/s around world Y; with `organicRotation` it scales the per-cell tumble rate, 0 = intrinsic 0.5 rad/s) |
 | Primitive | `capsuleA`, `capsuleB` (`glm::vec3`), `capsuleRadius` (`float`), `torusRadii` (`glm::vec2`), `taperedCylinderRadii` (`glm::vec2`), `taperedCapsuleRadii` (`glm::vec2`), `prismSides` (`int`), `prismRadius` (`float`), `prismHalfDepth` (`float`) |
-| Positioning | `positionMode` (`int`, default 0: 0 = Fibonacci golden-ratio sequence, 1 = procedural blue-noise via interleaved gradient noise projections with no texture lookup, 2 = Perlin FBM 3D offsets), `fbmFrequency` (`float`, cell-space frequency, clamp 0.01..8, default 0.35), `fbmOctaves` (`int`, clamp 1..8, default 4); offsets are in `[-1,1]^3 * jitter` for all modes |
+| Positioning | `positionMode` (`int`, default 0: 0 = Fibonacci golden-ratio sequence, 1 = procedural blue-noise via interleaved gradient noise projections with no texture lookup, 2 = Perlin FBM 3D offsets with a fixed domain phase and full-range fBm normalization), `fbmFrequency` (`float`, cell-space frequency, clamp 0.01..8, default 0.35), `fbmOctaves` (`int`, clamp 1..8, default 4); offsets are in `[-1,1]^3 * jitter` for all modes |
+| Mask | `maskMode` (`AtmosphericSdfMaskMode`, default `Disabled`; `Perlin` smooth fBm coverage, `RidgedPerlin` sharp ridge coverage), `maskFrequency` (`float`, cell-space frequency, clamp 0.001..4, default 0.25), `maskOctaves` (`int`, clamp 1..8, default 4), `maskThreshold` (`float`, coverage gate, clamp 0..1, default 0.45), `maskMinScale` (`float`, scale multiplier at the blob edge, clamp 0.05..1, default 0.35) |
 | Motion | `windDrivenPositions` (`bool`, default false: blends each cell offset toward the normalized local shared `windSVF` wind direction sampled at the cell center, staying inside the jitter envelope), `organicRotation` (`bool`, default false: replaces the uniform world-Y spin with a per-cell noise-driven 3D tumbling quaternion) |
 | Repetition / distance | `spacing` (m), `jitter` (0..0.25 cell units, offset amplitude for all positioning modes), `seed` (`int`, per-mode sequence/noise offset), `fadeStart`, `fadeEnd`, `maxDistance` (m), `steps` (`int`, 16..128) |
 | Surface | `surfaceMode` (`AtmosphericSdfSurfaceMode`, default `Solid`; `Water` uses the water palette/Fresnel/ripple response), `brushIndex` (`int`, 0..255 scene brush/material index; solid samples `materials[brushIndex]` + `brushMap[brushIndex]`, water selects `waterParams[brushIndex]` when present and falls back to layer 0) |
@@ -311,11 +313,12 @@ public:
   dust block and foliage tint/strength. The weather-system format is version 3:
   version 1 had no aurora block and version 2 had no dust block, so older
   streams are rejected instead of misread. The enclosing `SceneEnvironment`
-  document is version 6 (version 6 adds the atmospheric SDF surface mode and
-  brush index; version 5 added its wind-driven positions and organic rotation
-  toggles; version 4 added its positioning fields
-  `positionMode`/`fbmFrequency`/`fbmOctaves`; version 3 added the nested
-  `AtmosphereSettings::atmosphericSdf` block; version 2 added aurora).
+  document is version 7 (version 7 adds the atmospheric SDF repetition mask
+  settings; version 6 added its surface mode and brush index; version 5 added
+  its wind-driven positions and organic rotation toggles; version 4 added its
+  positioning fields `positionMode`/`fbmFrequency`/`fbmOctaves`; version 3
+  added the nested `AtmosphereSettings::atmosphericSdf` block; version 2 added
+  aurora).
   Targets are borrowed live pointers and are not serialized; `load()` marks the
   system configured and recaptures the water base from the live targets on the
   next write.

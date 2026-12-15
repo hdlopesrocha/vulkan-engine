@@ -2,7 +2,7 @@
 #define SKY_UNIFORM_GLSL
 
 // Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF + ground
-// flying-dust UBO (std140, 816 B), set=0 binding=6.
+// flying-dust UBO (std140, 848 B), set=0 binding=6.
 // Single definition shared with the CPU: vulkan/ubo/SkyUniform.hpp — same
 // names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
@@ -44,8 +44,9 @@
 //   atmSdfScale 624, atmSdfRotation 640, atmSdfPrimitive0 656,
 //   atmSdfPrimitive1 672, atmSdfExtras 688, then the ground flying-dust block
 //   (weather/DustSettings): dustMode 704, dustShape 720, dustWarp 736,
-//   dustMaterial 752, dustColor 768, dustWind 784, then atmSdfMotion 800.
-// 816 is the std140 block size (multiple of 16, 51 x vec4).
+//   dustMaterial 752, dustColor 768, dustWind 784, atmSdfMotion 800,
+//   atmSdfMask 816, atmSdfMaskParams 832.
+// 848 is the std140 block size (multiple of 16, 53 x vec4).
 // Flags are uint (compare with == 0u / != 0u).
 struct SkyUniform {
     vec3 horizonColor;      // offset   0
@@ -240,6 +241,11 @@ struct SkyUniform {
     // noise-driven tumbling rotation), z = surfaceMode (0 solid, 1 water),
     // w = brush/material index (0..255).
     vec4 atmSdfMotion;           // offset 800
+    // Repetition mask: x maskMode (0 disabled, 1 Perlin FBM, 2 ridged Perlin),
+    // y maskFrequency (cell units), z maskOctaves, w maskThreshold (0..1).
+    vec4 atmSdfMask;             // offset 816
+    // x maskMinScale (0.05..1), yzw reserved 0.
+    vec4 atmSdfMaskParams;       // offset 832
 };
 
 #endif // SKY_UNIFORM_GLSL

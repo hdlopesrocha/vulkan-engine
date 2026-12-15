@@ -1483,6 +1483,36 @@ public:
         }
         if (const char* env = std::getenv("VULKAN_ATM_SDF_BRUSH"))
             sdf.brushIndex = std::clamp(std::atoi(env), 0, 255);
+        if (const char* env = std::getenv("VULKAN_ATM_SDF_POSITION"))
+            sdf.positionMode = std::clamp(std::atoi(env), 0, 2);
+        if (const char* env = std::getenv("VULKAN_ATM_SDF_FBM_FREQ"))
+            sdf.fbmFrequency = std::clamp(static_cast<float>(std::atof(env)),
+                                          0.01f, 8.0f);
+        if (const char* env = std::getenv("VULKAN_ATM_SDF_FBM_OCTAVES"))
+            sdf.fbmOctaves = std::clamp(std::atoi(env), 1, 8);
+        if (const char* env = std::getenv("VULKAN_ATM_SDF_MASK")) {
+            const std::string mode(env);
+            if (mode == "ridged" || mode == "2")
+                sdf.maskMode = AtmosphericSdfMaskMode::RidgedPerlin;
+            else if (mode == "perlin" || mode == "1")
+                sdf.maskMode = AtmosphericSdfMaskMode::Perlin;
+            else if (mode == "disabled" || mode == "0")
+                sdf.maskMode = AtmosphericSdfMaskMode::Disabled;
+            else
+                sdf.maskMode = static_cast<AtmosphericSdfMaskMode>(
+                    std::clamp(std::atoi(env), 0, 2));
+        }
+        if (const char* env = std::getenv("VULKAN_ATM_SDF_MASK_FREQ"))
+            sdf.maskFrequency = std::clamp(static_cast<float>(std::atof(env)),
+                                           0.001f, 4.0f);
+        if (const char* env = std::getenv("VULKAN_ATM_SDF_MASK_OCTAVES"))
+            sdf.maskOctaves = std::clamp(std::atoi(env), 1, 8);
+        if (const char* env = std::getenv("VULKAN_ATM_SDF_MASK_THRESHOLD"))
+            sdf.maskThreshold = std::clamp(static_cast<float>(std::atof(env)),
+                                           0.0f, 1.0f);
+        if (const char* env = std::getenv("VULKAN_ATM_SDF_MASK_SCALE"))
+            sdf.maskMinScale = std::clamp(static_cast<float>(std::atof(env)),
+                                          0.05f, 1.0f);
         std::cout << "[MyApp] atmosphere: enabled=" << (a.enabled ? 1 : 0)
                   << " rays=" << (a.raysEnabled ? 1 : 0)
                   << " density=" << a.density
@@ -1496,7 +1526,11 @@ public:
                   << " atmSdfSurface="
                   << (sdf.surfaceMode == AtmosphericSdfSurfaceMode::Water
                           ? "water" : "solid")
-                  << " atmSdfBrush=" << sdf.brushIndex << std::endl;
+                  << " atmSdfBrush=" << sdf.brushIndex
+                  << " atmSdfPosition=" << sdf.positionMode
+                  << " atmSdfMask=" << static_cast<int>(sdf.maskMode)
+                  << " atmSdfMaskThreshold=" << sdf.maskThreshold
+                  << " atmSdfMaskScale=" << sdf.maskMinScale << std::endl;
     }
 
     // Graphics presets edit the global Settings gates through the command and

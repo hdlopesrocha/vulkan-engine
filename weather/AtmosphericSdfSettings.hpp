@@ -2,6 +2,7 @@
 
 #include <glm/glm.hpp>
 
+#include "AtmosphericSdfMaskMode.hpp"
 #include "AtmosphericSdfSurfaceMode.hpp"
 
 // Plain-old-data settings for the Atmospheric SDF weather mode: repeated
@@ -52,6 +53,18 @@ struct AtmosphericSdfSettings {
     int positionMode = 0;
     float fbmFrequency = 0.35f;          // Perlin FBM cell-space frequency, clamp 0.01..8
     int fbmOctaves = 4;                  // Perlin FBM octaves, clamp 1..8
+    // Repetition mask: gates and scales each cell using a noise coverage value
+    // evaluated at the lattice cell, producing blobs of repetitions.
+    // - maskFrequency is the noise frequency in cell units (lower = larger
+    //   blobs); maskOctaves is the fBm octave count.
+    // - Cells whose coverage is below maskThreshold are skipped; the remaining
+    //   cells scale from maskMinScale at the blob edge up to 1.0 in the core.
+    // - Disabled mode skips the mask evaluation and preserves the full field.
+    AtmosphericSdfMaskMode maskMode = AtmosphericSdfMaskMode::Disabled;
+    float maskFrequency = 0.25f;         // mask noise frequency in cell units, clamp 0.001..4
+    int maskOctaves = 4;                 // mask fBm octaves, clamp 1..8
+    float maskThreshold = 0.45f;         // mask coverage gate, clamp 0..1
+    float maskMinScale = 0.35f;          // shape scale multiplier at blob edge, clamp 0.05..1
     // Additional motion toggles (both disabled by default):
     // - windDrivenPositions: displace each repetition center along the local
     //   shared wind-field direction (windSVF = ambient vector fBm + tornadoes)

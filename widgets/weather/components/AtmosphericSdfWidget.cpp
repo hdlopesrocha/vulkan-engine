@@ -31,6 +31,12 @@ const char* kSurfaceModeNames[] = {
 constexpr int kSurfaceModeCount =
     static_cast<int>(sizeof(kSurfaceModeNames) / sizeof(kSurfaceModeNames[0]));
 
+const char* kMaskModeNames[] = {
+    "Disabled", "Perlin FBM", "Ridged Perlin"
+};
+constexpr int kMaskModeCount =
+    static_cast<int>(sizeof(kMaskModeNames) / sizeof(kMaskModeNames[0]));
+
 } // namespace
 
 AtmosphericSdfWidget::AtmosphericSdfWidget(AtmosphericSdfSettings& settingsRef)
@@ -130,7 +136,7 @@ void AtmosphericSdfWidget::renderContent() {
 
         dragIntField("Seed", &settings.seed, 1.0f, -1000000, 1000000, "%d",
                      "Sequence / noise offset; reshuffles the repetition\n"
-                     "positions and per-cell density priority.");
+                     "positions, per-cell density priority and mask blobs.");
         floatField("Spacing", &settings.spacing, 1.0f, 500.0f, "%.1f m",
                    "Cell spacing between repeated shapes (m).");
         floatField("Jitter", &settings.jitter, 0.0f, 0.25f, "%.3f",
@@ -164,6 +170,44 @@ void AtmosphericSdfWidget::renderContent() {
                 "FBM Octaves", &settings.fbmOctaves, 1, 8, "%d",
                 "Perlin FBM octaves (1..8).\n"
                 "More octaves = richer position detail at higher cost.");
+        }
+
+        ImGuiHelpers::SectionTitle("Mask");
+        ImGuiComponents::ColSeparator();
+        int maskMode = std::clamp(static_cast<int>(settings.maskMode), 0,
+                                  kMaskModeCount - 1);
+        ImGuiComponents::FieldLabel(
+            "Mask Mode",
+            "Noise mask that gates and scales each repetition cell to create\n"
+            "blobs of SDF repetitions. Disabled leaves the full field intact.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::PushID("Mask Mode");
+        if (ImGui::Combo("##v", &maskMode, kMaskModeNames, kMaskModeCount)) {
+            settings.maskMode = static_cast<AtmosphericSdfMaskMode>(maskMode);
+        }
+        ImGui::PopID();
+        ImGuiComponents::TooltipOnHover(
+            "Disabled = all repetitions at full scale.\n"
+            "Perlin FBM = smooth noise blobs.\n"
+            "Ridged Perlin = sharp ridge-defined blobs.");
+        if (maskMode != 0) {
+            ImGui::TextDisabled("Mask uses Seed as its noise offset.");
+            dragFloatField("Mask Frequency", &settings.maskFrequency, 0.002f,
+                           0.001f, 4.0f, "%.4f",
+                           "Mask noise frequency in cell units (0.001..4).\n"
+                           "Lower = larger blobs containing more repetitions.");
+            ImGuiComponents::SliderIntField(
+                "Mask Octaves", &settings.maskOctaves, 1, 8, "%d",
+                "Mask fBm octaves (1..8).\n"
+                "More octaves = more boundary detail at higher cost.");
+            floatField("Mask Threshold", &settings.maskThreshold, 0.0f, 1.0f,
+                       "%.2f",
+                       "Cells with mask coverage below this value are gated\n"
+                       "out. Higher = smaller/fewer blobs.");
+            floatField("Mask Min Scale", &settings.maskMinScale, 0.05f, 1.0f,
+                       "%.2f",
+                       "Shape scale multiplier at the blob edge; scales\n"
+                       "smoothly up to 1.0 inside the blob (0.05..1).");
         }
         floatField("Max Distance", &settings.maxDistance, 10.0f, 5000.0f,
                    "%.0f m", "Ray march reach (m).");
@@ -343,6 +387,13 @@ void AtmosphericSdfWidget::renderContent() {
                                       kPositionModeCount - 1);
     settings.fbmFrequency = std::clamp(settings.fbmFrequency, 0.01f, 8.0f);
     settings.fbmOctaves = std::clamp(settings.fbmOctaves, 1, 8);
+    settings.maskMode = static_cast<AtmosphericSdfMaskMode>(
+        std::clamp(static_cast<int>(settings.maskMode), 0,
+                   kMaskModeCount - 1));
+    settings.maskFrequency = std::clamp(settings.maskFrequency, 0.001f, 4.0f);
+    settings.maskOctaves = std::clamp(settings.maskOctaves, 1, 8);
+    settings.maskThreshold = std::clamp(settings.maskThreshold, 0.0f, 1.0f);
+    settings.maskMinScale = std::clamp(settings.maskMinScale, 0.05f, 1.0f);
     settings.maxDistance = std::max(settings.maxDistance, 1.0f);
     settings.fadeStart = std::clamp(settings.fadeStart, 0.0f, 5000.0f);
     settings.fadeEnd = std::clamp(settings.fadeEnd, 0.0f, 5000.0f);

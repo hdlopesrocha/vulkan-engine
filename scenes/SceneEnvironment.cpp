@@ -14,10 +14,12 @@ namespace {
 // `AtmosphereSettings::atmosphericSdf` block; version 4 added its configurable
 // repetition positioning fields (positionMode, fbmFrequency, fbmOctaves);
 // version 5 adds the wind-driven positions and organic rotation toggles;
-// version 6 adds the atmospheric SDF surface mode (solid/water) and brush
-// index. Older documents are rejected instead of being misread with the wrong
-// block sizes. (The nested WeatherSystem state keeps its own format version 3.)
-constexpr uint32_t kSceneEnvironmentSaveVersion = 6;
+// version 6 added the atmospheric SDF surface mode (solid/water) and brush
+// index; version 7 adds its repetition mask settings (maskMode, maskFrequency,
+// maskOctaves, maskThreshold, maskMinScale). Older documents are rejected
+// instead of being misread with the wrong block sizes. (The nested
+// WeatherSystem state keeps its own format version 3.)
+constexpr uint32_t kSceneEnvironmentSaveVersion = 7;
 constexpr uint32_t kMaxSerializedWaterLayers = 64;
 
 } // namespace

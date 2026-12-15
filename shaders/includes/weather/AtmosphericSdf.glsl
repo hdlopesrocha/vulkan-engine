@@ -18,7 +18,9 @@
 //   * positionMode 1: procedural blue-noise offsets from interleaved gradient
 //     noise (IGN) projections of the cell lattice, no texture lookup;
 //   * positionMode 2: 3D Perlin FBM offsets sampled at the cell coordinate
-//     (`fbmFrequency` cells^-1, `fbmOctaves`, `seed`), using noise/Perlin.glsl.
+//     plus a fixed domain phase (`fbmFrequency` cells^-1, `fbmOctaves`,
+//     `seed`), normalized 5x onto the full jitter range, using
+//     noise/Perlin.glsl.
 // Jitter is clamped to <= 0.25, so every center stays within +/-0.25 cells of
 // its lattice point, and the 2x2x2 cells around the floor cell are the
 // candidate neighborhood for the ray point. A shape whose bound radius exceeds
@@ -66,6 +68,13 @@
 //     reduces their cost when enabled.
 //   * Blue-noise mode is a procedural blue-noise-like hash (IGN), not a
 //     precomputed blue-noise texture.
+//   * Optional mask mode (`sky.atmSdfMask`, `sky.atmSdfMaskParams`): when
+//     enabled, a Perlin FBM or ridged Perlin coverage value is evaluated per
+//     lattice cell. Cells below `maskThreshold` are skipped and surviving
+//     cells scale their shape from `maskMinScale` at the blob edge to 1.0 in
+//     the core, producing sparse blobs of repetitions. The mask is cell-space
+//     (frequency in cell units) and only shrinks shapes, so the conservative
+//     `boundRadius` remains valid. Disabled mode costs one compare per cell.
 //   * Ray steps use a conservative 0.7 SDF factor; thin shapes can be stepped
 //     over at large distances, so the march trades accuracy for the bounded
 //     step count.
@@ -409,7 +418,9 @@ bool atmosphericSdfFiniteSettings() {
            atmosphericSdfFinite4(sky.atmSdfPrimitive0) &&
            atmosphericSdfFinite4(sky.atmSdfPrimitive1) &&
            atmosphericSdfFinite4(sky.atmSdfExtras) &&
-           atmosphericSdfFinite4(sky.atmSdfMotion);
+           atmosphericSdfFinite4(sky.atmSdfMotion) &&
+           atmosphericSdfFinite4(sky.atmSdfMask) &&
+           atmosphericSdfFinite4(sky.atmSdfMaskParams);
 }
 
 // Interleaved gradient noise (Jimenez): a cheap procedural blue-noise-like
@@ -436,16 +447,60 @@ float atmosphericSdfBlueNoise(ivec3 cell, int channel, float seed) {
 }
 
 // Perlin FBM positioning: three decorrelated scalar fBm fields evaluated at the
-// cell coordinate (cell-space frequency, octaves) and clamped to [-1,1]^3.
+// cell coordinate (cell-space frequency, octaves), normalized to the full
+// [-1,1] orbit and clamped. A fixed non-integer domain phase avoids the
+// degenerate case where an integer frequency plus seed 0 samples the Perlin
+// lattice exactly (where the noise is identically zero), and the 5x
+// normalisation maps the roughly [-0.2,0.2] fBm output onto the full jitter
+// range (uniform-offset std) instead of leaving most shapes parked near their
+// lattice point.
 vec3 atmosphericSdfFbmOffset(ivec3 cell, float seed, float frequency,
                              int octaves) {
     float s = mod(seed, 4096.0);
     vec3 q = vec3(cell) * frequency
+           + vec3(0.31, 0.57, 0.73)
            + vec3(s * 0.137, s * 0.293, s * 0.419);
     float nx = fbm(q, octaves, 0.5, 2.0);
     float ny = fbm(q + vec3(17.31, 5.73, 41.17), octaves, 0.5, 2.0);
     float nz = fbm(q + vec3(-29.53, 43.19, 11.71), octaves, 0.5, 2.0);
-    return clamp(vec3(nx, ny, nz) * 1.5, vec3(-1.0), vec3(1.0));
+    return clamp(vec3(nx, ny, nz) * 5.0, vec3(-1.0), vec3(1.0));
+}
+
+// Ridged multifractal mask: |Perlin| folded into a crease at zero and squared
+// to sharpen ridge crests, normalized to [0,1].
+float atmosphericSdfRidgedFbm(vec3 p, int octaves) {
+    float total = 0.0;
+    float norm = 0.0;
+    float frequency = 1.0;
+    float amplitude = 1.0;
+    for (int i = 0; i < octaves; ++i) {
+        float n = perlinNoise3D(p * frequency);
+        float ridge = 1.0 - abs(n);
+        ridge *= ridge;
+        total += amplitude * ridge;
+        norm += amplitude;
+        amplitude *= 0.5;
+        frequency *= 2.0;
+    }
+    return total / max(norm, 1.0e-6);
+}
+
+// Mask coverage in [0,1] for one repetition cell. Evaluated in cell space so
+// the same seed/frequency produces coherent, cell-aligned blobs independent of
+// world position; the phase and large domain offsets keep the mask decorrelated
+// from the positioning field and avoid integer-lattice zero samples.
+float atmosphericSdfMaskCoverage(ivec3 cell, float seed, float frequency,
+                                 int octaves, int mode) {
+    float s = mod(seed, 4096.0);
+    vec3 q = vec3(cell) * frequency
+           + vec3(37.1, 17.7, 53.3)
+           + vec3(0.31, 0.57, 0.73)
+           + vec3(s * 0.137, s * 0.293, s * 0.419);
+    if (mode == 2) {
+        float ridge = atmosphericSdfRidgedFbm(q, octaves);
+        return clamp((ridge - 0.45) * 2.0, 0.0, 1.0);
+    }
+    return clamp(fbm(q, octaves, 0.5, 2.0) * 1.5 + 0.5, 0.0, 1.0);
 }
 
 // Per-cell offset in [-jitter, jitter]^3 for the selected positioning system.
@@ -521,14 +576,32 @@ float atmosphericSdfField(vec3 p, vec3 ro, float spacing, float jitter,
                           float organicSpin, bool infinite, float fadeStart,
                           float fadeEnd, float boundRadius, vec3 scale,
                           vec4 rot, uint type, vec4 params0, vec4 params1,
-                          float seed, float time) {
+                          float seed, float time, vec4 maskSettings,
+                          float maskMinScale) {
     ivec3 base = ivec3(floor(p / spacing));
     float best = 1.0e20;
+    int maskMode = int(clamp(maskSettings.x + 0.5, 0.0, 2.0));
+    float maskFrequency = clamp(maskSettings.y, 0.001, 4.0);
+    int maskOctaves = int(clamp(maskSettings.z + 0.5, 1.0, 8.0));
+    float maskThreshold = clamp(maskSettings.w, 0.0, 1.0);
+    float maskScaleFloor = clamp(maskMinScale, 0.05, 1.0);
 
     for (int dx = 0; dx <= 1; ++dx) {
         for (int dy = 0; dy <= 1; ++dy) {
             for (int dz = 0; dz <= 1; ++dz) {
                 ivec3 cell = base + ivec3(dx, dy, dz);
+                float cellMaskScale = 1.0;
+                if (maskMode != 0) {
+                    float coverage = atmosphericSdfMaskCoverage(
+                        cell, seed, maskFrequency, maskOctaves, maskMode);
+                    if (coverage < maskThreshold) continue;
+                    float edge = 1.0 - maskThreshold;
+                    float t = (edge > 1.0e-4)
+                        ? clamp((coverage - maskThreshold) / edge, 0.0, 1.0)
+                        : 1.0;
+                    float smoothT = t * t * (3.0 - 2.0 * t);
+                    cellMaskScale = mix(maskScaleFloor, 1.0, smoothT);
+                }
                 // Scalar cell index used by the per-cell density priority
                 // hash; the positioning modes own the center offsets.
                 float fi = float(cell.x) + 57.0 * float(cell.y) +
@@ -563,8 +636,9 @@ float atmosphericSdfField(vec3 p, vec3 ro, float spacing, float jitter,
                     else cellRot = rot;
                 }
 
-                float d = brushPrimitiveAt(p, center, scale, cellRot, type,
-                                           params0, params1, 0.0);
+                vec3 cellScale = scale * cellMaskScale;
+                float d = brushPrimitiveAt(p, center, cellScale, cellRot,
+                                           type, params0, params1, 0.0);
                 best = min(best, d);
             }
         }
@@ -581,7 +655,8 @@ vec3 atmosphericSdfGradient(vec3 p, vec3 ro, float h,
                             float organicSpin, bool infinite, float fadeStart,
                             float fadeEnd, float boundRadius, vec3 scale,
                             vec4 rot, uint type, vec4 params0, vec4 params1,
-                            float seed, float time) {
+                            float seed, float time, vec4 maskSettings,
+                            float maskMinScale) {
     const vec3 k0 = vec3( 1.0, -1.0, -1.0);
     const vec3 k1 = vec3(-1.0, -1.0,  1.0);
     const vec3 k2 = vec3(-1.0,  1.0, -1.0);
@@ -591,25 +666,29 @@ vec3 atmosphericSdfGradient(vec3 p, vec3 ro, float h,
                                       windDrivenPositions, organicRotation,
                                       organicSpin, infinite, fadeStart,
                                       fadeEnd, boundRadius, scale, rot, type,
-                                      params0, params1, seed, time)
+                                      params0, params1, seed, time,
+                                      maskSettings, maskMinScale)
            + k1 * atmosphericSdfField(p + k1 * h, ro, spacing, jitter,
                                       positionMode, fbmFrequency, fbmOctaves,
                                       windDrivenPositions, organicRotation,
                                       organicSpin, infinite, fadeStart,
                                       fadeEnd, boundRadius, scale, rot, type,
-                                      params0, params1, seed, time)
+                                      params0, params1, seed, time,
+                                      maskSettings, maskMinScale)
            + k2 * atmosphericSdfField(p + k2 * h, ro, spacing, jitter,
                                       positionMode, fbmFrequency, fbmOctaves,
                                       windDrivenPositions, organicRotation,
                                       organicSpin, infinite, fadeStart,
                                       fadeEnd, boundRadius, scale, rot, type,
-                                      params0, params1, seed, time)
+                                      params0, params1, seed, time,
+                                      maskSettings, maskMinScale)
            + k3 * atmosphericSdfField(p + k3 * h, ro, spacing, jitter,
                                       positionMode, fbmFrequency, fbmOctaves,
                                       windDrivenPositions, organicRotation,
                                       organicSpin, infinite, fadeStart,
                                       fadeEnd, boundRadius, scale, rot, type,
-                                      params0, params1, seed, time);
+                                      params0, params1, seed, time,
+                                      maskSettings, maskMinScale);
     float gLen = length(g);
     if (!(gLen > 1.0e-8) || isinf(gLen)) return vec3(0.0);
     return g / gLen;
@@ -654,6 +733,8 @@ vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance,
     bool organicRotation = sky.atmSdfMotion.y > 0.5;
     int surfaceMode = int(clamp(sky.atmSdfMotion.z + 0.5, 0.0, 1.0));
     int brushIndex = int(clamp(sky.atmSdfMotion.w, 0.0, 255.0));
+    vec4 maskSettings = sky.atmSdfMask;
+    float maskMinScale = clamp(sky.atmSdfMaskParams.x, 0.05, 1.0);
     vec3 color = max(sky.atmSdfColor.rgb, vec3(0.0));
     float emission = sky.atmSdfMaterial.z;
     float roughness = clamp(sky.atmSdfMaterial.w, 0.0, 1.0);
@@ -694,7 +775,8 @@ vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance,
                                       windDrivenPositions, organicRotation,
                                       organicSpin, infinite, fadeStart, fadeEnd,
                                       boundRadius, scale, rot, type, params0,
-                                      params1, seed, tClock);
+                                      params1, seed, tClock, maskSettings,
+                                      maskMinScale);
         if (isnan(d)) break;
         if (d < eps) {
             hit = true;
@@ -713,7 +795,8 @@ vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance,
                                     windDrivenPositions, organicRotation,
                                     organicSpin, infinite, fadeStart, fadeEnd,
                                     boundRadius, scale, rot, type, params0,
-                                    params1, seed, tClock);
+                                    params1, seed, tClock, maskSettings,
+                                    maskMinScale);
     if (dot(n, n) < 1.0e-8) n = -dir;
 
     vec3 sun = sunDir;

@@ -48,7 +48,7 @@ None.
 
 Flags are `uint` compared with `== 0u` / `!= 0u`; `debugMode` is `int`.
 
-### `SkyUniform` — 816 B (51 x `vec4`), CPU twin `vulkan/ubo/SkyUniform.hpp`
+### `SkyUniform` — 848 B (53 x `vec4`), CPU twin `vulkan/ubo/SkyUniform.hpp`
 
 Field groups and offsets, in declaration order:
 
@@ -62,6 +62,7 @@ Field groups and offsets, in declaration order:
 - Atmospheric SDF: `vec4 atmSdfMode` 560 (x enabled, y infiniteRepetition, z sdfType, w steps), `vec4 atmSdfLayout` 576 (x spacing, y jitter, z maxDistance, w fadeStart), `vec4 atmSdfMaterial` 592 (x fadeEnd, y opacity, z emission, w roughness), `vec4 atmSdfColor` 608 (rgb colour, w boundRadius), `vec4 atmSdfScale` 624 (xyz shapeScale, w rotationSpeed), `vec4 atmSdfRotation` 640 (quaternion xyzw), `vec4 atmSdfPrimitive0` 656, `vec4 atmSdfPrimitive1` 672 (brush primitive packing by sdfType), `vec4 atmSdfExtras` 688 (x seed, y positionMode 0 Fibonacci / 1 blue noise / 2 Perlin FBM, z fbmFrequency 0.01..8 cell-space, w fbmOctaves 1..8).
 - Ground flying dust: `vec4 dustMode` 704 (x enabled 0/1, y steps 8..64, z maxDistance m, w baseHeight m), `vec4 dustShape` 720 (x height m, y coverage 0..1, z noiseScale 1/m, w fbmOctaves 1..6), `vec4 dustWarp` 736 (x domainWarp 0..4, y turbulence 0..1, z windResponse 0..4, w speed 0..5), `vec4 dustMaterial` 752 (x density 0..2, y brightness 0..3, zw reserved 0), `vec4 dustColor` 768 (rgb colour, w reserved 0), `vec4 dustWind` 784 (xy host-integrated shared-wind drift m, zw reserved 0).
 - Atmospheric SDF motion/surface: `vec4 atmSdfMotion` 800 (x windDrivenPositions 0/1, y organicRotation 0/1, z surfaceMode 0 solid / 1 water, w brushIndex 0..255).
+- Atmospheric SDF mask: `vec4 atmSdfMask` 816 (x maskMode 0 disabled / 1 Perlin FBM / 2 ridged Perlin, y maskFrequency cell units, z maskOctaves, w maskThreshold 0..1), `vec4 atmSdfMaskParams` 832 (x maskMinScale 0.05..1, yzw reserved 0).
 
 ### `SdfParamsUBO` — 80 B, CPU twin `vulkan/ubo/SdfParamsUBO.hpp`
 
