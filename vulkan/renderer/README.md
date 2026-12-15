@@ -143,7 +143,9 @@ per-slot write cache. The required descriptor-indexing features are queried at
 runtime; no update-after-bind binding remains.
 
 `SceneViewRenderer` copies bindings 1, 2, 3, 5, 6, 7, 10, 12, 13, 14, 15, 16,
-17, 19, 20, 27 and 28 into each per-window set, so the material-mixing tables are
-available to any per-window solid draw. `writeStaticDescriptorsToBuffers()`
-mirrors 14–17 with exact byte ranges (`vkGetDescriptorEXT` forbids
+17, 18, 19, 20, 27 and 28 into each per-window set, so the material-mixing
+tables (including the explicit Texture Mixer records at binding 18) are
+available to any per-window solid draw. Its descriptor pool reserves 32
+storage-buffer descriptors for the three per-window sets. `writeStaticDescriptorsToBuffers()`
+mirrors 14–18 with exact byte ranges (`vkGetDescriptorEXT` forbids
 `VK_WHOLE_SIZE`) and skips a write when the corresponding source is missing.
