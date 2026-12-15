@@ -305,11 +305,14 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
             static_cast<float>(std::clamp(s.positionMode, 0, 2)),
             std::clamp(s.fbmFrequency, 0.01f, 8.0f),
             static_cast<float>(std::clamp(s.fbmOctaves, 1, 8)));
-        // x wind-driven positions, y organic per-cell rotation, zw reserved.
+        // x wind-driven positions, y organic per-cell rotation,
+        // z surfaceMode (0 solid, 1 water), w brush/material index.
         out.atmSdfMotion = glm::vec4(
             s.windDrivenPositions ? 1.0f : 0.0f,
             s.organicRotation ? 1.0f : 0.0f,
-            0.0f, 0.0f);
+            static_cast<float>(std::clamp(
+                static_cast<int>(s.surfaceMode), 0, 1)),
+            static_cast<float>(std::clamp(s.brushIndex, 0, 255)));
     }
 
     // ── Dynamic ground snow (weather/SnowSettings) ──

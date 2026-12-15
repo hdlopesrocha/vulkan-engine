@@ -574,7 +574,7 @@ void main() {
         float sdfSunLen = length(sdfSun);
         if (sdfSunLen > 1.0e-4) sdfSun /= sdfSunLen; else sdfSun = vec3(0.0,1.0,0.0);
         vec4 atmosphereSdf = raymarchAtmosphericSdf(sdfOrigin, sdfDir, sdfMaxT,
-                                                    skyColor, sdfSun,
+                                                    skyColor, finalColor, sdfSun,
                                                     clamp(windPush.dayFactor,0.0,1.0),
                                                     windPush.windTime);
         if (atmosphereSdf.a > 0.0) {

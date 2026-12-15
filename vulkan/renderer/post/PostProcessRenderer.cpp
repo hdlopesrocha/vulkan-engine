@@ -66,12 +66,14 @@ void PostProcessRenderer::createSampler(VulkanApp* app) {
 void PostProcessRenderer::createPipeline(VulkanApp* app) {
     VkDevice device = app->getDevice();
 
-    // Descriptor set layout – 19 bindings (17 image samplers + 2 UBOs:
-    // binding 5 is the frame UBO, binding 27 the shared wind field). The old
-    // brush back-face depth slot (binding 8) was removed with the brush
-    // octree: the solid shader tests brushDistance() directly instead of
-    // sampling a rasterized front/back depth pair.
-    std::array<VkDescriptorSetLayoutBinding, 22> bindings{};
+    // Descriptor set layout: the composite inputs (bindings 0-7, 9-21), the
+    // shared wind field (27) and the atmospheric SDF surface resources
+    // (34-41: scene UBO, albedo/normal/roughness/AO arrays, materials, brush
+    // map and water params). The old brush back-face depth slot (binding 8)
+    // was removed with the brush octree: the solid shader tests
+    // brushDistance() directly instead of sampling a rasterized
+    // front/back depth pair.
+    std::array<VkDescriptorSetLayoutBinding, 30> bindings{};
 
     for (int i = 0; i < 6; ++i) {
         bindings[i].binding = i;
@@ -183,6 +185,28 @@ void PostProcessRenderer::createPipeline(VulkanApp* app) {
     bindings[21].descriptorCount = 1;
     bindings[21].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
+    // Atmospheric SDF surface shading resources. Dedicated post-process
+    // bindings mirror the scene set's 0/1/2/12/13 sources, 5 materials,
+    // 28 brush map and 7 water params. They are copied here instead of
+    // binding the scene descriptor set because a pipeline layout cannot mix
+    // descriptor-buffer and classic set layouts.
+    bindings[22].binding = 34; // per-frame scene UBO
+    bindings[22].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    bindings[22].descriptorCount = 1;
+    bindings[22].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    for (uint32_t i = 0; i < 4; ++i) {
+        bindings[23 + i].binding = 35u + i; // albedo, normal, roughness, AO
+        bindings[23 + i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[23 + i].descriptorCount = 1;
+        bindings[23 + i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+    for (uint32_t i = 0; i < 3; ++i) {
+        bindings[27 + i].binding = 39u + i; // materials, brush map, water params
+        bindings[27 + i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        bindings[27 + i].descriptorCount = 1;
+        bindings[27 + i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+
     DescriptorAllocator descAlloc{device, app};
     // Descriptor-buffer path: the layout must carry DESCRIPTOR_BUFFER_BIT_EXT
     // (VUID-requires it for vkGetDescriptorSetLayoutSizeEXT /
@@ -205,7 +229,9 @@ void PostProcessRenderer::createPipeline(VulkanApp* app) {
         "PostProcessRenderer: descriptorSetLayout");
 
     // Pipeline layout (+ fragment push range carrying the wind debug clock,
-    // atmosphere inputs and tree-emitter halo block)
+    // atmosphere inputs and tree-emitter halo block). The atmospheric SDF
+    // surface resources live in set 0 (bindings 34-41) so this layout stays
+    // valid in both the classic and descriptor-buffer descriptor paths.
     VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
     pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     pipelineLayoutInfo.setLayoutCount = 1;
@@ -253,11 +279,12 @@ void PostProcessRenderer::createDescriptorSets(VulkanApp* app) {
     DescriptorAllocator descAlloc{app->getDevice(), app};
 
     VkDescriptorPoolSize poolSizesDesc[] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 17 * FRAMES_IN_FLIGHT},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3 * FRAMES_IN_FLIGHT}
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 24 * FRAMES_IN_FLIGHT},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4 * FRAMES_IN_FLIGHT},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 * FRAMES_IN_FLIGHT}
     };
     descriptorPool = descAlloc.createPool(
-        poolSizesDesc, 2, FRAMES_IN_FLIGHT,
+        poolSizesDesc, 3, FRAMES_IN_FLIGHT,
         VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT | VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT,
         "PostProcessRenderer: descriptorPool");
 
@@ -267,10 +294,11 @@ void PostProcessRenderer::createDescriptorSets(VulkanApp* app) {
 }
 
 // ─── Descriptor Buffers (VK_EXT_descriptor_buffer, Phase 2) ────────────────
-// 3 buffers (one per frame slot). Layout = descriptorSetLayout (18 bindings:
-// 17 images + 1 UBO). Static bindings 0-4, 6-7, 9-18 are stable per frame
-// slot; binding 5 holds the UBO device address (written once — per-frame UBO
-// contents stream via memcpy into uniformBuffer, no descriptor update).
+// 3 buffers (one per frame slot). Layout = descriptorSetLayout (30 bindings:
+// 23 images + 4 UBOs + 3 storage buffers; binding 8 is absent). Static
+// bindings 0-4, 6-7, 9-19, 27 and 34-41 are stable per frame slot; binding 5
+// holds the UBO device address (written once — per-frame UBO contents stream
+// via memcpy into uniformBuffer, no descriptor update).
 
 void PostProcessRenderer::createDescriptorBuffers(VulkanApp* app) {
     destroyDescriptorBuffers(app);
@@ -320,6 +348,12 @@ void PostProcessRenderer::createDescriptorBuffers(VulkanApp* app) {
         app->fpGetDescriptorSetLayoutBindingOffsetEXT(device, descriptorSetLayout, 27, &off);
         descBindingOffsets_[27] = off;
     }
+    // Atmospheric SDF surface resources past the dense range.
+    for (uint32_t binding = 34; binding <= 41; ++binding) {
+        VkDeviceSize off = 0;
+        app->fpGetDescriptorSetLayoutBindingOffsetEXT(device, descriptorSetLayout, binding, &off);
+        descBindingOffsets_[binding] = off;
+    }
     descSetSize_ = setSize;
     descReady_ = true;
     printf("[PostProcessRenderer] descriptor buffers: %u frames x %llu bytes\n",
@@ -357,7 +391,8 @@ bool PostProcessRenderer::writeSlotToDescriptorBuffer(VulkanApp* app, uint32_t s
                                     const VkDescriptorImageInfo& skyImageInfo,
                                     const VkDescriptorBufferInfo& bufferInfo,
                                     const VkDescriptorBufferInfo& windBufferInfo,
-                                    const VkDescriptorBufferInfo& skyBufferInfo) {
+                                    const VkDescriptorBufferInfo& skyBufferInfo,
+                                    const PostProcessSurfaceResources& surfaceResources) {
     if (!app || !descReady_ || slot >= FRAMES_IN_FLIGHT) return false;
     if (!app->fpGetDescriptorEXT) return false;
     Buffer& dst = descBuffers_[slot];
@@ -415,6 +450,48 @@ bool PostProcessRenderer::writeSlotToDescriptorBuffer(VulkanApp* app, uint32_t s
                               windBufferInfo.buffer, windBufferInfo.offset, windBufferInfo.range))
             ok = false;
     }
+
+    // Atmospheric SDF surface resources (34-41).
+    if (surfaceResources.sceneUbo != VK_NULL_HANDLE &&
+        surfaceResources.sceneUboSize > 0) {
+        if (!view.writeBuffer(static_cast<size_t>(descBindingOffsets_[34]),
+                              uboSize, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                              surfaceResources.sceneUbo, 0,
+                              surfaceResources.sceneUboSize))
+            ok = false;
+    }
+    const VkSampler surfaceSamplers[4] = {
+        surfaceResources.albedoSampler, surfaceResources.normalSampler,
+        surfaceResources.roughnessSampler, surfaceResources.aoSampler};
+    const VkImageView surfaceViews[4] = {
+        surfaceResources.albedoView, surfaceResources.normalView,
+        surfaceResources.roughnessView, surfaceResources.aoView};
+    for (uint32_t i = 0; i < 4; ++i) {
+        if (surfaceSamplers[i] == VK_NULL_HANDLE ||
+            surfaceViews[i] == VK_NULL_HANDLE) continue;
+        VkDescriptorImageInfo info{};
+        info.sampler = surfaceSamplers[i];
+        info.imageView = surfaceViews[i];
+        info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        if (!view.writeImage(static_cast<size_t>(descBindingOffsets_[35 + i]),
+                             imgSize, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                             info.sampler, info.imageView, info.imageLayout))
+            ok = false;
+    }
+    const VkBuffer surfaceBuffers[3] = {
+        surfaceResources.materials, surfaceResources.brushMap,
+        surfaceResources.waterParams};
+    const VkDeviceSize surfaceSizes[3] = {
+        surfaceResources.materialsSize, surfaceResources.brushMapSize,
+        surfaceResources.waterParamsSize};
+    for (uint32_t i = 0; i < 3; ++i) {
+        if (surfaceBuffers[i] == VK_NULL_HANDLE || surfaceSizes[i] == 0) continue;
+        if (!view.writeBuffer(static_cast<size_t>(descBindingOffsets_[39 + i]),
+                              props.storageBufferDescriptorSize,
+                              VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                              surfaceBuffers[i], 0, surfaceSizes[i]))
+            ok = false;
+    }
     return ok;
 }
 
@@ -441,6 +518,7 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
                                    VkBuffer windFieldBuffer,
                                    float windTime,
                                    VkBuffer skyBuffer,
+                                   const PostProcessSurfaceResources& surfaceResources,
                                    const glm::vec3& sunDirection,
                                    float dayFactor,
                                    const glm::vec3& emitterPosition,
@@ -539,6 +617,22 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
     // the exact struct size (vkGetDescriptorEXT forbids WHOLE_SIZE).
     VkDescriptorBufferInfo skyBufferInfo{skyBuffer, 0, sizeof(SkyUniform)};
 
+    // Atmospheric SDF surface bindings (34-41): same resources the scene set
+    // exposes, copied into this pass's layout with exact buffer ranges.
+    std::array<VkDescriptorImageInfo, 4> surfaceImageInfos{};
+    surfaceImageInfos[0] = {surfaceResources.albedoSampler,
+                            surfaceResources.albedoView,
+                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    surfaceImageInfos[1] = {surfaceResources.normalSampler,
+                            surfaceResources.normalView,
+                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    surfaceImageInfos[2] = {surfaceResources.roughnessSampler,
+                            surfaceResources.roughnessView,
+                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    surfaceImageInfos[3] = {surfaceResources.aoSampler,
+                            surfaceResources.aoView,
+                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+
     // Sky color image info (binding 6) — sky offscreen targets are always
     // available (SceneRenderer::init creates them before PostProcess init).
     VkDescriptorImageInfo skyImageInfo{};
@@ -568,17 +662,31 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
     sig.uboRange = bufferInfo.range;
     sig.windBuffer = windFieldBuffer;
     sig.skyBuffer = skyBuffer;
+    for (int i = 0; i < 4; ++i) {
+        sig.surfaceSamplers[i] = surfaceImageInfos[i].sampler;
+        sig.surfaceViews[i] = surfaceImageInfos[i].imageView;
+    }
+    sig.surfaceSceneUbo = surfaceResources.sceneUbo;
+    sig.surfaceSceneUboSize = surfaceResources.sceneUboSize;
+    sig.surfaceMaterials = surfaceResources.materials;
+    sig.surfaceMaterialsSize = surfaceResources.materialsSize;
+    sig.surfaceBrushMap = surfaceResources.brushMap;
+    sig.surfaceBrushMapSize = surfaceResources.brushMapSize;
+    sig.surfaceWaterParams = surfaceResources.waterParams;
+    sig.surfaceWaterParamsSize = surfaceResources.waterParamsSize;
 
     FrameDescriptorSignature& cached = descriptorWriteCache[slot];
     // Descriptor-buffer path: cache miss = host vkGetDescriptorEXT writes into
     // the slot's descriptor buffer (no vkUpdateDescriptorSets, no validation).
-    // Static bindings 0-4, 6-16 are stable per slot; binding 5 (UBO address)
-    // is written once and its contents stream via memcpy.
+    // Static bindings 0-4, 6-19, 27 and 34-41 are stable per slot; binding 5
+    // (UBO address) is written once and its contents stream via memcpy.
     if (useDescBuf) {
         if (!cached.valid || !cached.matches(sig)) {
             cached = sig;
             cached.valid = true;
-            if (!writeSlotToDescriptorBuffer(app, slot, imageInfos, skyImageInfo, bufferInfo, windBufferInfo, skyBufferInfo)) {
+            if (!writeSlotToDescriptorBuffer(app, slot, imageInfos, skyImageInfo,
+                                             bufferInfo, windBufferInfo,
+                                             skyBufferInfo, surfaceResources)) {
                 std::cerr << "[PostProcessRenderer] descriptor-buffer write failed for slot "
                           << slot << std::endl;
             }
@@ -696,6 +804,38 @@ void PostProcessRenderer::render(VulkanApp* app, VkCommandBuffer cmd,
         if (windFieldBuffer != VK_NULL_HANDLE) {
             writer.writeBuffer(currentDs, 27, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
                                windFieldBuffer, 0, sizeof(WindField));
+        }
+        // Atmospheric SDF surface resources (bindings 34-41).
+        if (surfaceResources.sceneUbo != VK_NULL_HANDLE &&
+            surfaceResources.sceneUboSize > 0) {
+            writer.writeBuffer(currentDs, 34, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                               surfaceResources.sceneUbo, 0,
+                               surfaceResources.sceneUboSize);
+        }
+        for (uint32_t i = 0; i < 4; ++i) {
+            if (surfaceImageInfos[i].imageView == VK_NULL_HANDLE ||
+                surfaceImageInfos[i].sampler == VK_NULL_HANDLE) {
+                continue;
+            }
+            writer.writeImage(currentDs, 35u + i,
+                              VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                              surfaceImageInfos[i].sampler,
+                              surfaceImageInfos[i].imageView,
+                              surfaceImageInfos[i].imageLayout);
+        }
+        const VkBuffer surfaceBuffers[3] = {
+            surfaceResources.materials, surfaceResources.brushMap,
+            surfaceResources.waterParams};
+        const VkDeviceSize surfaceSizes[3] = {
+            surfaceResources.materialsSize, surfaceResources.brushMapSize,
+            surfaceResources.waterParamsSize};
+        for (uint32_t i = 0; i < 3; ++i) {
+            if (surfaceBuffers[i] == VK_NULL_HANDLE || surfaceSizes[i] == 0) {
+                continue;
+            }
+            writer.writeBuffer(currentDs, 39u + i,
+                               VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                               surfaceBuffers[i], 0, surfaceSizes[i]);
         }
 
         writer.flush();

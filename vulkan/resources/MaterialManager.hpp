@@ -27,6 +27,9 @@ public:
     void updateBrushMap(size_t index, const BrushImage& image, VulkanApp* app);
     Buffer& getBrushMapBuffer() { return brushMapBuffer; }
     size_t brushMapEntryCount() const { return brushMapCount; }
+    // Byte size of the brush-map storage buffer (vkGetDescriptorEXT forbids
+    // VK_WHOLE_SIZE). 0 when not allocated.
+    size_t brushMapBufferSize() const { return brushMapByteSize; }
 
     // Access underlying storage buffer (for descriptor binding)
     Buffer& getBuffer() { return materialBuffer; }

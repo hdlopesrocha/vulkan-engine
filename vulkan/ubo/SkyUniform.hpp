@@ -186,9 +186,10 @@ struct alignas(16) SkyUniform {
     alignas(16) glm::vec4 dustMaterial{0.0f};      // offset 752  x density (0..2), y brightness (0..3), zw reserved 0
     alignas(16) glm::vec4 dustColor{0.0f};         // offset 768  rgb color, w reserved 0
     alignas(16) glm::vec4 dustWind{0.0f};          // offset 784  xy host-integrated shared-wind drift (m), zw reserved 0
-    // Motion toggles (both off by default): x = windDrivenPositions (cell
-    // offsets follow the local shared wind-field direction), y = organicRotation
-    // (per-cell noise-driven tumbling rotation), zw reserved 0.
+    // Motion / surface packing: x = windDrivenPositions (cell offsets follow
+    // the local shared wind-field direction), y = organicRotation (per-cell
+    // noise-driven tumbling rotation), z = surfaceMode (0 solid, 1 water),
+    // w = brush/material index (clamped 0..255).
     alignas(16) glm::vec4 atmSdfMotion{0.0f};      // offset 800
 };
 static_assert(sizeof(SkyUniform) == 816, "SkyUniform must be 816 bytes (std140 padding)");

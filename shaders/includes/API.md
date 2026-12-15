@@ -28,7 +28,7 @@ Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.
 ### Scene bindings
 
 - `MaterialNamed materialNamed(Material m)` — decodes the packed `Material` into the named view.
-- `WaterParamsNamed waterParamsNamed(WaterParams p)` — decodes the packed `WaterParams` into the named view.
+- `WaterParamsNamed waterParamsNamed(WaterParams p)` — decodes the packed `WaterParams` into the named view; declared in [`../types/WaterParamsNamed.glsl`](../types/WaterParamsNamed.glsl), not in `SceneBindings.glsl`.
 
 ### Brush map
 
@@ -157,7 +157,7 @@ See [`foliage/API.md`](foliage/API.md) for the full list.
 - `SceneBindings.glsl` and `Common.glsl` have **no include guard**: include each exactly once per module. `Textures.glsl`, `DebugModes.glsl` and `Hsv.glsl` are likewise unguarded declaration-only headers. `SceneBindings.glsl` pulls the canonical UBO/SSBO types and the named-view decoders; include it before any file that reads `materials[]`, `waterParams[]`, `ubo` or `sky`.
 - `Locations.glsl` must precede stage interface declarations; its values mirror the C++ pipeline layouts and attachment order. Geometry-stage varyings must stay at locations ≤ 15.
 - `TextureMapping.glsl` requires `materials[]` / `materialNamed()` in scope. `Common.glsl` requires `ubo`, `materials[]`, `materialNamed()`, `heightArray` and `brushLayer()`.
-- The decoders read the packed bytes only in `materialNamed()` / `waterParamsNamed()`; do not add a second spelling of the component letters elsewhere.
+- The decoders read the packed bytes only in `materialNamed()` / `waterParamsNamed()`; do not add a second spelling of the component letters elsewhere. `waterParamsNamed()` lives with `WaterParamsNamed` so non-scene-bound stages can use it.
 - `DebugModes.glsl`, `Locations.glsl`, the blend-mode indices and the mapping ids are GLSL halves of C++ enums. Keep both sides identical.
 - Bindings 14–17 must always be written, even before `MaterialMixManager` is ready: `SceneRenderer` binds valid fallbacks (the texture arrays and the materials buffer) at init and replaces them on the texture-refresh path. Binding 11 stays a deliberate hole (retired 360° cubemap); appending above it keeps every existing index stable.
 - Mixing is two levels only and generates no combined texture: level 1 blends one Material Group's variations, level 2 blends the group results. Albedo blends all resolved contributions, normals only meaningful shares, roughness/AO only the dominant one. The CPU mirror is `materials/MaterialMixEvaluator`.

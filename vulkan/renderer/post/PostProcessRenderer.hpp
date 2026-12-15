@@ -3,6 +3,7 @@
 #include "../Renderer.hpp"
 #include "../../core/VulkanApp.hpp"
 #include "../../core/TrackedHandle.hpp"
+#include "PostProcessSurfaceResources.hpp"
 #include <glm/glm.hpp>
 #include <array>
 #include "../CommandBufferState.hpp"
@@ -38,6 +39,9 @@ public:
     /// vegetationScaled: pass (Settings::vegetationRenderScale < 1). When true
     /// the composite resolves the vegetation depth with the closest of the
     /// 2x2 taps instead of one bilinear sample (perf report 22 M12).
+    /// surfaceResources: scene UBO/material/brush/water buffers and the four
+    /// material texture arrays the atmospheric SDF solid/water shading samples
+    /// (written into post bindings 34-41).
     /// emitterPosition/emitterColor/emitterIntensity/emitterRadius: optional
     /// additive tree-emitter halo (world centre, linear colour, glow strength,
     /// halo radius in metres). Disabled when emitterIntensity <= 0.
@@ -62,6 +66,8 @@ public:
                 VkBuffer windFieldBuffer = VK_NULL_HANDLE,
                 float windTime = 0.0f,
                 VkBuffer skyBuffer = VK_NULL_HANDLE,
+                const PostProcessSurfaceResources& surfaceResources =
+                    PostProcessSurfaceResources{},
                 const glm::vec3& sunDirection = glm::vec3(0.0f, 1.0f, 0.0f),
                 float dayFactor = 1.0f,
                 const glm::vec3& emitterPosition = glm::vec3(0.0f),
@@ -88,7 +94,8 @@ private:
                                      const VkDescriptorImageInfo& skyImageInfo,
                                      const VkDescriptorBufferInfo& bufferInfo,
                                      const VkDescriptorBufferInfo& windBufferInfo,
-                                     const VkDescriptorBufferInfo& skyBufferInfo);
+                                     const VkDescriptorBufferInfo& skyBufferInfo,
+                                     const PostProcessSurfaceResources& surfaceResources);
 
     TrackedHandle<VkPipeline> pipeline;
     TrackedHandle<VkPipelineLayout> pipelineLayout;
@@ -102,7 +109,7 @@ private:
     std::array<Buffer, FRAMES_IN_FLIGHT> descBuffers_{};
     std::array<VkDeviceAddress, FRAMES_IN_FLIGHT> descAddresses_{};
     VkDeviceSize descSetSize_ = 0;
-    std::array<VkDeviceSize, 28> descBindingOffsets_{};
+    std::array<VkDeviceSize, 42> descBindingOffsets_{};
     bool descReady_ = false;
 
     // Per-frame-slot cache of the last descriptor contents written by render().
@@ -126,11 +133,32 @@ private:
         VkDeviceSize uboRange = 0;
         VkBuffer windBuffer = VK_NULL_HANDLE;
         VkBuffer skyBuffer = VK_NULL_HANDLE;
+        // Atmospheric SDF surface resources (post bindings 34-41).
+        std::array<VkSampler, 4> surfaceSamplers{};
+        std::array<VkImageView, 4> surfaceViews{};
+        VkBuffer surfaceSceneUbo = VK_NULL_HANDLE;
+        VkDeviceSize surfaceSceneUboSize = 0;
+        VkBuffer surfaceMaterials = VK_NULL_HANDLE;
+        VkDeviceSize surfaceMaterialsSize = 0;
+        VkBuffer surfaceBrushMap = VK_NULL_HANDLE;
+        VkDeviceSize surfaceBrushMapSize = 0;
+        VkBuffer surfaceWaterParams = VK_NULL_HANDLE;
+        VkDeviceSize surfaceWaterParamsSize = 0;
         bool valid = false; // true once this slot has been written at least once
         bool matches(const FrameDescriptorSignature& o) const {
             return samplers == o.samplers && views == o.views && layouts == o.layouts &&
                    uboBuffer == o.uboBuffer && uboOffset == o.uboOffset && uboRange == o.uboRange &&
-                   windBuffer == o.windBuffer && skyBuffer == o.skyBuffer;
+                   windBuffer == o.windBuffer && skyBuffer == o.skyBuffer &&
+                   surfaceSamplers == o.surfaceSamplers &&
+                   surfaceViews == o.surfaceViews &&
+                   surfaceSceneUbo == o.surfaceSceneUbo &&
+                   surfaceSceneUboSize == o.surfaceSceneUboSize &&
+                   surfaceMaterials == o.surfaceMaterials &&
+                   surfaceMaterialsSize == o.surfaceMaterialsSize &&
+                   surfaceBrushMap == o.surfaceBrushMap &&
+                   surfaceBrushMapSize == o.surfaceBrushMapSize &&
+                   surfaceWaterParams == o.surfaceWaterParams &&
+                   surfaceWaterParamsSize == o.surfaceWaterParamsSize;
         }
     };
     std::array<FrameDescriptorSignature, FRAMES_IN_FLIGHT> descriptorWriteCache;

@@ -235,9 +235,10 @@ struct SkyUniform {
     vec4 dustMaterial;           // offset 752  x density (0..2), y brightness (0..3), zw reserved 0
     vec4 dustColor;              // offset 768  rgb color, w reserved 0
     vec4 dustWind;               // offset 784  xy host-integrated shared-wind drift (m), zw reserved 0
-    // Motion toggles (both off by default): x = windDrivenPositions (cell
-    // offsets follow the local shared wind-field direction), y = organicRotation
-    // (per-cell noise-driven tumbling rotation), zw reserved 0.
+    // Motion / surface packing: x = windDrivenPositions (cell offsets follow
+    // the local shared wind-field direction), y = organicRotation (per-cell
+    // noise-driven tumbling rotation), z = surfaceMode (0 solid, 1 water),
+    // w = brush/material index (0..255).
     vec4 atmSdfMotion;           // offset 800
 };
 

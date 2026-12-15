@@ -16,7 +16,7 @@ binding 27).
 |---|---|
 | `SkyView.glsl` | Pulls the canonical `SkyUniform` type for stages that read the sky block (set 0 binding 6). Include `SceneBindings.glsl` (and the matching `shaders/ubo/` block) first. |
 | `Atmosphere.glsl` | Exponential height fog, aerial perspective, Rayleigh/Mie in-scatter, sun transmittance and the `applyAtmosphere()` entry used by the composite and shading paths. |
-| `AtmosphericSdf.glsl` | "Atmospheric SDF" weather mode: raymarches repetitions of any brush SDF primitive with configurable positioning (Fibonacci golden-ratio, procedural blue-noise IGN, or Perlin FBM), optional wind-driven position motion (shared `windSVF`) and per-cell organic tumbling rotation, using the shared `../brush/BrushSdfPrimitives.glsl`, `../noise/Perlin.glsl` and `WindField.glsl`, with infinite repetition or deterministic distance fading; `raymarchAtmosphericSdf()` returns rgb + alpha for the post-process composite. Driven by the `sky.atmSdf*` fields. |
+| `AtmosphericSdf.glsl` | "Atmospheric SDF" weather mode: raymarches repetitions of any brush SDF primitive with configurable positioning (Fibonacci golden-ratio, procedural blue-noise IGN, or Perlin FBM), optional wind-driven position motion (shared `windSVF`) and per-cell organic tumbling rotation, using the shared `../brush/BrushSdfPrimitives.glsl`, `../noise/Perlin.glsl`, `WindField.glsl` and `Gerstner.glsl`; shades each hit as a scene material (Solid, selected by brush index) or a water surface (Water, selected water-palette layer), with infinite repetition or deterministic distance fading; `raymarchAtmosphericSdf()` returns rgb + alpha for the post-process composite. Driven by the `sky.atmSdf*` fields; requires the post-process surface bindings 34..41. |
 | `Clouds.glsl` | Three-tier SDF volumetric clouds (low stratus/cumulus, mid altocumulus, high cirrus): tier parameters, puff SDF, slab density, cheap shadow field and the `cloudShadowAt()` query used by grass and terrain. The final cloud radiance is multiplied by `sky.cloudTint` (weather/season cloud colour). |
 | `Stars.glsl` | Direction-space star field (`starField`), so stars stay pinned to the celestial sphere while the camera moves. |
 | `CelestialSphere.glsl` | Real Milky Way panorama plus a physically lit moon: galactic-to-world rotation, airmass/transmittance and the atmospheric lens magnification, and the real lunar albedo/normal/packed-surface maps (bindings 30/31/32) with a procedural fallback. |
@@ -105,10 +105,23 @@ Infinite mode keeps every cell; distance-fade mode fades each cell by camera
 distance between `fadeStart` and `fadeEnd`, skipping it when a cheap
 deterministic per-cell priority hash exceeds the density. The marcher uses
 the conservative 0.7 SDF step factor, a four-tap tetrahedral gradient normal
-and ambient + sun diffuse + Blinn-Phong specular + emission/rim shading
-(ambient and emission keep shapes readable at night). The entry returns alpha
-0 when disabled (`sky.atmSdfMode.x < 0.5`) or on a miss; consumers composite
-`mix(finalColor, rgb, a)`.
+and a surface shading pass selected by `sky.atmSdfMotion.z`:
+
+- **Solid** (`0`) uses the scene material/brush index `sky.atmSdfMotion.w` to
+  sample the triplanar albedo/normal/roughness/AO arrays (the resource copies
+  the post pass binds at set 0 bindings 34..41), applies the material ambient/
+  specular/roughness/AO factors and the scene's directional/point lights from
+  `UniformObject`, adds the procedural sky reflection and an emission/rim
+  term. No SDF shadow/displacement march is performed (the atmospheric field
+  has no octree acceleration structure).
+- **Water** (`1`) selects `waterParams[brushIndex]` when that water-palette
+  layer exists (else layer 0), applies its reflection strength/Fresnel/tint/
+  absorption to the procedural sky and the already-composited background
+  colour, perturbs the normal with the wind-driven `waterRippleNormal()` and
+  adds the water specular highlight.
+
+The entry returns alpha 0 when disabled (`sky.atmSdfMode.x < 0.5`) or on a
+miss; consumers composite `mix(finalColor, rgb, a)`.
 
 Field controls (`SkyUniform`, set 0 binding 6 / post binding 21;
 `weather/AtmosphericSdfSettings`): `atmSdfMode` (enabled, infiniteRepetition,
@@ -120,7 +133,8 @@ quaternion from authored yaw/pitch/roll), `atmSdfPrimitive0/1` (brush params
 packed per `sdfType` like `BrushSdfRenderer::updateParams`), `atmSdfExtras`
 (x seed, y positionMode 0 Fibonacci / 1 blue noise / 2 Perlin FBM,
 z fbmFrequency 0.01..8, w fbmOctaves 1..8) and `atmSdfMotion` (x
-windDrivenPositions, y organicRotation, zw reserved 0).
+windDrivenPositions, y organicRotation, z surfaceMode 0 solid / 1 water,
+w brushIndex 0..255).
 
 Documented approximations and limitations:
 

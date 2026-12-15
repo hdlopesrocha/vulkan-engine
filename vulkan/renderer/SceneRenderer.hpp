@@ -34,6 +34,7 @@ class FoliageRenderer;
 #include "vegetation/VegetationRenderer.hpp"
 #include "water/WaterRenderer.hpp"
 #include "post/PostProcessRenderer.hpp"
+#include "post/PostProcessSurfaceResources.hpp"
 #include "sky/SkyRenderer.hpp"
 #include "debug/DebugCubeRenderer.hpp"
 #include "debug/DebugSDFRenderer.hpp"
@@ -238,6 +239,12 @@ public:
     bool initStarted() const { return initStarted_; }
     // Re-update main descriptor set when texture arrays are (re)allocated
     void updateTextureDescriptorSet(VulkanApp* app, TextureArrayManager * textureArrayManager);
+
+    // Scene resources the post-process atmospheric SDF surface shading reads
+    // (per-frame scene UBO + material/brush/water tables + the four material
+    // texture arrays). The post pass copies them into its own descriptor set;
+    // see PostProcessSurfaceResources.
+    PostProcessSurfaceResources postProcessSurfaceResources(uint32_t frameIdx) const;
 
     // ── Descriptor-buffer migration (Phase 1) ─────────────────────────────
     // Step 1: allocate 3 host-visible descriptor buffers (one per frame).

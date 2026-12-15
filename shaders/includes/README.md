@@ -8,7 +8,7 @@ Shared GLSL include library used by both entry-point families. Files here declar
 
 | File / folder | Purpose |
 |---------------|---------|
-| `SceneBindings.glsl` | Canonical set 0 layout: `UniformObject` UBO (binding 0), `Material` SSBO (5), `SkyUniform` (6), `WaterParams` (7), `WaterRenderUBO` (10) and the `BrushMap` include, plus `materialNamed()` / `waterParamsNamed()` decoders. |
+| `SceneBindings.glsl` | Canonical set 0 layout: `UniformObject` UBO (binding 0), `Material` SSBO (5), `SkyUniform` (6), `WaterParams` (7), `WaterRenderUBO` (10) and the `BrushMap` include, plus the `materialNamed()` decoder (`waterParamsNamed()` now lives in `types/WaterParamsNamed.glsl`). |
 | `Locations.glsl` | Attribute, varying and fragment-output location constants matching the C++ pipeline vertex layouts and attachment order. |
 | `Textures.glsl` | Texture-array bindings for albedo, normal, height, roughness and AO. |
 | `TextureMapping.glsl` | Per-vertex texture-coordinate technique: triplanar, X/Y/Z projection, angular (legacy and explicit-tiling) and custom UV. |

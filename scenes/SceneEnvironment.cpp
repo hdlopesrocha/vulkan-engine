@@ -13,10 +13,11 @@ namespace {
 // `State` aurora member); version 3 added the nested
 // `AtmosphereSettings::atmosphericSdf` block; version 4 added its configurable
 // repetition positioning fields (positionMode, fbmFrequency, fbmOctaves);
-// version 5 adds the wind-driven positions and organic rotation toggles.
-// Older documents are rejected instead of being misread with the wrong block
-// sizes. (The nested WeatherSystem state keeps its own format version 3.)
-constexpr uint32_t kSceneEnvironmentSaveVersion = 5;
+// version 5 adds the wind-driven positions and organic rotation toggles;
+// version 6 adds the atmospheric SDF surface mode (solid/water) and brush
+// index. Older documents are rejected instead of being misread with the wrong
+// block sizes. (The nested WeatherSystem state keeps its own format version 3.)
+constexpr uint32_t kSceneEnvironmentSaveVersion = 6;
 constexpr uint32_t kMaxSerializedWaterLayers = 64;
 
 } // namespace

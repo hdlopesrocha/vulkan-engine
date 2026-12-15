@@ -25,6 +25,12 @@ const char* kPositionModeNames[] = {
 constexpr int kPositionModeCount =
     static_cast<int>(sizeof(kPositionModeNames) / sizeof(kPositionModeNames[0]));
 
+const char* kSurfaceModeNames[] = {
+    "Solid", "Water"
+};
+constexpr int kSurfaceModeCount =
+    static_cast<int>(sizeof(kSurfaceModeNames) / sizeof(kSurfaceModeNames[0]));
+
 } // namespace
 
 AtmosphericSdfWidget::AtmosphericSdfWidget(AtmosphericSdfSettings& settingsRef)
@@ -270,8 +276,36 @@ void AtmosphericSdfWidget::renderContent() {
         ImGuiHelpers::SectionTitle("Appearance");
         ImGuiComponents::ColSeparator();
 
+        int surfaceMode = std::clamp(
+            static_cast<int>(settings.surfaceMode), 0, kSurfaceModeCount - 1);
+        ImGuiComponents::FieldLabel(
+            "Surface",
+            "Solid = shade the selected brush material with its scene\n"
+            "texture arrays and scene lights. Water = Fresnel sky reflection\n"
+            "plus water-palette tint/absorption and wind ripple normal.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::PushID("Surface");
+        if (ImGui::Combo("##v", &surfaceMode, kSurfaceModeNames,
+                         kSurfaceModeCount)) {
+            settings.surfaceMode =
+                static_cast<AtmosphericSdfSurfaceMode>(surfaceMode);
+        }
+        ImGui::PopID();
+        ImGuiComponents::TooltipOnHover(
+            "Solid samples materials[brushIndex] + brushMap[brushIndex].\n"
+            "Water selects waterParams[brushIndex] when that layer exists,\n"
+            "otherwise the default water layer 0.");
+
+        dragIntField("Brush Index", &settings.brushIndex, 1.0f, 0, 255, "%d",
+                     "Scene brush / material index (0..255).\n"
+                     "Solid: material and brush-map entry for the texture and\n"
+                     "lighting response. Water: water palette layer index when\n"
+                     "present (falls back to layer 0 when out of range).");
+
         colorField("Color", &settings.color.x,
-                   "Albedo/emission tint of the SDF shapes.");
+                   "Albedo/emission tint (solid). Water mode takes its colour\n"
+                   "from the selected water palette layer and uses this as\n"
+                   "an emission tint.");
         floatField("Opacity", &settings.opacity, 0.0f, 1.0f, "%.2f",
                    "Alpha of the composited SDF shapes (0..1).");
         floatField("Emission", &settings.emission, 0.0f, 3.0f, "%.2f",
@@ -319,6 +353,10 @@ void AtmosphericSdfWidget::renderContent() {
         }
     }
     settings.steps = std::clamp(settings.steps, 16, 128);
+    settings.surfaceMode = static_cast<AtmosphericSdfSurfaceMode>(
+        std::clamp(static_cast<int>(settings.surfaceMode), 0,
+                   kSurfaceModeCount - 1));
+    settings.brushIndex = std::clamp(settings.brushIndex, 0, 255);
     settings.opacity = std::clamp(settings.opacity, 0.0f, 1.0f);
     settings.emission = std::max(settings.emission, 0.0f);
     settings.roughness = std::clamp(settings.roughness, 0.0f, 1.0f);

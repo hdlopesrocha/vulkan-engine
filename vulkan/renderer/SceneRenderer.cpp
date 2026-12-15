@@ -966,6 +966,37 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
 
 }
 
+PostProcessSurfaceResources SceneRenderer::postProcessSurfaceResources(
+    uint32_t frameIdx) const {
+    PostProcessSurfaceResources r;
+    if (frameIdx < mainUniformBuffers.size()) {
+        r.sceneUbo = mainUniformBuffers[frameIdx].buffer;
+        r.sceneUboSize = static_cast<VkDeviceSize>(sizeof(UniformObject));
+    }
+    if (materialManagerPtr) {
+        r.materials = materialManagerPtr->getBuffer().buffer;
+        r.materialsSize = static_cast<VkDeviceSize>(materialManagerPtr->bufferSize());
+        r.brushMap = materialManagerPtr->getBrushMapBuffer().buffer;
+        r.brushMapSize =
+            static_cast<VkDeviceSize>(materialManagerPtr->brushMapBufferSize());
+    }
+    if (waterParamsBuffer_.buffer != VK_NULL_HANDLE) {
+        r.waterParams = waterParamsBuffer_.buffer;
+        r.waterParamsSize = waterParamsBufferSize_;
+    }
+    if (textureArrays_) {
+        r.albedoSampler = textureArrays_->albedoSampler;
+        r.albedoView = textureArrays_->albedoArray.view;
+        r.normalSampler = textureArrays_->normalSampler;
+        r.normalView = textureArrays_->normalArray.view;
+        r.roughnessSampler = textureArrays_->roughnessSampler;
+        r.roughnessView = textureArrays_->roughnessArray.view;
+        r.aoSampler = textureArrays_->aoSampler;
+        r.aoView = textureArrays_->aoArray.view;
+    }
+    return r;
+}
+
 // ── Descriptor-buffer migration (Phase 1) ───────────────────────────────────
 // Step 1: allocate 3 host-visible descriptor buffers (one per frame). Size =
 // the driver's set-0 layout size (vkGetDescriptorSetLayoutSizeEXT on the

@@ -1471,6 +1471,18 @@ public:
             else if (q == "high") a.quality = AtmosphereQuality::High;
             else a.quality = AtmosphereQuality::Medium;
         }
+        // Atmospheric SDF headless A/B (same live block the weather tab edits).
+        AtmosphericSdfSettings& sdf = a.atmosphericSdf;
+        if (const char* env = std::getenv("VULKAN_ATM_SDF"))
+            sdf.enabled = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_ATM_SDF_SURFACE")) {
+            const std::string mode(env);
+            sdf.surfaceMode = (mode == "water")
+                ? AtmosphericSdfSurfaceMode::Water
+                : AtmosphericSdfSurfaceMode::Solid;
+        }
+        if (const char* env = std::getenv("VULKAN_ATM_SDF_BRUSH"))
+            sdf.brushIndex = std::clamp(std::atoi(env), 0, 255);
         std::cout << "[MyApp] atmosphere: enabled=" << (a.enabled ? 1 : 0)
                   << " rays=" << (a.raysEnabled ? 1 : 0)
                   << " density=" << a.density
@@ -1479,7 +1491,12 @@ public:
                   << " falloff=" << a.heightFalloff
                   << " scatter=" << a.scatteringScale
                   << " strength=" << a.scatteringStrength
-                  << " quality=" << static_cast<int>(a.quality) << std::endl;
+                  << " quality=" << static_cast<int>(a.quality)
+                  << " atmSdf=" << (sdf.enabled ? 1 : 0)
+                  << " atmSdfSurface="
+                  << (sdf.surfaceMode == AtmosphericSdfSurfaceMode::Water
+                          ? "water" : "solid")
+                  << " atmSdfBrush=" << sdf.brushIndex << std::endl;
     }
 
     // Graphics presets edit the global Settings gates through the command and
@@ -5446,6 +5463,10 @@ public:
                 // WaterUBO does not carry. sunDirection points TOWARD the sun
                 // (lightDirection points from the light into the scene).
                 sceneRenderer->skyRenderer->getSkyUniformBuffer().buffer,
+                // Atmospheric SDF solid/water surface resources (scene UBO +
+                // material/brush/water tables + texture arrays). Copied into
+                // the post-process descriptor set at bindings 34-41.
+                sceneRenderer->postProcessSurfaceResources(frameIdx),
                 -glm::normalize(uboStatic.lightDirection),
                 // Day factor: identical smoothstep the sky shader uses, so the
                 // fog and the sky agree about when night falls.

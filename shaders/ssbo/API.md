@@ -12,7 +12,7 @@ No stage entry points or functions. The array declarations live in [`../includes
 | `WaterParams` | set 0 binding 7 | `readonly buffer WaterParamsBlock { WaterParams waterParams[]; }` |
 | `DrawCmd` | consumer-owned | no shared block; the indirect cull pass writes it and the draw stream reads it |
 
-`Material` and `WaterParams` are decoded by `materialNamed()` / `waterParamsNamed()` in `SceneBindings.glsl`; include the scene bindings rather than declaring the arrays again.
+`Material` is decoded by `materialNamed()` in `SceneBindings.glsl`; `WaterParams` is decoded by `waterParamsNamed()` in [`../types/WaterParamsNamed.glsl`](../types/WaterParamsNamed.glsl) (so non-scene-bound shaders can decode it without `SceneBindings.glsl`). Include those headers rather than declaring the arrays again.
 
 ## Functions
 

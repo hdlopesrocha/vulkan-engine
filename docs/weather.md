@@ -12,8 +12,9 @@ All of those settings structs are declared in `weather/`, one type per header
 (`SkySettings.hpp` with its `night`/`stars`/`moon`/`aurora` blocks from
 `NightSettings.hpp`, `StarSettings.hpp`, `MoonSettings.hpp` and
 `AuroraSettings.hpp`, `CloudSettings.hpp`, `AtmosphereSettings.hpp` plus
-`AtmosphereQuality.hpp` and `AtmosphericSdfSettings.hpp`, `WindSettings.hpp`,
-`SnowSettings.hpp`, `DustSettings.hpp`). The
+`AtmosphereQuality.hpp`, `AtmosphericSdfSettings.hpp` and
+`AtmosphericSdfSurfaceMode.hpp`, `WindSettings.hpp`, `SnowSettings.hpp`,
+`DustSettings.hpp`). The
 season/preset/time-of-day types and
 their profiles live in `WeatherSeason.hpp`, `WeatherPreset.hpp` and
 `WeatherTimeOfDay.hpp`; `WeatherState.hpp` holds the `State` POD. See
@@ -193,9 +194,10 @@ into the 816-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
 `atmSdfMaterial` 592, `atmSdfColor` 608, `atmSdfScale` 624, `atmSdfRotation`
 640, `atmSdfPrimitive0` 656, `atmSdfPrimitive1` 672, `atmSdfExtras` 688:
 x seed, y `positionMode`, z `fbmFrequency`, w `fbmOctaves`; `atmSdfMotion`
-800: x `windDrivenPositions`, y `organicRotation`, zw reserved 0) whenever
-`AtmosphereSettings` are attached, clamping every range (`positionMode` 0..2,
-`fbmFrequency` 0.01..8, `fbmOctaves` 1..8), packing the two motion toggles as
+800: x `windDrivenPositions`, y `organicRotation`, z `surfaceMode` (0 solid,
+1 water), w `brushIndex` 0..255) whenever `AtmosphereSettings` are attached,
+clamping every range (`positionMode` 0..2, `fbmFrequency` 0.01..8,
+`fbmOctaves` 1..8, `brushIndex` 0..255), packing the two motion toggles as
 0/1 and computing the conservative `boundRadius()` for raymarch pruning.
 
 Positioning is a configurable world-space cell lattice: `spacing` is the cell
@@ -246,16 +248,35 @@ prism sides/radius/half-depth; SVG extrusion falls back to the GPU
 tapered-capsule packing. `steps` (clamped 16..128) is the ray-march budget, and
 `opacity`, `emission`, `roughness` and `color` control the shaded appearance.
 
+`surfaceMode` and `brushIndex` select how a hit is shaded. **Solid** (default)
+samples the scene brush/material at `brushIndex` through the same material
+arrays the solid terrain shader uses: triplanar albedo/normal/roughness/AO from
+`brushMap[brushIndex]`, the material's ambient/specular/roughness/AO factors,
+the scene's directional and point lights from `UniformObject`, the procedural
+sky reflection term, and an emission/rim contribution from `color`/`emission`.
+**Water** selects `waterParams[brushIndex]` when that water-palette layer
+exists (otherwise the default layer 0), applies its Fresnel reflection strength
+and tint/absorption to the sky/background colour, perturbs the surface normal
+with the wind-driven `waterRippleNormal()` field, and adds the water specular
+highlight. The post-process pass owns copies of the scene UBO, material/brush/
+water buffers and the albedo/normal/roughness/AO arrays at set 0 bindings
+34..41, so the composite keeps one descriptor path in both the classic and
+descriptor-buffer variants. Solid shading intentionally has no SDF shadow or
+displacement march (the atmospheric field has no octree acceleration structure);
+water reflection/refraction use the procedural sky and the already-composited
+background rather than secondary rays.
+
 `WeatherSystem` capture/write never reads or writes `atmosphericSdf`: it is
 user-owned/live and persists across season, weather and time-of-day
 transitions. Edit it in the **Atmospheric SDF** tab of
 `widgets/weather/WeatherWidget`. It is saved with the scene-environment
-document, which is format version **5**: version 2 added aurora, version 3
+document, which is format version **6**: version 2 added aurora, version 3
 added this nested `AtmosphericSdfSettings` block, version 4 added its
-positioning fields (`positionMode`, `fbmFrequency`, `fbmOctaves`), and version
-5 adds its `windDrivenPositions` and `organicRotation` motion toggles; the
-nested `WeatherSystem` state uses its own format version **3** (version 2
-added aurora, version 3 adds the dust block).
+positioning fields (`positionMode`, `fbmFrequency`, `fbmOctaves`), version 5
+added its `windDrivenPositions` and `organicRotation` motion toggles, and
+version 6 adds `surfaceMode` and `brushIndex`; the nested `WeatherSystem`
+state uses its own format version **3** (version 2 added aurora, version 3
+adds the dust block).
 
 ## Ground snow
 
@@ -391,7 +412,7 @@ seasonal foliage tint, uploaded in the scene UBO:
 | Aurora | live editor for `SkySettings::aurora`: master enable toggle, intensity, animation speed, coverage density threshold, height fade, nonlinear IFS twist, iterations (8–48 chaos-game steps per compute sample chain), Gaussian glow and low/high ribbon colours. Season palettes keep their own aurora block in the Season tab. |
 | Clouds | all three tiers, wind response, detail, cloud tint and lighting. |
 | Atmosphere | fog, scattering, cloud-shadow quality and the atmospheric-rays toggle. |
-| Atmospheric SDF | live editor for `AtmosphereSettings::atmosphericSdf`: enable, infinite/fade repetition, configurable positioning mode (Fibonacci / Blue Noise / Perlin FBM) with seed/spacing/jitter, Wind-Driven Positions toggle and FBM Frequency/Octaves controls, primitive type and parameters, shape scale/rotation/spin with Organic Rotation toggle, distance fade/march range/steps, opacity/emission/roughness/colour. Weather transitions never overwrite it. |
+| Atmospheric SDF | live editor for `AtmosphereSettings::atmosphericSdf`: enable, infinite/fade repetition, configurable positioning mode (Fibonacci / Blue Noise / Perlin FBM) with seed/spacing/jitter, Wind-Driven Positions toggle and FBM Frequency/Octaves controls, primitive type and parameters, shape scale/rotation/spin with Organic Rotation toggle, surface mode (Solid/Water) and brush index (0..255 scene material/water-palette index), distance fade/march range/steps, opacity/emission/roughness/colour. Weather transitions never overwrite it. |
 | Water | per-layer water look, waves, foam, refraction, reflection and caustics. |
 | Wind | shared fBm field, tornado slots, per-blade sway and optional wind isosurface. The `enabled` master also zeroes the shared field for clouds, water and fire. |
 | Wind Trails | trail count/duration/width/opacity/spawn volume for the GPU wind visualisation. |
@@ -414,12 +435,13 @@ weather state or light collection is shared between tabs.
 per-layer water, wind, the `initialized` flag and the scene's WeatherSystem
 state (selection, palettes with their aurora and dust blocks, transition
 settings, snow, dust and foliage tint). The scene-environment block is format
-version 5, which adds the atmospheric SDF `windDrivenPositions` and
-`organicRotation` motion toggles; version 4 added its positioning fields
-(`positionMode`, `fbmFrequency`, `fbmOctaves`), version 3 added the nested
-atmospheric SDF block and version 2 added aurora. The nested weather-system
-state is format version 3 (version 2 added aurora, version 3 adds dust), and
-older versions are rejected rather than misread. The
+version 6, which adds the atmospheric SDF `surfaceMode` and `brushIndex`;
+version 5 added its `windDrivenPositions` and `organicRotation` motion
+toggles, version 4 added its positioning fields (`positionMode`,
+`fbmFrequency`, `fbmOctaves`), version 3 added the nested atmospheric SDF
+block and version 2 added aurora. The nested weather-system state is format
+version 3 (version 2 added aurora, version 3 adds dust), and older versions are
+rejected rather than misread. The
 document is parsed on the content thread into a pending buffer and moved into
 the scene on the main thread after the build join, so an active frame never
 reads a half-replaced WeatherSystem. Borrowed renderer pointers are not saved.
@@ -447,9 +469,14 @@ VULKAN_AURORA=0|1
 VULKAN_AURORA_INTENSITY=<x>
 VULKAN_DUST=0|1
 VULKAN_DUST_DENSITY=<x>
+VULKAN_ATM_SDF=0|1
+VULKAN_ATM_SDF_SURFACE=solid|water
+VULKAN_ATM_SDF_BRUSH=<0..255>
 ```
 
-`WeatherSystem::applyEnvOverrides()` applies them once at boot; the snow,
+`WeatherSystem::applyEnvOverrides()` applies the weather selection; `MyApp`'s
+atmosphere override pass applies `VULKAN_ATM_SDF*` to the live
+`AtmosphericSdfSettings` block. The snow,
 aurora and dust overrides write the live blocks directly, so a capture can
 exercise the SDF snow layer, the aurora or the dust volume without opening the
 UI. The final `[Weather]` log line reports `aurora=<0|1>`,

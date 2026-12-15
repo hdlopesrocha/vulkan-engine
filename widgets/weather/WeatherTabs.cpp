@@ -204,9 +204,12 @@ void drawWeatherTab(Context& ctx) {
         const AtmosphericSdfSettings& sdf = ctx.atmosphericSdf.currentSettings();
         const int sdfType = std::clamp(sdf.sdfType, 0,
                                        kAtmosphericSdfTypeCount - 1);
-        ImGui::Text("Atmospheric SDF: %s, type %s, spacing %.0f m, opacity %.2f",
+        ImGui::Text("Atmospheric SDF: %s, type %s, %s brush %d, spacing %.0f m, opacity %.2f",
                     sdf.enabled ? "enabled" : "disabled",
-                    kAtmosphericSdfTypeNames[sdfType], sdf.spacing, sdf.opacity);
+                    kAtmosphericSdfTypeNames[sdfType],
+                    sdf.surfaceMode == AtmosphericSdfSurfaceMode::Water
+                        ? "water" : "solid",
+                    sdf.brushIndex, sdf.spacing, sdf.opacity);
     }
     ImGui::TextDisabled(
         "Season owns the colour identity; Time of Day positions/tints the sun; "

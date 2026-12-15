@@ -9,6 +9,7 @@ Final scene composite. `PostProcessRenderer` records one fullscreen pass that re
 | File | Purpose |
 |---|---|
 | `PostProcessRenderer.hpp`, `.cpp` | Owns the composite pipeline, sampler, per-frame `WaterUBO` and descriptor sets/buffers; `render()` takes every layer view plus camera matrices and brush/blur settings. |
+| `PostProcessSurfaceResources.hpp` | Handles for the atmospheric-SDF solid/water shading copied into the post descriptor set (scene UBO, materials/brush-map/water-params buffers and the albedo/normal/roughness/AO arrays), filled by `SceneRenderer::postProcessSurfaceResources()`. |
 
 ## Notes
 
@@ -26,6 +27,11 @@ Final scene composite. `PostProcessRenderer` records one fullscreen pass that re
   dummy view.
 - Set data goes through a descriptor-buffer set when the device supports it,
   with a per-slot write cache that skips unchanged descriptor writes.
+- The atmospheric-SDF surface resources live in this pass's own set 0
+  (bindings 34-41). They are copied from the scene set rather than binding the
+  scene descriptor set at another set index: a pipeline layout cannot mix
+  descriptor-buffer and classic set layouts (VUID-08008), and the post pass
+  supports both descriptor paths.
 - `setRenderSize()` invalidates that cache so a swapchain resize always rewrites
   the image bindings, even if the driver reuses a destroyed `VkImageView` handle
   value for a recreated offscreen target.

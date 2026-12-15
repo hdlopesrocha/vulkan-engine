@@ -114,6 +114,12 @@ void testCollectionBasics() {    lighting::LightCollection lights;
     check(lights.remove(point->id()), "remove point returns true");
     check(lights.size() == 1, "remove drops the light");
     check(!lights.remove(99999u), "removing a missing id returns false");
+
+    const AtmosphericSdfSettings sdfDefaults;
+    check(!sdfDefaults.enabled &&
+              sdfDefaults.surfaceMode == AtmosphericSdfSurfaceMode::Solid &&
+              sdfDefaults.brushIndex == 0,
+          "atmospheric SDF defaults stay solid/off with brush index 0");
 }
 
 void testDuplicate() {
@@ -1048,6 +1054,8 @@ void testEnvironmentSerialization() {
     sdf.fbmOctaves = 6;
     sdf.windDrivenPositions = true;
     sdf.organicRotation = true;
+    sdf.surfaceMode = AtmosphericSdfSurfaceMode::Water;
+    sdf.brushIndex = 17;
     sdf.fadeStart = 90.0f;
     sdf.fadeEnd = 540.0f;
     sdf.maxDistance = 620.0f;
@@ -1196,6 +1204,10 @@ void testEnvironmentSerialization() {
           "scene environment atmospheric SDF positioning mode round-trips");
     check(restoredSdf.windDrivenPositions && restoredSdf.organicRotation,
           "scene environment atmospheric SDF motion toggles round-trip");
+    check(restoredSdf.surfaceMode ==
+              AtmosphericSdfSurfaceMode::Water &&
+              restoredSdf.brushIndex == 17,
+          "scene environment atmospheric SDF surface mode and brush index round-trip");
     check(near(restoredSdf.fadeStart,
                source.atmosphere.atmosphericSdf.fadeStart) &&
               near(restoredSdf.fadeEnd,

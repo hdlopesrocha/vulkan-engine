@@ -2,6 +2,8 @@
 
 #include <glm/glm.hpp>
 
+#include "AtmosphericSdfSurfaceMode.hpp"
+
 // Plain-old-data settings for the Atmospheric SDF weather mode: repeated
 // signed distance fields ray marched in the post-process pass before the
 // atmosphere, using the same brush SDF definitions as the brush tool.
@@ -64,11 +66,20 @@ struct AtmosphericSdfSettings {
     float maxDistance = 800.0f;          // ray march reach (m)
     int steps = 64;                      // ray march steps (clamp 16..128)
 
-    // Appearance.
+    // Appearance / surface shading.
+    // surfaceMode selects solid material shading (textures + scene lights) or
+    // the water surface response (Fresnel sky reflection, water palette look,
+    // wind/ripple normal). brushIndex is the scene brush/material index:
+    //   * Solid: selects materials[brushIndex] and brushMap[brushIndex] (the
+    //     same material/brush index the brush tool and octree store).
+    //   * Water: selects waterParams[brushIndex] when that layer exists, else
+    //     falls back to the default water layer 0.
+    AtmosphericSdfSurfaceMode surfaceMode = AtmosphericSdfSurfaceMode::Solid;
+    int brushIndex = 0;                  // scene brush/material index, clamp 0..255
     float opacity = 1.0f;                // 0..1 alpha
     float emission = 0.15f;              // self-illumination/glow
     float roughness = 0.65f;             // 0..1 specular roughness
-    glm::vec3 color{0.78f, 0.88f, 1.0f}; // albedo/emission tint
+    glm::vec3 color{0.78f, 0.88f, 1.0f}; // albedo/emission tint (water tint comes from the selected water palette layer)
 
     // Conservative world-space bounding radius of one transformed shape
     // (usable for raymarch pruning). Implemented in AtmosphericSdfSettings.cpp;

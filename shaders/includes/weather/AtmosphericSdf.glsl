@@ -74,10 +74,316 @@
 // set, binding=21 in the post-process set), noise/Perlin.glsl for FBM mode and
 // the shared wind field (WindField.glsl, set=0 binding=27) for wind-driven
 // positions.
+//
+// Surface shading (sky.atmSdfMotion.z = surfaceMode, .w = brushIndex):
+//   * Solid: samples the scene material arrays for the selected brush index
+//     (triplanar albedo/normal/roughness/AO) and shades with the scene lights
+//     from the bound scene UBO. Textures are sampled with explicit LOD 0.
+//   * Water: selects waterParams[brushIndex] when that layer exists (falling
+//     back to layer 0), applies the wind/ripple normal, Fresnel sky reflection
+//     and a tinted refraction of the composed background colour.
+// The post-process pass provides its own scene-resource copies at set 0:
+//   binding 34 UniformObject (scene UBO, declared here as `sceneUbo`)
+//   binding 35 albedoArray
+//   binding 36 normalArray
+//   binding 37 roughnessArray
+//   binding 38 aoArray
+//   binding 39 materials SSBO
+//   binding 40 brushMap SSBO
+//   binding 41 waterParams SSBO
+// Dedicated bindings (instead of binding the scene descriptor set) keep the
+// post layout valid whether its descriptor set is classic or descriptor-buffer
+// based; all sets in one pipeline layout must agree on that flag.
 
+#include "../../ssbo/Material.glsl"
+#include "../../ssbo/WaterParams.glsl"
+#include "../../ubo/UniformObject.glsl"
+#include "../../types/WaterParamsNamed.glsl"
+#include "../lighting/SceneLighting.glsl"
 #include "../brush/BrushSdfPrimitives.glsl"
 #include "../noise/Perlin.glsl"
 #include "WindField.glsl"
+#include "Gerstner.glsl"
+
+layout(std140, set = 0, binding = 34) uniform AtmosphericSdfSceneBlock {
+    UniformObject sceneUbo;
+};
+layout(set = 0, binding = 35) uniform sampler2DArray atmSdfAlbedoArray;
+layout(set = 0, binding = 36) uniform sampler2DArray atmSdfNormalArray;
+layout(set = 0, binding = 37) uniform sampler2DArray atmSdfRoughnessArray;
+layout(set = 0, binding = 38) uniform sampler2DArray atmSdfAoArray;
+layout(std430, set = 0, binding = 39) readonly buffer AtmosphericSdfMaterials {
+    Material materials[];
+};
+layout(std430, set = 0, binding = 40) readonly buffer AtmosphericSdfBrushMap {
+    uvec2 brushMap[];
+};
+layout(std430, set = 0, binding = 41) readonly buffer AtmosphericSdfWaterParams {
+    WaterParams waterParams[];
+};
+
+int atmosphericSdfMaxBrushIndex() {
+    uint n = min(materials.length(), brushMap.length());
+    return (n > 0u) ? int(n) - 1 : 63;
+}
+
+int atmosphericSdfBrushLayer(int brush) {
+    int b = clamp(brush, 0, atmosphericSdfMaxBrushIndex());
+    uvec2 image = brushMap[b];
+    int layer = (image.x == 2u) ? 0 : int(image.y);
+    int maxLayer = max(textureSize(atmSdfAlbedoArray, 0).z - 1, 0);
+    return clamp(layer, 0, maxLayer);
+}
+
+vec2 atmosphericSdfMappingUV(int axis, vec3 pos, vec3 n, vec2 scale) {
+    vec2 uv;
+    if (axis == 0) {
+        uv = (n.x >= 0.0) ? vec2(-pos.z, -pos.y) : vec2(pos.z, -pos.y);
+    } else if (axis == 1) {
+        uv = (n.y >= 0.0) ? vec2(pos.x, pos.z) : vec2(pos.x, -pos.z);
+    } else {
+        uv = (n.z >= 0.0) ? vec2(pos.x, -pos.y) : vec2(-pos.x, -pos.y);
+    }
+    return uv * scale;
+}
+
+vec3 atmosphericSdfTriWeights(vec3 n) {
+    vec3 w = abs(n);
+    vec3 wt = max(vec3(0.0), w - vec3(sceneUbo.triplanarThreshold));
+    float e = max(1.0, sceneUbo.triplanarExponent);
+    if (e > 1.0) wt = pow(wt, vec3(e));
+    float sum = wt.x + wt.y + wt.z;
+    if (sum < 1.0e-5) return normalize(w + vec3(1.0e-5));
+    return wt / sum;
+}
+
+vec3 atmosphericSdfNormalTexel(vec2 uv, int layer, vec4 normalParams) {
+    vec3 n = textureLod(atmSdfNormalArray, vec3(uv, float(layer)), 0.0).rgb
+             * 2.0 - 1.0;
+    n = normalize(n);
+    if (normalParams.x > 0.5) n.y = -n.y;
+    if (normalParams.y > 0.5) n = vec3(n.z, n.y, n.x);
+    return n;
+}
+
+vec3 atmosphericSdfTransformNormal(vec3 nSample, vec3 surfaceN) {
+    vec3 axis = surfaceN;
+    vec3 up = abs(axis.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 T = normalize(cross(up, axis));
+    vec3 B = cross(axis, T);
+    return normalize(nSample.x * T + nSample.y * B + nSample.z * surfaceN);
+}
+
+vec3 atmosphericSdfSkyGradient(vec3 dir, float exponent) {
+    float t = pow(clamp(dir.y * 0.5 + 0.5, 0.0, 1.0), max(exponent, 0.01));
+    return mix(max(sky.horizonColor, vec3(0.0)),
+               max(sky.zenithColor, vec3(0.0)), t);
+}
+
+// Single material solid shading for one atmospheric SDF hit. Mirrors the
+// solid material path (triplanar albedo/normal/roughness/AO + scene lights)
+// without the octree shadow/occlusion rays, which this post pass has no
+// acceleration structure for. Shadows and displacement are intentionally not
+// evaluated; the selected material's texture/lighting response is.
+vec3 atmosphericSdfShadeSolid(int brush, vec3 p, vec3 geomN, vec3 V,
+                              vec3 skyRadiance, vec3 sunDir, float dayFactor,
+                              float roughnessSetting, float emission,
+                              vec3 tint, vec3 shapeScale) {
+    int mi = clamp(brush, 0, atmosphericSdfMaxBrushIndex());
+    int layer = atmosphericSdfBrushLayer(mi);
+    Material m = materials[mi];
+    vec3 N = normalize(geomN);
+    if (dot(N, V) < 0.0) N = -N;
+    vec3 triW = atmosphericSdfTriWeights(N);
+
+    float maxScale = max(max(abs(shapeScale.x), abs(shapeScale.y)),
+                         abs(shapeScale.z));
+    float period = max(maxScale * 2.0, 0.5);
+    vec2 uvScale = vec2(1.0 / period);
+    vec2 uvX = atmosphericSdfMappingUV(0, p, N, uvScale);
+    vec2 uvY = atmosphericSdfMappingUV(1, p, N, uvScale);
+    vec2 uvZ = atmosphericSdfMappingUV(2, p, N, uvScale);
+
+    vec3 albedo = vec3(0.0);
+    if (triW.x > 0.0)
+        albedo += textureLod(atmSdfAlbedoArray, vec3(uvX, float(layer)), 0.0).rgb * triW.x;
+    if (triW.y > 0.0)
+        albedo += textureLod(atmSdfAlbedoArray, vec3(uvY, float(layer)), 0.0).rgb * triW.y;
+    if (triW.z > 0.0)
+        albedo += textureLod(atmSdfAlbedoArray, vec3(uvZ, float(layer)), 0.0).rgb * triW.z;
+    albedo *= mix(vec3(1.0), max(tint, vec3(0.0)), 0.45);
+
+    const bool sampleNormals =
+        m.mappingParams.x > 0.5 || sceneUbo.normalMappingEnabled != 0u;
+    vec3 worldNormal = N;
+    if (sampleNormals) {
+        vec3 n = vec3(0.0);
+        if (triW.x > 0.0)
+            n += atmosphericSdfNormalTexel(uvX, layer, m.normalParams) * triW.x;
+        if (triW.y > 0.0)
+            n += atmosphericSdfNormalTexel(uvY, layer, m.normalParams) * triW.y;
+        if (triW.z > 0.0)
+            n += atmosphericSdfNormalTexel(uvZ, layer, m.normalParams) * triW.z;
+        if (dot(n, n) > 1.0e-8)
+            worldNormal = atmosphericSdfTransformNormal(normalize(n), N);
+    }
+
+    float dx = step(triW.y, triW.x) * step(triW.z, triW.x);
+    float dy = (1.0 - dx) * step(triW.z, triW.y);
+    vec2 domUV = uvX * dx + uvY * dy + uvZ * (1.0 - dx - dy);
+    float roughnessSample =
+        textureLod(atmSdfRoughnessArray, vec3(domUV, float(layer)), 0.0).r;
+    float aoSample = textureLod(atmSdfAoArray, vec3(domUV, float(layer)), 0.0).r;
+    float roughnessValue =
+        clamp(mix(roughnessSample, roughnessSetting, 0.5), 0.0, 1.0);
+    if (sceneUbo.roughnessEnabled == 0u) roughnessValue = 0.0;
+
+    float roughnessFactor = m.roughnessAOParams.x;
+    float aoFactor = m.roughnessAOParams.y;
+    float useAO = m.roughnessAOParams.z;
+    float ambientFactor = m.materialFlags.z;
+    float aoBlend = (useAO > 0.5 && sceneUbo.ambientOcclusionEnabled != 0u)
+        ? clamp(aoSample, 0.0, 1.0) : 1.0;
+    aoBlend = mix(1.0, aoBlend, aoFactor);
+
+    float day = clamp(dayFactor, 0.0, 1.0);
+    vec3 skyAmbient = max(skyRadiance, vec3(0.0));
+    vec3 ambient = albedo * ambientFactor * aoBlend *
+                   (0.18 + 0.30 * max(worldNormal.y, 0.0)) *
+                   mix(0.35, 1.0, day);
+    ambient += albedo * skyAmbient * aoBlend * 0.12;
+
+    vec3 viewDir = normalize(V);
+    float shininess = max(m.specularParams.y, 1.0);
+    float specPower = max(mix(shininess, 1.0,
+                              roughnessValue * roughnessFactor), 1.0);
+    vec3 directDiffuse = vec3(0.0);
+    vec3 directSpecular = vec3(0.0);
+
+    uint dirCount = sceneUbo.lightCounts.x;
+    uint pointCount = sceneUbo.lightCounts.y;
+    uint lightCount = dirCount + pointCount;
+    for (uint i = 0u; i < lightCount; ++i) {
+        vec3 L;
+        vec3 radiance;
+        if (i < dirCount) {
+            DirectionalLightData light = sceneUbo.directionalLights[i];
+            L = -normalize(light.directionEnabled.xyz);
+            radiance = light.colorShadow.rgb;
+        } else {
+            PointLightData light = sceneUbo.pointLights[i - dirCount];
+            vec3 delta = light.positionRange.xyz - p;
+            float distSq = dot(delta, delta);
+            if (distSq < 1.0e-8) continue;
+            float dist = sqrt(distSq);
+            float range = light.positionRange.w;
+            if (range > 0.0 && dist > range) continue;
+            L = delta / dist;
+            radiance = light.colorShadow.rgb *
+                       sceneLightAttenuation(light.attenuation.xyz, dist);
+        }
+        float ndl = max(dot(worldNormal, L), 0.0);
+        if (ndl <= 0.0) continue;
+        directDiffuse += albedo * radiance * ndl;
+        vec3 h = normalize(L + viewDir);
+        float spec = pow(max(dot(worldNormal, h), 0.0), specPower) *
+                     m.specularParams.x;
+        directSpecular += radiance * spec * ndl;
+    }
+    if (lightCount == 0u && day > 0.0) {
+        vec3 L = normalize(sunDir);
+        float ndl = max(dot(worldNormal, L), 0.0);
+        vec3 radiance = vec3(1.0, 0.96, 0.88) * day;
+        directDiffuse += albedo * radiance * ndl;
+        vec3 h = normalize(L + viewDir);
+        directSpecular += radiance * pow(max(dot(worldNormal, h), 0.0),
+                                         specPower) * m.specularParams.x * ndl;
+    }
+
+    vec3 lit = ambient + directDiffuse + directSpecular;
+    float reflStrength = m.tessLevelParams.z;
+    if (reflStrength > 1.0e-4 && sceneUbo.reflectionsEnabled != 0u) {
+        float ndv = clamp(dot(worldNormal, viewDir), 0.0, 1.0);
+        float fresnel = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+        float mixF = mix(fresnel, 1.0, clamp(reflStrength, 0.0, 1.0)) *
+                     (1.0 - clamp(roughnessValue * roughnessFactor, 0.0, 1.0));
+        vec3 reflDir = reflect(-viewDir, worldNormal);
+        vec3 skyApprox = atmosphericSdfSkyGradient(reflDir, sky.exponent) * aoBlend;
+        lit = mix(lit, skyApprox, clamp(mixF, 0.0, 1.0));
+    }
+
+    vec3 emitColor = max(tint, vec3(0.0)) * max(emission, 0.0);
+    float rim = pow(clamp(1.0 - abs(dot(worldNormal, viewDir)), 0.0, 1.0), 3.0)
+                * max(emission, 0.0) * 0.5;
+    lit += emitColor + albedo * rim;
+    if (any(isnan(lit)) || any(isinf(lit))) lit = emitColor;
+    return max(lit, vec3(0.0));
+}
+
+vec4 atmosphericSdfShadeWater(int brush, vec3 p, vec3 geomN, vec3 V,
+                              float hitT, vec3 background, vec3 skyRadiance,
+                              vec3 sunDir, float dayFactor, float time,
+                              float opacity, float emission, vec3 tint,
+                              vec3 shapeScale) {
+    int waterCount = int(waterParams.length());
+    int waterIdx = 0;
+    if (waterCount > 0 && brush >= 0 && brush < waterCount) waterIdx = brush;
+    WaterParamsNamed wp = waterParamsNamed(waterParams[waterIdx]);
+    vec3 N = normalize(geomN);
+    if (dot(N, V) < 0.0) N = -N;
+
+    vec3 wind = windSVF(p, time);
+    vec2 waveDir = (length(wind.xz) > 1.0e-4)
+        ? normalize(wind.xz)
+        : normalize(wp.waveDirection + vec2(1.0e-5, 0.0));
+    float detail = 1.0 - smoothstep(200.0, 1000.0, hitT);
+    vec3 Nw = waterRippleNormal(N, N, p, waveDir, time, wp, detail);
+    if (!(dot(Nw, Nw) > 0.25)) Nw = N;
+
+    float day = clamp(dayFactor, 0.0, 1.0);
+    // The water palette owns the water colour; the atmospheric SDF `color`
+    // stays the emission tint so the existing appearance control keeps its
+    // meaning in both surface modes.
+    vec3 waterTint = max(wp.waterColor, vec3(0.0));
+    float thickness = max(max(abs(shapeScale.x), abs(shapeScale.y)),
+                          max(abs(shapeScale.z), 0.25));
+    vec3 transmittance = exp(-min(
+        max(wp.absorption, vec3(0.0)) *
+            max(thickness * max(wp.absorptionScale, 0.0), 0.0),
+        vec3(2.5)));
+    vec3 refr = mix(max(background, vec3(0.0)) * transmittance,
+                    waterTint, clamp(mix(wp.waterTint, 0.65, 0.5),
+                                     0.0, 1.0));
+
+    vec3 reflDir = reflect(-normalize(V), Nw);
+    reflDir.y = max(reflDir.y, 0.0);
+    vec3 reflection = atmosphericSdfSkyGradient(reflDir, sky.exponent);
+    reflection = mix(reflection, waterTint, 0.18);
+    reflection += max(skyRadiance, vec3(0.0)) * 0.08;
+
+    float ndv = clamp(dot(Nw, normalize(V)), 0.0, 1.0);
+    float fresnel = clamp(0.02 + 0.98 * pow(1.0 - ndv,
+                          clamp(wp.fresnelPower, 1.0, 8.0)), 0.0, 1.0);
+    float reflMix = wp.uniformReflection
+        ? clamp(wp.reflectionStrength, 0.0, 1.0)
+        : mix(fresnel, 1.0, clamp(wp.reflectionStrength, 0.0, 1.0));
+    if (!wp.enableReflection) reflMix = 0.0;
+    vec3 color = mix(refr, reflection, clamp(reflMix, 0.0, 1.0));
+
+    vec3 toSun = normalize(sunDir);
+    vec3 halfDir = normalize(toSun + normalize(V));
+    float spec = pow(max(dot(Nw, halfDir), 0.0), max(wp.specularPower, 1.0)) *
+                 max(wp.specularIntensity, 0.0) * day;
+    color += vec3(1.0, 0.97, 0.90) * spec * 0.6;
+    color += waterTint * max(emission, 0.0) * 0.5;
+
+    float transparency = clamp(wp.transparency, 0.0, 1.0);
+    float alpha = opacity * clamp(mix(0.65, 1.0, fresnel) *
+                                  mix(1.0, 0.85, transparency),
+                                  0.05, 1.0);
+    if (any(isnan(color)) || any(isinf(color))) color = waterTint;
+    return vec4(max(color, vec3(0.0)), clamp(alpha, 0.0, 1.0));
+}
 
 // Quaternion product in xyzw order (a applied after b: rotate by b, then a).
 vec4 atmosphericSdfQuatMul(vec4 a, vec4 b) {
@@ -315,7 +621,8 @@ vec3 atmosphericSdfGradient(vec3 p, vec3 ro, float h,
 // `dayFactor` is 0 at night / 1 in full day, and `time` drives the world-Y
 // rotation spin (atmSdfScale.w rad/s).
 vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance,
-                            vec3 sunDir, float dayFactor, float time) {
+                            vec3 background, vec3 sunDir, float dayFactor,
+                            float time) {
     if (sky.atmSdfMode.x < 0.5) return vec4(0.0);
     float opacity = sky.atmSdfMaterial.y;
     if (!(opacity > 0.0)) return vec4(0.0);
@@ -345,6 +652,8 @@ vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance,
     int fbmOctaves = int(clamp(sky.atmSdfExtras.w + 0.5, 1.0, 8.0));
     bool windDrivenPositions = sky.atmSdfMotion.x > 0.5;
     bool organicRotation = sky.atmSdfMotion.y > 0.5;
+    int surfaceMode = int(clamp(sky.atmSdfMotion.z + 0.5, 0.0, 1.0));
+    int brushIndex = int(clamp(sky.atmSdfMotion.w, 0.0, 255.0));
     vec3 color = max(sky.atmSdfColor.rgb, vec3(0.0));
     float emission = sky.atmSdfMaterial.z;
     float roughness = clamp(sky.atmSdfMaterial.w, 0.0, 1.0);
@@ -407,7 +716,6 @@ vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance,
                                     params1, seed, tClock);
     if (dot(n, n) < 1.0e-8) n = -dir;
 
-    // Shading: ambient sky + sun diffuse + Blinn-Phong spec + emission/rim.
     vec3 sun = sunDir;
     float sunLen = length(sun);
     if (!(sunLen > 1.0e-6) || isinf(sunLen)) {
@@ -417,24 +725,18 @@ vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance,
     }
     float day = clamp(dayFactor, 0.0, 1.0);
     if (isnan(day) || isinf(day)) day = 0.0;
-    float diffuse = max(dot(n, sun), 0.0) * day;
-    vec3 ambientSky = mix(vec3(0.16, 0.19, 0.25), max(skyRadiance, vec3(0.0)),
-                          0.65) * (0.45 + 0.25 * clamp(n.y, 0.0, 1.0));
-    vec3 halfVec = sun - dir;
-    float halfLen = length(halfVec);
-    vec3 h = (halfLen > 1.0e-6 && !isinf(halfLen)) ? halfVec / halfLen : sun;
-    float shininess = mix(64.0, 4.0, roughness);
-    float specular = pow(max(dot(n, h), 0.0), shininess) *
-                     (1.0 - roughness) * 0.35 * day *
-                     clamp(dot(n, sun), 0.0, 1.0);
-    float rim = pow(clamp(1.0 - abs(dot(n, dir)), 0.0, 1.0), 3.0) *
-                emission * 0.8;
-    vec3 lit = color * (ambientSky +
-                        vec3(1.0, 0.96, 0.88) * diffuse * 0.85 +
-                        vec3(emission)) +
-               vec3(specular) + color * rim;
-    float alpha = clamp(opacity, 0.0, 1.0);
-    return vec4(max(lit, vec3(0.0)), alpha);
+
+    if (surfaceMode == 1) {
+        return atmosphericSdfShadeWater(brushIndex, hitP, n, -dir, hitT,
+                                        background, skyRadiance, sun, day,
+                                        tClock, clamp(opacity, 0.0, 1.0),
+                                        emission, color, scale);
+    }
+
+    vec3 lit = atmosphericSdfShadeSolid(brushIndex, hitP, n, -dir,
+                                        skyRadiance, sun, day, roughness,
+                                        emission, color, scale);
+    return vec4(lit, clamp(opacity, 0.0, 1.0));
 }
 
 #endif  // ATMOSPHERIC_SDF_GLSL
