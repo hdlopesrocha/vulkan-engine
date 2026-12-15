@@ -1,78 +1,88 @@
 #pragma once
-#include "HeightFunction.hpp"
 
-// Open World landscape height field, following Inigo Quilez's approach to
-// procedural terrain:
+#include <glm/glm.hpp>
+
+#include "HeightFunction.hpp"
+#include "../sdf/core/SignedDistanceFunction.hpp"
+
+// Open World procedural terrain as a signed distance field, implementing
+// Inigo Quilez's "fBM SDF" construction (iquilezles.org/articles/fbmsdf):
 //
-//   - fBm built the way his "fBm" article describes it (octave frequencies at
-//     the lacunarity, amplitudes at the gain G = 2^-H). G = 0.5 (H = 1, the
-//     "yellow noise" he measured on real mountain silhouettes) is the terrain
-//     default, and every octave is rotated/detuned so the sum does not line up
-//     with the noise lattice.
-//   - Domain warping from his "warp" article: a first fBm pass q displaces the
-//     domain, a second pass r displaces it again (f(p + warp*r)), which is what
-//     turns plain fBm into coastlines, peninsulas and winding valleys.
-//   - A ridged multifractal term for the mountain ranges, with the previous
-//     octave's ridge weighting the next.
+//   - sdBase(p) is an infinite lattice of spheres with random radii on the
+//     corners of each unit grid cell (the eight nearest corners are enough
+//     because radii stay <= half a cell).
+//   - Each octave clips its sphere-grid field against the inflated host field
+//     (smooth max) and unions it with the host (smooth min), then rotates and
+//     doubles the lattice frequency for the next octave while halving the
+//     amplitude. That keeps the result a well-behaved SDF instead of adding
+//     an arbitrary height signal to a distance.
+//   - The host is a plane at `offset`; the field is infinite downward like a
+//     heightfield SDF, so finite scenes clip it with a box/sphere through
+//     IntersectedDistanceFunction.
 //
-// The result is a pure y = f(x, z) height function, exactly the primitive his
-// "raymarching terrains" article starts from. The SDF side reuses the engine's
-// heightmap path: HeightMap samples this function into per-column height +
-// normal, and HeightMapDistanceFunction turns that column sample into a signed
-// distance (the same construction MainSceneLoader uses for its heightmap).
-//
-// The parameters are in metres, matching the engine's world unit. The default
-// map is ~30.7 km across with a 2048 m summit, so the field reads as a real
-// coastal mountain range rather than a table-top miniature.
-class OpenWorldSurface : public HeightFunction {
+// The noise parameters mirror MainSceneLoader's HeightMap noise
+// (GradientPerlinSurface(height, 1 / (256 * tileSize), -64) with
+// tileSize = 16, 16 octaves and weight decay 0.5): amplitude 2048, frequency
+// 1/4096, offset -64, 16 octaves, gain 0.5. The default parameter values are
+// exposed as kMainHeightMap* constants below.
+class OpenWorldSurface : public HeightFunction, public SignedDistanceFunction {
 public:
+    // MainSceneLoader's HeightMap noise constants
+    // (MainSceneLoader.hpp: GradientPerlinSurface(height, 1/(256*tileSize), -64),
+    // tileSize = 16, GradientPerlinSurface's 16 octaves and weight *= 0.5).
+    static constexpr int kMainHeightMapTileSize = 16;
+    static constexpr float kMainHeightMapAmplitude = 2048.0f;
+    static constexpr float kMainHeightMapFrequency =
+        1.0f / (256.0f * static_cast<float>(kMainHeightMapTileSize));
+    static constexpr float kMainHeightMapOffset = -64.0f;
+    static constexpr int kMainHeightMapOctaves = 16;
+    static constexpr float kMainHeightMapWeightDecay = 0.5f;
+
     struct Parameters {
-        // World-space size of one base fBm feature (metres), before octaves
-        // and domain warping. Four features fit between the island centre and
-        // its coast (extent / featureSize).
-        float featureSize = 3840.0f;
-        // Half extent of the square island (metres, centred at origin). The
-        // coastline mask falls off radially so the ocean stays inside the
-        // finite map box instead of running into the clip walls.
-        float extent = 15360.0f;
-        // Depth of the open-ocean floor below waterLevel (metres).
-        float seaFloor = -300.0f;
-        // Vertical scale of the lowlands above the sea floor (metres). This
-        // is the original IQ field's relief; the land material bands (grass
-        // up to ~256 m, snow above ~288 m) are authored against it.
-        float baseAmplitude = 700.0f;
-        // Summit altitude above waterLevel (metres). The ridged component is
-        // remapped so the highest peak actually reaches this altitude; it is
-        // not an upper bound.
-        float peakHeight = 2048.0f;
-        // Normalised elevation where the summit remap starts. Below this the
-        // terrain keeps the base amplitude (coastal lowlands stay low); above
-        // it the ridged high ground climbs to peakHeight. Expressed as a
-        // fraction of the composition's measured peak.
-        float peakBoostStart = 0.62f;
-        // World y of the coastline (also the water plane height).
-        float waterLevel = 0.0f;
-        // Domain-warp displacement in noise units. IQ's warp article uses 4.0;
-        // the default is slightly tamer so the tessellation frontier can
-        // follow the cliffs without excessive octree subdivision.
-        float warpStrength = 3.0f;
-        // Ridged mountain frequency relative to the warped terrain field.
-        float ridgeFrequency = 1.25f;
-        // Octave counts: warp pairs, warped terrain, ridged mountains.
-        int warpOctaves = 5;
-        int terrainOctaves = 6;
-        int ridgeOctaves = 6;
-        // IQ's amplitude gain G = 2^-H. 0.5 is H = 1 (isotropic mountain
-        // spectra); lower values smooth the terrain, higher values sharpen it.
-        float gain = 0.5f;
+        // MainScene HeightMap noise parameters. `amplitude` is the world-space
+        // maximum radius of the base sphere-grid (the terrain relief scale);
+        // `frequency` is the lattice base frequency; `offset` places the host
+        // plane (the sea/lowland base height); `octaves` and `gain` are the
+        // octave count and per-octave amplitude/weight decay. Defaults match
+        // MainSceneLoader's GradientPerlinSurface arguments exactly.
+        float amplitude = kMainHeightMapAmplitude;
+        float frequency = kMainHeightMapFrequency;
+        float offset = kMainHeightMapOffset;
+        int octaves = kMainHeightMapOctaves;
+        float gain = kMainHeightMapWeightDecay;
+
+        // IQ's fBM SDF layer controls, both proportional to the current
+        // octave scale s: clip the noise sphere field against the host
+        // inflated by `inflation * s`, then smooth-union the result with the
+        // host using smoothness `smoothness * s` (article defaults 0.1/0.3).
+        float inflation = 0.1f;
+        float smoothness = 0.3f;
     };
 
-    OpenWorldSurface() = default;
-    explicit OpenWorldSurface(const Parameters& parameters)
-        : params_(parameters) {}
+    OpenWorldSurface();
+    explicit OpenWorldSurface(const Parameters& parameters);
 
+    // SignedDistanceFunction over the full 3D fBM field. Negative inside the
+    // terrain (below the surface), positive above it. Infinite horizontally
+    // and downward, like a terrain heightfield; clip it to a finite domain.
+    float distance(const glm::vec3 &p) const override;
+    bool isInfinite() const override { return true; }
+    ContainmentType check(const BoundingCube &cube) const override;
+    bool isContained(const BoundingCube &cube) const override;
+
+    // Compatibility height-field query: traces the column from above with the
+    // SDF and returns the top surface height at (x, z). The primary OpenWorld
+    // path uses distance() directly, so this is only for height-map callers.
     float getHeightAt(float x, float z) const override;
+
+    const Parameters& parameters() const { return params_; }
 
 private:
     Parameters params_;
+    float cellSize_ = 4096.0f;
+    float radiusScale_ = 0.5f;
+    float gain_ = 0.5f;
+    float smoothness_ = 0.3f;
+    float inflation_ = 0.1f;
+    int octaves_ = 16;
 };

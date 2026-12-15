@@ -2,166 +2,167 @@
 
 #include <algorithm>
 #include <cmath>
-
-#include <glm/glm.hpp>
-#include <stb/stb_perlin.h>
+#include <cstdint>
 
 namespace {
 
-// IQ's landscape work is 2D noise over the ground plane; the heightmap SDF
-// consumes the same y = f(x, z) field sampled at any column.
-inline float noise2(const glm::vec2& p) {
-    return stb_perlin_noise3(p.x, 0.0f, p.y, 0, 0, 0);
+// IQ's octave transform from iquilezles.org/articles/fbmsdf: a scaled
+// rotation (each column has length 2 and they are mutually orthogonal), so
+// multiplying the lattice point each octave doubles the spatial frequency and
+// rotates the grid to break the alignment between layers. Column-major like
+// GLSL mat3(...).
+const glm::mat3 kOctaveTransform(
+    glm::vec3( 0.00f,  1.60f,  1.20f),
+    glm::vec3(-1.60f,  0.72f, -0.96f),
+    glm::vec3(-1.20f, -0.96f,  1.28f));
+
+inline float smoothMin(float a, float b, float k) {
+    const float kk = std::max(k, 1.0e-6f);
+    const float h = std::max(kk - std::abs(a - b), 0.0f) / kk;
+    return std::min(a, b) - h * h * kk * 0.25f;
 }
 
-// Rotation (0.5 rad) applied to every octave. IQ's fBm article recommends
-// detuning the octaves instead of stacking them on the same grid: rotating the
-// domain keeps the features from sharing axes, which is what produces the
-// diagonal ridges instead of a diamond/axis-aligned look. The sine/cosine are
-// constexpr so the per-sample height evaluation (millions of columns during an
-// octree build) never pays for transcendental functions.
-constexpr float kOctaveCos = 0.8775825618903728f;  // cos(0.5)
-constexpr float kOctaveSin = 0.4794255386042030f;  // sin(0.5)
-
-// Highest value of the composed elevation (`elevation * land` at the end of
-// getHeightAt) for the default octave/gain/warp/ridge parameters. Dividing by
-// it gives the normalised 0..1 elevation used by the summit remap, so
-// `peakHeight` is the actual summit altitude in metres instead of a scale
-// factor. This was measured by sampling the default field (the global maximum
-// is on the ridge at the normalised coordinates that correspond to
-// ~(2151, 559) in the original 4096 m island). If the octave counts, gain,
-// warpStrength or ridgeFrequency change, re-measure this constant; the terrain
-// still works, but the summit moves off peakHeight.
-constexpr float kCompositionPeak = 1.33853f;
-
-// Small per-octave domain offset, same purpose as the rotation.
-inline glm::vec2 octaveOffset(int octave) {
-    const float f = static_cast<float>(octave);
-    return glm::vec2(17.0f + 0.37f * f, 9.0f - 0.21f * f);
+inline float smoothMax(float a, float b, float k) {
+    return -smoothMin(-a, -b, k);
 }
 
-// Fractional Brownian motion in IQ's formulation (iquilezles.org/articles/fbm):
-// each octave runs at `lacunarity` times the previous frequency and `gain`
-// times its amplitude, where gain = 2^-H. Output is normalized to [-1, 1] so
-// the composition below is independent of the octave count.
-float fbm(glm::vec2 p, int octaves, float gain) {
-    float sum = 0.0f;
-    float amplitude = 1.0f;
-    float norm = 0.0f;
-    for (int i = 0; i < octaves; ++i) {
-        sum += amplitude * noise2(p);
-        norm += amplitude;
-        // Rotate, then advance one octave (lacunarity 2, slightly detuned).
-        const glm::vec2 rotated(kOctaveCos * p.x - kOctaveSin * p.y,
-                                kOctaveSin * p.x + kOctaveCos * p.y);
-        p = rotated * (2.0f + 0.013f * static_cast<float>(i)) + octaveOffset(i);
-        amplitude *= gain;
-    }
-    return norm > 0.0f ? sum / norm : 0.0f;
+inline std::uint32_t hashCell(int x, int y, int z) {
+    std::uint32_t h = static_cast<std::uint32_t>(x) * 0x8da6b343u;
+    h ^= static_cast<std::uint32_t>(y) * 0xd8163841u;
+    h ^= static_cast<std::uint32_t>(z) * 0xcb1ab31fu;
+    h ^= h >> 16;
+    h *= 0x7feb352du;
+    h ^= h >> 15;
+    h *= 0x846ca68bu;
+    h ^= h >> 16;
+    return h;
 }
 
-// Ridged multifractal: the same octave stack with each sample folded around
-// zero (1 - |n|) and squared, so crests become sharp mountain ridges. The
-// running `weight` (the previous ridge, doubled) is the multifractal feedback
-// that keeps detail concentrated on the high ground instead of on the plains.
-// Output is normalized to [0, 1].
-float ridgedFbm(glm::vec2 p, int octaves, float gain) {
-    float sum = 0.0f;
-    float amplitude = 1.0f;
-    float norm = 0.0f;
-    float weight = 1.0f;
-    for (int i = 0; i < octaves; ++i) {
-        float ridge = 1.0f - std::abs(noise2(p));
-        ridge *= ridge;
-        sum += amplitude * ridge * weight;
-        norm += amplitude;
-        weight = glm::clamp(2.0f * ridge, 0.0f, 1.0f);
-        const glm::vec2 rotated(kOctaveCos * p.x - kOctaveSin * p.y,
-                                kOctaveSin * p.x + kOctaveCos * p.y);
-        p = rotated * (2.0f + 0.013f * static_cast<float>(i)) + octaveOffset(i);
-        amplitude *= gain;
-    }
-    return norm > 0.0f ? sum / norm : 0.0f;
+inline float hashUnit(int x, int y, int z) {
+    return static_cast<float>(hashCell(x, y, z) & 0x00ffffffu) * (1.0f / 16777216.0f);
+}
+
+inline float cornerSphere(int x, int y, int z,
+                          const glm::vec3& f, int cx, int cy, int cz,
+                          float radiusScale) {
+    const float radius = radiusScale * hashUnit(x + cx, y + cy, z + cz);
+    const glm::vec3 d = f - glm::vec3(static_cast<float>(cx),
+                                      static_cast<float>(cy),
+                                      static_cast<float>(cz));
+    return glm::length(d) - radius;
+}
+
+// Infinite grid of random-radius spheres on the unit lattice corners. Radii
+// stay within radiusScale <= 0.5, so only the eight corners of the point's
+// cell can contribute to the field.
+inline float sdBase(const glm::vec3& p, float radiusScale) {
+    const glm::vec3 cell = glm::floor(p);
+    const glm::vec3 f = p - cell;
+    const int x = static_cast<int>(cell.x);
+    const int y = static_cast<int>(cell.y);
+    const int z = static_cast<int>(cell.z);
+
+    float d = cornerSphere(x, y, z, f, 0, 0, 0, radiusScale);
+    d = std::min(d, cornerSphere(x, y, z, f, 0, 0, 1, radiusScale));
+    d = std::min(d, cornerSphere(x, y, z, f, 0, 1, 0, radiusScale));
+    d = std::min(d, cornerSphere(x, y, z, f, 0, 1, 1, radiusScale));
+    d = std::min(d, cornerSphere(x, y, z, f, 1, 0, 0, radiusScale));
+    d = std::min(d, cornerSphere(x, y, z, f, 1, 0, 1, radiusScale));
+    d = std::min(d, cornerSphere(x, y, z, f, 1, 1, 0, radiusScale));
+    d = std::min(d, cornerSphere(x, y, z, f, 1, 1, 1, radiusScale));
+    return d;
 }
 
 } // namespace
 
+OpenWorldSurface::OpenWorldSurface()
+    : OpenWorldSurface(Parameters{}) {}
+
+OpenWorldSurface::OpenWorldSurface(const Parameters& parameters)
+    : SignedDistanceFunction(glm::vec3(0.0f, parameters.offset, 0.0f),
+                             Transformation()),
+      params_(parameters) {
+    const float frequency = std::max(params_.frequency, 1.0e-9f);
+    cellSize_ = 1.0f / frequency;
+    // Maximum base sphere radius in lattice units. MainScene's amplitude
+    // 2048 with frequency 1/4096 gives the article's 0.5-cell sphere radius;
+    // 0.5 is also the largest radius for which the eight-cell-corner
+    // neighbourhood is sufficient.
+    radiusScale_ = std::clamp(params_.amplitude * frequency, 0.0f, 0.5f);
+    gain_ = std::clamp(params_.gain, 0.0f, 1.0f);
+    smoothness_ = std::max(params_.smoothness, 0.0f);
+    inflation_ = std::max(params_.inflation, 0.0f);
+    octaves_ = std::max(params_.octaves, 1);
+    params_.frequency = frequency;
+    params_.gain = gain_;
+    params_.smoothness = smoothness_;
+    params_.inflation = inflation_;
+    params_.octaves = octaves_;
+}
+
+float OpenWorldSurface::distance(const glm::vec3 &p) const {
+    const float frequency = 1.0f / std::max(cellSize_, 1.0e-9f);
+    // Work in normalized lattice units: the unit lattice cell is one base
+    // noise feature, and one unit of lattice distance is cellSize_ metres.
+    glm::vec3 q(p.x * frequency,
+                (p.y - params_.offset) * frequency,
+                p.z * frequency);
+
+    // Host SDF: the plane y = offset (solid below, air above).
+    float d = q.y;
+    float scale = 1.0f;
+    for (int i = 0; i < octaves_; ++i) {
+        // sdFbm octave from IQ's article: evaluate the lattice sphere field
+        // scaled to the current octave, clamp it against the inflated host so
+        // detail only lives near the previous surface, then smooth-union it.
+        float n = scale * sdBase(q, radiusScale_);
+        n = smoothMax(n, d - inflation_ * scale, smoothness_ * scale);
+        d = smoothMin(n, d, smoothness_ * scale);
+
+        if (i + 1 < octaves_) {
+            q = kOctaveTransform * q;
+            scale *= gain_;
+            if (scale <= 1.0e-7f) break;
+        }
+    }
+
+    // Convert the octave distances back to world metres.
+    return d * cellSize_;
+}
+
 float OpenWorldSurface::getHeightAt(float x, float z) const {
-    const Parameters& parameters = params_;
-    const float inverseFeatureSize =
-        1.0f / std::max(parameters.featureSize, 1.0f);
-    const glm::vec2 p(x * inverseFeatureSize, z * inverseFeatureSize);
+    // Trace downward from above the maximum octave extent to the topmost
+    // surface crossing, then bisect the sign change.
+    const float top = params_.offset + 4.0f * cellSize_ +
+                      std::max(params_.amplitude, 0.0f);
+    const float bottom = params_.offset - cellSize_;
+    float y = top;
+    float d = distance(glm::vec3(x, y, z));
+    if (d <= 0.0f) return y;
+    for (int i = 0; i < 256 && y > bottom; ++i) {
+        const float previousY = y;
+        y -= std::max(d * 0.8f, 0.05f);
+        d = distance(glm::vec3(x, y, z));
+        if (d <= 0.0f) {
+            float lo = y;
+            float hi = previousY;
+            for (int step = 0; step < 32; ++step) {
+                const float mid = 0.5f * (lo + hi);
+                if (distance(glm::vec3(x, mid, z)) <= 0.0f) lo = mid;
+                else hi = mid;
+            }
+            return 0.5f * (lo + hi);
+        }
+    }
+    return params_.offset;
+}
 
-    // ── IQ domain warping (iquilezles.org/articles/warp) ──
-    // q = fbm(p), r = fbm(p + warp*q), then the terrain is fbm(p + warp*r).
-    // The warp vector is built from two decorrelated fBm samples, per the
-    // article (which uses a strength of 4; see `warpStrength`).
-    const float warp = parameters.warpStrength;
-    const glm::vec2 q(
-        fbm(p, parameters.warpOctaves, parameters.gain),
-        fbm(p + glm::vec2(5.2f, 1.3f), parameters.warpOctaves, parameters.gain));
-    const glm::vec2 r(
-        fbm(p + warp * q + glm::vec2(1.7f, 9.2f), parameters.warpOctaves,
-            parameters.gain),
-        fbm(p + warp * q + glm::vec2(8.3f, 2.8f), parameters.warpOctaves,
-            parameters.gain));
-    const glm::vec2 warped = p + warp * r;
+ContainmentType OpenWorldSurface::check(const BoundingCube &cube) const {
+    (void)cube;
+    return ContainmentType::Intersects;
+}
 
-    // Low-frequency continent shape and warped fBm detail. `base` is in
-    // [-1, 1]; `plains` remaps it to the ground height variation.
-    const float base = fbm(warped, parameters.terrainOctaves, parameters.gain);
-    // Mountains run on the same warp, at a higher frequency, so their ranges
-    // follow the valleys carved by the domain warp.
-    const float ridges =
-        ridgedFbm(warped * parameters.ridgeFrequency + glm::vec2(3.7f, 1.9f),
-                  parameters.ridgeOctaves, parameters.gain);
-
-    // ── Island mask ──
-    // A radial falloff guarantees the open ocean meets the finite map clip
-    // instead of the heightmap continuing into the clip walls. `coastWarp`
-    // offsets the radius with the low-frequency field so the shoreline is a
-    // set of bays and peninsulas rather than a circle.
-    const float inverseExtent = 1.0f / std::max(parameters.extent, 1.0f);
-    const float radial =
-        glm::length(glm::vec2(x * inverseExtent, z * inverseExtent));
-    const float coastWarp = 0.16f * base + 0.08f * (q.x + q.y);
-    const float shore =
-        1.0f - glm::smoothstep(0.62f, 1.02f, radial + coastWarp);
-
-    // Two masks combine into the land/water field:
-    //  - `island` is the outer coastline (ocean at the map edge),
-    //  - `mainland` carves inland lakes and channels from the warped detail.
-    const float island = glm::smoothstep(0.25f, 0.60f, shore);
-    const float continent = glm::clamp(0.5f + 0.5f * base, 0.0f, 1.0f);
-    const float mainland = glm::smoothstep(0.20f, 0.45f, continent);
-    const float land = island * mainland;
-
-    // ── Elevation ──
-    // Plains rise gently with the fBm. Mountain ranges come from the *second*
-    // warp pass (`r`), so they occupy distinct regions of the island instead of
-    // raising every inland point; the land mask keeps them off the coast.
-    const float plains = glm::clamp(0.5f + 0.5f * base, 0.0f, 1.0f);
-    const float mountainRegion =
-        glm::smoothstep(-0.20f, 0.35f, 0.7f * r.x + 0.5f * r.y);
-    const float mountainMask =
-        glm::smoothstep(0.50f, 0.90f, land) * mountainRegion;
-    const float elevation =
-        0.26f + 0.50f * plains + 0.80f * mountainMask * ridges;
-
-    // The sea floor is flat; elevation is measured above it. Multiplying by
-    // `land` keeps the field continuous across the waterline. The base term
-    // keeps the original IQ relief (and therefore the LandBrush height bands);
-    // the smoothstep adds the extra climb that turns only the ridged high
-    // ground into a real 2048 m summit instead of lifting the whole island.
-    const float shape = elevation * land;
-    const float normalized =
-        glm::clamp(shape / kCompositionPeak, 0.0f, 1.0f);
-    const float summitBase = parameters.waterLevel + parameters.seaFloor +
-                             kCompositionPeak * parameters.baseAmplitude;
-    const float boostStart =
-        glm::clamp(parameters.peakBoostStart, 0.0f, 0.999f);
-    const float boost = (parameters.peakHeight - summitBase) *
-                        glm::smoothstep(boostStart, 1.0f, normalized);
-    return parameters.waterLevel + parameters.seaFloor +
-           shape * parameters.baseAmplitude + boost;
+bool OpenWorldSurface::isContained(const BoundingCube &cube) const {
+    (void)cube;
+    return false;
 }

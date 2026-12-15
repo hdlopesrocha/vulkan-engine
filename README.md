@@ -37,8 +37,8 @@ subtraction; see
 - **Full SDF library** — primitives (including parameterized N-sided prisms,
   capped tori, chain links and a revolved vesica), arbitrary-axis revolution,
   twisted-cube twist deformation, CSG/blends, sweeps, extrusions, noise
-  effects, SVG extrusion, glyph outlines revolved into solids and height-map
-  terrain.
+  effects, SVG extrusion, glyph outlines revolved into solids, IQ fBM SDF
+  open-world terrain and height-map terrain.
 - **Font-to-SDF 3D text** — TTF/OTF outlines through FreeType, HarfBuzz
   shaping (ligatures, kerning, accents, non-Latin scripts), one extruded,
   tightly bounded SDF volume per required glyph, a shared per-glyph SDF cache

@@ -5,10 +5,8 @@
 #include "SceneLoaderCallback.hpp"
 #include "../space/Octree.hpp"
 
-// Terrain: the IQ-style procedural height field turned into an SDF heightmap.
+// Terrain: the IQ fBM SDF field (math/OpenWorldSurface) clipped to the map box.
 #include "../math/OpenWorldSurface.hpp"
-#include "../math/HeightMap.hpp"
-#include "../sdf/primitives/HeightMapDistanceFunction.hpp"
 #include "../sdf/primitives/BoxDistanceFunction.hpp"
 #include "../sdf/primitives/OctreeDifferenceFunction.hpp"
 #include "../sdf/operations/AddSignedDistanceOperation.hpp"
@@ -21,18 +19,18 @@
 
 // Open World scene loader.
 //
-// The landscape is generated with Inigo Quilez's terrain recipe
-// (math/OpenWorldSurface): domain-warped fBm with ridged multifractal
-// mountains, sampled as a height field y = f(x, z). The SDF is that same
-// heightmap, using the engine's existing heightmap path:
+// The landscape is generated directly as a signed distance field with Inigo
+// Quilez's fBM SDF construction (math/OpenWorldSurface): random-sphere lattice
+// octaves clipped to and smooth-unioned with the host surface. Its noise
+// parameters mirror MainSceneLoader's HeightMap noise (amplitude 2048,
+// frequency 1/4096, offset -64, 16 octaves, gain 0.5).
 //
-//   HeightMap(surface, mapBox, tileSize)      -> per-column height + normal
-//   HeightMapDistanceFunction(&heightMap)     -> signed distance to the surface
-//   IntersectedDistanceFunction(hm, mapBox)   -> finite island (prunes the clip)
+//   OpenWorldSurface                         -> infinite terrain SDF
+//   IntersectedDistanceFunction(surface,box) -> finite map domain (prunes clip)
 //
 // Water reuses the construction from MainSceneLoader: the transparent Water
 // layer stamps a box whose top is the water plane, minus the opaque terrain
-// octree (OctreeDifferenceFunction), so water only exists wherever the island
+// octree (OctreeDifferenceFunction), so water only exists wherever the terrain
 // does not reach the surface. That keeps the shoreline exact and lets the
 // water renderer compute depth from the terrain SDF.
 class OpenWorldLoader : public SceneLoaderCallback {
@@ -45,13 +43,11 @@ public:
     static constexpr float kTileSize = 120.0f;
     static constexpr int kTiles = 256;
     static constexpr float kHalfExtent = 0.5f * kTileSize * kTiles; // 15,360 m
-    // Base noise features stay 32 tiles wide, matching the old field's
-    // 1024 m features at 32 m tiles.
-    static constexpr float kFeatureSize = 32.0f * kTileSize; // 3,840 m
-    // Real summit altitude and open-ocean floor.
+    // MainScene HeightMap noise relief (also used to frame the camera; the
+    // actual terrain stays well below the nominal 2,048 m relief scale).
     static constexpr float kPeakHeight = 2048.0f;
-    static constexpr float kSeaFloor = -300.0f;
-    // Vertical clip: 724 m below the sea floor and 2 km above the summit.
+    // Vertical clip around the fBM SDF field: below the base plane and above
+    // the maximum possible octave stack extent.
     static constexpr float kMinY = -1024.0f;
     static constexpr float kMaxY = 4096.0f;
     static constexpr float kWaterLevel = 0.0f;
@@ -88,26 +84,18 @@ public:
             glm::vec3(kHalfExtent, kMaxY, kHalfExtent));
 
         {
-            std::cout << "\tOpenWorld.loadScene: landscape (IQ fBm + warp + ridges)"
+            std::cout << "\tOpenWorld.loadScene: landscape (IQ fBM SDF, Main HeightMap noise parameters)"
                       << std::endl;
 
-            OpenWorldSurface::Parameters surfaceParameters;
-            surfaceParameters.extent = kHalfExtent;
-            surfaceParameters.featureSize = kFeatureSize;
-            surfaceParameters.peakHeight = kPeakHeight;
-            surfaceParameters.seaFloor = kSeaFloor;
-            surfaceParameters.waterLevel = kWaterLevel;
-            OpenWorldSurface surface(surfaceParameters);
+            // Defaults mirror MainSceneLoader's HeightMap noise parameters:
+            // GradientPerlinSurface(2048, 1/(256*16), -64), 16 octaves, 0.5
+            // weight decay. The fBM SDF is infinite, so the map box clips it.
+            OpenWorldSurface surface;
 
-            HeightMap heightMap(surface, mapBox, static_cast<float>(kTileSize));
-            HeightMapDistanceFunction heightMapFunction(&heightMap);
-
-            // The heightmap itself is infinite; the box makes the landscape
-            // finite so the octree (and the water clip) has a bounded domain.
             const Transformation mapModel(mapBox.getLength() * 0.5f,
                                           mapBox.getCenter(), 0, 0, 0);
             BoxDistanceFunction mapBoundary(mapModel, kTileSize);
-            IntersectedDistanceFunction terrain(heightMapFunction, mapBoundary);
+            IntersectedDistanceFunction terrain(surface, mapBoundary);
 
             opaqueLayer.apply(AddSignedDistanceOperation(), terrain, landBrush,
                               painter, static_cast<float>(kTileSize), simplifier,

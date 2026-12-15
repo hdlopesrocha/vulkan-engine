@@ -67,10 +67,14 @@ Gradient-weighted multi-octave Perlin field with beach flattening; inherits `Per
 - `float getHeightAt(float x, float z) const override`
 
 ### `OpenWorldSurface` (`OpenWorldSurface.hpp`)
-fBm + domain-warp + ridged-mountain height composition; inherits `HeightFunction`.
-- `OpenWorldSurface() = default`
-- `explicit OpenWorldSurface(const Parameters& parameters)`
-- `float getHeightAt(float x, float z) const override`
+Open-world terrain as a signed distance field implementing Inigo Quilez's fBM SDF construction (random-radius sphere lattice octaves, smooth clip against the inflated host, smooth union, rotated/doubled frequency per octave); inherits `HeightFunction` and `SignedDistanceFunction`. Defaults mirror MainSceneLoader's HeightMap noise.
+- Static constants: `kMainHeightMapTileSize = 16`, `kMainHeightMapAmplitude = 2048.0f`, `kMainHeightMapFrequency = 1/(256*16)`, `kMainHeightMapOffset = -64.0f`, `kMainHeightMapOctaves = 16`, `kMainHeightMapWeightDecay = 0.5f`.
+- `OpenWorldSurface()` / `explicit OpenWorldSurface(const Parameters& parameters)`
+- `float distance(const glm::vec3& p) const override` — full 3D fBM SDF, negative inside/below the surface, positive above; infinite horizontally and downward.
+- `bool isInfinite() const override` → `true`; clip to a finite domain (`IntersectedDistanceFunction`, e.g. with `BoxDistanceFunction`).
+- `ContainmentType check(const BoundingCube& cube) const override` → always `Intersects`; `bool isContained(const BoundingCube& cube) const override` → always `false`.
+- `float getHeightAt(float x, float z) const override` — compatibility height query tracing the topmost SDF surface along the column; Open World itself uses `distance()` directly.
+- `const Parameters& parameters() const` — sanitized parameters used by the field.
 - Nested `struct Parameters` listed below.
 
 ### `BrushPainter` (`BrushPainter.hpp`)
@@ -118,7 +122,7 @@ CPU mirror of the precomputed seamless noise array (`services/NoiseTextureLibrar
 | Type | Header | Fields / values | Notes |
 | --- | --- | --- | --- |
 | `HeightFieldColumn` | `HeightFieldColumn.hpp` | `float height; glm::vec3 normal;` | Per-column heightfield sample reused by all 3D queries at that column. |
-| `OpenWorldSurface::Parameters` | `OpenWorldSurface.hpp` | `featureSize=3840`, `extent=15360`, `seaFloor=-300`, `baseAmplitude=700`, `peakHeight=2048`, `peakBoostStart=0.62f`, `waterLevel=0`, `warpStrength=3`, `ridgeFrequency=1.25`, `warpOctaves=5`, `terrainOctaves=6`, `ridgeOctaves=6`, `gain=0.5` | Metres and normalized fractions; defaults form a ~30.7 km island with a 2048 m summit. |
+| `OpenWorldSurface::Parameters` | `OpenWorldSurface.hpp` | `amplitude=2048`, `frequency=1/4096` (1/(256*16)), `offset=-64`, `octaves=16`, `gain=0.5`, `inflation=0.1`, `smoothness=0.3` | Defaults mirror MainSceneLoader's HeightMap noise (`GradientPerlinSurface(2048, 1/(256*16), -64)`, 16 octaves, weight decay 0.5); `inflation`/`smoothness` are IQ's fBM SDF layer controls proportional to octave scale `s`. |
 | `WindFieldCpu::FbmParams` | `FbmParams.hpp` | `frequency=0.002`, `lacunarity=2`, `gain=0.5`, `amplitude=16`, `vertical=1`, `seed=0`, `speed=0.75`, `octaves=3` | Mirrors the subset of `weather::WindSettings` (re-exported as `VegetationRenderer::WindSettings`) read by the ambient wind; passed to the `WindFieldCpu.hpp` samplers. |
 | `TileablePerlinNoiseSettings` | `TileablePerlinNoiseSettings.hpp` | `resolution=256`, `baseFrequency=4`, `octaves=4`, `persistence=0.5f`, `lacunarity=2.0f`, `seed=1` | One seamless fBm slice's generation settings; `generateSlices()` varies seed/frequency/octaves per slice. |
 | `TextureType` | `TextureType.hpp` | `Triplanar=0`, `ProjectionX=1`, `ProjectionY=2`, `ProjectionZ=3`, `Angular=4`, `Custom=5` | Per-vertex mapping technique; values mirror `shaders/includes/TextureMapping.glsl`. |

@@ -1423,9 +1423,10 @@ $C^1$ and is the better long-term choice for normals.
 gradient of the same noise lattice. \texttt{stb\_perlin} exposes only the value;
 the derivative has to be implemented alongside it (the cubic interpolation is
 differentiable) or approximated by a finite difference \emph{inside} the noise.
-\item \code{OpenWorldSurface}: chain rule through the fBm, the two domain-warp
-passes, the ridged multifractal and the radial island mask. Doable, but it is a
-second implementation of the terrain field and must match the value exactly.
+\item \code{OpenWorldSurface} now evaluates Inigo Quilez's fBm SDF directly as
+a \code{SignedDistanceFunction} (random-sphere lattice octaves combined with
+smooth clip/union operations), so it is no longer a \code{HeightFunction} and
+does not need a heightfield gradient.
 \end{itemize}
 \code{SatelliteDistance} delegates to its internal \code{HeightMap}, so it
 inherits the same requirement. This is the largest dependency project in the

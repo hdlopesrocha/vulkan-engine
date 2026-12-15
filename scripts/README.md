@@ -1,6 +1,6 @@
 # `scripts/`
 
-Helper scripts for validation, benchmarking, visual comparison, asset conversion and remote control. Most test and capture scripts run the real application headlessly through `VULKAN_BENCH_EXIT_AFTER`, so they exit cleanly after a fixed number of ready frames and write evidence under `logs/<area>/`; the CPU-only exceptions are `test_atmosphere_math.sh`, `test_scene_lights.sh`, `test_material_mix.sh` and `test_text_sdf.sh`.
+Helper scripts for validation, benchmarking, visual comparison, asset conversion and remote control. Most test and capture scripts run the real application headlessly through `VULKAN_BENCH_EXIT_AFTER`, so they exit cleanly after a fixed number of ready frames and write evidence under `logs/<area>/`; the CPU-only exceptions are `test_atmosphere_math.sh`, `test_scene_lights.sh`, `test_material_mix.sh`, `test_text_sdf.sh` and `test_open_world_sdf.sh`.
 
 ## Contents
 
@@ -32,6 +32,7 @@ Helper scripts for validation, benchmarking, visual comparison, asset conversion
 | `test_united_distance_function.sh` | Repo-root runner for `tests/united_distance_function_test.cpp`: compiles the wrapper with its sphere operands and the Vulkan-free geometry helpers, then runs it. |
 | `test_tree_union.sh` | Repo-root runner for `tests/tree_union_test.cpp`: compiles the multi-input union, `TreeGeometry`/`TreeHandler` and the CPU octree stack, then checks field equivalence against per-branch capsules, the single tree AABB, every tree preset and the single tree apply. `TREE_UNION_BENCH=1` adds the per-segment versus single-union stamp timing. |
 | `test_subtracted_distance_function.sh` | Repo-root runner for `tests/subtracted_distance_function_test.cpp`: compiles the wrapper with its sphere/box operands and the Vulkan-free geometry helpers, then runs it. |
+| `test_open_world_sdf.sh` | Repo-root runner for `tests/open_world_sdf_test.cpp`: compiles `math/OpenWorldSurface.cpp`, the box clip (`IntersectedDistanceFunction`/`BoxDistanceFunction`) and the Vulkan-free geometry helpers with plain `g++`, then runs the parameter, field, fBM-sensitivity and clipped-terrain checks. No app, GPU, assets or window. |
 | `test_sdf_shapes.sh` | Repo-root runner for `tests/sdf_shapes_test.cpp`: compiles the new SDF operations/primitives, `GlyphProfile2D` and the Vulkan-free geometry/text sources with plain `g++`, then runs the shape checks. No app, GPU, assets or window. |
 | `test_text_sdf.sh` | Repo-root runner for `tests/text_sdf_test.cpp`: compiles the text subsystem with FreeType/HarfBuzz (vendored headers, system runtime sonames), `SdfScene`, `MultiUnionDistanceFunction` and the Vulkan-free geometry helpers, then runs the font/shaping/outline/extrusion/bounds/cache checks. No app, GPU or window. |
 | `convert_videos.sh` | The only video conversion/staging path: raw masters to square short-GOP H.264 and staged `bin/assets/videos/`. |
