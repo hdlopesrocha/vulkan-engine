@@ -1,6 +1,6 @@
 # `widgets/weather/components/` API
 
-The eleven weather component panels. Every class derives `Widget`, keeps a
+The twelve weather component panels. Every class derives `Widget`, keeps a
 standalone `render()` window and exposes a window-less `renderContent()` entry
 point used by the Weather tabs. Constructors borrow their edited state; nothing
 here is owned.
@@ -77,6 +77,19 @@ Atmosphere panel bound to caller-owned settings: height/distance fog, scattering
 - `void render() override` — draws the standalone panel.
 - `void renderContent()` — draws the sections without opening a window (Weather panel's Atmosphere tab), including the `Atmospheric Rays` checkbox that toggles `AtmosphereSettings::raysEnabled` regardless of the active graphics preset.
 
+### `AtmosphericSdfWidget` (`AtmosphericSdfWidget.hpp`)
+
+Live editor for `AtmosphereSettings::atmosphericSdf`: repeated brush-style SDFs raymarched in the post-process pass before the atmosphere. The block is user-owned and not part of `WeatherSystem::State` or the season palettes.
+
+- `explicit AtmosphericSdfWidget(AtmosphericSdfSettings& settings)` — binds the nested settings block.
+- `void render() override` — draws the standalone panel.
+- `void renderContent()` — draws the mode/shape/appearance sections without opening a window (Weather panel's Atmospheric SDF tab):
+  - Mode: `Enabled`, `Infinite Repetition` (infinite field up to Max Distance, or deterministic per-cell density fade from Fade Start to Fade End), Seed drag, Spacing slider (1..500 m), Jitter slider (0..0.25), Max Distance slider (10..5000 m), Steps slider (16..128), Fade Start/Fade End sliders (0..5000 m, kept fadeEnd > fadeStart) and a bound-radius readout (`boundRadius()`).
+  - SDF Shape: 13-label type combo (`Sphere`, `Box`, `Capsule`, `Octahedron`, `Pyramid`, `Torus`, `Cone`, `Cylinder`, `Tapered Cylinder`, `Tapered Capsule`, `SVG Extrusion`, `Tetrahedron`, `Prism`), Shape Scale drag (0.05..1000 per axis), Rotation drag (yaw/pitch/roll deg, -360..360) and Rotation Speed slider (-5..5 rad/s); type-specific controls mirror `Brush3dWidget` — Capsule Point A/B + Radius; Tapered Capsule and SVG fallback Point A/B + Radius A/B (SVG notes the CPU-only contour streams use the tapered-capsule fallback); Torus Major/Minor Radius (0.01..1); Tapered Cylinder Bottom/Top Radius (0.01..10); Prism Sides (3..256), Radius and Half Depth (0.01..10).
+  - Appearance: colour edit, Opacity (0..1), Emission (0..3) and Roughness (0..1).
+  - Defensively clamps every numeric field after the controls (jitter 0..0.25, steps 16..128, spacing >= 1, maxDistance >= 1, fadeStart >= 0, fadeEnd > fadeStart, opacity/roughness 0..1, emission >= 0, shape scale >= 0.05, prism sides 3..256, radii >= 0.01). No dirty flag is needed because the renderer reads the live settings every frame.
+- `const AtmosphericSdfSettings& currentSettings() const` — live settings accessor used by the Weather look summary.
+
 ### `WaterWidget` (`WaterWidget.hpp`)
 
 `WaterRenderer` controls and the authored per-layer `WaterSettings` vector.
@@ -106,8 +119,8 @@ Wind-trail particle editor; presentation comes from `Settings::windParticles`, w
 - Components never own the state they edit: the scene's `LightCollection`,
   the settings blocks
   (`SkySettings` and its nested `night`/`stars`/`moon`/`aurora`,
-  `CloudSettings`, `AtmosphereSettings`), renderers and the `WaterSettings`
-  vector are borrowed.
+  `CloudSettings`, `AtmosphereSettings` and its nested `atmosphericSdf`),
+  renderers and the `WaterSettings` vector are borrowed.
 - Only `WeatherWidget` is registered with `WidgetManager`; the components'
   standalone `render()` windows are kept for compatibility and testing.
 - `renderContent()` is safe to call every frame inside an existing window and

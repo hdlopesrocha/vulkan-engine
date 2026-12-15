@@ -1,6 +1,6 @@
 # `widgets/weather/components/`
 
-The eleven environment panels composed by the Weather window
+The twelve environment panels composed by the Weather window
 ([`../WeatherWidget`](../README.md)). Each one is a full `Widget` subclass with
 its own standalone `render()` window for compatibility, plus the
 `renderContent()` entry point the Weather tabs call: the tab shell owns the
@@ -14,7 +14,9 @@ borrow the live `SkySettings`/`CloudSettings`/`AtmosphereSettings` blocks (in
 wind field, with `Settings` supplying the wind-trail presentation and raymarch
 options. The celestial panels bind the `NightSettings`, `StarSettings`,
 `MoonSettings` and `AuroraSettings` blocks nested in `SkySettings`
-(`sky.night`, `sky.stars`, `sky.moon`, `sky.aurora`).
+(`sky.night`, `sky.stars`, `sky.moon`, `sky.aurora`), and
+`AtmosphericSdfWidget` binds the `AtmosphericSdfSettings` block nested in
+`AtmosphereSettings` (`atmosphere.atmosphericSdf`).
 
 **API reference:** [API.md](API.md)
 
@@ -30,6 +32,7 @@ options. The celestial panels bind the `NightSettings`, `StarSettings`,
 | `AuroraWidget.hpp/.cpp` | IFS aurora curtains: master enable, intensity, speed, coverage, height, twist, glow, chaos-game iterations (8..48) and the low/high address colours, with a note that the fractal is gated by night and the horizon. |
 | `CloudWidget.hpp/.cpp` | Three altitude cloud tiers, global wind response, detail, density/shadow strength, cloud tint and lighting. |
 | `AtmosphereWidget.hpp/.cpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier, volumetric budget and the atmospheric-rays toggle (the manual override of the graphics preset). |
+| `AtmosphericSdfWidget.hpp/.cpp` | Repeated brush-style SDFs raymarched before the atmosphere: enable, infinite/fading repetition (seed, spacing, jitter, max distance, steps, fade start/end), 13 SDF primitive types with shape scale, rotation/rotation speed and type-specific primitive parameters, plus colour/opacity/emission/roughness. Live user-owned settings outside the season palette. |
 | `WaterWidget.hpp/.cpp` | `WaterRenderer` global controls and the authored per-layer `WaterSettings` vector; re-uploads the edited layer. |
 | `WindWidget.hpp/.cpp` | Shared wind field (fBm parameters, tornado slots) and the optional raymarched wind-surface mode from `Settings::windRaymarch`. |
 | `WindParticlesWidget.hpp/.cpp` | Wind-trail presentation (`Settings::windParticles`: count, duration, width, opacity, spawn volume) plus a mirror of the shared wind field. |
@@ -37,7 +40,7 @@ options. The celestial panels bind the `NightSettings`, `StarSettings`,
 ## Tabs
 
 `WeatherWidget` maps one tab to each panel: Lights, Sky, Night, Stars, Moon,
-Aurora, Clouds, Atmosphere, Water, Wind and Wind Trails. See
+Aurora, Clouds, Atmosphere, Atmospheric SDF, Water, Wind and Wind Trails. See
 [`../README.md`](../README.md) for the full tab table.
 
 ## Related documentation

@@ -49,10 +49,12 @@ subtraction; see
   clouds, a real Milky Way panorama, and a physically lit moon.
 - **Weather and seasons** — spring/summer/autumn/winter palettes, time-of-day
   lighting, clear/overcast/rain/storm/fog/snow presets, dynamic altitude-
-  temperature ground snow, an IFS-fractal aurora toggle, seasonal
-  grass/foliage/tree colour, a physically-sized orbiting moon with real lunar
-  maps and one Weather panel with Lights, Sky, Night, Stars, Aurora, Moon,
-  Clouds, Atmosphere, Water, Wind, Wind Trails and Snow tabs. Every scene tab
+  temperature ground snow, an IFS-fractal aurora toggle, an atmospheric SDF
+  mode that ray-marches Fibonacci-scattered repetitions of any brush SDF,
+  seasonal grass/foliage/tree colour, a physically-sized orbiting moon with
+  real lunar maps and one Weather panel with Lights, Sky, Night, Stars, Aurora,
+  Moon, Clouds, Atmosphere, Atmospheric SDF, Water, Wind, Wind Trails and Snow
+  tabs. Every scene tab
   owns its own light collection and WeatherSystem;
   a dedicated Lighting Test scene exercises directional/point lights,
   attenuation and ray-marched point-light shadows.

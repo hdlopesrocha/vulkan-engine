@@ -8,8 +8,8 @@ values.
 
 The authored settings blocks it drives are plain POD structs that live here
 (`SkySettings`, `NightSettings`, `StarSettings`, `MoonSettings`,
-`AuroraSettings`, `CloudSettings`, `AtmosphereSettings`, `WindSettings`,
-`SnowSettings`). Each
+`AuroraSettings`, `CloudSettings`, `AtmosphereSettings`,
+`AtmosphericSdfSettings`, `WindSettings`, `SnowSettings`). Each
 `Scene` owns one `SceneEnvironment` (`scenes/SceneEnvironment.hpp`) containing
 its own `WeatherSystem`, those blocks and the scene's independent
 `LightCollection`; there is no application-global weather system or sun. On a
@@ -36,7 +36,8 @@ the active scene through the live mirror.
 | `AuroraSettings.hpp/.cpp` | Procedural aurora curtain: enable, intensity, drift speed, coverage, elevation fade, twist, IFS iterations, halo glow and low/high colours; `lerpAurora()`. |
 | `CloudSettings.hpp` | Three altitude cloud tiers, global wind response, detail, tint and lighting. Read by the sky/cloud passes and the Clouds tab. |
 | `AtmosphereQuality.hpp` | `AtmosphereQuality` enum (`Low`/`Medium`/`High`) mirrored into `SkyUniform.atmosphereQuality`. |
-| `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier, volumetric step budget and the `raysEnabled` master for the cloud-shadow ray quadrature. Read by the sky UBO fill and the Atmosphere tab. |
+| `AtmosphereSettings.hpp` | Height/distance fog, Rayleigh/Mie scattering, cloud-shadow softness, quality tier, volumetric step budget, the `raysEnabled` master for the cloud-shadow ray quadrature and the nested `AtmosphericSdfSettings atmosphericSdf` block. Read by the sky UBO fill and the Atmosphere tab. |
+| `AtmosphericSdfSettings.hpp/.cpp` | Atmospheric SDF weather-mode block: master `enabled`, infinite/distance-fade repetition, `sdfType` (BrushEntry ids 0..12), shape scale/rotation/rotation speed, brush primitive parameters (capsule, torus, tapered cylinder/capsule, prism), Fibonacci distribution (`spacing`, `jitter`, `seed`), distance range (`fadeStart`, `fadeEnd`, `maxDistance`, `steps`), appearance (`opacity`, `emission`, `roughness`, `color`) and the conservative `boundRadius()` used for raymarch pruning. |
 | `WindSettings.hpp` | Shared ambient wind block: `enabled` master plus fBm velocity field terms and per-blade sway detail. Owned here, instanced by `VegetationRenderer` and driven by weather; a false master also zeroes the shared WindField UBO. |
 | `weather/detail/WeatherSerialize.hpp` | Internal binary helpers for the scene weather block (POD value/block read-write with a byte-size guard). Not part of the public API. |
 | `WeatherSystem.hpp/.cpp` | Orchestrator: per-scene selection state, capture/write of the live settings, transitions, dynamic snow block, the moon orbit and the versioned scene-bundle save/load of the complete authored state. `rebindTargets()` switches the live blocks/light collection on scene activation without resetting the scene's authored palettes. |
@@ -86,7 +87,7 @@ system on a fresh scene changes nothing until another selection is made.
 `State` is deliberately GPU-independent and groups the celestial/snow values
 into the same POD blocks the renderers read. `WeatherSystem::capture()` samples
 the active scene's first directional light (`LightCollection`), `SkySettings`,
-`CloudSettings`, `AtmosphereSettings`, water layer 0 and the shared
+`CloudSettings`, `AtmosphereSettings` (only the fog/scattering fields; `atmosphericSdf` stays live/user-owned), water layer 0 and the shared
 `WindSettings` into a `State`; `write()` pushes a `State` back. A selection
 change captures the current look, computes the target, and blends every field
 with smoothstep over `transitionSeconds` (0 = instant). Once a transition
@@ -95,9 +96,10 @@ Each scene owns its own system: switching tabs preserves that scene's season,
 preset, time of day, palettes, snow and transition state. The complete authored
 state is also written into V5 `.scene` bundles by `WeatherSystem::save()` and
 restored by `load()`; borrowed renderer targets are not serialized. The
-weather-system block (and the enclosing `SceneEnvironment` document) is format
-version 2, which added the aurora block; version 1 files are rejected instead
-of misread.
+weather-system block is format version 2 (which added the aurora block) and the
+enclosing `SceneEnvironment` document is format version 3 (which adds the
+nested `AtmosphereSettings::atmosphericSdf` block); older files are rejected
+instead of misread.
 
 ## What it writes
 
@@ -106,7 +108,7 @@ of misread.
 | `DirectionalLight` (active scene's `LightCollection`) | Direction (from azimuth/elevation), colour, intensity. `MyApp` uploads `colour * intensity` as the scene UBO `lightColor`, so the sun disc and every lit surface share one authored colour. Weather writes the scene's first directional light only. |
 | `SkySettings` | `horizonColor`, `zenithColor`, `warmth`, `exponent`, `sunFlare`; `night.horizon`/`night.zenith`/`night.intensity`; `stars.intensity`, `stars.mapEnabled`/`mapIntensity`/`mapTiltDeg`/`mapYawDeg`; `moon.enabled`/`azimuthDeg`/`elevationDeg`/`distanceKm`/`distanceVariationKm`/`autoOrbit`/`orbitInclinationDeg`/`orbitSpeed`/`brightness`/`earthshine`/`tint`; `aurora.enabled`/`intensity`/`speed`/`coverage`/`height`/`twist`/`iterations`/`glow`/`colorLow`/`colorHigh` (sanitised on write). `moon.orbitPhaseDeg` stays live and is never authored. |
 | `CloudSettings` | `cloudTint` (final radiance multiplier), `exposure`, `densityScale`, per-tier coverage/density, shadow strength, silver lining, ambient boost, forward-scattering `g`. |
-| `AtmosphereSettings` | Fog colour, height/distance density, Rayleigh/Mie scale, sun scattering and ambient tinting. Quality/step budget and `raysEnabled` stay user-owned (weather never writes them). |
+| `AtmosphereSettings` | Fog colour, height/distance density, Rayleigh/Mie scale, sun scattering and ambient tinting. Quality/step budget, `raysEnabled` and the nested `atmosphericSdf` block stay user-owned (weather never writes them; `atmosphericSdf` persists across transitions). |
 | `WaterSettings` | A tint relative to each layer's authored look: `waterColor *= waterTint`, `causticColor *= causticTint`, `reflectionStrength *= waterReflectionScale`, then the app re-uploads every layer's GPU parameters through the configured callback. |
 | Snow (`SnowSettings`) | Live block uploaded in the sky UBO: temperature/lapse/melt/freeze, amount, SDF height, slope thresholds, organic noise, colour/roughness. The raymarch folds it into the field and the solid shader blends the albedo. |
 | Foliage | `foliageTint` and `foliageTintStrength` are uploaded in the scene UBO. `shaders/includes/weather/Foliage.glsl` applies them to grass blades/impostors, `MaterialKind::Foliage` solid materials (grass biome layers + tree leaves) and the captured leaf mask of tree impostors, preserving the albedo luminance. |
@@ -120,7 +122,7 @@ quality/look choices authored in their tabs.
 
 `widgets/weather/WeatherWidget` is a single window with tabs for Weather,
 Season, Snow, Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere,
-Water, Wind and Wind Trails. The former standalone Lights/Sky/Clouds/Atmosphere/Water/Wind
+Atmospheric SDF, Water, Wind and Wind Trails. The former standalone Lights/Sky/Clouds/Atmosphere/Water/Wind
 windows are no longer registered; their content lives in
 `widgets/weather/components/` and is reused inside the weather tabs. The Lights
 tab edits the active scene's whole `LightCollection` (list, create, delete,

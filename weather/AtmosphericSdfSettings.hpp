@@ -1,0 +1,63 @@
+#pragma once
+
+#include <glm/glm.hpp>
+
+// Plain-old-data settings for the Atmospheric SDF weather mode: repeated
+// signed distance fields ray marched in the post-process pass before the
+// atmosphere, using the same brush SDF definitions as the brush tool.
+//
+// The block is nested in AtmosphereSettings (`AtmosphereSettings::atmosphericSdf`)
+// but is an independent toggle: SkySphere::fillSkyUniform packs it even when
+// AtmosphereSettings::enabled is false. WeatherSystem capture/write never
+// touches it, so it stays user-owned/live across weather transitions and is
+// saved with the scene environment document.
+//
+// Units are SI: metres for distances/spacing/radii, degrees for `rotation`,
+// rad/s for `rotationSpeed`. `sdfType` uses the BrushEntry ids 0..12:
+//   0 sphere, 1 box, 2 capsule, 3 octahedron, 4 pyramid, 5 torus, 6 cone,
+//   7 cylinder, 8 tapered cylinder, 9 tapered capsule, 10 SVG extrusion /
+//   tapered-capsule fallback, 11 tetrahedron, 12 prism.
+struct AtmosphericSdfSettings {
+    bool enabled = false;               // master toggle; default off preserves baseline
+    bool infiniteRepetition = true;     // true = all repetitions (up to maxDistance); false = density fades by distance
+    int sdfType = 1;                    // same BrushEntry ids 0..12 (0 sphere, 1 box, 2 capsule, 3 octahedron, 4 pyramid, 5 torus, 6 cone, 7 cylinder, 8 tapered cylinder, 9 tapered capsule, 10 SVG extrusion/fallback, 11 tetrahedron, 12 prism)
+
+    // Same meaning as BrushEntry::scale (sphere radii, box half extents, etc.).
+    glm::vec3 shapeScale{6.0f, 6.0f, 6.0f};
+    // yaw, pitch, roll degrees (matches Transformation::getRotation()).
+    glm::vec3 rotation{0.0f, 0.0f, 0.0f};
+    // Spin around world Y in radians per second.
+    float rotationSpeed = 0.0f;
+
+    // Primitive parameters mirroring BrushEntry (used per sdfType).
+    glm::vec3 capsuleA{-1.0f, 0.0f, 0.0f};
+    glm::vec3 capsuleB{1.0f, 0.0f, 0.0f};
+    float capsuleRadius = 0.5f;
+    glm::vec2 torusRadii{0.5f, 0.25f};
+    glm::vec2 taperedCylinderRadii{0.25f, 0.5f};
+    glm::vec2 taperedCapsuleRadii{0.5f, 0.25f};
+    int prismSides = 6;
+    float prismRadius = 1.0f;
+    float prismHalfDepth = 1.0f;
+
+    // Repetition distribution / distance.
+    float spacing = 64.0f;               // cell spacing (m)
+    float jitter = 0.25f;                // Fibonacci offset magnitude in cell units, clamp 0..0.25
+    int seed = 0;                        // Fibonacci sequence offset
+    float fadeStart = 120.0f;            // distance where density fade starts (m)
+    float fadeEnd = 700.0f;              // distance where density reaches zero (m)
+    float maxDistance = 800.0f;          // ray march reach (m)
+    int steps = 64;                      // ray march steps (clamp 16..128)
+
+    // Appearance.
+    float opacity = 1.0f;                // 0..1 alpha
+    float emission = 0.15f;              // self-illumination/glow
+    float roughness = 0.65f;             // 0..1 specular roughness
+    glm::vec3 color{0.78f, 0.88f, 1.0f}; // albedo/emission tint
+
+    // Conservative world-space bounding radius of one transformed shape
+    // (usable for raymarch pruning). Implemented in AtmosphericSdfSettings.cpp;
+    // always >= 0.01f. Computed conservatively from shapeScale + the active
+    // primitive parameters (see the .cpp) and padded by 1.25x + 0.01.
+    float boundRadius() const;
+};

@@ -19,6 +19,7 @@ void drawMoonTab(Context& ctx);
 void drawAuroraTab(Context& ctx);
 void drawCloudsTab(Context& ctx);
 void drawAtmosphereTab(Context& ctx);
+void drawAtmosphericSdfTab(Context& ctx);
 void drawWaterTab(Context& ctx);
 void drawWindTab(Context& ctx);
 void drawWindParticlesTab(Context& ctx);

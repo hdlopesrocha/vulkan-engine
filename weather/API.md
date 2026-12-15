@@ -74,7 +74,8 @@ renderers and editor tabs by path (`weather/SkySettings.hpp`, ...):
 | `MoonSettings` | `MoonSettings.hpp` | `enabled`, `azimuthDeg`, `elevationDeg`, `distanceKm`, `distanceVariationKm`, `autoOrbit`, `orbitPhaseDeg`, `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint`; `inline constexpr float kMoonRadiusKm = 1737.4f`; `lerpMoon()`. |
 | `AuroraSettings` | `AuroraSettings.hpp` | `enabled` master, `intensity`, `speed`, `coverage`, `height`, `twist`, `iterations` (8..48), `glow`, `colorLow`/`colorHigh` (`glm::vec3`); `lerpAurora()`. |
 | `CloudSettings` | `CloudSettings.hpp` | Three altitude tiers (height/thickness/coverage/density/scale/wind speed multiplier), global wind response, time scale, detail/lighting terms, tint, exposure and step budgets. |
-| `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms, cloud-shadow softness, quality tier, volumetric budget and `raysEnabled`. `SkySphere::fillSkyUniform` writes zero steps when rays are off, so the shader skips the whole quadrature. |
+| `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms, cloud-shadow softness, quality tier, volumetric budget, `raysEnabled` and the nested `AtmosphericSdfSettings atmosphericSdf` block. `SkySphere::fillSkyUniform` writes zero steps when rays are off, so the shader skips the whole quadrature. The nested SDF block is packed independently of `enabled` and is never captured/written by `WeatherSystem`, so it stays user-owned/live across weather transitions. |
+| `AtmosphericSdfSettings` | `AtmosphericSdfSettings.hpp` | Repeated brush-style SDF atmospheric weather mode: `enabled`, `infiniteRepetition`, `sdfType` (BrushEntry ids 0..12), shape/rotation, primitive parameters, Fibonacci distribution, distance fade/march range, appearance and conservative `boundRadius()`. |
 | `WindSettings` | `WindSettings.hpp` | Shared ambient wind block; see below. |
 
 ### `weather::WindSettings` (`WindSettings.hpp`)
@@ -103,6 +104,30 @@ the albedo. `lerpSnow()` provides the transition blend.
 | Temperature | `enabled` (`bool`), `amount`, `temperatureC`, `lapseRateCPerKm`, `referenceAltitude`, `meltTempC`, `freezeTempC`, `temperatureJitterC` |
 | Shape | `maxHeight` (m), `slopeStart`, `slopeFull` (cos-angle thresholds), `noiseScale` (1/m) |
 | Appearance | `color` (`glm::vec3`), `roughness` |
+
+### `AtmosphericSdfSettings` (`AtmosphericSdfSettings.hpp`)
+
+Plain-old-data block nested as `AtmosphereSettings::atmosphericSdf`. Repeated
+SDFs are ray marched in the post-process pass before the atmosphere using the
+shared brush SDF definitions. `enabled` defaults off, preserving the baseline
+renderer. The block is an independent toggle from `AtmosphereSettings::enabled`
+and is copied verbatim with the scene-environment document.
+
+| Group | Fields (types) |
+|---|---|
+| Mode | `enabled` (`bool`), `infiniteRepetition` (`bool`; false = density fades by distance), `sdfType` (`int`, BrushEntry ids 0..12: 0 sphere, 1 box, 2 capsule, 3 octahedron, 4 pyramid, 5 torus, 6 cone, 7 cylinder, 8 tapered cylinder, 9 tapered capsule, 10 SVG extrusion/tapered-capsule fallback, 11 tetrahedron, 12 prism) |
+| Transform | `shapeScale` (`glm::vec3`, same meaning as `BrushEntry::scale`), `rotation` (`glm::vec3`, yaw/pitch/roll degrees matching `Transformation::getRotation`), `rotationSpeed` (`float`, rad/s around world Y) |
+| Primitive | `capsuleA`, `capsuleB` (`glm::vec3`), `capsuleRadius` (`float`), `torusRadii` (`glm::vec2`), `taperedCylinderRadii` (`glm::vec2`), `taperedCapsuleRadii` (`glm::vec2`), `prismSides` (`int`), `prismRadius` (`float`), `prismHalfDepth` (`float`) |
+| Repetition / distance | `spacing` (m), `jitter` (0..0.25 cell units), `seed` (`int`), `fadeStart`, `fadeEnd`, `maxDistance` (m), `steps` (`int`, 16..128) |
+| Appearance | `opacity` (0..1), `emission`, `roughness` (0..1), `color` (`glm::vec3` albedo/emission tint) |
+
+```cpp
+float AtmosphericSdfSettings::boundRadius() const;
+```
+
+Conservative world-space bounding radius of one transformed shape for raymarch
+pruning: computed from `shapeScale` plus the active primitive parameters per
+`sdfType`, padded by 1.25x + 0.01 and always >= 0.01f.
 
 ### `weather::WeatherSystem::Targets`
 
@@ -184,8 +209,8 @@ public:
     void setTransitionSeconds(float seconds); // clamped to [0,30]
     float transitionSeconds() const;
 
-    void save(std::ostream& out) const; // complete authored state for .scene V5
-    bool load(std::istream& in);        // requires format version 2
+    void save(std::ostream& out) const; // complete authored state; nested format version 2
+    bool load(std::istream& in);        // requires weather-state format version 2
 
     void applyEnvOverrides(); // VULKAN_SEASON/SEASON_SCROLL/WEATHER/TIME/SNOW*/AURORA* at boot
 
@@ -231,10 +256,17 @@ public:
 - `save()`/`load()` persist the complete authored scene system state: enabled,
   season/scroll/preset/time of day, transition settings, the four season
   palettes (each carrying its `AuroraSettings`), snow block and foliage
-  tint/strength. The format is version 2: version 1 had no aurora block, so a
-  version 1 stream is rejected instead of misread. Targets are borrowed live
-  pointers and are not serialized; `load()` marks the system configured and
-  recaptures the water base from the live targets on the next write.
+  tint/strength. The weather-system format is version 2: version 1 had no
+  aurora block, so a version 1 stream is rejected instead of misread. The
+  enclosing `SceneEnvironment` document is version 3 (version 3 adds the
+  nested `AtmosphereSettings::atmosphericSdf` block; version 2 added aurora).
+  Targets are borrowed live pointers and are not serialized; `load()` marks the
+  system configured and recaptures the water base from the live targets on the
+  next write.
+- `capture()`/`write()` copy only the fog/scattering fields of
+  `AtmosphereSettings`; `AtmosphereSettings::atmosphericSdf` is never read or
+  written, so it remains user-owned/live across weather transitions and scene
+  weather writes (it is still saved as part of the scene-environment block).
 - `write()` copies `State::night`, `State::stars`, `State::moon` and
   `State::aurora` wholesale, but saves and restores
   `SkySettings::moon.orbitPhaseDeg` around the copy: the phase is live state

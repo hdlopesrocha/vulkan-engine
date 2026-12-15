@@ -48,7 +48,7 @@ None.
 
 Flags are `uint` compared with `== 0u` / `!= 0u`; `debugMode` is `int`.
 
-### `SkyUniform` — 560 B, CPU twin `vulkan/ubo/SkyUniform.hpp`
+### `SkyUniform` — 704 B (44 x `vec4`), CPU twin `vulkan/ubo/SkyUniform.hpp`
 
 Field groups and offsets, in declaration order:
 
@@ -59,6 +59,7 @@ Field groups and offsets, in declaration order:
 - Cloud colour: `vec3 cloudTint` 400 (final cloud radiance multiplier), `cloudTintPadding` 412.
 - Dynamic snow: `uint snowEnabled` 416, `snowAmount` 420, `snowTemperatureC` 424, `snowLapseRateCPerKm` 428, `snowMaxHeight` 432, `snowMeltTempC` 436, `snowFreezeTempC` 440, `snowSlopeStart` 444, `snowSlopeFull` 448, `snowNoiseScale` 452, `snowTemperatureJitterC` 456, `snowReferenceAltitude` 460, `vec3 snowColor` 464, `snowRoughness` 476, `uint moonTexturesEnabled` 480.
 - Aurora: `vec3 auroraColorLow` 496, `auroraIntensity` 508, `vec3 auroraColorHigh` 512, `auroraCoverage` 524, `auroraHeight` 528, `auroraSpeed` 532, `auroraTwist` 536, `auroraIterations` 540, `auroraGlow` 544, `auroraTime` 548, `uint auroraEnabled` 552, `auroraPadding` 556 (484..495 is std140 padding before the first `vec3`). Read by [`../includes/weather/Aurora.glsl`](../includes/weather/Aurora.glsl) as `sky.aurora*`.
+- Atmospheric SDF: `vec4 atmSdfMode` 560 (x enabled, y infiniteRepetition, z sdfType, w steps), `vec4 atmSdfLayout` 576 (x spacing, y jitter, z maxDistance, w fadeStart), `vec4 atmSdfMaterial` 592 (x fadeEnd, y opacity, z emission, w roughness), `vec4 atmSdfColor` 608 (rgb colour, w boundRadius), `vec4 atmSdfScale` 624 (xyz shapeScale, w rotationSpeed), `vec4 atmSdfRotation` 640 (quaternion xyzw), `vec4 atmSdfPrimitive0` 656, `vec4 atmSdfPrimitive1` 672 (brush primitive packing by sdfType), `vec4 atmSdfExtras` 688 (x seed, yzw reserved 0).
 
 ### `SdfParamsUBO` — 80 B, CPU twin `vulkan/ubo/SdfParamsUBO.hpp`
 

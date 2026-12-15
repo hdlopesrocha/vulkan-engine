@@ -10,6 +10,7 @@
 #include "components/AuroraWidget.hpp"
 #include "components/CloudWidget.hpp"
 #include "components/AtmosphereWidget.hpp"
+#include "components/AtmosphericSdfWidget.hpp"
 #include "components/WaterWidget.hpp"
 #include "components/WindWidget.hpp"
 #include "components/WindParticlesWidget.hpp"
@@ -24,6 +25,13 @@
 namespace {
 
 constexpr float kColWidth = ImGuiComponents::kColumnWidth;
+
+const char* kAtmosphericSdfTypeNames[] = {
+    "Sphere", "Box", "Capsule", "Octahedron", "Pyramid", "Torus", "Cone",
+    "Cylinder", "Tapered Cylinder", "Tapered Capsule", "SVG Extrusion",
+    "Tetrahedron", "Prism"
+};
+constexpr int kAtmosphericSdfTypeCount = 13;
 
 // A button that reads as "selected" while `active` is true. Used for the
 // season / time-of-day / weather rows so the current look is obvious without
@@ -69,7 +77,7 @@ void drawWeatherTab(Context& ctx) {
     }
     ImGuiHelpers::SetTooltipIfHovered(
         "Off = the weather system stops writing to the settings blocks.\n"
-        "The Light/Sky/Clouds/Atmosphere/Water/Wind/Snow tabs keep full manual control.");
+        "The Light/Sky/Clouds/Atmosphere/Atmospheric SDF/Water/Wind/Snow tabs keep full manual control.");
 
     ImGui::Spacing();
     ImGui::TextUnformatted("Season");
@@ -185,10 +193,22 @@ void drawWeatherTab(Context& ctx) {
     ImGui::Text("Aurora: %s, intensity %.2f, iterations %d",
                 target.aurora.enabled ? "enabled" : "disabled",
                 target.aurora.intensity, target.aurora.iterations);
+    {
+        const AtmosphericSdfSettings& sdf = ctx.atmosphericSdf.currentSettings();
+        const int sdfType = std::clamp(sdf.sdfType, 0,
+                                       kAtmosphericSdfTypeCount - 1);
+        ImGui::Text("Atmospheric SDF: %s, type %s, spacing %.0f m, opacity %.2f",
+                    sdf.enabled ? "enabled" : "disabled",
+                    kAtmosphericSdfTypeNames[sdfType], sdf.spacing, sdf.opacity);
+    }
     ImGui::TextDisabled(
         "Season owns the colour identity; Time of Day positions/tints the sun; "
         "Weather modulates cloud/fog/wind/snow. Edit the bases in the Season "
         "and Snow tabs, the night/stars/moon/aurora in their own tabs.");
+    ImGui::TextDisabled(
+        "Atmospheric SDF is an independent live post-process layer: it is not "
+        "blended by Season/Weather or stored in WeatherSystem State; edit it "
+        "in the Atmospheric SDF tab.");
 }
 
 void drawSeasonTab(Context& ctx) {
@@ -579,6 +599,7 @@ void drawMoonTab(Context& ctx) { ctx.moon.renderContent(); }
 void drawAuroraTab(Context& ctx) { ctx.aurora.renderContent(); }
 void drawCloudsTab(Context& ctx) { ctx.clouds.renderContent(); }
 void drawAtmosphereTab(Context& ctx) { ctx.atmosphere.renderContent(); }
+void drawAtmosphericSdfTab(Context& ctx) { ctx.atmosphericSdf.renderContent(); }
 void drawWaterTab(Context& ctx) { ctx.water.renderContent(); }
 void drawWindTab(Context& ctx) { ctx.wind.renderContent(); }
 void drawWindParticlesTab(Context& ctx) { ctx.windParticles.renderContent(); }

@@ -4,8 +4,8 @@
 
 #include <glm/glm.hpp>
 
-// Canonical sky + volumetric-cloud + snow + aurora UBO (std140, 560 B),
-// set=0 binding=6.
+// Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF UBO
+// (std140, 704 B), set=0 binding=6.
 // Single definition shared with the GLSL twin shaders/ubo/SkyUniform.glsl —
 // same names, fields and offsets; uploaded verbatim (memcpy) by SkySphere.
 // Colours keep their conceptual vec3 grouping; gradient/cloud scalars are
@@ -159,8 +159,22 @@ struct alignas(16) SkyUniform {
     float auroraTime = 0.0f;                       // offset 548  global sky clock (s)
     uint32_t auroraEnabled = 0u;                   // offset 552
     float auroraPadding = 0.0f;                    // offset 556
+
+    // ── Atmospheric SDF (weather/AtmosphericSdfSettings) ──
+    // Repeated brush-style SDFs ray marched in the post-process pass before
+    // the atmosphere so fog applies to them. Packed independently of
+    // atmosphereEnabled: atmSdfMode.x is the master gate.
+    alignas(16) glm::vec4 atmSdfMode{0.0f};        // offset 560  x enabled, y infiniteRepetition, z sdfType, w steps
+    alignas(16) glm::vec4 atmSdfLayout{0.0f};      // offset 576  x spacing, y jitter, z maxDistance, w fadeStart
+    alignas(16) glm::vec4 atmSdfMaterial{0.0f};    // offset 592  x fadeEnd, y opacity, z emission, w roughness
+    alignas(16) glm::vec4 atmSdfColor{0.0f};       // offset 608  rgb colour, w boundRadius
+    alignas(16) glm::vec4 atmSdfScale{0.0f};       // offset 624  xyz shapeScale, w rotationSpeed
+    alignas(16) glm::vec4 atmSdfRotation{0.0f};    // offset 640  quaternion xyzw from Rotation yaw/pitch/roll
+    alignas(16) glm::vec4 atmSdfPrimitive0{0.0f};  // offset 656  brush params0 packed by sdfType
+    alignas(16) glm::vec4 atmSdfPrimitive1{0.0f};  // offset 672  brush params1 packed by sdfType
+    alignas(16) glm::vec4 atmSdfExtras{0.0f};      // offset 688  x seed, yzw reserved 0
 };
-static_assert(sizeof(SkyUniform) == 560, "SkyUniform must be 560 bytes (std140 padding)");
+static_assert(sizeof(SkyUniform) == 704, "SkyUniform must be 704 bytes (std140 padding)");
 static_assert(offsetof(SkyUniform, horizonColor) == 0, "horizonColor offset");
 static_assert(offsetof(SkyUniform, warmth) == 12, "warmth offset");
 static_assert(offsetof(SkyUniform, zenithColor) == 16, "zenithColor offset");
@@ -266,3 +280,12 @@ static_assert(offsetof(SkyUniform, auroraGlow) == 544, "auroraGlow offset");
 static_assert(offsetof(SkyUniform, auroraTime) == 548, "auroraTime offset");
 static_assert(offsetof(SkyUniform, auroraEnabled) == 552, "auroraEnabled offset");
 static_assert(offsetof(SkyUniform, auroraPadding) == 556, "auroraPadding offset");
+static_assert(offsetof(SkyUniform, atmSdfMode) == 560, "atmSdfMode offset");
+static_assert(offsetof(SkyUniform, atmSdfLayout) == 576, "atmSdfLayout offset");
+static_assert(offsetof(SkyUniform, atmSdfMaterial) == 592, "atmSdfMaterial offset");
+static_assert(offsetof(SkyUniform, atmSdfColor) == 608, "atmSdfColor offset");
+static_assert(offsetof(SkyUniform, atmSdfScale) == 624, "atmSdfScale offset");
+static_assert(offsetof(SkyUniform, atmSdfRotation) == 640, "atmSdfRotation offset");
+static_assert(offsetof(SkyUniform, atmSdfPrimitive0) == 656, "atmSdfPrimitive0 offset");
+static_assert(offsetof(SkyUniform, atmSdfPrimitive1) == 672, "atmSdfPrimitive1 offset");
+static_assert(offsetof(SkyUniform, atmSdfExtras) == 688, "atmSdfExtras offset");

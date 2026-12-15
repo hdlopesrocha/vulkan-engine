@@ -14,6 +14,7 @@
 #include "scenes/SceneLightPresets.hpp"
 #include "scenes/SceneType.hpp"
 #include "vulkan/ubo/LightingUpload.hpp"
+#include "weather/AtmosphericSdfSettings.hpp"
 #include "weather/AuroraSettings.hpp"
 #include "weather/WeatherSeason.hpp"
 #include "weather/WeatherSystem.hpp"
@@ -486,6 +487,39 @@ void testAuroraWeatherSystem() {
     check(near(sky.aurora.glow, 0.0f), "live aurora glow clamps to zero");
 }
 
+void testAtmosphericSdfSettings() {
+    const AtmosphericSdfSettings defaults;
+    check(!defaults.enabled, "atmospheric sdf defaults to disabled");
+    check(defaults.infiniteRepetition, "atmospheric sdf defaults to infinite repetition");
+    check(defaults.sdfType == 1, "atmospheric sdf defaults to box");
+    check(near(defaults.shapeScale, glm::vec3(6.0f, 6.0f, 6.0f)),
+          "atmospheric sdf default scale");
+    check(near(defaults.spacing, 64.0f), "atmospheric sdf default spacing");
+    check(near(defaults.jitter, 0.25f), "atmospheric sdf default jitter");
+    check(near(defaults.fadeStart, 120.0f), "atmospheric sdf default fade start");
+    check(near(defaults.fadeEnd, 700.0f), "atmospheric sdf default fade end");
+    check(near(defaults.maxDistance, 800.0f), "atmospheric sdf default max distance");
+    check(defaults.steps == 64, "atmospheric sdf default steps");
+    check(near(defaults.opacity, 1.0f), "atmospheric sdf default opacity");
+    check(near(defaults.roughness, 0.65f), "atmospheric sdf default roughness");
+    check(near(defaults.color, glm::vec3(0.78f, 0.88f, 1.0f)),
+          "atmospheric sdf default colour");
+
+    // boundRadius must stay strictly positive and conservative for every type.
+    AtmosphericSdfSettings shape;
+    shape.shapeScale = glm::vec3(2.0f, 3.0f, 4.0f);
+    const float boxDiagonal = glm::length(shape.shapeScale);
+    shape.sdfType = 1;
+    check(shape.boundRadius() > boxDiagonal,
+          "atmospheric sdf box bound encloses the diagonal");
+    shape.sdfType = 0;
+    check(shape.boundRadius() >= 4.0f,
+          "atmospheric sdf sphere bound covers the largest scale");
+    shape.shapeScale = glm::vec3(0.0f);
+    check(shape.boundRadius() >= 0.01f,
+          "atmospheric sdf degenerate shape keeps a positive bound");
+}
+
 void testSceneEnvironments() {
     // Two independent scene documents: weather selections must not leak.
     SceneEnvironment a;
@@ -592,6 +626,33 @@ void testEnvironmentSerialization() {
     source.sky.aurora.glow = 0.5f;
     source.sky.aurora.colorLow = glm::vec3(0.1f, 0.9f, 0.4f);
     source.sky.aurora.colorHigh = glm::vec3(0.5f, 0.2f, 0.9f);
+    AtmosphericSdfSettings& sdf = source.atmosphere.atmosphericSdf;
+    sdf.enabled = true;
+    sdf.infiniteRepetition = false;
+    sdf.sdfType = 12;
+    sdf.shapeScale = glm::vec3(5.5f, 4.25f, 3.0f);
+    sdf.rotation = glm::vec3(15.0f, -30.0f, 45.0f);
+    sdf.rotationSpeed = 0.75f;
+    sdf.capsuleA = glm::vec3(-2.0f, 0.5f, 1.0f);
+    sdf.capsuleB = glm::vec3(2.0f, -0.5f, -1.0f);
+    sdf.capsuleRadius = 0.8f;
+    sdf.torusRadii = glm::vec2(0.7f, 0.35f);
+    sdf.taperedCylinderRadii = glm::vec2(0.2f, 0.6f);
+    sdf.taperedCapsuleRadii = glm::vec2(0.6f, 0.2f);
+    sdf.prismSides = 8;
+    sdf.prismRadius = 1.5f;
+    sdf.prismHalfDepth = 0.9f;
+    sdf.spacing = 48.0f;
+    sdf.jitter = 0.18f;
+    sdf.seed = 37;
+    sdf.fadeStart = 90.0f;
+    sdf.fadeEnd = 540.0f;
+    sdf.maxDistance = 620.0f;
+    sdf.steps = 96;
+    sdf.opacity = 0.7f;
+    sdf.emission = 0.4f;
+    sdf.roughness = 0.3f;
+    sdf.color = glm::vec3(0.6f, 0.75f, 0.9f);
 
     lighting::LightCollection lights;
     lights.addDirectional("Sun", glm::vec3(0.0f, -1.0f, 0.0f));
@@ -659,6 +720,72 @@ void testEnvironmentSerialization() {
           "scene environment sky aurora low colour round-trips");
     check(near(restored.sky.aurora.colorHigh, source.sky.aurora.colorHigh),
           "scene environment sky aurora high colour round-trips");
+    const AtmosphericSdfSettings& restoredSdf =
+        restored.atmosphere.atmosphericSdf;
+    check(restoredSdf.enabled, "scene environment atmospheric SDF enable round-trips");
+    check(!restoredSdf.infiniteRepetition,
+          "scene environment atmospheric SDF repetition mode round-trips");
+    check(restoredSdf.sdfType == source.atmosphere.atmosphericSdf.sdfType,
+          "scene environment atmospheric SDF type round-trips");
+    check(near(restoredSdf.shapeScale,
+               source.atmosphere.atmosphericSdf.shapeScale),
+          "scene environment atmospheric SDF shape scale round-trips");
+    check(near(restoredSdf.rotation,
+               source.atmosphere.atmosphericSdf.rotation),
+          "scene environment atmospheric SDF rotation round-trips");
+    check(near(restoredSdf.rotationSpeed,
+               source.atmosphere.atmosphericSdf.rotationSpeed),
+          "scene environment atmospheric SDF rotation speed round-trips");
+    check(near(restoredSdf.capsuleA, source.atmosphere.atmosphericSdf.capsuleA),
+          "scene environment atmospheric SDF capsule A round-trips");
+    check(near(restoredSdf.capsuleB, source.atmosphere.atmosphericSdf.capsuleB),
+          "scene environment atmospheric SDF capsule B round-trips");
+    check(near(restoredSdf.capsuleRadius,
+               source.atmosphere.atmosphericSdf.capsuleRadius),
+          "scene environment atmospheric SDF capsule radius round-trips");
+    check(near(restoredSdf.torusRadii.x,
+               source.atmosphere.atmosphericSdf.torusRadii.x) &&
+              near(restoredSdf.torusRadii.y,
+                   source.atmosphere.atmosphericSdf.torusRadii.y),
+          "scene environment atmospheric SDF torus radii round-trip");
+    check(near(restoredSdf.taperedCylinderRadii.x,
+               source.atmosphere.atmosphericSdf.taperedCylinderRadii.x) &&
+              near(restoredSdf.taperedCylinderRadii.y,
+                   source.atmosphere.atmosphericSdf.taperedCylinderRadii.y),
+          "scene environment atmospheric SDF tapered cylinder radii round-trip");
+    check(near(restoredSdf.taperedCapsuleRadii.x,
+               source.atmosphere.atmosphericSdf.taperedCapsuleRadii.x) &&
+              near(restoredSdf.taperedCapsuleRadii.y,
+                   source.atmosphere.atmosphericSdf.taperedCapsuleRadii.y),
+          "scene environment atmospheric SDF tapered capsule radii round-trip");
+    check(restoredSdf.prismSides == source.atmosphere.atmosphericSdf.prismSides &&
+              near(restoredSdf.prismRadius,
+                   source.atmosphere.atmosphericSdf.prismRadius) &&
+              near(restoredSdf.prismHalfDepth,
+                   source.atmosphere.atmosphericSdf.prismHalfDepth),
+          "scene environment atmospheric SDF prism parameters round-trip");
+    check(near(restoredSdf.spacing,
+               source.atmosphere.atmosphericSdf.spacing) &&
+              near(restoredSdf.jitter, source.atmosphere.atmosphericSdf.jitter) &&
+              restoredSdf.seed == source.atmosphere.atmosphericSdf.seed,
+          "scene environment atmospheric SDF distribution round-trips");
+    check(near(restoredSdf.fadeStart,
+               source.atmosphere.atmosphericSdf.fadeStart) &&
+              near(restoredSdf.fadeEnd,
+                   source.atmosphere.atmosphericSdf.fadeEnd) &&
+              near(restoredSdf.maxDistance,
+                   source.atmosphere.atmosphericSdf.maxDistance) &&
+              restoredSdf.steps == source.atmosphere.atmosphericSdf.steps,
+          "scene environment atmospheric SDF distance and steps round-trip");
+    check(near(restoredSdf.opacity,
+               source.atmosphere.atmosphericSdf.opacity) &&
+              near(restoredSdf.emission,
+                   source.atmosphere.atmosphericSdf.emission) &&
+              near(restoredSdf.roughness,
+                   source.atmosphere.atmosphericSdf.roughness),
+          "scene environment atmospheric SDF appearance round-trips");
+    check(near(restoredSdf.color, source.atmosphere.atmosphericSdf.color),
+          "scene environment atmospheric SDF colour round-trips");
     check(restored.weather.season() == weather::Season::Winter,
           "scene weather season round-trips");
     check(restored.weather.preset() == weather::Preset::Storm,
@@ -706,6 +833,7 @@ int main() {
     testScenePresets();
     testAuroraSettings();
     testAuroraWeatherSystem();
+    testAtmosphericSdfSettings();
     testSceneEnvironments();
     testEnvironmentSerialization();
 

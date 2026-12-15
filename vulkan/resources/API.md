@@ -55,9 +55,9 @@ GPU owner of the hierarchical material-mixing data: Material Group records, Terr
 
 ### `SkySphere` (`SkySphere.hpp`)
 
-Packs and uploads the `SkyUniform` buffer (sky gradient, clouds incl. `cloudTint`, atmosphere, celestial, dynamic snow and IFS aurora blocks); owns no geometry.
+Packs and uploads the 704-byte `SkyUniform` buffer (sky gradient, clouds incl. `cloudTint`, atmosphere, celestial, dynamic snow, IFS aurora and atmospheric SDF blocks); owns no geometry.
 
-- `explicit SkySphere()`; `~SkySphere()`. `fillSkyUniform` writes `volumetricShadowSteps = 0` when `AtmosphereSettings::raysEnabled` is false, which disables the post-pass ray quadrature without touching analytic fog; it also sanitises and packs `SkySettings::aurora` into the aurora block (disabled when `!enabled || intensity <= 0`) with `auroraTime` taken from `setCloudTime`.
+- `explicit SkySphere()`; `~SkySphere()`. `fillSkyUniform` writes `volumetricShadowSteps = 0` when `AtmosphereSettings::raysEnabled` is false, which disables the post-pass ray quadrature without touching analytic fog; it sanitises and packs `SkySettings::aurora` into the aurora block (disabled when `!enabled || intensity <= 0`) with `auroraTime` taken from `setCloudTime`. When `AtmosphereSettings` are attached it also packs `AtmosphereSettings::atmosphericSdf` into the nine `atmSdf*` `vec4` fields even if `AtmosphereSettings::enabled` is false (the atmospheric SDF has its own master gate), clamping ranges, computing the conservative `boundRadius()`, packing the yaw/pitch/roll quaternion via `Transformation::getRotation` and matching the brush `params0`/`params1` primitive conventions by `sdfType`; with no attached settings the block stays zero/disabled.
 - `void init(VulkanApp* app, SkySettings& settings, VkDescriptorSet descriptorSet)` — creates the sky buffer and writes it at binding 6 when `descriptorSet` is valid.
 - `void setCloudSettings(CloudSettings* clouds)`; `void setAtmosphereSettings(AtmosphereSettings* atmosphere)`; `void setSnowSettings(weather::SnowSettings* snow)`.
 - `void setStarMapAvailable(bool available)`; `void setMoonTexturesAvailable(bool available)` — fallback gates for the star photo and real lunar maps.

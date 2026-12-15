@@ -1,0 +1,261 @@
+#include "AtmosphericSdfWidget.hpp"
+#include "../../components/ColumnLayout.hpp"
+#include "../../components/ColumnSection.hpp"
+#include "../../components/ImGuiHelpers.hpp"
+
+#include <glm/glm.hpp>
+#include <algorithm>
+#include <vector>
+
+namespace {
+
+constexpr float kSettingsColWidth = ImGuiComponents::kColumnWidth;
+
+const char* kSdfTypeNames[] = {
+    "Sphere", "Box", "Capsule", "Octahedron", "Pyramid", "Torus", "Cone",
+    "Cylinder", "Tapered Cylinder", "Tapered Capsule", "SVG Extrusion",
+    "Tetrahedron", "Prism"
+};
+constexpr int kSdfTypeCount =
+    static_cast<int>(sizeof(kSdfTypeNames) / sizeof(kSdfTypeNames[0]));
+
+} // namespace
+
+AtmosphericSdfWidget::AtmosphericSdfWidget(AtmosphericSdfSettings& settingsRef)
+    : Widget("Atmospheric SDF", u8"\uf1b2"), settings(settingsRef) {}
+
+void AtmosphericSdfWidget::render() {
+    auto wg = ImGuiComponents::BeginColumnWindow(displayTitle().c_str(), &isOpen);
+    if (!wg.visible()) return;
+    renderContent();
+}
+
+void AtmosphericSdfWidget::renderContent() {
+    ImGui::TextWrapped(
+        "Atmospheric SDF repeats brush-style signed distance fields along the "
+        "view ray and composites them before the atmosphere so fog applies. "
+        "It is an independent live toggle: WeatherSystem transitions and "
+        "season palettes never overwrite these values.");
+    ImGui::Separator();
+
+    auto floatField = [&](const char* label, float* value, float min, float max,
+                          const char* format, const char* tip = nullptr) {
+        return ImGuiComponents::SliderFloatField(label, value, min, max, format,
+                                                 tip, ImGuiSliderFlags_AlwaysClamp);
+    };
+    auto dragFloatField = [&](const char* label, float* value, float speed,
+                              float min, float max, const char* format,
+                              const char* tip = nullptr) {
+        ImGuiComponents::FieldLabel(label, tip);
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::PushID(label);
+        const bool changed = ImGui::DragFloat("##v", value, speed, min, max, format);
+        ImGui::PopID();
+        ImGuiComponents::TooltipOnHover(tip);
+        return changed;
+    };
+    auto dragFloat3Field = [&](const char* label, float* value, float speed,
+                               float min, float max, const char* format,
+                               const char* tip = nullptr) {
+        ImGuiComponents::FieldLabel(label, tip);
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::PushID(label);
+        const bool changed =
+            ImGui::DragFloat3("##v", value, speed, min, max, format);
+        ImGui::PopID();
+        ImGuiComponents::TooltipOnHover(tip);
+        return changed;
+    };
+    auto dragIntField = [&](const char* label, int* value, float speed,
+                            int min, int max, const char* format,
+                            const char* tip = nullptr) {
+        ImGuiComponents::FieldLabel(label, tip);
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::PushID(label);
+        const bool changed = ImGui::DragInt("##v", value, speed, min, max, format);
+        ImGui::PopID();
+        ImGuiComponents::TooltipOnHover(tip);
+        return changed;
+    };
+    auto colorField = [&](const char* label, float* color, const char* tip = nullptr) {
+        return ImGuiComponents::ColorEdit3Field(label, color, tip);
+    };
+
+    std::vector<ImGuiComponents::ColumnSection> sections;
+    sections.reserve(3);
+
+    // 0: Mode / repetition / march.
+    sections.emplace_back([&]() {
+        ImGuiHelpers::SectionTitle("Mode");
+        ImGuiComponents::ColSeparator();
+
+        ImGuiComponents::CheckboxField(
+            "Enabled", &settings.enabled,
+            "Master toggle for the atmospheric SDF post-process pass.\n"
+            "Off = exact baseline render path.");
+        ImGuiComponents::CheckboxField(
+            "Infinite Repetition", &settings.infiniteRepetition,
+            "On = infinite field of repetitions up to Max Distance.\n"
+            "Off = repetition density fades from Fade Start to Fade End\n"
+            "using deterministic per-cell selection.");
+
+        dragIntField("Seed", &settings.seed, 1.0f, -1000000, 1000000, "%d",
+                     "Fibonacci sequence offset; change to reshuffle the\n"
+                     "repetition pattern and per-cell selection.");
+        floatField("Spacing", &settings.spacing, 1.0f, 500.0f, "%.1f m",
+                   "Cell spacing between repeated shapes (m).");
+        floatField("Jitter", &settings.jitter, 0.0f, 0.25f, "%.3f",
+                   "Fibonacci repetition offset in cell units (0..0.25).");
+        floatField("Max Distance", &settings.maxDistance, 10.0f, 5000.0f,
+                   "%.0f m", "Ray march reach (m).");
+        ImGuiComponents::SliderIntField(
+            "Steps", &settings.steps, 16, 128, "%d",
+            "Ray march steps (clamped 16..128).\n"
+            "More = finer shape detail at higher GPU cost.");
+        floatField("Fade Start", &settings.fadeStart, 0.0f, 5000.0f, "%.0f m",
+                   "Distance where repetition density starts to fade\n"
+                   "(when Infinite Repetition is off).");
+        floatField("Fade End", &settings.fadeEnd, 0.0f, 5000.0f, "%.0f m",
+                   "Distance where repetition density reaches zero\n"
+                   "(when Infinite Repetition is off). Kept > Fade Start.");
+        ImGui::TextDisabled("Bound radius: %.2f m", settings.boundRadius());
+    });
+
+    // 1: Shape type + transform + type-specific primitive parameters.
+    sections.emplace_back([&]() {
+        ImGuiHelpers::SectionTitle("SDF Shape");
+        ImGuiComponents::ColSeparator();
+
+        int sdfType = std::clamp(settings.sdfType, 0, kSdfTypeCount - 1);
+        ImGuiComponents::FieldLabel("SDF Type", "Primitive evaluated in each repeated cell.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::PushID("SDF Type");
+        if (ImGui::Combo("##v", &sdfType, kSdfTypeNames, kSdfTypeCount)) {
+            settings.sdfType = sdfType;
+        }
+        ImGui::PopID();
+        ImGuiComponents::TooltipOnHover(
+            "Brush primitive id 0..12, matching the brush editor's SDF list.");
+        const int type = sdfType;
+
+        dragFloat3Field("Shape Scale", &settings.shapeScale.x, 0.1f, 0.05f,
+                        1000.0f, "%.2f",
+                        "Per-axis primitive scale (sphere radii, box half\n"
+                        "extents, etc.), 0.05..1000 per axis.");
+        dragFloat3Field("Rotation (Yaw/Pitch/Roll)", &settings.rotation.x, 1.0f,
+                        -360.0f, 360.0f, "%.1f°",
+                        "Yaw / Pitch / Roll in degrees (-360..360).");
+        floatField("Rotation Speed", &settings.rotationSpeed, -5.0f, 5.0f,
+                   "%.2f rad/s", "Spin around world Y in radians per second.");
+
+        if (type == 2) { // Capsule
+            ImGui::TextDisabled("Capsule Parameters");
+            dragFloat3Field("Point A", &settings.capsuleA.x, 1.0f, 0.0f, 0.0f,
+                            "%.2f", "Capsule endpoint A in shape-local space (m).");
+            dragFloat3Field("Point B", &settings.capsuleB.x, 1.0f, 0.0f, 0.0f,
+                            "%.2f", "Capsule endpoint B in shape-local space (m).");
+            dragFloatField("Radius", &settings.capsuleRadius, 0.1f, 0.01f,
+                           10000.0f, "%.2f", "Capsule radius (m).");
+        } else if (type == 9 || type == 10) { // Tapered Capsule / SVG fallback
+            ImGui::TextDisabled(type == 9 ? "Tapered Capsule Parameters"
+                                          : "SVG Extrusion Parameters");
+            dragFloat3Field("Point A", &settings.capsuleA.x, 1.0f, 0.0f, 0.0f,
+                            "%.2f", "Capsule endpoint A in shape-local space (m).");
+            dragFloat3Field("Point B", &settings.capsuleB.x, 1.0f, 0.0f, 0.0f,
+                            "%.2f", "Capsule endpoint B in shape-local space (m).");
+            dragFloatField("Radius A", &settings.taperedCapsuleRadii.x, 0.01f,
+                           0.01f, 10.0f, "%.3f",
+                           "Tapered-capsule radius at Point A (m).");
+            dragFloatField("Radius B", &settings.taperedCapsuleRadii.y, 0.01f,
+                           0.01f, 10.0f, "%.3f",
+                           "Tapered-capsule radius at Point B (m).");
+            if (type == 10) {
+                ImGui::TextDisabled(
+                    "SVG contour streams are CPU-only; the GPU atmospheric "
+                    "mode uses the tapered-capsule fallback with the same "
+                    "points/radii.");
+            }
+        } else if (type == 5) { // Torus
+            ImGui::TextDisabled("Torus Parameters");
+            dragFloatField("Major Radius", &settings.torusRadii.x, 0.01f, 0.01f,
+                           1.0f, "%.3f", "Torus major radius (0.01..1).");
+            dragFloatField("Minor Radius", &settings.torusRadii.y, 0.01f, 0.01f,
+                           1.0f, "%.3f", "Torus minor (tube) radius (0.01..1).");
+        } else if (type == 8) { // Tapered Cylinder
+            ImGui::TextDisabled("Tapered Cylinder Parameters");
+            dragFloatField("Bottom Radius", &settings.taperedCylinderRadii.x,
+                           0.01f, 0.01f, 10.0f, "%.3f",
+                           "Radius at the bottom cap (0.01..10).");
+            dragFloatField("Top Radius", &settings.taperedCylinderRadii.y,
+                           0.01f, 0.01f, 10.0f, "%.3f",
+                           "Radius at the top cap (0.01..10).");
+        } else if (type == 12) { // Prism
+            ImGui::TextDisabled("Prism Parameters");
+            dragIntField("Sides (N >= 3)", &settings.prismSides, 1.0f, 3, 256,
+                         "%d",
+                         "Number of polygon sides N (N >= 3, clamped 3..256).\n"
+                         "Vertices lie on a circle of Radius.");
+            if (settings.prismSides < 3) settings.prismSides = 3;
+            dragFloatField("Radius", &settings.prismRadius, 0.01f, 0.01f, 10.0f,
+                           "%.3f",
+                           "Normalized circumradius of the polygon, scaled by Shape Scale.");
+            dragFloatField("Half Depth", &settings.prismHalfDepth, 0.01f, 0.01f,
+                           10.0f, "%.3f",
+                           "Normalized half extrusion along local Z, scaled by Shape Scale.");
+        }
+    });
+
+    // 2: Appearance.
+    sections.emplace_back([&]() {
+        ImGuiHelpers::SectionTitle("Appearance");
+        ImGuiComponents::ColSeparator();
+
+        colorField("Color", &settings.color.x,
+                   "Albedo/emission tint of the SDF shapes.");
+        floatField("Opacity", &settings.opacity, 0.0f, 1.0f, "%.2f",
+                   "Alpha of the composited SDF shapes (0..1).");
+        floatField("Emission", &settings.emission, 0.0f, 3.0f, "%.2f",
+                   "Self-illumination/glow multiplier.");
+        floatField("Roughness", &settings.roughness, 0.0f, 1.0f, "%.2f",
+                   "Specular roughness (0 = mirror, 1 = fully diffuse).");
+    });
+
+    static std::vector<float> cachedH;
+    static const std::vector<float> estimates = {520.0f, 620.0f, 260.0f};
+    ImGuiComponents::LayoutSections(sections, cachedH, estimates);
+
+    // Defensive clamp of values that may arrive from scenes or text input.
+    settings.sdfType = std::clamp(settings.sdfType, 0, kSdfTypeCount - 1);
+    settings.shapeScale = glm::clamp(settings.shapeScale, glm::vec3(0.05f),
+                                     glm::vec3(1000.0f));
+    settings.rotation = glm::clamp(settings.rotation, glm::vec3(-360.0f),
+                                   glm::vec3(360.0f));
+    settings.rotationSpeed = std::clamp(settings.rotationSpeed, -5.0f, 5.0f);
+    settings.capsuleRadius = std::max(settings.capsuleRadius, 0.01f);
+    settings.torusRadii = glm::clamp(settings.torusRadii, glm::vec2(0.01f),
+                                     glm::vec2(1.0f));
+    settings.taperedCylinderRadii =
+        glm::clamp(settings.taperedCylinderRadii, glm::vec2(0.01f),
+                   glm::vec2(10.0f));
+    settings.taperedCapsuleRadii =
+        glm::clamp(settings.taperedCapsuleRadii, glm::vec2(0.01f),
+                   glm::vec2(10.0f));
+    settings.prismSides = std::clamp(settings.prismSides, 3, 256);
+    settings.prismRadius = std::clamp(settings.prismRadius, 0.01f, 10.0f);
+    settings.prismHalfDepth = std::clamp(settings.prismHalfDepth, 0.01f, 10.0f);
+    settings.spacing = std::max(settings.spacing, 1.0f);
+    settings.jitter = std::clamp(settings.jitter, 0.0f, 0.25f);
+    settings.maxDistance = std::max(settings.maxDistance, 1.0f);
+    settings.fadeStart = std::clamp(settings.fadeStart, 0.0f, 5000.0f);
+    settings.fadeEnd = std::clamp(settings.fadeEnd, 0.0f, 5000.0f);
+    if (settings.fadeEnd <= settings.fadeStart) {
+        settings.fadeEnd = std::min(settings.fadeStart + 1.0f, 5000.0f);
+        if (settings.fadeEnd <= settings.fadeStart) {
+            settings.fadeStart = std::max(0.0f, settings.fadeEnd - 1.0f);
+        }
+    }
+    settings.steps = std::clamp(settings.steps, 16, 128);
+    settings.opacity = std::clamp(settings.opacity, 0.0f, 1.0f);
+    settings.emission = std::max(settings.emission, 0.0f);
+    settings.roughness = std::clamp(settings.roughness, 0.0f, 1.0f);
+}

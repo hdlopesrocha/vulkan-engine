@@ -83,6 +83,7 @@ layout(std140, set = 0, binding = 21) uniform AtmosphereBlock {
 // cloudShadowAt() wrapper is compiled out (this pass has no UniformObject).
 #define CLOUDS_NO_SCENE_UBO
 #include "../../includes/weather/Clouds.glsl"
+#include "../../includes/weather/AtmosphericSdf.glsl"
 
 layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 
@@ -545,6 +546,32 @@ void main() {
                 }
             }
             finalColor = finalColor * trans + acc;
+        }
+    }
+
+    // 7.5 Atmospheric SDF weather mode: raymarched repetitions of a brush SDF
+    // composited before step 8's atmosphere/fog. Foreground solid /
+    // vegetation / water / brush depth (sdfObstacleDepth) clips the ray, so
+    // occluded shapes stay behind the scene while sky rays reach maxDistance.
+    // Gated by sky.atmSdfMode.x: disabled mode costs one uniform compare.
+    if (sky.atmSdfMode.x > 0.5) {
+        vec3 sdfOrigin = ubo.viewPosition;
+        vec3 sdfDir = (dot(viewDir, viewDir) > 1e-12) ? normalize(viewDir) : vec3(0,0,1);
+        float sdfMaxT = max(sky.atmSdfLayout.z, 0.0);
+        if (sdfObstacleDepth < 1.0) {
+            vec3 occluderWorld = atmosphereWorldAt(ndc, sdfObstacleDepth);
+            float occluderDist = length(occluderWorld - sdfOrigin);
+            sdfMaxT = min(sdfMaxT, occluderDist);
+        }
+        vec3 sdfSun = windPush.sunDirection;
+        float sdfSunLen = length(sdfSun);
+        if (sdfSunLen > 1.0e-4) sdfSun /= sdfSunLen; else sdfSun = vec3(0.0,1.0,0.0);
+        vec4 atmosphereSdf = raymarchAtmosphericSdf(sdfOrigin, sdfDir, sdfMaxT,
+                                                    skyColor, sdfSun,
+                                                    clamp(windPush.dayFactor,0.0,1.0),
+                                                    windPush.windTime);
+        if (atmosphereSdf.a > 0.0) {
+            finalColor = mix(finalColor, atmosphereSdf.rgb, atmosphereSdf.a);
         }
     }
 

@@ -11,7 +11,8 @@ All of those settings structs are declared in `weather/`, one type per header
 (`SkySettings.hpp` with its `night`/`stars`/`moon`/`aurora` blocks from
 `NightSettings.hpp`, `StarSettings.hpp`, `MoonSettings.hpp` and
 `AuroraSettings.hpp`, `CloudSettings.hpp`, `AtmosphereSettings.hpp` plus
-`AtmosphereQuality.hpp`, `WindSettings.hpp`, `SnowSettings.hpp`). The
+`AtmosphereQuality.hpp` and `AtmosphericSdfSettings.hpp`, `WindSettings.hpp`,
+`SnowSettings.hpp`). The
 season/preset/time-of-day types and
 their profiles live in `WeatherSeason.hpp`, `WeatherPreset.hpp` and
 `WeatherTimeOfDay.hpp`; `WeatherState.hpp` holds the `State` POD. See
@@ -141,6 +142,45 @@ non-positive intensity lifts it to 1.0) and `VULKAN_AURORA_INTENSITY=<x>` sets
 the radiance multiplier (clamped >= 0); both are re-asserted on scene switches
 like the other weather overrides.
 
+## Atmospheric SDF
+
+`AtmosphereSettings::atmosphericSdf` (`AtmosphericSdfSettings.hpp`) is an
+optional weather-mode layer of repeated brush-style signed distance fields,
+ray marched in the post-process pass **before** the atmosphere composite so the
+fog, height haze and aerial perspective apply to every marched shape. It uses
+the shared brush SDF definitions and primitive parameter conventions (the same
+`sdfType` ids 0..12 and `params0`/`params1` packing as `BrushSdf.glsl` /
+`BrushEntry`), so it adds no separate primitive library.
+
+The block is an independent toggle: `enabled` defaults to **off**, preserving
+the baseline renderer, and it renders even when `AtmosphereSettings::enabled`
+is false. `SkySphere::fillSkyUniform` packs the nine `atmSdf*` `vec4` fields
+into the 704-byte `SkyUniform` (`atmSdfMode` 560, `atmSdfLayout` 576,
+`atmSdfMaterial` 592, `atmSdfColor` 608, `atmSdfScale` 624, `atmSdfRotation`
+640, `atmSdfPrimitive0` 656, `atmSdfPrimitive1` 672, `atmSdfExtras` 688)
+whenever `AtmosphereSettings` are attached, clamping every range and computing
+the conservative `boundRadius()` for raymarch pruning.
+
+Repetition is a Fibonacci-offset world-space cell lattice: `spacing` is the
+cell size in metres, `jitter` the Fibonacci offset magnitude in cell units
+(clamped 0..0.25) and `seed` the Fibonacci sequence offset. `infiniteRepetition`
+true keeps every repetition out to `maxDistance`; false fades the density from
+`fadeStart` to `fadeEnd` (and stops at `maxDistance`). Each repetition uses the
+same authored shape, `shapeScale`, yaw/pitch/roll `rotation` and constant
+`rotationSpeed` (rad/s around world Y). Per-`sdfType` primitive fields mirror
+`BrushEntry`: capsule endpoints/radius, torus radii, tapered cylinder/capsule
+radii, and prism sides/radius/half-depth; SVG extrusion falls back to the GPU
+tapered-capsule packing. `steps` (clamped 16..128) is the ray-march budget, and
+`opacity`, `emission`, `roughness` and `color` control the shaded appearance.
+
+`WeatherSystem` capture/write never reads or writes `atmosphericSdf`: it is
+user-owned/live and persists across season, weather and time-of-day
+transitions. Edit it in the **Atmospheric SDF** tab of
+`widgets/weather/WeatherWidget`. It is saved with the scene-environment
+document, which is format version **3** (version 3 adds this nested block;
+version 2 added aurora; the nested `WeatherSystem` state stays at its own
+format version 2).
+
 ## Ground snow
 
 Snow is a **procedural weather layer**: the depth/coverage field is generated
@@ -225,6 +265,7 @@ seasonal foliage tint, uploaded in the scene UBO:
 | Aurora | live editor for `SkySettings::aurora`: master enable toggle, intensity, animation speed, coverage, height, IFS twist, iterations (8–48), glow and low/high ribbon colours. Season palettes keep their own aurora block in the Season tab. |
 | Clouds | all three tiers, wind response, detail, cloud tint and lighting. |
 | Atmosphere | fog, scattering, cloud-shadow quality and the atmospheric-rays toggle. |
+| Atmospheric SDF | live editor for `AtmosphereSettings::atmosphericSdf`: enable, infinite/fade repetition, primitive type and parameters, shape scale/rotation/spin, Fibonacci spacing/jitter/seed, distance fade/march range/steps, opacity/emission/roughness/colour. Weather transitions never overwrite it. |
 | Water | per-layer water look, waves, foam, refraction, reflection and caustics. |
 | Wind | shared fBm field, tornado slots, per-blade sway and optional wind isosurface. The `enabled` master also zeroes the shared field for clouds, water and fire. |
 | Wind Trails | trail count/duration/width/opacity/spawn volume for the GPU wind visualisation. |
@@ -243,11 +284,13 @@ season, preset, time of day, palettes, snow and edited environment; no weather
 state or light collection is shared between tabs.
 
 `.scene` V5 saves and restores the complete document: the four authored blocks
-(including `SkySettings::aurora`), per-layer water, wind, the `initialized` flag
-and the scene's WeatherSystem state (selection, palettes with their aurora
-blocks, transition settings, snow and foliage tint). The scene-environment and
-weather-system blocks are format version 2, which added the aurora data;
-version 1 streams are rejected rather than misread. The
+(including `SkySettings::aurora` and `AtmosphereSettings::atmosphericSdf`),
+per-layer water, wind, the `initialized` flag and the scene's WeatherSystem
+state (selection, palettes with their aurora blocks, transition settings, snow
+and foliage tint). The scene-environment block is format version 3, which adds
+the nested atmospheric SDF block (version 2 added aurora); the nested
+weather-system state remains format version 2. Older versions are rejected
+rather than misread. The
 document is parsed on the content thread into a pending buffer and moved into
 the scene on the main thread after the build join, so an active frame never
 reads a half-replaced WeatherSystem. Borrowed renderer pointers are not saved.

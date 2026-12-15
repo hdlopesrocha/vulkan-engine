@@ -29,7 +29,9 @@ layout(set = 0, binding = 27) uniform WindFieldBlock {
 `Gerstner.glsl` is a pure function include with no descriptor bindings. Snow
 requires the canonical `SkyUniform` block as `sky` (set 0 binding 6).
 `Aurora.glsl` also requires `sky`, and includes `noise/Perlin.glsl` itself for
-its PCG hash; it needs no descriptor bindings of its own.
+its PCG hash; it needs no descriptor bindings of its own. `AtmosphericSdf.glsl`
+requires `sky` and includes `../brush/BrushSdfPrimitives.glsl` itself; it has no
+descriptor bindings of its own.
 
 Include order: `SkyView.glsl` after the block declaration; `Clouds.glsl` needs
 `ubo` declared (unless `CLOUDS_NO_SCENE_UBO` is defined), plus Perlin noise, the
@@ -58,6 +60,27 @@ transmittance without marching.
 - `vec3 applyAtmosphere(vec3 color, vec3 origin, vec3 dir, float distance, vec3 skyRadiance, vec3 sunDir, float cloudTrans, float dayFactor, float noiseFactor)` — surface colour → fogged/aerial-perspective colour.
 - `vec3 atmosphereTransmittance(vec3 origin, vec3 dir, float distance)` — per-channel transmittance in [0,1].
 - `float atmosphereDensityAt(vec3 p)` — density at a world position (height fog × optional noise).
+
+### `AtmosphericSdf.glsl`
+
+Reads the `sky.atmSdf*` fields (`SkyUniform`, set 0 binding 6 / post binding 21)
+and includes `../brush/BrushSdfPrimitives.glsl` for the shared shape SDFs.
+
+- `vec4 atmosphericSdfQuatMul(vec4 a, vec4 b)` — xyzw quaternion product (`a` applied after `b`).
+- `bool atmosphericSdfFinite4(vec4 v)` / `bool atmosphericSdfFiniteSettings()` — finite guard (`!(any(isnan(v)) || any(isinf(v)))`) and the combined check over all `sky.atmSdf*` fields.
+- `float atmosphericSdfField(vec3 p, vec3 ro, float spacing, float jitter, bool infinite, float fadeStart, float fadeEnd, float boundRadius, vec3 scale, vec4 rot, uint type, vec4 params0, vec4 params1, float seed)` — minimum over the 2x2x2 lattice cells around `p` (`base = ivec3(floor(p / spacing))`, cells `base + ivec3(dx,dy,dz)` for `dx,dy,dz` in `{0,1}`). Each cell center is `(vec3(cell) + fibOffset(fi) * jitter) * spacing`, where `fi = cell.x + 57*cell.y + 113*cell.z + seed` and `fibOffset = fract(fi * vec3(0.61803398875, 0.75487766625, 0.56984029099)) * 2 - 1`; `jitter` is clamped to `[0, 0.25]` so the 2x2x2 neighborhood covers the offset centers. With `!infinite`, a cell is skipped when `fract(fi * 0.41421356237 + 0.5) > density`, where `density = clamp(1 - (length(center - ro) - fadeStart) / (fadeEnd - fadeStart), 0, 1)`. Each surviving cell prunes with `length(p - center) - boundRadius >= best`, then evaluates `brushPrimitiveAt(p, center, scale, rot, type, params0, params1, 0.0)`. Configuration is passed explicitly because GLSL has no module globals.
+- `vec3 atmosphericSdfGradient(vec3 p, vec3 ro, float h, ...)` — four tetrahedral `atmosphericSdfField()` taps (`k = (±1, ±1, ±1)`) normalized robustly; returns `vec3(0)` when degenerate so the caller can fall back to `-rd`.
+- `vec4 raymarchAtmosphericSdf(vec3 ro, vec3 rd, float maxT, vec3 skyRadiance, vec3 sunDir, float dayFactor, float time)` — atmospheric SDF entry. Early-outs with `vec4(0)` when `sky.atmSdfMode.x < 0.5`, `opacity <= 0`, `maxT <= 0` or any `sky.atmSdf*` field is non-finite. Sanitizes `spacing = max(layout.x, 0.01)`, `jitter = clamp(layout.y, 0, 0.25)`, `maxDist = min(maxT, max(layout.z, 0))`, `fadeStart = max(layout.w, 0)`, `fadeEnd = max(material.x, fadeStart + 0.01)`, `steps = clamp(int(mode.w), 16, 128)`, `type = uint(clamp(mode.z, 0, 12))`, `infinite = mode.y > 0.5`, `boundRadius = max(color.w, 0.01)`, `scale = atmSdfScale.xyz`. Composes the authored `atmSdfRotation` (xyzw, normalized, identity fallback) with a world-Y spin by `time * atmSdfScale.w` via `qSpin * base`. Marches with `eps = max(0.02, spacing * 0.001)`, advances `t += max(d * 0.7, eps)`, and on hit computes the normal with `eps2 = max(eps, spacing * 0.002)` (fallback `n = -rd`). Shading: `albedo = max(color.rgb, 0)`, `diffuse = max(dot(n, sun), 0) * dayFactor`, `ambientSky = mix(vec3(0.16, 0.19, 0.25), max(skyRadiance, 0), 0.65) * (0.45 + 0.25 * clamp(n.y, 0, 1))`, Blinn-Phong `h = normalize(sun - rd)` with power `mix(64, 4, roughness)` and strength `(1 - roughness) * 0.35 * dayFactor * clamp(dot(n, sun), 0, 1)`, rim `pow(1 - abs(dot(n, rd)), 3) * emission * 0.8`, `lit = albedo * (ambientSky + vec3(1.0, 0.96, 0.88) * diffuse * 0.85 + emission) + vec3(spec) + albedo * rim`. Returns `vec4(max(lit, 0), clamp(opacity, 0, 1))`.
+
+`SkyUniform` fields read by `AtmosphericSdf.glsl` (see
+[`../../ubo/API.md`](../../ubo/API.md)): `atmSdfMode` (x enabled, y
+infiniteRepetition, z sdfType 0..12, w steps 16..128), `atmSdfLayout` (x
+spacing, y jitter, z maxDistance, w fadeStart), `atmSdfMaterial` (x fadeEnd, y
+opacity, z emission, w roughness), `atmSdfColor` (rgb colour, w boundRadius),
+`atmSdfScale` (xyz shapeScale, w rotationSpeed rad/s around world Y),
+`atmSdfRotation` (xyzw quaternion from authored yaw/pitch/roll),
+`atmSdfPrimitive0/1` (brush params packed per `sdfType` like
+`BrushSdfRenderer::updateParams`), `atmSdfExtras.x` (seed).
 
 ### `Clouds.glsl`
 
@@ -201,6 +224,7 @@ Shared constants:
 - Cloud functions read `sky`; the tier order is 0 low, 1 mid, 2 high. `Clouds.glsl` owns the shared wind sampling (`windSVF`) and the SDF puff field.
 - Stars and the celestial map are functions of the **view direction**, never screen-space positions, so the sky dome and the equirectangular probe agree. `CelestialSphere.glsl` needs `skyStarMap` at binding 29 and the lunar albedo/normal/packed-surface maps at bindings 30/31/32.
 - `Aurora.glsl` is a pure function of `dir`, the `sky.aurora*` fields and the global sky clock (`sky.auroraTime`, scaled by `auroraSpeed`). It samples no texture and no per-pixel randomness: the IFS transform sequence is hashed from the iteration index only, so every pixel sees the same attractor (a per-pixel sequence would turn the curtains into noise). Both sky shaders call it with `nightMask = 1 - dayFactor` and add it before the cloud march. Zero is returned when `auroraEnabled == 0u`, by day or below the horizon, so an aurora-free sky is unchanged. Values are sanitised by `SkySphere::fillSkyUniform` (`weather/AuroraSettings.hpp`).
+- `AtmosphericSdf.glsl` reuses `BrushSdfPrimitives.glsl` (no shape copies), requires the canonical `sky` block, and pulls no Perlin/effect/composite dependency. Fibonacci placement is not a grid; jitter is clamped to `<= 0.25` so the offset centers stay within the 2x2x2 cell neighborhood. Shape `sdfType` 10 (SVG extrusion) renders the tapered-capsule fallback from the packed params exactly like the brush preview, `boundRadius` is assumed conservative for cell pruning, and a shape whose bound radius exceeds about half the spacing can spill outside the 2x2x2 candidate cells and be clipped (keep spacing comfortably larger than the bound radius). Disabled mode (`atmSdfMode.x < 0.5`) returns alpha 0; the post composite gates on the same field so disabled costs one uniform compare.
 - The wind field is a pure function of position and the caller's clock; there is no authored direction. Vegetation, clouds, SDF smoke, water and the wind passes must sample `windSVF()` rather than inventing a wind vector.
 - `windFbm3()` clamps frequencies and octave count (`WIND_FBM_MAX_OCTAVES`); keep the caller's octaves within the compile-time bound.
 - Wave direction and amplitude are caller-supplied and already wind-blended; the train adds no direction of its own. The normal is the inverse-transpose Jacobian of the Gerstner sum (not finite differences), so the raster and raymarched paths agree. `waterRippleNormal()` uses the undisplaced base normal for its tangent frame. Do not treat `foam`/`contact` as produced here; wind/pressure growth is the caller's responsibility.

@@ -1,8 +1,8 @@
 #ifndef SKY_UNIFORM_GLSL
 #define SKY_UNIFORM_GLSL
 
-// Canonical sky + volumetric-cloud + snow + aurora UBO (std140, 560 B),
-// set=0 binding=6.
+// Canonical sky + volumetric-cloud + snow + aurora + atmospheric-SDF UBO
+// (std140, 704 B), set=0 binding=6.
 // Single definition shared with the CPU: vulkan/ubo/SkyUniform.hpp — same
 // names, fields and offsets.
 // Offset table (verified against the C++ static_asserts):
@@ -38,8 +38,12 @@
 //   auroraColorLow 496, auroraIntensity 508, auroraColorHigh 512,
 //   auroraCoverage 524, auroraHeight 528, auroraSpeed 532, auroraTwist 536,
 //   auroraIterations 540, auroraGlow 544, auroraTime 548, auroraEnabled 552,
-//   auroraPadding 556 (484..495 is std140 padding before the first vec3).
-// 560 is the std140 block size (multiple of 16).
+//   auroraPadding 556 (484..495 is std140 padding before the first vec3),
+//   then the atmospheric-SDF block (weather/AtmosphericSdfSettings):
+//   atmSdfMode 560, atmSdfLayout 576, atmSdfMaterial 592, atmSdfColor 608,
+//   atmSdfScale 624, atmSdfRotation 640, atmSdfPrimitive0 656,
+//   atmSdfPrimitive1 672, atmSdfExtras 688.
+// 704 is the std140 block size (multiple of 16, 44 x vec4).
 // Flags are uint (compare with == 0u / != 0u).
 struct SkyUniform {
     vec3 horizonColor;      // offset   0
@@ -202,6 +206,20 @@ struct SkyUniform {
     float auroraTime;            // offset 548  global sky clock (s)
     uint auroraEnabled;          // offset 552
     float auroraPadding;         // offset 556
+
+    // ── Atmospheric SDF (weather/AtmosphericSdfSettings) ──
+    // Repeated brush-style SDFs ray marched in the post-process pass before
+    // the atmosphere so fog applies. Packed independently of
+    // atmosphereEnabled; atmSdfMode.x is the master gate.
+    vec4 atmSdfMode;             // offset 560  x enabled, y infiniteRepetition, z sdfType, w steps
+    vec4 atmSdfLayout;           // offset 576  x spacing, y jitter, z maxDistance, w fadeStart
+    vec4 atmSdfMaterial;         // offset 592  x fadeEnd, y opacity, z emission, w roughness
+    vec4 atmSdfColor;            // offset 608  rgb colour, w boundRadius
+    vec4 atmSdfScale;            // offset 624  xyz shapeScale, w rotationSpeed
+    vec4 atmSdfRotation;         // offset 640  quaternion xyzw from Rotation yaw/pitch/roll
+    vec4 atmSdfPrimitive0;       // offset 656  brush params0 packed by sdfType
+    vec4 atmSdfPrimitive1;       // offset 672  brush params1 packed by sdfType
+    vec4 atmSdfExtras;           // offset 688  x seed, yzw reserved 0
 };
 
 #endif // SKY_UNIFORM_GLSL

@@ -16,6 +16,7 @@ binding 27).
 |---|---|
 | `SkyView.glsl` | Pulls the canonical `SkyUniform` type for stages that read the sky block (set 0 binding 6). Include `SceneBindings.glsl` (and the matching `shaders/ubo/` block) first. |
 | `Atmosphere.glsl` | Exponential height fog, aerial perspective, Rayleigh/Mie in-scatter, sun transmittance and the `applyAtmosphere()` entry used by the composite and shading paths. |
+| `AtmosphericSdf.glsl` | "Atmospheric SDF" weather mode: raymarches Fibonacci-placed repetitions of any brush SDF primitive (shared `../brush/BrushSdfPrimitives.glsl`), with infinite repetition or deterministic distance fading; `raymarchAtmosphericSdf()` returns rgb + alpha for the post-process composite. Driven by the `sky.atmSdf*` fields. |
 | `Clouds.glsl` | Three-tier SDF volumetric clouds (low stratus/cumulus, mid altocumulus, high cirrus): tier parameters, puff SDF, slab density, cheap shadow field and the `cloudShadowAt()` query used by grass and terrain. The final cloud radiance is multiplied by `sky.cloudTint` (weather/season cloud colour). |
 | `Stars.glsl` | Direction-space star field (`starField`), so stars stay pinned to the celestial sphere while the camera moves. |
 | `CelestialSphere.glsl` | Real Milky Way panorama plus a physically lit moon: galactic-to-world rotation, airmass/transmittance and the atmospheric lens magnification, and the real lunar albedo/normal/packed-surface maps (bindings 30/31/32) with a procedural fallback. |
@@ -45,6 +46,52 @@ the type is declared in [`../../ubo/SkyUniform.glsl`](../../ubo/SkyUniform.glsl)
 and mirrored by `vulkan/ubo/SkyUniform.hpp`. Model and parameter details:
 [`docs/atmosphere.tex`](../../../docs/atmosphere.tex) and
 [`docs/celestial-sky.md`](../../../docs/celestial-sky.md).
+
+## Atmospheric SDF weather mode
+
+`AtmosphericSdf.glsl` renders a field of repeated brush SDF shapes in the final
+post composite (before atmosphere/fog). It includes
+[`../brush/BrushSdfPrimitives.glsl`](../brush/BrushSdfPrimitives.glsl) directly
+so the shapes are the same definitions used by the brush preview and
+octree/brush field, without pulling the brush UBO descriptor set. Placement is
+a 3D Fibonacci/golden-ratio sequence, not a grid: lattice cells of size
+`spacing` each place one repetition center at
+`(vec3(c) + fibOffset(c) * jitter) * spacing`, with `fibOffset` in `[-1, 1]^3`
+from `fract(fi * (0.61803398875, 0.75487766625, 0.56984029099)) * 2 - 1`.
+Because `jitter` is clamped to `<= 0.25`, centers stay within ±0.25 cell and
+the 2x2x2 cells around the floor cell are the candidate neighborhood for the
+ray point. Infinite mode keeps every cell; distance-fade mode fades each cell
+by camera distance between `fadeStart` and `fadeEnd`, skipping it when a cheap
+deterministic per-cell priority hash exceeds the density. The marcher uses
+the conservative 0.7 SDF step factor, a four-tap tetrahedral gradient normal
+and ambient + sun diffuse + Blinn-Phong specular + emission/rim shading
+(ambient and emission keep shapes readable at night). The entry returns alpha
+0 when disabled (`sky.atmSdfMode.x < 0.5`) or on a miss; consumers composite
+`mix(finalColor, rgb, a)`.
+
+Field controls (`SkyUniform`, set 0 binding 6 / post binding 21;
+`weather/AtmosphericSdfSettings`): `atmSdfMode` (enabled, infiniteRepetition,
+sdfType 0..12, steps 16..128), `atmSdfLayout` (spacing, jitter, maxDistance,
+fadeStart), `atmSdfMaterial` (fadeEnd, opacity, emission, roughness),
+`atmSdfColor` (colour, boundRadius), `atmSdfScale` (shapeScale, rotationSpeed
+rad/s world-Y spin), `atmSdfRotation` (xyzw quaternion from authored
+yaw/pitch/roll), `atmSdfPrimitive0/1` (brush params packed per `sdfType` like
+`BrushSdfRenderer::updateParams`) and `atmSdfExtras.x` (seed).
+
+Documented approximations and limitations:
+
+- `sdfType` 10 (SVG extrusion) is CPU-only; like the brush preview this mode
+  renders the tapered-capsule fallback from the packed primitive parameters.
+- The sphere bound (`boundRadius`) is a conservative world bound of one
+  transformed primitive used to prune cell evaluation; a radius smaller than
+  the true shape can clip shapes. Because the field only visits the 2x2x2
+  candidate cells, a shape whose bound radius exceeds about half the spacing
+  can spill outside that neighborhood and be clipped there; keep `spacing`
+  comfortably larger than the shape bound radius.
+- Jitter `<= 0.25` is what keeps the offset centers covered by the 2x2x2 cell
+  neighborhood; the shader clamps it to that range.
+- The 0.7 step factor and fixed step budget trade some thin-shape accuracy for
+  bounded cost.
 
 ## Wind field
 

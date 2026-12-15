@@ -9,6 +9,7 @@ class MoonWidget;
 class AuroraWidget;
 class CloudWidget;
 class AtmosphereWidget;
+class AtmosphericSdfWidget;
 class WaterWidget;
 class WindWidget;
 class WindParticlesWidget;
@@ -27,6 +28,7 @@ struct Context {
     AuroraWidget& aurora;
     CloudWidget& clouds;
     AtmosphereWidget& atmosphere;
+    AtmosphericSdfWidget& atmosphericSdf;
     WaterWidget& water;
     WindWidget& wind;
     WindParticlesWidget& windParticles;

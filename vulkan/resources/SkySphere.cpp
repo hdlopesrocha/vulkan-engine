@@ -1,4 +1,6 @@
 #include "SkySphere.hpp"
+#include "../../math/geometry/Transformation.hpp"
+#include "../../weather/AtmosphericSdfSettings.hpp"
 #include "../../weather/SnowSettings.hpp"
 #include "../../weather/SkySettings.hpp"
 #include "../../weather/AuroraSettings.hpp"
@@ -7,6 +9,7 @@
 #include "../ubo/SkyUniform.hpp"
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -192,6 +195,17 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
     out.fogMaxDistance = 1.0f;
     out.volumetricShadowSteps = 0.0f;
     out.cloudShadowSoftness = 0.0f;
+    // Atmospheric SDF block defaults to all-zero (disabled) when no
+    // AtmosphereSettings are attached.
+    out.atmSdfMode = glm::vec4(0.0f);
+    out.atmSdfLayout = glm::vec4(0.0f);
+    out.atmSdfMaterial = glm::vec4(0.0f);
+    out.atmSdfColor = glm::vec4(0.0f);
+    out.atmSdfScale = glm::vec4(0.0f);
+    out.atmSdfRotation = glm::vec4(0.0f);
+    out.atmSdfPrimitive0 = glm::vec4(0.0f);
+    out.atmSdfPrimitive1 = glm::vec4(0.0f);
+    out.atmSdfExtras = glm::vec4(0.0f);
     if (atmosphereSettings) {
         out.atmosphereEnabled = atmosphereSettings->enabled ? 1u : 0u;
         out.atmosphereQuality = static_cast<uint32_t>(atmosphereSettings->quality);
@@ -223,6 +237,65 @@ void SkySphere::fillSkyUniform(SkyUniform& out) const {
                                      : std::max(atmosphereSettings->volumetricSteps, 1));
         out.volumetricShadowSteps = static_cast<float>(std::min(steps, 8));
         out.cloudShadowSoftness = std::max(atmosphereSettings->cloudShadowSoftness, 0.0f);
+
+        // ── Atmospheric SDF (independent of atmosphereSettings->enabled) ──
+        // Repeated brush-style SDFs ray marched in the post-process pass
+        // before the atmosphere so fog applies to them. Every value is
+        // sanitised here; primitive packing matches BrushSdfRenderer.cpp.
+        const AtmosphericSdfSettings& s = atmosphereSettings->atmosphericSdf;
+        out.atmSdfMode = glm::vec4(
+            s.enabled ? 1.0f : 0.0f,
+            s.infiniteRepetition ? 1.0f : 0.0f,
+            static_cast<float>(std::clamp(s.sdfType, 0, 12)),
+            static_cast<float>(std::clamp(s.steps, 16, 128)));
+        out.atmSdfLayout = glm::vec4(
+            std::max(s.spacing, 0.01f),
+            std::clamp(s.jitter, 0.0f, 0.25f),
+            std::max(s.maxDistance, 1.0f),
+            std::max(s.fadeStart, 0.0f));
+        out.atmSdfMaterial = glm::vec4(
+            std::max(s.fadeEnd, s.fadeStart + 0.01f),
+            std::clamp(s.opacity, 0.0f, 1.0f),
+            std::max(s.emission, 0.0f),
+            std::clamp(s.roughness, 0.0f, 1.0f));
+        out.atmSdfColor = glm::vec4(
+            glm::max(s.color, glm::vec3(0.0f)),
+            std::max(s.boundRadius(), 0.01f));
+        out.atmSdfScale = glm::vec4(
+            glm::max(s.shapeScale, glm::vec3(0.01f)),
+            s.rotationSpeed);
+        const glm::quat q = Transformation::getRotation(
+            s.rotation.x, s.rotation.y, s.rotation.z);
+        out.atmSdfRotation = glm::vec4(q.x, q.y, q.z, q.w);
+        out.atmSdfPrimitive0 = glm::vec4(0.0f);
+        out.atmSdfPrimitive1 = glm::vec4(0.0f);
+        switch (s.sdfType) {
+            case 2: // Capsule
+                out.atmSdfPrimitive0 = glm::vec4(s.capsuleA, s.capsuleRadius);
+                out.atmSdfPrimitive1 = glm::vec4(s.capsuleB, 0.0f);
+                break;
+            case 5: // Torus
+                out.atmSdfPrimitive0 = glm::vec4(s.torusRadii, 0.0f, 0.0f);
+                break;
+            case 8: // Tapered cylinder
+                out.atmSdfPrimitive0 = glm::vec4(s.taperedCylinderRadii, 0.0f, 0.0f);
+                break;
+            case 9: // Tapered capsule
+            case 10: // SVG extrusion / GPU tapered-capsule fallback
+                out.atmSdfPrimitive0 = glm::vec4(s.capsuleA, s.taperedCapsuleRadii.x);
+                out.atmSdfPrimitive1 = glm::vec4(s.capsuleB, s.taperedCapsuleRadii.y);
+                break;
+            case 12: // Prism
+                out.atmSdfPrimitive0 = glm::vec4(
+                    static_cast<float>(std::clamp(s.prismSides, 3, 256)),
+                    std::max(s.prismRadius, 1.0e-4f),
+                    std::max(s.prismHalfDepth, 1.0e-4f),
+                    0.0f);
+                break;
+            default:
+                break;
+        }
+        out.atmSdfExtras = glm::vec4(static_cast<float>(s.seed), 0.0f, 0.0f, 0.0f);
     }
 
     // ── Dynamic ground snow (weather/SnowSettings) ──

@@ -285,9 +285,10 @@ Instance/device/swapchain/queue/descriptor/pipeline views plus per-queue in-flig
 The weather window and its tabs live in [`weather/`](weather/API.md)
 (`WeatherWidget`, `weather_ui::Context` in [`weather/Context.hpp`](weather/Context.hpp)
 and the per-tab draw functions). The
-eleven panels it composes — `LightWidget`, `SkyWidget`, `NightWidget`,
+twelve panels it composes — `LightWidget`, `SkyWidget`, `NightWidget`,
 `StarWidget`, `MoonWidget`, `AuroraWidget`, `CloudWidget`, `AtmosphereWidget`,
-`WaterWidget`, `WindWidget` and `WindParticlesWidget` — live in
+`AtmosphericSdfWidget`, `WaterWidget`, `WindWidget` and
+`WindParticlesWidget` — live in
 [`weather/components/`](weather/components/API.md); each keeps a standalone
 `render()` and exposes its `renderContent()` entry points for the tabs.
 
@@ -305,7 +306,8 @@ eleven panels it composes — `LightWidget`, `SkyWidget`, `NightWidget`,
 
 The weather settings blocks (`SkySettings` and its nested `NightSettings`/
 `StarSettings`/`MoonSettings`/`AuroraSettings`, `CloudSettings`,
-`AtmosphereQuality` and `AtmosphereSettings`) now live in `weather/`; see
+`AtmosphereQuality`, `AtmosphereSettings` and its nested
+`AtmosphericSdfSettings` block `atmosphericSdf`) now live in `weather/`; see
 [weather/API.md](weather/API.md) for their fields.
 
 ## Free functions
@@ -316,7 +318,7 @@ None; every public entry point is a class or struct member listed above.
 
 - **Build gating:** the folder is compiled only with `-DUSE_IMGUI`; the standalone `bin/server` object set excludes `widgets/*.o`.
 - **Ownership:** widgets never own the state they edit. `Settings`, `Camera`, `Light`, `Scene`, renderers, managers and callbacks are borrowed; only `VideoTextureWidget` and `ImpostorWidget` share services through `std::shared_ptr`. `FoliageWidget` borrows its `FoliageRenderer`, `FoliageSettings` and optional `FoliageSystem`.
-- **Weather composition:** [`weather/WeatherWidget`](weather/API.md) owns its `LightWidget`/`SkyWidget`/`NightWidget`/`StarWidget`/`MoonWidget`/`AuroraWidget`/`CloudWidget`/`AtmosphereWidget`/`WaterWidget`/`WindWidget`/`WindParticlesWidget` children ([`weather/components/`](weather/components/API.md)) as `std::unique_ptr` and calls their `renderContent()` entry points inside tabs; those child windows are not registered separately.
+- **Weather composition:** [`weather/WeatherWidget`](weather/API.md) owns its `LightWidget`/`SkyWidget`/`NightWidget`/`StarWidget`/`MoonWidget`/`AuroraWidget`/`CloudWidget`/`AtmosphereWidget`/`AtmosphericSdfWidget`/`WaterWidget`/`WindWidget`/`WindParticlesWidget` children ([`weather/components/`](weather/components/API.md)) as `std::unique_ptr` and calls their `renderContent()` entry points inside tabs; those child windows are not registered separately.
 - **Registry lifetime:** `WidgetManager::addWidget` takes `shared_ptr` and is the owner of the panel objects; it still does not own the edited application state.
 - **Initial visibility:** `Widget` starts hidden; panels that must be visible on startup (e.g. `GraphicsQualityWidget`) set `isOpen` themselves.
 - **Deferred rebuilds:** `TreeWidget` coalesces edits and publishes through `ApplyCallback`; `SceneManager` owns the in-place rebuild.

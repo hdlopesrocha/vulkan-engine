@@ -9,6 +9,7 @@
 #include "components/AuroraWidget.hpp"
 #include "components/CloudWidget.hpp"
 #include "components/AtmosphereWidget.hpp"
+#include "components/AtmosphericSdfWidget.hpp"
 #include "components/WaterWidget.hpp"
 #include "components/WindWidget.hpp"
 #include "components/WindParticlesWidget.hpp"
@@ -32,6 +33,8 @@ WeatherWidget::WeatherWidget(weather::WeatherSystem* weatherSystem,
     auroraWidget = std::make_unique<AuroraWidget>(sky.aurora);
     cloudWidget = std::make_unique<CloudWidget>(clouds);
     atmosphereWidget = std::make_unique<AtmosphereWidget>(atmosphere);
+    atmosphericSdfWidget =
+        std::make_unique<AtmosphericSdfWidget>(atmosphere.atmosphericSdf);
     waterWidget = std::make_unique<WaterWidget>(waterRenderer, waterParams);
     windWidget = std::make_unique<WindWidget>(vegetationRenderer, settings);
     windParticlesWidget =
@@ -56,11 +59,11 @@ void WeatherWidget::render() {
                                                  ImVec2(1360.0f, 760.0f));
     if (!wg.visible()) return;
 
-    weather_ui::Context ctx{*weather,       *lightWidget,         *skyWidget,
-                            *nightWidget,   *starWidget,          *moonWidget,
-                            *auroraWidget,  *cloudWidget,         *atmosphereWidget,
-                            *waterWidget,   *windWidget,          *windParticlesWidget,
-                            livePreview};
+    weather_ui::Context ctx{*weather,              *lightWidget,      *skyWidget,
+                            *nightWidget,          *starWidget,       *moonWidget,
+                            *auroraWidget,         *cloudWidget,      *atmosphereWidget,
+                            *atmosphericSdfWidget, *waterWidget,      *windWidget,
+                            *windParticlesWidget,  livePreview};
 
     if (ImGui::BeginTabBar("##WeatherTabs", ImGuiTabBarFlags_Reorderable)) {
         if (ImGui::BeginTabItem("Weather")) {
@@ -105,6 +108,10 @@ void WeatherWidget::render() {
         }
         if (ImGui::BeginTabItem("Atmosphere")) {
             weather_ui::drawAtmosphereTab(ctx);
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Atmospheric SDF")) {
+            weather_ui::drawAtmosphericSdfTab(ctx);
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Water")) {

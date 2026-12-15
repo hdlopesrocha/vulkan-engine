@@ -2,6 +2,7 @@
 
 #include <glm/glm.hpp>
 
+#include "AtmosphericSdfSettings.hpp"
 #include "AtmosphereQuality.hpp"
 
 // Plain-old-data settings for atmospheric depth fog, exponential height fog,
@@ -76,4 +77,11 @@ struct AtmosphereSettings {
     AtmosphereQuality quality = AtmosphereQuality::Medium;
     // Shadow taps along the fog ray (Medium/High). Low always uses 1.
     int volumetricSteps = 2;
+
+    // ── Atmospheric SDF ──────────────────────────────────────────────────
+    // Repeated brush-style SDFs ray marched in the post-process pass before
+    // the atmosphere so fog applies to them. Independent of `enabled` above:
+    // SkySphere packs this block whenever AtmosphereSettings are attached, and
+    // WeatherSystem capture/write never touches it (user-owned/live).
+    AtmosphericSdfSettings atmosphericSdf;
 };

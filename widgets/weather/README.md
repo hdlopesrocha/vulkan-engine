@@ -2,7 +2,7 @@
 
 The single Weather editor window and all weather-specific tab content. The
 window shell only builds the tab bar; `WeatherTabs.*` owns the Weather, Season
-and Snow layouts and wraps the eleven shared panels in
+and Snow layouts and wraps the twelve shared panels in
 [`components/`](components/README.md) for the remaining tabs.
 
 **API reference:** [API.md](API.md)
@@ -14,7 +14,7 @@ and Snow layouts and wraps the eleven shared panels in
 | `WeatherWidget.hpp/.cpp` | Window shell: owns the shared sub-panels, builds the `weather_ui::Context` and draws the tab bar. Rebinds the whole editor to the active scene's own `WeatherSystem` and light collection on a scene switch. |
 | `Context.hpp` | `weather_ui::Context`: borrowed references the window assembles for the tab draw functions. |
 | `WeatherTabs.hpp/.cpp` | Tab content: look selection, editable season palette, dynamic-snow editor and the thin wrappers that call each shared panel's `renderContent()`. |
-| `components/` | The eleven weather component panels owned by the window: Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere, Water, Wind and Wind Trails. See [components/README.md](components/README.md). |
+| `components/` | The twelve weather component panels owned by the window: Lights, Sky, Night, Stars, Moon, Aurora, Clouds, Atmosphere, Atmospheric SDF, Water, Wind and Wind Trails. See [components/README.md](components/README.md). |
 
 ## Tabs
 
@@ -31,6 +31,7 @@ and Snow layouts and wraps the eleven shared panels in
 | Aurora | `AuroraWidget::renderContent()` — master toggle plus the IFS-curtain intensity, speed, coverage, height, twist, glow, iterations and low/high ribbon colours. |
 | Clouds | `CloudWidget::renderContent()` |
 | Atmosphere | `AtmosphereWidget::renderContent()` |
+| Atmospheric SDF | `AtmosphericSdfWidget::renderContent()` — repeated brush-style SDFs (mode/repetition/seed/spacing/jitter/max distance/steps/fade), shape type plus scale, rotation and type-specific primitive parameters, and colour/opacity/emission/roughness. |
 | Water | `WaterWidget::renderContent()` |
 | Wind | `WindWidget::renderContent()` |
 | Wind Trails | `WindParticlesWidget::renderContent()` — trail presentation from `Settings::windParticles` plus the shared wind field. |
@@ -40,7 +41,10 @@ The four celestial tabs edit the matching `NightSettings`, `StarSettings`,
 (`sky.night`, `sky.stars`, `sky.moon`, `sky.aurora`), so the weather system can
 blend each group independently. The Season tab also exposes the selected
 palette's `aurora` block for blending; the Aurora tab is the immediate live
-editor.
+editor. The Atmospheric SDF tab edits the independent
+`AtmosphereSettings::atmosphericSdf` block live: it is not part of
+`WeatherSystem` state or the season palettes, and `SkySphere` reads it every
+frame.
 
 Season and Snow edits call `WeatherSystem::notifySeasonEdited()` while Live
 Preview is on; otherwise they wait for Apply Now. Lights and the weather panels

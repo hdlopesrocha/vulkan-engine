@@ -39,17 +39,19 @@ parameters, binding 3 `CompositePrimitiveGpu[]`. The three are always bound;
 when `xComposite.x == 0` `brushDistance()` keeps the original single-primitive
 path.
 
-Include order: `BrushSdf.glsl` pulls `../noise/Perlin.glsl`, `../sdf/SdfNoise.glsl` and `../sdf/effects/Effects.glsl` itself, then includes `CompositeBrushSdf.glsl` at the end. It requires no other include.
+Include order: `BrushSdf.glsl` pulls `../noise/Perlin.glsl`, `../sdf/SdfNoise.glsl` and `../sdf/effects/Effects.glsl` itself, includes `BrushSdfPrimitives.glsl`, then includes `CompositeBrushSdf.glsl` at the end. It requires no other include.
+
+`BrushSdfPrimitives.glsl` is a pure-function include (guard `BRUSH_SDF_PRIMITIVES_GLSL`, no UBO/binding, no Perlin/effects/composite dependency): transform helpers, primitive distance functions and `brushPrimitiveAt()`. Consumers that only need the shapes (for example `weather/AtmosphericSdf.glsl`) include it directly and supply their own placement transform.
 
 ## Functions
 
-### Transform helpers
+### Transform helpers (`BrushSdfPrimitives.glsl`)
 
 - `vec3 brushRotate(vec3 v, vec4 q)` — rotate by a quaternion `(xyz, w)`.
 - `vec3 brushRotateInv(vec3 v, vec4 q)` — inverse rotation (conjugate).
 - `vec3 brushModelVertex(vec3 local, vec3 xlate, vec3 s, vec4 rot)` — local unit vertex → world: `xlate + brushRotate(local * s, rot)`.
 
-### Primitive distance functions
+### Primitive distance functions (`BrushSdfPrimitives.glsl`)
 
 - `float brushSdBox(vec3 p, vec3 halfExtents)` — box SDF.
 - `float brushSdCapsule(vec3 p, vec3 a, vec3 b, float r)` — capsule between two points.
@@ -67,9 +69,9 @@ Include order: `BrushSdf.glsl` pulls `../noise/Perlin.glsl`, `../sdf/SdfNoise.gl
 - `float brushSdRegularPolygon(vec2 p, float sides, float radius)` — regular N-gon in XY with first vertex on +X and circumradius `radius`; O(1) symmetry fold into one edge sector. Clamps `sides >= 3` and `radius >= 1e-4`.
 - `float brushSdPrism(vec3 p, float sides, float radius, float halfDepth)` — generic regular prism: the XY polygon extruded along local Z from `-halfDepth` to `+halfDepth`. Clamps `sides >= 3`, `radius >= 1e-4` and `halfDepth >= 1e-4`.
 
-### Dispatch and sweep
+### Dispatch (`BrushSdfPrimitives.glsl`) and sweep (`BrushSdf.glsl`)
 
-- `float brushPrimitiveAt(vec3 p, vec3 xlate, vec3 scale, vec4 rot, uint type, vec4 params0, vec4 params1, float bevel)` — evaluates one `xFlags.x` primitive in its own frame.
+- `float brushPrimitiveAt(vec3 p, vec3 xlate, vec3 scale, vec4 rot, uint type, vec4 params0, vec4 params1, float bevel)` — evaluates one `xFlags.x` primitive in its own frame (pure function; shared by `BrushSdf.glsl` and `weather/AtmosphericSdf.glsl`).
 - `float brushRawDistanceShape(vec3 p, vec3 translate, vec3 sweepStart, vec3 scale, vec4 rot, uint type, vec4 params0, vec4 params1, bool sweep, float bevel)` — primitive field with the CPU sweep trail resolved.
 - `float brushRawDistance(vec3 p)` — `brushRawDistanceShape()` using the source brush entry.
 - `float brushTargetRawDistance(vec3 p)` — target operand for two-SDF interpolation.
@@ -116,4 +118,5 @@ constructors and `CompositePrimitiveGpu::params0`:
 - The generic prism (`sdfType` 12) mirrors the CPU prism exactly using the same `-pi/N` fold and local-XY/`+Z` extrusion convention, so the preview and the applied octree field agree.
 - Sweep parity holds only for uniform scale; the start/end transforms share scale and rotation.
 - Effects return a domain warp or a distance offset; the Lipschitz divisor is applied here, not by the effect.
-- Consumers: [`../../renderer/brush/BrushSdf.frag`](../../renderer/brush/BrushSdf.frag) and [`../octree/RaymarchPrelude.glsl`](../octree/RaymarchPrelude.glsl). Related API: [`../sdf/effects/API.md`](../sdf/effects/API.md), [`../octree/API.md`](../octree/API.md), [`../../ubo/API.md`](../../ubo/API.md).
+- `BrushSdfPrimitives.glsl` must stay free of UBO, Perlin, effect and composite references so non-brush stages (the atmospheric SDF post composite) can include it without pulling the brush descriptor set. Its primitives are moved verbatim from `BrushSdf.glsl` and remain the single source of shape definitions.
+- Consumers: [`../../renderer/brush/BrushSdf.frag`](../../renderer/brush/BrushSdf.frag), [`../octree/RaymarchPrelude.glsl`](../octree/RaymarchPrelude.glsl), and (via `BrushSdfPrimitives.glsl`) [`../weather/API.md`](../weather/API.md) (`AtmosphericSdf.glsl`). Related API: [`../sdf/effects/API.md`](../sdf/effects/API.md), [`../octree/API.md`](../octree/API.md), [`../../ubo/API.md`](../../ubo/API.md).
