@@ -35,14 +35,13 @@
 // water renderer compute depth from the terrain SDF.
 class OpenWorldLoader : public SceneLoaderCallback {
 public:
-    // Real-world scale (world units are metres): a 120 m tessellation
-    // frontier and 256 tiles across give a 30,720 m (30.7 km) square map.
-    // The octree subdivision lands exactly on 120 m leaves, so the tree is
-    // not oversampled; the frontier is 3.75x MainSceneLoader's 32 m and the
-    // map is 3.75x wider, keeping the node count unchanged.
-    static constexpr float kTileSize = 120.0f;
-    static constexpr int kTiles = 256;
-    static constexpr float kHalfExtent = 0.5f * kTileSize * kTiles; // 15,360 m
+    // Real-world scale (world units are metres): a 16 m tessellation
+    // frontier and 512 tiles across give an 8,192 m (8.2 km) square map.
+    // The octree subdivision lands exactly on 16 m leaves, so the tree is
+    // not oversampled.
+    static constexpr float kTileSize = 16.0f;
+    static constexpr int kTiles = 512; // 16 m * 512 tiles = 8,192 m (8.2 km)
+    static constexpr float kHalfExtent = 0.5f * kTileSize * kTiles; // 8,192 m
     // MainScene HeightMap noise relief (also used to frame the camera; the
     // actual terrain stays well below the nominal 2,048 m relief scale).
     static constexpr float kPeakHeight = 2048.0f;
@@ -133,7 +132,7 @@ public:
         // Ocean foreground outside the coast, looking across the island at the
         // mountain range. The pose is expressed in summit heights / island
         // half-extents so it tracks the world scale; the 40 km far plane keeps
-        // the whole 30.7 km map visible from that distance.
+        // the whole 8.2 km map visible from that distance.
         SceneCameraPose pose = makeSceneCameraPose(
             glm::vec3(0.0f, 1.2f * kPeakHeight, 0.93f * kHalfExtent),
             0.0f, -10.0f, 0.0f);

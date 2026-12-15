@@ -156,8 +156,8 @@ Full Main scene loader: heightmap terrain clipped to a spherical map volume, wat
 
 ### `OpenWorldLoader` (`OpenWorldLoader.hpp`)
 
-Inigo Quilez fBM SDF open-world loader: a 30.7 km square terrain generated directly as a signed distance field by `OpenWorldSurface` (MainScene HeightMap noise parameters: amplitude 2048, frequency 1/4096, offset -64, 16 octaves, gain 0.5) and clipped to the map box, with an exact shoreline water clip; derives from `SceneLoaderCallback`.
-- `static constexpr float kTileSize = 120.0f`, `kHalfExtent = 0.5f * kTileSize * kTiles`, `kPeakHeight = 2048.0f` (nominal Main relief used for camera framing), `kMinY = -1024.0f`, `kMaxY = 4096.0f`, `kWaterLevel = 0.0f`; `static constexpr int kTiles = 256` — world-scale constants.
+Inigo Quilez fBM SDF open-world loader: an 8.2 km square terrain generated directly as a signed distance field by `OpenWorldSurface` (MainScene HeightMap noise parameters: amplitude 2048, frequency 1/4096, offset -64, 16 octaves, gain 0.5) and clipped to the map box, with an exact shoreline water clip; derives from `SceneLoaderCallback`.
+- `static constexpr float kTileSize = 16.0f`, `kHalfExtent = 0.5f * kTileSize * kTiles` (8,192 m), `kPeakHeight = 2048.0f` (nominal Main relief used for camera framing), `kMinY = -1024.0f`, `kMaxY = 4096.0f`, `kWaterLevel = 0.0f`; `static constexpr int kTiles = 512` — world-scale constants.
 - `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — constructs a default `OpenWorldSurface`, clips it with a `BoxDistanceFunction` map boundary through `IntersectedDistanceFunction`, stamps the terrain and builds the water clip with `OctreeDifferenceFunction`.
 - `SceneCameraPose cameraPose() const override` — ocean view across the map with a 40,960 m far plane.
 
