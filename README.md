@@ -118,6 +118,12 @@ VULKAN_GPU_ASSISTED=1 make run-debug
 Build and run output is already teed to `logs/build.log` and `logs/run.log` by
 the make targets; never redirect it yourself. See [logs/README.md](logs/README.md).
 
+Build, debug, clean, run, shader, cloc, commit and app setup alerts default to
+the spoken TTS voice. Set `ALERT_MODE=notify` for OS desktop notifications
+instead, `ALERT_MODE=both` to send both in parallel, or `ALERT_MODE=off` to
+silence them, e.g. `ALERT_MODE=notify make debug`; see
+[sounds/README.md](sounds/README.md).
+
 ### Agent server
 
 ```sh

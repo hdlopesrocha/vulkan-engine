@@ -5,8 +5,9 @@
 # Usage: say.sh <text...>
 #        say.sh --save <out.mp3> <text...>   synthesize only, no playback
 #
-# `make cloc` and `make commit` use the first form because the spoken text only
-# exists at run time and cannot come from a pre-rendered mp3. The phrase is
+# sounds/alert.sh calls the first form when the alert mode includes TTS, for
+# dynamic text that only exists at run time and cannot come from a pre-rendered
+# mp3 (line count, commit subject, compiler diagnostic). The phrase is
 # synthesized with the same Edge neural voice as the checked-in alerts
 # (en-US-AriaNeural by default, override with SOUND_VOICE) and cached under
 # .dynamic/, so repeated runs are instant. `make sounds` uses --save to render

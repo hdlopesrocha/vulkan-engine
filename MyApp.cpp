@@ -132,32 +132,33 @@ std::pair<Octree::OctreeNodeDataHandler, Octree::OctreeNodeDataHandler> build(Sc
     return { onAdded, onDeleted };
 }
 
-// ── Setup-phase voice alerts ──────────────────────────────────────────────
-// Each setup step below announces itself through the shared alert queue in
-// sounds/ once it has completed: enqueue synchronously on sounds/play.sh
-// (queue order == call order) and leave playback to a detached drainer. This
-// is the same queue and script the Makefile alerts use, so app and build
-// voices serialize instead of overlapping. No-op when the sounds folder is
-// missing (e.g. a standalone copy of bin/).
+// ── Setup-phase alerts ────────────────────────────────────────────────────
+// Each setup step below announces itself through the shared alert front end
+// in sounds/ once it has completed. sounds/alert.sh honors ALERT_MODE (tts by
+// default, notify for an OS notification, both in parallel, or off): in TTS
+// mode it enqueues the checked-in mp3 synchronously on sounds/play.sh (queue
+// order == call order) and leaves playback to a detached drainer, so app and
+// build voices serialize instead of overlapping; notifications are dispatched
+// immediately and independently. This is the same front end the Makefile
+// alerts use, so app and build alerts follow one configuration. No-op when
+// the sounds folder is missing (e.g. a standalone copy of bin/).
 void playSetupAlert(const char* name) {
     namespace fs = std::filesystem;
     static const fs::path script = [] {
         std::error_code ec;
-        for (const char* candidate : {"../sounds/play.sh", "sounds/play.sh"})
+        for (const char* candidate : {"../sounds/alert.sh", "sounds/alert.sh"})
             if (fs::exists(candidate, ec)) return fs::weakly_canonical(candidate, ec);
         return fs::path{};
     }();
     if (script.empty()) return;
 
-    const fs::path sound = script.parent_path() / (std::string(name) + ".mp3");
-    std::string cmd = "sh '" + script.string() + "' --enqueue '" + sound.string() + "'";
-    cmd += " </dev/null >/dev/null 2>&1; nohup sh '" + script.string()
-         + "' --drain </dev/null >/dev/null 2>&1 &";
+    std::string cmd = "sh '" + script.string() + "' '" + name + "'";
+    cmd += " </dev/null >/dev/null 2>&1";
     // Best-effort: a failed spawn must not affect startup, but keep the result
     // checked so a broken sounds/ script is at least visible in the log.
     const int spawnResult = std::system(cmd.c_str());
     if (spawnResult != 0) {
-        std::cerr << "[Alert] failed to enqueue sound '" << name
+        std::cerr << "[Alert] failed to dispatch alert '" << name
                   << "' (system returned " << spawnResult << ")\n";
     }
 }

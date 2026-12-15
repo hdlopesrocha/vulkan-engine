@@ -9,12 +9,12 @@
 # strictly one at a time in request-time order: entry names start with a
 # nanosecond timestamp, so a directory sort is chronological.
 #
-# Enqueue is synchronous on purpose. The Makefile PLAY_SOUND macro and the
-# app's setup alerts (playSetupAlert in MyApp.cpp) call it in program order
-# and only background the drainer, so queue order matches request order even
-# with several producers (make and the app share this one queue and play no
-# voices in parallel). Stored paths are absolute so any drainer can play
-# them regardless of its working directory.
+# Enqueue is synchronous on purpose. sounds/alert.sh (used by the Makefile
+# PLAY_SOUND macro and the app's setup alerts in MyApp.cpp) calls it in
+# program order and only backgrounds the drainer, so queue order matches
+# request order even with several producers (make and the app share this one
+# queue and play no voices in parallel). Stored paths are absolute so any
+# drainer can play them regardless of its working directory.
 #
 # A single player lock (.queue.lock) makes sure only one process plays at a
 # time; waiting happens in the background, so builds and the app never block
