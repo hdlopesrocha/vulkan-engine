@@ -41,7 +41,7 @@ public:
 
     // Shared primitive labels for the main brush editor and the interpolation
     // target window. Index = BrushEntry::sdfType.
-    static constexpr int kSdfTypeCount = 12;
+    static constexpr int kSdfTypeCount = 13;
     static const char* sdfTypeNames[];
 
 private:

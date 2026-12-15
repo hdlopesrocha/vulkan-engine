@@ -7,7 +7,7 @@ struct CompositePrimitiveGpu {
     vec4 translate;    // xyz = world translate
     vec4 scale;        // xyz = primitive scale
     vec4 rotation;     // quaternion xyzw
-    vec4 params0;      // capsule a/r or torus radii or tapered radii
+    vec4 params0;      // capsule a/r, torus radii, tapered radii, or prism sides/radius/halfDepth
     vec4 params1;      // capsule b/w
     vec4 effect0;      // amplitude, frequency, threshold, cellSize
     vec4 effect1;      // brightness, contrast, unused, unused

@@ -14,7 +14,8 @@ edited or serialized.
 ## CPU model
 
 `CompositePrimitive` carries the SDF-relevant subset of `BrushEntry` (primitive
-id, transform, radii, effect, sweep, SVG path, material). Every operation owns
+id, transform, capsule/torus/tapered/prism parameters, effect, sweep, SVG path,
+material). Every operation owns
 its own parameter structure as a `std::variant`: `UnionParameters`,
 `IntersectionParameters` and `SubtractionParameters` have no tunable fields;
 `SmoothOperationParameters` holds the blend radius `k` and `BlendParameters`
@@ -45,7 +46,7 @@ single-primitive behaviour is exactly preserved.
 `validateCompositeBrush()` checks root and operand references, requires at
 least two operands for union/intersection and exactly two for subtraction,
 rejects non-finite smoothing radii/blend factors, invalid primitive ids
-(`sdfType` outside 0..11) and cycles (three-state depth-first walk with a
+(`sdfType` outside 0..12) and cycles (three-state depth-first walk with a
 configurable depth limit of 64). Subtraction and Blend require exactly two
 operands. Compilation refuses any invalid composition.
 
@@ -86,6 +87,11 @@ are reserved before their children are emitted. Smooth operations add one
 `vec4` record per operation to the parameter array and store its index in the
 instruction.
 
+Primitive-specific GPU packing: capsule/tapered-capsule use `params0 =
+(capsuleA, radius)`, torus and tapered-cylinder store radii in `params0.xy`,
+and prism (`sdfType 12`) packs `params0 = (float(prismSides), prismRadius,
+prismHalfDepth, 0)`. `flags.x` carries the clamped primitive id `0..12`.
+
 ## GPU representation and execution
 
 * `vulkan/ssbo/CompositeInstruction.hpp` / `shaders/ssbo/CompositeInstruction.glsl` — 5 × uint32, std430 stride 20 B.
@@ -119,18 +125,22 @@ or descriptor recreation happens at runtime.
 ## Serialization
 
 `CompositeBrushSerializer` writes a versioned binary record of primitives,
-operations, parameter kinds, operand order and the root reference. It rejects
-bad magic/version, truncated input, excessive counts and trailing bytes.
-Deserialization rebuilds the recursive CPU model; the GPU program is then
-recompiled from it. Primitive ids and effect fields map 1:1 to `BrushEntry`,
-so existing primitive parameters survive unchanged.
+operations, parameter kinds, operand order and the root reference. The format
+is magic `CMPSDFB2`, version 2; each primitive record appends `prismSides`,
+`prismRadius` and `prismHalfDepth` after `svgTintFromFill`. It rejects bad
+magic/version (including v1 files), truncated input, excessive counts and
+trailing bytes. Deserialization rebuilds the recursive CPU model; the GPU
+program is then recompiled from it. Primitive ids and effect fields map 1:1 to
+`BrushEntry`, so existing primitive parameters survive unchanged.
 
 ## Tests and limitations
 
-`scripts/test_composite_brush.sh` runs `tests/composite_brush_test.cpp` (60
-checks): CPU evaluation of all operation shapes (including Blend) and nesting, compilation order
-and ranges, validation/cycles, serialization round-trip, dirty caching, and a
-line-by-line CPU twin of the GLSL evaluator compared against CPU evaluation.
+`scripts/test_composite_brush.sh` runs `tests/composite_brush_test.cpp` (60+
+checks): CPU evaluation of all operation shapes (including Blend) and nesting,
+compilation order and ranges, validation/cycles, serialization round-trip and
+header/trailing checks, dirty caching, prism primitive validation/GPU packing/
+CPU evaluation/serialization, and a line-by-line CPU twin of the GLSL
+evaluator compared against CPU evaluation.
 
 Current limitations:
 

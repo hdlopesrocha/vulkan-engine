@@ -15,13 +15,15 @@
 //   xScale     : xyz = model.scale (Behavior per primitive, see BrushSdf.glsl)
 //   xRotation  : quaternion (x, y, z, w) of model.quaternion
 //   xParams0   : primitive params: capsule a.xyz / r1 in w, torus R,r in xy,
-//                tapered radii r1,r2 in xy (per-sdfType convention)
+//                tapered radii r1,r2 in xy, prism x = sides (N >= 3),
+//                y = circumradius, z = half depth along local Z (per-sdfType
+//                convention)
 //   xParams1   : capsule b.xyz / r2 in w
 //   xEffect0   : amplitude, frequency, threshold, cellSize
 //   xEffect1   : brightness, contrast, unused, unused
 //   xSweepStart: xyz = previous world translate (sweep trail start)
 //   xBounds    : xyz = world bounding sphere center, w = radius
-//   xFlags     : x = sdfType (0..11), y = effectType + 1 (0 = no effect),
+//   xFlags     : x = sdfType (0..12), y = effectType + 1 (0 = no effect),
 //                z = material index (texture array layer), w = sweepMode
 //   xHsv       : xyz = paint tint HSV
 //   xViewport  : xy = target size in pixels (ray reconstruction)
@@ -48,7 +50,7 @@ struct BrushSdfUBO {
     glm::vec4  targetParams0   = glm::vec4(0.0f);
     glm::vec4  targetParams1   = glm::vec4(0.0f);
     glm::vec4  targetSweepStart= glm::vec4(0.0f);
-    glm::uvec4 targetFlags     = glm::uvec4(0u); // x=sdfType, w=sweep
+    glm::uvec4 targetFlags     = glm::uvec4(0u); // x=sdfType (0..12), w=sweep
     // Sample-scale edge bevel for the tetrahedron (sdfType 11), matching the
     // CPU TetrahedronDistanceFunction: x = current placement, y = target.
     glm::vec4  bevel           = glm::vec4(0.0f);

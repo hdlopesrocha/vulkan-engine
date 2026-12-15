@@ -16,4 +16,5 @@ SDF-driven brush preview. Instead of rasterizing a tessellated brush mesh, `Brus
 - `setCompositeProgram()` uploads a cached `CompiledCompositeBrush` only when its revision changed; the same buffers/descriptor set are reused by `services/CompositeBrushCompute`. See `../../../docs/composite_brush.md`.
 - Color and front-depth views are exposed per frame in flight, so recording a new preview never races a frame still sampling the old target.
 - A radius of zero or less disables the preview and the PAINT/REMOVE intersection test for that frame.
+- `updateParams()` packs the per-`sdfType` primitive parameters (0..12) for both the source entry and its interpolation target; the generic prism (`sdfType` 12) uses `params0 = sides, circumradius, half depth, 0`.
 - Shaders: `../../../shaders/renderer/Fullscreen.vert` and `../../../shaders/renderer/brush/BrushSdf.frag`.

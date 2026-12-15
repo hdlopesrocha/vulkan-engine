@@ -27,8 +27,8 @@ layout(std140, set = 1, binding = 0) uniform BrushSdfBlock {
     vec4  xTranslate;
     vec4  xScale;
     vec4  xRotation;     // quaternion xyzw
-    vec4  xParams0;
-    vec4  xParams1;
+    vec4  xParams0;      // primitive params (prism: sides, radius, halfDepth)
+    vec4  xParams1;      // capsule b.xyz / r2 in w
     vec4  xEffect0;      // amplitude, frequency, threshold, cellSize
     vec4  xEffect1;      // brightness, contrast, unused, unused
     vec4  xSweepStart;   // xyz = previous world translate
@@ -261,6 +261,38 @@ float brushSdTetrahedronWorld(vec3 p, vec3 xlate, vec3 s, vec4 rot, float bevel)
     return (inside ? -dist : dist) - bevel;
 }
 
+// Regular N-gon in XY with circumradius `radius`, first vertex on +X. O(1)
+// symmetry fold: rotate by -pi/N so the edge normal sits on +X, fold the angle
+// into [-pi/N, pi/N] and measure the folded point against the edge half-planes
+// (apothem a = R cos(pi/N), edge half-length e = R sin(pi/N)).
+float brushSdRegularPolygon(vec2 p, float sides, float radius) {
+    float n = max(sides, 3.0);
+    radius = max(radius, 1e-4);
+    float an = 3.14159265358979323846 / n;
+    float c0 = cos(an), s0 = sin(an);
+    vec2 p1 = vec2(c0 * p.x + s0 * p.y, -s0 * p.x + c0 * p.y); // rotate by -an (edge normal -> +X)
+    if (dot(p1, p1) < 1e-12) return -radius * cos(an); // atan(0, 0) is undefined; centre is -apothem
+    float theta = atan(p1.y, p1.x);
+    float period = 2.0 * an;
+    float phi = mod(theta + an, period) - an;
+    float delta = phi - theta;
+    float cd = cos(delta), sd = sin(delta);
+    vec2 q = vec2(cd * p1.x - sd * p1.y, sd * p1.x + cd * p1.y);
+    float a = radius * cos(an);
+    float e = radius * sin(an);
+    if (q.x <= a && abs(q.y) <= e) return q.x - a;
+    return length(vec2(max(q.x - a, 0.0), max(abs(q.y) - e, 0.0)));
+}
+
+// Generic N-sided regular prism: the XY polygon extruded along local Z from
+// -halfDepth to +halfDepth. Exact extrusion of the 2D distance.
+float brushSdPrism(vec3 p, float sides, float radius, float halfDepth) {
+    float d2 = brushSdRegularPolygon(p.xy, max(sides, 3.0), max(radius, 1e-4));
+    float dz = abs(p.z) - max(halfDepth, 1e-4);
+    vec2 w = vec2(max(d2, 0.0), max(dz, 0.0));
+    return length(w) + min(max(d2, dz), 0.0);
+}
+
 // ── Primitive dispatch (sdfType → local-space field) ────────────────────────
 // `xlate` is the primitive's own world translate so the sweep path can
 // evaluate the START placement with the same routine.
@@ -290,6 +322,8 @@ float brushPrimitiveAt(vec3 p, vec3 xlate, vec3 scale, vec4 rot,
         return brushSdTaperedCylinder(pos / s, params0.x, params0.y, 0.5) * minS;
     } else if (type == 11u) {  // Tetrahedron (exact face planes, sampled-scale edge bevel)
         return brushSdTetrahedronWorld(p, xlate, s, rot, bevel);
+    } else if (type == 12u) {  // Prism (params0 = sides, radius, halfDepth)
+        return brushSdPrism(pos / s, params0.x, params0.y, params0.z) * minS;
     }                          // 9 = Tapered capsule, 10 = SVG (unsupported preview)
     return brushSdTaperedCapsule(pos / s, params0.xyz, params1.xyz, params0.w, params1.w) * minS;
 }

@@ -169,13 +169,25 @@ agentjson::Value agentBrushJson(const BrushEntry& e, int index, bool selected) {
     out["hsv"] = agentVec3(e.hsv);
     out["sweepMode"] = agentjson::Value(e.sweepMode);
     out["previousPosition"] = agentVec3(e.previousTranslate);
+    out["prismSides"] = agentjson::Value(static_cast<double>(e.prismSides));
+    out["prismRadius"] = agentjson::Value(e.prismRadius);
+    out["prismHalfDepth"] = agentjson::Value(e.prismHalfDepth);
     return out;
 }
 
 bool agentApplyBrushFields(const agentjson::Value& src, BrushEntry& e, std::string& error) {
     const agentjson::Value* sdfType = src.find("sdfType");
     if (sdfType && sdfType->isNumber())
-        e.sdfType = std::clamp(static_cast<int>(sdfType->asNumber()), 0, 11);
+        e.sdfType = std::clamp(static_cast<int>(sdfType->asNumber()), 0, 12);
+    if (const agentjson::Value* prismSides = src.find("prismSides"))
+        if (prismSides->isNumber())
+            e.prismSides = std::clamp(static_cast<int>(prismSides->asNumber()), 3, 256);
+    if (const agentjson::Value* prismRadius = src.find("prismRadius"))
+        if (prismRadius->isNumber())
+            e.prismRadius = std::max(static_cast<float>(prismRadius->asNumber()), 1.0e-4f);
+    if (const agentjson::Value* prismHalfDepth = src.find("prismHalfDepth"))
+        if (prismHalfDepth->isNumber())
+            e.prismHalfDepth = std::max(static_cast<float>(prismHalfDepth->asNumber()), 1.0e-4f);
 
     const agentjson::Value* mode = src.find("mode");
     if (const agentjson::Value* brushMode = src.find("brushMode")) mode = brushMode;

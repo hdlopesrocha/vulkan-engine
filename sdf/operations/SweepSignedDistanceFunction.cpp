@@ -10,6 +10,7 @@
 #include "../primitives/CylinderDistanceFunction.hpp"
 #include "../primitives/TaperedCylinderDistanceFunction.hpp"
 #include "../primitives/TaperedCapsuleDistanceFunction.hpp"
+#include "../primitives/PrismDistanceFunction.hpp"
 #include "../primitives/SvgPolygonDistanceFunction.hpp"
 
 template<typename T>
@@ -85,4 +86,5 @@ template class SweepSignedDistanceFunction<ConeDistanceFunction>;
 template class SweepSignedDistanceFunction<CylinderDistanceFunction>;
 template class SweepSignedDistanceFunction<TaperedCylinderDistanceFunction>;
 template class SweepSignedDistanceFunction<TaperedCapsuleDistanceFunction>;
+template class SweepSignedDistanceFunction<PrismDistanceFunction>;
 template class SweepSignedDistanceFunction<SvgPolygonDistanceFunction>;

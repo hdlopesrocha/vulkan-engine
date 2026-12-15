@@ -214,6 +214,10 @@ void BrushSdfRenderer::updateParams(uint32_t frameIndex, const BrushEntry& entry
             u.params0 = glm::vec4(entry.capsuleA, entry.taperedCapsuleRadii.x);
             u.params1 = glm::vec4(entry.capsuleB, entry.taperedCapsuleRadii.y);
             break;
+        case 12: // Prism
+            u.params0 = glm::vec4(static_cast<float>(entry.prismSides),
+                                  entry.prismRadius, entry.prismHalfDepth, 0.0f);
+            break;
         default:
             break;
     }
@@ -224,7 +228,7 @@ void BrushSdfRenderer::updateParams(uint32_t frameIndex, const BrushEntry& entry
     u.sweepStart = glm::vec4(sweepStart, 1.0f);
     u.bounds = glm::vec4(boundsCenter, boundsRadius);
     u.flags = glm::uvec4(
-        static_cast<uint32_t>(std::clamp(entry.sdfType, 0, 11)),
+        static_cast<uint32_t>(std::clamp(entry.sdfType, 0, 12)),
         entry.useEffect ? static_cast<uint32_t>(std::clamp(entry.effectType, 0, 5)) + 1u : 0u,
         static_cast<uint32_t>(entry.materialIndex < 0 ? 0 : entry.materialIndex),
         entry.sweepMode ? 1u : 0u);
@@ -254,12 +258,16 @@ void BrushSdfRenderer::updateParams(uint32_t frameIndex, const BrushEntry& entry
             u.targetParams0 = glm::vec4(target.capsuleA, target.taperedCapsuleRadii.x);
             u.targetParams1 = glm::vec4(target.capsuleB, target.taperedCapsuleRadii.y);
             break;
+        case 12: // Prism
+            u.targetParams0 = glm::vec4(static_cast<float>(target.prismSides),
+                                        target.prismRadius, target.prismHalfDepth, 0.0f);
+            break;
         default:
             break;
     }
     u.targetSweepStart = glm::vec4(target.sweepMode ? targetSweepStart : target.translate, 1.0f);
     u.targetFlags = glm::uvec4(
-        static_cast<uint32_t>(std::clamp(target.sdfType, 0, 11)), 0u, 0u,
+        static_cast<uint32_t>(std::clamp(target.sdfType, 0, 12)), 0u, 0u,
         target.sweepMode ? 1u : 0u);
     u.bevel = glm::vec4(tetraBevel(entry.scale, entry.minSize),
                         tetraBevel(target.scale, target.minSize), 0.0f, 0.0f);

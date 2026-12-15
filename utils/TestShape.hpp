@@ -92,6 +92,16 @@ enum class TestShape {
     HexagonalPrism,
     CappedTorus,
     ChainLink,
+    // Generic regular N-sided prism test shapes (N=3..10), one entry each;
+    // the earlier TriangularPrism/HexagonalPrism definitions stay unchanged.
+    Prism3,
+    Prism4,
+    Prism5,
+    Prism6,
+    Prism7,
+    Prism8,
+    Prism9,
+    Prism10,
     Count
 };
 // Dropdown labels for TestShape, in enum order.
@@ -122,7 +132,9 @@ inline constexpr const char* kTestShapeNames[] = {
     "Video Sphere 1", "Video Sphere 2", "Video Sphere 3",
     "Video Cube 1", "Video Cube 2", "Video Cube 3", "Text",
     "Revolve X (Text)", "Revolved Vesica", "Triangular Prism",
-    "Hexagonal Prism", "Capped Torus", "Chain Link"
+    "Hexagonal Prism", "Capped Torus", "Chain Link",
+    "Prism N=3", "Prism N=4", "Prism N=5", "Prism N=6",
+    "Prism N=7", "Prism N=8", "Prism N=9", "Prism N=10"
 };
 static_assert(sizeof(kTestShapeNames) / sizeof(kTestShapeNames[0]) ==
               static_cast<size_t>(TestShape::Count),

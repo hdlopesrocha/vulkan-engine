@@ -116,10 +116,10 @@ All fields are `glm::vec4` unless noted; offsets are sequential from 0 in 16-byt
 | Fields | Notes |
 |---|---|
 | `translate` @0; `scale` @16; `rotation` @32 | xyz translate; xyz scale; rotation quaternion `(x, y, z, w)`. |
-| `params0` @48; `params1` @64 | Primitive parameters, per-`sdfType` convention. |
+| `params0` @48; `params1` @64 | Primitive parameters, per-`sdfType` convention: capsule A/radius, torus radii, tapered radii, or for prism (`sdfType` 12) `x = sides (N >= 3)`, `y = circumradius`, `z = half depth along local Z`, `w = 0`; `params1` holds capsule B / r2. |
 | `effect0` @80; `effect1` @96 | `effect0 = amplitude, frequency, threshold, cellSize`; `effect1 = brightness, contrast, unused, unused`. |
 | `sweepStart` @112; `bounds` @128 | Previous world translate; xyz bounding-sphere center + w radius (`0` = no brush). |
-| `flags` @144 (`glm::uvec4`); `hsv` @160 | `flags = sdfType, effectType + 1, material index, sweepMode`; xyz paint tint HSV. |
+| `flags` @144 (`glm::uvec4`); `hsv` @160 | `flags = sdfType (0..12), effectType + 1, material index, sweepMode`; xyz paint tint HSV. |
 | `viewport` @176; `interp` @192 | `viewport.xy` = target pixels; `interp = factor, enabled`. |
 | `targetTranslate` @208; `targetScale` @224; `targetRotation` @240 | Second SDF interpolation target. |
 | `targetParams0` @256; `targetParams1` @272; `targetSweepStart` @288; `targetFlags` @304 (`glm::uvec4`) | Second SDF parameters and flags. |

@@ -16,6 +16,7 @@
 #include "../primitives/TaperedCylinderDistanceFunction.hpp"
 #include "../primitives/OctahedronDistanceFunction.hpp"
 #include "../primitives/PyramidDistanceFunction.hpp"
+#include "../primitives/PrismDistanceFunction.hpp"
 #include "../primitives/SphereDistanceFunction.hpp"
 #include "../primitives/SvgPolygonDistanceFunction.hpp"
 #include "../primitives/TetrahedronDistanceFunction.hpp"
@@ -92,6 +93,10 @@ void forEachBrushSdfPrimitive(const CompositePrimitive& primitive,
         }
         case 11: brush_factory_detail::applyPrimitive<TetrahedronDistanceFunction>(
                     primitive, model, sweepStart, minSize, callback); break;
+        case 12: brush_factory_detail::applyPrimitive<PrismDistanceFunction>(
+                    primitive, model, sweepStart, minSize, callback,
+                    primitive.prismSides, primitive.prismRadius,
+                    primitive.prismHalfDepth); break;
         default: break;
     }
 }

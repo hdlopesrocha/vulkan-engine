@@ -270,7 +270,9 @@ Brush fields accepted by `brush.add`/`brush.set`/`brush.stroke`:
 
 - `sdfType`: `0` sphere, `1` box, `2` capsule, `3` octahedron, `4` pyramid,
   `5` torus, `6` cone, `7` cylinder, `8` tapered cylinder, `9` tapered
-  capsule, `10` SVG extrusion, `11` tetrahedron
+  capsule, `10` SVG extrusion, `11` tetrahedron, `12` prism
+- prism shape (`sdfType` `12`): `prismSides` (clamped `3..256`), `prismRadius`
+  and `prismHalfDepth` (clamped `>= 1e-4`)
 - `mode`: `add`, `remove`, `paint` (or `brushMode`: `0/1/2`)
 - `layer`: target layer id (default `0`)
 - `material` / `materialIndex`

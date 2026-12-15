@@ -20,7 +20,7 @@
 // Static label arrays for combo boxes
 const char* Brush3dWidget::sdfTypeNames[] = {
     "Sphere", "Box", "Capsule", "Octahedron", "Pyramid", "Torus", "Cone", "Cylinder",
-    "Tapered Cylinder", "Tapered Capsule", "SVG Extrusion", "Tetrahedron"
+    "Tapered Cylinder", "Tapered Capsule", "SVG Extrusion", "Tetrahedron", "Prism"
 };
 const char* Brush3dWidget::brushModeNames[] = { "Add", "Remove", "Paint" };
 const char* Brush3dWidget::layerNames[] = { "Opaque", "Transparent" };
@@ -366,6 +366,27 @@ void Brush3dWidget::renderEntry(int index) {
         if (ImGui::DragFloat3("Point B", &e.capsuleB.x, 1.0f)) dirty = true;
         if (ImGui::DragFloat("Radius A", &e.taperedCapsuleRadii.x, 0.01f, 0.01f, 10.0f)) dirty = true;
         if (ImGui::DragFloat("Radius B", &e.taperedCapsuleRadii.y, 0.01f, 0.01f, 10.0f)) dirty = true;
+    }
+
+    // Generic prism parameters (sdfType 12): regular N-gon extruded along
+    // local Z, normalized in the primitive's local frame and scaled by Scale.
+    if (e.sdfType == 12) {
+        ImGui::Text("Prism Parameters:");
+        if (ImGui::DragInt("Sides (N >= 3)", &e.prismSides, 1.0f, 3, 256)) {
+            dirty = true;
+        }
+        if (e.prismSides < 3) {
+            e.prismSides = 3;
+            dirty = true;
+        }
+        ImGuiHelpers::SetTooltipIfHovered(
+            "Number of polygon sides N (N >= 3). Vertices lie on a circle of Radius.");
+        if (ImGui::DragFloat("Radius", &e.prismRadius, 0.01f, 0.01f, 10.0f)) dirty = true;
+        ImGuiHelpers::SetTooltipIfHovered(
+            "Normalized circumradius of the polygon, scaled by Scale.");
+        if (ImGui::DragFloat("Half Depth", &e.prismHalfDepth, 0.01f, 0.01f, 10.0f)) dirty = true;
+        ImGuiHelpers::SetTooltipIfHovered(
+            "Normalized half extrusion along local Z, scaled by Scale.");
     }
 
     // SVG extrusion parameters (sdfType 10): profile from an uploaded SVG,

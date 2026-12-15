@@ -67,6 +67,10 @@ CompositePrimitiveGpu toGpu(const CompositePrimitive& primitive) {
         case 8: // Tapered cylinder
             gpu.params0 = glm::vec4(primitive.taperedCylinderRadii, 0.0f, 0.0f);
             break;
+        case 12: // Prism
+            gpu.params0 = glm::vec4(static_cast<float>(primitive.prismSides),
+                                    primitive.prismRadius, primitive.prismHalfDepth, 0.0f);
+            break;
         default:
             break;
     }
@@ -76,7 +80,7 @@ CompositePrimitiveGpu toGpu(const CompositePrimitive& primitive) {
     gpu.effect1 = glm::vec4(primitive.effectBrightness, primitive.effectContrast, 0.0f, 0.0f);
     gpu.sweepStart = glm::vec4(primitive.previousTranslate, 1.0f);
     gpu.flags = glm::uvec4(
-        static_cast<uint32_t>(std::clamp(primitive.sdfType, 0, 11)),
+        static_cast<uint32_t>(std::clamp(primitive.sdfType, 0, 12)),
         primitive.useEffect ? static_cast<uint32_t>(std::clamp(primitive.effectType, 0, 5)) + 1u : 0u,
         static_cast<uint32_t>(std::max(primitive.materialIndex, 0)),
         primitive.sweepMode ? 1u : 0u);
@@ -161,7 +165,7 @@ struct Validator {
             if (!walk(i, state, 0)) return result;
         }
         for (uint32_t i = 0; i < brush.primitiveCount(); ++i) {
-            if (brush.primitive(i)->sdfType < 0 || brush.primitive(i)->sdfType > 11) {
+            if (brush.primitive(i)->sdfType < 0 || brush.primitive(i)->sdfType > 12) {
                 fail("invalid primitive sdfType", i);
                 return result;
             }

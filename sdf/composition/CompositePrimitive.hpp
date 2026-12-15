@@ -10,7 +10,7 @@
 // wrapper) can be constructed unchanged. materialIndex/hsv are kept so a
 // composite can still choose the painted material.
 struct CompositePrimitive {
-    int sdfType = 3; // 0 sphere .. 11 tetrahedron, same ids as BrushEntry.
+    int sdfType = 3; // 0 sphere .. 12 prism, same ids as BrushEntry.
     int materialIndex = 0;
 
     glm::vec3 scale = glm::vec3(64.0f);
@@ -35,6 +35,9 @@ struct CompositePrimitive {
     glm::vec2 torusRadii = glm::vec2(0.5f, 0.25f);
     glm::vec2 taperedCylinderRadii = glm::vec2(0.25f, 0.5f);
     glm::vec2 taperedCapsuleRadii = glm::vec2(0.5f, 0.25f);
+    int prismSides = 6;
+    float prismRadius = 1.0f;
+    float prismHalfDepth = 1.0f;
 
     bool sweepMode = false;
     glm::vec3 previousTranslate = glm::vec3(0.0f);

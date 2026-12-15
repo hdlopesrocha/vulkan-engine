@@ -448,6 +448,46 @@ int main() {
         check(!program.valid, "compiler: cyclic composition rejected");
     }
 
+    // ── Prism primitive (sdfType 12) ────────────────────────────────────────
+    {
+        CompositeBrush brush;
+        CompositePrimitive p = primitive(12, glm::vec3(0), glm::vec3(4));
+        p.prismSides = 5;
+        p.prismRadius = 2.5f;
+        p.prismHalfDepth = 1.25f;
+        uint32_t index = brush.addPrimitive(p);
+        brush.setRoot(BrushOperand::primitive(index));
+        check(validateCompositeBrush(brush).valid,
+              "validation: prism sdfType 12 accepted");
+        CompiledCompositeBrush program = compileCompositeBrush(brush);
+        check(program.valid && program.primitives.size() == 1,
+              "prism: compiled primitive record");
+        if (program.valid && program.primitives.size() == 1) {
+            const CompositePrimitiveGpu& gpu = program.primitives[0];
+            check(gpu.flags.x == 12u, "prism: GPU sdfType flag");
+            near(gpu.params0.x, 5.0f, 1e-6f, "prism: sides packed in params0.x");
+            near(gpu.params0.y, 2.5f, 1e-6f, "prism: radius packed in params0.y");
+            near(gpu.params0.z, 1.25f, 1e-6f, "prism: half depth packed in params0.z");
+            near(gpu.params0.w, 0.0f, 1e-6f, "prism: params0.w zero");
+        }
+        CompositeBrushEvaluator evaluator(brush);
+        check(evaluator.valid(), "prism: CPU evaluator accepts primitive");
+        if (evaluator.valid()) {
+            const float center = evaluator.evaluate(glm::vec3(0.0f));
+            const float outside = evaluator.evaluate(glm::vec3(100.0f, 0.0f, 0.0f));
+            check(std::isfinite(center) && center < 0.0f,
+                  "prism: center inside (negative distance)");
+            check(std::isfinite(outside) && outside > 0.0f,
+                  "prism: outside is positive");
+        }
+    }
+    {
+        CompositeBrush brush;
+        uint32_t a = addP(brush, 13, glm::vec3(0), glm::vec3(10));
+        brush.setRoot(BrushOperand::primitive(a));
+        check(!validateCompositeBrush(brush), "validation: sdfType 13 rejected");
+    }
+
     // ── Caching ─────────────────────────────────────────────────────────────
     {
         CompositeBrush brush;
@@ -487,6 +527,12 @@ int main() {
         brush.setRoot(BrushOperand::operation(blend));
 
         std::vector<uint8_t> bytes = serializeCompositeBrush(brush);
+        check(bytes.size() >= 12 &&
+                  std::memcmp(bytes.data(), "CMPSDFB2", 8) == 0,
+              "serialization: v2 magic");
+        uint32_t version = 0;
+        if (bytes.size() >= 12) std::memcpy(&version, bytes.data() + 8, sizeof(version));
+        check(version == 2, "serialization: version 2");
         CompositeBrush loaded;
         check(deserializeCompositeBrush(bytes, loaded), "serialization: valid round trip");
         check(loaded.primitiveCount() == brush.primitiveCount() &&
@@ -508,6 +554,44 @@ int main() {
               "serialization: truncated data rejected");
         bytes[16] ^= 0xff; // corrupt primitive count
         check(!deserializeCompositeBrush(bytes, loaded), "serialization: malformed data rejected");
+
+        CompositeBrush rejected;
+        std::vector<uint8_t> trailing = serializeCompositeBrush(brush);
+        trailing.push_back(0);
+        check(!deserializeCompositeBrush(trailing, rejected),
+              "serialization: trailing bytes rejected");
+        std::vector<uint8_t> badMagic = serializeCompositeBrush(brush);
+        badMagic[7] = '1';
+        check(!deserializeCompositeBrush(badMagic, rejected),
+              "serialization: bad magic rejected");
+        std::vector<uint8_t> badVersion = serializeCompositeBrush(brush);
+        const uint32_t oldVersion = 1;
+        std::memcpy(badVersion.data() + 8, &oldVersion, sizeof(oldVersion));
+        check(!deserializeCompositeBrush(badVersion, rejected),
+              "serialization: bad version rejected");
+    }
+    {
+        CompositeBrush brush;
+        CompositePrimitive p = primitive(12, glm::vec3(1, 2, 3), glm::vec3(5));
+        p.prismSides = 8;
+        p.prismRadius = 3.5f;
+        p.prismHalfDepth = 0.75f;
+        uint32_t index = brush.addPrimitive(p);
+        brush.setRoot(BrushOperand::primitive(index));
+        std::vector<uint8_t> bytes = serializeCompositeBrush(brush);
+        CompositeBrush loaded;
+        check(deserializeCompositeBrush(bytes, loaded),
+              "serialization: prism round trip succeeds");
+        check(loaded.primitiveCount() == 1 && loaded.hasRoot(),
+              "serialization: prism model shape preserved");
+        if (loaded.primitiveCount() == 1) {
+            const CompositePrimitive* q = loaded.primitive(0);
+            check(q && q->sdfType == 12, "serialization: prism sdfType preserved");
+            check(q && q->prismSides == 8, "serialization: prism sides preserved");
+            check(q && q->prismRadius == 3.5f, "serialization: prism radius preserved");
+            check(q && q->prismHalfDepth == 0.75f,
+                  "serialization: prism half depth preserved");
+        }
     }
 
     // ── CPU vs GPU-interpreter agreement ────────────────────────────────────

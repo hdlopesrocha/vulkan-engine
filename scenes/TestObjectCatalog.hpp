@@ -45,6 +45,7 @@
 #include "../sdf/primitives/TaperedCapsuleDistanceFunction.hpp"
 #include "../sdf/primitives/TriangularPrismDistanceFunction.hpp"
 #include "../sdf/primitives/HexagonalPrismDistanceFunction.hpp"
+#include "../sdf/primitives/PrismDistanceFunction.hpp"
 #include "../sdf/primitives/CappedTorusDistanceFunction.hpp"
 #include "../sdf/primitives/ChainLinkDistanceFunction.hpp"
 #include "../sdf/primitives/Vesica2DDistanceFunction.hpp"
@@ -701,6 +702,25 @@ public:
                 std::cout << "\topaqueLayer.add(chain link)" << std::endl;
                 ChainLinkDistanceFunction function(
                     0.42f, 0.28f, 0.16f, model, tileSize);
+                opaqueLayer.apply(AddSignedDistanceOperation(), function,
+                                  SimpleBrush(7), TriplanarMappingPainter(),
+                                  tileSize, simplifier, opaqueUpdateHandler,
+                                  opaqueDeleteHandler);
+                break;
+            }
+            case TestShape::Prism3:
+            case TestShape::Prism4:
+            case TestShape::Prism5:
+            case TestShape::Prism6:
+            case TestShape::Prism7:
+            case TestShape::Prism8:
+            case TestShape::Prism9:
+            case TestShape::Prism10: {
+                const int sides = 3 + (static_cast<int>(shape) -
+                                       static_cast<int>(TestShape::Prism3));
+                std::cout << "\topaqueLayer.add(prism N=" << sides << ")" << std::endl;
+                PrismDistanceFunction function(
+                    sides, 1.0f, 1.0f, model, tileSize);
                 opaqueLayer.apply(AddSignedDistanceOperation(), function,
                                   SimpleBrush(7), TriplanarMappingPainter(),
                                   tileSize, simplifier, opaqueUpdateHandler,

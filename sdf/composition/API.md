@@ -24,7 +24,7 @@ struct BrushOperand {
     static BrushOperand operation(uint32_t index);
 };
 
-struct CompositePrimitive { /* BrushEntry SDF fields; see header */ };
+struct CompositePrimitive { /* BrushEntry SDF fields (sdfType 0..12, prism fields); see header */ };
 CompositePrimitive compositePrimitiveFromEntry(const BrushEntry&);
 BrushEntry brushEntryFromCompositePrimitive(const CompositePrimitive&);
 
@@ -110,6 +110,10 @@ class CompiledCompositeBrush {
 std::vector<uint8_t> serializeCompositeBrush(const CompositeBrush&);
 bool deserializeCompositeBrush(std::span<const uint8_t>, CompositeBrush&);
 ```
+
+The serializer binary format is magic `CMPSDFB2`, version 2; primitive records
+append the prism fields (`prismSides`, `prismRadius`, `prismHalfDepth`) after
+`svgTintFromFill`.
 
 `compileCompositeBrush()` validates first, reserves contiguous operand-result
 slots before emitting child subtrees, and appends instructions in post-order.

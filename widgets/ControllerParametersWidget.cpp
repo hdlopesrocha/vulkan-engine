@@ -1,5 +1,6 @@
 #include "ControllerParametersWidget.hpp"
 #include <glm/gtc/type_ptr.hpp>
+#include <algorithm>
 
 #include "components/ImGuiHelpers.hpp"
 #include "components/WindowGuard.hpp"
@@ -85,9 +86,21 @@ void ControllerParametersWidget::render() {
                 break;
             case PageControl::ATTRIBUTE: {
                 const char* types[] = {"Sphere","Box","Capsule","Octahedron","Pyramid","Torus","Cone","Cylinder",
-                                       "Tapered Cylinder","Tapered Capsule","SVG Extrusion","Tetrahedron"};
+                                       "Tapered Cylinder","Tapered Capsule","SVG Extrusion","Tetrahedron","Prism"};
                 int t = be->sdfType;
                 if (ImGui::Combo("SDF Type", &t, types, IM_ARRAYSIZE(types))) be->sdfType = t;
+                if (be->sdfType == 12) {
+                    ImGui::DragInt("Sides (N >= 3)", &be->prismSides, 1.0f, 3, 256);
+                    be->prismSides = std::max(be->prismSides, 3);
+                    ImGuiHelpers::SetTooltipIfHovered(
+                        "Number of polygon sides N (N >= 3).");
+                    ImGui::DragFloat("Radius", &be->prismRadius, 0.01f, 0.01f, 10.0f);
+                    ImGuiHelpers::SetTooltipIfHovered(
+                        "Normalized circumradius of the polygon, scaled by Scale.");
+                    ImGui::DragFloat("Half Depth", &be->prismHalfDepth, 0.01f, 0.01f, 10.0f);
+                    ImGuiHelpers::SetTooltipIfHovered(
+                        "Normalized half extrusion along local Z, scaled by Scale.");
+                }
                 ImGui::Checkbox("Use Effect", &be->useEffect);
                 break;
             }

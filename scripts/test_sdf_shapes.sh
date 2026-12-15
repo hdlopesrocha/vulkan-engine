@@ -13,6 +13,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     sdf/primitives/CappedTorusDistanceFunction.cpp \
     sdf/primitives/ChainLinkDistanceFunction.cpp \
     sdf/primitives/HexagonalPrismDistanceFunction.cpp \
+    sdf/primitives/PrismDistanceFunction.cpp \
     sdf/primitives/RevolvedVesicaDistanceFunction.cpp \
     sdf/primitives/TriangularPrismDistanceFunction.cpp \
     sdf/primitives/Vesica2DDistanceFunction.cpp \

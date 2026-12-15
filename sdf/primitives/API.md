@@ -109,6 +109,14 @@ Regular hexagonal prism in normalized local coordinates: regular hexagon in XY w
 - `float distance(const glm::vec3 &p) const override` — exact 2D convex-polygon distance combined with the Z slab, scaled by the minimum model scale.
 - `BoundingSphere getSphere(const Transformation &model, float bias) const override`
 
+### `PrismDistanceFunction` (`PrismDistanceFunction.hpp`)
+Generic regular N-sided prism (`sides >= 3`) in normalized local coordinates: regular polygon in XY with circumradius `radius` (vertices at `k*2*pi/sides` for `k = 0..sides-1`, first vertex on +X), extruded along local Z from `-halfDepth` to `+halfDepth`; inherits `SignedDistanceFunction`. The previous `TriangularPrismDistanceFunction` (vertex +Y) and `HexagonalPrismDistanceFunction` (flat top/bottom) definitions remain unchanged.
+- Public fields: `int sides = 6` (clamped to at least 3), `float radius = 1.0f`, `float halfDepth = 1.0f` (`radius` and `halfDepth` clamped to at least `1e-4`).
+- `PrismDistanceFunction(int sides_ = 6, float radius_ = 1.0f, float halfDepth_ = 1.0f, const Transformation &model = Transformation(), float bias = 0.0f)`
+- `virtual ~PrismDistanceFunction() = default`
+- `float distance(const glm::vec3 &p) const override` — exact regular-polygon 2D SDF evaluated in O(1) by symmetry folding with no per-edge loop: with `an = pi/sides`, rotate XY by `-an`, let `theta = atan2(p1.y, p1.x)`, fold `phi = positive_mod(theta + an, 2*an) - an`, rebuild the point at angle `phi`, and with apothem `a = radius*cos(an)` and half-edge `e = radius*sin(an)` use `q2.x - a` when `q2.x <= a && |q2.y| <= e`, otherwise `length(vec2(max(q2.x - a, 0), max(|q2.y| - e, 0)))`. Combine with `dz = |q.z| - halfDepth` via `outside = length(vec2(max(d2, 0), max(dz, 0)))`, `inside = min(max(d2, dz), 0)`, `d = outside + inside`, multiplied by the minimum safe model scale (`max(|scale|, 1e-4)` per axis); non-uniform model scale uses the same minimum-scale approximation as the other prisms.
+- `BoundingSphere getSphere(const Transformation &model, float bias) const override` — conservative bound `sqrt((|sx|*radius)^2 + (|sy|*radius)^2 + (|sz|*halfDepth)^2) + max(bias, 0)` centered at `model.translate`; `bias` only expands the bound, not `distance()`.
+
 ### `Vesica2DDistanceFunction` (`Vesica2DDistanceFunction.hpp`)
 Normalized vertical vesica piscis (lens) 2D profile: intersection of circles of `radius` centered at `(-offset, 0)` and `(+offset, 0)`; inherits `SignedDistance2D`.
 - `Vesica2DDistanceFunction(float radius = 1.0f, float offset = 0.5f)` — `radius` uses `max(abs(radius), 1e-4)`; `offset` is clamped to `[0, 0.999*radius]`.

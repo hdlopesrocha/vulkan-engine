@@ -21,7 +21,7 @@ service pointers where noted).
 | `weather/components/` | The ten weather component panels (Lights, Sky, Night, Stars, Moon, Clouds, Atmosphere, Water, Wind, Wind Trails); each keeps a standalone `render()` and exposes `renderContent()` for the Weather tabs. See [weather/components/README.md](weather/components/README.md). |
 | `PhysicsWidget.hpp/.cpp` | GPU droplet simulation settings from `Settings` plus the one-shot `resetRequested` flag. |
 | `LayersWidget.hpp/.cpp` | Active `Scene` layer list: independent Render/Impostor gates, renderer kind, add/remove; notifies the app to repopulate chunk layers and rebuild handlers. Renders the app-global shared layers (the biome trees) in a separate, read-only-structure section with Render/Impostor gates. |
-| `Brush3dWidget.hpp/.cpp` | Brush entry editor: target layer, SDF type, material/brush map, file-backed SVG/extrusion inputs and secondary-SDF controls. |
+| `Brush3dWidget.hpp/.cpp` | Brush entry editor: target layer, SDF type (including the generic Prism sides/radius/half-depth controls), material/brush map, file-backed SVG/extrusion inputs and secondary-SDF controls. |
 | `CompositeBrushWidget.hpp/.cpp` | Edits the selected brush's recursive composite SDF tree (including linear `Blend`). Replaces the removed two-SDF interpolation window. |
 | `mixer/` | Texture Mixer editor window, tabs and noise-specific panels; see [`mixer/README.md`](mixer/README.md). |
 | `textures/` | Textures editor window: Materials and Groups tabs, group previews and group editing; see [`textures/README.md`](textures/README.md). |

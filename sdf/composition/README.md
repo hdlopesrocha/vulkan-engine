@@ -15,13 +15,13 @@ Signature reference: [`API.md`](API.md).
 | `CompositePrimitive.hpp` / `.cpp` | Existing brush parameters; conversion to/from `BrushEntry` |
 | `OperationNode.hpp` | One operation: type, own parameter variant, operand list, revision |
 | `CompositeBrush.hpp` / `.cpp` | Authoritative arenas, root reference, mutation and revision tracking |
-| `BrushPrimitiveFactory.hpp` | Dispatches to the existing `*DistanceFunction` classes and sweep wrapper |
+| `BrushPrimitiveFactory.hpp` | Dispatches to the existing `*DistanceFunction` classes (including `PrismDistanceFunction` for sdfType 12) and the sweep wrapper |
 | `BrushSdfFunctionBundle.hpp` / `.cpp` | Owns a primitive SDF plus its optional effect wrapper |
 | `CompositeBrushEvaluator.hpp` / `.cpp` | Recursive CPU evaluation and conservative bounds |
 | `CompositeBrushSdf.hpp` / `.cpp` | `SignedDistanceFunction` adapter for the existing `Octree::apply` path |
 | `CompositeBrushCompiler.hpp` / `.cpp` | Validation and post-order flattening into `CompiledCompositeBrush` |
 | `CompiledCompositeBrush.hpp` | Linear instruction/parameter/primitive buffers plus source revision |
-| `CompositeBrushSerializer.hpp` / `.cpp` | Versioned binary serialization of the CPU model |
+| `CompositeBrushSerializer.hpp` / `.cpp` | Versioned binary serialization of the CPU model (magic `CMPSDFB2`, version 2, includes prism parameters) |
 
 Primitives keep using their existing implementations (`sdf/primitives`) and
 effects (`sdf/effects`); only construction dispatch is centralised here.

@@ -14,7 +14,7 @@
 struct BrushEntry {
     // SDF primitive: 0=Sphere,1=Box,2=Capsule,3=Octahedron,4=Pyramid,5=Torus,
     // 6=Cone,7=Cylinder,8=TaperedCylinder,9=TaperedCapsule,10=SvgExtrusion,
-    // 11=Tetrahedron.
+    // 11=Tetrahedron,12=Prism.
     // SVG extrusion (sdfType 10): profile from an uploaded SVG file,
     // extruded along local Y and clipped to Scale.
     int sdfType = 3;
@@ -64,6 +64,11 @@ struct BrushEntry {
     glm::vec2 taperedCylinderRadii = glm::vec2(0.25f, 0.5f);
     // Tapered capsule-specific (r1=radius at A, r2=radius at B)
     glm::vec2 taperedCapsuleRadii = glm::vec2(0.5f, 0.25f);
+    // Prism-specific (sdfType 12): number of sides, circumradius and half
+    // depth along local Z.
+    int prismSides = 6;
+    float prismRadius = 1.0f;
+    float prismHalfDepth = 1.0f;
     // Sweep mode: when enabled, the brush sweeps between the previous frame's position
     // (previousTranslate) and the current position (translate), creating a motion trail
     bool sweepMode = false;
@@ -179,6 +184,9 @@ inline BrushSdfTarget brushTargetFromEntry(const BrushEntry& e) {
     t.torusRadii = e.torusRadii;
     t.taperedCylinderRadii = e.taperedCylinderRadii;
     t.taperedCapsuleRadii = e.taperedCapsuleRadii;
+    t.prismSides = e.prismSides;
+    t.prismRadius = e.prismRadius;
+    t.prismHalfDepth = e.prismHalfDepth;
     t.sweepMode = e.sweepMode;
     t.previousTranslate = e.previousTranslate;
     t.svgPath = e.svgPath;
@@ -205,6 +213,9 @@ inline BrushEntry brushEntryFromTarget(const BrushSdfTarget& t) {
     e.torusRadii = t.torusRadii;
     e.taperedCylinderRadii = t.taperedCylinderRadii;
     e.taperedCapsuleRadii = t.taperedCapsuleRadii;
+    e.prismSides = t.prismSides;
+    e.prismRadius = t.prismRadius;
+    e.prismHalfDepth = t.prismHalfDepth;
     e.sweepMode = t.sweepMode;
     e.previousTranslate = t.previousTranslate;
     e.svgPath = t.svgPath;

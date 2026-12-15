@@ -22,6 +22,11 @@ struct BrushSdfTarget {
     glm::vec2 torusRadii = glm::vec2(0.5f, 0.25f);
     glm::vec2 taperedCylinderRadii = glm::vec2(0.25f, 0.5f);
     glm::vec2 taperedCapsuleRadii = glm::vec2(0.5f, 0.25f);
+    // Prism-specific (sdfType 12): sides, circumradius and half depth along
+    // local Z.
+    int prismSides = 6;
+    float prismRadius = 1.0f;
+    float prismHalfDepth = 1.0f;
     bool sweepMode = false;
     glm::vec3 previousTranslate = glm::vec3(0.0f);
     std::string svgPath = "assets/svg/test_logo.svg";

@@ -22,6 +22,7 @@
 #include "sdf/primitives/CappedTorusDistanceFunction.hpp"
 #include "sdf/primitives/ChainLinkDistanceFunction.hpp"
 #include "sdf/primitives/HexagonalPrismDistanceFunction.hpp"
+#include "sdf/primitives/PrismDistanceFunction.hpp"
 #include "sdf/primitives/RevolvedVesicaDistanceFunction.hpp"
 #include "sdf/primitives/TriangularPrismDistanceFunction.hpp"
 #include "sdf/primitives/Vesica2DDistanceFunction.hpp"
@@ -225,6 +226,112 @@ int main() {
         near(scaled.getBoundingSphere().radius,
              std::sqrt(4.0f + 9.0f + 16.0f) + 2.0f,
              1.0e-4f, "hex prism: conservative bound");
+    }
+
+    // ── Generic prism (N sides) ──────────────────────────────────────────
+    {
+        constexpr float pi = 3.14159265359f;
+        for (int n = 3; n <= 10; ++n) {
+            PrismDistanceFunction prism(n, 1.0f, 1.0f, Transformation(), 0.0f);
+            check(prism.sides == n, "generic prism: sides stored");
+            const float an = pi / static_cast<float>(n);
+            const float apothem = std::cos(an);
+            near(prism.distance(glm::vec3(0.0f)), -apothem, 1.0e-4f,
+                 "generic prism: centroid inradius");
+            near(prism.distance(glm::vec3(1.0f, 0.0f, 0.0f)), 0.0f, 1.0e-4f,
+                 "generic prism: first vertex on +X");
+            const float step = 2.0f * pi / static_cast<float>(n);
+            near(prism.distance(glm::vec3(std::cos(step), std::sin(step), 0.0f)),
+                 0.0f, 1.0e-4f, "generic prism: rotated vertex");
+            near(prism.distance(glm::vec3(0.0f, 0.0f, 1.0f)), 0.0f, 1.0e-4f,
+                 "generic prism: top cap");
+            near(prism.distance(glm::vec3(0.0f, 0.0f, 1.5f)), 0.5f, 1.0e-4f,
+                 "generic prism: outside slab distance");
+            const float beyond = apothem + 0.25f;
+            near(prism.distance(glm::vec3(beyond * std::cos(an),
+                                          beyond * std::sin(an), 0.0f)),
+                 0.25f, 1.0e-4f, "generic prism: outside edge distance");
+        }
+    }
+    {
+        const Transformation model(
+            glm::vec3(1.5f, 2.0f, 0.75f), glm::vec3(1.0f, -2.0f, 3.0f),
+            glm::quat(glm::angleAxis(0.4f, glm::vec3(0.0f, 0.0f, 1.0f))));
+        PrismDistanceFunction generic(6, 1.5f, 0.75f, model, 0.0f);
+        HexagonalPrismDistanceFunction hex(1.5f, 0.75f, model, 0.0f);
+        const glm::vec3 samples[] = {
+            model.translate,
+            model.translate + glm::vec3(2.0f, 0.0f, 0.0f),
+            model.translate + glm::vec3(0.0f, 1.5f, 0.0f),
+            model.translate + glm::vec3(0.0f, 0.0f, 2.0f),
+            model.translate + glm::vec3(1.2f, -0.7f, -0.4f),
+            model.translate + glm::vec3(-3.0f, 2.0f, 3.5f),
+        };
+        for (const glm::vec3 &p : samples) {
+            near(generic.distance(p), hex.distance(p), 1.0e-4f,
+                 "generic prism N=6: matches hex prism");
+        }
+        near(generic.getBoundingSphere().radius, hex.getBoundingSphere().radius,
+             1.0e-4f, "generic prism N=6: bound radius matches hex prism");
+        near(generic.getBoundingSphere().center.x, hex.getBoundingSphere().center.x,
+             1.0e-5f, "generic prism N=6: bound center x matches hex prism");
+        near(generic.getBoundingSphere().center.y, hex.getBoundingSphere().center.y,
+             1.0e-5f, "generic prism N=6: bound center y matches hex prism");
+        near(generic.getBoundingSphere().center.z, hex.getBoundingSphere().center.z,
+             1.0e-5f, "generic prism N=6: bound center z matches hex prism");
+    }
+    {
+        PrismDistanceFunction clamped(2, 1.0f, 1.0f, Transformation(), 0.0f);
+        PrismDistanceFunction triangle(3, 1.0f, 1.0f, Transformation(), 0.0f);
+        check(clamped.sides == 3, "generic prism: sides=2 clamps to 3");
+        near(clamped.distance(glm::vec3(0.0f)), triangle.distance(glm::vec3(0.0f)),
+             1.0e-6f, "generic prism: clamped sides centroid");
+        near(clamped.distance(glm::vec3(1.0f, 0.0f, 0.0f)),
+             triangle.distance(glm::vec3(1.0f, 0.0f, 0.0f)),
+             1.0e-6f, "generic prism: clamped sides vertex");
+        near(clamped.distance(glm::vec3(0.2f, -0.3f, 0.4f)),
+             triangle.distance(glm::vec3(0.2f, -0.3f, 0.4f)),
+             1.0e-6f, "generic prism: clamped sides interior sample");
+    }
+    {
+        constexpr float pi = 3.14159265359f;
+        const Transformation model(
+            glm::vec3(2.0f, 3.0f, 4.0f), glm::vec3(5.0f, -1.0f, 2.0f),
+            glm::quat(glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f))));
+        PrismDistanceFunction scaled(4, 1.0f, 1.0f, model, 1.5f);
+        PrismDistanceFunction unbiased(4, 1.0f, 1.0f, model, 0.0f);
+        const glm::vec3 center(5.0f, -1.0f, 2.0f);
+        const float apothem = std::cos(pi / 4.0f);
+        near(scaled.distance(center), -apothem * 2.0f, 1.0e-4f,
+             "generic prism: nonuniform min-scale");
+        // Local vertex (1, 0, 0) is scaled by 2, then rotated +90° around Z to +Y.
+        near(scaled.distance(center + glm::vec3(0.0f, 2.0f, 0.0f)), 0.0f,
+             1.0e-4f, "generic prism: rotation, translation and scale vertex");
+        near(scaled.distance(center + glm::vec3(0.0f, 0.0f, 4.0f)), 0.0f,
+             1.0e-4f, "generic prism: top cap under nonuniform scale");
+        near(scaled.distance(center + glm::vec3(0.0f, 0.0f, 6.0f)), 1.0f,
+             1.0e-4f, "generic prism: slab distance under nonuniform scale");
+
+        const float expectedBound =
+            std::sqrt((2.0f * 1.0f) * (2.0f * 1.0f) +
+                      (3.0f * 1.0f) * (3.0f * 1.0f) +
+                      (4.0f * 1.0f) * (4.0f * 1.0f)) + 1.5f;
+        near(scaled.getBoundingSphere().radius, expectedBound, 1.0e-4f,
+             "generic prism: conservative bound");
+        near(scaled.getBoundingSphere().center.x, center.x, 1.0e-5f,
+             "generic prism: bound center x");
+        near(scaled.getBoundingSphere().center.y, center.y, 1.0e-5f,
+             "generic prism: bound center y");
+        near(scaled.getBoundingSphere().center.z, center.z, 1.0e-5f,
+             "generic prism: bound center z");
+
+        for (const glm::vec3 &p : {center, center + glm::vec3(1.0f, 0.5f, -0.25f),
+                                   center + glm::vec3(-0.6f, 1.9f, 0.3f)}) {
+            near(scaled.distance(p), unbiased.distance(p), 1.0e-6f,
+                 "generic prism: bias does not affect distance");
+        }
+        near(scaled.getBoundingSphere().radius - unbiased.getBoundingSphere().radius,
+             1.5f, 1.0e-4f, "generic prism: bias expands bound only");
     }
 
     // ── Vesica piscis 2D profile and its revolution ──────────────────────

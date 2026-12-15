@@ -23,11 +23,14 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     sdf/effects/PerlinCarveDistanceEffect.cpp \
     sdf/effects/SineDistortDistanceEffect.cpp \
     sdf/effects/VoronoiCarveDistanceEffect.cpp \
+    sdf/effects/RidgedNoiseDistortDistanceEffect.cpp \
+    sdf/effects/RidgedNoiseCarveDistanceEffect.cpp \
     sdf/operations/SweepSignedDistanceFunction.cpp \
     sdf/primitives/SphereDistanceFunction.cpp \
     sdf/primitives/BoxDistanceFunction.cpp \
     sdf/primitives/CapsuleDistanceFunction.cpp \
     sdf/primitives/TaperedCapsuleDistanceFunction.cpp \
+    sdf/primitives/PrismDistanceFunction.cpp \
     sdf/primitives/OctahedronDistanceFunction.cpp \
     sdf/primitives/PyramidDistanceFunction.cpp \
     sdf/primitives/TorusDistanceFunction.cpp \

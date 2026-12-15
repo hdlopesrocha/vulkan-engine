@@ -38,9 +38,14 @@ struct CompositeInstruction {
 struct CompositePrimitiveGpu {
     glm::vec4 translate, scale, rotation, params0, params1, effect0, effect1,
                sweepStart, bevel;
-    glm::uvec4 flags; // x sdfType, y effect+1, z material, w sweep
+    glm::uvec4 flags; // x sdfType (0..12), y effect+1, z material, w sweep
 }; // 160 B
 ```
+
+`params0` follows the same per-`sdfType` packing as `BrushSdfUBO::params0`
+(capsule A/radius, torus radii, tapered radii, or for prism `sdfType` 12
+`x = sides, y = circumradius, z = half depth along local Z, w = 0`); `params1`
+holds capsule B / r2.
 
 Smooth-operation parameters are a separate array of `glm::vec4` bound at set 1,
 binding 2 (`.x` = smoothing radius). See `docs/composite_brush.md`.

@@ -31,13 +31,13 @@ Registry that owns registered panels and renders the visible ones (or fills the 
 Brush-entry editor: target layer, SDF type, material/brush map and file-backed SVG inputs.
 
 - `Brush3dWidget(TextureArrayManager* texMgr, uint32_t loadedLayers, Brush3dManager& mgr, EventManager* eventMgr)` — binds the texture array manager, manager and event manager.
-- `void render() override` — draws the editor and the brush mapper.
+- `void render() override` — draws the editor and the brush mapper; when `sdfType == 12` it draws the Prism parameters (Sides `N >= 3`, Radius, Half Depth) with tooltips.
 - `void setScene(Scene* scene)` — sets the scene used for the target-layer combo; may be null.
 - `std::string layerDisplayName(int targetLayer) const` — label for a target layer.
 - `void setBrushMap(BrushMap* map, uint32_t imageCount)` — supplies the per-brush image source table (Image / Video; the baked TextureMixer source was removed).
 - `void setOnBrushMapChanged(std::function<void(size_t)> cb)` — called with the edited brush index so the app re-uploads it.
-- `static constexpr int kSdfTypeCount = 12` — number of SDF primitive labels.
-- `static const char* sdfTypeNames[]` — primitive labels indexed by `BrushEntry::sdfType`.
+- `static constexpr int kSdfTypeCount = 13` — number of SDF primitive labels.
+- `static const char* sdfTypeNames[]` — primitive labels indexed by `BrushEntry::sdfType` (Sphere through Tetrahedron plus Prism).
 - `static const char* effectTypeNames[]` — effect labels indexed by `BrushEntry::effectType` (Perlin/Voronoi/Sine plus ridged-noise distort/carve).
 
 ### `CompositeBrushWidget` (`CompositeBrushWidget.hpp`)
@@ -60,7 +60,7 @@ Camera move/angular-speed editor with a live position and Euler readout.
 Per-controller page/subpage navigation and brush apply-mode editor.
 
 - `ControllerParametersWidget(ControllerManager* cm, Brush3dManager* brushManager)` — binds both managers (not owned).
-- `void render() override` — draws the panel.
+- `void render() override` — draws the panel; the brush Attribute page edits the SDF type (labels aligned with `Brush3dWidget::sdfTypeNames`) and the Prism sides/radius/half-depth controls when `sdfType == 12`.
 
 ### `GamepadWidget` (`GamepadWidget.hpp`)
 

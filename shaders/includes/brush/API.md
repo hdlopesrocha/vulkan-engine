@@ -11,8 +11,8 @@ layout(std140, set = 1, binding = 0) uniform BrushSdfBlock {
     vec4  xTranslate;      // xyz = world translation
     vec4  xScale;          // xyz = primitive scale
     vec4  xRotation;       // quaternion xyzw
-    vec4  xParams0;
-    vec4  xParams1;
+    vec4  xParams0;        // primitive params (prism: sides, radius, halfDepth)
+    vec4  xParams1;        // capsule b.xyz / r2 in w
     vec4  xEffect0;        // amplitude, frequency, threshold, cellSize
     vec4  xEffect1;        // brightness, contrast, unused, unused
     vec4  xSweepStart;     // xyz = previous world translation
@@ -64,6 +64,8 @@ Include order: `BrushSdf.glsl` pulls `../noise/Perlin.glsl`, `../sdf/SdfNoise.gl
 - `bool brushFaceInside(vec3 p, vec3 a, vec3 b, vec3 c, vec3 geoCenter)` — inside test against a face plane, normal flipped toward the convex centroid.
 - `float brushSdPyramidWorld(vec3 p, vec3 xlate, vec3 s, vec4 rot)` — exact world-space pyramid SDF (non-uniform scale included).
 - `float brushSdTetrahedronWorld(vec3 p, vec3 xlate, vec3 s, vec4 rot, float bevel)` — exact face-plane tetrahedron with an optional edge bevel; `bevel` is clamped to half the inradius.
+- `float brushSdRegularPolygon(vec2 p, float sides, float radius)` — regular N-gon in XY with first vertex on +X and circumradius `radius`; O(1) symmetry fold into one edge sector. Clamps `sides >= 3` and `radius >= 1e-4`.
+- `float brushSdPrism(vec3 p, float sides, float radius, float halfDepth)` — generic regular prism: the XY polygon extruded along local Z from `-halfDepth` to `+halfDepth`. Clamps `sides >= 3`, `radius >= 1e-4` and `halfDepth >= 1e-4`.
 
 ### Dispatch and sweep
 
@@ -95,13 +97,23 @@ Include order: `BrushSdf.glsl` pulls `../noise/Perlin.glsl`, `../sdf/SdfNoise.gl
 | 9 | Tapered capsule (fallback arm) |
 | 10 | SVG extrusion (CPU-only; preview uses the tapered-capsule fallback) |
 | 11 | Tetrahedron |
+| 12 | Prism (generic N-sided regular prism, extruded along local Z) |
+
+`xParams0` / `xTargetParams0` use the same per-`sdfType` packing as the CPU
+constructors and `CompositePrimitiveGpu::params0`:
+- capsule: `xyz = A`, `w = r1`; `xParams1 = B.xyz, r2`
+- torus: `x = major radius`, `y = minor radius`
+- tapered cylinder: `x = r1`, `y = r2`
+- tapered capsule: `xParams0 = A.xyz, r1`; `xParams1 = B.xyz, r2`
+- prism (`sdfType` 12): `x = sides (N >= 3)`, `y = circumradius`, `z = half depth along local Z`, `w = 0`; `xParams1` unused
 
 `xFlags.y` effect ids: 0 off, 1 PerlinDistort, 2 PerlinCarve, 3 SineDistort, 4 VoronoiCarve, 5 RidgedNoiseDistort, 6 RidgedNoiseCarve.
 
 ## Contracts
 
-- Layout must stay identical to `vulkan/ubo/BrushSdfUBO.hpp` (std140, 21 × 16 B); the field comments are the offset contract.
+- Layout must stay identical to `vulkan/ubo/BrushSdfUBO.hpp` (std140, 22 × 16 B); the field comments are the offset contract.
 - The field mirrors `sdf/primitives/*DistanceFunction`, `sdf/effects/*DistanceEffect` and `SweepSignedDistanceFunction`, with documented approximations: Perlin effects use `Perlin.glsl` instead of `stb_perlin`, Voronoi cell offsets use `sdfHashU`, and SVG extrusion is not representable on the GPU.
+- The generic prism (`sdfType` 12) mirrors the CPU prism exactly using the same `-pi/N` fold and local-XY/`+Z` extrusion convention, so the preview and the applied octree field agree.
 - Sweep parity holds only for uniform scale; the start/end transforms share scale and rotation.
 - Effects return a domain warp or a distance offset; the Lipschitz divisor is applied here, not by the effect.
 - Consumers: [`../../renderer/brush/BrushSdf.frag`](../../renderer/brush/BrushSdf.frag) and [`../octree/RaymarchPrelude.glsl`](../octree/RaymarchPrelude.glsl). Related API: [`../sdf/effects/API.md`](../sdf/effects/API.md), [`../octree/API.md`](../octree/API.md), [`../../ubo/API.md`](../../ubo/API.md).

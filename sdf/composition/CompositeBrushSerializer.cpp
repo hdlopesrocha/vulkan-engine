@@ -8,8 +8,8 @@
 
 namespace {
 
-constexpr std::array<char, 8> kMagic{'C', 'M', 'P', 'S', 'D', 'F', 'B', '1'};
-constexpr uint32_t kVersion = 1;
+constexpr std::array<char, 8> kMagic{'C', 'M', 'P', 'S', 'D', 'F', 'B', '2'};
+constexpr uint32_t kVersion = 2;
 constexpr uint32_t kMaxString = 4096;
 constexpr uint32_t kMaxPrimitives = 65536;
 constexpr uint32_t kMaxOperations = 65536;
@@ -99,6 +99,9 @@ std::vector<uint8_t> serializeCompositeBrush(const CompositeBrush& brush) {
         w.value(p.hsv);
         w.string(p.svgPath);
         w.value(static_cast<uint8_t>(p.svgTintFromFill ? 1 : 0));
+        w.value(p.prismSides);
+        w.value(p.prismRadius);
+        w.value(p.prismHalfDepth);
     }
 
     for (const OperationNode& node : brush.operations()) {
@@ -155,6 +158,9 @@ bool deserializeCompositeBrush(std::span<const uint8_t> data, CompositeBrush& ou
             !r.string(p.svgPath) || !r.value(boolValue))
             return false;
         p.svgTintFromFill = boolValue != 0;
+        if (!r.value(p.prismSides) || !r.value(p.prismRadius) ||
+            !r.value(p.prismHalfDepth))
+            return false;
         primitives.push_back(std::move(p));
     }
 

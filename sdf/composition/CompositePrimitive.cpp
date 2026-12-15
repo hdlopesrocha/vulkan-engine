@@ -24,6 +24,9 @@ CompositePrimitive compositePrimitiveFromEntry(const BrushEntry& entry) {
     p.torusRadii = entry.torusRadii;
     p.taperedCylinderRadii = entry.taperedCylinderRadii;
     p.taperedCapsuleRadii = entry.taperedCapsuleRadii;
+    p.prismSides = entry.prismSides;
+    p.prismRadius = entry.prismRadius;
+    p.prismHalfDepth = entry.prismHalfDepth;
     p.sweepMode = entry.sweepMode;
     p.previousTranslate = entry.previousTranslate;
     p.hsv = entry.hsv;
@@ -54,6 +57,9 @@ BrushEntry brushEntryFromCompositePrimitive(const CompositePrimitive& primitive)
     entry.torusRadii = primitive.torusRadii;
     entry.taperedCylinderRadii = primitive.taperedCylinderRadii;
     entry.taperedCapsuleRadii = primitive.taperedCapsuleRadii;
+    entry.prismSides = primitive.prismSides;
+    entry.prismRadius = primitive.prismRadius;
+    entry.prismHalfDepth = primitive.prismHalfDepth;
     entry.sweepMode = primitive.sweepMode;
     entry.previousTranslate = primitive.previousTranslate;
     entry.hsv = primitive.hsv;
