@@ -169,9 +169,11 @@ reading it.
 - GPU/visual: run `VULKAN_LIGHTING_TEST=1 VULKAN_HIDE_UI=1 VULKAN_SHADOWS=1
   VULKAN_BENCH_EXIT_AFTER=<n>` from `bin/`, then use the Lights tab for the
   configurations above. `VULKAN_SHADOWS=1` enables the global shadow master
-  (the default Minimal preset starts with shadows off). Also run the existing
-  scene-env tests (`VULKAN_MAIN_SCENE`, `VULKAN_OPEN_WORLD`, ...) and check that
-  no validation errors appear.
+  (the default Minimal preset starts with shadows off;
+  `VULKAN_GRAPHICS_QUALITY=maximum` selects the full Maximum preset and
+  `VULKAN_NO_SHADOWS` still overrides it). Also run the existing scene-env
+  tests (`VULKAN_MAIN_SCENE`, `VULKAN_OPEN_WORLD`, ...) and check that no
+  validation errors appear.
 
 The migration was validated headless on this host for Main, Open World, Test,
 Pattern Test, Blend Test, Displacement Test, Music and Lighting Test, plus a

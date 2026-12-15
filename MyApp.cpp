@@ -3065,6 +3065,13 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         settings.vegetationEnabled = false;
         settings.cloudsEnabled = false;
     }
+    // Headless preset intent survives scene loads/saved settings and the
+    // TestScene clean overrides above; applyGraphicsPreset also re-asserts
+    // the headless per-gate A/B overrides.
+    GraphicsQuality headlessQuality;
+    if (headlessGraphicsQuality(headlessQuality)) {
+        applyGraphicsPreset(headlessQuality);
+    }
 
     // New octree content is the ONE geometry source now (terrain does not
     // mesh), so skip the debounce: the first post-load update rebuilds and

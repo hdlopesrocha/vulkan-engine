@@ -399,10 +399,11 @@ and the other presets never enable it and use multipliers `<= 1`.
 The weather-system save format is version **3**: version 2 added the aurora
 block and version 3 adds the dust block (the live `dust_` block is written after
 `snow_`); load() rejects older versions. The enclosing `SceneEnvironment`
-document remains version **4**. For headless captures, `VULKAN_DUST=0|1`
-disables/enables the live block (enabling with non-positive density lifts it to
-`0.35`), `VULKAN_DUST_DENSITY=<x>` sets the live density (>= 0), and the
-`[Weather]` log line reports `dust=<0|1>` / `dustDensity=<...>`.
+document is format version **7** (see *Scene ownership*). For headless captures,
+`VULKAN_DUST=0|1` disables/enables the live block (enabling with non-positive
+density lifts it to `0.35`), `VULKAN_DUST_DENSITY=<x>` sets the live density
+(>= 0), and the `[Weather]` log line reports `dust=<0|1>` /
+`dustDensity=<...>`.
 
 ## Foliage seasons
 
@@ -481,7 +482,9 @@ The weather system applies its default look before the UI exists. `MyApp`
 re-asserts the `VULKAN_SUN`, `VULKAN_CLOUDS`/`VULKAN_CLOUD_*`,
 `VULKAN_ATMOSPHERE`/`VULKAN_ATMOSPHERE_RAYS`/`VULKAN_FOG_*` and `VULKAN_SKY_MAP`/`VULKAN_MOON` overrides
 afterwards, so existing capture scripts keep their exact framing and time of
-day.
+day. `VULKAN_GRAPHICS_QUALITY=maximum|minimal` selects the boot graphics preset
+(default Minimal; re-applied after scene loads); explicit `Settings` gate
+overrides such as `VULKAN_CLOUDS` are applied after the preset.
 
 The weather selection itself has headless controls:
 

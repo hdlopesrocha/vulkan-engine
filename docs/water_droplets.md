@@ -86,7 +86,8 @@ Headless / diagnostics environment variables:
 
 | Variable | Effect |
 |---|---|
-| `VULKAN_DROPLETS=1` | enable droplets + stats (same state as the widget) |
+| `VULKAN_DROPLETS=0\|1` | enable (1) or disable (0) droplets; enabling also turns on stats (same state as the widget) |
+| `VULKAN_GRAPHICS_QUALITY=maximum\|minimal` | select the boot graphics preset (Maximum enables droplets without stats); `VULKAN_NO_DROPLETS` overrides it |
 | `VULKAN_DROPLET_COUNT=N` | particle count (1..8192) |
 | `VULKAN_DROPLET_RADIUS=R` | particle radius in metres |
 | `VULKAN_DROPLET_DT=dt` | force a fixed per-frame simulation delta (slow software rasterizers) |

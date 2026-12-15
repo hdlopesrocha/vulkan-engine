@@ -59,6 +59,14 @@ foliage ranges), [`scenes/API.md`](scenes/API.md) (`LandmarkLayer`) and
   ImGui for the active frame.
 - `void onEvent(const EventPtr&) override` — handles camera, brush, window,
   fullscreen and graphics-quality events.
+- Headless graphics preset override: `VULKAN_GRAPHICS_QUALITY=maximum|minimal`
+  selects the boot preset (the interactive default stays Minimal) and is
+  re-applied after scene loads. Explicit headless gates override the preset:
+  `VULKAN_SHADOWS`/`VULKAN_NO_SHADOWS`, `VULKAN_NO_REFLECTIONS`,
+  `VULKAN_NO_REFRACTIONS`, `VULKAN_DIFFUSE_GI`, `VULKAN_CLOUDS`,
+  `VULKAN_GRASS`/`VULKAN_NO_VEG`, `VULKAN_DROPLETS`/`VULKAN_NO_DROPLETS`,
+  `VULKAN_WIND_RAYMARCH`; `VULKAN_ATMOSPHERE_RAYS` overrides the preset's
+  atmospheric-ray gate.
 
 Key owned state: `Settings settings`, `SceneRenderer* sceneRenderer`,
 `std::unique_ptr<scene::SceneManager> sceneManager_`, `World* world`,

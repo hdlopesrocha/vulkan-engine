@@ -56,8 +56,8 @@
 \begin{document}
 \maketitle
 \noindent \textbf{Date:} 15 December 2026\par
-\noindent \textbf{Current tree:} \texttt{d48a6233} (plus local working-tree content edits noted below)\par
-\noindent \textbf{Scope:} the complete active rendering pipeline, every effect/debug/presentation path, the measured GPU/CPU budget, and a concrete plan to speed up the octree SDF ray marcher without reducing visual detail by culling and occluding more aggressively.\par
+\noindent \textbf{Current tree:} \texttt{99af71d8} (plus the headless graphics-preset control introduced for this revision; unrelated local Open World and ray-visibility working-tree edits are excluded from these measurements)\par
+\noindent \textbf{Scope:} the complete active rendering pipeline, every effect/debug/presentation path, measured Minimal and Maximum preset budgets (including ground flying dust and atmospheric SDF), and a concrete plan to speed up the octree SDF ray marcher without reducing visual detail by culling and occluding more aggressively.\par
 \tableofcontents
 \medskip
 
@@ -74,7 +74,7 @@ This report separates \textbf{measured evidence} from \textbf{source observation
 \midrule
 \endhead
 \texttt{[M]} & Measured on the reference host (engine timestamps / phase timers) \\
-\texttt{[M*]} & Fresh spot-check measured for this report on 15 Dec 2026 \\
+\texttt{[M*]} & Fresh spot-check measured for this report on 15 Dec 2026 (Minimal/Maximum, ground dust, atmospheric SDF; repeat counts noted in \S{}4.2) \\
 \texttt{[S]} & Static source/Git observation with \texttt{file:\allowbreak{}line} \\
 \texttt{[C]} & Decoded from a RenderDoc capture (historical iteration-4 capture) \\
 \texttt{[D]} & Decoded from a shipped debug view / CPU replay \\
@@ -109,7 +109,7 @@ Main cork & 168.17 ms & 107.36 ms & 57.70 ms & 63.8 \% \\
 
 \texttt{[M]} These numbers are from the pre-QEF-removal, pre-Minimal-preset iteration-4 baseline; they still prove the \emph{structural} dominance of the ray marcher and its trace pass, but are \textbf{not} a substitute for a fresh full matrix because content, forest density, lighting and default graphics gates changed after 7 December 2026.
 
-Fresh spot checks on the current tree with the \textbf{default \texttt{Minimal} preset} (only the primary octree march is enabled; shadows, reflections, refractions, GI, clouds, generic SDF, wind surface, droplets and grass are off) \texttt{[M*]}:
+Single-run spot checks on the current tree with the \textbf{default \texttt{Minimal} preset} (only the primary octree march is enabled; shadows, reflections, refractions, GI, clouds, generic SDF, wind surface, droplets and grass are off) \texttt{[M*]}:
 
 \begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
 \begin{longtable}{@{}L{0.234\textwidth}R{0.189\textwidth}R{0.125\textwidth}R{0.125\textwidth}L{0.256\textwidth}@{}}
@@ -124,10 +124,34 @@ Fresh spot checks on the current tree with the \textbf{default \texttt{Minimal} 
 \texttt{default} (\texttt{Minimal}) & 53.998 / 60.434 ms & 48.454 ms & 3.960 ms & post 0.729 ms, sky 0.197 ms \\
 \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}SHADOWS=1} & 54.362 / 60.571 ms & 48.957 ms & 3.973 ms & within noise; shadows already off \\
 \texttt{VULKAN\_\allowbreak{}PRIMARY\_\allowbreak{}STEPS=512} & 54.153 / 60.497 ms & 48.803 ms & 3.930 ms & within noise; Test rays finish below 512 \\
-\texttt{VULKAN\_\allowbreak{}OCTREE\_\allowbreak{}SINGLE\_\allowbreak{}PASS=1} & 126.927 / 144.114 ms & --- & --- & split path is \textasciitilde{}2.3\texttimes{} faster here; cold single-pass compile \textbf{426 s} \\
+\texttt{VULKAN\_\allowbreak{}OCTREE\_\allowbreak{}SINGLE\_\allowbreak{}PASS=1} & 126.927 / 144.114 ms & $-$-- & $-$-- & split path is \textasciitilde{}2.3\texttimes{} faster here; cold single-pass compile \textbf{426 s} \\
 \bottomrule
 \end{longtable}
 \endgroup
+
+Three-repeat current-tree rows for the \textbf{Maximum} preset and the weather-owned ground-dust / atmospheric-SDF volumes (same Test scene, debug build, 720p, 16 ready frames; full pass breakdown and single-run Maximum A/Bs in \S{}4.2) \texttt{[M*]}:
+
+\begingroup\footnotesize\setlength{\tabcolsep}{2.5pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.240\textwidth}R{0.165\textwidth}R{0.083\textwidth}R{0.083\textwidth}R{0.083\textwidth}R{0.083\textwidth}R{0.150\textwidth}@{}}
+\toprule
+\textbf{Case} & \textbf{GPU mean / median} & \textbf{Post} & \textbf{Sky} & \textbf{Trace} & \textbf{Solid} & \textbf{$\Delta$GPU vs Minimal} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Case} & \textbf{GPU mean / median} & \textbf{Post} & \textbf{Sky} & \textbf{Trace} & \textbf{Solid} & \textbf{$\Delta$GPU vs Minimal} \\
+\midrule
+\endhead
+Minimal (default) & 54.531 / 61.282 & 0.720 & 0.194 & 49.091 & 3.973 & +0.000 \\
+Maximum & 93.704 / 99.376 & 1.045 & 25.796 & 51.375 & 14.886 & +39.173 \\
+Minimal + dust (0.60) & 62.126 / 69.352 & 9.685 & 0.190 & 47.768 & 3.964 & +7.595 \\
+Minimal + atmospheric SDF & 70.346 / 77.173 & 17.481 & 0.190 & 48.210 & 3.960 & +15.816 \\
+Maximum + dust (0.60) & 105.176 / 110.462 & 12.431 & 25.822 & 51.634 & 14.684 & +50.645 \\
+Maximum + atmospheric SDF & 110.604 / 116.044 & 18.046 & 25.854 & 51.512 & 14.613 & +56.073 \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+Maximum raises Test GPU mean from 54.531 to 93.704 ms (the earlier single-run 53.998 ms sits nearby), i.e.\ +39.173 ms or 1.718\texttimes{}. Sky rises 0.194 $\rightarrow$ 25.796 ms from the per-frame clouded equirect probe, solid rises 3.973 $\rightarrow$ 14.886 ms from shadows/reflections/GI on hits, while primary trace is 49.091 $\rightarrow$ 51.375 ms (Maximum sets tessellation on). Ground dust (the sand/dust volume, density 0.60) adds +8.965 ms to \texttt{post} and +7.595 ms GPU on Minimal; atmospheric SDF adds +16.761 ms post and +15.816 ms GPU. Under Maximum, dust adds +11.386 ms post (GPU row 105.176 ms) and atmospheric SDF adds +17.001 ms post (GPU row 110.604 ms), so the two weather volumes stay almost additive with the preset overhead. Test contains no water or forest, so its Maximum row understates the six-march water and grass/forest workloads that dominate historical Lisbon/Madeira (\S{}4.1/\S{}4.4); the single-run Perlin+mask SDF variant is also reported in \S{}4.2.
 
 The ray-marcher bottleneck is \textbf{not node count}. Test has 898 table nodes and was slower than 683k-node Main in the historical matrix; the trace cost is set by full-screen invocation count \texttimes{} per-pixel traversal work \texttimes{} step budget \texttimes{} roots tested, not by total table size. The opposing water-heavy cases show the other half of the cost: when shadows/reflections/refractions are enabled, a single water pixel can spawn up to \textbf{six octree marches} (primary, surface shadow, refraction, reflection and one shadow per secondary hit), and the historical water-view A/Bs attributed \textbf{56--61 ms} to reflections and \textbf{41 ms} to shadows on Lisbon. \texttt{[M/\allowbreak{}S]}
 
@@ -156,7 +180,7 @@ A second track addresses effects outside the primary march: tree/plant impostors
   \item \textbf{Shade-pass depth rejection + record clear removal} (no format change required) and optionally stencil root-coverage for trace where early tests are effective.
   \item \textbf{Primary-only root frustum mask + CPU sky flag + per-tile conservative root coverage mask}, then \textbf{coarse-LOD child skipping and batched descent}.
   \item \textbf{Hit-record traffic reduction}, \textbf{per-root displacement bounds}, derived node flags / finite-corner fast path / tightened snow bound, and primary horizon early-out.
-  \item \textbf{Broader effect culling} (foliage/impostors/vegetation Hi-Z/frustum, active cull dispatch count, cloud-shadow/probe caching).
+  \item \textbf{Broader effect culling} (foliage/impostors/vegetation Hi-Z/frustum, active cull dispatch count, cloud-shadow/probe caching, and the exact ground-dust/atmospheric-SDF early-outs and cell/mask caching in \S{}7).
   \item \textbf{Shader specialization / register-pressure work} only after a fresh RenderDoc/ACO profile confirms the current split shaders still spill or sit at low occupancy; historical R5 specialization measured only \textasciitilde{}1 \% on the old monolith after the split. \texttt{[M]}
 \end{enumerate}
 
@@ -166,48 +190,53 @@ A second track addresses effects outside the primary march: tree/plant impostors
 \subsection{\texorpdfstring{Evidence sources}{Evidence sources}}
 
 \begin{itemize}
-  \item \textbf{Current source read} at \texttt{d48a6233} with line-level citations throughout this report.
+  \item \textbf{Current source read} at \texttt{d48a6233} with line-level citations throughout this report; the post-snapshot commits through \texttt{99af71d8} add the weather/SDF mask work and the headless graphics-preset control described in \S{}2.2, with updated line citations where cited below.
   \item \textbf{Historical measured matrix and A/Bs} from \texttt{docs/\allowbreak{}performance.\allowbreak{}tex}, \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}performance\_\allowbreak{}iteration4.\allowbreak{}tex}, \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}iteration4\_\allowbreak{}plan.\allowbreak{}md} and \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}data/\allowbreak{}iteration4/\allowbreak{}*}: AMD Ryzen 9 6900HX (8C/16T), Radeon 680M (Rembrandt iGPU), RADV/Mesa 25.2.8/Vulkan 1.4.318, 1280\texttimes{}720, hidden UI, local scene, \texttt{make -\allowbreak{}j8 debug} (\texttt{-\allowbreak{}O0 -\allowbreak{}g -\allowbreak{}DDEBUG}). Absolute times are debug build times on one host; \textbf{counts, shares and ratios are the portable results}.
   \item \textbf{Historical ray-marcher analysis} in \texttt{docs/\allowbreak{}raymarch\_\allowbreak{}pipeline.\allowbreak{}tex}, \texttt{docs/\allowbreak{}raymarch-\allowbreak{}octree.\allowbreak{}tex}, \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}renderdoc\_\allowbreak{}analysis.\allowbreak{}tex} and \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}iteration4\_\allowbreak{}callgrind.\allowbreak{}tex}.
-  \item \textbf{Fresh current-tree spot checks} \texttt{[M*]} (15 Dec 2026): headless debug runs of \texttt{bin/\allowbreak{}app} from \texttt{bin/\allowbreak{}}, 1280\texttimes{}720, hidden UI, \texttt{VULKAN\_\allowbreak{}CAMERA\_\allowbreak{}PATH=static}, \texttt{VULKAN\_\allowbreak{}BENCH\_\allowbreak{}REPORT=1}, \texttt{VULKAN\_\allowbreak{}BENCH\_\allowbreak{}EXIT\_\allowbreak{}AFTER=16}, \texttt{VULKAN\_\allowbreak{}GENERATE\_\allowbreak{}SCENE=test}. Test was chosen because its content is deterministic and unaffected by the local OpenWorld tile edits; a current Main run was dominated by those unrelated content edits (4,059,225 nodes and a 62.9 s debug load instead of the committed 683,522-node baseline) and is therefore excluded from comparison tables.
-  \item \textbf{No engine source files were modified for this report.} It records what the code does today and what to change next.
+  \item \textbf{Fresh current-tree spot checks} \texttt{[M*]} (15 Dec 2026): headless debug runs of \texttt{bin/\allowbreak{}app} from \texttt{bin/\allowbreak{}}, 1280\texttimes{}720, hidden UI, \texttt{VULKAN\_\allowbreak{}CAMERA\_\allowbreak{}PATH=static}, \texttt{VULKAN\_\allowbreak{}BENCH\_\allowbreak{}REPORT=1}, \texttt{VULKAN\_\allowbreak{}BENCH\_\allowbreak{}EXIT\_\allowbreak{}AFTER=16}, \texttt{VULKAN\_\allowbreak{}GENERATE\_\allowbreak{}SCENE=test}. The 3-repeat baseline rows use \texttt{VULKAN\_\allowbreak{}GRAPHICS\_\allowbreak{}QUALITY=maximum} or the default Minimal preset, with the requested weather volumes added through \texttt{VULKAN\_\allowbreak{}DUST=1} and \texttt{VULKAN\_\allowbreak{}ATM\_\allowbreak{}SDF=1}; single-run Maximum isolation A/Bs disable one gate at a time. Test was chosen because its content is deterministic and unaffected by the local Open World edits; a current Main run was dominated by those unrelated content edits (4,059,225 nodes and a 62.9 s debug load instead of the committed 683,522-node baseline) and is therefore excluded from comparison tables. The fresh Maximum/dust/SDF Test matrix was measured on the \texttt{99af71d8} tree plus the headless preset control before the unrelated local ray-visibility shader edits now in the working tree.
+  \item \textbf{Only the headless preset control was added for this report.} \texttt{MyApp.\allowbreak{}hpp} and \texttt{MyApp.\allowbreak{}cpp} gained \texttt{VULKAN\_\allowbreak{}GRAPHICS\_\allowbreak{}QUALITY=maximum|minimal} and re-assert the existing headless gate overrides after the boot preset and after scene loads; no renderer or shader behavior changed. The report otherwise records what the code does today and what to change next.
 \end{itemize}
 
-\subsection{\texorpdfstring{Current default is \texttt{Minimal}}{Current default is Minimal}}
+\subsection{\texorpdfstring{Minimal and Maximum graphics presets}{Minimal and Maximum graphics presets}}
 
-Boot explicitly applies \texttt{GraphicsQuality:\allowbreak{}:\allowbreak{}Minimal} (\texttt{MyApp.\allowbreak{}hpp:\allowbreak{}1937-\allowbreak{}1940}). In that preset (\texttt{types/\allowbreak{}Settings.\allowbreak{}hpp:\allowbreak{}25-\allowbreak{}61,\allowbreak{}183-\allowbreak{}210}, \texttt{utils/\allowbreak{}GraphicsSettingsCommand.\allowbreak{}hpp:\allowbreak{}91-\allowbreak{}119}):
+Boot explicitly applies \texttt{GraphicsQuality:\allowbreak{}:\allowbreak{}Minimal} unless \texttt{VULKAN\_\allowbreak{}GRAPHICS\_\allowbreak{}QUALITY=maximum} selects the headless Maximum preset (\texttt{MyApp.\allowbreak{}hpp:\allowbreak{}1536-\allowbreak{}1592,\allowbreak{}2029-\allowbreak{}2037}; the UI buttons use the same \texttt{applyGraphicsPreset} path). \texttt{applyGraphicsPreset} re-asserts the headless per-gate overrides after the preset and \texttt{contentLoadFinished} re-applies the selected headless preset after a scene load, including the TestScene clean overrides (\texttt{MyApp.\allowbreak{}cpp:\allowbreak{}3062-\allowbreak{}3075}). Both presets map to \texttt{utils/\allowbreak{}GraphicsSettingsCommand.\allowbreak{}hpp:\allowbreak{}56-\allowbreak{}89} (Maximum) and \texttt{:\allowbreak{}91-\allowbreak{}134} (Minimal):
 
 \begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
-\begin{longtable}{@{}L{0.572\textwidth}L{0.395\textwidth}@{}}
+\begin{longtable}{@{}L{0.474\textwidth}L{0.222\textwidth}L{0.244\textwidth}@{}}
 \toprule
-\textbf{Technique} & \textbf{Default (Minimal)} \\
+\textbf{Technique} & \textbf{Minimal (default)} & \textbf{Maximum} \\
 \midrule
 \endfirsthead
 \toprule
-\textbf{Technique} & \textbf{Default (Minimal)} \\
+\textbf{Technique} & \textbf{Minimal (default)} & \textbf{Maximum} \\
 \midrule
 \endhead
-Octree SDF primary solid+water march & \textbf{ON} --- the only terrain renderer \\
-Sky gradient, stars/Milky Way, moon, sun disc/flare, equirect probe & \textbf{ON} \\
-Analytic atmosphere (fog/scattering) & \textbf{ON} \\
-Leaf cards, tree/plant SDF geometry, tree/plant impostors & \textbf{ON} \\
-Water surface Gerstner waves & \textbf{ON} for layer 0 \\
-SDF sun/point shadows (\texttt{enableShadows}) & OFF \\
-Water reflection/refraction lobes (\texttt{enableReflections}/\texttt{enableRefractions}) & OFF \\
-Diffuse GI & OFF \\
-Volumetric clouds + cloud shadows/reflections & OFF \\
-Generic SDF raymarch (fire/smoke), wind isosurface, droplets, grass & OFF \\
-Atmospheric cloud-shadow quadrature (\texttt{raysEnabled}) & OFF \\
-Weather effects: atmospheric SDF, ground dust, dynamic snow, aurora & OFF (season defaults; Winter enables aurora, Storm/Fog presets force dust) \\
-Wind trails, debug SDF cubes, bounding boxes & OFF \\
-Brush preview pass & Recorded every frame; radius 0 fast-discard when no brush \\
-Video shape pass & Skipped when no active video shape \\
-Scene-view panes & Only when panes are open; each pane owns a private raymarch renderer \\
+Octree SDF primary solid+water march & \textbf{ON} --- the only terrain renderer & \textbf{ON} \\
+Sky gradient, stars/Milky Way, moon, sun disc/flare, equirect probe & \textbf{ON} & \textbf{ON} (clouds force per-frame probe refresh) \\
+Analytic atmosphere (fog/scattering) & \textbf{ON} & \textbf{ON} \\
+Atmospheric cloud-shadow quadrature (\texttt{raysEnabled}) & OFF & ON \\
+Leaf cards, tree/plant SDF geometry, tree/plant impostors & \textbf{ON} & \textbf{ON} \\
+Water surface Gerstner waves & \textbf{ON} for layer 0 & \textbf{ON} for layer 0 \\
+SDF sun/point shadows (\texttt{enableShadows}) & OFF & ON (64 steps, 2048 m default) \\
+Water reflection/refraction lobes (\texttt{enableReflections}/\texttt{enableRefractions}) & OFF & ON (up to six marches/pixel) \\
+Diffuse GI & OFF & ON (4 rays \texttimes{} 48 steps, 128 m) \\
+Volumetric clouds + cloud shadows/reflections & OFF & ON \\
+Generic SDF raymarch (fire/smoke) & OFF (32 steps, 6 smoke samples, 4\texttimes{}4 raycast) & ON (64 steps, 12 smoke samples, 2\texttimes{}2 raycast) \\
+Wind isosurface / shared wind master & OFF / OFF & ON / ON (wind trails stay OFF; not set by preset) \\
+Droplets & OFF & ON (without stats; \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}DROPLETS} overrides) \\
+Grass & None & Bladed (vegetation render scale 1.0 in both) \\
+Tessellation (\texttt{tessellationEnabled}) & OFF & ON \\
+Weather effects: atmospheric SDF, ground dust, dynamic snow, aurora & OFF (season defaults; Winter enables aurora, Storm/Fog presets force dust) & Same (weather-owned; preset does not toggle them) \\
+Wind trails, debug SDF cubes, bounding boxes & OFF & OFF (wind trails are not enabled by the preset) \\
+Brush preview pass & Recorded every frame; radius 0 fast-discard when no brush & Same \\
+Video shape pass & Skipped when no active video shape & Same \\
+Scene-view panes & Only when panes are open; each pane owns a private raymarch renderer & Same \\
+Texture array size & Untouched by preset & Untouched by preset \\
 \bottomrule
 \end{longtable}
 \endgroup
 
-The \textbf{Maximum} preset enables tessellation, shadows, reflections, refractions, diffuse GI, clouds, generic SDF marching, wind isosurface, droplets and bladed grass (\texttt{utils/\allowbreak{}GraphicsSettingsCommand.\allowbreak{}hpp:\allowbreak{}56-\allowbreak{}88}). Most of the expensive ray marcher secondary work therefore lives behind explicit gates; the default frame is a pure primary-march workload, making primary trace culling the highest-value target.
+The \textbf{Maximum} preset enables tessellation, shadows, reflections, refractions, diffuse GI, clouds, atmospheric rays, the shared wind field, generic SDF marching, wind isosurface, droplets, the reference SDF march tiers and bladed grass. It does not enable weather-owned atmospheric SDF/dust/snow/aurora, does not set wind trails, and does not touch \texttt{textureArraySize} or per-layer water values. Because Maximum turns the secondary octree marches and fullscreen weather/cloud effects on, the cost mix differs from the Minimal frame analyzed first in this report; \S{}4.2 measures that difference and the ground-dust/atmospheric-SDF additions on the current tree. Note also that Maximum sets \texttt{tessellationEnabled=true}, which makes \texttt{rmRootBoxIsCube()} true and therefore bypasses the root-interval reuse defect (G1/P0.1) on that preset.
 
 \subsection{\texorpdfstring{Measurement gaps to close before/after optimization}{Measurement gaps to close before/after optimization}}
 
@@ -215,8 +244,8 @@ The \textbf{Maximum} preset enables tessellation, shadows, reflections, refracti
   \item No fresh eight-case matrix or RenderDoc capture after QEF removal, single-union/shared forest cards, material mixing, scene lighting, video R3/R2 and the weather features.
   \item The march's counter calls are compiled out (\texttt{\#define rmCount(idx)} in \texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}130-\allowbreak{}131}), so root-test, node-visit, field-eval and empty-skip counts cannot currently be read; the proposals below need those counters behind an opt-in benchmark path.
   \item No current shader ACO/register statistics for the split trace/shade modules (the historical 256-VGPR/89 KB-scratch profile was the pre-split monolith).
-  \item No standalone timings for atmospheric SDF, ground dust, aurora compute, dynamic snow, tree light emission, or the desert plant biome; their cost is folded into post/sky/solid or has only single frame samples.
-  \item There is no headless environment switch to turn on reflections/refractions (only \texttt{VULKAN\_\allowbreak{}SHADOWS=1} exists for shadows); a Maximum-style or water-lobe A/B requires exposing a headless flag, otherwise water-heavy optimization cannot be measured reproducibly.
+  \item Atmospheric SDF and ground dust now have current-tree post-pass A/B deltas on Test (\S{}4.2), but both share \texttt{PostProcessRenderer}'s \texttt{post} timestamp slice and have no standalone GPU timestamp slot; aurora compute, dynamic snow, tree light emission and the desert plant biome still lack current-tree timings.
+  \item Current-tree Maximum measurements cover Test only (\S{}4.2): water-heavy Lisbon/Madeira Maximum runs still need fresh captures, and the Test scene does not exercise the six-march water path or data-dependent grass/forest workloads. The headless preset selector plus existing per-gate overrides enable reproducible A/Bs for shadows, reflections, refractions, GI, clouds, grass, droplets, wind isosurface and atmospheric rays, but positive environment switches for individual tessellation, generic-SDF, SDF-tier and wind-trail gates are still absent; use the Maximum base plus negative overrides.
 \end{enumerate}
 
 \medskip
@@ -294,24 +323,24 @@ The solid pass is split into two dynamic-rendering scopes because the hit-record
 \endhead
 Sky gradient, stars, Milky Way, moon, sun & \texttt{SkyRenderer.\allowbreak{}frag}; \texttt{SkyRendererFullscreen.\allowbreak{}vert}; \texttt{SkyRenderer.\allowbreak{}cpp:\allowbreak{}92-\allowbreak{}105} & ON & Fullscreen depth-tested background; analytic + texture samples; no per-pixel sky culling needed beyond depth test. \\
 Equirect sky probe & \texttt{SkyRendererEquirect.\allowbreak{}frag}; \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}3865-\allowbreak{}3950} & ON & 2048\texttimes{}1024 probe rendered when sky signature changes or clouds/aurora active; cached otherwise while sky parameter signature is unchanged. Clouds/aurora force every frame; half cloud steps; aurora compute lacks CPU day gate. Feeds composite/droplets, not solid/water reflection (those use procedural gradient). \\
-Volumetric clouds & \texttt{Clouds.\allowbreak{}glsl:\allowbreak{}326-\allowbreak{}421}; \texttt{SkyRenderer.\allowbreak{}frag:\allowbreak{}109-\allowbreak{}115} & OFF & 3 altitude slabs, 4--24 steps/tier (default 8), 1--6 light steps (default 3), SDF empty-space skip, density threshold, transmittance \textless{}0.02 break; \texttt{raycastPixelSize} quantizes ray direction only (fragments still run full-screen); each sample computes \texttt{cloudPuffSDF} twice (\texttt{:\allowbreak{}379-\allowbreak{}389,\allowbreak{}248}); cloud shadow projects into 3 slabs per lit surface and per post quadrant tap; reflection approximation one sample/tier. \\
+Volumetric clouds & \texttt{Clouds.\allowbreak{}glsl:\allowbreak{}326-\allowbreak{}421}; \texttt{SkyRenderer.\allowbreak{}frag:\allowbreak{}109-\allowbreak{}115} & OFF (ON Maximum) & 3 altitude slabs, 4--24 steps/tier (default 8), 1--6 light steps (default 3), SDF empty-space skip, density threshold, transmittance \textless{}0.02 break; \texttt{raycastPixelSize} quantizes ray direction only (fragments still run full-screen); each sample computes \texttt{cloudPuffSDF} twice (\texttt{:\allowbreak{}379-\allowbreak{}389,\allowbreak{}248}); cloud shadow projects into 3 slabs per lit surface and per post quadrant tap; reflection approximation one sample/tier. \\
 Analytic atmosphere / fog / scattering & \texttt{Atmosphere.\allowbreak{}glsl}; \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}634-\allowbreak{}666} & ON & Closed-form height/distance fog + Rayleigh/Mie; applied once to finite-depth pixels; optional cloud-shadow quadrature (\texttt{raysEnabled}, steps 0..8) and noise; Minimal turns rays off. \\
-Atmospheric SDF & \texttt{AtmosphericSdf.\allowbreak{}glsl:\allowbreak{}317-\allowbreak{}440}; \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}559-\allowbreak{}583} & OFF & Lattice repetitions of brush SDF, 16--128 steps (default 64), 2\texttimes{}2\texttimes{}2 candidates, conservative bound pruning, distance fade priority hash, obstacle-depth clip, 4-tap gradient on hit; optional FBM positions 3 scalar fBm/cell/step and wind/organic toggles. \\
-Ground dust & \texttt{Dust.\allowbreak{}glsl:\allowbreak{}70-\allowbreak{}235}; \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}612-\allowbreak{}632} & OFF (Storm/Fog presets force on) & Ground slab march 8--64 steps (default 20), domain warp (3 noise) + octave loop 1--6 (default 3), shared wind probe once per ray, height-profile skip, transmittance \textless{}0.02 early-out, obstacle-depth clip. \\
+Atmospheric SDF & \texttt{AtmosphericSdf.\allowbreak{}glsl:\allowbreak{}445-\allowbreak{}850}; \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}559-\allowbreak{}583} & OFF (independent of preset) & Lattice repetitions of brush SDF, 16--128 steps (default 64), 2\texttimes{}2\texttimes{}2 candidates, conservative bound pruning, distance-fade priority hash, obstacle-depth clip, 4-tap gradient on hit; Perlin FBM positions use a fixed domain phase and 5\texttimes{} normalization (3 scalar fBm/cell/step); optional cell-space mask (Disabled/Perlin/Ridged Perlin) gates cells below threshold and scales survivors \texttt{maskMinScale}..1, adding one scalar mask fBm per candidate cell per step; wind/organic toggles. \\
+Ground dust (sand/dust volume) & \texttt{Dust.\allowbreak{}glsl:\allowbreak{}70-\allowbreak{}235}; \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}612-\allowbreak{}632} & OFF (independent of preset; Storm/Fog presets force on) & Ground slab march 8--64 steps (default 20), domain warp (3 noise) + octave loop 1--6 (default 3), shared wind probe once per ray, height-profile skip, transmittance \textless{}0.02 early-out, obstacle-depth clip. \\
 Aurora & \texttt{AuroraAccumulate.\allowbreak{}comp}; \texttt{AuroraResolve.\allowbreak{}comp}; \texttt{Aurora.\allowbreak{}glsl} & OFF (Winter palette enables) & 262,144 accumulate threads (4096 groups \texttimes{}64), 4 chains, 8--48 chaos-game iterations + 256 resolve groups every enabled frame; forces sky probe refresh; no timestamps. \\
 Dynamic snow & \texttt{Snow.\allowbreak{}glsl}; \texttt{SolidSurface.\allowbreak{}glsl}; \texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}550-\allowbreak{}590} & OFF & Field offset affects every solid sample/shadow/root AABB; shading samples snow material when coverage \textgreater{}0.001; slope/temperature early rejects; no separate pass. \\
 Tree light emission / halo & \texttt{TreeLightEmitter}; \texttt{SolidSurface}; \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}585-\allowbreak{}610} & OFF & One extra point light in the light array when enabled (adds diffuse/specular and optional shadow march); post additive halo with depth occlusion; Test tree shapes only. \\
 Trees / plants SDF geometry & \texttt{LocalScene.\allowbreak{}cpp:\allowbreak{}359-\allowbreak{}540}; \texttt{GlobalTrees.\allowbreak{}cpp}; \texttt{PlantCache}; raymarch table roots & ON (tree families; plants in Desert) & Stamped into octree roots; participates in primary/shadow/water marches; impostor hand-off hides roots via \texttt{hiddenRootMask}; impacts table size and load. \\
 Tree/plant impostors & \texttt{TreeImpostorRenderer.\allowbreak{}cpp:\allowbreak{}585-\allowbreak{}658}; \texttt{TreeImpostor.\allowbreak{}vert:\allowbreak{}46-\allowbreak{}168} & ON & One instanced 6-index quad per asset layer; vertex stage culls inside hand-off distance, \textgreater{}20 km or height$\leq$0; fragment 4 atlas samples + lighting. No CPU/GPU frustum or occlusion cull. \\
 Leaf-card foliage & \texttt{FoliageRenderer.\allowbreak{}cpp:\allowbreak{}681-\allowbreak{}753}; \texttt{Foliage.\allowbreak{}vert:\allowbreak{}120-\allowbreak{}170} & ON & Instanced shared card template \texttt{cardCount x treeCount}; vertex stage culls distance $\geq$2500 m and rank LOD 16/8/4 by projected height; fragment 3 texture-array samples + lighting + alpha cutout; no per-tree frustum/Hi-Z cull. \\
-Bladed grass + impostors & \texttt{VegetationRenderer.\allowbreak{}*}; \texttt{VegetationRenderer.\allowbreak{}vert}; \texttt{ImpostorCapture} & OFF (Minimal) & Terrain-chunk AABB frustum cull in GPU cull; per-instance hand-off/density thinning in vertex shader; depth prepass + colour pass; impostor 60-layer atlas with 20-view search; GPU placement/bake shaders exist but live path is CPU placement. \\
-Water surface shading & \texttt{RaymarchShadeBody.\allowbreak{}glsl:\allowbreak{}138-\allowbreak{}347}; \texttt{Gerstner.\allowbreak{}glsl} & ON for primary water; lobes OFF Minimal & Gerstner + FBM ripple normal; reflection/refraction/shadow lobes as above; R4 skip weight and optional distance caps; dependency on \texttt{WaterParams} layer 0; water surface shadow has no default distance LOD; refraction always 512 steps regardless of \texttt{maxThickness}. \\
+Bladed grass + impostors & \texttt{VegetationRenderer.\allowbreak{}*}; \texttt{VegetationRenderer.\allowbreak{}vert}; \texttt{ImpostorCapture} & OFF Minimal / ON Maximum & Terrain-chunk AABB frustum cull in GPU cull; per-instance hand-off/density thinning in vertex shader; depth prepass + colour pass; impostor 60-layer atlas with 20-view search; GPU placement/bake shaders exist but live path is CPU placement. \\
+Water surface shading & \texttt{RaymarchShadeBody.\allowbreak{}glsl:\allowbreak{}138-\allowbreak{}347}; \texttt{Gerstner.\allowbreak{}glsl} & ON for primary water; lobes OFF Minimal / ON Maximum & Gerstner + FBM ripple normal; reflection/refraction/shadow lobes as above; R4 skip weight and optional distance caps; dependency on \texttt{WaterParams} layer 0; water surface shadow has no default distance LOD; refraction always 512 steps regardless of \texttt{maxThickness}. \\
 Droplets & \texttt{ParticlePhysicsSim}; \texttt{DropletRenderer.\allowbreak{}*} & OFF & Six compute passes (spawn/integrate/grid/contacts/finalize) + billboard draws; fragment 32-step sphere trace + refraction/reflection; depth test against solid, no write. Not timed by profiler. \\
-Generic SDF / fire / smoke & \texttt{SdfRenderer.\allowbreak{}*}; \texttt{SdfRenderer.\allowbreak{}frag:\allowbreak{}388-\allowbreak{}1129} & OFF (text can force) & Instanced proxy cubes over full-res target; \texttt{raycastPixelSize} (4 Minimal/2 Max) quantizes ray direction but fragments still run full-res; container AABB/depth clip, uniform-grid DDA empty skip, surface/volume/smoke modes; all containers drawn instanced; no per-container frustum draw cull; full-res depth copy when marching. \\
+Generic SDF / fire / smoke & \texttt{SdfRenderer.\allowbreak{}*}; \texttt{SdfRenderer.\allowbreak{}frag:\allowbreak{}388-\allowbreak{}1129} & OFF (ON Maximum; text can force) & Instanced proxy cubes over full-res target; \texttt{raycastPixelSize} (4 Minimal/2 Max) quantizes ray direction but fragments still run full-res; container AABB/depth clip, uniform-grid DDA empty skip, surface/volume/smoke modes; all containers drawn instanced; no per-container frustum draw cull; full-res depth copy when marching. \\
 Text SDF & \texttt{text/\allowbreak{}} + \texttt{SdfRenderer} & Only when text exists & Glyph SDF atlas; polygonization not into octree; rendered through generic SDF/text path; no standalone perf timing. \\
 Brush preview / composite brush & \texttt{BrushSdfRenderer.\allowbreak{}*}; \texttt{BrushSdf.\allowbreak{}frag}; \texttt{BrushSdf.\allowbreak{}glsl} & Every frame when renderer exists & Fullscreen raymarch into brush targets, radius/ray-sphere early discard; composite brush flattened instruction program; no brush still records full-res clears/transitions/barriers/fullscreen draw (radius 0 discard inside shader). \\
 Video layer & \texttt{VideoRenderer.\allowbreak{}*}; \texttt{VideoTestShape/\allowbreak{}Cube.\allowbreak{}frag} & Skipped without active shape & Analytic displaced SDF fullscreen, 32/256 samples + bisection; own colour/depth; pass entirely skipped when no shape; upload ring and decode on worker. \\
-Wind trails / isosurface & \texttt{WindRenderer.\allowbreak{}*}; \texttt{WindRaymarchRenderer.\allowbreak{}*}; \texttt{WindParticles.\allowbreak{}comp} & OFF & Particle RK2 advection + trail draw; fullscreen isosurface 48/128 steps with depth clip + bracket/bisection; inline legacy wind debug overlay in post (\texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}429-\allowbreak{}557}). \\
+Wind trails / isosurface & \texttt{WindRenderer.\allowbreak{}*}; \texttt{WindRaymarchRenderer.\allowbreak{}*}; \texttt{WindParticles.\allowbreak{}comp} & OFF (isosurface ON Maximum; wind trails stay OFF) & Particle RK2 advection + trail draw; fullscreen isosurface 48/128 steps with depth clip + bracket/bisection; inline legacy wind debug overlay in post (\texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}429-\allowbreak{}557}). \\
 Debug overlays & \texttt{DebugCubeRenderer}, \texttt{DebugSDFRenderer} & OFF & Indirect-indexed draws from GPU cull; frustum-only; bbox task elided after warmup when disabled, but DebugSDF still clears its full-res colour/depth whenever the SDF task runs. \\
 Post-process composite & \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}181-\allowbreak{}668} & ON & One fullscreen pass; layers gated; inactive layers still sample bound dummy/full-res depth/color at fixed bindings; depth-tested overlays; atmosphere last; fixed cost \textasciitilde{}0.26--0.40 ms historical. \\
 Scene-view panes & \texttt{SceneViewRenderer.\allowbreak{}cpp:\allowbreak{}371-\allowbreak{}468}; \texttt{SceneViewComposite.\allowbreak{}frag:\allowbreak{}33-\allowbreak{}49} & OFF unless panes & Per-pane private raymarch renderer/table mirror, single-pass terrain + sky composite; composite fetches sky/ray for every pixel; main graph still runs cull/brush/veg/video tasks while panes are active; no vegetation/video/SDF/brush overlays. \\
@@ -319,6 +348,8 @@ ImGui / overlays & \texttt{MyApp.\allowbreak{}hpp:\allowbreak{}5490-\allowbreak{
 \bottomrule
 \end{longtable}
 \endgroup
+
+The \textbf{Default} column above is the Minimal preset unless noted. Maximum changes the preset-controlled rows per \S{}2.2 (shadows, water lobes, GI, clouds, atmospheric-rays, wind, generic SDF, droplets, grass, tessellation) while weather volumes (atmospheric SDF, ground dust, snow, aurora) stay independently controlled by the weather/widget settings.
 
 \medskip
 \section{\texorpdfstring{Measured Performance Baseline}{Measured Performance Baseline}}
@@ -347,6 +378,78 @@ Madeira default & 195.41 & 66.25 & \textbf{128.58} & 0.006 & 0.12 & 0.35 & 0 / 0
 \endgroup
 
 Secondary passes were tiny: cull 0.007--0.010 ms, brush 0.05--0.08 ms (0.375 ms Test), video 0.008--0.009 ms when a shape was active, SDF debug 0.004 ms, ImGui 0.00004 ms; forest default-view GPU delta +0.46/+0.22/+7.24 ms on Main/Lisbon/Madeira (\texttt{[M]} \texttt{docs/\allowbreak{}performance.\allowbreak{}tex:\allowbreak{}796-\allowbreak{}856}).
+
+\subsection{\texorpdfstring{Maximum preset and weather-volume measurements (current tree)}{Maximum preset and weather-volume measurements (current tree)}}
+
+All rows below are fresh headless debug runs on the \texttt{99af71d8} tree plus the headless preset control (Test: 898 nodes, 2 roots; 1280\texttimes{}720, hidden UI, static camera, 16 ready frames), using the same host as \S{}2.1; the unrelated local ray-visibility edits now in the working tree postdate these runs. The six core rows are means of three independent runs; per-run GPU-mean spread was 0.494 ms (Minimal), 0.332 ms (Maximum), 0.090 / 0.086 ms (Minimal/Maximum + dust) and 0.597 / 0.315 ms (Minimal/Maximum + atmospheric SDF). All 30 logs are validation-clean. The Test loader normally disables clouds, droplets, vegetation and wind particles to avoid watchdog risk (\texttt{MyApp.\allowbreak{}cpp:\allowbreak{}3062-\allowbreak{}3067}); the headless Maximum preset is re-applied after content load (\texttt{MyApp.\allowbreak{}cpp:\allowbreak{}3070-\allowbreak{}3074}) so every Maximum gate is active for these measurements. Ground dust (the sand/dust volume) uses the live dust block via \texttt{VULKAN\_\allowbreak{}DUST=1 VULKAN\_\allowbreak{}DUST\_\allowbreak{}DENSITY=0.60} (default 20 steps, 3 octaves, 350 m cap); atmospheric SDF uses the default box field via \texttt{VULKAN\_\allowbreak{}ATM\_\allowbreak{}SDF=1} (64 steps, cube spacing 64 m, infinite repetition, Fibonacci positions, mask disabled).
+
+\begingroup\footnotesize\setlength{\tabcolsep}{2.5pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.250\textwidth}R{0.080\textwidth}R{0.080\textwidth}R{0.080\textwidth}R{0.070\textwidth}R{0.070\textwidth}R{0.080\textwidth}R{0.080\textwidth}R{0.070\textwidth}@{}}
+\toprule
+\textbf{Test case (3-run mean, ms)} & \textbf{GPU mean} & \textbf{GPU median} & \textbf{GPU p95} & \textbf{Post} & \textbf{Sky} & \textbf{Trace} & \textbf{Solid} & \textbf{Veg} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Test case (3-run mean, ms)} & \textbf{GPU mean} & \textbf{GPU median} & \textbf{GPU p95} & \textbf{Post} & \textbf{Sky} & \textbf{Trace} & \textbf{Solid} & \textbf{Veg} \\
+\midrule
+\endhead
+Minimal (default) & 54.531 & 61.282 & 64.479 & 0.720 & 0.194 & 49.091 & 3.973 & 0.009 \\
+Maximum & 93.704 & 99.376 & 100.474 & 1.045 & 25.796 & 51.375 & 14.886 & 0.003 \\
+Minimal + dust (0.60) & 62.126 & 69.352 & 69.914 & 9.685 & 0.190 & 47.768 & 3.964 & 0.003 \\
+Minimal + atmospheric SDF & 70.346 & 77.173 & 78.435 & 17.481 & 0.190 & 48.210 & 3.960 & 0.003 \\
+Maximum + dust (0.60) & 105.176 & 110.462 & 112.312 & 12.431 & 25.822 & 51.634 & 14.684 & 0.003 \\
+Maximum + atmospheric SDF & 110.604 & 116.044 & 117.036 & 18.046 & 25.854 & 51.512 & 14.613 & 0.003 \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+Single-run Maximum isolation A/Bs (16 frames each; each row starts from \texttt{VULKAN\_\allowbreak{}GRAPHICS\_\allowbreak{}QUALITY=maximum} and disables one gate with the listed override). \textbf{Saving} is the 3-run Maximum GPU mean minus the variant GPU mean, so a positive value is the frame time attributable to that gate on Test; negative values are within run-to-run noise except for the cloud row caveat below.
+
+\begingroup\footnotesize\setlength{\tabcolsep}{2.5pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.330\textwidth}R{0.080\textwidth}R{0.070\textwidth}R{0.075\textwidth}R{0.075\textwidth}R{0.080\textwidth}R{0.080\textwidth}R{0.070\textwidth}@{}}
+\toprule
+\textbf{Maximum override} & \textbf{GPU mean} & \textbf{Saving} & \textbf{Post} & \textbf{Sky} & \textbf{Trace} & \textbf{Solid} & \textbf{Veg} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Maximum override} & \textbf{GPU mean} & \textbf{Saving} & \textbf{Post} & \textbf{Sky} & \textbf{Trace} & \textbf{Solid} & \textbf{Veg} \\
+\midrule
+\endhead
+Maximum (3-run mean) & 93.704 & --- & 1.045 & 25.796 & 51.375 & 14.886 & 0.003 \\
+\texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}SHADOWS=1} & 89.560 & 4.144 & 1.043 & 25.801 & 51.491 & 10.668 & 0.003 \\
+\texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}REFLECTIONS=1} & 92.482 & 1.222 & 1.044 & 25.826 & 50.930 & 14.124 & 0.003 \\
+\texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}REFRACTIONS=1} & 92.635 & 1.069 & 1.047 & 25.638 & 50.802 & 14.590 & 0.003 \\
+\texttt{VULKAN\_\allowbreak{}DIFFUSE\_\allowbreak{}GI=0} & 86.286 & 7.418 & 1.039 & 25.831 & 51.498 & 7.362 & 0.003 \\
+\texttt{VULKAN\_\allowbreak{}CLOUDS=0}$^\dagger$ & 122.444 & $-$28.740 & 0.774 & 0.195 & 84.798 & 36.089 & 0.003 \\
+\texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}DROPLETS=1} & 93.420 & 0.284 & 1.043 & 25.828 & 51.413 & 14.581 & 0.003 \\
+\texttt{VULKAN\_\allowbreak{}GRASS=0} & 93.785 & $-$0.081 & 1.041 & 25.847 & 51.634 & 14.656 & 0.003 \\
+\texttt{VULKAN\_\allowbreak{}WIND\_\allowbreak{}RAYMARCH=0} & 93.402 & 0.302 & 1.041 & 25.577 & 51.569 & 14.661 & 0.003 \\
+\texttt{VULKAN\_\allowbreak{}ATMOSPHERE\_\allowbreak{}RAYS=0} & 93.328 & 0.376 & 0.748 & 25.765 & 51.637 & 14.624 & 0.003 \\
+\bottomrule
+\end{longtable}
+\endgroup
+\noindent{\footnotesize $^\dagger$ Two cloud-off runs gave GPU sums 119.8/122.4 ms: sky fell to 0.192/0.195 ms, but trace/solid inflated (82.8/84.8 and 35.5/36.1 ms) while wall frame time stayed \textasciitilde{}343--350 ms; the table shows the latest rerun. Only the sky-interval delta is used for cloud attribution.\par}
+
+Weather-volume variants and optional atmospheric-SDF features (single 16-frame runs; $\Delta$ columns are relative to the 3-run Minimal or Maximum baseline noted in the row label):
+
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.08}
+\begin{longtable}{@{}L{0.350\textwidth}R{0.090\textwidth}R{0.080\textwidth}R{0.080\textwidth}R{0.080\textwidth}R{0.130\textwidth}@{}}
+\toprule
+\textbf{Variant} & \textbf{GPU mean} & \textbf{Post} & \textbf{Sky} & \textbf{Solid} & \textbf{$\Delta$GPU / $\Delta$Post} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Variant} & \textbf{GPU mean} & \textbf{Post} & \textbf{Sky} & \textbf{Solid} & \textbf{$\Delta$GPU / $\Delta$Post} \\
+\midrule
+\endhead
+Minimal + dust (0.35) & 62.421 & 9.678 & 0.190 & 4.022 & +7.890 / +8.958 \\
+Minimal + atmospheric SDF, Perlin pos. + Perlin mask & 1334.484 & 1282.019 & 0.191 & 3.995 & +1279.953 / +1281.299 \\
+Maximum + dust (0.60) + atmospheric SDF & 123.048 & 30.375 & 25.826 & 14.618 & +29.344 / +29.330 \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+The attribution table shows that Maximum's extra Test cost is dominated by the volumetric-cloud sky/probe path and by the secondary solid marches (shadows, diffuse GI, reflections) rather than by the primary traversal. Disabling shadows saves 4.144 ms GPU (solid falls to 10.668 ms) and disabling GI saves 7.418 ms (solid falls to 7.362 ms); reflections and refractions save 1.222 / 1.069 ms on this dry Test view; droplets 0.284 ms, grass $-$0.081 ms (within noise), wind isosurface 0.302 ms and atmospheric rays 0.376 ms are small on Test, with atmospheric rays lowering post from 1.045 to 0.748 ms. The cloud row needs a timing caveat: disabling clouds drops the sky interval from 25.796 to 0.195 ms (a 25.601 ms expected cloud-cost reduction), but trace rises to 84.798 ms, solid to 36.089 ms and the GPU sum to 122.444 ms while wall \texttt{[frame]} stays \textasciitilde{}343--350 ms; that repeatable inflation (two cloud-off runs agreed) is a GPU power/clock or timestamp interaction on this cached-probe Test capture, not extra rendering, so only the sky-interval delta is usable for cloud attribution here. On the Minimal baseline, dust adds +8.965 ms post and atmospheric SDF adds +16.761 ms; lower-density dust (0.35) adds +8.958 ms post, while the Perlin-position + Perlin-mask SDF variant raises post from 17.481 to 1282.019 ms (+1264.538 ms relative to default SDF), confirming that per-cell Perlin/mask noise dominates when enabled and making exact cell offset/mask caching (\S{}7) the highest-value SDF optimization. Combining Maximum with dust and atmospheric SDF gives GPU 123.048 ms / post 30.375 ms, i.e.\ +29.344 ms GPU and +29.330 ms post above Maximum alone. These are shared-\texttt{post}-timer deltas, not isolated per-effect timestamps; the full historical water-heavy Maximum view still consumes up to six octree marches per water pixel and remains the main target for secondary-ray and water pruning (\S{}6).
 
 \subsection{\texorpdfstring{Trace cost is not node-count bound}{Trace cost is not node-count bound}}
 
@@ -401,14 +504,14 @@ Material mixing (grass camera) & solid 8.8 $\rightarrow$ 17.0 ms; frame 104.4 $\
 Video current implementation & empty pass 0.000 ms; active displaced SDF shape pass 0.40--1.27 ms (old table 10--16 ms superseded) & \texttt{[M]} \texttt{docs/video\_\allowbreak{}performance\_\allowbreak{}analysis.\allowbreak{}tex} \\
 Video array memory & 8 slots \texttimes{} 3 ring layers @1024\textsuperscript{2}, 8 mips: 127 MiB albedo + 24 MiB R8 roughness & \texttt{[S]} logs/docs/videos.md \\
 Desert plants & load 4.19--4.67 s with plants vs 0.301 s without; table 96--101k nodes / 10 roots vs 30.9k / 2; 80 instances, 10,880 cards; one 169 ms frame sample & \texttt{[M]} logs/desert \\
-Weather additions (aurora/dust/atmospheric SDF/tree light) & default off; no GPU timing; cost formulas in \S{}3.3 & \texttt{[S]} \\
+Weather additions (current Test) & ground dust (0.60) adds +8.965 ms post / +7.595 ms GPU; atmospheric SDF adds +16.761 ms post / +15.816 ms GPU; Maximum + both adds +29.330 ms post; aurora/snow/tree-light current timings still absent & \texttt{[M*]} \S{}4.2 \\
 \bottomrule
 \end{longtable}
 \endgroup
 
 \subsection{\texorpdfstring{Historical ray-march decomposition (context, not current absolute times)}{Historical ray-march decomposition (context, not current absolute times)}}
 
-The pre-split RenderDoc/Vega6 analysis decomposed a 244.5 ms octree pass into \textasciitilde{}110.1 ms primary march + hit resolution, \textasciitilde{}57 ms surface/water shading without shadows, and \textasciitilde{}77.0 ms LOD-locked sun-shadow marching; measured loop iterations were 53.4 per hit pixel (median 50, p99 111, display-clamped at 128), i.e. \textasciitilde{}18.96M march iterations in that frame. \texttt{[M/\allowbreak{}D]} \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}renderdoc\_\allowbreak{}analysis.\allowbreak{}tex:\allowbreak{}730-\allowbreak{}850}. The current split pair moves shading into a smaller second fragment pipeline and shows 48.45 ms trace + 3.96 ms solid on current Test, but the structural lesson is unchanged: \textbf{the trace pass is a per-pixel latency/step chain and is the dominant share} on default views.
+The pre-split RenderDoc/Vega6 analysis decomposed a 244.5 ms octree pass into \textasciitilde{}110.1 ms primary march + hit resolution, \textasciitilde{}57 ms surface/water shading without shadows, and \textasciitilde{}77.0 ms LOD-locked sun-shadow marching; measured loop iterations were 53.4 per hit pixel (median 50, p99 111, display-clamped at 128), i.e. \textasciitilde{}18.96M march iterations in that frame. \texttt{[M/\allowbreak{}D]} \texttt{docs/\allowbreak{}renderdoc/\allowbreak{}renderdoc\_\allowbreak{}analysis.\allowbreak{}tex:\allowbreak{}730-\allowbreak{}850}. The current split pair moves shading into a smaller second fragment pipeline and shows 49.091 ms trace + 3.973 ms solid on the current 3-run Test baseline, but the structural lesson is unchanged: \textbf{the trace pass is a per-pixel latency/step chain and is the dominant share} on default views.
 
 \subsection{\texorpdfstring{Ray counts and memory traffic}{Ray counts and memory traffic}}
 
@@ -416,6 +519,7 @@ The pre-split RenderDoc/Vega6 analysis decomposed a 244.5 ms octree pass into \t
   \item Primary rays: \textbf{921,600} at 720p; \textbf{2,073,600} at 1080p; \textbf{8,294,400} at 4K. With all water lobes enabled, a fully water-covered frame is upper-bounded by \textbf{6 marches/pixel}: 5,529,600 / 12,441,600 / 49,766,400 rays; the historical 11.6 \% water capture corresponds to \textasciitilde{}2.27M octree rays at 720p. \texttt{[S/\allowbreak{}E]} \texttt{docs/\allowbreak{}raymarch\_\allowbreak{}pipeline.\allowbreak{}tex:\allowbreak{}260-\allowbreak{}310}.
   \item Hit record: 3 \texttimes{} RGBA32F = \textbf{48 B/px} = 44.24 MB per write/read direction at 720p (42.19 MiB per frame slot across 3 slots); clear + write + read is \textbf{\textasciitilde{}132.7 MB/frame} at 720p, \textasciitilde{}298.6 MB/frame at 1080p, \textasciitilde{}1.19 GB/frame at 4K. \texttt{[S/\allowbreak{}E]}
   \item Node table: 96 B/node; \texttt{NODE\_\allowbreak{}CAP=7.\allowbreak{}34M} $\Rightarrow$ 672 MiB per revision at the cap (2.4M-node Lisbon $\approx$ 230 MiB; 683k-node Main $\approx$ 65.6 MiB); roots 32 \texttimes{} 48 B = 1,536 B. Revisions are shared across frame slots; staging mirrors add one host copy; traversal reads random nodes, so large tables add cache/memory pressure. \texttt{[S/\allowbreak{}E]}
+  \item \textbf{Maximum and weather-volume budgets (source upper bounds):} Maximum adds one shadow march per shadow-casting light per shaded solid/water hit (64-step default, hard cap 256, 2048 m default), up to six total octree marches per water pixel, four diffuse-GI rays \texttimes{} 48 steps per shaded pixel (a full-screen upper bound of $921{,}600 \times 4 \times 48 \approx 176.9$M step-slots at 720p), the 64-step/12-sample/2\texttimes{}2 generic SDF tier, 2048 raymarched droplets, bladed grass, the wind-isosurface march, and a 2048\texttimes{}1024 equirect probe refreshed every frame while clouds are active (2,097,152 probe pixels, \textasciitilde{}2.28\texttimes{} the 720p view). Atmospheric SDF defaults to 64 steps \texttimes{} 8 candidate cells (up to 512 cell evaluations per screen ray; Perlin FBM positioning evaluates three scalar fBm fields per candidate cell and the optional cell mask adds one more scalar fBm per candidate cell), and the default box field has a conservative \texttt{boundRadius()} prune. Ground dust defaults to 20 steps with three warp-noise samples, three octave samples per step and one shared-wind probe per ray, over a 350 m slab cap. All values are \texttt{[S/\allowbreak{}E]}; current-tree measured deltas are in \S{}4.2.
 \end{itemize}
 
 \medskip
@@ -450,7 +554,7 @@ For every output pixel (\texttt{OctreeRaymarchTrace.\allowbreak{}frag:\allowbrea
   \item \texttt{rmShadeResolvedHit}: material/ring reconstruction, up to 3-brush blend, texture-array samples, lighting loop, optional SDF shadow per shadow-casting light and optional water lobes (each marching + shading solid hits).
 \end{enumerate}
 
-On default Minimal, shading is small (\textasciitilde{}3.96 ms current Test, \textasciitilde{}4.0--4.6 ms old Main/Test) compared with trace (48--60 ms), because shadows/reflections are off. On Maximum/water views it becomes the dominant pass (historical 123--129 ms on Lisbon/Madeira) due to six-march water work. On both paths, misses still pay the full-screen invocation and 3 texture fetches, and hit-record attachments are cleared unconditionally (\texttt{OctreeRaymarchRenderer.\allowbreak{}cpp:\allowbreak{}1740-\allowbreak{}1760}). Also, because the trace pass's invocation-local ancestor stack is not carried in the hit record, the split shade pass starts with \texttt{rmHitStackDepth = 0} and its base/ring /AO lookups that miss the hit node fall back to root descents (G8; fixed by P0.4).
+On default Minimal, shading is small (\textasciitilde{}3.96 ms current Test, \textasciitilde{}4.0--4.6 ms old Main/Test) compared with trace (48--60 ms), because shadows/reflections are off. On the current Test Maximum preset, shading plus secondary rays rises to 14.886 ms (from 3.973 ms Minimal) while trace remains 51.375 ms (\S{}4.2); on historical water-heavy Maximum-style views solid became the dominant pass (123--129 ms on Lisbon/Madeira) due to six-march water work. On both paths, misses still pay the full-screen invocation and 3 texture fetches, and hit-record attachments are cleared unconditionally (\texttt{OctreeRaymarchRenderer.\allowbreak{}cpp:\allowbreak{}1740-\allowbreak{}1760}). Also, because the trace pass's invocation-local ancestor stack is not carried in the hit record, the split shade pass starts with \texttt{rmHitStackDepth = 0} and its base/ring /AO lookups that miss the hit node fall back to root descents (G8; fixed by P0.4).
 
 \subsection{\texorpdfstring{Confirmed gaps and defects in the current culling/occlusion logic}{Confirmed gaps and defects in the current culling/occlusion logic}}
 
@@ -464,7 +568,7 @@ On default Minimal, shading is small (\textasciitilde{}3.96 ms current Test, \te
 \textbf{ID} & \textbf{Observation} & \textbf{Evidence} & \textbf{Consequence} \\
 \midrule
 \endhead
-G1 & \textbf{Tight root interval not reused} on default path & \texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}2141-\allowbreak{}2167} returns expanded surface AABB; \texttt{:\allowbreak{}1407-\allowbreak{}1418} only reuses \texttt{rootT0/\allowbreak{}rootT1} when \texttt{rmRootBoxIsCube()} (\texttt{:\allowbreak{}2143-\allowbreak{}2145}, true only displacement/tessellation); callers pass it at \texttt{:\allowbreak{}3139}, \texttt{:\allowbreak{}2243}. & \texttt{rmMarchRoot} re-slab-tests the root cube and marches from root-cube entry/exit instead of the tight surface-AABB interval; wasted empty-space steps on tree/plant/landmark/water layers where surface AABB is tighter than root cube. \\
+G1 & \textbf{Tight root interval not reused} on default path & \texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}2141-\allowbreak{}2167} returns expanded surface AABB; \texttt{:\allowbreak{}1407-\allowbreak{}1418} only reuses \texttt{rootT0/\allowbreak{}rootT1} when \texttt{rmRootBoxIsCube()} (\texttt{:\allowbreak{}2143-\allowbreak{}2145}, true only displacement/tessellation); callers pass it at \texttt{:\allowbreak{}3139}, \texttt{:\allowbreak{}2243}. & \texttt{rmMarchRoot} re-slab-tests the root cube and marches from root-cube entry/exit instead of the tight surface-AABB interval; wasted empty-space steps on tree/plant/landmark/water layers where surface AABB is tighter than root cube. Maximum sets \texttt{tessellationEnabled=true}, so \texttt{rmRootBoxIsCube()} is already true there; this defect mainly affects the default Minimal/non-tessellated path. \\
 G2 & \textbf{Cheap child-exit fast path is dead} & \texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}1512} requires \texttt{pc.\allowbreak{}flags \& 2u}; all three \texttt{pc.\allowbreak{}flags} assignments in \texttt{OctreeRaymarchRenderer.\allowbreak{}cpp:\allowbreak{}1491,\allowbreak{}1780,\allowbreak{}1855} set only \texttt{0} or \texttt{kFlagsWaterDistanceCaps = 4u}; no code sets bit 1. & Every descent executes the full \texttt{rmRayBoxInv} instead of the bit-identical far-plane exit test; also not used by \texttt{rmShadowMarchRoot} (which has its own full slab test at \texttt{:\allowbreak{}2508-\allowbreak{}2514}). \\
 G3 & \textbf{Sky early-out scans roots per pixel} & \texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}3016-\allowbreak{}3026} loops all roots on upward rays; \texttt{rmRootTestBox} also checks displacement/snow each time. & Upward sky pixels pay a root scan before returning false/true; CPU can compute the camera-above-all-roots predicate once per frame from the same expanded boxes. \\
 G4 & \textbf{No primary-only frustum mask} & \texttt{hiddenRootMask} is global for camera/shadow/water (\texttt{RaymarchPrelude.\allowbreak{}glsl:\allowbreak{}134-\allowbreak{}136}, all root loops); \texttt{visibleRootCount} only trims hidden trailing roots (\texttt{MyApp.\allowbreak{}cpp:\allowbreak{}713-\allowbreak{}724}). & Off-screen roots still enter the per-pixel root interval loop/sort; using \texttt{hiddenRootMask} naively for frustum culling would break shadows/reflections from visible surfaces onto off-frustum geometry. \\
@@ -493,7 +597,7 @@ The following proposals preserve the output \textbf{exactly} (or under an explic
 \phantomsection\subsubsection*{\texorpdfstring{P0.1 Reuse the tight conservative root interval in \texttt{rmMarchRoot}}{P0.1 Reuse the tight conservative root interval in rmMarchRoot}}
 \addcontentsline{toc}{subsubsection}{P0.1 Reuse the tight conservative root interval in rmMarchRoot}
 
-\textbf{Problem (G1):} \texttt{rmRootTestBox} returns the expanded surface AABB; default \texttt{rmRootBoxIsCube()} is false, so \texttt{rmMarchRoot} re-tests \texttt{rmNodeMin(root)} / \texttt{rmNodeSize(root)} and starts/ends at the root cube. For layers whose surface AABB is much tighter (tree/plant/landmark roots in the Main logs), this is empty-space traversal; for Test layer 1, the root cube is 30 m and surface AABB matches, for many tree layers the cube is 7.7--30 km while AABB is smaller in several axes. \texttt{[S]} (see \texttt{logs}/\texttt{LocalScene} root logs quoted in \S{}2; exact boxes depend on scene content).
+\textbf{Problem (G1):} \texttt{rmRootTestBox} returns the expanded surface AABB; default \texttt{rmRootBoxIsCube()} is false, so \texttt{rmMarchRoot} re-tests \texttt{rmNodeMin(root)} / \texttt{rmNodeSize(root)} and starts/ends at the root cube. For layers whose surface AABB is much tighter (tree/plant/landmark roots in the Main logs), this is empty-space traversal; for Test layer 1, the root cube is 30 m and surface AABB matches, for many tree layers the cube is 7.7--30 km while AABB is smaller in several axes. \texttt{[S]} (see \texttt{logs}/\texttt{LocalScene} root logs quoted in \S{}2; exact boxes depend on scene content). Note that the Maximum preset sets \texttt{tessellationEnabled=true}, making \texttt{rmRootBoxIsCube()} true and bypassing this gate; P0.1 therefore mainly targets the default Minimal/non-tessellated path, while water secondary marches still benefit whenever the displacement/tessellation predicates are false.
 
 \textbf{Fix:} Make \texttt{rmMarchRoot} always use the caller's already-computed conservative interval when \texttt{rootT0/\allowbreak{}rootT1} came from \texttt{rmRootTestBox}:
 
@@ -506,7 +610,7 @@ The following proposals preserve the output \textbf{exactly} (or under an explic
 
 \textbf{Exactness:} expanded surface AABB is constructed to bound every sampled surface point (displacement max bound + snow bound for solids; exact surface AABB for water); clipping the root march to it cannot skip a crossing. Surface AABB is inside the root cube; starting at \texttt{max(t0,\allowbreak{}0)} and ending at \texttt{min(t1,\allowbreak{} tMax)} is a subset of root-cube sampling with no crossing outside the bound.
 
-\textbf{Expected effect:} \texttt{[E]} removes redundant root slab tests and empty-space root-cube traversal per root march; largest on multi-layer/tree/water scenes and any layer whose root cube is much larger than its stored surface AABB. Likely modest (\textless{}1--5 \% trace per typical terrain-heavy view; higher on sparse layers/cork/forest), but nearly free to implement. \textbf{Validation:} pixel-diff identical on fixed cameras; debug views 50/64/77 (layer/hit LOD/shadow LOD) unchanged; compare table hash; measure \texttt{octreeT}/\texttt{solid} and a counter for root march iterations.
+\textbf{Expected effect:} \texttt{[E]} removes redundant root slab tests and empty-space root-cube traversal per root march; largest on multi-layer/tree/water scenes and any layer whose root cube is much larger than its stored surface AABB. Likely modest (\textless{}1--5 \% trace per typical terrain-heavy view; higher on sparse layers/cork/forest), but nearly free to implement; Maximum already takes the tight-box path when tessellation is enabled. \textbf{Validation:} pixel-diff identical on fixed cameras; debug views 50/64/77 (layer/hit LOD/shadow LOD) unchanged; compare table hash; measure \texttt{octreeT}/\texttt{solid} and a counter for root march iterations.
 
 \phantomsection\subsubsection*{\texorpdfstring{P0.2 Enable the bit-identical fast child-exit path}{P0.2 Enable the bit-identical fast child-exit path}}
 \addcontentsline{toc}{subsubsection}{P0.2 Enable the bit-identical fast child-exit path}
@@ -721,8 +825,8 @@ These do not change the primary ray marcher but matter for the ``all rendering t
   \item \textbf{Sky/equirect probe}: 2048\texttimes{}1024 probe is cached while cloudless/aurora-off but re-rendered every frame while clouds or aurora are active (\texttt{MyApp.\allowbreak{}hpp:\allowbreak{}3878-\allowbreak{}3941}; \texttt{SkyRenderer.\allowbreak{}cpp:\allowbreak{}1014-\allowbreak{}1175}). \textbf{Exact:} gate aurora compute/probe refresh by day when the shader's night mask is zero (the shader already returns zero by day, \texttt{Aurora.\allowbreak{}glsl:\allowbreak{}31-\allowbreak{}35}); avoid the empty CB submit on cached probe frames. \textbf{Quality-gated:} refresh the probe at half-resolution or reduced cadence while clouds/aurora animate; on-screen sky stays full res. On-screen sky is depth-tested against traversal depth and only shades background pixels (\texttt{SkyRenderer.\allowbreak{}cpp:\allowbreak{}96-\allowbreak{}103}).
   \item \textbf{Volumetric clouds}: each sample calls \texttt{cloudPuffSDF} twice (once for the skip test, once inside \texttt{cloudSlabDensity}, \texttt{Clouds.\allowbreak{}glsl:\allowbreak{}379-\allowbreak{}389,\allowbreak{}248}) --- pass the computed \texttt{sdfW} through for a bit-identical saving. \texttt{raycastPixelSize} currently only quantizes the ray direction to a block center while every fragment still runs \texttt{raymarchClouds} (\texttt{SkyRenderer.\allowbreak{}frag:\allowbreak{}96-\allowbreak{}115}); render the cloud layer to a true lower-resolution target and upsample (the pixelated look is already documented). Share a low-res cloud-shadow transmittance field among solid shading, grass, water reflection fallback and fog quadrature instead of each lighting/shadow query evaluating 3 cloud slabs (\texttt{Clouds.\allowbreak{}glsl:\allowbreak{}479-\allowbreak{}517}; \texttt{PostProcessRenderer.\allowbreak{}frag:\allowbreak{}155-\allowbreak{}167}). Skip light-march samples once \texttt{lightTrans}/density is negligible and avoid evaluating all 3 tiers per cheap light tap. Cloud shadows are penumbra-soft; validate with \texttt{scripts/\allowbreak{}test\_\allowbreak{}cloud\_\allowbreak{}shadow\_\allowbreak{}consistency.\allowbreak{}sh}.
   \item \textbf{Atmosphere}: closed-form and cheap (historical post 0.26--0.40 ms; cloud-shadow quadrature adds \textasciitilde{}0.36 ms on dense High scene). Add a uniform fast path when extinction/scatter terms are zero, skip chromaticity when \texttt{sunScatterIntensity \textless{}= 0} or cloud transmittance \textless{}= 0 (\texttt{Atmosphere.\allowbreak{}glsl:\allowbreak{}153-\allowbreak{}203}), and reuse the shared cloud shadow field for the quadrature; exact for the zero terms, quality-gated for the shared shadow field.
-  \item \textbf{Atmospheric SDF}: \textbf{exact} optimization: cell offsets (Fibonacci/blue noise/Perlin FBM), wind-driven positions and organic rotation depend only on the integer cell (plus seed/time); cache them when \texttt{floor(p/\allowbreak{}spacing)} is unchanged across march steps instead of recomputing all 8 candidate cells every step (\texttt{AtmosphericSdf.\allowbreak{}glsl:\allowbreak{}219-\allowbreak{}261}). Move the 10-vec4 finiteness check to CPU packing (\texttt{SkySphere.\allowbreak{}cpp} already sanitizes) so disabled/normal cost is one compare. Quality-gated: render the effect into a half-resolution offscreen layer with depth-aware composite, or scale step budget over the fade interval. Default off.
-  \item \textbf{Ground dust}: default off; \texttt{Storm}/\texttt{Fog} presets force it on. \textbf{Exact:} skip domain-warp samples when \texttt{warpAmount == 0} (already), early-out height profile before noise (already), and avoid steps wasted over thin slabs by stepping by a world-space or min-step count scaled by \texttt{(t1-\allowbreak{}t0)} (current \texttt{dt=(t1-\allowbreak{}t0)/\allowbreak{}steps}, \texttt{Dust.\allowbreak{}glsl:\allowbreak{}176-\allowbreak{}188}). \textbf{Quality-gated:} half/quarter-res offscreen dust composite (soft volume) and a coarse-grid shared wind probe (wind frequency is \textasciitilde{}0.002 1/m, far larger than a pixel). Keep depth clip and transmittance early-out.
+  \item \textbf{Atmospheric SDF}: default off and independent of the graphics preset; measured current-tree Test deltas are in \S{}4.2. \textbf{Exact} optimization: cell offsets (Fibonacci/blue noise/Perlin FBM), per-cell mask coverage and the discrete mask gate depend only on the integer cell (+ settings/seed; wind/organic still need time); cache them when \texttt{floor(p/\allowbreak{}spacing)} is unchanged across march steps instead of recomputing all 8 candidate cells every step (\texttt{AtmosphericSdf.\allowbreak{}glsl:\allowbreak{}490-\allowbreak{}640}). The disabled mask path still clamps its four uniform settings per field call; move the 12-vec4 finiteness check and mask-setting clamps to CPU packing (\texttt{SkySphere.\allowbreak{}cpp} already sanitizes) so disabled/normal cost is one compare and enabled calls only evaluate coverage when \texttt{maskMode != 0}. Quality-gated: render the effect into a half-resolution offscreen layer with depth-aware composite, or scale step budget over the fade interval.
+  \item \textbf{Ground dust (sand/dust volume)}: default off and independent of the graphics preset; \texttt{Storm}/\texttt{Fog} presets force it on, and measured current-tree Test deltas are in \S{}4.2. \textbf{Exact:} skip domain-warp samples when \texttt{warpAmount == 0} (already), early-out height profile before noise (already), and avoid steps wasted over thin slabs by stepping by a world-space or min-step count scaled by \texttt{(t1-\allowbreak{}t0)} (current \texttt{dt=(t1-\allowbreak{}t0)/\allowbreak{}steps}, \texttt{Dust.\allowbreak{}glsl:\allowbreak{}176-\allowbreak{}188}). \textbf{Quality-gated:} half/quarter-res offscreen dust composite (soft volume) and a coarse-grid shared wind probe (wind frequency is \textasciitilde{}0.002 1/m, far larger than a pixel). Keep depth clip and transmittance early-out.
   \item \textbf{Aurora}: default off (Winter only). \textbf{Exact:} CPU day gate as above. Quality-gated: compute at 30 Hz/every N frames and reuse last layer (pattern animates slowly via twist time); reduce probe refresh cadence tied to aurora. Accumulate dominates resolve (262k threads \texttimes{} 8--48 iterations with atomics); optimise cadence/gating before glow convolution.
   \item \textbf{Dynamic snow}: \textbf{exact} deduplication: \texttt{rmHitAllowed} computes \texttt{snowAdjustNormal} (5-tap gradient) and \texttt{rmResolveHitShading} recomputes \texttt{snowHeight}; \texttt{SolidSurface} re-evaluates \texttt{snowPresence} and \texttt{snowAdjustNormal} when coverage is deferred. Reuse one \texttt{snowSample} result and gradient across hit acceptance, displacement reconstruction and shading; skip the gradient when slope/temperature coverage is zero. Tighten \texttt{snowHeightBound} from 1.35\texttimes{} to the actual 1.15\texttimes{} structural bound (P1.5). Snow shadow rays already skip the snow field; fix the shadow child-skip gate (P0.4). Quality-gated: far-LOD gradient simplification / AO probe reduction.
   \item \textbf{Vegetation grass/impostors}: GPU cull emits both blade and impostor command streams at full chunk \texttt{instanceCount} (\texttt{IndirectRenderer.\allowbreak{}comp:\allowbreak{}616-\allowbreak{}643}); split per-instance instance ranges by camera distance in cull so each stream only processes its range, exact same hand-off. Vertex shader runs \texttt{windSVF} + 3 Perlin2 per vertex \texttimes{}36 vertices \texttimes{} depth+colour passes (\texttt{VegetationRenderer.\allowbreak{}vert:\allowbreak{}84-\allowbreak{}142}): hoist wind terms per tuft/instance into a compute cache or constant across vertices (wind features are hundreds of metres; tuft variation is small, so per-tuft is low risk). Precompute the 20-view impostor layer per instance in compute instead of per vertex in both passes (\texttt{ImpostorViews.\allowbreak{}glsl:\allowbreak{}11-\allowbreak{}36}); keep exact view selection. Add solid-depth Hi-Z occlusion culling in a later frame (passes are decoupled; conservative depth/margin) and share cloud-shadow cache. Grass default off; vegetation render-scale 0.5 is existing quality knob (billboard coverage was an issue before composite closest-depth fix).
@@ -755,7 +859,7 @@ These do not change the primary ray marcher but matter for the ``all rendering t
 \textbf{Phase} & \textbf{Items} & \textbf{Why this order} & \textbf{Exit criteria} \\
 \midrule
 \endhead
-0. Instrument & Re-enable \texttt{rmCount} counters behind opt-in SSBO/debug mode (root tests, early roots, root marches, node visits, field evals, carry hits, descents, skip counts, shadow steps, water lobes); refresh RenderDoc/ACO stats; add a headless reflections/refractions switch for water A/B & Need attribution before changing traversal; current counters are no-ops, old RenderDoc predates split/current content, and only shadows have a headless enable switch & Counters reproducible on Test/Main/Desert; ACO stats recorded; water A/B configurable \\
+0. Instrument & Re-enable \texttt{rmCount} counters behind opt-in SSBO/debug mode (root tests, early roots, root marches, node visits, field evals, carry hits, descents, skip counts, shadow steps, water lobes); refresh RenderDoc/ACO stats; use the new \texttt{VULKAN\_\allowbreak{}GRAPHICS\_\allowbreak{}QUALITY=maximum|minimal} headless selector plus per-gate overrides (shadows/reflections/refractions/GI/clouds/grass/droplets/wind/atmosphere rays) and add positive switches for tessellation/generic-SDF/SDF-tier/wind-trail gates if isolated Maximum A/Bs need them & Need attribution before changing traversal; current counters are no-ops, old RenderDoc predates split/current content, and Maximum/weather-heavy scenes still lack fresh capture matrices & Counters reproducible on Test/Main/Desert; ACO stats recorded; Maximum + ground-dust/atmospheric-SDF A/Bs configurable \\
 1. Exact bug/dead-path fixes & P0.1 root interval reuse; P0.2 cheap child-exit bit; P0.4 split-shade stack restore + dead trace stack guard + snow solid-child/shadow skip + GI root visibility; P1.3 shadow carry-forward/root interval/cheap exit & Cheap exact changes remove known wasted work and make later A/B trustworthy; shadow cache is a large win when Maximum is enabled & Pixel-diff identical; \texttt{octreeT/\allowbreak{}octreeS} improve or unchanged; validation clean; shadow debug views match \\
 2. Shade/visibility culling & P0.5 shade-pass depth rejection + no hit-record clear; P0.6 optional stencil root coverage (feature-detect, early-test check) & Exact full-screen miss rejection without changing any format; trace root coverage only if early stencil is effective & Pixel-diff identical; trace/shade/record traffic A/B; GPU-assisted + sync validation clean; fallback path tested \\
 3. Root/tile visibility & P0.3 CPU sky flag + primary-only frustum mask + per-tile root mask & Largest exact per-pixel root-loop reduction; scales with root count/open-sky/multi-root scenes & Pixel-diff identical; root-test counter and \texttt{octreeT} A/B \\
@@ -796,6 +900,8 @@ P1.8 hot/cold node layout & Trace/shade cache locality & Unknown until measured;
 P1.9/P2 water bounded pruning & Water-heavy Maximum views & Largest quality-gated saving (refraction/shadow lobes); needs pixel gate & Medium & Explicit error/pixel gate \\
 P2 specialization & Trace/shade shader & Unknown until current ACO stats; historical R5 \textasciitilde{}1 \% after split, potentially higher if spills remain & Low-medium & Zero if uniform flags match \\
 Non-terrain culling (cards/impostors/grass/SDF/lighting/post/video/brush/debug) & Dense forest/grass/Maximum/4K & Large on dense scenes; brush/debug-empty and probe/cull-count items are cheap exact wins & Medium-high & Zero for conservative culling; probe/low-res items quality-gated \\
+Atmospheric SDF relative-cell offset/mask caching + CPU finiteness/clamps & Weather-owned post raymarch (off by default) & Avoids recomputing 8 cell offsets/masks each march step; disabled path one compare; Perlin/mask enabled gains largest & High & Zero (same cells/coverage) \\
+Ground dust exact step/height early-outs and coarse shared-wind probe & Weather/Storm/Fog post volume & Cuts empty-slab steps and per-step domain-warp/octave work; high-res march remains & Medium & Zero for early-outs; probe change quality-gated \\
 \bottomrule
 \end{longtable}
 \endgroup
@@ -806,10 +912,10 @@ Non-terrain culling (cards/impostors/grass/SDF/lighting/post/video/brush/debug) 
 
 \begin{itemize}
   \item \texttt{make -\allowbreak{}j8 debug} clean; \texttt{make shaders} clean; normal validation + GPU-assisted validation (\texttt{VULKAN\_\allowbreak{}GPU\_\allowbreak{}ASSISTED=1}) + synchronization validation clean.
-  \item Pixel-diff fixed-camera captures on Main default/cork, Test, Desert (plants), Lisbon/Madeira water views (with lobes enabled via a new headless flag if needed), snow-on/off and displacement/CSG scenes, and debug views 50/64/77 (layer/hit LOD/shadow LOD), plus shadow/visibility debug views; exact phases require zero pixel change, record/compression/quality-gated phases gate on a documented max/mean threshold.
+  \item Pixel-diff fixed-camera captures on Main default/cork, Test, Desert (plants), Lisbon/Madeira water views (Minimal and \texttt{VULKAN\_\allowbreak{}GRAPHICS\_\allowbreak{}QUALITY=maximum}, with per-gate \texttt{VULKAN\_\allowbreak{}NO\_*} overrides for isolation), snow-on/off, ground dust on/off, atmospheric SDF off/default/Perlin+mask and displacement/CSG scenes, plus debug views 50/64/77 (layer/hit LOD/shadow LOD) and shadow/visibility debug views; exact phases require zero pixel change, record/compression/quality-gated phases gate on a documented max/mean threshold.
   \item For table-layout/derived-flag changes compare full vs incremental table hash (\texttt{VULKAN\_\allowbreak{}RAYMARCH\_\allowbreak{}VERIFY=1}, \texttt{VULKAN\_\allowbreak{}OCTREE\_\allowbreak{}PUBLISH\_\allowbreak{}HASH=1}) and run \texttt{scripts/\allowbreak{}verify\_\allowbreak{}octree\_\allowbreak{}partial\_\allowbreak{}publish.\allowbreak{}py} before claiming equivalence.
   \item Hash/table checks (\texttt{VULKAN\_\allowbreak{}OCTREE\_\allowbreak{}PUBLISH\_\allowbreak{}HASH=1}) unchanged for pure shader changes; node/root counts unchanged.
-  \item Benchmarks: \texttt{VULKAN\_\allowbreak{}BENCH\_\allowbreak{}REPORT=1 VULKAN\_\allowbreak{}BENCH\_\allowbreak{}EXIT\_\allowbreak{}AFTER=N} with \texttt{VULKAN\_\allowbreak{}HIDE\_\allowbreak{}UI=1}, static camera, at least 3 repeats; report mean/median/p95 from the \texttt{[Bench]} line and A/B one change at a time; use existing \texttt{scripts/\allowbreak{}check\_\allowbreak{}bench\_\allowbreak{}log.\allowbreak{}py} for frame-count hygiene.
+  \item Benchmarks: \texttt{VULKAN\_\allowbreak{}BENCH\_\allowbreak{}REPORT=1 VULKAN\_\allowbreak{}BENCH\_\allowbreak{}EXIT\_\allowbreak{}AFTER=N} with \texttt{VULKAN\_\allowbreak{}HIDE\_\allowbreak{}UI=1}, static camera, at least 3 repeats for baseline/Maximum/weather-volume rows; report mean/median/p95 from the \texttt{[Bench]} line and A/B one change at a time; use existing \texttt{scripts/\allowbreak{}check\_\allowbreak{}bench\_\allowbreak{}log.\allowbreak{}py} for frame-count hygiene and include Maximum, dust and atmospheric-SDF rows in future regression matrices.
   \item Add counter-only build flag for \texttt{rmCount}; compare root tests, root marches, node visits, field evals, skip counts, shadow steps and water-lobe counts before/after each phase.
 \end{itemize}
 
@@ -852,18 +958,38 @@ VULKAN_GENERATE_SCENE=main VULKAN_HIDE_UI=1 VULKAN_REMOTE=off \
   VULKAN_CAMERA_PATH=static VULKAN_BENCH_REPORT=1 \
   VULKAN_BENCH_EXIT_AFTER=128 ./app --local
 \end{lstlisting}
-Fresh current-tree Test spot check used in this report:
+Fresh current-tree Test spot checks used in this report (minimal, Maximum and weather volumes):
 
 \begin{lstlisting}
 cd bin
+# Minimal baseline (default):
 VULKAN_GENERATE_SCENE=test VULKAN_HIDE_UI=1 VULKAN_CAMERA_PATH=static \
   VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=16 ./app
+# Maximum preset (all gates on):
+VULKAN_GENERATE_SCENE=test VULKAN_HIDE_UI=1 VULKAN_CAMERA_PATH=static \
+  VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=16 \
+  VULKAN_GRAPHICS_QUALITY=maximum ./app
+# Ground dust / atmospheric SDF (add to either baseline above):
+#   VULKAN_DUST=1 VULKAN_DUST_DENSITY=0.6
+#   VULKAN_ATM_SDF=1
+#   VULKAN_ATM_SDF_POSITION=2 VULKAN_ATM_SDF_MASK=perlin
 # A/B variants:
-#   VULKAN_NO_SHADOWS=1
 #   VULKAN_PRIMARY_STEPS=512
 #   VULKAN_OCTREE_SINGLE_PASS=1   (cold compile was 426 s; avoid for routine A/B)
 \end{lstlisting}
-Useful existing controls: \texttt{VULKAN\_\allowbreak{}PRIMARY\_\allowbreak{}STEPS} (64..1024), \texttt{VULKAN\_\allowbreak{}WATER\_\allowbreak{}DISTANCE\_\allowbreak{}CAPS=1} (opt-in quality trade-off), \texttt{VULKAN\_\allowbreak{}SHADOWS=1} (headless shadow enable; reflections/refractions need a preset/headless switch), \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}TREES=1}, \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}PLANTS=1}, \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}FOLIAGE=1}, \texttt{VULKAN\_\allowbreak{}GRASS=1}, \texttt{VULKAN\_\allowbreak{}CLOUDS=1}, \texttt{VULKAN\_\allowbreak{}DUST=0\textbar{}1}, \texttt{VULKAN\_\allowbreak{}AURORA=0\textbar{}1}, \texttt{VULKAN\_\allowbreak{}OCTREE\_\allowbreak{}PUBLISH\_\allowbreak{}HASH=1}, \texttt{scripts/\allowbreak{}check\_\allowbreak{}bench\_\allowbreak{}log.\allowbreak{}py}, \texttt{scripts/\allowbreak{}pipeline\_\allowbreak{}cache\_\allowbreak{}snapshot.\allowbreak{}sh}.
+
+Maximum isolation A/Bs (combine with \texttt{VULKAN\_\allowbreak{}GRAPHICS\_\allowbreak{}QUALITY=maximum}; each overrides the preset):
+
+\begin{lstlisting}
+VULKAN_GENERATE_SCENE=test VULKAN_HIDE_UI=1 VULKAN_CAMERA_PATH=static \
+  VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=16 \
+  VULKAN_GRAPHICS_QUALITY=maximum \
+  VULKAN_NO_SHADOWS=1 ./app              # also: VULKAN_NO_REFLECTIONS=1,
+#   VULKAN_NO_REFRACTIONS=1, VULKAN_DIFFUSE_GI=0, VULKAN_CLOUDS=0,
+#   VULKAN_NO_DROPLETS=1, VULKAN_GRASS=0, VULKAN_WIND_RAYMARCH=0,
+#   VULKAN_ATMOSPHERE_RAYS=0
+\end{lstlisting}
+Useful existing controls: \texttt{VULKAN\_\allowbreak{}GRAPHICS\_\allowbreak{}QUALITY=maximum|minimal} (boot preset, re-applied after scene loads), \texttt{VULKAN\_\allowbreak{}PRIMARY\_\allowbreak{}STEPS} (64..1024), \texttt{VULKAN\_\allowbreak{}WATER\_\allowbreak{}DISTANCE\_\allowbreak{}CAPS=1} (opt-in quality trade-off), \texttt{VULKAN\_\allowbreak{}SHADOWS=1} / \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}SHADOWS=1}, \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}REFLECTIONS=1}, \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}REFRACTIONS=1}, \texttt{VULKAN\_\allowbreak{}DIFFUSE\_\allowbreak{}GI=0\textbar{}1}, \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}DROPLETS=1}, \texttt{VULKAN\_\allowbreak{}GRASS=0\textbar{}1}, \texttt{VULKAN\_\allowbreak{}CLOUDS=0\textbar{}1}, \texttt{VULKAN\_\allowbreak{}WIND\_\allowbreak{}RAYMARCH=0\textbar{}1}, \texttt{VULKAN\_\allowbreak{}ATMOSPHERE\_\allowbreak{}RAYS=0\textbar{}1}, \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}TREES=1}, \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}PLANTS=1}, \texttt{VULKAN\_\allowbreak{}NO\_\allowbreak{}FOLIAGE=1}, \texttt{VULKAN\_\allowbreak{}DUST=0\textbar{}1}, \texttt{VULKAN\_\allowbreak{}DUST\_\allowbreak{}DENSITY=<x>}, \texttt{VULKAN\_\allowbreak{}ATM\_\allowbreak{}SDF=0\textbar{}1}, \texttt{VULKAN\_\allowbreak{}ATM\_\allowbreak{}SDF\_\allowbreak{}POSITION=0\textbar{}1\textbar{}2}, \texttt{VULKAN\_\allowbreak{}ATM\_\allowbreak{}SDF\_\allowbreak{}MASK=disabled\textbar{}perlin\textbar{}ridged}, \texttt{VULKAN\_\allowbreak{}AURORA=0\textbar{}1}, \texttt{VULKAN\_\allowbreak{}OCTREE\_\allowbreak{}PUBLISH\_\allowbreak{}HASH=1}, \texttt{scripts/\allowbreak{}check\_\allowbreak{}bench\_\allowbreak{}log.\allowbreak{}py}, \texttt{scripts/\allowbreak{}pipeline\_\allowbreak{}cache\_\allowbreak{}snapshot.\allowbreak{}sh}. Positive env switches for tessellation, generic-SDF, SDF tiers and wind trails are not exposed; isolate those from Maximum with the negative overrides above.
 
 
 \end{document}

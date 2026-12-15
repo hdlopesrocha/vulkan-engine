@@ -1533,6 +1533,17 @@ public:
                   << " atmSdfMaskScale=" << sdf.maskMinScale << std::endl;
     }
 
+    // Headless boot preset selector: VULKAN_GRAPHICS_QUALITY=maximum|minimal.
+    // Returns false when unset (the interactive default stays Minimal).
+    static bool headlessGraphicsQuality(GraphicsQuality& quality) {
+        const char* env = std::getenv("VULKAN_GRAPHICS_QUALITY");
+        if (!env) return false;
+        const std::string preset(env);
+        quality = (preset == "maximum" || preset == "max" || preset == "1")
+            ? GraphicsQuality::Maximum : GraphicsQuality::Minimal;
+        return true;
+    }
+
     // Graphics presets edit the global Settings gates through the command and
     // then the two renderer-owned masters that are deliberately not in
     // Settings: atmospheric rays (AtmosphereSettings) and wind
@@ -1541,13 +1552,40 @@ public:
     void applyGraphicsPreset(GraphicsQuality quality) {
         GraphicsSettingsCommand command(quality);
         command.execute(settings);
-        // Headless shadow gates win over the preset (applySetupEnvOverrides
-        // runs before the Minimal preset at boot).
+        // Headless gates win over the preset (applySetupEnvOverrides runs
+        // before the boot preset; these must also override Maximum for
+        // reproducible headless A/Bs).
         if (std::getenv("VULKAN_NO_SHADOWS") != nullptr) settings.enableShadows = false;
         if (std::getenv("VULKAN_SHADOWS") != nullptr) settings.enableShadows = true;
+        if (std::getenv("VULKAN_NO_REFLECTIONS") != nullptr) settings.enableReflections = false;
+        if (std::getenv("VULKAN_NO_REFRACTIONS") != nullptr) settings.enableRefractions = false;
+        if (const char* env = std::getenv("VULKAN_DIFFUSE_GI"))
+            settings.diffuseGIEnabled = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_CLOUDS"))
+            settings.cloudsEnabled = env[0] != '0';
+        if (const char* env = std::getenv("VULKAN_GRASS"))
+            settings.grassMode = env[0] != '0'
+                ? Settings::GrassMode::Bladed : Settings::GrassMode::None;
+        if (std::getenv("VULKAN_NO_VEG") != nullptr) {
+            settings.grassMode = Settings::GrassMode::None;
+            settings.vegetationEnabled = false;
+        }
+        if (const char* env = std::getenv("VULKAN_DROPLETS")) {
+            if (env[0] != '0') {
+                settings.dropletsEnabled = true;
+                settings.dropletStats = true;
+            } else {
+                settings.dropletsEnabled = false;
+            }
+        }
+        if (std::getenv("VULKAN_NO_DROPLETS") != nullptr) settings.dropletsEnabled = false;
+        if (const char* env = std::getenv("VULKAN_WIND_RAYMARCH"))
+            settings.windRaymarchEnabled = env[0] != '0';
         if (!sceneRenderer) return;
         const bool maximum = quality == GraphicsQuality::Maximum;
         sceneRenderer->getAtmosphereSettings().raysEnabled = maximum;
+        if (const char* env = std::getenv("VULKAN_ATMOSPHERE_RAYS"))
+            sceneRenderer->getAtmosphereSettings().raysEnabled = env[0] != '0';
         if (sceneRenderer->vegetationRenderer) {
             sceneRenderer->vegetationRenderer->getWindSettings().enabled = maximum;
         }
@@ -1767,6 +1805,8 @@ public:
             if (env[0] != '0') {
                 settings.dropletsEnabled = true;
                 settings.dropletStats = true;
+            } else {
+                settings.dropletsEnabled = false;
             }
         }
         if (const char* env = std::getenv("VULKAN_DROPLET_COUNT")) {
@@ -1782,15 +1822,13 @@ public:
 
         // VULKAN_WIND_RAYMARCH=1 enables the wind-velocity isosurface raymarch
         // (headless validation of WindRaymarchRenderer; the default stays off).
-        if (const char* env = std::getenv("VULKAN_WIND_RAYMARCH")) {
-            if (env[0] != '0') settings.windRaymarchEnabled = true;
-        }
+        if (const char* env = std::getenv("VULKAN_WIND_RAYMARCH"))
+            settings.windRaymarchEnabled = env[0] != '0';
 
         // VULKAN_CLOUDS=1 starts with volumetric clouds on (headless validation
         // of the cloud raymarch and its wind drift; the default stays off).
-        if (const char* env = std::getenv("VULKAN_CLOUDS")) {
-            if (env[0] != '0') settings.cloudsEnabled = true;
-        }
+        if (const char* env = std::getenv("VULKAN_CLOUDS"))
+            settings.cloudsEnabled = env[0] != '0';
 
         // VULKAN_SERVE=1: start the scene server for this app's live scene
         // (same as the Settings widget toggle). VULKAN_SERVE_PORT overrides the
@@ -1851,8 +1889,9 @@ public:
         if (std::getenv("VULKAN_NO_VEG") != nullptr) settings.vegetationEnabled = false;
         // Headless grass enable (the interactive default is the Settings
         // widget's choice; tests need an explicit switch).
-        if (std::getenv("VULKAN_GRASS") != nullptr)
-            settings.grassMode = Settings::GrassMode::Bladed;
+        if (const char* env = std::getenv("VULKAN_GRASS"))
+            settings.grassMode = env[0] != '0'
+                ? Settings::GrassMode::Bladed : Settings::GrassMode::None;
         // Draw-only card gate: keeps the tree SDF/branch and impostor path
         // intact so an A/B can attribute the instanced leaf-card cost alone.
         if (std::getenv("VULKAN_NO_FOLIAGE") != nullptr) settings.foliage.enabled = false;
@@ -1985,10 +2024,17 @@ public:
         }
 
         sceneRenderer = new SceneRenderer();
-        // Settings already default to the Minimal tier; apply it once here so
-        // the renderer-owned gates (atmospheric rays, wind) match that tier
-        // before any headless env override is parsed.
-        applyGraphicsPreset(GraphicsQuality::Minimal);
+        // Settings already default to the Minimal tier; apply the boot preset
+        // once here so the renderer-owned gates (atmospheric rays, wind) match
+        // it. VULKAN_GRAPHICS_QUALITY=maximum|minimal selects the preset for
+        // headless runs; the headless gate overrides parsed in
+        // applySetupEnvOverrides are re-asserted by applyGraphicsPreset.
+        GraphicsQuality bootQuality = GraphicsQuality::Minimal;
+        headlessGraphicsQuality(bootQuality);
+        applyGraphicsPreset(bootQuality);
+        std::cout << "[MyApp] graphics quality preset: "
+                  << (bootQuality == GraphicsQuality::Maximum ? "maximum" : "minimal")
+                  << std::endl;
         applyAtmosphereEnvOverrides();
         applyCloudEnvOverrides();
         applySkyEnvOverrides();
