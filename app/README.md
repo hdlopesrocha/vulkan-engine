@@ -27,7 +27,7 @@ scene loading.
 | `BrushMaterialSync.hpp/.cpp` | Pushes the brush's secondary-SDF fields into the authored material table and re-uploads only the changed material. |
 | `BrushPreviewController.hpp/.cpp` | Streams the selected brush (including revision-cached compiled composites) into the preview renderer's per-frame buffers. |
 | `SceneMaterialOverrides.hpp/.cpp` | Applies the `VULKAN_PATTERN_*` / `VULKAN_BLEND_TEST*` A/B overrides to the material table. |
-| `VegetationSampler.hpp/.cpp` | Pure CPU grass sampling over the raymarch table; owns the immutable bucket types and the scoped/full placement algorithm. Skips both biome tree roots (`isTreeLayer`) and desert plant roots (`isPlantLayer`) so plant capsules never seed grass. |
+| `VegetationSampler.hpp/.cpp` | Pure CPU grass sampling over the raymarch table; owns the immutable bucket types and the scoped/full placement algorithm. Skips both biome tree roots (`isTreeLayer`) and desert plant roots (`isPlantLayer`) so plant capsules never seed grass. Candidate samples are accepted by the deterministic world-space `vegetation::clumpAt()` field (`utils/VegetationClump.hpp`), producing natural clumps/clearings while preserving scoped/full rebuild equality. |
 
 ## Notes
 

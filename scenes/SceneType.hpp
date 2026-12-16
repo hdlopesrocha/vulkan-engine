@@ -28,6 +28,8 @@ inline constexpr const char* kVisibilityTestType = "visibility-test";
 inline constexpr const char* kLightingTestType = "lighting-test";
 inline constexpr const char* kDesertType = "desert";
 inline constexpr const char* kSurfaceMappingTestType = "surface-mapping";
+inline constexpr const char* kSdfMaterialTestType = "sdf-materials";
+inline constexpr const char* kRealismTestType = "realism";
 
 // One registered procedural scene type. A type is a factory + presentation
 // metadata, not a class hierarchy: new scenes are added by registering a

@@ -140,6 +140,8 @@ Static whole-file loader.
 
 ## Free functions
 
+- `float vegetation::clumpAt(float x, float y, float z)` / `float vegetation::clumpAt(const glm::vec3& p)` — deterministic world-space grass clump density in [0.55,1] (0.55 = clearing, 1 = dense clump) from a four-term rotated sinusoid field; `float vegetation::clumpSmoothstep(float e0, float e1, float x)` is its smoothstep helper. Mirrors `shaders/includes/vegetation/VegetationClump.glsl`; consumed by `app::buildVegetationSamples()` for per-candidate rejection and by the `VegetationClump` debug view.
+
 - `bool grass::isGrassMaterial(const std::array<uint64_t, 2>& mask, int brush)` — true when the brush is valid and its base material index (`brushBaseIndex`, MSB ignored) is 0-127 and set in the grass mask; procedural grass brushes use the same mask.
 - `uint32_t grass::xorshift32(uint32_t& state)` — deterministic PRNG step.
 - `float grass::randFloat(uint32_t& state)` — uniform float in [0, 1).

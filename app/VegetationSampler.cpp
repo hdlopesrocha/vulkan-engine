@@ -15,6 +15,7 @@
 #include "../sdf/core/SDF.hpp"
 #include "../utils/GrassPlacement.hpp"
 #include "../utils/LandBrush.hpp"
+#include "../utils/VegetationClump.hpp"
 
 namespace app {
 
@@ -192,6 +193,12 @@ bool buildVegetationSamples(
                 else { lo = mid; flo = fm; }
             }
             const float y = 0.5f * (lo + hi);
+
+            // World-space clumping: reject candidates in natural clearings
+            // using the same deterministic field exposed by the
+            // VegetationClump debug view. Depends only on world position so
+            // scoped and full rebuilds stay identical at bucket boundaries.
+            if (grass::randFloat(rng) > vegetation::clumpAt(x, y, z)) continue;
 
             if (accept(chunkOf(glm::vec3(x, y, z)), glm::vec3(x, y, z), n, material)) {
                 ++total;

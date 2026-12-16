@@ -11,7 +11,8 @@ Shared helpers for the bladed-grass and impostor pipeline. The vertex/fragment t
 | `VegetationCommon.glsl` | Blade helpers: `tiltToNormal`, `vegetationHeightScale` and `densityFactorForDistance`; requires `perlin2d` and the `windParams` UBO before inclusion. |
 | `NormalTilt.glsl` | Dependency-free shortest-arc tilt (`rotateY`, `grassTiltToNormal`) shared with the impostor fragment shaders, which cannot include `VegetationCommon.glsl`. |
 | `BladeGrass.glsl` | Blade tuft constants (blades per tuft, triangle layout) and the canonical per-blade hash and root/tip palette. |
-| `GrassShading.glsl` | `grassShade()`: unified ambient + Lambert + Blinn-Phong + cloud-shadow shading for blades and captured tufts. |
+| `GrassShading.glsl` | `grassShade()`: unified ambient + Lambert + Blinn-Phong + view-dependent backlit transmission + cloud-shadow shading for blades and captured tufts. |
+| `VegetationClump.glsl` | `vegetationClump(vec3 p)`: deterministic world-space grass clump field in [0.55,1] (mirrors `utils/VegetationClump.hpp` used by CPU placement) for the `VegetationClump` debug view. |
 | `ImpostorViews.glsl` | `impostorBestLayerIndex()`: Fibonacci best-view selection shared by the color and depth vertex twins. |
 | `ImpostorPlacement.glsl` | Shared quad placement core (center, right/up, offset, final position, UV crop) for the impostor color/depth vertex shaders. |
 

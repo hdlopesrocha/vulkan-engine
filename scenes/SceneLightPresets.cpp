@@ -112,6 +112,26 @@ void applySceneLightPreset(lighting::LightCollection& lights,
                  glm::vec3(1.0f, 0.04f, 0.001f), 1400.0f);
         return;
     }
+    if (typeId == kRealismTestType) {
+        // Neutral daylight key with a low warm fill and cool sky fill so
+        // shoreline foam, wet snow, brick chips and foliage read naturally.
+        addSun(lights, "Realism Key", 220.0f, 38.0f,
+               glm::vec3(1.0f, 0.96f, 0.90f), 1.08f);
+        addPoint(lights, "Realism Cool Fill", glm::vec3(260.0f, 240.0f, 300.0f),
+                 glm::vec3(0.80f, 0.88f, 1.0f), 300.0f,
+                 glm::vec3(1.0f, 0.04f, 0.001f), 1600.0f);
+        return;
+    }
+    if (typeId == kSdfMaterialTestType) {
+        // Neutral studio key + soft fill for inspecting SDF geometry/material
+        // detail without coloured-light bias.
+        addSun(lights, "SDF Key", 215.0f, 42.0f, glm::vec3(1.0f, 0.98f, 0.94f),
+               1.08f);
+        addPoint(lights, "SDF Fill", glm::vec3(220.0f, 260.0f, 260.0f),
+                 glm::vec3(0.82f, 0.88f, 1.0f), 360.0f,
+                 glm::vec3(1.0f, 0.04f, 0.001f), 1400.0f);
+        return;
+    }
     if (typeId == kLightingTestType) {
         // A neutral key light plus five coloured point lights at different
         // heights, distances, colours, intensities and attenuation models.

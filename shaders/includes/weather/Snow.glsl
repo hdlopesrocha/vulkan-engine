@@ -77,10 +77,78 @@ void snowSample(vec3 p, vec3 n, out float presence, out float height,
 
     presence = clamp(coverage * amount, 0.0, 1.0);
     // Deeper drifts on flat ground, thinner on moderate slopes, with an
-    // organic depth variation from the same noise field.
+    // organic depth variation from the same noise field. A wind-blown
+    // sastrugi term adds directional accumulation ridges (periodic in world
+    // space, deterministic) while compaction/loose variation comes from the
+    // same smooth noise; the conservative 1.35 bound still covers it.
     float flatness = mix(0.55, 1.0, clamp(n.y, 0.0, 1.0));
+    float sastrugi = 0.5 + 0.5 * sin(p.x * 0.071 + p.z * 0.113 +
+                                     noise01 * 3.1);
+    float compaction = 0.88 + 0.18 * smoothstep(0.35, 0.75, noise01);
     height = sky.snowMaxHeight * amount * coverage *
-             (0.85 + 0.30 * noise01) * flatness;
+             (0.85 + 0.30 * noise01 + 0.10 * sastrugi) * flatness * compaction;
+}
+
+float snowHeight(vec3 p, vec3 n);
+
+// Volumetric snow layer: a bounded shell on the positive (outside) side of
+// the base field, with physical thickness h in metres. Negative inside the
+// snow volume; `procSdLayerShell(dBase, h) = max(-dBase, dBase - h)`.
+float snowLayerShellSdf(vec3 p, float baseSdf, vec3 baseNormal) {
+    float h = snowHeight(p, baseNormal);
+    if (!(h > 0.0)) return 1.0e4;
+    return max(-baseSdf, baseSdf - h);
+}
+
+// Combined terrain + snow volume: union of the base solid and the snow shell.
+// The zero set is the outer snow surface (baseSdf = h, identical to
+// baseSdf - h), while the explicit shell makes the snow contribution a real
+// volumetric layer with independent thickness/provenance for shading and
+// secondary rays.
+float snowCombinedField(vec3 p, float baseSdf, vec3 baseNormal) {
+    float h = snowHeight(p, baseNormal);
+    if (!(h > 0.0)) return baseSdf;
+    float shell = max(-baseSdf, baseSdf - h);
+    return min(baseSdf, shell);
+}
+
+// Snow layer provenance/weight at a sample: 1 inside the snow volume, fading
+// across the shell boundary. Used by layer/debug inspection.
+float snowLayerWeight(vec3 p, float baseSdf, vec3 baseNormal) {
+    float h = snowHeight(p, baseNormal);
+    if (!(h > 0.0)) return 0.0;
+    return clamp(1.0 - abs(baseSdf - 0.5 * h) / max(0.5 * h, 1.0e-4),
+                 0.0, 1.0);
+}
+
+// Melt-crust wetness factor [0,1] for the existing snow layer. Derived from
+// the same altitude temperature, organic noise and slope model as
+// snowSample(): 0 when frozen, rising toward 1 around the freezing/melting
+// boundary while snow coverage still exists, and fading to 0 at full melt.
+// This is a shading response only (it does not change snow geometry or its
+// conservative Lipschitz bound).
+float snowWetness(vec3 p, vec3 n) {
+    if (!snowActive()) return 0.0;
+    float slope = smoothstep(sky.snowSlopeStart, sky.snowSlopeFull,
+                             clamp(n.y, 0.0, 1.0));
+    if (slope <= 0.0) return 0.0;
+    float baseTemperature = sky.snowTemperatureC -
+        sky.snowLapseRateCPerKm * (p.y - sky.snowReferenceAltitude) * 0.001;
+    if (baseTemperature > sky.snowMeltTempC + sky.snowTemperatureJitterC)
+        return 0.0;
+    float noise01 = snowNoise01(p);
+    float temperature =
+        baseTemperature + (noise01 * 2.0 - 1.0) * sky.snowTemperatureJitterC;
+    float span = max(sky.snowMeltTempC - sky.snowFreezeTempC, 0.01);
+    float tempCoverage = clamp((sky.snowMeltTempC - temperature) / span,
+                               0.0, 1.0);
+    tempCoverage = tempCoverage * tempCoverage * (3.0 - 2.0 * tempCoverage);
+    float melt01 = clamp((temperature - sky.snowFreezeTempC) / span,
+                         0.0, 1.0);
+    melt01 = melt01 * melt01 * (3.0 - 2.0 * melt01);
+    float gate = smoothstep(0.02, 0.35, tempCoverage);
+    return clamp(melt01 * gate * slope *
+                 clamp(sky.snowAmount, 0.0, 1.0), 0.0, 1.0);
 }
 
 float snowPresence(vec3 p, vec3 n) {
@@ -136,6 +204,45 @@ vec3 snowAdjustNormal(vec3 p, vec3 baseN, vec3 fieldN) {
 // Conservative bound used by the raymarch step and root rejection box.
 float snowHeightBound() {
     return max(sky.snowAmount, 0.0) * max(sky.snowMaxHeight, 0.0) * 1.35;
+}
+
+// Conservative world-space Lipschitz bound of snowHeight(p, n(p)) with respect
+// to world position. `normalLip` is an upper bound on ||D n||_2 of the base
+// normal map (||Dn_y|| <= ||Dn||; passed by the march from the trilinear cell
+// Hessian / raw gradient). Every factor of the snow height formula is bounded
+// separately:
+//   * noise01 = 0.5 + 0.5*perlin3D(p*scale): L = 0.5 * 21.25 * scale.
+//   * base temperature gradient |lapse|*0.001 C/m; jitter adds 2*jitter*Ln.
+//   * tempCoverage smoothstep slope <= 1.5/span; slope smoothstep slope
+//     <= 1.5/|slopeFull-slopeStart| times `normalLip`.
+//   * sastrugi = 0.5+0.5*sin(0.071x + 0.113z + 3.1*noise01):
+//     L <= 0.5*(sqrt(0.071^2+0.113^2) + 3.1*Ln).
+//   * f2 = 0.85+0.30*noise01+0.10*sastrugi (max 1.25)
+//   * flatness = mix(0.55,1,clamp(n.y)): L <= 0.45*normalLip
+//   * compaction = 0.88+0.18*smoothstep(0.35,0.75,noise01):
+//     L <= 0.18*(1.5/0.40)*Ln
+// Product rule with max factors (coverage<=1, f2<=1.25, flatness<=1,
+// compaction<=1.06) yields:
+//   L_h = amp * (1.325*L_cov + 1.06*L_f2 + 1.325*L_flat + 1.25*L_comp).
+float snowHeightLipschitzWorld(float normalLip) {
+    if (!snowActive()) return 0.0;
+    const float amp = max(sky.snowAmount, 0.0) * max(sky.snowMaxHeight, 0.0);
+    if (!(amp > 0.0)) return 0.0;
+    const float noiseScale = max(sky.snowNoiseScale, 1.0e-5);
+    const float Lnoise = 10.625 * noiseScale;
+    const float aT = abs(sky.snowLapseRateCPerKm) * 0.001;
+    const float LT = aT + 2.0 * abs(sky.snowTemperatureJitterC) * Lnoise;
+    const float span = max(sky.snowMeltTempC - sky.snowFreezeTempC, 0.01);
+    const float Ltemp = (1.5 / span) * LT;
+    const float slopeLip = 1.5 /
+        max(abs(sky.snowSlopeFull - sky.snowSlopeStart), 1.0e-5);
+    const float Lslope = slopeLip * max(normalLip, 0.0);
+    const float Lcov = Ltemp + Lslope;
+    const float Lsastrugi = 0.5 * (0.1335365 + 3.1 * Lnoise);
+    const float Lf2 = 0.30 * Lnoise + 0.10 * Lsastrugi;
+    const float Lflat = 0.45 * max(normalLip, 0.0);
+    const float Lcomp = 0.18 * (1.5 / 0.40) * Lnoise;
+    return amp * (1.325 * Lcov + 1.06 * Lf2 + 1.325 * Lflat + 1.25 * Lcomp);
 }
 
 // Feature wavelength of the height field (metres). Used by the conservative

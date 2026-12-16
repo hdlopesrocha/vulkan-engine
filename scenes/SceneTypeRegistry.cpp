@@ -18,6 +18,8 @@
 #include "TestSceneLoader.hpp"
 #include "VisibilityTestLoader.hpp"
 #include "SurfaceMappingTestLoader.hpp"
+#include "SdfMaterialTestLoader.hpp"
+#include "RealismTestLoader.hpp"
 
 namespace scene {
 
@@ -300,6 +302,40 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         false,
         false,
         true,
+        false,
+    });
+
+    registry.add(SceneType{
+        kSdfMaterialTestType,
+        "SDF Materials",
+        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<SdfMaterialTestLoader>();
+        },
+        [](const LoadOptions&) {
+            SdfMaterialTestLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+        false,
+        false,
+    });
+
+    registry.add(SceneType{
+        kRealismTestType,
+        "Realism Test",
+        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<RealismTestLoader>();
+        },
+        [](const LoadOptions&) {
+            RealismTestLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+        false,
         false,
     });
 
