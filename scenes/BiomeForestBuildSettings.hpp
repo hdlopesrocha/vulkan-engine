@@ -51,4 +51,18 @@ struct BuildSettings {
 // fields are left at their defaults; a loader opts in after this call.
 BuildSettings makeBuildSettings(const foliage::FoliageSettings& foliage);
 
+// Host-memory guard for an authored default tree budget. A 39,300-tree forest
+// needs roughly 20 GiB of CPU RSS (docs/forest_density_limits.tex), so a fixed
+// high default can exhaust a workstation before the scene appears. This caps
+// `requested` to a conservative fraction of the host's total/available RAM and
+// to the largest fully rendered density measured by the forest scaling run
+// (15,000 instances). The caller must invoke it only for authored defaults;
+// an explicit VULKAN_TREES_PER_FAMILY override bypasses the guard so the
+// density benchmark and diagnostics can still request a documented level.
+//
+// The budget can be tuned or disabled for memory measurements:
+//   VULKAN_TREE_MEMORY_BUDGET_MB=<MiB>
+//   VULKAN_TREE_MEMORY_GUARD=0
+size_t memorySafeTreesPerFamily(size_t requested);
+
 } // namespace sceneforest

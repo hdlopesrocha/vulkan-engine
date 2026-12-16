@@ -864,6 +864,24 @@ procedural gates expose about 760 eligible cells; the default fills them with
 rendered cards, at 2.9\,GiB peak RSS and 2:53 total load in the current run. The historical 15{,}000/18{,}000 rows above use the
 older 64\,m scatter so they remain comparable with the pre-sharing baseline.
 
+\paragraph{Runtime memory guard.}
+The authored 39{,}300-tree request is larger than this host can hold alongside
+the editor, browser and GPU driver; on a 27\,GiB workstation the measured
+20\,GiB CPU peak plus the 4\,GiB material arrays and other device-local targets
+is enough to exhaust RAM and swap before the scene finishes. The loaders
+therefore pass their authored defaults through
+\code{sceneforest::memorySafeTreesPerFamily()} before starting the build. The
+guard budgets the smaller of one quarter of physical RAM and half of
+\code{MemAvailable} (read from \code{/proc/meminfo}, with a \code{sysconf}
+fallback), uses a conservative 768\,KiB per tree, and clamps the total to the
+measured 15{,}000-tree complete-render ceiling. It logs
+\code{[forest] memory guard: requested ... capped to ...} only when it lowers
+the request. \code{VULKAN\_TREE\_MEMORY\_BUDGET\_MB} overrides the byte budget
+for controlled measurements and
+\code{VULKAN\_TREE\_MEMORY\_GUARD=0} disables the
+guard; an explicit \code{VULKAN\_TREES\_PER\_FAMILY} bypasses it so the density
+sweep above can still request 13{,}100/family.
+
 \paragraph{Historical shipped default (pre-sharing).} Both scene loaders
 previously requested \textbf{5{,}000 trees per family} (15{,}000 instances).
 Madeira at that level completed at 7{,}977/8{,}621\,MB, 3.00\,FPS and
@@ -937,9 +955,13 @@ LOD and coarser-leaf gains are estimates, not measured here.\evE}
         target really is 39{,}300 instances.
 \end{enumerate}
 
-The 15{,}000 default is deliberately the measured ceiling, not a
-headroom-tested production default. The first 18{,}000 A/B should be the
-gate before raising the default further; lower-memory devices should keep
-\code{VULKAN\_TREES\_PER\_FAMILY} at 5{,}000 or below.
+The 15{,}000 ceiling is deliberately the measured ceiling, not a
+headroom-tested production default. The first 18{,}000 A/B should be the gate
+before raising it further. Authored defaults above it (the 13{,}100/family
+Lisbon/Madeira request and the 5{,}000/family shared Main/Open World cap) are
+now reduced by \code{memorySafeTreesPerFamily()} according to host RAM, so
+lower-memory devices no longer need a manual override; an explicit
+\code{VULKAN\_TREES\_PER\_FAMILY} still bypasses the guard for the scaling
+runs above.
 
 \end{document}

@@ -364,11 +364,16 @@ private:
         // duplicating leaf-card geometry. Placement weights the budget by the
         // local OSM cover, so the solid laurisilva blocks are dense while the
         // thin strips stay sparse. 39,300 trees need roughly 20 GiB of CPU RSS
-        // on the measured host; smaller machines should override with
-        // VULKAN_TREES_PER_FAMILY. The environment still wins.
+        // on the measured host; memorySafeTreesPerFamily() clamps the authored
+        // 13,100/family default to a safe fraction of this host's RAM (and to
+        // the measured 15,000-tree render ceiling), so a workstation is not
+        // exhausted before the scene appears. The explicit
+        // VULKAN_TREES_PER_FAMILY override still bypasses the guard for
+        // density measurements. The environment still wins.
         if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
             std::getenv("VULKAN_NO_TREES") == nullptr) {
-            settings.treesPerFamily = 13100;
+            settings.treesPerFamily =
+                sceneforest::memorySafeTreesPerFamily(13100);
         }
 
         // The woodland mask loaded before the terrain stamp: placement is

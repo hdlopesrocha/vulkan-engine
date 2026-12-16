@@ -363,6 +363,7 @@ exceeds the cap, the breadth-first walk retries with an equal per-layer budget
 and prunes the deepest children, so every layer keeps a root. The headless
 `VULKAN_TREES_PER_FAMILY`, `VULKAN_NO_TREES`, `VULKAN_TREE_MIN_SIZE`,
 `VULKAN_TREE_NODES`, `VULKAN_TREE_CLUSTERS`, `VULKAN_TREE_FOLIAGE_SIZE`,
+`VULKAN_TREE_MEMORY_BUDGET_MB`, `VULKAN_TREE_MEMORY_GUARD`,
 `VULKAN_TREE_BAKE_UNITS`, `VULKAN_TREE_STAMP_UNITS`,
 `VULKAN_FOLIAGE_CARD_RANKS`, `VULKAN_FOLIAGE_CARD_LOD`,
 `VULKAN_BAKE_VIEW_WORKERS` and `VULKAN_BAKE_FULL_QUALITY` knobs override the

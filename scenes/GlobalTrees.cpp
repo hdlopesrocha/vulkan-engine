@@ -70,11 +70,15 @@ void GlobalTrees::start(const Settings &settings) {
     // Main/Open World use the same one-candidate-per-32 m-cell density as the
     // mapped scene forests. The app-global map has no OSM mask, so the
     // material/forest-potential gates select the lattice cells. Keep the
-    // environment override authoritative.
+    // environment override authoritative. The authored cap is additionally
+    // clamped by the host-memory guard so a 5,000/family Open World request
+    // cannot exhaust a workstation that is already running the editor + GPU
+    // driver; see memorySafeTreesPerFamily().
     parameters.fullDensity = true;
     if (std::getenv("VULKAN_TREES_PER_FAMILY") == nullptr &&
         std::getenv("VULKAN_NO_TREES") == nullptr) {
-        parameters.treesPerFamily = 5000;
+        parameters.treesPerFamily =
+            sceneforest::memorySafeTreesPerFamily(5000);
     }
     // Progressive publish is the T3 default; the override restores the single
     // post-completion attach for captures that compare partial-frame timing.

@@ -55,8 +55,11 @@ public:
 
     // Starts the CPU build once. Reads only the foliage settings from
     // `settings`; Main/Open World use a uniform 32 m candidate lattice with a
-    // 5,000/family default (15,000 trees). Tree counts and size caps still
-    // come from the same VULKAN_TREE_* environment overrides. The units are ordered
+    // 5,000/family authored cap (15,000 trees), reduced further by
+    // memorySafeTreesPerFamily() when the host does not have enough free RAM.
+    // Tree counts and size caps still come from the same VULKAN_TREE_*
+    // environment overrides; an explicit VULKAN_TREES_PER_FAMILY bypasses the
+    // host-memory guard. The units are ordered
     // near-first from the Main framing point (the map origin: the app-global
     // forest has no loader camera of its own) and each finished unit is
     // published as it completes. VULKAN_TREE_NO_PROGRESSIVE_PUBLISH restores

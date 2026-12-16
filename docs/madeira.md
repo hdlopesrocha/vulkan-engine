@@ -122,10 +122,14 @@ That mask is handed to `sceneforest::build` as `BuildSettings::forestMask`, so
   cells with a deterministic hash so together they cover each cell exactly once,
   and candidates are visited in hash order so a capped budget spreads over the
   whole region instead of filling the grid row by row, and
-- the total budget is 5000 trees per family (15,000 instances, the highest
-  fully rendered density measured by the scaling run; logged as
-  `[MadeiraForest] <n> instances across 3 families x 3 generations`; the mapped
-  cover decides the exact count) unless `VULKAN_TREES_PER_FAMILY` overrides it.
+- the authored total budget is 13,100 trees per family (39,300 instances;
+  logged as `[MadeiraForest] <n> instances across 3 families x 3 generations`;
+  the mapped cover decides the exact count), clamped by
+  `sceneforest::memorySafeTreesPerFamily()` to a host-memory-safe budget and
+  the measured 15,000-tree complete-render ceiling before the build starts.
+  The guard logs `[forest] memory guard` when it lowers the request;
+  `VULKAN_TREES_PER_FAMILY` overrides the authored value and bypasses the
+  guard for density measurements.
 
 The scatter therefore follows the real north-slope laurisilva and the island's
 plantations rather than a noise field, while the DEM supplies the terrain and

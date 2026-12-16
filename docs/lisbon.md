@@ -179,10 +179,14 @@ and later scenes only create instance lists and stamp the SDF. On the measured
 Renoir host Lisbon's forest drops from 25.4 s (full bake) to 16.2 s when the
 cache is warm. Each layer keeps its own `LayerImpostor` instances and
 `LayerFoliage` cards over the shared atlas; the near SDF stays resident and the
-billboard takes over at `Settings::impostorDistance`. The default budget is
-5000 trees per family (15,000 total, the highest fully rendered density
-measured by the scaling run); `VULKAN_TREES_PER_FAMILY` changes it and
-`VULKAN_NO_TREES=1` skips the forest entirely. The cache build and stamp phase
+billboard takes over at `Settings::impostorDistance`. The authored default requests
+13,100 trees per family (39,300 total); `sceneforest::memorySafeTreesPerFamily()`
+caps it to a host-memory-safe budget (and to the measured 15,000-tree complete
+render ceiling) before the build starts, logging `[forest] memory guard` when it
+does so. `VULKAN_TREES_PER_FAMILY` overrides the authored value and bypasses the
+guard for density measurements; `VULKAN_TREE_MEMORY_BUDGET_MB` and
+`VULKAN_TREE_MEMORY_GUARD=0` tune/disable the guard. `VULKAN_NO_TREES=1` skips
+the forest entirely. The cache build and stamp phase
 use the bounded `VULKAN_TREE_BAKE_UNITS` / `VULKAN_TREE_STAMP_UNITS` slots.
 [`forest_density_limits.tex`](forest_density_limits.tex) covers why the stamp,
 the raymarch node cap and the leaf-card set -- not the placement -- decide how
