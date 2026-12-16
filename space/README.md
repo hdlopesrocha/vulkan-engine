@@ -25,6 +25,7 @@ GPU from these nodes.
 
 - Runtime chunk vertices are written by `shaders/computation/octree/OctreeTriangles.comp` through `services/OctreeTopologyCompute`; the CPU walker never runs per frame.
 - `treeMutex` is shared for traversal and exclusive for `apply`. `OctreeSharedLock` only takes the shared lock at the outermost nesting depth because `std::shared_mutex` is not recursive.
+- A node materialized from an existing/interpolated surface without recursing (`frame.node == NULL`, shape does not reach the cell, terminal below the apply's `minSize`) keeps the brush/material state inherited from its parent frame. The internal-cell brush/LoD aggregation only runs when `shapeChildren` actually populated the children in that apply, so a terminal interpolated surface node can never inherit `DISCARD_BRUSH_INDEX` and punch a raymarch hole.
 - Workers must use their own `OctreeThreadContext`; the shape cache is generation-tagged so a new apply invalidates it without clearing storage.
 - Node addresses are recycled, so change collectors key on address and replace entries rather than comparing node versions.
 - See `docs/octree.tex`, `docs/gpu_octree_meshing.tex` and `docs/blender_export.md`.

@@ -668,6 +668,13 @@ void Octree::shape(
 
     bool process = true;
     bool processed = false;
+    // True only when shapeChildren() populated `children` for this node in
+    // this apply. The internal-cell brush/LoD aggregation below must not run
+    // on an empty `children` array: a node materialized from an interpolated
+    // existing surface (frame.node == NULL, process == false) is a terminal
+    // surface node and must keep the brush state inherited from its frame,
+    // and a Solid/Empty fast path never recursed into children.
+    bool childrenProcessed = false;
     if(!isLeaf) {
         const float halfDiagonal = nodeLength * 0.866025403784439f;
 
@@ -783,8 +790,9 @@ void Octree::shape(
                     process = true;
                 }
             }
-            if(process) {    
+            if(process) {
                 shapeChildren(frame, args, threadContext, children, updateHandler, deleteHandler);
+                childrenProcessed = true;
             } else {
                 r.shapeType = SDF::eval(r.shapeSDF);
                 r.resultType = frame.type;
@@ -916,7 +924,7 @@ void Octree::shape(
         }
     }
 
-    if(!isLeaf) {
+    if(!isLeaf && childrenProcessed) {
         uint8_t selectedLod = 0;
         uint8_t selectedChunkLod = 0;
 

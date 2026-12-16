@@ -658,6 +658,17 @@ If a surface result is computed for a position where no node exists
 cube centre as its temporary vertex position, and refined with the QEF
 minimiser.
 
+\paragraph{Terminal interpolated surface nodes.}
+When a shape (for example a finer \texttt{Paint} pass) does not reach a cell
+but the parent's interpolated field still crosses the surface there, the
+recursion materializes a terminal surface node from the interpolated corners.
+That node keeps the brush/HSV/mapping state inherited from its parent frame
+instead of being treated as a newly built internal cell. The child brush and
+LoD aggregation only runs when \lstinline{shapeChildren} populated the
+children in the current apply; running the tally over an empty child array
+would clear the inherited material to \lstinline{DISCARD_BRUSH_INDEX} and
+leave a hole in the rendered surface.
+
 \subsection{Simplification}
 \label{sec:shape:simplify}
 
