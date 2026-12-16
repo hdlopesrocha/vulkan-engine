@@ -154,6 +154,19 @@ See [`foliage/API.md`](foliage/API.md) for the full list.
 - `foliageSwayOffset(...)` / `foliageFlutterOffset(...)` — whole-card and per-corner card wind.
 - `FoliageParams.glsl` declares the shared `FoliagePushConstants` block (`wind`, `flutter`, `render`; 48 B) used by both foliage stages.
 
+### Water realism helpers (`weather/WaterFoam.glsl`, summary)
+
+Full signatures are in [`weather/API.md`](weather/API.md). Pure helpers consuming existing `WaterParamsNamed` foam/volumetric fields:
+
+- `float waterFoamNoise(vec3 p, float time, WaterParamsNamed wp)` — advected two-octave breakup noise.
+- `float waterCrestFoam(float crest, float slope, vec3 p, float time, float depth, WaterParamsNamed wp)` — breaking-crest whitewater from the already-evaluated Gerstner swell profile/slope.
+- `float waterContactFoam(float depth, float crest, vec3 p, float time, WaterParamsNamed wp)` — shoreline contact foam from refracted water-column depth; returns 0 when depth < 0.
+- `vec3 waterFoamRadiance(...)`, `float waterVolumetricPhase(...)`, `vec3 waterVolumetricInscatter(...)` — foam radiance and single-scattering water-column in-scatter.
+
+### Vegetation clump (`vegetation/VegetationClump.glsl`)
+
+- `float vegetationClumpAt(vec3 p)` — deterministic world-space clump density in [0.55, 1] matching `utils::vegetation::clumpAt` on the CPU; consumed by grass acceptance thinning and the `VEGETATION_CLUMP` debug view.
+
 ## Types
 
 ### Constants (`Locations.glsl`)
@@ -177,7 +190,7 @@ See [`foliage/API.md`](foliage/API.md) for the full list.
 | `TextureMixerEntryGpu` | `uint material`, `float weight`, `uint group`, `uint flags`, `vec4 vegetation`, `vec4 tintCanopy` | 48 B; `material` may carry the procedural MSB per entry |
 | `TextureMixerGpu` | `TextureMixerEntryGpu entries[4]`, `uvec4 counts` (x count) | 208 B; binding 18 |
 | `MixContribution` / `MaterialMixResult` | resolved contribution (`material`, `group`, `weight`, `scale`) and the four-entry result; `material` keeps the MSB for procedural lookups | — |
-| `CornerMix` | per-corner albedo/normal/roughness/AO, weighted material parameters, dominant material/group, group weights/ids, vegetation and canopy | — |
+| `CornerMix` | per-corner albedo/normal/roughness/AO, weighted material parameters, `water`/`wet` procedural masks, dominant material/group, group weights/ids, vegetation and canopy | — |
 
 ### Debug view ids (`DebugModes.glsl`)
 
@@ -195,6 +208,9 @@ See [`foliage/API.md`](foliage/API.md) for the full list.
 - 76..77: `FOREST`, `HIT_LOD` (forest-group coverage and accepted raymarch hit-cell level)
 - 78..79: `VISIBILITY_STATE`, `VISIBILITY_OPACITY` (per-pixel visibility-map state and accumulated Q16 opacity; both run on the split solid and water shading pipelines)
 - 80..94: `SURFACE_MAPPING_CHECKERBOARD`, `SURFACE_MAPPING_UV_DENSITY`, `SURFACE_MAPPING_TANGENT`, `SURFACE_MAPPING_BITANGENT`, `SURFACE_MAPPING_NORMAL`, `SURFACE_MAPPING_SEEDS`, `SURFACE_MAPPING_CHART_ORIGINS`, `SURFACE_MAPPING_CHART_BOUNDARIES`, `SURFACE_MAPPING_CHART_OVERLAP`, `SURFACE_MAPPING_CHART_IDS`, `SURFACE_MAPPING_INVALID`, `SURFACE_MAPPING_FALLBACK`, `SURFACE_MAPPING_STEPS`, `SURFACE_MAPPING_CURVATURE`, `SURFACE_MAPPING_DISTORTION` (global surface texture mapping diagnostics in the solid shading path)
+- 95..112: `SDF_COMBINED`, `SDF_LAYERS`, `SDF_COMPONENTS`, `SDF_REPETITION_CELLS`, `SDF_CELL_IDS`, `SDF_DISTANCE`, `SDF_NORMAL`, `SDF_MATERIAL_WEIGHTS`, `SDF_LAYER_THICKNESS`, `SDF_GEOMETRIC_RELIEF`, `SDF_LIPSCHITZ`, `SDF_ITERATIONS`, `SDF_EVALUATION_COUNT`, `SDF_EMPTY_SKIP`, `SDF_DETAIL_LOD`, `SDF_SHADOW_CONSISTENCY`, `SDF_WIREFRAME`, `SDF_SEAM` (SDF field/material diagnostics)
+- 113..115: `SNOW_WETNESS`, `SURFACE_WETNESS`, `VEGETATION_CLUMP` (shading-only snow melt-crust mask, combined snow/procedural-wet/puddle mask, and the world-space vegetation clump field mirrored from `utils/VegetationClump.hpp`)
+- 116..128: `MOON_PHYSICAL_DIAMETER`, `MOON_APPARENT_DIAMETER`, `MOON_MAGNIFICATION`, `MOON_ELEVATION`, `MOON_REFRACTION`, `MOON_COMPRESSION`, `MOON_TRANSMITTANCE`, `MOON_ILLUMINATION`, `MOONLIGHT_INTENSITY`, `MOONLIGHT_DIRECTION`, `MOON_SHADOW_CONTRIBUTION`, `MOON_HALO_CONTRIBUTION`, `MOON_BOUNDARY` (derived Moon appearance/atmosphere/illumination/Moonlight/geometry diagnostics; next id 129 is the C++ `Count` sentinel)
 
 ### Blend / mapping / image ids
 
@@ -207,6 +223,7 @@ See [`foliage/API.md`](foliage/API.md) for the full list.
 
 ## Contracts
 
+- `MoonAtmosphere.glsl` has its own include guard and reads only `sky`; `CelestialSphere.glsl` and `Atmosphere.glsl` both include it, so keep the guard.
 - `SceneBindings.glsl` and `Common.glsl` have **no include guard**: include each exactly once per module. `Textures.glsl`, `DebugModes.glsl` and `Hsv.glsl` are likewise unguarded declaration-only headers. `SceneBindings.glsl` pulls the canonical UBO/SSBO types and the named-view decoders; include it before any file that reads `materials[]`, `waterParams[]`, `ubo` or `sky`.
 - `Locations.glsl` must precede stage interface declarations; its values mirror the C++ pipeline layouts and attachment order. Geometry-stage varyings must stay at locations ≤ 15.
 - `TextureMapping.glsl` requires `materials[]` / `materialNamed()` in scope. `Common.glsl` requires `ubo`, `materials[]`, `materialNamed()`, `heightArray` and `brushLayer()`.

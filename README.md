@@ -52,14 +52,19 @@ subtraction; see
   the Test Shape `Text` entry and the agent API. See
   [docs/text-sdf.md](docs/text-sdf.md).
 - **Sky and atmosphere** — Rayleigh/Mie scattering, height fog, volumetric
-  clouds, a real Milky Way panorama, and a physically lit moon.
+  clouds, a real Milky Way panorama, and a physically lit Moon with real lunar
+  maps, artistic Moon Illusion (disc/halo only), atmospheric refraction/
+  compression/extinction/halo and radiometric scene-owned Moonlight with
+  optional SDF shadows; see
+  [docs/celestial-sky.md](docs/celestial-sky.md) and
+  [docs/moon_illusion_and_moonlight_rendering.tex](docs/moon_illusion_and_moonlight_rendering.tex).
 - **Weather and seasons** — spring/summer/autumn/winter palettes, time-of-day
   lighting, clear/overcast/rain/storm/fog/snow presets, dynamic altitude-
   temperature ground snow, selectable aurora patterns (GPU chaos-game IFS fractal plus procedural ridged-noise, plasma-curtain, plasma-vortex and vertical-volumetric curtains), an atmospheric SDF
   mode that ray-marches configurable Fibonacci/blue-noise/Perlin-FBM-scattered
   repetitions of any brush SDF,
-  seasonal grass/foliage/tree colour, a physically-sized orbiting moon with
-  real lunar maps and one Weather panel with Lights, Sky, Night, Stars, Aurora,
+  seasonal grass/foliage/tree colour, a physically-sized orbiting Moon with
+  real lunar maps, Moonlight/Moon Illusion controls and one Weather panel with Lights, Sky, Night, Stars, Aurora,
   Moon, Clouds, Atmosphere, Atmospheric SDF, Water, Wind, Wind Trails and Snow
   tabs. Every scene tab
   owns its own light collection and WeatherSystem;
@@ -190,6 +195,7 @@ top-level API index are in [API.md](API.md).
 | Area | Start here |
 |------|-----------|
 | Scene-owned lighting and weather | [docs/scene-lighting.md](docs/scene-lighting.md) |
+| Moon rendering, Moon Illusion and Moonlight | [docs/celestial-sky.md](docs/celestial-sky.md), [docs/moon_illusion_and_moonlight_rendering.tex](docs/moon_illusion_and_moonlight_rendering.tex) |
 | Surface texture mapping algorithms and diagnostics | [docs/surface_texture_mapping.md](docs/surface_texture_mapping.md) |
 | Documentation index, reports and design notes | [docs/README.md](docs/README.md) |
 | Octree meshing book (LaTeX chapters) | [docs/parts/README.md](docs/parts/README.md) |

@@ -29,9 +29,9 @@ Shared GLSL include library used by both entry-point families. Files here declar
 | `octree/` | Octree raymarch table, traversal, displacement field, land classification and bit-exact cell math. |
 | `physics/` | Generic GPU particle physics and the flattened-octree world SDF query. |
 | `sdf/` | Generic SDF primitive/operation/effect libraries, model transforms, material shading and smoke. |
-| `weather/` | Weather and environment library: atmosphere/fog, volumetric clouds, stars, celestial sphere and sky block accessor, shared wind field (binding 27), Gerstner water surface and dynamic ground snow. |
+| `weather/` | Weather and environment library: atmosphere/fog (including lunar single-scatter), `MoonAtmosphere.glsl` airmass/transmittance/haze/analytic halo, volumetric clouds with Moonlight, stars, celestial sphere (physical vs apparent Moon, real maps, boundary debug) and sky block accessor, shared wind field (binding 27), Gerstner water surface, SDF water foam/contact/volumetric `WaterFoam.glsl` and dynamic ground snow (including shading-only `snowWetness()`). |
 | `solid/` | Terrain tessellation stage bodies, hierarchical material mixing (core evaluation + per-corner sampling), surface shading, displacement and triplanar helpers. |
-| `vegetation/` | Blade tufts, shared grass shading and impostor view/placement. |
+| `vegetation/` | Blade tufts, shared grass shading, deterministic world-space vegetation clump field (`VegetationClump.glsl`, mirrored by `utils/VegetationClump.hpp`), view-dependent leaf/grass transmission and impostor view/placement. |
 | `wind/` | Wind particle and trail-ring record layout. |
 
 ## Notes
