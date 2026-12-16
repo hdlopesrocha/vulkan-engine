@@ -1,0 +1,687 @@
+%% ============================================================
+%%  docs/pipeline_audit.tex
+%%  Phase 1 audit: existing Vulkan pipeline creation, caching,
+%%  reuse, compilation synchronisation and lifetime.
+%% ============================================================
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.9cm]{geometry}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usepackage{pdflscape}
+
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!55!black,
+  urlcolor=cyan!60!black,
+  pdftitle={Vulkan Pipeline Architecture Audit},
+  pdfsubject={Existing pipeline creation, caching, duplication and bottlenecks}
+}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\file}[1]{\textsl{\detokenize{#1}}}
+\newcommand{\term}[1]{\textbf{#1}}
+
+\lstset{
+  language=C++,
+  basicstyle=\ttfamily\footnotesize,
+  columns=fullflexible,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{gray!45},
+  backgroundcolor=\color{gray!5},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  keywordstyle=\color{blue!65!black}\bfseries,
+  commentstyle=\color{green!35!black}\itshape,
+  stringstyle=\color{red!55!black},
+  showstringspaces=false
+}
+
+\setlist[itemize]{leftmargin=1.4em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=1pt,topsep=2pt}
+
+\title{\textbf{Vulkan Pipeline Architecture Audit}\\
+\large Existing creation, caching, duplication, synchronisation and bottlenecks}
+\author{Vulkan Engine -- Pipeline Management Work Package}
+\date{16 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This report is the Phase~1 audit of the Vulkan pipeline infrastructure in the
+repository. It enumerates every pipeline creation location, pipeline cache,
+shader module cache, pipeline layout and descriptor set layout creation site,
+the existing compile serialisation mechanism, resource lifetime rules and the
+supporting tooling. It identifies the existing mechanisms that can be reused,
+the exact duplicate and near-duplicate configurations that exist today, the
+runtime bottlenecks, and the proposed unified architecture implemented in the
+following phases. The audit was written before the replacement code was added;
+the inventory reflects the pre-change code base (commit
+\code{f99f66e0}). Measured performance figures are deliberately not claimed in
+this audit: baseline and post-change measurements are reported separately in
+\file{docs/pipeline_management.tex}.
+\end{abstract}
+
+\tableofcontents
+
+\section{Scope and method}
+
+The audit searched the full tree (excluding \file{third_party/}) for every
+Vulkan object creation, caching and destruction function related to pipelines:
+
+\begin{itemize}
+  \item \code{vkCreateGraphicsPipelines}, \code{vkCreateComputePipelines},
+        ray-tracing pipeline entry points (none present);
+  \item \code{vkCreateShaderModule}, \code{vkDestroyShaderModule},
+        \code{vkCreatePipelineLayout}, \code{vkCreateDescriptorSetLayout};
+  \item \code{vkCreatePipelineCache}, \code{vkGetPipelineCacheData},
+        \code{vkMergePipelineCaches} (not used), \code{vkDestroyPipelineCache};
+  \item \code{vkDestroyPipeline}, \code{vkDestroyPipelineLayout} and the
+        \code{VulkanResourceManager} destruction paths;
+  \item \code{VK_EXT_graphics_pipeline_library} and
+        \code{VK_KHR_pipeline_binary} feature detection;
+  \item specialisation constants, dynamic state, render-pass/dynamic-rendering
+        compatibility, vertex input, rasterisation, blend, depth/stencil and
+        multisample configurations.
+\end{itemize}
+
+The inspected files include \file{vulkan/core/GraphicsPipelineConfig.hpp},
+\file{vulkan/core/PipelineCompileLock.hpp/.cpp},
+\file{vulkan/pipeline/ShaderStage.hpp/.cpp},
+\file{vulkan/core/VulkanApp.hpp/.cpp},
+\file{vulkan/renderer/RendererUtils.hpp},
+\file{vulkan/renderer/SceneRenderer.cpp},
+\file{vulkan/renderer/DescriptorAllocator.hpp},
+\file{vulkan/renderer/SceneDescriptorLayout.cpp},
+\file{scripts/pipeline_cache_snapshot.sh}, \file{Makefile} and
+\file{AGENTS.md}. Every renderer, service and widget compiled by the Makefile
+was inspected for direct Vulkan pipeline calls.
+
+\section{Existing architecture}
+
+\subsection{Device bootstrap and feature detection}
+
+\code{VulkanApp::initVulkan()} creates the instance, debug messenger, surface,
+physical device, logical device, pipeline cache, VMA context, staging ring,
+swapchain, command pools, depth resources, synchronisation objects and ImGui in
+that order. The device requests Vulkan 1.3 features through
+\code{VkPhysicalDeviceVulkan12Features}/\code{VkPhysicalDeviceVulkan13Features}
+style structs and the Vulkan 1.4 feature structs when the physical device
+reports API 1.4. Optional functionality is detected through extension
+enumeration and feature queries: \code{VK_EXT_descriptor_buffer} requires the
+\code{descriptorBuffer} feature and every entry point; sparse binding and
+buffer device address are queried but not needed for pipeline creation.
+
+Two optional pipeline extensions are relevant to this work:
+
+\begin{itemize}
+  \item \code{VK_KHR_pipeline_binary}: \code{pipelineBinarySupported} is set
+        from \code{deviceSupports14} or extension presence and is only used
+        for a log message. No pipeline binary entry point is loaded or called;
+        no binary is extracted, stored or restored. The existing code therefore
+        \emph{detects} (and on 1.4 even assumes core) but does not implement
+        pipeline binary support.
+  \item \code{VK_EXT_graphics_pipeline_library}: not queried at all. The
+        feature is not enabled and no partial/library pipeline is created.
+\end{itemize}
+
+\subsection{Pipeline cache}
+
+\code{VulkanApp::createPipelineCache()} reads a single raw file
+\code{pipeline_cache.bin} (\code{std::ifstream} with \code{ate}/\code{seekg}),
+passes its bytes directly as \code{VkPipelineCacheCreateInfo::pInitialData},
+and falls back to a cache without initial data only if
+\code{vkCreatePipelineCache} returns an error. There is no header, no device or
+driver identity check, no format version, no checksum, no size validation
+beyond the file length, and no separation between different GPUs or driver
+versions. A cache file copied from another device is handed to the driver; if
+the driver silently ignores some data it is accepted, if it rejects the whole
+blob the application starts without a cache.
+
+\code{VulkanApp::savePipelineCache()} copies the blob returned by
+\code{vkGetPipelineCacheData} directly to the same file at shutdown using
+\code{std::ofstream} (truncate, non-atomic). A crash mid-write leaves a
+truncated cache for the next run. The cache is saved after
+\code{VulkanResourceManager::cleanup()} and \code{vma.destroy()} but before
+\code{vkDestroyPipelineCache}. There is no batching, no periodic save, no
+worker-local cache and no \code{vkMergePipelineCaches} call.
+
+\file{scripts/pipeline_cache_snapshot.sh} snapshots/restores
+\code{bin/pipeline_cache.bin} around shader A/B runs. It records a variant hash
+over the six OctreeRaymarch SPIR--V modules and refuses to restore snapshots
+whose variant no longer matches the compiled shader tree. This tooling depends
+on the legacy raw cache path and must keep working.
+
+\subsection{Graphics pipeline creation}
+
+There is one monolithic factory,
+\code{VulkanApp::createGraphicsPipeline()}, with a long positional parameter
+list plus a \code{GraphicsPipelineConfig} overload. It builds all fixed
+function state inline:
+
+\begin{itemize}
+  \item vertex input bindings/attributes from caller vectors;
+  \item input assembly triangle list (forced to \code{PATCH_LIST} with three
+        patch control points whenever a tessellation stage is present);
+  \item viewport/scissor state with one viewport and one scissor, both dynamic;
+        static scissor points at \code{swapchainExtent};
+  \item dynamic state list \code{VIEWPORT}, \code{SCISSOR}, \code{DEPTH_BIAS};
+  \item rasterisation: fill polygon, caller cull/front face, depth clamp/bias
+        flags, line width 1.0, discard disabled;
+  \item multisampling fixed at one sample, no sample shading;
+  \item depth/stencil test/write/compare from caller, bounds and stencil
+        disabled;
+  \item colour blend attachment with caller write/blend flags and factors
+        (blend factors are only initialised when blending is enabled; the local
+        struct is zero-initialised otherwise);
+  \item dynamic-rendering attachment formats: caller list, or swapchain format
+        when empty, or no colour attachments for depth-only;
+  \item pipeline layout creation inline when no existing layout is supplied.
+\end{itemize}
+
+The factory always creates a fresh \code{VkPipelineLayout} when
+\code{existingLayout == VK_NULL_HANDLE}, even when another call used the exact
+same descriptor set layouts and push constant range. Two callers already pass
+an existing layout explicitly (\code{SdfRenderer::init} for the surface
+variant, \code{VideoRenderer::createPipelines} for the cube variant) because
+the authors noticed duplicate layouts, but there is no central sharing.
+
+A second helper, \code{RendererUtils::buildFullscreenPipeline()}, builds a
+no-vertex-input fullscreen pipeline with dynamic viewport/scissor, one sample,
+no depth bounds/stencil, caller raster/depth/blend options, per-attachment colour
+formats and optional \code{VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT}. It
+duplicates the fixed-state construction logic of the monolithic factory in a
+slightly different form (two dynamic states instead of three, blend attachment
+factors left zero-initialised when blending is off, no tessellation support).
+
+Two more files bypass these helpers and call \code{vkCreateGraphicsPipelines}
+directly: \file{widgets/RenderTargetsWidget.cpp} (linearise debug pipeline)
+and \file{vulkan/renderer/vegetation/ImpostorCapture.cpp} (three-attachment
+albedo/normal/depth capture pipeline). Both manually construct layouts and
+state, and neither participates in any shared cache.
+
+\subsection{Compute pipeline creation}
+
+Compute pipelines are created directly at each service/renderer site:
+
+\begin{itemize}
+  \item \file{services/ProceduralMaterialGenerator.cpp}: three compute
+        pipelines (surface, normal, preview) sharing one 8-binding descriptor
+        layout and one pipeline layout;
+  \item \file{services/ParticlePhysicsSim.cpp}: one compute pipeline with a
+        10-binding storage-buffer layout and a 10-binding push constant block;
+  \item \file{services/TextureMixer.cpp}: one compute pipeline with a
+        15-binding update-after-bind layout and \code{PerlinPushConstants};
+  \item \file{services/OctreeTopologyCompute.cpp}: two compute pipelines
+        (triangles, virtual refinement) sharing one 14-binding descriptor
+        layout but with separate pipeline layouts (different push constants);
+  \item \file{services/CompositeBrushCompute.cpp}: one compute pipeline with a
+        2-binding layout and a second set layout supplied by the caller;
+  \item \file{services/VideoTextureService.cpp}: one compute pipeline with a
+        3-binding layout and 96-byte YUV conversion push constants;
+  \item \file{vulkan/renderer/wind/WindRenderer.cpp}: wind particle compute
+        pipeline;
+  \item \file{vulkan/renderer/vegetation/VegetationRenderer.cpp}: bake and
+        placement compute pipelines;
+  \item \file{vulkan/renderer/sky/SkyRenderer.cpp}: aurora accumulate and
+        resolve compute pipelines;
+  \item \file{vulkan/renderer/indirect/IndirectRenderer.cpp}: culling compute
+        pipeline with a 37-binding update-after-bind layout;
+  \item \file{vulkan/renderer/octree/OctreeRaymarchRenderer.cpp}: derive
+        compute pipeline with an 8-byte push constant block.
+\end{itemize}
+
+Each site constructs its own \code{VkComputePipelineCreateInfo} and calls
+\code{vkCreateComputePipelines} (or a local lambda) under the global compile
+mutex. There is no shared compute-pipeline factory, no description hashing and
+no deduplication across services.
+
+\subsection{Shader modules and stages}
+
+\code{VulkanApp} owns a path-keyed \code{m_shaderModuleCache} guarded by
+\code{m_shaderModuleMutex}. \code{getOrCreateShaderModule(path)} reads the file
+with \code{FileReader::readFile}, creates a \code{VkShaderModule} and caches it
+by path. Two setup threads loading the same path can both create a module; the
+loser destroys its duplicate and returns the cached winner. Identical SPIR--V
+content at two different paths is never shared, and there is no reverse map
+from module handle to content hash. \code{createShaderModule(code)} always
+creates a fresh module; it is only used through the path helper.
+
+\code{ShaderStage} is a nine-line wrapper around
+\code{VkPipelineShaderStageCreateInfo} setting \code{sType}, \code{stage},
+\code{module} and \code{pName = "main"}. There is no support in the wrapper
+for entry point names other than \code{"main"} or specialisation constants.
+A codebase search found no use of \code{VkSpecializationInfo} anywhere.
+
+\subsection{Descriptor set layouts and pipeline layouts}
+
+Descriptor set layouts are created in 16 locations: through
+\code{DescriptorAllocator::createLayout()} (used by several renderers) and
+directly with \code{vkCreateDescriptorSetLayout} in
+\file{SceneDescriptorLayout.cpp}, \file{ProceduralMaterialGenerator.cpp},
+\file{ParticlePhysicsSim.cpp}, \file{TextureMixer.cpp},
+\file{OctreeTopologyCompute.cpp}, \file{CompositeBrushCompute.cpp},
+\file{VideoTextureService.cpp}, \file{RenderTargetsWidget.cpp},
+\file{VegetationRenderer.cpp}, \file{SkyRenderer.cpp}, \file{VideoRenderer.cpp},
+\file{SceneViewRenderer.cpp} and \file{DropletRenderer.cpp}. None is shared or
+deduplicated by content; only \code{DescriptorAllocator} centralises the
+boilerplate.
+
+Pipeline layouts are created directly at 26 sites
+(\code{vkCreatePipelineLayout}) plus the shared factory. Some renderers
+explicitly reuse one layout for several sibling pipelines
+(\code{SdfRenderer}, \code{VideoRenderer}, \code{OctreeRaymarchRenderer}
+trace/telemetry and shade/water pairs, \code{VegetationRenderer}, etc.), but
+duplicate layouts with identical set layouts and push constants are still
+created in separate places. No reference counting exists: layouts are
+registered with \code{VulkanResourceManager} and destroyed at shutdown, except
+for a handful of renderers (TreeImpostor, Foliage, SceneView, ImpostorCapture,
+OctreeRaymarch derive) that manually remove and destroy their handles during
+cleanup.
+
+\subsection{Compilation synchronisation and threading}
+
+\code{PipelineCompileLock.hpp/.cpp} provides a single process-wide
+\code{std::mutex} and \code{withPipelineCompileLock()}. Every
+\code{vkCreateGraphicsPipelines} and \code{vkCreateComputePipelines} call in
+the tree (including \code{RendererUtils}, widgets, renderers and services) runs
+inside this lock. The comment in the header records the reason: creating
+several large raymarch pipelines concurrently was observed to deadlock inside
+RADV's shader compiler on the reference AMD Radeon 680M environment, so the
+driver is only ever asked to compile one pipeline at a time. This preserves
+stability at the cost of serialising all vendor compilation, including small
+unrelated pipelines.
+
+\code{SceneRenderer::beginInit()} starts five \code{std::async} groups
+(solid, video, sky, debug, vegetation) so renderer target and pipeline setup
+overlap. \code{SceneRenderer::pollInit()} reports readiness without blocking;
+\code{finishInit()} joins all futures and then creates the remaining wind,
+foliage and post-process pipelines on the main thread. MyApp's \code{setupStep()}
+waits for renderer init before the first frame, so the startup path still needs
+every renderer pipeline before the first presented frame. Optional lazy
+pipelines (OctreeRaymarch procedural variants, march telemetry) are compiled
+synchronously on the render thread at first request.
+
+\subsection{Lifetime and destruction}
+
+Pipelines, pipeline layouts, shader modules and descriptor set layouts are
+registered with \code{VulkanResourceManager} and destroyed in reverse-ish
+dependency order by \code{resources.cleanup(device)} at shutdown. The resource
+manager stores maps of raw handles with a description string and destroys all
+entries during cleanup. Renderers that manually destroy a resource must remove
+it from the manager first to avoid double destruction. There is no per-object
+reference count, no dependency graph and no shared ownership between callers;
+if two callers were handed the same handle, destroying it in one would break
+the other. The manager waits for the device idle before cleanup; device-lost
+shutdown intentionally skips all Vulkan destroys.
+
+\subsection{Diagnostics and tooling}
+
+The only runtime inventory is \code{VulkanApp::registeredPipelines}, a vector
+of handles appended by the monolithic factory and displayed by the
+\file{VulkanResourcesManagerWidget} resource list. There is no central count of
+requests, unique pipelines, deduplicated requests, compile timings, failures,
+shader-module reuse, layout reuse, queue depth, cache load/save timing or
+cache hit/miss data. OctreeRaymarchRenderer prints per-pipeline compile times
+with \code{std::chrono} around its own calls, and \file{scripts/pipeline_cache_snapshot.sh}
+records shader variant hashes and snapshot metadata. The Makefile compiles
+shaders with \code{glslc} (fallback \code{glslangValidator}) to
+\code{bin/shaders/**/*.spv}; there is no pipeline-specific test target.
+
+\section{Pipeline inventory}
+
+The tables below list every application pipeline (ImGui's internal pipelines
+are created by its own Vulkan backend using the shared \code{VkPipelineCache}
+and are not application-managed). Pipeline names are the debug names passed at
+creation or the renderer/method that owns the handle. ``Cached'' describes
+whether the \emph{handle or creation configuration} was reused before this
+work, not whether the driver could serve the SPIR--V from
+\code{VkPipelineCache}. ``Runtime'' means created lazily after the first frame
+in the original code.
+
+\begin{landscape}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.15}
+
+\section*{Graphics pipelines}
+\begin{longtable}{@{}p{0.8cm}p{2.3cm}p{3.1cm}p{2.6cm}p{2.6cm}p{4.2cm}p{1.7cm}p{1.7cm}p{1.9cm}p{2.1cm}@{}}
+\toprule
+ID & Name / family & Creation location & Shader stages & Pipeline layout & Relevant fixed-function state & Shared? & Cached? & Startup / runtime & Reuse potential \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+
+G1 & Wind trail & \code{WindRenderer.cpp} via \code{createGraphicsPipeline} & \code{WindTrail.vert/frag} & wind set-0 layout, no push & cull none, no depth test/write, straight-alpha blend, swapchain colour+D32 & no & no & startup & layout/module share; dynamic-state unify \\
+G2 & Wind raymarch overlay & \code{WindRaymarchRenderer.cpp} via \code{createGraphicsPipeline} & \code{Fullscreen.vert} + \code{WindRaymarchRenderer.frag} & scene set-0, wind push & fullscreen triangle, no vertex input, overlay blend/depth config & no & no & startup & fullscreen helper/Layout registry \\
+G3 & Tree impostor cards & \code{TreeImpostorRenderer.cpp} & \code{TreeImpostor.vert/frag} & 2 sets, 48-B push & instanced billboards, cull none, depth test/write less, swapchain+D32 & no & no & first use & layout/module share; GPL VI/output \\
+G4 & Vegetation shading & \code{VegetationRenderer.cpp} & \code{VegetationRenderer.vert/frag} & scene+veg+wind sets, wind push & cull none, depth test true/write false, blend disabled, swapchain+D32 & layout duplicate with G5 & no & startup & shares layout/push with G5; GPL \\
+G5 & Vegetation depth prepass & \code{VegetationRenderer.cpp} & \code{VegetationRenderer.vert} + \code{Depth.frag} & same set/push pattern as G4 & cull none, no colour attachment, depth write less & layout duplicate with G4 & no & startup & layout share with G4; depth-only variant \\
+G6 & Impostor colour & \code{VegetationRenderer.cpp} & \code{VegetationRendererImpostor.vert/frag} & scene+impostor+wind sets, wind push & cull none, depth test/write less, no blend & layout duplicate with G7 & no & startup & layout share with G7; GPL \\
+G7 & Impostor depth & \code{VegetationRenderer.cpp} & \code{ImpostorDepth.vert/frag} & same set/push pattern as G6 & cull none, no colour attachment, colour write off, depth test/write less & layout duplicate with G6 & no & startup & layout share with G6 \\
+G8 & SDF generic proxy & \code{SdfRenderer.cpp} & \code{SdfRenderer.vert/frag} & scene+sdf sets, 4-B fragment push & vertex input position, cull none, depth test/write less-or-equal, swapchain+D32 & layout shared with G9 via \code{existingLayout} & partially & startup & already shares layout/module; registry dedupe \\
+G9 & SDF surface variant & \code{SdfRenderer.cpp} via \code{createGraphicsPipelineWithLayout} & \code{SdfRenderer.vert} + \code{Surface.frag} & same layout as G8 & same as G8 except fragment module & layout shared with G8 & partially & startup & component (fragment) reuse; module (vert) reuse \\
+G10 & Octree trace flat & \code{OctreeRaymarchRenderer.cpp} via \code{buildFullscreenPipeline} & \code{Fullscreen.vert} + \code{OctreeRaymarchTraceFlat.frag} & 4 sets, raymarch push & fullscreen, 3 hit-record RGBA32F formats+D32, depth test/write less, blend off & layout shared with G11/G12? & no & startup & essential terrain; module/layout share; GPL \\
+G11 & Octree trace procedural & \code{OctreeRaymarchRenderer.cpp} & \code{Fullscreen.vert} + \code{OctreeRaymarchTrace.frag} & same layout as G10 & same as G10 & layout shared & no & runtime (lazy) & optional; same GPL components except fragment \\
+G12 & Octree shade flat & \code{OctreeRaymarchRenderer.cpp} & \code{Fullscreen.vert} + \code{OctreeRaymarchShadeFlat.frag} & shading layout 4 sets & fullscreen, swapchain+D32, depth test/write off, depth compare always & layout shared with G13/G14 & no & startup & essential; shares layout/module \\
+G13 & Octree water shade flat & \code{OctreeRaymarchRenderer.cpp} & \code{Fullscreen.vert} + \code{OctreeRaymarchWaterShadeFlat.frag} & shading layout & same as G12 & layout shared & no & startup & essential; same components as G12 except fragment \\
+G14 & Octree shade procedural & \code{OctreeRaymarchRenderer.cpp} & \code{Fullscreen.vert} + \code{OctreeRaymarchShade.frag} & shading layout & same as G12 & layout shared & no & runtime (lazy) & optional; GPL fragment only differs \\
+G15 & Octree water shade procedural & \code{OctreeRaymarchRenderer.cpp} & \code{Fullscreen.vert} + \code{OctreeRaymarchWaterShade.frag} & shading layout & same as G12 & layout shared & no & runtime (lazy) & optional; GPL fragment only differs \\
+G16 & Octree telemetry flat & \code{OctreeRaymarchRenderer.cpp} & \code{Fullscreen.vert} + \code{OctreeRaymarchTelemetryFlat.frag} & raymarch layout 4 sets & fullscreen, swapchain+D32, depth test/write less, blend off & layout shared with G10--G12 & no & runtime (lazy) & optional debug; async candidate \\
+G17 & Octree telemetry procedural & \code{OctreeRaymarchRenderer.cpp} & \code{Fullscreen.vert} + \code{OctreeRaymarchTelemetry.frag} & raymarch layout & same as G16 & layout shared & no & runtime (lazy) & optional debug; async candidate \\
+G18 & Video test shape & \code{VideoRenderer.cpp} & \code{Fullscreen.vert} + \code{VideoTestShape.frag} & video set layouts, video push & fullscreen triangle, swapchain+D32, blend for video & layout shared with G19 via existingLayout & partially & startup & already shares layout; module reuse \\
+G19 & Video test cube & \code{VideoRenderer.cpp} via \code{createGraphicsPipelineWithLayout} & \code{Fullscreen.vert} + \code{VideoTestCube.frag} & same layout as G18 & same as G18 & layout shared & partially & startup & GPL fragment reuse \\
+G20 & Brush preview & \code{BrushSdfRenderer.cpp} & \code{Fullscreen.vert} + \code{BrushSdf.frag} & scene/brush sets, brush push & fullscreen triangle, depth config for preview, swapchain+D32 & no & no & startup & module/layout reuse \\
+G21 & Foliage leaf cards & \code{FoliageRenderer.cpp} & \code{Foliage.vert/frag} & 2 sets, 64-B push & instanced cards, cull none, depth test/write less, swapchain+D32 & no & lazy handle & first use & layout/module share; GPL \\
+G22 & Water droplets & \code{DropletRenderer.cpp} & \code{DropletRenderer.vert/frag} & 2 sets, 16-B push & billboard, cull none, depth test/write off, premultiplied alpha blend & layout registered separately & no & startup & layout/module reuse; component reuse \\
+G23 & Debug cube & \code{DebugCubeRenderer.cpp} & \code{DebugCubeRenderer.vert/frag} & own layout/push & debug wireframe/cube, depth test/write, swapchain+D32 & no & no & startup & optional/debug; low priority candidate \\
+G24 & Debug SDF & \code{DebugSDFRenderer.cpp} & \code{DebugSDFRenderer.vert/frag} & own layout/push & debug cube/SDF, depth test/write, swapchain+D32 & no & no & startup & optional/debug; low priority candidate \\
+G25 & Impostor capture & \code{ImpostorCapture.cpp} direct \code{vkCreateGraphicsPipelines} & \code{ImpostorCapture.vert/frag} & 3 sets, capture push & 3 colour targets (RGBA8, RGBA8, R32F)+D32, cull none, blend off, vertex input & direct, no helper & no & startup & route through registry; layout share \\
+G26 & RenderTargets linearise & \code{RenderTargetsWidget.cpp} direct & \code{RenderTargetsWidget.vert/frag} & 1 set, 3-float push & no vertex input, no depth, RGBA8 target, cull none, dynamic viewport/scissor & direct, no helper & no & widget init & route through registry; debug/low priority \\
+G27 & Sky fullscreen gradient & \code{SkyRenderer.cpp} via \code{buildFullscreenPipeline} & \code{SkyRendererFullscreen.vert} + \code{SkyRenderer.frag} & scene set-0, no push & fullscreen, cull none, depth test true/write false, less-or-equal, swapchain+D32 & layout duplicated with G28 & no & startup & layout dedupe with G28; module reuse \\
+G28 & Sky fullscreen grid & \code{SkyRenderer.cpp} via \code{buildFullscreenPipeline} & \code{SkyRendererFullscreen.vert} + \code{SkyRendererGrid.frag} & scene set-0, no push & same as G27 & layout duplicated with G27 & no & startup & layout dedupe with G27; GPL fragment reuse \\
+G29 & Sky equirect & \code{SkyRenderer.cpp} via \code{buildFullscreenPipeline} & \code{Fullscreen.vert} + \code{SkyRendererEquirect.frag} & scene set-0, 8-B fragment push & fullscreen, no depth, swapchain+undefined depth & no & no & startup & module/layout reuse; GPL \\
+G30 & Post-process composite & \code{PostProcessRenderer.cpp} via \code{buildFullscreenPipeline} & \code{Fullscreen.vert} + \code{PostProcessRenderer.frag} & scene set-0, 64-B fragment push, optional descriptor-buffer flags & fullscreen, no vertex input, swapchain+D32, descriptor-buffer bit when supported & no & no & startup & module/layout reuse; GPL \\
+G31 & Scene view composite & \code{SceneViewRenderer.cpp} via \code{buildFullscreenPipeline} & \code{Fullscreen.vert} + \code{SceneViewComposite.frag} & 1 set, no push & fullscreen, swapchain+undefined depth & no & no & startup & module/layout reuse; GPL \\
+\end{longtable}
+
+\section*{Compute pipelines}
+\begin{longtable}{@{}p{0.8cm}p{2.4cm}p{3.2cm}p{2.6cm}p{3.0cm}p{4.0cm}p{1.6cm}p{1.6cm}p{1.8cm}p{2.0cm}@{}}
+\toprule
+ID & Name / family & Creation location & Shader stage & Pipeline layout & Push constants / descriptor sets & Shared? & Cached? & Startup / runtime & Reuse potential \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+C1 & Procedural surface & \code{ProceduralMaterialGenerator.cpp} & \code{ProceduralTextureSurface.comp} & 8 storage-buffer/image bindings & no push; one set & layout shared with C2/C3 & no & startup & layout/module reuse; GPL N/A \\
+C2 & Procedural normal & \code{ProceduralMaterialGenerator.cpp} & \code{ProceduralTextureNormal.comp} & same as C1 & same & layout shared & no & startup & layout/module reuse \\
+C3 & Procedural preview & \code{ProceduralMaterialGenerator.cpp} & \code{ProceduralTexturePreview.comp} & same as C1 & same & layout shared & no & startup & layout/module reuse \\
+C4 & Particle physics & \code{ParticlePhysicsSim.cpp} & \code{ParticlePhysics.comp} & 10 storage-buffer sets & \code{ParticlePhysicsPC} (10 uints) & no & no & startup & registry compute dedupe \\
+C5 & Texture mixer & \code{TextureMixer.cpp} & \code{TextureMixer.comp} & 15 update-after-bind sampler/image sets & \code{PerlinPushConstants} 40 B & no & no & startup & module/layout reuse \\
+C6 & Octree triangles & \code{OctreeTopologyCompute.cpp} & \code{OctreeTriangles.comp} & 14 storage-buffer sets & \code{TopologyPC} & set layout shared with C7 & no & startup & layout share; registry dedupe \\
+C7 & Octree virtual refine & \code{OctreeTopologyCompute.cpp} & \code{OctreeVirtualRefine.comp} & same 14-binding set & \code{RefinePC} (separate pipeline layout) & set layout shared & no & startup & layout dedupe with C6? different push size; module reuse \\
+C8 & Composite brush evaluate & \code{CompositeBrushCompute.cpp} & \code{CompositeBrushEvaluate.comp} & 2 sets (local+brush) & \code{EvaluatePC} 16 B & caller brush layout shared & no & startup & layout/module reuse \\
+C9 & Video YUV convert & \code{VideoTextureService.cpp} & \code{VideoYuvToRgba.comp} & 3 sets (sampler+2 storage images) & \code{VideoConvertPushConstants} 96 B & no & no & startup & layout/module reuse \\
+C10 & Wind particles & \code{WindRenderer.cpp} & \code{WindParticles.comp} & 1 storage-buffer/sampler set & no push & no & no & startup & layout/module reuse \\
+C11 & Vegetation bake & \code{VegetationRenderer.cpp} & \code{VegetationRendererBake.comp} & 2 storage buffers & 4-B uint push & no & no & startup & layout/module reuse \\
+C12 & Vegetation placement & \code{VegetationRenderer.cpp} & \code{VegetationPlacement.comp} & 9 sets (image + 4 buffers + mix tables) & \code{VegPlacementPC} & no & no & startup & layout/module reuse \\
+C13 & Aurora accumulate & \code{SkyRenderer.cpp} & \code{AuroraAccumulate.comp} & 2 sets (bins SSBO + storage image) & \code{AuroraPushConstants} & layout shared with C14 & no & startup & layout/module reuse \\
+C14 & Aurora resolve & \code{SkyRenderer.cpp} & \code{AuroraResolve.comp} & same as C13 & same & layout shared & no & startup & layout/module reuse \\
+C15 & Indirect LoD cull & \code{IndirectRenderer.cpp} & \code{IndirectRenderer.comp} & 37 update-after-bind storage-buffer sets & \code{CullPushConstants} up to 160 B & no & no & startup & module/layout reuse; GPL N/A \\
+C16 & Octree derive & \code{OctreeRaymarchRenderer.cpp} & \code{OctreeDerive.comp} & 3 sets, 8-B compute push & 8 B & shares raymarch set-2 layout but own layout & no & startup & compute registry dedupe \\
+\end{longtable}
+\end{landscape}
+
+\section{Duplicate and near-duplicate analysis}
+
+\subsection{Exact duplicates}
+
+No two application pipelines are byte-for-byte identical in every effective
+field today: every pipeline has a distinct fragment/compute shader or a
+distinct set of attachment formats/depth state. The monolithic factory and
+\code{buildFullscreenPipeline} still construct identical configuration
+fragments independently (vertex input state, rasteriser defaults, blend
+attachment defaults, dynamic state list, dynamic-rendering structs). Those
+shared fragments are the natural units for component reuse and for canonical
+descriptions. A future pipeline added to a second renderer with equal shader
+content, entry points, layout and state would not be detected today: each call
+creates another handle and the driver performs another pipeline creation (the
+driver may find an identical cache entry, but the API call and validation cost
+remain).
+
+\subsection{Near-duplicate layouts and shader configurations}
+
+\begin{itemize}
+  \item \term{Vegetation shading (G4) and depth prepass (G5)} use the same
+        descriptor set layouts and the same push-constant range; the monolithic
+        factory created two separate pipeline layouts. The same holds for
+        impostor colour/depth (G6/G7) and sky gradient/grid (G27/G28). Central
+        layout canonicalisation collapses each pair to one
+        \code{VkPipelineLayout}.
+  \item \term{Sky gradient/grid} also have identical pipeline layout requests
+        (one set 0 layout, no push constants) and identical vertex module
+        \code{SkyRendererFullscreen.vert}; only the fragment module differs.
+  \item \term{Octree trace/shade/water/telemetry} families deliberately share
+        the vertex module \code{Fullscreen.vert} and one of two layouts
+        (ray-march vs shading). Their shader modules were already shared by
+        path, but layout sharing was manual and repeated at init.
+  \item \term{SDF generic/surface} and \term{video shape/cube} already pass an
+        explicit \code{existingLayout}; the surface/cube variants differ only
+        in the fragment shader stage.
+  \item \term{Fullscreen} pipelines G2, G10--G17, G18--G20, G27--G31 all have
+        no vertex input, topology triangle list, one sample, dynamic
+        viewport/scissor and similar raster defaults. Their differences are
+        concentrated in shader stage, pipeline layout, attachment formats,
+        depth test/write/compare and blend mode. They are candidates for the
+        pre-rasterisation/fragment/fragment-output component split.
+  \item \term{Compute services} each create a fresh descriptor set layout and
+        pipeline layout; bindings use repeated storage-buffer/sampler patterns
+        that can be deduplicated by canonical binding description when two
+        services construct the same list/order/flags.
+\end{itemize}
+
+\subsection{Configurations that differ only in ignorable or dynamic state}
+
+The monolithic factory hardcodes dynamic \code{VIEWPORT}, \code{SCISSOR} and
+\code{DEPTH_BIAS} but still passes a static scissor pointer. Because scissor is
+dynamic, the static pointer's value is ignored; any difference in
+\code{swapchainExtent} would nevertheless have been a reason to treat two
+configurations as distinct if naively compared. When blending is disabled, the
+zero-initialised blend factors differ from the explicit defaults in
+\code{GraphicsPipelineConfig}; these fields are ignored by Vulkan and must not
+split canonical keys. \code{buildFullscreenPipeline} differs from the main
+factory by using only two dynamic states (no depth bias) even when depth bias
+is never enabled; unifying the dynamic state list or canonicalising ignored
+static values increases cross-path sharing without changing rendering.
+
+The following states are currently \emph{not} dynamic in either factory and
+could be converted where the runtime cost is acceptable: cull mode, front
+face, topology (core 1.3 dynamic states), depth test/write/compare, depth
+bounds, stencil test/ops, blend enable/constants, colour write mask. Converting
+them would let e.g.\ depth-tested vs.\ depth-writing fullscreen pipelines share
+one pipeline, but every pass would then need to set the state explicitly and
+the reference driver would receive additional command-buffer state commands.
+The audit therefore lists this as a measured future optimisation, not an
+unconditional change.
+
+\subsection{Specialisation constants and shader permutations}
+
+There are no specialisation-constant usages in the repository. Shader variants
+are compiled into separate SPIR--V modules: OctreeRaymarch flat vs.\ procedural
+modules (six split trace/shade/water modules plus telemetry and derive),
+\code{SdfRendererSurface.frag}, \code{VideoTestShape.frag} vs.\
+\code{VideoTestCube.frag}, tessellation vs.\ non-tessellation solid variants
+and a few diagnostic variants. These represent genuinely different shader
+behaviour, not accidental permutations; the new system supports
+specialisation constants in the canonical stage key but does not replace
+compile-time variants.
+
+\section{Existing caching mechanisms}
+
+\begin{center}
+\small
+\begin{tabular}{@{}p{4.1cm}p{4.6cm}p{6.8cm}@{}}
+\toprule
+Mechanism & What is cached & Limitation observed in the audit \\
+\midrule
+\code{m_shaderModuleCache} & \code{VkShaderModule} by file path & Path identity only; no content dedupe across paths; no identity query; modules live until shutdown. \\
+\code{VkPipelineCache} + raw file & Driver-compiled pipeline data across runs & One raw file for all devices/drivers; no header/checksum/identity; non-atomic save; corruption may be accepted or silently ignored; no version/merge. \\
+\code{pipelineCompileMutex()} & Serialises vendor compilations & Global mutex; all compilations serialised regardless of priority; no per-key waiters or dedupe. \\
+\code{existingLayout} parameter & Reuses a caller-created pipeline layout for sibling pipelines & Manual, only three call sites; no central registry/refcount. \\
+\code{DescriptorAllocator} & Boilerplate for descriptor layouts/pools/sets & Does not deduplicate identical layout descriptions. \\
+\code{SceneRenderer::beginInit} futures & Overlaps renderer setup threads & Still joins all before first frame; no priority between essential and optional pipelines. \\
+\code{registeredPipelines} vector & Handles for resource list inspection & No timings, requests, dedupe, failures, reuse or cache statistics. \\
+\code{pipeline_cache_snapshot.sh} & Snapshots and shader-variant hashes for A/B tests & Depends on raw \code{bin/pipeline_cache.bin}; assumes one device/cache. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Identified bottlenecks}
+
+\begin{enumerate}
+  \item \term{No canonical pipeline identity or deduplication.} Every call
+        reaches the driver. Concurrent identical setup requests cannot share
+        a compilation. Handles are not shared and there is no per-key state
+        machine.
+  \item \term{Duplicate pipeline layouts and descriptor set layouts.} Layout
+        creation is repeated for identical descriptions (Vegetation pair, Sky
+        pair, descriptor allocator-created layouts across renderers). Each
+        layout is a Vulkan object and validation/creation cost.
+  \item \term{Path-only shader module cache.} Identical SPIR--V at different
+        paths is duplicated; modules are not keyed by content and no identity
+        is available to build canonical pipeline keys.
+  \item \term{Global compile mutex.} Stability on RADV required serialising
+        compilation, but the lock is a single global mutex with no priority,
+        cancellation or per-key waiting. Async renderer setup threads compile
+        unrelated pipelines serially and lazily requested optional pipelines
+        can block the render thread for seconds/minutes on a cold cache.
+  \item \term{Unsafe persistent cache.} Raw single file, no device identity,
+        no header/version/checksum, no size checks, non-atomic write, no
+        background/periodic save, no merge of worker caches. A cache from
+        another device or a torn file can be passed to the driver; a
+        corrupt file can cause silent misses or a discarded whole cache.
+  \item \term{Optional extensions unused.} \code{VK_KHR_pipeline_binary} is
+        only probed/logged; \code{VK_EXT_graphics_pipeline_library} is not
+        detected or used. Neither is required, but both are missed
+        opportunities for cache granularity and per-component reuse.
+  \item \term{No scene-aware prewarming.} All renderer pipelines are created
+        before the first frame; optional/debug shader variants are compiled
+        synchronously at first use. There is no declaration of essential vs
+        optional requirements and no background priority queue.
+  \item \term{No pipeline diagnostics.} There is no way to observe request
+        count, unique creations, dedupe ratio, compile time distribution,
+        queue depth, failures, cache load/save time or module/layout reuse,
+        so regressions and optimisation decisions are unmeasured.
+\end{enumerate}
+
+\section{Proposed unified architecture}
+
+The following design reuses the existing abstractions rather than replacing
+them wholesale: the existing \code{VulkanApp} factory API stays source
+compatible, \code{ShaderStage} stays as the stage wrapper,
+\code{DeviceFeatures}/resource manager stay the device/lifetime backbone, and
+\code{pipeline_cache.bin} remains a compatibility mirror for
+\file{scripts/pipeline_cache_snapshot.sh}.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  node distance=7mm and 8mm,
+  box/.style={draw,rounded corners,align=center,font=\small,minimum height=8mm,inner sep=3pt},
+  arr/.style={-{Latex[length=2mm]},thick},
+  grp/.style={draw,dashed,rounded corners,inner sep=5pt}
+]
+\node[box] (app) {VulkanApp factory / renderers};
+\node[box,right=of app] (mgr) {PipelineManager};
+\node[box,above=of mgr] (sm) {ShaderModuleCache\\content hash+size};
+\node[box,below=of mgr] (lay) {DescriptorSet / PipelineLayout\\Registries (refcount)};
+\node[box,right=of mgr] (reg) {PipelineRegistry\\canonical key, per-key wait};
+\node[box,above=of reg] (async) {AsyncPipelineCompiler\\priority workers};
+\node[box,below=of reg] (stats) {PipelineStats\\diagnostics};
+\node[box,right=of reg] (drv) {VkPipelineCache / driver};
+\node[box,below=of async] (prew) {PipelinePrewarmer\\scene requirements};
+\node[box,below=of stats] (store) {PipelineCacheStore\\device identity + atomic};
+\node[box,right=of prew] (bin) {Optional GPL components /\\pipeline binaries};
+\draw[arr] (app) -- (mgr);
+\draw[arr] (mgr) -- (sm);
+\draw[arr] (mgr) -- (lay);
+\draw[arr] (mgr) -- (reg);
+\draw[arr] (prew) -- (async);
+\draw[arr] (async) -- (reg);
+\draw[arr] (reg) -- (drv);
+\draw[arr] (reg) -- (stats);
+\draw[arr] (app) -- (prew);
+\draw[arr] (mgr) -- (bin);
+\draw[arr] (store) -- (mgr);
+\end{tikzpicture}
+\caption{Proposed unified pipeline management architecture.}
+\end{figure}
+
+\paragraph{Canonical descriptions.} Explicit serializers produce
+little-endian canonical byte keys for shader stages (stage, entry point, SPIR--V
+content hash+size, specialisation values), graphics pipelines (all state
+affecting compilation/compatibility, canonicalised for sorted stages/bindings,
+ignored static viewport/scissor values, normalised disabled blend factors and
+layout content key), compute pipelines and pipeline layouts. Raw Vulkan struct
+memory is never hashed.
+
+\paragraph{Registries.} A content-addressed \code{ShaderModuleCache} shares
+modules across pipelines/renderers/scenes; a \code{DescriptorSetLayoutRegistry}
+and \code{PipelineLayoutRegistry} deduplicate layouts with reference-counted
+ownership; a \code{PipelineRegistry} deduplicates graphics and compute
+requests with per-key condition-variable slots, publishes only successful
+handles, keeps failure state/errors and never holds the registry lock during
+driver compilation. A configurable compile-credit semaphore (default one for
+RADV stability) limits simultaneous driver calls without a global map/state
+lock.
+
+\paragraph{Asynchronous compilation and prewarming.} An
+\code{AsyncPipelineCompiler} provides priority queues (High/Medium/Low),
+worker count configuration, duplicate suppression, queued-job cancellation,
+timed jobs, failure reporting and clean shutdown. A \code{PipelinePrewarmer}
+lets scenes declare essential and optional requirements; activation queues
+missing ones, waits only for essential pipelines, cancels stale queued optional
+work on scene switch and reuses ready handles. The existing lazy OctreeRaymarch
+telemetry pipeline is routed through this path so optional debug compilation no
+longer stalls the render thread.
+
+\paragraph{Persistent caching.} \code{PipelineCacheStore} writes
+\code{cache/pipelines/<device-identity>.bin} containing magic/version/device
+identity (vendor/device/driver/API/pipeline-cache UUIDs)/payload size/checksum
+with atomic temp-file replacement, while mirroring the raw payload to
+\code{pipeline_cache.bin} for the snapshot script. Invalid or mismatched caches
+are discarded gracefully; startup never depends on a cache file.
+
+\paragraph{Optional extensions.} \code{VK_EXT_graphics_pipeline_library} is
+feature-detected, its four component keys are cached in a component registry
+and final linking uses \code{VkPipelineLibraryCreateInfoKHR} behind an opt-in
+\code{VULKAN_PIPELINE_LIBRARIES=1}, with conventional creation as automatic
+fallback. \code{VK_KHR_pipeline_binary} support is detected with feature and
+entry-point checks, stores per-pipeline key/data pairs in a validated
+device-identity directory and is opt-in via
+\code{VULKAN_PIPELINE_BINARIES=1}; failures fall back to normal creation.
+
+\paragraph{Diagnostics, tests and benchmarks.} \code{PipelineStats} aggregates
+requests, unique/deduplicated counts, compile counts/times, failures, queue
+depth/workers, module/layout reuse, persistent cache timings, library component
+reuse, binary restore/store counts and prewarm counters. It is logged at
+shutdown and exposed in the Vulkan Resources widget. CPU unit tests cover the
+canonical keys, dedupe/concurrency, module/layout reuse, async priorities,
+cancellation/failure/shutdown, prewarming, GPL fallback, cache validation and
+device separation, and optional binary persistence. The benchmark script runs
+the app across cold/warm, registry on/off, worker concurrency, GPL, binary and
+corrupt-cache scenarios and logs startup/first-frame/compile metrics.
+
+\section{Audit conclusions}
+
+The existing implementation is functional and already contains valuable pieces
+(the shared \code{VulkanApp} factory, \code{ShaderStage}, resource manager,
+renderer async init groups, raw pipeline cache, per-path shader module cache,
+snapshot tooling and validation-clean dynamic rendering). The main deficiencies
+are structural: there is no canonical pipeline identity, no deduplication or
+per-key synchronisation, no central layout/module reuse, a single raw
+unvalidated cache file, no scene-aware async compilation, no optional
+extension use beyond logging, no reference-counted shared handles and no
+diagnostics. All of these can be added incrementally behind the existing
+\code{VulkanApp} APIs, preserving every scene and renderer.
+
+\end{document}

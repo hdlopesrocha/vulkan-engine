@@ -104,6 +104,15 @@ subtraction; see
   instanced leaf-card foliage and baked impostor atlases; grass count, tree
   density, spacing, clustering and scale range follow the Material Group rules
   of the terrain under them.
+- **Unified pipeline management** — canonical address-independent pipeline
+  descriptions, content-addressed shader-module reuse, shared descriptor/pipeline
+  layout registries, graphics/compute pipeline deduplication with per-key waits,
+  priority asynchronous compilation and scene prewarming, device-specific
+  validated persistent pipeline cache, optional graphics-pipeline-library and
+  pipeline-binary paths with automatic fallback, and pipeline diagnostics; see
+  [vulkan/pipeline/README.md](vulkan/pipeline/README.md),
+  [docs/pipeline_audit.tex](docs/pipeline_audit.tex) and
+  [docs/pipeline_management.tex](docs/pipeline_management.tex).
 - **Editor and tools** — ImGui panels (release builds), Blender export,
   video textures with a configurable Albedo-derived bump/carving pipeline and a
   multi-scene workspace.
@@ -186,6 +195,7 @@ top-level API index are in [API.md](API.md).
 | Octree meshing book (LaTeX chapters) | [docs/parts/README.md](docs/parts/README.md) |
 | RenderDoc capture analysis | [docs/renderdoc/README.md](docs/renderdoc/README.md) |
 | Vulkan setup, frame loop, synchronization | [vulkan/README.md](vulkan/README.md) |
+| Unified pipeline management, cache and diagnostics | [vulkan/pipeline/README.md](vulkan/pipeline/README.md), [docs/pipeline_audit.tex](docs/pipeline_audit.tex), [docs/pipeline_management.tex](docs/pipeline_management.tex) |
 | Renderer inventory, pass order, culling | [vulkan/renderer/README.md](vulkan/renderer/README.md) |
 | Terrain/water raymarch and SDF shadows | [vulkan/renderer/octree/README.md](vulkan/renderer/octree/README.md) |
 | Sky, atmosphere, clouds, celestial sphere | [vulkan/renderer/sky/README.md](vulkan/renderer/sky/README.md) |

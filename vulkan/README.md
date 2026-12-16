@@ -12,8 +12,8 @@ The engine's Vulkan layer: instance/device setup, VMA-backed resources, the asyn
 | `LodMesh.hpp` | Umbrella header that includes `LavaAnchor.hpp` and `LoDMesh.hpp`. |
 | `LoDMesh.hpp` | Per-chunk draw metadata published by the octree build: LoD, version, bounds, packed-pool span, material identity and lava anchors. |
 | `PendingMeshData.hpp` | One queued chunk publish (layer, node id, `LoDMesh`, world cube) shared by streaming publishers. |
-| [`core/`](core/README.md) | `VulkanApp`, `VulkanResourceManager`, VMA context, pipeline configuration and compile lock, queue timing records. |
-| [`pipeline/`](pipeline/README.md) | Shader-stage wrapper and CPU mirrors of compute push-constant blocks. |
+| [`core/`](core/README.md) | `VulkanApp`, `VulkanResourceManager`, VMA context, pipeline configuration/cache integration and legacy compile lock, queue timing records. |
+| [`pipeline/`](pipeline/README.md) | Unified pipeline management: canonical descriptions/hashing, shader-module and layout registries, deduplicating pipeline registry, async compilation/prewarming, persistent cache/binary stores, optional graphics-pipeline-library cache, diagnostics, shader-stage wrapper and push-constant mirrors. |
 | [`resources/`](resources/README.md) | Buffers, texture arrays, material palette, sky uniform, staging ring buffer and VBO builders. |
 | [`streaming/`](streaming/README.md) | `MPSCQueue`, staging pool, `UploadManager`, `TerrainStreamer` and publish routing. |
 | [`sync/`](sync/README.md) | Cross-thread submission ring (`Entry`, `SubmissionTracker`) used to attribute GPU stalls. |
