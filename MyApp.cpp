@@ -2368,7 +2368,8 @@ bool MyApp::hasEnvironmentEnvOverrides() const {
             "VULKAN_MOON_DISTANCE", "VULKAN_MOON_BRIGHTNESS",
             "VULKAN_MOON_EARTHSHINE", "VULKAN_MOON_OFF", "VULKAN_CLOUDS",
             "VULKAN_AURORA", "VULKAN_AURORA_INTENSITY", "VULKAN_AURORA_TYPE",
-            "VULKAN_DUST", "VULKAN_DUST_DENSITY"};
+            "VULKAN_DUST",
+            "VULKAN_DUST_DENSITY"};
         for (const char* name : names) {
             if (std::getenv(name) != nullptr) return true;
         }
