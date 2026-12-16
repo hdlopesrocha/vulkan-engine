@@ -18,15 +18,20 @@ const int RM_MATERIAL_DISCARD = -1;
 // sample position and gradient normal. Only sentinel brushes need the
 // classifier.
 int rmResolveMaterialAtCorners(int raw, vec3 pos, vec3 n) {
-    if (raw != LAND_BRUSH_INDEX && raw != NORMAL_BRUSH) return raw;
-    if (raw == LAND_BRUSH_INDEX) {
+    const int base = brushBaseIndex(raw);
+    if (base != LAND_BRUSH_INDEX && base != NORMAL_BRUSH) return raw;
+    const bool procedural = brushIsProcedural(raw);
+    if (base == LAND_BRUSH_INDEX) {
         // Mirror writeVertexOnce(): LAND_UNDERGROUND is a shading fallback,
         // not a topology discard.
         int land = landMaterialIndex(pos, n);
-        return (land == LAND_UNDERGROUND) ? LAND_ROCK : land;
+        const int resolved = (land == LAND_UNDERGROUND) ? LAND_ROCK : land;
+        return procedural ? brushMakeProcedural(resolved) : resolved;
     }
     // NormalBrush keeps only +Y-facing cells, like the old CPU painter.
-    return (dot(normalize(n), vec3(0.0, 1.0, 0.0)) > 0.0) ? 0 : RM_MATERIAL_DISCARD;
+    const int resolved = (dot(normalize(n), vec3(0.0, 1.0, 0.0)) > 0.0) ? 0 : RM_MATERIAL_DISCARD;
+    if (!procedural || resolved <= RM_MATERIAL_DISCARD) return resolved;
+    return brushMakeProcedural(resolved);
 }
 
 // Conservative Lipschitz bound of the node's trilinear reconstruction

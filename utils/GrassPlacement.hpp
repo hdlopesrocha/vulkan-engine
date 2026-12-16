@@ -8,6 +8,7 @@
 
 #include "../math/geometry/Geometry.hpp"
 #include "GrassInstance.hpp"
+#include "../types/BrushIndex.hpp"
 
 // Deterministic grass placement shared by VegetationRenderer's CPU fallback
 // path and the offline exporters. Vulkan-free on purpose: the Blender export
@@ -28,8 +29,10 @@ constexpr float kDensity = 0.01f;
 // scenes/SceneMaterialTable.cpp). Two 64-bit words cover material indices
 // 0-127. Passed explicitly so this header stays free of the material table.
 inline bool isGrassMaterial(const std::array<uint64_t, 2>& mask, int brush) {
-    return brush >= 0 && brush < 128 &&
-           ((mask[brush / 64] >> (brush % 64)) & uint64_t{1}) != 0ull;
+    if (!isValidBrush(brush)) return false;
+    const int base = brushBaseIndex(brush);
+    return base >= 0 && base < 128 &&
+           ((mask[base / 64] >> (base % 64)) & uint64_t{1}) != 0ull;
 }
 
 uint32_t xorshift32(uint32_t& state);

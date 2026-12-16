@@ -50,13 +50,15 @@ layout(push_constant, scalar) uniform PC {
 } pc;
 
 bool isGrassBrush(int brush) {
-    if (brush < 0 || brush >= 128) return false;
+    if (!brushIsValid(brush)) return false;
+    const int base = brushBaseIndex(brush);
+    if (base < 0 || base >= 128) return false;
     uint word;
-    if (brush < 32)      word = pc.grassMaskLo;
-    else if (brush < 64) word = pc.grassMaskHi;
-    else if (brush < 96) word = pc.grassMaskLo2;
-    else                 word = pc.grassMaskHi2;
-    return (word & (1u << uint(brush & 31))) != 0u;
+    if (base < 32)      word = pc.grassMaskLo;
+    else if (base < 64) word = pc.grassMaskHi;
+    else if (base < 96) word = pc.grassMaskLo2;
+    else                word = pc.grassMaskHi2;
+    return (word & (1u << uint(base & 31))) != 0u;
 }
 
 uint xorshift32(inout uint state) {

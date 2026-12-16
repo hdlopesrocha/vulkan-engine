@@ -1,4 +1,5 @@
 #include "LocalScene.hpp"
+#include "../types/BrushIndex.hpp"
 
 #include "../models/plants/PlantFamily.hpp"
 #include "BiomeForestBuilder.hpp"
@@ -157,7 +158,7 @@ struct GpuTopologyBuilder {
             // (tessellated), matching the CPU walker's EdgeCell gate and the
             // shader's isSurfaceCell. It stays in the node table when a
             // neighbour samples it, but it can never start a segment.
-            if (n->brushIndex <= DISCARD_BRUSH_INDEX) return;
+            if (!isValidBrush(n->brushIndex)) return;
             const uint32_t crossings = countCrossEdges(n);
             if (crossings != 0) {
                 out.cells.push_back(addNode(n, cube));
@@ -286,7 +287,7 @@ bool buildGpuTopologyInput(const Octree& tree, OctreeNode* chunk, const Bounding
         // Discard-brush nodes never produce geometry (the shader's
         // isSurfaceCell excludes them), so they need no dense vertex slot.
         if (n.type == static_cast<int32_t>(SpaceType::Surface) &&
-            n.brushIndex > DISCARD_BRUSH_INDEX) {
+            isValidBrush(n.brushIndex)) {
             n.flags |= static_cast<int32_t>((vertexSlot + 1u) << 1);
             ++vertexSlot;
         }

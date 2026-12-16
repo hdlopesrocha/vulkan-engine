@@ -82,7 +82,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             const vec2 bsy = uvY * bc.scale;
             const vec2 bsz = uvZ * bc.scale;
             const vec2 buv = dominantMappingUV(mw, bsx, bsy, bsz);
-            const MaterialNamed bmat = materialNamed(materials[bc.material]);
+            const MaterialNamed bmat = materialNamed(materials[brushBaseIndex(bc.material)]);
             const float h = texture(heightArray, vec3(buv, float(brushLayer(bc.material)))).r;
             bumpHeights[i] = clamp(h, 0.0, 1.0) * max(bmat.bumpMixScale, 0.0) +
                              bmat.bumpMixBias;
@@ -94,7 +94,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         for (int i = 0; i < mixResult.count; ++i) {
             const float d = (bumpHeights[i] - lowest) / span;
             const float t = smoothstep(region.x - region.y, region.x + region.y, d);
-            const MaterialNamed cmat = materialNamed(materials[mixResult.contributions[i].material]);
+            const MaterialNamed cmat = materialNamed(materials[brushBaseIndex(mixResult.contributions[i].material)]);
             const float ownWidth = clamp(cmat.bumpMixTransition, 0.01, 1.0);
             const float shaped = smoothstep(0.5 - ownWidth, 0.5 + ownWidth, t);
             weights[i] = mixResult.contributions[i].weight *
@@ -143,12 +143,12 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
                 vec3 ntex = texture(normalArray,
                                     vec3(nuv, float(brushLayer(m)))).rgb * 2.0 - 1.0;
                 ntex = applyNormalConvention(normalize(ntex),
-                                             materials[m].normalParams);
+                                             materials[brushBaseIndex(m)].normalParams);
                 normalAccum += normalize(mat3(T, B, surfaceN) * ntex) * cw;
             }
         }
 
-        const Material mat = materials[m];
+        const Material mat = materials[brushBaseIndex(m)];
         result.materialFlags += mat.materialFlags * cw;
         result.roughnessAOParams += mat.roughnessAOParams * cw;
         result.specularParams += mat.specularParams * cw;

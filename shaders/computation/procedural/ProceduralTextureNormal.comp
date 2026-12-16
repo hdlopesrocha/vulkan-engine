@@ -1,0 +1,72 @@
+#version 460
+
+// Stage 2 of the per-texture procedural generator: differentiates the shared
+// height record for the tangent-space normal, computes multi-radius cavity AO
+// and writes the remaining four existing material arrays (normal/height/
+// roughness/AO). No independent random field is introduced between maps.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "../../ssbo/ProceduralTextureParams.glsl"
+
+layout(set = 0, binding = 1, rgba32f) uniform readonly image2D surfaceTex;
+layout(set = 0, binding = 3, rgba8) uniform writeonly image2D normalOut;
+layout(set = 0, binding = 4, rgba8) uniform writeonly image2D heightOut;
+layout(set = 0, binding = 5, rgba8) uniform writeonly image2D roughnessOut;
+layout(set = 0, binding = 6, rgba8) uniform writeonly image2D aoOut;
+
+ivec2 wrapTexel(ivec2 p, ivec2 size) {
+    return ivec2(((p.x % size.x) + size.x) % size.x,
+                 ((p.y % size.y) + size.y) % size.y);
+}
+
+float loadHeight(ivec2 p, ivec2 size) {
+    return imageLoad(surfaceTex, wrapTexel(p, size)).r;
+}
+
+void main() {
+    const ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 size = imageSize(normalOut);
+    if (px.x >= size.x || px.y >= size.y) return;
+    const vec4 surf = imageLoad(surfaceTex, px);
+    const float hC = clamp(surf.r, 0.0, 1.0);
+    const float rough = clamp(surf.g, 0.02, 1.0);
+    const float sdfAo = clamp(surf.b, 0.0, 1.0);
+
+    const float hL = loadHeight(px + ivec2(-1, 0), size);
+    const float hR = loadHeight(px + ivec2(1, 0), size);
+    const float hD = loadHeight(px + ivec2(0, -1), size);
+    const float hU = loadHeight(px + ivec2(0, 1), size);
+    const float dHdu = (hR - hL) * 0.5 * float(size.x);
+    const float dHdv = (hU - hD) * 0.5 * float(size.y);
+    // Height already includes relief * bumpAmplitude; a small fixed projection
+    // factor maps normalized height gradients to tangent-space slopes.
+    const float normalScale = 0.016;
+    const vec3 n = normalize(vec3(-dHdu * normalScale,
+                                  -dHdv * normalScale, 1.0));
+
+    // Cavity occlusion from the same height field at two neighbourhood radii.
+    const ivec2 kOffsets[8] = ivec2[8](
+        ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1),
+        ivec2(1, 1), ivec2(-1, 1), ivec2(1, -1), ivec2(-1, -1));
+    float nearAvg = 0.0;
+    float farAvg = 0.0;
+    for (int i = 0; i < 8; ++i) {
+        nearAvg += loadHeight(px + kOffsets[i] * 2, size);
+        farAvg += loadHeight(px + kOffsets[i] * 6, size);
+    }
+    nearAvg *= 0.125;
+    farAvg *= 0.125;
+    const float cavity = max(nearAvg - hC, 0.0) * 9.0 +
+                         max(farAvg - hC, 0.0) * 5.0;
+    const float aoStrength = clamp(procTex.surfaceB.x, 0.0, 1.0);
+    // Combine the SDF cavity term baked by the family evaluator (joints, gaps,
+    // pits, dome flanks) with the local height-cavity occlusion measured here.
+    const float cavityAo = 1.0 - cavity * (0.35 + 0.65 * aoStrength);
+    const float ao = clamp(sdfAo * cavityAo, 0.0, 1.0);
+
+    imageStore(normalOut, px, vec4(clamp(n * 0.5 + 0.5, 0.0, 1.0), 1.0));
+    imageStore(heightOut, px, vec4(hC, hC, hC, 1.0));
+    imageStore(roughnessOut, px, vec4(rough, rough, rough, 1.0));
+    imageStore(aoOut, px, vec4(ao, ao, ao, 1.0));
+}

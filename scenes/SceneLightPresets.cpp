@@ -48,7 +48,7 @@ void applySceneLightPreset(lighting::LightCollection& lights,
         addSun(lights, "Sun", 225.0f, 35.0f, glm::vec3(1.0f, 1.0f, 0.9f), 1.0f);
         return;
     }
-    if (typeId == kOpenWorldType) {
+    if (typeId == kOpenWorldType || typeId == kDynamicMaterialsType) {
         addSun(lights, "Sun", 210.0f, 40.0f, glm::vec3(1.0f, 0.98f, 0.92f),
                1.05f);
         return;

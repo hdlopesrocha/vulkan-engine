@@ -26,13 +26,14 @@ service pointers where noted).
 | `mixer/` | Texture Mixer editor window, tabs and noise-specific panels; see [`mixer/README.md`](mixer/README.md). |
 | `textures/` | Textures editor window: Materials and Groups tabs, group previews and group editing; see [`textures/README.md`](textures/README.md). |
 | ~~`TextureMixerWidget.hpp/.cpp`~~ | Removed: the baked-texture mixer editor is superseded by `MaterialMixLibrary` / `TextureMaterialMixer` (see `mixer/` and the `mixer.set` agent command). |
+| `ProceduralMaterialsWidget.hpp/.cpp` | Per-texture GPU procedural material editor: source-material combo over the 113-entry catalogue with loaded/procedural brushIndex readout, cache slot/layer/status, Material Group membership/jump, Use as Procedural/Loaded Brush and reset controls, subtype/seed, colour/structure/imperfection/surface controls, seven preview tabs (Combined GPU/Albedo/Normal/Height/Roughness/AO/Loaded Albedo), resolution selector and generator profiling stats. |
 | `VideoTextureWidget.hpp/.cpp` | Clip list, load/unload, transport/seek/loop, live previews, the material bound to each video slot and the full Albedo-derived **Bump & Carving** control set (enable, extraction, transformation, contrast, offset, strength, signed world height scale, spatial scale). |
 | `ImpostorWidget.hpp/.cpp` | `ImpostorService` capture/inspection of Fibonacci-sphere grass billboard views, plus a read-only tree-impostor atlas browser (layer combo, view grid, zoom preview, wind controls) attached through `setTreeImpostorRenderer()`. |
 | `GrassWidget.hpp/.cpp` | `VegetationRenderer` grass tufts (scale, colour, impostor hand-off). |
 | `FoliageWidget.hpp/.cpp` | Tree leaf-card controls (density, card size, atlas leaf pair, wind/flutter/branch sway, cull distance, tint) plus a CPU atlas preview; mirrors edits into `FoliageRenderer` and can request a rebuild. |
 | `RaymarchWidget.hpp/.cpp` | SDF effect controls (surface/volume/emissive/transparent, fire and smoke) bound directly to `SdfEffectConfig`, plus the terrain-octree section: screen-space hit epsilon and the distance-adaptive raymarch LOD (cell target in pixels, near/far step-budget ramp). |
 | `TextWidget.hpp/.cpp` | Font-to-SDF text editor: enable, font path/reload, UTF-8 text, em height, width, extrusion depth, spacing, world transform, material and glyph/atlas diagnostics; edits call `SdfRenderer::applyText()`. |
-| `TreeWidget.hpp/.cpp`, `TestSceneWidget.hpp/.cpp` | Generated-tree parameters with a local skeleton preview and deferred rebuild, including the default-off **Light emission** toggle/controls (crown-center point light + halo; light-only edits skip rebuilds); Test tab shape dropdown plus the `Text` glyph inputs (character, discovered TTF/OTF font or custom path, height/width/extrusion depth in metres). |
+| `TreeWidget.hpp/.cpp`, `TestSceneWidget.hpp/.cpp` | Generated-tree parameters with a local skeleton preview and deferred rebuild, including the default-off **Light emission** toggle/controls (crown-center point light + halo; light-only edits skip rebuilds); Test tab shape dropdown, per-role texture pickers (loaded/procedural pairs sorted by base brushIndex ignoring the MSB, Reset Material Picks) and the `Text` glyph inputs (character, discovered TTF/OTF font or custom path, height/width/extrusion depth in metres). |
 | `MusicWidget.hpp/.cpp` | Music loading/decoding, transport, FFT/waveform display and compact audio features for music-reactive water. |
 | `OctreeExplorerWidget.hpp/.cpp` | Recursive octree/layer browser with node flags and optional debug-cube output. |
 | `RenderTargetsWidget.hpp/.cpp` | Thumbnails of sky, solid colour/depth, water colour/depth and offscreen brush previews, with a depth-linearize pipeline. |
@@ -53,7 +54,9 @@ service pointers where noted).
   [weather/](weather/README.md).
 - `WidgetManager` does not own the edited state, and nothing here owns a
   renderer, `Scene`, `Settings` or `Camera`; those lifetimes stay with `MyApp`.
-  `ImpostorWidget` and `VideoTextureWidget` hold `shared_ptr` services.
+  `ImpostorWidget` and `VideoTextureWidget` hold `shared_ptr` services, and
+  `ProceduralMaterialsWidget` borrows its generator, texture arrays, settings,
+  brush manager and optional `MaterialMixLibrary`.
 - `LayersWidget` uses the Render gate as the only toggle for solid/water
   rendering (freeing meshes on hide, repopulating on show or renderer
   switch); there is no global "Render Solid" switch — turning every solid

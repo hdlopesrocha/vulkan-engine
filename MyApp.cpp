@@ -945,6 +945,13 @@ void MyApp::recreateTextureArrays(uint32_t size) {
     // The video array has its own size/lifetime and survives the rebuild; only
     // the conversion push constants and descriptor bindings are refreshed.
     if (videoTextureService) videoTextureService->onArraysRecreated();
+    // The procedural generator's intermediates and per-layer storage views
+    // reference the new array images; rebuild them and regenerate slot 0 now so
+    // the Dynamic Materials terrain is valid on the next frame.
+    if (proceduralMaterials_) {
+        proceduralMaterials_->onTextureArraysRecreated(this);
+        proceduralMaterials_->regenerateAssignedNow(this);
+    }
 
     // The old images/samplers/views are deferred; every queue is idle, so this
     // runs the callbacks now and the transient double commitment is one call
@@ -2015,7 +2022,11 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
     materialOverrides_->configurePatterns(type != nullptr && type->musicReactive);
     selectedTestShape_ = tab.testShape();
     testTextConfig_ = tab.testTextConfig();
-    if (testSceneWidget) testSceneWidget->setTextConfig(testTextConfig_);
+    testMaterialBrushes_ = tab.testMaterialBrushes();
+    if (testSceneWidget) {
+        testSceneWidget->setTextConfig(testTextConfig_);
+        testSceneWidget->setMaterialBrushes(testMaterialBrushes_);
+    }
     installGlobalLayersForTab(tab);
     // Lisbon landmarks go in first; the scene forest is appended last so its
     // nine roots can be trimmed from the raymarch root count as a tail.
@@ -2045,6 +2056,51 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
     // (the tab's copy is restored on tab switches, which keeps this in sync).
     options.treeParams = treeParams_;
     options.testText = testTextConfig_;
+    options.testMaterialBrushes = testMaterialBrushes_;
+
+    const scene::SceneType* type = sceneManager_ ? sceneManager_->activeType() : nullptr;
+    if (proceduralMaterials_) {
+        if (type && type->id == scene::kDynamicMaterialsType) {
+            // Dynamic Materials uses the procedural MSB on the Land Brush: every
+            // Material Group variation must be resident in the procedural cache
+            // before the first frame samples the terrain.
+            proceduralMaterials_->ensureAllGroupMaterials(true);
+        }
+        // Any explicit procedural Test-scene material pick is warmed before the
+        // build thread starts; loaded picks keep their source layer.
+        const TestShape shape = options.testShape;
+        const int roles = testShapeMaterialRoleCount(shape);
+        for (int role = 0; role < roles && role < 2; ++role) {
+            const int brush = testMaterialBrushes_[static_cast<size_t>(role)];
+            if (isProceduralBrush(brush))
+                proceduralMaterials_->ensureBrush(brush, true);
+        }
+    }
+    // Multi-material Test shapes blend two material entries through the shared
+    // Grass/Sand Texture Mixer. Per-entry MSB flags let one entry stay loaded
+    // while the other is procedural (or both procedural).
+    if ((options.testShape == TestShape::GrassSandSphere ||
+         options.testShape == TestShape::CompositeBlend) &&
+        grassSandMixerBrush_ >= 0) {
+        const MaterialMixReference ref =
+            materialMixLibrary.resolve(static_cast<uint32_t>(
+                brushBaseIndex(grassSandMixerBrush_)));
+        if (ref.mode == MaterialMixMode::TextureMix &&
+            ref.index < materialMixLibrary.textureMixerCount()) {
+            const auto roleBrush = [&](int role, int fallback) {
+                const int chosen = testMaterialBrushes_[static_cast<size_t>(role)];
+                return chosen != kNoTestMaterialOverride ? chosen : fallback;
+            };
+            TextureMaterialMixer replacement;
+            replacement.name = "Test Scene Material Blend";
+            replacement.addMaterial(static_cast<uint32_t>(roleBrush(0, 3)), 0.5f);
+            replacement.addMaterial(static_cast<uint32_t>(roleBrush(1, 8)), 0.5f);
+            replacement.normalize();
+            TextureMaterialMixer& mixer = materialMixLibrary.textureMixer(ref.index);
+            mixer.replace(replacement);
+            materialMixLibrary.touch();
+        }
+    }
 }
 
 scene::LoadContext MyApp::makeLoadContext(scene::SceneTab& tab) {
@@ -2840,9 +2896,11 @@ void MyApp::selectTestShape(TestShape shape) {
     if (testSceneWidget) {
         testSceneWidget->setSelected(shape);
         testSceneWidget->setTextConfig(testTextConfig_);
+        testSceneWidget->setMaterialBrushes(testMaterialBrushes_);
     }
     if (sceneManager_)
-        sceneManager_->requestTestShape(shape, treeParams_, testTextConfig_);
+        sceneManager_->requestTestShape(shape, treeParams_, testTextConfig_,
+                                        testMaterialBrushes_);
     if (treeWidget) {
         treeWidget->setPreset(preset);
         treeWidget->setDefaults(treeShape && preset != tree::TreePreset::Count
@@ -2861,11 +2919,30 @@ void MyApp::onTestTextConfigChanged(const TestTextConfig& config) {
     if (sceneManager_->activeTab().testShape() == TestShape::Text) {
         // Regenerate only when the text glyph is the shape on screen; use the
         // same in-place path as the tree editor so the camera is preserved.
-        sceneManager_->requestTestShape(TestShape::Text, treeParams_, config);
+        sceneManager_->requestTestShape(TestShape::Text, treeParams_, config,
+                                        testMaterialBrushes_);
     } else {
         // Keep the inputs for the next time Text is selected.
         sceneManager_->setActiveTestTextConfig(config);
     }
+}
+
+void MyApp::onTestMaterialBrushesChanged(
+    const std::array<int, 2>& brushes) {
+    testMaterialBrushes_ = brushes;
+    if (testSceneWidget) testSceneWidget->setMaterialBrushes(testMaterialBrushes_);
+    if (proceduralMaterials_) {
+        for (int brush : testMaterialBrushes_) {
+            if (isProceduralBrush(brush))
+                proceduralMaterials_->ensureBrush(brush, false);
+        }
+    }
+    if (!sceneManager_) return;
+    const scene::SceneType* type = sceneManager_->activeType();
+    if (!type || !type->testShapePicker) return;
+    const TestShape shape = sceneManager_->activeTab().testShape();
+    sceneManager_->requestTestShape(shape, treeParams_, testTextConfig_,
+                                    testMaterialBrushes_);
 }
 
 void MyApp::finishTabSwitch(scene::SceneTab& to) {
@@ -2928,6 +3005,7 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
     if (testSceneWidget) {
         testSceneWidget->setSelected(selectedTestShape_);
         testSceneWidget->setTextConfig(testTextConfig_);
+        testSceneWidget->setMaterialBrushes(testMaterialBrushes_);
         testSceneWidget->setSceneActive(testScene);
         if (testScene && !testSceneWidget->isVisible()) testSceneWidget->show();
     }
@@ -3121,6 +3199,7 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         const bool testScene = type != nullptr && type->testShapePicker;
         testSceneWidget->setSelected(selectedTestShape_);
         testSceneWidget->setTextConfig(testTextConfig_);
+        testSceneWidget->setMaterialBrushes(testMaterialBrushes_);
         testSceneWidget->setSceneActive(testScene);
         if (testScene && !testSceneWidget->isVisible()) testSceneWidget->show();
     }
@@ -3321,6 +3400,76 @@ void MyApp::postSubmit() {
     // Mixer edits (widgets/scene setup) bump the library revision; the upload
     // is a no-op unless a parameter actually changed.
     materialMixManager.uploadIfDirty(this, materialMixLibrary);
+
+    // Headless validation hook: exercise the same profile/generation path the
+    // Procedural Materials widget uses once the scene is ready, without a
+    // restart or terrain rebuild. VULKAN_PROCEDURAL_STATS / TEST_EDIT are
+    // debug-only; the normal path performs no readback.
+    if (!proceduralLiveTestDone_ && proceduralMaterials_ &&
+        sceneContentReady() && !sceneContentLoading()) {
+        if (const char* edit = std::getenv("VULKAN_PROCEDURAL_TEST_EDIT")) {
+            proceduralLiveTestDone_ = true;
+            const std::string kind(edit);
+            uint32_t targetBase = 57;  // Pavement_Brick_001
+            if (kind == "brick") {
+                ProceduralTextureSettings& s = proceduralMaterials_->settings(targetBase);
+                s.primaryColor = glm::vec3(0.52f, 0.10f, 0.06f);
+                s.secondaryColor = glm::vec3(0.72f, 0.26f, 0.12f);
+                s.jointDepth = 0.95f;
+                s.mossAmount = 0.70f;
+                s.erosion = 0.75f;
+                s.roughness = 0.55f;
+                s.shininess = 0.65f;
+                proceduralMaterials_->selectPreview(targetBase);
+                proceduralMaterials_->ensureBase(targetBase, false);
+                proceduralMaterials_->notifyEdited(targetBase);
+            } else if (kind == "color") {
+                targetBase = 7;
+                ProceduralTextureSettings& s = proceduralMaterials_->settings(targetBase);
+                s.primaryColor = glm::vec3(0.42f, 0.08f, 0.06f);
+                s.secondaryColor = glm::vec3(0.72f, 0.24f, 0.10f);
+                proceduralMaterials_->selectPreview(targetBase);
+                proceduralMaterials_->ensureBase(targetBase, false);
+                proceduralMaterials_->notifyEdited(targetBase);
+            } else if (kind == "group") {
+                targetBase = 3;
+                proceduralMaterials_->selectPreview(targetBase);
+                proceduralMaterials_->ensureBrush(makeProceduralBrush(3), true);
+                ProceduralTextureSettings& s = proceduralMaterials_->settings(targetBase);
+                s.subtype = 3;  // Tall Grass
+                s.colorVariation = 0.95f;
+                proceduralMaterials_->notifyEdited(targetBase);
+            } else if (kind == "all_families") {
+                // Generate one representative of every family synchronously.
+                static const uint32_t reps[] = {1, 3, 7, 8, 70, 49, 57, 35, 53, 29, 5, 90, 4};
+                for (uint32_t b : reps)
+                    proceduralMaterials_->ensureBase(b, true);
+                targetBase = reps[0];
+            } else if (kind == "all_bases") {
+                for (uint32_t b = 0; b < proceduralMaterials_->baseCount(); ++b)
+                    proceduralMaterials_->ensureBase(b, true);
+                targetBase = 0;
+            } else if (kind == "preview") {
+                // Select an already-generated base: exercises the preview-only
+                // dispatch path (GENERAL transition, no surface/normal work).
+                targetBase = 7;
+                proceduralMaterials_->ensureBase(targetBase, true);
+                proceduralMaterials_->selectPreview(targetBase);
+            } else if (kind == "resolution") {
+                settings.textureArraySize = 512;
+            }
+            std::cout << "[ProceduralMaterials] headless live edit: " << kind
+                      << " base=" << targetBase << " (no scene rebuild)"
+                      << std::endl;
+        }
+    }
+    if (!proceduralStatsLogged_ && proceduralMaterials_ &&
+        sceneContentReady() && !sceneContentLoading() &&
+        std::getenv("VULKAN_PROCEDURAL_STATS") != nullptr) {
+        proceduralStatsLogged_ = true;
+        const int pb = proceduralMaterials_->previewBase();
+        proceduralMaterials_->logState("stats", pb >= 0 ? static_cast<uint32_t>(pb) : 0u);
+    }
 
     // Video textures: advance playback clocks, publish decoded frames into the
     // array layers and log diagnostics on request. This never blocks: when the

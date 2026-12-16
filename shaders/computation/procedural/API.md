@@ -1,0 +1,51 @@
+# `shaders/computation/procedural/` API
+
+Compute stages of the GPU per-texture procedural material generator. All three
+shaders use `layout(local_size_x = 8, local_size_y = 8) in` and the generator's
+set 0 descriptor layout; there are no push constants.
+
+## Entry points
+
+| Shader | Dispatched when | Inputs | Outputs |
+|---|---|---|---|
+| `ProceduralTextureSurface.comp` | every profile generation (stage 1) | binding 0 params | binding 1 `surfaceTex` (RGBA32F: R height, G roughness, B SDF cavity AO), binding 2 `albedoOut` (RGBA8) |
+| `ProceduralTextureNormal.comp` | after the surface stage (stage 2) | bindings 0, 1 | binding 3 `normalOut`, 4 `heightOut`, 5 `roughnessOut`, 6 `aoOut` (RGBA8) |
+| `ProceduralTexturePreview.comp` | optional third dispatch when the generated base is the selected preview target | bindings 2, 3, 5, 6 read-only | binding 7 shared `previewOut` (RGBA8) |
+
+Descriptor layout (set 0):
+
+| Binding | Type | Declaration |
+|---|---|---|
+| 0 | `STORAGE_BUFFER` | `readonly buffer ProceduralTextureParamsBlock { ProceduralTextureParamsGpu procTex; };` (from [`../../ssbo/ProceduralTextureParams.glsl`](../../ssbo/ProceduralTextureParams.glsl)) |
+| 1 | `STORAGE_IMAGE` (`rgba32f`) | `surfaceTex` — R height `[0,1]`, G roughness `[0.02,1]`, B SDF cavity AO `[0,1]`, A = 1 (stage 1 writes, stage 2 reads) |
+| 2 | `STORAGE_IMAGE` (`rgba8`) | albedo output layer (stage 1 writes, preview reads) |
+| 3 | `STORAGE_IMAGE` (`rgba8`) | normal output layer (stage 2 writes, preview reads) |
+| 4 | `STORAGE_IMAGE` (`rgba8`) | height output layer (stage 2 writes) |
+| 5 | `STORAGE_IMAGE` (`rgba8`) | roughness output layer (stage 2 writes, preview reads) |
+| 6 | `STORAGE_IMAGE` (`rgba8`) | AO output layer (stage 2 writes, preview reads) |
+| 7 | `STORAGE_IMAGE` (`rgba8`) | shared combined preview output image (preview writes; its sampler descriptor reads it in `SHADER_READ_ONLY_OPTIMAL`) |
+
+## Contracts
+
+- Family/subtype formulas, layout helpers and shared micro-junction, erosion,
+  moss and colour controls are defined in
+  [`../../includes/procedural/ProceduralTextureFields.glsl`](../../includes/procedural/ProceduralTextureFields.glsl)
+  on top of tileable noise from
+  [`../../includes/noise/ProceduralNoise.glsl`](../../includes/noise/ProceduralNoise.glsl)
+  and the seamless 3D SDF library in
+  [`../../includes/procedural/ProceduralSdf.glsl`](../../includes/procedural/ProceduralSdf.glsl);
+  every generated map evaluates the same height/albedo/roughness/AO sample.
+- Stage 2 derives the tangent-space normal (wrapped texel-neighbour
+  differences) and local height-cavity AO solely from the stored `surfaceTex`
+  height, then multiplies that cavity term with the SDF cavity AO in
+  `surfaceTex.b`, so normals and AO describe the exact solid surface the
+  albedo/roughness came from.
+- `surfaceTex` stays in `GENERAL`; the five output layers are transitioned to
+  `GENERAL` for the generation stages and the optional preview, then returned
+  to `SHADER_READ_ONLY_OPTIMAL` after mip generation. The preview image is
+  transitioned to `GENERAL` for its dispatch and back to
+  `SHADER_READ_ONLY_OPTIMAL` for the widget descriptor.
+- All channels match [`../../../vulkan/resources/TextureArrayManager.hpp`](../../../vulkan/resources/TextureArrayManager.hpp)
+  conventions (linear RGBA8 UNORM: albedo RGB + alpha opacity, normal RGB
+  encoded `n*0.5+0.5`, height/roughness/AO in `.r`). Generated maps stay
+  linear; only the combined preview applies display gamma.

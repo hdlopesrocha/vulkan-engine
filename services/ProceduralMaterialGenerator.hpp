@@ -1,0 +1,232 @@
+#pragma once
+
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <vector>
+
+#include <vulkan/vulkan.h>
+
+#include "ProceduralTextureSettings.hpp"
+#include "../types/BrushIndex.hpp"
+#include "../vulkan/resources/Buffer.hpp"
+#include "../vulkan/resources/TextureImage.hpp"
+#include "../vulkan/ssbo/ProceduralTextureParamsGpu.hpp"
+
+class VulkanApp;
+class TextureArrayManager;
+class MaterialManager;
+class MaterialMixLibrary;
+struct BrushMap;
+
+// GPU-only procedural texture generator for every source material in the
+// engine material table. There is no CPU texture generation and no readback in
+// the normal path.
+//
+// Brush indices select the generated counterpart with the most significant bit
+// (types/BrushIndex.hpp): loaded textures stay untouched at MSB-clear indices,
+// while `makeProceduralBrush(base)` samples the procedural cache layer listed
+// in BrushMap[kProceduralBrushMapOffset + base]. The cache reuses the 33
+// legacy mixer material layers (the old baked mixer layers are GPU-evaluated
+// by MaterialMixLibrary now) plus a small appended reserve; all 32 variations
+// of the built-in material groups fit simultaneously, so material-group
+// blending propagates the procedural bit to every participating variation.
+//
+// Editing one profile marks only that base material dirty. Updates are
+// coalesced/throttled and dispatch the surface -> normal -> preview compute
+// chain synchronously through runSingleTimeCommands() with Synchronization2
+// barriers. Every material family in the 113-entry catalogue has a complete
+// procedural implementation with subtype selection and per-feature controls.
+class ProceduralMaterialGenerator {
+public:
+    static constexpr uint32_t kBaseMaterialCount = 113;
+    static constexpr uint32_t kStageCount = 2;
+
+    struct Stats {
+        uint64_t generations = 0;
+        uint64_t dispatches = 0;       // dispatches in the last generation
+        uint64_t totalDispatches = 0;
+        uint64_t previewDispatches = 0;
+        uint64_t cacheEvictions = 0;
+        float lastCpuMs = 0.0f;
+        float lastGpuTotalMs = 0.0f;
+        float lastStageMs[kStageCount] = {0.0f, 0.0f};
+        float lastPreviewMs = 0.0f;
+        float avgCpuMs = 0.0f;
+        float lastUpdateLatencyMs = 0.0f;
+        uint64_t intermediateBytes = 0;
+        uint64_t previewBytes = 0;
+        uint32_t poolSlots = 0;
+        uint32_t assignedSlots = 0;
+        uint32_t generatedBases = 0;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        bool timestampsSupported = false;
+        uint32_t lastBase = 0;
+        uint32_t lastFamily = 0;
+        uint32_t lastSubtype = 0;
+    };
+
+    ProceduralMaterialGenerator() = default;
+    ~ProceduralMaterialGenerator() = default;
+    ProceduralMaterialGenerator(const ProceduralMaterialGenerator&) = delete;
+    ProceduralMaterialGenerator& operator=(const ProceduralMaterialGenerator&) = delete;
+
+    // Creates pipelines, descriptors, parameter buffer, intermediate and the
+    // storage views for the supplied cache layers. `sourceCount` is the number
+    // of loaded source triples; `poolLayers` are the texture-array layers used
+    // as procedural cache storage (mixer layers + appended reserve). Must run
+    // on the render thread with a live device and allocated arrays.
+    bool initialize(VulkanApp* app,
+                    TextureArrayManager* textures,
+                    MaterialManager* materialManager,
+                    const MaterialMixLibrary* mixLibrary,
+                    BrushMap* brushMap,
+                    uint32_t sourceCount,
+                    const std::vector<uint32_t>& poolLayers);
+
+    // Releases owned device resources while the device is still alive.
+    void shutdown(VulkanApp* app);
+
+    [[nodiscard]] bool ready() const { return initialized_; }
+    [[nodiscard]] uint32_t baseCount() const { return baseCount_; }
+    [[nodiscard]] uint32_t poolSlotCount() const { return static_cast<uint32_t>(poolLayers_.size()); }
+    [[nodiscard]] uint32_t poolLayer(uint32_t slot) const;
+    [[nodiscard]] uint32_t resolution() const { return resWidth_; }
+
+    [[nodiscard]] ProceduralTextureSettings& settings(uint32_t base);
+    [[nodiscard]] const ProceduralTextureSettings& settings(uint32_t base) const;
+
+    [[nodiscard]] int slotForBase(uint32_t base) const;
+    [[nodiscard]] uint32_t layerForBase(uint32_t base) const;
+    [[nodiscard]] bool isBaseGenerated(uint32_t base) const;
+    [[nodiscard]] bool isBaseDirty(uint32_t base) const;
+    [[nodiscard]] uint32_t generatedBaseCount() const;
+    [[nodiscard]] int previewBase() const { return previewBase_; }
+
+    // Reset one base material to its authored catalogue defaults and queue a
+    // regeneration.
+    void resetBase(uint32_t base);
+    // Notify an edit through the same path as the widget; coalesces/throttles
+    // the next GPU update.
+    void notifyEdited(uint32_t base);
+    // Widget selection: make `base` the combined-preview target, assign a
+    // cache slot if needed and schedule generation when it is not current.
+    void selectPreview(uint32_t base);
+
+    // Assign cache slots for every base material needed by a procedural brush
+    // index. Material Groups and Terrain Group Mixers are resolved through the
+    // MaterialMixLibrary, so all variants of a procedural group are resident.
+    // `generateNow` synchronously generates them (used before scene loads and
+    // for explicit cache warm-up); otherwise update() drains the pending queue.
+    void ensureBase(uint32_t base, bool generateNow = false);
+    void ensureBrush(int brush, bool generateNow = false);
+    void ensureAllGroupMaterials(bool generateNow = false);
+
+    // Per-frame pump called from MyApp::update() before frame recording.
+    // Detects edits, coalesces/throttles dispatches, refreshes the selected
+    // preview and runs at most one pending profile generation per call.
+    void update(VulkanApp* app, float deltaSeconds);
+
+    // Generate/refresh one base material synchronously (also used at startup,
+    // resolution rebuilds and headless validation).
+    bool generateBaseNow(VulkanApp* app, uint32_t base);
+    bool generatePreviewNow(VulkanApp* app, uint32_t base);
+    void regenerateAssignedNow(VulkanApp* app);
+
+    // Called by MyApp::recreateTextureArrays() after new images were
+    // allocated: rebuilds intermediates, views and descriptors and marks the
+    // assigned cache slots for regeneration.
+    void onTextureArraysRecreated(VulkanApp* app);
+
+    // Widget combined-preview descriptor (binding 0 = sampler2D reading the
+    // generator-owned lit preview image). Valid until shutdown/recreate.
+    [[nodiscard]] VkDescriptorSet previewDescriptorSet() const;
+
+    [[nodiscard]] const Stats& stats() const { return stats_; }
+    void setDebounceSeconds(float minIntervalSeconds, float settleSeconds);
+
+    // Validation/debug helper: log a one-line summary for a base material's
+    // current cache slot (used by VULKAN_PROCEDURAL_STATS). Normal path never
+    // reads textures back.
+    void logState(const char* tag, uint32_t base) const;
+
+    static ProceduralTextureParamsGpu packParameters(
+        uint32_t base, const ProceduralTextureSettings& s, uint32_t resolution);
+    static bool settingsEqual(const ProceduralTextureSettings& a,
+                              const ProceduralTextureSettings& b);
+
+private:
+    void createPipelines(VulkanApp* app);
+    void createDescriptorResources(VulkanApp* app);
+    void createIntermediates(VulkanApp* app, uint32_t width, uint32_t height);
+    void destroyIntermediates(VulkanApp* app);
+    void createOutputViews(VulkanApp* app);
+    void destroyOutputViews(VulkanApp* app);
+    void createPreviewImage(VulkanApp* app, uint32_t width, uint32_t height);
+    void destroyPreviewImage(VulkanApp* app);
+    void writeDescriptors(VulkanApp* app);
+    void updatePreviewDescriptor(VulkanApp* app);
+    void updateMemoryStats();
+    void publishMapping(uint32_t base, uint32_t layer);
+    int assignSlot(VulkanApp* app, uint32_t base);
+    void collectBrushMaterials(uint32_t baseBrush, std::vector<uint32_t>& out) const;
+    void logGeneration(uint32_t base, uint32_t slot, uint32_t dispatches,
+                       float previewMs) const;
+
+    VulkanApp* app_ = nullptr;
+    TextureArrayManager* textures_ = nullptr;
+    MaterialManager* materialManager_ = nullptr;
+    const MaterialMixLibrary* mixLibrary_ = nullptr;
+    BrushMap* brushMap_ = nullptr;
+    uint32_t sourceCount_ = 0;
+    uint32_t baseCount_ = 0;
+    std::vector<uint32_t> poolLayers_;
+
+    bool initialized_ = false;
+
+    VkDescriptorSetLayout descriptorSetLayout_ = VK_NULL_HANDLE;
+    VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
+    VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
+    std::vector<VkDescriptorSet> descriptorSets_;
+    std::array<VkPipeline, kStageCount> pipelines_{};
+    VkPipeline previewPipeline_ = VK_NULL_HANDLE;
+    Buffer paramsBuffer_{};
+
+    TextureImage surfaceTex_{};  // RGBA32F height/roughness intermediate
+    uint32_t resWidth_ = 0;
+    uint32_t resHeight_ = 0;
+    std::vector<VkImageView> outputViews_;  // poolSlot * 5 + map
+
+    TextureImage previewImage_{};
+    VkImageLayout previewLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkSampler previewSampler_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout previewSetLayout_ = VK_NULL_HANDLE;
+    VkDescriptorPool previewPool_ = VK_NULL_HANDLE;
+    VkDescriptorSet previewSet_ = VK_NULL_HANDLE;
+
+    VkQueryPool timestampPool_ = VK_NULL_HANDLE;
+    bool timestampsSupported_ = false;
+    float timestampPeriodMs_ = 0.0f;
+
+    std::vector<ProceduralTextureSettings> settings_;
+    std::vector<int> baseToSlot_;
+    std::vector<int> slotBase_;
+    std::vector<uint64_t> slotLastUse_;
+    std::vector<bool> slotGenerated_;
+    std::vector<ProceduralTextureSettings> slotGeneratedSettings_;
+    std::vector<bool> pending_;
+    std::vector<uint64_t> pendingSince_;
+    uint64_t useCounter_ = 0;
+    int previewBase_ = -1;
+    bool previewDirty_ = false;
+    int lastEditedBase_ = -1;
+
+    float minIntervalSeconds_ = 0.08f;
+    float settleSeconds_ = 0.03f;
+    float throttleTimer_ = 0.0f;
+    float settleTimer_ = 0.0f;
+    std::chrono::steady_clock::time_point editStamp_{};
+    uint32_t generationBase_ = 0;
+    Stats stats_{};
+};

@@ -24,10 +24,21 @@ Global runtime settings written as a raw struct into `.scene` bundles.
 ### `BrushMap` (`BrushMap.hpp`)
 
 Per-brush image table uploaded to the GPU as a `(type, index)` table.
-- `std::vector<BrushImage> entries` — `brushMap[i]` is the image brush index `i` samples.
+- `std::vector<BrushImage> entries` — `brushMap[i]` is the image brush index `i` samples; the high range `[kProceduralBrushMapOffset, kProceduralBrushMapOffset + base)` is reserved for the procedural generator's base-to-cache-layer mapping, while ordinary/mixer/video brushes stay in the low range.
 - `void resize(size_t count)` — assigns `count` default `BrushImage` entries.
 - `BrushImage& operator[](size_t i)` / `const BrushImage& operator[](size_t i) const` — element access.
 - `size_t size() const` — entry count.
+
+### Brush index encoding (`BrushIndex.hpp`)
+
+- `inline constexpr uint32_t kProceduralBrushBit = 0x80000000u` — most significant bit marking a procedural texture lookup.
+- `inline constexpr uint32_t kBrushBaseMask = 0x7fffffffu` — low-bit mask recovering the base brush/material index.
+- `inline constexpr uint32_t kProceduralBrushMapOffset = 4096u` — `BrushMap` base offset for `baseMaterial -> procedural cache layer`.
+- `inline constexpr uint32_t kProceduralExtraPoolLayers = 8u` — appended cache layers beyond the 33 reused legacy mixer layers.
+- `inline constexpr bool isProceduralBrush(int brush)` — true when bit 31 is set and `brush != DISCARD_BRUSH_INDEX`.
+- `inline constexpr int brushBaseIndex(int brush)` — clears the MSB to recover the base index.
+- `inline constexpr int makeProceduralBrush(int base)` — sets the MSB on `base` (negative `int`; e.g. base 255 → -2147483393).
+- `inline constexpr bool isValidBrush(int brush)` — true for painted non-negative brushes and negative procedural brushes, false for `DISCARD_BRUSH_INDEX` (-1).
 
 ## Structs and enums
 
@@ -75,5 +86,6 @@ Per-brush image table uploaded to the GPU as a `(type, index)` table.
 - These are value types copied into commands and snapshots; the scene loader deliberately takes copies (for example `LoadOptions`) instead of reading live UI state.
 - `Settings` is written as a raw struct into `.scene` bundles by `LocalScene::save`/`load`; changing its layout changes the saved-scene format, so the bundle header carries a settings-present flag and a format version.
 - `SecondarySdfPattern.hpp` ids and names must stay in sync with `shaders/includes/octree/DisplacementField.glsl`.
+- `BrushIndex.hpp` constants/helpers must stay in sync with `shaders/includes/BrushIndex.glsl`; the octree stores one `int` per vertex (MSB = procedural counterpart), material-table lookups mask the MSB with `brushBaseIndex()` and texture sampling resolves MSB-set indices through `BrushMap[kProceduralBrushMapOffset + base]`.
 - `MaterialProperties` reuses `TextureType` from `math/TextureType.hpp` (see [math/API.md](../math/API.md)); material mapping modes and the per-vertex painter enum intentionally share values.
 - See [../utils/API.md](../utils/API.md) for the material table and settings command that consume these types.

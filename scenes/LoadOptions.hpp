@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <memory>
 
@@ -7,6 +8,7 @@
 #include "../models/tree/foliage/FoliageSettings.hpp"
 #include "../types/TestTextConfig.hpp"
 #include "../utils/TestShape.hpp"
+#include "TestShapeMaterials.hpp"
 
 class Settings;
 
@@ -21,7 +23,7 @@ namespace scene {
 // the main thread). The manager fills `testShape` from the tab and asks the
 // host to fill the material indices before creating the loader.
 struct LoadOptions {
-    TestShape testShape = TestShape::Octrahedron;
+    TestShape testShape = TestShape::Cube;
     // First dedicated Normal-blended VideoSphere material (slot 0); sphere N
     // uses videoBrushIndex + N.
     int videoBrushIndex = -1;
@@ -39,6 +41,10 @@ struct LoadOptions {
     // Single-glyph inputs for TestShape::Text, copied from the tab/UI before
     // the build thread starts.
     TestTextConfig testText;
+    // Optional per-role Test scene texture overrides (loaded or procedural
+    // brush indices); kNoTestMaterialOverride keeps the shape default.
+    std::array<int, 2> testMaterialBrushes{
+        kNoTestMaterialOverride, kNoTestMaterialOverride};
     // Foliage settings snapshot for scene-specific biome forests (Lisbon,
     // Madeira). Copied on the main thread so the content build never reads the
     // live Settings object.

@@ -17,6 +17,7 @@
 // sceneMixerDescs() order. Keep both files in sync when adding textures or
 // mixers.
 #include "../noise/Perlin2D.glsl"
+#include "../BrushIndex.glsl"
 
 const int LAND_BRUSH_INDEX = 255;
 // NormalBrush sentinel (math/BrushMode.hpp NORMAL_BRUSH_INDEX). Resolved per
@@ -274,9 +275,13 @@ int landMaterialIndex(in vec3 pos, in vec3 normal) {
     return brushIndex;
 }
 
-// Replace the LandBrush sentinel with the classified terrain material.
+// Replace the LandBrush sentinel with the classified terrain material. The
+// sentinel's MSB (procedural terrain) is preserved on the classified material.
 int resolveLandBrush(in int brush, in vec3 pos, in vec3 normal) {
-    return (brush == LAND_BRUSH_INDEX) ? landMaterialIndex(pos, normal) : brush;
+    if (brushBaseIndex(brush) != LAND_BRUSH_INDEX) return brush;
+    const int m = landMaterialIndex(pos, normal);
+    if (m <= LAND_UNDERGROUND) return m;
+    return brushIsProcedural(brush) ? brushMakeProcedural(m) : m;
 }
 
 #endif // LAND_BRUSH_GLSL

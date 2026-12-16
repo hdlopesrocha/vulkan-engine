@@ -99,7 +99,7 @@ vec2 dominantMappingUV(in vec3 weights, in vec2 uvX, in vec2 uvY, in vec2 uvZ) {
 void computeMaterialUVs(in int mode, in int brushIndex, in vec3 pos, in vec3 geomN, in vec2 fragUV,
                         in float threshold, in float exponent,
                         out vec2 uvX, out vec2 uvY, out vec2 uvZ, out vec3 weights) {
-    MaterialNamed m = materialNamed(materials[brushIndex]);
+    MaterialNamed m = materialNamed(materials[brushBaseIndex(brushIndex)]);
     uvX = vec2(0.0);
     uvY = vec2(0.0);
     uvZ = vec2(0.0);

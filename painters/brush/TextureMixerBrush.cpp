@@ -1,4 +1,5 @@
 #include "TextureMixerBrush.hpp"
+#include "../../types/BrushIndex.hpp"
 
 #include "../../materials/MaterialMixLibrary.hpp"
 #include "../../materials/TextureMaterialMixer.hpp"
@@ -13,11 +14,11 @@ int TextureMixerBrush::paint(const OctreeNode& o) const {
     const int target = library_.bindTextureMixer(mixerId_);
     const int fallback = target >= 0 ? target : fallbackBrush_;
     if (blendFactor_ <= 0.0f || mixerId_ >= library_.textureMixerCount() ||
-        o.brushIndex < 0)
+        !isValidBrush(o.brushIndex))
         return fallback;
 
     const MaterialMixReference existing =
-        library_.resolve(static_cast<uint32_t>(o.brushIndex));
+        library_.resolve(static_cast<uint32_t>(brushBaseIndex(o.brushIndex)));
     if (existing.mode != MaterialMixMode::TextureMix ||
         existing.index >= library_.textureMixerCount())
         return fallback;

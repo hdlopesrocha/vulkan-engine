@@ -51,9 +51,9 @@ Include order: `RaymarchTable.glsl` first; `RaymarchPrelude.glsl` then pulls `Lo
 - `int landGroundBase(int band)` / `int landGroundSeam(int band)` / `float landBiomeField(vec2 xz)` / `int landBiomeMaterial(vec2 xz)` — 15-entry **dry highland** palette (grass 001/003/004/005, ground grass, forest ground 002/003, forest floor, leaves, dirt 007/008, dirt 006, pebbles 005/006, canyon rock) used above the sand band, with seams between consecutive entries. Stone paths are not classified. The field runs at a ~600 m dominant wavelength.
 - `int landShoreBase(int band)` / `int landShoreSeam(int band)` / `int landShoreMaterial(vec2 xz)` — 8-entry **shore** palette (mud 001, wet ground 002/003, mud rocks, wet pebbles, pebbles 005, sand 007/002) selected only at `pos.y <= LAND_WET_MAX_LEVEL` (6 m above the water line). `landRockMaterial(xz, height)` likewise resolves the wet-rock band and its seams to dry rock above that level.
 - `int landRockBase(int band)` / `int landRockSeam(int band)` / `float landRockField(vec2 xz)` / `int landRockMaterial(vec2 xz)` — seven-entry steep-face palette (Rough_rock_021/006/018/001, rock moss, wet rocks, canyon rock) with seams; the field runs at ~830 m.
-- `int landMaterialIndex(in vec3 pos, in vec3 normal)` — full height/slope/biome classifier.
-- `int resolveLandBrush(in int brush, in vec3 pos, in vec3 normal)` — resolve land/normal sentinels.
-- `int rmResolveMaterialAtCorners(int raw, vec3 pos, vec3 n)` — cached-payload material resolution at a surface sample.
+- `int landMaterialIndex(in vec3 pos, in vec3 normal)` — full height/slope/biome classifier (returns a base material index/sentinel).
+- `int resolveLandBrush(in int brush, in vec3 pos, in vec3 normal)` — resolves the `LAND_BRUSH_INDEX` base sentinel; preserves the procedural MSB on the classified material via `brushMakeProcedural()`.
+- `int rmResolveMaterialAtCorners(int raw, vec3 pos, vec3 n)` — cached-payload material resolution at a surface sample; checks `brushBaseIndex()` for the LAND/NORMAL sentinels and preserves the procedural MSB on the resolved material (including the NORMAL +Y base-0 result).
 - `float rmLipBound(float sdf[8], float sz)` — conservative Lipschitz bound; 2.0 for non-finite corners.
 
 ### Displacement field (`DisplacementField.glsl`)
@@ -140,6 +140,7 @@ Budget constants: `RM_MAX_STEPS 1024` (default `pc.primarySteps`), `RM_PRIMARY_M
 
 - The node table stores surface cells only, flattened breadth-first per layer; absent non-surface children are encoded in the parent (`meta.w` bits 16..31) and are skipped. Pruned surface children fall back to the parent trilinear field.
 - `meta.w` packing is shared with `utils/OctreeRaymarchTable.hpp`: bit 0 leaf, bit 1 derived payload (material + Lipschitz), bits 8..15 pruned mask, bits 16..31 two-bit child SpaceType. Do not reuse bits.
+- `meta.z`/`meta.x` brush indices may carry the procedural MSB (`BrushIndex.glsl`): sentinel checks use `brushBaseIndex()`, `rmResolveMaterialAtCorners()` re-applies the MSB, and `OctreeDerive.comp` caches that resolved value in `meta.x`. March/shading paths accept negative procedural brushes through `brushIsValid()` and sample through `brushLayer()` while masking material records with `brushBaseIndex()`.
 - `SdfCell.glsl` is the runtime's only Cartesian cell solver; sensitive expressions are marked `precise` and spelled out to stay bit-identical to the CPU walker.
 - The displaced surface is `F(p) = d_original(p) - h(p)`, the zero level set. Camera and shadow rays include the same `DisplacementField.glsl`, so they cannot drift. Dynamic snow adds `- snowHeight(p, baseNormal)` on top of that field. Shadow rays set `rmShadowFieldPass`, which skips the snow offset and traces the base terrain; near the origin a negative sample skips the owning cell (`max(biasDist*2, nodeSize)`) and the shadow bias floor is `lodCell*0.05` to remove cell-shaped self-shadow blocks at coarse inherited LODs.
 - Every shadow ray inherits the hit's `rmInheritedLodSize`; the primary and shadow LOD must match for every shaded pixel (`DEBUG_MODE_PRIMARY_LOD`/`SHADOW_LOD`).

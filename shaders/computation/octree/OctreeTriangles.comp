@@ -287,7 +287,8 @@ vec3 cellPosCached(Cell c) {
 // nodeTopologyAllowed below).
 int nodeResolvedBrush(uint id) {
     const int raw = nodeBrush(id);
-    if (raw != LAND_BRUSH_INDEX && raw != NORMAL_BRUSH) return raw;
+    const int base = brushBaseIndex(raw);
+    if (base != LAND_BRUSH_INDEX && base != NORMAL_BRUSH) return raw;
     Cell c;
     c.id = id;
     c.mn = nodeMin(id);
@@ -295,9 +296,11 @@ int nodeResolvedBrush(uint id) {
     c.valid = true;
     const vec3 p = cellPosCached(c);
     const vec3 n = cellNormal(c, p);
-    if (raw == LAND_BRUSH_INDEX) return landMaterialIndex(p, n);
+    if (base == LAND_BRUSH_INDEX) return resolveLandBrush(raw, p, n);
     // NormalBrush: the old paint(Vertex) kept only +Y-facing nodes.
-    return (dot(normalize(n), vec3(0.0, 1.0, 0.0)) > 0.0) ? 0 : DISCARD_BRUSH;
+    const int resolved = (dot(normalize(n), vec3(0.0, 1.0, 0.0)) > 0.0) ? 0 : DISCARD_BRUSH;
+    if (resolved <= DISCARD_BRUSH) return resolved;
+    return brushIsProcedural(raw) ? brushMakeProcedural(resolved) : resolved;
 }
 
 // Topology gate: does this node take part in the mesh (scan list, ring polygon,
@@ -317,8 +320,8 @@ int nodeResolvedBrush(uint id) {
 // volume relies on it to remain a top surface, so it still discards.
 bool nodeTopologyAllowed(uint id) {
     const int raw = nodeBrush(id);
-    if (raw == NORMAL_BRUSH) return nodeResolvedBrush(id) > DISCARD_BRUSH;
-    return raw > DISCARD_BRUSH;
+    if (brushBaseIndex(raw) == NORMAL_BRUSH) return brushIsValid(nodeResolvedBrush(id));
+    return brushIsValid(raw);
 }
 
 // ------------------------------------------------------------- findCellAt
@@ -973,7 +976,7 @@ void writeVertexOnce(uint node, int slot) {
     // the contour. Use the steep-terrain material instead.
     if (brush == LAND_UNDERGROUND) {
         brush = LAND_ROCK;
-    } else if (brush <= DISCARD_BRUSH) {
+    } else if (!brushIsValid(brush)) {
         // Defensive only: nodeTopologyAllowed() rejects raw unpainted cells and
         // non-+Y NormalBrush cells, so this cannot be reached from emitTriangle.
         brush = pc.fromBrush;

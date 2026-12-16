@@ -5,6 +5,7 @@
 #include "BlendTestLoader.hpp"
 #include "DesertLoader.hpp"
 #include "DisplacementTestLoader.hpp"
+#include "DynamicMaterialsLoader.hpp"
 #include "LisbonLoader.hpp"
 #include "LightingTestLoader.hpp"
 #include "MadeiraLoader.hpp"
@@ -85,6 +86,21 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
     });
 
     registry.add(SceneType{
+        kDynamicMaterialsType,
+        "Dynamic Materials",
+        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<DynamicMaterialsLoader>();
+        },
+        [](const LoadOptions&) {
+            OpenWorldLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+    });
+
+    registry.add(SceneType{
         kLisbonType,
         "Lisbon",
         [](const LoadOptions& options) -> std::unique_ptr<SceneLoaderCallback> {
@@ -131,6 +147,7 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
             loader->setSelectedShape(options.testShape);
             loader->setTreeParams(options.treeParams);
             loader->setTextConfig(options.testText);
+            loader->setMaterialBrushes(options.testMaterialBrushes);
             return loader;
         },
         [](const LoadOptions& options) {

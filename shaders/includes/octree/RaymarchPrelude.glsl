@@ -400,7 +400,8 @@ vec3 rmCellCenter(uint id) {
 #ifndef OCTREE_NO_FALLBACK
 int rmResolveMaterialAt(uint id) {
     int raw = rmNodes[id].meta.z;
-    if (raw != LAND_BRUSH_INDEX && raw != NORMAL_BRUSH) return raw;
+    const int base = brushBaseIndex(raw);
+    if (base != LAND_BRUSH_INDEX && base != NORMAL_BRUSH) return raw;
 
     rmCount(RM_COUNTER_MATERIAL_CLASSIFY);
     float sdf[8];
@@ -425,7 +426,7 @@ int rmResolvedBrush(uint id) {
     // missing) or nodes without the flag take the centre classification below.
     if ((uint(rmNodes[id].meta.w) & RM_FLAG_PAYLOAD) != 0u) return rmNodes[id].meta.x;
     int raw = rmNodes[id].meta.z;
-    if (raw != LAND_BRUSH_INDEX && raw != NORMAL_BRUSH) return raw;
+    if (brushBaseIndex(raw) != LAND_BRUSH_INDEX && brushBaseIndex(raw) != NORMAL_BRUSH) return raw;
 #ifdef OCTREE_NO_FALLBACK
     // No classifier in this variant. A sentinel brush without a payload is a
     // precondition violation (the renderer only selects it when derive ran);
@@ -444,7 +445,8 @@ int rmRingMaterial(uint id) {
     if ((uint(rmNodes[id].meta.w) & RM_FLAG_PAYLOAD) != 0u) return rmNodes[id].meta.x;
 #ifdef OCTREE_NO_FALLBACK
     int raw = rmNodes[id].meta.z;
-    return (raw == LAND_BRUSH_INDEX || raw == NORMAL_BRUSH) ? 0 : raw;
+    const int base = brushBaseIndex(raw);
+    return (base == LAND_BRUSH_INDEX || base == NORMAL_BRUSH) ? 0 : raw;
 #else
     return rmResolveMaterialAt(id);
 #endif
@@ -483,10 +485,10 @@ int rmCachedBrush(uint id) {
 // surface shader uses. DisplacementField.glsl owns the material resolution and
 // sampling so camera and shadow rays evaluate the identical expression.
 float rmDisplacementN(uint id, int material, vec3 p, vec3 n) {
-    if (material < 0) return 0.0;
+    if (!brushIsValid(material)) return 0.0;
     RmDisplacement d = rmDisplacementParams(material);
     if (!d.enabled) return 0.0;
-    MaterialNamed m = materialNamed(materials[material]);
+    MaterialNamed m = materialNamed(materials[brushBaseIndex(material)]);
     int texType = int(rmNodes[id].hsv0.w + 0.5);
     vec2 uvScale = rmNodes[id].hsv1.xy;
     return rmDisplacementValue(d, m, material, texType, uvScale, p, n, 0.0);
@@ -508,7 +510,7 @@ float rmDisplacement(uint id, int material, vec3 p, vec3 n) {
 // displacement/CSG or the dynamic snow layer. Used by the skip/normal paths
 // that must stay conservative while any offset can move the isosurface.
 bool rmFieldDisplacementActive(int material) {
-    return snowActive() || (material >= 0 && rmDisplacementActive(material));
+    return snowActive() || (brushIsValid(material) && rmDisplacementActive(material));
 }
 
 // Bumped trilinear field. `base` receives the unbumped value (used for the
@@ -538,7 +540,7 @@ float rmBaseFieldEx(uint id, vec3 p, int material, bool waterRoot,
     base = rmTrilinearSdf(sdf, mn, sz, p);
     maxDisp = 0.0;
     csgField = false;
-    if (waterRoot || material < 0 || !rmIsFinite(base)) return base;
+    if (waterRoot || !brushIsValid(material) || !rmIsFinite(base)) return base;
     if (ubo.debugMode == DEBUG_MODE_ORIGINAL_SDF_SURFACE) return base;
     RmDisplacement d = rmDisplacementParams(material);
     if (!d.enabled) return base;
@@ -565,7 +567,7 @@ float rmBaseFieldEx(uint id, vec3 p, int material, bool waterRoot,
     // long outside-band segments. Inside the band the full field is sampled.
     if (maxDisp > 0.0 && abs(base) > maxDisp + max(sz * 2.0e-3, 1.0e-4))
         return base;
-    MaterialNamed m = materialNamed(materials[material]);
+    MaterialNamed m = materialNamed(materials[brushBaseIndex(material)]);
     int texType = int(rmNodes[id].hsv0.w + 0.5);
     vec2 uvScale = rmNodes[id].hsv1.xy;
     float disp = rmDisplacementValue(d, m, material, texType, uvScale, p,
@@ -580,7 +582,7 @@ float rmBaseFieldEx(uint id, vec3 p, int material, bool waterRoot,
 float rmFieldEx(uint id, vec3 p, int material, bool waterRoot,
                 out float base, out float maxDisp, out bool csgField) {
     float field = rmBaseFieldEx(id, p, material, waterRoot, base, maxDisp, csgField);
-    if (waterRoot || material < 0 || !snowActive() || rmShadowFieldPass ||
+    if (waterRoot || !brushIsValid(material) || !snowActive() || rmShadowFieldPass ||
         ubo.debugMode == DEBUG_MODE_ORIGINAL_SDF_SURFACE) {
         return field;
     }
@@ -630,8 +632,8 @@ float rmDisplacementWavelengthForNode(uint id, int material) {
 // crawl dominated the Perlin test scene's full-screen frames. Use the same
 // 1/8-feature floor the in-band march already treats as unresolvable detail.
 float rmRejectStep(bool csgField, int material, float nodeSize, float eps) {
-    if (!csgField || material < 0) return eps;
-    float repeat = max(materials[material].patternParams.z, 1.0e-4);
+    if (!csgField || !brushIsValid(material)) return eps;
+    float repeat = max(materials[brushBaseIndex(material)].patternParams.z, 1.0e-4);
     float feature = clamp(repeat * 0.10, nodeSize * 1.0e-4, nodeSize * 0.5);
     return max(eps, feature * 0.125);
 }
@@ -705,8 +707,8 @@ float rmRefineHit(uint node, vec3 ro, vec3 rd, int material, bool waterRoot,
 // DEBUG_MODE_TESS_HEAT view and sizes the bump's fine march step; the raymarch
 // itself has no tessellated vertices.
 float rmTessLevel(uint id, int material, vec3 p) {
-    if (ubo.tessellationEnabled == 0u || material < 0) return 1.0 / 16.0;
-    MaterialNamed m = materialNamed(materials[material]);
+    if (ubo.tessellationEnabled == 0u || !brushIsValid(material)) return 1.0 / 16.0;
+    MaterialNamed m = materialNamed(materials[brushBaseIndex(material)]);
     if (!m.mappingEnabled) return 1.0 / 16.0;
     float d = length(p - ubo.viewPosition);
     float t = clamp(1.0 - smoothstep(ubo.tessNearDist, ubo.tessFarDist, d), 0.0, 1.0);
@@ -731,13 +733,13 @@ float rmTessLevel(uint id, int material, vec3 p) {
 vec3 rmDisplacedNormal(uint id, int material, vec3 p, vec3 baseNormal,
                        float eps, out float dispAtHit) {
     dispAtHit = 0.0;
-    if (material < 0 || !rmDisplacementActive(material)) return baseNormal;
+    if (!brushIsValid(material) || !rmDisplacementActive(material)) return baseNormal;
     // CSG secondary hits use the combined-field gradient instead.
     if (rmSecondaryCsgActive(material)) return baseNormal;
 
     RmDisplacement d = rmDisplacementParams(material);
     if (!d.enabled) return baseNormal;
-    MaterialNamed m = materialNamed(materials[material]);
+    MaterialNamed m = materialNamed(materials[brushBaseIndex(material)]);
     int texType = int(rmNodes[id].hsv0.w + 0.5);
     vec2 uvScale = rmNodes[id].hsv1.xy;
 
@@ -896,8 +898,8 @@ bool rmBlendCellValid(uint id) {
     for (int i = 0; i < 8; ++i) sdf[i] = rmNodeSdf(id, i);
     if (sdfEvalType(sdf) != SDF_TYPE_SURFACE) return false;
     int raw = rmNodes[id].meta.z;
-    if (raw == NORMAL_BRUSH) return rmResolvedBrush(id) > RAYMARCH_DISCARD_BRUSH;
-    return raw > RAYMARCH_DISCARD_BRUSH;
+    if (brushBaseIndex(raw) == NORMAL_BRUSH) return brushIsValid(rmResolvedBrush(id));
+    return brushIsValid(raw);
 }
 
 // ownerLess(): cube size, min, then table identity (OctreeTriangles.comp uses
@@ -957,7 +959,7 @@ bool rmBary(vec3 p, vec3 a, vec3 b, vec3 c, out vec3 w) {
 RmSurfaceBlend rmDefaultBlend(uint id) {
     RmSurfaceBlend b;
     int m = rmCachedBrush(id);
-    b.indices = ivec3(max(m, 0));
+    b.indices = ivec3(brushIsValid(m) ? m : 0);
     b.types = ivec3(int(rmNodes[id].hsv0.w + 0.5));
     b.weights = vec3(1.0, 0.0, 0.0);
     b.uv = rmNodes[id].hsv1.xy;
@@ -1180,37 +1182,37 @@ RmSurfaceBlend rmBlendAtHit(uint root, uint hitId, vec3 baseHit) {
     // Unique-slot compression, mirroring SolidRenderer.tesc exactly: slot 0 is
     // corner 0, slot 1 the first differing corner 1, slot 2 the first differing
     // corner 2. Corners with negative material indices get zero weight.
-    int u0 = (mats[0] >= 0) ? mats[0] : -1;
+    int u0 = brushIsValid(mats[0]) ? mats[0] : -1;
     int u1 = -1;
     int u2 = -1;
-    if (mats[1] >= 0 && mats[1] != u0) u1 = mats[1];
-    if (mats[2] >= 0 && mats[2] != u0 && mats[2] != u1) u2 = mats[2];
+    if (brushIsValid(mats[1]) && mats[1] != u0) u1 = mats[1];
+    if (brushIsValid(mats[2]) && mats[2] != u0 && mats[2] != u1) u2 = mats[2];
 
     vec3 slotW = vec3(0.0);
     for (int i = 0; i < 3; ++i) {
-        if (mats[i] < 0) continue;
+        if (!brushIsValid(mats[i])) continue;
         if (mats[i] == u0) slotW.x += w[i];
         else if (mats[i] == u1) slotW.y += w[i];
         else slotW.z += w[i];
     }
     float slotSum = slotW.x + slotW.y + slotW.z;
-    if (slotSum <= 1e-12 || u0 < 0) return outBlend;
+    if (slotSum <= 1e-12 || u0 == -1) return outBlend;
     slotW /= slotSum;
 
-    int type0 = (mats[0] >= 0) ? types[0] : 0;
-    int type1 = (mats[1] >= 0 && mats[1] != u0) ? types[1] : 0;
-    int type2 = (mats[2] >= 0 && mats[2] != u0 && mats[2] != u1) ? types[2] : 0;
+    int type0 = brushIsValid(mats[0]) ? types[0] : 0;
+    int type1 = (brushIsValid(mats[1]) && mats[1] != u0) ? types[1] : 0;
+    int type2 = (brushIsValid(mats[2]) && mats[2] != u0 && mats[2] != u1) ? types[2] : 0;
 
-    outBlend.indices = ivec3(u0, (u1 >= 0) ? u1 : u0, (u2 >= 0) ? u2 : u0);
-    outBlend.types = ivec3(type0, (u1 >= 0) ? type1 : type0,
-                           (u2 >= 0) ? type2 : type0);
+    outBlend.indices = ivec3(u0, (u1 != -1) ? u1 : u0, (u2 != -1) ? u2 : u0);
+    outBlend.types = ivec3(type0, (u1 != -1) ? type1 : type0,
+                           (u2 != -1) ? type2 : type0);
     outBlend.weights = slotW;
     // Keep the legacy averaged scale for debug/displacement consumers, but
     // expose each unique slot's own scale for shading.
     outBlend.uv = uvs[0] * w.x + uvs[1] * w.y + uvs[2] * w.z;
     outBlend.uvScales[0] = uvs[0];
-    outBlend.uvScales[1] = u1 >= 0 ? (mats[1] == u1 ? uvs[1] : uvs[2]) : uvs[0];
-    outBlend.uvScales[2] = u2 >= 0 ? uvs[2] : uvs[0];
+    outBlend.uvScales[1] = u1 != -1 ? (mats[1] == u1 ? uvs[1] : uvs[2]) : uvs[0];
+    outBlend.uvScales[2] = u2 != -1 ? uvs[2] : uvs[0];
     outBlend.hsv = hsvs[0] * w.x + hsvs[1] * w.y + hsvs[2] * w.z;
     // Smooth the per-cell analytic normals across the same fan. The solid
     // path keeps the direct hit gradient; the water shader consumes this
@@ -1591,14 +1593,14 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 // and must not fall back to the parent field.
                 int bumpBrush = rmCachedBrush(node);
                 bool bumpActive = !waterRoot &&
-                    (snowActive() || (bumpBrush >= 0 &&
+                    (snowActive() || (brushIsValid(bumpBrush) &&
                                       rmDisplacementActive(bumpBrush)));
                 // A confined secondary-SDF CSG (intersection/subtraction)
                 // cannot cross the primary isosurface from outside, so an
                 // all-outside child can never contain its zero set even though
                 // the material reports displacement active. The shadow path
                 // uses the same rule; both then skip empty space exactly.
-                bool emptySkip = !waterRoot && bumpBrush >= 0 &&
+                bool emptySkip = !waterRoot && brushIsValid(bumpBrush) &&
                     rmCsgConfinedToBase(bumpBrush) &&
                     rmNodeChildType(node, slot) == RM_TYPE_EMPTY;
                 if (!bumpActive || emptySkip) {
@@ -1634,10 +1636,10 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
         // screen-pixel epsilon can accept that near-zero shell as a surface.
         // Cap the tolerance for a CSG field that includes the star; the real
         // spike surface is still resolved by the bracket refinement.
-        if (csgD && material >= 0 &&
-            (int(materials[material].patternParams.x) ==
+        if (csgD && brushIsValid(material) &&
+            (int(materials[brushBaseIndex(material)].patternParams.x) ==
                  RM_PATTERN_STAR_ICOSAHEDRON ||
-             int(materials[material].patternBlendParams.x) ==
+             int(materials[brushBaseIndex(material)].patternBlendParams.x) ==
                  RM_PATTERN_STAR_ICOSAHEDRON)) {
             eps = min(eps, max(nodeSize * 5.0e-4, 1.0e-4));
         }
@@ -1763,9 +1765,9 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
             // bound at its crests. Keep the half-distance step conservative in
             // both cases; every other pattern leaves the scale at 1.
             float blendScale = 1.0;
-            if (material >= 0 &&
-                (materials[material].patternBlendParams.x > 0.5 ||
-                 int(materials[material].patternParams.x) ==
+            if (brushIsValid(material) &&
+                (materials[brushBaseIndex(material)].patternBlendParams.x > 0.5 ||
+                 int(materials[brushBaseIndex(material)].patternParams.x) ==
                      RM_PATTERN_RIDGED_NOISE)) {
                 blendScale = rmSecondaryStepScale(rmDisplacementParams(material));
             }
@@ -1814,8 +1816,8 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 // only a fraction of a repeat. Keep a 4-pixel floor for them
                 // (the 16-pixel floor is for texture displacement, where fine
                 // sub-pixel detail is intentionally filtered).
-                float patternFlag = (material >= 0)
-                    ? materials[material].patternParams.x : 0.0;
+                float patternFlag = (brushIsValid(material))
+                    ? materials[brushBaseIndex(material)].patternParams.x : 0.0;
                 feature = max(feature, pixelFloor * (patternFlag > 0.5 ? 2.0 : 16.0));
                 float Lbase = 1.0 / max(invLip, 1.0e-3);
                 float Ldisp = 6.28318530718 * maxDisp / max(feature, 1.0e-4);
@@ -2328,7 +2330,7 @@ bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
 // it does need the same mapping mode and per-node UV scale so the bounce
 // colour follows the authored texture instead of a flat material colour.
 vec3 rmIndirectAlbedo(uint node, int material, vec3 p, vec3 n) {
-    if (material < 0) return vec3(0.0);
+    if (!brushIsValid(material)) return vec3(0.0);
     int texType = int(rmNodes[node].hsv0.w + 0.5);
     vec2 uvScale = rmNodes[node].hsv1.xy;
     vec2 uvX, uvY, uvZ;
@@ -2397,14 +2399,14 @@ vec3 solidIndirectDiffuse(vec3 p, vec3 n, vec3 albedo, float ao) {
             continue;
         }
         int hitBrush = rmCachedBrush(hitNode);
-        if (hitBrush == RAYMARCH_DISCARD_BRUSH || hitBrush < 0) continue;
+        if (!brushIsValid(hitBrush)) continue;
 
         vec3 hn = (dot(hitNormal, hitNormal) > 1.0e-12)
             ? normalize(hitNormal) : vec3(0.0, 1.0, 0.0);
         if (dot(hn, dir) > 0.0) hn = -hn;
 
         vec3 hitAlbedo = rmIndirectAlbedo(hitNode, hitBrush, hitPos, hn);
-        MaterialNamed hitMat = materialNamed(materials[hitBrush]);
+        MaterialNamed hitMat = materialNamed(materials[brushBaseIndex(hitBrush)]);
         float ndl = max(dot(hn, toSun), 0.0);
         // Outgoing radiance of the bounced surface: sun diffuse + ambient.
         sum += hitAlbedo * (ubo.lightColor * ndl + vec3(hitMat.ambientFactor));
@@ -2551,7 +2553,7 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                     if (childType != RM_TYPE_SURFACE) {
                         int brush = rmCachedBrush(node);
                         bool displaced = snowActive() ||
-                            (brush >= 0 && rmDisplacementActive(brush));
+                            (brushIsValid(brush) && rmDisplacementActive(brush));
                         // A confined secondary-SDF CSG (intersection or
                         // subtraction) cannot cross the primary isosurface from
                         // outside: max(base, secondary) and max(base, -secondary)
@@ -2565,7 +2567,7 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                         // pixel-scale false self-shadowing on the noise-pattern
                         // CSG scenes.
                         bool emptySkip = childType == RM_TYPE_EMPTY &&
-                            brush >= 0 && rmCsgConfinedToBase(brush);
+                            brushIsValid(brush) && rmCsgConfinedToBase(brush);
                         if (!displaced || emptySkip) {
                             if (childType == RM_TYPE_SOLID) {
                                 // The unbumped field is entirely inside this
@@ -2668,9 +2670,9 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
             // Same 1/8-feature band floor and conservative mask/blend-ramp
             // correction as the camera march.
             float blendScale = 1.0;
-            if (material >= 0 &&
-                (materials[material].patternBlendParams.x > 0.5 ||
-                 int(materials[material].patternParams.x) ==
+            if (brushIsValid(material) &&
+                (materials[brushBaseIndex(material)].patternBlendParams.x > 0.5 ||
+                 int(materials[brushBaseIndex(material)].patternParams.x) ==
                      RM_PATTERN_RIDGED_NOISE)) {
                 blendScale = rmSecondaryStepScale(rmDisplacementParams(material));
             }

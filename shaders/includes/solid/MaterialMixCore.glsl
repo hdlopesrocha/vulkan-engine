@@ -20,6 +20,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 #include "../noise/MixNoise.glsl"
+#include "../BrushIndex.glsl"
 
 struct MaterialVariationGpu {
     uint materialIndex;
@@ -198,7 +199,7 @@ void mixPartition(float a, float b, int count, out float w[4]) {
 // The pin keeps the assignment authoritative; `variationInfluence` controls how
 // much the rest of the family contributes.
 void mixEvaluateGroup(uint groupId, uint pin, vec3 worldPos, vec3 geomN,
-                      float worldY, float terrainWeight,
+                      float worldY, float terrainWeight, bool procedural,
                       inout MaterialMixResult r) {
     MaterialGroupGpu g = materialGroups[groupId];
     int count = clamp(int(g.counts.x), 1, 4);
@@ -246,8 +247,11 @@ void mixEvaluateGroup(uint groupId, uint pin, vec3 worldPos, vec3 geomN,
     float scale = max(g.params.y, 1.0e-4);
     for (int i = 0; i < count; ++i) {
         float cw = terrainWeight * (w[i] / sum) * gate;
-        if (cw > 0.0)
-            mixAccumulate(r, int(g.variations[i].materialIndex), int(groupId), cw, scale);
+        if (cw > 0.0) {
+            const int baseMat = brushBaseIndex(int(g.variations[i].materialIndex));
+            const int mat = procedural ? brushMakeProcedural(baseMat) : baseMat;
+            mixAccumulate(r, mat, int(groupId), cw, scale);
+        }
     }
 }
 
@@ -255,13 +259,21 @@ void mixEvaluateGroup(uint groupId, uint pin, vec3 worldPos, vec3 geomN,
 // undisplaced world position (triplanar-consistent across chunks) and
 // `geomN` the geometric normal. The returned contributions are normalized and
 // bounded to four, so callers sample at most four materials per corner.
+int mixEncodeProcedural(int baseMat, bool procedural) {
+    const int base = brushBaseIndex(baseMat);
+    return procedural ? brushMakeProcedural(base) : base;
+}
+
 MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN,
                                   float worldY) {
     MaterialMixResult r = emptyMaterialMix();
-    int idx = clamp(brush, 0, int(materialMixRefs.length()) - 1);
+    const int baseBrush = brushBaseIndex(brush);
+    const bool procedural = brushIsProcedural(brush);
+    int idx = clamp(baseBrush, 0, int(materialMixRefs.length()) - 1);
     MaterialMixRefGpu ref = materialMixRefs[idx];
     if (ref.mode == 0u) {
-        r.contributions[0].material = brush;
+        r.contributions[0].material = procedural
+            ? brushMakeProcedural(baseBrush) : baseBrush;
         r.contributions[0].group = -1;
         r.contributions[0].weight = 1.0;
         r.contributions[0].scale = 1.0;
@@ -269,29 +281,36 @@ MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN,
         return r;
     }
     if (ref.mode == 1u) {
-        mixEvaluateGroup(ref.index, ref.primary, worldPos, geomN, worldY, 1.0, r);
+        mixEvaluateGroup(ref.index, ref.primary, worldPos, geomN, worldY, 1.0,
+                         procedural, r);
         if (r.count == 0)
-            mixAccumulate(r, int(ref.primary != 0u ? ref.primary : uint(idx)),
+            mixAccumulate(r, mixEncodeProcedural(int(ref.primary != 0u ? ref.primary : uint(baseBrush)), procedural),
                           int(ref.index), 1.0, 1.0);
         mixNormalize(r);
         return r;
     }
     if (ref.mode == 3u) {
-        // Explicit authored weights, position-independent by design. The same
-        // result is produced everywhere, so neighbouring nodes and LOD levels
-        // stay continuous without any geometry change.
+        // Explicit authored weights, position-independent by design. Entries
+        // may carry the procedural MSB themselves so a single mixer can blend
+        // loaded and procedural variants; a procedural brush also propagates
+        // its flag to entries that did not specify one.
         TextureMixerGpu mixer = textureMixers[clamp(int(ref.index), 0,
                                                     int(textureMixers.length()) - 1)];
         int count = clamp(int(mixer.counts.x), 0, MATERIAL_MIX_MAX_CONTRIBUTIONS);
         float total = 0.0;
         for (int i = 0; i < count; ++i) total += max(mixer.entries[i].weight, 0.0);
         if (total <= 1.0e-6) {
-            mixAccumulate(r, int(ref.primary), -1, 1.0, 1.0);
+            mixAccumulate(r, mixEncodeProcedural(int(ref.primary != 0u ? ref.primary : uint(baseBrush)), procedural),
+                          -1, 1.0, 1.0);
             return r;
         }
-        for (int i = 0; i < count; ++i)
-            mixAccumulate(r, int(mixer.entries[i].material), int(mixer.entries[i].group),
+        for (int i = 0; i < count; ++i) {
+            int entryMat = int(mixer.entries[i].material);
+            if (procedural && !brushIsProcedural(entryMat))
+                entryMat = brushMakeProcedural(entryMat);
+            mixAccumulate(r, entryMat, int(mixer.entries[i].group),
                           max(mixer.entries[i].weight, 0.0) / total, 1.0);
+        }
         mixNormalize(r);
         return r;
     }
@@ -318,8 +337,8 @@ MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN,
     if (total <= 1.0e-5) {
         int fallback = int(mixer.groups[0].primaryMaterial != 0u
                                ? mixer.groups[0].primaryMaterial
-                               : uint(max(brush, 0)));
-        mixAccumulate(r, fallback, -1, 1.0, 1.0);
+                               : uint(baseBrush));
+        mixAccumulate(r, mixEncodeProcedural(fallback, procedural), -1, 1.0, 1.0);
         return r;
     }
 
@@ -327,14 +346,14 @@ MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN,
         float gw = w[i] * max(mixer.groups[i].weight, 0.0) / total * gate;
         if (gw <= 0.0) continue;
         mixEvaluateGroup(mixer.groups[i].group, mixer.groups[i].primaryMaterial,
-                         worldPos, geomN, worldY, gw, r);
+                         worldPos, geomN, worldY, gw, procedural, r);
     }
 
     if (r.count == 0) {
         int fallback = int(mixer.groups[0].primaryMaterial != 0u
                                ? mixer.groups[0].primaryMaterial
-                               : uint(max(brush, 0)));
-        mixAccumulate(r, fallback, int(ref.index), 1.0, 1.0);
+                               : uint(baseBrush));
+        mixAccumulate(r, mixEncodeProcedural(fallback, procedural), int(ref.index), 1.0, 1.0);
     }
     mixNormalize(r);
     return r;
@@ -343,7 +362,7 @@ MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN,
 // Bump-driven mix mode: the mixer's blendMode flag decides whether shading
 // should favour the contribution whose height/bump map is visibly higher.
 bool mixUsesBump(int brush) {
-    int idx = clamp(brush, 0, int(materialMixRefs.length()) - 1);
+    int idx = clamp(brushBaseIndex(brush), 0, int(materialMixRefs.length()) - 1);
     MaterialMixRefGpu ref = materialMixRefs[idx];
     if (ref.mode == 1u) return materialGroups[ref.index].mixer.flags.z == 1u;
     if (ref.mode == 2u) return terrainMixers[ref.index].mixer.flags.z == 1u;
@@ -351,7 +370,7 @@ bool mixUsesBump(int brush) {
 }
 
 vec4 mixBumpRegion(int brush) {
-    int idx = clamp(brush, 0, int(materialMixRefs.length()) - 1);
+    int idx = clamp(brushBaseIndex(brush), 0, int(materialMixRefs.length()) - 1);
     MaterialMixRefGpu ref = materialMixRefs[idx];
     if (ref.mode == 1u) return materialGroups[ref.index].mixer.region;
     if (ref.mode == 2u) return terrainMixers[ref.index].mixer.region;
@@ -362,7 +381,7 @@ vec4 mixBumpRegion(int brush) {
 // as the grass tint read the group's authored vegetation tint without
 // re-running the full mix.
 int mixPrimaryGroup(int brush) {
-    int idx = clamp(brush, 0, int(materialMixRefs.length()) - 1);
+    int idx = clamp(brushBaseIndex(brush), 0, int(materialMixRefs.length()) - 1);
     MaterialMixRefGpu ref = materialMixRefs[idx];
     if (ref.mode == 1u) return int(ref.index);
     if (ref.mode == 2u) return int(terrainMixers[ref.index].groups[0].group);
@@ -374,7 +393,7 @@ int mixPrimaryGroup(int brush) {
 
 // Debug helpers: returns the raw {mode, index} of the brush resolution.
 uvec2 mixDebugIds(int brush) {
-    int idx = clamp(brush, 0, int(materialMixRefs.length()) - 1);
+    int idx = clamp(brushBaseIndex(brush), 0, int(materialMixRefs.length()) - 1);
     MaterialMixRefGpu ref = materialMixRefs[idx];
     return uvec2(ref.mode, ref.index);
 }
@@ -382,7 +401,7 @@ uvec2 mixDebugIds(int brush) {
 // ── Debug / consumer helpers ────────────────────────────────────────────
 // Level-2 partition weights for the terrain mixer of `brush` (xyz + w).
 vec4 mixTerrainGroupWeights(int brush, vec3 worldPos, vec3 geomN, float worldY) {
-    int idx = clamp(brush, 0, int(materialMixRefs.length()) - 1);
+    int idx = clamp(brushBaseIndex(brush), 0, int(materialMixRefs.length()) - 1);
     MaterialMixRefGpu ref = materialMixRefs[idx];
     if (ref.mode != 2u) return vec4(0.0);
     TerrainMixerGpu mixer = terrainMixers[ref.index];
@@ -407,7 +426,7 @@ vec4 mixTerrainGroupWeights(int brush, vec3 worldPos, vec3 geomN, float worldY) 
 
 // Level-1 variation weights for the primary group of `brush`.
 vec4 mixGroupVariationWeights(int brush, vec3 worldPos, vec3 geomN, float worldY) {
-    int idx = clamp(brush, 0, int(materialMixRefs.length()) - 1);
+    int idx = clamp(brushBaseIndex(brush), 0, int(materialMixRefs.length()) - 1);
     MaterialMixRefGpu ref = materialMixRefs[idx];
     uint groupId = 0u;
     uint pin = 0u;
@@ -463,7 +482,7 @@ vec4 mixGroupVariationWeights(int brush, vec3 worldPos, vec3 geomN, float worldY
 vec4 mixVegetationDensity(int brush, vec3 worldPos, vec3 geomN, float worldY) {
     MaterialMixResult r = mixEvaluateBrush(brush, worldPos, geomN, worldY);
     vec4 d = vec4(0.0);
-    int idx = clamp(brush, 0, int(materialMixRefs.length()) - 1);
+    int idx = clamp(brushBaseIndex(brush), 0, int(materialMixRefs.length()) - 1);
     MaterialMixRefGpu ref = materialMixRefs[idx];
     if (ref.mode == 3u) {
         TextureMixerGpu mixer = textureMixers[clamp(int(ref.index), 0,

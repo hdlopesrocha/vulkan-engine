@@ -82,7 +82,7 @@ void main() {
     // albedo at this spot. The divisor preserves the terrain texel's
     // luminance, so a dry/yellow grass layer yields dry/yellow blades while a
     // dark green layer yields dark blades. No global green tint is applied.
-    if (inTerrainMaterial >= 0) {
+    if (brushIsValid(inTerrainMaterial)) {
         const int terrainLayer = brushLayer(inTerrainMaterial);
         vec3 terrainColour = texture(albedoArray,
             vec3(inWorldPos.xz * 0.20, float(terrainLayer))).rgb;

@@ -1,6 +1,6 @@
 # `shaders/ssbo/` API
 
-Canonical std430 storage-buffer element structs uploaded from the host: the material record, the water-material record and the indirect draw command.
+Canonical std430 storage-buffer element structs uploaded from the host: the material record, the water-material record, the indirect draw command and the generator's procedural texture parameter record.
 
 ## Entry points / bindings
 
@@ -109,7 +109,29 @@ Decoded field names and booleans are in `MaterialNamed` ([`../types/API.md`](../
 ## Contracts
 
 - `Material` and `WaterParams` must not change without updating the CPU header, the decoder and the C++ `static_assert` offset/size checks. The arrays are read-only in shaders.
+
+### `ProceduralTextureParams.glsl` — generator compute binding 0
+
+`ProceduralTextureParamsGpu` (192 B) mirrored by `vulkan/ssbo/ProceduralTextureParamsGpu.hpp`. `layout(std430, set = 0, binding = 0) readonly buffer ProceduralTextureParamsBlock { ProceduralTextureParamsGpu procTex; };`
+
+| Field (offset) | Components |
+|---|---|
+| `header` (0) | `uvec4`: x base material, y family, z subtype, w seed |
+| `colorA` (16) | rgb primary colour, w colorVariation |
+| `colorB` (32) | rgb secondary colour, w secondaryMix |
+| `colorC` (48) | rgb joint/crevice colour, w jointTint |
+| `colorD` (64) | rgb accent colour, w accentAmount |
+| `shapeA` (80) | x patternScale, y patternAspect, z jointWidth, w jointDepth |
+| `shapeB` (96) | x detailScale, y warp, z erosion, w bumpAmplitude |
+| `shapeC` (112) | x grainScale, y porosity, z crackAmount, w mossAmount |
+| `shapeD` (128) | x strataScale, y bevel, z edgeWear, w relief |
+| `surfaceA` (144) | x roughness, y shininess, z metallic, w wetness |
+| `surfaceB` (160) | x aoStrength, y microDetail, z roughnessVariation, w glaze |
+| `extraA` (176) | x macroScale, y fiberScale, z cellJitter, w hueJitter |
+
+The generator's descriptor set additionally binds storage images at 1–7 (RGBA32F `surfaceTex`; RGBA8 albedo/normal/height/roughness/AO output layers; shared RGBA8 preview); see [`../computation/procedural/API.md`](../computation/procedural/API.md) and [`../../docs/procedural_materials.md`](../../docs/procedural_materials.md).
 - `Material` stays at a 320 B/20-vec4 stride and `WaterParams` at a 672 B/42-vec4 stride; packing fields tighter would break the std430 array stride.
 - `DrawCmd` must keep the exact `VkDrawIndexedIndirectCommand` layout; the indirect cull pass and every indirect draw stream share this one 20 B record.
 - `MaterialKind` is 0 texture, 1 video, 2 water, 3 foliage; `MaterialBlendMode` indices are 0 normal and 1..19 for the shader blend modes in [`../includes/BlendModes.glsl`](../includes/BlendModes.glsl).
+- Procedural texture layout fields are listed in `vulkan/ssbo/API.md` (`ProceduralTextureParamsGpu`). The generator shaders read the `procTex` binding from `ProceduralTextureParams.glsl`; no scene-set bindings are added.
 - Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../includes/API.md`](../includes/API.md).

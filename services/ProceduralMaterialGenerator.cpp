@@ -1,0 +1,1216 @@
+#include "ProceduralMaterialGenerator.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <set>
+#include <stdexcept>
+#include <string>
+
+#include "ProceduralTextureCatalog.hpp"
+#include "ProceduralTextureFamily.hpp"
+#include "vulkan/core/PipelineCompileLock.hpp"
+#include "vulkan/core/VulkanApp.hpp"
+#include "vulkan/pipeline/ShaderStage.hpp"
+#include "vulkan/resources/MaterialManager.hpp"
+#include "vulkan/resources/TextureArrayManager.hpp"
+#include "types/BrushMap.hpp"
+#include "types/ImageType.hpp"
+#include "materials/MaterialMixLibrary.hpp"
+#include "math/BrushMode.hpp"
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+float elapsedMs(Clock::time_point start) {
+    return std::chrono::duration<float, std::milli>(Clock::now() - start).count();
+}
+
+VkImage arrayImageForMap(TextureArrayManager* textures, int map) {
+    if (!textures) return VK_NULL_HANDLE;
+    switch (map) {
+        case 0: return textures->albedoArray.image;
+        case 1: return textures->normalArray.image;
+        case 2: return textures->bumpArray.image;
+        case 3: return textures->roughnessArray.image;
+        case 4: return textures->aoArray.image;
+        default: return VK_NULL_HANDLE;
+    }
+}
+
+VkImageView createStorageLayerView(VulkanApp* app, VkImage image, uint32_t layer) {
+    if (!app || image == VK_NULL_HANDLE) return VK_NULL_HANDLE;
+    VkImageViewCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    vi.image = image;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = VK_FORMAT_R8G8B8A8_UNORM;
+    vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    vi.subresourceRange.baseMipLevel = 0;
+    vi.subresourceRange.levelCount = 1;
+    vi.subresourceRange.baseArrayLayer = layer;
+    vi.subresourceRange.layerCount = 1;
+    VkImageView view = VK_NULL_HANDLE;
+    if (vkCreateImageView(app->getDevice(), &vi, nullptr, &view) != VK_SUCCESS)
+        throw std::runtime_error("ProceduralMaterialGenerator: failed to create layer view");
+    app->resources.addImageView(view, "ProceduralMaterialGenerator: layer view");
+    return view;
+}
+
+void destroyView(VulkanApp* app, VkImageView& view) {
+    if (!app || view == VK_NULL_HANDLE) {
+        view = VK_NULL_HANDLE;
+        return;
+    }
+    const VkDevice device = app->getDevice();
+    if (app->resources.removeImageView(view)) vkDestroyImageView(device, view, nullptr);
+    view = VK_NULL_HANDLE;
+}
+
+void storageBarrier(VkCommandBuffer cmd) {
+    // Why: publish compute image writes before the next compute stage reads
+    // the same intermediate / layer storage.
+    VkMemoryBarrier2 mb{};
+    mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+    mb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                       VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    VkDependencyInfo dep{};
+    dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    dep.memoryBarrierCount = 1;
+    dep.pMemoryBarriers = &mb;
+    vkCmdPipelineBarrier2(cmd, &dep);
+}
+
+}  // namespace
+
+uint32_t ProceduralMaterialGenerator::poolLayer(uint32_t slot) const {
+    return slot < poolLayers_.size() ? poolLayers_[slot] : 0u;
+}
+
+ProceduralTextureSettings& ProceduralMaterialGenerator::settings(uint32_t base) {
+    if (base >= settings_.size())
+        throw std::out_of_range("ProceduralMaterialGenerator::settings");
+    return settings_[base];
+}
+
+const ProceduralTextureSettings& ProceduralMaterialGenerator::settings(
+    uint32_t base) const {
+    if (base >= settings_.size())
+        throw std::out_of_range("ProceduralMaterialGenerator::settings");
+    return settings_[base];
+}
+
+void ProceduralMaterialGenerator::setDebounceSeconds(float minIntervalSeconds,
+                                                     float settleSeconds) {
+    minIntervalSeconds_ = std::max(0.0f, minIntervalSeconds);
+    settleSeconds_ = std::max(0.0f, settleSeconds);
+}
+
+int ProceduralMaterialGenerator::slotForBase(uint32_t base) const {
+    return base < baseToSlot_.size() ? baseToSlot_[base] : -1;
+}
+
+uint32_t ProceduralMaterialGenerator::layerForBase(uint32_t base) const {
+    if (base >= baseCount_) return base;
+    const int slot = slotForBase(base);
+    return slot >= 0 ? poolLayer(static_cast<uint32_t>(slot)) : base;
+}
+
+bool ProceduralMaterialGenerator::isBaseGenerated(uint32_t base) const {
+    const int slot = slotForBase(base);
+    if (slot < 0 || slot >= static_cast<int>(slotGenerated_.size())) return false;
+    return slotGenerated_[static_cast<size_t>(slot)] &&
+           settingsEqual(settings_[base],
+                         slotGeneratedSettings_[static_cast<size_t>(slot)]);
+}
+
+bool ProceduralMaterialGenerator::isBaseDirty(uint32_t base) const {
+    if (base >= baseCount_) return false;
+    return pending_[base] || !isBaseGenerated(base);
+}
+
+uint32_t ProceduralMaterialGenerator::generatedBaseCount() const {
+    uint32_t n = 0;
+    for (uint32_t base = 0; base < baseCount_; ++base)
+        if (isBaseGenerated(base)) ++n;
+    return n;
+}
+
+ProceduralTextureParamsGpu ProceduralMaterialGenerator::packParameters(
+    uint32_t base, const ProceduralTextureSettings& s, uint32_t resolution) {
+    return packProceduralTextureParameters(base, s, resolution);
+}
+
+bool ProceduralMaterialGenerator::settingsEqual(
+    const ProceduralTextureSettings& a, const ProceduralTextureSettings& b) {
+    return proceduralTextureSettingsEqual(a, b);
+}
+
+void ProceduralMaterialGenerator::publishMapping(uint32_t base, uint32_t layer) {
+    if (base >= baseCount_) return;
+    const uint32_t index = kProceduralBrushMapOffset + base;
+    const BrushImage image{ImageType::Image, layer};
+    if (brushMap_ && index < brushMap_->size()) (*brushMap_)[index] = image;
+    if (materialManager_ && app_ && index < materialManager_->brushMapEntryCount())
+        materialManager_->updateBrushMap(index, image, app_);
+}
+
+void ProceduralMaterialGenerator::createPipelines(VulkanApp* app) {
+    const VkDevice device = app->getDevice();
+    VkDescriptorSetLayoutBinding bindings[8]{};
+    for (uint32_t b = 0; b < 8; ++b) {
+        bindings[b].binding = b;
+        bindings[b].descriptorType = (b == 0) ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+                                              : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        bindings[b].descriptorCount = 1;
+        bindings[b].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    }
+    VkDescriptorSetLayoutCreateInfo layoutInfo{};
+    layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    layoutInfo.bindingCount = 8;
+    layoutInfo.pBindings = bindings;
+    if (vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr,
+                                    &descriptorSetLayout_) != VK_SUCCESS)
+        throw std::runtime_error("ProceduralMaterialGenerator: descriptor layout");
+    app->resources.addDescriptorSetLayout(descriptorSetLayout_,
+                                          "ProceduralMaterialGenerator: descriptor layout");
+
+    VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
+    pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pipelineLayoutInfo.setLayoutCount = 1;
+    pipelineLayoutInfo.pSetLayouts = &descriptorSetLayout_;
+    if (vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr,
+                               &pipelineLayout_) != VK_SUCCESS)
+        throw std::runtime_error("ProceduralMaterialGenerator: pipeline layout");
+    app->resources.addPipelineLayout(pipelineLayout_,
+                                     "ProceduralMaterialGenerator: pipeline layout");
+
+    const char* paths[kStageCount] = {
+        "shaders/computation/procedural/ProceduralTextureSurface.comp.spv",
+        "shaders/computation/procedural/ProceduralTextureNormal.comp.spv",
+    };
+    for (uint32_t i = 0; i < kStageCount; ++i) {
+        VkShaderModule module = app->getOrCreateShaderModule(paths[i]);
+        if (module == VK_NULL_HANDLE)
+            throw std::runtime_error(std::string("ProceduralMaterialGenerator: missing ") + paths[i]);
+        ShaderStage stage(module, VK_SHADER_STAGE_COMPUTE_BIT);
+        VkComputePipelineCreateInfo ci{};
+        ci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+        ci.stage = stage.info;
+        ci.layout = pipelineLayout_;
+        const VkResult r = withPipelineCompileLock([&] {
+            return vkCreateComputePipelines(device, app->getPipelineCache(), 1,
+                                            &ci, nullptr, &pipelines_[i]);
+        });
+        if (r != VK_SUCCESS)
+            throw std::runtime_error(std::string("ProceduralMaterialGenerator: pipeline ") + paths[i]);
+        app->resources.addPipeline(pipelines_[i],
+                                   "ProceduralMaterialGenerator: pipeline");
+    }
+
+    VkShaderModule previewModule = app->getOrCreateShaderModule(
+        "shaders/computation/procedural/ProceduralTexturePreview.comp.spv");
+    if (previewModule == VK_NULL_HANDLE)
+        throw std::runtime_error("ProceduralMaterialGenerator: missing preview shader");
+    ShaderStage previewStage(previewModule, VK_SHADER_STAGE_COMPUTE_BIT);
+    VkComputePipelineCreateInfo previewCi{};
+    previewCi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+    previewCi.stage = previewStage.info;
+    previewCi.layout = pipelineLayout_;
+    const VkResult pr = withPipelineCompileLock([&] {
+        return vkCreateComputePipelines(device, app->getPipelineCache(), 1,
+                                        &previewCi, nullptr, &previewPipeline_);
+    });
+    if (pr != VK_SUCCESS)
+        throw std::runtime_error("ProceduralMaterialGenerator: preview pipeline");
+    app->resources.addPipeline(previewPipeline_,
+                               "ProceduralMaterialGenerator: preview pipeline");
+}
+
+void ProceduralMaterialGenerator::createDescriptorResources(VulkanApp* app) {
+    const VkDevice device = app->getDevice();
+    const uint32_t sets = static_cast<uint32_t>(poolLayers_.size());
+    VkDescriptorPoolSize sizes[2]{};
+    sizes[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    sizes[0].descriptorCount = sets;
+    sizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    sizes[1].descriptorCount = sets * 7u;
+    VkDescriptorPoolCreateInfo poolInfo{};
+    poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    poolInfo.poolSizeCount = 2;
+    poolInfo.pPoolSizes = sizes;
+    poolInfo.maxSets = sets;
+    if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &descriptorPool_) != VK_SUCCESS)
+        throw std::runtime_error("ProceduralMaterialGenerator: descriptor pool");
+    app->resources.addDescriptorPool(descriptorPool_,
+                                     "ProceduralMaterialGenerator: descriptor pool");
+    descriptorSets_.resize(sets, VK_NULL_HANDLE);
+    for (uint32_t slot = 0; slot < sets; ++slot) {
+        VkDescriptorSetAllocateInfo ai{};
+        ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        ai.descriptorPool = descriptorPool_;
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &descriptorSetLayout_;
+        if (app->allocateDescriptorSetsThreadSafe(&ai, &descriptorSets_[slot]) != VK_SUCCESS)
+            throw std::runtime_error("ProceduralMaterialGenerator: descriptor set");
+        app->resources.addDescriptorSet(descriptorSets_[slot],
+                                        "ProceduralMaterialGenerator: descriptor set");
+    }
+
+    // Preview sampler set read by the widget's ImGui image.
+    VkDescriptorSetLayoutBinding pbind{};
+    pbind.binding = 0;
+    pbind.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    pbind.descriptorCount = 1;
+    pbind.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo pli{};
+    pli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    pli.bindingCount = 1;
+    pli.pBindings = &pbind;
+    if (vkCreateDescriptorSetLayout(device, &pli, nullptr, &previewSetLayout_) != VK_SUCCESS)
+        throw std::runtime_error("ProceduralMaterialGenerator: preview layout");
+    app->resources.addDescriptorSetLayout(previewSetLayout_,
+                                          "ProceduralMaterialGenerator: preview layout");
+    VkDescriptorPoolSize ps{};
+    ps.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    ps.descriptorCount = 1;
+    VkDescriptorPoolCreateInfo ppi{};
+    ppi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    ppi.poolSizeCount = 1;
+    ppi.pPoolSizes = &ps;
+    ppi.maxSets = 1;
+    if (vkCreateDescriptorPool(device, &ppi, nullptr, &previewPool_) != VK_SUCCESS)
+        throw std::runtime_error("ProceduralMaterialGenerator: preview pool");
+    app->resources.addDescriptorPool(previewPool_,
+                                     "ProceduralMaterialGenerator: preview pool");
+    VkDescriptorSetAllocateInfo pai{};
+    pai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    pai.descriptorPool = previewPool_;
+    pai.descriptorSetCount = 1;
+    pai.pSetLayouts = &previewSetLayout_;
+    if (app->allocateDescriptorSetsThreadSafe(&pai, &previewSet_) != VK_SUCCESS)
+        throw std::runtime_error("ProceduralMaterialGenerator: preview set");
+    app->resources.addDescriptorSet(previewSet_,
+                                    "ProceduralMaterialGenerator: preview set");
+    previewSampler_ = app->createTextureSampler(1);
+}
+
+void ProceduralMaterialGenerator::createIntermediates(VulkanApp* app,
+                                                      uint32_t width,
+                                                      uint32_t height) {
+    VkImageCreateInfo ii{};
+    ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ii.imageType = VK_IMAGE_TYPE_2D;
+    ii.extent = {width, height, 1};
+    ii.mipLevels = 1;
+    ii.arrayLayers = 1;
+    ii.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    ii.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    ii.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    ii.samples = VK_SAMPLE_COUNT_1_BIT;
+    app->createImageWithVma(ii, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                            surfaceTex_.image, surfaceTex_.allocation,
+                            surfaceTex_.memory, "ProceduralMaterialGenerator: surfaceTex");
+    app->resources.setImageArrayLayers(surfaceTex_.image, 1);
+    VkImageViewCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    vi.image = surfaceTex_.image;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    vi.subresourceRange.baseMipLevel = 0;
+    vi.subresourceRange.levelCount = 1;
+    vi.subresourceRange.baseArrayLayer = 0;
+    vi.subresourceRange.layerCount = 1;
+    if (vkCreateImageView(app->getDevice(), &vi, nullptr, &surfaceTex_.view) != VK_SUCCESS) {
+        app->destroyImageWithVma(surfaceTex_.image, surfaceTex_.allocation, surfaceTex_.memory);
+        surfaceTex_ = TextureImage{};
+        throw std::runtime_error("ProceduralMaterialGenerator: surfaceTex view");
+    }
+    app->resources.addImageView(surfaceTex_.view, "ProceduralMaterialGenerator: surfaceTex view");
+    surfaceTex_.mipLevels = 1;
+    app->transitionImageLayout(surfaceTex_.image, VK_FORMAT_R32G32B32A32_SFLOAT,
+                               VK_IMAGE_LAYOUT_UNDEFINED,
+                               VK_IMAGE_LAYOUT_GENERAL, 1, 1);
+    resWidth_ = width;
+    resHeight_ = height;
+    updateMemoryStats();
+}
+
+void ProceduralMaterialGenerator::destroyIntermediates(VulkanApp* app) {
+    if (!app) return;
+    if (surfaceTex_.view != VK_NULL_HANDLE) destroyView(app, surfaceTex_.view);
+    if (surfaceTex_.image != VK_NULL_HANDLE)
+        app->destroyImageWithVma(surfaceTex_.image, surfaceTex_.allocation, surfaceTex_.memory);
+    surfaceTex_ = TextureImage{};
+}
+
+void ProceduralMaterialGenerator::createOutputViews(VulkanApp* app) {
+    const uint32_t slots = static_cast<uint32_t>(poolLayers_.size());
+    outputViews_.assign(static_cast<size_t>(slots) * 5u, VK_NULL_HANDLE);
+    if (!app || !textures_) return;
+    for (uint32_t slot = 0; slot < slots; ++slot) {
+        for (uint32_t map = 0; map < 5; ++map) {
+            const uint32_t layer = poolLayers_[slot];
+            if (layer >= textures_->layerAmount) continue;
+            outputViews_[slot * 5u + map] = createStorageLayerView(
+                app, arrayImageForMap(textures_, static_cast<int>(map)), layer);
+        }
+    }
+}
+
+void ProceduralMaterialGenerator::destroyOutputViews(VulkanApp* app) {
+    if (!app) return;
+    for (VkImageView& view : outputViews_) destroyView(app, view);
+    outputViews_.clear();
+}
+
+void ProceduralMaterialGenerator::createPreviewImage(VulkanApp* app,
+                                                     uint32_t width,
+                                                     uint32_t height) {
+    VkImageCreateInfo ii{};
+    ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ii.imageType = VK_IMAGE_TYPE_2D;
+    ii.extent = {width, height, 1};
+    ii.mipLevels = 1;
+    ii.arrayLayers = 1;
+    ii.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    ii.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+               VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    ii.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    ii.samples = VK_SAMPLE_COUNT_1_BIT;
+    app->createImageWithVma(ii, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                            previewImage_.image, previewImage_.allocation,
+                            previewImage_.memory, "ProceduralMaterialGenerator: preview");
+    app->resources.setImageArrayLayers(previewImage_.image, 1);
+    VkImageViewCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    vi.image = previewImage_.image;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = VK_FORMAT_R8G8B8A8_UNORM;
+    vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    vi.subresourceRange.baseMipLevel = 0;
+    vi.subresourceRange.levelCount = 1;
+    vi.subresourceRange.baseArrayLayer = 0;
+    vi.subresourceRange.layerCount = 1;
+    if (vkCreateImageView(app->getDevice(), &vi, nullptr, &previewImage_.view) != VK_SUCCESS) {
+        app->destroyImageWithVma(previewImage_.image, previewImage_.allocation, previewImage_.memory);
+        previewImage_ = TextureImage{};
+        throw std::runtime_error("ProceduralMaterialGenerator: preview view");
+    }
+    app->resources.addImageView(previewImage_.view, "ProceduralMaterialGenerator: preview view");
+    previewImage_.mipLevels = 1;
+    app->transitionImageLayout(previewImage_.image, VK_FORMAT_R8G8B8A8_UNORM,
+                               VK_IMAGE_LAYOUT_UNDEFINED,
+                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 1);
+    previewLayout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    updatePreviewDescriptor(app);
+    updateMemoryStats();
+}
+
+void ProceduralMaterialGenerator::destroyPreviewImage(VulkanApp* app) {
+    if (!app) return;
+    if (previewImage_.view != VK_NULL_HANDLE) destroyView(app, previewImage_.view);
+    if (previewImage_.image != VK_NULL_HANDLE)
+        app->destroyImageWithVma(previewImage_.image, previewImage_.allocation,
+                                 previewImage_.memory);
+    previewImage_ = TextureImage{};
+    previewLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+}
+
+void ProceduralMaterialGenerator::updatePreviewDescriptor(VulkanApp* app) {
+    if (!app || previewSet_ == VK_NULL_HANDLE ||
+        previewImage_.view == VK_NULL_HANDLE || previewSampler_ == VK_NULL_HANDLE)
+        return;
+    VkDescriptorImageInfo info{};
+    info.sampler = previewSampler_;
+    info.imageView = previewImage_.view;
+    info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = previewSet_;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &info;
+    vkUpdateDescriptorSets(app->getDevice(), 1, &write, 0, nullptr);
+}
+
+void ProceduralMaterialGenerator::updateMemoryStats() {
+    const uint64_t pixels = static_cast<uint64_t>(resWidth_) * resHeight_;
+    stats_.width = resWidth_;
+    stats_.height = resHeight_;
+    stats_.poolSlots = static_cast<uint32_t>(poolLayers_.size());
+    stats_.intermediateBytes = pixels * 16ull;  // single RGBA32F surface record
+    stats_.previewBytes = pixels * 4ull;        // one shared RGBA8 combined preview
+}
+
+void ProceduralMaterialGenerator::writeDescriptors(VulkanApp* app) {
+    if (!app || !textures_ || paramsBuffer_.buffer == VK_NULL_HANDLE ||
+        surfaceTex_.view == VK_NULL_HANDLE || previewImage_.view == VK_NULL_HANDLE)
+        return;
+    const VkDevice device = app->getDevice();
+    VkDescriptorBufferInfo bufferInfo{};
+    bufferInfo.buffer = paramsBuffer_.buffer;
+    bufferInfo.offset = 0;
+    bufferInfo.range = sizeof(ProceduralTextureParamsGpu);
+    for (uint32_t slot = 0; slot < descriptorSets_.size(); ++slot) {
+        if (descriptorSets_[slot] == VK_NULL_HANDLE) continue;
+        bool outputsReady = true;
+        for (uint32_t map = 0; map < 5; ++map)
+            outputsReady = outputsReady &&
+                outputViews_[slot * 5u + map] != VK_NULL_HANDLE;
+        if (!outputsReady) continue;
+        const VkImageView views[7] = {
+            surfaceTex_.view,
+            outputViews_[slot * 5u + 0], outputViews_[slot * 5u + 1],
+            outputViews_[slot * 5u + 2], outputViews_[slot * 5u + 3],
+            outputViews_[slot * 5u + 4], previewImage_.view,
+        };
+        VkDescriptorImageInfo infos[7]{};
+        for (uint32_t i = 0; i < 7; ++i) {
+            infos[i].sampler = VK_NULL_HANDLE;
+            infos[i].imageView = views[i];
+            infos[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        }
+        VkWriteDescriptorSet writes[8]{};
+        for (uint32_t b = 0; b < 8; ++b) {
+            writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[b].dstSet = descriptorSets_[slot];
+            writes[b].dstBinding = b;
+            writes[b].descriptorCount = 1;
+            if (b == 0) {
+                writes[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                writes[b].pBufferInfo = &bufferInfo;
+            } else {
+                writes[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+                writes[b].pImageInfo = &infos[b - 1];
+            }
+        }
+        vkUpdateDescriptorSets(device, 8, writes, 0, nullptr);
+    }
+}
+
+bool ProceduralMaterialGenerator::initialize(
+    VulkanApp* app, TextureArrayManager* textures,
+    MaterialManager* materialManager, const MaterialMixLibrary* mixLibrary,
+    BrushMap* brushMap, uint32_t sourceCount,
+    const std::vector<uint32_t>& poolLayers) {
+    if (!app || !textures || !materialManager || poolLayers.empty()) return false;
+    if (initialized_) shutdown(app);
+    app_ = app;
+    textures_ = textures;
+    materialManager_ = materialManager;
+    mixLibrary_ = mixLibrary;
+    brushMap_ = brushMap;
+    sourceCount_ = sourceCount;
+    baseCount_ = std::min(kBaseMaterialCount, sourceCount_);
+    poolLayers_ = poolLayers;
+    for (uint32_t layer : poolLayers_) {
+        if (layer >= textures_->layerAmount) {
+            std::fprintf(stderr, "[ProceduralMaterials] pool layer %u exceeds array count %u\n",
+                         layer, textures_->layerAmount);
+            return false;
+        }
+    }
+    settings_.resize(baseCount_);
+    for (uint32_t i = 0; i < baseCount_; ++i)
+        resetProceduralTextureSettings(i, settings_[i]);
+    baseToSlot_.assign(baseCount_, -1);
+    slotBase_.assign(poolLayers_.size(), -1);
+    slotLastUse_.assign(poolLayers_.size(), 0);
+    slotGenerated_.assign(poolLayers_.size(), false);
+    slotGeneratedSettings_.resize(poolLayers_.size());
+    pending_.assign(baseCount_, false);
+    pendingSince_.assign(baseCount_, 0);
+    previewBase_ = -1;
+    previewDirty_ = false;
+    lastEditedBase_ = -1;
+    useCounter_ = 0;
+    throttleTimer_ = 0.0f;
+    settleTimer_ = 0.0f;
+    stats_ = Stats{};
+
+    createPipelines(app);
+    createDescriptorResources(app);
+    paramsBuffer_ = app->createBuffer(
+        sizeof(ProceduralTextureParamsGpu), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+        false);
+    createIntermediates(app, textures_->width, textures_->height);
+    createOutputViews(app);
+    createPreviewImage(app, textures_->width, textures_->height);
+    writeDescriptors(app);
+
+    // Every base starts with its loaded source layer as the fallback mapping.
+    for (uint32_t base = 0; base < baseCount_; ++base)
+        publishMapping(base, base);
+
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(app->getPhysicalDevice(), &props);
+    uint32_t timestampValidBits = 0;
+    uint32_t familyCount = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(app->getPhysicalDevice(), &familyCount, nullptr);
+    std::vector<VkQueueFamilyProperties> families(familyCount);
+    vkGetPhysicalDeviceQueueFamilyProperties(app->getPhysicalDevice(), &familyCount, families.data());
+    for (const VkQueueFamilyProperties& family : families) {
+        if ((family.queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0) {
+            timestampValidBits = family.timestampValidBits;
+            break;
+        }
+    }
+    timestampPeriodMs_ = static_cast<float>(props.limits.timestampPeriod) * 1.0e-6f;
+    timestampsSupported_ = props.limits.timestampPeriod > 0.0f && timestampValidBits > 0u;
+    if (timestampsSupported_) {
+        VkQueryPoolCreateInfo qp{};
+        qp.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+        qp.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        qp.queryCount = 4;
+        if (vkCreateQueryPool(app->getDevice(), &qp, nullptr, &timestampPool_) != VK_SUCCESS) {
+            timestampPool_ = VK_NULL_HANDLE;
+            timestampsSupported_ = false;
+        }
+    }
+    stats_.timestampsSupported = timestampsSupported_;
+    initialized_ = true;
+    updateMemoryStats();
+
+    // Default preview and initial cache resident for the widget.
+    selectPreview(0);
+    generateBaseNow(app, 0);
+
+    std::cout << "[ProceduralMaterials] generator ready: " << baseCount_
+              << " base textures, " << poolLayers_.size() << " cache layers"
+              << " (MSB brush flag 0x80000000, map offset "
+              << kProceduralBrushMapOffset << "), resolution "
+              << resWidth_ << "x" << resHeight_
+              << (timestampsSupported_ ? " (GPU timestamps)" : "") << std::endl;
+    return true;
+}
+
+void ProceduralMaterialGenerator::shutdown(VulkanApp* app) {
+    if (!initialized_) return;
+    if (!app) app = app_;
+    if (app) {
+        destroyPreviewImage(app);
+        destroyOutputViews(app);
+        destroyIntermediates(app);
+        if (paramsBuffer_.buffer != VK_NULL_HANDLE) {
+            app->destroyBuffer(paramsBuffer_);
+            paramsBuffer_ = Buffer{};
+        }
+        if (timestampPool_ != VK_NULL_HANDLE) {
+            vkDestroyQueryPool(app->getDevice(), timestampPool_, nullptr);
+            timestampPool_ = VK_NULL_HANDLE;
+        }
+        if (previewSampler_ != VK_NULL_HANDLE) {
+            VkSampler s = previewSampler_;
+            app->deferDestroyUntilAllPending([app, s]() {
+                if (app->resources.removeSampler(s))
+                    vkDestroySampler(app->getDevice(), s, nullptr);
+            });
+            previewSampler_ = VK_NULL_HANDLE;
+        }
+    }
+    descriptorSetLayout_ = VK_NULL_HANDLE;
+    pipelineLayout_ = VK_NULL_HANDLE;
+    descriptorPool_ = VK_NULL_HANDLE;
+    descriptorSets_.clear();
+    pipelines_.fill(VK_NULL_HANDLE);
+    previewPipeline_ = VK_NULL_HANDLE;
+    previewSetLayout_ = VK_NULL_HANDLE;
+    previewPool_ = VK_NULL_HANDLE;
+    previewSet_ = VK_NULL_HANDLE;
+    surfaceTex_ = TextureImage{};
+    previewImage_ = TextureImage{};
+    outputViews_.clear();
+    timestampsSupported_ = false;
+    initialized_ = false;
+    app_ = nullptr;
+    textures_ = nullptr;
+    materialManager_ = nullptr;
+    mixLibrary_ = nullptr;
+    brushMap_ = nullptr;
+}
+
+void ProceduralMaterialGenerator::onTextureArraysRecreated(VulkanApp* app) {
+    if (!initialized_ || !app || !textures_) return;
+    app_ = app;
+    destroyPreviewImage(app);
+    destroyOutputViews(app);
+    destroyIntermediates(app);
+    createIntermediates(app, textures_->width, textures_->height);
+    createOutputViews(app);
+    createPreviewImage(app, textures_->width, textures_->height);
+    writeDescriptors(app);
+    updateMemoryStats();
+    std::fill(slotGenerated_.begin(), slotGenerated_.end(), false);
+    for (uint32_t base = 0; base < baseCount_; ++base) {
+        const int slot = slotForBase(base);
+        if (slot >= 0) pending_[base] = true;
+    }
+    previewDirty_ = previewBase_ >= 0;
+}
+
+int ProceduralMaterialGenerator::assignSlot(VulkanApp* app, uint32_t base) {
+    if (base >= baseCount_) return -1;
+    int slot = baseToSlot_[base];
+    if (slot >= 0) {
+        slotLastUse_[static_cast<size_t>(slot)] = ++useCounter_;
+        return slot;
+    }
+    const uint32_t slots = static_cast<uint32_t>(poolLayers_.size());
+    for (uint32_t i = 0; i < slots; ++i) {
+        if (slotBase_[i] < 0) { slot = static_cast<int>(i); break; }
+    }
+    if (slot < 0) {
+        uint64_t oldest = UINT64_MAX;
+        for (uint32_t i = 0; i < slots; ++i) {
+            if (slotLastUse_[i] < oldest) {
+                oldest = slotLastUse_[i];
+                slot = static_cast<int>(i);
+            }
+        }
+        if (slot < 0) return -1;
+        const int oldBase = slotBase_[static_cast<size_t>(slot)];
+        if (oldBase >= 0) {
+            baseToSlot_[static_cast<size_t>(oldBase)] = -1;
+            pending_[static_cast<size_t>(oldBase)] = false;
+            publishMapping(static_cast<uint32_t>(oldBase),
+                           static_cast<uint32_t>(oldBase));
+        }
+        ++stats_.cacheEvictions;
+        if (mixLibrary_ && oldBase >= 0)
+            std::cout << "[ProceduralMaterials] cache evicted base " << oldBase
+                      << " for base " << base << " (slot " << slot << ")\n";
+    }
+    baseToSlot_[base] = slot;
+    slotBase_[static_cast<size_t>(slot)] = static_cast<int>(base);
+    slotLastUse_[static_cast<size_t>(slot)] = ++useCounter_;
+    slotGenerated_[static_cast<size_t>(slot)] = false;
+    pending_[base] = true;
+    pendingSince_[base] = useCounter_;
+    publishMapping(base, poolLayer(static_cast<uint32_t>(slot)));
+    if (textures_) textures_->setLayerInitialized(poolLayer(static_cast<uint32_t>(slot)), false);
+    (void)app;
+    return slot;
+}
+
+void ProceduralMaterialGenerator::ensureBase(uint32_t base, bool generateNow) {
+    if (base >= baseCount_) return;
+    const int slot = assignSlot(app_, base);
+    if (slot < 0) return;
+    if (!isBaseGenerated(base)) pending_[base] = true;
+    if (generateNow && app_ && initialized_) generateBaseNow(app_, base);
+}
+
+void ProceduralMaterialGenerator::collectBrushMaterials(
+    uint32_t baseBrush, std::vector<uint32_t>& out) const {
+    if (!mixLibrary_) {
+        if (baseBrush < baseCount_) out.push_back(baseBrush);
+        return;
+    }
+    auto append = [&](uint32_t material) {
+        const uint32_t base = static_cast<uint32_t>(brushBaseIndex(static_cast<int>(material)));
+        if (base < baseCount_) out.push_back(base);
+    };
+    const uint32_t rawBase = static_cast<uint32_t>(
+        brushBaseIndex(static_cast<int>(baseBrush)));
+    if (rawBase == static_cast<uint32_t>(LAND_BRUSH_INDEX)) {
+        for (uint32_t g = 0; g < mixLibrary_->groupCount(); ++g) {
+            const MaterialGroup& group = mixLibrary_->group(g);
+            for (const MaterialVariation& v : group.variations)
+                append(v.materialIndex);
+        }
+        return;
+    }
+    const MaterialMixReference ref = mixLibrary_->resolve(rawBase);
+    if (ref.mode == MaterialMixMode::Direct) {
+        append(ref.primary != 0u ? ref.primary : rawBase);
+        return;
+    }
+    if (ref.mode == MaterialMixMode::Group) {
+        if (ref.index < mixLibrary_->groupCount()) {
+            const MaterialGroup& group = mixLibrary_->group(ref.index);
+            for (const MaterialVariation& v : group.variations)
+                append(v.materialIndex);
+            if (group.variations.empty()) append(ref.primary);
+        } else {
+            append(ref.primary);
+        }
+        return;
+    }
+    if (ref.mode == MaterialMixMode::TextureMix) {
+        if (ref.index < mixLibrary_->textureMixerCount()) {
+            const TextureMaterialMixer& mixer = mixLibrary_->textureMixer(ref.index);
+            for (const auto& e : mixer.entries) append(e.material);
+            if (mixer.entries.empty()) append(ref.primary);
+        } else {
+            append(ref.primary);
+        }
+        return;
+    }
+    if (ref.mode == MaterialMixMode::TerrainMix) {
+        if (ref.index < mixLibrary_->terrainMixerCount()) {
+            const TerrainGroupMixer& mixer = mixLibrary_->terrainMixer(ref.index);
+            for (const TerrainGroupEntry& ge : mixer.groups) {
+                if (ge.group < mixLibrary_->groupCount()) {
+                    const MaterialGroup& group = mixLibrary_->group(ge.group);
+                    for (const MaterialVariation& v : group.variations)
+                        append(v.materialIndex);
+                }
+                append(ge.primaryMaterial);
+            }
+            append(ref.primary);
+        } else {
+            append(ref.primary);
+        }
+    }
+}
+
+void ProceduralMaterialGenerator::ensureBrush(int brush, bool generateNow) {
+    if (!isProceduralBrush(brush)) return;
+    std::vector<uint32_t> bases;
+    const uint32_t rawBase = static_cast<uint32_t>(brushBaseIndex(brush));
+    collectBrushMaterials(rawBase, bases);
+    std::sort(bases.begin(), bases.end());
+    bases.erase(std::unique(bases.begin(), bases.end()), bases.end());
+    for (uint32_t base : bases) {
+        if (base >= baseCount_) continue;
+        assignSlot(app_, base);
+    }
+    if (generateNow && app_ && initialized_) {
+        for (uint32_t base : bases) {
+            if (base >= baseCount_) continue;
+            if (isBaseDirty(base)) generateBaseNow(app_, base);
+        }
+    }
+}
+
+void ProceduralMaterialGenerator::ensureAllGroupMaterials(bool generateNow) {
+    std::vector<uint32_t> bases;
+    if (mixLibrary_) {
+        for (uint32_t g = 0; g < mixLibrary_->groupCount(); ++g) {
+            const MaterialGroup& group = mixLibrary_->group(g);
+            for (const MaterialVariation& v : group.variations) {
+                const uint32_t base = static_cast<uint32_t>(
+                    brushBaseIndex(static_cast<int>(v.materialIndex)));
+                if (base < baseCount_) bases.push_back(base);
+            }
+        }
+    }
+    std::sort(bases.begin(), bases.end());
+    bases.erase(std::unique(bases.begin(), bases.end()), bases.end());
+    for (uint32_t base : bases) assignSlot(app_, base);
+    if (generateNow && app_ && initialized_) {
+        for (uint32_t base : bases) generateBaseNow(app_, base);
+    }
+}
+
+void ProceduralMaterialGenerator::resetBase(uint32_t base) {
+    if (base >= baseCount_) return;
+    resetProceduralTextureSettings(base, settings_[base]);
+    ensureBase(base, false);
+    notifyEdited(base);
+}
+
+void ProceduralMaterialGenerator::notifyEdited(uint32_t base) {
+    if (base >= baseCount_) return;
+    if (baseToSlot_[base] < 0) assignSlot(app_, base);
+    pending_[base] = true;
+    pendingSince_[base] = ++useCounter_;
+    lastEditedBase_ = static_cast<int>(base);
+    settleTimer_ = settleSeconds_;
+    editStamp_ = Clock::now();
+}
+
+void ProceduralMaterialGenerator::selectPreview(uint32_t base) {
+    if (base >= baseCount_) return;
+    previewBase_ = static_cast<int>(base);
+    const int slot = assignSlot(app_, base);
+    if (slot < 0) return;
+    if (isBaseGenerated(base)) {
+        previewDirty_ = true;
+    } else {
+        pending_[base] = true;
+    }
+}
+
+bool ProceduralMaterialGenerator::generatePreviewNow(VulkanApp* app,
+                                                     uint32_t base) {
+    if (!initialized_ || !app || !textures_ || base >= baseCount_) return false;
+    const int slot = assignSlot(app, base);
+    if (slot < 0 || slot >= static_cast<int>(slotGenerated_.size())) return false;
+    if (!slotGenerated_[static_cast<size_t>(slot)]) return false;
+    if (previewPipeline_ == VK_NULL_HANDLE || previewImage_.image == VK_NULL_HANDLE)
+        return false;
+    const uint32_t texW = textures_->width;
+    const uint32_t texH = textures_->height;
+    const uint32_t gx = (texW + 7u) / 8u;
+    const uint32_t gy = (texH + 7u) / 8u;
+    const uint32_t layer = poolLayer(static_cast<uint32_t>(slot));
+    TextureImage* maps[5] = {
+        &textures_->albedoArray, &textures_->normalArray,
+        &textures_->bumpArray, &textures_->roughnessArray,
+        &textures_->aoArray,
+    };
+    app->processPendingCommandBuffers();
+    app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
+        // Why: the preview shader reads the generated layers through storage
+        // image descriptors, which require GENERAL even for read-only accesses.
+        for (uint32_t map = 0; map < 5; ++map) {
+            app->recordTransitionImageLayoutLayer(
+                cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
+                textures_->getLayerLayout(static_cast<int>(map), layer),
+                VK_IMAGE_LAYOUT_GENERAL, maps[map]->mipLevels, layer, 1);
+        }
+        app->recordTransitionImageLayoutLayer(
+            cmd, previewImage_.image, VK_FORMAT_R8G8B8A8_UNORM,
+            previewLayout_, VK_IMAGE_LAYOUT_GENERAL, 1, 0, 1);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, previewPipeline_);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                pipelineLayout_, 0, 1,
+                                &descriptorSets_[static_cast<size_t>(slot)], 0, nullptr);
+        vkCmdDispatch(cmd, gx, gy, 1);
+        app->recordTransitionImageLayoutLayer(
+            cmd, previewImage_.image, VK_FORMAT_R8G8B8A8_UNORM,
+            VK_IMAGE_LAYOUT_GENERAL,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 0, 1);
+        for (uint32_t map = 0; map < 5; ++map) {
+            app->recordTransitionImageLayoutLayer(
+                cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
+                VK_IMAGE_LAYOUT_GENERAL,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                maps[map]->mipLevels, layer, 1);
+        }
+    });
+    for (uint32_t map = 0; map < 5; ++map)
+        textures_->setLayerLayout(static_cast<int>(map), layer,
+                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    previewLayout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    previewBase_ = static_cast<int>(base);
+    previewDirty_ = false;
+    stats_.previewDispatches++;
+    stats_.totalDispatches++;
+    const ProceduralTextureInfo* info = proceduralTextureInfo(base);
+    std::cout << "[ProceduralMaterials] preview refreshed base=" << base
+              << " name=" << (info ? info->name : "?")
+              << " layer=" << layer << " dispatches=1" << std::endl;
+    return true;
+}
+
+bool ProceduralMaterialGenerator::generateBaseNow(VulkanApp* app, uint32_t base) {
+    if (!initialized_ || !app || !textures_ || base >= baseCount_) return false;
+    if (textures_->width != resWidth_ || textures_->height != resHeight_) {
+        onTextureArraysRecreated(app);
+    }
+    const int slot = assignSlot(app, base);
+    if (slot < 0) return false;
+    if (descriptorSets_[static_cast<size_t>(slot)] == VK_NULL_HANDLE ||
+        paramsBuffer_.mappedData == nullptr) {
+        std::cerr << "[ProceduralMaterials] not ready for base " << base << "\n";
+        return false;
+    }
+    for (uint32_t map = 0; map < 5; ++map) {
+        if (outputViews_[static_cast<size_t>(slot) * 5u + map] == VK_NULL_HANDLE) {
+            destroyOutputViews(app);
+            createOutputViews(app);
+            writeDescriptors(app);
+            break;
+        }
+    }
+    bool allViews = true;
+    for (uint32_t map = 0; map < 5; ++map)
+        allViews = allViews &&
+            outputViews_[static_cast<size_t>(slot) * 5u + map] != VK_NULL_HANDLE;
+    if (!allViews) return false;
+
+    const ProceduralTextureSettings& s = settings_[base];
+    const bool stagesNeeded = !slotGenerated_[static_cast<size_t>(slot)] ||
+        !settingsEqual(s, slotGeneratedSettings_[static_cast<size_t>(slot)]);
+    const bool previewNeeded = (previewBase_ == static_cast<int>(base)) &&
+                               (stagesNeeded || previewDirty_);
+    if (!stagesNeeded && !previewNeeded) {
+        pending_[base] = false;
+        return false;
+    }
+    if (stagesNeeded) {
+        const ProceduralTextureParamsGpu gpu = packParameters(base, s, resWidth_);
+        std::memcpy(paramsBuffer_.mappedData, &gpu, sizeof(gpu));
+    }
+
+    const uint32_t layer = poolLayer(static_cast<uint32_t>(slot));
+    const uint32_t texW = textures_->width;
+    const uint32_t texH = textures_->height;
+    const uint32_t gx = (texW + 7u) / 8u;
+    const uint32_t gy = (texH + 7u) / 8u;
+    TextureImage* maps[5] = {
+        &textures_->albedoArray, &textures_->normalArray,
+        &textures_->bumpArray, &textures_->roughnessArray,
+        &textures_->aoArray,
+    };
+
+    app->processPendingCommandBuffers();
+    const auto cpuStart = Clock::now();
+    uint32_t dispatches = (stagesNeeded ? 2u : 0u) + (previewNeeded ? 1u : 0u);
+    uint32_t previewMsIndex = 3;
+    app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
+        const bool useTs = timestampsSupported_ && timestampPool_ != VK_NULL_HANDLE;
+        if (useTs) vkCmdResetQueryPool(cmd, timestampPool_, 0, 4);
+        auto mark = [&](uint32_t index) {
+            if (useTs)
+                vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                     timestampPool_, index);
+        };
+        auto bindDispatch = [&](VkPipeline pipe) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                    pipelineLayout_, 0, 1,
+                                    &descriptorSets_[static_cast<size_t>(slot)],
+                                    0, nullptr);
+            vkCmdDispatch(cmd, gx, gy, 1);
+        };
+        // Host-write -> compute-read visibility for the parameter SSBO.
+        {
+            VkMemoryBarrier2 mb{};
+            mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+            mb.srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+            mb.srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT;
+            mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+            VkDependencyInfo dep{};
+            dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+            dep.memoryBarrierCount = 1;
+            dep.pMemoryBarriers = &mb;
+            vkCmdPipelineBarrier2(cmd, &dep);
+        }
+        if (stagesNeeded || previewNeeded) {
+            for (uint32_t map = 0; map < 5; ++map) {
+                app->recordTransitionImageLayoutLayer(
+                    cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
+                    textures_->getLayerLayout(static_cast<int>(map), layer),
+                    VK_IMAGE_LAYOUT_GENERAL, maps[map]->mipLevels, layer, 1);
+            }
+        }
+        mark(0);
+        if (stagesNeeded) {
+            bindDispatch(pipelines_[0]);
+            storageBarrier(cmd);
+            mark(1);
+            bindDispatch(pipelines_[1]);
+            storageBarrier(cmd);
+            mark(2);
+        } else {
+            mark(1);
+            mark(2);
+        }
+        if (previewNeeded) {
+            app->recordTransitionImageLayoutLayer(
+                cmd, previewImage_.image, VK_FORMAT_R8G8B8A8_UNORM,
+                previewLayout_, VK_IMAGE_LAYOUT_GENERAL, 1, 0, 1);
+            bindDispatch(previewPipeline_);
+            app->recordTransitionImageLayoutLayer(
+                cmd, previewImage_.image, VK_FORMAT_R8G8B8A8_UNORM,
+                VK_IMAGE_LAYOUT_GENERAL,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 0, 1);
+        }
+        mark(previewMsIndex);
+        if (stagesNeeded) {
+            for (uint32_t map = 0; map < 5; ++map) {
+                app->recordTransitionImageLayoutLayer(
+                    cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
+                    VK_IMAGE_LAYOUT_GENERAL,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    maps[map]->mipLevels, layer, 1);
+            }
+            for (uint32_t map = 0; map < 5; ++map) {
+                if (maps[map]->mipLevels > 1) {
+                    app->recordGenerateMipmaps(
+                        cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
+                        static_cast<int32_t>(texW), static_cast<int32_t>(texH),
+                        maps[map]->mipLevels, 1, layer);
+                } else {
+                    app->recordTransitionImageLayoutLayer(
+                        cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
+                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, layer, 1);
+                }
+            }
+        } else if (previewNeeded) {
+            for (uint32_t map = 0; map < 5; ++map) {
+                app->recordTransitionImageLayoutLayer(
+                    cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
+                    VK_IMAGE_LAYOUT_GENERAL,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    maps[map]->mipLevels, layer, 1);
+            }
+        }
+    });
+
+    const float cpuMs = elapsedMs(cpuStart);
+    if (stagesNeeded) {
+        textures_->setLayerInitialized(layer, true);
+        for (uint32_t map = 0; map < 5; ++map)
+            textures_->setLayerLayout(static_cast<int>(map), layer,
+                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        slotGenerated_[static_cast<size_t>(slot)] = true;
+        slotGeneratedSettings_[static_cast<size_t>(slot)] = s;
+        pending_[base] = false;
+    }
+    if (previewNeeded) {
+        if (!stagesNeeded) {
+            for (uint32_t map = 0; map < 5; ++map)
+                textures_->setLayerLayout(static_cast<int>(map), layer,
+                                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+        previewLayout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        previewDirty_ = false;
+        stats_.previewDispatches++;
+    }
+
+    stats_.lastStageMs[0] = stats_.lastStageMs[1] = 0.0f;
+    stats_.lastPreviewMs = 0.0f;
+    stats_.lastGpuTotalMs = 0.0f;
+    if (timestampsSupported_ && timestampPool_ != VK_NULL_HANDLE) {
+        uint64_t results[4] = {0, 0, 0, 0};
+        const VkResult r = vkGetQueryPoolResults(
+            app->getDevice(), timestampPool_, 0, 4, sizeof(results), results,
+            sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+        if (r == VK_SUCCESS) {
+            float ms[4];
+            for (int i = 0; i < 4; ++i)
+                ms[i] = static_cast<float>(results[i]) * timestampPeriodMs_;
+            auto delta = [&](int a, int b) {
+                const float d = ms[b] - ms[a];
+                return d > 0.0f && d < 1.0e6f ? d : 0.0f;
+            };
+            stats_.lastStageMs[0] = delta(0, 1);
+            stats_.lastStageMs[1] = delta(1, 2);
+            stats_.lastPreviewMs = delta(2, previewMsIndex);
+            stats_.lastGpuTotalMs = stats_.lastStageMs[0] +
+                                    stats_.lastStageMs[1] +
+                                    stats_.lastPreviewMs;
+        }
+    }
+
+    stats_.generations++;
+    stats_.dispatches = dispatches;
+    stats_.totalDispatches += dispatches;
+    stats_.lastCpuMs = cpuMs;
+    stats_.avgCpuMs = stats_.avgCpuMs == 0.0f
+        ? cpuMs : (stats_.avgCpuMs * 0.8f + cpuMs * 0.2f);
+    if (editStamp_.time_since_epoch().count() != 0)
+        stats_.lastUpdateLatencyMs = elapsedMs(editStamp_);
+    const ProceduralTextureInfo* info = proceduralTextureInfo(base);
+    stats_.lastBase = base;
+    stats_.lastFamily = info ? static_cast<uint32_t>(info->family) : 0u;
+    stats_.lastSubtype = s.subtype;
+    stats_.assignedSlots = 0;
+    for (int sb : slotBase_) if (sb >= 0) ++stats_.assignedSlots;
+    stats_.generatedBases = generatedBaseCount();
+    if (stagesNeeded || previewNeeded)
+        logGeneration(base, static_cast<uint32_t>(slot), dispatches,
+                      stats_.lastPreviewMs);
+    return true;
+}
+
+void ProceduralMaterialGenerator::logGeneration(uint32_t base, uint32_t slot,
+                                                uint32_t dispatches,
+                                                float previewMs) const {
+    const ProceduralTextureInfo* info = proceduralTextureInfo(base);
+    std::cout << "[ProceduralMaterials] generated base=" << base
+              << " name=" << (info ? info->name : "?")
+              << " layer=" << poolLayer(slot)
+              << " cacheSlot=" << slot
+              << " family=" << (info ? static_cast<uint32_t>(info->family) : 0u)
+              << " subtype=" << settings_[base].subtype
+              << " stages=[" << stats_.lastStageMs[0] << " "
+              << stats_.lastStageMs[1] << "] ms preview=" << previewMs
+              << " ms gpu=" << stats_.lastGpuTotalMs
+              << " cpu=" << stats_.lastCpuMs
+              << " dispatches=" << dispatches << std::endl;
+}
+
+void ProceduralMaterialGenerator::update(VulkanApp* app, float deltaSeconds) {
+    if (!initialized_ || !app) return;
+    const float dt = std::max(0.0f, deltaSeconds);
+    if (throttleTimer_ > 0.0f) throttleTimer_ = std::max(0.0f, throttleTimer_ - dt);
+    if (settleTimer_ > 0.0f) settleTimer_ = std::max(0.0f, settleTimer_ - dt);
+
+    // Refresh the selected combined preview when its generated layers changed
+    // or selection moved to an already-generated base.
+    if (previewBase_ >= 0 && previewDirty_ && previewBase_ < static_cast<int>(baseCount_) &&
+        isBaseGenerated(static_cast<uint32_t>(previewBase_))) {
+        generatePreviewNow(app, static_cast<uint32_t>(previewBase_));
+    }
+
+    if (throttleTimer_ > 0.0f || settleTimer_ > 0.0f) return;
+
+    int chosen = -1;
+    auto consider = [&](int candidate) {
+        if (chosen >= 0) return;
+        if (candidate < 0 || candidate >= static_cast<int>(baseCount_)) return;
+        if (pending_[static_cast<size_t>(candidate)] ||
+            (baseToSlot_[static_cast<size_t>(candidate)] >= 0 &&
+             !isBaseGenerated(static_cast<uint32_t>(candidate))))
+            chosen = candidate;
+    };
+    consider(lastEditedBase_);
+    consider(previewBase_);
+    if (chosen < 0) {
+        for (uint32_t base = 0; base < baseCount_; ++base) {
+            if (pending_[base]) { chosen = static_cast<int>(base); break; }
+        }
+    }
+    if (chosen < 0) return;
+    // The selected base generation also refreshes the combined preview.
+    if (previewBase_ == chosen) previewDirty_ = false;
+    generateBaseNow(app, static_cast<uint32_t>(chosen));
+    throttleTimer_ = minIntervalSeconds_;
+    settleTimer_ = settleSeconds_;
+}
+
+void ProceduralMaterialGenerator::regenerateAssignedNow(VulkanApp* app) {
+    if (!initialized_ || !app) return;
+    for (uint32_t slot = 0; slot < slotBase_.size(); ++slot) {
+        const int base = slotBase_[slot];
+        if (base < 0) continue;
+        generateBaseNow(app, static_cast<uint32_t>(base));
+    }
+    if (previewBase_ >= 0 && isBaseGenerated(static_cast<uint32_t>(previewBase_)))
+        previewDirty_ = true;
+}
+
+VkDescriptorSet ProceduralMaterialGenerator::previewDescriptorSet() const {
+    return previewSet_;
+}
+
+void ProceduralMaterialGenerator::logState(const char* tag, uint32_t base) const {
+    if (base >= baseCount_) return;
+    const int slot = slotForBase(base);
+    const ProceduralTextureInfo* info = proceduralTextureInfo(base);
+    std::cout << "[ProceduralMaterials] " << (tag ? tag : "state")
+              << " base=" << base
+              << " name=" << (info ? info->name : "?")
+              << " slot=" << slot
+              << " layer=" << (slot >= 0 ? poolLayer(static_cast<uint32_t>(slot))
+                                        : base)
+              << " generated=" << (isBaseGenerated(base) ? 1 : 0)
+              << " dirty=" << (isBaseDirty(base) ? 1 : 0)
+              << " proceduralBrush=" << makeProceduralBrush(static_cast<int>(base))
+              << " assigned=" << stats_.assignedSlots
+              << " evictions=" << stats_.cacheEvictions
+              << std::endl;
+}

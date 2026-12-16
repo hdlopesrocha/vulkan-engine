@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# Procedural texture generator acceptance test.
+#
+# 1. Compiles and runs the Vulkan-free CPU catalogue/settings/layout test.
+# 2. Runs the real app headlessly through the Test scene material picker for:
+#      * a loaded brick texture (MSB clear) and its procedural counterpart
+#        (MSB set) — both scenes load/scene once and validation is clean;
+#      * a live procedural profile edit (brick junction depth/moss/colour/...)
+#        through the widget settings path + generator update pump;
+#      * a multi-material Test shape (per-entry loaded/procedural mix);
+#      * every material family representative and every one of the 113 source
+#        textures generated on the GPU (cache eviction path included);
+#      * the Dynamic Materials scene using the Open World terrain stamped with
+#        the procedural LandBrush MSB sentinel and Material Groups.
+# 3. Checks logs for validation cleanliness, generated base/layer lines,
+#    dispatch counts, scene loading and writes screenshots under
+#    logs/procedural_materials/.
+#
+# Usage: scripts/test_procedural_materials.sh
+# Set PROCEDURAL_SKIP_GPU=1 for the fast CPU-only check.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+CPU_BIN="${TMPDIR:-/tmp}/procedural_material_test"
+g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
+    tests/procedural_material_test.cpp \
+    services/ProceduralTextureCatalog.cpp \
+    services/ProceduralTextureFamily.cpp \
+    services/ProceduralTextureSettings.cpp \
+    -o "$CPU_BIN"
+"$CPU_BIN"
+
+if [ "${PROCEDURAL_SKIP_GPU:-0}" = "1" ]; then
+    exit 0
+fi
+
+OUT="logs/procedural_materials"
+mkdir -p "$OUT"
+OUT_ABS="$(realpath "$OUT")"
+BIN="./bin/app"
+if [ ! -x "$BIN" ]; then
+    echo "FAIL: $BIN missing - run 'make -j8 debug' first" >&2
+    exit 1
+fi
+APP_ABS="$(realpath "$BIN")"
+
+# Run in a stable cwd with bin assets/shaders symlinked; keep one pipeline cache
+# warm across all cases.
+RUN_CWD="/tmp/opencode/procedural-materials-test-cwd"
+rm -rf "$RUN_CWD"
+mkdir -p "$RUN_CWD"
+for entry in bin/*; do
+    name="$(basename "$entry")"
+    case "$name" in
+        screenshot.png|pipeline_cache.bin) continue ;;
+    esac
+    ln -sfn "$(realpath "$entry")" "${RUN_CWD}/${name}"
+done
+if [ -f bin/pipeline_cache.bin ]; then
+    cp -f bin/pipeline_cache.bin "${RUN_CWD}/pipeline_cache.bin"
+fi
+
+run_app() {
+    local name="$1"; shift
+    set +e
+    (cd "$RUN_CWD" && rm -f screenshot.png && \
+        env VULKAN_HIDE_UI=1 VULKAN_NO_VEG=1 VULKAN_NO_TREES=1 \
+            VULKAN_BENCH_EXIT_AFTER="${FRAMES:-4}" \
+            "$@" timeout 300 "$APP_ABS" > "${OUT_ABS}/${name}.log" 2>&1)
+    local rc=$?
+    set -e
+    if [ "$rc" -ne 0 ]; then
+        echo "FAIL: app run '${name}' exited with status ${rc}" >&2
+        tail -20 "${OUT}/${name}.log" >&2 || true
+        exit 1
+    fi
+    local log="${OUT}/${name}.log"
+    if grep -nE 'Validation Error|VUID-|DEVICE_LOST' "$log" >/dev/null; then
+        echo "FAIL: validation error / device loss in ${name}" >&2
+        grep -nE 'Validation Error|VUID-|DEVICE_LOST' "$log" | head >&2
+        exit 1
+    fi
+    if [ -s "${RUN_CWD}/screenshot.png" ]; then
+        cp "${RUN_CWD}/screenshot.png" "${OUT}/${name}.png"
+    fi
+}
+
+# 1) Loaded vs procedural brick in the default Cube Test shape (index 0).
+run_app loaded_brick VULKAN_TEST_SCENE=1 \
+    VULKAN_TEST_MATERIAL_BASE=57 VULKAN_TEST_MATERIAL_PROC=0
+run_app procedural_brick VULKAN_TEST_SCENE=1 \
+    VULKAN_TEST_MATERIAL_BASE=57 VULKAN_TEST_MATERIAL_PROC=1
+LOG="${OUT}/procedural_brick.log"
+grep -q "\[MyApp::setup\] Test Objects scene selected: Cube" "$LOG" || {
+    echo "FAIL: default Test shape Cube not selected" >&2; exit 1; }
+grep -q "\[ProceduralMaterials\] generated base=57 name=Pavement_Brick_001" "$LOG" || {
+    echo "FAIL: procedural brick base 57 was not generated" >&2;
+    grep -n "ProceduralMaterials" "$LOG" | head >&2; exit 1; }
+load_count=$(grep -c "LocalScene::loadScene Ok!" "$LOG" || true)
+if [ "$load_count" -ne 1 ]; then
+    echo "FAIL: expected exactly one scene load in procedural brick run, got ${load_count}" >&2
+    exit 1
+fi
+if cmp -s "${OUT}/loaded_brick.png" "${OUT}/procedural_brick.png"; then
+    echo "FAIL: loaded and procedural brick screenshots are identical" >&2
+    exit 1
+fi
+
+# 2) Live edit of the brick profile: settle/throttle pump must regenerate
+#    without rebuilding the scene.
+FRAMES=12 run_app procedural_edit VULKAN_TEST_SCENE=1 \
+    VULKAN_TEST_MATERIAL_BASE=57 VULKAN_TEST_MATERIAL_PROC=1 \
+    VULKAN_PROCEDURAL_TEST_EDIT=brick
+LOG="${OUT}/procedural_edit.log"
+edit_count=$(grep -c "\[ProceduralMaterials\] generated base=57 " "$LOG" || true)
+if [ "$edit_count" -lt 2 ]; then
+    echo "FAIL: expected initial + live-edited generation of base 57, got ${edit_count}" >&2
+    grep -n "ProceduralMaterials" "$LOG" | head >&2
+    exit 1
+fi
+if ! grep -q "\[ProceduralMaterials\] headless live edit: brick base=57 (no scene rebuild)" "$LOG"; then
+    echo "FAIL: headless live edit did not run" >&2; exit 1
+fi
+if grep -q "LocalScene::loadScene Ok!" "$LOG" && [ "$(grep -c 'LocalScene::loadScene Ok!' "$LOG")" -ne 1 ]; then
+    echo "FAIL: live edit rebuilt the scene" >&2; exit 1
+fi
+
+# 3) Multi-material shape (Grass/Sand Sphere index 68 after Cube insertion): entry A procedural
+#    brick, entry B loaded Roof_Tiles_Terracotta_005, validating per-entry MSB
+#    in the explicit Texture Mixer.
+run_app multi_material VULKAN_TEST_SCENE=1 VULKAN_TEST_SHAPE=68 \
+    VULKAN_TEST_MATERIAL_BASE=57 VULKAN_TEST_MATERIAL_PROC=1 \
+    VULKAN_TEST_MATERIAL2_BASE=39 VULKAN_TEST_MATERIAL2_PROC=0
+LOG="${OUT}/multi_material.log"
+grep -q "Test Objects scene selected: Grass/Sand Sphere" "$LOG" || {
+    echo "FAIL: multi-material Test shape not selected" >&2; exit 1; }
+grep -q "generated base=57 " "$LOG" || {
+    echo "FAIL: procedural entry in multi-material mixer was not generated" >&2; exit 1; }
+
+# 4) One representative of every material family.
+run_app all_families VULKAN_PROCEDURAL_TEST_EDIT=all_families
+LOG="${OUT}/all_families.log"
+for base in 1 3 7 8 70 49 57 35 53 29 5 90 4; do
+    grep -q "generated base=${base} " "$LOG" || {
+        echo "FAIL: representative base ${base} was not generated" >&2; exit 1; }
+done
+
+# 5) Every one of the 113 source textures generates procedurally (including
+#    cache eviction when the 41-layer cache is full).
+run_app all_bases VULKAN_PROCEDURAL_TEST_EDIT=all_bases
+LOG="${OUT}/all_bases.log"
+gen_count=$(grep -c "\[ProceduralMaterials\] generated base=" "$LOG" || true)
+if [ "$gen_count" -lt 113 ]; then
+    echo "FAIL: expected all 113 bases generated (including startup base 0), got ${gen_count}" >&2
+    exit 1
+fi
+if ! grep -q "cache evicted base" "$LOG"; then
+    echo "FAIL: expected cache eviction coverage in all-bases run" >&2
+    exit 1
+fi
+
+# 6) Dynamic Materials scene: Open World terrain reused unchanged, stamped with
+#    the procedural LandBrush sentinel and every Material Group variation
+#    generated procedurally into the cache.
+FRAMES=3 run_app dynamic_materials VULKAN_DYNAMIC_MATERIALS=1 VULKAN_PROCEDURAL_STATS=1
+LOG="${OUT}/dynamic_materials.log"
+grep -q "\[MyApp::setup\] Dynamic Materials scene selected" "$LOG" || {
+    echo "FAIL: Dynamic Materials scene was not selected" >&2; exit 1; }
+grep -q "OpenWorld.loadScene: procedural terrain brushIndex" "$LOG" || {
+    echo "FAIL: Dynamic Materials terrain was not stamped with the procedural MSB sentinel" >&2;
+    grep -n "OpenWorld.loadScene" "$LOG" | head >&2; exit 1; }
+grep -q "(base 255)" "$LOG" || {
+    echo "FAIL: Dynamic Materials did not use the LandBrush sentinel base" >&2; exit 1; }
+gen_count=$(grep -c "\[ProceduralMaterials\] generated base=" "$LOG" || true)
+if [ "$gen_count" -lt 33 ]; then
+    echo "FAIL: expected startup + all material-group variations generated (>=33), got ${gen_count}" >&2
+    exit 1
+fi
+if ! grep -q "\[LocalScene\] raymarch root budget: 2/32" "$LOG"; then
+    echo "FAIL: Dynamic Materials did not reuse the Open World terrain/water roots" >&2;
+    grep -n "raymarch root budget" "$LOG" | head >&2 || true; exit 1;
+fi
+
+echo "ok: procedural textures (CPU catalogue/model test + all 113 GPU bases, loaded/procedural comparison, live edit, multi-material, Dynamic Materials, validation clean)"

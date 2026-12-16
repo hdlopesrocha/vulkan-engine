@@ -11,7 +11,7 @@
 // this shape; the camera frames it from +Z.
 class TestScene {
 public:
-    explicit TestScene(TestShape shape = TestShape::Octrahedron) : shape_(shape) {}
+    explicit TestScene(TestShape shape = TestShape::Cube) : shape_(shape) {}
 
     TestShape shape() const { return shape_; }
     void setShape(TestShape shape) { shape_ = shape; }
@@ -37,6 +37,14 @@ public:
             return makeSceneCameraPose(glm::vec3(0.0f, 64.0f, 290.0f),
                                        0.0f, -4.0f, 0.0f);
         }
+        // The plain Cube uses a three-quarter view so its three visible faces
+        // make loaded/procedural texture comparison immediately readable. The
+        // slightly lower aim centres the full 128 m box (the camera sits above
+        // its top face, so a look-at-origin frame clips the bottom corner).
+        if (shape == TestShape::Cube) {
+            return makeSceneCameraPose(glm::vec3(120.0f, 100.0f, 150.0f),
+                                       38.7f, -30.7f, 0.0f);
+        }
         // The analytic video cubes need a three-quarter view; the default
         // head-on frame would show only the front face.
         if (shape >= TestShape::VideoCube1 && shape <= TestShape::VideoCube3) {
@@ -60,5 +68,5 @@ public:
     }
 
 private:
-    TestShape shape_ = TestShape::Octrahedron;
+    TestShape shape_ = TestShape::Cube;
 };

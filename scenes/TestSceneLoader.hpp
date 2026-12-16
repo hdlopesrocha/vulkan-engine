@@ -7,6 +7,8 @@
 #include "TestObjectCatalog.hpp"
 
 #include "../models/tree/foliage/FoliageTreeFamily.hpp"
+#include "TestShapeMaterials.hpp"
+#include <array>
 
 // Test-object scene loader. In single-shape mode it clears the target layers
 // and stamps exactly one TestShape at the world origin; otherwise it keeps the
@@ -20,6 +22,10 @@ public:
         TestObjectCatalog::setTextConfig(config);
     }
     const TestTextConfig& textConfig() const { return textConfig_; }
+    void setMaterialBrushes(const std::array<int, 2>& brushes) {
+        materialBrushes_ = brushes;
+    }
+    const std::array<int, 2>& materialBrushes() const { return materialBrushes_; }
 
     void loadScene(
         std::vector<Octree*>& octrees,
@@ -56,6 +62,7 @@ public:
         if (&videoLayer != &opaqueLayer) rebase(videoLayer);
 
         treeFoliage_.reset();
+        TestObjectCatalog::setMaterialBrushes(materialBrushes_);
         applySelectedShape(scene_.shape(), opaqueLayer, opaqueUpdateHandler,
                            opaqueDeleteHandler, videoLayer,
                            videoUpdateHandler, videoDeleteHandler);
@@ -113,6 +120,8 @@ private:
 
     TestScene scene_;
     TestTextConfig textConfig_;
+    std::array<int, 2> materialBrushes_{
+        kNoTestMaterialOverride, kNoTestMaterialOverride};
     // Leaves are instanced cards, not SDF volumes. The asset retains the
     // generated tree and the exact stamp transform so MyApp can rebuild cards
     // from the shared foliage settings.

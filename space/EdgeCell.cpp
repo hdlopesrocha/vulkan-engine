@@ -1,4 +1,5 @@
 #include "EdgeCell.hpp"
+#include "../types/BrushIndex.hpp"
 #include "OctreeNode.hpp"
 #include "../math/BrushMode.hpp"
 #include "../sdf/core/SDF.hpp"
@@ -19,7 +20,7 @@ bool EdgeCell::isSurface() const {
     return node != NULL
         && node->getType() == SpaceType::Surface
         && SDF::eval(node->sdf) == SpaceType::Surface
-        && node->brushIndex > DISCARD_BRUSH_INDEX;
+        && isValidBrush(node->brushIndex);
 }
 
 bool EdgeCell::ownerLess(const EdgeCell &a, const EdgeCell &b) {

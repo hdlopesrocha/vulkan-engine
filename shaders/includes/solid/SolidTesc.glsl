@@ -36,10 +36,10 @@ float computeEdgeTess(vec3 a, vec3 b, int brushA, int brushB) {
     // min() is symmetric, so both adjacent patches — which may list the
     // shared edge's vertices in opposite order — select the same material.
     int edgeBrush;
-    if (brushA >= 0 && brushB >= 0)  edgeBrush = min(brushA, brushB);
-    else if (brushA >= 0)            edgeBrush = brushA;
-    else if (brushB >= 0)            edgeBrush = brushB;
-    else                             edgeBrush = 0;
+    if (brushIsValid(brushA) && brushIsValid(brushB)) edgeBrush = min(brushA, brushB);
+    else if (brushIsValid(brushA)) edgeBrush = brushA;
+    else if (brushIsValid(brushB)) edgeBrush = brushB;
+    else edgeBrush = 0;
 
     float nearDist = ubo.tessNearDist;
     float farDist  = ubo.tessFarDist;
@@ -48,12 +48,12 @@ float computeEdgeTess(vec3 a, vec3 b, int brushA, int brushB) {
     // Per-edge tessellation enable: if globally off or this edge's material
     // does not request tessellation, return 1.0.  Both adjacent patches
     // compute the same edgeBrush so they reach the same decision.
-    if (ubo.tessellationEnabled == 0u || !materialNamed(materials[edgeBrush]).mappingEnabled)
+    if (ubo.tessellationEnabled == 0u || !materialNamed(materials[brushBaseIndex(edgeBrush)]).mappingEnabled)
         return 1.0;
 
-    float minLevel = materialNamed(materials[edgeBrush]).minLevel * factor_g;
-    float maxLevel = materialNamed(materials[edgeBrush]).maxLevel * factor_g;
-    float matBoost = materialNamed(materials[edgeBrush]).tessLevel;
+    float minLevel = materialNamed(materials[brushBaseIndex(edgeBrush)]).minLevel * factor_g;
+    float maxLevel = materialNamed(materials[brushBaseIndex(edgeBrush)]).maxLevel * factor_g;
+    float matBoost = materialNamed(materials[brushBaseIndex(edgeBrush)]).tessLevel;
 
     float da = length(a - ubo.viewPosition);
     float db = length(b - ubo.viewPosition);
@@ -75,11 +75,11 @@ void main() {
     int i1 = pc_inBrushIndex[1];
     int i2 = pc_inBrushIndex[2];
 
-    int u0 = (i0 >= 0) ? i0 : -1;
+    int u0 = brushIsValid(i0) ? i0 : -1;
     int u1 = -1;
     int u2 = -1;
-    if (i1 >= 0 && i1 != u0) u1 = i1;
-    if (i2 >= 0 && i2 != u0 && i2 != u1) u2 = i2;
+    if (brushIsValid(i1) && i1 != u0) u1 = i1;
+    if (brushIsValid(i2) && i2 != u0 && i2 != u1) u2 = i2;
 
     // Store the unique indices (use -1 for empty slots)
     tc_fragBrushIndex[gl_InvocationID] = ivec3(u0, u1, u2);
@@ -87,16 +87,16 @@ void main() {
     // Carry the texture-coordinate technique of each unique slot, parallel to
     // the brush slots above (same patch-uniform value on every invocation).
     tc_fragTextureTypes[gl_InvocationID] = ivec3(
-        (i0 >= 0) ? pc_inTextureType[0] : 0,
-        (i1 >= 0 && i1 != u0) ? pc_inTextureType[1] : 0,
-        (i2 >= 0 && i2 != u0 && i2 != u1) ? pc_inTextureType[2] : 0);
+        brushIsValid(i0) ? pc_inTextureType[0] : 0,
+        (brushIsValid(i1) && i1 != u0) ? pc_inTextureType[1] : 0,
+        (brushIsValid(i2) && i2 != u0 && i2 != u1) ? pc_inTextureType[2] : 0);
 
     // Map this corner's barycentric basis into the matching unique-slot.
     // Vertices with brushIndex < 0 (underground) get zero weight so they
     // never bleed the fallback material (index 0 = bricks) into the blend.
     int myIdx = pc_inBrushIndex[gl_InvocationID];
     vec3 texWeights = vec3(0.0);
-    if (myIdx >= 0) {
+    if (brushIsValid(myIdx)) {
         if (myIdx == u0) texWeights.x = 1.0;
         else if (myIdx == u1) texWeights.y = 1.0;
         else if (myIdx == u2) texWeights.z = 1.0;

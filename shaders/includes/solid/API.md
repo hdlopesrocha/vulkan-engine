@@ -36,9 +36,9 @@ Required before inclusion:
 
 ### Tessellation stages
 
-- `float computeEdgeTess(vec3 a, vec3 b, int brushA, int brushB)` — per-edge tessellation level from distance and the deterministic lower brush index; symmetric for adjacent patches.
-- `void main()` — `SolidTesc.glsl`: passes varyings through, compresses the three brush indices to up to three unique slots, writes per-edge/inside tess levels.
-- `void main()` — `SolidTese.glsl`: barycentric interpolation, material displacement, world position/normal/UV and the fragment varyings (or `VARY_POSWORLD` only under `SHADOW_PASS`).
+- `float computeEdgeTess(vec3 a, vec3 b, int brushA, int brushB)` — per-edge tessellation level from distance and the deterministic lower valid brush index (`brushIsValid()` accepts negative procedural brushes); uses `brushBaseIndex()` for the material record; symmetric for adjacent patches.
+- `void main()` — `SolidTesc.glsl`: passes varyings through, compresses the three brush indices (MSB preserved) to up to three unique slots, writes per-edge/inside tess levels.
+- `void main()` — `SolidTese.glsl`: barycentric interpolation, material displacement, world position/normal/UV and the fragment varyings (or `VARY_POSWORLD` only under `SHADOW_PASS`); preserves full brush indices in `fragTexIndices` and uses `brushBaseIndex()` for material settings.
 
 ### Surface shading
 
@@ -53,13 +53,13 @@ Required before inclusion:
 - `void mixNormalize(inout MaterialMixResult r)` — renormalizes to sum 1; produces one fallback contribution when the result is empty or weightless.
 - `float mixHeightGate(vec4 height, float worldY)` — `smoothstep(heightMin, heightMax)` faded by `heightInfluence`; influence `0` disables the gate and returns 1.
 - `void mixPartition(float a, float b, int count, out float w[4])` — smooth 2/3/4-way partition whose weights sum to 1 by construction.
-- `void mixEvaluateGroup(uint groupId, uint pin, vec3 worldPos, vec3 geomN, float worldY, float terrainWeight, inout MaterialMixResult r)` — level 1: shaped noise → partition → per-variation `weight * 2^(2*bias)` → the pinned variation is raised to at least 0.5 and the others scaled by `variationInfluence`, then height-gated and accumulated with the group's `textureScale`.
-- `MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN, float worldY)` — full resolution of one brush: direct (one contribution), group (level 1), terrain mix (level 2 → level 1 per participating group) or texture mix (explicit authored weights from binding 18). Returns normalized, at most four contributions.
-- `int mixPrimaryGroup(int brush)` — primary Material Group id of a brush (`-1` for direct materials; first entry's group for a texture mix); used by the grass tint without re-running the mix.
-- `uvec2 mixDebugIds(int brush)` — `{mode, index}` of a brush: mode `0` direct, `1` group (index = group id), `2` terrain mix (index = terrain mixer id).
-- `vec4 mixTerrainGroupWeights(int brush, vec3 worldPos, vec3 geomN, float worldY)` — level-2 partition weights (debug view 67); `vec4(0)` for non-terrain-mix brushes.
-- `vec4 mixGroupVariationWeights(int brush, vec3 worldPos, vec3 geomN, float worldY)` — level-1 variation weights of the primary group (debug view 66); `vec4(0)` for direct brushes.
-- `vec4 mixVegetationDensity(int brush, vec3 worldPos, vec3 geomN, float worldY)` — `{grass, bush, ground, tree}` density weighted by the resolved contributions (for texture mixes the mixer entry's own vegetation vector is used); the retained GPU placement path uses component `x`.
+- `void mixEvaluateGroup(uint groupId, uint pin, vec3 worldPos, vec3 geomN, float worldY, float terrainWeight, bool procedural, inout MaterialMixResult r)` — level 1: shaped noise → partition → per-variation `weight * 2^(2*bias)` → the pinned variation is raised to at least 0.5 and the others scaled by `variationInfluence`, then height-gated and accumulated with the group's `textureScale`; each variation material gets `brushMakeProcedural(base)` when `procedural` is set.
+- `MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN, float worldY)` — full resolution of one brush: direct (one contribution), group (level 1), terrain mix (level 2 → level 1 per participating group) or texture mix (explicit authored weights from binding 18). Masks `brushBaseIndex()` for table lookups and propagates `brushIsProcedural()` through direct/group/terrain mixes; explicit Texture Mixer entries may carry per-entry MSB (a procedural brush also propagates the MSB to entries without one). Returns normalized, at most four contributions.
+- `int mixPrimaryGroup(int brush)` — primary Material Group id of a brush (`-1` for direct materials; first entry's group for a texture mix); used by the grass tint without re-running the mix; masks the base index.
+- `uvec2 mixDebugIds(int brush)` — `{mode, index}` of a brush: mode `0` direct, `1` group (index = group id), `2` terrain mix (index = terrain mixer id), `3` explicit texture mix; masks the base index.
+- `vec4 mixTerrainGroupWeights(int brush, vec3 worldPos, vec3 geomN, float worldY)` — level-2 partition weights (debug view 67); `vec4(0)` for non-terrain-mix brushes; masks the base index.
+- `vec4 mixGroupVariationWeights(int brush, vec3 worldPos, vec3 geomN, float worldY)` — level-1 variation weights of the primary group (debug view 66); `vec4(0)` for direct brushes; masks the base index.
+- `vec4 mixVegetationDensity(int brush, vec3 worldPos, vec3 geomN, float worldY)` — `{grass, bush, ground, tree}` density weighted by the resolved contributions (for texture mixes the mixer entry's own vegetation vector is used); the retained GPU placement path uses component `x`; masks the base index.
 
 ### Per-corner sampling (`MaterialMixSample.glsl`)
 
@@ -92,8 +92,10 @@ Mixing records (std430, sizes asserted by the C++ mirrors in `vulkan/ssbo/`):
 | `MaterialGroupGpu` | `GroupMixerGpu mixer`, `MaterialVariationGpu variations[4]`, `uvec4 counts` (x = variation count), `vec4 params` (x = variationInfluence, y = textureScale), `vec4 vegetation` (grass/bush/ground/tree), `vec4 vegetationTint` (rgb tint, w canopy) | 224 B |
 | `TerrainGroupEntryGpu` | `uint group`, `uint primaryMaterial`, `float weight`, `uint flags` | 16 B |
 | `TerrainMixerGpu` | `GroupMixerGpu mixer`, `TerrainGroupEntryGpu groups[4]`, `uvec4 counts` (x = group count) | 176 B |
-| `MaterialMixRefGpu` | `uint mode` (0 direct, 1 group, 2 terrain mix), `uint index`, `uint primary`, `uint flags` | 16 B; one per brush index |
-| `MixContribution` | `int material`, `int group` (`-1` = direct), `float weight`, `float scale` | contribution of the resolved result |
+| `MaterialMixRefGpu` | `uint mode` (0 direct, 1 group, 2 terrain mix, 3 explicit texture mix), `uint index`, `uint primary`, `uint flags` | 16 B; one per base brush index |
+| `TextureMixerEntryGpu` | `uint material`, `float weight`, `uint group`, `uint flags`, `vec4 vegetation`, `vec4 tintCanopy` | 48 B; `material` may carry the procedural MSB per entry |
+| `TextureMixerGpu` | `TextureMixerEntryGpu entries[4]`, `uvec4 counts` (x = contribution count) | 208 B; binding 18 |
+| `MixContribution` | `int material`, `int group` (`-1` = direct), `float weight`, `float scale` | contribution of the resolved result; `material` may carry the procedural MSB |
 | `MaterialMixResult` | `MixContribution contributions[4]`, `int count` | at most `MATERIAL_MIX_MAX_CONTRIBUTIONS` = 4 |
 | `CornerMix` | albedo/normal/roughness/AO, mapping and material parameter vectors, `foliageWeight`, dominant material/group, group id/weight arrays and the vegetation/canopy fields | per-corner output of `evaluateCornerMix()` |
 
@@ -106,8 +108,8 @@ The stage interfaces use the location constants from [`../Locations.glsl`](../Lo
 - `shadeSolidSurface()` requires the caller's varyings, `ubo`, textures, `solidShadowTrace()` (and `solidShadowTraceRange()` on the octree path) and the triplanar helpers in scope. It loops every enabled directional/point light in `ubo.lightCounts` (per-light SDF shadows, finite-length for point lights), then writes `outColor` and can return early for debug views.
 - Raster and octree paths must evaluate the same displacement: the TES applies `(height - 0.5) * tessHeightScale`; `materialDisplacementLod()` is the explicit-LOD twin used where implicit derivatives are invalid.
 - `Triplanar.glsl` UV math must match [`../Common.glsl`](../Common.glsl) (`sampleHeightTriplanarW`) so height and albedo align.
-- Mixing is **two levels only** and never generates a combined texture. The octree keeps one `int` brush index per vertex; bindings 15–17 resolve it. A brush with no record resolves as `mode == 0` and costs one contribution.
-- `mixEvaluateBrush()` must be called with the **undisplaced** world position and the geometric normal; the mask is world-space and chunk-independent, so borders agree. CPU consumers (`materials/MaterialMixEvaluator`) mirror the same math and the same noise slices.
+- Mixing is **two levels only** and never generates a combined texture. The octree keeps one `int` brush index per vertex; the MSB marks a procedural counterpart (`BrushIndex.glsl`), the base index selects the record through bindings 15–17 and the mix result propagates the MSB (or preserves per-entry MSB in binding 18 texture mixers). A brush with no record resolves as `mode == 0` and costs one contribution. Material records always use `brushBaseIndex()`; texture fetches use `brushLayer()`.
+- `mixEvaluateBrush()` must be called with the **undisplaced** world position and the geometric normal; the mask is world-space and chunk-independent, so borders agree. CPU consumers (`materials/MaterialMixEvaluator` / `TextureMaterialMixer`) mirror the same math/slices and validate brush indices with the `types/BrushIndex.hpp` helpers, masking the MSB for tables and preserving it for procedural selection.
 - `evaluateCornerMix()` is invoked once per distinct corner by `SolidSurface.glsl`: identical `(brush, mapping mode)` corners and zero-weight corners reuse an evaluated corner, so uniform patches cost one evaluation and real seams at most three.
 - Contributions are normalized and capped at four; albedo blends all of them, normals only those carrying at least `max(dominantWeight * 0.35, 0.02)`, and roughness/AO only the dominant one. Material parameters are weighted per corner and barycentric-blended by `shadeSolidSurface()`, never inherited from a single material.
 - The four mixing bindings must always be written, even before `MaterialMixManager` is ready: `SceneRenderer` binds valid fallbacks at init (the texture arrays and materials buffer) and replaces them on the texture-refresh path.

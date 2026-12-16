@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <memory>
 #include <string>
@@ -8,6 +9,7 @@
 #include "../math/Camera.hpp"
 #include "../types/TestTextConfig.hpp"
 #include "../utils/TestShape.hpp"
+#include "TestShapeMaterials.hpp"
 #include "../world/World.hpp"
 
 class SceneLoaderCallback;
@@ -53,6 +55,13 @@ public:
     const TestTextConfig& testTextConfig() const { return testTextConfig_; }
     void setTestTextConfig(const TestTextConfig& config) { testTextConfig_ = config; }
 
+    const std::array<int, 2>& testMaterialBrushes() const {
+        return testMaterialBrushes_;
+    }
+    void setTestMaterialBrushes(const std::array<int, 2>& brushes) {
+        testMaterialBrushes_ = brushes;
+    }
+
     bool contentReady() const {
         return contentReady_.load(std::memory_order_acquire);
     }
@@ -78,9 +87,11 @@ private:
     std::unique_ptr<World> world_;
     Camera camera_;
     Camera initialCamera_;
-    TestShape testShape_ = TestShape::Octrahedron;
+    TestShape testShape_ = TestShape::Cube;
     tree::TreeParameters treeParams_;
     TestTextConfig testTextConfig_;
+    std::array<int, 2> testMaterialBrushes_{
+        kNoTestMaterialOverride, kNoTestMaterialOverride};
     std::unique_ptr<SceneLoaderCallback> loader_;
     std::atomic<bool> contentReady_{false};
 };

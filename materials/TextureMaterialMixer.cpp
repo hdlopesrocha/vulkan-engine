@@ -1,4 +1,5 @@
 #include "TextureMaterialMixer.hpp"
+#include "../types/BrushIndex.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -74,7 +75,7 @@ bool TextureMaterialMixer::normalize() {
 bool TextureMaterialMixer::valid(uint32_t materialCount) const {
     if (entries.empty() || entries.size() > kMaxContributions) return false;
     for (const Entry& entry : entries) {
-        if (materialCount != 0 && entry.material >= materialCount) return false;
+        if (materialCount != 0 && static_cast<uint32_t>(brushBaseIndex(static_cast<int>(entry.material))) >= materialCount) return false;
         if (!std::isfinite(entry.weight) || entry.weight < 0.0f) return false;
     }
     return weightSum(*this) > kEpsilon;

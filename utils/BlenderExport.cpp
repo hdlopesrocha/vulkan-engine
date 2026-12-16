@@ -1,4 +1,5 @@
 #include "BlenderExport.hpp"
+#include "../types/BrushIndex.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -434,7 +435,7 @@ void appendGeometry(MeshBuffers& out, const Geometry& geometry,
         out.uvs.push_back(v.texCoord.x);
         out.uvs.push_back(v.texCoord.y);
         if (withMaterial) {
-            const int index = std::max(0, v.brushIndex);
+            const int index = isValidBrush(v.brushIndex) ? brushBaseIndex(v.brushIndex) : 0;
             out.textureIndex.push_back(float(index));
             out.hsv.push_back(v.hsv.x);
             out.hsv.push_back(v.hsv.y);

@@ -17,10 +17,12 @@ Compute shader passes. Each subfolder mirrors the C++ system that dispatches it,
 | `video/` | Packed 4:2:0 to RGBA8 video frame conversion and a derived R8 roughness map (`VideoYuvToRgba.comp`; the video layer and shape shaders read the roughness channel, relief comes from the Albedo bump path). |
 | `weather/` | Fractal aurora generation: chaos-game density/address accumulation (`AuroraAccumulate.comp`) and Gaussian-glow resolve into the 3-layer `RGBA32F` aurora texture array (`AuroraResolve.comp`), sampled by the sky shaders at binding 33. |
 | `wind/` | Wind-trail particle simulation advanced in the shared fBm wind field (`WindParticles.comp`). |
+| `procedural/` | GPU per-texture procedural material generator: surface/albedo pass (`ProceduralTextureSurface.comp`, bakes a seamless 3D SDF field's top surface + SDF cavity AO), height-derived normal/height/roughness/AO pass (`ProceduralTextureNormal.comp`, combines SDF AO with height-cavity AO) and combined lit preview (`ProceduralTexturePreview.comp`); dispatched by [`services/ProceduralMaterialGenerator.cpp`](../../services/ProceduralMaterialGenerator.cpp). |
 
 ## Notes
 
-- Workgroup sizes are declared in each shader (`local_size_x = 64` for most, 16x16 for `TextureMixer`); host dispatch counts derive from them.
+- Workgroup sizes are declared in each shader (`local_size_x = 64` for most, 16x16 for `TextureMixer`, 8x8 for the procedural material passes); host dispatch counts derive from them.
+- The procedural passes write mapped cache layers of the existing `TextureArrayManager` arrays through single-layer storage views, share one RGBA32F surface intermediate and one RGBA8 preview image, and run surface -> normal plus optional preview per generation; see [`procedural/README.md`](procedural/README.md) and [`../../docs/procedural_materials.md`](../../docs/procedural_materials.md).
 - Dispatches are recorded on the application's compute queue and pools, not the graphics queue; the consumer renderer or service is named in each row.
 - The octree passes are bit-exactness-sensitive ports of CPU code; see [`docs/gpu_octree_meshing.tex`](../../docs/gpu_octree_meshing.tex) and [`docs/virtual_refinement.md`](../../docs/virtual_refinement.md).
 - Passes that produce frame data (indirect, wind, vegetation) keep persistent device-local state instead of per-frame copies; their buffer layouts are declared in [`../includes/`](../includes/) and [`../ubo/`](../ubo/).

@@ -1,4 +1,5 @@
 #include "MaterialMixEvaluator.hpp"
+#include "../types/BrushIndex.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -188,14 +189,16 @@ MaterialMixSampleCpu MaterialMixEvaluator::evaluate(uint32_t brush,
                                                     const glm::vec3& position,
                                                     const glm::vec3& normal) const {
     MaterialMixSampleCpu out;
-    const MaterialMixReference ref = library_.resolve(brush);
+    const uint32_t baseBrush = static_cast<uint32_t>(
+        brushBaseIndex(static_cast<int>(brush)));
+    const MaterialMixReference ref = library_.resolve(baseBrush);
     if (ref.mode == MaterialMixMode::Direct) {
-        accumulate(out, brush, -1, 1.0f, 1.0f);
+        accumulate(out, ref.primary != 0u ? ref.primary : baseBrush, -1, 1.0f, 1.0f);
         return out;
     }
     if (ref.mode == MaterialMixMode::Group) {
         evaluateGroup(ref.index, ref.primary, position, normal, 1.0f, out);
-        if (out.count == 0) accumulate(out, ref.primary != 0u ? ref.primary : brush,
+        if (out.count == 0) accumulate(out, ref.primary != 0u ? ref.primary : baseBrush,
                                        static_cast<int>(ref.index), 1.0f, 1.0f);
         float sum = 0.0f;
         for (int i = 0; i < out.count; ++i) sum += out.contributions[i].weight;
@@ -205,7 +208,7 @@ MaterialMixSampleCpu MaterialMixEvaluator::evaluate(uint32_t brush,
     }
     if (ref.mode == MaterialMixMode::TextureMix) {
         if (ref.index >= library_.textureMixerCount()) {
-            accumulate(out, ref.primary != 0u ? ref.primary : brush, -1, 1.0f, 1.0f);
+            accumulate(out, ref.primary != 0u ? ref.primary : baseBrush, -1, 1.0f, 1.0f);
             return out;
         }
         const TextureMaterialMixer& mixer = library_.textureMixer(ref.index);
@@ -213,7 +216,7 @@ MaterialMixSampleCpu MaterialMixEvaluator::evaluate(uint32_t brush,
         for (const TextureMaterialMixer::Entry& entry : mixer.entries)
             total += std::max(entry.weight, 0.0f);
         if (total <= 1.0e-6f) {
-            accumulate(out, ref.primary != 0u ? ref.primary : brush, -1, 1.0f, 1.0f);
+            accumulate(out, ref.primary != 0u ? ref.primary : baseBrush, -1, 1.0f, 1.0f);
             return out;
         }
         for (const TextureMaterialMixer::Entry& entry : mixer.entries)
@@ -223,7 +226,7 @@ MaterialMixSampleCpu MaterialMixEvaluator::evaluate(uint32_t brush,
     }
 
     if (ref.index >= library_.terrainMixerCount()) {
-        accumulate(out, ref.primary != 0u ? ref.primary : brush, -1, 1.0f, 1.0f);
+        accumulate(out, ref.primary != 0u ? ref.primary : baseBrush, -1, 1.0f, 1.0f);
         return out;
     }
     const TerrainGroupMixer& mixer = library_.terrainMixer(ref.index);
@@ -243,7 +246,7 @@ MaterialMixSampleCpu MaterialMixEvaluator::evaluate(uint32_t brush,
     if (total <= 1.0e-5f) {
         accumulate(out, mixer.groups[0].primaryMaterial != 0u
                             ? mixer.groups[0].primaryMaterial
-                            : (ref.primary != 0u ? ref.primary : brush),
+                            : (ref.primary != 0u ? ref.primary : baseBrush),
                    -1, 1.0f, 1.0f);
         return out;
     }
@@ -255,7 +258,7 @@ MaterialMixSampleCpu MaterialMixEvaluator::evaluate(uint32_t brush,
                       position, normal, gw, out);
     }
     if (out.count == 0)
-        accumulate(out, ref.primary != 0u ? ref.primary : brush,
+        accumulate(out, ref.primary != 0u ? ref.primary : baseBrush,
                    static_cast<int>(ref.index), 1.0f, 1.0f);
     float sum = 0.0f;
     for (int i = 0; i < out.count; ++i) sum += out.contributions[i].weight;
@@ -266,7 +269,7 @@ MaterialMixSampleCpu MaterialMixEvaluator::evaluate(uint32_t brush,
 
 glm::vec4 MaterialMixEvaluator::terrainGroupWeights(
     uint32_t brush, const glm::vec3& position, const glm::vec3& normal) const {
-    const MaterialMixReference ref = library_.resolve(brush);
+    const MaterialMixReference ref = library_.resolve(static_cast<uint32_t>(brushBaseIndex(static_cast<int>(brush))));
     if (ref.mode != MaterialMixMode::TerrainMix ||
         ref.index >= library_.terrainMixerCount())
         return glm::vec4(0.0f);
@@ -288,7 +291,7 @@ glm::vec4 MaterialMixEvaluator::terrainGroupWeights(
 
 glm::vec4 MaterialMixEvaluator::groupVariationWeights(
     uint32_t brush, const glm::vec3& position, const glm::vec3& normal) const {
-    const MaterialMixReference ref = library_.resolve(brush);
+    const MaterialMixReference ref = library_.resolve(static_cast<uint32_t>(brushBaseIndex(static_cast<int>(brush))));
     uint32_t groupId = 0;
     uint32_t pin = 0;
     if (ref.mode == MaterialMixMode::Group) {

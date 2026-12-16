@@ -218,15 +218,17 @@ Draws the top-left performance overlay from an app-filled snapshot (`StatsOverla
 
 ### `TestSceneWidget` (`TestSceneWidget.hpp`)
 
-`TestShape` dropdown plus the single-glyph inputs for the active TestScene tab.
+`TestShape` dropdown, per-role material pickers and the single-glyph inputs for the active TestScene tab.
 
 - `using ShapeCallback = std::function<void(TestShape)>` — shape selection callback type.
 - `using TextConfigCallback = std::function<void(const TestTextConfig&)>` — text-glyph edit callback type.
-- `TestSceneWidget(ShapeCallback onShapeSelected, TextConfigCallback onTextConfigChanged = {})` — stores the callbacks (not owned); they only record the request.
-- `void render() override` — draws the dropdown; when `TestShape::Text` is selected, also draws the character, font (discovered `assets/fonts/` TTF/OTF plus a custom path), height, width (0 = auto) and extrusion depth controls. Edits are deferred until the control is released.
+- `using MaterialBrushCallback = std::function<void(const std::array<int, 2>&)>` — per-role material pick callback type.
+- `TestSceneWidget(ShapeCallback onShapeSelected, TextConfigCallback onTextConfigChanged = {}, MaterialBrushCallback onMaterialBrushesChanged = {})` — stores the callbacks (not owned); they only record the request.
+- `void render() override` — draws the dropdown and material pickers (`drawMaterialPickers()`); when `TestShape::Text` is selected, also draws the character, font (discovered `assets/fonts/` TTF/OTF plus a custom path), height, width (0 = auto) and extrusion depth controls. Edits are deferred until the control is released.
 - `void setSelected(TestShape shape)` — current selection.
 - `void setSceneActive(bool active)` — gates the panel to an active TestScene tab.
 - `void setTextConfig(const TestTextConfig& config)` / `const TestTextConfig& textConfig() const` — current text-glyph inputs.
+- `void setMaterialBrushes(const std::array<int, 2>& brushes)` / `const std::array<int, 2>& materialBrushes() const` — per-role loaded/procedural brush indices (`kNoTestMaterialOverride` keeps the shape default). The pickers are driven by `TestShapeMaterials.hpp`: video shapes have zero roles, most shapes one and multi-material shapes two; entries are sorted by base brushIndex ignoring the MSB with loaded and procedural variants adjacent, plus **Reset Material Picks**.
 
 ### `TextureViewerWidget` (`textures/TextureViewerWidget.hpp`)
 
@@ -262,6 +264,11 @@ Generated-tree parameter editor with a local skeleton/foliage preview and deferr
 - `void setSceneActive(bool active)` — gates drawing to Test tabs.
 - `void setTreeActive(bool active)` — enables the preview controls while a tree `TestShape` is active.
 - `void setBusy(bool busy)` — marks a content rebuild in flight.
+
+### `ProceduralMaterialsWidget` (`ProceduralMaterialsWidget.hpp`)
+Per-texture GPU procedural material editor, registered with `WidgetManager` under the exact title **Procedural Materials**.
+- `ProceduralMaterialsWidget(ProceduralMaterialGenerator* generator, TextureArrayManager* textures, Settings* settings, Brush3dManager* brushManager, const MaterialMixLibrary* mixLibrary = nullptr)` — all dependencies borrowed (not owned); the optional mix library supplies Material Group membership.
+- `void render() override` — draws the selected source-material combo over the 113 catalogue entries with base/procedural brushIndex readout, cache slot/layer/status, Material Group membership with jump buttons, **Use as Procedural Brush**, **Use as Loaded Brush** and **Reset to Catalogue Defaults**; subtype and seed; all colour, pattern-structure, imperfection and surface-response controls; a seven-tab preview using the actual generated resources (Combined GPU lit preview via the shared generator preview descriptor, Albedo, Normal, Height, Roughness, AO, Loaded Albedo); and resolution/profiling readouts (512/1024/2048 selector mapped to `Settings::textureArraySize`, generator stats including generations/dispatches/evictions, stage timings, memory and cache-layer counts). Every edit calls `ProceduralMaterialGenerator::notifyEdited(selectedBase)` and `selectPreview(selectedBase)`; no application restart or terrain rebuild is required.
 
 ### `VideoTextureWidget` (`VideoTextureWidget.hpp`)
 
@@ -318,7 +325,7 @@ None; every public entry point is a class or struct member listed above.
 ## Contracts
 
 - **Build gating:** the folder is compiled only with `-DUSE_IMGUI`; the standalone `bin/server` object set excludes `widgets/*.o`.
-- **Ownership:** widgets never own the state they edit. `Settings`, `Camera`, `Light`, `Scene`, renderers, managers and callbacks are borrowed; only `VideoTextureWidget` and `ImpostorWidget` share services through `std::shared_ptr`. `FoliageWidget` borrows its `FoliageRenderer`, `FoliageSettings` and optional `FoliageSystem`.
+- **Ownership:** widgets never own the state they edit. `Settings`, `Camera`, `Light`, `Scene`, renderers, managers and callbacks are borrowed; only `VideoTextureWidget` and `ImpostorWidget` share services through `std::shared_ptr`. `FoliageWidget` borrows its `FoliageRenderer`, `FoliageSettings` and optional `FoliageSystem`. `ProceduralMaterialsWidget` borrows the generator, texture array manager, Settings, brush manager and optional `MaterialMixLibrary`.
 - **Weather composition:** [`weather/WeatherWidget`](weather/API.md) owns its `LightWidget`/`SkyWidget`/`NightWidget`/`StarWidget`/`MoonWidget`/`AuroraWidget`/`CloudWidget`/`AtmosphereWidget`/`AtmosphericSdfWidget`/`WaterWidget`/`WindWidget`/`WindParticlesWidget` children ([`weather/components/`](weather/components/API.md)) as `std::unique_ptr` and calls their `renderContent()` entry points inside tabs; those child windows are not registered separately.
 - **Registry lifetime:** `WidgetManager::addWidget` takes `shared_ptr` and is the owner of the panel objects; it still does not own the edited application state.
 - **Initial visibility:** `Widget` starts hidden; panels that must be visible on startup (e.g. `GraphicsQualityWidget`) set `isOpen` themselves.

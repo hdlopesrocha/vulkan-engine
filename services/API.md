@@ -121,6 +121,24 @@ GPU water-droplet simulation (spawn/integrate/spatial hash/contact solve/finaliz
 - `bool ready() const`
 - `VkBuffer stateBuffer() const`
 
+### `ProceduralMaterialGenerator` (`ProceduralMaterialGenerator.hpp`)
+GPU-only per-texture procedural material generator for the 113 source materials; writes generated albedo/normal/height/roughness/AO into cache layers of the existing material arrays and a shared combined preview.
+- Constants: `static constexpr uint32_t kBaseMaterialCount = 113`, `kStageCount = 2`.
+- `bool initialize(VulkanApp* app, TextureArrayManager* textures, MaterialManager* materialManager, const MaterialMixLibrary* mixLibrary, BrushMap* brushMap, uint32_t sourceCount, const std::vector<uint32_t>& poolLayers)` — creates the 8-binding compute descriptor layout (binding 0 192-byte params SSBO; 1 RGBA32F surface intermediate; 2–6 RGBA8 albedo/normal/height/roughness/AO slot views; 7 shared RGBA8 preview output), three pipelines (surface, normal, preview), descriptors and timestamp queries; validates pool layers, publishes loaded fallback mappings and generates base 0. Returns false on invalid input.
+- `void shutdown(VulkanApp* app)` — releases generator-owned intermediates, preview image/sampler, output views, parameter buffer and query pool while the device is valid.
+- `bool ready() const`, `uint32_t baseCount() const`, `uint32_t poolSlotCount() const`, `uint32_t poolLayer(uint32_t slot) const`, `uint32_t resolution() const`.
+- `ProceduralTextureSettings& settings(uint32_t base)`, `const ProceduralTextureSettings& settings(uint32_t base) const` — editable profiles for base 0..112.
+- `int slotForBase(uint32_t base) const`, `uint32_t layerForBase(uint32_t base) const`, `bool isBaseGenerated(uint32_t base) const`, `bool isBaseDirty(uint32_t base) const`, `uint32_t generatedBaseCount() const`.
+- `void resetBase(uint32_t base)` — restores authored catalogue defaults and queues regeneration; `void notifyEdited(uint32_t base)` — coalesces/throttles the next GPU update; `void selectPreview(uint32_t base)` — chooses the combined-preview target and assigns a cache slot.
+- `void ensureBase(uint32_t base, bool generateNow = false)`, `void ensureBrush(int brush, bool generateNow = false)`, `void ensureAllGroupMaterials(bool generateNow = false)` — assign cache slots for every base needed by a brush (Material Group, terrain-mixer and explicit texture-mixer members are resolved through `MaterialMixLibrary`), evicting LRU slots when full; `generateNow` generates them synchronously.
+- `void update(VulkanApp* app, float deltaSeconds)` — per-frame pump; coalesces/throttles edits (defaults 80 ms interval / 30 ms settle), refreshes the selected preview and runs at most one pending profile generation per call.
+- `bool generateBaseNow(VulkanApp* app, uint32_t base)` — synchronous surface -> normal dispatch (plus preview when the base is selected); `bool generatePreviewNow(VulkanApp* app, uint32_t base)`; `void regenerateAssignedNow(VulkanApp* app)`.
+- `void onTextureArraysRecreated(VulkanApp* app)` — rebuilds intermediate, output views and shared preview after a texture-array resolution change, rewrites descriptors and marks assigned slots dirty.
+- `VkDescriptorSet previewDescriptorSet() const` — persistent ImGui-compatible descriptor set (binding 0 = sampler2D reading the shared preview image).
+- `const Stats& stats() const`, `void setDebounceSeconds(float minIntervalSeconds, float settleSeconds)`, `void logState(const char* tag, uint32_t base) const`.
+- `static ProceduralTextureParamsGpu packParameters(uint32_t base, const ProceduralTextureSettings& settings, uint32_t resolution)`, `static bool settingsEqual(const ProceduralTextureSettings& a, const ProceduralTextureSettings& b)`.
+- Nested `Stats`: `generations`, `dispatches`, `totalDispatches`, `previewDispatches`, `cacheEvictions`, `lastCpuMs`, `lastGpuTotalMs`, `lastStageMs[2]`, `lastPreviewMs`, `avgCpuMs`, `lastUpdateLatencyMs`, `intermediateBytes`, `previewBytes`, `poolSlots`, `assignedSlots`, `generatedBases`, `width`, `height`, `timestampsSupported`, `lastBase`, `lastFamily`, `lastSubtype`.
+
 ### `CompositeBrushCompute` (`CompositeBrushCompute.hpp`)
 Synchronous compute evaluator for the cached compiled recursive brush program.
 - `static constexpr uint32_t kMaxSamples = 4096`
@@ -133,6 +151,9 @@ Synchronous compute evaluator for the cached compiled recursive brush program.
 
 | Type | Header | Fields / values | Notes |
 | --- | --- | --- | --- |
+| `ProceduralTextureFamily` | `ProceduralTextureFamily.hpp` | `Ground=0`, `Grass`, `Rock`, `Sand`, `Mud`, `Gravel`, `Masonry`, `Tile`, `Wood`, `Bark`, `Metal`, `Coating`, `Organic`, `Count` | 13 material families; `kProceduralTextureFamilyCount`, `proceduralTextureFamilyName()`, `proceduralTextureSubtypeCount()`, `proceduralTextureSubtypeName()`. |
+| `ProceduralTextureSettings` | `ProceduralTextureSettings.hpp` | `subtype`, `seed`; colours `primaryColor`, `secondaryColor`, `jointColor`, `accentColor`; colour controls `colorVariation`, `secondaryMix`, `jointTint`, `accentAmount`; structure `patternScale`, `patternAspect`, `jointWidth`, `jointDepth`, `detailScale`, `warp`, `erosion`, `bumpAmplitude`; imperfections `grainScale`, `porosity`, `crackAmount`, `mossAmount`, `strataScale`, `bevel`, `edgeWear`, `relief`; surface `roughness`, `shininess`, `metallic`, `wetness`, `aoStrength`, `microDetail`, `roughnessVariation`, `glaze`; extras `macroScale`, `fiberScale`, `cellJitter`, `hueJitter` | Complete CPU profile packed into the 192-byte `ProceduralTextureParamsGpu`; `resetProceduralTextureSettings()`, `packProceduralTextureParameters()`, `proceduralTextureSettingsEqual()`. |
+| `ProceduralTextureInfo` | `ProceduralTextureCatalog.hpp` | `const char* name`, `ProceduralTextureFamily family`, `uint32_t defaultSubtype` | 113-entry source catalogue (`kProceduralTextureBaseCount = 113`) indexed by source material layer; `proceduralTextureInfo()`, `proceduralTextureMaterialName()`. |
 | `MixerParameters` | `MixerParameters.hpp` | `targetLayer`, `primaryTextureIdx`, `secondaryTextureIdx`, `perlinScale=8`, `perlinOctaves=4`, `perlinPersistence=0.5`, `perlinLacunarity=2`, `perlinBrightness=0`, `perlinContrast=5`, `perlinSeed=12345`, `perlinTime=0` | Per-generation compute parameters. |
 | `AudioFeatures` | `AudioFeatures.hpp` | `instantAmplitude`, `amplitude`, `bassEnergy`, `midEnergy`, `highEnergy`, `beatIntensity`, `sampleRate`, `valid` | Normalized `0..1` except `sampleRate`; consumed by the music UI and reactive water. |
 | `AudioWindowType` | `AudioWindowType.hpp` | `Hann=0`, `Hamming`, `Blackman`, `Rectangular` | Pre-FFT window. |
@@ -151,6 +172,9 @@ Synchronous compute evaluator for the cached compiled recursive brush program.
 
 ## Free functions
 
+- `const char* proceduralTextureFamilyName(ProceduralTextureFamily family)` / `uint32_t proceduralTextureSubtypeCount(ProceduralTextureFamily family)` / `const char* proceduralTextureSubtypeName(ProceduralTextureFamily family, uint32_t subtype)` — family names, subtype counts and subtype display names.
+- `void resetProceduralTextureSettings(uint32_t baseIndex, ProceduralTextureSettings& settings)` / `ProceduralTextureParamsGpu packProceduralTextureParameters(uint32_t baseIndex, const ProceduralTextureSettings& settings, uint32_t resolution)` / `bool proceduralTextureSettingsEqual(const ProceduralTextureSettings& a, const ProceduralTextureSettings& b)` — catalogue defaults (family/subtype template plus authored per-texture palette/pattern/surface overrides), 192-byte GPU packing and full-field equality.
+- `const ProceduralTextureInfo* proceduralTextureInfo(uint32_t baseIndex)` / `const char* proceduralTextureMaterialName(uint32_t baseIndex)` — 113-entry catalogue lookup (`nullptr` out of range).
 - `uint32_t octree_topology::segmentBound(uint32_t levelSpan)` — `2^levelSpan`, capped at 64.
 - `uint32_t octree_topology::segmentsForCellSize(float cellSize, float smallestCellSize)` — dyadic interval bound for one scan-cell edge.
 - `uint32_t octree_topology::indexCapacityFromSegments(uint64_t segmentCount)` — safe index-stream size (`2 triangles * 3 indices` per segment), saturated to `uint32_t`.
@@ -158,7 +182,8 @@ Synchronous compute evaluator for the cached compiled recursive brush program.
 
 ## Contracts
 
-- `TextureMixer`, `VideoTextureService`, `ImpostorService`, `OctreeTopologyCompute` and `ParticlePhysicsSim` own Vulkan resources and require an initialized device; `TextureMixer` takes `VulkanApp*` per call while the others store/init with it.
+- `TextureMixer`, `ProceduralMaterialGenerator`, `VideoTextureService`, `ImpostorService`, `OctreeTopologyCompute` and `ParticlePhysicsSim` own Vulkan resources and require an initialized device; `TextureMixer` and `ProceduralMaterialGenerator` take `VulkanApp*` per call while the others store/init with it.
+- `ProceduralMaterialGenerator` writes only cache layers in the existing material arrays mapped through `BrushMap[kProceduralBrushMapOffset + base]` (33 reused legacy mixer layers + 8 appended reserve layers = 41 cache slots); its 192-byte parameter SSBO mirrors `ProceduralTextureParamsGpu`. Updates coalesce/throttle and never read back in the normal path. See [`../docs/procedural_materials.md`](../docs/procedural_materials.md).
 - `NoiseTextureLibrary` owns one `R8_UNORM` `sampler2DArray` and its sampler. Slices are generated once at bring-up and never regenerated per frame or per chunk; `math/NoiseFieldCpu` mirrors the same base generation settings for CPU evaluation. The array is bound at set 0 binding 14 and its slice count bounds `GroupMixerSettings::noiseLayer` (validated by `MaterialMixLibrary::validate`).
 - The topology pass has no CPU fallback: on span overflow the chunk's reservation is released, grown and retried; a chunk the provider still cannot fit is dropped.
 - `OctreeTopologyCompute` supports up to eight lanes (input buffers, descriptor set, submission slot per lane); worker threads bind to a lane on first use. Runtime virtual refinement is switched by `VULKAN_VIRTUAL_REFINE` (default on).

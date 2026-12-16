@@ -145,9 +145,9 @@ RmDisplacement rmDisplacementParams(int material) {
     d.patternTargetRadius = 8.0;
     d.patternTargetHeight = 16.0;
     d.patternTargetTopRadius = 0.0;
-    if (material < 0) return d;
+    if (!brushIsValid(material)) return d;
 
-    MaterialNamed m = materialNamed(materials[material]);
+    MaterialNamed m = materialNamed(materials[brushBaseIndex(material)]);
 
     // The new material path takes precedence when configured; otherwise keep
     // the legacy tessellation bump bit-compatible. A secondary SDF pattern is
@@ -338,7 +338,8 @@ float rmSampleDisplacementHeight(RmDisplacement d, MaterialNamed m, int texType,
         return clamp(0.5 + 0.5 * n, 0.0, 1.0);
     }
 
-    int layer = brushLayer(max(d.textureIndex >= 0 ? d.textureIndex : d.material, 0));
+    const int heightBrush = d.textureIndex >= 0 ? d.textureIndex : d.material;
+    int layer = brushLayer(heightBrush);
     if (mappingUsesTriplanar(texType)) {
         float hX = w.x > 0.0 ? rmHeightSampleLod(uvX, layer, m.invertHeight, m.invertWidth, lod) : 0.0;
         float hY = w.y > 0.0 ? rmHeightSampleLod(uvY, layer, m.invertHeight, m.invertWidth, lod) : 0.0;

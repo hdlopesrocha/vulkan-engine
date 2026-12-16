@@ -195,7 +195,7 @@ The table has exactly one record per addressable brush index, so it is
 
 **Zero extra bytes per vertex, zero extra chunks, zero new octree fields.**
 
-- `Vertex::brushIndex` is still a single `int`. The GPU mesher, serialization,
+- `Vertex::brushIndex` is still a single `int`; its most-significant bit selects a procedural texture counterpart (`types/BrushIndex.hpp`) and is masked only for material/material-group lookups while propagating to every contribution of a mixed brush. The GPU mesher, serialization,
   the Land Brush, the Blender exporter and every existing consumer are unchanged.
 - Brush indices with no registered reference resolve to `MaterialMixMode::Direct`
   and shade exactly like the legacy path.

@@ -13,7 +13,7 @@ None of these files is a stage entry point; they are included by entry-point sha
 | `SceneBindings.glsl` | set 0 binding 6 | `layout(std140) uniform SkyUBOBlock { SkyUniform sky; }` |
 | `SceneBindings.glsl` | set 0 binding 7 | `layout(std430) readonly buffer WaterParamsBlock { WaterParams waterParams[]; }` |
 | `SceneBindings.glsl` | set 0 binding 10 | `layout(std140) uniform WaterRenderBlock { WaterRenderUBO waterRenderUBO; }` |
-| `BrushMap.glsl` (via `SceneBindings.glsl`) | set 0 binding 28 | `layout(std430) readonly buffer BrushMapBuffer { uvec2 brushMap[]; }` |
+| `BrushMap.glsl` (via `SceneBindings.glsl`) | set 0 binding 28 | `layout(std430) readonly buffer BrushMapBuffer { uvec2 brushMap[]; }` (low range = image/mixer/video sources; `brushMap[4096 + base]` = procedural cache layer) |
 | `Textures.glsl` | set 0 bindings 1, 2, 3, 12, 13 | `sampler2DArray albedoArray`, `normalArray`, `heightArray`, `roughnessArray`, `aoArray` |
 | `noise/MixNoise.glsl` | set 0 binding 14 | `layout(set = 0, binding = 14) uniform sampler2DArray mixNoiseArray;` (R8, precomputed, seamless) |
 | `solid/MaterialMixCore.glsl` | set 0 binding 15 | `layout(std430) readonly buffer MaterialGroups { MaterialGroupGpu materialGroups[]; }` |
@@ -30,11 +30,16 @@ Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.
 - `MaterialNamed materialNamed(Material m)` — decodes the packed `Material` into the named view.
 - `WaterParamsNamed waterParamsNamed(WaterParams p)` — decodes the packed `WaterParams` into the named view; declared in [`../types/WaterParamsNamed.glsl`](../types/WaterParamsNamed.glsl), not in `SceneBindings.glsl`.
 
-### Brush map
+### Brush index / brush map (`BrushIndex.glsl`, `BrushMap.glsl`)
 
-- `int brushLayer(in int brush)` — texture-array layer for a brush; a Video brush falls back to layer 0.
-- `bool brushIsVideo(in int brush)` — true when the brush samples a decoded video clip.
-- `int brushVideoSlot(in int brush)` — video slot for a Video brush (0 otherwise).
+- Constants (`BrushIndex.glsl`): `BRUSH_PROCEDURAL_BIT = 0x80000000u`, `BRUSH_BASE_MASK = 0x7fffffffu`, `BRUSH_INDEX_DISCARD = -1`, `BRUSH_MAP_PROCEDURAL_OFFSET = 4096u`.
+- `bool brushIsProcedural(int brush)` — true when bit 31 is set and `brush != BRUSH_INDEX_DISCARD`.
+- `int brushBaseIndex(int brush)` — clears the MSB to recover the base material/brush index.
+- `int brushMakeProcedural(int base)` — sets the MSB on a base index (negative `int`; e.g. base 255 → -2147483393).
+- `bool brushIsValid(int brush)` — true for painted non-negative brushes and negative procedural brushes, false for `DISCARD_BRUSH_INDEX` (-1).
+- `int brushLayer(in int brush)` — texture-array layer for a brush. MSB-set brushes resolve through `brushMap[BRUSH_MAP_PROCEDURAL_OFFSET + baseMaterial]` to the generator's cache layer, falling back to the loaded source layer if no slot is mapped; a Video brush falls back to layer 0.
+- `bool brushIsVideo(in int brush)` — true when the brush samples a decoded video clip (false for procedural brushes).
+- `int brushVideoSlot(in int brush)` — video slot for a Video brush (0 otherwise/procedural).
 
 ### Height / surface helpers (`Common.glsl`)
 
@@ -45,6 +50,16 @@ Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.
 - `float sampleHeightTriplanar(vec3 worldPos, vec3 normal, int brushIndex, vec2 scale)` — convenience wrapper that computes the weights.
 - `float sampleHeightTriplanarWLod(vec3 worldPos, vec3 normal, vec3 w, int brushIndex, vec2 scale, float lod)` — explicit-LOD twin of `sampleHeightTriplanarW`.
 - `vec3 proceduralSkyGradient(vec3 dir, vec3 horizon, vec3 zenith, float exponent)` — horizon/zenith gradient used as the reflection/refraction fallback.
+
+### Procedural texture fields (`procedural/ProceduralTextureFields.glsl`, `noise/ProceduralNoise.glsl`)
+
+See [`procedural/API.md`](procedural/API.md) and [`noise/API.md`](noise/API.md). Summary:
+
+- `ProcTexSample procEvaluateTexture(const ProceduralTextureParamsGpu p, vec2 uv)` — evaluates the selected family/subtype profile (13 families) and shared controls into coherent height, linear albedo and roughness.
+- `ProcTexSample procGround` / `procGrass` / `procRock` / `procSand` / `procMud` / `procGravel` / `procMasonry` / `procTile` / `procWood` / `procBark` / `procMetal` / `procCoating` / `procOrganic` — per-family evaluators; shared `procEvaluateFace()` and `ProcGrid` layout helpers.
+- `ProcVoronoi procTileVoronoi(vec2 uv, float cells, float jitter, float seed)` — periodic jittered F1/F2/cell-hash/edge Voronoi; `procTileVoronoiAniso()` adds per-axis cell counts.
+- `float procTileFbm(vec2 uv, float baseFrequency, int octaves, float persistence, float lacunarity, float seed)` / `float procTilePerlin(vec2 p, float period, float seed)` — seamless periodic noise with integer-rounded periods.
+- Consumes `ProceduralTextureParamsGpu` from [`../ssbo/ProceduralTextureParams.glsl`](../ssbo/ProceduralTextureParams.glsl) (generator compute binding 0, not a scene binding).
 
 ### Texture mapping (`TextureMapping.glsl`)
 
@@ -93,9 +108,9 @@ See [`noise/API.md`](noise/API.md) and [`solid/API.md`](solid/API.md) for the fu
 
 - `vec2 mixNoiseProject(vec3 worldPos, vec3 geomN)` — projection matching the surface orientation (`xz` floors, `zy`/`xy` walls) so cliffs do not stretch the mask.
 - `float mixNoiseShaped(vec3 worldPos, vec3 geomN, vec4 noise, vec4 blend, vec4 height, float coordIndex)` — one shaped, contrasting, smoothstepped fBm mask from the precomputed array; `coordIndex` decorrelates the second partition coordinate of >2-way mixes.
-- `MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN, float worldY)` — resolves a brush to at most four normalized contributions (level 2 → level 1).
-- `CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw, bool triplanar, vec3 pos, vec3 geomN, vec3 surfaceN, bool sampleNormal)` — per-corner albedo/normal/parameter blend.
-- `int mixPrimaryGroup(int brush)`, `uvec2 mixDebugIds(int brush)`, `vec4 mixTerrainGroupWeights(...)`, `vec4 mixGroupVariationWeights(...)`, `vec4 mixVegetationDensity(...)` — consumer and debug helpers.
+- `MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN, float worldY)` — resolves a brush to at most four normalized contributions (level 2 → level 1, or explicit texture mix). `brushBaseIndex()` selects the table record; `brushIsProcedural()` propagates the MSB through direct, group and terrain mixes, and explicit texture-mixer entries may carry per-entry MSB themselves (a procedural brush also propagates it to entries without one).
+- `CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw, bool triplanar, vec3 pos, vec3 geomN, vec3 surfaceN, bool sampleNormal)` — per-corner albedo/normal/parameter blend; material properties use `materials[brushBaseIndex()]` while texture sampling uses `brushLayer()` (procedural cache layers).
+- `int mixPrimaryGroup(int brush)`, `uvec2 mixDebugIds(int brush)`, `vec4 mixTerrainGroupWeights(...)`, `vec4 mixGroupVariationWeights(...)`, `vec4 mixVegetationDensity(...)` — consumer and debug helpers; all index tables with the base brush index.
 
 ### Foliage helpers (`foliage/`)
 
@@ -125,8 +140,10 @@ See [`foliage/API.md`](foliage/API.md) for the full list.
 | `MaterialGroupGpu` | `GroupMixerGpu mixer`, `MaterialVariationGpu variations[4]`, `uvec4 counts`, `vec4 params`, `vec4 vegetation`, `vec4 vegetationTint` | 192 B |
 | `TerrainGroupEntryGpu` | `uint group`, `uint primaryMaterial`, `float weight`, `uint flags` | 16 B |
 | `TerrainMixerGpu` | `GroupMixerGpu mixer`, `TerrainGroupEntryGpu groups[4]`, `uvec4 counts` | 144 B |
-| `MaterialMixRefGpu` | `uint mode` (0 direct, 1 group, 2 terrain mix), `uint index`, `uint primary`, `uint flags` | 16 B |
-| `MixContribution` / `MaterialMixResult` | resolved contribution (`material`, `group`, `weight`, `scale`) and the four-entry result | — |
+| `MaterialMixRefGpu` | `uint mode` (0 direct, 1 group, 2 terrain mix, 3 explicit texture mix), `uint index`, `uint primary`, `uint flags` | 16 B |
+| `TextureMixerEntryGpu` | `uint material`, `float weight`, `uint group`, `uint flags`, `vec4 vegetation`, `vec4 tintCanopy` | 48 B; `material` may carry the procedural MSB per entry |
+| `TextureMixerGpu` | `TextureMixerEntryGpu entries[4]`, `uvec4 counts` (x count) | 208 B; binding 18 |
+| `MixContribution` / `MaterialMixResult` | resolved contribution (`material`, `group`, `weight`, `scale`) and the four-entry result; `material` keeps the MSB for procedural lookups | — |
 | `CornerMix` | per-corner albedo/normal/roughness/AO, weighted material parameters, dominant material/group, group weights/ids, vegetation and canopy | — |
 
 ### Debug view ids (`DebugModes.glsl`)
@@ -159,6 +176,6 @@ See [`foliage/API.md`](foliage/API.md) for the full list.
 - `TextureMapping.glsl` requires `materials[]` / `materialNamed()` in scope. `Common.glsl` requires `ubo`, `materials[]`, `materialNamed()`, `heightArray` and `brushLayer()`.
 - The decoders read the packed bytes only in `materialNamed()` / `waterParamsNamed()`; do not add a second spelling of the component letters elsewhere. `waterParamsNamed()` lives with `WaterParamsNamed` so non-scene-bound stages can use it.
 - `DebugModes.glsl`, `Locations.glsl`, the blend-mode indices and the mapping ids are GLSL halves of C++ enums. Keep both sides identical.
-- Bindings 14–17 must always be written, even before `MaterialMixManager` is ready: `SceneRenderer` binds valid fallbacks (the texture arrays and the materials buffer) at init and replaces them on the texture-refresh path. Binding 11 stays a deliberate hole (retired 360° cubemap); appending above it keeps every existing index stable.
-- Mixing is two levels only and generates no combined texture: level 1 blends one Material Group's variations, level 2 blends the group results. Albedo blends all resolved contributions, normals only meaningful shares, roughness/AO only the dominant one. The CPU mirror is `materials/MaterialMixEvaluator`.
+- Bindings 14–18 must always be written, even before `MaterialMixManager` is ready: `SceneRenderer` binds valid fallbacks (the texture arrays and the materials buffer) at init and replaces them on the texture-refresh path. Binding 11 stays a deliberate hole (retired 360° cubemap); appending above it keeps every existing index stable.
+- Mixing is two levels only and generates no combined texture: level 1 blends one Material Group's variations, level 2 blends the group results (plus the explicit texture-mix mode). Albedo blends all resolved contributions, normals only meaningful shares, roughness/AO only the dominant one. The octree keeps one `int` brush index per vertex; its MSB marks a procedural lookup and is preserved/propagated by the mixing helpers while material-table lookups mask it with `brushBaseIndex()`. The CPU mirror is `materials/MaterialMixEvaluator`.
 - Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`brush/API.md`](brush/API.md), [`foliage/API.md`](foliage/API.md), [`noise/API.md`](noise/API.md), [`octree/API.md`](octree/API.md), [`physics/API.md`](physics/API.md), [`sdf/API.md`](sdf/API.md), [`solid/API.md`](solid/API.md), [`vegetation/API.md`](vegetation/API.md), [`weather/API.md`](weather/API.md), [`wind/API.md`](wind/API.md).

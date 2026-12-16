@@ -1,4 +1,5 @@
 #include "SceneRenderer.hpp"
+#include "../../types/BrushIndex.hpp"
 
 #include "foliage/FoliageRenderer.hpp"
 #include "DescriptorWriter.hpp"
@@ -1983,7 +1984,7 @@ void collectLavaAnchors(const OctreeTopologyInput& input, NodeID nid,
     out.clear();
     for (size_t i = 0; i < input.nodes.size() && out.size() < kMaxPerChunk; ++i) {
         const OctreeGpuNode& n = input.nodes[i];
-        if (n.brushIndex != kLavaBrush) continue;
+        if (brushBaseIndex(n.brushIndex) != kLavaBrush) continue;
         if (n.type != 1) continue;              // Surface only
         if ((n.flags >> 1) == 0) continue;      // no vertex slot -> not this chunk's surface
         LavaAnchor a;
@@ -2182,7 +2183,7 @@ void SceneRenderer::processNodeLayer(Scene& scene, Layer::Id layer, NodeID nid, 
     // contain a drawable triangle, only an empty mesh plus a node table of
     // unusable ring candidates. Do not propagate it to the GPU. Counted as
     // empty so the stream telemetry stays accurate.
-    if (nodeData.node->brushIndex <= DISCARD_BRUSH_INDEX) {
+    if (!isValidBrush(nodeData.node->brushIndex)) {
         streamStats_.residentEmpty.fetch_add(1, std::memory_order_relaxed);
         return;
     }

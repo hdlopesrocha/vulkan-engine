@@ -20,6 +20,7 @@ This folder declares no classes.
 | `TerrainGroupEntryGpu` | `TerrainGroupEntryGpu.hpp` | 16 B | embedded in 16 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `TextureMixerEntryGpu` | `TextureMixerGpu.hpp` | 48 B | embedded in 18 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `TextureMixerGpu` | `TextureMixerGpu.hpp` | 208 B | set 0, binding 18 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
+| `ProceduralTextureParamsGpu` | `ProceduralTextureParamsGpu.hpp` | 192 B | compute set 0, binding 0 | `../../shaders/ssbo/ProceduralTextureParams.glsl` |
 | `CompositeOpcode` | `CompositeOpcode.hpp` | enum | set 1, binding 1 | `../../shaders/ssbo/CompositeInstruction.glsl` |
 | `CompositeInstruction` | `CompositeInstruction.hpp` | 20 B | set 1, binding 1 | `../../shaders/ssbo/CompositeInstruction.glsl` |
 | `CompositePrimitiveGpu` | `CompositePrimitiveGpu.hpp` | 160 B | set 1, binding 3 | `../../shaders/ssbo/CompositePrimitiveGpu.glsl` |
@@ -114,6 +115,27 @@ Six structs mirror the hierarchical material-mixing tables. One `GroupMixerGpu` 
 
 `MaterialMixManager` packs all four tables; `MaterialMixRefGpu::mode` uses the `MaterialMixMode` numeric values (0 direct, 1 group, 2 terrain mix, 3 texture mix). The octree keeps one `int` per vertex; this table is the only per-brush indirection.
 
+### Procedural texture record
+
+`ProceduralTextureParamsGpu` (192 B) is the compute generator's per-base parameter record, mirrored in `shaders/ssbo/ProceduralTextureParams.glsl`:
+
+| Field | Offset | Contents |
+|---|---|---|
+| `header` | 0 | `uvec4`: x baseMaterialIndex, y family, z subtype, w seed |
+| `colorA` | 16 | rgb primaryColor, w colorVariation |
+| `colorB` | 32 | rgb secondaryColor, w secondaryMix |
+| `colorC` | 48 | rgb jointColor, w jointTint |
+| `colorD` | 64 | rgb accentColor, w accentAmount |
+| `shapeA` | 80 | x patternScale, y patternAspect, z jointWidth, w jointDepth |
+| `shapeB` | 96 | x detailScale, y warp, z erosion, w bumpAmplitude |
+| `shapeC` | 112 | x grainScale, y porosity, z crackAmount, w mossAmount |
+| `shapeD` | 128 | x strataScale, y bevel, z edgeWear, w relief |
+| `surfaceA` | 144 | x roughness, y shininess, z metallic, w wetness |
+| `surfaceB` | 160 | x aoStrength, y microDetail, z roughnessVariation, w glaze |
+| `extraA` | 176 | x macroScale, y fiberScale, z cellJitter, w hueJitter |
+
+`static_assert` pins `sizeof(ProceduralTextureParamsGpu) == 192` and the header/colorA/extraA offsets. The generator's compute descriptor set additionally binds `STORAGE_IMAGE` `surfaceTex` (binding 1, RGBA32F), five output layer views (bindings 2–6: albedo/normal/height/roughness/AO) and one shared preview output image (binding 7). See [`../../docs/procedural_materials.md`](../../docs/procedural_materials.md).
+
 ## Free functions
 
 This folder declares no free functions.
@@ -125,4 +147,5 @@ This folder declares no free functions.
 - Adding a field means updating the C++ struct, the GLSL struct, the named accessor and every packer in the same change.
 - `Material` is bound at set 0, binding 5; `WaterParams` at set 0, binding 7 (`shaders/includes/SceneBindings.glsl`).
 - The material-mixing records are bound at set 0 bindings 15 (`MaterialGroupGpu`), 16 (`TerrainMixerGpu`) and 17 (`MaterialMixRefGpu`); `GroupMixerGpu`, `MaterialVariationGpu` and `TerrainGroupEntryGpu` are embedded and have no binding of their own. Sizes are pinned by `static_assert` in every header and by `tests/material_mix_test.cpp`.
+- The procedural texture record is `static_assert`-pinned in its header and checked by `tests/procedural_material_test.cpp`; it is not a scene-set palette binding, it belongs to the generator's private compute descriptor layout.
 - Related APIs: [`../ubo/API.md`](../ubo/API.md), [`../resources/API.md`](../resources/API.md), [`../../shaders/ssbo/README.md`](../../shaders/ssbo/README.md).

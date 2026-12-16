@@ -29,7 +29,7 @@ vec3 computeTriplanarAlbedoUVs(in vec3 triW, in int brushIndex, in vec2 uvX, in 
 // normalize-then-convert equals the original convert-then-normalize).
 vec3 sampleNormalTexel(vec2 uv, int brushIndex) {
     vec3 nSample = texture(normalArray, vec3(uv, float(brushLayer(brushIndex)))).rgb * 2.0 - 1.0;
-    return applyNormalConvention(normalize(nSample), materials[brushIndex].normalParams);
+    return applyNormalConvention(normalize(nSample), materials[brushBaseIndex(brushIndex)].normalParams);
 }
 
 // Projection-independent basis transform shared by the per-projection and

@@ -70,6 +70,10 @@ public:
     // Same, plus the single-glyph text inputs for TestShape::Text.
     void requestTestShape(TestShape shape, const tree::TreeParameters& treeParams,
                           const TestTextConfig& testText);
+    // Same, plus the per-role Test-scene texture picks (loaded/procedural).
+    void requestTestShape(TestShape shape, const tree::TreeParameters& treeParams,
+                          const TestTextConfig& testText,
+                          const std::array<int, 2>& materialBrushes);
     // Stores the live tree inputs on the active Test tab without rebuilding;
     // a later shape selection or Regenerate then uses them.
     void setActiveTreeParams(const tree::TreeParameters& treeParams);

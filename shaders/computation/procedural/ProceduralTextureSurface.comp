@@ -1,0 +1,28 @@
+#version 460
+
+// Stage 1 of the per-texture procedural generator: evaluates the selected
+// source material's profile into its linear albedo and stores the coherent
+// height/roughness record in the shared RGBA32F intermediate. The height field
+// is consumed by ProceduralTextureNormal.comp to derive the tangent-space
+// normal and cavity AO from the same surface.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "../../includes/procedural/ProceduralTextureFields.glsl"
+
+layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D surfaceTex;
+layout(set = 0, binding = 2, rgba8) uniform writeonly image2D albedoOut;
+
+void main() {
+    const ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 size = imageSize(albedoOut);
+    if (px.x >= size.x || px.y >= size.y) return;
+    const vec2 uv = (vec2(px) + 0.5) / vec2(size);
+    const ProcTexSample s = procEvaluateTexture(procTex, uv);
+    // `b` carries the SDF cavity/AO term of the baked 3D material; the normal
+    // stage multiplies it with the height-cavity occlusion.
+    imageStore(surfaceTex, px, vec4(clamp(s.height, 0.0, 1.0),
+                                    clamp(s.roughness, 0.02, 1.0),
+                                    clamp(s.ao, 0.0, 1.0), 1.0));
+    imageStore(albedoOut, px, vec4(clamp(s.albedo, 0.0, 1.0), 1.0));
+}

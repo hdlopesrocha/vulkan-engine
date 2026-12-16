@@ -81,9 +81,12 @@
 #include "models/tree/foliage/FoliageSystem.hpp"
 #include "vulkan/renderer/foliage/FoliageRenderer.hpp"
 #include "services/ImpostorService.hpp"
+#include "services/ProceduralMaterialGenerator.hpp"
+#include "services/ProceduralTextureCatalog.hpp"
 #include "widgets/textures/TextureViewerWidget.hpp"
 #include "services/VideoTextureService.hpp"
 #include "widgets/VideoTextureWidget.hpp"
+#include "widgets/ProceduralMaterialsWidget.hpp"
 #include "widgets/CameraWidget.hpp"
 #include "events/ControllerManager.hpp"
 #include "widgets/ControllerParametersWidget.hpp"
@@ -392,6 +395,7 @@ public:
     std::shared_ptr<ImpostorWidget> impostorWidget;
     std::shared_ptr<FoliageWidget> foliageWidget;
     std::shared_ptr<TextureViewerWidget> textureViewer;
+    std::shared_ptr<ProceduralMaterialsWidget> proceduralMaterialsWidget;
     std::shared_ptr<CameraWidget> cameraWidget;
     ControllerManager controllerManager;
     std::shared_ptr<ControllerParametersWidget> controllerParametersWidget;
@@ -438,6 +442,10 @@ public:
     // mixer edits the tiny GPU tables and never rebuilds octree geometry.
     MaterialMixLibrary materialMixLibrary;
     MaterialMixManager materialMixManager;
+    // GPU procedural texture generator for every source material. Procedural
+    // textures are selected by the brushIndex MSB and cached in the legacy
+    // mixer layers plus a small appended reserve (BrushMap offset range).
+    std::unique_ptr<ProceduralMaterialGenerator> proceduralMaterials_;
     // CPU twin of the mixing tables for vegetation distribution and tests.
     // The noise field is generated from the same seed/settings as the GPU
     // array, so placement masks agree with the rendered surface.
@@ -497,6 +505,10 @@ public:
     float mainTime = 0.0f;
     // Last frame delta, forwarded to postSubmit for the per-frame brush rebuild
     float lastFrameDelta = 0.0f;
+    // Headless validation hook for the procedural material live-update path
+    // (VULKAN_PROCEDURAL_TEST_EDIT=color|composition|all_disabled|slot).
+    bool proceduralLiveTestDone_ = false;
+    bool proceduralStatsLogged_ = false;
     // When user clicks "Apply Brush" from ImGui we defer the octree edit until
     // after the current frame is submitted to avoid waiting on fences while
     // the frame is being recorded (causes deadlock). Set by UI, consumed in
@@ -553,12 +565,15 @@ public:
     int tabTestPhase_ = -1;
     // UI preference for the next generated Test tab. The active tab's own
     // shape is the source of truth once it exists.
-    TestShape selectedTestShape_ = TestShape::Octrahedron;
+    TestShape selectedTestShape_ = TestShape::Cube;
     // UI snapshot for the next test scene load; the active tab keeps its own
     // copy so tabs remember their tree.
     tree::TreeParameters treeParams_;
     // UI snapshot for TestShape::Text; the active tab keeps its own copy.
     TestTextConfig testTextConfig_;
+    // Per-role Test-scene material picks (loaded or MSB-procedural brush).
+    std::array<int, 2> testMaterialBrushes_{
+        kNoTestMaterialOverride, kNoTestMaterialOverride};
 
     // Camera and input
     Camera camera = Camera(glm::vec3(-512.0f, 2048.0f, 0.0f), Math::eulerToQuat(-90.0f, 0.0f, 0.0f));
@@ -724,12 +739,15 @@ public:
                                               t.rough.c_str(), t.ao.c_str()});
         }
 
-        uint32_t layerCount = static_cast<uint32_t>(textureTriplesForLoad_.size()) + kSceneMixerCount + kScenePaintMargin;
+        const uint32_t baseLayerCount =
+            static_cast<uint32_t>(textureTriplesForLoad_.size()) + kSceneMixerCount + kScenePaintMargin;
+        uint32_t layerCount = baseLayerCount + kProceduralExtraPoolLayers;
         layerCount = std::max(layerCount, kMinLayers);
         std::cout << "[MyApp::setupTextures] texture arrays: " << layerCount
                   << " layers at " << arraySize << "^2 ("
                   << textureTriplesForLoad_.size() << " triples + " << kSceneMixerCount
-                  << " mixers + " << kScenePaintMargin << " paint margin)\n";
+                  << " mixers + " << kScenePaintMargin << " paint margin + "
+                  << kProceduralExtraPoolLayers << " procedural cache reserve)\n";
         textureArrayManager.allocate(layerCount, arraySize, arraySize, this);
 
         // S1: decode + upload on a worker. loadTriples() already parallelizes
@@ -1051,18 +1069,28 @@ public:
         // generously (brush indices may exceed the material count, e.g. via the
         // controller's material field) so the shader lookup can never run off
         // the end of the table.
-        const size_t brushMapCount = std::max<size_t>(materialCount, 64);
+        const size_t mixBrushCount = std::max<size_t>(materialCount, 64);
+        const size_t brushMapCount = std::max<size_t>(
+            mixBrushCount, kProceduralBrushMapOffset + sourceCount);
         brushMap.resize(brushMapCount);
-        for (size_t i = 0; i < brushMapCount; ++i)
-            brushMap[i] = BrushImage{ImageType::Image, static_cast<uint32_t>(i)};
+        for (size_t i = 0; i < brushMapCount; ++i) {
+            if (i < mixBrushCount)
+                brushMap[i] = BrushImage{ImageType::Image, static_cast<uint32_t>(i)};
+            else if (i >= kProceduralBrushMapOffset &&
+                     i < kProceduralBrushMapOffset + sourceCount)
+                brushMap[i] = BrushImage{ImageType::Image,
+                                         static_cast<uint32_t>(i - kProceduralBrushMapOffset)};
+            else
+                brushMap[i] = BrushImage{ImageType::Image, 0u};
+        }
         // Pattern materials use a valid rock layer for albedo/normal quality;
         // their displacement source is the secondary SDF, not that layer.
-        for (size_t i = patternMaterialBase_; i < materialCount; ++i)
+        for (size_t i = patternMaterialBase_; i < static_cast<size_t>(materialCount); ++i)
             brushMap[i] = BrushImage{ImageType::Image, 7u};
         // Texture-mixer brushes never sample their own slot: the mixer's
         // contributions select the real texture layers.
         for (uint32_t i = firstTextureMixerBrush_;
-             i < firstTextureMixerBrush_ + 32u && i < brushMapCount; ++i)
+             i < firstTextureMixerBrush_ + 32u && i < mixBrushCount; ++i)
             brushMap[i] = BrushImage{ImageType::Image, 0u};
         // Mix-material brush entries resolve to a valid base layer for the
         // legacy brushLayer() fallback; the hierarchical path is selected by
@@ -1071,7 +1099,7 @@ public:
             static_cast<uint32_t>(materialCount), firstMixerLayer, kSceneMixerCount);
         // The brush map is deliberately sized beyond the material count, so
         // the mix-reference table must cover every addressable brush too.
-        materialMixLibrary.resizeBrushes(brushMapCount);
+        materialMixLibrary.resizeBrushes(mixBrushCount);
         materialMixLibrary.setTextureMixerBrushRange(firstTextureMixerBrush_, 32u);
         // Canonical linear Grass/Sand mixer used by the Test scene and by the
         // new mixer UI. Materials 3 and 4 are Grass_001 and Sand_007.
@@ -1173,6 +1201,24 @@ public:
         // Perf report 23 C1: committed vs. initialized texture memory. The
         // scene renderer logs it again after every scene load/generation.
         textureArrayManager.logMemoryUtilization("main");
+
+        // GPU procedural texture generator: every source material has a
+        // procedural profile selected by the brushIndex MSB. The cache reuses
+        // the legacy mixer layers (GPU-evaluated by MaterialMixLibrary) plus a
+        // small appended reserve, so no extra large texture allocation is made.
+        std::vector<uint32_t> proceduralPoolLayers;
+        proceduralPoolLayers.reserve(kSceneMixerCount + kProceduralExtraPoolLayers);
+        for (uint32_t i = 0; i < kSceneMixerCount; ++i)
+            proceduralPoolLayers.push_back(firstMixerLayer + i);
+        const uint32_t extraPoolBase = firstPaintLayer + kScenePaintMargin;
+        for (uint32_t i = 0; i < kProceduralExtraPoolLayers; ++i)
+            proceduralPoolLayers.push_back(extraPoolBase + i);
+        proceduralMaterials_ = std::make_unique<ProceduralMaterialGenerator>();
+        if (!proceduralMaterials_->initialize(
+                this, &textureArrayManager, &materialManager, &materialMixLibrary,
+                &brushMap, sourceCount, proceduralPoolLayers)) {
+            std::cerr << "[MyApp] procedural material generator failed to initialize\n";
+        }
     }
 
     // Compatibility entry point: run the whole staged bring-up synchronously.
@@ -2186,6 +2232,9 @@ public:
                 sceneManager_->requestGenerate(scene::kMainType, {});
             } else if (kind == "openworld") {
                 sceneManager_->requestGenerate(scene::kOpenWorldType, {});
+            } else if (kind == "dynamic" || kind == "dynamicmaterials" ||
+                       kind == "dynamic-materials") {
+                sceneManager_->requestGenerate(scene::kDynamicMaterialsType, {});
             } else if (kind == "lisbon") {
                 sceneManager_->requestGenerate(scene::kLisbonType, {});
             } else if (kind == "madeira") {
@@ -2196,6 +2245,7 @@ public:
                 scene::LoadOptions options;
                 options.testShape = selectedTestShape_;
                 options.testText = testTextConfig_;
+                options.testMaterialBrushes = testMaterialBrushes_;
                 sceneManager_->requestGenerate(scene::kTestType, options);
             } else if (kind == "lighting") {
                 sceneManager_->requestGenerate(scene::kLightingTestType, {});
@@ -2238,7 +2288,7 @@ public:
         entries[0] = BrushEntry();
         entries[0].sdfType = 1;
         entries[0].materialIndex = 0;
-        entries[0].translate = glm::vec3(0.0f, 128.0f, 0.0f);
+        entries[0].translate = glm::vec3(0.0f, -256.0f, 0.0f);
         entries[0].scale = glm::vec3(64.0f);
         entries[0].hsv = glm::vec3(0.0f, 0.5f, 0.5f);
         entries[1] = BrushEntry();
@@ -2414,6 +2464,9 @@ public:
             [this](TestShape shape) { selectTestShape(shape); },
             [this](const TestTextConfig& config) {
                 onTestTextConfigChanged(config);
+            },
+            [this](const std::array<int, 2>& brushes) {
+                onTestMaterialBrushesChanged(brushes);
             });
         // Live tree editor. The apply callback stores the snapshot on the active
         // tab and asks for a rebuild only while the tree itself is on screen;
@@ -2444,6 +2497,9 @@ public:
             sceneRenderer->sdfRenderer->setRenderMode(SdfRenderer::RenderMode::Volume);
         }
         mp3Widget = std::make_shared<MusicWidget>();
+        proceduralMaterialsWidget = std::make_shared<ProceduralMaterialsWidget>(
+            proceduralMaterials_.get(), &textureArrayManager, &settings,
+            &brushManager, &materialMixLibrary);
 
         // Radial menu (input-agnostic overlay, not a Widget subclass)
         radialMenu = std::make_shared<RadialMenu>();
@@ -2460,6 +2516,7 @@ public:
 
     void registerUiWidgets() {
         widgetManager.addWidget(textureViewer);
+        widgetManager.addWidget(proceduralMaterialsWidget);
         widgetManager.addWidget(cameraWidget);
         widgetManager.addWidget(controllerParametersWidget);
         widgetManager.addWidget(gamepadWidget);
@@ -2552,6 +2609,25 @@ public:
             return;
         }
 
+        // Headless Test-scene material-picker selection:
+        // VULKAN_TEST_MATERIAL_BASE=<0..112> [VULKAN_TEST_MATERIAL_PROC=1]
+        // and VULKAN_TEST_MATERIAL2_BASE/_PROC for the second role of
+        // multi-material shapes.
+        auto readMaterialEnv = [](const char* baseEnv, const char* procEnv,
+                                   int& out) {
+            if (const char* b = std::getenv(baseEnv)) {
+                int base = std::atoi(b);
+                base = std::clamp(base, 0, static_cast<int>(kProceduralTextureBaseCount) - 1);
+                const bool proc = std::getenv(procEnv) &&
+                    std::atoi(std::getenv(procEnv)) != 0;
+                out = proc ? makeProceduralBrush(base) : base;
+            }
+        };
+        readMaterialEnv("VULKAN_TEST_MATERIAL_BASE",
+                        "VULKAN_TEST_MATERIAL_PROC", testMaterialBrushes_[0]);
+        readMaterialEnv("VULKAN_TEST_MATERIAL2_BASE",
+                        "VULKAN_TEST_MATERIAL2_PROC", testMaterialBrushes_[1]);
+
         // Headless tab-switch validation: start with a populated tab, then
         // create/load a second tab and switch back (see postSubmit).
         if (std::getenv("VULKAN_TAB_TEST") != nullptr) tabTestPhase_ = 0;
@@ -2595,6 +2671,7 @@ public:
             scene::LoadOptions options;
             options.testShape = selectedTestShape_;
             options.testText = testTextConfig_;
+            options.testMaterialBrushes = testMaterialBrushes_;
             sceneManager_->requestGenerate(scene::kTestType, options);
             std::cout << "[MyApp::setup] Test Objects scene selected: "
                       << kTestShapeNames[static_cast<size_t>(selectedTestShape_)]
@@ -2605,6 +2682,9 @@ public:
         } else if (std::getenv("VULKAN_OPEN_WORLD") != nullptr) {
             sceneManager_->requestGenerate(scene::kOpenWorldType, {});
             std::cout << "[MyApp::setup] Open World scene selected\n";
+        } else if (std::getenv("VULKAN_DYNAMIC_MATERIALS") != nullptr) {
+            sceneManager_->requestGenerate(scene::kDynamicMaterialsType, {});
+            std::cout << "[MyApp::setup] Dynamic Materials scene selected\n";
         } else if (std::getenv("VULKAN_LISBON") != nullptr) {
             sceneManager_->requestGenerate(scene::kLisbonType, {});
             std::cout << "[MyApp::setup] Lisbon scene selected\n";
@@ -2678,6 +2758,7 @@ public:
     // manager for a rebuild using the current tree snapshot.
     void selectTestShape(TestShape shape);
     void onTestTextConfigChanged(const TestTextConfig& config);
+    void onTestMaterialBrushesChanged(const std::array<int, 2>& brushes);
     bool gpuBusy() const override;
     // Owns the secondary-SDF pattern / blend-test material overrides. Created
     // once the material table and SceneMaterialController exist.
@@ -2872,6 +2953,10 @@ public:
         // Agent queue first: camera/scene/layer commands must be applied
         // before input and before this frame's camera-derived state is built.
         if (agent_) agent_->drainTasks();
+
+        // Pump dirty procedural material slots before frame recording. The
+        // generator coalesces/throttles edits and dispatches only dirty stages.
+        if (proceduralMaterials_) proceduralMaterials_->update(this, deltaTime);
 
         if (deltaTime > 0.0f) profiler_.times().fps = 1.0f / deltaTime;
         auto cpuUpdateT0 = std::chrono::high_resolution_clock::now();
@@ -4963,6 +5048,9 @@ public:
                     if (ImGui::MenuItem("Open World")) {
                         sceneManager_->requestGenerate(scene::kOpenWorldType, {});
                     }
+                    if (ImGui::MenuItem("Dynamic Materials")) {
+                        sceneManager_->requestGenerate(scene::kDynamicMaterialsType, {});
+                    }
                     if (ImGui::MenuItem("Lisbon")) {
                         sceneManager_->requestGenerate(scene::kLisbonType, {});
                     }
@@ -4993,6 +5081,8 @@ public:
                         sceneManager_->requestNewTab(scene::kMainType, {}, true);
                     if (ImGui::MenuItem("New Open World Tab"))
                         sceneManager_->requestNewTab(scene::kOpenWorldType, {}, true);
+                    if (ImGui::MenuItem("New Dynamic Materials Tab"))
+                        sceneManager_->requestNewTab(scene::kDynamicMaterialsType, {}, true);
                     if (ImGui::MenuItem("New Lisbon Tab"))
                         sceneManager_->requestNewTab(scene::kLisbonType, {}, true);
                     if (ImGui::MenuItem("New Madeira Tab"))
@@ -5167,6 +5257,8 @@ public:
                         sceneManager_->requestNewTab(scene::kMainType, {}, true);
                     if (ImGui::MenuItem("Open World"))
                         sceneManager_->requestNewTab(scene::kOpenWorldType, {}, true);
+                    if (ImGui::MenuItem("Dynamic Materials"))
+                        sceneManager_->requestNewTab(scene::kDynamicMaterialsType, {}, true);
                     if (ImGui::MenuItem("Lisbon"))
                         sceneManager_->requestNewTab(scene::kLisbonType, {}, true);
                     if (ImGui::MenuItem("Madeira"))
@@ -5658,6 +5750,10 @@ public:
     // before clean(), but draining the upload queues and stopping thread pools
     // may have left work in flight.
     deviceWaitIdle();
+
+    // Procedural generator owns intermediates, per-slot storage views and a
+    // timestamp query pool; release them while the device is still valid.
+    if (proceduralMaterials_) proceduralMaterials_->shutdown(this);
 
     // Scene windows own independent offscreen targets/descriptors and ImGui
     // texture handles. Remove them while ImGui and the device are still alive.

@@ -1,4 +1,5 @@
 #include "Simplifier.hpp"
+#include "../types/BrushIndex.hpp"
 #include "NodeOperationResult.hpp"
 #include "OctreeNode.hpp"
 #include "Octree.hpp"
@@ -19,7 +20,7 @@ BrushTally Simplifier::tallyBrushes(const NodeOperationResult * children) {
             continue;
         }
         const int childBrush = childNode->getBrush();
-        if(childBrush <= DISCARD_BRUSH_INDEX) {
+        if(!isValidBrush(childBrush)) {
             continue;
         }
         // The original tally map was declared inside the per-child loop, so it

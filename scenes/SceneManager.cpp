@@ -6,6 +6,7 @@
 #include "SceneLightPresets.hpp"
 #include "SceneType.hpp"
 #include "SceneTypeRegistry.hpp"
+#include "TestShapeMaterials.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -141,19 +142,29 @@ void SceneManager::requestTestShape(TestShape shape) {
     const SceneType* type = activeType();
     if (!type || !type->testShapePicker) return;
     requestTestShape(shape, activeTab().treeParams(),
-                     activeTab().testTextConfig());
+                     activeTab().testTextConfig(),
+                     activeTab().testMaterialBrushes());
 }
 
 void SceneManager::requestTestShape(TestShape shape,
                                     const tree::TreeParameters& treeParams) {
     const SceneType* type = activeType();
     if (!type || !type->testShapePicker) return;
-    requestTestShape(shape, treeParams, activeTab().testTextConfig());
+    requestTestShape(shape, treeParams, activeTab().testTextConfig(),
+                     activeTab().testMaterialBrushes());
 }
 
 void SceneManager::requestTestShape(TestShape shape,
                                     const tree::TreeParameters& treeParams,
                                     const TestTextConfig& testText) {
+    requestTestShape(shape, treeParams, testText,
+                     activeTab().testMaterialBrushes());
+}
+
+void SceneManager::requestTestShape(
+    TestShape shape, const tree::TreeParameters& treeParams,
+    const TestTextConfig& testText,
+    const std::array<int, 2>& materialBrushes) {
     const SceneType* type = activeType();
     if (!type || !type->testShapePicker) return;
     // A parameter-only edit of the shape already on screen should not yank the
@@ -162,6 +173,7 @@ void SceneManager::requestTestShape(TestShape shape,
     activeTab().setTestShape(shape);
     activeTab().setTreeParams(treeParams);
     activeTab().setTestTextConfig(testText);
+    activeTab().setTestMaterialBrushes(materialBrushes);
     // Do not clear contentReady here: the request can sit behind a streaming
     // tab and a tab switch drops it. startLoad() marks the tab unready when the
     // rebuild actually begins, so an abandoned request leaves the old tree
@@ -192,6 +204,7 @@ void SceneManager::queueTestShapeReload() {
     options.testShape = activeTab().testShape();
     options.treeParams = activeTab().treeParams();
     options.testText = activeTab().testTextConfig();
+    options.testMaterialBrushes = activeTab().testMaterialBrushes();
     options.keepCamera = pendingTestKeepCamera_;
     pendingTestKeepCamera_ = false;
     pendingLoad_ = PendingLoad{activeIndex_, activeTab().typeId(), std::string(),
@@ -285,6 +298,7 @@ void SceneManager::createTab(const std::string& typeId,
     tab->setTestShape(options.testShape);
     tab->setTreeParams(options.treeParams);
     tab->setTestTextConfig(options.testText);
+    tab->setTestMaterialBrushes(options.testMaterialBrushes);
     // A new tab starts with the preset for its type. Regenerating the same tab
     // with the same type keeps its (possibly edited) collection; switching the
     // type replaces it in startLoad().
@@ -322,9 +336,15 @@ void SceneManager::startLoad(const PendingLoad& load) {
         tab.setTestShape(options.testShape);
         tab.setTreeParams(options.treeParams);
         tab.setTestTextConfig(options.testText);
+        tab.setTestMaterialBrushes(options.testMaterialBrushes);
     } else {
         options.testShape = tab.testShape();
         options.testText = tab.testTextConfig();
+        // Keep a headless/test material override (for example the dedicated
+        // Surface Mapping scene's checkerboard/stone picker); otherwise keep
+        // the tab's stored picks.
+        if (options.testMaterialBrushes[0] == kNoTestMaterialOverride)
+            options.testMaterialBrushes = tab.testMaterialBrushes();
     }
     if (!fromFile && (!type || !type->makeLoader)) {
         contentError_ = "unknown scene type " + load.typeId;
@@ -380,6 +400,7 @@ void SceneManager::startLoad(const PendingLoad& load) {
         applySceneLightPreset(tab.world().scene().lights(), load.typeId);
     }
 
+    if (!fromFile) tab.setTestMaterialBrushes(options.testMaterialBrushes);
     if (host_) host_->prepareContentLoad(tab);
     if (host_) host_->prepareLoadOptions(options);
     // prepareLoadOptions may have filled the app-owned tree snapshot (menu /
@@ -390,6 +411,7 @@ void SceneManager::startLoad(const PendingLoad& load) {
         tab.setTestShape(options.testShape);
         tab.setTreeParams(options.treeParams);
         tab.setTestTextConfig(options.testText);
+        tab.setTestMaterialBrushes(options.testMaterialBrushes);
     }
     LoadContext context = host_ ? host_->makeLoadContext(tab) : LoadContext{};
     // Loaders that install persistent listeners (Main's infinite terrain) keep

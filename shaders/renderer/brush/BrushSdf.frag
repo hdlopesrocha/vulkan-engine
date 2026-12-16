@@ -55,7 +55,11 @@ vec3 brushGradient(vec3 p, float h) {
 // from the shared arrays when the material enables it, dominant-axis planar
 // mapping otherwise (SDF surfaces carry no mesh UVs).
 vec3 shadeBrushSurface(vec3 P, vec3 geomN) {
-    int mi = clamp(int(brush.xFlags.z), 0, max(textureSize(albedoArray, 0).z - 1, 0));
+    int mi = int(brush.xFlags.z);
+    int miBase = brushBaseIndex(mi);
+    if (!brushIsValid(mi)) mi = 0;
+    if (!brushIsValid(miBase)) miBase = 0;
+    const int layer = brushLayer(mi);
     vec3 N = normalize(geomN);
     vec3 worldNormal = N;
 
@@ -71,7 +75,7 @@ vec3 shadeBrushSurface(vec3 P, vec3 geomN) {
     // UV scale; there is no vertex here to read it from.
     computeTriplanarUVs(P, geomN, vec2(0.01), uvX, uvY, uvZ);
 
-    MaterialNamed mn = materialNamed(materials[mi]);
+    MaterialNamed mn = materialNamed(materials[miBase]);
     // The preview paints terrain, whose vertices are Triplanar (the coordinate
     // technique is per vertex now); no per-material flag exists to branch on.
     bool triplanar = true;
@@ -86,7 +90,7 @@ vec3 shadeBrushSurface(vec3 P, vec3 geomN) {
             worldNormal = computeTriplanarNormalBlended(triW, mi, N, uvX, uvY, uvZ);
         }
     } else {
-        albedoColor = texture(albedoArray, vec3(planarUV, float(mi))).rgb;
+        albedoColor = texture(albedoArray, vec3(planarUV, float(layer))).rgb;
         if (mn.mappingEnabled || ubo.normalMappingEnabled != 0u) {
             worldNormal = computeProjectionNormal(planarUV, mi, N);
         }
@@ -98,16 +102,16 @@ vec3 shadeBrushSurface(vec3 P, vec3 geomN) {
         roughnessValue = computeTriplanarRoughnessDominant(triW, mi, uvX, uvY, uvZ);
         ambientOcclusion = computeTriplanarAODominant(triW, mi, uvX, uvY, uvZ);
     } else {
-        roughnessValue = texture(roughnessArray, vec3(planarUV, float(mi))).r;
-        ambientOcclusion = texture(aoArray, vec3(planarUV, float(mi))).r;
+        roughnessValue = texture(roughnessArray, vec3(planarUV, float(layer))).r;
+        ambientOcclusion = texture(aoArray, vec3(planarUV, float(layer))).r;
     }
     if (ubo.roughnessEnabled == 0u) roughnessValue = 0.0;
 
     // Direct lighting: same formulas as SolidSurface.glsl (no SDF shadows/RT/clouds).
     vec3 toLight = -normalize(ubo.lightDirection);
     float NdotL = max(dot(worldNormal, toLight), 0.0);
-    vec4 materialFlags = materials[mi].materialFlags;
-    vec4 roughnessAOParams = materials[mi].roughnessAOParams;
+    vec4 materialFlags = materials[miBase].materialFlags;
+    vec4 roughnessAOParams = materials[miBase].roughnessAOParams;
     float useAOf = roughnessAOParams.z;
     float aoFactor = roughnessAOParams.y;
     float roughnessFactor = roughnessAOParams.x;
@@ -117,7 +121,7 @@ vec3 shadeBrushSurface(vec3 P, vec3 geomN) {
     vec3 diffuse = albedoColor * ubo.lightColor * NdotL;
     vec3 viewDir = normalize(ubo.viewPosition - P);
     vec3 reflectDir = reflect(-toLight, worldNormal);
-    vec4 specularParams = materials[mi].specularParams;
+    vec4 specularParams = materials[miBase].specularParams;
     float shininess = max(specularParams.y, 1.0);
     float specPower = max(mix(shininess, 1.0, roughnessValue * roughnessFactor), 1.0);
     float spec = (NdotL > 0.0) ? pow(max(dot(viewDir, reflectDir), 0.0), specPower) : 0.0;

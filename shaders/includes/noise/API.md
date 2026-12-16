@@ -38,6 +38,14 @@ Dependency-free procedural noise: integer-hash gradient noise, 3D/4D Perlin with
 - `vec2 perlin2d_grad(vec2 ip)` — unit gradient selected from the fixed 8-direction table.
 - `float perlin2(vec2 p)` — 2D gradient noise, roughly [-1,1].
 
+### `ProceduralNoise.glsl`
+Pure periodic noise for the GPU procedural texture generator (includes `Perlin2D.glsl`; no descriptor bindings):
+- `struct ProcVoronoi { float f1; float f2; float edge; float cellHash; }` — wrapped Voronoi distances, `f2-f1` edge and per-cell hash.
+- `float procHash2(vec2 cell, float seed)`, `vec2 procGradient2(vec2 cell, float seed)` — periodic hash/gradient helpers.
+- `float procTilePerlin(vec2 p, float period, float seed)` — periodic 2D gradient noise (wraps lattice indices by rounded integer `period`).
+- `float procTileFbm(vec2 uv, float baseFrequency, int octaves, float persistence, float lacunarity, float seed)` — seamlessly tileable normalized fBm with integer-rounded octave frequencies/periods.
+- `ProcVoronoi procTileVoronoi(vec2 uv, float cells, float jitter, float seed)` — periodic jittered Voronoi over the wrapped 3x3 cell neighbourhood.
+
 ### `MixNoise.glsl`
 
 - `vec2 mixNoiseProject(vec3 worldPos, vec3 geomN)` — 2D world projection matching the surface orientation: `xz` for floors, `zy` when X dominates, `xy` otherwise. Keeps cliffs from stretching the mask and matches the triplanar basis.
@@ -55,6 +63,7 @@ Dependency-free procedural noise: integer-hash gradient noise, 3D/4D Perlin with
 
 ## Contracts
 
+- `ProceduralNoise.glsl` patterns are exactly periodic over `[0,1)^2` under REPEAT sampling; all frequencies/cell counts are integer-rounded on the GPU. It is included by [`../procedural/ProceduralTextureFields.glsl`](../procedural/ProceduralTextureFields.glsl).
 - `Perlin.glsl` uses bit-mixing instead of `fract(sin(dot(...)))`; it is exact at large coordinates and has no vendor-specific behaviour.
 - Include `Perlin.glsl` before [`../weather/WindField.glsl`](../weather/WindField.glsl) and [`../weather/Clouds.glsl`](../weather/Clouds.glsl), which require `perlinNoise3D`. `Perlin2D.glsl` can be included first.
 - `MixNoise.glsl` uses the precomputed array for Perlin; Voronoi is evaluated analytically per mixer so its cell/jitter/border/metric parameters stay editable. In both cases the mask is world-space and chunk-independent. The mask is world-space and chunk-independent (`worldPos` in, same mask out), so neighbouring chunks agree at their border.

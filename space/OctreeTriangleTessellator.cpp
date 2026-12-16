@@ -1,4 +1,5 @@
 #include "OctreeTriangleTessellator.hpp"
+#include "../types/BrushIndex.hpp"
 #include "EdgeCell.hpp"
 #include "EdgeSpan.hpp"
 #include "Octree.hpp"
@@ -205,8 +206,8 @@ struct OctreeTriangleTessellator::Walk {
         // not borrow the anchor chunk's brush (that resurrected unpainted cells
         // as geometry with a borrowed material). Same rule as the GPU
         // emitTriangle and the ring gate in EdgeCell::isSurface.
-        if(a.brushIndex <= DISCARD_BRUSH_INDEX || b.brushIndex <= DISCARD_BRUSH_INDEX
-            || c.brushIndex <= DISCARD_BRUSH_INDEX) return;
+        if(!isValidBrush(a.brushIndex) || !isValidBrush(b.brushIndex)
+            || !isValidBrush(c.brushIndex)) return;
 
         func.handle(a, b, c, va, vb, vc);
     }
@@ -432,7 +433,7 @@ struct OctreeTriangleTessellator::Walk {
         if(lod == targetLod) {
             // A discard-brush cell was never painted: do not even scan it.
             // Mirrors the GPU scan-list filter in GpuTopologyBuilder::collectCells.
-            if(node->brushIndex > DISCARD_BRUSH_INDEX) {
+            if(isValidBrush(node->brushIndex)) {
                 scanCell(node, cube);
             }
         }

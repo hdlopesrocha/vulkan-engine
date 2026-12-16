@@ -4,6 +4,8 @@
 
 #include "SceneLoaderCallback.hpp"
 #include "../space/Octree.hpp"
+#include "../types/BrushIndex.hpp"
+#include "../math/BrushMode.hpp"
 
 // Terrain: the IQ fBM SDF field (math/OpenWorldSurface) clipped to the map box.
 #include "../math/OpenWorldSurface.hpp"
@@ -15,6 +17,7 @@
 // Shared brushes / texture projection used by the procedural loaders.
 #include "../painters/brush/LandBrush.hpp"
 #include "../painters/brush/NormalBrush.hpp"
+#include "../painters/brush/SimpleBrush.hpp"
 #include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
 
 // Open World scene loader.
@@ -56,6 +59,14 @@ public:
     static constexpr float kMaxY = 4096.0f;
     static constexpr float kWaterLevel = 0.0f;
 
+    // Optional explicit terrain brush/material index. Default -1 keeps the
+    // Open World LandBrush sentinel classification exactly as before; the
+    // Dynamic Materials scene sets a procedural material brush index here so
+    // the complete Open World terrain configuration is reused unchanged while
+    // its nodes reference the generated material through brushIndex.
+    void setTerrainBrushIndex(int brushIndex) { terrainBrushIndex_ = brushIndex; }
+    [[nodiscard]] int terrainBrushIndex() const { return terrainBrushIndex_; }
+
     void loadScene(
         std::vector<Octree*>& octrees,
         std::vector<Octree::OctreeNodeDataHandler>& updateHandlers,
@@ -80,7 +91,6 @@ public:
         if (deleteHandlers.size() > 1) transparentDeleteHandler = deleteHandlers[1];
 
         Simplifier simplifier(0.05f);
-        LandBrush landBrush;
         TriplanarMappingPainter painter;
 
         const BoundingBox mapBox(
@@ -106,9 +116,25 @@ public:
             BoxDistanceFunction mapBoundary(mapModel, kTileSize);
             IntersectedDistanceFunction terrain(surface, mapBoundary);
 
-            opaqueLayer.apply(AddSignedDistanceOperation(), terrain, landBrush,
-                              painter, static_cast<float>(kTileSize), simplifier,
-                              opaqueUpdateHandler, opaqueDeleteHandler);
+            auto stampTerrain = [&](const BrushPainter& brush) {
+                opaqueLayer.apply(AddSignedDistanceOperation(), terrain, brush,
+                                  painter, static_cast<float>(kTileSize),
+                                  simplifier, opaqueUpdateHandler,
+                                  opaqueDeleteHandler);
+            };
+            if (isValidBrush(terrainBrushIndex_)) {
+                const bool procedural = isProceduralBrush(terrainBrushIndex_);
+                std::cout << "\tOpenWorld.loadScene: "
+                          << (procedural ? "procedural" : "explicit")
+                          << " terrain brushIndex " << terrainBrushIndex_
+                          << " (base " << brushBaseIndex(terrainBrushIndex_)
+                          << ")" << std::endl;
+                SimpleBrush explicitBrush(terrainBrushIndex_);
+                stampTerrain(explicitBrush);
+            } else {
+                LandBrush landBrush;
+                stampTerrain(landBrush);
+            }
         }
 
         if (transparentPtr != nullptr) {
@@ -153,4 +179,7 @@ public:
         pose.farPlane = 40960.0f;
         return pose;
     }
+
+private:
+    int terrainBrushIndex_ = -1;
 };

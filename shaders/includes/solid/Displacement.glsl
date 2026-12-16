@@ -4,9 +4,9 @@
 // Tessellation displacement function
 vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worldNormal, vec2 uv, ivec3 texIndices, ivec3 texTypes, vec3 weights) {
 
-    MaterialNamed matX = materialNamed(materials[texIndices.x]);
-    MaterialNamed matY = materialNamed(materials[texIndices.y]);
-    MaterialNamed matZ = materialNamed(materials[texIndices.z]);
+    MaterialNamed matX = materialNamed(materials[brushBaseIndex(texIndices.x)]);
+    MaterialNamed matY = materialNamed(materials[brushBaseIndex(texIndices.y)]);
+    MaterialNamed matZ = materialNamed(materials[brushBaseIndex(texIndices.z)]);
 
     // Sample per-material heights (default to neutral 0.5 when a material has mapping disabled)
     float h0 = 0.5;
@@ -72,7 +72,7 @@ vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worl
 // (computeTriplanarWeights + sampleHeight*Lod) and TextureMapping.glsl.
 float materialDisplacementLod(int texIndex, int texType, vec2 uv,
                               vec3 worldPos, vec3 worldNormal) {
-    MaterialNamed mat = materialNamed(materials[texIndex]);
+    MaterialNamed mat = materialNamed(materials[brushBaseIndex(texIndex)]);
     if (!mat.mappingEnabled) return 0.0;
 
     float h = 0.5;

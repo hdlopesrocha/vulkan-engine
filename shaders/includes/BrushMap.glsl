@@ -10,6 +10,8 @@
 //
 // Included via SceneBindings.glsl so every material-sampling shader sees the
 // binding and the resolve helper.
+#include "BrushIndex.glsl"
+
 layout(std430, set = 0, binding = 28) readonly buffer BrushMapBuffer {
     uvec2 brushMap[];
 };
@@ -18,24 +20,38 @@ const uint IMAGE_TYPE_IMAGE = 0u;
 const uint IMAGE_TYPE_TEXTURE_MIXER = 1u;
 const uint IMAGE_TYPE_VIDEO = 2u;
 
-// The sampled texture-array layer for a brush. Image and TextureMixer both live
-// in the 5-map material array; Video is sampled from the dedicated video array
-// (the video SDF shape shaders read their slot from the push constants).
-// A Video brush that reaches the solid/water path falls back to base layer 0 so
-// the lookup can never go out of range.
+uint brushMapClamp(uint idx) {
+    return min(idx, brushMap.length() - 1u);
+}
+
+// The sampled texture-array layer for a brush. MSB-set brushes resolve through
+// BrushMap[BRUSH_MAP_PROCEDURAL_OFFSET + baseMaterial] to the generator's
+// cache layer (falling back to the loaded source layer if no slot is mapped).
 int brushLayer(in int brush) {
-    uvec2 image = brushMap[uint(max(brush, 0))];
+    if (brushIsProcedural(brush)) {
+        const uint base = uint(brushBaseIndex(brush));
+        const uint procIndex = BRUSH_MAP_PROCEDURAL_OFFSET + base;
+        if (procIndex < brushMap.length()) {
+            const uvec2 image = brushMap[procIndex];
+            if (image.x != IMAGE_TYPE_VIDEO) return int(image.y);
+        }
+        const uvec2 fallback = brushMap[brushMapClamp(base)];
+        return (fallback.x == IMAGE_TYPE_VIDEO) ? 0 : int(fallback.y);
+    }
+    const uvec2 image = brushMap[brushMapClamp(uint(max(brush, 0)))];
     return (image.x == IMAGE_TYPE_VIDEO) ? 0 : int(image.y);
 }
 
 // True when the brush samples a decoded video clip.
 bool brushIsVideo(in int brush) {
-    return brushMap[uint(max(brush, 0))].x == IMAGE_TYPE_VIDEO;
+    if (brushIsProcedural(brush)) return false;
+    return brushMap[brushMapClamp(uint(max(brush, 0)))].x == IMAGE_TYPE_VIDEO;
 }
 
 // The video slot a Video brush samples (0 for non-video brushes).
 int brushVideoSlot(in int brush) {
-    return int(brushMap[uint(max(brush, 0))].y);
+    if (brushIsProcedural(brush)) return 0;
+    return int(brushMap[brushMapClamp(uint(max(brush, 0)))].y);
 }
 
 #endif // BRUSH_MAP_GLSL

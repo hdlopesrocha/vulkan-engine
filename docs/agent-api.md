@@ -155,7 +155,7 @@ hundreds of units above the terrain looking down.
 |---------|--------|-------|
 | `scene.info`, `state` | — | full state snapshot |
 | `scene.list` | — | open tabs |
-| `scene.types` | — | registered procedural types (`main`, `open-world`, `test`, `music`, …) |
+| `scene.types` | — | registered procedural types (`main`, `open-world`, `dynamic-materials`, `test`, `music`, …) |
 | `scene.switch` | `index` | deferred tab switch |
 | `scene.close` | `index` | closes a tab (never the last one) |
 | `scene.load` | `path` | loads a `.scene` file (V5 restores its scene-owned lights and complete weather document); content builds asynchronously |
@@ -167,7 +167,7 @@ For `type:"test"`, `shape` is the `TestShape` index (the `Text` entry is the
 last one). The optional `text` object selects that single glyph:
 
 ```json
-{"cmd":"scene.generate","type":"test","shape":75,
+{"cmd":"scene.generate","type":"test","shape":76,
  "text":{"character":"É","font":"assets/fonts/Rajdhani-Medium.ttf",
          "height":80,"width":0,"depth":24}}
 ```

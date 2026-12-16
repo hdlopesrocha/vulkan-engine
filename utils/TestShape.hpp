@@ -1,10 +1,13 @@
 #pragma once
 
+#include <cstddef>
+
 // Procedural test shapes for TestScene. Adding a new shape needs a new enum
 // value, a display name in kTestShapeNames, and a switch case in
 // TestObjectCatalog::applyTestObjectAt.
 enum class TestShape {
-    Tetrahedron = 0,
+    Cube = 0,
+    Tetrahedron,
     Octrahedron,
     Dodecahedron,
     Icosahedron,
@@ -106,7 +109,7 @@ enum class TestShape {
 };
 // Dropdown labels for TestShape, in enum order.
 inline constexpr const char* kTestShapeNames[] = {
-    "Tetrahedron", "Octahedron", "Dodecahedron", "Icosahedron",
+    "Cube", "Tetrahedron", "Octahedron", "Dodecahedron", "Icosahedron",
     "Star Tetrahedron", "Star Octahedron", "Star Dodecahedron",
     "Star Icosahedron", "Star Hexahedron", "Pyramid", "Torus", "Cone",
     "Cylinder", "Tapered Cylinder", "Tapered Capsule", "Mirror",

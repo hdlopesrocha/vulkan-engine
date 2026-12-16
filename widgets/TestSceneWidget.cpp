@@ -3,6 +3,11 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <cstdio>
+
+#include "../services/ProceduralTextureCatalog.hpp"
+#include "../services/ProceduralTextureFamily.hpp"
+#include "../types/BrushIndex.hpp"
 
 #include <imgui.h>
 
@@ -11,12 +16,96 @@
 #include "components/WindowGuard.hpp"
 
 TestSceneWidget::TestSceneWidget(ShapeCallback onShapeSelected,
-                                 TextConfigCallback onTextConfigChanged)
+                                 TextConfigCallback onTextConfigChanged,
+                                 MaterialBrushCallback onMaterialBrushesChanged)
     : Widget("Test Scene", u8"\uf1b2"),
       onShapeSelected_(std::move(onShapeSelected)),
-      onTextConfigChanged_(std::move(onTextConfigChanged)) {
+      onTextConfigChanged_(std::move(onTextConfigChanged)),
+      onMaterialBrushesChanged_(std::move(onMaterialBrushesChanged)) {
     isOpen = false;
     setTextConfig(textConfig_);
+}
+
+int TestSceneWidget::currentBrushForRole(int role) const {
+    if (role >= 0 && role < 2 &&
+        materialBrushes_[static_cast<size_t>(role)] != kNoTestMaterialOverride) {
+        return materialBrushes_[static_cast<size_t>(role)];
+    }
+    return testShapeMaterialRole(selected_, role).defaultBrush;
+}
+
+void TestSceneWidget::drawMaterialPickers() {
+    const int roles = testShapeMaterialRoleCount(selected_);
+    if (roles == 0) {
+        ImGuiComponents::FieldLabel("Main texture",
+            "This shape uses a video material; no texture-array material picker applies.");
+        return;
+    }
+    for (int role = 0; role < roles && role < 2; ++role) {
+        const TestShapeMaterialRole desc = testShapeMaterialRole(selected_, role);
+        const int currentBrush = currentBrushForRole(role);
+        const int currentBase = isProceduralBrush(currentBrush)
+            ? brushBaseIndex(currentBrush) : currentBrush;
+        const bool currentProc = isProceduralBrush(currentBrush);
+        const char* currentName = proceduralTextureMaterialName(
+            currentBase >= 0 ? static_cast<uint32_t>(currentBase) : 0u);
+        char preview[160];
+        std::snprintf(preview, sizeof(preview), "%d  %s  (%s)%s",
+                      currentBase, currentName,
+                      currentProc ? "procedural" :
+                          (materialBrushes_[static_cast<size_t>(role)] ==
+                                   kNoTestMaterialOverride
+                               ? "shape default / loaded" : "loaded"),
+                      currentProc ? "" : "");
+        ImGuiComponents::FieldLabel(
+            desc.label,
+            "Texture picker sorted by base brushIndex (ignoring the most-significant bit): "
+            "loaded and procedural entries for the same base are adjacent for quick A/B.");
+        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
+        ImGui::PushID(role);
+        if (ImGui::BeginCombo("##TestMaterial", preview)) {
+            // Sorted by base brushIndex, MSB ignored: loaded/procedural pairs
+            // are adjacent for quick visual comparison.
+            for (uint32_t base = 0; base < kProceduralTextureBaseCount; ++base) {
+                const char* name = proceduralTextureMaterialName(base);
+                const ProceduralTextureInfo* info = proceduralTextureInfo(base);
+                const char* family = info
+                    ? proceduralTextureFamilyName(info->family) : "?";
+                for (int p = 0; p < 2; ++p) {
+                    const bool proc = p == 1;
+                    const int brush = proc
+                        ? makeProceduralBrush(static_cast<int>(base))
+                        : static_cast<int>(base);
+                    char label[256];
+                    std::snprintf(label, sizeof(label),
+                                  "%3u  %-32s  %-18s  %s  (0x%08X)",
+                                  base, name, family,
+                                  proc ? "PROCEDURAL" : "loaded    ",
+                                  static_cast<unsigned>(brush));
+                    const bool selected = (brush == currentBrush);
+                    if (ImGui::Selectable(label, selected)) {
+                        materialBrushes_[static_cast<size_t>(role)] = brush;
+                        if (onMaterialBrushesChanged_)
+                            onMaterialBrushesChanged_(materialBrushes_);
+                    }
+                    if (selected) ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::PopID();
+    }
+    if (ImGui::Button("Reset Material Picks")) {
+        materialBrushes_ = {kNoTestMaterialOverride, kNoTestMaterialOverride};
+        if (onMaterialBrushesChanged_)
+            onMaterialBrushesChanged_(materialBrushes_);
+    }
+    ImGuiHelpers::SetTooltipIfHovered(
+        "Clears the per-role texture overrides and restores each shape's authored default material.");
+    ImGui::TextDisabled(
+        "Textures are sorted by base brushIndex id (MSB ignored); loaded entries use "
+        "indices 0..%u and procedural counterparts set bit 31 (0x80000000).",
+        kProceduralTextureBaseCount - 1u);
 }
 
 void TestSceneWidget::setTextConfig(const TestTextConfig& config) {
@@ -82,6 +171,7 @@ void TestSceneWidget::render() {
         if (onShapeSelected_) onShapeSelected_(selected_);
     }
     ImGui::TextDisabled("Rebuilds the active tab with only this shape.");
+    drawMaterialPickers();
 
     if (selected_ != TestShape::Text) return;
 

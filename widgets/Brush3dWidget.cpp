@@ -531,7 +531,10 @@ void Brush3dWidget::renderBrushMapper() {
         return;
     }
     ImGui::Text("Assign the image each brush index samples.");
-    const int maxBrush = static_cast<int>(brushMap_->size()) - 1;
+    // Keep the mapper editor on the normal brush range; the generator reserves
+    // the high BrushMap range (kProceduralBrushMapOffset + base) for its own
+    // procedural cache-layer mapping table.
+    const int maxBrush = std::min(static_cast<int>(brushMap_->size()) - 1, 1023);
     ImGui::SetNextItemWidth(160.0f);
     ImGui::InputInt("Brush index", &mapperBrush_);
     mapperBrush_ = std::max(0, std::min(mapperBrush_, maxBrush));

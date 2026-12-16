@@ -17,6 +17,7 @@ CPU mirrors of `std430` storage-buffer element structs. Each file mirrors one GL
 | `TerrainMixerGpu.hpp` | 176-byte level-2 Terrain Group Mixer: one `GroupMixerGpu`, four `TerrainGroupEntryGpu` and a group count. |
 | `MaterialMixRefGpu.hpp` | 16-byte per-brush resolution record: `mode` (0 direct, 1 group, 2 terrain mix, 3 texture mix), `index`, `primary`, `flags`. |
 | `TextureMixerGpu.hpp` | 208-byte shared explicit-weight mixer: four 48-byte entries (material, weight, group, vegetation, tint/canopy) + count. |
+| `ProceduralTextureParamsGpu.hpp` | 192-byte per-texture procedural profile: `uvec4 header` (base/family/subtype/seed) plus 11 `vec4` blocks packing colours/colour controls, shape/structure, imperfections, surface response and extras; std430, bound at binding 0 of the generator's compute descriptor set. |
 | `CompositeOpcode.hpp` | Opcodes of the flattened recursive-brush program (`Primitive` + union/intersection/subtraction, smooth variants and linear Blend). |
 | `CompositeInstruction.hpp` | 20-byte std430 instruction: opcode, operand start/count, destination stack slot, parameter index. |
 | `CompositePrimitiveGpu.hpp` | 160-byte std430 primitive record (10 × vec4) used by the composite GPU evaluator. |
@@ -27,3 +28,4 @@ CPU mirrors of `std430` storage-buffer element structs. Each file mirrors one GL
 - `MaterialManager` converts `MaterialProperties` to `Material` and uploads the palette; `WaterRenderer` updates one `WaterParams` element per layer and uploads the array.
 - Shaders read named views of these structs (`MaterialNamed`, `WaterParamsNamed` under `shaders/types/`) so component meanings stay documented on the GPU side too.
 - Adding a field means updating the C++ struct, the GLSL struct, the named accessor and any code that packs the struct.
+- `ProceduralTextureParamsGpu` mirrors `shaders/ssbo/ProceduralTextureParams.glsl`; size/offsets are pinned by `static_assert` and tested in `tests/procedural_material_test.cpp`. The generator packs one 192-byte record per generated base.

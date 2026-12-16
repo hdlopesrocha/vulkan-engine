@@ -68,7 +68,11 @@ void main() {
     vec3 localPos = tc_fragLocalPos[0] * bc.x + tc_fragLocalPos[1] * bc.y + tc_fragLocalPos[2] * bc.z;
     vec3 localNormal = normalize(tc_fragLocalNormal[0] * bc.x + tc_fragLocalNormal[1] * bc.y + tc_fragLocalNormal[2] * bc.z);
     vec2 uv = tc_fragUV[0] * bc.x + tc_fragUV[1] * bc.y + tc_fragUV[2] * bc.z;
-    ivec3 texIndices = max(tc_fragBrushIndex[0], ivec3(0));
+    ivec3 rawIndices = tc_fragBrushIndex[0];
+    ivec3 texIndices = ivec3(
+        brushIsValid(rawIndices.x) ? rawIndices.x : 0,
+        brushIsValid(rawIndices.y) ? rawIndices.y : 0,
+        brushIsValid(rawIndices.z) ? rawIndices.z : 0);
     ivec3 texTypes = tc_fragTextureTypes[0];
     vec3 weights = tc_fragTexWeights[0] * bc.x + tc_fragTexWeights[1] * bc.y + tc_fragTexWeights[2] * bc.z;
 #ifndef SHADOW_PASS
@@ -80,7 +84,7 @@ void main() {
     vec3 worldNormal = normalize(localNormal);
     vec4 worldPos = vec4(localPos, 1.0);
     
-    float mappingFlag = float(materialNamed(materials[texIndices.x]).mappingEnabled) * weights.x + float(materialNamed(materials[texIndices.y]).mappingEnabled) * weights.y + float(materialNamed(materials[texIndices.z]).mappingEnabled) * weights.z;
+    float mappingFlag = float(materialNamed(materials[brushBaseIndex(texIndices.x)]).mappingEnabled) * weights.x + float(materialNamed(materials[brushBaseIndex(texIndices.y)]).mappingEnabled) * weights.y + float(materialNamed(materials[brushBaseIndex(texIndices.z)]).mappingEnabled) * weights.z;
     mappingFlag *= float(ubo.tessellationEnabled);
     vec3 displacedLocalPos = mappingFlag > 0.5 ? applyDisplacement(localPos, localNormal, worldPos.xyz, worldNormal, uv, texIndices, texTypes, weights) : localPos;
     

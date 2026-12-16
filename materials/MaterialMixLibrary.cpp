@@ -1,4 +1,5 @@
 #include "MaterialMixLibrary.hpp"
+#include "../types/BrushIndex.hpp"
 
 #include <cmath>
 #include <sstream>
@@ -78,7 +79,8 @@ void decorateTextureMaterialMixer(TextureMaterialMixer& mixer,
         for (const MaterialGroup& group : groups) {
             bool found = false;
             for (const MaterialVariation& variation : group.variations)
-                if (variation.materialIndex == entry.material) { found = true; break; }
+                if (brushBaseIndex(static_cast<int>(variation.materialIndex)) ==
+                    brushBaseIndex(static_cast<int>(entry.material))) { found = true; break; }
             if (!found) continue;
             entry.group = group.id;
             entry.vegetation = group.vegetationDensity;
@@ -215,7 +217,7 @@ int MaterialMixLibrary::bindTextureMixer(uint32_t mixerId) {
         const uint32_t brush = mixerBrushFirst_ + i;
         mixerBrushUsed_[i] = true;
         mixerBrushMap_[mixerId] = static_cast<int>(brush);
-        setBrushTextureMix(brush, mixerId, textureMixers_[mixerId].entries.front().material);
+        setBrushTextureMix(brush, mixerId, static_cast<uint32_t>(brushBaseIndex(static_cast<int>(textureMixers_[mixerId].entries.front().material))));
         return static_cast<int>(brush);
     }
     return -1;
@@ -281,7 +283,7 @@ std::vector<std::string> MaterialMixLibrary::validate(uint32_t noiseLayerCount) 
         }
         bool anyWeight = false;
         for (const MaterialVariation& v : g.variations) {
-            if (materialCount_ > 0u && v.materialIndex >= materialCount_)
+            if (materialCount_ > 0u && static_cast<uint32_t>(brushBaseIndex(static_cast<int>(v.materialIndex))) >= materialCount_)
                 problems.push_back(where + ": variation material index out of range");
             if (!(v.weight >= 0.0f) || !std::isfinite(v.weight))
                 problems.push_back(where + ": variation weight must be finite and >= 0");

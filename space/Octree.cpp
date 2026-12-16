@@ -1,4 +1,5 @@
 #include "Octree.hpp"
+#include "../types/BrushIndex.hpp"
 #include <array>
 #include <atomic>
 #include <future>
@@ -872,7 +873,7 @@ void Octree::shape(
             ? simplificationResult->brushTally
             : Simplifier::tallyBrushes(children);
         r.brushIndex = tally.brush;
-        if(tally.brush > DISCARD_BRUSH_INDEX) {
+        if(isValidBrush(tally.brush)) {
             r.brushHsv = tally.hsv;
             r.textureType = tally.textureType;
             r.data = tally.data;

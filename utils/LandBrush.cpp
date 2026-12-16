@@ -5,6 +5,7 @@
 
 #include "GrassPlacement.hpp" // perlin2 (exact CPU twin of Perlin2D.glsl)
 #include "../math/BrushMode.hpp"
+#include "../types/BrushIndex.hpp"
 
 namespace landbrush {
 namespace {
@@ -251,16 +252,21 @@ float treeDensity(int material) {
 
 int resolveVertexMaterial(int brush, const glm::vec3& pos,
                           const glm::vec3& normal) {
-    if (brush == kLandBrushIndex) {
+    const int base = brushBaseIndex(brush);
+    if (base == kLandBrushIndex) {
         const int classified = materialIndex(pos, normal);
         // The GPU writes LAND_ROCK for underground samples so triangles that
         // straddle the contour still carry a real material.
-        return (classified == kUnderground) ? kRock : classified;
+        const int resolved = (classified == kUnderground) ? kRock : classified;
+        return isProceduralBrush(brush) ? makeProceduralBrush(resolved) : resolved;
     }
-    if (brush == kNormalBrushIndex) {
+    if (base == kNormalBrushIndex) {
         const glm::vec3 n = glm::normalize(normal);
-        return (glm::dot(n, glm::vec3(0.0f, 1.0f, 0.0f)) > 0.0f)
+        const int resolved = (glm::dot(n, glm::vec3(0.0f, 1.0f, 0.0f)) > 0.0f)
             ? 0 : DISCARD_BRUSH_INDEX;
+        if (!isProceduralBrush(brush) || resolved <= DISCARD_BRUSH_INDEX)
+            return resolved;
+        return makeProceduralBrush(resolved);
     }
     return brush;
 }

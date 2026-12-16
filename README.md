@@ -68,6 +68,16 @@ subtraction; see
   authored variations per family (Grass, Rock, Soil, Sand, Mud, Forest Floor,
   Moss, Gravel, Leaves, Snow, Paving, ...) in two GPU-evaluated noise levels,
   and the same mix drives the grass and tree density of the terrain under them.
+- **GPU procedural materials for every texture** — a compute-only generator
+  implements all 113 source textures across 13 material families and subtypes
+  (brick bonds, rocks, sand/mud kinds, wood, roofs/tiles/azulejo, bark, metal,
+  organic/crystal, ...) with deep per-texture controls and coherent albedo,
+  normal, height, roughness and AO maps written into the existing five texture
+  arrays. The brushIndex most-significant bit selects procedural counterparts
+  while preserving loaded textures and Material Group semantics; a Procedural
+  Materials widget edits every profile live, Test scene pickers compare loaded
+  and procedural entries adjacent by base id, and the Dynamic Materials scene
+  reuses the Open World terrain with procedural Land Brush materials.
 - **Vegetation** — bladed grass, Fibonacci-captured impostors, procedural
   trees and a desert plant system (Fibonacci-ribbed saguaro cactus, spiral
   agave rosettes, flowering yucca spikes and Fibonacci-disc sunflowers) with
@@ -169,6 +179,7 @@ top-level API index are in [API.md](API.md).
 | Scene tabs, loaders and document model | [scenes/README.md](scenes/README.md), [utils/README.md](utils/README.md) |
 | Desert plant system and biome | [docs/plants.md](docs/plants.md), [models/plants/README.md](models/plants/README.md) |
 | Hierarchical material mixing and vegetation rules | [materials/README.md](materials/README.md), [vegetation/README.md](vegetation/README.md), [docs/material_mixing.md](docs/material_mixing.md) |
+| GPU procedural materials and Dynamic Materials scene | [docs/procedural_materials.md](docs/procedural_materials.md), [docs/procedural_material_generator.tex](docs/procedural_material_generator.tex), [services/README.md](services/README.md), [widgets/README.md](widgets/README.md) |
 | Input, events, controllers | [events/README.md](events/README.md) |
 | Camera, height fields, geometry | [math/README.md](math/README.md) |
 | Shared plain-data types and settings | [types/README.md](types/README.md) |

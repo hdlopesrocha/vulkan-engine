@@ -1,4 +1,5 @@
 #include "Tesselator.hpp"
+#include "../types/BrushIndex.hpp"
 #include "Octree.hpp"
 #include "../utils/LandBrush.hpp"
 #include <cmath>
@@ -10,9 +11,9 @@ Tesselator::Tesselator(long * count_): OctreeNodeTriangleHandler(count_), geomet
 
 void Tesselator::handle(OctreeNode &o0, OctreeNode &o1, OctreeNode &o2,
                         const CellVertex &v0, const CellVertex &v1, const CellVertex &v2) {
-    if(o0.brushIndex>DISCARD_BRUSH_INDEX &&
-        o1.brushIndex>DISCARD_BRUSH_INDEX &&
-        o2.brushIndex>DISCARD_BRUSH_INDEX) {
+    if(isValidBrush(o0.brushIndex) &&
+        isValidBrush(o1.brushIndex) &&
+        isValidBrush(o2.brushIndex)) {
 
         // The corner point/normal of each node was already resolved by the
         // walk (the Blender exporter's SDF solver) — nothing is solved here.
