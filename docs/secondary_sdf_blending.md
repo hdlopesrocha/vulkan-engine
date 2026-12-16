@@ -166,10 +166,17 @@ tRaw = clamp(blend + ramp * u, 0, 1)
 one repeat in the shader. The ramp is world-space and continuous across octree
 cells. A ray that follows a curved surface still evaluates the same world
 position and therefore the same blend value in the camera march and the shadow
-march. A spatial blend adds `|dB - dA| * dt/ds` to the field gradient, so the
-CSG step is divided by a conservative Lipschitz estimate
-(`rmSecondaryStepScale`). The feature wavelength is also bounded by a fraction
-of the ramp length.
+march. A spatial blend adds `|dB - dA| * dt/ds` to the field gradient.
+`MaterialManager::toGPU()` precomputes the conservative bounds on the CPU
+(`1 + 4*repeat*(1.5*ramp/rampLength)` for the secondary field and the
+smoothstep/chain bound for the displacement mask) and packs them into the
+reserved `Material::patternTargetShapeParams.w` /
+`patternOptionsParams.w` slots, decoded as `MaterialNamed::secondaryCsgLip` /
+`patternDisplacementLip` and copied into `RmDisplacement` by
+`rmDisplacementParams()`. `rmSecondaryStepScale()` remains available as the
+legacy helper. The march now uses the same conservative
+`RM_STEP_ETA * clearance / max(lip,eps)` rule for every secondary field and
+clamps steps to the secondary pattern cell faces (`rmSecondaryCellBoundaryDistance`).
 
 A single ramp blends between two shapes. A longer chain (for example
 sphere -> cylinder -> cone) can be authored with separate materials/strokes;
@@ -220,7 +227,7 @@ star approximation is substituted.
 - `rmBlendAmount` for easing and the spatial ramp;
 - `rmBlendPatternShape` and `rmBlendPatternDisplacement` for the Displace path;
 - a blend branch in `rmSecondarySdf` for Union/Intersection/Subtraction;
-- `rmShapeWavelength` and `rmSecondaryStepScale` for conservative bounds;
+- `rmShapeWavelength`, `rmSecondaryStepScale`, `rmSecondaryCellBoundaryDistance` and the CPU-precomputed `MaterialNamed::secondaryCsgLip` / `patternDisplacementLip` bounds (through `RmDisplacement`) for conservative bounds;
 - the star constants and `rmStarIcosahedronSdf`.
 
 `shaders/types/MaterialNamed.glsl`, `shaders/ssbo/Material.glsl`,

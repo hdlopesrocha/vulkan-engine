@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <set>
 #include <stdexcept>
@@ -147,8 +148,40 @@ uint32_t ProceduralMaterialGenerator::generatedBaseCount() const {
 }
 
 ProceduralTextureParamsGpu ProceduralMaterialGenerator::packParameters(
-    uint32_t base, const ProceduralTextureSettings& s, uint32_t resolution) {
-    return packProceduralTextureParameters(base, s, resolution);
+    uint32_t base, const ProceduralTextureSettings& s, uint32_t resolution,
+    const ProceduralSdfSettings* quality) {
+    return packProceduralTextureParameters(base, s, resolution, quality);
+}
+
+void ProceduralMaterialGenerator::setQuality(
+    const ProceduralSdfSettings& quality) {
+    const ProceduralSdfSettings& q = quality;
+    const ProceduralSdfSettings& o = quality_;
+    if (q.quality == o.quality && q.geometryDetail == o.geometryDetail &&
+        q.shadingDetail == o.shadingDetail && q.noiseOctaves == o.noiseOctaves &&
+        q.pebbleCandidateRadius == o.pebbleCandidateRadius &&
+        q.lodFilter == o.lodFilter && q.evaluationBudget == o.evaluationBudget)
+        return;
+    quality_ = q;
+    if (!initialized_) return;
+    // Live shading/shadow/geometry reads the host-coherent scene table, so
+    // repack immediately; baked preview slices and thumbnails refresh through
+    // the normal throttled pending queue.
+    syncAllSceneParams();
+    for (uint32_t base = 0; base < baseCount_ && base < pending_.size(); ++base) {
+        pending_[base] = true;
+        if (base < pendingSince_.size()) pendingSince_[base] = ++useCounter_;
+    }
+    lastEditedBase_ = -1;
+    if (thumbnailsRequested_) thumbnailRefreshPending_ = true;
+    std::cout << "[ProceduralMaterials] quality="
+              << proceduralSdfQualityName(quality_.quality)
+              << " detail=" << quality_.geometryDetail
+              << " shading=" << quality_.shadingDetail
+              << " octaves=" << quality_.noiseOctaves
+              << " candidates="
+              << (quality_.pebbleCandidateRadius > 0 ? 27 : 1)
+              << std::endl;
 }
 
 bool ProceduralMaterialGenerator::settingsEqual(
@@ -165,6 +198,77 @@ void ProceduralMaterialGenerator::publishMapping(uint32_t base, uint32_t layer) 
         materialManager_->updateBrushMap(index, image, app_);
 }
 
+namespace {
+constexpr char kProcProfileMagic[8] = {'P','R','O','C','P','R','O','1'};
+constexpr uint32_t kProcProfileVersion = 2; // v2 adds technique + quality
+}  // namespace
+
+bool ProceduralMaterialGenerator::saveProfiles(const std::string& path) const {
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+    out.write(kProcProfileMagic, sizeof(kProcProfileMagic));
+    const uint32_t version = kProcProfileVersion;
+    const uint32_t count = static_cast<uint32_t>(settings_.size());
+    const uint32_t recordBytes = static_cast<uint32_t>(sizeof(ProceduralTextureSettings));
+    out.write(reinterpret_cast<const char*>(&version), sizeof(version));
+    out.write(reinterpret_cast<const char*>(&count), sizeof(count));
+    out.write(reinterpret_cast<const char*>(&recordBytes), sizeof(recordBytes));
+    out.write(reinterpret_cast<const char*>(&quality_),
+              sizeof(ProceduralSdfSettings));
+    if (count > 0)
+        out.write(reinterpret_cast<const char*>(settings_.data()),
+                  static_cast<std::streamsize>(count) * sizeof(ProceduralTextureSettings));
+    return out.good();
+}
+
+bool ProceduralMaterialGenerator::loadProfiles(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    char magic[8]{};
+    in.read(magic, sizeof(magic));
+    if (!in || std::memcmp(magic, kProcProfileMagic, sizeof(magic)) != 0)
+        return false;
+    uint32_t version = 0, count = 0, recordBytes = 0;
+    in.read(reinterpret_cast<char*>(&version), sizeof(version));
+    in.read(reinterpret_cast<char*>(&count), sizeof(count));
+    in.read(reinterpret_cast<char*>(&recordBytes), sizeof(recordBytes));
+    if (!in || version > kProcProfileVersion ||
+        recordBytes != sizeof(ProceduralTextureSettings))
+        return false;
+    ProceduralSdfSettings q = quality_;
+    in.read(reinterpret_cast<char*>(&q), sizeof(q));
+    if (!in) q = quality_;
+    // Sanitize quality fields; unknown quality ids fall back to Balanced.
+    if (static_cast<uint32_t>(q.quality) >= kProceduralSdfQualityCount)
+        q = ProceduralSdfSettings::preset(ProceduralSdfQuality::Balanced);
+    q.geometryDetail = std::clamp(q.geometryDetail, 0.25f, 1.5f);
+    q.shadingDetail = std::clamp(q.shadingDetail, 0.0f, 1.25f);
+    q.noiseOctaves = std::clamp(q.noiseOctaves, 1, 5);
+    q.pebbleCandidateRadius = std::clamp(q.pebbleCandidateRadius, 0, 1);
+    q.lodFilter = std::clamp(q.lodFilter, 0.0f, 1.0f);
+    q.evaluationBudget = std::clamp(q.evaluationBudget, 1, 2);
+    quality_ = q;
+    const uint32_t n = std::min(count, static_cast<uint32_t>(settings_.size()));
+    for (uint32_t i = 0; i < n; ++i) {
+        ProceduralTextureSettings s{};
+        in.read(reinterpret_cast<char*>(&s), sizeof(s));
+        if (!in) break;
+        if (static_cast<uint32_t>(s.technique) >=
+            kProceduralCompositionTechniqueCount)
+            s.technique = ProceduralCompositionTechnique::Union;
+        if (!std::isfinite(s.sdfRelief) || s.sdfRelief < 0.0f) s.sdfRelief = 1.0f;
+        settings_[i] = s;
+    }
+    if (!initialized_) return true;
+    syncAllSceneParams();
+    for (uint32_t base = 0; base < baseCount_ && base < pending_.size(); ++base) {
+        pending_[base] = true;
+        if (base < pendingSince_.size()) pendingSince_[base] = ++useCounter_;
+    }
+    if (thumbnailsRequested_) thumbnailRefreshPending_ = true;
+    return true;
+}
+
 void ProceduralMaterialGenerator::syncSceneParam(uint32_t base) {
     if (sceneParamsBuffer_.mappedData == nullptr ||
         sceneParamsSize_ < static_cast<VkDeviceSize>(kBaseMaterialCount) * sizeof(ProceduralTextureParamsGpu))
@@ -172,7 +276,7 @@ void ProceduralMaterialGenerator::syncSceneParam(uint32_t base) {
     if (base >= kBaseMaterialCount) return;
     ProceduralTextureParamsGpu packed{};
     if (base < baseCount_ && base < settings_.size())
-        packed = packParameters(base, settings_[base], resWidth_);
+        packed = packParameters(base, settings_[base], resWidth_, &quality_);
     std::memcpy(static_cast<std::uint8_t*>(sceneParamsBuffer_.mappedData) +
                     static_cast<size_t>(base) * sizeof(ProceduralTextureParamsGpu),
                 &packed, sizeof(packed));
@@ -1282,7 +1386,7 @@ bool ProceduralMaterialGenerator::generateBaseNow(VulkanApp* app, uint32_t base)
         return false;
     }
     if (stagesNeeded) {
-        const ProceduralTextureParamsGpu gpu = packParameters(base, s, resWidth_);
+        const ProceduralTextureParamsGpu gpu = packParameters(base, s, resWidth_, &quality_);
         std::memcpy(paramsBuffer_.mappedData, &gpu, sizeof(gpu));
     }
 

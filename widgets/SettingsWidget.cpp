@@ -519,6 +519,75 @@ void SettingsWidget::render() {
         }
     });
 
+    // Universal procedural SDF material quality/presets (independent from the
+    // global displacement master; performance filters micro-detail only).
+    sections.emplace_back([this]() {
+        ImGuiHelpers::SectionTitle("Procedural SDF Materials");
+        ImGuiComponents::ColSeparator();
+        ProceduralSdfSettings& p = settings.proceduralSdf;
+        const char* qualityNames[] = {"Performance", "Balanced",
+                                      "High Quality", "Ultra Quality"};
+        int q = static_cast<int>(p.quality);
+        ImGuiComponents::FieldLabel("Quality Preset",
+            "Procedural SDF material quality: filters micro-detail/pebble "
+            "candidate radius but retains real SDF geometry and world-anchored "
+            "repetition positions. Independent from the displacement master.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        if (ImGui::Combo("##ProcSdfQuality", &q, qualityNames,
+                         kProceduralSdfQualityCount)) {
+            p = ProceduralSdfSettings::preset(
+                static_cast<ProceduralSdfQuality>(q));
+        }
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderFloat("Geometry Detail", &p.geometryDetail, 0.25f, 1.5f,
+                           "%.2f");
+        ImGuiComponents::TooltipOnHover(
+            "Multiplier on fine micro-detail frequencies and bump amplitude. "
+            "Does not move brick/pebble lattice positions or seeds.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderFloat("Shading Detail", &p.shadingDetail, 0.0f, 1.25f,
+                           "%.2f");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderInt("Noise Octaves", &p.noiseOctaves, 1, 5);
+        p.noiseOctaves = std::clamp(p.noiseOctaves, 1, 5);
+        const char* candItems[] = {"1 cell (fast)", "3x3x3 bounded"};
+        int cand = p.pebbleCandidateRadius > 0 ? 1 : 0;
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        if (ImGui::Combo("##ProcSdfCand", &cand, candItems, 2)) {
+            p.pebbleCandidateRadius = cand;
+        }
+        ImGuiComponents::TooltipOnHover(
+            "Repeated-pebble neighbourhood search. Conservative: the evaluator "
+            "promotes to 3x3x3 whenever jitter+radius can cross a cell face.");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderFloat("LOD Detail Filter", &p.lodFilter, 0.0f, 1.0f,
+                           "%.2f");
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        ImGui::SliderInt("Evaluation Budget", &p.evaluationBudget, 1, 2);
+        p.evaluationBudget = std::clamp(p.evaluationBudget, 1, 2);
+        const char* inspectItems[] = {"None", "Wireframe Overlay",
+                                      "Seam Diagnostic", "SDF Distance",
+                                      "SDF Composite Normal",
+                                      "SDF Lipschitz Bound"};
+        const int inspectModes[] = {0, static_cast<int>(DebugMode::SdfWireframe),
+                                    static_cast<int>(DebugMode::SdfSeam),
+                                    static_cast<int>(DebugMode::SdfDistance),
+                                    static_cast<int>(DebugMode::SdfNormal),
+                                    static_cast<int>(DebugMode::SdfLipschitz)};
+        int inspect = 0;
+        for (int i = 1; i < 6; ++i)
+            if (settings.debugMode == inspectModes[i]) inspect = i;
+        ImGui::SetNextItemWidth(kSettingsColWidth);
+        if (ImGui::Combo("##ProcSdfInspect", &inspect, inspectItems, 6)) {
+            settings.debugMode = inspectModes[inspect];
+        }
+        ImGuiComponents::TooltipOnHover(
+            "Direct SDF diagnostics; wireframe shows analytical repetition "
+            "cells/contours without triangle meshes, seam highlights "
+            "field/gradient discontinuities at cell boundaries.");
+        ImGui::TextDisabled("Presets filter micro detail only; SDF geometry stays authoritative.");
+    });
+
     // 11: Debug Visualisation (advanced — last)
     sections.emplace_back([this]() {
         ImGuiHelpers::SectionTitle("Debug Visualisation");

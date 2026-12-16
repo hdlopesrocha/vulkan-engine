@@ -76,6 +76,12 @@ struct MaterialNamed {
     float displacementPatternTargetRadius;
     float displacementPatternTargetHeight;
     float displacementPatternTargetTopRadius;
+    // Precomputed conservative Lipschitz bounds (MaterialManager::toGPU):
+    // secondaryCsgLip = bound of the raw secondary SDF (rmSecondarySdf);
+    // patternDisplacementLip = bound of the scalar pattern displacement
+    // (rmPatternDisplacement) including strength/intensity.
+    float secondaryCsgLip;
+    float patternDisplacementLip;
     // Albedo-derived video bump/carving (Video Textures widget). Extraction
     // and transform are VideoBumpExtractionMode / VideoBumpTransform ids.
     bool videoBumpEnabled;

@@ -85,6 +85,12 @@ struct RmDisplacement {
     float strength;    // [0..1]
     float bounds;      // |offset| clamp, 0 = |amplitude| * strength
     float maxAbs;      // conservative |h| bound for this material
+    // CPU-precomputed conservative world-space Lipschitz bounds
+    // (MaterialManager::toGPU; packed in patternOptionsParams.w /
+    // patternTargetShapeParams.w) so the hot ray-march shaders do not carry
+    // the secondary-pattern bound branches.
+    float secondaryCsgLip;      // raw rmSecondarySdf field bound
+    float patternDisplacementLip; // rmPatternDisplacement offset bound
     int pattern;       // 0 = texture, 1 = triangular scales, 2 = hexagons
     bool voronoiCells; // pattern 4 CSG: live animated 3D cells
     int operation;     // 0 = displace, 1 = union, 2 = intersection, 3 = subtract
@@ -129,6 +135,8 @@ RmDisplacement rmDisplacementParams(int material) {
     d.strength = 0.0;
     d.bounds = 0.0;
     d.maxAbs = 0.0;
+    d.secondaryCsgLip = 1.0;
+    d.patternDisplacementLip = 1.0e-4;
     d.pattern = 0;
     d.voronoiCells = false;
     d.operation = RM_SECONDARY_DISPLACE;
@@ -186,6 +194,8 @@ RmDisplacement rmDisplacementParams(int material) {
 #endif
 
     MaterialNamed m = materialNamed(materials[brushBaseIndex(material)]);
+    d.secondaryCsgLip = max(m.secondaryCsgLip, 1.0);
+    d.patternDisplacementLip = max(m.patternDisplacementLip, 1.0e-4);
 
     // The new material path takes precedence when configured; otherwise keep
     // the legacy tessellation bump bit-compatible. A secondary SDF pattern is
@@ -329,7 +339,8 @@ bool rmProceduralCsgActive(int material) {
     return false;
 #else
     RmDisplacement d = rmDisplacementParams(material);
-    return d.enabled && d.procedural;
+    return d.enabled && d.procedural &&
+           !proc3SurfaceShift(proc3BrushParams(material));
 #endif
 }
 
@@ -1096,8 +1107,10 @@ float rmNoisePatternShape(RmDisplacement d, vec3 p) {
     vec3 bitangent = normalize(cross(helper, axis));
     vec3 normal = normalize(cross(axis, bitangent));
     vec3 radial = p - axis * dot(p, axis);
-    float radius = max(length(radial), repeat * 0.25);
-    float angle = atan(dot(radial, bitangent), dot(radial, normal));
+    float radLen = length(radial);
+    float radius = radLen;
+    float angle = radLen > 1.0e-6
+        ? atan(dot(radial, bitangent), dot(radial, normal)) : 0.0;
     vec2 uv = vec2(dot(p, axis), angle * radius) / repeat;
     uv.x += motion * (0.25 + min(length(d.patternVelocity) / repeat, 2.0) * 0.5);
     uv.y += age * 0.05;
@@ -1131,8 +1144,10 @@ float rmScalePatternShape(RmDisplacement d, vec3 p) {
 
     float repeat = max(d.patternRepeat, 1.0e-4);
     vec3 radial = p - axis * dot(p, axis);
-    float radius = max(length(radial), repeat * 0.25);
-    float angle = atan(dot(radial, bitangent), dot(radial, normal));
+    float radLen = length(radial);
+    float radius = radLen;
+    float angle = radLen > 1.0e-6
+        ? atan(dot(radial, bitangent), dot(radial, normal)) : 0.0;
     vec2 uv = vec2(dot(p, axis), angle * radius) / repeat;
 
     float speed = length(d.patternVelocity);
@@ -1284,10 +1299,16 @@ float rmDisplacementValue(RmDisplacement d, MaterialNamed m, int material,
 #ifndef OCTREE_NO_PROCEDURAL_SDF
     if (d.procedural) {
 #ifdef OCTREE_PROCEDURAL_GEOMETRY_ONLY
-        // Geometry-only procedural variants (trace / march telemetry) never
-        // sample the scalar shading/relief helper; CSG uses
-        // procMaterial3DSolidWorld() in rmBaseFieldEx().
-        return 0.0;
+        // Geometry-only procedural variants (trace / march telemetry) still
+        // need the scalar surface-shift displacement for hit normals; the CSG
+        // path uses procMaterial3DSolidWorld() in rmBaseFieldEx().
+        ProceduralTextureParamsGpu pp = proc3BrushParams(material);
+        float ws = proc3WorldScale(uvScale, 1.0);
+        vec3 q = p * ws;
+        float tileWorld = 1.0 / max(ws, 1.0e-6);
+        float relief = procMaterial3DShiftWorld(pp, q, tileWorld,
+                                                abs(d.amplitude));
+        return clamp(relief, -d.amplitude, d.amplitude);
 #else
         // True 3D SDF procedural field: q = worldPos * worldUVScale. The
         // evaluator returns signed relief in [-1,1]; multiply by the physical
@@ -1455,4 +1476,116 @@ float rmSecondaryStepScale(RmDisplacement d) {
     return scale * (1.0 / max(1.0, 0.5 * lip));
 }
 
+
+// ── Conservative Lipschitz bounds for legacy height-map displacement ───────
+// Secondary SDF/displacement bounds are precomputed on the CPU into the
+// Material record (MaterialNamed::secondaryCsgLip / patternDisplacementLip).
+// This helper bounds the legacy/new height-map displacement field (including
+// the procedural textureIndex == -2 Perlin2 source). `normalLip` bounds
+// ||D n||_2 of the normal passed to the projection. Height textures are
+// sampled with bilinear/trilinear filtering of values in [0,1]; every mip
+// level's per-UV-axis derivative is bounded by the base resolution N.
+float rmTriplanarWeightLipschitz() {
+    const float t = ubo.triplanarThreshold;
+    const float e = max(1.0, ubo.triplanarExponent);
+    const float xMin = max(0.57735026919 - t, 0.0);
+    const float wMin = pow(xMin, e);
+    const float Smin = wMin + 1.0e-6;
+    const float xMax = max(1.0 - t, 0.0);
+    const float dmax = e * pow(max(xMax, 1.0e-6), max(e - 1.0, 0.0));
+    return 3.0 * 1.73205080757 * dmax / Smin;
+}
+
+float rmDisplacementHeightLipschitz(RmDisplacement d, MaterialNamed m,
+                                    int material, int texType, vec2 uvScale,
+                                    vec3 p, vec3 n, float normalLip) {
+    if (!d.enabled) return 0.0;
+    if (!d.legacy && d.pattern > 0 && d.operation != RM_SECONDARY_DISPLACE)
+        return 0.0;
+    if (d.procedural) return 0.0;
+    const float amp = abs(d.amplitude) * clamp(d.strength, 0.0, 1.0);
+    const vec2 scale = uvScale * d.frequency;
+    const float maxScale = max(abs(scale.x), abs(scale.y));
+    const bool triplanar = mappingUsesTriplanar(texType);
+    if (d.textureIndex == -2) {
+        const float direct = 8.92 * maxScale;
+        if (triplanar) {
+            const float weightTerm = 1.41421356 *
+                rmTriplanarWeightLipschitz() * max(normalLip, 0.0);
+            return amp * 0.5 * (direct + weightTerm);
+        }
+        return amp * 0.5 * direct;
+    }
+    const ivec3 ts = textureSize(heightArray, 0);
+    const float N = float(max(max(ts.x, 1), max(ts.y, 1)));
+    const float direct = 1.41421356 * N * maxScale;
+    if (triplanar) {
+        const float weightTerm = rmTriplanarWeightLipschitz() *
+                                 max(normalLip, 0.0);
+        return amp * (direct + weightTerm);
+    }
+    return amp * direct;
+}
+
+// World-ray distance to the next discontinuity plane of the secondary pattern
+// cell frame (rmPatternFrame local = fract(q)-0.5) or to the cylindrical
+// branch cut used by the angular scale/Voronoi patterns. Primitives, Platonic
+// solids and blend shapes are smooth inside a cell and jump at integer q faces,
+// where q = p/repeat + velocity*time/repeat + vec3(time*0.025) (see
+// rmPatternFrame). Scale patterns and 2D Voronoi use uv.y =
+// atan2(radial.bitangent, radial.normal)*radius/repeat, whose branch cut is
+// the half-plane radial.bitangent == 0, radial.normal < 0; the field jumps
+// across that cut by a non-integer uv.y shift, so the march must not cross it
+// in one conservative step either. Returns 0 on a face (march nudges across
+// it), 1e30 if not applicable.
+float rmSecondaryCellBoundaryDistance(RmDisplacement d, vec3 p, vec3 rd) {
+    if (!d.enabled || d.procedural || d.legacy || d.pattern <= 0) return 1.0e30;
+    const bool framePattern = rmBlendActive(d) || rmIsPrimitivePattern(d.pattern) ||
+                              rmIsSolidPattern(d.pattern);
+    const bool cylindrical = d.pattern == RM_PATTERN_TRIANGLES ||
+                             d.pattern == RM_PATTERN_HEXAGONS ||
+                             (d.pattern == RM_PATTERN_VORONOI && !d.voronoiCells);
+    if (!framePattern && !cylindrical) return 1.0e30;
+    float best = 1.0e30;
+    if (framePattern) {
+        const float repeat = max(d.patternRepeat, 1.0e-4);
+        const float age = max(ubo.brushPhase - d.patternTime, 0.0);
+        const float intensity = clamp(d.patternIntensity, 0.0, 1.0);
+        const vec3 q = p / repeat +
+            d.patternVelocity * (age * (0.25 + 0.75 * intensity) / repeat) +
+            vec3(age * 0.025);
+        const vec3 dq = rd / repeat;
+        const vec3 nearest = floor(q + 0.5);
+        if (abs(q.x - nearest.x) < 1.0e-5 ||
+            abs(q.y - nearest.y) < 1.0e-5 ||
+            abs(q.z - nearest.z) < 1.0e-5) return 0.0;
+        if (dq.x > 1.0e-9) best = min(best, (floor(q.x) + 1.0 - q.x) / dq.x);
+        else if (dq.x < -1.0e-9) best = min(best, (ceil(q.x) - 1.0 - q.x) / dq.x);
+        if (dq.y > 1.0e-9) best = min(best, (floor(q.y) + 1.0 - q.y) / dq.y);
+        else if (dq.y < -1.0e-9) best = min(best, (ceil(q.y) - 1.0 - q.y) / dq.y);
+        if (dq.z > 1.0e-9) best = min(best, (floor(q.z) + 1.0 - q.z) / dq.z);
+        else if (dq.z < -1.0e-9) best = min(best, (ceil(q.z) - 1.0 - q.z) / dq.z);
+    }
+    if (cylindrical) {
+        vec3 axis = d.patternVelocity;
+        if (dot(axis, axis) < 1.0e-8) axis = vec3(0.0, 1.0, 0.0);
+        axis = normalize(axis);
+        vec3 helper = abs(axis.y) < 0.9 ? vec3(0.0, 1.0, 0.0)
+                                        : vec3(1.0, 0.0, 0.0);
+        const vec3 bitangent = normalize(cross(helper, axis));
+        const vec3 normal = normalize(cross(axis, bitangent));
+        const float side = dot(p, bitangent);
+        const float denom = dot(rd, bitangent);
+        if (abs(denom) > 1.0e-9) {
+            const float tCut = -side / denom;
+            if (tCut >= 0.0) {
+                const vec3 pc = p + rd * tCut;
+                if (dot(pc, normal) <= 0.0) best = min(best, tCut);
+            }
+        } else if (abs(side) < 1.0e-5 && dot(p, normal) <= 0.0) {
+            best = 0.0;
+        }
+    }
+    return best > 0.0 ? best : (best == 0.0 ? 0.0 : 1.0e30);
+}
 #endif // OCTREE_DISPLACEMENT_FIELD_GLSL

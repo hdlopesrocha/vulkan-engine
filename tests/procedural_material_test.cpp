@@ -9,6 +9,7 @@
 #include <set>
 #include <string>
 
+#include "../services/ProceduralCompositionTechnique.hpp"
 #include "../services/ProceduralTextureCatalog.hpp"
 #include "../services/ProceduralTextureFamily.hpp"
 #include "../services/ProceduralTextureSettings.hpp"
@@ -43,12 +44,16 @@ bool close(float a, float b, float eps = 1.0e-4f) {
 
 int main() {
     // GPU record layout parity.
-    check(sizeof(ProceduralTextureParamsGpu) == 224, "params GPU size 224");
+    check(sizeof(ProceduralTextureParamsGpu) == 288, "params GPU size 288");
     check(offsetof(ProceduralTextureParamsGpu, header) == 0, "header offset");
     check(offsetof(ProceduralTextureParamsGpu, colorA) == 16, "colorA offset");
     check(offsetof(ProceduralTextureParamsGpu, extraA) == 176, "extraA offset");
     check(offsetof(ProceduralTextureParamsGpu, componentA) == 192, "componentA offset");
     check(offsetof(ProceduralTextureParamsGpu, componentB) == 208, "componentB offset");
+    check(offsetof(ProceduralTextureParamsGpu, qualityParams) == 224, "qualityParams offset");
+    check(offsetof(ProceduralTextureParamsGpu, lipParams) == 240, "lipParams offset");
+    check(offsetof(ProceduralTextureParamsGpu, cellParams) == 256, "cellParams offset");
+    check(offsetof(ProceduralTextureParamsGpu, cellOffset) == 272, "cellOffset offset");
 
     // Brush-index MSB encoding: loaded indices stay non-negative, procedural
     // counterparts set bit 31 while preserving the low-bit base index.
@@ -145,6 +150,38 @@ int main() {
         check(std::isfinite(s.sdfRelief) && s.sdfRelief >= 0.0f,
               "3D SDF relief finite");
         check(s.sdfEnabled, "3D SDF material enabled by default");
+        check(static_cast<uint32_t>(s.technique) <
+                  kProceduralCompositionTechniqueCount,
+              "composition technique valid");
+    }
+    check(std::string(proceduralCompositionTechniqueName(
+              ProceduralCompositionTechnique::Union)) == "Union of SDFs",
+          "union technique name");
+    check(std::string(proceduralCompositionTechniqueName(
+              ProceduralCompositionTechnique::Intersection)) ==
+              "Intersection of SDFs",
+          "intersection technique name");
+    check(std::string(proceduralCompositionTechniqueName(
+              ProceduralCompositionTechnique::SurfaceShift)) ==
+              "Surface Shift",
+          "surface shift technique name");
+    {
+        ProceduralTextureSettings sand;
+        resetProceduralTextureSettings(8, sand);  // Sand_007 dune ripples
+        check(sand.technique == ProceduralCompositionTechnique::SurfaceShift,
+              "dune sand uses surface shift");
+        ProceduralTextureSettings azulejo;
+        resetProceduralTextureSettings(110, azulejo);  // Azulejos_003
+        check(azulejo.technique == ProceduralCompositionTechnique::Intersection,
+              "azulejo tile uses pattern intersection");
+        ProceduralTextureSettings gravel;
+        resetProceduralTextureSettings(49, gravel);  // Pebbles_005
+        check(gravel.technique == ProceduralCompositionTechnique::Union,
+              "pebbles use SDF union");
+        check(gravel.wetness > 0.0f, "wet pebbles carry water/wetness");
+        ProceduralTextureSettings mud;
+        resetProceduralTextureSettings(70, mud);  // Mud_001 wet cracking mud
+        check(mud.wetness > 0.0f, "wet cracking mud carries water/wetness");
     }
     check(proceduralTextureInfo(kProceduralTextureBaseCount) == nullptr,
           "out-of-range catalogue entry is null");
@@ -234,6 +271,7 @@ int main() {
     s.organicBlend = 0.77f;
     s.sdfRelief = 1.35f;
     s.sdfEnabled = false;
+    s.technique = ProceduralCompositionTechnique::Intersection;
     const ProceduralTextureParamsGpu g =
         packProceduralTextureParameters(57, s, 1024);
     check(g.header.x == 57 && g.header.y == 6 && g.header.z == 3 &&
@@ -256,8 +294,32 @@ int main() {
               close(g.componentA.z, 17.0f) && close(g.componentA.w, 10.0f),
           "component percentages pack");
     check(close(g.componentB.x, 0.77f) && close(g.componentB.y, 1.35f) &&
-              close(g.componentB.w, 0.0f),
-          "component organic/relief/enabled pack");
+              close(g.componentB.z, 1.0f) && close(g.componentB.w, 0.0f),
+          "component organic/relief/technique/enabled pack");
+    check(g.qualityParams.z >= 1.0f && g.qualityParams.z <= 5.0f &&
+              (close(g.qualityParams.w, 0.0f) || close(g.qualityParams.w, 1.0f)),
+          "default quality payload packs octaves/candidate radius");
+    check(std::isfinite(g.lipParams.x) && g.lipParams.x > 0.0f &&
+              std::isfinite(g.lipParams.y) &&
+              close(g.lipParams.x * g.lipParams.y, 1.0f, 1.0e-4f),
+          "conservative Lipschitz payload packs L and 1/L");
+    ProceduralSdfSettings ultra =
+        ProceduralSdfSettings::preset(ProceduralSdfQuality::UltraQuality);
+    ProceduralTextureParamsGpu gu =
+        packProceduralTextureParameters(57, s, 1024, &ultra);
+    check(close(gu.qualityParams.z, 5.0f) &&
+              close(gu.qualityParams.w, 1.0f),
+          "quality preset overrides octave/candidate payload");
+    ProceduralSdfSettings perf =
+        ProceduralSdfSettings::preset(ProceduralSdfQuality::Performance);
+    ProceduralTextureParamsGpu gp =
+        packProceduralTextureParameters(57, s, 1024, &perf);
+    check(gp.qualityParams.x < gu.qualityParams.x &&
+              gp.qualityParams.y < gu.qualityParams.y,
+          "quality presets reduce detail/shading multipliers");
+    check(std::string(proceduralSdfQualityName(
+              ProceduralSdfQuality::HighQuality)) == "High Quality",
+          "quality preset display name");
 
     check(proceduralTextureSettingsEqual(s, s),
           "settings equality reflexive");
@@ -265,6 +327,10 @@ int main() {
     changed.jointDepth += 0.1f;
     check(!proceduralTextureSettingsEqual(s, changed),
           "settings equality detects edit");
+    ProceduralTextureSettings changedTechnique = s;
+    changedTechnique.technique = ProceduralCompositionTechnique::Union;
+    check(!proceduralTextureSettingsEqual(s, changedTechnique),
+          "settings equality detects composition technique edit");
     ProceduralTextureSettings reset;
     resetProceduralTextureSettings(57, reset);
     check(reset.subtype == 2 && reset.seed != 0,

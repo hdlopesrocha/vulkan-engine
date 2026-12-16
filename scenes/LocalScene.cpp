@@ -56,7 +56,11 @@ constexpr uint32_t kSceneBundleVersionV4 = 4;
 // V5: adds the complete scene weather/environment document (sky, clouds,
 // atmosphere, per-layer water, wind and the scene's WeatherSystem state).
 constexpr uint32_t kSceneBundleVersionV5 = 5;
-constexpr uint32_t kSceneBundleVersion = kSceneBundleVersionV5;
+// V6: appends ProceduralSdfSettings at the end of the raw Settings blob (all
+// earlier Settings fields keep their byte offsets). Older bundles remain
+// readable; their shorter Settings tail is zero/default-initialized.
+constexpr uint32_t kSceneBundleVersionV6 = 6;
+constexpr uint32_t kSceneBundleVersion = kSceneBundleVersionV6;
 
 bool cubeIntersectsCube(const glm::vec3& aMin, const glm::vec3& aMax, const glm::vec3& bMin, const glm::vec3& bMax) {
     for (int i = 0; i < 3; ++i) {
@@ -1917,7 +1921,8 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
         header.version != kSceneBundleVersionV2 &&
         header.version != kSceneBundleVersionV3 &&
         header.version != kSceneBundleVersionV4 &&
-        header.version != kSceneBundleVersionV5) {
+        header.version != kSceneBundleVersionV5 &&
+        header.version != kSceneBundleVersionV6) {
         std::cerr << "LocalScene::load() Unsupported bundle version " << header.version << " in " << filePath << std::endl;
         return;
     }
@@ -2069,9 +2074,16 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
     }
 
     if (header.hasSettings != 0u) {
+        // Settings grew over bundle versions (V6 appends ProceduralSdfSettings
+        // after the original fields). Older bundles store a shorter raw
+        // Settings blob at the end of the file: read what is available into a
+        // zero/default-initialized struct so the existing prefix stays valid
+        // and newly appended fields take their safe defaults.
         Settings loadedSettings = {};
         raw.read(reinterpret_cast<char*>(&loadedSettings), sizeof(Settings));
-        if (raw && settings) {
+        const std::streamsize got = raw.gcount();
+        raw.clear();
+        if (got > 0 && settings) {
             *settings = loadedSettings;
         }
     }

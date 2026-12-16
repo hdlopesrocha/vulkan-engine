@@ -1,0 +1,135 @@
+#version 460
+
+// Numerical validation of the conservative Lipschitz bounds for the universal
+// procedural SDF material field. For every profile and deterministic sample
+// point this compute shader compares the actual finite-difference gradient of
+//   * the combined structural field min(sdSolid, sdAccent),
+//   * the structural primary field f.sdSolid,
+//   * the accent field f.sdAccent,
+//   * the SurfaceShift scalar offset h(q) = clamp(-sd*1.65,-1,1)*reliefM,
+// against the declared bounds (profile.lipParams.x = L_q and the derived
+// shift bound 1.65*reliefM*L_q). Output records store the ratios; the CPU
+// runner asserts every ratio <= 1 + tolerance.
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+#include "../../types/ProceduralTextureParamsGpu.glsl"
+#include "../../includes/procedural/ProceduralMaterial3D.glsl"
+
+layout(std430, binding = 0) readonly buffer Profiles {
+    ProceduralTextureParamsGpu profiles[];
+};
+
+layout(std430, binding = 1) writeonly buffer Results {
+    vec4 results[];
+};
+
+const uint kSampleCount = 512u;
+
+uint hashMix(uint x) {
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+}
+
+float hash01(uint seed) {
+    return float(hashMix(seed) & 0x00ffffffu) * (1.0 / 16777216.0);
+}
+
+// True when p is within a tiny margin of a proc3Cell face, where the field can
+// jump (piecewise repetition handled by the march's cell-boundary clamping,
+// not by a global derivative).
+bool nearCellFace(const ProceduralTextureParamsGpu p, const vec3 q) {
+    vec3 cnt, offset;
+    int bond;
+    bool useWarp;
+    if (!proc3CellLattice(p, cnt, bond, offset, useWarp)) return false;
+    vec3 base = q;
+    if (useWarp) {
+        const float amount = clamp(p.shapeB.y, 0.0, 2.0) * 0.02;
+        if (amount > 1.0e-4)
+            base = proc3Warp(q, amount, float(p.header.w % 100000u) + 13.0);
+    }
+    vec3 scaled = (base + offset) * cnt;
+    if (bond == 1) {
+        const float row = mod(floor(scaled.y), cnt.y);
+        const float st = mod(row, 2.0) * 0.5;
+        scaled.x += st;
+        scaled.z += st;
+    } else if (bond == 2) {
+        const float row = mod(floor(scaled.y), cnt.y);
+        scaled.x += mod(row, 3.0) / 3.0;
+    } else if (bond == 3) {
+        const float row = mod(floor(scaled.y), cnt.y);
+        scaled.x += mod(row, 2.0) * 0.5;
+    }
+    const vec3 loc = fract(scaled) - 0.5;
+    const vec3 edge = 0.5 - abs(loc);
+    return min(edge.x, min(edge.y, edge.z)) < 0.03;
+}
+
+void evaluateField(const ProceduralTextureParamsGpu p, const vec3 q,
+                   out float solid, out float accent, out float shift) {
+    Proc3Fields f = proc3FamilyFields(p, q);
+    solid = f.sdSolid;
+    accent = f.sdAccent;
+    float reliefM = clamp(p.componentB.y, 0.0, 8.0) *
+                    clamp(p.shapeD.w, 0.0, 2.0) *
+                    clamp(p.shapeB.w, 0.0, 2.0);
+    shift = clamp(-min(f.sdSolid, f.sdAccent) * 1.65, -1.0, 1.0) * reliefM;
+}
+
+void main() {
+    const uint base = gl_GlobalInvocationID.x;
+    const uint smp = gl_GlobalInvocationID.y;
+    if (base >= 113u || smp >= kSampleCount) return;
+
+    const ProceduralTextureParamsGpu p = profiles[base];
+    const float L = max(p.lipParams.x, 1.0e-4);
+    const float reliefM = clamp(p.componentB.y, 0.0, 8.0) *
+                          clamp(p.shapeD.w, 0.0, 2.0) *
+                          clamp(p.shapeB.w, 0.0, 2.0);
+    const float Lshift = 1.65 * reliefM * L;
+
+    vec3 q = vec3(0.0);
+    // Deterministic scattered points in tile space; retry a few times to
+    // leave the cell-face neighbourhood while still covering all profiles.
+    bool accepted = false;
+    for (uint attempt = 0u; attempt < 8u; ++attempt) {
+        uint s = hashMix(base * 9781u + (smp + attempt * kSampleCount) * 6271u);
+        q = vec3(hash01(s + 11u), hash01(s + 37u), hash01(s + 73u)) * 8.0 - 4.0;
+        if (!nearCellFace(p, q)) { accepted = true; break; }
+    }
+
+    vec4 ratio = vec4(0.0);
+    if (accepted) {
+        float s0, a0, h0;
+        evaluateField(p, q, s0, a0, h0);
+        const float eps = 1.5e-4;
+        vec3 gs = vec3(0.0);
+        vec3 ga = vec3(0.0);
+        vec3 gh = vec3(0.0);
+        for (int axis = 0; axis < 3; ++axis) {
+            vec3 d = vec3(0.0);
+            d[axis] = eps;
+            float sp, ap, hp, sm, am, hm;
+            evaluateField(p, q + d, sp, ap, hp);
+            evaluateField(p, q - d, sm, am, hm);
+            gs[axis] = (sp - sm) / (2.0 * eps);
+            ga[axis] = (ap - am) / (2.0 * eps);
+            gh[axis] = (hp - hm) / (2.0 * eps);
+        }
+        const float gsN = length(gs);
+        const float gaN = length(ga);
+        const float ghN = length(gh);
+        const float gCombined = max(gsN / L, gaN / L);
+        ratio = vec4(gCombined, gsN / L, gaN / L,
+                     Lshift > 1.0e-5 ? ghN / Lshift : 0.0);
+
+    }
+    const uint idx = base + smp * 113u;
+    results[idx] = ratio;
+}

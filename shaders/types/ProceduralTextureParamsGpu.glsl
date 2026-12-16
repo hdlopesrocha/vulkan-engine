@@ -1,7 +1,7 @@
 #ifndef PROCEDURAL_TEXTURE_PARAMS_GPU_GLSL
 #define PROCEDURAL_TEXTURE_PARAMS_GPU_GLSL
 
-// Pure std430 procedural material profile record (224 bytes). Mirrors
+// Pure std430 procedural material profile record (288 bytes). Mirrors
 // vulkan/ssbo/ProceduralTextureParamsGpu.hpp. This header deliberately declares
 // no descriptor binding so the same 3D material evaluator can be included by
 // the generator compute shaders, the octree raymarcher and the solid shading
@@ -23,9 +23,20 @@ struct ProceduralTextureParamsGpu {
     vec4 extraA;     // x macroScale, y fiberScale, z cellJitter, w hueJitter
     // x primary %, y secondary %, z joint %, w accent % (percentages, 0..100).
     vec4 componentA;
-    // x organic mixing [0..1], y 3D SDF relief depth (metres), z reserved,
+    // x organic mixing [0..1], y 3D SDF relief depth (metres),
+    // z composition technique (0 union, 1 intersection, 2 surface shift),
     // w 3D SDF material enabled (0/1).
     vec4 componentB;
+    // x detail scale multiplier, y shading detail multiplier, z fBm octaves
+    // (1..5), w pebble candidate radius (0 = current cell, 1 = 3x3x3).
+    vec4 qualityParams;
+    // Conservative Lipschitz data: x = L_q (tile units), y = 1/L_q, z/w = 0.
+    vec4 lipParams;
+    // Geometry cell lattice: xyz counts; w flags (bond bits 0-1, bit2 warp,
+    // bit3 valid). Precomputed on the CPU to keep the trace shader small.
+    vec4 cellParams;
+    // xyz constant cell-coordinate offset, w reserved.
+    vec4 cellOffset;
 };
 
 #endif // PROCEDURAL_TEXTURE_PARAMS_GPU_GLSL

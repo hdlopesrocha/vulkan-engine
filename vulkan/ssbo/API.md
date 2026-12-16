@@ -20,7 +20,7 @@ This folder declares no classes.
 | `TerrainGroupEntryGpu` | `TerrainGroupEntryGpu.hpp` | 16 B | embedded in 16 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `TextureMixerEntryGpu` | `TextureMixerGpu.hpp` | 48 B | embedded in 18 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `TextureMixerGpu` | `TextureMixerGpu.hpp` | 208 B | set 0, binding 18 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
-| `ProceduralTextureParamsGpu` | `ProceduralTextureParamsGpu.hpp` | 224 B | compute set 0 binding 0 (single record) / scene set 0 binding 45 (113-record array) | `../../shaders/ssbo/ProceduralTextureParams.glsl`, `../../shaders/ssbo/ProceduralMaterialTable.glsl` |
+| `ProceduralTextureParamsGpu` | `ProceduralTextureParamsGpu.hpp` | 288 B | compute set 0 binding 0 (single record) / scene set 0 binding 45 (113-record array) | `../../shaders/ssbo/ProceduralTextureParams.glsl`, `../../shaders/ssbo/ProceduralMaterialTable.glsl` |
 | `CompositeOpcode` | `CompositeOpcode.hpp` | enum | set 1, binding 1 | `../../shaders/ssbo/CompositeInstruction.glsl` |
 | `CompositeInstruction` | `CompositeInstruction.hpp` | 20 B | set 1, binding 1 | `../../shaders/ssbo/CompositeInstruction.glsl` |
 | `CompositePrimitiveGpu` | `CompositePrimitiveGpu.hpp` | 160 B | set 1, binding 3 | `../../shaders/ssbo/CompositePrimitiveGpu.glsl` |
@@ -70,9 +70,9 @@ Every field is a `glm::vec4`; offsets are sequential from 0 in 16-byte steps.
 | `segmentParams` | 160 | xyz world-space velocity (m/s), w intensity [0..1]. |
 | `patternShapeParams` | 176 | x radius, y height, z top radius, w per-cell variation [0..1] (world units for x..z). |
 | `patternOrientationParams` | 192 | xyz axis, w mode (0 stroke velocity, 1 fixed). |
-| `patternOptionsParams` | 208 | x capped-cylinder flag, y blend-ramp world offset, z blend-ramp world length (0 = one repeat), w reserved. |
+| `patternOptionsParams` | 208 | x capped-cylinder flag, y blend-ramp world offset, z blend-ramp world length (0 = one repeat), w CPU-precomputed conservative Lipschitz bound of the scalar pattern displacement (`MaterialNamed::patternDisplacementLip`). |
 | `patternBlendParams` | 224 | x target pattern id (0 none, 5..13 solid), y blend [0..1], z easing [0..1], w ramp [0..1]. |
-| `patternTargetShapeParams` | 240 | x radius/circumradius, y height, z top radius, w reserved. |
+| `patternTargetShapeParams` | 240 | x radius/circumradius, y height, z top radius, w CPU-precomputed conservative Lipschitz bound of the raw secondary SDF (`MaterialNamed::secondaryCsgLip`). |
 | `videoBumpParams0` | 256 | x enabled (0/1), y `VideoBumpExtractionMode`, z `VideoBumpTransform`, w power exponent. |
 | `videoBumpParams1` | 272 | x smoothstep edge 0, y smoothstep edge 1, z threshold, w normalized height offset. |
 | `videoBumpParams2` | 288 | x levels minimum, y levels maximum, z contrast multiplier, w bump strength. |
@@ -117,7 +117,7 @@ Six structs mirror the hierarchical material-mixing tables. One `GroupMixerGpu` 
 
 ### Procedural texture record
 
-`ProceduralTextureParamsGpu` (224 B) is the procedural material profile record. The pure type lives in `shaders/types/ProceduralTextureParamsGpu.glsl`; the generator binds one record at compute binding 0 (`ProceduralTextureParams.glsl`) and scene shaders read the 113-record table at set 0 binding 45 (`ProceduralMaterialTable.glsl`, included by `SceneBindings.glsl`).
+`ProceduralTextureParamsGpu` (288 B) is the procedural material profile record. `qualityParams` (offset 224) packs geometry/shading detail multipliers, fBm octaves and pebble candidate radius; `lipParams` (offset 240) packs the conservative Lipschitz bound `L_q` and `1/L_q`; `cellParams` (offset 256) packs precomputed geometry cell counts + flags; `cellOffset` (offset 272) holds the constant gravel lattice offset. The pure type lives in `shaders/types/ProceduralTextureParamsGpu.glsl`; the generator binds one record at compute binding 0 (`ProceduralTextureParams.glsl`) and scene shaders read the 113-record table at set 0 binding 45 (`ProceduralMaterialTable.glsl`, included by `SceneBindings.glsl`).
 
 | Field | Offset | Contents |
 |---|---|---|
@@ -136,7 +136,7 @@ Six structs mirror the hierarchical material-mixing tables. One `GroupMixerGpu` 
 | `componentA` | 192 | x primary %, y secondary %, z joint %, w accent % (0..100) |
 | `componentB` | 208 | x organicBlend [0..1], y 3D SDF relief depth (m), z reserved, w 3D SDF enabled (0/1) |
 
-`static_assert` pins `sizeof(ProceduralTextureParamsGpu) == 224` and the header/colorA/extraA/componentA/componentB offsets. The generator's compute descriptor set additionally binds `STORAGE_IMAGE` `surfaceTex` (binding 1, RGBA32F), five output layer views (bindings 2–6: albedo/normal/height/roughness/AO) and one shared preview output image (binding 7). See [`../../docs/procedural_materials.md`](../../docs/procedural_materials.md).
+`static_assert` pins `sizeof(ProceduralTextureParamsGpu) == 288` and the header/colorA/extraA/componentA/componentB/qualityParams/lipParams/cellParams/cellOffset offsets. The generator's compute descriptor set additionally binds `STORAGE_IMAGE` `surfaceTex` (binding 1, RGBA32F), five output layer views (bindings 2–6: albedo/normal/height/roughness/AO) and one shared preview output image (binding 7). See [`../../docs/procedural_materials.md`](../../docs/procedural_materials.md).
 
 ## Free functions
 

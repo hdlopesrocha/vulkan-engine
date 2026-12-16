@@ -19,6 +19,8 @@ Shared true-3D SDF evaluator, generator adapter and preview lighting live in
 | `ProceduralTextureNormal.comp` | Stage 2: reads `surfaceTex`, differentiates the height for a tangent-space normal, derives multi-radius height-cavity AO, combines it with the stored SDF AO and writes normal (binding 3), height (binding 4), roughness (binding 5) and AO (binding 6) into the RGBA8 material texture-array layers. |
 | `ProceduralTexturePreview.comp` | Combined lit preview: reads the freshly generated output storage views (bindings 2, 3, 5, 6) and writes the generator-owned shared RGBA8 preview image (binding 7) through the shared `procPreviewLighting()` helper for the widget's Combined tab. |
 | `ProceduralTextureThumbnail.comp` | Material-picker thumbnails: one dispatch evaluates every base profile via `procEvaluateTexture()` plus wrapped height neighbours for the normal/cavity and `procPreviewLighting()`, writing all 64x64 RGBA8 layers of the generator-owned `image2DArray`. |
+| `ProceduralSdfValidation.comp` | Test-only validation compute shader (`tests/sdf_lipschitz_gpu_test.cpp`): over all 113 profiles x 128 scattered points compares central-difference gradients of the combined/solid/accent/SurfaceShift fields against the packed conservative Lipschitz bounds (`lipParams`) and writes the ratios; binding layout profiles SSBO (0) + results SSBO (1), local size 16x16. |
+| `SnowValidation.comp` | Test-only validation compute shader: reads a std140 `SkyUniform` UBO (binding 0) with snow enabled and a results SSBO (binding 1), evaluates `snowHeight(p,n(p))` and `snowCombinedField` over a 64x64 grid and writes gradient/bound ratios against `snowHeightLipschitzWorld(normalLip)` / `1+L_h`; local size 16x16. |
 
 ## Notes
 

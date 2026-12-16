@@ -83,6 +83,10 @@ MaterialNamed materialNamed(Material m) {
     n.displacementPatternTargetRadius = m.patternTargetShapeParams.x;
     n.displacementPatternTargetHeight = m.patternTargetShapeParams.y;
     n.displacementPatternTargetTopRadius = m.patternTargetShapeParams.z;
+    // Reserved patternOptionsParams.w / patternTargetShapeParams.w carry the
+    // CPU-precomputed conservative secondary SDF / displacement bounds.
+    n.patternDisplacementLip = max(m.patternOptionsParams.w, 1.0e-4);
+    n.secondaryCsgLip = max(m.patternTargetShapeParams.w, 1.0e-4);
     // Video bump/carving: ids match VideoBumpExtractionMode and
     // VideoBumpTransform; metres for worldHeightScale/spatialScale.
     n.videoBumpEnabled = m.videoBumpParams0.x > 0.5;

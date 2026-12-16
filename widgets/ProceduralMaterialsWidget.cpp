@@ -320,6 +320,17 @@ void ProceduralMaterialsWidget::drawComponents(bool& changed) {
                                 "%.2f", "Widens and noise-perturbs component boundaries for organic biome/ground blends.");
     changed |= SliderFloatField("3D SDF Relief (m)", &s.sdfRelief, 0.0f, 4.0f,
                                 "%.2f", "Physical world-space relief depth of the 3D SDF composition (metres).");
+    const char* techniqueNames[] = {"Union of SDFs", "Intersection of SDFs",
+                                    "Surface Shift"};
+    int technique = static_cast<int>(s.technique);
+    if (ImGui::Combo("Composition Technique", &technique, techniqueNames, 3)) {
+        s.technique = static_cast<ProceduralCompositionTechnique>(
+            std::clamp(technique, 0, 2));
+        changed = true;
+    }
+    ImGuiHelpers::SetTooltipIfHovered(
+        "Union: separate SDF solids with own colours/materials; Intersection: slab clipped by "
+        "pattern/cutter SDFs; Surface Shift: scalar height offset only.");
     bool enabled = s.sdfEnabled;
     if (ImGui::Checkbox("Live 3D SDF Material (ray-marched)", &enabled)) {
         s.sdfEnabled = enabled;
@@ -328,8 +339,8 @@ void ProceduralMaterialsWidget::drawComponents(bool& changed) {
     ImGuiHelpers::SetTooltipIfHovered(
         "Evaluate the 3D SDF components at world-space sample points during ray marching and "
         "shading. When disabled the baked texture-array slice is used as fallback.");
-    ImGui::TextDisabled("3D field: 4 components (primary/secondary/joint/accent), world-space q = pos * uvScale");
-    ImGui::TextDisabled("Generator preview bakes the z=0.5 slice of this same 3D evaluator; ray march uses full 3D.");
+    ImGui::TextDisabled("3D field: 4 components + water film/puddles, world-space q = pos * uvScale");
+    ImGui::TextDisabled("Union/Intersection=SDF CSG geometry, Surface Shift=scalar height offset; z=0.5 bake preview.");
 }
 
 void ProceduralMaterialsWidget::drawStructure(bool& changed) {
@@ -402,7 +413,7 @@ void ProceduralMaterialsWidget::drawSurface(bool& changed) {
     changed |= SliderFloatField("Metallic Look", &s.metallic, 0.0f, 1.0f,
                                 "%.2f", "Metallic response: glossier, tighter highlights.");
     changed |= SliderFloatField("Wetness", &s.wetness, 0.0f, 1.0f,
-                                "%.2f", "Wetness darkens albedo and glazes crevices/surfaces.");
+                                "%.2f", "Wetness darkens/glosses and fills recesses with reflective water film/puddles.");
     changed |= SliderFloatField("AO Strength", &s.aoStrength, 0.0f, 1.0f,
                                 "%.2f", "Cavity/junction ambient occlusion depth.");
     changed |= SliderFloatField("Glaze / Polish", &s.glaze, 0.0f, 1.0f,

@@ -25,6 +25,11 @@ struct CornerMix {
     vec4 roughnessAOParams;
     vec4 specularParams;
     float reflectionStrength;
+    // Procedural surface wetness response (water puddle / thin film) blended
+    // across contributions; used by wetness inspection and future weather
+    // coupling without changing the SSBO layout.
+    float water;
+    float wet;
     // Debug: dominant contribution and the participating material groups.
     int dominantMaterial;
     int dominantGroup;
@@ -51,6 +56,8 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
     result.roughnessAOParams = vec4(0.0);
     result.specularParams = vec4(0.0);
     result.reflectionStrength = 0.0;
+    result.water = 0.0;
+    result.wet = 0.0;
     result.dominantMaterial = brush;
     result.dominantGroup = -1;
     result.contributionCount = 0;
@@ -158,6 +165,8 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         vec4 albedoAlpha;
         float procRough = 0.0;
         float procAo = 1.0;
+        float procWater = 0.0;
+        float procWet = 0.0;
 #ifndef OCTREE_NO_PROCEDURAL_SDF
         const bool p3 = proc3BrushEnabled(m);
         if (p3) {
@@ -167,6 +176,8 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             albedoAlpha = vec4(ps.albedo, 1.0);
             procRough = ps.roughness;
             procAo = ps.ao;
+            procWater = clamp(ps.water, 0.0, 1.0);
+            procWet = clamp(ps.wet, 0.0, 1.0);
         } else
 #else
         const bool p3 = false;
@@ -182,7 +193,13 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         if (sampleNormal && cw >= normalCutoff) {
             if (p3) {
                 // The marched hit normal is the 3D SDF field normal; keep it.
-                normalAccum += normalize(surfaceN) * cw;
+                // Standing water flattens the micro-normal toward the hit
+                // normal so the reflective puddle reads smooth.
+                vec3 procN = normalize(surfaceN);
+                vec3 baseN = normalize(geomN);
+                if (dot(baseN, baseN) > 1e-6 && procWater > 0.0)
+                    procN = normalize(mix(procN, baseN, procWater * 0.5));
+                normalAccum += procN * cw;
             } else if (surfaceMapped) {
                 normalAccum += computeSurfaceMappedNormal(m, sx, surfaceN) * cw;
             } else if (triplanar) {
@@ -203,7 +220,20 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         result.roughnessAOParams += mat.roughnessAOParams * cw;
         result.specularParams += mat.specularParams * cw;
         result.mappingEnabled += mat.mappingParams.x * cw;
-        result.reflectionStrength += materialNamed(mat).reflectionStrength * cw;
+        float reflStrength = materialNamed(mat).reflectionStrength;
+        if (p3) {
+            // Procedural water: puddles are near-mirror reflectors, wet films
+            // add a softer Fresnel sheen. The marched CSG hit normal is the
+            // water-surface normal when a puddle fills the recessed area.
+            reflStrength = max(reflStrength,
+                               clamp(procWater * 0.92 + procWet * 0.28,
+                                     0.0, 1.0));
+        }
+        result.reflectionStrength += reflStrength * cw;
+        if (p3) {
+            result.water += clamp(procWater, 0.0, 1.0) * cw;
+            result.wet += clamp(procWet, 0.0, 1.0) * cw;
+        }
         if (materialNamed(mat).kind == 3) result.foliageWeight += cw;
 
         if (cw > dominantWeight) {

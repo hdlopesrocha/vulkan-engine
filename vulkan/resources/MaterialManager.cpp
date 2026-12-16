@@ -2,6 +2,117 @@
 #include "../core/VulkanApp.hpp"
 #include <stdexcept>
 #include <cstring>
+#include <algorithm>
+#include <cmath>
+#include "types/SecondarySdfPattern.hpp"
+
+namespace {
+
+constexpr double kPi = 3.141592653589793;
+
+double lipSmoothstep(double e0, double e1) {
+    return 1.5 / std::max(std::fabs(e1 - e0), 1.0e-6);
+}
+
+// The following two functions mirror rmPatternShapeLipschitz /
+// rmSecondarySdfLipschitz from the shader (before they were moved to the CPU
+// precompute) so the conservative bounds are identical while the ray-march
+// shaders stay compact.
+double patternNoiseScaleShapeLip(int pattern, double repeat) {
+    if (pattern == secondary_sdf::kPerlin) {
+        const double Ln = 21.25 * (2.0 / 1.5) / repeat;
+        return Ln * lipSmoothstep(-0.35, 0.35);
+    }
+    if (pattern == secondary_sdf::kRidgedNoise) {
+        const double Ln = 4.0 * 21.25 * 3.0 / 1.75 / repeat;
+        return Ln * lipSmoothstep(0.30, 0.80);
+    }
+    if (pattern == secondary_sdf::kVoronoi) {
+        return (3.29691 / repeat) * lipSmoothstep(0.0, 0.72);
+    }
+    // Scale patterns: triangle=1, hexagon=2 (and default fallback).
+    const double Luv = 3.29691 / repeat;
+    const double Lpulse = 0.1 * 2.0 * kPi;
+    if (pattern == secondary_sdf::kTriangles) {
+        const double Ltri = 1.5 / 0.07 * 1.1413 + 1.5 / 0.10 + 1.5 / 0.06;
+        return Luv * (Ltri + Lpulse);
+    }
+    const double Lhex = (1.5 / 0.06) * 1.15 + 0.45 * (1.5 / 0.75);
+    return Luv * (Lhex + Lpulse);
+}
+
+bool blendActive(const MaterialProperties& m, int pattern) {
+    const int target = std::clamp(m.displacementPatternTarget, 0,
+                                  secondary_sdf::kCount - 1);
+    return pattern >= secondary_sdf::kTetrahedron &&
+           pattern <= secondary_sdf::kStarIcosahedron &&
+           target >= secondary_sdf::kTetrahedron &&
+           target <= secondary_sdf::kStarIcosahedron;
+}
+
+double blendAmountLip(const MaterialProperties& m, double repeat) {
+    if (m.displacementPatternBlendRamp <= 0.001) return 0.0;
+    const double len = std::max(static_cast<double>(
+        m.displacementPatternBlendRampLength), repeat);
+    return 1.5 * std::clamp(static_cast<double>(
+        m.displacementPatternBlendRamp), 0.0, 1.0) / len;
+}
+
+double shapeMaskEdge(int pattern, double repeat) {
+    if (pattern == secondary_sdf::kStarIcosahedron ||
+        secondary_sdf::isPrimitive(pattern))
+        return std::max(0.35, repeat * 0.02);
+    return repeat * 0.055;
+}
+
+double patternShapeLip(const MaterialProperties& m, int pattern) {
+    const double repeat = std::max(static_cast<double>(m.displacementPatternRepeat), 1.0e-4);
+    if (blendActive(m, pattern)) {
+        const int target = std::clamp(m.displacementPatternTarget, 0,
+                                      secondary_sdf::kCount - 1);
+        const double eS = shapeMaskEdge(pattern, repeat);
+        const double eT = shapeMaskEdge(target, repeat);
+        const double edgeLo = std::max(0.35, std::min(eS, eT));
+        const double Lt = blendAmountLip(m, repeat);
+        const double Lraw = 1.0 + 4.0 * repeat * Lt;
+        return (1.5 / edgeLo) * Lraw +
+               (1.5 * 4.0 * repeat / (edgeLo * edgeLo)) *
+                   std::fabs(eT - eS) * Lt;
+    }
+    if (secondary_sdf::isPrimitive(pattern)) {
+        return 1.5 / std::max(0.35, repeat * 0.02);
+    }
+    if (secondary_sdf::isSolid(pattern)) {
+        const double edgeLocal = pattern == secondary_sdf::kStarIcosahedron
+            ? 0.02 : 0.055;
+        return 1.5 / (edgeLocal * repeat);
+    }
+    if (pattern >= secondary_sdf::kPerlin) return patternNoiseScaleShapeLip(pattern, repeat);
+    return patternNoiseScaleShapeLip(pattern, repeat);
+}
+
+double secondarySdfLip(const MaterialProperties& m, int pattern) {
+    const double repeat = std::max(static_cast<double>(m.displacementPatternRepeat), 1.0e-4);
+    const double scale = std::max(std::fabs(
+        static_cast<double>(m.displacementPatternDisplacement)), 1.0e-4) *
+        std::clamp(static_cast<double>(m.displacementStrength), 0.0, 1.0) *
+        std::clamp(static_cast<double>(m.displacementSegmentIntensity), 0.0, 1.0);
+    const bool geometricVoronoi = pattern == secondary_sdf::kVoronoi &&
+        m.voronoiGeometric &&
+        m.displacementPatternOperation != SecondarySdfOperation::Displace;
+    if (geometricVoronoi) return 1.0;
+    if (blendActive(m, pattern)) {
+        return 1.0 + 4.0 * repeat * blendAmountLip(m, repeat);
+    }
+    if (secondary_sdf::isPrimitive(pattern)) return 1.0;
+    if (secondary_sdf::isSolid(pattern)) {
+        if (pattern == secondary_sdf::kStarIcosahedron) return 1.0;
+        return 2.0 * scale / repeat;
+    }
+    return scale * patternNoiseScaleShapeLip(pattern, repeat);
+}
+
+}  // namespace
 
 static Material toGPU(const MaterialProperties &m) {
     Material out;
@@ -40,10 +151,26 @@ static Material toGPU(const MaterialProperties &m) {
     out.patternOrientationParams = glm::vec4(
         m.displacementPatternAxis,
         static_cast<float>(m.displacementPatternAxisMode));
+    const int patternId = std::clamp(m.displacementPattern, 0,
+                                     secondary_sdf::kCount - 1);
+    const double patternDispLip =
+        std::fabs(static_cast<double>(m.displacementPatternDisplacement)) *
+        std::clamp(static_cast<double>(m.displacementStrength), 0.0, 1.0) *
+        std::clamp(static_cast<double>(m.displacementSegmentIntensity), 0.0, 1.0) *
+        patternShapeLip(m, patternId);
+    const double secCsgLip = secondarySdfLip(m, patternId);
+    // Conservative bounds packed into the reserved .w slots; keep a small
+    // positive floor so the shader max(w, eps) guards never collapse a valid
+    // zero offset into a divide-by-zero step, and add a 0.1% float margin.
+    auto finiteBound = [](double v) {
+        if (!std::isfinite(v) || v > 1.0e30) return 3.0e30f;
+        const double bounded = std::max(v, 0.0) * 1.001;
+        return static_cast<float>(std::max(bounded, 1.0e-4));
+    };
     out.patternOptionsParams = glm::vec4(
         m.displacementPatternCaps ? 1.0f : 0.0f,
         m.displacementPatternBlendRampOffset,
-        m.displacementPatternBlendRampLength, 0.0f);
+        m.displacementPatternBlendRampLength, finiteBound(patternDispLip));
     out.patternBlendParams = glm::vec4(
         static_cast<float>(m.displacementPatternTarget),
         m.displacementPatternBlend,
@@ -52,7 +179,7 @@ static Material toGPU(const MaterialProperties &m) {
     out.patternTargetShapeParams = glm::vec4(
         m.displacementPatternTargetRadius,
         m.displacementPatternTargetHeight,
-        m.displacementPatternTargetTopRadius, 0.0f);
+        m.displacementPatternTargetTopRadius, finiteBound(secCsgLip));
     // The reserved tessLevelParams.w carries the displacement clamp bound.
     out.tessLevelParams.w = m.displacementBounds;
     // Video bump/carving parameters. The shader consumes these directly; the

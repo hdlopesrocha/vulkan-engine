@@ -20,6 +20,10 @@ None. Decoders and layout helpers live in `SceneBindings.glsl` and [`../types/`]
 
 ## Types
 
+### `ProceduralTextureParamsGpu` — 288 B, std430, CPU twin `vulkan/ssbo/ProceduralTextureParamsGpu.hpp`
+
+Mirrored in [`../types/ProceduralTextureParamsGpu.glsl`](../types/ProceduralTextureParamsGpu.glsl). `componentB` = `(organicBlend, sdfReliefMetres, compositionTechnique, sdfEnabled)`; `componentB.z` is 0 union, 1 intersection, 2 surface shift; `surfaceA.w` is wetness (drives water film/puddles in the 3D evaluator); the appended `qualityParams` = `(geometryDetail, shadingDetail, noiseOctaves, pebbleCandidateRadius)` (offset 224), `lipParams` = `(L_q, 1/L_q, 0, 0)` (offset 240; conservative Lipschitz bound computed by `services/ProceduralSdfBounds`), `cellParams` = `(counts.xyz, flags)` (offset 256; bit0-1 bond, bit2 useWarp, bit3 valid), `cellOffset` = `(offset.xyz, 0)` (offset 272; total 288 B). The scene-wide 113-record table is bound at set 0 binding 45 (`ProceduralMaterialTable.glsl`).
+
 ### `Material` — 320 B, std430, CPU twin `vulkan/ssbo/Material.hpp`
 
 Every field is a `vec4`; offsets are `index * 16`.
@@ -39,9 +43,9 @@ Every field is a `vec4`; offsets are `index * 16`.
 | `segmentParams` (160) | xyz = world-space velocity (m/s), w = intensity [0,1] |
 | `patternShapeParams` (176) | x = radius, y = height, z = top radius, w = per-cell variation [0,1] |
 | `patternOrientationParams` (192) | xyz = axis, w = mode (0 stroke velocity, 1 fixed) |
-| `patternOptionsParams` (208) | x = capped-cylinder flag, y = blend-ramp world offset, z = blend-ramp world length, w = reserved |
+| `patternOptionsParams` (208) | x = capped-cylinder flag, y = blend-ramp world offset, z = blend-ramp world length, w = CPU-precomputed conservative Lipschitz bound of the scalar pattern displacement (`MaterialNamed::patternDisplacementLip`) |
 | `patternBlendParams` (224) | x = target pattern id, y = blend [0,1], z = easing [0,1], w = ramp [0,1] |
-| `patternTargetShapeParams` (240) | x = radius/circumradius, y = height, z = top radius, w = reserved |
+| `patternTargetShapeParams` (240) | x = radius/circumradius, y = height, z = top radius, w = CPU-precomputed conservative Lipschitz bound of the raw secondary SDF (`MaterialNamed::secondaryCsgLip`) |
 | `videoBumpParams0` (256) | x = enabled (0/1), y = `VideoBumpExtractionMode`, z = `VideoBumpTransform`, w = power exponent |
 | `videoBumpParams1` (272) | x = smoothstep edge 0, y = smoothstep edge 1, z = threshold, w = normalized height offset |
 | `videoBumpParams2` (288) | x = levels minimum, y = levels maximum, z = contrast multiplier, w = bump strength |
@@ -112,7 +116,7 @@ Decoded field names and booleans are in `MaterialNamed` ([`../types/API.md`](../
 
 ### `ProceduralTextureParams.glsl` — generator compute binding 0 / scene binding 45
 
-`ProceduralTextureParamsGpu` (224 B) is defined binding-free in
+`ProceduralTextureParamsGpu` (288 B) is defined binding-free in
 `shaders/types/ProceduralTextureParamsGpu.glsl` and mirrored by
 `vulkan/ssbo/ProceduralTextureParamsGpu.hpp`. Two bindings expose it:
 

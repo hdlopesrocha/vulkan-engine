@@ -50,8 +50,10 @@ float proc3DisplacementMeters(int brush, vec3 worldPos, vec2 uvScale,
     ProceduralTextureParamsGpu p = proc3BrushParams(brush);
     float reliefM = proc3ReliefMeters(p);
     if (!(reliefM > 1.0e-6)) return 0.0;
-    vec3 q = proc3TileCoord(worldPos, uvScale, contributionScale);
-    return procMaterial3DField(p, q) * reliefM;
+    float ws = proc3WorldScale(uvScale, contributionScale);
+    vec3 q = worldPos * ws;
+    float tileWorld = 1.0 / max(ws, 1.0e-6);
+    return procMaterial3DShiftWorld(p, q, tileWorld, reliefM);
 }
 
 // Normalized 0..1 height (slice/debug helper).

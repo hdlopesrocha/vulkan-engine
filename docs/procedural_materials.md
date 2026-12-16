@@ -18,7 +18,7 @@ representative 3D slice into the existing five texture arrays as preview and
 legacy/raster fallback; it never creates texture data on the CPU and the normal
 path never reads texture data back to the CPU.
 
-Long-form report: [`procedural_material_generator.tex`](procedural_material_generator.tex).
+Long-form reports: [`procedural_material_generator.tex`](procedural_material_generator.tex) and the universal SDF material architecture/implementation specification [`universal_sdf_material_system.tex`](universal_sdf_material_system.tex).
 Widget: `widgets/ProceduralMaterialsWidget.*` (exact title
 **Procedural Materials**). Scene type: `dynamic-materials` (display name
 **Dynamic Materials**).
@@ -82,7 +82,9 @@ fit simultaneously in the 41-layer cache.
 | `services/ProceduralTextureFamily.hpp/.cpp` | 13 families and their subtype name tables |
 | `services/ProceduralTextureSettings.hpp/.cpp` | Complete profile struct (colours, structure, imperfections, surface, component percentages/organic mix/3D relief), reset/pack/equality helpers |
 | `services/ProceduralTextureCatalog.hpp/.cpp` | 113-entry catalogue in `SceneMaterialTable` order (name, family, default subtype) |
-| `vulkan/ssbo/ProceduralTextureParamsGpu.hpp` | 224-byte std430 mirror (`header`, `colorA-D`, `shapeA-D`, `surfaceA-B`, `extraA`, `componentA-B`) |
+| `vulkan/ssbo/ProceduralTextureParamsGpu.hpp` | 288-byte std430 mirror (`header`, `colorA-D`, `shapeA-D`, `surfaceA-B`, `extraA`, `componentA-B`, `qualityParams`, `lipParams`, `cellParams`, `cellOffset`) |
+| `services/ProceduralSdfBounds.hpp/.cpp` | Conservative Lipschitz derivation `lipschitzBoundQ()` and geometry `proc3Cell` lattice metadata `cellLattice()` packed into the record |
+| `services/ProceduralCompositionTechnique.hpp/.cpp` | `Union` / `Intersection` / `SurfaceShift` composition technique enum and names |
 
 Every profile exposes: subtype, seed; four colour roles (primary, secondary,
 joint/crevice, accent/moss/rust/glaze); colour variation, secondary mix, joint
@@ -98,39 +100,46 @@ component boundaries), `sdfRelief` (physical relief depth in metres, scaled by
 path).
 
 `shaders/includes/procedural/ProceduralSdf.glsl` is the shared seamless 3D
-primitive library: periodic 3D gradient noise/fBm (`procTilePerlin3`,
-`procTileFbm3`), 3D Voronoi (`procTileVoronoi3`), SDF primitives
-(`procSdRoundBox`, `procSdSphere`, `procSdEllipsoid`, `procSdCapsule`,
-`procSdVerticalCapsule`, `procSdCylinder`, `procSdTorus`, `procSdHexPrism`,
-`procSdHexagon2`), smooth CSG operators (`procOpSmoothUnion`,
-`procOpSmoothSubtraction`, `procOpSmoothIntersection`), top-cap helpers and
-cavity/AO helpers.
+primitive/noise/repetition library: periodic 3D gradient noise/fBm
+(`procTilePerlin3`, `procTileFbm3`), ridged/turbulence/Worley/directional/
+anisotropic noise, 3D Voronoi (`procTileVoronoi3`), core SDF primitives
+(`procSdRoundBox`, `procSdSphere`, `procSdEllipsoid` (conservative 1-Lipschitz
+form), `procSdCapsule`, `procSdVerticalCapsule`, `procSdCylinder`,
+`procSdTorus`, `procSdHexPrism`, `procSdHexagon2`), extended primitives
+(tapered capsules, truncated cones, regular-polygon prisms, rounded irregular
+pebbles, faceted crystals, curved blades, fractured solids, organic shells),
+smooth CSG operators (`procOpSmoothUnion`, `procOpSmoothSubtraction`,
+`procOpSmoothIntersection`), bounded layer-shell/layer-blend helpers
+(`ProcSdfLayer`), universal repetition (`procRepeat3`, staggered bonds,
+hex/radial repetition, bounded 3x3x3 `procRepeatedPebble3`), conservative
+`procLip*` bound helpers and top-cap/cavity/AO helpers.
 
 `shaders/includes/procedural/ProceduralMaterial3D.glsl` is the single source of
 truth for all 13 families and every subtype. It is pure GLSL 460 with no
 bindings, taking the `ProceduralTextureParamsGpu` record by value and a
-world-space tile coordinate `q = worldPos * worldUVScale`. Each family computes
-a `Proc3Fields` record containing real 3D signed fields:
+world-space tile coordinate `q = worldPos * worldUVScale`. It decodes the
+per-material composition technique (`proc3Technique`/`proc3SurfaceShift` from
+`componentB.z`), builds explicit per-component SDFs and geometric role masks
+using the extended library and evaluates water film/puddles (`Proc3Water`).
+Each family computes a `Proc3Fields` record containing real 3D signed fields
+and role masks:
 
 * **Ground / soil / leaf litter**: continuous periodic 3D wave body plus
   embedded 3D ellipsoid pebbles/clods or flattened leaf cards.
-* **Grass**: continuous soil wave field + angled 3D vertical capsules for
-  blades.
+* **Grass**: continuous soil wave field + two tapered curved SDF blades per cell, smooth-unioned into the soil with a soil/joint mask.
 * **Rock**: strata-modulated periodic 3D wave body, fractured cell-lattice
   cracks and embedded ellipsoid boulders/mineral chunks.
 * **Sand**: 3D rippled wave field (periodic in all three axes) plus granular
   ellipsoid pebbles/shells on coarse/pebbled subtypes.
 * **Mud**: rounded-box 3D plates with real cell gaps, 3D wave body, embedded
   stones on rocky/clay subtypes and puddle accent biases.
-* **Gravel**: one real 3D ellipsoid or rounded angular pebble per cell, sized
-  and jittered per cell hash.
-* **Masonry**: 3D rounded-box bricks/blocks with interleaved bond lattices
+* **Gravel**: bounded-neighbour repeated pebble SDF (3x3x3 candidate search with conservative promotion) unioned with a denser complementary filler pebble lattice, each with its own material/colour role.
+* **Masonry**: 3D rounded-box bricks/blocks with interleaved bond lattices, per-cell imperfect dimensions/mortar shifts, varied bevels and true SDF corner chips carved by conservative sphere cuts (`proc3ImperfectBlock`)
   (along Y each alternating layer shifts by half a brick in both X and Z, so
   junctions are covered by a full brick above and every vertical face reads as
   running bond), recessed mortar joints, rubble/cobble ellipsoids, hex paver
   prisms, corner erosion and raised 3D chips.
-* **Tile / roof / ceramic**: rounded-box tiles, cylinder/barrel roof tiles,
-  extruded hex prisms, azulejo pattern bosses and opened joints.
+* **Tile / roof / ceramic**: rounded-box tiles with the same per-cell dimension/mortar variation and chipped corners, slab∩cylinder barrel roof tiles, extruded hex prisms, square∩diamond octagon tiles, real geometric azulejo/patchwork motif relief (petal lobes/ring/diamond/corner arcs/insets) plus matching secondary colour masks and opened joints.
 * **Wood**: elongated rounded-box planks, anisotropic 3D fibre fields, 3D knots
   (torus/ellipsoid bosses), hex wood prisms and a continuous raw-grain field.
 * **Bark**: vertical 3D capsule ridges with furrows, rounded 3D pine plates and
@@ -138,44 +147,60 @@ a `Proc3Fields` record containing real 3D signed fields:
 * **Metal**: brushed 3D streak field, rounded-plate panels, 3D sphere rivets,
   diamond-plate lozenges, corrosion-pit sphere/subtraction carving, mesh
   through-hole box subtraction and greeble bars.
-* **Coating / floor**: periodic 3D wave plaster/concrete bodies, cracked
-  cell-lattice slabs, asphalt aggregate ellipsoids, flush terrazzo chip
-  ellipsoids and pavement-stone rounded boxes.
-* **Organic / crystal**: 3D swirling/wavy band fields, soft cellular ellipsoid
-  blobs, lava-crust plates with joint fissures, faceted crystal shard
-  intersections, marble veins, woven bar unions and ring cross-sections.
+* **Coating / floor**: periodic 3D wave plaster/stucco/concrete bodies with
+  peel patches and crackAmount-gated cracks/pores, linoleum checker parity,
+  asphalt plate + aggregate stone union, terrazzo chip and aggregate stone
+  unions and pavement-stone rounded boxes.
+* **Organic / crystal**: periodic gyroid/maze ribbon fields, cellular cell
+  blobs with carved central pits, lava-crust plates with glowing fissure
+  accent, crystal prism∩facet-plane intersections, marble veins, rotated woven
+  plaid bars with nested diamond steps and terraced concentric rings.
 
 Every structural field is wrapped into a component composite:
 `Proc3Fields.sdSolid` (negative inside solids, positive in joints/gaps),
-`sdAccent` (periodic 3D wave blobs biased into crevices from the accent
-percentage and moss amount) and an optional `bump` feature field (rivets, knots,
-bosses). Structural geometry uses cheap analytic periodic 3D waves (integer
-frequencies, three cross-coupled integer-harmonic sine terms, exact tile wrap)
-and 3D SDF primitives so the raymarcher evaluates
-the full field per step without texture/hash noise cost; the richer 3D fBm
-(`procTileFbm3`) is used for shading detail colour/roughness micro-detail, with
-the grain channel using the analytic periodic `proc3Wave1` (one 2-octave fBm
-instead of two).
+`sdAccent` (periodic 3D wave blobs biased by a wide `smoothstep(-0.12,0.23,
+sdSolid)` crevice mask from the accent percentage/moss amount), shading-only
+geometric role masks (`secondaryMix`, `jointMask`, `strata`, `motif`,
+`waterMask`, `wetMask`) and an optional `bump` feature field (rivets, knots,
+bosses). Structural geometry uses analytic periodic 3D waves (integer
+frequencies, three cross-coupled integer-harmonic sine terms, exact tile wrap;
+seed phases and arguments reduced mod 2π for float32 precision) and 3D SDF
+primitives so the raymarcher evaluates the full field per step without
+texture/hash noise cost; the richer 3D fBm (`procTileFbm3`) is used for shading
+detail colour/roughness micro-detail, with the grain channel using the
+analytic periodic `proc3Wave1` (one 2-octave fBm instead of two).
+`procMaterial3DSolidWorld()` returns the world-metre solid field normalized to
+be provably 1-Lipschitz (`min(sdSolid,sdAccent) * tileWorld / L_q` with `L_q`
+derived analytically by `services/ProceduralSdfBounds` and packed into
+`lipParams.x`); `procMaterial3DShiftWorld()` returns `clamp(-sd*1.65,-1,1) *
+reliefM` with its bound `1.65*|reliefM|*L_q/tileWorld`.
 `procMaterial3DField()` returns the signed normalized relief in `[-1,1]`;
 `procEvaluateMaterial3D()` additionally resolves the component weights with
-`proc3ComponentWeights()`, mixes the four colour roles, roughness, metallic/
-wet/glaze response and cavity AO, and exposes the four resolved component
-percentages. The explicit percentages set the secondary-solid threshold, the
-accent coverage and the joint visibility, while `organicBlend` widens and
-noise-perturbs their boundaries. Under Material Groups, Terrain Group Mixers and
-explicit Texture Mixers the hierarchical contribution weights multiply these
-per-material component mixes, so biome/ground transitions blend organically and
-select the correct component percentages per contribution.
+`proc3ComponentWeights()`, mixes the four colour roles plus motif/strata tints,
+roughness, metallic/glaze response, cavity AO and the water response
+(`Proc3Sample.water`/`wet`). Wet profiles darken the substrate, drop roughness
+toward ~0.04 and lift AO in puddles; `MaterialMixSample` boosts procedural
+reflection strength (`max(material, water*0.92 + wet*0.28)`) and flattens the
+shading normal in puddles so the existing Fresnel sky reflection/direct
+specular path renders a wet mirror surface. Wet defaults cover mud/clay/slurry,
+wet ground, wet pebbles/rocks, wet cracking mud/flesh and damp glossy
+pebble/ground surfaces; dry materials and glazed/polished low roughness are not
+treated as water. Under Material Groups, Terrain Group Mixers and explicit
+Texture Mixers the hierarchical contribution weights multiply these
+per-material component mixes and blend appearance/provenance continuously, so
+biome/ground transitions blend organically across contributions.
 
 **Geometry-only procedural trace and flat octree variants.** The procedural
 evaluator is split at compile time for the octree shaders. Trace and march
-telemetry define `OCTREE_PROCEDURAL_GEOMETRY_ONLY`: `proc3FamilyFields` emits
-only the structural solid/accent SDF and macro values (shading-only bump and
-accent-mask writes compiled out), `proc3Fbm`/`Proc3Sample`/`proc3ReliefField`/
+telemetry define `OCTREE_PROCEDURAL_GEOMETRY_ONLY`: `proc3FamilyFields` uses a reduced
+`Proc3Fields` record and emits only the structural solid/accent SDF and macro
+values; shading-only bump/role/motif/strata/water fields and shading fBm are
+compiled out. `proc3Fbm`/`Proc3Sample`/`proc3ReliefField`/
 `proc3ComponentWeights`/`procMaterial3DField`/`procMaterial3DHeight`/
 `procEvaluateMaterial3D` and the scalar `proc3DisplacementMeters`/
-`proc3NormalizedHeight` scene helpers are excluded, so the trace never
-evaluates shading fBm. The full procedural shading modules (`OctreeRaymarchShade`,
+`proc3NormalizedHeight` scene helpers are excluded; `procMaterial3DShiftWorld`
+and `procMaterial3DSolidWorld` share the same structural evaluator so
+Union/Intersection CSG and SurfaceShift displacement agree across variants. The full procedural shading modules (`OctreeRaymarchShade`,
 `OctreeRaymarchWaterShade`) keep the complete evaluator and evaluate
 `proc3FamilyFields` once per `procEvaluateMaterial3D` call, reusing it for
 weights, relief, albedo, roughness and AO. Flat octree modules
@@ -212,11 +237,42 @@ and `rmCanSkipDisplacedChild()` all sample the exact same CSG field. The solid
 shading path's `evaluateCornerMix()` evaluates `procEvaluateMaterial3D()` at
 the true CSG hit point for each procedural contribution and skips the baked
 array fetch, so bricks/mortar/moss/pebbles/leaves have both real geometry and
-matching component appearance. The raster TES displacement helper remains a
-bounded scalar fallback for non-ray-marched geometry (terrain rendering uses
-the octree raymarcher). Surface mapping remains active for loaded textures and
-dynamic snow, while the procedural 3D volume uses a world-anchored isotropic
-coordinate that is inherently coherent across octree cells and charts.
+matching component appearance. For **SurfaceShift** profiles (`componentB.z ==
+2`: plaster, stucco, linoleum, sand ripples, raw grain, smooth bark, brushed
+metal, maze/wavy) `rmBaseFieldEx()` instead returns `base -
+procMaterial3DShiftWorld(...)` as a bounded scalar offset; `rmProceduralCsgActive()`
+is false so the hit normal uses the tetrahedral displacement gradient. The
+raster TES displacement helper remains a bounded scalar fallback for
+non-ray-marched geometry (terrain rendering uses the octree raymarcher).
+Surface mapping remains active for loaded textures and dynamic snow, while the
+procedural 3D volume uses a world-anchored isotropic coordinate that is
+inherently coherent across octree cells and charts.
+
+**Conservative Lipschitz bounds and stepping.** Every procedural geometry
+operation propagates a proven conservative Lipschitz bound:
+`services/ProceduralSdfBounds` derives the q-space bound `L_q` from the recipe
+formulas (warp Jacobian `1+4π·amount`, periodic wave partials `(4,3,4)·(0.8/3)·2π·f_i`,
+Perlin/Worley/fBm bounds, cell scaling `max(counts)·Jw`, smoothstep weak slope
+`1.5/|e1-e0|`, primitive bounds, smooth-CSG max-preservation and the accent
+transition) and packs it with precomputed geometry cell-lattice metadata into
+the 288-byte record. `procMaterial3DSolidWorld()` scales by `tileWorld/L_q` so
+the world field is 1-Lipschitz; `procMaterial3DShiftWorld()` has bound
+`1.65·|reliefM|·L_q/tileWorld`. `rmFieldExLip()` combines the trilinear node
+bound `rmNodeLipBound()`, the material/offset bounds and the snow bound
+`snowHeightLipschitzWorld()` into `(lip, clearance)`; every primary, shadow,
+water-lobe and secondary march uses `RM_STEP_ETA=0.98 · clearance / max(lip,ε)`
+and clamps to the next material cell face or cylindrical `atan2` branch cut
+(`proc3CellBoundaryDistance` / `rmSecondaryCellBoundaryDistance`). The old feature-wavelength floors and
+heuristic scaling were removed. `services/ProceduralSdfBounds` mirrors the
+shader's float32 lattice arithmetic (cell count expressions and
+`floor(freq + 0.5f)`) so packed `cellParams` and conservative bounds agree with
+`proc3Cell`/`proc3Wave1` on borderline values; the masonry/tile
+`proc3ImperfectBlock` chip helper stays within the existing `2*C` recipe bound
+(box and sphere cuts are both 2-Lipschitz in cell-local coordinates and `max`
+preserves the bound). Numerical validation on the GPU
+(`tests/sdf_lipschitz_gpu_test.cpp`) checks actual gradients against these
+bounds over all 113 profiles and the snow layer (final max ratios combined/solid
+0.9992, accent 0.7026, shift 0.9992; limit 1.03).
 
 The live 3D CSG geometry is gated by `Settings::displacementEnabled`. The
 default **Minimal** graphics preset sets it (and tessellation) off, so its
@@ -290,9 +346,9 @@ tracks its loaded source texture's look while remaining fully editable.
 
 ```
 ProceduralTextureSettings (CPU profile, widget-edited)
-  -> packProceduralTextureParameters() -> 224 B record
+  -> packProceduralTextureParameters() -> 288 B record
        -> host-coherent scene table (113 records, set 0 binding 45)
-       -> 224 B generator parameter SSBO (compute binding 0)
+       -> 288 B generator parameter SSBO (compute binding 0)
   -> Stage 1 ProceduralTextureSurface.comp
        procEvaluateMaterial3D(procTex, vec3(uv, 0.5))  [same 3D evaluator]
        -> albedoOut (RGBA8) and surfaceTex (RGBA32F: R height, G roughness,
@@ -344,8 +400,8 @@ pairs remain fallback-safe (evicted base falls back to its loaded layer).
 settle) and dispatches at most one pending base per frame: profile edits run
 surface + normal (+ preview when selected), selection of an already generated
 base only re-runs preview, and steady state does no work. The generator owns
-one host-visible 224-byte parameter buffer, one host-coherent scene-wide
-113-record profile table (25.3 KiB), 41 compute descriptor sets (one per
+one host-visible 288-byte parameter buffer, one host-coherent scene-wide
+113-record profile table (~31.8 KiB), 41 compute descriptor sets (one per
 cache slot, persistent storage layer views), lazily registered sampled-image
 ImGui descriptors (`ImGui_ImplVulkan_AddTexture`) for the shared preview and
 thumbnails, and
@@ -458,12 +514,18 @@ resident on frame 0. No octree or terrain rebuild is needed for widget edits.
 
 `scripts/test_procedural_materials.sh` runs:
 
-1. CPU test `tests/procedural_material_test.cpp` (224 B layout and
-   component offsets, MSB encoding/validity, families/subtypes, all 113
-   catalogue entries, default-value sanity including component percentages and
-   3D SDF defaults, known mappings, field packing, equality/reset, and the
-   Minimal/Maximum preset displacement gates: Minimal ray-marches the flat base
-   SDF, Maximum restores tessellation and true displacement / 3D SDF CSG).
+1. CPU test `tests/procedural_material_test.cpp` (288 B layout and
+   component/quality/Lipschitz/cell offsets, technique and water defaults,
+   quality-preset payload, MSB encoding/validity, families/subtypes, all 113
+   catalogue entries, default-value sanity, known mappings, field packing,
+   equality/reset and the Minimal/Maximum preset displacement gates). The
+   universal SDF CPU test `tests/universal_sdf_test.cpp` (144 checks) validates
+   repetition/wrapped-hash periodicity, negative-coordinate safety, bounded
+   3x3x3 pebble equivalence to brute force, volumetric shell zero sets,
+   conservative stepping and quality presets; `tests/sdf_lipschitz_gpu_test.cpp`
+   dispatches `ProceduralSdfValidation.comp` and `SnowValidation.comp` on the
+   GPU and checks actual finite-difference gradients against the declared
+   conservative bounds for all 113 profiles and the snow layer.
 2. Headless Test scene loaded vs procedural brick (`base 57`) in the default Cube:
    both load once, validation clean, screenshots differ; the flat trace SPIR-V
    size guard passes; loaded-only stays `trace=flat shade=flat` and never builds
@@ -486,7 +548,11 @@ resident on frame 0. No octree or terrain rebuild is needed for widget edits.
    reused, validation clean.
 
 Other env hooks: `VULKAN_PROCEDURAL_TEST_EDIT=brick|color|group|all_families|all_bases|preview|resolution`,
-`VULKAN_PROCEDURAL_STATS` (state summary logging).
+`VULKAN_PROCEDURAL_STATS` (state summary logging), `VULKAN_SDF_MATERIALS_TEST=0..8` /
+`VULKAN_SDF_MATERIAL_SCENE=1` (dedicated SDF Materials scene), `VULKAN_SDF_QUALITY=performance|balanced|high|ultra`
+(procedural SDF quality preset override) and `VULKAN_GENERATE_SCENE=sdf-materials|sdf`.
+`scripts/bench_sdf_materials.sh` measures representative pads and all four quality presets
+with `VULKAN_BENCH_REPORT=1` and writes `logs/sdf_materials_bench/results.csv`.
 
 Representative measurements (AMD RADV Rembrandt, 1024², debug build,
 timestamps quantized to ~0.5–1 ms): one 113-family texture generation runs
@@ -505,9 +571,13 @@ profile edits (immediately presented as sampled-image ImGui descriptors).
 * Procedural defaults are authored procedural approximations of each loaded
   source texture (3D SDF geometry class, palette, scale and surface response),
   not pixel-identical copies; every profile remains editable.
-* Procedural settings are app-global per base material and are not saved in
-  `.scene` bundles; a saved scene keeps its brushIndex (with/without MSB) and
-  resolves to the regenerated procedural counterpart.
+* Procedural profiles are app-global per base material and persist in the
+  versioned app-level `procedural_materials.bin` file (magic `PROCPRO1`, v2)
+  loaded after generator initialization and saved on shutdown; a `.scene`
+  bundle V6 additionally persists the appended `ProceduralSdfSettings` quality
+  block and keeps its brushIndex (with/without MSB), resolving to the
+  regenerated procedural counterpart. Older V1–V5 bundles stay readable with
+  safe defaults for appended fields.
 * The live procedural path is a true 3D SDF CSG volume evaluated per march
   sample and per shaded contribution; the five texture arrays remain a baked
   z=0.5 slice generated from the same 3D evaluator for preview and fallback
@@ -518,12 +588,21 @@ profile edits (immediately presented as sampled-image ImGui descriptors).
   Components therefore protrude, carve, overhang at their own SDF boundaries
   and change silhouettes/shadows; there is no implicit inverse-height mapping
   or screen-space POM.
+* Procedural water is a shading film/puddle response (puddle mask,
+  roughness, AO lift, normal flattening, reflection-strength boost), not a
+  separate ray-marched water volume; Snow remains a volumetric shell integrated
+  into `rmFieldEx()` with thickness/orientation/wind/compaction.
 * Live 3D CSG field evaluation costs more than a baked texture fetch because
   the material volume and shell composition are evaluated per sample; structural
-  geometry uses cheap analytic periodic waves and conservative 8-corner
-  Empty/Solid child skipping. Reducing `sdfRelief` (shell thickness/feature
-  size), editing component percentages, or disabling the live SDF toggle per
-  material trades detail for traversal speed.
+  geometry uses cheap analytic periodic waves, geometry-only trace variants,
+  quality presets and conservative 8-corner Empty/Solid child skipping.
+  Conservative Lipschitz stepping can require more steps near steep cracks and
+  micro-detail; `Settings::proceduralSdf` quality presets filter micro-detail
+  and shading fBm while keeping repetition positions and SDF geometry.
+* The legacy Angular UV mapping has a spherical pole singularity, so the
+  conservative height-displacement bound assumes planar/triplanar/custom
+  projections; the procedural SDF material paths and secondary SDF patterns
+  have no such singularity.
 * The world-space 3D field uses the per-vertex UV scale as its tile frequency
   (isotropic in metres); changing that scale changes the physical feature size
   and relief wavelength consistently with the loaded texture path. Surface

@@ -9,6 +9,7 @@
 
 #include "ProceduralTextureSettings.hpp"
 #include "../types/BrushIndex.hpp"
+#include "../types/ProceduralSdfSettings.hpp"
 #include "../vulkan/resources/Buffer.hpp"
 #include "../vulkan/resources/TextureImage.hpp"
 #include "../vulkan/ssbo/ProceduralTextureParamsGpu.hpp"
@@ -97,6 +98,20 @@ public:
     [[nodiscard]] ProceduralTextureSettings& settings(uint32_t base);
     [[nodiscard]] const ProceduralTextureSettings& settings(uint32_t base) const;
 
+    // Universal SDF quality preset applied when packing profiles into the
+    // 288-byte scene/parameter records. Changing it updates the live scene
+    // table immediately and queues the assigned baked slices/thumbnails for
+    // regeneration; it never changes repetition counts/seeds or disables SDF
+    // geometry.
+    void setQuality(const ProceduralSdfSettings& quality);
+    [[nodiscard]] const ProceduralSdfSettings& quality() const { return quality_; }
+
+    // Versioned app-level profile persistence (all 113 ProceduralTextureSettings
+    // records and the quality preset). Missing/older files fall back to
+    // catalogue defaults; unknown trailing records are ignored safely.
+    bool saveProfiles(const std::string& path) const;
+    bool loadProfiles(const std::string& path);
+
     [[nodiscard]] int slotForBase(uint32_t base) const;
     [[nodiscard]] uint32_t layerForBase(uint32_t base) const;
     [[nodiscard]] bool isBaseGenerated(uint32_t base) const;
@@ -139,7 +154,7 @@ public:
     // assigned cache slots for regeneration.
     void onTextureArraysRecreated(VulkanApp* app);
 
-    // Scene-wide 224-byte profile table bound at set 0 binding 45 for live 3D
+    // Scene-wide 288-byte profile table bound at set 0 binding 45 for live 3D
     // SDF evaluation (ray-march geometry + world-space shading). Host-coherent
     // and updated whenever a profile is edited or packed.
     [[nodiscard]] const Buffer& sceneParamsBuffer() const { return sceneParamsBuffer_; }
@@ -202,7 +217,8 @@ public:
     void logState(const char* tag, uint32_t base) const;
 
     static ProceduralTextureParamsGpu packParameters(
-        uint32_t base, const ProceduralTextureSettings& s, uint32_t resolution);
+        uint32_t base, const ProceduralTextureSettings& s, uint32_t resolution,
+        const ProceduralSdfSettings* quality = nullptr);
     static bool settingsEqual(const ProceduralTextureSettings& a,
                               const ProceduralTextureSettings& b);
 
@@ -281,6 +297,8 @@ private:
     float timestampPeriodMs_ = 0.0f;
 
     std::vector<ProceduralTextureSettings> settings_;
+    ProceduralSdfSettings quality_ =
+        ProceduralSdfSettings::preset(ProceduralSdfQuality::Balanced);
     std::vector<int32_t> activeRawBrushes_;
     std::vector<uint32_t> activeProceduralBases_;
     uint64_t activeProceduralMixRevision_ = 0;

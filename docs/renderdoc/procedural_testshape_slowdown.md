@@ -363,7 +363,7 @@ Do:
   default procedural flat trace <=30 ms/GPU <=55 ms, fullscreen
   loaded/procedural flat trace <=30 ms/GPU <=70 ms), validation and
   variant-binding assertions, plus the trace SPIR-V size guard
-  (`OctreeRaymarchTraceFlat` <= 330,000 B, procedural <= 420,000 B, flat
+  (`OctreeRaymarchTraceFlat` <= 330,000 B, procedural <= 480,000 B, flat
   smaller). Warm-up runs select the procedural Minimal-flat and procedural CSG
   variants before measurement so a cold RADV cache compile is kept out of the
   timed frames; the persistent warm cache is reused across cases and runs. The

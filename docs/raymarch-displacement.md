@@ -127,7 +127,7 @@ live 3D material shading); active procedural CSG uses
 `trace=procedural shade=procedural`. The renderer builds the flat pipelines in
 `init()` and lazily builds the procedural pipelines on first request, logging
 the selected variant once. `scripts/bench_procedural_testshape.sh` guards the
-trace SPIR-V sizes (flat <=330,000 B, procedural <=420,000 B, flat smaller) and
+trace SPIR-V sizes (flat <=330,000 B, procedural <=480,000 B, flat smaller) and
 the TestShape loaded/procedural default/fullscreen flat budgets.
 
 ### Material controls
@@ -673,7 +673,13 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
   relief bound and profile wavelength.
 * Water is never displaced by the solid material height map (the Gerstner
   swell is a shading normal/height offset, not a change of the lake's SDF
-  interface); this preserves the existing water/terrain contract.
+  interface); this preserves the existing water/terrain contract. The SDF
+  water shading path consumes the existing per-layer `WaterSettings`
+  foam/volumetric fields through `shaders/includes/weather/WaterFoam.glsl`
+  (breaking-crest whitewater, refracted-depth shoreline contact foam,
+  single-scattering water-column in-scatter); existing debug views 33/35/37
+  are implemented there and no extra secondary ray is launched when
+  refractions are gated off.
 * The reflection path is environment-only for solid terrain, as before; there
   is no screen-space SDF reflection ray that could show displaced geometry in
   a mirror. Water reflection/refraction rays do traverse the displaced field.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../models/tree/foliage/FoliageSettings.hpp"
+#include "ProceduralSdfSettings.hpp"
 #include "SurfaceMappingMode.hpp"
 #include "WindParticlesSettings.hpp"
 #include "WindRaymarchSettings.hpp"
@@ -285,4 +286,10 @@ public:
     // mixer's generated layers refreshed (the array semantics — layer
     // indices, materials, mixer targets — are resolution-independent).
     int textureArraySize = 1024;
+
+    // ── Universal procedural SDF material quality (appended so older scene
+    // bundles' raw Settings prefix remains compatible; V6 stores the tail) ──
+    // Independent from the global displacement master; changing it never
+    // disables SDF geometry or alters repetition/seed positions.
+    ProceduralSdfSettings proceduralSdf;
 };

@@ -3,11 +3,13 @@
 #include <cstdint>
 
 #include <glm/glm.hpp>
+#include "ProceduralCompositionTechnique.hpp"
+#include "../types/ProceduralSdfSettings.hpp"
 #include "../vulkan/ssbo/ProceduralTextureParamsGpu.hpp"
 
 // Complete CPU description of the procedural counterpart of one source
 // texture. Every field is consumed by the shared 3D SDF evaluator (packed into
-// ProceduralTextureParamsGpu, 224 bytes); materials/catalog.cpp fills sensible
+// ProceduralTextureParamsGpu, 256 bytes); materials/catalog.cpp fills sensible
 // per-texture defaults from the texture name, family and subtype. The widget
 // exposes every field so individual textures can be tuned as deeply as the
 // generated pattern allows.
@@ -93,6 +95,11 @@ struct ProceduralTextureSettings {
     // Master switch for the live 3D SDF material path (ray-march geometry +
     // world-space shading). When off the baked texture-array layer is used.
     bool sdfEnabled = true;
+    // Per-material SDF composition technique (packed into componentB.z):
+    // union of separate SDF components, intersection with a cutter/motif, or
+    // a scalar surface shift only.
+    ProceduralCompositionTechnique technique =
+        ProceduralCompositionTechnique::Union;
 };
 
 // Reset `settings` to the authored defaults for source material `baseIndex`
@@ -100,10 +107,12 @@ struct ProceduralTextureSettings {
 void resetProceduralTextureSettings(uint32_t baseIndex,
                                     ProceduralTextureSettings& settings);
 
-// Pack a profile into the 224-byte std430 GPU record for `baseIndex` (family
-// comes from the catalogue), and compare all editable fields.
+// Pack a profile into the 288-byte std430 GPU record for `baseIndex` (family
+// comes from the catalogue), and compare all editable fields. `quality`
+// supplies the qualityParams block (nullptr = Balanced preset); the appended
+// lipParams and precomputed cellParams/cellOffset come from ProceduralSdfBounds.
 ProceduralTextureParamsGpu packProceduralTextureParameters(
     uint32_t baseIndex, const ProceduralTextureSettings& settings,
-    uint32_t resolution);
+    uint32_t resolution, const ProceduralSdfSettings* quality = nullptr);
 bool proceduralTextureSettingsEqual(const ProceduralTextureSettings& a,
                                     const ProceduralTextureSettings& b);

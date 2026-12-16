@@ -28,8 +28,10 @@ cd "$(dirname "$0")/.."
 CPU_BIN="${TMPDIR:-/tmp}/procedural_material_test"
 g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     tests/procedural_material_test.cpp \
+    services/ProceduralCompositionTechnique.cpp \
     services/ProceduralTextureCatalog.cpp \
     services/ProceduralTextureFamily.cpp \
+    services/ProceduralSdfBounds.cpp \
     services/ProceduralTextureSettings.cpp \
     -o "$CPU_BIN"
 "$CPU_BIN"
@@ -63,8 +65,8 @@ if [ "$flat_bytes" -gt 330000 ]; then
     echo "FAIL: flat octree trace SPIR-V ${flat_bytes} B exceeds 330000 B guard" >&2
     exit 1
 fi
-if [ "$proc_bytes" -gt 420000 ]; then
-    echo "FAIL: procedural octree trace SPIR-V ${proc_bytes} B exceeds 420000 B guard" >&2
+if [ "$proc_bytes" -gt 480000 ]; then
+    echo "FAIL: procedural octree trace SPIR-V ${proc_bytes} B exceeds 480000 B guard" >&2
     exit 1
 fi
 if [ "$flat_bytes" -ge "$proc_bytes" ]; then

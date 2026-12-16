@@ -9,7 +9,7 @@ The root folder has no shared declarations. It holds two entry-point families an
 | Folder / file | Entry points |
 |---------------|--------------|
 | `renderer/<subsystem>/` | Per-renderer stages, mirrored by [`vulkan/renderer/<subsystem>/`](../vulkan/renderer/); see [`renderer/README.md`](renderer/README.md) and the per-renderer READMEs. |
-| `computation/<subsystem>/` | Compute passes (`TextureMixer.comp`, indirect culling, octree topology, particle physics, vegetation, video, wind); see [`computation/README.md`](computation/README.md). |
+| `computation/<subsystem>/` | Compute passes (`TextureMixer.comp`, indirect culling, octree topology, particle physics, vegetation, video, wind, procedural generator/validation); see [`computation/README.md`](computation/README.md). |
 | `RenderTargetsWidget.vert` | Fullscreen triangle: positions `(-1,-1)`, `(3,-1)`, `(-1,3)` from `gl_VertexIndex`; writes `gl_Position` and `layout(location = VARY_UV) out vec2 uv`. No bindings. Includes [`includes/Locations.glsl`](includes/Locations.glsl). |
 | `RenderTargetsWidget.frag` | `layout(binding = 0) uniform sampler2D depthTex`; `layout(push_constant)` block with `float zNear`, `float zFar`, `float mode`; `layout(location = VARY_UV) in vec2 uv`; `layout(location = FRAG_OUT_COLOR) out vec4 outColor`. `mode >= 0.5` is passthrough, otherwise perspective linearize and divide by `zFar`. |
 

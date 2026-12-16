@@ -138,6 +138,43 @@ enum class DebugMode : int {
     SurfaceMappingSteps,        // geodesic walk / inverse iteration count heat
     SurfaceMappingCurvature,    // SDF directional curvature heat
     SurfaceMappingDistortion,   // UV Jacobian anisotropy heat
+    // ── Universal procedural SDF material diagnostics ────────────────────
+    SdfCombined,           // final combined SDF geometry / material field
+    SdfLayers,             // solid / joint / accent / water layer provenance
+    SdfComponents,         // primary/secondary/joint/accent/water weights
+    SdfRepetitionCells,    // repetition-cell grid overlay on the SDF surface
+    SdfCellIds,            // per-cell hash colour + grid lines
+    SdfDistance,           // signed SDF distance (blue inside, red outside)
+    SdfNormal,             // final composite SDF shading normal
+    SdfMaterialWeights,    // material transition/layer weights
+    SdfLayerThickness,     // snow/water layer thickness heat
+    SdfGeometricRelief,    // normalized geometric relief heat
+    SdfLipschitz,          // conservative Lipschitz bound heat
+    SdfIterations,         // march iteration/evaluation heat (solid path)
+    SdfEvaluationCount,    // field evaluation/cell hash heat
+    SdfEmptySkip,          // empty-space skip / cell occupancy indicator
+    SdfDetailLod,          // active quality/detail filter indicator
+    SdfShadowConsistency,  // secondary-ray/SDF consistency check
+    SdfWireframe,          // SDF repetition wireframe + contour overlay
+    SdfSeam,               // seam/discontinuity diagnostic
+    // ── Visual realism diagnostics (solid/water paths) ──────────────────
+    SnowWetness,           // R=melt-crust wetness, G=snow coverage, B/D=0
+    SurfaceWetness,        // R=snow wetness, G=procedural wet film, B=standing puddle
+    VegetationClump,       // world-space grass clump density field (0.45..1)
+    // ── Moon rendering / Moon Illusion / Moonlight diagnostics ───────────
+    MoonPhysicalDiameter,  // physical angular diameter (degrees) heat
+    MoonApparentDiameter,  // apparent artistic angular diameter (degrees) heat
+    MoonMagnification,     // artistic Moon Illusion magnification factor heat
+    MoonElevation,         // physical Moon elevation heat
+    MoonRefraction,        // atmospheric refraction lift (arcmin) heat
+    MoonCompression,       // vertical atmospheric compression amount heat
+    MoonTransmittance,     // atmospheric transmittance colour along lunar path
+    MoonIllumination,      // illuminated fraction heat
+    MoonlightIntensity,    // derived Moonlight radiance/intensity heat
+    MoonlightDirection,    // physical unit direction toward the Moon (RGB)
+    MoonShadowContribution,// solid: Moonlight shadow visibility (1 lit, 0 blocked)
+    MoonHaloContribution,  // analytic atmospheric halo radiance
+    MoonBoundary,          // red physical ring vs green apparent Moon boundary
     Count
 };
 
@@ -237,6 +274,40 @@ inline constexpr const char* kDebugModeNames[] = {
     "Mapping Step Count",
     "Mapping Curvature",
     "Mapping UV Distortion",
+    "SDF Combined Geometry",
+    "SDF Layers (solid/joint/accent/water)",
+    "SDF Components (primary/secondary/joint/accent)",
+    "SDF Repetition Cells",
+    "SDF Cell IDs",
+    "SDF Distance",
+    "SDF Composite Normal",
+    "SDF Material Weights",
+    "SDF Layer Thickness (snow/water)",
+    "SDF Geometric Relief",
+    "SDF Lipschitz Bound",
+    "SDF March Iterations",
+    "SDF Field Evaluation Count",
+    "SDF Empty-Space Skip",
+    "SDF Detail / LOD Filter",
+    "SDF Shadow Consistency",
+    "SDF Wireframe Overlay",
+    "SDF Seam Diagnostic",
+    "Snow Wetness (melt crust)",
+    "Surface Wetness (snow + procedural)",
+    "Vegetation Clump Field",
+    "Moon Physical Diameter",
+    "Moon Apparent Diameter",
+    "Moon Illusion Magnification",
+    "Moon Elevation",
+    "Moon Atmospheric Refraction",
+    "Moon Vertical Compression",
+    "Moon Atmospheric Transmittance",
+    "Moon Illumination Fraction",
+    "Moonlight Intensity",
+    "Moonlight Direction",
+    "Moonlight Shadow Contribution",
+    "Moon Halo Contribution",
+    "Moon Physical vs Apparent Boundary",
 };
 
 static_assert(sizeof(kDebugModeNames) / sizeof(kDebugModeNames[0])

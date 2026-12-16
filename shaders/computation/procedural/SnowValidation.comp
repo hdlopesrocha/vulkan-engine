@@ -1,0 +1,85 @@
+#version 460
+
+// Numerical validation of the dynamic-snow volumetric layer Lipschitz bound.
+// Evaluates snowHeight(p, n(p)) on a grid with a smooth synthetic unit normal
+// field whose derivative bound is normalLip = 0.03 (see the test runner), and
+// compares central finite differences against snowHeightLipschitzWorld(0.03).
+// Also checks the combined field min(base, snowLayerShell) bound 1 + L_h.
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+#include "../../ubo/SkyUniform.glsl"
+
+layout(std140, set = 0, binding = 0) uniform SkyUBOBlock {
+    SkyUniform sky;
+};
+
+#include "../../includes/weather/Snow.glsl"
+
+layout(std430, binding = 1) writeonly buffer Results {
+    vec4 results[];
+};
+
+uint hashMix(uint x) {
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+}
+
+float hash01(uint seed) {
+    return float(hashMix(seed) & 0x00ffffffu) * (1.0 / 16777216.0);
+}
+
+vec3 testNormal(vec3 p) {
+    // v(p) = (0.35 sin(0.06x), 1, 0.35 cos(0.05z)); |dv/dp|_F <= 0.02733 and
+    // |v| >= 1, so ||D(normalize(v))|| <= 0.02733 < 0.03.
+    return normalize(vec3(0.35 * sin(0.06 * p.x), 1.0,
+                          0.35 * cos(0.05 * p.z)));
+}
+
+void main() {
+    const uint idx = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * 64u;
+    if (gl_GlobalInvocationID.x >= 64u || gl_GlobalInvocationID.y >= 64u)
+        return;
+    const vec3 p = vec3(hash01(idx * 3u + 1u) * 120.0 - 60.0,
+                        2.0 + hash01(idx * 3u + 2u) * 20.0,
+                        hash01(idx * 3u + 3u) * 120.0 - 60.0);
+
+    const float normalLip = 0.03;
+    const float boundH = snowHeightLipschitzWorld(normalLip);
+    const float boundH0 = snowHeightLipschitzWorld(0.0);
+
+    // snowHeight(p, n(p)) central differences.
+    const float eps = 0.25;
+    vec3 gH = vec3(0.0);
+    for (int axis = 0; axis < 3; ++axis) {
+        vec3 d = vec3(0.0);
+        d[axis] = eps;
+        vec3 pp = p + d;
+        vec3 pm = p - d;
+        gH[axis] = (snowHeight(pp, testNormal(pp)) -
+                    snowHeight(pm, testNormal(pm))) / (2.0 * eps);
+    }
+    const float ratioH = boundH > 1.0e-5 ? length(gH) / boundH : 0.0;
+
+    // Combined field with a linear base F(p)=p.y-8 and constant up normal.
+    // |grad F|=1, h Lipschitz bound is boundH0, so the combined field
+    // min(base, snowLayerShell) is Lipschitz bounded by 1 + boundH0.
+    const float boundCombined = 1.0 + boundH0;
+    vec3 gC = vec3(0.0);
+    const vec3 up = vec3(0.0, 1.0, 0.0);
+    for (int axis = 0; axis < 3; ++axis) {
+        vec3 d = vec3(0.0);
+        d[axis] = eps;
+        vec3 pp = p + d;
+        vec3 pm = p - d;
+        float fp = snowCombinedField(pp, pp.y - 8.0, up);
+        float fm = snowCombinedField(pm, pm.y - 8.0, up);
+        gC[axis] = (fp - fm) / (2.0 * eps);
+    }
+    const float ratioC = length(gC) / max(boundCombined, 1.0e-5);
+    results[idx] = vec4(ratioH, ratioC, length(gH), boundH);
+}

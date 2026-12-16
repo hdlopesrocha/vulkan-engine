@@ -14,6 +14,8 @@ constants.
 | `ProceduralTextureNormal.comp` | after the surface stage (stage 2) | bindings 0, 1 | binding 3 `normalOut`, 4 `heightOut`, 5 `roughnessOut`, 6 `aoOut` (RGBA8) |
 | `ProceduralTexturePreview.comp` | optional third dispatch when the generated base is the selected preview target | bindings 2, 3, 5, 6 read-only | binding 7 shared `previewOut` (RGBA8) via `procPreviewLighting()` |
 | `ProceduralTextureThumbnail.comp` | first Test Scene picker request and after a settled profile edit (one dispatch, `z = baseCount`) | thumbnail layout binding 0 all 113 profiles, binding 1 `image2DArray` write | all 64x64 RGBA8 thumbnail layers |
+| `ProceduralSdfValidation.comp` | test runner (`tests/sdf_lipschitz_gpu_test.cpp`) | binding 0 `profiles[]` (288 B records), binding 1 `vec4 results[]` | gradient/declared-bound ratios: x combined, y solid, z accent, w SurfaceShift (x = sample index stride 113) |
+| `SnowValidation.comp` | test runner when arg 2 is supplied | set 0 binding 0 `SkyUniform` UBO (snow fields at documented offsets), binding 1 results SSBO | 64x64 `vec4(height ratio, combined ratio, |grad h|, L_h)` |
 
 Descriptor layout (set 0):
 
@@ -34,6 +36,8 @@ Descriptor layout (set 0):
 |---|---|---|
 | 0 | `STORAGE_BUFFER` | `readonly buffer ProceduralThumbnailParamsBlock { ProceduralTextureParamsGpu params[]; };` bound to the generator's `sceneParamsBuffer()` |
 | 1 | `STORAGE_IMAGE` (`rgba8`) | `writeonly image2DArray thumbnailOut` — 64x64x`baseCount` thumbnail array, layer = base brushIndex |
+
+The two validation shaders are compiled by the normal shader rule into `bin/shaders/computation/procedural/` and are not loaded by the application; each uses `local_size_x=16, local_size_y=16` and returns per-sample gradient/bound ratios for `tests/sdf_lipschitz_gpu_test.cpp`.
 
 ## Contracts
 

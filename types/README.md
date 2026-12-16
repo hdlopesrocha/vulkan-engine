@@ -11,6 +11,7 @@ ids. They carry no Vulkan, renderer or widget dependency.
 | File / folder | Purpose |
 | --- | --- |
 | `Settings.hpp` | Global runtime settings: shadow/reflection/refraction/GI gates, clouds, vegetation, grass mode, ray-marching, SDF march cost, droplets, LoD/tessellation, debug flags, global surface mapping mode and its SDF/spline parameters, camera planes, the UI theme and the wind sub-settings. Default values are the Minimal quality preset (only the primary octree Solid/Water march; grass off, trees on). |
+| `ProceduralSdfQuality.hpp`, `ProceduralSdfSettings.hpp` | Universal procedural SDF quality preset enum (`Performance`, `Balanced`, `HighQuality`, `UltraQuality`), display names, and the app-wide `ProceduralSdfSettings` detail/shading/octave/candidate/LOD/evaluation-budget block (appended to `Settings`). |
 | `SurfaceMappingMode.hpp` | Global `SurfaceMappingMode` enum (`Triplanar = 0`, `SdfSurfaceFollowing = 1`, `SmoothedGeodesicSplines = 2`), name table/count, `surfaceMappingModeName()` and `surfaceMappingModeFromInt()`. Aliased as `Settings::SurfaceMappingMode`. |
 | `WaterSettings.hpp` | Per-layer water look: tint/absorption, refraction/IOR, depth fade, noise spectrum, reflection strength and SDF reflection/refraction gates. |
 | `WindParticlesSettings.hpp`, `WindRaymarchSettings.hpp` | Presentation settings for the wind-trail particles (count, trail life, color ramp, width, spawn band) and the wind isosurface raymarcher (target speed, distance, steps, opacity). |
@@ -26,7 +27,7 @@ ids. They carry no Vulkan, renderer or widget dependency.
 ## Notes
 
 - These are value types copied into commands and snapshots; the scene loader deliberately takes copies (for example `LoadOptions`) instead of reading live UI state.
-- `Settings` is written as a raw struct into `.scene` bundles by `LocalScene::save`/`load`; changing its layout changes the saved-scene format, so the bundle header carries a settings-present flag and a format version.
+- `Settings` is written as a raw struct into `.scene` bundles by `LocalScene::save`/`load`. Appended fields preserve the prefix: V6 appends `ProceduralSdfSettings`, and older V1–V5 bundles read their shorter tail safely with default-initialized appended fields.
 - `SecondarySdfPattern.hpp` ids and names must stay in sync with `shaders/includes/octree/DisplacementField.glsl`.
 - `BrushIndex.hpp` mirrors `shaders/includes/BrushIndex.glsl`; the octree still stores one `int` per vertex, with the MSB marking procedural texture lookups while `BrushMap` maps base materials to generator cache layers.
 - `VideoBumpExtractionMode` / `VideoBumpTransform` ids and names must stay in sync with the `BUMP_EXTRACT_*` / `BUMP_TRANSFORM_*` constants in `shaders/includes/VideoBump.glsl`; `VideoBumpSettings` defaults mirror the Video Widget sliders and the shader clamps.

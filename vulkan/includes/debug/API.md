@@ -10,8 +10,8 @@ This folder declares no classes.
 
 | Type | Header | Fields / values | Notes |
 |---|---|---|---|
-| `DebugMode` (`enum class DebugMode : int`) | `DebugMode.hpp` | See the value table below; `Count = 80` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
-| `kDebugModeNames` | `DebugMode.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..79`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
+| `DebugMode` (`enum class DebugMode : int`) | `DebugMode.hpp` | See the value table below; `Count = 129` | Canonical debug view ID. `None = 0` is normal shading. Order and values must match `../../../shaders/includes/DebugModes.glsl`. |
+| `kDebugModeNames` | `DebugMode.hpp` | `inline constexpr const char* kDebugModeNames[]` | One display string per view value `0..128`, in enum order. `static_assert` requires exactly `DebugMode::Count` entries. |
 
 `DebugMode` enumerators:
 
@@ -96,8 +96,56 @@ This folder declares no classes.
 | 76 | `ForestCoverage` | Green where the hit material is the Forest Floor group (OSM woodland). |
 | 77 | `HitLod` | Accepted raymarch hit cell level, one hue per level. |
 | 78 | `VisibilityState` | Per-pixel visibility-map state: gray unresolved, yellow transparent, green opaque, red terminated; resolved class-mask bits tint blue. Runs on both split shading pipelines. |
-| 79 | `VisibilityOpacity` | Accumulated front-to-back Q16 opacity as grayscale. |
-| 80 | `Count` | Number of values; also the `kDebugModeNames` array length. |
+| 80 | `SurfaceMappingCheckerboard` | World-metre checkerboard of generated mapping UV. |
+| 81 | `SurfaceMappingUVDensity` | UV derivative density heatmap. |
+| 82 | `SurfaceMappingTangent` | World-space parallel-transported / spline tangent. |
+| 83 | `SurfaceMappingBitangent` | World-space bitangent (right-handed with normal). |
+| 84 | `SurfaceMappingNormal` | Geometric normal basis of the mapping frame. |
+| 85 | `SurfaceMappingSeeds` | Nearest seed id and seed positions (Implicit UVs). |
+| 86 | `SurfaceMappingChartOrigins` | Chart origin positions (Smoothed Geodesic Splines). |
+| 87 | `SurfaceMappingChartBoundaries` | Chart radius/validity boundary contour. |
+| 88 | `SurfaceMappingChartOverlap` | Number of overlapping valid charts. |
+| 89 | `SurfaceMappingChartIds` | Stable hash colour of the winning chart id. |
+| 90 | `SurfaceMappingInvalid` | Red where the selected mapping has no valid patch. |
+| 91 | `SurfaceMappingFallback` | Yellow where Triplanar fallback is active. |
+| 92 | `SurfaceMappingSteps` | Geodesic walk / inverse iteration count heat. |
+| 93 | `SurfaceMappingCurvature` | SDF directional curvature heat. |
+| 94 | `SurfaceMappingDistortion` | UV Jacobian anisotropy heat. |
+| 95 | `SdfCombined` | Final combined SDF geometry/material field. |
+| 96 | `SdfLayers` | Solid/joint/accent/water layer provenance. |
+| 97 | `SdfComponents` | Primary/secondary/joint/accent/water weights. |
+| 98 | `SdfRepetitionCells` | Repetition-cell grid overlay on the SDF surface. |
+| 99 | `SdfCellIds` | Per-cell hash colour + grid lines. |
+| 100 | `SdfDistance` | Signed SDF distance (blue inside, red outside). |
+| 101 | `SdfNormal` | Final composite SDF shading normal. |
+| 102 | `SdfMaterialWeights` | Material transition/layer weights. |
+| 103 | `SdfLayerThickness` | Snow/water layer thickness heat. |
+| 104 | `SdfGeometricRelief` | Normalised geometric relief heat. |
+| 105 | `SdfLipschitz` | Conservative Lipschitz bound heat. |
+| 106 | `SdfIterations` | March iteration/evaluation heat (solid path). |
+| 107 | `SdfEvaluationCount` | Field evaluation/cell hash heat. |
+| 108 | `SdfEmptySkip` | Empty-space skip / cell occupancy indicator. |
+| 109 | `SdfDetailLod` | Active quality/detail filter indicator. |
+| 110 | `SdfShadowConsistency` | Secondary-ray/SDF consistency check. |
+| 111 | `SdfWireframe` | SDF repetition wireframe + contour overlay. |
+| 112 | `SdfSeam` | Seam/discontinuity diagnostic. |
+| 113 | `SnowWetness` | Solid: melt-crust wetness (R) and snow coverage (G). |
+| 114 | `SurfaceWetness` | Solid: snow melt wetness (R), procedural wet film (G), standing puddle (B). |
+| 115 | `VegetationClump` | Solid: world-space vegetation clump field (0.55..1). |
+| 116 | `MoonPhysicalDiameter` | Physical lunar angular diameter (degrees) heat. |
+| 117 | `MoonApparentDiameter` | Apparent artistic angular diameter (degrees) heat. |
+| 118 | `MoonMagnification` | Artistic Moon Illusion magnification factor heat. |
+| 119 | `MoonElevation` | Physical Moon elevation heat. |
+| 120 | `MoonRefraction` | Atmospheric refraction lift (arcminutes) heat. |
+| 121 | `MoonCompression` | Vertical atmospheric compression amount heat. |
+| 122 | `MoonTransmittance` | Atmospheric transmittance colour along the lunar path. |
+| 123 | `MoonIllumination` | Illuminated fraction heat. |
+| 124 | `MoonlightIntensity` | Derived Moonlight radiance/intensity heat. |
+| 125 | `MoonlightDirection` | Physical unit direction toward the Moon (RGB). |
+| 126 | `MoonShadowContribution` | Solid path: Moonlight shadow visibility (1 lit, 0 blocked). |
+| 127 | `MoonHaloContribution` | Analytic atmospheric halo radiance. |
+| 128 | `MoonBoundary` | Red physical ring vs green apparent Moon boundary. |
+| 129 | `Count` | Number of values; also the `kDebugModeNames` array length. |
 
 ## Free functions
 
@@ -107,6 +155,6 @@ This folder declares no classes.
 
 - `DebugMode::None` is `0` and means normal shading. Views that have no meaning on a surface fall through to that surface's normal shading, so every pipeline can receive the same enum safely.
 - `DebugMode::OctreeSdfRaymarch` is special: selecting it forces the octree SDF raymarch path.
-- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly; `kDebugModeNames` must stay one string per view value (`0..79`).
+- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly; `kDebugModeNames` must stay one string per view value (`0..128`).
 - New values are appended after every existing value so previously saved mode numbers keep their meaning. `PrimaryMarchIterations` (64) is not listed in `OctreeRaymarchRenderer::needsMarchTelemetry()`: the split trace persists the counter in the hit record instead of needing march-local telemetry in the shading pass. The five true-displacement march counters (52, 53, 55–57) use the small telemetry-only octree shader; the monolithic full-shading fallback no longer exists. The mixing/vegetation views (65–75) are produced by the solid shading path and documented in `docs/material_mixing.md`. The two visibility views (78–79) read set 3 binding 3 directly in both split shading pipelines.
 - Related APIs: [`../API.md`](../API.md), [`../shader/API.md`](../shader/API.md), [`../../core/API.md`](../../core/API.md), [`../../../shaders/includes/README.md`](../../../shaders/includes/README.md).

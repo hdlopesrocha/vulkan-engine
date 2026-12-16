@@ -220,7 +220,7 @@ catalogue entry maps to a valid family/subtype.}
 \subsection{Complete profile parameters}
 
 \code{ProceduralTextureSettings} exposes 40 editable fields, packed into the
-224-byte \code{ProceduralTextureParamsGpu} record (std430 mirror in
+288-byte \code{ProceduralTextureParamsGpu} record (std430 mirror in
 \code{shaders/ssbo/ProceduralTextureParams.glsl}):
 \begin{itemize}[noitemsep]
   \item \textbf{Colour}: primary, secondary, joint/crevice, accent/moss/
@@ -233,7 +233,13 @@ catalogue entry maps to a valid family/subtype.}
   \item \textbf{Surface}: roughness, shininess, metallic look, wetness, AO
         strength, micro detail, roughness variation, glaze (8);
   \item \textbf{Extras}: macro scale, fibre scale, cell jitter, hue jitter (4);
-  \item \textbf{Header}: base material, family, subtype, seed (4 integers).
+  \item \textbf{Header}: base material, family, subtype, seed (4 integers);
+  \item \textbf{3D SDF/quality metadata}: component percentages, organic blend,
+        relief depth, composition technique, live SDF enable, quality preset
+        payload (\code{qualityParams}), conservative Lipschitz bound
+        (\code{lipParams} = \code{L_q}, \code{1/L_q}) and precomputed geometry
+        cell lattice/offset (\code{cellParams}, \code{cellOffset}), appended
+        after the original 224-byte prefix (total 288 bytes).
 \end{itemize}
 Per-texture defaults start from the family/subtype template and are refined by
 authored per-source overrides of palette, pattern scale, junction and surface
@@ -257,7 +263,7 @@ and 2D hexagon), smooth boolean operators, analytic top-surface helpers
 (\code{procRoundBoxTop}, \code{procSphereTop}, \code{procEllipsoidTop},
 \code{procDomeTop}, \code{procBarrelTop}, \code{procHexTop}) and cavity/AO
 helpers (\code{procJointAO}, \code{procGapAO}, \code{procSdfOcclusion}).
-Masonry builds brick bond layouts (running bond, herringbone, basket weave,
+Masonry/tile block cells add per-cell imperfect dimensions, mortar-limited center shifts, varied bevels and true SDF chipped corners (\code{proc3ImperfectBlock}, within the existing $2C$ Lipschitz bound). Masonry builds brick bond layouts (running bond, herringbone, basket weave,
 stacked, Voronoi rubble/cobble/flagstone, hex pavers) as rounded 3D boxes or
 domed Voronoi solids, deriving real rim bevels, recessed joint gaps and joint
 AO, with mortar/joint tint, per-brick primary/secondary colours, hue/value
@@ -313,8 +319,10 @@ height/roughness/AO in \code{.r}.
 \begin{itemize}[noitemsep]
   \item Vulkan-free CPU model: \code{services/} \code{ProceduralTextureFamily.hpp/.cpp},
         \code{ProceduralTextureSettings.hpp/.cpp},
-        \code{ProceduralTextureCatalog.hpp/.cpp}.
-  \item 224-byte GPU record: \code{vulkan/ssbo/ProceduralTextureParamsGpu.hpp}
+        \code{ProceduralTextureCatalog.hpp/.cpp},
+        \code{ProceduralCompositionTechnique.hpp/.cpp},
+        \code{ProceduralSdfBounds.hpp/.cpp}.
+  \item 288-byte GPU record: \code{vulkan/ssbo/ProceduralTextureParamsGpu.hpp}
         and \code{shaders/ssbo/ProceduralTextureParams.glsl}.
   \item \code{ProceduralSdf.glsl} (periodic 3D noise/Voronoi, SDF
         primitives/operators, top and AO helpers) and
@@ -323,7 +331,10 @@ height/roughness/AO in \code{.r}.
   \item \code{shaders/computation/procedural/} passes:
         \code{ProceduralTextureSurface.comp},
         \code{ProceduralTextureNormal.comp},
-        \code{ProceduralTexturePreview.comp}.
+        \code{ProceduralTexturePreview.comp},
+        \code{ProceduralTextureThumbnail.comp} and test-only
+        \code{ProceduralSdfValidation.comp}/\code{SnowValidation.comp} for
+        GPU gradient-versus-bound validation.
   \item \code{services/ProceduralMaterialGenerator.hpp/.cpp}: pipelines,
         descriptors, cache, mapping, update pump, timestamps and preview.
   \item \code{widgets/ProceduralMaterialsWidget.hpp/.cpp}: editor and preview.
@@ -361,7 +372,7 @@ All three passes use 8$\times$8 workgroups and one descriptor layout:
 \toprule
 Binding & Type & Resource \\
 \midrule
-0 & \code{STORAGE\_BUFFER} & 224-byte \code{ProceduralTextureParamsGpu} \\
+0 & \code{STORAGE\_BUFFER} & 288-byte \code{ProceduralTextureParamsGpu} \\
 1 & \code{STORAGE\_IMAGE} (\code{rgba32f}) & \code{surfaceTex}: R height, G roughness, B SDF cavity AO \\
 2 & \code{STORAGE\_IMAGE} (\code{rgba8}) & cache-layer albedo output \\
 3 & \code{STORAGE\_IMAGE} (\code{rgba8}) & cache-layer normal output \\
@@ -426,7 +437,7 @@ slots.
 
 At 1024$^2$ generator-owned scratch is one RGBA32F intermediate (16 MiB), one
 RGBA8 preview (4 MiB) and the 64x64x113 RGBA8 thumbnail array (1.8 MiB), plus
-the shared 224-byte parameter buffer. Thumbnails are generated on the first
+the shared 288-byte parameter buffer. Thumbnails are generated on the first
 Test-scene request (and refreshed after a settled profile edit) by one compute
 dispatch; their ImGui sampled-image descriptors are registered lazily through
 \code{ImGui_ImplVulkan_AddTexture()}. The 8 added
@@ -542,12 +553,13 @@ place without any octree/raymarch rebuild.
 \subsection{Automated acceptance}
 
 \code{scripts/test\_procedural\_materials.sh} first compiles and runs
-\code{tests/procedural\_material\_test.cpp} with \code{g++ -std=c++23}: 1889 CPU
-checks covering the 224-byte GPU layout and offsets, MSB encode/decode/
+\code{tests/procedural\_material\_test.cpp} with \code{g++ -std=c++23}: 2481 CPU
+checks covering the 288-byte GPU layout and offsets, MSB encode/decode/
 validity/discard safety, all 13 family tables and subtype names, all 113
 catalogue entries (unique names, valid family/subtype, finite/usable defaults,
 positive frequencies and seed), known source mappings, full field packing
-mirroring, settings equality and reset.
+mirroring (including quality/Lipschitz/cell payloads), settings equality and
+reset.
 
 The script then runs headless debug builds with validation:
 \begin{enumerate}[noitemsep]
@@ -586,7 +598,7 @@ all fit simultaneously \\
 Scratch intermediate & 16 MiB & single RGBA32F height/roughness field \\
 Shared preview & 4 MiB & one RGBA8 combined preview image \\
 Thumbnail array & 1.8 MiB & 64x64x113 RGBA8 lit procedural samples \\
-Parameter SSBO & 224 B & host-visible, copied per dispatch \\
+Parameter SSBO & 288 B & host-visible, copied per dispatch \\
 Descriptor sets & 41 compute + 1 preview & persistent storage views; no
 per-dispatch writes \\
 Timestamp queries & 4 & optional surface/normal/preview stage timings \\
