@@ -33,7 +33,9 @@ the active scene through the live mirror.
 | `SkySettings.hpp` | Sky dome authoring block: day gradient plus the nested `NightSettings night`, `StarSettings stars`, `MoonSettings moon` and `AuroraSettings aurora` blocks. Read by the sky renderer and the Sky/Night/Stars/Moon/Aurora tabs. |
 | `NightSettings.hpp/.cpp` | Night gradient (horizon/zenith colour and intensity) the shader fades into as the sun sets; `lerpNight()`. |
 | `StarSettings.hpp/.cpp` | Procedural star intensity and the real Milky Way photo (enable, radiance, galactic tilt/yaw); `lerpStars()`. |
-| `MoonSettings.hpp/.cpp` | Moon enable, base position, physical distance/eccentricity, live orbit phase/rate/inclination, brightness, earthshine and tint; `kMoonRadiusKm`, `lerpMoon()`. |
+| `MoonSettings.hpp/.cpp` | Moon enable, base position, physical distance/eccentricity, live orbit phase/rate/inclination, brightness, earthshine and tint, plus Moon Illusion (enable/max magnification/horizon influence/curve), atmospheric refraction/vertical compression, halo (enable/intensity/radius) and Moonlight (enable/intensity/colour/phase curve/atmospheric attenuation/shadows/softness); `kMoonRadiusKm`, `kMoonMeanDistanceKm`, `lerpMoon()`, `sanitizeMoon()`. |
+| `MoonRuntime.hpp/.cpp` | `MoonRuntime` per-frame CPU-derived lunar state (physical/apparent directions and diameters, magnification, refraction lift, vertical compression, illuminated fraction, Lambert/linear phase factor, atmospheric transmittance, final Moonlight radiance/shadow settings), `computeMoonRuntime()` and `moonPhaseName()`. Filled once by `MyApp` for `SkyUniform` and `UniformObject::moonLight`. |
+| `MoonPreset.hpp/.cpp` | `MoonPreset` enum (`Realistic`, `Cinematic`, `Exaggerated`), `kMoonPresetNames` and `applyMoonPreset()`; only modifies Moon illusion/atmosphere/halo/Moonlight fields. |
 | `AuroraType.hpp` | `AuroraType` enum (`Ifs = 0`, `RidgedNoise`, `Plasma`, `PlasmaVortex`, `VerticalVolumetric`, `Count`), display names `kAuroraTypeNames` (`"IFS Fractal"`, `"Ridged Noise"`, `"Plasma Curtain"`, `"Plasma Vortex"`, `"Vertical Volumetric"`) and `kAuroraTypeCount`; mirrored into `SkyUniform::auroraType`. |
 | `AuroraSettings.hpp/.cpp` | Selectable aurora pattern (`type`; IFS GPU chaos-game texture or procedural ridged-noise/plasma/plasma-vortex/vertical-volumetric): enable, intensity, drift speed, coverage density threshold, elevation fade, nonlinear twist/warp, IFS iterations (chaos-game steps per compute sample chain), glow and low/high colours; `lerpAurora()` switches `enabled`/`type` at halfway and clamps `type`. |
 | `CloudSettings.hpp` | Three altitude cloud tiers, global wind response, detail, tint and lighting. Read by the sky/cloud passes and the Clouds tab. |
@@ -101,23 +103,25 @@ Each scene owns its own system: switching tabs preserves that scene's season,
 preset, time of day, palettes, snow, dust and transition state. The complete
 authored state is also written into V5 `.scene` bundles by `WeatherSystem::save()`
 and restored by `load()`; borrowed renderer targets are not serialized. The
-weather-system block is format version 4 (version 2 added the aurora block,
-version 3 added the dust block, version 4 adds `AuroraSettings::type`) and the
-enclosing `SceneEnvironment` document is format version 8 (version 2 added
-aurora, version 3 added the nested `AtmosphereSettings::atmosphericSdf` block,
-version 4 added its positioning fields `positionMode`, `fbmFrequency`,
-`fbmOctaves`, version 5 added the wind-driven positions and organic rotation
-toggles, version 6 added the atmospheric-SDF surface mode and brush index,
-version 7 added the repetition mask settings, and version 8 adds
-`AuroraSettings::type` to the aurora blocks); older files are rejected instead
-of misread.
+weather-system block is format version 5 (version 2 added the aurora block,
+version 3 added the dust block, version 4 added `AuroraSettings::type`, and
+version 5 extends the moon block with Moon Illusion/refraction/halo/Moonlight
+fields) and the enclosing `SceneEnvironment` document is format version 9
+(version 2 added aurora, version 3 added the nested
+`AtmosphereSettings::atmosphericSdf` block, version 4 added its positioning
+fields `positionMode`, `fbmFrequency`, `fbmOctaves`, version 5 added the
+wind-driven positions and organic rotation toggles, version 6 added the
+atmospheric-SDF surface mode and brush index, version 7 added the repetition
+mask settings, version 8 added `AuroraSettings::type` to the aurora blocks,
+and version 9 extends `MoonSettings`); older files are rejected instead of
+misread.
 
 ## What it writes
 
 | Target | Fields |
 |---|---|
 | `DirectionalLight` (active scene's `LightCollection`) | Direction (from azimuth/elevation), colour, intensity. `MyApp` uploads `colour * intensity` as the scene UBO `lightColor`, so the sun disc and every lit surface share one authored colour. Weather writes the scene's first directional light only. |
-| `SkySettings` | `horizonColor`, `zenithColor`, `warmth`, `exponent`, `sunFlare`; `night.horizon`/`night.zenith`/`night.intensity`; `stars.intensity`, `stars.mapEnabled`/`mapIntensity`/`mapTiltDeg`/`mapYawDeg`; `moon.enabled`/`azimuthDeg`/`elevationDeg`/`distanceKm`/`distanceVariationKm`/`autoOrbit`/`orbitInclinationDeg`/`orbitSpeed`/`brightness`/`earthshine`/`tint`; `aurora.enabled`/`type`/`intensity`/`speed`/`coverage`/`height`/`twist`/`iterations`/`glow`/`colorLow`/`colorHigh` (sanitised on write, `type` clamped to a valid `AuroraType`). `moon.orbitPhaseDeg` stays live and is never authored. |
+| `SkySettings` | `horizonColor`, `zenithColor`, `warmth`, `exponent`, `sunFlare`; `night.horizon`/`night.zenith`/`night.intensity`; `stars.intensity`, `stars.mapEnabled`/`mapIntensity`/`mapTiltDeg`/`mapYawDeg`; `moon.enabled`/`azimuthDeg`/`elevationDeg`/`distanceKm`/`distanceVariationKm`/`autoOrbit`/`orbitInclinationDeg`/`orbitSpeed`/`brightness`/`earthshine`/`tint`/`illusionEnabled`/`illusionMaxMagnification`/`illusionHorizonInfluence`/`illusionCurve`/`atmosphericRefraction`/`atmosphericCompression`/`haloEnabled`/`haloIntensity`/`haloRadiusDeg`/`moonlightEnabled`/`moonlightIntensity`/`moonlightColor`/`moonlightPhaseIntensity`/`moonlightAtmosphericAttenuation`/`moonlightShadows`/`moonlightShadowSoftness`; `aurora.enabled`/`type`/`intensity`/`speed`/`coverage`/`height`/`twist`/`iterations`/`glow`/`colorLow`/`colorHigh` (sanitised on write, `type` clamped to a valid `AuroraType`). `moon.orbitPhaseDeg` stays live and is never authored. |
 | `CloudSettings` | `cloudTint` (final radiance multiplier), `exposure`, `densityScale`, per-tier coverage/density, shadow strength, silver lining, ambient boost, forward-scattering `g`. |
 | `AtmosphereSettings` | Fog colour, height/distance density, Rayleigh/Mie scale, sun scattering and ambient tinting. Quality/step budget, `raysEnabled` and the nested `atmosphericSdf` block stay user-owned (weather never writes them; `atmosphericSdf` persists across transitions). |
 | `WaterSettings` | A tint relative to each layer's authored look: `waterColor *= waterTint`, `causticColor *= causticTint`, `reflectionStrength *= waterReflectionScale`, then the app re-uploads every layer's GPU parameters through the configured callback. |
@@ -145,15 +149,23 @@ season.
 
 ## Moon
 
-The moon's apparent radius is `asin(1737.4 km / distance)`, so the mean
-384400 km distance gives the real ~0.52° diameter; eccentricity moves it
+The physical radius is `asin(1737.4 km / distance)`, so the mean distance of
+384400 km gives the real ~0.52° physical diameter; eccentricity moves it
 between ~0.49° and ~0.56°. Auto orbit advances the live phase at the real
 27.32-day sidereal rate scaled by `moon.orbitSpeed`, adds it to the authored
 base azimuth and wobbles the elevation by the 5.145° orbital inclination. The
-lit fraction still comes from the live sun direction, so the phase follows the
-moon's actual sky position. Weather writes every other moon field but saves and
-restores `moon.orbitPhaseDeg` around the copy, so a season/preset/time change
-never resets a running orbit.
+phase follows the live Sun-Moon geometry. Once per frame `MyApp` calls
+`computeMoonRuntime()` from the active scene's `MoonSettings`, sun direction
+and `AtmosphereSettings`: the physical direction stays authoritative for
+Moonlight and shadows, while the refraction-lifted apparent direction, artistic
+Moon Illusion magnification (separate from physical size, stars and Milky Way),
+vertical compression, atmospheric transmittance, halo parameters and
+Lambert-curve Moonlight radiance are published to `SkyUniform` and
+`UniformObject::moonLight`. Weather writes the existing moon
+position/distance/brightness/tint palette fields but preserves the live
+`orbitPhaseDeg` and the user-owned Moon Illusion, refraction/compression, halo
+and Moonlight controls around the copy, so a season/preset/time transition
+never resets a running orbit or Moon tab style.
 
 ## Aurora
 

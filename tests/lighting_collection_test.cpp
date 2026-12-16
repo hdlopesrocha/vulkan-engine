@@ -24,6 +24,8 @@
 #include "weather/DustSettings.hpp"
 #include "weather/WeatherSeason.hpp"
 #include "weather/WeatherSystem.hpp"
+#include "weather/MoonRuntime.hpp"
+#include "weather/MoonPreset.hpp"
 
 namespace {
 
@@ -997,6 +999,292 @@ void testAtmosphericSdfSettings() {
           "atmospheric sdf degenerate shape keeps a positive bound");
 }
 
+void testMoonModelAndMoonlight() {
+    MoonSettings base;
+    base.autoOrbit = false;
+    base.orbitPhaseDeg = 0.0f;
+    base.azimuthDeg = 0.0f;
+    base.elevationDeg = 45.0f;
+    base.distanceVariationKm = 0.0f;
+    AtmosphereSettings atmosphere;
+
+    const glm::vec3 moonDir(0.0f, std::sin(glm::radians(45.0f)),
+                            std::cos(glm::radians(45.0f)));
+    // Full Moon: Sun opposite Moon (sunDirTo = -moonDir).
+    weather::MoonRuntime full = weather::computeMoonRuntime(base, -moonDir, atmosphere);
+    const float expectedDiameter = glm::degrees(
+        2.0f * std::asin(kMoonRadiusKm / kMoonMeanDistanceKm));
+    check(near(full.physicalAngularDiameterDeg, expectedDiameter, 1.0e-4f),
+          "mean-distance physical angular diameter matches asin(R/d)");
+    check(near(full.illuminatedFraction, 1.0f, 1.0e-4f),
+          "full moon illuminated fraction is one");
+    check(near(full.phaseFactor, 1.0f, 1.0e-3f),
+          "full moon Lambert phase factor is one");
+    check(full.moonlightEnabled && full.moonlightIntensity > 0.0f,
+          "full moon generates Moonlight");
+
+    // New Moon: Sun behind the Moon (same direction).
+    weather::MoonRuntime dark = weather::computeMoonRuntime(base, moonDir, atmosphere);
+    check(near(dark.illuminatedFraction, 0.0f, 1.0e-4f),
+          "new moon illuminated fraction is zero");
+    check(near(dark.phaseFactor, 0.0f, 1.0e-4f),
+          "new moon phase factor is zero");
+    check(!dark.moonlightEnabled && dark.moonlightIntensity <= 1.0e-6f,
+          "new moon contributes negligible Moonlight");
+
+    // Quarter: Sun perpendicular to Moon direction.
+    const glm::vec3 perp = glm::normalize(glm::cross(moonDir, glm::vec3(0, 0, 1)));
+    weather::MoonRuntime quarter = weather::computeMoonRuntime(base, perp, atmosphere);
+    check(near(quarter.illuminatedFraction, 0.5f, 1.0e-4f),
+          "quarter moon illuminated fraction is 0.5");
+    check(near(quarter.phaseFactor, 1.0f / 3.14159265f, 2.0e-3f),
+          "quarter moon Lambert phase is 1/pi");
+    check(quarter.moonlightIntensity < full.moonlightIntensity * 0.5f,
+          "quarter Moonlight is substantially weaker than full");
+
+    MoonSettings linear = base;
+    linear.moonlightPhaseIntensity = false;
+    weather::MoonRuntime quarterLinear = weather::computeMoonRuntime(linear, perp, atmosphere);
+    check(near(quarterLinear.phaseFactor, 0.5f, 1.0e-4f),
+          "linear phase mode uses illuminated fraction");
+    check(quarterLinear.moonlightIntensity > quarter.moonlightIntensity,
+          "linear phase mode is brighter at quarter than Lambert curve");
+
+    // Crescent (alpha = 120 degrees -> dot(m,s) = 0.5).
+    const glm::vec3 crescentSun = glm::normalize(
+        moonDir * 0.5f + glm::vec3(0.8660254f, 0.0f, 0.0f));
+    weather::MoonRuntime crescent = weather::computeMoonRuntime(base, crescentSun, atmosphere);
+    check(crescent.illuminatedFraction > 0.0f &&
+          crescent.illuminatedFraction < 0.5f,
+          "crescent illuminated fraction is between 0 and 0.5");
+    check(crescent.moonlightIntensity > 0.0f &&
+          crescent.moonlightIntensity < quarter.moonlightIntensity,
+          "crescent Moonlight is weaker than quarter and non-zero");
+
+    // Distance inverse-square variation.
+    MoonSettings perigee = base;
+    perigee.distanceVariationKm = 30000.0f;
+    MoonSettings apogee = perigee;
+    apogee.orbitPhaseDeg = 180.0f;
+    weather::MoonRuntime rtPerigee = weather::computeMoonRuntime(perigee, -moonDir, atmosphere);
+    weather::MoonRuntime rtApogee = weather::computeMoonRuntime(apogee, -moonDir, atmosphere);
+    check(rtPerigee.currentDistanceKm < rtApogee.currentDistanceKm,
+          "orbital eccentricity changes physical distance");
+    check(rtPerigee.physicalAngularDiameterDeg >
+              rtApogee.physicalAngularDiameterDeg,
+          "perigee has larger physical angular diameter than apogee");
+    check(rtPerigee.moonlightIntensity > rtApogee.moonlightIntensity,
+          "perigee Moonlight irradiance is larger than apogee");
+
+    // A frozen phase (autoOrbit false, or VULKAN_MOON_ORBIT_PHASE) still
+    // positions the Moon around its orbit; autoOrbit only advances the phase.
+    MoonSettings fixedPhase = base;
+    fixedPhase.orbitPhaseDeg = 90.0f;
+    weather::MoonRuntime rtFixedPhase =
+        weather::computeMoonRuntime(fixedPhase, -moonDir, atmosphere);
+    check(rtFixedPhase.physicalDirection.x > 0.5f,
+          "frozen orbit phase still positions the Moon");
+
+    // Moonlight must be independent of artistic Moon Illusion.
+    MoonSettings noIllusion = base;
+    noIllusion.elevationDeg = 2.0f;
+    noIllusion.illusionEnabled = true;
+    noIllusion.illusionMaxMagnification = 1.0f;
+    MoonSettings strongIllusion = noIllusion;
+    strongIllusion.illusionMaxMagnification = 1.6f;
+    const glm::vec3 lowMoon(0.0f, std::sin(glm::radians(2.0f)),
+                            std::cos(glm::radians(2.0f)));
+    weather::MoonRuntime rtNoIllusion = weather::computeMoonRuntime(noIllusion, -lowMoon, atmosphere);
+    weather::MoonRuntime rtStrongIllusion =
+        weather::computeMoonRuntime(strongIllusion, -lowMoon, atmosphere);
+    check(rtStrongIllusion.apparentAngularDiameterDeg >
+              rtNoIllusion.apparentAngularDiameterDeg,
+          "Moon Illusion increases apparent diameter");
+    check(near(rtStrongIllusion.physicalAngularDiameterDeg,
+               rtNoIllusion.physicalAngularDiameterDeg, 1.0e-5f),
+          "Moon Illusion leaves physical diameter unchanged");
+    check(near(rtStrongIllusion.moonlightColor, rtNoIllusion.moonlightColor,
+               1.0e-6f) &&
+              near(rtStrongIllusion.moonlightIntensity,
+                   rtNoIllusion.moonlightIntensity, 1.0e-6f),
+          "Moon Illusion never changes Moonlight radiance");
+
+    // Earthshine is display-only and never a Moonlight source.
+    MoonSettings earthshine = base;
+    earthshine.earthshine = 0.2f;
+    weather::MoonRuntime rtEarthshine = weather::computeMoonRuntime(earthshine, -moonDir, atmosphere);
+    check(near(rtEarthshine.moonlightColor, full.moonlightColor, 1.0e-6f),
+          "Earthshine does not change Moonlight");
+
+    // User controls scale Moonlight; below horizon / disabled produce none.
+    MoonSettings dimmer = base;
+    dimmer.moonlightIntensity = 0.5f;
+    weather::MoonRuntime rtDimmer = weather::computeMoonRuntime(dimmer, -moonDir, atmosphere);
+    check(near(rtDimmer.moonlightIntensity, full.moonlightIntensity * 0.5f,
+               1.0e-5f),
+          "Moonlight intensity multiplier scales radiance");
+    MoonSettings off = base;
+    off.moonlightEnabled = false;
+    check(!weather::computeMoonRuntime(off, -moonDir, atmosphere).moonlightEnabled,
+          "disabled Moonlight produces no directional light");
+    MoonSettings below = base;
+    below.elevationDeg = -20.0f;
+    check(!weather::computeMoonRuntime(below, -moonDir, atmosphere).moonlightEnabled,
+          "below-horizon Moon produces no direct Moonlight");
+    MoonSettings noAtmo = base;
+    noAtmo.moonlightAtmosphericAttenuation = false;
+    AtmosphereSettings denseAtmo;
+    denseAtmo.density = 0.002f;
+    denseAtmo.distanceDensity = 0.0002f;
+    weather::MoonRuntime rtAttenuated = weather::computeMoonRuntime(base, -moonDir, denseAtmo);
+    weather::MoonRuntime rtUnattenuated =
+        weather::computeMoonRuntime(noAtmo, -moonDir, denseAtmo);
+    check(rtAttenuated.moonlightIntensity < rtUnattenuated.moonlightIntensity,
+          "atmospheric attenuation dims Moonlight");
+
+    // Illusion curve target values and monotonicity.
+    MoonSettings curve = base;
+    curve.illusionEnabled = true;
+    curve.illusionMaxMagnification = 1.35f;
+    curve.illusionHorizonInfluence = 0.5f;
+    curve.illusionCurve = 2.2f;
+    auto magAt = [&](float elevationDeg) {
+        MoonSettings m = curve;
+        m.elevationDeg = elevationDeg;
+        m.azimuthDeg = 0.0f;
+        const float el = glm::radians(elevationDeg);
+        const glm::vec3 d(0.0f, std::sin(el), std::cos(el));
+        return weather::computeMoonRuntime(m, -d, atmosphere).apparentMagnification;
+    };
+    const float m90 = magAt(90.0f);
+    const float m45 = magAt(45.0f);
+    const float m20 = magAt(20.0f);
+    const float m10 = magAt(10.0f);
+    const float m3 = magAt(3.0f);
+    const float m0 = magAt(0.0f);
+    check(near(m90, 1.0f, 1.0e-4f) && near(m45, 1.0f, 1.0e-4f),
+          "Moon Illusion is ~1x at zenith and 45 degrees");
+    check(m20 > 1.04f && m20 < 1.12f,
+          "Moon Illusion at 20 degrees is near the target range");
+    check(m10 > 1.15f && m10 < 1.30f,
+          "Moon Illusion at 10 degrees is near the target range");
+    check(m3 > 1.25f && m3 <= 1.35f,
+          "Moon Illusion at 3 degrees is near the target range");
+    check(near(m0, 1.35f, 1.0e-4f),
+          "Moon Illusion reaches the configured maximum at the horizon");
+    check(m0 >= m3 && m3 >= m10 && m10 >= m20 && m20 >= m45,
+          "Moon Illusion curve is monotonic toward the horizon");
+    MoonSettings disabledIllusion = curve;
+    disabledIllusion.illusionEnabled = false;
+    disabledIllusion.elevationDeg = 0.0f;
+    weather::MoonRuntime rtDisabledIllusion =
+        weather::computeMoonRuntime(disabledIllusion, glm::vec3(0, -1, 0), atmosphere);
+    check(near(rtDisabledIllusion.apparentMagnification, 1.0f, 1.0e-5f),
+          "disabled Moon Illusion keeps physical apparent size");
+
+    // Refraction, compression and extinction.
+    MoonSettings low = base;
+    low.elevationDeg = 0.5f;
+    low.azimuthDeg = 0.0f;
+    const glm::vec3 lowDir(0.0f, std::sin(glm::radians(0.5f)),
+                           std::cos(glm::radians(0.5f)));
+    weather::MoonRuntime rtLow = weather::computeMoonRuntime(low, glm::vec3(0, -1, 0), atmosphere);
+    weather::MoonRuntime rtHigh = weather::computeMoonRuntime(base, glm::vec3(0, -1, 0), atmosphere);
+    check(rtLow.refractionOffsetRad > 0.002f &&
+          rtLow.refractionOffsetRad > rtHigh.refractionOffsetRad,
+          "atmospheric refraction lifts the Moon strongest near horizon");
+    check(rtLow.apparentElevationDeg > rtLow.elevationDeg,
+          "apparent Moon elevation is lifted by refraction");
+    check(rtLow.verticalCompression < 1.0f &&
+          rtHigh.verticalCompression > 0.99f,
+          "vertical compression flattens the low Moon disc only");
+    check(rtLow.atmosphericTransmittanceLuma <
+              rtHigh.atmosphericTransmittanceLuma,
+          "horizon Moon suffers stronger atmospheric extinction");
+    check(rtLow.atmosphericTransmittance.r >
+              rtLow.atmosphericTransmittance.b,
+          "horizon transmittance reddens the Moon");
+    MoonSettings noRefraction = low;
+    noRefraction.atmosphericRefraction = false;
+    weather::MoonRuntime rtNoRefraction =
+        weather::computeMoonRuntime(noRefraction, glm::vec3(0, -1, 0), atmosphere);
+    check(rtNoRefraction.refractionOffsetRad == 0.0f &&
+          rtNoRefraction.verticalCompression == 1.0f,
+          "disabled atmospheric refraction leaves position/shape unchanged");
+    AtmosphereSettings clearAtmo;
+    clearAtmo.enabled = false;
+    weather::MoonRuntime rtClear = weather::computeMoonRuntime(base, -moonDir, clearAtmo);
+    check(near(rtClear.atmosphericTransmittance, glm::vec3(1.0f), 1.0e-5f),
+          "atmosphere disabled gives unit lunar transmittance");
+
+    // Sanitize and presets.
+    MoonSettings messy = base;
+    messy.illusionMaxMagnification = 3.0f;
+    messy.illusionHorizonInfluence = -2.0f;
+    messy.haloRadiusDeg = 100.0f;
+    messy.moonlightColor = glm::vec3(-1.0f, 0.5f, 2.0f);
+    messy.moonlightIntensity = 100.0f;
+    const MoonSettings clean = weather::sanitizeMoon(messy);
+    check(clean.illusionMaxMagnification == 1.6f &&
+          clean.illusionHorizonInfluence == 0.0f &&
+          clean.haloRadiusDeg == 15.0f &&
+          clean.moonlightColor == glm::vec3(0.0f, 0.5f, 2.0f) &&
+          clean.moonlightIntensity == 4.0f,
+          "sanitizeMoon clamps new lunar fields");
+
+    MoonSettings presetBase = base;
+    presetBase.distanceKm = 401000.0f;
+    presetBase.azimuthDeg = 77.0f;
+    presetBase.elevationDeg = 33.0f;
+    presetBase.brightness = 1.4f;
+    presetBase.earthshine = 0.05f;
+    presetBase.tint = glm::vec3(0.9f, 0.95f, 1.0f);
+    presetBase.orbitSpeed = 7.0f;
+    MoonSettings realistic = presetBase;
+    weather::applyMoonPreset(realistic, weather::MoonPreset::Realistic);
+    MoonSettings cinematic = presetBase;
+    weather::applyMoonPreset(cinematic, weather::MoonPreset::Cinematic);
+    MoonSettings exaggerated = presetBase;
+    weather::applyMoonPreset(exaggerated, weather::MoonPreset::Exaggerated);
+    check(realistic.illusionMaxMagnification == 1.0f &&
+          cinematic.illusionMaxMagnification == 1.35f &&
+          exaggerated.illusionMaxMagnification == 1.6f,
+          "Moon presets set their documented magnification targets");
+    check(cinematic.haloIntensity > realistic.haloIntensity &&
+          exaggerated.haloIntensity > cinematic.haloIntensity,
+          "Moon presets increase halo prominence progressively");
+    check(cinematic.moonlightIntensity > realistic.moonlightIntensity &&
+          exaggerated.moonlightIntensity > cinematic.moonlightIntensity,
+          "Moon presets increase Moonlight intensity progressively");
+    check(near(exaggerated.distanceKm, presetBase.distanceKm) &&
+              near(exaggerated.azimuthDeg, presetBase.azimuthDeg) &&
+              near(exaggerated.elevationDeg, presetBase.elevationDeg) &&
+              near(exaggerated.brightness, presetBase.brightness) &&
+              near(exaggerated.earthshine, presetBase.earthshine) &&
+              near(exaggerated.tint, presetBase.tint) &&
+              near(exaggerated.orbitSpeed, presetBase.orbitSpeed),
+          "Moon presets never modify physical/orbit/brightness fields");
+
+    // Weather transition blending of the new fields.
+    MoonSettings moonTo = base;
+    moonTo.illusionMaxMagnification = 1.6f;
+    moonTo.haloIntensity = 0.8f;
+    moonTo.moonlightIntensity = 2.0f;
+    const MoonSettings blended =
+        weather::lerpMoon(noIllusion, moonTo, 0.5f);
+    check(blended.illusionMaxMagnification > noIllusion.illusionMaxMagnification &&
+          blended.illusionMaxMagnification < moonTo.illusionMaxMagnification,
+          "lerpMoon blends Moon Illusion magnification");
+    check(near(blended.haloIntensity,
+               (noIllusion.haloIntensity + moonTo.haloIntensity) * 0.5f,
+               1.0e-5f),
+          "lerpMoon blends halo intensity");
+    check(near(blended.moonlightIntensity,
+               (noIllusion.moonlightIntensity + moonTo.moonlightIntensity) * 0.5f,
+               1.0e-5f),
+          "lerpMoon blends Moonlight intensity");
+}
+
 void testSceneEnvironments() {
     // Two independent scene documents: weather selections must not leak.
     SceneEnvironment a;
@@ -1104,6 +1392,22 @@ void testEnvironmentSerialization() {
     source.sky.aurora.glow = 0.5f;
     source.sky.aurora.colorLow = glm::vec3(0.1f, 0.9f, 0.4f);
     source.sky.aurora.colorHigh = glm::vec3(0.5f, 0.2f, 0.9f);
+    source.sky.moon.illusionEnabled = true;
+    source.sky.moon.illusionMaxMagnification = 1.47f;
+    source.sky.moon.illusionHorizonInfluence = 0.72f;
+    source.sky.moon.illusionCurve = 3.1f;
+    source.sky.moon.atmosphericRefraction = false;
+    source.sky.moon.atmosphericCompression = 0.43f;
+    source.sky.moon.haloEnabled = false;
+    source.sky.moon.haloIntensity = 0.67f;
+    source.sky.moon.haloRadiusDeg = 6.5f;
+    source.sky.moon.moonlightEnabled = true;
+    source.sky.moon.moonlightIntensity = 1.83f;
+    source.sky.moon.moonlightColor = glm::vec3(0.7f, 0.8f, 0.95f);
+    source.sky.moon.moonlightPhaseIntensity = false;
+    source.sky.moon.moonlightAtmosphericAttenuation = false;
+    source.sky.moon.moonlightShadows = false;
+    source.sky.moon.moonlightShadowSoftness = 27.5f;
     AtmosphericSdfSettings& sdf = source.atmosphere.atmosphericSdf;
     sdf.enabled = true;
     sdf.infiniteRepetition = false;
@@ -1229,6 +1533,26 @@ void testEnvironmentSerialization() {
           "scene environment sky aurora low colour round-trips");
     check(near(restored.sky.aurora.colorHigh, source.sky.aurora.colorHigh),
           "scene environment sky aurora high colour round-trips");
+    check(restored.sky.moon.illusionEnabled &&
+              near(restored.sky.moon.illusionMaxMagnification, 1.47f) &&
+              near(restored.sky.moon.illusionHorizonInfluence, 0.72f) &&
+              near(restored.sky.moon.illusionCurve, 3.1f),
+          "scene environment Moon Illusion settings round-trip");
+    check(!restored.sky.moon.atmosphericRefraction &&
+              near(restored.sky.moon.atmosphericCompression, 0.43f) &&
+              !restored.sky.moon.haloEnabled &&
+              near(restored.sky.moon.haloIntensity, 0.67f) &&
+              near(restored.sky.moon.haloRadiusDeg, 6.5f),
+          "scene environment Moon atmospheric/halo settings round-trip");
+    check(restored.sky.moon.moonlightEnabled &&
+              near(restored.sky.moon.moonlightIntensity, 1.83f) &&
+              near(restored.sky.moon.moonlightColor,
+                   glm::vec3(0.7f, 0.8f, 0.95f)) &&
+              !restored.sky.moon.moonlightPhaseIntensity &&
+              !restored.sky.moon.moonlightAtmosphericAttenuation &&
+              !restored.sky.moon.moonlightShadows &&
+              near(restored.sky.moon.moonlightShadowSoftness, 27.5f),
+          "scene environment Moonlight settings round-trip");
     const AtmosphericSdfSettings& restoredSdf =
         restored.atmosphere.atmosphericSdf;
     check(restoredSdf.enabled, "scene environment atmospheric SDF enable round-trips");
@@ -1379,6 +1703,7 @@ int main() {
     testTreeLightEmitter();
     testExtraPointLightUpload();
     testAtmosphericSdfSettings();
+    testMoonModelAndMoonlight();
     testSceneEnvironments();
     testEnvironmentSerialization();
 

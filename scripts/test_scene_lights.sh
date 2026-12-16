@@ -27,6 +27,8 @@ g++ -std=c++20 -O2 -Wall -Wextra -I. \
     weather/AuroraSettings.cpp \
     weather/DustSettings.cpp \
     weather/MoonSettings.cpp \
+    weather/MoonRuntime.cpp \
+    weather/MoonPreset.cpp \
     weather/NightSettings.cpp \
     weather/SnowSettings.cpp \
     weather/StarSettings.cpp \

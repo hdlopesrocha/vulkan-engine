@@ -57,7 +57,7 @@ layers keep their identity.
 | Day sky | `skyHorizon`, `skyZenith` (`glm::vec3`), `skyWarmth`, `skyExponent`, `sunFlare` (`float`) |
 | Night sky | `night` (`NightSettings`): `horizon`, `zenith` (`glm::vec3`), `intensity` (1 = full authored night gradient, 0 = black) |
 | Stars | `stars` (`StarSettings`): `intensity`, `mapEnabled` (`bool`), `mapIntensity`, `mapTiltDeg`, `mapYawDeg` |
-| Moon | `moon` (`MoonSettings`): `enabled` (`bool`), `azimuthDeg`, `elevationDeg` (base position), `distanceKm`, `distanceVariationKm`, `autoOrbit` (`bool`), `orbitPhaseDeg` (live, copied for bookkeeping only), `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint` (`glm::vec3`) |
+| Moon | `moon` (`MoonSettings`): `enabled` (`bool`), `azimuthDeg`, `elevationDeg` (base position), `distanceKm`, `distanceVariationKm`, `autoOrbit` (`bool`), `orbitPhaseDeg` (live orbital phase applied to position/distance and preserved across weather writes), `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint` (`glm::vec3`), `illusionEnabled` (`bool`), `illusionMaxMagnification`, `illusionHorizonInfluence`, `illusionCurve`, `atmosphericRefraction` (`bool`), `atmosphericCompression`, `haloEnabled` (`bool`), `haloIntensity`, `haloRadiusDeg`, `moonlightEnabled` (`bool`), `moonlightIntensity`, `moonlightColor` (`glm::vec3`), `moonlightPhaseIntensity` (`bool`), `moonlightAtmosphericAttenuation` (`bool`), `moonlightShadows` (`bool`), `moonlightShadowSoftness` |
 | Aurora | `aurora` (`AuroraSettings`): `enabled` (`bool`), `type` (`AuroraType`), `intensity`, `speed`, `coverage` (density threshold), `height` (elevation top fade), `twist` (nonlinear twist/warp), `iterations` (`int`, 8..48 chaos-game steps per compute sample chain; IFS only), `glow` (halo/softness weight), `colorLow`, `colorHigh` (`glm::vec3`) |
 | Clouds | `cloudTint` (`glm::vec3`), `cloudExposure`, `cloudDensityScale`, `lowCoverage`, `midCoverage`, `highCoverage`, `lowDensity`, `midDensity`, `highDensity`, `cloudShadowStrength`, `cloudSilverLining`, `cloudAmbientBoost`, `cloudSunForwardG` |
 | Atmosphere | `fogColor` (`glm::vec3`), `fogDensity`, `fogDistanceDensity`, `scatteringScale`, `sunScattering`, `ambientTinting` |
@@ -77,7 +77,9 @@ renderers and editor tabs by path (`weather/SkySettings.hpp`, ...):
 | `SkySettings` | `SkySettings.hpp` | Sky mode, day gradient, sun flare, plus the nested `NightSettings night`, `StarSettings stars`, `MoonSettings moon` and `AuroraSettings aurora` blocks (including `aurora.type`). |
 | `NightSettings` | `NightSettings.hpp` | Night gradient: `horizon`, `zenith` (`glm::vec3`), `intensity` (1 = full authored night gradient, 0 = black); `lerpNight()`. |
 | `StarSettings` | `StarSettings.hpp` | `intensity` (procedural field), `mapEnabled`, `mapIntensity`, `mapTiltDeg`, `mapYawDeg` (Milky Way photo); `lerpStars()`. |
-| `MoonSettings` | `MoonSettings.hpp` | `enabled`, `azimuthDeg`, `elevationDeg`, `distanceKm`, `distanceVariationKm`, `autoOrbit`, `orbitPhaseDeg`, `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint`; `inline constexpr float kMoonRadiusKm = 1737.4f`; `lerpMoon()`. |
+| `MoonSettings` | `MoonSettings.hpp` | `enabled`, `azimuthDeg`, `elevationDeg`, `distanceKm`, `distanceVariationKm`, `autoOrbit`, `orbitPhaseDeg`, `orbitInclinationDeg`, `orbitSpeed`, `brightness`, `earthshine`, `tint`; Moon Illusion `illusionEnabled`, `illusionMaxMagnification` (clamped 1.0..1.6), `illusionHorizonInfluence` (0..1), `illusionCurve`; atmospheric `atmosphericRefraction`, `atmosphericCompression` (0..1), `haloEnabled`, `haloIntensity`, `haloRadiusDeg`; Moonlight `moonlightEnabled`, `moonlightIntensity` (0..4), `moonlightColor` (default subtle cool white), `moonlightPhaseIntensity`, `moonlightAtmosphericAttenuation`, `moonlightShadows`, `moonlightShadowSoftness`; constants `kMoonRadiusKm = 1737.4f`, `kMoonMeanDistanceKm = 384400.0f`; `lerpMoon()`, `sanitizeMoon()`. |
+| `MoonRuntime` | `MoonRuntime.hpp` | Per-frame CPU-derived state filled once by `MyApp`: `physicalDirection`, `apparentDirection`, `lightDirection`, `elevationDeg`, `apparentElevationDeg`, `currentDistanceKm`, `physicalAngularRadiusRad`, `physicalAngularDiameterDeg`, `apparentMagnification`, `apparentAngularDiameterDeg`, `phaseAngleRad`, `illuminatedFraction`, `phaseFactor`, `waxingSign`, `refractionOffsetRad`, `verticalCompression`, `haze01`, `atmosphericTransmittance`, `atmosphericTransmittanceLuma`, `moonlightEnabled`, `castShadows`, `moonlightColor`, `moonlightIntensity`, `shadowSoftness`, `haloEnabled`, `haloIntensity`, `haloRadiusRad`. |
+| `MoonPreset` | `MoonPreset.hpp` | `Realistic = 0`, `Cinematic`, `Exaggerated`, `Count`; `kMoonPresetNames`, `kMoonPresetCount`; `applyMoonPreset(MoonSettings&, MoonPreset)`. |
 | `AuroraSettings` | `AuroraSettings.hpp` | Selectable aurora pattern: `enabled` master, `type` (`AuroraType`, default `Ifs`), `intensity`, `speed`, `coverage` (0..1 density threshold; IFS maps it to `(1-coverage)*2.5`, procedural types to their smoothstep core/halo), `height` (elevation top fade), `twist` (nonlinear/warp strength), `iterations` (8..48 IFS steps per compute sample chain, after burn-in `max(1, iterations/4)`; used only by `Ifs`), `glow` (halo/softness weight), `colorLow`/`colorHigh` (`glm::vec3`); `lerpAurora()`. |
 | `CloudSettings` | `CloudSettings.hpp` | Three altitude tiers (height/thickness/coverage/density/scale/wind speed multiplier), global wind response, time scale, detail/lighting terms, tint, exposure and step budgets. |
 | `AtmosphereSettings` | `AtmosphereSettings.hpp` | Fog colour/density/height falloff, Rayleigh/Mie terms, cloud-shadow softness, quality tier, volumetric budget, `raysEnabled` and the nested `AtmosphericSdfSettings atmosphericSdf` block. `SkySphere::fillSkyUniform` writes zero steps when rays are off, so the shader skips the whole quadrature. The nested SDF block is packed independently of `enabled` and is never captured/written by `WeatherSystem`, so it stays user-owned/live across weather transitions. |
@@ -217,6 +219,13 @@ weather::State  weather::lerpState(const State& from, const State& to, float t);
 NightSettings   weather::lerpNight(const NightSettings& from, const NightSettings& to, float t);
 StarSettings    weather::lerpStars(const StarSettings& from, const StarSettings& to, float t);
 MoonSettings    weather::lerpMoon(const MoonSettings& from, const MoonSettings& to, float t);
+MoonSettings    weather::sanitizeMoon(MoonSettings moon);
+
+MoonRuntime computeMoonRuntime(const MoonSettings& moon,
+                               const glm::vec3& sunDirToMoon,
+                               const AtmosphereSettings& atmosphere);
+const char* moonPhaseName(const MoonRuntime& runtime);
+void applyMoonPreset(MoonSettings& moon, MoonPreset preset);
 AuroraSettings  weather::lerpAurora(const AuroraSettings& from, const AuroraSettings& to, float t);
 weather::SnowSettings weather::lerpSnow(const SnowSettings& from, const SnowSettings& to, float t);
 weather::DustSettings weather::lerpDust(const DustSettings& from, const DustSettings& to, float t);
@@ -271,8 +280,8 @@ public:
     void setTransitionSeconds(float seconds); // clamped to [0,30]
     float transitionSeconds() const;
 
-    void save(std::ostream& out) const; // complete authored state; nested format version 4
-    bool load(std::istream& in);        // requires weather-state format version 4
+    void save(std::ostream& out) const; // complete authored state; nested format version 5
+    bool load(std::istream& in);        // requires weather-state format version 5
 
     void applyEnvOverrides(); // VULKAN_SEASON/SEASON_SCROLL/WEATHER/TIME/SNOW*/AURORA*/DUST* at boot
 
@@ -326,16 +335,14 @@ public:
 - `save()`/`load()` persist the complete authored scene system state: enabled,
   season/scroll/preset/time of day, transition settings, the four season
   palettes (each carrying its `AuroraSettings` and `DustSettings`), snow block,
-  dust block and foliage tint/strength. The weather-system format is version 4:
-  version 1 had no aurora block, version 2 had no dust block and version 3 had
-  no `AuroraSettings::type`, so older streams are rejected instead of misread.
-  The enclosing `SceneEnvironment` document is version 8 (version 8 adds
-  `AuroraSettings::type` to the aurora blocks; version 7 added the atmospheric
-  SDF repetition mask settings; version 6 added its surface mode and brush
-  index; version 5 added its wind-driven positions and organic rotation
-  toggles; version 4 added its positioning fields
-  `positionMode`/`fbmFrequency`/`fbmOctaves`; version 3 added the nested
-  `AtmosphereSettings::atmosphericSdf` block; version 2 added aurora).
+  dust block and foliage tint/strength. The weather-system format is version
+  5: version 1 had no aurora block, version 2 had no dust block, version 3 had
+  no `AuroraSettings::type`, and version 5 extends `State::moon` with the Moon
+  Illusion/refraction/halo/Moonlight fields; older streams are rejected instead
+  of misread. The enclosing `SceneEnvironment` document is version 9 (version 8
+  added `AuroraSettings::type` to the aurora blocks, version 9 extends
+  `MoonSettings`; earlier versions added the atmospheric SDF
+  positioning/motion/surface/mask fields and nested SDF/aurora blocks).
   Targets are borrowed live pointers and are not serialized; `load()` marks the
   system configured and recaptures the water base from the live targets on the
   next write.
@@ -344,10 +351,13 @@ public:
   written, so it remains user-owned/live across weather transitions and scene
   weather writes (it is still saved as part of the scene-environment block).
 - `write()` copies `State::night`, `State::stars`, `State::moon` and
-  `State::aurora` wholesale, but saves and restores
-  `SkySettings::moon.orbitPhaseDeg` around the copy: the phase is live state
-  advanced by `update()`, never a palette value, so a season/preset/time change
-  cannot reset a running orbit. The aurora block is sanitised on the way out
+  `State::aurora` wholesale, but saves and restores the live
+  `SkySettings::moon.orbitPhaseDeg` and the user-owned Moon Illusion,
+  refraction/compression, halo and Moonlight settings around the copy: the
+  orbit is live state advanced by `update()`, and those styling fields are
+  edited by the Moon tab/presets, so a season/preset/time change cannot reset
+  them. Existing position/distance/brightness/tint fields remain palette-driven
+  and `sanitizeMoon()` clamps the copied block. The aurora block is sanitised on the way out
   (`type` clamped to 0..`kAuroraTypeCount - 1`, `intensity`/`speed` >= 0,
   `coverage`/`glow` in 0..1, `height` in 0.05..1, `twist` in 0..4,
   `iterations` in 8..48, colours >= 0) and its `enabled` master is preserved.

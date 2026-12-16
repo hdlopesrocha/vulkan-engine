@@ -222,11 +222,32 @@ void WeatherSystem::write(const State& state) {
         // state advanced by update(), not a palette value, so read it before
         // the assignment and restore it: a weather write (including every
         // transition tick) must never snap the orbit back to the palette.
-        const float liveOrbitPhaseDeg = sky.moon.orbitPhaseDeg;
+        const MoonSettings liveMoon = sky.moon;
         sky.night = state.night;
         sky.stars = state.stars;
-        sky.moon = state.moon;
-        sky.moon.orbitPhaseDeg = liveOrbitPhaseDeg;
+        sky.moon = sanitizeMoon(state.moon);
+        // Live/user-owned lunar state: weather transitions never reset the
+        // running orbit or the Moon Illusion / refraction / halo / Moonlight
+        // styling set in the Moon tab or its presets. Season palettes still
+        // own the existing position/distance/brightness/tint fields.
+        sky.moon.orbitPhaseDeg = liveMoon.orbitPhaseDeg;
+        sky.moon.illusionEnabled = liveMoon.illusionEnabled;
+        sky.moon.illusionMaxMagnification = liveMoon.illusionMaxMagnification;
+        sky.moon.illusionHorizonInfluence = liveMoon.illusionHorizonInfluence;
+        sky.moon.illusionCurve = liveMoon.illusionCurve;
+        sky.moon.atmosphericRefraction = liveMoon.atmosphericRefraction;
+        sky.moon.atmosphericCompression = liveMoon.atmosphericCompression;
+        sky.moon.haloEnabled = liveMoon.haloEnabled;
+        sky.moon.haloIntensity = liveMoon.haloIntensity;
+        sky.moon.haloRadiusDeg = liveMoon.haloRadiusDeg;
+        sky.moon.moonlightEnabled = liveMoon.moonlightEnabled;
+        sky.moon.moonlightIntensity = liveMoon.moonlightIntensity;
+        sky.moon.moonlightColor = liveMoon.moonlightColor;
+        sky.moon.moonlightPhaseIntensity = liveMoon.moonlightPhaseIntensity;
+        sky.moon.moonlightAtmosphericAttenuation =
+            liveMoon.moonlightAtmosphericAttenuation;
+        sky.moon.moonlightShadows = liveMoon.moonlightShadows;
+        sky.moon.moonlightShadowSoftness = liveMoon.moonlightShadowSoftness;
         // Aurora: the authored pattern type is clamped to a valid AuroraType
         // and every scalar is sanitised so a hand-edited palette (or a
         // partially blended transition) can never feed the shader a negative
@@ -595,9 +616,11 @@ void WeatherSystem::save(std::ostream& out) const {
     // Version 2 added the aurora block to the season palettes (`State` grew an
     // `AuroraSettings` member); version 3 added the dust block (`State` grew a
     // `DustSettings` member and the live `dust_` block is written); version 4
-    // adds `AuroraSettings::type`. Older documents are rejected by load()
-    // instead of being misread.
-    constexpr uint32_t kSaveVersion = 4;
+    // added `AuroraSettings::type`; version 5 extends `MoonSettings` with the
+    // Moon Illusion, refraction/compression, halo and Moonlight controls inside
+    // `State::moon`. Older documents are rejected by load() instead of being
+    // misread with the wrong block size.
+    constexpr uint32_t kSaveVersion = 5;
     writeValue(out, kSaveVersion);
     writeValue(out, static_cast<uint8_t>(enabled_ ? 1u : 0u));
     writeValue(out, static_cast<int32_t>(season_));
@@ -630,7 +653,7 @@ bool WeatherSystem::load(std::istream& in) {
     glm::vec3 foliageTint(0.25f, 0.48f, 0.14f);
     float foliageTintStrength = 0.0f;
 
-    if (!readValue(in, version) || version != 4) return false;
+    if (!readValue(in, version) || version != 5) return false;
     if (!readValue(in, enabled) || !readValue(in, season) ||
         !readValue(in, preset) || !readValue(in, timeOfDay) ||
         !readValue(in, seasonScroll) || !readValue(in, transitionSeconds)) {
