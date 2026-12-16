@@ -1,17 +1,19 @@
 #ifndef PROCEDURAL_SDF_GLSL
 #define PROCEDURAL_SDF_GLSL
 
-// Seamless 3D signed-distance material library for the GPU procedural
-// generator. Materials are built from real 3D primitives (rounded boxes,
-// spheres, ellipsoids, capsules, cylinders, hex prisms, tori) placed on
+// Seamless 3D signed-distance primitive/noise library shared by the true-3D
+// procedural material evaluator (ProceduralMaterial3D.glsl) and the GPU
+// generator adapter. Materials are built from real 3D primitives (rounded
+// boxes, spheres, ellipsoids, capsules, cylinders, hex prisms, tori) placed on
 // integer-periodic lattices, so a material is a volumetric field instead of a
-// painted 2D pattern. The generator bakes the visible top surface of that field
-// (plus its cavity/AO response) into the existing five material arrays.
+// painted 2D pattern. The ray march and shading paths evaluate the composite
+// field live; the generator bakes a representative slice plus its cavity/AO
+// response into the existing five material arrays as preview/fallback.
 //
 // Every lattice coordinate used for noise or placement is wrapped by an integer
-// period. That makes each material exactly repeatable at the texture edge; the
-// 3D noise also varies with depth, which removes the flat "surface pattern"
-// look without introducing a seam.
+// period. That makes each material exactly repeatable at the tile edge; the 3D
+// noise also varies with depth, which removes the flat "surface pattern" look
+// without introducing a seam.
 //
 // Requires GLSL 460 (uint bit operations and const arrays).
 

@@ -27,14 +27,16 @@ Descriptor layout (set 0):
 
 ## Contracts
 
-- Family/subtype formulas, layout helpers and shared micro-junction, erosion,
-  moss and colour controls are defined in
+- Family/subtype formulas and the four-component 3D SDF composition live in
+  [`../../includes/procedural/ProceduralMaterial3D.glsl`](../../includes/procedural/ProceduralMaterial3D.glsl);
   [`../../includes/procedural/ProceduralTextureFields.glsl`](../../includes/procedural/ProceduralTextureFields.glsl)
-  on top of tileable noise from
-  [`../../includes/noise/ProceduralNoise.glsl`](../../includes/noise/ProceduralNoise.glsl)
-  and the seamless 3D SDF library in
-  [`../../includes/procedural/ProceduralSdf.glsl`](../../includes/procedural/ProceduralSdf.glsl);
-  every generated map evaluates the same height/albedo/roughness/AO sample.
+  adapts that shared true-3D evaluator at the canonical slice
+  `q = vec3(uv, 0.5)` on top of the seamless 3D SDF/primitive library in
+  [`../../includes/procedural/ProceduralSdf.glsl`](../../includes/procedural/ProceduralSdf.glsl)
+  and tileable 2D noise from
+  [`../../includes/noise/ProceduralNoise.glsl`](../../includes/noise/ProceduralNoise.glsl);
+  every generated map is a slice of the same 3D field used live by the
+  raymarcher and shading path.
 - Stage 2 derives the tangent-space normal (wrapped texel-neighbour
   differences) and local height-cavity AO solely from the stored `surfaceTex`
   height, then multiplies that cavity term with the SDF cavity AO in

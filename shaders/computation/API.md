@@ -20,7 +20,7 @@ Compute-pass index: the root texture-array layer generator plus the per-subsyste
 | `video/` | [video/API.md](video/API.md) | Packed NV12 frame to RGBA8 layer conversion plus a derived R8 roughness map. |
 | `weather/` | [weather/API.md](weather/API.md) | Aurora IFS chaos-game density/address accumulation and resolve into the 3-layer RGBA32F sky texture (48 B push constants, set 0 bindings 0/1). |
 | `wind/` | [wind/API.md](wind/API.md) | Persistent wind-trail particle advection in the shared `windSVF` field. |
-| `procedural/` | [procedural/API.md](procedural/API.md) | GPU procedural terrain material distribution, shared surface record, coherent five-map compose and combined preview (8x8 workgroups, 10-binding set 0 layout). |
+| `procedural/` | [procedural/API.md](procedural/API.md) | GPU procedural material 3D SDF slice generator: surface/albedo pass, normal/height/roughness/AO pass and combined preview (8x8 workgroups, 8-binding set 0 layout; binding 0 profile SSBO, 1–7 storage images). |
 
 ## Parameters
 

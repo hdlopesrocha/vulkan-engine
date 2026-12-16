@@ -17,7 +17,7 @@ Compute shader passes. Each subfolder mirrors the C++ system that dispatches it,
 | `video/` | Packed 4:2:0 to RGBA8 video frame conversion and a derived R8 roughness map (`VideoYuvToRgba.comp`; the video layer and shape shaders read the roughness channel, relief comes from the Albedo bump path). |
 | `weather/` | Fractal aurora generation: chaos-game density/address accumulation (`AuroraAccumulate.comp`) and Gaussian-glow resolve into the 3-layer `RGBA32F` aurora texture array (`AuroraResolve.comp`), sampled by the sky shaders at binding 33. |
 | `wind/` | Wind-trail particle simulation advanced in the shared fBm wind field (`WindParticles.comp`). |
-| `procedural/` | GPU per-texture procedural material generator: surface/albedo pass (`ProceduralTextureSurface.comp`, bakes a seamless 3D SDF field's top surface + SDF cavity AO), height-derived normal/height/roughness/AO pass (`ProceduralTextureNormal.comp`, combines SDF AO with height-cavity AO) and combined lit preview (`ProceduralTexturePreview.comp`); dispatched by [`services/ProceduralMaterialGenerator.cpp`](../../services/ProceduralMaterialGenerator.cpp). |
+| `procedural/` | GPU per-texture procedural material generator: surface/albedo pass (`ProceduralTextureSurface.comp`, evaluates the shared true-3D four-component SDF material at the canonical slice for preview/fallback), height-derived normal/height/roughness/AO pass (`ProceduralTextureNormal.comp`, combines SDF AO with height-cavity AO) and combined lit preview (`ProceduralTexturePreview.comp`); dispatched by [`services/ProceduralMaterialGenerator.cpp`](../../services/ProceduralMaterialGenerator.cpp). |
 
 ## Notes
 

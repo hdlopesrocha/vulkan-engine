@@ -1,10 +1,10 @@
 # `shaders/includes/procedural/`
 
-Per-texture procedural material evaluator used by the GPU texture generator's
-surface pass. Materials are built as seamless volumetric **3D signed-distance
-fields** on integer-periodic lattices, and one include evaluates the visible top
-surface and its cavity/AO response into coherent height, linear albedo,
-roughness and SDF occlusion for all 13 material families and their subtypes.
+Shared procedural material definitions and 3D SDF library. Every procedural
+material in the 113-entry catalogue is a true volumetric 3D SDF composition of
+four components (primary, secondary, joint/crevice, accent), evaluated live by
+the octree raymarcher and solid shading path and evaluated at a representative
+slice by the GPU texture generator for preview/fallback.
 
 **API reference:** [API.md](API.md)
 
@@ -12,25 +12,26 @@ roughness and SDF occlusion for all 13 material families and their subtypes.
 
 | File | Purpose |
 |---|---|
-| `ProceduralSdf.glsl` | Shared seamless 3D material library: periodic 3D gradient noise/fBm (`procTilePerlin3`, `procTileFbm3`, `procSliceFbm`), periodic 3D Voronoi (`procTileVoronoi3`), SDF primitives (`procSdRoundBox`, `procSdSphere`, `procSdEllipsoid`, `procSdCapsule`, `procSdVerticalCapsule`, `procSdCylinder`, `procSdTorus`, `procSdHexPrism`, `procSdHexagon2`), operators (`procOpSmoothUnion`, `procOpSmoothSubtraction`, `procOpSmoothIntersection`), analytic top-surface helpers (`procRoundBoxTop`, `procSphereTop`, `procEllipsoidTop`, `procDomeTop`, `procBarrelTop`, `procHexTop`) and cavity/AO helpers (`procJointAO`, `procGapAO`, `procSdfOcclusion`). |
-| `ProceduralTextureFields.glsl` | Includes the generator parameter record (`../../ssbo/ProceduralTextureParams.glsl`), tileable noise (`../noise/ProceduralNoise.glsl`) and `ProceduralSdf.glsl`; defines `ProcTexSample`, `ProcGrid`/`ProcFace` layout helpers, periodic anisotropic Voronoi and cell/grid layout helpers, the 13 family evaluators (`procGround`, `procGrass`, `procRock`, `procSand`, `procMud`, `procGravel`, `procMasonry`, `procTile`, `procWood`, `procBark`, `procMetal`, `procCoating`, `procOrganic`) with sibling subtypes, shared global micro-junction/erosion/moss/colour controls and `procEvaluateTexture()`. |
+| `ProceduralSdf.glsl` | Pure seamless 3D primitive/noise library: periodic 3D gradient noise/fBm (`procTilePerlin3`, `procTileFbm3`), periodic 3D Voronoi (`procTileVoronoi3`), SDF primitives (`procSdRoundBox`, `procSdSphere`, `procSdEllipsoid`, `procSdCapsule`, `procSdVerticalCapsule`, `procSdCylinder`, `procSdTorus`, `procSdHexPrism`, `procSdHexagon2`), smooth CSG operators and analytic top/AO helpers. |
+| `ProceduralMaterial3D.glsl` | Pure binding-free true 3D composite evaluator: `Proc3Cell`/`Proc3Fields`/`Proc3Sample`, integer-periodic 3D cell lattice (`proc3Cell`), cheap analytic periodic 3D wave field (`proc3Wave`) for structural geometry plus periodic 3D fBm for shading detail/warp helpers, 13 family recipes (Ground, Grass, Rock, Sand, Mud, Gravel, Masonry, Tile, Wood, Bark, Metal, Coating, Organic), accent compositing, component percentage weighting (`proc3ComponentWeights`), `procMaterial3DField()`, `procMaterial3DHeight()` and full `procEvaluateMaterial3D()`. |
+| `ProceduralMaterialScene.glsl` | Scene-side bridge requiring `SceneBindings.glsl`: `proc3BrushParams()`, `proc3BrushEnabled()`, `proc3WorldScale()`/`proc3TileCoord()`, `proc3ReliefMeters()`, `proc3DisplacementMeters()` and `proc3NormalizedHeight()`. Reads the scene-wide profile table at set 0 binding 45. |
+| `ProceduralTextureFields.glsl` | Generator adapter binding `procTex` at compute set 0 binding 0 and adapting `procEvaluateMaterial3D(procTex, vec3(uv, 0.5))` to `ProcTexSample` for the existing surface -> normal -> preview compute stage. |
 
 ## Notes
 
-- Materials are volumetric 3D fields rather than painted 2D patterns: masonry
-  faces are rounded boxes, pebbles/rocks/clods are ellipsoids or domes, roof
-  tiles are barrels, hex tiles are extruded hex prisms, rivets are hemispheres,
-  and animal/organic cells are domed plates with real gaps between them. The
-  generator bakes each primitive's analytic top surface into the existing height
-  channel and its joint/gap/cavity response into the AO channel, so height,
-  normal and AO describe the same solid geometry. The 3D noise/fBm sampled in
-  depth slices gives continuous soil, rock, sand, bark and wood-fibre bodies
-  that vary with depth instead of looking like flat surface decals.
-- All frequencies are rounded to integer cycles per texture tile, every noise
-  lattice wraps by its integer period, and every 3D primitive/placement lattice
-  uses integer cells, so generated maps tile seamlessly under the material array
-  samplers' REPEAT addressing.
-- Consumed by `shaders/computation/procedural/ProceduralTextureSurface.comp`;
-  no scene/material-set binding is declared beyond the generator's binding 0.
+- The 3D definition is the single source of truth. All structural shapes are 3D
+  SDF primitives/CSG on integer-periodic lattices; components are selected by
+  the profile's primary/secondary/joint/accent percentages and `organicBlend`.
+  No family is a painted 2D pattern or fixed-depth 2D substitute.
+- `q = worldPos * worldUVScale` gives a world-anchored isotropic 3D tile
+  coordinate, so shapes are coherent across octree cells and independent of UV
+  charts; all noise/lattices wrap exactly at tile boundaries.
+- The octree raymarch field uses `procMaterial3DField()` for true surface
+  displacement and SDF hit normals; shading uses `procEvaluateMaterial3D()` for
+  world-space albedo/roughness/AO/component weights. The generator bakes the
+  `z = 0.5` slice into the existing five texture arrays for preview/fallback.
+- `ProceduralMaterial3D.glsl` and `ProceduralMaterialScene.glsl` are pure except
+  for the binding-45 table declared by `SceneBindings.glsl`; the generator
+  compute stage only includes `ProceduralMaterial3D.glsl` through the adapter.
 - Subtype ids decode `header.z` inside each family and mirror
   `services/ProceduralTextureFamily.hpp`.
