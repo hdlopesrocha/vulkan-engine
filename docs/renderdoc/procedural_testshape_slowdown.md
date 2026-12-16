@@ -1,9 +1,11 @@
 # Procedural TestShape slowdown — RenderDoc investigation
 
-Status: investigation report, **no shader fix applied in this change**.
-Evidence tags follow [`README.md`](README.md): `[M]` measured GPU timestamp,
-`[C]` RenderDoc capture/XML export, `[S]` source/Git/SPIR-V observation,
-`[E]` estimate.
+Status: investigation report; the flat/procedural octree shader-variant split,
+active procedural brush tracking, geometry-only procedural trace, and headless
+TestShape benchmark/SPIR-V guard have been applied (see §6 and the resolution
+note at the end). Evidence tags follow [`README.md`](README.md): `[M]` measured
+GPU timestamp, `[C]` RenderDoc capture/XML export, `[S]` source/Git/SPIR-V
+observation, `[E]` estimate.
 
 ## 1. Executive summary
 
@@ -326,3 +328,51 @@ Do:
   visibility: both measured A/Bs leave the trace at ~215–223 ms.
 - Do not use the RenderDoc capture size (2.1 GB) as a metric; the captures
   contain the full 156-layer texture arrays and are mostly resource dumps.
+
+## 8. Resolution (applied)
+
+- `OCTREE_NO_PROCEDURAL_SDF` flat variants are compiled for
+  `OctreeRaymarch{Trace,Shade,WaterShade,Telemetry}.frag` (`*Flat.frag.spv`),
+  completely excluding `ProceduralMaterialScene.glsl`/`ProceduralMaterial3D.glsl`
+  and all `d.procedural`/`proc3*` branches from `DisplacementField.glsl`,
+  `RaymarchPrelude.glsl`, `solid/Displacement.glsl` and `MaterialMixSample.glsl`.
+  `OctreeRaymarchRenderer` builds flat pipelines eagerly and creates procedural
+  trace/shading pipelines lazily, logging the selected `trace=/shade=` variant
+  once. Loaded-only frames use `trace=flat shade=flat`; procedural Minimal flat
+  uses `trace=flat shade=procedural` (official flat trace speed + live 3D
+  material shading); active procedural CSG uses both procedural variants.
+- Procedural trace/telemetry compile with `OCTREE_PROCEDURAL_GEOMETRY_ONLY`:
+  only the geometry solid/gap SDF path is kept; shading fBm/albedo evaluator,
+  `Proc3Sample`, scalar helpers and styling-only bump/accent-mask work are
+  compiled out. `procEvaluateMaterial3D` builds `Proc3Fields` once and uses
+  analytic `proc3Wave1` for grain instead of a second 2-octave fBm.
+- `LocalScene` records each layer's referenced procedural brush bases and raw
+  brush indices in `OctreeRaymarchTable` (`layerProceduralBrushes`,
+  `layerBrushIndices` and their sorted `activeProceduralBrushes`/
+  `activeBrushIndices` unions). `MyApp::preRenderPass()` passes the raw active
+  brush indices to `ProceduralMaterialGenerator::setActiveSceneBrushes()`, which
+  expands procedural brushes and explicit Texture Mixer entries carrying
+  per-entry MSB through `MaterialMixLibrary`; `hasActiveProceduralMaterials()`,
+  `hasActiveSdfMaterials()` and `maxSdfReliefMeters()` check only that active
+  set (conservative all-profile fallback only when unconfigured or an active
+  procedural brush is unresolvable). `MyApp::preRenderPass()` uses these for
+  `ubo.displacementEnabled`, `ubo.displacementMaxBound` and variant choice.
+- `scripts/bench_procedural_testshape.sh` runs the headless TestShape Cube
+  loaded/procedural × Minimal flat/`VULKAN_DISPLACEMENT=1` × default/fullscreen
+  matrix with trace/GPU budgets (default loaded flat trace <=25 ms/GPU <=45 ms,
+  default procedural flat trace <=30 ms/GPU <=55 ms, fullscreen
+  loaded/procedural flat trace <=30 ms/GPU <=70 ms), validation and
+  variant-binding assertions, plus the trace SPIR-V size guard
+  (`OctreeRaymarchTraceFlat` <= 330,000 B, procedural <= 420,000 B, flat
+  smaller). Warm-up runs select the procedural Minimal-flat and procedural CSG
+  variants before measurement so a cold RADV cache compile is kept out of the
+  timed frames; the persistent warm cache is reused across cases and runs. The
+  guard is also in `scripts/test_procedural_materials.sh`.
+- Measured on the reference host (debug build, `scripts/bench_procedural_testshape.sh`,
+  all validation-clean): default loaded Minimal flat **15.8 ms trace / 30.3 ms GPU**
+  (old-shader control 17.3 / 33.5 ms), default procedural flat **15.7 / 34.4 ms**,
+  fullscreen loaded flat **16.5 / 51.4 ms** and fullscreen procedural flat
+  **16.4 / 61.0 ms**, all inside their budgets. Procedural CSG displacement
+  takes **1148.6 ms trace / 1164.9 ms GPU** (default) and **670.8 / 710.0 ms**
+  (fullscreen), using the geometry-only procedural trace and full procedural
+  shading; it is correctness-gated rather than time-budgeted.

@@ -551,6 +551,10 @@ public:
         sceneWindowLeaves_;
     std::vector<scene::SceneWindowLayout::SplitHandle> sceneWindowHandles_;
     std::vector<SceneViewRenderer*> frameSceneViews_;
+    // Active procedural shader-variant request shared with pane renderers
+    // (recomputed each preRenderPass from the active table/material state).
+    bool proceduralShaderTrace_ = false;
+    bool proceduralShaderShade_ = false;
     // One immutable view of the active raymarch revision shared by every pane.
     // The main table stays a value; this handle is created once per revision
     // when panes exist, instead of deep-copying the table per pane.
@@ -3612,6 +3616,20 @@ public:
         // (no material displacement) bit-identical to the old path: the root
         // rejection box stays the stored surface AABB and no extra AO /
         // shadow-caster work is scheduled.
+        // Sync the active raw scene brush indices from the published raymarch
+        // table before the SDF gates and shader-variant selection below. Only
+        // brushes referenced by the active scene/material mix count; loaded-only
+        // scenes pass only non-procedural raw brushes and never activate
+        // procedural SDF or its shader variant.
+        if (proceduralMaterials_)
+            proceduralMaterials_->setActiveSceneBrushes(
+                raymarchTable_.activeBrushIndices);
+        const bool activeProceduralMaterial =
+            proceduralMaterials_ &&
+            proceduralMaterials_->hasActiveProceduralMaterials();
+        const bool activeProceduralSdf =
+            settings.displacementEnabled && proceduralMaterials_ &&
+            proceduralMaterials_->hasActiveSdfMaterials();
         bool anyMaterialDisplacement = false;
         float maxMaterialDisplacementBound = 0.0f;
         for (const MaterialProperties& m : materials) {
@@ -3678,9 +3696,9 @@ public:
         // Procedural 3D SDF materials are displaced fields too: their live
         // profile table (binding 45) drives both shading and ray-marched
         // geometry. Include their conservative bound in the global rejection
-        // box / bias budget whenever the displacement master switch is on.
-        if (settings.displacementEnabled && proceduralMaterials_ &&
-            proceduralMaterials_->hasActiveSdfMaterials()) {
+        // box / bias budget whenever the displacement master switch is on and
+        // an active procedural brush actually configures a live SDF profile.
+        if (activeProceduralSdf) {
             anyMaterialDisplacement = true;
             maxMaterialDisplacementBound = std::max(
                 maxMaterialDisplacementBound,
@@ -3691,6 +3709,21 @@ public:
         uboStatic.displacementAOEnabled =
             (settings.displacementAOEnabled && anyMaterialDisplacement) ? 1u : 0u;
         uboStatic.displacementMaxBound = maxMaterialDisplacementBound;
+        // Select the octree shader variants from the same active procedural
+        // state: trace/telemetry need the procedural geometry module only when
+        // a procedural SDF CSG field is active (displacement master on + active
+        // relief); shading needs the full procedural module whenever an active
+        // procedural brush evaluates the live 3D material. Loaded-only frames
+        // stay on the flat variant; procedural pipelines are built lazily by
+        // the renderer on first request.
+        if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
+            sceneRenderer->octreeRaymarchRenderer->setProceduralShaderRequired(
+                activeProceduralSdf && uboStatic.displacementEnabled != 0u,
+                activeProceduralMaterial);
+        }
+        proceduralShaderTrace_ =
+            activeProceduralSdf && uboStatic.displacementEnabled != 0u;
+        proceduralShaderShade_ = activeProceduralMaterial;
         uboStatic.nearPlane = settings.nearPlane;
         uboStatic.farPlane = settings.farPlane;
         uboStatic.normalMappingEnabled = settings.normalMappingEnabled ? 1u : 0u;

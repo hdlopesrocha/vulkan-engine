@@ -1,7 +1,13 @@
 
 #include "../../types/MaterialNamed.glsl"
 #include "../TextureMapping.glsl"
+#if !defined(OCTREE_NO_PROCEDURAL_SDF) && !defined(OCTREE_PROCEDURAL_GEOMETRY_ONLY)
+// Raster tessellation and full procedural variants evaluate the live 3D SDF
+// displacement; flat and geometry-only march variants keep the texture-array
+// height path and exclude the procedural include.
 #include "../procedural/ProceduralMaterialScene.glsl"
+#define SOLID_PROCEDURAL_DISPLACEMENT 1
+#endif
 // Tessellation displacement function
 vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worldNormal, vec2 uv, ivec3 texIndices, ivec3 texTypes, vec3 weights) {
     // Use the same canonical surface mapping as the shading pass; the
@@ -61,6 +67,7 @@ vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worl
     // the live 3D SDF field at the undisplaced world position instead of the
     // baked 2D height array so the raster TES matches the ray-marched field.
     float displacement;
+#ifdef SOLID_PROCEDURAL_DISPLACEMENT
     const bool proc0 = proc3BrushEnabled(texIndices.x);
     const bool proc1 = proc3BrushEnabled(texIndices.y);
     const bool proc2 = proc3BrushEnabled(texIndices.z);
@@ -72,7 +79,9 @@ vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worl
         const float d2 = proc2 ? proc3DisplacementMeters(texIndices.z, worldPos, uv, 1.0)
                                : (h2 - 0.5) * matZ.tessHeightScale;
         displacement = d0 * weights.x + d1 * weights.y + d2 * weights.z;
-    } else {
+    } else
+#endif
+    {
         const float h = h0 * weights.x + h1 * weights.y + h2 * weights.z;
         const float scale = matX.tessHeightScale * weights.x +
                             matY.tessHeightScale * weights.y +
@@ -95,8 +104,10 @@ float materialDisplacementLod(int texIndex, int texType, vec2 uv,
                               vec3 worldPos, vec3 worldNormal) {
     // Procedural brushes are evaluated directly from their 3D SDF field (the
     // displacement master switch is handled in the caller / raymarch path).
+#ifdef SOLID_PROCEDURAL_DISPLACEMENT
     if (proc3BrushEnabled(texIndex))
         return proc3DisplacementMeters(texIndex, worldPos, uv, 1.0);
+#endif
     MaterialNamed mat = materialNamed(materials[brushBaseIndex(texIndex)]);
     if (!mat.mappingEnabled) return 0.0;
 

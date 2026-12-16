@@ -153,7 +153,9 @@ bosses). Structural geometry uses cheap analytic periodic 3D waves (integer
 frequencies, three cross-coupled integer-harmonic sine terms, exact tile wrap)
 and 3D SDF primitives so the raymarcher evaluates
 the full field per step without texture/hash noise cost; the richer 3D fBm
-(`procTileFbm3`) is used for shading colour/roughness micro-detail.
+(`procTileFbm3`) is used for shading detail colour/roughness micro-detail, with
+the grain channel using the analytic periodic `proc3Wave1` (one 2-octave fBm
+instead of two).
 `procMaterial3DField()` returns the signed normalized relief in `[-1,1]`;
 `procEvaluateMaterial3D()` additionally resolves the component weights with
 `proc3ComponentWeights()`, mixes the four colour roles, roughness, metallic/
@@ -164,6 +166,27 @@ noise-perturbs their boundaries. Under Material Groups, Terrain Group Mixers and
 explicit Texture Mixers the hierarchical contribution weights multiply these
 per-material component mixes, so biome/ground transitions blend organically and
 select the correct component percentages per contribution.
+
+**Geometry-only procedural trace and flat octree variants.** The procedural
+evaluator is split at compile time for the octree shaders. Trace and march
+telemetry define `OCTREE_PROCEDURAL_GEOMETRY_ONLY`: `proc3FamilyFields` emits
+only the structural solid/accent SDF and macro values (shading-only bump and
+accent-mask writes compiled out), `proc3Fbm`/`Proc3Sample`/`proc3ReliefField`/
+`proc3ComponentWeights`/`procMaterial3DField`/`procMaterial3DHeight`/
+`procEvaluateMaterial3D` and the scalar `proc3DisplacementMeters`/
+`proc3NormalizedHeight` scene helpers are excluded, so the trace never
+evaluates shading fBm. The full procedural shading modules (`OctreeRaymarchShade`,
+`OctreeRaymarchWaterShade`) keep the complete evaluator and evaluate
+`proc3FamilyFields` once per `procEvaluateMaterial3D` call, reusing it for
+weights, relief, albedo, roughness and AO. Flat octree modules
+(`OctreeRaymarch*Flat.frag.spv`, `-DOCTREE_NO_PROCEDURAL_SDF`) exclude the
+procedural include and all `d.procedural`/`proc3*` branches completely and
+sample the baked texture arrays; the renderer selects flat modules for
+loaded-only frames and procedural shading modules for active procedural
+brushes (trace remains flat in Minimal flat because CSG geometry is disabled;
+procedural trace is used only when live procedural CSG is active). The
+renderer builds flat pipelines eagerly and procedural pipelines lazily, logging
+the selected `trace=<flat|procedural> shade=<flat|procedural>` variant once.
 
 `ProceduralMaterialScene.glsl` bridges brush indices and the world-space
 profile table (set 0 binding 45), computing `q = worldPos * proc3WorldScale`,
@@ -201,7 +224,19 @@ primary octree march is a **flat base surface** while the solid shading pass
 still evaluates the 3D material for albedo/roughness/AO. **Maximum** enables the
 master, restoring true 3D CSG marching; the Raymarch widget's **True
 displacement master** or `VULKAN_DISPLACEMENT=1` overrides the preset
-(`VULKAN_DISPLACEMENT=0` forces the flat march).
+(`VULKAN_DISPLACEMENT=0` forces the flat march). `MyApp::preRenderPass()` now
+feeds `ProceduralMaterialGenerator::setActiveSceneBrushes()` from the
+published raymarch table's raw referenced brush indices
+(`OctreeRaymarchTable::activeBrushIndices`, collected while building/splicing
+the table). The generator expands procedural brushes and explicit Texture Mixer
+entries with per-entry MSB through `MaterialMixLibrary`, with a conservative
+all-profile fallback only when unconfigured or an active procedural brush cannot
+be resolved. `hasActiveProceduralMaterials()` selects the
+full procedural shading modules whenever an active procedural profile is
+enabled; `hasActiveSdfMaterials()`/`maxSdfReliefMeters()` gate
+`ubo.displacementEnabled`/`displacementMaxBound` and the procedural trace
+variant (procedural CSG active). Loaded-only scenes therefore stay on the flat
+octree shader variants instead of activating every default profile.
 
 `ProceduralTextureFields.glsl` is now a thin generator adapter: it evaluates the
 same `procEvaluateMaterial3D()` at the canonical slice `q = (u, v, 0.5)` and
@@ -410,7 +445,13 @@ resident on frame 0. No octree or terrain rebuild is needed for widget edits.
    Minimal/Maximum preset displacement gates: Minimal ray-marches the flat base
    SDF, Maximum restores tessellation and true displacement / 3D SDF CSG).
 2. Headless Test scene loaded vs procedural brick (`base 57`) in the default Cube:
-   both load once, validation clean, screenshots differ.
+   both load once, validation clean, screenshots differ; the flat trace SPIR-V
+   size guard passes; loaded-only stays `trace=flat shade=flat` and never builds
+   procedural modules, while procedural Minimal flat selects
+   `trace=flat shade=procedural` (live 3D shading with the fast flat march).
+   `scripts/bench_procedural_testshape.sh` additionally runs the eight-case
+   loaded/procedural × default/fullscreen × Minimal-flat/`VULKAN_DISPLACEMENT=1`
+   TestShape matrix with trace/GPU budgets and variant assertions.
 3. Live brick parameter edit: no scene rebuild, regenerate ≥2 times via the
    throttled pump.
 4. Multi-material Grass/Sand Sphere: procedural entry A + loaded entry B

@@ -41,6 +41,19 @@ public:
     // back and clamps every later march to the nearest hit so far; the id
     // feeds the per-layer debug tint.
     std::vector<OctreeRaymarchRoot> layerRoots;
+    // Host-only active procedural brush bases (MSB stripped), one sorted list
+    // per layer root plus their sorted union, populated while building the
+    // table from stored node brush indices. Also stores the raw signed brush
+    // indices (-1 discard excluded) referenced by stored nodes so the CPU
+    // active-material gate can inspect explicit Texture Mixer entries that
+    // carry a procedural MSB even when the node brush itself is loaded. Used
+    // by the CPU variant/relief gate instead of scanning every catalogue
+    // profile. Never uploaded.
+    std::vector<std::vector<uint32_t>> layerProceduralBrushes;
+    std::vector<uint32_t> activeProceduralBrushes;
+    std::vector<std::vector<int32_t>> layerBrushIndices;
+    std::vector<int32_t> activeBrushIndices;
+    void rebuildActiveProceduralBrushes();
     // Monotonic revision. Bumped by the owner on every rebuild (including an
     // empty result) so stale per-slot uploads are cleared.
     uint64_t version = 0;

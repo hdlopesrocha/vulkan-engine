@@ -300,6 +300,55 @@ bool buildGpuTopologyInput(const Octree& tree, OctreeNode* chunk, const Bounding
 // Diagnostic counters for one layer slice. The full pass aggregates them into
 // its summary; the incremental path only rebuilds one slice, so it keeps the
 // dirty slice's counters for its own log line.
+//
+// Active procedural brush bases are collected while the slice is walked (one
+// branch per stored node) so the CPU variant gate never rescans the node table.
+using ProceduralBrushMask = std::array<uint64_t, 8>;  // bases 0..511
+
+void noteBrushIndices(ProceduralBrushMask& proceduralMask,
+                      ProceduralBrushMask& loadedMask, int brush) {
+    if (!isValidBrush(brush)) return;
+    const uint32_t base = static_cast<uint32_t>(brushBaseIndex(brush));
+    if (base >= 512u) return;
+    ProceduralBrushMask& target =
+        isProceduralBrush(brush) ? proceduralMask : loadedMask;
+    target[base >> 6] |= uint64_t(1) << (base & 63u);
+}
+
+std::vector<uint32_t> proceduralBrushBases(const ProceduralBrushMask& mask) {
+    std::vector<uint32_t> out;
+    for (uint32_t word = 0; word < mask.size(); ++word) {
+        uint64_t bits = mask[word];
+        while (bits != 0) {
+            const uint32_t bit = static_cast<uint32_t>(std::countr_zero(bits));
+            out.push_back(word * 64u + bit);
+            bits &= bits - 1;
+        }
+    }
+    return out;
+}
+
+std::vector<int32_t> referencedBrushIndices(
+    const ProceduralBrushMask& proceduralMask,
+    const ProceduralBrushMask& loadedMask) {
+    std::vector<int32_t> out;
+    for (uint32_t word = 0; word < proceduralMask.size(); ++word) {
+        uint64_t bits = proceduralMask[word] | loadedMask[word];
+        while (bits != 0) {
+            const uint32_t bit = static_cast<uint32_t>(std::countr_zero(bits));
+            const uint32_t base = word * 64u + bit;
+            const uint64_t bitMask = uint64_t(1) << bit;
+            if ((loadedMask[word] & bitMask) != 0)
+                out.push_back(static_cast<int32_t>(base));
+            if ((proceduralMask[word] & bitMask) != 0)
+                out.push_back(makeProceduralBrush(static_cast<int>(base)));
+            bits &= bits - 1;
+        }
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 struct LayerSliceStats {
     OctreeRaymarchRoot root;
     size_t nodesAdded = 0;
@@ -311,6 +360,8 @@ struct LayerSliceStats {
     size_t typeSdfMismatches = 0;
     size_t missingSurfaceChildren = 0;
     uint32_t maxDepth = 0;
+    ProceduralBrushMask proceduralBrushMask{};
+    ProceduralBrushMask loadedBrushMask{};
 };
 
 OctreeRaymarchNode makeRaymarchRecord(OctreeNode* node, const BoundingCube& cube) {
@@ -390,6 +441,8 @@ bool buildRaymarchLayerSlice(std::vector<OctreeRaymarchNode>& nodes,
     // the only place the table layout is touched.
     const uint32_t rootIndex = static_cast<uint32_t>(layerStart);
     nodes.push_back(makeRaymarchRecord(root, rootCube));
+    noteBrushIndices(stats.proceduralBrushMask, stats.loadedBrushMask,
+                     root->brushIndex);
     // kind: 0 = Solid (material shading), 1 = Water (water surface
     // shading). The march treats both roots identically; only the hit
     // shading differs.
@@ -501,6 +554,8 @@ bool buildRaymarchLayerSlice(std::vector<OctreeRaymarchNode>& nodes,
             const uint32_t childAbsoluteIndex =
                 static_cast<uint32_t>(layerStart + childVectorIndex);
             nodes.push_back(makeRaymarchRecord(child, childCube));
+            noteBrushIndices(stats.proceduralBrushMask, stats.loadedBrushMask,
+                             child->brushIndex);
             octree_raymarch::setChild(nodes, cur.vectorIndex, i,
                                       static_cast<int32_t>(childAbsoluteIndex));
             addSurfaceCube(childCube);
@@ -618,6 +673,11 @@ void appendSliceUnit(OctreeRaymarchTable& out, LayerSliceUnit& unit) {
                      std::make_move_iterator(unit.nodes.begin()),
                      std::make_move_iterator(unit.nodes.end()));
     out.layerRoots.push_back(unit.stats.root);
+    out.layerProceduralBrushes.push_back(
+        proceduralBrushBases(unit.stats.proceduralBrushMask));
+    out.layerBrushIndices.push_back(
+        referencedBrushIndices(unit.stats.proceduralBrushMask,
+                               unit.stats.loadedBrushMask));
     // Release the slice now: the merge thread then only ever holds the
     // growing table plus the units of the current batch.
     std::vector<OctreeRaymarchNode>().swap(unit.nodes);
@@ -1183,6 +1243,7 @@ bool LocalScene::buildRaymarchTablePass(OctreeRaymarchTable& out,
     // independent of the global cap. That is the precondition for the
     // incremental splice in buildRaymarchTableIncremental().
     out.incrementalSafe = !uniform && !overflow && prunedChildren == 0;
+    out.rebuildActiveProceduralBrushes();
 
     if (out.nodes.empty()) return false;
     const double buildMs = std::chrono::duration<double, std::milli>(
@@ -1333,6 +1394,14 @@ RaymarchBuildMode LocalScene::buildRaymarchTableIncremental(
         }
     }
     out.layerRoots[dirtyRoot] = stats.root;
+    if (out.layerProceduralBrushes.size() == out.layerRoots.size())
+        out.layerProceduralBrushes[dirtyRoot] =
+            proceduralBrushBases(stats.proceduralBrushMask);
+    if (out.layerBrushIndices.size() == out.layerRoots.size())
+        out.layerBrushIndices[dirtyRoot] =
+            referencedBrushIndices(stats.proceduralBrushMask,
+                                   stats.loadedBrushMask);
+    out.rebuildActiveProceduralBrushes();
 
     const double spliceMs = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - spliceStart).count();

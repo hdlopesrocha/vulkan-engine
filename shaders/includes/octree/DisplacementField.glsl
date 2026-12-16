@@ -31,7 +31,12 @@
 #include "../noise/Perlin.glsl"
 #include "../sdf/SdfNoise.glsl"
 #include "../../types/MaterialNamed.glsl"
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+// Flat octree variant: the live 3D procedural evaluator and its profile table
+// are excluded completely (no cold function graph or branches in the hot
+// shader). The procedural variant keeps the shared evaluator.
 #include "../procedural/ProceduralMaterialScene.glsl"
+#endif
 
 // Secondary-SDF combination modes (mirror types/SecondarySdfOperation.hpp).
 const int RM_SECONDARY_DISPLACE = 0;
@@ -154,6 +159,7 @@ RmDisplacement rmDisplacementParams(int material) {
     // the scene-wide profile table (set 0 binding 45). This is not a texture
     // height sample: the volumetric field is evaluated at the world-space
     // tile coordinate during every march step and at the hit normal stencil.
+#ifndef OCTREE_NO_PROCEDURAL_SDF
     if (brushIsProcedural(material)) {
         ProceduralTextureParamsGpu pp = proc3BrushParams(material);
         if (pp.componentB.w > 0.5) {
@@ -177,6 +183,7 @@ RmDisplacement rmDisplacementParams(int material) {
             return d;
         }
     }
+#endif
 
     MaterialNamed m = materialNamed(materials[brushBaseIndex(material)]);
 
@@ -318,8 +325,12 @@ bool rmSecondaryCsgActive(int material) {
 // True when a procedural brush is evaluated as a true 3D SDF CSG volume
 // (protruding/carved components) rather than a scalar surface offset.
 bool rmProceduralCsgActive(int material) {
+#ifdef OCTREE_NO_PROCEDURAL_SDF
+    return false;
+#else
     RmDisplacement d = rmDisplacementParams(material);
     return d.enabled && d.procedural;
+#endif
 }
 
 // True when the CSG surface is confined to the primary isosurface, i.e. the
@@ -1270,13 +1281,22 @@ float rmDisplacementValue(RmDisplacement d, MaterialNamed m, int material,
     if (!d.legacy && d.pattern > 0 && d.operation != RM_SECONDARY_DISPLACE)
         return 0.0;
 
+#ifndef OCTREE_NO_PROCEDURAL_SDF
     if (d.procedural) {
+#ifdef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+        // Geometry-only procedural variants (trace / march telemetry) never
+        // sample the scalar shading/relief helper; CSG uses
+        // procMaterial3DSolidWorld() in rmBaseFieldEx().
+        return 0.0;
+#else
         // True 3D SDF procedural field: q = worldPos * worldUVScale. The
         // evaluator returns signed relief in [-1,1]; multiply by the physical
         // metre amplitude and clamp to the conservative material bound.
         float relief = proc3DisplacementMeters(material, p, uvScale, 1.0);
         return clamp(relief, -d.amplitude, d.amplitude);
+#endif
     }
+#endif
 
     if (!d.legacy && d.pattern > 0) {
         float disp = rmPatternDisplacement(d, p);
@@ -1355,6 +1375,7 @@ float rmDisplacementWavelength(RmDisplacement d, vec2 uvScale,
     if (d.legacy) {
         return nodeSize / clamp(legacyTessLevels, 1.0, 64.0);
     }
+#ifndef OCTREE_NO_PROCEDURAL_SDF
     if (d.procedural) {
         // The 3D field repeats over one world tile (1 / uvScale); its cells,
         // wall thickness and shell relief set the smallest resolved feature.
@@ -1365,6 +1386,7 @@ float rmDisplacementWavelength(RmDisplacement d, vec2 uvScale,
         float reliefFeature = max(abs(d.amplitude) * 2.0, 1.0e-4);
         return max(min(cellFeature, reliefFeature), 1.0e-4);
     }
+#endif
     if (rmBlendActive(d)) {
         float repeat = max(d.patternRepeat, 1.0e-4);
         vec3 axis = d.patternAxisMode > 0 ? d.patternAxis : d.patternVelocity;

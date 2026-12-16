@@ -180,6 +180,21 @@ public:
     OctreeRaymarchRenderer() = default;
     ~OctreeRaymarchRenderer() override = default;
 
+    // Per-frame shader-variant request, set in MyApp::preRenderPass() from the
+    // active procedural brush set:
+    //   * `proceduralTrace` selects the procedural geometry-only trace/telemetry
+    //     module when a live 3D procedural SDF CSG field is active
+    //     (displacement master on + active procedural relief);
+    //   * `proceduralShade` selects the full procedural shading modules when
+    //     any active procedural brush evaluates the live 3D material shading.
+    // Loaded-only frames leave both false and never bind a procedural variant.
+    // The procedural pipelines/modules are compiled lazily on first request;
+    // the selected variant is logged once per change.
+    void setProceduralShaderRequired(bool proceduralTrace, bool proceduralShade) {
+        proceduralTraceRequested_ = proceduralTrace;
+        proceduralShadeRequested_ = proceduralShade;
+    }
+
     // Builds the set-2 layout/pool/sets, the fullscreen raymarch pipeline and
     // the lazy per-frame table buffers. Safe to call once; SceneRenderer owns
     // the lifetime.
@@ -380,8 +395,23 @@ private:
     void readVisibilityStats(VulkanApp* app);
     // Builds the small telemetry-only debug pipeline on first use. It is
     // deliberately deferred: normal frames run the split pair and never compile
-    // it. There is no monolithic full-shading fallback.
-    bool ensureTelemetryPipeline(VulkanApp* app);
+    // it. There is no monolithic full-shading fallback. Variant 0 = flat, 1 =
+    // procedural.
+    bool ensureTelemetryPipeline(VulkanApp* app, uint32_t variant);
+    // Shader variants: 0 = flat (OCTREE_NO_PROCEDURAL_SDF), 1 = procedural.
+    static constexpr uint32_t kShaderVariantFlat = 0;
+    static constexpr uint32_t kShaderVariantProcedural = 1;
+    static constexpr uint32_t kShaderVariantCount = 2;
+    // Variant compilation helpers. `compileLog` prints the per-pipeline
+    // compile time lines used by the T10 diagnostics.
+    bool buildTracePipeline(VulkanApp* app, uint32_t variant, bool compileLog);
+    bool buildShadePipelines(VulkanApp* app, uint32_t variant, bool compileLog);
+    void resolveShaderVariants(VulkanApp* app);
+    void logSelectedVariantOnce();
+    // Lazy procedural pipeline creation (only invoked when an active
+    // procedural brush requests that path).
+    bool ensureProceduralTracePipeline(VulkanApp* app);
+    bool ensureProceduralShadePipelines(VulkanApp* app);
     // True when the split pair can run for this slot/size this frame (pipelines,
     // descriptors, images, a bound table revision and a non-telemetry view).
     bool splitPathReady(uint32_t fi, uint32_t width, uint32_t height,
@@ -429,12 +459,21 @@ private:
     // table (~230 MB on Lisbon).
     bool publishHash_ = false;
 
-    VkPipeline telemetryPipeline_ = VK_NULL_HANDLE;
-    bool telemetryPipelineAttempted_ = false;
+    std::array<VkPipeline, kShaderVariantCount> telemetryPipeline_{};
+    std::array<bool, kShaderVariantCount> telemetryPipelineAttempted_{};
     bool loggedSplitUnavailable_ = false;
     bool loggedTelemetryUnavailable_ = false;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
-    // See setHiddenRootMask(). Re-pushed with every fullscreen march draw.
+    // Per-frame procedural variant requests (set in MyApp::preRenderPass())
+    // and the resolved active shader variants (0 flat / 1 procedural).
+    bool proceduralTraceRequested_ = false;
+    bool proceduralShadeRequested_ = false;
+    bool proceduralTraceAttempted_ = false;
+    bool proceduralShadeAttempted_ = false;
+    uint32_t activeTraceVariant_ = kShaderVariantFlat;
+    uint32_t activeShadeVariant_ = kShaderVariantFlat;
+    int loggedVariant_ = -1;
+    // See setHiddenRootMask(). Re-pushed with every fullscreen draw.
     uint32_t hiddenRootMask_ = 0;
     uint32_t visibleRootCount_ = 0xFFFFFFFFu;
     // T1 step-budget A/B knob (VULKAN_PRIMARY_STEPS), read once in init() and
@@ -459,11 +498,13 @@ private:
     uint32_t visibilityHeight_ = 0;
 
     // R1 split pair: pass 1 (march -> record + depth) and pass 2 (record ->
-    // colour). Both are fullscreen pipelines with no vertex input; pass 1 writes
-    // the three record attachments + depth, pass 2 writes only the solid colour.
-    VkPipeline tracePipeline_ = VK_NULL_HANDLE;
-    VkPipeline shadingPipeline_ = VK_NULL_HANDLE;
-    VkPipeline waterShadingPipeline_ = VK_NULL_HANDLE;
+    // colour), one pipeline per shader variant (flat / procedural). Pass 1
+    // writes the three record attachments + depth, pass 2 writes only solid
+    // colour. The flat variant is built in init(); the procedural variant is
+    // created lazily on first procedural request.
+    std::array<VkPipeline, kShaderVariantCount> tracePipeline_{};
+    std::array<VkPipeline, kShaderVariantCount> shadingPipeline_{};
+    std::array<VkPipeline, kShaderVariantCount> waterShadingPipeline_{};
     // Set 3: the hit record samplers. Separate from sets 0/1/2 so the existing
     // main/brush/octree layouts are untouched.
     VkDescriptorSetLayout hitRecordSetLayout_ = VK_NULL_HANDLE;

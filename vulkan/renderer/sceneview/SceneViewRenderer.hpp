@@ -56,6 +56,12 @@ public:
     // Share the immutable CPU revision across panes; only the descriptor
     // set/buffers are per-pane. The table must outlive every uploadTable() call.
     void setTable(std::shared_ptr<const OctreeRaymarchTable> table, uint64_t version);
+    // Select the flat/procedural octree shader variants for this pane's normal
+    // render path (procedural variant pipelines are compiled lazily on use).
+    void setProceduralShaderRequired(bool proceduralTrace, bool proceduralShade) {
+        if (raymarch_)
+            raymarch_->setProceduralShaderRequired(proceduralTrace, proceduralShade);
+    }
     bool hasTable() const { return hasTable_; }
     uint64_t tableVersion() const { return tableVersion_; }
     // Publish the CPU table into the frame slot. Call on the main thread after

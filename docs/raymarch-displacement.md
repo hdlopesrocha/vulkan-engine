@@ -1,10 +1,10 @@
 # True raymarched displacement mapping
 
-Status: implemented in the octree SDF raymarcher
-(`shaders/renderer/octree/OctreeRaymarch.frag`) and the shared field
-definition `shaders/includes/octree/DisplacementField.glsl`. Directional sun
-visibility is a per-hit SDF shadow ray that inherits the primary hit's exact
-effective LOD.
+Status: implemented in the octree SDF raymarcher (split flat/procedural
+`OctreeRaymarchTrace/Shade/WaterShade/Telemetry.frag` compile-time variants) and
+the shared field definition `shaders/includes/octree/DisplacementField.glsl`.
+Directional sun visibility is a per-hit SDF shadow ray that inherits the
+primary hit's exact effective LOD.
 
 This is real geometric displacement: the ray/surface intersection is moved, so
 silhouettes, depth, shadows, normals, AO and secondary rays all see the same
@@ -93,18 +93,42 @@ water secondary rays and `rmCanSkipDisplacedChild()` all sample the identical
 field. The declared waveform feature wavelength is
 `min(tile / (2 * patternCells), tile / 16, 2 * R)` with
 `tile = 1 / max(|uvScale|)`, using cheap analytic periodic 3D waves/primitives
-for structural geometry (periodic 3D fBm is reserved for shading detail
-colour/roughness). Shading evaluates `procEvaluateMaterial3D()` at the true
-CSG hit point for albedo/roughness/AO and component percentages. The raster
+for structural geometry (one periodic 3D fBm is reserved for shading detail
+colour/roughness; the grain channel uses the analytic periodic `proc3Wave1`).
+Shading evaluates `procEvaluateMaterial3D()` at the true CSG hit point for
+albedo/roughness/AO and component percentages, building `Proc3Fields` once and
+reusing it for weights/relief/colour/roughness/AO. The raster
 TES `applyDisplacement()` / `materialDisplacementLod()` helpers remain a
 bounded scalar fallback for non-ray-marched geometry; the octree raymarcher is
 the authoritative terrain path. The baked texture arrays remain fallback/
 preview when the live 3D path or global displacement is disabled.
-`MyApp::preRenderPass()` folds the generator's `maxSdfReliefMeters()` into
-`ubo.displacementMaxBound` and the global `displacementEnabled` gate. The
-Minimal preset leaves that gate off, so its primary march is the flat base
-surface; choose Maximum or enable the True displacement master to ray-march
-the live 3D CSG materials.
+`MyApp::preRenderPass()` passes the active procedural/raw brush indices from the
+published raymarch table to the generator, folds the active
+`maxSdfReliefMeters()` into `ubo.displacementMaxBound` and the global
+`displacementEnabled` gate, and selects the octree shader variant from the same
+active procedural state. The Minimal preset leaves that gate off, so its
+primary march is the flat base surface; choose Maximum or enable the True
+displacement master to ray-march the live 3D CSG materials.
+
+**Compile-time flat/procedural octree shader variants.** The octree entry
+points are built as flat modules (`OCTREE_NO_PROCEDURAL_SDF`) that exclude
+`ProceduralMaterialScene.glsl`/`ProceduralMaterial3D.glsl` and every
+`d.procedural`/`proc3*` branch from `DisplacementField.glsl`,
+`RaymarchPrelude.glsl`, `solid/Displacement.glsl` and
+`MaterialMixSample.glsl`, plus full procedural modules. Procedural
+trace/telemetry modules additionally define `OCTREE_PROCEDURAL_GEOMETRY_ONLY`:
+only the geometry solid/gap evaluator (`procMaterial3DSolidWorld`) is compiled,
+with shading fBm, `Proc3Sample` and the full material evaluator removed, so the
+trace never computes shading noise. `MyApp::preRenderPass()` selects the
+variants from the active procedural set: loaded-only scenes stay
+`trace=flat shade=flat` and never build or bind a procedural module; procedural
+Minimal flat uses `trace=flat shade=procedural` (fast flat geometry march plus
+live 3D material shading); active procedural CSG uses
+`trace=procedural shade=procedural`. The renderer builds the flat pipelines in
+`init()` and lazily builds the procedural pipelines on first request, logging
+the selected variant once. `scripts/bench_procedural_testshape.sh` guards the
+trace SPIR-V sizes (flat <=330,000 B, procedural <=420,000 B, flat smaller) and
+the TestShape loaded/procedural default/fullscreen flat budgets.
 
 ### Material controls
 
@@ -678,8 +702,9 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
 | `shaders/includes/octree/DisplacementField.glsl` | Shared field/material sampling/wavelength, blend math, star field |
 | `shaders/includes/octree/RaymarchPrelude.glsl` | Camera march, LOD-locked SDF shadow ray, CSG step, cross-node hit |
 | `shaders/includes/octree/RaymarchShadeBody.glsl` | Hit shading and debug views |
-| `shaders/renderer/octree/OctreeRaymarchTrace.frag`, `OctreeRaymarchShade.frag`, `OctreeRaymarchWaterShade.frag` | Split trace + solid/water shading path |
-| `shaders/renderer/octree/OctreeRaymarchTelemetry.frag` | March-only displacement telemetry views (lazy pipeline, no shading body). `OctreeRaymarch.frag` is dormant and not built. |
+| `shaders/renderer/octree/OctreeRaymarchTrace.frag`, `OctreeRaymarchShade.frag`, `OctreeRaymarchWaterShade.frag` | Split trace + solid/water shading path, built as flat (`*Flat.frag.spv`, `OCTREE_NO_PROCEDURAL_SDF`) and full procedural variants; trace/telemetry procedural modules are geometry-only |
+| `shaders/renderer/octree/OctreeRaymarchTelemetry.frag` | March-only displacement telemetry views (lazy pipeline, no shading body), flat and procedural geometry-only variants. `OctreeRaymarch.frag` is dormant and not built. |
+| `shaders/includes/procedural/ProceduralMaterial3D.glsl` | True 3D composite evaluator; `OCTREE_PROCEDURAL_GEOMETRY_ONLY` compiles out shading fBm/albedo/relief helpers and styling-only bump/accent-mask work for the march-only trace/telemetry variants |
 | `shaders/includes/RayVisibility.glsl` | Per-pixel visibility/opacity map, class-aware rejection and early termination |
 | `vulkan/renderer/octree/OctreeRaymarchRenderer.*` | Node-table pipeline + record path |
 | `widgets/textures/MaterialsTab.cpp` | Material/texture and pattern displacement editor |
@@ -691,3 +716,4 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
 | `docs/secondary_sdf_blending.md` | Blend/star technical report |
 | `scripts/test_raymarch_displacement.sh` | Headless A/B + secondary-SDF/blend validation test |
 | `scripts/bench_raymarch_displacement.sh` | Timing A/B |
+| `scripts/bench_procedural_testshape.sh` | Loaded/procedural TestShape Cube default/fullscreen Minimal-flat and displacement benchmark + trace SPIR-V size guard and variant-binding assertions |

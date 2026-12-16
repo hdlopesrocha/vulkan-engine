@@ -2697,6 +2697,8 @@ void MyApp::prepareSceneViewFrame(uint32_t frameIdx) {
             emitter.enabled ? emitter.range : 0.0f);
         state.renderer->writeFrameUbo(frameIdx, paneUbo, viewProj,
                                       viewCamera.getPosition());
+        state.renderer->setProceduralShaderRequired(proceduralShaderTrace_,
+                                                    proceduralShaderShade_);
         state.renderer->uploadTable(frameIdx);
     }
 }

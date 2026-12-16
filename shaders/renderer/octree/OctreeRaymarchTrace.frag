@@ -31,8 +31,11 @@
 // trilinear interface normal for water), so pass 2 does not recompute it.
 
 // Pass 1 only marches; it never shades, so it never launches bounce rays.
+// The procedural geometry-only path is enough here: the trace never evaluates
+// the shading-only procedural fBm/albedo evaluator.
 #define OCTREE_NO_DIFFUSE_GI 1
 #define SURFACE_MAPPING_DISABLED 1
+#define OCTREE_PROCEDURAL_GEOMETRY_ONLY 1
 
 #include "../../includes/octree/RaymarchPrelude.glsl"
 

@@ -2,7 +2,9 @@
 #define MATERIAL_MIX_SAMPLE_GLSL
 
 #include "MaterialMixCore.glsl"
+#ifndef OCTREE_NO_PROCEDURAL_SDF
 #include "../procedural/ProceduralMaterialScene.glsl"
+#endif
 
 // Per-corner evaluation of the hierarchical material mix: resolves the brush's
 // contributions once, then samples each contribution's albedo/normal and the
@@ -89,10 +91,16 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             const vec2 buv = dominantMappingUV(mw, bsx, bsy, bsz);
             const MaterialNamed bmat = materialNamed(materials[brushBaseIndex(bc.material)]);
             // Procedural materials use their live 3D SDF relief field as the
-            // bump gate; loaded materials keep the height-array fetch.
+            // bump gate; loaded materials keep the height-array fetch. The
+            // flat shader variant evaluates the baked height layer for all.
+#ifndef OCTREE_NO_PROCEDURAL_SDF
             const float h = proc3BrushEnabled(bc.material)
                 ? proc3NormalizedHeight(bc.material, pos, uvScale, bc.scale)
                 : texture(heightArray, vec3(buv, float(brushLayer(bc.material)))).r;
+#else
+            const float h = texture(heightArray,
+                                    vec3(buv, float(brushLayer(bc.material)))).r;
+#endif
             bumpHeights[i] = clamp(h, 0.0, 1.0) * max(bmat.bumpMixScale, 0.0) +
                              bmat.bumpMixBias;
             lowest = min(lowest, bumpHeights[i]);
@@ -147,10 +155,11 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         // roughness and AO come from the same 3D composition that displaces
         // the ray-marched surface; the hit normal already contains the SDF
         // relief normal from rmDisplacedNormal().
-        const bool p3 = proc3BrushEnabled(m);
         vec4 albedoAlpha;
         float procRough = 0.0;
         float procAo = 1.0;
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+        const bool p3 = proc3BrushEnabled(m);
         if (p3) {
             ProceduralTextureParamsGpu pp = proc3BrushParams(m);
             vec3 q3 = proc3TileCoord(pos, uvScale, s);
@@ -158,7 +167,11 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             albedoAlpha = vec4(ps.albedo, 1.0);
             procRough = ps.roughness;
             procAo = ps.ao;
-        } else {
+        } else
+#else
+        const bool p3 = false;
+#endif
+        {
             albedoAlpha = surfaceMapped
                 ? computeSurfaceMappedAlbedoAlpha(m, sx)
                 : computeTriplanarAlbedoAlphaUVs(mw, m, sx, sy, sz);

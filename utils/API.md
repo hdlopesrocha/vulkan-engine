@@ -70,15 +70,20 @@ Applies a `GraphicsQuality` preset to global `Settings`; per-layer `WaterSetting
 
 CPU-side owner of one raymarch table revision, handed to `OctreeRaymarchRenderer` for per-frame-slot upload.
 - `static constexpr uint32_t FLAG_LEAF = 1u`, `FLAG_PAYLOAD = 1u << 1`, `PRUNED_CHILD_SHIFT = 8u`, `CHILD_TYPE_SHIFT = 16u` — `meta.w` packing flags shared with `RaymarchNodeRecord.glsl`.
-- `void clear()` — clears the table and roots, including the host-only build provenance.
+- `void clear()` — clears the table, roots, per-layer/active procedural brush lists and the host-only build provenance.
 - `uint32_t append(const OctreeRaymarchNode& node)` — appends a record and returns its index; patch parent links afterwards because the vector may reallocate.
 - `void setChild(uint32_t parent, int slot, int32_t child)` — sets a stored child index.
 - `void setPrunedChild(uint32_t parent, int slot)` — marks a child pruned by the node cap.
 - `void setChildType(uint32_t parent, int slot, uint32_t type)` — packs a non-surface child's SpaceType.
+- `rebuildActiveProceduralBrushes()` — rebuilds `activeProceduralBrushes` and `activeBrushIndices` as the sorted unique unions of `layerProceduralBrushes` and `layerBrushIndices` (called at the end of full/incremental table builds).
 - `namespace octree_raymarch`: `setChild`, `setPrunedChild`, `setChildType` free functions on a plain `std::vector<OctreeRaymarchNode>` — the same absolute-child contract, used by the slice builder before the splice.
 - `uint64_t octreeRaymarchTableHash(const OctreeRaymarchTable& table)` — FNV-1a over the uploaded node/root bytes; used by the build log and the incremental-vs-full verification.
 - `std::vector<OctreeRaymarchNode> nodes` — stored surface nodes.
 - `std::vector<OctreeRaymarchRoot> layerRoots` — one root per rendered layer.
+- `std::vector<std::vector<uint32_t>> layerProceduralBrushes` — host-only sorted procedural brush base indices (MSB stripped) referenced by each layer slice, aligned with `layerRoots`; populated while walking stored nodes in `LocalScene::buildRaymarchLayerSlice()` / spliced incrementally.
+- `std::vector<uint32_t> activeProceduralBrushes` — host-only sorted union of the per-layer procedural brush bases.
+- `std::vector<std::vector<int32_t>> layerBrushIndices` — host-only raw signed brush indices (MSB preserved, including loaded brushes; DISCARD excluded) referenced by each layer slice, aligned with `layerRoots`.
+- `std::vector<int32_t> activeBrushIndices` — host-only sorted unique union of raw referenced brush indices; used by `MyApp::preRenderPass()` to sync `ProceduralMaterialGenerator::setActiveSceneBrushes()` so explicit Texture Mixer entries with per-entry MSB are also detected, and to choose the octree shader variant without scanning all catalogue profiles.
 - `uint64_t version = 0` — monotonic revision bumped on every rebuild.
 - `bool incrementalSafe = false` — host-only: true only after a plain uncapped/global-budget build with no pruned surface child, i.e. every layer slice is independent of the global cap.
 - `uint64_t layerSignature = 0` — host-only FNV-1a of the rendered layer list (ids, renderer kinds, enabled/impostor gates, octree pointers); the incremental builder requires an exact match.

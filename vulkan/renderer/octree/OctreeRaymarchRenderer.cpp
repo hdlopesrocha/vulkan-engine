@@ -92,6 +92,31 @@ constexpr std::array<const char*, 6> kPipelineModules = {
     "shaders/computation/octree/OctreeDerive.comp.spv",
 };
 
+// Compile-time octree shader variant modules (index 0 = flat, 1 = procedural).
+// The flat modules are compiled with -DOCTREE_NO_PROCEDURAL_SDF; the
+// procedural modules are the base sources (with the trace/telemetry source
+// additionally compiled geometry-only for the march field).
+constexpr std::array<const char*, 2> kTraceModulePaths = {
+    "shaders/renderer/octree/OctreeRaymarchTraceFlat.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchTrace.frag.spv",
+};
+constexpr std::array<const char*, 2> kShadeModulePaths = {
+    "shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchShade.frag.spv",
+};
+constexpr std::array<const char*, 2> kWaterShadeModulePaths = {
+    "shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchWaterShade.frag.spv",
+};
+constexpr std::array<const char*, 2> kTelemetryModulePaths = {
+    "shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchTelemetry.frag.spv",
+};
+
+const char* shaderVariantName(uint32_t variant) {
+    return variant == 0u ? "flat" : "procedural";
+}
+
 struct ModuleFingerprint {
     const char* path = nullptr;
     VkDeviceSize bytes = 0;  // 0 = not readable from the CWD
@@ -432,10 +457,6 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
     }
 
     try {
-        ShaderStage vertStage(
-            app->getOrCreateShaderModule("shaders/renderer/Fullscreen.vert.spv"),
-            VK_SHADER_STAGE_VERTEX_BIT);
-
         std::vector<VkDescriptorSetLayout> setLayouts = {
             app->getDescriptorSetLayout(),
             app->getBrushParamsDescriptorSetLayout(),
@@ -465,49 +486,7 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                                              "OctreeRaymarchRenderer: pipelineLayout");
         }
 
-        // The small march-telemetry debug module is built lazily on the first
-        // of the five displacement debug views; normal frames only compile the
-        // split trace/shade pair below.
-        std::cout << "[OctreeRaymarchRenderer] march-telemetry pipeline deferred "
-                     "(compiled only for the five displacement debug views)"
-                  << std::endl;
-
-        // ── R1 pass 1: traversal (march -> hit record + depth) ─────────────
-        // Its fragment writes the three RGBA32F record attachments (locations
-        // 0..2) and gl_FragDepth, so the pipeline declares three identical
-        // colour formats and the solid depth format. Depth test/write stay on:
-        // this pass owns the depth contract, exactly like the single pass did.
-        // Announce the compile first: on a cold cache (or after a shader edit
-        // that defeats RADV's optimizer) the driver can sit here for minutes,
-        // and without this line the run log simply stops at the march-telemetry
-        // report above.
-        std::cout << "[OctreeRaymarchRenderer] compiling split traversal "
-                     "pipeline..." << std::endl;
-        const auto traceCompileStart = std::chrono::steady_clock::now();
-        ShaderStage traceStage(
-            app->getOrCreateShaderModule(
-                "shaders/renderer/octree/OctreeRaymarchTrace.frag.spv"),
-            VK_SHADER_STAGE_FRAGMENT_BIT);
-
-        RendererUtils::FullscreenPipelineOpts traceOpts{};
-        traceOpts.depthTestEnable = true;
-        traceOpts.depthWriteEnable = true;
-        traceOpts.depthCompareOp = VK_COMPARE_OP_LESS;
-        traceOpts.colorFormats.assign(HIT_RECORD_ATTACHMENTS, HIT_RECORD_FORMAT);
-        tracePipeline_ = RendererUtils::buildFullscreenPipeline(
-            app->getDevice(), app, HIT_RECORD_FORMAT, VK_FORMAT_D32_SFLOAT,
-            pipelineLayout_, { vertStage.info, traceStage.info }, traceOpts,
-            "OctreeRaymarchRenderer: hit record traversal");
-        // T10: the traversal fragment is the SDF march itself, so its compile
-        // time is the one the 364 s report measured. Report it on its own line
-        // (ms, default verbosity) instead of only in the combined split total.
-        std::cout << "[OctreeRaymarchRenderer] traversal pipeline=" << tracePipeline_
-                  << " (compiled in " << elapsedMs(traceCompileStart) << " ms)"
-                  << std::endl;
-
-        // ── R1 pass 2: shading (hit record -> final colour) ───────────────
-        // Set 3 was created above (record textures + visibility map/stats).
-        // The shading pipeline layout uses the same four sets as traversal.
+        // Sharing layout for the two shading pipelines.
         std::vector<VkDescriptorSetLayout> shadingSetLayouts = setLayouts;
         {
             VkPipelineLayoutCreateInfo layoutInfo{};
@@ -524,67 +503,24 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                                              "OctreeRaymarchRenderer: shadingLayout");
         }
 
-        ShaderStage shadeStage(
-            app->getOrCreateShaderModule(
-                "shaders/renderer/octree/OctreeRaymarchShade.frag.spv"),
-            VK_SHADER_STAGE_FRAGMENT_BIT);
-
-        RendererUtils::FullscreenPipelineOpts shadeOpts{};
-        // Pass 1 already wrote the depth of every shaded pixel; a LESS test
-        // against that equal value would reject every fragment, so the shading
-        // pass neither tests nor writes depth (the scope still carries the
-        // depth attachment for the droplets/debug draws that follow).
-        shadeOpts.depthTestEnable = false;
-        shadeOpts.depthWriteEnable = false;
-        shadeOpts.depthCompareOp = VK_COMPARE_OP_ALWAYS;
-        shadeOpts.colorFormats = { app->getSwapchainImageFormat() };
-        std::cout << "[OctreeRaymarchRenderer] compiling split shading "
-                     "pipeline..." << std::endl;
-        const auto shadeCompileStart = std::chrono::steady_clock::now();
-        shadingPipeline_ = RendererUtils::buildFullscreenPipeline(
-            app->getDevice(), app, app->getSwapchainImageFormat(),
-            VK_FORMAT_D32_SFLOAT, shadingLayout_, { vertStage.info, shadeStage.info },
-            shadeOpts, "OctreeRaymarchRenderer: hit record shading");
-        // T10: pass 2 compiles the shared shading body on its own; a cache miss
-        // here is independent of the traversal miss, so report it separately.
-        std::cout << "[OctreeRaymarchRenderer] shading pipeline=" << shadingPipeline_
-                  << " (compiled in " << elapsedMs(shadeCompileStart) << " ms)"
+        // The small march-telemetry debug module is built lazily on the first
+        // of the five displacement debug views; normal frames only compile the
+        // split trace/shade pair below. The flat octree variants are built
+        // eagerly; the procedural geometry/shading variants are created lazily
+        // on their first request.
+        std::cout << "[OctreeRaymarchRenderer] march-telemetry pipeline deferred "
+                     "(compiled only for the five displacement debug views)"
                   << std::endl;
 
-        // ── Split water shading pipeline ────────────────────────────────────
-        // The solid shading shader compiles only the primary solid path; water
-        // hits are shaded by this smaller companion module (same set layout,
-        // push constants and depth-disabled state, discarding non-water pixels).
-        // Splitting keeps each shader's inlined call graph small enough for
-        // bounded RADV cold-compile memory on the engine's largest modules.
-        std::cout << "[OctreeRaymarchRenderer] compiling split water shading "
-                     "pipeline..." << std::endl;
-        const auto waterShadeCompileStart = std::chrono::steady_clock::now();
-        ShaderStage waterShadeStage(
-            app->getOrCreateShaderModule(
-                "shaders/renderer/octree/OctreeRaymarchWaterShade.frag.spv"),
-            VK_SHADER_STAGE_FRAGMENT_BIT);
-        if (waterShadeStage.info.module != VK_NULL_HANDLE) {
-            waterShadingPipeline_ = RendererUtils::buildFullscreenPipeline(
-                app->getDevice(), app, app->getSwapchainImageFormat(),
-                VK_FORMAT_D32_SFLOAT, shadingLayout_,
-                { vertStage.info, waterShadeStage.info }, shadeOpts,
-                "OctreeRaymarchRenderer: water shading");
-            std::cout << "[OctreeRaymarchRenderer] water shading pipeline="
-                      << waterShadingPipeline_ << " (compiled in "
-                      << elapsedMs(waterShadeCompileStart) << " ms)"
-                      << std::endl;
-        } else {
-            std::cerr << "[OctreeRaymarchRenderer] missing "
-                         "OctreeRaymarchWaterShade.frag.spv; split water "
-                         "shading unavailable." << std::endl;
+        // Build the flat split trace/shade pair eagerly. The procedural variant
+        // (base source modules) is lazy; loaded-only scenes never compile it.
+        if (!buildTracePipeline(app, kShaderVariantFlat, true) ||
+            !buildShadePipelines(app, kShaderVariantFlat, true)) {
+            throw std::runtime_error("flat octree shader variant unavailable");
         }
-
-        // The app owns the modules; do not destroy them with the stage holder.
-        vertStage.info.module = VK_NULL_HANDLE;
-        traceStage.info.module = VK_NULL_HANDLE;
-        shadeStage.info.module = VK_NULL_HANDLE;
-        waterShadeStage.info.module = VK_NULL_HANDLE;
+        activeTraceVariant_ = kShaderVariantFlat;
+        activeShadeVariant_ = kShaderVariantFlat;
+        logSelectedVariantOnce();
 
         // Per-frame-in-flight hit records at the solid target size. Failure is
         // non-fatal: splitPathReady() then skips terrain frames; there is no
@@ -599,8 +535,9 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                   << e.what() << "); split raymarch disabled (terrain skipped)."
                   << std::endl;
     }
-    if (tracePipeline_ == VK_NULL_HANDLE || shadingPipeline_ == VK_NULL_HANDLE ||
-        waterShadingPipeline_ == VK_NULL_HANDLE ||
+    if (tracePipeline_[kShaderVariantFlat] == VK_NULL_HANDLE ||
+        shadingPipeline_[kShaderVariantFlat] == VK_NULL_HANDLE ||
+        waterShadingPipeline_[kShaderVariantFlat] == VK_NULL_HANDLE ||
         shadingLayout_ == VK_NULL_HANDLE) {
         loggedSplitUnavailable_ = true;
         std::cerr << "[OctreeRaymarchRenderer] split traversal/shading unavailable; "
@@ -687,6 +624,193 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
 
 }
 
+bool OctreeRaymarchRenderer::buildTracePipeline(VulkanApp* app, uint32_t variant,
+                                                bool compileLog) {
+    if (!app || variant >= kShaderVariantCount ||
+        pipelineLayout_ == VK_NULL_HANDLE)
+        return false;
+    const char* vertPath = "shaders/renderer/Fullscreen.vert.spv";
+    const char* path = kTraceModulePaths[variant];
+    ShaderStage vertStage(app->getOrCreateShaderModule(vertPath),
+                          VK_SHADER_STAGE_VERTEX_BIT);
+    ShaderStage traceStage(app->getOrCreateShaderModule(path),
+                           VK_SHADER_STAGE_FRAGMENT_BIT);
+    if (vertStage.info.module == VK_NULL_HANDLE ||
+        traceStage.info.module == VK_NULL_HANDLE) {
+        std::cerr << "[OctreeRaymarchRenderer] missing "
+                  << (vertStage.info.module == VK_NULL_HANDLE ? vertPath : path)
+                  << "; " << shaderVariantName(variant)
+                  << " traversal pipeline unavailable." << std::endl;
+        return false;
+    }
+    // Announce the compile first: on a cold cache (or after a shader edit
+    // that defeats RADV's optimizer) the driver can sit here for minutes,
+    // and without this line the run log simply stops at the previous line.
+    if (compileLog) {
+        std::cout << "[OctreeRaymarchRenderer] compiling split traversal pipeline ("
+                  << shaderVariantName(variant) << ")..." << std::endl;
+    }
+    const auto compileStart = std::chrono::steady_clock::now();
+    RendererUtils::FullscreenPipelineOpts traceOpts{};
+    traceOpts.depthTestEnable = true;
+    traceOpts.depthWriteEnable = true;
+    traceOpts.depthCompareOp = VK_COMPARE_OP_LESS;
+    traceOpts.colorFormats.assign(HIT_RECORD_ATTACHMENTS, HIT_RECORD_FORMAT);
+    tracePipeline_[variant] = RendererUtils::buildFullscreenPipeline(
+        app->getDevice(), app, HIT_RECORD_FORMAT, VK_FORMAT_D32_SFLOAT,
+        pipelineLayout_, { vertStage.info, traceStage.info }, traceOpts,
+        "OctreeRaymarchRenderer: hit record traversal");
+    // The app owns the shader modules; do not let the stage holder destroy
+    // them.
+    vertStage.info.module = VK_NULL_HANDLE;
+    traceStage.info.module = VK_NULL_HANDLE;
+    if (compileLog) {
+        std::cout << "[OctreeRaymarchRenderer] traversal pipeline="
+                  << tracePipeline_[variant] << " (" << shaderVariantName(variant)
+                  << ", compiled in " << elapsedMs(compileStart) << " ms)"
+                  << std::endl;
+    }
+    return tracePipeline_[variant] != VK_NULL_HANDLE;
+}
+
+bool OctreeRaymarchRenderer::buildShadePipelines(VulkanApp* app, uint32_t variant,
+                                                 bool compileLog) {
+    if (!app || variant >= kShaderVariantCount ||
+        shadingLayout_ == VK_NULL_HANDLE)
+        return false;
+    const char* vertPath = "shaders/renderer/Fullscreen.vert.spv";
+    const char* shadePath = kShadeModulePaths[variant];
+    const char* waterPath = kWaterShadeModulePaths[variant];
+    ShaderStage vertStage(app->getOrCreateShaderModule(vertPath),
+                          VK_SHADER_STAGE_VERTEX_BIT);
+    if (vertStage.info.module == VK_NULL_HANDLE) {
+        std::cerr << "[OctreeRaymarchRenderer] missing " << vertPath << "; "
+                  << shaderVariantName(variant) << " shading unavailable."
+                  << std::endl;
+        return false;
+    }
+
+    ShaderStage shadeStage(app->getOrCreateShaderModule(shadePath),
+                           VK_SHADER_STAGE_FRAGMENT_BIT);
+    if (shadeStage.info.module == VK_NULL_HANDLE) {
+        std::cerr << "[OctreeRaymarchRenderer] missing " << shadePath << "; "
+                  << shaderVariantName(variant) << " shading unavailable."
+                  << std::endl;
+        vertStage.info.module = VK_NULL_HANDLE;
+        return false;
+    }
+    RendererUtils::FullscreenPipelineOpts shadeOpts{};
+    // Pass 1 already wrote the depth of every shaded pixel; a LESS test
+    // against that equal value would reject every fragment, so the shading
+    // pass neither tests nor writes depth (the scope still carries the
+    // depth attachment for the droplets/debug draws that follow).
+    shadeOpts.depthTestEnable = false;
+    shadeOpts.depthWriteEnable = false;
+    shadeOpts.depthCompareOp = VK_COMPARE_OP_ALWAYS;
+    shadeOpts.colorFormats = { app->getSwapchainImageFormat() };
+    if (compileLog) {
+        std::cout << "[OctreeRaymarchRenderer] compiling split shading pipeline ("
+                  << shaderVariantName(variant) << ")..." << std::endl;
+    }
+    const auto shadeCompileStart = std::chrono::steady_clock::now();
+    shadingPipeline_[variant] = RendererUtils::buildFullscreenPipeline(
+        app->getDevice(), app, app->getSwapchainImageFormat(),
+        VK_FORMAT_D32_SFLOAT, shadingLayout_, { vertStage.info, shadeStage.info },
+        shadeOpts, "OctreeRaymarchRenderer: hit record shading");
+    if (compileLog) {
+        std::cout << "[OctreeRaymarchRenderer] shading pipeline="
+                  << shadingPipeline_[variant] << " ("
+                  << shaderVariantName(variant) << ", compiled in "
+                  << elapsedMs(shadeCompileStart) << " ms)" << std::endl;
+    }
+
+    if (compileLog) {
+        std::cout << "[OctreeRaymarchRenderer] compiling split water shading pipeline ("
+                  << shaderVariantName(variant) << ")..." << std::endl;
+    }
+    const auto waterCompileStart = std::chrono::steady_clock::now();
+    ShaderStage waterShadeStage(app->getOrCreateShaderModule(waterPath),
+                                VK_SHADER_STAGE_FRAGMENT_BIT);
+    if (waterShadeStage.info.module != VK_NULL_HANDLE) {
+        waterShadingPipeline_[variant] = RendererUtils::buildFullscreenPipeline(
+            app->getDevice(), app, app->getSwapchainImageFormat(),
+            VK_FORMAT_D32_SFLOAT, shadingLayout_,
+            { vertStage.info, waterShadeStage.info }, shadeOpts,
+            "OctreeRaymarchRenderer: water shading");
+        if (compileLog) {
+            std::cout << "[OctreeRaymarchRenderer] water shading pipeline="
+                      << waterShadingPipeline_[variant] << " ("
+                      << shaderVariantName(variant) << ", compiled in "
+                      << elapsedMs(waterCompileStart) << " ms)" << std::endl;
+        }
+    } else {
+        std::cerr << "[OctreeRaymarchRenderer] missing " << waterPath
+                  << "; split water shading unavailable." << std::endl;
+    }
+    vertStage.info.module = VK_NULL_HANDLE;
+    shadeStage.info.module = VK_NULL_HANDLE;
+    waterShadeStage.info.module = VK_NULL_HANDLE;
+    return shadingPipeline_[variant] != VK_NULL_HANDLE &&
+           waterShadingPipeline_[variant] != VK_NULL_HANDLE;
+}
+
+bool OctreeRaymarchRenderer::ensureProceduralTracePipeline(VulkanApp* app) {
+    if (tracePipeline_[kShaderVariantProcedural] != VK_NULL_HANDLE) return true;
+    if (proceduralTraceAttempted_) return false;
+    proceduralTraceAttempted_ = true;
+    return buildTracePipeline(app, kShaderVariantProcedural, true);
+}
+
+bool OctreeRaymarchRenderer::ensureProceduralShadePipelines(VulkanApp* app) {
+    if (shadingPipeline_[kShaderVariantProcedural] != VK_NULL_HANDLE &&
+        waterShadingPipeline_[kShaderVariantProcedural] != VK_NULL_HANDLE)
+        return true;
+    if (proceduralShadeAttempted_) return false;
+    proceduralShadeAttempted_ = true;
+    return buildShadePipelines(app, kShaderVariantProcedural, true);
+}
+
+void OctreeRaymarchRenderer::resolveShaderVariants(VulkanApp* app) {
+    if (!app) return;
+    if (proceduralTraceRequested_ &&
+        tracePipeline_[kShaderVariantProcedural] == VK_NULL_HANDLE &&
+        !proceduralTraceAttempted_) {
+        ensureProceduralTracePipeline(app);
+    }
+    if (proceduralShadeRequested_ &&
+        (shadingPipeline_[kShaderVariantProcedural] == VK_NULL_HANDLE ||
+         waterShadingPipeline_[kShaderVariantProcedural] == VK_NULL_HANDLE) &&
+        !proceduralShadeAttempted_) {
+        ensureProceduralShadePipelines(app);
+    }
+    activeTraceVariant_ =
+        (proceduralTraceRequested_ &&
+         tracePipeline_[kShaderVariantProcedural] != VK_NULL_HANDLE)
+            ? kShaderVariantProcedural
+            : kShaderVariantFlat;
+    activeShadeVariant_ =
+        (proceduralShadeRequested_ &&
+         shadingPipeline_[kShaderVariantProcedural] != VK_NULL_HANDLE &&
+         waterShadingPipeline_[kShaderVariantProcedural] != VK_NULL_HANDLE)
+            ? kShaderVariantProcedural
+            : kShaderVariantFlat;
+    logSelectedVariantOnce();
+}
+
+void OctreeRaymarchRenderer::logSelectedVariantOnce() {
+    const int key =
+        (activeTraceVariant_ == kShaderVariantProcedural ? 2 : 0) |
+        (activeShadeVariant_ == kShaderVariantProcedural ? 1 : 0);
+    if (loggedVariant_ == key) return;
+    loggedVariant_ = key;
+    std::cout << "[OctreeRaymarchRenderer] shader variant trace="
+              << shaderVariantName(activeTraceVariant_)
+              << " shade=" << shaderVariantName(activeShadeVariant_)
+              << " selected (procedural variants are built lazily only for "
+                 "active procedural materials; loaded-only frames stay flat)"
+              << std::endl;
+}
+
 void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     if (app) {
         for (auto& revision : revisions_)
@@ -728,15 +852,22 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     // creation and destroyed by it at shutdown (same contract as the other
     // renderers).
     setLayout_ = VK_NULL_HANDLE;
-    telemetryPipeline_ = VK_NULL_HANDLE;
-    telemetryPipelineAttempted_ = false;
+    telemetryPipeline_.fill(VK_NULL_HANDLE);
+    telemetryPipelineAttempted_.fill(false);
+    proceduralTraceRequested_ = false;
+    proceduralShadeRequested_ = false;
+    proceduralTraceAttempted_ = false;
+    proceduralShadeAttempted_ = false;
+    activeTraceVariant_ = kShaderVariantFlat;
+    activeShadeVariant_ = kShaderVariantFlat;
+    loggedVariant_ = -1;
     loggedSplitUnavailable_ = false;
     loggedTelemetryUnavailable_ = false;
     loggedHitRecordSizeMismatch_ = false;
     pipelineLayout_ = VK_NULL_HANDLE;
-    tracePipeline_ = VK_NULL_HANDLE;
-    shadingPipeline_ = VK_NULL_HANDLE;
-    waterShadingPipeline_ = VK_NULL_HANDLE;
+    tracePipeline_.fill(VK_NULL_HANDLE);
+    shadingPipeline_.fill(VK_NULL_HANDLE);
+    waterShadingPipeline_.fill(VK_NULL_HANDLE);
     shadingLayout_ = VK_NULL_HANDLE;
     hitRecordSetLayout_ = VK_NULL_HANDLE;
     hitRecordSets_.fill(VK_NULL_HANDLE);
@@ -1481,9 +1612,11 @@ void OctreeRaymarchRenderer::recordDerive(VkCommandBuffer cmd, uint32_t frameInd
     vkCmdPipelineBarrier2(cmd, &deriveDep);
 }
 
-bool OctreeRaymarchRenderer::ensureTelemetryPipeline(VulkanApp* app) {
-    if (telemetryPipeline_ != VK_NULL_HANDLE) return true;
-    if (telemetryPipelineAttempted_) return false;
+bool OctreeRaymarchRenderer::ensureTelemetryPipeline(VulkanApp* app,
+                                                     uint32_t variant) {
+    if (variant >= kShaderVariantCount) return false;
+    if (telemetryPipeline_[variant] != VK_NULL_HANDLE) return true;
+    if (telemetryPipelineAttempted_[variant]) return false;
     if (!app || pipelineLayout_ == VK_NULL_HANDLE ||
         app->getDescriptorSetLayout() == VK_NULL_HANDLE ||
         app->getBrushParamsDescriptorSetLayout() == VK_NULL_HANDLE) {
@@ -1495,22 +1628,21 @@ bool OctreeRaymarchRenderer::ensureTelemetryPipeline(VulkanApp* app) {
         }
         return false;
     }
-    telemetryPipelineAttempted_ = true;
+    telemetryPipelineAttempted_[variant] = true;
     try {
         ShaderStage vertStage(
             app->getOrCreateShaderModule("shaders/renderer/Fullscreen.vert.spv"),
             VK_SHADER_STAGE_VERTEX_BIT);
         ShaderStage fragStage(
-            app->getOrCreateShaderModule(
-                "shaders/renderer/octree/OctreeRaymarchTelemetry.frag.spv"),
+            app->getOrCreateShaderModule(kTelemetryModulePaths[variant]),
             VK_SHADER_STAGE_FRAGMENT_BIT);
         if (vertStage.info.module == VK_NULL_HANDLE ||
             fragStage.info.module == VK_NULL_HANDLE) {
             if (!loggedTelemetryUnavailable_) {
                 loggedTelemetryUnavailable_ = true;
                 std::cerr << "[OctreeRaymarchRenderer] missing "
-                             "OctreeRaymarchTelemetry.frag.spv or "
-                             "Fullscreen.vert.spv; telemetry views skipped."
+                          << kTelemetryModulePaths[variant]
+                          << " or Fullscreen.vert.spv; telemetry views skipped."
                           << std::endl;
             }
             return false;
@@ -1522,10 +1654,10 @@ bool OctreeRaymarchRenderer::ensureTelemetryPipeline(VulkanApp* app) {
         opts.depthCompareOp = VK_COMPARE_OP_LESS;
         opts.colorFormats = { app->getSwapchainImageFormat() };
 
-        std::cout << "[OctreeRaymarchRenderer] compiling march-telemetry "
-                     "pipeline on first use..." << std::endl;
+        std::cout << "[OctreeRaymarchRenderer] compiling march-telemetry pipeline ("
+                  << shaderVariantName(variant) << ") on first use..." << std::endl;
         const auto compileStart = std::chrono::steady_clock::now();
-        telemetryPipeline_ = RendererUtils::buildFullscreenPipeline(
+        telemetryPipeline_[variant] = RendererUtils::buildFullscreenPipeline(
             app->getDevice(), app, app->getSwapchainImageFormat(),
             VK_FORMAT_D32_SFLOAT, pipelineLayout_,
             { vertStage.info, fragStage.info }, opts,
@@ -1538,7 +1670,7 @@ bool OctreeRaymarchRenderer::ensureTelemetryPipeline(VulkanApp* app) {
         vertStage.info.module = VK_NULL_HANDLE;
         fragStage.info.module = VK_NULL_HANDLE;
 
-        if (telemetryPipeline_ == VK_NULL_HANDLE) {
+        if (telemetryPipeline_[variant] == VK_NULL_HANDLE) {
             if (!loggedTelemetryUnavailable_) {
                 loggedTelemetryUnavailable_ = true;
                 std::cerr << "[OctreeRaymarchRenderer] march-telemetry pipeline "
@@ -1548,7 +1680,8 @@ bool OctreeRaymarchRenderer::ensureTelemetryPipeline(VulkanApp* app) {
             return false;
         }
         std::cout << "[OctreeRaymarchRenderer] march-telemetry pipeline="
-                  << telemetryPipeline_ << " (compiled in " << compileMs
+                  << telemetryPipeline_[variant] << " ("
+                  << shaderVariantName(variant) << ", compiled in " << compileMs
                   << " ms)" << std::endl;
         return true;
     } catch (const std::exception& e) {
@@ -1596,7 +1729,9 @@ void OctreeRaymarchRenderer::drawTelemetry(VkCommandBuffer cmd, VulkanApp* app,
         }
         return;
     }
-    if (telemetryPipeline_ == VK_NULL_HANDLE && !ensureTelemetryPipeline(app)) return;
+    resolveShaderVariants(app);
+    const uint32_t telemetryVariant = activeTraceVariant_;
+    if (!ensureTelemetryPipeline(app, telemetryVariant)) return;
 
     // Note: the caller records recordDerive() before beginning the solid
     // color pass (host barriers and the derive dispatch are illegal inside a
@@ -1619,8 +1754,8 @@ void OctreeRaymarchRenderer::drawTelemetry(VkCommandBuffer cmd, VulkanApp* app,
     pc.opacityLayers = opacityLayers_;
     pc.visibilityWeightEpsilon = visibilityWeightEpsilon_;
 
-    recordFullscreenDraw(cmd, width, height, telemetryPipeline_, pipelineLayout_,
-                         4, bindSets, pc);
+    recordFullscreenDraw(cmd, width, height, telemetryPipeline_[telemetryVariant],
+                         pipelineLayout_, 4, bindSets, pc);
 }
 
 void OctreeRaymarchRenderer::recordFullscreenDraw(
@@ -1896,7 +2031,8 @@ void OctreeRaymarchRenderer::onSwapchainResized(VulkanApp* app, uint32_t width,
                                                 uint32_t height) {
     if (!app || width == 0 || height == 0) return;
     if (hitRecordWidth_ == width && hitRecordHeight_ == height) return;
-    if (tracePipeline_ == VK_NULL_HANDLE || shadingPipeline_ == VK_NULL_HANDLE ||
+    if (tracePipeline_[kShaderVariantFlat] == VK_NULL_HANDLE ||
+        shadingPipeline_[kShaderVariantFlat] == VK_NULL_HANDLE ||
         shadingLayout_ == VK_NULL_HANDLE) {
         // The split pair is unavailable (module missing); only the visibility
         // map used by the telemetry march needs resizing.
@@ -1916,8 +2052,11 @@ void OctreeRaymarchRenderer::onSwapchainResized(VulkanApp* app, uint32_t width,
 bool OctreeRaymarchRenderer::splitPathReady(uint32_t fi, uint32_t width,
                                             uint32_t height, int debugMode) const {
     if (fi >= RAYMARCH_FRAMES) return false;
-    if (tracePipeline_ == VK_NULL_HANDLE || shadingPipeline_ == VK_NULL_HANDLE ||
-        waterShadingPipeline_ == VK_NULL_HANDLE ||
+    if (activeTraceVariant_ >= kShaderVariantCount ||
+        activeShadeVariant_ >= kShaderVariantCount) return false;
+    if (tracePipeline_[activeTraceVariant_] == VK_NULL_HANDLE ||
+        shadingPipeline_[activeShadeVariant_] == VK_NULL_HANDLE ||
+        waterShadingPipeline_[activeShadeVariant_] == VK_NULL_HANDLE ||
         shadingLayout_ == VK_NULL_HANDLE || hitRecordSetLayout_ == VK_NULL_HANDLE ||
         hitRecordSampler_ == VK_NULL_HANDLE || hitRecordSets_[fi] == VK_NULL_HANDLE ||
         sets_[fi] == VK_NULL_HANDLE || pipelineLayout_ == VK_NULL_HANDLE)
@@ -1950,6 +2089,7 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
 
     const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
     if (needsMarchTelemetry(debugMode)) return false;
+    resolveShaderVariants(app);
     if (!splitPathReady(fi, width, height, debugMode)) {
         // A stale record size means the swapchain resize hook did not run for
         // this size. Never recreate here: in-flight frames may still reference
@@ -2051,7 +2191,8 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
                          (visibilityStats_ ? kVisibilityFlagStats : 0u);
     pc.opacityLayers = opacityLayers_;
     pc.visibilityWeightEpsilon = visibilityWeightEpsilon_;
-    recordFullscreenDraw(cmd, width, height, tracePipeline_, pipelineLayout_,
+    recordFullscreenDraw(cmd, width, height,
+                         tracePipeline_[activeTraceVariant_], pipelineLayout_,
                          4, bindSets, pc);
 
     vkCmdEndRendering(cmd);
@@ -2126,8 +2267,10 @@ void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
     // The caller records drawShading() only when recordTraversalPass() returned
     // true for this frame; re-check the renderer state defensively so a stale
     // call can never sample an unbound record.
-    if (shadingPipeline_ == VK_NULL_HANDLE ||
-        waterShadingPipeline_ == VK_NULL_HANDLE ||
+    const uint32_t shadeVariant = activeShadeVariant_;
+    if (shadeVariant >= kShaderVariantCount ||
+        shadingPipeline_[shadeVariant] == VK_NULL_HANDLE ||
+        waterShadingPipeline_[shadeVariant] == VK_NULL_HANDLE ||
         shadingLayout_ == VK_NULL_HANDLE ||
         hitRecordSets_[fi] == VK_NULL_HANDLE || sets_[fi] == VK_NULL_HANDLE ||
         slotRevision_[fi] < 0 ||
@@ -2151,11 +2294,11 @@ void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
     pc.opacityLayers = opacityLayers_;
     pc.visibilityWeightEpsilon = visibilityWeightEpsilon_;
     // Pass 2a: primary solid shading (solid pixels only; water pixels discard).
-    recordFullscreenDraw(cmd, width, height, shadingPipeline_, shadingLayout_,
-                         4, bindSets, pc);
+    recordFullscreenDraw(cmd, width, height, shadingPipeline_[shadeVariant],
+                         shadingLayout_, 4, bindSets, pc);
     // Pass 2b: water shading (water pixels only; solid pixels discard). Both
     // draws share the depth-disabled pipeline state, the hit record and the
     // visibility map, and write disjoint pixels of the solid colour target.
-    recordFullscreenDraw(cmd, width, height, waterShadingPipeline_,
+    recordFullscreenDraw(cmd, width, height, waterShadingPipeline_[shadeVariant],
                          shadingLayout_, 4, bindSets, pc);
 }

@@ -1,5 +1,6 @@
 #include "OctreeRaymarchTable.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cassert>
 #include <cstddef>
@@ -8,8 +9,33 @@
 void OctreeRaymarchTable::clear() {
     nodes.clear();
     layerRoots.clear();
+    layerProceduralBrushes.clear();
+    activeProceduralBrushes.clear();
+    layerBrushIndices.clear();
+    activeBrushIndices.clear();
     incrementalSafe = false;
     layerSignature = 0;
+}
+
+void OctreeRaymarchTable::rebuildActiveProceduralBrushes() {
+    activeProceduralBrushes.clear();
+    for (const auto& layer : layerProceduralBrushes) {
+        activeProceduralBrushes.insert(activeProceduralBrushes.end(),
+                                       layer.begin(), layer.end());
+    }
+    std::sort(activeProceduralBrushes.begin(), activeProceduralBrushes.end());
+    activeProceduralBrushes.erase(
+        std::unique(activeProceduralBrushes.begin(), activeProceduralBrushes.end()),
+        activeProceduralBrushes.end());
+    activeBrushIndices.clear();
+    for (const auto& layer : layerBrushIndices) {
+        activeBrushIndices.insert(activeBrushIndices.end(),
+                                  layer.begin(), layer.end());
+    }
+    std::sort(activeBrushIndices.begin(), activeBrushIndices.end());
+    activeBrushIndices.erase(
+        std::unique(activeBrushIndices.begin(), activeBrushIndices.end()),
+        activeBrushIndices.end());
 }
 
 uint32_t OctreeRaymarchTable::append(const OctreeRaymarchNode& node) {

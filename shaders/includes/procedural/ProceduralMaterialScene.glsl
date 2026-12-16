@@ -41,6 +41,9 @@ float proc3ReliefMeters(const ProceduralTextureParamsGpu p) {
 }
 
 // Signed world-space displacement in metres from the 3D SDF material field.
+// Scalar relief helper: shading/scalar variants only, not the geometry-only
+// march variants.
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
 float proc3DisplacementMeters(int brush, vec3 worldPos, vec2 uvScale,
                               float contributionScale) {
     if (!proc3BrushEnabled(brush)) return 0.0;
@@ -59,5 +62,6 @@ float proc3NormalizedHeight(int brush, vec3 worldPos, vec2 uvScale,
     vec3 q = proc3TileCoord(worldPos, uvScale, contributionScale);
     return procMaterial3DHeight(p, q);
 }
+#endif
 
 #endif // PROCEDURAL_MATERIAL_SCENE_GLSL

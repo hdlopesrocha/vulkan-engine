@@ -91,7 +91,10 @@ subtraction; see
   organic/crystal, ...) with deep per-texture controls and coherent albedo,
   normal, height, roughness and AO maps written into the existing five texture
   arrays. The brushIndex most-significant bit selects procedural counterparts
-  while preserving loaded textures and Material Group semantics; a Procedural
+  while preserving loaded textures and Material Group semantics; loaded-only
+  frames bind flat octree shader variants, while active procedural brushes use
+  lazily built procedural variants (live 3D shading even in Minimal flat, full
+  procedural geometry CSG when displacement is enabled). A Procedural
   Materials widget edits every profile live, Test scene pickers compare loaded
   and procedural entries adjacent by base id, and the Dynamic Materials scene
   reuses the Open World terrain with procedural Land Brush materials.

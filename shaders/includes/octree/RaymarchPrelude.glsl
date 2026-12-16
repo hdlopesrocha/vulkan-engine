@@ -600,6 +600,7 @@ float rmBaseFieldEx(uint id, vec3 p, int material, bool waterRoot,
     RmDisplacement d = rmDisplacementParams(material);
     if (!d.enabled) return base;
 
+#ifndef OCTREE_NO_PROCEDURAL_SDF
     // True 3D SDF procedural material: combine the material solid/gap volume
     // with the base terrain inside a bounded shell |base| <= R.
     //   add    = union(base, solid pattern clipped to the shell)
@@ -624,6 +625,7 @@ float rmBaseFieldEx(uint id, vec3 p, int material, bool waterRoot,
         float carved = max(addSolid, min(materialSdf, R - abs(base)));
         return carved;
     }
+#endif
 
     // Secondary SDF CSG: the pattern is a signed field, not a surface offset.
     // Union = min, intersection = max, subtraction = max(primary, -secondary).
@@ -815,7 +817,11 @@ vec3 rmDisplacedNormal(uint id, int material, vec3 p, vec3 baseNormal,
     dispAtHit = 0.0;
     if (!brushIsValid(material) || !rmDisplacementActive(material)) return baseNormal;
     // CSG secondary hits use the combined-field gradient instead.
-    if (rmSecondaryCsgActive(material) || rmProceduralCsgActive(material))
+    if (rmSecondaryCsgActive(material)
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+        || rmProceduralCsgActive(material)
+#endif
+        )
         return baseNormal;
 
     RmDisplacement d = rmDisplacementParams(material);
@@ -1459,7 +1465,11 @@ bool rmHitAllowed(uint node, vec3 p, vec3 rd, int material, bool waterRoot,
         // isosurface.
         return dot(normalize(baseNormal), rd) < 0.0;
     }
-    if (rmSecondaryCsgActive(material) || rmProceduralCsgActive(material)) {
+    if (rmSecondaryCsgActive(material)
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+        || rmProceduralCsgActive(material)
+#endif
+        ) {
         // The combined field's gradient is the true surface normal. A CSG
         // field can have a discontinuous gradient at a sharp seam (cube
         // corners, star spikes); if the march arrived from outside, this is
@@ -2072,7 +2082,11 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     // feature scale. `acceptedNormal` is the displaced normal (the true
     // surface normal); the base normal is recomputed from the trilinear field
     // and used ONLY for this inverse mapping, never for lighting.
+#ifndef OCTREE_NO_PROCEDURAL_SDF
     const bool procCsg = rmProceduralCsgActive(material);
+#else
+    const bool procCsg = false;
+#endif
     const bool csg = rmSecondaryCsgActive(material) || procCsg;
     vec3 baseNormal = rmNodeNormal(node, hitPos);
     if (dot(baseNormal, baseNormal) <= 1e-12) {
@@ -2170,13 +2184,16 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     // a shallow Perlin/platonic field still reads as inside and self-shadows
     // pixel by pixel. Use a small fraction of the pattern's declared feature
     // wavelength (`repeat * 0.10`, the same band the march resolves).
+#ifndef OCTREE_NO_PROCEDURAL_SDF
     if (csg && procCsg) {
         // Procedural 3D CSG surfaces can sit inside carved joints or on
         // protruding bricks; bias the shadow origin by a fraction of the
         // declared feature/relief band instead of the texture repeat cell.
         float wavelength = rmDisplacementWavelengthForNode(node, material);
         h.shadowBias = max(wavelength, d.maxAbs) * 0.025;
-    } else {
+    } else
+#endif
+    {
         h.shadowBias = csg ? max(d.patternRepeat, 1.0e-4) * 0.10 * 0.025 : 0.0;
     }
     h.ao = 1.0;

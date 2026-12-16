@@ -144,9 +144,29 @@ public:
     // and updated whenever a profile is edited or packed.
     [[nodiscard]] const Buffer& sceneParamsBuffer() const { return sceneParamsBuffer_; }
     [[nodiscard]] VkDeviceSize sceneParamsBufferSize() const { return sceneParamsSize_; }
-    // Largest world-space SDF displacement bound across all profiles (metres),
-    // used by MyApp to expand raymarch root rejection boxes and bias columns.
+    // Active scene brush indices referenced by the active raymarch table
+    // (raw signed brush values, MSB preserved; DISCARD excluded). The
+    // generator expands procedural brushes and explicit Texture Mixer entries
+    // carrying per-entry MSB into procedural base profiles. The base-index
+    // overload (MSB stripped) treats every supplied base as procedural.
+    // The queries below use this set instead of scanning all 113 catalogue
+    // defaults; an unconfigured generator or an unresolvable active procedural
+    // brush keeps the conservative all-profile fallback.
+    void setActiveSceneBrushes(const std::vector<int32_t>& rawBrushes);
+    void setActiveProceduralBrushes(const std::vector<uint32_t>& bases);
+    [[nodiscard]] bool activeProceduralBrushConfigured() const {
+        return activeProceduralConfigured_;
+    }
+    // True when an active procedural brush references a profile with live 3D
+    // shading enabled (componentB.w > 0.5).
+    [[nodiscard]] bool hasActiveProceduralMaterials() const;
+    // Largest world-space SDF displacement bound across the active procedural
+    // profiles (metres), used by MyApp to expand raymarch root rejection boxes
+    // and bias columns.
     [[nodiscard]] float maxSdfReliefMeters() const;
+    // True when an active procedural profile has a non-zero 3D solid/gap CSG
+    // relief (sdfEnabled + relief/bump amplitude > 0), gating the procedural
+    // trace/CSG shader variant and ubo.displacementEnabled.
     [[nodiscard]] bool hasActiveSdfMaterials() const;
 
     // Widget combined-preview descriptor (binding 0 = sampler2D reading the
@@ -183,6 +203,10 @@ private:
     void syncAllSceneParams();
     int assignSlot(VulkanApp* app, uint32_t base);
     void collectBrushMaterials(uint32_t baseBrush, std::vector<uint32_t>& out) const;
+    // Recomputes activeProceduralBases_ from activeRawBrushes_ and the
+    // current material mix library; sets activeUseFallbackAll_ when
+    // unconfigured or an active procedural brush cannot be resolved.
+    void refreshActiveProceduralBases();
     void logGeneration(uint32_t base, uint32_t slot, uint32_t dispatches,
                        float previewMs) const;
 
@@ -224,6 +248,11 @@ private:
     float timestampPeriodMs_ = 0.0f;
 
     std::vector<ProceduralTextureSettings> settings_;
+    std::vector<int32_t> activeRawBrushes_;
+    std::vector<uint32_t> activeProceduralBases_;
+    uint64_t activeProceduralMixRevision_ = 0;
+    bool activeProceduralConfigured_ = false;
+    bool activeUseFallbackAll_ = true;
     std::vector<int> baseToSlot_;
     std::vector<int> slotBase_;
     std::vector<uint64_t> slotLastUse_;

@@ -183,9 +183,83 @@ void ProceduralMaterialGenerator::syncAllSceneParams() {
     for (uint32_t base = 0; base < baseCount_; ++base) syncSceneParam(base);
 }
 
+void ProceduralMaterialGenerator::setActiveSceneBrushes(
+    const std::vector<int32_t>& rawBrushes) {
+    const uint64_t mixRevision = mixLibrary_ ? mixLibrary_->revision() : 0u;
+    if (activeProceduralConfigured_ && activeRawBrushes_ == rawBrushes &&
+        activeProceduralMixRevision_ == mixRevision)
+        return;
+    activeProceduralConfigured_ = true;
+    activeRawBrushes_ = rawBrushes;
+    refreshActiveProceduralBases();
+}
+
+void ProceduralMaterialGenerator::setActiveProceduralBrushes(
+    const std::vector<uint32_t>& bases) {
+    std::vector<int32_t> raw;
+    raw.reserve(bases.size());
+    for (uint32_t base : bases)
+        raw.push_back(makeProceduralBrush(static_cast<int>(base)));
+    setActiveSceneBrushes(raw);
+}
+
+void ProceduralMaterialGenerator::refreshActiveProceduralBases() {
+    activeProceduralBases_.clear();
+    activeProceduralMixRevision_ = mixLibrary_ ? mixLibrary_->revision() : 0u;
+    activeUseFallbackAll_ = !activeProceduralConfigured_;
+    if (!activeProceduralConfigured_ || activeRawBrushes_.empty()) return;
+    bool unresolvedProcedural = false;
+    for (int32_t raw : activeRawBrushes_) {
+        const int base = brushBaseIndex(raw);
+        if (isProceduralBrush(raw)) {
+            const size_t before = activeProceduralBases_.size();
+            collectBrushMaterials(static_cast<uint32_t>(base),
+                                  activeProceduralBases_);
+            if (activeProceduralBases_.size() == before)
+                unresolvedProcedural = true;
+            continue;
+        }
+        if (!mixLibrary_) continue;
+        const MaterialMixReference ref =
+            mixLibrary_->resolve(static_cast<uint32_t>(base));
+        if (ref.mode != MaterialMixMode::TextureMix ||
+            ref.index >= mixLibrary_->textureMixerCount())
+            continue;
+        const TextureMaterialMixer& mixer = mixLibrary_->textureMixer(ref.index);
+        for (const TextureMaterialMixer::Entry& entry : mixer.entries) {
+            const int material = static_cast<int>(entry.material);
+            if (!isProceduralBrush(material)) continue;
+            const uint32_t materialBase = static_cast<uint32_t>(
+                brushBaseIndex(material));
+            if (materialBase < baseCount_)
+                activeProceduralBases_.push_back(materialBase);
+        }
+    }
+    std::sort(activeProceduralBases_.begin(), activeProceduralBases_.end());
+    activeProceduralBases_.erase(
+        std::unique(activeProceduralBases_.begin(), activeProceduralBases_.end()),
+        activeProceduralBases_.end());
+    // A procedural brush whose base cannot be resolved to any catalogue
+    // material keeps the conservative all-profile fallback rather than
+    // silently disabling its live SDF field.
+    activeUseFallbackAll_ = unresolvedProcedural;
+}
+
 float ProceduralMaterialGenerator::maxSdfReliefMeters() const {
     float maximum = 0.0f;
-    for (uint32_t base = 0; base < baseCount_ && base < settings_.size(); ++base) {
+    if (activeUseFallbackAll_) {
+        for (uint32_t base = 0; base < baseCount_ && base < settings_.size(); ++base) {
+            const ProceduralTextureSettings& s = settings_[base];
+            if (!s.sdfEnabled) continue;
+            const float relief = std::clamp(s.sdfRelief, 0.0f, 8.0f) *
+                                 std::clamp(s.relief, 0.0f, 2.0f) *
+                                 std::clamp(s.bumpAmplitude, 0.0f, 2.0f);
+            maximum = std::max(maximum, relief);
+        }
+        return maximum;
+    }
+    for (uint32_t base : activeProceduralBases_) {
+        if (base >= baseCount_ || base >= settings_.size()) continue;
         const ProceduralTextureSettings& s = settings_[base];
         if (!s.sdfEnabled) continue;
         const float relief = std::clamp(s.sdfRelief, 0.0f, 8.0f) *
@@ -196,8 +270,31 @@ float ProceduralMaterialGenerator::maxSdfReliefMeters() const {
     return maximum;
 }
 
+bool ProceduralMaterialGenerator::hasActiveProceduralMaterials() const {
+    if (activeUseFallbackAll_) {
+        for (uint32_t base = 0; base < baseCount_ && base < settings_.size(); ++base)
+            if (settings_[base].sdfEnabled) return true;
+        return false;
+    }
+    for (uint32_t base : activeProceduralBases_) {
+        if (base < baseCount_ && base < settings_.size() && settings_[base].sdfEnabled)
+            return true;
+    }
+    return false;
+}
+
 bool ProceduralMaterialGenerator::hasActiveSdfMaterials() const {
-    for (uint32_t base = 0; base < baseCount_ && base < settings_.size(); ++base) {
+    if (activeUseFallbackAll_) {
+        for (uint32_t base = 0; base < baseCount_ && base < settings_.size(); ++base) {
+            const ProceduralTextureSettings& s = settings_[base];
+            if (s.sdfEnabled && s.sdfRelief > 0.0f && s.relief > 0.0f &&
+                s.bumpAmplitude > 0.0f)
+                return true;
+        }
+        return false;
+    }
+    for (uint32_t base : activeProceduralBases_) {
+        if (base >= baseCount_ || base >= settings_.size()) continue;
         const ProceduralTextureSettings& s = settings_[base];
         if (s.sdfEnabled && s.sdfRelief > 0.0f && s.relief > 0.0f &&
             s.bumpAmplitude > 0.0f)
@@ -585,6 +682,11 @@ bool ProceduralMaterialGenerator::initialize(
     throttleTimer_ = 0.0f;
     settleTimer_ = 0.0f;
     stats_ = Stats{};
+    activeRawBrushes_.clear();
+    activeProceduralBases_.clear();
+    activeProceduralMixRevision_ = mixLibrary_ ? mixLibrary_->revision() : 0u;
+    activeProceduralConfigured_ = false;
+    activeUseFallbackAll_ = true;
 
     createPipelines(app);
     createDescriptorResources(app);
@@ -699,6 +801,11 @@ void ProceduralMaterialGenerator::shutdown(VulkanApp* app) {
     timestampsSupported_ = false;
     sceneParamsSize_ = 0;
     initialized_ = false;
+    activeRawBrushes_.clear();
+    activeProceduralBases_.clear();
+    activeProceduralMixRevision_ = 0;
+    activeProceduralConfigured_ = false;
+    activeUseFallbackAll_ = true;
     app_ = nullptr;
     textures_ = nullptr;
     materialManager_ = nullptr;

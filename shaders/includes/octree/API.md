@@ -21,6 +21,13 @@ Bindings declared here:
 
 Include order: `RaymarchTable.glsl` first; `RaymarchPrelude.glsl` then pulls `Locations.glsl`, `SceneBindings.glsl`, `weather/Gerstner.glsl`, `DebugModes.glsl`, `Textures.glsl`, `brush/BrushSdf.glsl`, `Common.glsl`, the solid helpers, `DisplacementField.glsl`, `weather/Snow.glsl`, `Hsv.glsl`, `Perlin.glsl` and `weather/WindField.glsl`. `RaymarchShadeBody.glsl` must come after the prelude (it declares `outColor` and includes `SolidSurface.glsl`).
 
+Preprocessor variants:
+- `OCTREE_NO_PROCEDURAL_SDF` — flat octree modules: excludes `../procedural/ProceduralMaterialScene.glsl` (and thus `ProceduralMaterial3D.glsl`/`ProceduralSdf.glsl`), compiles out `d.procedural` handling in `rmDisplacementParams`/`rmDisplacementValue`/`rmDisplacementWavelength`, the procedural CSG shell in `rmBaseFieldEx`, the procedural shadow-bias branch, and `rmProceduralCsgActive()` returns false. No `proc3*` symbol or branch is emitted in the flat trace/shade/water/telemetry modules.
+- `OCTREE_PROCEDURAL_GEOMETRY_ONLY` — procedural trace/telemetry modules: keeps the geometry solid/gap evaluator (`procMaterial3DSolidWorld`/`proc3FamilyFields`, accent SDF, world-metre scaling) but `ProceduralMaterial3D.glsl` compiles out `proc3Fbm`, `proc3ReliefField`, `proc3ComponentWeights`, `Proc3Sample`, `procEvaluateMaterial3D`, `procMaterial3DField`/`procMaterial3DHeight` and shading-only bump/accent-mask writes; `ProceduralMaterialScene.glsl` compiles out `proc3DisplacementMeters`/`proc3NormalizedHeight`. The trace therefore never evaluates shading fBm. `rmDisplacementValue` returns 0 for the unreachable procedural scalar branch in that variant.
+- Neither macro set — full procedural shading modules (`OctreeRaymarchShade.frag`, `OctreeRaymarchWaterShade.frag`) and raster tessellation: full procedural geometry + shading evaluator. `procEvaluateMaterial3D` evaluates `proc3FamilyFields` once and reuses it for component weights, relief, albedo, roughness and AO; the grain channel uses the analytic periodic `proc3Wave1` instead of a second 2-octave fBm.
+
+The displacement field contract is `rmBaseFieldEx`/`rmFieldEx` in `RaymarchPrelude.glsl`; `rmProceduralCsgActive(material)` reports whether the procedural CSG path is enabled in the current variant.
+
 ## Functions
 
 ### Node table (`RaymarchTable.glsl`)

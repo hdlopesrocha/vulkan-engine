@@ -293,6 +293,10 @@ GLSL_OPT = -O
 # compile-time variants (a per-renderer define) that discovery cannot find.
 OUT_SPVS = \
 	$(patsubst shaders/%,$(OUT_DIR)/shaders/%.spv,$(SHADER_FILES)) \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceFlat.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/solid/SolidRendererNoTess.vert.spv \
 	$(OUT_DIR)/shaders/renderer/sdf/SdfRendererSurface.frag.spv \
 	$(OUT_DIR)/shaders/renderer/vegetation/ImpostorCapture.vert.spv \
@@ -348,6 +352,21 @@ $(OUT_DIR)/shaders/renderer/vegetation/ImpostorCapture.vert.spv: shaders/rendere
 # module for both). SDF_STRIP_DEBUG variants stay dormant (TODO L14).
 $(OUT_DIR)/shaders/renderer/sdf/SdfRendererSurface.frag.spv: shaders/renderer/sdf/SdfRenderer.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/sdf/SdfRenderer.frag,$@,-DSDF_VARIANT=1,--D SDF_VARIANT=1,)
+
+# Flat octree SDF raymarch variants: OCTREE_NO_PROCEDURAL_SDF compiles out the
+# live 3D procedural evaluator (ProceduralMaterialScene/ProceduralMaterial3D)
+# and every d.procedural/proc3* branch. Loaded-only frames bind these hot,
+# smaller modules; the procedural variant is the base source compiled above
+# and is built into pipelines lazily only when an active procedural brush
+# needs live 3D geometry (displacement CSG) or shading.
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchTrace.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTrace.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1,--D OCTREE_NO_PROCEDURAL_SDF=1,)
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1,--D OCTREE_NO_PROCEDURAL_SDF=1,)
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchWaterShade.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchWaterShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1,--D OCTREE_NO_PROCEDURAL_SDF=1,)
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchTelemetry.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTelemetry.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1,--D OCTREE_NO_PROCEDURAL_SDF=1,)
 
 
 # Recursively create all object directories needed for all sources

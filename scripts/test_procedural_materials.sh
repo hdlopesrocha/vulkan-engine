@@ -38,8 +38,39 @@ if [ "${PROCEDURAL_SKIP_GPU:-0}" = "1" ]; then
     exit 0
 fi
 
+# Guard the flat/procedural octree trace SPIR-V split before running the app:
+# the flat module must exclude the live 3D procedural evaluator (old pre-
+# procedural control was 303,560 B; the regression that motivated the split was
+# 407,464 B).
 OUT="logs/procedural_materials"
 mkdir -p "$OUT"
+TRACE_FLAT="bin/shaders/renderer/octree/OctreeRaymarchTraceFlat.frag.spv"
+TRACE_PROC="bin/shaders/renderer/octree/OctreeRaymarchTrace.frag.spv"
+for shader in "$TRACE_FLAT" "$TRACE_PROC" \
+    bin/shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv \
+    bin/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv \
+    bin/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv; do
+    if [ ! -f "$shader" ]; then
+        echo "FAIL: missing compiled shader $shader (run 'make -j8 debug')" >&2
+        exit 1
+    fi
+done
+flat_bytes=$(stat -c %s "$TRACE_FLAT")
+proc_bytes=$(stat -c %s "$TRACE_PROC")
+if [ "$flat_bytes" -gt 330000 ]; then
+    echo "FAIL: flat octree trace SPIR-V ${flat_bytes} B exceeds 330000 B guard" >&2
+    exit 1
+fi
+if [ "$proc_bytes" -gt 420000 ]; then
+    echo "FAIL: procedural octree trace SPIR-V ${proc_bytes} B exceeds 420000 B guard" >&2
+    exit 1
+fi
+if [ "$flat_bytes" -ge "$proc_bytes" ]; then
+    echo "FAIL: flat trace (${flat_bytes} B) is not smaller than procedural (${proc_bytes} B)" >&2
+    exit 1
+fi
+echo "ok: octree trace SPIR-V guard flat=${flat_bytes} B procedural=${proc_bytes} B"
+
 OUT_ABS="$(realpath "$OUT")"
 BIN="./bin/app"
 if [ ! -x "$BIN" ]; then
@@ -108,6 +139,24 @@ fi
 if cmp -s "${OUT}/loaded_brick.png" "${OUT}/procedural_brick.png"; then
     echo "FAIL: loaded and procedural brick screenshots are identical" >&2
     exit 1
+fi
+# Variant selection: loaded-only stays on the flat/flat variant and never
+# compiles the procedural shader modules; procedural Minimal flat keeps live
+# 3D material shading (shade=procedural) while the trace stays flat because
+# displacement CSG is off.
+if ! grep -q "shader variant trace=flat shade=flat selected" "${OUT}/loaded_brick.log"; then
+    echo "FAIL: loaded brick did not select the flat/flat shader variant" >&2;
+    grep -n "shader variant" "${OUT}/loaded_brick.log" | head >&2 || true; exit 1
+fi
+if grep -qE "shader variant trace=procedural|shader variant .*shade=procedural|compiling split (traversal|shading|water shading) pipeline \(procedural\)" "${OUT}/loaded_brick.log"; then
+    echo "FAIL: loaded-only brick built/selected a procedural shader variant" >&2; exit 1
+fi
+if ! grep -q "shader variant trace=flat shade=procedural selected" "${OUT}/procedural_brick.log"; then
+    echo "FAIL: procedural brick Minimal flat did not keep live 3D procedural shading" >&2;
+    grep -n "shader variant" "${OUT}/procedural_brick.log" | head >&2 || true; exit 1
+fi
+if grep -q "compiling split traversal pipeline (procedural)" "${OUT}/procedural_brick.log"; then
+    echo "FAIL: procedural brick Minimal flat compiled the procedural CSG trace" >&2; exit 1
 fi
 
 # 2) Live edit of the brick profile: settle/throttle pump must regenerate

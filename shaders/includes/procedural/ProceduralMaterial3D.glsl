@@ -93,10 +93,14 @@ float proc3Wave1(vec3 q, float freq, float seed) {
 }
 
 // Detailed periodic 3D fBm, used by shading colour/roughness/channel breakup.
+// Geometry-only variants (octree trace/march telemetry) compile it out: the
+// march field never evaluates shading noise/fBm.
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
 float proc3Fbm(vec3 q, float freq, int octaves, float seed) {
     float f = max(1.0, floor(freq + 0.5));
     return procTileFbm3(q * f, vec3(f), octaves, 0.55, 2.0, seed);
 }
+#endif
 
 // Periodic 3D domain warp (cheap analytic waves so geometry marching stays
 // fast; still fully 3D and tile-periodic).
@@ -160,9 +164,14 @@ Proc3Accent proc3BuildAccent(const ProceduralTextureParamsGpu p, vec3 q,
     float threshold = 0.58 - 1.25 * sqrt(target);
     float val = n + creviceBias - threshold;
     Proc3Accent a;
+    a.mask = 0.0;
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+    // The coverage mask is a shading-only output; the geometry-only field
+    // still needs the signed height `sd` (and its zero set) from `val`.
     a.mask = clamp(smoothstep(-0.015, 0.075, val) *
                        smoothstep(0.0, 0.012, pct.w),
                    0.0, 1.0);
+#endif
     a.sd = -val * 0.30;
     return a;
 }
@@ -223,7 +232,9 @@ Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q) 
             vec3 off = (vec3(c.hash, c.hash2, fract(c.hash * 7.3)) - 0.5) * 0.14;
             float peb = procSdEllipsoid(c.local - off, pr) * 2.2;
             f.sdSolid = min(f.sdSolid, peb - 0.03);
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
             if (sub == 3) f.bump = max(f.bump, clamp(-peb * 0.5, 0.0, 1.0) * 0.30);
+#endif
         }
     } else if (fam == 1) { // ── Grass (3D blades + soil body) ───────────────
         float soil = -(proc3Wave1(wq, max(2.0, rows * 0.5), seed + 23.0) *
@@ -359,11 +370,13 @@ Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q) 
             f.sdSolid = brick;
         }
         if (c.hash2 > 0.72) {
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
             float r = 0.12 + 0.10 * c.hash;
             vec3 off = vec3(0.2 * (c.hash - 0.5), 0.15 * (c.hash2 - 0.5), 0.2);
             float chip = procSdEllipsoid(c.local - off,
                                          vec3(r, r * 0.6, r)) * 2.2;
             f.bump = max(f.bump, clamp(-chip * 0.9, 0.0, 1.0) * 0.20);
+#endif
         }
     } else if (fam == 7) { // ── Tile / roof / ceramic ──────────────────────
         float cellY = max(1.0, rows);
@@ -405,11 +418,13 @@ Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q) 
         }
         shape += f.macro * erg * 0.7;
         if (sub == 6 || sub == 7) { // azulejo: raised 3D star/ring motif
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
             vec2 xy = vec2(local.x, local.z);
             float diamond = abs(xy.x) + abs(xy.y) - 0.22;
             float ring = abs(length(xy) - 0.28) - 0.035;
             float pattern = min(diamond, ring) * 2.0;
             f.bump = max(f.bump, clamp(-pattern, 0.0, 1.0) * 0.18);
+#endif
         }
         f.sdSolid = shape;
     } else if (fam == 8) { // ── Wood (planks, boards, grain, knots) ────────
@@ -427,10 +442,12 @@ Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q) 
                                     seed + 21.0);
             f.cellHash = c.hash;
             if (c.hash2 > 0.78) {
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
                 float knot = procSdTorus(vec3(c.local.x, c.local.z,
                                               c.local.y),
                                          vec2(0.22, 0.06)) * 2.2;
                 f.bump = max(f.bump, clamp(-knot, 0.0, 1.0) * 0.25);
+#endif
             }
         } else if (sub == 8) { // hex wood tiles
             Proc3Cell c = proc3Cell(wq, vec3(max(1.0, rows)), 0,
@@ -460,11 +477,13 @@ Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q) 
             plank += fiber * 0.035;
             f.sdSolid = plank + f.macro * erg * 0.4;
             if (c.hash2 > 0.82) { // knot boss
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
                 float r = 0.12 + 0.08 * c.hash;
                 vec3 off = vec3(0.15 * (c.hash - 0.5), 0.0, 0.12);
                 float knot = procSdEllipsoid(local - off,
                                              vec3(r * 1.5, r, r)) * 2.2;
                 f.bump = max(f.bump, clamp(-knot, 0.0, 1.0) * 0.22);
+#endif
             }
         }
     } else if (fam == 9) { // ── Bark (ridges, plates, furrows) ─────────────
@@ -509,7 +528,9 @@ Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q) 
                                        br) * 2.0;
             float plate = -0.32;
             f.sdSolid = min(plate, loz);
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
             f.bump = max(f.bump, clamp(-loz, 0.0, 1.0) * 0.45);
+#endif
         } else if (sub == 9) { // rusted steel with corrosion pits
             float plate = -0.30 + f.macro * 0.04 +
                           proc3Wave1(wq, max(2.0, cells), seed + 27.0) * 0.05;
@@ -552,12 +573,16 @@ Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q) 
                                abs(c.local.z) - 0.30);
                 float rv = procSdSphere(rp, 0.075) * 2.2;
                 f.sdSolid = min(f.sdSolid, rv - 0.02);
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
                 f.bump = max(f.bump, clamp(-rv, 0.0, 1.0) * 0.35);
+#endif
             } else if (sub == 4 || sub == 5 || sub == 6 || sub == 7) {
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
                 float bar = procSdRoundBox(c.local - vec3(0.0, 0.05, 0.0),
                                            vec3(0.28, 0.08, 0.34),
                                            0.04) * 2.2;
                 f.bump = max(f.bump, clamp(-bar, 0.0, 1.0) * 0.28);
+#endif
             }
         }
     } else if (fam == 11) { // ── Coating / plaster / floor ──────────────────
@@ -697,9 +722,10 @@ Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q) 
     // after the family geometry.
     float gapMask = smoothstep(-0.02, 0.05, f.sdSolid);
     Proc3Accent acc = proc3BuildAccent(p, q, gapMask, seed, f.accentBias);
+    f.sdAccent = acc.sd;
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
     f.gapEstimate = gapMask;
     f.accentMask = acc.mask;
-    f.sdAccent = acc.sd;
     if (fam == 4 && (sub == 0 || sub == 4)) { // wet mud/slurry puddles
         f.accentMask = max(f.accentMask, acc.mask);
     }
@@ -712,11 +738,13 @@ Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q) 
     f.gapEstimate = clamp(f.gapEstimate, 0.0, 1.0);
     f.accentMask = clamp(f.accentMask, 0.0, 1.0);
     if (f.bump < 0.0) f.bump = 0.0;
+#endif
     return f;
 }
 
 // ── Shared composition / output ──────────────────────────────────────────
 
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
 float proc3ReliefField(const ProceduralTextureParamsGpu p,
                        const Proc3Fields f) {
     float sdCombined = min(f.sdSolid, f.sdAccent * 0.72 + 0.015);
@@ -754,6 +782,7 @@ vec4 proc3ComponentWeights(const ProceduralTextureParamsGpu p,
     if (!(sum > 1.0e-4)) return pct;
     return w / sum;
 }
+#endif // OCTREE_PROCEDURAL_GEOMETRY_ONLY (shading-only weight/relief helpers)
 
 // True 3D material solid SDF in world metres. Negative inside the structural
 // solid components (primary/secondary solids plus accent blobs), positive in
@@ -775,6 +804,7 @@ float procMaterial3DSolidWorld(const ProceduralTextureParamsGpu p, const vec3 q,
     return sd * worldScale;
 }
 
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
 // Signed relief field in [-1,1] (slice/preview and legacy scalar helpers).
 // Positive values move outward, negative values recess. The ray-marched solid
 // path uses procMaterial3DSolidWorld() with real CSG instead of this scalar
@@ -790,6 +820,8 @@ float procMaterial3DHeight(const ProceduralTextureParamsGpu p, const vec3 q) {
 
 // Full world-space material evaluation: volume components selected by the
 // profile percentages produce albedo/roughness/AO plus the signed relief.
+// The family/geometry composition is evaluated exactly once here and reused
+// for component weights, relief and every colour/roughness term.
 Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p,
                                    const vec3 q) {
     Proc3Fields f = proc3FamilyFields(p, q);
@@ -799,8 +831,11 @@ Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p,
     float seed = float(p.header.w % 100000u);
     float detail = proc3Fbm(q, max(2.0, floor(p.shapeB.x + 0.5)), 2,
                             seed + 7.0);
-    float grain = proc3Fbm(q, max(2.0, floor(p.shapeC.x * 0.35 + 0.5)), 2,
-                           seed + 11.0);
+    // One periodic analytic wave supplies the grain channel instead of a
+    // second independent 2-octave 3D fBm (four fBm octaves per shaded
+    // contribution were the dominant procedural shading cost).
+    float grain = proc3Wave1(q, max(2.0, floor(p.shapeC.x * 0.35 + 0.5)),
+                             seed + 11.0);
 
     float jitter = (f.cellHash - 0.5) *
                    clamp(p.extraA.w, 0.0, 2.0) * 0.40;
@@ -868,5 +903,6 @@ Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p,
     s.accentWeight = w.w;
     return s;
 }
+#endif // OCTREE_PROCEDURAL_GEOMETRY_ONLY (shading-only evaluator)
 
 #endif // PROCEDURAL_MATERIAL_3D_GLSL

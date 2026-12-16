@@ -9,7 +9,7 @@ Per-scene-window render path. The main `SceneRenderer` is a single-scene stack, 
 | File | Purpose |
 |---|---|
 | `SceneViewState.hpp` | Header-only per-pane state: renderer, ImGui target ids, desired/target sizes, table-ready flag and source table version; extracted from `MyApp`. |
-| `SceneViewRenderer.hpp`, `.cpp` | Owns the per-view `OctreeRaymarchRenderer`, table revisions, three frame-slot color/depth/final target sets, per-view set-0 copies and the sky composite pipeline. |
+| `SceneViewRenderer.hpp`, `.cpp` | Owns the per-view `OctreeRaymarchRenderer`, table revisions, three frame-slot color/depth/final target sets, per-view set-0 copies and the sky composite pipeline. Forwards the active procedural shader-variant request to its raymarch renderer. |
 
 ## Notes
 
