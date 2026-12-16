@@ -1,0 +1,787 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[left=2.0cm,right=2.0cm,top=2.2cm,bottom=2.4cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\setlength{\emergencystretch}{10em}
+\definecolor{codebg}{RGB}{246,247,249}
+\lstset{basicstyle=\ttfamily\small,backgroundcolor=\color{codebg},frame=single,
+  columns=fullflexible,keepspaces=true,breaklines=true,showstringspaces=false}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\vect}[1]{\mathbf{#1}}
+\title{Complete Moon Rendering, Moon Illusion and Moonlight System}
+\author{Vulkan Engine --- Technical Specification and Implementation Report}
+\date{December 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+This report documents the existing lunar rendering architecture of the Vulkan
+engine, separates the physical Moon model from the artistic Moon Illusion and
+atmospheric refraction, and specifies a physically coherent directional
+Moonlight system integrated into the existing scene-owned lighting, shadow,
+terrain, vegetation, water, cloud and atmosphere paths. The implementation
+preserves the physical lunar radius (1737.4 km), the mean Earth--Moon distance
+(384400 km), the orbital animation, the real lunar maps, the existing weather
+and scene-environment data ownership and the single atmospheric post-process
+composite. It adds no parallel Moon widget, no new render pass and no global
+mutable lighting state. All settings, presets, debug views and validation
+results are documented in the final implementation and measurement sections.
+\end{abstract}
+\tableofcontents
+
+\section{Existing architecture audit}
+\label{sec:audit}
+The source audit (not only the design notes) covered:
+\code{weather/MoonSettings.*}, \code{weather/WeatherSystem.*},
+\code{weather/WeatherState.*}, \code{weather/WeatherPreset.*},
+\code{weather/WeatherSeason.*}, \code{weather/SkySettings.hpp},
+\code{weather/AtmosphereSettings.hpp}, \code{weather/CloudSettings.hpp},
+\code{vulkan/ubo/SkyUniform.*}, \code{vulkan/ubo/UniformObject.*},
+\code{vulkan/ubo/LightingUpload.*}, \code{vulkan/resources/SkySphere.*},
+\code{vulkan/renderer/sky/SkyRenderer.*},
+\code{shaders/includes/weather/CelestialSphere.glsl},
+\code{shaders/includes/weather/Atmosphere.glsl},
+\code{shaders/includes/weather/Clouds.glsl},
+\code{shaders/renderer/sky/SkyRenderer.frag},
+\code{shaders/renderer/sky/SkyRendererEquirect.frag},
+\code{shaders/renderer/post/PostProcessRenderer.frag},
+\code{shaders/includes/solid/SolidSurface.glsl},
+\code{shaders/includes/octree/RaymarchShadeBody.glsl},
+\code{shaders/includes/octree/RaymarchPrelude.glsl},
+\code{shaders/includes/vegetation/GrassShading.glsl},
+\code{shaders/renderer/foliage/Foliage.frag},
+\code{shaders/renderer/tree/TreeImpostor.frag},
+\code{widgets/weather/components/MoonWidget.cpp},
+\code{widgets/weather/WeatherTabs.cpp},
+\code{scenes/SceneEnvironment.cpp}, \code{tests/lighting_collection_test.cpp}
+and \code{scripts/test_sky_celestial.sh}.
+
+\subsection{What already exists}
+\begin{itemize}[noitemsep]
+  \item \code{MoonSettings} (nested in \code{SkySettings}) owns enabled,
+        azimuth/elevation, mean distance and eccentricity variation, auto-orbit,
+        live orbit phase, orbital inclination/speed, surface brightness,
+        earthshine and tint. \code{weather::lerpMoon()} blends it for weather
+        transitions and \code{WeatherSystem::write()} preserves the live
+        \code{orbitPhaseDeg}.
+  \item \code{SkySphere::fillSkyUniform()} computes the physical Moon direction
+        from base azimuth/elevation plus live orbit phase/inclination and the
+        physical angular radius
+        $\alpha = \arcsin(R_{\text{Moon}}/d)$ with $R_{\text{Moon}}=1737.4$~km
+        and default $d=384400$~km (about $0.52^\circ$ diameter).
+  \item \code{CelestialSphere.glsl} renders the Moon as a sphere using the
+        physical angular radius, a local disc tangent basis, the real lunar
+        albedo/normal/roughness-AO-height maps (bindings 30--32) with a
+        procedural fallback, Lambert + Lommel--Seeliger phase lighting from the
+        live Sun direction, separate blue earthshine and per-channel Kasten--Young
+        airmass extinction. Both \code{SkyRenderer.frag} and
+        \code{SkyRendererEquirect.frag} include the same header, so the
+        on-screen sky and the 2048$\times$1024 reflection probe share the Moon
+        appearance.
+  \item The existing atmospheric model in \code{Atmosphere.glsl} provides
+        Rayleigh/Mie optical depth, exponential height fog, homogeneous
+        distance haze, Rayleigh and Henyey--Greenstein phase functions, sun
+        transmittance and the single aerial-perspective composite in
+        \code{PostProcessRenderer.frag} (step 8). The composite is skipped for
+        sky pixels; its in-scatter is tied to the sampled equirect sky radiance
+        for horizon continuity.
+  \item \code{Clouds.glsl} provides the three-tier volumetric cloud march and
+        the single shared cloud sun-transmittance function
+        (\code{cloudSunTransmittanceEx}/\code{cloudSunTransmittance}/\code{cloudSunTransmittanceLite}).
+        Terrain, compact secondary solid shading and grass use the cloud
+        transmittance for direct sunlight; the post-process fog quadrature
+        reuses the same function. Clouds are rendered only inside the sky
+        shaders; there is no separate cloud pass/target.
+  \item Scene lighting is per-scene: \code{LightCollection} owns directional and
+        point lights, \code{fillLightingUniform()} packs them into
+        \code{UniformObject} (up to 4 directional, 32 point), and the solid
+        and compact water-secondary shading loops evaluate them with one SDF
+        shadow-trace call site. Grass, foliage cards, tree impostors and water
+        currently use the legacy first-directional fields
+        (\code{ubo.lightDirection}/\code{lightColor}) and point lights.
+  \item Directional shadows are SDF-ray-marched in the octree path
+        (\code{solidShadowTraceRange} / \code{rmShadowMarchRoot}), using the
+        primary hit's inherited LOD and a global \code{ubo.shadowSoftness}.
+        There is no shadow map and no second shadow pass. Water surface shading
+        traces its own SDF sun shadow; grass/foliage/impostors are unshadowed.
+  \item \code{SceneEnvironment} owns the live scene's \code{SkySettings},
+        \code{CloudSettings}, \code{AtmosphereSettings}, water, wind and
+        \code{WeatherSystem}; the binary document format is version 8 and the
+        nested weather-system state is version 4. \code{MoonWidget} is the
+        existing Moon tab inside \code{WeatherWidget}; it has no separate
+        window and no presets yet.
+  \item Existing visual test \code{scripts/test_sky_celestial.sh} checks the real
+        Milky Way photo, daylight Moon visibility, neutral high-Moon colour and
+        low-Moon reddening/dimming.
+\end{itemize}
+
+\subsection{Identified limitations}
+\begin{enumerate}[noitemsep]
+  \item The current atmospheric ``magnification'' is applied to the star photo
+        and Milky Way through \code{celestialMagnifiedDirection()} and depends
+        on fog density (\code{celestialHaze()}). Stars, constellations and the
+        Milky Way are therefore distorted, and the Moon Illusion does not work
+        on a clear atmosphere.
+  \item The angular radius mixes the physical distance and an atmospheric lens
+        multiplier. There is no independent artistic Moon Illusion curve, no
+        configurable maximum/horizon influence/curve shape, no separate
+        atmospheric refraction displacement and no vertical compression.
+  \item The Moon has no atmospheric halo term; it only adds the disc radiance.
+  \item The Moon disc extinction uses the existing airmass model, but haze
+        distance density does not contribute to the lunar path and there is no
+        halo coupling.
+  \item Moonlight is absent. Shaders only compute Moon phase appearance;
+        \code{MOON_DIRECTION} never enters directional lighting, shadows,
+        terrain, vegetation, water, clouds, fog or the atmosphere. Night scenes
+        therefore cannot be illuminated directionally by a Full Moon, and the
+        Moon Illusion has no lighting counterpart.
+  \item There is no CPU radiometric phase/distance/transmittance model, no
+        illuminated-fraction display, no Moon presets and no Moon debug views.
+\end{enumerate}
+
+\section{Physical Moon model and orbital geometry}
+\label{sec:physical}
+The existing physical constants are preserved:
+\begin{equation}
+R_{\text{Moon}} = 1737.4~\text{km}, \qquad d_0 = 384400~\text{km}.
+\end{equation}
+The live orbit phase $\phi=\code{moon.orbitPhaseDeg}$ advances at the real
+sidereal monthly rate scaled by \code{moon.orbitSpeed}. The current orbital
+distance is
+\begin{equation}
+d(\phi) = \max\!\left(d_{\text{mean}} - \Delta d\cos\phi,\; 1.01 R_{\text{Moon}}\right),
+\end{equation}
+and the physical angular radius and diameter are
+\begin{equation}
+\alpha_{\text{phys}} = \arcsin\!\left(\frac{R_{\text{Moon}}}{d(\phi)}\right),
+\qquad
+D_{\text{phys}} = 2\alpha_{\text{phys}}.
+\end{equation}
+The world-space direction from the scene toward the Moon is computed once from
+the authored base azimuth/elevation, the live orbit phase and inclination:
+\begin{equation}
+\vect{m} = \big(\cos e\,\sin a,\;\sin e,\;\cos e\,\cos a\big),
+\end{equation}
+where $a=a_0+\phi$ and $e=e_0+\iota\sin\phi$. The same CPU direction is the
+authoritative direction for lunar phase, Moonlight and Moon shadows, and for
+the star map, constellations and Milky Way. The apparent rendered Moon
+direction is derived from $\vect{m}$ by atmospheric refraction only and is
+used only by the Moon disc/halo; it never enters the lighting or shadow
+direction.
+
+The phase follows the Sun--Moon geometry. With $\vect{s}$ the unit vector
+toward the Sun and $\vect{m}$ the unit vector toward the Moon, the lunar phase
+angle at the Moon is
+\begin{equation}
+\cos\alpha = -\vect{m}\cdot\vect{s},\qquad
+f_{\text{illum}} = \frac{1+\cos\alpha}{2}.
+\end{equation}
+Full Moon ($\vect{m}\approx-\vect{s}$) gives $f=1$; New Moon
+($\vect{m}\approx\vect{s}$) gives $f=0$; first/last quarter give $f=0.5$. The
+existing per-pixel disc shading (Lambert + Lommel--Seeliger on the normal-mapped
+near hemisphere with separate earthshine) is preserved and already places the
+illuminated limb correctly. Earthshine remains strictly a visible-disc term and
+is never used as a ground illumination source.
+
+\section{Atmospheric refraction, compression and extinction}
+\label{sec:atmo}
+Three independent quantities are maintained:
+\begin{enumerate}[noitemsep]
+  \item the physical angular diameter $D_{\text{phys}}$ from distance;
+  \item atmospheric refraction/dispersion applied to the apparent position and
+        disc shape;
+  \item the artistic apparent-size magnification $M_{\text{art}}$ applied only
+        to the Moon disc and its halo.
+\end{enumerate}
+
+\subsection{Refraction and vertical compression}
+Near the horizon Earth's atmosphere bends light upward by up to about 34
+arcminutes. The existing atmospheric model supplies the airmass and
+Rayleigh/Mie/haze fields. With positive elevation $e$ in degrees, a smooth
+Bennett-style lift is used:
+\begin{equation}
+R(e) = \frac{1.02}{\tan\!\big((e + 10.3/(e+5.11))^\circ\big)}~\text{arcmin},
+\end{equation}
+clamped to $[0,35]$ arcmin and multiplied by a density/haze factor derived from
+the live \code{AtmosphereSettings} (scattering coefficients, scale height and
+distance haze). A smooth elevation fade below the horizon avoids a discontinuity
+when the Moon crosses $e=0$. The apparent direction is obtained by rotating
+$\vect{m}$ upward in its vertical plane by $R$; horizontal position is
+unchanged. Differential refraction flattens the disc vertically by
+\begin{equation}
+q_y = 1 - c_{\text{comp}}\,w_{\text{horizon}}(e)\,w_{\text{atmo}},
+\end{equation}
+applied only to the disc's local vertical coordinate when sampling its texture
+and phase shader. This keeps texture coordinates, phase and surface detail
+stable while changing apparent shape, and is independent of artistic
+magnification.
+
+\subsection{Extinction, haze and halo}
+The existing \code{celestialTransmittance()} airmass model (Kasten--Young
+relative airmass times the scene's Rayleigh/Mie coefficients and scale height)
+is retained and extended with the existing homogeneous distance-haze field as
+an additional optical-depth term so the authored haze affects lunar
+brightness/contrast consistently with the rest of the atmosphere. No second
+scattering model is introduced.
+
+A subtle analytic halo is added in the sky shader around the apparent Moon
+direction before the cloud march:
+\begin{equation}
+L_{\text{halo}}(\vect{d}) = I_{\text{halo}}\,A_{\text{haze}}(e)\,
+  L_{\text{Moon}}\,G\!\left(\frac{\angle(\vect{d},\vect{m}_{\text{app}})}
+  {\theta_{\text{halo}}}\right),
+\end{equation}
+with a smooth exponential/Gaussian-like radial falloff, scaled by Moon
+brightness, elevation, atmospheric haze and the configurable halo radius and
+intensity. It is blended additively into the linear sky radiance and is
+occluded by clouds through the existing cloud composite. It uses no new pass,
+texture or descriptor. Haze affects extinction, refraction density and halo
+prominence but never the artistic magnification curve.
+
+\section{Moon Illusion curve and separation from the celestial sphere}
+\label{sec:illusion}
+The artistic magnification is a smooth, stable function of physical elevation:
+\begin{equation}
+t = \operatorname{clamp}\!\left(\frac{e_{\text{deg}}}{S(h_i)},0,1\right),\quad
+H = 1-\operatorname{smoothstep}(0,1,t),
+\end{equation}
+\begin{equation}
+S(h_i) = \operatorname{mix}(12^\circ, 70^\circ, h_i),\qquad
+M_{\text{art}}(e) = 1 + (M_{\max}-1)\,H^{\gamma}.
+\end{equation}
+$M_{\max}\in[1,1.6]$ (default $1.35$), horizon influence
+$h_i\in[0,1]$ (default $0.5\Rightarrow S=41^\circ$) and curve exponent
+$\gamma$ (default $2.2$) are configurable. The default values give approximately
+1.34$\times$ at 3$^\circ$, 1.25$\times$ at 10$^\circ$, 1.08$\times$ at 20$^\circ$
+and 1.00$\times$ at $\ge45^\circ$, matching the proposed target curve while
+remaining smooth at the horizon and during orbital motion. The final apparent
+angular diameter is
+\begin{equation}
+D_{\text{app}} = D_{\text{phys}} \cdot M_{\text{art}}(e),
+\end{equation}
+and the final apparent radius used by the disc shader is
+$\alpha_{\text{phys}}M_{\text{art}}$. The artistic factor never modifies the
+physical distance, never changes the Moonlight direction or radiometric
+intensity, and is never applied to stars, constellations, the Milky Way or the
+Sun. The refactored celestial code removes the old star-map magnification path
+and keeps \code{celestialStarMap()} on the physical view direction.
+
+\section{Radiometric Moonlight model}
+\label{sec:moonlight}
+Moonlight is the Moon's reflected sunlight approximated as a directional
+source at distance $d(\phi)$. Its spectral radiance scale is separated into
+geometry, phase, distance, atmospheric attenuation, user colour/intensity and a
+fixed engine calibration constant:
+\begin{equation}
+\vect{L}_{\text{Moon}} = k_{\text{cal}}\,
+b_{\text{Moon}}\,u_{\text{light}}\,
+P(\alpha)\,f_{\text{phase}}\,
+\left(\frac{d_0}{d(\phi)}\right)^2\,
+\vect{T}_{\text{atm}}(\vect{m})\,
+\vect{c}_{\text{Moon}},
+\end{equation}
+where $b_{\text{Moon}}$ is the existing Moon brightness control,
+$u_{\text{light}}$ the Moonlight intensity multiplier, $\vect{c}_{\text{Moon}}$
+the configurable subtle cool-white colour (default near-neutral
+$(0.88,0.92,1.00)$) and $\vect{T}_{\text{atm}}(\vect{m})$ the existing
+atmospheric transmittance along the Moon direction (optional via the widget).
+The phase radiometric curve uses the classical Lambert-sphere phase function
+\begin{equation}
+P_{\text{Lambert}}(\alpha) =
+\frac{\sin\alpha + (\pi-\alpha)\cos\alpha}{\pi},
+\end{equation}
+which equals 1 at Full Moon, $1/\pi\approx0.318$ at quarter phase and 0 at New
+Moon; this is intentionally not a linear function of illuminated fraction.
+The optional non-radiometric mode uses the linear illuminated fraction
+$f_{\text{illum}}$ for artists who want a brighter crescent while retaining
+zero at New Moon. A smooth horizon gate
+$f_{\text{phase}}=\operatorname{smoothstep}(-0.02,0.05,m_y)$ turns direct
+illumination off below the horizon without a hard day/night switch. Earthshine
+is excluded from this formula. The calibration constant is documented as an
+engine-exposure artistic calibration rather than a photometric ratio to
+daylight; it is chosen so a Full Moon visibly lights terrain/water/vegetation
+without flattening nighttime contrast.
+
+\section{Lighting integration}
+\label{sec:lighting}
+\subsection{Per-scene ownership and CPU derivation}
+Each scene already owns its \code{SkySettings}, \code{AtmosphereSettings},
+\code{LightCollection} and \code{WeatherSystem}. A single CPU function
+\code{computeMoonRuntime()} derives a \code{MoonRuntime} record from the active
+scene's \code{MoonSettings}, the active Sun direction (from its scene-owned
+directional light) and the active scene's \code{AtmosphereSettings}: physical
+and apparent directions, physical/apparent diameters, magnification,
+refraction lift, vertical compression, illuminated fraction, phase curve,
+atmospheric transmittance and final Moonlight colour. \code{MyApp} calls it
+once per frame and publishes the derived values to:
+\begin{itemize}[noitemsep]
+  \item \code{SkyUniform} (appended moon appearance/phase/lighting/debug fields)
+        for the sky passes, cloud lighting and the post-process composite;
+  \item \code{UniformObject} (an appended \code{DirectionalLightUniform
+        moonLight} record) for all scene lighting shaders. Its
+        \code{directionEnabled.xyz} follows the existing directional convention
+        (from the light toward the scene, i.e. $-\vect{m}$) and
+        \code{colorShadow.rgb} carries the final linear lunar radiance;
+        \code{params.y} carries the independent lunar shadow softness.
+\end{itemize}
+The Moonlight entry is appended after the existing four scene directional
+slots, so scene light limits and existing offset semantics are unchanged. No
+global mutable state is introduced.
+
+\subsection{Terrain, rocks, snow and vegetation}
+The full solid shading path (\code{SolidSurface.glsl}) and the compact
+secondary-hit path (\code{RaymarchShadeBody.glsl}) extend their existing light
+loop with the Moon directional entry when active. The loop already has one SDF
+shadow-trace call site; the extra light reuses it with the lunar softness
+override and a shared cloud transmittance along the Moon direction. The same
+Lambert diffuse and Blinn--Phong/specular material response is used, so
+albedo, normal maps, triplanar mapping, roughness, AO and snow layers are
+preserved. The cloud-shadow ambient exclusion remains (ambient terms are never
+multiplied by cloud transmittance).
+
+Grass blades/impostors (\code{GrassShading.glsl}), leaf cards
+(\code{Foliage.frag}) and tree impostors (\code{TreeImpostor.frag}) add the
+same directional Moonlight term (diffuse, two-sided leaf/grass transmission,
+roughness-attenuated specular and optional cloud transmittance for direct
+light) using the existing legacy sun helpers and the new \code{ubo.moonLight}
+record. No separate nighttime material or lighting model is introduced.
+
+\subsection{Water and Moon reflections}
+The water shading path uses the Moonlight radiance and wave-perturbed normal
+\code{Nw} to add a BRDF specular reflection lobe from the Moon direction; its
+power/roughness mixing produces a broadened, wave-distorted highlight rather
+than projecting a Moon texture onto the water plane. The Moon contribution is
+phase/distance/atmosphere scaled and is zero when the Moon is below the horizon
+or disabled. Existing refraction, Fresnel mirror composition, foam, volume
+in-scatter and reflection probes remain intact; the reflection probe already
+contains the refracted/atmospheric Moon through the shared equirect sky pass.
+The compact water continuation path receives the same lunar specular term.
+
+\subsection{Clouds, fog and atmospheric scattering}
+\code{raymarchClouds()} receives the Moon directional radiance as a second
+lighting term (attenuated by its own phase function and cloud self-shadow
+march) while preserving the existing daytime Sun/ambient response; at night a
+Moon-facing cloud deck is subtly illuminated according to phase/intensity and
+never becomes artificially day-white. The cloud vertical self-shadow march is
+reused. \code{cloudApproxForReflection()} gets the lunar diffuse approximation
+for night reflections.
+
+The global atmospheric composite remains the single owner of depth/height fog
+and aerial perspective. Moonlight contributes to the atmospheric in-scatter as
+a directional lunar single-scatter term using the same Rayleigh/Mie phase
+mixture and the scene's lunar transmittance, gated by the Moon runtime so it
+does not double-count sunlight. The existing cloud-shadow quadratic probe and
+sky-luminance scaling stay in place. Fog volumes/dust/atmospheric-SDF
+composites receive Moonlight because the lunar term is part of the sky
+radiance/light used by those layers; the atmospheric composite still runs
+exactly once.
+
+\subsection{Sun and Moon interaction}
+Both lights are independent entries in the same scene-owned lighting data.
+Daytime scenes keep the sun dominant; twilight blends naturally as solar
+elevation and lunar phase/intensity change; night scenes can be dominated by a
+visible Moon. No hardcoded sun/moon switch is introduced: the Moon runtime
+uses the physical Moon direction and phase continuously, and the moon light is
+disabled only by explicit settings, below-horizon gate or near-zero phase.
+
+\section{Moonlight shadows}
+\label{sec:shadows}
+The octree raymarcher has no shadow maps; directional shadows are SDF rays
+with LOD-locked stepping and a penumbra term from \code{shadowSoftness}. The
+chosen architecture reuses that exact shadow march for the appended lunar
+directional entry:
+\begin{itemize}[noitemsep]
+  \item \code{rmShadowMarchRoot()} and \code{solidShadowTraceRange()} accept a
+        per-light softness value (the existing Sun passes \code{ubo.shadowSoftness};
+        the Moon entry passes \code{ubo.moonLight.params.y});
+  \item the Moon entry has its own \code{castShadows} flag
+        (\code{moonlightShadows} setting) and inherits the existing
+        \code{shadowsEnabled}/budget gates;
+  \item the existing single shadow-trace call site in the solid/compact light
+        loop is reused (no duplicate clone of the march graph and no extra
+        pass/target);
+  \item water surface shadows, grass/foliage/impostors remain unshadowed in
+        the same way as their existing sun direct terms (documented limitation).
+\end{itemize}
+The shadow strength naturally scales with lunar radiance/phase; softness is
+configurable in the Moon widget and the shadow direction follows the physical
+Moon direction. Sun shadows are never replaced by Moon shadows.
+
+\section{Settings, presets, UI and serialization}
+\label{sec:settings}
+\code{MoonSettings} gains independent blocks for Moon Illusion (enable, max
+magnification 1.0--1.6, horizon influence, curve), atmospheric shape
+(refraction enable, vertical compression), halo (enable, intensity, radius) and
+Moonlight (enable, intensity multiplier, colour, phase-based radiometric curve,
+atmospheric attenuation, shadows enable, shadow softness). Existing physical
+controls and defaults are preserved. \code{lerpMoon()} blends all new fields
+and \code{WeatherSystem::write()} sanitises them. New \code{MoonPreset} values
+Realistic, Cinematic and Exaggerated only modify Moon-related fields.
+
+\code{MoonWidget} remains the single Moon tab. It is extended with sections
+Physical Moon, Moon Illusion, Moonlight and Presets; calculated rows display
+physical diameter, apparent magnification, final apparent diameter, elevation,
+illuminated fraction, phase curve, atmospheric transmittance and Moonlight
+intensity from the same CPU derivation used for rendering. The Moon tab gets
+the scene's light collection and atmosphere settings references for accurate
+real-time calculations.
+
+\code{SceneEnvironment} serialization appends the updated Moon settings inside
+\code{SkySettings}; because the binary block size changes, the document format
+version is bumped and the legacy-version behavior is documented consistently
+with the existing project format policy (older documents with incompatible
+block layouts are rejected rather than misread; same-version
+save/load round-trips all new fields). The nested weather state version is
+bumped accordingly because \code{weather::State} embeds \code{MoonSettings}.
+Tests extend the existing serialization round-trip to cover every new field and
+preset.
+
+\section{CPU/GPU data flow and Vulkan changes}
+\label{sec:dataflow}
+The CPU frame flow is:
+\begin{verbatim}
+Scene SkySettings.moon + active LightCollection sun + AtmosphereSettings
+        |
+        v
+weather::computeMoonRuntime()  (once per frame, scene-owned)
+        |
+        +--> SkyRenderer::setMoonRuntime -> SkySphere::fillSkyUniform
+        |       -> SkyUniform appended moon block (sky + equirect + clouds + post)
+        |
+        +--> MyApp uboStatic.moonLight (UniformObject appended DirectionalLightUniform)
+                -> solid / compact solid / grass / foliage / tree / water / droplets
+\end{verbatim}
+\code{SkyUniform} and \code{UniformObject} are appended (all existing offsets
+and static assertions remain unchanged for existing fields; size assertions and
+documentation tables are updated). No new descriptor binding, no new render
+pass, no new render target, and no extra scene ray march are introduced.
+Shader math is computed from already available direction/light data; the
+per-pixel sky Moon disc/halo adds only scalar arithmetic.
+
+\section{Debug and visualization}
+\label{sec:debug}
+New debug IDs are appended to both \code{DebugMode.hpp} and
+\code{DebugModes.glsl} and exposed through the existing Settings debug combo:
+physical/apparent lunar diameter, magnification factor, Moon elevation,
+atmospheric refraction offset, vertical compression, atmospheric
+transmittance, illuminated fraction, Moonlight intensity, Moonlight direction,
+Moonlight shadow contribution, halo contribution, and a physical-vs-apparent
+boundary view. Scalar diagnostics are visualized in the existing post/sky
+paths with heat/vector encodings; the boundary view draws the physical-size
+reference ring alongside the apparent disc. Moon shadow contribution is
+produced by the existing full solid shading path while the Moon light is
+evaluated. Debug branches are gated by the existing uniform \code{debugMode}
+and add negligible cost when disabled.
+
+\section{Validation and performance strategy}
+\label{sec:validation}
+The implementation is validated with:
+\begin{itemize}[noitemsep]
+  \item CPU math tests for physical angular size, phase angle/illuminated
+        fraction, Lambert phase curve, Moonlight radiometric scaling
+        (phase/distance/atmosphere/user multiplier/Moon Illusion
+        independence), preset field isolation, weather transition blending,
+        serialization round-trip, and debug/table integrity;
+  \item existing celestial, lighting, atmosphere, weather and visual realism
+        regressions;
+  \item dedicated headless Moon captures at zenith, 45\textdegree,
+        20\textdegree, 10\textdegree, near horizon, rising/setting, clear/hazy/
+        dense fog, perigee/apogee distances, phases (new, crescent, quarter,
+        gibbous, full), Earthshine, illusion on/off, main sky vs equirect,
+        star/Milky-Way stability with illusion on/off, and Sun+Moon together;
+  \item Moonlight captures full/quarter/crescent/new nighttime terrain and
+        vegetation, buildings, water highlight, cloud illumination, moonlit
+        fog, shadows, atmospheric attenuation, Sun+Moon and Moonlight disabled,
+        with A/B pixel checks proving illumination changes with phase but not
+        with Moon Illusion magnification;
+  \item Vulkan validation clean across captures, and measured AMD Radeon 680M
+        performance (no Moonlight, Moonlight on full/quarter, shadows on/off,
+        Moon at different elevations) with actual sample/cost notes rather than
+        assumed gains;
+  \item 24-scenario review checklist documented in the final report.
+\end{itemize}
+
+\section{Implementation status}
+\label{sec:status}
+The complete Moon model, artistic Moon Illusion, atmospheric appearance and
+radiometric Moonlight system has been implemented in the engine's existing
+weather, sky, post-process, lighting, shading, widget and serialization paths.
+The implementation is uncommitted in the working tree, as requested; no new
+render pass, render target or descriptor binding was added.
+
+\subsection{Implemented components}
+\begin{itemize}[noitemsep]
+  \item \textbf{CPU derivation and ownership.}
+        \code{weather::MoonRuntime} and \code{computeMoonRuntime()} derive
+        physical/apparent directions and diameters, artistic magnification,
+        atmospheric refraction lift/vertical compression/transmittance/haze,
+        phase angle/illuminated fraction/Lambert phase factor and final
+        Moonlight radiance once per frame from the active scene's
+        \code{MoonSettings}, live scene-owned Sun direction and
+        \code{AtmosphereSettings}. \code{MyApp::updateMoonRuntime()} calls it
+        before sky upload and reuses the same state for
+        \code{UniformObject::moonLight}; there is no global mutable lighting
+        state.
+  \item \textbf{Settings, presets and persistence.}
+        \code{MoonSettings} keeps all physical controls and adds Moon Illusion
+        (enable, max magnification 1.0--1.6, horizon influence, curve),
+        atmospheric refraction/compression, halo (enable/intensity/radius) and
+        Moonlight (enable, intensity 0--4, colour, Lambert-vs-linear phase
+        curve, atmospheric attenuation, shadows, softness).
+        \code{lerpMoon()}/\code{sanitizeMoon()} blend and clamp the block;
+        \code{WeatherSystem::write()} preserves the live orbit phase and the
+        user-owned Illusion/refraction/halo/Moonlight fields across weather
+        changes. \code{MoonPreset} adds Realistic, Cinematic and Exaggerated
+        presets that touch only Moon styling fields. \code{SceneEnvironment}
+        format is version 9 and the nested \code{WeatherSystem} format is
+        version 5; older incompatible streams are rejected per project policy
+        and all new fields round-trip in the CPU tests.
+  \item \textbf{GPU data flow.} \code{SkyUniform} grew from 848 to 976 bytes
+        (61 $\times$ \code{vec4}); its existing field offsets are unchanged and
+        the appended Moon block carries apparent direction/magnification,
+        illusion/atmosphere/halo parameters, Moonlight radiance/active flag,
+        illumination/phase factor/intensity, shadow enable/softness,
+        physical/apparent diameters and atmospheric transmittance.
+        \code{UniformObject} grew from 2208 to 2256 bytes by appending one
+        \code{DirectionalLightUniform moonLight} at offset 2208 (existing
+        offsets unchanged). The equirect probe cache signature in
+        \code{MyApp} is 192 floats and covers the new Moon inputs; after a
+        signature change all \code{MAX_FRAMES_IN_FLIGHT} probe ring slots are
+        refreshed over the next frames, so post-process fog and reflections
+        never sample a stale sky target from another in-flight frame. No
+        binding, pass, target or texture was added.
+  \item \textbf{Sky and atmosphere shaders.} \code{MoonAtmosphere.glsl} provides
+        Kasten--Young airmass, layered Rayleigh/Mie/distance-haze
+        transmittance, the haze metric and the analytic halo.
+        \code{CelestialSphere.glsl} keeps stars, constellations and the Milky
+        Way strictly on the physical view direction; only the Moon disc/halo
+        use the refraction-lifted apparent direction, artistic magnification
+        and vertical compression. \code{SkyRenderer.frag} and
+        \code{SkyRendererEquirect.frag} add the halo and lunar single-scatter
+        before the cloud march and draw the physical-vs-apparent boundary
+        debug overlay. \code{Atmosphere.glsl} adds
+        \code{atmosphereLunarScatter()}, gated by active Moonlight and night
+        and scaled by phase/distance/transmittance, so New Moon/disabled/below
+        horizon produce zero lunar scatter.
+  \item \textbf{Scene lighting.} The appended \code{ubo.moonLight} entry is a
+        normal directional light in the existing solid/compact lighting loop
+        with the same BRDF and one shared SDF-shadow call site carrying a
+        per-light softness parameter. It is consumed by terrain, snow/rocks,
+        snow wetness, compact secondary solid hits, grass, foliage, tree
+        impostors, droplets, water specular/volume/foam, diffuse GI,
+        atmospheric-SDF surface shading, flying dust, clouds and the
+        atmosphere lunar scatter. Water adds a wave-perturbed lunar BRDF
+        highlight; clouds use shared transmittance and a lunar reflection
+        approximation. Moonlight is \code{0.55 * phaseFactor * brightness *
+        intensity * (384400/d)^2 * transmittance * colour * horizonGate};
+        Earthshine and the artistic Illusion magnification never enter it.
+  \item \textbf{Shadows.} \code{moonlightShadows} enables Moonlight SDF
+        shadows at night/twilight (while the Sun is above the horizon the Sun
+        shadow path remains the single shadow-march owner to avoid a second
+        march per pixel); \code{moonlightShadowSoftness} configures the
+        penumbra override. Cloud shadowing of Moonlight reuses the existing
+        cloud transmittance along the physical Moon direction.
+  \item \textbf{UI and headless overrides.} \code{MoonWidget} remains the one
+        Moon tab and is extended with Physical Moon, Moon Illusion,
+        Atmosphere, Moonlight and Presets sections plus live calculated
+        readouts from the same CPU runtime (physical/apparent diameter,
+        magnification, elevation, refraction, compression, transmittance,
+        illuminated fraction/phase name, Moonlight intensity).
+        \code{WeatherWidget} passes the scene's lights/atmosphere pointers and
+        rebinds them on scene switch. Headless captures gained Moon preset,
+        Illusion, refraction/compression, halo, Moonlight and orbit-phase
+        overrides, and \code{VULKAN_SUN} accepts an optional third intensity
+        value (0 removes the residual night sun for Moonlight isolation).
+  \item \textbf{Debug views.} IDs 116--128 were appended identically to
+        \code{DebugMode.hpp} and \code{DebugModes.glsl}
+        (\code{Count = 129}): physical diameter, apparent diameter,
+        magnification, elevation, refraction, compression, transmittance,
+        illumination fraction, Moonlight intensity, Moonlight direction,
+        Moonlight shadow contribution, halo contribution and the physical
+        (red) vs apparent (green) boundary view.
+  \item \textbf{Scripts and tests.} \code{scripts/test_moon_system.sh} covers
+        CPU math/serialization plus headless zenith/45/20/10/3/1-degree
+        appearance, Illusion/refraction/halo/haze A/B pairs, boundary debug,
+        star-map invariance, Moonlit clouds, daytime Sun+Moon and Realism Test
+        scene phase/shadow/Illusion/grass captures, with validation-clean log
+        checks. \code{scripts/bench_moon.sh} records the 680M performance
+        matrix. The CPU Moon tests were added to
+        \code{tests/lighting_collection_test.cpp}; the GPU Lipschitz test was
+        updated to use \code{sizeof(SkyUniform)} (976 B).
+\end{itemize}
+
+\subsection{Build and automated verification}
+\code{make -j8 debug} completes cleanly (no compiler errors/warnings in
+\code{logs/build.log}); all test logs were scanned for Vulkan validation errors,
+\code{VUID-*} and device loss and none were reported. Test results:
+
+\begin{center}
+\begin{tabular}{@{}l r l@{}}
+\toprule
+Check & Result & Notes \\
+\midrule
+\code{test_scene_lights.sh} & 419 checks, 0 fail & Moon model/serialization \\
+\code{test_procedural_materials.sh} (CPU) & 2481 checks, 0 fail & existing \\
+\code{test_universal_sdf.sh} (CPU) & 144 checks, 0 fail & existing \\
+\code{test_visual_realism.sh} (CPU) & 941 checks, 0 fail & existing \\
+\code{sdf_lipschitz_gpu_test} & passed; max ratio 0.9992 (limit 1.03) & 976 B SkyUniform \\
+\code{test_moon_system.sh} & passed & 419 CPU checks; 33 validation-clean captures \\
+\code{test_sky_celestial.sh} & passed & 8 validation-clean captures; photo 66,586 vs procedural 1,429 lit px \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The dedicated Moon test proves by pixel/region checks that: Moon Illusion
+changes only the Moon appearance (stars/Milky Way capture difference
+0.0000\% and terrain Moonlight difference 0.0114 at mean
+luma); refraction lifts the low Moon (0.0029\% differing, peak 222); halo and haze alter the lunar
+appearance (halo mean 0.0799, haze mean 6.0426); the boundary debug view
+draws both physical and apparent rings at 1 degree (red/green counts
+1\textdegree: red 19, green 37; 10\textdegree: apparent 23 green/5 yellow); Moonlit clouds differ from unlit clouds (mean 12.5507);
+daytime Sun+Moon is rendered; and on the Realism Test scene the paired
+Moonlight deltas at the same Sun/Moon geometry decrease through Full, Gibbous,
+Quarter, Crescent and New (6.164, 3.950, 2.165, 0.805, 0.004), Moonlight shadows alter the terrain
+(mean 0.1833, 1.1467\% differing), and grass receives Moonlight (mean 5.7038). All captures
+were validation-clean.
+
+\subsection{Measured AMD Radeon 680M performance}
+\subsection{Benchmark methodology and results}
+\code{scripts/bench_moon.sh} measured the AMD Radeon 680M (RADV REMBRANDT)
+with the debug build (validation layers enabled, \code{-O0 -g -DDEBUG}) on the
+Realism Test scene overview (1280x720, Minimal graphics preset, Clear/Night
+weather, clouds/vegetation/trees/droplets off, atmosphere on; global SDF
+shadows explicitly enabled, shared environment clock frozen for determinism,
+persistent warm pipeline cache, 8 ready frames per case). Table~\ref{tab:moonbench}
+reports the engine's \code{[Bench]} pass times and frame statistics in
+milliseconds; these are debug/validation-instrumented measurements, so relative
+deltas and the pass breakdown are more meaningful than absolute values.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\caption{AMD Radeon 680M Moon system benchmark (ms; debug + validation build).}
+\label{tab:moonbench}
+\begin{tabular}{@{}l r r r r r r r r@{}}
+\toprule
+Case & GPU mean & GPU med & GPU p95 & post & sky & traversal & solid & CPU upd \\
+\midrule
+moon\_off & 126.37 & 167.23 & 170.28 & 0.72 & 0.343 & 102.64 & 22.45 & 0.540 \\
+new\_moon & 128.07 & 169.53 & 172.12 & 0.79 & 0.383 & 103.83 & 22.84 & 0.629 \\
+quarter\_moon & 133.74 & 177.01 & 179.84 & 0.73 & 0.367 & 102.92 & 29.54 & 1.249 \\
+full\_moon & 135.40 & 178.66 & 182.84 & 0.79 & 0.391 & 104.13 & 29.87 & 0.759 \\
+full\_moon\_no\_shadows & 127.54 & 167.74 & 173.57 & 0.84 & 0.405 & 103.88 & 22.06 & 0.990 \\
+full\_moon\_no\_atmo\_atten & 137.51 & 181.36 & 185.63 & 0.80 & 0.406 & 104.37 & 31.72 & 0.668 \\
+moon\_illusion\_max & 136.10 & 178.30 & 185.66 & 0.74 & 0.379 & 103.99 & 30.78 & 0.690 \\
+moon\_halo\_off & 134.77 & 176.74 & 183.05 & 0.74 & 0.396 & 103.59 & 29.77 & 0.830 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The Moon-off and new-Moon baselines are effectively equal (GPU mean 126.4 vs
+128.1 ms; traversal 102.6 vs 103.8 ms; solid 22.5 vs 22.8 ms), confirming that
+a present but unlit Moon adds negligible cost. Enabling active Moonlight raises
+the GPU mean to 133.7--135.4 ms and the solid pass from 22.5 to 29.5--29.9 ms
+(quarter/full); disabling Moonlight shadows returns the solid pass to 22.1 ms
+and the GPU mean to 127.5 ms, so in this debug/validation configuration the
+reused SDF Moon shadow march is the dominant Moon cost (about 7.8 ms in the
+solid pass, ~35\% of that pass, and ~7.9 ms of the GPU mean between the full
+Moon and no-shadow cases). Turning off atmospheric attenuation, maximizing Moon
+Illusion and disabling the halo stay within the run-to-run/system jitter
+(~1--2 ms) because the sky halo and lunar scatter are analytic scalar work;
+the sky pass itself is 0.34--0.41 ms, post-process 0.73--0.84 ms and host
+CPU update 0.54--1.25 ms. All eight benchmark runs were validation-clean. The
+raw table is in \code{logs/moon\_bench/results.csv}.
+
+
+\subsection{Scenario review checklist}
+\begin{longtable}{@{}p{0.06\linewidth}p{0.50\linewidth}p{0.38\linewidth}@{}}
+\toprule
+\# & Scenario & Status / evidence \\
+\midrule
+\endhead
+1 & Physical angular diameter from distance/eccentricity & Preserved; CPU checks + captures \\
+2 & Mean distance 384400 km / radius 1737.4 km & Preserved; CPU checks + debug 116/117 \\
+3 & Orbital animation and inclination & Preserved; live orbit phase in \code{MoonRuntime} \\
+4 & Real lunar maps and existing phase appearance & Preserved; LROC/LOLA maps bindings 30/31/32 \\
+5 & Phase geometry, illuminated fraction and Lambert curve & CPU checks; scene phase deltas monotonic \\
+6 & Distance attenuation $1/d^2$ & CPU checks (perigee/apogee) \\
+7 & Atmospheric transmittance and reddening/dimming & CPU + sky celestial captures \\
+8 & Refraction lift and vertical compression & CPU + refraction A/B + debug 120/121 \\
+9 & Artistic Moon Illusion curve (independent of haze) & CPU + Illusion A/B + debug 118 \\
+10 & Stars, constellations and Milky Way unaffected & CPU/runtime + stars A/B (diff 0.0000\%) \\
+11 & Sun unaffected by Moon Illusion & Physical star/Sun paths unchanged; Sun+Moon capture \\
+12 & Analytic atmospheric halo & CPU + halo A/B + debug 127 \\
+13 & Lunar atmospheric single scatter & Shader gated by Moonlight/night; validation-clean \\
+14 & Terrain, rocks, walls, snow & Solid loop + Realism captures; Moonlight A/B \\
+15 & Water Moon specular/volume/foam & Shared water functions; compact path included \\
+16 & Grass, foliage and tree impostors & CPU/asset paths + grass Moonlight A/B \\
+17 & Clouds illumination and cloud shadows & Moonlit clouds A/B; shared transmittance \\
+18 & Fog, dust and atmospheric-SDF Moonlight & Consumers wired to \code{ubo.moonLight}; validation-clean \\
+19 & Moonlight SDF shadows and softness & Shadow A/B; shared shadow march with softness \\
+20 & Sun and Moon simultaneous, no hardcoded switch & Sun+Moon capture; runtime gates \\
+21 & Moon widget sections, presets and readouts & \code{MoonWidget} extended; presets CPU-tested \\
+22 & Weather transitions preserve live style / serialization & CPU round-trip + weather preserve tests \\
+23 & Debug views 116--128 (all requested quantities) & IDs/names parity; boundary capture checked \\
+24 & Validation-clean and 680M measurements & All logs clean; benchmark table above \\
+\bottomrule
+\end{longtable}
+
+\subsection{Limitations and future work}
+\begin{itemize}[noitemsep]
+  \item \textbf{Photometric calibration.} Moonlight uses a documented engine
+        exposure calibration constant (\code{kMoonlightCalibration = 0.55}),
+        not a photometric ratio to the authored daylight sun; it is chosen so
+        Full Moon visibly lights night terrain/water/vegetation without
+        flattening contrast. It is not a physical lux/magnitude conversion.
+  \item \textbf{Atmosphere approximations.} Refraction is a smooth
+        Bennett-style lift with a scatter/haze density scale and vertical
+        compression; it does not model wavelength dispersion, mirages or
+        layered turbulent refraction. Extinction reuses the existing
+        Kasten--Young airmass and homogeneous distance haze rather than a
+        full path-traced atmosphere; the halo is an analytic Gaussian/exponential
+        profile, not an angular Mie solution, and lunar scatter is a subtle
+        single-scatter approximation.
+  \item \textbf{Surface and lighting scope.} The Moon is a normal-mapped disc
+        using the real maps with no libration, eclipses, occultation or
+        sphere-shadow-map phase; earthshine is visible-disc only. Moonlight is
+        an appended derived \code{DirectionalLightUniform} in \code{UniformObject}
+        rather than a user-editable entry in \code{LightCollection}; it is
+        scene-owned through \code{MoonSettings}/runtime and invisible to the
+        Lights list. This preserves the existing four-light slot layout and
+        avoids mutating scene light collections every frame.
+  \item \textbf{Shadows.} Moonlight shadows reuse the existing LOD-locked SDF
+        march for solid/compact terrain and surfaces; they are deliberately
+        skipped while the Sun is above the horizon to avoid a second shadow
+        march, and grass/foliage/impostors keep their existing unshadowed
+        direct-light convention. Existing shadow budgets and quality gates
+        apply; there is no separate lunar shadow map.
+  \item \textbf{Water and clouds.} Water receives a wave-perturbed Moon BRDF
+        highlight and reflected sky/probe Moon appearance rather than a
+        ray-traced lunar image; clouds use directional Moonlight with the
+        existing self-shadow march and a lunar reflection approximation.
+        The pre-existing water sun specular term remains; the paired test
+        baselines and \code{VULKAN_SUN} intensity override isolate Moonlight
+        from that background for verification.
+  \item \textbf{Artistic controls.} Moon Illusion is an artistic apparent-size
+        curve bounded at 1.6$\times$, not a perceptual/cognitive model; it is
+        limited to the Moon disc and halo (including the reflection probe) and
+        never changes lighting, stars, the Sun or the Milky Way. Moon phase
+        appearance remains the existing physically lit lunar-map shader plus
+        the new derived Moonlight coupling.
+\end{itemize}
+
+\end{document}

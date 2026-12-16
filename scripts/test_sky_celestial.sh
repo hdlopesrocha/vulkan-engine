@@ -59,8 +59,11 @@ capture() {
 NIGHT_SUN="VULKAN_SUN=210,25"
 NIGHT_SKY_CAMERA="VULKAN_CAMERA=-800,320,0,0,30,0"
 
-capture night_map   $NIGHT_SUN $NIGHT_SKY_CAMERA
-capture night_proc  $NIGHT_SUN $NIGHT_SKY_CAMERA VULKAN_SKY_MAP=0
+# Disable the Moon for the star-map A/B so the new Moonlight/halo/lunar
+# scattering does not add background luminance to either side; this isolates
+# the Milky Way photograph versus the procedural star fallback.
+capture night_map   $NIGHT_SUN $NIGHT_SKY_CAMERA VULKAN_MOON_OFF=1
+capture night_proc  $NIGHT_SUN $NIGHT_SKY_CAMERA VULKAN_SKY_MAP=0 VULKAN_MOON_OFF=1
 capture day_moon    VULKAN_MOON=135,22 VULKAN_CAMERA=-800,320,0,315,22,0
 capture day_nomoon  VULKAN_MOON=135,22 VULKAN_MOON_OFF=1 VULKAN_CAMERA=-800,320,0,315,22,0
 capture night_moon_high $NIGHT_SUN VULKAN_MOON=135,22 VULKAN_CAMERA=-800,320,0,315,22,0
