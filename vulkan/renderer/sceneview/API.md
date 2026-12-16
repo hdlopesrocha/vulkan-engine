@@ -45,7 +45,7 @@ None.
 ## Contracts
 
 - **Lifetime** — create on the main thread, call `resize()` after the source scene descriptor sets exist, `uploadTable()` when the CPU table changes, then `record()` per frame from the async scene-view command buffer. `cleanup()` waits for the device because it destroys per-view images.
-- **Descriptor redirection** — the per-view set-0 copies duplicate the application's static scene bindings (including the material-mixing tables at 14–18) and redirect only binding 0 (main UBO) and bindings 19/20 (SSR sources). The per-view pool reserves enough storage-buffer descriptors for all three frame sets. `refreshSceneBindings()` must follow any texture-array or material-table rebuild.
+- **Descriptor redirection** — the per-view set-0 copies duplicate the application's static scene bindings (including the material-mixing tables at 14–18, surface-mapping tables at 42–44 and the procedural profile table at 45) and redirect only binding 0 (main UBO) and bindings 19/20 (SSR sources). The per-view pool reserves enough storage-buffer descriptors for all three frame sets. `refreshSceneBindings()` must follow any texture-array or material-table rebuild.
 - **Resize** — `resize()` recreates targets and invalidates the previously returned `finalView()` ids; the caller must republish them to the UI.
 - **Isolation** — each view has its own terrain table, UBO, descriptor copies and targets, so multiple visible windows can march in one frame; the main single-scene post-process chain is untouched.
 - **Related API** — [`../API.md`](../API.md), [`../octree/API.md`](../octree/API.md), [`../sceneview/README.md`](README.md); design notes in [`../../../docs/scene-windows.md`](../../../docs/scene-windows.md).

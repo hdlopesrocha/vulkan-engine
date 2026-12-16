@@ -23,6 +23,8 @@ struct StaticTextureSignature {
     VkBuffer mappingData = VK_NULL_HANDLE;
     VkBuffer mappingGrid = VK_NULL_HANDLE;
     VkBuffer mappingStats = VK_NULL_HANDLE;
+    // Scene-wide procedural material profile table (binding 45).
+    VkBuffer proceduralParams = VK_NULL_HANDLE;
     // Bumped by TextureArrayManager::allocate()/destroy(). Included so a
     // (re)allocation always forces the descriptor refresh even if the
     // driver recycles image/sampler handles to the previous values
@@ -43,6 +45,7 @@ struct StaticTextureSignature {
                mappingData == o.mappingData &&
                mappingGrid == o.mappingGrid &&
                mappingStats == o.mappingStats &&
+               proceduralParams == o.proceduralParams &&
                textureVersion == o.textureVersion;
     }
 };

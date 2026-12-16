@@ -110,9 +110,19 @@ Decoded field names and booleans are in `MaterialNamed` ([`../types/API.md`](../
 
 - `Material` and `WaterParams` must not change without updating the CPU header, the decoder and the C++ `static_assert` offset/size checks. The arrays are read-only in shaders.
 
-### `ProceduralTextureParams.glsl` — generator compute binding 0
+### `ProceduralTextureParams.glsl` — generator compute binding 0 / scene binding 45
 
-`ProceduralTextureParamsGpu` (192 B) mirrored by `vulkan/ssbo/ProceduralTextureParamsGpu.hpp`. `layout(std430, set = 0, binding = 0) readonly buffer ProceduralTextureParamsBlock { ProceduralTextureParamsGpu procTex; };`
+`ProceduralTextureParamsGpu` (224 B) is defined binding-free in
+`shaders/types/ProceduralTextureParamsGpu.glsl` and mirrored by
+`vulkan/ssbo/ProceduralTextureParamsGpu.hpp`. Two bindings expose it:
+
+* Generator compute pipelines: `ProceduralTextureParams.glsl` declares
+  `layout(std430, set = 0, binding = 0) readonly buffer ProceduralTextureParamsBlock { ProceduralTextureParamsGpu procTex; };`.
+* Scene shaders: `ProceduralMaterialTable.glsl` (included by
+  `SceneBindings.glsl`) declares
+  `layout(std430, set = 0, binding = 45) readonly buffer ProceduralMaterialParamsTable { ProceduralTextureParamsGpu proceduralMaterialParams[]; };`
+  with one record per source base material (113 slots) for live 3D SDF
+  ray-march displacement and world-space shading.
 
 | Field (offset) | Components |
 |---|---|
@@ -128,10 +138,12 @@ Decoded field names and booleans are in `MaterialNamed` ([`../types/API.md`](../
 | `surfaceA` (144) | x roughness, y shininess, z metallic, w wetness |
 | `surfaceB` (160) | x aoStrength, y microDetail, z roughnessVariation, w glaze |
 | `extraA` (176) | x macroScale, y fiberScale, z cellJitter, w hueJitter |
+| `componentA` (192) | x primary %, y secondary %, z joint %, w accent % (0..100) |
+| `componentB` (208) | x organicBlend [0..1], y 3D SDF relief depth (m), z reserved, w 3D SDF enabled (0/1) |
 
 The generator's descriptor set additionally binds storage images at 1–7 (RGBA32F `surfaceTex`; RGBA8 albedo/normal/height/roughness/AO output layers; shared RGBA8 preview); see [`../computation/procedural/API.md`](../computation/procedural/API.md) and [`../../docs/procedural_materials.md`](../../docs/procedural_materials.md).
 - `Material` stays at a 320 B/20-vec4 stride and `WaterParams` at a 672 B/42-vec4 stride; packing fields tighter would break the std430 array stride.
 - `DrawCmd` must keep the exact `VkDrawIndexedIndirectCommand` layout; the indirect cull pass and every indirect draw stream share this one 20 B record.
 - `MaterialKind` is 0 texture, 1 video, 2 water, 3 foliage; `MaterialBlendMode` indices are 0 normal and 1..19 for the shader blend modes in [`../includes/BlendModes.glsl`](../includes/BlendModes.glsl).
-- Procedural texture layout fields are listed in `vulkan/ssbo/API.md` (`ProceduralTextureParamsGpu`). The generator shaders read the `procTex` binding from `ProceduralTextureParams.glsl`; no scene-set bindings are added.
+- Procedural material layout fields are listed in `vulkan/ssbo/API.md` (`ProceduralTextureParamsGpu`). The generator compute shaders read the `procTex` binding from `ProceduralTextureParams.glsl`; scene shaders read the 113-record table at set 0 binding 45 from `ProceduralMaterialTable.glsl` via `SceneBindings.glsl`.
 - Related API: [`../types/API.md`](../types/API.md), [`../ubo/API.md`](../ubo/API.md), [`../includes/API.md`](../includes/API.md).

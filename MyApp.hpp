@@ -2333,6 +2333,15 @@ public:
         sceneRenderer->finishInit(this, &textureArrayManager, &materialManager, waterParams,
                                   &materialMixManager);
 
+        // Scene-wide procedural material profile table (set 0 binding 45) is
+        // owned by the generator created during setupTexturesFinish().
+        if (proceduralMaterials_ && sceneRenderer) {
+            sceneRenderer->setProceduralMaterialBuffer(
+                proceduralMaterials_->sceneParamsBuffer(),
+                proceduralMaterials_->sceneParamsBufferSize());
+            sceneRenderer->updateTextureDescriptorSet(this, &textureArrayManager);
+        }
+
         // H3 (perf report 29): seed the debug collection gates from the settings
         // before any chunk is built, so the default (both overlays off) never
         // runs the SDF-cube / bounding-box subtree walks or retains their
@@ -3652,6 +3661,17 @@ public:
                 maxMaterialDisplacementBound = std::max(
                     maxMaterialDisplacementBound, 0.5f * std::abs(m.tessHeightScale));
             }
+        }
+        // Procedural 3D SDF materials are displaced fields too: their live
+        // profile table (binding 45) drives both shading and ray-marched
+        // geometry. Include their conservative bound in the global rejection
+        // box / bias budget whenever the displacement master switch is on.
+        if (settings.displacementEnabled && proceduralMaterials_ &&
+            proceduralMaterials_->hasActiveSdfMaterials()) {
+            anyMaterialDisplacement = true;
+            maxMaterialDisplacementBound = std::max(
+                maxMaterialDisplacementBound,
+                proceduralMaterials_->maxSdfReliefMeters());
         }
         uboStatic.displacementEnabled =
             (settings.displacementEnabled && anyMaterialDisplacement) ? 1u : 0u;

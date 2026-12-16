@@ -78,6 +78,10 @@ public:
     VkDeviceSize surfaceMappingDataSize_ = 0;
     VkDeviceSize surfaceMappingGridSize_ = 0;
     VkDeviceSize surfaceMappingStatsSize_ = 0;
+    // Scene-wide procedural material profile table (binding 45, owned by
+    // ProceduralMaterialGenerator). Fallback aliases materials until published.
+    Buffer proceduralParamsBuffer_{};
+    VkDeviceSize proceduralParamsSize_ = 0;
     MaterialManager* materialManagerPtr = nullptr;
     // Hierarchical material mixing tables + noise array (bindings 14-17).
     // Owned by MyApp; SceneRenderer only reads the handles when writing the
@@ -253,6 +257,10 @@ public:
     void setSurfaceMappingBuffers(const Buffer& data, VkDeviceSize dataSize,
                                   const Buffer& grid, VkDeviceSize gridSize,
                                   const Buffer& stats, VkDeviceSize statsSize);
+    // Publish the generator-owned procedural profile table (binding 45).
+    // Invalidates the static signature so the next descriptor update rewrites
+    // it on both the classic and descriptor-buffer paths.
+    void setProceduralMaterialBuffer(const Buffer& params, VkDeviceSize size);
 
     // Scene resources the post-process atmospheric SDF surface shading reads
     // (per-frame scene UBO + material/brush/water tables + the four material

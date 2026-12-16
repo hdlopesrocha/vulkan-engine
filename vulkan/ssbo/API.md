@@ -20,7 +20,7 @@ This folder declares no classes.
 | `TerrainGroupEntryGpu` | `TerrainGroupEntryGpu.hpp` | 16 B | embedded in 16 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `TextureMixerEntryGpu` | `TextureMixerGpu.hpp` | 48 B | embedded in 18 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `TextureMixerGpu` | `TextureMixerGpu.hpp` | 208 B | set 0, binding 18 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
-| `ProceduralTextureParamsGpu` | `ProceduralTextureParamsGpu.hpp` | 192 B | compute set 0, binding 0 | `../../shaders/ssbo/ProceduralTextureParams.glsl` |
+| `ProceduralTextureParamsGpu` | `ProceduralTextureParamsGpu.hpp` | 224 B | compute set 0 binding 0 (single record) / scene set 0 binding 45 (113-record array) | `../../shaders/ssbo/ProceduralTextureParams.glsl`, `../../shaders/ssbo/ProceduralMaterialTable.glsl` |
 | `CompositeOpcode` | `CompositeOpcode.hpp` | enum | set 1, binding 1 | `../../shaders/ssbo/CompositeInstruction.glsl` |
 | `CompositeInstruction` | `CompositeInstruction.hpp` | 20 B | set 1, binding 1 | `../../shaders/ssbo/CompositeInstruction.glsl` |
 | `CompositePrimitiveGpu` | `CompositePrimitiveGpu.hpp` | 160 B | set 1, binding 3 | `../../shaders/ssbo/CompositePrimitiveGpu.glsl` |
@@ -117,7 +117,7 @@ Six structs mirror the hierarchical material-mixing tables. One `GroupMixerGpu` 
 
 ### Procedural texture record
 
-`ProceduralTextureParamsGpu` (192 B) is the compute generator's per-base parameter record, mirrored in `shaders/ssbo/ProceduralTextureParams.glsl`:
+`ProceduralTextureParamsGpu` (224 B) is the procedural material profile record. The pure type lives in `shaders/types/ProceduralTextureParamsGpu.glsl`; the generator binds one record at compute binding 0 (`ProceduralTextureParams.glsl`) and scene shaders read the 113-record table at set 0 binding 45 (`ProceduralMaterialTable.glsl`, included by `SceneBindings.glsl`).
 
 | Field | Offset | Contents |
 |---|---|---|
@@ -133,8 +133,10 @@ Six structs mirror the hierarchical material-mixing tables. One `GroupMixerGpu` 
 | `surfaceA` | 144 | x roughness, y shininess, z metallic, w wetness |
 | `surfaceB` | 160 | x aoStrength, y microDetail, z roughnessVariation, w glaze |
 | `extraA` | 176 | x macroScale, y fiberScale, z cellJitter, w hueJitter |
+| `componentA` | 192 | x primary %, y secondary %, z joint %, w accent % (0..100) |
+| `componentB` | 208 | x organicBlend [0..1], y 3D SDF relief depth (m), z reserved, w 3D SDF enabled (0/1) |
 
-`static_assert` pins `sizeof(ProceduralTextureParamsGpu) == 192` and the header/colorA/extraA offsets. The generator's compute descriptor set additionally binds `STORAGE_IMAGE` `surfaceTex` (binding 1, RGBA32F), five output layer views (bindings 2–6: albedo/normal/height/roughness/AO) and one shared preview output image (binding 7). See [`../../docs/procedural_materials.md`](../../docs/procedural_materials.md).
+`static_assert` pins `sizeof(ProceduralTextureParamsGpu) == 224` and the header/colorA/extraA/componentA/componentB offsets. The generator's compute descriptor set additionally binds `STORAGE_IMAGE` `surfaceTex` (binding 1, RGBA32F), five output layer views (bindings 2–6: albedo/normal/height/roughness/AO) and one shared preview output image (binding 7). See [`../../docs/procedural_materials.md`](../../docs/procedural_materials.md).
 
 ## Free functions
 
@@ -147,5 +149,5 @@ This folder declares no free functions.
 - Adding a field means updating the C++ struct, the GLSL struct, the named accessor and every packer in the same change.
 - `Material` is bound at set 0, binding 5; `WaterParams` at set 0, binding 7 (`shaders/includes/SceneBindings.glsl`).
 - The material-mixing records are bound at set 0 bindings 15 (`MaterialGroupGpu`), 16 (`TerrainMixerGpu`) and 17 (`MaterialMixRefGpu`); `GroupMixerGpu`, `MaterialVariationGpu` and `TerrainGroupEntryGpu` are embedded and have no binding of their own. Sizes are pinned by `static_assert` in every header and by `tests/material_mix_test.cpp`.
-- The procedural texture record is `static_assert`-pinned in its header and checked by `tests/procedural_material_test.cpp`; it is not a scene-set palette binding, it belongs to the generator's private compute descriptor layout.
+- The procedural material record is `static_assert`-pinned in its header and checked by `tests/procedural_material_test.cpp`; the generator binds one record at its private compute binding 0 and the scene binds the 113-record array at set 0 binding 45 (`ProceduralMaterialTable.glsl`).
 - Related APIs: [`../ubo/API.md`](../ubo/API.md), [`../resources/API.md`](../resources/API.md), [`../../shaders/ssbo/README.md`](../../shaders/ssbo/README.md).

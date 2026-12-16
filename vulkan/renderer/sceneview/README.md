@@ -15,5 +15,5 @@ Per-scene-window render path. The main `SceneRenderer` is a single-scene stack, 
 
 - Not a `Renderer` subclass: `init()` / `resize()` / `uploadTable()` / `record()` / `cleanup()` are called directly by the scene-window manager, and `cleanup()` waits for the device because it destroys per-view images.
 - `resize()` recreates targets, forwards the pane extent to the per-view `OctreeRaymarchRenderer::onSwapchainResized()` (so its per-frame hit-record and visibility buffers match the pane) and requires the caller to republish the ImGui texture ids returned by `finalView()`.
-- Per-view set-0 copies redirect binding 0 (main UBO) and bindings 19/20 (SSR sources); the other static scene bindings — including material groups 15, terrain mixers 16, brush resolution 17 and explicit Texture Mixers 18 — are copied from the application sets.
+- Per-view set-0 copies redirect binding 0 (main UBO) and bindings 19/20 (SSR sources); the other static scene bindings — including material groups 15, terrain mixers 16, brush resolution 17, explicit Texture Mixers 18, surface-mapping tables 42–44 and the procedural profile table 45 — are copied from the application sets.
 - Shaders: `../../../shaders/renderer/Fullscreen.vert` and `../../../shaders/renderer/sceneview/SceneViewComposite.frag`; design and lifetime notes in `../../../docs/scene-windows.md`.

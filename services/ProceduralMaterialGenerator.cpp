@@ -163,6 +163,49 @@ void ProceduralMaterialGenerator::publishMapping(uint32_t base, uint32_t layer) 
         materialManager_->updateBrushMap(index, image, app_);
 }
 
+void ProceduralMaterialGenerator::syncSceneParam(uint32_t base) {
+    if (sceneParamsBuffer_.mappedData == nullptr ||
+        sceneParamsSize_ < static_cast<VkDeviceSize>(kBaseMaterialCount) * sizeof(ProceduralTextureParamsGpu))
+        return;
+    if (base >= kBaseMaterialCount) return;
+    ProceduralTextureParamsGpu packed{};
+    if (base < baseCount_ && base < settings_.size())
+        packed = packParameters(base, settings_[base], resWidth_);
+    std::memcpy(static_cast<std::uint8_t*>(sceneParamsBuffer_.mappedData) +
+                    static_cast<size_t>(base) * sizeof(ProceduralTextureParamsGpu),
+                &packed, sizeof(packed));
+}
+
+void ProceduralMaterialGenerator::syncAllSceneParams() {
+    if (sceneParamsBuffer_.mappedData == nullptr || sceneParamsSize_ == 0) return;
+    std::memset(sceneParamsBuffer_.mappedData, 0,
+                static_cast<size_t>(sceneParamsSize_));
+    for (uint32_t base = 0; base < baseCount_; ++base) syncSceneParam(base);
+}
+
+float ProceduralMaterialGenerator::maxSdfReliefMeters() const {
+    float maximum = 0.0f;
+    for (uint32_t base = 0; base < baseCount_ && base < settings_.size(); ++base) {
+        const ProceduralTextureSettings& s = settings_[base];
+        if (!s.sdfEnabled) continue;
+        const float relief = std::clamp(s.sdfRelief, 0.0f, 8.0f) *
+                             std::clamp(s.relief, 0.0f, 2.0f) *
+                             std::clamp(s.bumpAmplitude, 0.0f, 2.0f);
+        maximum = std::max(maximum, relief);
+    }
+    return maximum;
+}
+
+bool ProceduralMaterialGenerator::hasActiveSdfMaterials() const {
+    for (uint32_t base = 0; base < baseCount_ && base < settings_.size(); ++base) {
+        const ProceduralTextureSettings& s = settings_[base];
+        if (s.sdfEnabled && s.sdfRelief > 0.0f && s.relief > 0.0f &&
+            s.bumpAmplitude > 0.0f)
+            return true;
+    }
+    return false;
+}
+
 void ProceduralMaterialGenerator::createPipelines(VulkanApp* app) {
     const VkDevice device = app->getDevice();
     VkDescriptorSetLayoutBinding bindings[8]{};
@@ -549,6 +592,19 @@ bool ProceduralMaterialGenerator::initialize(
         sizeof(ProceduralTextureParamsGpu), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
         false);
+    // Scene-wide profile table (set 0 binding 45). All kBaseMaterialCount slots
+    // are allocated so the binding is valid even when fewer source triples were
+    // loaded; unused slots stay zero and are never referenced.
+    sceneParamsSize_ = static_cast<VkDeviceSize>(kBaseMaterialCount) *
+                       sizeof(ProceduralTextureParamsGpu);
+    VkBufferUsageFlags sceneUsage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    if (app->useDescriptorBuffer())
+        sceneUsage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+    sceneParamsBuffer_ = app->createBuffer(
+        sceneParamsSize_, sceneUsage,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+        true);
+    syncAllSceneParams();
     createIntermediates(app, textures_->width, textures_->height);
     createOutputViews(app);
     createPreviewImage(app, textures_->width, textures_->height);
@@ -611,6 +667,10 @@ void ProceduralMaterialGenerator::shutdown(VulkanApp* app) {
             app->destroyBuffer(paramsBuffer_);
             paramsBuffer_ = Buffer{};
         }
+        if (sceneParamsBuffer_.buffer != VK_NULL_HANDLE) {
+            app->destroyBuffer(sceneParamsBuffer_);
+            sceneParamsBuffer_ = Buffer{};
+        }
         if (timestampPool_ != VK_NULL_HANDLE) {
             vkDestroyQueryPool(app->getDevice(), timestampPool_, nullptr);
             timestampPool_ = VK_NULL_HANDLE;
@@ -637,6 +697,7 @@ void ProceduralMaterialGenerator::shutdown(VulkanApp* app) {
     previewImage_ = TextureImage{};
     outputViews_.clear();
     timestampsSupported_ = false;
+    sceneParamsSize_ = 0;
     initialized_ = false;
     app_ = nullptr;
     textures_ = nullptr;
@@ -828,6 +889,7 @@ void ProceduralMaterialGenerator::resetBase(uint32_t base) {
 
 void ProceduralMaterialGenerator::notifyEdited(uint32_t base) {
     if (base >= baseCount_) return;
+    syncSceneParam(base);
     if (baseToSlot_[base] < 0) assignSlot(app_, base);
     pending_[base] = true;
     pendingSince_[base] = ++useCounter_;
@@ -913,6 +975,7 @@ bool ProceduralMaterialGenerator::generatePreviewNow(VulkanApp* app,
 
 bool ProceduralMaterialGenerator::generateBaseNow(VulkanApp* app, uint32_t base) {
     if (!initialized_ || !app || !textures_ || base >= baseCount_) return false;
+    syncSceneParam(base);
     if (textures_->width != resWidth_ || textures_->height != resHeight_) {
         onTextureArraysRecreated(app);
     }

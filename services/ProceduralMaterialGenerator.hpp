@@ -139,6 +139,16 @@ public:
     // assigned cache slots for regeneration.
     void onTextureArraysRecreated(VulkanApp* app);
 
+    // Scene-wide 224-byte profile table bound at set 0 binding 45 for live 3D
+    // SDF evaluation (ray-march geometry + world-space shading). Host-coherent
+    // and updated whenever a profile is edited or packed.
+    [[nodiscard]] const Buffer& sceneParamsBuffer() const { return sceneParamsBuffer_; }
+    [[nodiscard]] VkDeviceSize sceneParamsBufferSize() const { return sceneParamsSize_; }
+    // Largest world-space SDF displacement bound across all profiles (metres),
+    // used by MyApp to expand raymarch root rejection boxes and bias columns.
+    [[nodiscard]] float maxSdfReliefMeters() const;
+    [[nodiscard]] bool hasActiveSdfMaterials() const;
+
     // Widget combined-preview descriptor (binding 0 = sampler2D reading the
     // generator-owned lit preview image). Valid until shutdown/recreate.
     [[nodiscard]] VkDescriptorSet previewDescriptorSet() const;
@@ -169,6 +179,8 @@ private:
     void updatePreviewDescriptor(VulkanApp* app);
     void updateMemoryStats();
     void publishMapping(uint32_t base, uint32_t layer);
+    void syncSceneParam(uint32_t base);
+    void syncAllSceneParams();
     int assignSlot(VulkanApp* app, uint32_t base);
     void collectBrushMaterials(uint32_t baseBrush, std::vector<uint32_t>& out) const;
     void logGeneration(uint32_t base, uint32_t slot, uint32_t dispatches,
@@ -192,6 +204,8 @@ private:
     std::array<VkPipeline, kStageCount> pipelines_{};
     VkPipeline previewPipeline_ = VK_NULL_HANDLE;
     Buffer paramsBuffer_{};
+    Buffer sceneParamsBuffer_{};
+    VkDeviceSize sceneParamsSize_ = 0;
 
     TextureImage surfaceTex_{};  // RGBA32F height/roughness intermediate
     uint32_t resWidth_ = 0;

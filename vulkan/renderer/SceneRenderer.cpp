@@ -577,8 +577,8 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
     std::vector<VkWriteDescriptorSet> writes;
     std::vector<VkDescriptorImageInfo> writesImg;
     std::vector<VkDescriptorBufferInfo> writesBuf;
-    writesImg.reserve(20); // 5 texture arrays + 2 RT outputs + star map + 3 moon maps + aurora + mix noise (+7 spare; MUST exceed the emplace count — writes[] stores raw pImageInfo pointers into this vector, so any reallocation dangles them)
-    writesBuf.reserve(20);  // materials + brush map + water params + water render UBO + wind-field UBO + 3 mix tables + mapping tables + RT params (same no-realloc requirement as writesImg)
+    writesImg.reserve(24); // 5 texture arrays + 2 RT outputs + star map + 3 moon maps + aurora + mix noise (+7 spare; MUST exceed the emplace count — writes[] stores raw pImageInfo pointers into this vector, so any reallocation dangles them)
+    writesBuf.reserve(28);  // materials + brush map + water params + water render UBO + wind-field UBO + 3 mix tables + mapping tables + RT params (same no-realloc requirement as writesImg)
 
     // Helper to add image write if valid. dstSet is set to the static descriptor set
     // so the accumulated writes serve as a template for the static set.
@@ -719,6 +719,7 @@ void SceneRenderer::finishInit(VulkanApp* app, TextureArrayManager* textureArray
         addMappingBuffer(42, surfaceMappingDataBuffer_, surfaceMappingDataSize_);
         addMappingBuffer(43, surfaceMappingGridBuffer_, surfaceMappingGridSize_);
         addMappingBuffer(44, surfaceMappingStatsBuffer_, surfaceMappingStatsSize_);
+        addMappingBuffer(45, proceduralParamsBuffer_, proceduralParamsSize_);
     }
 
     // Bindings 14-17: precomputed noise + hierarchical material mixing tables.
@@ -1075,7 +1076,7 @@ void SceneRenderer::initDescriptorBuffers(VulkanApp* app) {
     // VUID-vkGetDescriptorSetLayoutBindingOffsetEXT-binding-08021.
     static constexpr uint32_t kSet0Bindings[] = {
         0u, 1u, 2u, 3u, 5u, 6u, 7u, 10u, 12u, 13u, 14u, 15u, 16u, 17u, 18u,
-        19u, 20u, 27u, 28u, 29u, 30u, 31u, 32u, 33u, 42u, 43u, 44u
+        19u, 20u, 27u, 28u, 29u, 30u, 31u, 32u, 33u, 42u, 43u, 44u, 45u
     };
     for (uint32_t binding : kSet0Bindings) {
         VkDeviceSize off = 0;
@@ -1237,6 +1238,7 @@ void SceneRenderer::writeStaticDescriptorsToBuffers(VulkanApp* app, TextureArray
             wMapping(42, surfaceMappingDataBuffer_, surfaceMappingDataSize_);
             wMapping(43, surfaceMappingGridBuffer_, surfaceMappingGridSize_);
             wMapping(44, surfaceMappingStatsBuffer_, surfaceMappingStatsSize_);
+            wMapping(45, proceduralParamsBuffer_, proceduralParamsSize_);
         }
         // Bindings 14-17: hierarchical mixing noise + tables. Exact ranges are
         // mandatory on this path; fall back to the materials buffer so every
@@ -1332,6 +1334,16 @@ void SceneRenderer::setSurfaceMappingBuffers(const Buffer& data,
     surfaceMappingStatsSize_ = statsSize;
 }
 
+void SceneRenderer::setProceduralMaterialBuffer(const Buffer& params,
+                                                VkDeviceSize size) {
+    if (proceduralParamsBuffer_.buffer != params.buffer ||
+        proceduralParamsSize_ != size) {
+        lastStaticSignature_.valid = false;
+    }
+    proceduralParamsBuffer_ = params;
+    proceduralParamsSize_ = size;
+}
+
 StaticTextureSignature SceneRenderer::currentStaticSignature(TextureArrayManager* textureArrayManager) const {
     // Sky UBO binding 6 and image bindings 29-33 (star photo + lunar maps +
     // aurora density array) are init-only: they are written once during
@@ -1357,6 +1369,7 @@ StaticTextureSignature SceneRenderer::currentStaticSignature(TextureArrayManager
     sig.mappingData = surfaceMappingDataBuffer_.buffer;
     sig.mappingGrid = surfaceMappingGridBuffer_.buffer;
     sig.mappingStats = surfaceMappingStatsBuffer_.buffer;
+    sig.proceduralParams = proceduralParamsBuffer_.buffer;
     if (materialMixManagerPtr && materialMixManagerPtr->ready() &&
         materialMixManagerPtr->noise().valid()) {
         sig.mixNoiseSampler = materialMixManagerPtr->noise().sampler();
@@ -1501,6 +1514,7 @@ void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManag
             writeMapping(42, surfaceMappingDataBuffer_, surfaceMappingDataSize_);
             writeMapping(43, surfaceMappingGridBuffer_, surfaceMappingGridSize_);
             writeMapping(44, surfaceMappingStatsBuffer_, surfaceMappingStatsSize_);
+            writeMapping(45, proceduralParamsBuffer_, proceduralParamsSize_);
         }
 
         // Bindings 14-17: hierarchical material mixing (noise + three tables).
@@ -1585,7 +1599,7 @@ void SceneRenderer::updateTextureDescriptorSet(VulkanApp* app, TextureArrayManag
                 copies.push_back(c);
             }
             // Binding 5, 7, 28 (storage buffers), 6 (Sky UBO), 10 (Water render UBO)
-            for (uint32_t b : {5u, 6u, 7u, 10u, 28u, 15u, 16u, 17u, 18u, 42u, 43u, 44u}) {
+            for (uint32_t b : {5u, 6u, 7u, 10u, 28u, 15u, 16u, 17u, 18u, 42u, 43u, 44u, 45u}) {
                 VkCopyDescriptorSet c{};
                 c.sType = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
                 c.srcSet = staticDs; c.srcBinding = b; c.srcArrayElement = 0;
