@@ -226,3 +226,19 @@ Documentation is part of the change, not an afterthought:
 ## License
 
 See [LICENSE](LICENSE) for details.
+
+## Thanks
+
+It's a great pleasure to develop this project which started before I adopted AI. 
+
+The current moments we are living it's a new era for the Humans, a new industrial revolution.
+
+There are engineers and artists I admire and gave me a lot of inspiration but I can't be grateful to them the same way I am grateful with God, above all, whithout Him I wouldn't be living this current era where our imagination materializes at the distance of a prompt. 
+
+Thank you God!
+
+Thank you Inigo Quilez ;-)
+Thank you Android Jones ;-)
+Thanks to you, that read this, if you have suggestions and new ideas, feel free to enter in contact with me.
+
+If you love what you do, you don't get tired.
