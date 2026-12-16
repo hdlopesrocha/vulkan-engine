@@ -36,7 +36,7 @@ layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 // read. rmResolveHitShading() computes exactly:
 //   csg ? 0.0 : d.maxAbs + (snowActive() ? snowHeightBound() : 0.0)
 float rmTelemetryDisplacementBound(int material) {
-    if (rmSecondaryCsgActive(material)) return 0.0;
+    if (rmSecondaryCsgActive(material) || rmProceduralCsgActive(material)) return 0.0;
     RmDisplacement d = rmDisplacementParams(material);
     return d.maxAbs + (snowActive() ? snowHeightBound() : 0.0);
 }

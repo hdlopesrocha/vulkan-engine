@@ -26,12 +26,13 @@ binding-free and takes `ProceduralTextureParamsGpu` from
 - `float proc3Wave(vec3 q, vec3 freq, float seed)`, `proc3Wave1(vec3 q, float freq, float seed)` — cheap analytic periodic 3D wave field (integer frequencies, three cross-coupled integer-harmonic sine terms) used by the structural geometry evaluator so ray-march field samples need no hash noise.
 - `float proc3Fbm(vec3 q, float freq, int octaves, float seed)` — periodic 3D fBm reserved for shading detail/colour/roughness breakup.
 - `vec3 proc3Warp(vec3 q, float amount, float seed)` — periodic 3D domain warp using the analytic waves.
-- `Proc3Cell proc3Cell(vec3 q, vec3 counts, int bond, float seed)` — integer-periodic 3D cell lattice (`bond`: 0 regular, 1 alternating row, 2 third-row stagger), wrapped cell hashes and local coordinates in `[-0.5,0.5]^3`.
+- `Proc3Cell proc3Cell(vec3 q, vec3 counts, int bond, float seed)` — integer-periodic 3D cell lattice (`bond`: 0 regular, 1 3D interleaved running bond with alternating Y layers shifted by half a brick in both X and Z so all faces stagger, 2 third-row stagger), wrapped cell hashes and local coordinates in `[-0.5,0.5]^3`.
 - `Proc3Accent proc3BuildAccent(const ProceduralTextureParamsGpu p, vec3 q, float gapMask, float seed, float bias)` — accent blob mask/SDF from percentage-calibrated 3D fBm biased into crevices.
 - `Proc3Fields proc3FamilyFields(const ProceduralTextureParamsGpu p, const vec3 q)` — dispatches all 13 families/subtypes and returns structural SDF, accent SDF/mask, gap estimate, cell hash, macro noise and optional bump feature.
 - `float proc3ReliefField(const ProceduralTextureParamsGpu p, const Proc3Fields f)` — signed normalized relief in `[-1,1]`, positive outward.
 - `vec4 proc3ComponentWeights(const ProceduralTextureParamsGpu p, const Proc3Fields f)` — resolved `(primary, secondary, joint, accent)` weights from the component percentages and organic mixing.
-- `float procMaterial3DField(const ProceduralTextureParamsGpu p, const vec3 q)` — geometry relief field used by ray marching.
+- `float procMaterial3DSolidWorld(const ProceduralTextureParamsGpu p, const vec3 q, const float tileWorld)` — world-metre signed distance of the true 3D solid/gap material components (`negative = solid component volume`, `positive = joint/gap void`), used by the raymarcher's CSG shell composition.
+- `float procMaterial3DField(const ProceduralTextureParamsGpu p, const vec3 q)` — scalar normalized relief field used only by slice/preview and raster fallback helpers; the ray-marched solid path uses `procMaterial3DSolidWorld()` with true CSG.
 - `float procMaterial3DHeight(const ProceduralTextureParamsGpu p, const vec3 q)` — normalized `0.5 + 0.5 * relief` height.
 - `Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p, const vec3 q)` — full world-space material sample: geometry relief, height, linear albedo, roughness, AO and resolved component weights.
 
@@ -55,7 +56,7 @@ Requires `SceneBindings.glsl` (`proceduralMaterialParams[]` at set 0 binding 45,
 
 - `q` is the world tile coordinate `worldPos * worldUVScale`; every family cell lattice and noise uses integer periods so the 3D material tiles seamlessly in all three axes.
 - Percentages in `componentA` are normalized by `proc3NormalizedPct`; primary/secondary split the solid area, joint owns recessed gaps, accent scales its 3D blob coverage, and `componentB.x` (`organicBlend`) widens/noise-perturbs boundaries.
-- Geometry relief evaluated by `procMaterial3DField` and shading sampled by `procEvaluateMaterial3D` use the same `Proc3Fields` composition; `componentB.y` is physical relief depth in metres scaled by `relief * bumpAmplitude`.
+- Geometry CSG evaluated by `procMaterial3DSolidWorld` and shading sampled by `procEvaluateMaterial3D` use the same `Proc3Fields` composition; `componentB.y` is the physical shell/relief depth in metres scaled by `relief * bumpAmplitude`. The raymarcher unions/carves this 3D solid field with the base terrain inside `|d_base| <= R`, producing true silhouette/overhang geometry rather than a normal-offset height map.
 - `ProceduralMaterial3D.glsl` must stay free of descriptor bindings; generator binding 0 lives in `shaders/ssbo/ProceduralTextureParams.glsl`, scene binding 45 in `shaders/ssbo/ProceduralMaterialTable.glsl` via `SceneBindings.glsl`.
 - Family ids/subtype counts mirror `services/ProceduralTextureFamily.hpp`; catalogue/defaults live in `services/ProceduralTextureCatalog.*` / `ProceduralTextureSettings.*`.
 - See [`../../../docs/procedural_materials.md`](../../../docs/procedural_materials.md).

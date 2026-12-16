@@ -109,15 +109,20 @@ vec3 proc3Warp(vec3 q, float amount, float seed) {
     return q + n * (amount * 0.5);
 }
 
-// Integer-periodic 3D cell lattice. `bond`: 0 regular, 1 alternating X row
-// offset (running bond), 2 1/3 row offset. Cell indices wrap exactly at the
-// tile boundary, so both geometry and hashes tile seamlessly.
+// Integer-periodic 3D cell lattice. `bond`: 0 regular, 1 alternating X/Z row
+// offset (3D interleaved running bond: every odd Y layer shifts both X and Z
+// by half a brick, so every junction is covered by a full brick on the next
+// layer and all four vertical faces read as running bond), 2 1/3 row offset
+// in X. Cell indices wrap exactly at the tile boundary, so both geometry and
+// hashes tile seamlessly.
 Proc3Cell proc3Cell(vec3 q, vec3 counts, int bond, float seed) {
     vec3 cnt = max(floor(counts + 0.5), vec3(1.0));
     vec3 scaled = q * cnt;
     if (bond == 1) {
         float row = mod(floor(scaled.y), cnt.y);
-        scaled.x += mod(row, 2.0) * 0.5;
+        float stagger = mod(row, 2.0) * 0.5;
+        scaled.x += stagger;
+        scaled.z += stagger;
     } else if (bond == 2) {
         float row = mod(floor(scaled.y), cnt.y);
         scaled.x += mod(row, 3.0) / 3.0;
@@ -750,9 +755,30 @@ vec4 proc3ComponentWeights(const ProceduralTextureParamsGpu p,
     return w / sum;
 }
 
-// Signed relief field in [-1,1] used by the raymarch/geometry path. Positive
-// values move the surface outward along its base normal (surfacing solid
-// components), negative values carve joints/crevices.
+// True 3D material solid SDF in world metres. Negative inside the structural
+// solid components (primary/secondary solids plus accent blobs), positive in
+// the joint/gap/void space between them. This is the field used by the
+// raymarcher's CSG composition with the base terrain: unioning/clipping it in
+// a shell around the base surface produces real protruding component geometry
+// and carved joints that change silhouettes and cast shadows, instead of a
+// scalar surface-height offset.
+float procMaterial3DSolidWorld(const ProceduralTextureParamsGpu p, const vec3 q,
+                               const float tileWorld) {
+    Proc3Fields f = proc3FamilyFields(p, q);
+    float sd = min(f.sdSolid, f.sdAccent);
+    float rows = max(1.0, floor(p.shapeA.x + 0.5));
+    float aspect = clamp(p.shapeA.y, 0.2, 4.0);
+    float cells = max(rows * max(aspect, 1.0), 2.0);
+    // Conservative world scaling: keep the field approximately 1-Lipschitz
+    // while preserving the zero set of the 3D component composition.
+    float worldScale = max(tileWorld, 1.0e-6) / (4.0 * cells);
+    return sd * worldScale;
+}
+
+// Signed relief field in [-1,1] (slice/preview and legacy scalar helpers).
+// Positive values move outward, negative values recess. The ray-marched solid
+// path uses procMaterial3DSolidWorld() with real CSG instead of this scalar
+// helper.
 float procMaterial3DField(const ProceduralTextureParamsGpu p, const vec3 q) {
     Proc3Fields f = proc3FamilyFields(p, q);
     return proc3ReliefField(p, f);

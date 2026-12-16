@@ -7,9 +7,11 @@ architecture. Every procedural material is a **true volumetric 3D SDF
 composition** of four components (primary solid, secondary solid, joint/crevice
 and accent) built from rounded boxes, ellipsoids, capsules, hex prisms, tori,
 CSG and periodic 3D noise on integer-periodic lattices. The octree raymarcher
-evaluates this 3D composition at every world-space march sample to displace the
-surface field and compute its SDF normal; the solid shading path evaluates the
-same composition for world-space albedo, roughness, AO and component weights.
+evaluates this 3D composition at every world-space march sample as true
+union/carve CSG with the base terrain (protruding component solids and carved
+joint voids change silhouettes, overhangs, normals and shadows); the solid
+shading path evaluates the same composition for world-space albedo,
+roughness, AO and component weights.
 Component percentages and an organic blend control the composite and how biome
 or ground contributions mix. The GPU generator additionally bakes a
 representative 3D slice into the existing five texture arrays as preview and
@@ -122,9 +124,11 @@ a `Proc3Fields` record containing real 3D signed fields:
   stones on rocky/clay subtypes and puddle accent biases.
 * **Gravel**: one real 3D ellipsoid or rounded angular pebble per cell, sized
   and jittered per cell hash.
-* **Masonry**: 3D rounded-box bricks/blocks with staggered bond lattices,
-  recessed mortar joints, rubble/cobble ellipsoids, hex paver prisms, corner
-  erosion and raised 3D chips.
+* **Masonry**: 3D rounded-box bricks/blocks with interleaved bond lattices
+  (along Y each alternating layer shifts by half a brick in both X and Z, so
+  junctions are covered by a full brick above and every vertical face reads as
+  running bond), recessed mortar joints, rubble/cobble ellipsoids, hex paver
+  prisms, corner erosion and raised 3D chips.
 * **Tile / roof / ceramic**: rounded-box tiles, cylinder/barrel roof tiles,
   extruded hex prisms, azulejo pattern bosses and opened joints.
 * **Wood**: elongated rounded-box planks, anisotropic 3D fibre fields, 3D knots
@@ -163,20 +167,41 @@ select the correct component percentages per contribution.
 
 `ProceduralMaterialScene.glsl` bridges brush indices and the world-space
 profile table (set 0 binding 45), computing `q = worldPos * proc3WorldScale`,
-`proc3ReliefMeters()` and `proc3DisplacementMeters()`. The octree
-`DisplacementField.glsl` treats a procedural brush as a first-class displaced
-field: `RmDisplacement.procedural` uses the profile relief amplitude, the
-conservative wavelength is derived from the world tile size and cell count,
-`rmDisplacementValue()` evaluates `procMaterial3DField()` at the world-space
-tile coordinate, and `rmDisplacedNormal()` differentiates the same field to
-produce the actual hit normal. The shared raymarch prelude therefore folds the
-3D SDF geometry into the marched zero set and SDF AO; shadows, water secondary
-rays and the raster TES displacement helpers use the same evaluator. The solid
-shading path's `evaluateCornerMix()` evaluates `procEvaluateMaterial3D()` for
-each procedural contribution and skips the baked array fetch. Surface mapping
-remains active for loaded textures and dynamic snow, while the procedural 3D
-field uses a world-anchored isotropic coordinate that is inherently coherent
-across octree cells and charts.
+`proc3ReliefMeters()` and the fallback scalar helpers. The octree raymarcher
+consumes the procedural material as a **true 3D SDF CSG volume**, not a scalar
+displacement/POM offset. With `R = proc3ReliefMeters(profile)` and the material
+solid SDF `P(p)` in world metres, the field evaluated in `rmBaseFieldEx()` is:
+
+```
+shell   = abs(d_base(p)) - R
+add     = min(d_base(p), max(P(p), shell))    // union with solid components
+F(p)    = max(add, min(P(p), -shell))         // subtract gap/void components
+```
+
+`add` unions real protruding 3D component solid volumes with the base terrain,
+clipped to a shell of thickness `R` around the base surface; the second `max`
+carves the material's gap/joint void volume to the same depth, creating real
+walls, floors, overhangs and silhouette changes. In `rmBaseFieldEx()` the field
+is flagged as a CSG field; `rmHitAllowed()`/`rmResolveHitShading()` use the
+four-tap combined-field gradient (`rmCsgNormal`) as the true surface normal and
+skip the displacement inverse mapping; shadows, water secondary rays, SDF AO
+and `rmCanSkipDisplacedChild()` all sample the exact same CSG field. The solid
+shading path's `evaluateCornerMix()` evaluates `procEvaluateMaterial3D()` at
+the true CSG hit point for each procedural contribution and skips the baked
+array fetch, so bricks/mortar/moss/pebbles/leaves have both real geometry and
+matching component appearance. The raster TES displacement helper remains a
+bounded scalar fallback for non-ray-marched geometry (terrain rendering uses
+the octree raymarcher). Surface mapping remains active for loaded textures and
+dynamic snow, while the procedural 3D volume uses a world-anchored isotropic
+coordinate that is inherently coherent across octree cells and charts.
+
+The live 3D CSG geometry is gated by `Settings::displacementEnabled`. The
+default **Minimal** graphics preset sets it (and tessellation) off, so its
+primary octree march is a **flat base surface** while the solid shading pass
+still evaluates the 3D material for albedo/roughness/AO. **Maximum** enables the
+master, restoring true 3D CSG marching; the Raymarch widget's **True
+displacement master** or `VULKAN_DISPLACEMENT=1` overrides the preset
+(`VULKAN_DISPLACEMENT=0` forces the flat march).
 
 `ProceduralTextureFields.glsl` is now a thin generator adapter: it evaluates the
 same `procEvaluateMaterial3D()` at the canonical slice `q = (u, v, 0.5)` and
@@ -378,10 +403,12 @@ resident on frame 0. No octree or terrain rebuild is needed for widget edits.
 
 `scripts/test_procedural_materials.sh` runs:
 
-1. CPU test `tests/procedural_material_test.cpp` (2345 checks: 224 B layout and
+1. CPU test `tests/procedural_material_test.cpp` (224 B layout and
    component offsets, MSB encoding/validity, families/subtypes, all 113
    catalogue entries, default-value sanity including component percentages and
-   3D SDF defaults, known mappings, field packing, equality/reset).
+   3D SDF defaults, known mappings, field packing, equality/reset, and the
+   Minimal/Maximum preset displacement gates: Minimal ray-marches the flat base
+   SDF, Maximum restores tessellation and true displacement / 3D SDF CSG).
 2. Headless Test scene loaded vs procedural brick (`base 57`) in the default Cube:
    both load once, validation clean, screenshots differ.
 3. Live brick parameter edit: no scene rebuild, regenerate ≥2 times via the
@@ -415,23 +442,22 @@ reused rather than added), generator scratch = 16 MiB RGBA32F intermediate +
 * Procedural settings are app-global per base material and are not saved in
   `.scene` bundles; a saved scene keeps its brushIndex (with/without MSB) and
   resolves to the regenerated procedural counterpart.
-* The live procedural path is a true 3D SDF field evaluated per march sample
-  and per shaded contribution; the five texture arrays remain a baked z=0.5
-  slice generated from the same 3D evaluator for preview and fallback when the
-  live 3D path or global displacement is disabled. Geometric displacement is
-  evaluated as a surface offset field `F = base - h3D(p)`, so extreme
-  self-supporting overhangs beyond the base surface are not topologically
-  simulated (unlike a standalone CSG object), though the 3D shape, component
-  contrast, normals, cavity AO and shadows come from the full volumetric field.
-* Live 3D field evaluation costs more than a baked texture fetch: on the
-  reference AMD Radeon 680M (debug build, 720p) the fully procedural Dynamic
-  Materials scene measured ~2.2 s traversal / ~67 ms shading per ready frame
-  with the live 3D fields enabled, versus ~1.1 s traversal with the global
-  displacement switch off (shading still uses the live 3D material). Structural
+* The live procedural path is a true 3D SDF CSG volume evaluated per march
+  sample and per shaded contribution; the five texture arrays remain a baked
+  z=0.5 slice generated from the same 3D evaluator for preview and fallback
+  when the live 3D path or global displacement is disabled. Material solid and
+  gap components are combined with the base terrain through real union/carve
+  CSG inside a bounded shell `|d_base| <= R`; the shell bound is what keeps
+  the periodic 3D material from filling empty space away from the surface.
+  Components therefore protrude, carve, overhang at their own SDF boundaries
+  and change silhouettes/shadows; there is no implicit inverse-height mapping
+  or screen-space POM.
+* Live 3D CSG field evaluation costs more than a baked texture fetch because
+  the material volume and shell composition are evaluated per sample; structural
   geometry uses cheap analytic periodic waves and conservative 8-corner
-  Empty/Solid child skipping; reducing `sdfRelief`, editing component
-  percentages, or disabling the live SDF toggle per material trades detail for
-  traversal speed.
+  Empty/Solid child skipping. Reducing `sdfRelief` (shell thickness/feature
+  size), editing component percentages, or disabling the live SDF toggle per
+  material trades detail for traversal speed.
 * The world-space 3D field uses the per-vertex UV scale as its tile frequency
   (isotropic in metres); changing that scale changes the physical feature size
   and relief wavelength consistently with the loaded texture path. Surface

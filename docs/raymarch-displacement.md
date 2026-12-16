@@ -49,24 +49,62 @@ is enabled independently per material by a non-zero
 `displacementStrength`/`displacementAmplitude` and the global
 `Settings::displacementEnabled` flag.
 
-**Procedural 3D SDF materials.** Every procedural brush (MSB set) whose profile
-has `componentB.w = 1` also resolves to a displaced field. `RmDisplacement`
-gains `procedural = true`; `h(p) = procMaterial3DField(profile, p *
-proc3WorldScale(uvScale, 1)) * proc3ReliefMeters(profile)`. The profile comes
-from the scene-wide 113-record table at set 0 binding 45, `q` is a world-anchored
-isotropic 3D tile coordinate, and the 3D field is a four-component SDF
-composition (primary/secondary/joint/accent). `maxAbs` is
-`componentB.y * shapeD.w * shapeB.w` metres, the profile wavelength is
-`min(tile / (2 * patternCells), tile / 16)` with `tile = 1 / max(|uvScale|)`,
-using cheap analytic periodic 3D waves/primitives for structural geometry (periodic 3D fBm is reserved for shading detail colour/roughness); the exact same `procMaterial3DField()` drives the SDF hit normal through
-`rmDisplacedNormal()`, SDF AO probes, shadows, water secondary rays and the
-raster `applyDisplacement()` / `materialDisplacementLod()` helpers. Shading
-additionally evaluates `procEvaluateMaterial3D()` at the undisplaced world
-position for albedo/roughness/AO and component percentages. The baked texture
-arrays remain fallback/preview when the live 3D path or global displacement is
-disabled. `MyApp::preRenderPass()` folds the generator's
-`maxSdfReliefMeters()` into `ubo.displacementMaxBound` and the global
-`displacementEnabled` gate.
+**Graphics presets (Minimal marches the flat base surface).** The
+`GraphicsSettingsCommand` presets control the displacement masters together
+with the other render gates. **Minimal** (the boot default) sets
+`Settings::displacementEnabled = false` (and `tessellationEnabled = false`), so
+its single primary octree march intersects the flat trilinear base SDF with no
+material height displacement, secondary-SDF CSG or live 3D procedural SDF CSG
+geometry. **Maximum** sets both flags true, restoring tessellation and true
+raymarched displacement / live 3D procedural SDF CSG. The Raymarch widget's
+**True displacement master** and `VULKAN_DISPLACEMENT=1` override the preset in
+either direction; `VULKAN_DISPLACEMENT=0` forces the flat march even under
+Maximum. Shading still evaluates the procedural 3D material in Minimal; only
+the marched surface geometry is flat. The focused `VULKAN_PATTERN_TEST` and
+`VULKAN_BLEND_TEST` scenes force the master on unless `VULKAN_DISPLACEMENT=0`
+is specified.
+
+**Procedural 3D SDF materials (true CSG).** Every procedural brush (MSB set)
+whose profile has `componentB.w = 1` resolves to a real 3D SDF CSG volume, not
+a scalar height offset. `RmDisplacement` gains `procedural = true`;
+`R = proc3ReliefMeters(profile)` is the physical shell/feature depth in metres
+(`componentB.y * shapeD.w * shapeB.w`). The profile comes from the scene-wide
+113-record table at set 0 binding 45, `q = p * proc3WorldScale(uvScale, 1)` is
+a world-anchored isotropic 3D tile coordinate, and
+`P(p) = procMaterial3DSolidWorld(profile, q, 1 / proc3WorldScale)` is the
+world-metre signed distance of the material's solid components (negative
+inside bricks/pebbles/leaves/accent blobs, positive in mortar/joint voids).
+`rmBaseFieldEx()` evaluates
+
+```
+shell = abs(d_base(p)) - R
+add   = min(d_base(p), max(P(p), shell))
+F(p)  = max(add, min(P(p), -shell))
+```
+
+The first line unions protruding 3D component solids with the base surface
+(clipped to the shell of thickness `R`); the second subtracts the gap/void
+volume from the same shell, carving real walls/floors and exposing actual
+component silhouettes and overhangs. `rmBaseFieldEx()` reports `csgField = true`
+inside the shell; `rmHitAllowed()` and `rmResolveHitShading()` use
+`rmCsgNormal()` (four-tap gradient of the combined field) as the true hit
+normal and skip the inverse-displacement mapping. SDF AO probes, shadows,
+water secondary rays and `rmCanSkipDisplacedChild()` all sample the identical
+field. The declared waveform feature wavelength is
+`min(tile / (2 * patternCells), tile / 16, 2 * R)` with
+`tile = 1 / max(|uvScale|)`, using cheap analytic periodic 3D waves/primitives
+for structural geometry (periodic 3D fBm is reserved for shading detail
+colour/roughness). Shading evaluates `procEvaluateMaterial3D()` at the true
+CSG hit point for albedo/roughness/AO and component percentages. The raster
+TES `applyDisplacement()` / `materialDisplacementLod()` helpers remain a
+bounded scalar fallback for non-ray-marched geometry; the octree raymarcher is
+the authoritative terrain path. The baked texture arrays remain fallback/
+preview when the live 3D path or global displacement is disabled.
+`MyApp::preRenderPass()` folds the generator's `maxSdfReliefMeters()` into
+`ubo.displacementMaxBound` and the global `displacementEnabled` gate. The
+Minimal preset leaves that gate off, so its primary march is the flat base
+surface; choose Maximum or enable the True displacement master to ray-march
+the live 3D CSG materials.
 
 ### Material controls
 
@@ -602,11 +640,12 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
   extremely short ramps are filtered detail. A three-stage
   sphere -> cylinder -> cone chain is authored with separate materials/strokes,
   not one two-target control.
-* Procedural 3D SDF materials use the same `F = base - h3D(p)` offset convention
-  as height-map displacement, so their full 3D shape, component contrast, normals
-  and cavity AO are ray-marched but topologically detached overhangs beyond the
-  base surface are not generated; the linear 3D composite field is also not a
-  strict unit SDF (clamped relief), so the march relies on the declared physical
+* Procedural 3D SDF materials are true CSG volumes combined with the base
+  terrain inside a bounded shell `|d_base| <= R`; the shell confinement prevents
+  the periodic material lattice from filling empty space away from the surface,
+  at the cost of clipping any component that would extend farther than `R`.
+  The world-scaled material SDF is an approximate conservative distance field
+  (not an exact Euclidean SDF), so the march relies on the declared physical
   relief bound and profile wavelength.
 * Water is never displaced by the solid material height map (the Gerstner
   swell is a shading normal/height offset, not a change of the lake's SDF

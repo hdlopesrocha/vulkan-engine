@@ -315,6 +315,13 @@ bool rmSecondaryCsgActive(int material) {
            d.operation != RM_SECONDARY_DISPLACE;
 }
 
+// True when a procedural brush is evaluated as a true 3D SDF CSG volume
+// (protruding/carved components) rather than a scalar surface offset.
+bool rmProceduralCsgActive(int material) {
+    RmDisplacement d = rmDisplacementParams(material);
+    return d.enabled && d.procedural;
+}
+
 // True when the CSG surface is confined to the primary isosurface, i.e. the
 // combined field is max(base, secondary) (intersection) or
 // max(base, -secondary) (subtraction). Outside the primary (base > 0) both
@@ -1349,13 +1356,14 @@ float rmDisplacementWavelength(RmDisplacement d, vec2 uvScale,
         return nodeSize / clamp(legacyTessLevels, 1.0, 64.0);
     }
     if (d.procedural) {
-        // The 3D field repeats over one world tile (1 / uvScale) and its
-        // structural cells plus accent noise resolve to no finer than
-        // tile/(2*patternScale) or tile/16. That bound is the declared band
-        // limit for the conservative in-band march.
+        // The 3D field repeats over one world tile (1 / uvScale); its cells,
+        // wall thickness and shell relief set the smallest resolved feature.
+        // This is the declared band limit for the conservative CSG step.
         float tile = 1.0 / max(max(abs(uvScale.x), abs(uvScale.y)), 1.0e-6);
         float cells = max(proc3BrushParams(d.material).shapeA.x, 2.0);
-        return max(min(tile / (cells * 2.0), tile / 16.0), 1.0e-4);
+        float cellFeature = min(tile / (cells * 2.0), tile / 16.0);
+        float reliefFeature = max(abs(d.amplitude) * 2.0, 1.0e-4);
+        return max(min(cellFeature, reliefFeature), 1.0e-4);
     }
     if (rmBlendActive(d)) {
         float repeat = max(d.patternRepeat, 1.0e-4);

@@ -13,7 +13,7 @@ slice by the GPU texture generator for preview/fallback.
 | File | Purpose |
 |---|---|
 | `ProceduralSdf.glsl` | Pure seamless 3D primitive/noise library: periodic 3D gradient noise/fBm (`procTilePerlin3`, `procTileFbm3`), periodic 3D Voronoi (`procTileVoronoi3`), SDF primitives (`procSdRoundBox`, `procSdSphere`, `procSdEllipsoid`, `procSdCapsule`, `procSdVerticalCapsule`, `procSdCylinder`, `procSdTorus`, `procSdHexPrism`, `procSdHexagon2`), smooth CSG operators and analytic top/AO helpers. |
-| `ProceduralMaterial3D.glsl` | Pure binding-free true 3D composite evaluator: `Proc3Cell`/`Proc3Fields`/`Proc3Sample`, integer-periodic 3D cell lattice (`proc3Cell`), cheap analytic periodic 3D wave field (`proc3Wave`) for structural geometry plus periodic 3D fBm for shading detail/warp helpers, 13 family recipes (Ground, Grass, Rock, Sand, Mud, Gravel, Masonry, Tile, Wood, Bark, Metal, Coating, Organic), accent compositing, component percentage weighting (`proc3ComponentWeights`), `procMaterial3DField()`, `procMaterial3DHeight()` and full `procEvaluateMaterial3D()`. |
+| `ProceduralMaterial3D.glsl` | Pure binding-free true 3D composite evaluator: `Proc3Cell`/`Proc3Fields`/`Proc3Sample`, integer-periodic 3D cell lattice (`proc3Cell`), cheap analytic periodic 3D wave field (`proc3Wave`) for structural geometry plus periodic 3D fBm for shading detail/warp helpers, 13 family recipes (Ground, Grass, Rock, Sand, Mud, Gravel, Masonry, Tile, Wood, Bark, Metal, Coating, Organic), accent compositing, component percentage weighting (`proc3ComponentWeights`), `procMaterial3DSolidWorld()` (world-metre 3D solid/gap SDF for raymarch CSG), scalar `procMaterial3DField()`/`procMaterial3DHeight()` slice helpers and full `procEvaluateMaterial3D()`. |
 | `ProceduralMaterialScene.glsl` | Scene-side bridge requiring `SceneBindings.glsl`: `proc3BrushParams()`, `proc3BrushEnabled()`, `proc3WorldScale()`/`proc3TileCoord()`, `proc3ReliefMeters()`, `proc3DisplacementMeters()` and `proc3NormalizedHeight()`. Reads the scene-wide profile table at set 0 binding 45. |
 | `ProceduralTextureFields.glsl` | Generator adapter binding `procTex` at compute set 0 binding 0 and adapting `procEvaluateMaterial3D(procTex, vec3(uv, 0.5))` to `ProcTexSample` for the existing surface -> normal -> preview compute stage. |
 
@@ -26,10 +26,13 @@ slice by the GPU texture generator for preview/fallback.
 - `q = worldPos * worldUVScale` gives a world-anchored isotropic 3D tile
   coordinate, so shapes are coherent across octree cells and independent of UV
   charts; all noise/lattices wrap exactly at tile boundaries.
-- The octree raymarch field uses `procMaterial3DField()` for true surface
-  displacement and SDF hit normals; shading uses `procEvaluateMaterial3D()` for
-  world-space albedo/roughness/AO/component weights. The generator bakes the
-  `z = 0.5` slice into the existing five texture arrays for preview/fallback.
+- The octree raymarch field composes `procMaterial3DSolidWorld()` with the base
+  terrain through real union/carve CSG inside a bounded shell, so protruding
+  bricks/pebbles/leaves and carved mortar/joints change silhouettes, cast
+  shadows and use the combined-field SDF normal; shading uses
+  `procEvaluateMaterial3D()` for world-space albedo/roughness/AO/component
+  weights. The generator bakes the `z = 0.5` slice into the existing five
+  texture arrays for preview/fallback only.
 - `ProceduralMaterial3D.glsl` and `ProceduralMaterialScene.glsl` are pure except
   for the binding-45 table declared by `SceneBindings.glsl`; the generator
   compute stage only includes `ProceduralMaterial3D.glsl` through the adapter.

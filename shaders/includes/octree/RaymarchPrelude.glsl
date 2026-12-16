@@ -600,6 +600,31 @@ float rmBaseFieldEx(uint id, vec3 p, int material, bool waterRoot,
     RmDisplacement d = rmDisplacementParams(material);
     if (!d.enabled) return base;
 
+    // True 3D SDF procedural material: combine the material solid/gap volume
+    // with the base terrain inside a bounded shell |base| <= R.
+    //   add    = union(base, solid pattern clipped to the shell)
+    //   carve  = subtract gap/void volume clipped to the same shell
+    // This is real CSG geometry: protruding bricks/pebbles/leaves have their
+    // own SDF surfaces and silhouettes, and mortar/joints become carved voids
+    // with walls and floors rather than a scalar height offset.
+    if (d.procedural) {
+        const float bound = d.maxAbs;
+        maxDisp = bound;
+        if (bound > 0.0 && abs(base) > bound + max(sz * 2.0e-3, 1.0e-4))
+            return base;
+        csgField = true;
+        ProceduralTextureParamsGpu pp = proc3BrushParams(material);
+        vec2 uvS = rmNodes[id].hsv1.xy;
+        float ws = proc3WorldScale(uvS, 1.0);
+        float tileWorld = 1.0 / max(ws, 1.0e-6);
+        float materialSdf = procMaterial3DSolidWorld(pp, p * ws, tileWorld);
+        float R = max(bound, 1.0e-4);
+        float shell = abs(base) - R;
+        float addSolid = min(base, max(materialSdf, shell));
+        float carved = max(addSolid, min(materialSdf, R - abs(base)));
+        return carved;
+    }
+
     // Secondary SDF CSG: the pattern is a signed field, not a surface offset.
     // Union = min, intersection = max, subtraction = max(primary, -secondary).
     if (!d.legacy && d.pattern > 0 && d.operation != RM_SECONDARY_DISPLACE) {
@@ -790,7 +815,8 @@ vec3 rmDisplacedNormal(uint id, int material, vec3 p, vec3 baseNormal,
     dispAtHit = 0.0;
     if (!brushIsValid(material) || !rmDisplacementActive(material)) return baseNormal;
     // CSG secondary hits use the combined-field gradient instead.
-    if (rmSecondaryCsgActive(material)) return baseNormal;
+    if (rmSecondaryCsgActive(material) || rmProceduralCsgActive(material))
+        return baseNormal;
 
     RmDisplacement d = rmDisplacementParams(material);
     if (!d.enabled) return baseNormal;
@@ -1433,7 +1459,7 @@ bool rmHitAllowed(uint node, vec3 p, vec3 rd, int material, bool waterRoot,
         // isosurface.
         return dot(normalize(baseNormal), rd) < 0.0;
     }
-    if (rmSecondaryCsgActive(material)) {
+    if (rmSecondaryCsgActive(material) || rmProceduralCsgActive(material)) {
         // The combined field's gradient is the true surface normal. A CSG
         // field can have a discontinuous gradient at a sharp seam (cube
         // corners, star spikes); if the march arrived from outside, this is
@@ -2046,7 +2072,8 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     // feature scale. `acceptedNormal` is the displaced normal (the true
     // surface normal); the base normal is recomputed from the trilinear field
     // and used ONLY for this inverse mapping, never for lighting.
-    const bool csg = rmSecondaryCsgActive(material);
+    const bool procCsg = rmProceduralCsgActive(material);
+    const bool csg = rmSecondaryCsgActive(material) || procCsg;
     vec3 baseNormal = rmNodeNormal(node, hitPos);
     if (dot(baseNormal, baseNormal) <= 1e-12) {
         baseNormal = (dot(acceptedNormal, acceptedNormal) > 1e-12)
@@ -2143,7 +2170,15 @@ RmHitShading rmResolveHitShading(uint rootNode, uint node, int material,
     // a shallow Perlin/platonic field still reads as inside and self-shadows
     // pixel by pixel. Use a small fraction of the pattern's declared feature
     // wavelength (`repeat * 0.10`, the same band the march resolves).
-    h.shadowBias = csg ? max(d.patternRepeat, 1.0e-4) * 0.10 * 0.025 : 0.0;
+    if (csg && procCsg) {
+        // Procedural 3D CSG surfaces can sit inside carved joints or on
+        // protruding bricks; bias the shadow origin by a fraction of the
+        // declared feature/relief band instead of the texture repeat cell.
+        float wavelength = rmDisplacementWavelengthForNode(node, material);
+        h.shadowBias = max(wavelength, d.maxAbs) * 0.025;
+    } else {
+        h.shadowBias = csg ? max(d.patternRepeat, 1.0e-4) * 0.10 * 0.025 : 0.0;
+    }
     h.ao = 1.0;
     float aoRadius = 0.0;
     if (d.enabled) {

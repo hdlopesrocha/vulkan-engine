@@ -11,7 +11,10 @@ Surface Nets tessellator remains available for offline meshing and export.
 
 Terrain supports **true raymarched displacement**: a per-material height offset
 is folded into the SDF (`F(p) = d(p) - h(p)`), so camera and shadow rays hit the
-actual displaced zero set without tessellating or subdividing the octree. See
+actual displaced zero set without tessellating or subdividing the octree. The
+default **Minimal** graphics preset leaves displacement off and ray-marches the
+flat base octree surface; **Maximum** restores true displacement and live 3D
+procedural SDF CSG geometry. See
 [docs/raymarch-displacement.md](docs/raymarch-displacement.md). Displacement can
 come from a height texture or from a GPU-only secondary SDF (scales, Perlin,
 ridged noise, Voronoi, polyhedra) combined by union, intersection or
@@ -78,10 +81,11 @@ subtraction; see
   and the same mix drives the grass and tree density of the terrain under them.
 - **GPU procedural 3D SDF materials for every texture** — every procedural
   material is a true four-component volumetric SDF composition (primary,
-  secondary, joint/crevice, accent/moss/rust) evaluated live during ray
-  marching for surface displacement/normals and during shading for
-  world-space albedo/roughness/AO, with component percentages and organic
-  biome/ground mixing; a compute-only generator
+  secondary, joint/crevice, accent/moss/rust) unioned/carved with the terrain
+  as real 3D CSG geometry during ray marching (protrusions, overhangs and
+  carved joints change silhouettes, normals and shadows) and evaluated during
+  shading for world-space albedo/roughness/AO, with component percentages and
+  organic biome/ground mixing; a compute-only generator
   implements all 113 source textures across 13 material families and subtypes
   (brick bonds, rocks, sand/mud kinds, wood, roofs/tiles/azulejo, bark, metal,
   organic/crystal, ...) with deep per-texture controls and coherent albedo,
