@@ -47,8 +47,9 @@
 #   scripts/pipeline_cache_snapshot.sh restore-variant control
 #
 # Environment:
-#   CACHE_FILE    default <root>/bin/pipeline_cache.bin
-#   SNAPSHOT_DIR  default <root>/logs/pipeline_cache
+#   CACHE_FILE        default <root>/bin/pipeline_cache.bin
+#   DEVICE_CACHE_DIR  default <root>/bin/cache/pipelines
+#   SNAPSHOT_DIR      default <root>/logs/pipeline_cache
 #
 # Bash + coreutils + awk. python3 (stdlib) is used only for the flock probe
 # when available; without it the lock owner PID is checked instead.
@@ -58,6 +59,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CACHE_FILE="${CACHE_FILE:-$ROOT/bin/pipeline_cache.bin}"
+DEVICE_CACHE_DIR="${DEVICE_CACHE_DIR:-$ROOT/bin/cache/pipelines}"
 SNAPSHOT_DIR="${SNAPSHOT_DIR:-$ROOT/logs/pipeline_cache}"
 
 # The OctreeRaymarch pipeline modules, in the same fixed order the renderer
@@ -98,8 +100,14 @@ restores the newest snapshot whose recorded variant still matches the current
 bin/shaders/, and refuses if none does.
 
 Environment:
-  CACHE_FILE    default <root>/bin/pipeline_cache.bin
-  SNAPSHOT_DIR  default <root>/logs/pipeline_cache
+  CACHE_FILE        default <root>/bin/pipeline_cache.bin (legacy raw mirror)
+  DEVICE_CACHE_DIR  default <root>/bin/cache/pipelines (device-specific cache)
+  SNAPSHOT_DIR      default <root>/logs/pipeline_cache
+
+Snapshots record both the legacy raw cache and the device-specific cache files
+under <snapshot>/device_cache/; restore replaces both so the validated
+device-specific cache and the raw mirror stay in sync (older snapshots without
+device_cache remove device files so the restored raw cache is used).
 EOF
 }
 
@@ -370,6 +378,13 @@ write_snapshot() {
         rm -rf "$dir"
         die "copy failed ($copied_bytes of $cache_bytes bytes); snapshot removed"
     fi
+    local device_cache_state="none"
+    if [[ -d "$DEVICE_CACHE_DIR" ]] &&
+        compgen -G "$DEVICE_CACHE_DIR/*.bin" >/dev/null; then
+        mkdir -p "$dir/device_cache"
+        cp -a -- "$DEVICE_CACHE_DIR"/. "$dir/device_cache"/
+        device_cache_state="captured"
+    fi
     cache_sha="$(sha256_file "$dir/pipeline_cache.bin")"
     shader_sha="$(shader_tree_hash)"
     shader_scope="$(shader_hash_scope)"
@@ -387,6 +402,7 @@ write_snapshot() {
         printf 'source=%s\n' "$CACHE_FILE"
         printf 'cache_bytes=%s\n' "$copied_bytes"
         printf 'cache_sha256=%s\n' "$cache_sha"
+        printf 'device_cache=%s\n' "$device_cache_state"
         printf 'shader_tree_sha256=%s\n' "$shader_sha"
         printf 'shader_hash_scope=%s\n' "$shader_scope"
         printf 'git_head=%s\n' "$git_head"
@@ -570,6 +586,19 @@ restore_from_dir() {
     local tmp="$CACHE_FILE.restore.$$"
     cp -- "$image" "$tmp"
     mv -f -- "$tmp" "$CACHE_FILE"
+
+    # Keep the validated device-specific cache and the raw mirror in sync:
+    # restore captured device files, or remove existing device files for an
+    # older snapshot so the app loads the restored legacy raw cache instead.
+    if [[ -d "$src/device_cache" ]]; then
+        mkdir -p "$DEVICE_CACHE_DIR"
+        rm -f "$DEVICE_CACHE_DIR"/*.bin "$DEVICE_CACHE_DIR"/*.tmp.* 2>/dev/null || true
+        cp -a -- "$src/device_cache"/. "$DEVICE_CACHE_DIR"/
+        echo "restored device cache files -> $DEVICE_CACHE_DIR"
+    elif [[ -d "$DEVICE_CACHE_DIR" ]]; then
+        rm -f "$DEVICE_CACHE_DIR"/*.bin "$DEVICE_CACHE_DIR"/*.tmp.* 2>/dev/null || true
+        echo "removed device cache files in $DEVICE_CACHE_DIR (snapshot predates device cache)"
+    fi
 
     echo "restored $(basename "$src") -> $CACHE_FILE ($(fmt_bytes "$bytes"))"
 
