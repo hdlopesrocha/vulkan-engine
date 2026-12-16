@@ -6,11 +6,17 @@
 #include "../vulkan/ssbo/ProceduralTextureParamsGpu.hpp"
 
 // Complete CPU description of the procedural counterpart of one source
-// texture. Every field is consumed by the GPU compute shader (packed into
-// ProceduralTextureParamsGpu, 192 bytes); materials/catalog.cpp fills sensible
+// texture. Every field is consumed by the shared 3D SDF evaluator (packed into
+// ProceduralTextureParamsGpu, 224 bytes); materials/catalog.cpp fills sensible
 // per-texture defaults from the texture name, family and subtype. The widget
 // exposes every field so individual textures can be tuned as deeply as the
 // generated pattern allows.
+//
+// The material is a true 3D composite SDF built from four components (primary,
+// secondary, joint/crevice and accent/moss/rust). The percentages below select
+// the component coverage; the same evaluator runs at every ray-march step and
+// at shading time, while the compute generator bakes a representative 3D slice
+// into the existing texture arrays as preview/fallback.
 //
 // Colours are linear RGB, matching the linearized values stored in the
 // engine's RGBA8 UNORM material arrays.
@@ -68,6 +74,25 @@ struct ProceduralTextureSettings {
     float fiberScale = 8.0f;       // wood/bark fibre frequency
     float cellJitter = 0.75f;      // voronoi/jittered feature irregularity
     float hueJitter = 0.25f;       // per-cell hue/value variation
+
+    // ── 3D SDF component composition ────────────────────────────────────
+    // Target surface-area percentages (normalized by the evaluator). Primary
+    // and secondary structural solids split the solid area; joint/crevice
+    // owns the recessed gaps between solids; accent grows moss/rust/glaze/
+    // crystal patches with a 3D noise threshold (biased into crevices).
+    float primaryFraction = 65.0f;   // % primary structural component
+    float secondaryFraction = 15.0f; // % secondary colour/structure component
+    float jointFraction = 12.0f;     // % joint/crevice/mortar component
+    float accentFraction = 8.0f;     // % accent/moss/rust/glaze component
+    // Organic mixing strength [0..1]: widens/noises component boundaries so
+    // biomes and ground components blend organically instead of switching.
+    float organicBlend = 0.65f;
+    // True 3D SDF displacement amplitude in metres at the material surface.
+    // Scaled by relief * bumpAmplitude in the shared evaluator.
+    float sdfRelief = 1.0f;
+    // Master switch for the live 3D SDF material path (ray-march geometry +
+    // world-space shading). When off the baked texture-array layer is used.
+    bool sdfEnabled = true;
 };
 
 // Reset `settings` to the authored defaults for source material `baseIndex`
@@ -75,7 +100,7 @@ struct ProceduralTextureSettings {
 void resetProceduralTextureSettings(uint32_t baseIndex,
                                     ProceduralTextureSettings& settings);
 
-// Pack a profile into the 192-byte std430 GPU record for `baseIndex` (family
+// Pack a profile into the 224-byte std430 GPU record for `baseIndex` (family
 // comes from the catalogue), and compare all editable fields.
 ProceduralTextureParamsGpu packProceduralTextureParameters(
     uint32_t baseIndex, const ProceduralTextureSettings& settings,

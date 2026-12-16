@@ -40,10 +40,12 @@ bool close(float a, float b, float eps = 1.0e-4f) {
 
 int main() {
     // GPU record layout parity.
-    check(sizeof(ProceduralTextureParamsGpu) == 192, "params GPU size 192");
+    check(sizeof(ProceduralTextureParamsGpu) == 224, "params GPU size 224");
     check(offsetof(ProceduralTextureParamsGpu, header) == 0, "header offset");
     check(offsetof(ProceduralTextureParamsGpu, colorA) == 16, "colorA offset");
     check(offsetof(ProceduralTextureParamsGpu, extraA) == 176, "extraA offset");
+    check(offsetof(ProceduralTextureParamsGpu, componentA) == 192, "componentA offset");
+    check(offsetof(ProceduralTextureParamsGpu, componentB) == 208, "componentB offset");
 
     // Brush-index MSB encoding: loaded indices stay non-negative, procedural
     // counterparts set bit 31 while preserving the low-bit base index.
@@ -129,6 +131,17 @@ int main() {
                   std::isfinite(s.cellJitter) && std::isfinite(s.hueJitter),
               "extra controls finite");
         check(s.seed != 0, "deterministic seed set");
+        const float pctSum = s.primaryFraction + s.secondaryFraction +
+                             s.jointFraction + s.accentFraction;
+        check(s.primaryFraction > 0.0f && s.secondaryFraction > 0.0f &&
+                  s.jointFraction > 0.0f && s.accentFraction > 0.0f &&
+                  pctSum > 0.0f,
+              "component percentages valid");
+        check(s.organicBlend >= 0.0f && s.organicBlend <= 1.0f,
+              "organic blend in range");
+        check(std::isfinite(s.sdfRelief) && s.sdfRelief >= 0.0f,
+              "3D SDF relief finite");
+        check(s.sdfEnabled, "3D SDF material enabled by default");
     }
     check(proceduralTextureInfo(kProceduralTextureBaseCount) == nullptr,
           "out-of-range catalogue entry is null");
@@ -211,6 +224,13 @@ int main() {
     s.fiberScale = 13.0f;
     s.cellJitter = 0.61f;
     s.hueJitter = 0.49f;
+    s.primaryFraction = 51.0f;
+    s.secondaryFraction = 22.0f;
+    s.jointFraction = 17.0f;
+    s.accentFraction = 10.0f;
+    s.organicBlend = 0.77f;
+    s.sdfRelief = 1.35f;
+    s.sdfEnabled = false;
     const ProceduralTextureParamsGpu g =
         packProceduralTextureParameters(57, s, 1024);
     check(g.header.x == 57 && g.header.y == 6 && g.header.z == 3 &&
@@ -229,6 +249,12 @@ int main() {
     check(close(g.extraA.x, 2.25f) && close(g.extraA.y, 13.0f) &&
               close(g.extraA.z, 0.61f) && close(g.extraA.w, 0.49f),
           "extra controls pack");
+    check(close(g.componentA.x, 51.0f) && close(g.componentA.y, 22.0f) &&
+              close(g.componentA.z, 17.0f) && close(g.componentA.w, 10.0f),
+          "component percentages pack");
+    check(close(g.componentB.x, 0.77f) && close(g.componentB.y, 1.35f) &&
+              close(g.componentB.w, 0.0f),
+          "component organic/relief/enabled pack");
 
     check(proceduralTextureSettingsEqual(s, s),
           "settings equality reflexive");

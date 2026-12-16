@@ -4,9 +4,11 @@
 
 #include <glm/glm.hpp>
 
-// GPU mirror of one procedural texture profile (std430, 192 bytes). Mirrors
-// ProceduralTextureParamsGpu in shaders/ssbo/ProceduralTextureParams.glsl and
-// is bound at binding 0 of the procedural texture compute descriptor set.
+// GPU mirror of one procedural material profile (std430, 224 bytes). Mirrors
+// ProceduralTextureParamsGpu in shaders/types/ProceduralTextureParamsGpu.glsl.
+// The generator pipeline binds one record at compute set 0 binding 0; the
+// scene-wide array is bound at scene set 0 binding 45 for live 3D SDF
+// evaluation during ray marching and shading.
 struct ProceduralTextureParamsGpu {
     // x baseMaterialIndex, y family, z subtype, w seed
     glm::uvec4 header;
@@ -32,10 +34,17 @@ struct ProceduralTextureParamsGpu {
     glm::vec4 surfaceB;
     // x macroScale, y fiberScale, z cellJitter, w hueJitter
     glm::vec4 extraA;
+    // x primary %, y secondary %, z joint %, w accent % (0..100).
+    glm::vec4 componentA;
+    // x organic mixing [0..1], y 3D SDF relief depth (m), z reserved,
+    // w 3D SDF enabled (0/1).
+    glm::vec4 componentB;
 };
 
-static_assert(sizeof(ProceduralTextureParamsGpu) == 192,
-              "ProceduralTextureParamsGpu must be 192 bytes");
+static_assert(sizeof(ProceduralTextureParamsGpu) == 224,
+              "ProceduralTextureParamsGpu must be 224 bytes");
 static_assert(offsetof(ProceduralTextureParamsGpu, header) == 0, "header offset");
 static_assert(offsetof(ProceduralTextureParamsGpu, colorA) == 16, "colorA offset");
 static_assert(offsetof(ProceduralTextureParamsGpu, extraA) == 176, "extraA offset");
+static_assert(offsetof(ProceduralTextureParamsGpu, componentA) == 192, "componentA offset");
+static_assert(offsetof(ProceduralTextureParamsGpu, componentB) == 208, "componentB offset");

@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Procedural texture generator acceptance test.
+# Procedural 3D SDF material + texture generator acceptance test. The live
+# procedural path evaluates four-component 3D SDF materials in the raymarcher
+# and shading path from the scene profile table (binding 45); the generator
+# bakes a representative 3D slice into the five texture arrays as preview and
+# fallback.
 #
 # 1. Compiles and runs the Vulkan-free CPU catalogue/settings/layout test.
 # 2. Runs the real app headlessly through the Test scene material picker for:

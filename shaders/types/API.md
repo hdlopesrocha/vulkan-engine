@@ -63,6 +63,10 @@ Canonical layout headers require no other include:
 | `SDF_DEFORM_*` (`SdfDeformFlags.glsl`) | `NOISE (1u << 0)`, `TWIST (1u << 1)`, `BEND (1u << 2)`, `TAPER (1u << 3)`, `REPEAT (1u << 4)` | Bit flags in `SdfDefinition.deformFlags`. CPU twin `sdf/types/SdfDeformFlags.hpp`. |
 | `SDF_MAT_*` (`SdfMaterialType.glsl`) | `SURFACE 0u`, `EMISSIVE 1u`, `VOLUME 2u`, `TRANSPARENT 3u` | Material shading mode (`SdfMaterial.mode`). CPU twin `sdf/types/SdfMaterialType.hpp`. |
 
+## Procedural material record (`ProceduralTextureParamsGpu.glsl`)
+
+224-byte std430 profile (`header`, `colorA-D`, `shapeA-D`, `surfaceA-B`, `extraA`, `componentA`, `componentB`) shared by the generator adapter and the scene profile table at set 0 binding 45; CPU twin `vulkan/ssbo/ProceduralTextureParamsGpu.hpp`.
+
 ## Contracts
 
 - The canonical records are byte-for-byte twins of the named CPU headers; the C++ side enforces size and offset with `static_assert`. Change both sides together.

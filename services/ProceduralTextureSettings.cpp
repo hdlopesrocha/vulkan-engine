@@ -1202,6 +1202,34 @@ void applyFamilyDefaults(ProceduralTextureSettings& s, F family, uint32_t subtyp
             break;
     }
 
+    // Component percentages are the true 3D behaviour percentages. Defaults
+    // match each family's dominant structure (masonry/tile joints vs. ground
+    // soils with embedded secondary grains and moss/weathering accents).
+    switch (family) {
+        case F::Masonry:
+        case F::Tile:
+        case F::Wood:
+        case F::Metal:
+            s.primaryFraction = 64.0f; s.secondaryFraction = 15.0f;
+            s.jointFraction = 15.0f; s.accentFraction = 6.0f;
+            break;
+        case F::Bark:
+            s.primaryFraction = 66.0f; s.secondaryFraction = 13.0f;
+            s.jointFraction = 14.0f; s.accentFraction = 7.0f;
+            break;
+        case F::Organic:
+            s.primaryFraction = 60.0f; s.secondaryFraction = 21.0f;
+            s.jointFraction = 10.0f; s.accentFraction = 9.0f;
+            break;
+        default:
+            s.primaryFraction = 63.0f; s.secondaryFraction = 18.0f;
+            s.jointFraction = 11.0f; s.accentFraction = 8.0f;
+            break;
+    }
+    s.organicBlend = 0.65f;
+    s.sdfRelief = 1.0f;
+    s.sdfEnabled = true;
+
     applyAuthoredTextureOverrides(s, name);
 
     // Per-index deterministic variation so every texture is unique even when
@@ -1271,6 +1299,10 @@ ProceduralTextureParamsGpu packProceduralTextureParameters(
     g.surfaceB = glm::vec4(s.aoStrength, s.microDetail, s.roughnessVariation,
                            s.glaze);
     g.extraA = glm::vec4(s.macroScale, s.fiberScale, s.cellJitter, s.hueJitter);
+    g.componentA = glm::vec4(s.primaryFraction, s.secondaryFraction,
+                             s.jointFraction, s.accentFraction);
+    g.componentB = glm::vec4(s.organicBlend, s.sdfRelief, 0.0f,
+                             s.sdfEnabled ? 1.0f : 0.0f);
     (void)resolution;
     return g;
 }
@@ -1294,6 +1326,8 @@ bool proceduralTextureSettingsEqual(const ProceduralTextureSettings& a,
         a.roughness, a.shininess, a.metallic, a.wetness,
         a.aoStrength, a.microDetail, a.roughnessVariation, a.glaze,
         a.macroScale, a.fiberScale, a.cellJitter, a.hueJitter,
+        a.primaryFraction, a.secondaryFraction, a.jointFraction, a.accentFraction,
+        a.organicBlend, a.sdfRelief,
     };
     const float bf[] = {
         b.colorVariation, b.secondaryMix, b.jointTint, b.accentAmount,
@@ -1304,8 +1338,10 @@ bool proceduralTextureSettingsEqual(const ProceduralTextureSettings& a,
         b.roughness, b.shininess, b.metallic, b.wetness,
         b.aoStrength, b.microDetail, b.roughnessVariation, b.glaze,
         b.macroScale, b.fiberScale, b.cellJitter, b.hueJitter,
+        b.primaryFraction, b.secondaryFraction, b.jointFraction, b.accentFraction,
+        b.organicBlend, b.sdfRelief,
     };
     for (size_t i = 0; i < sizeof(af) / sizeof(af[0]); ++i)
         if (af[i] != bf[i]) return false;
-    return true;
+    return a.sdfEnabled == b.sdfEnabled;
 }
