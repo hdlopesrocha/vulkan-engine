@@ -17,8 +17,8 @@
 #      * the Dynamic Materials scene using the Open World terrain stamped with
 #        the procedural LandBrush MSB sentinel and Material Groups.
 # 3. Checks logs for validation cleanliness, generated base/layer lines,
-#    dispatch counts, scene loading and writes screenshots under
-#    logs/procedural_materials/.
+#    dispatch counts, material-picker thumbnail passes, scene loading and
+#    writes screenshots under logs/procedural_materials/.
 #
 # Usage: scripts/test_procedural_materials.sh
 # Set PROCEDURAL_SKIP_GPU=1 for the fast CPU-only check.
@@ -49,7 +49,9 @@ TRACE_PROC="bin/shaders/renderer/octree/OctreeRaymarchTrace.frag.spv"
 for shader in "$TRACE_FLAT" "$TRACE_PROC" \
     bin/shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv \
     bin/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv \
-    bin/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv; do
+    bin/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv \
+    bin/shaders/computation/procedural/ProceduralTextureThumbnail.comp.spv \
+    bin/shaders/computation/procedural/ProceduralTexturePreview.comp.spv; do
     if [ ! -f "$shader" ]; then
         echo "FAIL: missing compiled shader $shader (run 'make -j8 debug')" >&2
         exit 1
@@ -131,6 +133,9 @@ grep -q "\[MyApp::setup\] Test Objects scene selected: Cube" "$LOG" || {
 grep -q "\[ProceduralMaterials\] generated base=57 name=Pavement_Brick_001" "$LOG" || {
     echo "FAIL: procedural brick base 57 was not generated" >&2;
     grep -n "ProceduralMaterials" "$LOG" | head >&2; exit 1; }
+grep -q "\[ProceduralMaterials\] thumbnails refreshed bases=113 size=64" "$LOG" || {
+    echo "FAIL: Test scene material-picker thumbnails were not generated" >&2;
+    grep -n "ProceduralMaterials" "$LOG" | head >&2; exit 1; }
 load_count=$(grep -c "LocalScene::loadScene Ok!" "$LOG" || true)
 if [ "$load_count" -ne 1 ]; then
     echo "FAIL: expected exactly one scene load in procedural brick run, got ${load_count}" >&2
@@ -168,6 +173,12 @@ LOG="${OUT}/procedural_edit.log"
 edit_count=$(grep -c "\[ProceduralMaterials\] generated base=57 " "$LOG" || true)
 if [ "$edit_count" -lt 2 ]; then
     echo "FAIL: expected initial + live-edited generation of base 57, got ${edit_count}" >&2
+    grep -n "ProceduralMaterials" "$LOG" | head >&2
+    exit 1
+fi
+thumb_count=$(grep -c "\[ProceduralMaterials\] thumbnails refreshed bases=113 size=64" "$LOG" || true)
+if [ "$thumb_count" -lt 2 ]; then
+    echo "FAIL: expected initial + live-edited thumbnail refresh, got ${thumb_count}" >&2
     grep -n "ProceduralMaterials" "$LOG" | head >&2
     exit 1
 fi
@@ -234,4 +245,4 @@ if ! grep -q "\[LocalScene\] raymarch root budget: 2/32" "$LOG"; then
     grep -n "raymarch root budget" "$LOG" | head >&2 || true; exit 1;
 fi
 
-echo "ok: procedural textures (CPU catalogue/model test + all 113 GPU bases, loaded/procedural comparison, live edit, multi-material, Dynamic Materials, validation clean)"
+echo "ok: procedural textures (CPU catalogue/model test + all 113 GPU bases, loaded/procedural comparison, live edit, material-picker thumbnails, multi-material, Dynamic Materials, validation clean)"

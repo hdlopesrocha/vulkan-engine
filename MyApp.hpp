@@ -2520,7 +2520,8 @@ public:
             },
             [this](const std::array<int, 2>& brushes) {
                 onTestMaterialBrushesChanged(brushes);
-            });
+            },
+            proceduralMaterials_.get(), &textureArrayManager);
         // Live tree editor. The apply callback stores the snapshot on the active
         // tab and asks for a rebuild only while the tree itself is on screen;
         // parameter edits made under another shape are kept for later.
@@ -6045,6 +6046,7 @@ public:
             renderTargetsWidget->invalidateImGuiDescriptors();
         }
         textureArrayManager.invalidateImGuiDescriptors();
+        if (proceduralMaterials_) proceduralMaterials_->invalidateImGuiDescriptors();
         if (videoTextureService) {
             videoTextureService->invalidatePreviews();
         }

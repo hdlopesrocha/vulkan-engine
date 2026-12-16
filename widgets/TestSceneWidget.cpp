@@ -3,25 +3,54 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
-#include <cstdio>
 
+#include "../services/ProceduralMaterialGenerator.hpp"
 #include "../services/ProceduralTextureCatalog.hpp"
 #include "../services/ProceduralTextureFamily.hpp"
 #include "../types/BrushIndex.hpp"
+#include "../vulkan/resources/TextureArrayManager.hpp"
 
 #include <imgui.h>
 
 #include "components/ColumnLayout.hpp"
 #include "components/ColumnSection.hpp"
+#include "components/PaginatedTexturePicker.hpp"
 #include "components/WindowGuard.hpp"
+
+namespace {
+
+constexpr float kMaterialPickerMaxWidth = 1024.0f;
+constexpr float kMaterialPickerMinWidth = 320.0f;
+constexpr float kMaterialThumb = 56.0f;
+constexpr int kMaterialPickerRows = 4;
+constexpr size_t kMaterialTileCount =
+    static_cast<size_t>(kProceduralTextureBaseCount) * 2u;
+
+size_t materialTileForBrush(int brush) {
+    const int clamped = std::clamp(brushBaseIndex(brush), 0,
+                                   static_cast<int>(kProceduralTextureBaseCount) - 1);
+    return static_cast<size_t>(clamped) * 2u +
+           (isProceduralBrush(brush) ? 1u : 0u);
+}
+
+int materialBrushForTile(size_t tile) {
+    const int base = static_cast<int>(tile / 2u);
+    return (tile % 2u) != 0 ? makeProceduralBrush(base) : base;
+}
+
+}  // namespace
 
 TestSceneWidget::TestSceneWidget(ShapeCallback onShapeSelected,
                                  TextConfigCallback onTextConfigChanged,
-                                 MaterialBrushCallback onMaterialBrushesChanged)
+                                 MaterialBrushCallback onMaterialBrushesChanged,
+                                 ProceduralMaterialGenerator* proceduralMaterials,
+                                 TextureArrayManager* textures)
     : Widget("Test Scene", u8"\uf1b2"),
       onShapeSelected_(std::move(onShapeSelected)),
       onTextConfigChanged_(std::move(onTextConfigChanged)),
-      onMaterialBrushesChanged_(std::move(onMaterialBrushesChanged)) {
+      onMaterialBrushesChanged_(std::move(onMaterialBrushesChanged)),
+      proceduralMaterials_(proceduralMaterials),
+      textures_(textures) {
     isOpen = false;
     setTextConfig(textConfig_);
 }
@@ -41,71 +70,136 @@ void TestSceneWidget::drawMaterialPickers() {
             "This shape uses a video material; no texture-array material picker applies.");
         return;
     }
+    if (proceduralMaterials_ && proceduralMaterials_->ready())
+        proceduralMaterials_->requestThumbnails();
+
     for (int role = 0; role < roles && role < 2; ++role) {
         const TestShapeMaterialRole desc = testShapeMaterialRole(selected_, role);
         const int currentBrush = currentBrushForRole(role);
-        const int currentBase = isProceduralBrush(currentBrush)
-            ? brushBaseIndex(currentBrush) : currentBrush;
+        const int currentBase = std::max(0, brushBaseIndex(currentBrush));
         const bool currentProc = isProceduralBrush(currentBrush);
+        const bool usingDefault =
+            materialBrushes_[static_cast<size_t>(role)] == kNoTestMaterialOverride;
         const char* currentName = proceduralTextureMaterialName(
-            currentBase >= 0 ? static_cast<uint32_t>(currentBase) : 0u);
-        char preview[160];
-        std::snprintf(preview, sizeof(preview), "%d  %s  (%s)%s",
-                      currentBase, currentName,
-                      currentProc ? "procedural" :
-                          (materialBrushes_[static_cast<size_t>(role)] ==
-                                   kNoTestMaterialOverride
-                               ? "shape default / loaded" : "loaded"),
-                      currentProc ? "" : "");
+            std::min<uint32_t>(static_cast<uint32_t>(currentBase),
+                               kProceduralTextureBaseCount - 1u));
+        const ProceduralTextureInfo* currentInfo = proceduralTextureInfo(
+            std::min<uint32_t>(static_cast<uint32_t>(currentBase),
+                               kProceduralTextureBaseCount - 1u));
+        const char* currentFamily = currentInfo
+            ? proceduralTextureFamilyName(currentInfo->family) : "?";
+
+        char currentText[192];
+        std::snprintf(currentText, sizeof(currentText),
+                      "Current: %d  %s  (%s, %s)",
+                      currentBase, currentName, currentFamily,
+                      usingDefault
+                          ? (currentProc ? "shape default / procedural"
+                                         : "shape default / loaded")
+                          : (currentProc ? "procedural" : "loaded"));
+        char roleLabel[96];
+        std::snprintf(roleLabel, sizeof(roleLabel), "%s", desc.label);
         ImGuiComponents::FieldLabel(
-            desc.label,
-            "Texture picker sorted by base brushIndex (ignoring the most-significant bit): "
-            "loaded and procedural entries for the same base are adjacent for quick A/B.");
-        ImGui::SetNextItemWidth(ImGuiComponents::kColumnWidth);
-        ImGui::PushID(role);
-        if (ImGui::BeginCombo("##TestMaterial", preview)) {
-            // Sorted by base brushIndex, MSB ignored: loaded/procedural pairs
-            // are adjacent for quick visual comparison.
-            for (uint32_t base = 0; base < kProceduralTextureBaseCount; ++base) {
-                const char* name = proceduralTextureMaterialName(base);
-                const ProceduralTextureInfo* info = proceduralTextureInfo(base);
-                const char* family = info
-                    ? proceduralTextureFamilyName(info->family) : "?";
-                for (int p = 0; p < 2; ++p) {
-                    const bool proc = p == 1;
-                    const int brush = proc
-                        ? makeProceduralBrush(static_cast<int>(base))
-                        : static_cast<int>(base);
-                    char label[256];
-                    std::snprintf(label, sizeof(label),
-                                  "%3u  %-32s  %-18s  %s  (0x%08X)",
-                                  base, name, family,
-                                  proc ? "PROCEDURAL" : "loaded    ",
-                                  static_cast<unsigned>(brush));
-                    const bool selected = (brush == currentBrush);
-                    if (ImGui::Selectable(label, selected)) {
-                        materialBrushes_[static_cast<size_t>(role)] = brush;
-                        if (onMaterialBrushesChanged_)
-                            onMaterialBrushesChanged_(materialBrushes_);
-                    }
-                    if (selected) ImGui::SetItemDefaultFocus();
-                }
-            }
-            ImGui::EndCombo();
+            roleLabel,
+            "Thumbnail picker sorted by base brushIndex (ignoring the most-significant "
+            "bit): loaded and procedural entries for the same base are adjacent for quick "
+            "A/B comparison. Procedural samples are generated on the GPU from the shared "
+            "3D material shaders.");
+        ImGui::TextDisabled("%s", currentText);
+
+        const size_t selectedTile = materialTileForBrush(currentBrush);
+        size_t selection = selectedTile;
+        int& page = materialPickerPages_[static_cast<size_t>(role)];
+        const float availWidth = ImGui::GetContentRegionAvail().x;
+        const float pickerWidth = availWidth > 1.0f
+            ? std::clamp(availWidth, kMaterialPickerMinWidth, kMaterialPickerMaxWidth)
+            : 640.0f;
+        const float spacing = ImGui::GetStyle().ItemSpacing.x;
+        const int columns = std::max(1, static_cast<int>(
+            pickerWidth / (kMaterialThumb + spacing)));
+        const size_t perPage = static_cast<size_t>(columns) * kMaterialPickerRows;
+        if (!materialPickerPageInit_[static_cast<size_t>(role)] && perPage > 0) {
+            page = static_cast<int>(selectedTile / perPage);
+            materialPickerPageInit_[static_cast<size_t>(role)] = true;
         }
+
+        ImGui::PushID(role);
+        const bool changed = ImGuiComponents::PaginatedTexturePicker(
+            "##TestMaterialThumbnails", kMaterialTileCount, selection, page,
+            {}, {},
+            [this](size_t tile, const ImVec2& mn, const ImVec2& mx) {
+                const uint32_t base = static_cast<uint32_t>(tile / 2u);
+                const bool proc = (tile % 2u) != 0;
+                ImTextureID tex = 0;
+                if (proc) {
+                    if (proceduralMaterials_ && proceduralMaterials_->ready() &&
+                        proceduralMaterials_->thumbnailsReady()) {
+                        tex = reinterpret_cast<ImTextureID>(
+                            proceduralMaterials_->thumbnailDescriptorSet(base));
+                    }
+                } else if (textures_) {
+                    tex = textures_->getImTexture(base, 0);
+                }
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                if (tex) {
+                    draw->AddImage(tex, mn, mx);
+                } else {
+                    draw->AddRectFilled(mn, mx,
+                                        ImGui::GetColorU32(ImGuiCol_FrameBg), 3.0f);
+                    draw->AddText(ImVec2(mn.x + 5.0f, mn.y + 5.0f),
+                                  ImGui::GetColorU32(ImGuiCol_TextDisabled),
+                                  proc ? "GPU..." : "no tex");
+                }
+                if (proc) {
+                    const ImVec2 b0(mn.x + 3.0f, mn.y + 3.0f);
+                    const ImVec2 b1(mn.x + 19.0f, mn.y + 17.0f);
+                    draw->AddRectFilled(b0, b1, IM_COL32(16, 20, 26, 205), 3.0f);
+                    draw->AddText(ImVec2(mn.x + 7.0f, mn.y + 2.0f),
+                                  IM_COL32(80, 255, 215, 255), "P");
+                }
+                if (ImGui::IsItemHovered()) {
+                    const ProceduralTextureInfo* info = proceduralTextureInfo(base);
+                    const char* family = info
+                        ? proceduralTextureFamilyName(info->family) : "?";
+                    ImGui::BeginTooltip();
+                    ImGui::Text("%u  %s  (%s)", base,
+                                proceduralTextureMaterialName(base), family);
+                    if (proc) {
+                        ImGui::TextDisabled(
+                            "Procedural counterpart — GPU shader sample thumbnail");
+                        ImGui::TextDisabled("Brush 0x%08X",
+                            static_cast<unsigned>(makeProceduralBrush(
+                                static_cast<int>(base))));
+                    } else {
+                        ImGui::TextDisabled("Loaded source albedo layer");
+                        ImGui::TextDisabled("Brush %d", static_cast<int>(base));
+                    }
+                    ImGui::EndTooltip();
+                }
+            },
+            kMaterialThumb, kMaterialPickerRows, pickerWidth);
         ImGui::PopID();
+        if (changed) {
+            materialBrushes_[static_cast<size_t>(role)] =
+                materialBrushForTile(selection);
+            if (onMaterialBrushesChanged_)
+                onMaterialBrushesChanged_(materialBrushes_);
+        }
+        if (role + 1 < roles) ImGui::Spacing();
     }
     if (ImGui::Button("Reset Material Picks")) {
         materialBrushes_ = {kNoTestMaterialOverride, kNoTestMaterialOverride};
+        materialPickerPages_ = {0, 0};
+        materialPickerPageInit_ = {false, false};
         if (onMaterialBrushesChanged_)
             onMaterialBrushesChanged_(materialBrushes_);
     }
     ImGuiHelpers::SetTooltipIfHovered(
         "Clears the per-role texture overrides and restores each shape's authored default material.");
     ImGui::TextDisabled(
-        "Textures are sorted by base brushIndex id (MSB ignored); loaded entries use "
-        "indices 0..%u and procedural counterparts set bit 31 (0x80000000).",
-        kProceduralTextureBaseCount - 1u);
+        "Loaded tiles sample the source albedo layer; P tiles are 64x64 lit samples "
+        "generated from the procedural material shaders. Entries are sorted by base "
+        "brushIndex (MSB ignored); procedural counterparts set bit 31 (0x80000000).");
 }
 
 void TestSceneWidget::setTextConfig(const TestTextConfig& config) {

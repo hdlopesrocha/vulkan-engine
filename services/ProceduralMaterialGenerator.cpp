@@ -11,6 +11,8 @@
 #include <stdexcept>
 #include <string>
 
+#include <backends/imgui_impl_vulkan.h>
+
 #include "ProceduralTextureCatalog.hpp"
 #include "ProceduralTextureFamily.hpp"
 #include "vulkan/core/PipelineCompileLock.hpp"
@@ -404,43 +406,6 @@ void ProceduralMaterialGenerator::createDescriptorResources(VulkanApp* app) {
         app->resources.addDescriptorSet(descriptorSets_[slot],
                                         "ProceduralMaterialGenerator: descriptor set");
     }
-
-    // Preview sampler set read by the widget's ImGui image.
-    VkDescriptorSetLayoutBinding pbind{};
-    pbind.binding = 0;
-    pbind.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    pbind.descriptorCount = 1;
-    pbind.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    VkDescriptorSetLayoutCreateInfo pli{};
-    pli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    pli.bindingCount = 1;
-    pli.pBindings = &pbind;
-    if (vkCreateDescriptorSetLayout(device, &pli, nullptr, &previewSetLayout_) != VK_SUCCESS)
-        throw std::runtime_error("ProceduralMaterialGenerator: preview layout");
-    app->resources.addDescriptorSetLayout(previewSetLayout_,
-                                          "ProceduralMaterialGenerator: preview layout");
-    VkDescriptorPoolSize ps{};
-    ps.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    ps.descriptorCount = 1;
-    VkDescriptorPoolCreateInfo ppi{};
-    ppi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    ppi.poolSizeCount = 1;
-    ppi.pPoolSizes = &ps;
-    ppi.maxSets = 1;
-    if (vkCreateDescriptorPool(device, &ppi, nullptr, &previewPool_) != VK_SUCCESS)
-        throw std::runtime_error("ProceduralMaterialGenerator: preview pool");
-    app->resources.addDescriptorPool(previewPool_,
-                                     "ProceduralMaterialGenerator: preview pool");
-    VkDescriptorSetAllocateInfo pai{};
-    pai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    pai.descriptorPool = previewPool_;
-    pai.descriptorSetCount = 1;
-    pai.pSetLayouts = &previewSetLayout_;
-    if (app->allocateDescriptorSetsThreadSafe(&pai, &previewSet_) != VK_SUCCESS)
-        throw std::runtime_error("ProceduralMaterialGenerator: preview set");
-    app->resources.addDescriptorSet(previewSet_,
-                                    "ProceduralMaterialGenerator: preview set");
-    previewSampler_ = app->createTextureSampler(1);
 }
 
 void ProceduralMaterialGenerator::createIntermediates(VulkanApp* app,
@@ -556,12 +521,17 @@ void ProceduralMaterialGenerator::createPreviewImage(VulkanApp* app,
                                VK_IMAGE_LAYOUT_UNDEFINED,
                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 1);
     previewLayout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    updatePreviewDescriptor(app);
+    previewSet_ = VK_NULL_HANDLE;
     updateMemoryStats();
 }
 
 void ProceduralMaterialGenerator::destroyPreviewImage(VulkanApp* app) {
     if (!app) return;
+    if (previewSet_ != VK_NULL_HANDLE) {
+        if (ImGui::GetCurrentContext() != nullptr)
+            ImGui_ImplVulkan_RemoveTexture(previewSet_);
+        previewSet_ = VK_NULL_HANDLE;
+    }
     if (previewImage_.view != VK_NULL_HANDLE) destroyView(app, previewImage_.view);
     if (previewImage_.image != VK_NULL_HANDLE)
         app->destroyImageWithVma(previewImage_.image, previewImage_.allocation,
@@ -570,22 +540,188 @@ void ProceduralMaterialGenerator::destroyPreviewImage(VulkanApp* app) {
     previewLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
 }
 
-void ProceduralMaterialGenerator::updatePreviewDescriptor(VulkanApp* app) {
-    if (!app || previewSet_ == VK_NULL_HANDLE ||
-        previewImage_.view == VK_NULL_HANDLE || previewSampler_ == VK_NULL_HANDLE)
-        return;
-    VkDescriptorImageInfo info{};
-    info.sampler = previewSampler_;
-    info.imageView = previewImage_.view;
-    info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkWriteDescriptorSet write{};
-    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    write.dstSet = previewSet_;
-    write.dstBinding = 0;
-    write.descriptorCount = 1;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    write.pImageInfo = &info;
-    vkUpdateDescriptorSets(app->getDevice(), 1, &write, 0, nullptr);
+void ProceduralMaterialGenerator::createThumbnailResources(VulkanApp* app) {
+    if (!app || !textures_ || baseCount_ == 0) return;
+    const VkDevice device = app->getDevice();
+
+    VkImageCreateInfo ii{};
+    ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ii.imageType = VK_IMAGE_TYPE_2D;
+    ii.extent = {kThumbnailSize, kThumbnailSize, 1};
+    ii.mipLevels = 1;
+    ii.arrayLayers = baseCount_;
+    ii.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    ii.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    ii.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    ii.samples = VK_SAMPLE_COUNT_1_BIT;
+    app->createImageWithVma(ii, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                            thumbnailImage_.image, thumbnailImage_.allocation,
+                            thumbnailImage_.memory,
+                            "ProceduralMaterialGenerator: thumbnails");
+    app->resources.setImageArrayLayers(thumbnailImage_.image, baseCount_);
+    thumbnailImage_.mipLevels = 1;
+    thumbnailLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+
+    // Full-array compute view and one sampled 2D view/descriptor per base.
+    VkImageViewCreateInfo avi{};
+    avi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    avi.image = thumbnailImage_.image;
+    avi.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+    avi.format = VK_FORMAT_R8G8B8A8_UNORM;
+    avi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    avi.subresourceRange.baseMipLevel = 0;
+    avi.subresourceRange.levelCount = 1;
+    avi.subresourceRange.baseArrayLayer = 0;
+    avi.subresourceRange.layerCount = baseCount_;
+    if (vkCreateImageView(device, &avi, nullptr, &thumbnailArrayView_) != VK_SUCCESS)
+        throw std::runtime_error("ProceduralMaterialGenerator: thumbnail array view");
+    app->resources.addImageView(thumbnailArrayView_,
+                                "ProceduralMaterialGenerator: thumbnail array view");
+
+    thumbnailLayerViews_.assign(baseCount_, VK_NULL_HANDLE);
+    thumbnailSets_.assign(baseCount_, VK_NULL_HANDLE);
+    for (uint32_t base = 0; base < baseCount_; ++base)
+        thumbnailLayerViews_[base] =
+            createStorageLayerView(app, thumbnailImage_.image, base);
+
+    // Thumbnail compute: binding 0 = all 113 scene profiles, binding 1 = the
+    // thumbnail image2DArray.
+    VkDescriptorSetLayoutBinding cb[2]{};
+    cb[0].binding = 0;
+    cb[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    cb[0].descriptorCount = 1;
+    cb[0].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    cb[1].binding = 1;
+    cb[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    cb[1].descriptorCount = 1;
+    cb[1].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    VkDescriptorSetLayoutCreateInfo tdli{};
+    tdli.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    tdli.bindingCount = 2;
+    tdli.pBindings = cb;
+    if (vkCreateDescriptorSetLayout(device, &tdli, nullptr,
+                                    &thumbnailComputeSetLayout_) != VK_SUCCESS)
+        throw std::runtime_error("ProceduralMaterialGenerator: thumbnail compute layout");
+    app->resources.addDescriptorSetLayout(
+        thumbnailComputeSetLayout_,
+        "ProceduralMaterialGenerator: thumbnail compute layout");
+    VkPipelineLayoutCreateInfo tpli{};
+    tpli.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    tpli.setLayoutCount = 1;
+    tpli.pSetLayouts = &thumbnailComputeSetLayout_;
+    if (vkCreatePipelineLayout(device, &tpli, nullptr,
+                               &thumbnailPipelineLayout_) != VK_SUCCESS)
+        throw std::runtime_error("ProceduralMaterialGenerator: thumbnail pipeline layout");
+    app->resources.addPipelineLayout(
+        thumbnailPipelineLayout_,
+        "ProceduralMaterialGenerator: thumbnail pipeline layout");
+
+    VkShaderModule thumbModule = app->getOrCreateShaderModule(
+        "shaders/computation/procedural/ProceduralTextureThumbnail.comp.spv");
+    if (thumbModule == VK_NULL_HANDLE)
+        throw std::runtime_error("ProceduralMaterialGenerator: missing thumbnail shader");
+    ShaderStage thumbStage(thumbModule, VK_SHADER_STAGE_COMPUTE_BIT);
+    {
+        VkComputePipelineCreateInfo tci{};
+        tci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+        tci.stage = thumbStage.info;
+        tci.layout = thumbnailPipelineLayout_;
+        const VkResult r = withPipelineCompileLock([&] {
+            return vkCreateComputePipelines(device, app->getPipelineCache(), 1,
+                                            &tci, nullptr, &thumbnailPipeline_);
+        });
+        if (r != VK_SUCCESS)
+            throw std::runtime_error("ProceduralMaterialGenerator: thumbnail pipeline");
+        app->resources.addPipeline(thumbnailPipeline_,
+                                   "ProceduralMaterialGenerator: thumbnail pipeline");
+    }
+
+    VkDescriptorPoolSize cps[2]{};
+    cps[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    cps[0].descriptorCount = 1;
+    cps[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    cps[1].descriptorCount = 1;
+    VkDescriptorPoolCreateInfo cpi{};
+    cpi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    cpi.poolSizeCount = 2;
+    cpi.pPoolSizes = cps;
+    cpi.maxSets = 1;
+    if (vkCreateDescriptorPool(device, &cpi, nullptr, &thumbnailComputePool_) != VK_SUCCESS)
+        throw std::runtime_error("ProceduralMaterialGenerator: thumbnail compute pool");
+    app->resources.addDescriptorPool(thumbnailComputePool_,
+                                     "ProceduralMaterialGenerator: thumbnail compute pool");
+    VkDescriptorSetAllocateInfo cai{};
+    cai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    cai.descriptorPool = thumbnailComputePool_;
+    cai.descriptorSetCount = 1;
+    cai.pSetLayouts = &thumbnailComputeSetLayout_;
+    if (app->allocateDescriptorSetsThreadSafe(&cai, &thumbnailComputeSet_) != VK_SUCCESS)
+        throw std::runtime_error("ProceduralMaterialGenerator: thumbnail compute set");
+    app->resources.addDescriptorSet(thumbnailComputeSet_,
+                                    "ProceduralMaterialGenerator: thumbnail compute set");
+
+    VkDescriptorBufferInfo bufferInfo{};
+    bufferInfo.buffer = sceneParamsBuffer_.buffer;
+    bufferInfo.offset = 0;
+    bufferInfo.range = sceneParamsSize_;
+    VkDescriptorImageInfo storageInfo{};
+    storageInfo.sampler = VK_NULL_HANDLE;
+    storageInfo.imageView = thumbnailArrayView_;
+    storageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+    VkWriteDescriptorSet cw[2]{};
+    cw[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    cw[0].dstSet = thumbnailComputeSet_;
+    cw[0].dstBinding = 0;
+    cw[0].descriptorCount = 1;
+    cw[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    cw[0].pBufferInfo = &bufferInfo;
+    cw[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    cw[1].dstSet = thumbnailComputeSet_;
+    cw[1].dstBinding = 1;
+    cw[1].descriptorCount = 1;
+    cw[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    cw[1].pImageInfo = &storageInfo;
+    vkUpdateDescriptorSets(device, 2, cw, 0, nullptr);
+}
+
+void ProceduralMaterialGenerator::destroyThumbnailResources(VulkanApp* app) {
+    if (!app) return;
+    if (ImGui::GetCurrentContext() != nullptr) {
+        for (VkDescriptorSet& ds : thumbnailSets_) {
+            if (ds != VK_NULL_HANDLE) {
+                ImGui_ImplVulkan_RemoveTexture(ds);
+                ds = VK_NULL_HANDLE;
+            }
+        }
+    }
+    thumbnailSets_.clear();
+    for (VkImageView& view : thumbnailLayerViews_) destroyView(app, view);
+    thumbnailLayerViews_.clear();
+    if (thumbnailArrayView_ != VK_NULL_HANDLE) destroyView(app, thumbnailArrayView_);
+    if (thumbnailImage_.image != VK_NULL_HANDLE)
+        app->destroyImageWithVma(thumbnailImage_.image, thumbnailImage_.allocation,
+                                 thumbnailImage_.memory);
+    thumbnailImage_ = TextureImage{};
+    thumbnailLayerViews_.clear();
+    thumbnailLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+    thumbnailComputeSetLayout_ = VK_NULL_HANDLE;
+    thumbnailComputePool_ = VK_NULL_HANDLE;
+    thumbnailComputeSet_ = VK_NULL_HANDLE;
+    thumbnailPipelineLayout_ = VK_NULL_HANDLE;
+    thumbnailPipeline_ = VK_NULL_HANDLE;
+    thumbnailsRequested_ = false;
+    thumbnailsReady_ = false;
+    thumbnailRefreshPending_ = true;
+}
+
+void ProceduralMaterialGenerator::invalidateImGuiDescriptors() {
+    // The ImGui backend/pool is being recreated; drop cached handles without
+    // freeing them. The getters lazily register new descriptors against the
+    // new pool.
+    previewSet_ = VK_NULL_HANDLE;
+    std::fill(thumbnailSets_.begin(), thumbnailSets_.end(), VK_NULL_HANDLE);
 }
 
 void ProceduralMaterialGenerator::updateMemoryStats() {
@@ -687,6 +823,9 @@ bool ProceduralMaterialGenerator::initialize(
     activeProceduralMixRevision_ = mixLibrary_ ? mixLibrary_->revision() : 0u;
     activeProceduralConfigured_ = false;
     activeUseFallbackAll_ = true;
+    thumbnailsRequested_ = false;
+    thumbnailsReady_ = false;
+    thumbnailRefreshPending_ = true;
 
     createPipelines(app);
     createDescriptorResources(app);
@@ -710,6 +849,7 @@ bool ProceduralMaterialGenerator::initialize(
     createIntermediates(app, textures_->width, textures_->height);
     createOutputViews(app);
     createPreviewImage(app, textures_->width, textures_->height);
+    createThumbnailResources(app);
     writeDescriptors(app);
 
     // Every base starts with its loaded source layer as the fallback mapping.
@@ -762,6 +902,7 @@ void ProceduralMaterialGenerator::shutdown(VulkanApp* app) {
     if (!initialized_) return;
     if (!app) app = app_;
     if (app) {
+        destroyThumbnailResources(app);
         destroyPreviewImage(app);
         destroyOutputViews(app);
         destroyIntermediates(app);
@@ -777,14 +918,6 @@ void ProceduralMaterialGenerator::shutdown(VulkanApp* app) {
             vkDestroyQueryPool(app->getDevice(), timestampPool_, nullptr);
             timestampPool_ = VK_NULL_HANDLE;
         }
-        if (previewSampler_ != VK_NULL_HANDLE) {
-            VkSampler s = previewSampler_;
-            app->deferDestroyUntilAllPending([app, s]() {
-                if (app->resources.removeSampler(s))
-                    vkDestroySampler(app->getDevice(), s, nullptr);
-            });
-            previewSampler_ = VK_NULL_HANDLE;
-        }
     }
     descriptorSetLayout_ = VK_NULL_HANDLE;
     pipelineLayout_ = VK_NULL_HANDLE;
@@ -792,8 +925,6 @@ void ProceduralMaterialGenerator::shutdown(VulkanApp* app) {
     descriptorSets_.clear();
     pipelines_.fill(VK_NULL_HANDLE);
     previewPipeline_ = VK_NULL_HANDLE;
-    previewSetLayout_ = VK_NULL_HANDLE;
-    previewPool_ = VK_NULL_HANDLE;
     previewSet_ = VK_NULL_HANDLE;
     surfaceTex_ = TextureImage{};
     previewImage_ = TextureImage{};
@@ -806,6 +937,9 @@ void ProceduralMaterialGenerator::shutdown(VulkanApp* app) {
     activeProceduralMixRevision_ = 0;
     activeProceduralConfigured_ = false;
     activeUseFallbackAll_ = true;
+    thumbnailsRequested_ = false;
+    thumbnailsReady_ = false;
+    thumbnailRefreshPending_ = true;
     app_ = nullptr;
     textures_ = nullptr;
     materialManager_ = nullptr;
@@ -1003,6 +1137,77 @@ void ProceduralMaterialGenerator::notifyEdited(uint32_t base) {
     lastEditedBase_ = static_cast<int>(base);
     settleTimer_ = settleSeconds_;
     editStamp_ = Clock::now();
+    thumbnailRefreshPending_ = true;
+}
+
+void ProceduralMaterialGenerator::requestThumbnails() {
+    thumbnailsRequested_ = true;
+}
+
+VkDescriptorSet ProceduralMaterialGenerator::thumbnailDescriptorSet(
+        uint32_t base) {
+    if (!thumbnailsReady_ || base >= baseCount_ ||
+        base >= thumbnailLayerViews_.size() ||
+        thumbnailLayerViews_[base] == VK_NULL_HANDLE)
+        return VK_NULL_HANDLE;
+    if (thumbnailSets_.size() != baseCount_)
+        thumbnailSets_.assign(baseCount_, VK_NULL_HANDLE);
+    if (thumbnailSets_[base] == VK_NULL_HANDLE &&
+        ImGui::GetCurrentContext() != nullptr) {
+        thumbnailSets_[base] = ImGui_ImplVulkan_AddTexture(
+            thumbnailLayerViews_[base],
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+    return thumbnailSets_[base];
+}
+
+bool ProceduralMaterialGenerator::generateThumbnailsNow(VulkanApp* app) {
+    if (!initialized_ || !app || baseCount_ == 0) return false;
+    if (thumbnailPipeline_ == VK_NULL_HANDLE ||
+        thumbnailPipelineLayout_ == VK_NULL_HANDLE ||
+        thumbnailComputeSet_ == VK_NULL_HANDLE ||
+        thumbnailImage_.image == VK_NULL_HANDLE ||
+        sceneParamsBuffer_.buffer == VK_NULL_HANDLE)
+        return false;
+    app->processPendingCommandBuffers();
+    const auto start = Clock::now();
+    const uint32_t groups = (kThumbnailSize + 7u) / 8u;
+    app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
+        // The thumbnail image is sampled as SHADER_READ_ONLY between updates;
+        // move all layers to GENERAL for the storage-image write, then publish
+        // the compute writes back to the sampled layout in this submission.
+        app->recordTransitionImageLayoutLayer(
+            cmd, thumbnailImage_.image, VK_FORMAT_R8G8B8A8_UNORM,
+            thumbnailLayout_, VK_IMAGE_LAYOUT_GENERAL, 1, 0, baseCount_);
+        // Host-coherent scene profile table write -> compute read.
+        VkMemoryBarrier2 mb{};
+        mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        mb.srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+        mb.srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT;
+        mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+        VkDependencyInfo dep{};
+        dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dep.memoryBarrierCount = 1;
+        dep.pMemoryBarriers = &mb;
+        vkCmdPipelineBarrier2(cmd, &dep);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, thumbnailPipeline_);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                thumbnailPipelineLayout_, 0, 1,
+                                &thumbnailComputeSet_, 0, nullptr);
+        vkCmdDispatch(cmd, groups, groups, baseCount_);
+        app->recordTransitionImageLayoutLayer(
+            cmd, thumbnailImage_.image, VK_FORMAT_R8G8B8A8_UNORM,
+            VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            1, 0, baseCount_);
+    });
+    thumbnailLayout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    thumbnailsReady_ = true;
+    thumbnailRefreshPending_ = false;
+    std::cout << "[ProceduralMaterials] thumbnails refreshed bases=" << baseCount_
+              << " size=" << kThumbnailSize
+              << " cpu=" << elapsedMs(start) << " ms" << std::endl;
+    return true;
 }
 
 void ProceduralMaterialGenerator::selectPreview(uint32_t base) {
@@ -1328,6 +1533,12 @@ void ProceduralMaterialGenerator::update(VulkanApp* app, float deltaSeconds) {
 
     if (throttleTimer_ > 0.0f || settleTimer_ > 0.0f) return;
 
+    // Test Scene material-picker thumbnails: generated on first request and
+    // refreshed after profile edits once the edit debounce settles. Skipped
+    // entirely for scenes that never open the picker.
+    if (thumbnailsRequested_ && thumbnailRefreshPending_)
+        generateThumbnailsNow(app);
+
     int chosen = -1;
     auto consider = [&](int candidate) {
         if (chosen >= 0) return;
@@ -1363,7 +1574,13 @@ void ProceduralMaterialGenerator::regenerateAssignedNow(VulkanApp* app) {
         previewDirty_ = true;
 }
 
-VkDescriptorSet ProceduralMaterialGenerator::previewDescriptorSet() const {
+VkDescriptorSet ProceduralMaterialGenerator::previewDescriptorSet() {
+    if (previewSet_ == VK_NULL_HANDLE &&
+        previewImage_.view != VK_NULL_HANDLE &&
+        ImGui::GetCurrentContext() != nullptr) {
+        previewSet_ = ImGui_ImplVulkan_AddTexture(
+            previewImage_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
     return previewSet_;
 }
 

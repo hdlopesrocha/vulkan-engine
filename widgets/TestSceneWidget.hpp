@@ -11,8 +11,12 @@
 #include "utils/TestShape.hpp"
 #include "scenes/TestShapeMaterials.hpp"
 
-// Dropdown for the active TestScene tab, the main texture picker(s) sorted by
-// base brushIndex ignoring the procedural MSB, and the single-glyph inputs
+class ProceduralMaterialGenerator;
+class TextureArrayManager;
+
+// Dropdown for the active TestScene tab, the per-role thumbnail material
+// pickers (loaded albedo layers + shader-generated procedural samples sorted by
+// base brushIndex ignoring the procedural MSB) and the single-glyph inputs
 // shown for TestShape::Text. Callbacks only record the request (MyApp consumes
 // it after present, never during frame recording).
 class TestSceneWidget : public Widget {
@@ -24,7 +28,9 @@ public:
 
     TestSceneWidget(ShapeCallback onShapeSelected,
                     TextConfigCallback onTextConfigChanged = {},
-                    MaterialBrushCallback onMaterialBrushesChanged = {});
+                    MaterialBrushCallback onMaterialBrushesChanged = {},
+                    ProceduralMaterialGenerator* proceduralMaterials = nullptr,
+                    TextureArrayManager* textures = nullptr);
 
     void render() override;
 
@@ -45,11 +51,15 @@ private:
     ShapeCallback onShapeSelected_;
     TextConfigCallback onTextConfigChanged_;
     MaterialBrushCallback onMaterialBrushesChanged_;
+    ProceduralMaterialGenerator* proceduralMaterials_ = nullptr;
+    TextureArrayManager* textures_ = nullptr;
     TestShape selected_ = TestShape::Cube;
     bool sceneActive_ = false;
     TestTextConfig textConfig_;
     std::array<int, 2> materialBrushes_{
         kNoTestMaterialOverride, kNoTestMaterialOverride};
+    std::array<int, 2> materialPickerPages_{0, 0};
+    std::array<bool, 2> materialPickerPageInit_{false, false};
     char characterBuffer_[32] = {};
     char fontPathBuffer_[512] = {};
     std::vector<std::string> fonts_;

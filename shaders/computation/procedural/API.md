@@ -1,8 +1,10 @@
 # `shaders/computation/procedural/` API
 
-Compute stages of the GPU per-texture procedural material generator. All three
-shaders use `layout(local_size_x = 8, local_size_y = 8) in` and the generator's
-set 0 descriptor layout; there are no push constants.
+Compute stages of the GPU per-texture procedural material generator. All four
+shaders use `layout(local_size_x = 8, local_size_y = 8) in`; the three cache
+generation passes share the generator's set 0 descriptor layout and the
+thumbnail pass has its own two-binding set 0 layout. There are no push
+constants.
 
 ## Entry points
 
@@ -10,7 +12,8 @@ set 0 descriptor layout; there are no push constants.
 |---|---|---|---|
 | `ProceduralTextureSurface.comp` | every profile generation (stage 1) | binding 0 params | binding 1 `surfaceTex` (RGBA32F: R height, G roughness, B SDF cavity AO), binding 2 `albedoOut` (RGBA8) |
 | `ProceduralTextureNormal.comp` | after the surface stage (stage 2) | bindings 0, 1 | binding 3 `normalOut`, 4 `heightOut`, 5 `roughnessOut`, 6 `aoOut` (RGBA8) |
-| `ProceduralTexturePreview.comp` | optional third dispatch when the generated base is the selected preview target | bindings 2, 3, 5, 6 read-only | binding 7 shared `previewOut` (RGBA8) |
+| `ProceduralTexturePreview.comp` | optional third dispatch when the generated base is the selected preview target | bindings 2, 3, 5, 6 read-only | binding 7 shared `previewOut` (RGBA8) via `procPreviewLighting()` |
+| `ProceduralTextureThumbnail.comp` | first Test Scene picker request and after a settled profile edit (one dispatch, `z = baseCount`) | thumbnail layout binding 0 all 113 profiles, binding 1 `image2DArray` write | all 64x64 RGBA8 thumbnail layers |
 
 Descriptor layout (set 0):
 
@@ -25,18 +28,39 @@ Descriptor layout (set 0):
 | 6 | `STORAGE_IMAGE` (`rgba8`) | AO output layer (stage 2 writes, preview reads) |
 | 7 | `STORAGE_IMAGE` (`rgba8`) | shared combined preview output image (preview writes; its sampler descriptor reads it in `SHADER_READ_ONLY_OPTIMAL`) |
 
+## Thumbnail descriptor layout (set 0, `ProceduralTextureThumbnail.comp`)
+
+| Binding | Type | Declaration |
+|---|---|---|
+| 0 | `STORAGE_BUFFER` | `readonly buffer ProceduralThumbnailParamsBlock { ProceduralTextureParamsGpu params[]; };` bound to the generator's `sceneParamsBuffer()` |
+| 1 | `STORAGE_IMAGE` (`rgba8`) | `writeonly image2DArray thumbnailOut` — 64x64x`baseCount` thumbnail array, layer = base brushIndex |
+
 ## Contracts
 
 - Family/subtype formulas and the four-component 3D SDF composition live in
   [`../../includes/procedural/ProceduralMaterial3D.glsl`](../../includes/procedural/ProceduralMaterial3D.glsl);
   [`../../includes/procedural/ProceduralTextureFields.glsl`](../../includes/procedural/ProceduralTextureFields.glsl)
-  adapts that shared true-3D evaluator at the canonical slice
-  `q = vec3(uv, 0.5)` on top of the seamless 3D SDF/primitive library in
+  is binding-free and adapts that shared true-3D evaluator at the canonical
+  slice `q = vec3(uv, 0.5)` on top of the seamless 3D SDF/primitive library in
   [`../../includes/procedural/ProceduralSdf.glsl`](../../includes/procedural/ProceduralSdf.glsl)
   and tileable 2D noise from
   [`../../includes/noise/ProceduralNoise.glsl`](../../includes/noise/ProceduralNoise.glsl);
-  every generated map is a slice of the same 3D field used live by the
-  raymarcher and shading path.
+  every generated map and every material-picker thumbnail is a sample of the
+  same 3D field used live by the raymarcher and shading path.
+- `ProceduralTexturePreview.comp` and `ProceduralTextureThumbnail.comp` share
+  [`../../includes/procedural/ProceduralPreview.glsl`](../../includes/procedural/ProceduralPreview.glsl)
+  (`kProceduralPreviewNormalScale`, `procPreviewLighting()`): the thumbnail
+  pass evaluates `procEvaluateTexture()` at the centre and four wrapped height
+  neighbours to derive the same central-difference normal and near-cavity AO
+  as the normal stage, then applies the same fixed-light preview and gamma as
+  the full combined preview.
+- The thumbnail pass transitions the entire thumbnail image2DArray to
+  `GENERAL`, publishes the host-coherent `sceneParamsBuffer()` write with a
+  `HOST -> COMPUTE` barrier, dispatches `groups x groups x baseCount`, and
+  transitions the image back to `SHADER_READ_ONLY_OPTIMAL` in the same
+  command buffer; descriptor sets for `ImGui::Image` are standard
+  sampled-image descriptors registered lazily through
+  `ImGui_ImplVulkan_AddTexture()`.
 - Stage 2 derives the tangent-space normal (wrapped texel-neighbour
   differences) and local height-cavity AO solely from the stored `surfaceTex`
   height, then multiplies that cavity term with the SDF cavity AO in

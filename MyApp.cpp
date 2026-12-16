@@ -2078,6 +2078,8 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
 
     const scene::SceneType* type = sceneManager_ ? sceneManager_->activeType() : nullptr;
     if (proceduralMaterials_) {
+        if (type && type->testShapePicker)
+            proceduralMaterials_->requestThumbnails();
         if (type && type->id == scene::kDynamicMaterialsType) {
             // Dynamic Materials uses the procedural MSB on the Land Brush: every
             // Material Group variation must be resident in the procedural cache
@@ -2994,6 +2996,8 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
     treeParams_ = to.treeParams();
     testTextConfig_ = to.testTextConfig();
     const bool testScene = type != nullptr && type->testShapePicker;
+    if (testScene && proceduralMaterials_)
+        proceduralMaterials_->requestThumbnails();
     contentChunksExpected_.store(0);
     contentStreaming_.store(false);
 
@@ -3100,6 +3104,11 @@ void MyApp::contentLoadFinished(scene::SceneTab& tab, bool ok) {
         if (layersWidget) layersWidget->setAllowStructureEdit(!useRemote);
         return;
     }
+
+    const scene::SceneType* loadedType = sceneManager_
+        ? sceneManager_->typeFor(tab) : nullptr;
+    if (loadedType && loadedType->testShapePicker && proceduralMaterials_)
+        proceduralMaterials_->requestThumbnails();
 
     // A file load replaces the per-scene layer list; keep the app-global tree
     // layers present in non-Madeira tabs.

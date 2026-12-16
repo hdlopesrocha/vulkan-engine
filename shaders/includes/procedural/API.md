@@ -47,16 +47,21 @@ Requires `SceneBindings.glsl` (`proceduralMaterialParams[]` at set 0 binding 45,
 - `float proc3DisplacementMeters(int brush, vec3 worldPos, vec2 uvScale, float contributionScale)` — signed world-space 3D SDF displacement (full/shading variants only; compiled out under `OCTREE_PROCEDURAL_GEOMETRY_ONLY`).
 - `float proc3NormalizedHeight(int brush, vec3 worldPos, vec2 uvScale, float contributionScale)` — normalized height for bump-mix/debug (full/shading variants only).
 
+## Preview lighting (`ProceduralPreview.glsl`)
+
+- `const float kProceduralPreviewNormalScale = 0.016` — shared height-gradient slope factor for the generator normal stage and thumbnail normal derivation.
+- `vec3 procPreviewLighting(vec3 albedo, vec3 normalEncoded, float roughness, float ao)` — fixed studio light (normalized encoded normal, diffuse + roughness-dependent specular + AO ambient) with display gamma; shared by `ProceduralTexturePreview.comp` and `ProceduralTextureThumbnail.comp` so the full preview and 64x64 material-picker sample match.
+
 ## Generator adapter (`ProceduralTextureFields.glsl`)
 
 - `struct ProcTexSample { float height; vec3 albedo; float roughness; float ao; }`
-- `ProcTexSample procEvaluateTexture(const ProceduralTextureParamsGpu p, vec2 uv)` — evaluates `procEvaluateMaterial3D(p, vec3(uv, 0.5))` and clamps to the generator's channel ranges. The generator surface/normal/preview compute stages consume this adapter.
+- `ProcTexSample procEvaluateTexture(const ProceduralTextureParamsGpu p, vec2 uv)` — binding-free helper evaluating `procEvaluateMaterial3D(p, vec3(uv, 0.5))` and clamping to the generator's channel ranges. The surface/normal/preview compute stages bind `procTex` via `../../ssbo/ProceduralTextureParams.glsl`; the thumbnail pass binds the full 113-record profile array and evaluates every base in one dispatch.
 
 ## Contracts
 
 - `q` is the world tile coordinate `worldPos * worldUVScale`; every family cell lattice and noise uses integer periods so the 3D material tiles seamlessly in all three axes.
 - Percentages in `componentA` are normalized by `proc3NormalizedPct`; primary/secondary split the solid area, joint owns recessed gaps, accent scales its 3D blob coverage, and `componentB.x` (`organicBlend`) widens/noise-perturbs boundaries.
 - Geometry CSG evaluated by `procMaterial3DSolidWorld` and shading sampled by `procEvaluateMaterial3D` use the same `Proc3Fields` composition; `componentB.y` is the physical shell/relief depth in metres scaled by `relief * bumpAmplitude`. The raymarcher unions/carves this 3D solid field with the base terrain inside `|d_base| <= R`, producing true silhouette/overhang geometry rather than a normal-offset height map.
-- `ProceduralMaterial3D.glsl` must stay free of descriptor bindings; generator binding 0 lives in `shaders/ssbo/ProceduralTextureParams.glsl`, scene binding 45 in `shaders/ssbo/ProceduralMaterialTable.glsl` via `SceneBindings.glsl`.
+- `ProceduralMaterial3D.glsl`, `ProceduralTextureFields.glsl` and `ProceduralPreview.glsl` must stay free of descriptor bindings; generator single-profile binding 0 lives in `shaders/ssbo/ProceduralTextureParams.glsl` (`ProceduralTextureThumbnail.comp` declares its own 113-record array binding), scene binding 45 in `shaders/ssbo/ProceduralMaterialTable.glsl` via `SceneBindings.glsl`.
 - Family ids/subtype counts mirror `services/ProceduralTextureFamily.hpp`; catalogue/defaults live in `services/ProceduralTextureCatalog.*` / `ProceduralTextureSettings.*`.
 - See [`../../../docs/procedural_materials.md`](../../../docs/procedural_materials.md).

@@ -218,17 +218,17 @@ Draws the top-left performance overlay from an app-filled snapshot (`StatsOverla
 
 ### `TestSceneWidget` (`TestSceneWidget.hpp`)
 
-`TestShape` dropdown, per-role material pickers and the single-glyph inputs for the active TestScene tab.
+`TestShape` dropdown, per-role paginated thumbnail material pickers and the single-glyph inputs for the active TestScene tab.
 
 - `using ShapeCallback = std::function<void(TestShape)>` — shape selection callback type.
 - `using TextConfigCallback = std::function<void(const TestTextConfig&)>` — text-glyph edit callback type.
 - `using MaterialBrushCallback = std::function<void(const std::array<int, 2>&)>` — per-role material pick callback type.
-- `TestSceneWidget(ShapeCallback onShapeSelected, TextConfigCallback onTextConfigChanged = {}, MaterialBrushCallback onMaterialBrushesChanged = {})` — stores the callbacks (not owned); they only record the request.
-- `void render() override` — draws the dropdown and material pickers (`drawMaterialPickers()`); when `TestShape::Text` is selected, also draws the character, font (discovered `assets/fonts/` TTF/OTF plus a custom path), height, width (0 = auto) and extrusion depth controls. Edits are deferred until the control is released.
+- `TestSceneWidget(ShapeCallback onShapeSelected, TextConfigCallback onTextConfigChanged = {}, MaterialBrushCallback onMaterialBrushesChanged = {}, ProceduralMaterialGenerator* proceduralMaterials = nullptr, TextureArrayManager* textures = nullptr)` — stores the callbacks and borrowed thumbnail providers (not owned); callbacks only record the request. Loaded tiles call `TextureArrayManager::getImTexture(base, 0)`; procedural tiles call `ProceduralMaterialGenerator::thumbnailDescriptorSet(base)` after `requestThumbnails()` and display the GPU-generated 64x64 sample (P badge).
+- `void render() override` — draws the dropdown and material pickers (`drawMaterialPickers()`); each role uses a 4-row `PaginatedTexturePicker` grid of 226 loaded/procedural tiles (pairs adjacent by base brushIndex MSB-ignored), with hover tooltips, procedural `P` badge, current-material readout and Reset Material Picks. When `TestShape::Text` is selected, also draws the character, font (discovered `assets/fonts/` TTF/OTF plus a custom path), height, width (0 = auto) and extrusion depth controls. Edits are deferred until the control is released.
 - `void setSelected(TestShape shape)` — current selection.
 - `void setSceneActive(bool active)` — gates the panel to an active TestScene tab.
 - `void setTextConfig(const TestTextConfig& config)` / `const TestTextConfig& textConfig() const` — current text-glyph inputs.
-- `void setMaterialBrushes(const std::array<int, 2>& brushes)` / `const std::array<int, 2>& materialBrushes() const` — per-role loaded/procedural brush indices (`kNoTestMaterialOverride` keeps the shape default). The pickers are driven by `TestShapeMaterials.hpp`: video shapes have zero roles, most shapes one and multi-material shapes two; entries are sorted by base brushIndex ignoring the MSB with loaded and procedural variants adjacent, plus **Reset Material Picks**.
+- `void setMaterialBrushes(const std::array<int, 2>& brushes)` / `const std::array<int, 2>& materialBrushes() const` — per-role loaded/procedural brush indices (`kNoTestMaterialOverride` keeps the shape default). The pickers are driven by `TestShapeMaterials.hpp`: video shapes have zero roles, most shapes one and multi-material shapes two; the thumbnail grid is sorted by base brushIndex ignoring the MSB with loaded and procedural (shader-generated) variants adjacent, plus **Reset Material Picks**.
 
 ### `TextureViewerWidget` (`textures/TextureViewerWidget.hpp`)
 

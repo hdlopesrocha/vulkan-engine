@@ -8,6 +8,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 
 #include "../../ssbo/ProceduralTextureParams.glsl"
+#include "../../includes/procedural/ProceduralPreview.glsl"
 
 layout(set = 0, binding = 1, rgba32f) uniform readonly image2D surfaceTex;
 layout(set = 0, binding = 3, rgba8) uniform writeonly image2D normalOut;
@@ -39,9 +40,9 @@ void main() {
     const float hU = loadHeight(px + ivec2(0, 1), size);
     const float dHdu = (hR - hL) * 0.5 * float(size.x);
     const float dHdv = (hU - hD) * 0.5 * float(size.y);
-    // Height already includes relief * bumpAmplitude; a small fixed projection
-    // factor maps normalized height gradients to tangent-space slopes.
-    const float normalScale = 0.016;
+    // Height already includes relief * bumpAmplitude; the shared preview
+    // slope factor maps normalized height gradients to tangent-space slopes.
+    const float normalScale = kProceduralPreviewNormalScale;
     const vec3 n = normalize(vec3(-dHdu * normalScale,
                                   -dHdv * normalScale, 1.0));
 

@@ -13,7 +13,7 @@
 // shaders call the same 3D evaluator at the real world-space sample q, so the
 // baked arrays are preview/fallback rather than the definition of the pattern.
 
-#include "../../ssbo/ProceduralTextureParams.glsl"
+#include "../../types/ProceduralTextureParamsGpu.glsl"
 #include "../noise/ProceduralNoise.glsl"
 #include "ProceduralSdf.glsl"
 #include "ProceduralMaterial3D.glsl"

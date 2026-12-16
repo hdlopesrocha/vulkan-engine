@@ -1,0 +1,58 @@
+#version 460
+
+// Test Scene material-picker thumbnail pass: evaluates every procedural
+// profile's shared 3D material evaluator at the canonical z=0.5 slice into a
+// 64x64 RGBA8 image2DArray (one layer per base brushIndex). Height neighbours
+// derive the same tangent-space normal/cavity approximation as the generator's
+// normal stage, and procPreviewLighting() shares the exact combined-preview
+// lighting with ProceduralTexturePreview.comp. One dispatch covers all bases.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "../../includes/procedural/ProceduralPreview.glsl"
+#include "../../includes/procedural/ProceduralTextureFields.glsl"
+
+layout(set = 0, binding = 0) readonly buffer ProceduralThumbnailParamsBlock {
+    ProceduralTextureParamsGpu params[];
+};
+layout(set = 0, binding = 1, rgba8) uniform writeonly image2DArray thumbnailOut;
+
+vec2 thumbnailUV(ivec2 px, ivec2 size) {
+    px = ivec2(((px.x % size.x) + size.x) % size.x,
+               ((px.y % size.y) + size.y) % size.y);
+    return (vec2(px) + 0.5) / vec2(size);
+}
+
+void main() {
+    const ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 size = imageSize(thumbnailOut).xy;
+    const int base = int(gl_GlobalInvocationID.z);
+    if (px.x >= size.x || px.y >= size.y) return;
+
+    const ProceduralTextureParamsGpu p = params[base];
+    const ProcTexSample center = procEvaluateTexture(p, thumbnailUV(px, size));
+    const float hL = procEvaluateTexture(p, thumbnailUV(px + ivec2(-1, 0), size)).height;
+    const float hR = procEvaluateTexture(p, thumbnailUV(px + ivec2(1, 0), size)).height;
+    const float hD = procEvaluateTexture(p, thumbnailUV(px + ivec2(0, -1), size)).height;
+    const float hU = procEvaluateTexture(p, thumbnailUV(px + ivec2(0, 1), size)).height;
+
+    const float dHdu = (hR - hL) * 0.5 * float(size.x);
+    const float dHdv = (hU - hD) * 0.5 * float(size.y);
+    const vec3 normal = normalize(vec3(-dHdu * kProceduralPreviewNormalScale,
+                                       -dHdv * kProceduralPreviewNormalScale,
+                                       1.0));
+
+    // Same near-cavity height occlusion term as ProceduralTextureNormal.comp,
+    // combining it with the evaluator's SDF cavity AO.
+    const float centerHeight = clamp(center.height, 0.0, 1.0);
+    const float nearAvg = 0.25 * (hL + hR + hD + hU);
+    const float cavity = max(nearAvg - centerHeight, 0.0) * 9.0;
+    const float aoStrength = clamp(p.surfaceB.x, 0.0, 1.0);
+    const float cavityAo = 1.0 - cavity * (0.35 + 0.65 * aoStrength);
+    const float ao = clamp(clamp(center.ao, 0.0, 1.0) * cavityAo, 0.0, 1.0);
+
+    const vec3 display = procPreviewLighting(
+        clamp(center.albedo, 0.0, 1.0), normal * 0.5 + 0.5,
+        center.roughness, ao);
+    imageStore(thumbnailOut, ivec3(px, base), vec4(display, 1.0));
+}
