@@ -18,12 +18,14 @@
 //   - wind-velocity isosurface march       (windRaymarchEnabled)
 //   - ray-marched droplets                 (dropletsEnabled)
 // Grass is off (GrassMode::None); the tree families and their layers stay
-// enabled. Tessellation displacement and the Minimal march tiers (32 steps,
+// enabled. The primary march intersects the flat base octree SDF: both
+// tessellation displacement and the true-displacement/3D procedural SDF CSG
+// master (displacementEnabled) are off. The Minimal march tiers (32 steps,
 // 6 smoke samples, 4x4 raycast) complete the cheap path.
 //
 // Maximum enables every ray-march technique above, restores tessellation,
-// bladed grass and the reference march tiers (64 steps, 12 smoke samples,
-// 2x2 raycast).
+// true displacement / 3D procedural SDF CSG, bladed grass and the reference
+// march tiers (64 steps, 12 smoke samples, 2x2 raycast).
 //
 // Global-only and renderer-agnostic: the preset edits Settings fields that
 // gate the per-material water features (blurEnabled, etc.) without holding
@@ -55,6 +57,9 @@ public:
 private:
     static void applyMaximum(Settings& settings) {
         settings.tessellationEnabled = true;
+        // True raymarched displacement and the live 3D procedural SDF CSG
+        // geometry are part of the full-quality path.
+        settings.displacementEnabled = true;
         // Every ray-march technique on: SDF sun shadows, water mirror and
         // Snell lobes, one-bounce diffuse GI, the volumetric-cloud sky march
         // and its ground shadows/reflections, the generic SDF pass (fire and
@@ -89,11 +94,13 @@ private:
     }
 
     static void applyMinimal(Settings& settings) {
-        // One march only: the octree primary ray that renders Solid and Water.
-        // The global tessellation toggle stays off (its height offset would be
-        // folded into that same SDF march); true displacement remains a
-        // per-material authoring choice.
+        // One march only: the octree primary ray that renders Solid and Water
+        // as a flat base surface. Both displacement paths stay off: the legacy
+        // tessellation height offset and the true-displacement master (which
+        // also gates true 3D procedural SDF CSG geometry). The material
+        // authoring values are untouched; enabling the master re-enables them.
         settings.tessellationEnabled = false;
+        settings.displacementEnabled = false;
         // No secondary shadows/reflection/refraction/GI rays: each toggle
         // removes its march, not just its contribution.
         settings.enableShadows = false;

@@ -103,9 +103,12 @@ void RaymarchWidget::render() {
                 settings->displacementEnabled = disp;
             ImGui::PopID();
             ImGuiComponents::TooltipOnHover(
-                "Master gate for the per-material true displacement path. The material "
-                "must also set a non-zero displacement amplitude/strength (Textures "
-                "widget). Legacy tessellation displacement is separate.");
+                "Master gate for true raymarched displacement and live 3D "
+                "procedural SDF CSG geometry. Off (Minimal default): the primary "
+                "march intersects the flat base octree surface. On (Maximum): "
+                "each material's displacement/3D SDF shape is ray-marched. The "
+                "material must still enable its own displacement/3D SDF fields. "
+                "Legacy tessellation displacement is separate.");
             bool ao = settings->displacementAOEnabled;
             ImGui::PushID("DisplacementAO##octree");
             if (ImGui::Checkbox("Displacement SDF ambient occlusion", &ao))

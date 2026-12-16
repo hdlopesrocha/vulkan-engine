@@ -235,8 +235,10 @@ public:
     float octreeRaymarchLodFullDist = 300.0f;
     float octreeRaymarchLodFarDist = 3000.0f;
     // True raymarched displacement master switches (material fields live in
-    // MaterialProperties; these gate the new path globally).
-    bool displacementEnabled = true;
+    // MaterialProperties; these gate true displacement and the live 3D
+    // procedural SDF CSG path globally). Default/Minimal keeps the primary
+    // octree march on the flat base surface; Maximum restores it.
+    bool displacementEnabled = false;
     bool displacementAOEnabled = true;
     float tessellationFactor = 1.0f;
     float tessMaxDistance = 512.0f;

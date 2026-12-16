@@ -71,7 +71,7 @@ Live gamepad/joystick and Wiimote/Nunchuk state viewer.
 
 ### `GraphicsQualityWidget` (`GraphicsQualityWidget.hpp`)
 
-Right-edge graphics-quality preset overlay that only queues a `SetGraphicsQualityEvent`; Minimal is the startup default. Its tooltips describe the global `Settings` gates and the renderer-owned atmospheric-rays/wind masters that `MyApp` applies with the command.
+Right-edge graphics-quality preset overlay that only queues a `SetGraphicsQualityEvent`; Minimal is the startup default and keeps the primary octree march on the flat base SDF, while Maximum restores tessellation and true raymarched displacement / live 3D procedural SDF CSG. Its tooltips describe the global `Settings` gates and the renderer-owned atmospheric-rays/wind masters that `MyApp` applies with the command.
 
 - `explicit GraphicsQualityWidget(EventManager* eventManager)` — binds the event manager (not owned); the panel starts visible.
 - `void render() override` — draws the pinned preset buttons; no renderer state is edited here.
@@ -186,7 +186,7 @@ Radial HUD with page/subpage/texture/label/HSV rings and a navigation stack.
 SDF raymarch effect editor bound directly to `SdfRenderer`'s `SdfEffectConfig`.
 
 - `RaymarchWidget(SdfRenderer* sdf, Camera* cam, VegetationRenderer* veg, Settings* settings = nullptr)` — binds the renderer, camera, vegetation renderer and optional settings (none owned).
-- `void render() override` — draws the terrain-octree, surface/volume/emissive/transparent and fire/smoke sections. The terrain section also edits the distance-adaptive octree LOD: `LOD cell` (`Settings::octreeRaymarchLodPixels`, 1..32 px, the screen-space cell target that sets the distance where the march stops descending into children) and `LOD distance` (`Settings::octreeRaymarchLodFullDist` / `octreeRaymarchLodFarDist`, the near/far ramp for the per-root primary step budget, kept with near < far).
+- `void render() override` — draws the terrain-octree, surface/volume/emissive/transparent and fire/smoke sections. The terrain section edits tessellation displacement, the true-displacement / live 3D procedural SDF CSG master (`Settings::displacementEnabled`; Minimal starts off for a flat base march, Maximum turns it on), displacement SDF AO, screen-space hit epsilon and the distance-adaptive octree LOD: `LOD cell` (`Settings::octreeRaymarchLodPixels`, 1..32 px, the screen-space cell target that sets the distance where the march stops descending into children) and `LOD distance` (`Settings::octreeRaymarchLodFullDist` / `octreeRaymarchLodFarDist`, the near/far ramp for the per-root primary step budget, kept with near < far).
 - `float timeScale = 1.0f` — authored effect time scale.
 
 ### `RenderTargetsWidget` (`RenderTargetsWidget.hpp`)

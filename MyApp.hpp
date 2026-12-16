@@ -1630,6 +1630,18 @@ public:
         if (std::getenv("VULKAN_NO_DROPLETS") != nullptr) settings.dropletsEnabled = false;
         if (const char* env = std::getenv("VULKAN_WIND_RAYMARCH"))
             settings.windRaymarchEnabled = env[0] != '0';
+        // Displacement overrides win over the preset (Minimal is flat,
+        // Maximum displaces). The focused pattern/blend test scenes author
+        // displaced materials directly, so they opt in unless explicitly
+        // disabled with VULKAN_DISPLACEMENT=0.
+        if (const char* env = std::getenv("VULKAN_DISPLACEMENT")) {
+            settings.displacementEnabled = env[0] != '0';
+        } else if (std::getenv("VULKAN_PATTERN_TEST") != nullptr ||
+                   std::getenv("VULKAN_BLEND_TEST") != nullptr) {
+            settings.displacementEnabled = true;
+        }
+        if (const char* env = std::getenv("VULKAN_DISPLACEMENT_AO"))
+            settings.displacementAOEnabled = env[0] != '0';
         if (!sceneRenderer) return;
         const bool maximum = quality == GraphicsQuality::Maximum;
         sceneRenderer->getAtmosphereSettings().raysEnabled = maximum;
@@ -1964,7 +1976,8 @@ public:
         // VULKAN_DIFFUSE_GI=0|1: headless A/B for the bounce-light march.
         if (const char* env = std::getenv("VULKAN_DIFFUSE_GI"))
             settings.diffuseGIEnabled = env[0] != '0';
-        // True-displacement A/B switches for headless runs.
+        // True-displacement A/B switches for headless runs (also re-asserted
+        // by applyGraphicsPreset so they win over the Minimal/Maximum preset).
         if (const char* env = std::getenv("VULKAN_DISPLACEMENT")) {
             if (env[0] == '0') settings.displacementEnabled = false;
             else settings.displacementEnabled = true;

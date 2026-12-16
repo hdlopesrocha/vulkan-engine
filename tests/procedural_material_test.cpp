@@ -13,6 +13,9 @@
 #include "../services/ProceduralTextureFamily.hpp"
 #include "../services/ProceduralTextureSettings.hpp"
 #include "../types/BrushIndex.hpp"
+#include "../types/GraphicsQuality.hpp"
+#include "../types/Settings.hpp"
+#include "../utils/GraphicsSettingsCommand.hpp"
 #include "../vulkan/ssbo/ProceduralTextureParamsGpu.hpp"
 
 namespace {
@@ -266,6 +269,33 @@ int main() {
     resetProceduralTextureSettings(57, reset);
     check(reset.subtype == 2 && reset.seed != 0,
           "reset restores catalogue defaults");
+
+    // Graphics presets: Minimal ray-marches the flat base octree surface;
+    // Maximum restores tessellation, true displacement and live 3D SDF CSG.
+    {
+        Settings defaults;
+        check(!defaults.tessellationEnabled && !defaults.displacementEnabled,
+              "default settings keep the primary march flat");
+        Settings preset;
+        preset.tessellationEnabled = true;
+        preset.displacementEnabled = true;
+        preset.enableShadows = true;
+        preset.enableReflections = true;
+        preset.enableRefractions = true;
+        preset.diffuseGIEnabled = true;
+        GraphicsSettingsCommand(GraphicsQuality::Minimal).execute(preset);
+        check(!preset.tessellationEnabled && !preset.displacementEnabled,
+              "Minimal preset ray-marches a flat base surface");
+        check(!preset.enableShadows && !preset.enableReflections &&
+                  !preset.enableRefractions && !preset.diffuseGIEnabled,
+              "Minimal preset disables secondary ray-march gates");
+        GraphicsSettingsCommand(GraphicsQuality::Maximum).execute(preset);
+        check(preset.tessellationEnabled && preset.displacementEnabled,
+              "Maximum preset restores tessellation and true displacement");
+        check(preset.enableShadows && preset.enableReflections &&
+                  preset.enableRefractions && preset.diffuseGIEnabled,
+              "Maximum preset enables secondary ray-march gates");
+    }
 
     if (g_failures == 0) {
         std::printf("ok: procedural texture CPU test (%d checks, 0 failures)\n",
