@@ -15,6 +15,7 @@
 #include "../painters/brush/SimpleBrush.hpp"
 #include "../painters/textureCoordinates/TriplanarMappingPainter.hpp"
 #include "../sdf/core/SDF.hpp"
+#include "../sdf/core/SignedDistanceFunction.hpp"
 #include "../sdf/operations/AddSignedDistanceOperation.hpp"
 #include "../sdf/operations/PaintSignedDistanceOperation.hpp"
 #include "../sdf/primitives/BoxDistanceFunction.hpp"
@@ -23,6 +24,8 @@
 #include "../space/OctreeNode.hpp"
 #include "../space/Simplifier.hpp"
 #include "../types/BrushIndex.hpp"
+#include "../math/geometry/BoundingSphere.hpp"
+#include "../math/geometry/ContainmentType.hpp"
 
 namespace {
 
@@ -79,6 +82,28 @@ FoundNode findNode(Octree& tree, const glm::vec3& min, float size) {
 bool cornerCrossesSurface(const OctreeNode* node) {
     return SDF::eval(node->sdf) == SpaceType::Surface;
 }
+
+
+// Synthetic shape for the promoted-surface path: every cell-corner query far
+// from the origin returns a huge positive distance while the origin corner is
+// negative, and the root centre is far above the half-diagonal. The all-INF
+// seed fast path therefore classifies the root Empty from its centre, but the
+// stored corner field crosses zero and the cell is promoted back to Surface.
+class PromotedSurfaceTestFunction : public SignedDistanceFunction {
+public:
+    float distance(const glm::vec3& p) const override {
+        if (p.x < 1.0f && p.y < 1.0f && p.z < 1.0f) return -1.0f;
+        return 10000.0f;
+    }
+    ContainmentType check(const BoundingCube&) const override {
+        return ContainmentType::Intersects;
+    }
+    bool isContained(const BoundingCube&) const override { return true; }
+    glm::vec3 getCenter() const override { return glm::vec3(64.0f); }
+    BoundingSphere getSphere(const Transformation&, float) const override {
+        return BoundingSphere(glm::vec3(64.0f), 200.0f);
+    }
+};
 
 } // namespace
 
@@ -153,6 +178,28 @@ int main() {
               "painted 15 m leaf is Surface");
         check(painted.node->brushIndex == 1,
               "painted 15 m leaf carries material 1");
+    }
+
+
+    // A coarse cell promoted from a misclassified Empty/Solid fast path to
+    // Surface is a terminal surface node created by the current shape: it
+    // must receive the painter's material instead of keeping the invalid
+    // all-INF inherited brush (-1).
+    {
+        Octree promotedTree(BoundingCube(glm::vec3(0.0f), 128.0f), 64.0f);
+        const PromotedSurfaceTestFunction function;
+        promotedTree.apply(AddSignedDistanceOperation(), function, SimpleBrush(3),
+                           painter, 16.0f, simplifier, update, remove);
+        OctreeNode* root = promotedTree.root;
+        check(root != nullptr, "promoted surface root exists");
+        if (root != nullptr) {
+            check(root->getType() == SpaceType::Surface,
+                  "promoted coarse cell is Surface");
+            check(cornerCrossesSurface(root),
+                  "promoted coarse cell corners cross the surface");
+            check(root->brushIndex == 3,
+                  "promoted coarse surface cell takes the painter material");
+        }
     }
 
     if (failures == 0) {

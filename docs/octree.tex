@@ -669,6 +669,15 @@ children in the current apply; running the tally over an empty child array
 would clear the inherited material to \lstinline{DISCARD_BRUSH_INDEX} and
 leave a hole in the rendered surface.
 
+A terminal cell can also be promoted back to Surface after an Empty/Solid
+fast path classified it from the cell centre while its stored corner
+\lstinline{resultSDF} still crosses zero (steep heightmap or cliff cells).
+That surface is newly created by the current shape, so it takes the painter's
+material like a leaf. The paint gate tests the shape's own corner
+classification (\lstinline{SDF::eval(r.shapeSDF)}), not the centre-overwritten
+\lstinline{r.shapeType}; otherwise the cell keeps the invalid inherited brush
+and leaves a missing-surface hole.
+
 \subsection{Simplification}
 \label{sec:shape:simplify}
 

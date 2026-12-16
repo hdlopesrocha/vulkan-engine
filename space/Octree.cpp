@@ -854,10 +854,23 @@ void Octree::shape(
             if(r.node!= NULL) {
                 // Simplification & Painting
                 if(isLeaf || promotedSurface) {
-                    if(isLeaf && r.shapeType != SpaceType::Empty) {
+                    // Leaf cells take the painter when the shape reaches them.
+                    // A promoted terminal surface cell (the coarse fast paths
+                    // classified it Empty/Solid from the cell centre, but the
+                    // stored corner field crosses zero) is also a real surface
+                    // created by this apply, so it needs the painter's material
+                    // instead of an invalid inherited brush (-1). Use the
+                    // shape's own corner classification here: the fast path
+                    // overwrote r.shapeType from the centre test.
+                    const bool paintLeaf =
+                        isLeaf && r.shapeType != SpaceType::Empty;
+                    const bool paintPromoted =
+                        promotedSurface &&
+                        SDF::eval(r.shapeSDF) != SpaceType::Empty;
+                    if(paintLeaf || paintPromoted) {
                         // Painters only read the node; no SDF::getPosition.
                         paintNode();
-                    }  
+                    }
                 } else  {
                 
                     if(process) {
