@@ -191,14 +191,14 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
     mapFlag += matB.mappingEnabled ? w.y : 0.0;
     mapFlag += matC.mappingEnabled ? w.z : 0.0;
     const bool sampleNormals = (mapFlag > 0.5) || (ubo.normalMappingEnabled != 0u);
-    CornerMix c0 = evaluateCornerMix(idx.x, uvX0, uvY0, uvZ0, mw0, mappingUsesTriplanar(ttypes.x), h.basePos, geomN, N, sampleNormals);
+    CornerMix c0 = evaluateCornerMix(idx.x, uvX0, uvY0, uvZ0, mw0, mappingUsesTriplanar(ttypes.x), h.basePos, geomN, N, sampleNormals, h.blend.uvScales[0]);
     const bool same1 = (idx.y == idx.x && ttypes.y == ttypes.x);
     const bool same20 = (idx.z == idx.x && ttypes.z == ttypes.x);
     const bool same21 = (idx.z == idx.y && ttypes.z == ttypes.y);
     CornerMix c1 = (w.y <= 0.0 || same1) ? c0
-        : evaluateCornerMix(idx.y, uvX1, uvY1, uvZ1, mw1, mappingUsesTriplanar(ttypes.y), h.basePos, geomN, N, sampleNormals);
+        : evaluateCornerMix(idx.y, uvX1, uvY1, uvZ1, mw1, mappingUsesTriplanar(ttypes.y), h.basePos, geomN, N, sampleNormals, h.blend.uvScales[1]);
     CornerMix c2 = (w.z <= 0.0 || same20) ? c0 : (same21 ? c1
-        : evaluateCornerMix(idx.z, uvX2, uvY2, uvZ2, mw2, mappingUsesTriplanar(ttypes.z), h.basePos, geomN, N, sampleNormals));
+        : evaluateCornerMix(idx.z, uvX2, uvY2, uvZ2, mw2, mappingUsesTriplanar(ttypes.z), h.basePos, geomN, N, sampleNormals, h.blend.uvScales[2]));
     vec3 albedoColor = c0.albedo * w.x + c1.albedo * w.y + c2.albedo * w.z;
     float albedoOpacity = clamp(c0.opacity * w.x + c1.opacity * w.y +
                                 c2.opacity * w.z, 0.0, 1.0);

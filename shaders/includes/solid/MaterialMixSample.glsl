@@ -2,6 +2,7 @@
 #define MATERIAL_MIX_SAMPLE_GLSL
 
 #include "MaterialMixCore.glsl"
+#include "../procedural/ProceduralMaterialScene.glsl"
 
 // Per-corner evaluation of the hierarchical material mix: resolves the brush's
 // contributions once, then samples each contribution's albedo/normal and the
@@ -35,7 +36,7 @@ struct CornerMix {
 
 CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
                             bool triplanar, vec3 pos, vec3 geomN,
-                            vec3 surfaceN, bool sampleNormal) {
+                            vec3 surfaceN, bool sampleNormal, vec2 uvScale) {
     CornerMix result;
     result.albedo = vec3(0.0);
     result.opacity = 0.0;
@@ -87,7 +88,11 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             const vec2 bsz = uvZ * bc.scale;
             const vec2 buv = dominantMappingUV(mw, bsx, bsy, bsz);
             const MaterialNamed bmat = materialNamed(materials[brushBaseIndex(bc.material)]);
-            const float h = texture(heightArray, vec3(buv, float(brushLayer(bc.material)))).r;
+            // Procedural materials use their live 3D SDF relief field as the
+            // bump gate; loaded materials keep the height-array fetch.
+            const float h = proc3BrushEnabled(bc.material)
+                ? proc3NormalizedHeight(bc.material, pos, uvScale, bc.scale)
+                : texture(heightArray, vec3(buv, float(brushLayer(bc.material)))).r;
             bumpHeights[i] = clamp(h, 0.0, 1.0) * max(bmat.bumpMixScale, 0.0) +
                              bmat.bumpMixBias;
             lowest = min(lowest, bumpHeights[i]);
@@ -137,14 +142,35 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         const vec2 sy = uvY * s;
         const vec2 sz = uvZ * s;
 
-        vec4 albedoAlpha = surfaceMapped
-            ? computeSurfaceMappedAlbedoAlpha(m, sx)
-            : computeTriplanarAlbedoAlphaUVs(mw, m, sx, sy, sz);
+        // Live 3D SDF procedural contribution: evaluate the four-component
+        // volumetric material at the undisplaced world position. Albedo,
+        // roughness and AO come from the same 3D composition that displaces
+        // the ray-marched surface; the hit normal already contains the SDF
+        // relief normal from rmDisplacedNormal().
+        const bool p3 = proc3BrushEnabled(m);
+        vec4 albedoAlpha;
+        float procRough = 0.0;
+        float procAo = 1.0;
+        if (p3) {
+            ProceduralTextureParamsGpu pp = proc3BrushParams(m);
+            vec3 q3 = proc3TileCoord(pos, uvScale, s);
+            Proc3Sample ps = procEvaluateMaterial3D(pp, q3);
+            albedoAlpha = vec4(ps.albedo, 1.0);
+            procRough = ps.roughness;
+            procAo = ps.ao;
+        } else {
+            albedoAlpha = surfaceMapped
+                ? computeSurfaceMappedAlbedoAlpha(m, sx)
+                : computeTriplanarAlbedoAlphaUVs(mw, m, sx, sy, sz);
+        }
         result.albedo += albedoAlpha.rgb * cw;
         result.opacity += albedoAlpha.a * cw;
 
         if (sampleNormal && cw >= normalCutoff) {
-            if (surfaceMapped) {
+            if (p3) {
+                // The marched hit normal is the 3D SDF field normal; keep it.
+                normalAccum += normalize(surfaceN) * cw;
+            } else if (surfaceMapped) {
                 normalAccum += computeSurfaceMappedNormal(m, sx, surfaceN) * cw;
             } else if (triplanar) {
                 normalAccum += computeTriplanarNormalBlended(mw, m, surfaceN,
@@ -172,12 +198,16 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             dominantMaterial = m;
             result.dominantMaterial = m;
             result.dominantGroup = c.group;
-            result.roughness = surfaceMapped
-                ? computeSurfaceMappedRoughness(m, sx)
-                : computeTriplanarRoughnessDominant(mw, m, sx, sy, sz);
-            result.ao = surfaceMapped
-                ? computeSurfaceMappedAO(m, sx)
-                : computeTriplanarAODominant(mw, m, sx, sy, sz);
+            result.roughness = p3
+                ? procRough
+                : (surfaceMapped
+                    ? computeSurfaceMappedRoughness(m, sx)
+                    : computeTriplanarRoughnessDominant(mw, m, sx, sy, sz));
+            result.ao = p3
+                ? procAo
+                : (surfaceMapped
+                    ? computeSurfaceMappedAO(m, sx)
+                    : computeTriplanarAODominant(mw, m, sx, sy, sz));
         }
 
         // Vegetation compatibility and debug group bookkeeping.

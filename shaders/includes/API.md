@@ -14,6 +14,7 @@ None of these files is a stage entry point; they are included by entry-point sha
 | `SceneBindings.glsl` | set 0 binding 7 | `layout(std430) readonly buffer WaterParamsBlock { WaterParams waterParams[]; }` |
 | `SceneBindings.glsl` | set 0 binding 10 | `layout(std140) uniform WaterRenderBlock { WaterRenderUBO waterRenderUBO; }` |
 | `BrushMap.glsl` (via `SceneBindings.glsl`) | set 0 binding 28 | `layout(std430) readonly buffer BrushMapBuffer { uvec2 brushMap[]; }` (low range = image/mixer/video sources; `brushMap[4096 + base]` = procedural cache layer) |
+| `ProceduralMaterialTable.glsl` (via `SceneBindings.glsl`) | set 0 binding 45 | `layout(std430) readonly buffer ProceduralMaterialParamsTable { ProceduralTextureParamsGpu proceduralMaterialParams[]; }` (113 profiles for live 3D SDF procedural materials) |
 | `Textures.glsl` | set 0 bindings 1, 2, 3, 12, 13 | `sampler2DArray albedoArray`, `normalArray`, `heightArray`, `roughnessArray`, `aoArray` |
 | `noise/MixNoise.glsl` | set 0 binding 14 | `layout(set = 0, binding = 14) uniform sampler2DArray mixNoiseArray;` (R8, precomputed, seamless) |
 | `solid/MaterialMixCore.glsl` | set 0 binding 15 | `layout(std430) readonly buffer MaterialGroups { MaterialGroupGpu materialGroups[]; }` |
@@ -53,11 +54,13 @@ Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.
 - `float sampleHeightTriplanarWLod(vec3 worldPos, vec3 normal, vec3 w, int brushIndex, vec2 scale, float lod)` — explicit-LOD twin of `sampleHeightTriplanarW`.
 - `vec3 proceduralSkyGradient(vec3 dir, vec3 horizon, vec3 zenith, float exponent)` — horizon/zenith gradient used as the reflection/refraction fallback.
 
-### Procedural texture fields (`procedural/ProceduralTextureFields.glsl`, `noise/ProceduralNoise.glsl`)
+### Procedural materials (`procedural/`, `noise/ProceduralNoise.glsl`)
 
 See [`procedural/API.md`](procedural/API.md) and [`noise/API.md`](noise/API.md). Summary:
 
-- `ProcTexSample procEvaluateTexture(const ProceduralTextureParamsGpu p, vec2 uv)` — evaluates the selected family/subtype profile (13 families) and shared controls into coherent height, linear albedo and roughness.
+- `float procMaterial3DField(const ProceduralTextureParamsGpu p, const vec3 q)` / `Proc3Sample procEvaluateMaterial3D(...)` — true 3D SDF structural field and full world-space material sample for all 13 families/subtypes (periodic analytic 3D waves + SDF primitives; 3D fBm for shading detail), resolved into primary/secondary/joint/accent components by `componentA` percentages and `componentB.x` organic blend.
+- `ProceduralTextureParamsGpu proc3BrushParams(int brush)`, `proc3BrushEnabled()`, `proc3DisplacementMeters()`, `proc3NormalizedHeight()` — scene bridge over the binding-45 profile table.
+- `ProcTexSample procEvaluateTexture(const ProceduralTextureParamsGpu p, vec2 uv)` — generator adapter evaluating the same 3D evaluator at the canonical slice `q = vec3(uv, 0.5)`.
 - `ProcTexSample procGround` / `procGrass` / `procRock` / `procSand` / `procMud` / `procGravel` / `procMasonry` / `procTile` / `procWood` / `procBark` / `procMetal` / `procCoating` / `procOrganic` — per-family evaluators; shared `procEvaluateFace()` and `ProcGrid` layout helpers.
 - `ProcVoronoi procTileVoronoi(vec2 uv, float cells, float jitter, float seed)` — periodic jittered F1/F2/cell-hash/edge Voronoi; `procTileVoronoiAniso()` adds per-axis cell counts.
 - `float procTileFbm(vec2 uv, float baseFrequency, int octaves, float persistence, float lacunarity, float seed)` / `float procTilePerlin(vec2 p, float period, float seed)` — seamless periodic noise with integer-rounded periods.
@@ -139,7 +142,7 @@ See [`noise/API.md`](noise/API.md) and [`solid/API.md`](solid/API.md) for the fu
 - `vec2 mixNoiseProject(vec3 worldPos, vec3 geomN)` — projection matching the surface orientation (`xz` floors, `zy`/`xy` walls) so cliffs do not stretch the mask.
 - `float mixNoiseShaped(vec3 worldPos, vec3 geomN, vec4 noise, vec4 blend, vec4 height, float coordIndex)` — one shaped, contrasting, smoothstepped fBm mask from the precomputed array; `coordIndex` decorrelates the second partition coordinate of >2-way mixes.
 - `MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN, float worldY)` — resolves a brush to at most four normalized contributions (level 2 → level 1, or explicit texture mix). `brushBaseIndex()` selects the table record; `brushIsProcedural()` propagates the MSB through direct, group and terrain mixes, and explicit texture-mixer entries may carry per-entry MSB themselves (a procedural brush also propagates it to entries without one).
-- `CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw, bool triplanar, vec3 pos, vec3 geomN, vec3 surfaceN, bool sampleNormal)` — per-corner albedo/normal/parameter blend; material properties use `materials[brushBaseIndex()]` while texture sampling uses `brushLayer()` (procedural cache layers).
+- `CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw, bool triplanar, vec3 pos, vec3 geomN, vec3 surfaceN, bool sampleNormal, vec2 uvScale)` — per-corner albedo/normal/parameter blend; material properties use `materials[brushBaseIndex()]`. Procedural contributions evaluate the live 3D SDF material from the profile table (binding 45); loaded contributions sample `albedoArray`/`normalArray`/`heightArray` via `brushLayer()` and surface mapping.
 - `int mixPrimaryGroup(int brush)`, `uvec2 mixDebugIds(int brush)`, `vec4 mixTerrainGroupWeights(...)`, `vec4 mixGroupVariationWeights(...)`, `vec4 mixVegetationDensity(...)` — consumer and debug helpers; all index tables with the base brush index.
 
 ### Foliage helpers (`foliage/`)

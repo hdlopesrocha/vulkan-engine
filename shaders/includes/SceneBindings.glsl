@@ -20,6 +20,8 @@ layout(std430, set = 0, binding = 5) readonly buffer Materials {
 };
 
 #include "BrushMap.glsl"
+// Scene-wide procedural material profile table (set 0 binding 45).
+#include "../ssbo/ProceduralMaterialTable.glsl"
 
 
 MaterialNamed materialNamed(Material m) {

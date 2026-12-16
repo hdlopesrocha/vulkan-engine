@@ -1,6 +1,7 @@
 
 #include "../../types/MaterialNamed.glsl"
 #include "../TextureMapping.glsl"
+#include "../procedural/ProceduralMaterialScene.glsl"
 // Tessellation displacement function
 vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worldNormal, vec2 uv, ivec3 texIndices, ivec3 texTypes, vec3 weights) {
     // Use the same canonical surface mapping as the shading pass; the
@@ -56,14 +57,29 @@ vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worl
         }
     }
 
-    // Blend heights and per-material height scales
-    float h = h0 * weights.x + h1 * weights.y + h2 * weights.z;
-    float scale = matX.tessHeightScale * weights.x +
-                  matY.tessHeightScale * weights.y +
-                  matZ.tessHeightScale * weights.z;
-
-    // Convert to signed displacement centered at 0.5 and apply scale
-    float displacement = (h - 0.5) * scale;
+    // Blend heights and per-material height scales. Procedural brushes use
+    // the live 3D SDF field at the undisplaced world position instead of the
+    // baked 2D height array so the raster TES matches the ray-marched field.
+    float displacement;
+    const bool proc0 = proc3BrushEnabled(texIndices.x);
+    const bool proc1 = proc3BrushEnabled(texIndices.y);
+    const bool proc2 = proc3BrushEnabled(texIndices.z);
+    if (proc0 || proc1 || proc2) {
+        const float d0 = proc0 ? proc3DisplacementMeters(texIndices.x, worldPos, uv, 1.0)
+                               : (h0 - 0.5) * matX.tessHeightScale;
+        const float d1 = proc1 ? proc3DisplacementMeters(texIndices.y, worldPos, uv, 1.0)
+                               : (h1 - 0.5) * matY.tessHeightScale;
+        const float d2 = proc2 ? proc3DisplacementMeters(texIndices.z, worldPos, uv, 1.0)
+                               : (h2 - 0.5) * matZ.tessHeightScale;
+        displacement = d0 * weights.x + d1 * weights.y + d2 * weights.z;
+    } else {
+        const float h = h0 * weights.x + h1 * weights.y + h2 * weights.z;
+        const float scale = matX.tessHeightScale * weights.x +
+                            matY.tessHeightScale * weights.y +
+                            matZ.tessHeightScale * weights.z;
+        // Convert to signed displacement centered at 0.5 and apply scale
+        displacement = (h - 0.5) * scale;
+    }
 
     // Move local position along the local-space worldNormal
     return localPos + localNormal * displacement;
@@ -77,6 +93,10 @@ vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worl
 // (computeTriplanarWeights + sampleHeight*Lod) and TextureMapping.glsl.
 float materialDisplacementLod(int texIndex, int texType, vec2 uv,
                               vec3 worldPos, vec3 worldNormal) {
+    // Procedural brushes are evaluated directly from their 3D SDF field (the
+    // displacement master switch is handled in the caller / raymarch path).
+    if (proc3BrushEnabled(texIndex))
+        return proc3DisplacementMeters(texIndex, worldPos, uv, 1.0);
     MaterialNamed mat = materialNamed(materials[brushBaseIndex(texIndex)]);
     if (!mat.mappingEnabled) return 0.0;
 

@@ -31,6 +31,7 @@
 #include "../noise/Perlin.glsl"
 #include "../sdf/SdfNoise.glsl"
 #include "../../types/MaterialNamed.glsl"
+#include "../procedural/ProceduralMaterialScene.glsl"
 
 // Secondary-SDF combination modes (mirror types/SecondarySdfOperation.hpp).
 const int RM_SECONDARY_DISPLACE = 0;
@@ -69,7 +70,8 @@ bool rmIsPrimitivePattern(int type) {
 // Resolved displacement configuration for one material.
 struct RmDisplacement {
     bool enabled;       // a non-zero offset can be produced
-    bool legacy;       // old tessellation-equivalent path
+    bool legacy;        // old tessellation-equivalent path
+    bool procedural;    // live 3D SDF procedural material (binding 45)
     int material;      // owning material index (invert flags / own layer)
     int textureIndex;  // brush index for the height layer, -1 = own
     float amplitude;   // signed world units at normalized extremes
@@ -113,6 +115,7 @@ RmDisplacement rmDisplacementParams(int material) {
     RmDisplacement d;
     d.enabled = false;
     d.legacy = false;
+    d.procedural = false;
     d.material = material;
     d.textureIndex = -1;
     d.amplitude = 0.0;
@@ -146,6 +149,34 @@ RmDisplacement rmDisplacementParams(int material) {
     d.patternTargetHeight = 16.0;
     d.patternTargetTopRadius = 0.0;
     if (!brushIsValid(material)) return d;
+
+    // Procedural brushes evaluate their true 3D SDF composition directly from
+    // the scene-wide profile table (set 0 binding 45). This is not a texture
+    // height sample: the volumetric field is evaluated at the world-space
+    // tile coordinate during every march step and at the hit normal stencil.
+    if (brushIsProcedural(material)) {
+        ProceduralTextureParamsGpu pp = proc3BrushParams(material);
+        if (pp.componentB.w > 0.5) {
+            if (ubo.displacementEnabled != 0u) {
+                float reliefM = proc3ReliefMeters(pp);
+                if (reliefM > 1.0e-6) {
+                    d.enabled = true;
+                    d.procedural = true;
+                    d.material = material;
+                    d.amplitude = reliefM;
+                    d.frequency = 1.0;
+                    d.offset = 0.0;
+                    d.strength = 1.0;
+                    d.bounds = reliefM;
+                    d.maxAbs = reliefM;
+                    d.textureIndex = -1;
+                    d.pattern = 0;
+                    d.operation = RM_SECONDARY_DISPLACE;
+                }
+            }
+            return d;
+        }
+    }
 
     MaterialNamed m = materialNamed(materials[brushBaseIndex(material)]);
 
@@ -1232,6 +1263,14 @@ float rmDisplacementValue(RmDisplacement d, MaterialNamed m, int material,
     if (!d.legacy && d.pattern > 0 && d.operation != RM_SECONDARY_DISPLACE)
         return 0.0;
 
+    if (d.procedural) {
+        // True 3D SDF procedural field: q = worldPos * worldUVScale. The
+        // evaluator returns signed relief in [-1,1]; multiply by the physical
+        // metre amplitude and clamp to the conservative material bound.
+        float relief = proc3DisplacementMeters(material, p, uvScale, 1.0);
+        return clamp(relief, -d.amplitude, d.amplitude);
+    }
+
     if (!d.legacy && d.pattern > 0) {
         float disp = rmPatternDisplacement(d, p);
         return clamp(disp, -d.bounds, d.bounds);
@@ -1308,6 +1347,15 @@ float rmDisplacementWavelength(RmDisplacement d, vec2 uvScale,
     if (!d.enabled) return 0.0;
     if (d.legacy) {
         return nodeSize / clamp(legacyTessLevels, 1.0, 64.0);
+    }
+    if (d.procedural) {
+        // The 3D field repeats over one world tile (1 / uvScale) and its
+        // structural cells plus accent noise resolve to no finer than
+        // tile/(2*patternScale) or tile/16. That bound is the declared band
+        // limit for the conservative in-band march.
+        float tile = 1.0 / max(max(abs(uvScale.x), abs(uvScale.y)), 1.0e-6);
+        float cells = max(proc3BrushParams(d.material).shapeA.x, 2.0);
+        return max(min(tile / (cells * 2.0), tile / 16.0), 1.0e-4);
     }
     if (rmBlendActive(d)) {
         float repeat = max(d.patternRepeat, 1.0e-4);

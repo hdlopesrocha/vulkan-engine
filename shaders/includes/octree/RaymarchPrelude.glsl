@@ -488,6 +488,45 @@ int rmCachedBrush(uint id) {
     return rmBrushValue;
 }
 
+// Conservative Empty/Solid child skip under displacement. The base surface
+// cannot cross a non-surface child when the displaced field F = base - disp
+// keeps one sign over the whole child. The eight child-corner samples of the
+// parent trilinear field bound its range over the child (multilinear
+// interpolation); displacement can move the field by at most `dispBound`.
+// Returns true only when the child is provably outside (Empty) or inside
+// (Solid) for every displacement within the global bound, restoring
+// empty-space skipping for displaced/procedural materials away from the
+// surface.
+bool rmCanSkipDisplacedChild(uint node, int childType, vec3 childMin,
+                             float childSize, float dispBound) {
+    if (childType == RM_TYPE_SURFACE) return false;
+    float sdf[8];
+    for (int i = 0; i < 8; ++i) sdf[i] = rmNodeSdf(node, i);
+    vec3 mn = rmNodeMin(node);
+    float sz = rmNodeSize(node);
+    // A multilinear field restricted to a subcube is the multilinear
+    // interpolation of its values at the eight child corners, so its range is
+    // bounded by the min/max of those corner samples. This is tight enough to
+    // keep skipping far Empty/Solid children even while displaced materials
+    // sample the parent field near the surface.
+    float lo = 1.0e30;
+    float hi = -1.0e30;
+    for (int i = 0; i < 8; ++i) {
+        vec3 corner = childMin + vec3(
+            (i & 4) != 0 ? 1.0 : 0.0,
+            (i & 2) != 0 ? 1.0 : 0.0,
+            (i & 1) != 0 ? 1.0 : 0.0) * childSize;
+        float v = rmTrilinearSdf(sdf, mn, sz, corner);
+        if (!rmIsFinite(v)) return false;
+        lo = min(lo, v);
+        hi = max(hi, v);
+    }
+    float bound = max(dispBound, 0.0) + 1.0e-5;
+    if (childType == RM_TYPE_EMPTY) return lo > bound;
+    if (childType == RM_TYPE_SOLID) return hi < -bound;
+    return false;
+}
+
 // ── True displacement field ("bend the SDF") ───────────────────────────────
 // The displaced surface is the zero set of
 //
@@ -1613,6 +1652,7 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 // rmField), so their Empty/Solid children keep the exact skip
                 // and must not fall back to the parent field.
                 int bumpBrush = rmCachedBrush(node);
+                const int childType = rmNodeChildType(node, slot);
                 bool bumpActive = !waterRoot &&
                     (snowActive() || (brushIsValid(bumpBrush) &&
                                       rmDisplacementActive(bumpBrush)));
@@ -1623,9 +1663,24 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                 // uses the same rule; both then skip empty space exactly.
                 bool emptySkip = !waterRoot && brushIsValid(bumpBrush) &&
                     rmCsgConfinedToBase(bumpBrush) &&
-                    rmNodeChildType(node, slot) == RM_TYPE_EMPTY;
-                if (!bumpActive || emptySkip) {
-                    prevOutside = rmNodeChildType(node, slot) == RM_TYPE_EMPTY;
+                    childType == RM_TYPE_EMPTY;
+                // Displaced/procedural materials: skip a child only when the
+                // base field stays beyond the global displacement bound over
+                // the whole child (conservative centre/Lipschitz test).
+                bool displacedSkip = false;
+                // CSG secondary fields can carve or add inside deep solid
+                // children far from the primary surface, so they keep the
+                // original suspended-skip path; offset/snow/procedural
+                // displacements are bounded by the global band and may skip.
+                if (bumpActive && !emptySkip && brushIsValid(bumpBrush) &&
+                    !rmSecondaryCsgActive(bumpBrush)) {
+                    float dispBound = max(ubo.displacementMaxBound, 0.0) +
+                                      (snowActive() ? snowHeightBound() : 0.0);
+                    displacedSkip = rmCanSkipDisplacedChild(
+                        node, childType, childMin, childSize, dispBound);
+                }
+                if (!bumpActive || emptySkip || displacedSkip) {
+                    prevOutside = childType == RM_TYPE_EMPTY;
                     t = max(cellExit, t + nudge); // nudge guards a zero-length skip
                     continue;
                 }
@@ -2711,7 +2766,15 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
                         // CSG scenes.
                         bool emptySkip = childType == RM_TYPE_EMPTY &&
                             brushIsValid(brush) && rmCsgConfinedToBase(brush);
-                        if (!displaced || emptySkip) {
+                        bool displacedSkip = false;
+                        if (displaced && !emptySkip && brushIsValid(brush) &&
+                            !rmSecondaryCsgActive(brush)) {
+                            float dispBound = max(ubo.displacementMaxBound, 0.0) +
+                                              (snowActive() ? snowHeightBound() : 0.0);
+                            displacedSkip = rmCanSkipDisplacedChild(
+                                node, childType, childMin, childSize, dispBound);
+                        }
+                        if (!displaced || emptySkip || displacedSkip) {
                             if (childType == RM_TYPE_SOLID) {
                                 // The unbumped field is entirely inside this
                                 // child (the primary march skips it because no

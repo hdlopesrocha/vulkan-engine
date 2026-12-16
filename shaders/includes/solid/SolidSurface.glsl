@@ -123,7 +123,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     CornerMix c0 = evaluateCornerMix(texIndices.x, uv0X, uv0Y, uv0Z, mw0,
                                      mappingUsesTriplanar(texTypes.x),
                                      fragPosWorldNotDisplaced, geomN, N,
-                                     sampleNormals);
+                                     sampleNormals, fragUVScale0);
     // Uniform patches (the common case) evaluate once: a corner whose slot is
     // identical to an already-evaluated corner has the same brush, mapping
     // mode, UVs and blend result. Zero-weight corners reuse c0 as well, since
@@ -139,14 +139,15 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         ? c0
         : evaluateCornerMix(texIndices.y, uv1X, uv1Y, uv1Z, mw1,
                             mappingUsesTriplanar(texTypes.y),
-                            fragPosWorldNotDisplaced, geomN, N, sampleNormals);
+                            fragPosWorldNotDisplaced, geomN, N, sampleNormals,
+                            fragUVScale1);
     CornerMix c2 = (w.z <= 0.0 || c2Same0)
         ? c0
         : (c2Same1 ? c1
                    : evaluateCornerMix(texIndices.z, uv2X, uv2Y, uv2Z, mw2,
                                        mappingUsesTriplanar(texTypes.z),
                                        fragPosWorldNotDisplaced, geomN, N,
-                                       sampleNormals));
+                                       sampleNormals, fragUVScale2));
 
     vec3 albedoColor = c0.albedo * w.x + c1.albedo * w.y + c2.albedo * w.z;
     // Material opacity sampled from the existing RGBA8 albedo textures. It is
