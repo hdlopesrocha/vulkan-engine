@@ -149,6 +149,11 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
                                        sampleNormals));
 
     vec3 albedoColor = c0.albedo * w.x + c1.albedo * w.y + c2.albedo * w.z;
+    // Material opacity sampled from the existing RGBA8 albedo textures. It is
+    // blended with the same barycentric weights as albedo; opaque textures
+    // carry alpha = 1, so the existing scenes stay fully opaque.
+    float albedoOpacity = clamp(c0.opacity * w.x + c1.opacity * w.y +
+                                c2.opacity * w.z, 0.0, 1.0);
 
     if (sampleNormals) {
         worldNormal = normalize(c0.normal * w.x + c1.normal * w.y + c2.normal * w.z);
@@ -208,6 +213,8 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         float coverageAA = clamp(fwidth(snowCoverage), 1.0e-4, 0.25);
         float snowOpacity =
             smoothstep(0.02 - coverageAA, 0.45 + coverageAA, snowCoverage);
+        // Snow is an opaque layer on top of the surface.
+        albedoOpacity = mix(albedoOpacity, 1.0, snowOpacity);
         // Use the authored Snow_001 material for the visible snow surface.
         // The dynamic layer owns the depth/silhouette; the texture supplies
         // albedo detail, normal breakup, roughness and AO. World-space
@@ -345,6 +352,10 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     uint pointCount = ubo.lightCounts.y;
     uint lightCount = directionalCount + pointCount;
 
+    // Publish the sampled opacity for the visibility tests inside this shading
+    // call (shadow and GI weights are bounded by the layer's visible weight).
+    rmShadeOpacity = albedoOpacity;
+
     // One shared loop for both light types. Keeping a single
     // solidShadowTraceRange call site is deliberate: the SDF shadow march is
     // the largest inlined helper in this module, and cloning it per type made
@@ -392,8 +403,20 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         if (ubo.shadowsEnabled != 0u && castShadows && shadowMaxT > 0.0) {
 #ifdef SOLID_SHADOW_TRACE
             int shadowHint = 0;
+            // Visible contribution weight of this layer/light: the shadow ray
+            // is rejected with zero steps when the whole layer contribution
+            // is below the configured visibility epsilon (or its class is
+            // already resolved). Otherwise it marches with full fidelity.
+            float shadowWeight = rmLayerRemainingT * rmShadeOpacity * ndl *
+                max(max(radiance.r, radiance.g), radiance.b);
+#ifdef RAY_VISIBILITY_GLSL
+            visibility = solidShadowTraceRange(fragPosWorld, worldNormal, L,
+                                               shadowMaxT, RV_CLASS_SHADOW,
+                                               shadowWeight, shadowHint);
+#else
             visibility = solidShadowTraceRange(fragPosWorld, worldNormal, L,
                                                shadowMaxT, shadowHint);
+#endif
 #endif
         }
         if (primaryDirectional) {
@@ -943,6 +966,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // Optional surface-mapping texture-fetch counter (mapping-related fetches).
     if (smStatsOn() && surfaceMappingSelected())
         smStatAdd(SM_STAT_TEXTURE_FETCHES, gSurfaceMapTextureFetchCount);
-    // Final output (single color target)
-    outColor = vec4(finalColor, 1.0);
+    // Final output (single color target). Alpha is the sampled material
+    // opacity; fully opaque materials keep alpha 1 and the historical output.
+    outColor = vec4(finalColor, albedoOpacity);
 }

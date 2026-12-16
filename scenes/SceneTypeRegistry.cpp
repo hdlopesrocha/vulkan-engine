@@ -16,6 +16,7 @@
 #include "PatternTestLoader.hpp"
 #include "SceneType.hpp"
 #include "TestSceneLoader.hpp"
+#include "VisibilityTestLoader.hpp"
 #include "SurfaceMappingTestLoader.hpp"
 
 namespace scene {
@@ -230,6 +231,23 @@ SceneTypeRegistry SceneTypeRegistry::builtins() {
         false,
         false,
         true,
+        false,
+    });
+
+    registry.add(SceneType{
+        kVisibilityTestType,
+        "Visibility Test",
+        [](const LoadOptions&) -> std::unique_ptr<SceneLoaderCallback> {
+            return std::make_unique<VisibilityTestLoader>();
+        },
+        [](const LoadOptions&) {
+            VisibilityTestLoader loader;
+            return loader.cameraPose();
+        },
+        false,
+        false,
+        true,
+        false,
         false,
     });
 

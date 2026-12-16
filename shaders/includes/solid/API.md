@@ -42,7 +42,7 @@ Required before inclusion:
 
 ### Surface shading
 
-- `void shadeSolidSurface(vec3 geomNormalOverride)` — full terrain shading into `outColor`: per-corner hierarchical material evaluation, per-material mapping, dynamic snow (Snow_001 triplanar albedo/normal/roughness/AO), direct light, SDF/cloud shadows, debug views. A zero `geomNormalOverride` derives the geometric normal by screen-space derivatives (raymarch parity). Snow coverage uses the analytic shading normal (stable across cells) and a derivative-anti-aliased opacity ramp. Snow texture mapping uses a fixed world-space scale, not the per-cell `fragUV`.
+- `void shadeSolidSurface(vec3 geomNormalOverride)` — full terrain shading into `outColor`: per-corner hierarchical material evaluation (albedo + albedo alpha/opacity), per-material mapping, dynamic snow (Snow_001 triplanar albedo/normal/roughness/AO, snow opacity blends alpha toward 1), direct light, SDF/cloud shadows, debug views. A zero `geomNormalOverride` derives the geometric normal by screen-space derivatives (raymarch parity). Snow coverage uses the analytic shading normal (stable across cells) and a derivative-anti-aliased opacity ramp. Snow texture mapping uses a fixed world-space scale, not the per-cell `fragUV`. Writes `outColor.a` as the final material opacity (1 for opaque terrain and debug views). Publishes `rmShadeOpacity` for the octree visibility-weight tests and calls `solidShadowTraceRange(..., RV_CLASS_SHADOW, shadowWeight, ...)` when compiled on the octree path.
 - `vec3 applyDisplacement(vec3 localPos, vec3 localNormal, vec3 worldPos, vec3 worldNormal, vec2 uv, ivec3 texIndices, ivec3 texTypes, vec3 weights)` — height-map displacement for the three patch corners, returns the displaced position.
 - `float materialDisplacementLod(int texIndex, int texType, vec2 uv, vec3 worldPos, vec3 worldNormal)` — explicit-LOD displacement height used outside the raster stage.
 
@@ -63,13 +63,14 @@ Required before inclusion:
 
 ### Per-corner sampling (`MaterialMixSample.glsl`)
 
-- `CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw, bool triplanar, vec3 pos, vec3 geomN, vec3 surfaceN, bool sampleNormal)` — resolves the brush once and returns blended albedo, blended normal, dominant roughness/AO, weighted material parameters (`materialFlags`, `roughnessAOParams`, `specularParams`, `mappingEnabled`, `reflectionStrength`, `foliageWeight`) plus the debug/vegetation fields (`dominantMaterial`, `dominantGroup`, `contributionCount`, `groupCount`, `groupWeights`, `groupIds`, `vegetation`, `canopy`). Albedo blends every contribution; normals are sampled for contributions with `weight >= max(dominantWeight * 0.35, 0.02)` and renormalized; roughness/AO use the dominant contribution. When the resolving mixer selects `MixerBlendMode::Bump`, each contribution's `heightArray` value is first scaled/biased by its material's bump parameters and the shared blend region decides which texture is visibly higher; the resolved weights used by vegetation are unchanged (shading-only override).
+- `CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw, bool triplanar, vec3 pos, vec3 geomN, vec3 surfaceN, bool sampleNormal)` — resolves the brush once and returns blended albedo, **blended albedo alpha (`opacity`)**, blended normal, dominant roughness/AO, weighted material parameters (`materialFlags`, `roughnessAOParams`, `specularParams`, `mappingEnabled`, `reflectionStrength`, `foliageWeight`) plus the debug/vegetation fields (`dominantMaterial`, `dominantGroup`, `contributionCount`, `groupCount`, `groupWeights`, `groupIds`, `vegetation`, `canopy`). Contributions keep their brush index (including the procedural MSB); texture sampling uses `brushLayer(contribution.material)` and material records use `materials[brushBaseIndex(...)]`. Albedo and opacity sample the RGBA8 albedo array in the same fetch per contribution; normals are sampled for contributions with `weight >= max(dominantWeight * 0.35, 0.02)` and renormalized; roughness/AO use the dominant contribution. When the resolving mixer selects `MixerBlendMode::Bump`, each contribution's `heightArray` value is first scaled/biased by its material's bump parameters and the shared blend region decides which texture is visibly higher; the resolved weights used by vegetation are unchanged (shading-only override).
 - `vec3 mixGroupDebugColor(int group)` — stable golden-ratio hue per group id (grey for `-1`), used by debug views 65 and 69.
 
 ### Triplanar sampling (`Triplanar.glsl`)
 
 - `void computeTriplanarUVs(in vec3 fragPosWorld, in vec3 geomN, in vec2 scale, out vec2 uvX, out vec2 uvY, out vec2 uvZ)` — projection UVs for the three axes.
-- `vec3 computeTriplanarAlbedoUVs(in vec3 triW, in int brushIndex, in vec2 uvX, in vec2 uvY, in vec2 uvZ)` — blended albedo.
+- `vec4 computeTriplanarAlbedoAlphaUVs(in vec3 triW, in int brushIndex, in vec2 uvX, in vec2 uvY, in vec2 uvZ)` — blended albedo `.rgb` and albedo alpha `.a` from one fetch per projection.
+- `vec3 computeTriplanarAlbedoUVs(in vec3 triW, in int brushIndex, in vec2 uvX, in vec2 uvY, in vec2 uvZ)` — blended albedo (`.rgb` of the alpha-aware helper).
 - `vec3 sampleNormalTexel(vec2 uv, int brushIndex)` — one normal-map fetch.
 - `vec3 transformProjectionNormal(vec3 nSample, vec3 surfaceN)` — projection normal → world.
 - `vec3 computeProjectionNormal(vec2 uv, int brushIndex, vec3 surfaceN)` — fetch + transform for one projection.
@@ -97,7 +98,7 @@ Mixing records (std430, sizes asserted by the C++ mirrors in `vulkan/ssbo/`):
 | `TextureMixerGpu` | `TextureMixerEntryGpu entries[4]`, `uvec4 counts` (x = contribution count) | 208 B; binding 18 |
 | `MixContribution` | `int material`, `int group` (`-1` = direct), `float weight`, `float scale` | contribution of the resolved result; `material` may carry the procedural MSB |
 | `MaterialMixResult` | `MixContribution contributions[4]`, `int count` | at most `MATERIAL_MIX_MAX_CONTRIBUTIONS` = 4 |
-| `CornerMix` | albedo/normal/roughness/AO, mapping and material parameter vectors, `foliageWeight`, dominant material/group, group id/weight arrays and the vegetation/canopy fields | per-corner output of `evaluateCornerMix()` |
+| `CornerMix` | albedo/opacity/normal/roughness/AO, mapping and material parameter vectors, `foliageWeight`, dominant material/group, group id/weight arrays and the vegetation/canopy fields | per-corner output of `evaluateCornerMix()`; `opacity` is the albedo-alpha blend |
 
 The stage interfaces use the location constants from [`../Locations.glsl`](../Locations.glsl); materials/water parameters use [`../../ssbo/API.md`](../../ssbo/API.md) and [`../../types/API.md`](../../types/API.md). The CPU-side authoring types are `materials/MaterialGroup.hpp`, `MaterialVariation.hpp`, `GroupMixerSettings.hpp`, `TerrainGroupMixer.hpp`, `TerrainGroupEntry.hpp` and `MaterialMixReference.hpp`.
 

@@ -611,8 +611,9 @@ view headlessly; `VULKAN_BLEND_TEST=1` selects the blend scene.
 | `shaders/includes/octree/DisplacementField.glsl` | Shared field/material sampling/wavelength, blend math, star field |
 | `shaders/includes/octree/RaymarchPrelude.glsl` | Camera march, LOD-locked SDF shadow ray, CSG step, cross-node hit |
 | `shaders/includes/octree/RaymarchShadeBody.glsl` | Hit shading and debug views |
-| `shaders/renderer/octree/OctreeRaymarchTrace.frag`, `OctreeRaymarchShade.frag` | Split march + shade path |
-| `shaders/renderer/octree/OctreeRaymarch.frag` | Single-pass fallback for march-telemetry debug views |
+| `shaders/renderer/octree/OctreeRaymarchTrace.frag`, `OctreeRaymarchShade.frag`, `OctreeRaymarchWaterShade.frag` | Split trace + solid/water shading path |
+| `shaders/renderer/octree/OctreeRaymarchTelemetry.frag` | March-only displacement telemetry views (lazy pipeline, no shading body). `OctreeRaymarch.frag` is dormant and not built. |
+| `shaders/includes/RayVisibility.glsl` | Per-pixel visibility/opacity map, class-aware rejection and early termination |
 | `vulkan/renderer/octree/OctreeRaymarchRenderer.*` | Node-table pipeline + record path |
 | `widgets/textures/MaterialsTab.cpp` | Material/texture and pattern displacement editor |
 | `widgets/Brush3dWidget.cpp` | Secondary-SDF authoring and segment defaults |

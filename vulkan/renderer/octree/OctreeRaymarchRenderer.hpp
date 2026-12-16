@@ -24,16 +24,17 @@
 //      attachments (48 B/px: world position + t, geometric normal + node index,
 //      root index + material + flags, accepted march iterations). No shading,
 //      no shadow ray, no water composition runs there.
-//   2. OctreeRaymarchShade.frag samples that record (set 3), reconstructs the
-//      same solid/water shading the single-pass shader runs
-//      (RaymarchShadeBody.glsl) and writes the final colour. It has depth test
-//      and depth write disabled: pass 1 already wrote the depth.
+//   2. OctreeRaymarchShade.frag / OctreeRaymarchWaterShade.frag sample that
+//      record (set 3), run the shared shading body (RaymarchShadeBody.glsl)
+//      and write the final colour. The shading pipelines have depth test and
+//      depth write disabled: pass 1 already wrote the depth.
 // The two passes are separate dynamic-rendering scopes because a pipeline
 // barrier (needed for the record layout transition) is illegal inside a
 // dynamic-rendering instance (VUID-vkCmdPipelineBarrier2-None-09554). The
-// single-pass OctreeRaymarch.frag pipeline is kept for the debug views that
-// read march-local telemetry which is deliberately not part of the record
-// (needsMarchTelemetry()).
+// five debug views that read march-local telemetry deliberately not part of
+// the record (needsMarchTelemetry()) use the small telemetry-only
+// OctreeRaymarchTelemetry.frag pipeline; there is no monolithic full-shading
+// fallback.
 //
 // The table covers EVERY terrain layer (Solid + Water): the shader marches all
 // layer roots and keeps the nearest hit, so solid and water surfaces occlude
@@ -132,6 +133,16 @@ public:
     // default is 0, so the water distance caps are off unless requested.
     static constexpr uint32_t kFlagsWaterDistanceCaps = 4u;
 
+    // PushConstants::visibilityFlags bits (mirror shaders/includes/RayVisibility.glsl).
+    static constexpr uint32_t kVisibilityFlagEnabled = 8u;
+    static constexpr uint32_t kVisibilityFlagStats = 16u;
+
+    // Ray visibility / opacity defaults (all overridable from init() env).
+    static constexpr float kOpacityThresholdDefault = 0.995f;
+    static constexpr uint32_t kOpacityLayersDefault = 8u;
+    static constexpr uint32_t kOpacityLayersMax = 16u;
+    static constexpr float kVisibilityEpsilonDefault = 1.0f / 4096.0f;
+
     struct PushConstants {
         glm::vec4 viewport;         // xy = solid target extent, zw unused
         uint32_t rootCount = 0;     // roots uploaded for this frame slot
@@ -147,10 +158,23 @@ public:
         // RM_MAX_STEPS, so an unset environment is byte-identical to the
         // historical march; shadow rays keep their separate budget.
         uint32_t primarySteps = kPrimaryStepsDefault;
+        // Ray visibility map / opacity accumulation controls.
+        float opacityThreshold = kOpacityThresholdDefault;
+        uint32_t visibilityFlags = 0;
+        uint32_t opacityLayers = kOpacityLayersDefault;
+        float visibilityWeightEpsilon = kVisibilityEpsilonDefault;
     };
     static_assert(offsetof(PushConstants, hiddenRootMask) == 32,
                   "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
     static_assert(offsetof(PushConstants, primarySteps) == 36,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, opacityThreshold) == 40,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, visibilityFlags) == 44,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, opacityLayers) == 48,
+                  "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
+    static_assert(offsetof(PushConstants, visibilityWeightEpsilon) == 52,
                   "OctreeRaymarchRenderer::PushConstants must match OctreeRaymarchPush");
 
     OctreeRaymarchRenderer() = default;
@@ -160,11 +184,11 @@ public:
     // the lazy per-frame table buffers. Safe to call once; SceneRenderer owns
     // the lifetime.
     //
-    // T10: every raymarch pipeline (single-pass, split traversal, split
-    // shading and the derive compute pass) is announced before its
-    // vkCreate*Pipelines call and logs its own elapsed compile time
+    // T10: every raymarch pipeline (split traversal, split shading, the lazy
+    // march-telemetry debug pipeline and the derive compute pass) is announced
+    // before its vkCreate*Pipelines call and logs its own elapsed compile time
     // afterwards, at default verbosity. init() also logs one pipeline variant
-    // fingerprint (FNV-1a over the five SPIR-V modules this renderer loads),
+    // fingerprint (FNV-1a over the six SPIR-V modules this renderer loads),
     // so a run log states which shader variant produced its compile times.
     void init(VulkanApp* app);
     void cleanup(VulkanApp* app) override;
@@ -232,19 +256,21 @@ public:
     // a no-op for the shipped path.
     void recordHostWriteBarrier(VkCommandBuffer cmd);
 
-    // Record the fullscreen pass into the already-begun solid color+depth
-    // scope. `width`/`height` are the solid target extent (dynamic viewport,
-    // scissor and ray reconstruction).
-    void draw(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
-              uint32_t width, uint32_t height,
-              VkDescriptorSet mainSet, VkDescriptorSet brushSet);
+    // Record the march-telemetry debug pass into the already-begun solid
+    // color+depth scope. Runs the telemetry-only shader and is valid only when
+    // needsMarchTelemetry(debugMode) is true (other modes are ignored). Normal
+    // frames must use recordTraversalPass() + drawShading().
+    void drawTelemetry(VkCommandBuffer cmd, VulkanApp* app, uint32_t frameIndex,
+                       uint32_t width, uint32_t height,
+                       VkDescriptorSet mainSet, VkDescriptorSet brushSet,
+                       int debugMode);
 
     // ── R1 split pair ───────────────────────────────────────────────────────
     // Debug views whose pixels read march-local telemetry (rmDebugIterations /
     // rmDebugStep / rmDebugResidual / rmDebugDisplacement) which is not part of
-    // the hit record. Those frames keep the single-pass pipeline; every other
-    // view - including water, DEBUG_MODE_OCTREE_SDF_RAYMARCH, DISPLACED_NORMALS
-    // and the shadow/LOD contract views - runs the split pair.
+    // the hit record. Those five frames use the telemetry-only pipeline; every
+    // other view - including water, DEBUG_MODE_OCTREE_SDF_RAYMARCH,
+    // DISPLACED_NORMALS and the shadow/LOD contract views - runs the split pair.
     static bool needsMarchTelemetry(int debugMode);
 
     // Pass 1: records the hit-record + depth dynamic-rendering scope, the
@@ -253,7 +279,9 @@ public:
     // any dynamic-rendering scope, before the solid colour+depth scope.
     // Returns true when the split path was recorded; the caller must then open
     // the solid colour scope with beginColorDepthPassLoadDepth() (the depth was
-    // cleared here) and call drawShading() instead of draw().
+    // cleared here) and call drawShading(). Returns false for telemetry views
+    // and when the split pair/targets are unavailable; the caller must not
+    // substitute a full-shading or telemetry draw in that case.
     bool recordTraversalPass(VkCommandBuffer cmd, VulkanApp* app,
                              uint32_t frameIndex, uint32_t width, uint32_t height,
                              VkImageView depthView, VkDescriptorSet mainSet,
@@ -344,17 +372,23 @@ private:
     // swapchain resize).
     bool createHitRecordTargets(VulkanApp* app, uint32_t width, uint32_t height);
     void destroyHitRecordTargets(VulkanApp* app);
-    // Builds the single-pass fallback pipeline on first use. It is deliberately
-    // deferred: normal frames run the split pair, and compiling this large
-    // shader eagerly made cold startup consume minutes and several GB on RADV.
-    bool ensureSinglePassPipeline(VulkanApp* app);
+    // Per-frame 8 B/px ray visibility map (set 3 binding 3). Created with the
+    // hit-record targets and resized with them; the stats buffer is a single
+    // host-visible 320 B target shared by every frame (binding 4).
+    bool createVisibilityTargets(VulkanApp* app, uint32_t width, uint32_t height);
+    void destroyVisibilityTargets(VulkanApp* app);
+    void readVisibilityStats(VulkanApp* app);
+    // Builds the small telemetry-only debug pipeline on first use. It is
+    // deliberately deferred: normal frames run the split pair and never compile
+    // it. There is no monolithic full-shading fallback.
+    bool ensureTelemetryPipeline(VulkanApp* app);
     // True when the split pair can run for this slot/size this frame (pipelines,
     // descriptors, images, a bound table revision and a non-telemetry view).
     bool splitPathReady(uint32_t fi, uint32_t width, uint32_t height,
                         int debugMode) const;
-    // Shared draw body for the three fullscreen pipelines: binds the pipeline,
-    // pins the viewport/scissor to the solid extent, binds `setCount` sets and
-    // pushes `pc`.
+    // Shared draw body for the fullscreen raymarch pipelines: binds the
+    // pipeline, pins the viewport/scissor to the solid extent, binds `setCount`
+    // sets and pushes `pc`.
     void recordFullscreenDraw(VkCommandBuffer cmd, uint32_t width, uint32_t height,
                               VkPipeline pipeline, VkPipelineLayout layout,
                               uint32_t setCount, const VkDescriptorSet* sets,
@@ -395,7 +429,10 @@ private:
     // table (~230 MB on Lisbon).
     bool publishHash_ = false;
 
-    VkPipeline pipeline_ = VK_NULL_HANDLE;
+    VkPipeline telemetryPipeline_ = VK_NULL_HANDLE;
+    bool telemetryPipelineAttempted_ = false;
+    bool loggedSplitUnavailable_ = false;
+    bool loggedTelemetryUnavailable_ = false;
     VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
     // See setHiddenRootMask(). Re-pushed with every fullscreen march draw.
     uint32_t hiddenRootMask_ = 0;
@@ -408,11 +445,25 @@ private:
     // every push. Default false keeps the pre-T2 water image.
     bool waterDistanceCaps_ = false;
 
+    // Ray visibility / opacity configuration, parsed once in init() and
+    // pushed by every raymarch draw. VULKAN_VISIBILITY=0 reproduces the
+    // original nearest-hit single-layer renderer for A/B measurements.
+    bool visibilityEnabled_ = true;
+    bool visibilityStats_ = false;
+    float opacityThreshold_ = kOpacityThresholdDefault;
+    uint32_t opacityLayers_ = kOpacityLayersDefault;
+    float visibilityWeightEpsilon_ = kVisibilityEpsilonDefault;
+    std::array<Buffer, RAYMARCH_FRAMES> visibilityBuffers_{};
+    Buffer visibilityStatsBuffer_{};
+    uint32_t visibilityWidth_ = 0;
+    uint32_t visibilityHeight_ = 0;
+
     // R1 split pair: pass 1 (march -> record + depth) and pass 2 (record ->
     // colour). Both are fullscreen pipelines with no vertex input; pass 1 writes
     // the three record attachments + depth, pass 2 writes only the solid colour.
     VkPipeline tracePipeline_ = VK_NULL_HANDLE;
     VkPipeline shadingPipeline_ = VK_NULL_HANDLE;
+    VkPipeline waterShadingPipeline_ = VK_NULL_HANDLE;
     // Set 3: the hit record samplers. Separate from sets 0/1/2 so the existing
     // main/brush/octree layouts are untouched.
     VkDescriptorSetLayout hitRecordSetLayout_ = VK_NULL_HANDLE;
@@ -423,11 +474,9 @@ private:
         hitRecordTargets_{};
     uint32_t hitRecordWidth_ = 0;
     uint32_t hitRecordHeight_ = 0;
-    // VULKAN_OCTREE_SINGLE_PASS=1 escape hatch (A/B and driver workaround); see
-    // init(). Forces every frame through pipeline_ regardless of the view.
-    bool forceSinglePass_ = false;
     // One-shot diagnostic so a size mismatch (resize hook not reached) does not
-    // spam the log every frame; the frame falls back to the single-pass path.
+    // spam the log every frame; the frame skips terrain until the split
+    // targets match the solid extent again.
     bool loggedHitRecordSizeMismatch_ = false;
 
     // Once-per-revision payload derive pass (OctreeDerive.comp): writes the

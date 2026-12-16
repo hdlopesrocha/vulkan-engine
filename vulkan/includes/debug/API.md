@@ -93,7 +93,11 @@ This folder declares no classes.
 | 73 | `VegetationTreeDensity` | Tree density. |
 | 74 | `VegetationCanopy` | Canopy coverage (understory attenuation). |
 | 75 | `VegetationType` | Dominant vegetation kind (grass/bush/ground/tree). |
-| 76 | `Count` | Number of values; also the `kDebugModeNames` array length. |
+| 76 | `ForestCoverage` | Green where the hit material is the Forest Floor group (OSM woodland). |
+| 77 | `HitLod` | Accepted raymarch hit cell level, one hue per level. |
+| 78 | `VisibilityState` | Per-pixel visibility-map state: gray unresolved, yellow transparent, green opaque, red terminated; resolved class-mask bits tint blue. Runs on both split shading pipelines. |
+| 79 | `VisibilityOpacity` | Accumulated front-to-back Q16 opacity as grayscale. |
+| 80 | `Count` | Number of values; also the `kDebugModeNames` array length. |
 
 ## Free functions
 
@@ -103,6 +107,6 @@ This folder declares no classes.
 
 - `DebugMode::None` is `0` and means normal shading. Views that have no meaning on a surface fall through to that surface's normal shading, so every pipeline can receive the same enum safely.
 - `DebugMode::OctreeSdfRaymarch` is special: selecting it forces the octree SDF raymarch path.
-- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly; `kDebugModeNames` must stay one string per view value (`0..75`).
-- New values are appended after every existing value so previously saved mode numbers keep their meaning. `PrimaryMarchIterations` (64) is not listed in `OctreeRaymarchRenderer::needsMarchTelemetry()`: the split trace persists the counter in the hit record instead of needing march-local telemetry in the shading pass. The mixing/vegetation views (65–75) are produced by the solid shading path and documented in `docs/material_mixing.md`.
+- Order and values must match `../../../shaders/includes/DebugModes.glsl` exactly; `kDebugModeNames` must stay one string per view value (`0..79`).
+- New values are appended after every existing value so previously saved mode numbers keep their meaning. `PrimaryMarchIterations` (64) is not listed in `OctreeRaymarchRenderer::needsMarchTelemetry()`: the split trace persists the counter in the hit record instead of needing march-local telemetry in the shading pass. The five true-displacement march counters (52, 53, 55–57) use the small telemetry-only octree shader; the monolithic full-shading fallback no longer exists. The mixing/vegetation views (65–75) are produced by the solid shading path and documented in `docs/material_mixing.md`. The two visibility views (78–79) read set 3 binding 3 directly in both split shading pipelines.
 - Related APIs: [`../API.md`](../API.md), [`../shader/API.md`](../shader/API.md), [`../../core/API.md`](../../core/API.md), [`../../../shaders/includes/README.md`](../../../shaders/includes/README.md).

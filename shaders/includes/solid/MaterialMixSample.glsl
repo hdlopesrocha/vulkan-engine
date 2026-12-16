@@ -10,6 +10,9 @@
 // map and a fully mixed corner costs at most four.
 struct CornerMix {
     vec3 albedo;
+    // Sampled albedo alpha (material opacity) blended with the same weights as
+    // albedo. Opaque textures carry alpha = 1.
+    float opacity;
     vec3 normal;
     float roughness;
     float ao;
@@ -35,6 +38,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
                             vec3 surfaceN, bool sampleNormal) {
     CornerMix result;
     result.albedo = vec3(0.0);
+    result.opacity = 0.0;
     result.normal = normalize(surfaceN);
     result.roughness = 0.0;
     result.ao = 0.0;
@@ -133,10 +137,11 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         const vec2 sy = uvY * s;
         const vec2 sz = uvZ * s;
 
-        vec3 albedo = surfaceMapped
-            ? computeSurfaceMappedAlbedo(m, sx)
-            : computeTriplanarAlbedoUVs(mw, m, sx, sy, sz);
-        result.albedo += albedo * cw;
+        vec4 albedoAlpha = surfaceMapped
+            ? computeSurfaceMappedAlbedoAlpha(m, sx)
+            : computeTriplanarAlbedoAlphaUVs(mw, m, sx, sy, sz);
+        result.albedo += albedoAlpha.rgb * cw;
+        result.opacity += albedoAlpha.a * cw;
 
         if (sampleNormal && cw >= normalCutoff) {
             if (surfaceMapped) {

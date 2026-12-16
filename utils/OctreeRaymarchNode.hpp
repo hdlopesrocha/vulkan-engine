@@ -2,8 +2,9 @@
 
 #include <glm/glm.hpp>
 
-// One flattened octree node consumed by the SDF raymarch pass
-// (shaders/renderer/octree/OctreeRaymarch.frag). Field-for-field mirror of the
+// One flattened octree node consumed by the split SDF raymarch passes
+// (shaders/renderer/octree/OctreeRaymarch{Trace,Shade,WaterShade}.frag).
+// Field-for-field mirror of the
 // shader's `RaymarchNode` struct (shaders/includes/octree/RaymarchNodeRecord.glsl):
 // 8 corner samples, the node cube, plus the material/mapping payload the
 // surface shader needs to shade a hit without any rasterized vertex data.

@@ -89,11 +89,15 @@ incremental table build and the debug views. Evidence labels: \evS{} source,
 \label{sec:scope}
 
 This report describes the current working tree (December 2026, after the
-QEF-free raymarch and the single-union tree stamp). The three GLSL entry points are
-\fpath{shaders/renderer/octree/OctreeRaymarch.frag} (single pass),
-\fpath{shaders/renderer/octree/OctreeRaymarchTrace.frag} and
-\fpath{shaders/renderer/octree/OctreeRaymarchShade.frag} (split R1 pass); they
-share \fpath{shaders/includes/octree/RaymarchPrelude.glsl}. CPU publication is
+QEF-free raymarch, the single-union tree stamp and the split/visibility work).
+The active GLSL entry points are
+\fpath{shaders/renderer/octree/OctreeRaymarchTrace.frag} (trace),
+\fpath{shaders/renderer/octree/OctreeRaymarchShade.frag} (solid shade),
+\fpath{shaders/renderer/octree/OctreeRaymarchWaterShade.frag} (water shade) and
+\fpath{shaders/renderer/octree/OctreeRaymarchTelemetry.frag} (march-only debug views);
+they share \fpath{shaders/includes/octree/RaymarchPrelude.glsl}. The pre-split
+\fpath{shaders/renderer/octree/OctreeRaymarch.frag} is dormant: it is excluded
+from \code{make shaders} and never loaded. CPU publication is
 \fpath{vulkan/renderer/octree/OctreeRaymarchRenderer.cpp}; table construction
 is \fpath{scenes/LocalScene.cpp}. The scene's solid and water geometry are
 stamped into the same octree layers, so the marcher sees both through one root
@@ -255,7 +259,12 @@ RGBA32F hit records plus \code{gl\_FragDepth} with depth test/write on
 (\code{VK\_COMPARE\_OP\_ALWAYS}) to shade the hit
 (\fpath{...cpp:409-513}; \fpath{...hpp:21-36}). The split avoids re-tracing for
 shading and is also where water's extra refraction/reflection marches live.
-\code{VULKAN\_OCTREE\_SINGLE\_PASS=1} forces the original single-pass shader.
+The shading stage is itself split into a solid-only and a water-only module
+(\fpath{OctreeRaymarchShade.frag}, \fpath{OctreeRaymarchWaterShade.frag}); the
+five march-telemetry debug views use the lazy, march-only
+\fpath{OctreeRaymarchTelemetry.frag}. The former monolithic
+\fpath{OctreeRaymarch.frag} is dormant, not built, and there is no
+\code{VULKAN\_OCTREE\_SINGLE\_PASS} runtime fallback.
 
 \section{Ray generation and ray counts}
 \label{sec:rays}
@@ -686,15 +695,18 @@ macro: the atomic profiler was removed with the profile shader variants
 (\fpath{RaymarchPrelude.glsl:138-140}) while call sites remain. Only
 \code{rmDebugIterations}, step, residual, displacement, refine and shadow-step
 values are carried; in split mode only iterations cross into the hit record
-(\fpath{OctreeRaymarchTrace.frag:17-23,73-81}). Telemetry modes force the
-single-pass shader.
+(\fpath{OctreeRaymarchTrace.frag:17-23,73-81}). The five displacement
+telemetry modes use the march-only \fpath{OctreeRaymarchTelemetry.frag}; every
+other view runs the split trace + solid/water shade pair.
 
-\textbf{Shader variants and knobs.} Five SPIR-V modules are fingerprinted and
-cached (fullscreen vertex, three raymarch fragments, one derive compute);
-\code{VULKAN\_PRIMARY\_STEPS} ($\in[64,1024]$), \code{VULKAN\_SHADOW\_STEPS},
-\code{VULKAN\_OCTREE\_SINGLE\_PASS}, \code{VULKAN\_WATER\_DISTANCE\_CAPS},
-\code{VULKAN\_OCTREE\_SCREEN\_EPS}, \code{VULKAN\_RAYMARCH\_VERIFY} and
-\code{VULKAN\_OCTREE\_PARTIAL\_UPLOAD} control the path at startup
+\textbf{Shader variants and knobs.} Six SPIR-V modules are fingerprinted and
+cached (fullscreen vertex, telemetry, trace, solid shade, water shade, derive
+compute); \code{VULKAN\_PRIMARY\_STEPS} ($\in[64,1024]$), \code{VULKAN\_SHADOW\_STEPS},
+\code{VULKAN\_WATER\_DISTANCE\_CAPS},
+\code{VULKAN\_OCTREE\_SCREEN\_EPS}, \code{VULKAN\_RAYMARCH\_VERIFY},
+\code{VULKAN\_OCTREE\_PARTIAL\_UPLOAD}, \code{VULKAN\_VISIBILITY},
+\code{VULKAN\_VISIBILITY\_LAYERS}, \code{VULKAN\_OPACITY\_THRESHOLD} and
+\code{VULKAN\_VISIBILITY\_EPSILON} control the path at startup
 (\fpath{OctreeRaymarchRenderer.cpp:296-331}; \fpath{MyApp.hpp:1758-1766}).
 Budget lines are logged once per revision, with a warning at $\ge80\%$
 (\fpath{...cpp:794-816}): for example Madeira's terrain+water table reached

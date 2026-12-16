@@ -77,17 +77,18 @@ void formatPercent(char* out, size_t outSize, size_t value, size_t cap) {
     std::snprintf(out, outSize, "%.1f%%", pct);
 }
 
-// T10: the five SPIR-V modules every raymarch pipeline is built from, in a
+// T10: the six SPIR-V modules every raymarch pipeline is built from, in a
 // fixed order. Their combined FNV-1a 64 identifies the shader variant: any
 // edit and `make shaders` changes it, so one run log states which variant its
 // per-pipeline compile times belong to and the pipeline-cache snapshot script
 // can key a cache file per variant. Paths are relative to the app CWD (bin/),
 // exactly like getOrCreateShaderModule().
-constexpr std::array<const char*, 5> kPipelineModules = {
+constexpr std::array<const char*, 6> kPipelineModules = {
     "shaders/renderer/Fullscreen.vert.spv",
-    "shaders/renderer/octree/OctreeRaymarch.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchTelemetry.frag.spv",
     "shaders/renderer/octree/OctreeRaymarchTrace.frag.spv",
     "shaders/renderer/octree/OctreeRaymarchShade.frag.spv",
+    "shaders/renderer/octree/OctreeRaymarchWaterShade.frag.spv",
     "shaders/computation/octree/OctreeDerive.comp.spv",
 };
 
@@ -230,7 +231,7 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
     }
     // T10: one variant fingerprint per run. The per-pipeline compile lines
     // below say what the driver spent; this line says on which shader variant.
-    // It is FNV-1a over the same five SPIR-V modules the pipelines use, so any
+    // It is FNV-1a over the same six SPIR-V modules the pipelines use, so any
     // shader edit that reaches bin/shaders/ changes it.
     {
         uint64_t variantHash = 0;
@@ -290,16 +291,6 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         return;
     }
 
-    // Escape hatch / A/B control: VULKAN_OCTREE_SINGLE_PASS=1 forces the
-    // original single-pass pipeline for every view, so the split can be
-    // compared against it frame-for-frame (report R1 validation) and disabled
-    // without a rebuild if a driver misbehaves.
-    if (std::getenv("VULKAN_OCTREE_SINGLE_PASS") != nullptr) {
-        forceSinglePass_ = true;
-        std::cout << "[OctreeRaymarchRenderer] VULKAN_OCTREE_SINGLE_PASS set: "
-                     "using the single-pass raymarch" << std::endl;
-    }
-
     // T1 step-budget A/B: VULKAN_PRIMARY_STEPS bounds the primary camera march
     // at run time, so 1024/512/256/128 can be compared without editing the
     // shader (a shader edit invalidates the RADV pipeline cache and can cost
@@ -336,18 +327,120 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                      "(VULKAN_WATER_DISTANCE_CAPS)" << std::endl;
     }
 
+    // Ray visibility / opacity system configuration. Defaults enable the
+    // visibility map, multi-layer opacity accumulation and lightweight early
+    // ray rejection. VULKAN_VISIBILITY=0 (or VULKAN_VISIBILITY_MAP=0) restores
+    // the original nearest-hit single-layer behaviour for A/B benchmarking.
+    visibilityEnabled_ = true;
+    if (const char* visEnv = std::getenv("VULKAN_VISIBILITY")) {
+        if (visEnv[0] == '0') visibilityEnabled_ = false;
+    }
+    if (const char* mapEnv = std::getenv("VULKAN_VISIBILITY_MAP")) {
+        if (mapEnv[0] == '0') visibilityEnabled_ = false;
+    }
+    opacityThreshold_ = kOpacityThresholdDefault;
+    if (const char* thrEnv = std::getenv("VULKAN_OPACITY_THRESHOLD")) {
+        char* end = nullptr;
+        const float v = std::strtof(thrEnv, &end);
+        if (end != thrEnv && *end == '\0' && v > 0.0f && v <= 1.0f) {
+            opacityThreshold_ = v;
+        } else {
+            std::cerr << "[OctreeRaymarchRenderer] VULKAN_OPACITY_THRESHOLD=\""
+                      << thrEnv << "\" invalid; keeping " << opacityThreshold_
+                      << std::endl;
+        }
+    }
+    opacityLayers_ = kOpacityLayersDefault;
+    if (const char* layEnv = std::getenv("VULKAN_VISIBILITY_LAYERS")) {
+        char* end = nullptr;
+        const long v = std::strtol(layEnv, &end, 10);
+        if (end != layEnv && *end == '\0' && v >= 1) {
+            opacityLayers_ = static_cast<uint32_t>(
+                std::clamp<long>(v, 1, static_cast<long>(kOpacityLayersMax)));
+        } else {
+            std::cerr << "[OctreeRaymarchRenderer] VULKAN_VISIBILITY_LAYERS=\""
+                      << layEnv << "\" invalid; keeping " << opacityLayers_
+                      << std::endl;
+        }
+    }
+    visibilityWeightEpsilon_ = kVisibilityEpsilonDefault;
+    if (const char* epsEnv = std::getenv("VULKAN_VISIBILITY_EPSILON")) {
+        char* end = nullptr;
+        const float v = std::strtof(epsEnv, &end);
+        if (end != epsEnv && *end == '\0' && v >= 0.0f && v <= 0.1f) {
+            visibilityWeightEpsilon_ = v;
+        } else {
+            std::cerr << "[OctreeRaymarchRenderer] VULKAN_VISIBILITY_EPSILON=\""
+                      << epsEnv << "\" invalid; keeping "
+                      << visibilityWeightEpsilon_ << std::endl;
+        }
+    }
+    visibilityStats_ = false;
+    if (const char* statsEnv = std::getenv("VULKAN_VISIBILITY_STATS")) {
+        visibilityStats_ = !(statsEnv[0] == '0');
+    }
+    std::cout << "[OctreeRaymarchRenderer] visibility map enabled="
+              << (visibilityEnabled_ ? 1 : 0)
+              << " opacityThreshold=" << opacityThreshold_
+              << " opacityLayers=" << opacityLayers_
+              << " weightEpsilon=" << visibilityWeightEpsilon_
+              << " stats=" << (visibilityStats_ ? 1 : 0) << std::endl;
+
+    // Set 3 holds the hit-record samplers, the per-frame visibility map
+    // (binding 3) and the shared opt-in statistics buffer (binding 4). It is
+    // created before the pipelines so every layout sees the same set 3 and the
+    // traversal/telemetry passes can bind the visibility storage buffer.
+    {
+        DescriptorAllocator hitAlloc{app->getDevice(), app};
+        constexpr uint32_t kSet3Bindings = HIT_RECORD_ATTACHMENTS + 2u;
+        VkDescriptorSetLayoutBinding hitBindings[kSet3Bindings]{};
+        for (uint32_t b = 0; b < HIT_RECORD_ATTACHMENTS; ++b) {
+            hitBindings[b].binding = b;
+            hitBindings[b].descriptorCount = 1;
+            hitBindings[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            hitBindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        }
+        for (uint32_t b = HIT_RECORD_ATTACHMENTS; b < kSet3Bindings; ++b) {
+            hitBindings[b].binding = b;
+            hitBindings[b].descriptorCount = 1;
+            hitBindings[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            hitBindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        }
+        hitRecordSetLayout_ = hitAlloc.createLayout(
+            hitBindings, kSet3Bindings, 0, nullptr,
+            "OctreeRaymarchRenderer: hit record + visibility set layout");
+
+        VkDescriptorPoolSize hitPoolSizes[2]{};
+        hitPoolSizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        hitPoolSizes[0].descriptorCount = HIT_RECORD_ATTACHMENTS * RAYMARCH_FRAMES;
+        hitPoolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        hitPoolSizes[1].descriptorCount = 2u * RAYMARCH_FRAMES;
+        VkDescriptorPool hitPool = hitAlloc.createPool(
+            hitPoolSizes, 2, RAYMARCH_FRAMES, 0,
+            "OctreeRaymarchRenderer: hit record + visibility pool");
+        hitAlloc.allocateSets(hitPool, hitRecordSetLayout_, RAYMARCH_FRAMES,
+                              hitRecordSets_.data(),
+                              "OctreeRaymarchRenderer: hit record + visibility set");
+
+        hitRecordSampler_ = app->createSamplerLinearClamp(
+            "OctreeRaymarchRenderer: hit record sampler");
+
+        visibilityStatsBuffer_ = app->createBuffer(
+            80u * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            true);
+    }
+
     try {
         ShaderStage vertStage(
             app->getOrCreateShaderModule("shaders/renderer/Fullscreen.vert.spv"),
             VK_SHADER_STAGE_VERTEX_BIT);
-        ShaderStage fragStage(
-            app->getOrCreateShaderModule("shaders/renderer/octree/OctreeRaymarch.frag.spv"),
-            VK_SHADER_STAGE_FRAGMENT_BIT);
 
         std::vector<VkDescriptorSetLayout> setLayouts = {
             app->getDescriptorSetLayout(),
             app->getBrushParamsDescriptorSetLayout(),
-            setLayout_
+            setLayout_,
+            hitRecordSetLayout_
         };
 
         VkPushConstantRange pushRange{};
@@ -355,8 +448,8 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         pushRange.offset = 0;
         pushRange.size = sizeof(PushConstants);
 
-        // One pipeline layout shared by the single-pass fallback and the R1
-        // traversal pass (same sets 0/1/2 and the same push-constant block).
+        // One pipeline layout shared by the telemetry debug pass and the R1
+        // traversal pass (same sets 0/1/2/3 and the same push-constant block).
         {
             VkPipelineLayoutCreateInfo layoutInfo{};
             layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -372,28 +465,12 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                                              "OctreeRaymarchRenderer: pipelineLayout");
         }
 
-        GraphicsPipelineConfig cfg{};
-        cfg.cullMode = VK_CULL_MODE_NONE;
-        cfg.depthTestEnable = true;
-        cfg.depthWriteEnable = true;
-        cfg.depthCompareOp = VK_COMPARE_OP_LESS;
-        cfg.colorFormats = { app->getSwapchainImageFormat() };
-        cfg.depthFormat = VK_FORMAT_D32_SFLOAT;
-
-        // This fragment is the engine's largest module (octree march + SDF
-        // shadows + water lobes + solid shading). Normal frames use the split
-        // trace/shade pair below; building the single-pass module eagerly cost
-        // minutes and several GB on RADV after every shader edit. Compile it on
-        // first use (telemetry view or split fallback) instead.
-        if (forceSinglePass_) {
-            if (!ensureSinglePassPipeline(app)) {
-                throw std::runtime_error("single-pass raymarch pipeline failed");
-            }
-        } else {
-            std::cout << "[OctreeRaymarchRenderer] single-pass pipeline deferred "
-                         "(compiled only for march telemetry/fallback)"
-                      << std::endl;
-        }
+        // The small march-telemetry debug module is built lazily on the first
+        // of the five displacement debug views; normal frames only compile the
+        // split trace/shade pair below.
+        std::cout << "[OctreeRaymarchRenderer] march-telemetry pipeline deferred "
+                     "(compiled only for the five displacement debug views)"
+                  << std::endl;
 
         // ── R1 pass 1: traversal (march -> hit record + depth) ─────────────
         // Its fragment writes the three RGBA32F record attachments (locations
@@ -402,7 +479,7 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         // this pass owns the depth contract, exactly like the single pass did.
         // Announce the compile first: on a cold cache (or after a shader edit
         // that defeats RADV's optimizer) the driver can sit here for minutes,
-        // and without this line the run log simply stops at the single-pass
+        // and without this line the run log simply stops at the march-telemetry
         // report above.
         std::cout << "[OctreeRaymarchRenderer] compiling split traversal "
                      "pipeline..." << std::endl;
@@ -429,36 +506,9 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                   << std::endl;
 
         // ── R1 pass 2: shading (hit record -> final colour) ───────────────
-        // Set 3 holds the record textures. It is a separate layout/pool/set so
-        // the existing sets 0/1/2 (including the bindless main set) are
-        // untouched.
-        DescriptorAllocator hitAlloc{app->getDevice(), app};
-        VkDescriptorSetLayoutBinding hitBindings[HIT_RECORD_ATTACHMENTS]{};
-        for (uint32_t b = 0; b < HIT_RECORD_ATTACHMENTS; ++b) {
-            hitBindings[b].binding = b;
-            hitBindings[b].descriptorCount = 1;
-            hitBindings[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            hitBindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        }
-        hitRecordSetLayout_ = hitAlloc.createLayout(
-            hitBindings, HIT_RECORD_ATTACHMENTS, 0, nullptr,
-            "OctreeRaymarchRenderer: hit record set layout");
-
-        VkDescriptorPoolSize hitPoolSize{};
-        hitPoolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        hitPoolSize.descriptorCount = HIT_RECORD_ATTACHMENTS * RAYMARCH_FRAMES;
-        VkDescriptorPool hitPool = hitAlloc.createPool(
-            &hitPoolSize, 1, RAYMARCH_FRAMES, 0,
-            "OctreeRaymarchRenderer: hit record pool");
-        hitAlloc.allocateSets(hitPool, hitRecordSetLayout_, RAYMARCH_FRAMES,
-                              hitRecordSets_.data(),
-                              "OctreeRaymarchRenderer: hit record set");
-
-        hitRecordSampler_ = app->createSamplerLinearClamp(
-            "OctreeRaymarchRenderer: hit record sampler");
-
+        // Set 3 was created above (record textures + visibility map/stats).
+        // The shading pipeline layout uses the same four sets as traversal.
         std::vector<VkDescriptorSetLayout> shadingSetLayouts = setLayouts;
-        shadingSetLayouts.push_back(hitRecordSetLayout_);
         {
             VkPipelineLayoutCreateInfo layoutInfo{};
             layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -501,33 +551,60 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                   << " (compiled in " << elapsedMs(shadeCompileStart) << " ms)"
                   << std::endl;
 
+        // ── Split water shading pipeline ────────────────────────────────────
+        // The solid shading shader compiles only the primary solid path; water
+        // hits are shaded by this smaller companion module (same set layout,
+        // push constants and depth-disabled state, discarding non-water pixels).
+        // Splitting keeps each shader's inlined call graph small enough for
+        // bounded RADV cold-compile memory on the engine's largest modules.
+        std::cout << "[OctreeRaymarchRenderer] compiling split water shading "
+                     "pipeline..." << std::endl;
+        const auto waterShadeCompileStart = std::chrono::steady_clock::now();
+        ShaderStage waterShadeStage(
+            app->getOrCreateShaderModule(
+                "shaders/renderer/octree/OctreeRaymarchWaterShade.frag.spv"),
+            VK_SHADER_STAGE_FRAGMENT_BIT);
+        if (waterShadeStage.info.module != VK_NULL_HANDLE) {
+            waterShadingPipeline_ = RendererUtils::buildFullscreenPipeline(
+                app->getDevice(), app, app->getSwapchainImageFormat(),
+                VK_FORMAT_D32_SFLOAT, shadingLayout_,
+                { vertStage.info, waterShadeStage.info }, shadeOpts,
+                "OctreeRaymarchRenderer: water shading");
+            std::cout << "[OctreeRaymarchRenderer] water shading pipeline="
+                      << waterShadingPipeline_ << " (compiled in "
+                      << elapsedMs(waterShadeCompileStart) << " ms)"
+                      << std::endl;
+        } else {
+            std::cerr << "[OctreeRaymarchRenderer] missing "
+                         "OctreeRaymarchWaterShade.frag.spv; split water "
+                         "shading unavailable." << std::endl;
+        }
+
         // The app owns the modules; do not destroy them with the stage holder.
         vertStage.info.module = VK_NULL_HANDLE;
-        fragStage.info.module = VK_NULL_HANDLE;
         traceStage.info.module = VK_NULL_HANDLE;
         shadeStage.info.module = VK_NULL_HANDLE;
+        waterShadeStage.info.module = VK_NULL_HANDLE;
 
         // Per-frame-in-flight hit records at the solid target size. Failure is
-        // non-fatal: splitPathReady() then keeps the single-pass pipeline.
-        if (forceSinglePass_) {
-            std::cout << "[OctreeRaymarchRenderer] single-pass forced; hit record "
-                         "targets not allocated" << std::endl;
-        } else if (!createHitRecordTargets(app, app->getWidth(), app->getHeight())) {
+        // non-fatal: splitPathReady() then skips terrain frames; there is no
+        // monolithic fallback pipeline.
+        if (!createHitRecordTargets(app, app->getWidth(), app->getHeight())) {
             std::cerr << "[OctreeRaymarchRenderer] hit record targets unavailable; "
-                         "using the single-pass raymarch." << std::endl;
+                         "split traversal/shading disabled (terrain skipped)."
+                      << std::endl;
         }
     } catch (const std::exception& e) {
         std::cerr << "[OctreeRaymarchRenderer] shader/pipeline setup failed ("
-                  << e.what() << ")"
-                  << (pipeline_ != VK_NULL_HANDLE
-                          ? "; using the single-pass raymarch."
-                          : "; SDF raymarch disabled.")
+                  << e.what() << "); split raymarch disabled (terrain skipped)."
                   << std::endl;
     }
     if (tracePipeline_ == VK_NULL_HANDLE || shadingPipeline_ == VK_NULL_HANDLE ||
+        waterShadingPipeline_ == VK_NULL_HANDLE ||
         shadingLayout_ == VK_NULL_HANDLE) {
+        loggedSplitUnavailable_ = true;
         std::cerr << "[OctreeRaymarchRenderer] split traversal/shading unavailable; "
-                     "the single-pass fallback will compile on first draw."
+                     "terrain frames will be skipped (no monolithic single-pass fallback)."
                   << std::endl;
     }
 
@@ -624,7 +701,12 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
         // R1 record targets are owned by this renderer (not the resource
         // manager): release them in reverse order of creation, after the
         // revisions and before the device goes away.
+        readVisibilityStats(app);
         destroyHitRecordTargets(app);
+        if (visibilityStatsBuffer_.buffer != VK_NULL_HANDLE) {
+            app->destroyBuffer(visibilityStatsBuffer_);
+        }
+        visibilityStatsBuffer_ = {};
         // The derive pipeline/layout are registered with VulkanResourceManager
         // at creation; remove before destroying so shutdown does not free them
         // twice.
@@ -646,10 +728,15 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     // creation and destroyed by it at shutdown (same contract as the other
     // renderers).
     setLayout_ = VK_NULL_HANDLE;
-    pipeline_ = VK_NULL_HANDLE;
+    telemetryPipeline_ = VK_NULL_HANDLE;
+    telemetryPipelineAttempted_ = false;
+    loggedSplitUnavailable_ = false;
+    loggedTelemetryUnavailable_ = false;
+    loggedHitRecordSizeMismatch_ = false;
     pipelineLayout_ = VK_NULL_HANDLE;
     tracePipeline_ = VK_NULL_HANDLE;
     shadingPipeline_ = VK_NULL_HANDLE;
+    waterShadingPipeline_ = VK_NULL_HANDLE;
     shadingLayout_ = VK_NULL_HANDLE;
     hitRecordSetLayout_ = VK_NULL_HANDLE;
     hitRecordSets_.fill(VK_NULL_HANDLE);
@@ -1394,52 +1481,55 @@ void OctreeRaymarchRenderer::recordDerive(VkCommandBuffer cmd, uint32_t frameInd
     vkCmdPipelineBarrier2(cmd, &deriveDep);
 }
 
-bool OctreeRaymarchRenderer::ensureSinglePassPipeline(VulkanApp* app) {
-    if (pipeline_ != VK_NULL_HANDLE) return true;
+bool OctreeRaymarchRenderer::ensureTelemetryPipeline(VulkanApp* app) {
+    if (telemetryPipeline_ != VK_NULL_HANDLE) return true;
+    if (telemetryPipelineAttempted_) return false;
     if (!app || pipelineLayout_ == VK_NULL_HANDLE ||
         app->getDescriptorSetLayout() == VK_NULL_HANDLE ||
         app->getBrushParamsDescriptorSetLayout() == VK_NULL_HANDLE) {
+        if (!loggedTelemetryUnavailable_) {
+            loggedTelemetryUnavailable_ = true;
+            std::cerr << "[OctreeRaymarchRenderer] march-telemetry pipeline "
+                         "unavailable (renderer not initialised); telemetry "
+                         "views skipped." << std::endl;
+        }
         return false;
     }
+    telemetryPipelineAttempted_ = true;
     try {
         ShaderStage vertStage(
             app->getOrCreateShaderModule("shaders/renderer/Fullscreen.vert.spv"),
             VK_SHADER_STAGE_VERTEX_BIT);
         ShaderStage fragStage(
             app->getOrCreateShaderModule(
-                "shaders/renderer/octree/OctreeRaymarch.frag.spv"),
+                "shaders/renderer/octree/OctreeRaymarchTelemetry.frag.spv"),
             VK_SHADER_STAGE_FRAGMENT_BIT);
         if (vertStage.info.module == VK_NULL_HANDLE ||
             fragStage.info.module == VK_NULL_HANDLE) {
+            if (!loggedTelemetryUnavailable_) {
+                loggedTelemetryUnavailable_ = true;
+                std::cerr << "[OctreeRaymarchRenderer] missing "
+                             "OctreeRaymarchTelemetry.frag.spv or "
+                             "Fullscreen.vert.spv; telemetry views skipped."
+                          << std::endl;
+            }
             return false;
         }
 
-        std::vector<VkDescriptorSetLayout> setLayouts = {
-            app->getDescriptorSetLayout(),
-            app->getBrushParamsDescriptorSetLayout(),
-            setLayout_
-        };
-        VkPushConstantRange pushRange{};
-        pushRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        pushRange.offset = 0;
-        pushRange.size = sizeof(PushConstants);
+        RendererUtils::FullscreenPipelineOpts opts{};
+        opts.depthTestEnable = true;
+        opts.depthWriteEnable = true;
+        opts.depthCompareOp = VK_COMPARE_OP_LESS;
+        opts.colorFormats = { app->getSwapchainImageFormat() };
 
-        GraphicsPipelineConfig cfg{};
-        cfg.cullMode = VK_CULL_MODE_NONE;
-        cfg.depthTestEnable = true;
-        cfg.depthWriteEnable = true;
-        cfg.depthCompareOp = VK_COMPARE_OP_LESS;
-        cfg.colorFormats = { app->getSwapchainImageFormat() };
-        cfg.depthFormat = VK_FORMAT_D32_SFLOAT;
-
-        std::cout << "[OctreeRaymarchRenderer] compiling single-pass raymarch "
+        std::cout << "[OctreeRaymarchRenderer] compiling march-telemetry "
                      "pipeline on first use..." << std::endl;
         const auto compileStart = std::chrono::steady_clock::now();
-        pipeline_ = app->createGraphicsPipelineWithLayout(
-            { vertStage.info, fragStage.info },
-            std::vector<VkVertexInputBindingDescription>{},
-            std::vector<VkVertexInputAttributeDescription>{},
-            setLayouts, &pushRange, cfg, pipelineLayout_);
+        telemetryPipeline_ = RendererUtils::buildFullscreenPipeline(
+            app->getDevice(), app, app->getSwapchainImageFormat(),
+            VK_FORMAT_D32_SFLOAT, pipelineLayout_,
+            { vertStage.info, fragStage.info }, opts,
+            "OctreeRaymarchRenderer: march telemetry");
         const double compileMs = std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - compileStart).count();
 
@@ -1448,20 +1538,36 @@ bool OctreeRaymarchRenderer::ensureSinglePassPipeline(VulkanApp* app) {
         vertStage.info.module = VK_NULL_HANDLE;
         fragStage.info.module = VK_NULL_HANDLE;
 
-        std::cout << "[OctreeRaymarchRenderer] single-pass pipeline=" << pipeline_
-                  << " (compiled in " << compileMs << " ms)" << std::endl;
-        return pipeline_ != VK_NULL_HANDLE;
+        if (telemetryPipeline_ == VK_NULL_HANDLE) {
+            if (!loggedTelemetryUnavailable_) {
+                loggedTelemetryUnavailable_ = true;
+                std::cerr << "[OctreeRaymarchRenderer] march-telemetry pipeline "
+                             "creation returned null; telemetry views skipped."
+                          << std::endl;
+            }
+            return false;
+        }
+        std::cout << "[OctreeRaymarchRenderer] march-telemetry pipeline="
+                  << telemetryPipeline_ << " (compiled in " << compileMs
+                  << " ms)" << std::endl;
+        return true;
     } catch (const std::exception& e) {
-        std::cerr << "[OctreeRaymarchRenderer] single-pass pipeline failed ("
-                  << e.what() << ")" << std::endl;
+        if (!loggedTelemetryUnavailable_) {
+            loggedTelemetryUnavailable_ = true;
+            std::cerr << "[OctreeRaymarchRenderer] march-telemetry pipeline "
+                         "failed (" << e.what() << "); telemetry views skipped."
+                      << std::endl;
+        }
         return false;
     }
 }
 
-void OctreeRaymarchRenderer::draw(VkCommandBuffer cmd, VulkanApp* app,
-                                  uint32_t frameIndex, uint32_t width,
-                                  uint32_t height, VkDescriptorSet mainSet,
-                                  VkDescriptorSet brushSet) {
+void OctreeRaymarchRenderer::drawTelemetry(VkCommandBuffer cmd, VulkanApp* app,
+                                           uint32_t frameIndex, uint32_t width,
+                                           uint32_t height, VkDescriptorSet mainSet,
+                                           VkDescriptorSet brushSet,
+                                           int debugMode) {
+    if (!needsMarchTelemetry(debugMode)) return;
     const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
     if (!app || cmd == VK_NULL_HANDLE || width == 0 || height == 0 ||
         sets_[fi] == VK_NULL_HANDLE ||
@@ -1470,18 +1576,34 @@ void OctreeRaymarchRenderer::draw(VkCommandBuffer cmd, VulkanApp* app,
         mainSet == VK_NULL_HANDLE || brushSet == VK_NULL_HANDLE) {
         return;
     }
-    if (pipeline_ == VK_NULL_HANDLE && !ensureSinglePassPipeline(app)) return;
     const SharedRevision& rev = revisions_[slotRevision_[fi]];
     if (rev.rootCount == 0 || rev.node.buffer == VK_NULL_HANDLE ||
         rev.root.buffer == VK_NULL_HANDLE) {
         return;
     }
+    // The telemetry shader runs the same visibility-tested primary march
+    // (rmTraversePrimary), so set 3's per-pixel visibility buffer must exist
+    // and match the target extent. Skipping here keeps descriptor accesses
+    // validation-clean instead of binding an unwritten set-3 buffer.
+    if (hitRecordSets_[fi] == VK_NULL_HANDLE ||
+        visibilityWidth_ != width || visibilityHeight_ != height ||
+        visibilityBuffers_[fi].buffer == VK_NULL_HANDLE) {
+        if (!loggedTelemetryUnavailable_) {
+            loggedTelemetryUnavailable_ = true;
+            std::cerr << "[OctreeRaymarchRenderer] march-telemetry visibility "
+                         "targets unavailable; telemetry view skipped."
+                      << std::endl;
+        }
+        return;
+    }
+    if (telemetryPipeline_ == VK_NULL_HANDLE && !ensureTelemetryPipeline(app)) return;
 
     // Note: the caller records recordDerive() before beginning the solid
     // color pass (host barriers and the derive dispatch are illegal inside a
     // render scope).
 
-    VkDescriptorSet bindSets[3] = { mainSet, brushSet, sets_[fi] };
+    VkDescriptorSet bindSets[4] = { mainSet, brushSet, sets_[fi],
+                                    hitRecordSets_[fi] };
     PushConstants pc{};
     pc.viewport = glm::vec4(static_cast<float>(width),
                             static_cast<float>(height), 0.0f, 0.0f);
@@ -1491,9 +1613,14 @@ void OctreeRaymarchRenderer::draw(VkCommandBuffer cmd, VulkanApp* app,
     pc.flags = waterDistanceCaps_ ? kFlagsWaterDistanceCaps : 0u;
     pc.hiddenRootMask = hiddenRootMask_;
     pc.primarySteps = primarySteps_;
+    pc.opacityThreshold = opacityThreshold_;
+    pc.visibilityFlags = (visibilityEnabled_ ? kVisibilityFlagEnabled : 0u) |
+                         (visibilityStats_ ? kVisibilityFlagStats : 0u);
+    pc.opacityLayers = opacityLayers_;
+    pc.visibilityWeightEpsilon = visibilityWeightEpsilon_;
 
-    recordFullscreenDraw(cmd, width, height, pipeline_, pipelineLayout_,
-                         3, bindSets, pc);
+    recordFullscreenDraw(cmd, width, height, telemetryPipeline_, pipelineLayout_,
+                         4, bindSets, pc);
 }
 
 void OctreeRaymarchRenderer::recordFullscreenDraw(
@@ -1540,8 +1667,8 @@ void OctreeRaymarchRenderer::recordFullscreenDraw(
 bool OctreeRaymarchRenderer::needsMarchTelemetry(int debugMode) {
     // These five views print march-local counters that are deliberately not in
     // the hit record (they are per-invocation debug telemetry, not shading
-    // inputs). They keep the single-pass pipeline; every other octree view runs
-    // the split pair.
+    // inputs). They use the telemetry-only debug pipeline; every other octree
+    // view runs the split pair.
     switch (static_cast<DebugMode>(debugMode)) {
         case DebugMode::DisplacementMagnitude:
         case DebugMode::DisplacementBounds:
@@ -1554,12 +1681,134 @@ bool OctreeRaymarchRenderer::needsMarchTelemetry(int debugMode) {
     }
 }
 
+bool OctreeRaymarchRenderer::createVisibilityTargets(VulkanApp* app,
+                                                     uint32_t width,
+                                                     uint32_t height) {
+    if (!app || width == 0 || height == 0) return false;
+    if (visibilityWidth_ == width && visibilityHeight_ == height &&
+        visibilityBuffers_[0].buffer != VK_NULL_HANDLE &&
+        visibilityStatsBuffer_.buffer != VK_NULL_HANDLE)
+        return true;
+    if (visibilityStatsBuffer_.buffer == VK_NULL_HANDLE) return false;
+    destroyVisibilityTargets(app);
+
+    const VkDevice device = app->getDevice();
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(width) *
+                               static_cast<VkDeviceSize>(height) * 8ull;
+    try {
+        for (uint32_t fi = 0; fi < RAYMARCH_FRAMES; ++fi) {
+            visibilityBuffers_[fi] = app->createBuffer(
+                bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false);
+            DescriptorWriter writer(device);
+            writer.writeBuffer(hitRecordSets_[fi], 3,
+                               VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                               visibilityBuffers_[fi].buffer, 0,
+                               app->getClampedWholeSizeRange(
+                                   visibilityBuffers_[fi].buffer));
+            writer.writeBuffer(hitRecordSets_[fi], 4,
+                               VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                               visibilityStatsBuffer_.buffer, 0,
+                               app->getClampedWholeSizeRange(
+                                   visibilityStatsBuffer_.buffer));
+            writer.flush();
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "[OctreeRaymarchRenderer] visibility buffer creation failed ("
+                  << e.what() << ")" << std::endl;
+        destroyVisibilityTargets(app);
+        return false;
+    }
+    visibilityWidth_ = width;
+    visibilityHeight_ = height;
+    std::cout << "[OctreeRaymarchRenderer] visibility map " << width << "x"
+              << height << " (" << 8 << " B/px, " << RAYMARCH_FRAMES
+              << " frames in flight, " << (bytes * RAYMARCH_FRAMES) / (1024 * 1024)
+              << " MiB)" << std::endl;
+    return true;
+}
+
+void OctreeRaymarchRenderer::destroyVisibilityTargets(VulkanApp* app) {
+    for (Buffer& buffer : visibilityBuffers_) {
+        if (buffer.buffer != VK_NULL_HANDLE && app) app->destroyBuffer(buffer);
+        buffer = {};
+    }
+    visibilityWidth_ = 0;
+    visibilityHeight_ = 0;
+}
+
+void OctreeRaymarchRenderer::readVisibilityStats(VulkanApp* app) {
+    if (!app || !visibilityStats_ ||
+        visibilityStatsBuffer_.mappedData == nullptr) return;
+    const uint32_t* s = static_cast<const uint32_t*>(
+        visibilityStatsBuffer_.mappedData);
+    static const char* kClassNames[8] = {
+        "primary", "reflection", "refraction", "shadow",
+        "gi", "waterShadow", "secondary", "reserved"
+    };
+    uint64_t totalGenerated = 0, totalRejected = 0, totalEntered = 0;
+    uint64_t totalTerminated = 0, totalSteps = 0;
+    std::cout << "[OctreeRaymarchRenderer] visibility stats: "
+              << "tests=" << s[64]
+              << " opacityUpdates=" << s[65]
+              << " rejectWeight=" << s[66]
+              << " rejectState=" << s[67] << std::endl;
+    for (uint32_t c = 0; c < 8; ++c) {
+        const uint32_t base = c * 8u;
+        const uint32_t generated = s[base + 0];
+        const uint32_t rejected = s[base + 1];
+        const uint32_t entered = s[base + 2];
+        const uint32_t early = s[base + 3];
+        const uint32_t steps = s[base + 4];
+        totalGenerated += generated;
+        totalRejected += rejected;
+        totalEntered += entered;
+        totalTerminated += early;
+        totalSteps += steps;
+        if (generated == 0 && rejected == 0 && entered == 0 &&
+            early == 0 && steps == 0)
+            continue;
+        const double avg = entered > 0 ? static_cast<double>(steps) / entered : 0.0;
+        std::cout << "[OctreeRaymarchRenderer] visibility class=" << kClassNames[c]
+                  << " generated=" << generated
+                  << " rejected=" << rejected
+                  << " entered=" << entered
+                  << " terminatedEarly=" << early
+                  << " steps=" << steps
+                  << " avgStepsPerRay=" << avg << std::endl;
+    }
+    std::cout << "[OctreeRaymarchRenderer] visibility totals: generated="
+              << totalGenerated << " rejected=" << totalRejected
+              << " entered=" << totalEntered << " terminatedEarly="
+              << totalTerminated << " steps=" << totalSteps
+              << " avgStepsPerEnteredRay="
+              << (totalEntered ? static_cast<double>(totalSteps) / totalEntered : 0.0)
+              << std::endl;
+}
+
 bool OctreeRaymarchRenderer::createHitRecordTargets(VulkanApp* app, uint32_t width,
                                                     uint32_t height) {
     if (!app || width == 0 || height == 0) return false;
     if (hitRecordWidth_ == width && hitRecordHeight_ == height &&
         hitRecordTargets_[0][0].image != VK_NULL_HANDLE)
         return true;
+
+    // Recreate from scratch: the caller guarantees the GPU is idle (init or
+    // swapchain resize), so no in-flight frame references these images.
+    destroyHitRecordTargets(app);
+    if (hitRecordSets_[0] == VK_NULL_HANDLE || hitRecordSampler_ == VK_NULL_HANDLE) {
+        std::cerr << "[OctreeRaymarchRenderer] hit record descriptors missing; "
+                     "split traversal/shading disabled (terrain skipped)."
+                  << std::endl;
+        return false;
+    }
+    // The visibility map is allocated with the record targets: both the split
+    // trace and the telemetry-only march bind and update it.
+    if (!createVisibilityTargets(app, width, height)) {
+        std::cerr << "[OctreeRaymarchRenderer] visibility targets missing; "
+                     "split traversal/shading disabled (terrain skipped)."
+                  << std::endl;
+    }
 
     // Feature detection over assumptions: the record needs an RGBA32F colour
     // attachment that is also sampleable by the shading pass. Both bits are
@@ -1572,17 +1821,8 @@ bool OctreeRaymarchRenderer::createHitRecordTargets(VulkanApp* app, uint32_t wid
         VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
     if ((formatProps.optimalTilingFeatures & needed) != needed) {
         std::cerr << "[OctreeRaymarchRenderer] " << HIT_RECORD_FORMAT
-                  << " lacks colour-attachment/sampled support; using the "
-                     "single-pass raymarch." << std::endl;
-        return false;
-    }
-
-    // Recreate from scratch: the caller guarantees the GPU is idle (init or
-    // swapchain resize), so no in-flight frame references these images.
-    destroyHitRecordTargets(app);
-    if (hitRecordSets_[0] == VK_NULL_HANDLE || hitRecordSampler_ == VK_NULL_HANDLE) {
-        std::cerr << "[OctreeRaymarchRenderer] hit record descriptors missing; "
-                     "using the single-pass raymarch." << std::endl;
+                  << " lacks colour-attachment/sampled support; split "
+                     "traversal/shading disabled (terrain skipped)." << std::endl;
         return false;
     }
 
@@ -1602,7 +1842,8 @@ bool OctreeRaymarchRenderer::createHitRecordTargets(VulkanApp* app, uint32_t wid
         }
     } catch (const std::exception& e) {
         std::cerr << "[OctreeRaymarchRenderer] hit record target creation failed ("
-                  << e.what() << "); using the single-pass raymarch." << std::endl;
+                  << e.what() << "); split traversal/shading disabled (terrain "
+                     "skipped)." << std::endl;
         destroyHitRecordTargets(app);
         return false;
     }
@@ -1648,6 +1889,7 @@ void OctreeRaymarchRenderer::destroyHitRecordTargets(VulkanApp* app) {
     }
     hitRecordWidth_ = 0;
     hitRecordHeight_ = 0;
+    destroyVisibilityTargets(app);
 }
 
 void OctreeRaymarchRenderer::onSwapchainResized(VulkanApp* app, uint32_t width,
@@ -1656,26 +1898,33 @@ void OctreeRaymarchRenderer::onSwapchainResized(VulkanApp* app, uint32_t width,
     if (hitRecordWidth_ == width && hitRecordHeight_ == height) return;
     if (tracePipeline_ == VK_NULL_HANDLE || shadingPipeline_ == VK_NULL_HANDLE ||
         shadingLayout_ == VK_NULL_HANDLE) {
-        // The split pair is unavailable (module missing); nothing to resize.
+        // The split pair is unavailable (module missing); only the visibility
+        // map used by the telemetry march needs resizing.
+        destroyVisibilityTargets(app);
+        if (hitRecordSets_[0] != VK_NULL_HANDLE)
+            createVisibilityTargets(app, width, height);
         return;
     }
     destroyHitRecordTargets(app);
     if (!createHitRecordTargets(app, width, height)) {
         std::cerr << "[OctreeRaymarchRenderer] hit record resize to " << width << "x"
-                  << height << " failed; using the single-pass raymarch." << std::endl;
+                  << height << " failed; terrain skipped until the next resize."
+                  << std::endl;
     }
 }
 
 bool OctreeRaymarchRenderer::splitPathReady(uint32_t fi, uint32_t width,
                                             uint32_t height, int debugMode) const {
     if (fi >= RAYMARCH_FRAMES) return false;
-    if (forceSinglePass_) return false;
     if (tracePipeline_ == VK_NULL_HANDLE || shadingPipeline_ == VK_NULL_HANDLE ||
+        waterShadingPipeline_ == VK_NULL_HANDLE ||
         shadingLayout_ == VK_NULL_HANDLE || hitRecordSetLayout_ == VK_NULL_HANDLE ||
         hitRecordSampler_ == VK_NULL_HANDLE || hitRecordSets_[fi] == VK_NULL_HANDLE ||
         sets_[fi] == VK_NULL_HANDLE || pipelineLayout_ == VK_NULL_HANDLE)
         return false;
     if (hitRecordWidth_ != width || hitRecordHeight_ != height) return false;
+    if (visibilityWidth_ != width || visibilityHeight_ != height) return false;
+    if (visibilityBuffers_[fi].buffer == VK_NULL_HANDLE) return false;
     for (uint32_t a = 0; a < HIT_RECORD_ATTACHMENTS; ++a) {
         if (hitRecordTargets_[fi][a].image == VK_NULL_HANDLE ||
             hitRecordTargets_[fi][a].view == VK_NULL_HANDLE)
@@ -1700,10 +1949,11 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
         return false;
 
     const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
+    if (needsMarchTelemetry(debugMode)) return false;
     if (!splitPathReady(fi, width, height, debugMode)) {
         // A stale record size means the swapchain resize hook did not run for
         // this size. Never recreate here: in-flight frames may still reference
-        // the current images. Keep the single-pass path and log once.
+        // the current images. Skip terrain and log once.
         if (hitRecordWidth_ != 0 &&
             (hitRecordWidth_ != width || hitRecordHeight_ != height) &&
             !loggedHitRecordSizeMismatch_) {
@@ -1711,7 +1961,22 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
             std::cerr << "[OctreeRaymarchRenderer] hit record size " << hitRecordWidth_
                       << "x" << hitRecordHeight_ << " does not match the solid target "
                       << width << "x" << height
-                      << "; keeping the single-pass raymarch until the next resize."
+                      << "; skipping terrain until the next resize."
+                      << std::endl;
+            return false;
+        }
+        // No table revision yet is a normal transient state, not an error.
+        if (fi >= RAYMARCH_FRAMES || slotRevision_[fi] < 0 ||
+            static_cast<size_t>(slotRevision_[fi]) >= revisions_.size())
+            return false;
+        const SharedRevision& rev = revisions_[slotRevision_[fi]];
+        if (rev.rootCount == 0 || rev.node.buffer == VK_NULL_HANDLE ||
+            rev.root.buffer == VK_NULL_HANDLE)
+            return false;
+        if (!loggedSplitUnavailable_) {
+            loggedSplitUnavailable_ = true;
+            std::cerr << "[OctreeRaymarchRenderer] split traversal/shading "
+                         "unavailable; skipping terrain (no monolithic fallback)."
                       << std::endl;
         }
         return false;
@@ -1770,7 +2035,8 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
         vkCmdBeginRendering(cmd, &renderingInfo);
     }
 
-    VkDescriptorSet bindSets[3] = { mainSet, brushSet, sets_[fi] };
+    VkDescriptorSet bindSets[4] = { mainSet, brushSet, sets_[fi],
+                                    hitRecordSets_[fi] };
     PushConstants pc{};
     pc.viewport = glm::vec4(static_cast<float>(width),
                             static_cast<float>(height), 0.0f, 0.0f);
@@ -1780,8 +2046,13 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
     pc.flags = waterDistanceCaps_ ? kFlagsWaterDistanceCaps : 0u;
     pc.hiddenRootMask = hiddenRootMask_;
     pc.primarySteps = primarySteps_;
+    pc.opacityThreshold = opacityThreshold_;
+    pc.visibilityFlags = (visibilityEnabled_ ? kVisibilityFlagEnabled : 0u) |
+                         (visibilityStats_ ? kVisibilityFlagStats : 0u);
+    pc.opacityLayers = opacityLayers_;
+    pc.visibilityWeightEpsilon = visibilityWeightEpsilon_;
     recordFullscreenDraw(cmd, width, height, tracePipeline_, pipelineLayout_,
-                         3, bindSets, pc);
+                         4, bindSets, pc);
 
     vkCmdEndRendering(cmd);
 
@@ -1801,6 +2072,23 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
             VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
+    }
+    // Publish the traversal pass's per-pixel visibility state to the shading
+    // pass. The trace initialises/updates the map with fragment storage writes;
+    // shading reads and updates the same pixel with atomic operations.
+    {
+        VkMemoryBarrier2 visibilityBarrier{};
+        visibilityBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        visibilityBarrier.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        visibilityBarrier.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+        visibilityBarrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        visibilityBarrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                                          VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+        VkDependencyInfo visibilityDep{};
+        visibilityDep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        visibilityDep.memoryBarrierCount = 1;
+        visibilityDep.pMemoryBarriers = &visibilityBarrier;
+        vkCmdPipelineBarrier2(cmd, &visibilityDep);
     }
 
     // Depth handoff. Scope A owns the depth clear and the gl_FragDepth writes
@@ -1838,7 +2126,9 @@ void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
     // The caller records drawShading() only when recordTraversalPass() returned
     // true for this frame; re-check the renderer state defensively so a stale
     // call can never sample an unbound record.
-    if (shadingPipeline_ == VK_NULL_HANDLE || shadingLayout_ == VK_NULL_HANDLE ||
+    if (shadingPipeline_ == VK_NULL_HANDLE ||
+        waterShadingPipeline_ == VK_NULL_HANDLE ||
+        shadingLayout_ == VK_NULL_HANDLE ||
         hitRecordSets_[fi] == VK_NULL_HANDLE || sets_[fi] == VK_NULL_HANDLE ||
         slotRevision_[fi] < 0 ||
         static_cast<size_t>(slotRevision_[fi]) >= revisions_.size())
@@ -1855,6 +2145,17 @@ void OctreeRaymarchRenderer::drawShading(VkCommandBuffer cmd, VulkanApp* app,
     pc.flags = waterDistanceCaps_ ? kFlagsWaterDistanceCaps : 0u;
     pc.hiddenRootMask = hiddenRootMask_;
     pc.primarySteps = primarySteps_;
+    pc.opacityThreshold = opacityThreshold_;
+    pc.visibilityFlags = (visibilityEnabled_ ? kVisibilityFlagEnabled : 0u) |
+                         (visibilityStats_ ? kVisibilityFlagStats : 0u);
+    pc.opacityLayers = opacityLayers_;
+    pc.visibilityWeightEpsilon = visibilityWeightEpsilon_;
+    // Pass 2a: primary solid shading (solid pixels only; water pixels discard).
     recordFullscreenDraw(cmd, width, height, shadingPipeline_, shadingLayout_,
                          4, bindSets, pc);
+    // Pass 2b: water shading (water pixels only; solid pixels discard). Both
+    // draws share the depth-disabled pipeline state, the hit record and the
+    // visibility map, and write disjoint pixels of the solid colour target.
+    recordFullscreenDraw(cmd, width, height, waterShadingPipeline_,
+                         shadingLayout_, 4, bindSets, pc);
 }

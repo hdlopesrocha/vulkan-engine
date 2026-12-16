@@ -120,6 +120,8 @@ enum class DebugMode : int {
     // ── Forest / LOD inspection ────────────────────────────────────────
     ForestCoverage,  // green = hit material is the Forest Floor group (OSM woodland)
     HitLod,          // accepted raymarch hit cell level, one hue per level
+    VisibilityState, // visibility-map state: unresolved/opaque/transparent/terminated
+    VisibilityOpacity, // accumulated front-to-back opacity Q16, grayscale
     // ── Surface texture mapping diagnostics (solid path) ────────────────
     SurfaceMappingCheckerboard, // world-metre checkerboard of generated mapping UV
     SurfaceMappingUVDensity,    // UV derivative density heatmap (du/dv per pixel)
@@ -218,6 +220,8 @@ inline constexpr const char* kDebugModeNames[] = {
     "Vegetation Type",
     "Forest Coverage (green = Forest Floor group)",
     "Raymarch Hit LOD (hue per cell level)",
+    "Visibility State (gray/yellow/green/red)",
+    "Visibility Opacity (Q16)",
     "Mapping Checkerboard (UV)",
     "Mapping UV Density",
     "Mapping Tangent (world)",

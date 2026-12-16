@@ -15,7 +15,7 @@ pipeline. Not a `Renderer` subclass; the scene-window manager calls it directly.
 - `SceneViewRenderer()` / `~SceneViewRenderer()` — default, non-owning of app/scene layout pointers.
 - `SceneViewRenderer(const SceneViewRenderer&) = delete` / `SceneViewRenderer& operator=(const SceneViewRenderer&) = delete`
 - `void init(VulkanApp* app, SceneDescriptorLayout* sceneLayout)` — build the per-view raymarch renderer, targets, set-0 copies and composite pipeline.
-- `void resize(VulkanApp* app, uint32_t width, uint32_t height)` — recreate the per-view targets; waits for the device. The caller must republish the ImGui texture ids returned by `finalView()`.
+- `void resize(VulkanApp* app, uint32_t width, uint32_t height)` — recreate the per-view targets while the device is idle and call `raymarch_->onSwapchainResized(app, width, height)` so the per-pane hit-record and ray visibility buffers follow the pane size; the caller must republish the ImGui texture ids returned by `finalView()`. Awaits the device.
 - `void refreshSceneBindings(VulkanApp* app)` — re-copy the static scene bindings from the application's main sets after texture arrays/material tables are rebuilt.
 - `void setTable(std::shared_ptr<const OctreeRaymarchTable> table, uint64_t version)` — share an immutable CPU table revision with the pane and set its version; the caller keeps the table alive for every `uploadTable()` call.
 - `bool hasTable() const`

@@ -94,6 +94,11 @@ const int DEBUG_MODE_VEGETATION_TYPE = 75;
 //   HIT_LOD: one hue per stored-cell level of the accepted raymarch hit.
 const int DEBUG_MODE_FOREST = 76;
 const int DEBUG_MODE_HIT_LOD = 77;
+// Per-pixel ray-visibility record (set 3 binding 3), shown for both solid and
+// water hits. STATE: gray=unresolved, yellow=transparent, green=opaque,
+// red=terminated. OPACITY: accumulated Q16 opacity as grayscale.
+const int DEBUG_MODE_VISIBILITY_STATE = 78;
+const int DEBUG_MODE_VISIBILITY_OPACITY = 79;
 
 // Surface texture mapping diagnostics (global algorithm selector).
 // These views inspect the generated surface-following coordinate frame and

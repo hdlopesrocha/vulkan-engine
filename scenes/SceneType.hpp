@@ -24,6 +24,7 @@ inline constexpr const char* kMusicType = "music";
 inline constexpr const char* kPatternTestType = "pattern-test";
 inline constexpr const char* kBlendTestType = "blend-test";
 inline constexpr const char* kDisplacementTestType = "displacement-test";
+inline constexpr const char* kVisibilityTestType = "visibility-test";
 inline constexpr const char* kLightingTestType = "lighting-test";
 inline constexpr const char* kDesertType = "desert";
 inline constexpr const char* kSurfaceMappingTestType = "surface-mapping";

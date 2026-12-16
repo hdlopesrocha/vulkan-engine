@@ -32,6 +32,7 @@
 
 // Pass 1 only marches; it never shades, so it never launches bounce rays.
 #define OCTREE_NO_DIFFUSE_GI 1
+#define SURFACE_MAPPING_DISABLED 1
 
 #include "../../includes/octree/RaymarchPrelude.glsl"
 

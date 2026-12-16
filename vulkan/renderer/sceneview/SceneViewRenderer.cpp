@@ -299,6 +299,10 @@ void SceneViewRenderer::resize(VulkanApp* app, uint32_t width, uint32_t height) 
     width_ = width;
     height_ = height;
     colorFormat_ = app->getSwapchainImageFormat();
+    // The per-pane raymarch renderer owns per-frame hit-record and visibility
+    // maps at the pane extent; the main renderer's swapchain resize never
+    // reaches a scene window, so publish the pane size here while idle.
+    if (raymarch_) raymarch_->onSwapchainResized(app, width, height);
 
     for (TargetSet& t : targets_) {
         RendererUtils::createImage2DWithVma(
@@ -364,6 +368,7 @@ void SceneViewRenderer::writeFrameUbo(uint32_t frameIndex, const UniformObject& 
                                       const glm::mat4& viewProjection,
                                       const glm::vec3& viewPosition) {
     const uint32_t fi = frameIndex % FRAMES;
+    debugMode_ = base.debugMode;
     if (mainUbos_[fi].mappedData) {
         UniformObject u = base;
         u.viewProjection = viewProjection;
@@ -416,7 +421,9 @@ void SceneViewRenderer::record(VkCommandBuffer cmd, VulkanApp* app,
 
     updateCompositeDescriptor(fi, skyView);
 
-    if (raymarch_ && hasTable_ && mainSets_[fi] != VK_NULL_HANDLE) {
+    const bool raymarchReady =
+        raymarch_ && hasTable_ && mainSets_[fi] != VK_NULL_HANDLE;
+    if (raymarchReady) {
         raymarch_->recordDerive(cmd, fi);
     }
 
@@ -428,15 +435,34 @@ void SceneViewRenderer::record(VkCommandBuffer cmd, VulkanApp* app,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, 1, 0, 1);
 
+    const bool telemetry =
+        OctreeRaymarchRenderer::needsMarchTelemetry(debugMode_);
+    bool split = false;
+    if (raymarchReady && !telemetry) {
+        split = raymarch_->recordTraversalPass(
+            cmd, app, fi, width_, height_, t.depthView, mainSets_[fi], brushSet,
+            debugMode_);
+    }
+
     VkClearValue colorClear{};
     colorClear.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
     VkClearValue depthClear{};
     depthClear.depthStencil = {1.0f, 0};
-    RendererUtils::beginColorDepthPass(cmd, t.colorView, t.depthView,
-                                        width_, height_, colorClear, depthClear);
-    if (raymarch_ && hasTable_ && mainSets_[fi] != VK_NULL_HANDLE) {
-        raymarch_->draw(cmd, app, fi, width_, height_, mainSets_[fi], brushSet);
+    if (split) {
+        RendererUtils::beginColorDepthPassLoadDepth(
+            cmd, t.colorView, t.depthView, width_, height_, colorClear);
+    } else {
+        RendererUtils::beginColorDepthPass(cmd, t.colorView, t.depthView,
+                                            width_, height_, colorClear, depthClear);
     }
+    if (split) {
+        raymarch_->drawShading(cmd, app, fi, width_, height_, mainSets_[fi], brushSet);
+    } else if (raymarchReady && telemetry) {
+        raymarch_->drawTelemetry(cmd, app, fi, width_, height_, mainSets_[fi],
+                                 brushSet, debugMode_);
+    }
+    // If neither path ran (normal split unavailable), the renderer already
+    // logged once; leave the cleared colour/depth so the composite fills sky.
     vkCmdEndRendering(cmd);
 
     app->recordTransitionImageLayoutLayer(

@@ -1,12 +1,13 @@
 #version 460
 
-// ── Octree SDF raymarcher: shading pass (R1 pass 2) ────────────────────────
-// Second pipeline of the split: a full-screen fragment that reads the hit
-// record written by OctreeRaymarchTrace.frag and runs the SAME post-hit code
-// the single-pass shader runs (RaymarchShadeBody.glsl::rmShadeResolvedHit):
-// the water interface normal blend, the solid material / ring / brush
-// reconstruction, the displacement diagnostics, the LOD-locked sun-shadow
-// march inside shadeSolidSurface() and the water composition.
+// ── Octree SDF raymarcher: solid shading pass (R1 pass 2a) ─────────────────
+// First of the two shading pipelines: a full-screen fragment that reads the
+// hit record written by OctreeRaymarchTrace.frag and runs the shared post-hit
+// code (RaymarchShadeBody.glsl::rmShadeResolvedHit) for SOLID pixels only;
+// water pixels discard here and are shaded by OctreeRaymarchWaterShade.frag.
+// The solid path compiles the material/ring/brush reconstruction, the
+// displacement diagnostics, the LOD-locked sun-shadow march inside
+// shadeSolidSurface(), optional GI and the transparent continuation.
 //
 // The pass does not touch the depth attachment: pass 1 already wrote
 // gl_FragDepth for exactly these pixels, and this pipeline is created with
@@ -16,9 +17,9 @@
 //
 // The record's meta.w is the accepted primary march's step count
 // (rmDebugIterations). It is restored into the prelude's global before
-// rmShadeResolvedHit() and drives DEBUG_MODE_PRIMARY_MARCH_ITERATIONS, the one
-// march-telemetry view that runs the split pair instead of the single-pass
-// fallback; every other march-local counter stays single-pass.
+// rmShadeResolvedHit() and drives DEBUG_MODE_PRIMARY_MARCH_ITERATIONS. Every
+// other march-local counter belongs to the march-only telemetry module
+// (OctreeRaymarchTelemetry.frag); there is no monolithic fallback.
 //
 // The record textures are separate per-frame-in-flight images bound to set 3;
 // sets 0/1/2 are the engine's existing main/brush/octree layouts, unchanged.
@@ -30,6 +31,7 @@ layout(set = 3, binding = 0) uniform sampler2D hitRecordPosT;
 layout(set = 3, binding = 1) uniform sampler2D hitRecordNormalNode;
 layout(set = 3, binding = 2) uniform sampler2D hitRecordMeta;
 
+#define OCTREE_SOLID_ONLY_SHADE 1
 #include "../../includes/octree/RaymarchShadeBody.glsl"
 
 void main() {

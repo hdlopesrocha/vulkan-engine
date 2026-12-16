@@ -116,6 +116,7 @@ private:
     std::shared_ptr<const OctreeRaymarchTable> table_;
     uint64_t tableVersion_ = 0;
     bool hasTable_ = false;
+    int debugMode_ = 0;
 
     uint32_t width_ = 0;
     uint32_t height_ = 0;

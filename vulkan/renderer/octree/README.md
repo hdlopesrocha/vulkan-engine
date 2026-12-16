@@ -10,18 +10,71 @@ point lights use the finite-length `solidShadowTraceRange()` and their
 position/distance attenuation, so a light moved near or into geometry behaves
 correctly. There is no global sun fallback.
 
-The single-pass `OctreeRaymarch.frag` pipeline is built lazily on first use
-(march-telemetry debug views or a split-path fallback). Normal frames use the
-split trace/shade pair, and deferring the single-pass module avoids a long,
-memory-heavy cold compile at startup after a shader edit.
+Normal frames always use the split trace/shade pair. The five displacement
+debug views selected by `needsMarchTelemetry()` use a specialized,
+telemetry-only `OctreeRaymarchTelemetry.frag` pipeline built lazily on first
+use; it runs the primary march and emits only those five views (no full solid
+or water shading). There is no monolithic full-shading single-pass fallback:
+`OctreeRaymarch.frag` is dormant, excluded from `make shaders`, and never
+loaded. If the split pair is unavailable, normal frames log once and skip
+terrain instead of compiling or drawing a fallback shader or a telemetry
+image.
 
 **API reference:** [API.md](API.md)
+
+## Ray visibility map and opacity accumulation
+
+`OctreeRaymarchRenderer` owns the per-frame ray visibility map (8 B/px:
+`uvec2` depth/opacity/state/class mask storage buffer) and a shared opt-in
+statistics buffer in set 3 (bindings 3/4; bindings 0–2 are the hit-record
+samplers). The traversal pass initialises the map and performs the mandatory
+pre-march visibility test; the shading pass accumulates front-to-back opacity
+across transparent solid layers and continues the primary ray behind them via
+`rmTraversePrimaryFrom`, stopping at `PushConstants::opacityThreshold`
+(default 0.995) or an opaque sample. Water secondary lobes apply the same
+layered accumulation to their solid hits. Every ray-generation path (primary,
+primary continuation, water reflection/refraction, directional/point shadows,
+water surface shadow, diffuse GI) calls `rvmTestRay()` inside its march
+function so a rejected ray executes zero marching steps. Secondary ray classes
+have independent resolved bits and never reuse camera depth; rejection uses
+only the class state or a call-site contribution weight at or below
+`PushConstants::visibilityWeightEpsilon` (default 1/4096). The trace-to-shade
+barrier publishes the visibility storage writes in the same pipeline barrier
+that transitions the hit record; no extra pass or global synchronization is
+added.
+
+**Cold-compile memory fix (solid/water pipeline split).** The monolithic
+shading fragment was responsible for unbounded RADV compiler memory during a
+cold shader-cache compile (it inlined `rmMarchRoot`, the full solid shading
+body and the water lobes together). Shading is now split into two specialised
+fullscreen pipelines sharing the same layout and push constants:
+`OctreeRaymarchShade.frag` compiles solid-only (primary solid shading + shadow
+march + GI + compact transparent continuation, no `rmMarchRoot`) and
+`OctreeRaymarchWaterShade.frag` compiles water-only (water composition,
+visibility-tested compact solid-root trace, compact secondary-hit solid
+shading). Both are recorded in the same solid colour scope and write disjoint
+pixels via early discards. The cold compile of both modules completes in
+bounded memory (measured peak host RSS ≈4.9 GiB while compiling the water
+module; the previous monolithic module grew past 10 GiB and could exhaust RAM
+and swap), and the pipeline cache holds both modules. The T10 pipeline
+fingerprint now covers six modules (adding
+`OctreeRaymarchWaterShade.frag.spv`).
+
+Run-time controls (all read in `init()`, logged once): `VULKAN_VISIBILITY=0`
+(or `VULKAN_VISIBILITY_MAP=0`) restores the original nearest-hit
+single-layer renderer for A/B; `VULKAN_OPACITY_THRESHOLD=<0..1>` sets the
+accumulated opacity termination threshold; `VULKAN_VISIBILITY_LAYERS=<1..16>`
+bounds the transparent continuation loop; `VULKAN_VISIBILITY_EPSILON=<0..0.1>`
+sets the contribution-weight rejection epsilon; `VULKAN_VISIBILITY_STATS=1`
+enables per-class GPU counters (generated/rejected/entered/terminated/steps
+plus global test/opacity/reject counters) printed at shutdown. Visibility and
+stats buffer sizes are logged with the hit-record target line on init/resize.
 
 ## Contents
 
 | File | Purpose |
 |---|---|
-| `OctreeRaymarchRenderer.hpp`, `.cpp` | Table upload and revision tracking, set-2 layout/descriptors, traversal/shading split (plus single-pass fallback), derive compute dispatch and the raymarch draws. |
+| `OctreeRaymarchRenderer.hpp`, `.cpp` | Table upload and revision tracking, set-2 layout/descriptors, traversal/shading split, telemetry-only debug pass, derive compute dispatch and the raymarch draws. |
 
 ## Notes
 
@@ -36,19 +89,20 @@ memory-heavy cold compile at startup after a shader edit.
   median 172.3 ms before vs 162.6 ms after (two runs each) and total median
   185.9 ms vs 175.6 ms; the removed payload is 79.5 MiB for that revision. No
   validation errors.
-- Shipped path is two passes: `OctreeRaymarchTrace.frag` marches and writes `gl_FragDepth` plus a per-pixel hit record; `OctreeRaymarchShade.frag` reads that record and runs the shared shading body. A single-pass `OctreeRaymarch.frag` remains for debug views that need march telemetry.
+- Shipped path is two passes: `OctreeRaymarchTrace.frag` marches and writes `gl_FragDepth` plus a per-pixel hit record; `OctreeRaymarchShade.frag` (solid) and `OctreeRaymarchWaterShade.frag` (water) read that record and run the shared shading body. The five displacement telemetry views instead use the small `OctreeRaymarchTelemetry.frag` shader, which marches the primary ray and emits only those debug views; the dormant `OctreeRaymarch.frag` monolithic fallback is not compiled or loaded.
 - The primary camera-march budget is a push constant (`PushConstants::primarySteps`), read once from `VULKAN_PRIMARY_STEPS` in `init()` and clamped to `[kPrimaryStepsMin, kPrimaryStepsMax]` = `[64, 1024]`. The default `kPrimaryStepsDefault = 1024` equals the shader's `RM_MAX_STEPS`, so an unset run is byte-identical to the historical march; the displaced band keeps its 512 cap and the shadow budget is separate. This is the T1 step-budget A/B knob: it needs no shader edit, so the RADV pipeline cache stays warm.
-- The record's `meta.w` carries the accepted primary march iteration count. Debug view 64 (`DebugMode::PrimaryMarchIterations`) is the only march-telemetry view that runs this split pair; the displacement counters still force the single-pass pipeline through `needsMarchTelemetry()`.
+- The record's `meta.w` carries the accepted primary march iteration count. Debug view 64 (`DebugMode::PrimaryMarchIterations`) is the only march-telemetry view that runs this split pair; the five displacement counters use the telemetry-only pipeline through `needsMarchTelemetry()`.
 - The two passes use separate dynamic-rendering scopes because the hit-record layout transition needs a pipeline barrier, which is illegal inside a rendering instance.
-- `init()` logs each raymarch pipeline compile *before* the `vkCreateGraphicsPipelines` call and the elapsed time afterwards. The single-pass and split modules are the engine's largest, and RADV can spend minutes in the compiler after a shader edit; without the leading line a run log stops at the previous stage and looks like a hang.
+- `init()` logs each raymarch pipeline compile *before* the `vkCreateGraphicsPipelines` call and the elapsed time afterwards. The split trace/shading modules are the engine's largest, and RADV can spend minutes in the compiler after a shader edit; without the leading line a run log stops at the previous stage and looks like a hang. The small telemetry pipeline is compiled lazily on the first of the five debug views and logs its own compile time then.
 - **T10 shader iteration.** `init()` reports every OctreeRaymarch pipeline separately at default verbosity:
-  `compiling single-pass raymarch pipeline...` → `pipeline=<h> layout=<h> (compiled in <ms> ms)`,
   `compiling split traversal pipeline...` → `traversal pipeline=<h> (compiled in <ms> ms)`,
-  `compiling split shading pipeline...` → `shading pipeline=<h> (compiled in <ms> ms)`, and
-  `compiling derive compute pipeline...` → `derive pipeline=<h> (compiled in <ms> ms)`.
-  It also prints one `pipeline variant <16 hex>` line: FNV-1a over the five SPIR-V modules those pipelines use (`Fullscreen.vert`, `OctreeRaymarch`, `OctreeRaymarchTrace`, `OctreeRaymarchShade`, `OctreeDerive`) with their byte sizes, so a compile time is attributable to a shader variant instead of to shell history.
-  `scripts/pipeline_cache_snapshot.sh` now snapshots per variant: `variant` prints `rm-<12 hex>` over the same five modules, `save-variant [label]` snapshots the warm `bin/pipeline_cache.bin` under that id, and `restore-variant [label]` restores only a snapshot whose recorded variant matches the current `bin/shaders/` (otherwise it lists the candidates and refuses; plain `restore <name>` still forces any snapshot). The `list` output gains a `VARIANT (match|differs)` column. This is what makes an A/B cheap: the control's warm entries survive the edit in their own snapshot, and RADV keys its cache by shader code, so restoring a matching snapshot warms exactly the pipelines for those modules.
-  **Remaining pipeline-library work (not applied).** A renderer-owned per-variant `VkPipelineCache` would stop every OctreeRaymarch A/B from invalidating the shared `bin/pipeline_cache.bin`, but the graphics paths cannot take one today: `VulkanApp::createGraphicsPipeline` creates against its private `pipelineCache`, and `RendererUtils::buildFullscreenPipeline` (header inline) plus the derive path call `vkCreateGraphicsPipelines`/`vkCreateComputePipelines` with `app->getPipelineCache()`; none accepts a caller-supplied cache handle. The exact follow-up is: (1) add an optional `VkPipelineCache` parameter (default `app->getPipelineCache()`) to `VulkanApp::createGraphicsPipeline(WithLayout)` and `RendererUtils::buildFullscreenPipeline` — a `VulkanApp`/`RendererUtils` change, which is why it is not in this change; (2) in `OctreeRaymarchRenderer::init()`, create a renderer-owned `VkPipelineCache` seeded from `bin/octree_cache_<variant>.bin` (`variant` = the FNV fingerprint logged above), use it for the single-pass/traversal/shading pipelines and for the derive compute pipeline (that one can switch today, it calls `vkCreateComputePipelines` directly), and persist it with `vkGetPipelineCacheData()` in `cleanup()`; (3) then move the split pair to pipeline libraries: `VK_KHR_pipeline_library` with the traversal and shading fragment stages as separate libraries linked into the fullscreen pipelines, pre-created during load, with `VK_KHR_pipeline_binary` (already detected by the device init) storing the linked binary per pipeline. The per-variant snapshots and per-pipeline compile logs above are the interim tooling until (1)–(2) land.
+  `compiling split shading pipeline...` → `shading pipeline=<h> (compiled in <ms> ms)`,
+  `compiling split water shading pipeline...` → `water shading pipeline=<h> (compiled in <ms> ms)`,
+  `compiling derive compute pipeline...` → `derive pipeline=<h> (compiled in <ms> ms)`, and
+  `compiling march-telemetry pipeline on first use...` → `march-telemetry pipeline=<h> (compiled in <ms> ms)`.
+  It also prints one `pipeline variant <16 hex>` line: FNV-1a over the six SPIR-V modules those pipelines use (`Fullscreen.vert`, `OctreeRaymarchTelemetry`, `OctreeRaymarchTrace`, `OctreeRaymarchShade`, `OctreeRaymarchWaterShade`, `OctreeDerive`) with their byte sizes, so a compile time is attributable to a shader variant instead of to shell history.
+  `scripts/pipeline_cache_snapshot.sh` now snapshots per variant: `variant` prints `rm-<12 hex>` over the same six modules, `save-variant [label]` snapshots the warm `bin/pipeline_cache.bin` under that id, and `restore-variant [label]` restores only a snapshot whose recorded variant matches the current `bin/shaders/` (otherwise it lists the candidates and refuses; plain `restore <name>` still forces any snapshot). The `list` output gains a `VARIANT (match|differs)` column. This is what makes an A/B cheap: the control's warm entries survive the edit in their own snapshot, and RADV keys its cache by shader code, so restoring a matching snapshot warms exactly the pipelines for those modules.
+  **Remaining pipeline-library work (not applied).** A renderer-owned per-variant `VkPipelineCache` would stop every OctreeRaymarch A/B from invalidating the shared `bin/pipeline_cache.bin`, but the graphics paths cannot take one today: `VulkanApp::createGraphicsPipeline` creates against its private `pipelineCache`, and `RendererUtils::buildFullscreenPipeline` (header inline) plus the derive path call `vkCreateGraphicsPipelines`/`vkCreateComputePipelines` with `app->getPipelineCache()`; none accepts a caller-supplied cache handle. The exact follow-up is: (1) add an optional `VkPipelineCache` parameter (default `app->getPipelineCache()`) to `VulkanApp::createGraphicsPipeline(WithLayout)` and `RendererUtils::buildFullscreenPipeline` — a `VulkanApp`/`RendererUtils` change, which is why it is not in this change; (2) in `OctreeRaymarchRenderer::init()`, create a renderer-owned `VkPipelineCache` seeded from `bin/octree_cache_<variant>.bin` (`variant` = the FNV fingerprint logged above), use it for the telemetry/traversal/shading pipelines and for the derive compute pipeline (that one can switch today, it calls `vkCreateComputePipelines` directly), and persist it with `vkGetPipelineCacheData()` in `cleanup()`; (3) then move the split pair to pipeline libraries: `VK_KHR_pipeline_library` with the traversal and shading fragment stages as separate libraries linked into the fullscreen pipelines, pre-created during load, with `VK_KHR_pipeline_binary` (already detected by the device init) storing the linked binary per pipeline. The per-variant snapshots and per-pipeline compile logs above are the interim tooling until (1)–(2) land.
 - `upload()` must run after the frame-slot fence wait; the publish transfer and its barriers are submitted by `upload()`, and `recordDerive()` is recorded before `vkCmdBeginRendering`.
 - **T7 budget gate.** Every published revision logs one line
   `budget revision=<v> roots=<r>/32 (<pct>%) nodes=<n>/<NODE_CAP> (<pct>%)`, plus

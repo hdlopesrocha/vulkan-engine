@@ -297,6 +297,14 @@ Minimal deterministic scene for true-displacement tests: a flat slab plus a sphe
 - `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — stamps the slab and sphere.
 - `SceneCameraPose cameraPose() const override` — close view from the -X side.
 
+### `VisibilityTestLoader` (`VisibilityTestLoader.hpp`)
+
+Deterministic ray-visibility/opacity validation scene selected by `VULKAN_VISIBILITY_TEST=1`. Derives from `SceneLoaderCallback`.
+- `static int alphaMaterialIndex()` — last source triple index from `sceneTextureTriples()` (the conditional RGBA8 alpha test material appended while the env var is set).
+- `void loadScene(std::vector<Octree*>& octrees, std::vector<Octree::OctreeNodeDataHandler>& updateHandlers, std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) override` — resets the solid/water roots to a 2048 m cube (1024 m half-extent, so every stamp's conservative bounding sphere stays inside the root) and stamps an opaque backdrop, three overlapping alpha-textured plates (material index from `alphaMaterialIndex()`) and two opaque foreground posts. `VULKAN_VISIBILITY_TEST_WATER=1` additionally stamps a horizontal water-root slab (top at y=0) behind the plates, using the transparent layer's handlers.
+- `SceneCameraPose cameraPose() const override` — `(0,0,520)` looking along -Z at the stacked plates; with `VULKAN_VISIBILITY_TEST_WATER=1`, `(0,300,520)` pitched -25° so the primary ray crosses the alpha plates and then the water top face.
+- `sceneTextureTriples()` appends `assets/textures/VisibilityTest/COLOR.png` plus neutral Sand_007 N/H/R/AO maps as the last source triple only when `VULKAN_VISIBILITY_TEST` is set; existing source indices `[0,113)` stay stable. `kVisibilityTestType = "visibility-test"` is registered in `SceneTypeRegistry::builtins()`.
+
 ### `InfiniteTerrainListener` (`InfiniteTerrainListener.hpp`)
 
 Camera-following terrain for the procedural Main scene; derives from `IEventHandler`. Records a pending camera position in `onEvent()` and stamps one heightmap volume in `applyPending()` after submission (coverage radius horizontally, the map ball's radius vertically, so peaks are not clipped at the streaming frontier).
@@ -415,7 +423,7 @@ Registry of procedural scene factories and presentation metadata; new scenes are
 - `void add(SceneType type)` — registers a type; throws `std::invalid_argument` for an empty or duplicate id.
 - `const SceneType* find(const std::string& id) const` — registered type or `nullptr`.
 - `const std::vector<SceneType>& all() const` / `bool empty() const` — iteration helpers.
-- `static SceneTypeRegistry builtins()` — the engine's built-in procedural scenes (empty, main, open world, Lisbon, Madeira, desert, test, music, pattern/blend/displacement test, lighting test). The `desert` type uses `DesertLoader` and sets `globalForest = false`, `sceneForest = false` (its eight plant layers are scene-local).
+- `static SceneTypeRegistry builtins()` — the engine's built-in procedural scenes (empty, main, open world, dynamic materials, Lisbon, Madeira, desert, test, music, pattern/blend/displacement/visibility test, lighting test). The `desert` type uses `DesertLoader` and sets `globalForest = false`, `sceneForest = false` (its eight plant layers are scene-local). The `dynamic-materials` type (`kDynamicMaterialsType = "dynamic-materials"`, display **Dynamic Materials**) uses `DynamicMaterialsLoader` (which configures the procedural MSB terrain brush in its default constructor), `globalForest = true`, and the Open World camera pose/light preset. The `test` factory forwards `LoadOptions::testMaterialBrushes` to `TestSceneLoader::setMaterialBrushes()`. The `surface-mapping` type (`kSurfaceMappingTestType = "surface-mapping"`, display **Surface Mapping**) uses `SurfaceMappingTestLoader` for the dedicated A–E mapping scene and forwards `LoadOptions::testMaterialBrushes` to its role-0 material override.
 
 ## Structs and enums
 

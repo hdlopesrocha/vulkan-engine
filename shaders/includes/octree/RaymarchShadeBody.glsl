@@ -5,8 +5,9 @@
 // did: water interface normal blend, solid material/ring reconstruction, the
 // displacement diagnostics, the LOD-locked sun-shadow march (through
 // shadeSolidSurface) and the water composition. rmShadeResolvedHit is the
-// whole "after the hit" half of the old main(), verbatim, so the split
-// shading pass and the single-pass fallback cannot drift.
+// whole "after the hit" half of the old main(), verbatim. The two split
+// shading modules and the dormant pre-split source therefore cannot drift
+// through a copy of the post-hit code.
 
 #ifndef OCTREE_RAYMARCH_SHADE_BODY_GLSL
 #define OCTREE_RAYMARCH_SHADE_BODY_GLSL
@@ -14,7 +15,19 @@
 layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 
 // Solid surface shading (extracted): writes outColor; debug branches return.
+#ifndef OCTREE_WATER_ONLY_SHADE
 #include "../solid/SolidSurface.glsl"
+#else
+// The water-only shading pipeline needs the material-mix sampler and the
+// sky/cloud helpers used by the water composition, but not the full solid
+// surface debug/snow/GI body. Keeping its reachable call graph compact is
+// what keeps the RADV cold compile memory within bounds.
+#include "../weather/SkyView.glsl"
+#include "../weather/Clouds.glsl"
+#include "../weather/Foliage.glsl"
+#include "../lighting/SceneLighting.glsl"
+#include "../solid/MaterialMixSample.glsl"
+#endif
 
 // ── Water secondary-lobe distance budget (T2) ──────────────────────────────
 // The water surface owns the lower half of both reference water frames, from
@@ -117,23 +130,227 @@ int rmWaterReflectionBudget(float cameraToHit) {
                  RM_WATER_REFLECTION_LOD_MIN_STEPS, RM_SECONDARY_STEPS);
 }
 
+// Background radiance behind a water secondary lobe (deep-water/sky
+// fallback), used for miss paths, the remaining transmittance tail of
+// transparent secondary solid layers, and the compact primary-continuation
+// water response in the solid shading pipeline. Both shading pipelines include
+// this helper (the scene UBO/sky and water params are bound in both).
+vec3 rmWaterLobeBackground(bool isReflection, vec3 dir, vec3 toSun,
+                           WaterParamsNamed wp) {
+    if (!isReflection) {
+        vec3 deep = proceduralSkyGradient(dir, sky.horizonColor,
+                                          sky.zenithColor, sky.exponent);
+        return mix(deep, wp.waterColor, 0.85);
+    }
+    vec3 bg = proceduralSkyGradient(dir, sky.horizonColor,
+                                    sky.zenithColor, sky.exponent);
+    if (sky.cloudsEnabled != 0u) {
+        float day = smoothstep(-0.2, 0.2, -ubo.lightElevation);
+        bg += cloudApproxForReflection(dir, toSun, day);
+    }
+    return bg;
+}
+
+#ifndef OCTREE_SOLID_ONLY_SHADE
 // Shade one raymarched solid hit: reconstruct the material payload, fill the
 // shared fragment globals and run the raster solid shading body. Returns the
 // shaded color (outColor is the target shadeSolidSurface writes).
-vec3 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
+#ifdef OCTREE_WATER_ONLY_SHADE
+vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
+                     vec3 acceptedNormal) {
+    // Compact secondary-hit solid shading for water refraction/reflection:
+    // full hierarchical material mix (albedo + normal + parameters), dynamic
+    // snow, direct lights with SDF shadows, specular, an inline procedural-sky
+    // environment reflection (no cloud add) and the debug invalid-normal
+    // guard. The primary solid path (solid-only pipeline) still runs the full
+    // debug-enabled shadeSolidSurface(); the remaining debug-mode dispatch is
+    // deliberately not duplicated here to keep cold compile memory bounded.
+    rmInheritedLodSize = rmNodeSize(node);
+    RmHitShading h = rmResolveHitShading(rmRoots[root].node, node,
+                                         brushIsValid(brush) ? brush : 0, pos, rd, acceptedNormal);
+    vec3 N = normalize(h.normal);
+    vec3 geomN = h.baseNormal;
+    if (length(geomN) < 1e-5) geomN = N;
+    if (dot(geomN, N) < 0.0) geomN = -geomN;
+    surfaceMappingPrepare(h.basePos, geomN);
+    const bool surfaceMappedHit = surfaceMappingActive();
+    ivec3 idx = h.blend.indices;
+    ivec3 ttypes = h.blend.types;
+    vec3 w = h.blend.weights;
+    vec2 uvX0 = vec2(0.0), uvY0 = vec2(0.0), uvZ0 = vec2(0.0);
+    vec2 uvX1 = vec2(0.0), uvY1 = vec2(0.0), uvZ1 = vec2(0.0);
+    vec2 uvX2 = vec2(0.0), uvY2 = vec2(0.0), uvZ2 = vec2(0.0);
+    vec3 mw0 = vec3(1.0, 0.0, 0.0), mw1 = mw0, mw2 = mw0;
+    if (w.x > 0.0) computeMaterialUVs(ttypes.x, idx.x, h.basePos, geomN, h.blend.uvScales[0], ubo.triplanarThreshold, ubo.triplanarExponent, uvX0, uvY0, uvZ0, mw0);
+    if (w.y > 0.0) computeMaterialUVs(ttypes.y, idx.y, h.basePos, geomN, h.blend.uvScales[1], ubo.triplanarThreshold, ubo.triplanarExponent, uvX1, uvY1, uvZ1, mw1);
+    if (w.z > 0.0) computeMaterialUVs(ttypes.z, idx.z, h.basePos, geomN, h.blend.uvScales[2], ubo.triplanarThreshold, ubo.triplanarExponent, uvX2, uvY2, uvZ2, mw2);
+    MaterialNamed matA = materialNamed(materials[brushBaseIndex(idx.x)]);
+    MaterialNamed matB = materialNamed(materials[brushBaseIndex(idx.y)]);
+    MaterialNamed matC = materialNamed(materials[brushBaseIndex(idx.z)]);
+    float mapFlag = matA.mappingEnabled ? w.x : 0.0;
+    mapFlag += matB.mappingEnabled ? w.y : 0.0;
+    mapFlag += matC.mappingEnabled ? w.z : 0.0;
+    const bool sampleNormals = (mapFlag > 0.5) || (ubo.normalMappingEnabled != 0u);
+    CornerMix c0 = evaluateCornerMix(idx.x, uvX0, uvY0, uvZ0, mw0, mappingUsesTriplanar(ttypes.x), h.basePos, geomN, N, sampleNormals);
+    const bool same1 = (idx.y == idx.x && ttypes.y == ttypes.x);
+    const bool same20 = (idx.z == idx.x && ttypes.z == ttypes.x);
+    const bool same21 = (idx.z == idx.y && ttypes.z == ttypes.y);
+    CornerMix c1 = (w.y <= 0.0 || same1) ? c0
+        : evaluateCornerMix(idx.y, uvX1, uvY1, uvZ1, mw1, mappingUsesTriplanar(ttypes.y), h.basePos, geomN, N, sampleNormals);
+    CornerMix c2 = (w.z <= 0.0 || same20) ? c0 : (same21 ? c1
+        : evaluateCornerMix(idx.z, uvX2, uvY2, uvZ2, mw2, mappingUsesTriplanar(ttypes.z), h.basePos, geomN, N, sampleNormals));
+    vec3 albedoColor = c0.albedo * w.x + c1.albedo * w.y + c2.albedo * w.z;
+    float albedoOpacity = clamp(c0.opacity * w.x + c1.opacity * w.y +
+                                c2.opacity * w.z, 0.0, 1.0);
+    vec3 worldNormal = N;
+    if (sampleNormals) {
+        vec3 nrm = c0.normal * w.x + c1.normal * w.y + c2.normal * w.z;
+        if (dot(nrm, nrm) > 1e-10) worldNormal = normalize(nrm);
+        else if (ubo.debugMode != 0u) return vec4(1.0, 0.0, 0.0, 1.0);
+    }
+    float roughnessValue = clamp(c0.roughness * w.x + c1.roughness * w.y + c2.roughness * w.z, 0.0, 1.0);
+    if (!roughnessEnabled) roughnessValue = 0.0;
+    float ambientOcclusion = clamp(c0.ao * w.x + c1.ao * w.y + c2.ao * w.z, 0.0, 1.0);
+    ambientOcclusion *= clamp(h.ao, 0.0, 1.0);
+    float foliageWeight = c0.foliageWeight * w.x + c1.foliageWeight * w.y + c2.foliageWeight * w.z;
+    if (foliageWeight > 0.0) albedoColor = applyFoliageTint(albedoColor, foliageWeight);
+    // Dynamic snow layer (same presence/normal logic as SolidSurface).
+    float snowCoverage = snowPresence(pos, normalize(worldNormal));
+    if (snowCoverage > 0.001) {
+        float coverageAA = clamp(fwidth(snowCoverage), 1.0e-4, 0.25);
+        float snowOpacity = smoothstep(0.02 - coverageAA, 0.45 + coverageAA, snowCoverage);
+        vec2 snowScale = vec2(0.01);
+        vec3 snowAlbedo;
+        if (surfaceMappedHit) {
+            snowAlbedo = computeSurfaceMappedAlbedo(SNOW_MATERIAL_INDEX,
+                                                    surfaceMappingGet().uv * snowScale);
+        } else {
+            vec3 snowWeights = computeMappingTriplanarWeights(geomN, ubo.triplanarThreshold, ubo.triplanarExponent);
+            vec2 snowUVX = textureMappingUV(TEXTURE_AXIS_X, pos, geomN, snowScale);
+            vec2 snowUVY = textureMappingUV(TEXTURE_AXIS_Y, pos, geomN, snowScale);
+            vec2 snowUVZ = textureMappingUV(TEXTURE_AXIS_Z, pos, geomN, snowScale);
+            snowAlbedo = computeTriplanarAlbedoUVs(snowWeights, SNOW_MATERIAL_INDEX, snowUVX, snowUVY, snowUVZ);
+        }
+        float snowLuma = clamp(dot(snowAlbedo, vec3(0.299, 0.587, 0.114)) / 0.45, 0.0, 1.0);
+        albedoColor = mix(albedoColor, sky.snowColor * mix(0.85, 1.15, snowLuma), snowOpacity);
+        albedoOpacity = mix(albedoOpacity, 1.0, snowOpacity);
+        roughnessValue = mix(roughnessValue, clamp(sky.snowRoughness, 0.0, 1.0), snowOpacity);
+    }
+    vec4 blendedMatFlags = c0.materialFlags * w.x + c1.materialFlags * w.y + c2.materialFlags * w.z;
+    vec4 blendedRA = c0.roughnessAOParams * w.x + c1.roughnessAOParams * w.y + c2.roughnessAOParams * w.z;
+    vec4 blendedSpec = c0.specularParams * w.x + c1.specularParams * w.y + c2.specularParams * w.z;
+    float aoBlend = (blendedRA.z > 0.5 && aoEnabled) ? ambientOcclusion : 1.0;
+    aoBlend = mix(1.0, aoBlend, blendedRA.y);
+    vec3 ambient = albedoColor * blendedMatFlags.z * aoBlend;
+    vec3 viewDir = normalize(ubo.viewPosition - pos);
+    float shininess = max(blendedSpec.y, 1.0);
+    float specPower = max(mix(shininess, 1.0, roughnessValue * blendedRA.x), 1.0);
+    vec3 directDiffuse = vec3(0.0);
+    vec3 directSpecular = vec3(0.0);
+    vec3 toSun = normalize(-ubo.lightDirection);
+    float cloudShadow = 0.0;
+    if (ubo.lightCounts.x > 0u && sky.cloudsEnabled != 0u && dot(worldNormal, toSun) > 0.01)
+        cloudShadow = cloudShadowAt(pos);
+    uint directionalCount = ubo.lightCounts.x;
+    uint pointCount = ubo.lightCounts.y;
+    uint lightCount = directionalCount + pointCount;
+    for (uint i = 0u; i < lightCount; ++i) {
+        vec3 L;
+        vec3 radiance;
+        float shadowMaxT = 0.0;
+        bool castShadows = false;
+        bool primaryDirectional = false;
+        if (i < directionalCount) {
+            DirectionalLightData light = ubo.directionalLights[i];
+            L = -normalize(light.directionEnabled.xyz);
+            radiance = light.colorShadow.rgb;
+            castShadows = light.colorShadow.w > 0.5;
+            primaryDirectional = (i == 0u);
+            shadowMaxT = (ubo.shadowMaxDistance > 0.0)
+                ? min(ubo.shadowMaxDistance, max(ubo.farPlane, 1.0))
+                : max(ubo.farPlane, 1.0);
+        } else {
+            PointLightData light = ubo.pointLights[i - directionalCount];
+            vec3 delta = light.positionRange.xyz - pos;
+            float d2 = dot(delta, delta);
+            if (d2 < 1.0e-8) continue;
+            float dist = sqrt(d2);
+            float range = light.positionRange.w;
+            if (range > 0.0 && dist > range) continue;
+            L = delta / dist;
+            radiance = light.colorShadow.rgb * sceneLightAttenuation(light.attenuation.xyz, dist);
+            castShadows = light.colorShadow.w > 0.5;
+            shadowMaxT = max(dist - 1.0e-3, 0.0);
+        }
+        float ndl = max(dot(worldNormal, L), 0.0);
+        if (ndl <= 0.0) continue;
+        float visibility = 0.0;
+        if (ubo.shadowsEnabled != 0u && castShadows && shadowMaxT > 0.0) {
+            int shadowHint = 0;
+            visibility = solidShadowTraceRange(pos, worldNormal, L, shadowMaxT,
+                                               RV_CLASS_SHADOW, 1.0, shadowHint);
+        }
+        if (primaryDirectional)
+            visibility = 1.0 - (1.0 - visibility) * (1.0 - cloudShadow);
+        float lit = 1.0 - visibility;
+        directDiffuse += albedoColor * radiance * ndl * lit;
+        vec3 reflDir = reflect(-L, worldNormal);
+        float spec = (ndl > 0.0) ? pow(max(dot(viewDir, reflDir), 0.0), specPower) : 0.0;
+        directSpecular += radiance * spec * lit * blendedSpec.x;
+    }
+    vec3 finalColor = ambient + directDiffuse + directSpecular;
+    // Compact environment reflection: the procedural-sky gradient term matches
+    // the full shadeSolidSurface() Reflection Strength / Fresnel / roughness /
+    // AO mix through the shared Common helper, without adding a second inlined
+    // cloud-approximation call site to the water module.
+    if (ubo.cubemapCapture == 0u && ubo.reflectionsEnabled != 0u) {
+        float blendedRefStrength =
+            c0.reflectionStrength * w.x + c1.reflectionStrength * w.y +
+            c2.reflectionStrength * w.z;
+        if (blendedRefStrength > 1e-4) {
+            vec3 reflN = normalize(N);
+            vec3 reflV = normalize(viewDir);
+            float cosTheta = clamp(dot(reflN, reflV), 0.0, 1.0);
+            float fresnel = 0.04 + 0.96 * pow(1.0 - cosTheta, 5.0);
+            float rough = clamp(roughnessValue * blendedRA.x, 0.0, 1.0);
+            vec3 reflDir = reflect(-reflV, reflN);
+            vec3 skyApprox = proceduralSkyGradient(
+                normalize(reflDir), sky.horizonColor, sky.zenithColor,
+                sky.exponent);
+            skyApprox *= aoBlend * (1.0 - rough * 0.5);
+            float envFresnel = mix(fresnel, 1.0,
+                                   clamp(blendedRefStrength, 0.0, 1.0)) *
+                               (1.0 - rough);
+            finalColor = mix(finalColor, skyApprox, envFresnel);
+        }
+    }
+    if (any(isnan(finalColor)) || any(isinf(finalColor))) finalColor = vec3(0.0);
+    vec3 hsvColor = h.blend.hsv;
+    if (hsvColor.x != 0.0) {
+        vec3 v = rgbToHsv(finalColor);
+        v.x = mod(v.x + hsvColor.x, 360.0);
+        v.y = clamp(v.y * (hsvColor.y * 2.0), 0.0, 1.0);
+        v.z *= hsvColor.z * 2.0;
+        finalColor = hsvToRgb(v);
+    }
+    return vec4(finalColor, albedoOpacity);
+}
+#else
+vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
                      vec3 acceptedNormal) {
     // The effective LOD of this surface hit is the cell that produced it. Any
     // shadow ray started by this shading pass inherits that exact cell size.
     rmInheritedLodSize = rmNodeSize(node);
     RmHitShading h = rmResolveHitShading(rmRoots[root].node, node,
-                                         max(brush, 0), pos, rd, acceptedNormal);
+                                         brushIsValid(brush) ? brush : 0, pos, rd, acceptedNormal);
     rmWriteFragGlobals(pos, h);
     // Secondary water lobes deliberately do not add diffuse GI: only the
     // camera-visible primary hit spawns bounce rays, so the cost stays
     // samples-per-pixel instead of samples-per-secondary-hit.
     shadeSolidSurface(vec3(0.0));
-    return outColor.rgb;
+    return vec4(outColor.rgb, clamp(outColor.a, 0.0, 1.0));
 }
+#endif // OCTREE_WATER_ONLY_SHADE
 
 // Water shading for a raymarched water-layer hit.
 //
@@ -164,7 +381,9 @@ vec3 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
 // distance-scaled step budget from rmWaterReflectionBudget() (full near, half
 // far), so the default path already scales its work with the visible water.
 vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
-                           vec3 N, vec3 Nw, vec3 V, float nearestT) {
+                           vec3 N, vec3 Nw, vec3 V, float nearestT,
+                           float remainingTransmittance) {
+    const uint pixel = rvmPixelIndex();
     vec3 toSun = normalize(-ubo.lightDirection);
     vec3 rd = -V;
     float ndv = clamp(dot(Nw, V), 0.0, 1.0);
@@ -219,7 +438,9 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     if (ubo.shadowsEnabled != 0u &&
         (!waterDistanceCaps || nearestT <= RM_WATER_SHADOW_MAX_DIST)) {
         int shadowHint;
-        surfaceShadow = solidShadowTrace(hitPos, Nw, toSun, shadowHint);
+        surfaceShadow = solidShadowTrace(hitPos, Nw, toSun,
+                                         RV_CLASS_WATER_SHADOW,
+                                         remainingTransmittance, shadowHint);
         if (waterDistanceCaps) {
             surfaceShadow *= 1.0 - smoothstep(RM_WATER_SHADOW_FADE_START,
                                               RM_WATER_SHADOW_MAX_DIST,
@@ -273,7 +494,6 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
         float hitT;
         int hitBrush;
         vec3 hitNormal;
-        vec3 lobeCol;
         // R4/T2: a reflection lobe below the skip weight or past the distance
         // cap does not run its secondary march nor the shading/shadow of a
         // mirror hit; it takes the procedural sky fallback of the miss path
@@ -288,51 +508,79 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
         // surface shadow above is untouched: it runs its own LOD-locked budget.
         const int lobeBudget = isReflection
             ? rmWaterReflectionBudget(nearestT) : RM_SECONDARY_STEPS;
-        bool lobeHit = false;
-        if (isReflection ? traceReflection : refractionAllowed) {
-            lobeHit = rmMarchSolidRoots(lobeOrigin, lobeDir, lobeBudget,
-                                        hitRoot, hitNode,
-                                        hitT, hitBrush, hitNormal);
-        }
-        if (lobeHit) {
-            vec3 lobePos = lobeOrigin + lobeDir * hitT;
-            // Shade the hit with the shared solid shading body (materials,
-            // triplanar mapping, displacement parity, SDF shadows). It writes
-            // outColor; the water composition below replaces it.
-            vec3 hitColor = rmShadeSolidHit(hitRoot, hitNode, hitBrush, lobePos,
-                                            lobeDir, hitNormal);
-            if (!isReflection) {
-                thickness = min(hitT, max(wp.maxThickness, 0.0));
-                // Beer-Lambert absorption over the water column, then the same
-                // tint ramp the raster surface uses (shore fade + transparency
-                // cap).
-                vec3 transmittance = exp(-min(
-                    wp.absorption * max(thickness * wp.absorptionScale, 0.0),
-                    vec3(2.5)));
-                float depthFade = 1.0 - exp(-thickness * max(wp.depthFalloff, 1e-4));
-                if (wp.tintShoreFadeDepth > 0.0 && thickness > 1e-4) {
-                    depthFade *= smoothstep(0.0, max(wp.tintShoreFadeDepth, 1e-4), thickness);
+        const uint lobeClass = isReflection
+            ? RV_CLASS_REFLECTION : RV_CLASS_REFRACTION;
+        const bool lobeGate = isReflection ? traceReflection : refractionAllowed;
+        const float lobeWeight = remainingTransmittance *
+            (isReflection ? clamp(reflMix, 0.0, 1.0) : 1.0);
+        vec3 lobeCol;
+        if (lobeGate) {
+            // Front-to-back accumulation across solid layers along this
+            // secondary ray: transparent hits continue behind until the
+            // configured opacity threshold, an opaque layer, or no further
+            // solid hit. One rmMarchSolidRoots/rmShadeSolidHit call site is
+            // shared by both lobes and every layer.
+            int maxLobeLayers = rvmEnabled()
+                ? clamp(int(pc.opacityLayers), 1, 16) : 1;
+            vec3 accumCol = vec3(0.0);
+            float accumA = 0.0;
+            float layerT = 1.0;
+            float tStart = 0.0;
+            for (int layer = 0; layer < maxLobeLayers; ++layer) {
+                float trialWeight = lobeWeight * layerT;
+                bool lobeHit = rmMarchSolidRoots(
+                    lobeOrigin, lobeDir, lobeBudget, lobeClass, trialWeight,
+                    tStart, hitRoot, hitNode, hitT, hitBrush, hitNormal);
+                if (!lobeHit) break;
+                vec3 lobePos = lobeOrigin + lobeDir * hitT;
+                vec4 shaded = rmShadeSolidHit(hitRoot, hitNode, hitBrush,
+                                              lobePos, lobeDir, hitNormal);
+                float alpha = rvmEnabled() ? clamp(shaded.a, 0.0, 1.0) : 1.0;
+                vec3 layerCol = shaded.rgb;
+                if (!isReflection) {
+                    thickness = min(hitT, max(wp.maxThickness, 0.0));
+                    vec3 mediumTrans = exp(-min(
+                        wp.absorption * max(thickness * wp.absorptionScale, 0.0),
+                        vec3(2.5)));
+                    float depthFade = 1.0 - exp(-thickness * max(wp.depthFalloff, 1e-4));
+                    if (wp.tintShoreFadeDepth > 0.001 && thickness > 1e-4) {
+                        depthFade *= smoothstep(0.0, max(wp.tintShoreFadeDepth, 1e-4),
+                                                thickness);
+                    }
+                    float tintBlend = clamp(depthFade * wp.waterTint, 0.0,
+                                            clamp(1.0 - wp.transparency, 0.0, 1.0));
+                    layerCol = mix(layerCol * mediumTrans, wp.waterColor, tintBlend);
                 }
-                float tintBlend = clamp(depthFade * wp.waterTint, 0.0,
-                                        clamp(1.0 - wp.transparency, 0.0, 1.0));
-                lobeCol = mix(hitColor * transmittance, wp.waterColor, tintBlend);
-            } else {
-                lobeCol = hitColor;
+                float wgt = layerT * alpha;
+                accumCol += wgt * layerCol;
+                accumA += wgt;
+                if (!rvmEnabled()) {
+                    accumCol = layerCol;
+                    accumA = 1.0;
+                    break;
+                }
+                if (alpha >= 0.9999 || accumA >= pc.opacityThreshold) {
+                    rvmStatTerminated(lobeClass);
+                    break;
+                }
+                layerT = max(1.0 - accumA, 0.0);
+                if (layer + 1 >= maxLobeLayers) break;
+                tStart = hitT + max(rmHitEpsilon(rmNodeSize(hitNode), hitT) * 2.0,
+                                    1.0e-4);
             }
-        } else if (!isReflection) {
-            // No bed within the layer: deep water, sky along the refracted ray
-            // saturated to the deep tint (raster deep-water continuity).
-            vec3 deep = proceduralSkyGradient(lobeDir, sky.horizonColor,
-                                              sky.zenithColor, sky.exponent);
-            lobeCol = mix(deep, wp.waterColor, 0.85);
+            layerT = max(1.0 - accumA, 0.0);
+            if (layerT > 1.0e-5) {
+                vec3 bg = rmWaterLobeBackground(isReflection, lobeDir, toSun, wp);
+                accumCol += layerT * bg;
+            }
+            lobeCol = accumCol;
         } else {
-            lobeCol = proceduralSkyGradient(lobeDir, sky.horizonColor,
-                                            sky.zenithColor, sky.exponent);
-            if (sky.cloudsEnabled != 0u) {
-                float day = smoothstep(-0.2, 0.2, -ubo.lightElevation);
-                lobeCol += cloudApproxForReflection(lobeDir, toSun, day);
-            }
+            // Authored gate disabled the lobe; record the zero-weight test and
+            // resolve this ray class for the pixel.
+            rvmTestRay(pixel, lobeClass, 0.0, false, 0.0);
+            lobeCol = rmWaterLobeBackground(isReflection, lobeDir, toSun, wp);
         }
+        rvmMarkClassResolved(pixel, lobeClass);
         if (isReflection) reflCol = lobeCol; else refrCol = lobeCol;
     }
 
@@ -344,6 +592,187 @@ vec3 shadeRaymarchWaterSDF(WaterParamsNamed wp, vec3 hitPos, vec3 shadePos,
     vec3 color = refrCol;
     if (reflectionAllowed) color = mix(refrCol, reflCol, reflMix);
     return color * mix(1.0, 0.55, surfaceShadow);
+}
+
+#endif // OCTREE_SOLID_ONLY_SHADE
+
+#ifndef OCTREE_WATER_ONLY_SHADE
+// Compact water-surface response for a water layer reached behind a
+// transparent solid hit by the primary continuation trace. The solid shading
+// pipeline deliberately does not compile shadeRaymarchWaterSDF (its
+// refraction/reflection lobe marches and secondary solid shading), so this
+// reproduces the opaque water composition from the shared background helper:
+//   * deep-water tint + procedural sky (refraction side) and procedural sky +
+//     optional cloud reflection (reflection side) via rmWaterLobeBackground,
+//     composed with the same authored Fresnel/strength mirror mix and gates;
+//   * the flat analytic SDF interface normal (no Gerstner swell/ripple) and
+//     the same sun specular highlight as the primary water branch.
+// No refracted bed, mirror-ray march or surface SDF shadow is traced here.
+vec3 rmShadeCompactWaterHit(vec3 rd, vec3 acceptedNormal) {
+    WaterParamsNamed wp = waterParamsNamed(waterParams[0]);
+    vec3 N = normalize(acceptedNormal);
+    if (dot(N, rd) > 0.0) N = -N;
+    vec3 V = -rd;
+    vec3 toSun = normalize(-ubo.lightDirection);
+    float ndv = clamp(dot(N, V), 0.0, 1.0);
+    float fresnel = clamp(0.02 + 0.98 * pow(1.0 - ndv,
+                          clamp(wp.fresnelPower, 1.0, 8.0)), 0.0, 1.0);
+    float reflMix = wp.uniformReflection
+        ? clamp(wp.reflectionStrength, 0.0, 1.0)
+        : mix(fresnel, 1.0, clamp(wp.reflectionStrength, 0.0, 1.0));
+    const bool reflectionAllowed =
+        wp.enableReflection && ubo.reflectionsEnabled != 0u;
+    vec3 color = rmWaterLobeBackground(false, rd, toSun, wp);
+    if (reflectionAllowed) {
+        vec3 reflDir = reflect(rd, N);
+        reflDir = (length(reflDir.xz) > 1e-6 || reflDir.y > 1e-6)
+            ? normalize(vec3(reflDir.x, max(reflDir.y, 0.0), reflDir.z))
+            : N;
+        vec3 reflCol = rmWaterLobeBackground(true, reflDir, toSun, wp);
+        color = mix(color, reflCol, clamp(reflMix, 0.0, 1.0));
+    }
+    vec3 halfDir = normalize(toSun + V);
+    float spec = pow(max(dot(N, halfDir), 0.0),
+                     max(wp.specularPower, 1.0)) *
+                 max(wp.specularIntensity, 0.0);
+    color += vec3(1.0, 0.97, 0.90) * spec;
+    if (any(isnan(color)) || any(isinf(color))) color = wp.waterColor;
+    return clamp(color, 0.0, 1.0);
+}
+
+// Front-to-back primary opacity accumulation for solid hits, plus the compact
+// water response when the continuation reaches a later water layer. The first
+// hit was already resolved by rmShadeResolvedHit (firstShading); continuation
+// hits behind a partially transparent layer share the visibility-tested
+// compact all-root trace (rmMarchIndirectRay with includeWaterRoots=true).
+// Fully opaque textures (alpha = 1) stop after one layer and reproduce the
+// historical output. A water continuation hit is shaded compactly and
+// accumulated with the same transmittance/threshold; water is opaque in this
+// composited response (alpha = 1), so it terminates the layer chain like the
+// full primary water path's coverage.
+vec4 rmShadeLayeredSolid(vec3 ro, vec3 rd, float firstT, uint firstNode,
+                         uint firstRoot, int firstBrush, vec3 firstNormal,
+                         RmHitShading firstShading) {
+    const uint pixel = rvmPixelIndex();
+    const bool vis = rvmEnabled();
+    const int maxLayers = vis ? clamp(int(pc.opacityLayers), 1, 16) : 1;
+    vec3 accumColor = vec3(0.0);
+    float accumOpacity = 0.0;
+    float transmittance = 1.0;
+    float t = firstT;
+    uint node = firstNode;
+    uint root = firstRoot;
+    int brush = firstBrush;
+    vec3 normal = firstNormal;
+
+    for (int layer = 0; layer < maxLayers; ++layer) {
+        vec3 curPos = ro + rd * t;
+        vec3 layerColor;
+        float alpha;
+        const bool waterLayer = rmRoots[root].kind == 1u;
+        if (waterLayer) {
+            vec3 layerNormal = (dot(normal, normal) > 1e-12)
+                ? normalize(normal) : vec3(0.0, 1.0, 0.0);
+            layerColor = rmShadeCompactWaterHit(rd, layerNormal);
+            alpha = 1.0;
+        } else {
+            rmInheritedLodSize = rmNodeSize(node);
+            RmHitShading h;
+            if (layer == 0) {
+                h = firstShading;
+            } else {
+                h = rmResolveHitShading(rmRoots[root].node, node,
+                                        brushIsValid(brush) ? brush : 0, curPos, rd, normal);
+            }
+            rmWriteFragGlobals(curPos, h);
+            rmLayerRemainingT = transmittance;
+            outColor = vec4(0.0);
+            // Zero override: shadeSolidSurface derives the facet normal from the
+            // marched hit positions, exactly like the raster path.
+            shadeSolidSurface(vec3(0.0));
+            layerColor = outColor.rgb;
+            alpha = vis ? clamp(outColor.a, 0.0, 1.0) : 1.0;
+
+            // One-bounce diffuse GI only on the camera-visible first layer, so
+            // bounce rays are never multiplied by transparent layers.
+#ifndef OCTREE_NO_DIFFUSE_GI
+            if (layer == 0 && ubo.debugMode == 0 && ubo.diffuseGIEnabled != 0u) {
+                layerColor += solidIndirectDiffuse(fragPosWorld,
+                                                   fragIndirectNormal,
+                                                   fragIndirectAlbedo,
+                                                   fragIndirectAO);
+            }
+#endif
+        }
+
+        if (!vis) return vec4(layerColor, 1.0);
+
+        float weight = transmittance * alpha;
+        accumColor += weight * layerColor;
+        accumOpacity += weight;
+        if (accumOpacity > 1.0) accumOpacity = 1.0;
+        rvmAccumulatePrimaryOpacity(pixel, alpha);
+        transmittance = 1.0 - accumOpacity;
+
+        if (accumOpacity >= pc.opacityThreshold || alpha >= 0.9999) break;
+        if (layer + 1 >= maxLayers) {
+            rvmMarkTerminated(pixel);
+            break;
+        }
+
+        // Continue the primary ray behind the accepted transparent hit with
+        // the compact trilinear all-root trace (solid + water, no full
+        // rmMarchRoot/displacement clone in the shading shader). The mandatory
+        // visibility test runs inside rmMarchIndirectRay and rejects the
+        // continuation with zero steps when the pixel has become resolved.
+        float eps = max(rmHitEpsilon(rmNodeSize(node), t) * 2.0, 1.0e-4);
+        int steps = clamp(int(pc.primarySteps), RM_PRIMARY_MIN_STEPS,
+                          RM_DISPLACEMENT_STEPS);
+        vec3 nextPos;
+        uint nextNode;
+        uint nextRoot;
+        vec3 nextNormal;
+        if (!rmMarchIndirectRay(ro, rd, 1.0e30, steps, 1.0,
+                                RV_CLASS_PRIMARY, t + eps, false, true,
+                                nextPos, nextNode, nextRoot, nextNormal)) {
+            break;
+        }
+        if (nextNode == RM_INVALID_NODE) break;
+        t = dot(nextPos - ro, rd);
+        node = nextNode;
+        root = nextRoot;
+        brush = (rmRoots[nextRoot].kind == 1u)
+            ? RAYMARCH_DISCARD_BRUSH : rmCachedBrush(nextNode);
+        normal = nextNormal;
+    }
+
+    if (accumOpacity <= 1.0e-6) {
+        return vec4(0.0);
+    }
+    return vec4(accumColor / max(accumOpacity, 1.0e-5), accumOpacity);
+}
+
+#endif // OCTREE_WATER_ONLY_SHADE
+
+// Final per-pixel visibility record for the two visibility debug views. This
+// runs after the case's normal primary accumulation (solid layer chain or the
+// opaque water primary), so state/opacity describe the resolved pixel rather
+// than the traversal's initial UNRESOLVED record.
+vec4 rmVisibilityDebugColor() {
+    if (!rvmEnabled()) return vec4(0.15, 0.15, 0.15, 1.0);
+    const uint word = rvmLoadWord(rvmPixelIndex());
+    if (ubo.debugMode == DEBUG_MODE_VISIBILITY_STATE) {
+        const uint state = rvmWordState(word);
+        vec3 color = vec3(0.2);
+        if (state == RV_STATE_OPAQUE) color = vec3(0.0, 1.0, 0.0);
+        else if (state == RV_STATE_TRANSPARENT) color = vec3(1.0, 1.0, 0.0);
+        else if (state == RV_STATE_TERMINATED) color = vec3(1.0, 0.0, 0.0);
+        // Class-resolved bits tint the blue channel so the same view also
+        // exposes which ray classes have already been rejected.
+        color.b += 0.35 * float(rvmWordMask(word)) / 255.0;
+        return vec4(color, 1.0);
+    }
+    return vec4(vec3(0.05 + 0.95 * rvmWordOpacity(word)), 1.0);
 }
 
 // Shade one accepted primary hit. ro/rd reconstruct the camera ray; hitPos,
@@ -368,14 +797,24 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
     // water shading is driven by the +Y surface geometry, not the material
     // index (shore cells may still carry the NormalBrush discard value).
     if (!isWater && nearestBrush == RAYMARCH_DISCARD_BRUSH) discard;
+#ifdef OCTREE_SOLID_ONLY_SHADE
+    // The solid shading pipeline owns non-water pixels; the water pipeline
+    // owns water pixels. Both passes are fullscreen with depth test/write
+    // disabled and write disjoint pixels into the same solid colour target.
+    if (isWater) { discard; return; }
+#endif
+#ifdef OCTREE_WATER_ONLY_SHADE
+    if (!isWater) { discard; return; }
+#endif
 
     // Water hits use the analytic SDF normal directly: a water node is not a
     // terrain material cell, so the displacement and brush-blend machinery
     // (which follows a terrain height map) must not perturb its interface
     // normal. Keeping the water normal clean is what makes the
     // reflection/refraction directions stable pixel-to-pixel.
-    vec3 normal;
+    vec3 normal = vec3(0.0);
     RmHitShading solidHit;
+#ifndef OCTREE_SOLID_ONLY_SHADE
     if (isWater) {
         // Reuse the normal rmHitAllowed already solved at this exact hit.
         vec3 sdfNormal = (dot(nearestNormal, nearestNormal) > 1e-12)
@@ -405,19 +844,24 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
                 if (dot(normal, rd) > 0.0) normal = -normal;
             }
         }
-    } else {
+    }
+#endif // OCTREE_SOLID_ONLY_SHADE
+#ifndef OCTREE_WATER_ONLY_SHADE
+    if (!isWater) {
         // Material / mapping payload of the hit cell. rmResolveHitShading()
         // reconstructs the same up-to-three-material barycentric blend the
         // raster TCS produces for the triangle under the hit, at the
         // undisplaced base point the raster TES samples.
-        int material = max(nearestBrush, 0);
+        int material = brushIsValid(nearestBrush) ? nearestBrush : 0;
         uint rootNode = rmRoots[nearestRoot].node;
         solidHit = rmResolveHitShading(rootNode, nearestNode, material,
                                        hitPos, rd, nearestNormal);
         normal = solidHit.normal;
         rmWriteFragGlobals(hitPos, solidHit);
     }
+#endif // OCTREE_WATER_ONLY_SHADE
 
+#ifndef OCTREE_WATER_ONLY_SHADE
     // ── True-displacement diagnostics ─────────────────────────────────────
     // These views are produced by the same march that shaded the hit, so they
     // show the actual traversal values (not a parallel approximation).
@@ -482,7 +926,7 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
             int shadowHint;
             debugShadow = solidShadowTrace(hitPos, normalize(normal),
                                            normalize(-ubo.lightDirection),
-                                           shadowHint);
+                                           RV_CLASS_SHADOW, 1.0, shadowHint);
         }
         if (mode == DEBUG_MODE_DISPLACEMENT_SHADOW) {
             float steps = clamp(float(rmDebugShadowSteps) / 128.0, 0.0, 1.0);
@@ -529,6 +973,8 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
             return;
         }
     }
+
+#endif // OCTREE_WATER_ONLY_SHADE
 
     // Per-layer SDF inspection: tint the raymarched isosurface with the owning
     // layer's hue and overlay the leaf cell that produced the hit. This view
@@ -600,6 +1046,7 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
         return;
     }
 
+#ifndef OCTREE_SOLID_ONLY_SHADE
     // Water layers: the octree stores the water volume, so the marched hit is
     // its top surface. Shade it with the same wind-driven swell + raymarched
     // reflection/refraction response as the raster water surface. The SDF path
@@ -636,7 +1083,7 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
         // local hitDist above stays as-is: it feeds the wave footprint, and
         // reusing nearestT there would perturb the near-water AA by rounding).
         vec3 color = shadeRaymarchWaterSDF(wp, hitPos, shadePos, N, Nw, V,
-                                           nearestT);
+                                           nearestT, 1.0);
         // Sun specular highlight (the raster water adds it separately).
         vec3 toSun = normalize(-ubo.lightDirection);
         vec3 halfDir = normalize(toSun + V);
@@ -644,26 +1091,34 @@ void rmShadeResolvedHit(vec3 ro, vec3 rd, vec3 hitPos, float nearestT,
                      max(wp.specularIntensity, 0.0);
         color += vec3(1.0, 0.97, 0.90) * spec;
         if (any(isnan(color)) || any(isinf(color))) color = wp.waterColor;
+        if (ubo.debugMode == DEBUG_MODE_VISIBILITY_STATE ||
+            ubo.debugMode == DEBUG_MODE_VISIBILITY_OPACITY) {
+            // A primary water hit is opaque in the composited surface; record
+            // that final coverage before showing the debug state/opacity.
+            if (rvmEnabled())
+                rvmAccumulatePrimaryOpacity(rvmPixelIndex(), 1.0);
+            outColor = rmVisibilityDebugColor();
+            return;
+        }
         outColor = vec4(clamp(color, 0.0, 1.0), 1.0);
         return;
     }
 
-    outColor = vec4(0.0);
-    // Zero override: shadeSolidSurface derives the facet normal from the
-    // marched hit positions, exactly like the raster path derives it from the
-    // displaced triangle positions (triplanar sign/weights match).
-    shadeSolidSurface(vec3(0.0));
+#endif // OCTREE_SOLID_ONLY_SHADE
 
-    // One-bounce diffuse GI is applied AFTER the shared shading body: this is
-    // the single GI call site, so the bounce march is not duplicated into the
-    // primary / water-bed / water-reflection inlines of shadeSolidSurface.
-    // Only the normal view gets it (every debug view returns its own colour).
-#ifndef OCTREE_NO_DIFFUSE_GI
-    if (ubo.debugMode == 0 && ubo.diffuseGIEnabled != 0u) {
-        outColor.rgb += solidIndirectDiffuse(fragPosWorld, fragIndirectNormal,
-                                             fragIndirectAlbedo, fragIndirectAO);
+#ifndef OCTREE_WATER_ONLY_SHADE
+    // Solid layers: front-to-back opacity accumulation with continuation
+    // behind partially transparent samples. The first hit (resolved above)
+    // uses firstShading; opaque textures (alpha = 1) terminate after one layer
+    // with the historical output.
+    outColor = rmShadeLayeredSolid(ro, rd, nearestT, nearestNode, nearestRoot,
+                                   nearestBrush, nearestNormal, solidHit);
+    if (ubo.debugMode == DEBUG_MODE_VISIBILITY_STATE ||
+        ubo.debugMode == DEBUG_MODE_VISIBILITY_OPACITY) {
+        outColor = rmVisibilityDebugColor();
+        return;
     }
-#endif
+#endif // OCTREE_WATER_ONLY_SHADE
 }
 
 #endif // OCTREE_RAYMARCH_SHADE_BODY_GLSL

@@ -1,31 +1,21 @@
 #version 460
 
-// ── Octree SDF raymarcher: single-pass fallback ─────────────────────────────
-// The full march AND the shading in one fragment. R1 splits the shipped path
-// into OctreeRaymarchTrace.frag (march -> hit record + depth) and
-// OctreeRaymarchShade.frag (hit record -> final colour); this pipeline is kept
-// for the debug views that read march-local telemetry which is deliberately
-// not part of the 32-byte hit record:
+// ── Octree SDF raymarcher: dormant legacy single-pass module ───────────────
+// NOT built and NOT loaded by the renderer. The shipped path is the split pair
+// OctreeRaymarchTrace.frag -> OctreeRaymarchShade.frag /
+// OctreeRaymarchWaterShade.frag. The five march-telemetry debug views use
+// OctreeRaymarchTelemetry.frag, a march-only module that never includes
+// RaymarchShadeBody.glsl. This file is kept only as the source reference for
+// the pre-split full march+shading path; `make shaders` excludes it, and the
+// renderer logs and skips terrain instead of compiling a monolithic fallback.
+// Do not restore it as a fallback: its RADV cold compile dominated host memory
+// and time (>10 GiB RSS, minutes).
 //
-//   DEBUG_MODE_DISPLACEMENT_MAGNITUDE  (rmDebugDisplacement)
-//   DEBUG_MODE_DISPLACEMENT_BOUNDS     (rmDebugDisplacement)
-//   DEBUG_MODE_DISPLACEMENT_ITERATIONS (rmDebugIterations)
-//   DEBUG_MODE_DISPLACEMENT_STEP       (rmDebugStep)
-//   DEBUG_MODE_DISPLACEMENT_RESIDUAL   (rmDebugResidual)
-//
-// The renderer selects this pipeline for exactly those modes
-// (OctreeRaymarchRenderer::needsMarchTelemetry); every other view, including
-// the water branch and the remaining octree debug views, runs the split pair.
-// Both paths share RaymarchPrelude.glsl + RaymarchShadeBody.glsl, so the
-// shading code cannot drift between them.
-//
-// Depth contract (unchanged): a hit writes gl_FragDepth, a miss discards (no
-// colour, no depth).
+// Depth contract of the historical shader: a hit writes gl_FragDepth, a miss
+// discards (no colour, no depth).
 
-// This fallback exists only for the march-telemetry debug views, and those
-// return before the normal shading path. Diffuse GI is not used here, so skip
-// its code entirely: the single-pass module is the largest pipeline build and
-// every omitted inlined helper cuts cold compile time.
+// Kept for source parity with the historical monolith. The telemetry module
+// defines the same macro to compile GI out of its march-only build.
 #define OCTREE_NO_DIFFUSE_GI 1
 
 #include "../../includes/octree/RaymarchPrelude.glsl"

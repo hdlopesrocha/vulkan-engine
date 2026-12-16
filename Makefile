@@ -270,9 +270,13 @@ DEPS := $(OBJS:.o=.d)
 # known extensions. The layout mirrors vulkan/: per-renderer sources live under
 # shaders/renderer/<subsystem>/.
 SHADER_EXTS = vert frag geom comp tesc tese
-SHADER_FILES := $(shell find shaders -type f \( \
+SHADER_FILES := $(filter-out shaders/renderer/octree/OctreeRaymarch.frag,$(shell find shaders -type f \( \
 	-name '*.vert' -o -name '*.frag' -o -name '*.geom' -o -name '*.comp' \
-	-o -name '*.tesc' -o -name '*.tese' \))
+	-o -name '*.tesc' -o -name '*.tese' \)))
+# OctreeRaymarch.frag is the retired monolithic single-pass fallback kept
+# dormant for historical reference; no pipeline loads it, so `make shaders`
+# does not compile it. The shipped split pair and the telemetry-only debug
+# shader (OctreeRaymarchTelemetry.frag) are auto-discovered normally.
 SHADER_INCLUDES = $(wildcard shaders/includes/*.glsl shaders/includes/*/*.glsl shaders/includes/*/*/*.glsl shaders/ubo/*.glsl shaders/ssbo/*.glsl shaders/types/*.glsl)
 # glslc optimization flag for the WATER shader modules: -O runs the SPIR-V
 # optimizer (DCE, constant folding, register-friendly codegen) on the modules

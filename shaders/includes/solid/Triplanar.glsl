@@ -13,14 +13,20 @@ void computeTriplanarUVs(in vec3 fragPosWorld, in vec3 geomN, in vec2 scale, out
     uvZ = textureMappingUV(TEXTURE_AXIS_Z, fragPosWorld, geomN, scale);
 }
 
-// Sample albedo using precomputed triplanar UVs (weights already blended).
-// The zero-weight guards (triW.x > 0.0) skip unused projections.
-vec3 computeTriplanarAlbedoUVs(in vec3 triW, in int brushIndex, in vec2 uvX, in vec2 uvY, in vec2 uvZ) {
-    vec3 cX = triW.x > 0.0 ? texture(albedoArray, vec3(uvX, float(brushLayer(brushIndex)))).rgb : vec3(0.0);
-    vec3 cY = triW.y > 0.0 ? texture(albedoArray, vec3(uvY, float(brushLayer(brushIndex)))).rgb : vec3(0.0);
-    vec3 cZ = triW.z > 0.0 ? texture(albedoArray, vec3(uvZ, float(brushLayer(brushIndex)))).rgb : vec3(0.0);
-   
+// Sample albedo + alpha using precomputed triplanar UVs (weights already
+// blended). The zero-weight guards (triW.x > 0.0) skip unused projections.
+// Returning both channels in one fetch keeps the visibility/opacity path
+// free of extra albedo texture samples for opaque materials.
+vec4 computeTriplanarAlbedoAlphaUVs(in vec3 triW, in int brushIndex, in vec2 uvX, in vec2 uvY, in vec2 uvZ) {
+    vec4 cX = triW.x > 0.0 ? texture(albedoArray, vec3(uvX, float(brushLayer(brushIndex)))) : vec4(0.0);
+    vec4 cY = triW.y > 0.0 ? texture(albedoArray, vec3(uvY, float(brushLayer(brushIndex)))) : vec4(0.0);
+    vec4 cZ = triW.z > 0.0 ? texture(albedoArray, vec3(uvZ, float(brushLayer(brushIndex)))) : vec4(0.0);
     return cX * triW.x + cY * triW.y + cZ * triW.z;
+}
+
+// Sample albedo using precomputed triplanar UVs (weights already blended).
+vec3 computeTriplanarAlbedoUVs(in vec3 triW, in int brushIndex, in vec2 uvX, in vec2 uvY, in vec2 uvZ) {
+    return computeTriplanarAlbedoAlphaUVs(triW, brushIndex, uvX, uvY, uvZ).rgb;
 }
 
 // Helper: compute normal from a single projection with given tangent basis

@@ -1911,6 +1911,7 @@ public:
         const bool blendTest =
             std::getenv("VULKAN_BLEND_TEST") != nullptr;
         if (std::getenv("VULKAN_DISPLACEMENT_TEST") != nullptr ||
+            std::getenv("VULKAN_VISIBILITY_TEST") != nullptr ||
             patternTest || blendTest) {
             // Clean deterministic capture: no particles/droplets/vegetation
             // layered over the displaced test geometry.
@@ -2674,6 +2675,9 @@ public:
         } else if (std::getenv("VULKAN_DISPLACEMENT_TEST") != nullptr) {
             sceneManager_->requestGenerate(scene::kDisplacementTestType, {});
             std::cout << "[MyApp::setup] Displacement test scene selected\n";
+        } else if (std::getenv("VULKAN_VISIBILITY_TEST") != nullptr) {
+            sceneManager_->requestGenerate(scene::kVisibilityTestType, {});
+            std::cout << "[MyApp::setup] Visibility test scene selected\n";
         } else if (std::getenv("VULKAN_LIGHTING_TEST") != nullptr) {
             sceneManager_->requestGenerate(scene::kLightingTestType, {});
             std::cout << "[MyApp::setup] Lighting test scene selected\n";
@@ -4401,8 +4405,8 @@ public:
                     const VkImageView solidDepthView =
                         this->sceneRenderer->solidRenderer->getDepthView(frameIdx);
                     // Set=1 brush SDF params: PAINT/REMOVE evaluates the brush
-                    // field at each fragment directly. Both the single-pass
-                    // path and the R1 shading pass bind it.
+                    // field at each fragment directly. The split shading pass
+                    // and the telemetry debug pass bind it.
                     VkDescriptorSet brushParamsSet = this->sceneRenderer->brushRenderer
                         ? this->sceneRenderer->brushRenderer->getParamsDescriptorSet(frameIdx)
                         : VK_NULL_HANDLE;
@@ -4423,17 +4427,23 @@ public:
                     // LayersWidget's per-layer Render gates, not a global kill
                     // switch.
                     profiler_.markTop(solidCmd, frameIdx, 0);
-                    const bool octreeSplit =
-                        this->sceneRenderer->octreeRaymarchRenderer &&
-                        this->sceneRenderer->octreeRaymarchRenderer->recordTraversalPass(
+                    OctreeRaymarchRenderer* octreeRenderer =
+                        this->sceneRenderer->octreeRaymarchRenderer.get();
+                    const bool octreeTelemetry =
+                        octreeRenderer &&
+                        OctreeRaymarchRenderer::needsMarchTelemetry(settings.debugMode);
+                    bool octreeSplit = false;
+                    if (octreeRenderer && !octreeTelemetry) {
+                        octreeSplit = octreeRenderer->recordTraversalPass(
                             solidCmd, this, frameIdx, solidW, solidH, solidDepthView,
                             getMainDescriptorSet(), brushParamsSet, settings.debugMode);
+                    }
                     if (octreeSplit)
                         profiler_.markBottom(solidCmd, frameIdx, 1);
 
                     // CLEAR + STORE colour; pass 1 already cleared and wrote the
-                    // depth, so the shading scope LOADs it (the single-pass
-                    // fallback still clears both here, unchanged).
+                    // depth, so the shading scope LOADs it (telemetry views and
+                    // unavailable-split frames clear both here).
                     if (octreeSplit) {
                         RendererUtils::beginColorDepthPassLoadDepth(
                             solidCmd, solidColorView, solidDepthView, solidW, solidH,
@@ -4454,20 +4464,25 @@ public:
                     profiler_.markTop(solidCmd, frameIdx, 10);
 
                     // R1 pass 2 reads the hit record and writes the final
-                    // colour; the single-pass fallback marches and shades
-                    // in one draw (march-telemetry debug views only).
+                    // colour. The five march-telemetry views use the small
+                    // telemetry-only shader in one draw; if the split pair is
+                    // unavailable the renderer logs once and terrain is skipped
+                    // (no monolithic full-shading fallback).
                     if (octreeSplit) {
                         profiler_.markTop(solidCmd, frameIdx, 2);
-                        this->sceneRenderer->octreeRaymarchRenderer->drawShading(
+                        octreeRenderer->drawShading(
                             solidCmd, this, frameIdx, solidW, solidH,
                             getMainDescriptorSet(), brushParamsSet);
                         profiler_.markBottom(solidCmd, frameIdx, 3);
                     } else {
-                        this->sceneRenderer->octreeRaymarchRenderer->draw(
-                            solidCmd, this, frameIdx, solidW, solidH,
-                            getMainDescriptorSet(), brushParamsSet);
-                        // Single-pass debug views: traversal + shading are
-                        // one draw, so interval 0/1 owns the whole march.
+                        if (octreeTelemetry && octreeRenderer) {
+                            octreeRenderer->drawTelemetry(
+                                solidCmd, this, frameIdx, solidW, solidH,
+                                getMainDescriptorSet(), brushParamsSet,
+                                settings.debugMode);
+                        }
+                        // Telemetry/skip frames: interval 0/1 owns the whole
+                        // march (or the skipped terrain draw).
                         profiler_.markBottom(solidCmd, frameIdx, 1);
                     }
 

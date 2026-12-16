@@ -1,5 +1,6 @@
 #include "SceneMaterialTable.hpp"
 
+#include <cstdlib>
 #include <iostream>
 
 #include "../types/SecondarySdfPattern.hpp"
@@ -8,7 +9,7 @@
 // shaders/includes/octree/LandBrush.glsl and kSourceCount in
 // utils/LandBrush.cpp; bump both when appending a pack.
 std::vector<SceneTextureTriple> sceneTextureTriples() {
-    return {
+    std::vector<SceneTextureTriple> triples = {
         { "assets/textures/Wall_Stone_010/COLOR.jpg", "assets/textures/Wall_Stone_010/NORMAL.jpg", "assets/textures/Wall_Stone_010/HEIGHT.jpg", "assets/textures/Wall_Stone_010/ROUGH.jpg", "assets/textures/Wall_Stone_010/OCC.jpg" },
         { "assets/textures/Ground_Dirt_007/COLOR.jpg", "assets/textures/Ground_Dirt_007/NORMAL.jpg", "assets/textures/Ground_Dirt_007/HEIGHT.jpg", "assets/textures/Ground_Dirt_007/ROUGH.jpg", "assets/textures/Ground_Dirt_007/OCC.jpg" },
         { "assets/textures/Dead_leaves_001/COLOR.jpg", "assets/textures/Dead_leaves_001/NORMAL.jpg", "assets/textures/Dead_leaves_001/HEIGHT.jpg", "assets/textures/Dead_leaves_001/ROUGH.jpg", "assets/textures/Dead_leaves_001/OCC.jpg" },
@@ -133,6 +134,19 @@ std::vector<SceneTextureTriple> sceneTextureTriples() {
         { "assets/textures/Azulejos_001/COLOR.jpg", "assets/textures/Azulejos_001/NORMAL.jpg", "assets/textures/Azulejos_001/HEIGHT.jpg", "assets/textures/Azulejos_001/ROUGH.jpg", "assets/textures/Azulejos_001/OCC.jpg" },
         { "assets/textures/Azulejos_002/COLOR.jpg", "assets/textures/Azulejos_002/NORMAL.jpg", "assets/textures/Azulejos_002/HEIGHT.jpg", "assets/textures/Azulejos_002/ROUGH.jpg", "assets/textures/Azulejos_002/OCC.jpg" },
     };
+    // Test-only RGBA8 alpha texture appended at the end of the source
+    // triples when the visibility/early-termination validation scene is
+    // requested. Existing source indices [0,113) are unchanged.
+    if (std::getenv("VULKAN_VISIBILITY_TEST") != nullptr) {
+        triples.push_back({
+            "assets/textures/VisibilityTest/COLOR.png",
+            "assets/textures/Sand_007/NORMAL.jpg",
+            "assets/textures/Sand_007/HEIGHT.jpg",
+            "assets/textures/Sand_007/ROUGH.jpg",
+            "assets/textures/Sand_007/OCC.jpg",
+        });
+    }
+    return triples;
 }
 
 size_t scenePatternMaterialBase() {

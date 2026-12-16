@@ -19,6 +19,8 @@ None of these files is a stage entry point; they are included by entry-point sha
 | `solid/MaterialMixCore.glsl` | set 0 binding 15 | `layout(std430) readonly buffer MaterialGroups { MaterialGroupGpu materialGroups[]; }` |
 | `solid/MaterialMixCore.glsl` | set 0 binding 16 | `layout(std430) readonly buffer TerrainMixers { TerrainMixerGpu terrainMixers[]; }` |
 | `solid/MaterialMixCore.glsl` | set 0 binding 17 | `layout(std430) readonly buffer MaterialMixRefs { MaterialMixRefGpu materialMixRefs[]; }` |
+| `RayVisibility.glsl` | set 3 binding 3 | `layout(std430) buffer RayVisibilityBuffer { uvec2 rvmPixels[]; }` (8 B/px: depth/opacity/state/class mask) |
+| `RayVisibility.glsl` | set 3 binding 4 | `layout(std430) buffer RayVisibilityStatsBuffer { uint rvmStats[]; }` (80 counters, opt-in atomics) |
 
 Leaf helpers (`BlendModes.glsl`, `DebugModes.glsl`, `Hsv.glsl`, `TextureMapping.glsl`, `Common.glsl`) declare no bindings.
 `lighting/SceneLighting.glsl` declares no bindings; it only provides `float sceneLightAttenuation(vec3 coefficients, float distanceToLight)`.
@@ -100,6 +102,18 @@ Requires `SceneBindings.glsl` and `TextureMapping.glsl`, and the caller must dec
 - `int videoBumpDominantAxis(vec3 geomN)` — dominant projection axis taken directly from `abs(geomN)` (ties: X, then Y); the triplanar weight pipeline preserves that ordering, so the march never needs `computeMappingTriplanarWeights`.
 - `float videoBumpSampleProjectedLod(sampler2DArray albedoArray, int slot, int axis, vec3 p, vec3 geomN, in VideoBumpParams params, float albedoLod)` — one-fetch projected height sample with an explicit albedo LOD, used by the displaced-SDF raymarches and their tangent normals.
 
+### Ray visibility / opacity (`RayVisibility.glsl`)
+
+- Constants — `RV_EXEC_FLAG_VISIBILITY` (bit 3 of `pc.visibilityFlags`), `RV_EXEC_FLAG_STATS` (bit 4), states `RV_STATE_UNRESOLVED/OPAQUE/TRANSPARENT/TERMINATED`, ray classes `RV_CLASS_PRIMARY/REFLECTION/REFRACTION/SHADOW/GI/WATER_SHADOW/SECONDARY` (8 independent mask bits), statistics layout offsets (`RV_STAT_*`, 8 counters per class plus globals at 64–67).
+- `bool rvmEnabled()` / `bool rvmStatsEnabled()` — visibility feature and opt-in counter gates.
+- `uint rvmPixelIndex()` — packed pixel index from `gl_FragCoord` and `pc.viewport.xy`.
+- `void rvmInitPixel(uint idx)` — initialise a pixel to depth +inf, opacity 0, UNRESOLVED, empty class mask.
+- `void rvmSetPrimaryDepth(uint idx, float t)` — atomicMin of the nearest accepted primary hit distance.
+- `void rvmMarkClassResolved(uint idx, uint cls)` / `void rvmMarkTerminated(uint idx)` / `void rvmMarkPrimaryMiss(uint idx)` — resolve a ray class / pixel contribution atomically.
+- `float rvmAccumulatePrimaryOpacity(uint idx, float alpha)` — compare-and-swap fixed-point Q16 front-to-back `A += (1-A)*alpha`, resolving to OPAQUE for `alpha >= 0.9999` and TERMINATED at `pc.opacityThreshold`.
+- `bool rvmTestRay(uint idx, uint cls, float weight, bool primarySpace, float tStart)` — mandatory pre-march predicate: rejects (zero steps) when the class bit is resolved, when the contribution weight is at or below `pc.visibilityWeightEpsilon` (NaN fails safe), or for primary rays when the state is OPAQUE/TERMINATED. Secondary classes never compare against camera depth.
+- `void rvmStatStep()` / `rvmStatGenerated/Rejected/Entered/Terminated(uint cls)` / `rvmStatAdd(uint index, uint value)` — optional GPU atomics instrumentation (no-ops unless `RV_EXEC_FLAG_STATS` and visibility are enabled).
+
 ### Blend modes (`BlendModes.glsl`)
 
 `vec3 blendNormal`, `blendDarken`, `blendMultiply`, `blendColorBurn`, `blendLinearBurn`, `blendDarkerColor`, `blendLighten`, `blendScreen`, `blendColorDodge`, `blendLighterColor`, `blendOverlay`, `blendDifference`, `blendExclusion`, `blendSubtract`, `blendDivide`, `blendHue`, `blendSaturation`, `blendColor`, `blendLuminosity` — all `(vec3 base, vec3 blend)`, returning a non-premultiplied colour in [0,1].
@@ -175,6 +189,8 @@ See [`foliage/API.md`](foliage/API.md) for the full list.
 - 59..64: `PRIMARY_LOD`, `SHADOW_LOD`, `SHADOW_VISIBILITY`, `SHADOW_DISTANCE`, `SHADOW_LOD_MISSING`, `PRIMARY_MARCH_ITERATIONS` (split-record primary march-step heat, 0..1024)
 - 65..69: `MATERIAL_GROUP` (dominant group hue), `GROUP_MIXER_MASK` (level-1 variation weights in RGB), `TERRAIN_MIXER_MASK` (level-2 group partition in RGB), `FINAL_BLEND_WEIGHTS` (final contribution shares in RGB), `MATERIAL_VARIATION` (dominant texture variation hue)
 - 70..75: `VEGETATION_GRASS_DENSITY`, `VEGETATION_BUSH_DENSITY`, `VEGETATION_GROUND_DENSITY`, `VEGETATION_TREE_DENSITY`, `VEGETATION_CANOPY`, `VEGETATION_TYPE` (material-driven vegetation diagnostics; the density views show exactly the values placement consumes, so a mismatch against the visible tufts separates a mixing bug from a placement bug)
+- 76..77: `FOREST`, `HIT_LOD` (forest-group coverage and accepted raymarch hit-cell level)
+- 78..79: `VISIBILITY_STATE`, `VISIBILITY_OPACITY` (per-pixel visibility-map state and accumulated Q16 opacity; both run on the split solid and water shading pipelines)
 - 80..94: `SURFACE_MAPPING_CHECKERBOARD`, `SURFACE_MAPPING_UV_DENSITY`, `SURFACE_MAPPING_TANGENT`, `SURFACE_MAPPING_BITANGENT`, `SURFACE_MAPPING_NORMAL`, `SURFACE_MAPPING_SEEDS`, `SURFACE_MAPPING_CHART_ORIGINS`, `SURFACE_MAPPING_CHART_BOUNDARIES`, `SURFACE_MAPPING_CHART_OVERLAP`, `SURFACE_MAPPING_CHART_IDS`, `SURFACE_MAPPING_INVALID`, `SURFACE_MAPPING_FALLBACK`, `SURFACE_MAPPING_STEPS`, `SURFACE_MAPPING_CURVATURE`, `SURFACE_MAPPING_DISTORTION` (global surface texture mapping diagnostics in the solid shading path)
 
 ### Blend / mapping / image ids

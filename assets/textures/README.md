@@ -16,6 +16,7 @@ assets/textures/
 ├── <Pack>/ROUGH.jpg     roughness
 ├── grid/COLOR.png       debug checker texture
 ├── foliage/atlas/       leaf-card colour/normal/params atlases (own README)
+├── VisibilityTest/COLOR.png  test-only RGBA8 alpha-band albedo (VULKAN_VISIBILITY_TEST)
 └── sky/milkyway.jpg     all-sky panorama (own README)
     sky/moon/            real lunar albedo/normal/surface maps
 ```
@@ -37,6 +38,11 @@ assets/textures/
   equirectangular. A few imported packs keep their source resolution
   (`Plaster_002` 256², `Plaster_001` 1025², `Azulejos_001` 2048²) and are
   resized at upload.
+- `VisibilityTest/COLOR.png` is a 1024×1024 RGBA8 test texture with vertical
+  alpha bands (0, 0.35, 0.65, 1.0) used only when `VULKAN_VISIBILITY_TEST=1`
+  appends it as the last source triple for the ray visibility/opacity
+  validation scene. It is not loaded by normal runs; its normal/height/rough/
+  AO maps alias the neutral Sand_007 maps.
 - The engine allocates square texture arrays at
   `Settings::textureArraySize` (default 1024, clamped to 256–4096). A map whose
   resolution differs is resized with an area-average filter and a mip chain is

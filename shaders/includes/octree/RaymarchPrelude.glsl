@@ -1,16 +1,19 @@
 // ── Octree SDF raymarch: shared state and traversal helpers ───────────────
 //
-// Included by the three octree fragment entry points so the traversal, the
-// shading and the single-pass fallback all execute the SAME field, hit
-// resolution and shadow-march code (R1: split traversal from shading):
+// Included by the octree fragment entry points so the traversal, the two
+// shading passes and the march-telemetry debug module all execute the SAME
+// field, hit resolution and shadow-march code:
 //
-//   OctreeRaymarch.frag       single-pass fallback (march + shading in one
-//                             fragment, used by the debug views that read
-//                             march-local telemetry)
-//   OctreeRaymarchTrace.frag  pass 1: march -> per-pixel hit record + depth
-//   OctreeRaymarchShade.frag  pass 2: hit record -> final colour
+//   OctreeRaymarchTrace.frag      pass 1: march -> per-pixel hit record,
+//                                 depth and visibility-map state
+//   OctreeRaymarchShade.frag      pass 2a: solid hit record -> solid colour
+//   OctreeRaymarchWaterShade.frag pass 2b: water hit record -> water colour
+//   OctreeRaymarchTelemetry.frag  march-only displacement debug views
 //
-// This header owns everything both passes need: bindings/push constants, the
+// OctreeRaymarch.frag is the dormant pre-split monolith: it is not built and
+// not loaded. There is no full-shading fallback in the runtime.
+//
+// This header owns everything the passes need: bindings/push constants, the
 // shared fragment globals, the node-table helpers, the primary march
 // (rmTraversePrimary), the LOD-locked shadow march and the water-surface
 // helper. Shading itself lives in RaymarchShadeBody.glsl.
@@ -86,6 +89,10 @@ layout(push_constant) uniform OctreeRaymarchPush {
     uint flags;
     uint hiddenRootMask;
     uint primarySteps;
+    float opacityThreshold;
+    uint visibilityFlags;
+    uint opacityLayers;
+    float visibilityWeightEpsilon;
 } pc;
 
 #include "../../includes/Locations.glsl"
@@ -124,6 +131,7 @@ layout(push_constant) uniform OctreeRaymarchPush {
 layout(set = 0, binding = 19) uniform sampler2D ssrColorTex;
 layout(set = 0, binding = 20) uniform sampler2D ssrDepthTex;
 
+#include "../../includes/RayVisibility.glsl"
 
 // Per-frame root visibility gate for the impostor hand-off. A layer that owns
 // a baked billboard asset keeps its (static) SDF resident in the node table:
@@ -144,10 +152,12 @@ bool rmRootVisible(uint root) {
 // Terrain shadows are ray marched from the same node table. Declared before
 // the shared shading body, defined below once the march helpers exist.
 #define SOLID_SHADOW_TRACE 1
-float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint);
+float solidShadowTrace(vec3 p, vec3 n, vec3 l, uint rayClass,
+                       float visibilityWeight, out int shadowHint);
 // Finite-length variant used by point lights: the ray stops at maxT, so
 // geometry beyond the light never occludes it.
 float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float maxT,
+                            uint rayClass, float visibilityWeight,
                             out int shadowHint);
 
 // One-bounce diffuse GI. shadeSolidSurface() publishes the albedo / shading
@@ -156,7 +166,7 @@ float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float maxT,
 // helper is not inlined into every shadeSolidSurface() call site (primary,
 // water bed and water reflection) — that duplication dominated the octree
 // pipeline's cold compile memory. The raster solid shader does not define the
-// macro and has no scene march. The traversal-only and telemetry fallback
+// macro and has no scene march. The traversal-only and march-telemetry
 // shaders define OCTREE_NO_DIFFUSE_GI and compile the whole feature out.
 #ifndef OCTREE_NO_DIFFUSE_GI
 #define SOLID_INDIRECT_DIFFUSE 1
@@ -206,6 +216,12 @@ float fragShadowBias = 0.0;
 // slope gate switch whole octree cells at seams (a visible snow grid).
 float fragSnowCoverage = -1.0;
 #define FRAG_SNOW_COVERAGE_DECLARED 1
+// Remaining primary-ray transmittance for the solid layer currently being
+// shaded (1 = first/only layer) and the material opacity sampled by
+// shadeSolidSurface(). The visibility tests inside the light/GI loops use
+// these to compute the layer's actual visible contribution weight.
+float rmLayerRemainingT = 1.0;
+float rmShadeOpacity = 1.0;
 
 // Global toggles (same as SolidRenderer.frag).
 bool roughnessEnabled = (ubo.roughnessEnabled != 0u);
@@ -315,7 +331,7 @@ const int RM_REFINE_STEPS = 16;
 // OctreeRaymarchTrace.frag writes it into the hit record's meta.w channel and
 // OctreeRaymarchShade.frag restores it, so the primary-step heat view can run
 // the split pair (needsMarchTelemetry() stays unchanged). The other counters
-// are march-local and keep the single-pass debug pipeline.
+// are march-local and use the march-only telemetry pipeline.
 int rmDebugIterations = 0;
 float rmDebugStep = 0.0;
 float rmDebugResidual = 0.0;
@@ -1402,6 +1418,7 @@ bool rmHitAllowed(uint node, vec3 p, vec3 rd, int material, bool waterRoot,
 
 bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                  float tMax, bool haveRootInterval, float rootT0, float rootT1,
+                 float tStart,
                  out uint hitNode, out float hitT, out int hitBrush,
                  out vec3 hitNormal, bool waterRoot, int stepBudget) {
     hitNormal = vec3(0.0);
@@ -1416,7 +1433,10 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
         return false;
     }
     t1 = min(t1, tMax);
-    float t = max(t0, 0.0);
+    // Continuation rays start behind the accepted transparent hit. The loop
+    // still uses the absolute field so a solid interior is traversed by its
+    // distance bound until the next front crossing or the root exit.
+    float t = max(max(t0, tStart), 0.0);
     if (t >= t1) {
         rmCount(RM_COUNTER_EARLY_ROOTS);
         return false;
@@ -1455,6 +1475,7 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
 
     for (int iter = 0; iter < stepBudget; ++iter) {
         ++rmDebugShadowSteps; // reset by solidShadowTrace; debug telemetry only
+        rvmStatStep();
         // An earlier root already found a nearer hit: this march cannot
         // improve it and every candidate from here on is behind tMax.
         if (t >= tMax) return false;
@@ -2189,78 +2210,129 @@ void rmRootTestBox(uint root, out vec3 mn, out vec3 mx) {
 // The value is clamped to [1, RM_SECONDARY_STEPS] so a secondary march can
 // never ask for more than the precision the primary budget reserves.
 bool rmMarchSolidRoots(vec3 ro, vec3 rd, int stepBudget,
+                       uint rayClass, float visibilityWeight, float tStart,
                        out uint hitRoot, out uint hitNode,
                        out float hitT, out int hitBrush, out vec3 hitNormal) {
     rmCount(RM_COUNTER_WATER_SECONDARY);
-    const int budget = clamp(stepBudget, 1, RM_SECONDARY_STEPS);
     hitT = 1.0e30;
     hitRoot = 0u;
     hitNode = 0u;
     hitBrush = RAYMARCH_DISCARD_BRUSH;
     hitNormal = vec3(0.0);
-    bool found = false;
-    // Hoist the reciprocals once: every root AABB test below reuses them.
+    rvRayStatClass = rayClass;
+    if (rvmTestRay(rvmPixelIndex(), rayClass, visibilityWeight, false, 0.0)) {
+        return false;
+    }
+    rvmStatEntered(rayClass);
+    const int budget = clamp(stepBudget, 1, RM_SECONDARY_STEPS);
     vec3 invRd = vec3(rmInvComp(rd.x), rmInvComp(rd.y), rmInvComp(rd.z));
-
-    RmRootInterval iv[RM_MAX_ROOTS];
-    int ivCount = 0;
+    float bestT = 1.0e30;
+    bool found = false;
     const uint sortedRoots = min(pc.rootCount, uint(RM_MAX_ROOTS));
-    for (uint i = 0u; i < sortedRoots; ++i) {
-        if (rmRoots[i].kind != 0u || !rmRootVisible(i)) continue;
-        vec3 testMin, testMax;
-        rmRootTestBox(i, testMin, testMax);
+    for (uint r = 0u; r < sortedRoots; ++r) {
+        if (rmRoots[r].kind != 0u || !rmRootVisible(r)) continue;
+        vec3 mn, mx;
+        rmRootTestBox(r, mn, mx);
         float t0, t1;
-        rmCount(RM_COUNTER_ROOT_TESTS);
-        if (!rmRayBoxInv(testMin, testMax - testMin, ro, invRd, t0, t1)) {
-            rmCount(RM_COUNTER_EARLY_ROOTS);
-            continue;
-        }
-        rmInsertRootInterval(iv, ivCount, i, t0, t1);
-    }
+        if (!rmRayBoxInv(mn, mx - mn, ro, invRd, t0, t1)) continue;
+        t1 = min(t1, bestT);
+        float t = max(max(t0, tStart), 0.0);
+        if (t >= t1) continue;
+        float prevT = t;
+        float prevD = 1.0;
+        bool havePrev = false;
+        for (int iter = 0; iter < budget && t < t1; ++iter) {
+            rvmStatStep();
+            vec3 p = ro + rd * t;
+            bool nonSurface;
+            uint node = rmFindNodeAtImpl(rmRoots[r].node, p, nonSurface);
+            if (node == RM_INVALID_NODE) break;
+            int material = rmCachedBrush(node);
+            float nodeSize = rmNodeSize(node);
+            float baseD, maxDisp;
+            bool csgField;
+            float d = rmFieldEx(node, p, material, false, baseD, maxDisp,
+                                csgField);
+            if (isnan(d)) d = 1.0;
+            float eps = rmHitEpsilon(nodeSize, t);
+            float invLip = ((uint(rmNodes[node].meta.w) & RM_FLAG_PAYLOAD) != 0u)
+                ? rmNodes[node].hsv1.z : 0.5;
 
-    // Front to back: the first root whose entry is at or behind the nearest
-    // hit cannot contribute, and every march stops at that hit. Roots past the
-    // sorting budget follow in table order (same as the old unsorted fallback
-    // loop); both lists share ONE rmMarchRoot call site to keep the driver's
-    // inlined fragment footprint down (see the comment in main()).
-    const int marchCount = ivCount + int(pc.rootCount - sortedRoots);
-    for (int k = 0; k < marchCount; ++k) {
-        uint i;
-        float t0, t1;
-        if (k < ivCount) {
-            i = iv[k].root;
-            t0 = iv[k].t0;
-            t1 = iv[k].t1;
-            if (t0 >= hitT) {
-                rmCount(RM_COUNTER_EARLY_ROOTS);
+            if (havePrev && prevD > 0.0 && d <= eps) {
+                float residual;
+                int refineIters;
+                float tHit = rmRefineCrossing(node, ro, rd, material, false,
+                                              prevT, prevD, t, d, eps,
+                                              residual, refineIters);
+                float normalEps = clamp(rmPixelWorldSize(tHit) * 0.5,
+                                        nodeSize * 2.0e-4, nodeSize * 0.05);
+                vec3 cBase, cNormal;
+                float cDisp;
+                if (rmHitAllowed(node, ro + rd * tHit, rd, material, false,
+                                 true, normalEps, cBase, cNormal, cDisp)) {
+                    if (tHit < bestT) {
+                        hitRoot = r;
+                        hitNode = node;
+                        hitT = tHit;
+                        hitBrush = material;
+                        hitNormal = cNormal;
+                        bestT = tHit;
+                        found = true;
+                    }
+                    break;
+                }
+                prevT = t;
+                prevD = d;
+                t += rmRejectStep(csgField, material, nodeSize, eps);
+                havePrev = true;
                 continue;
             }
-        } else {
-            i = uint(k - ivCount) + sortedRoots;
-            if (rmRoots[i].kind != 0u || !rmRootVisible(i)) continue;
-            vec3 testMin, testMax;
-            rmRootTestBox(i, testMin, testMax);
-            rmCount(RM_COUNTER_ROOT_TESTS);
-            if (!rmRayBoxInv(testMin, testMax - testMin, ro, invRd, t0, t1)) {
-                rmCount(RM_COUNTER_EARLY_ROOTS);
-                continue;
+
+            float stepLen;
+            if (csgField) {
+                float wavelength = rmDisplacementWavelengthForNode(node, material);
+                if (!(wavelength > 0.0) || isnan(wavelength) || isinf(wavelength))
+                    wavelength = nodeSize * 0.5;
+                float feature = clamp(wavelength, nodeSize * 1.0e-4,
+                                      nodeSize * 0.5);
+                stepLen = clamp(abs(d) * 0.5,
+                                max(eps, feature * 0.125),
+                                max(feature * 0.5, eps));
+                if (baseD > 0.0 && rmCsgConfinedToBase(material))
+                    stepLen = max(baseD * invLip, eps);
+            } else if (maxDisp > 0.0) {
+                float safe = abs(baseD) - maxDisp;
+                if (safe > eps) {
+                    stepLen = max(safe * invLip, eps);
+                } else {
+                    float wavelength = rmDisplacementWavelengthForNode(node, material);
+                    if (!(wavelength > 0.0) || isnan(wavelength) || isinf(wavelength))
+                        wavelength = nodeSize * 0.5;
+                    float feature = clamp(wavelength, nodeSize * 1.0e-4,
+                                          nodeSize * 0.5);
+                    float viewDist = length(ro - ubo.viewPosition);
+                    float pixelFloor = max(rmPixelWorldSize(t),
+                                           rmPixelWorldSize(viewDist));
+                    feature = max(feature, pixelFloor * 16.0);
+                    float Lbase = 1.0 / max(invLip, 1.0e-3);
+                    float Ldisp = 6.28318530718 * maxDisp / max(feature, 1.0e-4);
+                    float L = max(Lbase + Ldisp, 1.0e-4);
+                    stepLen = max(clamp(abs(d) / L, feature * 0.125,
+                                        feature * 0.5), eps);
+                }
+            } else {
+                stepLen = max(abs(d) * invLip, eps);
             }
-        }
-        uint node;
-        float t;
-        int brush;
-        vec3 normal;
-        if (rmMarchRoot(rmRoots[i].node, ro, rd, invRd, hitT,
-                        rmRootBoxIsCube(), t0, t1,
-                        node, t, brush, normal, false, budget) && t < hitT) {
-            hitT = t;
-            hitNode = node;
-            hitRoot = i;
-            hitBrush = brush;
-            hitNormal = normal;
-            found = true;
+            float tNext = min(t + stepLen, t1);
+            if (!(tNext > t)) tNext = min(t + max(eps, 1.0e-5), t1);
+            if (!(tNext > t)) break;
+            prevT = t;
+            prevD = d;
+            havePrev = true;
+            t = tNext;
         }
     }
+    if (found) rvmStatTerminated(rayClass);
     return found;
 }
 
@@ -2271,8 +2343,11 @@ bool rmMarchSolidRoots(vec3 ro, vec3 rd, int stepBudget,
 // clones). GI needs only a short, approximate ray, so it gets a compact
 // trilinear-only trace: base SDF surface, no displacement/CSG, one node
 // descent per sample. The result is indistinguishable at bounce-light scale
-// and keeps the module size bounded.
-#ifndef OCTREE_NO_DIFFUSE_GI
+// and keeps the module size bounded. The compact trace is always available so
+// the primary transparent-layer continuation can share it even in shaders
+// that compile the GI term out. The `includeWaterRoots` flag keeps the GI
+// caller solid-only while the primary continuation also sees later water
+// layers (bounded trilinear trace, still no rmMarchRoot/displacement clone).
 const int RM_GI_MAX_STEPS = 128;
 const int RM_GI_MAX_SAMPLES = 16;
 
@@ -2283,26 +2358,46 @@ float rmIndirectDistance(uint node, vec3 p) {
     return rmTrilinearSdf(sdf, rmNodeMin(node), rmNodeSize(node), p);
 }
 
-// Short nearest-hit trace across the solid layer roots. Returns the hit in
-// `hitPos`/`hitNode`/`hitNormal`; `maxDistance` bounds every step.
+// Short nearest-hit compact trace across the visible layer roots. Returns the
+// hit in `hitPos`/`hitNode`/`hitRoot`/`hitNormal`; `maxDistance` bounds every
+// step. `includeWaterRoots` selects the primary continuation (solid + water)
+// instead of the GI solid-only trace. The mandatory rvmTestRay() predicate is
+// preserved on both paths, including its primary-space depth/state semantics
+// via `rayClass == RV_CLASS_PRIMARY` and `tStart`.
 bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
-                        out vec3 hitPos, out uint hitNode, out vec3 hitNormal) {
+                        float visibilityWeight, uint rayClass, float tStart,
+                        bool acceptStartHits, bool includeWaterRoots,
+                        out vec3 hitPos, out uint hitNode, out uint hitRoot,
+                        out vec3 hitNormal) {
     hitPos = ro;
     hitNode = RM_INVALID_NODE;
+    hitRoot = 0u;
     hitNormal = vec3(0.0);
+    rvRayStatClass = rayClass;
+    if (rvmTestRay(rvmPixelIndex(), rayClass, visibilityWeight,
+                   rayClass == RV_CLASS_PRIMARY, tStart)) {
+        return false;
+    }
+    rvmStatEntered(rayClass);
     vec3 invRd = vec3(rmInvComp(rd.x), rmInvComp(rd.y), rmInvComp(rd.z));
     float bestT = maxDistance;
     bool found = false;
     const uint rootCount = min(pc.rootCount, uint(RM_MAX_ROOTS));
     for (uint r = 0u; r < rootCount; ++r) {
-        if (rmRoots[r].kind != 0u) continue;
+        const bool waterRoot = rmRoots[r].kind == 1u;
+        // Solid roots always participate; water roots only for the all-root
+        // primary continuation. Unknown kinds are skipped like before.
+        if (waterRoot ? !includeWaterRoots : (rmRoots[r].kind != 0u)) continue;
+        if (!rmRootVisible(r)) continue;
         vec3 mn, mx;
         rmRootTestBox(r, mn, mx);
         float t0, t1;
         if (!rmRayBoxInv(mn, mx - mn, ro, invRd, t0, t1)) continue;
-        float t = max(t0, 0.0);
+        float t = max(max(t0, tStart), 0.0);
         float tEnd = min(t1, bestT);
+        bool outside = acceptStartHits;
         for (int i = 0; i < steps && t < tEnd; ++i) {
+            rvmStatStep();
             vec3 p = ro + rd * t;
             bool nonSurface;
             uint node = rmFindNodeAtImpl(rmRoots[r].node, p, nonSurface);
@@ -2310,21 +2405,48 @@ bool rmMarchIndirectRay(vec3 ro, vec3 rd, float maxDistance, int steps,
             float d = rmIndirectDistance(node, p);
             if (isnan(d)) d = 1.0;
             float cell = max(rmNodeSize(node), 1.0e-4);
-            float eps = max(cell * 2.0e-3, maxDistance * 1.0e-4);
+            float eps = max(cell * 2.0e-3, 1.0e-4);
             if (d <= eps) {
-                hitPos = p;
-                hitNode = node;
-                hitNormal = rmNodeNormal(node, p);
-                bestT = t;
-                found = true;
-                break;
+                if (outside) {
+                    vec3 n = rmNodeNormal(node, p);
+                    bool accept = true;
+                    if (waterRoot) {
+                        // Same raster-parity visibility gate as rmHitAllowed():
+                        // water accepts horizontal top/bottom faces and rejects
+                        // the near-vertical NormalBrush volume sides.
+                        float nl = length(n);
+                        accept = nl > 1.0e-12 && abs(n.y / nl) > 1.0e-3;
+                    }
+                    if (accept) {
+                        hitPos = p;
+                        hitNode = node;
+                        hitRoot = r;
+                        hitNormal = n;
+                        bestT = t;
+                        found = true;
+                        break;
+                    }
+                    // Rejected water volume side: treat it as a non-surface
+                    // and walk the volume interior instead of re-accepting the
+                    // same wall on the next step.
+                    outside = false;
+                    t += max(-d, cell * 1.0e-3);
+                    continue;
+                }
+                // Starting behind a transparent surface: step through the
+                // solid interior with the absolute field until it emerges,
+                // then require a fresh positive-to-zero crossing.
+                t += max(-d, cell * 1.0e-3);
+            } else {
+                outside = true;
+                t += max(d, cell * 1.0e-3);
             }
-            t += max(d, cell * 1.0e-3);
         }
     }
     return found;
 }
 
+#ifndef OCTREE_NO_DIFFUSE_GI
 // Cheap albedo fetch for a bounce hit. GI is indirect light: it does not need
 // the hit ring / displacement reconstruction the primary path performs, but
 // it does need the same mapping mode and per-node UV scale so the bounce
@@ -2382,6 +2504,19 @@ vec3 solidIndirectDiffuse(vec3 p, vec3 n, vec3 albedo, float ao) {
                                                   vec2(0.06711056, 0.00583715))));
     vec3 toSun = normalize(-ubo.lightDirection);
     vec3 sum = vec3(0.0);
+    // GI belongs to the current visible solid layer. The layer weight bounds
+    // the maximum pixel change if the whole bounce contribution is rejected.
+    // This aggregate skip is not a ray-generation site, so it does not bump
+    // the per-ray counters; each bounce ray performs the mandatory test inside
+    // rmMarchIndirectRay.
+    float giWeight = rmLayerRemainingT * rmShadeOpacity;
+    if (rvmEnabled()) {
+        uint giW = rvmLoadWord(rvmPixelIndex());
+        uint giMask = rvmWordMask(giW);
+        if ((giMask & (1u << RV_CLASS_GI)) != 0u) return vec3(0.0);
+        if (!isnan(giWeight) && giWeight <= pc.visibilityWeightEpsilon)
+            return vec3(0.0);
+    }
     // Both loop bounds are runtime values: the driver must not unroll the
     // samples x steps body into the already-large octree fragment.
     for (int i = 0; i < samples; ++i) {
@@ -2399,8 +2534,10 @@ vec3 solidIndirectDiffuse(vec3 p, vec3 n, vec3 albedo, float ao) {
         vec3 hitPos;
         uint hitNode;
         vec3 hitNormal;
-        if (!rmMarchIndirectRay(origin, dir, distance, steps, hitPos, hitNode,
-                                hitNormal)) {
+        uint hitRootDummy = 0u;
+        if (!rmMarchIndirectRay(origin, dir, distance, steps, giWeight,
+                                RV_CLASS_GI, 0.0, true, false,
+                                hitPos, hitNode, hitRootDummy, hitNormal)) {
             continue;
         }
         int hitBrush = rmCachedBrush(hitNode);
@@ -2484,6 +2621,7 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
     for (int iter = 0; iter < RM_SHADOW_STEPS; ++iter) {
         if (iter >= stepBudget) break;
         ++rmDebugShadowSteps;
+        rvmStatStep();
         if (t >= tMax) return false;
         if (t >= nodeExit) {
             if (depth == 0) return false;
@@ -2778,6 +2916,7 @@ bool rmShadowMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd, float tMax,
 // shadeSolidSurface). No raster CSM term is sampled: terrain shadows are
 // evaluated against the same octree representation that rendered the surface.
 float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float rangeLimit,
+                            uint rayClass, float visibilityWeight,
                             out int shadowHint) {
     shadowHint = 0;
     if (ubo.shadowsEnabled == 0u) return 0.0;
@@ -2787,6 +2926,15 @@ float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float rangeLimit,
     // A surface facing away from the sun cannot receive direct light; skip the
     // shadow ray entirely (same early-out as the shared shading path).
     if (ndl <= 0.01) return 1.0;
+
+    // Mandatory visibility test before entering the shadow march loop. A
+    // rejected shadow contributes the unshadowed value (0.0 in this
+    // convention) and executes zero marching steps.
+    rvRayStatClass = rayClass;
+    if (rvmTestRay(rvmPixelIndex(), rayClass, visibilityWeight, false, 0.0)) {
+        return 0.0;
+    }
+    rvmStatEntered(rayClass);
 
     // Inherited LOD: exactly the cell size of the node that produced the hit.
     // rmInheritedLodSize is written before shading (camera march, water bed or
@@ -2903,6 +3051,7 @@ float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float rangeLimit,
         if (rmShadowMarchRoot(root, ro, rd, invRd, rayLimit, lodCell,
                               bias, stepBudget, occlT, visibility)) {
             rmDebugShadowT = occlT;
+            rvmStatTerminated(rayClass);
             rmShadowFieldPass = false;
             return 1.0;
         }
@@ -2912,11 +3061,13 @@ float solidShadowTraceRange(vec3 p, vec3 n, vec3 l, float rangeLimit,
 }
 
 // Directional-sun wrapper: same march bounded by the scene shadow distance.
-float solidShadowTrace(vec3 p, vec3 n, vec3 l, out int shadowHint) {
+float solidShadowTrace(vec3 p, vec3 n, vec3 l, uint rayClass,
+                       float visibilityWeight, out int shadowHint) {
     float maxT = (ubo.shadowMaxDistance > 0.0)
         ? min(ubo.shadowMaxDistance, max(ubo.farPlane, 1.0))
         : max(ubo.farPlane, 1.0);
-    return solidShadowTraceRange(p, n, l, maxT, shadowHint);
+    return solidShadowTraceRange(p, n, l, maxT, rayClass, visibilityWeight,
+                                 shadowHint);
 }
 
 // ── Ray-marched water surface waves ───────────────────────────────────────
@@ -3044,27 +3195,39 @@ bool rmPrimaryRayEscapesUpward(vec3 ro, vec3 rd) {
 // ── Primary camera-ray traversal (pass 1 of the split) ────────────────────
 // Marches every visible terrain layer root and returns the nearest accepted
 // hit. Writes NO colour and no shading state: the caller owns gl_FragDepth
-// and, in the split path, the hit record. rmInheritedLodSize is also set
-// here for the single-pass caller; the split shading pass recomputes it from
-// the record (rmShadeResolvedHit).
-bool rmTraversePrimary(vec3 ro, vec3 rd,
-                       out float nearestT, out uint nearestNode,
-                       out uint nearestRoot, out int nearestBrush,
-                       out vec3 nearestNormal) {
+// and, in the split path, the hit record. rmInheritedLodSize is set here for
+// the dormant pre-split source; the shading pass recomputes what it needs
+// from the record (rmShadeResolvedHit).
+bool rmTraversePrimaryFrom(vec3 ro, vec3 rd, float tStart,
+                           out float nearestT, out uint nearestNode,
+                           out uint nearestRoot, out int nearestBrush,
+                           out vec3 nearestNormal) {
     rmCount(RM_COUNTER_RAYS);
     rmHitStackDepth = 0;
     // The out parameters are the march's accumulators: initialize them here so
-    // the moved loop body below is identical to the original single-pass main().
+    // the moved loop body preserves the original march order.
     nearestT = 1.0e30;
     nearestNode = 0u;
     nearestRoot = 0u;
     nearestBrush = RAYMARCH_DISCARD_BRUSH;
     nearestNormal = vec3(0.0);
     bool found = false;
+    // Initialize the visibility record for a new camera ray; continuation
+    // rays keep the accumulated opacity/depth and only test their own state.
+    uint pixel = rvmPixelIndex();
+    if (tStart <= 0.0) rvmInitPixel(pixel);
+    rvRayStatClass = RV_CLASS_PRIMARY;
+    if (rvmTestRay(pixel, RV_CLASS_PRIMARY, 1.0, true, tStart)) {
+        return false;
+    }
+    rvmStatEntered(RV_CLASS_PRIMARY);
     // T1 sky/horizon early-out: a ray that provably leaves every root interval
     // before entering one is a cleared record. It runs before the guarded
     // reciprocals below so those pixels pay a single y-compare, not a divide.
-    if (rmPrimaryRayEscapesUpward(ro, rd)) return false;
+    if (rmPrimaryRayEscapesUpward(ro, rd)) {
+        rvmMarkPrimaryMiss(pixel);
+        return false;
+    }
     vec3 invRd = vec3(rmInvComp(rd.x), rmInvComp(rd.y), rmInvComp(rd.z));
 
     // Nearest hit across every visible terrain layer root (Solid + Water).
@@ -3098,6 +3261,7 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
             rmCount(RM_COUNTER_EARLY_ROOTS);
             continue;
         }
+        if (t1 <= tStart) continue;
         rmInsertRootInterval(iv, ivCount, i, t0, t1);
     }
 
@@ -3113,7 +3277,10 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
     // rmRayBoxInv() always reports t1 >= 0, so "no candidate" is exactly "no
     // interval inserted", and the loop below would call rmMarchRoot() for
     // nothing. Return the cleared record instead.
-    if (marchCount == 0) return false;
+    if (marchCount == 0) {
+        rvmMarkPrimaryMiss(pixel);
+        return false;
+    }
     for (int k = 0; k < marchCount; ++k) {
         uint i;
         float t0, t1;
@@ -3121,7 +3288,7 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
             i = iv[k].root;
             t0 = iv[k].t0;
             t1 = iv[k].t1;
-            if (t0 >= nearestT) {
+            if (t0 >= nearestT || t1 <= tStart) {
                 rmCount(RM_COUNTER_EARLY_ROOTS);
                 continue;
             }
@@ -3135,6 +3302,7 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
                 rmCount(RM_COUNTER_EARLY_ROOTS);
                 continue;
             }
+            if (t1 <= tStart) continue;
         }
         // T1 distance-adaptive budget for this root: near roots keep the full
         // primary budget, distant/horizon roots get fewer steps. A displaced
@@ -3152,7 +3320,7 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
         int brush;
         vec3 normal;
         if (rmMarchRoot(rmRoots[i].node, ro, rd, invRd, nearestT,
-                        rmRootBoxIsCube(), t0, t1,
+                        rmRootBoxIsCube(), t0, t1, tStart,
                         node, t, brush, normal, rmRoots[i].kind == 1u,
                         rootBudget) &&
             t < nearestT) {
@@ -3164,7 +3332,12 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
             found = true;
         }
     }
-    if (!found) return false;
+    if (!found) {
+        rvmMarkPrimaryMiss(pixel);
+        return false;
+    }
+    rvmSetPrimaryDepth(pixel, nearestT);
+    rvmStatTerminated(RV_CLASS_PRIMARY);
     rmCount(RM_COUNTER_HITS);
     // Effective primary LOD at the accepted hit. Preserved verbatim so every
     // shadow ray launched while shading this surface evaluates the same octree
@@ -3177,6 +3350,17 @@ bool rmTraversePrimary(vec3 ro, vec3 rd,
     // index (shore cells may still carry the NormalBrush discard value).
     if (!isWater && nearestBrush == RAYMARCH_DISCARD_BRUSH) return false;
     return true;
+}
+
+// Original entry point: camera ray starting at t=0. Kept as a thin wrapper so
+// existing callers stay unchanged while the continuation path shares the exact
+// same root traversal and visibility contract.
+bool rmTraversePrimary(vec3 ro, vec3 rd,
+                       out float nearestT, out uint nearestNode,
+                       out uint nearestRoot, out int nearestBrush,
+                       out vec3 nearestNormal) {
+    return rmTraversePrimaryFrom(ro, rd, 0.0, nearestT, nearestNode,
+                                 nearestRoot, nearestBrush, nearestNormal);
 }
 
 #endif // OCTREE_RAYMARCH_PRELUDE_GLSL

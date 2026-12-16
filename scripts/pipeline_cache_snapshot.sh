@@ -2,15 +2,15 @@
 # Snapshot / restore the RADV pipeline cache around a shader A/B (T10).
 #
 # A shader edit invalidates the entries in bin/pipeline_cache.bin and the next
-# run recompiles the large OctreeRaymarch pipelines (354 s single-pass + 249 s
-# split on the 680M test machine, docs/renderdoc/iteration4_plan.md T10). Save
-# the warm cache before an A/B and restore it afterwards so the control run
-# starts warm again.
+# run recompiles the large OctreeRaymarch split pipelines (plus the small lazy
+# march-telemetry debug module) on the 680M test machine. Save the warm cache
+# before an A/B and restore it afterwards so the control run starts warm again.
 #
 # Per-variant snapshots (T10): a snapshot records the OctreeRaymarch shader
-# variant it was taken for. The variant id is a hash over the five SPIR-V
-# modules those pipelines are built from (Fullscreen.vert, OctreeRaymarch,
-# OctreeRaymarchTrace, OctreeRaymarchShade, OctreeDerive), i.e. exactly the
+# variant it was taken for. The variant id is a hash over the six SPIR-V
+# modules those pipelines are built from (Fullscreen.vert,
+# OctreeRaymarchTelemetry, OctreeRaymarchTrace, OctreeRaymarchShade,
+# OctreeRaymarchWaterShade, OctreeDerive), i.e. exactly the
 # inputs RADV keys its cache entries by:
 #   scripts/pipeline_cache_snapshot.sh variant                 # rm-<12 hex>
 #   scripts/pipeline_cache_snapshot.sh save-variant            # names it
@@ -63,12 +63,13 @@ SNAPSHOT_DIR="${SNAPSHOT_DIR:-$ROOT/logs/pipeline_cache}"
 # The OctreeRaymarch pipeline modules, in the same fixed order the renderer
 # hashes them (vulkan/renderer/octree/OctreeRaymarchRenderer.cpp,
 # kPipelineModules). Paths are relative to bin/, where the app runs.
-OCTREE_VARIANT_SCHEMA="octree-raymarch-pipeline-v1"
+OCTREE_VARIANT_SCHEMA="octree-raymarch-pipeline-v3"
 OCTREE_MODULES=(
     "shaders/renderer/Fullscreen.vert.spv"
-    "shaders/renderer/octree/OctreeRaymarch.frag.spv"
+    "shaders/renderer/octree/OctreeRaymarchTelemetry.frag.spv"
     "shaders/renderer/octree/OctreeRaymarchTrace.frag.spv"
     "shaders/renderer/octree/OctreeRaymarchShade.frag.spv"
+    "shaders/renderer/octree/OctreeRaymarchWaterShade.frag.spv"
     "shaders/computation/octree/OctreeDerive.comp.spv"
 )
 
@@ -90,7 +91,8 @@ newest snapshot with that name; a full directory name restores exactly that one.
 save/restore refuse to run while bin/app holds the single-instance lock.
 
 variant prints rm-<12 hex>, the OctreeRaymarch shader variant of the current
-bin/shaders/ (hash over the five SPIR-V modules the raymarch pipelines use).
+bin/shaders/ (hash over the six SPIR-V modules the raymarch pipelines use,
+including the telemetry-only debug module).
 save-variant snapshots under that id (plus an optional label); restore-variant
 restores the newest snapshot whose recorded variant still matches the current
 bin/shaders/, and refuses if none does.
